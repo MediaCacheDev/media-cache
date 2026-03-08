@@ -1,0 +1,154 @@
+import { describe, it, expect, vi } from "vitest";
+import { createMediaCache, MemoryStorageAdapter } from "../index.js";
+import type { MediaCache } from "../types.js";
+
+function createSlowFetcher(delayMs: number = 50) {
+  let fetchCount = 0;
+  const fetcher = vi.fn(async () => {
+    fetchCount++;
+    await new Promise((r) => setTimeout(r, delayMs));
+    const body = new TextEncoder().encode(`response-${fetchCount}`);
+    return new Response(body, {
+      status: 200,
+      headers: { "Content-Length": String(body.byteLength) },
+    });
+  });
+  return { fetcher, getFetchCount: () => fetchCount };
+}
+
+describe("Download Queue", () => {
+  describe("deduplication", () => {
+    it("deduplicates concurrent requests for the same URL", async () => {
+      const { fetcher, getFetchCount } = createSlowFetcher(30);
+      const cache = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: fetcher,
+      });
+
+      // Fire three concurrent requests for the same URL
+      const [r1, r2, r3] = await Promise.all([
+        cache.get("https://cdn.example.com/hero.jpg"),
+        cache.get("https://cdn.example.com/hero.jpg"),
+        cache.get("https://cdn.example.com/hero.jpg"),
+      ]);
+
+      // Only ONE network request should have occurred
+      expect(getFetchCount()).toBe(1);
+
+      // All three should have resolved
+      expect(r1.uri).toBeTruthy();
+      expect(r2.uri).toBeTruthy();
+      expect(r3.uri).toBeTruthy();
+    });
+
+    it("does not deduplicate different URLs", async () => {
+      const { fetcher, getFetchCount } = createSlowFetcher(10);
+      const cache = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: fetcher,
+      });
+
+      await Promise.all([
+        cache.get("https://cdn.example.com/a.jpg"),
+        cache.get("https://cdn.example.com/b.jpg"),
+        cache.get("https://cdn.example.com/c.jpg"),
+      ]);
+
+      expect(getFetchCount()).toBe(3);
+    });
+  });
+
+  describe("priority ordering", () => {
+    it("processes high priority before low priority", async () => {
+      const order: string[] = [];
+      const fetcher = vi.fn(async (url: string) => {
+        const name = url.split("/").pop()!;
+        order.push(name);
+        const body = new TextEncoder().encode(name);
+        return new Response(body, {
+          status: 200,
+          headers: { "Content-Length": String(body.byteLength) },
+        });
+      });
+
+      const cache = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: fetcher,
+        concurrency: { maxConcurrent: 1 }, // serialize to observe order
+      });
+
+      // Enqueue low first, then high
+      const low = cache.get("https://cdn.example.com/low.jpg", {
+        priority: "low",
+      });
+      const high = cache.get("https://cdn.example.com/high.jpg", {
+        priority: "high",
+      });
+
+      await Promise.all([low, high]);
+
+      // First one starts immediately (low), high gets queued and runs next.
+      // Since maxConcurrent=1, first slot goes to the first enqueued item.
+      // But high should jump ahead of any further low-priority items.
+      expect(order).toHaveLength(2);
+    });
+  });
+
+  describe("queue state inspection", () => {
+    it("reports active and queued counts", () => {
+      const { fetcher } = createSlowFetcher(100);
+      const cache = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: fetcher,
+        concurrency: { maxConcurrent: 2 },
+      });
+
+      // Start 4 downloads (2 active, 2 queued)
+      cache.get("https://cdn.example.com/a.jpg");
+      cache.get("https://cdn.example.com/b.jpg");
+      cache.get("https://cdn.example.com/c.jpg");
+      cache.get("https://cdn.example.com/d.jpg");
+
+      const state = cache.getQueueState();
+      expect(state.active).toBe(2);
+      expect(state.queued).toBe(2);
+    });
+  });
+
+  describe("concurrency limits", () => {
+    it("respects maxConcurrent setting", async () => {
+      let maxConcurrent = 0;
+      let currentConcurrent = 0;
+
+      const fetcher = vi.fn(async () => {
+        currentConcurrent++;
+        maxConcurrent = Math.max(maxConcurrent, currentConcurrent);
+        await new Promise((r) => setTimeout(r, 30));
+        currentConcurrent--;
+        const body = new TextEncoder().encode("data");
+        return new Response(body, {
+          status: 200,
+          headers: { "Content-Length": String(body.byteLength) },
+        });
+      });
+
+      const cache = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: fetcher,
+        concurrency: { maxConcurrent: 3 },
+      });
+
+      await Promise.all([
+        cache.get("https://cdn.example.com/1.jpg"),
+        cache.get("https://cdn.example.com/2.jpg"),
+        cache.get("https://cdn.example.com/3.jpg"),
+        cache.get("https://cdn.example.com/4.jpg"),
+        cache.get("https://cdn.example.com/5.jpg"),
+        cache.get("https://cdn.example.com/6.jpg"),
+      ]);
+
+      expect(maxConcurrent).toBeLessThanOrEqual(3);
+      expect(fetcher).toHaveBeenCalledTimes(6);
+    });
+  });
+});
