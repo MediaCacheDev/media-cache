@@ -1,4 +1,7 @@
 import type { Fetcher, ByteRange } from "./types.js";
+import { createNamespacedLogger } from "./log.js";
+
+const log = createNamespacedLogger("range-fetch");
 
 export interface RangeFetchResult {
   data: ArrayBuffer;
@@ -30,7 +33,8 @@ export async function probeRangeSupport(
       supportsRanges: acceptRanges === "bytes" || acceptRanges !== "none",
       totalSize: contentLength ? parseInt(contentLength, 10) : null,
     };
-  } catch {
+  } catch (err) {
+    log.debug("Range probe failed:", String(err));
     return { supportsRanges: false, totalSize: null };
   }
 }

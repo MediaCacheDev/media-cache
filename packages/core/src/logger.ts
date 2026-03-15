@@ -1,3 +1,22 @@
+/**
+ * Legacy CacheLogger interface — preserved for backwards compatibility.
+ * Internally delegates to the new namespaced logging system.
+ */
+import { createNamespacedLogger, formatBytes, shortKey, setDebugNamespaces } from "./log.js";
+
+export type { Logger, LogLevel, NamespacedLogger } from "./log.js";
+export {
+  setLogger,
+  resetLogger,
+  getLogger,
+  createNamespacedLogger,
+  isDebugEnabled,
+  setDebugNamespaces,
+  resetDebugNamespaces,
+  formatBytes,
+  shortKey,
+} from "./log.js";
+
 export interface CacheLogger {
   hit(key: string, latencyMs: number, sizeBytes: number): void;
   miss(key: string): void;
@@ -9,77 +28,44 @@ export interface CacheLogger {
   warn(message: string): void;
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes}B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`;
-  if (bytes < 1024 * 1024 * 1024)
-    return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)}GB`;
-}
-
-function shortKey(key: string): string {
-  try {
-    const url = new URL(key);
-    return url.pathname.split("/").pop() || key;
-  } catch {
-    return key.split("/").pop() || key;
-  }
-}
-
+/**
+ * Creates a CacheLogger that uses the namespaced logging system.
+ *
+ * When `debug` is true, enables the "cache" namespace so all cache
+ * lifecycle messages (HIT, MISS, STORE, etc.) appear in the console.
+ * When false, lifecycle messages are silenced (but warn/error still work).
+ */
 export function createLogger(debug: boolean): CacheLogger {
-  if (!debug) {
-    return {
-      hit: noop,
-      miss: noop,
-      done: noop,
-      evict: noop,
-      store: noop,
-      revalidate: noop,
-      retry: noop,
-      warn: noop,
-    };
+  if (debug) {
+    setDebugNamespaces(["*"]);
   }
+
+  const log = createNamespacedLogger("cache");
 
   return {
     hit(key, latencyMs, sizeBytes) {
-      console.log(
-        `[MediaCache] HIT  ${shortKey(key)} (${latencyMs}ms, ${formatBytes(sizeBytes)} from disk)`
-      );
+      log.debug(`HIT  ${shortKey(key)} (${latencyMs}ms, ${formatBytes(sizeBytes)} from disk)`);
     },
     miss(key) {
-      console.log(
-        `[MediaCache] MISS ${shortKey(key)} → downloading`
-      );
+      log.debug(`MISS ${shortKey(key)} → downloading`);
     },
     done(key, latencyMs, sizeBytes) {
-      console.log(
-        `[MediaCache] DONE ${shortKey(key)} (${latencyMs}ms, ${formatBytes(sizeBytes)} downloaded)`
-      );
+      log.debug(`DONE ${shortKey(key)} (${latencyMs}ms, ${formatBytes(sizeBytes)} downloaded)`);
     },
     evict(key, reason, freedBytes) {
-      console.log(
-        `[MediaCache] EVICT ${shortKey(key)} (${reason}, freed ${formatBytes(freedBytes)})`
-      );
+      log.debug(`EVICT ${shortKey(key)} (${reason}, freed ${formatBytes(freedBytes)})`);
     },
     store(key, sizeBytes) {
-      console.log(
-        `[MediaCache] STORE ${shortKey(key)} (${formatBytes(sizeBytes)})`
-      );
+      log.debug(`STORE ${shortKey(key)} (${formatBytes(sizeBytes)})`);
     },
     revalidate(key) {
-      console.log(
-        `[MediaCache] REVALIDATE ${shortKey(key)} (304 Not Modified)`
-      );
+      log.debug(`REVALIDATE ${shortKey(key)} (304 Not Modified)`);
     },
     retry(url, attempt, maxRetries, delayMs, reason) {
-      console.log(
-        `[MediaCache] RETRY ${shortKey(url)} attempt ${attempt + 1}/${maxRetries} in ${delayMs}ms (${reason})`
-      );
+      log.debug(`RETRY ${shortKey(url)} attempt ${attempt + 1}/${maxRetries} in ${delayMs}ms (${reason})`);
     },
     warn(message) {
-      console.warn(`[MediaCache] ${message}`);
+      log.warn(message);
     },
   };
 }
-
-function noop(): void {}

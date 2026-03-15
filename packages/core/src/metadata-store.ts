@@ -1,30 +1,37 @@
 import type { CacheEntryMetadata, CacheStrategy, StorageAdapter } from "./types.js";
+import type { IndexStorageAdapter } from "./index-storage.js";
+import { StorageBackedIndexStorage } from "./index-storage.js";
+import { createNamespacedLogger } from "./log.js";
+
+const log = createNamespacedLogger("metadata");
 
 const METADATA_PREFIX = "__meta__:";
 const METADATA_INDEX_KEY = "__meta_index__";
 
 /**
- * Manages cache entry metadata, persisted via the storage adapter.
- * Metadata is stored as JSON alongside the cached binary data.
+ * Manages cache entry metadata, persisted via an IndexStorageAdapter.
+ * By default falls back to the main StorageAdapter (wrapped).
  */
 export class MetadataStore {
   private cache = new Map<string, CacheEntryMetadata>();
   private dirty = false;
+  private indexStorage: IndexStorageAdapter;
 
-  constructor(private storage: StorageAdapter) {}
+  constructor(storage: StorageAdapter, indexStorage?: IndexStorageAdapter) {
+    this.indexStorage = indexStorage ?? new StorageBackedIndexStorage(storage);
+  }
 
   async load(): Promise<void> {
-    const indexData = await this.storage.read(METADATA_INDEX_KEY);
-    if (!indexData) return;
+    const json = await this.indexStorage.get(METADATA_INDEX_KEY);
+    if (!json) return;
 
     try {
-      const json = new TextDecoder().decode(indexData);
       const entries: CacheEntryMetadata[] = JSON.parse(json);
       for (const entry of entries) {
         this.cache.set(entry.key, entry);
       }
-    } catch {
-      // Corrupt metadata — start fresh
+    } catch (err) {
+      log.warn("Corrupt metadata index — starting fresh:", String(err));
       this.cache.clear();
     }
   }
@@ -33,8 +40,7 @@ export class MetadataStore {
     if (!this.dirty) return;
     const entries = Array.from(this.cache.values());
     const json = JSON.stringify(entries);
-    const data = new TextEncoder().encode(json).buffer as ArrayBuffer;
-    await this.storage.write(METADATA_INDEX_KEY, data);
+    await this.indexStorage.set(METADATA_INDEX_KEY, json);
     this.dirty = false;
   }
 
@@ -123,6 +129,7 @@ export class MetadataStore {
       size?: number;
       totalBytes?: number | null;
       headers?: Record<string, string>;
+      signedUrlExpiresAt?: number | null;
     } = {}
   ): CacheEntryMetadata {
     const now = Date.now();
@@ -151,6 +158,7 @@ export class MetadataStore {
       totalBytes: options.totalBytes ?? null,
       complete: true,
       stale: false,
+      signedUrlExpiresAt: options.signedUrlExpiresAt ?? null,
     };
   }
 }

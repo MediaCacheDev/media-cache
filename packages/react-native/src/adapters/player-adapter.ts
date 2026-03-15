@@ -1,4 +1,5 @@
 import type { MediaCache, CacheRequestOptions, ByteRange, StorageAdapter, Fetcher } from "media-cache-core";
+import { ConfigError } from "media-cache-core";
 import type { PlayerAdapter, PlayerAdapterConfig } from "../types.js";
 
 type EventListener = (event: unknown) => void;
@@ -150,7 +151,7 @@ export function createPlayerAdapter(
     if (!emitter || !storage || !fetcher) {
       bus.emit("error", {
         type: "error",
-        error: new Error(
+        error: new ConfigError(
           "Streaming mode requires cache internals (_emitter, _storage, _fetcher). " +
           "Ensure you are using a MediaCache created by createMediaCache()."
         ),

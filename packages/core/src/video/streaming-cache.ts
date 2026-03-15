@@ -10,6 +10,9 @@ import {
   computeSeekRange,
 } from "./mp4-parser.js";
 import type { Mp4TrackInfo, Mp4Layout } from "./mp4-parser.js";
+import { createNamespacedLogger } from "../log.js";
+
+const log = createNamespacedLogger("streaming");
 
 export interface StreamingCacheConfig {
   prefetchWindowMs?: number;
@@ -99,9 +102,9 @@ export function createStreamingSession(
       fastStart = layout.moovFirst;
 
       if (!fastStart && warnOnSlowStart) {
-        console.warn(
-          `[MediaCache] moov atom is not at file start for "${url}". ` +
-          `Consider re-encoding with -movflags +faststart for optimal streaming.`
+        log.warn(
+          `moov atom is not at file start for "${url}".`,
+          "Consider re-encoding with -movflags +faststart for optimal streaming."
         );
       }
     }

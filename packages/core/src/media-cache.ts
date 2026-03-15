@@ -11,6 +11,7 @@ import type {
   MediaCache,
   MediaCacheConfig,
   QueueState,
+  SyncResult,
 } from "./types.js";
 import { CacheEventEmitter } from "./event-emitter.js";
 import { MetadataStore } from "./metadata-store.js";
@@ -20,13 +21,14 @@ import { EvictionManager } from "./eviction.js";
 import { resolveWithStrategy } from "./strategies.js";
 import { resolveCacheKey } from "./cache-key.js";
 import { createLogger } from "./logger.js";
+import { ConfigError } from "./errors.js";
 
 /**
  * Creates a MediaCache instance — the one cache engine to serve them all.
  */
 export function createMediaCache(config: MediaCacheConfig): MediaCache {
   const emitter = new CacheEventEmitter();
-  const metadata = new MetadataStore(config.storage);
+  const metadata = new MetadataStore(config.storage, config.indexStorage);
   const plugins = new PluginRunner(config.plugins ?? []);
   const queue = new DownloadQueue(config.concurrency?.maxConcurrent ?? 6);
   const eviction = new EvictionManager(
@@ -92,11 +94,26 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
 
   // ─── Public API ──────────────────────────────────────────
 
-  function get(url: string, options: CacheRequestOptions = {}): DownloadHandle {
+  function get(
+    urlOrOptions: string | (CacheRequestOptions & { cacheKey: string; resolveSignedUrl: import("./types.js").SignedUrlResolver }),
+    maybeOptions?: CacheRequestOptions
+  ): DownloadHandle {
+    let url: string;
+    let options: CacheRequestOptions;
+
+    if (typeof urlOrOptions === "string") {
+      url = urlOrOptions;
+      options = maybeOptions ?? {};
+    } else {
+      // Options-only overload: cacheKey + resolveSignedUrl, no URL needed
+      url = "";
+      options = urlOrOptions;
+    }
+
     const priority = options.priority ?? "normal";
 
     const { promise, cancel, setPriority } = queue.enqueue(
-      resolveCacheKey(url, options, config.debug),
+      resolveCacheKey(url, options, config),
       priority,
       async (signal) => {
         await ensureInitialized();
@@ -105,7 +122,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
         emitter.emit({
           type: "mediaRequested",
           timestamp: Date.now(),
-          key: resolveCacheKey(url, options, config.debug),
+          key: resolveCacheKey(url, options, config),
           url,
         });
 
@@ -124,7 +141,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
           const err = error instanceof Error ? error : new Error(String(error));
           const fallback = await plugins.runHandlerDidError(
             url,
-            resolveCacheKey(url, options, config.debug),
+            resolveCacheKey(url, options, config),
             options,
             err
           );
@@ -160,7 +177,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     options: { mode?: InvalidationMode } = {}
   ): Promise<void> {
     await ensureInitialized();
-    const key = resolveCacheKey(url, {}, config.debug);
+    const key = resolveCacheKey(url, {}, config);
     const mode = options.mode ?? "hard";
 
     if (mode === "soft") {
@@ -255,7 +272,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
 
   async function has(url: string): Promise<boolean> {
     await ensureInitialized();
-    const key = resolveCacheKey(url, {}, config.debug);
+    const key = resolveCacheKey(url, {}, config);
     return metadata.has(key);
   }
 
@@ -269,6 +286,107 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
   function destroy(): void {
     eviction.stop();
     emitter.removeAllListeners();
+  }
+
+  function hasSync(url: string): boolean {
+    const key = resolveCacheKey(url, {}, config);
+    return metadata.has(key);
+  }
+
+  function getMetadataSync(url: string): import("./types.js").CacheEntryMetadata | null {
+    const key = resolveCacheKey(url, {}, config);
+    return metadata.get(key);
+  }
+
+  function getEntrySync(key: string): import("./types.js").CacheEntryMetadata | null {
+    return metadata.get(key);
+  }
+
+  const METADATA_INDEX_KEY = "__meta_index__";
+  const RANGEMAP_SUFFIX = ":rangemap";
+
+  async function sync(): Promise<SyncResult> {
+    await ensureInitialized();
+
+    const result: SyncResult = {
+      orphanedEntries: [],
+      orphanedFiles: [],
+      removedOrphanedFiles: 0,
+    };
+
+    const syncConfig = config.sync ?? {};
+    const removeOrphanedFiles = syncConfig.removeOrphanedFiles ?? false;
+
+    // 1. Check index entries against storage — remove orphaned index entries
+    const allEntries = metadata.getAll();
+    for (const entry of allEntries) {
+      const exists = await config.storage.exists(entry.key);
+      if (!exists) {
+        metadata.delete(entry.key);
+        result.orphanedEntries.push(entry.key);
+        emitter.emit({
+          type: "cacheSyncOrphaned",
+          timestamp: Date.now(),
+          key: entry.key,
+          url: entry.url,
+        });
+      }
+    }
+
+    // 2. Check storage keys against index — find orphaned files
+    const allKeys = await config.storage.listKeys();
+    for (const key of allKeys) {
+      // Skip internal metadata keys
+      if (key === METADATA_INDEX_KEY) continue;
+      if (key.endsWith(RANGEMAP_SUFFIX)) continue;
+      if (key.startsWith("__meta__:")) continue;
+
+      if (!metadata.has(key)) {
+        result.orphanedFiles.push(key);
+        if (removeOrphanedFiles) {
+          await config.storage.delete(key);
+          result.removedOrphanedFiles++;
+        }
+      }
+    }
+
+    if (result.orphanedEntries.length > 0) {
+      await metadata.persist();
+    }
+
+    emitter.emit({
+      type: "cacheSyncCompleted",
+      timestamp: Date.now(),
+      key: "*",
+    });
+
+    return result;
+  }
+
+  // Set up periodic sync if configured
+  let syncTimer: ReturnType<typeof setInterval> | null = null;
+  const syncConfig = config.sync ?? {};
+
+  if (syncConfig.enabled !== false && syncConfig.periodic) {
+    const intervalMs = syncConfig.intervalMs ?? 300_000;
+    syncTimer = setInterval(() => {
+      sync().catch(() => {});
+    }, intervalMs);
+  }
+
+  // Wrap destroy to clear sync timer
+  const originalDestroy = destroy;
+  function destroyWithSync(): void {
+    if (syncTimer) {
+      clearInterval(syncTimer);
+      syncTimer = null;
+    }
+    originalDestroy();
+  }
+
+  // Handle onStartup sync
+  if (syncConfig.enabled !== false && syncConfig.onStartup) {
+    ensureInitialized().then(() => sync()).catch(() => {});
   }
 
   const cache: MediaCache = {
@@ -286,7 +404,11 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     getQueueState,
     has,
     on,
-    destroy,
+    destroy: destroyWithSync,
+    hasSync,
+    getMetadataSync,
+    getEntrySync,
+    sync,
   };
 
   // Expose internals for streaming adapters (not part of public API)
@@ -302,10 +424,9 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
 // ─── Internal Helpers ────────────────────────────────────────
 
 function globalFetch(): (url: string, init?: RequestInit) => Promise<Response> {
-  if (typeof fetch !== "undefined") return fetch;
-  throw new Error(
-    "[MediaCache] No fetch function available. " +
-      "Pass a `request` function to createMediaCache()."
+  if (typeof fetch !== "undefined") return fetch.bind(globalThis);
+  throw new ConfigError(
+    "No fetch function available. Pass a `request` function to createMediaCache()."
   );
 }
 

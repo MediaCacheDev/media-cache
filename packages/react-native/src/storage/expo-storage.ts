@@ -1,4 +1,5 @@
 import type { StorageAdapter } from "media-cache-core";
+import { StorageError } from "media-cache-core";
 import type { ExpoFS, ExpoStorageConfig } from "../types.js";
 
 /**
@@ -24,9 +25,8 @@ export class ExpoStorageAdapter implements StorageAdapter {
         ? config.fs.documentDirectory
         : config.fs.cacheDirectory;
     if (!root) {
-      throw new Error(
-        "[MediaCache] Expo filesystem directory not available. " +
-          "Ensure expo-file-system is properly installed."
+      throw new StorageError(
+        "Expo filesystem directory not available. Ensure expo-file-system is properly installed."
       );
     }
     const base = root.endsWith("/") ? root.slice(0, -1) : root;

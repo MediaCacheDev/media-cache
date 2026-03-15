@@ -399,6 +399,113 @@ describe("createMediaCache", () => {
     });
   });
 
+  // ─── Sync API ───────────────────────────────────────────
+
+  describe("sync API", () => {
+    it("hasSync returns false for uncached URL", async () => {
+      await cache.has("https://cdn.example.com/nope.jpg"); // ensure init
+      expect(cache.hasSync("https://cdn.example.com/nope.jpg")).toBe(false);
+    });
+
+    it("hasSync returns true after caching", async () => {
+      await cache.get("https://cdn.example.com/sync-test.jpg");
+      expect(cache.hasSync("https://cdn.example.com/sync-test.jpg")).toBe(true);
+    });
+
+    it("getMetadataSync returns null for uncached URL", async () => {
+      await cache.has("https://cdn.example.com/nope.jpg");
+      expect(cache.getMetadataSync("https://cdn.example.com/nope.jpg")).toBeNull();
+    });
+
+    it("getMetadataSync returns metadata after caching", async () => {
+      await cache.get("https://cdn.example.com/sync-meta.jpg");
+      const meta = cache.getMetadataSync("https://cdn.example.com/sync-meta.jpg");
+      expect(meta).not.toBeNull();
+      expect(meta!.key).toBe("https://cdn.example.com/sync-meta.jpg");
+    });
+
+    it("getEntrySync returns entry by raw key", async () => {
+      await cache.get("https://cdn.example.com/entry-test.jpg");
+      const entry = cache.getEntrySync("https://cdn.example.com/entry-test.jpg");
+      expect(entry).not.toBeNull();
+      expect(entry!.url).toBe("https://cdn.example.com/entry-test.jpg");
+    });
+
+    it("getEntrySync returns null for unknown key", async () => {
+      await cache.has("https://cdn.example.com/x.jpg");
+      expect(cache.getEntrySync("nonexistent")).toBeNull();
+    });
+  });
+
+  // ─── Sync ───────────────────────────────────────────────
+
+  describe("sync()", () => {
+    it("detects orphaned index entries (file missing from storage)", async () => {
+      // Cache an item
+      await cache.get("https://cdn.example.com/orphan-test.jpg");
+      expect(cache.hasSync("https://cdn.example.com/orphan-test.jpg")).toBe(true);
+
+      // Directly delete the file from storage (simulating OS cache clear)
+      await storage.delete("https://cdn.example.com/orphan-test.jpg");
+
+      const result = await cache.sync();
+      expect(result.orphanedEntries).toContain("https://cdn.example.com/orphan-test.jpg");
+      expect(cache.hasSync("https://cdn.example.com/orphan-test.jpg")).toBe(false);
+    });
+
+    it("detects orphaned files (in storage but not indexed)", async () => {
+      // Write a file directly to storage without going through the cache
+      const data = new TextEncoder().encode("rogue file").buffer as ArrayBuffer;
+      await storage.write("rogue-file.dat", data);
+
+      const result = await cache.sync();
+      expect(result.orphanedFiles).toContain("rogue-file.dat");
+      // Not removed by default
+      expect(result.removedOrphanedFiles).toBe(0);
+      expect(await storage.exists("rogue-file.dat")).toBe(true);
+    });
+
+    it("removes orphaned files when configured", async () => {
+      const c = createMediaCache({
+        storage,
+        request: fetcher,
+        sync: { removeOrphanedFiles: true },
+      });
+
+      // Trigger init
+      await c.has("https://cdn.example.com/x.jpg");
+
+      const data = new TextEncoder().encode("orphan").buffer as ArrayBuffer;
+      await storage.write("orphan-file.dat", data);
+
+      const result = await c.sync();
+      expect(result.orphanedFiles).toContain("orphan-file.dat");
+      expect(result.removedOrphanedFiles).toBe(1);
+      expect(await storage.exists("orphan-file.dat")).toBe(false);
+
+      c.destroy();
+    });
+
+    it("emits cacheSyncOrphaned event", async () => {
+      const events: CacheEvent[] = [];
+      cache.on("cacheSyncOrphaned", (e) => events.push(e));
+
+      await cache.get("https://cdn.example.com/sync-event.jpg");
+      await storage.delete("https://cdn.example.com/sync-event.jpg");
+      await cache.sync();
+
+      expect(events.length).toBe(1);
+      expect(events[0].key).toBe("https://cdn.example.com/sync-event.jpg");
+    });
+
+    it("emits cacheSyncCompleted event", async () => {
+      const events: CacheEvent[] = [];
+      cache.on("cacheSyncCompleted", (e) => events.push(e));
+      await cache.sync();
+      expect(events.length).toBe(1);
+    });
+  });
+
   // ─── Cleanup ────────────────────────────────────────────
 
   describe("cleanup", () => {

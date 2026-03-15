@@ -1,6 +1,7 @@
 import type {
   MediaCache,
   CacheMetrics,
+  CacheEntryMetadata,
   QueueState,
   CacheEvent,
   CacheEventType,
@@ -25,6 +26,7 @@ export interface CacheSnapshot {
   metrics: CacheMetrics;
   queue: QueueState;
   downloads: Readonly<Record<string, DownloadState>>;
+  entries: ReadonlyArray<CacheEntryMetadata>;
   activeCount: number;
   lastEvent: CacheEvent | null;
 }
@@ -53,8 +55,22 @@ const ALL_EVENTS: CacheEventType[] = [
   "cacheExpired",
   "cacheInvalidated",
   "cacheCleared",
+  "cacheSyncOrphaned",
+  "cacheSyncCompleted",
   "error",
 ];
+
+/** Events that mutate the cache index and require an entries refresh. */
+const MUTATION_EVENTS = new Set<CacheEventType>([
+  "cacheStored",
+  "cacheEvicted",
+  "cacheExpired",
+  "cacheInvalidated",
+  "cacheCleared",
+  "cacheSyncOrphaned",
+  "cacheSyncCompleted",
+  "downloadCompleted",
+]);
 
 // ─── Implementation ──────────────────────────────────────
 
@@ -75,17 +91,46 @@ export function createCacheStore(cache: MediaCache): CacheStore {
   const downloads = new Map<string, DownloadState>();
   const unsubscribers: Array<() => void> = [];
 
-  let snapshot = buildSnapshot(cache, downloads, null);
+  let entries: ReadonlyArray<CacheEntryMetadata> = [];
+  let entriesStale = true;
+  let refreshScheduled = false;
+
+  let snapshot = buildSnapshot(cache, downloads, entries, null);
+
+  function scheduleEntriesRefresh(): void {
+    if (refreshScheduled) return;
+    refreshScheduled = true;
+    Promise.resolve().then(async () => {
+      refreshScheduled = false;
+      if (!entriesStale) return;
+      try {
+        const fresh = await cache.list();
+        entries = Object.freeze(fresh);
+        entriesStale = false;
+        snapshot = buildSnapshot(cache, downloads, entries, snapshot.lastEvent);
+        notify();
+      } catch {
+        // list() failure should not break the store
+      }
+    });
+  }
 
   function handleEvent(event: CacheEvent): void {
     updateDownloads(event, downloads);
-    snapshot = buildSnapshot(cache, downloads, event);
+    if (MUTATION_EVENTS.has(event.type)) {
+      entriesStale = true;
+      scheduleEntriesRefresh();
+    }
+    snapshot = buildSnapshot(cache, downloads, entries, event);
     notify();
   }
 
   for (const type of ALL_EVENTS) {
     unsubscribers.push(cache.on(type, handleEvent));
   }
+
+  // Eagerly load entries on creation
+  scheduleEntriesRefresh();
 
   function subscribe(listener: () => void): () => void {
     listeners.add(listener);
@@ -125,6 +170,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
 function buildSnapshot(
   cache: MediaCache,
   downloads: Map<string, DownloadState>,
+  entries: ReadonlyArray<CacheEntryMetadata>,
   lastEvent: CacheEvent | null
 ): CacheSnapshot {
   const metrics = cache.getMetrics();
@@ -138,6 +184,7 @@ function buildSnapshot(
     metrics,
     queue,
     downloads: Object.freeze(downloadsRecord),
+    entries,
     activeCount: queue.active,
     lastEvent,
   });

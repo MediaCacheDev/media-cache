@@ -1,5 +1,8 @@
 import type { StorageAdapter, ByteRange } from "./types.js";
 import { RangeMap } from "./range-map.js";
+import { createNamespacedLogger } from "./log.js";
+
+const log = createNamespacedLogger("range-store");
 
 const RANGE_PREFIX = ":range:";
 const RANGEMAP_SUFFIX = ":rangemap";
@@ -133,7 +136,8 @@ export class RangeStore {
       const json = new TextDecoder().decode(data);
       const ranges: ByteRange[] = JSON.parse(json);
       return RangeMap.fromJSON(ranges);
-    } catch {
+    } catch (err) {
+      log.warn("Corrupt range map for", key, "— starting fresh:", String(err));
       return new RangeMap();
     }
   }

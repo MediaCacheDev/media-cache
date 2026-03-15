@@ -12,6 +12,17 @@ import type { CacheEventEmitter } from "./event-emitter.js";
 import { resolveCacheKey, resolveFilename } from "./cache-key.js";
 import type { PluginRunner } from "./plugin-runner.js";
 import { resolveRetryOptions, withRetry } from "./retry.js";
+import { createNamespacedLogger } from "./log.js";
+import { normalizeResolverResult, isSignedUrlExpired } from "./signed-url.js";
+import {
+  CacheOnlyMissError,
+  SignedUrlExpiredError,
+  HttpError,
+  ContentLengthMismatchError,
+  MediaCacheError,
+} from "./errors.js";
+
+const log = createNamespacedLogger("strategy");
 
 export interface StrategyContext {
   storage: StorageAdapter;
@@ -45,7 +56,7 @@ export async function resolveWithStrategy(
     case "network-only":
       return networkOnly(url, options, ctx);
     default:
-      throw new Error(`Unknown cache strategy: ${strategy as string}`);
+      throw new MediaCacheError("UNKNOWN_STRATEGY", `Unknown cache strategy: ${strategy as string}`);
   }
 }
 
@@ -119,8 +130,8 @@ async function staleWhileRevalidate(
       emitHit(ctx, key, url, data.byteLength);
 
       // Revalidate in the background — fire and forget
-      fetchAndStore(url, key, options, ctx).catch(() => {
-        // Background revalidation failed silently
+      fetchAndStore(url, key, options, ctx).catch((err) => {
+        log.debug("SWR background revalidation failed for", key, String(err));
       });
 
       return buildResult(key, entry, "cached", true);
@@ -151,9 +162,7 @@ async function cacheOnly(
   }
 
   emitMiss(ctx, key, url);
-  throw new Error(
-    `[MediaCache] Cache-only: no cached entry for "${url}" (key: "${key}")`
-  );
+  throw new CacheOnlyMissError(url, key);
 }
 
 /**
@@ -176,7 +185,7 @@ async function resolveKey(
   options: CacheRequestOptions,
   ctx: StrategyContext
 ): Promise<string> {
-  const rawKey = resolveCacheKey(url, options, ctx.config.debug);
+  const rawKey = resolveCacheKey(url, options, ctx.config);
   return ctx.plugins.runCacheKeyWillResolve(url, rawKey, options);
 }
 
@@ -191,18 +200,37 @@ async function fetchAndStore(
   await ctx.plugins.runDownloadWillStart(url, key, options);
 
   const resolver = options.resolveSignedUrl ?? ctx.config.resolveSignedUrl;
-  let currentFetchUrl = resolver ? await resolver(key) : url;
+  let currentFetchUrl: string;
+  let signedUrlExpiresAt: number | undefined;
+
+  if (resolver) {
+    const existing = ctx.metadata.get(key);
+    if (existing?.url && !isSignedUrlExpired(existing.signedUrlExpiresAt)) {
+      currentFetchUrl = existing.url;
+      signedUrlExpiresAt = existing.signedUrlExpiresAt ?? undefined;
+    } else {
+      const resolved = normalizeResolverResult(await resolver(key));
+      currentFetchUrl = resolved.url;
+      signedUrlExpiresAt = resolved.expiresAt;
+    }
+  } else {
+    currentFetchUrl = url;
+  }
 
   const headers = mergeHeaders(ctx.config.headers, options.headers);
   const method = options.method ?? ctx.config.method ?? "GET";
 
-  // Conditional request: use stored ETag/Last-Modified for revalidation
+  // Conditional request: use stored ETag/Last-Modified for revalidation.
+  // Skip for network-only — that strategy always wants a full fresh response.
+  const effectiveStrategy = options.strategy ?? ctx.config.defaultStrategy ?? "cache-first";
   const existingEntry = ctx.metadata.get(key);
-  if (existingEntry?.etag) {
-    headers["If-None-Match"] = existingEntry.etag;
-  }
-  if (existingEntry?.lastModified) {
-    headers["If-Modified-Since"] = existingEntry.lastModified;
+  if (effectiveStrategy !== "network-only") {
+    if (existingEntry?.etag) {
+      headers["If-None-Match"] = existingEntry.etag;
+    }
+    if (existingEntry?.lastModified) {
+      headers["If-Modified-Since"] = existingEntry.lastModified;
+    }
   }
 
   ctx.emitter.emit({
@@ -227,14 +255,14 @@ async function fetchAndStore(
       // 403 with a signed URL resolver means the signature likely expired —
       // re-resolve before the retry loop fires again
       if (resp.status === 403 && resolver) {
-        currentFetchUrl = await resolver(key);
-        throw new Error(
-          `[MediaCache] HTTP 403 (signed URL expired) for "${key}" — re-resolving`
-        );
+        const resolved = normalizeResolverResult(await resolver(key));
+        currentFetchUrl = resolved.url;
+        signedUrlExpiresAt = resolved.expiresAt;
+        throw new SignedUrlExpiredError(key);
       }
 
       if (!resp.ok && resp.status !== 304 && isRetryableStatus(resp.status)) {
-        throw new Error(`[MediaCache] HTTP ${resp.status} for "${currentFetchUrl}"`);
+        throw new HttpError(resp.status, currentFetchUrl);
       }
       return resp;
     };
@@ -251,11 +279,7 @@ async function fetchAndStore(
             key,
             url,
           });
-          if (ctx.config.debug) {
-            console.log(
-              `[MediaCache] RETRY ${url} attempt ${attempt + 1}/${retryOptions.maxRetries} in ${delayMs}ms (${error.message})`
-            );
-          }
+          log.debug(`RETRY ${url} attempt ${attempt + 1}/${retryOptions.maxRetries} in ${delayMs}ms (${error.message})`);
         }
       );
     } else {
@@ -288,9 +312,7 @@ async function fetchAndStore(
   }
 
   if (!response.ok) {
-    const err = new Error(
-      `[MediaCache] HTTP ${response.status} for "${url}"`
-    );
+    const err = new HttpError(response.status, url);
     await ctx.plugins.runDownloadDidFail(url, key, options, err);
     ctx.emitter.emit({
       type: "downloadFailed",
@@ -307,10 +329,7 @@ async function fetchAndStore(
 
   // Content-Length verification
   if (totalBytes !== null && data.byteLength !== totalBytes) {
-    const err = new Error(
-      `[MediaCache] Content-Length mismatch for "${url}": ` +
-        `expected ${totalBytes}, received ${data.byteLength}`
-    );
+    const err = new ContentLengthMismatchError(url, totalBytes, data.byteLength);
     await ctx.plugins.runDownloadDidFail(url, key, options, err);
     throw err;
   }
@@ -320,9 +339,10 @@ async function fetchAndStore(
 
   await ctx.storage.write(key, finalData);
 
-  const filename = resolveFilename(url, options);
+  const storedUrl = resolver ? currentFetchUrl : url;
+  const filename = resolveFilename(url || currentFetchUrl, options);
   const ttl = resolveTtl(response, options, ctx.config);
-  const entry = ctx.metadata.createEntry(key, url, filename, {
+  const entry = ctx.metadata.createEntry(key, storedUrl, filename, {
     strategy: options.strategy ?? ctx.config.defaultStrategy,
     ttl,
     tags: options.tags,
@@ -332,6 +352,7 @@ async function fetchAndStore(
     size: finalData.byteLength,
     totalBytes,
     headers: extractCacheHeaders(response),
+    signedUrlExpiresAt: signedUrlExpiresAt ?? null,
   });
 
   entry.etag = response.headers.get("ETag");

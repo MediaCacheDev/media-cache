@@ -35,11 +35,12 @@ describe("createCacheStore", () => {
 
   // ─── Initial state ─────────────────────────────────────
 
-  it("returns an initial snapshot with zero metrics", () => {
+  it("returns an initial snapshot with zero metrics and empty entries", () => {
     const snap = store.getSnapshot();
     expect(snap.metrics.totalRequests).toBe(0);
     expect(snap.queue.active).toBe(0);
     expect(snap.downloads).toEqual({});
+    expect(snap.entries).toEqual([]);
     expect(snap.activeCount).toBe(0);
     expect(snap.lastEvent).toBeNull();
   });
@@ -194,5 +195,57 @@ describe("createCacheStore", () => {
     await cache.get("https://cdn.example.com/safe.jpg");
 
     expect(good).toHaveBeenCalled();
+  });
+
+  // ─── Entries (metadata exposure) ──────────────────────
+
+  it("refreshes entries after a download completes", async () => {
+    await cache.get("https://cdn.example.com/entry1.jpg");
+
+    // entries refresh happens asynchronously via microtask — give it a tick
+    await new Promise((r) => setTimeout(r, 10));
+
+    const snap = store.getSnapshot();
+    expect(snap.entries.length).toBeGreaterThanOrEqual(1);
+    const found = snap.entries.find((e) => e.url === "https://cdn.example.com/entry1.jpg");
+    expect(found).toBeDefined();
+    expect(found!.size).toBeGreaterThan(0);
+  });
+
+  it("entries update when items are evicted", async () => {
+    await cache.get("https://cdn.example.com/evict1.jpg");
+    await new Promise((r) => setTimeout(r, 10));
+
+    const before = store.getSnapshot();
+    const key = before.entries[0]?.key;
+    expect(key).toBeDefined();
+
+    await cache.delete(key!);
+    await new Promise((r) => setTimeout(r, 10));
+
+    const after = store.getSnapshot();
+    const gone = after.entries.find((e) => e.key === key);
+    expect(gone).toBeUndefined();
+  });
+
+  it("entries update when cache is cleared", async () => {
+    await cache.get("https://cdn.example.com/clear1.jpg");
+    await cache.get("https://cdn.example.com/clear2.jpg");
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(store.getSnapshot().entries.length).toBeGreaterThanOrEqual(2);
+
+    await cache.clear();
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(store.getSnapshot().entries.length).toBe(0);
+  });
+
+  it("entries array is frozen", async () => {
+    await cache.get("https://cdn.example.com/frozen.jpg");
+    await new Promise((r) => setTimeout(r, 10));
+
+    const snap = store.getSnapshot();
+    expect(Object.isFrozen(snap.entries)).toBe(true);
   });
 });

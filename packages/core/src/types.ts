@@ -29,6 +29,14 @@ export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "HEAD";
 /** Naming strategy for cached files. */
 export type NamingStrategy = "original" | "uuid" | "custom";
 
+/** Cache key derivation strategy — controls how URLs map to cache keys. */
+export interface CacheKeyStrategy {
+  /** Include query string parameters in the cache key. Default: false (strips query). */
+  includeQueryString?: boolean;
+  /** Request headers whose values should be folded into the cache key. */
+  includeHeaders?: string[];
+}
+
 /** Invalidation mode — soft marks stale, hard deletes immediately. */
 export type InvalidationMode = "soft" | "hard";
 
@@ -67,18 +75,49 @@ export interface CacheEntryMetadata {
   totalBytes: number | null;
   complete: boolean;
   stale: boolean;
+  /** Epoch timestamp (ms) when the signed URL expires. Null when unknown. */
+  signedUrlExpiresAt: number | null;
+}
+
+/**
+ * Result of resolving a signed URL.
+ * `expiresAt` is an epoch timestamp (ms) — if provided, the library will
+ * proactively re-resolve before expiry rather than waiting for a 403.
+ */
+export interface SignedUrlResult {
+  url: string;
+  expiresAt?: number;
 }
 
 /**
  * Callback to resolve a signed URL from a cache key.
  * Called before fetch when the actual download URL must be obtained dynamically
  * (e.g. S3/CloudFront signed URLs that expire).
+ *
+ * May return a plain string URL (no expiry tracking) or a `SignedUrlResult`
+ * with an optional `expiresAt` for proactive refresh.
  */
-export type SignedUrlResolver = (key: string) => Promise<string> | string;
+export type SignedUrlResolver = (key: string) => Promise<string | SignedUrlResult> | string | SignedUrlResult;
+
+/** Cache synchronisation configuration. */
+export interface SyncConfig {
+  /** Master switch — false disables automatic sync. Manual cache.sync() still works. */
+  enabled?: boolean;
+  /** Run sync when cache initialises. Default: false. */
+  onStartup?: boolean;
+  /** Enable periodic sync. Default: false. */
+  periodic?: boolean;
+  /** Interval for periodic sync in ms. Default: 300000 (5 minutes). */
+  intervalMs?: number;
+  /** Remove files found on disk that have no index entry. Default: false. */
+  removeOrphanedFiles?: boolean;
+}
 
 /** Options for createMediaCache — the birth configuration of the cache. */
 export interface MediaCacheConfig {
   storage: StorageAdapter;
+  /** Optional separate storage for the metadata index (MMKV, AsyncStorage, etc.). Falls back to main storage if omitted. */
+  indexStorage?: import("./index-storage.js").IndexStorageAdapter;
   request?: Fetcher;
   method?: HttpMethod;
   headers?: Record<string, string>;
@@ -94,6 +133,10 @@ export interface MediaCacheConfig {
   warnOnSlowStart?: boolean;
   ignoreServerHeaders?: boolean;
   resolveSignedUrl?: SignedUrlResolver;
+  /** Global cache key derivation strategy. Per-request overrides take precedence. */
+  cacheKeyStrategy?: CacheKeyStrategy;
+  /** Cache synchronisation options. */
+  sync?: SyncConfig;
 }
 
 /** Concurrency configuration. */
@@ -103,12 +146,23 @@ export interface ConcurrencyConfig {
   maxBandwidth?: string;
 }
 
+/** Per-status-code retry behaviour. */
+export interface StatusCodeRetryConfig {
+  retry: boolean;
+  backoffMs?: number;
+  maxRetries?: number;
+}
+
 /** Retry configuration. */
 export interface RetryConfig {
+  /** Whether retries are enabled. Default: false (disabled). */
+  enabled?: boolean;
   maxRetries?: number;
   backoff?: "fixed" | "exponential" | "linear";
   backoffDelay?: number;
   retryOnReconnect?: boolean;
+  /** Per-HTTP-status-code retry configuration. */
+  perStatusCode?: Record<number, StatusCodeRetryConfig>;
 }
 
 /** Per-request options passed to cache.get(). */
@@ -132,6 +186,8 @@ export interface CacheRequestOptions {
   onProgress?: (event: DownloadProgressEvent) => void;
   retry?: boolean | RetryConfig;
   resolveSignedUrl?: SignedUrlResolver;
+  /** Per-request cache key derivation strategy. Overrides global config. */
+  cacheKeyStrategy?: CacheKeyStrategy;
 }
 
 /** Download progress event. */
@@ -220,6 +276,8 @@ export type CacheEventType =
   | "cacheExpired"
   | "cacheInvalidated"
   | "cacheCleared"
+  | "cacheSyncOrphaned"
+  | "cacheSyncCompleted"
   | "error";
 
 /** Base event shape. */
@@ -308,7 +366,15 @@ export interface CacheMetrics {
  * The public interface of MediaCache — the contract the cache keeps with the world.
  */
 export interface MediaCache {
+  /**
+   * Fetch a resource, returning it from cache or network based on strategy.
+   *
+   * Overload 1: URL + optional options (classic).
+   * Overload 2: Options-only — requires `cacheKey` and `resolveSignedUrl`.
+   *   The URL is obtained from `resolveSignedUrl`; no initial URL needed.
+   */
   get(url: string, options?: CacheRequestOptions): DownloadHandle;
+  get(options: CacheRequestOptions & { cacheKey: string; resolveSignedUrl: SignedUrlResolver }): DownloadHandle;
   prefetch(
     urls: string | string[],
     options?: CacheRequestOptions
@@ -329,4 +395,29 @@ export interface MediaCache {
     listener: CacheEventListener<T>
   ): () => void;
   destroy(): void;
+
+  /**
+   * Synchronous cache-read-only methods.
+   * These only inspect in-memory metadata — they never touch the network.
+   * Call after at least one async operation (which triggers initialization).
+   */
+  hasSync(url: string): boolean;
+  getMetadataSync(url: string): CacheEntryMetadata | null;
+  getEntrySync(key: string): CacheEntryMetadata | null;
+
+  /**
+   * Synchronise the index with actual storage.
+   * Removes orphaned index entries and optionally orphaned files.
+   */
+  sync(): Promise<SyncResult>;
+}
+
+/** Result of a cache synchronisation run. */
+export interface SyncResult {
+  /** Index entries whose files were missing from storage (removed from index). */
+  orphanedEntries: string[];
+  /** Files found in storage with no index entry (optionally removed). */
+  orphanedFiles: string[];
+  /** Number of orphaned files removed (if removeOrphanedFiles was enabled). */
+  removedOrphanedFiles: number;
 }

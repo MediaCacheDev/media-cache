@@ -11,6 +11,9 @@ import type {
 } from "./adapter-events.js";
 import { mapBytesToTimeline, getTrackDurationMs } from "./buffer-timeline.js";
 import type { TimeRange } from "./buffer-timeline.js";
+import { createNamespacedLogger } from "../log.js";
+
+const log = createNamespacedLogger("streaming-adapter");
 
 export interface StreamingAdapterConfig extends StreamingCacheConfig {
   prefetchWindowMs?: number;
@@ -223,8 +226,8 @@ export function createStreamingAdapter(
       try {
         await session.requestForTime(currentTimeMs, prefetchWindowMs);
         await emitBufferProgress();
-      } catch {
-        // Prefetch failed — non-critical, will retry on next tick
+      } catch (err) {
+        log.debug("Prefetch failed (will retry):", String(err));
       }
       if (!paused) schedulePrefetch();
     }, 1000);

@@ -251,13 +251,15 @@ class MyCustomStorage implements StorageAdapter {
 
 Five strategies control how the cache resolves requests:
 
-| Strategy | Behaviour |
-|---|---|
-| `cache-first` | Check cache, fetch only on miss. Fastest for static assets. |
-| `network-first` | Always fetch, fall back to cache on failure. Best for frequently changing content. |
+
+| Strategy                 | Behaviour                                                                            |
+| ------------------------ | ------------------------------------------------------------------------------------ |
+| `cache-first`            | Check cache, fetch only on miss. Fastest for static assets.                          |
+| `network-first`          | Always fetch, fall back to cache on failure. Best for frequently changing content.   |
 | `stale-while-revalidate` | Serve cache immediately, refresh in background. Best balance of speed and freshness. |
-| `cache-only` | Never fetch. Fails if not cached. For offline-only scenarios. |
-| `network-only` | Never cache. Always fetch. For one-time or sensitive requests. |
+| `cache-only`             | Never fetch. Fails if not cached. For offline-only scenarios.                        |
+| `network-only`           | Never cache. Always fetch. For one-time or sensitive requests.                       |
+
 
 Set the default strategy globally or override per-request:
 
@@ -912,22 +914,24 @@ cache.on("cacheEvicted", (event) => {
 
 All event types:
 
-| Event | Description |
-|---|---|
-| `mediaRequested` | A resource was requested |
-| `downloadStarted` | Download began |
-| `downloadProgress` | Download progress update |
-| `downloadCompleted` | Download finished |
-| `downloadFailed` | Download failed |
-| `downloadCancelled` | Download was cancelled |
-| `cacheHit` | Resource served from cache |
-| `cacheMiss` | Resource not in cache |
-| `cacheStored` | Resource written to cache |
-| `cacheEvicted` | Resource evicted from cache |
-| `cacheExpired` | Resource TTL expired |
-| `cacheInvalidated` | Resource explicitly invalidated |
-| `cacheCleared` | Entire cache cleared |
-| `error` | General error |
+
+| Event               | Description                     |
+| ------------------- | ------------------------------- |
+| `mediaRequested`    | A resource was requested        |
+| `downloadStarted`   | Download began                  |
+| `downloadProgress`  | Download progress update        |
+| `downloadCompleted` | Download finished               |
+| `downloadFailed`    | Download failed                 |
+| `downloadCancelled` | Download was cancelled          |
+| `cacheHit`          | Resource served from cache      |
+| `cacheMiss`         | Resource not in cache           |
+| `cacheStored`       | Resource written to cache       |
+| `cacheEvicted`      | Resource evicted from cache     |
+| `cacheExpired`      | Resource TTL expired            |
+| `cacheInvalidated`  | Resource explicitly invalidated |
+| `cacheCleared`      | Entire cache cleared            |
+| `error`             | General error                   |
+
 
 ### Tier 2 — Adapter Events
 
@@ -1173,34 +1177,38 @@ const { result } = renderHook(
 
 Creates a MediaCache instance. Returns the `MediaCache` interface:
 
-| Method | Description |
-|---|---|
-| `get(url, options?)` | Fetch and cache a resource. Returns a `DownloadHandle` (Promise + cancel + setPriority). |
-| `prefetch(urls, options?)` | Pre-download one or more URLs at low priority. |
-| `has(url)` | Check if a URL is cached. |
-| `invalidate(url, options?)` | Invalidate a single entry (soft or hard). |
-| `invalidateByPattern(pattern)` | Invalidate entries matching a glob or regex. |
-| `invalidateByTag(tag)` | Invalidate all entries with a given tag. |
-| `delete(key)` | Delete a single entry by cache key. |
-| `deleteMany(keys)` | Delete multiple entries. |
-| `clear()` | Clear the entire cache. |
-| `list()` | List all cached entry metadata. |
-| `stats()` | Get cache statistics (totalFiles, totalSize, maxSize). |
-| `getMetrics()` | Get performance metrics snapshot. |
-| `getQueueState()` | Get download queue state. |
-| `on(type, listener)` | Subscribe to a cache event. Returns an unsubscribe function. |
-| `destroy()` | Stop all background tasks and release resources. |
+
+| Method                         | Description                                                                              |
+| ------------------------------ | ---------------------------------------------------------------------------------------- |
+| `get(url, options?)`           | Fetch and cache a resource. Returns a `DownloadHandle` (Promise + cancel + setPriority). |
+| `prefetch(urls, options?)`     | Pre-download one or more URLs at low priority.                                           |
+| `has(url)`                     | Check if a URL is cached.                                                                |
+| `invalidate(url, options?)`    | Invalidate a single entry (soft or hard).                                                |
+| `invalidateByPattern(pattern)` | Invalidate entries matching a glob or regex.                                             |
+| `invalidateByTag(tag)`         | Invalidate all entries with a given tag.                                                 |
+| `delete(key)`                  | Delete a single entry by cache key.                                                      |
+| `deleteMany(keys)`             | Delete multiple entries.                                                                 |
+| `clear()`                      | Clear the entire cache.                                                                  |
+| `list()`                       | List all cached entry metadata.                                                          |
+| `stats()`                      | Get cache statistics (totalFiles, totalSize, maxSize).                                   |
+| `getMetrics()`                 | Get performance metrics snapshot.                                                        |
+| `getQueueState()`              | Get download queue state.                                                                |
+| `on(type, listener)`           | Subscribe to a cache event. Returns an unsubscribe function.                             |
+| `destroy()`                    | Stop all background tasks and release resources.                                         |
+
 
 ### `createCacheStore(cache)`
 
 Creates an observable state store. Returns the `CacheStore` interface:
 
-| Method | Description |
-|---|---|
+
+| Method                | Description                                      |
+| --------------------- | ------------------------------------------------ |
 | `subscribe(listener)` | Subscribe to state changes. Returns unsubscribe. |
-| `getSnapshot()` | Get the current immutable `CacheSnapshot`. |
-| `getDownload(key)` | Get a single download's state, or null. |
-| `destroy()` | Stop listening to cache events. |
+| `getSnapshot()`       | Get the current immutable `CacheSnapshot`.       |
+| `getDownload(key)`    | Get a single download's state, or null.          |
+| `destroy()`           | Stop listening to cache events.                  |
+
 
 ---
 
@@ -1239,13 +1247,15 @@ Creates an observable state store. Returns the `CacheStore` interface:
 
 ## Packages
 
-| Package | Description | Size |
-|---|---|---|
-| `media-cache-core` | Platform-agnostic cache engine | ~8KB gzipped |
-| `media-cache-web` | IndexedDB storage adapter | ~2KB gzipped |
-| `media-cache-node` | Node.js filesystem storage | ~2KB gzipped |
-| `media-cache-react` | React hooks, components, context | ~3KB gzipped |
+
+| Package                    | Description                        | Size         |
+| -------------------------- | ---------------------------------- | ------------ |
+| `media-cache-core`         | Platform-agnostic cache engine     | ~8KB gzipped |
+| `media-cache-web`          | IndexedDB storage adapter          | ~2KB gzipped |
+| `media-cache-node`         | Node.js filesystem storage         | ~2KB gzipped |
+| `media-cache-react`        | React hooks, components, context   | ~3KB gzipped |
 | `media-cache-react-native` | RN storage, player adapters, hooks | ~5KB gzipped |
+
 
 ### Sub-path Imports (Core)
 

@@ -1,17 +1,20 @@
-import type { CacheRequestOptions, HttpMethod } from "./types.js";
+import type { CacheKeyStrategy, CacheRequestOptions, HttpMethod, MediaCacheConfig } from "./types.js";
+import { createNamespacedLogger } from "./log.js";
+
+const log = createNamespacedLogger("cache-key");
 
 /**
  * Resolves the cache key for a given URL and request options.
  *
  * Key resolution order:
  * 1. Explicit `cacheKey` option — highest priority
- * 2. URL stripped of query parameters (default for GET)
- * 3. For non-GET methods without explicit cacheKey, warn in dev mode
+ * 2. Derived from URL using the cache key strategy (query string, headers)
+ * 3. For non-GET methods without explicit cacheKey, warn
  */
 export function resolveCacheKey(
   url: string,
   options?: CacheRequestOptions,
-  debug?: boolean
+  debugOrConfig?: boolean | MediaCacheConfig
 ): string {
   if (options?.cacheKey) {
     return options.cacheKey;
@@ -19,25 +22,61 @@ export function resolveCacheKey(
 
   const method: HttpMethod = options?.method ?? "GET";
 
-  if (method !== "GET" && method !== "HEAD" && debug) {
-    console.warn(
-      `[MediaCache] ${method} request to "${url}" without explicit cacheKey. ` +
-        "Different request bodies will share the same cache entry. " +
-        "Provide a cacheKey to differentiate."
+  if (method !== "GET" && method !== "HEAD") {
+    log.warn(
+      `${method} request to "${url}" without explicit cacheKey.`,
+      "Different request bodies will share the same cache entry.",
+      "Provide a cacheKey to differentiate."
     );
   }
 
-  return normalizeUrl(url);
+  const strategy = resolveKeyStrategy(options, debugOrConfig);
+  let key = normalizeUrl(url, strategy.includeQueryString);
+
+  if (strategy.includeHeaders?.length && options?.headers) {
+    const headerParts: string[] = [];
+    for (const name of strategy.includeHeaders) {
+      const value = options.headers[name] ?? options.headers[name.toLowerCase()];
+      if (value) {
+        headerParts.push(`${name.toLowerCase()}=${value}`);
+      }
+    }
+    if (headerParts.length > 0) {
+      key += `|${headerParts.sort().join("|")}`;
+    }
+  }
+
+  return key;
+}
+
+/**
+ * Resolves the effective CacheKeyStrategy by merging per-request and global config.
+ */
+function resolveKeyStrategy(
+  options?: CacheRequestOptions,
+  debugOrConfig?: boolean | MediaCacheConfig
+): CacheKeyStrategy {
+  const globalStrategy = (typeof debugOrConfig === "object" ? debugOrConfig.cacheKeyStrategy : undefined) ?? {};
+  const perRequest = options?.cacheKeyStrategy ?? {};
+
+  return {
+    includeQueryString: perRequest.includeQueryString ?? globalStrategy.includeQueryString ?? false,
+    includeHeaders: perRequest.includeHeaders ?? globalStrategy.includeHeaders,
+  };
 }
 
 /**
  * Normalizes a URL for use as a cache key.
- * Strips query parameters and fragments to avoid leaking signed tokens.
- * Preserves the path for uniqueness.
+ * By default strips query parameters and fragments to avoid leaking signed tokens.
+ * When `includeQueryString` is true, preserves query params (sorted for stability).
  */
-export function normalizeUrl(url: string): string {
+export function normalizeUrl(url: string, includeQueryString = false): string {
   try {
     const parsed = new URL(url);
+    if (includeQueryString && parsed.search) {
+      parsed.searchParams.sort();
+      return `${parsed.origin}${parsed.pathname}?${parsed.searchParams.toString()}`;
+    }
     return `${parsed.origin}${parsed.pathname}`;
   } catch {
     return url;
@@ -84,7 +123,6 @@ function generateUuid(): string {
   if (typeof crypto !== "undefined" && crypto.randomUUID) {
     return crypto.randomUUID();
   }
-  // Fallback for environments without crypto.randomUUID
   return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
     const r = (Math.random() * 16) | 0;
     const v = c === "x" ? r : (r & 0x3) | 0x8;

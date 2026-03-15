@@ -1,10 +1,44 @@
 export { createMediaCache } from "./media-cache.js";
+export {
+  MediaCacheError,
+  NetworkError,
+  HttpError,
+  SignedUrlExpiredError,
+  ContentLengthMismatchError,
+  NetworkTimeoutError,
+  OfflineError,
+  AbortedError,
+  CacheOnlyMissError,
+  ConfigError,
+  PlatformError,
+  StorageError,
+} from "./errors.js";
+export type { IndexStorageAdapter } from "./index-storage.js";
+export { MemoryIndexStorage, StorageBackedIndexStorage } from "./index-storage.js";
 export { MemoryStorageAdapter } from "./storage/memory-storage.js";
 export { CacheEventEmitter } from "./event-emitter.js";
 export { resolveCacheKey, normalizeUrl, resolveFilename } from "./cache-key.js";
 export { withRetry, computeDelay, resolveRetryOptions } from "./retry.js";
+export type { RetryOptions, StatusCodeRetryConfig as RetryStatusCodeConfig } from "./retry.js";
 export { createLogger } from "./logger.js";
 export type { CacheLogger } from "./logger.js";
+export {
+  createNamespacedLogger,
+  setLogger,
+  resetLogger,
+  getLogger,
+  isDebugEnabled,
+  setDebugNamespaces,
+  resetDebugNamespaces,
+  formatBytes,
+  shortKey,
+} from "./log.js";
+export type { Logger, LogLevel, NamespacedLogger } from "./log.js";
+export {
+  parseSignedUrlExpiry,
+  isSignedUrlExpired,
+  normalizeResolverResult,
+} from "./signed-url.js";
 export { RangeMap } from "./range-map.js";
 export { RangeStore } from "./range-store.js";
 export { fetchRange, fetchRanges, probeRangeSupport } from "./range-fetch.js";
@@ -21,6 +55,7 @@ export {
 export type {
   StorageAdapter,
   CacheStrategy,
+  CacheKeyStrategy,
   Priority,
   HttpMethod,
   NamingStrategy,
@@ -31,6 +66,7 @@ export type {
   MediaCacheConfig,
   ConcurrencyConfig,
   RetryConfig,
+  StatusCodeRetryConfig,
   CacheRequestOptions,
   DownloadProgressEvent,
   CacheResult,
@@ -51,4 +87,7 @@ export type {
   CacheMetrics,
   MediaCache,
   SignedUrlResolver,
+  SignedUrlResult,
+  SyncConfig,
+  SyncResult,
 } from "./types.js";

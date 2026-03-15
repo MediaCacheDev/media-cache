@@ -1,4 +1,7 @@
 import type { CacheEvent, CacheEventListener, CacheEventType } from "./types.js";
+import { createNamespacedLogger } from "./log.js";
+
+const log = createNamespacedLogger("events");
 
 /**
  * Typed event emitter for cache lifecycle events.
@@ -26,8 +29,8 @@ export class CacheEventEmitter {
     for (const listener of set) {
       try {
         listener(event);
-      } catch {
-        // Listener errors must never break the cache
+      } catch (err) {
+        log.warn(`Listener error on "${event.type}":`, String(err));
       }
     }
   }

@@ -2,6 +2,9 @@ import type { StorageAdapter } from "./types.js";
 import type { MetadataStore } from "./metadata-store.js";
 import type { CacheEventEmitter } from "./event-emitter.js";
 import type { PluginRunner } from "./plugin-runner.js";
+import { createNamespacedLogger } from "./log.js";
+
+const log = createNamespacedLogger("eviction");
 
 /**
  * Eviction manager — handles LRU eviction, TTL expiry, and size-based cleanup.
