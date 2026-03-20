@@ -1,0 +1,151 @@
+import type { Fetcher, ByteRange } from "./types.js";
+import { createNamespacedLogger } from "./log.js";
+
+const log = createNamespacedLogger("range-fetch");
+
+export interface RangeFetchResult {
+  data: ArrayBuffer;
+  start: number;
+  end: number;
+  totalSize: number | null;
+  supportsRanges: boolean;
+}
+
+/**
+ * Probe whether a server supports HTTP range requests for a given URL.
+ * Sends a HEAD request and checks Accept-Ranges and Content-Length.
+ */
+export async function probeRangeSupport(
+  url: string,
+  fetcher: Fetcher,
+  signal?: AbortSignal
+): Promise<{ supportsRanges: boolean; totalSize: number | null }> {
+  try {
+    const response = await fetcher(url, {
+      method: "HEAD",
+      signal,
+    });
+
+    if (!response.ok) {
+      log.debug("Range probe returned non-OK status:", response.status);
+      return { supportsRanges: false, totalSize: null };
+    }
+
+    const acceptRanges = response.headers.get("Accept-Ranges");
+    const contentLength = response.headers.get("Content-Length");
+
+    return {
+      supportsRanges: acceptRanges === "bytes",
+      totalSize: contentLength ? parseInt(contentLength, 10) : null,
+    };
+  } catch (err) {
+    log.debug("Range probe failed:", String(err));
+    return { supportsRanges: false, totalSize: null };
+  }
+}
+
+/**
+ * Fetch a specific byte range from a URL.
+ * Sends `Range: bytes=start-end` and expects a 206 Partial Content response.
+ * Falls back to full download if server doesn't support ranges.
+ */
+export async function fetchRange(
+  url: string,
+  start: number,
+  end: number,
+  fetcher: Fetcher,
+  options: {
+    headers?: Record<string, string>;
+    signal?: AbortSignal;
+  } = {}
+): Promise<RangeFetchResult> {
+  const headers: Record<string, string> = {
+    ...options.headers,
+    Range: `bytes=${start}-${end - 1}`,
+  };
+
+  const response = await fetcher(url, {
+    method: "GET",
+    headers,
+    signal: options.signal,
+  });
+
+  if (response.status === 206) {
+    const data = await response.arrayBuffer();
+    const contentRange = response.headers.get("Content-Range");
+    let totalSize: number | null = null;
+
+    if (contentRange) {
+      // Content-Range: bytes 0-999/10000
+      const match = contentRange.match(/bytes\s+(\d+)-(\d+)\/(\d+|\*)/);
+      if (match) {
+        totalSize = match[3] === "*" ? null : parseInt(match[3], 10);
+      }
+    }
+
+    return {
+      data,
+      start,
+      end: start + data.byteLength,
+      totalSize,
+      supportsRanges: true,
+    };
+  }
+
+  if (response.status === 200) {
+    // Server ignored Range header — returned full file
+    const data = await response.arrayBuffer();
+    const contentLength = response.headers.get("Content-Length");
+
+    return {
+      data,
+      start: 0,
+      end: data.byteLength,
+      totalSize: contentLength ? parseInt(contentLength, 10) : data.byteLength,
+      supportsRanges: false,
+    };
+  }
+
+  throw new Error(
+    `[MediaCache] Range fetch failed: HTTP ${response.status} for "${url}" Range: bytes=${start}-${end - 1}`
+  );
+}
+
+/**
+ * Fetch multiple byte ranges sequentially, yielding each result.
+ * Used to fill gaps identified by RangeMap.getMissing().
+ */
+export async function fetchRanges(
+  url: string,
+  ranges: ByteRange[],
+  fetcher: Fetcher,
+  options: {
+    headers?: Record<string, string>;
+    signal?: AbortSignal;
+    onRangeFetched?: (result: RangeFetchResult) => void;
+  } = {}
+): Promise<RangeFetchResult[]> {
+  const results: RangeFetchResult[] = [];
+
+  for (const range of ranges) {
+    if (options.signal?.aborted) {
+      throw new Error("Aborted");
+    }
+
+    const result = await fetchRange(
+      url,
+      range.start,
+      range.end,
+      fetcher,
+      options
+    );
+
+    results.push(result);
+    options.onRangeFetched?.(result);
+
+    // If server doesn't support ranges, we got the full file — stop
+    if (!result.supportsRanges) break;
+  }
+
+  return results;
+}

@@ -1,0 +1,298 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { MemoryStorageAdapter } from "../../storage/memory-storage.js";
+import { createVideoSession } from "../mse-session.js";
+import type {
+  PrefetchReadyEvent,
+  PhaseChangeEvent,
+  CacheProgressEvent,
+  VideoSessionPhase,
+} from "../mse-session.js";
+
+const TEST_URL = "https://cdn.example.com/adaptive.mp4";
+const FILE_SIZE = 512 * 1024;
+const INITIAL_CHUNK = 64 * 1024;
+
+function createTestData(size: number): ArrayBuffer {
+  const buf = new ArrayBuffer(size);
+  const view = new Uint8Array(buf);
+  for (let i = 0; i < size; i++) view[i] = i & 0xff;
+  return buf;
+}
+
+function createRangeFetcher(data: ArrayBuffer) {
+  const calls: Array<{ start: number; end: number }> = [];
+
+  const fn = vi.fn(async (url: string, init?: RequestInit) => {
+    const rangeHeader = init?.headers
+      ? (init.headers as Record<string, string>)["Range"]
+      : undefined;
+
+    if (rangeHeader) {
+      const match = rangeHeader.match(/bytes=(\d+)-(\d*)/);
+      if (match) {
+        const start = parseInt(match[1], 10);
+        const end = match[2] ? parseInt(match[2], 10) : data.byteLength;
+        calls.push({ start, end });
+        const slice = data.slice(start, end);
+        return new Response(new Uint8Array(slice) as unknown as BodyInit, {
+          status: 206,
+          headers: {
+            "Content-Range": `bytes ${start}-${end - 1}/${data.byteLength}`,
+            "Content-Length": String(slice.byteLength),
+            "Accept-Ranges": "bytes",
+          },
+        });
+      }
+    }
+
+    calls.push({ start: 0, end: data.byteLength });
+    return new Response(new Uint8Array(data) as unknown as BodyInit, {
+      status: 200,
+      headers: {
+        "Content-Length": String(data.byteLength),
+        "Accept-Ranges": "bytes",
+      },
+    });
+  });
+
+  return { fn, calls };
+}
+
+describe("Adaptive prefetch", () => {
+  let storage: MemoryStorageAdapter;
+  let data: ArrayBuffer;
+
+  beforeEach(() => {
+    storage = new MemoryStorageAdapter();
+    data = createTestData(FILE_SIZE);
+    stubMediaSource();
+  });
+
+  afterEach(() => {
+    unstubMediaSource();
+  });
+
+  it("with initialChunkSize, only prefetches that amount before stopping", async () => {
+    const { fn: fetcher, calls } = createRangeFetcher(data);
+    const vs = createVideoSession(TEST_URL, {
+      storage,
+      fetcher,
+      mimeType: 'video/webm; codecs="vp9"',
+      initialChunkSize: INITIAL_CHUNK,
+      chunkSize: 16 * 1024,
+      cacheInterval: 30,
+    });
+
+    const readyEvents: PrefetchReadyEvent[] = [];
+    vs.on("prefetchReady", (e) => readyEvents.push(e));
+
+    vs.startCaching();
+    expect(vs.phase).toBe("prefetching");
+
+    await vi.waitFor(() => {
+      expect(readyEvents.length).toBe(1);
+    }, { timeout: 2000 });
+
+    expect(readyEvents[0].cachedBytes).toBeLessThanOrEqual(INITIAL_CHUNK);
+    expect(readyEvents[0].totalSize).toBe(FILE_SIZE);
+
+    const pct = await vs.session.getBufferedPercent();
+    expect(pct).toBeLessThan(0.3);
+
+    vs.destroy();
+  });
+
+  it("emits prefetchReady event with correct data", async () => {
+    const { fn: fetcher } = createRangeFetcher(data);
+    const vs = createVideoSession(TEST_URL, {
+      storage,
+      fetcher,
+      mimeType: 'video/webm; codecs="vp9"',
+      initialChunkSize: INITIAL_CHUNK,
+    });
+
+    const readyEvents: PrefetchReadyEvent[] = [];
+    vs.on("prefetchReady", (e) => readyEvents.push(e));
+
+    vs.startCaching();
+
+    await vi.waitFor(() => {
+      expect(readyEvents.length).toBe(1);
+    }, { timeout: 2000 });
+
+    expect(readyEvents[0].type).toBe("prefetchReady");
+    expect(readyEvents[0].totalSize).toBe(FILE_SIZE);
+
+    vs.destroy();
+  });
+
+  it("onPlay() transitions from prefetching/idle to streaming", async () => {
+    const { fn: fetcher } = createRangeFetcher(data);
+    const vs = createVideoSession(TEST_URL, {
+      storage,
+      fetcher,
+      mimeType: 'video/webm; codecs="vp9"',
+      initialChunkSize: INITIAL_CHUNK,
+      chunkSize: 16 * 1024,
+      cacheInterval: 30,
+    });
+
+    const phases: Array<{ from: VideoSessionPhase; to: VideoSessionPhase }> = [];
+    vs.on("phaseChange", (e) => phases.push({ from: e.from, to: e.to }));
+
+    vs.startCaching();
+
+    await vi.waitFor(() => {
+      return vs.phase === "prefetching" || phases.some((p) => p.to === "prefetching");
+    }, { timeout: 1000 });
+
+    vs.onPlay();
+    expect(vs.phase).toBe("streaming");
+
+    await new Promise((r) => setTimeout(r, 300));
+
+    const pct = await vs.session.getBufferedPercent();
+    expect(pct).toBeGreaterThan(0.12);
+
+    vs.destroy();
+  });
+
+  it("onPause() with pauseOnPause=true stops downloads", async () => {
+    const { fn: fetcher, calls } = createRangeFetcher(data);
+    const vs = createVideoSession(TEST_URL, {
+      storage,
+      fetcher,
+      mimeType: 'video/webm; codecs="vp9"',
+      pauseOnPause: true,
+      chunkSize: 16 * 1024,
+      cacheInterval: 30,
+    });
+
+    vs.startCaching();
+    await new Promise((r) => setTimeout(r, 150));
+
+    vs.onPlay();
+    await new Promise((r) => setTimeout(r, 150));
+
+    const callsBefore = calls.length;
+
+    vs.onPause();
+    expect(vs.phase).toBe("paused");
+
+    await new Promise((r) => setTimeout(r, 200));
+    const callsAfter = calls.length;
+
+    expect(callsAfter - callsBefore).toBeLessThanOrEqual(1);
+
+    vs.destroy();
+  });
+
+  it("onPause() without pauseOnPause continues background downloading", async () => {
+    const { fn: fetcher, calls } = createRangeFetcher(data);
+    const vs = createVideoSession(TEST_URL, {
+      storage,
+      fetcher,
+      mimeType: 'video/webm; codecs="vp9"',
+      pauseOnPause: false,
+      chunkSize: 16 * 1024,
+      cacheInterval: 30,
+    });
+
+    vs.startCaching();
+    vs.onPlay();
+    await new Promise((r) => setTimeout(r, 150));
+
+    const callsBefore = calls.length;
+    vs.onPause();
+    expect(vs.phase).toBe("streaming");
+
+    await new Promise((r) => setTimeout(r, 200));
+    const callsAfter = calls.length;
+
+    expect(callsAfter).toBeGreaterThan(callsBefore);
+
+    vs.destroy();
+  });
+
+  it("without initialChunkSize, goes straight to streaming phase", async () => {
+    const { fn: fetcher } = createRangeFetcher(data);
+    const vs = createVideoSession(TEST_URL, {
+      storage,
+      fetcher,
+      mimeType: 'video/webm; codecs="vp9"',
+      chunkSize: 16 * 1024,
+      cacheInterval: 30,
+    });
+
+    vs.startCaching();
+    expect(vs.phase).toBe("streaming");
+
+    await new Promise((r) => setTimeout(r, 200));
+
+    const pct = await vs.session.getBufferedPercent();
+    expect(pct).toBeGreaterThan(0);
+
+    vs.destroy();
+  });
+
+  it("phase transitions are tracked via phaseChange events", async () => {
+    const { fn: fetcher } = createRangeFetcher(data);
+    const vs = createVideoSession(TEST_URL, {
+      storage,
+      fetcher,
+      mimeType: 'video/webm; codecs="vp9"',
+      pauseOnPause: true,
+      chunkSize: 16 * 1024,
+      cacheInterval: 30,
+    });
+
+    const phases: Array<{ from: string; to: string }> = [];
+    vs.on("phaseChange", (e) => phases.push({ from: e.from, to: e.to }));
+
+    vs.startCaching();
+    await new Promise((r) => setTimeout(r, 100));
+
+    vs.onPlay();
+    await new Promise((r) => setTimeout(r, 50));
+
+    vs.onPause();
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(phases.some((p) => p.to === "streaming")).toBe(true);
+    expect(phases.some((p) => p.to === "paused")).toBe(true);
+
+    vs.destroy();
+  });
+});
+
+function stubMediaSource() {
+  (globalThis as any).MediaSource = class MockMediaSource {
+    readyState = "closed";
+    static isTypeSupported() { return true; }
+    addSourceBuffer() {
+      return {
+        updating: false,
+        buffered: { length: 0, start: () => 0, end: () => 0 },
+        appendBuffer() {},
+        remove() {},
+        addEventListener(_e: string, fn: Function) { setTimeout(() => fn(), 0); },
+        removeEventListener() {},
+      };
+    }
+    removeSourceBuffer() {}
+    endOfStream() {}
+    addEventListener(event: string, fn: Function) {
+      if (event === "sourceopen") setTimeout(() => fn(), 0);
+    }
+    removeEventListener() {}
+  };
+
+  if (typeof URL.createObjectURL === "undefined") {
+    (URL as any).createObjectURL = () => "blob:mock";
+    (URL as any).revokeObjectURL = () => {};
+  }
+}
+
+function unstubMediaSource() {
+  delete (globalThis as any).MediaSource;
+}

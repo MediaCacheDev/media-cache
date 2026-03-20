@@ -1,7 +1,7 @@
 import { useState, useCallback } from "react";
 import { cache } from "../cache.ts";
 import { useCacheSnapshot } from "../hooks/use-cache-snapshot.ts";
-import type { CacheStrategy } from "media-cache-core";
+import type { CacheStrategy } from "media-cache";
 
 const STRATEGIES: CacheStrategy[] = [
   "cache-first",

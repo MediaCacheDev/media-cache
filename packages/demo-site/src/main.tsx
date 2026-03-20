@@ -4,8 +4,10 @@ import { App } from "./App.tsx";
 import { cache } from "./cache.ts";
 
 // Register Service Worker (production only — in dev, Vite middleware handles /api/*)
-if ("serviceWorker" in navigator && import.meta.env.PROD) {
-  navigator.serviceWorker.register("/sw.js").catch(console.error);
+if (import.meta.env.PROD) {
+  import("./sw-register.ts").then(({ registerSimulatorSW }) => {
+    registerSimulatorSW().catch(console.error);
+  });
 }
 
 // In dev mode, unregister any stale SW from previous sessions

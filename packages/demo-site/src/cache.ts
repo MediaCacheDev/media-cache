@@ -1,6 +1,6 @@
-import { createMediaCache, createCacheStore, MemoryStorageAdapter } from "media-cache-core";
+import { createMediaCache, createCacheStore, MemoryStorageAdapter } from "media-cache";
 
-const storage = new MemoryStorageAdapter();
+export const storage = new MemoryStorageAdapter();
 
 export const cache = createMediaCache({
   storage,

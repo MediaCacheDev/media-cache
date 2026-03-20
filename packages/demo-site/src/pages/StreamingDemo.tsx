@@ -1,17 +1,12 @@
 import { useState, useCallback, useRef, useEffect } from "react";
-import {
-  RangeStore,
-  MemoryStorageAdapter,
-  CacheEventEmitter,
-} from "media-cache-core";
-import { createStreamingSession } from "media-cache-core/video";
-import type { StreamingSession } from "media-cache-core/video";
-import type { ByteRange } from "media-cache-core";
+import { MemoryStorageAdapter } from "media-cache";
+import { createVideoSession } from "media-cache/video";
+import type { VideoSession } from "media-cache/video";
+import type { ByteRange } from "media-cache";
 
 const VIDEO_URL = "/api/media/manta.webm";
-const VIDEO_KEY = "manta.webm";
-const CHUNK_SIZE = 131_072; // 128 KB per tick
 const MSE_MIME = 'video/webm; codecs="vp9"';
+const CHUNK_SIZE = 131_072; // 128 KB per tick
 
 // ─── Types ──────────────────────────────────────────────────
 
@@ -60,34 +55,20 @@ const MSE_SUPPORTED =
 // ─── Page Component ─────────────────────────────────────────
 
 export function StreamingDemoPage() {
-  // Caching state
   const [caching, setCaching] = useState(false);
   const [position, setPosition] = useState(0);
   const [stats, setStats] = useState<Stats>(EMPTY_STATS);
   const [log, setLog] = useState<LogEntry[]>([]);
-
-  // Video playback state
-  const [videoSrc, setVideoSrc] = useState<string | null>(null);
   const [videoMode, setVideoMode] = useState<"none" | "cache" | "direct">("none");
-  const [mseReady, setMseReady] = useState(false);
+  const [appendedUpTo, setAppendedUpTo] = useState(0);
 
-  // Refs — caching infrastructure
-  const sessionRef = useRef<StreamingSession | null>(null);
-  const storageRef = useRef(new MemoryStorageAdapter());
-  const rangeStoreRef = useRef(new RangeStore(storageRef.current));
-  const emitterRef = useRef(new CacheEventEmitter());
-  const cacheTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const vsRef = useRef<VideoSession | null>(null);
   const networkCountRef = useRef(0);
   const cacheHitCountRef = useRef(0);
   const logIdRef = useRef(0);
-  const videoRef = useRef<HTMLVideoElement>(null);
-
-  // Refs — MSE playback
-  const mediaSourceRef = useRef<MediaSource | null>(null);
-  const sourceBufferRef = useRef<SourceBuffer | null>(null);
-  const appendedUpToRef = useRef(0);
-  const feedTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const mseUrlRef = useRef<string | null>(null);
+  const storageRef = useRef(new MemoryStorageAdapter());
+  const cleanupFnsRef = useRef<(() => void)[]>([]);
 
   // ─── Shared utilities ───────────────────────────────────
 
@@ -98,355 +79,273 @@ export function StreamingDemoPage() {
     ]);
   }, []);
 
-  const refreshStats = useCallback(async () => {
-    const s = sessionRef.current;
-    if (!s) return;
-    const ranges = await s.getBufferedRanges();
-    const totalSize = s.totalSize ?? 0;
-    const cachedBytes = ranges.reduce((sum, r) => sum + (r.end - r.start), 0);
+  const refreshStatsFromSession = useCallback(async (session: VideoSession["session"]) => {
+    const total = session.totalSize ?? 0;
+    const ranges = await session.getBufferedRanges();
+    const cachedBytes = ranges.reduce((s, r) => s + (r.end - r.start), 0);
     setStats({
-      totalSize,
+      totalSize: total,
       cachedBytes,
-      cachedPercent: totalSize > 0 ? (cachedBytes / totalSize) * 100 : 0,
+      cachedPercent: total > 0 ? (cachedBytes / total) * 100 : 0,
       networkRequests: networkCountRef.current,
       cacheHits: cacheHitCountRef.current,
       ranges,
     });
   }, []);
 
-  const getOrCreateSession = useCallback((): StreamingSession => {
-    if (!sessionRef.current) {
-      const boundFetch = window.fetch.bind(window);
-      const trackedFetcher = async (url: string, init?: RequestInit): Promise<Response> => {
-        if (init?.method !== "HEAD") networkCountRef.current++;
-        return boundFetch(url, init);
-      };
-      sessionRef.current = createStreamingSession(
-        VIDEO_KEY,
-        VIDEO_URL,
-        rangeStoreRef.current,
-        trackedFetcher,
-        emitterRef.current,
-        { probeSize: CHUNK_SIZE },
+  // ─── VideoSession lifecycle ─────────────────────────────
+
+  const getOrCreateSession = useCallback((): VideoSession => {
+    if (vsRef.current) return vsRef.current;
+
+    const boundFetch = window.fetch.bind(window);
+    const trackedFetcher = async (url: string, init?: RequestInit): Promise<Response> => {
+      if (init?.method !== "HEAD") networkCountRef.current++;
+      return boundFetch(url, init);
+    };
+
+    const vs = createVideoSession(VIDEO_URL, {
+      storage: storageRef.current,
+      fetcher: trackedFetcher,
+      mimeType: MSE_MIME,
+      chunkSize: CHUNK_SIZE,
+    });
+
+    const cleanups: (() => void)[] = [];
+
+    cleanups.push(vs.on("cacheProgress", (e) => {
+      const maxEnd = e.ranges.length > 0
+        ? Math.max(...e.ranges.map((r) => r.end))
+        : 0;
+      setPosition(maxEnd);
+      setStats({
+        totalSize: e.totalSize,
+        cachedBytes: e.cachedBytes,
+        cachedPercent: e.percent,
+        networkRequests: networkCountRef.current,
+        cacheHits: cacheHitCountRef.current,
+        ranges: e.ranges,
+      });
+    }));
+
+    cleanups.push(vs.on("feedProgress", (e) => {
+      setAppendedUpTo(e.appendedUpTo);
+    }));
+
+    cleanups.push(vs.on("complete", (e) => {
+      setCaching(false);
+      addLog("complete", `Full video cached (${fmtBytes(e.totalSize)})`);
+    }));
+
+    cleanups.push(vs.on("error", (e) => {
+      addLog("abort", `[${e.phase}] ${e.error.message}`);
+      if (e.phase === "cache") setCaching(false);
+    }));
+
+    cleanups.push(vs.on("seekComplete", (e) => {
+      addLog(
+        "seek",
+        `Seek → byte ${fmtBytes(e.byteOffset)} (${e.fromCache ? "cached" : "fetched"})`,
       );
-    }
-    return sessionRef.current;
-  }, []);
+    }));
 
-  const fetchChunk = useCallback(
-    async (start: number, end: number, logType: LogEntry["type"] = "fetch") => {
-      const session = getOrCreateSession();
-      const hadRange = await session.hasRange(start, end);
-      await session.requestRange(start, end);
-      if (hadRange) {
-        cacheHitCountRef.current++;
-        addLog("cache-hit", `${fmtBytes(start)}–${fmtBytes(end)} from cache`);
-      } else {
-        addLog(logType, `${fmtBytes(start)}–${fmtBytes(end)} from network`);
-      }
-      await refreshStats();
-    },
-    [getOrCreateSession, addLog, refreshStats],
-  );
-
-  // ─── Progressive caching loop ───────────────────────────
+    cleanupFnsRef.current = cleanups;
+    vsRef.current = vs;
+    return vs;
+  }, [addLog]);
 
   useEffect(() => {
-    if (!caching) {
-      if (cacheTimerRef.current) {
-        clearInterval(cacheTimerRef.current);
-        cacheTimerRef.current = null;
-      }
-      return;
-    }
-
-    let busy = false;
-
-    cacheTimerRef.current = setInterval(async () => {
-      if (busy) return;
-      busy = true;
-      try {
-        const session = getOrCreateSession();
-        let total = session.totalSize ?? 0;
-
-        if (total === 0) {
-          await fetchChunk(0, CHUNK_SIZE);
-          total = session.totalSize ?? 0;
-          if (total > 0) setPosition(Math.min(CHUNK_SIZE, total));
-          return;
-        }
-
-        setPosition((prev) => {
-          if (prev >= total) {
-            setCaching(false);
-            addLog("complete", "Full video cached");
-            return prev;
-          }
-          const next = Math.min(prev + CHUNK_SIZE, total);
-          fetchChunk(prev, next).then(() => {
-            if (next >= total) {
-              setCaching(false);
-              addLog("complete", "Full video cached");
-            }
-          });
-          return next;
-        });
-      } finally {
-        busy = false;
-      }
-    }, 120);
-
     return () => {
-      if (cacheTimerRef.current) {
-        clearInterval(cacheTimerRef.current);
-        cacheTimerRef.current = null;
-      }
+      cleanupFnsRef.current.forEach((fn) => fn());
+      vsRef.current?.destroy();
     };
-  }, [caching, getOrCreateSession, fetchChunk, addLog]);
-
-  // ─── MSE feed loop ─────────────────────────────────────
-  // Runs independently of caching. Reads contiguous data from
-  // the RangeStore starting at appendedUpTo and appends it to
-  // the SourceBuffer. When caching and feeding run together,
-  // the player plays while the download progresses.
-
-  const stopFeedLoop = useCallback(() => {
-    if (feedTimerRef.current) {
-      clearInterval(feedTimerRef.current);
-      feedTimerRef.current = null;
-    }
   }, []);
 
-  const startFeedLoop = useCallback(() => {
-    stopFeedLoop();
-
-    feedTimerRef.current = setInterval(async () => {
-      const sb = sourceBufferRef.current;
-      const ms = mediaSourceRef.current;
-      const session = sessionRef.current;
-      if (!sb || !ms || !session || sb.updating) return;
-      if (ms.readyState !== "open") return;
-
-      const total = session.totalSize ?? 0;
-      const from = appendedUpToRef.current;
-
-      // All data has been appended
-      if (total > 0 && from >= total) {
-        try { ms.endOfStream(); } catch { /* already ended */ }
-        stopFeedLoop();
-        addLog("play", "All data fed to player — stream complete");
-        return;
-      }
-
-      // Find contiguous cached data starting at 'from'
-      const ranges = await session.getBufferedRanges();
-      const covering = ranges.find((r) => r.start <= from && r.end > from);
-      if (!covering) return; // data at 'from' not yet cached — wait
-
-      const chunkEnd = Math.min(covering.end, from + CHUNK_SIZE);
-      if (chunkEnd <= from) return;
-
-      const data = await session.readRange(from, chunkEnd);
-      if (!data || data.byteLength === 0) return;
-
-      try {
-        sb.appendBuffer(data);
-        appendedUpToRef.current = chunkEnd;
-      } catch (err) {
-        console.error("[StreamingDemo] appendBuffer error:", err);
-      }
-    }, 80);
-  }, [stopFeedLoop, addLog]);
-
-  // Clean up MSE on unmount
+  // Wire video element events → VideoSession
   useEffect(() => {
+    const video = videoRef.current;
+    const vs = vsRef.current;
+    if (!video || !vs || videoMode !== "cache") return;
+
+    const onSeeked = () => vs.onSeek(video.currentTime * 1000);
+    const onPlay = () => vs.onPlay();
+    const onPause = () => vs.onPause();
+
+    video.addEventListener("seeked", onSeeked);
+    video.addEventListener("play", onPlay);
+    video.addEventListener("pause", onPause);
+
     return () => {
-      stopFeedLoop();
-      if (mseUrlRef.current) URL.revokeObjectURL(mseUrlRef.current);
+      video.removeEventListener("seeked", onSeeked);
+      video.removeEventListener("play", onPlay);
+      video.removeEventListener("pause", onPause);
     };
-  }, [stopFeedLoop]);
-
-  // ─── MSE teardown helper ────────────────────────────────
-
-  const teardownMse = useCallback(() => {
-    stopFeedLoop();
-    if (mediaSourceRef.current?.readyState === "open") {
-      try {
-        if (sourceBufferRef.current) {
-          mediaSourceRef.current.removeSourceBuffer(sourceBufferRef.current);
-        }
-        mediaSourceRef.current.endOfStream();
-      } catch { /* already closed */ }
-    }
-    sourceBufferRef.current = null;
-    mediaSourceRef.current = null;
-    appendedUpToRef.current = 0;
-    if (mseUrlRef.current) {
-      URL.revokeObjectURL(mseUrlRef.current);
-      mseUrlRef.current = null;
-    }
-    setMseReady(false);
-  }, [stopFeedLoop]);
+  }, [videoMode]);
 
   // ─── Actions ──────────────────────────────────────────────
 
+  const handleCacheAndPlay = useCallback(async () => {
+    if (!MSE_SUPPORTED) {
+      addLog("abort", "Browser does not support MSE for WebM/VP9");
+      return;
+    }
+    const video = videoRef.current;
+    if (!video) return;
+
+    const vs = getOrCreateSession();
+    try {
+      await vs.attachTo(video);
+      vs.startCaching();
+      setCaching(true);
+      setVideoMode("cache");
+      addLog("play", "Cache & Play — downloading and streaming simultaneously");
+    } catch (err) {
+      addLog("abort", `MSE setup failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }, [getOrCreateSession, addLog]);
+
   const handleStartCache = useCallback(() => {
-    getOrCreateSession();
+    const vs = getOrCreateSession();
+    vs.startCaching();
     setCaching(true);
     addLog("fetch", "Progressive caching started");
   }, [getOrCreateSession, addLog]);
 
-  const handleCacheAndPlay = useCallback(() => {
-    if (!MSE_SUPPORTED) {
-      addLog("abort", "Browser does not support MSE for WebM/VP9");
-      return;
-    }
-
-    // Start caching
-    getOrCreateSession();
-    setCaching(true);
-
-    // Set up MSE immediately — the feed loop will wait for data
-    teardownMse();
-    const ms = new MediaSource();
-    mediaSourceRef.current = ms;
-    const url = URL.createObjectURL(ms);
-    mseUrlRef.current = url;
-
-    ms.addEventListener("sourceopen", () => {
-      try {
-        const sb = ms.addSourceBuffer(MSE_MIME);
-        sourceBufferRef.current = sb;
-        appendedUpToRef.current = 0;
-        setMseReady(true);
-        startFeedLoop();
-      } catch (err) {
-        addLog("abort", `SourceBuffer error: ${String(err)}`);
-      }
-    });
-
-    setVideoSrc(url);
-    setVideoMode("cache");
-    addLog("play", "Cache & Play — downloading and streaming simultaneously");
-  }, [getOrCreateSession, teardownMse, startFeedLoop, addLog]);
-
   const handlePauseCache = useCallback(() => {
+    vsRef.current?.stopCaching();
     setCaching(false);
     addLog("abort", "Caching paused");
   }, [addLog]);
 
-  const handlePlay = useCallback(() => {
+  const handlePlay = useCallback(async () => {
     if (!MSE_SUPPORTED) {
       addLog("abort", "Browser does not support MSE for WebM/VP9");
       return;
     }
+    const video = videoRef.current;
+    if (!video) return;
 
-    const session = sessionRef.current;
-    if (!session || !session.totalSize) {
+    const vs = getOrCreateSession();
+    if (!vs.session.totalSize) {
       addLog("abort", "No data cached yet — start caching first");
       return;
     }
 
-    teardownMse();
-
-    const ms = new MediaSource();
-    mediaSourceRef.current = ms;
-    const url = URL.createObjectURL(ms);
-    mseUrlRef.current = url;
-
-    ms.addEventListener("sourceopen", () => {
-      try {
-        const sb = ms.addSourceBuffer(MSE_MIME);
-        sourceBufferRef.current = sb;
-        appendedUpToRef.current = 0;
-        setMseReady(true);
-        startFeedLoop();
-      } catch (err) {
-        addLog("abort", `SourceBuffer error: ${String(err)}`);
-      }
-    });
-
-    setVideoSrc(url);
-    setVideoMode("cache");
-    addLog(
-      "play",
-      caching
-        ? "Playing while caching — streaming from cache as it fills"
-        : `Playing from cache (${stats.cachedPercent.toFixed(0)}% available)`,
-    );
-  }, [teardownMse, startFeedLoop, addLog, caching, stats.cachedPercent]);
+    try {
+      await vs.attachTo(video);
+      setVideoMode("cache");
+      addLog(
+        "play",
+        caching
+          ? "Playing while caching — streaming from cache as it fills"
+          : `Playing from cache (${stats.cachedPercent.toFixed(0)}% available)`,
+      );
+    } catch (err) {
+      addLog("abort", `MSE setup failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }, [getOrCreateSession, addLog, caching, stats.cachedPercent]);
 
   const handlePlayDirect = useCallback(() => {
-    teardownMse();
-    setVideoSrc(VIDEO_URL);
+    const video = videoRef.current;
+    if (!video) return;
+    video.src = VIDEO_URL;
     setVideoMode("direct");
     addLog("play", "Playing directly from server (browser range requests)");
-  }, [teardownMse, addLog]);
+  }, [addLog]);
 
   const handleResume = useCallback(async () => {
-    const session = getOrCreateSession();
+    const vs = getOrCreateSession();
+    const session = vs.session;
     const total = session.totalSize ?? 0;
+
     if (total === 0) {
       addLog("fetch", "Probing server...");
-      await fetchChunk(0, CHUNK_SIZE);
+      await session.requestRange(0, CHUNK_SIZE);
+      await refreshStatsFromSession(session);
       return;
     }
-    addLog("resume", `Resuming — fetching only missing ranges of ${fmtBytes(total)}`);
+
+    addLog("resume", `Fetching all missing ranges of ${fmtBytes(total)}`);
     const countBefore = networkCountRef.current;
-    await fetchChunk(0, total, "resume");
+    await session.requestRange(0, total);
     const fetches = networkCountRef.current - countBefore;
     addLog("complete", `Done — ${fetches} range request${fetches !== 1 ? "s" : ""} for gaps only`);
-  }, [getOrCreateSession, addLog, fetchChunk]);
+    await refreshStatsFromSession(session);
+  }, [getOrCreateSession, addLog, refreshStatsFromSession]);
 
   const handleSeek = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const total = sessionRef.current?.totalSize ?? stats.totalSize;
+      const vs = getOrCreateSession();
+      const total = vs.session.totalSize ?? stats.totalSize;
       if (total === 0) return;
+
       const bytePos = Math.floor((parseInt(e.target.value, 10) / 1000) * total);
-      setPosition(bytePos);
-      addLog("seek", `Seeked to ${fmtBytes(bytePos)}`);
       const end = Math.min(bytePos + CHUNK_SIZE, total);
-      await fetchChunk(bytePos, end, "seek");
+      setPosition(bytePos);
+
+      const hadRange = await vs.session.hasRange(bytePos, end);
+      await vs.session.requestRange(bytePos, end);
+
+      if (hadRange) {
+        cacheHitCountRef.current++;
+        addLog("cache-hit", `${fmtBytes(bytePos)}–${fmtBytes(end)} from cache`);
+      } else {
+        addLog("fetch", `${fmtBytes(bytePos)}–${fmtBytes(end)} from network`);
+      }
+
+      await refreshStatsFromSession(vs.session);
     },
-    [stats.totalSize, fetchChunk, addLog],
+    [getOrCreateSession, stats.totalSize, addLog, refreshStatsFromSession],
   );
 
-  const handleAbort = useCallback(async () => {
-    if (sessionRef.current) sessionRef.current.abort();
+  const handleAbort = useCallback(() => {
+    vsRef.current?.stopCaching();
+    vsRef.current?.session.abort();
     setCaching(false);
-    sessionRef.current = null;
     addLog("abort", "Aborted all in-flight requests");
-    await refreshStats();
-  }, [addLog, refreshStats]);
+  }, [addLog]);
 
   const handleReset = useCallback(() => {
-    if (sessionRef.current) sessionRef.current.abort();
-    sessionRef.current = null;
-    teardownMse();
+    cleanupFnsRef.current.forEach((fn) => fn());
+    cleanupFnsRef.current = [];
+    vsRef.current?.destroy();
+    vsRef.current = null;
     storageRef.current = new MemoryStorageAdapter();
-    rangeStoreRef.current = new RangeStore(storageRef.current);
     networkCountRef.current = 0;
     cacheHitCountRef.current = 0;
     setCaching(false);
     setPosition(0);
     setStats(EMPTY_STATS);
     setLog([]);
-    setVideoSrc(null);
     setVideoMode("none");
-  }, [teardownMse]);
+    setAppendedUpTo(0);
+  }, []);
 
   const handleReplayFromCache = useCallback(() => {
+    cleanupFnsRef.current.forEach((fn) => fn());
+    cleanupFnsRef.current = [];
+    vsRef.current?.destroy();
+    vsRef.current = null;
+
     networkCountRef.current = 0;
     cacheHitCountRef.current = 0;
     setPosition(0);
+    setAppendedUpTo(0);
+    if (videoMode === "cache") setVideoMode("none");
+
+    const vs = getOrCreateSession();
+    vs.startCaching();
     setCaching(true);
-    addLog("fetch", "Replay — every chunk should be a cache hit");
-  }, [addLog]);
+    addLog("fetch", "Replay — re-walking entire file (data persists in storage)");
+  }, [getOrCreateSession, addLog, videoMode]);
+
+  // ─── Derived values ───────────────────────────────────────
 
   const totalSize = stats.totalSize;
   const sliderValue = totalSize > 0 ? Math.round((position / totalSize) * 1000) : 0;
   const isFullyCached = stats.cachedPercent >= 99.9;
   const hasData = stats.cachedBytes > 0;
+  const videoActive = videoMode !== "none";
 
   return (
     <div>
@@ -454,9 +353,9 @@ export function StreamingDemoPage() {
         <h1>Streaming Range Cache</h1>
         <p>
           Real video file (VP9 WebM, 1080p). Cache it progressively via range
-          requests, then play — even while caching is still running. The
-          player feeds from the cache as it fills. Replay is instant, zero
-          network.
+          requests, then play — even while caching is still running. Built
+          on <code>createVideoSession</code> — one call handles MSE,
+          SourceBuffers, and the feed loop automatically.
         </p>
       </div>
 
@@ -489,20 +388,19 @@ export function StreamingDemoPage() {
             </span>
           )}
         </h2>
-        {videoSrc ? (
-          <video
-            ref={videoRef}
-            src={videoSrc}
-            controls
-            autoPlay
-            style={{
-              width: "100%",
-              maxHeight: 480,
-              borderRadius: "var(--radius)",
-              background: "#000",
-            }}
-          />
-        ) : (
+        <video
+          ref={videoRef}
+          controls
+          autoPlay
+          style={{
+            width: "100%",
+            maxHeight: 480,
+            borderRadius: "var(--radius)",
+            background: "#000",
+            display: videoActive ? "block" : "none",
+          }}
+        />
+        {!videoActive && (
           <div
             style={{
               width: "100%",
@@ -613,7 +511,7 @@ export function StreamingDemoPage() {
           ranges={stats.ranges}
           totalSize={totalSize}
           position={position}
-          appendedUpTo={appendedUpToRef.current}
+          appendedUpTo={appendedUpTo}
         />
         <div
           style={{

@@ -20,9 +20,15 @@ const SYNTHETIC_ASSETS: SyntheticAsset[] = [
 ];
 
 const MANTA_PATH = resolve(__dirname, "../../../alpha-video-test/src/assets/manta_1080p_yuva.webm");
+const NIETZSCHE_DIR = resolve(__dirname, "src/assets/nietzsche");
 
 const DISK_ASSETS: DiskAsset[] = [
   { path: "/api/media/manta.webm", diskPath: MANTA_PATH, contentType: "video/webm" },
+  ...Array.from({ length: 10 }, (_, i) => ({
+    path: `/api/media/nietzsche${i + 1}.jpg`,
+    diskPath: resolve(NIETZSCHE_DIR, `nietzsche${i + 1}.jpg`),
+    contentType: "image/jpeg",
+  })),
 ];
 
 const diskFileCache = new Map<string, Buffer>();
@@ -154,5 +160,17 @@ export default defineConfig({
   build: {
     outDir: "dist",
     sourcemap: true,
+    rollupOptions: {
+      input: {
+        main: resolve(__dirname, "index.html"),
+        "sw-simulator": resolve(__dirname, "src/sw-entry.ts"),
+      },
+      output: {
+        entryFileNames: (chunkInfo) => {
+          if (chunkInfo.name === "sw-simulator") return "sw-simulator.js";
+          return "assets/[name]-[hash].js";
+        },
+      },
+    },
   },
 });

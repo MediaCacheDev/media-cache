@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { cache } from "../cache.ts";
-import type { CacheEvent } from "media-cache-core";
+import type { CacheEvent } from "media-cache";
 
 interface LogEntry {
   id: number;

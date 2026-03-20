@@ -38,18 +38,12 @@ importers:
 
   packages/demo-site:
     dependencies:
-      media-cache-core:
+      media-cache:
         specifier: workspace:*
-        version: link:../core
-      media-cache-react:
-        specifier: workspace:*
-        version: link:../react
+        version: link:../media-cache
       media-cache-server-simulator:
         specifier: workspace:*
         version: link:../server-simulator
-      media-cache-web:
-        specifier: workspace:*
-        version: link:../web
       react:
         specifier: ^19.0.0
         version: 19.2.4
@@ -75,6 +69,42 @@ importers:
       vite:
         specifier: ^6.0.0
         version: 6.4.1(@types/node@22.19.15)(terser@5.46.0)(yaml@2.8.2)
+
+  packages/media-cache:
+    devDependencies:
+      '@testing-library/react':
+        specifier: ^16.0.0
+        version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.19.15
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.2.14
+      '@types/react-dom':
+        specifier: ^19.0.0
+        version: 19.2.3(@types/react@19.2.14)
+      fake-indexeddb:
+        specifier: ^6.0.0
+        version: 6.2.5
+      jsdom:
+        specifier: ^26.0.0
+        version: 26.1.0
+      react:
+        specifier: ^19.0.0
+        version: 19.2.4
+      react-dom:
+        specifier: ^19.0.0
+        version: 19.2.4(react@19.2.4)
+      tsup:
+        specifier: ^8.0.0
+        version: 8.5.1(postcss@8.5.8)(typescript@5.9.3)(yaml@2.8.2)
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.4(@types/node@22.19.15)(jsdom@26.1.0)(terser@5.46.0)(yaml@2.8.2)
 
   packages/node:
     devDependencies:

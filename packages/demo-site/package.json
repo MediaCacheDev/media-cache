@@ -9,9 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "media-cache-core": "workspace:*",
-    "media-cache-react": "workspace:*",
-    "media-cache-web": "workspace:*",
+    "media-cache": "workspace:*",
     "media-cache-server-simulator": "workspace:*",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
