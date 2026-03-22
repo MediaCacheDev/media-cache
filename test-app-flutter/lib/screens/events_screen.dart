@@ -1,0 +1,406 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter_media_cache/flutter_media_cache.dart';
+
+class EventsScreen extends StatefulWidget {
+  final MediaCache cache;
+  const EventsScreen({super.key, required this.cache});
+  @override
+  State<EventsScreen> createState() => _EventsScreenState();
+}
+
+class _SimEvent {
+  final DateTime time;
+  final String type;
+  final String message;
+  final Color color;
+  final IconData icon;
+
+  const _SimEvent({
+    required this.time,
+    required this.type,
+    required this.message,
+    required this.color,
+    required this.icon,
+  });
+}
+
+class _EventsScreenState extends State<EventsScreen> {
+  Timer? _pollTimer;
+  CacheMetrics? _prevMetrics;
+  CacheMetrics? _currentMetrics;
+  CacheStats? _stats;
+  List<CacheEntry> _entries = [];
+  int _prevEntryCount = 0;
+  final List<_SimEvent> _events = [];
+  bool _autoScroll = true;
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _prevMetrics = widget.cache.metrics();
+    _prevEntryCount = widget.cache.listAll().length;
+    _refresh();
+
+    _pollTimer = Timer.periodic(const Duration(milliseconds: 750), (_) {
+      if (!mounted) return;
+      _detectChanges();
+      _refresh();
+    });
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _refresh() {
+    setState(() {
+      _currentMetrics = widget.cache.metrics();
+      _stats = widget.cache.stats();
+      _entries = widget.cache.listAll();
+    });
+  }
+
+  void _detectChanges() {
+    final m = widget.cache.metrics();
+    final prev = _prevMetrics;
+    if (prev == null) {
+      _prevMetrics = m;
+      return;
+    }
+
+    final now = DateTime.now();
+
+    final newHits = m.cacheHits - prev.cacheHits;
+    if (newHits > 0) {
+      _addEvent(_SimEvent(
+        time: now,
+        type: 'CACHE HIT',
+        message: '$newHits new cache hit${newHits > 1 ? 's' : ''}',
+        color: Colors.greenAccent,
+        icon: Icons.bolt,
+      ));
+    }
+
+    final newMisses = m.cacheMisses - prev.cacheMisses;
+    if (newMisses > 0) {
+      _addEvent(_SimEvent(
+        time: now,
+        type: 'CACHE MISS',
+        message: '$newMisses new cache miss${newMisses > 1 ? 'es' : ''}',
+        color: Colors.orangeAccent,
+        icon: Icons.cloud_off,
+      ));
+    }
+
+    final newBytes = m.totalBytesDownloaded - prev.totalBytesDownloaded;
+    if (newBytes > 0) {
+      _addEvent(_SimEvent(
+        time: now,
+        type: 'DOWNLOAD',
+        message: '${_formatBytes(newBytes)} downloaded',
+        color: Colors.cyanAccent,
+        icon: Icons.download,
+      ));
+    }
+
+    final newErrors = m.totalErrors - prev.totalErrors;
+    if (newErrors > 0) {
+      _addEvent(_SimEvent(
+        time: now,
+        type: 'ERROR',
+        message: '$newErrors new error${newErrors > 1 ? 's' : ''}',
+        color: Colors.redAccent,
+        icon: Icons.error,
+      ));
+    }
+
+    final newFailed = m.failedDownloads - prev.failedDownloads;
+    if (newFailed > 0) {
+      _addEvent(_SimEvent(
+        time: now,
+        type: 'FAILED',
+        message: '$newFailed download${newFailed > 1 ? 's' : ''} failed',
+        color: Colors.red,
+        icon: Icons.cancel,
+      ));
+    }
+
+    final currentEntryCount = _entries.length;
+    if (currentEntryCount > _prevEntryCount) {
+      final diff = currentEntryCount - _prevEntryCount;
+      _addEvent(_SimEvent(
+        time: now,
+        type: 'STORED',
+        message: '$diff new entr${diff > 1 ? 'ies' : 'y'} cached',
+        color: Colors.purpleAccent,
+        icon: Icons.save,
+      ));
+    } else if (currentEntryCount < _prevEntryCount) {
+      final diff = _prevEntryCount - currentEntryCount;
+      _addEvent(_SimEvent(
+        time: now,
+        type: 'EVICTED',
+        message: '$diff entr${diff > 1 ? 'ies' : 'y'} removed',
+        color: Colors.amber,
+        icon: Icons.delete,
+      ));
+    }
+
+    _prevMetrics = m;
+    _prevEntryCount = currentEntryCount;
+  }
+
+  void _addEvent(_SimEvent event) {
+    _events.insert(0, event);
+    if (_events.length > 200) _events.removeLast();
+  }
+
+  void _clearEvents() {
+    setState(() => _events.clear());
+  }
+
+  void _resetMetrics() {
+    widget.cache.resetMetrics();
+    _prevMetrics = widget.cache.metrics();
+    setState(() {
+      _currentMetrics = _prevMetrics;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Events & Metrics'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.restart_alt),
+            onPressed: _resetMetrics,
+            tooltip: 'Reset Metrics',
+          ),
+          IconButton(
+            icon: const Icon(Icons.delete_sweep),
+            onPressed: _clearEvents,
+            tooltip: 'Clear Log',
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          // Metrics summary
+          if (_currentMetrics != null)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Live Metrics', style: tt.titleMedium),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          _MetricChip(
+                            label: 'Requests',
+                            value: '${_currentMetrics!.totalRequests}',
+                            color: cs.primary,
+                          ),
+                          const SizedBox(width: 8),
+                          _MetricChip(
+                            label: 'Hits',
+                            value: '${_currentMetrics!.cacheHits}',
+                            color: Colors.greenAccent,
+                          ),
+                          const SizedBox(width: 8),
+                          _MetricChip(
+                            label: 'Misses',
+                            value: '${_currentMetrics!.cacheMisses}',
+                            color: Colors.orangeAccent,
+                          ),
+                          const SizedBox(width: 8),
+                          _MetricChip(
+                            label: 'Hit Rate',
+                            value:
+                                '${_currentMetrics!.hitRate.toStringAsFixed(1)}%',
+                            color: Colors.cyanAccent,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          _MetricChip(
+                            label: 'Downloaded',
+                            value: _formatBytes(
+                                _currentMetrics!.totalBytesDownloaded),
+                            color: Colors.blueAccent,
+                          ),
+                          const SizedBox(width: 8),
+                          _MetricChip(
+                            label: 'Saved',
+                            value: _formatBytes(
+                                _currentMetrics!.bandwidthSaved),
+                            color: Colors.purpleAccent,
+                          ),
+                          const SizedBox(width: 8),
+                          _MetricChip(
+                            label: 'Errors',
+                            value: '${_currentMetrics!.totalErrors}',
+                            color: Colors.redAccent,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          _MetricChip(
+                            label: 'Cache Latency',
+                            value:
+                                '${_currentMetrics!.avgCacheLatencyMs.toStringAsFixed(1)}ms',
+                            color: Colors.greenAccent,
+                          ),
+                          const SizedBox(width: 8),
+                          _MetricChip(
+                            label: 'Network Latency',
+                            value:
+                                '${_currentMetrics!.avgNetworkLatencyMs.toStringAsFixed(1)}ms',
+                            color: Colors.orangeAccent,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+          // Event log header
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Text('Event Log', style: tt.titleMedium),
+                const Spacer(),
+                Text(
+                  '${_events.length} events',
+                  style: tt.labelSmall,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+
+          // Event list
+          Expanded(
+            child: _events.isEmpty
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.hourglass_empty,
+                            size: 48, color: Colors.grey.shade600),
+                        const SizedBox(height: 12),
+                        Text(
+                          'No events yet.\nUse other tabs to generate cache activity.',
+                          textAlign: TextAlign.center,
+                          style: tt.bodyMedium
+                              ?.copyWith(color: Colors.grey.shade500),
+                        ),
+                      ],
+                    ),
+                  )
+                : ListView.builder(
+                    controller: _scrollController,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    itemCount: _events.length,
+                    itemBuilder: (context, index) {
+                      final event = _events[index];
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 4),
+                        child: ListTile(
+                          dense: true,
+                          leading:
+                              Icon(event.icon, color: event.color, size: 20),
+                          title: Text(
+                            event.type,
+                            style: tt.labelMedium
+                                ?.copyWith(color: event.color),
+                          ),
+                          subtitle: Text(event.message, style: tt.bodySmall),
+                          trailing: Text(
+                            '${event.time.hour.toString().padLeft(2, '0')}:'
+                            '${event.time.minute.toString().padLeft(2, '0')}:'
+                            '${event.time.second.toString().padLeft(2, '0')}',
+                            style: tt.labelSmall,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatBytes(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1048576) return '${(bytes / 1024).toStringAsFixed(0)} KB';
+    return '${(bytes / 1048576).toStringAsFixed(1)} MB';
+  }
+}
+
+class _MetricChip extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color color;
+
+  const _MetricChip({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          color: color.withValues(alpha: 0.1),
+          border: Border.all(color: color.withValues(alpha: 0.2)),
+        ),
+        child: Column(
+          children: [
+            Text(
+              value,
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    color: color,
+                    fontWeight: FontWeight.bold,
+                  ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: Theme.of(context).textTheme.labelSmall,
+              textAlign: TextAlign.center,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

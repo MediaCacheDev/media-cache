@@ -1,0 +1,185 @@
+#include <mediacache/cache_index.h>
+#include <nlohmann/json.hpp>
+#include <fstream>
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+
+namespace mediacache {
+
+namespace {
+
+nlohmann::json entryToJson(const CacheEntry& e) {
+    return {
+        {"key",            e.key},
+        {"url",            e.url},
+        {"totalSize",      e.totalSize},
+        {"cachedBytes",    e.cachedBytes},
+        {"cachedPercent",  e.cachedPercent},
+        {"createdAt",      e.createdAt},
+        {"lastAccessedAt", e.lastAccessedAt},
+        {"expiresAt",      e.expiresAt},
+        {"tags",           e.tags},
+        {"complete",       e.complete}
+    };
+}
+
+CacheEntry jsonToEntry(const nlohmann::json& j) {
+    CacheEntry e;
+    e.key            = j.at("key").get<std::string>();
+    e.url            = j.at("url").get<std::string>();
+    e.totalSize      = j.at("totalSize").get<int64_t>();
+    e.cachedBytes    = j.at("cachedBytes").get<int64_t>();
+    e.cachedPercent  = j.at("cachedPercent").get<double>();
+    e.createdAt      = j.at("createdAt").get<int64_t>();
+    e.lastAccessedAt = j.at("lastAccessedAt").get<int64_t>();
+    e.expiresAt      = j.at("expiresAt").get<int64_t>();
+    e.tags           = j.at("tags").get<std::vector<std::string>>();
+    e.complete       = j.at("complete").get<bool>();
+    return e;
+}
+
+int64_t nowMs() {
+    auto tp = std::chrono::system_clock::now();
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               tp.time_since_epoch())
+        .count();
+}
+
+}  // namespace
+
+CacheIndex::CacheIndex(const std::string& indexFilePath)
+    : indexFilePath_(indexFilePath) {}
+
+void CacheIndex::put(const CacheEntry& entry) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    entries_[entry.key] = entry;
+}
+
+std::optional<CacheEntry> CacheIndex::get(const std::string& key) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = entries_.find(key);
+    if (it == entries_.end()) return std::nullopt;
+    return it->second;
+}
+
+void CacheIndex::remove(const std::string& key) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    entries_.erase(key);
+}
+
+bool CacheIndex::has(const std::string& key) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return entries_.count(key) > 0;
+}
+
+void CacheIndex::touch(const std::string& key) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = entries_.find(key);
+    if (it != entries_.end()) {
+        it->second.lastAccessedAt = nowMs();
+    }
+}
+
+std::vector<CacheEntry> CacheIndex::getAll() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<CacheEntry> result;
+    result.reserve(entries_.size());
+    for (const auto& [k, v] : entries_) {
+        result.push_back(v);
+    }
+    return result;
+}
+
+std::vector<CacheEntry> CacheIndex::getByTag(const std::string& tag) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<CacheEntry> result;
+    for (const auto& [k, v] : entries_) {
+        if (std::find(v.tags.begin(), v.tags.end(), tag) != v.tags.end()) {
+            result.push_back(v);
+        }
+    }
+    return result;
+}
+
+std::vector<std::string> CacheIndex::getExpired(int64_t now) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<std::string> result;
+    for (const auto& [k, v] : entries_) {
+        if (v.expiresAt > 0 && v.expiresAt < now) {
+            result.push_back(k);
+        }
+    }
+    return result;
+}
+
+std::vector<std::string> CacheIndex::getLRUKeys(int count) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<const CacheEntry*> sorted;
+    sorted.reserve(entries_.size());
+    for (const auto& [k, v] : entries_) {
+        sorted.push_back(&v);
+    }
+    std::sort(sorted.begin(), sorted.end(),
+              [](const CacheEntry* a, const CacheEntry* b) {
+                  return a->lastAccessedAt < b->lastAccessedAt;
+              });
+
+    std::vector<std::string> result;
+    int n = std::min(count, static_cast<int>(sorted.size()));
+    for (int i = 0; i < n; ++i) {
+        result.push_back(sorted[i]->key);
+    }
+    return result;
+}
+
+int64_t CacheIndex::getTotalCachedSize() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    int64_t total = 0;
+    for (const auto& [k, v] : entries_) {
+        total += v.cachedBytes;
+    }
+    return total;
+}
+
+int CacheIndex::getEntryCount() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return static_cast<int>(entries_.size());
+}
+
+void CacheIndex::persist() {
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    auto parentDir = std::filesystem::path(indexFilePath_).parent_path();
+    if (!parentDir.empty()) {
+        std::filesystem::create_directories(parentDir);
+    }
+
+    nlohmann::json j = nlohmann::json::array();
+    for (const auto& [k, v] : entries_) {
+        j.push_back(entryToJson(v));
+    }
+
+    std::ofstream out(indexFilePath_);
+    out << j.dump(2);
+}
+
+void CacheIndex::load() {
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    if (!std::filesystem::exists(indexFilePath_)) return;
+
+    std::ifstream in(indexFilePath_);
+    if (!in.good()) return;
+
+    nlohmann::json j;
+    in >> j;
+
+    entries_.clear();
+    for (const auto& item : j) {
+        CacheEntry e = jsonToEntry(item);
+        entries_[e.key] = std::move(e);
+    }
+}
+
+}  // namespace mediacache

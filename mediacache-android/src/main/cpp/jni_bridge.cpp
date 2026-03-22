@@ -1,0 +1,344 @@
+#include <jni.h>
+#include <mediacache/media_cache.h>
+#include "platform_http_okhttp.h"
+#include <nlohmann/json.hpp>
+#include <string>
+#include <vector>
+#include <chrono>
+#include <android/log.h>
+
+#define LOG_TAG "MediaCacheJNI"
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+
+using json = nlohmann::json;
+
+static std::string jstringToString(JNIEnv* env, jstring str) {
+    if (!str) return "";
+    const char* chars = env->GetStringUTFChars(str, nullptr);
+    std::string result(chars);
+    env->ReleaseStringUTFChars(str, chars);
+    return result;
+}
+
+static mediacache::MediaCache* toCache(jlong ptr) {
+    return reinterpret_cast<mediacache::MediaCache*>(ptr);
+}
+
+extern "C" {
+
+JNIEXPORT jlong JNICALL
+Java_com_mediacache_NativeBridge_createCache(JNIEnv* env, jobject thiz, jstring basePath, jlong maxSizeBytes) {
+    mediacache::MediaCacheConfig config;
+    config.basePath = jstringToString(env, basePath);
+    config.maxCacheSize = maxSizeBytes;
+    // Use mock as fallback — call createCacheWithHttp for real network
+    config.http = std::make_shared<mediacache::MockPlatformHttp>();
+    auto* cache = new mediacache::MediaCache(config);
+    return reinterpret_cast<jlong>(cache);
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_mediacache_NativeBridge_createCacheWithHttp(JNIEnv* env, jobject, jstring basePath, jlong maxSizeBytes, jobject httpExecutor) {
+    JavaVM* jvm = nullptr;
+    env->GetJavaVM(&jvm);
+    mediacache::MediaCacheConfig config;
+    config.basePath = jstringToString(env, basePath);
+    config.maxCacheSize = maxSizeBytes;
+    config.http = std::shared_ptr<mediacache::PlatformHttp>(
+        new mediacache::OkHttpPlatformHttp(jvm, httpExecutor));
+    auto* cache = new mediacache::MediaCache(config);
+    return reinterpret_cast<jlong>(cache);
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_destroyCache(JNIEnv*, jobject, jlong ptr) {
+    delete toCache(ptr);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_mediacache_NativeBridge_readBlocking(JNIEnv* env, jobject, jlong ptr,
+                                              jstring key, jlong offset,
+                                              jbyteArray buffer, jint bufferOffset, jint length) {
+    auto* cache = toCache(ptr);
+    std::string k = jstringToString(env, key);
+
+    // Get direct pointer to the JNI array — zero intermediate allocation
+    jbyte* arrayPtr = env->GetByteArrayElements(buffer, nullptr);
+    if (!arrayPtr) return -1;
+
+    int result = cache->readBlockingInto(
+        k, offset, offset + length,
+        reinterpret_cast<uint8_t*>(arrayPtr + bufferOffset),
+        static_cast<size_t>(length));
+
+    // 0 = copy back & release; JNI_ABORT would discard writes
+    env->ReleaseByteArrayElements(buffer, arrayPtr, 0);
+
+    return result;
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_mediacache_NativeBridge_getTotalSize(JNIEnv* env, jobject, jlong ptr, jstring key) {
+    auto* cache = toCache(ptr);
+    std::string k = jstringToString(env, key);
+    auto entry = cache->getMetadata(k);
+    if (!entry.has_value()) return -1;
+    return entry->totalSize;
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_requestRange(JNIEnv* env, jobject, jlong ptr,
+                                              jstring key, jlong start, jlong end) {
+    auto* cache = toCache(ptr);
+    std::string k = jstringToString(env, key);
+    auto entry = cache->getMetadata(k);
+    std::string url = entry.has_value() ? entry->url : k;
+
+    // Ensure index entry exists for this key
+    if (!entry.has_value()) {
+        mediacache::CacheEntry newEntry;
+        newEntry.key = k;
+        newEntry.url = url;
+        auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        newEntry.createdAt = now;
+        newEntry.lastAccessedAt = now;
+        cache->index().put(newEntry);
+    }
+
+    if (end > start) {
+        cache->downloadManager().downloadMissing(k, url, start, end);
+    } else {
+        mediacache::DownloadRequest req;
+        req.key = k;
+        req.url = url;
+        req.rangeStart = (start > 0) ? start : -1;
+        req.rangeEnd = -1;
+        req.priority = mediacache::DownloadPriority::High;
+        cache->downloadManager().enqueue(req);
+    }
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_mediacache_NativeBridge_hasRange(JNIEnv* env, jobject, jlong ptr,
+                                          jstring key, jlong start, jlong end) {
+    auto* cache = toCache(ptr);
+    std::string k = jstringToString(env, key);
+    auto rangeMap = cache->rangeStore().getRangeMap(k);
+    return static_cast<jboolean>(rangeMap.contains(start, end));
+}
+
+JNIEXPORT jlongArray JNICALL
+Java_com_mediacache_NativeBridge_getBufferedRanges(JNIEnv* env, jobject, jlong ptr, jstring key) {
+    auto* cache = toCache(ptr);
+    std::string k = jstringToString(env, key);
+    auto ranges = cache->getBufferedRanges(k);
+
+    std::vector<jlong> flat;
+    flat.reserve(ranges.size() * 2);
+    for (const auto& r : ranges) {
+        flat.push_back(r.start);
+        flat.push_back(r.end);
+    }
+
+    jlongArray result = env->NewLongArray(static_cast<jsize>(flat.size()));
+    if (result && !flat.empty()) {
+        env->SetLongArrayRegion(result, 0, static_cast<jsize>(flat.size()), flat.data());
+    }
+    return result;
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_mediacache_NativeBridge_getCachedBytes(JNIEnv* env, jobject, jlong ptr, jstring key) {
+    auto* cache = toCache(ptr);
+    std::string k = jstringToString(env, key);
+    return cache->rangeStore().getCachedBytes(k);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_mediacache_NativeBridge_isComplete(JNIEnv* env, jobject, jlong ptr,
+                                            jstring key, jlong totalSize) {
+    auto* cache = toCache(ptr);
+    std::string k = jstringToString(env, key);
+    return static_cast<jboolean>(cache->rangeStore().isComplete(k, totalSize));
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_deleteKey(JNIEnv* env, jobject, jlong ptr, jstring key) {
+    auto* cache = toCache(ptr);
+    std::string k = jstringToString(env, key);
+    cache->invalidate(k);
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_deleteAll(JNIEnv*, jobject, jlong ptr) {
+    toCache(ptr)->clear();
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_mediacache_NativeBridge_getIndexJSON(JNIEnv* env, jobject, jlong ptr) {
+    auto* cache = toCache(ptr);
+    auto entries = cache->listAll();
+    json arr = json::array();
+    for (const auto& e : entries) {
+        json obj;
+        obj["key"] = e.key;
+        obj["url"] = e.url;
+        obj["totalSize"] = e.totalSize;
+        obj["cachedBytes"] = e.cachedBytes;
+        obj["cachedPercent"] = e.cachedPercent;
+        obj["createdAt"] = e.createdAt;
+        obj["lastAccessedAt"] = e.lastAccessedAt;
+        obj["expiresAt"] = e.expiresAt;
+        obj["complete"] = e.complete;
+        json tags = json::array();
+        for (const auto& t : e.tags) tags.push_back(t);
+        obj["tags"] = tags;
+        arr.push_back(obj);
+    }
+    std::string s = arr.dump();
+    return env->NewStringUTF(s.c_str());
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_enqueueDownload(JNIEnv* env, jobject, jlong ptr,
+                                                  jstring key, jstring url,
+                                                  jlong rangeStart, jlong rangeEnd, jint priority) {
+    auto* cache = toCache(ptr);
+    std::string k = jstringToString(env, key);
+    std::string u = jstringToString(env, url);
+
+    // Ensure the index has an entry so clear()/stats()/listAll() can track this download
+    if (!cache->index().has(k)) {
+        mediacache::CacheEntry entry;
+        entry.key = k;
+        entry.url = u;
+        auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        entry.createdAt = now;
+        entry.lastAccessedAt = now;
+        cache->index().put(entry);
+    }
+
+    mediacache::DownloadRequest req;
+    req.key = k;
+    req.url = u;
+    req.rangeStart = rangeStart;
+    req.rangeEnd = rangeEnd;
+    req.priority = static_cast<mediacache::DownloadPriority>(priority);
+    cache->downloadManager().enqueue(req);
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_cancelDownload(JNIEnv* env, jobject, jlong ptr, jstring key) {
+    auto* cache = toCache(ptr);
+    std::string k = jstringToString(env, key);
+    cache->cancelDownload(k);
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_cancelAllDownloads(JNIEnv*, jobject, jlong ptr) {
+    toCache(ptr)->cancelAllDownloads();
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_mediacache_NativeBridge_getStatsJSON(JNIEnv* env, jobject, jlong ptr) {
+    auto* cache = toCache(ptr);
+    auto s = cache->stats();
+    json obj;
+    obj["totalSize"] = s.totalSize;
+    obj["maxSize"] = s.maxSize;
+    obj["entryCount"] = s.entryCount;
+    obj["usagePercent"] = s.usagePercent;
+    obj["activeDownloads"] = s.activeDownloads;
+    obj["queuedDownloads"] = s.queuedDownloads;
+    std::string str = obj.dump();
+    return env->NewStringUTF(str.c_str());
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_mediacache_NativeBridge_getMetricsJSON(JNIEnv* env, jobject, jlong ptr) {
+    auto* cache = toCache(ptr);
+    auto m = cache->getMetrics();
+    json obj;
+    obj["totalRequests"] = m.totalRequests;
+    obj["cacheHits"] = m.cacheHits;
+    obj["cacheMisses"] = m.cacheMisses;
+    obj["hitRate"] = m.hitRate;
+    obj["totalBytesDownloaded"] = m.totalBytesDownloaded;
+    obj["totalBytesServedFromCache"] = m.totalBytesServedFromCache;
+    obj["bandwidthSaved"] = m.bandwidthSaved;
+    obj["bandwidthSavedPercent"] = m.bandwidthSavedPercent;
+    obj["avgCacheLatencyMs"] = m.avgCacheLatencyMs;
+    obj["avgNetworkLatencyMs"] = m.avgNetworkLatencyMs;
+    obj["totalErrors"] = m.totalErrors;
+    obj["totalRetries"] = m.totalRetries;
+    obj["failedDownloads"] = m.failedDownloads;
+    obj["activeDownloads"] = m.activeDownloads;
+    obj["queuedDownloads"] = m.queuedDownloads;
+    obj["completedDownloads"] = m.completedDownloads;
+    std::string str = obj.dump();
+    return env->NewStringUTF(str.c_str());
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_resetMetrics(JNIEnv*, jobject, jlong ptr) {
+    toCache(ptr)->resetMetrics();
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_mediacache_NativeBridge_get(JNIEnv* env, jobject, jlong ptr,
+                                     jstring url, jint strategy, jlong ttl) {
+    auto* cache = toCache(ptr);
+    mediacache::GetOptions opts;
+    opts.strategy = static_cast<mediacache::CacheStrategy>(strategy);
+    opts.ttl = ttl;
+    auto result = cache->get(jstringToString(env, url), opts);
+    json obj;
+    obj["uri"] = result.uri;
+    obj["fromCache"] = result.fromCache;
+    obj["sizeBytes"] = result.sizeBytes;
+    obj["key"] = result.key;
+    if (!result.error.empty()) {
+        obj["error"] = result.error;
+    }
+    std::string str = obj.dump();
+    return env->NewStringUTF(str.c_str());
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_mediacache_NativeBridge_has(JNIEnv* env, jobject, jlong ptr, jstring key) {
+    auto* cache = toCache(ptr);
+    return static_cast<jboolean>(cache->has(jstringToString(env, key)));
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_invalidate(JNIEnv* env, jobject, jlong ptr, jstring key) {
+    auto* cache = toCache(ptr);
+    cache->invalidate(jstringToString(env, key));
+}
+
+JNIEXPORT jint JNICALL
+Java_com_mediacache_NativeBridge_invalidateByTag(JNIEnv* env, jobject, jlong ptr, jstring tag) {
+    auto* cache = toCache(ptr);
+    return cache->invalidateByTag(jstringToString(env, tag));
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_mediacache_NativeBridge_syncCache(JNIEnv* env, jobject, jlong ptr, jboolean removeOrphans) {
+    auto* cache = toCache(ptr);
+    auto result = cache->sync(removeOrphans);
+    json obj;
+    json orphanedEntries = json::array();
+    for (const auto& e : result.orphanedEntries) orphanedEntries.push_back(e);
+    obj["orphanedEntries"] = static_cast<int>(result.orphanedEntries.size());
+    json orphanedFiles = json::array();
+    for (const auto& f : result.orphanedFiles) orphanedFiles.push_back(f);
+    obj["orphanedFiles"] = static_cast<int>(result.orphanedFiles.size());
+    obj["removedFiles"] = result.removedOrphanedFiles;
+    obj["repairedEntries"] = result.repairedEntries;
+    std::string str = obj.dump();
+    return env->NewStringUTF(str.c_str());
+}
+
+}  // extern "C"

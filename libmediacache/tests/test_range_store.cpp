@@ -1,0 +1,446 @@
+#include <gtest/gtest.h>
+#include <mediacache/range_store.h>
+#include <mediacache/blocking_reader.h>
+#include <filesystem>
+#include <thread>
+#include <chrono>
+#include <numeric>
+
+namespace fs = std::filesystem;
+using namespace mediacache;
+
+class RangeStoreTest : public ::testing::Test {
+protected:
+    fs::path testDir_;
+    std::unique_ptr<RangeStore> store_;
+
+    void SetUp() override {
+        testDir_ = fs::temp_directory_path() / "mediacache_test_range_store";
+        fs::remove_all(testDir_);
+        store_ = std::make_unique<RangeStore>(testDir_);
+    }
+
+    void TearDown() override {
+        store_.reset();
+        fs::remove_all(testDir_);
+    }
+
+    static std::vector<uint8_t> makeData(size_t size, uint8_t startVal = 0) {
+        std::vector<uint8_t> data(size);
+        std::iota(data.begin(), data.end(), startVal);
+        return data;
+    }
+};
+
+// --- writeRange + readRange roundtrip ---
+
+TEST_F(RangeStoreTest, WriteAndReadRoundtrip) {
+    auto data = makeData(1024);
+    store_->writeRange("file1", 0, data.data(), data.size());
+
+    auto result = store_->readRange("file1", 0, 1024);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(*result, data);
+}
+
+TEST_F(RangeStoreTest, WriteAndReadAtOffset) {
+    auto data = makeData(512, 42);
+    store_->writeRange("file1", 2048, data.data(), data.size());
+
+    auto result = store_->readRange("file1", 2048, 2560);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(*result, data);
+}
+
+// --- Multiple non-overlapping chunks ---
+
+TEST_F(RangeStoreTest, MultipleNonOverlappingChunks) {
+    auto data1 = makeData(256, 10);
+    auto data2 = makeData(256, 20);
+    auto data3 = makeData(256, 30);
+
+    store_->writeRange("file1", 0, data1.data(), data1.size());
+    store_->writeRange("file1", 512, data2.data(), data2.size());
+    store_->writeRange("file1", 1024, data3.data(), data3.size());
+
+    auto r1 = store_->readRange("file1", 0, 256);
+    ASSERT_TRUE(r1.has_value());
+    EXPECT_EQ(*r1, data1);
+
+    auto r2 = store_->readRange("file1", 512, 768);
+    ASSERT_TRUE(r2.has_value());
+    EXPECT_EQ(*r2, data2);
+
+    auto r3 = store_->readRange("file1", 1024, 1280);
+    ASSERT_TRUE(r3.has_value());
+    EXPECT_EQ(*r3, data3);
+}
+
+// --- Overlapping writes (later write overwrites) ---
+
+TEST_F(RangeStoreTest, OverlappingWriteOverwrites) {
+    auto data1 = makeData(1024, 0);
+    store_->writeRange("file1", 0, data1.data(), data1.size());
+
+    auto overwrite = makeData(256, 99);
+    store_->writeRange("file1", 100, overwrite.data(), overwrite.size());
+
+    auto result = store_->readRange("file1", 100, 356);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(*result, overwrite);
+}
+
+// --- readRange for uncached range returns nullopt ---
+
+TEST_F(RangeStoreTest, ReadUncachedReturnsNullopt) {
+    auto result = store_->readRange("file1", 0, 1024);
+    EXPECT_FALSE(result.has_value());
+}
+
+TEST_F(RangeStoreTest, ReadPartiallyUncachedReturnsNullopt) {
+    auto data = makeData(512);
+    store_->writeRange("file1", 0, data.data(), data.size());
+
+    auto result = store_->readRange("file1", 0, 1024);
+    EXPECT_FALSE(result.has_value());
+}
+
+// --- readAvailable returns partial data ---
+
+TEST_F(RangeStoreTest, ReadAvailablePartialData) {
+    auto data1 = makeData(256, 10);
+    auto data2 = makeData(256, 20);
+    store_->writeRange("file1", 0, data1.data(), data1.size());
+    store_->writeRange("file1", 512, data2.data(), data2.size());
+
+    auto partial = store_->readAvailable("file1", 0, 1024);
+    ASSERT_EQ(partial.coveredRanges.size(), 2u);
+    EXPECT_EQ(partial.coveredRanges[0].start, 0);
+    EXPECT_EQ(partial.coveredRanges[0].end, 256);
+    EXPECT_EQ(partial.coveredRanges[1].start, 512);
+    EXPECT_EQ(partial.coveredRanges[1].end, 768);
+    EXPECT_EQ(partial.data.size(), 512u);
+}
+
+TEST_F(RangeStoreTest, ReadAvailableEmptyKey) {
+    auto partial = store_->readAvailable("nonexistent", 0, 1024);
+    EXPECT_TRUE(partial.coveredRanges.empty());
+    EXPECT_TRUE(partial.data.empty());
+}
+
+TEST_F(RangeStoreTest, ReadAvailableFullyCovered) {
+    auto data = makeData(1024);
+    store_->writeRange("file1", 0, data.data(), data.size());
+
+    auto partial = store_->readAvailable("file1", 100, 500);
+    ASSERT_EQ(partial.coveredRanges.size(), 1u);
+    EXPECT_EQ(partial.coveredRanges[0].start, 100);
+    EXPECT_EQ(partial.coveredRanges[0].end, 500);
+    EXPECT_EQ(partial.data.size(), 400u);
+}
+
+// --- getMissing returns correct gaps ---
+
+TEST_F(RangeStoreTest, GetMissingReturnsGaps) {
+    auto data = makeData(256);
+    store_->writeRange("file1", 0, data.data(), data.size());
+    store_->writeRange("file1", 512, data.data(), data.size());
+
+    auto missing = store_->getMissing("file1", 0, 1024);
+    ASSERT_EQ(missing.size(), 2u);
+    EXPECT_EQ(missing[0].start, 256);
+    EXPECT_EQ(missing[0].end, 512);
+    EXPECT_EQ(missing[1].start, 768);
+    EXPECT_EQ(missing[1].end, 1024);
+}
+
+TEST_F(RangeStoreTest, GetMissingFullyMissing) {
+    auto missing = store_->getMissing("file1", 0, 1024);
+    ASSERT_EQ(missing.size(), 1u);
+    EXPECT_EQ(missing[0].start, 0);
+    EXPECT_EQ(missing[0].end, 1024);
+}
+
+TEST_F(RangeStoreTest, GetMissingFullyCovered) {
+    auto data = makeData(1024);
+    store_->writeRange("file1", 0, data.data(), data.size());
+
+    auto missing = store_->getMissing("file1", 0, 1024);
+    EXPECT_TRUE(missing.empty());
+}
+
+// --- isComplete ---
+
+TEST_F(RangeStoreTest, IsCompleteWhenFullRangeWritten) {
+    auto data = makeData(1000);
+    store_->writeRange("file1", 0, data.data(), data.size());
+
+    EXPECT_TRUE(store_->isComplete("file1", 1000));
+}
+
+TEST_F(RangeStoreTest, IsCompleteWhenPartiallyWritten) {
+    auto data = makeData(500);
+    store_->writeRange("file1", 0, data.data(), data.size());
+
+    EXPECT_FALSE(store_->isComplete("file1", 1000));
+}
+
+TEST_F(RangeStoreTest, IsCompleteMultipleChunksCoveringFull) {
+    auto data1 = makeData(500);
+    auto data2 = makeData(500);
+    store_->writeRange("file1", 0, data1.data(), data1.size());
+    store_->writeRange("file1", 500, data2.data(), data2.size());
+
+    EXPECT_TRUE(store_->isComplete("file1", 1000));
+}
+
+// --- getCachedBytes ---
+
+TEST_F(RangeStoreTest, GetCachedBytesAccuracy) {
+    auto data = makeData(512);
+    store_->writeRange("file1", 0, data.data(), data.size());
+    EXPECT_EQ(store_->getCachedBytes("file1"), 512);
+
+    store_->writeRange("file1", 1024, data.data(), data.size());
+    EXPECT_EQ(store_->getCachedBytes("file1"), 1024);
+}
+
+TEST_F(RangeStoreTest, GetCachedBytesEmptyKey) {
+    EXPECT_EQ(store_->getCachedBytes("nonexistent"), 0);
+}
+
+TEST_F(RangeStoreTest, GetCachedBytesAdjacentMerged) {
+    auto data1 = makeData(500);
+    auto data2 = makeData(500);
+    store_->writeRange("file1", 0, data1.data(), data1.size());
+    store_->writeRange("file1", 500, data2.data(), data2.size());
+
+    EXPECT_EQ(store_->getCachedBytes("file1"), 1000);
+}
+
+// --- assembleFile ---
+
+TEST_F(RangeStoreTest, AssembleFileReturnsPathWhenComplete) {
+    auto data = makeData(1000);
+    store_->writeRange("file1", 0, data.data(), data.size());
+
+    auto path = store_->assembleFile("file1", 1000);
+    ASSERT_TRUE(path.has_value());
+    EXPECT_TRUE(fs::exists(*path));
+}
+
+TEST_F(RangeStoreTest, AssembleFileReturnsNulloptWhenIncomplete) {
+    auto data = makeData(500);
+    store_->writeRange("file1", 0, data.data(), data.size());
+
+    auto path = store_->assembleFile("file1", 1000);
+    EXPECT_FALSE(path.has_value());
+}
+
+TEST_F(RangeStoreTest, AssembleFileReturnsNulloptForMissingKey) {
+    EXPECT_FALSE(store_->assembleFile("nonexistent", 1000).has_value());
+}
+
+// --- deleteAll ---
+
+TEST_F(RangeStoreTest, DeleteAllRemovesEverything) {
+    auto data = makeData(1024);
+    store_->writeRange("file1", 0, data.data(), data.size());
+
+    store_->deleteAll("file1");
+
+    EXPECT_FALSE(store_->readRange("file1", 0, 1024).has_value());
+    EXPECT_EQ(store_->getCachedBytes("file1"), 0);
+    EXPECT_TRUE(store_->getRangeMap("file1").empty());
+}
+
+// --- deleteRange ---
+
+TEST_F(RangeStoreTest, DeleteRangeUpdatesRangeMap) {
+    auto data = makeData(1024);
+    store_->writeRange("file1", 0, data.data(), data.size());
+
+    store_->deleteRange("file1", 256, 768);
+
+    auto rm = store_->getRangeMap("file1");
+    auto all = rm.getAll();
+    ASSERT_EQ(all.size(), 2u);
+    EXPECT_EQ(all[0].start, 0);
+    EXPECT_EQ(all[0].end, 256);
+    EXPECT_EQ(all[1].start, 768);
+    EXPECT_EQ(all[1].end, 1024);
+
+    EXPECT_FALSE(store_->readRange("file1", 0, 1024).has_value());
+    EXPECT_TRUE(store_->readRange("file1", 0, 256).has_value());
+    EXPECT_TRUE(store_->readRange("file1", 768, 1024).has_value());
+}
+
+// --- persistIndex + loadIndex roundtrip ---
+
+TEST_F(RangeStoreTest, PersistAndLoadIndexRoundtrip) {
+    auto data = makeData(1024);
+    store_->writeRange("file1", 0, data.data(), data.size());
+    store_->writeRange("file1", 2048, data.data(), data.size());
+
+    store_->persistIndex("file1");
+
+    // Create a new store pointing at the same directory
+    RangeStore store2(testDir_);
+    EXPECT_EQ(store2.getCachedBytes("file1"), 0);
+
+    store2.loadIndex("file1");
+
+    auto rm = store2.getRangeMap("file1");
+    auto all = rm.getAll();
+    ASSERT_EQ(all.size(), 2u);
+    EXPECT_EQ(all[0].start, 0);
+    EXPECT_EQ(all[0].end, 1024);
+    EXPECT_EQ(all[1].start, 2048);
+    EXPECT_EQ(all[1].end, 3072);
+
+    auto result = store2.readRange("file1", 0, 1024);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(*result, data);
+}
+
+TEST_F(RangeStoreTest, LoadIndexNonExistentFileIsNoOp) {
+    store_->loadIndex("nonexistent");
+    EXPECT_EQ(store_->getCachedBytes("nonexistent"), 0);
+}
+
+// --- Empty key behavior ---
+
+TEST_F(RangeStoreTest, EmptyKeyBehavior) {
+    auto data = makeData(256);
+    store_->writeRange("", 0, data.data(), data.size());
+
+    auto result = store_->readRange("", 0, 256);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(*result, data);
+}
+
+// --- Different keys are isolated ---
+
+TEST_F(RangeStoreTest, DifferentKeysIsolated) {
+    auto data1 = makeData(256, 10);
+    auto data2 = makeData(256, 20);
+
+    store_->writeRange("key_a", 0, data1.data(), data1.size());
+    store_->writeRange("key_b", 0, data2.data(), data2.size());
+
+    auto r1 = store_->readRange("key_a", 0, 256);
+    auto r2 = store_->readRange("key_b", 0, 256);
+    ASSERT_TRUE(r1.has_value());
+    ASSERT_TRUE(r2.has_value());
+    EXPECT_EQ(*r1, data1);
+    EXPECT_EQ(*r2, data2);
+}
+
+// --- getRangeMap ---
+
+TEST_F(RangeStoreTest, GetRangeMapReturnsCorrectState) {
+    auto data = makeData(512);
+    store_->writeRange("file1", 100, data.data(), data.size());
+
+    auto rm = store_->getRangeMap("file1");
+    auto all = rm.getAll();
+    ASSERT_EQ(all.size(), 1u);
+    EXPECT_EQ(all[0].start, 100);
+    EXPECT_EQ(all[0].end, 612);
+}
+
+TEST_F(RangeStoreTest, GetRangeMapEmptyKey) {
+    auto rm = store_->getRangeMap("nonexistent");
+    EXPECT_TRUE(rm.empty());
+}
+
+// --- Zero-length edge cases ---
+
+TEST_F(RangeStoreTest, ReadRangeZeroLengthReturnsEmpty) {
+    auto result = store_->readRange("file1", 100, 100);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_TRUE(result->empty());
+}
+
+TEST_F(RangeStoreTest, WriteZeroLengthIsNoOp) {
+    auto data = makeData(256);
+    store_->writeRange("file1", 0, data.data(), 0);
+    EXPECT_EQ(store_->getCachedBytes("file1"), 0);
+}
+
+// --- BlockingReader tests ---
+
+class BlockingReaderTest : public ::testing::Test {
+protected:
+    fs::path testDir_;
+    std::unique_ptr<RangeStore> store_;
+    std::unique_ptr<BlockingReader> reader_;
+
+    void SetUp() override {
+        testDir_ = fs::temp_directory_path() / "mediacache_test_blocking_reader";
+        fs::remove_all(testDir_);
+        store_ = std::make_unique<RangeStore>(testDir_);
+        reader_ = std::make_unique<BlockingReader>(*store_);
+    }
+
+    void TearDown() override {
+        reader_.reset();
+        store_.reset();
+        fs::remove_all(testDir_);
+    }
+};
+
+TEST_F(BlockingReaderTest, FastPathReturnsImmediately) {
+    std::vector<uint8_t> data(512, 0xAB);
+    store_->writeRange("file1", 0, data.data(), data.size());
+
+    auto result = reader_->readBlocking("file1", 0, 512,
+                                        std::chrono::milliseconds(100));
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(*result, data);
+}
+
+TEST_F(BlockingReaderTest, TimeoutReturnsNullopt) {
+    auto result = reader_->readBlocking("file1", 0, 512,
+                                        std::chrono::milliseconds(50));
+    EXPECT_FALSE(result.has_value());
+}
+
+TEST_F(BlockingReaderTest, BlocksUntilDataAvailable) {
+    std::vector<uint8_t> data(512, 0xCD);
+
+    std::thread writer([&]() {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        store_->writeRange("file1", 0, data.data(), data.size());
+        reader_->notifyDataAvailable();
+    });
+
+    auto result = reader_->readBlocking("file1", 0, 512,
+                                        std::chrono::milliseconds(5000));
+    writer.join();
+
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(*result, data);
+}
+
+TEST_F(BlockingReaderTest, NotifyWithPartialDataStillWaits) {
+    std::vector<uint8_t> data1(256, 0xAA);
+    std::vector<uint8_t> data2(256, 0xBB);
+
+    std::thread writer([&]() {
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        store_->writeRange("file1", 0, data1.data(), data1.size());
+        reader_->notifyDataAvailable();
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        store_->writeRange("file1", 256, data2.data(), data2.size());
+        reader_->notifyDataAvailable();
+    });
+
+    auto result = reader_->readBlocking("file1", 0, 512,
+                                        std::chrono::milliseconds(5000));
+    writer.join();
+
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->size(), 512u);
+}

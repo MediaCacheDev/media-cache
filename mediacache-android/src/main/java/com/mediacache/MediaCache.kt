@@ -1,0 +1,319 @@
+package com.mediacache
+
+import android.content.Context
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import org.json.JSONArray
+
+enum class CacheStrategy(val value: Int) {
+    CACHE_FIRST(0),
+    NETWORK_FIRST(1),
+    STALE_WHILE_REVALIDATE(2),
+    CACHE_ONLY(3),
+    NETWORK_ONLY(4)
+}
+
+enum class DownloadPriority(val value: Int) {
+    HIGH(0),
+    NORMAL(1),
+    LOW(2),
+    BACKGROUND(3)
+}
+
+enum class InvalidationMode { HARD, SOFT }
+
+enum class VideoPrefetchStrategy {
+    /** Download the entire file from byte 0 while playing — caches for offline. */
+    FULL_PREFETCH,
+    /** Download only the byte ranges the player needs on demand — saves bandwidth. */
+    PROGRESSIVE
+}
+
+data class CacheConfig(
+    val basePath: String,
+    val maxSizeBytes: Long = 500L * 1024 * 1024,
+)
+
+data class CacheResult(
+    val uri: String,
+    val fromCache: Boolean,
+    val sizeBytes: Long,
+    val key: String
+)
+
+data class CacheStats(
+    val totalSize: Long,
+    val maxSize: Long,
+    val entryCount: Int,
+    val usagePercent: Double,
+    val activeDownloads: Int,
+    val queuedDownloads: Int
+)
+
+data class CacheEntry(
+    val key: String,
+    val url: String,
+    val totalSize: Long,
+    val cachedBytes: Long,
+    val cachedPercent: Double,
+    val complete: Boolean,
+    val createdAt: Long,
+    val lastAccessedAt: Long,
+    val expiresAt: Long,
+    val tags: List<String>
+)
+
+data class CacheMetrics(
+    val totalRequests: Long,
+    val cacheHits: Long,
+    val cacheMisses: Long,
+    val hitRate: Double,
+    val totalBytesDownloaded: Long,
+    val totalBytesServedFromCache: Long,
+    val bandwidthSaved: Long,
+    val bandwidthSavedPercent: Double,
+    val avgCacheLatencyMs: Double,
+    val avgNetworkLatencyMs: Double,
+    val totalErrors: Long,
+    val totalRetries: Long,
+    val failedDownloads: Long,
+    val activeDownloads: Int,
+    val queuedDownloads: Int,
+    val completedDownloads: Int
+)
+
+data class ByteRange(val start: Long, val end: Long)
+
+data class SyncResult(
+    val orphanedEntries: Int,
+    val orphanedFiles: Int,
+    val removedFiles: Int,
+    val repairedEntries: Int
+)
+
+class CacheOnlyMissException(message: String, val key: String) : Exception(message)
+
+class MediaCache private constructor(nativePtr: Long) {
+    private val nativePtr = nativePtr
+    @Volatile private var destroyed = false
+
+    constructor(config: CacheConfig) : this(
+        NativeBridge.createCacheWithHttp(config.basePath, config.maxSizeBytes, OkHttpExecutor())
+    )
+
+    constructor(context: Context, maxSizeBytes: Long = 500L * 1024 * 1024) : this(
+        CacheConfig(
+            basePath = context.cacheDir.resolve("mediacache").absolutePath,
+            maxSizeBytes = maxSizeBytes
+        )
+    )
+
+    @Synchronized
+    fun destroy() {
+        if (!destroyed) {
+            destroyed = true
+            NativeBridge.destroyCache(nativePtr)
+        }
+    }
+
+    protected fun finalize() {
+        destroy()
+    }
+
+    private fun checkNotDestroyed() {
+        check(!destroyed) { "MediaCache has been destroyed" }
+    }
+
+    // Main API
+    suspend fun get(
+        url: String,
+        strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
+        ttl: Long = 0
+    ): CacheResult = withContext(Dispatchers.IO) {
+        checkNotDestroyed()
+        parseGetResult(NativeBridge.get(nativePtr, url, strategy.value, ttl))
+    }
+
+    fun getBlocking(
+        url: String,
+        strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
+        ttl: Long = 0
+    ): CacheResult {
+        checkNotDestroyed()
+        return parseGetResult(NativeBridge.get(nativePtr, url, strategy.value, ttl))
+    }
+
+    fun has(key: String): Boolean {
+        checkNotDestroyed()
+        return NativeBridge.has(nativePtr, key)
+    }
+
+    // Invalidation
+    fun invalidate(key: String) {
+        checkNotDestroyed()
+        NativeBridge.invalidate(nativePtr, key)
+    }
+
+    fun invalidateByTag(tag: String): Int {
+        checkNotDestroyed()
+        return NativeBridge.invalidateByTag(nativePtr, tag)
+    }
+
+    fun clear() {
+        checkNotDestroyed()
+        NativeBridge.deleteAll(nativePtr)
+    }
+
+    // ExoPlayer DataSource integration
+    @UnstableApi
+    fun dataSourceFactory(
+        prefetchStrategy: VideoPrefetchStrategy = VideoPrefetchStrategy.FULL_PREFETCH
+    ): DataSource.Factory {
+        checkNotDestroyed()
+        return CacheDataSourceFactory(nativePtr, prefetchStrategy)
+    }
+
+    // Query
+    fun stats(): CacheStats {
+        checkNotDestroyed()
+        val json = JSONObject(NativeBridge.getStatsJSON(nativePtr))
+        return CacheStats(
+            totalSize = json.optLong("totalSize", 0),
+            maxSize = json.optLong("maxSize", 0),
+            entryCount = json.optInt("entryCount", 0),
+            usagePercent = json.optDouble("usagePercent", 0.0),
+            activeDownloads = json.optInt("activeDownloads", 0),
+            queuedDownloads = json.optInt("queuedDownloads", 0)
+        )
+    }
+
+    fun metrics(): CacheMetrics {
+        checkNotDestroyed()
+        val json = JSONObject(NativeBridge.getMetricsJSON(nativePtr))
+        return CacheMetrics(
+            totalRequests = json.optLong("totalRequests", 0),
+            cacheHits = json.optLong("cacheHits", 0),
+            cacheMisses = json.optLong("cacheMisses", 0),
+            hitRate = json.optDouble("hitRate", 0.0),
+            totalBytesDownloaded = json.optLong("totalBytesDownloaded", 0),
+            totalBytesServedFromCache = json.optLong("totalBytesServedFromCache", 0),
+            bandwidthSaved = json.optLong("bandwidthSaved", 0),
+            bandwidthSavedPercent = json.optDouble("bandwidthSavedPercent", 0.0),
+            avgCacheLatencyMs = json.optDouble("avgCacheLatencyMs", 0.0),
+            avgNetworkLatencyMs = json.optDouble("avgNetworkLatencyMs", 0.0),
+            totalErrors = json.optLong("totalErrors", 0),
+            totalRetries = json.optLong("totalRetries", 0),
+            failedDownloads = json.optLong("failedDownloads", 0),
+            activeDownloads = json.optInt("activeDownloads", 0),
+            queuedDownloads = json.optInt("queuedDownloads", 0),
+            completedDownloads = json.optInt("completedDownloads", 0)
+        )
+    }
+
+    fun resetMetrics() {
+        checkNotDestroyed()
+        NativeBridge.resetMetrics(nativePtr)
+    }
+
+    fun listAll(): List<CacheEntry> {
+        checkNotDestroyed()
+        val jsonStr = NativeBridge.getIndexJSON(nativePtr)
+        val arr = JSONArray(jsonStr)
+        return (0 until arr.length()).map { i ->
+            val obj = arr.getJSONObject(i)
+            parseCacheEntry(obj)
+        }
+    }
+
+    fun bufferedRanges(key: String): List<ByteRange> {
+        checkNotDestroyed()
+        val raw = NativeBridge.getBufferedRanges(nativePtr, key)
+        return (raw.indices step 2).map { ByteRange(raw[it], raw[it + 1]) }
+    }
+
+    fun cachedBytes(key: String): Long {
+        checkNotDestroyed()
+        return NativeBridge.getCachedBytes(nativePtr, key)
+    }
+
+    fun isComplete(key: String, totalSize: Long): Boolean {
+        checkNotDestroyed()
+        return NativeBridge.isComplete(nativePtr, key, totalSize)
+    }
+
+    fun sync(removeOrphans: Boolean = true): SyncResult {
+        checkNotDestroyed()
+        val json = JSONObject(NativeBridge.syncCache(nativePtr, removeOrphans))
+        return SyncResult(
+            orphanedEntries = json.optInt("orphanedEntries", 0),
+            orphanedFiles = json.optInt("orphanedFiles", 0),
+            removedFiles = json.optInt("removedFiles", 0),
+            repairedEntries = json.optInt("repairedEntries", 0)
+        )
+    }
+
+    // Downloads
+    fun enqueueDownload(
+        key: String,
+        url: String,
+        rangeStart: Long = -1,
+        rangeEnd: Long = -1,
+        priority: DownloadPriority = DownloadPriority.NORMAL
+    ) {
+        checkNotDestroyed()
+        NativeBridge.enqueueDownload(nativePtr, key, url, rangeStart, rangeEnd, priority.value)
+    }
+
+    fun cancelDownload(key: String) {
+        checkNotDestroyed()
+        NativeBridge.cancelDownload(nativePtr, key)
+    }
+
+    fun cancelAllDownloads() {
+        checkNotDestroyed()
+        NativeBridge.cancelAllDownloads(nativePtr)
+    }
+
+    fun getNativePtr(): Long {
+        checkNotDestroyed()
+        return nativePtr
+    }
+
+    private fun parseGetResult(jsonStr: String): CacheResult {
+        val json = JSONObject(jsonStr)
+        val error = json.optString("error", "")
+        if (error.isNotEmpty()) {
+            throw CacheOnlyMissException(error, json.optString("key", ""))
+        }
+        return CacheResult(
+            uri = json.optString("uri", ""),
+            fromCache = json.optBoolean("fromCache", false),
+            sizeBytes = json.optLong("sizeBytes", 0),
+            key = json.optString("key", "")
+        )
+    }
+
+    private fun parseCacheEntry(obj: JSONObject): CacheEntry {
+        val tagsArr = obj.optJSONArray("tags")
+        val tags = if (tagsArr != null) {
+            (0 until tagsArr.length()).map { tagsArr.getString(it) }
+        } else {
+            emptyList()
+        }
+        return CacheEntry(
+            key = obj.optString("key", ""),
+            url = obj.optString("url", ""),
+            totalSize = obj.optLong("totalSize", -1),
+            cachedBytes = obj.optLong("cachedBytes", 0),
+            cachedPercent = obj.optDouble("cachedPercent", 0.0),
+            complete = obj.optBoolean("complete", false),
+            createdAt = obj.optLong("createdAt", 0),
+            lastAccessedAt = obj.optLong("lastAccessedAt", 0),
+            expiresAt = obj.optLong("expiresAt", 0),
+            tags = tags
+        )
+    }
+}

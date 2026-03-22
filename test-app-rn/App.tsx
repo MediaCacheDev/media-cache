@@ -1,0 +1,67 @@
+import React, { useMemo } from 'react';
+import { NavigationContainer } from '@react-navigation/native';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { MediaCache } from 'media-cache-react-native';
+import { BasicCacheScreen } from './src/screens/BasicCacheScreen';
+import { StrategiesScreen } from './src/screens/StrategiesScreen';
+import { DownloadsScreen } from './src/screens/DownloadsScreen';
+import { EventsScreen } from './src/screens/EventsScreen';
+import { VideoStreamingScreen } from './src/screens/VideoStreamingScreen';
+
+const Tab = createBottomTabNavigator();
+const CacheContext = React.createContext<MediaCache | null>(null);
+export const useCache = () => React.useContext(CacheContext)!;
+
+const DemoConfig = {
+  VIDEO_URL:
+    'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
+  IMAGE_URLS: [1, 2, 3, 4, 5].map(
+    i => `https://picsum.photos/id/${i * 10}/400/300`,
+  ),
+};
+export { DemoConfig };
+
+export default function App() {
+  const cache = useMemo(() => new MediaCache(), []);
+  return (
+    <CacheContext.Provider value={cache}>
+      <NavigationContainer>
+        <Tab.Navigator
+          screenOptions={{
+            headerShown: true,
+            headerStyle: { backgroundColor: '#0f3460' },
+            headerTintColor: '#fff',
+            tabBarStyle: { backgroundColor: '#16213e', borderTopColor: '#0f3460' },
+            tabBarActiveTintColor: '#e94560',
+            tabBarInactiveTintColor: '#888',
+          }}>
+          <Tab.Screen
+            name="Cache"
+            component={BasicCacheScreen}
+            options={{ tabBarIcon: () => null }}
+          />
+          <Tab.Screen
+            name="Strategies"
+            component={StrategiesScreen}
+            options={{ tabBarIcon: () => null }}
+          />
+          <Tab.Screen
+            name="Downloads"
+            component={DownloadsScreen}
+            options={{ tabBarIcon: () => null }}
+          />
+          <Tab.Screen
+            name="Events"
+            component={EventsScreen}
+            options={{ tabBarIcon: () => null }}
+          />
+          <Tab.Screen
+            name="Video"
+            component={VideoStreamingScreen}
+            options={{ tabBarIcon: () => null }}
+          />
+        </Tab.Navigator>
+      </NavigationContainer>
+    </CacheContext.Provider>
+  );
+}

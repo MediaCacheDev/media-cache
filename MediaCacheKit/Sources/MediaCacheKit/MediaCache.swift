@@ -1,0 +1,403 @@
+import Foundation
+import CMediaCache
+
+// MARK: - Enums
+
+public enum CacheStrategy: Int32, Sendable {
+    case cacheFirst = 0
+    case networkFirst = 1
+    case staleWhileRevalidate = 2
+    case cacheOnly = 3
+    case networkOnly = 4
+}
+
+public enum DownloadPriority: Int32, Sendable {
+    case high = 0
+    case normal = 1
+    case low = 2
+    case background = 3
+}
+
+public enum EventType: Int32, Sendable {
+    case mediaRequested = 0
+    case downloadStarted = 1
+    case downloadProgress = 2
+    case downloadCompleted = 3
+    case downloadFailed = 4
+    case downloadCancelled = 5
+    case cacheHit = 6
+    case cacheMiss = 7
+    case cacheStored = 8
+    case cacheEvicted = 9
+    case cacheExpired = 10
+    case cacheInvalidated = 11
+    case cacheCleared = 12
+    case error = 13
+}
+
+// MARK: - Configuration
+
+public struct CacheConfig: Sendable {
+    public let basePath: String
+    public let maxSizeBytes: Int64
+
+    public init(basePath: String? = nil, maxSizeBytes: Int64 = 500_000_000) {
+        if let basePath {
+            self.basePath = basePath
+        } else {
+            let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            self.basePath = caches.appendingPathComponent("MediaCache").path
+        }
+        self.maxSizeBytes = maxSizeBytes
+    }
+}
+
+// MARK: - Errors
+
+public struct CacheOnlyMissError: Error, CustomStringConvertible, Sendable {
+    public let key: String
+    public let message: String
+    public var description: String { message }
+}
+
+// MARK: - Result Types
+
+public struct CacheResult: Sendable {
+    public let uri: String
+    public let fromCache: Bool
+    public let sizeBytes: Int64
+    public let key: String
+}
+
+public struct CacheStats: Sendable {
+    public let totalSize: Int64
+    public let maxSize: Int64
+    public let entryCount: Int
+    public let usagePercent: Double
+    public let activeDownloads: Int
+    public let queuedDownloads: Int
+}
+
+public struct CacheEntry: Sendable, Identifiable {
+    public var id: String { key }
+    public let key: String
+    public let url: String
+    public let totalSize: Int64
+    public let cachedBytes: Int64
+    public let complete: Bool
+    public let createdAt: Date
+    public let lastAccessedAt: Date
+    public let expiresAt: Date?
+}
+
+public struct CacheMetrics: Sendable {
+    public let totalRequests: Int64
+    public let cacheHits: Int64
+    public let cacheMisses: Int64
+    public let hitRate: Double
+    public let totalBytesDownloaded: Int64
+    public let totalBytesServedFromCache: Int64
+    public let bandwidthSaved: Int64
+    public let bandwidthSavedPercent: Double
+    public let avgCacheLatencyMs: Double
+    public let avgNetworkLatencyMs: Double
+    public let totalErrors: Int64
+    public let failedDownloads: Int64
+    public let activeDownloads: Int
+    public let completedDownloads: Int
+}
+
+public struct SyncResult: Sendable {
+    public let orphanedEntries: Int
+    public let orphanedFiles: Int
+    public let removedFiles: Int
+}
+
+public struct CacheEvent: Sendable {
+    public let type: EventType
+    public let key: String
+    public let sizeBytes: Int64
+    public let percent: Double
+}
+
+public typealias Cancellable = @Sendable () -> Void
+
+// MARK: - MediaCache
+
+/// Thread-safe media cache backed by a C++ core with disk-backed range storage,
+/// priority download queue, and LRU eviction.
+public final class MediaCache: @unchecked Sendable {
+    private let native: mc_cache_t
+    private let lock = NSLock()
+    private var activeListeners: [(listenerId: Int32, context: UnsafeMutableRawPointer)] = []
+
+    /// Creates a cache instance with a URLSession-based HTTP backend.
+    public init(config: CacheConfig = CacheConfig()) {
+        native = mc_create_with_urlsession(config.basePath, config.maxSizeBytes)
+    }
+
+    deinit {
+        lock.lock()
+        for (listenerId, context) in activeListeners {
+            mc_remove_event(native, listenerId)
+            Unmanaged<_EventContext>.fromOpaque(context).release()
+        }
+        activeListeners.removeAll()
+        lock.unlock()
+        mc_destroy(native)
+    }
+
+    // MARK: Get / Has
+
+    /// Retrieve media through the cache using the given strategy.
+    /// Returns immediately with a local URI when cached, otherwise downloads first.
+    /// Throws `CacheOnlyMissError` if strategy is `.cacheOnly` and the item is not cached.
+    public func get(_ url: String, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = 0) throws -> CacheResult {
+        let r = mc_get(native, url, strategy.rawValue, ttl)
+        if let errPtr = r.error {
+            let msg = String(cString: errPtr)
+            throw CacheOnlyMissError(key: _string(r.key), message: msg)
+        }
+        return CacheResult(
+            uri: _string(r.uri),
+            fromCache: r.from_cache != 0,
+            sizeBytes: r.size_bytes,
+            key: _string(r.key)
+        )
+    }
+
+    public func get(_ url: URL, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = 0) throws -> CacheResult {
+        try get(url.absoluteString, strategy: strategy, ttl: ttl)
+    }
+
+    public func has(_ key: String) -> Bool {
+        mc_has(native, key) != 0
+    }
+
+    // MARK: Invalidation
+
+    public func invalidate(_ key: String) {
+        mc_invalidate(native, key)
+    }
+
+    @discardableResult
+    public func invalidateByTag(_ tag: String) -> Int {
+        Int(mc_invalidate_by_tag(native, tag))
+    }
+
+    public func clear() {
+        mc_clear(native)
+    }
+
+    // MARK: Stats & Metrics
+
+    public var stats: CacheStats {
+        let s = mc_get_stats(native)
+        let cap = max(s.max_size, 1)
+        return CacheStats(
+            totalSize: s.total_size,
+            maxSize: s.max_size,
+            entryCount: Int(s.entry_count),
+            usagePercent: Double(s.total_size) / Double(cap) * 100.0,
+            activeDownloads: Int(s.active_downloads),
+            queuedDownloads: Int(s.queued_downloads)
+        )
+    }
+
+    public var metrics: CacheMetrics {
+        let m = mc_get_metrics(native)
+        return CacheMetrics(
+            totalRequests: m.total_requests,
+            cacheHits: m.cache_hits,
+            cacheMisses: m.cache_misses,
+            hitRate: m.hit_rate,
+            totalBytesDownloaded: m.total_bytes_downloaded,
+            totalBytesServedFromCache: m.total_bytes_served_from_cache,
+            bandwidthSaved: m.bandwidth_saved,
+            bandwidthSavedPercent: m.bandwidth_saved_percent,
+            avgCacheLatencyMs: m.avg_cache_latency_ms,
+            avgNetworkLatencyMs: m.avg_network_latency_ms,
+            totalErrors: m.total_errors,
+            failedDownloads: m.failed_downloads,
+            activeDownloads: Int(m.active_downloads),
+            completedDownloads: Int(m.completed_downloads)
+        )
+    }
+
+    public func resetMetrics() {
+        mc_reset_metrics(native)
+    }
+
+    // MARK: Entries
+
+    public var entries: [CacheEntry] {
+        let count = max(Int(mc_entry_count(native)), 0)
+        guard count > 0 else { return [] }
+
+        let bufSize = count + 16
+        var raw = [mc_entry_t](repeating: mc_entry_t(), count: bufSize)
+        let actual = Int(mc_list_all(native, &raw, Int32(bufSize)))
+
+        return raw.prefix(actual).map { e in
+            CacheEntry(
+                key: _string(e.key),
+                url: _string(e.url),
+                totalSize: e.total_size,
+                cachedBytes: e.cached_bytes,
+                complete: e.complete != 0,
+                createdAt: Date(timeIntervalSince1970: Double(e.created_at) / 1000.0),
+                lastAccessedAt: Date(timeIntervalSince1970: Double(e.last_accessed_at) / 1000.0),
+                expiresAt: e.expires_at > 0 ? Date(timeIntervalSince1970: Double(e.expires_at) / 1000.0) : nil
+            )
+        }
+    }
+
+    // MARK: Sync
+
+    @discardableResult
+    public func sync(removeOrphans: Bool = true) -> SyncResult {
+        let r = mc_sync(native, removeOrphans ? 1 : 0)
+        return SyncResult(
+            orphanedEntries: Int(r.orphaned_entries),
+            orphanedFiles: Int(r.orphaned_files),
+            removedFiles: Int(r.removed_files)
+        )
+    }
+
+    // MARK: Events
+
+    /// Subscribe to cache events. Returns a cancellation closure that removes the listener.
+    @discardableResult
+    public func on(_ eventType: EventType, handler: @escaping @Sendable (CacheEvent) -> Void) -> Cancellable {
+        let ctx = _EventContext(handler: handler)
+        let ptr = Unmanaged.passRetained(ctx).toOpaque()
+
+        let lid = mc_on_event(
+            native,
+            eventType.rawValue,
+            { rawType, keyPtr, sizeBytes, percent, userData in
+                guard let userData else { return }
+                let ctx = Unmanaged<_EventContext>.fromOpaque(userData).takeUnretainedValue()
+                let event = CacheEvent(
+                    type: EventType(rawValue: rawType) ?? .error,
+                    key: keyPtr.map { String(cString: $0) } ?? "",
+                    sizeBytes: sizeBytes,
+                    percent: percent
+                )
+                ctx.handler(event)
+            },
+            ptr
+        )
+
+        lock.lock()
+        activeListeners.append((listenerId: lid, context: ptr))
+        lock.unlock()
+
+        let ptrBits = Int(bitPattern: ptr)
+        return { [weak self] in
+            guard let self else { return }
+            mc_remove_event(self.native, lid)
+            self.lock.lock()
+            self.activeListeners.removeAll { $0.listenerId == lid }
+            self.lock.unlock()
+            if let raw = UnsafeMutableRawPointer(bitPattern: ptrBits) {
+                Unmanaged<_EventContext>.fromOpaque(raw).release()
+            }
+        }
+    }
+
+    // MARK: Buffered Ranges
+
+    public struct ByteRange: Sendable {
+        public let start: Int64
+        public let end: Int64
+        public var length: Int64 { end - start }
+    }
+
+    public func bufferedRanges(for key: String) -> [ByteRange] {
+        let maxRanges = 256
+        var flat = [Int64](repeating: 0, count: maxRanges * 2)
+        let count = Int(mc_get_buffered_ranges(native, key, &flat, Int32(maxRanges)))
+        return (0..<count).map { ByteRange(start: flat[$0 * 2], end: flat[$0 * 2 + 1]) }
+    }
+
+    // MARK: Downloads
+
+    public func enqueueDownload(key: String, url: String,
+                                rangeStart: Int64 = -1, rangeEnd: Int64 = -1,
+                                priority: DownloadPriority = .normal) {
+        mc_enqueue_download(native, key, url, rangeStart, rangeEnd, priority.rawValue)
+    }
+
+    public func cancelDownload(_ key: String) {
+        mc_cancel_download(native, key)
+    }
+
+    // MARK: Streaming
+
+    /// Read a byte range synchronously, blocking until data is available or timeout.
+    public func readBlocking(key: String, start: Int64, end: Int64) -> Data? {
+        let length = Int(end - start)
+        guard length > 0 else { return nil }
+        var buffer = [UInt8](repeating: 0, count: length)
+        let n = mc_read_blocking(native, key, start, end, &buffer, buffer.count)
+        guard n > 0 else { return nil }
+        return Data(buffer.prefix(Int(n)))
+    }
+
+    /// Create a streaming session for progressive download / playback.
+    public func createSession(key: String, url: String) -> StreamingSession {
+        StreamingSession(cache: native, key: key, url: url)
+    }
+
+    // MARK: Native Access
+
+    /// Raw C pointer for advanced interop (e.g. `CacheResourceLoaderDelegate`).
+    public var nativePointer: mc_cache_t { native }
+}
+
+// MARK: - StreamingSession
+
+/// Wraps a `mc_session_t` handle for range-request-driven playback.
+public final class StreamingSession: @unchecked Sendable {
+    private let cache: mc_cache_t
+    private let session: mc_session_t
+    public let key: String
+
+    init(cache: mc_cache_t, key: String, url: String) {
+        self.cache = cache
+        self.key = key
+        self.session = mc_create_session(cache, key, url)
+    }
+
+    deinit {
+        mc_destroy_session(session)
+    }
+
+    public func requestRange(start: Int64, end: Int64) {
+        mc_request_range(session, start, end)
+    }
+
+    public func read(start: Int64, end: Int64) -> Data? {
+        let length = Int(end - start)
+        guard length > 0 else { return nil }
+        var buffer = [UInt8](repeating: 0, count: length)
+        let n = mc_read_blocking(cache, key, start, end, &buffer, buffer.count)
+        guard n > 0 else { return nil }
+        return Data(buffer.prefix(Int(n)))
+    }
+}
+
+// MARK: - Private Helpers
+
+private func _string(_ ptr: UnsafePointer<CChar>!) -> String {
+    guard let ptr else { return "" }
+    return String(cString: ptr)
+}
+
+private final class _EventContext: @unchecked Sendable {
+    let handler: @Sendable (CacheEvent) -> Void
+    init(handler: @escaping @Sendable (CacheEvent) -> Void) {
+        self.handler = handler
+    }
+}

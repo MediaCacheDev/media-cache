@@ -4,3 +4,56 @@ dist/
 .turbo/
 .pnpm-store/
 cursor_instructions.md
+
+# C++ / CMake
+libmediacache/build/
+
+# Swift Package Manager
+MediaCacheKit/.build/
+test-app-ios/.build/
+
+# iOS (xcodegen-generated)
+test-app-ios/MediaCacheDemo.xcodeproj/
+test-app-ios/DerivedData/
+
+# Android
+mediacache-android/build/
+mediacache-android/.cxx/
+mediacache-android/.gradle/
+mediacache-android/local.properties
+test-app-android/build/
+test-app-android/app/build/
+test-app-android/.gradle/
+test-app-android/local.properties
+test-app-android/.cxx/
+
+# Flutter
+flutter_media_cache/.dart_tool/
+flutter_media_cache/build/
+flutter_media_cache/.flutter-plugins
+flutter_media_cache/.flutter-plugins-dependencies
+test-app-flutter/.dart_tool/
+test-app-flutter/build/
+test-app-flutter/.flutter-plugins
+test-app-flutter/.flutter-plugins-dependencies
+
+# React Native
+media-cache-react-native/android/build/
+media-cache-react-native/ios/build/
+media-cache-react-native/ios/Pods/
+test-app-rn/android/build/
+test-app-rn/ios/build/
+test-app-rn/ios/Pods/
+
+# Desktop
+desktop_example/build/
+
+# Binaries
+*.o
+*.a
+*.so
+*.dylib
+*.apk
+
+# macOS
+.DS_Store

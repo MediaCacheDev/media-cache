@@ -1,0 +1,104 @@
+cmake_minimum_required(VERSION 3.16)
+project(libmediacache VERSION 1.0.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+option(MC_BUILD_TESTS "Build tests" ON)
+option(MC_BUILD_SHARED "Build shared library" OFF)
+
+include(FetchContent)
+
+FetchContent_Declare(
+    nlohmann_json
+    GIT_REPOSITORY https://github.com/nlohmann/json.git
+    GIT_TAG        v3.11.3
+    GIT_SHALLOW    TRUE
+)
+FetchContent_MakeAvailable(nlohmann_json)
+
+set(MC_SOURCES
+    src/range_map.cpp
+    src/range_store.cpp
+    src/cache_index.cpp
+    src/event_emitter.cpp
+    src/blocking_reader.cpp
+    src/download_manager.cpp
+    src/eviction_manager.cpp
+    src/invalidation.cpp
+    src/strategy_engine.cpp
+    src/platform_http_mock.cpp
+    src/mp4_parser.cpp
+    src/hls_manager.cpp
+    src/dash_manager.cpp
+    src/streaming_session.cpp
+    src/metrics_collector.cpp
+    src/cache_sync.cpp
+    src/adaptive_prefetch.cpp
+    src/media_cache.cpp
+    src/mediacache_capi.cpp
+)
+
+if(MC_BUILD_SHARED)
+    add_library(mediacache SHARED ${MC_SOURCES})
+else()
+    add_library(mediacache STATIC ${MC_SOURCES})
+endif()
+
+target_include_directories(mediacache PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include>
+)
+
+target_link_libraries(mediacache
+    PRIVATE nlohmann_json::nlohmann_json
+)
+
+if(APPLE)
+    target_link_libraries(mediacache PRIVATE "-framework Foundation")
+endif()
+
+find_package(Threads REQUIRED)
+target_link_libraries(mediacache PRIVATE Threads::Threads)
+
+set_target_properties(mediacache PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    VERSION ${PROJECT_VERSION}
+    SOVERSION 1
+)
+
+if(MC_BUILD_TESTS)
+    enable_testing()
+
+    FetchContent_Declare(
+        googletest
+        GIT_REPOSITORY https://github.com/google/googletest.git
+        GIT_TAG        v1.14.0
+        GIT_SHALLOW    TRUE
+    )
+    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(googletest)
+
+    set(MC_TEST_SOURCES
+        tests/test_range_map.cpp
+        tests/test_range_store.cpp
+        tests/test_cache_index.cpp
+        tests/test_event_emitter.cpp
+        tests/test_mp4_parser.cpp
+        tests/test_hls_manager.cpp
+        tests/test_eviction.cpp
+        tests/test_strategy.cpp
+        tests/test_media_cache.cpp
+    )
+
+    add_executable(mediacache_tests ${MC_TEST_SOURCES})
+    target_link_libraries(mediacache_tests PRIVATE mediacache GTest::gtest_main)
+    target_include_directories(mediacache_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+
+    include(GoogleTest)
+    gtest_discover_tests(mediacache_tests)
+endif()

@@ -1,0 +1,270 @@
+package com.mediacache.demo.screens
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.mediacache.CacheMetrics
+import com.mediacache.CacheStats
+import com.mediacache.DownloadPriority
+import com.mediacache.MediaCache
+import com.mediacache.demo.DemoConfig
+import kotlinx.coroutines.delay
+
+private data class DownloadItem(
+    val key: String,
+    val url: String,
+    val label: String,
+    val priority: DownloadPriority = DownloadPriority.NORMAL
+)
+
+@Composable
+fun DownloadsScreen(cache: MediaCache) {
+    val downloadItems = remember {
+        DemoConfig.IMAGE_URLS.mapIndexed { i, url ->
+            DownloadItem(key = url, url = url, label = "Image ${i + 1}")
+        }
+    }
+    val cachedBytesMap = remember { mutableStateMapOf<String, Long>() }
+    var stats by remember { mutableStateOf<CacheStats?>(null) }
+    var metrics by remember { mutableStateOf<CacheMetrics?>(null) }
+    var polling by remember { mutableStateOf(false) }
+
+    LaunchedEffect(polling) {
+        while (polling) {
+            downloadItems.forEach { item ->
+                try { cachedBytesMap[item.key] = cache.cachedBytes(item.key) } catch (_: Exception) {}
+            }
+            try { cachedBytesMap[DemoConfig.VIDEO_URL] = cache.cachedBytes(DemoConfig.VIDEO_URL) } catch (_: Exception) {}
+            try { stats = cache.stats() } catch (_: Exception) {}
+            try { metrics = cache.metrics() } catch (_: Exception) {}
+            delay(500)
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text("Download Queue", style = MaterialTheme.typography.headlineMedium)
+            Text(
+                "Enqueue, monitor, and cancel background downloads",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    downloadItems.forEach { item ->
+                        cache.enqueueDownload(
+                            key = item.key,
+                            url = item.url,
+                            priority = DownloadPriority.NORMAL
+                        )
+                    }
+                    polling = true
+                }) {
+                    Icon(Icons.Default.CloudDownload, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Enqueue All Images")
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        cache.cancelAllDownloads()
+                        polling = false
+                    },
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) {
+                    Icon(Icons.Default.Cancel, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Cancel All")
+                }
+            }
+        }
+
+        item {
+            Button(onClick = {
+                cache.enqueueDownload(
+                    key = DemoConfig.VIDEO_URL,
+                    url = DemoConfig.VIDEO_URL,
+                    priority = DownloadPriority.LOW
+                )
+                polling = true
+            }) {
+                Icon(Icons.Default.Movie, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text("Prefetch Video (LOW priority)")
+            }
+        }
+
+        items(downloadItems, key = { it.key }) { item ->
+            val cached = cachedBytesMap[item.key] ?: 0L
+            DownloadItemCard(label = item.label, url = item.url, cachedBytes = cached)
+        }
+
+        val videoCached = cachedBytesMap[DemoConfig.VIDEO_URL] ?: 0L
+        if (videoCached > 0 || polling) {
+            item {
+                DownloadItemCard(
+                    label = "Big Buck Bunny (Video)",
+                    url = DemoConfig.VIDEO_URL,
+                    cachedBytes = videoCached
+                )
+            }
+        }
+
+        item {
+            stats?.let { s ->
+                Card(
+                    Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Download Stats", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(8.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Active Downloads")
+                            Text(s.activeDownloads.toString(), fontFamily = FontFamily.Monospace)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Queued Downloads")
+                            Text(s.queuedDownloads.toString(), fontFamily = FontFamily.Monospace)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Total Cached")
+                            Text(formatBytes(s.totalSize), fontFamily = FontFamily.Monospace)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Entries")
+                            Text(s.entryCount.toString(), fontFamily = FontFamily.Monospace)
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            metrics?.let { m ->
+                Card(
+                    Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Transfer Metrics", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(8.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Bytes Downloaded")
+                            Text(formatBytes(m.totalBytesDownloaded), fontFamily = FontFamily.Monospace)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Completed Downloads")
+                            Text(m.completedDownloads.toString(), fontFamily = FontFamily.Monospace)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Failed Downloads")
+                            Text(m.failedDownloads.toString(), fontFamily = FontFamily.Monospace)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Avg Network Latency")
+                            Text("${"%.0f".format(m.avgNetworkLatencyMs)}ms", fontFamily = FontFamily.Monospace)
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            OutlinedButton(onClick = {
+                try { stats = cache.stats() } catch (_: Exception) {}
+                try { metrics = cache.metrics() } catch (_: Exception) {}
+            }) {
+                Text("Refresh Stats")
+            }
+        }
+
+        item { Spacer(Modifier.height(80.dp)) }
+    }
+}
+
+@Composable
+private fun DownloadItemCard(label: String, url: String, cachedBytes: Long) {
+    val animatedProgress by animateFloatAsState(
+        targetValue = if (cachedBytes > 0) 1f else 0f,
+        label = "progress"
+    )
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = if (cachedBytes > 0)
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.2f)
+            else
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        )
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(label, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    formatBytes(cachedBytes),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Text(
+                url,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(6.dp))
+            LinearProgressIndicator(
+                progress = if (cachedBytes > 0) animatedProgress else 0f,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}

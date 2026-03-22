@@ -1,0 +1,294 @@
+#include <mediacache/mediacache.h>
+#include <mediacache/media_cache.h>
+#include <vector>
+#include <string>
+#include <unordered_map>
+#include <mutex>
+#include <memory>
+#include <chrono>
+
+using namespace mediacache;
+
+namespace {
+
+struct SessionWrapper {
+    std::shared_ptr<StreamingSession> session;
+};
+
+struct EventListenerState {
+    std::mutex mutex;
+    int nextId = 1;
+    std::unordered_map<int, std::function<void()>> unsubscribers;
+};
+
+EventListenerState& getEventState() {
+    static EventListenerState state;
+    return state;
+}
+
+MediaCache* cast(mc_cache_t c) {
+    return static_cast<MediaCache*>(c);
+}
+
+SessionWrapper* castSession(mc_session_t s) {
+    return static_cast<SessionWrapper*>(s);
+}
+
+CacheStrategy intToStrategy(int s) {
+    switch (s) {
+        case 1:  return CacheStrategy::NetworkFirst;
+        case 2:  return CacheStrategy::StaleWhileRevalidate;
+        case 3:  return CacheStrategy::CacheOnly;
+        case 4:  return CacheStrategy::NetworkOnly;
+        default: return CacheStrategy::CacheFirst;
+    }
+}
+
+DownloadPriority intToPriority(int p) {
+    switch (p) {
+        case 0:  return DownloadPriority::High;
+        case 2:  return DownloadPriority::Low;
+        case 3:  return DownloadPriority::Background;
+        default: return DownloadPriority::Normal;
+    }
+}
+
+void ensureIndexEntry(MediaCache* cache, const std::string& key, const std::string& url) {
+    if (!cache->index().has(key)) {
+        CacheEntry entry;
+        entry.key = key;
+        entry.url = url;
+        auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        entry.createdAt = now;
+        entry.lastAccessedAt = now;
+        cache->index().put(entry);
+    }
+}
+
+}  // namespace
+
+// --- Lifecycle ---
+
+mc_cache_t mc_create(const char* base_path, int64_t max_size_bytes) {
+    MediaCacheConfig config;
+    config.basePath = base_path;
+    config.maxCacheSize = max_size_bytes;
+    return static_cast<mc_cache_t>(new MediaCache(config));
+}
+
+void mc_destroy(mc_cache_t cache) {
+    delete cast(cache);
+}
+
+// --- Get / Has ---
+
+mc_get_result_t mc_get(mc_cache_t cache, const char* url, int strategy, int64_t ttl) {
+    thread_local std::string storedUri;
+    thread_local std::string storedKey;
+    thread_local std::string storedError;
+
+    GetOptions opts;
+    opts.strategy = intToStrategy(strategy);
+    opts.ttl = ttl;
+
+    GetResult r = cast(cache)->get(url, opts);
+    storedUri = std::move(r.uri);
+    storedKey = std::move(r.key);
+    storedError = std::move(r.error);
+
+    mc_get_result_t out;
+    out.uri = storedUri.c_str();
+    out.from_cache = r.fromCache ? 1 : 0;
+    out.size_bytes = r.sizeBytes;
+    out.key = storedKey.c_str();
+    out.error = storedError.empty() ? nullptr : storedError.c_str();
+    return out;
+}
+
+int mc_has(mc_cache_t cache, const char* key) {
+    return cast(cache)->has(key) ? 1 : 0;
+}
+
+// --- Invalidation ---
+
+void mc_invalidate(mc_cache_t cache, const char* key) {
+    cast(cache)->invalidate(key);
+}
+
+int mc_invalidate_by_tag(mc_cache_t cache, const char* tag) {
+    return cast(cache)->invalidateByTag(tag);
+}
+
+void mc_clear(mc_cache_t cache) {
+    cast(cache)->clear();
+}
+
+// --- Streaming ---
+
+mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url) {
+    ensureIndexEntry(cast(cache), key, url);
+    auto session = cast(cache)->createStreamingSession(key, url);
+    auto* wrapper = new SessionWrapper{std::move(session)};
+    return static_cast<mc_session_t>(wrapper);
+}
+
+void mc_destroy_session(mc_session_t session) {
+    delete castSession(session);
+}
+
+int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t end,
+                     uint8_t* buffer, size_t buffer_size) {
+    return cast(cache)->readBlockingInto(key, start, end, buffer, buffer_size);
+}
+
+void mc_request_range(mc_session_t session, int64_t start, int64_t end) {
+    castSession(session)->session->requestRange(start, end);
+}
+
+// --- Buffered Ranges ---
+
+int mc_get_buffered_ranges(mc_cache_t cache, const char* key,
+                           int64_t* out_ranges, int max_ranges) {
+    auto ranges = cast(cache)->getBufferedRanges(key);
+    int count = static_cast<int>(std::min(static_cast<size_t>(max_ranges), ranges.size()));
+    for (int i = 0; i < count; ++i) {
+        out_ranges[i * 2]     = ranges[i].start;
+        out_ranges[i * 2 + 1] = ranges[i].end;
+    }
+    return count;
+}
+
+// --- Downloads ---
+
+void mc_enqueue_download(mc_cache_t cache, const char* key, const char* url,
+                         int64_t range_start, int64_t range_end, int priority) {
+    ensureIndexEntry(cast(cache), key, url);
+    DownloadRequest req;
+    req.key = key;
+    req.url = url;
+    req.rangeStart = range_start;
+    req.rangeEnd = range_end;
+    req.priority = intToPriority(priority);
+    cast(cache)->downloadManager().enqueue(req);
+}
+
+void mc_cancel_download(mc_cache_t cache, const char* key) {
+    cast(cache)->cancelDownload(key);
+}
+
+// --- Stats ---
+
+mc_stats_t mc_get_stats(mc_cache_t cache) {
+    auto s = cast(cache)->stats();
+    mc_stats_t out;
+    out.total_size = s.totalSize;
+    out.max_size = s.maxSize;
+    out.entry_count = s.entryCount;
+    out.active_downloads = s.activeDownloads;
+    out.queued_downloads = s.queuedDownloads;
+    return out;
+}
+
+// --- Metrics ---
+
+mc_metrics_t mc_get_metrics(mc_cache_t cache) {
+    CacheMetrics m = cast(cache)->getMetrics();
+    mc_metrics_t out;
+    out.total_requests = m.totalRequests;
+    out.cache_hits = m.cacheHits;
+    out.cache_misses = m.cacheMisses;
+    out.hit_rate = m.hitRate;
+    out.total_bytes_downloaded = m.totalBytesDownloaded;
+    out.total_bytes_served_from_cache = m.totalBytesServedFromCache;
+    out.bandwidth_saved = m.bandwidthSaved;
+    out.bandwidth_saved_percent = m.bandwidthSavedPercent;
+    out.avg_cache_latency_ms = m.avgCacheLatencyMs;
+    out.avg_network_latency_ms = m.avgNetworkLatencyMs;
+    out.total_errors = m.totalErrors;
+    out.failed_downloads = m.failedDownloads;
+    out.active_downloads = m.activeDownloads;
+    out.completed_downloads = m.completedDownloads;
+    return out;
+}
+
+void mc_reset_metrics(mc_cache_t cache) {
+    cast(cache)->resetMetrics();
+}
+
+// --- Audit ---
+
+int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries) {
+    thread_local std::vector<std::string> keyStrings;
+    thread_local std::vector<std::string> urlStrings;
+
+    auto all = cast(cache)->listAll();
+    int count = static_cast<int>(std::min(static_cast<size_t>(max_entries), all.size()));
+
+    keyStrings.resize(count);
+    urlStrings.resize(count);
+
+    for (int i = 0; i < count; ++i) {
+        keyStrings[i] = all[i].key;
+        urlStrings[i] = all[i].url;
+
+        entries[i].key = keyStrings[i].c_str();
+        entries[i].url = urlStrings[i].c_str();
+        entries[i].total_size = all[i].totalSize;
+        entries[i].cached_bytes = all[i].cachedBytes;
+        entries[i].complete = all[i].complete ? 1 : 0;
+        entries[i].created_at = all[i].createdAt;
+        entries[i].last_accessed_at = all[i].lastAccessedAt;
+        entries[i].expires_at = all[i].expiresAt;
+    }
+    return count;
+}
+
+int mc_entry_count(mc_cache_t cache) {
+    return cast(cache)->listAll().size();
+}
+
+// --- Sync ---
+
+mc_sync_result_t mc_sync(mc_cache_t cache, int remove_orphans) {
+    SyncResult r = cast(cache)->sync(remove_orphans != 0);
+    mc_sync_result_t out;
+    out.orphaned_entries = static_cast<int>(r.orphanedEntries.size());
+    out.orphaned_files = static_cast<int>(r.orphanedFiles.size());
+    out.removed_files = r.removedOrphanedFiles;
+    return out;
+}
+
+// --- Events ---
+
+int mc_on_event(mc_cache_t cache, int event_type, mc_event_callback_t callback,
+                void* user_data) {
+    auto& state = getEventState();
+    std::lock_guard<std::mutex> lock(state.mutex);
+
+    EventType et = static_cast<EventType>(event_type);
+    auto unsub = cast(cache)->on(et, [callback, user_data](const CacheEvent& ev) {
+        callback(
+            static_cast<int>(ev.type),
+            ev.key.c_str(),
+            ev.sizeBytes,
+            ev.percent,
+            user_data
+        );
+    });
+
+    int id = state.nextId++;
+    state.unsubscribers[id] = std::move(unsub);
+    return id;
+}
+
+void mc_remove_event(mc_cache_t /*cache*/, int listener_id) {
+    auto& state = getEventState();
+    std::lock_guard<std::mutex> lock(state.mutex);
+
+    auto it = state.unsubscribers.find(listener_id);
+    if (it != state.unsubscribers.end()) {
+        it->second();
+        state.unsubscribers.erase(it);
+    }
+}

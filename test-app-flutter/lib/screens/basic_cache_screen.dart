@@ -1,0 +1,297 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter_media_cache/flutter_media_cache.dart';
+import '../demo_config.dart';
+
+class BasicCacheScreen extends StatefulWidget {
+  final MediaCache cache;
+  const BasicCacheScreen({super.key, required this.cache});
+  @override
+  State<BasicCacheScreen> createState() => _BasicCacheScreenState();
+}
+
+class _FetchResult {
+  final String url;
+  final bool fromCache;
+  final int sizeBytes;
+  final Duration elapsed;
+
+  const _FetchResult({
+    required this.url,
+    required this.fromCache,
+    required this.sizeBytes,
+    required this.elapsed,
+  });
+}
+
+class _BasicCacheScreenState extends State<BasicCacheScreen> {
+  final List<_FetchResult> _results = [];
+  CacheStats? _stats;
+  List<CacheEntry> _entries = [];
+  bool _fetching = false;
+  Timer? _pollTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshStats();
+    _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (mounted) _refreshStats();
+    });
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    super.dispose();
+  }
+
+  void _refreshStats() {
+    setState(() {
+      _stats = widget.cache.stats();
+      _entries = widget.cache.listAll();
+    });
+  }
+
+  Future<void> _fetchAll() async {
+    setState(() {
+      _fetching = true;
+      _results.clear();
+    });
+
+    for (final url in DemoConfig.imageUrls) {
+      final sw = Stopwatch()..start();
+      final result = widget.cache.get(url);
+      sw.stop();
+
+      setState(() {
+        _results.add(_FetchResult(
+          url: url,
+          fromCache: result.fromCache,
+          sizeBytes: result.sizeBytes,
+          elapsed: sw.elapsed,
+        ));
+      });
+    }
+
+    _refreshStats();
+    setState(() => _fetching = false);
+  }
+
+  void _clearCache() {
+    widget.cache.clear();
+    setState(() {
+      _results.clear();
+    });
+    _refreshStats();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Basic Cache'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            onPressed: _refreshStats,
+            tooltip: 'Refresh Stats',
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          // Stats card
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Cache Stats', style: tt.titleMedium),
+                  const SizedBox(height: 12),
+                  if (_stats != null) ...[
+                    _StatRow(
+                        label: 'Total Size',
+                        value: _formatBytes(_stats!.totalSize)),
+                    _StatRow(
+                        label: 'Max Size',
+                        value: _formatBytes(_stats!.maxSize)),
+                    _StatRow(
+                        label: 'Entries',
+                        value: '${_stats!.entryCount}'),
+                    _StatRow(
+                        label: 'Usage',
+                        value:
+                            '${_stats!.usagePercent.toStringAsFixed(1)}%'),
+                    const SizedBox(height: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: _stats!.usagePercent / 100,
+                        minHeight: 8,
+                        backgroundColor: cs.surfaceContainerHighest,
+                      ),
+                    ),
+                  ] else
+                    const Text('Loading...'),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Action buttons
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: _fetching ? null : _fetchAll,
+                icon: _fetching
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.cloud_download),
+                label: const Text('Fetch All Images'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _clearCache,
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Clear Cache'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // Fetch results
+          if (_results.isNotEmpty) ...[
+            Text('Fetch Results', style: tt.titleMedium),
+            const SizedBox(height: 8),
+            ..._results.map((r) => Card(
+                  child: ListTile(
+                    leading: Icon(
+                      r.fromCache ? Icons.check_circle : Icons.cloud,
+                      color:
+                          r.fromCache ? Colors.greenAccent : Colors.orangeAccent,
+                    ),
+                    title: Text(
+                      Uri.parse(r.url).pathSegments.last,
+                      style: tt.bodyMedium,
+                    ),
+                    subtitle: Text(
+                      '${_formatBytes(r.sizeBytes)} · ${r.elapsed.inMilliseconds}ms',
+                      style: tt.bodySmall,
+                    ),
+                    trailing: Chip(
+                      label: Text(
+                        r.fromCache ? 'Cached' : 'Network',
+                        style: tt.labelSmall?.copyWith(
+                          color: r.fromCache
+                              ? Colors.greenAccent
+                              : Colors.orangeAccent,
+                        ),
+                      ),
+                      side: BorderSide(
+                        color: r.fromCache
+                            ? Colors.greenAccent.withValues(alpha: 0.3)
+                            : Colors.orangeAccent.withValues(alpha: 0.3),
+                      ),
+                      backgroundColor: (r.fromCache
+                              ? Colors.greenAccent
+                              : Colors.orangeAccent)
+                          .withValues(alpha: 0.1),
+                    ),
+                  ),
+                )),
+          ],
+
+          // Cached entries
+          if (_entries.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text('Cached Entries', style: tt.titleMedium),
+            const SizedBox(height: 8),
+            ..._entries.map((e) => Card(
+                  child: ListTile(
+                    leading: Icon(
+                      e.complete
+                          ? Icons.check_circle_outline
+                          : Icons.downloading,
+                      color: e.complete
+                          ? Colors.greenAccent
+                          : cs.primary,
+                    ),
+                    title: Text(
+                      e.key,
+                      style: tt.bodyMedium,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${_formatBytes(e.cachedBytes)} / ${_formatBytes(e.totalSize)}',
+                          style: tt.bodySmall,
+                        ),
+                        if (e.totalSize > 0)
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(2),
+                            child: LinearProgressIndicator(
+                              value: e.cachedBytes / e.totalSize,
+                              minHeight: 4,
+                            ),
+                          ),
+                      ],
+                    ),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline, size: 20),
+                      onPressed: () {
+                        widget.cache.invalidate(e.key);
+                        _refreshStats();
+                      },
+                    ),
+                  ),
+                )),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _formatBytes(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1048576) return '${(bytes / 1024).toStringAsFixed(0)} KB';
+    return '${(bytes / 1048576).toStringAsFixed(1)} MB';
+  }
+}
+
+class _StatRow extends StatelessWidget {
+  final String label;
+  final String value;
+  const _StatRow({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: Theme.of(context).textTheme.bodyMedium),
+          Text(value,
+              style: Theme.of(context)
+                  .textTheme
+                  .bodyMedium
+                  ?.copyWith(fontWeight: FontWeight.bold)),
+        ],
+      ),
+    );
+  }
+}

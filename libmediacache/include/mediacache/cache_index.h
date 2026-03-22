@@ -1,0 +1,51 @@
+#pragma once
+#include <string>
+#include <vector>
+#include <unordered_map>
+#include <optional>
+#include <cstdint>
+#include <mutex>
+
+namespace mediacache {
+
+struct CacheEntry {
+    std::string key;
+    std::string url;
+    int64_t totalSize = -1;       // -1 if unknown
+    int64_t cachedBytes = 0;
+    double cachedPercent = 0;
+    int64_t createdAt = 0;        // unix timestamp ms
+    int64_t lastAccessedAt = 0;
+    int64_t expiresAt = 0;        // 0 = no expiry
+    std::vector<std::string> tags;
+    bool complete = false;
+};
+
+class CacheIndex {
+public:
+    explicit CacheIndex(const std::string& indexFilePath);
+
+    void put(const CacheEntry& entry);
+    std::optional<CacheEntry> get(const std::string& key) const;
+    void remove(const std::string& key);
+    bool has(const std::string& key) const;
+    void touch(const std::string& key);  // update lastAccessedAt to now
+
+    std::vector<CacheEntry> getAll() const;
+    std::vector<CacheEntry> getByTag(const std::string& tag) const;
+    std::vector<std::string> getExpired(int64_t now) const;
+    std::vector<std::string> getLRUKeys(int count) const;  // sorted by lastAccessedAt ascending
+
+    int64_t getTotalCachedSize() const;
+    int getEntryCount() const;
+
+    void persist();  // write to disk as JSON
+    void load();     // read from disk JSON
+
+private:
+    std::string indexFilePath_;
+    mutable std::mutex mutex_;
+    std::unordered_map<std::string, CacheEntry> entries_;
+};
+
+}  // namespace mediacache

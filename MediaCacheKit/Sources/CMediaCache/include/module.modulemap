@@ -1,0 +1,4 @@
+module CMediaCache {
+    umbrella header "CMediaCache.h"
+    export *
+}

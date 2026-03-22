@@ -1,0 +1,301 @@
+import SwiftUI
+import AVKit
+import MediaCacheKit
+
+struct VideoStreamingView: View {
+    let cache: MediaCache
+    @State private var player: AVPlayer?
+    @State private var playerItem: AVPlayerItem?
+    @State private var isPlaying = false
+    @State private var currentTime: Double = 0
+    @State private var duration: Double = 0
+    @State private var playerState = "Idle"
+    @State private var cacheStats: CacheStats?
+    @State private var cachedEntries: [CacheEntry] = []
+    @State private var cachedRanges: [MediaCache.ByteRange] = []
+    @State private var cachedBytes: Int64 = 0
+    @State private var prefetchStrategy: VideoPrefetchStrategy = .fullPrefetch
+
+    private let ticker = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    headerSection
+                    playerSection
+                    bufferSection
+                    playbackInfoSection
+                    cacheStatsSection
+                    cachedRangesSection
+                    controlsSection
+                }
+                .padding()
+            }
+            .navigationTitle("Video")
+        }
+        .onAppear { loadPlayer() }
+        .onDisappear { player?.pause(); player = nil }
+        .onReceive(ticker) { _ in updateState() }
+        .onChange(of: prefetchStrategy) { _ in
+            cache.clear()
+            cachedRanges = []
+            cachedBytes = 0
+            loadPlayer()
+        }
+    }
+
+    // MARK: - Sections
+
+    private var headerSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("AVPlayer + Cache Streaming")
+                .font(.headline)
+            Text("Play-while-cache · AVPlayer + libmediacache")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Picker("Prefetch", selection: $prefetchStrategy) {
+                Text("Progressive").tag(VideoPrefetchStrategy.progressive)
+                Text("Full Prefetch").tag(VideoPrefetchStrategy.fullPrefetch)
+            }
+            .pickerStyle(.segmented)
+
+            Text(prefetchStrategy == .progressive
+                 ? "Downloads only what the player needs — saves bandwidth."
+                 : "Downloads the entire file from byte 0 — caches for offline.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var playerSection: some View {
+        if let player {
+            VideoPlayer(player: player)
+                .frame(height: 220)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+        } else {
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color.gray.opacity(0.2))
+                .frame(height: 220)
+                .overlay {
+                    ProgressView("Loading…")
+                }
+        }
+    }
+
+    private var totalFileSize: Int64 {
+        cachedRanges.map(\.end).max() ?? 0
+    }
+
+    private var bufferSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Cache Buffer")
+                .font(.subheadline).fontWeight(.medium)
+
+            SparseBufferBar(
+                cachedRanges: cachedRanges,
+                totalSize: totalFileSize,
+                currentTime: currentTime,
+                duration: duration
+            )
+
+            if totalFileSize > 0 {
+                Text("\(formatBytes(cachedBytes)) / \(formatBytes(totalFileSize)) cached")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var playbackInfoSection: some View {
+        GroupBox {
+            LabeledContent("Position", value: "\(formatTime(currentTime)) / \(formatTime(duration))")
+            if let entry = videoEntry {
+                let buffPct = entry.totalSize > 0
+                    ? String(format: "%.1f%%", Double(entry.cachedBytes) / Double(entry.totalSize) * 100)
+                    : "—"
+                LabeledContent("Buffered", value: buffPct)
+            }
+            LabeledContent("State", value: playerState)
+        } label: {
+            Label("Playback", systemImage: "play.rectangle")
+        }
+    }
+
+    private var cacheStatsSection: some View {
+        GroupBox {
+            LabeledContent("Total Cached", value: formatBytes(cacheStats?.totalSize ?? 0))
+            LabeledContent("Entries", value: "\(cacheStats?.entryCount ?? 0)")
+            LabeledContent("Active DL", value: "\(cacheStats?.activeDownloads ?? 0)")
+            LabeledContent("Queued DL", value: "\(cacheStats?.queuedDownloads ?? 0)")
+
+            if let entry = videoEntry {
+                Divider()
+                LabeledContent("Video Cached", value: formatBytes(entry.cachedBytes))
+                LabeledContent("Video Total", value: formatBytes(entry.totalSize))
+            }
+        } label: {
+            Label("Cache Stats", systemImage: "internaldrive")
+        }
+    }
+
+    @ViewBuilder
+    private var cachedRangesSection: some View {
+        if !cachedRanges.isEmpty {
+            GroupBox {
+                ForEach(Array(cachedRanges.prefix(10).enumerated()), id: \.offset) { idx, range in
+                    Text("#\(idx + 1): \(formatBytes(range.start)) → \(formatBytes(range.end))  (\(formatBytes(range.length)))")
+                        .font(.caption.monospaced())
+                }
+                if cachedRanges.count > 10 {
+                    Text("… and \(cachedRanges.count - 10) more")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } label: {
+                Label("Cached Ranges (\(cachedRanges.count))", systemImage: "rectangle.split.3x1")
+            }
+        }
+    }
+
+    private var controlsSection: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                Button {
+                    if isPlaying { player?.pause() } else { player?.play() }
+                } label: {
+                    Label(isPlaying ? "Pause" : "Play", systemImage: isPlaying ? "pause.fill" : "play.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+
+                Button {
+                    player?.seek(to: .zero)
+                } label: {
+                    Label("Restart", systemImage: "backward.end.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
+
+            HStack(spacing: 12) {
+                Button {
+                    seekTo(fraction: 0.5)
+                } label: {
+                    Label("Seek 50%", systemImage: "forward")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+
+                Button {
+                    seekTo(fraction: 0.75)
+                } label: {
+                    Label("Seek 75%", systemImage: "forward.end")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
+
+            Button(role: .destructive) {
+                cache.clear()
+                cachedRanges = []
+                cachedBytes = 0
+                loadPlayer()
+            } label: {
+                Label("Clear Cache & Reload", systemImage: "trash")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.red)
+        }
+    }
+
+    // MARK: - Helpers
+
+    private var videoEntry: CacheEntry? {
+        cachedEntries.first { $0.key == DemoConfig.videoURL.absoluteString }
+    }
+
+    // MARK: - Actions
+
+    private func loadPlayer() {
+        player?.pause()
+        let item = cache.playerItem(for: DemoConfig.videoURL,
+                                    prefetchStrategy: prefetchStrategy)
+        self.playerItem = item
+        let p = AVPlayer(playerItem: item)
+        p.isMuted = true
+        self.player = p
+        p.play()
+    }
+
+    private func seekTo(fraction: Double) {
+        guard duration > 0 else { return }
+        player?.seek(to: CMTime(seconds: duration * fraction, preferredTimescale: 600))
+    }
+
+    private func updateState() {
+        guard let player else { return }
+        currentTime = player.currentTime().seconds
+        duration = player.currentItem?.duration.seconds ?? 0
+        if duration.isNaN { duration = 0 }
+        isPlaying = player.rate > 0
+
+        if player.currentItem?.status == .failed {
+            playerState = "Error"
+        } else if player.timeControlStatus == .waitingToPlayAtSpecifiedRate {
+            playerState = "Buffering…"
+        } else if isPlaying {
+            playerState = "▶ Playing"
+        } else {
+            playerState = "⏸ Paused"
+        }
+
+        cacheStats = cache.stats
+        cachedEntries = cache.entries
+        cachedRanges = cache.bufferedRanges(for: DemoConfig.videoURL.absoluteString)
+        cachedBytes = videoEntry?.cachedBytes ?? 0
+    }
+}
+
+// MARK: - Sparse Buffer Bar
+
+private struct SparseBufferBar: View {
+    let cachedRanges: [MediaCache.ByteRange]
+    let totalSize: Int64
+    let currentTime: Double
+    let duration: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(Color(white: 0.2))
+
+                if totalSize > 0 {
+                    ForEach(Array(cachedRanges.enumerated()), id: \.offset) { _, range in
+                        let startFrac = CGFloat(range.start) / CGFloat(totalSize)
+                        let widthFrac = max(CGFloat(range.length) / CGFloat(totalSize), 0.003)
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(Color.green.opacity(0.7))
+                            .frame(width: geo.size.width * widthFrac)
+                            .offset(x: geo.size.width * startFrac)
+                    }
+                }
+
+                if duration > 0 {
+                    let posFrac = min(CGFloat(currentTime / duration), 1.0)
+                    Capsule()
+                        .fill(Color.white)
+                        .shadow(radius: 1)
+                        .frame(width: 3, height: 16)
+                        .offset(x: max(0, geo.size.width * posFrac - 1.5))
+                }
+            }
+        }
+        .frame(height: 20)
+        .clipShape(RoundedRectangle(cornerRadius: 4))
+    }
+}

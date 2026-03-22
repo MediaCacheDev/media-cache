@@ -1,0 +1,207 @@
+#include <gtest/gtest.h>
+#include <mediacache/media_cache.h>
+#include <mediacache/platform_http.h>
+#include <filesystem>
+#include <thread>
+#include <chrono>
+#include <atomic>
+
+namespace fs = std::filesystem;
+using namespace mediacache;
+
+class MediaCacheTest : public ::testing::Test {
+protected:
+    fs::path tmpDir;
+    std::shared_ptr<MockPlatformHttp> mockHttp;
+    std::unique_ptr<MediaCache> cache;
+
+    void SetUp() override {
+        tmpDir = fs::temp_directory_path() / ("mc_facade_test_" +
+            std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id())));
+        fs::create_directories(tmpDir);
+
+        mockHttp = std::make_shared<MockPlatformHttp>();
+
+        MediaCacheConfig config;
+        config.basePath = tmpDir.string();
+        config.maxCacheSize = 10 * 1024 * 1024;
+        config.defaultStrategy = CacheStrategy::CacheFirst;
+        config.maxConcurrentDownloads = 2;
+        config.http = mockHttp;
+
+        cache = std::make_unique<MediaCache>(config);
+    }
+
+    void TearDown() override {
+        cache.reset();
+        fs::remove_all(tmpDir);
+    }
+
+    void setMockResponse(const std::string& url, const std::vector<uint8_t>& body) {
+        HttpResponse resp;
+        resp.statusCode = 200;
+        resp.body = body;
+        mockHttp->setResponse(url, resp);
+    }
+};
+
+TEST_F(MediaCacheTest, GetAndCache) {
+    std::string url = "https://example.com/video.mp4";
+    setMockResponse(url, {1, 2, 3, 4, 5});
+
+    GetResult first = cache->get(url);
+    EXPECT_FALSE(first.fromCache);
+    EXPECT_EQ(first.sizeBytes, 5);
+    EXPECT_EQ(first.key, url);
+
+    GetResult second = cache->get(url);
+    EXPECT_TRUE(second.fromCache);
+    EXPECT_EQ(second.sizeBytes, 5);
+}
+
+TEST_F(MediaCacheTest, Has) {
+    std::string url = "https://example.com/has.mp4";
+    setMockResponse(url, {1, 2, 3});
+
+    EXPECT_FALSE(cache->has(url));
+
+    cache->get(url);
+
+    EXPECT_TRUE(cache->has(url));
+}
+
+TEST_F(MediaCacheTest, Invalidate) {
+    std::string url = "https://example.com/invalidate.mp4";
+    setMockResponse(url, {1, 2, 3});
+
+    cache->get(url);
+    EXPECT_TRUE(cache->has(url));
+
+    cache->invalidate(url);
+    EXPECT_FALSE(cache->has(url));
+
+    GetResult result = cache->get(url);
+    EXPECT_FALSE(result.fromCache);
+}
+
+TEST_F(MediaCacheTest, Clear) {
+    std::string urlA = "https://example.com/a.mp4";
+    std::string urlB = "https://example.com/b.mp4";
+    std::string urlC = "https://example.com/c.mp4";
+    setMockResponse(urlA, {1, 2});
+    setMockResponse(urlB, {3, 4});
+    setMockResponse(urlC, {5, 6});
+
+    cache->get(urlA);
+    cache->get(urlB);
+    cache->get(urlC);
+    EXPECT_EQ(cache->listAll().size(), 3u);
+
+    cache->clear();
+
+    EXPECT_EQ(cache->listAll().size(), 0u);
+    EXPECT_FALSE(cache->has(urlA));
+    EXPECT_FALSE(cache->has(urlB));
+    EXPECT_FALSE(cache->has(urlC));
+}
+
+TEST_F(MediaCacheTest, Stats) {
+    setMockResponse("https://example.com/s1.mp4", {1, 2, 3});
+    setMockResponse("https://example.com/s2.mp4", {4, 5, 6, 7});
+
+    cache->get("https://example.com/s1.mp4");
+    cache->get("https://example.com/s2.mp4");
+
+    auto s = cache->stats();
+    EXPECT_GT(s.totalSize, 0);
+    EXPECT_EQ(s.entryCount, 2);
+    EXPECT_EQ(s.maxSize, 10 * 1024 * 1024);
+}
+
+TEST_F(MediaCacheTest, Metrics) {
+    auto& emitter = cache->eventEmitter();
+
+    CacheEvent miss{};
+    miss.type = EventType::CacheMiss;
+    miss.key = "https://example.com/m.mp4";
+    emitter.emit(miss);
+
+    CacheEvent hit{};
+    hit.type = EventType::CacheHit;
+    hit.key = "https://example.com/m.mp4";
+    hit.sizeBytes = 500;
+    emitter.emit(hit);
+
+    auto m = cache->getMetrics();
+    EXPECT_EQ(m.totalRequests, 2);
+    EXPECT_EQ(m.cacheMisses, 1);
+    EXPECT_EQ(m.cacheHits, 1);
+    EXPECT_GT(m.hitRate, 0.0);
+    EXPECT_EQ(m.totalBytesServedFromCache, 500);
+}
+
+TEST_F(MediaCacheTest, Events) {
+    int hitCount = 0;
+    std::string hitKey;
+
+    auto unsub = cache->on(EventType::CacheHit, [&](const CacheEvent& e) {
+        hitCount++;
+        hitKey = e.key;
+    });
+
+    CacheEvent event{};
+    event.type = EventType::CacheHit;
+    event.key = "event-test-key";
+    event.sizeBytes = 1024;
+    cache->eventEmitter().emit(event);
+
+    EXPECT_EQ(hitCount, 1);
+    EXPECT_EQ(hitKey, "event-test-key");
+
+    unsub();
+    cache->eventEmitter().emit(event);
+    EXPECT_EQ(hitCount, 1);
+}
+
+TEST_F(MediaCacheTest, CreateStreamingSession) {
+    auto session = cache->createStreamingSession(
+        "stream-key", "https://example.com/stream.mp4");
+    EXPECT_NE(session, nullptr);
+}
+
+TEST_F(MediaCacheTest, Sync) {
+    setMockResponse("https://example.com/sync.mp4", {1, 2, 3});
+    cache->get("https://example.com/sync.mp4");
+
+    auto result = cache->sync();
+    EXPECT_EQ(result.orphanedEntries.size(), 0u);
+    EXPECT_EQ(result.repairedEntries, 0);
+}
+
+TEST_F(MediaCacheTest, InvalidateByTag) {
+    std::string url1 = "https://example.com/tagged1.mp4";
+    std::string url2 = "https://example.com/tagged2.mp4";
+    std::string url3 = "https://example.com/untagged.mp4";
+    setMockResponse(url1, {1, 2, 3});
+    setMockResponse(url2, {4, 5, 6});
+    setMockResponse(url3, {7, 8, 9});
+
+    GetOptions opts1;
+    opts1.tags = {"video"};
+    cache->get(url1, opts1);
+
+    GetOptions opts2;
+    opts2.tags = {"video"};
+    cache->get(url2, opts2);
+
+    cache->get(url3);
+
+    EXPECT_EQ(cache->listAll().size(), 3u);
+
+    int removed = cache->invalidateByTag("video");
+    EXPECT_EQ(removed, 2);
+
+    EXPECT_FALSE(cache->has(url1));
+    EXPECT_FALSE(cache->has(url2));
+    EXPECT_TRUE(cache->has(url3));
+}

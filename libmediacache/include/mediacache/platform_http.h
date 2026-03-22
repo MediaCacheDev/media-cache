@@ -1,0 +1,55 @@
+#pragma once
+#include <string>
+#include <functional>
+#include <unordered_map>
+#include <vector>
+#include <cstdint>
+#include <memory>
+
+namespace mediacache {
+
+struct HttpRequest {
+    std::string url;
+    std::string method = "GET";
+    std::unordered_map<std::string, std::string> headers;
+};
+
+struct HttpResponse {
+    int statusCode = 0;
+    std::unordered_map<std::string, std::string> headers;
+    std::vector<uint8_t> body;
+    std::string error;
+};
+
+class PlatformHttp {
+public:
+    virtual ~PlatformHttp() = default;
+    virtual HttpResponse execute(const HttpRequest& request) = 0;
+    virtual void executeStreaming(
+        const HttpRequest& request,
+        std::function<void(const uint8_t* data, size_t length)> onChunk,
+        std::function<void(const HttpResponse& finalResponse)> onComplete
+    ) = 0;
+    virtual void cancel(const std::string& url) = 0;
+};
+
+class MockPlatformHttp : public PlatformHttp {
+public:
+    void setResponse(const std::string& url, HttpResponse response);
+    void setRangeResponse(const std::string& url, std::vector<uint8_t> fullData);
+    HttpResponse execute(const HttpRequest& request) override;
+    void executeStreaming(
+        const HttpRequest& request,
+        std::function<void(const uint8_t* data, size_t length)> onChunk,
+        std::function<void(const HttpResponse& finalResponse)> onComplete
+    ) override;
+    void cancel(const std::string& url) override;
+    int getRequestCount(const std::string& url) const;
+
+private:
+    std::unordered_map<std::string, HttpResponse> responses_;
+    std::unordered_map<std::string, std::vector<uint8_t>> rangeData_;
+    mutable std::unordered_map<std::string, int> requestCounts_;
+};
+
+}  // namespace mediacache

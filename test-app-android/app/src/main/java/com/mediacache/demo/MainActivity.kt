@@ -1,0 +1,130 @@
+package com.mediacache.demo
+
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.mediacache.MediaCache
+import com.mediacache.demo.screens.BasicCacheScreen
+import com.mediacache.demo.screens.DownloadsScreen
+import com.mediacache.demo.screens.EventsScreen
+import com.mediacache.demo.screens.StrategiesScreen
+import com.mediacache.demo.screens.VideoStreamingScreen
+
+object DemoConfig {
+    const val VIDEO_URL = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"
+    val IMAGE_URLS = (1..5).map { "https://picsum.photos/id/${it * 10}/400/300" }
+    const val LARGE_FILE = "https://speed.hetzner.de/100MB.bin"
+}
+
+private val PICSUM_REGEX = Regex("""picsum\.photos/id/(\d+)/(\d+)/(\d+)""")
+
+fun urlDisplayName(url: String): String {
+    PICSUM_REGEX.find(url)?.let { m ->
+        val (id, w, h) = m.destructured
+        return "Picsum #$id (${w}\u00D7${h})"
+    }
+    if ("BigBuckBunny" in url) return "Big Buck Bunny (MP4)"
+    if ("100MB" in url) return "100 MB test file"
+    val path = url.removePrefix("https://").removePrefix("http://")
+    return if (path.length > 45) "\u2026${path.takeLast(43)}" else path
+}
+
+private data class Tab(val route: String, val icon: ImageVector, val label: String)
+
+class MainActivity : ComponentActivity() {
+    private var cache: MediaCache? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        cache = MediaCache(this, maxSizeBytes = 100L * 1024 * 1024)
+        val cacheInstance = cache!!
+        setContent {
+            val colorScheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                dynamicDarkColorScheme(this)
+            } else {
+                darkColorScheme()
+            }
+            MaterialTheme(colorScheme = colorScheme) {
+                DemoApp(cacheInstance)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        cache?.destroy()
+        super.onDestroy()
+    }
+}
+
+@Composable
+fun DemoApp(cache: MediaCache) {
+    val navController = rememberNavController()
+    val tabs = remember {
+        listOf(
+            Tab("cache", Icons.Default.Storage, "Cache"),
+            Tab("strategies", Icons.Default.SwapVert, "Strategies"),
+            Tab("downloads", Icons.Default.Download, "Downloads"),
+            Tab("events", Icons.Default.Notifications, "Events"),
+            Tab("video", Icons.Default.PlayCircle, "Video"),
+        )
+    }
+
+    Scaffold(
+        bottomBar = {
+            val entry by navController.currentBackStackEntryAsState()
+            val current = entry?.destination?.route
+            NavigationBar {
+                tabs.forEach { tab ->
+                    NavigationBarItem(
+                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                        label = { Text(tab.label) },
+                        selected = current == tab.route,
+                        onClick = {
+                            navController.navigate(tab.route) {
+                                launchSingleTop = true
+                                popUpTo(navController.graph.startDestinationId) { saveState = true }
+                                restoreState = true
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    ) { padding ->
+        NavHost(navController, startDestination = "cache", Modifier.padding(padding)) {
+            composable("cache") { BasicCacheScreen(cache) }
+            composable("strategies") { StrategiesScreen(cache) }
+            composable("downloads") { DownloadsScreen(cache) }
+            composable("events") { EventsScreen(cache) }
+            composable("video") { VideoStreamingScreen(cache) }
+        }
+    }
+}

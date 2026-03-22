@@ -1,0 +1,47 @@
+package com.mediacache
+
+object NativeBridge {
+    init { System.loadLibrary("mediacache_jni") }
+
+    // Lifecycle
+    external fun createCache(basePath: String, maxSizeBytes: Long): Long
+    external fun createCacheWithHttp(basePath: String, maxSizeBytes: Long, httpExecutor: Any): Long
+    external fun destroyCache(ptr: Long)
+
+    // Data path
+    external fun readBlocking(ptr: Long, key: String, offset: Long,
+                              buffer: ByteArray, bufferOffset: Int, length: Int): Int
+    external fun getTotalSize(ptr: Long, key: String): Long
+    external fun requestRange(ptr: Long, key: String, start: Long, end: Long)
+    external fun hasRange(ptr: Long, key: String, start: Long, end: Long): Boolean
+
+    // Query
+    external fun getBufferedRanges(ptr: Long, key: String): LongArray
+    external fun getCachedBytes(ptr: Long, key: String): Long
+    external fun isComplete(ptr: Long, key: String, totalSize: Long): Boolean
+    external fun deleteKey(ptr: Long, key: String)
+    external fun deleteAll(ptr: Long)
+    external fun getIndexJSON(ptr: Long): String
+
+    // Downloads
+    external fun enqueueDownload(ptr: Long, key: String, url: String,
+                                  rangeStart: Long, rangeEnd: Long, priority: Int)
+    external fun cancelDownload(ptr: Long, key: String)
+    external fun cancelAllDownloads(ptr: Long)
+
+    // Stats / Metrics
+    external fun getStatsJSON(ptr: Long): String
+    external fun getMetricsJSON(ptr: Long): String
+    external fun resetMetrics(ptr: Long)
+
+    // Main API
+    external fun get(ptr: Long, url: String, strategy: Int, ttl: Long): String
+    external fun has(ptr: Long, key: String): Boolean
+    external fun invalidate(ptr: Long, key: String)
+    external fun invalidateByTag(ptr: Long, tag: String): Int
+    external fun syncCache(ptr: Long, removeOrphans: Boolean): String
+
+    // OkHttp platform HTTP
+    external fun createOkHttpPlatformHttp(httpExecutor: Any): Long
+    external fun destroyOkHttpPlatformHttp(ptr: Long)
+}
