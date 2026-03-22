@@ -10,7 +10,9 @@ libmediacache/build/
 
 # Swift Package Manager
 MediaCacheKit/.build/
+MediaCacheKit/.swiftpm/
 test-app-ios/.build/
+test-app-ios/build/
 
 # iOS (xcodegen-generated)
 test-app-ios/MediaCacheDemo.xcodeproj/

@@ -17,12 +17,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -30,12 +34,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -55,15 +59,96 @@ import androidx.media3.ui.PlayerView
 import com.mediacache.ByteRange
 import com.mediacache.CacheStats
 import com.mediacache.MediaCache
+import com.mediacache.NativeBridge
 import com.mediacache.VideoPrefetchStrategy
 import com.mediacache.demo.DemoConfig
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
-@androidx.annotation.OptIn(UnstableApi::class)
+@UnstableApi
 @Composable
 fun VideoStreamingScreen(cache: MediaCache) {
     var prefetchStrategy by remember { mutableStateOf(VideoPrefetchStrategy.FULL_PREFETCH) }
+    var player by remember { mutableStateOf<ExoPlayer?>(null) }
+    val context = LocalContext.current
+
+    var position by remember { mutableLongStateOf(0L) }
+    var duration by remember { mutableLongStateOf(0L) }
+    var bufferedPercent by remember { mutableIntStateOf(0) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var playerState by remember { mutableStateOf("Idle") }
+    var cacheStats by remember { mutableStateOf<CacheStats?>(null) }
+    var cachedRanges by remember { mutableStateOf(emptyList<ByteRange>()) }
+    var cachedBytes by remember { mutableLongStateOf(0L) }
+    var resolvedTotalSize by remember { mutableLongStateOf(-1L) }
+
+    fun createPlayer(): ExoPlayer {
+        val dataSourceFactory = cache.dataSourceFactory(prefetchStrategy)
+        return ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .build()
+            .apply {
+                setMediaItem(MediaItem.fromUri(DemoConfig.VIDEO_URL))
+                playWhenReady = true
+                prepare()
+            }
+    }
+
+    fun tearDown() {
+        player?.stop()
+        player?.release()
+        player = null
+    }
+
+    fun resetUIState() {
+        position = 0L
+        duration = 0L
+        bufferedPercent = 0
+        isPlaying = false
+        playerState = "Idle"
+        cachedRanges = emptyList()
+        cachedBytes = 0L
+        resolvedTotalSize = -1L
+        try { cacheStats = cache.stats() } catch (_: Exception) {}
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            player?.release()
+        }
+    }
+
+    LaunchedEffect(player) {
+        while (true) {
+            val p = player
+            if (p != null) {
+                position = p.currentPosition
+                duration = p.duration.coerceAtLeast(0)
+                bufferedPercent = p.bufferedPercentage
+                isPlaying = p.isPlaying
+                playerState = when (p.playbackState) {
+                    Player.STATE_IDLE -> "Idle"
+                    Player.STATE_BUFFERING -> "Buffering..."
+                    Player.STATE_READY -> if (p.isPlaying) "▶ Playing" else "⏸ Paused"
+                    Player.STATE_ENDED -> "Ended"
+                    else -> "Unknown"
+                }
+            }
+            try { cacheStats = cache.stats() } catch (_: Exception) {}
+            try { cachedRanges = cache.bufferedRanges(DemoConfig.VIDEO_URL) } catch (_: Exception) {}
+            try {
+                cachedBytes = cachedRanges.sumOf { it.end - it.start }
+            } catch (_: Exception) {}
+            try {
+                val ts = NativeBridge.getTotalSize(cache.getNativePtr(), DemoConfig.VIDEO_URL)
+                if (ts > 0) resolvedTotalSize = ts
+            } catch (_: Exception) {}
+            delay(250)
+        }
+    }
+
+    val totalFileSize = if (resolvedTotalSize > 0) resolvedTotalSize
+                        else cachedRanges.maxOfOrNull { it.end } ?: 0L
 
     Column(
         Modifier
@@ -82,24 +167,28 @@ fun VideoStreamingScreen(cache: MediaCache) {
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
-                selected = prefetchStrategy == VideoPrefetchStrategy.FULL_PREFETCH,
-                onClick = {
-                    if (prefetchStrategy != VideoPrefetchStrategy.FULL_PREFETCH) {
-                        cache.clear()
-                        prefetchStrategy = VideoPrefetchStrategy.FULL_PREFETCH
-                    }
-                },
-                label = { Text("Full Prefetch") }
-            )
-            FilterChip(
                 selected = prefetchStrategy == VideoPrefetchStrategy.PROGRESSIVE,
                 onClick = {
                     if (prefetchStrategy != VideoPrefetchStrategy.PROGRESSIVE) {
+                        tearDown()
                         cache.clear()
+                        resetUIState()
                         prefetchStrategy = VideoPrefetchStrategy.PROGRESSIVE
                     }
                 },
                 label = { Text("Progressive") }
+            )
+            FilterChip(
+                selected = prefetchStrategy == VideoPrefetchStrategy.FULL_PREFETCH,
+                onClick = {
+                    if (prefetchStrategy != VideoPrefetchStrategy.FULL_PREFETCH) {
+                        tearDown()
+                        cache.clear()
+                        resetUIState()
+                        prefetchStrategy = VideoPrefetchStrategy.FULL_PREFETCH
+                    }
+                },
+                label = { Text("Full Prefetch") }
             )
         }
         Text(
@@ -113,199 +202,205 @@ fun VideoStreamingScreen(cache: MediaCache) {
 
         Spacer(Modifier.height(12.dp))
 
-        key(prefetchStrategy) {
-            VideoPlayerContent(cache = cache, prefetchStrategy = prefetchStrategy)
+        if (player != null) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        this.player = player
+                        useController = true
+                    }
+                },
+                update = { view -> view.player = player },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(12.dp))
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF1A1A1A)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        Icons.Filled.PlayArrow,
+                        contentDescription = "Play",
+                        tint = Color.White.copy(alpha = 0.5f),
+                        modifier = Modifier.height(48.dp).width(48.dp)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Select strategy, then tap Play",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.5f)
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        Text("Cache Buffer", style = MaterialTheme.typography.labelMedium)
+        Spacer(Modifier.height(4.dp))
+        BufferBar(
+            cachedRanges = cachedRanges,
+            totalSize = totalFileSize,
+            playbackPosition = position,
+            playbackDuration = duration,
+            modifier = Modifier.fillMaxWidth().height(24.dp)
+        )
+        if (totalFileSize > 0) {
+            Text(
+                "${formatBytes(cachedBytes)} / ${formatBytes(totalFileSize)} cached",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        Card(
+            Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+        ) {
+            Column(Modifier.padding(12.dp)) {
+                Text("Playback", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(4.dp))
+                InfoRow("Position", "${formatTime(position)} / ${formatTime(duration)}")
+                val buffPct = if (totalFileSize > 0)
+                    String.format("%.1f%%", cachedBytes.toDouble() / totalFileSize * 100)
+                else "—"
+                InfoRow("Buffered", buffPct)
+                InfoRow("State", playerState)
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        cacheStats?.let { s ->
+            Card(
+                Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))
+            ) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Cache Stats", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(4.dp))
+                    InfoRow("Total Cached", formatBytes(s.totalSize))
+                    InfoRow("Entries", s.entryCount.toString())
+                    InfoRow("Active DL", s.activeDownloads.toString())
+                    InfoRow("Queued DL", s.queuedDownloads.toString())
+
+                    if (cachedBytes > 0 || totalFileSize > 0) {
+                        Spacer(Modifier.height(4.dp))
+                        InfoRow("Video Cached", formatBytes(cachedBytes))
+                        InfoRow("Video Total",
+                            if (totalFileSize > 0) formatBytes(totalFileSize) else "Unknown")
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        if (cachedRanges.isNotEmpty()) {
+            Card(
+                Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f))
+            ) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Cached Ranges (${cachedRanges.size})", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(4.dp))
+                    cachedRanges.take(10).forEachIndexed { i, range ->
+                        Text(
+                            "#${i + 1}: ${formatBytes(range.start)} → ${formatBytes(range.end)} (${formatBytes(range.end - range.start)})",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                        )
+                    }
+                    if (cachedRanges.size > 10) {
+                        Text(
+                            "... and ${cachedRanges.size - 10} more",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Button(
+                onClick = {
+                    val p = player
+                    if (p == null) {
+                        player = createPlayer()
+                    } else if (p.isPlaying) {
+                        p.pause()
+                    } else {
+                        p.play()
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    contentDescription = null
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(if (isPlaying) "Pause" else "Play")
+            }
+            Button(
+                onClick = { player?.seekTo(0) },
+                enabled = player != null,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Restart")
+            }
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Button(
+                onClick = { if (duration > 0) player?.seekTo(duration / 2) },
+                enabled = player != null,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Seek 50%")
+            }
+            Button(
+                onClick = { if (duration > 0) player?.seekTo(duration * 3 / 4) },
+                enabled = player != null,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Seek 75%")
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        OutlinedButton(
+            onClick = {
+                tearDown()
+                cache.clear()
+                resetUIState()
+            },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+        ) {
+            Text("Clear Cache")
         }
 
         Spacer(Modifier.height(80.dp))
-    }
-}
-
-@UnstableApi
-@Composable
-private fun VideoPlayerContent(cache: MediaCache, prefetchStrategy: VideoPrefetchStrategy) {
-    val context = LocalContext.current
-
-    val player = remember {
-        val dataSourceFactory = cache.dataSourceFactory(prefetchStrategy)
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
-            .build()
-            .apply {
-                setMediaItem(MediaItem.fromUri(DemoConfig.VIDEO_URL))
-                playWhenReady = true
-                prepare()
-            }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose { player.release() }
-    }
-
-    var position by remember { mutableLongStateOf(0L) }
-    var duration by remember { mutableLongStateOf(0L) }
-    var bufferedPercent by remember { mutableIntStateOf(0) }
-    var isPlaying by remember { mutableStateOf(false) }
-    var playerState by remember { mutableStateOf("Idle") }
-    var cacheStats by remember { mutableStateOf<CacheStats?>(null) }
-    var cachedRanges by remember { mutableStateOf(emptyList<ByteRange>()) }
-    var cachedBytes by remember { mutableLongStateOf(0L) }
-
-    LaunchedEffect(player) {
-        while (true) {
-            position = player.currentPosition
-            duration = player.duration.coerceAtLeast(0)
-            bufferedPercent = player.bufferedPercentage
-            isPlaying = player.isPlaying
-            playerState = when (player.playbackState) {
-                Player.STATE_IDLE -> "Idle"
-                Player.STATE_BUFFERING -> "Buffering..."
-                Player.STATE_READY -> if (player.isPlaying) "▶ Playing" else "⏸ Paused"
-                Player.STATE_ENDED -> "Ended"
-                else -> "Unknown"
-            }
-            try { cacheStats = cache.stats() } catch (_: Exception) {}
-            try { cachedRanges = cache.bufferedRanges(DemoConfig.VIDEO_URL) } catch (_: Exception) {}
-            try { cachedBytes = cache.cachedBytes(DemoConfig.VIDEO_URL) } catch (_: Exception) {}
-            delay(250)
-        }
-    }
-
-    val totalFileSize = cachedRanges.maxOfOrNull { it.end } ?: 0L
-
-    AndroidView(
-        factory = { ctx ->
-            PlayerView(ctx).apply {
-                this.player = player
-                useController = true
-            }
-        },
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(12.dp))
-    )
-
-    Spacer(Modifier.height(12.dp))
-
-    Text("Cache Buffer", style = MaterialTheme.typography.labelMedium)
-    Spacer(Modifier.height(4.dp))
-    BufferBar(
-        cachedRanges = cachedRanges,
-        totalSize = totalFileSize,
-        playbackPosition = position,
-        playbackDuration = duration,
-        modifier = Modifier.fillMaxWidth().height(24.dp)
-    )
-    if (totalFileSize > 0) {
-        Text(
-            "${formatBytes(cachedBytes)} / ${formatBytes(totalFileSize)} cached",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-
-    Spacer(Modifier.height(12.dp))
-
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-    ) {
-        Column(Modifier.padding(12.dp)) {
-            Text("Playback", style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(4.dp))
-            InfoRow("Position", "${formatTime(position)} / ${formatTime(duration)}")
-            InfoRow("Buffered", "${bufferedPercent}%")
-            InfoRow("State", playerState)
-        }
-    }
-
-    Spacer(Modifier.height(8.dp))
-
-    cacheStats?.let { s ->
-        Card(
-            Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))
-        ) {
-            Column(Modifier.padding(12.dp)) {
-                Text("Cache Stats", style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.height(4.dp))
-                InfoRow("Total Cached", formatBytes(s.totalSize))
-                InfoRow("Entries", s.entryCount.toString())
-                InfoRow("Active DL", s.activeDownloads.toString())
-                InfoRow("Queued DL", s.queuedDownloads.toString())
-            }
-        }
-    }
-
-    Spacer(Modifier.height(8.dp))
-
-    if (cachedRanges.isNotEmpty()) {
-        Card(
-            Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f))
-        ) {
-            Column(Modifier.padding(12.dp)) {
-                Text("Cached Ranges (${cachedRanges.size})", style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.height(4.dp))
-                cachedRanges.take(10).forEachIndexed { i, range ->
-                    Text(
-                        "#${i + 1}: ${formatBytes(range.start)} → ${formatBytes(range.end)} (${formatBytes(range.end - range.start)})",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
-                    )
-                }
-                if (cachedRanges.size > 10) {
-                    Text(
-                        "... and ${cachedRanges.size - 10} more",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-    }
-
-    Spacer(Modifier.height(12.dp))
-
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Button(onClick = { player.seekTo(0) }, modifier = Modifier.weight(1f)) {
-            Text("Restart")
-        }
-        Button(
-            onClick = {
-                if (duration > 0) player.seekTo(duration / 2)
-            },
-            modifier = Modifier.weight(1f)
-        ) {
-            Text("Seek 50%")
-        }
-        Button(
-            onClick = {
-                if (duration > 0) player.seekTo(duration * 3 / 4)
-            },
-            modifier = Modifier.weight(1f)
-        ) {
-            Text("Seek 75%")
-        }
-    }
-
-    Spacer(Modifier.height(8.dp))
-
-    OutlinedButton(
-        onClick = {
-            player.stop()
-            cache.clear()
-            player.setMediaItem(MediaItem.fromUri(DemoConfig.VIDEO_URL))
-            player.prepare()
-            player.playWhenReady = true
-        },
-        modifier = Modifier.fillMaxWidth(),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-    ) {
-        Text("Clear & Restart (stream from scratch)")
     }
 }
 

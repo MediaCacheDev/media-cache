@@ -127,8 +127,17 @@ void mc_clear(mc_cache_t cache) {
 // --- Streaming ---
 
 mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url) {
+    return mc_create_session_ex(cache, key, url, MC_PREFETCH_PROGRESSIVE);
+}
+
+mc_session_t mc_create_session_ex(mc_cache_t cache, const char* key, const char* url,
+                                  int prefetch_strategy) {
     ensureIndexEntry(cast(cache), key, url);
-    auto session = cast(cache)->createStreamingSession(key, url);
+    StreamingConfig config;
+    config.prefetchStrategy = (prefetch_strategy == MC_PREFETCH_FULL)
+        ? PrefetchStrategy::FullPrefetch
+        : PrefetchStrategy::Progressive;
+    auto session = cast(cache)->createStreamingSession(key, url, config);
     auto* wrapper = new SessionWrapper{std::move(session)};
     return static_cast<mc_session_t>(wrapper);
 }
@@ -144,6 +153,10 @@ int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t e
 
 void mc_request_range(mc_session_t session, int64_t start, int64_t end) {
     castSession(session)->session->requestRange(start, end);
+}
+
+void mc_session_player_idle(mc_session_t session) {
+    castSession(session)->session->playerIdle();
 }
 
 // --- Buffered Ranges ---

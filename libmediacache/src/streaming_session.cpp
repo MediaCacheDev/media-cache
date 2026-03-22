@@ -51,7 +51,17 @@ double StreamingSession::getBufferedPercent() const {
 void StreamingSession::requestRange(int64_t start, int64_t end) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (aborted_) return;
-    downloads_.downloadMissing(key_, url_, start, end);
+    if (end > start) {
+        downloads_.downloadMissing(key_, url_, start, end);
+    } else {
+        DownloadRequest req;
+        req.key = key_;
+        req.url = url_;
+        req.rangeStart = (start > 0) ? start : -1;
+        req.rangeEnd = -1;
+        req.priority = DownloadPriority::High;
+        downloads_.enqueue(req);
+    }
 }
 
 void StreamingSession::requestForTime(double timeMs, double prefetchMs) {
@@ -125,6 +135,18 @@ void StreamingSession::abort() {
     std::lock_guard<std::mutex> lock(mutex_);
     aborted_ = true;
     downloads_.cancel(key_);
+}
+
+void StreamingSession::playerIdle() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (config_.prefetchStrategy == PrefetchStrategy::Progressive) {
+        downloads_.cancel(key_);
+    }
+}
+
+PrefetchStrategy StreamingSession::prefetchStrategy() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return config_.prefetchStrategy;
 }
 
 void StreamingSession::setTotalSize(int64_t size) {

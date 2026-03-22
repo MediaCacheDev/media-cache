@@ -1,9 +1,11 @@
 #include <jni.h>
 #include <mediacache/media_cache.h>
+#include <mediacache/streaming_session.h>
 #include "platform_http_okhttp.h"
 #include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
+#include <memory>
 #include <chrono>
 #include <android/log.h>
 
@@ -118,6 +120,61 @@ Java_com_mediacache_NativeBridge_requestRange(JNIEnv* env, jobject, jlong ptr,
         cache->downloadManager().enqueue(req);
     }
 }
+
+// --- Streaming sessions ---
+
+struct SessionHandle {
+    std::shared_ptr<mediacache::StreamingSession> session;
+};
+
+static SessionHandle* toSession(jlong ptr) {
+    return reinterpret_cast<SessionHandle*>(ptr);
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_mediacache_NativeBridge_createSession(JNIEnv* env, jobject, jlong ptr,
+                                               jstring key, jstring url, jint prefetchStrategy) {
+    auto* cache = toCache(ptr);
+    std::string k = jstringToString(env, key);
+    std::string u = jstringToString(env, url);
+
+    if (!cache->index().has(k)) {
+        mediacache::CacheEntry entry;
+        entry.key = k;
+        entry.url = u;
+        auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        entry.createdAt = now;
+        entry.lastAccessedAt = now;
+        cache->index().put(entry);
+    }
+
+    mediacache::StreamingConfig config;
+    config.prefetchStrategy = (prefetchStrategy == 1)
+        ? mediacache::PrefetchStrategy::FullPrefetch
+        : mediacache::PrefetchStrategy::Progressive;
+    auto session = cache->createStreamingSession(k, u, config);
+    auto* handle = new SessionHandle{std::move(session)};
+    return reinterpret_cast<jlong>(handle);
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_destroySession(JNIEnv*, jobject, jlong sessionPtr) {
+    delete toSession(sessionPtr);
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_sessionRequestRange(JNIEnv*, jobject, jlong sessionPtr,
+                                                      jlong start, jlong end) {
+    toSession(sessionPtr)->session->requestRange(start, end);
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_sessionPlayerIdle(JNIEnv*, jobject, jlong sessionPtr) {
+    toSession(sessionPtr)->session->playerIdle();
+}
+
+// --- Range queries ---
 
 JNIEXPORT jboolean JNICALL
 Java_com_mediacache_NativeBridge_hasRange(JNIEnv* env, jobject, jlong ptr,

@@ -66,6 +66,13 @@ extension MediaCache {
     }
 }
 
+/// Retrieve the `CacheResourceLoaderDelegate` associated with a streaming asset.
+extension MediaCache {
+    public static func resourceLoaderDelegate(for asset: AVURLAsset) -> CacheResourceLoaderDelegate? {
+        objc_getAssociatedObject(asset, &_AssociatedKeys.delegate) as? CacheResourceLoaderDelegate
+    }
+}
+
 private enum _AssociatedKeys {
     static var delegate: UInt8 = 0
 }

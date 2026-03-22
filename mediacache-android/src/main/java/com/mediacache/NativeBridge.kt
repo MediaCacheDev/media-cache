@@ -15,6 +15,12 @@ object NativeBridge {
     external fun requestRange(ptr: Long, key: String, start: Long, end: Long)
     external fun hasRange(ptr: Long, key: String, start: Long, end: Long): Boolean
 
+    // Streaming sessions (strategy-aware)
+    external fun createSession(ptr: Long, key: String, url: String, prefetchStrategy: Int): Long
+    external fun destroySession(sessionPtr: Long)
+    external fun sessionRequestRange(sessionPtr: Long, start: Long, end: Long)
+    external fun sessionPlayerIdle(sessionPtr: Long)
+
     // Query
     external fun getBufferedRanges(ptr: Long, key: String): LongArray
     external fun getCachedBytes(ptr: Long, key: String): Long

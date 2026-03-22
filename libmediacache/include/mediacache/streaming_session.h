@@ -9,10 +9,16 @@
 
 namespace mediacache {
 
+enum class PrefetchStrategy {
+    Progressive = 0,
+    FullPrefetch = 1
+};
+
 struct StreamingConfig {
     int64_t probeSize = 32768;          // 32KB
     int64_t prefetchWindowMs = 10000;   // 10 seconds
     bool warnOnSlowStart = false;
+    PrefetchStrategy prefetchStrategy = PrefetchStrategy::Progressive;
 };
 
 class StreamingSession {
@@ -35,6 +41,13 @@ public:
     std::optional<std::vector<uint8_t>> readRange(int64_t start, int64_t end);
     bool isComplete() const;
     void abort();
+
+    /// Signal from the platform player that it has enough buffered data.
+    /// In progressive mode this cancels active downloads to save bandwidth.
+    /// In full-prefetch mode this is a no-op so the background download continues.
+    void playerIdle();
+
+    PrefetchStrategy prefetchStrategy() const;
 
     void setTotalSize(int64_t size);
     void setSupportsRanges(bool supports);

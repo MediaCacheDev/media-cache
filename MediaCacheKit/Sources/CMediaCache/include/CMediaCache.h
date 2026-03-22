@@ -34,12 +34,19 @@ void mc_invalidate(mc_cache_t cache, const char* key);
 int mc_invalidate_by_tag(mc_cache_t cache, const char* tag);
 void mc_clear(mc_cache_t cache);
 
+/* Prefetch strategy constants */
+#define MC_PREFETCH_PROGRESSIVE  0
+#define MC_PREFETCH_FULL         1
+
 /* Streaming */
 mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url);
+mc_session_t mc_create_session_ex(mc_cache_t cache, const char* key, const char* url,
+                                  int prefetch_strategy);
 void mc_destroy_session(mc_session_t session);
 int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t end,
                      uint8_t* buffer, size_t buffer_size);
 void mc_request_range(mc_session_t session, int64_t start, int64_t end);
+void mc_session_player_idle(mc_session_t session);
 
 /* Buffered ranges — returns count written; each range is [out_ranges[i*2], out_ranges[i*2+1]) */
 int mc_get_buffered_ranges(mc_cache_t cache, const char* key,

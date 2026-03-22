@@ -14,6 +14,7 @@ struct VideoStreamingView: View {
     @State private var cachedEntries: [CacheEntry] = []
     @State private var cachedRanges: [MediaCache.ByteRange] = []
     @State private var cachedBytes: Int64 = 0
+    @State private var resolvedContentLength: Int64 = -1
     @State private var prefetchStrategy: VideoPrefetchStrategy = .fullPrefetch
 
     private let ticker = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
@@ -34,14 +35,12 @@ struct VideoStreamingView: View {
             }
             .navigationTitle("Video")
         }
-        .onAppear { loadPlayer() }
-        .onDisappear { player?.pause(); player = nil }
+        .onDisappear { tearDown() }
         .onReceive(ticker) { _ in updateState() }
         .onChange(of: prefetchStrategy) { _ in
+            tearDown()
             cache.clear()
-            cachedRanges = []
-            cachedBytes = 0
-            loadPlayer()
+            resetUIState()
         }
     }
 
@@ -80,13 +79,21 @@ struct VideoStreamingView: View {
                 .fill(Color.gray.opacity(0.2))
                 .frame(height: 220)
                 .overlay {
-                    ProgressView("Loading…")
+                    VStack(spacing: 8) {
+                        Image(systemName: "play.circle")
+                            .font(.system(size: 40))
+                            .foregroundStyle(.secondary)
+                        Text("Select strategy, then tap Play")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
                 }
         }
     }
 
     private var totalFileSize: Int64 {
-        cachedRanges.map(\.end).max() ?? 0
+        if resolvedContentLength > 0 { return resolvedContentLength }
+        return cachedRanges.map(\.end).max() ?? 0
     }
 
     private var bufferSection: some View {
@@ -112,12 +119,10 @@ struct VideoStreamingView: View {
     private var playbackInfoSection: some View {
         GroupBox {
             LabeledContent("Position", value: "\(formatTime(currentTime)) / \(formatTime(duration))")
-            if let entry = videoEntry {
-                let buffPct = entry.totalSize > 0
-                    ? String(format: "%.1f%%", Double(entry.cachedBytes) / Double(entry.totalSize) * 100)
-                    : "—"
-                LabeledContent("Buffered", value: buffPct)
-            }
+            let buffPct = totalFileSize > 0
+                ? String(format: "%.1f%%", Double(cachedBytes) / Double(totalFileSize) * 100)
+                : "—"
+            LabeledContent("Buffered", value: buffPct)
             LabeledContent("State", value: playerState)
         } label: {
             Label("Playback", systemImage: "play.rectangle")
@@ -131,10 +136,11 @@ struct VideoStreamingView: View {
             LabeledContent("Active DL", value: "\(cacheStats?.activeDownloads ?? 0)")
             LabeledContent("Queued DL", value: "\(cacheStats?.queuedDownloads ?? 0)")
 
-            if let entry = videoEntry {
+            if cachedBytes > 0 || totalFileSize > 0 {
                 Divider()
-                LabeledContent("Video Cached", value: formatBytes(entry.cachedBytes))
-                LabeledContent("Video Total", value: formatBytes(entry.totalSize))
+                LabeledContent("Video Cached", value: formatBytes(cachedBytes))
+                LabeledContent("Video Total",
+                               value: totalFileSize > 0 ? formatBytes(totalFileSize) : "Unknown")
             }
         } label: {
             Label("Cache Stats", systemImage: "internaldrive")
@@ -164,7 +170,13 @@ struct VideoStreamingView: View {
         VStack(spacing: 12) {
             HStack(spacing: 12) {
                 Button {
-                    if isPlaying { player?.pause() } else { player?.play() }
+                    if player == nil {
+                        loadPlayer()
+                    } else if isPlaying {
+                        player?.pause()
+                    } else {
+                        player?.play()
+                    }
                 } label: {
                     Label(isPlaying ? "Pause" : "Play", systemImage: isPlaying ? "pause.fill" : "play.fill")
                         .frame(maxWidth: .infinity)
@@ -178,6 +190,7 @@ struct VideoStreamingView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
+                .disabled(player == nil)
             }
 
             HStack(spacing: 12) {
@@ -188,6 +201,7 @@ struct VideoStreamingView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
+                .disabled(player == nil)
 
                 Button {
                     seekTo(fraction: 0.75)
@@ -196,26 +210,20 @@ struct VideoStreamingView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
+                .disabled(player == nil)
             }
 
             Button(role: .destructive) {
+                tearDown()
                 cache.clear()
-                cachedRanges = []
-                cachedBytes = 0
-                loadPlayer()
+                resetUIState()
             } label: {
-                Label("Clear Cache & Reload", systemImage: "trash")
+                Label("Clear Cache", systemImage: "trash")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .tint(.red)
         }
-    }
-
-    // MARK: - Helpers
-
-    private var videoEntry: CacheEntry? {
-        cachedEntries.first { $0.key == DemoConfig.videoURL.absoluteString }
     }
 
     // MARK: - Actions
@@ -229,6 +237,24 @@ struct VideoStreamingView: View {
         p.isMuted = true
         self.player = p
         p.play()
+    }
+
+    private func tearDown() {
+        player?.pause()
+        player = nil
+        playerItem = nil
+    }
+
+    private func resetUIState() {
+        cachedRanges = []
+        cachedBytes = 0
+        resolvedContentLength = -1
+        playerState = "Idle"
+        currentTime = 0
+        duration = 0
+        isPlaying = false
+        cacheStats = cache.stats
+        cachedEntries = []
     }
 
     private func seekTo(fraction: Double) {
@@ -255,8 +281,15 @@ struct VideoStreamingView: View {
 
         cacheStats = cache.stats
         cachedEntries = cache.entries
-        cachedRanges = cache.bufferedRanges(for: DemoConfig.videoURL.absoluteString)
-        cachedBytes = videoEntry?.cachedBytes ?? 0
+
+        let key = DemoConfig.videoURL.absoluteString
+        cachedRanges = cache.bufferedRanges(for: key)
+        cachedBytes = cachedRanges.reduce(0) { $0 + $1.length }
+
+        if let asset = player.currentItem?.asset as? AVURLAsset,
+           let delegate = MediaCache.resourceLoaderDelegate(for: asset) {
+            resolvedContentLength = delegate.contentLength
+        }
     }
 }
 

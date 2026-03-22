@@ -1,5 +1,8 @@
 import AVFoundation
 import CMediaCache
+import os.log
+
+private let log = OSLog(subsystem: "com.mediacache", category: "ResourceLoader")
 
 /// Controls whether the entire file is downloaded eagerly or only the ranges
 /// requested by AVPlayer.
@@ -40,11 +43,16 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
         self.contentLength = contentLength
         self.contentType = contentType
         self.prefetchStrategy = prefetchStrategy
-        self.session = mc_create_session(cache.nativePointer, key, originalURL.absoluteString)
+        let cStrategy: Int32 = (prefetchStrategy == .fullPrefetch) ? MC_PREFETCH_FULL : MC_PREFETCH_PROGRESSIVE
+        self.session = mc_create_session_ex(cache.nativePointer, key, originalURL.absoluteString, cStrategy)
         super.init()
+        os_log(.info, log: log, "init strategy=%{public}@ contentLength=%lld key=%{public}@",
+               prefetchStrategy == .fullPrefetch ? "fullPrefetch" : "progressive",
+               contentLength, key)
     }
 
     deinit {
+        os_log(.info, log: log, "deinit key=%{public}@", key)
         mc_destroy_session(session)
     }
 
@@ -68,7 +76,8 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
         _ resourceLoader: AVAssetResourceLoader,
         didCancel loadingRequest: AVAssetResourceLoadingRequest
     ) {
-        mc_cancel_download(cachePtr, key)
+        os_log(.debug, log: log, "didCancel key=%{public}@", key)
+        mc_session_player_idle(session)
     }
 
     // MARK: - Private
@@ -108,6 +117,9 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
             return
         }
 
+        os_log(.debug, log: log, "request range [%lld, %lld) (%lld bytes) key=%{public}@",
+               offset, end, end - offset, key)
+
         mc_request_range(session, offset, end)
 
         let chunkSize: Int64 = 256 * 1024
@@ -115,7 +127,11 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
         var buffer = [UInt8](repeating: 0, count: Int(chunkSize))
 
         while currentOffset < end {
-            if loadingRequest.isCancelled { return }
+            if loadingRequest.isCancelled {
+                os_log(.debug, log: log, "loading request cancelled at offset %lld key=%{public}@",
+                       currentOffset, key)
+                return
+            }
 
             let chunkEnd = min(currentOffset + chunkSize, end)
             let thisLength = Int(chunkEnd - currentOffset)
@@ -128,11 +144,15 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
                 dataRequest.respond(with: Data(bytes: buffer, count: Int(bytesRead)))
                 currentOffset += Int64(bytesRead)
             } else {
+                os_log(.error, log: log, "read timeout at offset %lld key=%{public}@",
+                       currentOffset, key)
                 loadingRequest.finishLoading(with: Self.cacheError("Read timeout"))
                 return
             }
         }
 
+        os_log(.debug, log: log, "request complete [%lld, %lld) key=%{public}@",
+               offset, end, key)
         loadingRequest.finishLoading()
     }
 
@@ -143,6 +163,8 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
               contentLength > 0,
               !fullPrefetchStarted else { return }
         fullPrefetchStarted = true
+        os_log(.info, log: log, "full prefetch started: range [0, %lld) key=%{public}@",
+               contentLength, key)
         mc_request_range(session, 0, contentLength)
     }
 
@@ -158,8 +180,9 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
         }
         guard shouldResolve else { return }
 
-        // If caller already provided a known size, nothing to discover.
         if contentLength > 0 { return }
+
+        os_log(.info, log: log, "resolving content length via HEAD key=%{public}@", key)
 
         var request = URLRequest(url: originalURL)
         request.httpMethod = "HEAD"
@@ -178,6 +201,10 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
 
         if resolved > 0 {
             contentLength = resolved
+            os_log(.info, log: log, "content length resolved: %lld bytes key=%{public}@",
+                   resolved, key)
+        } else {
+            os_log(.error, log: log, "content length resolution failed key=%{public}@", key)
         }
     }
 
