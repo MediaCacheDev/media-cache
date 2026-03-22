@@ -67,6 +67,16 @@
       "import": "./dist/angular.js",
       "require": "./dist/angular.cjs"
     },
+    "./react-native": {
+      "types": "./dist/react-native.d.ts",
+      "import": "./dist/react-native.js",
+      "require": "./dist/react-native.cjs"
+    },
+    "./react-native/adapters": {
+      "types": "./dist/react-native-adapters.d.ts",
+      "import": "./dist/react-native-adapters.js",
+      "require": "./dist/react-native-adapters.cjs"
+    },
     "./global": "./dist/media-cache.global.js",
     "./global/min": "./dist/media-cache.global.min.js"
   },
@@ -83,11 +93,15 @@
   "license": "MIT",
   "peerDependencies": {
     "react": ">=18.0.0",
+    "react-native": ">=0.72.0",
     "preact": ">=10.0.0",
     "vue": ">=3.0.0"
   },
   "peerDependenciesMeta": {
     "react": {
+      "optional": true
+    },
+    "react-native": {
       "optional": true
     },
     "preact": {
