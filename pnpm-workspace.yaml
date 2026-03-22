@@ -1,2 +1,3 @@
 packages:
   - "packages/*"
+  - "media-cache-react-native"

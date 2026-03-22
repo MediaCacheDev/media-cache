@@ -1,0 +1,120 @@
+import type { CacheStrategy, Priority } from "../types.js";
+
+/** Options for a backend get() call. */
+export interface BackendGetOptions {
+  strategy?: CacheStrategy;
+  priority?: Priority;
+  ttl?: number;
+  tags?: string[];
+  cacheKey?: string;
+  onProgress?: (event: BackendProgressEvent) => void;
+}
+
+/** Progress event from the backend. */
+export interface BackendProgressEvent {
+  bytesReceived: number;
+  totalBytes: number | null;
+  percent: number | null;
+}
+
+/** Result of a successful get() call — common shape across backends. */
+export interface BackendCacheResult {
+  uri: string;
+  fromCache: boolean;
+  key: string;
+  sizeBytes: number;
+}
+
+/** Cache statistics — common shape across backends. */
+export interface BackendCacheStats {
+  totalSize: number;
+  maxSize: number;
+  entryCount: number;
+  activeDownloads: number;
+  queuedDownloads: number;
+}
+
+/** Cache entry metadata. */
+export interface BackendCacheEntry {
+  key: string;
+  url: string;
+  totalSize: number;
+  cachedBytes: number;
+  complete: boolean;
+  createdAt: number;
+  lastAccessedAt: number;
+  expiresAt: number;
+}
+
+/** Event types emitted by the backend. */
+export type BackendEventType =
+  | "downloadStarted"
+  | "downloadProgress"
+  | "downloadCompleted"
+  | "downloadFailed"
+  | "cacheHit"
+  | "cacheMiss"
+  | "cacheEvicted"
+  | "cacheCleared"
+  | "error";
+
+/** Event payload from the backend. */
+export interface BackendCacheEvent {
+  type: BackendEventType;
+  key: string;
+  sizeBytes?: number;
+  percent?: number;
+  error?: string;
+}
+
+/** Video source descriptor for native player integration. */
+export interface BackendVideoSource {
+  uri: string;
+  type?: string;
+  headers?: Record<string, string>;
+}
+
+/**
+ * The unified backend interface for React Native.
+ *
+ * Both the JS engine (`JsBackend`) and the native C++ module (`NativeBackend`)
+ * implement this contract. Hooks and components code against this interface,
+ * making them backend-agnostic.
+ */
+export interface MediaCacheBackend {
+  /** Fetch a resource — from cache or network based on strategy. */
+  get(url: string, options?: BackendGetOptions): Promise<BackendCacheResult> & { cancel?: () => void };
+
+  /** Check whether a key exists in the cache. */
+  has(key: string): Promise<boolean>;
+
+  /** Invalidate a cached entry. */
+  invalidate(key: string): Promise<void>;
+
+  /** Clear the entire cache. */
+  clear(): Promise<void>;
+
+  /** Get cache statistics. */
+  stats(): Promise<BackendCacheStats>;
+
+  /** List all cache entries. */
+  list(): Promise<BackendCacheEntry[]>;
+
+  /** Subscribe to cache events. Returns an unsubscribe function. */
+  on(event: BackendEventType, cb: (e: BackendCacheEvent) => void): () => void;
+
+  /**
+   * Create a video source for native player integration.
+   * Only meaningful on the native backend — JS backend returns a simple file URI.
+   */
+  createVideoSource?(key: string, url: string): BackendVideoSource;
+
+  /** Cancel a download by key. */
+  cancelDownload?(key: string): void;
+
+  /** Cancel all active downloads. */
+  cancelAllDownloads?(): void;
+
+  /** Tear down the backend and release resources. */
+  destroy(): void;
+}

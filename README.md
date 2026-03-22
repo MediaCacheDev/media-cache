@@ -11,6 +11,7 @@ One cache engine, every platform. A shared C++ core (`libmediacache`) with nativ
 - [Quick Start — iOS](#quick-start--ios)
 - [Quick Start — Android](#quick-start--android)
 - [Quick Start — Web (TypeScript)](#quick-start--web-typescript)
+- [Quick Start — React Native](#quick-start--react-native)
 - [C++ Core (libmediacache)](#c-core-libmediacache)
 - [Cache Strategies](#cache-strategies)
 - [Video Streaming](#video-streaming)
@@ -79,7 +80,7 @@ The C++ core is platform-independent. Each platform provides a `PlatformHttp` im
 | **iOS / macOS** | `MediaCacheKit` (Swift Package) | `AVPlayer` via `AVAssetResourceLoaderDelegate` | `NSURLSession` | Production |
 | **Android** | `mediacache-android` (Kotlin) | ExoPlayer via `CacheDataSource` | OkHttp | Production |
 | **Web** | `media-cache` (npm) | MSE, hls.js, dash.js, Video.js | `fetch` | Production |
-| **React Native** | `media-cache-react-native` | Per-platform (AVPlayer / ExoPlayer) | Per-platform | In progress |
+| **React Native** | `media-cache/react-native` + optional `media-cache-react-native` | Per-platform (AVPlayer / ExoPlayer) | Per-platform | Production |
 | **Flutter** | `flutter_media_cache` | Per-platform | Per-platform | In progress |
 | **Desktop (C++)** | Direct `libmediacache` | Custom | Custom `PlatformHttp` | Example |
 
@@ -187,6 +188,65 @@ session.attachTo(videoElement)
 ```
 
 Framework bindings available for React, Vue, Svelte, Preact, and Angular via sub-path imports.
+
+---
+
+## Quick Start — React Native
+
+React Native supports two backends behind a unified `MediaCacheBackend` interface:
+
+| Backend | Package | When to use |
+|---------|---------|-------------|
+| **JS Backend** | `media-cache/react-native` | Web, or when native compilation isn't needed |
+| **Native Backend** | `media-cache-react-native` (optional) | iOS / Android — C++ core via JSI or Native Modules |
+
+### Installation
+
+```bash
+# Always required — JS engine, hooks, storage adapters, factory
+npm install media-cache
+
+# Optional — native C++ backend (adds native build step)
+npm install media-cache-react-native
+```
+
+### Per-platform backend selection
+
+```typescript
+import { createReactNativeCache, BlobUtilStorageAdapter } from "media-cache/react-native";
+import { createNativeBackend } from "media-cache-react-native"; // optional
+
+const cache = createReactNativeCache({
+  backends: {
+    // Web uses the JS engine
+    web: "js",
+    // iOS and Android use the native C++ backend
+    ios: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
+    android: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
+  },
+  // JS engine config (used when a platform resolves to "js")
+  jsConfig: {
+    storage: new BlobUtilStorageAdapter({ fs: ReactNativeBlobUtil.fs }),
+    maxCacheSize: 500 * 1024 * 1024,
+  },
+});
+```
+
+### Using hooks
+
+```typescript
+import { useCachedVideo } from "media-cache/react-native";
+
+function VideoPlayer({ url }: { url: string }) {
+  const { uri, loading, percent, error } = useCachedVideo(cache, url);
+
+  if (loading) return <Progress value={percent} />;
+  if (error) return <Text>{error.message}</Text>;
+  return <Video source={{ uri: uri! }} />;
+}
+```
+
+The `MediaCacheBackend` interface ensures hooks and components work identically regardless of which backend is active. The factory resolves the correct backend at runtime based on `Platform.OS`.
 
 ---
 
@@ -439,15 +499,33 @@ media-cache/
 │       ├── cpp/                  JNI bridge + OkHttp platform HTTP
 │       └── java/com/mediacache/  Kotlin API, ExoPlayer CacheDataSource
 │
-├── packages/                   TypeScript / Web packages (monorepo)
-│   ├── core/                     Core cache engine
-│   ├── media-cache/              Main npm package
-│   ├── web/                      IndexedDB storage adapter
-│   ├── node/                     Node.js filesystem adapter
-│   ├── react/                    React hooks + CacheProvider
-│   └── ...                       Vue, Svelte, Preact, Angular bindings
+├── packages/
+│   └── media-cache/            Main npm package (single monolith)
+│       └── src/
+│           ├── index.ts            Core cache engine + createMediaCache()
+│           ├── web/                IndexedDB storage, service worker
+│           ├── node/               Node.js filesystem adapter
+│           ├── react/              React hooks, CacheProvider, Redux/Zustand
+│           ├── react-native/       RN hooks, storage adapters, backend interface
+│           │   ├── backend.ts        MediaCacheBackend interface
+│           │   ├── js-backend.ts     JsBackend (wraps JS engine)
+│           │   ├── factory.ts        createReactNativeCache() factory
+│           │   ├── hooks.ts          useCachedVideo, useBackendEvents
+│           │   ├── storage/          BlobUtil, RNFS, Expo adapters
+│           │   └── adapters/         Player adapters (rn-video, expo-video)
+│           ├── vue/                Vue composables + Vuex/Pinia plugins
+│           ├── svelte/             Svelte stores
+│           ├── preact/             Preact hooks
+│           ├── angular/            Angular service + signals
+│           ├── video/              MSE sessions, streaming adapter
+│           ├── hls/                HLS manifest parser
+│           └── dash/               DASH manifest parser
 │
-├── media-cache-react-native/   React Native native module
+├── media-cache-react-native/   React Native native module (optional)
+│   └── src/
+│       ├── index.ts              Native MediaCache (JSI / Native Modules)
+│       └── native-backend.ts     NativeBackend implementing MediaCacheBackend
+│
 ├── flutter_media_cache/        Flutter plugin
 ├── desktop_example/            C++ desktop usage example
 │

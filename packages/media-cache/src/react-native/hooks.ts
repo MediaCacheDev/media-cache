@@ -1,127 +1,89 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import type { CacheRequestOptions, MediaCache } from "../types.js";
+import type { MediaCacheBackend, BackendGetOptions, BackendCacheEvent } from "./backend.js";
 import type { PlayerAdapter, PlayerAdapterConfig } from "./types.js";
-import { createPlayerAdapter } from "./adapters/player-adapter.js";
 
 export function useCachedVideo(
-  cache: MediaCache,
+  backend: MediaCacheBackend,
   url: string | null | undefined,
-  options?: CacheRequestOptions & PlayerAdapterConfig
+  options?: BackendGetOptions & { streaming?: boolean },
 ): UseCachedVideoResult {
   const [state, setState] = useState<{
-    streamUri: string | null;
+    uri: string | null;
     loading: boolean;
     error: Error | null;
-    bufferedPercent: number;
-    bufferedRanges: Array<{ start: number; end: number }>;
-    bufferedTimeline: Array<{ startMs: number; endMs: number; percent: number; complete: boolean }>;
-    isStreamReady: boolean;
+    bytesReceived: number;
+    totalBytes: number | null;
+    percent: number | null;
     isComplete: boolean;
   }>({
-    streamUri: null,
+    uri: null,
     loading: false,
     error: null,
-    bufferedPercent: 0,
-    bufferedRanges: [],
-    bufferedTimeline: [],
-    isStreamReady: false,
+    bytesReceived: 0,
+    totalBytes: null,
+    percent: null,
     isComplete: false,
   });
 
-  const adapterRef = useRef<PlayerAdapter | null>(null);
+  const cancelRef = useRef<(() => void) | null>(null);
 
   const cancel = useCallback(() => {
-    adapterRef.current?.destroy();
-    adapterRef.current = null;
+    cancelRef.current?.();
+    cancelRef.current = null;
   }, []);
 
   useEffect(() => {
     if (!url) return;
 
+    let cancelled = false;
+
     setState({
-      streamUri: null,
+      uri: null,
       loading: true,
       error: null,
-      bufferedPercent: 0,
-      bufferedRanges: [],
-      bufferedTimeline: [],
-      isStreamReady: false,
+      bytesReceived: 0,
+      totalBytes: null,
+      percent: null,
       isComplete: false,
     });
 
-    const adapter = createPlayerAdapter(cache, url, {
-      streaming: options?.streaming,
-      prefetchWindow: options?.prefetchWindow,
-      pauseDownloadOnPause: options?.pauseDownloadOnPause,
-      resumeDownloadOnPlay: options?.resumeDownloadOnPlay,
-    });
-    adapterRef.current = adapter;
-
-    const unsubs: Array<() => void> = [];
-
-    unsubs.push(
-      adapter.on("bufferProgress", (event: any) => {
+    const getOptions: BackendGetOptions = {
+      priority: options?.priority ?? "high",
+      strategy: options?.strategy,
+      ttl: options?.ttl,
+      tags: options?.tags,
+      cacheKey: options?.cacheKey,
+      onProgress: (e) => {
+        if (cancelled) return;
         setState((prev) => ({
           ...prev,
-          bufferedPercent: event.bufferedPercent ?? prev.bufferedPercent,
-          bufferedRanges: event.bufferedRanges ?? prev.bufferedRanges,
-          bufferedTimeline: event.bufferedTimeline ?? prev.bufferedTimeline,
+          bytesReceived: e.bytesReceived,
+          totalBytes: e.totalBytes,
+          percent: e.percent,
         }));
-      })
-    );
+      },
+    };
 
-    unsubs.push(
-      adapter.on("streamReady", (event: any) => {
+    const handle = backend.get(url, getOptions);
+    if (handle.cancel) {
+      cancelRef.current = handle.cancel;
+    }
+
+    handle
+      .then((result) => {
+        if (cancelled) return;
         setState((prev) => ({
           ...prev,
-          streamUri: event.uri ?? prev.streamUri,
+          uri: result.uri,
           loading: false,
-          isStreamReady: true,
-        }));
-      })
-    );
-
-    unsubs.push(
-      adapter.on("downloadComplete", (event: any) => {
-        setState((prev) => ({
-          ...prev,
-          streamUri: event.uri ?? prev.streamUri,
-          loading: false,
-          bufferedPercent: 1,
-          isStreamReady: true,
+          bytesReceived: result.sizeBytes,
+          totalBytes: result.sizeBytes,
+          percent: 1,
           isComplete: true,
         }));
       })
-    );
-
-    unsubs.push(
-      adapter.on("error", (event: any) => {
-        setState((prev) => ({
-          ...prev,
-          loading: false,
-          error: event.error ?? new Error("Unknown adapter error"),
-        }));
-      })
-    );
-
-    let handle: { cancel: () => void } | null = null;
-    if (!options?.streaming) {
-      const h = cache.get(url, {
-        priority: options?.priority ?? "high",
-        ...options,
-      });
-      handle = h;
-
-      h.then((result) => {
-        setState((prev) => ({
-          ...prev,
-          streamUri: prev.streamUri ?? result.uri,
-          loading: false,
-          bufferedPercent: 1,
-          isStreamReady: true,
-          isComplete: true,
-        }));
-      }).catch((err: unknown) => {
+      .catch((err: unknown) => {
+        if (cancelled) return;
         if (err instanceof DOMException && err.name === "AbortError") return;
         setState((prev) => ({
           ...prev,
@@ -129,68 +91,79 @@ export function useCachedVideo(
           error: err instanceof Error ? err : new Error(String(err)),
         }));
       });
-    }
 
     return () => {
-      for (const unsub of unsubs) unsub();
-      adapter.destroy();
-      handle?.cancel();
-      adapterRef.current = null;
+      cancelled = true;
+      cancelRef.current?.();
+      cancelRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, cache]);
+  }, [url, backend]);
 
   return {
-    streamUri: state.streamUri,
-    adapter: adapterRef.current,
+    uri: state.uri,
     loading: state.loading,
     error: state.error,
-    bufferedPercent: state.bufferedPercent,
-    bufferedRanges: state.bufferedRanges,
-    bufferedTimeline: state.bufferedTimeline,
-    isStreamReady: state.isStreamReady,
+    bytesReceived: state.bytesReceived,
+    totalBytes: state.totalBytes,
+    percent: state.percent,
     isComplete: state.isComplete,
     cancel,
   };
 }
 
 export interface UseCachedVideoResult {
-  streamUri: string | null;
-  adapter: PlayerAdapter | null;
+  /** Local URI for the cached file. Null until ready. */
+  uri: string | null;
   loading: boolean;
   error: Error | null;
-  /** 0 to 1 — real-time progress in streaming mode, 0 or 1 in full-file mode. */
-  bufferedPercent: number;
-  /** Byte ranges currently in cache. Populated in streaming mode. */
-  bufferedRanges: Array<{ start: number; end: number }>;
-  /** Cached ranges mapped to video timeline positions (for buffer bar rendering). */
-  bufferedTimeline: Array<{ startMs: number; endMs: number; percent: number; complete: boolean }>;
-  /** True once enough data is buffered to begin playback. */
-  isStreamReady: boolean;
-  /** True when the entire file is cached. */
+  bytesReceived: number;
+  totalBytes: number | null;
+  /** 0 to 1, or null if total is unknown. */
+  percent: number | null;
   isComplete: boolean;
   cancel: () => void;
 }
 
 /**
+ * Hook that subscribes to backend events for a given event type.
+ */
+export function useBackendEvents(
+  backend: MediaCacheBackend,
+  eventType: BackendCacheEvent["type"],
+  callback: (event: BackendCacheEvent) => void,
+): void {
+  const cbRef = useRef(callback);
+  cbRef.current = callback;
+
+  useEffect(() => {
+    return backend.on(eventType, (e) => cbRef.current(e));
+  }, [backend, eventType]);
+}
+
+/**
  * Hook that returns a player adapter for a video URL.
- * Lower-level than useCachedVideo — use when you need full adapter control.
+ * Requires a `MediaCache` instance (from `JsBackend.inner`) — this is a
+ * lower-level API for streaming mode with the JS backend.
  */
 export function usePlayerAdapter(
-  cache: MediaCache,
+  cache: import("../types.js").MediaCache,
   url: string | null | undefined,
-  config?: PlayerAdapterConfig
+  config?: PlayerAdapterConfig,
 ): PlayerAdapter | null {
   const adapterRef = useRef<PlayerAdapter | null>(null);
 
   useEffect(() => {
     if (!url) return;
 
-    const adapter = createPlayerAdapter(cache, url, config);
-    adapterRef.current = adapter;
+    // Dynamic import to avoid pulling in the adapter when unused
+    import("./adapters/player-adapter.js").then(({ createPlayerAdapter }) => {
+      const adapter = createPlayerAdapter(cache, url, config);
+      adapterRef.current = adapter;
+    });
 
     return () => {
-      adapter.destroy();
+      adapterRef.current?.destroy();
       adapterRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

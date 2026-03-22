@@ -1,10 +1,26 @@
+// Backend interface & factory
+export type {
+  MediaCacheBackend,
+  BackendGetOptions,
+  BackendProgressEvent,
+  BackendCacheResult,
+  BackendCacheStats,
+  BackendCacheEntry,
+  BackendCacheEvent,
+  BackendEventType,
+  BackendVideoSource,
+} from "./backend.js";
+export { JsBackend } from "./js-backend.js";
+export { createReactNativeCache } from "./factory.js";
+export type { ReactNativeCacheConfig, BackendSpec } from "./factory.js";
+
 // Storage adapters (BlobUtil is recommended — uses binary I/O, no base64)
 export { BlobUtilStorageAdapter } from "./storage/blob-util-storage.js";
 export { RNFSStorageAdapter } from "./storage/rnfs-storage.js";
 export { ExpoStorageAdapter } from "./storage/expo-storage.js";
 
 // Hooks
-export { useCachedVideo, usePlayerAdapter } from "./hooks.js";
+export { useCachedVideo, usePlayerAdapter, useBackendEvents } from "./hooks.js";
 export { useCacheState, useCacheDownload } from "./use-cache-state.js";
 
 // Platform-aware storage

@@ -1,0 +1,147 @@
+import type {
+  MediaCache,
+  MediaCacheConfig,
+  CacheEventType,
+  CacheEvent,
+  CacheEntryMetadata,
+} from "../types.js";
+import { createMediaCache } from "../media-cache.js";
+import type {
+  MediaCacheBackend,
+  BackendGetOptions,
+  BackendCacheResult,
+  BackendCacheStats,
+  BackendCacheEntry,
+  BackendCacheEvent,
+  BackendEventType,
+  BackendVideoSource,
+} from "./backend.js";
+
+const EVENT_MAP: Record<BackendEventType, CacheEventType> = {
+  downloadStarted: "downloadStarted",
+  downloadProgress: "downloadProgress",
+  downloadCompleted: "downloadCompleted",
+  downloadFailed: "downloadFailed",
+  cacheHit: "cacheHit",
+  cacheMiss: "cacheMiss",
+  cacheEvicted: "cacheEvicted",
+  cacheCleared: "cacheCleared",
+  error: "error",
+};
+
+function metadataToEntry(m: CacheEntryMetadata): BackendCacheEntry {
+  return {
+    key: m.key,
+    url: m.url,
+    totalSize: m.totalBytes ?? m.size,
+    cachedBytes: m.bytesReceived ?? m.size,
+    complete: m.complete,
+    createdAt: m.createdAt,
+    lastAccessedAt: m.lastAccessedAt,
+    expiresAt: m.expiresAt ?? 0,
+  };
+}
+
+/**
+ * JsBackend wraps the JavaScript-based `createMediaCache()` engine to satisfy
+ * the unified `MediaCacheBackend` contract.
+ *
+ * Use this backend on Web or when a native C++ backend is unavailable / unwanted.
+ */
+export class JsBackend implements MediaCacheBackend {
+  private _cache: MediaCache;
+
+  constructor(config: MediaCacheConfig) {
+    this._cache = createMediaCache(config);
+  }
+
+  /** Access the underlying MediaCache for advanced use. */
+  get inner(): MediaCache {
+    return this._cache;
+  }
+
+  get(
+    url: string,
+    options?: BackendGetOptions,
+  ): Promise<BackendCacheResult> & { cancel?: () => void } {
+    const handle = this._cache.get(url, {
+      strategy: options?.strategy,
+      priority: options?.priority,
+      ttl: options?.ttl,
+      tags: options?.tags,
+      cacheKey: options?.cacheKey,
+      onProgress: options?.onProgress
+        ? (e) =>
+            options.onProgress!({
+              bytesReceived: e.bytesReceived,
+              totalBytes: e.totalBytes,
+              percent: e.percent,
+            })
+        : undefined,
+    });
+
+    const promise = handle.then(
+      (result): BackendCacheResult => ({
+        uri: result.uri,
+        fromCache: result.fromCache,
+        key: result.metadata.key,
+        sizeBytes: result.metadata.size,
+      }),
+    ) as Promise<BackendCacheResult> & { cancel?: () => void };
+
+    promise.cancel = () => handle.cancel();
+    return promise;
+  }
+
+  has(key: string): Promise<boolean> {
+    return this._cache.has(key);
+  }
+
+  invalidate(key: string): Promise<void> {
+    return this._cache.invalidate(key);
+  }
+
+  clear(): Promise<void> {
+    return this._cache.clear();
+  }
+
+  async stats(): Promise<BackendCacheStats> {
+    const s = await this._cache.stats();
+    const q = this._cache.getQueueState();
+    return {
+      totalSize: s.totalSize,
+      maxSize: s.maxSize ?? 0,
+      entryCount: s.totalFiles,
+      activeDownloads: q.active,
+      queuedDownloads: q.queued,
+    };
+  }
+
+  async list(): Promise<BackendCacheEntry[]> {
+    const entries = await this._cache.list();
+    return entries.map(metadataToEntry);
+  }
+
+  on(event: BackendEventType, cb: (e: BackendCacheEvent) => void): () => void {
+    const cacheEventType = EVENT_MAP[event];
+    if (!cacheEventType) return () => {};
+
+    return this._cache.on(cacheEventType, (e: CacheEvent) => {
+      cb({
+        type: event,
+        key: e.key,
+        sizeBytes: (e as any).size ?? (e as any).freedBytes,
+        percent: (e as any).percent,
+        error: (e as any).error?.message ?? (e as any).reason,
+      });
+    });
+  }
+
+  createVideoSource(key: string, url: string): BackendVideoSource {
+    return { uri: url };
+  }
+
+  destroy(): void {
+    this._cache.destroy();
+  }
+}

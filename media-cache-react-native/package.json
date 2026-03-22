@@ -8,11 +8,18 @@
   "files": ["src/", "cpp/", "android/", "ios/", "media-cache-react-native.podspec"],
   "peerDependencies": {
     "react": ">=18.0.0",
-    "react-native": ">=0.71.0"
+    "react-native": ">=0.71.0",
+    "media-cache": ">=0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "media-cache": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "typescript": "^5.0.0",
     "react": "^18.0.0",
-    "react-native": "^0.74.0"
+    "react-native": "^0.74.0",
+    "media-cache": "workspace:*"
   }
 }

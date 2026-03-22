@@ -15,6 +15,7 @@ import type {
 } from './types';
 
 export * from './types';
+export { NativeBackend, createNativeBackend } from './native-backend';
 
 const STRATEGY_MAP: Record<CacheStrategy, number> = {
   'cache-first': 0,
