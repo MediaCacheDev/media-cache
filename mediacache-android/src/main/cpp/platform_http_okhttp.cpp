@@ -163,7 +163,8 @@ HttpResponse OkHttpPlatformHttp::execute(const HttpRequest& request) {
 
 void OkHttpPlatformHttp::executeStreaming(const HttpRequest& request,
     std::function<void(const uint8_t*, size_t)> onChunk,
-    std::function<void(const HttpResponse&)> onComplete) {
+    std::function<void(const HttpResponse&)> onComplete,
+    HeadersCallback onHeaders) {
 
     JNIEnv* env = getEnv();
     if (!env || !httpExecutor_) {
@@ -256,6 +257,11 @@ void OkHttpPlatformHttp::executeStreaming(const HttpRequest& request,
             onComplete(response);
         }
         return;
+    }
+
+    // Fire early header notification so callers can resolve total size immediately
+    if (onHeaders && (response.statusCode == 200 || response.statusCode == 206)) {
+        onHeaders(response.statusCode, response.headers);
     }
 
     // 2. Read chunks in a loop — each chunk goes directly to onChunk callback

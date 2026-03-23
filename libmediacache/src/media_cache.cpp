@@ -41,6 +41,14 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         reader_->notifyDataAvailable();
     });
 
+    downloads_->setTotalSizeCallback([this](const std::string& key, int64_t totalSize) {
+        auto entry = index_->get(key);
+        if (entry.has_value() && entry->totalSize <= 0 && totalSize > 0) {
+            entry->totalSize = totalSize;
+            index_->put(*entry);
+        }
+    });
+
     downloads_->start();
     eviction_->startBackgroundCleanup();
 }

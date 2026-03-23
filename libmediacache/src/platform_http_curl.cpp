@@ -14,6 +14,10 @@ struct WriteContext {
 
 struct StreamingWriteContext {
     std::function<void(const uint8_t* data, size_t length)> onChunk;
+    mediacache::HeadersCallback onHeaders;
+    std::unordered_map<std::string, std::string>* responseHeaders;
+    CURL* curlHandle;
+    bool headersFired;
     std::string url;
     CurlPlatformHttp* self;
 };
@@ -42,6 +46,15 @@ size_t streaming_write_callback(char* ptr, size_t size, size_t nmemb, void* user
 
     if (ctx->self->isCancelled(ctx->url)) {
         return 0;
+    }
+
+    if (!ctx->headersFired && ctx->onHeaders) {
+        ctx->headersFired = true;
+        long code = 0;
+        curl_easy_getinfo(ctx->curlHandle, CURLINFO_RESPONSE_CODE, &code);
+        if (code == 200 || code == 206) {
+            ctx->onHeaders(static_cast<int>(code), *ctx->responseHeaders);
+        }
     }
 
     if (ctx->onChunk) {
@@ -181,7 +194,8 @@ HttpResponse CurlPlatformHttp::execute(const HttpRequest& request) {
 void CurlPlatformHttp::executeStreaming(
     const HttpRequest& request,
     std::function<void(const uint8_t* data, size_t length)> onChunk,
-    std::function<void(const HttpResponse& finalResponse)> onComplete
+    std::function<void(const HttpResponse& finalResponse)> onComplete,
+    HeadersCallback onHeaders
 ) {
     HttpResponse response;
 
@@ -212,7 +226,7 @@ void CurlPlatformHttp::executeStreaming(
         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
     }
 
-    StreamingWriteContext streamCtx{onChunk, request.url, this};
+    StreamingWriteContext streamCtx{onChunk, onHeaders, &response.headers, curl, false, request.url, this};
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, streaming_write_callback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &streamCtx);
 

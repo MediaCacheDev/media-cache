@@ -21,6 +21,9 @@ struct HttpResponse {
     std::string error;
 };
 
+using HeadersCallback = std::function<void(int statusCode,
+    const std::unordered_map<std::string, std::string>& headers)>;
+
 class PlatformHttp {
 public:
     virtual ~PlatformHttp() = default;
@@ -28,7 +31,8 @@ public:
     virtual void executeStreaming(
         const HttpRequest& request,
         std::function<void(const uint8_t* data, size_t length)> onChunk,
-        std::function<void(const HttpResponse& finalResponse)> onComplete
+        std::function<void(const HttpResponse& finalResponse)> onComplete,
+        HeadersCallback onHeaders = nullptr
     ) = 0;
     virtual void cancel(const std::string& url) = 0;
 };
@@ -41,7 +45,8 @@ public:
     void executeStreaming(
         const HttpRequest& request,
         std::function<void(const uint8_t* data, size_t length)> onChunk,
-        std::function<void(const HttpResponse& finalResponse)> onComplete
+        std::function<void(const HttpResponse& finalResponse)> onComplete,
+        HeadersCallback onHeaders = nullptr
     ) override;
     void cancel(const std::string& url) override;
     int getRequestCount(const std::string& url) const;

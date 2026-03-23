@@ -51,6 +51,7 @@ double StreamingSession::getBufferedPercent() const {
 void StreamingSession::requestRange(int64_t start, int64_t end) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (aborted_) return;
+    downloads_.clearCancel(key_);
     if (end > start) {
         downloads_.downloadMissing(key_, url_, start, end);
     } else {

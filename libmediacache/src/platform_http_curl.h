@@ -15,7 +15,8 @@ public:
     void executeStreaming(
         const HttpRequest& request,
         std::function<void(const uint8_t* data, size_t length)> onChunk,
-        std::function<void(const HttpResponse& finalResponse)> onComplete
+        std::function<void(const HttpResponse& finalResponse)> onComplete,
+        HeadersCallback onHeaders = nullptr
     ) override;
     void cancel(const std::string& url) override;
 

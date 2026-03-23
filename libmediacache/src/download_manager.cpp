@@ -117,9 +117,10 @@ void DownloadManager::executeDownload(QueueEntry entry) {
     int64_t writeOffset = (entry.request.rangeStart >= 0) ? entry.request.rangeStart : 0;
     std::atomic<int64_t> totalReceived{0};
     std::atomic<bool> wasCancelled{false};
+    std::atomic<bool> earlyTotalFired{false};
 
     http_->executeStreaming(httpReq,
-        [&](const uint8_t* data, size_t length) {
+        [&](const uint8_t* data, size_t length) {  // onChunk
             // Check for cancellation between chunks
             {
                 std::lock_guard<std::mutex> lock(mutex_);
@@ -155,8 +156,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
                 entry.onProgress(progress);
             }
         },
-        [&](const HttpResponse& finalResponse) {
-            // Check for cancellation
+        [&](const HttpResponse& finalResponse) {  // onComplete
             if (wasCancelled.load()) {
                 std::lock_guard<std::mutex> lock(mutex_);
                 cancelled_.erase(entry.request.key);
@@ -170,11 +170,24 @@ void DownloadManager::executeDownload(QueueEntry entry) {
             }
 
             if (finalResponse.statusCode == 200 || finalResponse.statusCode == 206) {
+                int64_t detectedTotal = parseTotalSizeFromHeaders(
+                    finalResponse.headers, finalResponse.statusCode);
+
+                // Fire totalSizeCb_ here only if onHeaders didn't already
+                if (detectedTotal > 0 && !earlyTotalFired.load()) {
+                    TotalSizeCallback cb;
+                    {
+                        std::lock_guard<std::mutex> lk(mutex_);
+                        cb = totalSizeCb_;
+                    }
+                    if (cb) cb(entry.request.key, detectedTotal);
+                }
+
                 if (entry.onProgress) {
                     DownloadProgress progress;
                     progress.key = entry.request.key;
                     progress.bytesReceived = totalReceived.load();
-                    progress.totalBytes = totalReceived.load();
+                    progress.totalBytes = (detectedTotal > 0) ? detectedTotal : totalReceived.load();
                     progress.percent = 100.0;
                     entry.onProgress(progress);
                 }
@@ -184,6 +197,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
                     result.success = true;
                     result.httpStatus = finalResponse.statusCode;
                     result.bytesDownloaded = totalReceived.load();
+                    result.totalSize = detectedTotal;
                     entry.onComplete(result);
                 }
             } else {
@@ -196,6 +210,18 @@ void DownloadManager::executeDownload(QueueEntry entry) {
                         : finalResponse.error;
                     entry.onComplete(result);
                 }
+            }
+        },
+        [&](int statusCode, const std::unordered_map<std::string, std::string>& headers) {  // onHeaders
+            int64_t detectedTotal = parseTotalSizeFromHeaders(headers, statusCode);
+            if (detectedTotal > 0) {
+                earlyTotalFired.store(true);
+                TotalSizeCallback cb;
+                {
+                    std::lock_guard<std::mutex> lk(mutex_);
+                    cb = totalSizeCb_;
+                }
+                if (cb) cb(entry.request.key, detectedTotal);
             }
         }
     );
@@ -228,6 +254,11 @@ void DownloadManager::cancel(const std::string& key) {
     if (!url.empty()) {
         http_->cancel(url);
     }
+}
+
+void DownloadManager::clearCancel(const std::string& key) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    cancelled_.erase(key);
 }
 
 void DownloadManager::cancelAll() {
@@ -349,6 +380,34 @@ void DownloadManager::downloadMissing(const std::string& key, const std::string&
 void DownloadManager::setDataAvailableCallback(DataAvailableCallback cb) {
     std::lock_guard<std::mutex> lock(mutex_);
     dataAvailableCb_ = std::move(cb);
+}
+
+void DownloadManager::setTotalSizeCallback(TotalSizeCallback cb) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    totalSizeCb_ = std::move(cb);
+}
+
+int64_t DownloadManager::parseTotalSizeFromHeaders(
+    const std::unordered_map<std::string, std::string>& headers, int statusCode) const {
+    if (statusCode == 206) {
+        auto it = headers.find("content-range");
+        if (it != headers.end()) {
+            // Format: bytes 0-5242879/158008374
+            auto slash = it->second.rfind('/');
+            if (slash != std::string::npos) {
+                std::string totalStr = it->second.substr(slash + 1);
+                if (totalStr != "*") {
+                    try { return std::stoll(totalStr); } catch (...) {}
+                }
+            }
+        }
+    } else if (statusCode == 200) {
+        auto it = headers.find("content-length");
+        if (it != headers.end()) {
+            try { return std::stoll(it->second); } catch (...) {}
+        }
+    }
+    return -1;
 }
 
 }  // namespace mediacache

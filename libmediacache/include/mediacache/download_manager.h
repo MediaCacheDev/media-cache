@@ -54,6 +54,7 @@ public:
                  CompletionCallback onComplete = nullptr);
 
     void cancel(const std::string& key);
+    void clearCancel(const std::string& key);
     void cancelAll();
 
     void setPriority(const std::string& key, DownloadPriority priority);
@@ -80,6 +81,9 @@ public:
     using DataAvailableCallback = std::function<void()>;
     void setDataAvailableCallback(DataAvailableCallback cb);
 
+    using TotalSizeCallback = std::function<void(const std::string& key, int64_t totalSize)>;
+    void setTotalSizeCallback(TotalSizeCallback cb);
+
 private:
     struct QueueEntry {
         DownloadRequest request;
@@ -104,9 +108,12 @@ private:
     std::vector<std::thread> workers_;
     std::atomic<bool> running_{false};
     DataAvailableCallback dataAvailableCb_;
+    TotalSizeCallback totalSizeCb_;
 
     void workerLoop();
     void executeDownload(QueueEntry entry);
+    int64_t parseTotalSizeFromHeaders(const std::unordered_map<std::string, std::string>& headers,
+                                       int statusCode) const;
 };
 
 }  // namespace mediacache

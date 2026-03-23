@@ -57,9 +57,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.mediacache.ByteRange
+import com.mediacache.CacheDataSourceFactory
 import com.mediacache.CacheStats
 import com.mediacache.MediaCache
 import com.mediacache.NativeBridge
+import com.mediacache.ProgressiveBufferController
 import com.mediacache.VideoPrefetchStrategy
 import com.mediacache.demo.DemoConfig
 import kotlinx.coroutines.delay
@@ -70,6 +72,7 @@ import kotlinx.coroutines.delay
 fun VideoStreamingScreen(cache: MediaCache) {
     var prefetchStrategy by remember { mutableStateOf(VideoPrefetchStrategy.FULL_PREFETCH) }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
+    var bufferController by remember { mutableStateOf<ProgressiveBufferController?>(null) }
     val context = LocalContext.current
 
     var position by remember { mutableLongStateOf(0L) }
@@ -81,20 +84,36 @@ fun VideoStreamingScreen(cache: MediaCache) {
     var cachedRanges by remember { mutableStateOf(emptyList<ByteRange>()) }
     var cachedBytes by remember { mutableLongStateOf(0L) }
     var resolvedTotalSize by remember { mutableLongStateOf(-1L) }
+    var downloadsPaused by remember { mutableStateOf(false) }
 
     fun createPlayer(): ExoPlayer {
-        val dataSourceFactory = cache.dataSourceFactory(prefetchStrategy)
-        return ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+        val factory = CacheDataSourceFactory(cache.getNativePtr(), prefetchStrategy)
+        val exo = ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
             .build()
             .apply {
                 setMediaItem(MediaItem.fromUri(DemoConfig.VIDEO_URL))
                 playWhenReady = true
                 prepare()
             }
+
+        if (prefetchStrategy == VideoPrefetchStrategy.PROGRESSIVE) {
+            val ctrl = ProgressiveBufferController(
+                player = exo,
+                factory = factory,
+                cache = cache,
+                key = DemoConfig.VIDEO_URL,
+            )
+            ctrl.start()
+            bufferController = ctrl
+        }
+
+        return exo
     }
 
     fun tearDown() {
+        bufferController?.stop()
+        bufferController = null
         player?.stop()
         player?.release()
         player = null
@@ -114,6 +133,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
 
     DisposableEffect(Unit) {
         onDispose {
+            bufferController?.stop()
             player?.release()
         }
     }
@@ -143,12 +163,13 @@ fun VideoStreamingScreen(cache: MediaCache) {
                 val ts = NativeBridge.getTotalSize(cache.getNativePtr(), DemoConfig.VIDEO_URL)
                 if (ts > 0) resolvedTotalSize = ts
             } catch (_: Exception) {}
+            downloadsPaused = bufferController?.isPaused ?: false
             delay(250)
         }
     }
 
-    val totalFileSize = if (resolvedTotalSize > 0) resolvedTotalSize
-                        else cachedRanges.maxOfOrNull { it.end } ?: 0L
+    val totalFileSize = if (resolvedTotalSize > 0) resolvedTotalSize else 0L
+    val displayTotalSize = cachedRanges.maxOfOrNull { it.end } ?: 0L
 
     Column(
         Modifier
@@ -195,7 +216,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
             if (prefetchStrategy == VideoPrefetchStrategy.FULL_PREFETCH)
                 "Downloads the entire file from byte 0 — caches for offline."
             else
-                "Downloads only what the player needs — saves bandwidth.",
+                "Downloads ~30 s ahead of playback. Pauses downloads when player pauses.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -248,14 +269,17 @@ fun VideoStreamingScreen(cache: MediaCache) {
         Spacer(Modifier.height(4.dp))
         BufferBar(
             cachedRanges = cachedRanges,
-            totalSize = totalFileSize,
+            totalSize = if (totalFileSize > 0) totalFileSize else displayTotalSize,
             playbackPosition = position,
             playbackDuration = duration,
             modifier = Modifier.fillMaxWidth().height(24.dp)
         )
-        if (totalFileSize > 0) {
+        if (cachedBytes > 0) {
             Text(
-                "${formatBytes(cachedBytes)} / ${formatBytes(totalFileSize)} cached",
+                if (totalFileSize > 0)
+                    "${formatBytes(cachedBytes)} / ${formatBytes(totalFileSize)} cached"
+                else
+                    "${formatBytes(cachedBytes)} / ? cached",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -276,6 +300,9 @@ fun VideoStreamingScreen(cache: MediaCache) {
                 else "—"
                 InfoRow("Buffered", buffPct)
                 InfoRow("State", playerState)
+                if (prefetchStrategy == VideoPrefetchStrategy.PROGRESSIVE) {
+                    InfoRow("Downloads", if (downloadsPaused) "⏸ Paused" else "▶ Active")
+                }
             }
         }
 

@@ -86,10 +86,15 @@ HttpResponse MockPlatformHttp::execute(const HttpRequest& request) {
 void MockPlatformHttp::executeStreaming(
     const HttpRequest& request,
     std::function<void(const uint8_t* data, size_t length)> onChunk,
-    std::function<void(const HttpResponse& finalResponse)> onComplete
+    std::function<void(const HttpResponse& finalResponse)> onComplete,
+    HeadersCallback onHeaders
 ) {
     HttpResponse full = execute(request);
     const auto& body = full.body;
+
+    if (onHeaders && (full.statusCode == 200 || full.statusCode == 206)) {
+        onHeaders(full.statusCode, full.headers);
+    }
 
     static constexpr size_t kChunkSize = 16384;
     size_t offset = 0;

@@ -2,6 +2,7 @@
 #include <mediacache/media_cache.h>
 #include <mediacache/platform_http.h>
 #include <mediacache/mediacache.h>
+#include <algorithm>
 #include <functional>
 
 // Delegate that forwards each received NSData chunk to a C++ callback,
@@ -12,6 +13,7 @@
 @property (nonatomic, strong) NSError* completionError;
 @property (nonatomic, strong) dispatch_semaphore_t completionSemaphore;
 @property (nonatomic, copy) void (^chunkHandler)(const uint8_t*, size_t);
+@property (nonatomic, copy) void (^headersHandler)(int statusCode, NSDictionary* headers);
 @end
 
 @implementation MCStreamingDelegate
@@ -24,6 +26,9 @@ didReceiveResponse:(NSURLResponse *)response
     if (auto* httpResp = (NSHTTPURLResponse*)response) {
         self.statusCode = (int)httpResp.statusCode;
         self.responseHeaders = httpResp.allHeaderFields;
+        if (self.headersHandler && (self.statusCode == 200 || self.statusCode == 206)) {
+            self.headersHandler(self.statusCode, self.responseHeaders);
+        }
     }
     completionHandler(NSURLSessionResponseAllow);
 }
@@ -109,7 +114,8 @@ public:
     void executeStreaming(
         const mediacache::HttpRequest& request,
         std::function<void(const uint8_t*, size_t)> onChunk,
-        std::function<void(const mediacache::HttpResponse&)> onComplete) override
+        std::function<void(const mediacache::HttpResponse&)> onComplete,
+        mediacache::HeadersCallback onHeaders = nullptr) override
     {
         @autoreleasepool {
             NSURL* nsUrl = [NSURL URLWithString:@(request.url.c_str())];
@@ -131,6 +137,19 @@ public:
             delegate.chunkHandler = ^(const uint8_t* data, size_t length) {
                 if (onChunk) onChunk(data, length);
             };
+            if (onHeaders) {
+                delegate.headersHandler = ^(int statusCode, NSDictionary* headers) {
+                    std::unordered_map<std::string, std::string> cppHeaders;
+                    for (NSString* hdrKey in headers) {
+                        NSString* val = [headers[hdrKey] description];
+                        std::string lowKey = hdrKey.UTF8String;
+                        std::transform(lowKey.begin(), lowKey.end(), lowKey.begin(),
+                            [](unsigned char c) { return std::tolower(c); });
+                        cppHeaders[lowKey] = val.UTF8String;
+                    }
+                    onHeaders(statusCode, cppHeaders);
+                };
+            }
 
             NSURLSessionConfiguration* streamConfig = [NSURLSessionConfiguration defaultSessionConfiguration];
             streamConfig.timeoutIntervalForRequest = 30;
