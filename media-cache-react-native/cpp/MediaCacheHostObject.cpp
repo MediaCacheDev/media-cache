@@ -12,11 +12,17 @@ MediaCacheHostObject::MediaCacheHostObject(mediacache::MediaCacheConfig config)
     : cache_(config) {}
 
 MediaCacheHostObject::~MediaCacheHostObject() {
-    std::lock_guard<std::mutex> lock(listenerMutex_);
-    for (auto& [id, unsub] : unsubscribers_) {
-        unsub();
+    {
+        std::lock_guard<std::mutex> lock(sessionMutex_);
+        sessions_.clear();
     }
-    unsubscribers_.clear();
+    {
+        std::lock_guard<std::mutex> lock(listenerMutex_);
+        for (auto& [id, unsub] : unsubscribers_) {
+            unsub();
+        }
+        unsubscribers_.clear();
+    }
 }
 
 std::vector<jsi::PropNameID> MediaCacheHostObject::getPropertyNames(jsi::Runtime& rt) {
@@ -36,6 +42,12 @@ std::vector<jsi::PropNameID> MediaCacheHostObject::getPropertyNames(jsi::Runtime
     names.push_back(jsi::PropNameID::forAscii(rt, "createVideoSource"));
     names.push_back(jsi::PropNameID::forAscii(rt, "on"));
     names.push_back(jsi::PropNameID::forAscii(rt, "removeListener"));
+    names.push_back(jsi::PropNameID::forAscii(rt, "createStreamingSession"));
+    names.push_back(jsi::PropNameID::forAscii(rt, "destroyStreamingSession"));
+    names.push_back(jsi::PropNameID::forAscii(rt, "getBufferedRanges"));
+    names.push_back(jsi::PropNameID::forAscii(rt, "getTotalSize"));
+    names.push_back(jsi::PropNameID::forAscii(rt, "requestRange"));
+    names.push_back(jsi::PropNameID::forAscii(rt, "sessionPlayerIdle"));
     return names;
 }
 
@@ -57,6 +69,12 @@ jsi::Value MediaCacheHostObject::get(jsi::Runtime& rt, const jsi::PropNameID& na
     if (prop == "createVideoSource") return makeCreateVideoSourceFunction(rt);
     if (prop == "on") return makeOnFunction(rt);
     if (prop == "removeListener") return makeRemoveListenerFunction(rt);
+    if (prop == "createStreamingSession") return makeCreateStreamingSessionFunction(rt);
+    if (prop == "destroyStreamingSession") return makeDestroyStreamingSessionFunction(rt);
+    if (prop == "getBufferedRanges") return makeGetBufferedRangesFunction(rt);
+    if (prop == "getTotalSize") return makeGetTotalSizeFunction(rt);
+    if (prop == "requestRange") return makeRequestRangeFunction(rt);
+    if (prop == "sessionPlayerIdle") return makeSessionPlayerIdleFunction(rt);
 
     return jsi::Value::undefined();
 }
@@ -332,6 +350,111 @@ jsi::Value MediaCacheHostObject::makeRemoveListenerFunction(jsi::Runtime& rt) {
             if (it != unsubscribers_.end()) {
                 it->second();
                 unsubscribers_.erase(it);
+            }
+            return jsi::Value::undefined();
+        });
+}
+
+// createStreamingSession(key, url, prefetchStrategy) -> sessionId
+jsi::Value MediaCacheHostObject::makeCreateStreamingSessionFunction(jsi::Runtime& rt) {
+    return jsi::Function::createFromHostFunction(
+        rt, jsi::PropNameID::forAscii(rt, "createStreamingSession"), 3,
+        [this](jsi::Runtime& rt, const jsi::Value&,
+               const jsi::Value* args, size_t) -> jsi::Value {
+            auto key = args[0].asString(rt).utf8(rt);
+            auto url = args[1].asString(rt).utf8(rt);
+            int strategy = static_cast<int>(args[2].asNumber());
+
+            mediacache::StreamingConfig config;
+            config.prefetchStrategy = (strategy == 1)
+                ? mediacache::PrefetchStrategy::FullPrefetch
+                : mediacache::PrefetchStrategy::Progressive;
+
+            auto session = cache_.createStreamingSession(key, url, config);
+
+            std::lock_guard<std::mutex> lock(sessionMutex_);
+            int id = nextSessionId_++;
+            sessions_[id] = std::move(session);
+            return jsi::Value(id);
+        });
+}
+
+// destroyStreamingSession(sessionId) -> void
+jsi::Value MediaCacheHostObject::makeDestroyStreamingSessionFunction(jsi::Runtime& rt) {
+    return jsi::Function::createFromHostFunction(
+        rt, jsi::PropNameID::forAscii(rt, "destroyStreamingSession"), 1,
+        [this](jsi::Runtime&, const jsi::Value&,
+               const jsi::Value* args, size_t) -> jsi::Value {
+            int id = static_cast<int>(args[0].asNumber());
+            std::lock_guard<std::mutex> lock(sessionMutex_);
+            sessions_.erase(id);
+            return jsi::Value::undefined();
+        });
+}
+
+// getBufferedRanges(key) -> Array<{start, end}>
+jsi::Value MediaCacheHostObject::makeGetBufferedRangesFunction(jsi::Runtime& rt) {
+    return jsi::Function::createFromHostFunction(
+        rt, jsi::PropNameID::forAscii(rt, "getBufferedRanges"), 1,
+        [this](jsi::Runtime& rt, const jsi::Value&,
+               const jsi::Value* args, size_t) -> jsi::Value {
+            auto key = args[0].asString(rt).utf8(rt);
+            auto ranges = cache_.getBufferedRanges(key);
+
+            jsi::Array arr(rt, ranges.size());
+            for (size_t i = 0; i < ranges.size(); i++) {
+                jsi::Object obj(rt);
+                obj.setProperty(rt, "start", jsi::Value(static_cast<double>(ranges[i].start)));
+                obj.setProperty(rt, "end", jsi::Value(static_cast<double>(ranges[i].end)));
+                arr.setValueAtIndex(rt, i, std::move(obj));
+            }
+            return arr;
+        });
+}
+
+// getTotalSize(key) -> number
+jsi::Value MediaCacheHostObject::makeGetTotalSizeFunction(jsi::Runtime& rt) {
+    return jsi::Function::createFromHostFunction(
+        rt, jsi::PropNameID::forAscii(rt, "getTotalSize"), 1,
+        [this](jsi::Runtime& rt, const jsi::Value&,
+               const jsi::Value* args, size_t) -> jsi::Value {
+            auto key = args[0].asString(rt).utf8(rt);
+            auto entry = cache_.getMetadata(key);
+            if (!entry.has_value()) return jsi::Value(-1);
+            return jsi::Value(static_cast<double>(entry->totalSize));
+        });
+}
+
+// requestRange(sessionId, start, end) -> void
+jsi::Value MediaCacheHostObject::makeRequestRangeFunction(jsi::Runtime& rt) {
+    return jsi::Function::createFromHostFunction(
+        rt, jsi::PropNameID::forAscii(rt, "requestRange"), 3,
+        [this](jsi::Runtime&, const jsi::Value&,
+               const jsi::Value* args, size_t) -> jsi::Value {
+            int id = static_cast<int>(args[0].asNumber());
+            int64_t start = static_cast<int64_t>(args[1].asNumber());
+            int64_t end = static_cast<int64_t>(args[2].asNumber());
+
+            std::lock_guard<std::mutex> lock(sessionMutex_);
+            auto it = sessions_.find(id);
+            if (it != sessions_.end()) {
+                it->second->requestRange(start, end);
+            }
+            return jsi::Value::undefined();
+        });
+}
+
+// sessionPlayerIdle(sessionId) -> void
+jsi::Value MediaCacheHostObject::makeSessionPlayerIdleFunction(jsi::Runtime& rt) {
+    return jsi::Function::createFromHostFunction(
+        rt, jsi::PropNameID::forAscii(rt, "sessionPlayerIdle"), 1,
+        [this](jsi::Runtime&, const jsi::Value&,
+               const jsi::Value* args, size_t) -> jsi::Value {
+            int id = static_cast<int>(args[0].asNumber());
+            std::lock_guard<std::mutex> lock(sessionMutex_);
+            auto it = sessions_.find(id);
+            if (it != sessions_.end()) {
+                it->second->playerIdle();
             }
             return jsi::Value::undefined();
         });

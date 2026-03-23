@@ -106,6 +106,13 @@ export interface VideoSource {
   headers?: Record<string, string>;
 }
 
+export type PrefetchStrategy = 'progressive' | 'full';
+
+export interface StreamingSessionInfo {
+  sessionId: number;
+  key: string;
+}
+
 export interface NativeMediaCache {
   get(url: string, strategy: number, ttl: number): CacheResult | Promise<CacheResult>;
   has(key: string): boolean;
@@ -122,4 +129,12 @@ export interface NativeMediaCache {
   createVideoSource(key: string, url: string): VideoSource;
   on(eventType: number, callback: (event: CacheEvent) => void): number;
   removeListener(id: number): void;
+
+  // Streaming session API
+  createStreamingSession(key: string, url: string, prefetchStrategy: number): number;
+  destroyStreamingSession(sessionId: number): void;
+  getBufferedRanges(key: string): ByteRange[];
+  getTotalSize(key: string): number;
+  requestRange(sessionId: number, start: number, end: number): void;
+  sessionPlayerIdle(sessionId: number): void;
 }

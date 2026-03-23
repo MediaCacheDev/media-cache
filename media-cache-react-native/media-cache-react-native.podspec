@@ -12,8 +12,13 @@ Pod::Spec.new do |s|
   s.dependency "React-Core"
   s.dependency "MediaCacheKit"
 
+  s.dependency "React-callinvoker"
+
   s.pod_target_xcconfig = {
     "CLANG_CXX_LANGUAGE_STANDARD" => "c++17",
-    "HEADER_SEARCH_PATHS" => "$(PODS_ROOT)/../../libmediacache/include"
+    "HEADER_SEARCH_PATHS" => [
+      "$(PODS_ROOT)/../../libmediacache/include",
+      "$(PODS_ROOT)/Headers/Private/React-jsi",
+    ].join(" ")
   }
 end

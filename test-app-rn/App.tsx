@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { View, Text, StyleSheet } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { MediaCache } from 'media-cache-react-native';
@@ -11,6 +12,8 @@ import { VideoStreamingScreen } from './src/screens/VideoStreamingScreen';
 const Tab = createBottomTabNavigator();
 const CacheContext = React.createContext<MediaCache | null>(null);
 export const useCache = () => React.useContext(CacheContext)!;
+
+const activeBridge = (global as any).__MediaCacheProxy ? 'JSI' : 'NativeModule';
 
 const DemoConfig = {
   VIDEO_URL:
@@ -31,6 +34,11 @@ export default function App() {
             headerShown: true,
             headerStyle: { backgroundColor: '#0f3460' },
             headerTintColor: '#fff',
+            headerRight: () => (
+              <View style={bridgeStyles.badge}>
+                <Text style={bridgeStyles.text}>{activeBridge}</Text>
+              </View>
+            ),
             tabBarStyle: { backgroundColor: '#16213e', borderTopColor: '#0f3460' },
             tabBarActiveTintColor: '#e94560',
             tabBarInactiveTintColor: '#888',
@@ -65,3 +73,14 @@ export default function App() {
     </CacheContext.Provider>
   );
 }
+
+const bridgeStyles = StyleSheet.create({
+  badge: {
+    backgroundColor: activeBridge === 'JSI' ? '#4caf50' : '#ff9800',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+    marginRight: 12,
+  },
+  text: { color: '#fff', fontSize: 11, fontWeight: '700' },
+});

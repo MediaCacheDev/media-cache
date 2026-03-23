@@ -1,11 +1,15 @@
 #include <jni.h>
 #include <mediacache/media_cache.h>
 #include <mediacache/streaming_session.h>
+#include <mediacache/event_emitter.h>
 #include "platform_http_okhttp.h"
 #include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
 #include <memory>
+#include <mutex>
+#include <functional>
+#include <unordered_map>
 #include <chrono>
 #include <android/log.h>
 
@@ -396,6 +400,84 @@ Java_com_mediacache_NativeBridge_syncCache(JNIEnv* env, jobject, jlong ptr, jboo
     obj["repairedEntries"] = result.repairedEntries;
     std::string str = obj.dump();
     return env->NewStringUTF(str.c_str());
+}
+
+// --- Events ---
+
+static JavaVM* g_jvm = nullptr;
+static std::mutex g_listenerMutex;
+static int g_nextListenerId = 1;
+static std::unordered_map<int, std::function<void()>> g_unsubscribers;
+
+JNIEXPORT jint JNICALL
+Java_com_mediacache_NativeBridge_onEvent(JNIEnv* env, jobject, jlong ptr,
+                                         jint eventType, jobject callback) {
+    if (!g_jvm) env->GetJavaVM(&g_jvm);
+
+    auto* cache = toCache(ptr);
+    jobject globalCallback = env->NewGlobalRef(callback);
+    jclass cls = env->GetObjectClass(callback);
+    jmethodID method = env->GetMethodID(cls, "onEvent", "(ILjava/lang/String;JD)V");
+    env->DeleteLocalRef(cls);
+
+    int listenerId;
+    {
+        std::lock_guard<std::mutex> lock(g_listenerMutex);
+        listenerId = g_nextListenerId++;
+    }
+
+    auto unsub = cache->on(static_cast<mediacache::EventType>(eventType),
+        [globalCallback, method](const mediacache::CacheEvent& event) {
+            JNIEnv* env = nullptr;
+            bool attached = false;
+            int status = g_jvm->GetEnv((void**)&env, JNI_VERSION_1_6);
+            if (status == JNI_EDETACHED) {
+                g_jvm->AttachCurrentThread(&env, nullptr);
+                attached = true;
+            }
+            if (!env) return;
+
+            jstring key = env->NewStringUTF(event.key.c_str());
+            env->CallVoidMethod(globalCallback, method,
+                static_cast<jint>(event.type), key,
+                static_cast<jlong>(event.sizeBytes), event.percent);
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            env->DeleteLocalRef(key);
+
+            if (attached) g_jvm->DetachCurrentThread();
+        });
+
+    {
+        std::lock_guard<std::mutex> lock(g_listenerMutex);
+        g_unsubscribers[listenerId] = [unsub = std::move(unsub), globalCallback]() {
+            unsub();
+            JNIEnv* env = nullptr;
+            if (g_jvm) {
+                bool attached = false;
+                int status = g_jvm->GetEnv((void**)&env, JNI_VERSION_1_6);
+                if (status == JNI_EDETACHED) {
+                    g_jvm->AttachCurrentThread(&env, nullptr);
+                    attached = true;
+                }
+                if (env) {
+                    env->DeleteGlobalRef(globalCallback);
+                    if (attached) g_jvm->DetachCurrentThread();
+                }
+            }
+        };
+    }
+
+    return listenerId;
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_removeEvent(JNIEnv*, jobject, jlong, jint listenerId) {
+    std::lock_guard<std::mutex> lock(g_listenerMutex);
+    auto it = g_unsubscribers.find(listenerId);
+    if (it != g_unsubscribers.end()) {
+        it->second();
+        g_unsubscribers.erase(it);
+    }
 }
 
 }  // extern "C"

@@ -1,6 +1,7 @@
 #pragma once
 #include <jsi/jsi.h>
 #include <mediacache/media_cache.h>
+#include <mediacache/streaming_session.h>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -38,6 +39,18 @@ private:
     facebook::jsi::Value makeCreateVideoSourceFunction(facebook::jsi::Runtime& rt);
     facebook::jsi::Value makeOnFunction(facebook::jsi::Runtime& rt);
     facebook::jsi::Value makeRemoveListenerFunction(facebook::jsi::Runtime& rt);
+
+    // Streaming session methods
+    facebook::jsi::Value makeCreateStreamingSessionFunction(facebook::jsi::Runtime& rt);
+    facebook::jsi::Value makeDestroyStreamingSessionFunction(facebook::jsi::Runtime& rt);
+    facebook::jsi::Value makeGetBufferedRangesFunction(facebook::jsi::Runtime& rt);
+    facebook::jsi::Value makeGetTotalSizeFunction(facebook::jsi::Runtime& rt);
+    facebook::jsi::Value makeRequestRangeFunction(facebook::jsi::Runtime& rt);
+    facebook::jsi::Value makeSessionPlayerIdleFunction(facebook::jsi::Runtime& rt);
+
+    std::mutex sessionMutex_;
+    int nextSessionId_ = 1;
+    std::unordered_map<int, std::shared_ptr<mediacache::StreamingSession>> sessions_;
 };
 
 void installMediaCache(facebook::jsi::Runtime& rt, const std::string& basePath,

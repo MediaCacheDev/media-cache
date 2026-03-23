@@ -6,85 +6,122 @@ import {
   TouchableOpacity,
   ScrollView,
 } from 'react-native';
-import Video from 'react-native-video';
-import type { OnProgressData, OnLoadData } from 'react-native-video';
+import { CachedVideo } from 'media-cache-react-native';
+import type { CachedVideoSource, PrefetchStrategy, ByteRange } from 'media-cache-react-native';
 import { useCache, DemoConfig } from '../../App';
-import type { CacheStats, CacheEntry, VideoSource } from 'media-cache-react-native';
 
 export function VideoStreamingScreen() {
   const cache = useCache();
-  const videoRef = useRef<any>(null);
 
-  const [videoSource, setVideoSource] = useState<VideoSource | null>(null);
+  const [strategy, setStrategy] = useState<PrefetchStrategy>('progressive');
+  const [paused, setPaused] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [paused, setPaused] = useState(false);
-  const [stats, setStats] = useState<CacheStats>(cache.stats());
-  const [entries, setEntries] = useState<CacheEntry[]>(cache.listAll());
+  const [totalSize, setTotalSize] = useState(-1);
+  const [bufferedRanges, setBufferedRanges] = useState<ByteRange[]>([]);
+  const [isPlaying, setIsPlaying] = useState(false);
 
-  useEffect(() => {
-    const source = cache.createVideoSource('demo-video', DemoConfig.VIDEO_URL);
-    setVideoSource(source);
-  }, [cache]);
+  const videoKey = 'demo-video';
+
+  const source: CachedVideoSource = {
+    key: videoKey,
+    url: DemoConfig.VIDEO_URL,
+    prefetchStrategy: strategy,
+  };
 
   useEffect(() => {
     const interval = setInterval(() => {
-      setStats(cache.stats());
-      setEntries(cache.listAll());
+      try {
+        setTotalSize(cache.getTotalSize(videoKey));
+        setBufferedRanges(cache.getBufferedRanges(videoKey));
+      } catch {}
     }, 500);
     return () => clearInterval(interval);
   }, [cache]);
 
-  const onProgress = useCallback((data: OnProgressData) => {
-    setCurrentTime(data.currentTime);
-  }, []);
-
-  const onLoad = useCallback((data: OnLoadData) => {
+  const onLoad = useCallback((data: { duration: number }) => {
     setDuration(data.duration);
   }, []);
 
-  const seekTo = useCallback(
-    (fraction: number) => {
-      if (duration > 0) {
-        videoRef.current?.seek(duration * fraction);
-      }
+  const onProgress = useCallback(
+    (data: { currentTime: number; playableDuration: number }) => {
+      setCurrentTime(data.currentTime);
     },
-    [duration],
+    [],
   );
 
-  const videoEntry = entries.find(
-    e => e.key === 'demo-video' || e.url?.includes('BigBuckBunny'),
+  const onPlaybackStateChanged = useCallback(
+    (data: { isPlaying: boolean }) => {
+      setIsPlaying(data.isPlaying);
+    },
+    [],
+  );
+
+  const cachedBytes = bufferedRanges.reduce(
+    (acc, r) => acc + (r.end - r.start),
+    0,
   );
   const cachedPercent =
-    videoEntry && videoEntry.totalSize > 0
-      ? (videoEntry.cachedBytes / videoEntry.totalSize) * 100
-      : 0;
-  const cachedDisplay = cachedPercent.toFixed(1);
+    totalSize > 0 ? (cachedBytes / totalSize) * 100 : 0;
 
   return (
     <ScrollView style={styles.container}>
       <Text style={styles.title}>Video Streaming</Text>
-      <Text style={styles.subtitle}>react-native-video + MediaCache</Text>
+      <Text style={styles.subtitle}>
+        CachedVideo + libmediacache ({strategy})
+      </Text>
 
-      {videoSource && (
-        <Video
-          ref={videoRef}
-          source={videoSource}
-          style={styles.video}
-          controls
-          paused={paused}
-          onProgress={onProgress}
-          onLoad={onLoad}
-          resizeMode="contain"
-        />
-      )}
+      <CachedVideo
+        source={source}
+        paused={paused}
+        controls
+        resizeMode="contain"
+        style={styles.video}
+        onLoad={onLoad}
+        onProgress={onProgress}
+        onPlaybackStateChanged={onPlaybackStateChanged}
+      />
+
+      <View style={styles.strategyRow}>
+        <Text style={styles.label}>Strategy</Text>
+        <View style={styles.strategyButtons}>
+          {(['progressive', 'full'] as PrefetchStrategy[]).map(s => (
+            <TouchableOpacity
+              key={s}
+              style={[
+                styles.strategyBtn,
+                strategy === s && styles.strategyBtnActive,
+              ]}
+              onPress={() => setStrategy(s)}>
+              <Text
+                style={[
+                  styles.strategyText,
+                  strategy === s && styles.strategyTextActive,
+                ]}>
+                {s}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
 
       <View style={styles.bufferBarContainer}>
         <Text style={styles.label}>Cache Buffer</Text>
         <View style={styles.bufferBarBg}>
-          <View
-            style={[styles.bufferBarFill, { width: `${cachedDisplay}%` }]}
-          />
+          {totalSize > 0 &&
+            bufferedRanges.map((r, i) => {
+              const left = (r.start / totalSize) * 100;
+              const width = ((r.end - r.start) / totalSize) * 100;
+              return (
+                <View
+                  key={i}
+                  style={[
+                    styles.bufferBarFill,
+                    { left: `${left}%`, width: `${Math.min(width, 100 - left)}%` },
+                  ]}
+                />
+              );
+            })}
           {duration > 0 && (
             <View
               style={[
@@ -96,7 +133,9 @@ export function VideoStreamingScreen() {
         </View>
         <View style={styles.bufferLabels}>
           <Text style={styles.bufferLabelText}>{formatTime(currentTime)}</Text>
-          <Text style={styles.bufferLabelText}>{cachedDisplay}% cached</Text>
+          <Text style={styles.bufferLabelText}>
+            {cachedPercent.toFixed(1)}% cached
+          </Text>
           <Text style={styles.bufferLabelText}>{formatTime(duration)}</Text>
         </View>
       </View>
@@ -107,44 +146,31 @@ export function VideoStreamingScreen() {
           label="Position"
           value={`${formatTime(currentTime)} / ${formatTime(duration)}`}
         />
-        <InfoRow label="Cached" value={`${cachedDisplay}%`} />
-        <InfoRow label="Status" value={paused ? 'Paused' : 'Playing'} />
-        {videoEntry && (
-          <InfoRow
-            label="Downloaded"
-            value={`${formatBytes(videoEntry.cachedBytes)} / ${formatBytes(videoEntry.totalSize)}`}
-          />
-        )}
-      </View>
-
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Cache</Text>
-        <InfoRow label="Total Size" value={formatBytes(stats.totalSize)} />
-        <InfoRow label="Entries" value={String(stats.entryCount)} />
-        <InfoRow label="Active Downloads" value={String(stats.activeDownloads)} />
-        <InfoRow label="Queued" value={String(stats.queuedDownloads)} />
+        <InfoRow label="Status" value={isPlaying ? 'Playing' : 'Paused'} />
+        <InfoRow
+          label="Downloaded"
+          value={`${formatBytes(cachedBytes)} / ${
+            totalSize > 0 ? formatBytes(totalSize) : '?'
+          }`}
+        />
+        <InfoRow
+          label="Strategy"
+          value={strategy === 'progressive' ? 'Progressive (~30s window)' : 'Full Prefetch'}
+        />
       </View>
 
       <View style={styles.controls}>
         <TouchableOpacity
-          style={[styles.btn, paused ? styles.btnSuccess : styles.btnSecondary]}
+          style={[
+            styles.btn,
+            paused ? styles.btnSuccess : styles.btnSecondary,
+          ]}
           onPress={() => setPaused(p => !p)}>
           <Text style={styles.btnText}>{paused ? 'Play' : 'Pause'}</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.btn} onPress={() => seekTo(0)}>
-          <Text style={styles.btnText}>Restart</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.btn} onPress={() => seekTo(0.5)}>
-          <Text style={styles.btnText}>50%</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.btn} onPress={() => seekTo(0.75)}>
-          <Text style={styles.btnText}>75%</Text>
-        </TouchableOpacity>
       </View>
 
-      <TouchableOpacity
-        style={[styles.clearBtn]}
-        onPress={() => cache.clear()}>
+      <TouchableOpacity style={styles.clearBtn} onPress={() => cache.clear()}>
         <Text style={styles.clearBtnText}>Clear Cache</Text>
       </TouchableOpacity>
 
@@ -192,11 +218,32 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 220,
     borderRadius: 12,
-    backgroundColor: '#000',
+    marginBottom: 12,
+    overflow: 'hidden',
+  },
+  strategyRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
     marginBottom: 12,
   },
-  bufferBarContainer: { marginBottom: 12 },
   label: { fontSize: 12, color: '#aaa', marginBottom: 4 },
+  strategyButtons: { flexDirection: 'row', gap: 6 },
+  strategyBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#16213e',
+    borderWidth: 1,
+    borderColor: '#333',
+  },
+  strategyBtnActive: {
+    backgroundColor: '#0f3460',
+    borderColor: '#e94560',
+  },
+  strategyText: { fontSize: 12, color: '#888' },
+  strategyTextActive: { color: '#fff', fontWeight: '700' },
+  bufferBarContainer: { marginBottom: 12 },
   bufferBarBg: {
     height: 20,
     backgroundColor: '#333',
@@ -207,7 +254,6 @@ const styles = StyleSheet.create({
   bufferBarFill: {
     position: 'absolute',
     top: 0,
-    left: 0,
     bottom: 0,
     backgroundColor: 'rgba(76,175,80,0.6)',
     borderRadius: 4,

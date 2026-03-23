@@ -13,6 +13,10 @@ typedef void* mc_session_t;
 
 // Lifecycle
 mc_cache_t mc_create(const char* base_path, int64_t max_size_bytes);
+mc_cache_t mc_create_with_urlsession(const char* base_path, int64_t max_size_bytes);
+// Returns a heap-allocated shared_ptr<PlatformHttp>* wrapping URLSession.
+// Caller must cast to std::shared_ptr<mediacache::PlatformHttp>* and delete after use.
+void* mc_create_urlsession_http(void);
 void mc_destroy(mc_cache_t cache);
 
 // Get / Has

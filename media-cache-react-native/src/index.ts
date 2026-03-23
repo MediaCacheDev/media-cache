@@ -1,4 +1,4 @@
-import { NativeModules } from 'react-native';
+import { NativeModules, NativeEventEmitter, Platform } from 'react-native';
 import type {
   CacheResult,
   CacheStats,
@@ -12,10 +12,15 @@ import type {
   MediaCacheConfig,
   VideoSource,
   NativeMediaCache,
+  PrefetchStrategy,
+  ByteRange,
+  StreamingSessionInfo,
 } from './types';
 
 export * from './types';
 export { NativeBackend, createNativeBackend } from './native-backend';
+export { CachedVideo } from './CachedVideo';
+export type { CachedVideoProps, CachedVideoSource } from './CachedVideo';
 
 const STRATEGY_MAP: Record<CacheStrategy, number> = {
   'cache-first': 0,
@@ -117,9 +122,62 @@ export class MediaCache {
     return this.native.createVideoSource(key, url);
   }
 
+  createStreamingSession(
+    key: string,
+    url: string,
+    prefetchStrategy: PrefetchStrategy = 'progressive',
+  ): StreamingSessionInfo {
+    const strategyNum = prefetchStrategy === 'full' ? 1 : 0;
+    const sessionId = this.native.createStreamingSession(key, url, strategyNum);
+    return { sessionId, key };
+  }
+
+  destroyStreamingSession(sessionId: number): void {
+    this.native.destroyStreamingSession(sessionId);
+  }
+
+  getBufferedRanges(key: string): ByteRange[] {
+    return this.native.getBufferedRanges(key);
+  }
+
+  getTotalSize(key: string): number {
+    return this.native.getTotalSize(key);
+  }
+
+  requestRange(sessionId: number, start: number, end: number): void {
+    this.native.requestRange(sessionId, start, end);
+  }
+
+  sessionPlayerIdle(sessionId: number): void {
+    this.native.sessionPlayerIdle(sessionId);
+  }
+
   on(eventType: EventType, callback: (event: CacheEvent) => void): () => void {
     const typeNum = EVENT_TYPE_MAP[eventType];
-    const id = this.native.on(typeNum, callback);
-    return () => this.native.removeListener(id);
+    const isJSI = !!(global as any).__MediaCacheProxy;
+
+    if (isJSI) {
+      const id = this.native.on(typeNum, callback);
+      return () => this.native.removeListener(id);
+    }
+
+    // NativeModule path: register native listener, receive via DeviceEventEmitter
+    const id = this.native.on(typeNum, () => {});
+    const nativeModule = NativeModules.MediaCacheNative;
+    const emitter = new NativeEventEmitter(nativeModule);
+    const sub = emitter.addListener('MediaCacheEvent', (data: any) => {
+      if (data.type === typeNum) {
+        callback({
+          type: eventType,
+          key: data.key,
+          sizeBytes: data.sizeBytes,
+          percent: data.percent,
+        });
+      }
+    });
+    return () => {
+      this.native.removeListener(id);
+      sub.remove();
+    };
   }
 }

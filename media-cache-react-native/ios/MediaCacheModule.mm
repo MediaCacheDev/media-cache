@@ -45,13 +45,16 @@ static NSDictionary* entryToDict(mc_entry_t e) {
     };
 }
 
-@interface MediaCacheModule : NSObject <RCTBridgeModule>
+@interface MediaCacheModule : RCTEventEmitter <RCTBridgeModule>
 @end
 
 @implementation MediaCacheModule {
     mc_cache_t _cache;
     NSMutableDictionary<NSNumber*, NSNumber*> *_listeners;
+    NSMutableDictionary<NSNumber*, NSValue*> *_sessions;
     int _nextListenerId;
+    int _nextSessionId;
+    BOOL _hasListeners;
 }
 
 RCT_EXPORT_MODULE(MediaCacheNative)
@@ -65,9 +68,24 @@ RCT_EXPORT_MODULE(MediaCacheNative)
     if (self) {
         _cache = NULL;
         _listeners = [NSMutableDictionary new];
+        _sessions = [NSMutableDictionary new];
         _nextListenerId = 1;
+        _nextSessionId = 1;
+        _hasListeners = NO;
     }
     return self;
+}
+
+- (NSArray<NSString *> *)supportedEvents {
+    return @[@"MediaCacheEvent"];
+}
+
+- (void)startObserving {
+    _hasListeners = YES;
+}
+
+- (void)stopObserving {
+    _hasListeners = NO;
 }
 
 - (mc_cache_t)getCache {
@@ -81,12 +99,18 @@ RCT_EXPORT_MODULE(MediaCacheNative)
                                                    attributes:nil
                                                         error:nil];
 
-        _cache = mc_create(basePath.UTF8String, 500 * 1024 * 1024);
+        _cache = mc_create_with_urlsession(basePath.UTF8String, 500 * 1024 * 1024);
     }
     return _cache;
 }
 
 - (void)dealloc {
+    for (NSValue *val in _sessions.allValues) {
+        mc_session_t session = (mc_session_t)[val pointerValue];
+        mc_destroy_session(session);
+    }
+    [_sessions removeAllObjects];
+
     if (_cache) {
         for (NSNumber *lid in _listeners.allValues) {
             mc_remove_event(_cache, lid.intValue);
@@ -192,17 +216,24 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(createVideoSource:(NSString *)key url:(NS
     return [result copy];
 }
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(on:(int)eventType callback:(RCTResponseSenderBlock)callback) {
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(on:(int)eventType) {
     int listenerId = _nextListenerId++;
 
+    __weak typeof(self) weakSelf = self;
     int nativeId = mc_on_event([self getCache], eventType,
         [](int rawType, const char* keyPtr, int64_t sizeBytes, double percent, void* userData) {
-            // Events from the C core arrive on native threads; for the classic bridge
-            // module the callback is a no-op since RCTResponseSenderBlock can only be
-            // called once. Event delivery for old architecture uses NativeEventEmitter
-            // on the JS side if needed.
+            MediaCacheModule *strongSelf = (__bridge MediaCacheModule *)userData;
+            if (!strongSelf || !strongSelf->_hasListeners) return;
+            NSString *key = keyPtr ? [NSString stringWithUTF8String:keyPtr] : @"";
+            NSDictionary *body = @{
+                @"type": @(rawType),
+                @"key": key,
+                @"sizeBytes": @((double)sizeBytes),
+                @"percent": @(percent),
+            };
+            [strongSelf sendEventWithName:@"MediaCacheEvent" body:body];
         },
-        NULL);
+        (__bridge void *)weakSelf);
 
     _listeners[@(listenerId)] = @(nativeId);
     return @(listenerId);
@@ -213,6 +244,74 @@ RCT_EXPORT_METHOD(removeListener:(int)listenerId) {
     if (nativeId) {
         mc_remove_event([self getCache], nativeId.intValue);
         [_listeners removeObjectForKey:@(listenerId)];
+    }
+}
+
+// Streaming session API
+
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(createStreamingSession:(NSString *)key
+                                       url:(NSString *)url
+                                       prefetchStrategy:(int)prefetchStrategy) {
+    int sessionId = _nextSessionId++;
+    mc_session_t session = mc_create_session_ex([self getCache], key.UTF8String,
+                                                 url.UTF8String, prefetchStrategy);
+    _sessions[@(sessionId)] = [NSValue valueWithPointer:session];
+    return @(sessionId);
+}
+
+RCT_EXPORT_METHOD(destroyStreamingSession:(int)sessionId) {
+    NSValue *val = _sessions[@(sessionId)];
+    if (val) {
+        mc_session_t session = (mc_session_t)[val pointerValue];
+        mc_destroy_session(session);
+        [_sessions removeObjectForKey:@(sessionId)];
+    }
+}
+
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(getBufferedRanges:(NSString *)key) {
+    int64_t ranges[256];
+    int count = mc_get_buffered_ranges([self getCache], key.UTF8String, ranges, 128);
+    NSMutableArray *result = [NSMutableArray arrayWithCapacity:count];
+    for (int i = 0; i < count; i++) {
+        [result addObject:@{
+            @"start": @((double)ranges[i * 2]),
+            @"end": @((double)ranges[i * 2 + 1]),
+        }];
+    }
+    return [result copy];
+}
+
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(getTotalSize:(NSString *)key) {
+    mc_cache_t cache = [self getCache];
+    mc_entry_t entries[1];
+    int count = mc_list_all(cache, entries, 1);
+    // Search all entries for the matching key
+    int totalCount = mc_entry_count(cache);
+    if (totalCount <= 0) return @(-1);
+    std::vector<mc_entry_t> all(totalCount + 4);
+    int actual = mc_list_all(cache, all.data(), totalCount + 4);
+    std::string keyStr = key.UTF8String;
+    for (int i = 0; i < actual; i++) {
+        if (all[i].key && keyStr == all[i].key) {
+            return @((double)all[i].total_size);
+        }
+    }
+    return @(-1);
+}
+
+RCT_EXPORT_METHOD(requestRange:(int)sessionId start:(double)start end:(double)end) {
+    NSValue *val = _sessions[@(sessionId)];
+    if (val) {
+        mc_session_t session = (mc_session_t)[val pointerValue];
+        mc_request_range(session, (int64_t)start, (int64_t)end);
+    }
+}
+
+RCT_EXPORT_METHOD(sessionPlayerIdle:(int)sessionId) {
+    NSValue *val = _sessions[@(sessionId)];
+    if (val) {
+        mc_session_t session = (mc_session_t)[val pointerValue];
+        mc_session_player_idle(session);
     }
 }
 

@@ -202,6 +202,12 @@ public:
 } // anonymous namespace
 
 extern "C"
+void* mc_create_urlsession_http() {
+    return new std::shared_ptr<mediacache::PlatformHttp>(
+        std::make_shared<URLSessionPlatformHttp>());
+}
+
+extern "C"
 mc_cache_t mc_create_with_urlsession(const char* base_path, int64_t max_size_bytes) {
     mediacache::MediaCacheConfig config;
     config.basePath = base_path;

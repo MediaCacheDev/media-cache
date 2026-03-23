@@ -10,10 +10,23 @@ apply plugin: 'kotlin-android'
 android {
     namespace "com.mediacache.reactnative"
     compileSdk safeExtGet('compileSdkVersion', 34)
+    ndkVersion safeExtGet('ndkVersion', '25.1.8937393')
 
     defaultConfig {
         minSdk safeExtGet('minSdkVersion', 24)
         targetSdk safeExtGet('targetSdkVersion', 34)
+        externalNativeBuild {
+            cmake {
+                cppFlags "-std=c++17 -fexceptions"
+                arguments "-DANDROID_STL=c++_shared"
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path "CMakeLists.txt"
+        }
     }
 
     sourceSets {
@@ -35,4 +48,6 @@ android {
 dependencies {
     implementation "com.facebook.react:react-android:+"
     implementation project(path: ':mediacache-android')
+    implementation "androidx.media3:media3-exoplayer:1.2.1"
+    implementation "androidx.media3:media3-ui:1.2.1"
 }

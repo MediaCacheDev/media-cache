@@ -1,0 +1,56 @@
+package com.mediacache.reactnative.video
+
+import androidx.media3.common.util.UnstableApi
+import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.common.MapBuilder
+import com.facebook.react.uimanager.SimpleViewManager
+import com.facebook.react.uimanager.ThemedReactContext
+import com.facebook.react.uimanager.annotations.ReactProp
+
+@UnstableApi
+class CachedVideoViewManager : SimpleViewManager<CachedVideoView>() {
+
+    override fun getName() = "CachedVideoView"
+
+    override fun createViewInstance(reactContext: ThemedReactContext): CachedVideoView {
+        return CachedVideoView(reactContext)
+    }
+
+    @ReactProp(name = "source")
+    fun setSource(view: CachedVideoView, source: ReadableMap?) {
+        source ?: return
+        val key = source.getString("key") ?: return
+        val url = source.getString("url") ?: return
+        val strategy = source.getString("prefetchStrategy") ?: "progressive"
+        view.setSource(key, url, strategy)
+    }
+
+    @ReactProp(name = "paused")
+    fun setPaused(view: CachedVideoView, paused: Boolean) {
+        view.setPaused(paused)
+    }
+
+    @ReactProp(name = "controls")
+    fun setControls(view: CachedVideoView, controls: Boolean) {
+        view.setControls(controls)
+    }
+
+    @ReactProp(name = "resizeMode")
+    fun setResizeMode(view: CachedVideoView, mode: String?) {
+        view.setResizeMode(mode ?: "contain")
+    }
+
+    override fun getExportedCustomDirectEventTypeConstants(): Map<String, Any>? {
+        return MapBuilder.builder<String, Any>()
+            .put("onLoad", MapBuilder.of("registrationName", "onLoad"))
+            .put("onProgress", MapBuilder.of("registrationName", "onProgress"))
+            .put("onEnd", MapBuilder.of("registrationName", "onEnd"))
+            .put("onPlaybackStateChanged", MapBuilder.of("registrationName", "onPlaybackStateChanged"))
+            .build()
+    }
+
+    override fun onDropViewInstance(view: CachedVideoView) {
+        view.tearDown()
+        super.onDropViewInstance(view)
+    }
+}

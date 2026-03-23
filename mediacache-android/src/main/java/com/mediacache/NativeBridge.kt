@@ -1,5 +1,9 @@
 package com.mediacache
 
+interface EventCallback {
+    fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double)
+}
+
 object NativeBridge {
     init { System.loadLibrary("mediacache_jni") }
 
@@ -46,6 +50,10 @@ object NativeBridge {
     external fun invalidate(ptr: Long, key: String)
     external fun invalidateByTag(ptr: Long, tag: String): Int
     external fun syncCache(ptr: Long, removeOrphans: Boolean): String
+
+    // Events
+    external fun onEvent(ptr: Long, eventType: Int, callback: EventCallback): Int
+    external fun removeEvent(ptr: Long, listenerId: Int)
 
     // OkHttp platform HTTP
     external fun createOkHttpPlatformHttp(httpExecutor: Any): Long
