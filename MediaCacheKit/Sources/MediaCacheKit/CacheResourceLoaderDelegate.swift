@@ -11,7 +11,7 @@ public enum VideoPrefetchStrategy: Sendable, Hashable {
     case progressive
     /// Download the entire file from byte 0 while also serving AVPlayer's
     /// requests (ensures the full file is cached for offline playback).
-    case fullPrefetch
+    case full
 }
 
 /// `AVAssetResourceLoaderDelegate` that serves byte-range requests through the
@@ -31,7 +31,7 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
 
     private let resolveOnce = DispatchQueue(label: "com.mediacache.resolve")
     private var contentLengthResolved = false
-    private var fullPrefetchStarted = false
+    private var fullDownloadStarted = false
 
     public init(cache: MediaCache, key: String, originalURL: URL,
                 contentLength: Int64 = -1,
@@ -43,11 +43,11 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
         self.contentLength = contentLength
         self.contentType = contentType
         self.prefetchStrategy = prefetchStrategy
-        let cStrategy: Int32 = (prefetchStrategy == .fullPrefetch) ? MC_PREFETCH_FULL : MC_PREFETCH_PROGRESSIVE
-        self.session = mc_create_session_ex(cache.nativePointer, key, originalURL.absoluteString, cStrategy)
+        let cStrategy: Int32 = (prefetchStrategy == .full) ? MC_PREFETCH_FULL : MC_PREFETCH_PROGRESSIVE
+        self.session = mc_create_session(cache.nativePointer, key, originalURL.absoluteString, cStrategy)
         super.init()
         os_log(.info, log: log, "init strategy=%{public}@ contentLength=%lld key=%{public}@",
-               prefetchStrategy == .fullPrefetch ? "fullPrefetch" : "progressive",
+               prefetchStrategy == .full ? "full" : "progressive",
                contentLength, key)
     }
 
@@ -84,7 +84,7 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
 
     private func handleLoadingRequest(_ loadingRequest: AVAssetResourceLoadingRequest) {
         resolveContentLengthIfNeeded()
-        startFullPrefetchIfNeeded()
+        startFullDownloadIfNeeded()
 
         if let info = loadingRequest.contentInformationRequest {
             info.isByteRangeAccessSupported = true
@@ -156,14 +156,14 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
         loadingRequest.finishLoading()
     }
 
-    /// If full-prefetch is enabled and we know the content length, request
+    /// If full download is enabled and we know the content length, request
     /// the entire file once so the download manager fetches it in the background.
-    private func startFullPrefetchIfNeeded() {
-        guard prefetchStrategy == .fullPrefetch,
+    private func startFullDownloadIfNeeded() {
+        guard prefetchStrategy == .full,
               contentLength > 0,
-              !fullPrefetchStarted else { return }
-        fullPrefetchStarted = true
-        os_log(.info, log: log, "full prefetch started: range [0, %lld) key=%{public}@",
+              !fullDownloadStarted else { return }
+        fullDownloadStarted = true
+        os_log(.info, log: log, "full download started: range [0, %lld) key=%{public}@",
                contentLength, key)
         mc_request_range(session, 0, contentLength)
     }

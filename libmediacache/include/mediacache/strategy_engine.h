@@ -18,6 +18,13 @@ enum class CacheStrategy {
     NetworkOnly
 };
 
+struct SignedUrlResult {
+    std::string url;
+    int64_t expiresAt = 0;  // epoch ms, 0 = unknown
+};
+
+using SignedUrlResolver = std::function<SignedUrlResult(const std::string& key)>;
+
 struct GetOptions {
     CacheStrategy strategy = CacheStrategy::CacheFirst;
     int64_t ttl = 0;
@@ -27,6 +34,7 @@ struct GetOptions {
     std::unordered_map<std::string, std::string> headers;
     bool ignoreServerHeaders = false;
     std::string integrity;
+    SignedUrlResolver resolveSignedUrl;
 };
 
 struct GetResult {

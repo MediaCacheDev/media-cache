@@ -31,6 +31,12 @@ export interface GetOptions {
   tags?: string[];
   priority?: DownloadPriority;
   cacheKey?: string;
+  /** Skip server Cache-Control / Expires headers for this request. */
+  ignoreServerHeaders?: boolean;
+  /** Expected content hash (e.g. "sha256-...") for integrity verification. */
+  integrity?: string;
+  /** Additional HTTP headers to send with the request. */
+  headers?: Record<string, string>;
 }
 
 export interface CacheResult {
@@ -91,13 +97,28 @@ export interface CacheEvent {
   percent: number;
 }
 
+/** Where on the device the cache directory should live. */
+export type CacheLocation = 'cache' | 'files' | 'documents';
+
 export interface MediaCacheConfig {
+  /** Instance name — becomes a subdirectory under the resolved location. */
+  name: string;
+  /** Storage location on device. Default: 'cache'. */
+  location?: CacheLocation;
+  /** Full filesystem base path — overrides location+name if provided. */
   basePath?: string;
+  /** Maximum cache size in bytes (default: 500 MB). */
   maxSizeBytes?: number;
+  /** Default cache strategy (default: 'cache-first'). */
   defaultStrategy?: CacheStrategy;
+  /** Default TTL in milliseconds (0 = no expiry). */
   defaultTTL?: number;
+  /** Maximum concurrent downloads (default: 6). */
   maxConcurrentDownloads?: number;
-  requestConfig?: (url: string) => Promise<{ headers?: Record<string, string> }>;
+  /** Cleanup interval in milliseconds (default: 3600000 = 1 hour). */
+  cleanupIntervalMs?: number;
+  /** Enable debug logging. */
+  debug?: boolean;
 }
 
 export interface VideoSource {
@@ -113,28 +134,49 @@ export interface StreamingSessionInfo {
   key: string;
 }
 
-export interface NativeMediaCache {
-  get(url: string, strategy: number, ttl: number): CacheResult | Promise<CacheResult>;
-  has(key: string): boolean;
-  invalidate(key: string): void;
-  invalidateByTag(tag: string): number;
-  clear(): void;
-  stats(): CacheStats;
-  metrics(): CacheMetrics;
-  resetMetrics(): void;
-  listAll(): CacheEntry[];
-  sync(removeOrphans: boolean): SyncResult;
-  cancelDownload(key: string): void;
-  cancelAllDownloads(): void;
-  createVideoSource(key: string, url: string): VideoSource;
-  on(eventType: number, callback: (event: CacheEvent) => void): number;
-  removeListener(id: number): void;
+/** Serialized config passed to the native create() call. */
+export interface NativeCreateConfig {
+  name: string;
+  location: string;
+  basePath?: string;
+  maxSizeBytes: number;
+  defaultStrategy: number;
+  defaultTTL: number;
+  maxConcurrentDownloads: number;
+  cleanupIntervalMs: number;
+  debug: boolean;
+}
 
-  // Streaming session API
-  createStreamingSession(key: string, url: string, prefetchStrategy: number): number;
-  destroyStreamingSession(sessionId: number): void;
-  getBufferedRanges(key: string): ByteRange[];
-  getTotalSize(key: string): number;
-  requestRange(sessionId: number, start: number, end: number): void;
-  sessionPlayerIdle(sessionId: number): void;
+/**
+ * Low-level NativeModule bridge contract.
+ * All methods take an instanceId as the first argument to identify which
+ * cache instance to operate on. JSI HostObjects don't need this (the object
+ * IS the instance), but the NativeModule path does.
+ */
+export interface NativeMediaCache {
+  create(config: NativeCreateConfig): number;
+  destroy(instanceId: number): void;
+
+  get(instanceId: number, url: string, options: Record<string, unknown>): CacheResult | Promise<CacheResult>;
+  has(instanceId: number, key: string): boolean;
+  invalidate(instanceId: number, key: string): void;
+  invalidateByTag(instanceId: number, tag: string): number;
+  clear(instanceId: number): void;
+  stats(instanceId: number): CacheStats;
+  metrics(instanceId: number): CacheMetrics;
+  resetMetrics(instanceId: number): void;
+  listAll(instanceId: number): CacheEntry[];
+  sync(instanceId: number, removeOrphans: boolean): SyncResult;
+  cancelDownload(instanceId: number, key: string): void;
+  cancelAllDownloads(instanceId: number): void;
+  createVideoSource(instanceId: number, key: string, url: string): VideoSource;
+  on(instanceId: number, eventType: number, callback: (event: CacheEvent) => void): number;
+  removeListener(instanceId: number, id: number): void;
+
+  createStreamingSession(instanceId: number, key: string, url: string, prefetchStrategy: number): number;
+  destroyStreamingSession(instanceId: number, sessionId: number): void;
+  getBufferedRanges(instanceId: number, key: string): ByteRange[];
+  getTotalSize(instanceId: number, key: string): number;
+  requestRange(instanceId: number, sessionId: number, start: number, end: number): void;
+  sessionPlayerIdle(instanceId: number, sessionId: number): void;
 }

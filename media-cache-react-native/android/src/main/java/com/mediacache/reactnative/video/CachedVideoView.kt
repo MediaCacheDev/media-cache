@@ -37,7 +37,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         currentKey = key
         currentUrl = url
         prefetchStrategy = when (strategy) {
-            "full" -> VideoPrefetchStrategy.FULL_PREFETCH
+            "full" -> VideoPrefetchStrategy.FULL
             else -> VideoPrefetchStrategy.PROGRESSIVE
         }
         setupPlayer()

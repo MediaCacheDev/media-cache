@@ -12,6 +12,7 @@ export {
   ConfigError,
   PlatformError,
   StorageError,
+  IntegrityMismatchError,
 } from "./errors.js";
 export type { IndexStorageAdapter } from "./index-storage.js";
 export { MemoryIndexStorage, StorageBackedIndexStorage } from "./index-storage.js";

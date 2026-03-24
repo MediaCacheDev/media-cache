@@ -14,6 +14,9 @@ export { JsBackend } from "./js-backend.js";
 export { createReactNativeCache } from "./factory.js";
 export type { ReactNativeCacheConfig, BackendSpec } from "./factory.js";
 
+// Context — app-wide CacheProvider
+export { CacheProvider, useCacheBackend, CacheBackendContext } from "./context.js";
+
 // Storage adapters (BlobUtil is recommended — uses binary I/O, no base64)
 export { BlobUtilStorageAdapter } from "./storage/blob-util-storage.js";
 export { RNFSStorageAdapter } from "./storage/rnfs-storage.js";

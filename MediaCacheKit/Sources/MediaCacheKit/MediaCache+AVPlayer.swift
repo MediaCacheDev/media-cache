@@ -12,7 +12,7 @@ extension MediaCache {
     ///   - contentLength:    Known file size in bytes, or `-1` if unknown.
     ///   - contentType:      UTI string (e.g. `"public.mpeg-4"`). Defaults to `"public.mpeg-4"`.
     ///   - prefetchStrategy: `.progressive` downloads only what the player needs;
-    ///                       `.fullPrefetch` downloads the entire file from byte 0 for
+    ///                       `.full` downloads the entire file from byte 0 for
     ///                       offline caching while also streaming to the player.
     /// - Returns: A configured asset ready for `AVPlayer` / `AVPlayerItem`.
     public func streamingAsset(

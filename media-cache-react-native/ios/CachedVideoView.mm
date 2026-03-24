@@ -44,10 +44,13 @@
                                                attributes:nil
                                                     error:nil];
 
-    _cache = mc_create_with_urlsession(basePath.UTF8String, 500 * 1024 * 1024);
+    mc_config_t cfg = {};
+    cfg.base_path = basePath.UTF8String;
+    cfg.max_size_bytes = 500 * 1024 * 1024;
+    _cache = mc_create_with_urlsession(&cfg);
 
     int prefetch = [strategy isEqualToString:@"full"] ? MC_PREFETCH_FULL : MC_PREFETCH_PROGRESSIVE;
-    _session = mc_create_session_ex(_cache, key.UTF8String, url.UTF8String, prefetch);
+    _session = mc_create_session(_cache, key.UTF8String, url.UTF8String, prefetch);
 
     NSURL *videoURL = [NSURL URLWithString:url];
     AVPlayerItem *item = [AVPlayerItem playerItemWithURL:videoURL];

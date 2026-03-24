@@ -32,21 +32,21 @@ One cache engine, every platform. A shared C++ core (`libmediacache`) with nativ
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │                        Your Application                         │
-├──────────┬────────────┬────────────┬────────────┬───────────────┤
-│  SwiftUI │  Jetpack   │   React    │  Flutter   │  Vanilla JS   │
-│  / UIKit │  Compose   │   Native   │            │  / React /    │
-│          │            │            │            │  Vue / Svelte  │
-├──────────┴────────────┴────────────┴────────────┴───────────────┤
+├──────────┬────────────┬──────────────────────┬────┬─────────────┤
+│  SwiftUI │  Jetpack   │     React Native     │ FL │ Vanilla JS  │
+│  / UIKit │  Compose   │  (JSI / NativeModule)│    │ / React /   │
+│          │            │                      │    │ Vue / Svelte │
+├──────────┴────────────┴──────────────────────┴────┴─────────────┤
 │              Platform Bindings (native per-platform)            │
 │                                                                 │
-│  ┌──────────────┐ ┌───────────────┐ ┌─────────────────────────┐ │
-│  │ MediaCacheKit│ │ mediacache-   │ │  media-cache (npm)      │ │
-│  │  (Swift)     │ │ android (JNI) │ │  TypeScript + WASM      │ │
-│  │  AVPlayer    │ │ ExoPlayer     │ │  MSE / HLS / DASH       │ │
-│  │  integration │ │ DataSource    │ │  IndexedDB / FS         │ │
-│  └──────┬───────┘ └──────┬────────┘ └────────────┬────────────┘ │
-│         │                │                       │              │
-├─────────┴────────────────┴───────────────────────┴──────────────┤
+│  ┌────────────┐ ┌─────────────┐ ┌─────────────┐ ┌────────────┐ │
+│  │MediaCache- │ │ mediacache- │ │ media-cache- │ │media-cache │ │
+│  │Kit (Swift) │ │ android     │ │ react-native │ │ (npm)      │ │
+│  │ AVPlayer   │ │ ExoPlayer   │ │ JSI HostObj  │ │ TypeScript │ │
+│  │ integration│ │ DataSource  │ │ CachedVideo  │ │ MSE / HLS  │ │
+│  └──────┬─────┘ └──────┬──────┘ └──────┬──────┘ └─────┬──────┘ │
+│         │              │               │               │        │
+├─────────┴──────────────┴───────────────┴───────────────┴────────┤
 │                    libmediacache (C++17)                         │
 │                                                                 │
 │  ┌───────────┐ ┌──────────────┐ ┌──────────┐ ┌──────────────┐  │
@@ -80,7 +80,7 @@ The C++ core is platform-independent. Each platform provides a `PlatformHttp` im
 | **iOS / macOS** | `MediaCacheKit` (Swift Package) | `AVPlayer` via `AVAssetResourceLoaderDelegate` | `NSURLSession` | Production |
 | **Android** | `mediacache-android` (Kotlin) | ExoPlayer via `CacheDataSource` | OkHttp | Production |
 | **Web** | `media-cache` (npm) | MSE, hls.js, dash.js, Video.js | `fetch` | Production |
-| **React Native** | `media-cache/react-native` + optional `media-cache-react-native` | Per-platform (AVPlayer / ExoPlayer) | Per-platform | Production |
+| **React Native** | `media-cache/react-native` + optional `media-cache-react-native` | `<CachedVideo>` (AVPlayer / ExoPlayer), MSE on web | NSURLSession / OkHttp / fetch | Production |
 | **Flutter** | `flutter_media_cache` | Per-platform | Per-platform | In progress |
 | **Desktop (C++)** | Direct `libmediacache` | Custom | Custom `PlatformHttp` | Example |
 
@@ -102,7 +102,7 @@ print(result.uri)       // local file path
 print(result.fromCache) // true on subsequent calls
 
 // Stream video through AVPlayer
-let item = cache.playerItem(for: videoURL, prefetchStrategy: .fullPrefetch)
+let item = cache.playerItem(for: videoURL, prefetchStrategy: .full)
 let player = AVPlayer(playerItem: item)
 player.play()
 ```
@@ -113,11 +113,11 @@ player.play()
 // Progressive — download only what the player needs (saves bandwidth)
 let item = cache.playerItem(for: url, prefetchStrategy: .progressive)
 
-// Full Prefetch — download the entire file for offline caching
-let item = cache.playerItem(for: url, prefetchStrategy: .fullPrefetch)
+// Full — download the entire file for offline caching
+let item = cache.playerItem(for: url, prefetchStrategy: .full)
 ```
 
-The `CacheResourceLoaderDelegate` intercepts AVPlayer's byte-range requests via a custom `mediacache://` URL scheme, resolves the content length with a HEAD request, and serves data in 256KB chunks from the C++ range store. In full-prefetch mode, the entire file downloads in the background from byte 0 while AVPlayer reads from the cache.
+The `CacheResourceLoaderDelegate` intercepts AVPlayer's byte-range requests via a custom `mediacache://` URL scheme, resolves the content length with a HEAD request, and serves data in 256KB chunks from the C++ range store. In full mode, the entire file downloads in the background from byte 0 while AVPlayer reads from the cache.
 
 ---
 
@@ -139,7 +139,7 @@ println(result.uri)       // local file path
 println(result.fromCache) // true on subsequent calls
 
 // Stream video through ExoPlayer
-val factory = cache.dataSourceFactory(VideoPrefetchStrategy.FULL_PREFETCH)
+val factory = cache.dataSourceFactory(VideoPrefetchStrategy.FULL)
 val player = ExoPlayer.Builder(context)
     .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
     .build()
@@ -151,14 +151,14 @@ player.play()
 ### ExoPlayer Integration
 
 ```kotlin
-// Full Prefetch — download the entire file from byte 0 (default)
-val factory = cache.dataSourceFactory(VideoPrefetchStrategy.FULL_PREFETCH)
+// Full — download the entire file from byte 0 (default)
+val factory = cache.dataSourceFactory(VideoPrefetchStrategy.FULL)
 
 // Progressive — download only what ExoPlayer reads
 val factory = cache.dataSourceFactory(VideoPrefetchStrategy.PROGRESSIVE)
 ```
 
-The `CacheDataSource` implements ExoPlayer's `DataSource` interface. In `open()`, it calls `requestRange` to trigger downloads through the C++ core. In `read()`, it uses the blocking reader to serve bytes from the mmap-backed range store as they arrive on disk.
+The `CacheDataSource` implements ExoPlayer's `DataSource` interface. In `open()`, it calls `requestRange` to trigger downloads through the C++ core. In `read()`, it uses the blocking reader to serve bytes from the mmap-backed range store as they arrive on disk. In progressive mode, a `ProgressiveBufferController` monitors the player state and pauses/resumes downloads based on a duration-based sliding window (~30 seconds ahead of the playback position).
 
 ---
 
@@ -195,10 +195,12 @@ Framework bindings available for React, Vue, Svelte, Preact, and Angular via sub
 
 React Native supports two backends behind a unified `MediaCacheBackend` interface:
 
-| Backend | Package | When to use |
-|---------|---------|-------------|
-| **JS Backend** | `media-cache/react-native` | Web, or when native compilation isn't needed |
-| **Native Backend** | `media-cache-react-native` (optional) | iOS / Android — C++ core via JSI or Native Modules |
+| Backend | Package | Bridge | Video Streaming | When to use |
+|---------|---------|--------|-----------------|-------------|
+| **JS Backend** | `media-cache/react-native` | — | MSE (web only) | Web / React Native Web, or when native compilation isn't needed |
+| **Native Backend** | `media-cache-react-native` | JSI (preferred) or NativeModules | `<CachedVideo>` (ExoPlayer / AVPlayer) | iOS / Android — C++ core with streaming video |
+
+The native backend connects to `libmediacache` via **JSI** (direct C++ bridge — a factory function registered at startup) or falls back to **NativeModules** (classic RN bridge). JSI is preferred automatically when available. Both paths support multiple independent cache instances.
 
 ### Installation
 
@@ -210,34 +212,148 @@ npm install media-cache
 npm install media-cache-react-native
 ```
 
-### Per-platform backend selection
+### Creating the cache and wrapping your app
+
+Create a single cache instance at app startup and wrap your app with `<CacheProvider>`. All hooks and `<CachedVideo>` components consume this shared instance automatically:
 
 ```typescript
-import { createReactNativeCache, BlobUtilStorageAdapter } from "media-cache/react-native";
+import { CacheProvider, createReactNativeCache, BlobUtilStorageAdapter } from "media-cache/react-native";
 import { createNativeBackend } from "media-cache-react-native"; // optional
 
 const cache = createReactNativeCache({
   backends: {
-    // Web uses the JS engine
     web: "js",
-    // iOS and Android use the native C++ backend
-    ios: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
-    android: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
+    ios: createNativeBackend({
+      name: "media",           // subdirectory name under the resolved location
+      location: "cache",       // "cache" | "files" | "documents" (default: "cache")
+      maxSizeBytes: 500 * 1024 * 1024,
+    }),
+    android: createNativeBackend({
+      name: "media",
+      location: "cache",
+      maxSizeBytes: 500 * 1024 * 1024,
+    }),
   },
-  // JS engine config (used when a platform resolves to "js")
   jsConfig: {
     storage: new BlobUtilStorageAdapter({ fs: ReactNativeBlobUtil.fs }),
     maxCacheSize: 500 * 1024 * 1024,
   },
 });
+
+// Wrap your app:
+export default function App() {
+  return (
+    <CacheProvider value={cache}>
+      <YourApp />
+    </CacheProvider>
+  );
+}
+```
+
+### Streaming video with `<CachedVideo>`
+
+`<CachedVideo>` auto-selects the right player per platform:
+
+| Platform | Player | Data Path |
+|----------|--------|-----------|
+| **iOS** | AVPlayer + `libmediacache` session | `AVAssetResourceLoaderDelegate` → BlockingReader |
+| **Android** | ExoPlayer + `CacheDataSource` | JNI → BlockingReader → RangeStore |
+| **Web** | MSE via `createVideoSession` | `media-cache` JS cache → MediaSource SourceBuffer |
+
+```typescript
+import { CachedVideo } from "media-cache-react-native";
+
+function VideoPlayer() {
+  return (
+    <CachedVideo
+      source={{
+        key: "my-video",
+        url: "https://cdn.example.com/video.mp4",
+        prefetchStrategy: "progressive", // or "full"
+        mimeType: 'video/mp4; codecs="avc1.42E01E"', // required for web MSE
+      }}
+      controls
+      resizeMode="contain"
+      onProgress={({ currentTime, playableDuration }) => {
+        console.log(`${currentTime}s / buffered to ${playableDuration}s`);
+      }}
+      onLoad={({ duration }) => console.log(`Duration: ${duration}s`)}
+    />
+  );
+}
+```
+
+On web, `<CachedVideo>` renders a standard `<video>` element powered by `createVideoSession` from `media-cache/video`. If MSE is unavailable or the MIME type isn't supported, it falls back to direct `<video src>` playback. The `mimeType` prop is only used on web (ignored on native).
+
+All `<CachedVideo>` instances share the cache provided by the nearest `<CacheProvider>`. On native, this is the explicitly created `libmediacache` C++ instance. On web, `CachedVideo` reads the storage from the `CacheProvider` context.
+```
+
+### Streaming session API
+
+For advanced control, the streaming session API provides direct access to download coordination:
+
+```typescript
+import { MediaCache } from "media-cache-react-native";
+
+const cache = new MediaCache({ name: "media", maxSizeBytes: 500 * 1024 * 1024 });
+const session = cache.createStreamingSession("video-key", videoUrl, "progressive");
+
+// Query buffer state
+const ranges = cache.getBufferedRanges("video-key"); // [{start, end}, ...]
+const total = cache.getTotalSize("video-key");        // bytes or -1
+
+// Control downloads
+cache.requestRange(session.sessionId, 0, 5_000_000);
+cache.sessionPlayerIdle(session.sessionId);
+
+// Cleanup
+cache.destroyStreamingSession(session.sessionId);
+cache.destroy(); // releases the native C++ instance
+```
+
+### Native cache configuration
+
+Each `createNativeBackend()` (or `new MediaCache()`) call creates a separate C++ `libmediacache` instance. The `name` field is required and becomes a subdirectory under the resolved location:
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `name` | `string` | *(required)* | Subdirectory name for this cache instance |
+| `location` | `'cache' \| 'files' \| 'documents'` | `'cache'` | Device storage location to use |
+| `basePath` | `string` | — | Full path override (ignores `location`+`name`) |
+| `maxSizeBytes` | `number` | `500MB` | Maximum cache size in bytes |
+| `defaultStrategy` | `CacheStrategy` | `'cache-first'` | Default strategy for `get()` |
+| `defaultTTL` | `number` | `0` | Default entry TTL in ms (0 = no expiry) |
+| `maxConcurrentDownloads` | `number` | `6` | Max parallel downloads |
+| `debug` | `boolean` | `false` | Enable debug logging |
+
+The `location` maps to platform-specific directories:
+
+| Location | iOS | Android |
+|----------|-----|---------|
+| `cache` | `Library/Caches/<name>` | `context.cacheDir/<name>` |
+| `files` | `Library/Files/<name>` | `context.filesDir/<name>` |
+| `documents` | `Documents/<name>` | `context.getExternalFilesDir(DOCUMENTS)/<name>` |
+
+Call `destroy()` to release native resources when a cache instance is no longer needed.
+
+### Events
+
+Events work across both JSI and NativeModule bridges:
+
+```typescript
+const unsub = cache.on("downloadProgress", (event) => {
+  console.log(`${event.key}: ${event.percent}%`);
+});
+// later: unsub();
 ```
 
 ### Using hooks
 
 ```typescript
-import { useCachedVideo } from "media-cache/react-native";
+import { useCachedVideo, useCacheBackend } from "media-cache/react-native";
 
 function VideoPlayer({ url }: { url: string }) {
+  const cache = useCacheBackend(); // from nearest CacheProvider
   const { uri, loading, percent, error } = useCachedVideo(cache, url);
 
   if (loading) return <Progress value={percent} />;
@@ -309,7 +425,7 @@ MediaCache provides stream-while-caching on all platforms. The player reads from
 
 ### How It Works
 
-1. **Player requests bytes** — AVPlayer (iOS) or ExoPlayer (Android) asks for a byte range.
+1. **Player requests bytes** — AVPlayer (iOS), ExoPlayer (Android), or MSE (Web) asks for a byte range.
 2. **Cache checks disk** — The range store checks if those bytes exist on disk via the range map.
 3. **Download if missing** — If the range is missing, the download manager issues an HTTP range request.
 4. **Stream to disk** — Response bytes stream directly to disk via the range store (no full-body buffering).
@@ -318,32 +434,56 @@ MediaCache provides stream-while-caching on all platforms. The player reads from
 
 Seeking ahead of the download creates a second cached range. The download manager handles sparse/non-contiguous ranges natively.
 
+### Platform Video Integration
+
+| Platform | Component | Player | Data Path |
+|----------|-----------|--------|-----------|
+| **iOS** | `cache.playerItem(for:)` | AVPlayer | `AVAssetResourceLoaderDelegate` → BlockingReader → RangeStore |
+| **Android** | `cache.dataSourceFactory()` | ExoPlayer | `CacheDataSource` → BlockingReader → RangeStore |
+| **React Native** | `<CachedVideo>` | ExoPlayer / AVPlayer | Native views wrapping the above platform integrations |
+| **Web** | `createVideoSession()` | MSE `<video>` | JS cache → MediaSource SourceBuffer |
+
 ---
 
 ## Video Prefetch Strategies
 
-Both platforms support configurable prefetch behaviour:
+All platforms support configurable prefetch behaviour:
 
 | Strategy | Behaviour | Use Case |
 |----------|-----------|----------|
-| **Full Prefetch** | Downloads the entire file from byte 0 in the background while the player streams from the cache. | Offline caching, ensuring the full video is available for future playback. |
-| **Progressive** | Downloads only the byte ranges the player requests on demand. | Bandwidth-sensitive scenarios where the user may not watch the entire video. |
+| **Full** | Downloads the entire file from byte 0 in the background while the player streams from the cache. | Offline caching, ensuring the full video is available for future playback. |
+| **Progressive** | Downloads a sliding window (~30 seconds) ahead of the playback position. Pauses download when the player is idle; resumes on play/seek. | Bandwidth-sensitive scenarios where the user may not watch the entire video. |
 
 ```swift
-// iOS — full prefetch (downloads entire file)
-cache.playerItem(for: url, prefetchStrategy: .fullPrefetch)
+// iOS — full (downloads entire file)
+cache.playerItem(for: url, prefetchStrategy: .full)
 
 // iOS — progressive (on-demand ranges only)
 cache.playerItem(for: url, prefetchStrategy: .progressive)
 ```
 
 ```kotlin
-// Android — full prefetch (downloads entire file)
-cache.dataSourceFactory(VideoPrefetchStrategy.FULL_PREFETCH)
+// Android — full (downloads entire file)
+cache.dataSourceFactory(VideoPrefetchStrategy.FULL)
 
-// Android — progressive (on-demand ranges only)
+// Android — progressive (sliding window ahead of playback)
 cache.dataSourceFactory(VideoPrefetchStrategy.PROGRESSIVE)
 ```
+
+```typescript
+// React Native — via CachedVideo component
+<CachedVideo source={{ key: "k", url, prefetchStrategy: "progressive" }} />
+```
+
+### Progressive Window Sizing
+
+On Android, the progressive window size is duration-based rather than a fixed byte count. The `CacheDataSource` calculates the window using a 3-tier fallback:
+
+1. **Duration + total size known** — `windowBytes = (totalSize / durationMs) * 30_000`
+2. **Bitrate estimate only** — `windowBytes = bitrate * 30`
+3. **Fallback** — Default 10 MB, clamped between 2 MB and 50 MB
+
+On iOS, AVPlayer manages its own buffer window natively. The cache responds to AVPlayer's range requests and cancel events — progressive mode simply stops downloading when the player signals it has enough data.
 
 ---
 
@@ -402,6 +542,13 @@ cache.onEvent(EventType.DOWNLOAD_PROGRESS) { key, sizeBytes, percent ->
 }
 ```
 
+```typescript
+// React Native (works with both JSI and NativeModule bridges)
+const unsub = cache.on("downloadProgress", (event) => {
+  console.log(`${event.key}: ${event.percent}%`);
+});
+```
+
 ---
 
 ## Metrics & Observability
@@ -430,23 +577,27 @@ The C API (`mediacache.h`) is the universal interface used by all platform bindi
 ### Lifecycle
 
 ```c
-mc_cache_t mc_create(const char* base_path, int64_t max_size_bytes);
+mc_cache_t mc_create(const mc_config_t* config);
+mc_cache_t mc_create_with_urlsession(const mc_config_t* config);  // iOS only
 void mc_destroy(mc_cache_t cache);
+void* mc_create_urlsession_http(void); // iOS: returns PlatformHttp* for JSI
 ```
 
 ### Get / Has
 
 ```c
-mc_get_result_t mc_get(mc_cache_t cache, const char* url, int strategy, int64_t ttl);
+mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);
 int mc_has(mc_cache_t cache, const char* key);
 ```
 
 ### Streaming
 
 ```c
-mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url);
+mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url,
+                               int prefetch_strategy);
 void mc_destroy_session(mc_session_t session);
 void mc_request_range(mc_session_t session, int64_t start, int64_t end);
+void mc_session_player_idle(mc_session_t session);
 int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t end,
                      uint8_t* buffer, size_t buffer_size);
 int mc_get_buffered_ranges(mc_cache_t cache, const char* key,
@@ -522,16 +673,35 @@ media-cache/
 │           └── dash/               DASH manifest parser
 │
 ├── media-cache-react-native/   React Native native module (optional)
-│   └── src/
-│       ├── index.ts              Native MediaCache (JSI / Native Modules)
-│       └── native-backend.ts     NativeBackend implementing MediaCacheBackend
+│   ├── src/
+│   │   ├── index.ts              MediaCache class (JSI / NativeModules)
+│   │   ├── types.ts              NativeMediaCache interface + streaming types
+│   │   ├── native-backend.ts     NativeBackend implementing MediaCacheBackend
+│   │   └── CachedVideo.tsx       JS wrapper for native CachedVideoView
+│   ├── cpp/
+│   │   ├── MediaCacheHostObject.cpp  JSI HostObject + factory (creates instances per config)
+│   │   └── MediaCacheHostObject.h
+│   ├── ios/
+│   │   ├── MediaCacheModule.mm       NativeModule bridge (RCTEventEmitter)
+│   │   ├── MediaCacheJSIInstaller.mm JSI bridge installer (URLSession HTTP)
+│   │   └── CachedVideoView.mm       AVPlayer + mediacache native video view
+│   └── android/
+│       ├── CMakeLists.txt            Builds JSI .so (MediaCacheHostObject + OkHttp)
+│       ├── src/main/cpp/
+│       │   └── jsi_installer.cpp     JNI ↔ JSI bridge installer
+│       └── src/main/java/.../
+│           ├── MediaCacheModule.kt   NativeModule bridge + JSI init
+│           ├── MediaCachePackage.kt  RN package registration
+│           └── video/
+│               ├── CachedVideoView.kt         ExoPlayer + CacheDataSource
+│               └── CachedVideoViewManager.kt  RN ViewManager
 │
 ├── flutter_media_cache/        Flutter plugin
 ├── desktop_example/            C++ desktop usage example
 │
 ├── test-app-ios/               iOS demo app (SwiftUI, 5 tabs)
 ├── test-app-android/           Android demo app (Jetpack Compose, 5 tabs)
-├── test-app-rn/                React Native demo app
+├── test-app-rn/                React Native demo app (5 tabs, bridge indicator)
 ├── test-app-flutter/           Flutter demo app
 │
 └── docs/                       Additional documentation
@@ -570,12 +740,62 @@ cd test-app-android
 ./gradlew :app:assembleDebug
 ```
 
+### React Native
+
+```bash
+cd test-app-rn
+npm install
+
+# iOS
+cd ios && pod install && cd ..
+npx react-native run-ios
+
+# Android
+npx react-native run-android
+```
+
+The native module (`media-cache-react-native`) builds its C++ code via CMake (Android) and CocoaPods (iOS) automatically during the platform build. JSI installs a factory function (`global.__createMediaCache`) at bridge startup; no manual setup is required. NativeModule instances are created lazily via `create(config)`.
+
 ### Web (TypeScript)
 
 ```bash
 pnpm install
 pnpm build
 ```
+
+---
+
+## Platform Feature Matrix
+
+| Feature | JS/Web | C++ Core | iOS (Swift) | Android (Kotlin) | React Native |
+|---------|--------|----------|-------------|-------------------|--------------|
+| **Cache Config** | | | | | |
+| `basePath` / `maxSizeBytes` | N/A (uses storage adapter) | Yes | Yes | Yes | Yes |
+| `defaultStrategy` | Yes | Yes | Yes | Yes | Yes |
+| `defaultTTL` | Yes | Yes | Yes | Yes | Yes |
+| `maxConcurrentDownloads` | Yes (`concurrency.maxConcurrent`) | Yes | Yes | Yes | Yes |
+| `cleanupIntervalMs` | Yes (`cleanupInterval`) | Yes | Yes | Yes | Yes |
+| `debug` | Yes | Yes | Yes | Yes | Yes |
+| **Video Streaming** | | | | | |
+| Strategy: `progressive` | Yes | Yes | Yes | Yes | Yes |
+| Strategy: `full` | Yes | Yes | Yes | Yes | Yes |
+| Videos indexed in cache | Via `onMetadataUpdate` callback | `ensureIndexEntry` in C API | Via C API | Via C API | Via C API (JSI/NM) |
+| **`get()` Options** | | | | | |
+| `strategy` + `ttl` | Yes | Yes | Yes | Yes | Yes |
+| `cacheKey` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) |
+| `ignoreServerHeaders` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) |
+| `integrity` | Yes (verified via SubtleCrypto) | Yes (SHA-256 verification) | Yes (via C++) | Yes (via C++) | Yes (via NM/C++) |
+| `headers` / `tags` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) |
+| **Server Headers** | | | | | |
+| `Cache-Control` / `Expires` parsing | Yes (`resolveTtl`) | `StrategyEngine` field | Via C++ | Via C++ | Via C++ |
+| `ignoreServerHeaders` option | Yes | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) |
+| **Signed URLs** | Yes (`resolveSignedUrl`) | Yes (callback + 403 retry) | Yes (`GetOptions.resolveSignedUrl`) | Yes (`GetOptions.resolveSignedUrl`) | Via JS layer |
+| **Integrity Verification** | Yes (SubtleCrypto SHA-256/384/512) | Yes (built-in SHA-256) | Yes (via C++) | Yes (via C++) | Yes (via NM/C++) |
+
+### Tracked Gaps (Future Work)
+
+- **Server header parsing**: JS has full `resolveTtl` implementation. C++ `StrategyEngine` has the plumbing but needs verification that response headers are parsed identically.
+- **Adaptive prefetch**: Initial chunk prefetch for instant playback start. Config fields exist in C++ (`AdaptivePrefetchConfig`) but not fully wired.
 
 ---
 

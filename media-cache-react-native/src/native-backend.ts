@@ -42,7 +42,7 @@ function nativeEventToBackend(
 export class NativeBackend implements MediaCacheBackend {
   private _cache: MediaCache;
 
-  constructor(config?: MediaCacheConfig) {
+  constructor(config: MediaCacheConfig) {
     this._cache = new MediaCache(config);
   }
 
@@ -124,7 +124,7 @@ export class NativeBackend implements MediaCacheBackend {
   }
 
   destroy(): void {
-    // Native module cleanup is handled by the RN lifecycle
+    this._cache.destroy();
   }
 }
 
@@ -134,18 +134,19 @@ export class NativeBackend implements MediaCacheBackend {
  * @example
  * ```ts
  * import { createNativeBackend } from "media-cache-react-native";
- * import { createReactNativeCache } from "media-cache/react-native";
+ * import { CacheProvider } from "media-cache/react-native";
  *
- * const cache = createReactNativeCache({
- *   backends: {
- *     ios: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
- *     android: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
- *     web: "js",
- *   },
- *   jsConfig: { ... },
+ * const cache = createNativeBackend({
+ *   name: "media",
+ *   location: "cache",
+ *   maxSizeBytes: 500 * 1024 * 1024,
  * });
+ *
+ * <CacheProvider value={cache}>
+ *   <App />
+ * </CacheProvider>
  * ```
  */
-export function createNativeBackend(config?: MediaCacheConfig): NativeBackend {
+export function createNativeBackend(config: MediaCacheConfig): NativeBackend {
   return new NativeBackend(config);
 }

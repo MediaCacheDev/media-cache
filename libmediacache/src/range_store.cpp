@@ -1,4 +1,5 @@
 #include <mediacache/range_store.h>
+#include <mediacache/cache_key.h>
 #include <nlohmann/json.hpp>
 #include <fstream>
 #include <sstream>
@@ -76,7 +77,7 @@ RangeStore::RangeStore(std::filesystem::path baseDir)
 }
 
 std::string RangeStore::hashKey(const std::string& key) const {
-    std::size_t h = std::hash<std::string>{}(key);
+    uint64_t h = fnv1a64(key);
     std::ostringstream oss;
     oss << std::hex << std::setfill('0') << std::setw(16) << h;
     return oss.str();

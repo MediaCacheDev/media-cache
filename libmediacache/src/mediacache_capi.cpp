@@ -70,11 +70,25 @@ void ensureIndexEntry(MediaCache* cache, const std::string& key, const std::stri
 
 // --- Lifecycle ---
 
-mc_cache_t mc_create(const char* base_path, int64_t max_size_bytes) {
-    MediaCacheConfig config;
-    config.basePath = base_path;
-    config.maxCacheSize = max_size_bytes;
-    return static_cast<mc_cache_t>(new MediaCache(config));
+static MediaCacheConfig configFromC(const mc_config_t* c) {
+    MediaCacheConfig cfg;
+    if (c->base_path) cfg.basePath = c->base_path;
+    if (c->max_size_bytes > 0) cfg.maxCacheSize = c->max_size_bytes;
+    cfg.defaultStrategy = intToStrategy(c->default_strategy);
+    cfg.defaultTTL = c->default_ttl;
+    if (c->max_concurrent_downloads > 0) cfg.maxConcurrentDownloads = c->max_concurrent_downloads;
+    if (c->cleanup_interval_ms > 0) cfg.cleanupIntervalMs = c->cleanup_interval_ms;
+    cfg.debug = c->debug != 0;
+    if (c->http) {
+        auto* ptr = static_cast<std::shared_ptr<PlatformHttp>*>(c->http);
+        cfg.http = *ptr;
+    }
+    return cfg;
+}
+
+mc_cache_t mc_create(const mc_config_t* config) {
+    auto cfg = configFromC(config);
+    return static_cast<mc_cache_t>(new MediaCache(cfg));
 }
 
 void mc_destroy(mc_cache_t cache) {
@@ -83,19 +97,14 @@ void mc_destroy(mc_cache_t cache) {
 
 // --- Get / Has ---
 
-mc_get_result_t mc_get(mc_cache_t cache, const char* url, int strategy, int64_t ttl) {
+static mc_get_result_t getResultFromCpp(const GetResult& r) {
     thread_local std::string storedUri;
     thread_local std::string storedKey;
     thread_local std::string storedError;
 
-    GetOptions opts;
-    opts.strategy = intToStrategy(strategy);
-    opts.ttl = ttl;
-
-    GetResult r = cast(cache)->get(url, opts);
-    storedUri = std::move(r.uri);
-    storedKey = std::move(r.key);
-    storedError = std::move(r.error);
+    storedUri = r.uri;
+    storedKey = r.key;
+    storedError = r.error;
 
     mc_get_result_t out;
     out.uri = storedUri.c_str();
@@ -104,6 +113,40 @@ mc_get_result_t mc_get(mc_cache_t cache, const char* url, int strategy, int64_t 
     out.key = storedKey.c_str();
     out.error = storedError.empty() ? nullptr : storedError.c_str();
     return out;
+}
+
+static GetOptions optsFromC(const mc_get_options_t* c) {
+    GetOptions opts;
+    opts.strategy = intToStrategy(c->strategy);
+    opts.ttl = c->ttl;
+    if (c->cache_key) opts.cacheKey = c->cache_key;
+    opts.ignoreServerHeaders = c->ignore_server_headers != 0;
+    if (c->integrity) opts.integrity = c->integrity;
+    for (int i = 0; i < c->tag_count && c->tags; ++i) {
+        if (c->tags[i]) opts.tags.emplace_back(c->tags[i]);
+    }
+    for (int i = 0; i < c->header_count && c->header_keys && c->header_values; ++i) {
+        if (c->header_keys[i] && c->header_values[i]) {
+            opts.headers[c->header_keys[i]] = c->header_values[i];
+        }
+    }
+    if (c->resolve_signed_url) {
+        auto cb = c->resolve_signed_url;
+        auto ctx = c->resolve_signed_url_ctx;
+        opts.resolveSignedUrl = [cb, ctx](const std::string& key) -> SignedUrlResult {
+            char buf[4096];
+            int64_t expiresAt = cb(key.c_str(), buf, sizeof(buf), ctx);
+            if (expiresAt < 0) return {};
+            return { std::string(buf), expiresAt };
+        };
+    }
+    return opts;
+}
+
+mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* c) {
+    GetOptions opts;
+    if (c) opts = optsFromC(c);
+    return getResultFromCpp(cast(cache)->get(url, opts));
 }
 
 int mc_has(mc_cache_t cache, const char* key) {
@@ -126,16 +169,12 @@ void mc_clear(mc_cache_t cache) {
 
 // --- Streaming ---
 
-mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url) {
-    return mc_create_session_ex(cache, key, url, MC_PREFETCH_PROGRESSIVE);
-}
-
-mc_session_t mc_create_session_ex(mc_cache_t cache, const char* key, const char* url,
-                                  int prefetch_strategy) {
+mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url,
+                               int prefetch_strategy) {
     ensureIndexEntry(cast(cache), key, url);
     StreamingConfig config;
     config.prefetchStrategy = (prefetch_strategy == MC_PREFETCH_FULL)
-        ? PrefetchStrategy::FullPrefetch
+        ? PrefetchStrategy::Full
         : PrefetchStrategy::Progressive;
     auto session = cast(cache)->createStreamingSession(key, url, config);
     auto* wrapper = new SessionWrapper{std::move(session)};

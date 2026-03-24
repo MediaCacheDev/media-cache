@@ -18,6 +18,9 @@ export interface StreamingCacheConfig {
   prefetchWindowMs?: number;
   probeSize?: number;
   warnOnSlowStart?: boolean;
+  /** Called when a streaming session is created or when totalSize is discovered.
+   *  Allows the caller to register the entry in a metadata store. */
+  onMetadataUpdate?: (key: string, url: string, totalSize: number | null) => void;
 }
 
 export interface StreamingSession {
@@ -69,7 +72,11 @@ export function createStreamingSession(
     prefetchWindowMs = 10_000,
     probeSize = 32 * 1024,
     warnOnSlowStart = false,
+    onMetadataUpdate,
   } = config;
+
+  // Register the entry immediately (totalSize unknown at this point)
+  onMetadataUpdate?.(key, url, null);
 
   let totalSize: number | null = null;
   let supportsRanges = false;
@@ -112,6 +119,10 @@ export function createStreamingSession(
     }
 
     probed = true;
+
+    if (totalSize != null) {
+      onMetadataUpdate?.(key, url, totalSize);
+    }
   }
 
   async function ensureMoov(): Promise<void> {

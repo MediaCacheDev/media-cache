@@ -31,6 +31,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.mediacache.CacheConfig
 import com.mediacache.MediaCache
 import com.mediacache.demo.screens.BasicCacheScreen
 import com.mediacache.demo.screens.DownloadsScreen
@@ -64,7 +65,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        cache = MediaCache(this, maxSizeBytes = 100L * 1024 * 1024)
+        cache = MediaCache(CacheConfig(
+            basePath = cacheDir.resolve("mediacache").absolutePath,
+            maxSizeBytes = 100L * 1024 * 1024,
+            maxConcurrentDownloads = 6,
+            debug = true,
+        ))
         val cacheInstance = cache!!
         setContent {
             val colorScheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

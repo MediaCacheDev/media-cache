@@ -2,8 +2,10 @@
 #include <jsi/jsi.h>
 #include <mediacache/media_cache.h>
 #include <mediacache/streaming_session.h>
+#include <functional>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 
 namespace mediacachern {
@@ -39,8 +41,8 @@ private:
     facebook::jsi::Value makeCreateVideoSourceFunction(facebook::jsi::Runtime& rt);
     facebook::jsi::Value makeOnFunction(facebook::jsi::Runtime& rt);
     facebook::jsi::Value makeRemoveListenerFunction(facebook::jsi::Runtime& rt);
+    facebook::jsi::Value makeDestroyFunction(facebook::jsi::Runtime& rt);
 
-    // Streaming session methods
     facebook::jsi::Value makeCreateStreamingSessionFunction(facebook::jsi::Runtime& rt);
     facebook::jsi::Value makeDestroyStreamingSessionFunction(facebook::jsi::Runtime& rt);
     facebook::jsi::Value makeGetBufferedRangesFunction(facebook::jsi::Runtime& rt);
@@ -53,7 +55,22 @@ private:
     std::unordered_map<int, std::shared_ptr<mediacache::StreamingSession>> sessions_;
 };
 
-void installMediaCache(facebook::jsi::Runtime& rt, const std::string& basePath,
-                       int64_t maxSize, std::shared_ptr<mediacache::PlatformHttp> http);
+/**
+ * Callback that resolves (name, location) into a filesystem base path.
+ * location is one of: "cache", "files", "documents".
+ */
+using PathResolver = std::function<std::string(const std::string& name, const std::string& location)>;
+
+/**
+ * Registers `global.__createMediaCache(config)` — a JS-callable factory
+ * that creates a new MediaCacheHostObject per invocation.
+ *
+ * @param rt        JSI Runtime
+ * @param resolver  Platform-specific path resolver
+ * @param http      PlatformHttp implementation shared across instances
+ */
+void installMediaCacheFactory(facebook::jsi::Runtime& rt,
+                              PathResolver resolver,
+                              std::shared_ptr<mediacache::PlatformHttp> http);
 
 }  // namespace mediacachern

@@ -11,7 +11,7 @@ namespace mediacache {
 
 enum class PrefetchStrategy {
     Progressive = 0,
-    FullPrefetch = 1
+    Full = 1
 };
 
 struct StreamingConfig {
@@ -44,7 +44,7 @@ public:
 
     /// Signal from the platform player that it has enough buffered data.
     /// In progressive mode this cancels active downloads to save bandwidth.
-    /// In full-prefetch mode this is a no-op so the background download continues.
+    /// In full mode this is a no-op so the background download continues.
     void playerIdle();
 
     PrefetchStrategy prefetchStrategy() const;

@@ -8,8 +8,12 @@ object NativeBridge {
     init { System.loadLibrary("mediacache_jni") }
 
     // Lifecycle
-    external fun createCache(basePath: String, maxSizeBytes: Long): Long
-    external fun createCacheWithHttp(basePath: String, maxSizeBytes: Long, httpExecutor: Any): Long
+    external fun createCacheWithHttp(
+        basePath: String, maxSizeBytes: Long,
+        defaultStrategy: Int, defaultTTL: Long,
+        maxConcurrentDownloads: Int, cleanupIntervalMs: Long,
+        debug: Int, httpExecutor: Any
+    ): Long
     external fun destroyCache(ptr: Long)
 
     // Data path
@@ -45,7 +49,14 @@ object NativeBridge {
     external fun resetMetrics(ptr: Long)
 
     // Main API
-    external fun get(ptr: Long, url: String, strategy: Int, ttl: Long): String
+    external fun get(
+        ptr: Long, url: String,
+        strategy: Int, ttl: Long,
+        cacheKey: String?, ignoreServerHeaders: Int,
+        integrity: String?,
+        tags: Array<String>, headerKeys: Array<String>, headerValues: Array<String>,
+        resolver: Any?
+    ): String
     external fun has(ptr: Long, key: String): Boolean
     external fun invalidate(ptr: Long, key: String)
     external fun invalidateByTag(ptr: Long, tag: String): Int

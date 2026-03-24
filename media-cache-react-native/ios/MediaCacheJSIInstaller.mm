@@ -28,24 +28,40 @@ RCT_EXPORT_MODULE(MediaCacheJSIInstaller)
 
         auto &rt = *(facebook::jsi::Runtime *)cxxBridge.runtime;
 
-        NSString *basePath = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES)
-                              firstObject];
-        basePath = [basePath stringByAppendingPathComponent:@"mediacache"];
-        [[NSFileManager defaultManager] createDirectoryAtPath:basePath
-                                  withIntermediateDirectories:YES
-                                                   attributes:nil
-                                                        error:nil];
+        NSString *cachesDir = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES)
+                               firstObject];
+        NSString *docsDir = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)
+                             firstObject];
+        NSString *libDir = [NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES)
+                            firstObject];
+
+        std::string cachesDirStr = std::string(cachesDir.UTF8String);
+        std::string docsDirStr = std::string(docsDir.UTF8String);
+        std::string filesDirStr = std::string(libDir.UTF8String) + "/Files";
 
         auto *httpPtr = static_cast<std::shared_ptr<mediacache::PlatformHttp> *>(
             mc_create_urlsession_http());
         auto http = *httpPtr;
         delete httpPtr;
 
-        mediacachern::installMediaCache(
-            rt,
-            std::string(basePath.UTF8String),
-            500LL * 1024 * 1024,
-            std::move(http));
+        mediacachern::PathResolver resolver =
+            [cachesDirStr, filesDirStr, docsDirStr](
+                const std::string& name, const std::string& location) -> std::string {
+            std::string base;
+            if (location == "files") base = filesDirStr;
+            else if (location == "documents") base = docsDirStr;
+            else base = cachesDirStr;
+
+            std::string path = base + "/" + name;
+            [[NSFileManager defaultManager]
+                createDirectoryAtPath:[NSString stringWithUTF8String:path.c_str()]
+              withIntermediateDirectories:YES
+                               attributes:nil
+                                    error:nil];
+            return path;
+        };
+
+        mediacachern::installMediaCacheFactory(rt, std::move(resolver), std::move(http));
     });
 }
 

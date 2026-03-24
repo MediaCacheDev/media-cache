@@ -40,8 +40,21 @@ public enum EventType: Int32, Sendable {
 public struct CacheConfig: Sendable {
     public let basePath: String
     public let maxSizeBytes: Int64
+    public let defaultStrategy: CacheStrategy
+    public let defaultTTL: Int64
+    public let maxConcurrentDownloads: Int
+    public let cleanupIntervalMs: Int64
+    public let debug: Bool
 
-    public init(basePath: String? = nil, maxSizeBytes: Int64 = 500_000_000) {
+    public init(
+        basePath: String? = nil,
+        maxSizeBytes: Int64 = 500_000_000,
+        defaultStrategy: CacheStrategy = .cacheFirst,
+        defaultTTL: Int64 = 0,
+        maxConcurrentDownloads: Int = 6,
+        cleanupIntervalMs: Int64 = 3_600_000,
+        debug: Bool = false
+    ) {
         if let basePath {
             self.basePath = basePath
         } else {
@@ -49,6 +62,11 @@ public struct CacheConfig: Sendable {
             self.basePath = caches.appendingPathComponent("MediaCache").path
         }
         self.maxSizeBytes = maxSizeBytes
+        self.defaultStrategy = defaultStrategy
+        self.defaultTTL = defaultTTL
+        self.maxConcurrentDownloads = maxConcurrentDownloads
+        self.cleanupIntervalMs = cleanupIntervalMs
+        self.debug = debug
     }
 }
 
@@ -67,6 +85,49 @@ public struct CacheResult: Sendable {
     public let fromCache: Bool
     public let sizeBytes: Int64
     public let key: String
+}
+
+public struct SignedUrlResult: Sendable {
+    public let url: String
+    public let expiresAt: Int64  // epoch ms, 0 = unknown
+
+    public init(url: String, expiresAt: Int64 = 0) {
+        self.url = url
+        self.expiresAt = expiresAt
+    }
+}
+
+public typealias SignedUrlResolver = @Sendable (String) -> SignedUrlResult
+
+public struct GetOptions: Sendable {
+    public let strategy: CacheStrategy
+    public let ttl: Int64
+    public let cacheKey: String?
+    public let ignoreServerHeaders: Bool
+    public let integrity: String?
+    public let tags: [String]
+    public let headers: [String: String]
+    public let resolveSignedUrl: SignedUrlResolver?
+
+    public init(
+        strategy: CacheStrategy = .cacheFirst,
+        ttl: Int64 = 0,
+        cacheKey: String? = nil,
+        ignoreServerHeaders: Bool = false,
+        integrity: String? = nil,
+        tags: [String] = [],
+        headers: [String: String] = [:],
+        resolveSignedUrl: SignedUrlResolver? = nil
+    ) {
+        self.strategy = strategy
+        self.ttl = ttl
+        self.cacheKey = cacheKey
+        self.ignoreServerHeaders = ignoreServerHeaders
+        self.integrity = integrity
+        self.tags = tags
+        self.headers = headers
+        self.resolveSignedUrl = resolveSignedUrl
+    }
 }
 
 public struct CacheStats: Sendable {
@@ -133,7 +194,18 @@ public final class MediaCache: @unchecked Sendable {
 
     /// Creates a cache instance with a URLSession-based HTTP backend.
     public init(config: CacheConfig = CacheConfig()) {
-        native = mc_create_with_urlsession(config.basePath, config.maxSizeBytes)
+        native = config.basePath.withCString { cPath in
+            var c = mc_config_t()
+            c.base_path = cPath
+            c.max_size_bytes = config.maxSizeBytes
+            c.default_strategy = config.defaultStrategy.rawValue
+            c.default_ttl = config.defaultTTL
+            c.max_concurrent_downloads = Int32(config.maxConcurrentDownloads)
+            c.cleanup_interval_ms = config.cleanupIntervalMs
+            c.debug = config.debug ? 1 : 0
+            c.http = nil
+            return mc_create_with_urlsession(&c)
+        }
     }
 
     deinit {
@@ -153,7 +225,71 @@ public final class MediaCache: @unchecked Sendable {
     /// Returns immediately with a local URI when cached, otherwise downloads first.
     /// Throws `CacheOnlyMissError` if strategy is `.cacheOnly` and the item is not cached.
     public func get(_ url: String, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = 0) throws -> CacheResult {
-        let r = mc_get(native, url, strategy.rawValue, ttl)
+        try get(url, options: GetOptions(strategy: strategy, ttl: ttl))
+    }
+
+    public func get(_ url: URL, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = 0) throws -> CacheResult {
+        try get(url.absoluteString, strategy: strategy, ttl: ttl)
+    }
+
+    /// Get with full options (cacheKey, ignoreServerHeaders, integrity, headers, tags, resolveSignedUrl).
+    public func get(_ url: String, options: GetOptions) throws -> CacheResult {
+        var tagPtrs = options.tags.map { strdup($0) }
+        var headerKeyPtrs = options.headers.keys.map { strdup($0) }
+        var headerValPtrs = options.headers.values.map { strdup($0) }
+        defer {
+            tagPtrs.forEach { free($0) }
+            headerKeyPtrs.forEach { free($0) }
+            headerValPtrs.forEach { free($0) }
+        }
+
+        var cOpts = mc_get_options_t()
+        cOpts.strategy = options.strategy.rawValue
+        cOpts.ttl = options.ttl
+        cOpts.ignore_server_headers = options.ignoreServerHeaders ? 1 : 0
+        cOpts.tag_count = Int32(tagPtrs.count)
+        cOpts.header_count = Int32(headerKeyPtrs.count)
+
+        var resolverBox: _SignedUrlResolverBox? = nil
+        if let resolver = options.resolveSignedUrl {
+            resolverBox = _SignedUrlResolverBox(resolver: resolver)
+            let unmanaged = Unmanaged.passRetained(resolverBox!)
+            cOpts.resolve_signed_url = { key, urlOut, urlOutSize, ctx in
+                guard let ctx = ctx, let key = key else { return -1 }
+                let box = Unmanaged<_SignedUrlResolverBox>.fromOpaque(ctx).takeUnretainedValue()
+                let result = box.resolver(String(cString: key))
+                let cStr = result.url.utf8CString
+                let len = min(cStr.count, Int(urlOutSize) - 1)
+                cStr.withUnsafeBufferPointer { buf in
+                    urlOut?.update(from: buf.baseAddress!, count: len)
+                }
+                urlOut?[len] = 0
+                return result.expiresAt
+            }
+            cOpts.resolve_signed_url_ctx = unmanaged.toOpaque()
+        }
+
+        let r: mc_get_result_t = withOptionalCString(options.cacheKey) { cKey in
+            withOptionalCString(options.integrity) { cIntegrity in
+                cOpts.cache_key = cKey
+                cOpts.integrity = cIntegrity
+                return tagPtrs.withUnsafeMutableBufferPointer { tagsP in
+                    cOpts.tags = tagsP.count > 0 ? UnsafeMutablePointer(tagsP.baseAddress!) : nil
+                    return headerKeyPtrs.withUnsafeMutableBufferPointer { hkP in
+                        headerValPtrs.withUnsafeMutableBufferPointer { hvP in
+                            cOpts.header_keys = hkP.count > 0 ? UnsafeMutablePointer(hkP.baseAddress!) : nil
+                            cOpts.header_values = hvP.count > 0 ? UnsafeMutablePointer(hvP.baseAddress!) : nil
+                            return mc_get(native, url, &cOpts)
+                        }
+                    }
+                }
+            }
+        }
+
+        if let resolverBox = resolverBox {
+            Unmanaged.passUnretained(resolverBox).release()
+        }
+
         if let errPtr = r.error {
             let msg = String(cString: errPtr)
             throw CacheOnlyMissError(key: _string(r.key), message: msg)
@@ -166,8 +302,8 @@ public final class MediaCache: @unchecked Sendable {
         )
     }
 
-    public func get(_ url: URL, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = 0) throws -> CacheResult {
-        try get(url.absoluteString, strategy: strategy, ttl: ttl)
+    public func get(_ url: URL, options: GetOptions) throws -> CacheResult {
+        try get(url.absoluteString, options: options)
     }
 
     public func has(_ key: String) -> Bool {
@@ -395,9 +531,23 @@ private func _string(_ ptr: UnsafePointer<CChar>!) -> String {
     return String(cString: ptr)
 }
 
+private final class _SignedUrlResolverBox: @unchecked Sendable {
+    let resolver: SignedUrlResolver
+    init(resolver: @escaping SignedUrlResolver) {
+        self.resolver = resolver
+    }
+}
+
 private final class _EventContext: @unchecked Sendable {
     let handler: @Sendable (CacheEvent) -> Void
     init(handler: @escaping @Sendable (CacheEvent) -> Void) {
         self.handler = handler
     }
+}
+
+private func withOptionalCString<R>(_ string: String?, _ body: (UnsafePointer<CChar>?) -> R) -> R {
+    if let string = string {
+        return string.withCString { body($0) }
+    }
+    return body(nil)
 }

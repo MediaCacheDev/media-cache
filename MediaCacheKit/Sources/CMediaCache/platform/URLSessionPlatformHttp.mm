@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #include <mediacache/media_cache.h>
 #include <mediacache/platform_http.h>
+#include <mediacache/strategy_engine.h>
 #include <mediacache/mediacache.h>
 #include <algorithm>
 #include <functional>
@@ -201,17 +202,26 @@ public:
 
 } // anonymous namespace
 
-extern "C"
-void* mc_create_urlsession_http() {
-    return new std::shared_ptr<mediacache::PlatformHttp>(
-        std::make_shared<URLSessionPlatformHttp>());
+static mediacache::CacheStrategy intToStrategy(int s) {
+    switch (s) {
+        case 1:  return mediacache::CacheStrategy::NetworkFirst;
+        case 2:  return mediacache::CacheStrategy::StaleWhileRevalidate;
+        case 3:  return mediacache::CacheStrategy::CacheOnly;
+        case 4:  return mediacache::CacheStrategy::NetworkOnly;
+        default: return mediacache::CacheStrategy::CacheFirst;
+    }
 }
 
 extern "C"
-mc_cache_t mc_create_with_urlsession(const char* base_path, int64_t max_size_bytes) {
-    mediacache::MediaCacheConfig config;
-    config.basePath = base_path;
-    config.maxCacheSize = max_size_bytes;
-    config.http = std::make_shared<URLSessionPlatformHttp>();
-    return static_cast<mc_cache_t>(new mediacache::MediaCache(config));
+mc_cache_t mc_create_with_urlsession(const mc_config_t* c) {
+    mediacache::MediaCacheConfig cfg;
+    if (c->base_path) cfg.basePath = c->base_path;
+    if (c->max_size_bytes > 0) cfg.maxCacheSize = c->max_size_bytes;
+    cfg.defaultStrategy = intToStrategy(c->default_strategy);
+    cfg.defaultTTL = c->default_ttl;
+    if (c->max_concurrent_downloads > 0) cfg.maxConcurrentDownloads = c->max_concurrent_downloads;
+    if (c->cleanup_interval_ms > 0) cfg.cleanupIntervalMs = c->cleanup_interval_ms;
+    cfg.debug = c->debug != 0;
+    cfg.http = std::make_shared<URLSessionPlatformHttp>();
+    return static_cast<mc_cache_t>(new mediacache::MediaCache(cfg));
 }

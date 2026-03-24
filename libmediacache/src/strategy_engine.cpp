@@ -1,6 +1,9 @@
 #include <mediacache/strategy_engine.h>
 #include <mediacache/range_store.h>
 #include <mediacache/eviction_manager.h>
+#include <mediacache/integrity.h>
+#include <mediacache/cache_key.h>
+#include <mediacache/signed_url.h>
 #include <chrono>
 #include <future>
 #include <thread>
@@ -12,7 +15,8 @@ StrategyEngine::StrategyEngine(CacheIndex& index, RangeStore& store,
     : index_(index), store_(store), downloads_(downloads), eviction_(eviction) {}
 
 std::string StrategyEngine::resolveKey(const std::string& url, const GetOptions& opts) const {
-    return opts.cacheKey.empty() ? url : opts.cacheKey;
+    if (!opts.cacheKey.empty()) return opts.cacheKey;
+    return normalizeUrl(url);
 }
 
 bool StrategyEngine::isExpired(const CacheEntry& entry) const {
@@ -174,12 +178,31 @@ GetResult StrategyEngine::executeNetworkOnly(const std::string& key, const std::
 
 GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::string& url,
                                         const GetOptions& opts) {
+    std::string resolvedUrl = url;
+    int64_t signedUrlExpiresAt = 0;
+    if (opts.resolveSignedUrl) {
+        // Check if we have a cached signed URL that's still valid
+        auto existing = index_.get(key);
+        if (existing.has_value() && !existing->url.empty()
+            && existing->signedUrlExpiresAt > 0
+            && !isSignedUrlExpired(existing->signedUrlExpiresAt)) {
+            resolvedUrl = existing->url;
+            signedUrlExpiresAt = existing->signedUrlExpiresAt;
+        } else {
+            auto resolved = normalizeSignedUrlResult(opts.resolveSignedUrl(key));
+            if (!resolved.url.empty()) {
+                resolvedUrl = resolved.url;
+                signedUrlExpiresAt = resolved.expiresAt;
+            }
+        }
+    }
+
     std::promise<DownloadResult> promise;
     std::future<DownloadResult> future = promise.get_future();
 
     DownloadRequest req;
     req.key = key;
-    req.url = url;
+    req.url = resolvedUrl;
     req.rangeStart = -1;
     req.rangeEnd = -1;
     req.priority = opts.priority;
@@ -192,6 +215,24 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
 
     DownloadResult dr = future.get();
 
+    // On 403 with signed URL, try resolving a fresh URL and retrying once
+    if (!dr.success && opts.resolveSignedUrl && dr.httpStatus == 403) {
+        auto refreshed = normalizeSignedUrlResult(opts.resolveSignedUrl(key));
+        if (!refreshed.url.empty() && refreshed.url != resolvedUrl) {
+            resolvedUrl = refreshed.url;
+            signedUrlExpiresAt = refreshed.expiresAt;
+            std::promise<DownloadResult> retryPromise;
+            std::future<DownloadResult> retryFuture = retryPromise.get_future();
+            DownloadRequest retryReq = req;
+            retryReq.url = resolvedUrl;
+            downloads_.enqueue(retryReq, nullptr,
+                [&retryPromise](const DownloadResult& result) {
+                    retryPromise.set_value(result);
+                });
+            dr = retryFuture.get();
+        }
+    }
+
     if (!dr.success) {
         return GetResult{};
     }
@@ -203,12 +244,14 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
 
     CacheEntry entry;
     entry.key = key;
-    entry.url = url;
+    entry.url = opts.resolveSignedUrl ? resolvedUrl : url;
     entry.totalSize = dr.totalSize;
     entry.cachedBytes = dr.bytesDownloaded;
     entry.createdAt = now;
     entry.lastAccessedAt = now;
     entry.tags = opts.tags;
+    if (!opts.integrity.empty()) entry.integrity = opts.integrity;
+    if (signedUrlExpiresAt > 0) entry.signedUrlExpiresAt = signedUrlExpiresAt;
     if (ttl > 0) {
         entry.expiresAt = now + ttl * 1000;
     }
@@ -228,6 +271,13 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
         auto assembled = store_.assembleFile(key, dr.totalSize);
         if (assembled.has_value()) {
             result.uri = assembled->string();
+
+            if (!opts.integrity.empty() && !verifyIntegrity(result.uri, opts.integrity)) {
+                result.error = "INTEGRITY_MISMATCH: content hash does not match expected \"" + opts.integrity + "\"";
+                result.uri.clear();
+                index_.remove(key);
+                return result;
+            }
         }
     }
 

@@ -416,6 +416,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     _emitter: { value: emitter, enumerable: false },
     _storage: { value: config.storage, enumerable: false },
     _fetcher: { value: fetcher, enumerable: false },
+    _metadata: { value: metadata, enumerable: false },
   });
 
   return cache;

@@ -11,8 +11,9 @@
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_mediacache_reactnative_MediaCacheModule_nativeInstallJSI(
-    JNIEnv* env, jobject thiz, jlong runtimePtr, jstring basePath,
-    jlong maxSizeBytes, jobject httpExecutor)
+    JNIEnv* env, jobject thiz, jlong runtimePtr,
+    jstring cacheDir, jstring filesDir, jstring documentsDir,
+    jobject httpExecutor)
 {
     auto* rt = reinterpret_cast<facebook::jsi::Runtime*>(runtimePtr);
     if (!rt) {
@@ -20,9 +21,17 @@ Java_com_mediacache_reactnative_MediaCacheModule_nativeInstallJSI(
         return;
     }
 
-    const char* basePathChars = env->GetStringUTFChars(basePath, nullptr);
-    std::string basePathStr(basePathChars);
-    env->ReleaseStringUTFChars(basePath, basePathChars);
+    const char* cacheDirChars = env->GetStringUTFChars(cacheDir, nullptr);
+    std::string cacheDirStr(cacheDirChars);
+    env->ReleaseStringUTFChars(cacheDir, cacheDirChars);
+
+    const char* filesDirChars = env->GetStringUTFChars(filesDir, nullptr);
+    std::string filesDirStr(filesDirChars);
+    env->ReleaseStringUTFChars(filesDir, filesDirChars);
+
+    const char* docsDirChars = env->GetStringUTFChars(documentsDir, nullptr);
+    std::string docsDirStr(docsDirChars);
+    env->ReleaseStringUTFChars(documentsDir, docsDirChars);
 
     JavaVM* jvm = nullptr;
     env->GetJavaVM(&jvm);
@@ -30,6 +39,16 @@ Java_com_mediacache_reactnative_MediaCacheModule_nativeInstallJSI(
     auto http = std::shared_ptr<mediacache::PlatformHttp>(
         new mediacache::OkHttpPlatformHttp(jvm, httpExecutor));
 
-    mediacachern::installMediaCache(*rt, basePathStr, maxSizeBytes, std::move(http));
-    LOGI("JSI MediaCache installed (basePath=%s, maxSize=%lld)", basePathStr.c_str(), maxSizeBytes);
+    mediacachern::PathResolver resolver =
+        [cacheDirStr, filesDirStr, docsDirStr](
+            const std::string& name, const std::string& location) -> std::string {
+        std::string base;
+        if (location == "files") base = filesDirStr;
+        else if (location == "documents") base = docsDirStr;
+        else base = cacheDirStr;
+        return base + "/" + name;
+    };
+
+    mediacachern::installMediaCacheFactory(*rt, std::move(resolver), std::move(http));
+    LOGI("JSI MediaCache factory installed");
 }

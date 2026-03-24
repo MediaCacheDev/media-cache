@@ -28,6 +28,11 @@ final class CacheManager: ObservableObject {
     let cache: MediaCache
 
     init() {
-        cache = MediaCache(config: CacheConfig(maxSizeBytes: 100_000_000))
+        cache = MediaCache(config: CacheConfig(
+            maxSizeBytes: 100_000_000,
+            defaultStrategy: .cacheFirst,
+            maxConcurrentDownloads: 6,
+            debug: true
+        ))
     }
 }

@@ -12,9 +12,21 @@ extern "C" {
 typedef void* mc_cache_t;
 typedef void* mc_session_t;
 
+/* Cache config — zero-initialize for defaults (500MB, CacheFirst, no TTL). */
+typedef struct {
+    const char* base_path;
+    int64_t max_size_bytes;       /* 0 = use default (500MB) */
+    int default_strategy;         /* CacheStrategy int (0=CacheFirst) */
+    int64_t default_ttl;          /* seconds, 0 = no TTL */
+    int max_concurrent_downloads; /* 0 = use default (6) */
+    int64_t cleanup_interval_ms;  /* 0 = use default (3600000) */
+    int debug;                    /* boolean */
+    void* http;                   /* shared_ptr<PlatformHttp>* or NULL */
+} mc_config_t;
+
 /* Lifecycle */
-mc_cache_t mc_create(const char* base_path, int64_t max_size_bytes);
-mc_cache_t mc_create_with_urlsession(const char* base_path, int64_t max_size_bytes);
+mc_cache_t mc_create(const mc_config_t* config);
+mc_cache_t mc_create_with_urlsession(const mc_config_t* config);
 void mc_destroy(mc_cache_t cache);
 
 /* Get / Has */
@@ -26,7 +38,25 @@ typedef struct {
     const char* error;  /* NULL when no error; set on CacheOnly miss etc. */
 } mc_get_result_t;
 
-mc_get_result_t mc_get(mc_cache_t cache, const char* url, int strategy, int64_t ttl);
+/* Get options — zero-initialize for defaults (CacheFirst, no TTL, no extras). */
+typedef struct {
+    int strategy;                 /* CacheStrategy int (0=CacheFirst) */
+    int64_t ttl;                  /* seconds, 0 = no TTL */
+    const char* cache_key;        /* NULL = use url as key */
+    int ignore_server_headers;    /* boolean */
+    const char* integrity;        /* expected hash, NULL = skip */
+    const char** tags;            /* array of tag strings, NULL = none */
+    int tag_count;                /* number of tags */
+    const char** header_keys;     /* array of header key strings, NULL = none */
+    const char** header_values;   /* array of header value strings */
+    int header_count;             /* number of header key-value pairs */
+    /* Signed URL resolver callback: given a key, writes fresh signed URL to url_out.
+       Returns expires_at epoch ms (0 = unknown), -1 on error. NULL = no signed URLs. */
+    int64_t (*resolve_signed_url)(const char* key, char* url_out, int url_out_size, void* ctx);
+    void* resolve_signed_url_ctx; /* opaque context for the callback */
+} mc_get_options_t;
+
+mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);
 int mc_has(mc_cache_t cache, const char* key);
 
 /* Invalidation */
@@ -39,9 +69,8 @@ void mc_clear(mc_cache_t cache);
 #define MC_PREFETCH_FULL         1
 
 /* Streaming */
-mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url);
-mc_session_t mc_create_session_ex(mc_cache_t cache, const char* key, const char* url,
-                                  int prefetch_strategy);
+mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url,
+                               int prefetch_strategy);
 void mc_destroy_session(mc_session_t session);
 int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t end,
                      uint8_t* buffer, size_t buffer_size);

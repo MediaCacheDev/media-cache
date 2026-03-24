@@ -27,7 +27,7 @@ enum class InvalidationMode { HARD, SOFT }
 
 enum class VideoPrefetchStrategy {
     /** Download the entire file from byte 0 while playing — caches for offline. */
-    FULL_PREFETCH,
+    FULL,
     /** Download only the byte ranges the player needs on demand — saves bandwidth. */
     PROGRESSIVE
 }
@@ -35,6 +35,11 @@ enum class VideoPrefetchStrategy {
 data class CacheConfig(
     val basePath: String,
     val maxSizeBytes: Long = 500L * 1024 * 1024,
+    val defaultStrategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
+    val defaultTTL: Long = 0,
+    val maxConcurrentDownloads: Int = 6,
+    val cleanupIntervalMs: Long = 3_600_000,
+    val debug: Boolean = false,
 )
 
 data class CacheResult(
@@ -42,6 +47,26 @@ data class CacheResult(
     val fromCache: Boolean,
     val sizeBytes: Long,
     val key: String
+)
+
+data class SignedUrlResult(
+    val url: String,
+    val expiresAt: Long = 0,  // epoch ms, 0 = unknown
+)
+
+fun interface SignedUrlResolver {
+    fun resolve(key: String): SignedUrlResult
+}
+
+data class GetOptions(
+    val strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
+    val ttl: Long = 0,
+    val cacheKey: String? = null,
+    val ignoreServerHeaders: Boolean = false,
+    val integrity: String? = null,
+    val tags: List<String> = emptyList(),
+    val headers: Map<String, String> = emptyMap(),
+    val resolveSignedUrl: SignedUrlResolver? = null,
 )
 
 data class CacheStats(
@@ -101,7 +126,13 @@ class MediaCache private constructor(nativePtr: Long) {
     @Volatile private var destroyed = false
 
     constructor(config: CacheConfig) : this(
-        NativeBridge.createCacheWithHttp(config.basePath, config.maxSizeBytes, OkHttpExecutor())
+        NativeBridge.createCacheWithHttp(
+            config.basePath, config.maxSizeBytes,
+            config.defaultStrategy.value, config.defaultTTL,
+            config.maxConcurrentDownloads, config.cleanupIntervalMs,
+            if (config.debug) 1 else 0,
+            OkHttpExecutor()
+        )
     )
 
     constructor(context: Context, maxSizeBytes: Long = 500L * 1024 * 1024) : this(
@@ -132,18 +163,40 @@ class MediaCache private constructor(nativePtr: Long) {
         url: String,
         strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
         ttl: Long = 0
-    ): CacheResult = withContext(Dispatchers.IO) {
+    ): CacheResult = get(url, GetOptions(strategy = strategy, ttl = ttl))
+
+    suspend fun get(url: String, options: GetOptions): CacheResult = withContext(Dispatchers.IO) {
         checkNotDestroyed()
-        parseGetResult(NativeBridge.get(nativePtr, url, strategy.value, ttl))
+        parseGetResult(NativeBridge.get(
+            nativePtr, url,
+            options.strategy.value, options.ttl,
+            options.cacheKey, if (options.ignoreServerHeaders) 1 else 0,
+            options.integrity,
+            options.tags.toTypedArray(),
+            options.headers.keys.toTypedArray(),
+            options.headers.values.toTypedArray(),
+            options.resolveSignedUrl
+        ))
     }
 
     fun getBlocking(
         url: String,
         strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
         ttl: Long = 0
-    ): CacheResult {
+    ): CacheResult = getBlocking(url, GetOptions(strategy = strategy, ttl = ttl))
+
+    fun getBlocking(url: String, options: GetOptions): CacheResult {
         checkNotDestroyed()
-        return parseGetResult(NativeBridge.get(nativePtr, url, strategy.value, ttl))
+        return parseGetResult(NativeBridge.get(
+            nativePtr, url,
+            options.strategy.value, options.ttl,
+            options.cacheKey, if (options.ignoreServerHeaders) 1 else 0,
+            options.integrity,
+            options.tags.toTypedArray(),
+            options.headers.keys.toTypedArray(),
+            options.headers.values.toTypedArray(),
+            options.resolveSignedUrl
+        ))
     }
 
     fun has(key: String): Boolean {
@@ -170,7 +223,7 @@ class MediaCache private constructor(nativePtr: Long) {
     // ExoPlayer DataSource integration
     @UnstableApi
     fun dataSourceFactory(
-        prefetchStrategy: VideoPrefetchStrategy = VideoPrefetchStrategy.FULL_PREFETCH
+        prefetchStrategy: VideoPrefetchStrategy = VideoPrefetchStrategy.FULL
     ): DataSource.Factory {
         checkNotDestroyed()
         return CacheDataSourceFactory(nativePtr, prefetchStrategy)

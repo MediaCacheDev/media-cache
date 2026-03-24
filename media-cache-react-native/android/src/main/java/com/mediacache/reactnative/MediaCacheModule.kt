@@ -1,10 +1,12 @@
 package com.mediacache.reactnative
 
+import android.os.Environment
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
@@ -13,6 +15,7 @@ import com.mediacache.CacheStrategy
 import com.mediacache.EventCallback
 import com.mediacache.MediaCache
 import com.mediacache.NativeBridge
+import java.io.File
 
 class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext) {
 
@@ -22,16 +25,28 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
 
     override fun getName() = "MediaCacheNative"
 
-    private var cache: MediaCache? = null
-    private val nativeListeners = mutableMapOf<Int, Int>()
+    private val instances = mutableMapOf<Int, MediaCache>()
+    private var nextInstanceId = 1
     private var jsiInstalled = false
 
-    private fun getOrCreateCache(): MediaCache {
-        if (cache == null) {
-            val cacheDir = reactApplicationContext.cacheDir.resolve("mediacache").absolutePath
-            cache = MediaCache(CacheConfig(basePath = cacheDir))
+    private val instanceListeners = mutableMapOf<Int, MutableMap<Int, Int>>()
+    private val instanceSessions = mutableMapOf<Int, MutableMap<Int, Long>>()
+    private var nextListenerId = 1
+    private var nextSessionId = 1
+
+    private fun resolveBasePath(name: String, location: String): String {
+        val base = when (location) {
+            "files" -> reactApplicationContext.filesDir
+            "documents" -> reactApplicationContext.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)
+                ?: reactApplicationContext.filesDir
+            else -> reactApplicationContext.cacheDir
         }
-        return cache!!
+        return File(base, name).apply { mkdirs() }.absolutePath
+    }
+
+    private fun getInstance(instanceId: Int): MediaCache {
+        return instances[instanceId]
+            ?: throw IllegalArgumentException("No cache instance with id $instanceId")
     }
 
     override fun initialize() {
@@ -46,24 +61,104 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
             val runtimePtr = contextHolder?.get() ?: 0L
             if (runtimePtr == 0L) return
 
-            val cacheDir = reactApplicationContext.cacheDir.resolve("mediacache").apply { mkdirs() }
-            nativeInstallJSI(runtimePtr, cacheDir.absolutePath, 500L * 1024 * 1024, com.mediacache.OkHttpExecutor())
+            val cacheDir = reactApplicationContext.cacheDir.absolutePath
+            val filesDir = reactApplicationContext.filesDir.absolutePath
+            val documentsDir = (reactApplicationContext.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)
+                ?: reactApplicationContext.filesDir).absolutePath
+
+            nativeInstallJSI(runtimePtr, cacheDir, filesDir, documentsDir, com.mediacache.OkHttpExecutor())
             jsiInstalled = true
         } catch (e: Exception) {
             android.util.Log.w("MediaCacheRN", "JSI install deferred: ${e.message}")
         }
     }
 
-    private external fun nativeInstallJSI(runtimePtr: Long, basePath: String, maxSizeBytes: Long, httpExecutor: Any)
+    private external fun nativeInstallJSI(
+        runtimePtr: Long, cacheDir: String, filesDir: String, documentsDir: String, httpExecutor: Any
+    )
+
+    // --- Lifecycle ---
 
     @ReactMethod(isBlockingSynchronousMethod = true)
-    fun has(key: String): Boolean = getOrCreateCache().has(key)
+    fun create(config: ReadableMap): Int {
+        val name = config.getString("name") ?: "mediacache"
+        val location = config.getString("location") ?: "cache"
+        val basePath = if (config.hasKey("basePath") && !config.isNull("basePath")) {
+            config.getString("basePath")!!
+        } else {
+            resolveBasePath(name, location)
+        }
+        val maxSizeBytes = if (config.hasKey("maxSizeBytes")) config.getDouble("maxSizeBytes").toLong()
+            else 500L * 1024 * 1024
+        val defaultStrategy = if (config.hasKey("defaultStrategy")) {
+            CacheStrategy.entries.getOrElse(config.getInt("defaultStrategy")) { CacheStrategy.CACHE_FIRST }
+        } else CacheStrategy.CACHE_FIRST
+        val defaultTTL = if (config.hasKey("defaultTTL")) config.getDouble("defaultTTL").toLong() else 0L
+        val maxConcurrentDownloads = if (config.hasKey("maxConcurrentDownloads"))
+            config.getInt("maxConcurrentDownloads") else 6
+        val cleanupIntervalMs = if (config.hasKey("cleanupIntervalMs"))
+            config.getDouble("cleanupIntervalMs").toLong() else 3_600_000L
+        val debug = config.hasKey("debug") && config.getBoolean("debug")
+
+        val cache = MediaCache(CacheConfig(
+            basePath = basePath,
+            maxSizeBytes = maxSizeBytes,
+            defaultStrategy = defaultStrategy,
+            defaultTTL = defaultTTL,
+            maxConcurrentDownloads = maxConcurrentDownloads,
+            cleanupIntervalMs = cleanupIntervalMs,
+            debug = debug,
+        ))
+        val id = nextInstanceId++
+        instances[id] = cache
+        instanceListeners[id] = mutableMapOf()
+        instanceSessions[id] = mutableMapOf()
+        return id
+    }
 
     @ReactMethod
-    fun get(url: String, strategy: Int, ttl: Double, promise: Promise) {
+    fun destroy(instanceId: Int) {
+        instanceSessions.remove(instanceId)?.values?.forEach { NativeBridge.destroySession(it) }
+        instances.remove(instanceId)?.let { cache ->
+            val ptr = cache.getNativePtr()
+            instanceListeners.remove(instanceId)?.values?.forEach { NativeBridge.removeEvent(ptr, it) }
+            cache.destroy()
+        }
+    }
+
+    // --- Core API ---
+
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun has(instanceId: Int, key: String): Boolean = getInstance(instanceId).has(key)
+
+    @ReactMethod
+    fun get(instanceId: Int, url: String, options: ReadableMap, promise: Promise) {
         try {
-            val strategyEnum = CacheStrategy.entries[strategy]
-            val result = getOrCreateCache().getBlocking(url, strategyEnum, ttl.toLong())
+            val strategyEnum = CacheStrategy.entries.getOrElse(
+                if (options.hasKey("strategy")) options.getInt("strategy") else 0
+            ) { CacheStrategy.CACHE_FIRST }
+            val opts = GetOptions(
+                strategy = strategyEnum,
+                ttl = if (options.hasKey("ttl")) options.getDouble("ttl").toLong() else 0L,
+                cacheKey = if (options.hasKey("cacheKey")) options.getString("cacheKey") else null,
+                ignoreServerHeaders = options.hasKey("ignoreServerHeaders") && options.getBoolean("ignoreServerHeaders"),
+                integrity = if (options.hasKey("integrity")) options.getString("integrity") else null,
+                tags = if (options.hasKey("tags")) {
+                    val arr = options.getArray("tags")
+                    (0 until (arr?.size() ?: 0)).mapNotNull { arr?.getString(it) }
+                } else emptyList(),
+                headers = if (options.hasKey("headers")) {
+                    val hMap = options.getMap("headers")
+                    val iter = hMap?.keySetIterator()
+                    val result = mutableMapOf<String, String>()
+                    while (iter?.hasNextKey() == true) {
+                        val k = iter.nextKey()
+                        hMap?.getString(k)?.let { result[k] = it }
+                    }
+                    result
+                } else emptyMap(),
+            )
+            val result = getInstance(instanceId).getBlocking(url, opts)
             val map = Arguments.createMap()
             map.putString("uri", result.uri)
             map.putBoolean("fromCache", result.fromCache)
@@ -76,21 +171,21 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
     }
 
     @ReactMethod
-    fun invalidate(key: String) {
-        getOrCreateCache().invalidate(key)
+    fun invalidate(instanceId: Int, key: String) {
+        getInstance(instanceId).invalidate(key)
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
-    fun invalidateByTag(tag: String): Int = getOrCreateCache().invalidateByTag(tag)
+    fun invalidateByTag(instanceId: Int, tag: String): Int = getInstance(instanceId).invalidateByTag(tag)
 
     @ReactMethod
-    fun clear() {
-        getOrCreateCache().clear()
+    fun clear(instanceId: Int) {
+        getInstance(instanceId).clear()
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
-    fun stats(): WritableMap {
-        val s = getOrCreateCache().stats()
+    fun stats(instanceId: Int): WritableMap {
+        val s = getInstance(instanceId).stats()
         val map = Arguments.createMap()
         map.putDouble("totalSize", s.totalSize.toDouble())
         map.putDouble("maxSize", s.maxSize.toDouble())
@@ -102,8 +197,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
-    fun metrics(): WritableMap {
-        val m = getOrCreateCache().metrics()
+    fun metrics(instanceId: Int): WritableMap {
+        val m = getInstance(instanceId).metrics()
         val map = Arguments.createMap()
         map.putDouble("totalRequests", m.totalRequests.toDouble())
         map.putDouble("cacheHits", m.cacheHits.toDouble())
@@ -119,13 +214,13 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
     }
 
     @ReactMethod
-    fun resetMetrics() {
-        getOrCreateCache().resetMetrics()
+    fun resetMetrics(instanceId: Int) {
+        getInstance(instanceId).resetMetrics()
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
-    fun listAll(): WritableArray {
-        val entries = getOrCreateCache().listAll()
+    fun listAll(instanceId: Int): WritableArray {
+        val entries = getInstance(instanceId).listAll()
         val arr = Arguments.createArray()
         for (e in entries) {
             val obj = Arguments.createMap()
@@ -143,8 +238,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
-    fun sync(removeOrphans: Boolean): WritableMap {
-        val result = getOrCreateCache().sync(removeOrphans)
+    fun sync(instanceId: Int, removeOrphans: Boolean): WritableMap {
+        val result = getInstance(instanceId).sync(removeOrphans)
         val map = Arguments.createMap()
         map.putInt("orphanedEntries", result.orphanedEntries)
         map.putInt("orphanedFiles", result.orphanedFiles)
@@ -153,18 +248,18 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
     }
 
     @ReactMethod
-    fun cancelDownload(key: String) {
-        getOrCreateCache().cancelDownload(key)
+    fun cancelDownload(instanceId: Int, key: String) {
+        getInstance(instanceId).cancelDownload(key)
     }
 
     @ReactMethod
-    fun cancelAllDownloads() {
-        getOrCreateCache().cancelAllDownloads()
+    fun cancelAllDownloads(instanceId: Int) {
+        getInstance(instanceId).cancelAllDownloads()
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
-    fun createVideoSource(key: String, url: String): WritableMap {
-        val result = getOrCreateCache().getBlocking(url)
+    fun createVideoSource(instanceId: Int, key: String, url: String): WritableMap {
+        val result = getInstance(instanceId).getBlocking(url)
         val map = Arguments.createMap()
         map.putString("uri", result.uri)
         val ext = result.uri.substringAfterLast('.', "")
@@ -175,28 +270,25 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
         return map
     }
 
-    // Streaming session API
-
-    private val sessions = mutableMapOf<Int, Long>()
-    private var nextSessionId = 1
+    // --- Streaming sessions ---
 
     @ReactMethod(isBlockingSynchronousMethod = true)
-    fun createStreamingSession(key: String, url: String, prefetchStrategy: Int): Int {
-        val ptr = getOrCreateCache().getNativePtr()
+    fun createStreamingSession(instanceId: Int, key: String, url: String, prefetchStrategy: Int): Int {
+        val ptr = getInstance(instanceId).getNativePtr()
         val sessionPtr = NativeBridge.createSession(ptr, key, url, prefetchStrategy)
         val id = nextSessionId++
-        sessions[id] = sessionPtr
+        instanceSessions.getOrPut(instanceId) { mutableMapOf() }[id] = sessionPtr
         return id
     }
 
     @ReactMethod
-    fun destroyStreamingSession(sessionId: Int) {
-        sessions.remove(sessionId)?.let { NativeBridge.destroySession(it) }
+    fun destroyStreamingSession(instanceId: Int, sessionId: Int) {
+        instanceSessions[instanceId]?.remove(sessionId)?.let { NativeBridge.destroySession(it) }
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
-    fun getBufferedRanges(key: String): WritableArray {
-        val ptr = getOrCreateCache().getNativePtr()
+    fun getBufferedRanges(instanceId: Int, key: String): WritableArray {
+        val ptr = getInstance(instanceId).getNativePtr()
         val raw = NativeBridge.getBufferedRanges(ptr, key)
         val arr = Arguments.createArray()
         for (i in raw.indices step 2) {
@@ -209,29 +301,33 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
-    fun getTotalSize(key: String): Double {
-        val ptr = getOrCreateCache().getNativePtr()
+    fun getTotalSize(instanceId: Int, key: String): Double {
+        val ptr = getInstance(instanceId).getNativePtr()
         return NativeBridge.getTotalSize(ptr, key).toDouble()
     }
 
     @ReactMethod
-    fun requestRange(sessionId: Int, start: Double, end: Double) {
-        sessions[sessionId]?.let {
+    fun requestRange(instanceId: Int, sessionId: Int, start: Double, end: Double) {
+        instanceSessions[instanceId]?.get(sessionId)?.let {
             NativeBridge.sessionRequestRange(it, start.toLong(), end.toLong())
         }
     }
 
     @ReactMethod
-    fun sessionPlayerIdle(sessionId: Int) {
-        sessions[sessionId]?.let { NativeBridge.sessionPlayerIdle(it) }
+    fun sessionPlayerIdle(instanceId: Int, sessionId: Int) {
+        instanceSessions[instanceId]?.get(sessionId)?.let { NativeBridge.sessionPlayerIdle(it) }
     }
 
+    // --- Events ---
+
     @ReactMethod(isBlockingSynchronousMethod = true)
-    fun on(eventType: Int): Int {
-        val ptr = getOrCreateCache().getNativePtr()
+    fun on(instanceId: Int, eventType: Int): Int {
+        val ptr = getInstance(instanceId).getNativePtr()
+        val listenerId = nextListenerId++
         val nativeId = NativeBridge.onEvent(ptr, eventType, object : EventCallback {
             override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
                 val params = Arguments.createMap()
+                params.putInt("instanceId", instanceId)
                 params.putInt("type", type)
                 params.putString("key", key)
                 params.putDouble("sizeBytes", sizeBytes.toDouble())
@@ -243,15 +339,16 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
                 } catch (_: Exception) {}
             }
         })
-        nativeListeners[nativeId] = nativeId
-        return nativeId
+        instanceListeners.getOrPut(instanceId) { mutableMapOf() }[listenerId] = nativeId
+        return listenerId
     }
 
     @ReactMethod
-    fun removeListener(listenerId: Int) {
-        val ptr = getOrCreateCache().getNativePtr()
-        NativeBridge.removeEvent(ptr, listenerId)
-        nativeListeners.remove(listenerId)
+    fun removeListener(instanceId: Int, listenerId: Int) {
+        val ptr = getInstance(instanceId).getNativePtr()
+        instanceListeners[instanceId]?.remove(listenerId)?.let { nativeId ->
+            NativeBridge.removeEvent(ptr, nativeId)
+        }
     }
 
     @ReactMethod
@@ -264,18 +361,13 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
         // Required for NativeEventEmitter
     }
 
+    // --- Cleanup ---
+
     override fun onCatalystInstanceDestroy() {
-        sessions.values.forEach { NativeBridge.destroySession(it) }
-        sessions.clear()
-        cache?.let { c ->
-            val ptr = c.getNativePtr()
-            nativeListeners.keys.toList().forEach { id ->
-                NativeBridge.removeEvent(ptr, id)
-            }
-            nativeListeners.clear()
-            c.destroy()
+        for ((instanceId, cache) in instances.toMap()) {
+            destroy(instanceId)
         }
-        cache = null
+        instances.clear()
         super.onCatalystInstanceDestroy()
     }
 }

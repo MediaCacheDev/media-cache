@@ -42,6 +42,7 @@ std::vector<jsi::PropNameID> MediaCacheHostObject::getPropertyNames(jsi::Runtime
     names.push_back(jsi::PropNameID::forAscii(rt, "createVideoSource"));
     names.push_back(jsi::PropNameID::forAscii(rt, "on"));
     names.push_back(jsi::PropNameID::forAscii(rt, "removeListener"));
+    names.push_back(jsi::PropNameID::forAscii(rt, "destroy"));
     names.push_back(jsi::PropNameID::forAscii(rt, "createStreamingSession"));
     names.push_back(jsi::PropNameID::forAscii(rt, "destroyStreamingSession"));
     names.push_back(jsi::PropNameID::forAscii(rt, "getBufferedRanges"));
@@ -69,6 +70,7 @@ jsi::Value MediaCacheHostObject::get(jsi::Runtime& rt, const jsi::PropNameID& na
     if (prop == "createVideoSource") return makeCreateVideoSourceFunction(rt);
     if (prop == "on") return makeOnFunction(rt);
     if (prop == "removeListener") return makeRemoveListenerFunction(rt);
+    if (prop == "destroy") return makeDestroyFunction(rt);
     if (prop == "createStreamingSession") return makeCreateStreamingSessionFunction(rt);
     if (prop == "destroyStreamingSession") return makeDestroyStreamingSessionFunction(rt);
     if (prop == "getBufferedRanges") return makeGetBufferedRangesFunction(rt);
@@ -367,7 +369,7 @@ jsi::Value MediaCacheHostObject::makeCreateStreamingSessionFunction(jsi::Runtime
 
             mediacache::StreamingConfig config;
             config.prefetchStrategy = (strategy == 1)
-                ? mediacache::PrefetchStrategy::FullPrefetch
+                ? mediacache::PrefetchStrategy::Full
                 : mediacache::PrefetchStrategy::Progressive;
 
             auto session = cache_.createStreamingSession(key, url, config);
@@ -460,16 +462,95 @@ jsi::Value MediaCacheHostObject::makeSessionPlayerIdleFunction(jsi::Runtime& rt)
         });
 }
 
-void installMediaCache(jsi::Runtime& rt, const std::string& basePath,
-                       int64_t maxSize, std::shared_ptr<mediacache::PlatformHttp> http) {
-    mediacache::MediaCacheConfig config;
-    config.basePath = basePath;
-    config.maxCacheSize = maxSize;
-    config.http = std::move(http);
+// destroy() -> void — tears down listeners and sessions early
+jsi::Value MediaCacheHostObject::makeDestroyFunction(jsi::Runtime& rt) {
+    return jsi::Function::createFromHostFunction(
+        rt, jsi::PropNameID::forAscii(rt, "destroy"), 0,
+        [this](jsi::Runtime&, const jsi::Value&,
+               const jsi::Value*, size_t) -> jsi::Value {
+            {
+                std::lock_guard<std::mutex> lock(sessionMutex_);
+                sessions_.clear();
+            }
+            {
+                std::lock_guard<std::mutex> lock(listenerMutex_);
+                for (auto& [id, unsub] : unsubscribers_) {
+                    unsub();
+                }
+                unsubscribers_.clear();
+            }
+            return jsi::Value::undefined();
+        });
+}
 
-    auto hostObject = std::make_shared<MediaCacheHostObject>(config);
-    auto obj = jsi::Object::createFromHostObject(rt, hostObject);
-    rt.global().setProperty(rt, "__MediaCacheProxy", std::move(obj));
+static mediacache::MediaCacheConfig parseJSConfig(
+    jsi::Runtime& rt,
+    const jsi::Object& jsConfig,
+    const PathResolver& resolver,
+    std::shared_ptr<mediacache::PlatformHttp> http)
+{
+    mediacache::MediaCacheConfig cfg;
+
+    std::string name = jsConfig.getProperty(rt, "name").asString(rt).utf8(rt);
+    std::string location = "cache";
+    if (jsConfig.hasProperty(rt, "location")) {
+        location = jsConfig.getProperty(rt, "location").asString(rt).utf8(rt);
+    }
+
+    if (jsConfig.hasProperty(rt, "basePath") && !jsConfig.getProperty(rt, "basePath").isUndefined()) {
+        cfg.basePath = jsConfig.getProperty(rt, "basePath").asString(rt).utf8(rt);
+    } else {
+        cfg.basePath = resolver(name, location);
+    }
+
+    if (jsConfig.hasProperty(rt, "maxSizeBytes")) {
+        cfg.maxCacheSize = static_cast<int64_t>(jsConfig.getProperty(rt, "maxSizeBytes").asNumber());
+    }
+    if (jsConfig.hasProperty(rt, "defaultStrategy")) {
+        cfg.defaultStrategy = static_cast<mediacache::CacheStrategy>(
+            static_cast<int>(jsConfig.getProperty(rt, "defaultStrategy").asNumber()));
+    }
+    if (jsConfig.hasProperty(rt, "defaultTTL")) {
+        cfg.defaultTTL = static_cast<int64_t>(jsConfig.getProperty(rt, "defaultTTL").asNumber());
+    }
+    if (jsConfig.hasProperty(rt, "maxConcurrentDownloads")) {
+        cfg.maxConcurrentDownloads = static_cast<int>(
+            jsConfig.getProperty(rt, "maxConcurrentDownloads").asNumber());
+    }
+    if (jsConfig.hasProperty(rt, "cleanupIntervalMs")) {
+        cfg.cleanupIntervalMs = static_cast<int64_t>(
+            jsConfig.getProperty(rt, "cleanupIntervalMs").asNumber());
+    }
+    if (jsConfig.hasProperty(rt, "debug")) {
+        cfg.debug = jsConfig.getProperty(rt, "debug").getBool();
+    }
+
+    cfg.http = std::move(http);
+    return cfg;
+}
+
+void installMediaCacheFactory(jsi::Runtime& rt,
+                              PathResolver resolver,
+                              std::shared_ptr<mediacache::PlatformHttp> http) {
+    auto sharedResolver = std::make_shared<PathResolver>(std::move(resolver));
+    auto sharedHttp = std::move(http);
+
+    auto factory = jsi::Function::createFromHostFunction(
+        rt, jsi::PropNameID::forAscii(rt, "__createMediaCache"), 1,
+        [sharedResolver, sharedHttp](
+            jsi::Runtime& rt, const jsi::Value&,
+            const jsi::Value* args, size_t count) -> jsi::Value {
+            if (count < 1 || !args[0].isObject()) {
+                throw jsi::JSError(rt, "__createMediaCache requires a config object");
+            }
+            auto jsConfig = args[0].asObject(rt);
+            auto cfg = parseJSConfig(rt, jsConfig, *sharedResolver, sharedHttp);
+
+            auto hostObject = std::make_shared<MediaCacheHostObject>(cfg);
+            return jsi::Object::createFromHostObject(rt, hostObject);
+        });
+
+    rt.global().setProperty(rt, "__createMediaCache", std::move(factory));
 }
 
 }  // namespace mediacachern

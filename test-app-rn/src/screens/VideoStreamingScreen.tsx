@@ -155,7 +155,7 @@ export function VideoStreamingScreen() {
         />
         <InfoRow
           label="Strategy"
-          value={strategy === 'progressive' ? 'Progressive (~30s window)' : 'Full Prefetch'}
+          value={strategy === 'progressive' ? 'Progressive (~30s window)' : 'Full (downloads entire file)'}
         />
       </View>
 

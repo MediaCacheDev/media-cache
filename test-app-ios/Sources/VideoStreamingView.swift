@@ -15,7 +15,7 @@ struct VideoStreamingView: View {
     @State private var cachedRanges: [MediaCache.ByteRange] = []
     @State private var cachedBytes: Int64 = 0
     @State private var resolvedContentLength: Int64 = -1
-    @State private var prefetchStrategy: VideoPrefetchStrategy = .fullPrefetch
+    @State private var prefetchStrategy: VideoPrefetchStrategy = .full
 
     private let ticker = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
 
@@ -56,7 +56,7 @@ struct VideoStreamingView: View {
 
             Picker("Prefetch", selection: $prefetchStrategy) {
                 Text("Progressive").tag(VideoPrefetchStrategy.progressive)
-                Text("Full Prefetch").tag(VideoPrefetchStrategy.fullPrefetch)
+                Text("Full").tag(VideoPrefetchStrategy.full)
             }
             .pickerStyle(.segmented)
 

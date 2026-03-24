@@ -70,7 +70,7 @@ import kotlinx.coroutines.delay
 @UnstableApi
 @Composable
 fun VideoStreamingScreen(cache: MediaCache) {
-    var prefetchStrategy by remember { mutableStateOf(VideoPrefetchStrategy.FULL_PREFETCH) }
+    var prefetchStrategy by remember { mutableStateOf(VideoPrefetchStrategy.FULL) }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var bufferController by remember { mutableStateOf<ProgressiveBufferController?>(null) }
     val context = LocalContext.current
@@ -200,20 +200,20 @@ fun VideoStreamingScreen(cache: MediaCache) {
                 label = { Text("Progressive") }
             )
             FilterChip(
-                selected = prefetchStrategy == VideoPrefetchStrategy.FULL_PREFETCH,
+                selected = prefetchStrategy == VideoPrefetchStrategy.FULL,
                 onClick = {
-                    if (prefetchStrategy != VideoPrefetchStrategy.FULL_PREFETCH) {
+                    if (prefetchStrategy != VideoPrefetchStrategy.FULL) {
                         tearDown()
                         cache.clear()
                         resetUIState()
-                        prefetchStrategy = VideoPrefetchStrategy.FULL_PREFETCH
+                        prefetchStrategy = VideoPrefetchStrategy.FULL
                     }
                 },
-                label = { Text("Full Prefetch") }
+                label = { Text("Full") }
             )
         }
         Text(
-            if (prefetchStrategy == VideoPrefetchStrategy.FULL_PREFETCH)
+            if (prefetchStrategy == VideoPrefetchStrategy.FULL)
                 "Downloads the entire file from byte 0 — caches for offline."
             else
                 "Downloads ~30 s ahead of playback. Pauses downloads when player pauses.",

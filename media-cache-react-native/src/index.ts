@@ -1,4 +1,4 @@
-import { NativeModules, NativeEventEmitter, Platform } from 'react-native';
+import { NativeModules, NativeEventEmitter } from 'react-native';
 import type {
   CacheResult,
   CacheStats,
@@ -10,6 +10,7 @@ import type {
   CacheStrategy,
   EventType,
   MediaCacheConfig,
+  NativeCreateConfig,
   VideoSource,
   NativeMediaCache,
   PrefetchStrategy,
@@ -47,79 +48,180 @@ const EVENT_TYPE_MAP: Record<EventType, number> = {
   error: 13,
 };
 
-function getNativeModule(): NativeMediaCache {
-  const jsiModule = (global as any).__MediaCacheProxy;
-  if (jsiModule) return jsiModule;
-
-  const nativeModule = NativeModules.MediaCacheNative;
-  if (nativeModule) return nativeModule;
-
-  throw new Error(
-    'media-cache-react-native: Native module not found. ' +
-      'Make sure the package is properly linked.',
-  );
+function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
+  return {
+    name: config.name,
+    location: config.location ?? 'cache',
+    basePath: config.basePath,
+    maxSizeBytes: config.maxSizeBytes ?? 500 * 1024 * 1024,
+    defaultStrategy: STRATEGY_MAP[config.defaultStrategy ?? 'cache-first'],
+    defaultTTL: config.defaultTTL ?? 0,
+    maxConcurrentDownloads: config.maxConcurrentDownloads ?? 6,
+    cleanupIntervalMs: config.cleanupIntervalMs ?? 3_600_000,
+    debug: config.debug ?? false,
+  };
 }
 
-export class MediaCache {
-  private native: NativeMediaCache;
+type JSIInstance = {
+  get(url: string, strategy: number, ttl: number): CacheResult;
+  has(key: string): boolean;
+  invalidate(key: string): void;
+  invalidateByTag(tag: string): number;
+  clear(): void;
+  stats(): CacheStats;
+  metrics(): CacheMetrics;
+  resetMetrics(): void;
+  listAll(): CacheEntry[];
+  sync(removeOrphans: boolean): SyncResult;
+  cancelDownload(key: string): void;
+  cancelAllDownloads(): void;
+  createVideoSource(key: string, url: string): VideoSource;
+  on(eventType: number, callback: (event: CacheEvent) => void): number;
+  removeListener(id: number): void;
+  createStreamingSession(key: string, url: string, prefetchStrategy: number): number;
+  destroyStreamingSession(sessionId: number): void;
+  getBufferedRanges(key: string): ByteRange[];
+  getTotalSize(key: string): number;
+  requestRange(sessionId: number, start: number, end: number): void;
+  sessionPlayerIdle(sessionId: number): void;
+  destroy(): void;
+};
 
-  constructor(_config?: MediaCacheConfig) {
-    this.native = getNativeModule();
+export class MediaCache {
+  private _jsi: JSIInstance | null = null;
+  private _nm: NativeMediaCache | null = null;
+  private _instanceId: number = -1;
+  private _destroyed = false;
+
+  constructor(config: MediaCacheConfig) {
+    const nativeConfig = serializeConfig(config);
+
+    // Try JSI factory first (registered as globalThis.__createMediaCache)
+    const jsiFactory = (globalThis as any).__createMediaCache;
+    if (typeof jsiFactory === 'function') {
+      this._jsi = jsiFactory(nativeConfig) as JSIInstance;
+      return;
+    }
+
+    // Fall back to NativeModule
+    const nm = NativeModules.MediaCacheNative as NativeMediaCache | undefined;
+    if (!nm) {
+      throw new Error(
+        'media-cache-react-native: Native module not found. ' +
+          'Make sure the package is properly linked.',
+      );
+    }
+    this._nm = nm;
+    this._instanceId = nm.create(nativeConfig);
+  }
+
+  private ensureAlive(): void {
+    if (this._destroyed) {
+      throw new Error('MediaCache instance has been destroyed');
+    }
+  }
+
+  destroy(): void {
+    if (this._destroyed) return;
+    this._destroyed = true;
+    if (this._jsi) {
+      this._jsi.destroy();
+      this._jsi = null;
+    } else if (this._nm) {
+      this._nm.destroy(this._instanceId);
+      this._nm = null;
+    }
   }
 
   async get(url: string, opts?: GetOptions): Promise<CacheResult> {
+    this.ensureAlive();
     const strategy = STRATEGY_MAP[opts?.strategy ?? 'cache-first'];
     const ttl = opts?.ttl ?? 0;
-    const result = this.native.get(url, strategy, ttl);
+
+    if (this._jsi) {
+      return Promise.resolve(this._jsi.get(url, strategy, ttl));
+    }
+
+    const nativeOpts: Record<string, unknown> = { strategy, ttl };
+    if (opts?.cacheKey) nativeOpts.cacheKey = opts.cacheKey;
+    if (opts?.ignoreServerHeaders) nativeOpts.ignoreServerHeaders = true;
+    if (opts?.integrity) nativeOpts.integrity = opts.integrity;
+    if (opts?.tags && opts.tags.length > 0) nativeOpts.tags = opts.tags;
+    if (opts?.headers && Object.keys(opts.headers).length > 0) nativeOpts.headers = opts.headers;
+    const result = this._nm!.get(this._instanceId, url, nativeOpts);
     return result instanceof Promise ? result : Promise.resolve(result);
   }
 
   has(key: string): boolean {
-    return this.native.has(key);
+    this.ensureAlive();
+    if (this._jsi) return this._jsi.has(key);
+    return this._nm!.has(this._instanceId, key);
   }
 
   invalidate(key: string): void {
-    this.native.invalidate(key);
+    this.ensureAlive();
+    if (this._jsi) return this._jsi.invalidate(key);
+    this._nm!.invalidate(this._instanceId, key);
   }
 
   invalidateByTag(tag: string): number {
-    return this.native.invalidateByTag(tag);
+    this.ensureAlive();
+    if (this._jsi) return this._jsi.invalidateByTag(tag);
+    return this._nm!.invalidateByTag(this._instanceId, tag);
   }
 
   clear(): void {
-    this.native.clear();
+    this.ensureAlive();
+    if (this._jsi) return this._jsi.clear();
+    this._nm!.clear(this._instanceId);
   }
 
   stats(): CacheStats {
-    return this.native.stats();
+    this.ensureAlive();
+    if (this._jsi) return this._jsi.stats();
+    return this._nm!.stats(this._instanceId);
   }
 
   metrics(): CacheMetrics {
-    return this.native.metrics();
+    this.ensureAlive();
+    if (this._jsi) return this._jsi.metrics();
+    return this._nm!.metrics(this._instanceId);
   }
 
   resetMetrics(): void {
-    this.native.resetMetrics();
+    this.ensureAlive();
+    if (this._jsi) return this._jsi.resetMetrics();
+    this._nm!.resetMetrics(this._instanceId);
   }
 
   listAll(): CacheEntry[] {
-    return this.native.listAll();
+    this.ensureAlive();
+    if (this._jsi) return this._jsi.listAll();
+    return this._nm!.listAll(this._instanceId);
   }
 
   sync(removeOrphans: boolean = true): SyncResult {
-    return this.native.sync(removeOrphans);
+    this.ensureAlive();
+    if (this._jsi) return this._jsi.sync(removeOrphans);
+    return this._nm!.sync(this._instanceId, removeOrphans);
   }
 
   cancelDownload(key: string): void {
-    this.native.cancelDownload(key);
+    this.ensureAlive();
+    if (this._jsi) return this._jsi.cancelDownload(key);
+    this._nm!.cancelDownload(this._instanceId, key);
   }
 
   cancelAllDownloads(): void {
-    this.native.cancelAllDownloads();
+    this.ensureAlive();
+    if (this._jsi) return this._jsi.cancelAllDownloads();
+    this._nm!.cancelAllDownloads(this._instanceId);
   }
 
   createVideoSource(key: string, url: string): VideoSource {
-    return this.native.createVideoSource(key, url);
+    this.ensureAlive();
+    if (this._jsi) return this._jsi.createVideoSource(key, url);
+    return this._nm!.createVideoSource(this._instanceId, key, url);
   }
 
   createStreamingSession(
@@ -127,46 +229,62 @@ export class MediaCache {
     url: string,
     prefetchStrategy: PrefetchStrategy = 'progressive',
   ): StreamingSessionInfo {
+    this.ensureAlive();
     const strategyNum = prefetchStrategy === 'full' ? 1 : 0;
-    const sessionId = this.native.createStreamingSession(key, url, strategyNum);
+    if (this._jsi) {
+      const sessionId = this._jsi.createStreamingSession(key, url, strategyNum);
+      return { sessionId, key };
+    }
+    const sessionId = this._nm!.createStreamingSession(this._instanceId, key, url, strategyNum);
     return { sessionId, key };
   }
 
   destroyStreamingSession(sessionId: number): void {
-    this.native.destroyStreamingSession(sessionId);
+    this.ensureAlive();
+    if (this._jsi) return this._jsi.destroyStreamingSession(sessionId);
+    this._nm!.destroyStreamingSession(this._instanceId, sessionId);
   }
 
   getBufferedRanges(key: string): ByteRange[] {
-    return this.native.getBufferedRanges(key);
+    this.ensureAlive();
+    if (this._jsi) return this._jsi.getBufferedRanges(key);
+    return this._nm!.getBufferedRanges(this._instanceId, key);
   }
 
   getTotalSize(key: string): number {
-    return this.native.getTotalSize(key);
+    this.ensureAlive();
+    if (this._jsi) return this._jsi.getTotalSize(key);
+    return this._nm!.getTotalSize(this._instanceId, key);
   }
 
   requestRange(sessionId: number, start: number, end: number): void {
-    this.native.requestRange(sessionId, start, end);
+    this.ensureAlive();
+    if (this._jsi) return this._jsi.requestRange(sessionId, start, end);
+    this._nm!.requestRange(this._instanceId, sessionId, start, end);
   }
 
   sessionPlayerIdle(sessionId: number): void {
-    this.native.sessionPlayerIdle(sessionId);
+    this.ensureAlive();
+    if (this._jsi) return this._jsi.sessionPlayerIdle(sessionId);
+    this._nm!.sessionPlayerIdle(this._instanceId, sessionId);
   }
 
   on(eventType: EventType, callback: (event: CacheEvent) => void): () => void {
+    this.ensureAlive();
     const typeNum = EVENT_TYPE_MAP[eventType];
-    const isJSI = !!(global as any).__MediaCacheProxy;
 
-    if (isJSI) {
-      const id = this.native.on(typeNum, callback);
-      return () => this.native.removeListener(id);
+    if (this._jsi) {
+      const id = this._jsi.on(typeNum, callback);
+      return () => {
+        if (!this._destroyed && this._jsi) this._jsi.removeListener(id);
+      };
     }
 
-    // NativeModule path: register native listener, receive via DeviceEventEmitter
-    const id = this.native.on(typeNum, () => {});
-    const nativeModule = NativeModules.MediaCacheNative;
-    const emitter = new NativeEventEmitter(nativeModule);
+    // NativeModule path
+    const id = this._nm!.on(this._instanceId, typeNum, () => {});
+    const emitter = new NativeEventEmitter(NativeModules.MediaCacheNative);
     const sub = emitter.addListener('MediaCacheEvent', (data: any) => {
-      if (data.type === typeNum) {
+      if (data.instanceId === this._instanceId && data.type === typeNum) {
         callback({
           type: eventType,
           key: data.key,
@@ -176,7 +294,9 @@ export class MediaCache {
       }
     });
     return () => {
-      this.native.removeListener(id);
+      if (!this._destroyed && this._nm) {
+        this._nm.removeListener(this._instanceId, id);
+      }
       sub.remove();
     };
   }

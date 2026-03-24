@@ -45,13 +45,35 @@ static NSDictionary* entryToDict(mc_entry_t e) {
     };
 }
 
+static NSString* resolveBasePath(NSString *name, NSString *location) {
+    NSString *base;
+    if ([location isEqualToString:@"files"]) {
+        NSString *lib = [NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES)
+                         firstObject];
+        base = [lib stringByAppendingPathComponent:@"Files"];
+    } else if ([location isEqualToString:@"documents"]) {
+        base = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)
+                firstObject];
+    } else {
+        base = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES)
+                firstObject];
+    }
+    NSString *path = [base stringByAppendingPathComponent:name];
+    [[NSFileManager defaultManager] createDirectoryAtPath:path
+                              withIntermediateDirectories:YES
+                                               attributes:nil
+                                                    error:nil];
+    return path;
+}
+
 @interface MediaCacheModule : RCTEventEmitter <RCTBridgeModule>
 @end
 
 @implementation MediaCacheModule {
-    mc_cache_t _cache;
-    NSMutableDictionary<NSNumber*, NSNumber*> *_listeners;
-    NSMutableDictionary<NSNumber*, NSValue*> *_sessions;
+    NSMutableDictionary<NSNumber*, NSValue*> *_instances;   // instanceId -> mc_cache_t (wrapped)
+    NSMutableDictionary<NSNumber*, NSMutableDictionary<NSNumber*, NSNumber*>*> *_listeners;
+    NSMutableDictionary<NSNumber*, NSMutableDictionary<NSNumber*, NSValue*>*> *_sessions;
+    int _nextInstanceId;
     int _nextListenerId;
     int _nextSessionId;
     BOOL _hasListeners;
@@ -66,9 +88,10 @@ RCT_EXPORT_MODULE(MediaCacheNative)
 - (instancetype)init {
     self = [super init];
     if (self) {
-        _cache = NULL;
+        _instances = [NSMutableDictionary new];
         _listeners = [NSMutableDictionary new];
         _sessions = [NSMutableDictionary new];
+        _nextInstanceId = 1;
         _nextListenerId = 1;
         _nextSessionId = 1;
         _hasListeners = NO;
@@ -88,50 +111,140 @@ RCT_EXPORT_MODULE(MediaCacheNative)
     _hasListeners = NO;
 }
 
-- (mc_cache_t)getCache {
-    if (!_cache) {
-        NSString *basePath = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES)
-                              firstObject];
-        basePath = [basePath stringByAppendingPathComponent:@"mediacache"];
+- (mc_cache_t)cacheForInstance:(int)instanceId {
+    NSValue *val = _instances[@(instanceId)];
+    if (!val) return NULL;
+    return (mc_cache_t)[val pointerValue];
+}
 
-        [[NSFileManager defaultManager] createDirectoryAtPath:basePath
-                                  withIntermediateDirectories:YES
-                                                   attributes:nil
-                                                        error:nil];
-
-        _cache = mc_create_with_urlsession(basePath.UTF8String, 500 * 1024 * 1024);
+- (void)destroyInstance:(int)instanceId {
+    // Clean up sessions
+    NSMutableDictionary *sessMap = _sessions[@(instanceId)];
+    if (sessMap) {
+        for (NSValue *val in sessMap.allValues) {
+            mc_session_t session = (mc_session_t)[val pointerValue];
+            mc_destroy_session(session);
+        }
+        [_sessions removeObjectForKey:@(instanceId)];
     }
-    return _cache;
+
+    // Clean up listeners and cache
+    mc_cache_t cache = [self cacheForInstance:instanceId];
+    if (cache) {
+        NSMutableDictionary *listMap = _listeners[@(instanceId)];
+        if (listMap) {
+            for (NSNumber *nativeId in listMap.allValues) {
+                mc_remove_event(cache, nativeId.intValue);
+            }
+            [_listeners removeObjectForKey:@(instanceId)];
+        }
+        mc_destroy(cache);
+        [_instances removeObjectForKey:@(instanceId)];
+    }
 }
 
 - (void)dealloc {
-    for (NSValue *val in _sessions.allValues) {
-        mc_session_t session = (mc_session_t)[val pointerValue];
-        mc_destroy_session(session);
-    }
-    [_sessions removeAllObjects];
-
-    if (_cache) {
-        for (NSNumber *lid in _listeners.allValues) {
-            mc_remove_event(_cache, lid.intValue);
-        }
-        mc_destroy(_cache);
-        _cache = NULL;
+    for (NSNumber *instanceId in _instances.allKeys.copy) {
+        [self destroyInstance:instanceId.intValue];
     }
 }
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(has:(NSString *)key) {
-    return @(mc_has([self getCache], key.UTF8String) != 0);
+// --- Lifecycle ---
+
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(create:(NSDictionary *)config) {
+    NSString *name = config[@"name"] ?: @"mediacache";
+    NSString *location = config[@"location"] ?: @"cache";
+    NSString *basePath = config[@"basePath"];
+    if (!basePath || [basePath isKindOfClass:[NSNull class]]) {
+        basePath = resolveBasePath(name, location);
+    }
+
+    mc_config_t c = {};
+    c.base_path = basePath.UTF8String;
+    c.max_size_bytes = config[@"maxSizeBytes"] ? [config[@"maxSizeBytes"] longLongValue] : 500LL * 1024 * 1024;
+    c.default_strategy = config[@"defaultStrategy"] ? [config[@"defaultStrategy"] intValue] : 0;
+    c.default_ttl = config[@"defaultTTL"] ? [config[@"defaultTTL"] longLongValue] : 0;
+    c.max_concurrent_downloads = config[@"maxConcurrentDownloads"] ? [config[@"maxConcurrentDownloads"] intValue] : 0;
+    c.cleanup_interval_ms = config[@"cleanupIntervalMs"] ? [config[@"cleanupIntervalMs"] longLongValue] : 0;
+    c.debug = config[@"debug"] ? [config[@"debug"] boolValue] : 0;
+    c.http = NULL;
+
+    mc_cache_t cache = mc_create_with_urlsession(&c);
+    int instanceId = _nextInstanceId++;
+    _instances[@(instanceId)] = [NSValue valueWithPointer:cache];
+    _listeners[@(instanceId)] = [NSMutableDictionary new];
+    _sessions[@(instanceId)] = [NSMutableDictionary new];
+    return @(instanceId);
 }
 
-RCT_EXPORT_METHOD(get:(NSString *)url
-                  strategy:(int)strategy
-                  ttl:(double)ttl
+RCT_EXPORT_METHOD(destroy:(int)instanceId) {
+    [self destroyInstance:instanceId];
+}
+
+// --- Core API ---
+
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(has:(int)instanceId key:(NSString *)key) {
+    mc_cache_t cache = [self cacheForInstance:instanceId];
+    if (!cache) return @(NO);
+    return @(mc_has(cache, key.UTF8String) != 0);
+}
+
+RCT_EXPORT_METHOD(get:(int)instanceId
+                  url:(NSString *)url
+                  options:(NSDictionary *)options
                   resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject) {
+    mc_cache_t cache = [self cacheForInstance:instanceId];
+    if (!cache) {
+        reject(@"CACHE_ERROR", @"Invalid instance", nil);
+        return;
+    }
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         @try {
-            mc_get_result_t r = mc_get([self getCache], url.UTF8String, strategy, (int64_t)ttl);
+            mc_get_options_t opts = {};
+            opts.strategy = options[@"strategy"] ? [options[@"strategy"] intValue] : 0;
+            opts.ttl = options[@"ttl"] ? [options[@"ttl"] longLongValue] : 0;
+            opts.ignore_server_headers = options[@"ignoreServerHeaders"] ? [options[@"ignoreServerHeaders"] boolValue] : 0;
+
+            NSString *cacheKey = options[@"cacheKey"];
+            opts.cache_key = cacheKey ? cacheKey.UTF8String : NULL;
+
+            NSString *integrity = options[@"integrity"];
+            opts.integrity = integrity ? integrity.UTF8String : NULL;
+
+            NSArray<NSString *> *tags = options[@"tags"];
+            NSMutableArray<NSValue *> *tagStorage = [NSMutableArray array];
+            const char **tagPtrs = NULL;
+            if (tags.count > 0) {
+                tagPtrs = (const char **)calloc(tags.count, sizeof(const char *));
+                for (NSUInteger i = 0; i < tags.count; i++) {
+                    tagPtrs[i] = tags[i].UTF8String;
+                }
+                opts.tags = tagPtrs;
+                opts.tag_count = (int)tags.count;
+            }
+
+            NSDictionary<NSString *, NSString *> *headers = options[@"headers"];
+            const char **hKeys = NULL, **hVals = NULL;
+            if (headers.count > 0) {
+                NSArray<NSString *> *allKeys = headers.allKeys;
+                hKeys = (const char **)calloc(allKeys.count, sizeof(const char *));
+                hVals = (const char **)calloc(allKeys.count, sizeof(const char *));
+                for (NSUInteger i = 0; i < allKeys.count; i++) {
+                    hKeys[i] = allKeys[i].UTF8String;
+                    hVals[i] = headers[allKeys[i]].UTF8String;
+                }
+                opts.header_keys = hKeys;
+                opts.header_values = hVals;
+                opts.header_count = (int)allKeys.count;
+            }
+
+            mc_get_result_t r = mc_get(cache, url.UTF8String, &opts);
+
+            if (tagPtrs) free(tagPtrs);
+            if (hKeys) free(hKeys);
+            if (hVals) free(hVals);
+
             resolve(@{
                 @"uri": r.uri ? [NSString stringWithUTF8String:r.uri] : @"",
                 @"fromCache": @(r.from_cache != 0),
@@ -144,32 +257,43 @@ RCT_EXPORT_METHOD(get:(NSString *)url
     });
 }
 
-RCT_EXPORT_METHOD(invalidate:(NSString *)key) {
-    mc_invalidate([self getCache], key.UTF8String);
+RCT_EXPORT_METHOD(invalidate:(int)instanceId key:(NSString *)key) {
+    mc_cache_t cache = [self cacheForInstance:instanceId];
+    if (cache) mc_invalidate(cache, key.UTF8String);
 }
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(invalidateByTag:(NSString *)tag) {
-    return @(mc_invalidate_by_tag([self getCache], tag.UTF8String));
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(invalidateByTag:(int)instanceId tag:(NSString *)tag) {
+    mc_cache_t cache = [self cacheForInstance:instanceId];
+    if (!cache) return @(0);
+    return @(mc_invalidate_by_tag(cache, tag.UTF8String));
 }
 
-RCT_EXPORT_METHOD(clear) {
-    mc_clear([self getCache]);
+RCT_EXPORT_METHOD(clear:(int)instanceId) {
+    mc_cache_t cache = [self cacheForInstance:instanceId];
+    if (cache) mc_clear(cache);
 }
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(stats) {
-    return statsToDict(mc_get_stats([self getCache]));
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(stats:(int)instanceId) {
+    mc_cache_t cache = [self cacheForInstance:instanceId];
+    if (!cache) return @{};
+    return statsToDict(mc_get_stats(cache));
 }
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(metrics) {
-    return metricsToDict(mc_get_metrics([self getCache]));
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(metrics:(int)instanceId) {
+    mc_cache_t cache = [self cacheForInstance:instanceId];
+    if (!cache) return @{};
+    return metricsToDict(mc_get_metrics(cache));
 }
 
-RCT_EXPORT_METHOD(resetMetrics) {
-    mc_reset_metrics([self getCache]);
+RCT_EXPORT_METHOD(resetMetrics:(int)instanceId) {
+    mc_cache_t cache = [self cacheForInstance:instanceId];
+    if (cache) mc_reset_metrics(cache);
 }
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(listAll) {
-    mc_cache_t cache = [self getCache];
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(listAll:(int)instanceId) {
+    mc_cache_t cache = [self cacheForInstance:instanceId];
+    if (!cache) return @[];
+
     int count = mc_entry_count(cache);
     if (count <= 0) return @[];
 
@@ -184,8 +308,10 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(listAll) {
     return [result copy];
 }
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(sync:(BOOL)removeOrphans) {
-    mc_sync_result_t r = mc_sync([self getCache], removeOrphans ? 1 : 0);
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(sync:(int)instanceId removeOrphans:(BOOL)removeOrphans) {
+    mc_cache_t cache = [self cacheForInstance:instanceId];
+    if (!cache) return @{};
+    mc_sync_result_t r = mc_sync(cache, removeOrphans ? 1 : 0);
     return @{
         @"orphanedEntries": @(r.orphaned_entries),
         @"orphanedFiles": @(r.orphaned_files),
@@ -193,16 +319,20 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(sync:(BOOL)removeOrphans) {
     };
 }
 
-RCT_EXPORT_METHOD(cancelDownload:(NSString *)key) {
-    mc_cancel_download([self getCache], key.UTF8String);
+RCT_EXPORT_METHOD(cancelDownload:(int)instanceId key:(NSString *)key) {
+    mc_cache_t cache = [self cacheForInstance:instanceId];
+    if (cache) mc_cancel_download(cache, key.UTF8String);
 }
 
-RCT_EXPORT_METHOD(cancelAllDownloads) {
-    mc_cancel_download([self getCache], "");
+RCT_EXPORT_METHOD(cancelAllDownloads:(int)instanceId) {
+    mc_cache_t cache = [self cacheForInstance:instanceId];
+    if (cache) mc_cancel_download(cache, "");
 }
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(createVideoSource:(NSString *)key url:(NSString *)url) {
-    mc_get_result_t r = mc_get([self getCache], url.UTF8String, 0, 0);
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(createVideoSource:(int)instanceId key:(NSString *)key url:(NSString *)url) {
+    mc_cache_t cache = [self cacheForInstance:instanceId];
+    if (!cache) return @{};
+    mc_get_result_t r = mc_get(cache, url.UTF8String, NULL);
     NSString *uri = r.uri ? [NSString stringWithUTF8String:r.uri] : @"";
     NSMutableDictionary *result = [NSMutableDictionary dictionaryWithDictionary:@{@"uri": uri}];
 
@@ -216,11 +346,17 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(createVideoSource:(NSString *)key url:(NS
     return [result copy];
 }
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(on:(int)eventType) {
+// --- Events ---
+
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(on:(int)instanceId eventType:(int)eventType) {
+    mc_cache_t cache = [self cacheForInstance:instanceId];
+    if (!cache) return @(-1);
+
     int listenerId = _nextListenerId++;
+    int instId = instanceId;
 
     __weak typeof(self) weakSelf = self;
-    int nativeId = mc_on_event([self getCache], eventType,
+    int nativeId = mc_on_event(cache, eventType,
         [](int rawType, const char* keyPtr, int64_t sizeBytes, double percent, void* userData) {
             MediaCacheModule *strongSelf = (__bridge MediaCacheModule *)userData;
             if (!strongSelf || !strongSelf->_hasListeners) return;
@@ -235,42 +371,49 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(on:(int)eventType) {
         },
         (__bridge void *)weakSelf);
 
-    _listeners[@(listenerId)] = @(nativeId);
+    _listeners[@(instanceId)][@(listenerId)] = @(nativeId);
     return @(listenerId);
 }
 
-RCT_EXPORT_METHOD(removeListener:(int)listenerId) {
-    NSNumber *nativeId = _listeners[@(listenerId)];
+RCT_EXPORT_METHOD(removeListener:(int)instanceId listenerId:(int)listenerId) {
+    mc_cache_t cache = [self cacheForInstance:instanceId];
+    if (!cache) return;
+    NSNumber *nativeId = _listeners[@(instanceId)][@(listenerId)];
     if (nativeId) {
-        mc_remove_event([self getCache], nativeId.intValue);
-        [_listeners removeObjectForKey:@(listenerId)];
+        mc_remove_event(cache, nativeId.intValue);
+        [_listeners[@(instanceId)] removeObjectForKey:@(listenerId)];
     }
 }
 
-// Streaming session API
+// --- Streaming sessions ---
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(createStreamingSession:(NSString *)key
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(createStreamingSession:(int)instanceId
+                                       key:(NSString *)key
                                        url:(NSString *)url
                                        prefetchStrategy:(int)prefetchStrategy) {
+    mc_cache_t cache = [self cacheForInstance:instanceId];
+    if (!cache) return @(-1);
     int sessionId = _nextSessionId++;
-    mc_session_t session = mc_create_session_ex([self getCache], key.UTF8String,
-                                                 url.UTF8String, prefetchStrategy);
-    _sessions[@(sessionId)] = [NSValue valueWithPointer:session];
+    mc_session_t session = mc_create_session(cache, key.UTF8String,
+                                                url.UTF8String, prefetchStrategy);
+    _sessions[@(instanceId)][@(sessionId)] = [NSValue valueWithPointer:session];
     return @(sessionId);
 }
 
-RCT_EXPORT_METHOD(destroyStreamingSession:(int)sessionId) {
-    NSValue *val = _sessions[@(sessionId)];
+RCT_EXPORT_METHOD(destroyStreamingSession:(int)instanceId sessionId:(int)sessionId) {
+    NSValue *val = _sessions[@(instanceId)][@(sessionId)];
     if (val) {
         mc_session_t session = (mc_session_t)[val pointerValue];
         mc_destroy_session(session);
-        [_sessions removeObjectForKey:@(sessionId)];
+        [_sessions[@(instanceId)] removeObjectForKey:@(sessionId)];
     }
 }
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(getBufferedRanges:(NSString *)key) {
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(getBufferedRanges:(int)instanceId key:(NSString *)key) {
+    mc_cache_t cache = [self cacheForInstance:instanceId];
+    if (!cache) return @[];
     int64_t ranges[256];
-    int count = mc_get_buffered_ranges([self getCache], key.UTF8String, ranges, 128);
+    int count = mc_get_buffered_ranges(cache, key.UTF8String, ranges, 128);
     NSMutableArray *result = [NSMutableArray arrayWithCapacity:count];
     for (int i = 0; i < count; i++) {
         [result addObject:@{
@@ -281,11 +424,9 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(getBufferedRanges:(NSString *)key) {
     return [result copy];
 }
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(getTotalSize:(NSString *)key) {
-    mc_cache_t cache = [self getCache];
-    mc_entry_t entries[1];
-    int count = mc_list_all(cache, entries, 1);
-    // Search all entries for the matching key
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(getTotalSize:(int)instanceId key:(NSString *)key) {
+    mc_cache_t cache = [self cacheForInstance:instanceId];
+    if (!cache) return @(-1);
     int totalCount = mc_entry_count(cache);
     if (totalCount <= 0) return @(-1);
     std::vector<mc_entry_t> all(totalCount + 4);
@@ -299,16 +440,16 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(getTotalSize:(NSString *)key) {
     return @(-1);
 }
 
-RCT_EXPORT_METHOD(requestRange:(int)sessionId start:(double)start end:(double)end) {
-    NSValue *val = _sessions[@(sessionId)];
+RCT_EXPORT_METHOD(requestRange:(int)instanceId sessionId:(int)sessionId start:(double)start end:(double)end) {
+    NSValue *val = _sessions[@(instanceId)][@(sessionId)];
     if (val) {
         mc_session_t session = (mc_session_t)[val pointerValue];
         mc_request_range(session, (int64_t)start, (int64_t)end);
     }
 }
 
-RCT_EXPORT_METHOD(sessionPlayerIdle:(int)sessionId) {
-    NSValue *val = _sessions[@(sessionId)];
+RCT_EXPORT_METHOD(sessionPlayerIdle:(int)instanceId sessionId:(int)sessionId) {
+    NSValue *val = _sessions[@(instanceId)][@(sessionId)];
     if (val) {
         mc_session_t session = (mc_session_t)[val pointerValue];
         mc_session_player_idle(session);

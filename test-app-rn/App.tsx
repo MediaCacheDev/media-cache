@@ -13,7 +13,7 @@ const Tab = createBottomTabNavigator();
 const CacheContext = React.createContext<MediaCache | null>(null);
 export const useCache = () => React.useContext(CacheContext)!;
 
-const activeBridge = (global as any).__MediaCacheProxy ? 'JSI' : 'NativeModule';
+const activeBridge = (globalThis as any).__createMediaCache ? 'JSI' : 'NativeModule';
 
 const DemoConfig = {
   VIDEO_URL:
@@ -25,7 +25,17 @@ const DemoConfig = {
 export { DemoConfig };
 
 export default function App() {
-  const cache = useMemo(() => new MediaCache(), []);
+  const cache = useMemo(
+    () =>
+      new MediaCache({
+        name: 'mediacache',
+        location: 'cache',
+        maxSizeBytes: 500 * 1024 * 1024,
+        maxConcurrentDownloads: 6,
+        debug: true,
+      }),
+    [],
+  );
   return (
     <CacheContext.Provider value={cache}>
       <NavigationContainer>

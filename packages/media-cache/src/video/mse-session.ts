@@ -2,7 +2,7 @@ import type { Fetcher, StorageAdapter, ByteRange } from "../types.js";
 import { CacheEventEmitter } from "../event-emitter.js";
 import { RangeStore } from "../range-store.js";
 import { createStreamingSession } from "./streaming-cache.js";
-import type { StreamingSession } from "./streaming-cache.js";
+import type { StreamingSession, StreamingCacheConfig } from "./streaming-cache.js";
 import { createNamespacedLogger } from "../log.js";
 
 const log = createNamespacedLogger("video-session");
@@ -21,6 +21,8 @@ export interface VideoSessionConfig {
   initialChunkSize?: number;
   /** Stop downloading when user pauses (default: false — continues in background). */
   pauseOnPause?: boolean;
+  /** Called when a streaming session is created or when totalSize is discovered. */
+  onMetadataUpdate?: StreamingCacheConfig["onMetadataUpdate"];
 }
 
 export type VideoSessionEventType =
@@ -175,7 +177,8 @@ export function createVideoSession(
     url,
     rangeStore,
     fetcher,
-    emitter
+    emitter,
+    { onMetadataUpdate: config.onMetadataUpdate }
   );
 
   const listeners = new Map<string, Set<VideoEventListener<any>>>();

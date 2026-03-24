@@ -148,3 +148,18 @@ export class StorageError extends MediaCacheError {
     this.name = "StorageError";
   }
 }
+
+/**
+ * Integrity verification failed — content hash does not match expected SRI hash.
+ */
+export class IntegrityMismatchError extends MediaCacheError {
+  readonly key: string;
+  readonly expectedHash: string;
+
+  constructor(key: string, expectedHash: string) {
+    super("INTEGRITY_MISMATCH", `Content hash does not match expected integrity for "${key}": ${expectedHash}`);
+    this.name = "IntegrityMismatchError";
+    this.key = key;
+    this.expectedHash = expectedHash;
+  }
+}

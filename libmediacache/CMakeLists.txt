@@ -37,6 +37,9 @@ set(MC_SOURCES
     src/metrics_collector.cpp
     src/cache_sync.cpp
     src/adaptive_prefetch.cpp
+    src/integrity.cpp
+    src/cache_key.cpp
+    src/signed_url.cpp
     src/media_cache.cpp
     src/mediacache_capi.cpp
 )
@@ -91,6 +94,9 @@ if(MC_BUILD_TESTS)
         tests/test_eviction.cpp
         tests/test_strategy.cpp
         tests/test_media_cache.cpp
+        tests/test_cache_key.cpp
+        tests/test_integrity.cpp
+        tests/test_signed_url.cpp
     )
 
     add_executable(mediacache_tests ${MC_TEST_SOURCES})

@@ -66,6 +66,24 @@ export class MetadataStore {
     return Array.from(this.cache.values());
   }
 
+  upsertStreamingEntry(key: string, url: string, totalSize: number | null): void {
+    const existing = this.cache.get(key);
+    if (existing) {
+      if (totalSize != null && totalSize > 0) {
+        existing.totalBytes = totalSize;
+      }
+      existing.lastAccessedAt = Date.now();
+      this.dirty = true;
+    } else {
+      const entry = this.createEntry(key, url, key, {
+        totalBytes: totalSize,
+        size: 0,
+      });
+      this.cache.set(key, entry);
+      this.dirty = true;
+    }
+  }
+
   updateLastAccess(key: string): void {
     const entry = this.cache.get(key);
     if (entry) {

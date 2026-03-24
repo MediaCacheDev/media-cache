@@ -32,6 +32,9 @@ set(LIBMEDIACACHE_SOURCES
     ${LIBMEDIACACHE_DIR}/src/hls_manager.cpp
     ${LIBMEDIACACHE_DIR}/src/dash_manager.cpp
     ${LIBMEDIACACHE_DIR}/src/adaptive_prefetch.cpp
+    ${LIBMEDIACACHE_DIR}/src/integrity.cpp
+    ${LIBMEDIACACHE_DIR}/src/cache_key.cpp
+    ${LIBMEDIACACHE_DIR}/src/signed_url.cpp
     ${LIBMEDIACACHE_DIR}/src/platform_http_mock.cpp
 )
 

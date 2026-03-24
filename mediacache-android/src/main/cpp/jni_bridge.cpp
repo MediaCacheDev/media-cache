@@ -33,23 +33,21 @@ static mediacache::MediaCache* toCache(jlong ptr) {
 extern "C" {
 
 JNIEXPORT jlong JNICALL
-Java_com_mediacache_NativeBridge_createCache(JNIEnv* env, jobject thiz, jstring basePath, jlong maxSizeBytes) {
-    mediacache::MediaCacheConfig config;
-    config.basePath = jstringToString(env, basePath);
-    config.maxCacheSize = maxSizeBytes;
-    // Use mock as fallback — call createCacheWithHttp for real network
-    config.http = std::make_shared<mediacache::MockPlatformHttp>();
-    auto* cache = new mediacache::MediaCache(config);
-    return reinterpret_cast<jlong>(cache);
-}
-
-JNIEXPORT jlong JNICALL
-Java_com_mediacache_NativeBridge_createCacheWithHttp(JNIEnv* env, jobject, jstring basePath, jlong maxSizeBytes, jobject httpExecutor) {
+Java_com_mediacache_NativeBridge_createCacheWithHttp(
+        JNIEnv* env, jobject, jstring basePath, jlong maxSizeBytes,
+        jint defaultStrategy, jlong defaultTTL,
+        jint maxConcurrentDownloads, jlong cleanupIntervalMs,
+        jint debug, jobject httpExecutor) {
     JavaVM* jvm = nullptr;
     env->GetJavaVM(&jvm);
     mediacache::MediaCacheConfig config;
     config.basePath = jstringToString(env, basePath);
-    config.maxCacheSize = maxSizeBytes;
+    if (maxSizeBytes > 0) config.maxCacheSize = maxSizeBytes;
+    config.defaultStrategy = static_cast<mediacache::CacheStrategy>(defaultStrategy);
+    config.defaultTTL = defaultTTL;
+    if (maxConcurrentDownloads > 0) config.maxConcurrentDownloads = maxConcurrentDownloads;
+    if (cleanupIntervalMs > 0) config.cleanupIntervalMs = cleanupIntervalMs;
+    config.debug = debug != 0;
     config.http = std::shared_ptr<mediacache::PlatformHttp>(
         new mediacache::OkHttpPlatformHttp(jvm, httpExecutor));
     auto* cache = new mediacache::MediaCache(config);
@@ -155,7 +153,7 @@ Java_com_mediacache_NativeBridge_createSession(JNIEnv* env, jobject, jlong ptr,
 
     mediacache::StreamingConfig config;
     config.prefetchStrategy = (prefetchStrategy == 1)
-        ? mediacache::PrefetchStrategy::FullPrefetch
+        ? mediacache::PrefetchStrategy::Full
         : mediacache::PrefetchStrategy::Progressive;
     auto session = cache->createStreamingSession(k, u, config);
     auto* handle = new SessionHandle{std::move(session)};
@@ -347,14 +345,7 @@ Java_com_mediacache_NativeBridge_resetMetrics(JNIEnv*, jobject, jlong ptr) {
     toCache(ptr)->resetMetrics();
 }
 
-JNIEXPORT jstring JNICALL
-Java_com_mediacache_NativeBridge_get(JNIEnv* env, jobject, jlong ptr,
-                                     jstring url, jint strategy, jlong ttl) {
-    auto* cache = toCache(ptr);
-    mediacache::GetOptions opts;
-    opts.strategy = static_cast<mediacache::CacheStrategy>(strategy);
-    opts.ttl = ttl;
-    auto result = cache->get(jstringToString(env, url), opts);
+static jstring resultToJson(JNIEnv* env, const mediacache::GetResult& result) {
     json obj;
     obj["uri"] = result.uri;
     obj["fromCache"] = result.fromCache;
@@ -365,6 +356,105 @@ Java_com_mediacache_NativeBridge_get(JNIEnv* env, jobject, jlong ptr,
     }
     std::string str = obj.dump();
     return env->NewStringUTF(str.c_str());
+}
+
+// Helper: call a Kotlin SignedUrlResolver from C++ via JNI.
+// The resolver object must be a global ref that outlives the call.
+static mediacache::SignedUrlResult callJavaResolver(JavaVM* jvm, jobject resolver,
+                                                     const std::string& key) {
+    JNIEnv* env = nullptr;
+    bool attached = false;
+    int status = jvm->GetEnv((void**)&env, JNI_VERSION_1_6);
+    if (status == JNI_EDETACHED) {
+        jvm->AttachCurrentThread(&env, nullptr);
+        attached = true;
+    }
+    if (!env) return {};
+
+    jclass resolverClass = env->GetObjectClass(resolver);
+    jmethodID resolveMethod = env->GetMethodID(resolverClass, "resolve",
+        "(Ljava/lang/String;)Lcom/mediacache/SignedUrlResult;");
+    env->DeleteLocalRef(resolverClass);
+    if (!resolveMethod) {
+        if (attached) jvm->DetachCurrentThread();
+        return {};
+    }
+
+    jstring jKey = env->NewStringUTF(key.c_str());
+    jobject jResult = env->CallObjectMethod(resolver, resolveMethod, jKey);
+    env->DeleteLocalRef(jKey);
+
+    mediacache::SignedUrlResult result;
+    if (jResult) {
+        jclass resultClass = env->GetObjectClass(jResult);
+        jfieldID urlField = env->GetFieldID(resultClass, "url", "Ljava/lang/String;");
+        jfieldID expiresField = env->GetFieldID(resultClass, "expiresAt", "J");
+        auto jUrl = (jstring)env->GetObjectField(jResult, urlField);
+        if (jUrl) {
+            result.url = jstringToString(env, jUrl);
+            env->DeleteLocalRef(jUrl);
+        }
+        result.expiresAt = env->GetLongField(jResult, expiresField);
+        env->DeleteLocalRef(resultClass);
+        env->DeleteLocalRef(jResult);
+    }
+
+    if (attached) jvm->DetachCurrentThread();
+    return result;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_mediacache_NativeBridge_get(
+        JNIEnv* env, jobject, jlong ptr, jstring url,
+        jint strategy, jlong ttl,
+        jstring cacheKey, jint ignoreServerHeaders,
+        jstring integrity,
+        jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
+        jobject resolver) {
+    if (!g_jvm) env->GetJavaVM(&g_jvm);
+
+    auto* cache = toCache(ptr);
+    mediacache::GetOptions opts;
+    opts.strategy = static_cast<mediacache::CacheStrategy>(strategy);
+    opts.ttl = ttl;
+    if (cacheKey) opts.cacheKey = jstringToString(env, cacheKey);
+    opts.ignoreServerHeaders = ignoreServerHeaders != 0;
+    if (integrity) opts.integrity = jstringToString(env, integrity);
+
+    if (tags) {
+        int tagCount = env->GetArrayLength(tags);
+        for (int i = 0; i < tagCount; ++i) {
+            auto jTag = (jstring)env->GetObjectArrayElement(tags, i);
+            if (jTag) opts.tags.push_back(jstringToString(env, jTag));
+        }
+    }
+    if (headerKeys && headerValues) {
+        int hCount = env->GetArrayLength(headerKeys);
+        for (int i = 0; i < hCount; ++i) {
+            auto jk = (jstring)env->GetObjectArrayElement(headerKeys, i);
+            auto jv = (jstring)env->GetObjectArrayElement(headerValues, i);
+            if (jk && jv) {
+                opts.headers[jstringToString(env, jk)] = jstringToString(env, jv);
+            }
+        }
+    }
+
+    jobject globalResolver = nullptr;
+    if (resolver) {
+        globalResolver = env->NewGlobalRef(resolver);
+        JavaVM* jvm = g_jvm;
+        opts.resolveSignedUrl = [jvm, globalResolver](const std::string& key) -> mediacache::SignedUrlResult {
+            return callJavaResolver(jvm, globalResolver, key);
+        };
+    }
+
+    auto result = cache->get(jstringToString(env, url), opts);
+
+    if (globalResolver) {
+        env->DeleteGlobalRef(globalResolver);
+    }
+
+    return resultToJson(env, result);
 }
 
 JNIEXPORT jboolean JNICALL

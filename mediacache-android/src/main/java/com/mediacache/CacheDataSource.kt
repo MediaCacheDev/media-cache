@@ -15,7 +15,7 @@ private const val TAG = "CacheDataSource"
 @UnstableApi
 class CacheDataSourceFactory(
     private val nativeCachePtr: Long,
-    private val prefetchStrategy: VideoPrefetchStrategy = VideoPrefetchStrategy.FULL_PREFETCH
+    private val prefetchStrategy: VideoPrefetchStrategy = VideoPrefetchStrategy.FULL
 ) : DataSource.Factory {
     @Volatile var activeDataSource: CacheDataSource? = null
         private set
@@ -30,7 +30,7 @@ class CacheDataSourceFactory(
 @UnstableApi
 class CacheDataSource(
     private val nativeCachePtr: Long,
-    private val prefetchStrategy: VideoPrefetchStrategy = VideoPrefetchStrategy.FULL_PREFETCH
+    private val prefetchStrategy: VideoPrefetchStrategy = VideoPrefetchStrategy.FULL
 ) : BaseDataSource(/* isNetwork= */ true) {
 
     private var currentKey = ""
@@ -84,7 +84,7 @@ class CacheDataSource(
         readCount = 0
 
         val strategyInt = when (prefetchStrategy) {
-            VideoPrefetchStrategy.FULL_PREFETCH -> 1
+            VideoPrefetchStrategy.FULL -> 1
             VideoPrefetchStrategy.PROGRESSIVE -> 0
         }
         sessionPtr = NativeBridge.createSession(nativeCachePtr, currentKey, currentKey, strategyInt)
@@ -100,9 +100,9 @@ class CacheDataSource(
         }
 
         when (prefetchStrategy) {
-            VideoPrefetchStrategy.FULL_PREFETCH -> {
+            VideoPrefetchStrategy.FULL -> {
                 val rangeEnd = if (totalSize > 0) totalSize else -1L
-                Log.d(TAG, "open FULL_PREFETCH pos=$currentOffset totalSize=$totalSize sessionRange=[0, $rangeEnd)")
+                Log.d(TAG, "open FULL pos=$currentOffset totalSize=$totalSize sessionRange=[0, $rangeEnd)")
                 NativeBridge.sessionRequestRange(sessionPtr, 0, rangeEnd)
                 requestedUpTo = if (totalSize > 0) totalSize else Long.MAX_VALUE
             }
