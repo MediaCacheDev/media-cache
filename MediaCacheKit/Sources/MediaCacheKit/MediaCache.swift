@@ -274,11 +274,17 @@ public final class MediaCache: @unchecked Sendable {
                 cOpts.cache_key = cKey
                 cOpts.integrity = cIntegrity
                 return tagPtrs.withUnsafeMutableBufferPointer { tagsP in
-                    cOpts.tags = tagsP.count > 0 ? UnsafeMutablePointer(tagsP.baseAddress!) : nil
+                    cOpts.tags = tagsP.count > 0
+                        ? UnsafeMutableRawPointer(tagsP.baseAddress!).assumingMemoryBound(to: UnsafePointer<CChar>?.self)
+                        : nil
                     return headerKeyPtrs.withUnsafeMutableBufferPointer { hkP in
                         headerValPtrs.withUnsafeMutableBufferPointer { hvP in
-                            cOpts.header_keys = hkP.count > 0 ? UnsafeMutablePointer(hkP.baseAddress!) : nil
-                            cOpts.header_values = hvP.count > 0 ? UnsafeMutablePointer(hvP.baseAddress!) : nil
+                            cOpts.header_keys = hkP.count > 0
+                                ? UnsafeMutableRawPointer(hkP.baseAddress!).assumingMemoryBound(to: UnsafePointer<CChar>?.self)
+                                : nil
+                            cOpts.header_values = hvP.count > 0
+                                ? UnsafeMutableRawPointer(hvP.baseAddress!).assumingMemoryBound(to: UnsafePointer<CChar>?.self)
+                                : nil
                             return mc_get(native, url, &cOpts)
                         }
                     }
@@ -500,10 +506,10 @@ public final class StreamingSession: @unchecked Sendable {
     private let session: mc_session_t
     public let key: String
 
-    init(cache: mc_cache_t, key: String, url: String) {
+    init(cache: mc_cache_t, key: String, url: String, prefetchStrategy: Int32 = 0) {
         self.cache = cache
         self.key = key
-        self.session = mc_create_session(cache, key, url)
+        self.session = mc_create_session(cache, key, url, prefetchStrategy)
     }
 
     deinit {
