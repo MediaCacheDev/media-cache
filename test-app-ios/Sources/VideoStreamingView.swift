@@ -15,7 +15,7 @@ struct VideoStreamingView: View {
     @State private var cachedRanges: [MediaCache.ByteRange] = []
     @State private var cachedBytes: Int64 = 0
     @State private var resolvedContentLength: Int64 = -1
-    @State private var prefetchStrategy: VideoPrefetchStrategy = .full
+    @State private var prefetchStrategy: VideoPrefetchStrategy = .progressive
 
     private let ticker = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
 

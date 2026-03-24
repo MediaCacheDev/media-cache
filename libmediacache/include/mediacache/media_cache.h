@@ -5,6 +5,7 @@
 #include "event_emitter.h"
 #include "streaming_session.h"
 #include "blocking_reader.h"
+#include "tee_buffer.h"
 #include "metrics_collector.h"
 #include "cache_sync.h"
 #include "hls_manager.h"
@@ -108,6 +109,7 @@ private:
     std::unique_ptr<EventEmitter> events_;
     std::unique_ptr<CacheIndex> index_;
     std::unique_ptr<RangeStore> store_;
+    std::unique_ptr<TeeBuffer> teeBuffer_;
     std::unique_ptr<DownloadManager> downloads_;
     std::unique_ptr<EvictionManager> eviction_;
     std::unique_ptr<InvalidationEngine> invalidation_;

@@ -16,8 +16,10 @@ const Container& pqContainer(const std::priority_queue<T, Container, Compare>& p
 }
 }  // namespace
 
-DownloadManager::DownloadManager(RangeStore& store, std::shared_ptr<PlatformHttp> http, int maxConcurrent)
+DownloadManager::DownloadManager(RangeStore& store, TeeBuffer& teeBuffer,
+                                 std::shared_ptr<PlatformHttp> http, int maxConcurrent)
     : store_(store)
+    , teeBuffer_(teeBuffer)
     , http_(std::move(http))
     , maxConcurrent_(maxConcurrent)
 {}
@@ -132,10 +134,14 @@ void DownloadManager::executeDownload(QueueEntry entry) {
             }
             if (wasCancelled.load()) return;
 
-            // Write chunk directly to disk
-            store_.writeRange(entry.request.key,
-                              writeOffset + totalReceived.load(),
-                              data, length);
+            int64_t chunkOffset = writeOffset + totalReceived.load();
+
+            // Write chunk to disk
+            store_.writeRange(entry.request.key, chunkOffset, data, length);
+
+            // Write to in-memory TeeBuffer (no-op if outside hot zone)
+            teeBuffer_.write(entry.request.key, chunkOffset, data, length);
+
             totalReceived.fetch_add(static_cast<int64_t>(length));
 
             // Notify BlockingReader that new data is available

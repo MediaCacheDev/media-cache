@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <mediacache/range_store.h>
+#include <mediacache/tee_buffer.h>
 #include <mediacache/blocking_reader.h>
 #include <filesystem>
 #include <thread>
@@ -374,17 +375,20 @@ class BlockingReaderTest : public ::testing::Test {
 protected:
     fs::path testDir_;
     std::unique_ptr<RangeStore> store_;
+    std::unique_ptr<TeeBuffer> teeBuffer_;
     std::unique_ptr<BlockingReader> reader_;
 
     void SetUp() override {
         testDir_ = fs::temp_directory_path() / "mediacache_test_blocking_reader";
         fs::remove_all(testDir_);
         store_ = std::make_unique<RangeStore>(testDir_);
-        reader_ = std::make_unique<BlockingReader>(*store_);
+        teeBuffer_ = std::make_unique<TeeBuffer>();
+        reader_ = std::make_unique<BlockingReader>(*store_, *teeBuffer_);
     }
 
     void TearDown() override {
         reader_.reset();
+        teeBuffer_.reset();
         store_.reset();
         fs::remove_all(testDir_);
     }

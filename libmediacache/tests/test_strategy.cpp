@@ -2,6 +2,7 @@
 #include <mediacache/strategy_engine.h>
 #include <mediacache/cache_index.h>
 #include <mediacache/range_store.h>
+#include <mediacache/tee_buffer.h>
 #include <mediacache/download_manager.h>
 #include <mediacache/eviction_manager.h>
 #include <mediacache/platform_http.h>
@@ -17,6 +18,7 @@ protected:
     fs::path tmpDir;
     std::unique_ptr<CacheIndex> index;
     std::unique_ptr<RangeStore> store;
+    std::unique_ptr<TeeBuffer> teeBuffer;
     std::shared_ptr<MockPlatformHttp> mockHttp;
     std::unique_ptr<DownloadManager> downloads;
     std::unique_ptr<EvictionManager> eviction;
@@ -29,8 +31,9 @@ protected:
 
         index = std::make_unique<CacheIndex>((tmpDir / "index.json").string());
         store = std::make_unique<RangeStore>(tmpDir / "data");
+        teeBuffer = std::make_unique<TeeBuffer>();
         mockHttp = std::make_shared<MockPlatformHttp>();
-        downloads = std::make_unique<DownloadManager>(*store, mockHttp, 2);
+        downloads = std::make_unique<DownloadManager>(*store, *teeBuffer, mockHttp, 2);
         eviction = std::make_unique<EvictionManager>(*index, *store);
         engine = std::make_unique<StrategyEngine>(*index, *store, *downloads, *eviction);
 

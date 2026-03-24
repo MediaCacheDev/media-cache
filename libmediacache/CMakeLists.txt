@@ -40,6 +40,7 @@ set(MC_SOURCES
     src/integrity.cpp
     src/cache_key.cpp
     src/signed_url.cpp
+    src/tee_buffer.cpp
     src/media_cache.cpp
     src/mediacache_capi.cpp
 )
@@ -97,6 +98,7 @@ if(MC_BUILD_TESTS)
         tests/test_cache_key.cpp
         tests/test_integrity.cpp
         tests/test_signed_url.cpp
+        tests/test_tee_buffer.cpp
     )
 
     add_executable(mediacache_tests ${MC_TEST_SOURCES})

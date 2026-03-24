@@ -16,6 +16,8 @@
 #define LOG_TAG "MediaCacheJNI"
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
+static JavaVM* g_jvm = nullptr;
+
 using json = nlohmann::json;
 
 static std::string jstringToString(JNIEnv* env, jstring str) {
@@ -494,7 +496,6 @@ Java_com_mediacache_NativeBridge_syncCache(JNIEnv* env, jobject, jlong ptr, jboo
 
 // --- Events ---
 
-static JavaVM* g_jvm = nullptr;
 static std::mutex g_listenerMutex;
 static int g_nextListenerId = 1;
 static std::unordered_map<int, std::function<void()>> g_unsubscribers;

@@ -21,6 +21,9 @@ export interface StreamingCacheConfig {
   /** Called when a streaming session is created or when totalSize is discovered.
    *  Allows the caller to register the entry in a metadata store. */
   onMetadataUpdate?: (key: string, url: string, totalSize: number | null) => void;
+  /** Called when a chunk of data has been written to the range store.
+   *  Allows the caller to keep an in-memory copy for low-latency reads. */
+  onChunkReceived?: (offset: number, data: ArrayBuffer) => void;
 }
 
 export interface StreamingSession {
@@ -73,6 +76,7 @@ export function createStreamingSession(
     probeSize = 32 * 1024,
     warnOnSlowStart = false,
     onMetadataUpdate,
+    onChunkReceived,
   } = config;
 
   // Register the entry immediately (totalSize unknown at this point)
@@ -102,6 +106,7 @@ export function createStreamingSession(
       );
 
       await rangeStore.writeRange(key, 0, probeResult.data);
+      onChunkReceived?.(0, probeResult.data);
 
       if (probeResult.totalSize) {
         totalSize = probeResult.totalSize;
@@ -144,6 +149,7 @@ export function createStreamingSession(
       );
 
       await rangeStore.writeRange(key, moovBox.offset, moovResult.data);
+      onChunkReceived?.(moovBox.offset, moovResult.data);
     }
 
     // Read the moov data
@@ -202,6 +208,7 @@ export function createStreamingSession(
         signal: controller.signal,
       });
       await rangeStore.writeRange(key, 0, result.data);
+      onChunkReceived?.(0, result.data);
       return;
     }
 
@@ -219,6 +226,7 @@ export function createStreamingSession(
           signal: controller.signal,
         });
         await rangeStore.writeRange(key, result.start, result.data);
+        onChunkReceived?.(result.start, result.data);
         consecutiveErrors = 0;
       } catch (err) {
         consecutiveErrors++;

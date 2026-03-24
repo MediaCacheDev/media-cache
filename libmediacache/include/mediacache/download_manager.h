@@ -1,5 +1,6 @@
 #pragma once
 #include "range_store.h"
+#include "tee_buffer.h"
 #include "platform_http.h"
 #include <string>
 #include <functional>
@@ -46,7 +47,8 @@ using CompletionCallback = std::function<void(const DownloadResult&)>;
 
 class DownloadManager {
 public:
-    DownloadManager(RangeStore& store, std::shared_ptr<PlatformHttp> http, int maxConcurrent = 6);
+    DownloadManager(RangeStore& store, TeeBuffer& teeBuffer,
+                    std::shared_ptr<PlatformHttp> http, int maxConcurrent = 6);
     ~DownloadManager();
 
     void enqueue(const DownloadRequest& request,
@@ -95,6 +97,7 @@ private:
     };
 
     RangeStore& store_;
+    TeeBuffer& teeBuffer_;
     std::shared_ptr<PlatformHttp> http_;
     int maxConcurrent_;
 

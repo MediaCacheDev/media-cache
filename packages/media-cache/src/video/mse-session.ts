@@ -170,6 +170,75 @@ export function createVideoSession(
     );
   }
 
+  // In-memory tee buffer: holds recently-received network data so the feed
+  // loop can read it without a round-trip through IndexedDB / disk.
+  let teeBuf: Uint8Array | null = null;
+  let teeBufStart = 0;
+  let teeBufLen = 0;
+  const TEE_CAPACITY = 2 * 1024 * 1024; // 2 MB, matches C++ default
+
+  function teeWrite(offset: number, data: ArrayBuffer): void {
+    const src = new Uint8Array(data);
+    if (!teeBuf) teeBuf = new Uint8Array(TEE_CAPACITY);
+
+    if (teeBufLen === 0) {
+      teeBufStart = offset;
+      const toCopy = Math.min(src.length, TEE_CAPACITY);
+      teeBuf.set(src.subarray(0, toCopy));
+      teeBufLen = toCopy;
+      return;
+    }
+
+    const bufEnd = teeBufStart + teeBufLen;
+
+    // Gap — reset
+    if (offset > bufEnd) {
+      teeBufStart = offset;
+      teeBufLen = 0;
+      const toCopy = Math.min(src.length, TEE_CAPACITY);
+      teeBuf.set(src.subarray(0, toCopy));
+      teeBufLen = toCopy;
+      return;
+    }
+
+    // Already covered
+    if (offset + src.length <= bufEnd) return;
+
+    // Append new bytes
+    const newStart = Math.max(offset, bufEnd);
+    const appendOff = newStart - offset;
+    const appendLen = offset + src.length - newStart;
+    const spaceNeeded = teeBufLen + appendLen;
+
+    if (spaceNeeded > TEE_CAPACITY) {
+      const evict = spaceNeeded - TEE_CAPACITY;
+      if (evict >= teeBufLen) {
+        teeBufStart = newStart;
+        teeBufLen = 0;
+      } else {
+        teeBuf.copyWithin(0, evict, teeBufLen);
+        teeBufStart += evict;
+        teeBufLen -= evict;
+      }
+    }
+
+    teeBuf.set(src.subarray(appendOff, appendOff + appendLen), teeBufLen);
+    teeBufLen += appendLen;
+  }
+
+  function teeRead(start: number, end: number): ArrayBuffer | null {
+    if (!teeBuf || teeBufLen === 0) return null;
+    const bufEnd = teeBufStart + teeBufLen;
+    if (start < teeBufStart || end > bufEnd) return null;
+    const off = start - teeBufStart;
+    return teeBuf.slice(off, off + (end - start)).buffer;
+  }
+
+  function teeReset(): void {
+    teeBufStart = 0;
+    teeBufLen = 0;
+  }
+
   const rangeStore = new RangeStore(storage);
   const emitter = new CacheEventEmitter();
   const session = createStreamingSession(
@@ -178,7 +247,10 @@ export function createVideoSession(
     rangeStore,
     fetcher,
     emitter,
-    { onMetadataUpdate: config.onMetadataUpdate }
+    {
+      onMetadataUpdate: config.onMetadataUpdate,
+      onChunkReceived: teeWrite,
+    }
   );
 
   const listeners = new Map<string, Set<VideoEventListener<any>>>();
@@ -265,7 +337,11 @@ export function createVideoSession(
       const chunkEnd = Math.min(covering.end, from + chunkSize);
       if (chunkEnd <= from) return;
 
-      const data = await session.readRange(from, chunkEnd);
+      // Try in-memory tee buffer first (avoids IndexedDB round-trip)
+      let data = teeRead(from, chunkEnd);
+      if (!data) {
+        data = await session.readRange(from, chunkEnd);
+      }
       if (!data || data.byteLength === 0) return;
 
       try {
@@ -500,6 +576,7 @@ export function createVideoSession(
       const seekByte = byteOffset ?? 0;
 
       emit({ type: "seekStart", timeMs, byteOffset: seekByte });
+      teeReset();
       log.debug(`Seek to ${timeMs}ms → byte offset ${seekByte}`);
 
       const alreadyCached = await session.hasRange(
@@ -540,6 +617,8 @@ export function createVideoSession(
     teardownMse();
     session.abort();
     listeners.clear();
+    teeBuf = null;
+    teeBufLen = 0;
     log.debug("VideoSession destroyed for", url);
   }
 

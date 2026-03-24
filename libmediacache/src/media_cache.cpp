@@ -12,9 +12,10 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     index_->load();
 
     store_ = std::make_unique<RangeStore>(config.basePath + "/data");
+    teeBuffer_ = std::make_unique<TeeBuffer>();
 
     downloads_ = std::make_unique<DownloadManager>(
-        *store_, config.http, config.maxConcurrentDownloads);
+        *store_, *teeBuffer_, config.http, config.maxConcurrentDownloads);
 
     eviction_ = std::make_unique<EvictionManager>(
         *index_, *store_,
@@ -28,7 +29,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     strategy_->setDefaultStrategy(config.defaultStrategy);
     strategy_->setDefaultTTL(config.defaultTTL);
 
-    reader_ = std::make_unique<BlockingReader>(*store_);
+    reader_ = std::make_unique<BlockingReader>(*store_, *teeBuffer_);
 
     metrics_ = std::make_unique<MetricsCollector>(*events_);
 

@@ -70,7 +70,7 @@ import kotlinx.coroutines.delay
 @UnstableApi
 @Composable
 fun VideoStreamingScreen(cache: MediaCache) {
-    var prefetchStrategy by remember { mutableStateOf(VideoPrefetchStrategy.FULL) }
+    var prefetchStrategy by remember { mutableStateOf(VideoPrefetchStrategy.PROGRESSIVE) }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var bufferController by remember { mutableStateOf<ProgressiveBufferController?>(null) }
     val context = LocalContext.current

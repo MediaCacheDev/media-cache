@@ -1,5 +1,6 @@
 #pragma once
 #include "range_store.h"
+#include "tee_buffer.h"
 #include <mutex>
 #include <condition_variable>
 #include <chrono>
@@ -10,7 +11,7 @@ namespace mediacache {
 
 class BlockingReader {
 public:
-    explicit BlockingReader(RangeStore& store);
+    BlockingReader(RangeStore& store, TeeBuffer& teeBuffer);
 
     std::optional<std::vector<uint8_t>> readBlocking(
         const std::string& key, int64_t start, int64_t end,
@@ -29,6 +30,7 @@ public:
 
 private:
     RangeStore& store_;
+    TeeBuffer& teeBuffer_;
     std::mutex mutex_;
     std::condition_variable cv_;
 
