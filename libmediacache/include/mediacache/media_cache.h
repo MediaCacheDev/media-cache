@@ -11,6 +11,8 @@
 #include "hls_manager.h"
 #include "dash_manager.h"
 #include "platform_http.h"
+#include "retry_policy.h"
+#include "connectivity_observer.h"
 #include <memory>
 #include <chrono>
 
@@ -25,6 +27,8 @@ struct MediaCacheConfig {
     int64_t cleanupIntervalMs = 3600000;
     bool debug = false;
     std::shared_ptr<PlatformHttp> http;
+    RetryPolicy retryPolicy;
+    std::shared_ptr<ConnectivityObserver> connectivity;
 };
 
 class MediaCache {

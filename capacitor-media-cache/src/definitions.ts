@@ -9,6 +9,8 @@ export type DownloadPriority = 'high' | 'normal' | 'low' | 'background';
 
 export type VideoPrefetchStrategy = 'progressive' | 'full';
 
+export type RetryBackoff = 'fixed' | 'exponential' | 'linear';
+
 export interface CacheConfig {
   /** Cache directory name (resolved under platform cache dir). */
   name?: string;
@@ -20,6 +22,11 @@ export interface CacheConfig {
   maxConcurrentDownloads?: number;
   cleanupIntervalMs?: number;
   debug?: boolean;
+  retryEnabled?: boolean;
+  retryMaxRetries?: number;
+  retryBackoff?: RetryBackoff;
+  retryBackoffDelayMs?: number;
+  retryOnReconnect?: boolean;
 }
 
 export interface GetOptions {

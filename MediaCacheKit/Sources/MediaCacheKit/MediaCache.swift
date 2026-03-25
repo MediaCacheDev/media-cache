@@ -18,6 +18,12 @@ public enum DownloadPriority: Int32, Sendable {
     case background = 3
 }
 
+public enum RetryBackoff: Int32, Sendable {
+    case fixed = 0
+    case exponential = 1
+    case linear = 2
+}
+
 public enum EventType: Int32, Sendable {
     case mediaRequested = 0
     case downloadStarted = 1
@@ -45,6 +51,11 @@ public struct CacheConfig: Sendable {
     public let maxConcurrentDownloads: Int
     public let cleanupIntervalMs: Int64
     public let debug: Bool
+    public let retryEnabled: Bool
+    public let retryMaxRetries: Int
+    public let retryBackoff: RetryBackoff
+    public let retryBackoffDelayMs: Int64
+    public let retryOnReconnect: Bool
 
     public init(
         basePath: String? = nil,
@@ -53,7 +64,12 @@ public struct CacheConfig: Sendable {
         defaultTTL: Int64 = 0,
         maxConcurrentDownloads: Int = 6,
         cleanupIntervalMs: Int64 = 3_600_000,
-        debug: Bool = false
+        debug: Bool = false,
+        retryEnabled: Bool = false,
+        retryMaxRetries: Int = 3,
+        retryBackoff: RetryBackoff = .exponential,
+        retryBackoffDelayMs: Int64 = 1000,
+        retryOnReconnect: Bool = true
     ) {
         if let basePath {
             self.basePath = basePath
@@ -67,6 +83,11 @@ public struct CacheConfig: Sendable {
         self.maxConcurrentDownloads = maxConcurrentDownloads
         self.cleanupIntervalMs = cleanupIntervalMs
         self.debug = debug
+        self.retryEnabled = retryEnabled
+        self.retryMaxRetries = retryMaxRetries
+        self.retryBackoff = retryBackoff
+        self.retryBackoffDelayMs = retryBackoffDelayMs
+        self.retryOnReconnect = retryOnReconnect
     }
 }
 
@@ -191,9 +212,15 @@ public final class MediaCache: @unchecked Sendable {
     private let native: mc_cache_t
     private let lock = NSLock()
     private var activeListeners: [(listenerId: Int32, context: UnsafeMutableRawPointer)] = []
+    private var connectivityObserver: UnsafeMutableRawPointer?
 
     /// Creates a cache instance with a URLSession-based HTTP backend.
     public init(config: CacheConfig = CacheConfig()) {
+        var observer: UnsafeMutableRawPointer?
+        if config.retryEnabled && config.retryOnReconnect {
+            observer = mc_create_connectivity_observer()
+        }
+
         native = config.basePath.withCString { cPath in
             var c = mc_config_t()
             c.base_path = cPath
@@ -204,8 +231,15 @@ public final class MediaCache: @unchecked Sendable {
             c.cleanup_interval_ms = config.cleanupIntervalMs
             c.debug = config.debug ? 1 : 0
             c.http = nil
+            c.retry.enabled = config.retryEnabled ? 1 : 0
+            c.retry.max_retries = Int32(config.retryMaxRetries)
+            c.retry.backoff = config.retryBackoff.rawValue
+            c.retry.backoff_delay_ms = config.retryBackoffDelayMs
+            c.retry.retry_on_reconnect = config.retryOnReconnect ? 1 : 0
+            c.connectivity = observer
             return mc_create_with_urlsession(&c)
         }
+        connectivityObserver = observer
     }
 
     deinit {
@@ -216,6 +250,9 @@ public final class MediaCache: @unchecked Sendable {
         }
         activeListeners.removeAll()
         lock.unlock()
+        if let obs = connectivityObserver {
+            mc_destroy_connectivity_observer(obs)
+        }
         mc_destroy(native)
     }
 
@@ -314,6 +351,14 @@ public final class MediaCache: @unchecked Sendable {
 
     public func has(_ key: String) -> Bool {
         mc_has(native, key) != 0
+    }
+
+    // MARK: Connectivity
+
+    public func setOnline(_ online: Bool) {
+        if let obs = connectivityObserver {
+            mc_set_online(obs, online ? 1 : 0)
+        }
     }
 
     // MARK: Invalidation
@@ -496,6 +541,10 @@ public final class MediaCache: @unchecked Sendable {
 
     /// Raw C pointer for advanced interop (e.g. `CacheResourceLoaderDelegate`).
     public var nativePointer: mc_cache_t { native }
+
+    /// Connectivity observer pointer for use with `NWPathConnectivityBridge`.
+    /// Returns `nil` if retry-on-reconnect is not enabled.
+    public var connectivityObserverPointer: UnsafeMutableRawPointer? { connectivityObserver }
 }
 
 // MARK: - StreamingSession

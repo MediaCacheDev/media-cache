@@ -23,6 +23,7 @@ One cache engine, every platform. A shared C++ core (`libmediacache`) with nativ
 - [Cache Invalidation](#cache-invalidation)
 - [Event System](#event-system)
 - [Metrics & Observability](#metrics--observability)
+- [Retry & Network Reconnect](#retry--network-reconnect)
 - [C API Reference](#c-api-reference)
 - [Repository Structure](#repository-structure)
 - [Building](#building)
@@ -754,6 +755,108 @@ println("Bandwidth saved: ${m.bandwidthSaved}")
 
 ---
 
+## Retry & Network Reconnect
+
+Failed downloads are automatically retried with configurable backoff. When paired with
+platform connectivity monitoring, retries pause while offline and resume the moment
+the network returns — no wasted attempts against a dead connection.
+
+### How it works
+
+1. **Retry loop** (`DownloadManager`) — wraps every HTTP attempt. On a retryable failure
+   (5xx, 408, 429, or transport error) the manager sleeps with fixed/linear/exponential
+   backoff and retries up to `maxRetries` times. 4xx errors (except 408/429) are not
+   retried by default but can be overridden per status code.
+
+2. **ConnectivityObserver** (C++ core) — a thread-safe boolean flag + condition variable.
+   If `retryOnReconnect` is enabled and the observer reports offline, the retry loop
+   blocks (up to 30 s) waiting for the `online` signal instead of burning retries.
+
+3. **Platform bridges** push real connectivity state into the observer:
+   - **iOS** — `NWPathConnectivityBridge` wraps `NWPathMonitor`
+   - **Android** — `ConnectivityBridge` wraps `ConnectivityManager.registerDefaultNetworkCallback`
+   - **JS/Web** — existing `navigator.onLine` + `online` event (in `retry.ts`)
+   - **React Native / Flutter / Capacitor** — wired through native modules / FFI
+
+### Configuration
+
+All platforms accept the same five retry fields (shown here in TypeScript style):
+
+| Field                | Type                                   | Default        |
+|----------------------|----------------------------------------|----------------|
+| `retryEnabled`       | `boolean`                              | `false`        |
+| `retryMaxRetries`    | `number`                               | `3`            |
+| `retryBackoff`       | `'fixed' \| 'exponential' \| 'linear'` | `'exponential'`|
+| `retryBackoffDelayMs`| `number` (ms)                          | `1000`         |
+| `retryOnReconnect`   | `boolean`                              | `true`         |
+
+### Examples
+
+**Swift (iOS)**
+
+```swift
+let config = CacheConfig(
+    retryEnabled: true,
+    retryMaxRetries: 5,
+    retryBackoff: .exponential,
+    retryBackoffDelayMs: 2000,
+    retryOnReconnect: true
+)
+let cache = MediaCache(config: config)
+
+// Auto-bridge NWPathMonitor → retry engine
+if let bridge = NWPathConnectivityBridge(cache: cache) {
+    bridge.start()
+}
+```
+
+**Kotlin (Android)**
+
+```kotlin
+val config = CacheConfig(
+    retryEnabled = true,
+    retryMaxRetries = 5,
+    retryBackoff = RetryBackoff.EXPONENTIAL,
+    retryBackoffDelayMs = 2000,
+    retryOnReconnect = true
+)
+val cache = MediaCache(config)
+cache.connectivityBridge?.start(context)
+```
+
+**TypeScript (JS / Web)**
+
+```ts
+const cache = createMediaCache({
+  retry: {
+    enabled: true,
+    maxRetries: 5,
+    backoff: 'exponential',
+    backoffDelay: 2000,
+    retryOnReconnect: true,
+  },
+});
+```
+
+### Per-status-code overrides (JS)
+
+```ts
+retry: {
+  enabled: true,
+  perStatusCode: {
+    429: { retry: true, backoffMs: 5000, maxRetries: 10 },
+    403: { retry: true },   // retry signed-URL expiry
+    500: { retry: false },  // give up on internal errors
+  },
+}
+```
+
+The C++ core honours `perStatusCode` via `RetryPolicy::perStatusCode`. Native SDKs
+can expose it as needed; currently the per-status map is fully available through the
+C API and JS layer.
+
+---
+
 ## C API Reference
 
 The C API (`mediacache.h`) is the universal interface used by all platform bindings.
@@ -811,6 +914,15 @@ mc_stats_t mc_get_stats(mc_cache_t cache);
 mc_metrics_t mc_get_metrics(mc_cache_t cache);
 int mc_on_event(mc_cache_t cache, int event_type, mc_event_callback_t cb, void* user_data);
 void mc_remove_event(mc_cache_t cache, int listener_id);
+```
+
+### Connectivity / Retry
+
+```c
+// mc_config_t includes mc_retry_config_t retry and void* connectivity.
+void* mc_create_connectivity_observer(void);
+void mc_destroy_connectivity_observer(void* observer);
+void mc_set_online(void* observer, int online);
 ```
 
 ---

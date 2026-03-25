@@ -5,6 +5,7 @@
 #include <vector>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 
 namespace mediacache {
 
@@ -52,9 +53,10 @@ public:
     int getRequestCount(const std::string& url) const;
 
 private:
+    mutable std::mutex mockMutex_;
     std::unordered_map<std::string, HttpResponse> responses_;
     std::unordered_map<std::string, std::vector<uint8_t>> rangeData_;
-    mutable std::unordered_map<std::string, int> requestCounts_;
+    std::unordered_map<std::string, int> requestCounts_;
 };
 
 }  // namespace mediacache

@@ -1,6 +1,8 @@
 #include "mediacache/download_manager.h"
 #include <sstream>
 #include <atomic>
+#include <chrono>
+#include <thread>
 
 namespace mediacache {
 
@@ -17,11 +19,15 @@ const Container& pqContainer(const std::priority_queue<T, Container, Compare>& p
 }  // namespace
 
 DownloadManager::DownloadManager(RangeStore& store, TeeBuffer& teeBuffer,
-                                 std::shared_ptr<PlatformHttp> http, int maxConcurrent)
+                                 std::shared_ptr<PlatformHttp> http, int maxConcurrent,
+                                 RetryPolicy retryPolicy,
+                                 ConnectivityObserver* connectivity)
     : store_(store)
     , teeBuffer_(teeBuffer)
     , http_(std::move(http))
     , maxConcurrent_(maxConcurrent)
+    , retryPolicy_(std::move(retryPolicy))
+    , connectivity_(connectivity)
 {}
 
 DownloadManager::~DownloadManager() {
@@ -86,10 +92,16 @@ void DownloadManager::workerLoop() {
 
 void DownloadManager::executeDownload(QueueEntry entry) {
     {
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto it = cancelled_.find(entry.request.key);
-        if (it != cancelled_.end() && it->second) {
-            cancelled_.erase(it);
+        bool cancelledAtTop = false;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            auto it = cancelled_.find(entry.request.key);
+            if (it != cancelled_.end() && it->second) {
+                cancelled_.erase(it);
+                cancelledAtTop = true;
+            }
+        }
+        if (cancelledAtTop) {
             if (entry.onComplete) {
                 DownloadResult result;
                 result.key = entry.request.key;
@@ -100,6 +112,85 @@ void DownloadManager::executeDownload(QueueEntry entry) {
         }
     }
 
+    int maxAttempts = retryPolicy_.enabled ? (retryPolicy_.maxRetries + 1) : 1;
+
+    for (int attempt = 0; attempt < maxAttempts; attempt++) {
+        if (attempt > 0 && retryPolicy_.retryOnReconnect && connectivity_) {
+            if (!connectivity_->isOnline()) {
+                auto waitResult = connectivity_->waitForOnline(
+                    std::chrono::milliseconds(30000), &running_);
+                if (waitResult == ConnectivityObserver::WaitResult::Aborted) return;
+                if (waitResult == ConnectivityObserver::WaitResult::Timeout) {
+                    break;
+                }
+            }
+        }
+
+        {
+            bool wasCancelled = false;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                auto it = cancelled_.find(entry.request.key);
+                if (it != cancelled_.end() && it->second) {
+                    cancelled_.erase(it);
+                    wasCancelled = true;
+                }
+            }
+            if (wasCancelled) {
+                if (entry.onComplete) {
+                    DownloadResult result;
+                    result.key = entry.request.key;
+                    result.errorMessage = "Cancelled";
+                    entry.onComplete(result);
+                }
+                return;
+            }
+        }
+
+        DownloadResult dr = executeSingleAttempt(entry);
+
+        if (dr.success) {
+            if (entry.onProgress) {
+                DownloadProgress progress;
+                progress.key = entry.request.key;
+                progress.bytesReceived = dr.bytesDownloaded;
+                progress.totalBytes = (dr.totalSize > 0) ? dr.totalSize : dr.bytesDownloaded;
+                progress.percent = 100.0;
+                entry.onProgress(progress);
+            }
+            if (entry.onComplete) {
+                entry.onComplete(dr);
+            }
+            return;
+        }
+
+        if (dr.errorMessage == "Cancelled") {
+            if (entry.onComplete) entry.onComplete(dr);
+            return;
+        }
+
+        if (!shouldRetry(attempt, dr.httpStatus, dr.errorMessage)) {
+            if (entry.onComplete) entry.onComplete(dr);
+            return;
+        }
+
+        // Backoff delay before next attempt
+        if (attempt < maxAttempts - 1) {
+            int64_t delayMs = computeBackoffDelay(attempt, retryPolicy_, dr.httpStatus);
+            std::this_thread::sleep_for(std::chrono::milliseconds(delayMs));
+        }
+    }
+
+    // All retries exhausted
+    if (entry.onComplete) {
+        DownloadResult result;
+        result.key = entry.request.key;
+        result.errorMessage = "All retry attempts exhausted";
+        entry.onComplete(result);
+    }
+}
+
+DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
     HttpRequest httpReq;
     httpReq.url = entry.request.url;
     httpReq.method = "GET";
@@ -120,10 +211,11 @@ void DownloadManager::executeDownload(QueueEntry entry) {
     std::atomic<int64_t> totalReceived{0};
     std::atomic<bool> wasCancelled{false};
     std::atomic<bool> earlyTotalFired{false};
+    DownloadResult finalResult;
+    finalResult.key = entry.request.key;
 
     http_->executeStreaming(httpReq,
-        [&](const uint8_t* data, size_t length) {  // onChunk
-            // Check for cancellation between chunks
+        [&](const uint8_t* data, size_t length) {
             {
                 std::lock_guard<std::mutex> lock(mutex_);
                 auto it = cancelled_.find(entry.request.key);
@@ -135,16 +227,10 @@ void DownloadManager::executeDownload(QueueEntry entry) {
             if (wasCancelled.load()) return;
 
             int64_t chunkOffset = writeOffset + totalReceived.load();
-
-            // Write chunk to disk
             store_.writeRange(entry.request.key, chunkOffset, data, length);
-
-            // Write to in-memory TeeBuffer (no-op if outside hot zone)
             teeBuffer_.write(entry.request.key, chunkOffset, data, length);
-
             totalReceived.fetch_add(static_cast<int64_t>(length));
 
-            // Notify BlockingReader that new data is available
             DataAvailableCallback cb;
             {
                 std::lock_guard<std::mutex> lock(mutex_);
@@ -152,7 +238,6 @@ void DownloadManager::executeDownload(QueueEntry entry) {
             }
             if (cb) cb();
 
-            // Report incremental progress
             if (entry.onProgress) {
                 DownloadProgress progress;
                 progress.key = entry.request.key;
@@ -162,16 +247,11 @@ void DownloadManager::executeDownload(QueueEntry entry) {
                 entry.onProgress(progress);
             }
         },
-        [&](const HttpResponse& finalResponse) {  // onComplete
+        [&](const HttpResponse& finalResponse) {
             if (wasCancelled.load()) {
                 std::lock_guard<std::mutex> lock(mutex_);
                 cancelled_.erase(entry.request.key);
-                if (entry.onComplete) {
-                    DownloadResult result;
-                    result.key = entry.request.key;
-                    result.errorMessage = "Cancelled";
-                    entry.onComplete(result);
-                }
+                finalResult.errorMessage = "Cancelled";
                 return;
             }
 
@@ -179,7 +259,6 @@ void DownloadManager::executeDownload(QueueEntry entry) {
                 int64_t detectedTotal = parseTotalSizeFromHeaders(
                     finalResponse.headers, finalResponse.statusCode);
 
-                // Fire totalSizeCb_ here only if onHeaders didn't already
                 if (detectedTotal > 0 && !earlyTotalFired.load()) {
                     TotalSizeCallback cb;
                     {
@@ -189,36 +268,18 @@ void DownloadManager::executeDownload(QueueEntry entry) {
                     if (cb) cb(entry.request.key, detectedTotal);
                 }
 
-                if (entry.onProgress) {
-                    DownloadProgress progress;
-                    progress.key = entry.request.key;
-                    progress.bytesReceived = totalReceived.load();
-                    progress.totalBytes = (detectedTotal > 0) ? detectedTotal : totalReceived.load();
-                    progress.percent = 100.0;
-                    entry.onProgress(progress);
-                }
-                if (entry.onComplete) {
-                    DownloadResult result;
-                    result.key = entry.request.key;
-                    result.success = true;
-                    result.httpStatus = finalResponse.statusCode;
-                    result.bytesDownloaded = totalReceived.load();
-                    result.totalSize = detectedTotal;
-                    entry.onComplete(result);
-                }
+                finalResult.success = true;
+                finalResult.httpStatus = finalResponse.statusCode;
+                finalResult.bytesDownloaded = totalReceived.load();
+                finalResult.totalSize = detectedTotal;
             } else {
-                if (entry.onComplete) {
-                    DownloadResult result;
-                    result.key = entry.request.key;
-                    result.httpStatus = finalResponse.statusCode;
-                    result.errorMessage = finalResponse.error.empty()
-                        ? ("HTTP " + std::to_string(finalResponse.statusCode))
-                        : finalResponse.error;
-                    entry.onComplete(result);
-                }
+                finalResult.httpStatus = finalResponse.statusCode;
+                finalResult.errorMessage = finalResponse.error.empty()
+                    ? ("HTTP " + std::to_string(finalResponse.statusCode))
+                    : finalResponse.error;
             }
         },
-        [&](int statusCode, const std::unordered_map<std::string, std::string>& headers) {  // onHeaders
+        [&](int statusCode, const std::unordered_map<std::string, std::string>& headers) {
             int64_t detectedTotal = parseTotalSizeFromHeaders(headers, statusCode);
             if (detectedTotal > 0) {
                 earlyTotalFired.store(true);
@@ -231,6 +292,23 @@ void DownloadManager::executeDownload(QueueEntry entry) {
             }
         }
     );
+
+    return finalResult;
+}
+
+bool DownloadManager::shouldRetry(int attempt, int httpStatus, const std::string& errorMsg) const {
+    if (!retryPolicy_.enabled) return false;
+    if (errorMsg == "Cancelled") return false;
+
+    int maxForStatus = maxRetriesForStatus(httpStatus, retryPolicy_);
+    if (attempt >= maxForStatus) return false;
+
+    if (httpStatus > 0) {
+        return isRetryableStatus(httpStatus, retryPolicy_);
+    }
+
+    // Transport-level failure (no HTTP status) — retryable
+    return true;
 }
 
 void DownloadManager::enqueue(const DownloadRequest& request,

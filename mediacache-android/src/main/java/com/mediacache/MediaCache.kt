@@ -25,6 +25,10 @@ enum class DownloadPriority(val value: Int) {
 
 enum class InvalidationMode { HARD, SOFT }
 
+enum class RetryBackoff(val value: Int) {
+    FIXED(0), EXPONENTIAL(1), LINEAR(2)
+}
+
 enum class VideoPrefetchStrategy {
     /** Download the entire file from byte 0 while playing — caches for offline. */
     FULL,
@@ -40,6 +44,11 @@ data class CacheConfig(
     val maxConcurrentDownloads: Int = 6,
     val cleanupIntervalMs: Long = 3_600_000,
     val debug: Boolean = false,
+    val retryEnabled: Boolean = false,
+    val retryMaxRetries: Int = 3,
+    val retryBackoff: RetryBackoff = RetryBackoff.EXPONENTIAL,
+    val retryBackoffDelayMs: Long = 1000,
+    val retryOnReconnect: Boolean = true,
 )
 
 data class CacheResult(
@@ -123,16 +132,11 @@ class CacheOnlyMissException(message: String, val key: String) : Exception(messa
 
 class MediaCache private constructor(nativePtr: Long) {
     private val nativePtr = nativePtr
+    private val connectivityPtr: Long
     @Volatile private var destroyed = false
 
     constructor(config: CacheConfig) : this(
-        NativeBridge.createCacheWithHttp(
-            config.basePath, config.maxSizeBytes,
-            config.defaultStrategy.value, config.defaultTTL,
-            config.maxConcurrentDownloads, config.cleanupIntervalMs,
-            if (config.debug) 1 else 0,
-            OkHttpExecutor()
-        )
+        initNative(config)
     )
 
     constructor(context: Context, maxSizeBytes: Long = 500L * 1024 * 1024) : this(
@@ -142,13 +146,22 @@ class MediaCache private constructor(nativePtr: Long) {
         )
     )
 
+    init {
+        connectivityPtr = pendingConnectivityPtr.getAndSet(0L)
+    }
+
     @Synchronized
     fun destroy() {
         if (!destroyed) {
             destroyed = true
             NativeBridge.destroyCache(nativePtr)
+            if (connectivityPtr != 0L) {
+                NativeBridge.destroyConnectivityObserver(connectivityPtr)
+            }
         }
     }
+
+    fun getConnectivityObserverPtr(): Long = connectivityPtr
 
     protected fun finalize() {
         destroy()
@@ -368,5 +381,28 @@ class MediaCache private constructor(nativePtr: Long) {
             expiresAt = obj.optLong("expiresAt", 0),
             tags = tags
         )
+    }
+
+    companion object {
+        private val pendingConnectivityPtr = java.util.concurrent.atomic.AtomicLong(0L)
+
+        @Synchronized
+        private fun initNative(config: CacheConfig): Long {
+            val connPtr = if (config.retryEnabled && config.retryOnReconnect)
+                NativeBridge.createConnectivityObserver() else 0L
+            pendingConnectivityPtr.set(connPtr)
+            return NativeBridge.createCacheWithHttp(
+                config.basePath, config.maxSizeBytes,
+                config.defaultStrategy.value, config.defaultTTL,
+                config.maxConcurrentDownloads, config.cleanupIntervalMs,
+                if (config.debug) 1 else 0,
+                OkHttpExecutor(),
+                if (config.retryEnabled) 1 else 0,
+                config.retryMaxRetries, config.retryBackoff.value,
+                config.retryBackoffDelayMs,
+                if (config.retryOnReconnect) 1 else 0,
+                connPtr
+            )
+        }
     }
 }

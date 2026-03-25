@@ -16,6 +16,7 @@ import type {
   PrefetchStrategy,
   ByteRange,
   StreamingSessionInfo,
+  RetryBackoff,
 } from './types';
 
 export * from './types';
@@ -29,6 +30,12 @@ const STRATEGY_MAP: Record<CacheStrategy, number> = {
   'stale-while-revalidate': 2,
   'cache-only': 3,
   'network-only': 4,
+};
+
+const BACKOFF_MAP: Record<RetryBackoff, number> = {
+  fixed: 0,
+  exponential: 1,
+  linear: 2,
 };
 
 const EVENT_TYPE_MAP: Record<EventType, number> = {
@@ -61,6 +68,11 @@ function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
     maxConcurrentDownloads: config.maxConcurrentDownloads ?? 6,
     cleanupIntervalMs: config.cleanupIntervalMs ?? 3_600_000,
     debug: config.debug ?? false,
+    retryEnabled: config.retryEnabled ?? false,
+    retryMaxRetries: config.retryMaxRetries ?? 3,
+    retryBackoff: BACKOFF_MAP[config.retryBackoff ?? 'exponential'],
+    retryBackoffDelayMs: config.retryBackoffDelayMs ?? 1000,
+    retryOnReconnect: config.retryOnReconnect ?? false,
   };
 }
 

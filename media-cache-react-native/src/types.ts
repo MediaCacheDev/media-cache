@@ -9,6 +9,8 @@ export type DownloadPriority = 'high' | 'normal' | 'low' | 'background';
 
 export type InvalidationMode = 'hard' | 'soft';
 
+export type RetryBackoff = 'fixed' | 'exponential' | 'linear';
+
 export type EventType =
   | 'mediaRequested'
   | 'downloadStarted'
@@ -121,6 +123,16 @@ export interface MediaCacheConfig {
   cleanupIntervalMs?: number;
   /** Enable debug logging. */
   debug?: boolean;
+  /** Enable automatic download retries. */
+  retryEnabled?: boolean;
+  /** Maximum number of retry attempts (default: 3). */
+  retryMaxRetries?: number;
+  /** Backoff strategy between retries (default: 'exponential'). */
+  retryBackoff?: RetryBackoff;
+  /** Base delay between retries in milliseconds (default: 1000). */
+  retryBackoffDelayMs?: number;
+  /** Automatically retry failed downloads when connectivity is restored. */
+  retryOnReconnect?: boolean;
 }
 
 export interface VideoSource {
@@ -147,6 +159,11 @@ export interface NativeCreateConfig {
   maxConcurrentDownloads: number;
   cleanupIntervalMs: number;
   debug: boolean;
+  retryEnabled: boolean;
+  retryMaxRetries: number;
+  retryBackoff: number;
+  retryBackoffDelayMs: number;
+  retryOnReconnect: boolean;
 }
 
 /**

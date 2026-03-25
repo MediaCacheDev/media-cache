@@ -15,7 +15,8 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     teeBuffer_ = std::make_unique<TeeBuffer>();
 
     downloads_ = std::make_unique<DownloadManager>(
-        *store_, *teeBuffer_, config.http, config.maxConcurrentDownloads);
+        *store_, *teeBuffer_, config.http, config.maxConcurrentDownloads,
+        config.retryPolicy, config.connectivity.get());
 
     eviction_ = std::make_unique<EvictionManager>(
         *index_, *store_,

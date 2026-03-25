@@ -27,6 +27,15 @@ enum VideoPrefetchStrategy {
   const VideoPrefetchStrategy(this.value);
 }
 
+enum RetryBackoff {
+  fixed(0),
+  exponential(1),
+  linear(2);
+
+  final int value;
+  const RetryBackoff(this.value);
+}
+
 enum EventType {
   mediaRequested(0),
   downloadStarted(1),
@@ -55,6 +64,11 @@ class CacheConfig {
   final int maxConcurrentDownloads;
   final int cleanupIntervalMs;
   final bool debug;
+  final bool retryEnabled;
+  final int retryMaxRetries;
+  final RetryBackoff retryBackoff;
+  final int retryBackoffDelayMs;
+  final bool retryOnReconnect;
 
   const CacheConfig({
     required this.basePath,
@@ -64,6 +78,11 @@ class CacheConfig {
     this.maxConcurrentDownloads = 6,
     this.cleanupIntervalMs = 3600000,
     this.debug = false,
+    this.retryEnabled = false,
+    this.retryMaxRetries = 3,
+    this.retryBackoff = RetryBackoff.exponential,
+    this.retryBackoffDelayMs = 1000,
+    this.retryOnReconnect = false,
   });
 }
 

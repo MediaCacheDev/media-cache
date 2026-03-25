@@ -9,6 +9,7 @@ import 'types.dart';
 class MediaCache {
   static final _bindings = MediaCacheBindings();
   late final Pointer<Void> _native;
+  Pointer<Void> _connectivityObserver = nullptr;
   bool _disposed = false;
   final List<int> _listenerIds = [];
 
@@ -23,6 +24,19 @@ class MediaCache {
     configPtr.ref.cleanupIntervalMs = config.cleanupIntervalMs;
     configPtr.ref.debug = config.debug ? 1 : 0;
     configPtr.ref.http = nullptr;
+
+    configPtr.ref.retry.enabled = config.retryEnabled ? 1 : 0;
+    configPtr.ref.retry.maxRetries = config.retryMaxRetries;
+    configPtr.ref.retry.backoff = config.retryBackoff.value;
+    configPtr.ref.retry.backoffDelayMs = config.retryBackoffDelayMs;
+    configPtr.ref.retry.retryOnReconnect = config.retryOnReconnect ? 1 : 0;
+
+    if (config.retryOnReconnect) {
+      _connectivityObserver = _bindings.createConnectivityObserver();
+      configPtr.ref.connectivity = _connectivityObserver;
+    } else {
+      configPtr.ref.connectivity = nullptr;
+    }
 
     _native = _bindings.create(configPtr);
     calloc.free(pathPtr);
@@ -44,7 +58,18 @@ class MediaCache {
       }
       _listenerIds.clear();
       _bindings.destroy(_native);
+      if (_connectivityObserver != nullptr) {
+        _bindings.destroyConnectivityObserver(_connectivityObserver);
+        _connectivityObserver = nullptr;
+      }
       _disposed = true;
+    }
+  }
+
+  void setOnline(bool online) {
+    _checkDisposed();
+    if (_connectivityObserver != nullptr) {
+      _bindings.setOnline(_connectivityObserver, online ? 1 : 0);
     }
   }
 

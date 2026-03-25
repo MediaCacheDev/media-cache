@@ -1,5 +1,6 @@
 #include <mediacache/mediacache.h>
 #include <mediacache/media_cache.h>
+#include <mediacache/connectivity_observer.h>
 #include <vector>
 #include <string>
 #include <unordered_map>
@@ -82,6 +83,22 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
     if (c->http) {
         auto* ptr = static_cast<std::shared_ptr<PlatformHttp>*>(c->http);
         cfg.http = *ptr;
+    }
+    if (c->retry.enabled) {
+        cfg.retryPolicy.enabled = true;
+        cfg.retryPolicy.maxRetries = (c->retry.max_retries > 0) ? c->retry.max_retries : 3;
+        switch (c->retry.backoff) {
+            case 0:  cfg.retryPolicy.backoff = BackoffStrategy::Fixed; break;
+            case 1:  cfg.retryPolicy.backoff = BackoffStrategy::Exponential; break;
+            case 2:  cfg.retryPolicy.backoff = BackoffStrategy::Linear; break;
+            default: cfg.retryPolicy.backoff = BackoffStrategy::Exponential; break;
+        }
+        cfg.retryPolicy.backoffDelayMs = (c->retry.backoff_delay_ms > 0) ? c->retry.backoff_delay_ms : 1000;
+        cfg.retryPolicy.retryOnReconnect = c->retry.retry_on_reconnect != 0;
+    }
+    if (c->connectivity) {
+        auto* obs = static_cast<ConnectivityObserver*>(c->connectivity);
+        cfg.connectivity = std::shared_ptr<ConnectivityObserver>(obs, [](ConnectivityObserver*){});
     }
     return cfg;
 }
@@ -342,5 +359,21 @@ void mc_remove_event(mc_cache_t /*cache*/, int listener_id) {
     if (it != state.unsubscribers.end()) {
         it->second();
         state.unsubscribers.erase(it);
+    }
+}
+
+// --- Connectivity ---
+
+void* mc_create_connectivity_observer(void) {
+    return static_cast<void*>(new ConnectivityObserver());
+}
+
+void mc_destroy_connectivity_observer(void* observer) {
+    delete static_cast<ConnectivityObserver*>(observer);
+}
+
+void mc_set_online(void* observer, int online) {
+    if (observer) {
+        static_cast<ConnectivityObserver*>(observer)->setOnline(online != 0);
     }
 }

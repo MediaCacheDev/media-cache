@@ -39,7 +39,10 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
         JNIEnv* env, jobject, jstring basePath, jlong maxSizeBytes,
         jint defaultStrategy, jlong defaultTTL,
         jint maxConcurrentDownloads, jlong cleanupIntervalMs,
-        jint debug, jobject httpExecutor) {
+        jint debug, jobject httpExecutor,
+        jint retryEnabled, jint retryMaxRetries,
+        jint retryBackoff, jlong retryBackoffDelayMs,
+        jint retryOnReconnect, jlong connectivityPtr) {
     JavaVM* jvm = nullptr;
     env->GetJavaVM(&jvm);
     mediacache::MediaCacheConfig config;
@@ -52,6 +55,22 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
     config.debug = debug != 0;
     config.http = std::shared_ptr<mediacache::PlatformHttp>(
         new mediacache::OkHttpPlatformHttp(jvm, httpExecutor));
+    if (retryEnabled) {
+        config.retryPolicy.enabled = true;
+        config.retryPolicy.maxRetries = (retryMaxRetries > 0) ? retryMaxRetries : 3;
+        switch (retryBackoff) {
+            case 0:  config.retryPolicy.backoff = mediacache::BackoffStrategy::Fixed; break;
+            case 1:  config.retryPolicy.backoff = mediacache::BackoffStrategy::Exponential; break;
+            case 2:  config.retryPolicy.backoff = mediacache::BackoffStrategy::Linear; break;
+            default: config.retryPolicy.backoff = mediacache::BackoffStrategy::Exponential; break;
+        }
+        config.retryPolicy.backoffDelayMs = (retryBackoffDelayMs > 0) ? retryBackoffDelayMs : 1000;
+        config.retryPolicy.retryOnReconnect = retryOnReconnect != 0;
+    }
+    if (connectivityPtr != 0) {
+        auto* obs = reinterpret_cast<mediacache::ConnectivityObserver*>(connectivityPtr);
+        config.connectivity = std::shared_ptr<mediacache::ConnectivityObserver>(obs, [](mediacache::ConnectivityObserver*){});
+    }
     auto* cache = new mediacache::MediaCache(config);
     return reinterpret_cast<jlong>(cache);
 }
@@ -568,6 +587,25 @@ Java_com_mediacache_NativeBridge_removeEvent(JNIEnv*, jobject, jlong, jint liste
     if (it != g_unsubscribers.end()) {
         it->second();
         g_unsubscribers.erase(it);
+    }
+}
+
+// --- Connectivity ---
+
+JNIEXPORT jlong JNICALL
+Java_com_mediacache_NativeBridge_createConnectivityObserver(JNIEnv*, jobject) {
+    return reinterpret_cast<jlong>(new mediacache::ConnectivityObserver());
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_destroyConnectivityObserver(JNIEnv*, jobject, jlong ptr) {
+    delete reinterpret_cast<mediacache::ConnectivityObserver*>(ptr);
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_setOnline(JNIEnv*, jobject, jlong observerPtr, jboolean online) {
+    if (observerPtr != 0) {
+        reinterpret_cast<mediacache::ConnectivityObserver*>(observerPtr)->setOnline(online != JNI_FALSE);
     }
 }
 

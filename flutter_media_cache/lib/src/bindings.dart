@@ -2,6 +2,20 @@ import 'dart:ffi';
 import 'dart:io' show Platform;
 import 'package:ffi/ffi.dart';
 
+// ── mc_retry_config_t ────────────────────────────────────────────────────
+final class McRetryConfig extends Struct {
+  @Int32()
+  external int enabled;
+  @Int32()
+  external int maxRetries;
+  @Int32()
+  external int backoff;
+  @Int64()
+  external int backoffDelayMs;
+  @Int32()
+  external int retryOnReconnect;
+}
+
 // ── mc_config_t ──────────────────────────────────────────────────────────
 final class McConfig extends Struct {
   external Pointer<Utf8> basePath;
@@ -18,6 +32,8 @@ final class McConfig extends Struct {
   @Int32()
   external int debug;
   external Pointer<Void> http;
+  external McRetryConfig retry;
+  external Pointer<Void> connectivity;
 }
 
 typedef McCreateNative = Pointer<Void> Function(Pointer<McConfig> config);
@@ -25,6 +41,16 @@ typedef McCreateDart = Pointer<Void> Function(Pointer<McConfig> config);
 
 typedef McDestroyNative = Void Function(Pointer<Void> cache);
 typedef McDestroyDart = void Function(Pointer<Void> cache);
+
+// ── Connectivity observer ────────────────────────────────────────────────
+typedef McCreateConnectivityObserverNative = Pointer<Void> Function();
+typedef McCreateConnectivityObserverDart = Pointer<Void> Function();
+
+typedef McDestroyConnectivityObserverNative = Void Function(Pointer<Void> observer);
+typedef McDestroyConnectivityObserverDart = void Function(Pointer<Void> observer);
+
+typedef McSetOnlineNative = Void Function(Pointer<Void> observer, Int32 online);
+typedef McSetOnlineDart = void Function(Pointer<Void> observer, int online);
 
 // ── mc_get_result_t ──────────────────────────────────────────────────────
 final class McGetResult extends Struct {
@@ -268,6 +294,9 @@ class MediaCacheBindings {
   late final McGetBufferedRangesDart getBufferedRanges;
   late final McOnEventDart onEvent;
   late final McRemoveEventDart removeEvent;
+  late final McCreateConnectivityObserverDart createConnectivityObserver;
+  late final McDestroyConnectivityObserverDart destroyConnectivityObserver;
+  late final McSetOnlineDart setOnline;
 
   MediaCacheBindings() {
     _lib = _loadLibrary();
@@ -323,6 +352,14 @@ class MediaCacheBindings {
     removeEvent = _lib
         .lookupFunction<McRemoveEventNative, McRemoveEventDart>(
             'mc_remove_event');
+    createConnectivityObserver = _lib.lookupFunction<
+        McCreateConnectivityObserverNative,
+        McCreateConnectivityObserverDart>('mc_create_connectivity_observer');
+    destroyConnectivityObserver = _lib.lookupFunction<
+        McDestroyConnectivityObserverNative,
+        McDestroyConnectivityObserverDart>('mc_destroy_connectivity_observer');
+    setOnline = _lib
+        .lookupFunction<McSetOnlineNative, McSetOnlineDart>('mc_set_online');
   }
 
   static DynamicLibrary _loadLibrary() {

@@ -11,6 +11,15 @@ extern "C" {
 typedef void* mc_cache_t;
 typedef void* mc_session_t;
 
+// Retry config — zero-initialize to disable retry.
+typedef struct {
+    int enabled;                  // boolean, 0 = disabled
+    int max_retries;              // default 3 when enabled
+    int backoff;                  // 0=fixed, 1=exponential, 2=linear
+    int64_t backoff_delay_ms;     // base delay, default 1000
+    int retry_on_reconnect;       // boolean, wait for connectivity before retry
+} mc_retry_config_t;
+
 // Cache config — zero-initialize for defaults (500MB, CacheFirst, no TTL).
 typedef struct {
     const char* base_path;
@@ -21,6 +30,8 @@ typedef struct {
     int64_t cleanup_interval_ms;  // 0 = use default (3600000)
     int debug;                    // boolean
     void* http;                   // shared_ptr<PlatformHttp>* or NULL
+    mc_retry_config_t retry;      // retry policy (zero = disabled)
+    void* connectivity;           // ConnectivityObserver* or NULL
 } mc_config_t;
 
 // Lifecycle
@@ -144,6 +155,12 @@ typedef struct {
 } mc_sync_result_t;
 
 mc_sync_result_t mc_sync(mc_cache_t cache, int remove_orphans);
+
+// Connectivity — create/destroy a ConnectivityObserver, set online state.
+// Pass the returned pointer as mc_config_t.connectivity before mc_create().
+void* mc_create_connectivity_observer(void);
+void mc_destroy_connectivity_observer(void* observer);
+void mc_set_online(void* observer, int online);
 
 // Events
 typedef void (*mc_event_callback_t)(int event_type, const char* key,

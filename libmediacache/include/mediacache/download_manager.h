@@ -2,6 +2,8 @@
 #include "range_store.h"
 #include "tee_buffer.h"
 #include "platform_http.h"
+#include "retry_policy.h"
+#include "connectivity_observer.h"
 #include <string>
 #include <functional>
 #include <memory>
@@ -48,7 +50,9 @@ using CompletionCallback = std::function<void(const DownloadResult&)>;
 class DownloadManager {
 public:
     DownloadManager(RangeStore& store, TeeBuffer& teeBuffer,
-                    std::shared_ptr<PlatformHttp> http, int maxConcurrent = 6);
+                    std::shared_ptr<PlatformHttp> http, int maxConcurrent = 6,
+                    RetryPolicy retryPolicy = {},
+                    ConnectivityObserver* connectivity = nullptr);
     ~DownloadManager();
 
     void enqueue(const DownloadRequest& request,
@@ -100,6 +104,8 @@ private:
     TeeBuffer& teeBuffer_;
     std::shared_ptr<PlatformHttp> http_;
     int maxConcurrent_;
+    RetryPolicy retryPolicy_;
+    ConnectivityObserver* connectivity_ = nullptr;
 
     mutable std::mutex mutex_;
     std::condition_variable cv_;
@@ -122,6 +128,8 @@ private:
 
     void workerLoop();
     void executeDownload(QueueEntry entry);
+    DownloadResult executeSingleAttempt(QueueEntry& entry);
+    bool shouldRetry(int attempt, int httpStatus, const std::string& errorMsg) const;
     int64_t parseTotalSizeFromHeaders(const std::unordered_map<std::string, std::string>& headers,
                                        int statusCode) const;
 };

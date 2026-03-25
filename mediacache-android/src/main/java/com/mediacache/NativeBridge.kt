@@ -12,9 +12,17 @@ object NativeBridge {
         basePath: String, maxSizeBytes: Long,
         defaultStrategy: Int, defaultTTL: Long,
         maxConcurrentDownloads: Int, cleanupIntervalMs: Long,
-        debug: Int, httpExecutor: Any
+        debug: Int, httpExecutor: Any,
+        retryEnabled: Int, retryMaxRetries: Int,
+        retryBackoff: Int, retryBackoffDelayMs: Long,
+        retryOnReconnect: Int, connectivityPtr: Long
     ): Long
     external fun destroyCache(ptr: Long)
+
+    // Connectivity
+    external fun createConnectivityObserver(): Long
+    external fun destroyConnectivityObserver(ptr: Long)
+    external fun setOnline(observerPtr: Long, online: Boolean)
 
     // Data path
     external fun readBlocking(ptr: Long, key: String, offset: Long,

@@ -44,7 +44,10 @@ static bool parseRangeHeader(const std::string& rangeValue,
 }
 
 HttpResponse MockPlatformHttp::execute(const HttpRequest& request) {
-    requestCounts_[request.url]++;
+    {
+        std::lock_guard<std::mutex> lock(mockMutex_);
+        requestCounts_[request.url]++;
+    }
 
     auto cannedIt = responses_.find(request.url);
     if (cannedIt != responses_.end()) {
@@ -116,6 +119,7 @@ void MockPlatformHttp::cancel(const std::string& /*url*/) {
 }
 
 int MockPlatformHttp::getRequestCount(const std::string& url) const {
+    std::lock_guard<std::mutex> lock(mockMutex_);
     auto it = requestCounts_.find(url);
     return (it != requestCounts_.end()) ? it->second : 0;
 }
