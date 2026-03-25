@@ -1,0 +1,29 @@
+#import <Foundation/Foundation.h>
+#import <Capacitor/Capacitor.h>
+
+CAP_PLUGIN(MediaCachePlugin, "MediaCache",
+    CAP_PLUGIN_METHOD(create, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(destroy, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(get, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(has, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(invalidate, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(invalidateByTag, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(clear, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(getStats, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(getMetrics, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(resetMetrics, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(listAll, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(sync, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(enqueueDownload, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(cancelDownload, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(createStreamingSession, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(destroyStreamingSession, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(requestRange, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(sessionPlayerIdle, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(getBufferedRanges, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(playVideo, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(pauseVideo, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(resumeVideo, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(seekVideo, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(destroyVideo, CAPPluginReturnPromise);
+)

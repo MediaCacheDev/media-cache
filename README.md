@@ -2,7 +2,7 @@
 
 **Cross-platform streaming media cache — images, video, audio, any file.**
 
-One cache engine, every platform. A shared C++ core (`libmediacache`) with native bindings for iOS, Android, Web, React Native, and Flutter. Byte-range aware. Stream-while-caching. Offline-ready.
+One cache engine, every platform. A shared C++ core (`libmediacache`) with native bindings for iOS, Android, Web, React Native, Flutter, and Ionic/Capacitor. Byte-range aware. Stream-while-caching. Offline-ready.
 
 ---
 
@@ -13,6 +13,7 @@ One cache engine, every platform. A shared C++ core (`libmediacache`) with nativ
 - [Quick Start — Web (TypeScript)](#quick-start--web-typescript)
 - [Quick Start — Flutter](#quick-start--flutter)
 - [Quick Start — React Native](#quick-start--react-native)
+- [Quick Start — Ionic / Capacitor](#quick-start--ionic--capacitor)
 - [C++ Core (libmediacache)](#c-core-libmediacache)
 - [Cache Strategies](#cache-strategies)
 - [Video Streaming](#video-streaming)
@@ -35,18 +36,24 @@ One cache engine, every platform. A shared C++ core (`libmediacache`) with nativ
 ┌─────────────────────────────────────────────────────────────────┐
 │                        Your Application                         │
 ├──────────┬────────────┬──────────────────────┬────┬─────────────┤
-│  SwiftUI │  Jetpack   │     React Native     │ FL │ Vanilla JS  │
-│  / UIKit │  Compose   │  (JSI / NativeModule)│    │ / React /   │
-│          │            │                      │    │ Vue / Svelte │
+│  SwiftUI │  Jetpack   │     React Native     │ FL │ Vanilla JS  │ Ionic /   │
+│  / UIKit │  Compose   │  (JSI / NativeModule)│    │ / React /   │ Capacitor │
+│          │            │                      │    │ Vue / Svelte │           │
 ├──────────┴────────────┴──────────────────────┴────┴─────────────┤
 │              Platform Bindings (native per-platform)            │
 │                                                                 │
+│  ┌────────────┐ ┌─────────────┐ ┌─────────────┐ ┌────────────┐ │
 │  ┌────────────┐ ┌─────────────┐ ┌─────────────┐ ┌────────────┐ │
 │  │MediaCache- │ │ mediacache- │ │ media-cache- │ │media-cache │ │
 │  │Kit (Swift) │ │ android     │ │ react-native │ │ (npm)      │ │
 │  │ AVPlayer   │ │ ExoPlayer   │ │ JSI HostObj  │ │ TypeScript │ │
 │  │ integration│ │ DataSource  │ │ CachedVideo  │ │ MSE / HLS  │ │
 │  └──────┬─────┘ └──────┬──────┘ └──────┬──────┘ └─────┬──────┘ │
+│                                                 ┌──────┴──────┐ │
+│                                                 │ capacitor-  │ │
+│                                                 │ media-cache │ │
+│                                                 │ (Capacitor) │ │
+│                                                 └──────┬──────┘ │
 │         │              │               │               │        │
 ├─────────┴──────────────┴───────────────┴───────────────┴────────┤
 │                    libmediacache (C++17)                         │
@@ -84,6 +91,7 @@ The C++ core is platform-independent. Each platform provides a `PlatformHttp` im
 | **Web** | `media-cache` (npm) | MSE, hls.js, dash.js, Video.js | `fetch` | Production |
 | **React Native** | `media-cache/react-native` + optional `media-cache-react-native` | `<CachedVideo>` (AVPlayer / ExoPlayer), MSE on web | NSURLSession / OkHttp / fetch | Production |
 | **Flutter** | `flutter_media_cache` (FFI) | `video_player` + streaming session | Per-platform (via C++ FFI) | Production |
+| **Ionic / Capacitor** | `capacitor-media-cache` | Web: MSE; Android: ExoPlayer overlay; iOS: AVPlayer overlay | Per-platform | Production |
 | **Desktop (C++)** | Direct `libmediacache` | Custom | Custom `PlatformHttp` | Example |
 
 ---
@@ -425,6 +433,55 @@ function VideoPlayer({ url }: { url: string }) {
 ```
 
 The `MediaCacheBackend` interface ensures hooks and components work identically regardless of which backend is active. The factory resolves the correct backend at runtime based on `Platform.OS`.
+
+---
+
+## Quick Start — Ionic / Capacitor
+
+```bash
+npm install capacitor-media-cache
+npx cap sync
+```
+
+The `capacitor-media-cache` Capacitor plugin provides a unified TypeScript API across web, Android, and iOS. On the web it delegates to the `media-cache` npm package (IndexedDB + MSE). On native platforms it wraps the same Android and iOS SDKs used by the standalone apps — full C++ core, ExoPlayer / AVPlayer integration, streaming sessions, and TeeBuffer.
+
+```typescript
+import { MediaCache } from 'capacitor-media-cache';
+
+const { cacheId } = await MediaCache.create({
+  config: {
+    name: 'my-cache',
+    maxSizeBytes: 500 * 1024 * 1024,
+    defaultStrategy: 'cache-first',
+    maxConcurrentDownloads: 6,
+  },
+});
+
+// Fetch a resource
+const result = await MediaCache.get({
+  cacheId,
+  url: 'https://cdn.example.com/image.jpg',
+  options: { strategy: 'cache-first', tags: ['hero'] },
+});
+
+// Stream video with native overlay (ExoPlayer on Android, AVPlayer on iOS)
+const { playerId } = await MediaCache.playVideo({
+  cacheId,
+  url: 'https://cdn.example.com/video.mp4',
+  prefetchStrategy: 'progressive',
+  x: 0, y: 100, width: 360, height: 200,
+});
+
+// Or use streaming sessions for custom player integration
+const { sessionId } = await MediaCache.createStreamingSession({
+  cacheId,
+  key: 'hero-video',
+  url: 'https://cdn.example.com/video.mp4',
+  prefetchStrategy: 'progressive',
+});
+```
+
+The native video overlay (`playVideo`) renders a platform-native player on top of the WebView, fully backed by the cache. On web it falls back to a standard `<video>` element.
 
 ---
 
@@ -779,6 +836,10 @@ media-cache/
 │               └── CachedVideoViewManager.kt  RN ViewManager
 │
 ├── flutter_media_cache/        Flutter plugin
+├── capacitor-media-cache/     Capacitor plugin (Ionic)
+│   ├── src/                     TypeScript API + web implementation
+│   ├── android/                 Kotlin plugin wrapping mediacache-android
+│   └── ios/Plugin/              Swift plugin wrapping MediaCacheKit
 ├── desktop_example/            C++ desktop usage example
 │
 ├── test-app-ios/               iOS demo app (SwiftUI, 5 tabs)
@@ -848,6 +909,16 @@ flutter run    # runs on connected device / simulator
 
 The Flutter plugin (`flutter_media_cache`) uses `dart:ffi` to call `libmediacache` directly. The C++ sources are compiled via the CMake configuration in `flutter_media_cache/src/CMakeLists.txt` at build time for each platform.
 
+### Ionic / Capacitor
+
+```bash
+cd capacitor-media-cache
+npm install
+npm run build
+```
+
+The Capacitor plugin's Android module references `mediacache-android` as a project dependency. The iOS module depends on `MediaCacheKit` via CocoaPods. After `npx cap sync` in your Ionic app, both native SDKs are compiled alongside the plugin.
+
 ### Web (TypeScript)
 
 ```bash
@@ -859,30 +930,31 @@ pnpm build
 
 ## Platform Feature Matrix
 
-| Feature | JS/Web | C++ Core | iOS (Swift) | Android (Kotlin) | React Native | Flutter (FFI) |
-|---------|--------|----------|-------------|-------------------|--------------|---------------|
-| **Cache Config** | | | | | | |
-| `basePath` / `maxSizeBytes` | N/A (uses storage adapter) | Yes | Yes | Yes | Yes | Yes |
-| `defaultStrategy` | Yes | Yes | Yes | Yes | Yes | Yes |
-| `defaultTTL` | Yes | Yes | Yes | Yes | Yes | Yes |
-| `maxConcurrentDownloads` | Yes (`concurrency.maxConcurrent`) | Yes | Yes | Yes | Yes | Yes |
-| `cleanupIntervalMs` | Yes (`cleanupInterval`) | Yes | Yes | Yes | Yes | Yes |
-| `debug` | Yes | Yes | Yes | Yes | Yes | Yes |
-| **Video Streaming** | | | | | | |
-| Strategy: `progressive` | Yes | Yes | Yes | Yes | Yes | Yes |
-| Strategy: `full` | Yes | Yes | Yes | Yes | Yes | Yes |
-| Videos indexed in cache | Via `onMetadataUpdate` callback | `ensureIndexEntry` in C API | Via C API | Via C API | Via C API (JSI/NM) | Via C API (FFI) |
-| **`get()` Options** | | | | | | |
-| `strategy` + `ttl` | Yes | Yes | Yes | Yes | Yes | Yes |
-| `cacheKey` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) |
-| `ignoreServerHeaders` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) |
-| `integrity` | Yes (verified via SubtleCrypto) | Yes (SHA-256 verification) | Yes (via C++) | Yes (via C++) | Yes (via NM/C++) | Yes (via C++ FFI) |
-| `headers` / `tags` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) |
-| **Server Headers** | | | | | | |
-| `Cache-Control` / `Expires` parsing | Yes (`resolveTtl`) | `StrategyEngine` field | Via C++ | Via C++ | Via C++ | Via C++ (FFI) |
-| `ignoreServerHeaders` option | Yes | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) |
-| **Signed URLs** | Yes (`resolveSignedUrl`) | Yes (callback + 403 retry) | Yes (`GetOptions.resolveSignedUrl`) | Yes (`GetOptions.resolveSignedUrl`) | Via JS layer | Via C++ (callback) |
-| **Integrity Verification** | Yes (SubtleCrypto SHA-256/384/512) | Yes (built-in SHA-256) | Yes (via C++) | Yes (via C++) | Yes (via NM/C++) | Yes (via C++ FFI) |
+| Feature | JS/Web | C++ Core | iOS (Swift) | Android (Kotlin) | React Native | Flutter (FFI) | Ionic/Capacitor |
+|---------|--------|----------|-------------|-------------------|--------------|---------------|-----------------|
+| **Cache Config** | | | | | | | |
+| `basePath` / `maxSizeBytes` | N/A (uses storage adapter) | Yes | Yes | Yes | Yes | Yes | Yes (all platforms) |
+| `defaultStrategy` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `defaultTTL` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `maxConcurrentDownloads` | Yes (`concurrency.maxConcurrent`) | Yes | Yes | Yes | Yes | Yes | Yes |
+| `cleanupIntervalMs` | Yes (`cleanupInterval`) | Yes | Yes | Yes | Yes | Yes | Yes |
+| `debug` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| **Video Streaming** | | | | | | | |
+| Strategy: `progressive` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| Strategy: `full` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| Videos indexed in cache | Via `onMetadataUpdate` callback | `ensureIndexEntry` in C API | Via C API | Via C API | Via C API (JSI/NM) | Via C API (FFI) | Via SDK |
+| **`get()` Options** | | | | | | | |
+| `strategy` + `ttl` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `cacheKey` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
+| `ignoreServerHeaders` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
+| `integrity` | Yes (verified via SubtleCrypto) | Yes (SHA-256 verification) | Yes (via C++) | Yes (via C++) | Yes (via NM/C++) | Yes (via C++ FFI) | Yes (via SDK) |
+| `headers` / `tags` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
+| **Server Headers** | | | | | | | |
+| `Cache-Control` / `Expires` parsing | Yes (`resolveTtl`) | `StrategyEngine` field | Via C++ | Via C++ | Via C++ | Via C++ (FFI) | Via SDK |
+| `ignoreServerHeaders` option | Yes | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
+| **Signed URLs** | Yes (`resolveSignedUrl`) | Yes (callback + 403 retry) | Yes (`GetOptions.resolveSignedUrl`) | Yes (`GetOptions.resolveSignedUrl`) | Via JS layer | Via C++ (callback) | Via SDK |
+| **Integrity Verification** | Yes (SubtleCrypto SHA-256/384/512) | Yes (built-in SHA-256) | Yes (via C++) | Yes (via C++) | Yes (via NM/C++) | Yes (via C++ FFI) | Via SDK |
+| **Native Video Overlay** | N/A | N/A | AVPlayer | ExoPlayer | `<CachedVideo>` | `video_player` | ExoPlayer / AVPlayer overlay |
 
 ### Tracked Gaps (Future Work)
 
