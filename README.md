@@ -33,49 +33,47 @@ One cache engine, every platform. A shared C++ core (`libmediacache`) with nativ
 ## Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                        Your Application                         │
-├──────────┬────────────┬──────────────────────┬────┬─────────────┤
-│  SwiftUI │  Jetpack   │     React Native     │ FL │ Vanilla JS  │ Ionic /   │
-│  / UIKit │  Compose   │  (JSI / NativeModule)│    │ / React /   │ Capacitor │
-│          │            │                      │    │ Vue / Svelte │           │
-├──────────┴────────────┴──────────────────────┴────┴─────────────┤
-│              Platform Bindings (native per-platform)            │
-│                                                                 │
-│  ┌────────────┐ ┌─────────────┐ ┌─────────────┐ ┌────────────┐ │
-│  ┌────────────┐ ┌─────────────┐ ┌─────────────┐ ┌────────────┐ │
-│  │MediaCache- │ │ mediacache- │ │ media-cache- │ │media-cache │ │
-│  │Kit (Swift) │ │ android     │ │ react-native │ │ (npm)      │ │
-│  │ AVPlayer   │ │ ExoPlayer   │ │ JSI HostObj  │ │ TypeScript │ │
-│  │ integration│ │ DataSource  │ │ CachedVideo  │ │ MSE / HLS  │ │
-│  └──────┬─────┘ └──────┬──────┘ └──────┬──────┘ └─────┬──────┘ │
-│                                                 ┌──────┴──────┐ │
-│                                                 │ capacitor-  │ │
-│                                                 │ media-cache │ │
-│                                                 │ (Capacitor) │ │
-│                                                 └──────┬──────┘ │
-│         │              │               │               │        │
-├─────────┴──────────────┴───────────────┴───────────────┴────────┤
-│                    libmediacache (C++17)                         │
-│                                                                 │
-│  ┌───────────┐ ┌──────────────┐ ┌──────────┐ ┌──────────────┐  │
-│  │ RangeStore│ │DownloadMgr   │ │ Strategy │ │  Eviction    │  │
-│  │ (mmap I/O)│ │(priority q)  │ │  Engine  │ │  (LRU/TTL)  │  │
-│  └───────────┘ └──────────────┘ └──────────┘ └──────────────┘  │
-│  ┌───────────┐ ┌──────────────┐ ┌──────────┐ ┌──────────────┐  │
-│  │ Blocking  │ │ CacheIndex   │ │  Event   │ │  Metrics     │  │
-│  │ Reader    │ │ (persistent) │ │  Emitter │ │  Collector   │  │
-│  └───────────┘ └──────────────┘ └──────────┘ └──────────────┘  │
-│  ┌───────────┐ ┌──────────────┐ ┌──────────┐ ┌──────────────┐  │
-│  │ TeeBuffer │ │ Streaming    │ │  MP4     │ │  Adaptive    │  │
-│  │ (in-mem)  │ │ Session      │ │  Parser  │ │  Prefetch    │  │
-│  └───────────┘ └──────────────┘ └──────────┘ └──────────────┘  │
-├─────────────────────────────────────────────────────────────────┤
-│                   PlatformHttp Interface                        │
-├──────────┬──────────────┬──────────────┬────────────────────────┤
-│NSURLSess.│   OkHttp     │  fetch/XHR   │      Custom            │
-│  (iOS)   │  (Android)   │   (Web)      │                        │
-└──────────┴──────────────┴──────────────┴────────────────────────┘
+┌───────────────────────────────────────────────────────────────────────────────┐
+│                              Your Application                                 │
+├─────────┬───────────┬──────────────────────┬─────────┬────────────┬───────────┤
+│ SwiftUI │  Jetpack  │    React Native      │ Flutter │ Vanilla JS │  Ionic /  │
+│ / UIKit │  Compose  │ (JSI / NativeModule) │ (Dart)  │  / React / │ Capacitor │
+│         │           │                      │         │Vue / Svelte│           │
+├─────────┴───────────┴──────────────────────┴─────────┴────────────┴───────────┤
+│                    Platform Bindings (native per-platform)                     │
+│                                                                               │
+│  ┌───────────┐ ┌────────────┐ ┌─────────────┐ ┌─────────┐ ┌───────────────┐  │
+│  │MediaCache-│ │mediacache- │ │media-cache-  │ │flutter_ │ │ media-cache   │  │
+│  │Kit (Swift)│ │android     │ │react-native  │ │media_   │ │ (npm)         │  │
+│  │ AVPlayer  │ │ ExoPlayer  │ │ JSI HostObj  │ │cache    │ │ TypeScript    │  │
+│  │integration│ │ DataSource │ │ CachedVideo  │ │ (FFI)   │ │ MSE / HLS    │  │
+│  └─────┬─────┘ └─────┬──────┘ └──────┬──────┘ └────┬────┘ └───────┬───────┘  │
+│        │             │               │             │        ┌──────┴──────┐   │
+│        │             │               │             │        │ capacitor-  │   │
+│        │             │               │             │        │ media-cache │   │
+│        │             │               │             │        └──────┬──────┘   │
+│        │             │               │             │               │          │
+├────────┴─────────────┴───────────────┴─────────────┴───────────────┴──────────┤
+│                          libmediacache (C++17)                                 │
+│                                                                               │
+│  ┌───────────┐ ┌──────────────┐ ┌──────────┐ ┌──────────────┐                │
+│  │ RangeStore│ │DownloadMgr   │ │ Strategy │ │  Eviction    │                │
+│  │ (mmap I/O)│ │(priority q)  │ │  Engine  │ │  (LRU/TTL)  │                │
+│  └───────────┘ └──────────────┘ └──────────┘ └──────────────┘                │
+│  ┌───────────┐ ┌──────────────┐ ┌──────────┐ ┌──────────────┐                │
+│  │ Blocking  │ │ CacheIndex   │ │  Event   │ │  Metrics     │                │
+│  │ Reader    │ │ (persistent) │ │  Emitter │ │  Collector   │                │
+│  └───────────┘ └──────────────┘ └──────────┘ └──────────────┘                │
+│  ┌───────────┐ ┌──────────────┐ ┌──────────┐ ┌──────────────┐                │
+│  │ TeeBuffer │ │ Streaming    │ │  MP4     │ │  Adaptive    │                │
+│  │ (in-mem)  │ │ Session      │ │  Parser  │ │  Prefetch    │                │
+│  └───────────┘ └──────────────┘ └──────────┘ └──────────────┘                │
+├───────────────────────────────────────────────────────────────────────────────┤
+│                          PlatformHttp Interface                               │
+├──────────┬──────────────┬──────────────┬──────────────────────────────────────┤
+│NSURLSess.│   OkHttp     │  fetch/XHR   │            Custom                    │
+│  (iOS)   │  (Android)   │   (Web)      │                                      │
+└──────────┴──────────────┴──────────────┴──────────────────────────────────────┘
 ```
 
 The C++ core is platform-independent. Each platform provides a `PlatformHttp` implementation for network I/O. The core handles caching, byte-range management, eviction, download scheduling, and blocking reads — identically on every platform.
