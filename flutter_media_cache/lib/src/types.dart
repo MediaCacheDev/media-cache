@@ -19,6 +19,14 @@ enum DownloadPriority {
   const DownloadPriority(this.value);
 }
 
+enum VideoPrefetchStrategy {
+  progressive(0),
+  full(1);
+
+  final int value;
+  const VideoPrefetchStrategy(this.value);
+}
+
 enum EventType {
   mediaRequested(0),
   downloadStarted(1),
@@ -39,17 +47,59 @@ enum EventType {
   const EventType(this.value);
 }
 
+class CacheConfig {
+  final String basePath;
+  final int maxSizeBytes;
+  final CacheStrategy defaultStrategy;
+  final int defaultTTL;
+  final int maxConcurrentDownloads;
+  final int cleanupIntervalMs;
+  final bool debug;
+
+  const CacheConfig({
+    required this.basePath,
+    this.maxSizeBytes = 500 * 1024 * 1024,
+    this.defaultStrategy = CacheStrategy.cacheFirst,
+    this.defaultTTL = 0,
+    this.maxConcurrentDownloads = 6,
+    this.cleanupIntervalMs = 3600000,
+    this.debug = false,
+  });
+}
+
+class GetOptions {
+  final CacheStrategy strategy;
+  final int ttl;
+  final String? cacheKey;
+  final bool ignoreServerHeaders;
+  final String? integrity;
+  final List<String> tags;
+  final Map<String, String> headers;
+
+  const GetOptions({
+    this.strategy = CacheStrategy.cacheFirst,
+    this.ttl = 0,
+    this.cacheKey,
+    this.ignoreServerHeaders = false,
+    this.integrity,
+    this.tags = const [],
+    this.headers = const {},
+  });
+}
+
 class CacheResult {
   final String uri;
   final bool fromCache;
   final int sizeBytes;
   final String key;
+  final String? error;
 
   const CacheResult({
     required this.uri,
     required this.fromCache,
     required this.sizeBytes,
     required this.key,
+    this.error,
   });
 }
 
@@ -91,6 +141,9 @@ class CacheEntry {
     required this.lastAccessedAt,
     required this.expiresAt,
   });
+
+  double get cachedPercent =>
+      totalSize > 0 ? cachedBytes / totalSize * 100.0 : 0.0;
 }
 
 class CacheMetrics {
@@ -99,11 +152,15 @@ class CacheMetrics {
   final int cacheMisses;
   final double hitRate;
   final int totalBytesDownloaded;
+  final int totalBytesServedFromCache;
   final int bandwidthSaved;
+  final double bandwidthSavedPercent;
   final double avgCacheLatencyMs;
   final double avgNetworkLatencyMs;
   final int totalErrors;
   final int failedDownloads;
+  final int activeDownloads;
+  final int completedDownloads;
 
   const CacheMetrics({
     required this.totalRequests,
@@ -111,11 +168,15 @@ class CacheMetrics {
     required this.cacheMisses,
     required this.hitRate,
     required this.totalBytesDownloaded,
+    required this.totalBytesServedFromCache,
     required this.bandwidthSaved,
+    required this.bandwidthSavedPercent,
     required this.avgCacheLatencyMs,
     required this.avgNetworkLatencyMs,
     required this.totalErrors,
     required this.failedDownloads,
+    required this.activeDownloads,
+    required this.completedDownloads,
   });
 }
 
@@ -143,4 +204,22 @@ class CacheEvent {
     required this.sizeBytes,
     required this.percent,
   });
+}
+
+class ByteRange {
+  final int start;
+  final int end;
+
+  const ByteRange({required this.start, required this.end});
+
+  int get length => end - start;
+}
+
+class CacheOnlyMissException implements Exception {
+  final String message;
+  final String key;
+  const CacheOnlyMissException(this.message, this.key);
+
+  @override
+  String toString() => 'CacheOnlyMissException($key): $message';
 }

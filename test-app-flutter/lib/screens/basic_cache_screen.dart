@@ -15,12 +15,14 @@ class _FetchResult {
   final bool fromCache;
   final int sizeBytes;
   final Duration elapsed;
+  final bool? hasCacheEntry;
 
   const _FetchResult({
     required this.url,
     required this.fromCache,
     required this.sizeBytes,
     required this.elapsed,
+    this.hasCacheEntry,
   });
 }
 
@@ -64,18 +66,42 @@ class _BasicCacheScreenState extends State<BasicCacheScreen> {
       final result = widget.cache.get(url);
       sw.stop();
 
+      final hasCached = widget.cache.has(result.key);
+
       setState(() {
         _results.add(_FetchResult(
           url: url,
           fromCache: result.fromCache,
           sizeBytes: result.sizeBytes,
           elapsed: sw.elapsed,
+          hasCacheEntry: hasCached,
         ));
       });
     }
 
     _refreshStats();
     setState(() => _fetching = false);
+  }
+
+  Future<void> _checkCache() async {
+    setState(() {
+      _results.clear();
+    });
+
+    for (final url in DemoConfig.imageUrls) {
+      final key = Uri.parse(url).toString();
+      final hasCached = widget.cache.has(key);
+
+      setState(() {
+        _results.add(_FetchResult(
+          url: url,
+          fromCache: hasCached,
+          sizeBytes: 0,
+          elapsed: Duration.zero,
+          hasCacheEntry: hasCached,
+        ));
+      });
+    }
   }
 
   void _clearCache() {
@@ -99,6 +125,11 @@ class _BasicCacheScreenState extends State<BasicCacheScreen> {
             icon: const Icon(Icons.refresh),
             onPressed: _refreshStats,
             tooltip: 'Refresh Stats',
+          ),
+          IconButton(
+            icon: const Icon(Icons.delete_outline),
+            onPressed: _clearCache,
+            tooltip: 'Clear Cache',
           ),
         ],
       ),
@@ -128,6 +159,12 @@ class _BasicCacheScreenState extends State<BasicCacheScreen> {
                         label: 'Usage',
                         value:
                             '${_stats!.usagePercent.toStringAsFixed(1)}%'),
+                    _StatRow(
+                        label: 'Active DL',
+                        value: '${_stats!.activeDownloads}'),
+                    _StatRow(
+                        label: 'Queued DL',
+                        value: '${_stats!.queuedDownloads}'),
                     const SizedBox(height: 8),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(4),
@@ -162,6 +199,11 @@ class _BasicCacheScreenState extends State<BasicCacheScreen> {
                 label: const Text('Fetch All Images'),
               ),
               OutlinedButton.icon(
+                onPressed: _checkCache,
+                icon: const Icon(Icons.search),
+                label: const Text('Check Cache'),
+              ),
+              OutlinedButton.icon(
                 onPressed: _clearCache,
                 icon: const Icon(Icons.delete_outline),
                 label: const Text('Clear Cache'),
@@ -186,7 +228,11 @@ class _BasicCacheScreenState extends State<BasicCacheScreen> {
                       style: tt.bodyMedium,
                     ),
                     subtitle: Text(
-                      '${_formatBytes(r.sizeBytes)} · ${r.elapsed.inMilliseconds}ms',
+                      r.sizeBytes > 0
+                          ? '${_formatBytes(r.sizeBytes)} · ${r.elapsed.inMilliseconds}ms'
+                          : r.hasCacheEntry == true
+                              ? 'In cache'
+                              : 'Not in cache',
                       style: tt.bodySmall,
                     ),
                     trailing: Chip(

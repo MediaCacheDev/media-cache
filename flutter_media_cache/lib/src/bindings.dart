@@ -2,14 +2,31 @@ import 'dart:ffi';
 import 'dart:io' show Platform;
 import 'package:ffi/ffi.dart';
 
-typedef McCreateNative = Pointer<Void> Function(
-    Pointer<Utf8> basePath, Int64 maxSize);
-typedef McCreateDart = Pointer<Void> Function(
-    Pointer<Utf8> basePath, int maxSize);
+// ── mc_config_t ──────────────────────────────────────────────────────────
+final class McConfig extends Struct {
+  external Pointer<Utf8> basePath;
+  @Int64()
+  external int maxSizeBytes;
+  @Int32()
+  external int defaultStrategy;
+  @Int64()
+  external int defaultTTL;
+  @Int32()
+  external int maxConcurrentDownloads;
+  @Int64()
+  external int cleanupIntervalMs;
+  @Int32()
+  external int debug;
+  external Pointer<Void> http;
+}
+
+typedef McCreateNative = Pointer<Void> Function(Pointer<McConfig> config);
+typedef McCreateDart = Pointer<Void> Function(Pointer<McConfig> config);
 
 typedef McDestroyNative = Void Function(Pointer<Void> cache);
 typedef McDestroyDart = void Function(Pointer<Void> cache);
 
+// ── mc_get_result_t ──────────────────────────────────────────────────────
 final class McGetResult extends Struct {
   external Pointer<Utf8> uri;
   @Int32()
@@ -17,12 +34,37 @@ final class McGetResult extends Struct {
   @Int64()
   external int sizeBytes;
   external Pointer<Utf8> key;
+  external Pointer<Utf8> error;
 }
 
+// ── mc_get_options_t ─────────────────────────────────────────────────────
+final class McGetOptions extends Struct {
+  @Int32()
+  external int strategy;
+  @Int64()
+  external int ttl;
+  external Pointer<Utf8> cacheKey;
+  @Int32()
+  external int ignoreServerHeaders;
+  external Pointer<Utf8> integrity;
+  external Pointer<Pointer<Utf8>> tags;
+  @Int32()
+  external int tagCount;
+  external Pointer<Pointer<Utf8>> headerKeys;
+  external Pointer<Pointer<Utf8>> headerValues;
+  @Int32()
+  external int headerCount;
+  external Pointer<NativeFunction<McResolveSignedUrlNative>> resolveSignedUrl;
+  external Pointer<Void> resolveSignedUrlCtx;
+}
+
+typedef McResolveSignedUrlNative = Int64 Function(
+    Pointer<Utf8> key, Pointer<Utf8> urlOut, Int32 urlOutSize, Pointer<Void> ctx);
+
 typedef McGetNative = McGetResult Function(
-    Pointer<Void> cache, Pointer<Utf8> url, Int32 strategy, Int64 ttl);
+    Pointer<Void> cache, Pointer<Utf8> url, Pointer<McGetOptions> opts);
 typedef McGetDart = McGetResult Function(
-    Pointer<Void> cache, Pointer<Utf8> url, int strategy, int ttl);
+    Pointer<Void> cache, Pointer<Utf8> url, Pointer<McGetOptions> opts);
 
 typedef McHasNative = Int32 Function(Pointer<Void> cache, Pointer<Utf8> key);
 typedef McHasDart = int Function(Pointer<Void> cache, Pointer<Utf8> key);
@@ -40,6 +82,7 @@ typedef McInvalidateByTagDart = int Function(
 typedef McClearNative = Void Function(Pointer<Void> cache);
 typedef McClearDart = void Function(Pointer<Void> cache);
 
+// ── mc_stats_t ───────────────────────────────────────────────────────────
 final class McStats extends Struct {
   @Int64()
   external int totalSize;
@@ -56,6 +99,7 @@ final class McStats extends Struct {
 typedef McGetStatsNative = McStats Function(Pointer<Void> cache);
 typedef McGetStatsDart = McStats Function(Pointer<Void> cache);
 
+// ── mc_metrics_t ─────────────────────────────────────────────────────────
 final class McMetrics extends Struct {
   @Int64()
   external int totalRequests;
@@ -93,6 +137,7 @@ typedef McGetMetricsDart = McMetrics Function(Pointer<Void> cache);
 typedef McResetMetricsNative = Void Function(Pointer<Void> cache);
 typedef McResetMetricsDart = void Function(Pointer<Void> cache);
 
+// ── mc_entry_t ───────────────────────────────────────────────────────────
 final class McEntry extends Struct {
   external Pointer<Utf8> key;
   external Pointer<Utf8> url;
@@ -118,6 +163,7 @@ typedef McListAllNative = Int32 Function(
 typedef McListAllDart = int Function(
     Pointer<Void> cache, Pointer<McEntry> entries, int maxEntries);
 
+// ── mc_sync_result_t ─────────────────────────────────────────────────────
 final class McSyncResult extends Struct {
   @Int32()
   external int orphanedEntries;
@@ -132,6 +178,7 @@ typedef McSyncNative = McSyncResult Function(
 typedef McSyncDart = McSyncResult Function(
     Pointer<Void> cache, int removeOrphans);
 
+// ── Downloads ────────────────────────────────────────────────────────────
 typedef McEnqueueDownloadNative = Void Function(
     Pointer<Void> cache,
     Pointer<Utf8> key,
@@ -147,10 +194,11 @@ typedef McCancelDownloadNative = Void Function(
 typedef McCancelDownloadDart = void Function(
     Pointer<Void> cache, Pointer<Utf8> key);
 
+// ── Streaming ────────────────────────────────────────────────────────────
 typedef McCreateSessionNative = Pointer<Void> Function(
-    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url);
+    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, Int32 prefetchStrategy);
 typedef McCreateSessionDart = Pointer<Void> Function(
-    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url);
+    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, int prefetchStrategy);
 
 typedef McDestroySessionNative = Void Function(Pointer<Void> session);
 typedef McDestroySessionDart = void Function(Pointer<Void> session);
@@ -165,6 +213,16 @@ typedef McRequestRangeNative = Void Function(
 typedef McRequestRangeDart = void Function(
     Pointer<Void> session, int start, int end);
 
+typedef McSessionPlayerIdleNative = Void Function(Pointer<Void> session);
+typedef McSessionPlayerIdleDart = void Function(Pointer<Void> session);
+
+// ── Buffered ranges ──────────────────────────────────────────────────────
+typedef McGetBufferedRangesNative = Int32 Function(
+    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Int64> outRanges, Int32 maxRanges);
+typedef McGetBufferedRangesDart = int Function(
+    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Int64> outRanges, int maxRanges);
+
+// ── Events ───────────────────────────────────────────────────────────────
 typedef McEventCallbackNative = Void Function(Int32 eventType,
     Pointer<Utf8> key, Int64 sizeBytes, Double percent, Pointer<Void> userData);
 
@@ -206,6 +264,8 @@ class MediaCacheBindings {
   late final McDestroySessionDart destroySession;
   late final McReadBlockingDart readBlocking;
   late final McRequestRangeDart requestRange;
+  late final McSessionPlayerIdleDart sessionPlayerIdle;
+  late final McGetBufferedRangesDart getBufferedRanges;
   late final McOnEventDart onEvent;
   late final McRemoveEventDart removeEvent;
 
@@ -252,6 +312,12 @@ class MediaCacheBindings {
     requestRange =
         _lib.lookupFunction<McRequestRangeNative, McRequestRangeDart>(
             'mc_request_range');
+    sessionPlayerIdle =
+        _lib.lookupFunction<McSessionPlayerIdleNative, McSessionPlayerIdleDart>(
+            'mc_session_player_idle');
+    getBufferedRanges =
+        _lib.lookupFunction<McGetBufferedRangesNative, McGetBufferedRangesDart>(
+            'mc_get_buffered_ranges');
     onEvent =
         _lib.lookupFunction<McOnEventNative, McOnEventDart>('mc_on_event');
     removeEvent = _lib

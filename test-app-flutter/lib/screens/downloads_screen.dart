@@ -30,6 +30,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   late final List<_DownloadTask> _tasks;
   Timer? _pollTimer;
   CacheStats? _stats;
+  CacheMetrics? _metrics;
   List<CacheEntry> _entries = [];
 
   @override
@@ -68,6 +69,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   void _refresh() {
     setState(() {
       _stats = widget.cache.stats();
+      _metrics = widget.cache.metrics();
       _entries = widget.cache.listAll();
     });
   }
@@ -138,6 +140,12 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: _refresh,
+            tooltip: 'Refresh',
+          ),
+          IconButton(
+            icon: const Icon(Icons.delete_outline),
+            onPressed: _clearAll,
+            tooltip: 'Clear All',
           ),
         ],
       ),
@@ -182,6 +190,41 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                 ),
               ),
             ),
+
+          // Metrics summary
+          if (_metrics != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Download Metrics', style: tt.titleSmall),
+                      const SizedBox(height: 4),
+                      _InfoRow(
+                        label: 'Downloaded',
+                        value: _formatBytes(_metrics!.totalBytesDownloaded),
+                      ),
+                      _InfoRow(
+                        label: 'Completed',
+                        value: '${_metrics!.completedDownloads}',
+                      ),
+                      _InfoRow(
+                        label: 'Failed',
+                        value: '${_metrics!.failedDownloads}',
+                      ),
+                      _InfoRow(
+                        label: 'Avg Network Lat.',
+                        value: '${_metrics!.avgNetworkLatencyMs.toStringAsFixed(1)}ms',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
           const SizedBox(height: 12),
 
           Wrap(
@@ -352,6 +395,32 @@ class _MiniStat extends StatelessWidget {
                 ?.copyWith(fontWeight: FontWeight.bold),
           ),
           Text(label, style: Theme.of(context).textTheme.labelSmall),
+        ],
+      ),
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  final String label;
+  final String value;
+  const _InfoRow({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: Theme.of(context).textTheme.bodySmall),
+          Text(
+            value,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  fontFamily: 'monospace',
+                ),
+          ),
         ],
       ),
     );

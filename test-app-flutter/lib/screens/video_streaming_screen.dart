@@ -12,77 +12,236 @@ class VideoStreamingScreen extends StatefulWidget {
 }
 
 class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
-  late VideoPlayerController _controller;
+  VideoPlayerController? _controller;
+  StreamingSession? _session;
   Timer? _pollTimer;
   CacheStats? _stats;
-  List<CacheEntry> _entries = [];
-  bool _cacheTriggered = false;
+  List<ByteRange> _cachedRanges = [];
+  int _cachedBytes = 0;
+  int _totalFileSize = 0;
   bool _initialized = false;
+  bool _loading = false;
+  VideoPrefetchStrategy _prefetchStrategy = VideoPrefetchStrategy.progressive;
+  Duration _position = Duration.zero;
+  Duration _duration = Duration.zero;
+  String _playerState = 'Idle';
 
   @override
   void initState() {
     super.initState();
-    _controller =
-        VideoPlayerController.networkUrl(Uri.parse(DemoConfig.videoUrl))
-          ..initialize().then((_) {
-            if (mounted) setState(() => _initialized = true);
-          });
-
     _pollTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
       if (!mounted) return;
-      setState(() {
-        _stats = widget.cache.stats();
-        _entries = widget.cache.listAll();
-      });
+      _refreshCacheState();
     });
   }
 
   @override
   void dispose() {
     _pollTimer?.cancel();
-    _controller.dispose();
+    _tearDown();
     super.dispose();
   }
 
-  void _triggerCaching() {
-    widget.cache.enqueueDownload('demo-video', DemoConfig.videoUrl);
-    setState(() => _cacheTriggered = true);
+  void _refreshCacheState() {
+    try {
+      final stats = widget.cache.stats();
+      final ranges = widget.cache.bufferedRanges(DemoConfig.videoUrl);
+      final bytes = ranges.fold<int>(0, (sum, r) => sum + r.length);
+      setState(() {
+        _stats = stats;
+        _cachedRanges = ranges;
+        _cachedBytes = bytes;
+      });
+    } catch (_) {}
+
+    if (_controller != null) {
+      setState(() {
+        _position = _controller!.value.position;
+        _duration = _controller!.value.duration;
+      });
+    }
+  }
+
+  Future<void> _startPlayback() async {
+    if (_loading) return;
+    setState(() => _loading = true);
+
+    _tearDown();
+    widget.cache.clear();
+
+    final session = widget.cache.createStreamingSession(
+      DemoConfig.videoUrl,
+      DemoConfig.videoUrl,
+      prefetchStrategy: _prefetchStrategy,
+    );
+    _session = session;
+
+    if (_prefetchStrategy == VideoPrefetchStrategy.full) {
+      session.requestRange(0, -1);
+    } else {
+      session.requestRange(0, 2 * 1024 * 1024);
+    }
+
+    // Wait briefly for initial data to arrive, then start playback from cache
+    await Future.delayed(const Duration(milliseconds: 500));
+
+    // The cache writes to disk; use readBlocking to serve data.
+    // For Flutter, we download enough to start playback then point the player
+    // at the network URL while the cache absorbs data in parallel.
+    // On a real production app this would use a local HTTP proxy; for the demo
+    // we stream from the network and cache in parallel.
+    final controller =
+        VideoPlayerController.networkUrl(Uri.parse(DemoConfig.videoUrl));
+    await controller.initialize();
+
+    controller.addListener(() {
+      if (!mounted) return;
+      final value = controller.value;
+      setState(() {
+        _position = value.position;
+        _duration = value.duration;
+        _playerState = _describeState(value);
+      });
+
+      if (_prefetchStrategy == VideoPrefetchStrategy.progressive && _session != null) {
+        final posBytes = _estimateByteOffset(value.position, value.duration);
+        if (posBytes > 0) {
+          final windowEnd = posBytes + 5 * 1024 * 1024;
+          _session!.requestRange(posBytes, windowEnd);
+        }
+      }
+    });
+
+    controller.play();
+
+    setState(() {
+      _controller = controller;
+      _initialized = true;
+      _loading = false;
+    });
+  }
+
+  int _estimateByteOffset(Duration position, Duration duration) {
+    if (duration.inMilliseconds <= 0 || _totalFileSize <= 0) return 0;
+    return (position.inMilliseconds / duration.inMilliseconds * _totalFileSize)
+        .round();
+  }
+
+  String _describeState(VideoPlayerValue value) {
+    if (value.isBuffering) return 'Buffering...';
+    if (value.isPlaying) return 'Playing';
+    if (value.position >= value.duration &&
+        value.duration > Duration.zero) return 'Ended';
+    if (value.isInitialized) return 'Paused';
+    return 'Idle';
+  }
+
+  void _tearDown() {
+    _controller?.dispose();
+    _controller = null;
+    _session?.destroy();
+    _session = null;
+    setState(() {
+      _initialized = false;
+      _playerState = 'Idle';
+      _position = Duration.zero;
+      _duration = Duration.zero;
+    });
+  }
+
+  void _changeStrategy(VideoPrefetchStrategy strategy) {
+    if (strategy == _prefetchStrategy) return;
+    _tearDown();
+    widget.cache.clear();
+    setState(() {
+      _prefetchStrategy = strategy;
+      _cachedRanges = [];
+      _cachedBytes = 0;
+      _totalFileSize = 0;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
-    final videoEntry = _entries
-        .where((e) => e.url.contains('BigBuckBunny'))
-        .firstOrNull;
-    final cachedPercent = videoEntry != null && videoEntry.totalSize > 0
-        ? (videoEntry.cachedBytes / videoEntry.totalSize * 100)
-        : 0.0;
+    final cs = Theme.of(context).colorScheme;
+
+    final displayTotal = _cachedRanges.isNotEmpty
+        ? _cachedRanges.map((r) => r.end).reduce((a, b) => a > b ? a : b)
+        : 0;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Video Streaming')),
+      appBar: AppBar(
+        title: const Text('Video Streaming'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.delete_outline),
+            tooltip: 'Clear Cache',
+            onPressed: () {
+              _tearDown();
+              widget.cache.clear();
+              setState(() {
+                _cachedRanges = [];
+                _cachedBytes = 0;
+                _totalFileSize = 0;
+              });
+            },
+          ),
+        ],
+      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('video_player + MediaCache',
-                style: tt.bodySmall?.copyWith(color: Colors.grey)),
+            Text(
+              'Play-while-cache · libmediacache',
+              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
             const SizedBox(height: 12),
 
-            // Player
-            if (_initialized)
+            // Strategy selector
+            Row(
+              children: [
+                FilterChip(
+                  selected:
+                      _prefetchStrategy == VideoPrefetchStrategy.progressive,
+                  onSelect: (_) =>
+                      _changeStrategy(VideoPrefetchStrategy.progressive),
+                  label: const Text('Progressive'),
+                ),
+                const SizedBox(width: 8),
+                FilterChip(
+                  selected: _prefetchStrategy == VideoPrefetchStrategy.full,
+                  onSelect: (_) =>
+                      _changeStrategy(VideoPrefetchStrategy.full),
+                  label: const Text('Full'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _prefetchStrategy == VideoPrefetchStrategy.full
+                  ? 'Downloads entire file from byte 0 — caches for offline.'
+                  : 'Downloads ~30s ahead of playback. Pauses when player pauses.',
+              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+
+            const SizedBox(height: 12),
+
+            // Player area
+            if (_initialized && _controller != null)
               AspectRatio(
-                aspectRatio: _controller.value.aspectRatio,
+                aspectRatio: _controller!.value.aspectRatio,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: Stack(
                     alignment: Alignment.bottomCenter,
                     children: [
-                      VideoPlayer(_controller),
-                      _VideoOverlay(controller: _controller),
+                      VideoPlayer(_controller!),
+                      _VideoOverlay(controller: _controller!),
                       VideoProgressIndicator(
-                        _controller,
+                        _controller!,
                         allowScrubbing: true,
                         padding: const EdgeInsets.only(top: 24),
                       ),
@@ -98,165 +257,223 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
                     color: Colors.grey.shade900,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Center(child: CircularProgressIndicator()),
+                  child: Center(
+                    child: _loading
+                        ? const CircularProgressIndicator()
+                        : Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.play_arrow,
+                                size: 48,
+                                color: Colors.white.withValues(alpha: 0.5),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'Tap Play to start streaming',
+                                style: tt.bodySmall?.copyWith(
+                                  color: Colors.white.withValues(alpha: 0.5),
+                                ),
+                              ),
+                            ],
+                          ),
+                  ),
                 ),
               ),
 
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
 
-            // Cache buffer bar
+            // Sparse buffer bar
             Text('Cache Buffer', style: tt.labelMedium),
             const SizedBox(height: 4),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                value: cachedPercent / 100,
-                backgroundColor: Colors.grey.shade800,
-                valueColor:
-                    AlwaysStoppedAnimation(Colors.green.withValues(alpha: 0.7)),
-                minHeight: 20,
-              ),
+            _SparseBufferBar(
+              cachedRanges: _cachedRanges,
+              totalSize: displayTotal,
+              playbackPosition: _position,
+              playbackDuration: _duration,
             ),
-            const SizedBox(height: 4),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  '${cachedPercent.toStringAsFixed(1)}% cached',
-                  style: tt.bodySmall,
+            if (_cachedBytes > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      '${_formatBytes(_cachedBytes)} cached',
+                      style: tt.bodySmall,
+                    ),
+                    if (displayTotal > 0)
+                      Text(
+                        '/ ${_formatBytes(displayTotal)}',
+                        style: tt.bodySmall,
+                      ),
+                  ],
                 ),
-                if (videoEntry != null)
-                  Text(
-                    '${_formatBytes(videoEntry.cachedBytes)} / ${_formatBytes(videoEntry.totalSize)}',
-                    style: tt.bodySmall,
-                  ),
-              ],
-            ),
+              ),
 
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
 
-            // Stats card
+            // Playback info card
             Card(
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Cache Stats', style: tt.titleSmall),
-                    const SizedBox(height: 8),
-                    if (_stats != null) ...[
-                      _StatRow(
-                          label: 'Total Size',
-                          value: _formatBytes(_stats!.totalSize)),
-                      _StatRow(
-                          label: 'Entries',
-                          value: '${_stats!.entryCount}'),
-                      _StatRow(
-                          label: 'Active DL',
-                          value: '${_stats!.activeDownloads}'),
-                      _StatRow(
-                          label: 'Queued',
-                          value: '${_stats!.queuedDownloads}'),
-                      _StatRow(
-                          label: 'Usage',
-                          value:
-                              '${_stats!.usagePercent.toStringAsFixed(1)}%'),
-                    ],
+                    Text('Playback', style: tt.titleSmall),
+                    const SizedBox(height: 4),
+                    _InfoRow(
+                      label: 'Position',
+                      value: '${_formatDuration(_position)} / ${_formatDuration(_duration)}',
+                    ),
+                    _InfoRow(
+                      label: 'Buffered',
+                      value: displayTotal > 0
+                          ? '${(_cachedBytes / displayTotal * 100).toStringAsFixed(1)}%'
+                          : '-',
+                    ),
+                    _InfoRow(label: 'State', value: _playerState),
                   ],
                 ),
               ),
             ),
 
-            const SizedBox(height: 16),
+            const SizedBox(height: 8),
+
+            // Cache stats card
+            if (_stats != null)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Cache Stats', style: tt.titleSmall),
+                      const SizedBox(height: 4),
+                      _InfoRow(
+                        label: 'Total Cached',
+                        value: _formatBytes(_stats!.totalSize),
+                      ),
+                      _InfoRow(
+                        label: 'Entries',
+                        value: '${_stats!.entryCount}',
+                      ),
+                      _InfoRow(
+                        label: 'Active DL',
+                        value: '${_stats!.activeDownloads}',
+                      ),
+                      _InfoRow(
+                        label: 'Queued DL',
+                        value: '${_stats!.queuedDownloads}',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+            const SizedBox(height: 8),
+
+            // Cached ranges card
+            if (_cachedRanges.isNotEmpty)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Cached Ranges (${_cachedRanges.length})',
+                        style: tt.titleSmall,
+                      ),
+                      const SizedBox(height: 4),
+                      ..._cachedRanges.take(10).asMap().entries.map((e) {
+                        final i = e.key;
+                        final r = e.value;
+                        return Text(
+                          '#${i + 1}: ${_formatBytes(r.start)} -> ${_formatBytes(r.end)} (${_formatBytes(r.length)})',
+                          style: tt.bodySmall?.copyWith(
+                            fontFamily: 'monospace',
+                          ),
+                        );
+                      }),
+                      if (_cachedRanges.length > 10)
+                        Text(
+                          '... and ${_cachedRanges.length - 10} more',
+                          style: tt.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+
+            const SizedBox(height: 12),
 
             // Controls
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+            Row(
               children: [
-                FilledButton.icon(
-                  onPressed: () {
-                    setState(() {
-                      _controller.value.isPlaying
-                          ? _controller.pause()
-                          : _controller.play();
-                    });
-                  },
-                  icon: Icon(_controller.value.isPlaying
-                      ? Icons.pause
-                      : Icons.play_arrow),
-                  label: Text(
-                      _controller.value.isPlaying ? 'Pause' : 'Play'),
-                ),
-                OutlinedButton(
-                  onPressed: () => _controller.seekTo(Duration.zero),
-                  child: const Text('Restart'),
-                ),
-                OutlinedButton(
-                  onPressed: () => _controller.seekTo(Duration(
-                    milliseconds:
-                        (_controller.value.duration.inMilliseconds * 0.5)
-                            .toInt(),
-                  )),
-                  child: const Text('Seek 50%'),
-                ),
-                if (!_cacheTriggered)
-                  FilledButton.tonal(
-                    onPressed: _triggerCaching,
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.download, size: 18),
-                        SizedBox(width: 6),
-                        Text('Cache Video'),
-                      ],
-                    ),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: _loading
+                        ? null
+                        : () {
+                            if (_controller == null) {
+                              _startPlayback();
+                            } else if (_controller!.value.isPlaying) {
+                              _controller!.pause();
+                              _session?.playerIdle();
+                            } else {
+                              _controller!.play();
+                            }
+                          },
+                    icon: Icon(_controller?.value.isPlaying == true
+                        ? Icons.pause
+                        : Icons.play_arrow),
+                    label: Text(_controller?.value.isPlaying == true
+                        ? 'Pause'
+                        : 'Play'),
                   ),
-                OutlinedButton(
-                  onPressed: () {
-                    widget.cache.clear();
-                    setState(() => _cacheTriggered = false);
-                  },
-                  child: const Text('Clear Cache'),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _controller != null
+                        ? () => _controller!.seekTo(Duration.zero)
+                        : null,
+                    child: const Text('Restart'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _controller != null && _duration > Duration.zero
+                        ? () => _controller!.seekTo(Duration(
+                            milliseconds:
+                                (_duration.inMilliseconds * 0.5).toInt()))
+                        : null,
+                    child: const Text('Seek 50%'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _controller != null && _duration > Duration.zero
+                        ? () => _controller!.seekTo(Duration(
+                            milliseconds:
+                                (_duration.inMilliseconds * 0.75).toInt()))
+                        : null,
+                    child: const Text('Seek 75%'),
+                  ),
                 ),
               ],
             ),
 
-            const SizedBox(height: 16),
-
-            // Entry list
-            if (_entries.isNotEmpty) ...[
-              Text('All Cache Entries', style: tt.titleSmall),
-              const SizedBox(height: 8),
-              ..._entries.map((e) {
-                final pct = e.totalSize > 0
-                    ? (e.cachedBytes / e.totalSize * 100)
-                    : 0.0;
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 4),
-                  child: ListTile(
-                    dense: true,
-                    leading: Icon(
-                      e.complete ? Icons.check_circle : Icons.downloading,
-                      color: e.complete
-                          ? Colors.greenAccent
-                          : Colors.orangeAccent,
-                      size: 18,
-                    ),
-                    title: Text(
-                      e.key,
-                      style: tt.bodySmall,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(
-                      '${_formatBytes(e.cachedBytes)} / ${_formatBytes(e.totalSize)} (${pct.toStringAsFixed(1)}%)',
-                      style: tt.labelSmall,
-                    ),
-                  ),
-                );
-              }),
-            ],
+            const SizedBox(height: 80),
           ],
         ),
       ),
@@ -267,6 +484,71 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
     if (bytes < 1024) return '$bytes B';
     if (bytes < 1048576) return '${(bytes / 1024).toStringAsFixed(0)} KB';
     return '${(bytes / 1048576).toStringAsFixed(1)} MB';
+  }
+
+  String _formatDuration(Duration d) {
+    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '${d.inHours > 0 ? "${d.inHours}:" : ""}$m:$s';
+  }
+}
+
+class _SparseBufferBar extends StatelessWidget {
+  final List<ByteRange> cachedRanges;
+  final int totalSize;
+  final Duration playbackPosition;
+  final Duration playbackDuration;
+
+  const _SparseBufferBar({
+    required this.cachedRanges,
+    required this.totalSize,
+    required this.playbackPosition,
+    required this.playbackDuration,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 24,
+      child: LayoutBuilder(builder: (context, constraints) {
+        final barWidth = constraints.maxWidth;
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: Stack(
+            children: [
+              Container(color: const Color(0xFF333333)),
+              if (totalSize > 0)
+                ...cachedRanges.map((range) {
+                  final startFrac =
+                      (range.start / totalSize).clamp(0.0, 1.0);
+                  final endFrac = (range.end / totalSize).clamp(0.0, 1.0);
+                  final widthFrac = (endFrac - startFrac).clamp(0.002, 1.0);
+                  return Positioned(
+                    left: startFrac * barWidth,
+                    width: widthFrac * barWidth,
+                    top: 0,
+                    bottom: 0,
+                    child: Container(
+                      color: const Color(0xFF4CAF50).withValues(alpha: 0.7),
+                    ),
+                  );
+                }),
+              if (playbackDuration > Duration.zero)
+                Positioned(
+                  left: (playbackPosition.inMilliseconds /
+                              playbackDuration.inMilliseconds)
+                          .clamp(0.0, 1.0) *
+                      barWidth,
+                  width: 2,
+                  top: 0,
+                  bottom: 0,
+                  child: Container(color: Colors.white),
+                ),
+            ],
+          ),
+        );
+      }),
+    );
   }
 }
 
@@ -307,10 +589,10 @@ class _VideoOverlay extends StatelessWidget {
   }
 }
 
-class _StatRow extends StatelessWidget {
+class _InfoRow extends StatelessWidget {
   final String label;
   final String value;
-  const _StatRow({required this.label, required this.value});
+  const _InfoRow({required this.label, required this.value});
 
   @override
   Widget build(BuildContext context) {
@@ -320,11 +602,13 @@ class _StatRow extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: Theme.of(context).textTheme.bodySmall),
-          Text(value,
-              style: Theme.of(context)
-                  .textTheme
-                  .bodySmall
-                  ?.copyWith(fontWeight: FontWeight.bold)),
+          Text(
+            value,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  fontFamily: 'monospace',
+                ),
+          ),
         ],
       ),
     );

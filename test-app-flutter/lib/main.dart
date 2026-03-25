@@ -48,8 +48,12 @@ class _DemoHomeState extends State<DemoHome> {
   Future<void> _initCache() async {
     final dir = await getApplicationCacheDirectory();
     final cache = MediaCache(
-      basePath: '${dir.path}/mediacache_demo',
-      maxSizeBytes: 100 * 1024 * 1024,
+      config: CacheConfig(
+        basePath: '${dir.path}/mediacache_demo',
+        maxSizeBytes: 100 * 1024 * 1024,
+        maxConcurrentDownloads: 6,
+        debug: true,
+      ),
     );
     setState(() => _cache = cache);
   }

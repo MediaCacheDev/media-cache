@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_media_cache/flutter_media_cache.dart';
+import '../demo_config.dart';
 
 class EventsScreen extends StatefulWidget {
   final MediaCache cache;
@@ -9,14 +10,14 @@ class EventsScreen extends StatefulWidget {
   State<EventsScreen> createState() => _EventsScreenState();
 }
 
-class _SimEvent {
+class _EventLog {
   final DateTime time;
   final String type;
   final String message;
   final Color color;
   final IconData icon;
 
-  const _SimEvent({
+  const _EventLog({
     required this.time,
     required this.type,
     required this.message,
@@ -29,12 +30,8 @@ class _EventsScreenState extends State<EventsScreen> {
   Timer? _pollTimer;
   CacheMetrics? _prevMetrics;
   CacheMetrics? _currentMetrics;
-  CacheStats? _stats;
-  List<CacheEntry> _entries = [];
   int _prevEntryCount = 0;
-  final List<_SimEvent> _events = [];
-  bool _autoScroll = true;
-  final ScrollController _scrollController = ScrollController();
+  final List<_EventLog> _events = [];
 
   @override
   void initState() {
@@ -53,15 +50,12 @@ class _EventsScreenState extends State<EventsScreen> {
   @override
   void dispose() {
     _pollTimer?.cancel();
-    _scrollController.dispose();
     super.dispose();
   }
 
   void _refresh() {
     setState(() {
       _currentMetrics = widget.cache.metrics();
-      _stats = widget.cache.stats();
-      _entries = widget.cache.listAll();
     });
   }
 
@@ -74,10 +68,11 @@ class _EventsScreenState extends State<EventsScreen> {
     }
 
     final now = DateTime.now();
+    final entries = widget.cache.listAll();
 
     final newHits = m.cacheHits - prev.cacheHits;
     if (newHits > 0) {
-      _addEvent(_SimEvent(
+      _addEvent(_EventLog(
         time: now,
         type: 'CACHE HIT',
         message: '$newHits new cache hit${newHits > 1 ? 's' : ''}',
@@ -88,7 +83,7 @@ class _EventsScreenState extends State<EventsScreen> {
 
     final newMisses = m.cacheMisses - prev.cacheMisses;
     if (newMisses > 0) {
-      _addEvent(_SimEvent(
+      _addEvent(_EventLog(
         time: now,
         type: 'CACHE MISS',
         message: '$newMisses new cache miss${newMisses > 1 ? 'es' : ''}',
@@ -99,7 +94,7 @@ class _EventsScreenState extends State<EventsScreen> {
 
     final newBytes = m.totalBytesDownloaded - prev.totalBytesDownloaded;
     if (newBytes > 0) {
-      _addEvent(_SimEvent(
+      _addEvent(_EventLog(
         time: now,
         type: 'DOWNLOAD',
         message: '${_formatBytes(newBytes)} downloaded',
@@ -110,7 +105,7 @@ class _EventsScreenState extends State<EventsScreen> {
 
     final newErrors = m.totalErrors - prev.totalErrors;
     if (newErrors > 0) {
-      _addEvent(_SimEvent(
+      _addEvent(_EventLog(
         time: now,
         type: 'ERROR',
         message: '$newErrors new error${newErrors > 1 ? 's' : ''}',
@@ -121,7 +116,7 @@ class _EventsScreenState extends State<EventsScreen> {
 
     final newFailed = m.failedDownloads - prev.failedDownloads;
     if (newFailed > 0) {
-      _addEvent(_SimEvent(
+      _addEvent(_EventLog(
         time: now,
         type: 'FAILED',
         message: '$newFailed download${newFailed > 1 ? 's' : ''} failed',
@@ -130,10 +125,10 @@ class _EventsScreenState extends State<EventsScreen> {
       ));
     }
 
-    final currentEntryCount = _entries.length;
+    final currentEntryCount = entries.length;
     if (currentEntryCount > _prevEntryCount) {
       final diff = currentEntryCount - _prevEntryCount;
-      _addEvent(_SimEvent(
+      _addEvent(_EventLog(
         time: now,
         type: 'STORED',
         message: '$diff new entr${diff > 1 ? 'ies' : 'y'} cached',
@@ -142,7 +137,7 @@ class _EventsScreenState extends State<EventsScreen> {
       ));
     } else if (currentEntryCount < _prevEntryCount) {
       final diff = _prevEntryCount - currentEntryCount;
-      _addEvent(_SimEvent(
+      _addEvent(_EventLog(
         time: now,
         type: 'EVICTED',
         message: '$diff entr${diff > 1 ? 'ies' : 'y'} removed',
@@ -155,21 +150,38 @@ class _EventsScreenState extends State<EventsScreen> {
     _prevEntryCount = currentEntryCount;
   }
 
-  void _addEvent(_SimEvent event) {
+  void _addEvent(_EventLog event) {
     _events.insert(0, event);
     if (_events.length > 200) _events.removeLast();
   }
 
-  void _clearEvents() {
-    setState(() => _events.clear());
+  void _triggerFetches() {
+    for (final url in DemoConfig.imageUrls) {
+      widget.cache.get(url);
+    }
+    _detectChanges();
+    _refresh();
+  }
+
+  void _triggerDownloads() {
+    widget.cache.enqueueDownload(
+      'event-video',
+      DemoConfig.videoUrl,
+      priority: DownloadPriority.normal,
+    );
+    for (int i = 0; i < DemoConfig.imageUrls.length; i++) {
+      widget.cache.enqueueDownload(
+        'event-img-$i',
+        DemoConfig.imageUrls[i],
+      );
+    }
+    _refresh();
   }
 
   void _resetMetrics() {
     widget.cache.resetMetrics();
     _prevMetrics = widget.cache.metrics();
-    setState(() {
-      _currentMetrics = _prevMetrics;
-    });
+    setState(() => _currentMetrics = _prevMetrics);
   }
 
   @override
@@ -188,8 +200,17 @@ class _EventsScreenState extends State<EventsScreen> {
           ),
           IconButton(
             icon: const Icon(Icons.delete_sweep),
-            onPressed: _clearEvents,
+            onPressed: () => setState(() => _events.clear()),
             tooltip: 'Clear Log',
+          ),
+          IconButton(
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () {
+              widget.cache.clear();
+              _resetMetrics();
+              setState(() => _events.clear());
+            },
+            tooltip: 'Clear Cache',
           ),
         ],
       ),
@@ -197,9 +218,8 @@ class _EventsScreenState extends State<EventsScreen> {
         children: [
           // Metrics summary
           if (_currentMetrics != null)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(16),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -264,17 +284,23 @@ class _EventsScreenState extends State<EventsScreen> {
                       Row(
                         children: [
                           _MetricChip(
-                            label: 'Cache Latency',
+                            label: 'Cache Lat.',
                             value:
                                 '${_currentMetrics!.avgCacheLatencyMs.toStringAsFixed(1)}ms',
                             color: Colors.greenAccent,
                           ),
                           const SizedBox(width: 8),
                           _MetricChip(
-                            label: 'Network Latency',
+                            label: 'Net Lat.',
                             value:
                                 '${_currentMetrics!.avgNetworkLatencyMs.toStringAsFixed(1)}ms',
                             color: Colors.orangeAccent,
+                          ),
+                          const SizedBox(width: 8),
+                          _MetricChip(
+                            label: 'Completed',
+                            value: '${_currentMetrics!.completedDownloads}',
+                            color: Colors.tealAccent,
                           ),
                         ],
                       ),
@@ -284,9 +310,36 @@ class _EventsScreenState extends State<EventsScreen> {
               ),
             ),
 
+          // Trigger buttons
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: _triggerFetches,
+                  icon: const Icon(Icons.cloud_download, size: 18),
+                  label: const Text('Trigger Fetches'),
+                ),
+                FilledButton.tonal(
+                  onPressed: _triggerDownloads,
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.download, size: 18),
+                      SizedBox(width: 6),
+                      Text('Enqueue Downloads'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
           // Event log header
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: Row(
               children: [
                 Text('Event Log', style: tt.titleMedium),
@@ -320,7 +373,6 @@ class _EventsScreenState extends State<EventsScreen> {
                     ),
                   )
                 : ListView.builder(
-                    controller: _scrollController,
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     itemCount: _events.length,
                     itemBuilder: (context, index) {

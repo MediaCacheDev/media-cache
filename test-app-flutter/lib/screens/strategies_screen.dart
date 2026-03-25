@@ -16,6 +16,7 @@ class _LogEntry {
   final bool fromCache;
   final int sizeBytes;
   final Duration elapsed;
+  final String? error;
 
   const _LogEntry({
     required this.time,
@@ -24,6 +25,7 @@ class _LogEntry {
     required this.fromCache,
     required this.sizeBytes,
     required this.elapsed,
+    this.error,
   });
 }
 
@@ -32,34 +34,60 @@ class _StrategiesScreenState extends State<StrategiesScreen> {
   String _selectedUrl = DemoConfig.imageUrls.first;
   CacheResult? _lastResult;
   Duration? _lastElapsed;
+  String? _lastError;
   final List<_LogEntry> _history = [];
   bool _fetching = false;
 
   void _fetch() {
-    setState(() => _fetching = true);
-    final sw = Stopwatch()..start();
-    final result = widget.cache.get(
-      _selectedUrl,
-      strategy: _selectedStrategy,
-    );
-    sw.stop();
-
     setState(() {
-      _lastResult = result;
-      _lastElapsed = sw.elapsed;
-      _fetching = false;
-      _history.insert(
-        0,
-        _LogEntry(
-          time: DateTime.now(),
-          strategy: _selectedStrategy,
-          url: _selectedUrl,
-          fromCache: result.fromCache,
-          sizeBytes: result.sizeBytes,
-          elapsed: sw.elapsed,
-        ),
-      );
+      _fetching = true;
+      _lastError = null;
     });
+
+    try {
+      final sw = Stopwatch()..start();
+      final result = widget.cache.get(
+        _selectedUrl,
+        options: GetOptions(strategy: _selectedStrategy),
+      );
+      sw.stop();
+
+      setState(() {
+        _lastResult = result;
+        _lastElapsed = sw.elapsed;
+        _fetching = false;
+        _history.insert(
+          0,
+          _LogEntry(
+            time: DateTime.now(),
+            strategy: _selectedStrategy,
+            url: _selectedUrl,
+            fromCache: result.fromCache,
+            sizeBytes: result.sizeBytes,
+            elapsed: sw.elapsed,
+          ),
+        );
+      });
+    } on CacheOnlyMissException catch (e) {
+      setState(() {
+        _lastResult = null;
+        _lastError = e.message;
+        _lastElapsed = null;
+        _fetching = false;
+        _history.insert(
+          0,
+          _LogEntry(
+            time: DateTime.now(),
+            strategy: _selectedStrategy,
+            url: _selectedUrl,
+            fromCache: false,
+            sizeBytes: 0,
+            elapsed: Duration.zero,
+            error: e.message,
+          ),
+        );
+      });
+    }
   }
 
   String _strategyLabel(CacheStrategy s) {
@@ -87,7 +115,23 @@ class _StrategiesScreenState extends State<StrategiesScreen> {
     final tt = Theme.of(context).textTheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Cache Strategies')),
+      appBar: AppBar(
+        title: const Text('Cache Strategies'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () {
+              widget.cache.clear();
+              setState(() {
+                _history.clear();
+                _lastResult = null;
+                _lastError = null;
+              });
+            },
+            tooltip: 'Clear Cache',
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -162,20 +206,33 @@ class _StrategiesScreenState extends State<StrategiesScreen> {
                     const SizedBox(height: 8),
                     _ResultRow(
                         label: 'Source',
-                        value: _lastResult!.fromCache
-                            ? 'Cache'
-                            : 'Network',
+                        value: _lastResult!.fromCache ? 'Cache' : 'Network',
                         color: _lastResult!.fromCache
                             ? Colors.greenAccent
                             : Colors.orangeAccent),
-                    _ResultRow(
-                        label: 'Key', value: _lastResult!.key),
+                    _ResultRow(label: 'Key', value: _lastResult!.key),
                     _ResultRow(
                         label: 'Size',
                         value: _formatBytes(_lastResult!.sizeBytes)),
                     _ResultRow(
                         label: 'Time',
                         value: '${_lastElapsed!.inMilliseconds}ms'),
+                  ],
+                ),
+              ),
+            ),
+
+          if (_lastError != null)
+            Card(
+              color: Colors.redAccent.withValues(alpha: 0.1),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Error', style: tt.titleMedium?.copyWith(color: Colors.redAccent)),
+                    const SizedBox(height: 8),
+                    Text(_lastError!, style: tt.bodyMedium),
                   ],
                 ),
               ),
@@ -198,18 +255,24 @@ class _StrategiesScreenState extends State<StrategiesScreen> {
                   child: ListTile(
                     leading: CircleAvatar(
                       radius: 6,
-                      backgroundColor: _strategyColor(entry.strategy),
+                      backgroundColor: entry.error != null
+                          ? Colors.redAccent
+                          : _strategyColor(entry.strategy),
                     ),
                     title: Text(
                       _strategyLabel(entry.strategy),
                       style: tt.bodyMedium?.copyWith(
-                        color: _strategyColor(entry.strategy),
+                        color: entry.error != null
+                            ? Colors.redAccent
+                            : _strategyColor(entry.strategy),
                       ),
                     ),
                     subtitle: Text(
-                      '${entry.fromCache ? "HIT" : "MISS"} · '
-                      '${_formatBytes(entry.sizeBytes)} · '
-                      '${entry.elapsed.inMilliseconds}ms',
+                      entry.error != null
+                          ? 'ERROR: ${entry.error}'
+                          : '${entry.fromCache ? "HIT" : "MISS"} · '
+                              '${_formatBytes(entry.sizeBytes)} · '
+                              '${entry.elapsed.inMilliseconds}ms',
                       style: tt.bodySmall,
                     ),
                     trailing: Text(

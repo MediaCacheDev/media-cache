@@ -11,10 +11,12 @@ One cache engine, every platform. A shared C++ core (`libmediacache`) with nativ
 - [Quick Start — iOS](#quick-start--ios)
 - [Quick Start — Android](#quick-start--android)
 - [Quick Start — Web (TypeScript)](#quick-start--web-typescript)
+- [Quick Start — Flutter](#quick-start--flutter)
 - [Quick Start — React Native](#quick-start--react-native)
 - [C++ Core (libmediacache)](#c-core-libmediacache)
 - [Cache Strategies](#cache-strategies)
 - [Video Streaming](#video-streaming)
+  - [TeeBuffer — Zero-Copy Streaming](#teebuffer--zero-copy-streaming)
 - [Video Prefetch Strategies](#video-prefetch-strategies)
 - [Eviction & Expiry](#eviction--expiry)
 - [Cache Invalidation](#cache-invalidation)
@@ -57,10 +59,10 @@ One cache engine, every platform. A shared C++ core (`libmediacache`) with nativ
 │  │ Blocking  │ │ CacheIndex   │ │  Event   │ │  Metrics     │  │
 │  │ Reader    │ │ (persistent) │ │  Emitter │ │  Collector   │  │
 │  └───────────┘ └──────────────┘ └──────────┘ └──────────────┘  │
-│  ┌───────────┐ ┌──────────────┐ ┌──────────┐                   │
-│  │ Streaming │ │  MP4 Parser  │ │ Adaptive │                   │
-│  │ Session   │ │              │ │ Prefetch │                   │
-│  └───────────┘ └──────────────┘ └──────────┘                   │
+│  ┌───────────┐ ┌──────────────┐ ┌──────────┐ ┌──────────────┐  │
+│  │ TeeBuffer │ │ Streaming    │ │  MP4     │ │  Adaptive    │  │
+│  │ (in-mem)  │ │ Session      │ │  Parser  │ │  Prefetch    │  │
+│  └───────────┘ └──────────────┘ └──────────┘ └──────────────┘  │
 ├─────────────────────────────────────────────────────────────────┤
 │                   PlatformHttp Interface                        │
 ├──────────┬──────────────┬──────────────┬────────────────────────┤
@@ -81,7 +83,7 @@ The C++ core is platform-independent. Each platform provides a `PlatformHttp` im
 | **Android** | `mediacache-android` (Kotlin) | ExoPlayer via `CacheDataSource` | OkHttp | Production |
 | **Web** | `media-cache` (npm) | MSE, hls.js, dash.js, Video.js | `fetch` | Production |
 | **React Native** | `media-cache/react-native` + optional `media-cache-react-native` | `<CachedVideo>` (AVPlayer / ExoPlayer), MSE on web | NSURLSession / OkHttp / fetch | Production |
-| **Flutter** | `flutter_media_cache` | Per-platform | Per-platform | In progress |
+| **Flutter** | `flutter_media_cache` (FFI) | `video_player` + streaming session | Per-platform (via C++ FFI) | Production |
 | **Desktop (C++)** | Direct `libmediacache` | Custom | Custom `PlatformHttp` | Example |
 
 ---
@@ -117,7 +119,7 @@ let item = cache.playerItem(for: url, prefetchStrategy: .progressive)
 let item = cache.playerItem(for: url, prefetchStrategy: .full)
 ```
 
-The `CacheResourceLoaderDelegate` intercepts AVPlayer's byte-range requests via a custom `mediacache://` URL scheme, resolves the content length with a HEAD request, and serves data in 256KB chunks from the C++ range store. In full mode, the entire file downloads in the background from byte 0 while AVPlayer reads from the cache.
+The `CacheResourceLoaderDelegate` intercepts AVPlayer's byte-range requests via a custom `mediacache://` URL scheme, resolves the content length with a HEAD request, and serves data in 256KB chunks via the C++ blocking reader. Fresh data near the playback position is served directly from the in-memory TeeBuffer; previously cached data is served via mmap from the range store. In full mode, the entire file downloads in the background from byte 0 while AVPlayer reads from the cache.
 
 ---
 
@@ -158,7 +160,7 @@ val factory = cache.dataSourceFactory(VideoPrefetchStrategy.FULL)
 val factory = cache.dataSourceFactory(VideoPrefetchStrategy.PROGRESSIVE)
 ```
 
-The `CacheDataSource` implements ExoPlayer's `DataSource` interface. In `open()`, it calls `requestRange` to trigger downloads through the C++ core. In `read()`, it uses the blocking reader to serve bytes from the mmap-backed range store as they arrive on disk. In progressive mode, a `ProgressiveBufferController` monitors the player state and pauses/resumes downloads based on a duration-based sliding window (~30 seconds ahead of the playback position).
+The `CacheDataSource` implements ExoPlayer's `DataSource` interface. In `open()`, it calls `requestRange` to trigger downloads through the C++ core. In `read()`, it uses the blocking reader which serves bytes from the in-memory TeeBuffer for freshly downloaded data (no disk round-trip) or falls back to the mmap-backed range store for previously cached data. In progressive mode, a `ProgressiveBufferController` monitors the player state and pauses/resumes downloads based on a duration-based sliding window (~30 seconds ahead of the playback position).
 
 ---
 
@@ -188,6 +190,66 @@ session.attachTo(videoElement)
 ```
 
 Framework bindings available for React, Vue, Svelte, Preact, and Angular via sub-path imports.
+
+---
+
+## Quick Start — Flutter
+
+Add `flutter_media_cache` as a dependency (path or pub):
+
+```dart
+import 'package:flutter_media_cache/flutter_media_cache.dart';
+import 'package:path_provider/path_provider.dart';
+
+// Create a cache
+final dir = await getApplicationCacheDirectory();
+final cache = MediaCache(
+  config: CacheConfig(
+    basePath: '${dir.path}/mediacache',
+    maxSizeBytes: 500 * 1024 * 1024,
+    maxConcurrentDownloads: 6,
+    debug: true,
+  ),
+);
+
+// Fetch through the cache
+final result = cache.get('https://cdn.example.com/image.jpg');
+print(result.uri);       // local file path
+print(result.fromCache); // true on subsequent calls
+
+// With full options
+final result2 = cache.get(url, options: GetOptions(
+  strategy: CacheStrategy.networkFirst,
+  ttl: 3600,
+  tags: ['user-avatars'],
+  headers: {'Authorization': 'Bearer ...'},
+));
+```
+
+### Video Streaming
+
+```dart
+// Create a streaming session
+final session = cache.createStreamingSession(
+  videoUrl,
+  videoUrl,
+  prefetchStrategy: VideoPrefetchStrategy.progressive,
+);
+
+// Request data and query buffer state
+session.requestRange(0, 2 * 1024 * 1024);
+final ranges = session.bufferedRanges();
+final data = session.read(0, 65536);
+
+// Signal the player is idle (pauses progressive downloads)
+session.playerIdle();
+
+// Cleanup
+session.destroy();
+cache.dispose();
+```
+
+The Flutter plugin uses **dart:ffi** to call directly into `libmediacache` (no platform channels). The C++ library is compiled via CMake for each platform at build time.
 
 ---
 
@@ -372,7 +434,8 @@ The core is a standalone C++17 library with no platform dependencies. It provide
 
 - **RangeStore** — Sparse byte-range storage with mmap-backed I/O. Writes stream directly to disk; reads are zero-copy via memory mapping.
 - **DownloadManager** — Priority queue with configurable concurrency. Streams HTTP response bodies chunk-by-chunk to the RangeStore without buffering the full response.
-- **BlockingReader** — Condition-variable-based reader that blocks until a requested byte range is available on disk, with configurable timeout. Wakes immediately when new data arrives.
+- **TeeBuffer** — Per-key in-memory buffer (~2 MB) that holds recently-arrived network data near the active playback position. Eliminates the disk round-trip for fresh data — the player reads directly from memory while the same bytes are persisted to disk in parallel. See [TeeBuffer](#teebuffer--zero-copy-streaming).
+- **BlockingReader** — Condition-variable-based reader that blocks until a requested byte range is available. Checks the TeeBuffer first (in-memory, no I/O) before falling back to the RangeStore (mmap from disk). Wakes immediately when new data arrives.
 - **StreamingSession** — Manages a single asset's download state, tracks total size, supports range requests and MP4 layout probing.
 - **StrategyEngine** — Implements cache-first, network-first, stale-while-revalidate, cache-only, and network-only strategies.
 - **CacheIndex** — Persistent metadata index tracking keys, URLs, sizes, timestamps, and tags.
@@ -421,27 +484,46 @@ val result = cache.get(url, strategy = CacheStrategy.CACHE_FIRST)
 
 ## Video Streaming
 
-MediaCache provides stream-while-caching on all platforms. The player reads from the cache; the cache fetches from the network. Seeking to an uncached position triggers a new range request — the blocking reader wakes as soon as those bytes land on disk.
+MediaCache provides stream-while-caching on all platforms. The player reads from the cache; the cache fetches from the network. Seeking to an uncached position triggers a new range request — the blocking reader serves bytes from memory as soon as they arrive from the network, without waiting for a disk round-trip.
 
 ### How It Works
 
 1. **Player requests bytes** — AVPlayer (iOS), ExoPlayer (Android), or MSE (Web) asks for a byte range.
-2. **Cache checks disk** — The range store checks if those bytes exist on disk via the range map.
-3. **Download if missing** — If the range is missing, the download manager issues an HTTP range request.
-4. **Stream to disk** — Response bytes stream directly to disk via the range store (no full-body buffering).
-5. **Wake the reader** — The blocking reader is notified via condition variable and returns the bytes to the player.
-6. **Player decodes** — The player receives data and continues playback.
+2. **BlockingReader checks memory** — The TeeBuffer is checked first for an in-memory hit (microseconds, no I/O).
+3. **Fall back to disk** — On a TeeBuffer miss, the RangeStore serves bytes via mmap (existing cached data).
+4. **Download if missing** — If the range isn't cached at all, the download manager issues an HTTP range request.
+5. **Tee to memory and disk** — Each arriving chunk is written to both the TeeBuffer (in-memory, near the playback position) and the RangeStore (persistent on disk) simultaneously.
+6. **Wake the reader** — The blocking reader is notified via condition variable and returns bytes from the TeeBuffer — no disk read needed for fresh data.
+7. **Player decodes** — The player receives data and continues playback.
 
 Seeking ahead of the download creates a second cached range. The download manager handles sparse/non-contiguous ranges natively.
+
+### TeeBuffer — Zero-Copy Streaming
+
+The TeeBuffer is a per-key bounded in-memory buffer (~2 MB per active stream) that sits between the DownloadManager and BlockingReader. It holds only data near the **active playback position** (the "hot zone"), so background downloads that are far from the read cursor bypass the buffer entirely and write only to disk.
+
+```
+Network chunk arrives:
+  ├─ Near playback position? → TeeBuffer (memory) + RangeStore (disk)
+  └─ Background download?    → RangeStore (disk) only
+
+Player reads:
+  ├─ In TeeBuffer?  → Instant (memcpy, ~microseconds)
+  └─ Not in buffer? → RangeStore (mmap from disk, existing path)
+```
+
+**Multiple concurrent downloads**: When a streaming session has multiple active downloads (e.g., full-mode with a seek creating two download fronts), only the download serving the current playback position uses the TeeBuffer. The other download writes only to disk, keeping memory usage constant regardless of how many downloads are active.
+
+This optimization is implemented in the shared C++ core, so all platforms (iOS, Android, React Native, desktop) benefit automatically with zero platform-specific code. On JS/Web, an equivalent in-memory buffer is used in the MSE session to avoid IndexedDB round-trips for freshly fetched data.
 
 ### Platform Video Integration
 
 | Platform | Component | Player | Data Path |
 |----------|-----------|--------|-----------|
-| **iOS** | `cache.playerItem(for:)` | AVPlayer | `AVAssetResourceLoaderDelegate` → BlockingReader → RangeStore |
-| **Android** | `cache.dataSourceFactory()` | ExoPlayer | `CacheDataSource` → BlockingReader → RangeStore |
+| **iOS** | `cache.playerItem(for:)` | AVPlayer | `AVAssetResourceLoaderDelegate` → BlockingReader → TeeBuffer / RangeStore |
+| **Android** | `cache.dataSourceFactory()` | ExoPlayer | `CacheDataSource` → BlockingReader → TeeBuffer / RangeStore |
 | **React Native** | `<CachedVideo>` | ExoPlayer / AVPlayer | Native views wrapping the above platform integrations |
-| **Web** | `createVideoSession()` | MSE `<video>` | JS cache → MediaSource SourceBuffer |
+| **Web** | `createVideoSession()` | MSE `<video>` | JS streaming cache → in-memory tee buffer / RangeStore → SourceBuffer |
 
 ---
 
@@ -756,6 +838,16 @@ npx react-native run-android
 
 The native module (`media-cache-react-native`) builds its C++ code via CMake (Android) and CocoaPods (iOS) automatically during the platform build. JSI installs a factory function (`global.__createMediaCache`) at bridge startup; no manual setup is required. NativeModule instances are created lazily via `create(config)`.
 
+### Flutter
+
+```bash
+cd test-app-flutter
+flutter pub get
+flutter run    # runs on connected device / simulator
+```
+
+The Flutter plugin (`flutter_media_cache`) uses `dart:ffi` to call `libmediacache` directly. The C++ sources are compiled via the CMake configuration in `flutter_media_cache/src/CMakeLists.txt` at build time for each platform.
+
 ### Web (TypeScript)
 
 ```bash
@@ -767,30 +859,30 @@ pnpm build
 
 ## Platform Feature Matrix
 
-| Feature | JS/Web | C++ Core | iOS (Swift) | Android (Kotlin) | React Native |
-|---------|--------|----------|-------------|-------------------|--------------|
-| **Cache Config** | | | | | |
-| `basePath` / `maxSizeBytes` | N/A (uses storage adapter) | Yes | Yes | Yes | Yes |
-| `defaultStrategy` | Yes | Yes | Yes | Yes | Yes |
-| `defaultTTL` | Yes | Yes | Yes | Yes | Yes |
-| `maxConcurrentDownloads` | Yes (`concurrency.maxConcurrent`) | Yes | Yes | Yes | Yes |
-| `cleanupIntervalMs` | Yes (`cleanupInterval`) | Yes | Yes | Yes | Yes |
-| `debug` | Yes | Yes | Yes | Yes | Yes |
-| **Video Streaming** | | | | | |
-| Strategy: `progressive` | Yes | Yes | Yes | Yes | Yes |
-| Strategy: `full` | Yes | Yes | Yes | Yes | Yes |
-| Videos indexed in cache | Via `onMetadataUpdate` callback | `ensureIndexEntry` in C API | Via C API | Via C API | Via C API (JSI/NM) |
-| **`get()` Options** | | | | | |
-| `strategy` + `ttl` | Yes | Yes | Yes | Yes | Yes |
-| `cacheKey` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) |
-| `ignoreServerHeaders` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) |
-| `integrity` | Yes (verified via SubtleCrypto) | Yes (SHA-256 verification) | Yes (via C++) | Yes (via C++) | Yes (via NM/C++) |
-| `headers` / `tags` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) |
-| **Server Headers** | | | | | |
-| `Cache-Control` / `Expires` parsing | Yes (`resolveTtl`) | `StrategyEngine` field | Via C++ | Via C++ | Via C++ |
-| `ignoreServerHeaders` option | Yes | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) |
-| **Signed URLs** | Yes (`resolveSignedUrl`) | Yes (callback + 403 retry) | Yes (`GetOptions.resolveSignedUrl`) | Yes (`GetOptions.resolveSignedUrl`) | Via JS layer |
-| **Integrity Verification** | Yes (SubtleCrypto SHA-256/384/512) | Yes (built-in SHA-256) | Yes (via C++) | Yes (via C++) | Yes (via NM/C++) |
+| Feature | JS/Web | C++ Core | iOS (Swift) | Android (Kotlin) | React Native | Flutter (FFI) |
+|---------|--------|----------|-------------|-------------------|--------------|---------------|
+| **Cache Config** | | | | | | |
+| `basePath` / `maxSizeBytes` | N/A (uses storage adapter) | Yes | Yes | Yes | Yes | Yes |
+| `defaultStrategy` | Yes | Yes | Yes | Yes | Yes | Yes |
+| `defaultTTL` | Yes | Yes | Yes | Yes | Yes | Yes |
+| `maxConcurrentDownloads` | Yes (`concurrency.maxConcurrent`) | Yes | Yes | Yes | Yes | Yes |
+| `cleanupIntervalMs` | Yes (`cleanupInterval`) | Yes | Yes | Yes | Yes | Yes |
+| `debug` | Yes | Yes | Yes | Yes | Yes | Yes |
+| **Video Streaming** | | | | | | |
+| Strategy: `progressive` | Yes | Yes | Yes | Yes | Yes | Yes |
+| Strategy: `full` | Yes | Yes | Yes | Yes | Yes | Yes |
+| Videos indexed in cache | Via `onMetadataUpdate` callback | `ensureIndexEntry` in C API | Via C API | Via C API | Via C API (JSI/NM) | Via C API (FFI) |
+| **`get()` Options** | | | | | | |
+| `strategy` + `ttl` | Yes | Yes | Yes | Yes | Yes | Yes |
+| `cacheKey` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) |
+| `ignoreServerHeaders` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) |
+| `integrity` | Yes (verified via SubtleCrypto) | Yes (SHA-256 verification) | Yes (via C++) | Yes (via C++) | Yes (via NM/C++) | Yes (via C++ FFI) |
+| `headers` / `tags` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) |
+| **Server Headers** | | | | | | |
+| `Cache-Control` / `Expires` parsing | Yes (`resolveTtl`) | `StrategyEngine` field | Via C++ | Via C++ | Via C++ | Via C++ (FFI) |
+| `ignoreServerHeaders` option | Yes | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) |
+| **Signed URLs** | Yes (`resolveSignedUrl`) | Yes (callback + 403 retry) | Yes (`GetOptions.resolveSignedUrl`) | Yes (`GetOptions.resolveSignedUrl`) | Via JS layer | Via C++ (callback) |
+| **Integrity Verification** | Yes (SubtleCrypto SHA-256/384/512) | Yes (built-in SHA-256) | Yes (via C++) | Yes (via C++) | Yes (via NM/C++) | Yes (via C++ FFI) |
 
 ### Tracked Gaps (Future Work)
 
