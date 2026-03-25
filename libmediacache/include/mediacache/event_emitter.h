@@ -9,20 +9,22 @@
 namespace mediacache {
 
 enum class EventType {
-    MediaRequested,
-    DownloadStarted,
-    DownloadProgress,
-    DownloadCompleted,
-    DownloadFailed,
-    DownloadCancelled,
-    CacheHit,
-    CacheMiss,
-    CacheStored,
-    CacheEvicted,
-    CacheExpired,
-    CacheInvalidated,
-    CacheCleared,
-    Error
+    MediaRequested,     // 0
+    DownloadStarted,    // 1
+    DownloadProgress,   // 2
+    DownloadCompleted,  // 3
+    DownloadFailed,     // 4
+    DownloadCancelled,  // 5
+    CacheHit,           // 6
+    CacheMiss,          // 7
+    CacheStored,        // 8
+    CacheEvicted,       // 9
+    CacheExpired,       // 10
+    CacheInvalidated,   // 11
+    CacheCleared,       // 12
+    CacheSyncOrphaned,  // 13
+    CacheSyncCompleted, // 14
+    Error               // 15
 };
 
 struct CacheEvent {

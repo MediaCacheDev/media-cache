@@ -91,10 +91,27 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans) {
         }
     }
 
-    CacheEvent event{};
-    event.type = EventType::CacheCleared;
-    event.reason = "sync";
-    events_.emit(event);
+    // Emit per-orphan events
+    for (const auto& orphanKey : result.orphanedEntries) {
+        CacheEvent orphanEvent{};
+        orphanEvent.type = EventType::CacheSyncOrphaned;
+        orphanEvent.key = orphanKey;
+        events_.emit(orphanEvent);
+    }
+    for (const auto& orphanFile : result.orphanedFiles) {
+        CacheEvent orphanEvent{};
+        orphanEvent.type = EventType::CacheSyncOrphaned;
+        orphanEvent.key = orphanFile;
+        events_.emit(orphanEvent);
+    }
+
+    // Emit sync completed summary
+    CacheEvent completeEvent{};
+    completeEvent.type = EventType::CacheSyncCompleted;
+    completeEvent.sizeBytes = static_cast<int64_t>(result.orphanedEntries.size() +
+                                                    result.orphanedFiles.size());
+    completeEvent.freedBytes = result.removedOrphanedFiles;
+    events_.emit(completeEvent);
 
     return result;
 }

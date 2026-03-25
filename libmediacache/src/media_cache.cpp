@@ -25,7 +25,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         *index_, *store_, *events_);
 
     strategy_ = std::make_unique<StrategyEngine>(
-        *index_, *store_, *downloads_, *eviction_);
+        *index_, *store_, *downloads_, *eviction_, events_.get());
     strategy_->setDefaultStrategy(config.defaultStrategy);
     strategy_->setDefaultTTL(config.defaultTTL);
 

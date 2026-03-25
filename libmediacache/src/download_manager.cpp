@@ -238,10 +238,58 @@ void DownloadManager::enqueue(const DownloadRequest& request,
                                CompletionCallback onComplete) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
+
+        // Deduplication: if already in-flight or queued, subscribe to existing
+        auto it = inFlight_.find(request.key);
+        if (it != inFlight_.end()) {
+            it->second.subscribers++;
+            if (onProgress) it->second.progressCallbacks.push_back(onProgress);
+            if (onComplete) it->second.completionCallbacks.push_back(onComplete);
+            return;
+        }
+
+        // Register as new in-flight entry
+        InFlightEntry ife;
+        ife.subscribers = 1;
+        if (onProgress) ife.progressCallbacks.push_back(onProgress);
+        if (onComplete) ife.completionCallbacks.push_back(onComplete);
+        inFlight_[request.key] = std::move(ife);
+
+        // Fan-out callbacks that notify all subscribers
+        std::string key = request.key;
+        auto fanOutProgress = [this, key](const DownloadProgress& p) {
+            std::vector<ProgressCallback> cbs;
+            {
+                std::lock_guard<std::mutex> lk(mutex_);
+                auto fit = inFlight_.find(key);
+                if (fit != inFlight_.end()) {
+                    cbs = fit->second.progressCallbacks;
+                }
+            }
+            for (auto& cb : cbs) {
+                if (cb) cb(p);
+            }
+        };
+
+        auto fanOutComplete = [this, key](const DownloadResult& r) {
+            std::vector<CompletionCallback> cbs;
+            {
+                std::lock_guard<std::mutex> lk(mutex_);
+                auto fit = inFlight_.find(key);
+                if (fit != inFlight_.end()) {
+                    cbs = fit->second.completionCallbacks;
+                    inFlight_.erase(fit);
+                }
+            }
+            for (auto& cb : cbs) {
+                if (cb) cb(r);
+            }
+        };
+
         QueueEntry entry;
         entry.request = request;
-        entry.onProgress = std::move(onProgress);
-        entry.onComplete = std::move(onComplete);
+        entry.onProgress = std::move(fanOutProgress);
+        entry.onComplete = std::move(fanOutComplete);
         queue_.push(std::move(entry));
     }
     cv_.notify_one();
@@ -251,6 +299,16 @@ void DownloadManager::cancel(const std::string& key) {
     std::string url;
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        auto fit = inFlight_.find(key);
+        if (fit != inFlight_.end()) {
+            fit->second.subscribers--;
+            if (fit->second.subscribers > 0) {
+                // Other subscribers still want this download
+                return;
+            }
+            inFlight_.erase(fit);
+        }
+
         cancelled_[key] = true;
         auto it = activeUrls_.find(key);
         if (it != activeUrls_.end()) {

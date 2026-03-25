@@ -654,39 +654,86 @@ cache.clear()
 
 ## Event System
 
-Subscribe to real-time cache events:
+Every cache operation fires a typed event. Subscribe with `on(type, callback)` on any platform — the event types and numeric IDs are consistent across JS, C++, and all native SDKs.
 
-| Event | Fired When |
-|-------|-----------|
-| `downloadStarted` | A new download begins. |
-| `downloadProgress` | Bytes received during a download. |
-| `downloadCompleted` | A download finishes successfully. |
-| `downloadFailed` | A download fails. |
-| `cacheHit` | A request is served from cache. |
-| `cacheMiss` | A request is not found in cache. |
-| `cacheEvicted` | An entry is evicted (LRU/TTL). |
-| `cacheCleared` | The entire cache is cleared. |
+### All 16 Event Types
+
+| # | Event | Fired When | Extra Payload |
+|---|-------|-----------|---------------|
+| 0 | `mediaRequested` | `get()` is called for a URL. | — |
+| 1 | `downloadStarted` | A network download begins. | — |
+| 2 | `downloadProgress` | Bytes received during a download. | `bytesReceived`, `totalBytes`, `percent` |
+| 3 | `downloadCompleted` | A download finishes successfully. | `sizeBytes` |
+| 4 | `downloadFailed` | A download fails (network error, HTTP error). | `reason` |
+| 5 | `downloadCancelled` | A download is cancelled by the caller. | — |
+| 6 | `cacheHit` | A request is served from cache. | `sizeBytes`, `latencyMs` |
+| 7 | `cacheMiss` | A request is not found in cache (triggers download). | — |
+| 8 | `cacheStored` | A new entry is written to the cache index. | `sizeBytes` |
+| 9 | `cacheEvicted` | An entry is evicted (LRU, TTL, or size pressure). | `reason`, `freedBytes` |
+| 10 | `cacheExpired` | An entry's TTL has expired. | — |
+| 11 | `cacheInvalidated` | An entry is explicitly invalidated (by key, pattern, or tag). | `mode`, `pattern?`, `tags?` |
+| 12 | `cacheCleared` | The entire cache is cleared. | — |
+| 13 | `cacheSyncOrphaned` | A sync operation found an orphaned entry or file. | `key` (orphan key or path) |
+| 14 | `cacheSyncCompleted` | A sync operation completed. | `sizeBytes` (orphan count), `freedBytes` (removed count) |
+| 15 | `error` | A generic error occurred. | — |
+
+### Subscribing
+
+```typescript
+// JS / Web / React Native / Capacitor
+const unsub = cache.on("downloadProgress", (event) => {
+  console.log(`${event.key}: ${event.percent}%`);
+});
+// later: unsub();
+```
 
 ```swift
-// iOS
+// iOS (MediaCacheKit)
 let cancel = cache.on(.downloadProgress) { event in
     print("\(event.key): \(event.percent)%")
 }
 ```
 
 ```kotlin
-// Android
+// Android (mediacache-android)
 cache.onEvent(EventType.DOWNLOAD_PROGRESS) { key, sizeBytes, percent ->
     println("$key: $percent%")
 }
 ```
 
-```typescript
-// React Native (works with both JSI and NativeModule bridges)
-const unsub = cache.on("downloadProgress", (event) => {
-  console.log(`${event.key}: ${event.percent}%`);
+```dart
+// Flutter (polling-based event stream)
+cache.eventStream().listen((event) {
+  print('${event.type}: ${event.key}');
 });
 ```
+
+```c
+// C API
+mc_on_event(cache, 2 /* DownloadProgress */, my_callback, user_data);
+```
+
+### Request Deduplication
+
+Both JS and C++ deduplicate concurrent requests for the same cache key. If 5 components request the same URL simultaneously, only one network request is made. All callers share the same in-flight promise/future and receive the same result. Cancellation is subscriber-aware — the download is only aborted when the last subscriber cancels.
+
+### State Adapters (JS)
+
+The JS event system integrates with popular state management libraries via `CacheStore` — a framework-agnostic observable store that maintains an immutable snapshot updated on every event:
+
+| Adapter | Import | Integration |
+|---------|--------|-------------|
+| **React** | `media-cache/react` | `useCachedMedia()` hook, `useSyncExternalStore` compatible |
+| **Redux** | `state-adapters.ts` | `createReduxBinding()` — dispatches granular actions per event type, `mediaCacheReducer` |
+| **Zustand** | `state-adapters.ts` | `createZustandSlice()` — shallow-merges only changed fields |
+| **MobX** | `state-adapters.ts` | `createMobxBinding()` — updates individual observable properties |
+| **Vue / Vuex** | `media-cache/vue` | `createCachePlugin()`, `createVuexPlugin()` with namespaced mutations |
+| **Vue / Pinia** | `media-cache/vue` | `createPiniaCacheStore()` with computed getters |
+| **Svelte** | `media-cache/svelte` | `createCachedMediaStore()` readable store, `cachedSrc` action |
+| **Angular** | `media-cache/angular` | `MediaCacheService` with `CacheObservable<T>`, injection token |
+| **Preact** | `media-cache/preact` | Preact-compatible hooks |
+
+On native platforms, the C++ `EventEmitter` fires the same events. Native SDKs expose `on(eventType, callback)` which bridges to Swift closures, Kotlin lambdas, Dart streams, or Capacitor plugin events.
 
 ---
 

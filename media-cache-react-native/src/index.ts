@@ -45,7 +45,9 @@ const EVENT_TYPE_MAP: Record<EventType, number> = {
   cacheExpired: 10,
   cacheInvalidated: 11,
   cacheCleared: 12,
-  error: 13,
+  cacheSyncOrphaned: 13,
+  cacheSyncCompleted: 14,
+  error: 15,
 };
 
 function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {

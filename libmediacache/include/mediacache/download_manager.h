@@ -108,6 +108,13 @@ private:
     std::unordered_map<std::string, DownloadPriority> priorityOverrides_;
     std::unordered_map<std::string, std::string> activeUrls_;
     int activeCount_ = 0;
+
+    struct InFlightEntry {
+        int subscribers = 1;
+        std::vector<ProgressCallback> progressCallbacks;
+        std::vector<CompletionCallback> completionCallbacks;
+    };
+    std::unordered_map<std::string, InFlightEntry> inFlight_;
     std::vector<std::thread> workers_;
     std::atomic<bool> running_{false};
     DataAvailableCallback dataAvailableCb_;

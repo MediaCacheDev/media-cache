@@ -11,8 +11,9 @@
 namespace mediacache {
 
 StrategyEngine::StrategyEngine(CacheIndex& index, RangeStore& store,
-                               DownloadManager& downloads, EvictionManager& eviction)
-    : index_(index), store_(store), downloads_(downloads), eviction_(eviction) {}
+                               DownloadManager& downloads, EvictionManager& eviction,
+                               EventEmitter* events)
+    : index_(index), store_(store), downloads_(downloads), eviction_(eviction), events_(events) {}
 
 std::string StrategyEngine::resolveKey(const std::string& url, const GetOptions& opts) const {
     if (!opts.cacheKey.empty()) return opts.cacheKey;
@@ -29,6 +30,14 @@ bool StrategyEngine::isExpired(const CacheEntry& entry) const {
 
 GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
     std::string key = resolveKey(url, opts);
+
+    // MediaRequested event
+    if (events_) {
+        CacheEvent ev{};
+        ev.type = EventType::MediaRequested;
+        ev.key = key;
+        events_->emit(ev);
+    }
 
     eviction_.checkAndEvict(key);
 
@@ -66,9 +75,22 @@ GetResult StrategyEngine::executeCacheFirst(const std::string& key, const std::s
                 result.uri = assembled->string();
             }
         }
+        if (events_) {
+            CacheEvent ev{};
+            ev.type = EventType::CacheHit;
+            ev.key = key;
+            ev.sizeBytes = entry->cachedBytes;
+            events_->emit(ev);
+        }
         return result;
     }
 
+    if (events_) {
+        CacheEvent ev{};
+        ev.type = EventType::CacheMiss;
+        ev.key = key;
+        events_->emit(ev);
+    }
     return fetchAndStore(key, url, opts);
 }
 
@@ -92,6 +114,13 @@ GetResult StrategyEngine::executeNetworkFirst(const std::string& key, const std:
                 cached.uri = assembled->string();
             }
         }
+        if (events_) {
+            CacheEvent ev{};
+            ev.type = EventType::CacheHit;
+            ev.key = key;
+            ev.sizeBytes = entry->cachedBytes;
+            events_->emit(ev);
+        }
         return cached;
     }
 
@@ -112,6 +141,13 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
             if (assembled.has_value()) {
                 result.uri = assembled->string();
             }
+        }
+        if (events_) {
+            CacheEvent ev{};
+            ev.type = EventType::CacheHit;
+            ev.key = key;
+            ev.sizeBytes = entry->cachedBytes;
+            events_->emit(ev);
         }
 
         // Trigger background revalidation regardless of expiry
@@ -162,9 +198,22 @@ GetResult StrategyEngine::executeCacheOnly(const std::string& key, const std::st
                 result.uri = assembled->string();
             }
         }
+        if (events_) {
+            CacheEvent ev{};
+            ev.type = EventType::CacheHit;
+            ev.key = key;
+            ev.sizeBytes = entry->cachedBytes;
+            events_->emit(ev);
+        }
         return result;
     }
 
+    if (events_) {
+        CacheEvent ev{};
+        ev.type = EventType::CacheMiss;
+        ev.key = key;
+        events_->emit(ev);
+    }
     GetResult miss;
     miss.key = key;
     miss.error = "CACHE_ONLY_MISS: no cached entry for key \"" + key + "\"";
@@ -195,6 +244,13 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
                 signedUrlExpiresAt = resolved.expiresAt;
             }
         }
+    }
+
+    if (events_) {
+        CacheEvent ev{};
+        ev.type = EventType::DownloadStarted;
+        ev.key = key;
+        events_->emit(ev);
     }
 
     std::promise<DownloadResult> promise;
@@ -234,7 +290,22 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
     }
 
     if (!dr.success) {
+        if (events_) {
+            CacheEvent ev{};
+            ev.type = EventType::DownloadFailed;
+            ev.key = key;
+            ev.reason = dr.errorMessage;
+            events_->emit(ev);
+        }
         return GetResult{};
+    }
+
+    if (events_) {
+        CacheEvent ev{};
+        ev.type = EventType::DownloadCompleted;
+        ev.key = key;
+        ev.sizeBytes = dr.bytesDownloaded;
+        events_->emit(ev);
     }
 
     auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -261,6 +332,14 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
     }
 
     index_.put(entry);
+
+    if (events_) {
+        CacheEvent ev{};
+        ev.type = EventType::CacheStored;
+        ev.key = key;
+        ev.sizeBytes = dr.bytesDownloaded;
+        events_->emit(ev);
+    }
 
     GetResult result;
     result.key = key;

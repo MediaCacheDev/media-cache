@@ -1,6 +1,7 @@
 #pragma once
 #include "cache_index.h"
 #include "download_manager.h"
+#include "event_emitter.h"
 #include <string>
 #include <functional>
 #include <vector>
@@ -48,7 +49,8 @@ struct GetResult {
 class StrategyEngine {
 public:
     StrategyEngine(CacheIndex& index, RangeStore& store,
-                   DownloadManager& downloads, EvictionManager& eviction);
+                   DownloadManager& downloads, EvictionManager& eviction,
+                   EventEmitter* events = nullptr);
 
     GetResult get(const std::string& url, const GetOptions& opts = {});
 
@@ -67,6 +69,7 @@ private:
     RangeStore& store_;
     DownloadManager& downloads_;
     EvictionManager& eviction_;
+    EventEmitter* events_ = nullptr;
     CacheStrategy defaultStrategy_ = CacheStrategy::CacheFirst;
     int64_t defaultTTL_ = 0;
 

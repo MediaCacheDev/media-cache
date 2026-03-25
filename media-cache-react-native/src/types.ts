@@ -23,6 +23,8 @@ export type EventType =
   | 'cacheExpired'
   | 'cacheInvalidated'
   | 'cacheCleared'
+  | 'cacheSyncOrphaned'
+  | 'cacheSyncCompleted'
   | 'error';
 
 export interface GetOptions {
