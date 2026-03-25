@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include <mediacache/event_emitter.h>
 #include <atomic>
+#include <set>
 #include <thread>
 #include <vector>
 
@@ -189,6 +190,89 @@ TEST(EventEmitter, ThreadSafetyConcurrentEmits) {
     }
 
     EXPECT_EQ(callCount.load(), kThreads * kEmitsPerThread * 10);
+}
+
+TEST(EventEmitter, NewEventTypes_CacheSyncOrphaned) {
+    EventEmitter emitter;
+    CacheEvent received{};
+    bool called = false;
+
+    emitter.on(EventType::CacheSyncOrphaned, [&](const CacheEvent& e) {
+        called = true;
+        received = e;
+    });
+
+    CacheEvent event{};
+    event.type = EventType::CacheSyncOrphaned;
+    event.key = "orphan-key";
+    emitter.emit(event);
+
+    EXPECT_TRUE(called);
+    EXPECT_EQ(received.key, "orphan-key");
+    EXPECT_EQ(received.type, EventType::CacheSyncOrphaned);
+}
+
+TEST(EventEmitter, NewEventTypes_CacheSyncCompleted) {
+    EventEmitter emitter;
+    CacheEvent received{};
+    bool called = false;
+
+    emitter.on(EventType::CacheSyncCompleted, [&](const CacheEvent& e) {
+        called = true;
+        received = e;
+    });
+
+    CacheEvent event{};
+    event.type = EventType::CacheSyncCompleted;
+    event.sizeBytes = 5;
+    event.freedBytes = 3;
+    emitter.emit(event);
+
+    EXPECT_TRUE(called);
+    EXPECT_EQ(received.sizeBytes, 5);
+    EXPECT_EQ(received.freedBytes, 3);
+    EXPECT_EQ(received.type, EventType::CacheSyncCompleted);
+}
+
+TEST(EventEmitter, AllEventTypesHaveDistinctValues) {
+    std::set<int> values;
+    values.insert(static_cast<int>(EventType::MediaRequested));
+    values.insert(static_cast<int>(EventType::DownloadStarted));
+    values.insert(static_cast<int>(EventType::DownloadProgress));
+    values.insert(static_cast<int>(EventType::DownloadCompleted));
+    values.insert(static_cast<int>(EventType::DownloadFailed));
+    values.insert(static_cast<int>(EventType::DownloadCancelled));
+    values.insert(static_cast<int>(EventType::CacheHit));
+    values.insert(static_cast<int>(EventType::CacheMiss));
+    values.insert(static_cast<int>(EventType::CacheStored));
+    values.insert(static_cast<int>(EventType::CacheEvicted));
+    values.insert(static_cast<int>(EventType::CacheExpired));
+    values.insert(static_cast<int>(EventType::CacheInvalidated));
+    values.insert(static_cast<int>(EventType::CacheCleared));
+    values.insert(static_cast<int>(EventType::CacheSyncOrphaned));
+    values.insert(static_cast<int>(EventType::CacheSyncCompleted));
+    values.insert(static_cast<int>(EventType::Error));
+
+    EXPECT_EQ(values.size(), 16u);
+}
+
+TEST(EventEmitter, EventTypeEnumValues) {
+    EXPECT_EQ(static_cast<int>(EventType::MediaRequested), 0);
+    EXPECT_EQ(static_cast<int>(EventType::DownloadStarted), 1);
+    EXPECT_EQ(static_cast<int>(EventType::DownloadProgress), 2);
+    EXPECT_EQ(static_cast<int>(EventType::DownloadCompleted), 3);
+    EXPECT_EQ(static_cast<int>(EventType::DownloadFailed), 4);
+    EXPECT_EQ(static_cast<int>(EventType::DownloadCancelled), 5);
+    EXPECT_EQ(static_cast<int>(EventType::CacheHit), 6);
+    EXPECT_EQ(static_cast<int>(EventType::CacheMiss), 7);
+    EXPECT_EQ(static_cast<int>(EventType::CacheStored), 8);
+    EXPECT_EQ(static_cast<int>(EventType::CacheEvicted), 9);
+    EXPECT_EQ(static_cast<int>(EventType::CacheExpired), 10);
+    EXPECT_EQ(static_cast<int>(EventType::CacheInvalidated), 11);
+    EXPECT_EQ(static_cast<int>(EventType::CacheCleared), 12);
+    EXPECT_EQ(static_cast<int>(EventType::CacheSyncOrphaned), 13);
+    EXPECT_EQ(static_cast<int>(EventType::CacheSyncCompleted), 14);
+    EXPECT_EQ(static_cast<int>(EventType::Error), 15);
 }
 
 TEST(EventEmitter, UnsubscribeDuringEmitDoesNotCrash) {

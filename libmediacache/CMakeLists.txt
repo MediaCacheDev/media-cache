@@ -99,6 +99,9 @@ if(MC_BUILD_TESTS)
         tests/test_integrity.cpp
         tests/test_signed_url.cpp
         tests/test_tee_buffer.cpp
+        tests/test_download_dedup.cpp
+        tests/test_strategy_events.cpp
+        tests/test_cache_sync_events.cpp
     )
 
     add_executable(mediacache_tests ${MC_TEST_SOURCES})

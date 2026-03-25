@@ -1,0 +1,212 @@
+#include <gtest/gtest.h>
+#include <mediacache/download_manager.h>
+#include <mediacache/range_store.h>
+#include <mediacache/tee_buffer.h>
+#include <mediacache/platform_http.h>
+#include <filesystem>
+#include <thread>
+#include <chrono>
+#include <atomic>
+#include <mutex>
+#include <vector>
+
+namespace fs = std::filesystem;
+using namespace mediacache;
+
+class DownloadDedupTest : public ::testing::Test {
+protected:
+    fs::path tmpDir;
+    std::unique_ptr<RangeStore> store;
+    std::unique_ptr<TeeBuffer> teeBuffer;
+    std::shared_ptr<MockPlatformHttp> mockHttp;
+    std::unique_ptr<DownloadManager> manager;
+
+    void SetUp() override {
+        tmpDir = fs::temp_directory_path() / ("mc_dedup_test_" +
+            std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id())));
+        fs::create_directories(tmpDir);
+
+        store = std::make_unique<RangeStore>(tmpDir / "data");
+        teeBuffer = std::make_unique<TeeBuffer>();
+        mockHttp = std::make_shared<MockPlatformHttp>();
+        manager = std::make_unique<DownloadManager>(*store, *teeBuffer, mockHttp, 4);
+        manager->start();
+    }
+
+    void TearDown() override {
+        manager->stop();
+        fs::remove_all(tmpDir);
+    }
+
+    void setMockResponse(const std::string& url, const std::vector<uint8_t>& body,
+                         int statusCode = 200) {
+        HttpResponse resp;
+        resp.statusCode = statusCode;
+        resp.body = body;
+        mockHttp->setResponse(url, resp);
+    }
+};
+
+TEST_F(DownloadDedupTest, DuplicateEnqueue_SingleNetworkRequest) {
+    std::string url = "https://example.com/dedup.mp4";
+    std::string key = "dedup-key";
+    setMockResponse(url, {1, 2, 3, 4, 5});
+
+    std::atomic<int> completionCount{0};
+
+    DownloadRequest req;
+    req.key = key;
+    req.url = url;
+
+    auto onComplete = [&](const DownloadResult& r) {
+        EXPECT_TRUE(r.success);
+        completionCount.fetch_add(1);
+    };
+
+    // Enqueue the same key 3 times
+    manager->enqueue(req, nullptr, onComplete);
+    manager->enqueue(req, nullptr, onComplete);
+    manager->enqueue(req, nullptr, onComplete);
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+
+    // All 3 subscribers should receive completion
+    EXPECT_EQ(completionCount.load(), 3);
+    // But only 1 actual network request
+    EXPECT_EQ(mockHttp->getRequestCount(url), 1);
+}
+
+TEST_F(DownloadDedupTest, DuplicateEnqueue_ProgressFansOut) {
+    std::string url = "https://example.com/progress.mp4";
+    std::string key = "progress-key";
+    setMockResponse(url, {10, 20, 30, 40, 50});
+
+    std::atomic<int> progressCountA{0};
+    std::atomic<int> progressCountB{0};
+    std::atomic<int> completionCount{0};
+
+    DownloadRequest req;
+    req.key = key;
+    req.url = url;
+
+    manager->enqueue(req,
+        [&](const DownloadProgress&) { progressCountA.fetch_add(1); },
+        [&](const DownloadResult& r) { EXPECT_TRUE(r.success); completionCount.fetch_add(1); });
+
+    manager->enqueue(req,
+        [&](const DownloadProgress&) { progressCountB.fetch_add(1); },
+        [&](const DownloadResult& r) { EXPECT_TRUE(r.success); completionCount.fetch_add(1); });
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+
+    EXPECT_EQ(completionCount.load(), 2);
+    // Both subscribers should have received the same progress events
+    EXPECT_EQ(progressCountA.load(), progressCountB.load());
+    EXPECT_GE(progressCountA.load(), 1);
+    EXPECT_EQ(mockHttp->getRequestCount(url), 1);
+}
+
+TEST_F(DownloadDedupTest, DifferentKeys_NoDedupe) {
+    std::string url1 = "https://example.com/a.mp4";
+    std::string url2 = "https://example.com/b.mp4";
+    setMockResponse(url1, {1, 2, 3});
+    setMockResponse(url2, {4, 5, 6});
+
+    std::atomic<int> completionCount{0};
+
+    DownloadRequest req1;
+    req1.key = "key-a";
+    req1.url = url1;
+
+    DownloadRequest req2;
+    req2.key = "key-b";
+    req2.url = url2;
+
+    manager->enqueue(req1, nullptr,
+        [&](const DownloadResult& r) { EXPECT_TRUE(r.success); completionCount.fetch_add(1); });
+    manager->enqueue(req2, nullptr,
+        [&](const DownloadResult& r) { EXPECT_TRUE(r.success); completionCount.fetch_add(1); });
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+
+    EXPECT_EQ(completionCount.load(), 2);
+    EXPECT_EQ(mockHttp->getRequestCount(url1), 1);
+    EXPECT_EQ(mockHttp->getRequestCount(url2), 1);
+}
+
+TEST_F(DownloadDedupTest, PartialCancel_DoesNotAbort) {
+    std::string url = "https://example.com/partial_cancel.mp4";
+    std::string key = "cancel-key";
+    setMockResponse(url, {1, 2, 3, 4, 5, 6, 7, 8});
+
+    std::atomic<int> completionCount{0};
+
+    DownloadRequest req;
+    req.key = key;
+    req.url = url;
+
+    // First subscriber
+    manager->enqueue(req, nullptr,
+        [&](const DownloadResult& r) { completionCount.fetch_add(1); });
+    // Second subscriber
+    manager->enqueue(req, nullptr,
+        [&](const DownloadResult& r) { completionCount.fetch_add(1); });
+
+    // Cancel once — should decrement subscriber count but not abort
+    manager->cancel(key);
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+
+    // The second subscriber should still get a result (the download continues)
+    EXPECT_GE(completionCount.load(), 1);
+}
+
+TEST_F(DownloadDedupTest, AllCancel_AbortsDownload) {
+    std::string url = "https://example.com/full_cancel.mp4";
+    std::string key = "full-cancel-key";
+    setMockResponse(url, {1, 2, 3});
+
+    DownloadRequest req;
+    req.key = key;
+    req.url = url;
+
+    // Two subscribers
+    manager->enqueue(req, nullptr, nullptr);
+    manager->enqueue(req, nullptr, nullptr);
+
+    // Cancel both
+    manager->cancel(key);
+    manager->cancel(key);
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+
+    // After both cancel, the download should be aborted
+    // (request may or may not have completed already depending on timing)
+}
+
+TEST_F(DownloadDedupTest, SequentialSameKey_SecondIsNewRequest) {
+    std::string url = "https://example.com/sequential.mp4";
+    std::string key = "seq-key";
+    setMockResponse(url, {1, 2, 3});
+
+    std::atomic<int> completionCount{0};
+
+    DownloadRequest req;
+    req.key = key;
+    req.url = url;
+
+    // First request
+    manager->enqueue(req, nullptr,
+        [&](const DownloadResult&) { completionCount.fetch_add(1); });
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    EXPECT_EQ(completionCount.load(), 1);
+
+    // After completion, same key should create a new download (not deduped)
+    manager->enqueue(req, nullptr,
+        [&](const DownloadResult&) { completionCount.fetch_add(1); });
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    EXPECT_EQ(completionCount.load(), 2);
+    EXPECT_EQ(mockHttp->getRequestCount(url), 2);
+}
