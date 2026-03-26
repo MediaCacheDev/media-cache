@@ -11,13 +11,12 @@ class CachedVideoPlayer extends StatelessWidget {
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
-        final textureId = controller.textureId;
-        if (textureId == null) {
+        if (!controller.value.isInitialized || controller.playerId == null) {
           return const SizedBox.shrink();
         }
         return AspectRatio(
           aspectRatio: controller.value.aspectRatio,
-          child: Texture(textureId: textureId),
+          child: controller.buildView(),
         );
       },
     );

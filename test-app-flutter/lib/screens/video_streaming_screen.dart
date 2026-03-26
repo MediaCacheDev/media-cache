@@ -110,10 +110,10 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
   String _describeState(CachedVideoPlayerValue value) {
     if (value.isBuffering) return 'Buffering...';
     if (value.isPlaying) return 'Playing';
-    if (value.state == VideoPlayerState.ended) return 'Ended';
-    if (value.state == VideoPlayerState.ready ||
-        value.state == VideoPlayerState.paused) return 'Paused';
-    if (value.state == VideoPlayerState.error) return 'Error: ${value.errorMessage}';
+    if (value.state == CachedVideoPlayerState.ended) return 'Ended';
+    if (value.state == CachedVideoPlayerState.ready ||
+        value.state == CachedVideoPlayerState.paused) return 'Paused';
+    if (value.state == CachedVideoPlayerState.error) return 'Error: ${value.errorMessage}';
     return 'Idle';
   }
 

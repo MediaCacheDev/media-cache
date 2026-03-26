@@ -20,20 +20,52 @@ class CacheDataSourceFactory(
     @Volatile var activeDataSource: CacheDataSource? = null
         private set
 
+    // Persistent background session for FULL mode — survives seek close/open cycles
+    @Volatile internal var bgSessionPtr: Long = 0L
+        private set
+    @Volatile internal var bgKey: String = ""
+        private set
+    @Volatile internal var bgTotalSize: Long = 0L
+        private set
+
     override fun createDataSource(): DataSource {
-        val ds = CacheDataSource(nativeCachePtr, prefetchStrategy)
+        val ds = CacheDataSource(nativeCachePtr, prefetchStrategy, this)
         activeDataSource = ds
         return ds
+    }
+
+    fun ensureBackgroundSession(key: String, url: String, totalSize: Long) {
+        if (bgSessionPtr != 0L && bgKey == key) return
+        destroyBackgroundSession()
+        bgKey = key
+        bgTotalSize = totalSize
+        bgSessionPtr = NativeBridge.createSession(nativeCachePtr, key, url, 1)
+        val rangeEnd = if (totalSize > 0) totalSize else -1L
+        NativeBridge.sessionRequestRange(bgSessionPtr, 0, rangeEnd)
+        Log.d(TAG, "background FULL session started for $key [0, $rangeEnd)")
+    }
+
+    fun destroyBackgroundSession() {
+        if (bgSessionPtr != 0L) {
+            NativeBridge.sessionPlayerIdle(bgSessionPtr)
+            NativeBridge.destroySession(bgSessionPtr)
+            bgSessionPtr = 0L
+            bgKey = ""
+            bgTotalSize = 0L
+            Log.d(TAG, "background session destroyed")
+        }
     }
 }
 
 @UnstableApi
 class CacheDataSource(
     private val nativeCachePtr: Long,
-    private val prefetchStrategy: VideoPrefetchStrategy = VideoPrefetchStrategy.FULL
+    private val prefetchStrategy: VideoPrefetchStrategy = VideoPrefetchStrategy.FULL,
+    private val factory: CacheDataSourceFactory? = null
 ) : BaseDataSource(/* isNetwork= */ true) {
 
     private var currentKey = ""
+    private var currentUrl = ""
     private var currentOffset = 0L
     private var remainingBytes = C.LENGTH_UNSET.toLong()
     private var opened = false
@@ -44,6 +76,9 @@ class CacheDataSource(
     private var requestedUpTo = 0L
     private var effectiveWindowBytes = DEFAULT_WINDOW_BYTES
 
+    // Seek session for FULL mode: downloads from seek position when ahead of background progress
+    private var seekSessionPtr = 0L
+
     /** Set by ProgressiveBufferController to pause window extension. */
     @Volatile var downloadsPaused = false
 
@@ -52,10 +87,6 @@ class CacheDataSource(
     val activeKey: String get() = currentKey
     val currentTotalSize: Long get() = totalSize
 
-    /**
-     * Update the window size based on video duration and file size.
-     * Called by ProgressiveBufferController once duration and total size are known.
-     */
     fun updateWindowFromDuration(durationMs: Long, fileTotalSize: Long) {
         if (durationMs <= 0 || fileTotalSize <= 0) return
         val bytesPerMs = fileTotalSize.toDouble() / durationMs
@@ -66,10 +97,6 @@ class CacheDataSource(
               "${fileTotalSize / 1024 / 1024}MB total)")
     }
 
-    /**
-     * Update the window size from container-reported bitrate (bits/sec → bytes/ms).
-     * Used as fallback when the server doesn't report Content-Length / Content-Range.
-     */
     fun updateWindowFromBitrate(bytesPerMs: Double) {
         if (bytesPerMs <= 0) return
         val computed = (bytesPerMs * WINDOW_DURATION_MS).toLong()
@@ -80,6 +107,7 @@ class CacheDataSource(
 
     override fun open(dataSpec: DataSpec): Long {
         currentKey = dataSpec.uri.toString()
+        currentUrl = dataSpec.uri.toString()
         currentOffset = dataSpec.position
         readCount = 0
 
@@ -87,7 +115,6 @@ class CacheDataSource(
             VideoPrefetchStrategy.FULL -> 1
             VideoPrefetchStrategy.PROGRESSIVE -> 0
         }
-        sessionPtr = NativeBridge.createSession(nativeCachePtr, currentKey, currentKey, strategyInt)
 
         totalSize = NativeBridge.getTotalSize(nativeCachePtr, currentKey)
 
@@ -101,12 +128,32 @@ class CacheDataSource(
 
         when (prefetchStrategy) {
             VideoPrefetchStrategy.FULL -> {
-                val rangeEnd = if (totalSize > 0) totalSize else -1L
-                Log.d(TAG, "open FULL pos=$currentOffset totalSize=$totalSize sessionRange=[0, $rangeEnd)")
-                NativeBridge.sessionRequestRange(sessionPtr, 0, rangeEnd)
+                // Use factory-level persistent background session for the full download
+                factory?.ensureBackgroundSession(currentKey, currentUrl, totalSize)
+
+                // Create a lightweight read session
+                sessionPtr = NativeBridge.createSession(nativeCachePtr, currentKey, currentUrl, strategyInt)
+
+                // If seeking ahead of what's cached, start a second download from seek position
+                if (currentOffset > 0 && totalSize > 0) {
+                    val seekAlreadyCached = NativeBridge.hasRange(
+                        nativeCachePtr, currentKey, currentOffset,
+                        min(currentOffset + SEEK_LOOKAHEAD_BYTES, totalSize)
+                    )
+                    if (!seekAlreadyCached) {
+                        seekSessionPtr = NativeBridge.createSession(nativeCachePtr, currentKey, currentUrl, strategyInt)
+                        val seekEnd = totalSize
+                        NativeBridge.sessionRequestRange(seekSessionPtr, currentOffset, seekEnd)
+                        Log.d(TAG, "open FULL seek-ahead session [$currentOffset, $seekEnd) " +
+                              "while background continues from 0")
+                    }
+                }
+
                 requestedUpTo = if (totalSize > 0) totalSize else Long.MAX_VALUE
+                Log.d(TAG, "open FULL pos=$currentOffset totalSize=$totalSize")
             }
             VideoPrefetchStrategy.PROGRESSIVE -> {
+                sessionPtr = NativeBridge.createSession(nativeCachePtr, currentKey, currentUrl, strategyInt)
                 val windowEnd = if (totalSize > 0) {
                     min(currentOffset + effectiveWindowBytes, totalSize)
                 } else {
@@ -188,6 +235,12 @@ class CacheDataSource(
                     remainingBytes = totalSize - currentOffset
                 }
                 Log.d(TAG, "totalSize resolved: ${totalSize / 1024 / 1024}MB (offset=$currentOffset remaining=$remainingBytes)")
+                // Now that we know the total size, update the background session range
+                factory?.let { f ->
+                    if (prefetchStrategy == VideoPrefetchStrategy.FULL && f.bgTotalSize <= 0) {
+                        f.ensureBackgroundSession(currentKey, currentUrl, totalSize)
+                    }
+                }
             }
         }
     }
@@ -219,12 +272,23 @@ class CacheDataSource(
             opened = false
             transferEnded()
         }
+
+        // Clean up seek session (temporary per-seek download)
+        if (seekSessionPtr != 0L) {
+            NativeBridge.sessionPlayerIdle(seekSessionPtr)
+            NativeBridge.destroySession(seekSessionPtr)
+            seekSessionPtr = 0L
+        }
+
+        // Clean up read session but NOT the background full-download session
         if (sessionPtr != 0L) {
             NativeBridge.sessionPlayerIdle(sessionPtr)
             NativeBridge.destroySession(sessionPtr)
             sessionPtr = 0L
         }
+
         currentKey = ""
+        currentUrl = ""
         currentOffset = 0L
         remainingBytes = C.LENGTH_UNSET.toLong()
         readCount = 0
@@ -233,11 +297,11 @@ class CacheDataSource(
     }
 
     companion object {
-        /** Target prefetch window in milliseconds (30 seconds). */
         const val WINDOW_DURATION_MS = 30_000L
-        const val DEFAULT_WINDOW_BYTES = 5L * 1024 * 1024  // 5 MB fallback
-        const val MIN_WINDOW_BYTES = 2L * 1024 * 1024      // 2 MB floor
-        const val MAX_WINDOW_BYTES = 50L * 1024 * 1024     // 50 MB ceiling
-        private const val MIN_LOOKAHEAD_BYTES = 512L * 1024 // 512 KB
+        const val DEFAULT_WINDOW_BYTES = 5L * 1024 * 1024
+        const val MIN_WINDOW_BYTES = 2L * 1024 * 1024
+        const val MAX_WINDOW_BYTES = 50L * 1024 * 1024
+        private const val MIN_LOOKAHEAD_BYTES = 512L * 1024
+        private const val SEEK_LOOKAHEAD_BYTES = 256L * 1024
     }
 }
