@@ -64,9 +64,13 @@ test-app-flutter/test/
 media-cache-react-native/android/build/
 media-cache-react-native/ios/build/
 media-cache-react-native/ios/Pods/
+test-app-rn/android/.gradle/
+test-app-rn/android/app/build/
 test-app-rn/android/build/
+test-app-rn/android/local.properties
 test-app-rn/ios/build/
 test-app-rn/ios/Pods/
+test-app-rn/ios/MediaCacheDemo.xcworkspace/
 
 # Desktop
 desktop_example/build/
