@@ -215,6 +215,14 @@ void mc_session_player_idle(mc_session_t session) {
     castSession(session)->session->playerIdle();
 }
 
+// --- Total Size ---
+
+int64_t mc_get_total_size(mc_cache_t cache, const char* key) {
+    auto entry = cast(cache)->getMetadata(key);
+    if (!entry.has_value()) return -1;
+    return entry->totalSize;
+}
+
 // --- Buffered Ranges ---
 
 int mc_get_buffered_ranges(mc_cache_t cache, const char* key,

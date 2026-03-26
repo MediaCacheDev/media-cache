@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ffi';
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 
@@ -38,7 +39,19 @@ class MediaCache {
       configPtr.ref.connectivity = nullptr;
     }
 
-    _native = _bindings.create(configPtr);
+    // Use platform-specific creators that bundle a native HTTP implementation:
+    //   Android → OkHttp via JNI (registered by FlutterMediaCachePlugin)
+    //   iOS     → NSURLSession (compiled into the plugin via podspec)
+    //   Other   → no HTTP (downloads will fail gracefully)
+    if (Platform.isAndroid && _bindings.createWithOkhttp != null) {
+      _native = _bindings.createWithOkhttp!(configPtr);
+    } else if ((Platform.isIOS || Platform.isMacOS) &&
+        _bindings.createWithUrlsession != null) {
+      _native = _bindings.createWithUrlsession!(configPtr);
+    } else {
+      _native = _bindings.create(configPtr);
+    }
+
     calloc.free(pathPtr);
     calloc.free(configPtr);
 
@@ -366,6 +379,14 @@ class MediaCache {
     final result = Uint8List(bytesRead);
     result.setAll(0, buffer.asTypedList(bytesRead));
     calloc.free(buffer);
+    return result;
+  }
+
+  int getTotalSize(String key) {
+    _checkDisposed();
+    final keyPtr = key.toNativeUtf8();
+    final result = _bindings.getTotalSize(_native, keyPtr);
+    calloc.free(keyPtr);
     return result;
   }
 

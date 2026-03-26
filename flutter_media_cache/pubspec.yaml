@@ -19,6 +19,8 @@ flutter:
     platforms:
       android:
         ffiPlugin: true
+        package: com.mediacache.flutter_media_cache
+        pluginClass: FlutterMediaCachePlugin
       ios:
         ffiPlugin: true
       macos:

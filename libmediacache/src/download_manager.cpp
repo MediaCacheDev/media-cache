@@ -191,6 +191,13 @@ void DownloadManager::executeDownload(QueueEntry entry) {
 }
 
 DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
+    if (!http_) {
+        DownloadResult result;
+        result.key = entry.request.key;
+        result.errorMessage = "No HTTP implementation configured";
+        return result;
+    }
+
     HttpRequest httpReq;
     httpReq.url = entry.request.url;
     httpReq.method = "GET";

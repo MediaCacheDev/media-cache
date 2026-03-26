@@ -34,10 +34,24 @@ flutter_media_cache/.dart_tool/
 flutter_media_cache/build/
 flutter_media_cache/.flutter-plugins
 flutter_media_cache/.flutter-plugins-dependencies
+flutter_media_cache/android/.cxx/
+flutter_media_cache/android/.gradle/
+flutter_media_cache/android/build/
 test-app-flutter/.dart_tool/
 test-app-flutter/build/
 test-app-flutter/.flutter-plugins
 test-app-flutter/.flutter-plugins-dependencies
+test-app-flutter/ios/Pods/
+test-app-flutter/ios/Podfile.lock
+test-app-flutter/ios/.symlinks/
+test-app-flutter/android/.gradle/
+test-app-flutter/android/local.properties
+test-app-flutter/pubspec.lock
+test-app-flutter/linux/
+test-app-flutter/macos/
+test-app-flutter/windows/
+test-app-flutter/web/
+test-app-flutter/test/
 
 # React Native
 media-cache-react-native/android/build/

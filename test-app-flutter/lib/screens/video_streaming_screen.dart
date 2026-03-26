@@ -29,7 +29,7 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
   @override
   void initState() {
     super.initState();
-    _pollTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+    _pollTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
       if (!mounted) return;
       _refreshCacheState();
     });
@@ -47,10 +47,18 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
       final stats = widget.cache.stats();
       final ranges = widget.cache.bufferedRanges(DemoConfig.videoUrl);
       final bytes = ranges.fold<int>(0, (sum, r) => sum + r.length);
+
+      int resolvedTotal = _totalFileSize;
+      try {
+        final ts = widget.cache.getTotalSize(DemoConfig.videoUrl);
+        if (ts > 0) resolvedTotal = ts;
+      } catch (_) {}
+
       setState(() {
         _stats = stats;
         _cachedRanges = ranges;
         _cachedBytes = bytes;
+        if (resolvedTotal > 0) _totalFileSize = resolvedTotal;
       });
     } catch (_) {}
 
@@ -79,17 +87,11 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
     if (_prefetchStrategy == VideoPrefetchStrategy.full) {
       session.requestRange(0, -1);
     } else {
-      session.requestRange(0, 2 * 1024 * 1024);
+      session.requestRange(0, 5 * 1024 * 1024);
     }
 
-    // Wait briefly for initial data to arrive, then start playback from cache
     await Future.delayed(const Duration(milliseconds: 500));
 
-    // The cache writes to disk; use readBlocking to serve data.
-    // For Flutter, we download enough to start playback then point the player
-    // at the network URL while the cache absorbs data in parallel.
-    // On a real production app this would use a local HTTP proxy; for the demo
-    // we stream from the network and cache in parallel.
     final controller =
         VideoPlayerController.networkUrl(Uri.parse(DemoConfig.videoUrl));
     await controller.initialize();
@@ -103,12 +105,9 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
         _playerState = _describeState(value);
       });
 
-      if (_prefetchStrategy == VideoPrefetchStrategy.progressive && _session != null) {
-        final posBytes = _estimateByteOffset(value.position, value.duration);
-        if (posBytes > 0) {
-          final windowEnd = posBytes + 5 * 1024 * 1024;
-          _session!.requestRange(posBytes, windowEnd);
-        }
+      if (_prefetchStrategy == VideoPrefetchStrategy.progressive &&
+          _session != null) {
+        _requestProgressiveRange(value.position, value.duration);
       }
     });
 
@@ -121,10 +120,24 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
     });
   }
 
+  void _requestProgressiveRange(Duration position, Duration duration) {
+    if (duration.inMilliseconds <= 0) return;
+    final posBytes = _estimateByteOffset(position, duration);
+    final windowEnd = posBytes + 5 * 1024 * 1024;
+    _session!.requestRange(posBytes, windowEnd);
+  }
+
   int _estimateByteOffset(Duration position, Duration duration) {
-    if (duration.inMilliseconds <= 0 || _totalFileSize <= 0) return 0;
-    return (position.inMilliseconds / duration.inMilliseconds * _totalFileSize)
-        .round();
+    if (duration.inMilliseconds <= 0) return 0;
+
+    final total = _totalFileSize > 0
+        ? _totalFileSize
+        : (_cachedRanges.isNotEmpty
+            ? _cachedRanges.map((r) => r.end).reduce((a, b) => a > b ? a : b)
+            : 0);
+    if (total <= 0) return 0;
+
+    return (position.inMilliseconds / duration.inMilliseconds * total).round();
   }
 
   String _describeState(VideoPlayerValue value) {
@@ -166,9 +179,11 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
     final tt = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
 
-    final displayTotal = _cachedRanges.isNotEmpty
-        ? _cachedRanges.map((r) => r.end).reduce((a, b) => a > b ? a : b)
-        : 0;
+    final displayTotal = _totalFileSize > 0
+        ? _totalFileSize
+        : (_cachedRanges.isNotEmpty
+            ? _cachedRanges.map((r) => r.end).reduce((a, b) => a > b ? a : b)
+            : 0);
 
     return Scaffold(
       appBar: AppBar(
@@ -200,20 +215,19 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
             ),
             const SizedBox(height: 12),
 
-            // Strategy selector
             Row(
               children: [
                 FilterChip(
                   selected:
                       _prefetchStrategy == VideoPrefetchStrategy.progressive,
-                  onSelect: (_) =>
+                  onSelected: (_) =>
                       _changeStrategy(VideoPrefetchStrategy.progressive),
                   label: const Text('Progressive'),
                 ),
                 const SizedBox(width: 8),
                 FilterChip(
                   selected: _prefetchStrategy == VideoPrefetchStrategy.full,
-                  onSelect: (_) =>
+                  onSelected: (_) =>
                       _changeStrategy(VideoPrefetchStrategy.full),
                   label: const Text('Full'),
                 ),
@@ -229,7 +243,6 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
 
             const SizedBox(height: 12),
 
-            // Player area
             if (_initialized && _controller != null)
               AspectRatio(
                 aspectRatio: _controller!.value.aspectRatio,
@@ -283,7 +296,6 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
 
             const SizedBox(height: 12),
 
-            // Sparse buffer bar
             Text('Cache Buffer', style: tt.labelMedium),
             const SizedBox(height: 4),
             _SparseBufferBar(
@@ -313,7 +325,6 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
 
             const SizedBox(height: 12),
 
-            // Playback info card
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(12),
@@ -324,7 +335,8 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
                     const SizedBox(height: 4),
                     _InfoRow(
                       label: 'Position',
-                      value: '${_formatDuration(_position)} / ${_formatDuration(_duration)}',
+                      value:
+                          '${_formatDuration(_position)} / ${_formatDuration(_duration)}',
                     ),
                     _InfoRow(
                       label: 'Buffered',
@@ -340,7 +352,6 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
 
             const SizedBox(height: 8),
 
-            // Cache stats card
             if (_stats != null)
               Card(
                 child: Padding(
@@ -366,6 +377,19 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
                         label: 'Queued DL',
                         value: '${_stats!.queuedDownloads}',
                       ),
+                      if (_cachedBytes > 0 || _totalFileSize > 0) ...[
+                        const SizedBox(height: 4),
+                        _InfoRow(
+                          label: 'Video Cached',
+                          value: _formatBytes(_cachedBytes),
+                        ),
+                        _InfoRow(
+                          label: 'Video Total',
+                          value: _totalFileSize > 0
+                              ? _formatBytes(_totalFileSize)
+                              : 'Unknown',
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -373,7 +397,6 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
 
             const SizedBox(height: 8),
 
-            // Cached ranges card
             if (_cachedRanges.isNotEmpty)
               Card(
                 child: Padding(
@@ -386,7 +409,12 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
                         style: tt.titleSmall,
                       ),
                       const SizedBox(height: 4),
-                      ..._cachedRanges.take(10).asMap().entries.map((e) {
+                      ..._cachedRanges
+                          .take(10)
+                          .toList()
+                          .asMap()
+                          .entries
+                          .map((e) {
                         final i = e.key;
                         final r = e.value;
                         return Text(
@@ -410,7 +438,6 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
 
             const SizedBox(height: 12),
 
-            // Controls
             Row(
               children: [
                 Expanded(
@@ -471,6 +498,25 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: () {
+                _tearDown();
+                widget.cache.clear();
+                setState(() {
+                  _cachedRanges = [];
+                  _cachedBytes = 0;
+                  _totalFileSize = 0;
+                });
+              },
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+              ),
+              child: const SizedBox(
+                width: double.infinity,
+                child: Center(child: Text('Clear Cache')),
+              ),
             ),
 
             const SizedBox(height: 80),

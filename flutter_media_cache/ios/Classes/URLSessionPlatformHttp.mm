@@ -1,0 +1,227 @@
+#import <Foundation/Foundation.h>
+#include <mediacache/media_cache.h>
+#include <mediacache/platform_http.h>
+#include <mediacache/strategy_engine.h>
+#include <mediacache/mediacache.h>
+#include <algorithm>
+#include <functional>
+
+// Delegate that forwards each received NSData chunk to a C++ callback,
+// keeping zero bytes buffered in memory beyond the current chunk.
+@interface MCStreamingDelegate : NSObject <NSURLSessionDataDelegate>
+@property (nonatomic, assign) int statusCode;
+@property (nonatomic, strong) NSDictionary* responseHeaders;
+@property (nonatomic, strong) NSError* completionError;
+@property (nonatomic, strong) dispatch_semaphore_t completionSemaphore;
+@property (nonatomic, copy) void (^chunkHandler)(const uint8_t*, size_t);
+@property (nonatomic, copy) void (^headersHandler)(int statusCode, NSDictionary* headers);
+@end
+
+@implementation MCStreamingDelegate
+
+- (void)URLSession:(NSURLSession *)session
+          dataTask:(NSURLSessionDataTask *)dataTask
+didReceiveResponse:(NSURLResponse *)response
+ completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler
+{
+    if (auto* httpResp = (NSHTTPURLResponse*)response) {
+        self.statusCode = (int)httpResp.statusCode;
+        self.responseHeaders = httpResp.allHeaderFields;
+        if (self.headersHandler && (self.statusCode == 200 || self.statusCode == 206)) {
+            self.headersHandler(self.statusCode, self.responseHeaders);
+        }
+    }
+    completionHandler(NSURLSessionResponseAllow);
+}
+
+- (void)URLSession:(NSURLSession *)session
+          dataTask:(NSURLSessionDataTask *)dataTask
+    didReceiveData:(NSData *)data
+{
+    if (self.chunkHandler && data.length > 0) {
+        self.chunkHandler(static_cast<const uint8_t*>(data.bytes), data.length);
+    }
+}
+
+- (void)URLSession:(NSURLSession *)session
+              task:(NSURLSessionTask *)task
+didCompleteWithError:(NSError *)error
+{
+    self.completionError = error;
+    dispatch_semaphore_signal(self.completionSemaphore);
+}
+
+@end
+
+namespace {
+
+class URLSessionPlatformHttp : public mediacache::PlatformHttp {
+    NSURLSession* session_;
+
+public:
+    URLSessionPlatformHttp() {
+        NSURLSessionConfiguration* config = [NSURLSessionConfiguration defaultSessionConfiguration];
+        config.timeoutIntervalForRequest = 30;
+        config.timeoutIntervalForResource = 300;
+        session_ = [NSURLSession sessionWithConfiguration:config];
+    }
+
+    ~URLSessionPlatformHttp() override {
+        [session_ invalidateAndCancel];
+    }
+
+    mediacache::HttpResponse execute(const mediacache::HttpRequest& request) override {
+        @autoreleasepool {
+            __block mediacache::HttpResponse response;
+            dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+
+            NSURL* nsUrl = [NSURL URLWithString:@(request.url.c_str())];
+            if (!nsUrl) {
+                response.error = "Invalid URL: " + request.url;
+                return response;
+            }
+
+            NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:nsUrl];
+            req.HTTPMethod = @(request.method.c_str());
+            for (const auto& [key, value] : request.headers) {
+                [req setValue:@(value.c_str()) forHTTPHeaderField:@(key.c_str())];
+            }
+
+            NSURLSessionDataTask* task = [session_ dataTaskWithRequest:req
+                completionHandler:^(NSData* data, NSURLResponse* urlResponse, NSError* error) {
+                    if (error) {
+                        response.error = error.localizedDescription.UTF8String ?: "Unknown error";
+                        response.statusCode = static_cast<int>(error.code);
+                    } else if (auto* httpResp = static_cast<NSHTTPURLResponse*>(urlResponse)) {
+                        response.statusCode = static_cast<int>(httpResp.statusCode);
+                        if (data.length > 0) {
+                            const auto* bytes = static_cast<const uint8_t*>(data.bytes);
+                            response.body.assign(bytes, bytes + data.length);
+                        }
+                        for (NSString* hdrKey in httpResp.allHeaderFields) {
+                            NSString* val = [httpResp.allHeaderFields[hdrKey] description];
+                            response.headers[hdrKey.UTF8String] = val.UTF8String;
+                        }
+                    }
+                    dispatch_semaphore_signal(sem);
+                }];
+            [task resume];
+            dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+
+            return response;
+        }
+    }
+
+    void executeStreaming(
+        const mediacache::HttpRequest& request,
+        std::function<void(const uint8_t*, size_t)> onChunk,
+        std::function<void(const mediacache::HttpResponse&)> onComplete,
+        mediacache::HeadersCallback onHeaders = nullptr) override
+    {
+        @autoreleasepool {
+            NSURL* nsUrl = [NSURL URLWithString:@(request.url.c_str())];
+            if (!nsUrl) {
+                mediacache::HttpResponse response;
+                response.error = "Invalid URL: " + request.url;
+                if (onComplete) onComplete(response);
+                return;
+            }
+
+            NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:nsUrl];
+            req.HTTPMethod = @(request.method.c_str());
+            for (const auto& [key, value] : request.headers) {
+                [req setValue:@(value.c_str()) forHTTPHeaderField:@(key.c_str())];
+            }
+
+            MCStreamingDelegate* delegate = [[MCStreamingDelegate alloc] init];
+            delegate.completionSemaphore = dispatch_semaphore_create(0);
+            delegate.chunkHandler = ^(const uint8_t* data, size_t length) {
+                if (onChunk) onChunk(data, length);
+            };
+            if (onHeaders) {
+                delegate.headersHandler = ^(int statusCode, NSDictionary* headers) {
+                    std::unordered_map<std::string, std::string> cppHeaders;
+                    for (NSString* hdrKey in headers) {
+                        NSString* val = [headers[hdrKey] description];
+                        std::string lowKey = hdrKey.UTF8String;
+                        std::transform(lowKey.begin(), lowKey.end(), lowKey.begin(),
+                            [](unsigned char c) { return std::tolower(c); });
+                        cppHeaders[lowKey] = val.UTF8String;
+                    }
+                    onHeaders(statusCode, cppHeaders);
+                };
+            }
+
+            NSURLSessionConfiguration* streamConfig = [NSURLSessionConfiguration defaultSessionConfiguration];
+            streamConfig.timeoutIntervalForRequest = 30;
+            streamConfig.timeoutIntervalForResource = 600;
+            NSOperationQueue* delegateQueue = [[NSOperationQueue alloc] init];
+            delegateQueue.maxConcurrentOperationCount = 1;
+            NSURLSession* streamSession = [NSURLSession sessionWithConfiguration:streamConfig
+                                                                        delegate:delegate
+                                                                   delegateQueue:delegateQueue];
+
+            NSURLSessionDataTask* task = [streamSession dataTaskWithRequest:req];
+            [task resume];
+            dispatch_semaphore_wait(delegate.completionSemaphore, DISPATCH_TIME_FOREVER);
+
+            mediacache::HttpResponse finalResponse;
+            finalResponse.statusCode = delegate.statusCode;
+
+            if (delegate.completionError) {
+                finalResponse.error = delegate.completionError.localizedDescription.UTF8String ?: "Unknown error";
+            }
+
+            if (delegate.responseHeaders) {
+                for (NSString* hdrKey in delegate.responseHeaders) {
+                    NSString* val = [delegate.responseHeaders[hdrKey] description];
+                    finalResponse.headers[hdrKey.UTF8String] = val.UTF8String;
+                }
+            }
+
+            [streamSession finishTasksAndInvalidate];
+
+            if (onComplete) onComplete(finalResponse);
+        }
+    }
+
+    void cancel(const std::string& url) override {
+        NSString* nsUrl = @(url.c_str());
+        [session_ getTasksWithCompletionHandler:
+            ^(NSArray<NSURLSessionDataTask*>* dataTasks,
+              NSArray<NSURLSessionUploadTask*>*,
+              NSArray<NSURLSessionDownloadTask*>*) {
+                for (NSURLSessionTask* task in dataTasks) {
+                    if ([task.originalRequest.URL.absoluteString isEqualToString:nsUrl]) {
+                        [task cancel];
+                    }
+                }
+            }];
+    }
+};
+
+} // anonymous namespace
+
+static mediacache::CacheStrategy intToStrategy(int s) {
+    switch (s) {
+        case 1:  return mediacache::CacheStrategy::NetworkFirst;
+        case 2:  return mediacache::CacheStrategy::StaleWhileRevalidate;
+        case 3:  return mediacache::CacheStrategy::CacheOnly;
+        case 4:  return mediacache::CacheStrategy::NetworkOnly;
+        default: return mediacache::CacheStrategy::CacheFirst;
+    }
+}
+
+extern "C"
+mc_cache_t mc_create_with_urlsession(const mc_config_t* c) {
+    mediacache::MediaCacheConfig cfg;
+    if (c->base_path) cfg.basePath = c->base_path;
+    if (c->max_size_bytes > 0) cfg.maxCacheSize = c->max_size_bytes;
+    cfg.defaultStrategy = intToStrategy(c->default_strategy);
+    cfg.defaultTTL = c->default_ttl;
+    if (c->max_concurrent_downloads > 0) cfg.maxConcurrentDownloads = c->max_concurrent_downloads;
+    if (c->cleanup_interval_ms > 0) cfg.cleanupIntervalMs = c->cleanup_interval_ms;
+    cfg.debug = c->debug != 0;
+    cfg.http = std::make_shared<URLSessionPlatformHttp>();
+    return static_cast<mc_cache_t>(new mediacache::MediaCache(cfg));
+}

@@ -256,7 +256,7 @@ session.destroy();
 cache.dispose();
 ```
 
-The Flutter plugin uses **dart:ffi** to call directly into `libmediacache` (no platform channels). The C++ library is compiled via CMake for each platform at build time.
+The Flutter plugin uses **dart:ffi** to call directly into `libmediacache` (no platform channels). On Android, the C++ library is compiled via CMake and OkHttp is registered as the HTTP backend via JNI at plugin startup. On iOS, `URLSessionPlatformHttp` is compiled into the plugin via CocoaPods. The Dart `MediaCache` constructor automatically selects the correct platform-specific creator (`mc_create_with_okhttp` on Android, `mc_create_with_urlsession` on iOS).
 
 ---
 
@@ -509,9 +509,11 @@ The core defines a `PlatformHttp` abstract class. Each platform provides an impl
 |----------|---------------|------|
 | iOS/macOS | `URLSessionPlatformHttp` (Obj-C++) | `MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.mm` |
 | Android | `OkHttpPlatformHttp` (C++ via JNI) | `mediacache-android/src/main/cpp/platform_http_okhttp.cpp` |
+| Flutter iOS | `URLSessionPlatformHttp` (Obj-C++) | `flutter_media_cache/ios/Classes/URLSessionPlatformHttp.mm` |
+| Flutter Android | `OkHttpPlatformHttp` (C++ via JNI) | `flutter_media_cache/src/android/platform_http_okhttp.cpp` |
 | Desktop | Custom (user-provided) | — |
 
-Both native implementations use streaming delegates (`NSURLSessionDataDelegate` / OkHttp streaming body) to forward chunks directly to the C++ `onChunk` callback without buffering the full response in memory.
+All native implementations use streaming delegates (`NSURLSessionDataDelegate` / OkHttp streaming body) to forward chunks directly to the C++ `onChunk` callback without buffering the full response in memory. The Flutter plugin registers its HTTP backend at plugin initialization — `FlutterMediaCachePlugin.onAttachedToEngine` (Android) creates an `OkHttpExecutor` and passes it to the native layer via JNI, while the iOS podspec compiles `URLSessionPlatformHttp.mm` directly into the plugin framework.
 
 ---
 
@@ -865,7 +867,8 @@ The C API (`mediacache.h`) is the universal interface used by all platform bindi
 
 ```c
 mc_cache_t mc_create(const mc_config_t* config);
-mc_cache_t mc_create_with_urlsession(const mc_config_t* config);  // iOS only
+mc_cache_t mc_create_with_urlsession(const mc_config_t* config);  // iOS: bundles NSURLSession HTTP
+mc_cache_t mc_create_with_okhttp(const mc_config_t* config);      // Android: bundles OkHttp HTTP
 void mc_destroy(mc_cache_t cache);
 void* mc_create_urlsession_http(void); // iOS: returns PlatformHttp* for JSI
 ```
@@ -887,9 +890,12 @@ void mc_request_range(mc_session_t session, int64_t start, int64_t end);
 void mc_session_player_idle(mc_session_t session);
 int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t end,
                      uint8_t* buffer, size_t buffer_size);
+int64_t mc_get_total_size(mc_cache_t cache, const char* key);
 int mc_get_buffered_ranges(mc_cache_t cache, const char* key,
                            int64_t* out_ranges, int max_ranges);
 ```
+
+`mc_get_total_size` returns the total file size for a cache entry (resolved from the HTTP `Content-Length` header on first download), or `-1` if unknown.
 
 ### Downloads
 
@@ -992,7 +998,20 @@ media-cache/
 │               ├── CachedVideoView.kt         ExoPlayer + CacheDataSource
 │               └── CachedVideoViewManager.kt  RN ViewManager
 │
-├── flutter_media_cache/        Flutter plugin
+├── flutter_media_cache/        Flutter FFI plugin
+│   ├── lib/src/
+│   │   ├── bindings.dart          dart:ffi bindings to C API
+│   │   ├── media_cache.dart       Dart MediaCache class
+│   │   └── types.dart             Dart types (CacheConfig, etc.)
+│   ├── src/
+│   │   ├── CMakeLists.txt         CMake build (Android/Linux/Windows)
+│   │   └── android/               OkHttp JNI bridge + JNI_OnLoad
+│   ├── android/                   Gradle build + Kotlin (FlutterMediaCachePlugin, OkHttpExecutor)
+│   └── ios/
+│       ├── flutter_media_cache.podspec
+│       ├── Classes/               URLSessionPlatformHttp.mm + vendor headers
+│       └── libmediacache/         Copied C++ sources for CocoaPods
+│
 ├── capacitor-media-cache/     Capacitor plugin (Ionic)
 │   ├── src/                     TypeScript API + web implementation
 │   ├── android/                 Kotlin plugin wrapping mediacache-android
@@ -1061,10 +1080,17 @@ The native module (`media-cache-react-native`) builds its C++ code via CMake (An
 ```bash
 cd test-app-flutter
 flutter pub get
-flutter run    # runs on connected device / simulator
+
+# Android
+flutter build apk --debug
+flutter install
+
+# iOS simulator
+flutter build ios --simulator --debug
+flutter install --device-id <simulator-id>
 ```
 
-The Flutter plugin (`flutter_media_cache`) uses `dart:ffi` to call `libmediacache` directly. The C++ sources are compiled via the CMake configuration in `flutter_media_cache/src/CMakeLists.txt` at build time for each platform.
+The Flutter plugin (`flutter_media_cache`) uses `dart:ffi` to call `libmediacache` directly. On Android, the C++ sources are compiled via CMake (`flutter_media_cache/src/CMakeLists.txt`) and the Kotlin `FlutterMediaCachePlugin` registers an OkHttp executor with the native layer at startup. On iOS, the C++ sources are compiled via CocoaPods (`flutter_media_cache/ios/flutter_media_cache.podspec`) with `URLSessionPlatformHttp` for networking.
 
 ### Ionic / Capacitor
 

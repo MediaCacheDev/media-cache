@@ -242,6 +242,12 @@ typedef McRequestRangeDart = void Function(
 typedef McSessionPlayerIdleNative = Void Function(Pointer<Void> session);
 typedef McSessionPlayerIdleDart = void Function(Pointer<Void> session);
 
+// ── Total size ───────────────────────────────────────────────────────────
+typedef McGetTotalSizeNative = Int64 Function(
+    Pointer<Void> cache, Pointer<Utf8> key);
+typedef McGetTotalSizeDart = int Function(
+    Pointer<Void> cache, Pointer<Utf8> key);
+
 // ── Buffered ranges ──────────────────────────────────────────────────────
 typedef McGetBufferedRangesNative = Int32 Function(
     Pointer<Void> cache, Pointer<Utf8> key, Pointer<Int64> outRanges, Int32 maxRanges);
@@ -272,6 +278,8 @@ class MediaCacheBindings {
   late final DynamicLibrary _lib;
 
   late final McCreateDart create;
+  McCreateDart? createWithOkhttp;
+  McCreateDart? createWithUrlsession;
   late final McDestroyDart destroy;
   late final McGetDart get;
   late final McHasDart has;
@@ -291,6 +299,7 @@ class MediaCacheBindings {
   late final McReadBlockingDart readBlocking;
   late final McRequestRangeDart requestRange;
   late final McSessionPlayerIdleDart sessionPlayerIdle;
+  late final McGetTotalSizeDart getTotalSize;
   late final McGetBufferedRangesDart getBufferedRanges;
   late final McOnEventDart onEvent;
   late final McRemoveEventDart removeEvent;
@@ -301,6 +310,14 @@ class MediaCacheBindings {
   MediaCacheBindings() {
     _lib = _loadLibrary();
     create = _lib.lookupFunction<McCreateNative, McCreateDart>('mc_create');
+    if (Platform.isAndroid) {
+      createWithOkhttp =
+          _lib.lookupFunction<McCreateNative, McCreateDart>('mc_create_with_okhttp');
+    }
+    if (Platform.isIOS || Platform.isMacOS) {
+      createWithUrlsession =
+          _lib.lookupFunction<McCreateNative, McCreateDart>('mc_create_with_urlsession');
+    }
     destroy =
         _lib.lookupFunction<McDestroyNative, McDestroyDart>('mc_destroy');
     get = _lib.lookupFunction<McGetNative, McGetDart>('mc_get');
@@ -344,6 +361,9 @@ class MediaCacheBindings {
     sessionPlayerIdle =
         _lib.lookupFunction<McSessionPlayerIdleNative, McSessionPlayerIdleDart>(
             'mc_session_player_idle');
+    getTotalSize =
+        _lib.lookupFunction<McGetTotalSizeNative, McGetTotalSizeDart>(
+            'mc_get_total_size');
     getBufferedRanges =
         _lib.lookupFunction<McGetBufferedRangesNative, McGetBufferedRangesDart>(
             'mc_get_buffered_ranges');

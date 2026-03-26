@@ -91,6 +91,9 @@ int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t e
 void mc_request_range(mc_session_t session, int64_t start, int64_t end);
 void mc_session_player_idle(mc_session_t session);
 
+// Returns the total file size for a given key, or -1 if unknown/not found.
+int64_t mc_get_total_size(mc_cache_t cache, const char* key);
+
 // Buffered ranges — returns count written; each range is [out_ranges[i*2], out_ranges[i*2+1])
 int mc_get_buffered_ranges(mc_cache_t cache, const char* key,
                            int64_t* out_ranges, int max_ranges);

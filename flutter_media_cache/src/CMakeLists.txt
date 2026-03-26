@@ -17,16 +17,35 @@ FetchContent_MakeAvailable(nlohmann_json)
 set(LIBMEDIACACHE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../libmediacache")
 file(GLOB MC_SOURCES "${LIBMEDIACACHE_DIR}/src/*.cpp")
 
-add_library(flutter_media_cache_native SHARED ${MC_SOURCES})
+set(ALL_SOURCES ${MC_SOURCES})
+
+if(ANDROID)
+    list(APPEND ALL_SOURCES
+        "${CMAKE_CURRENT_SOURCE_DIR}/android/platform_http_okhttp.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/android/flutter_mc_init.cpp"
+    )
+endif()
+
+add_library(flutter_media_cache_native SHARED ${ALL_SOURCES})
 
 target_include_directories(flutter_media_cache_native PUBLIC
     "${LIBMEDIACACHE_DIR}/include"
 )
 
+if(ANDROID)
+    target_include_directories(flutter_media_cache_native PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/android"
+    )
+endif()
+
 target_link_libraries(flutter_media_cache_native PRIVATE nlohmann_json::nlohmann_json)
 
 find_package(Threads REQUIRED)
 target_link_libraries(flutter_media_cache_native PRIVATE Threads::Threads)
+
+if(ANDROID)
+    target_link_libraries(flutter_media_cache_native PRIVATE log)
+endif()
 
 set_target_properties(flutter_media_cache_native PROPERTIES
     PUBLIC_HEADER "${LIBMEDIACACHE_DIR}/include/mediacache/mediacache.h"
