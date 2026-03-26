@@ -10,23 +10,10 @@ apply plugin: 'kotlin-android'
 android {
     namespace "com.mediacache.reactnative"
     compileSdk safeExtGet('compileSdkVersion', 34)
-    ndkVersion safeExtGet('ndkVersion', '25.1.8937393')
 
     defaultConfig {
         minSdk safeExtGet('minSdkVersion', 24)
         targetSdk safeExtGet('targetSdkVersion', 34)
-        externalNativeBuild {
-            cmake {
-                cppFlags "-std=c++17 -fexceptions"
-                arguments "-DANDROID_STL=c++_shared"
-            }
-        }
-    }
-
-    externalNativeBuild {
-        cmake {
-            path "CMakeLists.txt"
-        }
     }
 
     sourceSets {

@@ -4,7 +4,15 @@
 #import <React/RCTBridge.h>
 #import <React/UIView+React.h>
 #import <React/RCTEventDispatcher.h>
+#import <React/RCTUIManager.h>
+#import "CachedVideoResourceLoader.h"
 #include <mediacache/mediacache.h>
+
+@class MediaCacheModule;
+
+@interface MediaCacheModule : NSObject
++ (mc_cache_t)sharedCacheForInstanceId:(int)instanceId;
+@end
 
 @interface CachedVideoView : UIView
 @property (nonatomic, strong) AVPlayer *player;
@@ -14,8 +22,9 @@
 @property (nonatomic, copy) RCTBubblingEventBlock onProgress;
 @property (nonatomic, copy) RCTBubblingEventBlock onEnd;
 @property (nonatomic, copy) RCTBubblingEventBlock onPlaybackStateChanged;
-@property (nonatomic, assign) mc_cache_t cache;
-@property (nonatomic, assign) mc_session_t session;
+@property (nonatomic, assign) mc_cache_t ownedCache;
+@property (nonatomic, strong) CachedVideoResourceLoader *resourceLoader;
+@property (nonatomic, assign) int cacheInstanceId;
 @end
 
 @implementation CachedVideoView
@@ -24,6 +33,7 @@
     self = [super init];
     if (self) {
         self.backgroundColor = [UIColor blackColor];
+        _cacheInstanceId = 0;
     }
     return self;
 }
@@ -36,24 +46,45 @@
 - (void)setSourceWithKey:(NSString *)key url:(NSString *)url strategy:(NSString *)strategy {
     [self tearDown];
 
-    NSString *basePath = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES)
-                          firstObject];
-    basePath = [basePath stringByAppendingPathComponent:@"mediacache_video"];
-    [[NSFileManager defaultManager] createDirectoryAtPath:basePath
-                              withIntermediateDirectories:YES
-                                               attributes:nil
-                                                    error:nil];
+    mc_cache_t cache = NULL;
+    if (_cacheInstanceId > 0) {
+        cache = [MediaCacheModule sharedCacheForInstanceId:_cacheInstanceId];
+    }
 
-    mc_config_t cfg = {};
-    cfg.base_path = basePath.UTF8String;
-    cfg.max_size_bytes = 500 * 1024 * 1024;
-    _cache = mc_create_with_urlsession(&cfg);
+    if (!cache) {
+        NSString *basePath = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES)
+                              firstObject];
+        basePath = [basePath stringByAppendingPathComponent:@"mediacache_video"];
+        [[NSFileManager defaultManager] createDirectoryAtPath:basePath
+                                  withIntermediateDirectories:YES
+                                                   attributes:nil
+                                                        error:nil];
+
+        mc_config_t cfg = {};
+        cfg.base_path = basePath.UTF8String;
+        cfg.max_size_bytes = 500 * 1024 * 1024;
+        cache = mc_create_with_urlsession(&cfg);
+        _ownedCache = cache;
+    }
 
     int prefetch = [strategy isEqualToString:@"full"] ? MC_PREFETCH_FULL : MC_PREFETCH_PROGRESSIVE;
-    _session = mc_create_session(_cache, key.UTF8String, url.UTF8String, prefetch);
 
-    NSURL *videoURL = [NSURL URLWithString:url];
-    AVPlayerItem *item = [AVPlayerItem playerItemWithURL:videoURL];
+    NSURL *originalURL = [NSURL URLWithString:url];
+
+    NSURLComponents *components = [NSURLComponents componentsWithURL:originalURL resolvingAgainstBaseURL:NO];
+    components.scheme = @"mediacache";
+    NSURL *customURL = components.URL;
+
+    _resourceLoader = [[CachedVideoResourceLoader alloc] initWithCachePtr:cache
+                                                                      key:key
+                                                              originalURL:originalURL
+                                                         prefetchStrategy:prefetch];
+
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:customURL options:nil];
+    dispatch_queue_t loaderQueue = dispatch_queue_create("com.mediacache.rn.videoloader", DISPATCH_QUEUE_SERIAL);
+    [asset.resourceLoader setDelegate:_resourceLoader queue:loaderQueue];
+
+    AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:asset];
     _player = [AVPlayer playerWithPlayerItem:item];
     _playerLayer = [AVPlayerLayer playerLayerWithPlayer:_player];
     _playerLayer.videoGravity = AVLayerVideoGravityResizeAspect;
@@ -102,6 +133,11 @@
     if (self.onEnd) self.onEnd(@{});
 }
 
+- (void)seekTo:(double)seconds {
+    CMTime time = CMTimeMakeWithSeconds(seconds, NSEC_PER_SEC);
+    [_player seekToTime:time toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+}
+
 - (void)setPaused:(BOOL)paused {
     if (paused) {
         [_player pause];
@@ -133,8 +169,8 @@
     [_playerLayer removeFromSuperlayer];
     _playerLayer = nil;
     _player = nil;
-    if (_session) { mc_destroy_session(_session); _session = NULL; }
-    if (_cache) { mc_destroy(_cache); _cache = NULL; }
+    _resourceLoader = nil;
+    if (_ownedCache) { mc_destroy(_ownedCache); _ownedCache = NULL; }
 }
 
 - (void)removeFromSuperview {
@@ -153,6 +189,10 @@ RCT_EXPORT_MODULE(CachedVideoView)
 
 - (UIView *)view {
     return [[CachedVideoView alloc] init];
+}
+
+RCT_CUSTOM_VIEW_PROPERTY(cacheInstanceId, int, CachedVideoView) {
+    view.cacheInstanceId = [RCTConvert int:json];
 }
 
 RCT_CUSTOM_VIEW_PROPERTY(source, NSDictionary, CachedVideoView) {
@@ -181,5 +221,18 @@ RCT_EXPORT_VIEW_PROPERTY(onLoad, RCTBubblingEventBlock)
 RCT_EXPORT_VIEW_PROPERTY(onProgress, RCTBubblingEventBlock)
 RCT_EXPORT_VIEW_PROPERTY(onEnd, RCTBubblingEventBlock)
 RCT_EXPORT_VIEW_PROPERTY(onPlaybackStateChanged, RCTBubblingEventBlock)
+
+- (NSDictionary<NSString *, NSNumber *> *)commandsMap {
+    return @{@"seekTo": @1};
+}
+
+RCT_EXPORT_METHOD(seekTo:(nonnull NSNumber *)reactTag seconds:(double)seconds) {
+    [self.bridge.uiManager addUIBlock:^(RCTUIManager *uiManager, NSDictionary<NSNumber *, UIView *> *viewRegistry) {
+        CachedVideoView *view = (CachedVideoView *)viewRegistry[reactTag];
+        if ([view isKindOfClass:[CachedVideoView class]]) {
+            [view seekTo:seconds];
+        }
+    }];
+}
 
 @end

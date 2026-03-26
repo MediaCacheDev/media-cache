@@ -13,6 +13,7 @@ import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.mediacache.CacheConfig
 import com.mediacache.CacheStrategy
 import com.mediacache.EventCallback
+import com.mediacache.GetOptions
 import com.mediacache.MediaCache
 import com.mediacache.NativeBridge
 import java.io.File
@@ -20,14 +21,15 @@ import java.io.File
 class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext) {
 
     companion object {
-        init { System.loadLibrary("mediacache_rn") }
+        private val sharedInstances = mutableMapOf<Int, MediaCache>()
+
+        fun getCacheInstance(instanceId: Int): MediaCache? = sharedInstances[instanceId]
     }
 
     override fun getName() = "MediaCacheNative"
 
     private val instances = mutableMapOf<Int, MediaCache>()
     private var nextInstanceId = 1
-    private var jsiInstalled = false
 
     private val instanceListeners = mutableMapOf<Int, MutableMap<Int, Int>>()
     private val instanceSessions = mutableMapOf<Int, MutableMap<Int, Long>>()
@@ -48,34 +50,6 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
         return instances[instanceId]
             ?: throw IllegalArgumentException("No cache instance with id $instanceId")
     }
-
-    override fun initialize() {
-        super.initialize()
-        installJSIIfNeeded()
-    }
-
-    private fun installJSIIfNeeded() {
-        if (jsiInstalled) return
-        try {
-            val contextHolder = reactApplicationContext.javaScriptContextHolder
-            val runtimePtr = contextHolder?.get() ?: 0L
-            if (runtimePtr == 0L) return
-
-            val cacheDir = reactApplicationContext.cacheDir.absolutePath
-            val filesDir = reactApplicationContext.filesDir.absolutePath
-            val documentsDir = (reactApplicationContext.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)
-                ?: reactApplicationContext.filesDir).absolutePath
-
-            nativeInstallJSI(runtimePtr, cacheDir, filesDir, documentsDir, com.mediacache.OkHttpExecutor())
-            jsiInstalled = true
-        } catch (e: Exception) {
-            android.util.Log.w("MediaCacheRN", "JSI install deferred: ${e.message}")
-        }
-    }
-
-    private external fun nativeInstallJSI(
-        runtimePtr: Long, cacheDir: String, filesDir: String, documentsDir: String, httpExecutor: Any
-    )
 
     // --- Lifecycle ---
 
@@ -111,6 +85,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
         ))
         val id = nextInstanceId++
         instances[id] = cache
+        sharedInstances[id] = cache
         instanceListeners[id] = mutableMapOf()
         instanceSessions[id] = mutableMapOf()
         return id
@@ -119,6 +94,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
     @ReactMethod
     fun destroy(instanceId: Int) {
         instanceSessions.remove(instanceId)?.values?.forEach { NativeBridge.destroySession(it) }
+        sharedInstances.remove(instanceId)
         instances.remove(instanceId)?.let { cache ->
             val ptr = cache.getNativePtr()
             instanceListeners.remove(instanceId)?.values?.forEach { NativeBridge.removeEvent(ptr, it) }

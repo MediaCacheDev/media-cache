@@ -1,11 +1,15 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef } from 'react';
+/**
+ * Web implementation of CachedVideo — uses MSE via media-cache's
+ * createVideoSession with storage from the app-wide CacheProvider.
+ *
+ * On native (iOS/Android), Metro picks CachedVideo.native.tsx instead,
+ * so this file (and its media-cache imports) are never bundled on native.
+ */
+import React, { createContext, useContext, useEffect, useRef } from 'react';
 import {
-  Platform,
-  requireNativeComponent,
   StyleSheet,
   View,
   type ViewStyle,
-  type NativeSyntheticEvent,
 } from 'react-native';
 import type { PrefetchStrategy } from './types';
 
@@ -17,8 +21,13 @@ export interface CachedVideoSource {
   mimeType?: string;
 }
 
+export interface CachedVideoHandle {
+  seekTo(seconds: number): void;
+}
+
 export interface CachedVideoProps {
   source: CachedVideoSource;
+  cacheInstanceId?: number;
   paused?: boolean;
   controls?: boolean;
   resizeMode?: 'contain' | 'cover' | 'stretch';
@@ -38,12 +47,6 @@ const RESIZE_MODE_TO_OBJECT_FIT: Record<string, string> = {
   stretch: 'fill',
 };
 
-// ---------------------------------------------------------------------------
-// Resolve the CacheBackendContext from media-cache/react-native (peer dep).
-// If unavailable (native-only install without media-cache), fall back to a
-// local context that always yields null — the hook call stays unconditional.
-// ---------------------------------------------------------------------------
-
 let BackendContext: React.Context<any>;
 try {
   const rnPkg = require('media-cache/react-native');
@@ -52,12 +55,7 @@ try {
   BackendContext = createContext(null);
 }
 
-// ---------------------------------------------------------------------------
-// Web implementation — uses MSE via media-cache's createVideoSession,
-// with storage from the app-wide CacheProvider (MediaCacheBackend).
-// ---------------------------------------------------------------------------
-
-function CachedVideoWeb({
+export function CachedVideo({
   source,
   paused = false,
   controls = true,
@@ -96,8 +94,6 @@ function CachedVideoWeb({
         const videoMod = await import('media-cache/video');
         const { createVideoSession } = videoMod;
 
-        // Extract shared storage from the CacheProvider's backend.
-        // JsBackend exposes .inner (MediaCache) whose ._storage is the adapter.
         let storage: any =
           backend?.inner?.storage ?? backend?.inner?._storage ?? null;
 
@@ -231,110 +227,6 @@ function CachedVideoWeb({
     <View style={[styles.default, style]}>{videoElement}</View>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Native implementation — ExoPlayer (Android) / AVPlayer (iOS)
-// ---------------------------------------------------------------------------
-
-interface NativeProps {
-  source: {
-    key: string;
-    url: string;
-    prefetchStrategy: string;
-  };
-  paused: boolean;
-  controls: boolean;
-  resizeMode: string;
-  style?: ViewStyle;
-  onLoad?: (e: NativeSyntheticEvent<{ duration: number }>) => void;
-  onProgress?: (
-    e: NativeSyntheticEvent<{
-      currentTime: number;
-      playableDuration: number;
-    }>,
-  ) => void;
-  onEnd?: (e: NativeSyntheticEvent<{}>) => void;
-  onPlaybackStateChanged?: (
-    e: NativeSyntheticEvent<{ isPlaying: boolean }>,
-  ) => void;
-}
-
-const NativeCachedVideoView =
-  Platform.OS !== 'web'
-    ? requireNativeComponent<NativeProps>('CachedVideoView')
-    : (null as any);
-
-function CachedVideoNative({
-  source,
-  paused = false,
-  controls = true,
-  resizeMode = 'contain',
-  style,
-  onLoad,
-  onProgress,
-  onEnd,
-  onPlaybackStateChanged,
-}: CachedVideoProps) {
-  const nativeSource = useRef({
-    key: source.key,
-    url: source.url,
-    prefetchStrategy: source.prefetchStrategy ?? 'progressive',
-  }).current;
-
-  const handleLoad = useCallback(
-    (e: NativeSyntheticEvent<{ duration: number }>) => {
-      onLoad?.(e.nativeEvent);
-    },
-    [onLoad],
-  );
-
-  const handleProgress = useCallback(
-    (
-      e: NativeSyntheticEvent<{
-        currentTime: number;
-        playableDuration: number;
-      }>,
-    ) => {
-      onProgress?.(e.nativeEvent);
-    },
-    [onProgress],
-  );
-
-  const handleEnd = useCallback(
-    (e: NativeSyntheticEvent<{}>) => {
-      onEnd?.();
-    },
-    [onEnd],
-  );
-
-  const handlePlaybackState = useCallback(
-    (e: NativeSyntheticEvent<{ isPlaying: boolean }>) => {
-      onPlaybackStateChanged?.(e.nativeEvent);
-    },
-    [onPlaybackStateChanged],
-  );
-
-  return (
-    <NativeCachedVideoView
-      source={nativeSource}
-      paused={paused}
-      controls={controls}
-      resizeMode={resizeMode}
-      style={[styles.default, style]}
-      onLoad={handleLoad}
-      onProgress={handleProgress}
-      onEnd={handleEnd}
-      onPlaybackStateChanged={handlePlaybackState}
-    />
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Public API — auto-selects web (MSE) or native based on platform
-// ---------------------------------------------------------------------------
-
-export const CachedVideo =
-  Platform.OS === 'web' ? CachedVideoWeb : CachedVideoNative;
 
 const styles = StyleSheet.create({
   default: {

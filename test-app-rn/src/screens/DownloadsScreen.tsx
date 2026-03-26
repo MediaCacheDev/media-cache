@@ -6,17 +6,19 @@ import {
   TouchableOpacity,
   ScrollView,
 } from 'react-native';
-import type { CacheStats, CacheEntry } from 'media-cache-react-native';
+import type { CacheStats, CacheEntry, CacheMetrics } from 'media-cache-react-native';
 import { useCache, DemoConfig } from '../../App';
 
 export function DownloadsScreen() {
   const cache = useCache();
   const [stats, setStats] = useState<CacheStats>(cache.stats());
+  const [metrics, setMetrics] = useState<CacheMetrics>(cache.metrics());
   const [entries, setEntries] = useState<CacheEntry[]>(cache.listAll());
 
   useEffect(() => {
     const interval = setInterval(() => {
       setStats(cache.stats());
+      setMetrics(cache.metrics());
       setEntries(cache.listAll());
     }, 300);
     return () => clearInterval(interval);
@@ -44,36 +46,48 @@ export function DownloadsScreen() {
   const clearAll = useCallback(() => {
     cache.cancelAllDownloads();
     cache.clear();
+    cache.resetMetrics();
   }, [cache]);
 
   return (
     <ScrollView style={styles.container}>
+      {/* Download Queue Stats */}
       <View style={styles.statsCard}>
         <Text style={styles.statsTitle}>Download Queue</Text>
         <View style={styles.statsGrid}>
-          <StatPill
-            label="Active"
-            value={stats.activeDownloads}
-            color="#4caf50"
-          />
-          <StatPill
-            label="Queued"
-            value={stats.queuedDownloads}
-            color="#ff9800"
-          />
-          <StatPill
-            label="Entries"
-            value={stats.entryCount}
-            color="#2196f3"
-          />
-          <StatPill
-            label="Size"
-            value={formatBytes(stats.totalSize)}
-            color="#e94560"
-          />
+          <StatPill label="Active" value={stats.activeDownloads} color="#4caf50" />
+          <StatPill label="Queued" value={stats.queuedDownloads} color="#ff9800" />
+          <StatPill label="Entries" value={stats.entryCount} color="#2196f3" />
+          <StatPill label="Size" value={formatBytes(stats.totalSize)} color="#e94560" />
         </View>
       </View>
 
+      {/* Download Metrics */}
+      <View style={styles.metricsCard}>
+        <Text style={styles.statsTitle}>Download Metrics</Text>
+        <InfoRow label="Downloaded" value={formatBytes(metrics.totalBytesDownloaded)} />
+        <InfoRow label="Requests" value={String(metrics.totalRequests)} />
+        <InfoRow
+          label="Hit Rate"
+          value={`${(metrics.hitRate * 100).toFixed(1)}%`}
+        />
+        <InfoRow
+          label="Bandwidth Saved"
+          value={formatBytes(metrics.bandwidthSaved)}
+        />
+        <InfoRow
+          label="Avg Cache Lat."
+          value={`${metrics.avgCacheLatencyMs.toFixed(1)}ms`}
+        />
+        <InfoRow
+          label="Avg Network Lat."
+          value={`${metrics.avgNetworkLatencyMs.toFixed(1)}ms`}
+        />
+        <InfoRow label="Failed" value={String(metrics.failedDownloads)} />
+        <InfoRow label="Errors" value={String(metrics.totalErrors)} />
+      </View>
+
+      {/* Action buttons */}
       <View style={styles.buttonRow}>
         <TouchableOpacity style={[styles.btn, styles.btnPrimary]} onPress={enqueueImages}>
           <Text style={styles.btnText}>Images</Text>
@@ -95,9 +109,12 @@ export function DownloadsScreen() {
         </TouchableOpacity>
       </View>
 
+      {/* Entry list */}
       <Text style={styles.sectionTitle}>Entries</Text>
       {entries.length === 0 && (
-        <Text style={styles.emptyText}>No cache entries. Tap a button above to start downloads.</Text>
+        <Text style={styles.emptyText}>
+          No cache entries. Tap a button above to start downloads.
+        </Text>
       )}
       {entries.map(entry => {
         const progress =
@@ -150,6 +167,13 @@ export function DownloadsScreen() {
                   <Text style={styles.cancelBtnText}>Cancel</Text>
                 </TouchableOpacity>
               )}
+              {entry.complete && (
+                <TouchableOpacity
+                  style={styles.removeBtn}
+                  onPress={() => cache.invalidate(entry.key)}>
+                  <Text style={styles.removeBtnText}>Remove</Text>
+                </TouchableOpacity>
+              )}
             </View>
           </View>
         );
@@ -159,6 +183,25 @@ export function DownloadsScreen() {
     </ScrollView>
   );
 }
+
+function InfoRow({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={infoStyles.row}>
+      <Text style={infoStyles.label}>{label}</Text>
+      <Text style={infoStyles.value}>{value}</Text>
+    </View>
+  );
+}
+
+const infoStyles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 2,
+  },
+  label: { fontSize: 13, color: '#888' },
+  value: { fontSize: 13, color: '#fff', fontFamily: 'monospace' },
+});
 
 function StatPill({
   label,
@@ -201,6 +244,12 @@ function formatBytes(b: number): string {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#1a1a2e', padding: 16 },
   statsCard: {
+    backgroundColor: '#16213e',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 8,
+  },
+  metricsCard: {
     backgroundColor: '#16213e',
     borderRadius: 12,
     padding: 16,
@@ -284,4 +333,11 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   cancelBtnText: { fontSize: 11, color: '#e94560', fontWeight: '600' },
+  removeBtn: {
+    backgroundColor: 'rgba(136,136,136,0.2)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  removeBtnText: { fontSize: 11, color: '#888', fontWeight: '600' },
 });

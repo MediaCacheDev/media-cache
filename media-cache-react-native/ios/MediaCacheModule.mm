@@ -66,7 +66,10 @@ static NSString* resolveBasePath(NSString *name, NSString *location) {
     return path;
 }
 
+static NSMutableDictionary<NSNumber*, NSValue*> *sSharedInstances = nil;
+
 @interface MediaCacheModule : RCTEventEmitter <RCTBridgeModule>
++ (mc_cache_t)sharedCacheForInstanceId:(int)instanceId;
 @end
 
 @implementation MediaCacheModule {
@@ -83,6 +86,17 @@ RCT_EXPORT_MODULE(MediaCacheNative)
 
 + (BOOL)requiresMainQueueSetup {
     return NO;
+}
+
++ (void)initialize {
+    if (self == [MediaCacheModule class]) {
+        sSharedInstances = [NSMutableDictionary new];
+    }
+}
+
++ (mc_cache_t)sharedCacheForInstanceId:(int)instanceId {
+    NSValue *val = sSharedInstances[@(instanceId)];
+    return val ? (mc_cache_t)[val pointerValue] : NULL;
 }
 
 - (instancetype)init {
@@ -140,6 +154,7 @@ RCT_EXPORT_MODULE(MediaCacheNative)
         }
         mc_destroy(cache);
         [_instances removeObjectForKey:@(instanceId)];
+        [sSharedInstances removeObjectForKey:@(instanceId)];
     }
 }
 
@@ -171,7 +186,9 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(create:(NSDictionary *)config) {
 
     mc_cache_t cache = mc_create_with_urlsession(&c);
     int instanceId = _nextInstanceId++;
-    _instances[@(instanceId)] = [NSValue valueWithPointer:cache];
+    NSValue *cacheVal = [NSValue valueWithPointer:cache];
+    _instances[@(instanceId)] = cacheVal;
+    sSharedInstances[@(instanceId)] = cacheVal;
     _listeners[@(instanceId)] = [NSMutableDictionary new];
     _sessions[@(instanceId)] = [NSMutableDictionary new];
     return @(instanceId);

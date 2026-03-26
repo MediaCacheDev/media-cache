@@ -15,22 +15,28 @@ import com.mediacache.CacheConfig
 import com.mediacache.CacheDataSourceFactory
 import com.mediacache.MediaCache
 import com.mediacache.VideoPrefetchStrategy
+import com.mediacache.reactnative.MediaCacheModule
 
 @UnstableApi
 class CachedVideoView(context: Context) : FrameLayout(context) {
 
     private var playerView: PlayerView = PlayerView(context)
     private var player: ExoPlayer? = null
-    private var cache: MediaCache? = null
+    private var ownedCache: MediaCache? = null
     private var currentKey: String? = null
     private var currentUrl: String? = null
     private var prefetchStrategy = VideoPrefetchStrategy.PROGRESSIVE
     private var isPaused = false
+    private var cacheInstanceId: Int = 0
 
     init {
         playerView.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         playerView.useController = true
         addView(playerView)
+    }
+
+    fun setCacheInstanceId(id: Int) {
+        cacheInstanceId = id
     }
 
     fun setSource(key: String, url: String, strategy: String) {
@@ -52,6 +58,10 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         playerView.useController = show
     }
 
+    fun seekTo(positionMs: Long) {
+        player?.seekTo(positionMs)
+    }
+
     fun setResizeMode(mode: String) {
         playerView.resizeMode = when (mode) {
             "cover" -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
@@ -64,9 +74,16 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         tearDown()
 
         val url = currentUrl ?: return
-        val cacheDir = context.cacheDir.resolve("mediacache_video").absolutePath
-        val mc = MediaCache(CacheConfig(basePath = cacheDir))
-        cache = mc
+
+        val mc: MediaCache
+        val sharedCache = MediaCacheModule.getCacheInstance(cacheInstanceId)
+        if (sharedCache != null) {
+            mc = sharedCache
+        } else {
+            val cacheDir = context.cacheDir.resolve("mediacache_video").absolutePath
+            mc = MediaCache(CacheConfig(basePath = cacheDir))
+            ownedCache = mc
+        }
 
         val dsFactory = CacheDataSourceFactory(mc.getNativePtr(), prefetchStrategy)
         val exo = ExoPlayer.Builder(context)
@@ -131,8 +148,8 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         playerView.player = null
         player?.release()
         player = null
-        cache?.destroy()
-        cache = null
+        ownedCache?.destroy()
+        ownedCache = null
     }
 
     override fun onDetachedFromWindow() {

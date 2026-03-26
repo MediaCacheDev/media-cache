@@ -1,6 +1,7 @@
 package com.mediacache.reactnative.video
 
 import androidx.media3.common.util.UnstableApi
+import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.common.MapBuilder
 import com.facebook.react.uimanager.SimpleViewManager
@@ -14,6 +15,11 @@ class CachedVideoViewManager : SimpleViewManager<CachedVideoView>() {
 
     override fun createViewInstance(reactContext: ThemedReactContext): CachedVideoView {
         return CachedVideoView(reactContext)
+    }
+
+    @ReactProp(name = "cacheInstanceId")
+    fun setCacheInstanceId(view: CachedVideoView, id: Int) {
+        view.setCacheInstanceId(id)
     }
 
     @ReactProp(name = "source")
@@ -38,6 +44,17 @@ class CachedVideoViewManager : SimpleViewManager<CachedVideoView>() {
     @ReactProp(name = "resizeMode")
     fun setResizeMode(view: CachedVideoView, mode: String?) {
         view.setResizeMode(mode ?: "contain")
+    }
+
+    override fun getCommandsMap(): Map<String, Int> = mapOf("seekTo" to 1)
+
+    override fun receiveCommand(view: CachedVideoView, commandId: String, args: ReadableArray?) {
+        when (commandId) {
+            "seekTo" -> {
+                val seconds = args?.getDouble(0) ?: 0.0
+                view.seekTo((seconds * 1000).toLong())
+            }
+        }
     }
 
     override fun getExportedCustomDirectEventTypeConstants(): Map<String, Any>? {

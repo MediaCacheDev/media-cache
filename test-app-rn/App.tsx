@@ -13,8 +13,6 @@ const Tab = createBottomTabNavigator();
 const CacheContext = React.createContext<MediaCache | null>(null);
 export const useCache = () => React.useContext(CacheContext)!;
 
-const activeBridge = (globalThis as any).__createMediaCache ? 'JSI' : 'NativeModule';
-
 const DemoConfig = {
   VIDEO_URL:
     'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
@@ -24,13 +22,21 @@ const DemoConfig = {
 };
 export { DemoConfig };
 
+const TAB_ICONS: Record<string, string> = {
+  Cache: '\u{1F4BE}',
+  Strategies: '\u{2699}\u{FE0F}',
+  Downloads: '\u{2B07}\u{FE0F}',
+  Events: '\u{1F4CB}',
+  Video: '\u{25B6}\u{FE0F}',
+};
+
 export default function App() {
   const cache = useMemo(
     () =>
       new MediaCache({
         name: 'mediacache',
         location: 'cache',
-        maxSizeBytes: 500 * 1024 * 1024,
+        maxSizeBytes: 100 * 1024 * 1024,
         maxConcurrentDownloads: 6,
         debug: true,
       }),
@@ -40,57 +46,26 @@ export default function App() {
     <CacheContext.Provider value={cache}>
       <NavigationContainer>
         <Tab.Navigator
-          screenOptions={{
+          screenOptions={({ route }) => ({
             headerShown: true,
             headerStyle: { backgroundColor: '#0f3460' },
             headerTintColor: '#fff',
-            headerRight: () => (
-              <View style={bridgeStyles.badge}>
-                <Text style={bridgeStyles.text}>{activeBridge}</Text>
-              </View>
-            ),
             tabBarStyle: { backgroundColor: '#16213e', borderTopColor: '#0f3460' },
             tabBarActiveTintColor: '#e94560',
             tabBarInactiveTintColor: '#888',
-          }}>
-          <Tab.Screen
-            name="Cache"
-            component={BasicCacheScreen}
-            options={{ tabBarIcon: () => null }}
-          />
-          <Tab.Screen
-            name="Strategies"
-            component={StrategiesScreen}
-            options={{ tabBarIcon: () => null }}
-          />
-          <Tab.Screen
-            name="Downloads"
-            component={DownloadsScreen}
-            options={{ tabBarIcon: () => null }}
-          />
-          <Tab.Screen
-            name="Events"
-            component={EventsScreen}
-            options={{ tabBarIcon: () => null }}
-          />
-          <Tab.Screen
-            name="Video"
-            component={VideoStreamingScreen}
-            options={{ tabBarIcon: () => null }}
-          />
+            tabBarIcon: ({ color }) => (
+              <Text style={{ fontSize: 18, color }}>
+                {TAB_ICONS[route.name] ?? ''}
+              </Text>
+            ),
+          })}>
+          <Tab.Screen name="Cache" component={BasicCacheScreen} />
+          <Tab.Screen name="Strategies" component={StrategiesScreen} />
+          <Tab.Screen name="Downloads" component={DownloadsScreen} />
+          <Tab.Screen name="Events" component={EventsScreen} />
+          <Tab.Screen name="Video" component={VideoStreamingScreen} />
         </Tab.Navigator>
       </NavigationContainer>
     </CacheContext.Provider>
   );
 }
-
-const bridgeStyles = StyleSheet.create({
-  badge: {
-    backgroundColor: activeBridge === 'JSI' ? '#4caf50' : '#ff9800',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 10,
-    marginRight: 12,
-  },
-  text: { color: '#fff', fontSize: 11, fontWeight: '700' },
-});

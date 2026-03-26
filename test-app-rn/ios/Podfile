@@ -1,7 +1,7 @@
 require_relative '../node_modules/react-native/scripts/react_native_pods'
 require_relative '../node_modules/@react-native-community/cli-platform-ios/native_modules'
 
-platform :ios, min_ios_version_supported
+platform :ios, '15.0'
 prepare_react_native_project!
 
 linkage = ENV['USE_FRAMEWORKS']
@@ -12,6 +12,8 @@ end
 
 target 'MediaCacheDemo' do
   config = use_native_modules!
+
+  pod 'MediaCacheKit', :path => '../../MediaCacheKit'
 
   use_react_native!(
     :path => config[:reactNativePath],
