@@ -38,7 +38,7 @@ One cache engine, every platform. A shared C++ core (`libmediacache`) with nativ
 │                              Your Application                                 │
 ├─────────┬───────────┬──────────────────────┬─────────┬────────────┬───────────┤
 │ SwiftUI │  Jetpack  │    React Native      │ Flutter │ Vanilla JS │  Ionic /  │
-│ / UIKit │  Compose  │ (JSI / NativeModule) │ (Dart)  │  / React / │ Capacitor │
+│ / UIKit │  Compose  │   (NativeModule)     │ (Dart)  │  / React / │ Capacitor │
 │         │           │                      │         │Vue / Svelte│           │
 ├─────────┴───────────┴──────────────────────┴─────────┴────────────┴───────────┤
 │                    Platform Bindings (native per-platform)                     │
@@ -46,8 +46,8 @@ One cache engine, every platform. A shared C++ core (`libmediacache`) with nativ
 │  ┌───────────┐ ┌────────────┐ ┌─────────────┐ ┌─────────┐ ┌───────────────┐  │
 │  │MediaCache-│ │mediacache- │ │media-cache-  │ │flutter_ │ │ media-cache   │  │
 │  │Kit (Swift)│ │android     │ │react-native  │ │media_   │ │ (npm)         │  │
-│  │ AVPlayer  │ │ ExoPlayer  │ │ JSI HostObj  │ │cache    │ │ TypeScript    │  │
-│  │integration│ │ DataSource │ │ CachedVideo  │ │ (FFI)   │ │ MSE / HLS    │  │
+│  │ AVPlayer  │ │ ExoPlayer  │ │NativeModule  │ │cache    │ │ TypeScript    │  │
+│  │integration│ │ DataSource │ │ CachedVideo  │ │via SDKs │ │ MSE / HLS    │  │
 │  └─────┬─────┘ └─────┬──────┘ └──────┬──────┘ └────┬────┘ └───────┬───────┘  │
 │        │             │               │             │        ┌──────┴──────┐   │
 │        │             │               │             │        │ capacitor-  │   │
@@ -89,7 +89,7 @@ The C++ core is platform-independent. Each platform provides a `PlatformHttp` im
 | **Android** | `mediacache-android` (Kotlin) | ExoPlayer via `CacheDataSource` | OkHttp | Production |
 | **Web** | `media-cache` (npm) | MSE, hls.js, dash.js, Video.js | `fetch` | Production |
 | **React Native** | `media-cache/react-native` + optional `media-cache-react-native` | `<CachedVideo>` (AVPlayer / ExoPlayer), MSE on web | NSURLSession / OkHttp / fetch | Production |
-| **Flutter** | `flutter_media_cache` (FFI) + `flutter_cached_video_player` | ExoPlayer / AVPlayer via cache-backed native player | OkHttp (Android) / NSURLSession (iOS) | Production |
+| **Flutter** | `flutter_media_cache` (via native SDKs) + `flutter_cached_video_player` | ExoPlayer / AVPlayer via forked video_player plugins | OkHttp (Android) / NSURLSession (iOS) | Production |
 | **Ionic / Capacitor** | `capacitor-media-cache` | Web: MSE; Android: ExoPlayer overlay; iOS: AVPlayer overlay | Per-platform | Production |
 | **Desktop (C++)** | Direct `libmediacache` | Custom | Custom `PlatformHttp` | Example |
 
@@ -257,7 +257,7 @@ CachedVideoPlayer(controller: controller)
 controller.dispose();
 ```
 
-On Android, ExoPlayer reads through a `CacheDataSource` that calls `mc_read_blocking` via JNI — the C++ blocking reader serves bytes from the TeeBuffer or RangeStore. On iOS, AVPlayer reads through a `CacheResourceLoaderDelegate` (Obj-C++) via the `mediacache://` custom URL scheme. Both platforms render to a Flutter `Texture` widget.
+The Flutter video player is built on forked versions of the official `video_player_android` and `video_player_avfoundation` plugins (`cached_video_player_android` / `cached_video_player_avfoundation`). On Android, ExoPlayer reads through a `CacheDataSource` from `mediacache-android` that calls `mc_read_blocking` via JNI. On iOS, AVPlayer reads through a `CacheResourceLoaderDelegate` (Obj-C++) from `MediaCacheKit` via the `mediacache://` custom URL scheme.
 
 ### Low-Level Streaming Session API
 
@@ -278,7 +278,7 @@ session.destroy();
 cache.dispose();
 ```
 
-The Flutter plugin uses **dart:ffi** to call directly into `libmediacache` (no platform channels for cache operations). On Android, the C++ library is compiled via CMake and OkHttp is registered as the HTTP backend via JNI at plugin startup. On iOS, `URLSessionPlatformHttp` is compiled into the plugin via CocoaPods. The Dart `MediaCache` constructor automatically selects the correct platform-specific creator (`mc_create_with_okhttp` on Android, `mc_create_with_urlsession` on iOS).
+The Flutter plugin delegates to the native Android (`mediacache-android`) and iOS (`MediaCacheKit`) SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `com.mediacache.NativeBridge`. On iOS, `FlutterMediaCachePlugin` wraps `MediaCacheKit` via its C API. This approach avoids duplicating native SDK logic and ensures the same battle-tested code paths are used across Flutter, React Native, and the native demo apps.
 
 ---
 
@@ -289,9 +289,9 @@ React Native supports two backends behind a unified `MediaCacheBackend` interfac
 | Backend | Package | Bridge | Video Streaming | When to use |
 |---------|---------|--------|-----------------|-------------|
 | **JS Backend** | `media-cache/react-native` | — | MSE (web only) | Web / React Native Web, or when native compilation isn't needed |
-| **Native Backend** | `media-cache-react-native` | JSI (preferred) or NativeModules | `<CachedVideo>` (ExoPlayer / AVPlayer) | iOS / Android — C++ core with streaming video |
+| **Native Backend** | `media-cache-react-native` | NativeModules | `<CachedVideo>` (ExoPlayer / AVPlayer) | iOS / Android — C++ core with streaming video |
 
-The native backend connects to `libmediacache` via **JSI** (direct C++ bridge — a factory function registered at startup) or falls back to **NativeModules** (classic RN bridge). JSI is preferred automatically when available. Both paths support multiple independent cache instances.
+The native backend wraps the same Android (`mediacache-android`) and iOS (`MediaCacheKit`) SDKs used by the native demo apps. It communicates via **NativeModules** (compatible with both old and new React Native architectures). Multiple independent cache instances are supported.
 
 ### Installation
 
@@ -352,32 +352,40 @@ export default function App() {
 | **Web** | MSE via `createVideoSession` | `media-cache` JS cache → MediaSource SourceBuffer |
 
 ```typescript
-import { CachedVideo } from "media-cache-react-native";
+import { useRef } from "react";
+import { CachedVideo, MediaCache } from "media-cache-react-native";
+import type { CachedVideoHandle } from "media-cache-react-native";
 
-function VideoPlayer() {
+function VideoPlayer({ cache }: { cache: MediaCache }) {
+  const videoRef = useRef<CachedVideoHandle>(null);
+
   return (
-    <CachedVideo
-      source={{
-        key: "my-video",
-        url: "https://cdn.example.com/video.mp4",
-        prefetchStrategy: "progressive", // or "full"
-        mimeType: 'video/mp4; codecs="avc1.42E01E"', // required for web MSE
-      }}
-      controls
-      resizeMode="contain"
-      onProgress={({ currentTime, playableDuration }) => {
-        console.log(`${currentTime}s / buffered to ${playableDuration}s`);
-      }}
-      onLoad={({ duration }) => console.log(`Duration: ${duration}s`)}
-    />
+    <>
+      <CachedVideo
+        ref={videoRef}
+        source={{
+          key: "my-video",
+          url: "https://cdn.example.com/video.mp4",
+          prefetchStrategy: "progressive", // or "full"
+          mimeType: 'video/mp4; codecs="avc1.42E01E"', // required for web MSE
+        }}
+        cacheInstanceId={cache.instanceId}
+        controls
+        resizeMode="contain"
+        onProgress={({ currentTime, playableDuration }) => {
+          console.log(`${currentTime}s / buffered to ${playableDuration}s`);
+        }}
+        onLoad={({ duration }) => console.log(`Duration: ${duration}s`)}
+      />
+      <Button title="Seek 50%" onPress={() => videoRef.current?.seekTo(duration * 0.5)} />
+    </>
   );
 }
 ```
 
-On web, `<CachedVideo>` renders a standard `<video>` element powered by `createVideoSession` from `media-cache/video`. If MSE is unavailable or the MIME type isn't supported, it falls back to direct `<video src>` playback. The `mimeType` prop is only used on web (ignored on native).
+The `cacheInstanceId` prop connects the native video view to the same `libmediacache` C++ instance created by the JS `MediaCache`, enabling cache stats and buffered ranges to be queried from JS. The `ref` exposes a `seekTo(seconds)` method for programmatic seeking.
 
-All `<CachedVideo>` instances share the cache provided by the nearest `<CacheProvider>`. On native, this is the explicitly created `libmediacache` C++ instance. On web, `CachedVideo` reads the storage from the `CacheProvider` context.
-```
+On web, `<CachedVideo>` renders a standard `<video>` element powered by `createVideoSession` from `media-cache/video`. On native, the component is split into platform-specific files (`CachedVideo.native.tsx` for iOS/Android, `CachedVideo.tsx` for web) so Metro never bundles web-only imports on native builds.
 
 ### Streaming session API
 
@@ -404,7 +412,7 @@ cache.destroy(); // releases the native C++ instance
 
 ### Native cache configuration
 
-Each `createNativeBackend()` (or `new MediaCache()`) call creates a separate C++ `libmediacache` instance. The `name` field is required and becomes a subdirectory under the resolved location:
+Each `createNativeBackend()` (or `new MediaCache()`) call creates a separate C++ `libmediacache` instance via the native SDK. The `name` field is required and becomes a subdirectory under the resolved location:
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
@@ -429,7 +437,7 @@ Call `destroy()` to release native resources when a cache instance is no longer 
 
 ### Events
 
-Events work across both JSI and NativeModule bridges:
+Events work via the NativeModule bridge:
 
 ```typescript
 const unsub = cache.on("downloadProgress", (event) => {
@@ -531,11 +539,9 @@ The core defines a `PlatformHttp` abstract class. Each platform provides an impl
 |----------|---------------|------|
 | iOS/macOS | `URLSessionPlatformHttp` (Obj-C++) | `MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.mm` |
 | Android | `OkHttpPlatformHttp` (C++ via JNI) | `mediacache-android/src/main/cpp/platform_http_okhttp.cpp` |
-| Flutter iOS | `URLSessionPlatformHttp` (Obj-C++) | `flutter_media_cache/ios/Classes/URLSessionPlatformHttp.mm` |
-| Flutter Android | `OkHttpPlatformHttp` (C++ via JNI) | `flutter_media_cache/src/android/platform_http_okhttp.cpp` |
 | Desktop | Custom (user-provided) | — |
 
-All native implementations use streaming delegates (`NSURLSessionDataDelegate` / OkHttp streaming body) to forward chunks directly to the C++ `onChunk` callback without buffering the full response in memory. The Flutter plugin registers its HTTP backend at plugin initialization — `FlutterMediaCachePlugin.onAttachedToEngine` (Android) creates an `OkHttpExecutor` and passes it to the native layer via JNI, while the iOS podspec compiles `URLSessionPlatformHttp.mm` directly into the plugin framework.
+All native implementations use streaming delegates (`NSURLSessionDataDelegate` / OkHttp streaming body) to forward chunks directly to the C++ `onChunk` callback without buffering the full response in memory. Flutter and React Native both use these same implementations via their respective native SDK dependencies (`mediacache-android` and `MediaCacheKit`).
 
 ---
 
@@ -603,7 +609,7 @@ This optimization is implemented in the shared C++ core, so all platforms (iOS, 
 | **iOS** | `cache.playerItem(for:)` | AVPlayer | `AVAssetResourceLoaderDelegate` → BlockingReader → TeeBuffer / RangeStore |
 | **Android** | `cache.dataSourceFactory()` | ExoPlayer | `CacheDataSource` → BlockingReader → TeeBuffer / RangeStore |
 | **React Native** | `<CachedVideo>` | ExoPlayer / AVPlayer | Native views wrapping the above platform integrations |
-| **Flutter** | `CachedVideoPlayer` widget | ExoPlayer / AVPlayer | `CacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS) → BlockingReader → TeeBuffer / RangeStore |
+| **Flutter** | `CachedVideoPlayer` widget | ExoPlayer / AVPlayer (forked video_player) | `CacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS) → BlockingReader → TeeBuffer / RangeStore |
 | **Web** | `createVideoSession()` | MSE `<video>` | JS streaming cache → in-memory tee buffer / RangeStore → SourceBuffer |
 
 ---
@@ -999,56 +1005,48 @@ media-cache/
 │
 ├── media-cache-react-native/   React Native native module (optional)
 │   ├── src/
-│   │   ├── index.ts              MediaCache class (JSI / NativeModules)
+│   │   ├── index.ts              MediaCache class (NativeModules)
 │   │   ├── types.ts              NativeMediaCache interface + streaming types
 │   │   ├── native-backend.ts     NativeBackend implementing MediaCacheBackend
-│   │   └── CachedVideo.tsx       JS wrapper for native CachedVideoView
-│   ├── cpp/
-│   │   ├── MediaCacheHostObject.cpp  JSI HostObject + factory (creates instances per config)
-│   │   └── MediaCacheHostObject.h
+│   │   ├── CachedVideo.native.tsx  Native (iOS/Android) video component
+│   │   └── CachedVideo.tsx       Web-only video component (MSE)
 │   ├── ios/
 │   │   ├── MediaCacheModule.mm       NativeModule bridge (RCTEventEmitter)
-│   │   ├── MediaCacheJSIInstaller.mm JSI bridge installer (URLSession HTTP)
-│   │   └── CachedVideoView.mm       AVPlayer + mediacache native video view
+│   │   ├── CachedVideoView.mm       AVPlayer + mediacache native video view
+│   │   ├── CachedVideoResourceLoader.h   AVAssetResourceLoaderDelegate header
+│   │   └── CachedVideoResourceLoader.mm  AVAssetResourceLoaderDelegate impl
 │   └── android/
-│       ├── CMakeLists.txt            Builds JSI .so (MediaCacheHostObject + OkHttp)
-│       ├── src/main/cpp/
-│       │   └── jsi_installer.cpp     JNI ↔ JSI bridge installer
 │       └── src/main/java/.../
-│           ├── MediaCacheModule.kt   NativeModule bridge + JSI init
+│           ├── MediaCacheModule.kt   NativeModule bridge + shared instance registry
 │           ├── MediaCachePackage.kt  RN package registration
 │           └── video/
 │               ├── CachedVideoView.kt         ExoPlayer + CacheDataSource
-│               └── CachedVideoViewManager.kt  RN ViewManager
+│               └── CachedVideoViewManager.kt  RN ViewManager + seekTo command
 │
-├── flutter_media_cache/        Flutter FFI plugin (cache engine)
+├── flutter_media_cache/        Flutter plugin (cache engine, delegates to native SDKs)
 │   ├── lib/src/
-│   │   ├── bindings.dart          dart:ffi bindings to C API
-│   │   ├── media_cache.dart       Dart MediaCache class
+│   │   ├── media_cache.dart       Dart MediaCache class (platform channels)
 │   │   └── types.dart             Dart types (CacheConfig, etc.)
-│   ├── src/
-│   │   ├── CMakeLists.txt         CMake build (Android/Linux/Windows)
-│   │   └── android/               OkHttp JNI bridge + JNI_OnLoad
-│   ├── android/                   Gradle build + Kotlin (FlutterMediaCachePlugin, OkHttpExecutor)
+│   ├── android/                   Kotlin plugin wrapping mediacache-android NativeBridge
 │   └── ios/
-│       ├── flutter_media_cache.podspec
-│       ├── Classes/               URLSessionPlatformHttp.mm + vendor headers
-│       └── libmediacache/         Copied C++ sources for CocoaPods
+│       ├── flutter_media_cache.podspec  (depends on MediaCacheKit)
+│       └── Classes/               Swift/ObjC plugin wrapping MediaCacheKit
 │
 ├── flutter_cached_video_player/ Flutter plugin (cache-backed video player)
 │   ├── lib/
 │   │   ├── flutter_cached_video_player.dart  Barrel export
 │   │   └── src/
 │   │       ├── cached_video_player_controller.dart  Controller + value types
-│   │       └── cached_video_player.dart             Texture widget
-│   ├── android/
-│   │   └── src/main/
-│   │       ├── cpp/               JNI bridge → mc_* C API (dlopen/dlsym)
-│   │       └── kotlin/            CacheDataSource, CachedVideoPlayer, Plugin
-│   └── ios/Classes/
-│       ├── CacheResourceLoaderDelegate.mm  Obj-C++ resource loader
-│       ├── CachedVideoPlayer.mm            AVPlayer + FlutterTexture
-│       └── CachedVideoPlayerPlugin.mm      MethodChannel/EventChannel handler
+│   │       └── cached_video_player.dart             Widget (delegates to platform)
+│   └── pubspec.yaml               Delegates to cached_video_player_android/avfoundation
+│
+├── cached_video_player_android/   Forked video_player_android with cache support
+│   ├── lib/src/                   CachedAndroidVideoPlayer (Pigeon-generated)
+│   └── android/                   CacheVideoAsset + CacheDataSourceFactory integration
+│
+├── cached_video_player_avfoundation/  Forked video_player_avfoundation with cache support
+│   ├── lib/src/                   CachedAVFoundationVideoPlayer (Pigeon-generated)
+│   └── darwin/                    CacheResourceLoaderDelegate + mediacache:// URL scheme
 │
 ├── capacitor-media-cache/     Capacitor plugin (Ionic)
 │   ├── src/                     TypeScript API + web implementation
@@ -1111,7 +1109,7 @@ npx react-native run-ios
 npx react-native run-android
 ```
 
-The native module (`media-cache-react-native`) builds its C++ code via CMake (Android) and CocoaPods (iOS) automatically during the platform build. JSI installs a factory function (`global.__createMediaCache`) at bridge startup; no manual setup is required. NativeModule instances are created lazily via `create(config)`.
+The native module (`media-cache-react-native`) wraps the Android (`mediacache-android`) and iOS (`MediaCacheKit`) SDKs via NativeModules. On iOS, the Podfile must include `MediaCacheKit` as a local pod dependency. The module is compatible with both old and new React Native architectures.
 
 ### Flutter
 
@@ -1128,7 +1126,7 @@ flutter build ios --simulator --debug
 flutter install --device-id <simulator-id>
 ```
 
-The Flutter plugin (`flutter_media_cache`) uses `dart:ffi` to call `libmediacache` directly. On Android, the C++ sources are compiled via CMake (`flutter_media_cache/src/CMakeLists.txt`) and the Kotlin `FlutterMediaCachePlugin` registers an OkHttp executor with the native layer at startup. On iOS, the C++ sources are compiled via CocoaPods (`flutter_media_cache/ios/flutter_media_cache.podspec`) with `URLSessionPlatformHttp` for networking.
+The Flutter plugin (`flutter_media_cache`) delegates to the native Android and iOS SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `mediacache-android` which compiles `libmediacache` via CMake. On iOS, the plugin depends on `MediaCacheKit` via CocoaPods. The video player plugins (`cached_video_player_android` / `cached_video_player_avfoundation`) are forked from the official Flutter `video_player` with cache integration added.
 
 ### Ionic / Capacitor
 
@@ -1163,19 +1161,19 @@ pnpm build
 | **Video Streaming** | | | | | | | |
 | Strategy: `progressive` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Strategy: `full` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| Videos indexed in cache | Via `onMetadataUpdate` callback | `ensureIndexEntry` in C API | Via C API | Via C API | Via C API (JSI/NM) | Via C API (FFI) | Via SDK |
+| Videos indexed in cache | Via `onMetadataUpdate` callback | `ensureIndexEntry` in C API | Via C API | Via C API | Via C API (NM) | Via native SDKs | Via SDK |
 | **`get()` Options** | | | | | | | |
 | `strategy` + `ttl` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `cacheKey` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
 | `ignoreServerHeaders` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
-| `integrity` | Yes (verified via SubtleCrypto) | Yes (SHA-256 verification) | Yes (via C++) | Yes (via C++) | Yes (via NM/C++) | Yes (via C++ FFI) | Yes (via SDK) |
+| `integrity` | Yes (verified via SubtleCrypto) | Yes (SHA-256 verification) | Yes (via C++) | Yes (via C++) | Yes (via NM/C++) | Yes (via native SDKs) | Yes (via SDK) |
 | `headers` / `tags` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
 | **Server Headers** | | | | | | | |
 | `Cache-Control` / `Expires` parsing | Yes (`resolveTtl`) | `StrategyEngine` field | Via C++ | Via C++ | Via C++ | Via C++ (FFI) | Via SDK |
 | `ignoreServerHeaders` option | Yes | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
 | **Signed URLs** | Yes (`resolveSignedUrl`) | Yes (callback + 403 retry) | Yes (`GetOptions.resolveSignedUrl`) | Yes (`GetOptions.resolveSignedUrl`) | Via JS layer | Via C++ (callback) | Via SDK |
 | **Integrity Verification** | Yes (SubtleCrypto SHA-256/384/512) | Yes (built-in SHA-256) | Yes (via C++) | Yes (via C++) | Yes (via NM/C++) | Yes (via C++ FFI) | Via SDK |
-| **Native Video Overlay** | N/A | N/A | AVPlayer | ExoPlayer | `<CachedVideo>` | `CachedVideoPlayer` (ExoPlayer / AVPlayer) | ExoPlayer / AVPlayer overlay |
+| **Native Video Overlay** | N/A | N/A | AVPlayer | ExoPlayer | `<CachedVideo>` (with seekTo + shared cache) | `CachedVideoPlayer` (forked video_player) | ExoPlayer / AVPlayer overlay |
 
 ### Tracked Gaps (Future Work)
 
