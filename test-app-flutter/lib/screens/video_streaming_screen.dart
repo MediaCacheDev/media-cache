@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter_media_cache/flutter_media_cache.dart';
+import 'package:flutter_media_cache/flutter_media_cache.dart' hide VideoPrefetchStrategy;
 import 'package:flutter_cached_video_player/flutter_cached_video_player.dart';
 import '../demo_config.dart';
 

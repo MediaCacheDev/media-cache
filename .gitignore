@@ -37,6 +37,13 @@ flutter_media_cache/.flutter-plugins-dependencies
 flutter_media_cache/android/.cxx/
 flutter_media_cache/android/.gradle/
 flutter_media_cache/android/build/
+flutter_cached_video_player/.dart_tool/
+flutter_cached_video_player/build/
+flutter_cached_video_player/.flutter-plugins
+flutter_cached_video_player/.flutter-plugins-dependencies
+flutter_cached_video_player/android/.cxx/
+flutter_cached_video_player/android/.gradle/
+flutter_cached_video_player/android/build/
 test-app-flutter/.dart_tool/
 test-app-flutter/build/
 test-app-flutter/.flutter-plugins

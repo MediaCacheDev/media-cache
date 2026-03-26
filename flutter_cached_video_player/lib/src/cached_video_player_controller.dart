@@ -5,8 +5,6 @@ import 'package:flutter_media_cache/flutter_media_cache.dart';
 
 enum VideoPlayerState { idle, initializing, ready, playing, paused, ended, error }
 
-enum VideoPrefetchStrategy { progressive, full }
-
 class CachedVideoPlayerValue {
   final Duration position;
   final Duration duration;
