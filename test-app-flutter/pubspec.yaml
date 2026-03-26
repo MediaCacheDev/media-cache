@@ -9,6 +9,8 @@ dependencies:
     sdk: flutter
   flutter_media_cache:
     path: ../flutter_media_cache
+  flutter_cached_video_player:
+    path: ../flutter_cached_video_player
   video_player: ^2.8.0
   path_provider: ^2.1.0
 flutter:

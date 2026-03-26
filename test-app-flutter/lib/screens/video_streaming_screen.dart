@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:video_player/video_player.dart';
 import 'package:flutter_media_cache/flutter_media_cache.dart';
+import 'package:flutter_cached_video_player/flutter_cached_video_player.dart';
 import '../demo_config.dart';
 
 class VideoStreamingScreen extends StatefulWidget {
@@ -12,8 +12,7 @@ class VideoStreamingScreen extends StatefulWidget {
 }
 
 class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
-  VideoPlayerController? _controller;
-  StreamingSession? _session;
+  CachedVideoPlayerController? _controller;
   Timer? _pollTimer;
   CacheStats? _stats;
   List<ByteRange> _cachedRanges = [];
@@ -77,41 +76,28 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
     _tearDown();
     widget.cache.clear();
 
-    final session = widget.cache.createStreamingSession(
-      DemoConfig.videoUrl,
-      DemoConfig.videoUrl,
+    final controller = CachedVideoPlayerController(
+      cache: widget.cache,
+      url: DemoConfig.videoUrl,
       prefetchStrategy: _prefetchStrategy,
     );
-    _session = session;
-
-    if (_prefetchStrategy == VideoPrefetchStrategy.full) {
-      session.requestRange(0, -1);
-    } else {
-      session.requestRange(0, 5 * 1024 * 1024);
-    }
-
-    await Future.delayed(const Duration(milliseconds: 500));
-
-    final controller =
-        VideoPlayerController.networkUrl(Uri.parse(DemoConfig.videoUrl));
-    await controller.initialize();
 
     controller.addListener(() {
       if (!mounted) return;
-      final value = controller.value;
       setState(() {
-        _position = value.position;
-        _duration = value.duration;
-        _playerState = _describeState(value);
+        _position = controller.value.position;
+        _duration = controller.value.duration;
+        _playerState = _describeState(controller.value);
       });
-
-      if (_prefetchStrategy == VideoPrefetchStrategy.progressive &&
-          _session != null) {
-        _requestProgressiveRange(value.position, value.duration);
-      }
     });
 
+    await controller.initialize();
     controller.play();
+
+    if (!mounted) {
+      controller.dispose();
+      return;
+    }
 
     setState(() {
       _controller = controller;
@@ -120,40 +106,19 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
     });
   }
 
-  void _requestProgressiveRange(Duration position, Duration duration) {
-    if (duration.inMilliseconds <= 0) return;
-    final posBytes = _estimateByteOffset(position, duration);
-    final windowEnd = posBytes + 5 * 1024 * 1024;
-    _session!.requestRange(posBytes, windowEnd);
-  }
-
-  int _estimateByteOffset(Duration position, Duration duration) {
-    if (duration.inMilliseconds <= 0) return 0;
-
-    final total = _totalFileSize > 0
-        ? _totalFileSize
-        : (_cachedRanges.isNotEmpty
-            ? _cachedRanges.map((r) => r.end).reduce((a, b) => a > b ? a : b)
-            : 0);
-    if (total <= 0) return 0;
-
-    return (position.inMilliseconds / duration.inMilliseconds * total).round();
-  }
-
-  String _describeState(VideoPlayerValue value) {
+  String _describeState(CachedVideoPlayerValue value) {
     if (value.isBuffering) return 'Buffering...';
     if (value.isPlaying) return 'Playing';
-    if (value.position >= value.duration &&
-        value.duration > Duration.zero) return 'Ended';
-    if (value.isInitialized) return 'Paused';
+    if (value.state == VideoPlayerState.ended) return 'Ended';
+    if (value.state == VideoPlayerState.ready ||
+        value.state == VideoPlayerState.paused) return 'Paused';
+    if (value.state == VideoPlayerState.error) return 'Error: ${value.errorMessage}';
     return 'Idle';
   }
 
   void _tearDown() {
     _controller?.dispose();
     _controller = null;
-    _session?.destroy();
-    _session = null;
     setState(() {
       _initialized = false;
       _playerState = 'Idle';
@@ -210,7 +175,7 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Play-while-cache · libmediacache',
+              'Cache-backed video · single HTTP stream',
               style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
             const SizedBox(height: 12),
@@ -244,22 +209,21 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
             const SizedBox(height: 12),
 
             if (_initialized && _controller != null)
-              AspectRatio(
-                aspectRatio: _controller!.value.aspectRatio,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Stack(
-                    alignment: Alignment.bottomCenter,
-                    children: [
-                      VideoPlayer(_controller!),
-                      _VideoOverlay(controller: _controller!),
-                      VideoProgressIndicator(
-                        _controller!,
-                        allowScrubbing: true,
-                        padding: const EdgeInsets.only(top: 24),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Stack(
+                  alignment: Alignment.bottomCenter,
+                  children: [
+                    CachedVideoPlayer(controller: _controller!),
+                    _VideoOverlay(controller: _controller!),
+                    SizedBox(
+                      height: 4,
+                      child: _PlaybackProgressBar(
+                        position: _position,
+                        duration: _duration,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               )
             else
@@ -449,7 +413,6 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
                               _startPlayback();
                             } else if (_controller!.value.isPlaying) {
                               _controller!.pause();
-                              _session?.playerIdle();
                             } else {
                               _controller!.play();
                             }
@@ -598,17 +561,36 @@ class _SparseBufferBar extends StatelessWidget {
   }
 }
 
+class _PlaybackProgressBar extends StatelessWidget {
+  final Duration position;
+  final Duration duration;
+
+  const _PlaybackProgressBar({required this.position, required this.duration});
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = duration.inMilliseconds > 0
+        ? (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0)
+        : 0.0;
+    return LinearProgressIndicator(
+      value: progress,
+      backgroundColor: Colors.white24,
+      valueColor: const AlwaysStoppedAnimation(Colors.white),
+    );
+  }
+}
+
 class _VideoOverlay extends StatelessWidget {
-  final VideoPlayerController controller;
+  final CachedVideoPlayerController controller;
   const _VideoOverlay({required this.controller});
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder(
-      valueListenable: controller,
-      builder: (context, value, child) {
-        final pos = value.position;
-        final dur = value.duration;
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final pos = controller.value.position;
+        final dur = controller.value.duration;
         return Positioned(
           top: 8,
           right: 8,

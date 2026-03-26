@@ -1,0 +1,22 @@
+name: flutter_cached_video_player
+description: Cache-backed video player for Flutter using ExoPlayer (Android) and AVPlayer (iOS) powered by libmediacache
+version: 1.0.0
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+  flutter: '>=3.10.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_media_cache:
+    path: ../flutter_media_cache
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.mediacache.cached_video_player
+        pluginClass: CachedVideoPlayerPlugin
+      ios:
+        pluginClass: CachedVideoPlayerPlugin
