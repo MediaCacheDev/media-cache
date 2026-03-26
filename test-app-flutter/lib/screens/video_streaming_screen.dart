@@ -41,18 +41,19 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
     super.dispose();
   }
 
-  void _refreshCacheState() {
+  Future<void> _refreshCacheState() async {
     try {
-      final stats = widget.cache.stats();
-      final ranges = widget.cache.bufferedRanges(DemoConfig.videoUrl);
+      final stats = await widget.cache.stats();
+      final ranges = await widget.cache.bufferedRanges(DemoConfig.videoUrl);
       final bytes = ranges.fold<int>(0, (sum, r) => sum + r.length);
 
       int resolvedTotal = _totalFileSize;
       try {
-        final ts = widget.cache.getTotalSize(DemoConfig.videoUrl);
+        final ts = await widget.cache.getTotalSize(DemoConfig.videoUrl);
         if (ts > 0) resolvedTotal = ts;
       } catch (_) {}
 
+      if (!mounted) return;
       setState(() {
         _stats = stats;
         _cachedRanges = ranges;
@@ -74,7 +75,7 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
     setState(() => _loading = true);
 
     _tearDown();
-    widget.cache.clear();
+    await widget.cache.clear();
 
     final controller = CachedVideoPlayerController(
       cache: widget.cache,
@@ -127,10 +128,10 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
     });
   }
 
-  void _changeStrategy(VideoPrefetchStrategy strategy) {
+  Future<void> _changeStrategy(VideoPrefetchStrategy strategy) async {
     if (strategy == _prefetchStrategy) return;
     _tearDown();
-    widget.cache.clear();
+    await widget.cache.clear();
     setState(() {
       _prefetchStrategy = strategy;
       _cachedRanges = [];
@@ -157,9 +158,9 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
           IconButton(
             icon: const Icon(Icons.delete_outline),
             tooltip: 'Clear Cache',
-            onPressed: () {
+            onPressed: () async {
               _tearDown();
-              widget.cache.clear();
+              await widget.cache.clear();
               setState(() {
                 _cachedRanges = [];
                 _cachedBytes = 0;
@@ -209,21 +210,34 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
             const SizedBox(height: 12),
 
             if (_initialized && _controller != null)
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Stack(
-                  alignment: Alignment.bottomCenter,
-                  children: [
-                    CachedVideoPlayer(controller: _controller!),
-                    _VideoOverlay(controller: _controller!),
-                    SizedBox(
-                      height: 4,
-                      child: _PlaybackProgressBar(
+              GestureDetector(
+                onTap: () {
+                  if (_controller!.value.isPlaying) {
+                    _controller!.pause();
+                  } else {
+                    _controller!.play();
+                  }
+                },
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Stack(
+                    alignment: Alignment.bottomCenter,
+                    children: [
+                      CachedVideoPlayer(controller: _controller!),
+                      _VideoOverlay(controller: _controller!),
+                      _SeekableProgressBar(
                         position: _position,
                         duration: _duration,
+                        onSeek: (fraction) {
+                          if (_duration > Duration.zero) {
+                            _controller!.seekTo(Duration(
+                              milliseconds: (fraction * _duration.inMilliseconds).toInt(),
+                            ));
+                          }
+                        },
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               )
             else
@@ -464,9 +478,9 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
             ),
             const SizedBox(height: 8),
             OutlinedButton(
-              onPressed: () {
+              onPressed: () async {
                 _tearDown();
-                widget.cache.clear();
+                await widget.cache.clear();
                 setState(() {
                   _cachedRanges = [];
                   _cachedBytes = 0;
@@ -561,22 +575,53 @@ class _SparseBufferBar extends StatelessWidget {
   }
 }
 
-class _PlaybackProgressBar extends StatelessWidget {
+class _SeekableProgressBar extends StatelessWidget {
   final Duration position;
   final Duration duration;
+  final ValueChanged<double>? onSeek;
 
-  const _PlaybackProgressBar({required this.position, required this.duration});
+  const _SeekableProgressBar({
+    required this.position,
+    required this.duration,
+    this.onSeek,
+  });
 
   @override
   Widget build(BuildContext context) {
     final progress = duration.inMilliseconds > 0
         ? (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0)
         : 0.0;
-    return LinearProgressIndicator(
-      value: progress,
-      backgroundColor: Colors.white24,
-      valueColor: const AlwaysStoppedAnimation(Colors.white),
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (details) => _seekFromTap(details, context),
+      onHorizontalDragUpdate: (details) => _seekFromDrag(details, context),
+      child: SizedBox(
+        height: 24,
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: SizedBox(
+            height: 4,
+            child: LinearProgressIndicator(
+              value: progress,
+              backgroundColor: Colors.white24,
+              valueColor: const AlwaysStoppedAnimation(Colors.white),
+            ),
+          ),
+        ),
+      ),
     );
+  }
+
+  void _seekFromTap(TapDownDetails details, BuildContext context) {
+    final box = context.findRenderObject() as RenderBox;
+    final fraction = (details.localPosition.dx / box.size.width).clamp(0.0, 1.0);
+    onSeek?.call(fraction);
+  }
+
+  void _seekFromDrag(DragUpdateDetails details, BuildContext context) {
+    final box = context.findRenderObject() as RenderBox;
+    final fraction = (details.localPosition.dx / box.size.width).clamp(0.0, 1.0);
+    onSeek?.call(fraction);
   }
 }
 

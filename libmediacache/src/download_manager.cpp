@@ -324,8 +324,10 @@ void DownloadManager::enqueue(const DownloadRequest& request,
     {
         std::lock_guard<std::mutex> lock(mutex_);
 
-        // Deduplication: if already in-flight or queued, subscribe to existing
-        auto it = inFlight_.find(request.key);
+        std::string ifKey = makeInFlightKey(request.key, request.rangeStart, request.rangeEnd);
+
+        // Deduplication: same key AND same range → subscribe to existing
+        auto it = inFlight_.find(ifKey);
         if (it != inFlight_.end()) {
             it->second.subscribers++;
             if (onProgress) it->second.progressCallbacks.push_back(onProgress);
@@ -336,17 +338,17 @@ void DownloadManager::enqueue(const DownloadRequest& request,
         // Register as new in-flight entry
         InFlightEntry ife;
         ife.subscribers = 1;
+        ife.baseKey = request.key;
         if (onProgress) ife.progressCallbacks.push_back(onProgress);
         if (onComplete) ife.completionCallbacks.push_back(onComplete);
-        inFlight_[request.key] = std::move(ife);
+        inFlight_[ifKey] = std::move(ife);
 
         // Fan-out callbacks that notify all subscribers
-        std::string key = request.key;
-        auto fanOutProgress = [this, key](const DownloadProgress& p) {
+        auto fanOutProgress = [this, ifKey](const DownloadProgress& p) {
             std::vector<ProgressCallback> cbs;
             {
                 std::lock_guard<std::mutex> lk(mutex_);
-                auto fit = inFlight_.find(key);
+                auto fit = inFlight_.find(ifKey);
                 if (fit != inFlight_.end()) {
                     cbs = fit->second.progressCallbacks;
                 }
@@ -356,11 +358,11 @@ void DownloadManager::enqueue(const DownloadRequest& request,
             }
         };
 
-        auto fanOutComplete = [this, key](const DownloadResult& r) {
+        auto fanOutComplete = [this, ifKey](const DownloadResult& r) {
             std::vector<CompletionCallback> cbs;
             {
                 std::lock_guard<std::mutex> lk(mutex_);
-                auto fit = inFlight_.find(key);
+                auto fit = inFlight_.find(ifKey);
                 if (fit != inFlight_.end()) {
                     cbs = fit->second.completionCallbacks;
                     inFlight_.erase(fit);
@@ -384,14 +386,21 @@ void DownloadManager::cancel(const std::string& key) {
     std::string url;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        auto fit = inFlight_.find(key);
-        if (fit != inFlight_.end()) {
-            fit->second.subscribers--;
-            if (fit->second.subscribers > 0) {
-                // Other subscribers still want this download
-                return;
+
+        // Decrement subscribers for all in-flight entries matching this base key.
+        // Erase any whose subscriber count drops to zero.
+        std::string prefix = key + "|";
+        for (auto it = inFlight_.begin(); it != inFlight_.end(); ) {
+            if (it->second.baseKey == key) {
+                it->second.subscribers--;
+                if (it->second.subscribers <= 0) {
+                    it = inFlight_.erase(it);
+                } else {
+                    ++it;
+                }
+            } else {
+                ++it;
             }
-            inFlight_.erase(fit);
         }
 
         cancelled_[key] = true;

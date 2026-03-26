@@ -1,14 +1,6 @@
 #import "CacheResourceLoaderDelegate.h"
-#include <dlfcn.h>
+#import <MediaCacheKit/CMediaCache.h>
 #include <os/log.h>
-
-// C API function pointers resolved at runtime from flutter_media_cache's libmediacache
-static void *(*fn_create_session)(void *, const char *, const char *, int) = NULL;
-static void (*fn_destroy_session)(void *) = NULL;
-static int (*fn_read_blocking)(void *, const char *, int64_t, int64_t, uint8_t *, size_t) = NULL;
-static void (*fn_request_range)(void *, int64_t, int64_t) = NULL;
-static void (*fn_session_player_idle)(void *) = NULL;
-static int64_t (*fn_get_total_size)(void *, const char *) = NULL;
 
 static os_log_t mcLog(void) {
     static os_log_t log = nil;
@@ -19,24 +11,9 @@ static os_log_t mcLog(void) {
     return log;
 }
 
-static void resolveSymbols(void) {
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        fn_create_session = (decltype(fn_create_session))dlsym(RTLD_DEFAULT, "mc_create_session");
-        fn_destroy_session = (decltype(fn_destroy_session))dlsym(RTLD_DEFAULT, "mc_destroy_session");
-        fn_read_blocking = (decltype(fn_read_blocking))dlsym(RTLD_DEFAULT, "mc_read_blocking");
-        fn_request_range = (decltype(fn_request_range))dlsym(RTLD_DEFAULT, "mc_request_range");
-        fn_session_player_idle = (decltype(fn_session_player_idle))dlsym(RTLD_DEFAULT, "mc_session_player_idle");
-        fn_get_total_size = (decltype(fn_get_total_size))dlsym(RTLD_DEFAULT, "mc_get_total_size");
-        os_log_info(mcLog(), "symbols: session=%p read=%p range=%p idle=%p total=%p",
-                    fn_create_session, fn_read_blocking, fn_request_range,
-                    fn_session_player_idle, fn_get_total_size);
-    });
-}
-
 @interface CacheResourceLoaderDelegate ()
-@property (nonatomic, assign) mc_cache_ptr cachePtr;
-@property (nonatomic, assign) mc_session_ptr session;
+@property (nonatomic, assign) mc_cache_t cachePtr;
+@property (nonatomic, assign) mc_session_t session;
 @property (nonatomic, copy) NSString *key;
 @property (nonatomic, strong) NSURL *originalURL;
 @property (nonatomic, assign) int prefetchStrategy;
@@ -54,8 +31,7 @@ static void resolveSymbols(void) {
                 prefetchStrategy:(int)prefetchStrategy {
     self = [super init];
     if (self) {
-        resolveSymbols();
-        _cachePtr = cachePtr;
+        _cachePtr = (mc_cache_t)cachePtr;
         _key = [key copy];
         _originalURL = originalURL;
         _contentLength = contentLength;
@@ -64,18 +40,16 @@ static void resolveSymbols(void) {
         _contentLengthResolved = NO;
         _fullDownloadStarted = NO;
 
-        if (fn_create_session) {
-            _session = fn_create_session(cachePtr, key.UTF8String,
-                                         originalURL.absoluteString.UTF8String,
-                                         prefetchStrategy);
-        }
+        _session = mc_create_session(_cachePtr, key.UTF8String,
+                                     originalURL.absoluteString.UTF8String,
+                                     prefetchStrategy);
     }
     return self;
 }
 
 - (void)dealloc {
-    if (_session && fn_destroy_session) {
-        fn_destroy_session(_session);
+    if (_session) {
+        mc_destroy_session(_session);
     }
 }
 
@@ -83,6 +57,12 @@ static void resolveSymbols(void) {
 
 - (BOOL)resourceLoader:(AVAssetResourceLoader *)resourceLoader
 shouldWaitForLoadingOfRequestedResource:(AVAssetResourceLoadingRequest *)loadingRequest {
+    AVAssetResourceLoadingDataRequest *dr = loadingRequest.dataRequest;
+    os_log_info(mcLog(), "shouldWait: offset=%lld length=%lld allToEnd=%d hasContentInfo=%d",
+                dr ? dr.requestedOffset : -1,
+                dr ? (long long)dr.requestedLength : -1,
+                dr ? dr.requestsAllDataToEndOfResource : 0,
+                loadingRequest.contentInformationRequest != nil);
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         [self handleLoadingRequest:loadingRequest];
     });
@@ -91,8 +71,8 @@ shouldWaitForLoadingOfRequestedResource:(AVAssetResourceLoadingRequest *)loading
 
 - (void)resourceLoader:(AVAssetResourceLoader *)resourceLoader
 didCancelLoadingRequest:(AVAssetResourceLoadingRequest *)loadingRequest {
-    if (_session && fn_session_player_idle) {
-        fn_session_player_idle(_session);
+    if (_session) {
+        mc_session_player_idle(_session);
     }
 }
 
@@ -102,6 +82,8 @@ didCancelLoadingRequest:(AVAssetResourceLoadingRequest *)loadingRequest {
     [self resolveContentLengthIfNeeded];
     [self startFullDownloadIfNeeded];
 
+    os_log_info(mcLog(), "handleLoading: contentLength=%lld", _contentLength);
+
     AVAssetResourceLoadingContentInformationRequest *info = loadingRequest.contentInformationRequest;
     if (info) {
         info.byteRangeAccessSupported = YES;
@@ -109,10 +91,12 @@ didCancelLoadingRequest:(AVAssetResourceLoadingRequest *)loadingRequest {
         if (_contentLength > 0) {
             info.contentLength = _contentLength;
         }
+        os_log_info(mcLog(), "contentInfo: type=%{public}@ length=%lld", _contentType, _contentLength);
     }
 
     AVAssetResourceLoadingDataRequest *dataRequest = loadingRequest.dataRequest;
     if (!dataRequest) {
+        os_log_info(mcLog(), "no dataRequest, finishing");
         [loadingRequest finishLoading];
         return;
     }
@@ -130,12 +114,15 @@ didCancelLoadingRequest:(AVAssetResourceLoadingRequest *)loadingRequest {
         end = MIN(end, _contentLength);
     }
     if (end <= offset) {
+        os_log_info(mcLog(), "empty range, finishing");
         [loadingRequest finishLoading];
         return;
     }
 
-    if (_session && fn_request_range) {
-        fn_request_range(_session, offset, end);
+    os_log_info(mcLog(), "dataRequest: [%lld, %lld) (%lld bytes)", offset, end, end - offset);
+
+    if (_session) {
+        mc_request_range(_session, offset, end);
     }
 
     const int64_t chunkSize = 256 * 1024;
@@ -144,6 +131,7 @@ didCancelLoadingRequest:(AVAssetResourceLoadingRequest *)loadingRequest {
 
     while (currentOffset < end) {
         if (loadingRequest.isCancelled) {
+            os_log_info(mcLog(), "request cancelled at offset=%lld", currentOffset);
             free(buffer);
             return;
         }
@@ -151,17 +139,15 @@ didCancelLoadingRequest:(AVAssetResourceLoadingRequest *)loadingRequest {
         int64_t chunkEnd = MIN(currentOffset + chunkSize, end);
         int thisLength = (int)(chunkEnd - currentOffset);
 
-        int bytesRead = 0;
-        if (fn_read_blocking) {
-            bytesRead = fn_read_blocking(_cachePtr, _key.UTF8String,
+        int bytesRead = mc_read_blocking(_cachePtr, _key.UTF8String,
                                          currentOffset, chunkEnd,
                                          buffer, thisLength);
-        }
 
         if (bytesRead > 0) {
             [dataRequest respondWithData:[NSData dataWithBytes:buffer length:bytesRead]];
             currentOffset += bytesRead;
         } else {
+            os_log_error(mcLog(), "readBlocking returned %d at offset=%lld", bytesRead, currentOffset);
             free(buffer);
             [loadingRequest finishLoadingWithError:
                 [NSError errorWithDomain:@"CachedVideoPlayer" code:-1
@@ -170,17 +156,18 @@ didCancelLoadingRequest:(AVAssetResourceLoadingRequest *)loadingRequest {
         }
     }
 
+    os_log_info(mcLog(), "finished loading [%lld, %lld)", offset, end);
     free(buffer);
     [loadingRequest finishLoading];
 }
 
 - (void)startFullDownloadIfNeeded {
-    if (_prefetchStrategy != 1) return; // not FULL
+    if (_prefetchStrategy != 1) return;
     if (_contentLength <= 0) return;
     if (_fullDownloadStarted) return;
     _fullDownloadStarted = YES;
-    if (_session && fn_request_range) {
-        fn_request_range(_session, 0, _contentLength);
+    if (_session) {
+        mc_request_range(_session, 0, _contentLength);
     }
 }
 
@@ -192,16 +179,14 @@ didCancelLoadingRequest:(AVAssetResourceLoadingRequest *)loadingRequest {
 
     if (_contentLength > 0) return;
 
-    // Try getting from cache metadata first
-    if (fn_get_total_size) {
-        int64_t ts = fn_get_total_size(_cachePtr, _key.UTF8String);
+    if (_cachePtr) {
+        int64_t ts = mc_get_total_size(_cachePtr, _key.UTF8String);
         if (ts > 0) {
             _contentLength = ts;
             return;
         }
     }
 
-    // Fall back to HEAD request
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:_originalURL];
     request.HTTPMethod = @"HEAD";
 

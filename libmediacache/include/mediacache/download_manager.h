@@ -117,10 +117,16 @@ private:
 
     struct InFlightEntry {
         int subscribers = 1;
+        std::string baseKey;
         std::vector<ProgressCallback> progressCallbacks;
         std::vector<CompletionCallback> completionCallbacks;
     };
     std::unordered_map<std::string, InFlightEntry> inFlight_;
+
+    static std::string makeInFlightKey(const std::string& key,
+                                       int64_t rangeStart, int64_t rangeEnd) {
+        return key + "|" + std::to_string(rangeStart) + "|" + std::to_string(rangeEnd);
+    }
     std::vector<std::thread> workers_;
     std::atomic<bool> running_{false};
     DataAvailableCallback dataAvailableCb_;

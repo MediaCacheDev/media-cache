@@ -24,22 +24,9 @@ apply plugin: "kotlin-android"
 android {
     namespace = "com.mediacache.flutter_media_cache"
     compileSdk = 34
-    ndkVersion = "25.1.8937393"
 
     defaultConfig {
         minSdk = 24
-        externalNativeBuild {
-            cmake {
-                cppFlags "-std=c++17"
-                arguments "-DANDROID_STL=c++_shared"
-            }
-        }
-    }
-
-    externalNativeBuild {
-        cmake {
-            path = file("../src/CMakeLists.txt")
-        }
     }
 
     sourceSets {
@@ -59,5 +46,5 @@ android {
 }
 
 dependencies {
-    implementation "com.squareup.okhttp3:okhttp:4.12.0"
+    implementation project(':mediacache-android')
 }

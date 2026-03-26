@@ -24,22 +24,9 @@ apply plugin: "kotlin-android"
 android {
     namespace = "com.mediacache.cached_video_player"
     compileSdk = 34
-    ndkVersion = "25.1.8937393"
 
     defaultConfig {
         minSdk = 24
-        externalNativeBuild {
-            cmake {
-                cppFlags "-std=c++17"
-                arguments "-DANDROID_STL=c++_shared"
-            }
-        }
-    }
-
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-        }
     }
 
     sourceSets {
@@ -59,6 +46,7 @@ android {
 }
 
 dependencies {
+    implementation project(':mediacache-android')
     implementation "androidx.media3:media3-exoplayer:1.5.1"
     implementation "androidx.media3:media3-common:1.5.1"
     implementation "androidx.media3:media3-datasource:1.5.1"

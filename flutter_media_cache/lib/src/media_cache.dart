@@ -5,16 +5,55 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 
 import 'bindings.dart';
+import 'media_cache_android.dart';
 import 'types.dart';
 
 class MediaCache {
-  static final _bindings = MediaCacheBindings();
-  late final Pointer<Void> _native;
-  Pointer<Void> _connectivityObserver = nullptr;
-  bool _disposed = false;
+  static MediaCacheBindings? _bindings;
+  static final bool _isAndroid = Platform.isAndroid;
+
+  // FFI state (non-Android)
+  Pointer<Void> _native = Pointer.fromAddress(0);
+  Pointer<Void> _connectivityObserver = Pointer.fromAddress(0);
   final List<int> _listenerIds = [];
 
-  MediaCache({required CacheConfig config}) {
+  // Android MethodChannel state
+  MediaCacheAndroid? _android;
+
+  bool _disposed = false;
+
+  MediaCache._();
+
+  /// Async factory — works on all platforms.
+  static Future<MediaCache> create({required CacheConfig config}) async {
+    final mc = MediaCache._();
+    if (_isAndroid) {
+      mc._android = MediaCacheAndroid();
+      await mc._android!.init(config);
+    } else {
+      mc._initNative(config);
+    }
+    return mc;
+  }
+
+  /// Sync constructor — only works on non-Android platforms (iOS, macOS, etc.).
+  factory MediaCache({required CacheConfig config}) {
+    if (_isAndroid) {
+      throw StateError('On Android, use MediaCache.create() instead');
+    }
+    final mc = MediaCache._();
+    mc._initNative(config);
+    return mc;
+  }
+
+  factory MediaCache.simple({required String basePath, int maxSizeBytes = 500000000}) {
+    return MediaCache(config: CacheConfig(basePath: basePath, maxSizeBytes: maxSizeBytes));
+  }
+
+  void _initNative(CacheConfig config) {
+    _bindings ??= MediaCacheBindings();
+    final b = _bindings!;
+
     final configPtr = calloc<McConfig>();
     final pathPtr = config.basePath.toNativeUtf8();
     configPtr.ref.basePath = pathPtr;
@@ -33,23 +72,16 @@ class MediaCache {
     configPtr.ref.retry.retryOnReconnect = config.retryOnReconnect ? 1 : 0;
 
     if (config.retryOnReconnect) {
-      _connectivityObserver = _bindings.createConnectivityObserver();
+      _connectivityObserver = b.createConnectivityObserver();
       configPtr.ref.connectivity = _connectivityObserver;
     } else {
       configPtr.ref.connectivity = nullptr;
     }
 
-    // Use platform-specific creators that bundle a native HTTP implementation:
-    //   Android → OkHttp via JNI (registered by FlutterMediaCachePlugin)
-    //   iOS     → NSURLSession (compiled into the plugin via podspec)
-    //   Other   → no HTTP (downloads will fail gracefully)
-    if (Platform.isAndroid && _bindings.createWithOkhttp != null) {
-      _native = _bindings.createWithOkhttp!(configPtr);
-    } else if ((Platform.isIOS || Platform.isMacOS) &&
-        _bindings.createWithUrlsession != null) {
-      _native = _bindings.createWithUrlsession!(configPtr);
+    if ((Platform.isIOS || Platform.isMacOS) && b.createWithUrlsession != null) {
+      _native = b.createWithUrlsession!(configPtr);
     } else {
-      _native = _bindings.create(configPtr);
+      _native = b.create(configPtr);
     }
 
     calloc.free(pathPtr);
@@ -60,29 +92,33 @@ class MediaCache {
     }
   }
 
-  /// Simplified constructor matching the previous API.
-  MediaCache.simple({required String basePath, int maxSizeBytes = 500000000})
-      : this(config: CacheConfig(basePath: basePath, maxSizeBytes: maxSizeBytes));
-
-  void dispose() {
-    if (!_disposed) {
+  Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    if (_isAndroid) {
+      await _android!.dispose();
+    } else {
+      final b = _bindings!;
       for (final id in _listenerIds) {
-        _bindings.removeEvent(_native, id);
+        b.removeEvent(_native, id);
       }
       _listenerIds.clear();
-      _bindings.destroy(_native);
+      b.destroy(_native);
       if (_connectivityObserver != nullptr) {
-        _bindings.destroyConnectivityObserver(_connectivityObserver);
-        _connectivityObserver = nullptr;
+        b.destroyConnectivityObserver(_connectivityObserver);
+        _connectivityObserver = Pointer.fromAddress(0);
       }
-      _disposed = true;
     }
   }
 
-  void setOnline(bool online) {
+  Future<void> setOnline(bool online) async {
     _checkDisposed();
-    if (_connectivityObserver != nullptr) {
-      _bindings.setOnline(_connectivityObserver, online ? 1 : 0);
+    if (_isAndroid) {
+      await _android!.setOnline(online);
+    } else {
+      if (_connectivityObserver != nullptr) {
+        _bindings!.setOnline(_connectivityObserver, online ? 1 : 0);
+      }
     }
   }
 
@@ -90,16 +126,29 @@ class MediaCache {
     if (_disposed) throw StateError('MediaCache has been disposed');
   }
 
-  Pointer<Void> get nativePointer {
+  /// The raw native pointer address. Pass to the video player plugin.
+  int get nativePointerAddress {
     _checkDisposed();
-    return _native;
+    if (_isAndroid) return _android!.nativePointerAddress;
+    return _native.address;
   }
+
+  /// Legacy accessor. Wraps the address in a Pointer for FFI consumers.
+  Pointer<Void> get nativePointer => Pointer.fromAddress(nativePointerAddress);
 
   // ── Get ──────────────────────────────────────────────────────────────
 
-  CacheResult get(String url, {GetOptions? options}) {
+  Future<CacheResult> get(String url, {GetOptions? options}) async {
     _checkDisposed();
     final opts = options ?? const GetOptions();
+    if (_isAndroid) return _android!.get(url, opts);
+    return _getNative(url, opts);
+  }
+
+  Future<CacheResult> getAsync(String url, {GetOptions? options}) => get(url, options: options);
+
+  CacheResult _getNative(String url, GetOptions opts) {
+    final b = _bindings!;
     final urlPtr = url.toNativeUtf8();
     final optsPtr = calloc<McGetOptions>();
 
@@ -170,7 +219,7 @@ class MediaCache {
       optsPtr.ref.resolveSignedUrl = nullptr;
       optsPtr.ref.resolveSignedUrlCtx = nullptr;
 
-      final result = _bindings.get(_native, urlPtr, optsPtr);
+      final result = b.get(_native, urlPtr, optsPtr);
 
       final error = result.error != nullptr ? result.error.toDartString() : null;
       if (error != null && error.isNotEmpty) {
@@ -188,62 +237,56 @@ class MediaCache {
       calloc.free(urlPtr);
       if (cacheKeyPtr != null) calloc.free(cacheKeyPtr);
       if (integrityPtr != null) calloc.free(integrityPtr);
-      for (final p in tagPtrs) {
-        calloc.free(p);
-      }
+      for (final p in tagPtrs) calloc.free(p);
       if (tagsArray != null) calloc.free(tagsArray);
-      for (final p in hkPtrs) {
-        calloc.free(p);
-      }
-      for (final p in hvPtrs) {
-        calloc.free(p);
-      }
+      for (final p in hkPtrs) calloc.free(p);
+      for (final p in hvPtrs) calloc.free(p);
       if (hkArray != null) calloc.free(hkArray);
       if (hvArray != null) calloc.free(hvArray);
       calloc.free(optsPtr);
     }
   }
 
-  /// Runs [get] on an isolate to avoid blocking the UI thread.
-  Future<CacheResult> getAsync(String url, {GetOptions? options}) async {
-    return get(url, options: options);
-  }
-
   // ── Has / Invalidate / Clear ─────────────────────────────────────────
 
-  bool has(String key) {
+  Future<bool> has(String key) async {
     _checkDisposed();
+    if (_isAndroid) return _android!.has(key);
     final keyPtr = key.toNativeUtf8();
-    final result = _bindings.has(_native, keyPtr) != 0;
+    final result = _bindings!.has(_native, keyPtr) != 0;
     calloc.free(keyPtr);
     return result;
   }
 
-  void invalidate(String key) {
+  Future<void> invalidate(String key) async {
     _checkDisposed();
+    if (_isAndroid) return _android!.invalidate(key);
     final keyPtr = key.toNativeUtf8();
-    _bindings.invalidate(_native, keyPtr);
+    _bindings!.invalidate(_native, keyPtr);
     calloc.free(keyPtr);
   }
 
-  int invalidateByTag(String tag) {
+  Future<int> invalidateByTag(String tag) async {
     _checkDisposed();
+    if (_isAndroid) return _android!.invalidateByTag(tag);
     final tagPtr = tag.toNativeUtf8();
-    final count = _bindings.invalidateByTag(_native, tagPtr);
+    final count = _bindings!.invalidateByTag(_native, tagPtr);
     calloc.free(tagPtr);
     return count;
   }
 
-  void clear() {
+  Future<void> clear() async {
     _checkDisposed();
-    _bindings.clear(_native);
+    if (_isAndroid) return _android!.clear();
+    _bindings!.clear(_native);
   }
 
   // ── Stats / Metrics ──────────────────────────────────────────────────
 
-  CacheStats stats() {
+  Future<CacheStats> stats() async {
     _checkDisposed();
-    final s = _bindings.getStats(_native);
+    if (_isAndroid) return _android!.stats();
+    final s = _bindings!.getStats(_native);
     return CacheStats(
       totalSize: s.totalSize,
       maxSize: s.maxSize,
@@ -254,9 +297,10 @@ class MediaCache {
     );
   }
 
-  CacheMetrics metrics() {
+  Future<CacheMetrics> metrics() async {
     _checkDisposed();
-    final m = _bindings.getMetrics(_native);
+    if (_isAndroid) return _android!.metrics();
+    final m = _bindings!.getMetrics(_native);
     return CacheMetrics(
       totalRequests: m.totalRequests,
       cacheHits: m.cacheHits,
@@ -275,20 +319,24 @@ class MediaCache {
     );
   }
 
-  void resetMetrics() {
+  Future<void> resetMetrics() async {
     _checkDisposed();
-    _bindings.resetMetrics(_native);
+    if (_isAndroid) return _android!.resetMetrics();
+    _bindings!.resetMetrics(_native);
   }
 
   // ── List / Sync ──────────────────────────────────────────────────────
 
-  List<CacheEntry> listAll() {
+  Future<List<CacheEntry>> listAll() async {
     _checkDisposed();
-    final count = _bindings.entryCount(_native);
+    if (_isAndroid) return _android!.listAll();
+
+    final b = _bindings!;
+    final count = b.entryCount(_native);
     if (count <= 0) return [];
 
     final entriesPtr = calloc<McEntry>(count);
-    final actualCount = _bindings.listAll(_native, entriesPtr, count);
+    final actualCount = b.listAll(_native, entriesPtr, count);
 
     final entries = <CacheEntry>[];
     for (int i = 0; i < actualCount; i++) {
@@ -308,9 +356,10 @@ class MediaCache {
     return entries;
   }
 
-  SyncResult sync({bool removeOrphans = true}) {
+  Future<SyncResult> sync({bool removeOrphans = true}) async {
     _checkDisposed();
-    final r = _bindings.sync(_native, removeOrphans ? 1 : 0);
+    if (_isAndroid) return _android!.sync(removeOrphans: removeOrphans);
+    final r = _bindings!.sync(_native, removeOrphans ? 1 : 0);
     return SyncResult(
       orphanedEntries: r.orphanedEntries,
       orphanedFiles: r.orphanedFiles,
@@ -320,55 +369,63 @@ class MediaCache {
 
   // ── Downloads ────────────────────────────────────────────────────────
 
-  void enqueueDownload(
+  Future<void> enqueueDownload(
     String key,
     String url, {
     int rangeStart = -1,
     int rangeEnd = -1,
     DownloadPriority priority = DownloadPriority.normal,
-  }) {
+  }) async {
     _checkDisposed();
+    if (_isAndroid) {
+      return _android!.enqueueDownload(key, url,
+          rangeStart: rangeStart, rangeEnd: rangeEnd, priority: priority.value);
+    }
     final keyPtr = key.toNativeUtf8();
     final urlPtr = url.toNativeUtf8();
-    _bindings.enqueueDownload(
-        _native, keyPtr, urlPtr, rangeStart, rangeEnd, priority.value);
+    _bindings!.enqueueDownload(_native, keyPtr, urlPtr, rangeStart, rangeEnd, priority.value);
     calloc.free(keyPtr);
     calloc.free(urlPtr);
   }
 
-  void cancelDownload(String key) {
+  Future<void> cancelDownload(String key) async {
     _checkDisposed();
+    if (_isAndroid) return _android!.cancelDownload(key);
     final keyPtr = key.toNativeUtf8();
-    _bindings.cancelDownload(_native, keyPtr);
+    _bindings!.cancelDownload(_native, keyPtr);
     calloc.free(keyPtr);
   }
 
   // ── Streaming ────────────────────────────────────────────────────────
 
-  StreamingSession createStreamingSession(
+  Future<StreamingSession> createStreamingSession(
     String key,
     String url, {
     VideoPrefetchStrategy prefetchStrategy = VideoPrefetchStrategy.progressive,
-  }) {
+  }) async {
     _checkDisposed();
+    if (_isAndroid) {
+      final sessionHandle = await _android!.createSession(key, url, prefetchStrategy.value);
+      return StreamingSession._android(this, sessionHandle, key);
+    }
     final keyPtr = key.toNativeUtf8();
     final urlPtr = url.toNativeUtf8();
-    final session =
-        _bindings.createSession(_native, keyPtr, urlPtr, prefetchStrategy.value);
+    final session = _bindings!.createSession(_native, keyPtr, urlPtr, prefetchStrategy.value);
     calloc.free(keyPtr);
     calloc.free(urlPtr);
-    return StreamingSession._(this, session, key);
+    return StreamingSession._native(this, session, key);
   }
 
-  Uint8List readBlocking(String key, int start, int end) {
+  Future<Uint8List> readBlocking(String key, int start, int end) async {
     _checkDisposed();
+    if (_isAndroid) return _android!.readBlocking(key, start, end);
+
     final size = end - start;
     if (size <= 0) return Uint8List(0);
 
     final keyPtr = key.toNativeUtf8();
     final buffer = calloc<Uint8>(size);
-    final bytesRead =
-        _bindings.readBlocking(_native, keyPtr, start, end, buffer, size);
+    final bytesRead = _bindings!.readBlocking(_native, keyPtr, start, end, buffer, size);
     calloc.free(keyPtr);
 
     if (bytesRead <= 0) {
@@ -382,28 +439,28 @@ class MediaCache {
     return result;
   }
 
-  int getTotalSize(String key) {
+  Future<int> getTotalSize(String key) async {
     _checkDisposed();
+    if (_isAndroid) return _android!.getTotalSize(key);
     final keyPtr = key.toNativeUtf8();
-    final result = _bindings.getTotalSize(_native, keyPtr);
+    final result = _bindings!.getTotalSize(_native, keyPtr);
     calloc.free(keyPtr);
     return result;
   }
 
-  List<ByteRange> bufferedRanges(String key) {
+  Future<List<ByteRange>> bufferedRanges(String key) async {
     _checkDisposed();
+    if (_isAndroid) return _android!.bufferedRanges(key);
+
     const maxRanges = 256;
     final keyPtr = key.toNativeUtf8();
     final rangesPtr = calloc<Int64>(maxRanges * 2);
-    final count = _bindings.getBufferedRanges(_native, keyPtr, rangesPtr, maxRanges);
+    final count = _bindings!.getBufferedRanges(_native, keyPtr, rangesPtr, maxRanges);
     calloc.free(keyPtr);
 
     final ranges = <ByteRange>[];
     for (int i = 0; i < count; i++) {
-      ranges.add(ByteRange(
-        start: rangesPtr[i * 2],
-        end: rangesPtr[i * 2 + 1],
-      ));
+      ranges.add(ByteRange(start: rangesPtr[i * 2], end: rangesPtr[i * 2 + 1]));
     }
     calloc.free(rangesPtr);
     return ranges;
@@ -411,27 +468,6 @@ class MediaCache {
 
   // ── Events ───────────────────────────────────────────────────────────
 
-  int onEvent(
-    EventType eventType,
-    Pointer<NativeFunction<McEventCallbackNative>> callback, {
-    Pointer<Void>? userData,
-  }) {
-    _checkDisposed();
-    final id = _bindings.onEvent(
-        _native, eventType.value, callback, userData ?? nullptr);
-    _listenerIds.add(id);
-    return id;
-  }
-
-  void removeEvent(int listenerId) {
-    _checkDisposed();
-    _bindings.removeEvent(_native, listenerId);
-    _listenerIds.remove(listenerId);
-  }
-
-  /// Polls metrics at [interval] and emits synthetic [CacheEvent]s when
-  /// counters change. This avoids the complexity of native FFI callbacks
-  /// on Dart isolates while still providing a reactive event stream.
   Stream<CacheEvent> eventStream({
     Duration interval = const Duration(milliseconds: 750),
   }) {
@@ -442,41 +478,7 @@ class MediaCache {
 
     controller = StreamController<CacheEvent>.broadcast(
       onListen: () {
-        prev = metrics();
-        timer = Timer.periodic(interval, (_) {
-          if (_disposed) {
-            timer?.cancel();
-            controller.close();
-            return;
-          }
-          final m = metrics();
-          final p = prev!;
-          if (m.cacheHits > p.cacheHits) {
-            controller.add(CacheEvent(
-              type: EventType.cacheHit,
-              key: '',
-              sizeBytes: 0,
-              percent: 0,
-            ));
-          }
-          if (m.cacheMisses > p.cacheMisses) {
-            controller.add(CacheEvent(
-              type: EventType.cacheMiss,
-              key: '',
-              sizeBytes: m.totalBytesDownloaded - p.totalBytesDownloaded,
-              percent: 0,
-            ));
-          }
-          if (m.totalErrors > p.totalErrors) {
-            controller.add(CacheEvent(
-              type: EventType.error,
-              key: '',
-              sizeBytes: 0,
-              percent: 0,
-            ));
-          }
-          prev = m;
-        });
+        _startEventPolling(interval, controller);
       },
       onCancel: () {
         timer?.cancel();
@@ -485,41 +487,91 @@ class MediaCache {
 
     return controller.stream;
   }
+
+  void _startEventPolling(Duration interval, StreamController<CacheEvent> controller) {
+    Timer? timer;
+    CacheMetrics? prev;
+
+    () async {
+      prev = await metrics();
+      timer = Timer.periodic(interval, (_) async {
+        if (_disposed) {
+          timer?.cancel();
+          controller.close();
+          return;
+        }
+        final m = await metrics();
+        final p = prev!;
+        if (m.cacheHits > p.cacheHits) {
+          controller.add(CacheEvent(
+            type: EventType.cacheHit, key: '', sizeBytes: 0, percent: 0,
+          ));
+        }
+        if (m.cacheMisses > p.cacheMisses) {
+          controller.add(CacheEvent(
+            type: EventType.cacheMiss, key: '',
+            sizeBytes: m.totalBytesDownloaded - p.totalBytesDownloaded, percent: 0,
+          ));
+        }
+        if (m.totalErrors > p.totalErrors) {
+          controller.add(CacheEvent(
+            type: EventType.error, key: '', sizeBytes: 0, percent: 0,
+          ));
+        }
+        prev = m;
+      });
+    }();
+  }
 }
 
-/// Wraps a native streaming session (mc_session_t).
+/// Wraps a native streaming session.
 class StreamingSession {
   final MediaCache _cache;
-  final Pointer<Void> _session;
+  final Pointer<Void>? _session; // FFI (non-Android)
+  final int _sessionHandle; // MethodChannel (Android)
   final String key;
   bool _destroyed = false;
 
-  StreamingSession._(this._cache, this._session, this.key);
+  StreamingSession._native(this._cache, this._session, this.key) : _sessionHandle = 0;
 
-  void requestRange(int start, int end) {
+  StreamingSession._android(this._cache, this._sessionHandle, this.key) : _session = null;
+
+  Future<void> requestRange(int start, int end) async {
     if (_destroyed) return;
-    MediaCache._bindings.requestRange(_session, start, end);
+    if (MediaCache._isAndroid) {
+      await _cache._android!.requestRange(_sessionHandle, start, end);
+    } else {
+      MediaCache._bindings!.requestRange(_session!, start, end);
+    }
   }
 
-  Uint8List read(int start, int end) {
+  Future<Uint8List> read(int start, int end) async {
     if (_destroyed) return Uint8List(0);
     return _cache.readBlocking(key, start, end);
   }
 
-  void playerIdle() {
+  Future<void> playerIdle() async {
     if (_destroyed) return;
-    MediaCache._bindings.sessionPlayerIdle(_session);
+    if (MediaCache._isAndroid) {
+      await _cache._android!.sessionPlayerIdle(_sessionHandle);
+    } else {
+      MediaCache._bindings!.sessionPlayerIdle(_session!);
+    }
   }
 
-  List<ByteRange> bufferedRanges() {
+  Future<List<ByteRange>> bufferedRanges() async {
     if (_destroyed) return [];
     return _cache.bufferedRanges(key);
   }
 
-  void destroy() {
+  Future<void> destroy() async {
     if (!_destroyed) {
       _destroyed = true;
-      MediaCache._bindings.destroySession(_session);
+      if (MediaCache._isAndroid) {
+        await _cache._android!.destroySession(_sessionHandle);
+      } else {
+        MediaCache._bindings!.destroySession(_session!);
+      }
     }
   }
 }

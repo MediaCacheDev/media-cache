@@ -75,17 +75,27 @@ class CachedVideoPlayerController extends ChangeNotifier {
     this.prefetchStrategy = VideoPrefetchStrategy.progressive,
   });
 
-  static void _ensureEventListener() {
+  static Future<void> _ensureEventListener() async {
     if (_listenerRegistered) return;
     _listenerRegistered = true;
-    _eventChannel.receiveBroadcastStream().listen((event) {
-      if (event is Map) {
-        final playerId = event['playerId'] as int?;
-        if (playerId != null) {
-          _controllers[playerId]?._handleEvent(event);
+    final completer = Completer<void>();
+    _eventChannel.receiveBroadcastStream().listen(
+      (event) {
+        if (!completer.isCompleted) completer.complete();
+        if (event is Map) {
+          final playerId = event['playerId'] as int?;
+          if (playerId != null) {
+            _controllers[playerId]?._handleEvent(event);
+          }
         }
-      }
-    });
+      },
+      onError: (e) {
+        if (!completer.isCompleted) completer.complete();
+      },
+    );
+    // Give the EventChannel time to establish the native connection.
+    // The actual handshake happens on the next platform message cycle.
+    await Future<void>.delayed(Duration.zero);
   }
 
   Future<void> initialize() async {
@@ -93,7 +103,7 @@ class CachedVideoPlayerController extends ChangeNotifier {
     _value = _value.copyWith(state: VideoPlayerState.initializing);
     notifyListeners();
 
-    _ensureEventListener();
+    await _ensureEventListener();
 
     final result = await _channel.invokeMethod<Map>('create', {
       'url': url,
@@ -122,11 +132,15 @@ class CachedVideoPlayerController extends ChangeNotifier {
 
   Future<void> play() async {
     if (_playerId == null || _disposed) return;
+    _value = _value.copyWith(state: VideoPlayerState.playing);
+    notifyListeners();
     await _channel.invokeMethod('play', {'playerId': _playerId});
   }
 
   Future<void> pause() async {
     if (_playerId == null || _disposed) return;
+    _value = _value.copyWith(state: VideoPlayerState.paused);
+    notifyListeners();
     await _channel.invokeMethod('pause', {'playerId': _playerId});
   }
 

@@ -38,7 +38,7 @@ class _StrategiesScreenState extends State<StrategiesScreen> {
   final List<_LogEntry> _history = [];
   bool _fetching = false;
 
-  void _fetch() {
+  Future<void> _fetch() async {
     setState(() {
       _fetching = true;
       _lastError = null;
@@ -46,7 +46,7 @@ class _StrategiesScreenState extends State<StrategiesScreen> {
 
     try {
       final sw = Stopwatch()..start();
-      final result = widget.cache.get(
+      final result = await widget.cache.get(
         _selectedUrl,
         options: GetOptions(strategy: _selectedStrategy),
       );
@@ -120,8 +120,8 @@ class _StrategiesScreenState extends State<StrategiesScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.delete_outline),
-            onPressed: () {
-              widget.cache.clear();
+            onPressed: () async {
+              await widget.cache.clear();
               setState(() {
                 _history.clear();
                 _lastResult = null;

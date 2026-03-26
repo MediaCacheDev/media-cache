@@ -6,6 +6,7 @@
 @property (nonatomic, assign) int nextPlayerId;
 @property (nonatomic, strong) FlutterEventSink flutterEventSink;
 @property (nonatomic, weak) NSObject<FlutterTextureRegistry> *textureRegistry;
+@property (nonatomic, weak) UIViewController *viewController;
 @end
 
 @implementation CachedVideoPlayerPlugin
@@ -22,6 +23,23 @@
     instance.textureRegistry = [registrar textures];
     instance.players = [NSMutableDictionary dictionary];
     instance.nextPlayerId = 1;
+
+    // Get the root view controller for the hidden AVPlayerLayer
+    UIViewController *vc = nil;
+    UIApplication *app = [UIApplication sharedApplication];
+    for (UIScene *scene in app.connectedScenes) {
+        if ([scene isKindOfClass:[UIWindowScene class]]) {
+            UIWindowScene *windowScene = (UIWindowScene *)scene;
+            for (UIWindow *window in windowScene.windows) {
+                if (window.isKeyWindow) {
+                    vc = window.rootViewController;
+                    break;
+                }
+            }
+            if (vc) break;
+        }
+    }
+    instance.viewController = vc;
 
     [registrar addMethodCallDelegate:instance channel:channel];
     [eventChannel setStreamHandler:instance];
@@ -76,15 +94,16 @@
     int playerId = self.nextPlayerId++;
     NSNumber *playerIdNum = @(playerId);
 
-    __weak typeof(self) weakSelf = self;
+    __weak __typeof(self) weakSelf = self;
     CachedVideoPlayer *player = [[CachedVideoPlayer alloc]
         initWithCachePtr:(void *)cachePtr
                      url:url
                 cacheKey:cacheKey
         prefetchStrategy:prefetchStrategy
                 registry:self.textureRegistry
+          viewController:self.viewController
                eventSink:^(NSDictionary *event) {
-                   typeof(self) strongSelf = weakSelf;
+                   __strong __typeof(self) strongSelf = weakSelf;
                    if (!strongSelf || !strongSelf.flutterEventSink) return;
                    NSMutableDictionary *eventWithId = [event mutableCopy];
                    eventWithId[@"playerId"] = playerIdNum;

@@ -36,15 +36,19 @@ class _EventsScreenState extends State<EventsScreen> {
   @override
   void initState() {
     super.initState();
-    _prevMetrics = widget.cache.metrics();
-    _prevEntryCount = widget.cache.listAll().length;
-    _refresh();
-
-    _pollTimer = Timer.periodic(const Duration(milliseconds: 750), (_) {
+    _initMetrics();
+    _pollTimer = Timer.periodic(const Duration(milliseconds: 750), (_) async {
       if (!mounted) return;
-      _detectChanges();
+      await _detectChanges();
       _refresh();
     });
+  }
+
+  Future<void> _initMetrics() async {
+    _prevMetrics = await widget.cache.metrics();
+    final entries = await widget.cache.listAll();
+    _prevEntryCount = entries.length;
+    _refresh();
   }
 
   @override
@@ -53,14 +57,16 @@ class _EventsScreenState extends State<EventsScreen> {
     super.dispose();
   }
 
-  void _refresh() {
+  Future<void> _refresh() async {
+    final m = await widget.cache.metrics();
+    if (!mounted) return;
     setState(() {
-      _currentMetrics = widget.cache.metrics();
+      _currentMetrics = m;
     });
   }
 
-  void _detectChanges() {
-    final m = widget.cache.metrics();
+  Future<void> _detectChanges() async {
+    final m = await widget.cache.metrics();
     final prev = _prevMetrics;
     if (prev == null) {
       _prevMetrics = m;
@@ -68,7 +74,7 @@ class _EventsScreenState extends State<EventsScreen> {
     }
 
     final now = DateTime.now();
-    final entries = widget.cache.listAll();
+    final entries = await widget.cache.listAll();
 
     final newHits = m.cacheHits - prev.cacheHits;
     if (newHits > 0) {
@@ -155,22 +161,22 @@ class _EventsScreenState extends State<EventsScreen> {
     if (_events.length > 200) _events.removeLast();
   }
 
-  void _triggerFetches() {
+  Future<void> _triggerFetches() async {
     for (final url in DemoConfig.imageUrls) {
-      widget.cache.get(url);
+      await widget.cache.get(url);
     }
-    _detectChanges();
+    await _detectChanges();
     _refresh();
   }
 
-  void _triggerDownloads() {
-    widget.cache.enqueueDownload(
+  Future<void> _triggerDownloads() async {
+    await widget.cache.enqueueDownload(
       'event-video',
       DemoConfig.videoUrl,
       priority: DownloadPriority.normal,
     );
     for (int i = 0; i < DemoConfig.imageUrls.length; i++) {
-      widget.cache.enqueueDownload(
+      await widget.cache.enqueueDownload(
         'event-img-$i',
         DemoConfig.imageUrls[i],
       );
@@ -178,9 +184,10 @@ class _EventsScreenState extends State<EventsScreen> {
     _refresh();
   }
 
-  void _resetMetrics() {
-    widget.cache.resetMetrics();
-    _prevMetrics = widget.cache.metrics();
+  Future<void> _resetMetrics() async {
+    await widget.cache.resetMetrics();
+    _prevMetrics = await widget.cache.metrics();
+    if (!mounted) return;
     setState(() => _currentMetrics = _prevMetrics);
   }
 
@@ -205,9 +212,9 @@ class _EventsScreenState extends State<EventsScreen> {
           ),
           IconButton(
             icon: const Icon(Icons.delete_outline),
-            onPressed: () {
-              widget.cache.clear();
-              _resetMetrics();
+            onPressed: () async {
+              await widget.cache.clear();
+              await _resetMetrics();
               setState(() => _events.clear());
             },
             tooltip: 'Clear Cache',

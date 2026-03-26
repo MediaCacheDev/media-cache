@@ -1,5 +1,19 @@
 #import "CachedVideoPlayer.h"
 #import "CacheResourceLoaderDelegate.h"
+#include <os/log.h>
+
+static os_log_t cvpLog(void) {
+    static os_log_t log = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        log = os_log_create("com.mediacache", "CachedVideoPlayer");
+    });
+    return log;
+}
+
+static void *statusContext = &statusContext;
+static void *rateContext = &rateContext;
+static void *playbackLikelyToKeepUpContext = &playbackLikelyToKeepUpContext;
 
 @interface CachedVideoPlayer ()
 @property (nonatomic, strong) AVPlayer *player;
@@ -13,7 +27,11 @@
 @property (nonatomic, strong) CADisplayLink *displayLink;
 @property (nonatomic, strong) NSTimer *positionTimer;
 @property (nonatomic, assign) BOOL disposed;
-@property (nonatomic, strong) id timeObserver;
+@property (nonatomic, assign) BOOL isInitialized;
+@property (nonatomic, assign) BOOL isPlaying;
+@property (nonatomic, assign) BOOL waitingForFrame;
+@property (nonatomic, strong) AVPlayerLayer *playerLayer;
+@property (nonatomic, assign) CFTimeInterval targetTime;
 @end
 
 @implementation CachedVideoPlayer
@@ -23,12 +41,16 @@
                         cacheKey:(NSString *)cacheKey
                 prefetchStrategy:(int)prefetchStrategy
                         registry:(NSObject<FlutterTextureRegistry> *)registry
+                  viewController:(UIViewController *)viewController
                        eventSink:(void (^)(NSDictionary *))eventSink {
     self = [super init];
     if (self) {
         _registry = registry;
         _eventSink = eventSink;
         _disposed = NO;
+        _isInitialized = NO;
+        _isPlaying = NO;
+        _waitingForFrame = NO;
 
         NSURL *originalURL = [NSURL URLWithString:url];
         _resourceDelegate = [[CacheResourceLoaderDelegate alloc]
@@ -39,7 +61,6 @@
                  contentType:@"public.mpeg-4"
             prefetchStrategy:prefetchStrategy];
 
-        // Build mediacache:// URL
         NSURLComponents *components = [NSURLComponents componentsWithURL:originalURL
                                                 resolvingAgainstBaseURL:NO];
         components.scheme = @"mediacache";
@@ -53,28 +74,36 @@
         _player = [AVPlayer playerWithPlayerItem:_playerItem];
         _player.actionAtItemEnd = AVPlayerActionAtItemEndNone;
 
+        // IOSurface-backed pixel buffers for Metal/GPU access (matches official video_player)
         NSDictionary *pixelBufferAttrs = @{
-            (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
+            (id)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA),
+            (id)kCVPixelBufferIOSurfacePropertiesKey : @{},
         };
         _videoOutput = [[AVPlayerItemVideoOutput alloc]
             initWithPixelBufferAttributes:pixelBufferAttrs];
-        [_playerItem addOutput:_videoOutput];
 
         _texId = [registry registerTexture:self];
+
+        // Hidden AVPlayerLayer — unlocks the video decoding pipeline on iOS 16+
+        // (fixes blank pixel buffers from AVPlayerItemVideoOutput)
+        _playerLayer = [AVPlayerLayer playerLayerWithPlayer:_player];
+        if (viewController.view.layer) {
+            [viewController.view.layer addSublayer:_playerLayer];
+        }
 
         // Display link for frame delivery
         _displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(displayLinkFired:)];
         [_displayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
-        _displayLink.paused = NO;
+        _displayLink.paused = YES;
 
-        // KVO for state changes
-        [_playerItem addObserver:self forKeyPath:@"status" options:NSKeyValueObservingOptionNew context:nil];
-        [_player addObserver:self forKeyPath:@"rate" options:NSKeyValueObservingOptionNew context:nil];
+        // KVO observers
+        [_playerItem addObserver:self forKeyPath:@"status" options:NSKeyValueObservingOptionNew context:statusContext];
+        [_playerItem addObserver:self forKeyPath:@"playbackLikelyToKeepUp" options:NSKeyValueObservingOptionNew context:playbackLikelyToKeepUpContext];
+        [_player addObserver:self forKeyPath:@"rate" options:NSKeyValueObservingOptionNew context:rateContext];
 
-        // Position timer
-        __weak typeof(self) weakSelf = self;
+        __weak __typeof(self) weakSelf = self;
         _positionTimer = [NSTimer scheduledTimerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *timer) {
-            typeof(self) strongSelf = weakSelf;
+            __strong __typeof(self) strongSelf = weakSelf;
             if (!strongSelf || strongSelf.disposed) {
                 [timer invalidate];
                 return;
@@ -86,7 +115,6 @@
             }
         }];
 
-        // End notification
         [[NSNotificationCenter defaultCenter] addObserver:self
             selector:@selector(playerItemDidReachEnd:)
             name:AVPlayerItemDidPlayToEndTimeNotification
@@ -118,16 +146,41 @@
 }
 
 - (void)play {
-    [_player play];
+    _isPlaying = YES;
+    [self updatePlayingState];
 }
 
 - (void)pause {
-    [_player pause];
+    _isPlaying = NO;
+    [self updatePlayingState];
+}
+
+- (void)updatePlayingState {
+    if (!_isInitialized) return;
+    if (_isPlaying) {
+        [_player play];
+    } else {
+        [_player pause];
+    }
+    _displayLink.paused = !(_isPlaying || _waitingForFrame);
+}
+
+- (void)expectFrame {
+    _waitingForFrame = YES;
+    _displayLink.paused = NO;
 }
 
 - (void)seekTo:(int64_t)positionMs {
     CMTime target = CMTimeMake(positionMs, 1000);
-    [_player seekToTime:target toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+    CMTime previous = _player.currentTime;
+    [_player seekToTime:target toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero
+      completionHandler:^(BOOL finished) {
+        if (CMTimeCompare(self.player.currentTime, previous) != 0) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self expectFrame];
+            });
+        }
+    }];
 }
 
 - (void)dispose {
@@ -143,28 +196,63 @@
 
     @try {
         [_playerItem removeObserver:self forKeyPath:@"status"];
+        [_playerItem removeObserver:self forKeyPath:@"playbackLikelyToKeepUp"];
         [_player removeObserver:self forKeyPath:@"rate"];
     } @catch (NSException *e) {}
 
     [_player pause];
-    [_playerItem removeOutput:_videoOutput];
-
+    if (_videoOutput) {
+        [_playerItem removeOutput:_videoOutput];
+    }
+    [_playerLayer removeFromSuperlayer];
     [_registry unregisterTexture:_texId];
 }
 
 #pragma mark - FlutterTexture
 
 - (CVPixelBufferRef)copyPixelBuffer {
-    CMTime outputTime = [_videoOutput itemTimeForHostTime:CACurrentMediaTime()];
-    if ([_videoOutput hasNewPixelBufferForItemTime:outputTime]) {
-        CVPixelBufferRef buffer = [_videoOutput copyPixelBufferForItemTime:outputTime
+    if (!_videoOutput) return CVBufferRetain(_latestPixelBuffer);
+
+    const float resetThreshold = 0.5;
+    CFTimeInterval currentTime = CACurrentMediaTime();
+    CFTimeInterval duration = _displayLink.duration > 0 ? _displayLink.duration : (1.0 / 60.0);
+
+    if (fabs(_targetTime - currentTime) > duration * resetThreshold) {
+        _targetTime = currentTime;
+    }
+    _targetTime += duration;
+
+    CMTime outputItemTime = [_videoOutput itemTimeForHostTime:_targetTime];
+    if ([_videoOutput hasNewPixelBufferForItemTime:outputItemTime]) {
+        CVPixelBufferRef buffer = [_videoOutput copyPixelBufferForItemTime:outputItemTime
                                                        itemTimeForDisplay:NULL];
         if (buffer) {
             CVBufferRelease(_latestPixelBuffer);
             _latestPixelBuffer = buffer;
         }
     }
-    return CVBufferRetain(_latestPixelBuffer);
+
+    if (_waitingForFrame && _latestPixelBuffer) {
+        _waitingForFrame = NO;
+        if (!_isPlaying) {
+            _displayLink.paused = YES;
+        }
+    }
+
+    // Self-refresh: trigger another textureFrameAvailable from within copyPixelBuffer
+    // (matches official video_player_avfoundation pattern)
+    if (!_displayLink.paused) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!self.disposed) {
+                [self.registry textureFrameAvailable:self.texId];
+            }
+        });
+    }
+
+    if (_latestPixelBuffer) {
+        return CVBufferRetain(_latestPixelBuffer);
+    }
+    return nil;
 }
 
 #pragma mark - Display Link
@@ -182,39 +270,63 @@
                        context:(void *)context {
     if (_disposed) return;
 
-    if ([keyPath isEqualToString:@"status"] && object == _playerItem) {
+    if (context == statusContext) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (self.disposed) return;
-            switch (self.playerItem.status) {
-                case AVPlayerItemStatusReadyToPlay: {
-                    CMTime dur = self.playerItem.duration;
-                    if (CMTIME_IS_VALID(dur) && !CMTIME_IS_INDEFINITE(dur)) {
-                        int durationMs = (int)(CMTimeGetSeconds(dur) * 1000.0);
-                        self.eventSink(@{@"event": @"durationChanged", @"durationMs": @(durationMs)});
-                    }
-                    CGSize size = self.playerItem.presentationSize;
-                    if (size.width > 0 && size.height > 0) {
-                        self.eventSink(@{@"event": @"videoSizeChanged",
-                                        @"width": @((int)size.width),
-                                        @"height": @((int)size.height)});
-                    }
-                    self.eventSink(@{@"event": @"stateChanged", @"state": @"ready"});
-                    break;
+            AVPlayerItemStatus status = self.playerItem.status;
+            os_log_info(cvpLog(), "playerItem status=%ld", (long)status);
+
+            if (status == AVPlayerItemStatusReadyToPlay && !self.isInitialized) {
+                self.isInitialized = YES;
+
+                // Attach video output NOW (after readyToPlay — same as official video_player)
+                [self.playerItem addOutput:self.videoOutput];
+
+                CMTime dur = self.playerItem.duration;
+                if (CMTIME_IS_VALID(dur) && !CMTIME_IS_INDEFINITE(dur)) {
+                    int durationMs = (int)(CMTimeGetSeconds(dur) * 1000.0);
+                    os_log_info(cvpLog(), "duration=%dms", durationMs);
+                    self.eventSink(@{@"event": @"durationChanged", @"durationMs": @(durationMs)});
                 }
-                case AVPlayerItemStatusFailed:
-                    self.eventSink(@{@"event": @"error",
-                                    @"message": self.playerItem.error.localizedDescription ?: @"Unknown error"});
-                    break;
-                default:
-                    break;
+                CGSize size = self.playerItem.presentationSize;
+                os_log_info(cvpLog(), "size=%.0fx%.0f", size.width, size.height);
+                if (size.width > 0 && size.height > 0) {
+                    self.eventSink(@{@"event": @"videoSizeChanged",
+                                    @"width": @((int)size.width),
+                                    @"height": @((int)size.height)});
+                }
+                self.eventSink(@{@"event": @"stateChanged", @"state": @"ready"});
+
+                // Start playback if play was called before readyToPlay
+                [self updatePlayingState];
+
+                // Ensure first frame renders
+                [self expectFrame];
+
+            } else if (status == AVPlayerItemStatusFailed) {
+                os_log_error(cvpLog(), "playerItem FAILED: %{public}@",
+                             self.playerItem.error.localizedDescription ?: @"Unknown");
+                self.eventSink(@{@"event": @"error",
+                                @"message": self.playerItem.error.localizedDescription ?: @"Unknown error"});
             }
         });
-    } else if ([keyPath isEqualToString:@"rate"] && object == _player) {
+    } else if (context == rateContext) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (self.disposed) return;
-            BOOL isPlaying = self.player.rate > 0;
+            BOOL playing = self.player.rate > 0;
+            os_log_info(cvpLog(), "rate=%f isPlaying=%d", self.player.rate, playing);
             self.eventSink(@{@"event": @"stateChanged",
-                            @"state": isPlaying ? @"playing" : @"paused"});
+                            @"state": playing ? @"playing" : @"paused"});
+        });
+    } else if (context == playbackLikelyToKeepUpContext) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (self.disposed) return;
+            BOOL likelyToKeepUp = self.playerItem.playbackLikelyToKeepUp;
+            if (likelyToKeepUp) {
+                [self updatePlayingState];
+            }
+            self.eventSink(@{@"event": @"stateChanged",
+                            @"state": likelyToKeepUp ? @"ready" : @"buffering"});
         });
     }
 }

@@ -48,10 +48,13 @@ class _BasicCacheScreenState extends State<BasicCacheScreen> {
     super.dispose();
   }
 
-  void _refreshStats() {
+  Future<void> _refreshStats() async {
+    final stats = await widget.cache.stats();
+    final entries = await widget.cache.listAll();
+    if (!mounted) return;
     setState(() {
-      _stats = widget.cache.stats();
-      _entries = widget.cache.listAll();
+      _stats = stats;
+      _entries = entries;
     });
   }
 
@@ -63,10 +66,10 @@ class _BasicCacheScreenState extends State<BasicCacheScreen> {
 
     for (final url in DemoConfig.imageUrls) {
       final sw = Stopwatch()..start();
-      final result = widget.cache.get(url);
+      final result = await widget.cache.get(url);
       sw.stop();
 
-      final hasCached = widget.cache.has(result.key);
+      final hasCached = await widget.cache.has(result.key);
 
       setState(() {
         _results.add(_FetchResult(
@@ -90,7 +93,7 @@ class _BasicCacheScreenState extends State<BasicCacheScreen> {
 
     for (final url in DemoConfig.imageUrls) {
       final key = Uri.parse(url).toString();
-      final hasCached = widget.cache.has(key);
+      final hasCached = await widget.cache.has(key);
 
       setState(() {
         _results.add(_FetchResult(
@@ -104,8 +107,8 @@ class _BasicCacheScreenState extends State<BasicCacheScreen> {
     }
   }
 
-  void _clearCache() {
-    widget.cache.clear();
+  Future<void> _clearCache() async {
+    await widget.cache.clear();
     setState(() {
       _results.clear();
     });
@@ -298,8 +301,8 @@ class _BasicCacheScreenState extends State<BasicCacheScreen> {
                     ),
                     trailing: IconButton(
                       icon: const Icon(Icons.delete_outline, size: 20),
-                      onPressed: () {
-                        widget.cache.invalidate(e.key);
+                      onPressed: () async {
+                        await widget.cache.invalidate(e.key);
                         _refreshStats();
                       },
                     ),

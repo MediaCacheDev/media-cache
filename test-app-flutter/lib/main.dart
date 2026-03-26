@@ -47,7 +47,7 @@ class _DemoHomeState extends State<DemoHome> {
 
   Future<void> _initCache() async {
     final dir = await getApplicationCacheDirectory();
-    final cache = MediaCache(
+    final cache = await MediaCache.create(
       config: CacheConfig(
         basePath: '${dir.path}/mediacache_demo',
         maxSizeBytes: 100 * 1024 * 1024,
@@ -60,7 +60,7 @@ class _DemoHomeState extends State<DemoHome> {
 
   @override
   void dispose() {
-    _cache?.dispose();
+    _cache?.dispose(); // Fire-and-forget; State.dispose() must be synchronous
     super.dispose();
   }
 

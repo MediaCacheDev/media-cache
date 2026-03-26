@@ -12,6 +12,15 @@ extern "C" {
 typedef void* mc_cache_t;
 typedef void* mc_session_t;
 
+/* Retry configuration — nested inside mc_config_t */
+typedef struct {
+    int enabled;            /* boolean */
+    int max_retries;
+    int backoff;            /* 0=Fixed, 1=Exponential, 2=Linear */
+    int64_t backoff_delay_ms;
+    int retry_on_reconnect; /* boolean */
+} mc_retry_config_t;
+
 /* Cache config — zero-initialize for defaults (500MB, CacheFirst, no TTL). */
 typedef struct {
     const char* base_path;
@@ -22,6 +31,8 @@ typedef struct {
     int64_t cleanup_interval_ms;  /* 0 = use default (3600000) */
     int debug;                    /* boolean */
     void* http;                   /* shared_ptr<PlatformHttp>* or NULL */
+    mc_retry_config_t retry;
+    void* connectivity;           /* ConnectivityObserver* or NULL */
 } mc_config_t;
 
 /* Lifecycle */
@@ -80,6 +91,9 @@ void mc_session_player_idle(mc_session_t session);
 /* Buffered ranges — returns count written; each range is [out_ranges[i*2], out_ranges[i*2+1]) */
 int mc_get_buffered_ranges(mc_cache_t cache, const char* key,
                            int64_t* out_ranges, int max_ranges);
+
+/* Total size */
+int64_t mc_get_total_size(mc_cache_t cache, const char* key);
 
 /* Downloads */
 void mc_enqueue_download(mc_cache_t cache, const char* key, const char* url,
@@ -141,6 +155,11 @@ typedef struct {
 } mc_sync_result_t;
 
 mc_sync_result_t mc_sync(mc_cache_t cache, int remove_orphans);
+
+/* Connectivity */
+void* mc_create_connectivity_observer(void);
+void mc_destroy_connectivity_observer(void* observer);
+void mc_set_online(void* observer, int online);
 
 /* Events */
 typedef void (*mc_event_callback_t)(int event_type, const char* key,

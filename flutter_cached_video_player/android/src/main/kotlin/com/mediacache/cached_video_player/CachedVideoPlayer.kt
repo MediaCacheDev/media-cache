@@ -9,9 +9,10 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import com.mediacache.CacheDataSourceFactory
+import com.mediacache.VideoPrefetchStrategy
 import io.flutter.view.TextureRegistry.SurfaceProducer
 
 private const val TAG = "CachedVideoPlayer"
@@ -34,8 +35,10 @@ class CachedVideoPlayer(
     private var positionReporter: Runnable? = null
 
     fun initialize() {
-        val dataSourceFactory: DataSource.Factory = CacheDataSourceFactory(cachePtr, prefetchStrategy)
-        val mediaSource = ProgressiveMediaSource.Factory(dataSourceFactory)
+        val strategy = if (prefetchStrategy == 1) VideoPrefetchStrategy.FULL
+                        else VideoPrefetchStrategy.PROGRESSIVE
+        val dsFactory = CacheDataSourceFactory(cachePtr, strategy)
+        val mediaSource = ProgressiveMediaSource.Factory(dsFactory)
             .createMediaSource(MediaItem.fromUri(url))
 
         val player = ExoPlayer.Builder(context).build()

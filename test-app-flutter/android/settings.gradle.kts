@@ -24,3 +24,6 @@ plugins {
 }
 
 include(":app")
+
+include(":mediacache-android")
+project(":mediacache-android").projectDir = file("../../mediacache-android")

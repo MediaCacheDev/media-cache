@@ -20,4 +20,5 @@ Pod::Spec.new do |s|
   }
 
   s.dependency 'Flutter'
+  s.dependency 'MediaCacheKit'
 end

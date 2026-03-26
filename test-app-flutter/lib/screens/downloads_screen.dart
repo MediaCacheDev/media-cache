@@ -66,11 +66,15 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     super.dispose();
   }
 
-  void _refresh() {
+  Future<void> _refresh() async {
+    final stats = await widget.cache.stats();
+    final metrics = await widget.cache.metrics();
+    final entries = await widget.cache.listAll();
+    if (!mounted) return;
     setState(() {
-      _stats = widget.cache.stats();
-      _metrics = widget.cache.metrics();
-      _entries = widget.cache.listAll();
+      _stats = stats;
+      _metrics = metrics;
+      _entries = entries;
     });
   }
 
@@ -81,16 +85,16 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     return null;
   }
 
-  void _enqueue(_DownloadTask task) {
-    widget.cache.enqueueDownload(task.key, task.url, priority: task.priority);
+  Future<void> _enqueue(_DownloadTask task) async {
+    await widget.cache.enqueueDownload(task.key, task.url, priority: task.priority);
     setState(() => task.enqueued = true);
     _refresh();
   }
 
-  void _enqueueAll() {
+  Future<void> _enqueueAll() async {
     for (final task in _tasks) {
       if (!task.enqueued) {
-        widget.cache.enqueueDownload(task.key, task.url,
+        await widget.cache.enqueueDownload(task.key, task.url,
             priority: task.priority);
         task.enqueued = true;
       }
@@ -98,13 +102,13 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     _refresh();
   }
 
-  void _cancel(_DownloadTask task) {
-    widget.cache.cancelDownload(task.key);
+  Future<void> _cancel(_DownloadTask task) async {
+    await widget.cache.cancelDownload(task.key);
     _refresh();
   }
 
-  void _clearAll() {
-    widget.cache.clear();
+  Future<void> _clearAll() async {
+    await widget.cache.clear();
     for (final t in _tasks) {
       t.enqueued = false;
     }
@@ -339,8 +343,8 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                         if (hasEntry) ...[
                           const SizedBox(width: 8),
                           OutlinedButton.icon(
-                            onPressed: () {
-                              widget.cache.invalidate(task.key);
+                            onPressed: () async {
+                              await widget.cache.invalidate(task.key);
                               task.enqueued = false;
                               _refresh();
                             },

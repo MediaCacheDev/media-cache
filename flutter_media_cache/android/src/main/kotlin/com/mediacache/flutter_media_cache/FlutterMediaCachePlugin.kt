@@ -2,24 +2,261 @@ package com.mediacache.flutter_media_cache
 
 import android.util.Log
 import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import com.mediacache.EventCallback
+import com.mediacache.NativeBridge
+import com.mediacache.OkHttpExecutor
 
-class FlutterMediaCachePlugin : FlutterPlugin {
+class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
+
+    private lateinit var methodChannel: MethodChannel
+    private lateinit var eventChannel: EventChannel
+    private var eventSink: EventChannel.EventSink? = null
+    private val eventListeners = mutableMapOf<Int, Int>()
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
-        Log.i(TAG, "Registering OkHttp executor with native layer")
-        nativeRegisterHttpExecutor(OkHttpExecutor())
+        methodChannel = MethodChannel(binding.binaryMessenger, "flutter_media_cache")
+        methodChannel.setMethodCallHandler(this)
+
+        eventChannel = EventChannel(binding.binaryMessenger, "flutter_media_cache/events")
+        eventChannel.setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                eventSink = events
+            }
+            override fun onCancel(arguments: Any?) {
+                eventSink = null
+            }
+        })
     }
 
-    override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {}
+    override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        methodChannel.setMethodCallHandler(null)
+        eventChannel.setStreamHandler(null)
+    }
+
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        try {
+            when (call.method) {
+                "create" -> handleCreate(call, result)
+                "destroy" -> handleDestroy(call, result)
+                "createConnectivityObserver" -> {
+                    result.success(NativeBridge.createConnectivityObserver())
+                }
+                "destroyConnectivityObserver" -> {
+                    NativeBridge.destroyConnectivityObserver(call.long("ptr"))
+                    result.success(null)
+                }
+                "setOnline" -> {
+                    NativeBridge.setOnline(call.long("ptr"), call.argument<Boolean>("online") ?: true)
+                    result.success(null)
+                }
+                "get" -> handleGet(call, result)
+                "has" -> {
+                    result.success(NativeBridge.has(call.long("cachePtr"), call.string("key")))
+                }
+                "invalidate" -> {
+                    NativeBridge.invalidate(call.long("cachePtr"), call.string("key"))
+                    result.success(null)
+                }
+                "invalidateByTag" -> {
+                    result.success(NativeBridge.invalidateByTag(call.long("cachePtr"), call.string("tag")))
+                }
+                "clear" -> {
+                    NativeBridge.deleteAll(call.long("cachePtr"))
+                    result.success(null)
+                }
+                "getStats" -> {
+                    result.success(NativeBridge.getStatsJSON(call.long("cachePtr")))
+                }
+                "getMetrics" -> {
+                    result.success(NativeBridge.getMetricsJSON(call.long("cachePtr")))
+                }
+                "resetMetrics" -> {
+                    NativeBridge.resetMetrics(call.long("cachePtr"))
+                    result.success(null)
+                }
+                "entryCount" -> {
+                    val json = NativeBridge.getIndexJSON(call.long("cachePtr"))
+                    val arr = org.json.JSONArray(json)
+                    result.success(arr.length())
+                }
+                "listAll" -> {
+                    result.success(NativeBridge.getIndexJSON(call.long("cachePtr")))
+                }
+                "sync" -> {
+                    val json = NativeBridge.syncCache(
+                        call.long("cachePtr"),
+                        call.argument<Boolean>("removeOrphans") ?: true
+                    )
+                    result.success(json)
+                }
+                "enqueueDownload" -> {
+                    NativeBridge.enqueueDownload(
+                        call.long("cachePtr"),
+                        call.string("key"),
+                        call.string("url"),
+                        call.long("rangeStart"),
+                        call.long("rangeEnd"),
+                        call.argument<Int>("priority") ?: 1
+                    )
+                    result.success(null)
+                }
+                "cancelDownload" -> {
+                    NativeBridge.cancelDownload(call.long("cachePtr"), call.string("key"))
+                    result.success(null)
+                }
+                "createSession" -> {
+                    val sessionPtr = NativeBridge.createSession(
+                        call.long("cachePtr"),
+                        call.string("key"),
+                        call.string("url"),
+                        call.argument<Int>("prefetchStrategy") ?: 0
+                    )
+                    result.success(sessionPtr)
+                }
+                "destroySession" -> {
+                    NativeBridge.destroySession(call.long("sessionPtr"))
+                    result.success(null)
+                }
+                "readBlocking" -> {
+                    val cachePtr = call.long("cachePtr")
+                    val key = call.string("key")
+                    val offset = call.long("offset")
+                    val length = call.argument<Int>("length") ?: 0
+                    val buffer = ByteArray(length)
+                    val bytesRead = NativeBridge.readBlocking(
+                        cachePtr, key, offset, buffer, 0, length
+                    )
+                    if (bytesRead > 0) {
+                        result.success(if (bytesRead == length) buffer else buffer.copyOfRange(0, bytesRead))
+                    } else {
+                        result.success(ByteArray(0))
+                    }
+                }
+                "requestRange" -> {
+                    NativeBridge.sessionRequestRange(
+                        call.long("sessionPtr"),
+                        call.long("start"),
+                        call.long("end")
+                    )
+                    result.success(null)
+                }
+                "sessionPlayerIdle" -> {
+                    NativeBridge.sessionPlayerIdle(call.long("sessionPtr"))
+                    result.success(null)
+                }
+                "getTotalSize" -> {
+                    result.success(NativeBridge.getTotalSize(call.long("cachePtr"), call.string("key")))
+                }
+                "getBufferedRanges" -> {
+                    val ranges = NativeBridge.getBufferedRanges(call.long("cachePtr"), call.string("key"))
+                    result.success(ranges.toList())
+                }
+                "onEvent" -> {
+                    val cachePtr = call.long("cachePtr")
+                    val eventType = call.argument<Int>("eventType") ?: 0
+                    val id = NativeBridge.onEvent(cachePtr, eventType, object : EventCallback {
+                        override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                eventSink?.success(mapOf(
+                                    "type" to type,
+                                    "key" to key,
+                                    "sizeBytes" to sizeBytes,
+                                    "percent" to percent
+                                ))
+                            }
+                        }
+                    })
+                    result.success(id)
+                }
+                "removeEvent" -> {
+                    NativeBridge.removeEvent(
+                        call.long("cachePtr"),
+                        call.argument<Int>("listenerId") ?: 0
+                    )
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error handling ${call.method}: ${e.message}", e)
+            result.error("NATIVE_ERROR", e.message, null)
+        }
+    }
+
+    private fun handleCreate(call: MethodCall, result: MethodChannel.Result) {
+        val basePath = call.string("basePath")
+        val maxSizeBytes = call.long("maxSizeBytes")
+        val defaultStrategy = call.argument<Int>("defaultStrategy") ?: 0
+        val defaultTTL = call.long("defaultTTL")
+        val maxConcurrentDownloads = call.argument<Int>("maxConcurrentDownloads") ?: 6
+        val cleanupIntervalMs = call.long("cleanupIntervalMs")
+        val debug = call.argument<Int>("debug") ?: 0
+        val retryEnabled = call.argument<Int>("retryEnabled") ?: 0
+        val retryMaxRetries = call.argument<Int>("retryMaxRetries") ?: 3
+        val retryBackoff = call.argument<Int>("retryBackoff") ?: 1
+        val retryBackoffDelayMs = call.long("retryBackoffDelayMs")
+        val retryOnReconnect = call.argument<Int>("retryOnReconnect") ?: 0
+
+        val connectivityPtr = if (retryEnabled != 0 && retryOnReconnect != 0) {
+            NativeBridge.createConnectivityObserver()
+        } else 0L
+
+        val cachePtr = NativeBridge.createCacheWithHttp(
+            basePath, maxSizeBytes,
+            defaultStrategy, defaultTTL,
+            maxConcurrentDownloads, cleanupIntervalMs,
+            debug, OkHttpExecutor(),
+            retryEnabled, retryMaxRetries,
+            retryBackoff, retryBackoffDelayMs,
+            retryOnReconnect, connectivityPtr
+        )
+
+        result.success(mapOf(
+            "cachePtr" to cachePtr,
+            "connectivityPtr" to connectivityPtr
+        ))
+    }
+
+    private fun handleDestroy(call: MethodCall, result: MethodChannel.Result) {
+        val cachePtr = call.long("cachePtr")
+        val connectivityPtr = call.long("connectivityPtr")
+        NativeBridge.destroyCache(cachePtr)
+        if (connectivityPtr != 0L) {
+            NativeBridge.destroyConnectivityObserver(connectivityPtr)
+        }
+        result.success(null)
+    }
+
+    private fun handleGet(call: MethodCall, result: MethodChannel.Result) {
+        val cachePtr = call.long("cachePtr")
+        val url = call.string("url")
+        val strategy = call.argument<Int>("strategy") ?: 0
+        val ttl = call.long("ttl")
+        val cacheKey = call.argument<String>("cacheKey")
+        val ignoreServerHeaders = call.argument<Int>("ignoreServerHeaders") ?: 0
+        val integrity = call.argument<String>("integrity")
+        val tags = call.argument<List<String>>("tags")?.toTypedArray() ?: emptyArray()
+        val headerKeys = call.argument<List<String>>("headerKeys")?.toTypedArray() ?: emptyArray()
+        val headerValues = call.argument<List<String>>("headerValues")?.toTypedArray() ?: emptyArray()
+
+        val json = NativeBridge.get(
+            cachePtr, url, strategy, ttl,
+            cacheKey, ignoreServerHeaders, integrity,
+            tags, headerKeys, headerValues, null
+        )
+        result.success(json)
+    }
 
     companion object {
         private const val TAG = "FlutterMediaCache"
-
-        init {
-            System.loadLibrary("mediacache")
-        }
-
-        @JvmStatic
-        private external fun nativeRegisterHttpExecutor(executor: Any)
     }
 }
+
+private fun MethodCall.long(key: String): Long =
+    argument<Number>(key)?.toLong() ?: 0L
+
+private fun MethodCall.string(key: String): String =
+    argument<String>(key) ?: ""

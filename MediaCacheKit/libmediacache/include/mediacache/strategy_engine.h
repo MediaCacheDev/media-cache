@@ -1,0 +1,87 @@
+#pragma once
+#include "cache_index.h"
+#include "download_manager.h"
+#include "event_emitter.h"
+#include <string>
+#include <functional>
+#include <vector>
+
+namespace mediacache {
+
+class RangeStore;
+class EvictionManager;
+
+enum class CacheStrategy {
+    CacheFirst,
+    NetworkFirst,
+    StaleWhileRevalidate,
+    CacheOnly,
+    NetworkOnly
+};
+
+struct SignedUrlResult {
+    std::string url;
+    int64_t expiresAt = 0;  // epoch ms, 0 = unknown
+};
+
+using SignedUrlResolver = std::function<SignedUrlResult(const std::string& key)>;
+
+struct GetOptions {
+    CacheStrategy strategy = CacheStrategy::CacheFirst;
+    int64_t ttl = 0;
+    std::vector<std::string> tags;
+    DownloadPriority priority = DownloadPriority::Normal;
+    std::string cacheKey;
+    std::unordered_map<std::string, std::string> headers;
+    bool ignoreServerHeaders = false;
+    std::string integrity;
+    SignedUrlResolver resolveSignedUrl;
+};
+
+struct GetResult {
+    std::string uri;
+    bool fromCache = false;
+    int64_t sizeBytes = 0;
+    std::string key;
+    std::string error;
+};
+
+class StrategyEngine {
+public:
+    StrategyEngine(CacheIndex& index, RangeStore& store,
+                   DownloadManager& downloads, EvictionManager& eviction,
+                   EventEmitter* events = nullptr);
+
+    GetResult get(const std::string& url, const GetOptions& opts = {});
+
+    void getAsync(const std::string& url, const GetOptions& opts,
+                  std::function<void(GetResult)> onComplete,
+                  std::function<void(std::string error)> onError = nullptr);
+
+    void prefetch(const std::vector<std::string>& urls,
+                  DownloadPriority priority = DownloadPriority::Low);
+
+    void setDefaultStrategy(CacheStrategy strategy);
+    void setDefaultTTL(int64_t seconds);
+
+private:
+    CacheIndex& index_;
+    RangeStore& store_;
+    DownloadManager& downloads_;
+    EvictionManager& eviction_;
+    EventEmitter* events_ = nullptr;
+    CacheStrategy defaultStrategy_ = CacheStrategy::CacheFirst;
+    int64_t defaultTTL_ = 0;
+
+    GetResult executeCacheFirst(const std::string& key, const std::string& url, const GetOptions& opts);
+    GetResult executeNetworkFirst(const std::string& key, const std::string& url, const GetOptions& opts);
+    GetResult executeSWR(const std::string& key, const std::string& url, const GetOptions& opts);
+    GetResult executeCacheOnly(const std::string& key, const std::string& url, const GetOptions& opts);
+    GetResult executeNetworkOnly(const std::string& key, const std::string& url, const GetOptions& opts);
+
+    GetResult fetchAndStore(const std::string& key, const std::string& url, const GetOptions& opts);
+    bool isExpired(const CacheEntry& entry) const;
+    std::string resolveKey(const std::string& url, const GetOptions& opts) const;
+};
+
+}  // namespace mediacache

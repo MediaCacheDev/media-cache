@@ -1,0 +1,127 @@
+#include <mediacache/platform_http.h>
+#include <algorithm>
+#include <cstdlib>
+
+namespace mediacache {
+
+void MockPlatformHttp::setResponse(const std::string& url, HttpResponse response) {
+    responses_[url] = std::move(response);
+}
+
+void MockPlatformHttp::setRangeResponse(const std::string& url, std::vector<uint8_t> fullData) {
+    rangeData_[url] = std::move(fullData);
+}
+
+static bool parseRangeHeader(const std::string& rangeValue,
+                             int64_t totalSize,
+                             int64_t& outStart,
+                             int64_t& outEnd) {
+    // Format: "bytes=START-END" or "bytes=START-"
+    if (rangeValue.rfind("bytes=", 0) != 0) return false;
+
+    std::string spec = rangeValue.substr(6);
+    auto dashPos = spec.find('-');
+    if (dashPos == std::string::npos) return false;
+
+    std::string startStr = spec.substr(0, dashPos);
+    std::string endStr = spec.substr(dashPos + 1);
+
+    if (startStr.empty()) return false;
+
+    outStart = std::strtoll(startStr.c_str(), nullptr, 10);
+
+    if (endStr.empty()) {
+        outEnd = totalSize - 1;
+    } else {
+        outEnd = std::strtoll(endStr.c_str(), nullptr, 10);
+    }
+
+    if (outStart < 0 || outStart >= totalSize) return false;
+    if (outEnd >= totalSize) outEnd = totalSize - 1;
+    if (outEnd < outStart) return false;
+
+    return true;
+}
+
+HttpResponse MockPlatformHttp::execute(const HttpRequest& request) {
+    {
+        std::lock_guard<std::mutex> lock(mockMutex_);
+        requestCounts_[request.url]++;
+    }
+
+    auto cannedIt = responses_.find(request.url);
+    if (cannedIt != responses_.end()) {
+        return cannedIt->second;
+    }
+
+    auto rangeIt = rangeData_.find(request.url);
+    if (rangeIt != rangeData_.end()) {
+        const auto& fullData = rangeIt->second;
+
+        auto headerIt = request.headers.find("Range");
+        if (headerIt != request.headers.end()) {
+            int64_t start = 0, end = 0;
+            if (parseRangeHeader(headerIt->second, static_cast<int64_t>(fullData.size()), start, end)) {
+                HttpResponse resp;
+                resp.statusCode = 206;
+                resp.body.assign(fullData.begin() + start, fullData.begin() + end + 1);
+                resp.headers["Content-Range"] =
+                    "bytes " + std::to_string(start) + "-" + std::to_string(end) +
+                    "/" + std::to_string(fullData.size());
+                resp.headers["Content-Length"] = std::to_string(end - start + 1);
+                return resp;
+            }
+        }
+
+        HttpResponse resp;
+        resp.statusCode = 200;
+        resp.body = fullData;
+        resp.headers["Content-Length"] = std::to_string(fullData.size());
+        return resp;
+    }
+
+    HttpResponse resp;
+    resp.statusCode = 404;
+    resp.error = "Not Found";
+    return resp;
+}
+
+void MockPlatformHttp::executeStreaming(
+    const HttpRequest& request,
+    std::function<void(const uint8_t* data, size_t length)> onChunk,
+    std::function<void(const HttpResponse& finalResponse)> onComplete,
+    HeadersCallback onHeaders
+) {
+    HttpResponse full = execute(request);
+    const auto& body = full.body;
+
+    if (onHeaders && (full.statusCode == 200 || full.statusCode == 206)) {
+        onHeaders(full.statusCode, full.headers);
+    }
+
+    static constexpr size_t kChunkSize = 16384;
+    size_t offset = 0;
+    while (offset < body.size()) {
+        size_t len = std::min(kChunkSize, body.size() - offset);
+        onChunk(body.data() + offset, len);
+        offset += len;
+    }
+
+    HttpResponse finalResp;
+    finalResp.statusCode = full.statusCode;
+    finalResp.headers = full.headers;
+    finalResp.error = full.error;
+    onComplete(finalResp);
+}
+
+void MockPlatformHttp::cancel(const std::string& /*url*/) {
+    // No-op for mock
+}
+
+int MockPlatformHttp::getRequestCount(const std::string& url) const {
+    std::lock_guard<std::mutex> lock(mockMutex_);
+    auto it = requestCounts_.find(url);
+    return (it != requestCounts_.end()) ? it->second : 0;
+}
+
+}  // namespace mediacache

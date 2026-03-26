@@ -8,6 +8,7 @@
                         cacheKey:(NSString *)cacheKey
                 prefetchStrategy:(int)prefetchStrategy
                         registry:(NSObject<FlutterTextureRegistry> *)registry
+                  viewController:(UIViewController *)viewController
                        eventSink:(void (^)(NSDictionary *))eventSink;
 
 @property (nonatomic, readonly) int64_t textureId;
