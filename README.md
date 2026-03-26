@@ -89,7 +89,7 @@ The C++ core is platform-independent. Each platform provides a `PlatformHttp` im
 | **Android** | `mediacache-android` (Kotlin) | ExoPlayer via `CacheDataSource` | OkHttp | Production |
 | **Web** | `media-cache` (npm) | MSE, hls.js, dash.js, Video.js | `fetch` | Production |
 | **React Native** | `media-cache/react-native` + optional `media-cache-react-native` | `<CachedVideo>` (AVPlayer / ExoPlayer), MSE on web | NSURLSession / OkHttp / fetch | Production |
-| **Flutter** | `flutter_media_cache` (FFI) | `video_player` + streaming session | Per-platform (via C++ FFI) | Production |
+| **Flutter** | `flutter_media_cache` (FFI) + `flutter_cached_video_player` | ExoPlayer / AVPlayer via cache-backed native player | OkHttp (Android) / NSURLSession (iOS) | Production |
 | **Ionic / Capacitor** | `capacitor-media-cache` | Web: MSE; Android: ExoPlayer overlay; iOS: AVPlayer overlay | Per-platform | Production |
 | **Desktop (C++)** | Direct `libmediacache` | Custom | Custom `PlatformHttp` | Example |
 
@@ -233,30 +233,52 @@ final result2 = cache.get(url, options: GetOptions(
 ));
 ```
 
-### Video Streaming
+### Cache-Backed Video Player
+
+Add `flutter_cached_video_player` for single-stream, cache-backed video playback. All video bytes flow through `libmediacache`.
 
 ```dart
-// Create a streaming session
-final session = cache.createStreamingSession(
-  videoUrl,
-  videoUrl,
+import 'package:flutter_cached_video_player/flutter_cached_video_player.dart';
+
+// Create a controller backed by your MediaCache instance
+final controller = CachedVideoPlayerController(
+  cache: cache,
+  url: 'https://cdn.example.com/video.mp4',
   prefetchStrategy: VideoPrefetchStrategy.progressive,
 );
 
-// Request data and query buffer state
+await controller.initialize();
+controller.play();
+
+// In your widget tree:
+CachedVideoPlayer(controller: controller)
+
+// Cleanup
+controller.dispose();
+```
+
+On Android, ExoPlayer reads through a `CacheDataSource` that calls `mc_read_blocking` via JNI — the C++ blocking reader serves bytes from the TeeBuffer or RangeStore. On iOS, AVPlayer reads through a `CacheResourceLoaderDelegate` (Obj-C++) via the `mediacache://` custom URL scheme. Both platforms render to a Flutter `Texture` widget.
+
+### Low-Level Streaming Session API
+
+For advanced use cases, the streaming session API provides direct control over download coordination:
+
+```dart
+final session = cache.createStreamingSession(
+  videoUrl, videoUrl,
+  prefetchStrategy: VideoPrefetchStrategy.progressive,
+);
+
 session.requestRange(0, 2 * 1024 * 1024);
 final ranges = session.bufferedRanges();
 final data = session.read(0, 65536);
-
-// Signal the player is idle (pauses progressive downloads)
 session.playerIdle();
 
-// Cleanup
 session.destroy();
 cache.dispose();
 ```
 
-The Flutter plugin uses **dart:ffi** to call directly into `libmediacache` (no platform channels). On Android, the C++ library is compiled via CMake and OkHttp is registered as the HTTP backend via JNI at plugin startup. On iOS, `URLSessionPlatformHttp` is compiled into the plugin via CocoaPods. The Dart `MediaCache` constructor automatically selects the correct platform-specific creator (`mc_create_with_okhttp` on Android, `mc_create_with_urlsession` on iOS).
+The Flutter plugin uses **dart:ffi** to call directly into `libmediacache` (no platform channels for cache operations). On Android, the C++ library is compiled via CMake and OkHttp is registered as the HTTP backend via JNI at plugin startup. On iOS, `URLSessionPlatformHttp` is compiled into the plugin via CocoaPods. The Dart `MediaCache` constructor automatically selects the correct platform-specific creator (`mc_create_with_okhttp` on Android, `mc_create_with_urlsession` on iOS).
 
 ---
 
@@ -581,6 +603,7 @@ This optimization is implemented in the shared C++ core, so all platforms (iOS, 
 | **iOS** | `cache.playerItem(for:)` | AVPlayer | `AVAssetResourceLoaderDelegate` → BlockingReader → TeeBuffer / RangeStore |
 | **Android** | `cache.dataSourceFactory()` | ExoPlayer | `CacheDataSource` → BlockingReader → TeeBuffer / RangeStore |
 | **React Native** | `<CachedVideo>` | ExoPlayer / AVPlayer | Native views wrapping the above platform integrations |
+| **Flutter** | `CachedVideoPlayer` widget | ExoPlayer / AVPlayer | `CacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS) → BlockingReader → TeeBuffer / RangeStore |
 | **Web** | `createVideoSession()` | MSE `<video>` | JS streaming cache → in-memory tee buffer / RangeStore → SourceBuffer |
 
 ---
@@ -998,7 +1021,7 @@ media-cache/
 │               ├── CachedVideoView.kt         ExoPlayer + CacheDataSource
 │               └── CachedVideoViewManager.kt  RN ViewManager
 │
-├── flutter_media_cache/        Flutter FFI plugin
+├── flutter_media_cache/        Flutter FFI plugin (cache engine)
 │   ├── lib/src/
 │   │   ├── bindings.dart          dart:ffi bindings to C API
 │   │   ├── media_cache.dart       Dart MediaCache class
@@ -1011,6 +1034,21 @@ media-cache/
 │       ├── flutter_media_cache.podspec
 │       ├── Classes/               URLSessionPlatformHttp.mm + vendor headers
 │       └── libmediacache/         Copied C++ sources for CocoaPods
+│
+├── flutter_cached_video_player/ Flutter plugin (cache-backed video player)
+│   ├── lib/
+│   │   ├── flutter_cached_video_player.dart  Barrel export
+│   │   └── src/
+│   │       ├── cached_video_player_controller.dart  Controller + value types
+│   │       └── cached_video_player.dart             Texture widget
+│   ├── android/
+│   │   └── src/main/
+│   │       ├── cpp/               JNI bridge → mc_* C API (dlopen/dlsym)
+│   │       └── kotlin/            CacheDataSource, CachedVideoPlayer, Plugin
+│   └── ios/Classes/
+│       ├── CacheResourceLoaderDelegate.mm  Obj-C++ resource loader
+│       ├── CachedVideoPlayer.mm            AVPlayer + FlutterTexture
+│       └── CachedVideoPlayerPlugin.mm      MethodChannel/EventChannel handler
 │
 ├── capacitor-media-cache/     Capacitor plugin (Ionic)
 │   ├── src/                     TypeScript API + web implementation
@@ -1137,7 +1175,7 @@ pnpm build
 | `ignoreServerHeaders` option | Yes | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
 | **Signed URLs** | Yes (`resolveSignedUrl`) | Yes (callback + 403 retry) | Yes (`GetOptions.resolveSignedUrl`) | Yes (`GetOptions.resolveSignedUrl`) | Via JS layer | Via C++ (callback) | Via SDK |
 | **Integrity Verification** | Yes (SubtleCrypto SHA-256/384/512) | Yes (built-in SHA-256) | Yes (via C++) | Yes (via C++) | Yes (via NM/C++) | Yes (via C++ FFI) | Via SDK |
-| **Native Video Overlay** | N/A | N/A | AVPlayer | ExoPlayer | `<CachedVideo>` | `video_player` | ExoPlayer / AVPlayer overlay |
+| **Native Video Overlay** | N/A | N/A | AVPlayer | ExoPlayer | `<CachedVideo>` | `CachedVideoPlayer` (ExoPlayer / AVPlayer) | ExoPlayer / AVPlayer overlay |
 
 ### Tracked Gaps (Future Work)
 
