@@ -1,6 +1,7 @@
 import type { Fetcher, StorageAdapter, ByteRange } from "../types.js";
 import { CacheEventEmitter } from "../event-emitter.js";
 import { RangeStore } from "../range-store.js";
+import { TeeBuffer, computeTeeCapacity } from "../tee-buffer.js";
 import { createStreamingSession } from "./streaming-cache.js";
 import type { StreamingSession, StreamingCacheConfig } from "./streaming-cache.js";
 import { createNamespacedLogger } from "../log.js";
@@ -23,6 +24,16 @@ export interface VideoSessionConfig {
   pauseOnPause?: boolean;
   /** Called when a streaming session is created or when totalSize is discovered. */
   onMetadataUpdate?: StreamingCacheConfig["onMetadataUpdate"];
+  /**
+   * Initial tee buffer capacity in bytes (default 2 MB).
+   * After video metadata is discovered, the buffer auto-resizes to hold
+   * `teeSeconds` worth of data based on the detected bitrate.
+   */
+  teeCapacity?: number;
+  /** Seconds of video the tee buffer should hold after auto-resize (default 4). */
+  teeSeconds?: number;
+  /** Pass a pre-created TeeBuffer instead of creating a new one internally. */
+  teeBuffer?: TeeBuffer;
 }
 
 export type VideoSessionEventType =
@@ -161,6 +172,8 @@ export function createVideoSession(
     cacheInterval = 120,
     initialChunkSize,
     pauseOnPause = false,
+    teeCapacity,
+    teeSeconds,
   } = config;
 
   if (typeof MediaSource === "undefined") {
@@ -170,77 +183,13 @@ export function createVideoSession(
     );
   }
 
-  // In-memory tee buffer: holds recently-received network data so the feed
-  // loop can read it without a round-trip through IndexedDB / disk.
-  let teeBuf: Uint8Array | null = null;
-  let teeBufStart = 0;
-  let teeBufLen = 0;
-  const TEE_CAPACITY = 2 * 1024 * 1024; // 2 MB, matches C++ default
-
-  function teeWrite(offset: number, data: ArrayBuffer): void {
-    const src = new Uint8Array(data);
-    if (!teeBuf) teeBuf = new Uint8Array(TEE_CAPACITY);
-
-    if (teeBufLen === 0) {
-      teeBufStart = offset;
-      const toCopy = Math.min(src.length, TEE_CAPACITY);
-      teeBuf.set(src.subarray(0, toCopy));
-      teeBufLen = toCopy;
-      return;
-    }
-
-    const bufEnd = teeBufStart + teeBufLen;
-
-    // Gap — reset
-    if (offset > bufEnd) {
-      teeBufStart = offset;
-      teeBufLen = 0;
-      const toCopy = Math.min(src.length, TEE_CAPACITY);
-      teeBuf.set(src.subarray(0, toCopy));
-      teeBufLen = toCopy;
-      return;
-    }
-
-    // Already covered
-    if (offset + src.length <= bufEnd) return;
-
-    // Append new bytes
-    const newStart = Math.max(offset, bufEnd);
-    const appendOff = newStart - offset;
-    const appendLen = offset + src.length - newStart;
-    const spaceNeeded = teeBufLen + appendLen;
-
-    if (spaceNeeded > TEE_CAPACITY) {
-      const evict = spaceNeeded - TEE_CAPACITY;
-      if (evict >= teeBufLen) {
-        teeBufStart = newStart;
-        teeBufLen = 0;
-      } else {
-        teeBuf.copyWithin(0, evict, teeBufLen);
-        teeBufStart += evict;
-        teeBufLen -= evict;
-      }
-    }
-
-    teeBuf.set(src.subarray(appendOff, appendOff + appendLen), teeBufLen);
-    teeBufLen += appendLen;
-  }
-
-  function teeRead(start: number, end: number): ArrayBuffer | null {
-    if (!teeBuf || teeBufLen === 0) return null;
-    const bufEnd = teeBufStart + teeBufLen;
-    if (start < teeBufStart || end > bufEnd) return null;
-    const off = start - teeBufStart;
-    return teeBuf.slice(off, off + (end - start)).buffer;
-  }
-
-  function teeReset(): void {
-    teeBufStart = 0;
-    teeBufLen = 0;
-  }
-
-  const rangeStore = new RangeStore(storage);
+  const tee = config.teeBuffer ?? new TeeBuffer({
+    defaultCapacity: teeCapacity ?? 2 * 1024 * 1024,
+  });
+  const rangeStore = new RangeStore(storage, tee);
   const emitter = new CacheEventEmitter();
+  let teeResized = false;
+
   const session = createStreamingSession(
     cacheKey,
     url,
@@ -248,10 +197,29 @@ export function createVideoSession(
     fetcher,
     emitter,
     {
-      onMetadataUpdate: config.onMetadataUpdate,
-      onChunkReceived: teeWrite,
+      onMetadataUpdate(key, sessionUrl, totalSize) {
+        config.onMetadataUpdate?.(key, sessionUrl, totalSize);
+      },
     }
   );
+
+  function tryAutoResizeTee(): void {
+    if (teeResized) return;
+    const total = session.totalSize;
+    if (!total || total <= 0) return;
+    const tracks = session.tracks;
+    for (const t of tracks) {
+      if (t.duration > 0 && t.timescale > 0) {
+        const durationMs = Math.round((t.duration / t.timescale) * 1000);
+        const newCap = computeTeeCapacity(total, durationMs, {
+          teeSeconds: teeSeconds ?? 4,
+        });
+        tee.resize(cacheKey, newCap);
+        teeResized = true;
+        return;
+      }
+    }
+  }
 
   const listeners = new Map<string, Set<VideoEventListener<any>>>();
 
@@ -337,11 +305,9 @@ export function createVideoSession(
       const chunkEnd = Math.min(covering.end, from + chunkSize);
       if (chunkEnd <= from) return;
 
-      // Try in-memory tee buffer first (avoids IndexedDB round-trip)
-      let data = teeRead(from, chunkEnd);
-      if (!data) {
-        data = await session.readRange(from, chunkEnd);
-      }
+      // readRange checks the TeeBuffer first (via RangeStore), avoiding
+      // a storage round-trip for freshly-downloaded data.
+      const data = await session.readRange(from, chunkEnd);
       if (!data || data.byteLength === 0) return;
 
       try {
@@ -383,7 +349,12 @@ export function createVideoSession(
         if (total === 0) {
           await session.requestRange(0, chunkSize);
           total = session.totalSize ?? 0;
-          if (total > 0) cachePosition = Math.min(chunkSize, total);
+          if (total > 0) {
+            cachePosition = Math.min(chunkSize, total);
+            // Parse moov early so we can resize the tee based on bitrate
+            await session.ensureMoov();
+            tryAutoResizeTee();
+          }
           await emitCacheProgress();
           return;
         }
@@ -397,6 +368,7 @@ export function createVideoSession(
         const end = Math.min(cachePosition + chunkSize, total);
         await session.requestRange(cachePosition, end);
         cachePosition = end;
+        tryAutoResizeTee();
         await emitCacheProgress();
       } catch (err) {
         if (!destroyed) {
@@ -576,7 +548,7 @@ export function createVideoSession(
       const seekByte = byteOffset ?? 0;
 
       emit({ type: "seekStart", timeMs, byteOffset: seekByte });
-      teeReset();
+      rangeStore.resetTee(cacheKey);
       log.debug(`Seek to ${timeMs}ms → byte offset ${seekByte}`);
 
       const alreadyCached = await session.hasRange(
@@ -617,8 +589,7 @@ export function createVideoSession(
     teardownMse();
     session.abort();
     listeners.clear();
-    teeBuf = null;
-    teeBufLen = 0;
+    tee.clear(cacheKey);
     log.debug("VideoSession destroyed for", url);
   }
 

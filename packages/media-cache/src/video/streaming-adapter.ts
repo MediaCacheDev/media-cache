@@ -1,6 +1,7 @@
 import type { ByteRange, Fetcher, StorageAdapter } from "../types.js";
 import type { CacheEventEmitter } from "../event-emitter.js";
 import { RangeStore } from "../range-store.js";
+import { TeeBuffer, computeTeeCapacity } from "../tee-buffer.js";
 import { createStreamingSession } from "./streaming-cache.js";
 import type { StreamingSession, StreamingCacheConfig } from "./streaming-cache.js";
 import { AdapterEventEmitter } from "./adapter-events.js";
@@ -18,6 +19,12 @@ const log = createNamespacedLogger("streaming-adapter");
 export interface StreamingAdapterConfig extends StreamingCacheConfig {
   prefetchWindowMs?: number;
   pauseDownloadOnPause?: boolean;
+  /** Initial tee buffer capacity in bytes (default 2 MB). Auto-resizes after metadata. */
+  teeCapacity?: number;
+  /** Seconds of video the tee should hold after auto-resize (default 4). */
+  teeSeconds?: number;
+  /** Pass a pre-created TeeBuffer instead of creating a new one internally. */
+  teeBuffer?: TeeBuffer;
 }
 
 export interface StreamingPlayerAdapter {
@@ -71,9 +78,16 @@ export function createStreamingAdapter(
   const {
     prefetchWindowMs = 10_000,
     pauseDownloadOnPause = true,
+    teeCapacity,
+    teeSeconds,
   } = config;
 
-  const rangeStore = new RangeStore(storage);
+  const tee = config.teeBuffer ?? new TeeBuffer({
+    defaultCapacity: teeCapacity ?? 2 * 1024 * 1024,
+  });
+  const rangeStore = new RangeStore(storage, tee);
+  let teeResized = false;
+
   const session = createStreamingSession(
     key, url, rangeStore, fetcher, emitter, config
   );
@@ -83,6 +97,22 @@ export function createStreamingAdapter(
   let currentTimeMs = 0;
   let prefetchTimer: ReturnType<typeof setTimeout> | null = null;
   let streamReady = false;
+
+  function tryAutoResizeTee(): void {
+    if (teeResized) return;
+    const total = session.totalSize;
+    if (!total || total <= 0) return;
+    for (const t of session.tracks) {
+      if (t.duration > 0 && t.timescale > 0) {
+        const durationMs = Math.round((t.duration / t.timescale) * 1000);
+        tee.resize(key, computeTeeCapacity(total, durationMs, {
+          teeSeconds: teeSeconds ?? 4,
+        }));
+        teeResized = true;
+        return;
+      }
+    }
+  }
 
   function getStreamUri(): string {
     return url;
@@ -104,9 +134,11 @@ export function createStreamingAdapter(
 
   async function onSeek(targetTimeMs: number): Promise<void> {
     currentTimeMs = targetTimeMs;
+    rangeStore.resetTee(key);
 
     try {
       await session.requestForTime(targetTimeMs, prefetchWindowMs);
+      tryAutoResizeTee();
 
       adapterEmitter.emit({
         type: "seekReady",
@@ -163,6 +195,7 @@ export function createStreamingAdapter(
 
   function destroy(): void {
     session.abort();
+    tee.clear(key);
     if (prefetchTimer) {
       clearTimeout(prefetchTimer);
       prefetchTimer = null;
@@ -225,6 +258,7 @@ export function createStreamingAdapter(
       if (paused) return;
       try {
         await session.requestForTime(currentTimeMs, prefetchWindowMs);
+        tryAutoResizeTee();
         await emitBufferProgress();
       } catch (err) {
         log.debug("Prefetch failed (will retry):", String(err));

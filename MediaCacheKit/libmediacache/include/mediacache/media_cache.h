@@ -107,6 +107,7 @@ public:
     DownloadManager& downloadManager();
     BlockingReader& blockingReader();
     EventEmitter& eventEmitter();
+    TeeBuffer& teeBuffer();
 
 private:
     MediaCacheConfig config_;

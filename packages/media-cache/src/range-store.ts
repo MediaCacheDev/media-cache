@@ -1,5 +1,6 @@
 import type { StorageAdapter, ByteRange } from "./types.js";
 import { RangeMap } from "./range-map.js";
+import type { TeeBuffer } from "./tee-buffer.js";
 import { createNamespacedLogger } from "./log.js";
 
 const log = createNamespacedLogger("range-store");
@@ -15,12 +16,21 @@ const RANGEMAP_SUFFIX = ":rangemap";
  *
  * This enables partial downloads — fetch only the bytes you need,
  * store them as fragments, assemble on demand.
+ *
+ * When an optional {@link TeeBuffer} is provided, recently-written data is
+ * also held in RAM so that reads immediately following writes avoid a
+ * storage round-trip (e.g. IndexedDB or disk).
  */
 export class RangeStore {
-  constructor(private storage: StorageAdapter) {}
+  private tee?: TeeBuffer;
+
+  constructor(private storage: StorageAdapter, tee?: TeeBuffer) {
+    this.tee = tee;
+  }
 
   /**
    * Write a byte range for a resource.
+   * If a TeeBuffer is attached, the data is also kept in RAM for fast reads.
    */
   async writeRange(
     key: string,
@@ -31,6 +41,8 @@ export class RangeStore {
     const rangeKey = `${key}${RANGE_PREFIX}${start}-${end}`;
     await this.storage.write(rangeKey, data);
 
+    this.tee?.write(key, start, data);
+
     const map = await this.loadRangeMap(key);
     map.add(start, end);
     await this.saveRangeMap(key, map);
@@ -38,6 +50,7 @@ export class RangeStore {
 
   /**
    * Read bytes [start, end) for a resource.
+   * Checks the in-memory TeeBuffer first to avoid a storage round-trip.
    * Returns null if the requested range is not fully cached.
    */
   async readRange(
@@ -45,6 +58,10 @@ export class RangeStore {
     start: number,
     end: number
   ): Promise<ArrayBuffer | null> {
+    // Fast path: TeeBuffer hit (no async I/O)
+    const teeHit = this.tee?.read(key, start, end);
+    if (teeHit) return teeHit;
+
     const map = await this.loadRangeMap(key);
     if (!map.contains(start, end)) return null;
 
@@ -124,6 +141,21 @@ export class RangeStore {
       await this.storage.delete(rk);
     }
     await this.storage.delete(`${key}${RANGEMAP_SUFFIX}`);
+  }
+
+  /**
+   * Reset (discard) the in-memory tee data for a key, e.g. after a seek.
+   */
+  resetTee(key: string): void {
+    this.tee?.reset(key);
+  }
+
+  /**
+   * Access the underlying TeeBuffer (if any), e.g. to resize after
+   * discovering video bitrate.
+   */
+  getTeeBuffer(): TeeBuffer | undefined {
+    return this.tee;
   }
 
   // ─── Internal ─────────────────────────────────────────

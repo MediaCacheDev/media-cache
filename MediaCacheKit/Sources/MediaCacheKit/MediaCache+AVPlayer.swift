@@ -71,6 +71,12 @@ extension MediaCache {
     public static func resourceLoaderDelegate(for asset: AVURLAsset) -> CacheResourceLoaderDelegate? {
         objc_getAssociatedObject(asset, &_AssociatedKeys.delegate) as? CacheResourceLoaderDelegate
     }
+
+    /// Convenience: resize the tee buffer once the player reports the video
+    /// duration. Safe to call multiple times — only the first call takes effect.
+    public static func resizeTee(for asset: AVURLAsset, durationMs: Double) {
+        resourceLoaderDelegate(for: asset)?.resizeTee(durationMs: durationMs)
+    }
 }
 
 private enum _AssociatedKeys {

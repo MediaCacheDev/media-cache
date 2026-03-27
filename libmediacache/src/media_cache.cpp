@@ -12,7 +12,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     index_->load();
 
     store_ = std::make_unique<RangeStore>(config.basePath + "/data");
-    teeBuffer_ = std::make_unique<TeeBuffer>();
+    teeBuffer_ = std::make_unique<TeeBuffer>(TEE_DEFAULT_CAPACITY);
 
     downloads_ = std::make_unique<DownloadManager>(
         *store_, *teeBuffer_, config.http, config.maxConcurrentDownloads,
@@ -194,5 +194,6 @@ CacheIndex& MediaCache::index() { return *index_; }
 DownloadManager& MediaCache::downloadManager() { return *downloads_; }
 BlockingReader& MediaCache::blockingReader() { return *reader_; }
 EventEmitter& MediaCache::eventEmitter() { return *events_; }
+TeeBuffer& MediaCache::teeBuffer() { return *teeBuffer_; }
 
 }  // namespace mediacache

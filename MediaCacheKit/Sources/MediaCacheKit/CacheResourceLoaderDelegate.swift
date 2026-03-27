@@ -32,6 +32,7 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
     private let resolveOnce = DispatchQueue(label: "com.mediacache.resolve")
     private var contentLengthResolved = false
     private var fullDownloadStarted = false
+    private var teeResized = false
 
     public init(cache: MediaCache, key: String, originalURL: URL,
                 contentLength: Int64 = -1,
@@ -206,6 +207,18 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
         } else {
             os_log(.error, log: log, "content length resolution failed key=%{public}@", key)
         }
+    }
+
+    /// Dynamically resize the in-memory tee buffer for this key based on
+    /// the video's actual bitrate. Call once the player reports the duration
+    /// (e.g. via `AVPlayerItem.duration` after status becomes `.readyToPlay`).
+    public func resizeTee(durationMs: Double) {
+        guard !teeResized, contentLength > 0, durationMs > 0 else { return }
+        teeResized = true
+        let capacity = mc_compute_tee_capacity(Int64(contentLength), durationMs)
+        mc_resize_tee(cachePtr, key, capacity)
+        os_log(.info, log: log, "tee resized: %luKB for key=%{public}@ (%lldMB, %.0fs)",
+               capacity / 1024, key, contentLength / (1024 * 1024), durationMs / 1000)
     }
 
     private static func cacheError(_ message: String) -> NSError {

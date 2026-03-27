@@ -55,6 +55,11 @@ export interface StreamingSession {
   isComplete(): Promise<boolean>;
   /** Estimate byte offset for a given time in ms (returns null if unknown). */
   getByteOffsetForTime(timeMs: number): Promise<number | null>;
+  /**
+   * Ensure the moov atom is fetched and parsed (populates `tracks`).
+   * No-op if already parsed or if moov is not located.
+   */
+  ensureMoov(): Promise<void>;
   /** Stop all in-flight fetches. */
   abort(): void;
 }
@@ -135,32 +140,30 @@ export function createStreamingSession(
     if (!supportsRanges) return;
 
     const moovBox = layout.moov;
+    const moovStart = moovBox.offset;
+    const moovEnd = moovBox.offset + moovBox.size;
 
-    // Check if moov data is already cached
     const rangeMap = await rangeStore.getRangeMap(key);
-    if (!rangeMap.contains(moovBox.offset, moovBox.offset + moovBox.size)) {
-      // Fetch the moov atom
+    if (!rangeMap.contains(moovStart, moovEnd)) {
       const moovResult = await fetchRange(
-        url,
-        moovBox.offset,
-        moovBox.offset + moovBox.size,
-        fetcher,
+        url, moovStart, moovEnd, fetcher,
         { signal: controller.signal }
       );
 
       await rangeStore.writeRange(key, moovBox.offset, moovResult.data);
       onChunkReceived?.(moovBox.offset, moovResult.data);
+
+      // Use the data we already have in hand — no storage round-trip
+      tracks = parseMoov(moovResult.data, moovStart);
+      moovParsed = true;
+      return;
     }
 
-    // Read the moov data
-    const moovData = await rangeStore.readRange(
-      key,
-      moovBox.offset,
-      moovBox.offset + moovBox.size
-    );
-
+    // Moov was already cached (e.g. sequential download reached it);
+    // readRange will hit the tee buffer if available.
+    const moovData = await rangeStore.readRange(key, moovStart, moovEnd);
     if (moovData) {
-      tracks = parseMoov(moovData, moovBox.offset);
+      tracks = parseMoov(moovData, moovStart);
       moovParsed = true;
     }
   }
@@ -315,6 +318,7 @@ export function createStreamingSession(
     readRange,
     isComplete,
     getByteOffsetForTime,
+    ensureMoov,
     abort,
   };
 }

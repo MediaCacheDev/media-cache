@@ -5,8 +5,26 @@
 #include <mutex>
 #include <unordered_map>
 #include <vector>
+#include <algorithm>
 
 namespace mediacache {
+
+constexpr size_t TEE_MIN_CAPACITY  = 512 * 1024;           // 512 KB
+constexpr size_t TEE_MAX_CAPACITY  = 32 * 1024 * 1024;     // 32 MB
+constexpr size_t TEE_DEFAULT_CAPACITY = 2 * 1024 * 1024;   // 2 MB
+constexpr double TEE_DEFAULT_SECONDS  = 4.0;
+
+/// Compute ideal tee buffer capacity from video bitrate.
+/// Returns a byte count clamped to [minCap, maxCap].
+inline size_t computeTeeCapacity(int64_t totalSize, double durationMs,
+                                 double teeSeconds = TEE_DEFAULT_SECONDS,
+                                 size_t minCap = TEE_MIN_CAPACITY,
+                                 size_t maxCap = TEE_MAX_CAPACITY) {
+    if (durationMs <= 0 || totalSize <= 0) return minCap;
+    double bytesPerMs = static_cast<double>(totalSize) / durationMs;
+    auto ideal = static_cast<size_t>(bytesPerMs * teeSeconds * 1000.0 + 0.5);
+    return std::max(minCap, std::min(maxCap, ideal));
+}
 
 // Per-key in-memory buffer that holds recently-arrived network data near the
 // active playback position. DownloadManager writes here alongside RangeStore;
@@ -14,9 +32,16 @@ namespace mediacache {
 //
 // Only data within a "hot zone" (near the read cursor) is buffered. Background
 // downloads that are far from the playback position bypass the buffer entirely.
+//
+// Each key may have an independently-sized capacity (see resize()).  The
+// defaultCapacity is used for keys that have not been explicitly resized.
 class TeeBuffer {
 public:
-    explicit TeeBuffer(size_t capacityPerKey = 2 * 1024 * 1024);
+    explicit TeeBuffer(size_t defaultCapacity = TEE_DEFAULT_CAPACITY);
+
+    /// Change the capacity for a specific key.
+    /// Existing buffered data is preserved up to the new capacity.
+    void resize(const std::string& key, size_t newCapacity);
 
     // Called by BlockingReader to indicate the current playback read position.
     // Updates the hot zone to [offset, offset + capacity).
@@ -40,17 +65,25 @@ public:
     // Remove buffer for a key (on session destroy).
     void clear(const std::string& key);
 
-    size_t capacityPerKey() const { return capacity_; }
+    size_t defaultCapacity() const { return defaultCapacity_; }
+
+    /// Get current capacity for a key (or default if key not yet seen).
+    size_t capacityForKey(const std::string& key) const;
 
 private:
     struct KeyBuffer {
         std::vector<uint8_t> data;
-        int64_t hotStart = 0;   // byte offset of the start of the hot zone
-        int64_t bufStart = 0;   // byte offset corresponding to data[0]
-        size_t  bufLen = 0;     // valid bytes in data[]
+        size_t  capacity = 0;  // per-key capacity (0 = use default)
+        int64_t hotStart = 0;  // byte offset of the start of the hot zone
+        int64_t bufStart = 0;  // byte offset corresponding to data[0]
+        size_t  bufLen = 0;    // valid bytes in data[]
     };
 
-    size_t capacity_;
+    size_t effectiveCapacity(const KeyBuffer& kb) const {
+        return (kb.capacity > 0) ? kb.capacity : defaultCapacity_;
+    }
+
+    size_t defaultCapacity_;
     std::mutex mutex_;
     std::unordered_map<std::string, KeyBuffer> buffers_;
 };

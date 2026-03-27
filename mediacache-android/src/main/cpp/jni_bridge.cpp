@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <mediacache/media_cache.h>
+#include <mediacache/tee_buffer.h>
 #include <mediacache/streaming_session.h>
 #include <mediacache/event_emitter.h>
 #include "platform_http_okhttp.h"
@@ -607,6 +608,23 @@ Java_com_mediacache_NativeBridge_setOnline(JNIEnv*, jobject, jlong observerPtr, 
     if (observerPtr != 0) {
         reinterpret_cast<mediacache::ConnectivityObserver*>(observerPtr)->setOnline(online != JNI_FALSE);
     }
+}
+
+// --- Tee buffer ---
+
+JNIEXPORT jlong JNICALL
+Java_com_mediacache_NativeBridge_computeTeeCapacity(JNIEnv*, jobject,
+                                                     jlong totalSize, jdouble durationMs) {
+    return static_cast<jlong>(mediacache::computeTeeCapacity(totalSize, durationMs));
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_resizeTee(JNIEnv* env, jobject, jlong cachePtr,
+                                            jstring jKey, jlong capacity) {
+    auto* cache = reinterpret_cast<mediacache::MediaCache*>(cachePtr);
+    const char* key = env->GetStringUTFChars(jKey, nullptr);
+    cache->teeBuffer().resize(key, static_cast<size_t>(capacity));
+    env->ReleaseStringUTFChars(jKey, key);
 }
 
 }  // extern "C"

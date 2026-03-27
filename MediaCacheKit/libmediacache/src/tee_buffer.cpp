@@ -3,27 +3,56 @@
 
 namespace mediacache {
 
-TeeBuffer::TeeBuffer(size_t capacityPerKey)
-    : capacity_(capacityPerKey) {}
+TeeBuffer::TeeBuffer(size_t defaultCapacity)
+    : defaultCapacity_(std::max(TEE_MIN_CAPACITY,
+                                std::min(TEE_MAX_CAPACITY, defaultCapacity))) {}
+
+void TeeBuffer::resize(const std::string& key, size_t newCapacity) {
+    size_t clamped = std::max(TEE_MIN_CAPACITY, std::min(TEE_MAX_CAPACITY, newCapacity));
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto& kb = buffers_[key];
+
+    if (kb.capacity == clamped) return;
+    kb.capacity = clamped;
+
+    if (kb.data.empty()) {
+        kb.data.resize(clamped);
+        return;
+    }
+
+    // Shrink if needed: keep the tail (most recent data)
+    if (kb.bufLen > clamped) {
+        size_t skip = kb.bufLen - clamped;
+        std::memmove(kb.data.data(), kb.data.data() + skip, clamped);
+        kb.bufStart += static_cast<int64_t>(skip);
+        kb.bufLen = clamped;
+    }
+    kb.data.resize(clamped);
+}
+
+size_t TeeBuffer::capacityForKey(const std::string& key) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = buffers_.find(key);
+    if (it == buffers_.end()) return defaultCapacity_;
+    return effectiveCapacity(it->second);
+}
 
 void TeeBuffer::setReadCursor(const std::string& key, int64_t offset) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto& kb = buffers_[key];
     kb.hotStart = offset;
 
+    size_t cap = effectiveCapacity(kb);
     if (kb.data.empty()) {
-        kb.data.resize(capacity_);
+        kb.data.resize(cap);
     }
 
-    // If read cursor has moved past all buffered data, reset the buffer
     int64_t bufEnd = kb.bufStart + static_cast<int64_t>(kb.bufLen);
     if (offset >= bufEnd && kb.bufLen > 0) {
         kb.bufStart = offset;
         kb.bufLen = 0;
     }
 
-    // If read cursor is before buffer start, we can't rewind — just trim
-    // anything before the cursor since it's already been consumed
     if (offset > kb.bufStart && kb.bufLen > 0) {
         size_t skip = static_cast<size_t>(offset - kb.bufStart);
         if (skip >= kb.bufLen) {
@@ -45,26 +74,24 @@ bool TeeBuffer::write(const std::string& key, int64_t offset, const uint8_t* dat
     if (it == buffers_.end()) return false;
 
     auto& kb = it->second;
+    size_t cap = effectiveCapacity(kb);
     if (kb.data.empty()) return false;
 
-    // Check if this write is within the hot zone [hotStart, hotStart + capacity)
-    int64_t hotEnd = kb.hotStart + static_cast<int64_t>(capacity_);
+    int64_t hotEnd = kb.hotStart + static_cast<int64_t>(cap);
     int64_t writeEnd = offset + static_cast<int64_t>(len);
 
     if (offset >= hotEnd || writeEnd <= kb.hotStart) {
-        return false;  // entirely outside hot zone
+        return false;
     }
 
-    // Clip to hot zone
     int64_t clippedStart = std::max(offset, kb.hotStart);
     int64_t clippedEnd = std::min(writeEnd, hotEnd);
     size_t clipOffset = static_cast<size_t>(clippedStart - offset);
     size_t clipLen = static_cast<size_t>(clippedEnd - clippedStart);
 
-    // If buffer is empty, start fresh
     if (kb.bufLen == 0) {
         kb.bufStart = clippedStart;
-        size_t toCopy = std::min(clipLen, capacity_);
+        size_t toCopy = std::min(clipLen, cap);
         std::memcpy(kb.data.data(), data + clipOffset, toCopy);
         kb.bufLen = toCopy;
         return true;
@@ -72,28 +99,24 @@ bool TeeBuffer::write(const std::string& key, int64_t offset, const uint8_t* dat
 
     int64_t bufEnd = kb.bufStart + static_cast<int64_t>(kb.bufLen);
 
-    // Only append contiguous or overlapping data
     if (clippedStart > bufEnd) {
-        // Gap — reset buffer to this new position
         kb.bufStart = clippedStart;
         kb.bufLen = 0;
         bufEnd = clippedStart;
     }
 
     if (clippedEnd <= bufEnd) {
-        return true;  // already have this data
+        return true;
     }
 
-    // Append new bytes
     int64_t newStart = std::max(clippedStart, bufEnd);
     size_t appendOffset = static_cast<size_t>(newStart - offset);
     size_t appendLen = static_cast<size_t>(clippedEnd - newStart);
     size_t spaceUsed = kb.bufLen;
     size_t spaceNeeded = spaceUsed + appendLen;
 
-    if (spaceNeeded > capacity_) {
-        // Evict from the front to make room
-        size_t evict = spaceNeeded - capacity_;
+    if (spaceNeeded > cap) {
+        size_t evict = spaceNeeded - cap;
         if (evict >= kb.bufLen) {
             kb.bufStart = newStart;
             kb.bufLen = 0;
@@ -126,11 +149,11 @@ int TeeBuffer::read(const std::string& key, int64_t start, int64_t end,
     if (start < kb.bufStart || end > bufEnd) return -1;
 
     size_t offset = static_cast<size_t>(start - kb.bufStart);
-    size_t len = static_cast<size_t>(end - start);
-    if (len > destSize) return -1;
+    size_t readLen = static_cast<size_t>(end - start);
+    if (readLen > destSize) return -1;
 
-    std::memcpy(dest, kb.data.data() + offset, len);
-    return static_cast<int>(len);
+    std::memcpy(dest, kb.data.data() + offset, readLen);
+    return static_cast<int>(readLen);
 }
 
 bool TeeBuffer::readInto(const std::string& key, int64_t start, int64_t end,
@@ -148,9 +171,9 @@ bool TeeBuffer::readInto(const std::string& key, int64_t start, int64_t end,
     if (start < kb.bufStart || end > bufEnd) return false;
 
     size_t offset = static_cast<size_t>(start - kb.bufStart);
-    size_t len = static_cast<size_t>(end - start);
+    size_t readLen = static_cast<size_t>(end - start);
 
-    out.assign(kb.data.data() + offset, kb.data.data() + offset + len);
+    out.assign(kb.data.data() + offset, kb.data.data() + offset + readLen);
     return true;
 }
 

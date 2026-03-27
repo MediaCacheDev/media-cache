@@ -161,6 +161,12 @@ void* mc_create_connectivity_observer(void);
 void mc_destroy_connectivity_observer(void* observer);
 void mc_set_online(void* observer, int online);
 
+/* Tee buffer — resize the in-memory sliding window for a cache key. */
+/* Compute an ideal capacity from video totalSize (bytes) and duration (ms). */
+size_t mc_compute_tee_capacity(int64_t total_size, double duration_ms);
+/* Resize the tee buffer for a specific key (auto-clamped to [512KB, 32MB]). */
+void mc_resize_tee(mc_cache_t cache, const char* key, size_t capacity);
+
 /* Events */
 typedef void (*mc_event_callback_t)(int event_type, const char* key,
                                      int64_t size_bytes, double percent,

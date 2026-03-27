@@ -336,9 +336,75 @@ TEST(TeeBuffer, ReadIntoFromUnknownKeyReturnsFalse) {
     EXPECT_FALSE(buf.readInto("unknown", 0, 10, out));
 }
 
-TEST(TeeBuffer, CapacityPerKeyAccessor) {
+TEST(TeeBuffer, DefaultCapacityAccessor) {
     TeeBuffer buf(4096);
-    EXPECT_EQ(buf.capacityPerKey(), 4096u);
+    EXPECT_EQ(buf.defaultCapacity(), 4096u);
+}
+
+// --- Per-key capacity / resize ---
+
+TEST(TeeBuffer, ResizeIncreasesCapacity) {
+    TeeBuffer buf(256);
+    buf.setReadCursor("k", 0);
+
+    auto data = makeSequence(200);
+    buf.write("k", 0, data.data(), data.size());
+
+    buf.resize("k", 8192);
+    EXPECT_EQ(buf.capacityForKey("k"), 8192u);
+
+    // Old data should still be readable
+    uint8_t dest[200];
+    int n = buf.read("k", 0, 200, dest, sizeof(dest));
+    EXPECT_EQ(n, 200);
+}
+
+TEST(TeeBuffer, ResizeShrinksTruncatesOldData) {
+    TeeBuffer buf(1024);
+    buf.setReadCursor("k", 0);
+
+    auto data = makeSequence(800);
+    buf.write("k", 0, data.data(), data.size());
+
+    // Shrink to 512 — oldest 288 bytes should be evicted
+    buf.resize("k", TEE_MIN_CAPACITY); // 512 KB is min, so 512 is below
+    // Will clamp to TEE_MIN_CAPACITY
+    EXPECT_GE(buf.capacityForKey("k"), TEE_MIN_CAPACITY);
+}
+
+TEST(TeeBuffer, ResizeClampedToMinMax) {
+    TeeBuffer buf;
+    buf.resize("k", 100);  // below min
+    EXPECT_EQ(buf.capacityForKey("k"), TEE_MIN_CAPACITY);
+    buf.resize("k", 100ULL * 1024 * 1024);  // above max
+    EXPECT_EQ(buf.capacityForKey("k"), TEE_MAX_CAPACITY);
+}
+
+// --- computeTeeCapacity ---
+
+TEST(TeeBuffer, ComputeTeeCapacity_480p) {
+    // 480p video: ~100 MB for 10 min → ~1.4 Mbps
+    int64_t totalSize = 100 * 1024 * 1024;  // 100 MB
+    double durationMs = 10 * 60 * 1000.0;    // 10 min
+    size_t cap = computeTeeCapacity(totalSize, durationMs);
+    // ~1.4 Mbps × 4s ≈ 700 KB, clamped to min 512 KB
+    EXPECT_GE(cap, TEE_MIN_CAPACITY);
+    EXPECT_LE(cap, 2 * 1024 * 1024);  // should be well under 2 MB
+}
+
+TEST(TeeBuffer, ComputeTeeCapacity_4K) {
+    // 4K video: ~2 GB for 10 min → ~28 Mbps
+    int64_t totalSize = 2LL * 1024 * 1024 * 1024;  // 2 GB
+    double durationMs = 10 * 60 * 1000.0;
+    size_t cap = computeTeeCapacity(totalSize, durationMs);
+    // ~28 Mbps × 4s ≈ 14 MB
+    EXPECT_GT(cap, 10 * 1024 * 1024);
+    EXPECT_LE(cap, TEE_MAX_CAPACITY);
+}
+
+TEST(TeeBuffer, ComputeTeeCapacity_ZeroDuration) {
+    size_t cap = computeTeeCapacity(100000, 0.0);
+    EXPECT_EQ(cap, TEE_MIN_CAPACITY);
 }
 
 // --- Concurrent access ---

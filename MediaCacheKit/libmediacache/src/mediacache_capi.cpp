@@ -1,5 +1,6 @@
 #include <mediacache/mediacache.h>
 #include <mediacache/media_cache.h>
+#include <mediacache/tee_buffer.h>
 #include <mediacache/connectivity_observer.h>
 #include <vector>
 #include <string>
@@ -384,4 +385,14 @@ void mc_set_online(void* observer, int online) {
     if (observer) {
         static_cast<ConnectivityObserver*>(observer)->setOnline(online != 0);
     }
+}
+
+// --- Tee buffer ---
+
+size_t mc_compute_tee_capacity(int64_t total_size, double duration_ms) {
+    return computeTeeCapacity(total_size, duration_ms);
+}
+
+void mc_resize_tee(mc_cache_t cache, const char* key, size_t capacity) {
+    cast(cache)->teeBuffer().resize(key, capacity);
 }

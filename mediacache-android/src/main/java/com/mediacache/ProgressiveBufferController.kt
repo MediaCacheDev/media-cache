@@ -29,6 +29,7 @@ class ProgressiveBufferController(
         private set
     private var running = false
     private var windowCalibrated = false
+    private var teeResized = false
 
     fun start() {
         running = true
@@ -88,6 +89,7 @@ class ProgressiveBufferController(
         }
         if (fileTotalSize > 0) {
             ds.updateWindowFromDuration(durationMs, fileTotalSize)
+            resizeTeeIfNeeded(fileTotalSize, durationMs.toDouble())
             windowCalibrated = true
             return
         }
@@ -101,13 +103,19 @@ class ProgressiveBufferController(
             windowCalibrated = true
             Log.d(TAG, "calibrated from container bitrate: ${bitrateEstimate / 1000}kbps")
         }
-        // Tier 3: stays at DEFAULT_WINDOW_BYTES (5 MB) until one of the above succeeds
     }
 
-    /**
-     * Sum video + audio bitrate reported by ExoPlayer from container metadata.
-     * Returns bits/sec or 0 if unavailable.
-     */
+    private fun resizeTeeIfNeeded(totalSize: Long, durationMs: Double) {
+        if (teeResized) return
+        val capacity = NativeBridge.computeTeeCapacity(totalSize, durationMs)
+        if (capacity > 0) {
+            NativeBridge.resizeTee(cache.getNativePtr(), key, capacity)
+            teeResized = true
+            Log.d(TAG, "tee resized: ${capacity / 1024}KB for key=$key " +
+                  "(${totalSize / 1024 / 1024}MB, ${(durationMs / 1000).toLong()}s)")
+        }
+    }
+
     private fun estimateBitrateFromPlayer(): Long {
         var totalBps = 0L
         val vf = player.videoFormat

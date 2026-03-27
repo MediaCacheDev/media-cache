@@ -74,6 +74,10 @@ object NativeBridge {
     external fun onEvent(ptr: Long, eventType: Int, callback: EventCallback): Int
     external fun removeEvent(ptr: Long, listenerId: Int)
 
+    // Tee buffer
+    external fun computeTeeCapacity(totalSize: Long, durationMs: Double): Long
+    external fun resizeTee(ptr: Long, key: String, capacity: Long)
+
     // OkHttp platform HTTP
     external fun createOkHttpPlatformHttp(httpExecutor: Any): Long
     external fun destroyOkHttpPlatformHttp(ptr: Long)

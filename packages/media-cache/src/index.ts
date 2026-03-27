@@ -42,6 +42,8 @@ export {
 } from "./signed-url.js";
 export { RangeMap } from "./range-map.js";
 export { RangeStore } from "./range-store.js";
+export { TeeBuffer, computeTeeCapacity } from "./tee-buffer.js";
+export type { TeeBufferConfig } from "./tee-buffer.js";
 export { fetchRange, fetchRanges, probeRangeSupport } from "./range-fetch.js";
 export type { RangeFetchResult } from "./range-fetch.js";
 
