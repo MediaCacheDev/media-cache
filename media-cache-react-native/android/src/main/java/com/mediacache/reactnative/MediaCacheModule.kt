@@ -249,9 +249,9 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
     // --- Streaming sessions ---
 
     @ReactMethod(isBlockingSynchronousMethod = true)
-    fun createStreamingSession(instanceId: Int, key: String, url: String, prefetchStrategy: Int): Int {
+    fun createStreamingSession(instanceId: Int, key: String, url: String, prefetchStrategy: Int, cacheStrategy: Int): Int {
         val ptr = getInstance(instanceId).getNativePtr()
-        val sessionPtr = NativeBridge.createSession(ptr, key, url, prefetchStrategy)
+        val sessionPtr = NativeBridge.createSession(ptr, key, url, prefetchStrategy, cacheStrategy)
         val id = nextSessionId++
         instanceSessions.getOrPut(instanceId) { mutableMapOf() }[id] = sessionPtr
         return id

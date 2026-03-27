@@ -14,14 +14,17 @@ extension MediaCache {
     ///   - prefetchStrategy: `.progressive` downloads only what the player needs;
     ///                       `.full` downloads the entire file from byte 0 for
     ///                       offline caching while also streaming to the player.
+    ///   - strategy:         Cache strategy. `.cacheOnly` serves only cached data (offline).
     /// - Returns: A configured asset ready for `AVPlayer` / `AVPlayerItem`.
     public func streamingAsset(
         for url: URL,
         key: String? = nil,
         contentLength: Int64 = -1,
         contentType: String = "public.mpeg-4",
-        prefetchStrategy: VideoPrefetchStrategy = .progressive
+        prefetchStrategy: VideoPrefetchStrategy = .progressive,
+        strategy: CacheStrategy? = nil
     ) -> AVURLAsset {
+        let resolvedStrategy = strategy ?? defaultStrategy
         let resolvedKey = key ?? url.absoluteString
 
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
@@ -39,7 +42,8 @@ extension MediaCache {
             originalURL: url,
             contentLength: contentLength,
             contentType: contentType,
-            prefetchStrategy: prefetchStrategy
+            prefetchStrategy: prefetchStrategy,
+            cacheStrategy: resolvedStrategy
         )
 
         objc_setAssociatedObject(asset, &_AssociatedKeys.delegate, delegate, .OBJC_ASSOCIATION_RETAIN)
@@ -56,12 +60,14 @@ extension MediaCache {
         key: String? = nil,
         contentLength: Int64 = -1,
         contentType: String = "public.mpeg-4",
-        prefetchStrategy: VideoPrefetchStrategy = .progressive
+        prefetchStrategy: VideoPrefetchStrategy = .progressive,
+        strategy: CacheStrategy? = nil
     ) -> AVPlayerItem {
         let asset = streamingAsset(for: url, key: key,
                                    contentLength: contentLength,
                                    contentType: contentType,
-                                   prefetchStrategy: prefetchStrategy)
+                                   prefetchStrategy: prefetchStrategy,
+                                   strategy: strategy)
         return AVPlayerItem(asset: asset)
     }
 }

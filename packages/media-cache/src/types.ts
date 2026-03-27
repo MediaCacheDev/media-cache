@@ -158,6 +158,11 @@ export interface MediaCacheConfig {
   evictionPolicy?: EvictionPolicyType;
   /** Decay policy tuning (only used when evictionPolicy is 'decay'). */
   decayPolicy?: DecayPolicyConfig;
+  /**
+   * Enable an in-memory LRU cache for whole-blob segments.
+   * `true` uses defaults (50 MB). Pass an object to configure.
+   */
+  segmentTee?: boolean | import("./segment-tee.js").SegmentTeeConfig;
 }
 
 /** Concurrency configuration. */
@@ -396,6 +401,16 @@ export interface MediaCache {
    */
   get(url: string, options?: CacheRequestOptions): DownloadHandle;
   get(options: CacheRequestOptions & { cacheKey: string; resolveSignedUrl: SignedUrlResolver }): DownloadHandle;
+
+  /**
+   * Store data directly into the cache with full metadata/eviction tracking.
+   * Use for pre-fetched blobs (DASH/Shaka segments, etc.) that bypass `get()`.
+   */
+  put(
+    url: string,
+    data: ArrayBuffer,
+    options?: { cacheKey?: string; ttl?: number; tags?: string[] }
+  ): Promise<string>;
   prefetch(
     urls: string | string[],
     options?: CacheRequestOptions
@@ -432,6 +447,8 @@ export interface MediaCache {
    */
   sync(): Promise<SyncResult>;
 
+  /** The default cache strategy. Video adapters inherit this unless overridden per-video. */
+  readonly defaultStrategy: CacheStrategy;
   /** The storage adapter this cache was created with. Used by video streaming hooks. */
   readonly _storage: StorageAdapter;
   /** The fetcher this cache uses for HTTP requests. Used by video streaming hooks. */

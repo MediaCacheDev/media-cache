@@ -17,7 +17,8 @@ static const int64_t kChunkSize = 256 * 1024;
 - (instancetype)initWithCachePtr:(mc_cache_t)cachePtr
                              key:(NSString *)key
                      originalURL:(NSURL *)originalURL
-                prefetchStrategy:(int)prefetchStrategy {
+                prefetchStrategy:(int)prefetchStrategy
+                   cacheStrategy:(int)cacheStrategy {
     self = [super init];
     if (self) {
         _cachePtr = cachePtr;
@@ -28,7 +29,7 @@ static const int64_t kChunkSize = 256 * 1024;
         _contentLengthResolved = NO;
         _fullDownloadStarted = NO;
         _resolveQueue = dispatch_queue_create("com.mediacache.rn.resolve", DISPATCH_QUEUE_SERIAL);
-        _session = mc_create_session(cachePtr, key.UTF8String, originalURL.absoluteString.UTF8String, prefetchStrategy);
+        _session = mc_create_session(cachePtr, key.UTF8String, originalURL.absoluteString.UTF8String, prefetchStrategy, cacheStrategy);
     }
     return self;
 }

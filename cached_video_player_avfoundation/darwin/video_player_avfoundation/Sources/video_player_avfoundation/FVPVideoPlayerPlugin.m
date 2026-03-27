@@ -346,6 +346,7 @@ static void upgradeAudioSessionCategory(NSObject<FVPAVAudioSession> *session,
   AVURLAsset *urlAsset = [AVURLAsset URLAssetWithURL:customURL options:nil];
 
   int prefetchStrategy = options.prefetchStrategy ? options.prefetchStrategy.intValue : 0;
+  int cacheStrategy = options.cacheStrategy ? options.cacheStrategy.intValue : 0;
 
   CacheResourceLoaderDelegate *loaderDelegate =
       [[CacheResourceLoaderDelegate alloc] initWithCachePtr:(void *)options.cachePtr.longLongValue
@@ -353,7 +354,8 @@ static void upgradeAudioSessionCategory(NSObject<FVPAVAudioSession> *session,
                                                 originalURL:originalURL
                                               contentLength:0
                                                 contentType:@"video/mp4"
-                                           prefetchStrategy:prefetchStrategy];
+                                           prefetchStrategy:prefetchStrategy
+                                              cacheStrategy:cacheStrategy];
 
   self.pendingCacheDelegate = loaderDelegate;
 

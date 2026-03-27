@@ -15,7 +15,7 @@
  *   hls.attachMedia(videoElement);
  */
 
-import type { MediaCache, StorageAdapter, Fetcher, CacheRequestOptions } from "../types.js";
+import type { MediaCache, StorageAdapter, Fetcher, CacheRequestOptions, CacheStrategy } from "../types.js";
 import { normalizeUrl } from "../cache-key.js";
 import { createNamespacedLogger } from "../log.js";
 
@@ -34,6 +34,8 @@ export interface HlsCacheLoaderConfig {
   keyTtl?: number;
   /** Strip query-string from the cache key (default: false — keep it). */
   stripQuery?: boolean;
+  /** Cache strategy for this video. Merged into cacheOptions.strategy. */
+  strategy?: CacheStrategy;
   /** Extra options forwarded to every `cache.get()` call. */
   cacheOptions?: CacheRequestOptions;
 }
@@ -121,8 +123,12 @@ export function createHlsCacheLoader(config: HlsCacheLoaderConfig) {
     segmentTtl = 3600,
     keyTtl = 86400,
     stripQuery = false,
-    cacheOptions,
+    strategy,
   } = config;
+
+  const cacheOptions: CacheRequestOptions | undefined = strategy
+    ? { ...config.cacheOptions, strategy }
+    : config.cacheOptions;
 
   const storage: StorageAdapter = cache._storage;
   const fetcher: Fetcher = cache._fetcher;

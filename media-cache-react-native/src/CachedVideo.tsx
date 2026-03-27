@@ -11,12 +11,13 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
-import type { PrefetchStrategy } from './types';
+import type { PrefetchStrategy, CacheStrategy } from './types';
 
 export interface CachedVideoSource {
   key: string;
   url: string;
   prefetchStrategy?: PrefetchStrategy;
+  cacheStrategy?: CacheStrategy;
   /** MIME type for MSE on web (e.g. 'video/mp4; codecs="avc1.42E01E"'). Ignored on native. */
   mimeType?: string;
 }

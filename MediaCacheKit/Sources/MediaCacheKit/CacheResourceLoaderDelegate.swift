@@ -22,6 +22,7 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
     private let key: String
     private let originalURL: URL
     private let prefetchStrategy: VideoPrefetchStrategy
+    private let cacheStrategy: CacheStrategy
 
     /// Known total size of the resource (-1 if unknown).
     public var contentLength: Int64
@@ -37,18 +38,22 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
     public init(cache: MediaCache, key: String, originalURL: URL,
                 contentLength: Int64 = -1,
                 contentType: String = "public.mpeg-4",
-                prefetchStrategy: VideoPrefetchStrategy = .progressive) {
+                prefetchStrategy: VideoPrefetchStrategy = .progressive,
+                cacheStrategy: CacheStrategy = .cacheFirst) {
         self.cachePtr = cache.nativePointer
         self.key = key
         self.originalURL = originalURL
         self.contentLength = contentLength
         self.contentType = contentType
         self.prefetchStrategy = prefetchStrategy
-        let cStrategy: Int32 = (prefetchStrategy == .full) ? MC_PREFETCH_FULL : MC_PREFETCH_PROGRESSIVE
-        self.session = mc_create_session(cache.nativePointer, key, originalURL.absoluteString, cStrategy)
+        self.cacheStrategy = cacheStrategy
+        let cPrefetch: Int32 = (prefetchStrategy == .full) ? MC_PREFETCH_FULL : MC_PREFETCH_PROGRESSIVE
+        self.session = mc_create_session(cache.nativePointer, key, originalURL.absoluteString,
+                                           cPrefetch, cacheStrategy.rawValue)
         super.init()
-        os_log(.info, log: log, "init strategy=%{public}@ contentLength=%lld key=%{public}@",
+        os_log(.info, log: log, "init prefetch=%{public}@ strategy=%{public}@ contentLength=%lld key=%{public}@",
                prefetchStrategy == .full ? "full" : "progressive",
+               String(describing: cacheStrategy),
                contentLength, key)
     }
 

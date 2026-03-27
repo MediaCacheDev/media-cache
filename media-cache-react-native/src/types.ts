@@ -192,7 +192,7 @@ export interface NativeMediaCache {
   on(instanceId: number, eventType: number, callback: (event: CacheEvent) => void): number;
   removeListener(instanceId: number, id: number): void;
 
-  createStreamingSession(instanceId: number, key: string, url: string, prefetchStrategy: number): number;
+  createStreamingSession(instanceId: number, key: string, url: string, prefetchStrategy: number, cacheStrategy: number): number;
   destroyStreamingSession(instanceId: number, sessionId: number): void;
   getBufferedRanges(instanceId: number, key: string): ByteRange[];
   getTotalSize(instanceId: number, key: string): number;

@@ -506,6 +506,96 @@ describe("createMediaCache", () => {
     });
   });
 
+  // ─── Put ────────────────────────────────────────────────
+
+  describe("put", () => {
+    it("stores data with metadata and fires cacheStored event", async () => {
+      const events: CacheEvent[] = [];
+      cache.on("cacheStored", (e) => events.push(e));
+
+      const data = new Uint8Array([1, 2, 3, 4, 5]).buffer as ArrayBuffer;
+      const key = await cache.put("https://cdn.example.com/segment.m4s", data, {
+        tags: ["dash-segment"],
+      });
+
+      expect(key).toBe("https://cdn.example.com/segment.m4s");
+
+      const stored = await storage.read(key);
+      expect(stored).not.toBeNull();
+      expect(new Uint8Array(stored!)).toEqual(new Uint8Array(data));
+
+      const entry = cache.getEntrySync(key);
+      expect(entry).not.toBeNull();
+      expect(entry!.size).toBe(5);
+      expect(entry!.tags).toEqual(["dash-segment"]);
+      expect(entry!.accessCount).toBe(1);
+
+      expect(events.length).toBe(1);
+    });
+
+    it("stores with explicit cacheKey", async () => {
+      const data = new Uint8Array([10, 20]).buffer as ArrayBuffer;
+      const key = await cache.put("https://cdn.example.com/seg.m4s", data, {
+        cacheKey: "custom:seg1",
+      });
+
+      expect(key).toBe("custom:seg1");
+      const stored = await storage.read("custom:seg1");
+      expect(stored).not.toBeNull();
+    });
+
+    it("stores with TTL", async () => {
+      const data = new Uint8Array([1]).buffer as ArrayBuffer;
+      await cache.put("https://cdn.example.com/manifest.mpd", data, {
+        ttl: 60,
+      });
+
+      const entry = cache.getEntrySync("https://cdn.example.com/manifest.mpd");
+      expect(entry).not.toBeNull();
+      expect(entry!.ttl).toBe(60);
+      expect(entry!.expiresAt).not.toBeNull();
+      expect(entry!.expiresAt!).toBeGreaterThan(Date.now());
+    });
+
+    it("is tracked by eviction", async () => {
+      const smallCache = createMediaCache({
+        storage,
+        request: fetcher,
+        maxCacheSize: 100,
+      });
+
+      for (let i = 0; i < 50; i++) {
+        const data = new Uint8Array(10).buffer as ArrayBuffer;
+        await smallCache.put(`https://cdn.example.com/seg_${i}.m4s`, data, {
+          cacheKey: `seg:${i}`,
+        });
+      }
+
+      const stats = await smallCache.stats();
+      expect(stats.totalSize).toBeLessThanOrEqual(100);
+
+      smallCache.destroy();
+    });
+  });
+
+  // ─── defaultStrategy ────────────────────────────────────
+
+  describe("defaultStrategy", () => {
+    it("defaults to cache-first when not configured", () => {
+      expect(cache.defaultStrategy).toBe("cache-first");
+    });
+
+    it("returns configured strategy", () => {
+      const custom = createMediaCache({
+        storage,
+        request: fetcher,
+        defaultStrategy: "network-only",
+      });
+      expect(custom.defaultStrategy).toBe("network-only");
+      custom.destroy();
+    });
+  });
+
   // ─── Cleanup ────────────────────────────────────────────
 
   describe("cleanup", () => {

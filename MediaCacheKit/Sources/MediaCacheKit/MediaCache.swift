@@ -231,6 +231,7 @@ public final class MediaCache: @unchecked Sendable {
     private let lock = NSLock()
     private var activeListeners: [(listenerId: Int32, context: UnsafeMutableRawPointer)] = []
     private var connectivityObserver: UnsafeMutableRawPointer?
+    public let defaultStrategy: CacheStrategy
 
     /// Creates a cache instance with a URLSession-based HTTP backend.
     public init(config: CacheConfig = CacheConfig()) {
@@ -262,6 +263,7 @@ public final class MediaCache: @unchecked Sendable {
             return mc_create_with_urlsession(&c)
         }
         connectivityObserver = observer
+        defaultStrategy = config.defaultStrategy
     }
 
     deinit {
@@ -555,8 +557,10 @@ public final class MediaCache: @unchecked Sendable {
     }
 
     /// Create a streaming session for progressive download / playback.
-    public func createSession(key: String, url: String) -> StreamingSession {
-        StreamingSession(cache: native, key: key, url: url)
+    public func createSession(key: String, url: String,
+                              strategy: CacheStrategy? = nil) -> StreamingSession {
+        let resolvedStrategy = strategy ?? defaultStrategy
+        return StreamingSession(cache: native, key: key, url: url, cacheStrategy: resolvedStrategy)
     }
 
     // MARK: Native Access
@@ -577,10 +581,11 @@ public final class StreamingSession: @unchecked Sendable {
     private let session: mc_session_t
     public let key: String
 
-    init(cache: mc_cache_t, key: String, url: String, prefetchStrategy: Int32 = 0) {
+    init(cache: mc_cache_t, key: String, url: String,
+         prefetchStrategy: Int32 = 0, cacheStrategy: CacheStrategy = .cacheFirst) {
         self.cache = cache
         self.key = key
-        self.session = mc_create_session(cache, key, url, prefetchStrategy)
+        self.session = mc_create_session(cache, key, url, prefetchStrategy, cacheStrategy.rawValue)
     }
 
     deinit {

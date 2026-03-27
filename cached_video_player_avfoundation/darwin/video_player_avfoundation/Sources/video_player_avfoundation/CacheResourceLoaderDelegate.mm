@@ -28,7 +28,8 @@ static os_log_t mcLog(void) {
                      originalURL:(NSURL *)originalURL
                    contentLength:(int64_t)contentLength
                      contentType:(NSString *)contentType
-                prefetchStrategy:(int)prefetchStrategy {
+                prefetchStrategy:(int)prefetchStrategy
+                   cacheStrategy:(int)cacheStrategy {
     self = [super init];
     if (self) {
         _cachePtr = (mc_cache_t)cachePtr;
@@ -42,7 +43,7 @@ static os_log_t mcLog(void) {
 
         _session = mc_create_session(_cachePtr, key.UTF8String,
                                      originalURL.absoluteString.UTF8String,
-                                     prefetchStrategy);
+                                     prefetchStrategy, cacheStrategy);
     }
     return self;
 }

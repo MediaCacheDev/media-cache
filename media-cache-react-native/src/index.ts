@@ -192,10 +192,12 @@ export class MediaCache {
     key: string,
     url: string,
     prefetchStrategy: PrefetchStrategy = 'progressive',
+    cacheStrategy: CacheStrategy = 'cache-first',
   ): StreamingSessionInfo {
     this.ensureAlive();
     const strategyNum = prefetchStrategy === 'full' ? 1 : 0;
-    const sessionId = this._nm.createStreamingSession(this._instanceId, key, url, strategyNum);
+    const cacheStrategyNum = STRATEGY_MAP[cacheStrategy];
+    const sessionId = this._nm.createStreamingSession(this._instanceId, key, url, strategyNum, cacheStrategyNum);
     return { sessionId, key };
   }
 

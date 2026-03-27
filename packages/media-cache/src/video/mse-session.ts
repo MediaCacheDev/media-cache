@@ -1,4 +1,4 @@
-import type { Fetcher, StorageAdapter, ByteRange } from "../types.js";
+import type { Fetcher, StorageAdapter, ByteRange, CacheStrategy } from "../types.js";
 import { CacheEventEmitter } from "../event-emitter.js";
 import { RangeStore } from "../range-store.js";
 import { TeeBuffer, computeTeeCapacity } from "../tee-buffer.js";
@@ -34,6 +34,8 @@ export interface VideoSessionConfig {
   teeSeconds?: number;
   /** Pass a pre-created TeeBuffer instead of creating a new one internally. */
   teeBuffer?: TeeBuffer;
+  /** Cache strategy. When "cache-only", network fetches are skipped (offline mode). */
+  strategy?: CacheStrategy;
 }
 
 export type VideoSessionEventType =
@@ -197,6 +199,7 @@ export function createVideoSession(
     fetcher,
     emitter,
     {
+      strategy: config.strategy,
       onMetadataUpdate(key, sessionUrl, totalSize) {
         config.onMetadataUpdate?.(key, sessionUrl, totalSize);
       },
@@ -313,6 +316,7 @@ export function createVideoSession(
       try {
         sb.appendBuffer(data);
         appendedUpTo = chunkEnd;
+        rangeStore.setReadCursor(cacheKey, chunkEnd);
         emit({
           type: "feedProgress",
           appendedUpTo: chunkEnd,
@@ -548,7 +552,7 @@ export function createVideoSession(
       const seekByte = byteOffset ?? 0;
 
       emit({ type: "seekStart", timeMs, byteOffset: seekByte });
-      rangeStore.resetTee(cacheKey);
+      rangeStore.setReadCursor(cacheKey, seekByte);
       log.debug(`Seek to ${timeMs}ms → byte offset ${seekByte}`);
 
       const alreadyCached = await session.hasRange(

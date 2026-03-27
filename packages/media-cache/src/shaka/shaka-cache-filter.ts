@@ -23,7 +23,7 @@
  *   detach();
  */
 
-import type { MediaCache, StorageAdapter } from "../types.js";
+import type { MediaCache, StorageAdapter, CacheStrategy } from "../types.js";
 import { normalizeUrl } from "../cache-key.js";
 import { createNamespacedLogger } from "../log.js";
 
@@ -67,6 +67,14 @@ export interface ShakaCacheFilterConfig {
   includeQuery?: boolean;
   /** Optional filter — return false to skip caching for a URL. */
   shouldCache?: (url: string) => boolean;
+  /** TTL in seconds for manifest responses. Default: 60. */
+  manifestTtl?: number;
+  /** TTL in seconds for segment responses. Default: undefined (no expiry). */
+  segmentTtl?: number;
+  /** Classify a URL as "manifest" or "segment". Default: heuristic based on file extension. */
+  classifyRequest?: (url: string) => "manifest" | "segment";
+  /** Cache strategy for this video. Inherits from cache.defaultStrategy if omitted. */
+  strategy?: CacheStrategy;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────
@@ -77,6 +85,12 @@ function cacheKey(url: string, includeQuery: boolean): string {
 
 // ─── Main ─────────────────────────────────────────────────────
 
+const MANIFEST_EXTENSIONS = /\.(mpd|m3u8)(\?|$)/i;
+
+function defaultClassifyRequest(url: string): "manifest" | "segment" {
+  return MANIFEST_EXTENSIONS.test(url) ? "manifest" : "segment";
+}
+
 /**
  * Attach cache filters to a Shaka Player instance.
  * Returns a detach function that unregisters both filters.
@@ -86,7 +100,16 @@ export function attachShakaCacheFilter(
   cache: MediaCache,
   config: ShakaCacheFilterConfig = {},
 ): () => void {
-  const { includeQuery = true, shouldCache } = config;
+  const {
+    includeQuery = true,
+    shouldCache,
+    manifestTtl = 60,
+    segmentTtl,
+    classifyRequest = defaultClassifyRequest,
+  } = config;
+  const effectiveStrategy: CacheStrategy = config.strategy ?? cache.defaultStrategy ?? "cache-first";
+  const shouldReadCache = effectiveStrategy !== "network-first" && effectiveStrategy !== "network-only";
+  const shouldWriteCache = effectiveStrategy !== "cache-only";
   const storage: StorageAdapter = cache._storage;
 
   const engine = player.getNetworkingEngine();
@@ -97,6 +120,7 @@ export function attachShakaCacheFilter(
   const blobUrlMap = new Map<string, string>();
 
   async function requestFilter(_type: number, request: ShakaRequest): Promise<void> {
+    if (!shouldReadCache) return;
     if (!request.uris.length) return;
 
     const originalUri = request.uris[0];
@@ -128,16 +152,22 @@ export function attachShakaCacheFilter(
       return;
     }
 
+    if (!shouldWriteCache) return;
+
     const uri = response.originalUri || response.uri;
     if (shouldCache && !shouldCache(uri)) return;
     if (!response.data || response.data.byteLength === 0) return;
 
     const key = cacheKey(uri, includeQuery);
     try {
-      await storage.write(key, response.data);
+      const kind = classifyRequest(uri);
+      const ttl = kind === "manifest" ? manifestTtl : segmentTtl;
+      const tags = kind === "manifest" ? ["shaka-manifest"] : ["shaka-segment"];
+
+      await cache.put(uri, response.data, { cacheKey: key, ttl, tags });
       log.debug("cached:", key, `(${response.data.byteLength} bytes)`);
     } catch {
-      // Storage write failed — non-critical.
+      // Cache write failed — non-critical.
     }
   }
 

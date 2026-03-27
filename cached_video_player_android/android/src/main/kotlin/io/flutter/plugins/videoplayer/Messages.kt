@@ -302,7 +302,8 @@ data class CreationOptions(
     val httpHeaders: Map<String, String>,
     val userAgent: String? = null,
     val cachePtr: Long? = null,
-    val prefetchStrategy: Long? = null
+    val prefetchStrategy: Long? = null,
+    val cacheStrategy: Long? = null
 ) {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): CreationOptions {
@@ -312,7 +313,8 @@ data class CreationOptions(
       val userAgent = pigeonVar_list[3] as String?
       val cachePtr = pigeonVar_list[4] as Long?
       val prefetchStrategy = pigeonVar_list[5] as Long?
-      return CreationOptions(uri, formatHint, httpHeaders, userAgent, cachePtr, prefetchStrategy)
+      val cacheStrategy = pigeonVar_list[6] as Long?
+      return CreationOptions(uri, formatHint, httpHeaders, userAgent, cachePtr, prefetchStrategy, cacheStrategy)
     }
   }
 
@@ -324,6 +326,7 @@ data class CreationOptions(
         userAgent,
         cachePtr,
         prefetchStrategy,
+        cacheStrategy,
     )
   }
 

@@ -222,9 +222,9 @@ typedef McCancelDownloadDart = void Function(
 
 // ── Streaming ────────────────────────────────────────────────────────────
 typedef McCreateSessionNative = Pointer<Void> Function(
-    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, Int32 prefetchStrategy);
+    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, Int32 prefetchStrategy, Int32 cacheStrategy);
 typedef McCreateSessionDart = Pointer<Void> Function(
-    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, int prefetchStrategy);
+    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, int prefetchStrategy, int cacheStrategy);
 
 typedef McDestroySessionNative = Void Function(Pointer<Void> session);
 typedef McDestroySessionDart = void Function(Pointer<Void> session);

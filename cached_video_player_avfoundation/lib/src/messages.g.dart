@@ -74,7 +74,7 @@ class PlatformVideoViewCreationParams {
 }
 
 class CreationOptions {
-  CreationOptions({required this.uri, required this.httpHeaders, this.cachePtr, this.prefetchStrategy});
+  CreationOptions({required this.uri, required this.httpHeaders, this.cachePtr, this.prefetchStrategy, this.cacheStrategy});
 
   String uri;
 
@@ -84,8 +84,10 @@ class CreationOptions {
 
   int? prefetchStrategy;
 
+  int? cacheStrategy;
+
   List<Object?> _toList() {
-    return <Object?>[uri, httpHeaders, cachePtr, prefetchStrategy];
+    return <Object?>[uri, httpHeaders, cachePtr, prefetchStrategy, cacheStrategy];
   }
 
   Object encode() {
@@ -100,6 +102,7 @@ class CreationOptions {
           .cast<String, String>(),
       cachePtr: result[2] as int?,
       prefetchStrategy: result[3] as int?,
+      cacheStrategy: result[4] as int?,
     );
   }
 

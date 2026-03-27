@@ -43,7 +43,7 @@
     _playerLayer.frame = self.bounds;
 }
 
-- (void)setSourceWithKey:(NSString *)key url:(NSString *)url strategy:(NSString *)strategy {
+- (void)setSourceWithKey:(NSString *)key url:(NSString *)url strategy:(NSString *)strategy cacheStrategy:(NSString *)cacheStrategyStr {
     [self tearDown];
 
     mc_cache_t cache = NULL;
@@ -69,6 +69,12 @@
 
     int prefetch = [strategy isEqualToString:@"full"] ? MC_PREFETCH_FULL : MC_PREFETCH_PROGRESSIVE;
 
+    int cacheStrat = 0;
+    if ([cacheStrategyStr isEqualToString:@"network-first"]) cacheStrat = 1;
+    else if ([cacheStrategyStr isEqualToString:@"stale-while-revalidate"]) cacheStrat = 2;
+    else if ([cacheStrategyStr isEqualToString:@"cache-only"]) cacheStrat = 3;
+    else if ([cacheStrategyStr isEqualToString:@"network-only"]) cacheStrat = 4;
+
     NSURL *originalURL = [NSURL URLWithString:url];
 
     NSURLComponents *components = [NSURLComponents componentsWithURL:originalURL resolvingAgainstBaseURL:NO];
@@ -78,7 +84,8 @@
     _resourceLoader = [[CachedVideoResourceLoader alloc] initWithCachePtr:cache
                                                                       key:key
                                                               originalURL:originalURL
-                                                         prefetchStrategy:prefetch];
+                                                         prefetchStrategy:prefetch
+                                                            cacheStrategy:cacheStrat];
 
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:customURL options:nil];
     dispatch_queue_t loaderQueue = dispatch_queue_create("com.mediacache.rn.videoloader", DISPATCH_QUEUE_SERIAL);
@@ -200,8 +207,9 @@ RCT_CUSTOM_VIEW_PROPERTY(source, NSDictionary, CachedVideoView) {
     NSString *key = src[@"key"];
     NSString *url = src[@"url"];
     NSString *strategy = src[@"prefetchStrategy"] ?: @"progressive";
+    NSString *cacheStrategy = src[@"cacheStrategy"] ?: @"cache-first";
     if (key && url) {
-        [view setSourceWithKey:key url:url strategy:strategy];
+        [view setSourceWithKey:key url:url strategy:strategy cacheStrategy:cacheStrategy];
     }
 }
 

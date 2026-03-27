@@ -10,15 +10,15 @@ import 'types.dart';
 
 class MediaCache {
   static MediaCacheBindings? _bindings;
-  static final bool _isAndroid = Platform.isAndroid;
+  static final bool _useChannel = Platform.isAndroid || Platform.isIOS;
 
-  // FFI state (non-Android)
+  // FFI state (desktop only)
   Pointer<Void> _native = Pointer.fromAddress(0);
   Pointer<Void> _connectivityObserver = Pointer.fromAddress(0);
   final List<int> _listenerIds = [];
 
-  // Android MethodChannel state
-  MediaCacheAndroid? _android;
+  // MethodChannel state (Android/iOS)
+  MediaCacheAndroid? _channel;
 
   bool _disposed = false;
 
@@ -27,19 +27,19 @@ class MediaCache {
   /// Async factory — works on all platforms.
   static Future<MediaCache> create({required CacheConfig config}) async {
     final mc = MediaCache._();
-    if (_isAndroid) {
-      mc._android = MediaCacheAndroid();
-      await mc._android!.init(config);
+    if (_useChannel) {
+      mc._channel = MediaCacheAndroid();
+      await mc._channel!.init(config);
     } else {
       mc._initNative(config);
     }
     return mc;
   }
 
-  /// Sync constructor — only works on non-Android platforms (iOS, macOS, etc.).
+  /// Sync constructor — only works on desktop platforms (macOS, Linux, Windows).
   factory MediaCache({required CacheConfig config}) {
-    if (_isAndroid) {
-      throw StateError('On Android, use MediaCache.create() instead');
+    if (_useChannel) {
+      throw StateError('On Android/iOS, use MediaCache.create() instead');
     }
     final mc = MediaCache._();
     mc._initNative(config);
@@ -95,8 +95,8 @@ class MediaCache {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
-    if (_isAndroid) {
-      await _android!.dispose();
+    if (_useChannel) {
+      await _channel!.dispose();
     } else {
       final b = _bindings!;
       for (final id in _listenerIds) {
@@ -113,8 +113,8 @@ class MediaCache {
 
   Future<void> setOnline(bool online) async {
     _checkDisposed();
-    if (_isAndroid) {
-      await _android!.setOnline(online);
+    if (_useChannel) {
+      await _channel!.setOnline(online);
     } else {
       if (_connectivityObserver != nullptr) {
         _bindings!.setOnline(_connectivityObserver, online ? 1 : 0);
@@ -129,7 +129,7 @@ class MediaCache {
   /// The raw native pointer address. Pass to the video player plugin.
   int get nativePointerAddress {
     _checkDisposed();
-    if (_isAndroid) return _android!.nativePointerAddress;
+    if (_useChannel) return _channel!.nativePointerAddress;
     return _native.address;
   }
 
@@ -141,7 +141,7 @@ class MediaCache {
   Future<CacheResult> get(String url, {GetOptions? options}) async {
     _checkDisposed();
     final opts = options ?? const GetOptions();
-    if (_isAndroid) return _android!.get(url, opts);
+    if (_useChannel) return _channel!.get(url, opts);
     return _getNative(url, opts);
   }
 
@@ -251,7 +251,7 @@ class MediaCache {
 
   Future<bool> has(String key) async {
     _checkDisposed();
-    if (_isAndroid) return _android!.has(key);
+    if (_useChannel) return _channel!.has(key);
     final keyPtr = key.toNativeUtf8();
     final result = _bindings!.has(_native, keyPtr) != 0;
     calloc.free(keyPtr);
@@ -260,7 +260,7 @@ class MediaCache {
 
   Future<void> invalidate(String key) async {
     _checkDisposed();
-    if (_isAndroid) return _android!.invalidate(key);
+    if (_useChannel) return _channel!.invalidate(key);
     final keyPtr = key.toNativeUtf8();
     _bindings!.invalidate(_native, keyPtr);
     calloc.free(keyPtr);
@@ -268,7 +268,7 @@ class MediaCache {
 
   Future<int> invalidateByTag(String tag) async {
     _checkDisposed();
-    if (_isAndroid) return _android!.invalidateByTag(tag);
+    if (_useChannel) return _channel!.invalidateByTag(tag);
     final tagPtr = tag.toNativeUtf8();
     final count = _bindings!.invalidateByTag(_native, tagPtr);
     calloc.free(tagPtr);
@@ -277,7 +277,7 @@ class MediaCache {
 
   Future<void> clear() async {
     _checkDisposed();
-    if (_isAndroid) return _android!.clear();
+    if (_useChannel) return _channel!.clear();
     _bindings!.clear(_native);
   }
 
@@ -285,7 +285,7 @@ class MediaCache {
 
   Future<CacheStats> stats() async {
     _checkDisposed();
-    if (_isAndroid) return _android!.stats();
+    if (_useChannel) return _channel!.stats();
     final s = _bindings!.getStats(_native);
     return CacheStats(
       totalSize: s.totalSize,
@@ -299,7 +299,7 @@ class MediaCache {
 
   Future<CacheMetrics> metrics() async {
     _checkDisposed();
-    if (_isAndroid) return _android!.metrics();
+    if (_useChannel) return _channel!.metrics();
     final m = _bindings!.getMetrics(_native);
     return CacheMetrics(
       totalRequests: m.totalRequests,
@@ -321,7 +321,7 @@ class MediaCache {
 
   Future<void> resetMetrics() async {
     _checkDisposed();
-    if (_isAndroid) return _android!.resetMetrics();
+    if (_useChannel) return _channel!.resetMetrics();
     _bindings!.resetMetrics(_native);
   }
 
@@ -329,7 +329,7 @@ class MediaCache {
 
   Future<List<CacheEntry>> listAll() async {
     _checkDisposed();
-    if (_isAndroid) return _android!.listAll();
+    if (_useChannel) return _channel!.listAll();
 
     final b = _bindings!;
     final count = b.entryCount(_native);
@@ -358,7 +358,7 @@ class MediaCache {
 
   Future<SyncResult> sync({bool removeOrphans = true}) async {
     _checkDisposed();
-    if (_isAndroid) return _android!.sync(removeOrphans: removeOrphans);
+    if (_useChannel) return _channel!.sync(removeOrphans: removeOrphans);
     final r = _bindings!.sync(_native, removeOrphans ? 1 : 0);
     return SyncResult(
       orphanedEntries: r.orphanedEntries,
@@ -377,8 +377,8 @@ class MediaCache {
     DownloadPriority priority = DownloadPriority.normal,
   }) async {
     _checkDisposed();
-    if (_isAndroid) {
-      return _android!.enqueueDownload(key, url,
+    if (_useChannel) {
+      return _channel!.enqueueDownload(key, url,
           rangeStart: rangeStart, rangeEnd: rangeEnd, priority: priority.value);
     }
     final keyPtr = key.toNativeUtf8();
@@ -390,7 +390,7 @@ class MediaCache {
 
   Future<void> cancelDownload(String key) async {
     _checkDisposed();
-    if (_isAndroid) return _android!.cancelDownload(key);
+    if (_useChannel) return _channel!.cancelDownload(key);
     final keyPtr = key.toNativeUtf8();
     _bindings!.cancelDownload(_native, keyPtr);
     calloc.free(keyPtr);
@@ -402,15 +402,16 @@ class MediaCache {
     String key,
     String url, {
     VideoPrefetchStrategy prefetchStrategy = VideoPrefetchStrategy.progressive,
+    CacheStrategy cacheStrategy = CacheStrategy.cacheFirst,
   }) async {
     _checkDisposed();
-    if (_isAndroid) {
-      final sessionHandle = await _android!.createSession(key, url, prefetchStrategy.value);
-      return StreamingSession._android(this, sessionHandle, key);
+    if (_useChannel) {
+      final sessionHandle = await _channel!.createSession(key, url, prefetchStrategy.value, cacheStrategy.value);
+      return StreamingSession._channel(this, sessionHandle, key);
     }
     final keyPtr = key.toNativeUtf8();
     final urlPtr = url.toNativeUtf8();
-    final session = _bindings!.createSession(_native, keyPtr, urlPtr, prefetchStrategy.value);
+    final session = _bindings!.createSession(_native, keyPtr, urlPtr, prefetchStrategy.value, cacheStrategy.value);
     calloc.free(keyPtr);
     calloc.free(urlPtr);
     return StreamingSession._native(this, session, key);
@@ -418,7 +419,7 @@ class MediaCache {
 
   Future<Uint8List> readBlocking(String key, int start, int end) async {
     _checkDisposed();
-    if (_isAndroid) return _android!.readBlocking(key, start, end);
+    if (_useChannel) return _channel!.readBlocking(key, start, end);
 
     final size = end - start;
     if (size <= 0) return Uint8List(0);
@@ -441,7 +442,7 @@ class MediaCache {
 
   Future<int> getTotalSize(String key) async {
     _checkDisposed();
-    if (_isAndroid) return _android!.getTotalSize(key);
+    if (_useChannel) return _channel!.getTotalSize(key);
     final keyPtr = key.toNativeUtf8();
     final result = _bindings!.getTotalSize(_native, keyPtr);
     calloc.free(keyPtr);
@@ -450,7 +451,7 @@ class MediaCache {
 
   Future<List<ByteRange>> bufferedRanges(String key) async {
     _checkDisposed();
-    if (_isAndroid) return _android!.bufferedRanges(key);
+    if (_useChannel) return _channel!.bufferedRanges(key);
 
     const maxRanges = 256;
     final keyPtr = key.toNativeUtf8();
@@ -527,19 +528,19 @@ class MediaCache {
 /// Wraps a native streaming session.
 class StreamingSession {
   final MediaCache _cache;
-  final Pointer<Void>? _session; // FFI (non-Android)
-  final int _sessionHandle; // MethodChannel (Android)
+  final Pointer<Void>? _session; // FFI (desktop)
+  final int _sessionHandle; // MethodChannel (Android/iOS)
   final String key;
   bool _destroyed = false;
 
   StreamingSession._native(this._cache, this._session, this.key) : _sessionHandle = 0;
 
-  StreamingSession._android(this._cache, this._sessionHandle, this.key) : _session = null;
+  StreamingSession._channel(this._cache, this._sessionHandle, this.key) : _session = null;
 
   Future<void> requestRange(int start, int end) async {
     if (_destroyed) return;
-    if (MediaCache._isAndroid) {
-      await _cache._android!.requestRange(_sessionHandle, start, end);
+    if (MediaCache._useChannel) {
+      await _cache._channel!.requestRange(_sessionHandle, start, end);
     } else {
       MediaCache._bindings!.requestRange(_session!, start, end);
     }
@@ -552,8 +553,8 @@ class StreamingSession {
 
   Future<void> playerIdle() async {
     if (_destroyed) return;
-    if (MediaCache._isAndroid) {
-      await _cache._android!.sessionPlayerIdle(_sessionHandle);
+    if (MediaCache._useChannel) {
+      await _cache._channel!.sessionPlayerIdle(_sessionHandle);
     } else {
       MediaCache._bindings!.sessionPlayerIdle(_session!);
     }
@@ -567,8 +568,8 @@ class StreamingSession {
   Future<void> destroy() async {
     if (!_destroyed) {
       _destroyed = true;
-      if (MediaCache._isAndroid) {
-        await _cache._android!.destroySession(_sessionHandle);
+      if (MediaCache._useChannel) {
+        await _cache._channel!.destroySession(_sessionHandle);
       } else {
         MediaCache._bindings!.destroySession(_session!);
       }

@@ -427,3 +427,49 @@ describe("Cache-while-play simulation", () => {
     session2.abort();
   });
 });
+
+// ─── Cache-only strategy ────────────────────────────────────
+
+describe("StreamingSession cache-only strategy", () => {
+  it("does not issue network fetches for missing ranges", async () => {
+    const storage = new MemoryStorageAdapter();
+    const rangeStore = new RangeStore(storage);
+    const emitter = new CacheEventEmitter();
+    const { fetcher, calls } = createRangeFetcher();
+
+    const session = createStreamingSession(
+      "cache-only-key",
+      "https://example.com/video.mp4",
+      rangeStore,
+      fetcher,
+      emitter,
+      { strategy: "cache-only", probeSize: 1024 }
+    );
+
+    await session.requestRange(0, 5000);
+
+    expect(calls).toHaveLength(0);
+  });
+
+  it("returns cached data when available in cache-only mode", async () => {
+    const storage = new MemoryStorageAdapter();
+    const rangeStore = new RangeStore(storage);
+    const emitter = new CacheEventEmitter();
+    const { fetcher } = createRangeFetcher();
+
+    await rangeStore.writeRange("co-key", 0, new Uint8Array([1, 2, 3, 4, 5]).buffer as ArrayBuffer);
+
+    const session = createStreamingSession(
+      "co-key",
+      "https://example.com/video.mp4",
+      rangeStore,
+      fetcher,
+      emitter,
+      { strategy: "cache-only" }
+    );
+
+    const data = await session.readRange(0, 5);
+    expect(data).not.toBeNull();
+    expect(new Uint8Array(data!)).toEqual(new Uint8Array([1, 2, 3, 4, 5]));
+  });
+});

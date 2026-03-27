@@ -35,10 +35,12 @@ class CachedAVFoundationVideoPlayer extends VideoPlayerPlatform {
 
   static int? _pendingCachePtr;
   static int? _pendingPrefetchStrategy;
+  static int? _pendingCacheStrategy;
 
-  static void setCacheConfig({required int cachePtr, int prefetchStrategy = 0}) {
+  static void setCacheConfig({required int cachePtr, int prefetchStrategy = 0, int cacheStrategy = 0}) {
     _pendingCachePtr = cachePtr;
     _pendingPrefetchStrategy = prefetchStrategy;
+    _pendingCacheStrategy = cacheStrategy;
   }
 
   /// Registers this class as the default instance of [VideoPlayerPlatform].
@@ -105,6 +107,7 @@ class CachedAVFoundationVideoPlayer extends VideoPlayerPlatform {
       httpHeaders: dataSource.httpHeaders,
       cachePtr: _pendingCachePtr,
       prefetchStrategy: _pendingPrefetchStrategy,
+      cacheStrategy: _pendingCacheStrategy,
     );
 
     final int playerId;

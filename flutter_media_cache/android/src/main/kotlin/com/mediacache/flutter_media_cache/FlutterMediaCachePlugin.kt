@@ -112,7 +112,8 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.long("cachePtr"),
                         call.string("key"),
                         call.string("url"),
-                        call.argument<Int>("prefetchStrategy") ?: 0
+                        call.argument<Int>("prefetchStrategy") ?: 0,
+                        call.argument<Int>("cacheStrategy") ?: 0
                     )
                     result.success(sessionPtr)
                 }

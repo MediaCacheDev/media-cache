@@ -263,6 +263,7 @@ class CreationOptions {
     this.userAgent,
     this.cachePtr,
     this.prefetchStrategy,
+    this.cacheStrategy,
   });
 
   String uri;
@@ -277,8 +278,10 @@ class CreationOptions {
 
   int? prefetchStrategy;
 
+  int? cacheStrategy;
+
   List<Object?> _toList() {
-    return <Object?>[uri, formatHint, httpHeaders, userAgent, cachePtr, prefetchStrategy];
+    return <Object?>[uri, formatHint, httpHeaders, userAgent, cachePtr, prefetchStrategy, cacheStrategy];
   }
 
   Object encode() {
@@ -295,6 +298,7 @@ class CreationOptions {
       userAgent: result[3] as String?,
       cachePtr: result[4] as int?,
       prefetchStrategy: result[5] as int?,
+      cacheStrategy: result[6] as int?,
     );
   }
 

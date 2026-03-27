@@ -144,6 +144,15 @@ export class RangeStore {
   }
 
   /**
+   * Set the read cursor (playhead position) for a key, activating hot-zone
+   * filtering in the TeeBuffer. Only data near this position will be kept
+   * in memory; background downloads far from the cursor are ignored.
+   */
+  setReadCursor(key: string, offset: number): void {
+    this.tee?.setReadCursor(key, offset);
+  }
+
+  /**
    * Reset (discard) the in-memory tee data for a key, e.g. after a seek.
    */
   resetTee(key: string): void {

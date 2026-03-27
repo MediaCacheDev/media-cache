@@ -169,6 +169,22 @@ TEST_F(MediaCacheTest, CreateStreamingSession) {
     EXPECT_NE(session, nullptr);
 }
 
+TEST_F(MediaCacheTest, StreamingSessionCacheOnlySkipsDownloads) {
+    StreamingConfig config;
+    config.cacheStrategy = CacheStrategy::CacheOnly;
+    auto session = cache->createStreamingSession(
+        "co-stream-key", "https://example.com/offline.mp4", config);
+    EXPECT_NE(session, nullptr);
+    EXPECT_EQ(session->cacheStrategy(), CacheStrategy::CacheOnly);
+
+    session->requestRange(0, 10000);
+    session->requestForTime(5000);
+
+    auto qs = cache->downloadManager().getQueueState();
+    EXPECT_EQ(qs.active, 0);
+    EXPECT_EQ(qs.queued, 0);
+}
+
 TEST_F(MediaCacheTest, Sync) {
     setMockResponse("https://example.com/sync.mp4", {1, 2, 3});
     cache->get("https://example.com/sync.mp4");

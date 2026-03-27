@@ -46,6 +46,10 @@ interface KeyBuffer {
   bufStart: number;
   /** Valid bytes currently stored. */
   bufLen: number;
+  /** Start of the hot zone (set by setReadCursor). */
+  hotStart: number;
+  /** Whether hot-zone filtering is active for this key. */
+  hotZoneActive: boolean;
 }
 
 /**
@@ -81,6 +85,8 @@ export class TeeBuffer {
         capacity: clamped,
         bufStart: 0,
         bufLen: 0,
+        hotStart: 0,
+        hotZoneActive: false,
       });
       log.debug(`Tee resized for "${key}": ${(clamped / 1024 / 1024).toFixed(1)} MB (new)`);
       return;
@@ -102,12 +108,70 @@ export class TeeBuffer {
   }
 
   /**
-   * Write data at `offset` into the tee for `key`.
-   * Only contiguous or overlapping appends are kept; gaps reset the window.
+   * Set the read cursor (playhead position) for a key, activating hot-zone
+   * filtering. After this call, only writes within `[offset, offset + capacity)`
+   * are buffered; writes outside the hot zone are silently ignored.
+   *
+   * Mirrors C++ `TeeBuffer::setReadCursor`.
    */
-  write(key: string, offset: number, data: ArrayBuffer): void {
+  setReadCursor(key: string, offset: number): void {
+    let kb = this.buffers.get(key);
+    if (!kb) {
+      const cap = this.defaultCapacity;
+      kb = {
+        data: new Uint8Array(cap),
+        capacity: cap,
+        bufStart: 0,
+        bufLen: 0,
+        hotStart: offset,
+        hotZoneActive: true,
+      };
+      this.buffers.set(key, kb);
+      return;
+    }
+
+    kb.hotStart = offset;
+    kb.hotZoneActive = true;
+
+    if (kb.data.length === 0) {
+      kb.data = new Uint8Array(kb.capacity);
+    }
+
+    const bufEnd = kb.bufStart + kb.bufLen;
+
+    if (offset >= bufEnd && kb.bufLen > 0) {
+      kb.bufStart = offset;
+      kb.bufLen = 0;
+    }
+
+    if (offset > kb.bufStart && kb.bufLen > 0) {
+      const skip = offset - kb.bufStart;
+      if (skip >= kb.bufLen) {
+        kb.bufStart = offset;
+        kb.bufLen = 0;
+      } else {
+        kb.data.copyWithin(0, skip, kb.bufLen);
+        kb.bufStart += skip;
+        kb.bufLen -= skip;
+      }
+    }
+  }
+
+  /**
+   * Write data at `offset` into the tee for `key`.
+   *
+   * When hot-zone filtering is active (after `setReadCursor`), only data
+   * overlapping `[hotStart, hotStart + capacity)` is buffered. Data outside
+   * the hot zone is silently ignored and the method returns `false`.
+   *
+   * When hot-zone filtering is NOT active (legacy mode), all writes are
+   * accepted with a sliding window, matching the original behavior.
+   *
+   * Returns `true` if data was buffered, `false` otherwise.
+   */
+  write(key: string, offset: number, data: ArrayBuffer): boolean {
     const src = new Uint8Array(data);
-    if (src.length === 0) return;
+    if (src.length === 0) return false;
 
     let kb = this.buffers.get(key);
     if (!kb) {
@@ -117,34 +181,97 @@ export class TeeBuffer {
         capacity: cap,
         bufStart: 0,
         bufLen: 0,
+        hotStart: 0,
+        hotZoneActive: false,
       };
       this.buffers.set(key, kb);
     }
 
+    if (kb.hotZoneActive) {
+      return this.writeHotZone(kb, offset, src);
+    }
+    return this.writeLegacy(kb, offset, src);
+  }
+
+  /** Hot-zone write — clips data to [hotStart, hotStart + capacity). */
+  private writeHotZone(kb: KeyBuffer, offset: number, src: Uint8Array): boolean {
+    const cap = kb.capacity;
+    const hotEnd = kb.hotStart + cap;
+    const writeEnd = offset + src.length;
+
+    if (offset >= hotEnd || writeEnd <= kb.hotStart) {
+      return false;
+    }
+
+    const clippedStart = Math.max(offset, kb.hotStart);
+    const clippedEnd = Math.min(writeEnd, hotEnd);
+    const clipOffset = clippedStart - offset;
+    const clipLen = clippedEnd - clippedStart;
+
+    if (kb.bufLen === 0) {
+      kb.bufStart = clippedStart;
+      const toCopy = Math.min(clipLen, cap);
+      kb.data.set(src.subarray(clipOffset, clipOffset + toCopy));
+      kb.bufLen = toCopy;
+      return true;
+    }
+
+    const bufEnd = kb.bufStart + kb.bufLen;
+
+    if (clippedStart > bufEnd) {
+      kb.bufStart = clippedStart;
+      kb.bufLen = 0;
+    }
+
+    if (clippedEnd <= kb.bufStart + kb.bufLen) {
+      return true;
+    }
+
+    const newStart = Math.max(clippedStart, kb.bufStart + kb.bufLen);
+    const appendOffset = newStart - offset;
+    const appendLen = clippedEnd - newStart;
+    const spaceNeeded = kb.bufLen + appendLen;
+
+    if (spaceNeeded > cap) {
+      const evict = spaceNeeded - cap;
+      if (evict >= kb.bufLen) {
+        kb.bufStart = newStart;
+        kb.bufLen = 0;
+      } else {
+        kb.data.copyWithin(0, evict, kb.bufLen);
+        kb.bufStart += evict;
+        kb.bufLen -= evict;
+      }
+    }
+
+    kb.data.set(src.subarray(appendOffset, appendOffset + appendLen), kb.bufLen);
+    kb.bufLen += appendLen;
+    return true;
+  }
+
+  /** Legacy write — sliding window, accepts all writes (backwards-compatible). */
+  private writeLegacy(kb: KeyBuffer, offset: number, src: Uint8Array): boolean {
     if (kb.bufLen === 0) {
       kb.bufStart = offset;
       const toCopy = Math.min(src.length, kb.capacity);
       kb.data.set(src.subarray(0, toCopy));
       kb.bufLen = toCopy;
-      return;
+      return true;
     }
 
     const bufEnd = kb.bufStart + kb.bufLen;
 
-    // Gap — reset
     if (offset > bufEnd) {
       kb.bufStart = offset;
       kb.bufLen = 0;
       const toCopy = Math.min(src.length, kb.capacity);
       kb.data.set(src.subarray(0, toCopy));
       kb.bufLen = toCopy;
-      return;
+      return true;
     }
 
-    // Already covered
-    if (offset + src.length <= bufEnd) return;
+    if (offset + src.length <= bufEnd) return true;
 
-    // Append the new tail bytes
     const newStart = Math.max(offset, bufEnd);
     const appendOff = newStart - offset;
     const appendLen = offset + src.length - newStart;
@@ -164,6 +291,7 @@ export class TeeBuffer {
 
     kb.data.set(src.subarray(appendOff, appendOff + appendLen), kb.bufLen);
     kb.bufLen += appendLen;
+    return true;
   }
 
   /**
@@ -181,12 +309,14 @@ export class TeeBuffer {
 
   /**
    * Reset (discard) the buffer for `key`, e.g. after a seek.
+   * Clears hot-zone filtering so the key reverts to legacy mode.
    */
   reset(key: string): void {
     const kb = this.buffers.get(key);
     if (kb) {
       kb.bufStart = 0;
       kb.bufLen = 0;
+      kb.hotZoneActive = false;
     }
   }
 

@@ -51,11 +51,13 @@ class CachedAndroidVideoPlayer extends VideoPlayerPlatform {
 
   static int? _pendingCachePtr;
   static int? _pendingPrefetchStrategy;
+  static int? _pendingCacheStrategy;
 
   /// Sets cache configuration for the next player creation.
-  static void setCacheConfig({required int cachePtr, int prefetchStrategy = 0}) {
+  static void setCacheConfig({required int cachePtr, int prefetchStrategy = 0, int cacheStrategy = 0}) {
     _pendingCachePtr = cachePtr;
     _pendingPrefetchStrategy = prefetchStrategy;
+    _pendingCacheStrategy = cacheStrategy;
   }
 
   /// Registers this class as the default instance of [PathProviderPlatform].
@@ -125,6 +127,7 @@ class CachedAndroidVideoPlayer extends VideoPlayerPlatform {
       formatHint: formatHint,
       cachePtr: _pendingCachePtr,
       prefetchStrategy: _pendingPrefetchStrategy,
+      cacheStrategy: _pendingCacheStrategy,
     );
 
     final int playerId;

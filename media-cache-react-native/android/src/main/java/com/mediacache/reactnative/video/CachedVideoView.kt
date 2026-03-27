@@ -14,6 +14,7 @@ import com.facebook.react.uimanager.events.RCTEventEmitter
 import com.mediacache.CacheConfig
 import com.mediacache.CacheDataSourceFactory
 import com.mediacache.MediaCache
+import com.mediacache.CacheStrategy
 import com.mediacache.VideoPrefetchStrategy
 import com.mediacache.reactnative.MediaCacheModule
 
@@ -26,6 +27,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     private var currentKey: String? = null
     private var currentUrl: String? = null
     private var prefetchStrategy = VideoPrefetchStrategy.PROGRESSIVE
+    private var cacheStrategy = CacheStrategy.CACHE_FIRST
     private var isPaused = false
     private var cacheInstanceId: Int = 0
 
@@ -39,14 +41,27 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         cacheInstanceId = id
     }
 
-    fun setSource(key: String, url: String, strategy: String) {
+    fun setSource(key: String, url: String, strategy: String, cacheSt: String) {
         currentKey = key
         currentUrl = url
         prefetchStrategy = when (strategy) {
             "full" -> VideoPrefetchStrategy.FULL
             else -> VideoPrefetchStrategy.PROGRESSIVE
         }
+        cacheStrategy = CacheStrategy.entries.getOrElse(
+            CACHE_STRATEGY_MAP[cacheSt] ?: 0
+        ) { CacheStrategy.CACHE_FIRST }
         setupPlayer()
+    }
+
+    companion object {
+        private val CACHE_STRATEGY_MAP = mapOf(
+            "cache-first" to 0,
+            "network-first" to 1,
+            "stale-while-revalidate" to 2,
+            "cache-only" to 3,
+            "network-only" to 4,
+        )
     }
 
     fun setPaused(paused: Boolean) {
@@ -85,7 +100,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
             ownedCache = mc
         }
 
-        val dsFactory = CacheDataSourceFactory(mc.getNativePtr(), prefetchStrategy)
+        val dsFactory = CacheDataSourceFactory(mc.getNativePtr(), prefetchStrategy, cacheStrategy)
         val exo = ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dsFactory))
             .build()

@@ -15,7 +15,8 @@ private const val TAG = "CacheDataSource"
 @UnstableApi
 class CacheDataSourceFactory(
     private val nativeCachePtr: Long,
-    private val prefetchStrategy: VideoPrefetchStrategy = VideoPrefetchStrategy.FULL
+    private val prefetchStrategy: VideoPrefetchStrategy = VideoPrefetchStrategy.FULL,
+    private val cacheStrategy: CacheStrategy = CacheStrategy.CACHE_FIRST
 ) : DataSource.Factory {
     @Volatile var activeDataSource: CacheDataSource? = null
         private set
@@ -29,7 +30,7 @@ class CacheDataSourceFactory(
         private set
 
     override fun createDataSource(): DataSource {
-        val ds = CacheDataSource(nativeCachePtr, prefetchStrategy, this)
+        val ds = CacheDataSource(nativeCachePtr, prefetchStrategy, cacheStrategy, this)
         activeDataSource = ds
         return ds
     }
@@ -39,7 +40,7 @@ class CacheDataSourceFactory(
         destroyBackgroundSession()
         bgKey = key
         bgTotalSize = totalSize
-        bgSessionPtr = NativeBridge.createSession(nativeCachePtr, key, url, 1)
+        bgSessionPtr = NativeBridge.createSession(nativeCachePtr, key, url, 1, cacheStrategy.value)
         val rangeEnd = if (totalSize > 0) totalSize else -1L
         NativeBridge.sessionRequestRange(bgSessionPtr, 0, rangeEnd)
         Log.d(TAG, "background FULL session started for $key [0, $rangeEnd)")
@@ -61,6 +62,7 @@ class CacheDataSourceFactory(
 class CacheDataSource(
     private val nativeCachePtr: Long,
     private val prefetchStrategy: VideoPrefetchStrategy = VideoPrefetchStrategy.FULL,
+    private val cacheStrategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
     private val factory: CacheDataSourceFactory? = null
 ) : BaseDataSource(/* isNetwork= */ true) {
 
@@ -132,7 +134,7 @@ class CacheDataSource(
                 factory?.ensureBackgroundSession(currentKey, currentUrl, totalSize)
 
                 // Create a lightweight read session
-                sessionPtr = NativeBridge.createSession(nativeCachePtr, currentKey, currentUrl, strategyInt)
+                sessionPtr = NativeBridge.createSession(nativeCachePtr, currentKey, currentUrl, strategyInt, cacheStrategy.value)
 
                 // If seeking ahead of what's cached, start a second download from seek position
                 if (currentOffset > 0 && totalSize > 0) {
@@ -141,7 +143,7 @@ class CacheDataSource(
                         min(currentOffset + SEEK_LOOKAHEAD_BYTES, totalSize)
                     )
                     if (!seekAlreadyCached) {
-                        seekSessionPtr = NativeBridge.createSession(nativeCachePtr, currentKey, currentUrl, strategyInt)
+                        seekSessionPtr = NativeBridge.createSession(nativeCachePtr, currentKey, currentUrl, strategyInt, cacheStrategy.value)
                         val seekEnd = totalSize
                         NativeBridge.sessionRequestRange(seekSessionPtr, currentOffset, seekEnd)
                         Log.d(TAG, "open FULL seek-ahead session [$currentOffset, $seekEnd) " +
@@ -153,7 +155,7 @@ class CacheDataSource(
                 Log.d(TAG, "open FULL pos=$currentOffset totalSize=$totalSize")
             }
             VideoPrefetchStrategy.PROGRESSIVE -> {
-                sessionPtr = NativeBridge.createSession(nativeCachePtr, currentKey, currentUrl, strategyInt)
+                sessionPtr = NativeBridge.createSession(nativeCachePtr, currentKey, currentUrl, strategyInt, cacheStrategy.value)
                 val windowEnd = if (totalSize > 0) {
                     min(currentOffset + effectiveWindowBytes, totalSize)
                 } else {

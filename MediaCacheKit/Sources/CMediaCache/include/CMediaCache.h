@@ -90,7 +90,7 @@ void mc_clear(mc_cache_t cache);
 
 /* Streaming */
 mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url,
-                               int prefetch_strategy);
+                               int prefetch_strategy, int cache_strategy);
 void mc_destroy_session(mc_session_t session);
 int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t end,
                      uint8_t* buffer, size_t buffer_size);

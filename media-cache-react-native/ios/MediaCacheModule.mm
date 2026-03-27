@@ -407,12 +407,13 @@ RCT_EXPORT_METHOD(removeListener:(int)instanceId listenerId:(int)listenerId) {
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(createStreamingSession:(int)instanceId
                                        key:(NSString *)key
                                        url:(NSString *)url
-                                       prefetchStrategy:(int)prefetchStrategy) {
+                                       prefetchStrategy:(int)prefetchStrategy
+                                       cacheStrategy:(int)cacheStrategy) {
     mc_cache_t cache = [self cacheForInstance:instanceId];
     if (!cache) return @(-1);
     int sessionId = _nextSessionId++;
     mc_session_t session = mc_create_session(cache, key.UTF8String,
-                                                url.UTF8String, prefetchStrategy);
+                                                url.UTF8String, prefetchStrategy, cacheStrategy);
     _sessions[@(instanceId)][@(sessionId)] = [NSValue valueWithPointer:session];
     return @(sessionId);
 }

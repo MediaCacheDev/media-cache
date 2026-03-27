@@ -141,6 +141,7 @@ class CacheOnlyMissException(message: String, val key: String) : Exception(messa
 class MediaCache private constructor(nativePtr: Long) {
     private val nativePtr = nativePtr
     private val connectivityPtr: Long
+    private val defaultStrategy: CacheStrategy
     @Volatile private var destroyed = false
 
     constructor(config: CacheConfig) : this(
@@ -156,6 +157,9 @@ class MediaCache private constructor(nativePtr: Long) {
 
     init {
         connectivityPtr = pendingConnectivityPtr.getAndSet(0L)
+        val sv = pendingDefaultStrategy.getAndSet(CacheStrategy.CACHE_FIRST.value)
+        defaultStrategy = CacheStrategy.entries.firstOrNull { it.value == sv }
+            ?: CacheStrategy.CACHE_FIRST
     }
 
     @Synchronized
@@ -244,10 +248,11 @@ class MediaCache private constructor(nativePtr: Long) {
     // ExoPlayer DataSource integration
     @UnstableApi
     fun dataSourceFactory(
-        prefetchStrategy: VideoPrefetchStrategy = VideoPrefetchStrategy.FULL
+        prefetchStrategy: VideoPrefetchStrategy = VideoPrefetchStrategy.FULL,
+        strategy: CacheStrategy = defaultStrategy
     ): DataSource.Factory {
         checkNotDestroyed()
-        return CacheDataSourceFactory(nativePtr, prefetchStrategy)
+        return CacheDataSourceFactory(nativePtr, prefetchStrategy, strategy)
     }
 
     // Query
@@ -393,12 +398,14 @@ class MediaCache private constructor(nativePtr: Long) {
 
     companion object {
         private val pendingConnectivityPtr = java.util.concurrent.atomic.AtomicLong(0L)
+        private val pendingDefaultStrategy = java.util.concurrent.atomic.AtomicInteger(CacheStrategy.CACHE_FIRST.value)
 
         @Synchronized
         private fun initNative(config: CacheConfig): Long {
             val connPtr = if (config.retryEnabled && config.retryOnReconnect)
                 NativeBridge.createConnectivityObserver() else 0L
             pendingConnectivityPtr.set(connPtr)
+            pendingDefaultStrategy.set(config.defaultStrategy.value)
             return NativeBridge.createCacheWithHttp(
                 config.basePath, config.maxSizeBytes,
                 config.defaultStrategy.value, config.defaultTTL,

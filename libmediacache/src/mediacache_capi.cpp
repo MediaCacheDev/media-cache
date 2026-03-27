@@ -199,12 +199,13 @@ void mc_clear(mc_cache_t cache) {
 // --- Streaming ---
 
 mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url,
-                               int prefetch_strategy) {
+                               int prefetch_strategy, int cache_strategy) {
     ensureIndexEntry(cast(cache), key, url);
     StreamingConfig config;
     config.prefetchStrategy = (prefetch_strategy == MC_PREFETCH_FULL)
         ? PrefetchStrategy::Full
         : PrefetchStrategy::Progressive;
+    config.cacheStrategy = intToStrategy(cache_strategy);
     auto session = cast(cache)->createStreamingSession(key, url, config);
     auto* wrapper = new SessionWrapper{std::move(session)};
     return static_cast<mc_session_t>(wrapper);

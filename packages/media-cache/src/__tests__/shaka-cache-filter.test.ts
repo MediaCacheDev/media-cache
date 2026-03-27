@@ -39,12 +39,20 @@ function makeMockPlayer(engine: ReturnType<typeof makeMockEngine>): ShakaPlayer 
   return { getNetworkingEngine: () => engine };
 }
 
-function makeMockCache(storage: MemoryStorageAdapter): MediaCache {
+function makeMockCache(storage: MemoryStorageAdapter): MediaCache & { putCalls: Array<{ url: string; key: string; ttl?: number; tags?: string[] }> } {
+  const putCalls: Array<{ url: string; key: string; ttl?: number; tags?: string[] }> = [];
   return {
     get: vi.fn(),
+    put: vi.fn(async (url: string, data: ArrayBuffer, opts?: { cacheKey?: string; ttl?: number; tags?: string[] }) => {
+      const key = opts?.cacheKey ?? url;
+      await storage.write(key, data);
+      putCalls.push({ url, key, ttl: opts?.ttl, tags: opts?.tags });
+      return key;
+    }),
     _storage: storage,
     _fetcher: vi.fn(),
-  } as unknown as MediaCache;
+    putCalls,
+  } as unknown as MediaCache & { putCalls: Array<{ url: string; key: string; ttl?: number; tags?: string[] }> };
 }
 
 describe("attachShakaCacheFilter", () => {
@@ -217,5 +225,130 @@ describe("attachShakaCacheFilter", () => {
     const key = `shaka:${url}`;
     const stored = await storage.read(key);
     expect(stored).toBeNull();
+  });
+
+  it("stores segments via cache.put with segment tags", async () => {
+    attachShakaCacheFilter(player, cache);
+
+    const segUrl = "https://cdn.example.com/seg_5.m4s";
+    const data = new Uint8Array([1, 2, 3]).buffer as ArrayBuffer;
+
+    const response: ShakaResponse = {
+      uri: segUrl,
+      originalUri: segUrl,
+      data,
+      headers: {},
+      status: 200,
+    };
+    await engine.fireResponse(0, response);
+
+    const mockCache = cache as ReturnType<typeof makeMockCache>;
+    expect(mockCache.putCalls).toHaveLength(1);
+    expect(mockCache.putCalls[0].tags).toEqual(["shaka-segment"]);
+    expect(mockCache.putCalls[0].ttl).toBeUndefined();
+  });
+
+  it("stores manifests with manifest TTL and tags", async () => {
+    attachShakaCacheFilter(player, cache, { manifestTtl: 90 });
+
+    const mpdUrl = "https://cdn.example.com/manifest.mpd";
+    const data = new TextEncoder().encode("<MPD/>").buffer as ArrayBuffer;
+
+    const response: ShakaResponse = {
+      uri: mpdUrl,
+      originalUri: mpdUrl,
+      data,
+      headers: {},
+    };
+    await engine.fireResponse(0, response);
+
+    const mockCache = cache as ReturnType<typeof makeMockCache>;
+    expect(mockCache.putCalls).toHaveLength(1);
+    expect(mockCache.putCalls[0].tags).toEqual(["shaka-manifest"]);
+    expect(mockCache.putCalls[0].ttl).toBe(90);
+  });
+
+  it("respects custom segmentTtl", async () => {
+    attachShakaCacheFilter(player, cache, { segmentTtl: 600 });
+
+    const segUrl = "https://cdn.example.com/chunk_1.m4s";
+    const response: ShakaResponse = {
+      uri: segUrl,
+      originalUri: segUrl,
+      data: new Uint8Array([1]).buffer as ArrayBuffer,
+      headers: {},
+    };
+    await engine.fireResponse(0, response);
+
+    const mockCache = cache as ReturnType<typeof makeMockCache>;
+    expect(mockCache.putCalls[0].ttl).toBe(600);
+    expect(mockCache.putCalls[0].tags).toEqual(["shaka-segment"]);
+  });
+
+  // ─── Strategy tests ─────────────────────────────────────────
+
+  it("network-only strategy skips cache reads but still writes", async () => {
+    const segUrl = "https://cdn.example.com/seg_no.m4s";
+    const key = `shaka:${segUrl}`;
+    await storage.write(key, new Uint8Array([1]).buffer as ArrayBuffer);
+
+    attachShakaCacheFilter(player, cache, { strategy: "network-only" });
+
+    const request: ShakaRequest = { uris: [segUrl], method: "GET", headers: {}, body: null };
+    await engine.fireRequest(0, request);
+    expect(request.uris[0]).toBe(segUrl);
+
+    const response: ShakaResponse = {
+      uri: segUrl,
+      originalUri: segUrl,
+      data: new Uint8Array([2, 3]).buffer as ArrayBuffer,
+      headers: {},
+      status: 200,
+    };
+    await engine.fireResponse(0, response);
+    const mockCache = cache as ReturnType<typeof makeMockCache>;
+    expect(mockCache.putCalls).toHaveLength(1);
+  });
+
+  it("cache-only strategy serves from cache but skips writes", async () => {
+    const segUrl = "https://cdn.example.com/seg_co.m4s";
+    const key = `shaka:${segUrl}`;
+    await storage.write(key, new Uint8Array([10, 20]).buffer as ArrayBuffer);
+
+    attachShakaCacheFilter(player, cache, { strategy: "cache-only" });
+
+    const request: ShakaRequest = { uris: [segUrl], method: "GET", headers: {}, body: null };
+    await engine.fireRequest(0, request);
+    expect(request.uris[0].startsWith("blob:")).toBe(true);
+
+    const freshUrl = "https://cdn.example.com/new_seg.m4s";
+    const response: ShakaResponse = {
+      uri: freshUrl,
+      originalUri: freshUrl,
+      data: new Uint8Array([1]).buffer as ArrayBuffer,
+      headers: {},
+    };
+    await engine.fireResponse(0, response);
+    const mockCache = cache as ReturnType<typeof makeMockCache>;
+    expect(mockCache.putCalls).toHaveLength(0);
+  });
+
+  it("inherits defaultStrategy from cache when no per-video strategy is set", async () => {
+    const cacheWithDefault = {
+      ...cache,
+      defaultStrategy: "network-first" as const,
+    } as MediaCache;
+
+    const engine2 = makeMockEngine();
+    const player2 = makeMockPlayer(engine2);
+    attachShakaCacheFilter(player2, cacheWithDefault);
+
+    const segUrl = "https://cdn.example.com/seg_ds.m4s";
+    const key = `shaka:${segUrl}`;
+    await storage.write(key, new Uint8Array([1]).buffer as ArrayBuffer);
+
+    const request: ShakaRequest = { uris: [segUrl], method: "GET", headers: {}, body: null };
+    await engine2.fireRequest(0, request);
+    expect(request.uris[0]).toBe(segUrl);
   });
 });

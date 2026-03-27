@@ -114,6 +114,14 @@ export function createStreamingAdapter(
     }
   }
 
+  function updateReadCursor(timeMs: number): void {
+    session.getByteOffsetForTime(timeMs).then((byteOffset) => {
+      if (byteOffset != null) {
+        rangeStore.setReadCursor(key, byteOffset);
+      }
+    }).catch(() => {});
+  }
+
   function getStreamUri(): string {
     return url;
   }
@@ -121,6 +129,7 @@ export function createStreamingAdapter(
   function onPlay(timeMs: number): void {
     currentTimeMs = timeMs;
     paused = false;
+    updateReadCursor(timeMs);
     schedulePrefetch();
   }
 
@@ -134,7 +143,7 @@ export function createStreamingAdapter(
 
   async function onSeek(targetTimeMs: number): Promise<void> {
     currentTimeMs = targetTimeMs;
-    rangeStore.resetTee(key);
+    updateReadCursor(targetTimeMs);
 
     try {
       await session.requestForTime(targetTimeMs, prefetchWindowMs);

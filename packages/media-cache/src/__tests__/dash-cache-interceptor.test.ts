@@ -39,12 +39,20 @@ function makeMockPlayer(): DashMediaPlayer & {
   };
 }
 
-function makeMockCache(storage: MemoryStorageAdapter): MediaCache {
+function makeMockCache(storage: MemoryStorageAdapter): MediaCache & { putCalls: Array<{ url: string; key: string; ttl?: number; tags?: string[] }> } {
+  const putCalls: Array<{ url: string; key: string; ttl?: number; tags?: string[] }> = [];
   return {
     get: vi.fn(),
+    put: vi.fn(async (url: string, data: ArrayBuffer, opts?: { cacheKey?: string; ttl?: number; tags?: string[] }) => {
+      const key = opts?.cacheKey ?? url;
+      await storage.write(key, data);
+      putCalls.push({ url, key, ttl: opts?.ttl, tags: opts?.tags });
+      return key;
+    }),
     _storage: storage,
     _fetcher: vi.fn(),
-  } as unknown as MediaCache;
+    putCalls,
+  } as unknown as MediaCache & { putCalls: Array<{ url: string; key: string; ttl?: number; tags?: string[] }> };
 }
 
 describe("attachDashCacheInterceptor", () => {
@@ -182,5 +190,132 @@ describe("attachDashCacheInterceptor", () => {
     const key = `dash:${url}`;
     const stored = await storage.read(key);
     expect(stored).toBeNull();
+  });
+
+  it("stores segments via cache.put with segment tags", async () => {
+    attachDashCacheInterceptor(player, cache);
+
+    const segmentUrl = "https://cdn.example.com/segment_5.m4s";
+    const segmentData = new Uint8Array([1, 2, 3]).buffer as ArrayBuffer;
+
+    await player.fireResponse({
+      url: segmentUrl,
+      status: 200,
+      data: segmentData,
+    });
+
+    const mockCache = cache as ReturnType<typeof makeMockCache>;
+    expect(mockCache.putCalls).toHaveLength(1);
+    expect(mockCache.putCalls[0].tags).toEqual(["dash-segment"]);
+    expect(mockCache.putCalls[0].ttl).toBeUndefined();
+  });
+
+  it("stores manifests via cache.put with manifest tags and TTL", async () => {
+    attachDashCacheInterceptor(player, cache, { manifestTtl: 120 });
+
+    const mpdUrl = "https://cdn.example.com/stream.mpd";
+    const mpdData = new TextEncoder().encode("<MPD></MPD>").buffer as ArrayBuffer;
+
+    await player.fireResponse({
+      url: mpdUrl,
+      status: 200,
+      data: mpdData,
+    });
+
+    const mockCache = cache as ReturnType<typeof makeMockCache>;
+    expect(mockCache.putCalls).toHaveLength(1);
+    expect(mockCache.putCalls[0].tags).toEqual(["dash-manifest"]);
+    expect(mockCache.putCalls[0].ttl).toBe(120);
+  });
+
+  it("respects custom classifyRequest", async () => {
+    attachDashCacheInterceptor(player, cache, {
+      classifyRequest: (url) => url.includes("init") ? "manifest" : "segment",
+      manifestTtl: 30,
+      segmentTtl: 300,
+    });
+
+    const initUrl = "https://cdn.example.com/init.mp4";
+    const segUrl = "https://cdn.example.com/chunk_1.m4s";
+
+    await player.fireResponse({
+      url: initUrl,
+      status: 200,
+      data: new Uint8Array([1]).buffer as ArrayBuffer,
+    });
+    await player.fireResponse({
+      url: segUrl,
+      status: 200,
+      data: new Uint8Array([2]).buffer as ArrayBuffer,
+    });
+
+    const mockCache = cache as ReturnType<typeof makeMockCache>;
+    expect(mockCache.putCalls[0].ttl).toBe(30);
+    expect(mockCache.putCalls[0].tags).toEqual(["dash-manifest"]);
+    expect(mockCache.putCalls[1].ttl).toBe(300);
+    expect(mockCache.putCalls[1].tags).toEqual(["dash-segment"]);
+  });
+
+  // ─── Strategy tests ─────────────────────────────────────────
+
+  it("network-only strategy skips cache reads but still writes", async () => {
+    const segmentUrl = "https://cdn.example.com/seg_no.m4s";
+    const key = `dash:${segmentUrl}`;
+    const data = new Uint8Array([1, 2, 3]).buffer as ArrayBuffer;
+    await storage.write(key, data);
+
+    attachDashCacheInterceptor(player, cache, { strategy: "network-only" });
+
+    const req = await player.fireRequest({ url: segmentUrl });
+    expect(req.url).toBe(segmentUrl);
+
+    const newData = new Uint8Array([4, 5, 6]).buffer as ArrayBuffer;
+    await player.fireResponse({ url: segmentUrl, status: 200, data: newData });
+    const mockCache = cache as ReturnType<typeof makeMockCache>;
+    expect(mockCache.putCalls).toHaveLength(1);
+  });
+
+  it("network-first strategy skips cache reads but still writes", async () => {
+    const segmentUrl = "https://cdn.example.com/seg_nf.m4s";
+    const key = `dash:${segmentUrl}`;
+    await storage.write(key, new Uint8Array([1]).buffer as ArrayBuffer);
+
+    attachDashCacheInterceptor(player, cache, { strategy: "network-first" });
+
+    const req = await player.fireRequest({ url: segmentUrl });
+    expect(req.url).toBe(segmentUrl);
+  });
+
+  it("cache-only strategy serves from cache but skips writes", async () => {
+    const segmentUrl = "https://cdn.example.com/seg_co.m4s";
+    const key = `dash:${segmentUrl}`;
+    const data = new Uint8Array([10, 20]).buffer as ArrayBuffer;
+    await storage.write(key, data);
+
+    attachDashCacheInterceptor(player, cache, { strategy: "cache-only" });
+
+    const req = await player.fireRequest({ url: segmentUrl });
+    expect(req.url.startsWith("blob:")).toBe(true);
+
+    await player.fireResponse({ url: "https://cdn.example.com/other.m4s", status: 200, data: new Uint8Array([1]).buffer as ArrayBuffer });
+    const mockCache = cache as ReturnType<typeof makeMockCache>;
+    expect(mockCache.putCalls).toHaveLength(0);
+  });
+
+  it("inherits defaultStrategy from cache when no per-video strategy is set", async () => {
+    const cacheWithDefault = {
+      ...cache,
+      defaultStrategy: "network-only" as const,
+    } as MediaCache;
+
+    const p2 = makeMockPlayer();
+    attachDashCacheInterceptor(p2, cacheWithDefault);
+
+    const segmentUrl = "https://cdn.example.com/seg_ds.m4s";
+    const key = `dash:${segmentUrl}`;
+    await storage.write(key, new Uint8Array([1]).buffer as ArrayBuffer);
+
+    const req = await p2.fireRequest({ url: segmentUrl });
+    expect(req.url).toBe(segmentUrl);
   });
 });

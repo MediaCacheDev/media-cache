@@ -21,7 +21,7 @@ flutter:
         package: com.mediacache.flutter_media_cache
         pluginClass: FlutterMediaCachePlugin
       ios:
-        ffiPlugin: true
+        pluginClass: FlutterMediaCachePlugin
       macos:
         ffiPlugin: true
       linux:

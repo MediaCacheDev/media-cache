@@ -32,11 +32,13 @@ NS_ASSUME_NONNULL_BEGIN
 + (instancetype)makeWithUri:(NSString *)uri
                 httpHeaders:(NSDictionary<NSString *, NSString *> *)httpHeaders
                    cachePtr:(nullable NSNumber *)cachePtr
-           prefetchStrategy:(nullable NSNumber *)prefetchStrategy;
+           prefetchStrategy:(nullable NSNumber *)prefetchStrategy
+              cacheStrategy:(nullable NSNumber *)cacheStrategy;
 @property(nonatomic, copy) NSString *uri;
 @property(nonatomic, copy) NSDictionary<NSString *, NSString *> *httpHeaders;
 @property(nonatomic, strong, nullable) NSNumber *cachePtr;
 @property(nonatomic, strong, nullable) NSNumber *prefetchStrategy;
+@property(nonatomic, strong, nullable) NSNumber *cacheStrategy;
 @end
 
 @interface FVPTexturePlayerIds : NSObject

@@ -1,4 +1,4 @@
-import type { Fetcher, ByteRange } from "../types.js";
+import type { Fetcher, ByteRange, CacheStrategy } from "../types.js";
 import type { CacheEventEmitter } from "../event-emitter.js";
 import { RangeStore } from "../range-store.js";
 import { RangeMap } from "../range-map.js";
@@ -24,6 +24,8 @@ export interface StreamingCacheConfig {
   /** Called when a chunk of data has been written to the range store.
    *  Allows the caller to keep an in-memory copy for low-latency reads. */
   onChunkReceived?: (offset: number, data: ArrayBuffer) => void;
+  /** Cache strategy. When "cache-only", network fetches for missing ranges are skipped (offline mode). */
+  strategy?: CacheStrategy;
 }
 
 export interface StreamingSession {
@@ -82,7 +84,9 @@ export function createStreamingSession(
     warnOnSlowStart = false,
     onMetadataUpdate,
     onChunkReceived,
+    strategy,
   } = config;
+  const cacheOnly = strategy === "cache-only";
 
   // Register the entry immediately (totalSize unknown at this point)
   onMetadataUpdate?.(key, url, null);
@@ -98,6 +102,12 @@ export function createStreamingSession(
 
   async function probe(): Promise<void> {
     if (probed) return;
+
+    if (cacheOnly) {
+      probed = true;
+      log.debug("cache-only mode — skipping probe for", url);
+      return;
+    }
 
     const result = await probeRangeSupport(url, fetcher, controller.signal);
     totalSize = result.totalSize;
@@ -205,6 +215,16 @@ export function createStreamingSession(
 
   async function requestRange(start: number, end: number): Promise<void> {
     await probe();
+
+    if (cacheOnly) {
+      const missing = await rangeStore.getMissing(key, start, end);
+      if (missing.length > 0) {
+        log.warn(
+          `cache-only: ${missing.length} gap(s) in range ${start}-${end} — returning cached data only`
+        );
+      }
+      return;
+    }
 
     if (!supportsRanges) {
       const result = await fetchRange(url, 0, totalSize ?? 0, fetcher, {

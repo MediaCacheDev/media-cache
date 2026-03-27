@@ -12,18 +12,21 @@ import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 import com.mediacache.CacheDataSourceFactory;
+import com.mediacache.CacheStrategy;
 import com.mediacache.VideoPrefetchStrategy;
 
 @UnstableApi
 final class CacheVideoAsset extends VideoAsset {
     private final long cachePtr;
     private final int prefetchStrategy;
+    private final int cacheStrategy;
     @Nullable private CacheDataSourceFactory dsFactory;
 
-    CacheVideoAsset(@NonNull String uri, long cachePtr, int prefetchStrategy) {
+    CacheVideoAsset(@NonNull String uri, long cachePtr, int prefetchStrategy, int cacheStrategy) {
         super(uri);
         this.cachePtr = cachePtr;
         this.prefetchStrategy = prefetchStrategy;
+        this.cacheStrategy = cacheStrategy;
     }
 
     @NonNull
@@ -38,7 +41,11 @@ final class CacheVideoAsset extends VideoAsset {
         VideoPrefetchStrategy strategy = prefetchStrategy == 1
             ? VideoPrefetchStrategy.FULL
             : VideoPrefetchStrategy.PROGRESSIVE;
-        dsFactory = new CacheDataSourceFactory(cachePtr, strategy);
+        CacheStrategy[] strategies = CacheStrategy.values();
+        CacheStrategy cs = (cacheStrategy >= 0 && cacheStrategy < strategies.length)
+            ? strategies[cacheStrategy]
+            : CacheStrategy.CACHE_FIRST;
+        dsFactory = new CacheDataSourceFactory(cachePtr, strategy, cs);
         return new ProgressiveMediaSource.Factory(dsFactory);
     }
 

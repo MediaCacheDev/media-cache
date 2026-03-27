@@ -23,11 +23,18 @@ import { resolveWithStrategy } from "./strategies.js";
 import { resolveCacheKey } from "./cache-key.js";
 import { createLogger } from "./logger.js";
 import { ConfigError } from "./errors.js";
+import { SegmentTee, createTeeStorageAdapter } from "./segment-tee.js";
 
 /**
  * Creates a MediaCache instance — the one cache engine to serve them all.
  */
 export function createMediaCache(config: MediaCacheConfig): MediaCache {
+  if (config.segmentTee) {
+    const teeConfig = config.segmentTee === true ? {} : config.segmentTee;
+    const segTee = new SegmentTee(teeConfig);
+    config = { ...config, storage: createTeeStorageAdapter(config.storage, segTee) };
+  }
+
   const emitter = new CacheEventEmitter();
   const metadata = new MetadataStore(config.storage, config.indexStorage);
   const plugins = new PluginRunner(config.plugins ?? []);
@@ -162,6 +169,35 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     handle.cancel = cancel;
     handle.setPriority = setPriority;
     return handle;
+  }
+
+  async function put(
+    url: string,
+    data: ArrayBuffer,
+    options?: { cacheKey?: string; ttl?: number; tags?: string[] }
+  ): Promise<string> {
+    await ensureInitialized();
+    const key = options?.cacheKey ?? resolveCacheKey(url, {}, config);
+
+    await config.storage.write(key, data);
+
+    const entry = metadata.createEntry(key, url, key, {
+      size: data.byteLength,
+      ttl: options?.ttl,
+      tags: options?.tags,
+    });
+    metadata.set(key, entry);
+    await metadata.persist();
+
+    emitter.emit({
+      type: "cacheStored",
+      timestamp: Date.now(),
+      key,
+      url,
+    });
+
+    await eviction.enforceSizeLimit();
+    return key;
   }
 
   async function prefetch(
@@ -398,6 +434,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
 
   const cache: MediaCache = {
     get,
+    put,
     prefetch,
     invalidate,
     invalidateByPattern,
@@ -420,6 +457,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
 
   // Expose internals for streaming adapters (not part of public API)
   Object.defineProperties(cache, {
+    defaultStrategy: { value: config.defaultStrategy ?? "cache-first", enumerable: false },
     _emitter: { value: emitter, enumerable: false },
     _storage: { value: config.storage, enumerable: false },
     _fetcher: { value: fetcher, enumerable: false },

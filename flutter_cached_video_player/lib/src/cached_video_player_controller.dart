@@ -54,6 +54,7 @@ class CachedVideoPlayerController extends ChangeNotifier {
   final MediaCache cache;
   final String url;
   final VideoPrefetchStrategy prefetchStrategy;
+  final CacheStrategy? cacheStrategy;
 
   CachedVideoPlayerValue _value = const CachedVideoPlayerValue();
   CachedVideoPlayerValue get value => _value;
@@ -71,6 +72,7 @@ class CachedVideoPlayerController extends ChangeNotifier {
     required this.cache,
     required this.url,
     this.prefetchStrategy = VideoPrefetchStrategy.progressive,
+    this.cacheStrategy,
   });
 
   Future<void> initialize() async {
@@ -82,15 +84,19 @@ class CachedVideoPlayerController extends ChangeNotifier {
 
     final int strategyInt = prefetchStrategy == VideoPrefetchStrategy.full ? 1 : 0;
 
+    final int cacheStrategyInt = cacheStrategy?.value ?? 0;
+
     if (Platform.isAndroid) {
       CachedAndroidVideoPlayer.setCacheConfig(
         cachePtr: cache.nativePointerAddress,
         prefetchStrategy: strategyInt,
+        cacheStrategy: cacheStrategyInt,
       );
     } else if (Platform.isIOS) {
       CachedAVFoundationVideoPlayer.setCacheConfig(
         cachePtr: cache.nativePointerAddress,
         prefetchStrategy: strategyInt,
+        cacheStrategy: cacheStrategyInt,
       );
     }
 

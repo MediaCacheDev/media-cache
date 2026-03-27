@@ -220,13 +220,14 @@ class MediaCacheAndroid {
     });
   }
 
-  Future<int> createSession(String key, String url, int prefetchStrategy) async {
+  Future<int> createSession(String key, String url, int prefetchStrategy, int cacheStrategy) async {
     _checkDisposed();
     return await _channel.invokeMethod<int>('createSession', {
       'cachePtr': _cachePtr,
       'key': key,
       'url': url,
       'prefetchStrategy': prefetchStrategy,
+      'cacheStrategy': cacheStrategy,
     }) ?? 0;
   }
 

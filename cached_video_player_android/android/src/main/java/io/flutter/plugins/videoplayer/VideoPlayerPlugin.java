@@ -125,7 +125,9 @@ public class VideoPlayerPlugin implements FlutterPlugin, AndroidVideoPlayerApi {
       long cachePtr = options.getCachePtr();
       int prefetchStrategy = options.getPrefetchStrategy() != null
           ? options.getPrefetchStrategy().intValue() : 0;
-      return new CacheVideoAsset(uri, cachePtr, prefetchStrategy);
+      int cacheStrategy = options.getCacheStrategy() != null
+          ? options.getCacheStrategy().intValue() : 0;
+      return new CacheVideoAsset(uri, cachePtr, prefetchStrategy, cacheStrategy);
     }
 
     if (uri.startsWith("asset:")) {

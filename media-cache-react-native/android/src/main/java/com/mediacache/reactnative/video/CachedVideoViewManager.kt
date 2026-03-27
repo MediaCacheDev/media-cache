@@ -28,7 +28,8 @@ class CachedVideoViewManager : SimpleViewManager<CachedVideoView>() {
         val key = source.getString("key") ?: return
         val url = source.getString("url") ?: return
         val strategy = source.getString("prefetchStrategy") ?: "progressive"
-        view.setSource(key, url, strategy)
+        val cacheStrategy = source.getString("cacheStrategy") ?: "cache-first"
+        view.setSource(key, url, strategy, cacheStrategy)
     }
 
     @ReactProp(name = "paused")
