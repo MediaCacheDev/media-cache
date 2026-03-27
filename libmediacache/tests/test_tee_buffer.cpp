@@ -86,12 +86,13 @@ TEST(TeeBuffer, ReadBeyondBufferedRange) {
 // --- Hot zone filtering ---
 
 TEST(TeeBuffer, WriteOutsideHotZoneIsIgnored) {
-    TeeBuffer buf(1024);
+    TeeBuffer buf(TEE_MIN_CAPACITY);
     buf.setReadCursor("k", 0);
 
     auto data = makeData(100);
-    // Hot zone is [0, 1024). Write at 2000 should be outside.
-    EXPECT_FALSE(buf.write("k", 2000, data.data(), data.size()));
+    // Hot zone is [0, TEE_MIN_CAPACITY). Write far beyond should be outside.
+    int64_t beyondHotZone = static_cast<int64_t>(TEE_MIN_CAPACITY) + 10000;
+    EXPECT_FALSE(buf.write("k", beyondHotZone, data.data(), data.size()));
 }
 
 TEST(TeeBuffer, WriteAtEndOfHotZoneIsClipped) {
@@ -337,21 +338,32 @@ TEST(TeeBuffer, ReadIntoFromUnknownKeyReturnsFalse) {
 }
 
 TEST(TeeBuffer, DefaultCapacityAccessor) {
-    TeeBuffer buf(4096);
-    EXPECT_EQ(buf.defaultCapacity(), 4096u);
+    TeeBuffer buf(TEE_DEFAULT_CAPACITY);
+    EXPECT_EQ(buf.defaultCapacity(), TEE_DEFAULT_CAPACITY);
+}
+
+TEST(TeeBuffer, DefaultCapacityClampedToMin) {
+    TeeBuffer buf(100);
+    EXPECT_EQ(buf.defaultCapacity(), TEE_MIN_CAPACITY);
+}
+
+TEST(TeeBuffer, DefaultCapacityClampedToMax) {
+    TeeBuffer buf(100ULL * 1024 * 1024);
+    EXPECT_EQ(buf.defaultCapacity(), TEE_MAX_CAPACITY);
 }
 
 // --- Per-key capacity / resize ---
 
 TEST(TeeBuffer, ResizeIncreasesCapacity) {
-    TeeBuffer buf(256);
+    TeeBuffer buf(TEE_MIN_CAPACITY);
     buf.setReadCursor("k", 0);
 
     auto data = makeSequence(200);
     buf.write("k", 0, data.data(), data.size());
 
-    buf.resize("k", 8192);
-    EXPECT_EQ(buf.capacityForKey("k"), 8192u);
+    size_t larger = 4 * 1024 * 1024;  // 4 MB
+    buf.resize("k", larger);
+    EXPECT_EQ(buf.capacityForKey("k"), larger);
 
     // Old data should still be readable
     uint8_t dest[200];
@@ -432,4 +444,55 @@ TEST(TeeBuffer, ConcurrentWriteAndRead) {
 
     writer.join();
     reader.join();
+}
+
+// --- C API: mc_compute_tee_capacity / mc_resize_tee ---
+
+#include <mediacache/mediacache.h>
+#include <mediacache/media_cache.h>
+
+TEST(TeeBuffer, CApi_ComputeTeeCapacity) {
+    // 1080p video: ~500 MB for 10 min → ~7 Mbps
+    size_t cap = mc_compute_tee_capacity(500LL * 1024 * 1024, 10 * 60 * 1000.0);
+    // ~7 Mbps × 4s ≈ 3.5 MB
+    EXPECT_GE(cap, 2 * 1024 * 1024);
+    EXPECT_LE(cap, 8 * 1024 * 1024);
+}
+
+TEST(TeeBuffer, CApi_ComputeTeeCapacityZeroDuration) {
+    EXPECT_EQ(mc_compute_tee_capacity(100000, 0.0), TEE_MIN_CAPACITY);
+}
+
+TEST(TeeBuffer, CApi_ComputeTeeCapacityNegativeInputs) {
+    EXPECT_EQ(mc_compute_tee_capacity(-1, 1000.0), TEE_MIN_CAPACITY);
+    EXPECT_EQ(mc_compute_tee_capacity(100000, -5.0), TEE_MIN_CAPACITY);
+}
+
+TEST(TeeBuffer, CApi_ResizeTeeOnCache) {
+    mediacache::MediaCacheConfig cfg;
+    cfg.basePath = "/tmp/mc_tee_test";
+    auto* cache = new mediacache::MediaCache(cfg);
+    auto ptr = static_cast<mc_cache_t>(cache);
+
+    auto cap = mc_compute_tee_capacity(2LL * 1024 * 1024 * 1024, 10 * 60 * 1000.0);
+    mc_resize_tee(ptr, "video.mp4", cap);
+
+    EXPECT_EQ(cache->teeBuffer().capacityForKey("video.mp4"), cap);
+
+    mc_destroy(ptr);
+}
+
+// --- MediaCache::teeBuffer() accessor ---
+
+TEST(TeeBuffer, MediaCacheTeeBufferAccessor) {
+    mediacache::MediaCacheConfig cfg;
+    cfg.basePath = "/tmp/mc_tee_accessor_test";
+    mediacache::MediaCache cache(cfg);
+
+    auto& tee = cache.teeBuffer();
+    EXPECT_EQ(tee.defaultCapacity(), TEE_DEFAULT_CAPACITY);
+
+    tee.resize("key1", 4 * 1024 * 1024);
+    EXPECT_EQ(tee.capacityForKey("key1"), 4 * 1024 * 1024u);
+    EXPECT_EQ(tee.capacityForKey("key2"), TEE_DEFAULT_CAPACITY);
 }

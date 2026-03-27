@@ -8,6 +8,7 @@ export default defineConfig([
       video: "src/video/index.ts",
       hls: "src/hls/index.ts",
       dash: "src/dash/index.ts",
+      shaka: "src/shaka/index.ts",
       web: "src/web/index.ts",
       react: "src/react/index.ts",
       node: "src/node/index.ts",

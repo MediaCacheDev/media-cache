@@ -42,13 +42,37 @@ export interface DashSession {
 
 /**
  * Create a DASH plugin for MediaCache.
+ *
+ * When registered via `plugins: [dashPlugin()]`, the plugin:
+ * - Tags MPD manifest vs. segment entries for bulk invalidation
+ * - Applies separate TTLs to manifests and segments
  */
 export function dashPlugin(config: DashPluginConfig = {}): MediaCachePlugin {
+  const {
+    segmentTtl = 3600,
+    manifestTtl = 60,
+  } = config;
+
+  function isManifest(url: string): boolean {
+    const path = url.split("?")[0];
+    return path.endsWith(".mpd");
+  }
+
   return {
     name: "media-cache-dash",
 
     async cacheKeyWillResolve(_context: PluginContext, key: string) {
       return key;
+    },
+
+    async downloadWillStart(context: PluginContext) {
+      if (isManifest(context.url)) {
+        context.options.ttl ??= manifestTtl;
+        context.options.tags = [...(context.options.tags ?? []), "dash-manifest"];
+      } else if (context.url.includes(".m4s") || context.url.includes(".mp4") || context.url.includes("Segment")) {
+        context.options.ttl ??= segmentTtl;
+        context.options.tags = [...(context.options.tags ?? []), "dash-segment"];
+      }
     },
   };
 }

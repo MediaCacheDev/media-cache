@@ -84,7 +84,7 @@ private:
     }
 
     size_t defaultCapacity_;
-    std::mutex mutex_;
+    mutable std::mutex mutex_;
     std::unordered_map<std::string, KeyBuffer> buffers_;
 };
 

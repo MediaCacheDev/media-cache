@@ -18,6 +18,7 @@ One cache engine, every platform. A shared C++ core (`libmediacache`) with nativ
 - [Cache Strategies](#cache-strategies)
 - [Video Streaming](#video-streaming)
   - [TeeBuffer — Zero-Copy Streaming](#teebuffer--zero-copy-streaming)
+- [HLS & DASH Streaming](#hls--dash-streaming)
 - [Video Prefetch Strategies](#video-prefetch-strategies)
 - [Eviction & Expiry](#eviction--expiry)
 - [Cache Invalidation](#cache-invalidation)
@@ -87,7 +88,7 @@ The C++ core is platform-independent. Each platform provides a `PlatformHttp` im
 |----------|---------|-------------------|--------------|--------|
 | **iOS / macOS** | `MediaCacheKit` (Swift Package) | `AVPlayer` via `AVAssetResourceLoaderDelegate` | `NSURLSession` | Production |
 | **Android** | `mediacache-android` (Kotlin) | ExoPlayer via `CacheDataSource` | OkHttp | Production |
-| **Web** | `media-cache` (npm) | MSE, hls.js, dash.js, Video.js | `fetch` | Production |
+| **Web** | `media-cache` (npm) | MSE, hls.js, dash.js, Shaka Player, Video.js | `fetch` | Production |
 | **React Native** | `media-cache/react-native` + optional `media-cache-react-native` | `<CachedVideo>` (AVPlayer / ExoPlayer), MSE on web | NSURLSession / OkHttp / fetch | Production |
 | **Flutter** | `flutter_media_cache` (via native SDKs) + `flutter_cached_video_player` | ExoPlayer / AVPlayer via forked video_player plugins | OkHttp (Android) / NSURLSession (iOS) | Production |
 | **Ionic / Capacitor** | `capacitor-media-cache` | Web: MSE; Android: ExoPlayer overlay; iOS: AVPlayer overlay | Per-platform | Production |
@@ -614,6 +615,77 @@ This optimization is implemented in the shared C++ core, so all platforms (iOS, 
 
 ---
 
+## HLS & DASH Streaming
+
+MediaCache supports adaptive streaming formats (HLS, DASH) on all platforms through dedicated player adapters. Each adapter intercepts the player's network requests and routes them through the cache — no double-caching, no forking player repos.
+
+### Web: Player Adapters
+
+| Player | Adapter | Import | Mechanism |
+|--------|---------|--------|-----------|
+| **hls.js** | `createHlsCacheLoader` | `media-cache/hls` | Custom Loader class — replaces the entire transport layer |
+| **dash.js** (v5) | `attachDashCacheInterceptor` | `media-cache/dash` | Request + response interceptors via `addRequestInterceptor` / `addResponseInterceptor` |
+| **Shaka Player** | `attachShakaCacheFilter` | `media-cache/shaka` | Request + response filters via `NetworkingEngine` |
+
+```typescript
+// hls.js — custom loader
+import Hls from "hls.js";
+import { createHlsCacheLoader } from "media-cache/hls";
+
+const hls = new Hls({
+  loader: createHlsCacheLoader({ cache, manifestTtl: 10, segmentTtl: 3600 }),
+});
+hls.loadSource(manifestUrl);
+hls.attachMedia(videoElement);
+
+// dash.js — interceptors
+import dashjs from "dashjs";
+import { attachDashCacheInterceptor } from "media-cache/dash";
+
+const player = dashjs.MediaPlayer().create();
+const detach = attachDashCacheInterceptor(player, cache);
+player.initialize(videoElement, mpdUrl, false);
+
+// Shaka Player — filters (supports both HLS and DASH)
+import shaka from "shaka-player";
+import { attachShakaCacheFilter } from "media-cache/shaka";
+
+const player = new shaka.Player(videoElement);
+const detach = attachShakaCacheFilter(player, cache);
+await player.load(manifestUrl);
+```
+
+### Mobile: Native Support
+
+| Platform | HLS | DASH | How |
+|----------|-----|------|-----|
+| **Android** | Native | Native | ExoPlayer `HlsMediaSource` / `DashMediaSource` through `CacheDataSource` — each segment URL is cached automatically |
+| **iOS** | Native | Not supported | AVPlayer handles HLS natively; segment-level caching via custom URL scheme rewriting (future work) |
+
+On Android, no additional configuration is needed — `cache.dataSourceFactory()` works transparently for HLS, DASH, and progressive streams.
+
+### Manifest Parsers & Sessions
+
+Built-in parsers for both formats, useful for prefetching and inspection:
+
+```typescript
+import { createHlsSession } from "media-cache/hls";
+import { createDashSession } from "media-cache/dash";
+
+// HLS: parse manifest, prefetch segments
+const hlsSession = await createHlsSession(m3u8Url, fetch);
+await hlsSession.prefetchSegments(cache, 0, 10);
+
+// DASH: parse MPD, inspect representations
+const dashSession = await createDashSession(mpdUrl, fetch);
+const videoReps = dashSession.getVideoRepresentations();
+await dashSession.prefetchSegments(cache, videoReps[0].id, 0, 10);
+```
+
+For detailed integration examples, see [docs/third-party-players.md](docs/third-party-players.md).
+
+---
+
 ## Video Prefetch Strategies
 
 All platforms support configurable prefetch behaviour:
@@ -1002,8 +1074,9 @@ media-cache/
 │           ├── preact/             Preact hooks
 │           ├── angular/            Angular service + signals
 │           ├── video/              MSE sessions, streaming adapter
-│           ├── hls/                HLS manifest parser
-│           └── dash/               DASH manifest parser
+│           ├── hls/                HLS manifest parser + hls.js cache loader
+│           ├── dash/               DASH manifest parser + dash.js cache interceptor
+│           └── shaka/              Shaka Player cache filter (HLS + DASH)
 │
 ├── media-cache-react-native/   React Native native module (optional)
 │   ├── src/

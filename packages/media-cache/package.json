@@ -42,6 +42,11 @@
       "import": "./dist/dash.js",
       "require": "./dist/dash.cjs"
     },
+    "./shaka": {
+      "types": "./dist/shaka.d.ts",
+      "import": "./dist/shaka.js",
+      "require": "./dist/shaka.cjs"
+    },
     "./testing": {
       "types": "./dist/testing.d.ts",
       "import": "./dist/testing.js",

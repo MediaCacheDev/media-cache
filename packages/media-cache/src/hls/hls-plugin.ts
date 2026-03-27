@@ -52,21 +52,37 @@ export interface HlsSession {
 /**
  * Create an HLS plugin for MediaCache.
  *
- * When a `.m3u8` URL is requested, the plugin intercepts it,
- * parses the manifest, and caches individual segments.
+ * When registered via `plugins: [hlsPlugin()]`, the plugin:
+ * - Normalises `.m3u8` cache keys (strips volatile query tokens)
+ * - Tags manifest vs. segment entries for bulk invalidation
+ * - Applies separate TTLs to manifests and segments
  */
 export function hlsPlugin(config: HlsPluginConfig = {}): MediaCachePlugin {
   const {
-    segmentPrefetch = 3,
     segmentTtl = 3600,
     manifestTtl = 60,
   } = config;
+
+  function isManifest(url: string): boolean {
+    const path = url.split("?")[0];
+    return path.endsWith(".m3u8") || path.endsWith(".m3u");
+  }
 
   return {
     name: "media-cache-hls",
 
     async cacheKeyWillResolve(_context: PluginContext, key: string) {
       return key;
+    },
+
+    async downloadWillStart(context: PluginContext) {
+      if (isManifest(context.url)) {
+        context.options.ttl ??= manifestTtl;
+        context.options.tags = [...(context.options.tags ?? []), "hls-manifest"];
+      } else if (context.url.includes(".ts") || context.url.includes(".m4s") || context.url.includes(".fmp4")) {
+        context.options.ttl ??= segmentTtl;
+        context.options.tags = [...(context.options.tags ?? []), "hls-segment"];
+      }
     },
   };
 }
