@@ -67,6 +67,11 @@
       "import": "./dist/angular.js",
       "require": "./dist/angular.cjs"
     },
+    "./solid": {
+      "types": "./dist/solid.d.ts",
+      "import": "./dist/solid.js",
+      "require": "./dist/solid.cjs"
+    },
     "./react-native": {
       "types": "./dist/react-native.d.ts",
       "import": "./dist/react-native.js",
@@ -95,7 +100,8 @@
     "react": ">=18.0.0",
     "react-native": ">=0.72.0",
     "preact": ">=10.0.0",
-    "vue": ">=3.0.0"
+    "vue": ">=3.0.0",
+    "solid-js": ">=1.6.0"
   },
   "peerDependenciesMeta": {
     "react": {
@@ -108,6 +114,9 @@
       "optional": true
     },
     "vue": {
+      "optional": true
+    },
+    "solid-js": {
       "optional": true
     }
   },
@@ -122,6 +131,7 @@
     "@types/node": "^22.0.0",
     "@testing-library/react": "^16.0.0",
     "jsdom": "^26.0.0",
-    "fake-indexeddb": "^6.0.0"
+    "fake-indexeddb": "^6.0.0",
+    "solid-js": "^1.9.0"
   }
 }

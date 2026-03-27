@@ -410,6 +410,11 @@ export interface MediaCache {
    * Removes orphaned index entries and optionally orphaned files.
    */
   sync(): Promise<SyncResult>;
+
+  /** The storage adapter this cache was created with. Used by video streaming hooks. */
+  readonly _storage: StorageAdapter;
+  /** The fetcher this cache uses for HTTP requests. Used by video streaming hooks. */
+  readonly _fetcher: Fetcher;
 }
 
 /** Result of a cache synchronisation run. */

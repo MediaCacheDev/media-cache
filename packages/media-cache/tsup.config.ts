@@ -15,6 +15,7 @@ export default defineConfig([
       svelte: "src/svelte/index.ts",
       preact: "src/preact/index.ts",
       angular: "src/angular/index.ts",
+      solid: "src/solid/index.ts",
       "react-native": "src/react-native/index.ts",
       "react-native-adapters": "src/react-native/adapters/index.ts",
     },
@@ -25,7 +26,7 @@ export default defineConfig([
     clean: true,
     treeshake: true,
     minify: false,
-    external: ["react", "react-dom", "react-native", "preact", "preact/hooks", "vue"],
+    external: ["react", "react-dom", "react-native", "preact", "preact/hooks", "vue", "solid-js", "solid-js/web"],
   },
   {
     entry: { "media-cache.global": "src/global.ts" },

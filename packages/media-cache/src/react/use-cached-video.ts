@@ -15,11 +15,13 @@ export interface UseCachedVideoResult {
 }
 
 /**
- * React hook for cached video playback.
+ * React hook for simple cached video playback (download-then-play).
  *
- * Returns a local streamUri that can be passed directly to a video player.
- * For full player adapter integration (seek, buffer, prefetch), this hook
- * will be extended to return an adapter instance in a future version.
+ * Downloads the full file via `cache.get()` and returns a local blob URI
+ * to set as the `<video>` src. Good for short clips or pre-cached content.
+ *
+ * For MSE-based stream-while-caching (progressive playback during download),
+ * use `useVideoStream` from `media-cache/react` instead.
  */
 export function useCachedVideo(
   url: string | null | undefined,

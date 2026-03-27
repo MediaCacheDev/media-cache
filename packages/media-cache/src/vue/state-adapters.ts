@@ -1,0 +1,136 @@
+import type { MediaCache } from "../types.js";
+import type { CacheSnapshot, DownloadState } from "../state-store.js";
+import { createCacheStore as createCacheStoreFromCore } from "../state-store.js";
+
+// ─── Vuex Plugin ──────────────────────────────────────────────────────────────
+
+const VUEX_MUTATION_TYPES = {
+  SET_SNAPSHOT: "MEDIA_CACHE/SET_SNAPSHOT",
+  DOWNLOAD_PROGRESS: "MEDIA_CACHE/DOWNLOAD_PROGRESS",
+  DOWNLOAD_COMPLETE: "MEDIA_CACHE/DOWNLOAD_COMPLETE",
+  DOWNLOAD_FAILED: "MEDIA_CACHE/DOWNLOAD_FAILED",
+  ENTRY_ADDED: "MEDIA_CACHE/ENTRY_ADDED",
+  ENTRY_REMOVED: "MEDIA_CACHE/ENTRY_REMOVED",
+  METRICS_UPDATED: "MEDIA_CACHE/METRICS_UPDATED",
+} as const;
+
+export { VUEX_MUTATION_TYPES };
+
+interface VuexStore {
+  registerModule(namespace: string, module: any): void;
+  commit(type: string, payload?: any): void;
+}
+
+/**
+ * Vuex 4 plugin that syncs MediaCache state into a `mediaCache` module.
+ *
+ * ```ts
+ * import { createStore } from "vuex"
+ * import { createVuexPlugin } from "media-cache/vue"
+ *
+ * const store = createStore({
+ *   plugins: [createVuexPlugin(cache)]
+ * })
+ * // this.$store.state.mediaCache.metrics
+ * // this.$store.state.mediaCache.downloads
+ * ```
+ */
+export function createVuexPlugin(cache: MediaCache) {
+  return (store: VuexStore) => {
+    const cacheStore = createCacheStoreFromCore(cache);
+
+    store.registerModule("mediaCache", {
+      namespaced: true,
+      state: () => ({ ...cacheStore.getSnapshot() }),
+      mutations: {
+        [VUEX_MUTATION_TYPES.SET_SNAPSHOT](state: any, snapshot: CacheSnapshot) {
+          Object.assign(state, snapshot);
+        },
+        [VUEX_MUTATION_TYPES.DOWNLOAD_PROGRESS](
+          state: any,
+          { key, download }: { key: string; download: DownloadState }
+        ) {
+          state.downloads = { ...state.downloads, [key]: download };
+        },
+        [VUEX_MUTATION_TYPES.METRICS_UPDATED](
+          state: any,
+          metrics: CacheSnapshot["metrics"]
+        ) {
+          state.metrics = metrics;
+        },
+      },
+    });
+
+    let prevSnapshot = cacheStore.getSnapshot();
+    cacheStore.subscribe(() => {
+      const snap = cacheStore.getSnapshot();
+      const eventType = cacheStore.getLastEventType();
+
+      if (eventType === "downloadProgress") {
+        const changedKey = Object.keys(snap.downloads).find(
+          (k) => snap.downloads[k] !== prevSnapshot.downloads[k]
+        );
+        if (changedKey) {
+          store.commit(`mediaCache/${VUEX_MUTATION_TYPES.DOWNLOAD_PROGRESS}`, {
+            key: changedKey,
+            download: snap.downloads[changedKey],
+          });
+          prevSnapshot = snap;
+          return;
+        }
+      }
+
+      store.commit(`mediaCache/${VUEX_MUTATION_TYPES.SET_SNAPSHOT}`, snap);
+      prevSnapshot = snap;
+    });
+  };
+}
+
+// ─── Pinia Store Factory ──────────────────────────────────────────────────────
+
+export interface PiniaCacheState {
+  metrics: CacheSnapshot["metrics"];
+  queue: CacheSnapshot["queue"];
+  downloads: CacheSnapshot["downloads"];
+  entries: CacheSnapshot["entries"];
+  activeCount: number;
+}
+
+/**
+ * Create a Pinia-compatible store definition for MediaCache state.
+ *
+ * ```ts
+ * import { defineStore } from "pinia"
+ * import { createPiniaCacheStore } from "media-cache/vue"
+ *
+ * const useCacheStore = createPiniaCacheStore(cache)
+ * // in components: const store = useCacheStore()
+ * ```
+ */
+export function createPiniaCacheStore(cache: MediaCache) {
+  const cacheStore = createCacheStoreFromCore(cache);
+
+  return {
+    id: "mediaCache" as const,
+    state: (): PiniaCacheState => {
+      const snap = cacheStore.getSnapshot();
+      return {
+        metrics: snap.metrics,
+        queue: snap.queue,
+        downloads: snap.downloads,
+        entries: snap.entries,
+        activeCount: snap.activeCount,
+      };
+    },
+    getters: {
+      hitRate: (state: PiniaCacheState) => state.metrics.hitRate,
+      totalFiles: (state: PiniaCacheState) => state.entries.length,
+      activeDownloads: (state: PiniaCacheState) => state.activeCount,
+    },
+    subscribe: cacheStore.subscribe,
+    getSnapshot: cacheStore.getSnapshot,
+    _cacheStore: cacheStore,
+  };
+}
+
+export { createCacheStoreFromCore as createCacheStore };

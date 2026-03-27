@@ -1,0 +1,270 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+import type {
+  VideoSession,
+  VideoSessionConfig,
+  VideoSessionPhase,
+} from "../video/mse-session.js";
+import { createVideoSession } from "../video/mse-session.js";
+import type { StorageAdapter, Fetcher } from "../types.js";
+import { useMediaCacheContext } from "./context.js";
+
+export interface VideoStreamOptions {
+  /** MIME type with codec string, e.g. 'video/webm; codecs="vp9"'. Required for MSE. */
+  mimeType: string;
+  /** Override the cache's storage adapter for this session. */
+  storage?: StorageAdapter;
+  /** Override the cache's fetcher for this session. */
+  fetcher?: Fetcher;
+  /** Cache key override. Defaults to the URL. */
+  cacheKey?: string;
+  /** Bytes per range request chunk. */
+  chunkSize?: number;
+  /** How often to feed MSE SourceBuffer (ms). */
+  feedInterval?: number;
+  /** How often to issue range requests (ms). */
+  cacheInterval?: number;
+  /** Initial bytes to prefetch before playback. */
+  initialChunkSize?: number;
+  /** Stop downloading when the user pauses. */
+  pauseOnPause?: boolean;
+  /** Automatically start caching + attach when the URL changes. Defaults to true. */
+  autoStart?: boolean;
+}
+
+export interface ByteRange {
+  start: number;
+  end: number;
+}
+
+export interface VideoStreamState {
+  phase: VideoSessionPhase;
+  attached: boolean;
+  caching: boolean;
+  cachedBytes: number;
+  totalSize: number | null;
+  cachedPercent: number;
+  ranges: ByteRange[];
+  loading: boolean;
+  error: Error | null;
+}
+
+export interface UseVideoStreamResult extends VideoStreamState {
+  /** Ref callback — pass to your <video> element. */
+  videoRef: (el: HTMLVideoElement | null) => void;
+  startCaching: () => void;
+  stopCaching: () => void;
+  destroy: () => void;
+  /** The underlying VideoSession for advanced use. */
+  session: VideoSession | null;
+}
+
+const INITIAL_STATE: VideoStreamState = {
+  phase: "idle",
+  attached: false,
+  caching: false,
+  cachedBytes: 0,
+  totalSize: null,
+  cachedPercent: 0,
+  ranges: [],
+  loading: false,
+  error: null,
+};
+
+/**
+ * React hook for MSE-based stream-while-caching video playback.
+ *
+ * Pulls storage and fetcher from the nearest CacheProvider context.
+ * Only `mimeType` is required; everything else inherits from the cache
+ * and can be overridden per-item.
+ *
+ * ```tsx
+ * function Player({ url }) {
+ *   const stream = useVideoStream(url, {
+ *     mimeType: 'video/webm; codecs="vp9"',
+ *   });
+ *
+ *   return (
+ *     <>
+ *       <video ref={stream.videoRef} controls />
+ *       <div>{stream.phase} — {(stream.cachedPercent * 100).toFixed(0)}%</div>
+ *     </>
+ *   );
+ * }
+ * ```
+ */
+export function useVideoStream(
+  url: string | null | undefined,
+  options: VideoStreamOptions
+): UseVideoStreamResult {
+  const cache = useMediaCacheContext();
+  const [state, setState] = useState<VideoStreamState>(INITIAL_STATE);
+  const sessionRef = useRef<VideoSession | null>(null);
+  const videoElRef = useRef<HTMLVideoElement | null>(null);
+  const cleanupRef = useRef<(() => void) | null>(null);
+  const autoStart = options.autoStart !== false;
+
+  const videoRef = useCallback((el: HTMLVideoElement | null) => {
+    videoElRef.current = el;
+  }, []);
+
+  useEffect(() => {
+    if (!url) {
+      setState(INITIAL_STATE);
+      return;
+    }
+
+    const sessionConfig: VideoSessionConfig = {
+      storage: options.storage ?? cache._storage,
+      mimeType: options.mimeType,
+      fetcher: options.fetcher ?? cache._fetcher,
+      cacheKey: options.cacheKey,
+      chunkSize: options.chunkSize,
+      feedInterval: options.feedInterval,
+      cacheInterval: options.cacheInterval,
+      initialChunkSize: options.initialChunkSize,
+      pauseOnPause: options.pauseOnPause,
+    };
+
+    let vs: VideoSession;
+    try {
+      vs = createVideoSession(url, sessionConfig);
+    } catch (err) {
+      setState((prev) => ({
+        ...prev,
+        error: err instanceof Error ? err : new Error(String(err)),
+      }));
+      return;
+    }
+
+    sessionRef.current = vs;
+    const unsubs: (() => void)[] = [];
+
+    unsubs.push(
+      vs.on("cacheProgress", (e) => {
+        setState((prev) => ({
+          ...prev,
+          cachedBytes: e.cachedBytes,
+          totalSize: e.totalSize,
+          cachedPercent: e.percent,
+          ranges: e.ranges,
+          caching: vs.caching,
+        }));
+      })
+    );
+
+    unsubs.push(
+      vs.on("phaseChange", (e) => {
+        setState((prev) => ({
+          ...prev,
+          phase: e.to,
+          loading: e.to === "prefetching",
+        }));
+      })
+    );
+
+    unsubs.push(
+      vs.on("complete", (e) => {
+        setState((prev) => ({
+          ...prev,
+          phase: "complete",
+          cachedBytes: e.totalSize,
+          totalSize: e.totalSize,
+          cachedPercent: 1,
+          caching: false,
+          loading: false,
+        }));
+      })
+    );
+
+    unsubs.push(
+      vs.on("error", (e) => {
+        setState((prev) => ({ ...prev, error: e.error, loading: false }));
+      })
+    );
+
+    unsubs.push(
+      vs.on("prefetchReady", () => {
+        setState((prev) => ({ ...prev, loading: false }));
+      })
+    );
+
+    function onSeeked() {
+      if (!videoElRef.current) return;
+      vs.onSeek(videoElRef.current.currentTime * 1000);
+    }
+    function onPlay() { vs.onPlay(); }
+    function onPause() { vs.onPause(); }
+
+    async function attach() {
+      const video = videoElRef.current;
+      if (!video) return;
+
+      setState((prev) => ({ ...prev, loading: true }));
+      video.addEventListener("seeked", onSeeked);
+      video.addEventListener("play", onPlay);
+      video.addEventListener("pause", onPause);
+
+      try {
+        await vs.attachTo(video);
+        setState((prev) => ({ ...prev, attached: true }));
+        if (autoStart) {
+          vs.startCaching();
+          setState((prev) => ({ ...prev, caching: true }));
+        }
+      } catch (err) {
+        setState((prev) => ({
+          ...prev,
+          loading: false,
+          error: err instanceof Error ? err : new Error(String(err)),
+        }));
+      }
+    }
+
+    cleanupRef.current = () => {
+      const video = videoElRef.current;
+      if (video) {
+        video.removeEventListener("seeked", onSeeked);
+        video.removeEventListener("play", onPlay);
+        video.removeEventListener("pause", onPause);
+      }
+      unsubs.forEach((u) => u());
+      vs.destroy();
+      sessionRef.current = null;
+    };
+
+    const raf = requestAnimationFrame(() => attach());
+
+    return () => {
+      cancelAnimationFrame(raf);
+      cleanupRef.current?.();
+      cleanupRef.current = null;
+      setState(INITIAL_STATE);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url]);
+
+  const startCaching = useCallback(() => {
+    sessionRef.current?.startCaching();
+    setState((prev) => ({ ...prev, caching: true }));
+  }, []);
+
+  const stopCaching = useCallback(() => {
+    sessionRef.current?.stopCaching();
+    setState((prev) => ({ ...prev, caching: false }));
+  }, []);
+
+  const destroy = useCallback(() => {
+    cleanupRef.current?.();
+    cleanupRef.current = null;
+    setState(INITIAL_STATE);
+  }, []);
+
+  return {
+    ...state,
+    videoRef,
+    startCaching,
+    stopCaching,
+    destroy,
+    session: sessionRef.current,
+  };
+}
