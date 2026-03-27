@@ -1,5 +1,6 @@
 import type { CacheEntryMetadata, CacheStrategy, StorageAdapter } from "./types.js";
 import type { IndexStorageAdapter } from "./index-storage.js";
+import type { EvictionPolicy } from "./eviction-policy.js";
 import { StorageBackedIndexStorage } from "./index-storage.js";
 import { createNamespacedLogger } from "./log.js";
 
@@ -16,9 +17,14 @@ export class MetadataStore {
   private cache = new Map<string, CacheEntryMetadata>();
   private dirty = false;
   private indexStorage: IndexStorageAdapter;
+  private evictionPolicy: EvictionPolicy | null = null;
 
   constructor(storage: StorageAdapter, indexStorage?: IndexStorageAdapter) {
     this.indexStorage = indexStorage ?? new StorageBackedIndexStorage(storage);
+  }
+
+  setEvictionPolicy(policy: EvictionPolicy): void {
+    this.evictionPolicy = policy;
   }
 
   async load(): Promise<void> {
@@ -28,6 +34,9 @@ export class MetadataStore {
     try {
       const entries: CacheEntryMetadata[] = JSON.parse(json);
       for (const entry of entries) {
+        // Backward compat: entries persisted before eviction policies lack these fields
+        if (entry.score === undefined) entry.score = 0;
+        if (entry.accessCount === undefined) entry.accessCount = 0;
         this.cache.set(entry.key, entry);
       }
     } catch (err) {
@@ -87,7 +96,13 @@ export class MetadataStore {
   updateLastAccess(key: string): void {
     const entry = this.cache.get(key);
     if (entry) {
-      entry.lastAccessedAt = Date.now();
+      const now = Date.now();
+      if (this.evictionPolicy) {
+        this.evictionPolicy.onAccess(entry, now);
+      } else {
+        entry.lastAccessedAt = now;
+        entry.accessCount++;
+      }
       this.dirty = true;
     }
   }
@@ -119,7 +134,15 @@ export class MetadataStore {
   }
 
   getLruEntries(count: number): CacheEntryMetadata[] {
-    return this.getAll()
+    return this.getEvictionCandidates(count);
+  }
+
+  getEvictionCandidates(count: number): CacheEntryMetadata[] {
+    const all = this.getAll();
+    if (this.evictionPolicy) {
+      return this.evictionPolicy.getEvictionCandidates(all).slice(0, count);
+    }
+    return all
       .sort((a, b) => a.lastAccessedAt - b.lastAccessedAt)
       .slice(0, count);
   }
@@ -177,6 +200,8 @@ export class MetadataStore {
       complete: true,
       stale: false,
       signedUrlExpiresAt: options.signedUrlExpiresAt ?? null,
+      score: 1.0,
+      accessCount: 1,
     };
   }
 }

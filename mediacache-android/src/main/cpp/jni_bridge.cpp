@@ -43,7 +43,9 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
         jint debug, jobject httpExecutor,
         jint retryEnabled, jint retryMaxRetries,
         jint retryBackoff, jlong retryBackoffDelayMs,
-        jint retryOnReconnect, jlong connectivityPtr) {
+        jint retryOnReconnect, jlong connectivityPtr,
+        jint evictionPolicy, jlong decayHalfLifeMs,
+        jdouble sizeWeight, jdouble ageWeight) {
     JavaVM* jvm = nullptr;
     env->GetJavaVM(&jvm);
     mediacache::MediaCacheConfig config;
@@ -72,6 +74,15 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
         auto* obs = reinterpret_cast<mediacache::ConnectivityObserver*>(connectivityPtr);
         config.connectivity = std::shared_ptr<mediacache::ConnectivityObserver>(obs, [](mediacache::ConnectivityObserver*){});
     }
+    switch (evictionPolicy) {
+        case 0:  config.evictionPolicy = mediacache::EvictionPolicy::LRU; break;
+        case 1:  config.evictionPolicy = mediacache::EvictionPolicy::LFU; break;
+        case 2:  config.evictionPolicy = mediacache::EvictionPolicy::Decay; break;
+        default: config.evictionPolicy = mediacache::EvictionPolicy::Decay; break;
+    }
+    if (decayHalfLifeMs > 0) config.decayHalfLifeMs = decayHalfLifeMs;
+    config.sizeWeight = sizeWeight;
+    config.ageWeight = ageWeight;
     auto* cache = new mediacache::MediaCache(config);
     return reinterpret_cast<jlong>(cache);
 }

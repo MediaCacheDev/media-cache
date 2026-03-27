@@ -18,6 +18,7 @@ import { MetadataStore } from "./metadata-store.js";
 import { PluginRunner } from "./plugin-runner.js";
 import { DownloadQueue } from "./queue.js";
 import { EvictionManager } from "./eviction.js";
+import { createEvictionPolicy } from "./eviction-policy.js";
 import { resolveWithStrategy } from "./strategies.js";
 import { resolveCacheKey } from "./cache-key.js";
 import { createLogger } from "./logger.js";
@@ -31,13 +32,19 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
   const metadata = new MetadataStore(config.storage, config.indexStorage);
   const plugins = new PluginRunner(config.plugins ?? []);
   const queue = new DownloadQueue(config.concurrency?.maxConcurrent ?? 6);
+
+  const policyType = config.evictionPolicy ?? "decay";
+  const evictionPolicy = createEvictionPolicy(policyType, config.decayPolicy);
+  metadata.setEvictionPolicy(evictionPolicy);
+
   const eviction = new EvictionManager(
     config.storage,
     metadata,
     emitter,
     plugins,
     config.maxCacheSize ?? null,
-    config.cleanupInterval ?? null
+    config.cleanupInterval ?? null,
+    policyType
   );
 
   const fetcher = config.request ?? globalFetch();

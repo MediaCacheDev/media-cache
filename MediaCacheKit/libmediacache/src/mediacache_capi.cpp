@@ -101,6 +101,17 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
         auto* obs = static_cast<ConnectivityObserver*>(c->connectivity);
         cfg.connectivity = std::shared_ptr<ConnectivityObserver>(obs, [](ConnectivityObserver*){});
     }
+
+    switch (c->eviction_policy) {
+        case 0:  cfg.evictionPolicy = EvictionPolicy::LRU; break;
+        case 1:  cfg.evictionPolicy = EvictionPolicy::LFU; break;
+        case 2:  cfg.evictionPolicy = EvictionPolicy::Decay; break;
+        default: cfg.evictionPolicy = EvictionPolicy::Decay; break;
+    }
+    if (c->decay_half_life_ms > 0) cfg.decayHalfLifeMs = c->decay_half_life_ms;
+    cfg.sizeWeight = c->size_weight;
+    cfg.ageWeight = c->age_weight;
+
     return cfg;
 }
 

@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <thread>
 #include <chrono>
+#include <cmath>
 
 namespace fs = std::filesystem;
 using namespace mediacache;
@@ -29,17 +30,21 @@ protected:
     }
 
     void addEntry(const std::string& key, int64_t cachedBytes,
-                  int64_t lastAccessed, int64_t expiresAt = 0) {
+                  int64_t lastAccessed, int64_t expiresAt = 0,
+                  int64_t accessCount = 0, double score = 0.0,
+                  int64_t createdAt = 1000) {
         CacheEntry e;
         e.key = key;
         e.url = "https://example.com/" + key;
         e.totalSize = cachedBytes;
         e.cachedBytes = cachedBytes;
         e.cachedPercent = 100.0;
-        e.createdAt = 1000;
+        e.createdAt = createdAt;
         e.lastAccessedAt = lastAccessed;
         e.expiresAt = expiresAt;
         e.complete = true;
+        e.accessCount = accessCount;
+        e.score = score;
         index_->put(e);
 
         std::vector<uint8_t> data(static_cast<size_t>(cachedBytes), 0xAB);
@@ -204,4 +209,125 @@ TEST_F(EvictionManagerTest, EvictCombinedExpiredAndLRU) {
     EXPECT_GE(evicted, 1);
     EXPECT_FALSE(index_->has("expired"));
     EXPECT_LE(index_->getTotalCachedSize(), 5000);
+}
+
+// ─── LFU Policy Tests ───────────────────────────────────────
+
+TEST_F(EvictionManagerTest, LFUEvictsLeastAccessedFirst) {
+    int64_t now = nowMs();
+    // "rare" has 1 access, "popular" has 100 accesses
+    addEntry("rare",    5000, now, 0, /*accessCount=*/1);
+    addEntry("popular", 3000, now, 0, /*accessCount=*/100);
+    addEntry("medium",  2000, now, 0, /*accessCount=*/10);
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 4000;
+    cfg.policy = EvictionPolicy::LFU;
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    int evicted = mgr.evict();
+    EXPECT_GE(evicted, 1);
+    EXPECT_FALSE(index_->has("rare"));
+    EXPECT_LE(index_->getTotalCachedSize(), 4000);
+}
+
+// ─── Decay Policy Tests ─────────────────────────────────────
+
+TEST_F(EvictionManagerTest, DecayEvictsLowestScoreFirst) {
+    int64_t now = nowMs();
+    // "low" has a low score, "high" has a high score — both recently accessed
+    addEntry("low",  5000, now, 0, /*accessCount=*/1, /*score=*/0.5);
+    addEntry("high", 3000, now, 0, /*accessCount=*/10, /*score=*/50.0);
+    addEntry("mid",  2000, now, 0, /*accessCount=*/5, /*score=*/5.0);
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 4000;
+    cfg.policy = EvictionPolicy::Decay;
+    cfg.decayHalfLifeMs = 604800000;
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    int evicted = mgr.evict();
+    EXPECT_GE(evicted, 1);
+    EXPECT_FALSE(index_->has("low"));
+    EXPECT_LE(index_->getTotalCachedSize(), 4000);
+}
+
+TEST_F(EvictionManagerTest, DecayPenalizesOldLastAccess) {
+    int64_t now = nowMs();
+    // Both entries have the same score, but "stale" was accessed long ago
+    addEntry("stale",  5000, now - 604800000, 0, /*accessCount=*/10, /*score=*/5.0);
+    addEntry("fresh",  3000, now,             0, /*accessCount=*/10, /*score=*/5.0);
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 4000;
+    cfg.policy = EvictionPolicy::Decay;
+    cfg.decayHalfLifeMs = 604800000;
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    int evicted = mgr.evict();
+    EXPECT_GE(evicted, 1);
+    EXPECT_FALSE(index_->has("stale"));
+    EXPECT_TRUE(index_->has("fresh"));
+}
+
+TEST_F(EvictionManagerTest, DecayDefaultIsUsedWhenPolicyNotSet) {
+    int64_t now = nowMs();
+    addEntry("a", 5000, now, 0, 1, 0.5);
+    addEntry("b", 3000, now, 0, 10, 50.0);
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 4000;
+    // policy defaults to Decay
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    mgr.evict();
+    EXPECT_FALSE(index_->has("a"));
+    EXPECT_TRUE(index_->has("b"));
+}
+
+TEST_F(EvictionManagerTest, TouchWithDecayUpdatesScoreAndAccessCount) {
+    int64_t now = nowMs();
+    addEntry("item", 1000, now - 1000, 0, 0, 0.0);
+
+    double lambda = std::log(2.0) / 604800000.0;
+    index_->touchWithDecay("item", lambda);
+
+    auto entry = index_->get("item");
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_GT(entry->score, 0.0);
+    EXPECT_EQ(entry->accessCount, 1);
+    EXPECT_GE(entry->lastAccessedAt, now);
+}
+
+TEST_F(EvictionManagerTest, LRUPolicyStillWorks) {
+    addEntry("oldest",  5000, 100);
+    addEntry("middle",  3000, 200);
+    addEntry("newest",  2000, 300);
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 4000;
+    cfg.policy = EvictionPolicy::LRU;
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    int evicted = mgr.evict();
+    EXPECT_GE(evicted, 1);
+    EXPECT_FALSE(index_->has("oldest"));
+    EXPECT_LE(index_->getTotalCachedSize(), 4000);
+}
+
+TEST_F(EvictionManagerTest, ExpiredAlwaysRemovedRegardlessOfPolicy) {
+    int64_t now = nowMs();
+    // Use LFU policy, but expired entries should still be removed
+    addEntry("expired1", 1000, 100, now - 5000, /*accessCount=*/999, /*score=*/999.0);
+    addEntry("valid",    3000, 300, now + 60000);
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 100 * 1024 * 1024;
+    cfg.policy = EvictionPolicy::LFU;
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    int evicted = mgr.evict();
+    EXPECT_EQ(evicted, 1);
+    EXPECT_FALSE(index_->has("expired1"));
+    EXPECT_TRUE(index_->has("valid"));
 }

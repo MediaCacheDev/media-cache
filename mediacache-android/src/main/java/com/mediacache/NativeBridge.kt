@@ -15,7 +15,9 @@ object NativeBridge {
         debug: Int, httpExecutor: Any,
         retryEnabled: Int, retryMaxRetries: Int,
         retryBackoff: Int, retryBackoffDelayMs: Long,
-        retryOnReconnect: Int, connectivityPtr: Long
+        retryOnReconnect: Int, connectivityPtr: Long,
+        evictionPolicy: Int, decayHalfLifeMs: Long,
+        sizeWeight: Double, ageWeight: Double
     ): Long
     external fun destroyCache(ptr: Long)
 

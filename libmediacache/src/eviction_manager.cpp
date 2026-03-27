@@ -1,6 +1,7 @@
 #include <mediacache/eviction_manager.h>
 #include <mediacache/range_store.h>
 #include <chrono>
+#include <cmath>
 
 namespace mediacache {
 
@@ -15,7 +16,7 @@ int EvictionManager::evict() {
     int total = evictExpired();
 
     if (index_.getTotalCachedSize() > config_.maxCacheSize) {
-        total += evictLRU(config_.maxCacheSize);
+        total += evictByPolicy(config_.maxCacheSize);
     }
 
     return total;
@@ -47,6 +48,39 @@ int EvictionManager::evictLRU(int64_t targetSize) {
         }
     }
     return count;
+}
+
+int EvictionManager::evictByPolicy(int64_t targetSize) {
+    int count = 0;
+    while (index_.getTotalCachedSize() > targetSize) {
+        std::vector<std::string> keys;
+        switch (config_.policy) {
+            case EvictionPolicy::LRU:
+                keys = index_.getLRUKeys(10);
+                break;
+            case EvictionPolicy::LFU:
+                keys = index_.getLFUKeys(10);
+                break;
+            case EvictionPolicy::Decay:
+                keys = index_.getDecayKeys(10, lambda(),
+                                           config_.sizeWeight, config_.ageWeight);
+                break;
+        }
+        if (keys.empty()) break;
+
+        for (const auto& key : keys) {
+            store_.deleteAll(key);
+            index_.remove(key);
+            count++;
+            if (index_.getTotalCachedSize() <= targetSize) break;
+        }
+    }
+    return count;
+}
+
+double EvictionManager::lambda() const {
+    if (config_.decayHalfLifeMs <= 0) return 0.0;
+    return std::log(2.0) / static_cast<double>(config_.decayHalfLifeMs);
 }
 
 bool EvictionManager::checkAndEvict(const std::string& key) {

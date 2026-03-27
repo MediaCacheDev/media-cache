@@ -21,6 +21,11 @@ typedef struct {
     int retry_on_reconnect; /* boolean */
 } mc_retry_config_t;
 
+/* Eviction policy constants */
+#define MC_EVICTION_LRU    0
+#define MC_EVICTION_LFU    1
+#define MC_EVICTION_DECAY  2
+
 /* Cache config — zero-initialize for defaults (500MB, CacheFirst, no TTL). */
 typedef struct {
     const char* base_path;
@@ -33,6 +38,10 @@ typedef struct {
     void* http;                   /* shared_ptr<PlatformHttp>* or NULL */
     mc_retry_config_t retry;
     void* connectivity;           /* ConnectivityObserver* or NULL */
+    int eviction_policy;          /* MC_EVICTION_* (0=LRU, 1=LFU, 2=Decay); default Decay */
+    int64_t decay_half_life_ms;   /* 0 = use default (604800000 = 7 days) */
+    double size_weight;           /* decay policy size weight (default 0.0) */
+    double age_weight;            /* decay policy age weight (default 0.0) */
 } mc_config_t;
 
 /* Lifecycle */

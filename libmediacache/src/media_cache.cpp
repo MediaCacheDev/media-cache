@@ -18,9 +18,17 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         *store_, *teeBuffer_, config.http, config.maxConcurrentDownloads,
         config.retryPolicy, config.connectivity.get());
 
-    eviction_ = std::make_unique<EvictionManager>(
-        *index_, *store_,
-        EvictionConfig{config.maxCacheSize, config.cleanupIntervalMs, true});
+    {
+        EvictionConfig ecfg;
+        ecfg.maxCacheSize = config.maxCacheSize;
+        ecfg.cleanupIntervalMs = config.cleanupIntervalMs;
+        ecfg.lazyTTLCheck = true;
+        ecfg.policy = config.evictionPolicy;
+        ecfg.decayHalfLifeMs = config.decayHalfLifeMs;
+        ecfg.sizeWeight = config.sizeWeight;
+        ecfg.ageWeight = config.ageWeight;
+        eviction_ = std::make_unique<EvictionManager>(*index_, *store_, ecfg);
+    }
 
     invalidation_ = std::make_unique<InvalidationEngine>(
         *index_, *store_, *events_);

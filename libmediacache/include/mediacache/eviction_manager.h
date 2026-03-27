@@ -1,6 +1,7 @@
 #pragma once
 #include "cache_index.h"
 #include <cstdint>
+#include <cmath>
 #include <thread>
 #include <atomic>
 #include <mutex>
@@ -10,10 +11,17 @@ namespace mediacache {
 
 class RangeStore;  // forward declaration
 
+enum class EvictionPolicy { LRU, LFU, Decay };
+
 struct EvictionConfig {
     int64_t maxCacheSize = 500 * 1024 * 1024;  // 500MB default
     int64_t cleanupIntervalMs = 3600000;         // 1 hour
     bool lazyTTLCheck = true;
+
+    EvictionPolicy policy = EvictionPolicy::Decay;
+    int64_t decayHalfLifeMs = 604800000;  // 7 days
+    double sizeWeight = 0.0;              // neutral
+    double ageWeight = 0.0;               // neutral
 };
 
 class EvictionManager {
@@ -42,6 +50,8 @@ private:
 
     int evictExpired();
     int evictLRU(int64_t targetSize);
+    int evictByPolicy(int64_t targetSize);
+    double lambda() const;
 };
 
 }  // namespace mediacache

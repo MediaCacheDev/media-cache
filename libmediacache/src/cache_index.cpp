@@ -3,6 +3,7 @@
 #include <fstream>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 
 namespace mediacache {
@@ -20,7 +21,9 @@ nlohmann::json entryToJson(const CacheEntry& e) {
         {"lastAccessedAt", e.lastAccessedAt},
         {"expiresAt",      e.expiresAt},
         {"tags",           e.tags},
-        {"complete",       e.complete}
+        {"complete",       e.complete},
+        {"score",          e.score},
+        {"accessCount",    e.accessCount}
     };
 }
 
@@ -36,6 +39,9 @@ CacheEntry jsonToEntry(const nlohmann::json& j) {
     e.expiresAt      = j.at("expiresAt").get<int64_t>();
     e.tags           = j.at("tags").get<std::vector<std::string>>();
     e.complete       = j.at("complete").get<bool>();
+    // Backward compatible: older indexes lack score/accessCount
+    if (j.contains("score")) e.score = j["score"].get<double>();
+    if (j.contains("accessCount")) e.accessCount = j["accessCount"].get<int64_t>();
     return e;
 }
 
@@ -78,6 +84,21 @@ void CacheIndex::touch(const std::string& key) {
     auto it = entries_.find(key);
     if (it != entries_.end()) {
         it->second.lastAccessedAt = nowMs();
+        it->second.accessCount++;
+    }
+}
+
+void CacheIndex::touchWithDecay(const std::string& key, double lambda) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = entries_.find(key);
+    if (it != entries_.end()) {
+        auto& e = it->second;
+        int64_t now = nowMs();
+        double timeDelta = static_cast<double>(now - e.lastAccessedAt);
+        double decayFactor = std::exp(-lambda * timeDelta);
+        e.score = e.score * decayFactor + 1.0;
+        e.accessCount++;
+        e.lastAccessedAt = now;
     }
 }
 
@@ -129,6 +150,63 @@ std::vector<std::string> CacheIndex::getLRUKeys(int count) const {
     int n = std::min(count, static_cast<int>(sorted.size()));
     for (int i = 0; i < n; ++i) {
         result.push_back(sorted[i]->key);
+    }
+    return result;
+}
+
+std::vector<std::string> CacheIndex::getLFUKeys(int count) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<const CacheEntry*> sorted;
+    sorted.reserve(entries_.size());
+    for (const auto& [k, v] : entries_) {
+        sorted.push_back(&v);
+    }
+    std::sort(sorted.begin(), sorted.end(),
+              [](const CacheEntry* a, const CacheEntry* b) {
+                  return a->accessCount < b->accessCount;
+              });
+
+    std::vector<std::string> result;
+    int n = std::min(count, static_cast<int>(sorted.size()));
+    for (int i = 0; i < n; ++i) {
+        result.push_back(sorted[i]->key);
+    }
+    return result;
+}
+
+std::vector<std::string> CacheIndex::getDecayKeys(int count, double lambda,
+                                                   double sizeWeight, double ageWeight) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+
+    struct Scored { std::string key; double score; };
+    std::vector<Scored> scored;
+    scored.reserve(entries_.size());
+
+    for (const auto& [k, v] : entries_) {
+        double timeDelta = static_cast<double>(now - v.lastAccessedAt);
+        double currentScore = v.score * std::exp(-lambda * timeDelta);
+
+        if (sizeWeight != 0.0) {
+            double sizeMB = static_cast<double>(v.cachedBytes) / (1024.0 * 1024.0);
+            currentScore *= std::exp(sizeWeight * sizeMB);
+        }
+        if (ageWeight != 0.0) {
+            double ageDays = static_cast<double>(now - v.createdAt) / 86400000.0;
+            currentScore *= std::exp(ageWeight * ageDays);
+        }
+
+        scored.push_back({k, currentScore});
+    }
+
+    std::sort(scored.begin(), scored.end(),
+              [](const Scored& a, const Scored& b) { return a.score < b.score; });
+
+    std::vector<std::string> result;
+    int n = std::min(count, static_cast<int>(scored.size()));
+    for (int i = 0; i < n; ++i) {
+        result.push_back(scored[i].key);
     }
     return result;
 }

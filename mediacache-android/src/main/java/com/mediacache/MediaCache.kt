@@ -29,6 +29,10 @@ enum class RetryBackoff(val value: Int) {
     FIXED(0), EXPONENTIAL(1), LINEAR(2)
 }
 
+enum class EvictionPolicyType(val value: Int) {
+    LRU(0), LFU(1), DECAY(2)
+}
+
 enum class VideoPrefetchStrategy {
     /** Download the entire file from byte 0 while playing — caches for offline. */
     FULL,
@@ -49,6 +53,10 @@ data class CacheConfig(
     val retryBackoff: RetryBackoff = RetryBackoff.EXPONENTIAL,
     val retryBackoffDelayMs: Long = 1000,
     val retryOnReconnect: Boolean = true,
+    val evictionPolicy: EvictionPolicyType = EvictionPolicyType.DECAY,
+    val decayHalfLifeMs: Long = 604_800_000,
+    val sizeWeight: Double = 0.0,
+    val ageWeight: Double = 0.0,
 )
 
 data class CacheResult(
@@ -401,7 +409,11 @@ class MediaCache private constructor(nativePtr: Long) {
                 config.retryMaxRetries, config.retryBackoff.value,
                 config.retryBackoffDelayMs,
                 if (config.retryOnReconnect) 1 else 0,
-                connPtr
+                connPtr,
+                config.evictionPolicy.value,
+                config.decayHalfLifeMs,
+                config.sizeWeight,
+                config.ageWeight
             )
         }
     }

@@ -1,4 +1,4 @@
-import type { StorageAdapter } from "./types.js";
+import type { StorageAdapter, EvictionPolicyType } from "./types.js";
 import type { MetadataStore } from "./metadata-store.js";
 import type { CacheEventEmitter } from "./event-emitter.js";
 import type { PluginRunner } from "./plugin-runner.js";
@@ -7,11 +7,12 @@ import { createNamespacedLogger } from "./log.js";
 const log = createNamespacedLogger("eviction");
 
 /**
- * Eviction manager — handles LRU eviction, TTL expiry, and size-based cleanup.
+ * Eviction manager — handles policy-based eviction, TTL expiry, and size-based cleanup.
  * The Great Forgetting is not chaos; it is governed by policy.
  */
 export class EvictionManager {
   private cleanupTimer: ReturnType<typeof setInterval> | null = null;
+  private policyType: EvictionPolicyType;
 
   constructor(
     private storage: StorageAdapter,
@@ -19,8 +20,11 @@ export class EvictionManager {
     private emitter: CacheEventEmitter,
     private plugins: PluginRunner,
     private maxCacheSize: number | null,
-    private cleanupInterval: number | null
-  ) {}
+    private cleanupInterval: number | null,
+    policyType: EvictionPolicyType = "decay"
+  ) {
+    this.policyType = policyType;
+  }
 
   start(): void {
     if (this.cleanupInterval && this.cleanupInterval > 0) {
@@ -59,7 +63,7 @@ export class EvictionManager {
   }
 
   /**
-   * Enforce the maximum cache size by evicting LRU entries.
+   * Enforce the maximum cache size by evicting entries per the configured policy.
    */
   async enforceSizeLimit(): Promise<void> {
     if (this.maxCacheSize === null) return;
@@ -67,10 +71,10 @@ export class EvictionManager {
     let totalSize = await this.storage.getTotalSize();
 
     while (totalSize > this.maxCacheSize) {
-      const lruEntries = this.metadata.getLruEntries(1);
-      if (lruEntries.length === 0) break;
+      const candidates = this.metadata.getEvictionCandidates(1);
+      if (candidates.length === 0) break;
 
-      const entry = lruEntries[0];
+      const entry = candidates[0];
       const entrySize = entry.size;
 
       const allowed = await this.plugins.runCacheWillEvict(
@@ -80,7 +84,7 @@ export class EvictionManager {
       );
       if (!allowed) break;
 
-      await this.evict(entry.key, "lru");
+      await this.evict(entry.key, this.policyType);
       totalSize -= entrySize;
     }
   }
@@ -90,7 +94,7 @@ export class EvictionManager {
    */
   async evict(
     key: string,
-    reason: "lru" | "ttl" | "size" | "manual"
+    reason: "lru" | "lfu" | "decay" | "ttl" | "size" | "manual"
   ): Promise<void> {
     const entry = this.metadata.get(key);
     const freedBytes = entry?.size ?? 0;

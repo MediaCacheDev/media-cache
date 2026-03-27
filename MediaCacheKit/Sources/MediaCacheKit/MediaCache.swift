@@ -24,6 +24,12 @@ public enum RetryBackoff: Int32, Sendable {
     case linear = 2
 }
 
+public enum EvictionPolicyType: Int32, Sendable {
+    case lru = 0
+    case lfu = 1
+    case decay = 2
+}
+
 public enum EventType: Int32, Sendable {
     case mediaRequested = 0
     case downloadStarted = 1
@@ -56,6 +62,10 @@ public struct CacheConfig: Sendable {
     public let retryBackoff: RetryBackoff
     public let retryBackoffDelayMs: Int64
     public let retryOnReconnect: Bool
+    public let evictionPolicy: EvictionPolicyType
+    public let decayHalfLifeMs: Int64
+    public let sizeWeight: Double
+    public let ageWeight: Double
 
     public init(
         basePath: String? = nil,
@@ -69,7 +79,11 @@ public struct CacheConfig: Sendable {
         retryMaxRetries: Int = 3,
         retryBackoff: RetryBackoff = .exponential,
         retryBackoffDelayMs: Int64 = 1000,
-        retryOnReconnect: Bool = true
+        retryOnReconnect: Bool = true,
+        evictionPolicy: EvictionPolicyType = .decay,
+        decayHalfLifeMs: Int64 = 604_800_000,
+        sizeWeight: Double = 0.0,
+        ageWeight: Double = 0.0
     ) {
         if let basePath {
             self.basePath = basePath
@@ -88,6 +102,10 @@ public struct CacheConfig: Sendable {
         self.retryBackoff = retryBackoff
         self.retryBackoffDelayMs = retryBackoffDelayMs
         self.retryOnReconnect = retryOnReconnect
+        self.evictionPolicy = evictionPolicy
+        self.decayHalfLifeMs = decayHalfLifeMs
+        self.sizeWeight = sizeWeight
+        self.ageWeight = ageWeight
     }
 }
 
@@ -237,6 +255,10 @@ public final class MediaCache: @unchecked Sendable {
             c.retry.backoff_delay_ms = config.retryBackoffDelayMs
             c.retry.retry_on_reconnect = config.retryOnReconnect ? 1 : 0
             c.connectivity = observer
+            c.eviction_policy = config.evictionPolicy.rawValue
+            c.decay_half_life_ms = config.decayHalfLifeMs
+            c.size_weight = config.sizeWeight
+            c.age_weight = config.ageWeight
             return mc_create_with_urlsession(&c)
         }
         connectivityObserver = observer

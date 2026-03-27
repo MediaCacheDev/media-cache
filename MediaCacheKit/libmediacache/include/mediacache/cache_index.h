@@ -21,6 +21,8 @@ struct CacheEntry {
     bool complete = false;
     std::string integrity;        // expected content hash (e.g. "sha256-abc...")
     int64_t signedUrlExpiresAt = 0; // epoch ms, 0 = not a signed URL
+    double score = 0.0;           // decay score — updated on every access
+    int64_t accessCount = 0;      // total cache hits
 };
 
 class CacheIndex {
@@ -32,11 +34,15 @@ public:
     void remove(const std::string& key);
     bool has(const std::string& key) const;
     void touch(const std::string& key);  // update lastAccessedAt to now
+    void touchWithDecay(const std::string& key, double lambda);  // update score + accessCount
 
     std::vector<CacheEntry> getAll() const;
     std::vector<CacheEntry> getByTag(const std::string& tag) const;
     std::vector<std::string> getExpired(int64_t now) const;
     std::vector<std::string> getLRUKeys(int count) const;  // sorted by lastAccessedAt ascending
+    std::vector<std::string> getLFUKeys(int count) const;  // sorted by accessCount ascending
+    std::vector<std::string> getDecayKeys(int count, double lambda,
+                                          double sizeWeight, double ageWeight) const;
 
     int64_t getTotalCachedSize() const;
     int getEntryCount() const;

@@ -1,5 +1,12 @@
 export { createMediaCache } from "./media-cache.js";
 export {
+  createEvictionPolicy,
+  LRUEvictionPolicy,
+  LFUEvictionPolicy,
+  DecayEvictionPolicy,
+} from "./eviction-policy.js";
+export type { EvictionPolicy } from "./eviction-policy.js";
+export {
   MediaCacheError,
   NetworkError,
   HttpError,
@@ -110,4 +117,6 @@ export type {
   SignedUrlResult,
   SyncConfig,
   SyncResult,
+  EvictionPolicyType,
+  DecayPolicyConfig,
 } from "./types.js";

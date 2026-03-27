@@ -77,6 +77,23 @@ export interface CacheEntryMetadata {
   stale: boolean;
   /** Epoch timestamp (ms) when the signed URL expires. Null when unknown. */
   signedUrlExpiresAt: number | null;
+  /** Decay score — updated on every access, decays over time. */
+  score: number;
+  /** Total number of cache hits for this entry. */
+  accessCount: number;
+}
+
+/** Eviction policy — controls which items are removed first when the cache is full. */
+export type EvictionPolicyType = "lru" | "lfu" | "decay";
+
+/** Configuration specific to the decay eviction policy. */
+export interface DecayPolicyConfig {
+  /** Time in ms for score to halve if not accessed. Default: 604800000 (7 days). */
+  decayHalfLifeMs?: number;
+  /** Signed weight adjusting eviction priority by file size. Default: 0 (neutral). */
+  sizeWeight?: number;
+  /** Signed weight adjusting eviction priority by time-in-cache. Default: 0 (neutral). */
+  ageWeight?: number;
 }
 
 /**
@@ -137,6 +154,10 @@ export interface MediaCacheConfig {
   cacheKeyStrategy?: CacheKeyStrategy;
   /** Cache synchronisation options. */
   sync?: SyncConfig;
+  /** Eviction policy: 'lru', 'lfu', or 'decay'. Default: 'decay'. */
+  evictionPolicy?: EvictionPolicyType;
+  /** Decay policy tuning (only used when evictionPolicy is 'decay'). */
+  decayPolicy?: DecayPolicyConfig;
 }
 
 /** Concurrency configuration. */
@@ -311,7 +332,7 @@ export interface CacheMissEvent extends CacheEvent {
 /** Cache eviction event. */
 export interface CacheEvictedEvent extends CacheEvent {
   type: "cacheEvicted";
-  reason: "lru" | "ttl" | "size" | "manual";
+  reason: "lru" | "lfu" | "decay" | "ttl" | "size" | "manual";
   freedBytes: number;
 }
 

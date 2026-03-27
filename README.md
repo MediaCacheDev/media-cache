@@ -60,7 +60,7 @@ One cache engine, every platform. A shared C++ core (`libmediacache`) with nativ
 │                                                                               │
 │  ┌───────────┐ ┌──────────────┐ ┌──────────┐ ┌──────────────┐                │
 │  │ RangeStore│ │DownloadMgr   │ │ Strategy │ │  Eviction    │                │
-│  │ (mmap I/O)│ │(priority q)  │ │  Engine  │ │  (LRU/TTL)  │                │
+│  │ (mmap I/O)│ │(priority q)  │ │  Engine  │ │(LRU/LFU/Decay)│              │
 │  └───────────┘ └──────────────┘ └──────────┘ └──────────────┘                │
 │  ┌───────────┐ ┌──────────────┐ ┌──────────┐ ┌──────────────┐                │
 │  │ Blocking  │ │ CacheIndex   │ │  Event   │ │  Metrics     │                │
@@ -526,7 +526,7 @@ The core is a standalone C++17 library with no platform dependencies. It provide
 - **StreamingSession** — Manages a single asset's download state, tracks total size, supports range requests and MP4 layout probing.
 - **StrategyEngine** — Implements cache-first, network-first, stale-while-revalidate, cache-only, and network-only strategies.
 - **CacheIndex** — Persistent metadata index tracking keys, URLs, sizes, timestamps, and tags.
-- **EvictionManager** — LRU eviction with configurable size limits and TTL expiry.
+- **EvictionManager** — Configurable eviction policies (LRU, LFU, Decay) with size limits and TTL expiry. Decay is the default.
 - **EventEmitter** — Type-safe event system for download progress, cache hits/misses, eviction, errors.
 - **MetricsCollector** — Hit rates, bandwidth saved, latency, error counts.
 - **MP4 Parser** — Lightweight parser for moov/mdat layout detection and keyframe indexing.
@@ -730,9 +730,155 @@ On iOS, AVPlayer manages its own buffer window natively. The cache responds to A
 
 ## Eviction & Expiry
 
-- **Size-based LRU** — When the cache exceeds `maxCacheSize`, the least-recently-accessed entries are evicted.
-- **TTL expiry** — Entries can be given a time-to-live; expired entries are evicted on next access.
-- **Manual invalidation** — Invalidate by key, by tag, or clear the entire cache.
+MediaCache supports three configurable eviction policies. The policy controls which cached items are removed first when the cache exceeds `maxCacheSize`. All policies share the same two-phase eviction cycle:
+
+1. **Phase 1** -- Remove TTL-expired entries (always, regardless of policy).
+2. **Phase 2** -- If still over `maxCacheSize`, evict by policy sort order until under budget.
+
+### Eviction Policies
+
+| Policy | Eviction order | Best for |
+|--------|---------------|----------|
+| **`lru`** | Least recently accessed first | Simple, predictable, zero overhead |
+| **`lfu`** | Least frequently accessed first | Workloads with permanently popular items |
+| **`decay`** (default) | Lowest decay score first | General-purpose, adapts to changing usage patterns |
+
+**`decay`** balances how recently *and* how often an item was used. Items that haven't been accessed in a while gradually lose priority, even if they were popular before. `lru` and `lfu` are simpler alternatives when predictability is preferred over adaptiveness.
+
+### Configuration
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `evictionPolicy` | `'lru' \| 'lfu' \| 'decay'` | `'decay'` | Which eviction strategy to use |
+| `decayHalfLifeMs` | `number` (ms) | `604800000` (7 days) | Time for an unused item's score to halve (decay only) |
+| `sizeWeight` | `number` | `0.0` (neutral) | Signed weight adjusting priority by file size (decay only) |
+| `ageWeight` | `number` | `0.0` (neutral) | Signed weight adjusting priority by time-in-cache (decay only) |
+
+### Examples
+
+**TypeScript (JS / Web)**
+
+```ts
+import { createMediaCache } from "media-cache"
+
+// Decay policy (default) with custom tuning
+const cache = createMediaCache({
+  storage,
+  maxCacheSize: 500 * 1024 * 1024,
+  evictionPolicy: "decay",
+  decayPolicy: {
+    decayHalfLifeMs: 86_400_000,   // 1 day — aggressive, unused items fade fast
+    sizeWeight: -0.01,             // penalize large files (evict sooner)
+    ageWeight: 0.0,                // neutral — age has no effect
+  },
+})
+
+// Simple LRU — no decay config needed
+const lruCache = createMediaCache({
+  storage,
+  maxCacheSize: 200 * 1024 * 1024,
+  evictionPolicy: "lru",
+})
+
+// LFU — keep the most frequently accessed items
+const lfuCache = createMediaCache({
+  storage,
+  maxCacheSize: 200 * 1024 * 1024,
+  evictionPolicy: "lfu",
+})
+```
+
+**Swift (iOS)**
+
+```swift
+// Decay with custom half-life and size penalty
+let cache = MediaCache(config: CacheConfig(
+    maxSizeBytes: 500_000_000,
+    evictionPolicy: .decay,
+    decayHalfLifeMs: 86_400_000,    // 1 day
+    sizeWeight: -0.01,              // penalize large files
+    ageWeight: -0.005               // penalize old items
+))
+
+// Simple LRU
+let lruCache = MediaCache(config: CacheConfig(
+    evictionPolicy: .lru
+))
+```
+
+**Kotlin (Android)**
+
+```kotlin
+// Decay with custom tuning
+val cache = MediaCache(CacheConfig(
+    basePath = context.cacheDir.resolve("mediacache").absolutePath,
+    evictionPolicy = EvictionPolicyType.DECAY,
+    decayHalfLifeMs = 86_400_000L,   // 1 day
+    sizeWeight = -0.01,              // penalize large files
+    ageWeight = 0.0                  // neutral
+))
+
+// Simple LFU
+val lfuCache = MediaCache(CacheConfig(
+    basePath = path,
+    evictionPolicy = EvictionPolicyType.LFU
+))
+```
+
+**C API**
+
+```c
+mc_config_t config = {0};
+config.base_path = "/tmp/mediacache";
+config.max_size_bytes = 500 * 1024 * 1024;
+config.eviction_policy = MC_EVICTION_DECAY;    // 0=LRU, 1=LFU, 2=Decay
+config.decay_half_life_ms = 86400000;          // 1 day
+config.size_weight = -0.01;
+config.age_weight = 0.0;
+
+mc_cache_t cache = mc_create(&config);
+```
+
+### Tuning the Decay Policy
+
+The decay policy has three knobs. All are neutral by default -- only adjust what you need.
+
+**`decayHalfLifeMs`** -- How long until an unused item's priority drops to half. Controls the balance between recency and frequency:
+
+| Half-life | Effect |
+|-----------|--------|
+| 1 day (`86400000`) | Aggressive -- unused items fade fast, heavily favors recency |
+| 7 days (`604800000`, default) | Balanced -- items accessed weekly maintain priority |
+| 30 days (`2592000000`) | Conservative -- favors frequency, long-lived cache |
+
+**`sizeWeight`** -- Controls whether file size influences eviction priority. Positive values protect large files; negative values penalize them:
+
+| Value | Effect on a 100 MB file | Use case |
+|-------|------------------------|----------|
+| `0.0` (default) | No effect | Most apps |
+| `-0.01` | Score multiplied by 0.37 (penalized) | Storage-constrained devices, prefer many small assets |
+| `+0.01` | Score multiplied by 2.72 (protected) | Expensive-to-refetch assets (video, large downloads) |
+
+**`ageWeight`** -- Controls whether time-in-cache influences eviction priority. Measured from when the item first entered the cache, independent of access patterns:
+
+| Value | Effect on a 90-day-old item | Use case |
+|-------|----------------------------|----------|
+| `0.0` (default) | No effect | Most apps |
+| `-0.01` | Score multiplied by 0.41 (penalized) | News feeds, social media -- force cache freshness |
+| `+0.01` | Score multiplied by 2.46 (protected) | Expensive-to-regenerate content -- reward long-term residents |
+
+### Tuning Guidelines
+
+| Goal | Setting |
+|------|---------|
+| Keep frequently used items longer | Use `decay` (default) or `lfu` |
+| Simple, predictable eviction | Use `lru` |
+| Faster decay for ephemeral content | Lower `decayHalfLifeMs` (e.g. 1 day) |
+| Slower decay for long-lived content | Raise `decayHalfLifeMs` (e.g. 30 days) |
+| Evict large files sooner | Set `sizeWeight` to a small negative (e.g. `-0.01`) |
+| Protect large files from eviction | Set `sizeWeight` to a small positive (e.g. `+0.01`) |
+| Force cache freshness over time | Set `ageWeight` to a small negative (e.g. `-0.01`) |
+| Reward long-term cached items | Set `ageWeight` to a small positive (e.g. `+0.01`) |
 
 ---
 
@@ -771,7 +917,7 @@ Every cache operation fires a typed event. Subscribe with `on(type, callback)` o
 | 6 | `cacheHit` | A request is served from cache. | `sizeBytes`, `latencyMs` |
 | 7 | `cacheMiss` | A request is not found in cache (triggers download). | — |
 | 8 | `cacheStored` | A new entry is written to the cache index. | `sizeBytes` |
-| 9 | `cacheEvicted` | An entry is evicted (LRU, TTL, or size pressure). | `reason`, `freedBytes` |
+| 9 | `cacheEvicted` | An entry is evicted (LRU, LFU, Decay, or TTL). | `reason`, `freedBytes` |
 | 10 | `cacheExpired` | An entry's TTL has expired. | — |
 | 11 | `cacheInvalidated` | An entry is explicitly invalidated (by key, pattern, or tag). | `mode`, `pattern?`, `tags?` |
 | 12 | `cacheCleared` | The entire cache is cleared. | — |
@@ -1233,6 +1379,7 @@ pnpm build
 | `maxConcurrentDownloads` | Yes (`concurrency.maxConcurrent`) | Yes | Yes | Yes | Yes | Yes | Yes |
 | `cleanupIntervalMs` | Yes (`cleanupInterval`) | Yes | Yes | Yes | Yes | Yes | Yes |
 | `debug` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `evictionPolicy` | Yes (LRU/LFU/Decay) | Yes | Yes | Yes | Yes | Yes | Yes |
 | **Video Streaming** | | | | | | | |
 | Strategy: `progressive` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Strategy: `full` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
