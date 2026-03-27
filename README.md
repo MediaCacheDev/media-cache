@@ -196,7 +196,7 @@ const session = createVideoSession(cache, videoUrl)
 session.attachTo(videoElement)
 ```
 
-Framework bindings available for React, Vue, Svelte, Preact, and Angular via sub-path imports.
+Framework bindings available for React, Solid, Vue, Svelte, Preact, and Angular via sub-path imports.
 
 ---
 
@@ -761,6 +761,7 @@ The JS event system integrates with popular state management libraries via `Cach
 | **Vue / Pinia** | `media-cache/vue` | `createPiniaCacheStore()` with computed getters |
 | **Svelte** | `media-cache/svelte` | `createCachedMediaStore()` readable store, `cachedSrc` action |
 | **Angular** | `media-cache/angular` | `MediaCacheService` with `CacheObservable<T>`, injection token |
+| **Solid** | `media-cache/solid` | `createCachedMedia()`, `createCachedVideo()`, `createCacheState()` reactive primitives, `CachedImage`, `CachedVideo`, `CacheBufferBar` components |
 | **Preact** | `media-cache/preact` | Preact-compatible hooks |
 
 On native platforms, the C++ `EventEmitter` fires the same events. Native SDKs expose `on(eventType, callback)` which bridges to Swift closures, Kotlin lambdas, Dart streams, or Capacitor plugin events.
@@ -997,6 +998,7 @@ media-cache/
 │           │   └── adapters/         Player adapters (rn-video, expo-video)
 │           ├── vue/                Vue composables + Vuex/Pinia plugins
 │           ├── svelte/             Svelte stores
+│           ├── solid/              Solid reactive primitives + components
 │           ├── preact/             Preact hooks
 │           ├── angular/            Angular service + signals
 │           ├── video/              MSE sessions, streaming adapter
