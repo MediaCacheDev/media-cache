@@ -1,306 +1,338 @@
 # Third-Party Video Player Integration
 
-MediaCache integrates with any video player via the `StreamingPlayerAdapter` — a bidirectional interface between the player and the cache engine.
+MediaCache integrates with third-party streaming players through dedicated adapters that intercept network requests and route them through the cache. No forking required — each adapter plugs into the player's extension API.
 
-## Architecture
+## Integration Architecture
 
-Two integration patterns exist depending on who owns MSE (MediaSource Extensions):
+```
+┌─────────────────────────────────────────────────────────────┐
+│                     Browser / Web                           │
+│                                                             │
+│  ┌──────────┐    ┌─────────────┐    ┌──────────────────┐   │
+│  │  hls.js  │───▶│ CacheLoader │───▶│                  │   │
+│  └──────────┘    └─────────────┘    │                  │   │
+│                                     │   MediaCache     │   │
+│  ┌──────────┐    ┌─────────────┐    │   _storage       │   │
+│  │  dash.js │───▶│ Interceptor │───▶│                  │   │
+│  └──────────┘    └─────────────┘    │   (IndexedDB,    │   │
+│                                     │    memory, etc)   │   │
+│  ┌──────────┐    ┌─────────────┐    │                  │   │
+│  │  Shaka   │───▶│ Cache Filter│───▶│                  │   │
+│  └──────────┘    └─────────────┘    └──────────────────┘   │
+│                                                             │
+│  ┌──────────┐    ┌─────────────┐                            │
+│  │ Video.js │───▶│  Streaming  │───▶  (adapter pattern)     │
+│  │ Plyr etc │    │  Adapter    │                            │
+│  └──────────┘    └─────────────┘                            │
+└─────────────────────────────────────────────────────────────┘
 
-| Pattern | MSE owner | When to use |
-|---------|-----------|-------------|
-| **Built-in MSE** | MediaCache | Raw `<video>` element, no player library |
-| **Adapter pattern** | The player library | Video.js, Shaka, hls.js, dash.js, Plyr, etc. |
-
-Most third-party players manage their own `MediaSource` and `SourceBuffer`. They don't want MediaCache creating one — they want byte-range data on demand. The adapter pattern serves this need.
-
-## The Adapter API
-
-```typescript
-import { createStreamingAdapter } from "media-cache/video"
-import { IndexedDBStorageAdapter } from "media-cache/web"
-import { CacheEventEmitter, RangeStore } from "media-cache"
-
-const storage = new IndexedDBStorageAdapter()
-const fetcher = fetch.bind(globalThis)
-const emitter = new CacheEventEmitter()
-
-const adapter = createStreamingAdapter(
-  "movie-key",
-  "https://cdn.example.com/movie.mp4",
-  storage,
-  fetcher,
-  emitter,
-  {
-    prefetchWindowMs: 10_000,     // prefetch 10s ahead of playback
-    pauseDownloadOnPause: true,   // stop fetching when player pauses
-  }
-)
+┌─────────────────────────────────────────────────────────────┐
+│                      Mobile                                 │
+│                                                             │
+│  ┌──────────────┐   ┌────────────────────────────────────┐  │
+│  │ ExoPlayer    │──▶│ CacheDataSource (per-URL caching)  │  │
+│  │ HLS / DASH   │   └────────────────────────────────────┘  │
+│  └──────────────┘                                           │
+│                                                             │
+│  ┌──────────────┐   ┌────────────────────────────────────┐  │
+│  │ AVPlayer     │──▶│ CacheResourceLoaderDelegate        │  │
+│  │ HLS native   │   │ (progressive; HLS: future work)    │  │
+│  └──────────────┘   └────────────────────────────────────┘  │
+└─────────────────────────────────────────────────────────────┘
 ```
 
-### Player → Adapter (lifecycle events)
+Two integration patterns exist depending on who owns the streaming pipeline:
 
-| Method | When to call |
-|--------|-------------|
-| `adapter.onPlay(currentTimeMs)` | Player starts or resumes playback |
-| `adapter.onPause()` | Player pauses |
-| `adapter.onSeek(targetTimeMs)` | Player seeks to a new position |
-| `adapter.onBufferRequest({ start, end })` | Player requests a specific byte range |
-| `adapter.onPlaybackEnd()` | Playback reached the end |
-| `adapter.onError(error)` | Player encountered an error |
+| Pattern | Who fetches data | When to use |
+|---------|-----------------|-------------|
+| **Built-in MSE** | MediaCache (`createVideoSession`) | Progressive MP4 with raw `<video>`, no player library |
+| **Player adapter** | The player library, routed through MediaCache | hls.js, dash.js, Shaka, Video.js, Plyr, etc. |
 
-### Adapter → Player (state events)
+---
 
-```typescript
-adapter.on("bufferProgress", (event) => {
-  // event.bufferedRanges: ByteRange[]
-  // event.bufferedPercent: number (0-1)
-  // event.bufferedTimeline: TimeRange[] (for UI buffer bar)
-  // event.totalSize: number
-})
+## HLS — hls.js Integration
 
-adapter.on("seekReady", (event) => {
-  // event.timeMs: number — data around seek target is now available
-})
-
-adapter.on("streamReady", (event) => {
-  // event.uri: string — initial data available, player can start
-  // event.initialBufferedPercent: number
-})
-
-adapter.on("downloadComplete", (event) => {
-  // event.totalSize: number — entire file is cached
-})
-
-adapter.on("stalled", (event) => {
-  // event.timeMs: number — buffer underrun
-  // event.missingRange: ByteRange — the range the player needs
-})
-
-adapter.on("error", (event) => {
-  // event.error: Error
-  // event.recoverable: boolean
-})
-```
-
-### Query methods
+Replace the default loader with `createHlsCacheLoader`. Every manifest and segment fetch flows through MediaCache — no double-caching, full offline support for previously cached content.
 
 ```typescript
-adapter.getStreamUri()              // URL or cache key for the player
-await adapter.getBufferedRanges()   // ByteRange[] currently cached
-await adapter.getBufferedPercent()  // 0-1
-await adapter.getBufferedTimeline() // TimeRange[] mapped to video duration
+import Hls from "hls.js";
+import { createMediaCache } from "media-cache";
+import { IndexedDBStorageAdapter } from "media-cache/web";
+import { createHlsCacheLoader } from "media-cache/hls";
+
+const cache = createMediaCache({
+  storage: new IndexedDBStorageAdapter({ dbName: "video-cache" }),
+});
+
+const hls = new Hls({
+  loader: createHlsCacheLoader({
+    cache,
+    manifestTtl: 10,    // live manifests refresh every 10s
+    segmentTtl: 3600,   // segments cached for 1 hour
+    keyTtl: 86400,      // encryption keys cached for 1 day
+  }),
+});
+
+hls.loadSource("https://cdn.example.com/live/master.m3u8");
+hls.attachMedia(videoElement);
 ```
+
+### How it works
+
+1. hls.js calls `CacheLoader.load(context)` for every request (manifests, segments, keys)
+2. The loader calls `cache.get(context.url)` which checks storage, fetches on miss, and caches the response
+3. The response data is read from storage and returned to hls.js via `callbacks.onSuccess()`
+4. hls.js's ABR, buffer management, and DRM remain intact — the loader only replaces the transport layer
+5. `abort()` and `destroy()` are wired to `AbortController` for clean cancellation
+
+### Request classification
+
+| hls.js type | Cache tag | Default TTL |
+|-------------|-----------|-------------|
+| `manifest`, `level`, `audioTrack`, `subtitle` | `hls-manifest` | 10s |
+| `fragment` | `hls-segment` | 3600s |
+| `key` | `hls-key` | 86400s |
+
+### Prefetching with HLS sessions
+
+For proactive prefetching (e.g., preloading the next few segments), combine the cache loader with `createHlsSession`:
+
+```typescript
+import { createHlsSession } from "media-cache/hls";
+
+const session = await createHlsSession(manifestUrl, fetch);
+
+// Prefetch next 5 segments from segment index 10
+await session.prefetchSegments(cache, 10, 5);
+
+// For live streams, refresh the playlist periodically
+setInterval(() => session.refresh(fetch), 5000);
+```
+
+---
+
+## DASH — dash.js Integration
+
+Attach cache interceptors to a dash.js v5 `MediaPlayer`. The response interceptor caches all fetched data; the request interceptor serves from cache on subsequent requests.
+
+```typescript
+import dashjs from "dashjs";
+import { createMediaCache } from "media-cache";
+import { IndexedDBStorageAdapter } from "media-cache/web";
+import { attachDashCacheInterceptor } from "media-cache/dash";
+
+const cache = createMediaCache({
+  storage: new IndexedDBStorageAdapter({ dbName: "video-cache" }),
+});
+
+const player = dashjs.MediaPlayer().create();
+
+const detach = attachDashCacheInterceptor(player, cache, {
+  // Optional: skip caching for DRM licence requests
+  shouldCache: (url) => !url.includes("/licence"),
+});
+
+player.initialize(videoElement, "https://cdn.example.com/stream.mpd", false);
+
+// Clean up when done
+detach();
+```
+
+### How it works
+
+1. **Request interceptor**: Checks if the URL exists in cache storage. On a hit, rewrites the request URL to a blob URL backed by cached data (instant, no network round-trip).
+2. **Response interceptor**: Caches every successful network response. For blob URL responses (cache hits), revokes the blob URL and restores the original URL.
+3. dash.js's ABR decisions, buffer management, and DRM remain completely unaffected.
+
+### Prefetching with DASH sessions
+
+```typescript
+import { createDashSession } from "media-cache/dash";
+
+const session = await createDashSession(mpdUrl, fetch);
+
+// List available video qualities
+const videoReps = session.getVideoRepresentations();
+console.log(videoReps.map(r => `${r.width}x${r.height} @ ${r.bandwidth}bps`));
+
+// Prefetch next 5 segments of a specific representation
+await session.prefetchSegments(cache, videoReps[0].id, 0, 5);
+```
+
+---
+
+## DASH / HLS — Shaka Player Integration
+
+Attach cache filters to a Shaka Player instance. Shaka handles both HLS and DASH, so this single adapter covers all formats.
+
+```typescript
+import shaka from "shaka-player";
+import { createMediaCache } from "media-cache";
+import { IndexedDBStorageAdapter } from "media-cache/web";
+import { attachShakaCacheFilter } from "media-cache/shaka";
+
+const cache = createMediaCache({
+  storage: new IndexedDBStorageAdapter({ dbName: "video-cache" }),
+});
+
+const player = new shaka.Player(videoElement);
+
+const detach = attachShakaCacheFilter(player, cache, {
+  shouldCache: (url) => !url.includes("/drm/"),
+});
+
+await player.load("https://cdn.example.com/stream.mpd");
+// or: await player.load("https://cdn.example.com/live/master.m3u8");
+
+// Clean up when done
+detach();
+```
+
+### How it works
+
+1. **Request filter**: For each request URI, checks cache storage. On a hit, rewrites the URI list to a blob URL backed by cached data.
+2. **Response filter**: Caches every successful response. For blob URL responses (cache hits), revokes the blob URL, restores the original URI, and sets `fromCache: true`.
+3. Shaka's ABR, DRM, and buffer management are unaffected — filters only modify the transport layer.
 
 ---
 
 ## Video.js Integration
 
-Video.js manages its own MSE pipeline via `videojs-http-streaming` (VHS). Register a custom source handler that routes byte requests through MediaCache:
+Video.js manages its own MSE pipeline via `videojs-http-streaming` (VHS). Use the `StreamingPlayerAdapter` to prefetch and cache bytes alongside Video.js's playback:
 
 ```javascript
-import videojs from "video.js"
-import { createStreamingAdapter } from "media-cache/video"
+import videojs from "video.js";
+import { createStreamingAdapter } from "media-cache/video";
 
-const adapter = createStreamingAdapter(key, url, storage, fetcher, emitter)
+const adapter = createStreamingAdapter(key, url, storage, fetcher, emitter);
 
 const player = videojs("my-player", {
   sources: [{ src: url, type: "video/mp4" }],
-})
+});
 
-player.on("play", () => adapter.onPlay(player.currentTime() * 1000))
-player.on("pause", () => adapter.onPause())
-player.on("seeking", () => adapter.onSeek(player.currentTime() * 1000))
-player.on("ended", () => adapter.onPlaybackEnd())
+player.on("play", () => adapter.onPlay(player.currentTime() * 1000));
+player.on("pause", () => adapter.onPause());
+player.on("seeking", () => adapter.onSeek(player.currentTime() * 1000));
+player.on("ended", () => adapter.onPlaybackEnd());
 
 adapter.on("bufferProgress", (event) => {
-  // Update a custom buffer bar overlaying the Video.js progress bar
-})
+  // event.bufferedRanges, event.bufferedPercent, event.bufferedTimeline
+});
 
 adapter.on("seekReady", () => {
-  // Resume playback after seek
-})
+  // Data around the seek target is cached — resume playback
+});
 
-// Cleanup
-player.on("dispose", () => adapter.destroy())
-```
-
-For deeper integration where Video.js fetches bytes through MediaCache (replacing its own XHR), override the VHS segment loader:
-
-```javascript
-videojs.use("video/mp4", function (player) {
-  return {
-    setSource: function (srcObj, next) {
-      adapter.on("streamReady", () => next(null, srcObj))
-      adapter.onPlay(0)
-    },
-  }
-})
+player.on("dispose", () => adapter.destroy());
 ```
 
 ---
 
 ## Plyr Integration
 
-Plyr wraps a `<video>` element. You can use either MediaCache's built-in MSE (`createVideoSession`) on the underlying element, or the adapter pattern:
-
-### Option A: Built-in MSE (simpler)
+Plyr wraps a `<video>` element. Use MediaCache's built-in MSE session on the underlying element:
 
 ```javascript
-import Plyr from "plyr"
-import { createVideoSession } from "media-cache/video"
+import Plyr from "plyr";
+import { createVideoSession } from "media-cache/video";
 
-const video = document.getElementById("player")
-const plyr = new Plyr(video)
+const video = document.getElementById("player");
+const plyr = new Plyr(video);
 
 const session = createVideoSession(url, {
   storage,
   mimeType: 'video/mp4; codecs="avc1.640029,mp4a.40.2"',
-})
+});
 
-await session.attachTo(video)
-session.startCaching()
+await session.attachTo(video);
+session.startCaching();
 
-video.addEventListener("seeking", () => session.onSeek(video.currentTime * 1000))
-video.addEventListener("play", () => session.onPlay())
-video.addEventListener("pause", () => session.onPause())
-```
-
-### Option B: Adapter (when Plyr manages its own source)
-
-```javascript
-const plyr = new Plyr("#player", { sources: [{ src: url, type: "video/mp4" }] })
-const adapter = createStreamingAdapter(key, url, storage, fetcher, emitter)
-
-plyr.on("play", () => adapter.onPlay(plyr.currentTime * 1000))
-plyr.on("pause", () => adapter.onPause())
-plyr.on("seeking", () => adapter.onSeek(plyr.currentTime * 1000))
-plyr.on("ended", () => adapter.onPlaybackEnd())
+video.addEventListener("seeking", () => session.onSeek(video.currentTime * 1000));
+video.addEventListener("play", () => session.onPlay());
+video.addEventListener("pause", () => session.onPause());
 ```
 
 ---
 
-## Shaka Player Integration
+## The Adapter API
 
-Shaka Player has a pluggable `NetworkingEngine`. Register a custom scheme or request filter:
+For players not covered above, the `StreamingPlayerAdapter` provides a generic bidirectional interface:
 
-```javascript
-import shaka from "shaka-player"
-import { createStreamingAdapter } from "media-cache/video"
+```typescript
+import { createStreamingAdapter } from "media-cache/video";
 
-const adapter = createStreamingAdapter(key, url, storage, fetcher, emitter)
-
-shaka.net.NetworkingEngine.registerScheme("mediacache", (uri, request) => {
-  const range = request.headers["Range"]
-  if (range) {
-    const [, start, end] = range.match(/bytes=(\d+)-(\d*)/) || []
-    return adapter.onBufferRequest({
-      start: parseInt(start),
-      end: end ? parseInt(end) : Infinity,
-    }).then(() => adapter.session.readRange(parseInt(start), end ? parseInt(end) : undefined))
-  }
-  return fetch(uri, request)
-})
-
-const player = new shaka.Player(videoElement)
-player.addEventListener("buffering", (e) => {
-  if (e.buffering) adapter.onPause()
-  else adapter.onPlay(videoElement.currentTime * 1000)
-})
+const adapter = createStreamingAdapter(key, url, storage, fetcher, emitter, {
+  prefetchWindowMs: 10_000,
+  pauseDownloadOnPause: true,
+});
 ```
+
+### Player → Adapter (lifecycle events)
+
+| Method | When to call |
+|--------|-------------|
+| `adapter.onPlay(currentTimeMs)` | Player starts or resumes |
+| `adapter.onPause()` | Player pauses |
+| `adapter.onSeek(targetTimeMs)` | Player seeks |
+| `adapter.onBufferRequest({ start, end })` | Player requests a byte range |
+| `adapter.onPlaybackEnd()` | Playback reached the end |
+| `adapter.onError(error)` | Player error |
+
+### Adapter → Player (state events)
+
+| Event | Payload |
+|-------|---------|
+| `bufferProgress` | `bufferedRanges`, `bufferedPercent`, `bufferedTimeline`, `totalSize` |
+| `seekReady` | `timeMs` — data around seek target is available |
+| `streamReady` | `uri`, `initialBufferedPercent` — initial data available |
+| `downloadComplete` | `totalSize` — entire file cached |
+| `stalled` | `timeMs`, `missingRange` — buffer underrun |
+| `error` | `error`, `recoverable` |
 
 ---
 
-## hls.js Integration
+## Mobile: Android (ExoPlayer)
 
-Replace the default fragment loader to route HLS segment requests through MediaCache:
+On Android, `CacheDataSource` implements ExoPlayer's `DataSource` interface. ExoPlayer's `HlsMediaSource` and `DashMediaSource` both use `DataSource.Factory` for all network I/O — each segment URL gets its own cache session automatically.
 
-```javascript
-import Hls from "hls.js"
-import { createStreamingAdapter } from "media-cache/video"
+```kotlin
+val factory = cache.dataSourceFactory(VideoPrefetchStrategy.PROGRESSIVE)
+val player = ExoPlayer.Builder(context)
+    .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
+    .build()
 
-class CacheLoader extends Hls.DefaultConfig.loader {
-  constructor(config) {
-    super(config)
-    this.adapter = config.adapter
-  }
+// HLS — works out of the box
+player.setMediaItem(MediaItem.fromUri("https://cdn.example.com/live/master.m3u8"))
 
-  load(context, config, callbacks) {
-    const url = context.url
-    const adapter = this.adapter
+// DASH — works out of the box
+player.setMediaItem(MediaItem.fromUri("https://cdn.example.com/stream.mpd"))
 
-    fetch(url)
-      .then(res => res.arrayBuffer())
-      .then(data => {
-        // Cache the segment
-        adapter.session.cacheBytes(url, new Uint8Array(data))
-        callbacks.onSuccess({ data, url }, { ...context }, {})
-      })
-      .catch(err => callbacks.onError({ code: 0, text: err.message }, context, null))
-  }
-}
-
-const hls = new Hls({
-  fLoader: CacheLoader,
-  adapter: createStreamingAdapter(key, url, storage, fetcher, emitter),
-})
-
-hls.loadSource(url)
-hls.attachMedia(videoElement)
+player.prepare()
+player.play()
 ```
+
+**Note:** The `ProgressiveBufferController` is designed for single-file progressive playback and should not be attached for HLS/DASH streams. ExoPlayer handles adaptive bitrate, buffer management, and segment scheduling internally.
 
 ---
 
-## dash.js Integration
+## Mobile: iOS (AVPlayer)
 
-Similar to hls.js — intercept segment requests:
+AVPlayer natively handles HLS with no third-party player needed. For progressive MP4 caching, use `CacheResourceLoaderDelegate`:
 
-```javascript
-import dashjs from "dashjs"
-import { createStreamingAdapter } from "media-cache/video"
-
-const adapter = createStreamingAdapter(key, url, storage, fetcher, emitter)
-const player = dashjs.MediaPlayer().create()
-
-player.extend("RequestModifier", function () {
-  return {
-    modifyRequestHeader: function (xhr) {
-      // Intercept range requests and route through cache
-      return xhr
-    },
-    modifyRequestURL: function (url) {
-      // Could redirect to cache:// scheme if needed
-      return url
-    },
-  }
-}, true)
-
-player.initialize(videoElement, url, false)
-
-videoElement.addEventListener("play", () => adapter.onPlay(videoElement.currentTime * 1000))
-videoElement.addEventListener("pause", () => adapter.onPause())
-videoElement.addEventListener("seeking", () => adapter.onSeek(videoElement.currentTime * 1000))
+```swift
+let item = cache.playerItem(for: videoURL, prefetchStrategy: .progressive)
+let player = AVPlayer(playerItem: item)
+player.play()
 ```
+
+**HLS caching on iOS**: AVPlayer's native HLS stack does not expose individual segment requests to `AVAssetResourceLoaderDelegate`. For HLS segment-level caching, future options include manifest URL rewriting with custom URL schemes or a local HTTP proxy. For offline HLS, consider Apple's `AVAssetDownloadURLSession`.
 
 ---
 
-## Bidirectional Event Flow
+## Platform Support Matrix
 
-The key insight: the adapter doesn't care what player is on the other end. It speaks in byte ranges, time positions, and buffer state. Any player that can:
-
-1. Report its playback position
-2. Report seeks
-3. Report play/pause state
-
-...can integrate with MediaCache's caching engine through this adapter.
-
-```
-┌──────────────┐                    ┌──────────────────┐
-│  Video Player │  onPlay/onSeek    │  StreamingPlayer  │
-│  (Video.js,   │ ───────────────>  │  Adapter          │
-│   Shaka, etc) │                   │                   │
-│               │  bufferProgress   │  ↕ RangeStore     │
-│               │ <───────────────  │  ↕ StreamSession  │
-│               │  seekReady        │  ↕ Network        │
-│               │ <───────────────  │                   │
-└──────────────┘                    └──────────────────┘
-```
+| Format | Web (Chrome/Firefox) | Web (Safari) | Android | iOS |
+|--------|---------------------|-------------|---------|-----|
+| **Progressive MP4** | MSE session | MSE session | ExoPlayer + CacheDataSource | AVPlayer + ResourceLoader |
+| **HLS** | hls.js + CacheLoader | Native or hls.js + CacheLoader | ExoPlayer + CacheDataSource | AVPlayer native (cache: future) |
+| **DASH** | dash.js interceptor or Shaka filter | dash.js interceptor or Shaka filter | ExoPlayer + CacheDataSource | Not supported natively |
