@@ -1,5 +1,5 @@
 export { parseDashMpd } from "./mpd-parser.js";
-export { dashPlugin, createDashSession } from "./dash-plugin.js";
+export { createDashSession } from "./dash-plugin.js";
 export { attachDashCacheInterceptor } from "./dash-cache-interceptor.js";
 
 export type {
@@ -12,7 +12,7 @@ export type {
 } from "./mpd-parser.js";
 
 export type {
-  DashPluginConfig,
+  DashSessionConfig,
   DashSession,
 } from "./dash-plugin.js";
 

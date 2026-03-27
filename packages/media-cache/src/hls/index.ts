@@ -1,5 +1,5 @@
 export { parseHlsManifest } from "./manifest-parser.js";
-export { hlsPlugin, createHlsSession } from "./hls-plugin.js";
+export { createHlsSession } from "./hls-plugin.js";
 export { createHlsCacheLoader } from "./hls-cache-loader.js";
 
 export type {
@@ -13,7 +13,7 @@ export type {
 } from "./manifest-parser.js";
 
 export type {
-  HlsPluginConfig,
+  HlsSessionConfig,
   HlsSession,
 } from "./hls-plugin.js";
 

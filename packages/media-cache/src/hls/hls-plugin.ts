@@ -1,6 +1,4 @@
 import type {
-  MediaCachePlugin,
-  PluginContext,
   MediaCache,
   CacheRequestOptions,
   Fetcher,
@@ -16,15 +14,9 @@ import type {
   HlsStreamType,
 } from "./manifest-parser.js";
 
-export interface HlsPluginConfig {
+export interface HlsSessionConfig {
   /** Number of segments to prefetch ahead of current playback. */
   segmentPrefetch?: number;
-  /** Which quality to prefetch: "current" | "lowest" | "highest". */
-  prefetchQuality?: "current" | "lowest" | "highest";
-  /** Default TTL for cached segments (seconds). */
-  segmentTtl?: number;
-  /** Default TTL for cached manifests (seconds). */
-  manifestTtl?: number;
 }
 
 export interface HlsSession {
@@ -50,44 +42,6 @@ export interface HlsSession {
 }
 
 /**
- * Create an HLS plugin for MediaCache.
- *
- * When registered via `plugins: [hlsPlugin()]`, the plugin:
- * - Normalises `.m3u8` cache keys (strips volatile query tokens)
- * - Tags manifest vs. segment entries for bulk invalidation
- * - Applies separate TTLs to manifests and segments
- */
-export function hlsPlugin(config: HlsPluginConfig = {}): MediaCachePlugin {
-  const {
-    segmentTtl = 3600,
-    manifestTtl = 60,
-  } = config;
-
-  function isManifest(url: string): boolean {
-    const path = url.split("?")[0];
-    return path.endsWith(".m3u8") || path.endsWith(".m3u");
-  }
-
-  return {
-    name: "media-cache-hls",
-
-    async cacheKeyWillResolve(_context: PluginContext, key: string) {
-      return key;
-    },
-
-    async downloadWillStart(context: PluginContext) {
-      if (isManifest(context.url)) {
-        context.options.ttl ??= manifestTtl;
-        context.options.tags = [...(context.options.tags ?? []), "hls-manifest"];
-      } else if (context.url.includes(".ts") || context.url.includes(".m4s") || context.url.includes(".fmp4")) {
-        context.options.ttl ??= segmentTtl;
-        context.options.tags = [...(context.options.tags ?? []), "hls-segment"];
-      }
-    },
-  };
-}
-
-/**
  * Create an HLS session for a manifest URL.
  * Fetches and parses the manifest, resolves variant streams,
  * and provides segment-level caching operations.
@@ -95,7 +49,7 @@ export function hlsPlugin(config: HlsPluginConfig = {}): MediaCachePlugin {
 export async function createHlsSession(
   manifestUrl: string,
   fetcher: Fetcher,
-  config: HlsPluginConfig = {}
+  config: HlsSessionConfig = {}
 ): Promise<HlsSession> {
   const {
     segmentPrefetch = 3,
