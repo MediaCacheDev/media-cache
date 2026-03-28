@@ -2,6 +2,7 @@
 #include <mediacache/range_store.h>
 #include <chrono>
 #include <cmath>
+#include <algorithm>
 
 namespace mediacache {
 
@@ -9,6 +10,13 @@ EvictionManager::EvictionManager(CacheIndex& index, RangeStore& store, EvictionC
     : index_(index), store_(store), config_(std::move(config)) {
     if (!config_.policy) {
         config_.policy = createEvictionPolicy(EvictionPolicyType::Decay);
+    }
+    // Initialize lastActiveAt from persisted value, or now if not persisted
+    int64_t persisted = index_.lastActiveAt();
+    if (persisted > 0) {
+        // Keep persisted value — catch-up sweep will use it
+    } else {
+        index_.setLastActiveAt(nowMs());
     }
 }
 
@@ -44,12 +52,17 @@ int EvictionManager::evictByPolicy(int64_t targetSize) {
         auto keys = config_.policy->getEvictionCandidates(index_.entries(), 10);
         if (keys.empty()) break;
 
+        bool evictedAny = false;
         for (const auto& key : keys) {
+            auto entry = index_.get(key);
+            if (entry.has_value() && entry->pinned) continue;
             store_.deleteAll(key);
             index_.remove(key);
             count++;
+            evictedAny = true;
             if (index_.getTotalCachedSize() <= targetSize) break;
         }
+        if (!evictedAny) break;
     }
     return count;
 }
@@ -58,10 +71,82 @@ void EvictionManager::touch(const std::string& key) {
     auto& entries = index_.entriesMut();
     auto it = entries.find(key);
     if (it != entries.end()) {
-        auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::system_clock::now().time_since_epoch()).count();
-        config_.policy->onAccess(it->second, now);
+        config_.policy->onAccess(it->second, nowMs());
     }
+    markActive();
+}
+
+void EvictionManager::markActive() {
+    index_.setLastActiveAt(nowMs());
+}
+
+int64_t EvictionManager::lastActiveAt() const {
+    return index_.lastActiveAt();
+}
+
+int EvictionManager::runProactiveSweep() {
+    if (!config_.proactiveSweep.enabled) return 0;
+
+    int64_t targetSize = static_cast<int64_t>(
+        config_.maxCacheSize * config_.proactiveSweep.targetPercent / 100.0);
+
+    int total = evictExpired();
+    if (index_.getTotalCachedSize() > targetSize) {
+        total += evictByPolicy(targetSize);
+    }
+    if (total > 0) {
+        index_.persist();
+    }
+    return total;
+}
+
+int EvictionManager::runIdleSweep() {
+    if (!config_.idleCacheDecay.enabled) return 0;
+
+    int64_t budget = computeIdleBudget();
+
+    int total = evictExpired();
+    if (index_.getTotalCachedSize() > budget) {
+        total += evictByPolicy(budget);
+    }
+    if (total > 0) {
+        index_.persist();
+    }
+    return total;
+}
+
+int EvictionManager::runBackgroundSweep() {
+    int total = 0;
+    total += runProactiveSweep();
+    total += runIdleSweep();
+    return total;
+}
+
+int64_t EvictionManager::computeIdleBudget() const {
+    if (!config_.idleCacheDecay.enabled) return config_.maxCacheSize;
+
+    int64_t last = index_.lastActiveAt();
+    int64_t now = nowMs();
+    double idleMs = static_cast<double>(now - last);
+    if (idleMs <= 0) return config_.maxCacheSize;
+
+    double idleDays = idleMs / 86400000.0;
+    double halfLifeDays = config_.idleCacheDecay.halfLifeDays;
+    if (halfLifeDays <= 0) halfLifeDays = 7.0;
+
+    // budget = maxCacheSize * exp(-ln2 / halfLifeDays * idleDays)
+    double decayFactor = std::exp(-std::log(2.0) / halfLifeDays * idleDays);
+    int64_t budget = static_cast<int64_t>(config_.maxCacheSize * decayFactor);
+
+    budget = std::max(budget, config_.idleCacheDecay.minBudgetBytes);
+    budget = std::min(budget, config_.maxCacheSize);
+
+    return budget;
+}
+
+int64_t EvictionManager::nowMs() const {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
 }
 
 bool EvictionManager::checkAndEvict(const std::string& key) {
@@ -89,12 +174,57 @@ void EvictionManager::startBackgroundCleanup() {
 
     cleanupThread_ = std::thread([this]() {
         std::unique_lock<std::mutex> lock(cvMutex_);
+
+        auto lastEvict = std::chrono::steady_clock::now();
+        auto lastProactiveSweep = lastEvict;
+        auto lastIdleSweep = lastEvict;
+
+        // Find the shortest interval to use as tick period
+        auto tickMs = std::chrono::milliseconds(config_.cleanupIntervalMs);
+        if (config_.proactiveSweep.enabled) {
+            auto psMs = std::chrono::milliseconds(
+                static_cast<int64_t>(config_.proactiveSweep.intervalHours * 3600000.0));
+            if (psMs < tickMs) tickMs = psMs;
+        }
+        if (config_.idleCacheDecay.enabled) {
+            auto idMs = std::chrono::milliseconds(
+                static_cast<int64_t>(config_.idleCacheDecay.sweepIntervalHours * 3600000.0));
+            if (idMs < tickMs) tickMs = idMs;
+        }
+
         while (running_.load()) {
-            cv_.wait_for(lock, std::chrono::milliseconds(config_.cleanupIntervalMs),
+            cv_.wait_for(lock, tickMs,
                          [this]() { return !running_.load(); });
 
-            if (running_.load()) {
+            if (!running_.load()) break;
+
+            auto now = std::chrono::steady_clock::now();
+
+            // Standard eviction
+            auto evictInterval = std::chrono::milliseconds(config_.cleanupIntervalMs);
+            if (now - lastEvict >= evictInterval) {
                 evict();
+                lastEvict = now;
+            }
+
+            // Proactive sweep
+            if (config_.proactiveSweep.enabled) {
+                auto psInterval = std::chrono::milliseconds(
+                    static_cast<int64_t>(config_.proactiveSweep.intervalHours * 3600000.0));
+                if (now - lastProactiveSweep >= psInterval) {
+                    runProactiveSweep();
+                    lastProactiveSweep = now;
+                }
+            }
+
+            // Idle sweep
+            if (config_.idleCacheDecay.enabled) {
+                auto idInterval = std::chrono::milliseconds(
+                    static_cast<int64_t>(config_.idleCacheDecay.sweepIntervalHours * 3600000.0));
+                if (now - lastIdleSweep >= idInterval) {
+                    runIdleSweep();
+                    lastIdleSweep = now;
+                }
             }
         }
     });

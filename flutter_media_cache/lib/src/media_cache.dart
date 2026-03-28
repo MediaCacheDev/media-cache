@@ -266,6 +266,22 @@ class MediaCache {
     calloc.free(keyPtr);
   }
 
+  Future<void> pin(String key) async {
+    _checkDisposed();
+    if (_useChannel) return _channel!.pin(key);
+    final keyPtr = key.toNativeUtf8();
+    _bindings!.pin(_native, keyPtr);
+    calloc.free(keyPtr);
+  }
+
+  Future<void> unpin(String key) async {
+    _checkDisposed();
+    if (_useChannel) return _channel!.unpin(key);
+    final keyPtr = key.toNativeUtf8();
+    _bindings!.unpin(_native, keyPtr);
+    calloc.free(keyPtr);
+  }
+
   Future<int> invalidateByTag(String tag) async {
     _checkDisposed();
     if (_useChannel) return _channel!.invalidateByTag(tag);
@@ -350,6 +366,7 @@ class MediaCache {
         createdAt: e.createdAt,
         lastAccessedAt: e.lastAccessedAt,
         expiresAt: e.expiresAt,
+        pinned: e.pinned != 0,
       ));
     }
     calloc.free(entriesPtr);

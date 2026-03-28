@@ -398,3 +398,300 @@ TEST_F(EvictionManagerTest, ExpiredAlwaysRemovedRegardlessOfPolicy) {
     EXPECT_FALSE(index_->has("expired1"));
     EXPECT_TRUE(index_->has("valid"));
 }
+
+// ─── Proactive Sweep Tests ──────────────────────────────────
+
+TEST_F(EvictionManagerTest, ProactiveSweepEvictsWhenOverTarget) {
+    addEntry("a", 3000, 100);
+    addEntry("b", 4000, 200);
+    addEntry("c", 3000, 300);
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 20000;
+    cfg.proactiveSweep.enabled = true;
+    cfg.proactiveSweep.targetPercent = 40.0;  // target = 8000, total = 10000
+    cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    int evicted = mgr.runProactiveSweep();
+    EXPECT_GE(evicted, 1);
+    EXPECT_LE(index_->getTotalCachedSize(), 8000);
+}
+
+TEST_F(EvictionManagerTest, ProactiveSweepNoOpWhenDisabled) {
+    addEntry("a", 8000, 100);
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 10000;
+    cfg.proactiveSweep.enabled = false;
+    cfg.proactiveSweep.targetPercent = 50.0;
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    int evicted = mgr.runProactiveSweep();
+    EXPECT_EQ(evicted, 0);
+    EXPECT_TRUE(index_->has("a"));
+}
+
+TEST_F(EvictionManagerTest, ProactiveSweepNoOpWhenUnderTarget) {
+    addEntry("a", 2000, 100);
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 10000;
+    cfg.proactiveSweep.enabled = true;
+    cfg.proactiveSweep.targetPercent = 50.0;
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    int evicted = mgr.runProactiveSweep();
+    EXPECT_EQ(evicted, 0);
+    EXPECT_TRUE(index_->has("a"));
+}
+
+// ─── Idle Cache Decay Tests ─────────────────────────────────
+
+TEST_F(EvictionManagerTest, IdleBudgetFullWhenJustActive) {
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 10000;
+    cfg.idleCacheDecay.enabled = true;
+    cfg.idleCacheDecay.halfLifeDays = 7.0;
+    cfg.idleCacheDecay.minBudgetBytes = 0;
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    mgr.markActive();
+    int64_t budget = mgr.computeIdleBudget();
+    EXPECT_EQ(budget, 10000);
+}
+
+TEST_F(EvictionManagerTest, IdleBudgetHalvesAfterHalfLife) {
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 10000;
+    cfg.idleCacheDecay.enabled = true;
+    cfg.idleCacheDecay.halfLifeDays = 7.0;
+    cfg.idleCacheDecay.minBudgetBytes = 0;
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    // Simulate 7 days of inactivity by setting lastActiveAt in the past
+    int64_t sevenDaysAgoMs = nowMs() - 7LL * 86400000LL;
+    index_->setLastActiveAt(sevenDaysAgoMs);
+
+    int64_t budget = mgr.computeIdleBudget();
+    // After exactly one half-life, budget should be ~50% of max
+    EXPECT_NEAR(budget, 5000, 100);
+}
+
+TEST_F(EvictionManagerTest, IdleBudgetRespectsMinBudgetFloor) {
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 10000;
+    cfg.idleCacheDecay.enabled = true;
+    cfg.idleCacheDecay.halfLifeDays = 1.0;
+    cfg.idleCacheDecay.minBudgetBytes = 3000;
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    // 30 days idle with 1-day half-life would reduce to ~0, but floor is 3000
+    int64_t thirtyDaysAgoMs = nowMs() - 30LL * 86400000LL;
+    index_->setLastActiveAt(thirtyDaysAgoMs);
+
+    int64_t budget = mgr.computeIdleBudget();
+    EXPECT_EQ(budget, 3000);
+}
+
+TEST_F(EvictionManagerTest, MarkActiveResetsIdleBudget) {
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 10000;
+    cfg.idleCacheDecay.enabled = true;
+    cfg.idleCacheDecay.halfLifeDays = 7.0;
+    cfg.idleCacheDecay.minBudgetBytes = 0;
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    // Set lastActiveAt in the past
+    int64_t sevenDaysAgoMs = nowMs() - 7LL * 86400000LL;
+    index_->setLastActiveAt(sevenDaysAgoMs);
+    EXPECT_NEAR(mgr.computeIdleBudget(), 5000, 100);
+
+    // Mark active should reset to full budget
+    mgr.markActive();
+    EXPECT_EQ(mgr.computeIdleBudget(), 10000);
+}
+
+TEST_F(EvictionManagerTest, IdleSweepEvictsOverBudget) {
+    addEntry("a", 3000, 100);
+    addEntry("b", 4000, 200);
+    addEntry("c", 3000, 300);
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 20000;
+    cfg.idleCacheDecay.enabled = true;
+    cfg.idleCacheDecay.halfLifeDays = 1.0;
+    cfg.idleCacheDecay.minBudgetBytes = 0;
+    cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    // Simulate 3 days idle (3 half-lives): budget = 20000 * (1/8) = 2500
+    int64_t threeDaysAgoMs = nowMs() - 3LL * 86400000LL;
+    index_->setLastActiveAt(threeDaysAgoMs);
+
+    int evicted = mgr.runIdleSweep();
+    EXPECT_GE(evicted, 2);
+    EXPECT_LE(index_->getTotalCachedSize(), 2500);
+}
+
+TEST_F(EvictionManagerTest, IdleSweepNoOpWhenDisabled) {
+    addEntry("a", 8000, 100);
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 10000;
+    cfg.idleCacheDecay.enabled = false;
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    int evicted = mgr.runIdleSweep();
+    EXPECT_EQ(evicted, 0);
+}
+
+TEST_F(EvictionManagerTest, BackgroundSweepRunsBoth) {
+    addEntry("a", 3000, 100);
+    addEntry("b", 4000, 200);
+    addEntry("c", 3000, 300);
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 20000;
+    cfg.proactiveSweep.enabled = true;
+    cfg.proactiveSweep.targetPercent = 30.0;  // 6000 target
+    cfg.idleCacheDecay.enabled = true;
+    cfg.idleCacheDecay.halfLifeDays = 1.0;
+    cfg.idleCacheDecay.minBudgetBytes = 0;
+    cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    int64_t twoDaysAgoMs = nowMs() - 2LL * 86400000LL;
+    index_->setLastActiveAt(twoDaysAgoMs);
+
+    int evicted = mgr.runBackgroundSweep();
+    EXPECT_GE(evicted, 1);
+}
+
+TEST_F(EvictionManagerTest, LastActiveAtPersistedAndLoaded) {
+    int64_t now = nowMs();
+    index_->setLastActiveAt(now);
+    index_->persist();
+
+    auto index2 = std::make_unique<CacheIndex>(indexPath_);
+    index2->load();
+    EXPECT_EQ(index2->lastActiveAt(), now);
+}
+
+// ─── Pinned Entry Tests ─────────────────────────────────────
+
+TEST_F(EvictionManagerTest, PinnedEntrySurvivesEviction) {
+    addEntry("pinned_item", 5000, 100);
+    addEntry("normal_item", 5000, 200);
+    index_->pin("pinned_item");
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 6000;
+    cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    mgr.evict();
+    EXPECT_TRUE(index_->has("pinned_item"));
+    EXPECT_FALSE(index_->has("normal_item"));
+}
+
+TEST_F(EvictionManagerTest, PinnedEntrySurvivesProactiveSweep) {
+    addEntry("pinned_item", 5000, 100);
+    addEntry("normal_item", 5000, 200);
+    index_->pin("pinned_item");
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 20000;
+    cfg.proactiveSweep.enabled = true;
+    cfg.proactiveSweep.targetPercent = 30.0;  // target = 6000
+    cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    mgr.runProactiveSweep();
+    EXPECT_TRUE(index_->has("pinned_item"));
+    EXPECT_FALSE(index_->has("normal_item"));
+}
+
+TEST_F(EvictionManagerTest, PinnedEntrySurvivesIdleSweep) {
+    addEntry("pinned_item", 5000, 100);
+    addEntry("normal_item", 5000, 200);
+    index_->pin("pinned_item");
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 20000;
+    cfg.idleCacheDecay.enabled = true;
+    cfg.idleCacheDecay.halfLifeDays = 1.0;
+    cfg.idleCacheDecay.minBudgetBytes = 0;
+    cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    // 3 days idle: budget = 20000 * 2^(-3) = 2500
+    index_->setLastActiveAt(nowMs() - 3LL * 86400000LL);
+
+    mgr.runIdleSweep();
+    EXPECT_TRUE(index_->has("pinned_item"));
+    EXPECT_FALSE(index_->has("normal_item"));
+}
+
+TEST_F(EvictionManagerTest, PinnedEntryStillRemovedByTTL) {
+    int64_t now = nowMs();
+    addEntry("pinned_expired", 1000, 100, now - 5000);
+    index_->pin("pinned_expired");
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 100 * 1024 * 1024;
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    int evicted = mgr.evict();
+    EXPECT_EQ(evicted, 1);
+    EXPECT_FALSE(index_->has("pinned_expired"));
+}
+
+TEST_F(EvictionManagerTest, UnpinAllowsEviction) {
+    addEntry("was_pinned", 5000, 100);
+    addEntry("normal",     5000, 200);
+    index_->pin("was_pinned");
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 6000;
+    cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    mgr.evict();
+    EXPECT_TRUE(index_->has("was_pinned"));
+
+    index_->unpin("was_pinned");
+    addEntry("normal2", 5000, 300);
+    mgr.evict();
+    EXPECT_FALSE(index_->has("was_pinned"));
+}
+
+TEST_F(EvictionManagerTest, PinnedPersistedAndLoaded) {
+    addEntry("item", 1000, 100);
+    index_->pin("item");
+    index_->persist();
+
+    auto index2 = std::make_unique<CacheIndex>(indexPath_);
+    index2->load();
+    auto entry = index2->get("item");
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_TRUE(entry->pinned);
+}
+
+TEST_F(EvictionManagerTest, AllPinnedPreventsFurtherEviction) {
+    addEntry("a", 5000, 100);
+    addEntry("b", 5000, 200);
+    index_->pin("a");
+    index_->pin("b");
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 4000;
+    cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    int evicted = mgr.evict();
+    // Expired = 0 removed, policy eviction = 0 (all pinned)
+    EXPECT_EQ(evicted, 0);
+    EXPECT_TRUE(index_->has("a"));
+    EXPECT_TRUE(index_->has("b"));
+}

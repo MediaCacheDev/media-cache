@@ -81,6 +81,8 @@ export interface CacheEntryMetadata {
   score: number;
   /** Total number of cache hits for this entry. */
   accessCount: number;
+  /** If true, this entry survives eviction policies and sweeps. Only TTL expiry removes it. */
+  pinned: boolean;
 }
 
 /** Eviction policy — controls which items are removed first when the cache is full. */
@@ -130,6 +132,28 @@ export interface SyncConfig {
   removeOrphanedFiles?: boolean;
 }
 
+/** Proactive sweep configuration — periodically trim cache below a target size. */
+export interface ProactiveSweepConfig {
+  /** Enable proactive sweep. Default: false (opt-in). */
+  enabled?: boolean;
+  /** Target cache size as a percentage of maxCacheSize (0-100). Default: 50. */
+  targetPercent?: number;
+  /** How often to run the sweep, in hours. Default: 24. */
+  intervalHours?: number;
+}
+
+/** Idle cache decay configuration — shrink cache budget during inactivity. */
+export interface IdleCacheDecayConfig {
+  /** Enable idle cache decay. Default: false (opt-in). */
+  enabled?: boolean;
+  /** Days of inactivity for the cache budget to halve. Default: 7. */
+  halfLifeDays?: number;
+  /** Minimum cache budget floor in bytes. Default: 0. */
+  minBudgetBytes?: number;
+  /** How often to check and sweep during idle, in hours. Default: 12. */
+  sweepIntervalHours?: number;
+}
+
 /** Options for createMediaCache — the birth configuration of the cache. */
 export interface MediaCacheConfig {
   storage: StorageAdapter;
@@ -177,6 +201,10 @@ export interface MediaCacheConfig {
    * `true` uses defaults (50 MB). Pass an object to configure.
    */
   segmentTee?: boolean | import("./segment-tee.js").SegmentTeeConfig;
+  /** Proactive sweep — periodically evict low-priority items to a target size. */
+  proactiveSweep?: ProactiveSweepConfig;
+  /** Idle cache decay — shrink cache budget exponentially during inactivity. */
+  idleCacheDecay?: IdleCacheDecayConfig;
 }
 
 /** Concurrency configuration. */
@@ -228,6 +256,8 @@ export interface CacheRequestOptions {
   resolveSignedUrl?: SignedUrlResolver;
   /** Per-request cache key derivation strategy. Overrides global config. */
   cacheKeyStrategy?: CacheKeyStrategy;
+  /** Pin this entry — it will survive eviction policies and sweeps. */
+  pinned?: boolean;
 }
 
 /** Download progress event. */
@@ -435,6 +465,8 @@ export interface MediaCache {
   invalidateByTag(tag: string): Promise<void>;
   delete(key: string): Promise<void>;
   deleteMany(keys: string[]): Promise<void>;
+  pin(key: string): Promise<void>;
+  unpin(key: string): Promise<void>;
   clear(): Promise<void>;
   list(): Promise<CacheEntryMetadata[]>;
   stats(): Promise<CacheStats>;

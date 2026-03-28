@@ -65,6 +65,32 @@ enum EventType {
   const EventType(this.value);
 }
 
+class ProactiveSweepConfig {
+  final bool enabled;
+  final double targetPercent;
+  final double intervalHours;
+
+  const ProactiveSweepConfig({
+    this.enabled = false,
+    this.targetPercent = 50.0,
+    this.intervalHours = 24.0,
+  });
+}
+
+class IdleCacheDecayConfig {
+  final bool enabled;
+  final double halfLifeDays;
+  final int minBudgetBytes;
+  final double sweepIntervalHours;
+
+  const IdleCacheDecayConfig({
+    this.enabled = false,
+    this.halfLifeDays = 7.0,
+    this.minBudgetBytes = 0,
+    this.sweepIntervalHours = 12.0,
+  });
+}
+
 class CacheConfig {
   final String basePath;
   final int maxSizeBytes;
@@ -82,6 +108,8 @@ class CacheConfig {
   final int decayHalfLifeMs;
   final double sizeWeight;
   final double ageWeight;
+  final ProactiveSweepConfig proactiveSweep;
+  final IdleCacheDecayConfig idleCacheDecay;
 
   const CacheConfig({
     required this.basePath,
@@ -100,6 +128,8 @@ class CacheConfig {
     this.decayHalfLifeMs = 604800000,
     this.sizeWeight = 0.0,
     this.ageWeight = 0.0,
+    this.proactiveSweep = const ProactiveSweepConfig(),
+    this.idleCacheDecay = const IdleCacheDecayConfig(),
   });
 }
 
@@ -166,6 +196,7 @@ class CacheEntry {
   final int createdAt;
   final int lastAccessedAt;
   final int expiresAt;
+  final bool pinned;
 
   const CacheEntry({
     required this.key,
@@ -176,6 +207,7 @@ class CacheEntry {
     required this.createdAt,
     required this.lastAccessedAt,
     required this.expiresAt,
+    this.pinned = false,
   });
 
   double get cachedPercent =>

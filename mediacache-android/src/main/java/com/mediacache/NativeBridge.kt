@@ -17,9 +17,23 @@ object NativeBridge {
         retryBackoff: Int, retryBackoffDelayMs: Long,
         retryOnReconnect: Int, connectivityPtr: Long,
         evictionPolicy: Int, decayHalfLifeMs: Long,
-        sizeWeight: Double, ageWeight: Double
+        sizeWeight: Double, ageWeight: Double,
+        proactiveSweepEnabled: Int, proactiveSweepTargetPct: Double,
+        proactiveSweepIntervalHours: Double,
+        idleDecayEnabled: Int, idleDecayHalfLifeDays: Double,
+        idleDecayMinBudgetBytes: Long, idleDecaySweepIntervalHours: Double
     ): Long
     external fun destroyCache(ptr: Long)
+
+    // Sweep & Activity
+    external fun markActive(ptr: Long)
+    external fun runProactiveSweep(ptr: Long): Int
+    external fun runIdleSweep(ptr: Long): Int
+    external fun runBackgroundSweep(ptr: Long): Int
+
+    // Pin / Unpin
+    external fun pin(ptr: Long, key: String)
+    external fun unpin(ptr: Long, key: String)
 
     // Connectivity
     external fun createConnectivityObserver(): Long

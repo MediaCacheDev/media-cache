@@ -1,4 +1,4 @@
-import type { StorageAdapter } from "./types.js";
+import type { StorageAdapter, ProactiveSweepConfig, IdleCacheDecayConfig } from "./types.js";
 import type { MetadataStore } from "./metadata-store.js";
 import type { CacheEventEmitter } from "./event-emitter.js";
 import type { PluginRunner } from "./plugin-runner.js";
@@ -6,13 +6,20 @@ import { createNamespacedLogger } from "./log.js";
 
 const log = createNamespacedLogger("eviction");
 
+const LAST_ACTIVE_KEY = "__mediacache_lastActiveAt__";
+
 /**
  * Eviction manager — handles policy-based eviction, TTL expiry, and size-based cleanup.
  * The Great Forgetting is not chaos; it is governed by policy.
  */
 export class EvictionManager {
   private cleanupTimer: ReturnType<typeof setInterval> | null = null;
+  private proactiveSweepTimer: ReturnType<typeof setInterval> | null = null;
+  private idleSweepTimer: ReturnType<typeof setInterval> | null = null;
   private policyType: string;
+  private lastActiveAt: number = Date.now();
+  private proactiveSweepConfig: Required<ProactiveSweepConfig>;
+  private idleCacheDecayConfig: Required<IdleCacheDecayConfig>;
 
   constructor(
     private storage: StorageAdapter,
@@ -21,17 +28,65 @@ export class EvictionManager {
     private plugins: PluginRunner,
     private maxCacheSize: number | null,
     private cleanupInterval: number | null,
-    policyType: string = "decay"
+    policyType: string = "decay",
+    proactiveSweep?: ProactiveSweepConfig,
+    idleCacheDecay?: IdleCacheDecayConfig,
   ) {
     this.policyType = policyType;
+    this.proactiveSweepConfig = {
+      enabled: proactiveSweep?.enabled ?? false,
+      targetPercent: proactiveSweep?.targetPercent ?? 50,
+      intervalHours: proactiveSweep?.intervalHours ?? 24,
+    };
+    this.idleCacheDecayConfig = {
+      enabled: idleCacheDecay?.enabled ?? false,
+      halfLifeDays: idleCacheDecay?.halfLifeDays ?? 7,
+      minBudgetBytes: idleCacheDecay?.minBudgetBytes ?? 0,
+      sweepIntervalHours: idleCacheDecay?.sweepIntervalHours ?? 12,
+    };
   }
 
-  start(): void {
+  async start(): Promise<void> {
+    // Restore persisted lastActiveAt
+    await this.loadLastActiveAt();
+
+    // Startup catch-up sweep (before markActive resets the idle budget)
+    await this.runBackgroundSweep();
+
+    this.markActive();
+
     if (this.cleanupInterval && this.cleanupInterval > 0) {
       this.cleanupTimer = setInterval(
         () => void this.runCleanup(),
         this.cleanupInterval * 1000
       );
+    }
+
+    if (this.proactiveSweepConfig.enabled) {
+      const intervalMs = this.proactiveSweepConfig.intervalHours * 3_600_000;
+      this.proactiveSweepTimer = setInterval(
+        () => void this.runProactiveSweep(),
+        intervalMs
+      );
+    }
+
+    if (this.idleCacheDecayConfig.enabled) {
+      const intervalMs = this.idleCacheDecayConfig.sweepIntervalHours * 3_600_000;
+      this.idleSweepTimer = setInterval(
+        () => void this.runIdleSweep(),
+        intervalMs
+      );
+    }
+
+    // Web: persist lastActiveAt and run catch-up sweep on visibility changes
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") {
+          void this.persistLastActiveAt();
+        } else {
+          void this.runBackgroundSweep().then(() => this.markActive());
+        }
+      });
     }
   }
 
@@ -40,6 +95,19 @@ export class EvictionManager {
       clearInterval(this.cleanupTimer);
       this.cleanupTimer = null;
     }
+    if (this.proactiveSweepTimer) {
+      clearInterval(this.proactiveSweepTimer);
+      this.proactiveSweepTimer = null;
+    }
+    if (this.idleSweepTimer) {
+      clearInterval(this.idleSweepTimer);
+      this.idleSweepTimer = null;
+    }
+  }
+
+  markActive(): void {
+    this.lastActiveAt = Date.now();
+    void this.persistLastActiveAt();
   }
 
   /**
@@ -112,6 +180,116 @@ export class EvictionManager {
       reason,
       freedBytes,
     });
+  }
+
+  /**
+   * Proactive sweep: trim to targetPercent of maxCacheSize, even when under limit.
+   */
+  async runProactiveSweep(): Promise<number> {
+    if (!this.proactiveSweepConfig.enabled || this.maxCacheSize === null) return 0;
+
+    const targetSize = this.maxCacheSize * this.proactiveSweepConfig.targetPercent / 100;
+
+    let count = 0;
+    await this.removeExpired();
+
+    let totalSize = await this.storage.getTotalSize();
+    while (totalSize > targetSize) {
+      const candidates = this.metadata.getEvictionCandidates(1);
+      if (candidates.length === 0) break;
+
+      const entry = candidates[0];
+      const entrySize = entry.size;
+
+      await this.evict(entry.key, this.policyType);
+      totalSize -= entrySize;
+      count++;
+    }
+    return count;
+  }
+
+  /**
+   * Idle sweep: compute decaying budget based on inactivity, evict down to it.
+   */
+  async runIdleSweep(): Promise<number> {
+    if (!this.idleCacheDecayConfig.enabled || this.maxCacheSize === null) return 0;
+
+    const budget = this.computeIdleBudget();
+
+    let count = 0;
+    await this.removeExpired();
+
+    let totalSize = await this.storage.getTotalSize();
+    while (totalSize > budget) {
+      const candidates = this.metadata.getEvictionCandidates(1);
+      if (candidates.length === 0) break;
+
+      const entry = candidates[0];
+      const entrySize = entry.size;
+
+      await this.evict(entry.key, this.policyType);
+      totalSize -= entrySize;
+      count++;
+    }
+    return count;
+  }
+
+  /**
+   * Run both proactive sweep and idle sweep.
+   */
+  async runBackgroundSweep(): Promise<number> {
+    let total = 0;
+    total += await this.runProactiveSweep();
+    total += await this.runIdleSweep();
+    return total;
+  }
+
+  /**
+   * Compute the effective cache budget based on idle time.
+   * budget = maxCacheSize * exp(-ln2 / halfLifeDays * idleDays)
+   */
+  computeIdleBudget(): number {
+    if (!this.idleCacheDecayConfig.enabled || this.maxCacheSize === null) {
+      return this.maxCacheSize ?? Infinity;
+    }
+
+    const idleMs = Date.now() - this.lastActiveAt;
+    if (idleMs <= 0) return this.maxCacheSize;
+
+    const idleDays = idleMs / 86_400_000;
+    const halfLifeDays = this.idleCacheDecayConfig.halfLifeDays || 7;
+
+    const decayFactor = Math.exp(-Math.LN2 / halfLifeDays * idleDays);
+    let budget = Math.floor(this.maxCacheSize * decayFactor);
+
+    budget = Math.max(budget, this.idleCacheDecayConfig.minBudgetBytes);
+    budget = Math.min(budget, this.maxCacheSize);
+
+    return budget;
+  }
+
+  private async loadLastActiveAt(): Promise<void> {
+    try {
+      const raw = await this.storage.read(LAST_ACTIVE_KEY);
+      if (raw) {
+        const text = new TextDecoder().decode(raw);
+        const val = parseInt(text, 10);
+        if (!isNaN(val) && val > 0) {
+          this.lastActiveAt = val;
+        }
+      }
+    } catch {
+      // Ignore — use current time
+    }
+  }
+
+  private async persistLastActiveAt(): Promise<void> {
+    try {
+      const buf = new TextEncoder().encode(String(this.lastActiveAt)).buffer as ArrayBuffer;
+      await this.storage.write(LAST_ACTIVE_KEY, buf);
+    } catch {
+      // Best-effort persistence
+    }
   }
 
   /**

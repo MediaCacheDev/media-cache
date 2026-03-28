@@ -77,6 +77,13 @@ function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
     decayHalfLifeMs: config.decayHalfLifeMs ?? 604_800_000,
     sizeWeight: config.sizeWeight ?? 0,
     ageWeight: config.ageWeight ?? 0,
+    proactiveSweepEnabled: config.proactiveSweep?.enabled ?? false,
+    proactiveSweepTargetPct: config.proactiveSweep?.targetPercent ?? 50,
+    proactiveSweepIntervalHours: config.proactiveSweep?.intervalHours ?? 24,
+    idleDecayEnabled: config.idleCacheDecay?.enabled ?? false,
+    idleDecayHalfLifeDays: config.idleCacheDecay?.halfLifeDays ?? 7,
+    idleDecayMinBudgetBytes: config.idleCacheDecay?.minBudgetBytes ?? 0,
+    idleDecaySweepIntervalHours: config.idleCacheDecay?.sweepIntervalHours ?? 12,
   };
 }
 
@@ -140,6 +147,16 @@ export class MediaCache {
   invalidate(key: string): void {
     this.ensureAlive();
     this._nm.invalidate(this._instanceId, key);
+  }
+
+  async pin(key: string): Promise<void> {
+    this.ensureAlive();
+    return this._nm.pin(this._instanceId, key);
+  }
+
+  async unpin(key: string): Promise<void> {
+    this.ensureAlive();
+    return this._nm.unpin(this._instanceId, key);
   }
 
   invalidateByTag(tag: string): number {

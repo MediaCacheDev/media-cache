@@ -23,6 +23,7 @@ struct CacheEntry {
     int64_t signedUrlExpiresAt = 0; // epoch ms, 0 = not a signed URL
     double score = 0.0;           // decay score — updated on every access
     int64_t accessCount = 0;      // total cache hits
+    bool pinned = false;          // pinned entries survive eviction (only TTL removes them)
 };
 
 class CacheIndex {
@@ -35,6 +36,9 @@ public:
     bool has(const std::string& key) const;
     void touch(const std::string& key);  // update lastAccessedAt to now
     void touchWithDecay(const std::string& key, double lambda);  // update score + accessCount
+
+    void pin(const std::string& key);
+    void unpin(const std::string& key);
 
     std::vector<CacheEntry> getAll() const;
     std::vector<CacheEntry> getByTag(const std::string& tag) const;
@@ -50,6 +54,9 @@ public:
     const std::unordered_map<std::string, CacheEntry>& entries() const;
     std::unordered_map<std::string, CacheEntry>& entriesMut();
 
+    int64_t lastActiveAt() const;
+    void setLastActiveAt(int64_t ms);
+
     void persist();  // write to disk as JSON
     void load();     // read from disk JSON
 
@@ -57,6 +64,7 @@ private:
     std::string indexFilePath_;
     mutable std::mutex mutex_;
     std::unordered_map<std::string, CacheEntry> entries_;
+    int64_t lastActiveAt_ = 0;
 };
 
 }  // namespace mediacache

@@ -33,6 +33,13 @@ class MediaCacheAndroid {
       'decayHalfLifeMs': config.decayHalfLifeMs,
       'sizeWeight': config.sizeWeight,
       'ageWeight': config.ageWeight,
+      'proactiveSweepEnabled': config.proactiveSweep.enabled ? 1 : 0,
+      'proactiveSweepTargetPct': config.proactiveSweep.targetPercent,
+      'proactiveSweepIntervalHours': config.proactiveSweep.intervalHours,
+      'idleDecayEnabled': config.idleCacheDecay.enabled ? 1 : 0,
+      'idleDecayHalfLifeDays': config.idleCacheDecay.halfLifeDays,
+      'idleDecayMinBudgetBytes': config.idleCacheDecay.minBudgetBytes,
+      'idleDecaySweepIntervalHours': config.idleCacheDecay.sweepIntervalHours,
     });
     _cachePtr = (result!['cachePtr'] as num).toInt();
     _connectivityPtr = (result['connectivityPtr'] as num).toInt();
@@ -105,6 +112,22 @@ class MediaCacheAndroid {
   Future<void> invalidate(String key) async {
     _checkDisposed();
     await _channel.invokeMethod('invalidate', {
+      'cachePtr': _cachePtr,
+      'key': key,
+    });
+  }
+
+  Future<void> pin(String key) async {
+    _checkDisposed();
+    await _channel.invokeMethod('pin', {
+      'cachePtr': _cachePtr,
+      'key': key,
+    });
+  }
+
+  Future<void> unpin(String key) async {
+    _checkDisposed();
+    await _channel.invokeMethod('unpin', {
       'cachePtr': _cachePtr,
       'key': key,
     });
@@ -185,6 +208,7 @@ class MediaCacheAndroid {
         createdAt: (m['createdAt'] as num?)?.toInt() ?? 0,
         lastAccessedAt: (m['lastAccessedAt'] as num?)?.toInt() ?? 0,
         expiresAt: (m['expiresAt'] as num?)?.toInt() ?? 0,
+        pinned: m['pinned'] as bool? ?? false,
       );
     }).toList();
   }

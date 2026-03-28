@@ -13,11 +13,26 @@ namespace mediacache {
 
 class RangeStore;  // forward declaration
 
+struct ProactiveSweepConfig {
+    bool enabled = false;
+    double targetPercent = 50.0;    // 0-100
+    double intervalHours = 24.0;
+};
+
+struct IdleCacheDecayConfig {
+    bool enabled = false;
+    double halfLifeDays = 7.0;
+    int64_t minBudgetBytes = 0;
+    double sweepIntervalHours = 12.0;
+};
+
 struct EvictionConfig {
     int64_t maxCacheSize = 500 * 1024 * 1024;  // 500MB default
     int64_t cleanupIntervalMs = 3600000;         // 1 hour
     bool lazyTTLCheck = true;
     std::shared_ptr<IEvictionPolicy> policy;
+    ProactiveSweepConfig proactiveSweep;
+    IdleCacheDecayConfig idleCacheDecay;
 };
 
 class EvictionManager {
@@ -38,6 +53,15 @@ public:
     IEvictionPolicy* policy() const { return config_.policy.get(); }
     void touch(const std::string& key);
 
+    void markActive();
+    int64_t lastActiveAt() const;
+
+    int runProactiveSweep();
+    int runIdleSweep();
+    int runBackgroundSweep();
+
+    int64_t computeIdleBudget() const;
+
 private:
     CacheIndex& index_;
     RangeStore& store_;
@@ -49,6 +73,8 @@ private:
 
     int evictExpired();
     int evictByPolicy(int64_t targetSize);
+
+    int64_t nowMs() const;
 };
 
 }  // namespace mediacache

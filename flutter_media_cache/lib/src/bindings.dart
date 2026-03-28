@@ -179,7 +179,12 @@ final class McEntry extends Struct {
   external int lastAccessedAt;
   @Int64()
   external int expiresAt;
+  @Int32()
+  external int pinned;
 }
+
+typedef McPinNative = Void Function(Pointer<Void> cache, Pointer<Utf8> key);
+typedef McPinDart = void Function(Pointer<Void> cache, Pointer<Utf8> key);
 
 typedef McEntryCountNative = Int32 Function(Pointer<Void> cache);
 typedef McEntryCountDart = int Function(Pointer<Void> cache);
@@ -289,6 +294,8 @@ class MediaCacheBindings {
   late final McGetStatsDart getStats;
   late final McGetMetricsDart getMetrics;
   late final McResetMetricsDart resetMetrics;
+  late final McPinDart pin;
+  late final McPinDart unpin;
   late final McEntryCountDart entryCount;
   late final McListAllDart listAll;
   late final McSyncDart sync;
@@ -335,6 +342,8 @@ class MediaCacheBindings {
     resetMetrics =
         _lib.lookupFunction<McResetMetricsNative, McResetMetricsDart>(
             'mc_reset_metrics');
+    pin = _lib.lookupFunction<McPinNative, McPinDart>('mc_pin');
+    unpin = _lib.lookupFunction<McPinNative, McPinDart>('mc_unpin');
     entryCount = _lib
         .lookupFunction<McEntryCountNative, McEntryCountDart>('mc_entry_count');
     listAll =

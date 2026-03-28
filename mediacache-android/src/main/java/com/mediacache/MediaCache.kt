@@ -36,6 +36,19 @@ enum class VideoPrefetchStrategy {
     PROGRESSIVE
 }
 
+data class ProactiveSweepConfig(
+    val enabled: Boolean = false,
+    val targetPercent: Double = 50.0,
+    val intervalHours: Double = 24.0,
+)
+
+data class IdleCacheDecayConfig(
+    val enabled: Boolean = false,
+    val halfLifeDays: Double = 7.0,
+    val minBudgetBytes: Long = 0,
+    val sweepIntervalHours: Double = 12.0,
+)
+
 data class CacheConfig(
     val basePath: String,
     val maxSizeBytes: Long = 500L * 1024 * 1024,
@@ -50,6 +63,8 @@ data class CacheConfig(
     val retryBackoffDelayMs: Long = 1000,
     val retryOnReconnect: Boolean = true,
     val evictionPolicy: EvictionPolicy = DecayEvictionPolicy(),
+    val proactiveSweep: ProactiveSweepConfig = ProactiveSweepConfig(),
+    val idleCacheDecay: IdleCacheDecayConfig = IdleCacheDecayConfig(),
 )
 
 data class CacheResult(
@@ -98,7 +113,8 @@ data class CacheEntry(
     val createdAt: Long,
     val lastAccessedAt: Long,
     val expiresAt: Long,
-    val tags: List<String>
+    val tags: List<String>,
+    val pinned: Boolean = false
 )
 
 data class CacheMetrics(
@@ -349,6 +365,36 @@ class MediaCache private constructor(nativePtr: Long) {
         NativeBridge.cancelAllDownloads(nativePtr)
     }
 
+    fun markActive() {
+        checkNotDestroyed()
+        NativeBridge.markActive(nativePtr)
+    }
+
+    fun runProactiveSweep(): Int {
+        checkNotDestroyed()
+        return NativeBridge.runProactiveSweep(nativePtr)
+    }
+
+    fun runIdleSweep(): Int {
+        checkNotDestroyed()
+        return NativeBridge.runIdleSweep(nativePtr)
+    }
+
+    fun runBackgroundSweep(): Int {
+        checkNotDestroyed()
+        return NativeBridge.runBackgroundSweep(nativePtr)
+    }
+
+    fun pin(key: String) {
+        checkNotDestroyed()
+        NativeBridge.pin(nativePtr, key)
+    }
+
+    fun unpin(key: String) {
+        checkNotDestroyed()
+        NativeBridge.unpin(nativePtr, key)
+    }
+
     fun getNativePtr(): Long {
         checkNotDestroyed()
         return nativePtr
@@ -385,7 +431,8 @@ class MediaCache private constructor(nativePtr: Long) {
             createdAt = obj.optLong("createdAt", 0),
             lastAccessedAt = obj.optLong("lastAccessedAt", 0),
             expiresAt = obj.optLong("expiresAt", 0),
-            tags = tags
+            tags = tags,
+            pinned = obj.optBoolean("pinned", false)
         )
     }
 
@@ -415,7 +462,14 @@ class MediaCache private constructor(nativePtr: Long) {
                 builtIn?.nativeType ?: 2,
                 builtIn?.decayHalfLifeMs ?: 604_800_000,
                 builtIn?.sizeWeight ?: 0.0,
-                builtIn?.ageWeight ?: 0.0
+                builtIn?.ageWeight ?: 0.0,
+                if (config.proactiveSweep.enabled) 1 else 0,
+                config.proactiveSweep.targetPercent,
+                config.proactiveSweep.intervalHours,
+                if (config.idleCacheDecay.enabled) 1 else 0,
+                config.idleCacheDecay.halfLifeDays,
+                config.idleCacheDecay.minBudgetBytes,
+                config.idleCacheDecay.sweepIntervalHours
             )
         }
     }

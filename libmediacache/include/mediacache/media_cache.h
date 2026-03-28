@@ -31,6 +31,8 @@ struct MediaCacheConfig {
     std::shared_ptr<ConnectivityObserver> connectivity;
     /** Pluggable eviction policy. If null, a DecayEvictionPolicy with default params is used. */
     std::shared_ptr<IEvictionPolicy> evictionPolicy;
+    ProactiveSweepConfig proactiveSweep;
+    IdleCacheDecayConfig idleCacheDecay;
 };
 
 class MediaCache {
@@ -97,6 +99,14 @@ public:
 
     // Events
     std::function<void()> on(EventType type, EventListener listener);
+
+    // Sweep & Activity
+    void markActive();
+    void pin(const std::string& key);
+    void unpin(const std::string& key);
+    int runProactiveSweep();
+    int runIdleSweep();
+    int runBackgroundSweep();
 
     // Downloads
     void cancelDownload(const std::string& key);

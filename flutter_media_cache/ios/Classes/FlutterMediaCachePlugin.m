@@ -100,6 +100,24 @@ static NSString *toJSON(id obj) {
                           [strArg(args, @"key") UTF8String]);
             result(nil);
         }
+        else if ([m isEqualToString:@"pin"]) {
+            NSString *key = args[@"key"];
+            if (!key) {
+                result([FlutterError errorWithCode:@"ARG" message:@"key required" details:nil]);
+                return;
+            }
+            mc_pin((void *)(intptr_t)llArg(args, @"cachePtr"), [key UTF8String]);
+            result(nil);
+        }
+        else if ([m isEqualToString:@"unpin"]) {
+            NSString *key = args[@"key"];
+            if (!key) {
+                result([FlutterError errorWithCode:@"ARG" message:@"key required" details:nil]);
+                return;
+            }
+            mc_unpin((void *)(intptr_t)llArg(args, @"cachePtr"), [key UTF8String]);
+            result(nil);
+        }
         else if ([m isEqualToString:@"invalidateByTag"]) {
             result(@(mc_invalidate_by_tag((void *)(intptr_t)llArg(args, @"cachePtr"),
                                           [strArg(args, @"tag") UTF8String])));
@@ -201,6 +219,14 @@ static NSString *toJSON(id obj) {
     if (cfg.decay_half_life_ms <= 0) cfg.decay_half_life_ms = 604800000;
     cfg.size_weight         = [args[@"sizeWeight"] doubleValue];
     cfg.age_weight          = [args[@"ageWeight"] doubleValue];
+
+    cfg.proactive_sweep_enabled        = intArg(args, @"proactiveSweepEnabled", 0);
+    cfg.proactive_sweep_target_pct     = [args[@"proactiveSweepTargetPct"] doubleValue];
+    cfg.proactive_sweep_interval_hours = [args[@"proactiveSweepIntervalHours"] doubleValue];
+    cfg.idle_decay_enabled             = intArg(args, @"idleDecayEnabled", 0);
+    cfg.idle_decay_half_life_days      = [args[@"idleDecayHalfLifeDays"] doubleValue];
+    cfg.idle_decay_min_budget_bytes    = llArg(args, @"idleDecayMinBudgetBytes");
+    cfg.idle_decay_sweep_interval_hours = [args[@"idleDecaySweepIntervalHours"] doubleValue];
 
     void *connectivityPtr = NULL;
     if (cfg.retry.enabled && cfg.retry.retry_on_reconnect) {
@@ -343,6 +369,7 @@ static NSString *toJSON(id obj) {
             @"createdAt":      @(e.created_at),
             @"lastAccessedAt": @(e.last_accessed_at),
             @"expiresAt":      @(e.expires_at),
+            @"pinned":         e.pinned ? @YES : @NO,
         }];
     }
     free(entries);

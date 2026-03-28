@@ -37,6 +37,7 @@ export class MetadataStore {
         // Backward compat: entries persisted before eviction policies lack these fields
         if (entry.score === undefined) entry.score = 0;
         if (entry.accessCount === undefined) entry.accessCount = 0;
+        if (entry.pinned === undefined) entry.pinned = false;
         this.cache.set(entry.key, entry);
       }
     } catch (err) {
@@ -138,7 +139,7 @@ export class MetadataStore {
   }
 
   getEvictionCandidates(count: number): CacheEntryMetadata[] {
-    const all = this.getAll();
+    const all = this.getAll().filter((e) => !e.pinned);
     if (this.evictionPolicy) {
       return this.evictionPolicy.getEvictionCandidates(all).slice(0, count);
     }
@@ -202,6 +203,7 @@ export class MetadataStore {
       signedUrlExpiresAt: options.signedUrlExpiresAt ?? null,
       score: 1.0,
       accessCount: 1,
+      pinned: false,
     };
   }
 }

@@ -41,6 +41,17 @@ typedef struct {
     int64_t decay_half_life_ms;   // 0 = use default (604800000 = 7 days)
     double size_weight;           // decay policy size weight (default 0.0)
     double age_weight;            // decay policy age weight (default 0.0)
+
+    // Proactive sweep
+    int proactive_sweep_enabled;           // boolean
+    double proactive_sweep_target_pct;     // 0-100, default 50
+    double proactive_sweep_interval_hours; // default 24
+
+    // Idle cache decay
+    int idle_decay_enabled;                // boolean
+    double idle_decay_half_life_days;      // default 7
+    int64_t idle_decay_min_budget_bytes;   // floor, default 0
+    double idle_decay_sweep_interval_hours; // default 12
 } mc_config_t;
 
 // Lifecycle
@@ -77,6 +88,7 @@ typedef struct {
     // Returns the expires_at epoch ms (0 = unknown). Returns -1 on error.
     int64_t (*resolve_signed_url)(const char* key, char* url_out, int url_out_size, void* ctx);
     void* resolve_signed_url_ctx; // opaque context for the callback
+    int pinned;                   // boolean: if 1, pin the entry after get
 } mc_get_options_t;
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);
@@ -154,6 +166,7 @@ typedef struct {
     int64_t created_at;
     int64_t last_accessed_at;
     int64_t expires_at;
+    int pinned;           // boolean: 1 if pinned
 } mc_entry_t;
 
 int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries);
@@ -179,6 +192,16 @@ void mc_set_online(void* observer, int online);
 size_t mc_compute_tee_capacity(int64_t total_size, double duration_ms);
 // Resize the tee buffer for a specific key (auto-clamped to [512KB, 32MB]).
 void mc_resize_tee(mc_cache_t cache, const char* key, size_t capacity);
+
+// Sweep & Activity
+void mc_mark_active(mc_cache_t cache);
+int mc_run_proactive_sweep(mc_cache_t cache);
+int mc_run_idle_sweep(mc_cache_t cache);
+int mc_run_background_sweep(mc_cache_t cache);
+
+// Pin / Unpin — pinned entries survive eviction policies and sweeps (only TTL removes them)
+void mc_pin(mc_cache_t cache, const char* key);
+void mc_unpin(mc_cache_t cache, const char* key);
 
 // Events
 typedef void (*mc_event_callback_t)(int event_type, const char* key,

@@ -68,6 +68,7 @@ export interface CacheEntry {
   createdAt: number;
   lastAccessedAt: number;
   expiresAt: number;
+  pinned?: boolean;
 }
 
 export interface CacheMetrics {
@@ -141,6 +142,20 @@ export interface MediaCacheConfig {
   sizeWeight?: number;
   /** Weight given to entry age in decay scoring (default: 0). */
   ageWeight?: number;
+
+  /** Proactive sweep: periodically trim cache to a target percentage. */
+  proactiveSweep?: {
+    enabled?: boolean;
+    targetPercent?: number;
+    intervalHours?: number;
+  };
+  /** Idle cache decay: shrink cache budget during inactivity. */
+  idleCacheDecay?: {
+    enabled?: boolean;
+    halfLifeDays?: number;
+    minBudgetBytes?: number;
+    sweepIntervalHours?: number;
+  };
 }
 
 export interface VideoSource {
@@ -176,6 +191,13 @@ export interface NativeCreateConfig {
   decayHalfLifeMs: number;
   sizeWeight: number;
   ageWeight: number;
+  proactiveSweepEnabled: boolean;
+  proactiveSweepTargetPct: number;
+  proactiveSweepIntervalHours: number;
+  idleDecayEnabled: boolean;
+  idleDecayHalfLifeDays: number;
+  idleDecayMinBudgetBytes: number;
+  idleDecaySweepIntervalHours: number;
 }
 
 /**
@@ -191,6 +213,8 @@ export interface NativeMediaCache {
   get(instanceId: number, url: string, options: Record<string, unknown>): CacheResult | Promise<CacheResult>;
   has(instanceId: number, key: string): boolean;
   invalidate(instanceId: number, key: string): void;
+  pin(instanceId: number, key: string): Promise<void>;
+  unpin(instanceId: number, key: string): Promise<void>;
   invalidateByTag(instanceId: number, tag: string): number;
   clear(instanceId: number): void;
   stats(instanceId: number): CacheStats;

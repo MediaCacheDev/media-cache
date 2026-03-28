@@ -53,7 +53,9 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     plugins,
     config.maxCacheSize ?? null,
     config.cleanupInterval ?? null,
-    evictionPolicy.type
+    evictionPolicy.type,
+    config.proactiveSweep,
+    config.idleCacheDecay,
   );
 
   const fetcher = config.request ?? globalFetch();
@@ -104,8 +106,12 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
   async function ensureInitialized(): Promise<void> {
     if (initialized) return;
     await metadata.load();
-    eviction.start();
+    await eviction.start();
     initialized = true;
+  }
+
+  function touchActivity(): void {
+    eviction.markActive();
   }
 
   // ─── Public API ──────────────────────────────────────────
@@ -133,6 +139,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
       priority,
       async (signal) => {
         await ensureInitialized();
+        touchActivity();
 
         const optionsWithSignal = { ...options, signal };
         emitter.emit({
@@ -148,6 +155,17 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
             optionsWithSignal,
             strategyCtx
           );
+
+          if (optionsWithSignal.pinned) {
+            const key = result.metadata.key;
+            const entry = metadata.get(key);
+            if (entry) {
+              entry.pinned = true;
+              metadata.set(key, entry);
+              result.metadata.pinned = true;
+              await metadata.persist();
+            }
+          }
 
           // Enforce size limit after writes
           await eviction.enforceSizeLimit();
@@ -179,6 +197,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     options?: { cacheKey?: string; ttl?: number; tags?: string[] }
   ): Promise<string> {
     await ensureInitialized();
+    touchActivity();
     const key = options?.cacheKey ?? resolveCacheKey(url, {}, config);
 
     await config.storage.write(key, data);
@@ -321,6 +340,26 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     return metadata.has(key);
   }
 
+  async function pin(key: string): Promise<void> {
+    await ensureInitialized();
+    const entry = metadata.get(key);
+    if (entry) {
+      entry.pinned = true;
+      metadata.set(key, entry);
+      await metadata.persist();
+    }
+  }
+
+  async function unpin(key: string): Promise<void> {
+    await ensureInitialized();
+    const entry = metadata.get(key);
+    if (entry) {
+      entry.pinned = false;
+      metadata.set(key, entry);
+      await metadata.persist();
+    }
+  }
+
   function on<T extends CacheEvent = CacheEvent>(
     type: CacheEventType,
     listener: CacheEventListener<T>
@@ -385,6 +424,8 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
       if (key === METADATA_INDEX_KEY) continue;
       if (key.endsWith(RANGEMAP_SUFFIX)) continue;
       if (key.startsWith("__meta__:")) continue;
+      // EvictionManager persists last-active timestamp alongside cache blobs
+      if (key.startsWith("__mediacache_")) continue;
 
       if (!metadata.has(key)) {
         result.orphanedFiles.push(key);
@@ -449,6 +490,8 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     getMetrics,
     getQueueState,
     has,
+    pin,
+    unpin,
     on,
     destroy: destroyWithSync,
     hasSync,

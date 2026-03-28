@@ -117,6 +117,23 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
         cfg.evictionPolicy = createEvictionPolicy(ptype, dc);
     }
 
+    if (c->proactive_sweep_enabled) {
+        cfg.proactiveSweep.enabled = true;
+        cfg.proactiveSweep.targetPercent =
+            (c->proactive_sweep_target_pct > 0) ? c->proactive_sweep_target_pct : 50.0;
+        cfg.proactiveSweep.intervalHours =
+            (c->proactive_sweep_interval_hours > 0) ? c->proactive_sweep_interval_hours : 24.0;
+    }
+
+    if (c->idle_decay_enabled) {
+        cfg.idleCacheDecay.enabled = true;
+        cfg.idleCacheDecay.halfLifeDays =
+            (c->idle_decay_half_life_days > 0) ? c->idle_decay_half_life_days : 7.0;
+        cfg.idleCacheDecay.minBudgetBytes = c->idle_decay_min_budget_bytes;
+        cfg.idleCacheDecay.sweepIntervalHours =
+            (c->idle_decay_sweep_interval_hours > 0) ? c->idle_decay_sweep_interval_hours : 12.0;
+    }
+
     return cfg;
 }
 
@@ -174,13 +191,20 @@ static GetOptions optsFromC(const mc_get_options_t* c) {
             return { std::string(buf), expiresAt };
         };
     }
+    if (c->pinned) {
+        // Pinning handled post-get in mc_get
+    }
     return opts;
 }
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* c) {
     GetOptions opts;
     if (c) opts = optsFromC(c);
-    return getResultFromCpp(cast(cache)->get(url, opts));
+    auto result = cast(cache)->get(url, opts);
+    if (c && c->pinned) {
+        cast(cache)->pin(result.key);
+    }
+    return getResultFromCpp(result);
 }
 
 int mc_has(mc_cache_t cache, const char* key) {
@@ -335,6 +359,7 @@ int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries) {
         entries[i].created_at = all[i].createdAt;
         entries[i].last_accessed_at = all[i].lastAccessedAt;
         entries[i].expires_at = all[i].expiresAt;
+        entries[i].pinned = all[i].pinned ? 1 : 0;
     }
     return count;
 }
@@ -352,6 +377,32 @@ mc_sync_result_t mc_sync(mc_cache_t cache, int remove_orphans) {
     out.orphaned_files = static_cast<int>(r.orphanedFiles.size());
     out.removed_files = r.removedOrphanedFiles;
     return out;
+}
+
+// --- Sweep & Activity ---
+
+void mc_mark_active(mc_cache_t cache) {
+    cast(cache)->markActive();
+}
+
+int mc_run_proactive_sweep(mc_cache_t cache) {
+    return cast(cache)->runProactiveSweep();
+}
+
+int mc_run_idle_sweep(mc_cache_t cache) {
+    return cast(cache)->runIdleSweep();
+}
+
+int mc_run_background_sweep(mc_cache_t cache) {
+    return cast(cache)->runBackgroundSweep();
+}
+
+void mc_pin(mc_cache_t cache, const char* key) {
+    cast(cache)->pin(key);
+}
+
+void mc_unpin(mc_cache_t cache, const char* key) {
+    cast(cache)->unpin(key);
 }
 
 // --- Events ---

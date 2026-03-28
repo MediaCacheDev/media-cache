@@ -15,10 +15,12 @@ import com.mediacache.CacheStrategy
 import com.mediacache.DecayEvictionPolicy
 import com.mediacache.EventCallback
 import com.mediacache.GetOptions
+import com.mediacache.IdleCacheDecayConfig
 import com.mediacache.LFUEvictionPolicy
 import com.mediacache.LRUEvictionPolicy
 import com.mediacache.MediaCache
 import com.mediacache.NativeBridge
+import com.mediacache.ProactiveSweepConfig
 import java.io.File
 
 class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext) {
@@ -93,6 +95,14 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
             )
         }
 
+        val pSweepEnabled = config.hasKey("proactiveSweepEnabled") && config.getBoolean("proactiveSweepEnabled")
+        val pSweepTarget = if (config.hasKey("proactiveSweepTargetPct")) config.getDouble("proactiveSweepTargetPct") else 50.0
+        val pSweepInterval = if (config.hasKey("proactiveSweepIntervalHours")) config.getDouble("proactiveSweepIntervalHours") else 24.0
+        val idEnabled = config.hasKey("idleDecayEnabled") && config.getBoolean("idleDecayEnabled")
+        val idHalfLife = if (config.hasKey("idleDecayHalfLifeDays")) config.getDouble("idleDecayHalfLifeDays") else 7.0
+        val idMinBudget = if (config.hasKey("idleDecayMinBudgetBytes")) config.getDouble("idleDecayMinBudgetBytes").toLong() else 0L
+        val idSweepInterval = if (config.hasKey("idleDecaySweepIntervalHours")) config.getDouble("idleDecaySweepIntervalHours") else 12.0
+
         val cache = MediaCache(CacheConfig(
             basePath = basePath,
             maxSizeBytes = maxSizeBytes,
@@ -102,6 +112,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
             cleanupIntervalMs = cleanupIntervalMs,
             debug = debug,
             evictionPolicy = evictionPolicy,
+            proactiveSweep = ProactiveSweepConfig(pSweepEnabled, pSweepTarget, pSweepInterval),
+            idleCacheDecay = IdleCacheDecayConfig(idEnabled, idHalfLife, idMinBudget, idSweepInterval),
         ))
         val id = nextInstanceId++
         instances[id] = cache
@@ -171,6 +183,28 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
         getInstance(instanceId).invalidate(key)
     }
 
+    @ReactMethod
+    fun pin(instanceId: Int, key: String, promise: Promise) {
+        try {
+            val cache = instances[instanceId] ?: return promise.reject("NOT_FOUND", "Cache not found")
+            cache.pin(key)
+            promise.resolve(null)
+        } catch (e: Exception) {
+            promise.reject("ERROR", e.message)
+        }
+    }
+
+    @ReactMethod
+    fun unpin(instanceId: Int, key: String, promise: Promise) {
+        try {
+            val cache = instances[instanceId] ?: return promise.reject("NOT_FOUND", "Cache not found")
+            cache.unpin(key)
+            promise.resolve(null)
+        } catch (e: Exception) {
+            promise.reject("ERROR", e.message)
+        }
+    }
+
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun invalidateByTag(instanceId: Int, tag: String): Int = getInstance(instanceId).invalidateByTag(tag)
 
@@ -228,6 +262,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
             obj.putDouble("createdAt", e.createdAt.toDouble())
             obj.putDouble("lastAccessedAt", e.lastAccessedAt.toDouble())
             obj.putDouble("expiresAt", e.expiresAt.toDouble())
+            obj.putBoolean("pinned", e.pinned)
             arr.pushMap(obj)
         }
         return arr

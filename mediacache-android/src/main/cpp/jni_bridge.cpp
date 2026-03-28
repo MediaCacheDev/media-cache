@@ -46,7 +46,11 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
         jint retryBackoff, jlong retryBackoffDelayMs,
         jint retryOnReconnect, jlong connectivityPtr,
         jint evictionPolicy, jlong decayHalfLifeMs,
-        jdouble sizeWeight, jdouble ageWeight) {
+        jdouble sizeWeight, jdouble ageWeight,
+        jint proactiveSweepEnabled, jdouble proactiveSweepTargetPct,
+        jdouble proactiveSweepIntervalHours,
+        jint idleDecayEnabled, jdouble idleDecayHalfLifeDays,
+        jlong idleDecayMinBudgetBytes, jdouble idleDecaySweepIntervalHours) {
     JavaVM* jvm = nullptr;
     env->GetJavaVM(&jvm);
     mediacache::MediaCacheConfig config;
@@ -89,6 +93,17 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
         dc.ageWeight = ageWeight;
         config.evictionPolicy = mediacache::createEvictionPolicy(ptype, dc);
     }
+    if (proactiveSweepEnabled) {
+        config.proactiveSweep.enabled = true;
+        if (proactiveSweepTargetPct > 0) config.proactiveSweep.targetPercent = proactiveSweepTargetPct;
+        if (proactiveSweepIntervalHours > 0) config.proactiveSweep.intervalHours = proactiveSweepIntervalHours;
+    }
+    if (idleDecayEnabled) {
+        config.idleCacheDecay.enabled = true;
+        if (idleDecayHalfLifeDays > 0) config.idleCacheDecay.halfLifeDays = idleDecayHalfLifeDays;
+        config.idleCacheDecay.minBudgetBytes = idleDecayMinBudgetBytes;
+        if (idleDecaySweepIntervalHours > 0) config.idleCacheDecay.sweepIntervalHours = idleDecaySweepIntervalHours;
+    }
     auto* cache = new mediacache::MediaCache(config);
     return reinterpret_cast<jlong>(cache);
 }
@@ -96,6 +111,40 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
 JNIEXPORT void JNICALL
 Java_com_mediacache_NativeBridge_destroyCache(JNIEnv*, jobject, jlong ptr) {
     delete toCache(ptr);
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_markActive(JNIEnv*, jobject, jlong ptr) {
+    toCache(ptr)->markActive();
+}
+
+JNIEXPORT jint JNICALL
+Java_com_mediacache_NativeBridge_runProactiveSweep(JNIEnv*, jobject, jlong ptr) {
+    return toCache(ptr)->runProactiveSweep();
+}
+
+JNIEXPORT jint JNICALL
+Java_com_mediacache_NativeBridge_runIdleSweep(JNIEnv*, jobject, jlong ptr) {
+    return toCache(ptr)->runIdleSweep();
+}
+
+JNIEXPORT jint JNICALL
+Java_com_mediacache_NativeBridge_runBackgroundSweep(JNIEnv*, jobject, jlong ptr) {
+    return toCache(ptr)->runBackgroundSweep();
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_pin(
+        JNIEnv* env, jobject, jlong ptr, jstring key) {
+    auto k = jstringToString(env, key);
+    toCache(ptr)->pin(k);
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_unpin(
+        JNIEnv* env, jobject, jlong ptr, jstring key) {
+    auto k = jstringToString(env, key);
+    toCache(ptr)->unpin(k);
 }
 
 JNIEXPORT jint JNICALL
@@ -291,6 +340,7 @@ Java_com_mediacache_NativeBridge_getIndexJSON(JNIEnv* env, jobject, jlong ptr) {
         obj["lastAccessedAt"] = e.lastAccessedAt;
         obj["expiresAt"] = e.expiresAt;
         obj["complete"] = e.complete;
+        obj["pinned"] = e.pinned;
         json tags = json::array();
         for (const auto& t : e.tags) tags.push_back(t);
         obj["tags"] = tags;

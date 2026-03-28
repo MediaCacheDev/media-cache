@@ -60,6 +60,16 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     NativeBridge.invalidate(call.long("cachePtr"), call.string("key"))
                     result.success(null)
                 }
+                "pin" -> {
+                    val key = call.argument<String>("key") ?: return result.error("ARG", "key required", null)
+                    NativeBridge.pin(call.long("cachePtr"), key)
+                    result.success(null)
+                }
+                "unpin" -> {
+                    val key = call.argument<String>("key") ?: return result.error("ARG", "key required", null)
+                    NativeBridge.unpin(call.long("cachePtr"), key)
+                    result.success(null)
+                }
                 "invalidateByTag" -> {
                     result.success(NativeBridge.invalidateByTag(call.long("cachePtr"), call.string("tag")))
                 }
@@ -204,6 +214,13 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val decayHalfLifeMs = call.argument<Number>("decayHalfLifeMs")?.toLong() ?: 604_800_000L
         val sizeWeight = call.argument<Double>("sizeWeight") ?: 0.0
         val ageWeight = call.argument<Double>("ageWeight") ?: 0.0
+        val pSweepEnabled = call.argument<Int>("proactiveSweepEnabled") ?: 0
+        val pSweepTarget = call.argument<Double>("proactiveSweepTargetPct") ?: 50.0
+        val pSweepInterval = call.argument<Double>("proactiveSweepIntervalHours") ?: 24.0
+        val idEnabled = call.argument<Int>("idleDecayEnabled") ?: 0
+        val idHalfLife = call.argument<Double>("idleDecayHalfLifeDays") ?: 7.0
+        val idMinBudget = call.argument<Number>("idleDecayMinBudgetBytes")?.toLong() ?: 0L
+        val idSweepInterval = call.argument<Double>("idleDecaySweepIntervalHours") ?: 12.0
 
         val connectivityPtr = if (retryEnabled != 0 && retryOnReconnect != 0) {
             NativeBridge.createConnectivityObserver()
@@ -218,7 +235,9 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             retryBackoff, retryBackoffDelayMs,
             retryOnReconnect, connectivityPtr,
             evictionPolicy, decayHalfLifeMs,
-            sizeWeight, ageWeight
+            sizeWeight, ageWeight,
+            pSweepEnabled, pSweepTarget, pSweepInterval,
+            idEnabled, idHalfLife, idMinBudget, idSweepInterval
         )
 
         result.success(mapOf(

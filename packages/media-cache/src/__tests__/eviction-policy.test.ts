@@ -35,6 +35,7 @@ function createEntry(
     signedUrlExpiresAt: null,
     score: 0,
     accessCount: 0,
+    pinned: false,
     ...overrides,
   };
 }
@@ -323,5 +324,383 @@ describe("Cross-policy metadata consistency", () => {
       expect(entry.accessCount).toBeGreaterThan(0);
       expect(entry.lastAccessedAt).toBe(2000);
     }
+  });
+});
+
+// ─── EvictionManager Sweep Tests ─────────────────────────────
+
+import { EvictionManager } from "../eviction.js";
+import type { StorageAdapter } from "../types.js";
+import { MetadataStore } from "../metadata-store.js";
+import { CacheEventEmitter } from "../event-emitter.js";
+import { PluginRunner } from "../plugin-runner.js";
+
+function createMockStorage(sizes: Record<string, number> = {}): StorageAdapter {
+  const store = new Map<string, ArrayBuffer>();
+  for (const [key, size] of Object.entries(sizes)) {
+    store.set(key, new ArrayBuffer(size));
+  }
+  return {
+    async read(key) {
+      return store.get(key) ?? null;
+    },
+    async write(key, data) {
+      store.set(key, data);
+    },
+    async delete(key) {
+      store.delete(key);
+    },
+    async exists(key) {
+      return store.has(key);
+    },
+    async getSize(key) {
+      const d = store.get(key);
+      return d ? d.byteLength : null;
+    },
+    async listKeys() {
+      return Array.from(store.keys());
+    },
+    async getTotalSize() {
+      let total = 0;
+      for (const v of store.values()) total += v.byteLength;
+      return total;
+    },
+  };
+}
+
+function setupEvictionEnv(
+  entries: Array<{
+    key: string;
+    size: number;
+    lastAccessedAt?: number;
+    accessCount?: number;
+    score?: number;
+  }>,
+  maxCacheSize: number,
+) {
+  const sizes: Record<string, number> = {};
+  for (const e of entries) sizes[e.key] = e.size;
+  const storage = createMockStorage(sizes);
+  const metadata = new MetadataStore(storage);
+  metadata.setEvictionPolicy(new LRUEvictionPolicy());
+  const emitter = new CacheEventEmitter();
+  const plugins = new PluginRunner([]);
+  const now = Date.now();
+
+  for (const e of entries) {
+    metadata.set(e.key, createEntry({
+      key: e.key,
+      size: e.size,
+      lastAccessedAt: e.lastAccessedAt ?? now,
+      accessCount: e.accessCount ?? 0,
+      score: e.score ?? 0,
+    }));
+  }
+
+  return { storage, metadata, emitter, plugins, maxCacheSize };
+}
+
+describe("EvictionManager.computeIdleBudget", () => {
+  it("returns maxCacheSize when just marked active", () => {
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv([], 10000);
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 10000, null, "lru",
+      undefined,
+      { enabled: true, halfLifeDays: 7, minBudgetBytes: 0, sweepIntervalHours: 12 },
+    );
+    mgr.markActive();
+    expect(mgr.computeIdleBudget()).toBe(10000);
+  });
+
+  it("halves budget after one half-life of inactivity", () => {
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv([], 10000);
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 10000, null, "lru",
+      undefined,
+      { enabled: true, halfLifeDays: 7, minBudgetBytes: 0, sweepIntervalHours: 12 },
+    );
+    // Simulate 7 days idle by manipulating lastActiveAt via write+reload
+    (mgr as any).lastActiveAt = Date.now() - 7 * 86_400_000;
+    const budget = mgr.computeIdleBudget();
+    expect(budget).toBeGreaterThan(4500);
+    expect(budget).toBeLessThan(5500);
+  });
+
+  it("respects minBudgetBytes floor", () => {
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv([], 10000);
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 10000, null, "lru",
+      undefined,
+      { enabled: true, halfLifeDays: 1, minBudgetBytes: 3000, sweepIntervalHours: 12 },
+    );
+    (mgr as any).lastActiveAt = Date.now() - 30 * 86_400_000;
+    expect(mgr.computeIdleBudget()).toBe(3000);
+  });
+
+  it("returns Infinity when idle decay is disabled", () => {
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv([], 10000);
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 10000, null, "lru",
+      undefined,
+      { enabled: false, halfLifeDays: 7, minBudgetBytes: 0, sweepIntervalHours: 12 },
+    );
+    expect(mgr.computeIdleBudget()).toBe(10000);
+  });
+
+  it("markActive resets budget to full", () => {
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv([], 10000);
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 10000, null, "lru",
+      undefined,
+      { enabled: true, halfLifeDays: 7, minBudgetBytes: 0, sweepIntervalHours: 12 },
+    );
+    (mgr as any).lastActiveAt = Date.now() - 7 * 86_400_000;
+    expect(mgr.computeIdleBudget()).toBeLessThan(6000);
+    mgr.markActive();
+    expect(mgr.computeIdleBudget()).toBe(10000);
+  });
+});
+
+describe("EvictionManager.runProactiveSweep", () => {
+  it("evicts entries to reach target percentage", async () => {
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv(
+      [
+        { key: "a", size: 3000, lastAccessedAt: 100 },
+        { key: "b", size: 4000, lastAccessedAt: 200 },
+        { key: "c", size: 3000, lastAccessedAt: 300 },
+      ],
+      20000,
+    );
+
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 20000, null, "lru",
+      { enabled: true, targetPercent: 30, intervalHours: 24 },
+    );
+
+    const evicted = await mgr.runProactiveSweep();
+    expect(evicted).toBeGreaterThanOrEqual(1);
+    const total = await storage.getTotalSize();
+    expect(total).toBeLessThanOrEqual(6000);
+  });
+
+  it("no-ops when disabled", async () => {
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv(
+      [{ key: "a", size: 8000 }],
+      10000,
+    );
+
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 10000, null, "lru",
+      { enabled: false, targetPercent: 50, intervalHours: 24 },
+    );
+
+    const evicted = await mgr.runProactiveSweep();
+    expect(evicted).toBe(0);
+    expect(await storage.exists("a")).toBe(true);
+  });
+
+  it("no-ops when already under target", async () => {
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv(
+      [{ key: "a", size: 2000 }],
+      10000,
+    );
+
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 10000, null, "lru",
+      { enabled: true, targetPercent: 50, intervalHours: 24 },
+    );
+
+    const evicted = await mgr.runProactiveSweep();
+    expect(evicted).toBe(0);
+    expect(await storage.exists("a")).toBe(true);
+  });
+});
+
+describe("EvictionManager.runIdleSweep", () => {
+  it("evicts to reduced budget when idle", async () => {
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv(
+      [
+        { key: "a", size: 3000, lastAccessedAt: 100 },
+        { key: "b", size: 4000, lastAccessedAt: 200 },
+        { key: "c", size: 3000, lastAccessedAt: 300 },
+      ],
+      20000,
+    );
+
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 20000, null, "lru",
+      undefined,
+      { enabled: true, halfLifeDays: 1, minBudgetBytes: 0, sweepIntervalHours: 12 },
+    );
+
+    // Simulate 3 days idle: budget = 20000 * 2^(-3) = 2500
+    (mgr as any).lastActiveAt = Date.now() - 3 * 86_400_000;
+
+    const evicted = await mgr.runIdleSweep();
+    expect(evicted).toBeGreaterThanOrEqual(2);
+    const total = await storage.getTotalSize();
+    expect(total).toBeLessThanOrEqual(2500);
+  });
+
+  it("no-ops when disabled", async () => {
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv(
+      [{ key: "a", size: 8000 }],
+      10000,
+    );
+
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 10000, null, "lru",
+      undefined,
+      { enabled: false, halfLifeDays: 7, minBudgetBytes: 0, sweepIntervalHours: 12 },
+    );
+
+    const evicted = await mgr.runIdleSweep();
+    expect(evicted).toBe(0);
+  });
+});
+
+describe("EvictionManager.runBackgroundSweep", () => {
+  it("runs both proactive and idle sweeps", async () => {
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv(
+      [
+        { key: "a", size: 3000, lastAccessedAt: 100 },
+        { key: "b", size: 4000, lastAccessedAt: 200 },
+        { key: "c", size: 3000, lastAccessedAt: 300 },
+      ],
+      20000,
+    );
+
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 20000, null, "lru",
+      { enabled: true, targetPercent: 30, intervalHours: 24 },
+      { enabled: true, halfLifeDays: 1, minBudgetBytes: 0, sweepIntervalHours: 12 },
+    );
+
+    (mgr as any).lastActiveAt = Date.now() - 2 * 86_400_000;
+
+    const evicted = await mgr.runBackgroundSweep();
+    expect(evicted).toBeGreaterThanOrEqual(1);
+  });
+});
+
+// ─── Pinned Entry Tests ─────────────────────────────────────
+
+describe("Pinned entries", () => {
+  it("pinned entry survives size-based eviction", async () => {
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv(
+      [
+        { key: "pinned_item", size: 5000, lastAccessedAt: 100 },
+        { key: "normal_item", size: 5000, lastAccessedAt: 200 },
+      ],
+      6000,
+    );
+
+    const entry = metadata.get("pinned_item");
+    if (entry) { entry.pinned = true; metadata.set("pinned_item", entry); }
+
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 6000, null, "lru",
+    );
+
+    await mgr.runCleanup();
+    expect(metadata.has("pinned_item")).toBe(true);
+    expect(metadata.has("normal_item")).toBe(false);
+  });
+
+  it("pinned entry survives proactive sweep", async () => {
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv(
+      [
+        { key: "pinned_item", size: 5000, lastAccessedAt: 100 },
+        { key: "normal_item", size: 5000, lastAccessedAt: 200 },
+      ],
+      20000,
+    );
+
+    const entry = metadata.get("pinned_item");
+    if (entry) { entry.pinned = true; metadata.set("pinned_item", entry); }
+
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 20000, null, "lru",
+      { enabled: true, targetPercent: 30, intervalHours: 24 },
+    );
+
+    await mgr.runProactiveSweep();
+    expect(metadata.has("pinned_item")).toBe(true);
+    expect(metadata.has("normal_item")).toBe(false);
+  });
+
+  it("pinned entry still removed by TTL expiry", async () => {
+    const now = Date.now();
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv(
+      [{ key: "pinned_expired", size: 1000, lastAccessedAt: 100 }],
+      100000,
+    );
+
+    const entry = metadata.get("pinned_expired");
+    if (entry) {
+      entry.pinned = true;
+      entry.expiresAt = now - 5000;
+      metadata.set("pinned_expired", entry);
+    }
+
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 100000, null, "lru",
+    );
+
+    await mgr.runCleanup();
+    expect(metadata.has("pinned_expired")).toBe(false);
+  });
+
+  it("unpin allows subsequent eviction", async () => {
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv(
+      [
+        { key: "was_pinned", size: 5000, lastAccessedAt: 100 },
+        { key: "normal", size: 5000, lastAccessedAt: 200 },
+      ],
+      6000,
+    );
+
+    const entry = metadata.get("was_pinned");
+    if (entry) { entry.pinned = true; metadata.set("was_pinned", entry); }
+
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 6000, null, "lru",
+    );
+
+    await mgr.runCleanup();
+    expect(metadata.has("was_pinned")).toBe(true);
+
+    // Unpin and add a new entry to push over budget again
+    const e2 = metadata.get("was_pinned");
+    if (e2) { e2.pinned = false; metadata.set("was_pinned", e2); }
+    await storage.write("new_item", new ArrayBuffer(5000));
+    metadata.set("new_item", createEntry({ key: "new_item", size: 5000, lastAccessedAt: 300 }));
+
+    await mgr.runCleanup();
+    expect(metadata.has("was_pinned")).toBe(false);
+    expect(metadata.has("new_item")).toBe(true);
+  });
+
+  it("all-pinned prevents eviction even when over budget", async () => {
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv(
+      [
+        { key: "a", size: 5000, lastAccessedAt: 100 },
+        { key: "b", size: 5000, lastAccessedAt: 200 },
+      ],
+      4000,
+    );
+
+    for (const k of ["a", "b"]) {
+      const e = metadata.get(k);
+      if (e) { e.pinned = true; metadata.set(k, e); }
+    }
+
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 4000, null, "lru",
+    );
+
+    await mgr.runCleanup();
+    expect(metadata.has("a")).toBe(true);
+    expect(metadata.has("b")).toBe(true);
   });
 });

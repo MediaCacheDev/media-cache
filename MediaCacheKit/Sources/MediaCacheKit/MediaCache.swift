@@ -1,5 +1,8 @@
 import Foundation
 import CMediaCache
+#if canImport(BackgroundTasks)
+import BackgroundTasks
+#endif
 
 // MARK: - Enums
 
@@ -43,6 +46,33 @@ public enum EventType: Int32, Sendable {
 
 // MARK: - Configuration
 
+public struct ProactiveSweepConfig: Sendable {
+    public let enabled: Bool
+    public let targetPercent: Double
+    public let intervalHours: Double
+
+    public init(enabled: Bool = false, targetPercent: Double = 50.0, intervalHours: Double = 24.0) {
+        self.enabled = enabled
+        self.targetPercent = targetPercent
+        self.intervalHours = intervalHours
+    }
+}
+
+public struct IdleCacheDecayConfig: Sendable {
+    public let enabled: Bool
+    public let halfLifeDays: Double
+    public let minBudgetBytes: Int64
+    public let sweepIntervalHours: Double
+
+    public init(enabled: Bool = false, halfLifeDays: Double = 7.0,
+                minBudgetBytes: Int64 = 0, sweepIntervalHours: Double = 12.0) {
+        self.enabled = enabled
+        self.halfLifeDays = halfLifeDays
+        self.minBudgetBytes = minBudgetBytes
+        self.sweepIntervalHours = sweepIntervalHours
+    }
+}
+
 public struct CacheConfig: @unchecked Sendable {
     public let basePath: String
     public let maxSizeBytes: Int64
@@ -57,6 +87,8 @@ public struct CacheConfig: @unchecked Sendable {
     public let retryBackoffDelayMs: Int64
     public let retryOnReconnect: Bool
     public let evictionPolicy: EvictionPolicyProtocol
+    public let proactiveSweep: ProactiveSweepConfig
+    public let idleCacheDecay: IdleCacheDecayConfig
 
     public init(
         basePath: String? = nil,
@@ -71,7 +103,9 @@ public struct CacheConfig: @unchecked Sendable {
         retryBackoff: RetryBackoff = .exponential,
         retryBackoffDelayMs: Int64 = 1000,
         retryOnReconnect: Bool = true,
-        evictionPolicy: EvictionPolicyProtocol = DecayEvictionPolicy()
+        evictionPolicy: EvictionPolicyProtocol = DecayEvictionPolicy(),
+        proactiveSweep: ProactiveSweepConfig = ProactiveSweepConfig(),
+        idleCacheDecay: IdleCacheDecayConfig = IdleCacheDecayConfig()
     ) {
         if let basePath {
             self.basePath = basePath
@@ -91,6 +125,8 @@ public struct CacheConfig: @unchecked Sendable {
         self.retryBackoffDelayMs = retryBackoffDelayMs
         self.retryOnReconnect = retryOnReconnect
         self.evictionPolicy = evictionPolicy
+        self.proactiveSweep = proactiveSweep
+        self.idleCacheDecay = idleCacheDecay
     }
 }
 
@@ -170,6 +206,7 @@ public struct CacheEntry: Sendable, Identifiable {
     public let totalSize: Int64
     public let cachedBytes: Int64
     public let complete: Bool
+    public let pinned: Bool
     public let createdAt: Date
     public let lastAccessedAt: Date
     public let expiresAt: Date?
@@ -249,6 +286,13 @@ public final class MediaCache: @unchecked Sendable {
             } else {
                 c.eviction_policy = 2 // Decay default for custom (C++ side)
             }
+            c.proactive_sweep_enabled = config.proactiveSweep.enabled ? 1 : 0
+            c.proactive_sweep_target_pct = config.proactiveSweep.targetPercent
+            c.proactive_sweep_interval_hours = config.proactiveSweep.intervalHours
+            c.idle_decay_enabled = config.idleCacheDecay.enabled ? 1 : 0
+            c.idle_decay_half_life_days = config.idleCacheDecay.halfLifeDays
+            c.idle_decay_min_budget_bytes = config.idleCacheDecay.minBudgetBytes
+            c.idle_decay_sweep_interval_hours = config.idleCacheDecay.sweepIntervalHours
             return mc_create_with_urlsession(&c)
         }
         connectivityObserver = observer
@@ -445,6 +489,7 @@ public final class MediaCache: @unchecked Sendable {
                 totalSize: e.total_size,
                 cachedBytes: e.cached_bytes,
                 complete: e.complete != 0,
+                pinned: e.pinned != 0,
                 createdAt: Date(timeIntervalSince1970: Double(e.created_at) / 1000.0),
                 lastAccessedAt: Date(timeIntervalSince1970: Double(e.last_accessed_at) / 1000.0),
                 expiresAt: e.expires_at > 0 ? Date(timeIntervalSince1970: Double(e.expires_at) / 1000.0) : nil
@@ -552,6 +597,64 @@ public final class MediaCache: @unchecked Sendable {
         return StreamingSession(cache: native, key: key, url: url, cacheStrategy: resolvedStrategy)
     }
 
+    // MARK: Sweep & Activity
+
+    /// Reset the idle decay timer. Called automatically on cache operations.
+    public func markActive() {
+        mc_mark_active(native)
+    }
+
+    /// Run a proactive sweep on demand. Returns number of entries evicted.
+    @discardableResult
+    public func runProactiveSweep() -> Int {
+        Int(mc_run_proactive_sweep(native))
+    }
+
+    /// Run an idle decay sweep on demand. Returns number of entries evicted.
+    @discardableResult
+    public func runIdleSweep() -> Int {
+        Int(mc_run_idle_sweep(native))
+    }
+
+    /// Run both proactive and idle sweeps. Used by background tasks.
+    @discardableResult
+    public func runBackgroundSweep() -> Int {
+        Int(mc_run_background_sweep(native))
+    }
+
+    public func pin(_ key: String) {
+        mc_pin(native, key)
+    }
+
+    public func unpin(_ key: String) {
+        mc_unpin(native, key)
+    }
+
+    /// Register a BGProcessingTask for background sweeps (iOS 13+).
+    /// Call this once, typically in `application(_:didFinishLaunchingWithOptions:)`.
+    /// The app's Info.plist must include `com.mediacache.sweep` in
+    /// `BGTaskSchedulerPermittedIdentifiers`.
+    public static func registerBackgroundSweep(config: CacheConfig) {
+        guard config.proactiveSweep.enabled || config.idleCacheDecay.enabled else { return }
+        _storedSweepConfig = config
+        if #available(iOS 13.0, *) {
+            BGTaskScheduler.shared.register(
+                forTaskWithIdentifier: _sweepTaskIdentifier, using: nil
+            ) { task in
+                guard let task = task as? BGProcessingTask else { return }
+                guard let cfg = _storedSweepConfig else {
+                    task.setTaskCompleted(success: false)
+                    return
+                }
+                let cache = MediaCache(config: cfg)
+                cache.runBackgroundSweep()
+                task.setTaskCompleted(success: true)
+                _scheduleNextSweep(config: cfg)
+            }
+            _scheduleNextSweep(config: config)
+        }
+    }
+
     // MARK: Native Access
 
     /// Raw C pointer for advanced interop (e.g. `CacheResourceLoaderDelegate`).
@@ -621,4 +724,24 @@ private func withOptionalCString<R>(_ string: String?, _ body: (UnsafePointer<CC
         return string.withCString { body($0) }
     }
     return body(nil)
+}
+
+// MARK: - Background Sweep Scheduling
+
+private let _sweepTaskIdentifier = "com.mediacache.sweep"
+private var _storedSweepConfig: CacheConfig?
+
+@available(iOS 13.0, *)
+private func _scheduleNextSweep(config: CacheConfig) {
+    let intervalHours = min(
+        config.proactiveSweep.enabled ? config.proactiveSweep.intervalHours : .infinity,
+        config.idleCacheDecay.enabled ? config.idleCacheDecay.sweepIntervalHours : .infinity
+    )
+    guard intervalHours.isFinite else { return }
+
+    let request = BGProcessingTaskRequest(identifier: _sweepTaskIdentifier)
+    request.earliestBeginDate = Date(timeIntervalSinceNow: intervalHours * 3600)
+    request.requiresExternalPower = false
+    request.requiresNetworkConnectivity = false
+    try? BGTaskScheduler.shared.submit(request)
 }

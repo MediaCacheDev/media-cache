@@ -23,7 +23,8 @@ nlohmann::json entryToJson(const CacheEntry& e) {
         {"tags",           e.tags},
         {"complete",       e.complete},
         {"score",          e.score},
-        {"accessCount",    e.accessCount}
+        {"accessCount",    e.accessCount},
+        {"pinned",         e.pinned}
     };
 }
 
@@ -42,6 +43,7 @@ CacheEntry jsonToEntry(const nlohmann::json& j) {
     // Backward compatible: older indexes lack score/accessCount
     if (j.contains("score")) e.score = j["score"].get<double>();
     if (j.contains("accessCount")) e.accessCount = j["accessCount"].get<int64_t>();
+    if (j.contains("pinned")) e.pinned = j["pinned"].get<bool>();
     return e;
 }
 
@@ -99,6 +101,22 @@ void CacheIndex::touchWithDecay(const std::string& key, double lambda) {
         e.score = e.score * decayFactor + 1.0;
         e.accessCount++;
         e.lastAccessedAt = now;
+    }
+}
+
+void CacheIndex::pin(const std::string& key) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = entries_.find(key);
+    if (it != entries_.end()) {
+        it->second.pinned = true;
+    }
+}
+
+void CacheIndex::unpin(const std::string& key) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = entries_.find(key);
+    if (it != entries_.end()) {
+        it->second.pinned = false;
     }
 }
 
@@ -219,6 +237,16 @@ std::unordered_map<std::string, CacheEntry>& CacheIndex::entriesMut() {
     return entries_;
 }
 
+int64_t CacheIndex::lastActiveAt() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return lastActiveAt_;
+}
+
+void CacheIndex::setLastActiveAt(int64_t ms) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    lastActiveAt_ = ms;
+}
+
 int64_t CacheIndex::getTotalCachedSize() const {
     std::lock_guard<std::mutex> lock(mutex_);
     int64_t total = 0;
@@ -241,10 +269,15 @@ void CacheIndex::persist() {
         std::filesystem::create_directories(parentDir);
     }
 
-    nlohmann::json j = nlohmann::json::array();
+    nlohmann::json entriesArr = nlohmann::json::array();
     for (const auto& [k, v] : entries_) {
-        j.push_back(entryToJson(v));
+        entriesArr.push_back(entryToJson(v));
     }
+
+    nlohmann::json j = {
+        {"lastActiveAt", lastActiveAt_},
+        {"entries", entriesArr},
+    };
 
     std::ofstream out(indexFilePath_);
     out << j.dump(2);
@@ -262,9 +295,23 @@ void CacheIndex::load() {
     in >> j;
 
     entries_.clear();
-    for (const auto& item : j) {
-        CacheEntry e = jsonToEntry(item);
-        entries_[e.key] = std::move(e);
+
+    if (j.is_array()) {
+        // Legacy format: plain array of entries
+        for (const auto& item : j) {
+            CacheEntry e = jsonToEntry(item);
+            entries_[e.key] = std::move(e);
+        }
+    } else if (j.is_object()) {
+        if (j.contains("lastActiveAt")) {
+            lastActiveAt_ = j["lastActiveAt"].get<int64_t>();
+        }
+        if (j.contains("entries") && j["entries"].is_array()) {
+            for (const auto& item : j["entries"]) {
+                CacheEntry e = jsonToEntry(item);
+                entries_[e.key] = std::move(e);
+            }
+        }
     }
 }
 

@@ -21,6 +21,9 @@ One cache engine, every platform. A shared C++ core (`libmediacache`) with nativ
 - [HLS & DASH Streaming](#hls--dash-streaming)
 - [Video Prefetch Strategies](#video-prefetch-strategies)
 - [Eviction & Expiry](#eviction--expiry)
+- [Proactive Storage Sweep](#proactive-storage-sweep)
+- [Idle Cache Decay](#idle-cache-decay)
+- [Pinned Entries](#pinned-entries)
 - [Cache Invalidation](#cache-invalidation)
 - [Event System](#event-system)
 - [Metrics & Observability](#metrics--observability)
@@ -1015,6 +1018,314 @@ The decay policy has three knobs. All are neutral by default -- only adjust what
 
 ---
 
+## Proactive Storage Sweep
+
+Standard eviction only triggers when the cache hits its `maxCacheSize` limit. Proactive sweep adds a **periodic cleanup** that trims the cache to a target percentage of `maxCacheSize`, even when the cache is well below its limit. This prevents gradual storage bloat — useful for social media apps, news readers, or any app that accumulates data over time.
+
+When enabled, the sweep runs on a configurable interval (default: every 24 hours). It removes expired entries first, then evicts low-priority items (per the configured eviction policy) until the total cache size is at or below the target.
+
+### Configuration
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enabled` | `boolean` | `false` | Enable proactive sweep |
+| `targetPercent` | `number` | `50` | Target cache size as a percentage of `maxCacheSize` (0–100) |
+| `intervalHours` | `number` | `24` | How often to run the sweep (in hours) |
+
+### Examples
+
+**TypeScript (JS / Web)**
+
+```ts
+const cache = createMediaCache({
+  storage,
+  maxCacheSize: 1024 * 1024 * 1024, // 1 GB
+  proactiveSweep: {
+    enabled: true,
+    targetPercent: 50,   // trim to ~500 MB
+    intervalHours: 24,   // once a day
+  },
+})
+```
+
+**Swift (iOS)**
+
+```swift
+let cache = MediaCache(config: CacheConfig(
+    maxSizeBytes: 1_000_000_000,
+    proactiveSweep: ProactiveSweepConfig(
+        enabled: true,
+        targetPercent: 50,
+        intervalHours: 24
+    )
+))
+```
+
+**Kotlin (Android)**
+
+```kotlin
+val cache = MediaCache(CacheConfig(
+    basePath = path,
+    maxSizeBytes = 1_000_000_000,
+    proactiveSweep = ProactiveSweepConfig(
+        enabled = true,
+        targetPercent = 50.0,
+        intervalHours = 24.0
+    )
+))
+```
+
+**C++ (libmediacache)**
+
+```cpp
+mediacache::MediaCacheConfig config;
+config.maxCacheSize = 1000000000;
+config.proactiveSweep.enabled = true;
+config.proactiveSweep.targetPercent = 50.0;
+config.proactiveSweep.intervalHours = 24.0;
+```
+
+**C API**
+
+```c
+mc_config_t config = {0};
+config.max_size_bytes = 1000000000;
+config.proactive_sweep_enabled = 1;
+config.proactive_sweep_target_pct = 50.0;
+config.proactive_sweep_interval_hours = 24.0;
+```
+
+### How It Works
+
+- **In-app**: The sweep runs on a background timer (C++ thread or JS `setInterval`).
+- **Android background**: A `WorkManager` periodic worker runs the sweep even when the app is killed.
+- **iOS background**: A `BGProcessingTask` runs the sweep during system-determined maintenance windows.
+- **Startup catch-up**: On every `MediaCache.init`, a sweep runs immediately to handle any cleanup missed while the app was inactive.
+
+---
+
+## Idle Cache Decay
+
+Idle Cache Decay progressively reduces the cache's effective storage limit when the app isn't being used. A cache that is 800 MB today might shrink to 400 MB after a week of inactivity, and further to 200 MB after two weeks — freeing device storage for other apps. When the user returns, the full limit is restored immediately.
+
+The decay follows an **exponential half-life** curve: after one `halfLifeDays` of inactivity, the effective budget drops to 50% of `maxCacheSize`. After two half-lives, 25%. After three, 12.5%. A configurable `minBudgetBytes` floor prevents the cache from being emptied entirely.
+
+### Configuration
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enabled` | `boolean` | `false` | Enable idle cache decay |
+| `halfLifeDays` | `number` | `7` | Days of inactivity before the budget halves |
+| `minBudgetBytes` | `number` | `0` | Minimum cache budget in bytes (floor) |
+| `sweepIntervalHours` | `number` | `12` | How often to check and enforce the decayed budget |
+
+### Budget Formula
+
+```
+effectiveBudget = maxCacheSize × 2^(-idleDays / halfLifeDays)
+effectiveBudget = max(effectiveBudget, minBudgetBytes)
+```
+
+| Idle time | Half-life 7d | Half-life 3d |
+|-----------|-------------|-------------|
+| 0 days | 100% | 100% |
+| 3 days | 74% | 50% |
+| 7 days | 50% | 20% |
+| 14 days | 25% | 4% |
+| 30 days | 6% | 0.1% |
+
+### Examples
+
+**TypeScript (JS / Web)**
+
+```ts
+const cache = createMediaCache({
+  storage,
+  maxCacheSize: 500 * 1024 * 1024, // 500 MB
+  idleCacheDecay: {
+    enabled: true,
+    halfLifeDays: 7,
+    minBudgetBytes: 50 * 1024 * 1024,  // never drop below 50 MB
+    sweepIntervalHours: 12,
+  },
+})
+```
+
+**Swift (iOS)**
+
+```swift
+let cache = MediaCache(config: CacheConfig(
+    maxSizeBytes: 500_000_000,
+    idleCacheDecay: IdleCacheDecayConfig(
+        enabled: true,
+        halfLifeDays: 7,
+        minBudgetBytes: 50_000_000,
+        sweepIntervalHours: 12
+    )
+))
+
+// Register background sweep (call once at app startup, e.g. in AppDelegate)
+MediaCache.registerBackgroundSweep(config: cacheConfig, identifier: "com.myapp.cachesweep")
+```
+
+**Kotlin (Android)**
+
+```kotlin
+val cache = MediaCache(CacheConfig(
+    basePath = path,
+    maxSizeBytes = 500_000_000,
+    idleCacheDecay = IdleCacheDecayConfig(
+        enabled = true,
+        halfLifeDays = 7.0,
+        minBudgetBytes = 50_000_000,
+        sweepIntervalHours = 12.0
+    )
+))
+
+// Schedule background sweep (WorkManager, call once at app startup)
+CacheSweepWorker.schedule(context, cacheConfig)
+```
+
+**C++ (libmediacache)**
+
+```cpp
+mediacache::MediaCacheConfig config;
+config.maxCacheSize = 500000000;
+config.idleCacheDecay.enabled = true;
+config.idleCacheDecay.halfLifeDays = 7.0;
+config.idleCacheDecay.minBudgetBytes = 50000000;
+config.idleCacheDecay.sweepIntervalHours = 12.0;
+```
+
+**C API**
+
+```c
+mc_config_t config = {0};
+config.max_size_bytes = 500000000;
+config.idle_decay_enabled = 1;
+config.idle_decay_half_life_days = 7.0;
+config.idle_decay_min_budget_bytes = 50000000;
+config.idle_decay_sweep_interval_hours = 12.0;
+
+mc_cache_t cache = mc_create(&config);
+mc_mark_active(cache);  // call on app foregrounding
+```
+
+### Combining Both Features
+
+Proactive sweep and idle cache decay work independently and can be enabled together. When both are active, `runBackgroundSweep()` executes both — the proactive sweep trims to the target percentage, then the idle sweep further reduces if the app has been inactive.
+
+```ts
+const cache = createMediaCache({
+  storage,
+  maxCacheSize: 1024 * 1024 * 1024, // 1 GB limit
+  proactiveSweep: {
+    enabled: true,
+    targetPercent: 60,    // daily trim to ~600 MB
+    intervalHours: 24,
+  },
+  idleCacheDecay: {
+    enabled: true,
+    halfLifeDays: 7,       // if unused for a week, budget halves
+    minBudgetBytes: 100 * 1024 * 1024, // never below 100 MB
+    sweepIntervalHours: 12,
+  },
+})
+```
+
+### How Activity Tracking Works
+
+The cache tracks `lastActiveAt` — the timestamp of the most recent `get()` or `put()` call. This value is:
+
+- Persisted to disk (survives app restarts)
+- Reset on every cache access via `markActive()`
+- Read by background workers to compute the idle budget
+- On web, persisted on `visibilitychange` (tab hidden) and swept on tab return
+
+---
+
+## Pinned Entries
+
+Pin individual cache entries to protect them from eviction policies, proactive sweeps, and idle cache decay. Pinned entries still respect TTL expiry and count towards the total cache size — they simply cannot be removed by eviction.
+
+Use pinning for critical assets that must remain cached regardless of storage pressure: offline-essential resources, user-selected downloads, license files, etc.
+
+### API
+
+| Method | Description |
+|--------|-------------|
+| `pin(key)` | Mark an entry as pinned — it survives all eviction and sweep operations |
+| `unpin(key)` | Remove the pin — the entry becomes eligible for eviction again |
+
+### Examples
+
+**TypeScript (Web / Node)**
+
+```ts
+const cache = createMediaCache({ storage, maxCacheSize: 500 * 1024 * 1024 });
+
+await cache.put("https://cdn.example.com/critical-asset.json", response);
+await cache.pin("https://cdn.example.com/critical-asset.json");
+
+// Later, to allow eviction again:
+await cache.unpin("https://cdn.example.com/critical-asset.json");
+```
+
+**Swift (iOS)**
+
+```swift
+let cache = MediaCache(config: config)
+cache.pin("https://cdn.example.com/critical-asset.json")
+cache.unpin("https://cdn.example.com/critical-asset.json")
+```
+
+**Kotlin (Android)**
+
+```kotlin
+val cache = MediaCache(config)
+cache.pin("https://cdn.example.com/critical-asset.json")
+cache.unpin("https://cdn.example.com/critical-asset.json")
+```
+
+**C++ (libmediacache)**
+
+```cpp
+cache.pin("https://cdn.example.com/critical-asset.json");
+cache.unpin("https://cdn.example.com/critical-asset.json");
+```
+
+**C API**
+
+```c
+mc_pin(cache, "https://cdn.example.com/critical-asset.json");
+mc_unpin(cache, "https://cdn.example.com/critical-asset.json");
+```
+
+**Flutter (Dart)**
+
+```dart
+await cache.pin("https://cdn.example.com/critical-asset.json");
+await cache.unpin("https://cdn.example.com/critical-asset.json");
+```
+
+**React Native**
+
+```ts
+await cache.pin("https://cdn.example.com/critical-asset.json");
+await cache.unpin("https://cdn.example.com/critical-asset.json");
+```
+
+### Behavior
+
+- **Eviction policies** (LRU, LFU, Decay, custom): pinned entries are excluded from candidate selection
+- **Proactive sweep**: pinned entries are never swept, even when the cache is over the target percentage
+- **Idle cache decay**: pinned entries survive budget reduction during inactivity
+- **TTL expiry**: pinned entries **are** removed when their TTL expires — pinning does not override TTL
+- **Cache size**: pinned entries count towards `maxCacheSize` / total cache size reporting
+- **Persistence**: the pinned flag is saved to the index and survives app restarts
+
+---
+
 ## Cache Invalidation
 
 ```swift
@@ -1513,6 +1824,9 @@ pnpm build
 | `cleanupIntervalMs` | Yes (`cleanupInterval`) | Yes | Yes | Yes | Yes | Yes | Yes |
 | `debug` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `evictionPolicy` | Yes (LRU/LFU/Decay) | Yes | Yes | Yes | Yes | Yes | Yes |
+| `proactiveSweep` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `idleCacheDecay` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `pin()` / `unpin()` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | **Video Streaming** | | | | | | | |
 | Strategy: `progressive` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Strategy: `full` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |

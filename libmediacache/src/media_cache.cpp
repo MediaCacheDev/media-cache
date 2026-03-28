@@ -24,8 +24,13 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         ecfg.cleanupIntervalMs = config.cleanupIntervalMs;
         ecfg.lazyTTLCheck = true;
         ecfg.policy = config.evictionPolicy;
+        ecfg.proactiveSweep = config.proactiveSweep;
+        ecfg.idleCacheDecay = config.idleCacheDecay;
         eviction_ = std::make_unique<EvictionManager>(*index_, *store_, ecfg);
     }
+
+    // Startup catch-up: run sweeps before markActive() resets the idle budget
+    eviction_->runBackgroundSweep();
 
     invalidation_ = std::make_unique<InvalidationEngine>(
         *index_, *store_, *events_);
@@ -176,6 +181,23 @@ SyncResult MediaCache::sync(bool removeOrphans) {
 
 std::function<void()> MediaCache::on(EventType type, EventListener listener) {
     return events_->on(type, std::move(listener));
+}
+
+// --- Sweep & Activity ---
+
+void MediaCache::markActive() { eviction_->markActive(); }
+int MediaCache::runProactiveSweep() { return eviction_->runProactiveSweep(); }
+int MediaCache::runIdleSweep() { return eviction_->runIdleSweep(); }
+int MediaCache::runBackgroundSweep() { return eviction_->runBackgroundSweep(); }
+
+void MediaCache::pin(const std::string& key) {
+    index_->pin(key);
+    index_->persist();
+}
+
+void MediaCache::unpin(const std::string& key) {
+    index_->unpin(key);
+    index_->persist();
 }
 
 // --- Downloads ---

@@ -42,6 +42,7 @@ static NSDictionary* entryToDict(mc_entry_t e) {
         @"createdAt": @(e.created_at),
         @"lastAccessedAt": @(e.last_accessed_at),
         @"expiresAt": @(e.expires_at),
+        @"pinned": @(e.pinned != 0),
     };
 }
 
@@ -189,6 +190,14 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(create:(NSDictionary *)config) {
     c.size_weight = config[@"sizeWeight"] ? [config[@"sizeWeight"] doubleValue] : 0.0;
     c.age_weight = config[@"ageWeight"] ? [config[@"ageWeight"] doubleValue] : 0.0;
 
+    c.proactive_sweep_enabled = config[@"proactiveSweepEnabled"] ? [config[@"proactiveSweepEnabled"] intValue] : 0;
+    c.proactive_sweep_target_pct = config[@"proactiveSweepTargetPct"] ? [config[@"proactiveSweepTargetPct"] doubleValue] : 50.0;
+    c.proactive_sweep_interval_hours = config[@"proactiveSweepIntervalHours"] ? [config[@"proactiveSweepIntervalHours"] doubleValue] : 24.0;
+    c.idle_decay_enabled = config[@"idleDecayEnabled"] ? [config[@"idleDecayEnabled"] intValue] : 0;
+    c.idle_decay_half_life_days = config[@"idleDecayHalfLifeDays"] ? [config[@"idleDecayHalfLifeDays"] doubleValue] : 7.0;
+    c.idle_decay_min_budget_bytes = config[@"idleDecayMinBudgetBytes"] ? [config[@"idleDecayMinBudgetBytes"] longLongValue] : 0;
+    c.idle_decay_sweep_interval_hours = config[@"idleDecaySweepIntervalHours"] ? [config[@"idleDecaySweepIntervalHours"] doubleValue] : 12.0;
+
     mc_cache_t cache = mc_create_with_urlsession(&c);
     int instanceId = _nextInstanceId++;
     NSValue *cacheVal = [NSValue valueWithPointer:cache];
@@ -282,6 +291,34 @@ RCT_EXPORT_METHOD(get:(int)instanceId
 RCT_EXPORT_METHOD(invalidate:(int)instanceId key:(NSString *)key) {
     mc_cache_t cache = [self cacheForInstance:instanceId];
     if (cache) mc_invalidate(cache, key.UTF8String);
+}
+
+RCT_EXPORT_METHOD(pin:(int)instanceId
+                  key:(NSString *)key
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject)
+{
+    mc_cache_t cache = [self cacheForInstance:instanceId];
+    if (!cache) {
+        reject(@"NOT_FOUND", @"Cache not found", nil);
+        return;
+    }
+    mc_pin(cache, key.UTF8String);
+    resolve(nil);
+}
+
+RCT_EXPORT_METHOD(unpin:(int)instanceId
+                  key:(NSString *)key
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject)
+{
+    mc_cache_t cache = [self cacheForInstance:instanceId];
+    if (!cache) {
+        reject(@"NOT_FOUND", @"Cache not found", nil);
+        return;
+    }
+    mc_unpin(cache, key.UTF8String);
+    resolve(nil);
 }
 
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(invalidateByTag:(int)instanceId tag:(NSString *)tag) {
