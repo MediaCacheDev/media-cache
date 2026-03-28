@@ -21,7 +21,9 @@ object NativeBridge {
         proactiveSweepEnabled: Int, proactiveSweepTargetPct: Double,
         proactiveSweepIntervalHours: Double,
         idleDecayEnabled: Int, idleDecayHalfLifeDays: Double,
-        idleDecayMinBudgetBytes: Long, idleDecaySweepIntervalHours: Double
+        idleDecayMinBudgetBytes: Long, idleDecaySweepIntervalHours: Double,
+        videoChunkingEnabled: Int, videoChunkSizeBytes: Long,
+        videoChunkDefaultEvictionGranularity: String
     ): Long
     external fun destroyCache(ptr: Long)
 
@@ -34,6 +36,8 @@ object NativeBridge {
     // Pin / Unpin
     external fun pin(ptr: Long, key: String)
     external fun unpin(ptr: Long, key: String)
+    external fun setEvictionGranularity(ptr: Long, key: String, granularity: String)
+    external fun listChunksJSON(ptr: Long, key: String): String
 
     // Connectivity
     external fun createConnectivityObserver(): Long

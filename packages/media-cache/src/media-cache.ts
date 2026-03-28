@@ -305,13 +305,18 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
 
   async function list() {
     await ensureInitialized();
-    return metadata.getAll();
+    return metadata.getAllTopLevel();
+  }
+
+  async function listChunks(key: string) {
+    await ensureInitialized();
+    return metadata.getChunks(key);
   }
 
   async function stats(): Promise<CacheStats> {
     await ensureInitialized();
     return {
-      totalFiles: metadata.size,
+      totalFiles: metadata.getTopLevelCount(),
       totalSize: await config.storage.getTotalSize(),
       maxSize: config.maxCacheSize ?? null,
     };
@@ -355,6 +360,16 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     const entry = metadata.get(key);
     if (entry) {
       entry.pinned = false;
+      metadata.set(key, entry);
+      await metadata.persist();
+    }
+  }
+
+  async function setEvictionGranularity(key: string, granularity: string): Promise<void> {
+    await ensureInitialized();
+    const entry = metadata.get(key);
+    if (entry) {
+      entry.evictionGranularity = granularity;
       metadata.set(key, entry);
       await metadata.persist();
     }
@@ -486,12 +501,14 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     deleteMany,
     clear,
     list,
+    listChunks,
     stats,
     getMetrics,
     getQueueState,
     has,
     pin,
     unpin,
+    setEvictionGranularity,
     on,
     destroy: destroyWithSync,
     hasSync,

@@ -88,6 +88,10 @@ std::filesystem::path RangeStore::keyDir(const std::string& key) const {
 }
 
 std::filesystem::path RangeStore::dataPath(const std::string& key) const {
+    auto it = filenames_.find(key);
+    if (it != filenames_.end() && !it->second.empty()) {
+        return keyDir(key) / it->second;
+    }
     return keyDir(key) / "data.bin";
 }
 
@@ -232,6 +236,7 @@ std::optional<std::filesystem::path> RangeStore::assembleFile(
 void RangeStore::deleteAll(const std::string& key) {
     std::lock_guard<std::mutex> lock(mutex_);
     indices_.erase(key);
+    filenames_.erase(key);
     auto dir = keyDir(key);
     std::filesystem::remove_all(dir);
 }
@@ -239,6 +244,7 @@ void RangeStore::deleteAll(const std::string& key) {
 void RangeStore::deleteAllData() {
     std::lock_guard<std::mutex> lock(mutex_);
     indices_.clear();
+    filenames_.clear();
     for (auto& entry : std::filesystem::directory_iterator(baseDir_)) {
         std::filesystem::remove_all(entry.path());
     }
@@ -250,6 +256,30 @@ void RangeStore::deleteRange(const std::string& key, int64_t start, int64_t end)
     indices_[key].remove(start, end);
 }
 
+void RangeStore::setFilename(const std::string& key, const std::string& filename) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (filename.empty()) return;
+    auto oldPath = dataPath(key);
+    filenames_[key] = filename;
+    auto newPath = dataPath(key);
+    // Rename existing file if it exists and paths differ
+    if (oldPath != newPath && std::filesystem::exists(oldPath)) {
+        std::filesystem::rename(oldPath, newPath);
+    }
+}
+
+std::string RangeStore::getFilename(const std::string& key) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = filenames_.find(key);
+    if (it != filenames_.end()) return it->second;
+    return "data.bin";
+}
+
+std::filesystem::path RangeStore::getFilePath(const std::string& key) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return dataPath(key);
+}
+
 void RangeStore::persistIndex(const std::string& key) {
     std::lock_guard<std::mutex> lock(mutex_);
 
@@ -258,6 +288,10 @@ void RangeStore::persistIndex(const std::string& key) {
     nlohmann::json j;
     j["key"] = key;
     j["ranges"] = nlohmann::json::parse(indices_[key].toJSON());
+    auto fit = filenames_.find(key);
+    if (fit != filenames_.end() && !fit->second.empty()) {
+        j["filename"] = fit->second;
+    }
 
     std::ofstream file(indexPath(key));
     file << j.dump(2);
@@ -278,6 +312,9 @@ void RangeStore::loadIndex(const std::string& key) {
 
     if (j.contains("ranges")) {
         indices_[key] = RangeMap::fromJSON(j["ranges"].dump());
+    }
+    if (j.contains("filename")) {
+        filenames_[key] = j["filename"].get<std::string>();
     }
 }
 

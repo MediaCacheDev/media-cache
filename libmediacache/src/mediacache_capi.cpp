@@ -8,6 +8,7 @@
 #include <mutex>
 #include <memory>
 #include <chrono>
+#include <algorithm>
 
 using namespace mediacache;
 
@@ -132,6 +133,15 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
         cfg.idleCacheDecay.minBudgetBytes = c->idle_decay_min_budget_bytes;
         cfg.idleCacheDecay.sweepIntervalHours =
             (c->idle_decay_sweep_interval_hours > 0) ? c->idle_decay_sweep_interval_hours : 12.0;
+    }
+
+    if (c->video_chunking_enabled) {
+        cfg.videoChunking.enabled = true;
+        cfg.videoChunking.chunkSizeBytes =
+            (c->video_chunk_size_bytes > 0) ? c->video_chunk_size_bytes : 2 * 1024 * 1024;
+        if (c->video_chunk_default_eviction_granularity) {
+            cfg.videoChunking.defaultEvictionGranularity = c->video_chunk_default_eviction_granularity;
+        }
     }
 
     return cfg;
@@ -340,12 +350,16 @@ void mc_reset_metrics(mc_cache_t cache) {
 int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries) {
     thread_local std::vector<std::string> keyStrings;
     thread_local std::vector<std::string> urlStrings;
+    thread_local std::vector<std::string> evGranStrings;
+    thread_local std::vector<std::string> filenameStrings;
 
     auto all = cast(cache)->listAll();
     int count = static_cast<int>(std::min(static_cast<size_t>(max_entries), all.size()));
 
     keyStrings.resize(count);
     urlStrings.resize(count);
+    evGranStrings.resize(count);
+    filenameStrings.resize(count);
 
     for (int i = 0; i < count; ++i) {
         keyStrings[i] = all[i].key;
@@ -360,12 +374,31 @@ int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries) {
         entries[i].last_accessed_at = all[i].lastAccessedAt;
         entries[i].expires_at = all[i].expiresAt;
         entries[i].pinned = all[i].pinned ? 1 : 0;
+        entries[i].chunk_index = all[i].chunkIndex;
+        // For parent entries, compute chunk/cached chunk counts
+        if (!all[i].evictionGranularity.empty()) {
+            auto chunks = cast(cache)->listChunks(all[i].key);
+            entries[i].cached_chunk_count = static_cast<int>(chunks.size());
+            if (all[i].totalSize > 0 && all[i].chunkType == "progressive") {
+                int64_t chunkSize = 2 * 1024 * 1024;  // default
+                entries[i].chunk_count = static_cast<int>((all[i].totalSize + chunkSize - 1) / chunkSize);
+            } else {
+                entries[i].chunk_count = entries[i].cached_chunk_count;
+            }
+        } else {
+            entries[i].chunk_count = 0;
+            entries[i].cached_chunk_count = 0;
+        }
+        evGranStrings[i] = all[i].evictionGranularity;
+        entries[i].eviction_granularity = evGranStrings[i].empty() ? nullptr : evGranStrings[i].c_str();
+        filenameStrings[i] = all[i].filename;
+        entries[i].filename = filenameStrings[i].empty() ? nullptr : filenameStrings[i].c_str();
     }
     return count;
 }
 
 int mc_entry_count(mc_cache_t cache) {
-    return cast(cache)->listAll().size();
+    return static_cast<int>(cast(cache)->listAll().size());
 }
 
 // --- Sync ---
@@ -403,6 +436,47 @@ void mc_pin(mc_cache_t cache, const char* key) {
 
 void mc_unpin(mc_cache_t cache, const char* key) {
     cast(cache)->unpin(key);
+}
+
+void mc_set_video_eviction_granularity(mc_cache_t cache, const char* key, const char* granularity) {
+    if (key && granularity) {
+        cast(cache)->setEvictionGranularity(key, granularity);
+    }
+}
+
+int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int max_entries) {
+    thread_local std::vector<std::string> chunkKeyStrings;
+    thread_local std::vector<std::string> chunkUrlStrings;
+    thread_local std::vector<std::string> chunkFilenameStrings;
+
+    auto all = cast(cache)->listChunks(key ? key : "");
+    int count = static_cast<int>(std::min(static_cast<size_t>(max_entries), all.size()));
+
+    chunkKeyStrings.resize(count);
+    chunkUrlStrings.resize(count);
+    chunkFilenameStrings.resize(count);
+
+    for (int i = 0; i < count; ++i) {
+        chunkKeyStrings[i] = all[i].key;
+        chunkUrlStrings[i] = all[i].url;
+        chunkFilenameStrings[i] = all[i].filename;
+
+        entries[i].key = chunkKeyStrings[i].c_str();
+        entries[i].url = chunkUrlStrings[i].c_str();
+        entries[i].total_size = all[i].totalSize;
+        entries[i].cached_bytes = all[i].cachedBytes;
+        entries[i].complete = all[i].complete ? 1 : 0;
+        entries[i].created_at = all[i].createdAt;
+        entries[i].last_accessed_at = all[i].lastAccessedAt;
+        entries[i].expires_at = all[i].expiresAt;
+        entries[i].pinned = all[i].pinned ? 1 : 0;
+        entries[i].chunk_index = all[i].chunkIndex;
+        entries[i].chunk_count = 0;
+        entries[i].cached_chunk_count = 0;
+        entries[i].eviction_granularity = nullptr;
+        entries[i].filename = chunkFilenameStrings[i].empty() ? nullptr : chunkFilenameStrings[i].c_str();
+    }
+    return count;
 }
 
 // --- Events ---

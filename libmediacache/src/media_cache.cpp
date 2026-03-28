@@ -1,4 +1,5 @@
 #include <mediacache/media_cache.h>
+#include <algorithm>
 #include <filesystem>
 
 namespace mediacache {
@@ -26,6 +27,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         ecfg.policy = config.evictionPolicy;
         ecfg.proactiveSweep = config.proactiveSweep;
         ecfg.idleCacheDecay = config.idleCacheDecay;
+        ecfg.videoChunking = config.videoChunking;
         eviction_ = std::make_unique<EvictionManager>(*index_, *store_, ecfg);
     }
 
@@ -58,6 +60,69 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         if (entry.has_value() && entry->totalSize <= 0 && totalSize > 0) {
             entry->totalSize = totalSize;
             index_->put(*entry);
+        }
+    });
+
+    downloads_->setDataWrittenCallback([this](const std::string& key, int64_t offset, size_t length) {
+        if (!config_.videoChunking.enabled) return;
+        auto entry = index_->get(key);
+        if (!entry.has_value()) return;
+        // Only create chunks for entries that have evictionGranularity set (video entries)
+        if (entry->evictionGranularity.empty()) return;
+        if (entry->chunkType != "progressive") return;
+
+        int64_t chunkSize = config_.videoChunking.chunkSizeBytes;
+        if (chunkSize <= 0) chunkSize = 2 * 1024 * 1024;
+
+        int64_t startChunk = offset / chunkSize;
+        int64_t endByte = offset + static_cast<int64_t>(length);
+        int64_t endChunk = (endByte - 1) / chunkSize;
+
+        for (int64_t ci = startChunk; ci <= endChunk; ci++) {
+            std::string chunkKey = key + "#chunk:" + std::to_string(ci);
+            auto existing = index_->get(chunkKey);
+            if (!existing.has_value()) {
+                CacheEntry ce;
+                ce.key = chunkKey;
+                ce.url = entry->url;
+                ce.parentKey = key;
+                ce.chunkIndex = ci;
+                ce.chunkStart = ci * chunkSize;
+                ce.chunkEnd = (entry->totalSize > 0)
+                    ? std::min((ci + 1) * chunkSize, entry->totalSize)
+                    : (ci + 1) * chunkSize;
+                ce.createdAt = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now().time_since_epoch()).count();
+                ce.lastAccessedAt = ce.createdAt;
+                ce.pinned = entry->pinned;
+                ce.expiresAt = entry->expiresAt;
+                ce.tags = entry->tags;
+                index_->put(ce);
+            }
+            // Update cached bytes for this chunk
+            auto chunk = index_->get(chunkKey);
+            if (chunk.has_value()) {
+                int64_t overlapStart = std::max(offset, chunk->chunkStart);
+                int64_t overlapEnd = std::min(endByte, chunk->chunkEnd);
+                if (overlapEnd > overlapStart) {
+                    chunk->cachedBytes = store_->getCachedBytes(key);
+                    // Recalculate chunk's cached bytes from its range
+                    auto rm = store_->getRangeMap(key);
+                    auto ranges = rm.getAll();
+                    int64_t chunkCached = 0;
+                    for (const auto& r : ranges) {
+                        int64_t rStart = std::max(r.start, chunk->chunkStart);
+                        int64_t rEnd = std::min(r.end, chunk->chunkEnd);
+                        if (rEnd > rStart) chunkCached += (rEnd - rStart);
+                    }
+                    chunk->cachedBytes = chunkCached;
+                    chunk->cachedPercent = (chunk->chunkEnd > chunk->chunkStart)
+                        ? static_cast<double>(chunkCached) / (chunk->chunkEnd - chunk->chunkStart) * 100.0
+                        : 0.0;
+                    chunk->complete = (chunkCached >= (chunk->chunkEnd - chunk->chunkStart));
+                    index_->put(*chunk);
+                }
+            }
         }
     });
 
@@ -118,6 +183,14 @@ void MediaCache::clear() {
 
 std::shared_ptr<StreamingSession> MediaCache::createStreamingSession(
     const std::string& key, const std::string& url, StreamingConfig config) {
+    if (config_.videoChunking.enabled) {
+        auto entry = index_->get(key);
+        if (entry.has_value() && entry->evictionGranularity.empty()) {
+            entry->evictionGranularity = config_.videoChunking.defaultEvictionGranularity;
+            entry->chunkType = "progressive";
+            index_->put(*entry);
+        }
+    }
     return std::make_shared<StreamingSession>(
         key, url, *store_, *downloads_, *events_, config);
 }
@@ -141,7 +214,7 @@ MediaCache::CacheStats MediaCache::stats() const {
     CacheStats s;
     s.totalSize = index_->getTotalCachedSize();
     s.maxSize = eviction_->maxCacheSize();
-    s.entryCount = index_->getEntryCount();
+    s.entryCount = index_->getEntryCountTopLevel();
     s.usagePercent = eviction_->usagePercent();
     auto qs = downloads_->getQueueState();
     s.activeDownloads = qs.active;
@@ -150,11 +223,19 @@ MediaCache::CacheStats MediaCache::stats() const {
 }
 
 std::optional<CacheEntry> MediaCache::getMetadata(const std::string& key) const {
-    return index_->get(key);
+    auto entry = index_->get(key);
+    if (entry.has_value() && !entry->evictionGranularity.empty()) {
+        return index_->aggregateParent(key);
+    }
+    return entry;
 }
 
 std::vector<CacheEntry> MediaCache::listAll() const {
-    return index_->getAll();
+    return index_->getAllTopLevel();
+}
+
+std::vector<CacheEntry> MediaCache::listChunks(const std::string& key) const {
+    return index_->getChunks(key);
 }
 
 std::vector<CacheEntry> MediaCache::listByTag(const std::string& tag) const {
@@ -198,6 +279,15 @@ void MediaCache::pin(const std::string& key) {
 void MediaCache::unpin(const std::string& key) {
     index_->unpin(key);
     index_->persist();
+}
+
+void MediaCache::setEvictionGranularity(const std::string& key, const std::string& granularity) {
+    auto entry = index_->get(key);
+    if (entry.has_value()) {
+        entry->evictionGranularity = granularity;
+        index_->put(*entry);
+        index_->persist();
+    }
 }
 
 // --- Downloads ---

@@ -49,6 +49,12 @@ data class IdleCacheDecayConfig(
     val sweepIntervalHours: Double = 12.0,
 )
 
+data class VideoChunkingConfig(
+    val enabled: Boolean = false,
+    val chunkSizeBytes: Long = 2L * 1024 * 1024,
+    val defaultEvictionGranularity: String = "video",
+)
+
 data class CacheConfig(
     val basePath: String,
     val maxSizeBytes: Long = 500L * 1024 * 1024,
@@ -65,6 +71,7 @@ data class CacheConfig(
     val evictionPolicy: EvictionPolicy = DecayEvictionPolicy(),
     val proactiveSweep: ProactiveSweepConfig = ProactiveSweepConfig(),
     val idleCacheDecay: IdleCacheDecayConfig = IdleCacheDecayConfig(),
+    val videoChunking: VideoChunkingConfig = VideoChunkingConfig(),
 )
 
 data class CacheResult(
@@ -114,7 +121,12 @@ data class CacheEntry(
     val lastAccessedAt: Long,
     val expiresAt: Long,
     val tags: List<String>,
-    val pinned: Boolean = false
+    val pinned: Boolean = false,
+    val chunkIndex: Long = -1,
+    val chunkCount: Int = 0,
+    val cachedChunkCount: Int = 0,
+    val evictionGranularity: String? = null,
+    val filename: String? = null,
 )
 
 data class CacheMetrics(
@@ -395,6 +407,21 @@ class MediaCache private constructor(nativePtr: Long) {
         NativeBridge.unpin(nativePtr, key)
     }
 
+    fun setEvictionGranularity(key: String, granularity: String) {
+        checkNotDestroyed()
+        NativeBridge.setEvictionGranularity(nativePtr, key, granularity)
+    }
+
+    fun listChunks(key: String): List<CacheEntry> {
+        checkNotDestroyed()
+        val jsonStr = NativeBridge.listChunksJSON(nativePtr, key)
+        val arr = JSONArray(jsonStr)
+        return (0 until arr.length()).map { i ->
+            val obj = arr.getJSONObject(i)
+            parseCacheEntry(obj)
+        }
+    }
+
     fun getNativePtr(): Long {
         checkNotDestroyed()
         return nativePtr
@@ -432,7 +459,12 @@ class MediaCache private constructor(nativePtr: Long) {
             lastAccessedAt = obj.optLong("lastAccessedAt", 0),
             expiresAt = obj.optLong("expiresAt", 0),
             tags = tags,
-            pinned = obj.optBoolean("pinned", false)
+            pinned = obj.optBoolean("pinned", false),
+            chunkIndex = obj.optLong("chunkIndex", -1),
+            chunkCount = obj.optInt("chunkCount", 0),
+            cachedChunkCount = obj.optInt("cachedChunkCount", 0),
+            evictionGranularity = obj.optString("evictionGranularity", "").let { if (it.isEmpty()) null else it },
+            filename = obj.optString("filename", "").let { if (it.isEmpty()) null else it }
         )
     }
 
@@ -469,7 +501,10 @@ class MediaCache private constructor(nativePtr: Long) {
                 if (config.idleCacheDecay.enabled) 1 else 0,
                 config.idleCacheDecay.halfLifeDays,
                 config.idleCacheDecay.minBudgetBytes,
-                config.idleCacheDecay.sweepIntervalHours
+                config.idleCacheDecay.sweepIntervalHours,
+                if (config.videoChunking.enabled) 1 else 0,
+                config.videoChunking.chunkSizeBytes,
+                config.videoChunking.defaultEvictionGranularity
             )
         }
     }

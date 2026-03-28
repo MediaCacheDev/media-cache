@@ -50,7 +50,9 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
         jint proactiveSweepEnabled, jdouble proactiveSweepTargetPct,
         jdouble proactiveSweepIntervalHours,
         jint idleDecayEnabled, jdouble idleDecayHalfLifeDays,
-        jlong idleDecayMinBudgetBytes, jdouble idleDecaySweepIntervalHours) {
+        jlong idleDecayMinBudgetBytes, jdouble idleDecaySweepIntervalHours,
+        jint videoChunkingEnabled, jlong videoChunkSizeBytes,
+        jstring videoChunkDefaultEvictionGranularity) {
     JavaVM* jvm = nullptr;
     env->GetJavaVM(&jvm);
     mediacache::MediaCacheConfig config;
@@ -104,6 +106,14 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
         config.idleCacheDecay.minBudgetBytes = idleDecayMinBudgetBytes;
         if (idleDecaySweepIntervalHours > 0) config.idleCacheDecay.sweepIntervalHours = idleDecaySweepIntervalHours;
     }
+    if (videoChunkingEnabled) {
+        config.videoChunking.enabled = true;
+        if (videoChunkSizeBytes > 0) config.videoChunking.chunkSizeBytes = videoChunkSizeBytes;
+        if (videoChunkDefaultEvictionGranularity) {
+            config.videoChunking.defaultEvictionGranularity =
+                jstringToString(env, videoChunkDefaultEvictionGranularity);
+        }
+    }
     auto* cache = new mediacache::MediaCache(config);
     return reinterpret_cast<jlong>(cache);
 }
@@ -145,6 +155,46 @@ Java_com_mediacache_NativeBridge_unpin(
         JNIEnv* env, jobject, jlong ptr, jstring key) {
     auto k = jstringToString(env, key);
     toCache(ptr)->unpin(k);
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_setEvictionGranularity(
+        JNIEnv* env, jobject, jlong ptr, jstring key, jstring granularity) {
+    auto k = jstringToString(env, key);
+    auto g = jstringToString(env, granularity);
+    toCache(ptr)->setEvictionGranularity(k, g);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_mediacache_NativeBridge_listChunksJSON(
+        JNIEnv* env, jobject, jlong ptr, jstring key) {
+    auto* cache = toCache(ptr);
+    auto k = jstringToString(env, key);
+    auto chunks = cache->listChunks(k);
+    json arr = json::array();
+    for (const auto& e : chunks) {
+        json obj;
+        obj["key"] = e.key;
+        obj["url"] = e.url;
+        obj["totalSize"] = e.totalSize;
+        obj["cachedBytes"] = e.cachedBytes;
+        obj["cachedPercent"] = e.cachedPercent;
+        obj["createdAt"] = e.createdAt;
+        obj["lastAccessedAt"] = e.lastAccessedAt;
+        obj["expiresAt"] = e.expiresAt;
+        obj["complete"] = e.complete;
+        obj["pinned"] = e.pinned;
+        obj["chunkIndex"] = e.chunkIndex;
+        obj["chunkStart"] = e.chunkStart;
+        obj["chunkEnd"] = e.chunkEnd;
+        obj["filename"] = e.filename;
+        json tags = json::array();
+        for (const auto& t : e.tags) tags.push_back(t);
+        obj["tags"] = tags;
+        arr.push_back(obj);
+    }
+    std::string s = arr.dump();
+    return env->NewStringUTF(s.c_str());
 }
 
 JNIEXPORT jint JNICALL
@@ -341,6 +391,22 @@ Java_com_mediacache_NativeBridge_getIndexJSON(JNIEnv* env, jobject, jlong ptr) {
         obj["expiresAt"] = e.expiresAt;
         obj["complete"] = e.complete;
         obj["pinned"] = e.pinned;
+        obj["chunkIndex"] = e.chunkIndex;
+        if (!e.evictionGranularity.empty()) {
+            auto chunks = cache->listChunks(e.key);
+            obj["cachedChunkCount"] = static_cast<int>(chunks.size());
+            if (e.totalSize > 0 && e.chunkType == "progressive") {
+                int64_t chunkSize = 2 * 1024 * 1024;
+                obj["chunkCount"] = static_cast<int>((e.totalSize + chunkSize - 1) / chunkSize);
+            } else {
+                obj["chunkCount"] = static_cast<int>(chunks.size());
+            }
+        } else {
+            obj["chunkCount"] = 0;
+            obj["cachedChunkCount"] = 0;
+        }
+        obj["evictionGranularity"] = e.evictionGranularity;
+        obj["filename"] = e.filename;
         json tags = json::array();
         for (const auto& t : e.tags) tags.push_back(t);
         obj["tags"] = tags;

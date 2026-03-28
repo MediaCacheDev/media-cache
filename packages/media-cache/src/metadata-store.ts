@@ -38,6 +38,7 @@ export class MetadataStore {
         if (entry.score === undefined) entry.score = 0;
         if (entry.accessCount === undefined) entry.accessCount = 0;
         if (entry.pinned === undefined) entry.pinned = false;
+        if (entry.parentKey === undefined) entry.parentKey = undefined;
         this.cache.set(entry.key, entry);
       }
     } catch (err) {
@@ -104,6 +105,13 @@ export class MetadataStore {
         entry.lastAccessedAt = now;
         entry.accessCount++;
       }
+      // Propagate access to parent
+      if (entry.parentKey) {
+        const parent = this.cache.get(entry.parentKey);
+        if (parent) {
+          parent.lastAccessedAt = now;
+        }
+      }
       this.dirty = true;
     }
   }
@@ -128,6 +136,68 @@ export class MetadataStore {
     return this.getAll().filter((e) => regex.test(e.key) || regex.test(e.url));
   }
 
+  getChunks(parentKey: string): CacheEntryMetadata[] {
+    return this.getAll()
+      .filter((e) => e.parentKey === parentKey)
+      .sort((a, b) => (a.chunkIndex ?? 0) - (b.chunkIndex ?? 0));
+  }
+
+  removeChunks(parentKey: string): void {
+    for (const [key, entry] of this.cache) {
+      if (entry.parentKey === parentKey) {
+        this.cache.delete(key);
+      }
+    }
+    this.dirty = true;
+  }
+
+  getAllTopLevel(): CacheEntryMetadata[] {
+    return this.getAll().filter((e) => !e.parentKey);
+  }
+
+  getTopLevelCount(): number {
+    let count = 0;
+    for (const entry of this.cache.values()) {
+      if (!entry.parentKey) count++;
+    }
+    return count;
+  }
+
+  isChunkEntry(key: string): boolean {
+    const entry = this.cache.get(key);
+    return !!entry?.parentKey;
+  }
+
+  aggregateParent(parentKey: string): CacheEntryMetadata | null {
+    const parent = this.cache.get(parentKey);
+    if (!parent) return null;
+
+    const chunks = this.getChunks(parentKey);
+    let totalCached = 0;
+    let maxAccess = parent.lastAccessedAt;
+    let totalAccessCount = 0;
+    let totalScore = 0;
+
+    for (const chunk of chunks) {
+      totalCached += chunk.size;
+      if (chunk.lastAccessedAt > maxAccess) maxAccess = chunk.lastAccessedAt;
+      totalAccessCount += chunk.accessCount;
+      totalScore += chunk.score;
+    }
+
+    return {
+      ...parent,
+      size: totalCached,
+      bytesReceived: totalCached,
+      lastAccessedAt: maxAccess,
+      accessCount: totalAccessCount,
+      score: totalScore,
+      complete: parent.totalBytes != null && parent.totalBytes > 0
+        ? totalCached >= parent.totalBytes
+        : false,
+    };
+  }
+
   getExpired(now: number = Date.now()): CacheEntryMetadata[] {
     return this.getAll().filter(
       (e) => e.expiresAt !== null && e.expiresAt <= now
@@ -139,7 +209,28 @@ export class MetadataStore {
   }
 
   getEvictionCandidates(count: number): CacheEntryMetadata[] {
-    const all = this.getAll().filter((e) => !e.pinned);
+    const all = this.getAll().filter((e) => {
+      if (e.pinned) return false;
+      // Check if parent is pinned (chunk inherits parent pinned status)
+      if (e.parentKey) {
+        const parent = this.cache.get(e.parentKey);
+        if (parent?.pinned) return false;
+      }
+
+      if (!e.parentKey) {
+        // Top-level entry
+        if (e.evictionGranularity === "chunk") {
+          // In chunk mode, skip the parent; chunks are eviction candidates
+          return false;
+        }
+        return true;
+      } else {
+        // Chunk entry — only include if parent uses chunk-level eviction
+        const parent = this.cache.get(e.parentKey);
+        return parent?.evictionGranularity === "chunk";
+      }
+    });
+
     if (this.evictionPolicy) {
       return this.evictionPolicy.getEvictionCandidates(all).slice(0, count);
     }

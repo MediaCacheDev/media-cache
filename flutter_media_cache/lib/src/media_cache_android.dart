@@ -40,6 +40,9 @@ class MediaCacheAndroid {
       'idleDecayHalfLifeDays': config.idleCacheDecay.halfLifeDays,
       'idleDecayMinBudgetBytes': config.idleCacheDecay.minBudgetBytes,
       'idleDecaySweepIntervalHours': config.idleCacheDecay.sweepIntervalHours,
+      'videoChunkingEnabled': config.videoChunking?.enabled ?? false,
+      'videoChunkSizeBytes': config.videoChunking?.chunkSizeBytes ?? 2 * 1024 * 1024,
+      'videoChunkDefaultEvictionGranularity': config.videoChunking?.defaultEvictionGranularity ?? 'video',
     });
     _cachePtr = (result!['cachePtr'] as num).toInt();
     _connectivityPtr = (result['connectivityPtr'] as num).toInt();
@@ -133,6 +136,40 @@ class MediaCacheAndroid {
     });
   }
 
+  Future<List<CacheEntry>> listChunks(String key) async {
+    _checkDisposed();
+    final result = await _channel.invokeMethod('listChunks', {
+      'cachePtr': _cachePtr,
+      'key': key,
+    });
+    final arr = (result is String ? jsonDecode(result) : result) as List;
+    return arr.map((e) {
+      final m = e as Map<String, dynamic>;
+      return CacheEntry(
+        key: m['key'] as String? ?? '',
+        url: m['url'] as String? ?? '',
+        totalSize: (m['totalSize'] as num?)?.toInt() ?? 0,
+        cachedBytes: (m['cachedBytes'] as num?)?.toInt() ?? 0,
+        complete: m['complete'] as bool? ?? false,
+        createdAt: (m['createdAt'] as num?)?.toInt() ?? 0,
+        lastAccessedAt: (m['lastAccessedAt'] as num?)?.toInt() ?? 0,
+        expiresAt: (m['expiresAt'] as num?)?.toInt() ?? 0,
+        pinned: m['pinned'] as bool? ?? false,
+        chunkIndex: (m['chunkIndex'] as num?)?.toInt() ?? -1,
+        filename: m['filename'] as String?,
+      );
+    }).toList();
+  }
+
+  Future<void> setEvictionGranularity(String key, String granularity) async {
+    _checkDisposed();
+    await _channel.invokeMethod('setEvictionGranularity', {
+      'cachePtr': _cachePtr,
+      'key': key,
+      'granularity': granularity,
+    });
+  }
+
   Future<int> invalidateByTag(String tag) async {
     _checkDisposed();
     return await _channel.invokeMethod<int>('invalidateByTag', {
@@ -209,6 +246,11 @@ class MediaCacheAndroid {
         lastAccessedAt: (m['lastAccessedAt'] as num?)?.toInt() ?? 0,
         expiresAt: (m['expiresAt'] as num?)?.toInt() ?? 0,
         pinned: m['pinned'] as bool? ?? false,
+        chunkIndex: (m['chunkIndex'] as num?)?.toInt() ?? -1,
+        chunkCount: (m['chunkCount'] as num?)?.toInt() ?? 0,
+        cachedChunkCount: (m['cachedChunkCount'] as num?)?.toInt() ?? 0,
+        evictionGranularity: m['evictionGranularity'] as String?,
+        filename: m['filename'] as String?,
       );
     }).toList();
   }

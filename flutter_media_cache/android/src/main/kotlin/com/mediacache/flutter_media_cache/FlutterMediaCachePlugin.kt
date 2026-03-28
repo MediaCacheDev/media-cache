@@ -70,6 +70,17 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     NativeBridge.unpin(call.long("cachePtr"), key)
                     result.success(null)
                 }
+                "setEvictionGranularity" -> {
+                    val key = call.argument<String>("key") ?: return result.error("ERR", "Missing key", null)
+                    val granularity = call.argument<String>("granularity") ?: return result.error("ERR", "Missing granularity", null)
+                    NativeBridge.setEvictionGranularity(call.long("cachePtr"), key, granularity)
+                    result.success(null)
+                }
+                "listChunks" -> {
+                    val key = call.argument<String>("key") ?: return result.error("ERR", "Missing key", null)
+                    val json = NativeBridge.listChunksJSON(call.long("cachePtr"), key)
+                    result.success(json)
+                }
                 "invalidateByTag" -> {
                     result.success(NativeBridge.invalidateByTag(call.long("cachePtr"), call.string("tag")))
                 }
@@ -221,6 +232,11 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val idHalfLife = call.argument<Double>("idleDecayHalfLifeDays") ?: 7.0
         val idMinBudget = call.argument<Number>("idleDecayMinBudgetBytes")?.toLong() ?: 0L
         val idSweepInterval = call.argument<Double>("idleDecaySweepIntervalHours") ?: 12.0
+        val videoChunkingEnabled = call.argument<Int>("videoChunkingEnabled") ?: 0
+        val videoChunkSizeBytes = call.argument<Number>("videoChunkSizeBytes")?.toLong()
+            ?: (2L * 1024 * 1024)
+        val videoChunkDefaultEvictionGranularity =
+            call.argument<String>("videoChunkDefaultEvictionGranularity") ?: "video"
 
         val connectivityPtr = if (retryEnabled != 0 && retryOnReconnect != 0) {
             NativeBridge.createConnectivityObserver()
@@ -237,7 +253,8 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             evictionPolicy, decayHalfLifeMs,
             sizeWeight, ageWeight,
             pSweepEnabled, pSweepTarget, pSweepInterval,
-            idEnabled, idHalfLife, idMinBudget, idSweepInterval
+            idEnabled, idHalfLife, idMinBudget, idSweepInterval,
+            videoChunkingEnabled, videoChunkSizeBytes, videoChunkDefaultEvictionGranularity
         )
 
         result.success(mapOf(

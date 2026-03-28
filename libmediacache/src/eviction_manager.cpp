@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cmath>
 #include <algorithm>
+#include <unordered_map>
 
 namespace mediacache {
 
@@ -49,17 +50,89 @@ int EvictionManager::evictExpired() {
 int EvictionManager::evictByPolicy(int64_t targetSize) {
     int count = 0;
     while (index_.getTotalCachedSize() > targetSize) {
-        auto keys = config_.policy->getEvictionCandidates(index_.entries(), 10);
+        // Build a filtered view of entries for the eviction policy
+        std::unordered_map<std::string, CacheEntry> filteredEntries;
+        for (const auto& [k, v] : index_.entries()) {
+            if (v.pinned) continue;
+            // Check if parent is pinned (chunk inherits parent pinned status)
+            if (!v.parentKey.empty()) {
+                auto parent = index_.get(v.parentKey);
+                if (parent.has_value() && parent->pinned) continue;
+            }
+
+            if (v.parentKey.empty()) {
+                // Top-level entry (parent or non-video)
+                if (v.evictionGranularity == "chunk") {
+                    // In chunk mode, skip the parent - evict its chunks individually
+                    continue;
+                }
+                // video-level eviction or non-video entry: include parent
+                filteredEntries[k] = v;
+            } else {
+                // Chunk entry
+                auto parent = index_.get(v.parentKey);
+                if (parent.has_value() && parent->evictionGranularity == "chunk") {
+                    // Chunk-level eviction: include chunks as candidates
+                    filteredEntries[k] = v;
+                }
+                // else: video-level eviction, parent is the candidate, skip chunks
+            }
+        }
+
+        auto keys = config_.policy->getEvictionCandidates(filteredEntries, 10);
         if (keys.empty()) break;
 
         bool evictedAny = false;
         for (const auto& key : keys) {
             auto entry = index_.get(key);
-            if (entry.has_value() && entry->pinned) continue;
-            store_.deleteAll(key);
-            index_.remove(key);
-            count++;
-            evictedAny = true;
+            if (!entry.has_value()) continue;
+            if (entry->pinned) continue;
+
+            if (!entry->parentKey.empty()) {
+                // Evicting a chunk
+                if (entry->chunkType == "progressive" || entry->chunkStart != entry->chunkEnd) {
+                    // Progressive chunk: delete the byte range from shared file
+                    store_.deleteRange(entry->parentKey, entry->chunkStart, entry->chunkEnd);
+                } else {
+                    // HLS/DASH segment: delete the whole segment file
+                    store_.deleteAll(key);
+                }
+                // Update parent's cachedBytes
+                auto parent = index_.get(entry->parentKey);
+                if (parent.has_value()) {
+                    parent->cachedBytes -= entry->cachedBytes;
+                    if (parent->cachedBytes < 0) parent->cachedBytes = 0;
+                    if (parent->totalSize > 0) {
+                        parent->cachedPercent = static_cast<double>(parent->cachedBytes) / parent->totalSize * 100.0;
+                    }
+                    index_.put(*parent);
+                }
+                index_.remove(key);
+                count++;
+                evictedAny = true;
+
+                // If no chunks remain, remove parent too
+                auto remainingChunks = index_.getChunks(entry->parentKey);
+                if (remainingChunks.empty()) {
+                    store_.deleteAll(entry->parentKey);
+                    index_.remove(entry->parentKey);
+                    count++;
+                }
+            } else {
+                // Evicting a whole video or non-video entry
+                // Also remove all its chunks
+                auto chunks = index_.getChunks(key);
+                for (const auto& chunk : chunks) {
+                    if (!chunk.parentKey.empty()) {
+                        store_.deleteAll(chunk.key);
+                    }
+                }
+                index_.removeChunks(key);
+                store_.deleteAll(key);
+                index_.remove(key);
+                count++;
+                evictedAny = true;
+            }
             if (index_.getTotalCachedSize() <= targetSize) break;
         }
         if (!evictedAny) break;
@@ -69,9 +142,17 @@ int EvictionManager::evictByPolicy(int64_t targetSize) {
 
 void EvictionManager::touch(const std::string& key) {
     auto& entries = index_.entriesMut();
+    int64_t now = nowMs();
     auto it = entries.find(key);
     if (it != entries.end()) {
-        config_.policy->onAccess(it->second, nowMs());
+        config_.policy->onAccess(it->second, now);
+        // Propagate access to parent entry
+        if (!it->second.parentKey.empty()) {
+            auto pit = entries.find(it->second.parentKey);
+            if (pit != entries.end()) {
+                pit->second.lastAccessedAt = now;
+            }
+        }
     }
     markActive();
 }

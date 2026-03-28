@@ -26,6 +26,12 @@ struct IdleCacheDecayConfig {
     double sweepIntervalHours = 12.0;
 };
 
+struct VideoChunkingConfig {
+    bool enabled = false;
+    int64_t chunkSizeBytes = 2 * 1024 * 1024;  // 2MB default (progressive only)
+    std::string defaultEvictionGranularity = "video";  // "video" or "chunk"
+};
+
 struct EvictionConfig {
     int64_t maxCacheSize = 500 * 1024 * 1024;  // 500MB default
     int64_t cleanupIntervalMs = 3600000;         // 1 hour
@@ -33,6 +39,7 @@ struct EvictionConfig {
     std::shared_ptr<IEvictionPolicy> policy;
     ProactiveSweepConfig proactiveSweep;
     IdleCacheDecayConfig idleCacheDecay;
+    VideoChunkingConfig videoChunking;
 };
 
 class EvictionManager {

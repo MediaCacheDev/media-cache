@@ -83,6 +83,18 @@ export interface CacheEntryMetadata {
   accessCount: number;
   /** If true, this entry survives eviction policies and sweeps. Only TTL expiry removes it. */
   pinned: boolean;
+  /** Non-empty for chunk entries — references the parent video key. */
+  parentKey?: string;
+  /** Chunk index within the parent video (-1 or undefined = not a chunk). */
+  chunkIndex?: number;
+  /** Byte offset start in parent file (progressive only). */
+  chunkStart?: number;
+  /** Byte offset end, exclusive (progressive only). */
+  chunkEnd?: number;
+  /** "video" or "chunk" — set on parent entries only. */
+  evictionGranularity?: string;
+  /** "progressive", "hls", or "dash" — set on parent entries only. */
+  chunkType?: string;
 }
 
 /** Eviction policy — controls which items are removed first when the cache is full. */
@@ -154,6 +166,16 @@ export interface IdleCacheDecayConfig {
   sweepIntervalHours?: number;
 }
 
+/** Video chunking configuration — enables chunk-level storage and eviction. */
+export interface VideoChunkingConfig {
+  /** Enable video chunking. Default: false (opt-in). */
+  enabled?: boolean;
+  /** Chunk size in bytes for progressive video. Default: 2MB. Ignored for HLS/DASH. */
+  chunkSizeBytes?: number;
+  /** Default eviction granularity for video entries: "video" | "chunk". Default: "video". */
+  defaultEvictionGranularity?: string;
+}
+
 /** Options for createMediaCache — the birth configuration of the cache. */
 export interface MediaCacheConfig {
   storage: StorageAdapter;
@@ -205,6 +227,8 @@ export interface MediaCacheConfig {
   proactiveSweep?: ProactiveSweepConfig;
   /** Idle cache decay — shrink cache budget exponentially during inactivity. */
   idleCacheDecay?: IdleCacheDecayConfig;
+  /** Video chunking — enables chunk-level storage and eviction for video files. */
+  videoChunking?: VideoChunkingConfig;
 }
 
 /** Concurrency configuration. */
@@ -467,8 +491,12 @@ export interface MediaCache {
   deleteMany(keys: string[]): Promise<void>;
   pin(key: string): Promise<void>;
   unpin(key: string): Promise<void>;
+  /** Set eviction granularity for a video entry ("video" or "chunk"). */
+  setEvictionGranularity(key: string, granularity: string): Promise<void>;
   clear(): Promise<void>;
   list(): Promise<CacheEntryMetadata[]>;
+  /** Returns chunk detail entries for a specific video. */
+  listChunks(key: string): Promise<CacheEntryMetadata[]>;
   stats(): Promise<CacheStats>;
   getMetrics(): CacheMetrics;
   getQueueState(): QueueState;

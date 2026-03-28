@@ -236,6 +236,14 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
             int64_t chunkOffset = writeOffset + totalReceived.load();
             store_.writeRange(entry.request.key, chunkOffset, data, length);
             teeBuffer_.write(entry.request.key, chunkOffset, data, length);
+
+            DataWrittenCallback dwCb;
+            {
+                std::lock_guard<std::mutex> lk2(mutex_);
+                dwCb = dataWrittenCb_;
+            }
+            if (dwCb) dwCb(entry.request.key, chunkOffset, length);
+
             totalReceived.fetch_add(static_cast<int64_t>(length));
 
             DataAvailableCallback cb;
@@ -543,6 +551,11 @@ void DownloadManager::setDataAvailableCallback(DataAvailableCallback cb) {
 void DownloadManager::setTotalSizeCallback(TotalSizeCallback cb) {
     std::lock_guard<std::mutex> lock(mutex_);
     totalSizeCb_ = std::move(cb);
+}
+
+void DownloadManager::setDataWrittenCallback(DataWrittenCallback cb) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    dataWrittenCb_ = std::move(cb);
 }
 
 int64_t DownloadManager::parseTotalSizeFromHeaders(

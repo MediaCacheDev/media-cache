@@ -69,6 +69,11 @@ export interface CacheEntry {
   lastAccessedAt: number;
   expiresAt: number;
   pinned?: boolean;
+  chunkIndex?: number;
+  chunkCount?: number;
+  cachedChunkCount?: number;
+  evictionGranularity?: string;
+  filename?: string;
 }
 
 export interface CacheMetrics {
@@ -156,6 +161,14 @@ export interface MediaCacheConfig {
     minBudgetBytes?: number;
     sweepIntervalHours?: number;
   };
+  /** Video chunking: split cached videos into evictable chunks. */
+  videoChunking?: VideoChunkingConfig;
+}
+
+export interface VideoChunkingConfig {
+  enabled?: boolean;
+  chunkSizeBytes?: number;
+  defaultEvictionGranularity?: string;
 }
 
 export interface VideoSource {
@@ -198,6 +211,9 @@ export interface NativeCreateConfig {
   idleDecayHalfLifeDays: number;
   idleDecayMinBudgetBytes: number;
   idleDecaySweepIntervalHours: number;
+  videoChunkingEnabled: boolean;
+  videoChunkSizeBytes: number;
+  videoChunkDefaultEvictionGranularity: string;
 }
 
 /**
@@ -221,6 +237,8 @@ export interface NativeMediaCache {
   metrics(instanceId: number): CacheMetrics;
   resetMetrics(instanceId: number): void;
   listAll(instanceId: number): CacheEntry[];
+  listChunks(instanceId: number, key: string): CacheEntry[];
+  setEvictionGranularity(instanceId: number, key: string, granularity: string): void;
   sync(instanceId: number, removeOrphans: boolean): SyncResult;
   cancelDownload(instanceId: number, key: string): void;
   cancelAllDownloads(instanceId: number): void;

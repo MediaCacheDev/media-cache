@@ -24,7 +24,14 @@ nlohmann::json entryToJson(const CacheEntry& e) {
         {"complete",       e.complete},
         {"score",          e.score},
         {"accessCount",    e.accessCount},
-        {"pinned",         e.pinned}
+        {"pinned",         e.pinned},
+        {"parentKey",           e.parentKey},
+        {"chunkIndex",          e.chunkIndex},
+        {"chunkStart",          e.chunkStart},
+        {"chunkEnd",            e.chunkEnd},
+        {"evictionGranularity", e.evictionGranularity},
+        {"chunkType",           e.chunkType},
+        {"filename",            e.filename}
     };
 }
 
@@ -44,6 +51,13 @@ CacheEntry jsonToEntry(const nlohmann::json& j) {
     if (j.contains("score")) e.score = j["score"].get<double>();
     if (j.contains("accessCount")) e.accessCount = j["accessCount"].get<int64_t>();
     if (j.contains("pinned")) e.pinned = j["pinned"].get<bool>();
+    if (j.contains("parentKey")) e.parentKey = j["parentKey"].get<std::string>();
+    if (j.contains("chunkIndex")) e.chunkIndex = j["chunkIndex"].get<int64_t>();
+    if (j.contains("chunkStart")) e.chunkStart = j["chunkStart"].get<int64_t>();
+    if (j.contains("chunkEnd")) e.chunkEnd = j["chunkEnd"].get<int64_t>();
+    if (j.contains("evictionGranularity")) e.evictionGranularity = j["evictionGranularity"].get<std::string>();
+    if (j.contains("chunkType")) e.chunkType = j["chunkType"].get<std::string>();
+    if (j.contains("filename")) e.filename = j["filename"].get<std::string>();
     return e;
 }
 
@@ -118,6 +132,94 @@ void CacheIndex::unpin(const std::string& key) {
     if (it != entries_.end()) {
         it->second.pinned = false;
     }
+}
+
+std::vector<CacheEntry> CacheIndex::getChunks(const std::string& parentKey) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<CacheEntry> result;
+    for (const auto& [k, v] : entries_) {
+        if (v.parentKey == parentKey) {
+            result.push_back(v);
+        }
+    }
+    std::sort(result.begin(), result.end(),
+              [](const CacheEntry& a, const CacheEntry& b) {
+                  return a.chunkIndex < b.chunkIndex;
+              });
+    return result;
+}
+
+void CacheIndex::removeChunks(const std::string& parentKey) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<std::string> toRemove;
+    for (const auto& [k, v] : entries_) {
+        if (v.parentKey == parentKey) {
+            toRemove.push_back(k);
+        }
+    }
+    for (const auto& k : toRemove) {
+        entries_.erase(k);
+    }
+}
+
+std::vector<CacheEntry> CacheIndex::getAllTopLevel() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<CacheEntry> result;
+    for (const auto& [k, v] : entries_) {
+        if (v.parentKey.empty()) {
+            result.push_back(v);
+        }
+    }
+    return result;
+}
+
+int CacheIndex::getEntryCountTopLevel() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    int count = 0;
+    for (const auto& [k, v] : entries_) {
+        if (v.parentKey.empty()) count++;
+    }
+    return count;
+}
+
+CacheEntry CacheIndex::aggregateParent(const std::string& parentKey) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = entries_.find(parentKey);
+    if (it == entries_.end()) return {};
+
+    CacheEntry parent = it->second;
+    int64_t totalCached = 0;
+    int cachedChunks = 0;
+    int64_t maxAccess = parent.lastAccessedAt;
+    int64_t totalAccessCount = 0;
+    double totalScore = 0.0;
+
+    for (const auto& [k, v] : entries_) {
+        if (v.parentKey == parentKey) {
+            totalCached += v.cachedBytes;
+            cachedChunks++;
+            if (v.lastAccessedAt > maxAccess) maxAccess = v.lastAccessedAt;
+            totalAccessCount += v.accessCount;
+            totalScore += v.score;
+        }
+    }
+
+    parent.cachedBytes = totalCached;
+    parent.cachedPercent = (parent.totalSize > 0)
+        ? static_cast<double>(totalCached) / parent.totalSize * 100.0
+        : 0.0;
+    parent.lastAccessedAt = maxAccess;
+    parent.accessCount = totalAccessCount;
+    parent.score = totalScore;
+    parent.complete = (parent.totalSize > 0 && totalCached >= parent.totalSize);
+    return parent;
+}
+
+bool CacheIndex::isChunkEntry(const std::string& key) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = entries_.find(key);
+    if (it == entries_.end()) return false;
+    return !it->second.parentKey.empty();
 }
 
 std::vector<CacheEntry> CacheIndex::getAll() const {

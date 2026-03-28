@@ -33,6 +33,7 @@ struct MediaCacheConfig {
     std::shared_ptr<IEvictionPolicy> evictionPolicy;
     ProactiveSweepConfig proactiveSweep;
     IdleCacheDecayConfig idleCacheDecay;
+    VideoChunkingConfig videoChunking;
 };
 
 class MediaCache {
@@ -89,6 +90,7 @@ public:
 
     std::optional<CacheEntry> getMetadata(const std::string& key) const;
     std::vector<CacheEntry> listAll() const;
+    std::vector<CacheEntry> listChunks(const std::string& key) const;
     std::vector<CacheEntry> listByTag(const std::string& tag) const;
     std::vector<ByteRange> getBufferedRanges(const std::string& key) const;
 
@@ -104,6 +106,7 @@ public:
     void markActive();
     void pin(const std::string& key);
     void unpin(const std::string& key);
+    void setEvictionGranularity(const std::string& key, const std::string& granularity);
     int runProactiveSweep();
     int runIdleSweep();
     int runBackgroundSweep();

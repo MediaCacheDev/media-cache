@@ -84,6 +84,9 @@ function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
     idleDecayHalfLifeDays: config.idleCacheDecay?.halfLifeDays ?? 7,
     idleDecayMinBudgetBytes: config.idleCacheDecay?.minBudgetBytes ?? 0,
     idleDecaySweepIntervalHours: config.idleCacheDecay?.sweepIntervalHours ?? 12,
+    videoChunkingEnabled: config.videoChunking?.enabled ?? false,
+    videoChunkSizeBytes: config.videoChunking?.chunkSizeBytes ?? 2 * 1024 * 1024,
+    videoChunkDefaultEvictionGranularity: config.videoChunking?.defaultEvictionGranularity ?? 'video',
   };
 }
 
@@ -187,6 +190,16 @@ export class MediaCache {
   listAll(): CacheEntry[] {
     this.ensureAlive();
     return this._nm.listAll(this._instanceId);
+  }
+
+  listChunks(key: string): CacheEntry[] {
+    this.ensureAlive();
+    return this._nm.listChunks(this._instanceId, key);
+  }
+
+  setEvictionGranularity(key: string, granularity: string): void {
+    this.ensureAlive();
+    this._nm.setEvictionGranularity(this._instanceId, key, granularity);
   }
 
   sync(removeOrphans: boolean = true): SyncResult {

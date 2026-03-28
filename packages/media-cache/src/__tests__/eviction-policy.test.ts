@@ -704,3 +704,310 @@ describe("Pinned entries", () => {
     expect(metadata.has("b")).toBe(true);
   });
 });
+
+// ─── Chunk-Level Video Eviction ─────────────────────────────
+
+describe("Chunk-level eviction", () => {
+  it("chunk fields persist through metadata store", async () => {
+    const { MetadataStore } = await import("../metadata-store.js");
+
+    const storage: import("../types.js").StorageAdapter = {
+      async read() { return null; },
+      async write() {},
+      async delete() {},
+      async exists() { return false; },
+      async getSize() { return null; },
+      async listKeys() { return []; },
+      async getTotalSize() { return 0; },
+    };
+
+    const store = new MetadataStore(storage);
+
+    const parent = createEntry({
+      key: "video.mp4",
+      evictionGranularity: "chunk",
+      chunkType: "progressive",
+      size: 0,
+    });
+    store.set("video.mp4", parent);
+
+    const chunk = createEntry({
+      key: "video.mp4#chunk:0",
+      parentKey: "video.mp4",
+      chunkIndex: 0,
+      chunkStart: 0,
+      chunkEnd: 2 * 1024 * 1024,
+      size: 2 * 1024 * 1024,
+    });
+    store.set("video.mp4#chunk:0", chunk);
+
+    const retrieved = store.get("video.mp4#chunk:0");
+    expect(retrieved).not.toBeNull();
+    expect(retrieved!.parentKey).toBe("video.mp4");
+    expect(retrieved!.chunkIndex).toBe(0);
+    expect(retrieved!.chunkStart).toBe(0);
+    expect(retrieved!.chunkEnd).toBe(2 * 1024 * 1024);
+  });
+
+  it("getAllTopLevel excludes chunk entries", async () => {
+    const { MetadataStore } = await import("../metadata-store.js");
+
+    const storage: import("../types.js").StorageAdapter = {
+      async read() { return null; },
+      async write() {},
+      async delete() {},
+      async exists() { return false; },
+      async getSize() { return null; },
+      async listKeys() { return []; },
+      async getTotalSize() { return 0; },
+    };
+
+    const store = new MetadataStore(storage);
+
+    store.set("video.mp4", createEntry({
+      key: "video.mp4",
+      evictionGranularity: "chunk",
+      chunkType: "progressive",
+    }));
+
+    for (let i = 0; i < 5; i++) {
+      store.set(`video.mp4#chunk:${i}`, createEntry({
+        key: `video.mp4#chunk:${i}`,
+        parentKey: "video.mp4",
+        chunkIndex: i,
+        size: 200_000,
+      }));
+    }
+
+    store.set("image.jpg", createEntry({ key: "image.jpg", size: 50_000 }));
+
+    const topLevel = store.getAllTopLevel();
+    expect(topLevel.length).toBe(2);  // video.mp4 + image.jpg
+    expect(store.getTopLevelCount()).toBe(2);
+  });
+
+  it("getChunks returns chunks sorted by index", async () => {
+    const { MetadataStore } = await import("../metadata-store.js");
+
+    const storage: import("../types.js").StorageAdapter = {
+      async read() { return null; },
+      async write() {},
+      async delete() {},
+      async exists() { return false; },
+      async getSize() { return null; },
+      async listKeys() { return []; },
+      async getTotalSize() { return 0; },
+    };
+
+    const store = new MetadataStore(storage);
+
+    store.set("video.mp4", createEntry({
+      key: "video.mp4",
+      evictionGranularity: "chunk",
+    }));
+
+    // Add in reverse order
+    for (let i = 4; i >= 0; i--) {
+      store.set(`video.mp4#chunk:${i}`, createEntry({
+        key: `video.mp4#chunk:${i}`,
+        parentKey: "video.mp4",
+        chunkIndex: i,
+      }));
+    }
+
+    const chunks = store.getChunks("video.mp4");
+    expect(chunks.length).toBe(5);
+    for (let i = 0; i < 5; i++) {
+      expect(chunks[i].chunkIndex).toBe(i);
+    }
+  });
+
+  it("chunk-mode eviction candidates exclude parents", async () => {
+    const { MetadataStore } = await import("../metadata-store.js");
+
+    const storage: import("../types.js").StorageAdapter = {
+      async read() { return null; },
+      async write() {},
+      async delete() {},
+      async exists() { return false; },
+      async getSize() { return null; },
+      async listKeys() { return []; },
+      async getTotalSize() { return 0; },
+    };
+
+    const store = new MetadataStore(storage);
+    store.setEvictionPolicy(new LRUEvictionPolicy());
+
+    store.set("video.mp4", createEntry({
+      key: "video.mp4",
+      evictionGranularity: "chunk",
+      size: 0,
+      lastAccessedAt: 5000,
+    }));
+
+    for (let i = 0; i < 3; i++) {
+      store.set(`video.mp4#chunk:${i}`, createEntry({
+        key: `video.mp4#chunk:${i}`,
+        parentKey: "video.mp4",
+        chunkIndex: i,
+        size: 200_000,
+        lastAccessedAt: 1000 + i * 100,
+      }));
+    }
+
+    const candidates = store.getEvictionCandidates(10);
+    // Should only contain chunks, not the parent
+    expect(candidates.every(c => !!c.parentKey)).toBe(true);
+    expect(candidates.length).toBe(3);
+    // Oldest chunk first (LRU order)
+    expect(candidates[0].key).toBe("video.mp4#chunk:0");
+  });
+
+  it("pinned parent protects chunks from eviction", async () => {
+    const { MetadataStore } = await import("../metadata-store.js");
+
+    const storage: import("../types.js").StorageAdapter = {
+      async read() { return null; },
+      async write() {},
+      async delete() {},
+      async exists() { return false; },
+      async getSize() { return null; },
+      async listKeys() { return []; },
+      async getTotalSize() { return 0; },
+    };
+
+    const store = new MetadataStore(storage);
+    store.setEvictionPolicy(new LRUEvictionPolicy());
+
+    store.set("video.mp4", createEntry({
+      key: "video.mp4",
+      evictionGranularity: "chunk",
+      pinned: true,
+      size: 0,
+    }));
+
+    for (let i = 0; i < 3; i++) {
+      store.set(`video.mp4#chunk:${i}`, createEntry({
+        key: `video.mp4#chunk:${i}`,
+        parentKey: "video.mp4",
+        chunkIndex: i,
+        size: 200_000,
+      }));
+    }
+
+    const candidates = store.getEvictionCandidates(10);
+    // All candidates empty because parent is pinned, protecting chunks
+    expect(candidates.length).toBe(0);
+  });
+
+  it("access propagates to parent entry", async () => {
+    const { MetadataStore } = await import("../metadata-store.js");
+
+    const storage: import("../types.js").StorageAdapter = {
+      async read() { return null; },
+      async write() {},
+      async delete() {},
+      async exists() { return false; },
+      async getSize() { return null; },
+      async listKeys() { return []; },
+      async getTotalSize() { return 0; },
+    };
+
+    const store = new MetadataStore(storage);
+    store.setEvictionPolicy(new LRUEvictionPolicy());
+
+    store.set("video.mp4", createEntry({
+      key: "video.mp4",
+      evictionGranularity: "chunk",
+      lastAccessedAt: 1000,
+    }));
+
+    store.set("video.mp4#chunk:0", createEntry({
+      key: "video.mp4#chunk:0",
+      parentKey: "video.mp4",
+      chunkIndex: 0,
+      lastAccessedAt: 1000,
+    }));
+
+    store.updateLastAccess("video.mp4#chunk:0");
+
+    const parent = store.get("video.mp4");
+    const chunk = store.get("video.mp4#chunk:0");
+    expect(chunk!.lastAccessedAt).toBeGreaterThan(1000);
+    expect(parent!.lastAccessedAt).toBeGreaterThan(1000);
+  });
+
+  it("aggregateParent computes stats from chunks", async () => {
+    const { MetadataStore } = await import("../metadata-store.js");
+
+    const storage: import("../types.js").StorageAdapter = {
+      async read() { return null; },
+      async write() {},
+      async delete() {},
+      async exists() { return false; },
+      async getSize() { return null; },
+      async listKeys() { return []; },
+      async getTotalSize() { return 0; },
+    };
+
+    const store = new MetadataStore(storage);
+
+    store.set("video.mp4", createEntry({
+      key: "video.mp4",
+      evictionGranularity: "chunk",
+      totalBytes: 10 * 1024 * 1024,
+      size: 0,
+    }));
+
+    for (let i = 0; i < 3; i++) {
+      store.set(`video.mp4#chunk:${i}`, createEntry({
+        key: `video.mp4#chunk:${i}`,
+        parentKey: "video.mp4",
+        chunkIndex: i,
+        size: 2 * 1024 * 1024,
+        lastAccessedAt: 2000 + i * 1000,
+        accessCount: 10 + i,
+        score: 1 + i,
+      }));
+    }
+
+    const agg = store.aggregateParent("video.mp4");
+    expect(agg).not.toBeNull();
+    expect(agg!.size).toBe(6 * 1024 * 1024);
+    expect(agg!.lastAccessedAt).toBe(4000);
+    expect(agg!.accessCount).toBe(33);
+    expect(agg!.score).toBeCloseTo(6.0, 1);
+    expect(agg!.complete).toBe(false); // 6MB < 10MB
+  });
+
+  it("removeChunks deletes all chunk entries", async () => {
+    const { MetadataStore } = await import("../metadata-store.js");
+
+    const storage: import("../types.js").StorageAdapter = {
+      async read() { return null; },
+      async write() {},
+      async delete() {},
+      async exists() { return false; },
+      async getSize() { return null; },
+      async listKeys() { return []; },
+      async getTotalSize() { return 0; },
+    };
+
+    const store = new MetadataStore(storage);
+
+    store.set("video.mp4", createEntry({ key: "video.mp4", evictionGranularity: "chunk" }));
+    for (let i = 0; i < 5; i++) {
+      store.set(`video.mp4#chunk:${i}`, createEntry({
+        key: `video.mp4#chunk:${i}`,
+        parentKey: "video.mp4",
+        chunkIndex: i,
+      }));
+    }
+
+    expect(store.size).toBe(6);
+    store.removeChunks("video.mp4");
+    expect(store.size).toBe(1);
+    expect(store.has("video.mp4")).toBe(true);
+    expect(store.has("video.mp4#chunk:0")).toBe(false);
+  });
+});

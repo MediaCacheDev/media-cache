@@ -167,10 +167,53 @@ export class EvictionManager {
     const entry = this.metadata.get(key);
     const freedBytes = entry?.size ?? 0;
 
-    await this.storage.delete(key);
-    this.metadata.delete(key);
-    await this.metadata.persist();
+    if (entry?.parentKey) {
+      // Evicting a chunk — delete only the chunk's storage
+      await this.storage.delete(key);
+      this.metadata.delete(key);
 
+      // Update parent's cached size
+      const parent = this.metadata.get(entry.parentKey);
+      if (parent) {
+        parent.size = Math.max(0, parent.size - freedBytes);
+        parent.bytesReceived = parent.size;
+        if (parent.totalBytes && parent.totalBytes > 0) {
+          parent.complete = parent.size >= parent.totalBytes;
+        }
+        this.metadata.set(entry.parentKey, parent);
+      }
+
+      // If no chunks remain, remove parent too
+      const remaining = this.metadata.getChunks(entry.parentKey);
+      if (remaining.length === 0) {
+        const parentEntry = this.metadata.get(entry.parentKey);
+        const parentFreed = parentEntry?.size ?? 0;
+        await this.storage.delete(entry.parentKey);
+        this.metadata.delete(entry.parentKey);
+        this.emitter.emit({
+          type: "cacheEvicted",
+          timestamp: Date.now(),
+          key: entry.parentKey,
+          reason,
+          freedBytes: parentFreed,
+        });
+      }
+    } else if (entry?.evictionGranularity) {
+      // Evicting a video parent — also remove all its chunks
+      const chunks = this.metadata.getChunks(key);
+      for (const chunk of chunks) {
+        await this.storage.delete(chunk.key);
+      }
+      this.metadata.removeChunks(key);
+      await this.storage.delete(key);
+      this.metadata.delete(key);
+    } else {
+      // Regular non-video entry
+      await this.storage.delete(key);
+      this.metadata.delete(key);
+    }
+
+    await this.metadata.persist();
     await this.plugins.runCacheDidEvict("", key, {});
 
     this.emitter.emit({

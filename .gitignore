@@ -5,6 +5,9 @@ dist/
 .pnpm-store/
 cursor_instructions.md
 
+# Top-level build output
+build/
+
 # C++ / CMake
 libmediacache/build/
 

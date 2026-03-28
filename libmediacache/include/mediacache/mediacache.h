@@ -52,6 +52,11 @@ typedef struct {
     double idle_decay_half_life_days;      // default 7
     int64_t idle_decay_min_budget_bytes;   // floor, default 0
     double idle_decay_sweep_interval_hours; // default 12
+
+    // Video chunking
+    int video_chunking_enabled;                           // boolean
+    int64_t video_chunk_size_bytes;                        // 0 = use default (2MB), progressive only
+    const char* video_chunk_default_eviction_granularity;  // "video" or "chunk", NULL = "video"
 } mc_config_t;
 
 // Lifecycle
@@ -167,6 +172,11 @@ typedef struct {
     int64_t last_accessed_at;
     int64_t expires_at;
     int pinned;           // boolean: 1 if pinned
+    int64_t chunk_index;              // -1 if not a chunk
+    int chunk_count;                  // total expected chunks (on parent entries)
+    int cached_chunk_count;           // currently cached chunks (on parent entries)
+    const char* eviction_granularity; // "video" or "chunk" (on parent entries)
+    const char* filename;             // actual filename in storage
 } mc_entry_t;
 
 int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries);
@@ -202,6 +212,10 @@ int mc_run_background_sweep(mc_cache_t cache);
 // Pin / Unpin — pinned entries survive eviction policies and sweeps (only TTL removes them)
 void mc_pin(mc_cache_t cache, const char* key);
 void mc_unpin(mc_cache_t cache, const char* key);
+
+// Video chunking
+void mc_set_video_eviction_granularity(mc_cache_t cache, const char* key, const char* granularity);
+int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int max_entries);
 
 // Events
 typedef void (*mc_event_callback_t)(int event_type, const char* key,

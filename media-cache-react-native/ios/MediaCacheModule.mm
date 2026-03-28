@@ -33,7 +33,7 @@ static NSDictionary* metricsToDict(mc_metrics_t m) {
 }
 
 static NSDictionary* entryToDict(mc_entry_t e) {
-    return @{
+    NSMutableDictionary *dict = [NSMutableDictionary dictionaryWithDictionary:@{
         @"key": e.key ? [NSString stringWithUTF8String:e.key] : @"",
         @"url": e.url ? [NSString stringWithUTF8String:e.url] : @"",
         @"totalSize": @(e.total_size),
@@ -43,7 +43,13 @@ static NSDictionary* entryToDict(mc_entry_t e) {
         @"lastAccessedAt": @(e.last_accessed_at),
         @"expiresAt": @(e.expires_at),
         @"pinned": @(e.pinned != 0),
-    };
+    }];
+    dict[@"chunkIndex"] = @(e.chunk_index);
+    dict[@"chunkCount"] = @(e.chunk_count);
+    dict[@"cachedChunkCount"] = @(e.cached_chunk_count);
+    if (e.eviction_granularity) dict[@"evictionGranularity"] = [NSString stringWithUTF8String:e.eviction_granularity];
+    if (e.filename) dict[@"filename"] = [NSString stringWithUTF8String:e.filename];
+    return [dict copy];
 }
 
 static NSString* resolveBasePath(NSString *name, NSString *location) {
@@ -198,6 +204,12 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(create:(NSDictionary *)config) {
     c.idle_decay_min_budget_bytes = config[@"idleDecayMinBudgetBytes"] ? [config[@"idleDecayMinBudgetBytes"] longLongValue] : 0;
     c.idle_decay_sweep_interval_hours = config[@"idleDecaySweepIntervalHours"] ? [config[@"idleDecaySweepIntervalHours"] doubleValue] : 12.0;
 
+    c.video_chunking_enabled = [config[@"videoChunkingEnabled"] boolValue] ? 1 : 0;
+    c.video_chunk_size_bytes = [config[@"videoChunkSizeBytes"] longLongValue];
+    if (config[@"videoChunkDefaultEvictionGranularity"]) {
+        c.video_chunk_default_eviction_granularity = [config[@"videoChunkDefaultEvictionGranularity"] UTF8String];
+    }
+
     mc_cache_t cache = mc_create_with_urlsession(&c);
     int instanceId = _nextInstanceId++;
     NSValue *cacheVal = [NSValue valueWithPointer:cache];
@@ -319,6 +331,51 @@ RCT_EXPORT_METHOD(unpin:(int)instanceId
     }
     mc_unpin(cache, key.UTF8String);
     resolve(nil);
+}
+
+RCT_EXPORT_METHOD(setEvictionGranularity:(double)instanceId
+                  key:(NSString *)key
+                  granularity:(NSString *)granularity
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    mc_cache_t cache = [self cacheForInstance:(int)instanceId];
+    if (!cache) {
+        reject(@"ERR_NOT_FOUND", @"Instance not found", nil);
+        return;
+    }
+    mc_set_video_eviction_granularity(cache, key.UTF8String, granularity.UTF8String);
+    resolve(nil);
+}
+
+RCT_EXPORT_METHOD(listChunks:(double)instanceId
+                  key:(NSString *)key
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    mc_cache_t cache = [self cacheForInstance:(int)instanceId];
+    if (!cache) {
+        reject(@"ERR_NOT_FOUND", @"Instance not found", nil);
+        return;
+    }
+    mc_entry_t entries[500];
+    int count = mc_list_chunks(cache, key.UTF8String, entries, 500);
+    NSMutableArray *arr = [NSMutableArray array];
+    for (int i = 0; i < count; i++) {
+        mc_entry_t e = entries[i];
+        NSMutableDictionary *dict = [NSMutableDictionary dictionary];
+        dict[@"key"] = [NSString stringWithUTF8String:e.key];
+        dict[@"url"] = [NSString stringWithUTF8String:e.url];
+        dict[@"totalSize"] = @(e.total_size);
+        dict[@"cachedBytes"] = @(e.cached_bytes);
+        dict[@"complete"] = @(e.complete != 0);
+        dict[@"createdAt"] = @(e.created_at);
+        dict[@"lastAccessedAt"] = @(e.last_accessed_at);
+        dict[@"expiresAt"] = @(e.expires_at);
+        dict[@"pinned"] = @(e.pinned != 0);
+        dict[@"chunkIndex"] = @(e.chunk_index);
+        if (e.filename) dict[@"filename"] = [NSString stringWithUTF8String:e.filename];
+        [arr addObject:dict];
+    }
+    resolve(arr);
 }
 
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(invalidateByTag:(int)instanceId tag:(NSString *)tag) {

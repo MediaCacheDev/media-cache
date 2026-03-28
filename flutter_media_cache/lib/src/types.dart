@@ -91,6 +91,18 @@ class IdleCacheDecayConfig {
   });
 }
 
+class VideoChunkingConfig {
+  final bool enabled;
+  final int chunkSizeBytes;
+  final String defaultEvictionGranularity;
+
+  const VideoChunkingConfig({
+    this.enabled = false,
+    this.chunkSizeBytes = 2 * 1024 * 1024,
+    this.defaultEvictionGranularity = 'video',
+  });
+}
+
 class CacheConfig {
   final String basePath;
   final int maxSizeBytes;
@@ -110,6 +122,7 @@ class CacheConfig {
   final double ageWeight;
   final ProactiveSweepConfig proactiveSweep;
   final IdleCacheDecayConfig idleCacheDecay;
+  final VideoChunkingConfig? videoChunking;
 
   const CacheConfig({
     required this.basePath,
@@ -130,6 +143,7 @@ class CacheConfig {
     this.ageWeight = 0.0,
     this.proactiveSweep = const ProactiveSweepConfig(),
     this.idleCacheDecay = const IdleCacheDecayConfig(),
+    this.videoChunking,
   });
 }
 
@@ -197,6 +211,11 @@ class CacheEntry {
   final int lastAccessedAt;
   final int expiresAt;
   final bool pinned;
+  final int chunkIndex;
+  final int chunkCount;
+  final int cachedChunkCount;
+  final String? evictionGranularity;
+  final String? filename;
 
   const CacheEntry({
     required this.key,
@@ -208,6 +227,11 @@ class CacheEntry {
     required this.lastAccessedAt,
     required this.expiresAt,
     this.pinned = false,
+    this.chunkIndex = -1,
+    this.chunkCount = 0,
+    this.cachedChunkCount = 0,
+    this.evictionGranularity,
+    this.filename,
   });
 
   double get cachedPercent =>

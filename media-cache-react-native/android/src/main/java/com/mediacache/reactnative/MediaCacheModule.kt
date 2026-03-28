@@ -21,6 +21,7 @@ import com.mediacache.LRUEvictionPolicy
 import com.mediacache.MediaCache
 import com.mediacache.NativeBridge
 import com.mediacache.ProactiveSweepConfig
+import com.mediacache.VideoChunkingConfig
 import java.io.File
 
 class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext) {
@@ -114,6 +115,11 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
             evictionPolicy = evictionPolicy,
             proactiveSweep = ProactiveSweepConfig(pSweepEnabled, pSweepTarget, pSweepInterval),
             idleCacheDecay = IdleCacheDecayConfig(idEnabled, idHalfLife, idMinBudget, idSweepInterval),
+            videoChunking = VideoChunkingConfig(
+                enabled = config.getBoolean("videoChunkingEnabled"),
+                chunkSizeBytes = config.getDouble("videoChunkSizeBytes").toLong(),
+                defaultEvictionGranularity = config.getString("videoChunkDefaultEvictionGranularity") ?: "video",
+            ),
         ))
         val id = nextInstanceId++
         instances[id] = cache
@@ -205,6 +211,44 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
         }
     }
 
+    @ReactMethod
+    fun setEvictionGranularity(instanceId: Double, key: String, granularity: String, promise: Promise) {
+        try {
+            val cache = instances[instanceId.toInt()] ?: throw Exception("Instance not found")
+            cache.setEvictionGranularity(key, granularity)
+            promise.resolve(null)
+        } catch (e: Exception) {
+            promise.reject("ERR_SET_EVICTION_GRANULARITY", e.message)
+        }
+    }
+
+    @ReactMethod
+    fun listChunks(instanceId: Double, key: String, promise: Promise) {
+        try {
+            val cache = instances[instanceId.toInt()] ?: throw Exception("Instance not found")
+            val entries = cache.listChunks(key)
+            val arr = Arguments.createArray()
+            for (e in entries) {
+                val obj = Arguments.createMap()
+                obj.putString("key", e.key)
+                obj.putString("url", e.url)
+                obj.putDouble("totalSize", e.totalSize.toDouble())
+                obj.putDouble("cachedBytes", e.cachedBytes.toDouble())
+                obj.putBoolean("complete", e.complete)
+                obj.putDouble("createdAt", e.createdAt.toDouble())
+                obj.putDouble("lastAccessedAt", e.lastAccessedAt.toDouble())
+                obj.putDouble("expiresAt", e.expiresAt.toDouble())
+                obj.putBoolean("pinned", e.pinned)
+                obj.putDouble("chunkIndex", e.chunkIndex.toDouble())
+                e.filename?.let { obj.putString("filename", it) }
+                arr.pushMap(obj)
+            }
+            promise.resolve(arr)
+        } catch (e: Exception) {
+            promise.reject("ERR_LIST_CHUNKS", e.message)
+        }
+    }
+
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun invalidateByTag(instanceId: Int, tag: String): Int = getInstance(instanceId).invalidateByTag(tag)
 
@@ -263,6 +307,11 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
             obj.putDouble("lastAccessedAt", e.lastAccessedAt.toDouble())
             obj.putDouble("expiresAt", e.expiresAt.toDouble())
             obj.putBoolean("pinned", e.pinned)
+            obj.putDouble("chunkIndex", e.chunkIndex.toDouble())
+            obj.putInt("chunkCount", e.chunkCount)
+            obj.putInt("cachedChunkCount", e.cachedChunkCount)
+            e.evictionGranularity?.let { obj.putString("evictionGranularity", it) }
+            e.filename?.let { obj.putString("filename", it) }
             arr.pushMap(obj)
         }
         return arr

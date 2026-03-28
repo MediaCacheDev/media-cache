@@ -118,6 +118,37 @@ static NSString *toJSON(id obj) {
             mc_unpin((void *)(intptr_t)llArg(args, @"cachePtr"), [key UTF8String]);
             result(nil);
         }
+        else if ([m isEqualToString:@"setEvictionGranularity"]) {
+            NSString *key = args[@"key"];
+            NSString *granularity = args[@"granularity"];
+            mc_set_video_eviction_granularity((void *)(intptr_t)llArg(args, @"cachePtr"),
+                                              key.UTF8String, granularity.UTF8String);
+            result(nil);
+        }
+        else if ([m isEqualToString:@"listChunks"]) {
+            NSString *key = args[@"key"];
+            mc_cache_t cache = (void *)(intptr_t)llArg(args, @"cachePtr");
+            mc_entry_t entries[500];
+            int count = mc_list_chunks(cache, key.UTF8String, entries, 500);
+            NSMutableArray *arr = [NSMutableArray array];
+            for (int i = 0; i < count; i++) {
+                mc_entry_t e = entries[i];
+                NSMutableDictionary *dict = [NSMutableDictionary dictionary];
+                dict[@"key"] = [NSString stringWithUTF8String:e.key];
+                dict[@"url"] = [NSString stringWithUTF8String:e.url];
+                dict[@"totalSize"] = @(e.total_size);
+                dict[@"cachedBytes"] = @(e.cached_bytes);
+                dict[@"complete"] = @(e.complete != 0);
+                dict[@"createdAt"] = @(e.created_at);
+                dict[@"lastAccessedAt"] = @(e.last_accessed_at);
+                dict[@"expiresAt"] = @(e.expires_at);
+                dict[@"pinned"] = @(e.pinned != 0);
+                dict[@"chunkIndex"] = @(e.chunk_index);
+                if (e.filename) dict[@"filename"] = [NSString stringWithUTF8String:e.filename];
+                [arr addObject:dict];
+            }
+            result(toJSON(arr));
+        }
         else if ([m isEqualToString:@"invalidateByTag"]) {
             result(@(mc_invalidate_by_tag((void *)(intptr_t)llArg(args, @"cachePtr"),
                                           [strArg(args, @"tag") UTF8String])));
@@ -227,6 +258,12 @@ static NSString *toJSON(id obj) {
     cfg.idle_decay_half_life_days      = [args[@"idleDecayHalfLifeDays"] doubleValue];
     cfg.idle_decay_min_budget_bytes    = llArg(args, @"idleDecayMinBudgetBytes");
     cfg.idle_decay_sweep_interval_hours = [args[@"idleDecaySweepIntervalHours"] doubleValue];
+
+    cfg.video_chunking_enabled = [args[@"videoChunkingEnabled"] boolValue] ? 1 : 0;
+    cfg.video_chunk_size_bytes = [args[@"videoChunkSizeBytes"] longLongValue];
+    if (args[@"videoChunkDefaultEvictionGranularity"]) {
+        cfg.video_chunk_default_eviction_granularity = [args[@"videoChunkDefaultEvictionGranularity"] UTF8String];
+    }
 
     void *connectivityPtr = NULL;
     if (cfg.retry.enabled && cfg.retry.retry_on_reconnect) {
@@ -360,7 +397,7 @@ static NSString *toJSON(id obj) {
     NSMutableArray *arr = [NSMutableArray arrayWithCapacity:actual];
     for (int i = 0; i < actual; i++) {
         mc_entry_t e = entries[i];
-        [arr addObject:@{
+        NSMutableDictionary *dict = [NSMutableDictionary dictionaryWithDictionary:@{
             @"key":            e.key ? [NSString stringWithUTF8String:e.key] : @"",
             @"url":            e.url ? [NSString stringWithUTF8String:e.url] : @"",
             @"totalSize":      @(e.total_size),
@@ -371,6 +408,12 @@ static NSString *toJSON(id obj) {
             @"expiresAt":      @(e.expires_at),
             @"pinned":         e.pinned ? @YES : @NO,
         }];
+        dict[@"chunkIndex"] = @(e.chunk_index);
+        dict[@"chunkCount"] = @(e.chunk_count);
+        dict[@"cachedChunkCount"] = @(e.cached_chunk_count);
+        if (e.eviction_granularity) dict[@"evictionGranularity"] = [NSString stringWithUTF8String:e.eviction_granularity];
+        if (e.filename) dict[@"filename"] = [NSString stringWithUTF8String:e.filename];
+        [arr addObject:dict];
     }
     free(entries);
     result(toJSON(arr));

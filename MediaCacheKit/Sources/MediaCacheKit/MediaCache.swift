@@ -73,6 +73,19 @@ public struct IdleCacheDecayConfig: Sendable {
     }
 }
 
+public struct VideoChunkingConfig: Sendable {
+    public let enabled: Bool
+    public let chunkSizeBytes: Int64
+    public let defaultEvictionGranularity: String
+
+    public init(enabled: Bool = false, chunkSizeBytes: Int64 = 2 * 1024 * 1024,
+                defaultEvictionGranularity: String = "video") {
+        self.enabled = enabled
+        self.chunkSizeBytes = chunkSizeBytes
+        self.defaultEvictionGranularity = defaultEvictionGranularity
+    }
+}
+
 public struct CacheConfig: @unchecked Sendable {
     public let basePath: String
     public let maxSizeBytes: Int64
@@ -89,6 +102,7 @@ public struct CacheConfig: @unchecked Sendable {
     public let evictionPolicy: EvictionPolicyProtocol
     public let proactiveSweep: ProactiveSweepConfig
     public let idleCacheDecay: IdleCacheDecayConfig
+    public let videoChunking: VideoChunkingConfig
 
     public init(
         basePath: String? = nil,
@@ -105,7 +119,8 @@ public struct CacheConfig: @unchecked Sendable {
         retryOnReconnect: Bool = true,
         evictionPolicy: EvictionPolicyProtocol = DecayEvictionPolicy(),
         proactiveSweep: ProactiveSweepConfig = ProactiveSweepConfig(),
-        idleCacheDecay: IdleCacheDecayConfig = IdleCacheDecayConfig()
+        idleCacheDecay: IdleCacheDecayConfig = IdleCacheDecayConfig(),
+        videoChunking: VideoChunkingConfig = VideoChunkingConfig()
     ) {
         if let basePath {
             self.basePath = basePath
@@ -127,6 +142,7 @@ public struct CacheConfig: @unchecked Sendable {
         self.evictionPolicy = evictionPolicy
         self.proactiveSweep = proactiveSweep
         self.idleCacheDecay = idleCacheDecay
+        self.videoChunking = videoChunking
     }
 }
 
@@ -207,6 +223,11 @@ public struct CacheEntry: Sendable, Identifiable {
     public let cachedBytes: Int64
     public let complete: Bool
     public let pinned: Bool
+    public let chunkIndex: Int64
+    public let chunkCount: Int
+    public let cachedChunkCount: Int
+    public let evictionGranularity: String?
+    public let filename: String?
     public let createdAt: Date
     public let lastAccessedAt: Date
     public let expiresAt: Date?
@@ -263,37 +284,44 @@ public final class MediaCache: @unchecked Sendable {
         }
 
         native = config.basePath.withCString { cPath in
-            var c = mc_config_t()
-            c.base_path = cPath
-            c.max_size_bytes = config.maxSizeBytes
-            c.default_strategy = config.defaultStrategy.rawValue
-            c.default_ttl = config.defaultTTL
-            c.max_concurrent_downloads = Int32(config.maxConcurrentDownloads)
-            c.cleanup_interval_ms = config.cleanupIntervalMs
-            c.debug = config.debug ? 1 : 0
-            c.http = nil
-            c.retry.enabled = config.retryEnabled ? 1 : 0
-            c.retry.max_retries = Int32(config.retryMaxRetries)
-            c.retry.backoff = config.retryBackoff.rawValue
-            c.retry.backoff_delay_ms = config.retryBackoffDelayMs
-            c.retry.retry_on_reconnect = config.retryOnReconnect ? 1 : 0
-            c.connectivity = observer
-            if let builtIn = config.evictionPolicy as? BuiltInEvictionPolicyProtocol {
-                c.eviction_policy = builtIn.nativeType
-                c.decay_half_life_ms = builtIn.decayHalfLifeMs
-                c.size_weight = builtIn.sizeWeight
-                c.age_weight = builtIn.ageWeight
-            } else {
-                c.eviction_policy = 2 // Decay default for custom (C++ side)
+            config.videoChunking.defaultEvictionGranularity.withCString { cGranularity in
+                var c = mc_config_t()
+                c.base_path = cPath
+                c.max_size_bytes = config.maxSizeBytes
+                c.default_strategy = config.defaultStrategy.rawValue
+                c.default_ttl = config.defaultTTL
+                c.max_concurrent_downloads = Int32(config.maxConcurrentDownloads)
+                c.cleanup_interval_ms = config.cleanupIntervalMs
+                c.debug = config.debug ? 1 : 0
+                c.http = nil
+                c.retry.enabled = config.retryEnabled ? 1 : 0
+                c.retry.max_retries = Int32(config.retryMaxRetries)
+                c.retry.backoff = config.retryBackoff.rawValue
+                c.retry.backoff_delay_ms = config.retryBackoffDelayMs
+                c.retry.retry_on_reconnect = config.retryOnReconnect ? 1 : 0
+                c.connectivity = observer
+                if let builtIn = config.evictionPolicy as? BuiltInEvictionPolicyProtocol {
+                    c.eviction_policy = builtIn.nativeType
+                    c.decay_half_life_ms = builtIn.decayHalfLifeMs
+                    c.size_weight = builtIn.sizeWeight
+                    c.age_weight = builtIn.ageWeight
+                } else {
+                    c.eviction_policy = 2 // Decay default for custom (C++ side)
+                }
+                c.proactive_sweep_enabled = config.proactiveSweep.enabled ? 1 : 0
+                c.proactive_sweep_target_pct = config.proactiveSweep.targetPercent
+                c.proactive_sweep_interval_hours = config.proactiveSweep.intervalHours
+                c.idle_decay_enabled = config.idleCacheDecay.enabled ? 1 : 0
+                c.idle_decay_half_life_days = config.idleCacheDecay.halfLifeDays
+                c.idle_decay_min_budget_bytes = config.idleCacheDecay.minBudgetBytes
+                c.idle_decay_sweep_interval_hours = config.idleCacheDecay.sweepIntervalHours
+                if config.videoChunking.enabled {
+                    c.video_chunking_enabled = 1
+                    c.video_chunk_size_bytes = config.videoChunking.chunkSizeBytes
+                    c.video_chunk_default_eviction_granularity = cGranularity
+                }
+                return mc_create_with_urlsession(&c)
             }
-            c.proactive_sweep_enabled = config.proactiveSweep.enabled ? 1 : 0
-            c.proactive_sweep_target_pct = config.proactiveSweep.targetPercent
-            c.proactive_sweep_interval_hours = config.proactiveSweep.intervalHours
-            c.idle_decay_enabled = config.idleCacheDecay.enabled ? 1 : 0
-            c.idle_decay_half_life_days = config.idleCacheDecay.halfLifeDays
-            c.idle_decay_min_budget_bytes = config.idleCacheDecay.minBudgetBytes
-            c.idle_decay_sweep_interval_hours = config.idleCacheDecay.sweepIntervalHours
-            return mc_create_with_urlsession(&c)
         }
         connectivityObserver = observer
         defaultStrategy = config.defaultStrategy
@@ -490,6 +518,11 @@ public final class MediaCache: @unchecked Sendable {
                 cachedBytes: e.cached_bytes,
                 complete: e.complete != 0,
                 pinned: e.pinned != 0,
+                chunkIndex: e.chunk_index,
+                chunkCount: Int(e.chunk_count),
+                cachedChunkCount: Int(e.cached_chunk_count),
+                evictionGranularity: e.eviction_granularity.map { String(cString: $0) },
+                filename: e.filename.map { String(cString: $0) },
                 createdAt: Date(timeIntervalSince1970: Double(e.created_at) / 1000.0),
                 lastAccessedAt: Date(timeIntervalSince1970: Double(e.last_accessed_at) / 1000.0),
                 expiresAt: e.expires_at > 0 ? Date(timeIntervalSince1970: Double(e.expires_at) / 1000.0) : nil
@@ -628,6 +661,40 @@ public final class MediaCache: @unchecked Sendable {
 
     public func unpin(_ key: String) {
         mc_unpin(native, key)
+    }
+
+    public func setEvictionGranularity(_ key: String, granularity: String) {
+        key.withCString { k in
+            granularity.withCString { g in
+                mc_set_video_eviction_granularity(native, k, g)
+            }
+        }
+    }
+
+    public func listChunks(_ key: String) -> [CacheEntry] {
+        key.withCString { cKey in
+            var entries = [mc_entry_t](repeating: mc_entry_t(), count: 500)
+            let count = mc_list_chunks(native, cKey, &entries, Int32(entries.count))
+            return (0..<Int(count)).map { i in
+                let e = entries[i]
+                return CacheEntry(
+                    key: _string(e.key),
+                    url: _string(e.url),
+                    totalSize: e.total_size,
+                    cachedBytes: e.cached_bytes,
+                    complete: e.complete != 0,
+                    pinned: e.pinned != 0,
+                    chunkIndex: e.chunk_index,
+                    chunkCount: Int(e.chunk_count),
+                    cachedChunkCount: Int(e.cached_chunk_count),
+                    evictionGranularity: e.eviction_granularity.map { String(cString: $0) },
+                    filename: e.filename.map { String(cString: $0) },
+                    createdAt: Date(timeIntervalSince1970: Double(e.created_at) / 1000.0),
+                    lastAccessedAt: Date(timeIntervalSince1970: Double(e.last_accessed_at) / 1000.0),
+                    expiresAt: e.expires_at > 0 ? Date(timeIntervalSince1970: Double(e.expires_at) / 1000.0) : nil
+                )
+            }
+        }
     }
 
     /// Register a BGProcessingTask for background sweeps (iOS 13+).
