@@ -183,6 +183,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
                                 eventSink?.success(mapOf(
+                                    "cachePtr" to cachePtr,
                                     "type" to type,
                                     "key" to key,
                                     "sizeBytes" to sizeBytes,

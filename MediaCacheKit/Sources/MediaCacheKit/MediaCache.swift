@@ -698,28 +698,40 @@ public final class MediaCache: @unchecked Sendable {
     }
 
     /// Register a BGProcessingTask for background sweeps (iOS 13+).
-    /// Call this once, typically in `application(_:didFinishLaunchingWithOptions:)`.
+    /// Call once per cache instance, typically in `application(_:didFinishLaunchingWithOptions:)`.
     /// The app's Info.plist must include `com.mediacache.sweep` in
     /// `BGTaskSchedulerPermittedIdentifiers`.
+    /// Multiple caches can register; the single BGTask will sweep all of them.
     public static func registerBackgroundSweep(config: CacheConfig) {
         guard config.proactiveSweep.enabled || config.idleCacheDecay.enabled else { return }
-        _storedSweepConfig = config
+        _sweepConfigRegistry[config.basePath] = config
         if #available(iOS 13.0, *) {
-            BGTaskScheduler.shared.register(
-                forTaskWithIdentifier: _sweepTaskIdentifier, using: nil
-            ) { task in
-                guard let task = task as? BGProcessingTask else { return }
-                guard let cfg = _storedSweepConfig else {
-                    task.setTaskCompleted(success: false)
-                    return
+            if !_sweepTaskRegistered {
+                _sweepTaskRegistered = true
+                BGTaskScheduler.shared.register(
+                    forTaskWithIdentifier: _sweepTaskIdentifier, using: nil
+                ) { task in
+                    guard let task = task as? BGProcessingTask else { return }
+                    let configs = _sweepConfigRegistry
+                    guard !configs.isEmpty else {
+                        task.setTaskCompleted(success: false)
+                        return
+                    }
+                    for (_, cfg) in configs {
+                        let cache = MediaCache(config: cfg)
+                        cache.runBackgroundSweep()
+                    }
+                    task.setTaskCompleted(success: true)
+                    _scheduleNextSweep()
                 }
-                let cache = MediaCache(config: cfg)
-                cache.runBackgroundSweep()
-                task.setTaskCompleted(success: true)
-                _scheduleNextSweep(config: cfg)
             }
-            _scheduleNextSweep(config: config)
+            _scheduleNextSweep()
         }
+    }
+
+    /// Unregister a cache from background sweeps.
+    public static func unregisterBackgroundSweep(basePath: String) {
+        _sweepConfigRegistry.removeValue(forKey: basePath)
     }
 
     // MARK: Native Access
@@ -796,18 +808,24 @@ private func withOptionalCString<R>(_ string: String?, _ body: (UnsafePointer<CC
 // MARK: - Background Sweep Scheduling
 
 private let _sweepTaskIdentifier = "com.mediacache.sweep"
-private var _storedSweepConfig: CacheConfig?
+private var _sweepConfigRegistry: [String: CacheConfig] = [:]
+private var _sweepTaskRegistered = false
 
 @available(iOS 13.0, *)
-private func _scheduleNextSweep(config: CacheConfig) {
-    let intervalHours = min(
-        config.proactiveSweep.enabled ? config.proactiveSweep.intervalHours : .infinity,
-        config.idleCacheDecay.enabled ? config.idleCacheDecay.sweepIntervalHours : .infinity
-    )
-    guard intervalHours.isFinite else { return }
+private func _scheduleNextSweep() {
+    var minInterval: Double = .infinity
+    for (_, config) in _sweepConfigRegistry {
+        if config.proactiveSweep.enabled {
+            minInterval = min(minInterval, config.proactiveSweep.intervalHours)
+        }
+        if config.idleCacheDecay.enabled {
+            minInterval = min(minInterval, config.idleCacheDecay.sweepIntervalHours)
+        }
+    }
+    guard minInterval.isFinite else { return }
 
     let request = BGProcessingTaskRequest(identifier: _sweepTaskIdentifier)
-    request.earliestBeginDate = Date(timeIntervalSinceNow: intervalHours * 3600)
+    request.earliestBeginDate = Date(timeIntervalSinceNow: minInterval * 3600)
     request.requiresExternalPower = false
     request.requiresNetworkConnectivity = false
     try? BGTaskScheduler.shared.submit(request)

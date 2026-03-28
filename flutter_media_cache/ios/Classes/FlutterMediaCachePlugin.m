@@ -1,6 +1,11 @@
 #import <Flutter/Flutter.h>
 #import <MediaCacheKit/CMediaCache.h>
 
+typedef struct {
+    void *plugin;
+    long long cachePtr;
+} MCFlutterEventContext;
+
 static void mc_flutter_event_callback(int event_type, const char *key,
                                       int64_t size_bytes, double percent,
                                       void *user_data);
@@ -9,7 +14,9 @@ static void mc_flutter_event_callback(int event_type, const char *key,
 @property (nonatomic, copy) FlutterEventSink eventSink;
 @end
 
-@implementation FlutterMediaCachePlugin
+@implementation FlutterMediaCachePlugin {
+    NSMutableDictionary<NSNumber*, NSValue*> *_eventContexts;
+}
 
 #pragma mark - Helpers
 
@@ -52,6 +59,7 @@ static NSString *toJSON(id obj) {
         [FlutterEventChannel eventChannelWithName:@"flutter_media_cache/events"
                                   binaryMessenger:[registrar messenger]];
     FlutterMediaCachePlugin *instance = [[FlutterMediaCachePlugin alloc] init];
+    instance->_eventContexts = [NSMutableDictionary new];
     [registrar addMethodCallDelegate:instance channel:method];
     [event setStreamHandler:instance];
 }
@@ -213,8 +221,13 @@ static NSString *toJSON(id obj) {
         else if ([m isEqualToString:@"getBufferedRanges"])       { [self handleGetBufferedRanges:args result:result]; }
         else if ([m isEqualToString:@"onEvent"])                 { [self handleOnEvent:args result:result]; }
         else if ([m isEqualToString:@"removeEvent"]) {
-            mc_remove_event((void *)(intptr_t)llArg(args, @"cachePtr"),
-                            intArg(args, @"listenerId", 0));
+            int lid = intArg(args, @"listenerId", 0);
+            mc_remove_event((void *)(intptr_t)llArg(args, @"cachePtr"), lid);
+            NSValue *ctxVal = _eventContexts[@(lid)];
+            if (ctxVal) {
+                free([ctxVal pointerValue]);
+                [_eventContexts removeObjectForKey:@(lid)];
+            }
             result(nil);
         }
         else { result(FlutterMethodNotImplemented); }
@@ -478,8 +491,15 @@ static NSString *toJSON(id obj) {
 
 - (void)handleOnEvent:(NSDictionary *)args result:(FlutterResult)result {
     mc_cache_t cache = (void *)(intptr_t)llArg(args, @"cachePtr");
+    long long cachePtr = llArg(args, @"cachePtr");
     int eventType    = intArg(args, @"eventType", 0);
-    int lid = mc_on_event(cache, eventType, mc_flutter_event_callback, (__bridge void *)self);
+
+    MCFlutterEventContext *ctx = (MCFlutterEventContext *)malloc(sizeof(MCFlutterEventContext));
+    ctx->plugin = (__bridge void *)self;
+    ctx->cachePtr = cachePtr;
+
+    int lid = mc_on_event(cache, eventType, mc_flutter_event_callback, ctx);
+    _eventContexts[@(lid)] = [NSValue valueWithPointer:ctx];
     result(@(lid));
 }
 
@@ -490,9 +510,12 @@ static NSString *toJSON(id obj) {
 static void mc_flutter_event_callback(int event_type, const char *key,
                                       int64_t size_bytes, double percent,
                                       void *user_data) {
-    FlutterMediaCachePlugin *plugin = (__bridge FlutterMediaCachePlugin *)user_data;
+    MCFlutterEventContext *ctx = (MCFlutterEventContext *)user_data;
+    FlutterMediaCachePlugin *plugin = (__bridge FlutterMediaCachePlugin *)ctx->plugin;
+    long long cachePtr = ctx->cachePtr;
     NSString *k = key ? [NSString stringWithUTF8String:key] : @"";
     NSDictionary *evt = @{
+        @"cachePtr":  @(cachePtr),
         @"type":      @(event_type),
         @"key":       k,
         @"sizeBytes": @(size_bytes),

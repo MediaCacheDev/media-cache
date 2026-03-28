@@ -16,6 +16,7 @@ export class EvictionManager {
   private cleanupTimer: ReturnType<typeof setInterval> | null = null;
   private proactiveSweepTimer: ReturnType<typeof setInterval> | null = null;
   private idleSweepTimer: ReturnType<typeof setInterval> | null = null;
+  private visibilityHandler: (() => void) | null = null;
   private policyType: string;
   private lastActiveAt: number = Date.now();
   private proactiveSweepConfig: Required<ProactiveSweepConfig>;
@@ -78,15 +79,15 @@ export class EvictionManager {
       );
     }
 
-    // Web: persist lastActiveAt and run catch-up sweep on visibility changes
     if (typeof document !== "undefined") {
-      document.addEventListener("visibilitychange", () => {
+      this.visibilityHandler = () => {
         if (document.visibilityState === "hidden") {
           void this.persistLastActiveAt();
         } else {
           void this.runBackgroundSweep().then(() => this.markActive());
         }
-      });
+      };
+      document.addEventListener("visibilitychange", this.visibilityHandler);
     }
   }
 
@@ -102,6 +103,10 @@ export class EvictionManager {
     if (this.idleSweepTimer) {
       clearInterval(this.idleSweepTimer);
       this.idleSweepTimer = null;
+    }
+    if (this.visibilityHandler && typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this.visibilityHandler);
+      this.visibilityHandler = null;
     }
   }
 

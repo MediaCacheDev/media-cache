@@ -73,6 +73,11 @@ static NSString* resolveBasePath(NSString *name, NSString *location) {
     return path;
 }
 
+typedef struct {
+    void *module;
+    int instanceId;
+} MCRNEventContext;
+
 static NSMutableDictionary<NSNumber*, NSValue*> *sSharedInstances = nil;
 
 @interface MediaCacheModule : RCTEventEmitter <RCTBridgeModule>
@@ -83,6 +88,7 @@ static NSMutableDictionary<NSNumber*, NSValue*> *sSharedInstances = nil;
     NSMutableDictionary<NSNumber*, NSValue*> *_instances;   // instanceId -> mc_cache_t (wrapped)
     NSMutableDictionary<NSNumber*, NSMutableDictionary<NSNumber*, NSNumber*>*> *_listeners;
     NSMutableDictionary<NSNumber*, NSMutableDictionary<NSNumber*, NSValue*>*> *_sessions;
+    NSMutableDictionary<NSNumber*, NSValue*> *_eventContexts; // listenerId -> MCRNEventContext*
     int _nextInstanceId;
     int _nextListenerId;
     int _nextSessionId;
@@ -112,6 +118,7 @@ RCT_EXPORT_MODULE(MediaCacheNative)
         _instances = [NSMutableDictionary new];
         _listeners = [NSMutableDictionary new];
         _sessions = [NSMutableDictionary new];
+        _eventContexts = [NSMutableDictionary new];
         _nextInstanceId = 1;
         _nextListenerId = 1;
         _nextSessionId = 1;
@@ -149,13 +156,19 @@ RCT_EXPORT_MODULE(MediaCacheNative)
         [_sessions removeObjectForKey:@(instanceId)];
     }
 
-    // Clean up listeners and cache
+    // Clean up listeners, event contexts, and cache
     mc_cache_t cache = [self cacheForInstance:instanceId];
     if (cache) {
         NSMutableDictionary *listMap = _listeners[@(instanceId)];
         if (listMap) {
-            for (NSNumber *nativeId in listMap.allValues) {
+            for (NSNumber *lid in listMap.allKeys) {
+                NSNumber *nativeId = listMap[lid];
                 mc_remove_event(cache, nativeId.intValue);
+                NSValue *ctxVal = _eventContexts[lid];
+                if (ctxVal) {
+                    free([ctxVal pointerValue]);
+                    [_eventContexts removeObjectForKey:lid];
+                }
             }
             [_listeners removeObjectForKey:@(instanceId)];
         }
@@ -469,15 +482,19 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(on:(int)instanceId eventType:(int)eventTy
     if (!cache) return @(-1);
 
     int listenerId = _nextListenerId++;
-    int instId = instanceId;
 
-    __weak typeof(self) weakSelf = self;
+    MCRNEventContext *ctx = (MCRNEventContext *)malloc(sizeof(MCRNEventContext));
+    ctx->module = (__bridge void *)self;
+    ctx->instanceId = instanceId;
+
     int nativeId = mc_on_event(cache, eventType,
         [](int rawType, const char* keyPtr, int64_t sizeBytes, double percent, void* userData) {
-            MediaCacheModule *strongSelf = (__bridge MediaCacheModule *)userData;
+            MCRNEventContext *ctx = (MCRNEventContext *)userData;
+            MediaCacheModule *strongSelf = (__bridge MediaCacheModule *)ctx->module;
             if (!strongSelf || !strongSelf->_hasListeners) return;
             NSString *key = keyPtr ? [NSString stringWithUTF8String:keyPtr] : @"";
             NSDictionary *body = @{
+                @"instanceId": @(ctx->instanceId),
                 @"type": @(rawType),
                 @"key": key,
                 @"sizeBytes": @((double)sizeBytes),
@@ -485,8 +502,9 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(on:(int)instanceId eventType:(int)eventTy
             };
             [strongSelf sendEventWithName:@"MediaCacheEvent" body:body];
         },
-        (__bridge void *)weakSelf);
+        ctx);
 
+    _eventContexts[@(listenerId)] = [NSValue valueWithPointer:ctx];
     _listeners[@(instanceId)][@(listenerId)] = @(nativeId);
     return @(listenerId);
 }
@@ -498,6 +516,11 @@ RCT_EXPORT_METHOD(removeListener:(int)instanceId listenerId:(int)listenerId) {
     if (nativeId) {
         mc_remove_event(cache, nativeId.intValue);
         [_listeners[@(instanceId)] removeObjectForKey:@(listenerId)];
+    }
+    NSValue *ctxVal = _eventContexts[@(listenerId)];
+    if (ctxVal) {
+        free([ctxVal pointerValue]);
+        [_eventContexts removeObjectForKey:@(listenerId)];
     }
 }
 

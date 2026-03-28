@@ -57,7 +57,7 @@ class CacheSweepWorker(context: Context, params: WorkerParameters) : Worker(cont
     }
 
     companion object {
-        private const val WORK_NAME = "mediacache_sweep"
+        private const val WORK_NAME_PREFIX = "mediacache_sweep_"
         const val KEY_BASE_PATH = "basePath"
         const val KEY_MAX_SIZE = "maxSizeBytes"
         const val KEY_EVICTION_POLICY = "evictionPolicy"
@@ -76,6 +76,9 @@ class CacheSweepWorker(context: Context, params: WorkerParameters) : Worker(cont
          * Schedule periodic background sweeps. Uses the shorter of the two
          * sweep intervals as the repeat period (minimum 15 minutes per WorkManager).
          */
+        private fun workName(basePath: String): String =
+            WORK_NAME_PREFIX + basePath.hashCode().toUInt().toString(16)
+
         fun schedule(context: Context, config: CacheConfig) {
             if (!config.proactiveSweep.enabled && !config.idleCacheDecay.enabled) return
 
@@ -115,14 +118,14 @@ class CacheSweepWorker(context: Context, params: WorkerParameters) : Worker(cont
                 .build()
 
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-                WORK_NAME,
+                workName(config.basePath),
                 ExistingPeriodicWorkPolicy.UPDATE,
                 request
             )
         }
 
-        fun cancel(context: Context) {
-            WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
+        fun cancel(context: Context, config: CacheConfig) {
+            WorkManager.getInstance(context).cancelUniqueWork(workName(config.basePath))
         }
     }
 }

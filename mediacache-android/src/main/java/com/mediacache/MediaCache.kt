@@ -177,9 +177,10 @@ class MediaCache private constructor(nativePtr: Long) {
     )
 
     init {
-        connectivityPtr = pendingConnectivityPtr.getAndSet(0L)
-        val sv = pendingDefaultStrategy.getAndSet(CacheStrategy.CACHE_FIRST.value)
-        defaultStrategy = CacheStrategy.entries.firstOrNull { it.value == sv }
+        val data = pendingData.remove(nativePtr)
+            ?: throw IllegalStateException("Missing init data for nativePtr=$nativePtr")
+        connectivityPtr = data.first
+        defaultStrategy = CacheStrategy.entries.firstOrNull { it.value == data.second }
             ?: CacheStrategy.CACHE_FIRST
     }
 
@@ -469,18 +470,14 @@ class MediaCache private constructor(nativePtr: Long) {
     }
 
     companion object {
-        private val pendingConnectivityPtr = java.util.concurrent.atomic.AtomicLong(0L)
-        private val pendingDefaultStrategy = java.util.concurrent.atomic.AtomicInteger(CacheStrategy.CACHE_FIRST.value)
+        private val pendingData = java.util.concurrent.ConcurrentHashMap<Long, Pair<Long, Int>>()
 
-        @Synchronized
         private fun initNative(config: CacheConfig): Long {
             val connPtr = if (config.retryEnabled && config.retryOnReconnect)
                 NativeBridge.createConnectivityObserver() else 0L
-            pendingConnectivityPtr.set(connPtr)
-            pendingDefaultStrategy.set(config.defaultStrategy.value)
             val policy = config.evictionPolicy
             val builtIn = policy as? BuiltInEvictionPolicy
-            return NativeBridge.createCacheWithHttp(
+            val ptr = NativeBridge.createCacheWithHttp(
                 config.basePath, config.maxSizeBytes,
                 config.defaultStrategy.value, config.defaultTTL,
                 config.maxConcurrentDownloads, config.cleanupIntervalMs,
@@ -506,6 +503,8 @@ class MediaCache private constructor(nativePtr: Long) {
                 config.videoChunking.chunkSizeBytes,
                 config.videoChunking.defaultEvictionGranularity
             )
+            pendingData[ptr] = Pair(connPtr, config.defaultStrategy.value)
+            return ptr
         }
     }
 }
