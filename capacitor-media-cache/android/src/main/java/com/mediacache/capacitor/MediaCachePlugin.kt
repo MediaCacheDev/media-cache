@@ -1,6 +1,5 @@
 package com.mediacache.capacitor
 
-import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.media3.common.MediaItem
@@ -17,9 +16,17 @@ import com.getcapacitor.annotation.CapacitorPlugin
 import com.mediacache.CacheConfig
 import com.mediacache.CacheDataSourceFactory
 import com.mediacache.CacheStrategy
+import com.mediacache.DecayEvictionConfig
+import com.mediacache.DecayEvictionPolicy
 import com.mediacache.DownloadPriority
+import com.mediacache.EventCallback
+import com.mediacache.IdleCacheDecayConfig
+import com.mediacache.LFUEvictionPolicy
+import com.mediacache.LRUEvictionPolicy
 import com.mediacache.MediaCache
 import com.mediacache.NativeBridge
+import com.mediacache.ProactiveSweepConfig
+import com.mediacache.VideoChunkingConfig
 import com.mediacache.VideoPrefetchStrategy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,9 +38,11 @@ import kotlinx.coroutines.launch
 @CapacitorPlugin(name = "MediaCache")
 class MediaCachePlugin : Plugin() {
     private val caches = mutableMapOf<String, MediaCache>()
-    private val sessions = mutableMapOf<String, Long>() // sessionId -> native session ptr
-    private val sessionCaches = mutableMapOf<String, String>() // sessionId -> cacheId
+    private val sessions = mutableMapOf<String, Long>()
+    private val sessionCaches = mutableMapOf<String, String>()
     private val players = mutableMapOf<String, PlayerHolder>()
+    private val eventListeners = mutableMapOf<String, Int>() // listenerId -> native listener id
+    private val listenerCaches = mutableMapOf<String, String>() // listenerId -> cacheId
     private var nextId = 1
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -47,14 +56,93 @@ class MediaCachePlugin : Plugin() {
 
     // ── Lifecycle ─────────────────────────────────────────────────────
 
+    /**
+     * Merge platform overrides into the base config.
+     * Resolution: shared ← native ← android.
+     */
+    private fun resolveAndroidConfig(raw: JSObject): JSObject {
+        val merged = JSObject()
+        copyAllKeys(raw, merged)
+
+        // Layer `native` overrides
+        raw.optJSONObject("native")?.let { copyAllKeys(JSObject(it.toString()), merged) }
+
+        // Layer `android` overrides (wins)
+        raw.optJSONObject("android")?.let { copyAllKeys(JSObject(it.toString()), merged) }
+
+        // Strip platform sections so downstream code doesn't re-parse them
+        merged.remove("web")
+        merged.remove("native")
+        merged.remove("ios")
+        merged.remove("android")
+
+        return merged
+    }
+
+    private fun copyAllKeys(src: JSObject, dst: JSObject) {
+        val keys = src.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            dst.put(key, src.get(key))
+        }
+    }
+
     @PluginMethod
     fun create(call: PluginCall) {
-        val config = call.getObject("config") ?: JSObject()
+        val rawConfig = call.getObject("config") ?: JSObject()
+        val config = resolveAndroidConfig(rawConfig)
+
         val basePath = config.optString("basePath", "")
             .ifEmpty {
                 val name = config.optString("name", "mediacache")
                 context.cacheDir.resolve(name).absolutePath
             }
+
+        val evictionPolicyStr = config.optString("evictionPolicy", "decay")
+        val decayHalfLifeMs = config.optLong("decayHalfLifeMs", 604_800_000)
+        val sizeWeight = config.optDouble("sizeWeight", 0.0)
+        val ageWeight = config.optDouble("ageWeight", 0.0)
+
+        val evictionPolicy = when (evictionPolicyStr) {
+            "lru" -> LRUEvictionPolicy()
+            "lfu" -> LFUEvictionPolicy()
+            else -> DecayEvictionPolicy(
+                DecayEvictionConfig(
+                    decayHalfLifeMs = decayHalfLifeMs,
+                    sizeWeight = sizeWeight,
+                    ageWeight = ageWeight,
+                )
+            )
+        }
+
+        val proactiveSweepObj = config.optJSONObject("proactiveSweep")
+        val proactiveSweep = ProactiveSweepConfig(
+            enabled = proactiveSweepObj?.optBoolean("enabled", false) ?: false,
+            targetPercent = proactiveSweepObj?.optDouble("targetPercent", 50.0) ?: 50.0,
+            intervalHours = proactiveSweepObj?.optDouble("intervalHours", 24.0) ?: 24.0,
+        )
+
+        val idleDecayObj = config.optJSONObject("idleCacheDecay")
+        val idleCacheDecay = IdleCacheDecayConfig(
+            enabled = idleDecayObj?.optBoolean("enabled", false) ?: false,
+            halfLifeDays = idleDecayObj?.optDouble("halfLifeDays", 7.0) ?: 7.0,
+            minBudgetBytes = idleDecayObj?.optLong("minBudgetBytes", 0) ?: 0,
+            sweepIntervalHours = idleDecayObj?.optDouble("sweepIntervalHours", 12.0) ?: 12.0,
+        )
+
+        val chunkingObj = config.optJSONObject("videoChunking")
+        val videoChunking = VideoChunkingConfig(
+            enabled = chunkingObj?.optBoolean("enabled", false) ?: false,
+            chunkSizeBytes = chunkingObj?.optLong("chunkSizeBytes", 2L * 1024 * 1024) ?: (2L * 1024 * 1024),
+            defaultEvictionGranularity = chunkingObj?.optString("defaultEvictionGranularity", "video") ?: "video",
+        )
+
+        val retryBackoffStr = config.optString("retryBackoff", "exponential")
+        val retryBackoff = when (retryBackoffStr) {
+            "fixed" -> com.mediacache.RetryBackoff.FIXED
+            "linear" -> com.mediacache.RetryBackoff.LINEAR
+            else -> com.mediacache.RetryBackoff.EXPONENTIAL
+        }
 
         val cacheConfig = CacheConfig(
             basePath = basePath,
@@ -64,6 +152,15 @@ class MediaCachePlugin : Plugin() {
             maxConcurrentDownloads = config.optInt("maxConcurrentDownloads", 6),
             cleanupIntervalMs = config.optLong("cleanupIntervalMs", 3_600_000),
             debug = config.optBoolean("debug", false),
+            retryEnabled = config.optBoolean("retryEnabled", false),
+            retryMaxRetries = config.optInt("retryMaxRetries", 3),
+            retryBackoff = retryBackoff,
+            retryBackoffDelayMs = config.optLong("retryBackoffDelayMs", 1000),
+            retryOnReconnect = config.optBoolean("retryOnReconnect", true),
+            evictionPolicy = evictionPolicy,
+            proactiveSweep = proactiveSweep,
+            idleCacheDecay = idleCacheDecay,
+            videoChunking = videoChunking,
         )
 
         val cache = MediaCache(cacheConfig)
@@ -75,6 +172,7 @@ class MediaCachePlugin : Plugin() {
     @PluginMethod
     fun destroy(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        cleanupListenersForCache(cacheId)
         caches.remove(cacheId)?.destroy()
         call.resolve()
     }
@@ -143,6 +241,26 @@ class MediaCachePlugin : Plugin() {
         call.resolve()
     }
 
+    // ── Pin / Unpin ───────────────────────────────────────────────────
+
+    @PluginMethod
+    fun pin(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val key = call.getString("key") ?: return call.reject("key required")
+        cache.pin(key)
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun unpin(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val key = call.getString("key") ?: return call.reject("key required")
+        cache.unpin(key)
+        call.resolve()
+    }
+
     // ── Stats / Metrics ───────────────────────────────────────────────
 
     @PluginMethod
@@ -191,7 +309,7 @@ class MediaCachePlugin : Plugin() {
         call.resolve()
     }
 
-    // ── List / Sync ───────────────────────────────────────────────────
+    // ── List / Sync / Chunks ─────────────────────────────────────────
 
     @PluginMethod
     fun listAll(call: PluginCall) {
@@ -200,18 +318,41 @@ class MediaCachePlugin : Plugin() {
         val list = cache.listAll()
         val arr = JSArray()
         for (e in list) {
-            val obj = JSObject()
-            obj.put("key", e.key)
-            obj.put("url", e.url)
-            obj.put("totalSize", e.totalSize)
-            obj.put("cachedBytes", e.cachedBytes)
-            obj.put("complete", e.complete)
-            obj.put("createdAt", e.createdAt)
-            obj.put("lastAccessedAt", e.lastAccessedAt)
-            obj.put("expiresAt", e.expiresAt)
-            arr.put(obj)
+            arr.put(serializeCacheEntry(e))
         }
         call.resolve(JSObject().put("entries", arr))
+    }
+
+    @PluginMethod
+    fun listChunks(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val key = call.getString("key") ?: return call.reject("key required")
+        val chunks = cache.listChunks(key)
+        val arr = JSArray()
+        for (e in chunks) {
+            arr.put(serializeCacheEntry(e))
+        }
+        call.resolve(JSObject().put("entries", arr))
+    }
+
+    @PluginMethod
+    fun setEvictionGranularity(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val key = call.getString("key") ?: return call.reject("key required")
+        val granularity = call.getString("granularity") ?: return call.reject("granularity required")
+        cache.setEvictionGranularity(key, granularity)
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun getTotalSize(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val key = call.getString("key") ?: return call.reject("key required")
+        val size = NativeBridge.getTotalSize(cache.getNativePtr(), key)
+        call.resolve(JSObject().put("size", size))
     }
 
     @PluginMethod
@@ -254,6 +395,87 @@ class MediaCachePlugin : Plugin() {
         call.resolve()
     }
 
+    @PluginMethod
+    fun cancelAllDownloads(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        cache.cancelAllDownloads()
+        call.resolve()
+    }
+
+    // ── Sweep / Activity ──────────────────────────────────────────────
+
+    @PluginMethod
+    fun markActive(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        cache.markActive()
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun runProactiveSweep(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val evicted = cache.runProactiveSweep()
+        call.resolve(JSObject().put("evicted", evicted))
+    }
+
+    @PluginMethod
+    fun runIdleSweep(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val evicted = cache.runIdleSweep()
+        call.resolve(JSObject().put("evicted", evicted))
+    }
+
+    @PluginMethod
+    fun runBackgroundSweep(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val evicted = cache.runBackgroundSweep()
+        call.resolve(JSObject().put("evicted", evicted))
+    }
+
+    // ── Events ────────────────────────────────────────────────────────
+
+    @PluginMethod
+    fun on(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val eventTypeStr = call.getString("eventType") ?: return call.reject("eventType required")
+        val eventTypeInt = mapEventType(eventTypeStr)
+
+        val nativeId = NativeBridge.onEvent(cache.getNativePtr(), eventTypeInt, object : EventCallback {
+            override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
+                val data = JSObject()
+                data.put("cacheId", cacheId)
+                data.put("type", reverseEventType(type))
+                data.put("key", key)
+                data.put("sizeBytes", sizeBytes)
+                data.put("percent", percent)
+                notifyListeners("MediaCacheEvent", data)
+            }
+        })
+
+        val listenerId = genId("listener")
+        eventListeners[listenerId] = nativeId
+        listenerCaches[listenerId] = cacheId
+        call.resolve(JSObject().put("listenerId", listenerId))
+    }
+
+    @PluginMethod
+    fun removeListener(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val listenerId = call.getString("listenerId") ?: return call.reject("listenerId required")
+        eventListeners.remove(listenerId)?.let { nativeId ->
+            NativeBridge.removeEvent(cache.getNativePtr(), nativeId)
+        }
+        listenerCaches.remove(listenerId)
+        call.resolve()
+    }
+
     // ── Streaming ─────────────────────────────────────────────────────
 
     @PluginMethod
@@ -265,10 +487,14 @@ class MediaCachePlugin : Plugin() {
         val strategy = mapPrefetchStrategy(
             call.getString("prefetchStrategy", "progressive") ?: "progressive"
         )
+        val cacheStrategy = mapStrategy(
+            call.getString("cacheStrategy", "cache-first") ?: "cache-first"
+        )
 
         val ptr = NativeBridge.createSession(
             cache.getNativePtr(), key, url,
-            if (strategy == VideoPrefetchStrategy.FULL) 1 else 0
+            if (strategy == VideoPrefetchStrategy.FULL) 1 else 0,
+            cacheStrategy.value
         )
         val sessionId = genId("session")
         sessions[sessionId] = ptr
@@ -419,10 +645,47 @@ class MediaCachePlugin : Plugin() {
             NativeBridge.destroySession(ptr)
         }
         sessions.clear()
+        for ((listenerId, nativeId) in eventListeners) {
+            val cacheId = listenerCaches[listenerId] ?: continue
+            val cache = caches[cacheId] ?: continue
+            NativeBridge.removeEvent(cache.getNativePtr(), nativeId)
+        }
+        eventListeners.clear()
+        listenerCaches.clear()
         for ((_, cache) in caches) {
             cache.destroy()
         }
         caches.clear()
+    }
+
+    private fun serializeCacheEntry(e: com.mediacache.CacheEntry): JSObject {
+        val obj = JSObject()
+        obj.put("key", e.key)
+        obj.put("url", e.url)
+        obj.put("totalSize", e.totalSize)
+        obj.put("cachedBytes", e.cachedBytes)
+        obj.put("complete", e.complete)
+        obj.put("createdAt", e.createdAt)
+        obj.put("lastAccessedAt", e.lastAccessedAt)
+        obj.put("expiresAt", e.expiresAt)
+        obj.put("pinned", e.pinned)
+        obj.put("chunkIndex", e.chunkIndex)
+        obj.put("chunkCount", e.chunkCount)
+        obj.put("cachedChunkCount", e.cachedChunkCount)
+        if (e.evictionGranularity != null) obj.put("evictionGranularity", e.evictionGranularity)
+        if (e.filename != null) obj.put("filename", e.filename)
+        return obj
+    }
+
+    private fun cleanupListenersForCache(cacheId: String) {
+        val cache = caches[cacheId] ?: return
+        val toRemove = listenerCaches.filter { it.value == cacheId }.keys
+        for (lid in toRemove) {
+            eventListeners.remove(lid)?.let { nativeId ->
+                NativeBridge.removeEvent(cache.getNativePtr(), nativeId)
+            }
+            listenerCaches.remove(lid)
+        }
     }
 
     private fun mapStrategy(s: String): CacheStrategy = when (s) {
@@ -443,5 +706,44 @@ class MediaCachePlugin : Plugin() {
     private fun mapPrefetchStrategy(s: String): VideoPrefetchStrategy = when (s) {
         "full" -> VideoPrefetchStrategy.FULL
         else -> VideoPrefetchStrategy.PROGRESSIVE
+    }
+
+    private fun mapEventType(s: String): Int = when (s) {
+        "mediaRequested" -> 0
+        "downloadStarted" -> 1
+        "downloadProgress" -> 2
+        "downloadCompleted" -> 3
+        "downloadFailed" -> 4
+        "downloadCancelled" -> 5
+        "cacheHit" -> 6
+        "cacheMiss" -> 7
+        "cacheStored" -> 8
+        "cacheEvicted" -> 9
+        "cacheExpired" -> 10
+        "cacheInvalidated" -> 11
+        "cacheCleared" -> 12
+        "cacheSyncOrphaned" -> 13
+        "cacheSyncCompleted" -> 14
+        "error" -> 15
+        else -> 15
+    }
+
+    private fun reverseEventType(i: Int): String = when (i) {
+        0 -> "mediaRequested"
+        1 -> "downloadStarted"
+        2 -> "downloadProgress"
+        3 -> "downloadCompleted"
+        4 -> "downloadFailed"
+        5 -> "downloadCancelled"
+        6 -> "cacheHit"
+        7 -> "cacheMiss"
+        8 -> "cacheStored"
+        9 -> "cacheEvicted"
+        10 -> "cacheExpired"
+        11 -> "cacheInvalidated"
+        12 -> "cacheCleared"
+        13 -> "cacheSyncOrphaned"
+        14 -> "cacheSyncCompleted"
+        else -> "error"
     }
 }

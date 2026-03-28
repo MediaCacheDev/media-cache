@@ -479,26 +479,244 @@ npx cap sync
 
 The `capacitor-media-cache` Capacitor plugin provides a unified TypeScript API across web, Android, and iOS. On the web it delegates to the `media-cache` npm package (IndexedDB + MSE). On native platforms it wraps the same Android and iOS SDKs used by the standalone apps — full C++ core, ExoPlayer / AVPlayer integration, streaming sessions, and TeeBuffer.
 
+### Per-Platform Configuration
+
+Like React Native, the Capacitor plugin supports per-platform config overrides. Top-level fields are shared defaults. The `web`, `native`, `ios`, and `android` sections override individual fields for that platform.
+
+Resolution order:
+- **Web**: shared ← `web`
+- **iOS**: shared ← `native` ← `ios`
+- **Android**: shared ← `native` ← `android`
+
 ```typescript
 import { MediaCache } from 'capacitor-media-cache';
 
 const { cacheId } = await MediaCache.create({
   config: {
-    name: 'my-cache',
+    // ── Shared defaults (all platforms) ──────────────────────
+    name: 'media',
     maxSizeBytes: 500 * 1024 * 1024,
     defaultStrategy: 'cache-first',
+    evictionPolicy: 'decay',
+    decayHalfLifeMs: 604_800_000,  // 7 days
     maxConcurrentDownloads: 6,
+
+    // ── Web overrides ────────────────────────────────────────
+    web: {
+      maxSizeBytes: 100 * 1024 * 1024,  // smaller budget on web
+    },
+
+    // ── Shared native overrides (iOS + Android) ──────────────
+    native: {
+      maxSizeBytes: 200 * 1024 * 1024,
+    },
+
+    // ── iOS-only overrides (wins over `native`) ──────────────
+    ios: {
+      basePath: '/custom/ios/path',
+    },
+
+    // ── Android-only overrides (wins over `native`) ──────────
+    android: {
+      maxConcurrentDownloads: 4,
+    },
   },
 });
+```
 
+### Pluggable Web Storage
+
+On native platforms (Android/iOS), storage is handled by the C++ core's filesystem layer. On **web**, storage is pluggable — you pass a `WebStorageAdapter` in the `web` config section. If omitted, IndexedDB is used by default.
+
+```typescript
+import { MediaCache } from 'capacitor-media-cache';
+import { CacheAPIStorageAdapter } from 'media-cache/web';
+
+const { cacheId } = await MediaCache.create({
+  config: {
+    name: 'media',
+    maxSizeBytes: 500 * 1024 * 1024,
+
+    web: {
+      // Use the Cache API instead of IndexedDB
+      storage: new CacheAPIStorageAdapter({ cacheName: 'media' }),
+    },
+  },
+});
+```
+
+Available built-in storage adapters:
+
+| Adapter | Import | Description |
+|---------|--------|-------------|
+| `IndexedDBStorageAdapter` | `media-cache/web` | Default. Good all-round storage for most apps. |
+| `CacheAPIStorageAdapter` | `media-cache/web` | Uses the browser Cache API. Better for request/response patterns. |
+
+You can also implement the `WebStorageAdapter` interface for a custom backend (e.g. OPFS, a remote API, etc.).
+
+### Eviction Policy
+
+Eviction is configurable on all platforms. The three built-in policies work everywhere using the shared string shorthand + flat config fields:
+
+```typescript
+// Shared config — works on web, iOS, and Android
+const { cacheId } = await MediaCache.create({
+  config: {
+    evictionPolicy: 'decay',       // 'lru' | 'lfu' | 'decay'
+    decayHalfLifeMs: 86_400_000,   // 1 day
+    sizeWeight: -0.01,             // penalize large files
+    ageWeight: 0,
+  },
+});
+```
+
+Different policies per platform:
+
+```typescript
+const { cacheId } = await MediaCache.create({
+  config: {
+    evictionPolicy: 'decay',
+    decayHalfLifeMs: 604_800_000,  // 7 days — shared default
+
+    ios: {
+      evictionPolicy: 'lru',      // simple LRU on iOS
+    },
+    android: {
+      decayHalfLifeMs: 86_400_000, // aggressive 1-day decay on Android
+      sizeWeight: -0.01,
+    },
+  },
+});
+```
+
+On **web**, you can also pass an eviction policy object instance (including custom implementations) via the `web` section — just like the core JS library:
+
+```typescript
+import { DecayEvictionPolicy } from 'media-cache';
+
+const { cacheId } = await MediaCache.create({
+  config: {
+    evictionPolicy: 'lru',  // native fallback (string, crosses the bridge)
+
+    web: {
+      // Object instance — only works on web (not serializable over bridge)
+      evictionPolicy: new DecayEvictionPolicy({
+        decayHalfLifeMs: 86_400_000,
+        sizeWeight: -0.01,
+      }),
+    },
+  },
+});
+```
+
+Custom eviction policies on web implement the `WebEvictionPolicy` interface:
+
+```typescript
+import type { WebEvictionPolicy } from 'capacitor-media-cache';
+
+class FIFOEvictionPolicy implements WebEvictionPolicy {
+  readonly type = 'fifo';
+  onAccess(entry: any, now: number) { entry.lastAccessedAt = now; }
+  getEvictionCandidates(entries: any[]) {
+    return entries.slice().sort((a, b) => a.createdAt - b.createdAt);
+  }
+}
+
+const { cacheId } = await MediaCache.create({
+  config: {
+    evictionPolicy: 'lru',  // native fallback
+    web: { evictionPolicy: new FIFOEvictionPolicy() },
+  },
+});
+```
+
+On native platforms, custom eviction policies are provided through the platform SDK's own interface (`EvictionPolicyProtocol` in Swift, `EvictionPolicy` in Kotlin) at the native code level.
+
+### Basic Usage
+
+```typescript
 // Fetch a resource
 const result = await MediaCache.get({
   cacheId,
   url: 'https://cdn.example.com/image.jpg',
   options: { strategy: 'cache-first', tags: ['hero'] },
 });
+console.log(result.uri, result.fromCache);
 
-// Stream video with native overlay (ExoPlayer on Android, AVPlayer on iOS)
+// Check existence
+const { value } = await MediaCache.has({ cacheId, key: 'image.jpg' });
+
+// Invalidation
+await MediaCache.invalidate({ cacheId, key: 'image.jpg' });
+await MediaCache.invalidateByTag({ cacheId, tag: 'hero' });
+await MediaCache.clear({ cacheId });
+
+// Pin / Unpin
+await MediaCache.pin({ cacheId, key: 'critical-asset.json' });
+await MediaCache.unpin({ cacheId, key: 'critical-asset.json' });
+
+// Stats & Metrics
+const stats = await MediaCache.getStats({ cacheId });
+const metrics = await MediaCache.getMetrics({ cacheId });
+```
+
+### Proactive Sweep & Idle Cache Decay
+
+Both features are configured in the shared config and work on all platforms:
+
+```typescript
+const { cacheId } = await MediaCache.create({
+  config: {
+    name: 'media',
+    maxSizeBytes: 1024 * 1024 * 1024, // 1 GB
+
+    proactiveSweep: {
+      enabled: true,
+      targetPercent: 50,   // trim to ~500 MB
+      intervalHours: 24,   // daily
+    },
+    idleCacheDecay: {
+      enabled: true,
+      halfLifeDays: 7,
+      minBudgetBytes: 100 * 1024 * 1024, // floor at 100 MB
+      sweepIntervalHours: 12,
+    },
+  },
+});
+
+// Manually trigger sweeps
+await MediaCache.runProactiveSweep({ cacheId });
+await MediaCache.runIdleSweep({ cacheId });
+```
+
+### Video Chunking
+
+```typescript
+const { cacheId } = await MediaCache.create({
+  config: {
+    name: 'media',
+    videoChunking: {
+      enabled: true,
+      chunkSizeBytes: 2 * 1024 * 1024,
+      defaultEvictionGranularity: 'chunk',
+    },
+  },
+});
+
+// List top-level entries (chunks hidden)
+const { entries } = await MediaCache.listAll({ cacheId });
+
+// Drill into a video's chunks
+const { entries: chunks } = await MediaCache.listChunks({ cacheId, key: 'video.mp4' });
+
+// Change granularity per video
+await MediaCache.setEvictionGranularity({ cacheId, key: 'video.mp4', granularity: 'chunk' });
+```
+
+### Video Streaming
+
+```typescript
+// Native overlay (ExoPlayer on Android, AVPlayer on iOS, <video> on web)
 const { playerId } = await MediaCache.playVideo({
   cacheId,
   url: 'https://cdn.example.com/video.mp4',
@@ -506,16 +724,74 @@ const { playerId } = await MediaCache.playVideo({
   x: 0, y: 100, width: 360, height: 200,
 });
 
+await MediaCache.pauseVideo({ playerId });
+await MediaCache.resumeVideo({ playerId });
+await MediaCache.seekVideo({ playerId, positionMs: 30000 });
+await MediaCache.destroyVideo({ playerId });
+
 // Or use streaming sessions for custom player integration
 const { sessionId } = await MediaCache.createStreamingSession({
   cacheId,
   key: 'hero-video',
   url: 'https://cdn.example.com/video.mp4',
   prefetchStrategy: 'progressive',
+  cacheStrategy: 'cache-first',
 });
+
+await MediaCache.requestRange({ cacheId, sessionId, start: 0, end: 5_000_000 });
+const { ranges } = await MediaCache.getBufferedRanges({ cacheId, key: 'hero-video' });
+await MediaCache.destroyStreamingSession({ cacheId, sessionId });
 ```
 
 The native video overlay (`playVideo`) renders a platform-native player on top of the WebView, fully backed by the cache. On web it falls back to a standard `<video>` element.
+
+### Events
+
+```typescript
+const { listenerId } = await MediaCache.on({
+  cacheId,
+  eventType: 'downloadProgress',
+});
+
+// Listen via Capacitor's event system
+MediaCache.addListener('MediaCacheEvent', (event) => {
+  if (event.cacheId === cacheId) {
+    console.log(`${event.key}: ${event.percent}%`);
+  }
+});
+
+// Cleanup
+await MediaCache.removeListener({ cacheId, listenerId });
+```
+
+### Configuration Reference
+
+| Field | Type | Default | Platforms | Description |
+|-------|------|---------|-----------|-------------|
+| `name` | `string` | `'mediacache'` | All | Cache directory name |
+| `basePath` | `string` | — | Native | Full path override (ignores `name`) |
+| `maxSizeBytes` | `number` | `500MB` | All | Maximum cache size |
+| `defaultStrategy` | `CacheStrategy` | `'cache-first'` | All | Default get() strategy |
+| `defaultTTL` | `number` | `0` | All | Default TTL in ms (0 = no expiry) |
+| `maxConcurrentDownloads` | `number` | `6` | All | Max parallel downloads |
+| `debug` | `boolean` | `false` | All | Enable debug logging |
+| `evictionPolicy` | `'lru' \| 'lfu' \| 'decay'` | `'decay'` | All | Eviction policy type |
+| `decayHalfLifeMs` | `number` | `604800000` | All | Decay half-life (7 days) |
+| `sizeWeight` | `number` | `0` | All | Size influence on decay scoring |
+| `ageWeight` | `number` | `0` | All | Age influence on decay scoring |
+| `retryEnabled` | `boolean` | `false` | All | Enable download retries |
+| `retryMaxRetries` | `number` | `3` | All | Max retry attempts |
+| `retryBackoff` | `'fixed' \| 'exponential' \| 'linear'` | `'exponential'` | All | Backoff strategy |
+| `retryBackoffDelayMs` | `number` | `1000` | All | Base retry delay |
+| `retryOnReconnect` | `boolean` | `false` | All | Retry on network restore |
+| `web.storage` | `WebStorageAdapter` | IndexedDB | Web | Pluggable web storage |
+| `web.evictionPolicy` | `string \| WebEvictionPolicy` | — | Web | Object-style eviction (web only) |
+
+### Cleanup
+
+```typescript
+await MediaCache.destroy({ cacheId });
+```
 
 ---
 

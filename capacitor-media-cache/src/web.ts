@@ -3,6 +3,8 @@ import { WebPlugin } from '@capacitor/core';
 import type {
   MediaCachePlugin,
   CacheConfig,
+  CacheConfigBase,
+  WebPlatformConfig,
   GetOptions,
   CacheResult,
   CacheStats,
@@ -13,47 +15,143 @@ import type {
   ByteRange,
   DownloadPriority,
   VideoPrefetchStrategy,
+  CacheStrategy,
+  EventType,
+  EvictionPolicyType,
+  WebStorageAdapter,
+  WebEvictionPolicy,
 } from './definitions';
+
+/** Resolved web config — shared fields + web-only pluggables. */
+interface ResolvedWebConfig extends CacheConfigBase {
+  storage?: WebStorageAdapter;
+  webEvictionPolicy?: EvictionPolicyType | WebEvictionPolicy;
+}
+
+/**
+ * Merge shared config with the `web` platform overrides.
+ *
+ * The `web` section can override any `CacheConfigBase` field and also
+ * carry web-only pluggable fields (`storage`, object-style `evictionPolicy`).
+ */
+function resolveWebConfig(cfg: CacheConfig): ResolvedWebConfig {
+  const { web: _web, native: _native, ios: _ios, android: _android, ...shared } = cfg;
+  const webOverrides: WebPlatformConfig = cfg.web ?? {};
+  const { storage, evictionPolicy: webEvictionPolicy, ...webBase } = webOverrides;
+  return { ...shared, ...webBase, storage, webEvictionPolicy };
+}
 
 /**
  * Web implementation of MediaCachePlugin.
  *
  * On the web this delegates to the `media-cache` npm package which provides
- * IndexedDB-backed caching, MSE video streaming, and full strategy support.
+ * pluggable storage, MSE video streaming, and full strategy support.
  * Ionic apps running in a browser or Android WebView get this implementation
- * automatically. iOS WKWebView has limited MSE support so native video
- * playback is handled by the iOS plugin instead.
+ * automatically.
  *
- * The implementation is intentionally kept as a thin pass-through layer so
- * that all caching logic lives in the shared `media-cache` package and stays
- * in sync with the standalone web version.
+ * Storage resolution:
+ * 1. `config.web.storage` — explicit per-instance adapter.
+ * 2. Falls back to IndexedDB if not provided.
  */
 export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   private caches = new Map<string, any>();
   private sessions = new Map<string, any>();
   private players = new Map<string, HTMLVideoElement>();
+  private listeners = new Map<string, () => void>();
+  private listenerCaches = new Map<string, string>();
   private nextId = 1;
 
   private genId(prefix: string): string {
     return `${prefix}-${this.nextId++}`;
   }
 
-  async create(options: { config: CacheConfig }): Promise<{ cacheId: string }> {
-    // Dynamically import media-cache so it's not a hard dependency
-    const { createMediaCache } = await import('media-cache');
+  private async resolveStorage(resolved: ResolvedWebConfig): Promise<WebStorageAdapter> {
+    if (resolved.storage) return resolved.storage;
     const { IndexedDBStorageAdapter } = await import('media-cache/web');
+    return new IndexedDBStorageAdapter({ dbName: resolved.name || 'mediacache' });
+  }
 
-    const cfg = options.config;
+  /**
+   * Resolve eviction policy for the JS core.
+   *
+   * Priority: web.evictionPolicy (object or string) → shared evictionPolicy → 'decay'.
+   * When the resolved value is an object (WebEvictionPolicy), pass it directly.
+   * When it's a string, use it as the policy type with optional decay params.
+   */
+  private resolveEvictionPolicy(resolved: ResolvedWebConfig): {
+    evictionPolicy: any;
+    decayPolicy: any;
+  } {
+    const policy = resolved.webEvictionPolicy ?? resolved.evictionPolicy ?? 'decay';
+
+    if (typeof policy === 'object') {
+      return { evictionPolicy: policy, decayPolicy: undefined };
+    }
+
+    const decayPolicy =
+      policy === 'decay'
+        ? {
+            decayHalfLifeMs: resolved.decayHalfLifeMs,
+            sizeWeight: resolved.sizeWeight,
+            ageWeight: resolved.ageWeight,
+          }
+        : undefined;
+
+    return { evictionPolicy: policy, decayPolicy };
+  }
+
+  async create(options: { config: CacheConfig }): Promise<{ cacheId: string }> {
+    const { createMediaCache } = await import('media-cache');
+
+    const resolved = resolveWebConfig(options.config);
+    const storage = await this.resolveStorage(resolved);
+    const { evictionPolicy, decayPolicy } = this.resolveEvictionPolicy(resolved);
+
     const cache = createMediaCache({
-      storage: new IndexedDBStorageAdapter({
-        dbName: cfg.name || 'mediacache',
-      }),
-      maxCacheSize: cfg.maxSizeBytes ?? 500 * 1024 * 1024,
-      defaultStrategy: mapStrategy(cfg.defaultStrategy),
-      defaultTTL: cfg.defaultTTL,
+      name: resolved.name || 'mediacache',
+      storage,
+      maxCacheSize: resolved.maxSizeBytes ?? 500 * 1024 * 1024,
+      defaultStrategy: mapStrategy(resolved.defaultStrategy),
+      defaultTtl: resolved.defaultTTL,
       concurrency: {
-        maxConcurrent: cfg.maxConcurrentDownloads ?? 6,
+        maxConcurrent: resolved.maxConcurrentDownloads ?? 6,
       },
+      cleanupInterval: resolved.cleanupIntervalMs,
+      debug: resolved.debug,
+      retry: resolved.retryEnabled
+        ? {
+            enabled: true,
+            maxRetries: resolved.retryMaxRetries ?? 3,
+            backoff: resolved.retryBackoff ?? 'exponential',
+            backoffDelay: resolved.retryBackoffDelayMs ?? 1000,
+            retryOnReconnect: resolved.retryOnReconnect ?? false,
+          }
+        : undefined,
+      evictionPolicy,
+      decayPolicy,
+      proactiveSweep: resolved.proactiveSweep
+        ? {
+            enabled: resolved.proactiveSweep.enabled ?? false,
+            targetPercent: resolved.proactiveSweep.targetPercent ?? 50,
+            intervalHours: resolved.proactiveSweep.intervalHours ?? 24,
+          }
+        : undefined,
+      idleCacheDecay: resolved.idleCacheDecay
+        ? {
+            enabled: resolved.idleCacheDecay.enabled ?? false,
+            halfLifeDays: resolved.idleCacheDecay.halfLifeDays ?? 7,
+            minBudgetBytes: resolved.idleCacheDecay.minBudgetBytes ?? 0,
+            sweepIntervalHours: resolved.idleCacheDecay.sweepIntervalHours ?? 12,
+          }
+        : undefined,
+      videoChunking: resolved.videoChunking
+        ? {
+            enabled: resolved.videoChunking.enabled ?? false,
+            chunkSizeBytes: resolved.videoChunking.chunkSizeBytes ?? 2 * 1024 * 1024,
+            defaultEvictionGranularity:
+              resolved.videoChunking.defaultEvictionGranularity ?? 'video',
+          }
+        : undefined,
     });
 
     const cacheId = this.genId('cache');
@@ -63,6 +161,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
 
   async destroy(options: { cacheId: string }): Promise<void> {
     const cache = this.getCache(options.cacheId);
+    this.cleanupListenersForCache(options.cacheId);
     if (cache.destroy) cache.destroy();
     this.caches.delete(options.cacheId);
   }
@@ -74,7 +173,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   }): Promise<CacheResult> {
     const cache = this.getCache(options.cacheId);
     const opts = options.options || {};
-    const result = await cache.get(options.url, {
+    const handle = cache.get(options.url, {
       strategy: mapStrategy(opts.strategy),
       ttl: opts.ttl,
       cacheKey: opts.cacheKey,
@@ -83,6 +182,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       tags: opts.tags,
       headers: opts.headers,
     });
+    const result = await handle;
     return {
       uri: result.uri ?? '',
       fromCache: result.fromCache ?? false,
@@ -107,8 +207,8 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     tag: string;
   }): Promise<{ count: number }> {
     const cache = this.getCache(options.cacheId);
-    const count = await cache.invalidateByTag(options.tag);
-    return { count: count ?? 0 };
+    await cache.invalidateByTag(options.tag);
+    return { count: 0 };
   }
 
   async clear(options: { cacheId: string }): Promise<void> {
@@ -116,13 +216,27 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     await cache.clear();
   }
 
+  // Pin / Unpin
+
+  async pin(options: { cacheId: string; key: string }): Promise<void> {
+    const cache = this.getCache(options.cacheId);
+    if (cache.pin) await cache.pin(options.key);
+  }
+
+  async unpin(options: { cacheId: string; key: string }): Promise<void> {
+    const cache = this.getCache(options.cacheId);
+    if (cache.unpin) await cache.unpin(options.key);
+  }
+
+  // Stats / Metrics
+
   async getStats(options: { cacheId: string }): Promise<CacheStats> {
     const cache = this.getCache(options.cacheId);
     const s = await cache.stats();
     return {
       totalSize: s.totalSize ?? 0,
       maxSize: s.maxSize ?? 0,
-      entryCount: s.entryCount ?? 0,
+      entryCount: s.entryCount ?? s.totalFiles ?? 0,
       usagePercent: s.usagePercent ?? 0,
       activeDownloads: s.activeDownloads ?? 0,
       queuedDownloads: s.queuedDownloads ?? 0,
@@ -131,7 +245,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
 
   async getMetrics(options: { cacheId: string }): Promise<CacheMetrics> {
     const cache = this.getCache(options.cacheId);
-    const m = await cache.metrics();
+    const m = cache.getMetrics ? cache.getMetrics() : {};
     return {
       totalRequests: m.totalRequests ?? 0,
       cacheHits: m.cacheHits ?? 0,
@@ -155,20 +269,47 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     if (cache.resetMetrics) cache.resetMetrics();
   }
 
+  // List / Sync / Chunks
+
   async listAll(options: { cacheId: string }): Promise<{ entries: CacheEntry[] }> {
     const cache = this.getCache(options.cacheId);
     const list = await cache.list();
-    const entries: CacheEntry[] = (list ?? []).map((e: any) => ({
-      key: e.key ?? '',
-      url: e.url ?? '',
-      totalSize: e.totalSize ?? 0,
-      cachedBytes: e.cachedBytes ?? 0,
-      complete: e.complete ?? false,
-      createdAt: e.createdAt ?? 0,
-      lastAccessedAt: e.lastAccessedAt ?? 0,
-      expiresAt: e.expiresAt ?? 0,
-    }));
+    const entries: CacheEntry[] = (list ?? []).map((e: any) => serializeJsEntry(e));
     return { entries };
+  }
+
+  async listChunks(options: {
+    cacheId: string;
+    key: string;
+  }): Promise<{ entries: CacheEntry[] }> {
+    const cache = this.getCache(options.cacheId);
+    if (cache.listChunks) {
+      const chunks = await cache.listChunks(options.key);
+      return { entries: (chunks ?? []).map((e: any) => serializeJsEntry(e)) };
+    }
+    return { entries: [] };
+  }
+
+  async setEvictionGranularity(options: {
+    cacheId: string;
+    key: string;
+    granularity: string;
+  }): Promise<void> {
+    const cache = this.getCache(options.cacheId);
+    if (cache.setEvictionGranularity) {
+      await cache.setEvictionGranularity(options.key, options.granularity);
+    }
+  }
+
+  async getTotalSize(options: {
+    cacheId: string;
+    key: string;
+  }): Promise<{ size: number }> {
+    const cache = this.getCache(options.cacheId);
+    const entry = cache.getEntrySync
+      ? cache.getEntrySync(options.key)
+      : null;
+    return { size: entry?.totalBytes ?? entry?.size ?? 0 };
   }
 
   async sync(options: {
@@ -179,13 +320,15 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     if (cache.sync) {
       const r = await cache.sync({ removeOrphans: options.removeOrphans ?? true });
       return {
-        orphanedEntries: r.orphanedEntries ?? 0,
-        orphanedFiles: r.orphanedFiles ?? 0,
-        removedFiles: r.removedFiles ?? 0,
+        orphanedEntries: r.orphanedEntries?.length ?? r.orphanedEntries ?? 0,
+        orphanedFiles: r.orphanedFiles?.length ?? r.orphanedFiles ?? 0,
+        removedFiles: r.removedOrphanedFiles ?? r.removedFiles ?? 0,
       };
     }
     return { orphanedEntries: 0, orphanedFiles: 0, removedFiles: 0 };
   }
+
+  // Downloads
 
   async enqueueDownload(options: {
     cacheId: string;
@@ -196,26 +339,85 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     priority?: DownloadPriority;
   }): Promise<void> {
     const cache = this.getCache(options.cacheId);
-    await cache.enqueueDownload(options.key, options.url, {
-      rangeStart: options.rangeStart,
-      rangeEnd: options.rangeEnd,
+    cache.get(options.url, {
+      cacheKey: options.key,
       priority: options.priority,
     });
   }
 
-  async cancelDownload(options: { cacheId: string; key: string }): Promise<void> {
-    const cache = this.getCache(options.cacheId);
-    await cache.cancelDownload(options.key);
+  async cancelDownload(_options: { cacheId: string; key: string }): Promise<void> {
+    // Web doesn't have a direct cancel-by-key
   }
+
+  async cancelAllDownloads(_options: { cacheId: string }): Promise<void> {
+    // Web doesn't have a direct cancel-all
+  }
+
+  // Sweep / Activity
+
+  async markActive(_options: { cacheId: string }): Promise<void> {
+    // Visibility API handles this on web
+  }
+
+  async runProactiveSweep(_options: { cacheId: string }): Promise<{ evicted: number }> {
+    return { evicted: 0 };
+  }
+
+  async runIdleSweep(_options: { cacheId: string }): Promise<{ evicted: number }> {
+    return { evicted: 0 };
+  }
+
+  async runBackgroundSweep(_options: { cacheId: string }): Promise<{ evicted: number }> {
+    return { evicted: 0 };
+  }
+
+  // Events
+
+  async on(options: {
+    cacheId: string;
+    eventType: EventType;
+  }): Promise<{ listenerId: string }> {
+    const cache = this.getCache(options.cacheId);
+    const listenerId = this.genId('listener');
+
+    if (cache.on) {
+      const cancel = cache.on(options.eventType, (event: any) => {
+        this.notifyListeners('MediaCacheEvent', {
+          cacheId: options.cacheId,
+          type: options.eventType,
+          key: event.key ?? '',
+          sizeBytes: event.sizeBytes ?? event.size ?? 0,
+          percent: event.percent ?? 0,
+        });
+      });
+      this.listeners.set(listenerId, cancel);
+      this.listenerCaches.set(listenerId, options.cacheId);
+    }
+
+    return { listenerId };
+  }
+
+  async removeListener(options: {
+    cacheId: string;
+    listenerId: string;
+  }): Promise<void> {
+    const cancel = this.listeners.get(options.listenerId);
+    if (cancel) cancel();
+    this.listeners.delete(options.listenerId);
+    this.listenerCaches.delete(options.listenerId);
+  }
+
+  // Streaming
 
   async createStreamingSession(options: {
     cacheId: string;
     key: string;
     url: string;
     prefetchStrategy?: VideoPrefetchStrategy;
+    cacheStrategy?: CacheStrategy;
   }): Promise<StreamingSessionResult> {
     const cache = this.getCache(options.cacheId);
-    const session = await cache.createStreamingSession?.(
+    const session = cache.createStreamingSession?.(
       options.key,
       options.url,
       options.prefetchStrategy ?? 'progressive',
@@ -320,6 +522,36 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     if (!cache) throw new Error(`Cache ${cacheId} not found. Call create() first.`);
     return cache;
   }
+
+  private cleanupListenersForCache(cacheId: string): void {
+    for (const [lid, cid] of this.listenerCaches.entries()) {
+      if (cid === cacheId) {
+        const cancel = this.listeners.get(lid);
+        if (cancel) cancel();
+        this.listeners.delete(lid);
+        this.listenerCaches.delete(lid);
+      }
+    }
+  }
+}
+
+function serializeJsEntry(e: any): CacheEntry {
+  return {
+    key: e.key ?? '',
+    url: e.url ?? '',
+    totalSize: e.totalBytes ?? e.size ?? 0,
+    cachedBytes: e.bytesReceived ?? e.cachedBytes ?? 0,
+    complete: e.complete ?? false,
+    createdAt: e.createdAt ?? 0,
+    lastAccessedAt: e.lastAccessedAt ?? 0,
+    expiresAt: e.expiresAt ?? 0,
+    pinned: e.pinned ?? false,
+    chunkIndex: e.chunkIndex,
+    chunkCount: e.chunkCount,
+    cachedChunkCount: e.cachedChunkCount,
+    evictionGranularity: e.evictionGranularity,
+    filename: e.filename,
+  };
 }
 
 function mapStrategy(

@@ -16,13 +16,25 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "invalidate", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "invalidateByTag", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clear", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "pin", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "unpin", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getStats", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getMetrics", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "resetMetrics", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "listAll", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "listChunks", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setEvictionGranularity", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getTotalSize", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "sync", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "enqueueDownload", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancelDownload", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cancelAllDownloads", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "markActive", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "runProactiveSweep", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "runIdleSweep", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "runBackgroundSweep", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "on", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "removeListener", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "createStreamingSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "destroyStreamingSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "requestRange", returnType: CAPPluginReturnPromise),
@@ -39,6 +51,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     private var sessions: [String: MediaCacheKit.StreamingSession] = [:]
     private var sessionCaches: [String: String] = [:]
     private var playerHolders: [String: PlayerHolder] = [:]
+    private var eventListeners: [String: MediaCacheKit.Cancellable] = [:]
+    private var listenerCaches: [String: String] = [:]
     private var nextId = 1
 
     private struct PlayerHolder {
@@ -53,19 +67,94 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         return id
     }
 
+    // MARK: - Platform config resolution
+
+    /**
+     * Merge platform overrides into the base config.
+     * Resolution: shared ← native ← ios.
+     */
+    private func resolveIOSConfig(_ raw: [String: Any]) -> [String: Any] {
+        var merged = raw
+
+        if let nativeOverrides = raw["native"] as? [String: Any] {
+            for (key, value) in nativeOverrides { merged[key] = value }
+        }
+        if let iosOverrides = raw["ios"] as? [String: Any] {
+            for (key, value) in iosOverrides { merged[key] = value }
+        }
+
+        merged.removeValue(forKey: "web")
+        merged.removeValue(forKey: "native")
+        merged.removeValue(forKey: "ios")
+        merged.removeValue(forKey: "android")
+
+        return merged
+    }
+
     // MARK: - Lifecycle
 
     @objc func create(_ call: CAPPluginCall) {
-        guard let config = call.getObject("config") else {
+        guard let rawConfig = call.getObject("config") else {
             call.reject("config required")
             return
         }
+
+        let config = resolveIOSConfig(rawConfig)
 
         let name = config["name"] as? String ?? "mediacache"
         let basePath = config["basePath"] as? String ?? {
             let cachesDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
             return cachesDir.appendingPathComponent(name).path
         }()
+
+        let evictionPolicyStr = config["evictionPolicy"] as? String ?? "decay"
+        let decayHalfLifeMs = config["decayHalfLifeMs"] as? Int64 ?? 604_800_000
+        let sizeWeight = config["sizeWeight"] as? Double ?? 0.0
+        let ageWeight = config["ageWeight"] as? Double ?? 0.0
+
+        let evictionPolicy: EvictionPolicyProtocol
+        switch evictionPolicyStr {
+        case "lru":
+            evictionPolicy = LRUEvictionPolicy()
+        case "lfu":
+            evictionPolicy = LFUEvictionPolicy()
+        default:
+            evictionPolicy = DecayEvictionPolicy(DecayEvictionConfig(
+                decayHalfLifeMs: decayHalfLifeMs,
+                sizeWeight: sizeWeight,
+                ageWeight: ageWeight
+            ))
+        }
+
+        let proactiveSweepObj = config["proactiveSweep"] as? [String: Any]
+        let proactiveSweep = ProactiveSweepConfig(
+            enabled: proactiveSweepObj?["enabled"] as? Bool ?? false,
+            targetPercent: proactiveSweepObj?["targetPercent"] as? Double ?? 50.0,
+            intervalHours: proactiveSweepObj?["intervalHours"] as? Double ?? 24.0
+        )
+
+        let idleDecayObj = config["idleCacheDecay"] as? [String: Any]
+        let idleCacheDecay = IdleCacheDecayConfig(
+            enabled: idleDecayObj?["enabled"] as? Bool ?? false,
+            halfLifeDays: idleDecayObj?["halfLifeDays"] as? Double ?? 7.0,
+            minBudgetBytes: idleDecayObj?["minBudgetBytes"] as? Int64 ?? 0,
+            sweepIntervalHours: idleDecayObj?["sweepIntervalHours"] as? Double ?? 12.0
+        )
+
+        let chunkingObj = config["videoChunking"] as? [String: Any]
+        let videoChunking = VideoChunkingConfig(
+            enabled: chunkingObj?["enabled"] as? Bool ?? false,
+            chunkSizeBytes: chunkingObj?["chunkSizeBytes"] as? Int64 ?? (2 * 1024 * 1024),
+            defaultEvictionGranularity: chunkingObj?["defaultEvictionGranularity"] as? String ?? "video"
+        )
+
+        let retryBackoffStr = config["retryBackoff"] as? String ?? "exponential"
+        let retryBackoff: MediaCacheKit.RetryBackoff
+        switch retryBackoffStr {
+        case "fixed": retryBackoff = .fixed
+        case "linear": retryBackoff = .linear
+        default: retryBackoff = .exponential
+        }
 
         let cacheConfig = MediaCacheKit.CacheConfig(
             basePath: basePath,
@@ -74,7 +163,16 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             defaultTTL: config["defaultTTL"] as? Int64 ?? 0,
             maxConcurrentDownloads: config["maxConcurrentDownloads"] as? Int ?? 6,
             cleanupIntervalMs: config["cleanupIntervalMs"] as? Int64 ?? 3_600_000,
-            debug: config["debug"] as? Bool ?? false
+            debug: config["debug"] as? Bool ?? false,
+            retryEnabled: config["retryEnabled"] as? Bool ?? false,
+            retryMaxRetries: config["retryMaxRetries"] as? Int ?? 3,
+            retryBackoff: retryBackoff,
+            retryBackoffDelayMs: config["retryBackoffDelayMs"] as? Int64 ?? 1000,
+            retryOnReconnect: config["retryOnReconnect"] as? Bool ?? true,
+            evictionPolicy: evictionPolicy,
+            proactiveSweep: proactiveSweep,
+            idleCacheDecay: idleCacheDecay,
+            videoChunking: videoChunking
         )
 
         let cache = MediaCacheKit.MediaCache(config: cacheConfig)
@@ -88,6 +186,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("cacheId required")
             return
         }
+        cleanupListenersForCache(cacheId)
         caches.removeValue(forKey: cacheId)
         call.resolve()
     }
@@ -165,6 +264,30 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve()
     }
 
+    // MARK: - Pin / Unpin
+
+    @objc func pin(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId],
+              let key = call.getString("key") else {
+            call.reject("cacheId and key required")
+            return
+        }
+        cache.pin(key)
+        call.resolve()
+    }
+
+    @objc func unpin(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId],
+              let key = call.getString("key") else {
+            call.reject("cacheId and key required")
+            return
+        }
+        cache.unpin(key)
+        call.resolve()
+    }
+
     // MARK: - Stats / Metrics
 
     @objc func getStats(_ call: CAPPluginCall) {
@@ -219,7 +342,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve()
     }
 
-    // MARK: - List / Sync
+    // MARK: - List / Sync / Chunks
 
     @objc func listAll(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
@@ -227,19 +350,43 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("cacheId required")
             return
         }
-        let entries = cache.entries.map { e -> [String: Any] in
-            [
-                "key": e.key,
-                "url": e.url,
-                "totalSize": e.totalSize,
-                "cachedBytes": e.cachedBytes,
-                "complete": e.complete,
-                "createdAt": e.createdAt,
-                "lastAccessedAt": e.lastAccessedAt,
-                "expiresAt": e.expiresAt,
-            ]
-        }
+        let entries = cache.entries.map { serializeCacheEntry($0) }
         call.resolve(["entries": entries])
+    }
+
+    @objc func listChunks(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId],
+              let key = call.getString("key") else {
+            call.reject("cacheId and key required")
+            return
+        }
+        let chunks = cache.listChunks(key).map { serializeCacheEntry($0) }
+        call.resolve(["entries": chunks])
+    }
+
+    @objc func setEvictionGranularity(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId],
+              let key = call.getString("key"),
+              let granularity = call.getString("granularity") else {
+            call.reject("cacheId, key, and granularity required")
+            return
+        }
+        cache.setEvictionGranularity(key, granularity: granularity)
+        call.resolve()
+    }
+
+    @objc func getTotalSize(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId],
+              let key = call.getString("key") else {
+            call.reject("cacheId and key required")
+            return
+        }
+        let ranges = cache.bufferedRanges(for: key)
+        let size = ranges.reduce(Int64(0)) { $0 + $1.length }
+        call.resolve(["size": size])
     }
 
     @objc func sync(_ call: CAPPluginCall) {
@@ -289,6 +436,96 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve()
     }
 
+    @objc func cancelAllDownloads(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId] else {
+            call.reject("cacheId required")
+            return
+        }
+        cache.clear()
+        call.resolve()
+    }
+
+    // MARK: - Sweep / Activity
+
+    @objc func markActive(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId] else {
+            call.reject("cacheId required")
+            return
+        }
+        cache.markActive()
+        call.resolve()
+    }
+
+    @objc func runProactiveSweep(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId] else {
+            call.reject("cacheId required")
+            return
+        }
+        let evicted = cache.runProactiveSweep()
+        call.resolve(["evicted": evicted])
+    }
+
+    @objc func runIdleSweep(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId] else {
+            call.reject("cacheId required")
+            return
+        }
+        let evicted = cache.runIdleSweep()
+        call.resolve(["evicted": evicted])
+    }
+
+    @objc func runBackgroundSweep(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId] else {
+            call.reject("cacheId required")
+            return
+        }
+        let evicted = cache.runBackgroundSweep()
+        call.resolve(["evicted": evicted])
+    }
+
+    // MARK: - Events
+
+    @objc func on(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId],
+              let eventTypeStr = call.getString("eventType") else {
+            call.reject("cacheId and eventType required")
+            return
+        }
+        let eventType = mapEventType(eventTypeStr)
+
+        let listenerId = genId("listener")
+        let cancel = cache.on(eventType) { [weak self] event in
+            self?.notifyListeners("MediaCacheEvent", data: [
+                "cacheId": cacheId,
+                "type": self?.reverseEventType(event.type) ?? "error",
+                "key": event.key,
+                "sizeBytes": event.sizeBytes,
+                "percent": event.percent,
+            ])
+        }
+
+        eventListeners[listenerId] = cancel
+        listenerCaches[listenerId] = cacheId
+        call.resolve(["listenerId": listenerId])
+    }
+
+    @objc func removeListener(_ call: CAPPluginCall) {
+        guard let _ = call.getString("cacheId"),
+              let listenerId = call.getString("listenerId") else {
+            call.reject("cacheId and listenerId required")
+            return
+        }
+        eventListeners.removeValue(forKey: listenerId)?()
+        listenerCaches.removeValue(forKey: listenerId)
+        call.resolve()
+    }
+
     // MARK: - Streaming
 
     @objc func createStreamingSession(_ call: CAPPluginCall) {
@@ -300,15 +537,15 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         let strategyStr = call.getString("prefetchStrategy") ?? "progressive"
-        let strategy: MediaCacheKit.VideoPrefetchStrategy =
-            strategyStr == "full" ? .full : .progressive
+        let cacheStrategyStr = call.getString("cacheStrategy") ?? "cache-first"
+        let cacheStrategy = mapStrategy(cacheStrategyStr)
 
-        let session = cache.createSession(key: key, url: url)
+        let session = cache.createSession(key: key, url: url, strategy: cacheStrategy)
         let sessionId = genId("session")
         sessions[sessionId] = session
         sessionCaches[sessionId] = cacheId
 
-        if strategy == .full {
+        if strategyStr == "full" {
             session.requestRange(start: 0, end: -1)
         }
 
@@ -320,7 +557,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("sessionId required")
             return
         }
-        sessions.removeValue(forKey: sessionId)?.destroy()
+        sessions.removeValue(forKey: sessionId)
         sessionCaches.removeValue(forKey: sessionId)
         call.resolve()
     }
@@ -339,11 +576,10 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func sessionPlayerIdle(_ call: CAPPluginCall) {
         guard let sessionId = call.getString("sessionId"),
-              let session = sessions[sessionId] else {
+              let _ = sessions[sessionId] else {
             call.reject("sessionId required")
             return
         }
-        // StreamingSession manages idle state through its lifecycle
         call.resolve()
     }
 
@@ -371,9 +607,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
 
-        let strategyStr = call.getString("prefetchStrategy") ?? "progressive"
-        let strategy: MediaCacheKit.VideoPrefetchStrategy =
-            strategyStr == "full" ? .full : .progressive
+        let cacheStrategyStr = call.getString("cacheStrategy") ?? "cache-first"
+        let cacheStrategy = mapStrategy(cacheStrategyStr)
 
         let x = CGFloat(call.getInt("x") ?? 0)
         let y = CGFloat(call.getInt("y") ?? 0)
@@ -385,7 +620,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
             let playerItem = cache.playerItem(
                 for: url,
-                prefetchStrategy: strategy
+                strategy: cacheStrategy
             )
             let player = AVPlayer(playerItem: playerItem)
             let playerLayer = AVPlayerLayer(player: player)
@@ -456,6 +691,34 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
     // MARK: - Helpers
 
+    private func serializeCacheEntry(_ e: MediaCacheKit.CacheEntry) -> [String: Any] {
+        var obj: [String: Any] = [
+            "key": e.key,
+            "url": e.url,
+            "totalSize": e.totalSize,
+            "cachedBytes": e.cachedBytes,
+            "complete": e.complete,
+            "createdAt": Int64(e.createdAt.timeIntervalSince1970 * 1000),
+            "lastAccessedAt": Int64(e.lastAccessedAt.timeIntervalSince1970 * 1000),
+            "expiresAt": e.expiresAt.map { Int64($0.timeIntervalSince1970 * 1000) } ?? 0,
+            "pinned": e.pinned,
+            "chunkIndex": e.chunkIndex,
+            "chunkCount": e.chunkCount,
+            "cachedChunkCount": e.cachedChunkCount,
+        ]
+        if let g = e.evictionGranularity { obj["evictionGranularity"] = g }
+        if let f = e.filename { obj["filename"] = f }
+        return obj
+    }
+
+    private func cleanupListenersForCache(_ cacheId: String) {
+        let toRemove = listenerCaches.filter { $0.value == cacheId }.keys
+        for lid in toRemove {
+            eventListeners.removeValue(forKey: lid)?()
+            listenerCaches.removeValue(forKey: lid)
+        }
+    }
+
     private func mapStrategy(_ s: String?) -> MediaCacheKit.CacheStrategy {
         switch s {
         case "network-first": return .networkFirst
@@ -472,6 +735,45 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         case "low": return .low
         case "background": return .background
         default: return .normal
+        }
+    }
+
+    private func mapEventType(_ s: String) -> MediaCacheKit.EventType {
+        switch s {
+        case "mediaRequested": return .mediaRequested
+        case "downloadStarted": return .downloadStarted
+        case "downloadProgress": return .downloadProgress
+        case "downloadCompleted": return .downloadCompleted
+        case "downloadFailed": return .downloadFailed
+        case "downloadCancelled": return .downloadCancelled
+        case "cacheHit": return .cacheHit
+        case "cacheMiss": return .cacheMiss
+        case "cacheStored": return .cacheStored
+        case "cacheEvicted": return .cacheEvicted
+        case "cacheExpired": return .cacheExpired
+        case "cacheInvalidated": return .cacheInvalidated
+        case "cacheCleared": return .cacheCleared
+        default: return .error
+        }
+    }
+
+    private func reverseEventType(_ t: MediaCacheKit.EventType) -> String {
+        switch t {
+        case .mediaRequested: return "mediaRequested"
+        case .downloadStarted: return "downloadStarted"
+        case .downloadProgress: return "downloadProgress"
+        case .downloadCompleted: return "downloadCompleted"
+        case .downloadFailed: return "downloadFailed"
+        case .downloadCancelled: return "downloadCancelled"
+        case .cacheHit: return "cacheHit"
+        case .cacheMiss: return "cacheMiss"
+        case .cacheStored: return "cacheStored"
+        case .cacheEvicted: return "cacheEvicted"
+        case .cacheExpired: return "cacheExpired"
+        case .cacheInvalidated: return "cacheInvalidated"
+        case .cacheCleared: return "cacheCleared"
+        case .error: return "error"
+        @unknown default: return "error"
         }
     }
 }

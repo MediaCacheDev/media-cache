@@ -11,10 +11,80 @@ export type VideoPrefetchStrategy = 'progressive' | 'full';
 
 export type RetryBackoff = 'fixed' | 'exponential' | 'linear';
 
-export interface CacheConfig {
+export type EvictionPolicyType = 'lru' | 'lfu' | 'decay';
+
+export type EventType =
+  | 'mediaRequested'
+  | 'downloadStarted'
+  | 'downloadProgress'
+  | 'downloadCompleted'
+  | 'downloadFailed'
+  | 'downloadCancelled'
+  | 'cacheHit'
+  | 'cacheMiss'
+  | 'cacheStored'
+  | 'cacheEvicted'
+  | 'cacheExpired'
+  | 'cacheInvalidated'
+  | 'cacheCleared'
+  | 'cacheSyncOrphaned'
+  | 'cacheSyncCompleted'
+  | 'error';
+
+export interface VideoChunkingConfig {
+  enabled?: boolean;
+  chunkSizeBytes?: number;
+  defaultEvictionGranularity?: string;
+}
+
+// ── Web-only pluggable interfaces ─────────────────────────────────────
+
+/**
+ * Storage adapter interface for the web implementation.
+ * Matches the `StorageAdapter` contract from the `media-cache` package.
+ * On native (Android/iOS), storage is handled by the C++ core's filesystem
+ * layer, so this is not needed.
+ */
+export interface WebStorageAdapter {
+  read(key: string): Promise<ArrayBuffer | null>;
+  write(key: string, data: ArrayBuffer): Promise<void>;
+  delete(key: string): Promise<void>;
+  exists(key: string): Promise<boolean>;
+  getSize(key: string): Promise<number | null>;
+  listKeys(prefix?: string): Promise<string[]>;
+  getTotalSize(): Promise<number>;
+}
+
+/**
+ * Eviction policy interface for web — matches the `EvictionPolicy` contract
+ * from the `media-cache` package. Implement this to create a custom policy.
+ *
+ * On native (Android/iOS) custom eviction policies are provided through the
+ * platform SDK's own interface, so this is web-only.
+ *
+ * ```ts
+ * class FIFOEvictionPolicy implements WebEvictionPolicy {
+ *   readonly type = 'fifo';
+ *   onAccess(entry: any, now: number) { entry.lastAccessedAt = now; }
+ *   getEvictionCandidates(entries: any[]) {
+ *     return entries.slice().sort((a, b) => a.createdAt - b.createdAt);
+ *   }
+ * }
+ * ```
+ */
+export interface WebEvictionPolicy {
+  readonly type: string;
+  onAccess(entry: any, now: number): void;
+  getEvictionCandidates(entries: any[]): any[];
+}
+
+// ── Shared config fields ──────────────────────────────────────────────
+
+/** Fields shared across all platforms (serializable over the native bridge). */
+export interface CacheConfigBase {
   /** Cache directory name (resolved under platform cache dir). */
   name?: string;
-  /** Absolute path override (ignores name). */
+  /** Absolute path override (ignores name). Native only — ignored on web. */
   basePath?: string;
   maxSizeBytes?: number;
   defaultStrategy?: CacheStrategy;
@@ -27,7 +97,113 @@ export interface CacheConfig {
   retryBackoff?: RetryBackoff;
   retryBackoffDelayMs?: number;
   retryOnReconnect?: boolean;
+
+  /** Eviction policy: 'lru', 'lfu', or 'decay' (default). */
+  evictionPolicy?: EvictionPolicyType;
+  /** Half-life for decay scoring in milliseconds (default: 604800000 = 7 days). */
+  decayHalfLifeMs?: number;
+  /** Weight given to entry size in decay scoring (default: 0). */
+  sizeWeight?: number;
+  /** Weight given to entry age in decay scoring (default: 0). */
+  ageWeight?: number;
+
+  /** Proactive sweep: periodically trim cache to a target percentage. */
+  proactiveSweep?: {
+    enabled?: boolean;
+    targetPercent?: number;
+    intervalHours?: number;
+  };
+  /** Idle cache decay: shrink cache budget during inactivity. */
+  idleCacheDecay?: {
+    enabled?: boolean;
+    halfLifeDays?: number;
+    minBudgetBytes?: number;
+    sweepIntervalHours?: number;
+  };
+  /** Video chunking: split cached videos into evictable chunks. */
+  videoChunking?: VideoChunkingConfig;
 }
+
+// ── Per-platform overrides ────────────────────────────────────────────
+
+/**
+ * Web-specific overrides. Merged on top of the shared config when
+ * running in the browser.
+ *
+ * Accepts two web-only pluggable fields:
+ * - `storage` — custom storage adapter (falls back to IndexedDB)
+ * - `evictionPolicy` — can be a string shorthand OR an `WebEvictionPolicy`
+ *   object instance (including custom implementations)
+ *
+ * ```ts
+ * web: {
+ *   storage: new CacheAPIStorageAdapter({ cacheName: 'media' }),
+ *   evictionPolicy: new DecayEvictionPolicy({ decayHalfLifeMs: 86_400_000 }),
+ * }
+ * ```
+ */
+export interface WebPlatformConfig extends Omit<Partial<CacheConfigBase>, 'evictionPolicy'> {
+  /** Pluggable storage adapter. Falls back to IndexedDB if omitted. */
+  storage?: WebStorageAdapter;
+  /**
+   * Eviction policy — a string shorthand ('lru', 'lfu', 'decay') or an
+   * object implementing `WebEvictionPolicy`. On web, object instances are
+   * passed directly to the JS engine. On native, only strings are supported
+   * (objects are not serializable over the bridge).
+   */
+  evictionPolicy?: EvictionPolicyType | WebEvictionPolicy;
+}
+
+/**
+ * Native-platform overrides.  Merged on top of shared config for the
+ * matching platform.  iOS/Android-specific keys win over `native`.
+ */
+export type NativePlatformConfig = Partial<CacheConfigBase>;
+
+// ── Top-level config ──────────────────────────────────────────────────
+
+/**
+ * Full cache configuration.
+ *
+ * Top-level fields are the shared defaults. Per-platform sections override
+ * individual fields for that platform:
+ *
+ * ```ts
+ * MediaCache.create({ config: {
+ *   name: 'media',
+ *   maxSizeBytes: 500 * 1024 * 1024,
+ *   defaultStrategy: 'cache-first',
+ *   evictionPolicy: 'decay',
+ *
+ *   web: {
+ *     storage: new IndexedDBStorageAdapter({ dbName: 'media' }),
+ *   },
+ *   native: {
+ *     maxSizeBytes: 200 * 1024 * 1024,
+ *   },
+ *   ios: {
+ *     basePath: '/custom/ios/path',
+ *   },
+ * }});
+ * ```
+ *
+ * Resolution order per platform:
+ *   - Web:     shared ← web
+ *   - iOS:     shared ← native ← ios
+ *   - Android: shared ← native ← android
+ */
+export interface CacheConfig extends CacheConfigBase {
+  /** Web-specific overrides (browser / PWA). */
+  web?: WebPlatformConfig;
+  /** Shared native overrides (applied to both iOS and Android). */
+  native?: NativePlatformConfig;
+  /** iOS-specific overrides (wins over `native`). */
+  ios?: NativePlatformConfig;
+  /** Android-specific overrides (wins over `native`). */
+  android?: NativePlatformConfig;
+}
+
+// ── Other types ───────────────────────────────────────────────────────
 
 export interface GetOptions {
   strategy?: CacheStrategy;
@@ -81,6 +257,12 @@ export interface CacheEntry {
   createdAt: number;
   lastAccessedAt: number;
   expiresAt: number;
+  pinned?: boolean;
+  chunkIndex?: number;
+  chunkCount?: number;
+  cachedChunkCount?: number;
+  evictionGranularity?: string;
+  filename?: string;
 }
 
 export interface ByteRange {
@@ -121,14 +303,21 @@ export interface MediaCachePlugin {
   invalidateByTag(options: { cacheId: string; tag: string }): Promise<{ count: number }>;
   clear(options: { cacheId: string }): Promise<void>;
 
+  // Pin / Unpin
+  pin(options: { cacheId: string; key: string }): Promise<void>;
+  unpin(options: { cacheId: string; key: string }): Promise<void>;
+
   // Stats / Metrics
   getStats(options: { cacheId: string }): Promise<CacheStats>;
   getMetrics(options: { cacheId: string }): Promise<CacheMetrics>;
   resetMetrics(options: { cacheId: string }): Promise<void>;
 
-  // List / Sync
+  // List / Sync / Chunks
   listAll(options: { cacheId: string }): Promise<{ entries: CacheEntry[] }>;
+  listChunks(options: { cacheId: string; key: string }): Promise<{ entries: CacheEntry[] }>;
+  setEvictionGranularity(options: { cacheId: string; key: string; granularity: string }): Promise<void>;
   sync(options: { cacheId: string; removeOrphans?: boolean }): Promise<SyncResult>;
+  getTotalSize(options: { cacheId: string; key: string }): Promise<{ size: number }>;
 
   // Downloads
   enqueueDownload(options: {
@@ -140,6 +329,17 @@ export interface MediaCachePlugin {
     priority?: DownloadPriority;
   }): Promise<void>;
   cancelDownload(options: { cacheId: string; key: string }): Promise<void>;
+  cancelAllDownloads(options: { cacheId: string }): Promise<void>;
+
+  // Sweep / Activity
+  markActive(options: { cacheId: string }): Promise<void>;
+  runProactiveSweep(options: { cacheId: string }): Promise<{ evicted: number }>;
+  runIdleSweep(options: { cacheId: string }): Promise<{ evicted: number }>;
+  runBackgroundSweep(options: { cacheId: string }): Promise<{ evicted: number }>;
+
+  // Events
+  on(options: { cacheId: string; eventType: EventType }): Promise<{ listenerId: string }>;
+  removeListener(options: { cacheId: string; listenerId: string }): Promise<void>;
 
   // Streaming
   createStreamingSession(options: {
@@ -147,6 +347,7 @@ export interface MediaCachePlugin {
     key: string;
     url: string;
     prefetchStrategy?: VideoPrefetchStrategy;
+    cacheStrategy?: CacheStrategy;
   }): Promise<StreamingSessionResult>;
   destroyStreamingSession(options: { cacheId: string; sessionId: string }): Promise<void>;
   requestRange(options: { cacheId: string; sessionId: string; start: number; end: number }): Promise<void>;
