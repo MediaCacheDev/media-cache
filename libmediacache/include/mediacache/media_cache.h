@@ -29,10 +29,8 @@ struct MediaCacheConfig {
     std::shared_ptr<PlatformHttp> http;
     RetryPolicy retryPolicy;
     std::shared_ptr<ConnectivityObserver> connectivity;
-    EvictionPolicy evictionPolicy = EvictionPolicy::Decay;
-    int64_t decayHalfLifeMs = 604800000;  // 7 days
-    double sizeWeight = 0.0;
-    double ageWeight = 0.0;
+    /** Pluggable eviction policy. If null, a DecayEvictionPolicy with default params is used. */
+    std::shared_ptr<IEvictionPolicy> evictionPolicy;
 };
 
 class MediaCache {

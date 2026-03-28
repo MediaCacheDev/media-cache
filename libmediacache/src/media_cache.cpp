@@ -24,9 +24,6 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         ecfg.cleanupIntervalMs = config.cleanupIntervalMs;
         ecfg.lazyTTLCheck = true;
         ecfg.policy = config.evictionPolicy;
-        ecfg.decayHalfLifeMs = config.decayHalfLifeMs;
-        ecfg.sizeWeight = config.sizeWeight;
-        ecfg.ageWeight = config.ageWeight;
         eviction_ = std::make_unique<EvictionManager>(*index_, *store_, ecfg);
     }
 

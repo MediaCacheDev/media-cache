@@ -200,6 +200,10 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val retryBackoff = call.argument<Int>("retryBackoff") ?: 1
         val retryBackoffDelayMs = call.long("retryBackoffDelayMs")
         val retryOnReconnect = call.argument<Int>("retryOnReconnect") ?: 0
+        val evictionPolicy = call.argument<Int>("evictionPolicy") ?: 2
+        val decayHalfLifeMs = call.argument<Number>("decayHalfLifeMs")?.toLong() ?: 604_800_000L
+        val sizeWeight = call.argument<Double>("sizeWeight") ?: 0.0
+        val ageWeight = call.argument<Double>("ageWeight") ?: 0.0
 
         val connectivityPtr = if (retryEnabled != 0 && retryOnReconnect != 0) {
             NativeBridge.createConnectivityObserver()
@@ -212,7 +216,9 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             debug, OkHttpExecutor(),
             retryEnabled, retryMaxRetries,
             retryBackoff, retryBackoffDelayMs,
-            retryOnReconnect, connectivityPtr
+            retryOnReconnect, connectivityPtr,
+            evictionPolicy, decayHalfLifeMs,
+            sizeWeight, ageWeight
         )
 
         result.success(mapOf(

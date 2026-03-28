@@ -36,6 +36,15 @@ enum RetryBackoff {
   const RetryBackoff(this.value);
 }
 
+enum EvictionPolicyType {
+  lru(0),
+  lfu(1),
+  decay(2);
+
+  final int value;
+  const EvictionPolicyType(this.value);
+}
+
 enum EventType {
   mediaRequested(0),
   downloadStarted(1),
@@ -69,6 +78,10 @@ class CacheConfig {
   final RetryBackoff retryBackoff;
   final int retryBackoffDelayMs;
   final bool retryOnReconnect;
+  final EvictionPolicyType evictionPolicy;
+  final int decayHalfLifeMs;
+  final double sizeWeight;
+  final double ageWeight;
 
   const CacheConfig({
     required this.basePath,
@@ -83,6 +96,10 @@ class CacheConfig {
     this.retryBackoff = RetryBackoff.exponential,
     this.retryBackoffDelayMs = 1000,
     this.retryOnReconnect = false,
+    this.evictionPolicy = EvictionPolicyType.decay,
+    this.decayHalfLifeMs = 604800000,
+    this.sizeWeight = 0.0,
+    this.ageWeight = 0.0,
   });
 }
 

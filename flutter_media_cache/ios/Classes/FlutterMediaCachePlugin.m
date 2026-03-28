@@ -196,6 +196,12 @@ static NSString *toJSON(id obj) {
     cfg.retry.backoff_delay_ms   = llArg(args, @"retryBackoffDelayMs");
     cfg.retry.retry_on_reconnect = intArg(args, @"retryOnReconnect", 0);
 
+    cfg.eviction_policy     = intArg(args, @"evictionPolicy", 2);
+    cfg.decay_half_life_ms  = llArg(args, @"decayHalfLifeMs");
+    if (cfg.decay_half_life_ms <= 0) cfg.decay_half_life_ms = 604800000;
+    cfg.size_weight         = [args[@"sizeWeight"] doubleValue];
+    cfg.age_weight          = [args[@"ageWeight"] doubleValue];
+
     void *connectivityPtr = NULL;
     if (cfg.retry.enabled && cfg.retry.retry_on_reconnect) {
         connectivityPtr = mc_create_connectivity_observer();

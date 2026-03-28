@@ -184,6 +184,11 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(create:(NSDictionary *)config) {
     c.debug = config[@"debug"] ? [config[@"debug"] boolValue] : 0;
     c.http = NULL;
 
+    c.eviction_policy = config[@"evictionPolicy"] ? [config[@"evictionPolicy"] intValue] : 2;
+    c.decay_half_life_ms = config[@"decayHalfLifeMs"] ? [config[@"decayHalfLifeMs"] longLongValue] : 604800000;
+    c.size_weight = config[@"sizeWeight"] ? [config[@"sizeWeight"] doubleValue] : 0.0;
+    c.age_weight = config[@"ageWeight"] ? [config[@"ageWeight"] doubleValue] : 0.0;
+
     mc_cache_t cache = mc_create_with_urlsession(&c);
     int instanceId = _nextInstanceId++;
     NSValue *cacheVal = [NSValue valueWithPointer:cache];

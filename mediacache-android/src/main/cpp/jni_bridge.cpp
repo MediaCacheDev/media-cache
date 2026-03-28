@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <mediacache/media_cache.h>
+#include <mediacache/eviction_policy.h>
 #include <mediacache/tee_buffer.h>
 #include <mediacache/streaming_session.h>
 #include <mediacache/event_emitter.h>
@@ -74,15 +75,20 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
         auto* obs = reinterpret_cast<mediacache::ConnectivityObserver*>(connectivityPtr);
         config.connectivity = std::shared_ptr<mediacache::ConnectivityObserver>(obs, [](mediacache::ConnectivityObserver*){});
     }
-    switch (evictionPolicy) {
-        case 0:  config.evictionPolicy = mediacache::EvictionPolicy::LRU; break;
-        case 1:  config.evictionPolicy = mediacache::EvictionPolicy::LFU; break;
-        case 2:  config.evictionPolicy = mediacache::EvictionPolicy::Decay; break;
-        default: config.evictionPolicy = mediacache::EvictionPolicy::Decay; break;
+    {
+        mediacache::EvictionPolicyType ptype;
+        switch (evictionPolicy) {
+            case 0:  ptype = mediacache::EvictionPolicyType::LRU; break;
+            case 1:  ptype = mediacache::EvictionPolicyType::LFU; break;
+            case 2:  ptype = mediacache::EvictionPolicyType::Decay; break;
+            default: ptype = mediacache::EvictionPolicyType::Decay; break;
+        }
+        mediacache::DecayConfig dc;
+        if (decayHalfLifeMs > 0) dc.decayHalfLifeMs = decayHalfLifeMs;
+        dc.sizeWeight = sizeWeight;
+        dc.ageWeight = ageWeight;
+        config.evictionPolicy = mediacache::createEvictionPolicy(ptype, dc);
     }
-    if (decayHalfLifeMs > 0) config.decayHalfLifeMs = decayHalfLifeMs;
-    config.sizeWeight = sizeWeight;
-    config.ageWeight = ageWeight;
     auto* cache = new mediacache::MediaCache(config);
     return reinterpret_cast<jlong>(cache);
 }

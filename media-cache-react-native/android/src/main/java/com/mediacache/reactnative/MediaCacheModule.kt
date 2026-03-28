@@ -12,8 +12,11 @@ import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.mediacache.CacheConfig
 import com.mediacache.CacheStrategy
+import com.mediacache.DecayEvictionPolicy
 import com.mediacache.EventCallback
 import com.mediacache.GetOptions
+import com.mediacache.LFUEvictionPolicy
+import com.mediacache.LRUEvictionPolicy
 import com.mediacache.MediaCache
 import com.mediacache.NativeBridge
 import java.io.File
@@ -74,6 +77,22 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
             config.getDouble("cleanupIntervalMs").toLong() else 3_600_000L
         val debug = config.hasKey("debug") && config.getBoolean("debug")
 
+        val evictionPolicyInt = if (config.hasKey("evictionPolicy")) config.getInt("evictionPolicy") else 2
+        val decayHalfLifeMs = if (config.hasKey("decayHalfLifeMs"))
+            config.getDouble("decayHalfLifeMs").toLong() else 604_800_000L
+        val sizeWeight = if (config.hasKey("sizeWeight")) config.getDouble("sizeWeight") else 0.0
+        val ageWeight = if (config.hasKey("ageWeight")) config.getDouble("ageWeight") else 0.0
+
+        val evictionPolicy = when (evictionPolicyInt) {
+            0 -> LRUEvictionPolicy()
+            1 -> LFUEvictionPolicy()
+            else -> DecayEvictionPolicy(
+                decayHalfLifeMs = decayHalfLifeMs,
+                sizeWeight = sizeWeight,
+                ageWeight = ageWeight,
+            )
+        }
+
         val cache = MediaCache(CacheConfig(
             basePath = basePath,
             maxSizeBytes = maxSizeBytes,
@@ -82,6 +101,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
             maxConcurrentDownloads = maxConcurrentDownloads,
             cleanupIntervalMs = cleanupIntervalMs,
             debug = debug,
+            evictionPolicy = evictionPolicy,
         ))
         val id = nextInstanceId++
         instances[id] = cache

@@ -133,6 +133,14 @@ export interface MediaCacheConfig {
   retryBackoffDelayMs?: number;
   /** Automatically retry failed downloads when connectivity is restored. */
   retryOnReconnect?: boolean;
+  /** Eviction policy: 'lru' (0), 'lfu' (1), or 'decay' (2, default). */
+  evictionPolicy?: 'lru' | 'lfu' | 'decay';
+  /** Half-life for decay scoring in milliseconds (default: 604800000 = 7 days). */
+  decayHalfLifeMs?: number;
+  /** Weight given to entry size in decay scoring (default: 0). */
+  sizeWeight?: number;
+  /** Weight given to entry age in decay scoring (default: 0). */
+  ageWeight?: number;
 }
 
 export interface VideoSource {
@@ -164,6 +172,10 @@ export interface NativeCreateConfig {
   retryBackoff: number;
   retryBackoffDelayMs: number;
   retryOnReconnect: boolean;
+  evictionPolicy: number;
+  decayHalfLifeMs: number;
+  sizeWeight: number;
+  ageWeight: number;
 }
 
 /**

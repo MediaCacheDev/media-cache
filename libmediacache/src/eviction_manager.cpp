@@ -6,7 +6,11 @@
 namespace mediacache {
 
 EvictionManager::EvictionManager(CacheIndex& index, RangeStore& store, EvictionConfig config)
-    : index_(index), store_(store), config_(config) {}
+    : index_(index), store_(store), config_(std::move(config)) {
+    if (!config_.policy) {
+        config_.policy = createEvictionPolicy(EvictionPolicyType::Decay);
+    }
+}
 
 EvictionManager::~EvictionManager() {
     stopBackgroundCleanup();
@@ -34,38 +38,10 @@ int EvictionManager::evictExpired() {
     return static_cast<int>(expired.size());
 }
 
-int EvictionManager::evictLRU(int64_t targetSize) {
-    int count = 0;
-    while (index_.getTotalCachedSize() > targetSize) {
-        auto lruKeys = index_.getLRUKeys(10);
-        if (lruKeys.empty()) break;
-
-        for (const auto& key : lruKeys) {
-            store_.deleteAll(key);
-            index_.remove(key);
-            count++;
-            if (index_.getTotalCachedSize() <= targetSize) break;
-        }
-    }
-    return count;
-}
-
 int EvictionManager::evictByPolicy(int64_t targetSize) {
     int count = 0;
     while (index_.getTotalCachedSize() > targetSize) {
-        std::vector<std::string> keys;
-        switch (config_.policy) {
-            case EvictionPolicy::LRU:
-                keys = index_.getLRUKeys(10);
-                break;
-            case EvictionPolicy::LFU:
-                keys = index_.getLFUKeys(10);
-                break;
-            case EvictionPolicy::Decay:
-                keys = index_.getDecayKeys(10, lambda(),
-                                           config_.sizeWeight, config_.ageWeight);
-                break;
-        }
+        auto keys = config_.policy->getEvictionCandidates(index_.entries(), 10);
         if (keys.empty()) break;
 
         for (const auto& key : keys) {
@@ -78,9 +54,14 @@ int EvictionManager::evictByPolicy(int64_t targetSize) {
     return count;
 }
 
-double EvictionManager::lambda() const {
-    if (config_.decayHalfLifeMs <= 0) return 0.0;
-    return std::log(2.0) / static_cast<double>(config_.decayHalfLifeMs);
+void EvictionManager::touch(const std::string& key) {
+    auto& entries = index_.entriesMut();
+    auto it = entries.find(key);
+    if (it != entries.end()) {
+        auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        config_.policy->onAccess(it->second, now);
+    }
 }
 
 bool EvictionManager::checkAndEvict(const std::string& key) {

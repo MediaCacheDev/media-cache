@@ -255,6 +255,58 @@ describe("DecayEvictionPolicy", () => {
   });
 });
 
+// ─── Custom Policy ───────────────────────────────────────────
+
+describe("Custom EvictionPolicy", () => {
+  it("can implement a FIFO policy", () => {
+    const fifo: import("../eviction-policy.js").EvictionPolicy = {
+      type: "fifo",
+      onAccess(entry, now) {
+        entry.accessCount++;
+        entry.lastAccessedAt = now;
+      },
+      getEvictionCandidates(entries) {
+        return entries.slice().sort((a, b) => a.createdAt - b.createdAt);
+      },
+    };
+
+    expect(fifo.type).toBe("fifo");
+
+    const entry = createEntry({ accessCount: 0, lastAccessedAt: 1000 });
+    fifo.onAccess(entry, 5000);
+    expect(entry.accessCount).toBe(1);
+    expect(entry.lastAccessedAt).toBe(5000);
+
+    const entries = [
+      createEntry({ key: "new", createdAt: 300 }),
+      createEntry({ key: "old", createdAt: 100 }),
+      createEntry({ key: "mid", createdAt: 200 }),
+    ];
+    const sorted = fifo.getEvictionCandidates(entries);
+    expect(sorted.map((e) => e.key)).toEqual(["old", "mid", "new"]);
+  });
+
+  it("custom policy object can be used in MediaCacheConfig shape", () => {
+    const randomPolicy: import("../eviction-policy.js").EvictionPolicy = {
+      type: "random",
+      onAccess(entry, now) {
+        entry.lastAccessedAt = now;
+      },
+      getEvictionCandidates(entries) {
+        return entries.slice();
+      },
+    };
+
+    expect(randomPolicy.type).toBe("random");
+    const entries = [
+      createEntry({ key: "a" }),
+      createEntry({ key: "b" }),
+    ];
+    const candidates = randomPolicy.getEvictionCandidates(entries);
+    expect(candidates.length).toBe(2);
+  });
+});
+
 // ─── All policies update score field ─────────────────────────
 
 describe("Cross-policy metadata consistency", () => {

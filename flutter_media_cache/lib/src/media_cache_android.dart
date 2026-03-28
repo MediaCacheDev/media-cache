@@ -29,6 +29,10 @@ class MediaCacheAndroid {
       'retryBackoff': config.retryBackoff.value,
       'retryBackoffDelayMs': config.retryBackoffDelayMs,
       'retryOnReconnect': config.retryOnReconnect ? 1 : 0,
+      'evictionPolicy': config.evictionPolicy.value,
+      'decayHalfLifeMs': config.decayHalfLifeMs,
+      'sizeWeight': config.sizeWeight,
+      'ageWeight': config.ageWeight,
     });
     _cachePtr = (result!['cachePtr'] as num).toInt();
     _connectivityPtr = (result['connectivityPtr'] as num).toInt();

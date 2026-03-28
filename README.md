@@ -730,61 +730,59 @@ On iOS, AVPlayer manages its own buffer window natively. The cache responds to A
 
 ## Eviction & Expiry
 
-MediaCache supports three configurable eviction policies. The policy controls which cached items are removed first when the cache exceeds `maxCacheSize`. All policies share the same two-phase eviction cycle:
+MediaCache supports pluggable eviction policies. The eviction policy is an **object** that you pass at configuration time — just like `storage`. Three built-in policies are provided, and you can implement the `EvictionPolicy` interface to create your own.
+
+All policies share the same two-phase eviction cycle:
 
 1. **Phase 1** -- Remove TTL-expired entries (always, regardless of policy).
 2. **Phase 2** -- If still over `maxCacheSize`, evict by policy sort order until under budget.
 
-### Eviction Policies
+### Built-in Eviction Policies
 
-| Policy | Eviction order | Best for |
-|--------|---------------|----------|
-| **`lru`** | Least recently accessed first | Simple, predictable, zero overhead |
-| **`lfu`** | Least frequently accessed first | Workloads with permanently popular items |
-| **`decay`** (default) | Lowest decay score first | General-purpose, adapts to changing usage patterns |
+| Policy | Class | Eviction order | Best for |
+|--------|-------|---------------|----------|
+| **LRU** | `LRUEvictionPolicy` | Least recently accessed first | Simple, predictable, zero overhead |
+| **LFU** | `LFUEvictionPolicy` | Least frequently accessed first | Workloads with permanently popular items |
+| **Decay** (default) | `DecayEvictionPolicy` | Lowest decay score first | General-purpose, adapts to changing usage patterns |
 
-**`decay`** balances how recently *and* how often an item was used. Items that haven't been accessed in a while gradually lose priority, even if they were popular before. `lru` and `lfu` are simpler alternatives when predictability is preferred over adaptiveness.
-
-### Configuration
-
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `evictionPolicy` | `'lru' \| 'lfu' \| 'decay'` | `'decay'` | Which eviction strategy to use |
-| `decayHalfLifeMs` | `number` (ms) | `604800000` (7 days) | Time for an unused item's score to halve (decay only) |
-| `sizeWeight` | `number` | `0.0` (neutral) | Signed weight adjusting priority by file size (decay only) |
-| `ageWeight` | `number` | `0.0` (neutral) | Signed weight adjusting priority by time-in-cache (decay only) |
+**Decay** balances how recently *and* how often an item was used. Items that haven't been accessed in a while gradually lose priority, even if they were popular before. **LRU** and **LFU** are simpler alternatives when predictability is preferred over adaptiveness.
 
 ### Examples
 
 **TypeScript (JS / Web)**
 
 ```ts
-import { createMediaCache } from "media-cache"
+import { createMediaCache, DecayEvictionPolicy, LRUEvictionPolicy, LFUEvictionPolicy } from "media-cache"
 
 // Decay policy (default) with custom tuning
 const cache = createMediaCache({
   storage,
   maxCacheSize: 500 * 1024 * 1024,
-  evictionPolicy: "decay",
-  decayPolicy: {
+  evictionPolicy: new DecayEvictionPolicy({
     decayHalfLifeMs: 86_400_000,   // 1 day — aggressive, unused items fade fast
     sizeWeight: -0.01,             // penalize large files (evict sooner)
     ageWeight: 0.0,                // neutral — age has no effect
-  },
+  }),
 })
 
-// Simple LRU — no decay config needed
+// Simple LRU
 const lruCache = createMediaCache({
   storage,
   maxCacheSize: 200 * 1024 * 1024,
-  evictionPolicy: "lru",
+  evictionPolicy: new LRUEvictionPolicy(),
 })
 
 // LFU — keep the most frequently accessed items
 const lfuCache = createMediaCache({
   storage,
   maxCacheSize: 200 * 1024 * 1024,
-  evictionPolicy: "lfu",
+  evictionPolicy: new LFUEvictionPolicy(),
+})
+
+// String shorthand still works for backward compatibility
+const legacyCache = createMediaCache({
+  storage,
+  evictionPolicy: "decay",
 })
 ```
 
@@ -794,15 +792,16 @@ const lfuCache = createMediaCache({
 // Decay with custom half-life and size penalty
 let cache = MediaCache(config: CacheConfig(
     maxSizeBytes: 500_000_000,
-    evictionPolicy: .decay,
-    decayHalfLifeMs: 86_400_000,    // 1 day
-    sizeWeight: -0.01,              // penalize large files
-    ageWeight: -0.005               // penalize old items
+    evictionPolicy: DecayEvictionPolicy(
+        decayHalfLifeMs: 86_400_000,   // 1 day
+        sizeWeight: -0.01,             // penalize large files
+        ageWeight: -0.005              // penalize old items
+    )
 ))
 
 // Simple LRU
 let lruCache = MediaCache(config: CacheConfig(
-    evictionPolicy: .lru
+    evictionPolicy: LRUEvictionPolicy()
 ))
 ```
 
@@ -812,17 +811,40 @@ let lruCache = MediaCache(config: CacheConfig(
 // Decay with custom tuning
 val cache = MediaCache(CacheConfig(
     basePath = context.cacheDir.resolve("mediacache").absolutePath,
-    evictionPolicy = EvictionPolicyType.DECAY,
-    decayHalfLifeMs = 86_400_000L,   // 1 day
-    sizeWeight = -0.01,              // penalize large files
-    ageWeight = 0.0                  // neutral
+    evictionPolicy = DecayEvictionPolicy(
+        decayHalfLifeMs = 86_400_000L,   // 1 day
+        sizeWeight = -0.01,              // penalize large files
+        ageWeight = 0.0                  // neutral
+    )
 ))
 
 // Simple LFU
 val lfuCache = MediaCache(CacheConfig(
     basePath = path,
-    evictionPolicy = EvictionPolicyType.LFU
+    evictionPolicy = LFUEvictionPolicy()
 ))
+```
+
+**C++ (libmediacache)**
+
+```cpp
+#include <mediacache/eviction_policy.h>
+#include <mediacache/media_cache.h>
+
+// Decay with custom config
+mediacache::DecayConfig decay;
+decay.halfLifeMs = 86400000;    // 1 day
+decay.sizeWeight = -0.01;
+decay.ageWeight = 0.0;
+
+mediacache::MediaCacheConfig config;
+config.evictionPolicy = std::make_shared<mediacache::DecayEvictionPolicy>(decay);
+
+// Simple LRU
+config.evictionPolicy = std::make_shared<mediacache::LRUEvictionPolicy>();
+
+// Factory convenience
+config.evictionPolicy = mediacache::createEvictionPolicy(mediacache::EvictionPolicyType::LFU);
 ```
 
 **C API**
@@ -831,12 +853,122 @@ val lfuCache = MediaCache(CacheConfig(
 mc_config_t config = {0};
 config.base_path = "/tmp/mediacache";
 config.max_size_bytes = 500 * 1024 * 1024;
-config.eviction_policy = MC_EVICTION_DECAY;    // 0=LRU, 1=LFU, 2=Decay
-config.decay_half_life_ms = 86400000;          // 1 day
+config.eviction_policy = 2;           // 0=LRU, 1=LFU, 2=Decay
+config.decay_half_life_ms = 86400000; // 1 day
 config.size_weight = -0.01;
 config.age_weight = 0.0;
 
 mc_cache_t cache = mc_create(&config);
+```
+
+### Custom Eviction Policies
+
+The eviction policy is pluggable. Implement the interface on any platform to define your own eviction strategy.
+
+**TypeScript**
+
+```ts
+import type { EvictionPolicy, CacheEntryMetadata } from "media-cache"
+
+class FIFOEvictionPolicy implements EvictionPolicy {
+  readonly type = "fifo"
+
+  onAccess(entry: CacheEntryMetadata, now: number): void {
+    entry.accessCount++
+    entry.lastAccessedAt = now
+  }
+
+  getEvictionCandidates(entries: CacheEntryMetadata[]): CacheEntryMetadata[] {
+    return entries.slice().sort((a, b) => a.createdAt - b.createdAt)
+  }
+}
+
+const cache = createMediaCache({
+  storage,
+  evictionPolicy: new FIFOEvictionPolicy(),
+})
+```
+
+**C++**
+
+```cpp
+#include <mediacache/eviction_policy.h>
+
+class FIFOEvictionPolicy : public mediacache::IEvictionPolicy {
+public:
+    std::string type() const override { return "fifo"; }
+
+    void onAccess(mediacache::CacheEntry& entry, int64_t now) override {
+        entry.accessCount++;
+        entry.lastAccessedAt = now;
+    }
+
+    std::vector<std::string> getEvictionCandidates(
+        const std::unordered_map<std::string, mediacache::CacheEntry>& entries,
+        int count) override
+    {
+        std::vector<const mediacache::CacheEntry*> sorted;
+        for (auto& [k, e] : entries) sorted.push_back(&e);
+        std::sort(sorted.begin(), sorted.end(),
+                  [](auto* a, auto* b) { return a->createdAt < b->createdAt; });
+        std::vector<std::string> result;
+        for (int i = 0; i < std::min(count, (int)sorted.size()); ++i)
+            result.push_back(sorted[i]->key);
+        return result;
+    }
+};
+
+mediacache::MediaCacheConfig config;
+config.evictionPolicy = std::make_shared<FIFOEvictionPolicy>();
+```
+
+**Kotlin**
+
+```kotlin
+import com.mediacache.EvictionPolicy
+import com.mediacache.EvictionEntry
+
+class FIFOEvictionPolicy : EvictionPolicy {
+    override val type = "fifo"
+
+    override fun onAccess(entry: EvictionEntry, nowMs: Long) {
+        // EvictionEntry is a data class — return a mutated copy
+    }
+
+    override fun getEvictionCandidates(entries: List<EvictionEntry>, count: Int): List<String> {
+        return entries.sortedBy { it.createdAt }.take(count).map { it.key }
+    }
+}
+
+val cache = MediaCache(CacheConfig(
+    basePath = path,
+    evictionPolicy = FIFOEvictionPolicy()
+))
+```
+
+**Swift**
+
+```swift
+import MediaCacheKit
+
+final class FIFOEvictionPolicy: EvictionPolicyProtocol {
+    let type = "fifo"
+
+    func onAccess(entry: inout EvictionEntry, now: Int64) {
+        entry.accessCount += 1
+        entry.lastAccessedAt = now
+    }
+
+    func getEvictionCandidates(entries: [EvictionEntry], count: Int) -> [String] {
+        entries.sorted { $0.createdAt < $1.createdAt }
+               .prefix(count)
+               .map(\.key)
+    }
+}
+
+let cache = MediaCache(config: CacheConfig(
+    evictionPolicy: FIFOEvictionPolicy()
+))
 ```
 
 ### Tuning the Decay Policy
@@ -871,14 +1003,15 @@ The decay policy has three knobs. All are neutral by default -- only adjust what
 
 | Goal | Setting |
 |------|---------|
-| Keep frequently used items longer | Use `decay` (default) or `lfu` |
-| Simple, predictable eviction | Use `lru` |
+| Keep frequently used items longer | Use `DecayEvictionPolicy` (default) or `LFUEvictionPolicy` |
+| Simple, predictable eviction | Use `LRUEvictionPolicy` |
 | Faster decay for ephemeral content | Lower `decayHalfLifeMs` (e.g. 1 day) |
 | Slower decay for long-lived content | Raise `decayHalfLifeMs` (e.g. 30 days) |
 | Evict large files sooner | Set `sizeWeight` to a small negative (e.g. `-0.01`) |
 | Protect large files from eviction | Set `sizeWeight` to a small positive (e.g. `+0.01`) |
 | Force cache freshness over time | Set `ageWeight` to a small negative (e.g. `-0.01`) |
 | Reward long-term cached items | Set `ageWeight` to a small positive (e.g. `+0.01`) |
+| Domain-specific ordering | Implement `EvictionPolicy` / `IEvictionPolicy` with your own logic |
 
 ---
 

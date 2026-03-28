@@ -102,15 +102,20 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
         cfg.connectivity = std::shared_ptr<ConnectivityObserver>(obs, [](ConnectivityObserver*){});
     }
 
-    switch (c->eviction_policy) {
-        case 0:  cfg.evictionPolicy = EvictionPolicy::LRU; break;
-        case 1:  cfg.evictionPolicy = EvictionPolicy::LFU; break;
-        case 2:  cfg.evictionPolicy = EvictionPolicy::Decay; break;
-        default: cfg.evictionPolicy = EvictionPolicy::Decay; break;
+    {
+        EvictionPolicyType ptype;
+        switch (c->eviction_policy) {
+            case 0:  ptype = EvictionPolicyType::LRU; break;
+            case 1:  ptype = EvictionPolicyType::LFU; break;
+            case 2:  ptype = EvictionPolicyType::Decay; break;
+            default: ptype = EvictionPolicyType::Decay; break;
+        }
+        DecayConfig dc;
+        if (c->decay_half_life_ms > 0) dc.decayHalfLifeMs = c->decay_half_life_ms;
+        dc.sizeWeight = c->size_weight;
+        dc.ageWeight = c->age_weight;
+        cfg.evictionPolicy = createEvictionPolicy(ptype, dc);
     }
-    if (c->decay_half_life_ms > 0) cfg.decayHalfLifeMs = c->decay_half_life_ms;
-    cfg.sizeWeight = c->size_weight;
-    cfg.ageWeight = c->age_weight;
 
     return cfg;
 }

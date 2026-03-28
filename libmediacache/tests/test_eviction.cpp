@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <mediacache/eviction_manager.h>
+#include <mediacache/eviction_policy.h>
 #include <mediacache/cache_index.h>
 #include <mediacache/range_store.h>
 #include <filesystem>
@@ -222,7 +223,7 @@ TEST_F(EvictionManagerTest, LFUEvictsLeastAccessedFirst) {
 
     EvictionConfig cfg;
     cfg.maxCacheSize = 4000;
-    cfg.policy = EvictionPolicy::LFU;
+    cfg.policy = createEvictionPolicy(EvictionPolicyType::LFU);
     EvictionManager mgr(*index_, *store_, cfg);
 
     int evicted = mgr.evict();
@@ -235,15 +236,13 @@ TEST_F(EvictionManagerTest, LFUEvictsLeastAccessedFirst) {
 
 TEST_F(EvictionManagerTest, DecayEvictsLowestScoreFirst) {
     int64_t now = nowMs();
-    // "low" has a low score, "high" has a high score — both recently accessed
     addEntry("low",  5000, now, 0, /*accessCount=*/1, /*score=*/0.5);
     addEntry("high", 3000, now, 0, /*accessCount=*/10, /*score=*/50.0);
     addEntry("mid",  2000, now, 0, /*accessCount=*/5, /*score=*/5.0);
 
     EvictionConfig cfg;
     cfg.maxCacheSize = 4000;
-    cfg.policy = EvictionPolicy::Decay;
-    cfg.decayHalfLifeMs = 604800000;
+    cfg.policy = createEvictionPolicy(EvictionPolicyType::Decay);
     EvictionManager mgr(*index_, *store_, cfg);
 
     int evicted = mgr.evict();
@@ -254,14 +253,12 @@ TEST_F(EvictionManagerTest, DecayEvictsLowestScoreFirst) {
 
 TEST_F(EvictionManagerTest, DecayPenalizesOldLastAccess) {
     int64_t now = nowMs();
-    // Both entries have the same score, but "stale" was accessed long ago
     addEntry("stale",  5000, now - 604800000, 0, /*accessCount=*/10, /*score=*/5.0);
     addEntry("fresh",  3000, now,             0, /*accessCount=*/10, /*score=*/5.0);
 
     EvictionConfig cfg;
     cfg.maxCacheSize = 4000;
-    cfg.policy = EvictionPolicy::Decay;
-    cfg.decayHalfLifeMs = 604800000;
+    cfg.policy = createEvictionPolicy(EvictionPolicyType::Decay);
     EvictionManager mgr(*index_, *store_, cfg);
 
     int evicted = mgr.evict();
@@ -306,13 +303,83 @@ TEST_F(EvictionManagerTest, LRUPolicyStillWorks) {
 
     EvictionConfig cfg;
     cfg.maxCacheSize = 4000;
-    cfg.policy = EvictionPolicy::LRU;
+    cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
     EvictionManager mgr(*index_, *store_, cfg);
 
     int evicted = mgr.evict();
     EXPECT_GE(evicted, 1);
     EXPECT_FALSE(index_->has("oldest"));
     EXPECT_LE(index_->getTotalCachedSize(), 4000);
+}
+
+// ─── Custom Policy Tests ─────────────────────────────────────
+
+namespace {
+class FIFOEvictionPolicy : public IEvictionPolicy {
+public:
+    std::string type() const override { return "fifo"; }
+
+    void onAccess(CacheEntry& entry, int64_t now) override {
+        entry.accessCount++;
+        entry.lastAccessedAt = now;
+    }
+
+    std::vector<std::string> getEvictionCandidates(
+        const std::unordered_map<std::string, CacheEntry>& entries,
+        int count) override
+    {
+        std::vector<const CacheEntry*> sorted;
+        sorted.reserve(entries.size());
+        for (auto& [k, e] : entries) sorted.push_back(&e);
+
+        std::sort(sorted.begin(), sorted.end(),
+                  [](const CacheEntry* a, const CacheEntry* b) {
+                      return a->createdAt < b->createdAt;
+                  });
+
+        std::vector<std::string> result;
+        int n = std::min(count, static_cast<int>(sorted.size()));
+        for (int i = 0; i < n; ++i) result.push_back(sorted[i]->key);
+        return result;
+    }
+};
+} // namespace
+
+TEST_F(EvictionManagerTest, CustomFIFOPolicyEvictsOldestCreated) {
+    addEntry("first",  5000, 300, 0, 0, 0.0, /*createdAt=*/100);
+    addEntry("second", 3000, 100, 0, 0, 0.0, /*createdAt=*/200);
+    addEntry("third",  2000, 200, 0, 0, 0.0, /*createdAt=*/300);
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 4000;
+    cfg.policy = std::make_shared<FIFOEvictionPolicy>();
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    int evicted = mgr.evict();
+    EXPECT_GE(evicted, 1);
+    EXPECT_FALSE(index_->has("first"));
+    EXPECT_LE(index_->getTotalCachedSize(), 4000);
+}
+
+TEST_F(EvictionManagerTest, CustomPolicyTypeStringIsUsed) {
+    auto policy = std::make_shared<FIFOEvictionPolicy>();
+    EXPECT_EQ(policy->type(), "fifo");
+}
+
+TEST_F(EvictionManagerTest, CustomPolicyOnAccessUpdatesEntry) {
+    addEntry("item", 1000, 1000, 0, 0, 0.0);
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 100 * 1024 * 1024;
+    auto policy = std::make_shared<FIFOEvictionPolicy>();
+    cfg.policy = policy;
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    mgr.touch("item");
+    auto entry = index_->get("item");
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->accessCount, 1);
+    EXPECT_GE(entry->lastAccessedAt, 1000);
 }
 
 TEST_F(EvictionManagerTest, ExpiredAlwaysRemovedRegardlessOfPolicy) {
@@ -323,7 +390,7 @@ TEST_F(EvictionManagerTest, ExpiredAlwaysRemovedRegardlessOfPolicy) {
 
     EvictionConfig cfg;
     cfg.maxCacheSize = 100 * 1024 * 1024;
-    cfg.policy = EvictionPolicy::LFU;
+    cfg.policy = createEvictionPolicy(EvictionPolicyType::LFU);
     EvictionManager mgr(*index_, *store_, cfg);
 
     int evicted = mgr.evict();

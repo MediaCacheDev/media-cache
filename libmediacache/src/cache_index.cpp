@@ -211,6 +211,14 @@ std::vector<std::string> CacheIndex::getDecayKeys(int count, double lambda,
     return result;
 }
 
+const std::unordered_map<std::string, CacheEntry>& CacheIndex::entries() const {
+    return entries_;
+}
+
+std::unordered_map<std::string, CacheEntry>& CacheIndex::entriesMut() {
+    return entries_;
+}
+
 int64_t CacheIndex::getTotalCachedSize() const {
     std::lock_guard<std::mutex> lock(mutex_);
     int64_t total = 0;

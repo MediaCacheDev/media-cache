@@ -26,6 +26,7 @@ set(MC_SOURCES
     src/event_emitter.cpp
     src/blocking_reader.cpp
     src/download_manager.cpp
+    src/eviction_policy.cpp
     src/eviction_manager.cpp
     src/invalidation.cpp
     src/strategy_engine.cpp

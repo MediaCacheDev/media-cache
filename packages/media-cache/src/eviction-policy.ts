@@ -3,9 +3,21 @@ import type { CacheEntryMetadata, EvictionPolicyType, DecayPolicyConfig } from "
 /**
  * Eviction policy interface — determines eviction ordering and
  * maintains per-entry metrics on access.
+ *
+ * Implement this interface to create a custom eviction policy:
+ *
+ * ```ts
+ * class FIFOEvictionPolicy implements EvictionPolicy {
+ *   readonly type = "fifo";
+ *   onAccess(entry: CacheEntryMetadata, now: number): void { entry.lastAccessedAt = now; }
+ *   getEvictionCandidates(entries: CacheEntryMetadata[]): CacheEntryMetadata[] {
+ *     return entries.slice().sort((a, b) => a.createdAt - b.createdAt);
+ *   }
+ * }
+ * ```
  */
 export interface EvictionPolicy {
-  readonly type: EvictionPolicyType;
+  readonly type: string;
 
   /**
    * Called on every cache hit. Updates metadata fields

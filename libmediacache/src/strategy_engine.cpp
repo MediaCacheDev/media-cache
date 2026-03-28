@@ -64,7 +64,7 @@ GetResult StrategyEngine::executeCacheFirst(const std::string& key, const std::s
                                             const GetOptions& opts) {
     auto entry = index_.get(key);
     if (entry.has_value() && !isExpired(*entry) && store_.getCachedBytes(key) > 0) {
-        index_.touch(key);
+        eviction_.touch(key);
         GetResult result;
         result.key = key;
         result.fromCache = true;
@@ -103,7 +103,7 @@ GetResult StrategyEngine::executeNetworkFirst(const std::string& key, const std:
 
     auto entry = index_.get(key);
     if (entry.has_value() && store_.getCachedBytes(key) > 0) {
-        index_.touch(key);
+        eviction_.touch(key);
         GetResult cached;
         cached.key = key;
         cached.fromCache = true;
@@ -131,7 +131,7 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
                                      const GetOptions& opts) {
     auto entry = index_.get(key);
     if (entry.has_value() && store_.getCachedBytes(key) > 0) {
-        index_.touch(key);
+        eviction_.touch(key);
         GetResult result;
         result.key = key;
         result.fromCache = true;
@@ -187,7 +187,7 @@ GetResult StrategyEngine::executeCacheOnly(const std::string& key, const std::st
                                            const GetOptions& /*opts*/) {
     auto entry = index_.get(key);
     if (entry.has_value() && !isExpired(*entry) && store_.getCachedBytes(key) > 0) {
-        index_.touch(key);
+        eviction_.touch(key);
         GetResult result;
         result.key = key;
         result.fromCache = true;

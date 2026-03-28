@@ -154,9 +154,23 @@ export interface MediaCacheConfig {
   cacheKeyStrategy?: CacheKeyStrategy;
   /** Cache synchronisation options. */
   sync?: SyncConfig;
-  /** Eviction policy: 'lru', 'lfu', or 'decay'. Default: 'decay'. */
-  evictionPolicy?: EvictionPolicyType;
-  /** Decay policy tuning (only used when evictionPolicy is 'decay'). */
+  /**
+   * Eviction policy — controls which items are removed first when the cache
+   * exceeds `maxCacheSize`.  Pass a policy **object** for full control
+   * (including custom implementations), or a shorthand string for built-ins.
+   *
+   * ```ts
+   * evictionPolicy: new DecayEvictionPolicy({ decayHalfLifeMs: 86_400_000 })
+   * evictionPolicy: "lru"  // shorthand — equivalent to new LRUEvictionPolicy()
+   * ```
+   *
+   * Default: `new DecayEvictionPolicy()`.
+   */
+  evictionPolicy?: import("./eviction-policy.js").EvictionPolicy | EvictionPolicyType;
+  /**
+   * @deprecated Pass decay params directly to `new DecayEvictionPolicy({ ... })` instead.
+   * Only used when `evictionPolicy` is the string `"decay"`.
+   */
   decayPolicy?: DecayPolicyConfig;
   /**
    * Enable an in-memory LRU cache for whole-blob segments.
@@ -337,7 +351,8 @@ export interface CacheMissEvent extends CacheEvent {
 /** Cache eviction event. */
 export interface CacheEvictedEvent extends CacheEvent {
   type: "cacheEvicted";
-  reason: "lru" | "lfu" | "decay" | "ttl" | "size" | "manual";
+  /** Built-in reasons: "lru", "lfu", "decay", "ttl", "size", "manual". Custom policies use their `type` string. */
+  reason: string;
   freedBytes: number;
 }
 

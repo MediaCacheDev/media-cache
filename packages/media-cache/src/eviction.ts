@@ -1,4 +1,4 @@
-import type { StorageAdapter, EvictionPolicyType } from "./types.js";
+import type { StorageAdapter } from "./types.js";
 import type { MetadataStore } from "./metadata-store.js";
 import type { CacheEventEmitter } from "./event-emitter.js";
 import type { PluginRunner } from "./plugin-runner.js";
@@ -12,7 +12,7 @@ const log = createNamespacedLogger("eviction");
  */
 export class EvictionManager {
   private cleanupTimer: ReturnType<typeof setInterval> | null = null;
-  private policyType: EvictionPolicyType;
+  private policyType: string;
 
   constructor(
     private storage: StorageAdapter,
@@ -21,7 +21,7 @@ export class EvictionManager {
     private plugins: PluginRunner,
     private maxCacheSize: number | null,
     private cleanupInterval: number | null,
-    policyType: EvictionPolicyType = "decay"
+    policyType: string = "decay"
   ) {
     this.policyType = policyType;
   }
@@ -94,7 +94,7 @@ export class EvictionManager {
    */
   async evict(
     key: string,
-    reason: "lru" | "lfu" | "decay" | "ttl" | "size" | "manual"
+    reason: string
   ): Promise<void> {
     const entry = this.metadata.get(key);
     const freedBytes = entry?.size ?? 0;

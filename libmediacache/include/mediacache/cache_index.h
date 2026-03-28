@@ -47,6 +47,9 @@ public:
     int64_t getTotalCachedSize() const;
     int getEntryCount() const;
 
+    const std::unordered_map<std::string, CacheEntry>& entries() const;
+    std::unordered_map<std::string, CacheEntry>& entriesMut();
+
     void persist();  // write to disk as JSON
     void load();     // read from disk JSON
 
