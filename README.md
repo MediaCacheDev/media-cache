@@ -1,20 +1,28 @@
 # MediaCache
 
-**Cross-platform streaming media cache — images, video, audio, any file.**
+**Universal media cache for every platform and framework.**
 
-One cache engine, every platform. A shared C++ core (`libmediacache`) with native bindings for iOS, Android, Web, React Native, Flutter, and Ionic/Capacitor. Byte-range aware. Stream-while-caching. Offline-ready.
+Cache images, video, audio, and any file — with stream-while-caching, byte-range support, and offline-ready storage. Two parallel engines power every platform: a **JavaScript core** for web frameworks (React, Vue, Angular, Svelte, Solid, Preact) and a **C++17 core** for native apps (iOS, Android, desktop). Hybrid frameworks (React Native, Flutter, Ionic/Capacitor) use both — JS on web, C++ on native — through a single unified API.
 
 ---
 
 - [Architecture](#architecture)
 - [Platforms & Bindings](#platforms--bindings)
-- [Quick Start — iOS](#quick-start--ios)
-- [Quick Start — Android](#quick-start--android)
-- [Quick Start — Web (TypeScript)](#quick-start--web-typescript)
-- [Quick Start — Flutter](#quick-start--flutter)
+- [Quick Start — Web](#quick-start--web)
+  - [React](#react)
+  - [Vue](#vue)
+  - [Angular](#angular)
+  - [Svelte](#svelte)
+  - [Solid](#solid)
+  - [Preact](#preact)
+  - [Vanilla JS / TypeScript](#vanilla-js--typescript)
 - [Quick Start — React Native](#quick-start--react-native)
+- [Quick Start — Flutter](#quick-start--flutter)
 - [Quick Start — Ionic / Capacitor](#quick-start--ionic--capacitor)
-- [C++ Core (libmediacache)](#c-core-libmediacache)
+- [Quick Start — iOS (Native)](#quick-start--ios-native)
+- [Quick Start — Android (Native)](#quick-start--android-native)
+- [Quick Start — C++ (Desktop)](#quick-start--c-desktop)
+- [C++ Core Internals](#c-core-libmediacache)
 - [Cache Strategies](#cache-strategies)
 - [Video Streaming](#video-streaming)
   - [TeeBuffer — Zero-Copy Streaming](#teebuffer--zero-copy-streaming)
@@ -38,149 +46,287 @@ One cache engine, every platform. A shared C++ core (`libmediacache`) with nativ
 
 ## Architecture
 
+MediaCache is built on **two parallel core engines** — a JavaScript engine for web and a C++17 engine for native platforms. Both provide the same capabilities (caching, eviction, streaming, events, metrics) through platform-idiomatic APIs. Hybrid frameworks use the appropriate engine per platform automatically.
+
 ```
-┌───────────────────────────────────────────────────────────────────────────────┐
-│                              Your Application                                 │
-├─────────┬───────────┬──────────────────────┬─────────┬────────────┬───────────┤
-│ SwiftUI │  Jetpack  │    React Native      │ Flutter │ Vanilla JS │  Ionic /  │
-│ / UIKit │  Compose  │   (NativeModule)     │ (Dart)  │  / React / │ Capacitor │
-│         │           │                      │         │Vue / Svelte│           │
-├─────────┴───────────┴──────────────────────┴─────────┴────────────┴───────────┤
-│                    Platform Bindings (native per-platform)                     │
-│                                                                               │
-│  ┌───────────┐ ┌────────────┐ ┌─────────────┐ ┌─────────┐ ┌───────────────┐  │
-│  │MediaCache-│ │mediacache- │ │media-cache-  │ │flutter_ │ │ media-cache   │  │
-│  │Kit (Swift)│ │android     │ │react-native  │ │media_   │ │ (npm)         │  │
-│  │ AVPlayer  │ │ ExoPlayer  │ │NativeModule  │ │cache    │ │ TypeScript    │  │
-│  │integration│ │ DataSource │ │ CachedVideo  │ │via SDKs │ │ MSE / HLS    │  │
-│  └─────┬─────┘ └─────┬──────┘ └──────┬──────┘ └────┬────┘ └───────┬───────┘  │
-│        │             │               │             │        ┌──────┴──────┐   │
-│        │             │               │             │        │ capacitor-  │   │
-│        │             │               │             │        │ media-cache │   │
-│        │             │               │             │        └──────┬──────┘   │
-│        │             │               │             │               │          │
-├────────┴─────────────┴───────────────┴─────────────┴───────────────┴──────────┤
-│                          libmediacache (C++17)                                 │
-│                                                                               │
-│  ┌───────────┐ ┌──────────────┐ ┌──────────┐ ┌──────────────┐                │
-│  │ RangeStore│ │DownloadMgr   │ │ Strategy │ │  Eviction    │                │
-│  │ (mmap I/O)│ │(priority q)  │ │  Engine  │ │(LRU/LFU/Decay)│              │
-│  └───────────┘ └──────────────┘ └──────────┘ └──────────────┘                │
-│  ┌───────────┐ ┌──────────────┐ ┌──────────┐ ┌──────────────┐                │
-│  │ Blocking  │ │ CacheIndex   │ │  Event   │ │  Metrics     │                │
-│  │ Reader    │ │ (persistent) │ │  Emitter │ │  Collector   │                │
-│  └───────────┘ └──────────────┘ └──────────┘ └──────────────┘                │
-│  ┌───────────┐ ┌──────────────┐ ┌──────────┐ ┌──────────────┐                │
-│  │ TeeBuffer │ │ Streaming    │ │  MP4     │ │  Adaptive    │                │
-│  │ (in-mem)  │ │ Session      │ │  Parser  │ │  Prefetch    │                │
-│  └───────────┘ └──────────────┘ └──────────┘ └──────────────┘                │
-├───────────────────────────────────────────────────────────────────────────────┤
-│                          PlatformHttp Interface                               │
-├──────────┬──────────────┬──────────────┬──────────────────────────────────────┤
-│NSURLSess.│   OkHttp     │  fetch/XHR   │            Custom                    │
-│  (iOS)   │  (Android)   │   (Web)      │                                      │
-└──────────┴──────────────┴──────────────┴──────────────────────────────────────┘
+  ┌──────────────────────────────────────────────────────────────────────────────────┐
+  │                              Consumer Applications                               │
+  ├──────────────────────────┬───────────────────────────┬───────────────────────────┤
+  │            Web           │          Hybrid           │          Native           │
+  │                          │                           │                           │
+  │  React      Angular      │  React Native             │  iOS (Swift)              │
+  │  Vue        Svelte       │  Flutter                  │  Android (Kotlin)         │
+  │  Solid      Preact       │  Ionic / Capacitor        │  Desktop C++              │
+  └──────────────┬───────────┴─────────────┬─────────────┴───────────┬───────────────┘
+                 │                         │                         │
+                 │                   ┌─────┴─────┐                   │
+                 │              ┌────┘           └────┐              │
+                 │            (web)               (native)           │
+                 ▼              ▼                     ▼              ▼
+  ┌──────────────────────────────────┐           ┌──────────────────────────────────┐
+  │   media-cache (npm) — JS Core    │           │  libmediacache — C++17 Core      │
+  │                                  │           │                                  │
+  │  Core Engine                     │    ≈      │  RangeStore (mmap I/O)           │
+  │  createMediaCache()              │  equiv.   │  DownloadManager (priority queue)│
+  │  StrategyEngine                  │  features │  StrategyEngine                  │
+  │  EvictionManager (LRU/LFU/Decay) │           │  EvictionManager (LRU/LFU/Decay) │
+  │  CacheStore (observable)         │           │  CacheIndex (persistent)         │
+  │  EventEmitter                    │           │  EventEmitter                    │
+  │  MetricsCollector                │           │  MetricsCollector                │
+  │  Retry (per-status, backoff)     │           │  Retry Engine (backoff)          │
+  │  Request Dedup                   │           │  BlockingReader (condvar)        │
+  │                                  │           │  TeeBuffer (zero-copy)           │
+  │  Storage Adapters                │           │  StreamingSession                │
+  │  IndexedDB, Cache API, BlobUtil  │           │  MP4 Parser                      │
+  │  RNFS, Expo FS, Node.js FS       │           │  Adaptive Prefetch               │
+  │                                  │           │  ConnectivityObserver            │
+  │  Framework Bindings              │           │                                  │
+  │  React Hooks, Vue Composables    │           │  Native SDKs                     │
+  │  Angular Service, Svelte Stores  │           │  MediaCacheKit (Swift/AVPlayer)  │
+  │  Solid Primitives, Preact Hooks  │           │  mediacache-android (Kotlin/Exo) │
+  │                                  │           │                                  │
+  │  Video / Streaming               │           │  Cross-Platform Wrappers         │
+  │  MSE Sessions, HLS Parser        │           │  media-cache-react-native        │
+  │  DASH Parser, Service Worker     │           │  flutter_media_cache             │
+  │                                  │           │  capacitor-media-cache           │
+  │  HTTP Adapters                   │           │                                  │
+  │  fetch, Axios, ky, got, custom   │           │  PlatformHttp Interface          │
+  │                                  │           │  NSURLSession, OkHttp, custom    │
+  └──────────────────────────────────┘           └──────────────────────────────────┘
+
+  ┌───────────────────────────────────────────────────────────────────────────────┐
+  │                             Shared Concepts                                   │
+  │                                                                               │
+  │  Cache Strategies          Eviction              Video Prefetch               │
+  │  Cache First, Network      LRU, LFU, Decay,      Progressive (~30s window)    │
+  │  First, SWR, Cache Only,   TTL Expiry, Custom,    Full (entire file)          │
+  │  Network Only              Pluggable Interface                                │
+  │                                                                               │
+  │  Events (16 types)         Metrics               Retry & Reconnect            │
+  │  downloadProgress,         Hit Rate, Bandwidth    Fixed / Exponential /       │
+  │  cacheHit, cacheEvicted,   Saved, Avg Latency,    Linear backoff,             │
+  │  error, ...                Error Counts            Connectivity-aware         │
+  └───────────────────────────────────────────────────────────────────────────────┘
 ```
 
-The C++ core is platform-independent. Each platform provides a `PlatformHttp` implementation for network I/O. The core handles caching, byte-range management, eviction, download scheduling, and blocking reads — identically on every platform.
+**Web frameworks** (React, Vue, Angular, etc.) use the JS core directly — no native code, no build step, works in any browser. **Native apps** (iOS, Android, desktop) use the C++ core via platform-specific SDKs with deep player integration (AVPlayer, ExoPlayer). **Hybrid frameworks** (React Native, Flutter, Ionic/Capacitor) use the JS core on web and the C++ core on native — the right engine is selected automatically per platform.
 
 ---
 
 ## Platforms & Bindings
 
-| Platform | Binding | Player Integration | HTTP Backend | Status |
-|----------|---------|-------------------|--------------|--------|
-| **iOS / macOS** | `MediaCacheKit` (Swift Package) | `AVPlayer` via `AVAssetResourceLoaderDelegate` | `NSURLSession` | Production |
-| **Android** | `mediacache-android` (Kotlin) | ExoPlayer via `CacheDataSource` | OkHttp | Production |
-| **Web** | `media-cache` (npm) | MSE, hls.js, dash.js, Shaka Player, Video.js | `fetch` | Production |
-| **React Native** | `media-cache/react-native` + optional `media-cache-react-native` | `<CachedVideo>` (AVPlayer / ExoPlayer), MSE on web | NSURLSession / OkHttp / fetch | Production |
-| **Flutter** | `flutter_media_cache` (via native SDKs) + `flutter_cached_video_player` | ExoPlayer / AVPlayer via forked video_player plugins | OkHttp (Android) / NSURLSession (iOS) | Production |
-| **Ionic / Capacitor** | `capacitor-media-cache` | Web: MSE; Android: ExoPlayer overlay; iOS: AVPlayer overlay | Per-platform | Production |
-| **Desktop (C++)** | Direct `libmediacache` | Custom | Custom `PlatformHttp` | Example |
+### Web Frameworks (JS Core)
+
+| Framework | Import | Key Exports |
+|-----------|--------|-------------|
+| **React** | `media-cache/react` | `<CacheProvider>`, `useCachedMedia()`, `useCachedVideo()`, `<CachedImage>`, `<CachedVideo>` |
+| **Vue** | `media-cache/vue` | `createCachePlugin()`, `useCachedMedia()`, `useCachedVideo()`, Vuex/Pinia adapters |
+| **Angular** | `media-cache/angular` | `MediaCacheService`, `provideMediaCache()`, `MEDIA_CACHE_TOKEN` |
+| **Svelte** | `media-cache/svelte` | `createCachedMediaStore()`, `createCachedVideoStore()`, `cachedSrc` action |
+| **Solid** | `media-cache/solid` | `createCachedMedia()`, `createCachedVideo()`, `<CachedImage>`, `<CachedVideo>` |
+| **Preact** | `media-cache/preact` | Preact-compatible hooks (same API as React) |
+| **Vanilla JS** | `media-cache` | `createMediaCache()`, `createVideoSession()` |
+
+### Hybrid Frameworks (JS Core on web, C++ Core on native)
+
+| Framework | Package | Web Engine | Native Engine |
+|-----------|---------|------------|---------------|
+| **React Native** | `media-cache/react-native` + `media-cache-react-native` | JS (MSE) | C++ via NativeModules (AVPlayer / ExoPlayer) |
+| **Flutter** | `flutter_media_cache` + `flutter_cached_video_player` | JS via `dart:js_interop` | C++ via platform channels (AVPlayer / ExoPlayer) |
+| **Ionic / Capacitor** | `capacitor-media-cache` | JS (MSE) | C++ via Capacitor bridge (AVPlayer / ExoPlayer) |
+
+### Native Platforms (C++ Core)
+
+| Platform | SDK | Player Integration | HTTP Backend |
+|----------|-----|-------------------|--------------|
+| **iOS / macOS** | `MediaCacheKit` (Swift Package) | AVPlayer via `AVAssetResourceLoaderDelegate` | NSURLSession |
+| **Android** | `mediacache-android` (Kotlin) | ExoPlayer via `CacheDataSource` | OkHttp |
+| **Desktop** | `libmediacache` (C++17) | Custom | Custom `PlatformHttp` |
 
 ---
 
-## Quick Start — iOS
+## Quick Start — Web
 
-Add `MediaCacheKit` as a local Swift Package dependency pointing to the `MediaCacheKit/` directory.
-
-```swift
-import MediaCacheKit
-
-// Create a cache (defaults to ~/Library/Caches/MediaCache, 500MB)
-let cache = MediaCache(config: CacheConfig(maxSizeBytes: 100_000_000))
-
-// Fetch through the cache
-let result = try cache.get("https://cdn.example.com/image.jpg")
-print(result.uri)       // local file path
-print(result.fromCache) // true on subsequent calls
-
-// Stream video through AVPlayer
-let item = cache.playerItem(for: videoURL, prefetchStrategy: .full)
-let player = AVPlayer(playerItem: item)
-player.play()
-```
-
-### AVPlayer Integration
-
-```swift
-// Progressive — download only what the player needs (saves bandwidth)
-let item = cache.playerItem(for: url, prefetchStrategy: .progressive)
-
-// Full — download the entire file for offline caching
-let item = cache.playerItem(for: url, prefetchStrategy: .full)
-```
-
-The `CacheResourceLoaderDelegate` intercepts AVPlayer's byte-range requests via a custom `mediacache://` URL scheme, resolves the content length with a HEAD request, and serves data in 256KB chunks via the C++ blocking reader. Fresh data near the playback position is served directly from the in-memory TeeBuffer; previously cached data is served via mmap from the range store. In full mode, the entire file downloads in the background from byte 0 while AVPlayer reads from the cache.
-
----
-
-## Quick Start — Android
-
-Add the `mediacache-android` module as a dependency.
-
-```kotlin
-import com.mediacache.*
-
-// Create a cache
-val cache = MediaCache(
-    CacheConfig(basePath = context.cacheDir.resolve("mediacache").absolutePath)
-)
-
-// Fetch through the cache
-val result = cache.get("https://cdn.example.com/image.jpg")
-println(result.uri)       // local file path
-println(result.fromCache) // true on subsequent calls
-
-// Stream video through ExoPlayer
-val factory = cache.dataSourceFactory(VideoPrefetchStrategy.FULL)
-val player = ExoPlayer.Builder(context)
-    .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
-    .build()
-player.setMediaItem(MediaItem.fromUri(videoUrl))
-player.prepare()
-player.play()
-```
-
-### ExoPlayer Integration
-
-```kotlin
-// Full — download the entire file from byte 0 (default)
-val factory = cache.dataSourceFactory(VideoPrefetchStrategy.FULL)
-
-// Progressive — download only what ExoPlayer reads
-val factory = cache.dataSourceFactory(VideoPrefetchStrategy.PROGRESSIVE)
-```
-
-The `CacheDataSource` implements ExoPlayer's `DataSource` interface. In `open()`, it calls `requestRange` to trigger downloads through the C++ core. In `read()`, it uses the blocking reader which serves bytes from the in-memory TeeBuffer for freshly downloaded data (no disk round-trip) or falls back to the mmap-backed range store for previously cached data. In progressive mode, a `ProgressiveBufferController` monitors the player state and pauses/resumes downloads based on a duration-based sliding window (~30 seconds ahead of the playback position).
-
----
-
-## Quick Start — Web (TypeScript)
+All web frameworks share the same `media-cache` npm package. Framework-specific bindings are available via sub-path imports (`media-cache/react`, `media-cache/vue`, etc.).
 
 ```bash
 npm install media-cache
 ```
+
+### React
+
+```tsx
+import { createMediaCache } from "media-cache"
+import { IndexedDBStorageAdapter } from "media-cache/web"
+import { CacheProvider, useCachedMedia, CachedImage, CachedVideo } from "media-cache/react"
+
+// Create the cache once at app startup
+const cache = createMediaCache({
+  storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
+  maxCacheSize: 500 * 1024 * 1024,
+  defaultStrategy: "cache-first",
+})
+
+function App() {
+  return (
+    <CacheProvider value={cache}>
+      <Gallery />
+    </CacheProvider>
+  )
+}
+
+function Gallery() {
+  // Hook-based usage
+  const { uri, loading, error } = useCachedMedia("https://cdn.example.com/hero.jpg")
+  if (loading) return <Spinner />
+
+  return (
+    <>
+      <img src={uri} />
+
+      {/* Component-based usage */}
+      <CachedImage src="https://cdn.example.com/thumb.jpg" />
+      <CachedVideo src="https://cdn.example.com/video.mp4" controls />
+    </>
+  )
+}
+```
+
+### Vue
+
+```vue
+<script setup>
+import { useCachedMedia, useCachedVideo } from "media-cache/vue"
+
+const image = useCachedMedia("https://cdn.example.com/hero.jpg")
+const video = useCachedVideo("https://cdn.example.com/video.mp4")
+</script>
+
+<template>
+  <img v-if="image.uri.value" :src="image.uri.value" />
+  <video v-if="video.uri.value" :src="video.uri.value" controls />
+</template>
+```
+
+```typescript
+// main.ts — install the plugin
+import { createApp } from "vue"
+import { createCachePlugin } from "media-cache/vue"
+import { IndexedDBStorageAdapter } from "media-cache/web"
+
+const app = createApp(App)
+app.use(createCachePlugin({
+  storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
+  maxCacheSize: 500 * 1024 * 1024,
+}))
+```
+
+Pinia and Vuex adapters are also available:
+
+```typescript
+import { createPiniaCacheStore, createVuexPlugin } from "media-cache/vue"
+```
+
+### Angular
+
+```typescript
+// app.config.ts
+import { provideMediaCache } from "media-cache/angular"
+import { IndexedDBStorageAdapter } from "media-cache/web"
+
+export const appConfig = {
+  providers: [
+    provideMediaCache({
+      storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
+      maxCacheSize: 500 * 1024 * 1024,
+    }),
+  ],
+}
+```
+
+```typescript
+// gallery.component.ts
+import { Component, inject } from "@angular/core"
+import { MediaCacheService } from "media-cache/angular"
+
+@Component({ selector: "app-gallery", template: `<img [src]="imageUri" />` })
+export class GalleryComponent {
+  private cache = inject(MediaCacheService)
+  imageUri = ""
+
+  async ngOnInit() {
+    const result = await this.cache.get("https://cdn.example.com/hero.jpg")
+    this.imageUri = result.uri
+  }
+}
+```
+
+### Svelte
+
+```svelte
+<script>
+  import { createCachedMediaStore, cachedSrc } from "media-cache/svelte"
+
+  const image = createCachedMediaStore("https://cdn.example.com/hero.jpg")
+</script>
+
+<img use:cachedSrc={"https://cdn.example.com/thumb.jpg"} />
+
+{#if $image.uri}
+  <img src={$image.uri} />
+{/if}
+```
+
+### Solid
+
+```tsx
+import { createCachedMedia, CachedImage, CachedVideo } from "media-cache/solid"
+
+function Gallery() {
+  const image = createCachedMedia("https://cdn.example.com/hero.jpg")
+
+  return (
+    <>
+      <Show when={image().uri}>
+        <img src={image().uri} />
+      </Show>
+      <CachedImage src="https://cdn.example.com/thumb.jpg" />
+      <CachedVideo src="https://cdn.example.com/video.mp4" controls />
+    </>
+  )
+}
+```
+
+### Preact
+
+Same API as React — swap the import path:
+
+```tsx
+import { CacheProvider, useCachedMedia, CachedImage } from "media-cache/preact"
+import { createMediaCache } from "media-cache"
+import { IndexedDBStorageAdapter } from "media-cache/web"
+
+const cache = createMediaCache({
+  storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
+  maxCacheSize: 500 * 1024 * 1024,
+})
+
+function App() {
+  return (
+    <CacheProvider value={cache}>
+      <Gallery />
+    </CacheProvider>
+  )
+}
+
+function Gallery() {
+  const { uri, loading } = useCachedMedia("https://cdn.example.com/hero.jpg")
+  if (loading) return <div>Loading...</div>
+  return <img src={uri} />
+}
+```
+
+### Vanilla JS / TypeScript
 
 ```typescript
 import { createMediaCache } from "media-cache"
@@ -200,90 +346,6 @@ import { createVideoSession } from "media-cache/video"
 const session = createVideoSession(cache, videoUrl)
 session.attachTo(videoElement)
 ```
-
-Framework bindings available for React, Solid, Vue, Svelte, Preact, and Angular via sub-path imports.
-
----
-
-## Quick Start — Flutter
-
-Add `flutter_media_cache` as a dependency (path or pub):
-
-```dart
-import 'package:flutter_media_cache/flutter_media_cache.dart';
-import 'package:path_provider/path_provider.dart';
-
-// Create a cache
-final dir = await getApplicationCacheDirectory();
-final cache = MediaCache(
-  config: CacheConfig(
-    basePath: '${dir.path}/mediacache',
-    maxSizeBytes: 500 * 1024 * 1024,
-    maxConcurrentDownloads: 6,
-    debug: true,
-  ),
-);
-
-// Fetch through the cache
-final result = cache.get('https://cdn.example.com/image.jpg');
-print(result.uri);       // local file path
-print(result.fromCache); // true on subsequent calls
-
-// With full options
-final result2 = cache.get(url, options: GetOptions(
-  strategy: CacheStrategy.networkFirst,
-  ttl: 3600,
-  tags: ['user-avatars'],
-  headers: {'Authorization': 'Bearer ...'},
-));
-```
-
-### Cache-Backed Video Player
-
-Add `flutter_cached_video_player` for single-stream, cache-backed video playback. All video bytes flow through `libmediacache`.
-
-```dart
-import 'package:flutter_cached_video_player/flutter_cached_video_player.dart';
-
-// Create a controller backed by your MediaCache instance
-final controller = CachedVideoPlayerController(
-  cache: cache,
-  url: 'https://cdn.example.com/video.mp4',
-  prefetchStrategy: VideoPrefetchStrategy.progressive,
-);
-
-await controller.initialize();
-controller.play();
-
-// In your widget tree:
-CachedVideoPlayer(controller: controller)
-
-// Cleanup
-controller.dispose();
-```
-
-The Flutter video player is built on forked versions of the official `video_player_android` and `video_player_avfoundation` plugins (`cached_video_player_android` / `cached_video_player_avfoundation`). On Android, ExoPlayer reads through a `CacheDataSource` from `mediacache-android` that calls `mc_read_blocking` via JNI. On iOS, AVPlayer reads through a `CacheResourceLoaderDelegate` (Obj-C++) from `MediaCacheKit` via the `mediacache://` custom URL scheme.
-
-### Low-Level Streaming Session API
-
-For advanced use cases, the streaming session API provides direct control over download coordination:
-
-```dart
-final session = cache.createStreamingSession(
-  videoUrl, videoUrl,
-  prefetchStrategy: VideoPrefetchStrategy.progressive,
-);
-
-session.requestRange(0, 2 * 1024 * 1024);
-final ranges = session.bufferedRanges();
-final data = session.read(0, 65536);
-session.playerIdle();
-
-session.destroy();
-cache.dispose();
-```
-
-The Flutter plugin delegates to the native Android (`mediacache-android`) and iOS (`MediaCacheKit`) SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `com.mediacache.NativeBridge`. On iOS, `FlutterMediaCachePlugin` wraps `MediaCacheKit` via its C API. This approach avoids duplicating native SDK logic and ensures the same battle-tested code paths are used across Flutter, React Native, and the native demo apps.
 
 ---
 
@@ -467,6 +529,118 @@ function VideoPlayer({ url }: { url: string }) {
 ```
 
 The `MediaCacheBackend` interface ensures hooks and components work identically regardless of which backend is active. The factory resolves the correct backend at runtime based on `Platform.OS`.
+
+---
+
+## Quick Start — Flutter
+
+Add `flutter_media_cache` as a dependency (path or pub):
+
+```dart
+import 'package:flutter_media_cache/flutter_media_cache.dart';
+import 'package:path_provider/path_provider.dart';
+
+// Create a cache
+final dir = await getApplicationCacheDirectory();
+final cache = MediaCache(
+  config: CacheConfig(
+    basePath: '${dir.path}/mediacache',
+    maxSizeBytes: 500 * 1024 * 1024,
+    maxConcurrentDownloads: 6,
+    debug: true,
+  ),
+);
+
+// Fetch through the cache
+final result = cache.get('https://cdn.example.com/image.jpg');
+print(result.uri);       // local file path
+print(result.fromCache); // true on subsequent calls
+
+// With full options
+final result2 = cache.get(url, options: GetOptions(
+  strategy: CacheStrategy.networkFirst,
+  ttl: 3600,
+  tags: ['user-avatars'],
+  headers: {'Authorization': 'Bearer ...'},
+));
+```
+
+### Cache-Backed Video Player
+
+Add `flutter_cached_video_player` for single-stream, cache-backed video playback. All video bytes flow through `libmediacache`.
+
+```dart
+import 'package:flutter_cached_video_player/flutter_cached_video_player.dart';
+
+// Create a controller backed by your MediaCache instance
+final controller = CachedVideoPlayerController(
+  cache: cache,
+  url: 'https://cdn.example.com/video.mp4',
+  prefetchStrategy: VideoPrefetchStrategy.progressive,
+);
+
+await controller.initialize();
+controller.play();
+
+// In your widget tree:
+CachedVideoPlayer(controller: controller)
+
+// Cleanup
+controller.dispose();
+```
+
+The Flutter video player is built on forked versions of the official `video_player_android` and `video_player_avfoundation` plugins (`cached_video_player_android` / `cached_video_player_avfoundation`). On Android, ExoPlayer reads through a `CacheDataSource` from `mediacache-android` that calls `mc_read_blocking` via JNI. On iOS, AVPlayer reads through a `CacheResourceLoaderDelegate` (Obj-C++) from `MediaCacheKit` via the `mediacache://` custom URL scheme.
+
+### Low-Level Streaming Session API
+
+For advanced use cases, the streaming session API provides direct control over download coordination:
+
+```dart
+final session = cache.createStreamingSession(
+  videoUrl, videoUrl,
+  prefetchStrategy: VideoPrefetchStrategy.progressive,
+);
+
+session.requestRange(0, 2 * 1024 * 1024);
+final ranges = session.bufferedRanges();
+final data = session.read(0, 65536);
+session.playerIdle();
+
+session.destroy();
+cache.dispose();
+```
+
+The Flutter plugin delegates to the native Android (`mediacache-android`) and iOS (`MediaCacheKit`) SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `com.mediacache.NativeBridge`. On iOS, `FlutterMediaCachePlugin` wraps `MediaCacheKit` via its C API. This approach avoids duplicating native SDK logic and ensures the same battle-tested code paths are used across Flutter, React Native, and the native demo apps.
+
+### Flutter Web
+
+On web, `flutter_media_cache` automatically bridges to the JS core via `dart:js_interop`. The same Dart API works unchanged — `MediaCache.create()` injects the bundled `media-cache.global.min.js` into the page and delegates all operations to `window.MediaCache`. Storage uses IndexedDB (the `basePath` becomes the database name).
+
+```dart
+import 'package:flutter_media_cache/flutter_media_cache.dart';
+
+// Works identically on web — no path_provider needed
+final cache = await MediaCache.create(
+  config: CacheConfig(
+    basePath: 'my-app-cache',     // becomes the IndexedDB database name
+    maxSizeBytes: 200 * 1024 * 1024,
+    evictionPolicy: EvictionPolicyType.decay,
+    debug: true,
+  ),
+);
+
+final result = await cache.get('https://cdn.example.com/image.jpg');
+print(result.fromCache); // true on subsequent calls
+
+// Video streaming via MSE
+final session = await cache.createStreamingSession(
+  'video-key', 'https://cdn.example.com/video.mp4',
+);
+
+await cache.dispose();
+```
+
+No additional setup is required. The JS bundle is packaged as a Flutter asset and loaded on first use. Desktop FFI, Android/iOS method channels, and web JS interop are selected automatically at compile time via conditional imports.
 
 ---
 
@@ -791,6 +965,114 @@ await MediaCache.removeListener({ cacheId, listenerId });
 
 ```typescript
 await MediaCache.destroy({ cacheId });
+```
+
+---
+
+## Quick Start — iOS (Native)
+
+Add `MediaCacheKit` as a local Swift Package dependency pointing to the `MediaCacheKit/` directory.
+
+```swift
+import MediaCacheKit
+
+// Create a cache (defaults to ~/Library/Caches/MediaCache, 500MB)
+let cache = MediaCache(config: CacheConfig(maxSizeBytes: 100_000_000))
+
+// Fetch through the cache
+let result = try cache.get("https://cdn.example.com/image.jpg")
+print(result.uri)       // local file path
+print(result.fromCache) // true on subsequent calls
+
+// Stream video through AVPlayer
+let item = cache.playerItem(for: videoURL, prefetchStrategy: .full)
+let player = AVPlayer(playerItem: item)
+player.play()
+```
+
+### AVPlayer Integration
+
+```swift
+// Progressive — download only what the player needs (saves bandwidth)
+let item = cache.playerItem(for: url, prefetchStrategy: .progressive)
+
+// Full — download the entire file for offline caching
+let item = cache.playerItem(for: url, prefetchStrategy: .full)
+```
+
+The `CacheResourceLoaderDelegate` intercepts AVPlayer's byte-range requests via a custom `mediacache://` URL scheme, resolves the content length with a HEAD request, and serves data in 256KB chunks via the C++ blocking reader. Fresh data near the playback position is served directly from the in-memory TeeBuffer; previously cached data is served via mmap from the range store. In full mode, the entire file downloads in the background from byte 0 while AVPlayer reads from the cache.
+
+---
+
+## Quick Start — Android (Native)
+
+Add the `mediacache-android` module as a dependency.
+
+```kotlin
+import com.mediacache.*
+
+// Create a cache
+val cache = MediaCache(
+    CacheConfig(basePath = context.cacheDir.resolve("mediacache").absolutePath)
+)
+
+// Fetch through the cache
+val result = cache.get("https://cdn.example.com/image.jpg")
+println(result.uri)       // local file path
+println(result.fromCache) // true on subsequent calls
+
+// Stream video through ExoPlayer
+val factory = cache.dataSourceFactory(VideoPrefetchStrategy.FULL)
+val player = ExoPlayer.Builder(context)
+    .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
+    .build()
+player.setMediaItem(MediaItem.fromUri(videoUrl))
+player.prepare()
+player.play()
+```
+
+### ExoPlayer Integration
+
+```kotlin
+// Full — download the entire file from byte 0 (default)
+val factory = cache.dataSourceFactory(VideoPrefetchStrategy.FULL)
+
+// Progressive — download only what ExoPlayer reads
+val factory = cache.dataSourceFactory(VideoPrefetchStrategy.PROGRESSIVE)
+```
+
+The `CacheDataSource` implements ExoPlayer's `DataSource` interface. In `open()`, it calls `requestRange` to trigger downloads through the C++ core. In `read()`, it uses the blocking reader which serves bytes from the in-memory TeeBuffer for freshly downloaded data (no disk round-trip) or falls back to the mmap-backed range store for previously cached data. In progressive mode, a `ProgressiveBufferController` monitors the player state and pauses/resumes downloads based on a duration-based sliding window (~30 seconds ahead of the playback position).
+
+---
+
+## Quick Start — C++ (Desktop)
+
+Link against `libmediacache` and provide a `PlatformHttp` implementation (e.g. cURL).
+
+```cpp
+#include <mediacache/media_cache.h>
+#include "platform_http_curl.h"
+
+mediacache::MediaCacheConfig config;
+config.basePath = "/tmp/mediacache";
+config.maxCacheSize = 100 * 1024 * 1024;
+config.maxConcurrentDownloads = 4;
+config.http = std::make_shared<CurlPlatformHttp>();
+
+mediacache::MediaCache cache(config);
+
+auto result = cache.get("https://cdn.example.com/image.jpg");
+std::cout << result.uri << " fromCache=" << result.fromCache << std::endl;
+
+// Events
+cache.on(mediacache::EventType::CacheHit, [](const mediacache::CacheEvent& e) {
+    std::cout << "Hit: " << e.key << " (" << e.sizeBytes << " bytes)" << std::endl;
+});
+
+// Stats
+auto stats = cache.stats();
+std::cout << "Entries: " << stats.entryCount
+          << " Usage: " << stats.usagePercent << "%" << std::endl;
 ```
 
 ---

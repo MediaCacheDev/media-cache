@@ -104,6 +104,8 @@ class VideoChunkingConfig {
 }
 
 class CacheConfig {
+  /// Filesystem base path for native platforms, or IndexedDB database name on web.
+  /// Defaults to `'mediacache'` when omitted (useful for web where no filesystem path is needed).
   final String basePath;
   final int maxSizeBytes;
   final CacheStrategy defaultStrategy;
@@ -125,7 +127,7 @@ class CacheConfig {
   final VideoChunkingConfig? videoChunking;
 
   const CacheConfig({
-    required this.basePath,
+    this.basePath = 'mediacache',
     this.maxSizeBytes = 500 * 1024 * 1024,
     this.defaultStrategy = CacheStrategy.cacheFirst,
     this.defaultTTL = 0,
