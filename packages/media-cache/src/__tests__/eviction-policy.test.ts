@@ -1011,3 +1011,80 @@ describe("Chunk-level eviction", () => {
     expect(store.has("video.mp4#chunk:0")).toBe(false);
   });
 });
+
+// ─── Multi-instance namespace isolation ─────────────────────────
+
+describe("MetadataStore: namespace isolation", () => {
+  function makeStorage() {
+    const data = new Map<string, ArrayBuffer>();
+    return {
+      _data: data,
+      async read(key: string) { return data.get(key) ?? null; },
+      async write(key: string, d: ArrayBuffer) { data.set(key, d); },
+      async delete(key: string) { data.delete(key); },
+      async exists(key: string) { return data.has(key); },
+      async getSize() { return null; },
+      async listKeys() { return [...data.keys()]; },
+      async getTotalSize() { return 0; },
+    };
+  }
+
+  it("two named stores use separate index keys on the same storage", async () => {
+    const storage = makeStorage();
+
+    const storeA = new MetadataStore(storage, undefined, "images");
+    const storeB = new MetadataStore(storage, undefined, "videos");
+
+    storeA.set("img.jpg", createEntry({ key: "img.jpg" }));
+    await storeA.persist();
+
+    storeB.set("vid.mp4", createEntry({ key: "vid.mp4" }));
+    await storeB.persist();
+
+    expect(storeA.indexKey).toBe("images::__meta_index__");
+    expect(storeB.indexKey).toBe("videos::__meta_index__");
+
+    // Reload each store and confirm isolation
+    const storeA2 = new MetadataStore(storage, undefined, "images");
+    await storeA2.load();
+    expect(storeA2.has("img.jpg")).toBe(true);
+    expect(storeA2.has("vid.mp4")).toBe(false);
+
+    const storeB2 = new MetadataStore(storage, undefined, "videos");
+    await storeB2.load();
+    expect(storeB2.has("vid.mp4")).toBe(true);
+    expect(storeB2.has("img.jpg")).toBe(false);
+  });
+
+  it("unnamed store uses default index key for backward compat", async () => {
+    const storage = makeStorage();
+    const store = new MetadataStore(storage);
+    expect(store.indexKey).toBe("__meta_index__");
+
+    store.set("file.txt", createEntry({ key: "file.txt" }));
+    await store.persist();
+
+    // The unprefixed key should exist in storage
+    expect(storage._data.has("__meta_index__")).toBe(true);
+    expect(storage._data.has("undefined::__meta_index__")).toBe(false);
+  });
+
+  it("named store migrates from unprefixed key on first load", async () => {
+    const storage = makeStorage();
+
+    // Simulate legacy data written without a name
+    const legacy = new MetadataStore(storage);
+    legacy.set("old.jpg", createEntry({ key: "old.jpg" }));
+    await legacy.persist();
+    expect(storage._data.has("__meta_index__")).toBe(true);
+
+    // Now open with a name — should migrate
+    const named = new MetadataStore(storage, undefined, "myCache");
+    await named.load();
+    expect(named.has("old.jpg")).toBe(true);
+
+    // Legacy key should be removed, namespaced key should exist
+    expect(storage._data.has("__meta_index__")).toBe(false);
+    expect(storage._data.has("myCache::__meta_index__")).toBe(true);
+  });
+});

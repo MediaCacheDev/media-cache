@@ -35,8 +35,9 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     config = { ...config, storage: createTeeStorageAdapter(config.storage, segTee) };
   }
 
+  const cacheName = config.name;
   const emitter = new CacheEventEmitter();
-  const metadata = new MetadataStore(config.storage, config.indexStorage);
+  const metadata = new MetadataStore(config.storage, config.indexStorage, cacheName);
   const plugins = new PluginRunner(config.plugins ?? []);
   const queue = new DownloadQueue(config.concurrency?.maxConcurrent ?? 6);
 
@@ -56,6 +57,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     evictionPolicy.type,
     config.proactiveSweep,
     config.idleCacheDecay,
+    cacheName,
   );
 
   const fetcher = config.request ?? globalFetch();
@@ -401,8 +403,18 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     return metadata.get(key);
   }
 
-  const METADATA_INDEX_KEY = "__meta_index__";
   const RANGEMAP_SUFFIX = ":rangemap";
+
+  function isInternalKey(key: string): boolean {
+    if (key === metadata.indexKey) return true;
+    if (key === eviction.lastActiveKey) return true;
+    // Also skip legacy unprefixed internal keys and any namespaced variants
+    if (key === "__meta_index__" || key.endsWith("::__meta_index__")) return true;
+    if (key === "__mediacache_lastActiveAt__" || key.endsWith("::__mediacache_lastActiveAt__")) return true;
+    if (key.endsWith(RANGEMAP_SUFFIX)) return true;
+    if (key.startsWith("__meta__:")) return true;
+    return false;
+  }
 
   async function sync(): Promise<SyncResult> {
     await ensureInitialized();
@@ -416,7 +428,6 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     const syncConfig = config.sync ?? {};
     const removeOrphanedFiles = syncConfig.removeOrphanedFiles ?? false;
 
-    // 1. Check index entries against storage — remove orphaned index entries
     const allEntries = metadata.getAll();
     for (const entry of allEntries) {
       const exists = await config.storage.exists(entry.key);
@@ -432,15 +443,9 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
       }
     }
 
-    // 2. Check storage keys against index — find orphaned files
     const allKeys = await config.storage.listKeys();
     for (const key of allKeys) {
-      // Skip internal metadata keys
-      if (key === METADATA_INDEX_KEY) continue;
-      if (key.endsWith(RANGEMAP_SUFFIX)) continue;
-      if (key.startsWith("__meta__:")) continue;
-      // EvictionManager persists last-active timestamp alongside cache blobs
-      if (key.startsWith("__mediacache_")) continue;
+      if (isInternalKey(key)) continue;
 
       if (!metadata.has(key)) {
         result.orphanedFiles.push(key);

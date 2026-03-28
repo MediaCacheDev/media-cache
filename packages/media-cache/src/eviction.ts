@@ -6,7 +6,7 @@ import { createNamespacedLogger } from "./log.js";
 
 const log = createNamespacedLogger("eviction");
 
-const LAST_ACTIVE_KEY = "__mediacache_lastActiveAt__";
+const DEFAULT_LAST_ACTIVE_KEY = "__mediacache_lastActiveAt__";
 
 /**
  * Eviction manager — handles policy-based eviction, TTL expiry, and size-based cleanup.
@@ -21,6 +21,7 @@ export class EvictionManager {
   private lastActiveAt: number = Date.now();
   private proactiveSweepConfig: Required<ProactiveSweepConfig>;
   private idleCacheDecayConfig: Required<IdleCacheDecayConfig>;
+  readonly lastActiveKey: string;
 
   constructor(
     private storage: StorageAdapter,
@@ -32,8 +33,10 @@ export class EvictionManager {
     policyType: string = "decay",
     proactiveSweep?: ProactiveSweepConfig,
     idleCacheDecay?: IdleCacheDecayConfig,
+    name?: string,
   ) {
     this.policyType = policyType;
+    this.lastActiveKey = name ? `${name}::${DEFAULT_LAST_ACTIVE_KEY}` : DEFAULT_LAST_ACTIVE_KEY;
     this.proactiveSweepConfig = {
       enabled: proactiveSweep?.enabled ?? false,
       targetPercent: proactiveSweep?.targetPercent ?? 50,
@@ -318,7 +321,17 @@ export class EvictionManager {
 
   private async loadLastActiveAt(): Promise<void> {
     try {
-      const raw = await this.storage.read(LAST_ACTIVE_KEY);
+      let raw = await this.storage.read(this.lastActiveKey);
+
+      // Backward compat: migrate from unprefixed key
+      if (!raw && this.lastActiveKey !== DEFAULT_LAST_ACTIVE_KEY) {
+        raw = await this.storage.read(DEFAULT_LAST_ACTIVE_KEY);
+        if (raw) {
+          await this.storage.write(this.lastActiveKey, raw);
+          await this.storage.delete(DEFAULT_LAST_ACTIVE_KEY);
+        }
+      }
+
       if (raw) {
         const text = new TextDecoder().decode(raw);
         const val = parseInt(text, 10);
@@ -334,7 +347,7 @@ export class EvictionManager {
   private async persistLastActiveAt(): Promise<void> {
     try {
       const buf = new TextEncoder().encode(String(this.lastActiveAt)).buffer as ArrayBuffer;
-      await this.storage.write(LAST_ACTIVE_KEY, buf);
+      await this.storage.write(this.lastActiveKey, buf);
     } catch {
       // Best-effort persistence
     }

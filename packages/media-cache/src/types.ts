@@ -178,6 +178,8 @@ export interface VideoChunkingConfig {
 
 /** Options for createMediaCache — the birth configuration of the cache. */
 export interface MediaCacheConfig {
+  /** Instance name — used to namespace internal keys when multiple caches share a StorageAdapter. */
+  name?: string;
   storage: StorageAdapter;
   /** Optional separate storage for the metadata index (MMKV, AsyncStorage, etc.). Falls back to main storage if omitted. */
   indexStorage?: import("./index-storage.js").IndexStorageAdapter;

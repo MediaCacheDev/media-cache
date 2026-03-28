@@ -7,7 +7,7 @@ import { createNamespacedLogger } from "./log.js";
 const log = createNamespacedLogger("metadata");
 
 const METADATA_PREFIX = "__meta__:";
-const METADATA_INDEX_KEY = "__meta_index__";
+const DEFAULT_INDEX_KEY = "__meta_index__";
 
 /**
  * Manages cache entry metadata, persisted via an IndexStorageAdapter.
@@ -18,9 +18,11 @@ export class MetadataStore {
   private dirty = false;
   private indexStorage: IndexStorageAdapter;
   private evictionPolicy: EvictionPolicy | null = null;
+  readonly indexKey: string;
 
-  constructor(storage: StorageAdapter, indexStorage?: IndexStorageAdapter) {
+  constructor(storage: StorageAdapter, indexStorage?: IndexStorageAdapter, name?: string) {
     this.indexStorage = indexStorage ?? new StorageBackedIndexStorage(storage);
+    this.indexKey = name ? `${name}::${DEFAULT_INDEX_KEY}` : DEFAULT_INDEX_KEY;
   }
 
   setEvictionPolicy(policy: EvictionPolicy): void {
@@ -28,13 +30,22 @@ export class MetadataStore {
   }
 
   async load(): Promise<void> {
-    const json = await this.indexStorage.get(METADATA_INDEX_KEY);
+    let json = await this.indexStorage.get(this.indexKey);
+
+    // Backward compat: migrate from unprefixed key if namespaced key is empty
+    if (!json && this.indexKey !== DEFAULT_INDEX_KEY) {
+      json = await this.indexStorage.get(DEFAULT_INDEX_KEY);
+      if (json) {
+        await this.indexStorage.set(this.indexKey, json);
+        await this.indexStorage.delete(DEFAULT_INDEX_KEY);
+      }
+    }
+
     if (!json) return;
 
     try {
       const entries: CacheEntryMetadata[] = JSON.parse(json);
       for (const entry of entries) {
-        // Backward compat: entries persisted before eviction policies lack these fields
         if (entry.score === undefined) entry.score = 0;
         if (entry.accessCount === undefined) entry.accessCount = 0;
         if (entry.pinned === undefined) entry.pinned = false;
@@ -51,7 +62,7 @@ export class MetadataStore {
     if (!this.dirty) return;
     const entries = Array.from(this.cache.values());
     const json = JSON.stringify(entries);
-    await this.indexStorage.set(METADATA_INDEX_KEY, json);
+    await this.indexStorage.set(this.indexKey, json);
     this.dirty = false;
   }
 
