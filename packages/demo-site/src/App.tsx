@@ -12,10 +12,12 @@ import { StreamingDemoPage } from "./pages/StreamingDemo.tsx";
 import { InstallationPage } from "./pages/Installation.tsx";
 import { ImageGalleryPage } from "./pages/ImageGallery.tsx";
 import { SignedUrlsPage } from "./pages/SignedUrls.tsx";
+import { ConfiguratorPage } from "./pages/Configurator.tsx";
 import "./styles.css";
 
 const NAV_ITEMS = [
   { path: "/", label: "Overview" },
+  { path: "/configurator", label: "Stack Configurator" },
   { path: "/installation", label: "Installation" },
   { path: "/strategies", label: "Cache Strategies" },
   { path: "/storage", label: "Storage Explorer" },
@@ -63,6 +65,7 @@ export function App() {
         <main className={`main-content${drawerOpen ? " drawer-open" : ""}`}>
           <Routes>
             <Route path="/" element={<OverviewPage />} />
+            <Route path="/configurator" element={<ConfiguratorPage />} />
             <Route path="/installation" element={<InstallationPage />} />
             <Route path="/strategies" element={<CacheStrategiesPage />} />
             <Route path="/storage" element={<StorageExplorerPage />} />
