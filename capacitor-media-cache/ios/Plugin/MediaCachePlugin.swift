@@ -204,10 +204,11 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let opts = call.getObject("options") ?? [:]
         let strategy = mapStrategy(opts["strategy"] as? String)
         let ttl = opts["ttl"] as? Int64 ?? 0
+        let pinned = opts["pinned"] as? Bool ?? false
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let result = try cache.get(url, strategy: strategy, ttl: ttl)
+                let result = try cache.get(url, options: GetOptions(strategy: strategy, ttl: ttl, pinned: pinned))
                 call.resolve([
                     "uri": result.uri,
                     "fromCache": result.fromCache,

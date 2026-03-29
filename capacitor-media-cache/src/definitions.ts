@@ -213,6 +213,7 @@ export interface GetOptions {
   integrity?: string;
   tags?: string[];
   headers?: Record<string, string>;
+  pinned?: boolean;
 }
 
 export interface CacheResult {

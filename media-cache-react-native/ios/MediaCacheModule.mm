@@ -357,6 +357,8 @@ RCT_EXPORT_METHOD(get:(int)instanceId
                 }
             }
 
+            opts.pinned = options[@"pinned"] ? [options[@"pinned"] boolValue] : false;
+
             auto r = cache->get(std::string(url.UTF8String), opts);
 
             resolve(@{

@@ -40,6 +40,7 @@ function metadataToEntry(m: CacheEntryMetadata): BackendCacheEntry {
     createdAt: m.createdAt,
     lastAccessedAt: m.lastAccessedAt,
     expiresAt: m.expiresAt ?? 0,
+    pinned: m.pinned,
   };
 }
 
@@ -71,6 +72,7 @@ export class JsBackend implements MediaCacheBackend {
       ttl: options?.ttl,
       tags: options?.tags,
       cacheKey: options?.cacheKey,
+      pinned: options?.pinned,
       onProgress: options?.onProgress
         ? (e) =>
             options.onProgress!({

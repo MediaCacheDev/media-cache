@@ -99,6 +99,7 @@ data class GetOptions(
     val tags: List<String> = emptyList(),
     val headers: Map<String, String> = emptyMap(),
     val resolveSignedUrl: SignedUrlResolver? = null,
+    val pinned: Boolean = false,
 )
 
 data class CacheStats(
@@ -222,7 +223,8 @@ class MediaCache private constructor(nativePtr: Long) {
             options.tags.toTypedArray(),
             options.headers.keys.toTypedArray(),
             options.headers.values.toTypedArray(),
-            options.resolveSignedUrl
+            options.resolveSignedUrl,
+            if (options.pinned) 1 else 0
         ))
     }
 
@@ -242,7 +244,8 @@ class MediaCache private constructor(nativePtr: Long) {
             options.tags.toTypedArray(),
             options.headers.keys.toTypedArray(),
             options.headers.values.toTypedArray(),
-            options.resolveSignedUrl
+            options.resolveSignedUrl,
+            if (options.pinned) 1 else 0
         ))
     }
 

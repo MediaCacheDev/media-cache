@@ -144,7 +144,11 @@ MediaCache::~MediaCache() {
 // --- Main API ---
 
 GetResult MediaCache::get(const std::string& url, const GetOptions& opts) {
-    return strategy_->get(url, opts);
+    auto result = strategy_->get(url, opts);
+    if (opts.pinned && result.error.empty()) {
+        pin(result.key);
+    }
+    return result;
 }
 
 void MediaCache::getAsync(const std::string& url, const GetOptions& opts,

@@ -417,6 +417,9 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         }
     }
 
+    id pinnedVal = args[@"pinned"];
+    if (pinnedVal && pinnedVal != [NSNull null]) opts.pinned = [pinnedVal boolValue];
+
     auto r = cache->get(std::string(url.UTF8String), opts);
 
     NSDictionary *dict = @{

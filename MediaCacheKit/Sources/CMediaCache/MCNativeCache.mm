@@ -279,11 +279,9 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity {
                 }
             };
         }
+        cOpts.pinned = opts.pinned;
     }
     auto r = _cache->get(std::string(url.UTF8String), cOpts);
-    if (opts && opts.pinned && r.error.empty()) {
-        _cache->pin(r.key);
-    }
     return [[MCGetResult alloc] initWithUri:[NSString stringWithUTF8String:r.uri.c_str()]
                                   fromCache:r.fromCache
                                   sizeBytes:r.sizeBytes

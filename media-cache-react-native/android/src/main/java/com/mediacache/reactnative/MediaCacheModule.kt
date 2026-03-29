@@ -171,6 +171,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
                     }
                     result
                 } else emptyMap(),
+                pinned = options.hasKey("pinned") && options.getBoolean("pinned"),
             )
             val result = getInstance(instanceId).getBlocking(url, opts)
             val map = Arguments.createMap()

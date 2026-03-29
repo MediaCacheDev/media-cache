@@ -97,7 +97,7 @@ function backendEntryToStoreEntry(
     signedUrlExpiresAt: existing?.signedUrlExpiresAt ?? null,
     score: 0,
     accessCount: 0,
-    pinned: false,
+    pinned: e.pinned ?? false,
     uri: existing?.uri ?? null,
     resolveStatus: existing?.resolveStatus ?? (e.complete ? "cached" : "idle"),
     progress: existing?.progress ?? null,
@@ -455,6 +455,7 @@ export function createBackendCacheStore(
           ttl: options?.ttl,
           tags: options?.tags,
           cacheKey: options?.cacheKey,
+          pinned: options?.pinned,
         });
 
         // Fetch fresh metadata for the entry

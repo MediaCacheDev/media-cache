@@ -609,7 +609,7 @@ Java_com_mediacache_NativeBridge_get(
         jstring cacheKey, jint ignoreServerHeaders,
         jstring integrity,
         jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
-        jobject resolver) {
+        jobject resolver, jint pinned) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
@@ -647,6 +647,7 @@ Java_com_mediacache_NativeBridge_get(
         };
     }
 
+    opts.pinned = pinned != 0;
     auto result = cache->get(jstringToString(env, url), opts);
 
     if (globalResolver) {

@@ -84,7 +84,8 @@ object NativeBridge {
         cacheKey: String?, ignoreServerHeaders: Int,
         integrity: String?,
         tags: Array<String>, headerKeys: Array<String>, headerValues: Array<String>,
-        resolver: Any?
+        resolver: Any?,
+        pinned: Int
     ): String
     external fun has(ptr: Long, key: String): Boolean
     external fun invalidate(ptr: Long, key: String)

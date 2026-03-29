@@ -7,6 +7,7 @@ export interface BackendGetOptions {
   ttl?: number;
   tags?: string[];
   cacheKey?: string;
+  pinned?: boolean;
   onProgress?: (event: BackendProgressEvent) => void;
 }
 
@@ -64,6 +65,7 @@ export interface BackendCacheEntry {
   createdAt: number;
   lastAccessedAt: number;
   expiresAt: number;
+  pinned: boolean;
 }
 
 /** Event types emitted by the backend. */

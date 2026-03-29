@@ -181,6 +181,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       integrity: opts.integrity,
       tags: opts.tags,
       headers: opts.headers,
+      pinned: opts.pinned,
     });
     const result = await handle;
     return {

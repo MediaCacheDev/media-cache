@@ -201,9 +201,7 @@ static GetOptions optsFromC(const mc_get_options_t* c) {
             return { std::string(buf), expiresAt };
         };
     }
-    if (c->pinned) {
-        // Pinning handled post-get in mc_get
-    }
+    opts.pinned = c->pinned != 0;
     return opts;
 }
 
@@ -211,9 +209,6 @@ mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t
     GetOptions opts;
     if (c) opts = optsFromC(c);
     auto result = cast(cache)->get(url, opts);
-    if (c && c->pinned) {
-        cast(cache)->pin(result.key);
-    }
     return getResultFromCpp(result);
 }
 

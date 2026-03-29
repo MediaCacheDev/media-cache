@@ -285,11 +285,12 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val tags = call.argument<List<String>>("tags")?.toTypedArray() ?: emptyArray()
         val headerKeys = call.argument<List<String>>("headerKeys")?.toTypedArray() ?: emptyArray()
         val headerValues = call.argument<List<String>>("headerValues")?.toTypedArray() ?: emptyArray()
+        val pinned = if (call.argument<Boolean>("pinned") == true) 1 else 0
 
         val json = NativeBridge.get(
             cachePtr, url, strategy, ttl,
             cacheKey, ignoreServerHeaders, integrity,
-            tags, headerKeys, headerValues, null
+            tags, headerKeys, headerValues, null, pinned
         )
         result.success(json)
     }

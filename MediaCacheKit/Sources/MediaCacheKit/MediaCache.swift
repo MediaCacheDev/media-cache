@@ -184,6 +184,7 @@ public struct GetOptions: Sendable {
     public let tags: [String]
     public let headers: [String: String]
     public let resolveSignedUrl: SignedUrlResolver?
+    public let pinned: Bool
 
     public init(
         strategy: CacheStrategy = .cacheFirst,
@@ -193,7 +194,8 @@ public struct GetOptions: Sendable {
         integrity: String? = nil,
         tags: [String] = [],
         headers: [String: String] = [:],
-        resolveSignedUrl: SignedUrlResolver? = nil
+        resolveSignedUrl: SignedUrlResolver? = nil,
+        pinned: Bool = false
     ) {
         self.strategy = strategy
         self.ttl = ttl
@@ -203,6 +205,7 @@ public struct GetOptions: Sendable {
         self.tags = tags
         self.headers = headers
         self.resolveSignedUrl = resolveSignedUrl
+        self.pinned = pinned
     }
 }
 
@@ -353,6 +356,7 @@ public final class MediaCache: @unchecked Sendable {
         mcOpts.integrity = options.integrity
         mcOpts.tags = options.tags
         mcOpts.headers = options.headers
+        mcOpts.pinned = options.pinned
 
         if let resolver = options.resolveSignedUrl {
             mcOpts.resolveSignedUrl = { key in

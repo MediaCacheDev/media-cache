@@ -270,6 +270,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
           ttl: options?.ttl,
           tags: options?.tags,
           cacheKey: options?.cacheKey,
+          pinned: options?.pinned,
         });
 
         const freshMeta = cache.getEntrySync(key);

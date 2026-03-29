@@ -20,6 +20,7 @@ import com.mediacache.DecayEvictionConfig
 import com.mediacache.DecayEvictionPolicy
 import com.mediacache.DownloadPriority
 import com.mediacache.EventCallback
+import com.mediacache.GetOptions
 import com.mediacache.IdleCacheDecayConfig
 import com.mediacache.LFUEvictionPolicy
 import com.mediacache.LRUEvictionPolicy
@@ -190,8 +191,11 @@ class MediaCachePlugin : Plugin() {
             try {
                 val result = cache.get(
                     url,
-                    strategy = mapStrategy(opts.optString("strategy", "cache-first")),
-                    ttl = opts.optLong("ttl", 0),
+                    GetOptions(
+                        strategy = mapStrategy(opts.optString("strategy", "cache-first")),
+                        ttl = opts.optLong("ttl", 0),
+                        pinned = opts.optBoolean("pinned", false),
+                    ),
                 )
                 val ret = JSObject()
                 ret.put("uri", result.uri)
