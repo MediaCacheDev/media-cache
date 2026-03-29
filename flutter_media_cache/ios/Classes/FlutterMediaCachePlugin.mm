@@ -1,0 +1,574 @@
+#import <Flutter/Flutter.h>
+#include <mediacache/media_cache.h>
+#include <mediacache/eviction_policy.h>
+#include <mediacache/connectivity_observer.h>
+#include "../../../MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.h"
+#include <memory>
+#include <string>
+#include <mutex>
+#include <unordered_map>
+#include <functional>
+
+static std::mutex g_listenerMutex;
+static int g_nextListenerId = 1;
+static std::unordered_map<int, std::function<void()>> g_unsubscribers;
+
+@interface FlutterMediaCachePlugin : NSObject <FlutterPlugin, FlutterStreamHandler>
+@property (nonatomic, copy) FlutterEventSink eventSink;
+@end
+
+@implementation FlutterMediaCachePlugin
+
+#pragma mark - Helpers
+
+static inline long long llArg(NSDictionary *args, NSString *key) {
+    id val = args[key];
+    if (!val || val == [NSNull null]) return 0;
+    return [val longLongValue];
+}
+
+static inline int intArg(NSDictionary *args, NSString *key, int fallback) {
+    id val = args[key];
+    if (!val || val == [NSNull null]) return fallback;
+    return [val intValue];
+}
+
+static inline NSString *strArg(NSDictionary *args, NSString *key) {
+    id val = args[key];
+    if (!val || val == [NSNull null]) return @"";
+    return val;
+}
+
+static inline BOOL boolArg(NSDictionary *args, NSString *key, BOOL fallback) {
+    id val = args[key];
+    if (!val || val == [NSNull null]) return fallback;
+    return [val boolValue];
+}
+
+static NSString *toJSON(id obj) {
+    NSData *d = [NSJSONSerialization dataWithJSONObject:obj options:0 error:nil];
+    return [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
+}
+
+static inline mediacache::MediaCache* toCache(long long ptr) {
+    return reinterpret_cast<mediacache::MediaCache*>(static_cast<intptr_t>(ptr));
+}
+
+static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const mediacache::CacheEntry& e) {
+    NSMutableDictionary *dict = [NSMutableDictionary dictionaryWithDictionary:@{
+        @"key":            [NSString stringWithUTF8String:e.key.c_str()],
+        @"url":            [NSString stringWithUTF8String:e.url.c_str()],
+        @"totalSize":      @(e.totalSize),
+        @"cachedBytes":    @(e.cachedBytes),
+        @"complete":       @(e.complete),
+        @"createdAt":      @(e.createdAt),
+        @"lastAccessedAt": @(e.lastAccessedAt),
+        @"expiresAt":      @(e.expiresAt),
+        @"pinned":         @(e.pinned),
+    }];
+    dict[@"chunkIndex"] = @(e.chunkIndex);
+    if (!e.evictionGranularity.empty()) {
+        auto chunks = cache->listChunks(e.key);
+        dict[@"cachedChunkCount"] = @((int)chunks.size());
+        if (e.totalSize > 0 && e.chunkType == "progressive") {
+            int64_t chunkSize = 2 * 1024 * 1024;
+            dict[@"chunkCount"] = @((int)((e.totalSize + chunkSize - 1) / chunkSize));
+        } else {
+            dict[@"chunkCount"] = @((int)chunks.size());
+        }
+        dict[@"evictionGranularity"] = [NSString stringWithUTF8String:e.evictionGranularity.c_str()];
+    } else {
+        dict[@"chunkCount"] = @(0);
+        dict[@"cachedChunkCount"] = @(0);
+    }
+    if (!e.filename.empty()) dict[@"filename"] = [NSString stringWithUTF8String:e.filename.c_str()];
+    return [dict copy];
+}
+
+#pragma mark - Registration
+
++ (void)registerWithRegistrar:(NSObject<FlutterPluginRegistrar> *)registrar {
+    FlutterMethodChannel *method =
+        [FlutterMethodChannel methodChannelWithName:@"flutter_media_cache"
+                                    binaryMessenger:[registrar messenger]];
+    FlutterEventChannel *event =
+        [FlutterEventChannel eventChannelWithName:@"flutter_media_cache/events"
+                                  binaryMessenger:[registrar messenger]];
+    FlutterMediaCachePlugin *instance = [[FlutterMediaCachePlugin alloc] init];
+    [registrar addMethodCallDelegate:instance channel:method];
+    [event setStreamHandler:instance];
+}
+
+#pragma mark - FlutterStreamHandler
+
+- (FlutterError *)onListenWithArguments:(id)arguments eventSink:(FlutterEventSink)events {
+    self.eventSink = events;
+    return nil;
+}
+
+- (FlutterError *)onCancelWithArguments:(id)arguments {
+    self.eventSink = nil;
+    return nil;
+}
+
+#pragma mark - Method dispatch
+
+- (void)handleMethodCall:(FlutterMethodCall *)call result:(FlutterResult)result {
+    @try {
+        NSDictionary *args = call.arguments;
+        NSString *m = call.method;
+
+        if ([m isEqualToString:@"create"])                       { [self handleCreate:args result:result]; }
+        else if ([m isEqualToString:@"destroy"])                 { [self handleDestroy:args result:result]; }
+        else if ([m isEqualToString:@"createConnectivityObserver"]) {
+            auto* obs = new mediacache::ConnectivityObserver();
+            result(@((long long)(intptr_t)obs));
+        }
+        else if ([m isEqualToString:@"destroyConnectivityObserver"]) {
+            auto* obs = reinterpret_cast<mediacache::ConnectivityObserver*>(static_cast<intptr_t>(llArg(args, @"ptr")));
+            delete obs;
+            result(nil);
+        }
+        else if ([m isEqualToString:@"setOnline"]) {
+            auto* obs = reinterpret_cast<mediacache::ConnectivityObserver*>(static_cast<intptr_t>(llArg(args, @"ptr")));
+            obs->setOnline(boolArg(args, @"online", YES));
+            result(nil);
+        }
+        else if ([m isEqualToString:@"get"])                     { [self handleGet:args result:result]; }
+        else if ([m isEqualToString:@"has"]) {
+            auto* cache = toCache(llArg(args, @"cachePtr"));
+            result(@(cache->has(std::string([strArg(args, @"key") UTF8String]))));
+        }
+        else if ([m isEqualToString:@"invalidate"]) {
+            auto* cache = toCache(llArg(args, @"cachePtr"));
+            cache->invalidate(std::string([strArg(args, @"key") UTF8String]));
+            result(nil);
+        }
+        else if ([m isEqualToString:@"pin"]) {
+            NSString *key = args[@"key"];
+            if (!key) {
+                result([FlutterError errorWithCode:@"ARG" message:@"key required" details:nil]);
+                return;
+            }
+            toCache(llArg(args, @"cachePtr"))->pin(std::string(key.UTF8String));
+            result(nil);
+        }
+        else if ([m isEqualToString:@"unpin"]) {
+            NSString *key = args[@"key"];
+            if (!key) {
+                result([FlutterError errorWithCode:@"ARG" message:@"key required" details:nil]);
+                return;
+            }
+            toCache(llArg(args, @"cachePtr"))->unpin(std::string(key.UTF8String));
+            result(nil);
+        }
+        else if ([m isEqualToString:@"setEvictionGranularity"]) {
+            NSString *key = args[@"key"];
+            NSString *granularity = args[@"granularity"];
+            toCache(llArg(args, @"cachePtr"))->setEvictionGranularity(
+                std::string(key.UTF8String), std::string(granularity.UTF8String));
+            result(nil);
+        }
+        else if ([m isEqualToString:@"listChunks"]) {
+            NSString *key = args[@"key"];
+            auto* cache = toCache(llArg(args, @"cachePtr"));
+            auto chunks = cache->listChunks(std::string(key.UTF8String));
+            NSMutableArray *arr = [NSMutableArray arrayWithCapacity:chunks.size()];
+            for (const auto& e : chunks) {
+                NSMutableDictionary *dict = [NSMutableDictionary dictionary];
+                dict[@"key"] = [NSString stringWithUTF8String:e.key.c_str()];
+                dict[@"url"] = [NSString stringWithUTF8String:e.url.c_str()];
+                dict[@"totalSize"] = @(e.totalSize);
+                dict[@"cachedBytes"] = @(e.cachedBytes);
+                dict[@"complete"] = @(e.complete);
+                dict[@"createdAt"] = @(e.createdAt);
+                dict[@"lastAccessedAt"] = @(e.lastAccessedAt);
+                dict[@"expiresAt"] = @(e.expiresAt);
+                dict[@"pinned"] = @(e.pinned);
+                dict[@"chunkIndex"] = @(e.chunkIndex);
+                if (!e.filename.empty()) dict[@"filename"] = [NSString stringWithUTF8String:e.filename.c_str()];
+                [arr addObject:dict];
+            }
+            result(toJSON(arr));
+        }
+        else if ([m isEqualToString:@"invalidateByTag"]) {
+            auto* cache = toCache(llArg(args, @"cachePtr"));
+            result(@(cache->invalidateByTag(std::string([strArg(args, @"tag") UTF8String]))));
+        }
+        else if ([m isEqualToString:@"clear"]) {
+            toCache(llArg(args, @"cachePtr"))->clear();
+            result(nil);
+        }
+        else if ([m isEqualToString:@"getStats"])                { [self handleGetStats:args result:result]; }
+        else if ([m isEqualToString:@"getMetrics"])              { [self handleGetMetrics:args result:result]; }
+        else if ([m isEqualToString:@"resetMetrics"]) {
+            toCache(llArg(args, @"cachePtr"))->resetMetrics();
+            result(nil);
+        }
+        else if ([m isEqualToString:@"entryCount"]) {
+            result(@((int)toCache(llArg(args, @"cachePtr"))->listAll().size()));
+        }
+        else if ([m isEqualToString:@"listAll"])                 { [self handleListAll:args result:result]; }
+        else if ([m isEqualToString:@"sync"])                    { [self handleSync:args result:result]; }
+        else if ([m isEqualToString:@"enqueueDownload"]) {
+            auto* cache = toCache(llArg(args, @"cachePtr"));
+            mediacache::DownloadRequest req;
+            req.key = [strArg(args, @"key") UTF8String];
+            req.url = [strArg(args, @"url") UTF8String];
+            req.rangeStart = llArg(args, @"rangeStart");
+            req.rangeEnd = llArg(args, @"rangeEnd");
+            req.priority = static_cast<mediacache::DownloadPriority>(intArg(args, @"priority", 1));
+            cache->downloadManager().enqueue(req);
+            result(nil);
+        }
+        else if ([m isEqualToString:@"cancelDownload"]) {
+            toCache(llArg(args, @"cachePtr"))->cancelDownload(std::string([strArg(args, @"key") UTF8String]));
+            result(nil);
+        }
+        else if ([m isEqualToString:@"createSession"]) {
+            auto* cache = toCache(llArg(args, @"cachePtr"));
+            mediacache::StreamingConfig sc;
+            sc.prefetchStrategy = static_cast<mediacache::PrefetchStrategy>(intArg(args, @"prefetchStrategy", 0));
+            sc.cacheStrategy = static_cast<mediacache::CacheStrategy>(intArg(args, @"cacheStrategy", 0));
+            auto session = cache->createStreamingSession(
+                std::string([strArg(args, @"key") UTF8String]),
+                std::string([strArg(args, @"url") UTF8String]), sc);
+            auto* ptr = new std::shared_ptr<mediacache::StreamingSession>(session);
+            result(@((long long)(intptr_t)ptr));
+        }
+        else if ([m isEqualToString:@"destroySession"]) {
+            auto* ptr = reinterpret_cast<std::shared_ptr<mediacache::StreamingSession>*>(
+                static_cast<intptr_t>(llArg(args, @"sessionPtr")));
+            delete ptr;
+            result(nil);
+        }
+        else if ([m isEqualToString:@"readBlocking"])            { [self handleReadBlocking:args result:result]; }
+        else if ([m isEqualToString:@"requestRange"]) {
+            auto* ptr = reinterpret_cast<std::shared_ptr<mediacache::StreamingSession>*>(
+                static_cast<intptr_t>(llArg(args, @"sessionPtr")));
+            (*ptr)->requestRange(llArg(args, @"start"), llArg(args, @"end"));
+            result(nil);
+        }
+        else if ([m isEqualToString:@"sessionPlayerIdle"]) {
+            auto* ptr = reinterpret_cast<std::shared_ptr<mediacache::StreamingSession>*>(
+                static_cast<intptr_t>(llArg(args, @"sessionPtr")));
+            (*ptr)->playerIdle();
+            result(nil);
+        }
+        else if ([m isEqualToString:@"getTotalSize"]) {
+            auto* cache = toCache(llArg(args, @"cachePtr"));
+            auto opt = cache->getMetadata(std::string([strArg(args, @"key") UTF8String]));
+            result(@(opt.has_value() ? opt->totalSize : (int64_t)-1));
+        }
+        else if ([m isEqualToString:@"getBufferedRanges"])       { [self handleGetBufferedRanges:args result:result]; }
+        else if ([m isEqualToString:@"onEvent"])                 { [self handleOnEvent:args result:result]; }
+        else if ([m isEqualToString:@"removeEvent"]) {
+            int lid = intArg(args, @"listenerId", 0);
+            {
+                std::lock_guard<std::mutex> lock(g_listenerMutex);
+                auto it = g_unsubscribers.find(lid);
+                if (it != g_unsubscribers.end()) {
+                    it->second();
+                    g_unsubscribers.erase(it);
+                }
+            }
+            result(nil);
+        }
+        else { result(FlutterMethodNotImplemented); }
+    } @catch (NSException *ex) {
+        result([FlutterError errorWithCode:@"NATIVE_ERROR" message:ex.reason details:nil]);
+    }
+}
+
+#pragma mark - create / destroy
+
+- (void)handleCreate:(NSDictionary *)args result:(FlutterResult)result {
+    mediacache::MediaCacheConfig cfg;
+    cfg.basePath = [strArg(args, @"basePath") UTF8String];
+
+    int64_t maxSize = llArg(args, @"maxSizeBytes");
+    if (maxSize > 0) cfg.maxCacheSize = maxSize;
+
+    cfg.defaultStrategy = static_cast<mediacache::CacheStrategy>(intArg(args, @"defaultStrategy", 0));
+    cfg.defaultTTL = llArg(args, @"defaultTTL");
+
+    int mcd = intArg(args, @"maxConcurrentDownloads", 6);
+    if (mcd > 0) cfg.maxConcurrentDownloads = mcd;
+
+    int64_t cim = llArg(args, @"cleanupIntervalMs");
+    if (cim > 0) cfg.cleanupIntervalMs = cim;
+
+    cfg.debug = intArg(args, @"debug", 0) != 0;
+    cfg.http = mediacache::createURLSessionHttp();
+
+    // Retry
+    if (intArg(args, @"retryEnabled", 0)) {
+        cfg.retryPolicy.enabled = true;
+        cfg.retryPolicy.maxRetries = intArg(args, @"retryMaxRetries", 3);
+        int bo = intArg(args, @"retryBackoff", 1);
+        switch (bo) {
+            case 0: cfg.retryPolicy.backoff = mediacache::BackoffStrategy::Fixed; break;
+            case 1: cfg.retryPolicy.backoff = mediacache::BackoffStrategy::Exponential; break;
+            case 2: cfg.retryPolicy.backoff = mediacache::BackoffStrategy::Linear; break;
+            default: cfg.retryPolicy.backoff = mediacache::BackoffStrategy::Exponential; break;
+        }
+        int64_t bd = llArg(args, @"retryBackoffDelayMs");
+        if (bd > 0) cfg.retryPolicy.backoffDelayMs = bd;
+        cfg.retryPolicy.retryOnReconnect = intArg(args, @"retryOnReconnect", 0) != 0;
+    }
+
+    // Eviction
+    {
+        int policyInt = intArg(args, @"evictionPolicy", 2);
+        mediacache::EvictionPolicyType ptype;
+        switch (policyInt) {
+            case 0:  ptype = mediacache::EvictionPolicyType::LRU; break;
+            case 1:  ptype = mediacache::EvictionPolicyType::LFU; break;
+            default: ptype = mediacache::EvictionPolicyType::Decay; break;
+        }
+        mediacache::DecayConfig dc;
+        int64_t halfLife = llArg(args, @"decayHalfLifeMs");
+        if (halfLife > 0) dc.decayHalfLifeMs = halfLife;
+        dc.sizeWeight = [args[@"sizeWeight"] doubleValue];
+        dc.ageWeight = [args[@"ageWeight"] doubleValue];
+        cfg.evictionPolicy = mediacache::createEvictionPolicy(ptype, dc);
+    }
+
+    // Proactive sweep
+    if (intArg(args, @"proactiveSweepEnabled", 0)) {
+        cfg.proactiveSweep.enabled = true;
+        double pct = [args[@"proactiveSweepTargetPct"] doubleValue];
+        if (pct > 0) cfg.proactiveSweep.targetPercent = pct;
+        double hrs = [args[@"proactiveSweepIntervalHours"] doubleValue];
+        if (hrs > 0) cfg.proactiveSweep.intervalHours = hrs;
+    }
+
+    // Idle cache decay
+    if (intArg(args, @"idleDecayEnabled", 0)) {
+        cfg.idleCacheDecay.enabled = true;
+        double days = [args[@"idleDecayHalfLifeDays"] doubleValue];
+        if (days > 0) cfg.idleCacheDecay.halfLifeDays = days;
+        cfg.idleCacheDecay.minBudgetBytes = llArg(args, @"idleDecayMinBudgetBytes");
+        double sweepHrs = [args[@"idleDecaySweepIntervalHours"] doubleValue];
+        if (sweepHrs > 0) cfg.idleCacheDecay.sweepIntervalHours = sweepHrs;
+    }
+
+    // Video chunking
+    if ([args[@"videoChunkingEnabled"] boolValue]) {
+        cfg.videoChunking.enabled = true;
+        int64_t cs = [args[@"videoChunkSizeBytes"] longLongValue];
+        if (cs > 0) cfg.videoChunking.chunkSizeBytes = cs;
+        if (args[@"videoChunkDefaultEvictionGranularity"])
+            cfg.videoChunking.defaultEvictionGranularity = [args[@"videoChunkDefaultEvictionGranularity"] UTF8String];
+    }
+
+    // Connectivity observer
+    mediacache::ConnectivityObserver* connectivityPtr = nullptr;
+    if (cfg.retryPolicy.enabled && cfg.retryPolicy.retryOnReconnect) {
+        connectivityPtr = new mediacache::ConnectivityObserver();
+        cfg.connectivity = std::shared_ptr<mediacache::ConnectivityObserver>(connectivityPtr, [](mediacache::ConnectivityObserver*){});
+    }
+
+    auto* cache = new mediacache::MediaCache(cfg);
+
+    result(@{
+        @"cachePtr": @((long long)(intptr_t)cache),
+        @"connectivityPtr": @((long long)(intptr_t)connectivityPtr),
+    });
+}
+
+- (void)handleDestroy:(NSDictionary *)args result:(FlutterResult)result {
+    auto* cache = toCache(llArg(args, @"cachePtr"));
+    long long connPtr = llArg(args, @"connectivityPtr");
+    delete cache;
+    if (connPtr != 0) {
+        delete reinterpret_cast<mediacache::ConnectivityObserver*>(static_cast<intptr_t>(connPtr));
+    }
+    result(nil);
+}
+
+#pragma mark - get
+
+- (void)handleGet:(NSDictionary *)args result:(FlutterResult)result {
+    auto* cache = toCache(llArg(args, @"cachePtr"));
+    NSString *url = strArg(args, @"url");
+
+    mediacache::GetOptions opts;
+    opts.strategy = static_cast<mediacache::CacheStrategy>(intArg(args, @"strategy", 0));
+    opts.ttl = llArg(args, @"ttl");
+    opts.ignoreServerHeaders = intArg(args, @"ignoreServerHeaders", 0) != 0;
+
+    id ckVal = args[@"cacheKey"];
+    if (ckVal && ckVal != [NSNull null]) opts.cacheKey = [ckVal UTF8String];
+
+    id intVal = args[@"integrity"];
+    if (intVal && intVal != [NSNull null]) opts.integrity = [intVal UTF8String];
+
+    NSArray *tags = args[@"tags"];
+    if ([tags isKindOfClass:[NSArray class]]) {
+        for (NSString *tag in tags) opts.tags.push_back(tag.UTF8String);
+    }
+
+    NSArray *hk = args[@"headerKeys"];
+    NSArray *hv = args[@"headerValues"];
+    if ([hk isKindOfClass:[NSArray class]] && hk.count > 0) {
+        for (NSUInteger i = 0; i < hk.count; i++) {
+            opts.headers[std::string([hk[i] UTF8String])] = std::string([hv[i] UTF8String]);
+        }
+    }
+
+    auto r = cache->get(std::string(url.UTF8String), opts);
+
+    NSDictionary *dict = @{
+        @"uri":       [NSString stringWithUTF8String:r.uri.c_str()],
+        @"fromCache": @(r.fromCache),
+        @"sizeBytes": @(r.sizeBytes),
+        @"key":       [NSString stringWithUTF8String:r.key.c_str()],
+        @"error":     r.error.empty() ? (id)[NSNull null] : [NSString stringWithUTF8String:r.error.c_str()],
+    };
+    result(toJSON(dict));
+}
+
+#pragma mark - stats / metrics
+
+- (void)handleGetStats:(NSDictionary *)args result:(FlutterResult)result {
+    auto s = toCache(llArg(args, @"cachePtr"))->stats();
+    result(toJSON(@{
+        @"totalSize":        @(s.totalSize),
+        @"maxSize":          @(s.maxSize),
+        @"entryCount":       @(s.entryCount),
+        @"usagePercent":     @(s.usagePercent),
+        @"activeDownloads":  @(s.activeDownloads),
+        @"queuedDownloads":  @(s.queuedDownloads),
+    }));
+}
+
+- (void)handleGetMetrics:(NSDictionary *)args result:(FlutterResult)result {
+    auto m = toCache(llArg(args, @"cachePtr"))->getMetrics();
+    result(toJSON(@{
+        @"totalRequests":              @(m.totalRequests),
+        @"cacheHits":                  @(m.cacheHits),
+        @"cacheMisses":                @(m.cacheMisses),
+        @"hitRate":                    @(m.hitRate),
+        @"totalBytesDownloaded":       @(m.totalBytesDownloaded),
+        @"totalBytesServedFromCache":  @(m.totalBytesServedFromCache),
+        @"bandwidthSaved":             @(m.bandwidthSaved),
+        @"bandwidthSavedPercent":      @(m.bandwidthSavedPercent),
+        @"avgCacheLatencyMs":          @(m.avgCacheLatencyMs),
+        @"avgNetworkLatencyMs":        @(m.avgNetworkLatencyMs),
+        @"totalErrors":                @(m.totalErrors),
+        @"totalRetries":               @(m.totalRetries),
+        @"failedDownloads":            @(m.failedDownloads),
+        @"activeDownloads":            @(m.activeDownloads),
+        @"queuedDownloads":            @(m.queuedDownloads),
+        @"completedDownloads":         @(m.completedDownloads),
+    }));
+}
+
+#pragma mark - listAll / sync
+
+- (void)handleListAll:(NSDictionary *)args result:(FlutterResult)result {
+    auto* cache = toCache(llArg(args, @"cachePtr"));
+    auto entries = cache->listAll();
+    if (entries.empty()) { result(@"[]"); return; }
+
+    NSMutableArray *arr = [NSMutableArray arrayWithCapacity:entries.size()];
+    for (const auto& e : entries) {
+        [arr addObject:entryToDictWithChunks(cache, e)];
+    }
+    result(toJSON(arr));
+}
+
+- (void)handleSync:(NSDictionary *)args result:(FlutterResult)result {
+    auto* cache = toCache(llArg(args, @"cachePtr"));
+    auto r = cache->sync(boolArg(args, @"removeOrphans", YES));
+    result(toJSON(@{
+        @"orphanedEntries": @((int)r.orphanedEntries.size()),
+        @"orphanedFiles":   @((int)r.orphanedFiles.size()),
+        @"removedFiles":    @(r.removedOrphanedFiles),
+    }));
+}
+
+#pragma mark - readBlocking
+
+- (void)handleReadBlocking:(NSDictionary *)args result:(FlutterResult)result {
+    auto* cache = toCache(llArg(args, @"cachePtr"));
+    NSString *key    = strArg(args, @"key");
+    int64_t offset   = llArg(args, @"offset");
+    int length       = intArg(args, @"length", 0);
+
+    if (length <= 0) {
+        result([FlutterStandardTypedData typedDataWithBytes:[NSData data]]);
+        return;
+    }
+
+    uint8_t *buf = (uint8_t*)malloc((size_t)length);
+    int bytesRead = cache->readBlockingInto(
+        std::string(key.UTF8String), offset, offset + length, buf, (size_t)length);
+    if (bytesRead > 0) {
+        NSData *data = [NSData dataWithBytes:buf length:(NSUInteger)bytesRead];
+        free(buf);
+        result([FlutterStandardTypedData typedDataWithBytes:data]);
+    } else {
+        free(buf);
+        result([FlutterStandardTypedData typedDataWithBytes:[NSData data]]);
+    }
+}
+
+#pragma mark - getBufferedRanges
+
+- (void)handleGetBufferedRanges:(NSDictionary *)args result:(FlutterResult)result {
+    auto* cache = toCache(llArg(args, @"cachePtr"));
+    NSString *key = strArg(args, @"key");
+    auto ranges = cache->getBufferedRanges(std::string(key.UTF8String));
+    NSMutableArray *arr = [NSMutableArray arrayWithCapacity:ranges.size() * 2];
+    for (const auto& r : ranges) {
+        [arr addObject:@(r.start)];
+        [arr addObject:@(r.end)];
+    }
+    result(arr);
+}
+
+#pragma mark - events
+
+- (void)handleOnEvent:(NSDictionary *)args result:(FlutterResult)result {
+    auto* cache = toCache(llArg(args, @"cachePtr"));
+    long long cachePtr = llArg(args, @"cachePtr");
+    int eventType = intArg(args, @"eventType", 0);
+
+    int listenerId;
+    {
+        std::lock_guard<std::mutex> lock(g_listenerMutex);
+        listenerId = g_nextListenerId++;
+    }
+
+    __weak FlutterMediaCachePlugin *weakSelf = self;
+    long long capturedCachePtr = cachePtr;
+
+    auto unsub = cache->on(static_cast<mediacache::EventType>(eventType),
+        [weakSelf, capturedCachePtr](const mediacache::CacheEvent& event) {
+            FlutterMediaCachePlugin *strongSelf = weakSelf;
+            if (!strongSelf) return;
+            NSString *k = [NSString stringWithUTF8String:event.key.c_str()];
+            NSDictionary *evt = @{
+                @"cachePtr":  @(capturedCachePtr),
+                @"type":      @(static_cast<int>(event.type)),
+                @"key":       k,
+                @"sizeBytes": @(event.sizeBytes),
+                @"percent":   @(event.percent),
+            };
+            dispatch_async(dispatch_get_main_queue(), ^{
+                FlutterEventSink sink = strongSelf.eventSink;
+                if (sink) sink(evt);
+            });
+        });
+
+    {
+        std::lock_guard<std::mutex> lock(g_listenerMutex);
+        g_unsubscribers[listenerId] = std::move(unsub);
+    }
+
+    result(@(listenerId));
+}
+
+@end

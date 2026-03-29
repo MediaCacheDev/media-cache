@@ -3,8 +3,8 @@
 static const int64_t kChunkSize = 256 * 1024;
 
 @implementation CachedVideoResourceLoader {
-    mc_cache_t _cachePtr;
-    mc_session_t _session;
+    mediacache::MediaCache* _cache;
+    std::shared_ptr<mediacache::StreamingSession> _session;
     NSString *_key;
     NSURL *_originalURL;
     int _prefetchStrategy;
@@ -14,14 +14,14 @@ static const int64_t kChunkSize = 256 * 1024;
     dispatch_queue_t _resolveQueue;
 }
 
-- (instancetype)initWithCachePtr:(mc_cache_t)cachePtr
-                             key:(NSString *)key
-                     originalURL:(NSURL *)originalURL
-                prefetchStrategy:(int)prefetchStrategy
-                   cacheStrategy:(int)cacheStrategy {
+- (instancetype)initWithCache:(mediacache::MediaCache*)cache
+                          key:(NSString *)key
+                  originalURL:(NSURL *)originalURL
+             prefetchStrategy:(int)prefetchStrategy
+                cacheStrategy:(int)cacheStrategy {
     self = [super init];
     if (self) {
-        _cachePtr = cachePtr;
+        _cache = cache;
         _key = [key copy];
         _originalURL = [originalURL copy];
         _prefetchStrategy = prefetchStrategy;
@@ -29,16 +29,18 @@ static const int64_t kChunkSize = 256 * 1024;
         _contentLengthResolved = NO;
         _fullDownloadStarted = NO;
         _resolveQueue = dispatch_queue_create("com.mediacache.rn.resolve", DISPATCH_QUEUE_SERIAL);
-        _session = mc_create_session(cachePtr, key.UTF8String, originalURL.absoluteString.UTF8String, prefetchStrategy, cacheStrategy);
+
+        mediacache::StreamingConfig sc;
+        sc.prefetchStrategy = static_cast<mediacache::PrefetchStrategy>(prefetchStrategy);
+        sc.cacheStrategy = static_cast<mediacache::CacheStrategy>(cacheStrategy);
+        _session = cache->createStreamingSession(
+            std::string(key.UTF8String), std::string(originalURL.absoluteString.UTF8String), sc);
     }
     return self;
 }
 
 - (void)dealloc {
-    if (_session) {
-        mc_destroy_session(_session);
-        _session = NULL;
-    }
+    _session.reset();
 }
 
 #pragma mark - AVAssetResourceLoaderDelegate
@@ -53,7 +55,7 @@ shouldWaitForLoadingOfRequestedResource:(AVAssetResourceLoadingRequest *)loading
 
 - (void)resourceLoader:(AVAssetResourceLoader *)resourceLoader
 didCancelLoadingRequest:(AVAssetResourceLoadingRequest *)loadingRequest {
-    mc_session_player_idle(_session);
+    if (_session) _session->playerIdle();
 }
 
 #pragma mark - Private
@@ -94,7 +96,7 @@ didCancelLoadingRequest:(AVAssetResourceLoadingRequest *)loadingRequest {
         return;
     }
 
-    mc_request_range(_session, offset, end);
+    _session->requestRange(offset, end);
 
     int64_t currentOffset = offset;
     uint8_t buffer[kChunkSize];
@@ -105,9 +107,8 @@ didCancelLoadingRequest:(AVAssetResourceLoadingRequest *)loadingRequest {
         int64_t chunkEnd = MIN(currentOffset + kChunkSize, end);
         int thisLength = (int)(chunkEnd - currentOffset);
 
-        int bytesRead = mc_read_blocking(_cachePtr, _key.UTF8String,
-                                         currentOffset, chunkEnd,
-                                         buffer, thisLength);
+        int bytesRead = _cache->readBlockingInto(
+            std::string(_key.UTF8String), currentOffset, chunkEnd, buffer, thisLength);
 
         if (bytesRead > 0) {
             [dataRequest respondWithData:[NSData dataWithBytes:buffer length:bytesRead]];
@@ -124,11 +125,11 @@ didCancelLoadingRequest:(AVAssetResourceLoadingRequest *)loadingRequest {
 }
 
 - (void)startFullDownloadIfNeeded {
-    if (_prefetchStrategy != MC_PREFETCH_FULL) return;
+    if (_prefetchStrategy != static_cast<int>(mediacache::PrefetchStrategy::Full)) return;
     if (_contentLength <= 0) return;
     if (_fullDownloadStarted) return;
     _fullDownloadStarted = YES;
-    mc_request_range(_session, 0, _contentLength);
+    _session->requestRange(0, _contentLength);
 }
 
 - (void)resolveContentLengthIfNeeded {

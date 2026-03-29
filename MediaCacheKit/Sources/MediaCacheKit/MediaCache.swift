@@ -268,77 +268,66 @@ public typealias Cancellable = @Sendable () -> Void
 // MARK: - MediaCache
 
 /// Thread-safe media cache backed by a C++ core with disk-backed range storage,
-/// priority download queue, and LRU eviction.
+/// priority download queue, and configurable eviction.
 public final class MediaCache: @unchecked Sendable {
-    private let native: mc_cache_t
+    private let native: MCNativeCache
     private let lock = NSLock()
-    private var activeListeners: [(listenerId: Int32, context: UnsafeMutableRawPointer)] = []
-    private var connectivityObserver: UnsafeMutableRawPointer?
+    private var activeCancellables: [Int: MCCancellable] = [:]
+    private var nextCancelId = 0
     public let defaultStrategy: CacheStrategy
 
     /// Creates a cache instance with a URLSession-based HTTP backend.
     public init(config: CacheConfig = CacheConfig()) {
-        var observer: UnsafeMutableRawPointer?
-        if config.retryEnabled && config.retryOnReconnect {
-            observer = mc_create_connectivity_observer()
+        var evictionType: Int32 = 2  // Decay default
+        var decayHalfLifeMs: Int64 = 604_800_000
+        var sizeWeight: Double = 0.0
+        var ageWeight: Double = 0.0
+
+        if let builtIn = config.evictionPolicy as? BuiltInEvictionPolicyProtocol {
+            evictionType = builtIn.nativeType
+            decayHalfLifeMs = builtIn.decayHalfLifeMs
+            sizeWeight = builtIn.sizeWeight
+            ageWeight = builtIn.ageWeight
         }
 
-        native = config.basePath.withCString { cPath in
-            config.videoChunking.defaultEvictionGranularity.withCString { cGranularity in
-                var c = mc_config_t()
-                c.base_path = cPath
-                c.max_size_bytes = config.maxSizeBytes
-                c.default_strategy = config.defaultStrategy.rawValue
-                c.default_ttl = config.defaultTTL
-                c.max_concurrent_downloads = Int32(config.maxConcurrentDownloads)
-                c.cleanup_interval_ms = config.cleanupIntervalMs
-                c.debug = config.debug ? 1 : 0
-                c.http = nil
-                c.retry.enabled = config.retryEnabled ? 1 : 0
-                c.retry.max_retries = Int32(config.retryMaxRetries)
-                c.retry.backoff = config.retryBackoff.rawValue
-                c.retry.backoff_delay_ms = config.retryBackoffDelayMs
-                c.retry.retry_on_reconnect = config.retryOnReconnect ? 1 : 0
-                c.connectivity = observer
-                if let builtIn = config.evictionPolicy as? BuiltInEvictionPolicyProtocol {
-                    c.eviction_policy = builtIn.nativeType
-                    c.decay_half_life_ms = builtIn.decayHalfLifeMs
-                    c.size_weight = builtIn.sizeWeight
-                    c.age_weight = builtIn.ageWeight
-                } else {
-                    c.eviction_policy = 2 // Decay default for custom (C++ side)
-                }
-                c.proactive_sweep_enabled = config.proactiveSweep.enabled ? 1 : 0
-                c.proactive_sweep_target_pct = config.proactiveSweep.targetPercent
-                c.proactive_sweep_interval_hours = config.proactiveSweep.intervalHours
-                c.idle_decay_enabled = config.idleCacheDecay.enabled ? 1 : 0
-                c.idle_decay_half_life_days = config.idleCacheDecay.halfLifeDays
-                c.idle_decay_min_budget_bytes = config.idleCacheDecay.minBudgetBytes
-                c.idle_decay_sweep_interval_hours = config.idleCacheDecay.sweepIntervalHours
-                if config.videoChunking.enabled {
-                    c.video_chunking_enabled = 1
-                    c.video_chunk_size_bytes = config.videoChunking.chunkSizeBytes
-                    c.video_chunk_default_eviction_granularity = cGranularity
-                }
-                return mc_create_with_urlsession(&c)
-            }
-        }
-        connectivityObserver = observer
+        native = MCNativeCache(
+            basePath: config.basePath,
+            maxSizeBytes: config.maxSizeBytes,
+            defaultStrategy: config.defaultStrategy.rawValue,
+            defaultTTL: config.defaultTTL,
+            maxConcurrentDownloads: Int32(config.maxConcurrentDownloads),
+            cleanupIntervalMs: config.cleanupIntervalMs,
+            debug: config.debug,
+            retryEnabled: config.retryEnabled,
+            retryMaxRetries: Int32(config.retryMaxRetries),
+            retryBackoff: config.retryBackoff.rawValue,
+            retryBackoffDelayMs: config.retryBackoffDelayMs,
+            retryOnReconnect: config.retryOnReconnect,
+            evictionPolicy: evictionType,
+            decayHalfLifeMs: decayHalfLifeMs,
+            sizeWeight: sizeWeight,
+            ageWeight: ageWeight,
+            proactiveSweepEnabled: config.proactiveSweep.enabled,
+            proactiveSweepTargetPct: config.proactiveSweep.targetPercent,
+            proactiveSweepIntervalHours: config.proactiveSweep.intervalHours,
+            idleDecayEnabled: config.idleCacheDecay.enabled,
+            idleDecayHalfLifeDays: config.idleCacheDecay.halfLifeDays,
+            idleDecayMinBudgetBytes: config.idleCacheDecay.minBudgetBytes,
+            idleDecaySweepIntervalHours: config.idleCacheDecay.sweepIntervalHours,
+            videoChunkingEnabled: config.videoChunking.enabled,
+            videoChunkSizeBytes: config.videoChunking.chunkSizeBytes,
+            videoChunkDefaultEvictionGranularity: config.videoChunking.defaultEvictionGranularity
+        )
         defaultStrategy = config.defaultStrategy
     }
 
     deinit {
         lock.lock()
-        for (listenerId, context) in activeListeners {
-            mc_remove_event(native, listenerId)
-            Unmanaged<_EventContext>.fromOpaque(context).release()
+        for (_, cancel) in activeCancellables {
+            cancel()
         }
-        activeListeners.removeAll()
+        activeCancellables.removeAll()
         lock.unlock()
-        if let obs = connectivityObserver {
-            mc_destroy_connectivity_observer(obs)
-        }
-        mc_destroy(native)
     }
 
     // MARK: Get / Has
@@ -356,77 +345,32 @@ public final class MediaCache: @unchecked Sendable {
 
     /// Get with full options (cacheKey, ignoreServerHeaders, integrity, headers, tags, resolveSignedUrl).
     public func get(_ url: String, options: GetOptions) throws -> CacheResult {
-        var tagPtrs = options.tags.map { strdup($0) }
-        var headerKeyPtrs = options.headers.keys.map { strdup($0) }
-        var headerValPtrs = options.headers.values.map { strdup($0) }
-        defer {
-            tagPtrs.forEach { free($0) }
-            headerKeyPtrs.forEach { free($0) }
-            headerValPtrs.forEach { free($0) }
-        }
+        let mcOpts = MCGetOptions()
+        mcOpts.strategy = options.strategy.rawValue
+        mcOpts.ttl = options.ttl
+        mcOpts.cacheKey = options.cacheKey
+        mcOpts.ignoreServerHeaders = options.ignoreServerHeaders
+        mcOpts.integrity = options.integrity
+        mcOpts.tags = options.tags
+        mcOpts.headers = options.headers
 
-        var cOpts = mc_get_options_t()
-        cOpts.strategy = options.strategy.rawValue
-        cOpts.ttl = options.ttl
-        cOpts.ignore_server_headers = options.ignoreServerHeaders ? 1 : 0
-        cOpts.tag_count = Int32(tagPtrs.count)
-        cOpts.header_count = Int32(headerKeyPtrs.count)
-
-        var resolverBox: _SignedUrlResolverBox? = nil
         if let resolver = options.resolveSignedUrl {
-            resolverBox = _SignedUrlResolverBox(resolver: resolver)
-            let unmanaged = Unmanaged.passRetained(resolverBox!)
-            cOpts.resolve_signed_url = { key, urlOut, urlOutSize, ctx in
-                guard let ctx = ctx, let key = key else { return -1 }
-                let box = Unmanaged<_SignedUrlResolverBox>.fromOpaque(ctx).takeUnretainedValue()
-                let result = box.resolver(String(cString: key))
-                let cStr = result.url.utf8CString
-                let len = min(cStr.count, Int(urlOutSize) - 1)
-                cStr.withUnsafeBufferPointer { buf in
-                    urlOut?.update(from: buf.baseAddress!, count: len)
-                }
-                urlOut?[len] = 0
-                return result.expiresAt
-            }
-            cOpts.resolve_signed_url_ctx = unmanaged.toOpaque()
-        }
-
-        let r: mc_get_result_t = withOptionalCString(options.cacheKey) { cKey in
-            withOptionalCString(options.integrity) { cIntegrity in
-                cOpts.cache_key = cKey
-                cOpts.integrity = cIntegrity
-                return tagPtrs.withUnsafeMutableBufferPointer { tagsP in
-                    cOpts.tags = tagsP.count > 0
-                        ? UnsafeMutableRawPointer(tagsP.baseAddress!).assumingMemoryBound(to: UnsafePointer<CChar>?.self)
-                        : nil
-                    return headerKeyPtrs.withUnsafeMutableBufferPointer { hkP in
-                        headerValPtrs.withUnsafeMutableBufferPointer { hvP in
-                            cOpts.header_keys = hkP.count > 0
-                                ? UnsafeMutableRawPointer(hkP.baseAddress!).assumingMemoryBound(to: UnsafePointer<CChar>?.self)
-                                : nil
-                            cOpts.header_values = hvP.count > 0
-                                ? UnsafeMutableRawPointer(hvP.baseAddress!).assumingMemoryBound(to: UnsafePointer<CChar>?.self)
-                                : nil
-                            return mc_get(native, url, &cOpts)
-                        }
-                    }
-                }
+            mcOpts.resolveSignedUrl = { key in
+                let result = resolver(key)
+                return MCSignedUrlResult(url: result.url, expiresAt: result.expiresAt)
             }
         }
 
-        if let resolverBox = resolverBox {
-            Unmanaged.passUnretained(resolverBox).release()
-        }
+        let r = native.get(url, options: mcOpts)
 
-        if let errPtr = r.error {
-            let msg = String(cString: errPtr)
-            throw CacheOnlyMissError(key: _string(r.key), message: msg)
+        if let error = r.error {
+            throw CacheOnlyMissError(key: r.key, message: error)
         }
         return CacheResult(
-            uri: _string(r.uri),
-            fromCache: r.from_cache != 0,
-            sizeBytes: r.size_bytes,
-            key: _string(r.key)
+            uri: r.uri,
+            fromCache: r.fromCache,
+            sizeBytes: r.sizeBytes,
+            key: r.key
         )
     }
 
@@ -435,110 +379,83 @@ public final class MediaCache: @unchecked Sendable {
     }
 
     public func has(_ key: String) -> Bool {
-        mc_has(native, key) != 0
+        native.has(key)
     }
 
     // MARK: Connectivity
 
     public func setOnline(_ online: Bool) {
-        if let obs = connectivityObserver {
-            mc_set_online(obs, online ? 1 : 0)
-        }
+        native.setOnline(online)
     }
 
     // MARK: Invalidation
 
     public func invalidate(_ key: String) {
-        mc_invalidate(native, key)
+        native.invalidate(key)
     }
 
     @discardableResult
     public func invalidateByTag(_ tag: String) -> Int {
-        Int(mc_invalidate_by_tag(native, tag))
+        Int(native.invalidateByTag(tag))
     }
 
     public func clear() {
-        mc_clear(native)
+        native.clear()
     }
 
     // MARK: Stats & Metrics
 
     public var stats: CacheStats {
-        let s = mc_get_stats(native)
-        let cap = max(s.max_size, 1)
+        let s = native.stats()
         return CacheStats(
-            totalSize: s.total_size,
-            maxSize: s.max_size,
-            entryCount: Int(s.entry_count),
-            usagePercent: Double(s.total_size) / Double(cap) * 100.0,
-            activeDownloads: Int(s.active_downloads),
-            queuedDownloads: Int(s.queued_downloads)
+            totalSize: s.totalSize,
+            maxSize: s.maxSize,
+            entryCount: Int(s.entryCount),
+            usagePercent: s.usagePercent,
+            activeDownloads: Int(s.activeDownloads),
+            queuedDownloads: Int(s.queuedDownloads)
         )
     }
 
     public var metrics: CacheMetrics {
-        let m = mc_get_metrics(native)
+        let m = native.metrics()
         return CacheMetrics(
-            totalRequests: m.total_requests,
-            cacheHits: m.cache_hits,
-            cacheMisses: m.cache_misses,
-            hitRate: m.hit_rate,
-            totalBytesDownloaded: m.total_bytes_downloaded,
-            totalBytesServedFromCache: m.total_bytes_served_from_cache,
-            bandwidthSaved: m.bandwidth_saved,
-            bandwidthSavedPercent: m.bandwidth_saved_percent,
-            avgCacheLatencyMs: m.avg_cache_latency_ms,
-            avgNetworkLatencyMs: m.avg_network_latency_ms,
-            totalErrors: m.total_errors,
-            failedDownloads: m.failed_downloads,
-            activeDownloads: Int(m.active_downloads),
-            completedDownloads: Int(m.completed_downloads)
+            totalRequests: m.totalRequests,
+            cacheHits: m.cacheHits,
+            cacheMisses: m.cacheMisses,
+            hitRate: m.hitRate,
+            totalBytesDownloaded: m.totalBytesDownloaded,
+            totalBytesServedFromCache: m.totalBytesServedFromCache,
+            bandwidthSaved: m.bandwidthSaved,
+            bandwidthSavedPercent: m.bandwidthSavedPercent,
+            avgCacheLatencyMs: m.avgCacheLatencyMs,
+            avgNetworkLatencyMs: m.avgNetworkLatencyMs,
+            totalErrors: m.totalErrors,
+            failedDownloads: m.failedDownloads,
+            activeDownloads: Int(m.activeDownloads),
+            completedDownloads: Int(m.completedDownloads)
         )
     }
 
     public func resetMetrics() {
-        mc_reset_metrics(native)
+        native.resetMetrics()
     }
 
     // MARK: Entries
 
     public var entries: [CacheEntry] {
-        let count = max(Int(mc_entry_count(native)), 0)
-        guard count > 0 else { return [] }
-
-        let bufSize = count + 16
-        var raw = [mc_entry_t](repeating: mc_entry_t(), count: bufSize)
-        let actual = Int(mc_list_all(native, &raw, Int32(bufSize)))
-
-        return raw.prefix(actual).map { e in
-            CacheEntry(
-                key: _string(e.key),
-                url: _string(e.url),
-                totalSize: e.total_size,
-                cachedBytes: e.cached_bytes,
-                complete: e.complete != 0,
-                pinned: e.pinned != 0,
-                chunkIndex: e.chunk_index,
-                chunkCount: Int(e.chunk_count),
-                cachedChunkCount: Int(e.cached_chunk_count),
-                evictionGranularity: e.eviction_granularity.map { String(cString: $0) },
-                filename: e.filename.map { String(cString: $0) },
-                createdAt: Date(timeIntervalSince1970: Double(e.created_at) / 1000.0),
-                lastAccessedAt: Date(timeIntervalSince1970: Double(e.last_accessed_at) / 1000.0),
-                expiresAt: e.expires_at > 0 ? Date(timeIntervalSince1970: Double(e.expires_at) / 1000.0) : nil
-            )
-        }
+        native.listAll().map { _entryFromObj($0) }
     }
 
     // MARK: Sync
 
     @discardableResult
     public func sync(removeOrphans: Bool = true) -> SyncResult {
-        let r = mc_sync(native, removeOrphans ? 1 : 0)
+        let r = native.sync(removeOrphans)
         return SyncResult(
-            orphanedEntries: Int(r.orphaned_entries),
-            orphanedFiles: Int(r.orphaned_files),
-            removedFiles: Int(r.removed_files)
+            orphanedEntries: Int(r.orphanedEntries),
+            orphanedFiles: Int(r.orphanedFiles),
+            removedFiles: Int(r.removedFiles)
         )
     }
 
@@ -547,40 +464,28 @@ public final class MediaCache: @unchecked Sendable {
     /// Subscribe to cache events. Returns a cancellation closure that removes the listener.
     @discardableResult
     public func on(_ eventType: EventType, handler: @escaping @Sendable (CacheEvent) -> Void) -> Cancellable {
-        let ctx = _EventContext(handler: handler)
-        let ptr = Unmanaged.passRetained(ctx).toOpaque()
-
-        let lid = mc_on_event(
-            native,
-            eventType.rawValue,
-            { rawType, keyPtr, sizeBytes, percent, userData in
-                guard let userData else { return }
-                let ctx = Unmanaged<_EventContext>.fromOpaque(userData).takeUnretainedValue()
-                let event = CacheEvent(
-                    type: EventType(rawValue: rawType) ?? .error,
-                    key: keyPtr.map { String(cString: $0) } ?? "",
-                    sizeBytes: sizeBytes,
-                    percent: percent
-                )
-                ctx.handler(event)
-            },
-            ptr
-        )
+        let cancel: MCCancellable = native.on(eventType.rawValue) { mcEvent in
+            let event = CacheEvent(
+                type: EventType(rawValue: Int32(mcEvent.type)) ?? .error,
+                key: mcEvent.key,
+                sizeBytes: mcEvent.sizeBytes,
+                percent: mcEvent.percent
+            )
+            handler(event)
+        }
 
         lock.lock()
-        activeListeners.append((listenerId: lid, context: ptr))
+        let cancelId = nextCancelId
+        nextCancelId += 1
+        activeCancellables[cancelId] = cancel
         lock.unlock()
 
-        let ptrBits = Int(bitPattern: ptr)
         return { [weak self] in
+            cancel()
             guard let self else { return }
-            mc_remove_event(self.native, lid)
             self.lock.lock()
-            self.activeListeners.removeAll { $0.listenerId == lid }
+            self.activeCancellables.removeValue(forKey: cancelId)
             self.lock.unlock()
-            if let raw = UnsafeMutableRawPointer(bitPattern: ptrBits) {
-                Unmanaged<_EventContext>.fromOpaque(raw).release()
-            }
         }
     }
 
@@ -593,10 +498,9 @@ public final class MediaCache: @unchecked Sendable {
     }
 
     public func bufferedRanges(for key: String) -> [ByteRange] {
-        let maxRanges = 256
-        var flat = [Int64](repeating: 0, count: maxRanges * 2)
-        let count = Int(mc_get_buffered_ranges(native, key, &flat, Int32(maxRanges)))
-        return (0..<count).map { ByteRange(start: flat[$0 * 2], end: flat[$0 * 2 + 1]) }
+        native.bufferedRanges(forKey: key).map {
+            ByteRange(start: $0.start, end: $0.end)
+        }
     }
 
     // MARK: Downloads
@@ -604,97 +508,68 @@ public final class MediaCache: @unchecked Sendable {
     public func enqueueDownload(key: String, url: String,
                                 rangeStart: Int64 = -1, rangeEnd: Int64 = -1,
                                 priority: DownloadPriority = .normal) {
-        mc_enqueue_download(native, key, url, rangeStart, rangeEnd, priority.rawValue)
+        native.enqueueDownload(withKey: key, url: url,
+                               rangeStart: rangeStart, rangeEnd: rangeEnd,
+                               priority: priority.rawValue)
     }
 
     public func cancelDownload(_ key: String) {
-        mc_cancel_download(native, key)
+        native.cancelDownload(key)
     }
 
     // MARK: Streaming
 
     /// Read a byte range synchronously, blocking until data is available or timeout.
     public func readBlocking(key: String, start: Int64, end: Int64) -> Data? {
-        let length = Int(end - start)
-        guard length > 0 else { return nil }
-        var buffer = [UInt8](repeating: 0, count: length)
-        let n = mc_read_blocking(native, key, start, end, &buffer, buffer.count)
-        guard n > 0 else { return nil }
-        return Data(buffer.prefix(Int(n)))
+        native.readBlockingKey(key, start: start, end: end)
     }
 
     /// Create a streaming session for progressive download / playback.
     public func createSession(key: String, url: String,
                               strategy: CacheStrategy? = nil) -> StreamingSession {
         let resolvedStrategy = strategy ?? defaultStrategy
-        return StreamingSession(cache: native, key: key, url: url, cacheStrategy: resolvedStrategy)
+        return StreamingSession(native: native, key: key, url: url, cacheStrategy: resolvedStrategy)
     }
 
     // MARK: Sweep & Activity
 
     /// Reset the idle decay timer. Called automatically on cache operations.
     public func markActive() {
-        mc_mark_active(native)
+        native.markActive()
     }
 
     /// Run a proactive sweep on demand. Returns number of entries evicted.
     @discardableResult
     public func runProactiveSweep() -> Int {
-        Int(mc_run_proactive_sweep(native))
+        Int(native.runProactiveSweep())
     }
 
     /// Run an idle decay sweep on demand. Returns number of entries evicted.
     @discardableResult
     public func runIdleSweep() -> Int {
-        Int(mc_run_idle_sweep(native))
+        Int(native.runIdleSweep())
     }
 
     /// Run both proactive and idle sweeps. Used by background tasks.
     @discardableResult
     public func runBackgroundSweep() -> Int {
-        Int(mc_run_background_sweep(native))
+        Int(native.runBackgroundSweep())
     }
 
     public func pin(_ key: String) {
-        mc_pin(native, key)
+        native.pin(key)
     }
 
     public func unpin(_ key: String) {
-        mc_unpin(native, key)
+        native.unpin(key)
     }
 
     public func setEvictionGranularity(_ key: String, granularity: String) {
-        key.withCString { k in
-            granularity.withCString { g in
-                mc_set_video_eviction_granularity(native, k, g)
-            }
-        }
+        native.setEvictionGranularity(key, granularity: granularity)
     }
 
     public func listChunks(_ key: String) -> [CacheEntry] {
-        key.withCString { cKey in
-            var entries = [mc_entry_t](repeating: mc_entry_t(), count: 500)
-            let count = mc_list_chunks(native, cKey, &entries, Int32(entries.count))
-            return (0..<Int(count)).map { i in
-                let e = entries[i]
-                return CacheEntry(
-                    key: _string(e.key),
-                    url: _string(e.url),
-                    totalSize: e.total_size,
-                    cachedBytes: e.cached_bytes,
-                    complete: e.complete != 0,
-                    pinned: e.pinned != 0,
-                    chunkIndex: e.chunk_index,
-                    chunkCount: Int(e.chunk_count),
-                    cachedChunkCount: Int(e.cached_chunk_count),
-                    evictionGranularity: e.eviction_granularity.map { String(cString: $0) },
-                    filename: e.filename.map { String(cString: $0) },
-                    createdAt: Date(timeIntervalSince1970: Double(e.created_at) / 1000.0),
-                    lastAccessedAt: Date(timeIntervalSince1970: Double(e.last_accessed_at) / 1000.0),
-                    expiresAt: e.expires_at > 0 ? Date(timeIntervalSince1970: Double(e.expires_at) / 1000.0) : nil
-                )
-            }
-        }
+        native.listChunks(key).map { _entryFromObj($0) }
     }
 
     /// Register a BGProcessingTask for background sweeps (iOS 13+).
@@ -736,73 +611,58 @@ public final class MediaCache: @unchecked Sendable {
 
     // MARK: Native Access
 
-    /// Raw C pointer for advanced interop (e.g. `CacheResourceLoaderDelegate`).
-    public var nativePointer: mc_cache_t { native }
+    /// The underlying Obj-C++ wrapper for advanced interop (e.g. `CacheResourceLoaderDelegate`).
+    public var nativeWrapper: MCNativeCache { native }
 
-    /// Connectivity observer pointer for use with `NWPathConnectivityBridge`.
-    /// Returns `nil` if retry-on-reconnect is not enabled.
-    public var connectivityObserverPointer: UnsafeMutableRawPointer? { connectivityObserver }
+    /// Whether this cache has a connectivity observer (retry-on-reconnect enabled).
+    public var hasConnectivityObserver: Bool { native.hasConnectivityObserver() }
 }
 
 // MARK: - StreamingSession
 
-/// Wraps a `mc_session_t` handle for range-request-driven playback.
+/// Wraps an `MCStreamingSession` handle for range-request-driven playback.
 public final class StreamingSession: @unchecked Sendable {
-    private let cache: mc_cache_t
-    private let session: mc_session_t
+    private let nativeCache: MCNativeCache
+    private let session: MCStreamingSession
     public let key: String
 
-    init(cache: mc_cache_t, key: String, url: String,
+    init(native: MCNativeCache, key: String, url: String,
          prefetchStrategy: Int32 = 0, cacheStrategy: CacheStrategy = .cacheFirst) {
-        self.cache = cache
+        self.nativeCache = native
         self.key = key
-        self.session = mc_create_session(cache, key, url, prefetchStrategy, cacheStrategy.rawValue)
-    }
-
-    deinit {
-        mc_destroy_session(session)
+        self.session = native.createSession(withKey: key, url: url,
+                                            prefetchStrategy: prefetchStrategy,
+                                            cacheStrategy: cacheStrategy.rawValue)
     }
 
     public func requestRange(start: Int64, end: Int64) {
-        mc_request_range(session, start, end)
+        session.requestRange(from: start, to: end)
     }
 
     public func read(start: Int64, end: Int64) -> Data? {
-        let length = Int(end - start)
-        guard length > 0 else { return nil }
-        var buffer = [UInt8](repeating: 0, count: length)
-        let n = mc_read_blocking(cache, key, start, end, &buffer, buffer.count)
-        guard n > 0 else { return nil }
-        return Data(buffer.prefix(Int(n)))
+        nativeCache.readBlockingKey(key, start: start, end: end)
     }
 }
 
 // MARK: - Private Helpers
 
-private func _string(_ ptr: UnsafePointer<CChar>!) -> String {
-    guard let ptr else { return "" }
-    return String(cString: ptr)
-}
-
-private final class _SignedUrlResolverBox: @unchecked Sendable {
-    let resolver: SignedUrlResolver
-    init(resolver: @escaping SignedUrlResolver) {
-        self.resolver = resolver
-    }
-}
-
-private final class _EventContext: @unchecked Sendable {
-    let handler: @Sendable (CacheEvent) -> Void
-    init(handler: @escaping @Sendable (CacheEvent) -> Void) {
-        self.handler = handler
-    }
-}
-
-private func withOptionalCString<R>(_ string: String?, _ body: (UnsafePointer<CChar>?) -> R) -> R {
-    if let string = string {
-        return string.withCString { body($0) }
-    }
-    return body(nil)
+private func _entryFromObj(_ e: MCCacheEntryObj) -> CacheEntry {
+    CacheEntry(
+        key: e.key,
+        url: e.url,
+        totalSize: e.totalSize,
+        cachedBytes: e.cachedBytes,
+        complete: e.complete,
+        pinned: e.pinned,
+        chunkIndex: e.chunkIndex,
+        chunkCount: Int(e.chunkCount),
+        cachedChunkCount: Int(e.cachedChunkCount),
+        evictionGranularity: e.evictionGranularity,
+        filename: e.filename,
+        createdAt: Date(timeIntervalSince1970: Double(e.createdAt) / 1000.0),
+        lastAccessedAt: Date(timeIntervalSince1970: Double(e.lastAccessedAt) / 1000.0),
+        expiresAt: e.expiresAt > 0 ? Date(timeIntervalSince1970: Double(e.expiresAt) / 1000.0) : nil
+    )
 }
 
 // MARK: - Background Sweep Scheduling

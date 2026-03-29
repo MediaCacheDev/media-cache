@@ -6,12 +6,13 @@
 #import <React/RCTEventDispatcher.h>
 #import <React/RCTUIManager.h>
 #import "CachedVideoResourceLoader.h"
-#include <mediacache/mediacache.h>
+#include <mediacache/media_cache.h>
+#include "../../MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.h"
 
 @class MediaCacheModule;
 
 @interface MediaCacheModule : NSObject
-+ (mc_cache_t)sharedCacheForInstanceId:(int)instanceId;
++ (mediacache::MediaCache*)sharedCacheForInstanceId:(int)instanceId;
 @end
 
 @interface CachedVideoView : UIView
@@ -22,7 +23,7 @@
 @property (nonatomic, copy) RCTBubblingEventBlock onProgress;
 @property (nonatomic, copy) RCTBubblingEventBlock onEnd;
 @property (nonatomic, copy) RCTBubblingEventBlock onPlaybackStateChanged;
-@property (nonatomic, assign) mc_cache_t ownedCache;
+@property (nonatomic, assign) mediacache::MediaCache* ownedCache;
 @property (nonatomic, strong) CachedVideoResourceLoader *resourceLoader;
 @property (nonatomic, assign) int cacheInstanceId;
 @end
@@ -34,6 +35,7 @@
     if (self) {
         self.backgroundColor = [UIColor blackColor];
         _cacheInstanceId = 0;
+        _ownedCache = nullptr;
     }
     return self;
 }
@@ -46,7 +48,7 @@
 - (void)setSourceWithKey:(NSString *)key url:(NSString *)url strategy:(NSString *)strategy cacheStrategy:(NSString *)cacheStrategyStr {
     [self tearDown];
 
-    mc_cache_t cache = NULL;
+    mediacache::MediaCache* cache = nullptr;
     if (_cacheInstanceId > 0) {
         cache = [MediaCacheModule sharedCacheForInstanceId:_cacheInstanceId];
     }
@@ -60,14 +62,17 @@
                                                    attributes:nil
                                                         error:nil];
 
-        mc_config_t cfg = {};
-        cfg.base_path = basePath.UTF8String;
-        cfg.max_size_bytes = 500 * 1024 * 1024;
-        cache = mc_create_with_urlsession(&cfg);
+        mediacache::MediaCacheConfig cfg;
+        cfg.basePath = basePath.UTF8String;
+        cfg.maxCacheSize = 500 * 1024 * 1024;
+        cfg.http = mediacache::createURLSessionHttp();
+        cache = new mediacache::MediaCache(cfg);
         _ownedCache = cache;
     }
 
-    int prefetch = [strategy isEqualToString:@"full"] ? MC_PREFETCH_FULL : MC_PREFETCH_PROGRESSIVE;
+    int prefetch = [strategy isEqualToString:@"full"]
+        ? static_cast<int>(mediacache::PrefetchStrategy::Full)
+        : static_cast<int>(mediacache::PrefetchStrategy::Progressive);
 
     int cacheStrat = 0;
     if ([cacheStrategyStr isEqualToString:@"network-first"]) cacheStrat = 1;
@@ -81,11 +86,11 @@
     components.scheme = @"mediacache";
     NSURL *customURL = components.URL;
 
-    _resourceLoader = [[CachedVideoResourceLoader alloc] initWithCachePtr:cache
-                                                                      key:key
-                                                              originalURL:originalURL
-                                                         prefetchStrategy:prefetch
-                                                            cacheStrategy:cacheStrat];
+    _resourceLoader = [[CachedVideoResourceLoader alloc] initWithCache:cache
+                                                                   key:key
+                                                           originalURL:originalURL
+                                                      prefetchStrategy:prefetch
+                                                         cacheStrategy:cacheStrat];
 
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:customURL options:nil];
     dispatch_queue_t loaderQueue = dispatch_queue_create("com.mediacache.rn.videoloader", DISPATCH_QUEUE_SERIAL);
@@ -177,7 +182,7 @@
     _playerLayer = nil;
     _player = nil;
     _resourceLoader = nil;
-    if (_ownedCache) { mc_destroy(_ownedCache); _ownedCache = NULL; }
+    if (_ownedCache) { delete _ownedCache; _ownedCache = nullptr; }
 }
 
 - (void)removeFromSuperview {
@@ -218,7 +223,6 @@ RCT_CUSTOM_VIEW_PROPERTY(paused, BOOL, CachedVideoView) {
 }
 
 RCT_CUSTOM_VIEW_PROPERTY(controls, BOOL, CachedVideoView) {
-    // AVPlayer doesn't have built-in controls like ExoPlayer
 }
 
 RCT_CUSTOM_VIEW_PROPERTY(resizeMode, NSString, CachedVideoView) {

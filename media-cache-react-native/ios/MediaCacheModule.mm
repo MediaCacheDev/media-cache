@@ -1,60 +1,96 @@
 #import <React/RCTBridgeModule.h>
 #import <React/RCTEventEmitter.h>
-#include <mediacache/mediacache.h>
+#include <mediacache/media_cache.h>
+#include <mediacache/eviction_policy.h>
+#include "../../MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.h"
 #include <memory>
 #include <string>
 #include <vector>
+#include <mutex>
+#include <unordered_map>
+#include <functional>
 
-static NSDictionary* statsToDict(mc_stats_t s) {
+static NSDictionary* statsToDict(const mediacache::MediaCache::CacheStats& s) {
     return @{
-        @"totalSize": @(s.total_size),
-        @"maxSize": @(s.max_size),
-        @"entryCount": @(s.entry_count),
-        @"usagePercent": @(s.max_size > 0
-            ? (double)s.total_size / (double)s.max_size * 100.0 : 0.0),
-        @"activeDownloads": @(s.active_downloads),
-        @"queuedDownloads": @(s.queued_downloads),
+        @"totalSize": @(s.totalSize),
+        @"maxSize": @(s.maxSize),
+        @"entryCount": @(s.entryCount),
+        @"usagePercent": @(s.usagePercent),
+        @"activeDownloads": @(s.activeDownloads),
+        @"queuedDownloads": @(s.queuedDownloads),
     };
 }
 
-static NSDictionary* metricsToDict(mc_metrics_t m) {
+static NSDictionary* metricsToDict(const mediacache::CacheMetrics& m) {
     return @{
-        @"totalRequests": @(m.total_requests),
-        @"cacheHits": @(m.cache_hits),
-        @"cacheMisses": @(m.cache_misses),
-        @"hitRate": @(m.hit_rate),
-        @"totalBytesDownloaded": @(m.total_bytes_downloaded),
-        @"totalBytesServedFromCache": @(m.total_bytes_served_from_cache),
-        @"bandwidthSaved": @(m.bandwidth_saved),
-        @"bandwidthSavedPercent": @(m.bandwidth_saved_percent),
-        @"avgCacheLatencyMs": @(m.avg_cache_latency_ms),
-        @"avgNetworkLatencyMs": @(m.avg_network_latency_ms),
-        @"totalErrors": @(m.total_errors),
-        @"totalRetries": @(m.total_retries),
-        @"failedDownloads": @(m.failed_downloads),
-        @"activeDownloads": @(m.active_downloads),
-        @"queuedDownloads": @(m.queued_downloads),
-        @"completedDownloads": @(m.completed_downloads),
+        @"totalRequests": @(m.totalRequests),
+        @"cacheHits": @(m.cacheHits),
+        @"cacheMisses": @(m.cacheMisses),
+        @"hitRate": @(m.hitRate),
+        @"totalBytesDownloaded": @(m.totalBytesDownloaded),
+        @"totalBytesServedFromCache": @(m.totalBytesServedFromCache),
+        @"bandwidthSaved": @(m.bandwidthSaved),
+        @"bandwidthSavedPercent": @(m.bandwidthSavedPercent),
+        @"avgCacheLatencyMs": @(m.avgCacheLatencyMs),
+        @"avgNetworkLatencyMs": @(m.avgNetworkLatencyMs),
+        @"totalErrors": @(m.totalErrors),
+        @"totalRetries": @(m.totalRetries),
+        @"failedDownloads": @(m.failedDownloads),
+        @"activeDownloads": @(m.activeDownloads),
+        @"queuedDownloads": @(m.queuedDownloads),
+        @"completedDownloads": @(m.completedDownloads),
     };
 }
 
-static NSDictionary* entryToDict(mc_entry_t e) {
+static NSDictionary* entryToDict(const mediacache::CacheEntry& e) {
     NSMutableDictionary *dict = [NSMutableDictionary dictionaryWithDictionary:@{
-        @"key": e.key ? [NSString stringWithUTF8String:e.key] : @"",
-        @"url": e.url ? [NSString stringWithUTF8String:e.url] : @"",
-        @"totalSize": @(e.total_size),
-        @"cachedBytes": @(e.cached_bytes),
-        @"complete": @(e.complete != 0),
-        @"createdAt": @(e.created_at),
-        @"lastAccessedAt": @(e.last_accessed_at),
-        @"expiresAt": @(e.expires_at),
-        @"pinned": @(e.pinned != 0),
+        @"key": [NSString stringWithUTF8String:e.key.c_str()],
+        @"url": [NSString stringWithUTF8String:e.url.c_str()],
+        @"totalSize": @(e.totalSize),
+        @"cachedBytes": @(e.cachedBytes),
+        @"complete": @(e.complete),
+        @"createdAt": @(e.createdAt),
+        @"lastAccessedAt": @(e.lastAccessedAt),
+        @"expiresAt": @(e.expiresAt),
+        @"pinned": @(e.pinned),
     }];
-    dict[@"chunkIndex"] = @(e.chunk_index);
-    dict[@"chunkCount"] = @(e.chunk_count);
-    dict[@"cachedChunkCount"] = @(e.cached_chunk_count);
-    if (e.eviction_granularity) dict[@"evictionGranularity"] = [NSString stringWithUTF8String:e.eviction_granularity];
-    if (e.filename) dict[@"filename"] = [NSString stringWithUTF8String:e.filename];
+    dict[@"chunkIndex"] = @(e.chunkIndex);
+    if (!e.evictionGranularity.empty()) {
+        auto chunks = std::vector<mediacache::CacheEntry>(); // chunk count deferred to caller
+        dict[@"evictionGranularity"] = [NSString stringWithUTF8String:e.evictionGranularity.c_str()];
+    }
+    if (!e.filename.empty()) dict[@"filename"] = [NSString stringWithUTF8String:e.filename.c_str()];
+    return [dict copy];
+}
+
+static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const mediacache::CacheEntry& e) {
+    NSMutableDictionary *dict = [NSMutableDictionary dictionaryWithDictionary:@{
+        @"key": [NSString stringWithUTF8String:e.key.c_str()],
+        @"url": [NSString stringWithUTF8String:e.url.c_str()],
+        @"totalSize": @(e.totalSize),
+        @"cachedBytes": @(e.cachedBytes),
+        @"complete": @(e.complete),
+        @"createdAt": @(e.createdAt),
+        @"lastAccessedAt": @(e.lastAccessedAt),
+        @"expiresAt": @(e.expiresAt),
+        @"pinned": @(e.pinned),
+    }];
+    dict[@"chunkIndex"] = @(e.chunkIndex);
+    if (!e.evictionGranularity.empty()) {
+        auto chunks = cache->listChunks(e.key);
+        dict[@"cachedChunkCount"] = @((int)chunks.size());
+        if (e.totalSize > 0 && e.chunkType == "progressive") {
+            int64_t chunkSize = 2 * 1024 * 1024;
+            dict[@"chunkCount"] = @((int)((e.totalSize + chunkSize - 1) / chunkSize));
+        } else {
+            dict[@"chunkCount"] = @((int)chunks.size());
+        }
+        dict[@"evictionGranularity"] = [NSString stringWithUTF8String:e.evictionGranularity.c_str()];
+    } else {
+        dict[@"chunkCount"] = @(0);
+        dict[@"cachedChunkCount"] = @(0);
+    }
+    if (!e.filename.empty()) dict[@"filename"] = [NSString stringWithUTF8String:e.filename.c_str()];
     return [dict copy];
 }
 
@@ -79,24 +115,21 @@ static NSString* resolveBasePath(NSString *name, NSString *location) {
     return path;
 }
 
-typedef struct {
-    void *module;
-    int instanceId;
-} MCRNEventContext;
+static std::mutex g_listenerMutex;
+static int g_nextListenerId = 1;
+static std::unordered_map<int, std::function<void()>> g_unsubscribers;
 
 static NSMutableDictionary<NSNumber*, NSValue*> *sSharedInstances = nil;
 
 @interface MediaCacheModule : RCTEventEmitter <RCTBridgeModule>
-+ (mc_cache_t)sharedCacheForInstanceId:(int)instanceId;
++ (mediacache::MediaCache*)sharedCacheForInstanceId:(int)instanceId;
 @end
 
 @implementation MediaCacheModule {
-    NSMutableDictionary<NSNumber*, NSValue*> *_instances;   // instanceId -> mc_cache_t (wrapped)
-    NSMutableDictionary<NSNumber*, NSMutableDictionary<NSNumber*, NSNumber*>*> *_listeners;
+    NSMutableDictionary<NSNumber*, NSValue*> *_instances;  // instanceId -> MediaCache* wrapped
+    NSMutableDictionary<NSNumber*, NSMutableArray<NSNumber*>*> *_listenerIds;
     NSMutableDictionary<NSNumber*, NSMutableDictionary<NSNumber*, NSValue*>*> *_sessions;
-    NSMutableDictionary<NSNumber*, NSValue*> *_eventContexts; // listenerId -> MCRNEventContext*
     int _nextInstanceId;
-    int _nextListenerId;
     int _nextSessionId;
     BOOL _hasListeners;
 }
@@ -113,20 +146,18 @@ RCT_EXPORT_MODULE(MediaCacheNative)
     }
 }
 
-+ (mc_cache_t)sharedCacheForInstanceId:(int)instanceId {
++ (mediacache::MediaCache*)sharedCacheForInstanceId:(int)instanceId {
     NSValue *val = sSharedInstances[@(instanceId)];
-    return val ? (mc_cache_t)[val pointerValue] : NULL;
+    return val ? (mediacache::MediaCache*)[val pointerValue] : nullptr;
 }
 
 - (instancetype)init {
     self = [super init];
     if (self) {
         _instances = [NSMutableDictionary new];
-        _listeners = [NSMutableDictionary new];
+        _listenerIds = [NSMutableDictionary new];
         _sessions = [NSMutableDictionary new];
-        _eventContexts = [NSMutableDictionary new];
         _nextInstanceId = 1;
-        _nextListenerId = 1;
         _nextSessionId = 1;
         _hasListeners = NO;
     }
@@ -145,40 +176,37 @@ RCT_EXPORT_MODULE(MediaCacheNative)
     _hasListeners = NO;
 }
 
-- (mc_cache_t)cacheForInstance:(int)instanceId {
+- (mediacache::MediaCache*)cacheForInstance:(int)instanceId {
     NSValue *val = _instances[@(instanceId)];
-    if (!val) return NULL;
-    return (mc_cache_t)[val pointerValue];
+    if (!val) return nullptr;
+    return (mediacache::MediaCache*)[val pointerValue];
 }
 
 - (void)destroyInstance:(int)instanceId {
     // Clean up sessions
     NSMutableDictionary *sessMap = _sessions[@(instanceId)];
     if (sessMap) {
-        for (NSValue *val in sessMap.allValues) {
-            mc_session_t session = (mc_session_t)[val pointerValue];
-            mc_destroy_session(session);
-        }
+        [sessMap removeAllObjects];
         [_sessions removeObjectForKey:@(instanceId)];
     }
 
-    // Clean up listeners, event contexts, and cache
-    mc_cache_t cache = [self cacheForInstance:instanceId];
-    if (cache) {
-        NSMutableDictionary *listMap = _listeners[@(instanceId)];
-        if (listMap) {
-            for (NSNumber *lid in listMap.allKeys) {
-                NSNumber *nativeId = listMap[lid];
-                mc_remove_event(cache, nativeId.intValue);
-                NSValue *ctxVal = _eventContexts[lid];
-                if (ctxVal) {
-                    free([ctxVal pointerValue]);
-                    [_eventContexts removeObjectForKey:lid];
-                }
+    // Clean up listeners
+    NSMutableArray *lids = _listenerIds[@(instanceId)];
+    if (lids) {
+        std::lock_guard<std::mutex> lock(g_listenerMutex);
+        for (NSNumber *lid in lids) {
+            auto it = g_unsubscribers.find(lid.intValue);
+            if (it != g_unsubscribers.end()) {
+                it->second();
+                g_unsubscribers.erase(it);
             }
-            [_listeners removeObjectForKey:@(instanceId)];
         }
-        mc_destroy(cache);
+        [_listenerIds removeObjectForKey:@(instanceId)];
+    }
+
+    mediacache::MediaCache* cache = [self cacheForInstance:instanceId];
+    if (cache) {
+        delete cache;
         [_instances removeObjectForKey:@(instanceId)];
         [sSharedInstances removeObjectForKey:@(instanceId)];
     }
@@ -200,41 +228,80 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(create:(NSDictionary *)config) {
         basePath = resolveBasePath(name, location);
     }
 
-    mc_config_t c = {};
-    c.base_path = basePath.UTF8String;
-    c.max_size_bytes = config[@"maxSizeBytes"] ? [config[@"maxSizeBytes"] longLongValue] : 500LL * 1024 * 1024;
-    c.default_strategy = config[@"defaultStrategy"] ? [config[@"defaultStrategy"] intValue] : 0;
-    c.default_ttl = config[@"defaultTTL"] ? [config[@"defaultTTL"] longLongValue] : 0;
-    c.max_concurrent_downloads = config[@"maxConcurrentDownloads"] ? [config[@"maxConcurrentDownloads"] intValue] : 0;
-    c.cleanup_interval_ms = config[@"cleanupIntervalMs"] ? [config[@"cleanupIntervalMs"] longLongValue] : 0;
-    c.debug = config[@"debug"] ? [config[@"debug"] boolValue] : 0;
-    c.http = NULL;
+    mediacache::MediaCacheConfig cfg;
+    cfg.basePath = basePath.UTF8String;
+    cfg.maxCacheSize = config[@"maxSizeBytes"] ? [config[@"maxSizeBytes"] longLongValue] : 500LL * 1024 * 1024;
 
-    c.eviction_policy = config[@"evictionPolicy"] ? [config[@"evictionPolicy"] intValue] : 2;
-    c.decay_half_life_ms = config[@"decayHalfLifeMs"] ? [config[@"decayHalfLifeMs"] longLongValue] : 604800000;
-    c.size_weight = config[@"sizeWeight"] ? [config[@"sizeWeight"] doubleValue] : 0.0;
-    c.age_weight = config[@"ageWeight"] ? [config[@"ageWeight"] doubleValue] : 0.0;
+    int strategyInt = config[@"defaultStrategy"] ? [config[@"defaultStrategy"] intValue] : 0;
+    cfg.defaultStrategy = static_cast<mediacache::CacheStrategy>(strategyInt);
 
-    c.proactive_sweep_enabled = config[@"proactiveSweepEnabled"] ? [config[@"proactiveSweepEnabled"] intValue] : 0;
-    c.proactive_sweep_target_pct = config[@"proactiveSweepTargetPct"] ? [config[@"proactiveSweepTargetPct"] doubleValue] : 50.0;
-    c.proactive_sweep_interval_hours = config[@"proactiveSweepIntervalHours"] ? [config[@"proactiveSweepIntervalHours"] doubleValue] : 24.0;
-    c.idle_decay_enabled = config[@"idleDecayEnabled"] ? [config[@"idleDecayEnabled"] intValue] : 0;
-    c.idle_decay_half_life_days = config[@"idleDecayHalfLifeDays"] ? [config[@"idleDecayHalfLifeDays"] doubleValue] : 7.0;
-    c.idle_decay_min_budget_bytes = config[@"idleDecayMinBudgetBytes"] ? [config[@"idleDecayMinBudgetBytes"] longLongValue] : 0;
-    c.idle_decay_sweep_interval_hours = config[@"idleDecaySweepIntervalHours"] ? [config[@"idleDecaySweepIntervalHours"] doubleValue] : 12.0;
+    cfg.defaultTTL = config[@"defaultTTL"] ? [config[@"defaultTTL"] longLongValue] : 0;
+    if (config[@"maxConcurrentDownloads"]) {
+        int v = [config[@"maxConcurrentDownloads"] intValue];
+        if (v > 0) cfg.maxConcurrentDownloads = v;
+    }
+    if (config[@"cleanupIntervalMs"]) {
+        int64_t v = [config[@"cleanupIntervalMs"] longLongValue];
+        if (v > 0) cfg.cleanupIntervalMs = v;
+    }
+    cfg.debug = config[@"debug"] ? [config[@"debug"] boolValue] : false;
+    cfg.http = mediacache::createURLSessionHttp();
 
-    c.video_chunking_enabled = [config[@"videoChunkingEnabled"] boolValue] ? 1 : 0;
-    c.video_chunk_size_bytes = [config[@"videoChunkSizeBytes"] longLongValue];
-    if (config[@"videoChunkDefaultEvictionGranularity"]) {
-        c.video_chunk_default_eviction_granularity = [config[@"videoChunkDefaultEvictionGranularity"] UTF8String];
+    // Eviction policy
+    {
+        int policyInt = config[@"evictionPolicy"] ? [config[@"evictionPolicy"] intValue] : 2;
+        mediacache::EvictionPolicyType ptype;
+        switch (policyInt) {
+            case 0:  ptype = mediacache::EvictionPolicyType::LRU; break;
+            case 1:  ptype = mediacache::EvictionPolicyType::LFU; break;
+            case 2:  ptype = mediacache::EvictionPolicyType::Decay; break;
+            default: ptype = mediacache::EvictionPolicyType::Decay; break;
+        }
+        mediacache::DecayConfig dc;
+        int64_t halfLife = config[@"decayHalfLifeMs"] ? [config[@"decayHalfLifeMs"] longLongValue] : 0;
+        if (halfLife > 0) dc.decayHalfLifeMs = halfLife;
+        dc.sizeWeight = config[@"sizeWeight"] ? [config[@"sizeWeight"] doubleValue] : 0.0;
+        dc.ageWeight = config[@"ageWeight"] ? [config[@"ageWeight"] doubleValue] : 0.0;
+        cfg.evictionPolicy = mediacache::createEvictionPolicy(ptype, dc);
     }
 
-    mc_cache_t cache = mc_create_with_urlsession(&c);
+    // Proactive sweep
+    if ([config[@"proactiveSweepEnabled"] boolValue]) {
+        cfg.proactiveSweep.enabled = true;
+        double pct = config[@"proactiveSweepTargetPct"] ? [config[@"proactiveSweepTargetPct"] doubleValue] : 0;
+        if (pct > 0) cfg.proactiveSweep.targetPercent = pct;
+        double hrs = config[@"proactiveSweepIntervalHours"] ? [config[@"proactiveSweepIntervalHours"] doubleValue] : 0;
+        if (hrs > 0) cfg.proactiveSweep.intervalHours = hrs;
+    }
+
+    // Idle cache decay
+    if ([config[@"idleDecayEnabled"] boolValue]) {
+        cfg.idleCacheDecay.enabled = true;
+        double days = config[@"idleDecayHalfLifeDays"] ? [config[@"idleDecayHalfLifeDays"] doubleValue] : 0;
+        if (days > 0) cfg.idleCacheDecay.halfLifeDays = days;
+        cfg.idleCacheDecay.minBudgetBytes = config[@"idleDecayMinBudgetBytes"]
+            ? [config[@"idleDecayMinBudgetBytes"] longLongValue] : 0;
+        double sweepHrs = config[@"idleDecaySweepIntervalHours"] ? [config[@"idleDecaySweepIntervalHours"] doubleValue] : 0;
+        if (sweepHrs > 0) cfg.idleCacheDecay.sweepIntervalHours = sweepHrs;
+    }
+
+    // Video chunking
+    if ([config[@"videoChunkingEnabled"] boolValue]) {
+        cfg.videoChunking.enabled = true;
+        int64_t cs = [config[@"videoChunkSizeBytes"] longLongValue];
+        if (cs > 0) cfg.videoChunking.chunkSizeBytes = cs;
+        if (config[@"videoChunkDefaultEvictionGranularity"]) {
+            cfg.videoChunking.defaultEvictionGranularity =
+                [config[@"videoChunkDefaultEvictionGranularity"] UTF8String];
+        }
+    }
+
+    auto* cache = new mediacache::MediaCache(cfg);
     int instanceId = _nextInstanceId++;
     NSValue *cacheVal = [NSValue valueWithPointer:cache];
     _instances[@(instanceId)] = cacheVal;
     sSharedInstances[@(instanceId)] = cacheVal;
-    _listeners[@(instanceId)] = [NSMutableDictionary new];
+    _listenerIds[@(instanceId)] = [NSMutableArray new];
     _sessions[@(instanceId)] = [NSMutableDictionary new];
     return @(instanceId);
 }
@@ -246,9 +313,9 @@ RCT_EXPORT_METHOD(destroy:(int)instanceId) {
 // --- Core API ---
 
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(has:(int)instanceId key:(NSString *)key) {
-    mc_cache_t cache = [self cacheForInstance:instanceId];
+    auto* cache = [self cacheForInstance:instanceId];
     if (!cache) return @(NO);
-    return @(mc_has(cache, key.UTF8String) != 0);
+    return @(cache->has(std::string(key.UTF8String)));
 }
 
 RCT_EXPORT_METHOD(get:(int)instanceId
@@ -256,62 +323,47 @@ RCT_EXPORT_METHOD(get:(int)instanceId
                   options:(NSDictionary *)options
                   resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject) {
-    mc_cache_t cache = [self cacheForInstance:instanceId];
+    auto* cache = [self cacheForInstance:instanceId];
     if (!cache) {
         reject(@"CACHE_ERROR", @"Invalid instance", nil);
         return;
     }
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         @try {
-            mc_get_options_t opts = {};
-            opts.strategy = options[@"strategy"] ? [options[@"strategy"] intValue] : 0;
+            mediacache::GetOptions opts;
+            opts.strategy = static_cast<mediacache::CacheStrategy>(
+                options[@"strategy"] ? [options[@"strategy"] intValue] : 0);
             opts.ttl = options[@"ttl"] ? [options[@"ttl"] longLongValue] : 0;
-            opts.ignore_server_headers = options[@"ignoreServerHeaders"] ? [options[@"ignoreServerHeaders"] boolValue] : 0;
+            opts.ignoreServerHeaders = options[@"ignoreServerHeaders"]
+                ? [options[@"ignoreServerHeaders"] boolValue] : false;
 
             NSString *cacheKey = options[@"cacheKey"];
-            opts.cache_key = cacheKey ? cacheKey.UTF8String : NULL;
+            if (cacheKey) opts.cacheKey = cacheKey.UTF8String;
 
             NSString *integrity = options[@"integrity"];
-            opts.integrity = integrity ? integrity.UTF8String : NULL;
+            if (integrity) opts.integrity = integrity.UTF8String;
 
             NSArray<NSString *> *tags = options[@"tags"];
-            NSMutableArray<NSValue *> *tagStorage = [NSMutableArray array];
-            const char **tagPtrs = NULL;
             if (tags.count > 0) {
-                tagPtrs = (const char **)calloc(tags.count, sizeof(const char *));
-                for (NSUInteger i = 0; i < tags.count; i++) {
-                    tagPtrs[i] = tags[i].UTF8String;
+                for (NSString *tag in tags) {
+                    opts.tags.push_back(tag.UTF8String);
                 }
-                opts.tags = tagPtrs;
-                opts.tag_count = (int)tags.count;
             }
 
             NSDictionary<NSString *, NSString *> *headers = options[@"headers"];
-            const char **hKeys = NULL, **hVals = NULL;
             if (headers.count > 0) {
-                NSArray<NSString *> *allKeys = headers.allKeys;
-                hKeys = (const char **)calloc(allKeys.count, sizeof(const char *));
-                hVals = (const char **)calloc(allKeys.count, sizeof(const char *));
-                for (NSUInteger i = 0; i < allKeys.count; i++) {
-                    hKeys[i] = allKeys[i].UTF8String;
-                    hVals[i] = headers[allKeys[i]].UTF8String;
+                for (NSString *hKey in headers) {
+                    opts.headers[hKey.UTF8String] = headers[hKey].UTF8String;
                 }
-                opts.header_keys = hKeys;
-                opts.header_values = hVals;
-                opts.header_count = (int)allKeys.count;
             }
 
-            mc_get_result_t r = mc_get(cache, url.UTF8String, &opts);
-
-            if (tagPtrs) free(tagPtrs);
-            if (hKeys) free(hKeys);
-            if (hVals) free(hVals);
+            auto r = cache->get(std::string(url.UTF8String), opts);
 
             resolve(@{
-                @"uri": r.uri ? [NSString stringWithUTF8String:r.uri] : @"",
-                @"fromCache": @(r.from_cache != 0),
-                @"sizeBytes": @(r.size_bytes),
-                @"key": r.key ? [NSString stringWithUTF8String:r.key] : @"",
+                @"uri": [NSString stringWithUTF8String:r.uri.c_str()],
+                @"fromCache": @(r.fromCache),
+                @"sizeBytes": @(r.sizeBytes),
+                @"key": [NSString stringWithUTF8String:r.key.c_str()],
             });
         } @catch (NSException *exception) {
             reject(@"CACHE_ERROR", exception.reason, nil);
@@ -320,8 +372,8 @@ RCT_EXPORT_METHOD(get:(int)instanceId
 }
 
 RCT_EXPORT_METHOD(invalidate:(int)instanceId key:(NSString *)key) {
-    mc_cache_t cache = [self cacheForInstance:instanceId];
-    if (cache) mc_invalidate(cache, key.UTF8String);
+    auto* cache = [self cacheForInstance:instanceId];
+    if (cache) cache->invalidate(std::string(key.UTF8String));
 }
 
 RCT_EXPORT_METHOD(pin:(int)instanceId
@@ -329,12 +381,12 @@ RCT_EXPORT_METHOD(pin:(int)instanceId
                   resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
 {
-    mc_cache_t cache = [self cacheForInstance:instanceId];
+    auto* cache = [self cacheForInstance:instanceId];
     if (!cache) {
         reject(@"NOT_FOUND", @"Cache not found", nil);
         return;
     }
-    mc_pin(cache, key.UTF8String);
+    cache->pin(std::string(key.UTF8String));
     resolve(nil);
 }
 
@@ -343,12 +395,12 @@ RCT_EXPORT_METHOD(unpin:(int)instanceId
                   resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
 {
-    mc_cache_t cache = [self cacheForInstance:instanceId];
+    auto* cache = [self cacheForInstance:instanceId];
     if (!cache) {
         reject(@"NOT_FOUND", @"Cache not found", nil);
         return;
     }
-    mc_unpin(cache, key.UTF8String);
+    cache->unpin(std::string(key.UTF8String));
     resolve(nil);
 }
 
@@ -357,12 +409,12 @@ RCT_EXPORT_METHOD(setEvictionGranularity:(double)instanceId
                   granularity:(NSString *)granularity
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
-    mc_cache_t cache = [self cacheForInstance:(int)instanceId];
+    auto* cache = [self cacheForInstance:(int)instanceId];
     if (!cache) {
         reject(@"ERR_NOT_FOUND", @"Instance not found", nil);
         return;
     }
-    mc_set_video_eviction_granularity(cache, key.UTF8String, granularity.UTF8String);
+    cache->setEvictionGranularity(std::string(key.UTF8String), std::string(granularity.UTF8String));
     resolve(nil);
 }
 
@@ -370,116 +422,109 @@ RCT_EXPORT_METHOD(listChunks:(double)instanceId
                   key:(NSString *)key
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
-    mc_cache_t cache = [self cacheForInstance:(int)instanceId];
+    auto* cache = [self cacheForInstance:(int)instanceId];
     if (!cache) {
         reject(@"ERR_NOT_FOUND", @"Instance not found", nil);
         return;
     }
-    mc_entry_t entries[500];
-    int count = mc_list_chunks(cache, key.UTF8String, entries, 500);
-    NSMutableArray *arr = [NSMutableArray array];
-    for (int i = 0; i < count; i++) {
-        mc_entry_t e = entries[i];
+    auto chunks = cache->listChunks(std::string(key.UTF8String));
+    NSMutableArray *arr = [NSMutableArray arrayWithCapacity:chunks.size()];
+    for (const auto& e : chunks) {
         NSMutableDictionary *dict = [NSMutableDictionary dictionary];
-        dict[@"key"] = [NSString stringWithUTF8String:e.key];
-        dict[@"url"] = [NSString stringWithUTF8String:e.url];
-        dict[@"totalSize"] = @(e.total_size);
-        dict[@"cachedBytes"] = @(e.cached_bytes);
-        dict[@"complete"] = @(e.complete != 0);
-        dict[@"createdAt"] = @(e.created_at);
-        dict[@"lastAccessedAt"] = @(e.last_accessed_at);
-        dict[@"expiresAt"] = @(e.expires_at);
-        dict[@"pinned"] = @(e.pinned != 0);
-        dict[@"chunkIndex"] = @(e.chunk_index);
-        if (e.filename) dict[@"filename"] = [NSString stringWithUTF8String:e.filename];
+        dict[@"key"] = [NSString stringWithUTF8String:e.key.c_str()];
+        dict[@"url"] = [NSString stringWithUTF8String:e.url.c_str()];
+        dict[@"totalSize"] = @(e.totalSize);
+        dict[@"cachedBytes"] = @(e.cachedBytes);
+        dict[@"complete"] = @(e.complete);
+        dict[@"createdAt"] = @(e.createdAt);
+        dict[@"lastAccessedAt"] = @(e.lastAccessedAt);
+        dict[@"expiresAt"] = @(e.expiresAt);
+        dict[@"pinned"] = @(e.pinned);
+        dict[@"chunkIndex"] = @(e.chunkIndex);
+        if (!e.filename.empty()) dict[@"filename"] = [NSString stringWithUTF8String:e.filename.c_str()];
         [arr addObject:dict];
     }
     resolve(arr);
 }
 
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(invalidateByTag:(int)instanceId tag:(NSString *)tag) {
-    mc_cache_t cache = [self cacheForInstance:instanceId];
+    auto* cache = [self cacheForInstance:instanceId];
     if (!cache) return @(0);
-    return @(mc_invalidate_by_tag(cache, tag.UTF8String));
+    return @(cache->invalidateByTag(std::string(tag.UTF8String)));
 }
 
 RCT_EXPORT_METHOD(clear:(int)instanceId) {
-    mc_cache_t cache = [self cacheForInstance:instanceId];
-    if (cache) mc_clear(cache);
+    auto* cache = [self cacheForInstance:instanceId];
+    if (cache) cache->clear();
 }
 
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(stats:(int)instanceId) {
-    mc_cache_t cache = [self cacheForInstance:instanceId];
+    auto* cache = [self cacheForInstance:instanceId];
     if (!cache) return @{};
-    return statsToDict(mc_get_stats(cache));
+    return statsToDict(cache->stats());
 }
 
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(metrics:(int)instanceId) {
-    mc_cache_t cache = [self cacheForInstance:instanceId];
+    auto* cache = [self cacheForInstance:instanceId];
     if (!cache) return @{};
-    return metricsToDict(mc_get_metrics(cache));
+    return metricsToDict(cache->getMetrics());
 }
 
 RCT_EXPORT_METHOD(resetMetrics:(int)instanceId) {
-    mc_cache_t cache = [self cacheForInstance:instanceId];
-    if (cache) mc_reset_metrics(cache);
+    auto* cache = [self cacheForInstance:instanceId];
+    if (cache) cache->resetMetrics();
 }
 
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(listAll:(int)instanceId) {
-    mc_cache_t cache = [self cacheForInstance:instanceId];
+    auto* cache = [self cacheForInstance:instanceId];
     if (!cache) return @[];
 
-    int count = mc_entry_count(cache);
-    if (count <= 0) return @[];
+    auto entries = cache->listAll();
+    if (entries.empty()) return @[];
 
-    int bufSize = count + 16;
-    std::vector<mc_entry_t> raw(bufSize);
-    int actual = mc_list_all(cache, raw.data(), bufSize);
-
-    NSMutableArray *result = [NSMutableArray arrayWithCapacity:actual];
-    for (int i = 0; i < actual; i++) {
-        [result addObject:entryToDict(raw[i])];
+    NSMutableArray *result = [NSMutableArray arrayWithCapacity:entries.size()];
+    for (const auto& e : entries) {
+        [result addObject:entryToDictWithChunks(cache, e)];
     }
     return [result copy];
 }
 
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(getEntry:(int)instanceId key:(NSString*)key) {
-    mc_cache_t cache = [self cacheForInstance:instanceId];
+    auto* cache = [self cacheForInstance:instanceId];
     if (!cache) return [NSNull null];
 
-    mc_entry_t raw;
-    int found = mc_get_entry(cache, [key UTF8String], &raw);
-    if (!found) return [NSNull null];
+    auto opt = cache->getMetadata(std::string(key.UTF8String));
+    if (!opt.has_value()) return [NSNull null];
 
-    return entryToDict(raw);
+    return entryToDictWithChunks(cache, *opt);
 }
 
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(sync:(int)instanceId removeOrphans:(BOOL)removeOrphans) {
-    mc_cache_t cache = [self cacheForInstance:instanceId];
+    auto* cache = [self cacheForInstance:instanceId];
     if (!cache) return @{};
-    mc_sync_result_t r = mc_sync(cache, removeOrphans ? 1 : 0);
+    auto r = cache->sync(removeOrphans);
     return @{
-        @"orphanedEntries": @(r.orphaned_entries),
-        @"orphanedFiles": @(r.orphaned_files),
-        @"removedFiles": @(r.removed_files),
+        @"orphanedEntries": @((int)r.orphanedEntries.size()),
+        @"orphanedFiles": @((int)r.orphanedFiles.size()),
+        @"removedFiles": @(r.removedOrphanedFiles),
     };
 }
 
 RCT_EXPORT_METHOD(cancelDownload:(int)instanceId key:(NSString *)key) {
-    mc_cache_t cache = [self cacheForInstance:instanceId];
-    if (cache) mc_cancel_download(cache, key.UTF8String);
+    auto* cache = [self cacheForInstance:instanceId];
+    if (cache) cache->cancelDownload(std::string(key.UTF8String));
 }
 
 RCT_EXPORT_METHOD(cancelAllDownloads:(int)instanceId) {
-    mc_cache_t cache = [self cacheForInstance:instanceId];
-    if (cache) mc_cancel_download(cache, "");
+    auto* cache = [self cacheForInstance:instanceId];
+    if (cache) cache->cancelAllDownloads();
 }
 
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(createVideoSource:(int)instanceId key:(NSString *)key url:(NSString *)url) {
-    mc_cache_t cache = [self cacheForInstance:instanceId];
+    auto* cache = [self cacheForInstance:instanceId];
     if (!cache) return @{};
-    mc_get_result_t r = mc_get(cache, url.UTF8String, NULL);
-    NSString *uri = r.uri ? [NSString stringWithUTF8String:r.uri] : @"";
+    auto r = cache->get(std::string(url.UTF8String));
+    NSString *uri = [NSString stringWithUTF8String:r.uri.c_str()];
     NSMutableDictionary *result = [NSMutableDictionary dictionaryWithDictionary:@{@"uri": uri}];
 
     NSString *ext = uri.pathExtension.lowercaseString;
@@ -495,49 +540,58 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(createVideoSource:(int)instanceId key:(NS
 // --- Events ---
 
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(on:(int)instanceId eventType:(int)eventType) {
-    mc_cache_t cache = [self cacheForInstance:instanceId];
+    auto* cache = [self cacheForInstance:instanceId];
     if (!cache) return @(-1);
 
-    int listenerId = _nextListenerId++;
+    int listenerId;
+    {
+        std::lock_guard<std::mutex> lock(g_listenerMutex);
+        listenerId = g_nextListenerId++;
+    }
 
-    MCRNEventContext *ctx = (MCRNEventContext *)malloc(sizeof(MCRNEventContext));
-    ctx->module = (__bridge void *)self;
-    ctx->instanceId = instanceId;
+    __weak MediaCacheModule *weakSelf = self;
+    int capturedInstanceId = instanceId;
 
-    int nativeId = mc_on_event(cache, eventType,
-        [](int rawType, const char* keyPtr, int64_t sizeBytes, double percent, void* userData) {
-            MCRNEventContext *ctx = (MCRNEventContext *)userData;
-            MediaCacheModule *strongSelf = (__bridge MediaCacheModule *)ctx->module;
+    auto unsub = cache->on(static_cast<mediacache::EventType>(eventType),
+        [weakSelf, capturedInstanceId](const mediacache::CacheEvent& event) {
+            MediaCacheModule *strongSelf = weakSelf;
             if (!strongSelf || !strongSelf->_hasListeners) return;
-            NSString *key = keyPtr ? [NSString stringWithUTF8String:keyPtr] : @"";
+            NSString *key = [NSString stringWithUTF8String:event.key.c_str()];
             NSDictionary *body = @{
-                @"instanceId": @(ctx->instanceId),
-                @"type": @(rawType),
+                @"instanceId": @(capturedInstanceId),
+                @"type": @(static_cast<int>(event.type)),
                 @"key": key,
-                @"sizeBytes": @((double)sizeBytes),
-                @"percent": @(percent),
+                @"sizeBytes": @((double)event.sizeBytes),
+                @"percent": @(event.percent),
             };
             [strongSelf sendEventWithName:@"MediaCacheEvent" body:body];
-        },
-        ctx);
+        });
 
-    _eventContexts[@(listenerId)] = [NSValue valueWithPointer:ctx];
-    _listeners[@(instanceId)][@(listenerId)] = @(nativeId);
+    {
+        std::lock_guard<std::mutex> lock(g_listenerMutex);
+        g_unsubscribers[listenerId] = std::move(unsub);
+    }
+
+    if (!_listenerIds[@(instanceId)]) {
+        _listenerIds[@(instanceId)] = [NSMutableArray new];
+    }
+    [_listenerIds[@(instanceId)] addObject:@(listenerId)];
+
     return @(listenerId);
 }
 
 RCT_EXPORT_METHOD(removeListener:(int)instanceId listenerId:(int)listenerId) {
-    mc_cache_t cache = [self cacheForInstance:instanceId];
-    if (!cache) return;
-    NSNumber *nativeId = _listeners[@(instanceId)][@(listenerId)];
-    if (nativeId) {
-        mc_remove_event(cache, nativeId.intValue);
-        [_listeners[@(instanceId)] removeObjectForKey:@(listenerId)];
+    {
+        std::lock_guard<std::mutex> lock(g_listenerMutex);
+        auto it = g_unsubscribers.find(listenerId);
+        if (it != g_unsubscribers.end()) {
+            it->second();
+            g_unsubscribers.erase(it);
+        }
     }
-    NSValue *ctxVal = _eventContexts[@(listenerId)];
-    if (ctxVal) {
-        free([ctxVal pointerValue]);
-        [_eventContexts removeObjectForKey:@(listenerId)];
+    NSMutableArray *lids = _listenerIds[@(instanceId)];
+    if (lids) {
+        [lids removeObject:@(listenerId)];
     }
 }
 
@@ -548,68 +602,65 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(createStreamingSession:(int)instanceId
                                        url:(NSString *)url
                                        prefetchStrategy:(int)prefetchStrategy
                                        cacheStrategy:(int)cacheStrategy) {
-    mc_cache_t cache = [self cacheForInstance:instanceId];
+    auto* cache = [self cacheForInstance:instanceId];
     if (!cache) return @(-1);
+
+    mediacache::StreamingConfig sc;
+    sc.prefetchStrategy = static_cast<mediacache::PrefetchStrategy>(prefetchStrategy);
+    sc.cacheStrategy = static_cast<mediacache::CacheStrategy>(cacheStrategy);
+
+    auto session = cache->createStreamingSession(
+        std::string(key.UTF8String), std::string(url.UTF8String), sc);
+
     int sessionId = _nextSessionId++;
-    mc_session_t session = mc_create_session(cache, key.UTF8String,
-                                                url.UTF8String, prefetchStrategy, cacheStrategy);
-    _sessions[@(instanceId)][@(sessionId)] = [NSValue valueWithPointer:session];
+    _sessions[@(instanceId)][@(sessionId)] = [NSValue valueWithPointer:new std::shared_ptr<mediacache::StreamingSession>(session)];
     return @(sessionId);
 }
 
 RCT_EXPORT_METHOD(destroyStreamingSession:(int)instanceId sessionId:(int)sessionId) {
     NSValue *val = _sessions[@(instanceId)][@(sessionId)];
     if (val) {
-        mc_session_t session = (mc_session_t)[val pointerValue];
-        mc_destroy_session(session);
+        auto* ptr = (std::shared_ptr<mediacache::StreamingSession>*)[val pointerValue];
+        delete ptr;
         [_sessions[@(instanceId)] removeObjectForKey:@(sessionId)];
     }
 }
 
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(getBufferedRanges:(int)instanceId key:(NSString *)key) {
-    mc_cache_t cache = [self cacheForInstance:instanceId];
+    auto* cache = [self cacheForInstance:instanceId];
     if (!cache) return @[];
-    int64_t ranges[256];
-    int count = mc_get_buffered_ranges(cache, key.UTF8String, ranges, 128);
-    NSMutableArray *result = [NSMutableArray arrayWithCapacity:count];
-    for (int i = 0; i < count; i++) {
+    auto ranges = cache->getBufferedRanges(std::string(key.UTF8String));
+    NSMutableArray *result = [NSMutableArray arrayWithCapacity:ranges.size()];
+    for (const auto& r : ranges) {
         [result addObject:@{
-            @"start": @((double)ranges[i * 2]),
-            @"end": @((double)ranges[i * 2 + 1]),
+            @"start": @((double)r.start),
+            @"end": @((double)r.end),
         }];
     }
     return [result copy];
 }
 
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(getTotalSize:(int)instanceId key:(NSString *)key) {
-    mc_cache_t cache = [self cacheForInstance:instanceId];
+    auto* cache = [self cacheForInstance:instanceId];
     if (!cache) return @(-1);
-    int totalCount = mc_entry_count(cache);
-    if (totalCount <= 0) return @(-1);
-    std::vector<mc_entry_t> all(totalCount + 4);
-    int actual = mc_list_all(cache, all.data(), totalCount + 4);
-    std::string keyStr = key.UTF8String;
-    for (int i = 0; i < actual; i++) {
-        if (all[i].key && keyStr == all[i].key) {
-            return @((double)all[i].total_size);
-        }
-    }
-    return @(-1);
+    auto opt = cache->getMetadata(std::string(key.UTF8String));
+    if (!opt.has_value()) return @(-1);
+    return @((double)opt->totalSize);
 }
 
 RCT_EXPORT_METHOD(requestRange:(int)instanceId sessionId:(int)sessionId start:(double)start end:(double)end) {
     NSValue *val = _sessions[@(instanceId)][@(sessionId)];
     if (val) {
-        mc_session_t session = (mc_session_t)[val pointerValue];
-        mc_request_range(session, (int64_t)start, (int64_t)end);
+        auto* ptr = (std::shared_ptr<mediacache::StreamingSession>*)[val pointerValue];
+        (*ptr)->requestRange((int64_t)start, (int64_t)end);
     }
 }
 
 RCT_EXPORT_METHOD(sessionPlayerIdle:(int)instanceId sessionId:(int)sessionId) {
     NSValue *val = _sessions[@(instanceId)][@(sessionId)];
     if (val) {
-        mc_session_t session = (mc_session_t)[val pointerValue];
-        mc_session_player_idle(session);
+        auto* ptr = (std::shared_ptr<mediacache::StreamingSession>*)[val pointerValue];
+        (*ptr)->playerIdle();
     }
 }
 

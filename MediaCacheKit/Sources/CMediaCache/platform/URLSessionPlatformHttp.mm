@@ -53,9 +53,9 @@ didCompleteWithError:(NSError *)error
 
 @end
 
-namespace {
+namespace mediacache {
 
-class URLSessionPlatformHttp : public mediacache::PlatformHttp {
+class URLSessionPlatformHttp : public PlatformHttp {
     NSURLSession* session_;
 
 public:
@@ -70,9 +70,9 @@ public:
         [session_ invalidateAndCancel];
     }
 
-    mediacache::HttpResponse execute(const mediacache::HttpRequest& request) override {
+    HttpResponse execute(const HttpRequest& request) override {
         @autoreleasepool {
-            __block mediacache::HttpResponse response;
+            __block HttpResponse response;
             dispatch_semaphore_t sem = dispatch_semaphore_create(0);
 
             NSURL* nsUrl = [NSURL URLWithString:@(request.url.c_str())];
@@ -113,15 +113,15 @@ public:
     }
 
     void executeStreaming(
-        const mediacache::HttpRequest& request,
+        const HttpRequest& request,
         std::function<void(const uint8_t*, size_t)> onChunk,
-        std::function<void(const mediacache::HttpResponse&)> onComplete,
-        mediacache::HeadersCallback onHeaders = nullptr) override
+        std::function<void(const HttpResponse&)> onComplete,
+        HeadersCallback onHeaders = nullptr) override
     {
         @autoreleasepool {
             NSURL* nsUrl = [NSURL URLWithString:@(request.url.c_str())];
             if (!nsUrl) {
-                mediacache::HttpResponse response;
+                HttpResponse response;
                 response.error = "Invalid URL: " + request.url;
                 if (onComplete) onComplete(response);
                 return;
@@ -165,7 +165,7 @@ public:
             [task resume];
             dispatch_semaphore_wait(delegate.completionSemaphore, DISPATCH_TIME_FOREVER);
 
-            mediacache::HttpResponse finalResponse;
+            HttpResponse finalResponse;
             finalResponse.statusCode = delegate.statusCode;
 
             if (delegate.completionError) {
@@ -200,7 +200,11 @@ public:
     }
 };
 
-} // anonymous namespace
+std::shared_ptr<PlatformHttp> createURLSessionHttp() {
+    return std::make_shared<URLSessionPlatformHttp>();
+}
+
+} // namespace mediacache
 
 static mediacache::CacheStrategy intToStrategy(int s) {
     switch (s) {
@@ -222,6 +226,6 @@ mc_cache_t mc_create_with_urlsession(const mc_config_t* c) {
     if (c->max_concurrent_downloads > 0) cfg.maxConcurrentDownloads = c->max_concurrent_downloads;
     if (c->cleanup_interval_ms > 0) cfg.cleanupIntervalMs = c->cleanup_interval_ms;
     cfg.debug = c->debug != 0;
-    cfg.http = std::make_shared<URLSessionPlatformHttp>();
+    cfg.http = mediacache::createURLSessionHttp();
     return static_cast<mc_cache_t>(new mediacache::MediaCache(cfg));
 }

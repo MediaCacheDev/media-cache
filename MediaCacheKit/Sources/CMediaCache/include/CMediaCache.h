@@ -4,6 +4,10 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#ifdef __OBJC__
+#import "MCNativeCache.h"
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif

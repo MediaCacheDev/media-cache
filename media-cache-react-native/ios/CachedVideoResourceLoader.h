@@ -1,12 +1,13 @@
 #import <AVFoundation/AVFoundation.h>
-#include <mediacache/mediacache.h>
+#include <mediacache/media_cache.h>
+#include <memory>
 
 @interface CachedVideoResourceLoader : NSObject <AVAssetResourceLoaderDelegate>
 
-- (instancetype)initWithCachePtr:(mc_cache_t)cachePtr
-                             key:(NSString *)key
-                     originalURL:(NSURL *)originalURL
-                prefetchStrategy:(int)prefetchStrategy
-                   cacheStrategy:(int)cacheStrategy;
+- (instancetype)initWithCache:(mediacache::MediaCache*)cache
+                          key:(NSString *)key
+                  originalURL:(NSURL *)originalURL
+             prefetchStrategy:(int)prefetchStrategy
+                cacheStrategy:(int)cacheStrategy;
 
 @end

@@ -1,0 +1,444 @@
+#import "MCNativeCache.h"
+#include <mediacache/media_cache.h>
+#include <mediacache/strategy_engine.h>
+#include <mediacache/eviction_policy.h>
+#include <mediacache/connectivity_observer.h>
+#include <mediacache/tee_buffer.h>
+#include "platform/URLSessionPlatformHttp.h"
+#include <memory>
+#include <functional>
+
+// MARK: - Data class implementations
+
+@implementation MCGetResult
+- (instancetype)initWithUri:(NSString *)uri fromCache:(BOOL)fromCache
+                  sizeBytes:(int64_t)sizeBytes key:(NSString *)key error:(NSString *)error {
+    self = [super init];
+    if (self) {
+        _uri = [uri copy]; _fromCache = fromCache; _sizeBytes = sizeBytes;
+        _key = [key copy]; _error = [error copy];
+    }
+    return self;
+}
+@end
+
+@implementation MCCacheStats
+- (instancetype)initWith:(const mediacache::MediaCache::CacheStats&)s {
+    self = [super init];
+    if (self) {
+        _totalSize = s.totalSize; _maxSize = s.maxSize; _entryCount = s.entryCount;
+        _usagePercent = s.usagePercent; _activeDownloads = s.activeDownloads;
+        _queuedDownloads = s.queuedDownloads;
+    }
+    return self;
+}
+@end
+
+@implementation MCCacheMetrics
+- (instancetype)initWith:(const mediacache::CacheMetrics&)m {
+    self = [super init];
+    if (self) {
+        _totalRequests = m.totalRequests; _cacheHits = m.cacheHits;
+        _cacheMisses = m.cacheMisses; _hitRate = m.hitRate;
+        _totalBytesDownloaded = m.totalBytesDownloaded;
+        _totalBytesServedFromCache = m.totalBytesServedFromCache;
+        _bandwidthSaved = m.bandwidthSaved; _bandwidthSavedPercent = m.bandwidthSavedPercent;
+        _avgCacheLatencyMs = m.avgCacheLatencyMs; _avgNetworkLatencyMs = m.avgNetworkLatencyMs;
+        _totalErrors = m.totalErrors; _totalRetries = m.totalRetries;
+        _failedDownloads = m.failedDownloads; _activeDownloads = m.activeDownloads;
+        _queuedDownloads = m.queuedDownloads; _completedDownloads = m.completedDownloads;
+    }
+    return self;
+}
+@end
+
+@implementation MCCacheEntryObj
+- (instancetype)initWith:(const mediacache::CacheEntry&)e
+                   cache:(mediacache::MediaCache*)cache {
+    self = [super init];
+    if (self) {
+        _key = [NSString stringWithUTF8String:e.key.c_str()];
+        _url = [NSString stringWithUTF8String:e.url.c_str()];
+        _totalSize = e.totalSize; _cachedBytes = e.cachedBytes;
+        _complete = e.complete; _pinned = e.pinned;
+        _chunkIndex = e.chunkIndex;
+        _createdAt = e.createdAt; _lastAccessedAt = e.lastAccessedAt;
+        _expiresAt = e.expiresAt;
+        if (!e.evictionGranularity.empty()) {
+            _evictionGranularity = [NSString stringWithUTF8String:e.evictionGranularity.c_str()];
+            auto chunks = cache->listChunks(e.key);
+            _cachedChunkCount = (int)chunks.size();
+            if (e.totalSize > 0 && e.chunkType == "progressive") {
+                int64_t cs = 2 * 1024 * 1024;
+                _chunkCount = (int)((e.totalSize + cs - 1) / cs);
+            } else {
+                _chunkCount = _cachedChunkCount;
+            }
+        } else {
+            _chunkCount = 0; _cachedChunkCount = 0;
+        }
+        if (!e.filename.empty())
+            _filename = [NSString stringWithUTF8String:e.filename.c_str()];
+    }
+    return self;
+}
+@end
+
+@implementation MCSyncResult
+- (instancetype)initWithOrphanedEntries:(int)oe orphanedFiles:(int)of removedFiles:(int)rf {
+    self = [super init];
+    if (self) { _orphanedEntries = oe; _orphanedFiles = of; _removedFiles = rf; }
+    return self;
+}
+@end
+
+@implementation MCByteRange
+- (instancetype)initWithStart:(int64_t)start end:(int64_t)end {
+    self = [super init];
+    if (self) { _start = start; _end = end; }
+    return self;
+}
+@end
+
+@implementation MCCacheEvent
+- (instancetype)initWithType:(int)type key:(NSString *)key sizeBytes:(int64_t)sb percent:(double)p {
+    self = [super init];
+    if (self) { _type = type; _key = [key copy]; _sizeBytes = sb; _percent = p; }
+    return self;
+}
+@end
+
+@implementation MCSignedUrlResult
+- (instancetype)initWithUrl:(NSString *)url expiresAt:(int64_t)expiresAt {
+    self = [super init];
+    if (self) { _url = [url copy]; _expiresAt = expiresAt; }
+    return self;
+}
+@end
+
+@implementation MCGetOptions
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _strategy = 0; _ttl = 0; _ignoreServerHeaders = NO; _pinned = NO;
+        _tags = @[]; _headers = @{};
+    }
+    return self;
+}
+@end
+
+// MARK: - MCStreamingSession
+
+@interface MCStreamingSession ()
+@property (nonatomic, assign) std::shared_ptr<mediacache::StreamingSession> *sessionPtr;
+@end
+
+@implementation MCStreamingSession
+- (instancetype)initWithSession:(std::shared_ptr<mediacache::StreamingSession>)session {
+    self = [super init];
+    if (self) {
+        _sessionPtr = new std::shared_ptr<mediacache::StreamingSession>(session);
+    }
+    return self;
+}
+- (void)dealloc {
+    delete _sessionPtr;
+}
+- (void)requestRangeFrom:(int64_t)start to:(int64_t)end {
+    (*_sessionPtr)->requestRange(start, end);
+}
+- (void)playerIdle {
+    (*_sessionPtr)->playerIdle();
+}
+@end
+
+// MARK: - MCNativeCache
+
+@implementation MCNativeCache {
+    mediacache::MediaCache* _cache;
+    std::shared_ptr<mediacache::ConnectivityObserver> _connectivity;
+}
+
+- (instancetype)initWithBasePath:(NSString *)basePath
+                    maxSizeBytes:(int64_t)maxSize
+                 defaultStrategy:(int32_t)strategy
+                      defaultTTL:(int64_t)ttl
+           maxConcurrentDownloads:(int)maxDownloads
+              cleanupIntervalMs:(int64_t)cleanupMs
+                           debug:(BOOL)debug
+                    retryEnabled:(BOOL)retryEnabled
+                  retryMaxRetries:(int)retryMaxRetries
+                    retryBackoff:(int32_t)retryBackoff
+               retryBackoffDelayMs:(int64_t)retryBackoffDelayMs
+              retryOnReconnect:(BOOL)retryOnReconnect
+                  evictionPolicy:(int32_t)evictionPolicy
+               decayHalfLifeMs:(int64_t)decayHalfLifeMs
+                      sizeWeight:(double)sizeWeight
+                       ageWeight:(double)ageWeight
+           proactiveSweepEnabled:(BOOL)proactiveSweepEnabled
+          proactiveSweepTargetPct:(double)proactiveSweepTargetPct
+     proactiveSweepIntervalHours:(double)proactiveSweepIntervalHours
+               idleDecayEnabled:(BOOL)idleDecayEnabled
+          idleDecayHalfLifeDays:(double)idleDecayHalfLifeDays
+         idleDecayMinBudgetBytes:(int64_t)idleDecayMinBudgetBytes
+    idleDecaySweepIntervalHours:(double)idleDecaySweepIntervalHours
+           videoChunkingEnabled:(BOOL)videoChunkingEnabled
+           videoChunkSizeBytes:(int64_t)videoChunkSizeBytes
+videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity {
+    self = [super init];
+    if (!self) return nil;
+
+    mediacache::MediaCacheConfig cfg;
+    cfg.basePath = basePath.UTF8String;
+    if (maxSize > 0) cfg.maxCacheSize = maxSize;
+    cfg.defaultStrategy = static_cast<mediacache::CacheStrategy>(strategy);
+    cfg.defaultTTL = ttl;
+    if (maxDownloads > 0) cfg.maxConcurrentDownloads = maxDownloads;
+    if (cleanupMs > 0) cfg.cleanupIntervalMs = cleanupMs;
+    cfg.debug = debug;
+    cfg.http = mediacache::createURLSessionHttp();
+
+    if (retryEnabled) {
+        cfg.retryPolicy.enabled = true;
+        cfg.retryPolicy.maxRetries = retryMaxRetries > 0 ? retryMaxRetries : 3;
+        switch (retryBackoff) {
+            case 0: cfg.retryPolicy.backoff = mediacache::BackoffStrategy::Fixed; break;
+            case 2: cfg.retryPolicy.backoff = mediacache::BackoffStrategy::Linear; break;
+            default: cfg.retryPolicy.backoff = mediacache::BackoffStrategy::Exponential; break;
+        }
+        if (retryBackoffDelayMs > 0) cfg.retryPolicy.backoffDelayMs = retryBackoffDelayMs;
+        cfg.retryPolicy.retryOnReconnect = retryOnReconnect;
+    }
+
+    if (retryEnabled && retryOnReconnect) {
+        _connectivity = std::make_shared<mediacache::ConnectivityObserver>();
+        cfg.connectivity = _connectivity;
+    }
+
+    {
+        mediacache::EvictionPolicyType ptype;
+        switch (evictionPolicy) {
+            case 0: ptype = mediacache::EvictionPolicyType::LRU; break;
+            case 1: ptype = mediacache::EvictionPolicyType::LFU; break;
+            default: ptype = mediacache::EvictionPolicyType::Decay; break;
+        }
+        mediacache::DecayConfig dc;
+        if (decayHalfLifeMs > 0) dc.decayHalfLifeMs = decayHalfLifeMs;
+        dc.sizeWeight = sizeWeight;
+        dc.ageWeight = ageWeight;
+        cfg.evictionPolicy = mediacache::createEvictionPolicy(ptype, dc);
+    }
+
+    if (proactiveSweepEnabled) {
+        cfg.proactiveSweep.enabled = true;
+        if (proactiveSweepTargetPct > 0) cfg.proactiveSweep.targetPercent = proactiveSweepTargetPct;
+        if (proactiveSweepIntervalHours > 0) cfg.proactiveSweep.intervalHours = proactiveSweepIntervalHours;
+    }
+
+    if (idleDecayEnabled) {
+        cfg.idleCacheDecay.enabled = true;
+        if (idleDecayHalfLifeDays > 0) cfg.idleCacheDecay.halfLifeDays = idleDecayHalfLifeDays;
+        cfg.idleCacheDecay.minBudgetBytes = idleDecayMinBudgetBytes;
+        if (idleDecaySweepIntervalHours > 0) cfg.idleCacheDecay.sweepIntervalHours = idleDecaySweepIntervalHours;
+    }
+
+    if (videoChunkingEnabled) {
+        cfg.videoChunking.enabled = true;
+        if (videoChunkSizeBytes > 0) cfg.videoChunking.chunkSizeBytes = videoChunkSizeBytes;
+        if (videoChunkGranularity.length > 0)
+            cfg.videoChunking.defaultEvictionGranularity = videoChunkGranularity.UTF8String;
+    }
+
+    _cache = new mediacache::MediaCache(cfg);
+    return self;
+}
+
+- (void)dealloc {
+    delete _cache;
+}
+
+- (MCGetResult *)get:(NSString *)url options:(MCGetOptions *)opts {
+    mediacache::GetOptions cOpts;
+    if (opts) {
+        cOpts.strategy = static_cast<mediacache::CacheStrategy>(opts.strategy);
+        cOpts.ttl = opts.ttl;
+        cOpts.ignoreServerHeaders = opts.ignoreServerHeaders;
+        if (opts.cacheKey) cOpts.cacheKey = opts.cacheKey.UTF8String;
+        if (opts.integrity) cOpts.integrity = opts.integrity.UTF8String;
+        for (NSString *tag in opts.tags) cOpts.tags.push_back(tag.UTF8String);
+        for (NSString *hKey in opts.headers) {
+            cOpts.headers[std::string(hKey.UTF8String)] = std::string(opts.headers[hKey].UTF8String);
+        }
+        if (opts.resolveSignedUrl) {
+            MCSignedUrlResolverBlock resolver = opts.resolveSignedUrl;
+            cOpts.resolveSignedUrl = [resolver](const std::string& key) -> mediacache::SignedUrlResult {
+                @autoreleasepool {
+                    NSString *nsKey = [NSString stringWithUTF8String:key.c_str()];
+                    MCSignedUrlResult *result = resolver(nsKey);
+                    return { std::string(result.url.UTF8String), result.expiresAt };
+                }
+            };
+        }
+    }
+    auto r = _cache->get(std::string(url.UTF8String), cOpts);
+    if (opts && opts.pinned && r.error.empty()) {
+        _cache->pin(r.key);
+    }
+    return [[MCGetResult alloc] initWithUri:[NSString stringWithUTF8String:r.uri.c_str()]
+                                  fromCache:r.fromCache
+                                  sizeBytes:r.sizeBytes
+                                        key:[NSString stringWithUTF8String:r.key.c_str()]
+                                      error:r.error.empty() ? nil : [NSString stringWithUTF8String:r.error.c_str()]];
+}
+
+- (BOOL)has:(NSString *)key {
+    return _cache->has(std::string(key.UTF8String));
+}
+
+- (void)invalidate:(NSString *)key {
+    _cache->invalidate(std::string(key.UTF8String));
+}
+
+- (int)invalidateByTag:(NSString *)tag {
+    return _cache->invalidateByTag(std::string(tag.UTF8String));
+}
+
+- (void)clear {
+    _cache->clear();
+}
+
+- (MCCacheStats *)stats {
+    return [[MCCacheStats alloc] initWith:_cache->stats()];
+}
+
+- (MCCacheMetrics *)metrics {
+    return [[MCCacheMetrics alloc] initWith:_cache->getMetrics()];
+}
+
+- (void)resetMetrics {
+    _cache->resetMetrics();
+}
+
+- (NSArray<MCCacheEntryObj *> *)listAll {
+    auto entries = _cache->listAll();
+    NSMutableArray *arr = [NSMutableArray arrayWithCapacity:entries.size()];
+    for (const auto& e : entries) {
+        [arr addObject:[[MCCacheEntryObj alloc] initWith:e cache:_cache]];
+    }
+    return [arr copy];
+}
+
+- (MCCacheEntryObj *)getEntry:(NSString *)key {
+    auto opt = _cache->getMetadata(std::string(key.UTF8String));
+    if (!opt.has_value()) return nil;
+    return [[MCCacheEntryObj alloc] initWith:*opt cache:_cache];
+}
+
+- (MCSyncResult *)sync:(BOOL)removeOrphans {
+    auto r = _cache->sync(removeOrphans);
+    return [[MCSyncResult alloc] initWithOrphanedEntries:(int)r.orphanedEntries.size()
+                                          orphanedFiles:(int)r.orphanedFiles.size()
+                                           removedFiles:r.removedOrphanedFiles];
+}
+
+- (MCCancellable)on:(int32_t)eventType handler:(MCEventHandler)handler {
+    auto unsub = _cache->on(static_cast<mediacache::EventType>(eventType),
+        [handler](const mediacache::CacheEvent& event) {
+            MCCacheEvent *evt = [[MCCacheEvent alloc]
+                initWithType:static_cast<int>(event.type)
+                         key:[NSString stringWithUTF8String:event.key.c_str()]
+                   sizeBytes:event.sizeBytes
+                     percent:event.percent];
+            handler(evt);
+        });
+
+    __block auto captured = std::make_shared<std::function<void()>>(std::move(unsub));
+    return ^{
+        if (*captured) { (*captured)(); *captured = nullptr; }
+    };
+}
+
+- (NSArray<MCByteRange *> *)bufferedRangesForKey:(NSString *)key {
+    auto ranges = _cache->getBufferedRanges(std::string(key.UTF8String));
+    NSMutableArray *arr = [NSMutableArray arrayWithCapacity:ranges.size()];
+    for (const auto& r : ranges) {
+        [arr addObject:[[MCByteRange alloc] initWithStart:r.start end:r.end]];
+    }
+    return [arr copy];
+}
+
+- (void)enqueueDownloadWithKey:(NSString *)key url:(NSString *)url
+                    rangeStart:(int64_t)rangeStart rangeEnd:(int64_t)rangeEnd
+                      priority:(int32_t)priority {
+    mediacache::DownloadRequest req;
+    req.key = key.UTF8String;
+    req.url = url.UTF8String;
+    req.rangeStart = rangeStart;
+    req.rangeEnd = rangeEnd;
+    req.priority = static_cast<mediacache::DownloadPriority>(priority);
+    _cache->downloadManager().enqueue(req);
+}
+
+- (void)cancelDownload:(NSString *)key {
+    _cache->cancelDownload(std::string(key.UTF8String));
+}
+
+- (NSData *)readBlockingKey:(NSString *)key start:(int64_t)start end:(int64_t)end {
+    int length = (int)(end - start);
+    if (length <= 0) return nil;
+    std::vector<uint8_t> buf(length);
+    int n = _cache->readBlockingInto(std::string(key.UTF8String), start, end, buf.data(), length);
+    if (n <= 0) return nil;
+    return [NSData dataWithBytes:buf.data() length:n];
+}
+
+- (MCStreamingSession *)createSessionWithKey:(NSString *)key
+                                         url:(NSString *)url
+                            prefetchStrategy:(int32_t)prefetchStrategy
+                               cacheStrategy:(int32_t)cacheStrategy {
+    mediacache::StreamingConfig sc;
+    sc.prefetchStrategy = static_cast<mediacache::PrefetchStrategy>(prefetchStrategy);
+    sc.cacheStrategy = static_cast<mediacache::CacheStrategy>(cacheStrategy);
+    auto session = _cache->createStreamingSession(
+        std::string(key.UTF8String), std::string(url.UTF8String), sc);
+    return [[MCStreamingSession alloc] initWithSession:session];
+}
+
+- (void)markActive { _cache->markActive(); }
+- (int)runProactiveSweep { return _cache->runProactiveSweep(); }
+- (int)runIdleSweep { return _cache->runIdleSweep(); }
+- (int)runBackgroundSweep { return _cache->runBackgroundSweep(); }
+
+- (void)pin:(NSString *)key { _cache->pin(std::string(key.UTF8String)); }
+- (void)unpin:(NSString *)key { _cache->unpin(std::string(key.UTF8String)); }
+
+- (void)setEvictionGranularity:(NSString *)key granularity:(NSString *)granularity {
+    _cache->setEvictionGranularity(std::string(key.UTF8String), std::string(granularity.UTF8String));
+}
+
+- (NSArray<MCCacheEntryObj *> *)listChunks:(NSString *)key {
+    auto chunks = _cache->listChunks(std::string(key.UTF8String));
+    NSMutableArray *arr = [NSMutableArray arrayWithCapacity:chunks.size()];
+    for (const auto& e : chunks) {
+        [arr addObject:[[MCCacheEntryObj alloc] initWith:e cache:_cache]];
+    }
+    return [arr copy];
+}
+
+- (size_t)computeTeeCapacity:(int64_t)totalSize durationMs:(double)durationMs {
+    return mediacache::computeTeeCapacity(totalSize, durationMs);
+}
+
+- (void)resizeTee:(NSString *)key capacity:(size_t)capacity {
+    _cache->teeBuffer().resize(std::string(key.UTF8String), capacity);
+}
+
+- (void)setOnline:(BOOL)online {
+    if (_connectivity) _connectivity->setOnline(online);
+}
+
+- (BOOL)hasConnectivityObserver {
+    return _connectivity != nullptr;
+}
+
+@end

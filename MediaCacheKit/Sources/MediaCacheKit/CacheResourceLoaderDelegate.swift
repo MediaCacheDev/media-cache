@@ -17,8 +17,8 @@ public enum VideoPrefetchStrategy: Sendable, Hashable {
 /// `AVAssetResourceLoaderDelegate` that serves byte-range requests through the
 /// media cache. Attach via `MediaCache.streamingAsset(for:key:)` or manually.
 public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderDelegate {
-    private let cachePtr: mc_cache_t
-    private let session: mc_session_t
+    private let nativeCache: MCNativeCache
+    private let session: MCStreamingSession
     private let key: String
     private let originalURL: URL
     private let prefetchStrategy: VideoPrefetchStrategy
@@ -40,16 +40,17 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
                 contentType: String = "public.mpeg-4",
                 prefetchStrategy: VideoPrefetchStrategy = .progressive,
                 cacheStrategy: CacheStrategy = .cacheFirst) {
-        self.cachePtr = cache.nativePointer
+        self.nativeCache = cache.nativeWrapper
         self.key = key
         self.originalURL = originalURL
         self.contentLength = contentLength
         self.contentType = contentType
         self.prefetchStrategy = prefetchStrategy
         self.cacheStrategy = cacheStrategy
-        let cPrefetch: Int32 = (prefetchStrategy == .full) ? MC_PREFETCH_FULL : MC_PREFETCH_PROGRESSIVE
-        self.session = mc_create_session(cache.nativePointer, key, originalURL.absoluteString,
-                                           cPrefetch, cacheStrategy.rawValue)
+        let cPrefetch: Int32 = (prefetchStrategy == .full) ? 1 : 0
+        self.session = cache.nativeWrapper.createSession(
+            withKey: key, url: originalURL.absoluteString,
+            prefetchStrategy: cPrefetch, cacheStrategy: cacheStrategy.rawValue)
         super.init()
         os_log(.info, log: log, "init prefetch=%{public}@ strategy=%{public}@ contentLength=%lld key=%{public}@",
                prefetchStrategy == .full ? "full" : "progressive",
@@ -59,7 +60,6 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
 
     deinit {
         os_log(.info, log: log, "deinit key=%{public}@", key)
-        mc_destroy_session(session)
     }
 
     // MARK: - AVAssetResourceLoaderDelegate
@@ -83,7 +83,7 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
         didCancel loadingRequest: AVAssetResourceLoadingRequest
     ) {
         os_log(.debug, log: log, "didCancel key=%{public}@", key)
-        mc_session_player_idle(session)
+        session.playerIdle()
     }
 
     // MARK: - Private
@@ -126,11 +126,10 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
         os_log(.debug, log: log, "request range [%lld, %lld) (%lld bytes) key=%{public}@",
                offset, end, end - offset, key)
 
-        mc_request_range(session, offset, end)
+        session.requestRange(from: offset, to: end)
 
         let chunkSize: Int64 = 256 * 1024
         var currentOffset = offset
-        var buffer = [UInt8](repeating: 0, count: Int(chunkSize))
 
         while currentOffset < end {
             if loadingRequest.isCancelled {
@@ -140,21 +139,16 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
             }
 
             let chunkEnd = min(currentOffset + chunkSize, end)
-            let thisLength = Int(chunkEnd - currentOffset)
 
-            let bytesRead = mc_read_blocking(cachePtr, key,
-                                             currentOffset, chunkEnd,
-                                             &buffer, thisLength)
-
-            if bytesRead > 0 {
-                dataRequest.respond(with: Data(bytes: buffer, count: Int(bytesRead)))
-                currentOffset += Int64(bytesRead)
-            } else {
+            guard let data = nativeCache.readBlockingKey(key, start: currentOffset, end: chunkEnd) else {
                 os_log(.error, log: log, "read timeout at offset %lld key=%{public}@",
                        currentOffset, key)
                 loadingRequest.finishLoading(with: Self.cacheError("Read timeout"))
                 return
             }
+
+            dataRequest.respond(with: data)
+            currentOffset += Int64(data.count)
         }
 
         os_log(.debug, log: log, "request complete [%lld, %lld) key=%{public}@",
@@ -171,7 +165,7 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
         fullDownloadStarted = true
         os_log(.info, log: log, "full download started: range [0, %lld) key=%{public}@",
                contentLength, key)
-        mc_request_range(session, 0, contentLength)
+        session.requestRange(from: 0, to: contentLength)
     }
 
     /// Issues a single HEAD request to the original URL to discover the file
@@ -220,8 +214,8 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
     public func resizeTee(durationMs: Double) {
         guard !teeResized, contentLength > 0, durationMs > 0 else { return }
         teeResized = true
-        let capacity = mc_compute_tee_capacity(Int64(contentLength), durationMs)
-        mc_resize_tee(cachePtr, key, capacity)
+        let capacity = nativeCache.computeTeeCapacity(Int64(contentLength), durationMs: durationMs)
+        nativeCache.resizeTee(key, capacity: capacity)
         os_log(.info, log: log, "tee resized: %luKB for key=%{public}@ (%lldMB, %.0fs)",
                capacity / 1024, key, contentLength / (1024 * 1024), durationMs / 1000)
     }

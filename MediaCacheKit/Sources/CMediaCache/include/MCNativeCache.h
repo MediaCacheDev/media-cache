@@ -1,0 +1,184 @@
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface MCGetResult : NSObject
+@property (nonatomic, copy, readonly) NSString *uri;
+@property (nonatomic, readonly) BOOL fromCache;
+@property (nonatomic, readonly) int64_t sizeBytes;
+@property (nonatomic, copy, readonly) NSString *key;
+@property (nonatomic, copy, readonly, nullable) NSString *error;
+@end
+
+@interface MCCacheStats : NSObject
+@property (nonatomic, readonly) int64_t totalSize;
+@property (nonatomic, readonly) int64_t maxSize;
+@property (nonatomic, readonly) int entryCount;
+@property (nonatomic, readonly) double usagePercent;
+@property (nonatomic, readonly) int activeDownloads;
+@property (nonatomic, readonly) int queuedDownloads;
+@end
+
+@interface MCCacheMetrics : NSObject
+@property (nonatomic, readonly) int64_t totalRequests;
+@property (nonatomic, readonly) int64_t cacheHits;
+@property (nonatomic, readonly) int64_t cacheMisses;
+@property (nonatomic, readonly) double hitRate;
+@property (nonatomic, readonly) int64_t totalBytesDownloaded;
+@property (nonatomic, readonly) int64_t totalBytesServedFromCache;
+@property (nonatomic, readonly) int64_t bandwidthSaved;
+@property (nonatomic, readonly) double bandwidthSavedPercent;
+@property (nonatomic, readonly) double avgCacheLatencyMs;
+@property (nonatomic, readonly) double avgNetworkLatencyMs;
+@property (nonatomic, readonly) int64_t totalErrors;
+@property (nonatomic, readonly) int64_t totalRetries;
+@property (nonatomic, readonly) int64_t failedDownloads;
+@property (nonatomic, readonly) int activeDownloads;
+@property (nonatomic, readonly) int queuedDownloads;
+@property (nonatomic, readonly) int completedDownloads;
+@end
+
+@interface MCCacheEntryObj : NSObject
+@property (nonatomic, copy, readonly) NSString *key;
+@property (nonatomic, copy, readonly) NSString *url;
+@property (nonatomic, readonly) int64_t totalSize;
+@property (nonatomic, readonly) int64_t cachedBytes;
+@property (nonatomic, readonly) BOOL complete;
+@property (nonatomic, readonly) BOOL pinned;
+@property (nonatomic, readonly) int64_t chunkIndex;
+@property (nonatomic, readonly) int chunkCount;
+@property (nonatomic, readonly) int cachedChunkCount;
+@property (nonatomic, copy, readonly, nullable) NSString *evictionGranularity;
+@property (nonatomic, copy, readonly, nullable) NSString *filename;
+@property (nonatomic, readonly) int64_t createdAt;
+@property (nonatomic, readonly) int64_t lastAccessedAt;
+@property (nonatomic, readonly) int64_t expiresAt;
+@end
+
+@interface MCSyncResult : NSObject
+@property (nonatomic, readonly) int orphanedEntries;
+@property (nonatomic, readonly) int orphanedFiles;
+@property (nonatomic, readonly) int removedFiles;
+@end
+
+@interface MCByteRange : NSObject
+@property (nonatomic, readonly) int64_t start;
+@property (nonatomic, readonly) int64_t end;
+@end
+
+@interface MCCacheEvent : NSObject
+@property (nonatomic, readonly) int type;
+@property (nonatomic, copy, readonly) NSString *key;
+@property (nonatomic, readonly) int64_t sizeBytes;
+@property (nonatomic, readonly) double percent;
+@end
+
+typedef void(^MCEventHandler)(MCCacheEvent *event);
+typedef void(^MCCancellable)(void);
+
+@interface MCSignedUrlResult : NSObject
+@property (nonatomic, copy, readonly) NSString *url;
+@property (nonatomic, readonly) int64_t expiresAt;
+- (instancetype)initWithUrl:(NSString *)url expiresAt:(int64_t)expiresAt;
+@end
+
+typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonnull key);
+
+@interface MCGetOptions : NSObject
+@property (nonatomic) int32_t strategy;
+@property (nonatomic) int64_t ttl;
+@property (nonatomic, copy, nullable) NSString *cacheKey;
+@property (nonatomic) BOOL ignoreServerHeaders;
+@property (nonatomic, copy, nullable) NSString *integrity;
+@property (nonatomic, copy) NSArray<NSString *> *tags;
+@property (nonatomic, copy) NSDictionary<NSString *, NSString *> *headers;
+@property (nonatomic) BOOL pinned;
+@property (nonatomic, copy, nullable) MCSignedUrlResolverBlock resolveSignedUrl;
+@end
+
+@interface MCStreamingSession : NSObject
+- (void)requestRangeFrom:(int64_t)start to:(int64_t)end;
+- (void)playerIdle;
+@end
+
+@interface MCNativeCache : NSObject
+
+- (instancetype)initWithBasePath:(NSString *)basePath
+                    maxSizeBytes:(int64_t)maxSize
+                 defaultStrategy:(int32_t)strategy
+                      defaultTTL:(int64_t)ttl
+           maxConcurrentDownloads:(int)maxDownloads
+              cleanupIntervalMs:(int64_t)cleanupMs
+                           debug:(BOOL)debug
+                    retryEnabled:(BOOL)retryEnabled
+                  retryMaxRetries:(int)retryMaxRetries
+                    retryBackoff:(int32_t)retryBackoff
+               retryBackoffDelayMs:(int64_t)retryBackoffDelayMs
+              retryOnReconnect:(BOOL)retryOnReconnect
+                  evictionPolicy:(int32_t)evictionPolicy
+               decayHalfLifeMs:(int64_t)decayHalfLifeMs
+                      sizeWeight:(double)sizeWeight
+                       ageWeight:(double)ageWeight
+           proactiveSweepEnabled:(BOOL)proactiveSweepEnabled
+          proactiveSweepTargetPct:(double)proactiveSweepTargetPct
+     proactiveSweepIntervalHours:(double)proactiveSweepIntervalHours
+               idleDecayEnabled:(BOOL)idleDecayEnabled
+          idleDecayHalfLifeDays:(double)idleDecayHalfLifeDays
+         idleDecayMinBudgetBytes:(int64_t)idleDecayMinBudgetBytes
+    idleDecaySweepIntervalHours:(double)idleDecaySweepIntervalHours
+           videoChunkingEnabled:(BOOL)videoChunkingEnabled
+           videoChunkSizeBytes:(int64_t)videoChunkSizeBytes
+videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity;
+
+- (MCGetResult *)get:(NSString *)url options:(nullable MCGetOptions *)opts;
+- (BOOL)has:(NSString *)key;
+
+- (void)invalidate:(NSString *)key;
+- (int)invalidateByTag:(NSString *)tag;
+- (void)clear;
+
+- (MCCacheStats *)stats;
+- (MCCacheMetrics *)metrics;
+- (void)resetMetrics;
+
+- (NSArray<MCCacheEntryObj *> *)listAll;
+- (nullable MCCacheEntryObj *)getEntry:(NSString *)key;
+
+- (MCSyncResult *)sync:(BOOL)removeOrphans;
+
+- (MCCancellable)on:(int32_t)eventType handler:(MCEventHandler)handler;
+
+- (NSArray<MCByteRange *> *)bufferedRangesForKey:(NSString *)key;
+
+- (void)enqueueDownloadWithKey:(NSString *)key url:(NSString *)url
+                    rangeStart:(int64_t)rangeStart rangeEnd:(int64_t)rangeEnd
+                      priority:(int32_t)priority;
+- (void)cancelDownload:(NSString *)key;
+
+- (nullable NSData *)readBlockingKey:(NSString *)key start:(int64_t)start end:(int64_t)end;
+
+- (MCStreamingSession *)createSessionWithKey:(NSString *)key
+                                         url:(NSString *)url
+                            prefetchStrategy:(int32_t)prefetchStrategy
+                               cacheStrategy:(int32_t)cacheStrategy;
+
+- (void)markActive;
+- (int)runProactiveSweep;
+- (int)runIdleSweep;
+- (int)runBackgroundSweep;
+
+- (void)pin:(NSString *)key;
+- (void)unpin:(NSString *)key;
+
+- (void)setEvictionGranularity:(NSString *)key granularity:(NSString *)granularity;
+- (NSArray<MCCacheEntryObj *> *)listChunks:(NSString *)key;
+
+- (size_t)computeTeeCapacity:(int64_t)totalSize durationMs:(double)durationMs;
+- (void)resizeTee:(NSString *)key capacity:(size_t)capacity;
+
+- (void)setOnline:(BOOL)online;
+- (BOOL)hasConnectivityObserver;
+
+@end
+
+NS_ASSUME_NONNULL_END
