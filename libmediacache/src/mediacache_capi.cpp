@@ -338,6 +338,8 @@ mc_metrics_t mc_get_metrics(mc_cache_t cache) {
     out.failed_downloads = m.failedDownloads;
     out.active_downloads = m.activeDownloads;
     out.completed_downloads = m.completedDownloads;
+    out.total_retries = m.totalRetries;
+    out.queued_downloads = cast(cache)->stats().queuedDownloads;
     return out;
 }
 
@@ -399,6 +401,52 @@ int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries) {
 
 int mc_entry_count(mc_cache_t cache) {
     return static_cast<int>(cast(cache)->listAll().size());
+}
+
+int mc_get_entry(mc_cache_t cache, const char* key, mc_entry_t* entry) {
+    thread_local std::string keyStr;
+    thread_local std::string urlStr;
+    thread_local std::string evGranStr;
+    thread_local std::string filenameStr;
+
+    auto opt = cast(cache)->getMetadata(key);
+    if (!opt.has_value()) return 0;
+
+    const auto& e = *opt;
+    keyStr = e.key;
+    urlStr = e.url;
+
+    entry->key = keyStr.c_str();
+    entry->url = urlStr.c_str();
+    entry->total_size = e.totalSize;
+    entry->cached_bytes = e.cachedBytes;
+    entry->complete = e.complete ? 1 : 0;
+    entry->created_at = e.createdAt;
+    entry->last_accessed_at = e.lastAccessedAt;
+    entry->expires_at = e.expiresAt;
+    entry->pinned = e.pinned ? 1 : 0;
+    entry->chunk_index = e.chunkIndex;
+
+    if (!e.evictionGranularity.empty()) {
+        auto chunks = cast(cache)->listChunks(e.key);
+        entry->cached_chunk_count = static_cast<int>(chunks.size());
+        if (e.totalSize > 0 && e.chunkType == "progressive") {
+            int64_t chunkSize = 2 * 1024 * 1024;
+            entry->chunk_count = static_cast<int>((e.totalSize + chunkSize - 1) / chunkSize);
+        } else {
+            entry->chunk_count = entry->cached_chunk_count;
+        }
+    } else {
+        entry->chunk_count = 0;
+        entry->cached_chunk_count = 0;
+    }
+
+    evGranStr = e.evictionGranularity;
+    entry->eviction_granularity = evGranStr.empty() ? nullptr : evGranStr.c_str();
+    filenameStr = e.filename;
+    entry->filename = filenameStr.empty() ? nullptr : filenameStr.c_str();
+
+    return 1;
 }
 
 // --- Sync ---

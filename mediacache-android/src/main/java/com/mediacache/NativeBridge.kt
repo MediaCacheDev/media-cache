@@ -64,6 +64,7 @@ object NativeBridge {
     external fun deleteKey(ptr: Long, key: String)
     external fun deleteAll(ptr: Long)
     external fun getIndexJSON(ptr: Long): String
+    external fun getEntryJSON(ptr: Long, key: String): String?
 
     // Downloads
     external fun enqueueDownload(ptr: Long, key: String, url: String,

@@ -51,6 +51,10 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     hls_ = std::make_unique<HlsManager>();
     dash_ = std::make_unique<DashManager>();
 
+    downloads_->setRetryCallback([this]() {
+        metrics_->incrementRetries();
+    });
+
     downloads_->setDataAvailableCallback([this]() {
         reader_->notifyDataAvailable();
     });

@@ -82,11 +82,17 @@ export interface CacheMetrics {
   cacheMisses: number;
   hitRate: number;
   totalBytesDownloaded: number;
+  totalBytesServedFromCache: number;
   bandwidthSaved: number;
+  bandwidthSavedPercent: number;
   avgCacheLatencyMs: number;
   avgNetworkLatencyMs: number;
   totalErrors: number;
+  totalRetries: number;
   failedDownloads: number;
+  activeDownloads: number;
+  queuedDownloads: number;
+  completedDownloads: number;
 }
 
 export interface ByteRange {
@@ -237,6 +243,7 @@ export interface NativeMediaCache {
   metrics(instanceId: number): CacheMetrics;
   resetMetrics(instanceId: number): void;
   listAll(instanceId: number): CacheEntry[];
+  getEntry(instanceId: number, key: string): CacheEntry | null;
   listChunks(instanceId: number, key: string): CacheEntry[];
   setEvictionGranularity(instanceId: number, key: string, granularity: string): void;
   sync(instanceId: number, removeOrphans: boolean): SyncResult;

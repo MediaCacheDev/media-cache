@@ -21,14 +21,44 @@ export interface DownloadState {
   startedAt: number;
 }
 
+/** Resolution status for a store entry. */
+export type ResolveStatus = "idle" | "resolving" | "cached" | "downloading" | "error";
+
+/** Extended entry with resolution state, used in the keyed store. */
+export interface StoreEntry extends CacheEntryMetadata {
+  uri: string | null;
+  resolveStatus: ResolveStatus;
+  progress: number | null;
+  error: string | null;
+}
+
 /** Immutable snapshot of cache state at a point in time. */
 export interface CacheSnapshot {
   metrics: CacheMetrics;
   queue: QueueState;
   downloads: Readonly<Record<string, DownloadState>>;
-  entries: ReadonlyArray<CacheEntryMetadata>;
+  entries: Readonly<Record<string, StoreEntry>>;
   activeCount: number;
   lastEvent: CacheEvent | null;
+}
+
+/** Signed URL resolver — returns a concrete URL and optional expiry. */
+export interface SignedUrlResult {
+  url: string;
+  expiresAt?: number;
+}
+
+/** Resolver function for signed URLs. */
+export type SignedUrlResolver = (key: string) => SignedUrlResult | Promise<SignedUrlResult>;
+
+/** Options for resolve(). */
+export interface ResolveOptions {
+  cacheKey?: string;
+  resolveSignedUrl?: SignedUrlResolver;
+  strategy?: import("./types.js").CacheStrategy;
+  priority?: import("./types.js").Priority;
+  ttl?: number;
+  tags?: string[];
 }
 
 /** Framework-agnostic observable store for cache state. */
@@ -37,6 +67,7 @@ export interface CacheStore {
   getSnapshot(): CacheSnapshot;
   getDownload(key: string): DownloadState | null;
   getLastEventType(): CacheEventType | null;
+  resolve(urlOrKey: string, options?: ResolveOptions): void;
   destroy(): void;
 }
 
@@ -87,12 +118,22 @@ const MUTATION_EVENTS = new Set<CacheEventType>([
  *
  * Zero overhead when not created — the cache works in silence.
  */
+function metadataToStoreEntry(m: CacheEntryMetadata): StoreEntry {
+  return {
+    ...m,
+    uri: null,
+    resolveStatus: m.complete ? "cached" : "idle",
+    progress: null,
+    error: null,
+  };
+}
+
 export function createCacheStore(cache: MediaCache): CacheStore {
   const listeners = new Set<() => void>();
   const downloads = new Map<string, DownloadState>();
   const unsubscribers: Array<() => void> = [];
 
-  let entries: ReadonlyArray<CacheEntryMetadata> = [];
+  let entries: Readonly<Record<string, StoreEntry>> = {};
   let entriesStale = true;
   let refreshScheduled = false;
 
@@ -107,7 +148,23 @@ export function createCacheStore(cache: MediaCache): CacheStore {
       if (!entriesStale) return;
       try {
         const fresh = await cache.list();
-        entries = Object.freeze(fresh);
+        const record: Record<string, StoreEntry> = {};
+        for (const m of fresh) {
+          const existing = (entries as Record<string, StoreEntry>)[m.key];
+          record[m.key] = {
+            ...metadataToStoreEntry(m),
+            uri: existing?.uri ?? null,
+            resolveStatus: existing?.resolveStatus ?? (m.complete ? "cached" : "idle"),
+            progress: existing?.progress ?? null,
+            error: existing?.error ?? null,
+          };
+        }
+        for (const [k, v] of Object.entries(entries as Record<string, StoreEntry>)) {
+          if (!(k in record) && inFlightResolves.has(k)) {
+            record[k] = v;
+          }
+        }
+        entries = Object.freeze(record);
         entriesStale = false;
         snapshot = buildSnapshot(cache, downloads, entries, snapshot.lastEvent, snapshot);
         notify();
@@ -169,7 +226,88 @@ export function createCacheStore(cache: MediaCache): CacheStore {
     }
   }
 
-  return { subscribe, getSnapshot, getDownload, getLastEventType, destroy };
+  const inFlightResolves = new Map<string, Promise<void>>();
+
+  function resolve(urlOrKey: string, options?: ResolveOptions): void {
+    const key = options?.cacheKey ?? urlOrKey;
+
+    const existing = (entries as Record<string, StoreEntry>)[key];
+    if (existing?.uri && existing.resolveStatus === "cached") return;
+    if (inFlightResolves.has(key)) return;
+
+    // Mark as resolving
+    const mutable = { ...(entries as Record<string, StoreEntry>) };
+    mutable[key] = {
+      ...(existing ?? metadataToStoreEntry({
+        key, url: urlOrKey, filename: key, size: 0, contentType: null,
+        etag: null, lastModified: null, createdAt: Date.now(),
+        lastAccessedAt: Date.now(), expiresAt: null, ttl: null,
+        strategy: "cache-first", tags: [], version: null, integrity: null,
+        storedHash: null, headers: {}, bytesReceived: 0, totalBytes: null,
+        complete: false, stale: false, signedUrlExpiresAt: null,
+        score: 0, accessCount: 0, pinned: false,
+      })),
+      resolveStatus: "resolving",
+      error: null,
+    };
+    entries = Object.freeze(mutable);
+    snapshot = buildSnapshot(cache, downloads, entries, snapshot.lastEvent, snapshot);
+    notify();
+
+    const p = (async () => {
+      try {
+        let fetchUrl = urlOrKey;
+        let signedExpiresAt: number | null = null;
+        if (options?.resolveSignedUrl) {
+          const signed = await options.resolveSignedUrl(key);
+          fetchUrl = signed.url;
+          signedExpiresAt = signed.expiresAt ?? null;
+        }
+
+        const result = await cache.get(fetchUrl, {
+          strategy: options?.strategy,
+          priority: options?.priority,
+          ttl: options?.ttl,
+          tags: options?.tags,
+          cacheKey: options?.cacheKey,
+        });
+
+        const freshMeta = cache.getEntrySync(key);
+        const current = (entries as Record<string, StoreEntry>)[key];
+        const updated = { ...(entries as Record<string, StoreEntry>) };
+        updated[key] = {
+          ...(freshMeta ? metadataToStoreEntry(freshMeta) : (current ?? mutable[key])),
+          uri: result.uri,
+          resolveStatus: "cached" as const,
+          progress: 1,
+          error: null,
+          signedUrlExpiresAt: signedExpiresAt ?? current?.signedUrlExpiresAt ?? null,
+        };
+        entries = Object.freeze(updated);
+        snapshot = buildSnapshot(cache, downloads, entries, snapshot.lastEvent, snapshot);
+        notify();
+      } catch (err) {
+        const current = (entries as Record<string, StoreEntry>)[key];
+        if (current) {
+          const updated = { ...(entries as Record<string, StoreEntry>) };
+          updated[key] = {
+            ...current,
+            resolveStatus: "error" as const,
+            error: err instanceof Error ? err.message : String(err),
+          };
+          entries = Object.freeze(updated);
+          snapshot = buildSnapshot(cache, downloads, entries, snapshot.lastEvent, snapshot);
+          notify();
+        }
+      } finally {
+        inFlightResolves.delete(key);
+      }
+    })();
+
+    inFlightResolves.set(key, p);
+  }
+
+  return { subscribe, getSnapshot, getDownload, getLastEventType, resolve, destroy };
 }
 
 // ─── Internal Helpers ────────────────────────────────────
@@ -187,7 +325,7 @@ function shallowEqual(a: Record<string, unknown>, b: Record<string, unknown>): b
 function buildSnapshot(
   cache: MediaCache,
   downloads: Map<string, DownloadState>,
-  entries: ReadonlyArray<CacheEntryMetadata>,
+  entries: Readonly<Record<string, StoreEntry>>,
   lastEvent: CacheEvent | null,
   prev: CacheSnapshot | null
 ): CacheSnapshot {

@@ -1,6 +1,8 @@
 import type { MediaCacheConfig } from "../types.js";
+import type { CacheStore } from "../state-store.js";
 import type { MediaCacheBackend } from "./backend.js";
 import { JsBackend } from "./js-backend.js";
+import { createBackendCacheStore } from "./backend-store.js";
 import { detectPlatform } from "./platform-storage.js";
 
 type Platform = "ios" | "android" | "web" | "macos" | "windows" | "unknown";
@@ -33,6 +35,19 @@ export interface ReactNativeCacheConfig {
    * Ignored for platforms that use a pre-built native backend.
    */
   jsConfig?: MediaCacheConfig;
+
+  /**
+   * If true, also create a `CacheStore` for the resolved backend.
+   * The store subscribes to backend events and provides a `CacheSnapshot`
+   * compatible with `useSyncExternalStore`, Redux, Zustand, and MobX.
+   */
+  createStore?: boolean;
+}
+
+/** Result of createReactNativeCache when `createStore` is true. */
+export interface ReactNativeCacheResult {
+  backend: MediaCacheBackend;
+  store: CacheStore;
 }
 
 function resolveBackendSpec(
@@ -66,12 +81,19 @@ function resolveBackendSpec(
  * Factory for creating a `MediaCacheBackend` in React Native with per-platform
  * backend selection.
  *
+ * Pass `createStore: true` to also receive a `CacheStore` for state management.
+ *
  * @example
  * ```ts
  * import { createReactNativeCache, BlobUtilStorageAdapter } from "media-cache/react-native";
  * import { createNativeBackend } from "media-cache-react-native";
  *
- * const cache = createReactNativeCache({
+ * // Without store:
+ * const cache = createReactNativeCache({ ... });
+ *
+ * // With store (for Redux / Zustand / useSyncExternalStore):
+ * const { backend, store } = createReactNativeCache({
+ *   createStore: true,
  *   backends: {
  *     web: "js",
  *     ios: createNativeBackend({ maxSize: 500 * 1024 * 1024 }),
@@ -85,10 +107,18 @@ function resolveBackendSpec(
  * ```
  */
 export function createReactNativeCache(
+  config: ReactNativeCacheConfig & { createStore: true },
+): ReactNativeCacheResult;
+export function createReactNativeCache(
   config: ReactNativeCacheConfig,
-): MediaCacheBackend {
+): MediaCacheBackend;
+export function createReactNativeCache(
+  config: ReactNativeCacheConfig,
+): MediaCacheBackend | ReactNativeCacheResult {
   const platform = detectPlatform();
   const spec = resolveBackendSpec(config, platform);
+
+  let backend: MediaCacheBackend;
 
   if (spec === "js") {
     if (!config.jsConfig) {
@@ -96,8 +126,14 @@ export function createReactNativeCache(
         `Platform "${platform}" resolved to the JS backend but no jsConfig was provided.`,
       );
     }
-    return new JsBackend(config.jsConfig);
+    backend = new JsBackend(config.jsConfig);
+  } else {
+    backend = spec;
   }
 
-  return spec;
+  if (config.createStore) {
+    return { backend, store: createBackendCacheStore(backend) };
+  }
+
+  return backend;
 }

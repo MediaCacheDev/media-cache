@@ -124,7 +124,7 @@ export function createPiniaCacheStore(cache: MediaCache) {
     },
     getters: {
       hitRate: (state: PiniaCacheState) => state.metrics.hitRate,
-      totalFiles: (state: PiniaCacheState) => state.entries.length,
+      totalFiles: (state: PiniaCacheState) => Object.keys(state.entries).length,
       activeDownloads: (state: PiniaCacheState) => state.activeCount,
     },
     subscribe: cacheStore.subscribe,

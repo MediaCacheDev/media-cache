@@ -174,6 +174,15 @@ void DownloadManager::executeDownload(QueueEntry entry) {
             return;
         }
 
+        {
+            std::function<void()> cb;
+            {
+                std::lock_guard<std::mutex> lk(mutex_);
+                cb = retryCb_;
+            }
+            if (cb) cb();
+        }
+
         // Backoff delay before next attempt
         if (attempt < maxAttempts - 1) {
             int64_t delayMs = computeBackoffDelay(attempt, retryPolicy_, dr.httpStatus);
@@ -556,6 +565,11 @@ void DownloadManager::setTotalSizeCallback(TotalSizeCallback cb) {
 void DownloadManager::setDataWrittenCallback(DataWrittenCallback cb) {
     std::lock_guard<std::mutex> lock(mutex_);
     dataWrittenCb_ = std::move(cb);
+}
+
+void DownloadManager::setRetryCallback(std::function<void()> cb) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    retryCb_ = std::move(cb);
 }
 
 int64_t DownloadManager::parseTotalSizeFromHeaders(

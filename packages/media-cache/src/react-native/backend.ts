@@ -34,6 +34,26 @@ export interface BackendCacheStats {
   queuedDownloads: number;
 }
 
+/** Cache metrics — full shape matching C++ CacheMetrics. */
+export interface BackendCacheMetrics {
+  totalRequests: number;
+  cacheHits: number;
+  cacheMisses: number;
+  hitRate: number;
+  totalBytesDownloaded: number;
+  totalBytesServedFromCache: number;
+  bandwidthSaved: number;
+  bandwidthSavedPercent: number;
+  avgCacheLatencyMs: number;
+  avgNetworkLatencyMs: number;
+  totalErrors: number;
+  totalRetries: number;
+  failedDownloads: number;
+  activeDownloads: number;
+  queuedDownloads: number;
+  completedDownloads: number;
+}
+
 /** Cache entry metadata. */
 export interface BackendCacheEntry {
   key: string;
@@ -97,8 +117,14 @@ export interface MediaCacheBackend {
   /** Get cache statistics. */
   stats(): Promise<BackendCacheStats>;
 
+  /** Get cache metrics (hits, misses, bandwidth, latency, etc.). */
+  metrics(): Promise<BackendCacheMetrics>;
+
   /** List all cache entries. */
   list(): Promise<BackendCacheEntry[]>;
+
+  /** Get a single cache entry by key. Returns null if not found. */
+  getEntry(key: string): Promise<BackendCacheEntry | null>;
 
   /** Subscribe to cache events. Returns an unsubscribe function. */
   on(event: BackendEventType, cb: (e: BackendCacheEvent) => void): () => void;

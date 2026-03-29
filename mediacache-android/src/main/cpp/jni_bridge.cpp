@@ -416,6 +416,48 @@ Java_com_mediacache_NativeBridge_getIndexJSON(JNIEnv* env, jobject, jlong ptr) {
     return env->NewStringUTF(s.c_str());
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_mediacache_NativeBridge_getEntryJSON(JNIEnv* env, jobject, jlong ptr, jstring key) {
+    auto* cache = toCache(ptr);
+    std::string k = jstringToString(env, key);
+    auto opt = cache->getMetadata(k);
+    if (!opt.has_value()) return nullptr;
+
+    const auto& e = *opt;
+    json obj;
+    obj["key"] = e.key;
+    obj["url"] = e.url;
+    obj["totalSize"] = e.totalSize;
+    obj["cachedBytes"] = e.cachedBytes;
+    obj["cachedPercent"] = e.cachedPercent;
+    obj["createdAt"] = e.createdAt;
+    obj["lastAccessedAt"] = e.lastAccessedAt;
+    obj["expiresAt"] = e.expiresAt;
+    obj["complete"] = e.complete;
+    obj["pinned"] = e.pinned;
+    obj["chunkIndex"] = e.chunkIndex;
+    if (!e.evictionGranularity.empty()) {
+        auto chunks = cache->listChunks(e.key);
+        obj["cachedChunkCount"] = static_cast<int>(chunks.size());
+        if (e.totalSize > 0 && e.chunkType == "progressive") {
+            int64_t chunkSize = 2 * 1024 * 1024;
+            obj["chunkCount"] = static_cast<int>((e.totalSize + chunkSize - 1) / chunkSize);
+        } else {
+            obj["chunkCount"] = static_cast<int>(chunks.size());
+        }
+    } else {
+        obj["chunkCount"] = 0;
+        obj["cachedChunkCount"] = 0;
+    }
+    obj["evictionGranularity"] = e.evictionGranularity;
+    obj["filename"] = e.filename;
+    json tags = json::array();
+    for (const auto& t : e.tags) tags.push_back(t);
+    obj["tags"] = tags;
+    std::string s = obj.dump();
+    return env->NewStringUTF(s.c_str());
+}
+
 JNIEXPORT void JNICALL
 Java_com_mediacache_NativeBridge_enqueueDownload(JNIEnv* env, jobject, jlong ptr,
                                                   jstring key, jstring url,

@@ -104,6 +104,7 @@ if(MC_BUILD_TESTS)
         tests/test_strategy_events.cpp
         tests/test_cache_sync_events.cpp
         tests/test_retry.cpp
+        tests/test_metrics_collector.cpp
     )
 
     add_executable(mediacache_tests ${MC_TEST_SOURCES})

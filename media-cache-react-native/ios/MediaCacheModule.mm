@@ -24,11 +24,17 @@ static NSDictionary* metricsToDict(mc_metrics_t m) {
         @"cacheMisses": @(m.cache_misses),
         @"hitRate": @(m.hit_rate),
         @"totalBytesDownloaded": @(m.total_bytes_downloaded),
+        @"totalBytesServedFromCache": @(m.total_bytes_served_from_cache),
         @"bandwidthSaved": @(m.bandwidth_saved),
+        @"bandwidthSavedPercent": @(m.bandwidth_saved_percent),
         @"avgCacheLatencyMs": @(m.avg_cache_latency_ms),
         @"avgNetworkLatencyMs": @(m.avg_network_latency_ms),
         @"totalErrors": @(m.total_errors),
+        @"totalRetries": @(m.total_retries),
         @"failedDownloads": @(m.failed_downloads),
+        @"activeDownloads": @(m.active_downloads),
+        @"queuedDownloads": @(m.queued_downloads),
+        @"completedDownloads": @(m.completed_downloads),
     };
 }
 
@@ -435,6 +441,17 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(listAll:(int)instanceId) {
         [result addObject:entryToDict(raw[i])];
     }
     return [result copy];
+}
+
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(getEntry:(int)instanceId key:(NSString*)key) {
+    mc_cache_t cache = [self cacheForInstance:instanceId];
+    if (!cache) return [NSNull null];
+
+    mc_entry_t raw;
+    int found = mc_get_entry(cache, [key UTF8String], &raw);
+    if (!found) return [NSNull null];
+
+    return entryToDict(raw);
 }
 
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(sync:(int)instanceId removeOrphans:(BOOL)removeOrphans) {

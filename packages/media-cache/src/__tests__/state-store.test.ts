@@ -40,7 +40,7 @@ describe("createCacheStore", () => {
     expect(snap.metrics.totalRequests).toBe(0);
     expect(snap.queue.active).toBe(0);
     expect(snap.downloads).toEqual({});
-    expect(snap.entries).toEqual([]);
+    expect(snap.entries).toEqual({});
     expect(snap.activeCount).toBe(0);
     expect(snap.lastEvent).toBeNull();
   });
@@ -206,8 +206,8 @@ describe("createCacheStore", () => {
     await new Promise((r) => setTimeout(r, 10));
 
     const snap = store.getSnapshot();
-    expect(snap.entries.length).toBeGreaterThanOrEqual(1);
-    const found = snap.entries.find((e) => e.url === "https://cdn.example.com/entry1.jpg");
+    expect(Object.keys(snap.entries).length).toBeGreaterThanOrEqual(1);
+    const found = Object.values(snap.entries).find((e) => e.url === "https://cdn.example.com/entry1.jpg");
     expect(found).toBeDefined();
     expect(found!.size).toBeGreaterThan(0);
   });
@@ -217,14 +217,14 @@ describe("createCacheStore", () => {
     await new Promise((r) => setTimeout(r, 10));
 
     const before = store.getSnapshot();
-    const key = before.entries[0]?.key;
+    const key = Object.values(before.entries)[0]?.key;
     expect(key).toBeDefined();
 
     await cache.delete(key!);
     await new Promise((r) => setTimeout(r, 10));
 
     const after = store.getSnapshot();
-    const gone = after.entries.find((e) => e.key === key);
+    const gone = after.entries[key!];
     expect(gone).toBeUndefined();
   });
 
@@ -233,12 +233,12 @@ describe("createCacheStore", () => {
     await cache.get("https://cdn.example.com/clear2.jpg");
     await new Promise((r) => setTimeout(r, 10));
 
-    expect(store.getSnapshot().entries.length).toBeGreaterThanOrEqual(2);
+    expect(Object.keys(store.getSnapshot().entries).length).toBeGreaterThanOrEqual(2);
 
     await cache.clear();
     await new Promise((r) => setTimeout(r, 10));
 
-    expect(store.getSnapshot().entries.length).toBe(0);
+    expect(Object.keys(store.getSnapshot().entries).length).toBe(0);
   });
 
   it("entries array is frozen", async () => {
@@ -247,5 +247,114 @@ describe("createCacheStore", () => {
 
     const snap = store.getSnapshot();
     expect(Object.isFrozen(snap.entries)).toBe(true);
+  });
+
+  // ─── resolve() ──────────────────────────────────────────
+
+  it("resolve() calls cache.get() and populates entry with uri", async () => {
+    const url = "https://cdn.example.com/resolve1.jpg";
+    store.resolve(url);
+    await new Promise((r) => setTimeout(r, 50));
+
+    const entry = store.getSnapshot().entries[url];
+    expect(entry).toBeDefined();
+    expect(entry.uri).toBeTruthy();
+    expect(entry.resolveStatus).toBe("cached");
+    expect(entry.progress).toBe(1);
+    expect(entry.error).toBeNull();
+  });
+
+  it("resolve() deduplicates concurrent calls for the same key", async () => {
+    const getSpy = vi.spyOn(cache, "get");
+    const url = "https://cdn.example.com/dedup.jpg";
+
+    store.resolve(url);
+    store.resolve(url);
+    await new Promise((r) => setTimeout(r, 50));
+
+    const getCalls = getSpy.mock.calls.filter(
+      (args) => args[0] === url
+    );
+    expect(getCalls.length).toBe(1);
+    getSpy.mockRestore();
+  });
+
+  it("resolve() no-ops when entry is already cached", async () => {
+    const url = "https://cdn.example.com/noop.jpg";
+
+    store.resolve(url);
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(store.getSnapshot().entries[url].resolveStatus).toBe("cached");
+
+    const getSpy = vi.spyOn(cache, "get");
+    store.resolve(url);
+    await new Promise((r) => setTimeout(r, 50));
+
+    const getCalls = getSpy.mock.calls.filter(
+      (args) => args[0] === url
+    );
+    expect(getCalls.length).toBe(0);
+    getSpy.mockRestore();
+  });
+
+  it("resolve() sets error status on failure", async () => {
+    const failingFetcher = vi.fn(async () => {
+      throw new Error("Download failed");
+    });
+    const failCache = createMediaCache({
+      storage: new MemoryStorageAdapter(),
+      request: failingFetcher,
+    });
+    const failStore = createCacheStore(failCache);
+
+    const url = "https://cdn.example.com/fail.jpg";
+    failStore.resolve(url);
+    await new Promise((r) => setTimeout(r, 50));
+
+    const entry = failStore.getSnapshot().entries[url];
+    expect(entry).toBeDefined();
+    expect(entry.resolveStatus).toBe("error");
+    expect(entry.error).toBeTruthy();
+
+    failStore.destroy();
+  });
+
+  it("resolve() immediately sets resolving status", () => {
+    const url = "https://cdn.example.com/resolving.jpg";
+    store.resolve(url);
+
+    const entry = store.getSnapshot().entries[url];
+    expect(entry).toBeDefined();
+    expect(entry.resolveStatus).toBe("resolving");
+  });
+
+  it("resolve() supports signed URL pre-resolution", async () => {
+    const signedUrl = "https://cdn.example.com/signed?token=abc123";
+    const resolver = vi.fn(async () => ({
+      url: signedUrl,
+      expiresAt: Date.now() + 3600_000,
+    }));
+    const getSpy = vi.spyOn(cache, "get");
+
+    store.resolve("my-asset-key", {
+      cacheKey: "my-asset-key",
+      resolveSignedUrl: resolver,
+    });
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(resolver).toHaveBeenCalledWith("my-asset-key");
+
+    const signedCalls = getSpy.mock.calls.filter(
+      (args) => args[0] === signedUrl
+    );
+    expect(signedCalls.length).toBe(1);
+
+    const entry = store.getSnapshot().entries["my-asset-key"];
+    expect(entry).toBeDefined();
+    expect(entry.resolveStatus).toBe("cached");
+    expect(entry.signedUrlExpiresAt).toBeGreaterThan(Date.now());
+
+    getSpy.mockRestore();
   });
 });

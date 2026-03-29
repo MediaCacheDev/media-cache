@@ -156,6 +156,8 @@ typedef struct {
     int64_t failed_downloads;
     int active_downloads;
     int completed_downloads;
+    int64_t total_retries;
+    int queued_downloads;
 } mc_metrics_t;
 
 mc_metrics_t mc_get_metrics(mc_cache_t cache);
@@ -181,6 +183,7 @@ typedef struct {
 
 int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries);
 int mc_entry_count(mc_cache_t cache);
+int mc_get_entry(mc_cache_t cache, const char* key, mc_entry_t* entry);
 
 // Sync
 typedef struct {

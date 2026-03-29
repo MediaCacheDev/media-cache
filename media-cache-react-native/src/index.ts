@@ -192,6 +192,11 @@ export class MediaCache {
     return this._nm.listAll(this._instanceId);
   }
 
+  getEntry(key: string): CacheEntry | null {
+    this.ensureAlive();
+    return this._nm.getEntry(this._instanceId, key);
+  }
+
   listChunks(key: string): CacheEntry[] {
     this.ensureAlive();
     return this._nm.listChunks(this._instanceId, key);

@@ -329,6 +329,12 @@ class MediaCache private constructor(nativePtr: Long) {
         }
     }
 
+    fun getEntry(key: String): CacheEntry? {
+        checkNotDestroyed()
+        val jsonStr = NativeBridge.getEntryJSON(nativePtr, key) ?: return null
+        return parseCacheEntry(JSONObject(jsonStr))
+    }
+
     fun bufferedRanges(key: String): List<ByteRange> {
         checkNotDestroyed()
         val raw = NativeBridge.getBufferedRanges(nativePtr, key)

@@ -3,6 +3,7 @@ import type {
   BackendGetOptions,
   BackendCacheResult,
   BackendCacheStats,
+  BackendCacheMetrics,
   BackendCacheEntry,
   BackendCacheEvent,
   BackendEventType,
@@ -98,8 +99,34 @@ export class NativeBackend implements MediaCacheBackend {
     };
   }
 
+  async metrics(): Promise<BackendCacheMetrics> {
+    const m = this._cache.metrics();
+    return {
+      totalRequests: m.totalRequests,
+      cacheHits: m.cacheHits,
+      cacheMisses: m.cacheMisses,
+      hitRate: m.hitRate,
+      totalBytesDownloaded: m.totalBytesDownloaded,
+      totalBytesServedFromCache: m.totalBytesServedFromCache,
+      bandwidthSaved: m.bandwidthSaved,
+      bandwidthSavedPercent: m.bandwidthSavedPercent,
+      avgCacheLatencyMs: m.avgCacheLatencyMs,
+      avgNetworkLatencyMs: m.avgNetworkLatencyMs,
+      totalErrors: m.totalErrors,
+      totalRetries: m.totalRetries,
+      failedDownloads: m.failedDownloads,
+      activeDownloads: m.activeDownloads,
+      queuedDownloads: m.queuedDownloads,
+      completedDownloads: m.completedDownloads,
+    };
+  }
+
   async list(): Promise<BackendCacheEntry[]> {
     return this._cache.listAll();
+  }
+
+  async getEntry(key: string): Promise<BackendCacheEntry | null> {
+    return this._cache.getEntry(key);
   }
 
   on(

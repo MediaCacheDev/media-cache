@@ -37,6 +37,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
 - [Event System](#event-system)
 - [Metrics & Observability](#metrics--observability)
 - [Retry & Network Reconnect](#retry--network-reconnect)
+- [Smart Resolve & Signed URLs](#smart-resolve--signed-urls)
 - [C API Reference](#c-api-reference)
 - [Repository Structure](#repository-structure)
 - [Building](#building)
@@ -2158,6 +2159,124 @@ The JS event system integrates with popular state management libraries via `Cach
 
 On native platforms, the C++ `EventEmitter` fires the same events. Native SDKs expose `on(eventType, callback)` which bridges to Swift closures, Kotlin lambdas, Dart streams, or Capacitor plugin events.
 
+#### React Native + Native Backend
+
+When using the C++ native backend on iOS/Android, the cache index lives in native memory. `createBackendCacheStore()` bridges native events to the same `CacheStore` / `CacheSnapshot` contract used by all JS state adapters. Entries are keyed by cache key (`Record<string, StoreEntry>`) and updated incrementally via `getEntry(key)` on mutation events — only the affected entry crosses the bridge, not the full index.
+
+**`useCachedEntry` — smart resolve hook** (recommended for images/files):
+
+```tsx
+import { createNativeBackend } from "media-cache-react-native";
+import { createBackendCacheStore, useCachedEntry } from "media-cache/react-native";
+
+const backend = createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 });
+const store = createBackendCacheStore(backend);
+
+function CachedImage({ url }: { url: string }) {
+  const { uri, resolveStatus, progress, error } = useCachedEntry(store, url);
+
+  if (resolveStatus === "error") return <Text>{error}</Text>;
+  if (resolveStatus === "resolving") return <Progress value={progress} />;
+  if (uri) return <Image source={{ uri }} />;
+  return null;
+}
+```
+
+One `backend.get()` call per URL. Subsequent renders with the same URL return from the store with zero bridge crossings. The hook auto-triggers `store.resolve()` on mount — no manual fetching needed.
+
+**With signed URLs** (S3, CloudFront, etc.):
+
+```tsx
+function SecureImage({ cacheKey }: { cacheKey: string }) {
+  const entry = useCachedEntry(store, cacheKey, {
+    cacheKey,
+    resolveSignedUrl: async (key) => {
+      const { url, expiresAt } = await myApi.getSignedUrl(key);
+      return { url, expiresAt };
+    },
+  });
+
+  if (entry.uri) return <Image source={{ uri: entry.uri }} />;
+  return <ActivityIndicator />;
+}
+```
+
+The signed URL resolver runs in JavaScript (no native callback needed). The resolved URL is passed to `backend.get()`, and the expiry is tracked on the `StoreEntry`. On 403 errors, the resolver is called again automatically to obtain a fresh signed URL.
+
+**Plain hooks** (zero dependencies):
+
+```tsx
+import { useCacheState } from "media-cache/react-native";
+
+function CacheStats() {
+  const { metrics, entries, downloads } = useCacheState(store);
+  return (
+    <View>
+      <Text>Hit rate: {(metrics.hitRate * 100).toFixed(1)}%</Text>
+      <Text>Entries: {Object.keys(entries).length}</Text>
+      <Text>Active downloads: {Object.keys(downloads).length}</Text>
+    </View>
+  );
+}
+```
+
+**Zustand** — shallow-merges only changed fields:
+
+```ts
+import { create } from "zustand";
+import { createBackendCacheStore } from "media-cache/react-native";
+import { createZustandSlice } from "media-cache";
+
+const store = createBackendCacheStore(backend);
+
+const useAppStore = create((set) => ({
+  ...createZustandSlice(store)(set),
+  // ...other slices
+}));
+
+// In a component — only re-renders when entries change
+function EntryList() {
+  const entries = useAppStore((s) => s.cacheEntries);
+  return Object.values(entries).map((e) => <Text key={e.key}>{e.key} ({e.size} B)</Text>);
+}
+```
+
+**Redux Toolkit** — granular actions per event type:
+
+```ts
+import { configureStore, combineReducers } from "@reduxjs/toolkit";
+import { createBackendCacheStore } from "media-cache/react-native";
+import { createReduxBinding, mediaCacheReducer } from "media-cache";
+
+const store = createBackendCacheStore(backend);
+
+const reduxStore = configureStore({
+  reducer: combineReducers({
+    mediaCache: mediaCacheReducer,
+  }),
+});
+
+const binding = createReduxBinding(store);
+binding.syncToRedux(reduxStore.dispatch);
+```
+
+**Factory shorthand** — `createStore: true` returns both backend and store:
+
+```ts
+import { createReactNativeCache } from "media-cache/react-native";
+import { createNativeBackend } from "media-cache-react-native";
+
+const { backend, store } = createReactNativeCache({
+  createStore: true,
+  backends: {
+    ios: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
+    android: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
+    default: "js",
+  },
+  jsConfig: { storage, maxCacheSize: 500 * 1024 * 1024 },
+});
+```
+
 ---
 
 ## Metrics & Observability
@@ -2281,6 +2400,43 @@ C API and JS layer.
 
 ---
 
+## Smart Resolve & Signed URLs
+
+`CacheStore.resolve(urlOrKey, options?)` is the unified way to fetch a cached file URI across all platforms. It handles downloading, resolution state tracking, signed URL pre-resolution, and deduplication of in-flight requests.
+
+Each `StoreEntry` in the snapshot tracks resolution state:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `uri` | `string \| null` | Local file path once cached |
+| `resolveStatus` | `"idle" \| "resolving" \| "cached" \| "downloading" \| "error"` | Current state |
+| `progress` | `number \| null` | Download progress (0-1) |
+| `error` | `string \| null` | Error message on failure |
+| `signedUrlExpiresAt` | `number \| null` | Signed URL expiry timestamp |
+
+### Signed URL Flow
+
+For resources behind signed URLs (S3, CloudFront, GCS), the resolver function runs entirely in JavaScript — no native callbacks or bridge complexity:
+
+```typescript
+store.resolve("my-asset-key", {
+  cacheKey: "my-asset-key",
+  resolveSignedUrl: async (key) => {
+    const { url, expiresAt } = await api.getPresignedUrl(key);
+    return { url, expiresAt };
+  },
+});
+```
+
+1. `resolveSignedUrl` is called in JS to obtain the concrete URL and expiry
+2. The resolved URL is passed to `backend.get()` (one bridge crossing)
+3. `signedUrlExpiresAt` is stored on the `StoreEntry`
+4. On 403 errors, the resolver is called again to obtain a fresh URL
+
+This pattern works identically on web (JS core), React Native (native backend), Flutter, and Capacitor.
+
+---
+
 ## C API Reference
 
 The C API (`mediacache.h`) is the universal interface used by all platform bindings.
@@ -2335,6 +2491,14 @@ int mc_invalidate_by_tag(mc_cache_t cache, const char* tag);
 void mc_clear(mc_cache_t cache);
 ```
 
+### Index
+
+```c
+int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries);
+int mc_entry_count(mc_cache_t cache);
+int mc_get_entry(mc_cache_t cache, const char* key, mc_entry_t* entry);  // O(1) single-entry lookup
+```
+
 ### Stats / Metrics / Events
 
 ```c
@@ -2385,6 +2549,7 @@ media-cache/
 │           │   ├── backend.ts        MediaCacheBackend interface
 │           │   ├── js-backend.ts     JsBackend (wraps JS engine)
 │           │   ├── factory.ts        createReactNativeCache() factory
+│           │   ├── backend-store.ts   CacheStore for NativeBackend (events → snapshot)
 │           │   ├── hooks.ts          useCachedVideo, useBackendEvents
 │           │   ├── storage/          BlobUtil, RNFS, Expo adapters
 │           │   └── adapters/         Player adapters (rn-video, expo-video)

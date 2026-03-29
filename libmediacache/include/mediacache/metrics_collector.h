@@ -36,6 +36,7 @@ public:
 
     CacheMetrics getMetrics() const;
     void reset();
+    void incrementRetries();
 
 private:
     EventEmitter& events_;

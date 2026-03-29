@@ -1,5 +1,5 @@
-import { useSyncExternalStore, useCallback } from "react";
-import type { CacheStore, CacheSnapshot, DownloadState } from "../state-store.js";
+import { useSyncExternalStore, useCallback, useEffect, useRef } from "react";
+import type { CacheStore, CacheSnapshot, DownloadState, StoreEntry, ResolveOptions } from "../state-store.js";
 
 /**
  * React Native hook that subscribes to the CacheStore and re-renders
@@ -26,4 +26,53 @@ export function useCacheDownload(
     [store, key]
   );
   return useSyncExternalStore(store.subscribe, getSnapshot);
+}
+
+const EMPTY_ENTRY: StoreEntry = {
+  key: "", url: "", filename: "", size: 0, contentType: null,
+  etag: null, lastModified: null, createdAt: 0, lastAccessedAt: 0,
+  expiresAt: null, ttl: null, strategy: "cache-first", tags: [],
+  version: null, integrity: null, storedHash: null, headers: {},
+  bytesReceived: 0, totalBytes: null, complete: false, stale: false,
+  signedUrlExpiresAt: null, score: 0, accessCount: 0, pinned: false,
+  uri: null, resolveStatus: "idle", progress: null, error: null,
+};
+
+/**
+ * Reactive hook that reads a cache entry from the store and
+ * auto-triggers `resolve()` if the entry has no URI.
+ *
+ * Returns a `StoreEntry` with:
+ * - `uri` — local file path when resolved
+ * - `resolveStatus` — "idle" | "resolving" | "cached" | "downloading" | "error"
+ * - `progress` — download progress (0-1) or null
+ * - `error` — error message or null
+ *
+ * One `backend.get()` per URL. Subsequent renders with the same URL
+ * return from store with 0 bridge crossings.
+ */
+export function useCachedEntry(
+  store: CacheStore,
+  urlOrKey: string | null | undefined,
+  options?: ResolveOptions,
+): StoreEntry {
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+
+  const getSnapshot = useCallback(() => {
+    if (!urlOrKey) return EMPTY_ENTRY;
+    const key = optionsRef.current?.cacheKey ?? urlOrKey;
+    return store.getSnapshot().entries[key] ?? EMPTY_ENTRY;
+  }, [store, urlOrKey]);
+
+  const entry = useSyncExternalStore(store.subscribe, getSnapshot);
+
+  useEffect(() => {
+    if (!urlOrKey) return;
+    if (entry.uri && entry.resolveStatus === "cached") return;
+    if (entry.resolveStatus === "resolving") return;
+    store.resolve(urlOrKey, optionsRef.current);
+  }, [store, urlOrKey, entry.resolveStatus, entry.uri]);
+
+  return entry;
 }

@@ -138,6 +138,8 @@ TEST_F(MediaCacheTest, Metrics) {
     EXPECT_EQ(m.cacheHits, 1);
     EXPECT_GT(m.hitRate, 0.0);
     EXPECT_EQ(m.totalBytesServedFromCache, 500);
+    EXPECT_EQ(m.totalRetries, 0);
+    EXPECT_EQ(m.queuedDownloads, 0);
 }
 
 TEST_F(MediaCacheTest, Events) {
@@ -192,6 +194,22 @@ TEST_F(MediaCacheTest, Sync) {
     auto result = cache->sync();
     EXPECT_EQ(result.orphanedEntries.size(), 0u);
     EXPECT_EQ(result.repairedEntries, 0);
+}
+
+TEST_F(MediaCacheTest, GetMetadataReturnsSingleEntry) {
+    setMockResponse("https://example.com/single.mp4", {10, 20, 30});
+    cache->get("https://example.com/single.mp4");
+
+    auto entry = cache->getMetadata("https://example.com/single.mp4");
+    EXPECT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->key, "https://example.com/single.mp4");
+    EXPECT_EQ(entry->totalSize, 3);
+    EXPECT_TRUE(entry->complete);
+}
+
+TEST_F(MediaCacheTest, GetMetadataReturnsNulloptForMissingKey) {
+    auto entry = cache->getMetadata("nonexistent-key");
+    EXPECT_FALSE(entry.has_value());
 }
 
 TEST_F(MediaCacheTest, InvalidateByTag) {

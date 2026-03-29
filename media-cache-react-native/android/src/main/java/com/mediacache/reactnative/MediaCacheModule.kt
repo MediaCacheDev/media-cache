@@ -279,11 +279,17 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
         map.putDouble("cacheMisses", m.cacheMisses.toDouble())
         map.putDouble("hitRate", m.hitRate)
         map.putDouble("totalBytesDownloaded", m.totalBytesDownloaded.toDouble())
+        map.putDouble("totalBytesServedFromCache", m.totalBytesServedFromCache.toDouble())
         map.putDouble("bandwidthSaved", m.bandwidthSaved.toDouble())
+        map.putDouble("bandwidthSavedPercent", m.bandwidthSavedPercent)
         map.putDouble("avgCacheLatencyMs", m.avgCacheLatencyMs)
         map.putDouble("avgNetworkLatencyMs", m.avgNetworkLatencyMs)
         map.putDouble("totalErrors", m.totalErrors.toDouble())
+        map.putDouble("totalRetries", m.totalRetries.toDouble())
         map.putDouble("failedDownloads", m.failedDownloads.toDouble())
+        map.putDouble("activeDownloads", m.activeDownloads.toDouble())
+        map.putDouble("queuedDownloads", m.queuedDownloads.toDouble())
+        map.putDouble("completedDownloads", m.completedDownloads.toDouble())
         return map
     }
 
@@ -315,6 +321,27 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
             arr.pushMap(obj)
         }
         return arr
+    }
+
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun getEntry(instanceId: Int, key: String): WritableMap? {
+        val entry = getInstance(instanceId).getEntry(key) ?: return null
+        val obj = Arguments.createMap()
+        obj.putString("key", entry.key)
+        obj.putString("url", entry.url)
+        obj.putDouble("totalSize", entry.totalSize.toDouble())
+        obj.putDouble("cachedBytes", entry.cachedBytes.toDouble())
+        obj.putBoolean("complete", entry.complete)
+        obj.putDouble("createdAt", entry.createdAt.toDouble())
+        obj.putDouble("lastAccessedAt", entry.lastAccessedAt.toDouble())
+        obj.putDouble("expiresAt", entry.expiresAt.toDouble())
+        obj.putBoolean("pinned", entry.pinned)
+        obj.putDouble("chunkIndex", entry.chunkIndex.toDouble())
+        obj.putInt("chunkCount", entry.chunkCount)
+        obj.putInt("cachedChunkCount", entry.cachedChunkCount)
+        entry.evictionGranularity?.let { obj.putString("evictionGranularity", it) }
+        entry.filename?.let { obj.putString("filename", it) }
+        return obj
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)

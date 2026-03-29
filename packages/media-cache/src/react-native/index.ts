@@ -5,6 +5,7 @@ export type {
   BackendProgressEvent,
   BackendCacheResult,
   BackendCacheStats,
+  BackendCacheMetrics,
   BackendCacheEntry,
   BackendCacheEvent,
   BackendEventType,
@@ -12,7 +13,7 @@ export type {
 } from "./backend.js";
 export { JsBackend } from "./js-backend.js";
 export { createReactNativeCache } from "./factory.js";
-export type { ReactNativeCacheConfig, BackendSpec } from "./factory.js";
+export type { ReactNativeCacheConfig, ReactNativeCacheResult, BackendSpec } from "./factory.js";
 
 // Context — app-wide CacheProvider
 export { CacheProvider, useCacheBackend, CacheBackendContext } from "./context.js";
@@ -22,9 +23,12 @@ export { BlobUtilStorageAdapter } from "./storage/blob-util-storage.js";
 export { RNFSStorageAdapter } from "./storage/rnfs-storage.js";
 export { ExpoStorageAdapter } from "./storage/expo-storage.js";
 
+// Backend store (event-driven CacheStore for NativeBackend)
+export { createBackendCacheStore } from "./backend-store.js";
+
 // Hooks
 export { useCachedVideo, usePlayerAdapter, useBackendEvents } from "./hooks.js";
-export { useCacheState, useCacheDownload } from "./use-cache-state.js";
+export { useCacheState, useCacheDownload, useCachedEntry } from "./use-cache-state.js";
 
 // Platform-aware storage
 export { resolvePlatformStorage, detectPlatform } from "./platform-storage.js";

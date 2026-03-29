@@ -100,7 +100,7 @@ export function mediaCacheReducer(
           } as CacheSnapshot["metrics"],
           queue: { active: 0, queued: 0, byPriority: {} } as CacheSnapshot["queue"],
           downloads: {} as CacheSnapshot["downloads"],
-          entries: [] as unknown as CacheSnapshot["entries"],
+          entries: {} as CacheSnapshot["entries"],
           activeCount: 0,
           lastEvent: null,
         };
