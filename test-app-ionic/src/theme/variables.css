@@ -1,0 +1,137 @@
+:root {
+  --ion-background-color: #1a1a2e;
+  --ion-background-color-rgb: 26, 26, 46;
+
+  --ion-text-color: #ffffff;
+  --ion-text-color-rgb: 255, 255, 255;
+
+  --ion-color-primary: #0f3460;
+  --ion-color-primary-rgb: 15, 52, 96;
+  --ion-color-primary-contrast: #ffffff;
+  --ion-color-primary-shade: #0d2e54;
+  --ion-color-primary-tint: #274870;
+
+  --ion-color-secondary: #533483;
+  --ion-color-secondary-rgb: 83, 52, 131;
+  --ion-color-secondary-contrast: #ffffff;
+  --ion-color-secondary-shade: #492e73;
+  --ion-color-secondary-tint: #64488f;
+
+  --ion-color-danger: #e94560;
+  --ion-color-danger-rgb: 233, 69, 96;
+  --ion-color-danger-contrast: #ffffff;
+  --ion-color-danger-shade: #cd3d54;
+  --ion-color-danger-tint: #eb5870;
+
+  --ion-color-success: #4caf50;
+  --ion-color-success-rgb: 76, 175, 80;
+  --ion-color-success-contrast: #ffffff;
+  --ion-color-success-shade: #439a46;
+  --ion-color-success-tint: #5eb762;
+
+  --ion-color-warning: #ff9800;
+  --ion-color-warning-rgb: 255, 152, 0;
+  --ion-color-warning-contrast: #000000;
+  --ion-color-warning-shade: #e08600;
+  --ion-color-warning-tint: #ffa21a;
+
+  --ion-toolbar-background: #0f3460;
+  --ion-toolbar-color: #ffffff;
+
+  --ion-tab-bar-background: #16213e;
+  --ion-tab-bar-color: #888888;
+  --ion-tab-bar-color-selected: #e94560;
+
+  --ion-card-background: #16213e;
+
+  --ion-item-background: #16213e;
+  --ion-item-color: #ffffff;
+}
+
+ion-content {
+  --background: #1a1a2e;
+}
+
+.card {
+  background: #16213e;
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 8px;
+}
+
+.card-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff;
+  margin-bottom: 12px;
+}
+
+.info-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 3px 0;
+}
+
+.info-row .label {
+  font-size: 13px;
+  color: #888;
+}
+
+.info-row .value {
+  font-size: 13px;
+  color: #fff;
+  font-family: monospace;
+}
+
+.btn-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.btn-row ion-button {
+  flex: 1;
+}
+
+.badge-cached {
+  background: rgba(76, 175, 80, 0.2);
+  color: #fff;
+  padding: 4px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.badge-network {
+  background: rgba(255, 152, 0, 0.2);
+  color: #fff;
+  padding: 4px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mono {
+  font-family: monospace;
+}
+
+.text-muted {
+  color: #888;
+}
+
+.text-sm {
+  font-size: 12px;
+}
+
+.text-xs {
+  font-size: 11px;
+}
+
+.section-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #aaa;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  margin: 16px 0 8px 0;
+}

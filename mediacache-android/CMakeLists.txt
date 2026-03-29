@@ -23,6 +23,7 @@ set(LIBMEDIACACHE_SOURCES
     ${LIBMEDIACACHE_DIR}/src/download_manager.cpp
     ${LIBMEDIACACHE_DIR}/src/blocking_reader.cpp
     ${LIBMEDIACACHE_DIR}/src/eviction_manager.cpp
+    ${LIBMEDIACACHE_DIR}/src/eviction_policy.cpp
     ${LIBMEDIACACHE_DIR}/src/invalidation.cpp
     ${LIBMEDIACACHE_DIR}/src/event_emitter.cpp
     ${LIBMEDIACACHE_DIR}/src/metrics_collector.cpp

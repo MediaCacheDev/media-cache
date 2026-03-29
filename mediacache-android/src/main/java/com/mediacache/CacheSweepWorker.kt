@@ -35,7 +35,7 @@ class CacheSweepWorker(context: Context, params: WorkerParameters) : Worker(cont
         val evictionPolicy: EvictionPolicy = when (evictionPolicyInt) {
             0 -> LRUEvictionPolicy()
             1 -> LFUEvictionPolicy()
-            else -> DecayEvictionPolicy(decayHalfLifeMs, sizeWeight, ageWeight)
+            else -> DecayEvictionPolicy(DecayEvictionConfig(decayHalfLifeMs, sizeWeight, ageWeight))
         }
 
         val config = CacheConfig(

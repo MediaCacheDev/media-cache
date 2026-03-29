@@ -469,7 +469,7 @@ class MediaCachePlugin : Plugin() {
     }
 
     @PluginMethod
-    fun removeListener(call: PluginCall) {
+    fun removeCacheListener(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
         val listenerId = call.getString("listenerId") ?: return call.reject("listenerId required")

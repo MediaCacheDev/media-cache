@@ -340,7 +340,7 @@ export interface MediaCachePlugin {
 
   // Events
   on(options: { cacheId: string; eventType: EventType }): Promise<{ listenerId: string }>;
-  removeListener(options: { cacheId: string; listenerId: string }): Promise<void>;
+  removeCacheListener(options: { cacheId: string; listenerId: string }): Promise<void>;
 
   // Streaming
   createStreamingSession(options: {

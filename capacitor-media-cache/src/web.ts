@@ -57,7 +57,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   private caches = new Map<string, any>();
   private sessions = new Map<string, any>();
   private players = new Map<string, HTMLVideoElement>();
-  private listeners = new Map<string, () => void>();
+  private eventCancellers = new Map<string, () => void>();
   private listenerCaches = new Map<string, string>();
   private nextId = 1;
 
@@ -391,20 +391,20 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
           percent: event.percent ?? 0,
         });
       });
-      this.listeners.set(listenerId, cancel);
+      this.eventCancellers.set(listenerId, cancel);
       this.listenerCaches.set(listenerId, options.cacheId);
     }
 
     return { listenerId };
   }
 
-  async removeListener(options: {
+  async removeCacheListener(options: {
     cacheId: string;
     listenerId: string;
   }): Promise<void> {
-    const cancel = this.listeners.get(options.listenerId);
+    const cancel = this.eventCancellers.get(options.listenerId);
     if (cancel) cancel();
-    this.listeners.delete(options.listenerId);
+    this.eventCancellers.delete(options.listenerId);
     this.listenerCaches.delete(options.listenerId);
   }
 
@@ -527,9 +527,9 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   private cleanupListenersForCache(cacheId: string): void {
     for (const [lid, cid] of this.listenerCaches.entries()) {
       if (cid === cacheId) {
-        const cancel = this.listeners.get(lid);
+        const cancel = this.eventCancellers.get(lid);
         if (cancel) cancel();
-        this.listeners.delete(lid);
+        this.eventCancellers.delete(lid);
         this.listenerCaches.delete(lid);
       }
     }

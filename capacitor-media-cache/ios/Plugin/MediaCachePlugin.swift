@@ -34,7 +34,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "runIdleSweep", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "runBackgroundSweep", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "on", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "removeListener", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "removeCacheListener", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "createStreamingSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "destroyStreamingSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "requestRange", returnType: CAPPluginReturnPromise),
@@ -516,7 +516,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve(["listenerId": listenerId])
     }
 
-    @objc func removeListener(_ call: CAPPluginCall) {
+    @objc func removeCacheListener(_ call: CAPPluginCall) {
         guard let _ = call.getString("cacheId"),
               let listenerId = call.getString("listenerId") else {
             call.reject("cacheId and listenerId required")

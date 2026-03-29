@@ -27,7 +27,7 @@ CAP_PLUGIN(MediaCachePlugin, "MediaCache",
     CAP_PLUGIN_METHOD(runIdleSweep, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(runBackgroundSweep, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(on, CAPPluginReturnPromise);
-    CAP_PLUGIN_METHOD(removeListener, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(removeCacheListener, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(createStreamingSession, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(destroyStreamingSession, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(requestRange, CAPPluginReturnPromise);
