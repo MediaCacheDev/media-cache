@@ -51,7 +51,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     private var sessions: [String: MediaCacheKit.StreamingSession] = [:]
     private var sessionCaches: [String: String] = [:]
     private var playerHolders: [String: PlayerHolder] = [:]
-    private var eventListeners: [String: MediaCacheKit.Cancellable] = [:]
+    private var cacheEventListeners: [String: MediaCacheKit.Cancellable] = [:]
     private var listenerCaches: [String: String] = [:]
     private var nextId = 1
 
@@ -385,8 +385,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("cacheId and key required")
             return
         }
-        let ranges = cache.bufferedRanges(for: key)
-        let size = ranges.reduce(Int64(0)) { $0 + $1.length }
+        let size = cache.entries.first(where: { $0.key == key })?.totalSize ?? -1
         call.resolve(["size": size])
     }
 
@@ -511,7 +510,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             ])
         }
 
-        eventListeners[listenerId] = cancel
+        cacheEventListeners[listenerId] = cancel
         listenerCaches[listenerId] = cacheId
         call.resolve(["listenerId": listenerId])
     }
@@ -522,7 +521,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("cacheId and listenerId required")
             return
         }
-        eventListeners.removeValue(forKey: listenerId)?()
+        cacheEventListeners.removeValue(forKey: listenerId)?()
         listenerCaches.removeValue(forKey: listenerId)
         call.resolve()
     }
@@ -715,7 +714,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     private func cleanupListenersForCache(_ cacheId: String) {
         let toRemove = listenerCaches.filter { $0.value == cacheId }.keys
         for lid in toRemove {
-            eventListeners.removeValue(forKey: lid)?()
+            cacheEventListeners.removeValue(forKey: lid)?()
             listenerCaches.removeValue(forKey: lid)
         }
     }

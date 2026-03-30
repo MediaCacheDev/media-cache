@@ -8,6 +8,7 @@
 #include <mutex>
 #include <memory>
 #include <chrono>
+#include <algorithm>
 
 using namespace mediacache;
 
@@ -102,15 +103,46 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
         cfg.connectivity = std::shared_ptr<ConnectivityObserver>(obs, [](ConnectivityObserver*){});
     }
 
-    switch (c->eviction_policy) {
-        case 0:  cfg.evictionPolicy = EvictionPolicy::LRU; break;
-        case 1:  cfg.evictionPolicy = EvictionPolicy::LFU; break;
-        case 2:  cfg.evictionPolicy = EvictionPolicy::Decay; break;
-        default: cfg.evictionPolicy = EvictionPolicy::Decay; break;
+    {
+        EvictionPolicyType ptype;
+        switch (c->eviction_policy) {
+            case 0:  ptype = EvictionPolicyType::LRU; break;
+            case 1:  ptype = EvictionPolicyType::LFU; break;
+            case 2:  ptype = EvictionPolicyType::Decay; break;
+            default: ptype = EvictionPolicyType::Decay; break;
+        }
+        DecayConfig dc;
+        if (c->decay_half_life_ms > 0) dc.decayHalfLifeMs = c->decay_half_life_ms;
+        dc.sizeWeight = c->size_weight;
+        dc.ageWeight = c->age_weight;
+        cfg.evictionPolicy = createEvictionPolicy(ptype, dc);
     }
-    if (c->decay_half_life_ms > 0) cfg.decayHalfLifeMs = c->decay_half_life_ms;
-    cfg.sizeWeight = c->size_weight;
-    cfg.ageWeight = c->age_weight;
+
+    if (c->proactive_sweep_enabled) {
+        cfg.proactiveSweep.enabled = true;
+        cfg.proactiveSweep.targetPercent =
+            (c->proactive_sweep_target_pct > 0) ? c->proactive_sweep_target_pct : 50.0;
+        cfg.proactiveSweep.intervalHours =
+            (c->proactive_sweep_interval_hours > 0) ? c->proactive_sweep_interval_hours : 24.0;
+    }
+
+    if (c->idle_decay_enabled) {
+        cfg.idleCacheDecay.enabled = true;
+        cfg.idleCacheDecay.halfLifeDays =
+            (c->idle_decay_half_life_days > 0) ? c->idle_decay_half_life_days : 7.0;
+        cfg.idleCacheDecay.minBudgetBytes = c->idle_decay_min_budget_bytes;
+        cfg.idleCacheDecay.sweepIntervalHours =
+            (c->idle_decay_sweep_interval_hours > 0) ? c->idle_decay_sweep_interval_hours : 12.0;
+    }
+
+    if (c->video_chunking_enabled) {
+        cfg.videoChunking.enabled = true;
+        cfg.videoChunking.chunkSizeBytes =
+            (c->video_chunk_size_bytes > 0) ? c->video_chunk_size_bytes : 2 * 1024 * 1024;
+        if (c->video_chunk_default_eviction_granularity) {
+            cfg.videoChunking.defaultEvictionGranularity = c->video_chunk_default_eviction_granularity;
+        }
+    }
 
     return cfg;
 }
@@ -169,13 +201,15 @@ static GetOptions optsFromC(const mc_get_options_t* c) {
             return { std::string(buf), expiresAt };
         };
     }
+    opts.pinned = c->pinned != 0;
     return opts;
 }
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* c) {
     GetOptions opts;
     if (c) opts = optsFromC(c);
-    return getResultFromCpp(cast(cache)->get(url, opts));
+    auto result = cast(cache)->get(url, opts);
+    return getResultFromCpp(result);
 }
 
 int mc_has(mc_cache_t cache, const char* key) {
@@ -205,8 +239,7 @@ mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* ur
     config.prefetchStrategy = (prefetch_strategy == MC_PREFETCH_FULL)
         ? PrefetchStrategy::Full
         : PrefetchStrategy::Progressive;
-    config.cacheStrategy = static_cast<CacheStrategy>(
-        std::clamp(cache_strategy, 0, static_cast<int>(CacheStrategy::NetworkOnly)));
+    config.cacheStrategy = intToStrategy(cache_strategy);
     auto session = cast(cache)->createStreamingSession(key, url, config);
     auto* wrapper = new SessionWrapper{std::move(session)};
     return static_cast<mc_session_t>(wrapper);
@@ -300,6 +333,8 @@ mc_metrics_t mc_get_metrics(mc_cache_t cache) {
     out.failed_downloads = m.failedDownloads;
     out.active_downloads = m.activeDownloads;
     out.completed_downloads = m.completedDownloads;
+    out.total_retries = m.totalRetries;
+    out.queued_downloads = cast(cache)->stats().queuedDownloads;
     return out;
 }
 
@@ -312,12 +347,16 @@ void mc_reset_metrics(mc_cache_t cache) {
 int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries) {
     thread_local std::vector<std::string> keyStrings;
     thread_local std::vector<std::string> urlStrings;
+    thread_local std::vector<std::string> evGranStrings;
+    thread_local std::vector<std::string> filenameStrings;
 
     auto all = cast(cache)->listAll();
     int count = static_cast<int>(std::min(static_cast<size_t>(max_entries), all.size()));
 
     keyStrings.resize(count);
     urlStrings.resize(count);
+    evGranStrings.resize(count);
+    filenameStrings.resize(count);
 
     for (int i = 0; i < count; ++i) {
         keyStrings[i] = all[i].key;
@@ -331,12 +370,78 @@ int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries) {
         entries[i].created_at = all[i].createdAt;
         entries[i].last_accessed_at = all[i].lastAccessedAt;
         entries[i].expires_at = all[i].expiresAt;
+        entries[i].pinned = all[i].pinned ? 1 : 0;
+        entries[i].chunk_index = all[i].chunkIndex;
+        // For parent entries, compute chunk/cached chunk counts
+        if (!all[i].evictionGranularity.empty()) {
+            auto chunks = cast(cache)->listChunks(all[i].key);
+            entries[i].cached_chunk_count = static_cast<int>(chunks.size());
+            if (all[i].totalSize > 0 && all[i].chunkType == "progressive") {
+                int64_t chunkSize = 2 * 1024 * 1024;  // default
+                entries[i].chunk_count = static_cast<int>((all[i].totalSize + chunkSize - 1) / chunkSize);
+            } else {
+                entries[i].chunk_count = entries[i].cached_chunk_count;
+            }
+        } else {
+            entries[i].chunk_count = 0;
+            entries[i].cached_chunk_count = 0;
+        }
+        evGranStrings[i] = all[i].evictionGranularity;
+        entries[i].eviction_granularity = evGranStrings[i].empty() ? nullptr : evGranStrings[i].c_str();
+        filenameStrings[i] = all[i].filename;
+        entries[i].filename = filenameStrings[i].empty() ? nullptr : filenameStrings[i].c_str();
     }
     return count;
 }
 
 int mc_entry_count(mc_cache_t cache) {
-    return cast(cache)->listAll().size();
+    return static_cast<int>(cast(cache)->listAll().size());
+}
+
+int mc_get_entry(mc_cache_t cache, const char* key, mc_entry_t* entry) {
+    thread_local std::string keyStr;
+    thread_local std::string urlStr;
+    thread_local std::string evGranStr;
+    thread_local std::string filenameStr;
+
+    auto opt = cast(cache)->getMetadata(key);
+    if (!opt.has_value()) return 0;
+
+    const auto& e = *opt;
+    keyStr = e.key;
+    urlStr = e.url;
+
+    entry->key = keyStr.c_str();
+    entry->url = urlStr.c_str();
+    entry->total_size = e.totalSize;
+    entry->cached_bytes = e.cachedBytes;
+    entry->complete = e.complete ? 1 : 0;
+    entry->created_at = e.createdAt;
+    entry->last_accessed_at = e.lastAccessedAt;
+    entry->expires_at = e.expiresAt;
+    entry->pinned = e.pinned ? 1 : 0;
+    entry->chunk_index = e.chunkIndex;
+
+    if (!e.evictionGranularity.empty()) {
+        auto chunks = cast(cache)->listChunks(e.key);
+        entry->cached_chunk_count = static_cast<int>(chunks.size());
+        if (e.totalSize > 0 && e.chunkType == "progressive") {
+            int64_t chunkSize = 2 * 1024 * 1024;
+            entry->chunk_count = static_cast<int>((e.totalSize + chunkSize - 1) / chunkSize);
+        } else {
+            entry->chunk_count = entry->cached_chunk_count;
+        }
+    } else {
+        entry->chunk_count = 0;
+        entry->cached_chunk_count = 0;
+    }
+
+    evGranStr = e.evictionGranularity;
+    entry->eviction_granularity = evGranStr.empty() ? nullptr : evGranStr.c_str();
+    filenameStr = e.filename;
+    entry->filename = filenameStr.empty() ? nullptr : filenameStr.c_str();
+
+    return 1;
 }
 
 // --- Sync ---
@@ -348,6 +453,73 @@ mc_sync_result_t mc_sync(mc_cache_t cache, int remove_orphans) {
     out.orphaned_files = static_cast<int>(r.orphanedFiles.size());
     out.removed_files = r.removedOrphanedFiles;
     return out;
+}
+
+// --- Sweep & Activity ---
+
+void mc_mark_active(mc_cache_t cache) {
+    cast(cache)->markActive();
+}
+
+int mc_run_proactive_sweep(mc_cache_t cache) {
+    return cast(cache)->runProactiveSweep();
+}
+
+int mc_run_idle_sweep(mc_cache_t cache) {
+    return cast(cache)->runIdleSweep();
+}
+
+int mc_run_background_sweep(mc_cache_t cache) {
+    return cast(cache)->runBackgroundSweep();
+}
+
+void mc_pin(mc_cache_t cache, const char* key) {
+    cast(cache)->pin(key);
+}
+
+void mc_unpin(mc_cache_t cache, const char* key) {
+    cast(cache)->unpin(key);
+}
+
+void mc_set_video_eviction_granularity(mc_cache_t cache, const char* key, const char* granularity) {
+    if (key && granularity) {
+        cast(cache)->setEvictionGranularity(key, granularity);
+    }
+}
+
+int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int max_entries) {
+    thread_local std::vector<std::string> chunkKeyStrings;
+    thread_local std::vector<std::string> chunkUrlStrings;
+    thread_local std::vector<std::string> chunkFilenameStrings;
+
+    auto all = cast(cache)->listChunks(key ? key : "");
+    int count = static_cast<int>(std::min(static_cast<size_t>(max_entries), all.size()));
+
+    chunkKeyStrings.resize(count);
+    chunkUrlStrings.resize(count);
+    chunkFilenameStrings.resize(count);
+
+    for (int i = 0; i < count; ++i) {
+        chunkKeyStrings[i] = all[i].key;
+        chunkUrlStrings[i] = all[i].url;
+        chunkFilenameStrings[i] = all[i].filename;
+
+        entries[i].key = chunkKeyStrings[i].c_str();
+        entries[i].url = chunkUrlStrings[i].c_str();
+        entries[i].total_size = all[i].totalSize;
+        entries[i].cached_bytes = all[i].cachedBytes;
+        entries[i].complete = all[i].complete ? 1 : 0;
+        entries[i].created_at = all[i].createdAt;
+        entries[i].last_accessed_at = all[i].lastAccessedAt;
+        entries[i].expires_at = all[i].expiresAt;
+        entries[i].pinned = all[i].pinned ? 1 : 0;
+        entries[i].chunk_index = all[i].chunkIndex;
+        entries[i].chunk_count = 0;
+        entries[i].cached_chunk_count = 0;
+        entries[i].eviction_granularity = nullptr;
+        entries[i].filename = chunkFilenameStrings[i].empty() ? nullptr : chunkFilenameStrings[i].c_str();
+    }
+    return count;
 }
 
 // --- Events ---

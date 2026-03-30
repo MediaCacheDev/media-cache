@@ -36,6 +36,7 @@ struct GetOptions {
     bool ignoreServerHeaders = false;
     std::string integrity;
     SignedUrlResolver resolveSignedUrl;
+    bool pinned = false;
 };
 
 struct GetResult {

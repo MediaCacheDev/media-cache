@@ -400,7 +400,7 @@ public final class MediaCache: @unchecked Sendable {
 
     @discardableResult
     public func invalidateByTag(_ tag: String) -> Int {
-        Int(native.invalidateByTag(tag))
+        Int(native.invalidate(byTag: tag))
     }
 
     public func clear() {

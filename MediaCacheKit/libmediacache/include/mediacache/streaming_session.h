@@ -3,6 +3,7 @@
 #include "download_manager.h"
 #include "mp4_parser.h"
 #include "event_emitter.h"
+#include "strategy_engine.h"
 #include <string>
 #include <optional>
 #include <mutex>
@@ -19,6 +20,8 @@ struct StreamingConfig {
     int64_t prefetchWindowMs = 10000;   // 10 seconds
     bool warnOnSlowStart = false;
     PrefetchStrategy prefetchStrategy = PrefetchStrategy::Progressive;
+    /// Cache strategy for this streaming session. CacheOnly skips network fetches (offline mode).
+    CacheStrategy cacheStrategy = CacheStrategy::CacheFirst;
 };
 
 class StreamingSession {
@@ -48,6 +51,7 @@ public:
     void playerIdle();
 
     PrefetchStrategy prefetchStrategy() const;
+    CacheStrategy cacheStrategy() const;
 
     void setTotalSize(int64_t size);
     void setSupportsRanges(bool supports);

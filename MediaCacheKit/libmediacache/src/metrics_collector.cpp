@@ -91,4 +91,9 @@ void MetricsCollector::reset() {
     networkLatencyCount_ = 0;
 }
 
+void MetricsCollector::incrementRetries() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    metrics_.totalRetries++;
+}
+
 }  // namespace mediacache

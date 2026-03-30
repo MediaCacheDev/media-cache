@@ -61,10 +61,15 @@ public:
 
     std::filesystem::path getBaseDir() const { return baseDir_; }
 
+    void setFilename(const std::string& key, const std::string& filename);
+    std::string getFilename(const std::string& key) const;
+    std::filesystem::path getFilePath(const std::string& key) const;
+
 private:
     std::filesystem::path baseDir_;
     mutable std::mutex mutex_;
     std::unordered_map<std::string, RangeMap> indices_;
+    std::unordered_map<std::string, std::string> filenames_;  // key -> actual filename
 
     std::string hashKey(const std::string& key) const;
     std::filesystem::path keyDir(const std::string& key) const;

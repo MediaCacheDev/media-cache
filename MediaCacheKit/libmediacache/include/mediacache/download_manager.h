@@ -90,6 +90,11 @@ public:
     using TotalSizeCallback = std::function<void(const std::string& key, int64_t totalSize)>;
     void setTotalSizeCallback(TotalSizeCallback cb);
 
+    using DataWrittenCallback = std::function<void(const std::string& key, int64_t offset, size_t length)>;
+    void setDataWrittenCallback(DataWrittenCallback cb);
+
+    void setRetryCallback(std::function<void()> cb);
+
 private:
     struct QueueEntry {
         DownloadRequest request;
@@ -131,6 +136,8 @@ private:
     std::atomic<bool> running_{false};
     DataAvailableCallback dataAvailableCb_;
     TotalSizeCallback totalSizeCb_;
+    DataWrittenCallback dataWrittenCb_;
+    std::function<void()> retryCb_;
 
     void workerLoop();
     void executeDownload(QueueEntry entry);

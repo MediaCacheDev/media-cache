@@ -29,10 +29,11 @@ struct MediaCacheConfig {
     std::shared_ptr<PlatformHttp> http;
     RetryPolicy retryPolicy;
     std::shared_ptr<ConnectivityObserver> connectivity;
-    EvictionPolicy evictionPolicy = EvictionPolicy::Decay;
-    int64_t decayHalfLifeMs = 604800000;  // 7 days
-    double sizeWeight = 0.0;
-    double ageWeight = 0.0;
+    /** Pluggable eviction policy. If null, a DecayEvictionPolicy with default params is used. */
+    std::shared_ptr<IEvictionPolicy> evictionPolicy;
+    ProactiveSweepConfig proactiveSweep;
+    IdleCacheDecayConfig idleCacheDecay;
+    VideoChunkingConfig videoChunking;
 };
 
 class MediaCache {
@@ -89,6 +90,7 @@ public:
 
     std::optional<CacheEntry> getMetadata(const std::string& key) const;
     std::vector<CacheEntry> listAll() const;
+    std::vector<CacheEntry> listChunks(const std::string& key) const;
     std::vector<CacheEntry> listByTag(const std::string& tag) const;
     std::vector<ByteRange> getBufferedRanges(const std::string& key) const;
 
@@ -99,6 +101,15 @@ public:
 
     // Events
     std::function<void()> on(EventType type, EventListener listener);
+
+    // Sweep & Activity
+    void markActive();
+    void pin(const std::string& key);
+    void unpin(const std::string& key);
+    void setEvictionGranularity(const std::string& key, const std::string& granularity);
+    int runProactiveSweep();
+    int runIdleSweep();
+    int runBackgroundSweep();
 
     // Downloads
     void cancelDownload(const std::string& key);

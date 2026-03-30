@@ -2,11 +2,24 @@
 #include <mediacache/range_store.h>
 #include <chrono>
 #include <cmath>
+#include <algorithm>
+#include <unordered_map>
 
 namespace mediacache {
 
 EvictionManager::EvictionManager(CacheIndex& index, RangeStore& store, EvictionConfig config)
-    : index_(index), store_(store), config_(config) {}
+    : index_(index), store_(store), config_(std::move(config)) {
+    if (!config_.policy) {
+        config_.policy = createEvictionPolicy(EvictionPolicyType::Decay);
+    }
+    // Initialize lastActiveAt from persisted value, or now if not persisted
+    int64_t persisted = index_.lastActiveAt();
+    if (persisted > 0) {
+        // Keep persisted value — catch-up sweep will use it
+    } else {
+        index_.setLastActiveAt(nowMs());
+    }
+}
 
 EvictionManager::~EvictionManager() {
     stopBackgroundCleanup();
@@ -34,53 +47,187 @@ int EvictionManager::evictExpired() {
     return static_cast<int>(expired.size());
 }
 
-int EvictionManager::evictLRU(int64_t targetSize) {
-    int count = 0;
-    while (index_.getTotalCachedSize() > targetSize) {
-        auto lruKeys = index_.getLRUKeys(10);
-        if (lruKeys.empty()) break;
-
-        for (const auto& key : lruKeys) {
-            store_.deleteAll(key);
-            index_.remove(key);
-            count++;
-            if (index_.getTotalCachedSize() <= targetSize) break;
-        }
-    }
-    return count;
-}
-
 int EvictionManager::evictByPolicy(int64_t targetSize) {
     int count = 0;
     while (index_.getTotalCachedSize() > targetSize) {
-        std::vector<std::string> keys;
-        switch (config_.policy) {
-            case EvictionPolicy::LRU:
-                keys = index_.getLRUKeys(10);
-                break;
-            case EvictionPolicy::LFU:
-                keys = index_.getLFUKeys(10);
-                break;
-            case EvictionPolicy::Decay:
-                keys = index_.getDecayKeys(10, lambda(),
-                                           config_.sizeWeight, config_.ageWeight);
-                break;
+        // Build a filtered view of entries for the eviction policy
+        std::unordered_map<std::string, CacheEntry> filteredEntries;
+        for (const auto& [k, v] : index_.entries()) {
+            if (v.pinned) continue;
+            // Check if parent is pinned (chunk inherits parent pinned status)
+            if (!v.parentKey.empty()) {
+                auto parent = index_.get(v.parentKey);
+                if (parent.has_value() && parent->pinned) continue;
+            }
+
+            if (v.parentKey.empty()) {
+                // Top-level entry (parent or non-video)
+                if (v.evictionGranularity == "chunk") {
+                    // In chunk mode, skip the parent - evict its chunks individually
+                    continue;
+                }
+                // video-level eviction or non-video entry: include parent
+                filteredEntries[k] = v;
+            } else {
+                // Chunk entry
+                auto parent = index_.get(v.parentKey);
+                if (parent.has_value() && parent->evictionGranularity == "chunk") {
+                    // Chunk-level eviction: include chunks as candidates
+                    filteredEntries[k] = v;
+                }
+                // else: video-level eviction, parent is the candidate, skip chunks
+            }
         }
+
+        auto keys = config_.policy->getEvictionCandidates(filteredEntries, 10);
         if (keys.empty()) break;
 
+        bool evictedAny = false;
         for (const auto& key : keys) {
-            store_.deleteAll(key);
-            index_.remove(key);
-            count++;
+            auto entry = index_.get(key);
+            if (!entry.has_value()) continue;
+            if (entry->pinned) continue;
+
+            if (!entry->parentKey.empty()) {
+                // Evicting a chunk
+                if (entry->chunkType == "progressive" || entry->chunkStart != entry->chunkEnd) {
+                    // Progressive chunk: delete the byte range from shared file
+                    store_.deleteRange(entry->parentKey, entry->chunkStart, entry->chunkEnd);
+                } else {
+                    // HLS/DASH segment: delete the whole segment file
+                    store_.deleteAll(key);
+                }
+                // Update parent's cachedBytes
+                auto parent = index_.get(entry->parentKey);
+                if (parent.has_value()) {
+                    parent->cachedBytes -= entry->cachedBytes;
+                    if (parent->cachedBytes < 0) parent->cachedBytes = 0;
+                    if (parent->totalSize > 0) {
+                        parent->cachedPercent = static_cast<double>(parent->cachedBytes) / parent->totalSize * 100.0;
+                    }
+                    index_.put(*parent);
+                }
+                index_.remove(key);
+                count++;
+                evictedAny = true;
+
+                // If no chunks remain, remove parent too
+                auto remainingChunks = index_.getChunks(entry->parentKey);
+                if (remainingChunks.empty()) {
+                    store_.deleteAll(entry->parentKey);
+                    index_.remove(entry->parentKey);
+                    count++;
+                }
+            } else {
+                // Evicting a whole video or non-video entry
+                // Also remove all its chunks
+                auto chunks = index_.getChunks(key);
+                for (const auto& chunk : chunks) {
+                    if (!chunk.parentKey.empty()) {
+                        store_.deleteAll(chunk.key);
+                    }
+                }
+                index_.removeChunks(key);
+                store_.deleteAll(key);
+                index_.remove(key);
+                count++;
+                evictedAny = true;
+            }
             if (index_.getTotalCachedSize() <= targetSize) break;
         }
+        if (!evictedAny) break;
     }
     return count;
 }
 
-double EvictionManager::lambda() const {
-    if (config_.decayHalfLifeMs <= 0) return 0.0;
-    return std::log(2.0) / static_cast<double>(config_.decayHalfLifeMs);
+void EvictionManager::touch(const std::string& key) {
+    auto& entries = index_.entriesMut();
+    int64_t now = nowMs();
+    auto it = entries.find(key);
+    if (it != entries.end()) {
+        config_.policy->onAccess(it->second, now);
+        // Propagate access to parent entry
+        if (!it->second.parentKey.empty()) {
+            auto pit = entries.find(it->second.parentKey);
+            if (pit != entries.end()) {
+                pit->second.lastAccessedAt = now;
+            }
+        }
+    }
+    markActive();
+}
+
+void EvictionManager::markActive() {
+    index_.setLastActiveAt(nowMs());
+}
+
+int64_t EvictionManager::lastActiveAt() const {
+    return index_.lastActiveAt();
+}
+
+int EvictionManager::runProactiveSweep() {
+    if (!config_.proactiveSweep.enabled) return 0;
+
+    int64_t targetSize = static_cast<int64_t>(
+        config_.maxCacheSize * config_.proactiveSweep.targetPercent / 100.0);
+
+    int total = evictExpired();
+    if (index_.getTotalCachedSize() > targetSize) {
+        total += evictByPolicy(targetSize);
+    }
+    if (total > 0) {
+        index_.persist();
+    }
+    return total;
+}
+
+int EvictionManager::runIdleSweep() {
+    if (!config_.idleCacheDecay.enabled) return 0;
+
+    int64_t budget = computeIdleBudget();
+
+    int total = evictExpired();
+    if (index_.getTotalCachedSize() > budget) {
+        total += evictByPolicy(budget);
+    }
+    if (total > 0) {
+        index_.persist();
+    }
+    return total;
+}
+
+int EvictionManager::runBackgroundSweep() {
+    int total = 0;
+    total += runProactiveSweep();
+    total += runIdleSweep();
+    return total;
+}
+
+int64_t EvictionManager::computeIdleBudget() const {
+    if (!config_.idleCacheDecay.enabled) return config_.maxCacheSize;
+
+    int64_t last = index_.lastActiveAt();
+    int64_t now = nowMs();
+    double idleMs = static_cast<double>(now - last);
+    if (idleMs <= 0) return config_.maxCacheSize;
+
+    double idleDays = idleMs / 86400000.0;
+    double halfLifeDays = config_.idleCacheDecay.halfLifeDays;
+    if (halfLifeDays <= 0) halfLifeDays = 7.0;
+
+    // budget = maxCacheSize * exp(-ln2 / halfLifeDays * idleDays)
+    double decayFactor = std::exp(-std::log(2.0) / halfLifeDays * idleDays);
+    int64_t budget = static_cast<int64_t>(config_.maxCacheSize * decayFactor);
+
+    budget = std::max(budget, config_.idleCacheDecay.minBudgetBytes);
+    budget = std::min(budget, config_.maxCacheSize);
+
+    return budget;
+}
+
+int64_t EvictionManager::nowMs() const {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
 }
 
 bool EvictionManager::checkAndEvict(const std::string& key) {
@@ -108,12 +255,57 @@ void EvictionManager::startBackgroundCleanup() {
 
     cleanupThread_ = std::thread([this]() {
         std::unique_lock<std::mutex> lock(cvMutex_);
+
+        auto lastEvict = std::chrono::steady_clock::now();
+        auto lastProactiveSweep = lastEvict;
+        auto lastIdleSweep = lastEvict;
+
+        // Find the shortest interval to use as tick period
+        auto tickMs = std::chrono::milliseconds(config_.cleanupIntervalMs);
+        if (config_.proactiveSweep.enabled) {
+            auto psMs = std::chrono::milliseconds(
+                static_cast<int64_t>(config_.proactiveSweep.intervalHours * 3600000.0));
+            if (psMs < tickMs) tickMs = psMs;
+        }
+        if (config_.idleCacheDecay.enabled) {
+            auto idMs = std::chrono::milliseconds(
+                static_cast<int64_t>(config_.idleCacheDecay.sweepIntervalHours * 3600000.0));
+            if (idMs < tickMs) tickMs = idMs;
+        }
+
         while (running_.load()) {
-            cv_.wait_for(lock, std::chrono::milliseconds(config_.cleanupIntervalMs),
+            cv_.wait_for(lock, tickMs,
                          [this]() { return !running_.load(); });
 
-            if (running_.load()) {
+            if (!running_.load()) break;
+
+            auto now = std::chrono::steady_clock::now();
+
+            // Standard eviction
+            auto evictInterval = std::chrono::milliseconds(config_.cleanupIntervalMs);
+            if (now - lastEvict >= evictInterval) {
                 evict();
+                lastEvict = now;
+            }
+
+            // Proactive sweep
+            if (config_.proactiveSweep.enabled) {
+                auto psInterval = std::chrono::milliseconds(
+                    static_cast<int64_t>(config_.proactiveSweep.intervalHours * 3600000.0));
+                if (now - lastProactiveSweep >= psInterval) {
+                    runProactiveSweep();
+                    lastProactiveSweep = now;
+                }
+            }
+
+            // Idle sweep
+            if (config_.idleCacheDecay.enabled) {
+                auto idInterval = std::chrono::milliseconds(
+                    static_cast<int64_t>(config_.idleCacheDecay.sweepIntervalHours * 3600000.0));
+                if (now - lastIdleSweep >= idInterval) {
+                    runIdleSweep();
+                    lastIdleSweep = now;
+                }
             }
         }
     });
