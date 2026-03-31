@@ -14,3 +14,35 @@ declare module 'media-cache/web' {
     getTotalSize(): Promise<number>;
   }
 }
+
+declare module 'media-cache/video' {
+  export function createVideoSession(url: string, config: {
+    storage: any;
+    fetcher?: any;
+    mimeType: string;
+    cacheKey?: string;
+    chunkSize?: number;
+    feedInterval?: number;
+    cacheInterval?: number;
+    initialChunkSize?: number;
+    pauseOnPause?: boolean;
+    teeCapacity?: number;
+    teeSeconds?: number;
+    teeBuffer?: any;
+    strategy?: string;
+  }): {
+    attachTo(video: HTMLVideoElement): Promise<void>;
+    startCaching(): void;
+    stopCaching(): void;
+    onSeek(timeMs: number): void;
+    onPlay(): void;
+    onPause(): void;
+    destroy(): void;
+    on(type: string, listener: (event: any) => void): () => void;
+    readonly objectUrl: string | null;
+    readonly caching: boolean;
+    readonly attached: boolean;
+    readonly phase: string;
+    readonly session: any;
+  };
+}

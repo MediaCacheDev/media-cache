@@ -11,7 +11,32 @@ export type VideoPrefetchStrategy = 'progressive' | 'full';
 
 export type RetryBackoff = 'fixed' | 'exponential' | 'linear';
 
-export type EvictionPolicyType = 'lru' | 'lfu' | 'decay';
+export type EvictionPolicyType = 'lru' | 'lfu' | 'decay' | (string & {});
+
+/**
+ * Config for native C++ custom eviction policies.
+ *
+ * `type` is **required** — it must match the factory name registered
+ * in C++ via `registerEvictionPolicyFactory()`. All other properties
+ * are forwarded as config parameters.
+ *
+ * ```ts
+ * // Object form:
+ * evictionPolicy: { type: 'priority', threshold: 0.5, mode: 'strict' }
+ *
+ * // Class form (define once, use everywhere):
+ * class PriorityEvictionPolicy implements EvictionPolicyConfig {
+ *   readonly type = 'priority';  // required — the C++ factory name
+ *   constructor(public threshold = 100, public mode = 'fifo') {}
+ * }
+ * evictionPolicy: new PriorityEvictionPolicy(0.5, 'strict')
+ * ```
+ */
+export interface EvictionPolicyConfig {
+  /** Required. The C++ factory name registered via `registerEvictionPolicyFactory()`. */
+  type: string;
+  [param: string]: number | string | boolean;
+}
 
 export type EventType =
   | 'mediaRequested'
@@ -98,8 +123,13 @@ export interface CacheConfigBase {
   retryBackoffDelayMs?: number;
   retryOnReconnect?: boolean;
 
-  /** Eviction policy: 'lru', 'lfu', or 'decay' (default). */
-  evictionPolicy?: EvictionPolicyType;
+  /**
+   * Eviction policy — string shorthand, object, or class instance.
+   *
+   * String: `'lru'`, `'lfu'`, `'decay'` (default), or a custom C++ factory name.
+   * Object/Class: `{ type: 'priority', threshold: 0.5 }` or `new PriorityEvictionPolicy(...)`.
+   */
+  evictionPolicy?: EvictionPolicyType | EvictionPolicyConfig;
   /** Half-life for decay scoring in milliseconds (default: 604800000 = 7 days). */
   decayHalfLifeMs?: number;
   /** Weight given to entry size in decay scoring (default: 0). */
@@ -355,18 +385,36 @@ export interface MediaCachePlugin {
   sessionPlayerIdle(options: { cacheId: string; sessionId: string }): Promise<void>;
   getBufferedRanges(options: { cacheId: string; key: string }): Promise<{ ranges: ByteRange[] }>;
 
-  // Native video overlay
+  // Native video overlay (iOS/Android) or MSE-backed video (web)
   playVideo(options: {
     cacheId: string;
     url: string;
     prefetchStrategy?: VideoPrefetchStrategy;
+    cacheStrategy?: CacheStrategy;
+    /** MIME type with codecs for MSE (web only). Default: 'video/mp4; codecs="avc1.42E01E,mp4a.40.2"' */
+    mimeType?: string;
     x?: number;
     y?: number;
     width?: number;
     height?: number;
-  }): Promise<{ playerId: string }>;
+  }): Promise<{ playerId: string; cacheKey: string }>;
   pauseVideo(options: { playerId: string }): Promise<void>;
   resumeVideo(options: { playerId: string }): Promise<void>;
   seekVideo(options: { playerId: string; positionMs: number }): Promise<void>;
+  resizeVideo(options: { playerId: string; x: number; y: number; width: number; height: number }): Promise<void>;
   destroyVideo(options: { playerId: string }): Promise<void>;
+
+  addListener(
+    eventName: 'videoPlaybackEvent',
+    listenerFunc: (event: VideoPlaybackEvent) => void,
+  ): Promise<{ remove: () => Promise<void> }>;
+}
+
+export interface VideoPlaybackEvent {
+  playerId: string;
+  currentTime?: number;
+  duration?: number;
+  isPlaying?: boolean;
+  cacheKey?: string;
+  error?: string;
 }

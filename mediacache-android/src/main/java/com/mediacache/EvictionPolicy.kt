@@ -37,6 +37,40 @@ data class EvictionEntry(
 )
 
 /**
+ * References a C++ `IEvictionPolicy` registered via the factory registry.
+ *
+ * The app registers a factory in its C++ code (typically via a static initializer
+ * or `JNI_OnLoad`):
+ *
+ * ```cpp
+ * __attribute__((constructor))
+ * static void registerMyPolicy() {
+ *     mc_register_eviction_policy_factory("fifo", createFIFOPolicy);
+ * }
+ * ```
+ *
+ * Then pass `NativeCustomEvictionPolicy("fifo")` in `CacheConfig`.
+ * Each time a `MediaCache` is constructed (including from background sweeps),
+ * a fresh C++ instance is created via the factory — no stale pointers.
+ */
+class NativeCustomEvictionPolicy(
+    /** Required. The C++ factory name registered via `registerEvictionPolicyFactory()`. */
+    override val type: String,
+    /** Config values may be Long, Double, String, or Boolean. */
+    val config: Map<String, Any> = emptyMap()
+) : EvictionPolicy {
+
+    internal fun createNativeHandle(): Long {
+        if (config.isEmpty()) return NativeBridge.createEvictionPolicyFromFactory(type)
+        val json = org.json.JSONObject(config).toString()
+        return NativeBridge.createEvictionPolicyFromFactory(type, json)
+    }
+
+    override fun onAccess(entry: EvictionEntry, nowMs: Long) {}
+    override fun getEvictionCandidates(entries: List<EvictionEntry>, count: Int): List<String> = emptyList()
+}
+
+/**
  * Marker for built-in policies that map directly to C++ implementations
  * (zero JNI overhead — the int value selects the native policy).
  */

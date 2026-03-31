@@ -47,6 +47,7 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
         jint retryOnReconnect, jlong connectivityPtr,
         jint evictionPolicy, jlong decayHalfLifeMs,
         jdouble sizeWeight, jdouble ageWeight,
+        jlong customEvictionPolicyPtr,
         jint proactiveSweepEnabled, jdouble proactiveSweepTargetPct,
         jdouble proactiveSweepIntervalHours,
         jint idleDecayEnabled, jdouble idleDecayHalfLifeDays,
@@ -81,7 +82,11 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
         auto* obs = reinterpret_cast<mediacache::ConnectivityObserver*>(connectivityPtr);
         config.connectivity = std::shared_ptr<mediacache::ConnectivityObserver>(obs, [](mediacache::ConnectivityObserver*){});
     }
-    {
+    if (customEvictionPolicyPtr != 0) {
+        auto* sp = reinterpret_cast<std::shared_ptr<mediacache::IEvictionPolicy>*>(customEvictionPolicyPtr);
+        config.evictionPolicy = *sp;
+        delete sp;
+    } else {
         mediacache::EvictionPolicyType ptype;
         switch (evictionPolicy) {
             case 0:  ptype = mediacache::EvictionPolicyType::LRU; break;
@@ -803,6 +808,57 @@ Java_com_mediacache_NativeBridge_resizeTee(JNIEnv* env, jobject, jlong cachePtr,
     const char* key = env->GetStringUTFChars(jKey, nullptr);
     cache->teeBuffer().resize(key, static_cast<size_t>(capacity));
     env->ReleaseStringUTFChars(jKey, key);
+}
+
+// --- Custom eviction policy ---
+
+JNIEXPORT jlong JNICALL
+Java_com_mediacache_NativeBridge_createCustomEvictionPolicy(JNIEnv*, jobject, jlong rawPtr) {
+    if (rawPtr == 0) return 0;
+    auto* src = reinterpret_cast<std::shared_ptr<mediacache::IEvictionPolicy>*>(rawPtr);
+    return reinterpret_cast<jlong>(new std::shared_ptr<mediacache::IEvictionPolicy>(*src));
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_destroyCustomEvictionPolicy(JNIEnv*, jobject, jlong handle) {
+    delete reinterpret_cast<std::shared_ptr<mediacache::IEvictionPolicy>*>(handle);
+}
+
+// --- Eviction policy factory registry JNI ---
+
+JNIEXPORT jlong JNICALL
+Java_com_mediacache_NativeBridge_createEvictionPolicyFromFactory__Ljava_lang_String_2(JNIEnv* env, jobject, jstring jTypeName) {
+    auto typeName = jstringToString(env, jTypeName);
+    auto sp = mediacache::createEvictionPolicyFromFactory(typeName);
+    if (!sp) return 0;
+    return reinterpret_cast<jlong>(new std::shared_ptr<mediacache::IEvictionPolicy>(std::move(sp)));
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_mediacache_NativeBridge_createEvictionPolicyFromFactory__Ljava_lang_String_2Ljava_lang_String_2(
+        JNIEnv* env, jobject, jstring jTypeName, jstring jConfigJson) {
+    auto typeName = jstringToString(env, jTypeName);
+    mediacache::EvictionPolicyConfig cfg;
+    if (jConfigJson) {
+        try {
+            auto j = json::parse(jstringToString(env, jConfigJson));
+            for (auto& [key, val] : j.items()) {
+                if (val.is_boolean()) cfg[key] = val.get<bool>();
+                else if (val.is_number_integer()) cfg[key] = val.get<int64_t>();
+                else if (val.is_number_float()) cfg[key] = val.get<double>();
+                else if (val.is_string()) cfg[key] = val.get<std::string>();
+            }
+        } catch (...) {}
+    }
+    auto sp = mediacache::createEvictionPolicyFromFactory(typeName, cfg);
+    if (!sp) return 0;
+    return reinterpret_cast<jlong>(new std::shared_ptr<mediacache::IEvictionPolicy>(std::move(sp)));
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_mediacache_NativeBridge_hasEvictionPolicyFactory(JNIEnv* env, jobject, jstring jTypeName) {
+    auto typeName = jstringToString(env, jTypeName);
+    return mediacache::hasEvictionPolicyFactory(typeName) ? JNI_TRUE : JNI_FALSE;
 }
 
 }  // extern "C"

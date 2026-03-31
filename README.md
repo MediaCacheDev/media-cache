@@ -29,6 +29,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
 - [HLS & DASH Streaming](#hls--dash-streaming)
 - [Video Prefetch Strategies](#video-prefetch-strategies)
 - [Eviction & Expiry](#eviction--expiry)
+  - [Custom C++ Eviction Policies (iOS & Android)](#custom-c-eviction-policies-ios--android)
 - [Proactive Storage Sweep](#proactive-storage-sweep)
 - [Idle Cache Decay](#idle-cache-decay)
 - [Pinned Entries](#pinned-entries)
@@ -805,7 +806,30 @@ const { cacheId } = await MediaCache.create({
 });
 ```
 
-On native platforms, custom eviction policies are provided through the platform SDK's own interface (`EvictionPolicyProtocol` in Swift, `EvictionPolicy` in Kotlin) at the native code level.
+On native platforms, custom eviction policies can be implemented in **Swift/Kotlin** (via `EvictionPolicyProtocol` / `EvictionPolicy`) or in **C++** using the factory registry — see [Custom C++ Eviction Policies](#custom-c-eviction-policies-ios--android). The C++ path gives you a single shared implementation across both platforms and survives app process restarts for background sweeps.
+
+When the native bridge receives an `evictionPolicy` string that isn't `'lru'`, `'lfu'`, or `'decay'`, it checks the C++ factory registry and uses the matching custom policy automatically. You can pass the policy as a simple string, an object with config parameters, or a class instance. When using the object or class form, `type` is **required** — it must match the C++ factory name:
+
+```typescript
+// String shorthand — no config
+evictionPolicy: 'priority'
+
+// Object form — `type` is required, rest are config params (number, string, boolean)
+evictionPolicy: { type: 'priority', threshold: 0.5, mode: 'strict', verbose: true }
+
+// Class-style — `type` comes from the class, gives you a typed constructor:
+evictionPolicy: new PriorityEvictionPolicy({ threshold: 0.5, mode: 'strict' })
+
+// Cross-platform: class on both native and web
+const { cacheId } = await MediaCache.create({
+  config: {
+    evictionPolicy: new PriorityEvictionPolicy({ threshold: 0.5, mode: 'strict' }),
+    web: {
+      evictionPolicy: new PriorityEvictionPolicyWeb({ threshold: 0.5 }),
+    },
+  },
+});
+```
 
 ### Basic Usage
 
@@ -1532,6 +1556,224 @@ final class FIFOEvictionPolicy: EvictionPolicyProtocol {
 let cache = MediaCache(config: CacheConfig(
     evictionPolicy: FIFOEvictionPolicy()
 ))
+```
+
+### Custom C++ Eviction Policies (iOS & Android)
+
+The Swift and Kotlin interfaces above run eviction logic in the managed layer. For policies that need to **survive app process restarts** (e.g. background sweep workers), or when you want a **single shared implementation** across iOS and Android, implement the policy in C++ and register it with the factory registry.
+
+#### Step 1 — Write the C++ policy
+
+Create a `.cpp` file in your app project (not inside `libmediacache`). The factory function receives an `EvictionPolicyConfig` map whose values can be `int64_t`, `double`, `std::string`, or `bool`. Use the `configDouble()`, `configInt()`, `configString()`, and `configBool()` helpers for type-safe extraction with defaults:
+
+```cpp
+// my_eviction_policy.cpp
+#include <mediacache/eviction_policy.h>
+#include <algorithm>
+#include <vector>
+
+class PriorityEvictionPolicy : public mediacache::IEvictionPolicy {
+    double threshold_;
+    std::string mode_;
+public:
+    PriorityEvictionPolicy(double threshold = 100.0, std::string mode = "fifo")
+        : threshold_(threshold), mode_(std::move(mode)) {}
+    std::string type() const override { return "priority"; }
+
+    void onAccess(mediacache::CacheEntry& entry, int64_t now) override {
+        entry.accessCount++;
+        entry.lastAccessedAt = now;
+    }
+
+    std::vector<std::string> getEvictionCandidates(
+        const std::unordered_map<std::string, mediacache::CacheEntry>& entries,
+        int count) override
+    {
+        std::vector<const mediacache::CacheEntry*> sorted;
+        for (auto& [k, e] : entries) sorted.push_back(&e);
+        std::sort(sorted.begin(), sorted.end(),
+                  [](auto* a, auto* b) { return a->createdAt < b->createdAt; });
+        std::vector<std::string> result;
+        for (int i = 0; i < std::min(count, (int)sorted.size()); ++i)
+            result.push_back(sorted[i]->key);
+        return result;
+    }
+};
+
+static std::shared_ptr<mediacache::IEvictionPolicy> createPriorityPolicy(
+    const mediacache::EvictionPolicyConfig& cfg) {
+    // Config values can be int64_t, double, std::string, or bool.
+    // Use the helper accessors for type-safe extraction with defaults:
+    double threshold = mediacache::configDouble(cfg, "threshold", 100.0);
+    std::string mode = mediacache::configString(cfg, "mode", "fifo");
+    bool verbose = mediacache::configBool(cfg, "verbose", false);
+    return std::make_shared<PriorityEvictionPolicy>(threshold, mode);
+}
+
+// Auto-register at library load time
+__attribute__((constructor))
+static void registerPriorityPolicy() {
+    mediacache::registerEvictionPolicyFactory("priority", createPriorityPolicy);
+}
+```
+
+The `__attribute__((constructor))` ensures the factory is registered as soon as the binary loads — before any `MediaCache` instance is created.
+
+#### Step 2 — Wire it up in Swift / Kotlin
+
+**iOS (Swift):**
+
+```swift
+import MediaCacheKit
+
+// Without config
+let cache = MediaCache(config: CacheConfig(
+    evictionPolicy: NativeCustomEvictionPolicy(type: "priority")
+))
+
+// With config parameters (Int, Double, String, and Bool values)
+let cache = MediaCache(config: CacheConfig(
+    evictionPolicy: NativeCustomEvictionPolicy(
+        type: "priority",
+        config: ["threshold": 0.5, "maxAge": 86_400_000, "mode": "strict", "verbose": true]
+    )
+))
+```
+
+**Android (Kotlin):**
+
+```kotlin
+import com.mediacache.*
+
+// Without config
+val cache = MediaCache(CacheConfig(
+    basePath = path,
+    evictionPolicy = NativeCustomEvictionPolicy("priority")
+))
+
+// With config parameters (Long, Double, String, and Boolean values)
+val cache = MediaCache(CacheConfig(
+    basePath = path,
+    evictionPolicy = NativeCustomEvictionPolicy(
+        "priority",
+        mapOf("threshold" to 0.5, "maxAge" to 86_400_000L, "mode" to "strict", "verbose" to true)
+    )
+))
+```
+
+`NativeCustomEvictionPolicy` stores the type name and an optional config map (values can be `Int`/`Long`, `Double`, `String`, or `Bool`) — both are lightweight, serializable values. Each time a `MediaCache` is created — including from a background sweep worker after an app kill — a fresh C++ instance is obtained from the factory registry with the stored config. No stale pointers, no serialization issues.
+
+#### Step 3 — Build setup
+
+**iOS:** Add the `.cpp` file to your Xcode target. `MediaCacheKit` already exposes the `mediacache/` headers through its module. The file is compiled as C++17 alongside the rest of your app.
+
+**Android:** Add `externalNativeBuild` to your app module's `build.gradle`:
+
+```gradle
+android {
+    externalNativeBuild {
+        cmake { path "src/main/cpp/CMakeLists.txt" }
+    }
+    defaultConfig {
+        externalNativeBuild { cmake { cppFlags "-std=c++17" } }
+    }
+}
+```
+
+```cmake
+# app/src/main/cpp/CMakeLists.txt
+cmake_minimum_required(VERSION 3.22)
+project(app_native)
+
+add_library(app_native SHARED my_eviction_policy.cpp)
+target_link_libraries(app_native mediacache_jni)
+```
+
+#### Cross-Platform Apps (React Native / Flutter / Ionic)
+
+Cross-platform apps can use custom C++ policies on native while keeping a JS implementation for web:
+
+| Target | Mechanism |
+|--------|-----------|
+| **Web** | JS `EvictionPolicy` interface (see [Custom Eviction Policies](#custom-eviction-policies) above) |
+| **iOS / Android** | C++ factory registry + `NativeCustomEvictionPolicy` |
+
+The approach is the same as a native app — add a `.cpp` file to the native project:
+
+- **iOS**: Add your `.cpp` file to the Xcode workspace. React Native, Flutter, and Ionic all generate an Xcode project you can modify.
+- **Android**: Add `externalNativeBuild` to the app module's `build.gradle` and compile your `.cpp` alongside the existing native library.
+
+All three framework bridges (Capacitor, React Native, Flutter) automatically resolve unrecognized `evictionPolicy` strings against the C++ factory registry.
+
+You can use the **class-style** pattern for a clean, typed API — just like the built-in `DecayEvictionPolicy`. Define a small wrapper class in your app and use it everywhere.
+
+> **`type` is required.** Whether you use an object literal or a class, the `type` property must be present and must match the factory name you registered in C++ with `registerEvictionPolicyFactory()`. All other properties are forwarded as config parameters.
+
+**TypeScript (React Native / Ionic / Capacitor):**
+
+```typescript
+// priority-eviction-policy.ts — define once in your app
+import type { EvictionPolicyConfig } from 'capacitor-media-cache';
+// (or from '@anthropic/media-cache-react-native')
+
+export class PriorityEvictionPolicy implements EvictionPolicyConfig {
+  readonly type = 'priority'; // required — must match the C++ factory name
+  threshold: number;
+  mode: string;
+  verbose: boolean;
+
+  constructor(config: { threshold?: number; mode?: string; verbose?: boolean } = {}) {
+    this.threshold = config.threshold ?? 100;
+    this.mode = config.mode ?? 'fifo';
+    this.verbose = config.verbose ?? false;
+  }
+}
+```
+
+```typescript
+// Usage — identical to the built-in decay policy
+const { cacheId } = await MediaCache.create({
+  config: {
+    evictionPolicy: new PriorityEvictionPolicy({ threshold: 0.5, mode: 'strict' }),
+  },
+});
+```
+
+The bridge serializes class instances the same as plain objects — any enumerable property with a supported type (`number`, `string`, `boolean`) is forwarded to the C++ factory.
+
+**Dart (Flutter):**
+
+```dart
+// priority_eviction_policy.dart — define once in your app
+import 'package:flutter_media_cache/flutter_media_cache.dart';
+
+class PriorityEvictionPolicy extends EvictionPolicyWithConfig {
+  PriorityEvictionPolicy({
+    double threshold = 100,
+    String mode = 'fifo',
+    bool verbose = false,
+  }) : super('priority', { // 'priority' = required type (the C++ factory name)
+         'threshold': threshold,
+         'mode': mode,
+         'verbose': verbose,
+       });
+}
+```
+
+```dart
+final cache = await MediaCache.create(CacheConfig(
+  evictionPolicy: PriorityEvictionPolicy(threshold: 0.5, mode: 'strict'),
+));
+```
+
+You can also use the **object/string shorthand** if you prefer not to create a class:
+
+```typescript
+// Object form — `type` is required, everything else is config:
+evictionPolicy: { type: 'priority', threshold: 0.5, mode: 'strict' }
+
+// String shorthand (no config):
+evictionPolicy: 'priority'
 ```
 
 ### Tuning the Decay Policy

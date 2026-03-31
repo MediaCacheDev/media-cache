@@ -24,6 +24,8 @@ class CacheSweepWorker(context: Context, params: WorkerParameters) : Worker(cont
         val decayHalfLifeMs = inputData.getLong(KEY_DECAY_HALF_LIFE, 604_800_000)
         val sizeWeight = inputData.getDouble(KEY_SIZE_WEIGHT, 0.0)
         val ageWeight = inputData.getDouble(KEY_AGE_WEIGHT, 0.0)
+        val customPolicyType = inputData.getString(KEY_CUSTOM_POLICY_TYPE)
+        val customPolicyConfigJson = inputData.getString(KEY_CUSTOM_POLICY_CONFIG)
         val pSweepEnabled = inputData.getBoolean(KEY_PS_ENABLED, false)
         val pSweepTarget = inputData.getDouble(KEY_PS_TARGET, 50.0)
         val pSweepInterval = inputData.getDouble(KEY_PS_INTERVAL, 24.0)
@@ -32,9 +34,23 @@ class CacheSweepWorker(context: Context, params: WorkerParameters) : Worker(cont
         val idMinBudget = inputData.getLong(KEY_ID_MIN_BUDGET, 0)
         val idSweepInterval = inputData.getDouble(KEY_ID_SWEEP_INTERVAL, 12.0)
 
-        val evictionPolicy: EvictionPolicy = when (evictionPolicyInt) {
-            0 -> LRUEvictionPolicy()
-            1 -> LFUEvictionPolicy()
+        val evictionPolicy: EvictionPolicy = when {
+            customPolicyType != null && NativeBridge.hasEvictionPolicyFactory(customPolicyType) -> {
+                val pConfig = customPolicyConfigJson?.let { json ->
+                    try {
+                        val obj = org.json.JSONObject(json)
+                        val map = mutableMapOf<String, Any>()
+                        obj.keys().forEach { k ->
+                            val v = obj.get(k)
+                            if (v is Boolean || v is String || v is Number) map[k] = v
+                        }
+                        map
+                    } catch (_: Exception) { emptyMap() }
+                } ?: emptyMap()
+                NativeCustomEvictionPolicy(customPolicyType, pConfig)
+            }
+            evictionPolicyInt == 0 -> LRUEvictionPolicy()
+            evictionPolicyInt == 1 -> LFUEvictionPolicy()
             else -> DecayEvictionPolicy(DecayEvictionConfig(decayHalfLifeMs, sizeWeight, ageWeight))
         }
 
@@ -64,6 +80,8 @@ class CacheSweepWorker(context: Context, params: WorkerParameters) : Worker(cont
         const val KEY_DECAY_HALF_LIFE = "decayHalfLifeMs"
         const val KEY_SIZE_WEIGHT = "sizeWeight"
         const val KEY_AGE_WEIGHT = "ageWeight"
+        const val KEY_CUSTOM_POLICY_TYPE = "customPolicyType"
+        const val KEY_CUSTOM_POLICY_CONFIG = "customPolicyConfig"
         const val KEY_PS_ENABLED = "psEnabled"
         const val KEY_PS_TARGET = "psTarget"
         const val KEY_PS_INTERVAL = "psInterval"
@@ -88,6 +106,7 @@ class CacheSweepWorker(context: Context, params: WorkerParameters) : Worker(cont
             )
             val intervalMinutes = (intervalHours * 60).toLong().coerceAtLeast(15)
 
+            val nativeCustom = config.evictionPolicy as? NativeCustomEvictionPolicy
             val builtIn = config.evictionPolicy as? BuiltInEvictionPolicy
 
             val data = workDataOf(
@@ -97,6 +116,10 @@ class CacheSweepWorker(context: Context, params: WorkerParameters) : Worker(cont
                 KEY_DECAY_HALF_LIFE to (builtIn?.decayHalfLifeMs ?: 604_800_000L),
                 KEY_SIZE_WEIGHT to (builtIn?.sizeWeight ?: 0.0),
                 KEY_AGE_WEIGHT to (builtIn?.ageWeight ?: 0.0),
+                KEY_CUSTOM_POLICY_TYPE to nativeCustom?.type,
+                KEY_CUSTOM_POLICY_CONFIG to nativeCustom?.config?.takeIf { it.isNotEmpty() }?.let {
+                    org.json.JSONObject(it).toString()
+                },
                 KEY_PS_ENABLED to config.proactiveSweep.enabled,
                 KEY_PS_TARGET to config.proactiveSweep.targetPercent,
                 KEY_PS_INTERVAL to config.proactiveSweep.intervalHours,

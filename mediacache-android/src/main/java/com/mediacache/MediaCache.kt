@@ -485,7 +485,9 @@ class MediaCache private constructor(nativePtr: Long) {
             val connPtr = if (config.retryEnabled && config.retryOnReconnect)
                 NativeBridge.createConnectivityObserver() else 0L
             val policy = config.evictionPolicy
+            val nativeCustom = policy as? NativeCustomEvictionPolicy
             val builtIn = policy as? BuiltInEvictionPolicy
+            val customHandle = nativeCustom?.createNativeHandle() ?: 0L
             val ptr = NativeBridge.createCacheWithHttp(
                 config.basePath, config.maxSizeBytes,
                 config.defaultStrategy.value, config.defaultTTL,
@@ -501,6 +503,7 @@ class MediaCache private constructor(nativePtr: Long) {
                 builtIn?.decayHalfLifeMs ?: 604_800_000,
                 builtIn?.sizeWeight ?: 0.0,
                 builtIn?.ageWeight ?: 0.0,
+                customHandle,
                 if (config.proactiveSweep.enabled) 1 else 0,
                 config.proactiveSweep.targetPercent,
                 config.proactiveSweep.intervalHours,

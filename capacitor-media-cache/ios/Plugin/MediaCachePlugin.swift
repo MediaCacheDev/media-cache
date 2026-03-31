@@ -44,6 +44,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "pauseVideo", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "resumeVideo", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "seekVideo", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "resizeVideo", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "destroyVideo", returnType: CAPPluginReturnPromise),
     ]
 
@@ -59,6 +60,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let player: AVPlayer
         let playerLayer: AVPlayerLayer
         let containerView: UIView
+        let cacheKey: String
+        var timeObserverToken: Any?
+        var statusObservation: NSKeyValueObservation?
     }
 
     private func genId(_ prefix: String) -> String {
@@ -107,23 +111,62 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             return cachesDir.appendingPathComponent(name).path
         }()
 
-        let evictionPolicyStr = config["evictionPolicy"] as? String ?? "decay"
         let decayHalfLifeMs = config["decayHalfLifeMs"] as? Int64 ?? 604_800_000
         let sizeWeight = config["sizeWeight"] as? Double ?? 0.0
         let ageWeight = config["ageWeight"] as? Double ?? 0.0
 
         let evictionPolicy: EvictionPolicyProtocol
-        switch evictionPolicyStr {
-        case "lru":
-            evictionPolicy = LRUEvictionPolicy()
-        case "lfu":
-            evictionPolicy = LFUEvictionPolicy()
-        default:
-            evictionPolicy = DecayEvictionPolicy(DecayEvictionConfig(
-                decayHalfLifeMs: decayHalfLifeMs,
-                sizeWeight: sizeWeight,
-                ageWeight: ageWeight
-            ))
+        if let policyObj = config["evictionPolicy"] as? [String: Any],
+           let policyType = policyObj["type"] as? String {
+            var policyConfig: [String: Any] = [:]
+            for (k, v) in policyObj where k != "type" {
+                if let s = v as? String { policyConfig[k] = s }
+                else if let b = v as? Bool { policyConfig[k] = b }
+                else if let d = v as? Double { policyConfig[k] = d }
+                else if let n = v as? NSNumber { policyConfig[k] = n }
+            }
+            switch policyType {
+            case "lru":
+                evictionPolicy = LRUEvictionPolicy()
+            case "lfu":
+                evictionPolicy = LFUEvictionPolicy()
+            case "decay":
+                evictionPolicy = DecayEvictionPolicy(DecayEvictionConfig(
+                    decayHalfLifeMs: (policyConfig["decayHalfLifeMs"] as? NSNumber).map { $0.int64Value } ?? decayHalfLifeMs,
+                    sizeWeight: (policyConfig["sizeWeight"] as? NSNumber)?.doubleValue ?? sizeWeight,
+                    ageWeight: (policyConfig["ageWeight"] as? NSNumber)?.doubleValue ?? ageWeight
+                ))
+            default:
+                if mc_has_eviction_policy_factory(policyType) != 0 {
+                    evictionPolicy = NativeCustomEvictionPolicy(type: policyType, config: policyConfig)
+                } else {
+                    evictionPolicy = DecayEvictionPolicy()
+                }
+            }
+        } else {
+            let evictionPolicyStr = config["evictionPolicy"] as? String ?? "decay"
+            switch evictionPolicyStr {
+            case "lru":
+                evictionPolicy = LRUEvictionPolicy()
+            case "lfu":
+                evictionPolicy = LFUEvictionPolicy()
+            case "decay":
+                evictionPolicy = DecayEvictionPolicy(DecayEvictionConfig(
+                    decayHalfLifeMs: decayHalfLifeMs,
+                    sizeWeight: sizeWeight,
+                    ageWeight: ageWeight
+                ))
+            default:
+                if mc_has_eviction_policy_factory(evictionPolicyStr) != 0 {
+                    evictionPolicy = NativeCustomEvictionPolicy(type: evictionPolicyStr)
+                } else {
+                    evictionPolicy = DecayEvictionPolicy(DecayEvictionConfig(
+                        decayHalfLifeMs: decayHalfLifeMs,
+                        sizeWeight: sizeWeight,
+                        ageWeight: ageWeight
+                    ))
+                }
+            }
         }
 
         let proactiveSweepObj = config["proactiveSweep"] as? [String: Any]
@@ -537,17 +580,16 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         let strategyStr = call.getString("prefetchStrategy") ?? "progressive"
+        let prefetch: MediaCacheKit.VideoPrefetchStrategy = strategyStr == "full" ? .full : .progressive
         let cacheStrategyStr = call.getString("cacheStrategy") ?? "cache-first"
         let cacheStrategy = mapStrategy(cacheStrategyStr)
 
-        let session = cache.createSession(key: key, url: url, strategy: cacheStrategy)
+        let session = cache.createSession(key: key, url: url,
+                                          prefetchStrategy: prefetch,
+                                          strategy: cacheStrategy)
         let sessionId = genId("session")
         sessions[sessionId] = session
         sessionCaches[sessionId] = cacheId
-
-        if strategyStr == "full" {
-            session.requestRange(start: 0, end: -1)
-        }
 
         call.resolve(["sessionId": sessionId])
     }
@@ -607,6 +649,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
 
+        let prefetchStr = call.getString("prefetchStrategy") ?? "progressive"
+        let prefetch: MediaCacheKit.VideoPrefetchStrategy = prefetchStr == "full" ? .full : .progressive
         let cacheStrategyStr = call.getString("cacheStrategy") ?? "cache-first"
         let cacheStrategy = mapStrategy(cacheStrategyStr)
 
@@ -618,11 +662,14 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
 
+            let cacheKey = url.absoluteString
             let playerItem = cache.playerItem(
                 for: url,
+                prefetchStrategy: prefetch,
                 strategy: cacheStrategy
             )
             let player = AVPlayer(playerItem: playerItem)
+            player.isMuted = true
             let playerLayer = AVPlayerLayer(player: player)
             playerLayer.videoGravity = .resizeAspect
 
@@ -630,17 +677,61 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             containerView.backgroundColor = .black
             playerLayer.frame = containerView.bounds
             containerView.layer.addSublayer(playerLayer)
+            containerView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
 
             self.bridge?.viewController?.view.addSubview(containerView)
-            player.play()
 
             let playerId = self.genId("player")
+
+            let timeToken = player.addPeriodicTimeObserver(
+                forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
+                queue: .main
+            ) { [weak self, weak player] time in
+                guard let self = self, let player = player else { return }
+                let ct = time.seconds.isNaN ? 0 : time.seconds
+                let dur = player.currentItem?.duration.seconds ?? 0
+                let validDur = dur.isNaN ? 0 : dur
+                let rate = player.rate
+                self.notifyListeners("videoPlaybackEvent", data: [
+                    "playerId": playerId,
+                    "currentTime": ct,
+                    "duration": validDur,
+                    "isPlaying": rate > 0,
+                    "cacheKey": cacheKey,
+                ])
+            }
+
+            let statusObs = playerItem.observe(\.status, options: [.new]) { [weak self, weak player] item, _ in
+                guard let self = self, let player = player else { return }
+                if item.status == .readyToPlay {
+                    let dur = item.duration.seconds
+                    self.notifyListeners("videoPlaybackEvent", data: [
+                        "playerId": playerId,
+                        "currentTime": 0,
+                        "duration": dur.isNaN ? 0 : dur,
+                        "isPlaying": player.rate > 0,
+                        "cacheKey": cacheKey,
+                    ])
+                } else if item.status == .failed {
+                    self.notifyListeners("videoPlaybackEvent", data: [
+                        "playerId": playerId,
+                        "error": item.error?.localizedDescription ?? "Unknown error",
+                        "cacheKey": cacheKey,
+                    ])
+                }
+            }
+
             self.playerHolders[playerId] = PlayerHolder(
                 player: player,
                 playerLayer: playerLayer,
-                containerView: containerView
+                containerView: containerView,
+                cacheKey: cacheKey,
+                timeObserverToken: timeToken,
+                statusObservation: statusObs
             )
-            call.resolve(["playerId": playerId])
+
+            player.play()
+            call.resolve(["playerId": playerId, "cacheKey": cacheKey])
         }
     }
 
@@ -676,12 +767,35 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve()
     }
 
-    @objc func destroyVideo(_ call: CAPPluginCall) {
+    @objc func resizeVideo(_ call: CAPPluginCall) {
         guard let playerId = call.getString("playerId"),
-              let holder = playerHolders.removeValue(forKey: playerId) else {
+              let holder = playerHolders[playerId] else {
             call.reject("playerId required")
             return
         }
+        let x = CGFloat(call.getInt("x") ?? 0)
+        let y = CGFloat(call.getInt("y") ?? 0)
+        let width = CGFloat(call.getInt("width") ?? 320)
+        let height = CGFloat(call.getInt("height") ?? 180)
+        DispatchQueue.main.async {
+            holder.containerView.frame = CGRect(x: x, y: y, width: width, height: height)
+            holder.playerLayer.frame = holder.containerView.bounds
+        }
+        call.resolve()
+    }
+
+    @objc func destroyVideo(_ call: CAPPluginCall) {
+        guard let playerId = call.getString("playerId"),
+              var holder = playerHolders.removeValue(forKey: playerId) else {
+            call.reject("playerId required")
+            return
+        }
+        if let token = holder.timeObserverToken {
+            holder.player.removeTimeObserver(token)
+            holder.timeObserverToken = nil
+        }
+        holder.statusObservation?.invalidate()
+        holder.statusObservation = nil
         DispatchQueue.main.async {
             holder.player.pause()
             holder.containerView.removeFromSuperview()

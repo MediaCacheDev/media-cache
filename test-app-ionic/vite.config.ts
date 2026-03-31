@@ -9,6 +9,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
+      'media-cache/video': path.resolve(__dirname, '../packages/media-cache/dist/video.js'),
       'media-cache/web': path.resolve(__dirname, '../packages/media-cache/dist/web.js'),
       'media-cache': path.resolve(__dirname, '../packages/media-cache/dist/index.js'),
     },

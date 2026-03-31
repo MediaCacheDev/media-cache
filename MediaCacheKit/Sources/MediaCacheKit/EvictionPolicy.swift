@@ -31,6 +31,57 @@ public struct EvictionEntry: Sendable {
     public let createdAt: Int64
 }
 
+// MARK: - Native Custom Policy
+
+/// References a C++ `IEvictionPolicy` registered via the factory registry.
+///
+/// The app registers a factory in its C++ code (typically via a static initializer):
+///
+/// ```cpp
+/// __attribute__((constructor))
+/// static void registerMyPolicy() {
+///     mc_register_eviction_policy_factory("fifo", createFIFOPolicy);
+/// }
+/// ```
+///
+/// Then pass `NativeCustomEvictionPolicy(type: "fifo")` in `CacheConfig`.
+/// For policies that accept parameters, pass a config dictionary:
+///
+///     NativeCustomEvictionPolicy(type: "priority", config: ["threshold": 0.5, "maxAge": 86400000])
+///
+/// Each time a `MediaCache` is constructed (including from background sweeps),
+/// a fresh C++ instance is created via the factory — no stale pointers.
+public final class NativeCustomEvictionPolicy: EvictionPolicyProtocol, @unchecked Sendable {
+    /// Required. The C++ factory name registered via `registerEvictionPolicyFactory()`.
+    public let type: String
+    /// Config values may be `Int64` / `Int`, `Double`, `String`, or `Bool`.
+    public let config: [String: Any]
+
+    /// - Parameters:
+    ///   - type: **Required.** The factory type name registered with
+    ///     `registerEvictionPolicyFactory()` in C++.
+    ///   - config: Key-value parameters forwarded to the C++ factory.
+    ///     Values can be Int, Double, String, or Bool.
+    public init(type: String, config: [String: Any] = [:]) {
+        self.type = type
+        self.config = config
+    }
+
+    /// Creates a fresh native handle by calling the registered factory.
+    /// Returns `nil` if no factory is registered for this type.
+    internal func createNativeHandle() -> UnsafeMutableRawPointer? {
+        if config.isEmpty {
+            return mc_create_eviction_policy_from_factory(type)
+        }
+        let dict = config as NSDictionary
+        let ptr = Unmanaged.passUnretained(dict).toOpaque()
+        return mc_create_eviction_policy_from_factory_with_dict(type, ptr)
+    }
+
+    public func onAccess(entry: inout EvictionEntry, now: Int64) {}
+    public func getEvictionCandidates(entries: [EvictionEntry], count: Int) -> [String] { [] }
+}
+
 /// Marker protocol for built-in policies that map directly to C++ implementations.
 internal protocol BuiltInEvictionPolicyProtocol: EvictionPolicyProtocol {
     var nativeType: Int32 { get }

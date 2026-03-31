@@ -285,8 +285,11 @@ public final class MediaCache: @unchecked Sendable {
         var decayHalfLifeMs: Int64 = 604_800_000
         var sizeWeight: Double = 0.0
         var ageWeight: Double = 0.0
+        var customPolicyHandle: UnsafeMutableRawPointer? = nil
 
-        if let builtIn = config.evictionPolicy as? BuiltInEvictionPolicyProtocol {
+        if let nativeCustom = config.evictionPolicy as? NativeCustomEvictionPolicy {
+            customPolicyHandle = nativeCustom.createNativeHandle()
+        } else if let builtIn = config.evictionPolicy as? BuiltInEvictionPolicyProtocol {
             evictionType = builtIn.nativeType
             decayHalfLifeMs = builtIn.decayHalfLifeMs
             sizeWeight = builtIn.sizeWeight
@@ -310,6 +313,7 @@ public final class MediaCache: @unchecked Sendable {
             decayHalfLifeMs: decayHalfLifeMs,
             sizeWeight: sizeWeight,
             ageWeight: ageWeight,
+            customEvictionPolicy: customPolicyHandle,
             proactiveSweepEnabled: config.proactiveSweep.enabled,
             proactiveSweepTargetPct: config.proactiveSweep.targetPercent,
             proactiveSweepIntervalHours: config.proactiveSweep.intervalHours,
@@ -530,9 +534,12 @@ public final class MediaCache: @unchecked Sendable {
 
     /// Create a streaming session for progressive download / playback.
     public func createSession(key: String, url: String,
+                              prefetchStrategy: VideoPrefetchStrategy = .progressive,
                               strategy: CacheStrategy? = nil) -> StreamingSession {
         let resolvedStrategy = strategy ?? defaultStrategy
-        return StreamingSession(native: native, key: key, url: url, cacheStrategy: resolvedStrategy)
+        let ps: Int32 = prefetchStrategy == .full ? 1 : 0
+        return StreamingSession(native: native, key: key, url: url,
+                                prefetchStrategy: ps, cacheStrategy: resolvedStrategy)
     }
 
     // MARK: Sweep & Activity

@@ -222,7 +222,54 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val retryBackoff = call.argument<Int>("retryBackoff") ?: 1
         val retryBackoffDelayMs = call.long("retryBackoffDelayMs")
         val retryOnReconnect = call.argument<Int>("retryOnReconnect") ?: 0
-        val evictionPolicy = call.argument<Int>("evictionPolicy") ?: 2
+        val evictionPolicyRaw = call.argument<Any>("evictionPolicy")
+        val evictionPolicy: Int
+        val customEvictionPolicyPtr: Long
+
+        if (evictionPolicyRaw is Map<*, *>) {
+            val policyType = evictionPolicyRaw["type"]?.toString() ?: "decay"
+            val policyConfig = mutableMapOf<String, Any>()
+            for ((k, v) in evictionPolicyRaw) {
+                if (k != "type" && k is String) {
+                    if (v is Boolean || v is String || v is Number) policyConfig[k] = v
+                }
+            }
+            when (policyType) {
+                "lru" -> { evictionPolicy = 0; customEvictionPolicyPtr = 0L }
+                "lfu" -> { evictionPolicy = 1; customEvictionPolicyPtr = 0L }
+                "decay" -> { evictionPolicy = 2; customEvictionPolicyPtr = 0L }
+                else -> {
+                    val json = org.json.JSONObject(policyConfig).toString()
+                    val ptr = if (policyConfig.isNotEmpty())
+                        NativeBridge.createEvictionPolicyFromFactory(policyType, json)
+                    else NativeBridge.createEvictionPolicyFromFactory(policyType)
+                    if (ptr != 0L) {
+                        evictionPolicy = 2
+                        customEvictionPolicyPtr = ptr
+                    } else {
+                        evictionPolicy = 2
+                        customEvictionPolicyPtr = 0L
+                    }
+                }
+            }
+        } else {
+            val evictionPolicyStr = evictionPolicyRaw?.toString() ?: "decay"
+            when (evictionPolicyStr) {
+                "lru" -> { evictionPolicy = 0; customEvictionPolicyPtr = 0L }
+                "lfu" -> { evictionPolicy = 1; customEvictionPolicyPtr = 0L }
+                "decay" -> { evictionPolicy = 2; customEvictionPolicyPtr = 0L }
+                else -> {
+                    val ptr = NativeBridge.createEvictionPolicyFromFactory(evictionPolicyStr)
+                    if (ptr != 0L) {
+                        evictionPolicy = 2
+                        customEvictionPolicyPtr = ptr
+                    } else {
+                        evictionPolicy = 2
+                        customEvictionPolicyPtr = 0L
+                    }
+                }
+            }
+        }
         val decayHalfLifeMs = call.argument<Number>("decayHalfLifeMs")?.toLong() ?: 604_800_000L
         val sizeWeight = call.argument<Double>("sizeWeight") ?: 0.0
         val ageWeight = call.argument<Double>("ageWeight") ?: 0.0
@@ -252,7 +299,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             retryBackoff, retryBackoffDelayMs,
             retryOnReconnect, connectivityPtr,
             evictionPolicy, decayHalfLifeMs,
-            sizeWeight, ageWeight,
+            sizeWeight, ageWeight, customEvictionPolicyPtr,
             pSweepEnabled, pSweepTarget, pSweepInterval,
             idEnabled, idHalfLife, idMinBudget, idSweepInterval,
             videoChunkingEnabled, videoChunkSizeBytes, videoChunkDefaultEvictionGranularity

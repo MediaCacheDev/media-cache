@@ -1,0 +1,50 @@
+declare module 'media-cache' {
+  export class DecayEvictionPolicy {
+    readonly type: 'decay';
+    constructor(config?: {
+      decayHalfLifeMs?: number;
+      sizeWeight?: number;
+      ageWeight?: number;
+    });
+    onAccess(entry: any, now: number): void;
+    getEvictionCandidates(entries: any[]): any[];
+  }
+
+  export class LRUEvictionPolicy {
+    readonly type: 'lru';
+    onAccess(entry: any, now: number): void;
+    getEvictionCandidates(entries: any[]): any[];
+  }
+
+  export class LFUEvictionPolicy {
+    readonly type: 'lfu';
+    onAccess(entry: any, now: number): void;
+    getEvictionCandidates(entries: any[]): any[];
+  }
+
+  export function createMediaCache(config: any): any;
+}
+
+declare module 'media-cache/web' {
+  export class IndexedDBStorageAdapter {
+    constructor(opts: { dbName: string });
+    read(key: string): Promise<ArrayBuffer | null>;
+    write(key: string, data: ArrayBuffer): Promise<void>;
+    delete(key: string): Promise<void>;
+    exists(key: string): Promise<boolean>;
+    getSize(key: string): Promise<number | null>;
+    listKeys(prefix?: string): Promise<string[]>;
+    getTotalSize(): Promise<number>;
+  }
+
+  export class CacheApiStorageAdapter {
+    constructor(opts?: { cacheName?: string });
+    read(key: string): Promise<ArrayBuffer | null>;
+    write(key: string, data: ArrayBuffer): Promise<void>;
+    delete(key: string): Promise<void>;
+    exists(key: string): Promise<boolean>;
+    getSize(key: string): Promise<number | null>;
+    listKeys(prefix?: string): Promise<string[]>;
+    getTotalSize(): Promise<number>;
+  }
+}

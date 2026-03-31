@@ -29,7 +29,9 @@ class MediaCacheAndroid {
       'retryBackoff': config.retryBackoff.value,
       'retryBackoffDelayMs': config.retryBackoffDelayMs,
       'retryOnReconnect': config.retryOnReconnect ? 1 : 0,
-      'evictionPolicy': config.evictionPolicy.value,
+      'evictionPolicy': config.evictionPolicy is EvictionPolicyWithConfig
+          ? {'type': (config.evictionPolicy as EvictionPolicyWithConfig).type, ...(config.evictionPolicy as EvictionPolicyWithConfig).config}
+          : config.evictionPolicy,
       'decayHalfLifeMs': config.decayHalfLifeMs,
       'sizeWeight': config.sizeWeight,
       'ageWeight': config.ageWeight,

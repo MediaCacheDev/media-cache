@@ -175,6 +175,7 @@
                decayHalfLifeMs:(int64_t)decayHalfLifeMs
                       sizeWeight:(double)sizeWeight
                        ageWeight:(double)ageWeight
+        customEvictionPolicy:(nullable void *)customEvictionPolicy
            proactiveSweepEnabled:(BOOL)proactiveSweepEnabled
           proactiveSweepTargetPct:(double)proactiveSweepTargetPct
      proactiveSweepIntervalHours:(double)proactiveSweepIntervalHours
@@ -215,7 +216,11 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity {
         cfg.connectivity = _connectivity;
     }
 
-    {
+    if (customEvictionPolicy) {
+        auto* sp = static_cast<std::shared_ptr<mediacache::IEvictionPolicy>*>(customEvictionPolicy);
+        cfg.evictionPolicy = *sp;
+        delete sp;
+    } else {
         mediacache::EvictionPolicyType ptype;
         switch (evictionPolicy) {
             case 0: ptype = mediacache::EvictionPolicyType::LRU; break;
@@ -440,3 +445,61 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity {
 }
 
 @end
+
+// MARK: - Custom eviction policy C API
+
+extern "C" {
+
+void* mc_create_custom_eviction_policy(void* raw_shared_ptr) {
+    if (!raw_shared_ptr) return nullptr;
+    auto* src = static_cast<std::shared_ptr<mediacache::IEvictionPolicy>*>(raw_shared_ptr);
+    return new std::shared_ptr<mediacache::IEvictionPolicy>(*src);
+}
+
+void mc_destroy_custom_eviction_policy(void* handle) {
+    delete static_cast<std::shared_ptr<mediacache::IEvictionPolicy>*>(handle);
+}
+
+void* mc_create_eviction_policy_from_factory(const char* type_name) {
+    if (!type_name) return nullptr;
+    auto sp = mediacache::createEvictionPolicyFromFactory(type_name);
+    if (!sp) return nullptr;
+    return new std::shared_ptr<mediacache::IEvictionPolicy>(std::move(sp));
+}
+
+int mc_has_eviction_policy_factory(const char* type_name) {
+    if (!type_name) return 0;
+    return mediacache::hasEvictionPolicyFactory(type_name) ? 1 : 0;
+}
+
+void* mc_create_eviction_policy_from_factory_with_dict(
+    const char* type_name, const void* _Nullable config_dict) {
+    if (!type_name) return nullptr;
+    NSDictionary *config = (__bridge NSDictionary *)config_dict;
+    mediacache::EvictionPolicyConfig cfg;
+    if (config) {
+        for (NSString *key in config) {
+            id val = config[key];
+            if ([val isKindOfClass:[NSString class]]) {
+                cfg[key.UTF8String] = std::string([(NSString *)val UTF8String]);
+            } else if (val == (id)kCFBooleanTrue) {
+                cfg[key.UTF8String] = true;
+            } else if (val == (id)kCFBooleanFalse) {
+                cfg[key.UTF8String] = false;
+            } else if ([val isKindOfClass:[NSNumber class]]) {
+                NSNumber *num = (NSNumber *)val;
+                const char *objcType = num.objCType;
+                if (objcType[0] == 'f' || objcType[0] == 'd') {
+                    cfg[key.UTF8String] = num.doubleValue;
+                } else {
+                    cfg[key.UTF8String] = static_cast<int64_t>(num.longLongValue);
+                }
+            }
+        }
+    }
+    auto sp = mediacache::createEvictionPolicyFromFactory(type_name, cfg);
+    if (!sp) return nullptr;
+    return new std::shared_ptr<mediacache::IEvictionPolicy>(std::move(sp));
+}
+
+} // extern "C"

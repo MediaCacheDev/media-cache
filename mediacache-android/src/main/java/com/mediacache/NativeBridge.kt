@@ -18,6 +18,7 @@ object NativeBridge {
         retryOnReconnect: Int, connectivityPtr: Long,
         evictionPolicy: Int, decayHalfLifeMs: Long,
         sizeWeight: Double, ageWeight: Double,
+        customEvictionPolicyPtr: Long,
         proactiveSweepEnabled: Int, proactiveSweepTargetPct: Double,
         proactiveSweepIntervalHours: Double,
         idleDecayEnabled: Int, idleDecayHalfLifeDays: Double,
@@ -103,4 +104,13 @@ object NativeBridge {
     // OkHttp platform HTTP
     external fun createOkHttpPlatformHttp(httpExecutor: Any): Long
     external fun destroyOkHttpPlatformHttp(ptr: Long)
+
+    // Custom eviction policy
+    external fun createCustomEvictionPolicy(rawPtr: Long): Long
+    external fun destroyCustomEvictionPolicy(handle: Long)
+
+    // Eviction policy factory registry
+    external fun createEvictionPolicyFromFactory(typeName: String): Long
+    external fun createEvictionPolicyFromFactory(typeName: String, configJson: String): Long
+    external fun hasEvictionPolicyFactory(typeName: String): Boolean
 }

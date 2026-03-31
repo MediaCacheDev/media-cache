@@ -145,8 +145,18 @@ export interface MediaCacheConfig {
   retryBackoffDelayMs?: number;
   /** Automatically retry failed downloads when connectivity is restored. */
   retryOnReconnect?: boolean;
-  /** Eviction policy: 'lru' (0), 'lfu' (1), or 'decay' (2, default). */
-  evictionPolicy?: 'lru' | 'lfu' | 'decay';
+  /**
+   * Eviction policy — string shorthand, object, or class instance.
+   *
+   * String: `'lru'`, `'lfu'`, `'decay'` (default), or a custom C++ factory name.
+   *
+   * Object or class with parameters (`type` is **required** — the C++ factory name):
+   * ```ts
+   * evictionPolicy: { type: 'priority', threshold: 0.5 }
+   * evictionPolicy: new PriorityEvictionPolicy({ threshold: 0.5 })
+   * ```
+   */
+  evictionPolicy?: 'lru' | 'lfu' | 'decay' | (string & {}) | { type: string; [param: string]: number | string | boolean };
   /** Half-life for decay scoring in milliseconds (default: 604800000 = 7 days). */
   decayHalfLifeMs?: number;
   /** Weight given to entry size in decay scoring (default: 0). */
@@ -206,7 +216,7 @@ export interface NativeCreateConfig {
   retryBackoff: number;
   retryBackoffDelayMs: number;
   retryOnReconnect: boolean;
-  evictionPolicy: number;
+  evictionPolicy: string | { type: string; [param: string]: number | string | boolean };
   decayHalfLifeMs: number;
   sizeWeight: number;
   ageWeight: number;

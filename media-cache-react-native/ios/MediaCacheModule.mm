@@ -249,20 +249,58 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(create:(NSDictionary *)config) {
 
     // Eviction policy
     {
-        int policyInt = config[@"evictionPolicy"] ? [config[@"evictionPolicy"] intValue] : 2;
-        mediacache::EvictionPolicyType ptype;
-        switch (policyInt) {
-            case 0:  ptype = mediacache::EvictionPolicyType::LRU; break;
-            case 1:  ptype = mediacache::EvictionPolicyType::LFU; break;
-            case 2:  ptype = mediacache::EvictionPolicyType::Decay; break;
-            default: ptype = mediacache::EvictionPolicyType::Decay; break;
-        }
         mediacache::DecayConfig dc;
         int64_t halfLife = config[@"decayHalfLifeMs"] ? [config[@"decayHalfLifeMs"] longLongValue] : 0;
         if (halfLife > 0) dc.decayHalfLifeMs = halfLife;
         dc.sizeWeight = config[@"sizeWeight"] ? [config[@"sizeWeight"] doubleValue] : 0.0;
         dc.ageWeight = config[@"ageWeight"] ? [config[@"ageWeight"] doubleValue] : 0.0;
-        cfg.evictionPolicy = mediacache::createEvictionPolicy(ptype, dc);
+
+        std::string policyName;
+        mediacache::EvictionPolicyConfig policyConfig;
+
+        id epRaw = config[@"evictionPolicy"];
+        if ([epRaw isKindOfClass:[NSDictionary class]]) {
+            NSDictionary *epDict = (NSDictionary *)epRaw;
+            policyName = epDict[@"type"] ? [epDict[@"type"] UTF8String] : "decay";
+            for (NSString *key in epDict) {
+                if ([key isEqualToString:@"type"]) continue;
+                id val = epDict[key];
+                if ([val isKindOfClass:[NSString class]]) {
+                    policyConfig[[key UTF8String]] = std::string([(NSString *)val UTF8String]);
+                } else if (val == (id)kCFBooleanTrue) {
+                    policyConfig[[key UTF8String]] = true;
+                } else if (val == (id)kCFBooleanFalse) {
+                    policyConfig[[key UTF8String]] = false;
+                } else if ([val isKindOfClass:[NSNumber class]]) {
+                    NSNumber *num = (NSNumber *)val;
+                    const char *t = num.objCType;
+                    if (t[0] == 'f' || t[0] == 'd') {
+                        policyConfig[[key UTF8String]] = [num doubleValue];
+                    } else {
+                        policyConfig[[key UTF8String]] = static_cast<int64_t>([num longLongValue]);
+                    }
+                }
+            }
+            if (policyName == "decay") {
+                if (policyConfig.count("decayHalfLifeMs")) dc.decayHalfLifeMs = mediacache::configInt(policyConfig, "decayHalfLifeMs", dc.decayHalfLifeMs);
+                if (policyConfig.count("sizeWeight")) dc.sizeWeight = mediacache::configDouble(policyConfig, "sizeWeight", dc.sizeWeight);
+                if (policyConfig.count("ageWeight")) dc.ageWeight = mediacache::configDouble(policyConfig, "ageWeight", dc.ageWeight);
+            }
+        } else {
+            NSString *policyStr = [epRaw isKindOfClass:[NSString class]] ? (NSString *)epRaw : nil;
+            policyName = policyStr ? [policyStr UTF8String] : "decay";
+        }
+
+        if (policyName == "lru") {
+            cfg.evictionPolicy = mediacache::createEvictionPolicy(mediacache::EvictionPolicyType::LRU, dc);
+        } else if (policyName == "lfu") {
+            cfg.evictionPolicy = mediacache::createEvictionPolicy(mediacache::EvictionPolicyType::LFU, dc);
+        } else if (policyName == "decay") {
+            cfg.evictionPolicy = mediacache::createEvictionPolicy(mediacache::EvictionPolicyType::Decay, dc);
+        } else {
+            auto custom = mediacache::createEvictionPolicyFromFactory(policyName, policyConfig);
+            cfg.evictionPolicy = custom ? custom : mediacache::createEvictionPolicy(mediacache::EvictionPolicyType::Decay, dc);
+        }
     }
 
     // Proactive sweep

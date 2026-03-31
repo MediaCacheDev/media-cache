@@ -8,8 +8,9 @@ import {
   IonButton,
   IonChip,
 } from '@ionic/react';
+import { Capacitor } from '@capacitor/core';
 import { MediaCache } from 'capacitor-media-cache';
-import type { CacheStats, ByteRange, VideoPrefetchStrategy } from 'capacitor-media-cache';
+import type { CacheStats, ByteRange, VideoPrefetchStrategy, VideoPlaybackEvent } from 'capacitor-media-cache';
 import { useCacheId } from '../App';
 import { DemoConfig } from '../config';
 
@@ -25,8 +26,6 @@ function formatTime(s: number): string {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
-const PROGRESSIVE_WINDOW = 5 * 1024 * 1024; // 5 MB ahead
-
 const VideoPage: React.FC = () => {
   const cacheId = useCacheId();
   const [strategy, setStrategy] = useState<VideoPrefetchStrategy>('progressive');
@@ -36,18 +35,54 @@ const VideoPage: React.FC = () => {
   const [totalSize, setTotalSize] = useState(-1);
   const [bufferedRanges, setBufferedRanges] = useState<ByteRange[]>([]);
   const [stats, setStats] = useState<CacheStats | null>(null);
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const requestedUpToRef = useRef(0);
+  const [playerId, setPlayerId] = useState<string | null>(null);
+  const [cacheKey, setCacheKey] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const videoContainerRef = useRef<HTMLDivElement>(null);
   const videoKey = 'demo-video';
+  const isNative = Capacitor.isNativePlatform();
 
+  // HTML video ref for web fallback
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  // Listen for native playback events
   useEffect(() => {
+    if (!isNative) return;
+    let removed = false;
+    let removeFn: (() => Promise<void>) | null = null;
+
+    MediaCache.addListener('videoPlaybackEvent', (event: VideoPlaybackEvent) => {
+      if (event.error) {
+        setError(event.error);
+        setPlaying(false);
+        return;
+      }
+      if (event.currentTime !== undefined) setCurrentTime(event.currentTime);
+      if (event.duration !== undefined && event.duration > 0) setDuration(event.duration);
+      if (event.isPlaying !== undefined) setPlaying(event.isPlaying);
+    }).then((handle) => {
+      if (removed) {
+        handle.remove();
+      } else {
+        removeFn = handle.remove;
+      }
+    });
+
+    return () => {
+      removed = true;
+      removeFn?.();
+    };
+  }, [isNative]);
+
+  // Poll cache stats
+  useEffect(() => {
+    const key = cacheKey || videoKey;
     const refresh = async () => {
       try {
         const [s, sz, br] = await Promise.all([
           MediaCache.getStats({ cacheId }),
-          MediaCache.getTotalSize({ cacheId, key: videoKey }),
-          MediaCache.getBufferedRanges({ cacheId, key: videoKey }),
+          MediaCache.getTotalSize({ cacheId, key }),
+          MediaCache.getBufferedRanges({ cacheId, key }),
         ]);
         setStats(s);
         setTotalSize(sz.size);
@@ -56,73 +91,97 @@ const VideoPage: React.FC = () => {
     };
     const interval = setInterval(refresh, 500);
     return () => clearInterval(interval);
-  }, [cacheId]);
-
-  // Extend progressive download window as playback advances
-  useEffect(() => {
-    if (strategy !== 'progressive' || !sessionId || totalSize <= 0 || duration <= 0) return;
-
-    const bytesPerSecond = totalSize / duration;
-    const currentByte = Math.floor(currentTime * bytesPerSecond);
-    const threshold = requestedUpToRef.current - PROGRESSIVE_WINDOW / 3;
-
-    if (currentByte >= threshold && requestedUpToRef.current < totalSize) {
-      const newEnd = Math.min(requestedUpToRef.current + PROGRESSIVE_WINDOW, totalSize);
-      requestedUpToRef.current = newEnd;
-      MediaCache.requestRange({
-        cacheId,
-        sessionId,
-        start: requestedUpToRef.current - PROGRESSIVE_WINDOW,
-        end: newEnd,
-      }).catch(() => {});
-    }
-  }, [currentTime, strategy, sessionId, totalSize, duration, cacheId]);
+  }, [cacheId, cacheKey]);
 
   const handlePlay = useCallback(async () => {
-    if (sessionId && videoRef.current) {
+    if (playerId) {
+      await MediaCache.resumeVideo({ playerId });
+      setPlaying(true);
+      return;
+    }
+
+    // Web fallback
+    if (!isNative && videoRef.current) {
+      videoRef.current.src = DemoConfig.VIDEO_URL;
       videoRef.current.play().catch(() => {});
       setPlaying(true);
       return;
     }
 
     try {
-      const session = await MediaCache.createStreamingSession({
+      setError(null);
+      const result = await MediaCache.playVideo({
         cacheId,
-        key: videoKey,
         url: DemoConfig.VIDEO_URL,
         prefetchStrategy: strategy,
+        x: 0,
+        y: 0,
+        width: Math.round(window.innerWidth),
+        height: Math.round(window.innerWidth * 9 / 16),
       });
-
-      const sid = session.sessionId;
-      setSessionId(sid);
-
-      if (strategy === 'full') {
-        await MediaCache.requestRange({ cacheId, sessionId: sid, start: 0, end: -1 });
-        requestedUpToRef.current = Number.MAX_SAFE_INTEGER;
-      } else {
-        await MediaCache.requestRange({ cacheId, sessionId: sid, start: 0, end: PROGRESSIVE_WINDOW });
-        requestedUpToRef.current = PROGRESSIVE_WINDOW;
-      }
-
-      if (videoRef.current) {
-        videoRef.current.src = DemoConfig.VIDEO_URL;
-        videoRef.current.play().catch(() => {});
-      }
+      setPlayerId(result.playerId);
+      setCacheKey(result.cacheKey);
       setPlaying(true);
-    } catch (e) {
-      console.error('Failed to start video:', e);
-    }
-  }, [cacheId, sessionId, strategy]);
 
-  const handlePause = useCallback(() => {
-    if (videoRef.current) videoRef.current.pause();
-    setPlaying(false);
+      // Position the native player over our placeholder
+      requestAnimationFrame(() => positionNativePlayer(result.playerId));
+    } catch (e: any) {
+      console.error('Failed to start video:', e);
+      setError(e?.message || 'Failed to start');
+    }
+  }, [cacheId, playerId, strategy, isNative]);
+
+  const positionNativePlayer = useCallback((pid: string) => {
+    const el = videoContainerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    MediaCache.resizeVideo({
+      playerId: pid,
+      x: Math.round(rect.left),
+      y: Math.round(rect.top),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+    }).catch(() => {});
   }, []);
 
+  // Reposition native player on scroll/resize
+  useEffect(() => {
+    if (!playerId || !isNative) return;
+    const reposition = () => positionNativePlayer(playerId);
+    const content = document.querySelector('ion-content');
+    const scrollEl = content?.shadowRoot?.querySelector('.inner-scroll');
+    scrollEl?.addEventListener('scroll', reposition, { passive: true });
+    window.addEventListener('resize', reposition);
+    return () => {
+      scrollEl?.removeEventListener('scroll', reposition);
+      window.removeEventListener('resize', reposition);
+    };
+  }, [playerId, isNative, positionNativePlayer]);
+
+  const handlePause = useCallback(async () => {
+    if (playerId) {
+      await MediaCache.pauseVideo({ playerId });
+    } else if (videoRef.current) {
+      videoRef.current.pause();
+    }
+    setPlaying(false);
+  }, [playerId]);
+
+  const handleSeek = useCallback(async (fraction: number) => {
+    if (duration <= 0) return;
+    const posMs = Math.round(duration * fraction * 1000);
+    if (playerId) {
+      await MediaCache.seekVideo({ playerId, positionMs: posMs });
+    } else if (videoRef.current) {
+      videoRef.current.currentTime = duration * fraction;
+    }
+  }, [playerId, duration]);
+
   const handleClear = useCallback(async () => {
-    if (sessionId) {
-      await MediaCache.destroyStreamingSession({ cacheId, sessionId }).catch(() => {});
-      setSessionId(null);
+    if (playerId) {
+      await MediaCache.destroyVideo({ playerId }).catch(() => {});
+      setPlayerId(null);
+      setCacheKey(null);
     }
     if (videoRef.current) {
       videoRef.current.pause();
@@ -134,9 +193,9 @@ const VideoPage: React.FC = () => {
     setDuration(0);
     setTotalSize(-1);
     setBufferedRanges([]);
-    requestedUpToRef.current = 0;
+    setError(null);
     await MediaCache.clear({ cacheId });
-  }, [cacheId, sessionId]);
+  }, [cacheId, playerId]);
 
   const handleChangeStrategy = useCallback(
     async (s: VideoPrefetchStrategy) => {
@@ -159,7 +218,7 @@ const VideoPage: React.FC = () => {
       </IonHeader>
       <IonContent className="ion-padding">
         <p className="text-muted text-sm" style={{ marginBottom: 12 }}>
-          Cache-backed video with single HTTP stream
+          Cache-backed video via native AVPlayer
         </p>
 
         {/* Strategy selector */}
@@ -180,10 +239,12 @@ const VideoPage: React.FC = () => {
             : 'Downloads ~5 MB ahead of playback position.'}
         </p>
 
-        {/* Video element */}
+        {/* Video placeholder — native player overlays this on iOS/Android */}
         <div
+          ref={videoContainerRef}
           style={{
             width: '100%',
+            aspectRatio: '16/9',
             borderRadius: 12,
             overflow: 'hidden',
             marginBottom: 12,
@@ -191,17 +252,19 @@ const VideoPage: React.FC = () => {
             position: 'relative',
           }}
         >
-          <video
-            ref={videoRef}
-            controls
-            playsInline
-            style={{ width: '100%', height: 220, display: 'block', background: '#000' }}
-            onLoadedMetadata={(e) => setDuration((e.target as HTMLVideoElement).duration)}
-            onTimeUpdate={(e) => setCurrentTime((e.target as HTMLVideoElement).currentTime)}
-            onPlay={() => setPlaying(true)}
-            onPause={() => setPlaying(false)}
-          />
-          {!playing && !sessionId && (
+          {!isNative && (
+            <video
+              ref={videoRef}
+              controls
+              playsInline
+              style={{ width: '100%', height: '100%', display: 'block', background: '#000' }}
+              onLoadedMetadata={(e) => setDuration((e.target as HTMLVideoElement).duration)}
+              onTimeUpdate={(e) => setCurrentTime((e.target as HTMLVideoElement).currentTime)}
+              onPlay={() => setPlaying(true)}
+              onPause={() => setPlaying(false)}
+            />
+          )}
+          {!playing && !playerId && isNative && (
             <div
               style={{
                 position: 'absolute',
@@ -215,7 +278,12 @@ const VideoPage: React.FC = () => {
               onClick={handlePlay}
             >
               <span style={{ fontSize: 48, color: 'rgba(255,255,255,0.5)', marginBottom: 8 }}>{'\u25B6'}</span>
-              <span style={{ fontSize: 13, color: 'rgba(255,255,255,0.5)' }}>Tap Play to start streaming</span>
+              <span style={{ fontSize: 13, color: 'rgba(255,255,255,0.5)' }}>Tap to start cached playback</span>
+            </div>
+          )}
+          {error && (
+            <div style={{ position: 'absolute', bottom: 8, left: 8, right: 8, color: '#f44', fontSize: 12 }}>
+              {error}
             </div>
           )}
         </div>
@@ -271,7 +339,7 @@ const VideoPage: React.FC = () => {
           <InfoRow label="State" value={playing ? 'Playing' : duration > 0 ? 'Paused' : 'Idle'} />
           <InfoRow
             label="Strategy"
-            value={strategy === 'progressive' ? 'Progressive (~5 MB window)' : 'Full (entire file)'}
+            value={strategy === 'progressive' ? 'Progressive (on-demand)' : 'Full (entire file)'}
           />
         </div>
 
@@ -330,7 +398,7 @@ const VideoPage: React.FC = () => {
             expand="block"
             color="primary"
             disabled={duration <= 0}
-            onClick={() => { if (videoRef.current) videoRef.current.currentTime = duration * 0.5; }}
+            onClick={() => handleSeek(0.5)}
           >
             Seek 50%
           </IonButton>
@@ -338,7 +406,7 @@ const VideoPage: React.FC = () => {
             expand="block"
             color="primary"
             disabled={duration <= 0}
-            onClick={() => { if (videoRef.current) videoRef.current.currentTime = duration * 0.75; }}
+            onClick={() => handleSeek(0.75)}
           >
             Seek 75%
           </IonButton>

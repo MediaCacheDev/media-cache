@@ -53,10 +53,18 @@ function resolveWebConfig(cfg: CacheConfig): ResolvedWebConfig {
  * 1. `config.web.storage` — explicit per-instance adapter.
  * 2. Falls back to IndexedDB if not provided.
  */
+interface PlayerState {
+  video: HTMLVideoElement;
+  videoSession: any;
+  cacheKey: string;
+  timeUpdateHandler: () => void;
+}
+
 export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   private caches = new Map<string, any>();
+  private cacheStorages = new Map<string, WebStorageAdapter>();
   private sessions = new Map<string, any>();
-  private players = new Map<string, HTMLVideoElement>();
+  private players = new Map<string, PlayerState>();
   private eventCancellers = new Map<string, () => void>();
   private listenerCaches = new Map<string, string>();
   private nextId = 1;
@@ -156,6 +164,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
 
     const cacheId = this.genId('cache');
     this.caches.set(cacheId, cache);
+    this.cacheStorages.set(cacheId, storage);
     return { cacheId };
   }
 
@@ -164,6 +173,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     this.cleanupListenersForCache(options.cacheId);
     if (cache.destroy) cache.destroy();
     this.caches.delete(options.cacheId);
+    this.cacheStorages.delete(options.cacheId);
   }
 
   async get(options: {
@@ -467,18 +477,21 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     return { ranges: [] };
   }
 
-  // Web video playback uses a standard <video> element
   async playVideo(options: {
     cacheId: string;
     url: string;
     prefetchStrategy?: VideoPrefetchStrategy;
+    mimeType?: string;
     x?: number;
     y?: number;
     width?: number;
     height?: number;
-  }): Promise<{ playerId: string }> {
+  }): Promise<{ playerId: string; cacheKey: string }> {
+    const storage = this.cacheStorages.get(options.cacheId);
+    const cacheKey = options.url;
+    const playerId = this.genId('player');
+
     const video = document.createElement('video');
-    video.src = options.url;
     video.style.position = 'fixed';
     video.style.left = `${options.x ?? 0}px`;
     video.style.top = `${options.y ?? 0}px`;
@@ -489,33 +502,112 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     video.setAttribute('playsinline', '');
     video.controls = true;
     document.body.appendChild(video);
+
+    let videoSession: any = null;
+
+    if (storage && typeof MediaSource !== 'undefined') {
+      try {
+        const { createVideoSession } = await import('media-cache/video');
+        const mimeType = options.mimeType ?? 'video/mp4; codecs="avc1.42E01E,mp4a.40.2"';
+
+        videoSession = createVideoSession(options.url, {
+          storage,
+          mimeType,
+          cacheKey,
+          strategy: options.prefetchStrategy === 'full' ? undefined : undefined,
+        });
+
+        videoSession.on('error', (evt: any) => {
+          this.notifyListeners('videoPlaybackEvent', {
+            playerId,
+            error: evt.error?.message ?? 'Unknown MSE error',
+            cacheKey,
+          });
+        });
+
+        videoSession.on('cacheProgress', (evt: any) => {
+          this.notifyListeners('videoCacheProgress', {
+            playerId,
+            cachedBytes: evt.cachedBytes,
+            totalSize: evt.totalSize,
+            percent: evt.percent,
+            ranges: evt.ranges,
+            cacheKey,
+          });
+        });
+
+        await videoSession.attachTo(video);
+        videoSession.startCaching();
+      } catch {
+        // MSE unavailable or codec unsupported — fall back to direct URL
+        video.src = options.url;
+      }
+    } else {
+      video.src = options.url;
+    }
+
+    const timeUpdateHandler = () => {
+      const dur = video.duration;
+      this.notifyListeners('videoPlaybackEvent', {
+        playerId,
+        currentTime: video.currentTime || 0,
+        duration: (dur && !isNaN(dur)) ? dur : 0,
+        isPlaying: !video.paused && !video.ended,
+        cacheKey,
+      });
+    };
+    video.addEventListener('timeupdate', timeUpdateHandler);
+    video.addEventListener('playing', timeUpdateHandler);
+    video.addEventListener('pause', timeUpdateHandler);
+    video.addEventListener('loadedmetadata', timeUpdateHandler);
+
     video.play().catch(() => {});
 
-    const playerId = this.genId('player');
-    this.players.set(playerId, video);
-    return { playerId };
+    this.players.set(playerId, { video, videoSession, cacheKey, timeUpdateHandler });
+    return { playerId, cacheKey };
   }
 
   async pauseVideo(options: { playerId: string }): Promise<void> {
-    this.players.get(options.playerId)?.pause();
+    const state = this.players.get(options.playerId);
+    if (!state) return;
+    state.video.pause();
+    state.videoSession?.onPause?.();
   }
 
   async resumeVideo(options: { playerId: string }): Promise<void> {
-    this.players.get(options.playerId)?.play();
+    const state = this.players.get(options.playerId);
+    if (!state) return;
+    state.video.play();
+    state.videoSession?.onPlay?.();
   }
 
   async seekVideo(options: { playerId: string; positionMs: number }): Promise<void> {
-    const video = this.players.get(options.playerId);
-    if (video) video.currentTime = options.positionMs / 1000;
+    const state = this.players.get(options.playerId);
+    if (!state) return;
+    state.video.currentTime = options.positionMs / 1000;
+    state.videoSession?.onSeek?.(options.positionMs);
+  }
+
+  async resizeVideo(options: { playerId: string; x: number; y: number; width: number; height: number }): Promise<void> {
+    const state = this.players.get(options.playerId);
+    if (!state) return;
+    state.video.style.left = `${options.x}px`;
+    state.video.style.top = `${options.y}px`;
+    state.video.style.width = `${options.width}px`;
+    state.video.style.height = `${options.height}px`;
   }
 
   async destroyVideo(options: { playerId: string }): Promise<void> {
-    const video = this.players.get(options.playerId);
-    if (video) {
-      video.pause();
-      video.remove();
-      this.players.delete(options.playerId);
-    }
+    const state = this.players.get(options.playerId);
+    if (!state) return;
+    state.video.removeEventListener('timeupdate', state.timeUpdateHandler);
+    state.video.removeEventListener('playing', state.timeUpdateHandler);
+    state.video.removeEventListener('pause', state.timeUpdateHandler);
+    state.video.removeEventListener('loadedmetadata', state.timeUpdateHandler);
+    state.videoSession?.destroy?.();
+    state.video.pause();
+    state.video.remove();
+    this.players.delete(options.playerId);
   }
 
   private getCache(cacheId: string): any {

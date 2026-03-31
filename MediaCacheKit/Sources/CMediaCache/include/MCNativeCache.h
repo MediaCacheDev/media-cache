@@ -119,6 +119,7 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
                decayHalfLifeMs:(int64_t)decayHalfLifeMs
                       sizeWeight:(double)sizeWeight
                        ageWeight:(double)ageWeight
+        customEvictionPolicy:(nullable void *)customEvictionPolicy
            proactiveSweepEnabled:(BOOL)proactiveSweepEnabled
           proactiveSweepTargetPct:(double)proactiveSweepTargetPct
      proactiveSweepIntervalHours:(double)proactiveSweepIntervalHours

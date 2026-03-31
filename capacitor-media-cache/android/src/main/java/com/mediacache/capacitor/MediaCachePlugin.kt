@@ -1,8 +1,11 @@
 package com.mediacache.capacitor
 
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -26,6 +29,7 @@ import com.mediacache.LFUEvictionPolicy
 import com.mediacache.LRUEvictionPolicy
 import com.mediacache.MediaCache
 import com.mediacache.NativeBridge
+import com.mediacache.NativeCustomEvictionPolicy
 import com.mediacache.ProactiveSweepConfig
 import com.mediacache.VideoChunkingConfig
 import com.mediacache.VideoPrefetchStrategy
@@ -51,7 +55,11 @@ class MediaCachePlugin : Plugin() {
         val exoPlayer: ExoPlayer,
         val playerView: PlayerView,
         val container: FrameLayout,
+        val cacheKey: String,
+        val pollRunnable: Runnable? = null,
     )
+
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private fun genId(prefix: String): String = "$prefix-${nextId++}"
 
@@ -99,21 +107,65 @@ class MediaCachePlugin : Plugin() {
                 context.cacheDir.resolve(name).absolutePath
             }
 
-        val evictionPolicyStr = config.optString("evictionPolicy", "decay")
         val decayHalfLifeMs = config.optLong("decayHalfLifeMs", 604_800_000)
         val sizeWeight = config.optDouble("sizeWeight", 0.0)
         val ageWeight = config.optDouble("ageWeight", 0.0)
 
-        val evictionPolicy = when (evictionPolicyStr) {
-            "lru" -> LRUEvictionPolicy()
-            "lfu" -> LFUEvictionPolicy()
-            else -> DecayEvictionPolicy(
-                DecayEvictionConfig(
-                    decayHalfLifeMs = decayHalfLifeMs,
-                    sizeWeight = sizeWeight,
-                    ageWeight = ageWeight,
+        val evictionPolicy: com.mediacache.EvictionPolicy
+        val evictionPolicyRaw = config.opt("evictionPolicy")
+        if (evictionPolicyRaw is org.json.JSONObject) {
+            val policyType = evictionPolicyRaw.optString("type", "decay")
+            val policyConfig = mutableMapOf<String, Any>()
+            val keys = evictionPolicyRaw.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                if (k != "type") {
+                    val v = evictionPolicyRaw.opt(k)
+                    if (v is Boolean) policyConfig[k] = v
+                    else if (v is String) policyConfig[k] = v
+                    else if (v is Number) policyConfig[k] = v
+                }
+            }
+            evictionPolicy = when (policyType) {
+                "lru" -> LRUEvictionPolicy()
+                "lfu" -> LFUEvictionPolicy()
+                "decay" -> DecayEvictionPolicy(
+                    DecayEvictionConfig(
+                        decayHalfLifeMs = (policyConfig["decayHalfLifeMs"] as? Number)?.toLong() ?: decayHalfLifeMs,
+                        sizeWeight = (policyConfig["sizeWeight"] as? Number)?.toDouble() ?: sizeWeight,
+                        ageWeight = (policyConfig["ageWeight"] as? Number)?.toDouble() ?: ageWeight,
+                    )
                 )
-            )
+                else -> {
+                    if (NativeBridge.hasEvictionPolicyFactory(policyType))
+                        NativeCustomEvictionPolicy(policyType, policyConfig)
+                    else DecayEvictionPolicy()
+                }
+            }
+        } else {
+            val evictionPolicyStr = evictionPolicyRaw?.toString() ?: "decay"
+            evictionPolicy = when (evictionPolicyStr) {
+                "lru" -> LRUEvictionPolicy()
+                "lfu" -> LFUEvictionPolicy()
+                "decay" -> DecayEvictionPolicy(
+                    DecayEvictionConfig(
+                        decayHalfLifeMs = decayHalfLifeMs,
+                        sizeWeight = sizeWeight,
+                        ageWeight = ageWeight,
+                    )
+                )
+                else -> {
+                    if (NativeBridge.hasEvictionPolicyFactory(evictionPolicyStr))
+                        NativeCustomEvictionPolicy(evictionPolicyStr)
+                    else DecayEvictionPolicy(
+                        DecayEvictionConfig(
+                            decayHalfLifeMs = decayHalfLifeMs,
+                            sizeWeight = sizeWeight,
+                            ageWeight = ageWeight,
+                        )
+                    )
+                }
+            }
         }
 
         val proactiveSweepObj = config.optJSONObject("proactiveSweep")
@@ -555,6 +607,7 @@ class MediaCachePlugin : Plugin() {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
         val url = call.getString("url") ?: return call.reject("url required")
+        val cacheKey = url
         val strategy = mapPrefetchStrategy(
             call.getString("prefetchStrategy", "progressive") ?: "progressive"
         )
@@ -594,8 +647,29 @@ class MediaCachePlugin : Plugin() {
             (activity.window.decorView as ViewGroup).addView(container)
 
             val playerId = genId("player")
-            players[playerId] = PlayerHolder(exoPlayer, playerView, container)
-            call.resolve(JSObject().put("playerId", playerId))
+
+            val pollRunnable = object : Runnable {
+                override fun run() {
+                    if (!players.containsKey(playerId)) return
+                    val dur = exoPlayer.duration.let { if (it >= 0) it / 1000.0 else 0.0 }
+                    val ct = exoPlayer.currentPosition / 1000.0
+                    val data = JSObject()
+                    data.put("playerId", playerId)
+                    data.put("currentTime", ct)
+                    data.put("duration", dur)
+                    data.put("isPlaying", exoPlayer.isPlaying)
+                    data.put("cacheKey", cacheKey)
+                    notifyListeners("videoPlaybackEvent", data)
+                    mainHandler.postDelayed(this, 250)
+                }
+            }
+            mainHandler.postDelayed(pollRunnable, 250)
+
+            players[playerId] = PlayerHolder(exoPlayer, playerView, container, cacheKey, pollRunnable)
+            val ret = JSObject()
+            ret.put("playerId", playerId)
+            ret.put("cacheKey", cacheKey)
+            call.resolve(ret)
         }
     }
 
@@ -625,9 +699,30 @@ class MediaCachePlugin : Plugin() {
     }
 
     @PluginMethod
+    fun resizeVideo(call: PluginCall) {
+        val playerId = call.getString("playerId") ?: return call.reject("playerId required")
+        val holder = players[playerId] ?: return call.reject("Player not found")
+        val x = call.getInt("x", 0) ?: 0
+        val y = call.getInt("y", 0) ?: 0
+        val width = call.getInt("width", 320) ?: 320
+        val height = call.getInt("height", 180) ?: 180
+        activity.runOnUiThread {
+            val density = context.resources.displayMetrics.density
+            holder.container.x = x * density
+            holder.container.y = y * density
+            val lp = holder.playerView.layoutParams
+            lp.width = (width * density).toInt()
+            lp.height = (height * density).toInt()
+            holder.playerView.layoutParams = lp
+        }
+        call.resolve()
+    }
+
+    @PluginMethod
     fun destroyVideo(call: PluginCall) {
         val playerId = call.getString("playerId") ?: return call.reject("playerId required")
         val holder = players.remove(playerId) ?: return call.reject("Player not found")
+        holder.pollRunnable?.let { mainHandler.removeCallbacks(it) }
         activity.runOnUiThread {
             holder.exoPlayer.stop()
             holder.exoPlayer.release()
@@ -641,6 +736,7 @@ class MediaCachePlugin : Plugin() {
     override fun handleOnDestroy() {
         scope.cancel()
         for ((_, holder) in players) {
+            holder.pollRunnable?.let { mainHandler.removeCallbacks(it) }
             holder.exoPlayer.release()
             (holder.container.parent as? ViewGroup)?.removeView(holder.container)
         }

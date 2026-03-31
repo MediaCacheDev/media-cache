@@ -143,4 +143,31 @@ std::shared_ptr<IEvictionPolicy> createEvictionPolicy(
     }
 }
 
+// ─── Custom policy factory registry ─────────────────────────
+
+static std::unordered_map<std::string, EvictionPolicyFactory>& factoryRegistry() {
+    static std::unordered_map<std::string, EvictionPolicyFactory> registry;
+    return registry;
+}
+
+void registerEvictionPolicyFactory(const std::string& typeName,
+                                   EvictionPolicyFactory factory) {
+    if (!typeName.empty() && factory) {
+        factoryRegistry()[typeName] = factory;
+    }
+}
+
+std::shared_ptr<IEvictionPolicy> createEvictionPolicyFromFactory(
+    const std::string& typeName,
+    const EvictionPolicyConfig& config) {
+    auto& reg = factoryRegistry();
+    auto it = reg.find(typeName);
+    if (it == reg.end()) return nullptr;
+    return it->second(config);
+}
+
+bool hasEvictionPolicyFactory(const std::string& typeName) {
+    return factoryRegistry().count(typeName) != 0;
+}
+
 }  // namespace mediacache

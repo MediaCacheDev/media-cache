@@ -63,16 +63,8 @@ String _mapStrategy(CacheStrategy s) {
   }
 }
 
-String _mapEvictionPolicy(EvictionPolicyType p) {
-  switch (p) {
-    case EvictionPolicyType.lru:
-      return 'lru';
-    case EvictionPolicyType.lfu:
-      return 'lfu';
-    case EvictionPolicyType.decay:
-      return 'decay';
-  }
-}
+String _mapEvictionPolicy(Object p) =>
+    p is EvictionPolicyWithConfig ? p.type : p.toString();
 
 String _mapRetryBackoff(RetryBackoff b) {
   switch (b) {
@@ -129,7 +121,7 @@ class MediaCache {
             )
           : null,
       evictionPolicy: _mapEvictionPolicy(config.evictionPolicy),
-      decayPolicy: config.evictionPolicy == EvictionPolicyType.decay
+      decayPolicy: _mapEvictionPolicy(config.evictionPolicy) == 'decay'
           ? JsDecayPolicy(
               decayHalfLifeMs: config.decayHalfLifeMs,
               sizeWeight: config.sizeWeight,

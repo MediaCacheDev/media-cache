@@ -37,12 +37,37 @@ enum RetryBackoff {
 }
 
 enum EvictionPolicyType {
-  lru(0),
-  lfu(1),
-  decay(2);
+  lru('lru'),
+  lfu('lfu'),
+  decay('decay');
 
-  final int value;
+  final String value;
   const EvictionPolicyType(this.value);
+}
+
+/// Eviction policy with config parameters (for custom C++ policies).
+///
+/// [type] is **required** — it must match the factory name registered
+/// in C++ via `registerEvictionPolicyFactory()`. Config values may be
+/// `int`, `double`, `String`, or `bool`.
+///
+/// ```dart
+/// CacheConfig(
+///   evictionPolicy: EvictionPolicyWithConfig('priority', {
+///     'threshold': 0.5,
+///     'maxAge': 86400000,
+///     'mode': 'strict',
+///     'verbose': true,
+///   }),
+/// )
+/// ```
+class EvictionPolicyWithConfig {
+  /// Required. The C++ factory name registered via `registerEvictionPolicyFactory()`.
+  final String type;
+  /// Config values: int, double, String, or bool.
+  final Map<String, Object> config;
+
+  const EvictionPolicyWithConfig(this.type, [this.config = const {}]);
 }
 
 enum EventType {
@@ -118,7 +143,17 @@ class CacheConfig {
   final RetryBackoff retryBackoff;
   final int retryBackoffDelayMs;
   final bool retryOnReconnect;
-  final EvictionPolicyType evictionPolicy;
+  /// Built-in: `EvictionPolicyType.lru`, `.lfu`, `.decay`.
+  /// Custom C++ factory: pass the registered type name as a string,
+  /// or use [EvictionPolicyWithConfig] for parameters:
+  ///
+  /// ```dart
+  /// evictionPolicy: EvictionPolicyWithConfig('priority', {
+  ///   'threshold': 0.5,
+  ///   'mode': 'strict',
+  /// })
+  /// ```
+  final Object evictionPolicy;
   final int decayHalfLifeMs;
   final double sizeWeight;
   final double ageWeight;
@@ -139,7 +174,7 @@ class CacheConfig {
     this.retryBackoff = RetryBackoff.exponential,
     this.retryBackoffDelayMs = 1000,
     this.retryOnReconnect = false,
-    this.evictionPolicy = EvictionPolicyType.decay,
+    this.evictionPolicy = 'decay',
     this.decayHalfLifeMs = 604800000,
     this.sizeWeight = 0.0,
     this.ageWeight = 0.0,

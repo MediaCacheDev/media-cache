@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { Redirect, Route } from 'react-router-dom';
 import {
   IonApp,
@@ -18,8 +18,11 @@ import {
   listOutline,
   playOutline,
 } from 'ionicons/icons';
+import { Capacitor } from '@capacitor/core';
 import { MediaCache } from 'capacitor-media-cache';
 import type { CacheConfig } from 'capacitor-media-cache';
+import { IndexedDBStorageAdapter } from 'media-cache/web';
+import { DecayEvictionPolicy } from 'media-cache';
 
 import BasicCachePage from './pages/BasicCachePage';
 import StrategiesPage from './pages/StrategiesPage';
@@ -39,15 +42,48 @@ export function useCacheId(): string {
   return ctx.cacheId;
 }
 
-const cacheConfig: CacheConfig = {
-  name: 'mediacache_ionic',
-  maxSizeBytes: 100 * 1024 * 1024,
-  maxConcurrentDownloads: 6,
-  debug: true,
-};
+/**
+ * Cache configuration — pluggable per platform.
+ *
+ * Shared fields apply to all platforms. Platform sections override:
+ *   - `web`     → JS engine: pluggable storage, eviction policy, fetcher
+ *   - `native`  → C++ core: filesystem-backed, config via serialized params
+ *   - `ios`     → iOS-specific overrides (wins over `native`)
+ *   - `android` → Android-specific overrides (wins over `native`)
+ */
+function buildCacheConfig(): CacheConfig {
+  const decayConfig = {
+    decayHalfLifeMs: 7 * 24 * 60 * 60 * 1000, // 7 days
+    sizeWeight: 0.3,
+    ageWeight: 0.2,
+  };
+
+  const config: CacheConfig = {
+    name: 'mediacache_ionic',
+    maxSizeBytes: 100 * 1024 * 1024,
+    defaultStrategy: 'cache-first',
+    maxConcurrentDownloads: 6,
+    debug: true,
+
+    // Native (iOS/Android): string shorthand + serializable params → C++ core
+    evictionPolicy: 'decay',
+    ...decayConfig,
+  };
+
+  if (!Capacitor.isNativePlatform()) {
+    // Web: class instance — pluggable, same params as native
+    config.web = {
+      storage: new IndexedDBStorageAdapter({ dbName: 'mediacache_ionic' }),
+      evictionPolicy: new DecayEvictionPolicy(decayConfig),
+    };
+  }
+
+  return config;
+}
 
 export default function App() {
   const [cacheId, setCacheId] = useState<string | null>(null);
+  const cacheConfig = useMemo(() => buildCacheConfig(), []);
 
   useEffect(() => {
     let id: string | null = null;
@@ -58,7 +94,7 @@ export default function App() {
     return () => {
       if (id) MediaCache.destroy({ cacheId: id }).catch(() => {});
     };
-  }, []);
+  }, [cacheConfig]);
 
   if (!cacheId) {
     return (

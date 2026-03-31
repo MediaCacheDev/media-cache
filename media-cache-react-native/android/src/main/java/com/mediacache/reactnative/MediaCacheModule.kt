@@ -7,12 +7,15 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.ReadableType
 import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.mediacache.CacheConfig
 import com.mediacache.CacheStrategy
+import com.mediacache.DecayEvictionConfig
 import com.mediacache.DecayEvictionPolicy
+import com.mediacache.EvictionPolicy
 import com.mediacache.EventCallback
 import com.mediacache.GetOptions
 import com.mediacache.IdleCacheDecayConfig
@@ -20,6 +23,7 @@ import com.mediacache.LFUEvictionPolicy
 import com.mediacache.LRUEvictionPolicy
 import com.mediacache.MediaCache
 import com.mediacache.NativeBridge
+import com.mediacache.NativeCustomEvictionPolicy
 import com.mediacache.ProactiveSweepConfig
 import com.mediacache.VideoChunkingConfig
 import java.io.File
@@ -80,20 +84,68 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
             config.getDouble("cleanupIntervalMs").toLong() else 3_600_000L
         val debug = config.hasKey("debug") && config.getBoolean("debug")
 
-        val evictionPolicyInt = if (config.hasKey("evictionPolicy")) config.getInt("evictionPolicy") else 2
         val decayHalfLifeMs = if (config.hasKey("decayHalfLifeMs"))
             config.getDouble("decayHalfLifeMs").toLong() else 604_800_000L
         val sizeWeight = if (config.hasKey("sizeWeight")) config.getDouble("sizeWeight") else 0.0
         val ageWeight = if (config.hasKey("ageWeight")) config.getDouble("ageWeight") else 0.0
 
-        val evictionPolicy = when (evictionPolicyInt) {
-            0 -> LRUEvictionPolicy()
-            1 -> LFUEvictionPolicy()
-            else -> DecayEvictionPolicy(
-                decayHalfLifeMs = decayHalfLifeMs,
-                sizeWeight = sizeWeight,
-                ageWeight = ageWeight,
-            )
+        val evictionPolicy: EvictionPolicy
+        if (config.hasKey("evictionPolicy") && config.getType("evictionPolicy") == ReadableType.Map) {
+            val epMap = config.getMap("evictionPolicy")!!
+            val policyType = if (epMap.hasKey("type")) epMap.getString("type") ?: "decay" else "decay"
+            val policyConfig = mutableMapOf<String, Any>()
+            val iter = epMap.keySetIterator()
+            while (iter.hasNextKey()) {
+                val key = iter.nextKey()
+                if (key != "type") {
+                    when (epMap.getType(key)) {
+                        ReadableType.Boolean -> policyConfig[key] = epMap.getBoolean(key)
+                        ReadableType.Number -> policyConfig[key] = epMap.getDouble(key)
+                        ReadableType.String -> policyConfig[key] = epMap.getString(key)!!
+                        else -> {}
+                    }
+                }
+            }
+            evictionPolicy = when (policyType) {
+                "lru" -> LRUEvictionPolicy()
+                "lfu" -> LFUEvictionPolicy()
+                "decay" -> DecayEvictionPolicy(
+                    DecayEvictionConfig(
+                        decayHalfLifeMs = (policyConfig["decayHalfLifeMs"] as? Number)?.toLong() ?: decayHalfLifeMs,
+                        sizeWeight = (policyConfig["sizeWeight"] as? Number)?.toDouble() ?: sizeWeight,
+                        ageWeight = (policyConfig["ageWeight"] as? Number)?.toDouble() ?: ageWeight,
+                    )
+                )
+                else -> {
+                    if (NativeBridge.hasEvictionPolicyFactory(policyType))
+                        NativeCustomEvictionPolicy(policyType, policyConfig)
+                    else DecayEvictionPolicy()
+                }
+            }
+        } else {
+            val evictionPolicyStr = if (config.hasKey("evictionPolicy")) config.getString("evictionPolicy") ?: "decay" else "decay"
+            evictionPolicy = when (evictionPolicyStr) {
+                "lru" -> LRUEvictionPolicy()
+                "lfu" -> LFUEvictionPolicy()
+                "decay" -> DecayEvictionPolicy(
+                    DecayEvictionConfig(
+                        decayHalfLifeMs = decayHalfLifeMs,
+                        sizeWeight = sizeWeight,
+                        ageWeight = ageWeight,
+                    )
+                )
+                else -> {
+                    if (NativeBridge.hasEvictionPolicyFactory(evictionPolicyStr))
+                        NativeCustomEvictionPolicy(evictionPolicyStr)
+                    else DecayEvictionPolicy(
+                        DecayEvictionConfig(
+                            decayHalfLifeMs = decayHalfLifeMs,
+                            sizeWeight = sizeWeight,
+                            ageWeight = ageWeight,
+                        )
+                    )
+                }
+            }
         }
 
         val pSweepEnabled = config.hasKey("proactiveSweepEnabled") && config.getBoolean("proactiveSweepEnabled")

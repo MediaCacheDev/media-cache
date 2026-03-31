@@ -46,6 +46,8 @@ typedef struct {
     int64_t decay_half_life_ms;   /* 0 = use default (604800000 = 7 days) */
     double size_weight;           /* decay policy size weight (default 0.0) */
     double age_weight;            /* decay policy age weight (default 0.0) */
+    void* custom_eviction_policy; /* Opaque handle from mc_create_custom_eviction_policy(), or NULL
+                                     to use the built-in eviction_policy int above. */
 
     /* Proactive sweep */
     int proactive_sweep_enabled;           /* boolean */
@@ -227,6 +229,30 @@ typedef void (*mc_event_callback_t)(int event_type, const char* key,
 int mc_on_event(mc_cache_t cache, int event_type,
                 mc_event_callback_t callback, void* user_data);
 void mc_remove_event(mc_cache_t cache, int listener_id);
+
+/* Custom eviction policy — wrap an app-provided IEvictionPolicy* into an opaque handle.
+   The raw_policy_ptr must point to a heap-allocated std::shared_ptr<IEvictionPolicy>.
+   Ownership transfers to the handle; pass the handle via mc_config_t.custom_eviction_policy.
+   Call mc_destroy_custom_eviction_policy only if the handle is never used in a cache. */
+void* mc_create_custom_eviction_policy(void* raw_shared_ptr);
+void  mc_destroy_custom_eviction_policy(void* handle);
+
+/* Eviction policy factory registry — lets app code register a factory by type name
+   so background workers can recreate the custom policy after a process restart.
+
+   Preferred: use the C++ API directly from .cpp / .mm files:
+
+       #include <mediacache/eviction_policy.h>
+       mediacache::registerEvictionPolicyFactory("my_policy", createMyPolicy);
+
+   The C wrappers below are thin delegates for pure-C consumers. */
+void* mc_create_eviction_policy_from_factory(const char* type_name);
+/** Create a policy from the factory registry with a typed config dictionary.
+    Pass an NSDictionary* (as opaque pointer) whose values are NSNumber or NSString.
+    NULL config is equivalent to an empty map. */
+void* mc_create_eviction_policy_from_factory_with_dict(
+    const char* type_name, const void* _Nullable config_dict);
+int   mc_has_eviction_policy_factory(const char* type_name);
 
 #ifdef __cplusplus
 }

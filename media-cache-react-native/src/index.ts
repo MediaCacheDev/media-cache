@@ -73,7 +73,7 @@ function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
     retryBackoff: BACKOFF_MAP[config.retryBackoff ?? 'exponential'],
     retryBackoffDelayMs: config.retryBackoffDelayMs ?? 1000,
     retryOnReconnect: config.retryOnReconnect ?? false,
-    evictionPolicy: config.evictionPolicy === 'lru' ? 0 : config.evictionPolicy === 'lfu' ? 1 : 2,
+    evictionPolicy: config.evictionPolicy ?? 'decay',  // string or { type, ...params }
     decayHalfLifeMs: config.decayHalfLifeMs ?? 604_800_000,
     sizeWeight: config.sizeWeight ?? 0,
     ageWeight: config.ageWeight ?? 0,
