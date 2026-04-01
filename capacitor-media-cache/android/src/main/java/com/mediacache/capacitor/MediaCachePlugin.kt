@@ -59,6 +59,7 @@ class MediaCachePlugin : Plugin() {
         val playerView: PlayerView,
         val container: FrameLayout,
         val cacheKey: String,
+        val isBehind: Boolean = false,
         val pollRunnable: Runnable? = null,
         var isFullscreen: Boolean = false,
         var savedX: Float = 0f,
@@ -640,7 +641,7 @@ class MediaCachePlugin : Plugin() {
         call.resolve(JSObject().put("ranges", arr))
     }
 
-    // ── Inline video player (hole-punch pattern) ───────────────────────
+    // ── Inline video player ─────────────────────────────────────────────
     //
     // ExoPlayer view is placed BEHIND the transparent WebView as a sibling.
     // JS sends updatePlayerBounds on scroll/resize to keep them aligned.
@@ -654,6 +655,7 @@ class MediaCachePlugin : Plugin() {
         val strategy = mapPrefetchStrategy(
             call.getString("prefetchStrategy", "progressive") ?: "progressive"
         )
+        val isBehind = call.getString("playerPosition") == "behind"
 
         activity.runOnUiThread {
             val factory = CacheDataSourceFactory(cache.getNativePtr(), strategy)
@@ -678,13 +680,19 @@ class MediaCachePlugin : Plugin() {
                 setBackgroundColor(Color.BLACK)
             }
 
-            // Insert BEHIND the WebView for hole-punch transparency
             val webView = bridge?.webView ?: return@runOnUiThread
             val parentGroup = webView.parent as? ViewGroup ?: return@runOnUiThread
-            val webViewIndex = parentGroup.indexOfChild(webView)
-            parentGroup.addView(container, webViewIndex,
-                ViewGroup.LayoutParams(0, 0))
-            webView.bringToFront()
+
+            if (isBehind) {
+                webView.setBackgroundColor(Color.TRANSPARENT)
+                val webViewIndex = parentGroup.indexOfChild(webView)
+                parentGroup.addView(container, webViewIndex,
+                    ViewGroup.LayoutParams(0, 0))
+                webView.bringToFront()
+            } else {
+                parentGroup.addView(container, ViewGroup.LayoutParams(0, 0))
+                container.bringToFront()
+            }
 
             val playerId = genId("player")
             playerTouchEnabled[playerId] = true
@@ -706,7 +714,7 @@ class MediaCachePlugin : Plugin() {
             }
             mainHandler.postDelayed(pollRunnable, 250)
 
-            players[playerId] = PlayerHolder(exoPlayer, playerView, container, cacheKey, pollRunnable)
+            players[playerId] = PlayerHolder(exoPlayer, playerView, container, cacheKey, isBehind, pollRunnable)
             val ret = JSObject()
             ret.put("playerId", playerId)
             ret.put("cacheKey", cacheKey)
@@ -724,26 +732,54 @@ class MediaCachePlugin : Plugin() {
             return
         }
 
-        // Values arrive in CSS pixels * devicePixelRatio — already physical pixels
-        val x = call.getFloat("x") ?: 0f
-        val y = call.getFloat("y") ?: 0f
-        val width = call.getInt("width") ?: 320
-        val height = call.getInt("height") ?: 180
+        // Values arrive as physical pixels (CSS px * devicePixelRatio).
+        // Android View.x/y and LayoutParams use physical pixels, so use directly.
+        val pxX = call.getFloat("x") ?: 0f
+        val pxY = call.getFloat("y") ?: 0f
+        val pxW = call.getInt("width") ?: 320
+        val pxH = call.getInt("height") ?: 180
 
-        // Convert from physical pixels (dp * devicePixelRatio) back to device pixels
-        val density = context.resources.displayMetrics.density
-        val dpX = x / density
-        val dpY = y / density
-        val dpW = (width / density).toInt()
-        val dpH = (height / density).toInt()
+        val clipTop   = call.getFloat("clipTop")
+        val clipBottom = call.getFloat("clipBottom")
+        val clipLeft  = call.getFloat("clipLeft")
+        val clipRight = call.getFloat("clipRight")
 
         activity.runOnUiThread {
-            holder.container.x = dpX
-            holder.container.y = dpY
+            holder.container.x = pxX
+            holder.container.y = pxY
             val lp = holder.container.layoutParams
-            lp.width = (dpW * density).toInt()
-            lp.height = (dpH * density).toInt()
+            lp.width = pxW
+            lp.height = pxH
             holder.container.layoutParams = lp
+
+            if (holder.isBehind) {
+                var maskLeft = 0
+                var maskTop = 0
+                var maskRight = pxW
+                var maskBottom = pxH
+
+                clipTop?.let { ct ->
+                    if (pxY < ct) maskTop = (ct - pxY).toInt()
+                }
+                clipBottom?.let { cb ->
+                    if (pxY + pxH > cb) maskBottom = pxH - (pxY + pxH - cb).toInt()
+                }
+                clipLeft?.let { cl ->
+                    if (pxX < cl) maskLeft = (cl - pxX).toInt()
+                }
+                clipRight?.let { cr ->
+                    if (pxX + pxW > cr) maskRight = pxW - (pxX + pxW - cr).toInt()
+                }
+
+                if (maskRight <= maskLeft || maskBottom <= maskTop) {
+                    holder.container.visibility = android.view.View.INVISIBLE
+                } else {
+                    holder.container.visibility = android.view.View.VISIBLE
+                    holder.container.clipBounds = android.graphics.Rect(
+                        maskLeft, maskTop, maskRight, maskBottom
+                    )
+                }
+            }
         }
         call.resolve()
     }
@@ -752,7 +788,7 @@ class MediaCachePlugin : Plugin() {
     fun playerPlay(call: PluginCall) {
         val playerId = call.getString("playerId") ?: return call.reject("playerId required")
         val holder = players[playerId] ?: return call.reject("Player not found")
-        holder.exoPlayer.play()
+        activity.runOnUiThread { holder.exoPlayer.play() }
         call.resolve()
     }
 
@@ -760,7 +796,7 @@ class MediaCachePlugin : Plugin() {
     fun playerPause(call: PluginCall) {
         val playerId = call.getString("playerId") ?: return call.reject("playerId required")
         val holder = players[playerId] ?: return call.reject("Player not found")
-        holder.exoPlayer.pause()
+        activity.runOnUiThread { holder.exoPlayer.pause() }
         call.resolve()
     }
 
@@ -769,7 +805,7 @@ class MediaCachePlugin : Plugin() {
         val playerId = call.getString("playerId") ?: return call.reject("playerId required")
         val holder = players[playerId] ?: return call.reject("Player not found")
         val positionMs = call.getLong("positionMs")?.toLong() ?: 0
-        holder.exoPlayer.seekTo(positionMs)
+        activity.runOnUiThread { holder.exoPlayer.seekTo(positionMs) }
         call.resolve()
     }
 
@@ -790,7 +826,6 @@ class MediaCachePlugin : Plugin() {
                 holder.savedHeight = holder.container.layoutParams.height
                 holder.isFullscreen = true
 
-                // Move in front of WebView and expand to full screen
                 holder.container.bringToFront()
                 holder.container.x = 0f
                 holder.container.y = 0f
@@ -801,12 +836,18 @@ class MediaCachePlugin : Plugin() {
             } else if (!fullscreen && holder.isFullscreen) {
                 holder.isFullscreen = false
 
-                // Move back behind WebView and restore bounds
-                val idx = parentGroup.indexOfChild(webView)
-                parentGroup.removeView(holder.container)
-                parentGroup.addView(holder.container, idx, ViewGroup.LayoutParams(
-                    holder.savedWidth, holder.savedHeight))
-                webView.bringToFront()
+                if (holder.isBehind) {
+                    val idx = parentGroup.indexOfChild(webView)
+                    parentGroup.removeView(holder.container)
+                    parentGroup.addView(holder.container, idx, ViewGroup.LayoutParams(
+                        holder.savedWidth, holder.savedHeight))
+                    webView.bringToFront()
+                } else {
+                    parentGroup.removeView(holder.container)
+                    parentGroup.addView(holder.container, ViewGroup.LayoutParams(
+                        holder.savedWidth, holder.savedHeight))
+                    holder.container.bringToFront()
+                }
                 holder.container.x = holder.savedX
                 holder.container.y = holder.savedY
             }

@@ -23,6 +23,7 @@ declare global {
           'cache-id'?: string;
           'prefetch-strategy'?: string;
           'player-id'?: string;
+          'player-position'?: 'overlay' | 'behind';
         },
         HTMLElement
       >;
@@ -45,6 +46,7 @@ function formatTime(s: number): string {
 const VideoPage: React.FC = () => {
   const cacheId = useCacheId();
   const [strategy, setStrategy] = useState<VideoPrefetchStrategy>('progressive');
+  const [playerPosition, setPlayerPosition] = useState<'overlay' | 'behind'>('overlay');
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -121,12 +123,13 @@ const VideoPage: React.FC = () => {
         cacheId,
         url: DemoConfig.VIDEO_URL,
         prefetchStrategy: strategy,
+        playerPosition,
       });
       setPlayerId(result.playerId);
       setCacheKey(result.cacheKey);
 
-      // The web component handles native player positioning via player-id attribute
       if (playerRef.current) {
+        playerRef.current.setAttribute('player-position', playerPosition);
         playerRef.current.setAttribute('player-id', result.playerId);
       }
 
@@ -136,7 +139,7 @@ const VideoPage: React.FC = () => {
       console.error('Failed to start video:', e);
       setError(e?.message || 'Failed to start');
     }
-  }, [cacheId, playerId, strategy]);
+  }, [cacheId, playerId, strategy, playerPosition]);
 
   const handlePause = useCallback(async () => {
     if (playerId) {
@@ -179,13 +182,21 @@ const VideoPage: React.FC = () => {
   const cachedPercent = totalSize > 0 ? (cachedBytes / totalSize) * 100 : 0;
 
   return (
-    <IonPage style={{ '--background': 'transparent' } as any}>
+    <IonPage>
       <IonHeader>
         <IonToolbar>
           <IonTitle>Video</IonTitle>
         </IonToolbar>
       </IonHeader>
-      <IonContent className="ion-padding" scrollEvents={true} style={{ '--background': 'transparent' } as any}>
+      <IonContent className="ion-padding" scrollEvents={true}>
+        {/* Extra space to test scrolling the video under the header */}
+        <div style={{ height: 400, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <p className="text-muted text-sm" style={{ textAlign: 'center' }}>
+            Scroll down to find the video player.{'\n'}
+            Then scroll it back up to test header/tab bar clipping.
+          </p>
+        </div>
+
         <p className="text-muted text-sm" style={{ marginBottom: 12 }}>
           Cache-backed video via native AVPlayer / ExoPlayer
         </p>
@@ -208,12 +219,32 @@ const VideoPage: React.FC = () => {
             : 'Downloads ~5 MB ahead of playback position.'}
         </p>
 
-        {/* Inline player — native player shows through the transparent hole */}
+        {/* Player position selector */}
+        <div style={{ display: 'flex', gap: 8, marginBottom: 4 }}>
+          {(['overlay', 'behind'] as const).map((pos) => (
+            <IonChip
+              key={pos}
+              color={playerPosition === pos ? 'tertiary' : 'medium'}
+              onClick={() => { if (!playerId) setPlayerPosition(pos); }}
+              disabled={!!playerId}
+            >
+              {pos.charAt(0).toUpperCase() + pos.slice(1)}
+            </IonChip>
+          ))}
+        </div>
+        <p className="text-xs" style={{ color: '#666', marginBottom: 12 }}>
+          {playerPosition === 'behind'
+            ? 'Player behind WebView \u2014 clips under nav bars and status bar.'
+            : 'Player above WebView \u2014 always visible, may overlap nav bars.'}
+        </p>
+
+        {/* Inline player */}
         <media-cache-player
           ref={playerRef}
           url={DemoConfig.VIDEO_URL}
           cache-id={cacheId}
           prefetch-strategy={strategy}
+          player-position={playerPosition}
           style={{
             width: '100%',
             aspectRatio: '16/9',
@@ -378,7 +409,12 @@ const VideoPage: React.FC = () => {
           Clear Cache
         </IonButton>
 
-        <div style={{ height: 40 }} />
+        {/* Extra space to test scrolling the video under the tab bar */}
+        <div style={{ height: 600, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <p className="text-muted text-sm" style={{ textAlign: 'center' }}>
+            Extra scroll space to test bottom clipping.
+          </p>
+        </div>
       </IonContent>
     </IonPage>
   );

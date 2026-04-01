@@ -22,7 +22,7 @@ const PLAYER_TAG = 'media-cache-player';
  */
 export class MediaCachePlayerElement extends HTMLElement {
   static get observedAttributes(): string[] {
-    return ['player-id'];
+    return ['player-id', 'player-position'];
   }
 
   private _playerId: string | null = null;
@@ -57,6 +57,12 @@ export class MediaCachePlayerElement extends HTMLElement {
         this._lastBounds = { x: 0, y: 0, w: 0, h: 0 };
         this._sendBoundsNow();
       }
+    } else if (name === 'player-position') {
+      if (value === 'behind' && this._isNative) {
+        this._applyBehindTransparency();
+      } else if (this._isNative) {
+        this._removeBehindTransparency();
+      }
     }
   }
 
@@ -69,11 +75,18 @@ export class MediaCachePlayerElement extends HTMLElement {
       this.style.backgroundColor = 'transparent';
     }
 
+    // If player-position="behind" was set before the element was connected,
+    // attributeChangedCallback couldn't find DOM ancestors. Apply now.
+    if (this.getAttribute('player-position') === 'behind' && this._isNative) {
+      this._applyBehindTransparency();
+    }
+
     this._startObserving();
   }
 
   disconnectedCallback(): void {
     this._stopObserving();
+    this._removeBehindTransparency();
     if (this._playerId) {
       this.destroy().catch(() => {});
     }
@@ -101,6 +114,8 @@ export class MediaCachePlayerElement extends HTMLElement {
       (this.getAttribute('prefetch-strategy') as 'progressive' | 'full') ?? 'progressive';
     const cacheStrategy = this.getAttribute('cache-strategy') as any;
     const mimeType = this.getAttribute('mime-type') ?? undefined;
+    const playerPosition =
+      (this.getAttribute('player-position') as 'overlay' | 'behind') || undefined;
 
     const result = await plugin.createPlayer({
       cacheId,
@@ -108,6 +123,7 @@ export class MediaCachePlayerElement extends HTMLElement {
       prefetchStrategy,
       cacheStrategy: cacheStrategy || undefined,
       mimeType,
+      playerPosition,
     });
 
     this._playerId = result.playerId;
@@ -181,6 +197,57 @@ export class MediaCachePlayerElement extends HTMLElement {
   // ── Bounds tracking ───────────────────────────────────────────
 
   /**
+   * Compute the visible clip rect by intersecting the bounding rects of all
+   * clipping ancestors (any element with overflow hidden/scroll/auto).
+   * This is framework-agnostic — it works with Ionic headers, tab bars,
+   * carousels, side panels, or any container that clips its children.
+   */
+  private _getClipRect(): { clipTop?: number; clipBottom?: number; clipLeft?: number; clipRight?: number } | null {
+    if (this.getAttribute('player-position') !== 'behind') return null;
+
+    const dpr = window.devicePixelRatio || 1;
+
+    // Start with the full viewport
+    let top = 0;
+    let left = 0;
+    let bottom = window.innerHeight;
+    let right = window.innerWidth;
+
+    let el: Element | null = this.parentElement;
+    while (el && el !== document.documentElement) {
+      if (this._isClippingElement(el)) {
+        const r = el.getBoundingClientRect();
+        top = Math.max(top, r.top);
+        left = Math.max(left, r.left);
+        bottom = Math.min(bottom, r.bottom);
+        right = Math.min(right, r.right);
+      }
+      el = el.parentElement;
+    }
+
+    return {
+      clipTop: Math.round(top * dpr),
+      clipBottom: Math.round(bottom * dpr),
+      clipLeft: Math.round(left * dpr),
+      clipRight: Math.round(right * dpr),
+    };
+  }
+
+  private _isClippingElement(el: Element): boolean {
+    const tag = el.tagName;
+    // Ionic content/tabs are scroll containers that clip their children
+    if (tag === 'ION-CONTENT' || tag === 'ION-TABS') return true;
+
+    const style = getComputedStyle(el);
+    const ov = style.overflow;
+    const ovx = style.overflowX;
+    const ovy = style.overflowY;
+    return ov === 'hidden' || ov === 'scroll' || ov === 'auto'
+      || ovx === 'hidden' || ovx === 'scroll' || ovx === 'auto'
+      || ovy === 'hidden' || ovy === 'scroll' || ovy === 'auto';
+  }
+
+  /**
    * Immediately compute and send bounds to the native layer.
    * Resets the dedup cache so the next call always goes through.
    */
@@ -202,6 +269,7 @@ export class MediaCachePlayerElement extends HTMLElement {
     plugin.updatePlayerBounds({
       playerId: this._playerId,
       x, y, width: w, height: h,
+      ...this._getClipRect(),
     }).catch(() => {});
   }
 
@@ -237,6 +305,7 @@ export class MediaCachePlayerElement extends HTMLElement {
       plugin.updatePlayerBounds({
         playerId: this._playerId,
         x, y, width: w, height: h,
+        ...this._getClipRect(),
       }).catch(() => {});
     });
   };
@@ -274,6 +343,63 @@ export class MediaCachePlayerElement extends HTMLElement {
       window.removeEventListener('scroll', this._scrollHandler, { capture: true } as any);
       window.removeEventListener('resize', this._scrollHandler);
       this._scrollHandler = null;
+    }
+  }
+
+  private _behindStyleEl: HTMLStyleElement | null = null;
+
+  /**
+   * Best-effort CSS transparency for "behind" mode.
+   * Injects a stylesheet that makes the full background chain transparent
+   * so the native player view behind the WebView is visible, while keeping
+   * the header/toolbar opaque so the player clips under navigation.
+   */
+  private _applyBehindTransparency(): void {
+    if (this._behindStyleEl) return;
+
+    // Resolve the toolbar background from the theme
+    const toolbarBg =
+      getComputedStyle(document.documentElement).getPropertyValue('--ion-toolbar-background').trim()
+      || getComputedStyle(document.documentElement).getPropertyValue('--ion-color-primary').trim()
+      || '#3880ff';
+
+    const style = document.createElement('style');
+    style.setAttribute('data-media-cache-behind', '');
+    style.textContent = `
+      html, body, ion-app, .ion-page, ion-page {
+        background: transparent !important;
+        --background: transparent !important;
+        background-color: transparent !important;
+      }
+      ion-content {
+        --background: transparent !important;
+      }
+      media-cache-player {
+        background-color: transparent !important;
+      }
+      /* Keep header/toolbar opaque so player clips underneath */
+      ion-header {
+        background: ${toolbarBg} !important;
+      }
+      ion-header[translucent] {
+        background: ${toolbarBg} !important;
+      }
+      ion-header::after {
+        background: none !important;
+      }
+      ion-toolbar {
+        --background: ${toolbarBg} !important;
+      }
+    `;
+    document.head.appendChild(style);
+    this._behindStyleEl = style;
+  }
+
+  /** Remove the behind-mode stylesheet if we switch back. */
+  private _removeBehindTransparency(): void {
+    if (this._behindStyleEl) {
+      this._behindStyleEl.remove();
+      this._behindStyleEl = null;
     }
   }
 }

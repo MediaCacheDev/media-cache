@@ -399,6 +399,16 @@ export interface MediaCachePlugin {
     cacheStrategy?: CacheStrategy;
     /** MIME type with codecs for MSE (web only). */
     mimeType?: string;
+    /**
+     * Where to position the native player view relative to the WebView.
+     * - `'overlay'` (default) — above the WebView. Always visible, but may
+     *   overlap web UI like navigation bars when scrolling.
+     * - `'behind'` — below the WebView. The player is visible through a
+     *   transparent region in the web page, so it naturally clips under nav bars
+     *   and the status bar. Requires transparent CSS backgrounds on ancestors
+     *   of the `<media-cache-player>` element.
+     */
+    playerPosition?: 'overlay' | 'behind';
   }): Promise<{ playerId: string; cacheKey: string }>;
 
   updatePlayerBounds(options: {
@@ -407,6 +417,16 @@ export interface MediaCachePlugin {
     y: number;
     width: number;
     height: number;
+    /**
+     * Visible content rect edges in physical pixels. In "behind" mode the
+     * native view is masked so it cannot render outside this rect — ensuring
+     * it clips under headers, tab bars, and side panels.
+     * Each edge is optional; omitted edges are unconstrained.
+     */
+    clipTop?: number;
+    clipBottom?: number;
+    clipLeft?: number;
+    clipRight?: number;
   }): Promise<void>;
 
   playerPlay(options: { playerId: string }): Promise<void>;

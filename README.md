@@ -921,25 +921,100 @@ and on web a standard `<video>` element with optional MSE caching — all backed
 the media cache. This is the same native playback pipeline used by the React Native
 and Flutter SDKs (`CachedVideoView` / `CachedVideoPlayerController`).
 
-#### How it works
+#### The fundamental challenge
 
-On native platforms the component creates a native player view as an **overlay**
-positioned at the exact screen coordinates of the web component. A `ResizeObserver`
-and scroll listeners (including Ionic's `ionScroll`) keep the native view aligned
-as the user scrolls and the layout changes. All positioning logic lives inside the
-module — consumer apps just drop the component in and set attributes.
+In a hybrid (Capacitor/Ionic) app, all HTML content renders inside a single native
+**WebView**. Native views (AVPlayer on iOS, ExoPlayer on Android) exist as
+**siblings** of that WebView in the native view hierarchy — they have absolutely
+no knowledge of the DOM, CSS layout, scroll position, headers, tab bars, or any
+other HTML structure. There is no API to embed a native view *inside* the WebView's
+DOM tree.
+
+This means any solution that synchronises a native player with HTML content is
+inherently an approximation. The component does its best: a `ResizeObserver`,
+scroll listeners (including Ionic's `ionScroll`), and `requestAnimationFrame`
+keep the native view aligned with the web component's bounding rect. But because
+the native view and the WebView are separate surfaces, **slight visual lag during
+fast scrolling is unavoidable** — the native frame update always trails the
+WebView's compositor by at least one frame.
+
+> **Recommendation:** For the best user experience, prefer a **fullscreen overlay
+> player** (tap a thumbnail, go fullscreen, dismiss when done). This avoids all
+> stacking and synchronisation complexity entirely. The inline modes below are
+> provided for cases where an embedded player is a hard requirement.
+
+#### Player position modes
+
+The `playerPosition` option controls where the native view sits relative to the
+WebView:
+
+| Mode | Default | View position | Best for |
+|------|---------|---------------|----------|
+| `'overlay'` | Yes | Above WebView | Simple layouts, or when the player occupies the full width and doesn't scroll under toolbars |
+| `'behind'` | No | Below WebView | Layouts with headers, tab bars, or any UI that should visually sit on top of the video |
 
 ```
-┌─────────────────────────┐
-│   Native View Hierarchy │
-│                         │
-│   ┌─ rootView ────────┐ │
-│   │  WKWebView        │ │   ← web content renders here
-│   │  AVPlayerLayer ◄──│─│── native player overlay, positioned
-│   │  (overlay)        │ │   at web component's screen coords
-│   └───────────────────┘ │
-└─────────────────────────┘
+Overlay mode (default)              Behind mode
+┌─────────────────────┐            ┌─────────────────────┐
+│  rootView           │            │  rootView           │
+│  ┌ WebView ────────┐ │            │  ┌ NativePlayer ───┐ │  ← behind
+│  │ web content     │ │            │  │ (AVPlayer/Exo)  │ │
+│  └─────────────────┘ │            │  └─────────────────┘ │
+│  ┌ NativePlayer ───┐ │  ← above  │  ┌ WebView ────────┐ │  ← above (transparent)
+│  │ (AVPlayer/Exo)  │ │            │  │ web content     │ │
+│  └─────────────────┘ │            │  │ (transparent bg) │ │
+└─────────────────────┘            └─────────────────────┘
 ```
+
+**Overlay** is simpler — the native view floats above the WebView with no CSS
+changes required. The downside is that it will paint over *everything*, including
+headers, tab bars, and the system status bar, since the native view has no
+awareness of HTML layout.
+
+**Behind** is the best available approach for a stacked layout that respects your app's headers, tab bars, and other fixed UI. The native player sits behind a transparent WebView and is visible through a transparent "window" in the CSS. Headers, tab bars, and other opaque UI naturally occlude the player because they are rendered by the WebView which sits in front. To prevent the player from bleeding past the edges of those opaque regions, the component applies **native-side clip masking** (see below).
+
+#### Behind mode: how clipping works
+
+Because the native view is a rectangle that knows nothing about HTML, the
+component computes a **clip rect** on the JS side and sends it with every
+`updatePlayerBounds` call. The algorithm walks up the DOM from the player
+element and finds every ancestor with clipping overflow (`overflow: hidden`,
+`scroll`, or `auto` — including framework containers like `ion-content` and
+`ion-tabs`). It intersects all of their bounding rects to produce the visible
+content area, then sends `clipTop`, `clipBottom`, `clipLeft`, `clipRight`
+(in physical pixels) to the native side.
+
+On the native side:
+- **iOS**: a `CAShapeLayer` mask is applied to the player container.
+- **Android**: `View.clipBounds` is set on the player container.
+
+The player is physically prevented from rendering outside the visible area.
+If the player is inside a carousel with `overflow: hidden`, it clips to the
+carousel bounds. If it's in a page with a header and tab bar, it clips between
+them.
+
+#### Trade-offs and known limitations
+
+All of these are inherent to the native/WebView stacking approach and apply to
+any hybrid framework (Capacitor, Cordova, etc.):
+
+| Limitation | Why it happens | Mitigation |
+|------------|---------------|------------|
+| **Slight scroll lag** | Native view position is updated via JS → bridge → main thread; always at least one frame behind the WebView compositor | Bounds updates are coalesced with `requestAnimationFrame` to minimise overhead |
+| **Transparent backgrounds** | In "behind" mode the WebView must be transparent so the player is visible; this is set automatically but may conflict with custom background styles | The component injects CSS for common Ionic structures; if your layout uses unusual opaque backgrounds you may need to add `background: transparent` yourself |
+| **Clip rect approximation** | The generic clipping algorithm works for standard layouts (headers, tab bars, scroll containers, carousels) but cannot account for every possible CSS scenario (e.g. `clip-path`, `border-radius` masks, CSS transforms) | For edge cases you can pass explicit `clipTop`/`clipBottom`/`clipLeft`/`clipRight` values to `updatePlayerBounds` to override the automatic calculation |
+| **Touch handling** | In "behind" mode, touches over the video area are received by the WebView (which is in front); native player controls may not respond | Use the web-based play/pause/seek UI, or toggle to overlay/fullscreen for direct native controls |
+
+> **In short:** a fullscreen overlay player is the most reliable option. The
+> "behind" mode is the best possible compromise for an inline stacked layout and
+> works well for the vast majority of standard app structures, but the inherent
+> separation between native views and the WebView means edge cases are possible.
+
+**The developer doesn't need to do anything special** — setting
+`player-position="behind"` on the web component (or `playerPosition: 'behind'`
+in `createPlayer`) activates all of the above automatically. The component
+injects CSS to make the content area transparent so the player is visible
+through the WebView.
 
 #### Usage
 
@@ -949,6 +1024,7 @@ module — consumer apps just drop the component in and set attributes.
   url="https://cdn.example.com/video.mp4"
   cache-id="my-cache"
   prefetch-strategy="progressive"
+  player-position="overlay"
   style="width: 100%; aspect-ratio: 16/9;"
 ></media-cache-player>
 ```
@@ -961,9 +1037,11 @@ const { playerId, cacheKey } = await MediaCache.createPlayer({
   cacheId,
   url: 'https://cdn.example.com/video.mp4',
   prefetchStrategy: 'progressive',   // or 'full' for offline caching
+  playerPosition: 'overlay',         // or 'behind' for stacked layout (see trade-offs above)
 });
 
 // Set player-id on the web component to activate scroll tracking
+playerElement.setAttribute('player-position', 'overlay'); // set before player-id
 playerElement.setAttribute('player-id', playerId);
 
 // Control playback

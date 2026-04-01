@@ -59,12 +59,14 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     private var nextId = 1
     private var touchPassthroughView: TouchPassthroughWebView?
     private var playerTouchEnabled: [String: Bool] = [:]
+    private var webViewTransparencyConfigured = false
 
     private struct PlayerHolder {
         let player: AVPlayer
         let playerLayer: AVPlayerLayer
         let containerView: UIView
         let cacheKey: String
+        let isBehind: Bool
         var timeObserverToken: Any?
         var statusObservation: NSKeyValueObservation?
         var isFullscreen = false
@@ -650,11 +652,11 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve(["ranges": ranges])
     }
 
-    // MARK: - Inline video player (hole-punch pattern)
+    // MARK: - Inline video player
     //
-    // The native AVPlayer view is placed BEHIND the WebView in the view
-    // hierarchy. Because the WebView is transparent, the player shows
-    // through wherever the web <media-cache-player> component is placed.
+    // Supports two positioning modes controlled by the `playerPosition` option:
+    // - "overlay" (default): native view above the WebView as a positioned overlay.
+    // - "behind": native view below a transparent WebView (hole-punch pattern).
     // JS sends updatePlayerBounds on scroll/resize to keep them aligned.
 
     @objc func createPlayer(_ call: CAPPluginCall) {
@@ -670,6 +672,10 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let prefetch: MediaCacheKit.VideoPrefetchStrategy = prefetchStr == "full" ? .full : .progressive
         let cacheStrategyStr = call.getString("cacheStrategy") ?? "cache-first"
         let cacheStrategy = mapStrategy(cacheStrategyStr)
+        let rawPosition = call.getString("playerPosition")
+        let isBehind = rawPosition == "behind"
+        NSLog("[MediaCache] createPlayer playerPosition=%@ isBehind=%@",
+              rawPosition ?? "nil", isBehind ? "true" : "false")
 
         DispatchQueue.main.async { [weak self] in
             guard let self = self,
@@ -695,10 +701,20 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             playerLayer.frame = containerView.bounds
             containerView.layer.addSublayer(playerLayer)
 
-            // Place the player view ABOVE the WebView as a positioned overlay.
-            // The web component tracks its own bounds and syncs them to native
-            // so the overlay aligns exactly with the placeholder in the DOM.
-            rootView.addSubview(containerView)
+            if isBehind {
+                if !self.webViewTransparencyConfigured {
+                    webView.isOpaque = false
+                    webView.backgroundColor = .clear
+                    webView.scrollView.backgroundColor = .clear
+                    self.webViewTransparencyConfigured = true
+                    NSLog("[MediaCache] configured WebView transparency")
+                }
+                rootView.insertSubview(containerView, belowSubview: webView)
+                NSLog("[MediaCache] inserted player BELOW WebView (behind mode)")
+            } else {
+                rootView.addSubview(containerView)
+                NSLog("[MediaCache] inserted player ABOVE WebView (overlay mode)")
+            }
 
             let playerId = self.genId("player")
             self.playerTouchEnabled[playerId] = true
@@ -745,6 +761,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                 playerLayer: playerLayer,
                 containerView: containerView,
                 cacheKey: cacheKey,
+                isBehind: isBehind,
                 timeObserverToken: timeToken,
                 statusObservation: statusObs
             )
@@ -774,13 +791,48 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let y = rawY / dpr
         let width = rawW / dpr
         let height = rawH / dpr
-
-        NSLog("[MediaCache] updatePlayerBounds raw=(%g,%g,%g,%g) dpr=%g pts=(%g,%g,%g,%g)",
-              rawX, rawY, rawW, rawH, dpr, x, y, width, height)
+        let clipTop:   CGFloat? = call.getFloat("clipTop").map   { CGFloat($0) / dpr }
+        let clipBottom: CGFloat? = call.getFloat("clipBottom").map { CGFloat($0) / dpr }
+        let clipLeft:  CGFloat? = call.getFloat("clipLeft").map  { CGFloat($0) / dpr }
+        let clipRight: CGFloat? = call.getFloat("clipRight").map { CGFloat($0) / dpr }
 
         DispatchQueue.main.async {
             holder.containerView.frame = CGRect(x: x, y: y, width: width, height: height)
             holder.playerLayer.frame = holder.containerView.bounds
+
+            if holder.isBehind {
+                // Compute visible rect of the container (intersection with clip edges)
+                var maskX: CGFloat = 0
+                var maskY: CGFloat = 0
+                var maskW: CGFloat = width
+                var maskH: CGFloat = height
+
+                if let ct = clipTop, y < ct {
+                    let overflow = ct - y
+                    maskY = overflow
+                    maskH -= overflow
+                }
+                if let cb = clipBottom, y + height > cb {
+                    maskH -= (y + height - cb)
+                }
+                if let cl = clipLeft, x < cl {
+                    let overflow = cl - x
+                    maskX = overflow
+                    maskW -= overflow
+                }
+                if let cr = clipRight, x + width > cr {
+                    maskW -= (x + width - cr)
+                }
+
+                if maskW <= 0 || maskH <= 0 {
+                    holder.containerView.isHidden = true
+                } else {
+                    holder.containerView.isHidden = false
+                    let mask = CAShapeLayer()
+                    mask.path = UIBezierPath(rect: CGRect(x: maskX, y: maskY, width: maskW, height: maskH)).cgPath
+                    holder.containerView.layer.mask = mask
+                }
+            }
         }
         call.resolve()
     }
@@ -835,7 +887,6 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                 holder.isFullscreen = true
                 self.playerHolders[playerId] = holder
 
-                // Move in front of WebView and expand to full screen
                 rootView.insertSubview(holder.containerView, aboveSubview: webView)
                 holder.containerView.frame = rootView.bounds
                 holder.playerLayer.frame = holder.containerView.bounds
@@ -843,8 +894,11 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                 holder.isFullscreen = false
                 self.playerHolders[playerId] = holder
 
-                // Move back behind WebView and restore frame
-                rootView.insertSubview(holder.containerView, belowSubview: webView)
+                if holder.isBehind {
+                    rootView.insertSubview(holder.containerView, belowSubview: webView)
+                } else {
+                    rootView.addSubview(holder.containerView)
+                }
                 holder.containerView.frame = holder.savedFrame
                 holder.playerLayer.frame = holder.containerView.bounds
             }
