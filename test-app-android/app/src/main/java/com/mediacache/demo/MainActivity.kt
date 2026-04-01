@@ -40,7 +40,7 @@ import com.mediacache.demo.screens.StrategiesScreen
 import com.mediacache.demo.screens.VideoStreamingScreen
 
 object DemoConfig {
-    const val VIDEO_URL = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"
+    const val VIDEO_URL = "https://download.blender.org/peach/bigbuckbunny_movies/BigBuckBunny_320x180.mp4"
     val IMAGE_URLS = (1..5).map { "https://picsum.photos/id/${it * 10}/400/300" }
     const val LARGE_FILE = "https://speed.hetzner.de/100MB.bin"
 }

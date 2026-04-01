@@ -477,31 +477,26 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     return { ranges: [] };
   }
 
-  async playVideo(options: {
+  // ── Inline player API ────────────────────────────────────────────
+
+  async createPlayer(options: {
     cacheId: string;
     url: string;
     prefetchStrategy?: VideoPrefetchStrategy;
+    cacheStrategy?: CacheStrategy;
     mimeType?: string;
-    x?: number;
-    y?: number;
-    width?: number;
-    height?: number;
   }): Promise<{ playerId: string; cacheKey: string }> {
     const storage = this.cacheStorages.get(options.cacheId);
     const cacheKey = options.url;
     const playerId = this.genId('player');
 
     const video = document.createElement('video');
-    video.style.position = 'fixed';
-    video.style.left = `${options.x ?? 0}px`;
-    video.style.top = `${options.y ?? 0}px`;
-    video.style.width = `${options.width ?? 320}px`;
-    video.style.height = `${options.height ?? 180}px`;
-    video.style.zIndex = '10000';
+    video.style.width = '100%';
+    video.style.height = '100%';
+    video.style.objectFit = 'contain';
     video.style.backgroundColor = '#000';
     video.setAttribute('playsinline', '');
     video.controls = true;
-    document.body.appendChild(video);
 
     let videoSession: any = null;
 
@@ -539,7 +534,6 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
         await videoSession.attachTo(video);
         videoSession.startCaching();
       } catch {
-        // MSE unavailable or codec unsupported — fall back to direct URL
         video.src = options.url;
       }
     } else {
@@ -561,43 +555,54 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     video.addEventListener('pause', timeUpdateHandler);
     video.addEventListener('loadedmetadata', timeUpdateHandler);
 
-    video.play().catch(() => {});
-
     this.players.set(playerId, { video, videoSession, cacheKey, timeUpdateHandler });
+
+    // Attach to the <media-cache-player> web component if one exists
+    const el = document.querySelector(`media-cache-player[player-id="${playerId}"]`);
+    if (el) el.appendChild(video);
+
     return { playerId, cacheKey };
   }
 
-  async pauseVideo(options: { playerId: string }): Promise<void> {
+  async updatePlayerBounds(_options: {
+    playerId: string;
+    x: number; y: number; width: number; height: number;
+  }): Promise<void> {
+    // On web, bounds are handled by CSS flow — no action needed
+  }
+
+  async playerPlay(options: { playerId: string }): Promise<void> {
+    const state = this.players.get(options.playerId);
+    if (!state) return;
+    await state.video.play();
+    state.videoSession?.onPlay?.();
+  }
+
+  async playerPause(options: { playerId: string }): Promise<void> {
     const state = this.players.get(options.playerId);
     if (!state) return;
     state.video.pause();
     state.videoSession?.onPause?.();
   }
 
-  async resumeVideo(options: { playerId: string }): Promise<void> {
-    const state = this.players.get(options.playerId);
-    if (!state) return;
-    state.video.play();
-    state.videoSession?.onPlay?.();
-  }
-
-  async seekVideo(options: { playerId: string; positionMs: number }): Promise<void> {
+  async playerSeek(options: { playerId: string; positionMs: number }): Promise<void> {
     const state = this.players.get(options.playerId);
     if (!state) return;
     state.video.currentTime = options.positionMs / 1000;
     state.videoSession?.onSeek?.(options.positionMs);
   }
 
-  async resizeVideo(options: { playerId: string; x: number; y: number; width: number; height: number }): Promise<void> {
+  async playerSetFullscreen(options: { playerId: string; fullscreen: boolean }): Promise<void> {
     const state = this.players.get(options.playerId);
     if (!state) return;
-    state.video.style.left = `${options.x}px`;
-    state.video.style.top = `${options.y}px`;
-    state.video.style.width = `${options.width}px`;
-    state.video.style.height = `${options.height}px`;
+    if (options.fullscreen) {
+      state.video.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
   }
 
-  async destroyVideo(options: { playerId: string }): Promise<void> {
+  async destroyPlayer(options: { playerId: string }): Promise<void> {
     const state = this.players.get(options.playerId);
     if (!state) return;
     state.video.removeEventListener('timeupdate', state.timeUpdateHandler);
@@ -608,6 +613,10 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     state.video.pause();
     state.video.remove();
     this.players.delete(options.playerId);
+  }
+
+  async setPlayerTouchEnabled(_options: { playerId: string; enabled: boolean }): Promise<void> {
+    // On web, touch events work naturally — no action needed
   }
 
   private getCache(cacheId: string): any {

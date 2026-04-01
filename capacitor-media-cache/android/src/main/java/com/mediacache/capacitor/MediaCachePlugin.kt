@@ -1,7 +1,10 @@
 package com.mediacache.capacitor
 
+import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.media3.common.MediaItem
@@ -57,11 +60,48 @@ class MediaCachePlugin : Plugin() {
         val container: FrameLayout,
         val cacheKey: String,
         val pollRunnable: Runnable? = null,
+        var isFullscreen: Boolean = false,
+        var savedX: Float = 0f,
+        var savedY: Float = 0f,
+        var savedWidth: Int = 0,
+        var savedHeight: Int = 0,
     )
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val playerTouchEnabled = mutableMapOf<String, Boolean>()
 
     private fun genId(prefix: String): String = "$prefix-${nextId++}"
+
+    // ── Hole-punch: transparent WebView setup ─────────────────────────
+
+    override fun load() {
+        super.load()
+        bridge?.webView?.let { wv ->
+            wv.setBackgroundColor(Color.TRANSPARENT)
+            wv.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        }
+
+        // Touch forwarding: intercept touches that land on player regions
+        bridge?.webView?.setOnTouchListener { _, event ->
+            val px = event.x
+            val py = event.y
+            for ((playerId, holder) in players) {
+                if (playerTouchEnabled[playerId] != true) continue
+                if (holder.isFullscreen) continue
+                val c = holder.container
+                if (px >= c.x && px <= c.x + c.width &&
+                    py >= c.y && py <= c.y + c.height) {
+                    val localEvent = MotionEvent.obtain(event).apply {
+                        offsetLocation(-c.x, -c.y)
+                    }
+                    c.dispatchTouchEvent(localEvent)
+                    localEvent.recycle()
+                    return@setOnTouchListener true
+                }
+            }
+            false
+        }
+    }
 
     // ── Lifecycle ─────────────────────────────────────────────────────
 
@@ -600,10 +640,13 @@ class MediaCachePlugin : Plugin() {
         call.resolve(JSObject().put("ranges", arr))
     }
 
-    // ── Native video overlay ──────────────────────────────────────────
+    // ── Inline video player (hole-punch pattern) ───────────────────────
+    //
+    // ExoPlayer view is placed BEHIND the transparent WebView as a sibling.
+    // JS sends updatePlayerBounds on scroll/resize to keep them aligned.
 
     @PluginMethod
-    fun playVideo(call: PluginCall) {
+    fun createPlayer(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
         val url = call.getString("url") ?: return call.reject("url required")
@@ -611,11 +654,6 @@ class MediaCachePlugin : Plugin() {
         val strategy = mapPrefetchStrategy(
             call.getString("prefetchStrategy", "progressive") ?: "progressive"
         )
-        val x = call.getInt("x", 0) ?: 0
-        val y = call.getInt("y", 0) ?: 0
-        val width = call.getInt("width", ViewGroup.LayoutParams.MATCH_PARENT)
-            ?: ViewGroup.LayoutParams.MATCH_PARENT
-        val height = call.getInt("height", 400) ?: 400
 
         activity.runOnUiThread {
             val factory = CacheDataSourceFactory(cache.getNativePtr(), strategy)
@@ -624,7 +662,6 @@ class MediaCachePlugin : Plugin() {
                 .build()
                 .apply {
                     setMediaItem(MediaItem.fromUri(url))
-                    playWhenReady = true
                     prepare()
                 }
 
@@ -633,20 +670,24 @@ class MediaCachePlugin : Plugin() {
                 useController = true
             }
 
-            val density = context.resources.displayMetrics.density
             val container = FrameLayout(context).apply {
                 addView(playerView, FrameLayout.LayoutParams(
-                    (width * density).toInt(),
-                    (height * density).toInt(),
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
                 ))
-                this.x = x * density
-                this.y = y * density
-                elevation = 100f
+                setBackgroundColor(Color.BLACK)
             }
 
-            (activity.window.decorView as ViewGroup).addView(container)
+            // Insert BEHIND the WebView for hole-punch transparency
+            val webView = bridge?.webView ?: return@runOnUiThread
+            val parentGroup = webView.parent as? ViewGroup ?: return@runOnUiThread
+            val webViewIndex = parentGroup.indexOfChild(webView)
+            parentGroup.addView(container, webViewIndex,
+                ViewGroup.LayoutParams(0, 0))
+            webView.bringToFront()
 
             val playerId = genId("player")
+            playerTouchEnabled[playerId] = true
 
             val pollRunnable = object : Runnable {
                 override fun run() {
@@ -674,15 +715,41 @@ class MediaCachePlugin : Plugin() {
     }
 
     @PluginMethod
-    fun pauseVideo(call: PluginCall) {
+    fun updatePlayerBounds(call: PluginCall) {
         val playerId = call.getString("playerId") ?: return call.reject("playerId required")
         val holder = players[playerId] ?: return call.reject("Player not found")
-        holder.exoPlayer.pause()
+
+        if (holder.isFullscreen) {
+            call.resolve()
+            return
+        }
+
+        // Values arrive in CSS pixels * devicePixelRatio — already physical pixels
+        val x = call.getFloat("x") ?: 0f
+        val y = call.getFloat("y") ?: 0f
+        val width = call.getInt("width") ?: 320
+        val height = call.getInt("height") ?: 180
+
+        // Convert from physical pixels (dp * devicePixelRatio) back to device pixels
+        val density = context.resources.displayMetrics.density
+        val dpX = x / density
+        val dpY = y / density
+        val dpW = (width / density).toInt()
+        val dpH = (height / density).toInt()
+
+        activity.runOnUiThread {
+            holder.container.x = dpX
+            holder.container.y = dpY
+            val lp = holder.container.layoutParams
+            lp.width = (dpW * density).toInt()
+            lp.height = (dpH * density).toInt()
+            holder.container.layoutParams = lp
+        }
         call.resolve()
     }
 
     @PluginMethod
-    fun resumeVideo(call: PluginCall) {
+    fun playerPlay(call: PluginCall) {
         val playerId = call.getString("playerId") ?: return call.reject("playerId required")
         val holder = players[playerId] ?: return call.reject("Player not found")
         holder.exoPlayer.play()
@@ -690,7 +757,15 @@ class MediaCachePlugin : Plugin() {
     }
 
     @PluginMethod
-    fun seekVideo(call: PluginCall) {
+    fun playerPause(call: PluginCall) {
+        val playerId = call.getString("playerId") ?: return call.reject("playerId required")
+        val holder = players[playerId] ?: return call.reject("Player not found")
+        holder.exoPlayer.pause()
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun playerSeek(call: PluginCall) {
         val playerId = call.getString("playerId") ?: return call.reject("playerId required")
         val holder = players[playerId] ?: return call.reject("Player not found")
         val positionMs = call.getLong("positionMs")?.toLong() ?: 0
@@ -699,29 +774,51 @@ class MediaCachePlugin : Plugin() {
     }
 
     @PluginMethod
-    fun resizeVideo(call: PluginCall) {
+    fun playerSetFullscreen(call: PluginCall) {
         val playerId = call.getString("playerId") ?: return call.reject("playerId required")
         val holder = players[playerId] ?: return call.reject("Player not found")
-        val x = call.getInt("x", 0) ?: 0
-        val y = call.getInt("y", 0) ?: 0
-        val width = call.getInt("width", 320) ?: 320
-        val height = call.getInt("height", 180) ?: 180
+        val fullscreen = call.getBoolean("fullscreen") ?: false
+
         activity.runOnUiThread {
-            val density = context.resources.displayMetrics.density
-            holder.container.x = x * density
-            holder.container.y = y * density
-            val lp = holder.playerView.layoutParams
-            lp.width = (width * density).toInt()
-            lp.height = (height * density).toInt()
-            holder.playerView.layoutParams = lp
+            val webView = bridge?.webView ?: return@runOnUiThread
+            val parentGroup = webView.parent as? ViewGroup ?: return@runOnUiThread
+
+            if (fullscreen && !holder.isFullscreen) {
+                holder.savedX = holder.container.x
+                holder.savedY = holder.container.y
+                holder.savedWidth = holder.container.layoutParams.width
+                holder.savedHeight = holder.container.layoutParams.height
+                holder.isFullscreen = true
+
+                // Move in front of WebView and expand to full screen
+                holder.container.bringToFront()
+                holder.container.x = 0f
+                holder.container.y = 0f
+                val lp = holder.container.layoutParams
+                lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+                holder.container.layoutParams = lp
+            } else if (!fullscreen && holder.isFullscreen) {
+                holder.isFullscreen = false
+
+                // Move back behind WebView and restore bounds
+                val idx = parentGroup.indexOfChild(webView)
+                parentGroup.removeView(holder.container)
+                parentGroup.addView(holder.container, idx, ViewGroup.LayoutParams(
+                    holder.savedWidth, holder.savedHeight))
+                webView.bringToFront()
+                holder.container.x = holder.savedX
+                holder.container.y = holder.savedY
+            }
         }
         call.resolve()
     }
 
     @PluginMethod
-    fun destroyVideo(call: PluginCall) {
+    fun destroyPlayer(call: PluginCall) {
         val playerId = call.getString("playerId") ?: return call.reject("playerId required")
         val holder = players.remove(playerId) ?: return call.reject("Player not found")
+        playerTouchEnabled.remove(playerId)
         holder.pollRunnable?.let { mainHandler.removeCallbacks(it) }
         activity.runOnUiThread {
             holder.exoPlayer.stop()
@@ -731,14 +828,22 @@ class MediaCachePlugin : Plugin() {
         call.resolve()
     }
 
+    @PluginMethod
+    fun setPlayerTouchEnabled(call: PluginCall) {
+        val playerId = call.getString("playerId") ?: return call.reject("playerId required")
+        playerTouchEnabled[playerId] = call.getBoolean("enabled") ?: true
+        call.resolve()
+    }
+
     // ── Helpers ────────────────────────────────────────────────────────
 
     override fun handleOnDestroy() {
         scope.cancel()
-        for ((_, holder) in players) {
+        for ((playerId, holder) in players) {
             holder.pollRunnable?.let { mainHandler.removeCallbacks(it) }
             holder.exoPlayer.release()
             (holder.container.parent as? ViewGroup)?.removeView(holder.container)
+            playerTouchEnabled.remove(playerId)
         }
         players.clear()
         for ((_, ptr) in sessions) {

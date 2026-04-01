@@ -40,12 +40,14 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "requestRange", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "sessionPlayerIdle", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getBufferedRanges", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "playVideo", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "pauseVideo", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "resumeVideo", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "seekVideo", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "resizeVideo", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "destroyVideo", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "createPlayer", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "updatePlayerBounds", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "playerPlay", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "playerPause", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "playerSeek", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "playerSetFullscreen", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "destroyPlayer", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setPlayerTouchEnabled", returnType: CAPPluginReturnPromise),
     ]
 
     private var caches: [String: MediaCacheKit.MediaCache] = [:]
@@ -55,6 +57,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     private var cacheEventListeners: [String: MediaCacheKit.Cancellable] = [:]
     private var listenerCaches: [String: String] = [:]
     private var nextId = 1
+    private var touchPassthroughView: TouchPassthroughWebView?
+    private var playerTouchEnabled: [String: Bool] = [:]
 
     private struct PlayerHolder {
         let player: AVPlayer
@@ -63,12 +67,20 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let cacheKey: String
         var timeObserverToken: Any?
         var statusObservation: NSKeyValueObservation?
+        var isFullscreen = false
+        var savedFrame: CGRect = .zero
     }
 
     private func genId(_ prefix: String) -> String {
         let id = "\(prefix)-\(nextId)"
         nextId += 1
         return id
+    }
+
+    // MARK: - Hole-punch: transparent WebView setup
+
+    public override func load() {
+        super.load()
     }
 
     // MARK: - Platform config resolution
@@ -638,9 +650,14 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve(["ranges": ranges])
     }
 
-    // MARK: - Native video overlay
+    // MARK: - Inline video player (hole-punch pattern)
+    //
+    // The native AVPlayer view is placed BEHIND the WebView in the view
+    // hierarchy. Because the WebView is transparent, the player shows
+    // through wherever the web <media-cache-player> component is placed.
+    // JS sends updatePlayerBounds on scroll/resize to keep them aligned.
 
-    @objc func playVideo(_ call: CAPPluginCall) {
+    @objc func createPlayer(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
               let urlString = call.getString("url"),
@@ -654,13 +671,13 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let cacheStrategyStr = call.getString("cacheStrategy") ?? "cache-first"
         let cacheStrategy = mapStrategy(cacheStrategyStr)
 
-        let x = CGFloat(call.getInt("x") ?? 0)
-        let y = CGFloat(call.getInt("y") ?? 0)
-        let width = CGFloat(call.getInt("width") ?? 320)
-        let height = CGFloat(call.getInt("height") ?? 180)
-
         DispatchQueue.main.async { [weak self] in
-            guard let self = self else { return }
+            guard let self = self,
+                  let rootView = self.bridge?.viewController?.view,
+                  let webView = self.bridge?.webView else {
+                call.reject("Unable to access view hierarchy")
+                return
+            }
 
             let cacheKey = url.absoluteString
             let playerItem = cache.playerItem(
@@ -669,19 +686,22 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                 strategy: cacheStrategy
             )
             let player = AVPlayer(playerItem: playerItem)
-            player.isMuted = true
             let playerLayer = AVPlayerLayer(player: player)
             playerLayer.videoGravity = .resizeAspect
 
-            let containerView = UIView(frame: CGRect(x: x, y: y, width: width, height: height))
+            let containerView = UIView(frame: .zero)
             containerView.backgroundColor = .black
+            containerView.clipsToBounds = true
             playerLayer.frame = containerView.bounds
             containerView.layer.addSublayer(playerLayer)
-            containerView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
 
-            self.bridge?.viewController?.view.addSubview(containerView)
+            // Place the player view ABOVE the WebView as a positioned overlay.
+            // The web component tracks its own bounds and syncs them to native
+            // so the overlay aligns exactly with the placeholder in the DOM.
+            rootView.addSubview(containerView)
 
             let playerId = self.genId("player")
+            self.playerTouchEnabled[playerId] = true
 
             let timeToken = player.addPeriodicTimeObserver(
                 forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
@@ -691,12 +711,11 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                 let ct = time.seconds.isNaN ? 0 : time.seconds
                 let dur = player.currentItem?.duration.seconds ?? 0
                 let validDur = dur.isNaN ? 0 : dur
-                let rate = player.rate
                 self.notifyListeners("videoPlaybackEvent", data: [
                     "playerId": playerId,
                     "currentTime": ct,
                     "duration": validDur,
-                    "isPlaying": rate > 0,
+                    "isPlaying": player.rate > 0,
                     "cacheKey": cacheKey,
                 ])
             }
@@ -730,22 +749,43 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                 statusObservation: statusObs
             )
 
-            player.play()
             call.resolve(["playerId": playerId, "cacheKey": cacheKey])
         }
     }
 
-    @objc func pauseVideo(_ call: CAPPluginCall) {
+    @objc func updatePlayerBounds(_ call: CAPPluginCall) {
         guard let playerId = call.getString("playerId"),
               let holder = playerHolders[playerId] else {
             call.reject("playerId required")
             return
         }
-        holder.player.pause()
+
+        if holder.isFullscreen {
+            call.resolve()
+            return
+        }
+
+        let dpr = CGFloat(bridge?.webView?.window?.screen.scale ?? UIScreen.main.scale)
+        let rawX = CGFloat(call.getFloat("x") ?? 0)
+        let rawY = CGFloat(call.getFloat("y") ?? 0)
+        let rawW = CGFloat(call.getFloat("width") ?? 0)
+        let rawH = CGFloat(call.getFloat("height") ?? 0)
+        let x = rawX / dpr
+        let y = rawY / dpr
+        let width = rawW / dpr
+        let height = rawH / dpr
+
+        NSLog("[MediaCache] updatePlayerBounds raw=(%g,%g,%g,%g) dpr=%g pts=(%g,%g,%g,%g)",
+              rawX, rawY, rawW, rawH, dpr, x, y, width, height)
+
+        DispatchQueue.main.async {
+            holder.containerView.frame = CGRect(x: x, y: y, width: width, height: height)
+            holder.playerLayer.frame = holder.containerView.bounds
+        }
         call.resolve()
     }
 
-    @objc func resumeVideo(_ call: CAPPluginCall) {
+    @objc func playerPlay(_ call: CAPPluginCall) {
         guard let playerId = call.getString("playerId"),
               let holder = playerHolders[playerId] else {
             call.reject("playerId required")
@@ -755,7 +795,17 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve()
     }
 
-    @objc func seekVideo(_ call: CAPPluginCall) {
+    @objc func playerPause(_ call: CAPPluginCall) {
+        guard let playerId = call.getString("playerId"),
+              let holder = playerHolders[playerId] else {
+            call.reject("playerId required")
+            return
+        }
+        holder.player.pause()
+        call.resolve()
+    }
+
+    @objc func playerSeek(_ call: CAPPluginCall) {
         guard let playerId = call.getString("playerId"),
               let holder = playerHolders[playerId] else {
             call.reject("playerId required")
@@ -767,29 +817,48 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve()
     }
 
-    @objc func resizeVideo(_ call: CAPPluginCall) {
+    @objc func playerSetFullscreen(_ call: CAPPluginCall) {
         guard let playerId = call.getString("playerId"),
-              let holder = playerHolders[playerId] else {
+              var holder = playerHolders[playerId] else {
             call.reject("playerId required")
             return
         }
-        let x = CGFloat(call.getInt("x") ?? 0)
-        let y = CGFloat(call.getInt("y") ?? 0)
-        let width = CGFloat(call.getInt("width") ?? 320)
-        let height = CGFloat(call.getInt("height") ?? 180)
-        DispatchQueue.main.async {
-            holder.containerView.frame = CGRect(x: x, y: y, width: width, height: height)
-            holder.playerLayer.frame = holder.containerView.bounds
+        let fullscreen = call.getBool("fullscreen") ?? false
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self,
+                  let rootView = self.bridge?.viewController?.view,
+                  let webView = self.bridge?.webView else { return }
+
+            if fullscreen && !holder.isFullscreen {
+                holder.savedFrame = holder.containerView.frame
+                holder.isFullscreen = true
+                self.playerHolders[playerId] = holder
+
+                // Move in front of WebView and expand to full screen
+                rootView.insertSubview(holder.containerView, aboveSubview: webView)
+                holder.containerView.frame = rootView.bounds
+                holder.playerLayer.frame = holder.containerView.bounds
+            } else if !fullscreen && holder.isFullscreen {
+                holder.isFullscreen = false
+                self.playerHolders[playerId] = holder
+
+                // Move back behind WebView and restore frame
+                rootView.insertSubview(holder.containerView, belowSubview: webView)
+                holder.containerView.frame = holder.savedFrame
+                holder.playerLayer.frame = holder.containerView.bounds
+            }
         }
         call.resolve()
     }
 
-    @objc func destroyVideo(_ call: CAPPluginCall) {
+    @objc func destroyPlayer(_ call: CAPPluginCall) {
         guard let playerId = call.getString("playerId"),
               var holder = playerHolders.removeValue(forKey: playerId) else {
             call.reject("playerId required")
             return
         }
+        playerTouchEnabled.removeValue(forKey: playerId)
         if let token = holder.timeObserverToken {
             holder.player.removeTimeObserver(token)
             holder.timeObserverToken = nil
@@ -801,6 +870,28 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             holder.containerView.removeFromSuperview()
         }
         call.resolve()
+    }
+
+    @objc func setPlayerTouchEnabled(_ call: CAPPluginCall) {
+        guard let playerId = call.getString("playerId") else {
+            call.reject("playerId required")
+            return
+        }
+        playerTouchEnabled[playerId] = call.getBool("enabled") ?? true
+        call.resolve()
+    }
+
+    /// Returns the player container view if the point falls within its bounds
+    /// and touch passthrough is enabled for that player.
+    func playerView(at point: CGPoint) -> UIView? {
+        for (playerId, holder) in playerHolders {
+            guard playerTouchEnabled[playerId] == true else { continue }
+            guard !holder.isFullscreen else { continue }
+            if holder.containerView.frame.contains(point) {
+                return holder.containerView
+            }
+        }
+        return nil
     }
 
     // MARK: - Helpers
@@ -889,5 +980,31 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         case .error: return "error"
         @unknown default: return "error"
         }
+    }
+}
+
+// MARK: - Touch passthrough
+
+import WebKit
+
+/// Transparent overlay that sits above the WebView and routes touches:
+/// - If the touch lands in a native player region → forward to the player
+/// - Otherwise → forward to the WebView (return nil so it passes through)
+class TouchPassthroughWebView: UIView {
+    weak var plugin: MediaCachePlugin?
+    weak var originalWebView: WKWebView?
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard let plugin = plugin else {
+            return nil
+        }
+
+        if let playerView = plugin.playerView(at: point) {
+            let converted = convert(point, to: playerView)
+            return playerView.hitTest(converted, with: event) ?? playerView
+        }
+
+        // Pass through to the WebView below
+        return nil
     }
 }

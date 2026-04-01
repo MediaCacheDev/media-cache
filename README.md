@@ -24,6 +24,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
 - [Quick Start — C++ (Desktop)](#quick-start--c-desktop)
 - [C++ Core Internals](#c-core-libmediacache)
 - [Cache Strategies](#cache-strategies)
+- [Inline Video Player (Capacitor / Ionic)](#inline-video-player-capacitor--ionic)
 - [Video Streaming](#video-streaming)
   - [TeeBuffer — Zero-Copy Streaming](#teebuffer--zero-copy-streaming)
 - [HLS & DASH Streaming](#hls--dash-streaming)
@@ -912,23 +913,100 @@ const { entries: chunks } = await MediaCache.listChunks({ cacheId, key: 'video.m
 await MediaCache.setEvictionGranularity({ cacheId, key: 'video.mp4', granularity: 'chunk' });
 ```
 
-### Video Streaming
+### Inline Video Player (Capacitor / Ionic)
+
+The `<media-cache-player>` web component provides an **inline** native video player
+inside your Capacitor/Ionic app. On iOS it uses **AVPlayer**, on Android **ExoPlayer**,
+and on web a standard `<video>` element with optional MSE caching — all backed by
+the media cache. This is the same native playback pipeline used by the React Native
+and Flutter SDKs (`CachedVideoView` / `CachedVideoPlayerController`).
+
+#### How it works
+
+On native platforms the component creates a native player view as an **overlay**
+positioned at the exact screen coordinates of the web component. A `ResizeObserver`
+and scroll listeners (including Ionic's `ionScroll`) keep the native view aligned
+as the user scrolls and the layout changes. All positioning logic lives inside the
+module — consumer apps just drop the component in and set attributes.
+
+```
+┌─────────────────────────┐
+│   Native View Hierarchy │
+│                         │
+│   ┌─ rootView ────────┐ │
+│   │  WKWebView        │ │   ← web content renders here
+│   │  AVPlayerLayer ◄──│─│── native player overlay, positioned
+│   │  (overlay)        │ │   at web component's screen coords
+│   └───────────────────┘ │
+└─────────────────────────┘
+```
+
+#### Usage
+
+```html
+<!-- Size with CSS — native player matches automatically -->
+<media-cache-player
+  url="https://cdn.example.com/video.mp4"
+  cache-id="my-cache"
+  prefetch-strategy="progressive"
+  style="width: 100%; aspect-ratio: 16/9;"
+></media-cache-player>
+```
+
+#### Programmatic control
 
 ```typescript
-// Native overlay (ExoPlayer on Android, AVPlayer on iOS, <video> on web)
-const { playerId } = await MediaCache.playVideo({
+// Create the player (native AVPlayer / ExoPlayer is instantiated)
+const { playerId, cacheKey } = await MediaCache.createPlayer({
   cacheId,
   url: 'https://cdn.example.com/video.mp4',
-  prefetchStrategy: 'progressive',
-  x: 0, y: 100, width: 360, height: 200,
+  prefetchStrategy: 'progressive',   // or 'full' for offline caching
 });
 
-await MediaCache.pauseVideo({ playerId });
-await MediaCache.resumeVideo({ playerId });
-await MediaCache.seekVideo({ playerId, positionMs: 30000 });
-await MediaCache.destroyVideo({ playerId });
+// Set player-id on the web component to activate scroll tracking
+playerElement.setAttribute('player-id', playerId);
 
-// Or use streaming sessions for custom player integration
+// Control playback
+await MediaCache.playerPlay({ playerId });
+await MediaCache.playerPause({ playerId });
+await MediaCache.playerSeek({ playerId, positionMs: 30000 });
+await MediaCache.playerSetFullscreen({ playerId, fullscreen: true });
+await MediaCache.destroyPlayer({ playerId });
+```
+
+#### Playback events
+
+```typescript
+MediaCache.addListener('videoPlaybackEvent', (event) => {
+  if (event.playerId === playerId) {
+    console.log(`${event.currentTime}s / ${event.duration}s`);
+    if (event.error) console.error(event.error);
+  }
+});
+```
+
+#### Cache key
+
+The native player uses the **video URL** as the cache key. When polling
+`getTotalSize` or `getBufferedRanges`, pass the URL (or the `cacheKey` returned
+by `createPlayer`) — not a custom key:
+
+```typescript
+const { size } = await MediaCache.getTotalSize({ cacheId, key: cacheKey });
+const { ranges } = await MediaCache.getBufferedRanges({ cacheId, key: cacheKey });
+```
+
+#### Fullscreen
+
+Call `playerSetFullscreen` to move the native player in front of the WebView and
+expand it to full screen. Call again with `fullscreen: false` to return to inline.
+
+#### Streaming Sessions (advanced)
+
+For custom player integration (e.g. your own ExoPlayer or AVPlayer setup), use
+streaming sessions directly:
+
+```typescript
 const { sessionId } = await MediaCache.createStreamingSession({
   cacheId,
   key: 'hero-video',
@@ -941,8 +1019,6 @@ await MediaCache.requestRange({ cacheId, sessionId, start: 0, end: 5_000_000 });
 const { ranges } = await MediaCache.getBufferedRanges({ cacheId, key: 'hero-video' });
 await MediaCache.destroyStreamingSession({ cacheId, sessionId });
 ```
-
-The native video overlay (`playVideo`) renders a platform-native player on top of the WebView, fully backed by the cache. On web it falls back to a standard `<video>` element.
 
 ### Events
 

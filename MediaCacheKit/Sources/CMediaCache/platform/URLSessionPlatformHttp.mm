@@ -227,10 +227,5 @@ mc_cache_t mc_create_with_urlsession(const mc_config_t* c) {
     if (c->cleanup_interval_ms > 0) cfg.cleanupIntervalMs = c->cleanup_interval_ms;
     cfg.debug = c->debug != 0;
     cfg.http = mediacache::createURLSessionHttp();
-    if (c->custom_eviction_policy) {
-        auto* sp = static_cast<std::shared_ptr<mediacache::IEvictionPolicy>*>(c->custom_eviction_policy);
-        cfg.evictionPolicy = *sp;
-        delete sp;
-    }
     return static_cast<mc_cache_t>(new mediacache::MediaCache(cfg));
 }

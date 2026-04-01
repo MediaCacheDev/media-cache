@@ -1,6 +1,6 @@
 class DemoConfig {
   static const videoUrl =
-      'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4';
+      'https://download.blender.org/peach/bigbuckbunny_movies/BigBuckBunny_320x180.mp4';
 
   static final imageUrls = List.generate(
     5,

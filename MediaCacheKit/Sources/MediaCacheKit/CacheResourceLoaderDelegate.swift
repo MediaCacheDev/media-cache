@@ -170,6 +170,7 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
 
     /// Issues a single HEAD request to the original URL to discover the file
     /// size. Called at most once; subsequent calls are no-ops.
+    /// Falls back to a GET with Range: bytes=0-0 if HEAD fails.
     private func resolveContentLengthIfNeeded() {
         var shouldResolve = false
         resolveOnce.sync {
@@ -184,7 +185,28 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
 
         os_log(.info, log: log, "resolving content length via HEAD key=%{public}@", key)
 
-        var request = URLRequest(url: originalURL)
+        let timeout: TimeInterval = 10
+
+        // Attempt HEAD request
+        var resolved = headContentLength(timeout: timeout)
+
+        // Fallback: use a Range GET to extract Content-Range header
+        if resolved <= 0 {
+            os_log(.info, log: log, "HEAD failed, trying Range GET fallback key=%{public}@", key)
+            resolved = rangeGetContentLength(timeout: timeout)
+        }
+
+        if resolved > 0 {
+            contentLength = resolved
+            os_log(.info, log: log, "content length resolved: %lld bytes key=%{public}@",
+                   resolved, key)
+        } else {
+            os_log(.error, log: log, "content length resolution failed key=%{public}@", key)
+        }
+    }
+
+    private func headContentLength(timeout: TimeInterval) -> Int64 {
+        var request = URLRequest(url: originalURL, timeoutInterval: timeout)
         request.httpMethod = "HEAD"
 
         let sem = DispatchSemaphore(value: 0)
@@ -197,15 +219,47 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
             sem.signal()
         }
         task.resume()
-        sem.wait()
 
-        if resolved > 0 {
-            contentLength = resolved
-            os_log(.info, log: log, "content length resolved: %lld bytes key=%{public}@",
-                   resolved, key)
-        } else {
-            os_log(.error, log: log, "content length resolution failed key=%{public}@", key)
+        let result = sem.wait(timeout: .now() + timeout + 2)
+        if result == .timedOut {
+            task.cancel()
+            os_log(.error, log: log, "HEAD request timed out key=%{public}@", key)
         }
+        return resolved
+    }
+
+    private func rangeGetContentLength(timeout: TimeInterval) -> Int64 {
+        var request = URLRequest(url: originalURL, timeoutInterval: timeout)
+        request.httpMethod = "GET"
+        request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+
+        let sem = DispatchSemaphore(value: 0)
+        var resolved: Int64 = -1
+
+        let task = URLSession.shared.dataTask(with: request) { _, response, _ in
+            if let http = response as? HTTPURLResponse {
+                // Content-Range: bytes 0-0/12345678
+                if let contentRange = http.value(forHTTPHeaderField: "Content-Range"),
+                   let slashIdx = contentRange.lastIndex(of: "/") {
+                    let sizeStr = contentRange[contentRange.index(after: slashIdx)...]
+                    if sizeStr != "*", let total = Int64(sizeStr) {
+                        resolved = total
+                    }
+                }
+                // Fallback: non-206 might still have Content-Length
+                if resolved <= 0 {
+                    resolved = http.expectedContentLength
+                }
+            }
+            sem.signal()
+        }
+        task.resume()
+
+        let result = sem.wait(timeout: .now() + timeout + 2)
+        if result == .timedOut {
+            task.cancel()
+        }
+        return resolved
     }
 
     /// Dynamically resize the in-memory tee buffer for this key based on

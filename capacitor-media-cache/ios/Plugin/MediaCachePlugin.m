@@ -33,9 +33,12 @@ CAP_PLUGIN(MediaCachePlugin, "MediaCache",
     CAP_PLUGIN_METHOD(requestRange, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(sessionPlayerIdle, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(getBufferedRanges, CAPPluginReturnPromise);
-    CAP_PLUGIN_METHOD(playVideo, CAPPluginReturnPromise);
-    CAP_PLUGIN_METHOD(pauseVideo, CAPPluginReturnPromise);
-    CAP_PLUGIN_METHOD(resumeVideo, CAPPluginReturnPromise);
-    CAP_PLUGIN_METHOD(seekVideo, CAPPluginReturnPromise);
-    CAP_PLUGIN_METHOD(destroyVideo, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(createPlayer, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(updatePlayerBounds, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(playerPlay, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(playerPause, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(playerSeek, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(playerSetFullscreen, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(destroyPlayer, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(setPlayerTouchEnabled, CAPPluginReturnPromise);
 )

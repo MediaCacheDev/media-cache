@@ -385,24 +385,38 @@ export interface MediaCachePlugin {
   sessionPlayerIdle(options: { cacheId: string; sessionId: string }): Promise<void>;
   getBufferedRanges(options: { cacheId: string; key: string }): Promise<{ ranges: ByteRange[] }>;
 
-  // Native video overlay (iOS/Android) or MSE-backed video (web)
-  playVideo(options: {
+  // ── Inline video player (hole-punch pattern) ─────────────────────
+  //
+  // On native, creates an AVPlayer (iOS) or ExoPlayer (Android) behind
+  // the transparent WebView.  The `<media-cache-player>` web component
+  // calls updatePlayerBounds automatically on scroll/resize.
+  // On web, embeds an HTML <video> with optional MSE caching.
+
+  createPlayer(options: {
     cacheId: string;
     url: string;
     prefetchStrategy?: VideoPrefetchStrategy;
     cacheStrategy?: CacheStrategy;
-    /** MIME type with codecs for MSE (web only). Default: 'video/mp4; codecs="avc1.42E01E,mp4a.40.2"' */
+    /** MIME type with codecs for MSE (web only). */
     mimeType?: string;
-    x?: number;
-    y?: number;
-    width?: number;
-    height?: number;
   }): Promise<{ playerId: string; cacheKey: string }>;
-  pauseVideo(options: { playerId: string }): Promise<void>;
-  resumeVideo(options: { playerId: string }): Promise<void>;
-  seekVideo(options: { playerId: string; positionMs: number }): Promise<void>;
-  resizeVideo(options: { playerId: string; x: number; y: number; width: number; height: number }): Promise<void>;
-  destroyVideo(options: { playerId: string }): Promise<void>;
+
+  updatePlayerBounds(options: {
+    playerId: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }): Promise<void>;
+
+  playerPlay(options: { playerId: string }): Promise<void>;
+  playerPause(options: { playerId: string }): Promise<void>;
+  playerSeek(options: { playerId: string; positionMs: number }): Promise<void>;
+  playerSetFullscreen(options: { playerId: string; fullscreen: boolean }): Promise<void>;
+  destroyPlayer(options: { playerId: string }): Promise<void>;
+
+  /** Enable/disable touch pass-through for a player region on native. */
+  setPlayerTouchEnabled(options: { playerId: string; enabled: boolean }): Promise<void>;
 
   addListener(
     eventName: 'videoPlaybackEvent',
