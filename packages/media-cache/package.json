@@ -87,6 +87,16 @@
       "import": "./dist/react-native-adapters.js",
       "require": "./dist/react-native-adapters.cjs"
     },
+    "./sw": {
+      "types": "./dist/sw.d.ts",
+      "import": "./dist/sw.js",
+      "require": "./dist/sw.cjs"
+    },
+    "./sw-register": {
+      "types": "./dist/sw-register.d.ts",
+      "import": "./dist/sw-register.js",
+      "require": "./dist/sw-register.cjs"
+    },
     "./global": "./dist/media-cache.global.js",
     "./global/min": "./dist/media-cache.global.min.js"
   },

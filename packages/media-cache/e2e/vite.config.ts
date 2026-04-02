@@ -6,6 +6,11 @@ export default defineConfig({
   resolve: {
     alias: {
       "media-cache/web": path.resolve(__dirname, "../src/web/index.ts"),
+      "media-cache/sw": path.resolve(__dirname, "../src/sw/index.ts"),
+      "media-cache/sw-register": path.resolve(
+        __dirname,
+        "../src/sw-register.ts",
+      ),
     },
   },
 });

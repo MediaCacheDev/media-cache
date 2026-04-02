@@ -1,21 +1,33 @@
 import type { StorageAdapter } from "../../types.js";
+import { keyToUrl } from "../../sw/key-to-url.js";
 
 export interface CacheApiStorageConfig {
   /** Name of the Cache storage bucket. Default: "media-cache" */
   cacheName?: string;
+  /**
+   * Eviction callback invoked when a write hits QuotaExceededError.
+   * Should free space and resolve. If not provided, the error is rethrown.
+   */
+  onQuotaExceeded?: () => Promise<void>;
 }
 
 /**
  * Browser Cache API storage adapter.
  * Uses `caches.open()` / `cache.match()` / `cache.put()` / `cache.delete()`.
  * Well-suited for HTTP response caching and available in browsers + service workers.
+ *
+ * When used with a Service Worker, the SW fetch handler imports the same
+ * `keyToUrl` function to look up responses in this exact bucket — zero
+ * duplication, single source of truth.
  */
 export class CacheApiStorageAdapter implements StorageAdapter {
   private cacheName: string;
   private cachePromise: Promise<Cache> | null = null;
+  private onQuotaExceeded?: () => Promise<void>;
 
   constructor(config: CacheApiStorageConfig = {}) {
     this.cacheName = config.cacheName ?? "media-cache";
+    this.onQuotaExceeded = config.onQuotaExceeded;
   }
 
   private getCache(): Promise<Cache> {
@@ -25,20 +37,16 @@ export class CacheApiStorageAdapter implements StorageAdapter {
     return this.cachePromise;
   }
 
-  private keyToUrl(key: string): string {
-    return `https://media-cache.internal/${encodeURIComponent(key)}`;
-  }
-
   async read(key: string): Promise<ArrayBuffer | null> {
     const cache = await this.getCache();
-    const response = await cache.match(this.keyToUrl(key));
+    const response = await cache.match(keyToUrl(key));
     if (!response) return null;
     return response.arrayBuffer();
   }
 
   async write(key: string, data: ArrayBuffer): Promise<void> {
     const cache = await this.getCache();
-    const url = this.keyToUrl(key);
+    const url = keyToUrl(key);
     const response = new Response(data, {
       headers: {
         "Content-Length": String(data.byteLength),
@@ -46,23 +54,44 @@ export class CacheApiStorageAdapter implements StorageAdapter {
         "X-MediaCache-Key": key,
       },
     });
-    await cache.put(url, response);
+
+    try {
+      await cache.put(url, response);
+    } catch (err: unknown) {
+      if (
+        err instanceof DOMException &&
+        err.name === "QuotaExceededError" &&
+        this.onQuotaExceeded
+      ) {
+        await this.onQuotaExceeded();
+        const retryResponse = new Response(data, {
+          headers: {
+            "Content-Length": String(data.byteLength),
+            "Content-Type": "application/octet-stream",
+            "X-MediaCache-Key": key,
+          },
+        });
+        await cache.put(url, retryResponse);
+      } else {
+        throw err;
+      }
+    }
   }
 
   async delete(key: string): Promise<void> {
     const cache = await this.getCache();
-    await cache.delete(this.keyToUrl(key));
+    await cache.delete(keyToUrl(key));
   }
 
   async exists(key: string): Promise<boolean> {
     const cache = await this.getCache();
-    const response = await cache.match(this.keyToUrl(key));
+    const response = await cache.match(keyToUrl(key));
     return response !== undefined;
   }
 
   async getSize(key: string): Promise<number | null> {
     const cache = await this.getCache();
-    const response = await cache.match(this.keyToUrl(key));
+    const response = await cache.match(keyToUrl(key));
     if (!response) return null;
     const lengthHeader = response.headers.get("Content-Length");
     if (lengthHeader) return parseInt(lengthHeader, 10);
@@ -75,7 +104,7 @@ export class CacheApiStorageAdapter implements StorageAdapter {
     const requests = await cache.keys();
     return requests.map((req) => {
       const url = new URL(req.url);
-      return decodeURIComponent(url.pathname.slice(1)); // strip leading /
+      return decodeURIComponent(url.pathname.slice(1));
     });
   }
 

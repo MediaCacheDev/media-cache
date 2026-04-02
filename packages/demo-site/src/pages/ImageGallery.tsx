@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { cache, storage } from "../cache.ts";
 
 const IMAGES = Array.from({ length: 10 }, (_, i) => ({
@@ -9,17 +9,24 @@ const IMAGES = Array.from({ length: 10 }, (_, i) => ({
 
 interface ImageState {
   status: "idle" | "loading" | "cached" | "error";
-  blobUrl: string | null;
+  /** Direct URL (SW-served) or blob URL (fallback). */
+  src: string | null;
+  isBlob: boolean;
   fromCache: boolean;
+  servedBy: "sw" | "blob" | null;
   loadTimeMs: number | null;
   error: string | null;
 }
 
+const swControlling = !!navigator.serviceWorker?.controller;
+
 function GalleryImage({ url, label }: { url: string; label: string }) {
   const [state, setState] = useState<ImageState>({
     status: "idle",
-    blobUrl: null,
+    src: null,
+    isBlob: false,
     fromCache: false,
+    servedBy: null,
     loadTimeMs: null,
     error: null,
   });
@@ -34,19 +41,36 @@ function GalleryImage({ url, label }: { url: string; label: string }) {
       .then(async (result) => {
         const elapsed = Math.round(performance.now() - start);
 
+        if (swControlling) {
+          setState({
+            status: "cached",
+            src: url,
+            isBlob: false,
+            fromCache: result.fromCache,
+            servedBy: "sw",
+            loadTimeMs: elapsed,
+            error: null,
+          });
+          return;
+        }
+
         let blobUrl: string | null = null;
         try {
           const data = await storage.read(result.metadata.key);
           if (data) {
-            const blob = new Blob([data], { type: result.metadata.contentType || "image/jpeg" });
+            const blob = new Blob([data], {
+              type: result.metadata.contentType || "image/jpeg",
+            });
             blobUrl = URL.createObjectURL(blob);
           }
         } catch {}
 
         setState({
           status: "cached",
-          blobUrl,
+          src: blobUrl,
+          isBlob: true,
           fromCache: result.fromCache,
+          servedBy: "blob",
           loadTimeMs: elapsed,
           error: null,
         });
@@ -55,8 +79,10 @@ function GalleryImage({ url, label }: { url: string; label: string }) {
         const elapsed = Math.round(performance.now() - start);
         setState({
           status: "error",
-          blobUrl: null,
+          src: null,
+          isBlob: false,
           fromCache: false,
+          servedBy: null,
           loadTimeMs: elapsed,
           error: err instanceof Error ? err.message : String(err),
         });
@@ -69,9 +95,9 @@ function GalleryImage({ url, label }: { url: string; label: string }) {
 
   useEffect(() => {
     return () => {
-      if (state.blobUrl) URL.revokeObjectURL(state.blobUrl);
+      if (state.isBlob && state.src) URL.revokeObjectURL(state.src);
     };
-  }, [state.blobUrl]);
+  }, [state.src, state.isBlob]);
 
   return (
     <div className="gallery-item">
@@ -86,10 +112,10 @@ function GalleryImage({ url, label }: { url: string; label: string }) {
             <span>Error: {state.error}</span>
           </div>
         )}
-        {state.blobUrl && (
+        {state.src && (
           <img
             className="gallery-image"
-            src={state.blobUrl}
+            src={state.src}
             alt={label}
             loading="lazy"
           />
@@ -98,8 +124,12 @@ function GalleryImage({ url, label }: { url: string; label: string }) {
       <div className="gallery-meta">
         <span className="gallery-label">{label}</span>
         {state.loadTimeMs != null && (
-          <span className={`gallery-badge ${state.fromCache ? "badge-cached" : "badge-network"}`}>
+          <span
+            className={`gallery-badge ${state.fromCache ? "badge-cached" : "badge-network"}`}
+          >
             {state.fromCache ? "From Cache" : "Downloaded"} · {state.loadTimeMs}ms
+            {state.servedBy === "sw" && " · SW"}
+            {state.servedBy === "blob" && " · Blob"}
           </span>
         )}
       </div>
@@ -128,8 +158,10 @@ export function ImageGalleryPage() {
     <div className="page-header">
       <h1>Image Gallery</h1>
       <p className="page-subtitle">
-        Non-blocking cache loading — all images fire concurrently, each appears as it resolves.
-        Reload to see cached performance.
+        Non-blocking cache loading — all images fire concurrently, each appears
+        as it resolves. When a Service Worker is active, images are served
+        directly from Cache API (no blob URLs).{" "}
+        <strong>SW: {swControlling ? "active" : "not controlling"}</strong>
       </p>
 
       <div className="gallery-controls">
@@ -144,7 +176,11 @@ export function ImageGalleryPage() {
 
       <div className="gallery-grid" key={loadId}>
         {IMAGES.map((img) => (
-          <GalleryImage key={`${img.key}-${loadId}`} url={img.url} label={img.label} />
+          <GalleryImage
+            key={`${img.key}-${loadId}`}
+            url={img.url}
+            label={img.label}
+          />
         ))}
       </div>
     </div>

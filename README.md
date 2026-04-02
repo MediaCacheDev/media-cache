@@ -732,6 +732,104 @@ Available built-in storage adapters:
 
 You can also implement the `StorageAdapter` interface for a custom backend (e.g. a remote API, etc.).
 
+### Service Worker Integration (Optional)
+
+For web apps, media-cache supports optional Service Worker integration that eliminates blob URL overhead for images, audio, and other static resources. When enabled, the SW intercepts fetch events and serves cached responses directly from the **same Cache API bucket** that `CacheApiStorageAdapter` writes to.
+
+**How it works**: `CacheApiStorageAdapter` stores data as `Response` objects keyed by synthetic URLs. The SW fetch handler applies the same key transform (`keyToUrl`) to incoming requests. If a match is found, the `Response` is served directly to the browser's image/audio decoder — no blob URLs, no extra copies.
+
+#### Setup (3 steps)
+
+**1. Create a SW entry file** (e.g. `media-cache-sw.ts`):
+
+```typescript
+import { createMediaCacheSWHandler } from "media-cache/sw";
+
+const handler = createMediaCacheSWHandler({
+  cacheName: "media-cache",      // must match CacheApiStorageAdapter config
+  urlPatterns: [/^https:\/\/cdn\.example\.com/],  // optional filter
+});
+
+self.addEventListener("fetch", handler);
+self.addEventListener("install", () => (self as any).skipWaiting());
+self.addEventListener("activate", (e: any) =>
+  e.waitUntil((self as any).clients.claim())
+);
+```
+
+**2. Register in your app entry:**
+
+```typescript
+import { registerMediaCacheSW } from "media-cache/sw-register";
+
+await registerMediaCacheSW("/media-cache-sw.js", {
+  waitForControl: true,  // blocks until SW is active
+});
+```
+
+**3. Use `CacheApiStorageAdapter` as your storage backend:**
+
+```typescript
+import { createMediaCache } from "media-cache";
+import { CacheApiStorageAdapter } from "media-cache/web";
+
+const cache = createMediaCache({
+  storage: new CacheApiStorageAdapter({ cacheName: "media-cache" }),
+});
+
+// Now images can use the direct URL — no blob URLs needed
+await cache.get(imageUrl);
+img.src = imageUrl;  // SW intercepts and serves from cache
+```
+
+#### First page load
+
+On the very first visit, the SW doesn't exist yet. The registration + `clients.claim()` takes ~50-100ms. Resources requested before the SW is active go straight to the network. For SPAs, `waitForControl: true` avoids this by blocking until the SW is ready. On subsequent visits, the SW is already installed and resolves instantly.
+
+For non-SPA or progressive enhancement, use the `isServiceWorkerControlling()` helper:
+
+```typescript
+import { isServiceWorkerControlling } from "media-cache/sw-register";
+
+if (isServiceWorkerControlling()) {
+  img.src = url;           // SW serves from cache
+} else {
+  img.src = blobUrl;       // blob URL fallback
+}
+```
+
+#### Limitations
+
+- **HTTPS required**: Service Workers only work on secure origins (and `localhost` for development).
+- **Scope**: The SW only intercepts requests within its scope (default: directory of the SW script). Place the SW at the root (`/`) to cover all requests.
+- **Video/MSE**: SW integration does not help video played via MSE (which needs `appendBuffer`, not a `Response`). Continue using `OPFSStorageAdapter` for MSE sessions.
+- **Storage quota**: Cache API shares quota with other browser storage. Call `requestPersistentStorage()` to reduce the risk of silent eviction.
+
+#### Performance comparison
+
+| Serving mode | Extra copies | Blob URL leak risk | Requires SW |
+|---|---|---|---|
+| **Blob URL** (`URL.createObjectURL`) | 2-3 (read + Blob + decode) | Yes (must revoke) | No |
+| **Service Worker** (Cache API direct) | 0 (native decode from Response) | No | Yes |
+
+#### Quota resilience
+
+`CacheApiStorageAdapter` accepts an `onQuotaExceeded` callback that fires when a write hits `QuotaExceededError`. Use it to trigger eviction and retry:
+
+```typescript
+const storage = new CacheApiStorageAdapter({
+  cacheName: "media-cache",
+  onQuotaExceeded: async () => {
+    await cache.sync();  // or custom eviction logic
+  },
+});
+```
+
+Additional helpers from `media-cache/sw-register` and `media-cache/web`:
+
+- `requestPersistentStorage()` — calls `navigator.storage.persist()` to request durable storage
+- `getStorageEstimate()` — wraps `navigator.storage.estimate()` for quota visibility
+
 ### Eviction Policy
 
 Eviction is configurable on all platforms. The three built-in policies work everywhere using the shared string shorthand + flat config fields:
@@ -2938,7 +3036,9 @@ media-cache/
 │   └── media-cache/            Main npm package (single monolith)
 │       └── src/
 │           ├── index.ts            Core cache engine + createMediaCache()
-│           ├── web/                IndexedDB storage, service worker
+│           ├── web/                IndexedDB, Cache API, OPFS storage adapters
+│           ├── sw/                 SW fetch handler + shared keyToUrl
+│           ├── sw-register.ts      Main-thread SW registration helpers
 │           ├── node/               Node.js filesystem adapter
 │           ├── react/              React hooks, CacheProvider, Redux/Zustand
 │           ├── react-native/       RN hooks, storage adapters, backend interface

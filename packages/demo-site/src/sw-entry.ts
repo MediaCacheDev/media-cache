@@ -1,8 +1,11 @@
 /// <reference lib="webworker" />
 import { createSimulator } from "media-cache-server-simulator";
 import type { SimulatorConfig } from "media-cache-server-simulator";
+import { keyToUrl } from "media-cache/sw";
 
 declare const self: ServiceWorkerGlobalScope;
+
+const MEDIA_CACHE_BUCKET = "demo-site-cache";
 
 const DEFAULT_ASSETS = [
   { path: "/api/media/video-small.mp4", size: 50_000, contentType: "video/mp4" },
@@ -54,9 +57,36 @@ self.addEventListener("message", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  if (!url.pathname.startsWith("/api/")) return;
-  event.respondWith(handleApiRequest(event.request));
+  if (event.request.method !== "GET") return;
+
+  // media-cache: serve cached images directly (no blob URLs needed)
+  if (url.pathname.startsWith("/api/media/") && !url.pathname.includes("video") && !url.pathname.includes("stream")) {
+    event.respondWith(serveCachedOrSimulate(event.request));
+    return;
+  }
+
+  // Simulator: handle all /api/ requests
+  if (url.pathname.startsWith("/api/")) {
+    event.respondWith(handleApiRequest(event.request));
+    return;
+  }
 });
+
+/**
+ * Try the media-cache Cache API bucket first (same bucket CacheApiStorageAdapter
+ * writes to). On miss, fall through to the simulator to generate the response.
+ */
+async function serveCachedOrSimulate(request: Request): Promise<Response> {
+  try {
+    const cacheKey = new URL(request.url).pathname;
+    const bucket = await caches.open(MEDIA_CACHE_BUCKET);
+    const cached = await bucket.match(keyToUrl(cacheKey));
+    if (cached) return cached;
+  } catch {
+    // Cache lookup failed — fall through to simulator
+  }
+  return handleApiRequest(request);
+}
 
 async function handleApiRequest(request: Request): Promise<Response> {
   const headers: Record<string, string> = {};

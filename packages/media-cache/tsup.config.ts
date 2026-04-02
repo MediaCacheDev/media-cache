@@ -19,6 +19,8 @@ export default defineConfig([
       solid: "src/solid/index.ts",
       "react-native": "src/react-native/index.ts",
       "react-native-adapters": "src/react-native/adapters/index.ts",
+      sw: "src/sw/index.ts",
+      "sw-register": "src/sw-register.ts",
     },
     format: ["esm", "cjs"],
     dts: true,
