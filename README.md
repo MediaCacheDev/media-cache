@@ -1574,9 +1574,36 @@ await player.load(manifestUrl);
 | Platform | HLS | DASH | How |
 |----------|-----|------|-----|
 | **Android** | Native | Native | ExoPlayer `HlsMediaSource` / `DashMediaSource` through `CacheDataSource` — each segment URL is cached automatically |
-| **iOS** | Native | Not supported | AVPlayer handles HLS natively; segment-level caching via custom URL scheme rewriting (future work) |
+| **iOS** | Native | Not supported by AVPlayer | Local HTTP proxy rewrites m3u8 URIs and caches every segment through `MediaCache` |
 
 On Android, no additional configuration is needed — `cache.dataSourceFactory()` works transparently for HLS, DASH, and progressive streams.
+
+### iOS HLS Caching (Local Proxy)
+
+AVFoundation's `AVAssetResourceLoaderDelegate` cannot serve HLS segment data directly (error -12881). MediaCacheKit solves this with a lightweight `NWListener`-based local HTTP proxy on `127.0.0.1` — zero external dependencies, ~300 lines of Swift.
+
+**How it works:**
+
+1. When `playerItem(for:)` receives a `.m3u8` URL, it starts the proxy (if not already running) and returns an `AVPlayerItem` pointing to `http://127.0.0.1:PORT/playlist?url=<original>`
+2. AVPlayer requests the master playlist through the proxy, which fetches it from the origin and rewrites all URIs (variant streams, segments, keys, init segments) to point back to `localhost`
+3. Each segment request hits `MediaCache.get()` — cache-first, so repeated playback or scrubbing serves from disk instantly
+4. When the player is destroyed, the proxy reference count decrements; it shuts down when the last HLS player is released
+
+**What gets rewritten:** variant stream URIs (`#EXT-X-STREAM-INF`), segment URIs after `#EXTINF`, `#EXT-X-KEY` encryption keys, `#EXT-X-MAP` init segments, `#EXT-X-I-FRAME-STREAM-INF`, and `#EXT-X-SESSION-KEY`.
+
+**Deep cache integration:** Every segment goes through `MCNativeCache` with its original URL as the cache key. Eviction policies, strategies, metrics, events, signed URLs, pinning — all apply to HLS segments automatically, just like progressive files.
+
+```swift
+// Automatic — .m3u8 extension triggers the proxy path
+let item = cache.playerItem(for: hlsURL)
+let player = AVPlayer(playerItem: item)
+player.play()
+
+// Or force HLS mode explicitly
+let item = cache.playerItem(for: url, isHLS: true)
+```
+
+**Live streams** are supported — playlists are fetched fresh from the origin on every request so growing segment lists are always up to date.
 
 ### Manifest Parsers & Sessions
 

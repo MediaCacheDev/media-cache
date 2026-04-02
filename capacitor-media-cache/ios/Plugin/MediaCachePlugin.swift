@@ -67,6 +67,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let containerView: UIView
         let cacheKey: String
         let isBehind: Bool
+        let isHLS: Bool
         var timeObserverToken: Any?
         var statusObservation: NSKeyValueObservation?
         var isFullscreen = false
@@ -686,10 +687,12 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             }
 
             let cacheKey = url.absoluteString
+            let isHLS = url.pathExtension.lowercased() == "m3u8"
             let playerItem = cache.playerItem(
                 for: url,
                 prefetchStrategy: prefetch,
-                strategy: cacheStrategy
+                strategy: cacheStrategy,
+                isHLS: isHLS
             )
             let player = AVPlayer(playerItem: playerItem)
             let playerLayer = AVPlayerLayer(player: player)
@@ -762,6 +765,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                 containerView: containerView,
                 cacheKey: cacheKey,
                 isBehind: isBehind,
+                isHLS: isHLS,
                 timeObserverToken: timeToken,
                 statusObservation: statusObs
             )
@@ -919,9 +923,17 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         holder.statusObservation?.invalidate()
         holder.statusObservation = nil
-        DispatchQueue.main.async {
+
+        let wasHLS = holder.isHLS
+        let cacheId = call.getString("cacheId")
+
+        DispatchQueue.main.async { [weak self] in
             holder.player.pause()
             holder.containerView.removeFromSuperview()
+
+            if wasHLS, let cacheId = cacheId, let cache = self?.caches[cacheId] {
+                cache.releaseHlsProxy()
+            }
         }
         call.resolve()
     }

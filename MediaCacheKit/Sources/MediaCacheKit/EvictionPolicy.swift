@@ -1,4 +1,5 @@
 import Foundation
+import CMediaCache
 
 /// Pluggable eviction policy protocol.
 ///

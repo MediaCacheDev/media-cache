@@ -6,6 +6,9 @@ extension MediaCache {
     /// Creates an `AVURLAsset` whose byte-range requests are routed through the
     /// media cache using a custom `mediacache://` URL scheme.
     ///
+    /// For HLS URLs (`.m3u8`), the asset is created via the local HLS proxy
+    /// instead of the custom scheme + resource loader delegate path.
+    ///
     /// - Parameters:
     ///   - url:              Original remote URL (e.g. `https://cdn.example.com/video.mp4`).
     ///   - key:              Cache key. Defaults to `url.absoluteString`.
@@ -15,6 +18,7 @@ extension MediaCache {
     ///                       `.full` downloads the entire file from byte 0 for
     ///                       offline caching while also streaming to the player.
     ///   - strategy:         Cache strategy. `.cacheOnly` serves only cached data (offline).
+    ///   - isHLS:            Force HLS proxy path. Auto-detected from `.m3u8` extension if `nil`.
     /// - Returns: A configured asset ready for `AVPlayer` / `AVPlayerItem`.
     public func streamingAsset(
         for url: URL,
@@ -22,8 +26,15 @@ extension MediaCache {
         contentLength: Int64 = -1,
         contentType: String = "public.mpeg-4",
         prefetchStrategy: VideoPrefetchStrategy = .progressive,
-        strategy: CacheStrategy? = nil
+        strategy: CacheStrategy? = nil,
+        isHLS: Bool? = nil
     ) -> AVURLAsset {
+        let useHLS = isHLS ?? (url.pathExtension.lowercased() == "m3u8")
+
+        if useHLS {
+            return hlsAsset(for: url)
+        }
+
         let resolvedStrategy = strategy ?? defaultStrategy
         let resolvedKey = key ?? url.absoluteString
 
@@ -61,14 +72,38 @@ extension MediaCache {
         contentLength: Int64 = -1,
         contentType: String = "public.mpeg-4",
         prefetchStrategy: VideoPrefetchStrategy = .progressive,
-        strategy: CacheStrategy? = nil
+        strategy: CacheStrategy? = nil,
+        isHLS: Bool? = nil
     ) -> AVPlayerItem {
         let asset = streamingAsset(for: url, key: key,
                                    contentLength: contentLength,
                                    contentType: contentType,
                                    prefetchStrategy: prefetchStrategy,
-                                   strategy: strategy)
+                                   strategy: strategy,
+                                   isHLS: isHLS)
         return AVPlayerItem(asset: asset)
+    }
+
+    // MARK: - HLS proxy path
+
+    /// Create an `AVURLAsset` that plays an HLS stream through the local proxy,
+    /// with all segments cached through `MediaCache`.
+    private func hlsAsset(for url: URL) -> AVURLAsset {
+        let proxy = HlsProxyServer.acquire(cache: self)
+
+        guard let encodedURL = url.absoluteString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let encodedBase = url.absoluteString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let proxyURL = URL(string: "\(proxy.proxyBase)/playlist?url=\(encodedURL)&base=\(encodedBase)") else {
+            fatalError("MediaCacheKit: Unable to construct HLS proxy URL for \(url)")
+        }
+
+        NSLog("[MediaCache] HLS via proxy: %@ → %@", url.absoluteString, proxyURL.absoluteString)
+        return AVURLAsset(url: proxyURL)
+    }
+
+    /// Release the HLS proxy reference for this player. Call when the player is destroyed.
+    public func releaseHlsProxy() {
+        HlsProxyServer.release()
     }
 }
 

@@ -25,6 +25,11 @@ let package = Package(
             dependencies: ["CMediaCache"],
             path: "Sources/MediaCacheKit"
         ),
+        .testTarget(
+            name: "MediaCacheKitTests",
+            dependencies: ["MediaCacheKit"],
+            path: "Tests/MediaCacheKitTests"
+        ),
     ],
     cxxLanguageStandard: .cxx17
 )
