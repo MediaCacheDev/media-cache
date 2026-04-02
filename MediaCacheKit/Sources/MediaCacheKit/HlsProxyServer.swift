@@ -182,6 +182,8 @@ public final class HlsProxyServer {
             return
         }
 
+        let extraQuery = params["strategy"].map { "strategy=\($0)" }
+
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
 
@@ -191,7 +193,7 @@ public final class HlsProxyServer {
                     self.sendError(connection, status: 502, message: "Invalid playlist encoding")
                     return
                 }
-                let rewritten = HlsPlaylistRewriter.rewrite(text, baseURL: playlistURL, proxyBase: self.proxyBase)
+                let rewritten = HlsPlaylistRewriter.rewrite(text, baseURL: playlistURL, proxyBase: self.proxyBase, extraQuery: extraQuery)
                 let body = Data(rewritten.utf8)
                 self.sendResponse(connection, status: 200, contentType: "application/vnd.apple.mpegurl", body: body)
             } catch {
@@ -208,12 +210,13 @@ public final class HlsProxyServer {
             sendError(connection, status: 400, message: "Missing url param")
             return
         }
+        let strategy = Self.parseStrategy(params["strategy"])
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
 
             do {
-                let data = try self.fetchSegmentData(url: urlString)
+                let data = try self.fetchSegmentData(url: urlString, strategy: strategy)
                 let contentType = HlsContentType.from(urlString: urlString)
                 self.sendResponse(connection, status: 200, contentType: contentType, body: data)
             } catch {
@@ -230,18 +233,24 @@ public final class HlsProxyServer {
             sendError(connection, status: 400, message: "Missing url param")
             return
         }
+        let strategy = Self.parseStrategy(params["strategy"])
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
 
             do {
-                let data = try self.fetchSegmentData(url: urlString)
+                let data = try self.fetchSegmentData(url: urlString, strategy: strategy)
                 self.sendResponse(connection, status: 200, contentType: "application/octet-stream", body: data)
             } catch {
                 NSLog("[HlsProxy] Key fetch/cache error for %@: %@", urlString, error.localizedDescription)
                 self.sendError(connection, status: 502, message: "Key fetch failed")
             }
         }
+    }
+
+    private static func parseStrategy(_ raw: String?) -> CacheStrategy {
+        guard let raw = raw, let val = Int32(raw) else { return .cacheFirst }
+        return CacheStrategy(rawValue: val) ?? .cacheFirst
     }
 
     // MARK: - HTTP Response helpers

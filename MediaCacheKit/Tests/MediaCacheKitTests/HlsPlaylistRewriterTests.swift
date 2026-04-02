@@ -290,4 +290,63 @@ final class HlsPlaylistRewriterTests: XCTestCase {
         XCTAssertEqual(segmentLines.count, 3)
         XCTAssertFalse(result.contains("#EXT-X-ENDLIST"))
     }
+
+    // MARK: - Strategy propagation via extraQuery
+
+    func testExtraQueryAppendedToSegmentAndPlaylistURLs() {
+        let master = """
+        #EXTM3U
+        #EXT-X-STREAM-INF:BANDWIDTH=800000
+        360p/playlist.m3u8
+        """
+        let base = URL(string: "https://cdn.example.com/live/master.m3u8")!
+        let result = HlsPlaylistRewriter.rewrite(master, baseURL: base, proxyBase: proxyBase, extraQuery: "strategy=2")
+
+        let lines = result.components(separatedBy: "\n")
+        let playlistLine = lines.first { $0.hasPrefix("http://127.0.0.1:8765/playlist") }!
+        XCTAssertTrue(playlistLine.contains("&strategy=2"))
+    }
+
+    func testExtraQueryAppendedToSegmentURIs() {
+        let media = """
+        #EXTM3U
+        #EXTINF:10.0,
+        segment0.ts
+        """
+        let base = URL(string: "https://cdn.example.com/vod/playlist.m3u8")!
+        let result = HlsPlaylistRewriter.rewrite(media, baseURL: base, proxyBase: proxyBase, extraQuery: "strategy=3")
+
+        let lines = result.components(separatedBy: "\n")
+        let segmentLine = lines.first { $0.hasPrefix("http://127.0.0.1:8765/segment") }!
+        XCTAssertTrue(segmentLine.contains("&strategy=3"))
+    }
+
+    func testExtraQueryAppendedToKeyAndMapURIs() {
+        let media = """
+        #EXTM3U
+        #EXT-X-KEY:METHOD=AES-128,URI="key.bin"
+        #EXT-X-MAP:URI="init.mp4"
+        #EXTINF:10.0,
+        segment0.ts
+        """
+        let base = URL(string: "https://cdn.example.com/vod/playlist.m3u8")!
+        let result = HlsPlaylistRewriter.rewrite(media, baseURL: base, proxyBase: proxyBase, extraQuery: "strategy=1")
+
+        XCTAssertTrue(result.contains("/key?url=") && result.contains("&strategy=1"))
+        XCTAssertTrue(result.contains("/segment?url=") && result.contains("&strategy=1"))
+    }
+
+    func testNoExtraQueryWhenNil() {
+        let media = """
+        #EXTM3U
+        #EXTINF:10.0,
+        segment0.ts
+        """
+        let base = URL(string: "https://cdn.example.com/vod/playlist.m3u8")!
+        let result = HlsPlaylistRewriter.rewrite(media, baseURL: base, proxyBase: proxyBase, extraQuery: nil)
+
+        let lines = result.components(separatedBy: "\n")
+        let segmentLine = lines.first { $0.hasPrefix("http://127.0.0.1:8765/segment") }!
+        XCTAssertFalse(segmentLine.contains("&strategy="))
+    }
 }

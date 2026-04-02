@@ -19,18 +19,15 @@ extension HlsProxyServer {
 
     /// Fetch a resource from the network through `MediaCache`, which automatically
     /// stores it on disk. Returns `(data, fromCache)`.
-    ///
-    /// Uses `cacheFirst` strategy: if the segment is already cached, the network
-    /// is not hit; otherwise the C++ core downloads and stores it.
-    func fetchAndCache(url: String) throws -> (data: Data, fromCache: Bool) {
-        let result = try cache.get(url, strategy: .cacheFirst)
+    func fetchAndCache(url: String, strategy: CacheStrategy = .cacheFirst) throws -> (data: Data, fromCache: Bool) {
+        let result = try cache.get(url, strategy: strategy)
         let data = try Data(contentsOf: URL(fileURLWithPath: result.uri))
         return (data, result.fromCache)
     }
 
     /// Fetch and cache, returning only the raw data. Throws on failure.
-    func fetchSegmentData(url: String) throws -> Data {
-        try fetchAndCache(url: url).data
+    func fetchSegmentData(url: String, strategy: CacheStrategy = .cacheFirst) throws -> Data {
+        try fetchAndCache(url: url, strategy: strategy).data
     }
 
     /// The underlying `MediaCache` instance. Exposed so callers (e.g. tests)

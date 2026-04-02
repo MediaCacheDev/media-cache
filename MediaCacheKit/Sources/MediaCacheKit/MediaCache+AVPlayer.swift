@@ -31,11 +31,11 @@ extension MediaCache {
     ) -> AVURLAsset {
         let useHLS = isHLS ?? (url.pathExtension.lowercased() == "m3u8")
 
-        if useHLS {
-            return hlsAsset(for: url)
-        }
-
         let resolvedStrategy = strategy ?? defaultStrategy
+
+        if useHLS {
+            return hlsAsset(for: url, strategy: resolvedStrategy)
+        }
         let resolvedKey = key ?? url.absoluteString
 
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
@@ -88,16 +88,16 @@ extension MediaCache {
 
     /// Create an `AVURLAsset` that plays an HLS stream through the local proxy,
     /// with all segments cached through `MediaCache`.
-    private func hlsAsset(for url: URL) -> AVURLAsset {
+    private func hlsAsset(for url: URL, strategy: CacheStrategy) -> AVURLAsset {
         let proxy = HlsProxyServer.acquire(cache: self)
 
         guard let encodedURL = url.absoluteString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let encodedBase = url.absoluteString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let proxyURL = URL(string: "\(proxy.proxyBase)/playlist?url=\(encodedURL)&base=\(encodedBase)") else {
+              let proxyURL = URL(string: "\(proxy.proxyBase)/playlist?url=\(encodedURL)&base=\(encodedBase)&strategy=\(strategy.rawValue)") else {
             fatalError("MediaCacheKit: Unable to construct HLS proxy URL for \(url)")
         }
 
-        NSLog("[MediaCache] HLS via proxy: %@ → %@", url.absoluteString, proxyURL.absoluteString)
+        NSLog("[MediaCache] HLS via proxy (strategy=%d): %@ → %@", strategy.rawValue, url.absoluteString, proxyURL.absoluteString)
         return AVURLAsset(url: proxyURL)
     }
 
