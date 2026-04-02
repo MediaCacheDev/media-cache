@@ -85,5 +85,9 @@ desktop_example/build/
 *.dylib
 *.apk
 
+# Playwright
+test-results/
+playwright-report/
+
 # macOS
 .DS_Store

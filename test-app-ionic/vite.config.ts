@@ -14,4 +14,13 @@ export default defineConfig({
       'media-cache': path.resolve(__dirname, '../packages/media-cache/dist/index.js'),
     },
   },
+  server: {
+    proxy: {
+      '/video-proxy': {
+        target: 'https://download.blender.org',
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/video-proxy/, ''),
+      },
+    },
+  },
 });

@@ -727,9 +727,10 @@ Available built-in storage adapters:
 | Adapter | Import | Description |
 |---------|--------|-------------|
 | `IndexedDBStorageAdapter` | `media-cache/web` | Default. Good all-round storage for most apps. |
-| `CacheAPIStorageAdapter` | `media-cache/web` | Uses the browser Cache API. Better for request/response patterns. |
+| `CacheApiStorageAdapter` | `media-cache/web` | Uses the browser Cache API. Better for request/response patterns. |
+| `OPFSStorageAdapter` | `media-cache/web` | **Origin Private File System.** Fastest option for large media — bypasses IndexedDB transaction overhead with near-direct disk I/O. Chrome 102+, Firefox 111+, Safari 15.2+. |
 
-You can also implement the `WebStorageAdapter` interface for a custom backend (e.g. OPFS, a remote API, etc.).
+You can also implement the `StorageAdapter` interface for a custom backend (e.g. a remote API, etc.).
 
 ### Eviction Policy
 
@@ -1868,7 +1869,6 @@ You can use the **class-style** pattern for a clean, typed API — just like the
 ```typescript
 // priority-eviction-policy.ts — define once in your app
 import type { EvictionPolicyConfig } from 'capacitor-media-cache';
-// (or from '@anthropic/media-cache-react-native')
 
 export class PriorityEvictionPolicy implements EvictionPolicyConfig {
   readonly type = 'priority'; // required — must match the C++ factory name

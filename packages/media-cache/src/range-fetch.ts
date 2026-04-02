@@ -59,6 +59,12 @@ export async function fetchRange(
     signal?: AbortSignal;
   } = {}
 ): Promise<RangeFetchResult> {
+  if (end <= start) {
+    throw new Error(
+      `[MediaCache] Invalid range: start=${start} end=${end} for "${url}"`
+    );
+  }
+
   const headers: Record<string, string> = {
     ...options.headers,
     Range: `bytes=${start}-${end - 1}`,

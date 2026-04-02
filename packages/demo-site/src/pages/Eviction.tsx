@@ -11,6 +11,7 @@ function formatBytes(bytes: number): string {
 
 export function EvictionPage() {
   const snap = useCacheSnapshot();
+  const entries = Object.values(snap.entries);
   const [filling, setFilling] = useState(false);
 
   const fillCache = useCallback(async () => {
@@ -43,7 +44,7 @@ export function EvictionPage() {
     await cache.invalidate(url, { mode: "hard" });
   }, []);
 
-  const totalSize = snap.entries.reduce((sum, e) => sum + e.size, 0);
+  const totalSize = entries.reduce((sum, e) => sum + e.size, 0);
 
   return (
     <div>
@@ -72,7 +73,7 @@ export function EvictionPage() {
         </div>
         <div className="card">
           <h2>Entries</h2>
-          <div className="metric-value" style={{ fontSize: 24 }}>{snap.entries.length}</div>
+          <div className="metric-value" style={{ fontSize: 24 }}>{entries.length}</div>
         </div>
         <div className="card">
           <h2>Errors</h2>
@@ -92,7 +93,7 @@ export function EvictionPage() {
         </div>
       </div>
 
-      {snap.entries.length > 0 && (
+      {entries.length > 0 && (
         <div className="card">
           <h2>Entries (LRU Order — oldest first)</h2>
           <table className="entries-table">
@@ -105,7 +106,7 @@ export function EvictionPage() {
               </tr>
             </thead>
             <tbody>
-              {[...snap.entries]
+              {[...entries]
                 .sort((a, b) => a.lastAccessedAt - b.lastAccessedAt)
                 .map((entry) => (
                   <tr key={entry.key}>

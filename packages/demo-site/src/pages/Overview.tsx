@@ -9,6 +9,7 @@ function formatBytes(bytes: number): string {
 
 export function OverviewPage() {
   const snap = useCacheSnapshot();
+  const entries = Object.values(snap.entries);
 
   return (
     <div>
@@ -43,7 +44,7 @@ export function OverviewPage() {
         <div className="card">
           <h2>Cached Entries</h2>
           <div className="metric-value" style={{ fontSize: 32 }}>
-            {snap.entries.length}
+            {entries.length}
           </div>
         </div>
       </div>
@@ -62,7 +63,7 @@ export function OverviewPage() {
         </p>
       </div>
 
-      {snap.entries.length > 0 && (
+      {entries.length > 0 && (
         <div className="card" style={{ marginTop: 16 }}>
           <h2>Cached Entries</h2>
           <table className="entries-table">
@@ -76,7 +77,7 @@ export function OverviewPage() {
               </tr>
             </thead>
             <tbody>
-              {snap.entries.map((e) => (
+              {entries.map((e) => (
                 <tr key={e.key}>
                   <td>{e.key.length > 25 ? `...${e.key.slice(-25)}` : e.key}</td>
                   <td>{e.url.length > 30 ? `...${e.url.slice(-30)}` : e.url}</td>

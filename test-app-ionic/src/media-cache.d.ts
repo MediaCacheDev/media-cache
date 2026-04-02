@@ -47,4 +47,15 @@ declare module 'media-cache/web' {
     listKeys(prefix?: string): Promise<string[]>;
     getTotalSize(): Promise<number>;
   }
+
+  export class OPFSStorageAdapter {
+    constructor(opts?: { directoryName?: string });
+    read(key: string): Promise<ArrayBuffer | null>;
+    write(key: string, data: ArrayBuffer): Promise<void>;
+    delete(key: string): Promise<void>;
+    exists(key: string): Promise<boolean>;
+    getSize(key: string): Promise<number | null>;
+    listKeys(prefix?: string): Promise<string[]>;
+    getTotalSize(): Promise<number>;
+  }
 }

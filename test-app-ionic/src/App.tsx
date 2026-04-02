@@ -71,7 +71,6 @@ function buildCacheConfig(): CacheConfig {
   };
 
   if (!Capacitor.isNativePlatform()) {
-    // Web: class instance — pluggable, same params as native
     config.web = {
       storage: new IndexedDBStorageAdapter({ dbName: 'mediacache_ionic' }),
       evictionPolicy: new DecayEvictionPolicy(decayConfig),

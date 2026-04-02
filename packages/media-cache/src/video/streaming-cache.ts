@@ -227,11 +227,16 @@ export function createStreamingSession(
     }
 
     if (!supportsRanges) {
-      const result = await fetchRange(url, 0, totalSize ?? 0, fetcher, {
-        signal: controller.signal,
-      });
-      await rangeStore.writeRange(key, 0, result.data);
-      onChunkReceived?.(0, result.data);
+      // Server doesn't support ranges — plain GET for the entire file
+      const response = await fetcher(url, { signal: controller.signal });
+      if (!response.ok) {
+        throw new Error(`[MediaCache] Full fetch failed: HTTP ${response.status} for "${url}"`);
+      }
+      const data = await response.arrayBuffer();
+      totalSize = data.byteLength;
+      await rangeStore.writeRange(key, 0, data);
+      onChunkReceived?.(0, data);
+      onMetadataUpdate?.(key, url, totalSize);
       return;
     }
 

@@ -1,5 +1,9 @@
 import { useCacheSnapshot } from "../hooks/use-cache-snapshot.ts";
 
+type Snapshot = ReturnType<typeof useCacheSnapshot>;
+type StoreEntryRow = Snapshot["entries"][string];
+type DownloadRow = Snapshot["downloads"][string];
+
 function formatBytes(bytes: number): string {
   if (bytes === 0) return "0 B";
   const units = ["B", "KB", "MB", "GB"];
@@ -9,7 +13,8 @@ function formatBytes(bytes: number): string {
 
 export function StateDrawer({ open }: { open: boolean }) {
   const snap = useCacheSnapshot();
-  const downloads = Object.values(snap.downloads);
+  const entries = Object.values(snap.entries) as StoreEntryRow[];
+  const downloads = Object.values(snap.downloads) as DownloadRow[];
   const activeDownloads = downloads.filter((d) => d.status === "downloading");
 
   return (
@@ -78,14 +83,14 @@ export function StateDrawer({ open }: { open: boolean }) {
       )}
 
       <div className="drawer-section">
-        <h3>Cached Entries ({snap.entries.length})</h3>
-        {snap.entries.length === 0 ? (
+        <h3>Cached Entries ({entries.length})</h3>
+        {entries.length === 0 ? (
           <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
             No entries cached yet.
           </div>
         ) : (
           <div style={{ maxHeight: 300, overflowY: "auto" }}>
-            {snap.entries.map((entry) => (
+            {entries.map((entry) => (
               <div
                 key={entry.key}
                 style={{

@@ -1,6 +1,13 @@
-import { createMediaCache, createCacheStore, MemoryStorageAdapter } from "media-cache";
+import { createMediaCache, createCacheStore } from "media-cache";
+import { OPFSStorageAdapter, IndexedDBStorageAdapter } from "media-cache/web";
 
-export const storage = new MemoryStorageAdapter();
+const supportsOPFS = typeof navigator?.storage?.getDirectory === "function";
+
+export const storage = supportsOPFS
+  ? new OPFSStorageAdapter({ directoryName: "demo-site-cache" })
+  : new IndexedDBStorageAdapter({ dbName: "demo-site-cache" });
+
+export const storageBackend = supportsOPFS ? "OPFS" : "IndexedDB";
 
 export const cache = createMediaCache({
   storage,

@@ -1,5 +1,5 @@
 import { useState, useCallback } from "react";
-import { cache } from "../cache.ts";
+import { cache, storageBackend } from "../cache.ts";
 import { useCacheSnapshot } from "../hooks/use-cache-snapshot.ts";
 
 function formatBytes(bytes: number): string {
@@ -11,6 +11,7 @@ function formatBytes(bytes: number): string {
 
 export function StorageExplorerPage() {
   const snap = useCacheSnapshot();
+  const entries = Object.values(snap.entries);
   const [clearing, setClearing] = useState(false);
 
   const handleClear = useCallback(async () => {
@@ -26,7 +27,7 @@ export function StorageExplorerPage() {
     await cache.delete(key);
   }, []);
 
-  const totalSize = snap.entries.reduce((sum, e) => sum + e.size, 0);
+  const totalSize = entries.reduce((sum, e) => sum + e.size, 0);
 
   return (
     <div>
@@ -41,23 +42,27 @@ export function StorageExplorerPage() {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 16, marginBottom: 20 }}>
         <div className="card">
           <h2>Total Entries</h2>
-          <div className="metric-value" style={{ fontSize: 28 }}>{snap.entries.length}</div>
+          <div className="metric-value" style={{ fontSize: 28 }}>{entries.length}</div>
         </div>
         <div className="card">
           <h2>Total Size</h2>
           <div className="metric-value" style={{ fontSize: 28 }}>{formatBytes(totalSize)}</div>
+        </div>
+        <div className="card">
+          <h2>Backend</h2>
+          <div className="metric-value" style={{ fontSize: 28 }}>{storageBackend}</div>
         </div>
       </div>
 
       <div className="card">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
           <h2 style={{ margin: 0 }}>Entries</h2>
-          <button className="btn btn-danger" onClick={handleClear} disabled={clearing || snap.entries.length === 0}>
+          <button className="btn btn-danger" onClick={handleClear} disabled={clearing || entries.length === 0}>
             {clearing ? "Clearing..." : "Clear All"}
           </button>
         </div>
 
-        {snap.entries.length === 0 ? (
+        {entries.length === 0 ? (
           <p style={{ color: "var(--text-secondary)" }}>
             Cache is empty. Fetch some resources from the Cache Strategies page to populate it.
           </p>
@@ -75,7 +80,7 @@ export function StorageExplorerPage() {
               </tr>
             </thead>
             <tbody>
-              {snap.entries.map((entry) => (
+              {entries.map((entry) => (
                 <tr key={entry.key}>
                   <td>{entry.key.length > 20 ? `...${entry.key.slice(-20)}` : entry.key}</td>
                   <td>{entry.url.split("/").pop()}</td>
