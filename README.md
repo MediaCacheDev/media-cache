@@ -802,7 +802,7 @@ if (isServiceWorkerControlling()) {
 
 - **HTTPS required**: Service Workers only work on secure origins (and `localhost` for development).
 - **Scope**: The SW only intercepts requests within its scope (default: directory of the SW script). Place the SW at the root (`/`) to cover all requests.
-- **Video/MSE**: SW integration does not help video played via MSE (which needs `appendBuffer`, not a `Response`). Continue using `OPFSStorageAdapter` for MSE sessions.
+- **Video/MSE**: Cache API SW serving does not help video played via MSE (which needs `appendBuffer`, not a `Response`). For MSE-based playback, continue using `OPFSStorageAdapter`. For progressive video (`<video src>`), see [SW Range Video Serving](#sw-range-video-serving-opfs) below.
 - **Storage quota**: Cache API shares quota with other browser storage. Call `requestPersistentStorage()` to reduce the risk of silent eviction.
 
 #### Performance comparison
@@ -829,6 +829,80 @@ Additional helpers from `media-cache/sw-register` and `media-cache/web`:
 
 - `requestPersistentStorage()` — calls `navigator.storage.persist()` to request durable storage
 - `getStorageEstimate()` — wraps `navigator.storage.estimate()` for quota visibility
+
+#### SW Range Video Serving (OPFS)
+
+For progressive video files (MP4, WebM), the SW can serve Range requests directly from a single OPFS file using zero-copy `File.slice()`. This eliminates the need for MSE boilerplate — just set `<video src={url}>` and the browser handles buffering naturally.
+
+**How it works**: the main thread downloads video data into a single growing OPFS file. A `.meta` sidecar file stores `totalSize` and `contentType`. The SW intercepts Range requests, reads the OPFS file, and returns 206 Partial Content responses. If the requested range exceeds what has been cached so far, the SW falls through to the network. This enables stream-while-caching: playback can start immediately while the download continues in the background.
+
+The close-and-reopen pattern makes progressive writes visible to the SW: after writing each chunk, the writable stream is closed (releasing the OPFS lock) so the SW can see the updated file. Overhead is negligible for typical chunk sizes (256KB-1MB).
+
+**Add `rangeStorage` to your SW entry file:**
+
+```typescript
+import { createMediaCacheSWHandler } from "media-cache/sw";
+
+const handler = createMediaCacheSWHandler({
+  cacheName: "media-cache",
+  rangeStorage: {
+    directoryName: "media-cache",       // must match OPFSStorageAdapter config
+    urlPatterns: [/\.mp4$/, /\.webm$/], // which URLs to serve as Range
+    resolveKey: (url) => new URL(url).pathname,
+  },
+});
+
+self.addEventListener("fetch", handler);
+self.addEventListener("install", () => (self as any).skipWaiting());
+self.addEventListener("activate", (e: any) =>
+  e.waitUntil((self as any).clients.claim())
+);
+```
+
+**Write the video file + metadata from the main thread:**
+
+```typescript
+import { OPFSStorageAdapter } from "media-cache/web";
+import { keyToFilename } from "media-cache/sw";
+
+const adapter = new OPFSStorageAdapter({ directoryName: "media-cache" });
+
+// Write video data (can be done progressively, chunk by chunk)
+await adapter.write(cacheKey, videoData);
+
+// Write .meta sidecar so the SW knows totalSize and contentType
+const root = await navigator.storage.getDirectory();
+const dir = await root.getDirectoryHandle("media-cache");
+const metaHandle = await dir.getFileHandle(keyToFilename(cacheKey) + ".meta", { create: true });
+const w = await metaHandle.createWritable();
+await w.write(JSON.stringify({ totalSize: 12345678, contentType: "video/mp4" }));
+await w.close();
+```
+
+**Play with a plain `<video>` tag:**
+
+```html
+<video src="/videos/example.mp4" controls></video>
+<!-- SW intercepts Range requests and serves from OPFS cache -->
+```
+
+#### When to use SW Range vs MSE
+
+| Feature | SW Range + OPFS | MSE + RangeStore |
+|---|---|---|
+| Progressive playback | Yes (SW falls through for uncached ranges) | Yes (appendBuffer as chunks arrive) |
+| Chunk-level eviction | No (single file, all or nothing) | Yes (delete individual range fragments) |
+| Seeking during download | Limited to cached portion + network | Full (MSE handles it) |
+| Zero-copy serving | Yes (`File.slice()`) | No (read ArrayBuffer + appendBuffer) |
+| Code complexity | Minimal (`<video src>`) | Higher (createVideoSession, mimeType) |
+| Codec restrictions | Any format the browser supports | MSE codec limitations |
+| HLS/DASH support | No | Yes (via hls.js/dash.js segment caching) |
+| Offline replay | Yes | Yes |
+
+**Recommendations:**
+- Use **SW Range** for product videos, hero backgrounds, tutorials, and any progressive MP4/WebM where simplicity and zero-copy performance matter.
+- Use **MSE + RangeStore** for large files needing chunk-level eviction, HLS/DASH adaptive streaming, or fine-grained seek during progressive download.
+- Both paths can coexist: configure `rangeStorage.urlPatterns` to match video URLs, and Cache API `urlPatterns` for images and other static resources.
 
 ### Eviction Policy
 

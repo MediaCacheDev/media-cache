@@ -1,6 +1,16 @@
 /// <reference lib="webworker" />
 import { keyToUrl } from "./key-to-url.js";
-import type { SWHandlerConfig } from "./types.js";
+import { keyToFilename } from "./opfs-filename.js";
+import { parseRangeHeader, buildRangeResponse } from "./range-utils.js";
+import type { SWHandlerConfig, SWRangeStorageConfig } from "./types.js";
+
+const DEFAULT_OPFS_DIR = "media-cache";
+const DEFAULT_CONTENT_TYPE = "application/octet-stream";
+
+interface VideoMeta {
+  totalSize: number;
+  contentType: string;
+}
 
 function matchesPatterns(
   url: string,
@@ -12,13 +22,103 @@ function matchesPatterns(
   );
 }
 
+// ── OPFS Range serving helpers ──────────────────────────────────────────
+
+let cachedDirHandle: FileSystemDirectoryHandle | null = null;
+let cachedDirName: string | null = null;
+
+async function getOPFSDir(
+  dirName: string,
+): Promise<FileSystemDirectoryHandle> {
+  if (cachedDirHandle && cachedDirName === dirName) return cachedDirHandle;
+  const root = await navigator.storage.getDirectory();
+  cachedDirHandle = await root.getDirectoryHandle(dirName, { create: false });
+  cachedDirName = dirName;
+  return cachedDirHandle;
+}
+
+async function readMeta(
+  dir: FileSystemDirectoryHandle,
+  filename: string,
+): Promise<VideoMeta | null> {
+  try {
+    const metaHandle = await dir.getFileHandle(filename + ".meta");
+    const metaFile = await metaHandle.getFile();
+    const text = await metaFile.text();
+    return JSON.parse(text) as VideoMeta;
+  } catch {
+    return null;
+  }
+}
+
+async function handleRangeRequest(
+  event: FetchEvent,
+  rangeConfig: SWRangeStorageConfig,
+): Promise<Response | null> {
+  const { directoryName = DEFAULT_OPFS_DIR, resolveKey = (u: string) => u } =
+    rangeConfig;
+
+  const cacheKey = resolveKey(event.request.url);
+  const filename = keyToFilename(cacheKey);
+
+  let dir: FileSystemDirectoryHandle;
+  try {
+    dir = await getOPFSDir(directoryName);
+  } catch {
+    return null;
+  }
+
+  let fileHandle: FileSystemFileHandle;
+  try {
+    fileHandle = await dir.getFileHandle(filename);
+  } catch {
+    return null;
+  }
+
+  const file = await fileHandle.getFile();
+  if (file.size === 0) return null;
+
+  const meta = await readMeta(dir, filename);
+  const totalSize = meta?.totalSize ?? file.size;
+  const contentType = meta?.contentType ?? DEFAULT_CONTENT_TYPE;
+
+  const rangeHeader = event.request.headers.get("Range");
+  if (!rangeHeader) {
+    // No Range header — serve the full file only if fully downloaded
+    if (file.size >= totalSize) {
+      return new Response(file, {
+        status: 200,
+        headers: {
+          "Content-Type": contentType,
+          "Content-Length": String(file.size),
+          "Accept-Ranges": "bytes",
+        },
+      });
+    }
+    // Incomplete file, no Range header — fall through to network
+    return null;
+  }
+
+  const range = parseRangeHeader(rangeHeader, totalSize);
+  if (!range) return null;
+
+  // Can we serve this range from what's been cached so far?
+  if (range.start < file.size) {
+    const actualEnd = Math.min(range.end, file.size - 1);
+    const slice = file.slice(range.start, actualEnd + 1);
+    return buildRangeResponse(slice, range.start, actualEnd, totalSize, contentType);
+  }
+
+  // Requested range is beyond what we have — fall through to network
+  return null;
+}
+
+// ── Main handler factory ────────────────────────────────────────────────
+
 /**
  * Create a `fetch` event handler for a Service Worker that serves responses
- * from the same Cache API bucket that `CacheApiStorageAdapter` writes to.
- *
- * The handler applies the identical `keyToUrl()` transform so both the main
- * thread and the SW reference the same synthetic-URL keys — one copy of data,
- * zero mirroring.
+ * from the same Cache API bucket that `CacheApiStorageAdapter` writes to,
+ * and optionally serves video Range requests from OPFS via `File.slice()`.
  *
  * Usage in your SW entry file:
  * ```ts
@@ -27,6 +127,11 @@ function matchesPatterns(
  * const handler = createMediaCacheSWHandler({
  *   cacheName: "media-cache",
  *   urlPatterns: [/^https:\/\/cdn\.example\.com/],
+ *   rangeStorage: {
+ *     directoryName: "media-cache",
+ *     urlPatterns: [/\.mp4$/, /\.webm$/],
+ *     resolveKey: (url) => new URL(url).pathname,
+ *   },
  * });
  *
  * self.addEventListener("fetch", handler);
@@ -43,10 +148,27 @@ export function createMediaCacheSWHandler(
     cacheName,
     urlPatterns,
     resolveKey = (url: string) => url,
+    rangeStorage,
   } = config;
 
   return (event: FetchEvent) => {
     if (event.request.method !== "GET") return;
+
+    // Path 1: OPFS Range serving for video
+    if (
+      rangeStorage &&
+      matchesPatterns(event.request.url, rangeStorage.urlPatterns)
+    ) {
+      event.respondWith(
+        handleRangeRequest(event, rangeStorage).then((response) => {
+          if (response) return response;
+          return fetch(event.request);
+        }),
+      );
+      return;
+    }
+
+    // Path 2: Cache API direct serving (images, small files)
     if (!matchesPatterns(event.request.url, urlPatterns)) return;
 
     event.respondWith(
