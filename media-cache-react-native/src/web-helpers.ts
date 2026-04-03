@@ -34,12 +34,18 @@ export interface WebServiceWorkerOptions {
  */
 export async function setupWebServiceWorker(
   options: WebServiceWorkerOptions,
-): Promise<void> {
-  const { registerMediaCacheSW } = await import('media-cache/sw-register');
-  await registerMediaCacheSW(options.scriptUrl, {
-    scope: options.scope,
-    waitForControl: options.waitForControl,
-  });
+): Promise<boolean> {
+  try {
+    const { registerMediaCacheSW } = await import('media-cache/sw-register');
+    await registerMediaCacheSW(options.scriptUrl, {
+      scope: options.scope,
+      waitForControl: options.waitForControl,
+    });
+    return true;
+  } catch (err) {
+    console.warn('[media-cache-react-native] Service Worker registration failed:', err);
+    return false;
+  }
 }
 
 /**

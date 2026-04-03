@@ -3,6 +3,13 @@ import { createNamespacedLogger } from "./log.js";
 
 const log = createNamespacedLogger("range-fetch");
 
+/**
+ * Header added to all MSE session fetches so that the SW handler
+ * can recognise them and pass them straight through to the network.
+ * The MSE session manages its own caching via the storage adapter.
+ */
+export const MSE_BYPASS_HEADER = "X-MediaCache-MSE";
+
 export interface RangeFetchResult {
   data: ArrayBuffer;
   start: number;
@@ -23,6 +30,7 @@ export async function probeRangeSupport(
   try {
     const response = await fetcher(url, {
       method: "HEAD",
+      headers: { [MSE_BYPASS_HEADER]: "1" },
       signal,
     });
 
@@ -68,6 +76,7 @@ export async function fetchRange(
   const headers: Record<string, string> = {
     ...options.headers,
     Range: `bytes=${start}-${end - 1}`,
+    [MSE_BYPASS_HEADER]: "1",
   };
 
   const response = await fetcher(url, {

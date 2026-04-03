@@ -109,32 +109,83 @@ export function createStreamingSession(
       return;
     }
 
-    const result = await probeRangeSupport(url, fetcher, controller.signal);
-    totalSize = result.totalSize;
-    supportsRanges = result.supportsRanges;
+    // Try HEAD first for a quick check
+    const headResult = await probeRangeSupport(url, fetcher, controller.signal);
+    totalSize = headResult.totalSize;
+    supportsRanges = headResult.supportsRanges;
+
+    // Always fetch the first chunk — this is the definitive range-support test.
+    // Many servers/proxies support Range but don't advertise it via HEAD.
+    const rangeEnd = supportsRanges && totalSize
+      ? Math.min(probeSize, totalSize)
+      : probeSize;
+
+    const probeResult = await fetchRange(
+      url, 0, rangeEnd, fetcher,
+      { signal: controller.signal }
+    );
+
+    supportsRanges = probeResult.supportsRanges;
+    if (probeResult.totalSize) {
+      totalSize = probeResult.totalSize;
+    }
+
+    await rangeStore.writeRange(key, 0, probeResult.data);
+    onChunkReceived?.(0, probeResult.data);
 
     if (supportsRanges && totalSize) {
-      // Fetch the first chunk to detect MP4 layout
-      const probeResult = await fetchRange(
-        url, 0, Math.min(probeSize, totalSize), fetcher,
-        { signal: controller.signal }
-      );
-
-      await rangeStore.writeRange(key, 0, probeResult.data);
-      onChunkReceived?.(0, probeResult.data);
-
-      if (probeResult.totalSize) {
-        totalSize = probeResult.totalSize;
-      }
-
       layout = detectLayout(probeResult.data);
       fastStart = layout.moovFirst;
+
+      // For non-faststart files the probe window only sees ftyp + mdat header.
+      // Infer moov position from the mdat box size when it extends beyond the
+      // probe data (confirming the size was read from the real box header).
+      if (!layout.moov && layout.mdat && totalSize) {
+        const mdatEnd = layout.mdat.offset + layout.mdat.size;
+        if (mdatEnd > probeResult.data.byteLength && mdatEnd < totalSize) {
+          layout = {
+            ...layout,
+            moov: {
+              type: "moov",
+              offset: mdatEnd,
+              size: totalSize - mdatEnd,
+              headerSize: 8,
+            },
+            moovFirst: false,
+          };
+          fastStart = false;
+          log.debug(
+            `Inferred moov at offset ${mdatEnd} (${totalSize - mdatEnd} bytes) for "${url}"`
+          );
+        }
+      }
 
       if (!fastStart && warnOnSlowStart) {
         log.warn(
           `moov atom is not at file start for "${url}".`,
           "Consider re-encoding with -movflags +faststart for optimal streaming."
         );
+      }
+
+      // For non-faststart, fetch moov eagerly so MSE can build its init
+      // segment without waiting for the sequential download to reach it.
+      if (!fastStart && layout.moov && supportsRanges && !moovParsed) {
+        const moovBox = layout.moov;
+        try {
+          const moovResult = await fetchRange(
+            url, moovBox.offset, moovBox.offset + moovBox.size, fetcher,
+            { signal: controller.signal }
+          );
+          await rangeStore.writeRange(key, moovBox.offset, moovResult.data);
+          onChunkReceived?.(moovBox.offset, moovResult.data);
+          tracks = parseMoov(moovResult.data, moovBox.offset);
+          moovParsed = true;
+          log.debug(
+            `Fetched and parsed moov (${moovResult.data.byteLength} bytes) for "${url}"`
+          );
+        } catch (err) {
+          log.warn("Eager moov fetch failed, will retry via ensureMoov():", String(err));
+        }
       }
     }
 
@@ -213,6 +264,8 @@ export function createStreamingSession(
     }
   }
 
+  let fullFetchAttempted = false;
+
   async function requestRange(start: number, end: number): Promise<void> {
     await probe();
 
@@ -227,8 +280,19 @@ export function createStreamingSession(
     }
 
     if (!supportsRanges) {
-      // Server doesn't support ranges — plain GET for the entire file
-      const response = await fetcher(url, { signal: controller.signal });
+      // probe() already fetched the full file (server returned 200 instead of 206)
+      // so data should be in the range store. Only re-fetch if truly missing.
+      const missing = await rangeStore.getMissing(key, start, end);
+      if (missing.length === 0) return;
+
+      if (fullFetchAttempted) {
+        throw new Error(`[MediaCache] Server at "${url}" does not support range requests and full fetch already attempted`);
+      }
+      fullFetchAttempted = true;
+      const response = await fetcher(url, {
+        headers: { "X-MediaCache-MSE": "1" },
+        signal: controller.signal,
+      });
       if (!response.ok) {
         throw new Error(`[MediaCache] Full fetch failed: HTTP ${response.status} for "${url}"`);
       }

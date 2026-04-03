@@ -124,6 +124,7 @@ const VideoPage: React.FC = () => {
         url: DemoConfig.VIDEO_URL,
         prefetchStrategy: strategy,
         playerPosition,
+        mimeType: DemoConfig.VIDEO_MIME_TYPE,
       });
       setPlayerId(result.playerId);
       setCacheKey(result.cacheKey);

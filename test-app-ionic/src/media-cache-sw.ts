@@ -7,11 +7,9 @@ const CACHE_NAME = 'media-cache';
 
 const handler = createMediaCacheSWHandler({
   cacheName: CACHE_NAME,
-  rangeStorage: {
-    directoryName: 'media-cache',
-    urlPatterns: [/\.mp4$/, /\.webm$/, /\.m4s$/, /\.ts$/],
-    resolveKey: (url) => new URL(url).pathname,
-  },
+  // Only intercept /api/ and picsum URLs — video is handled by the MSE
+  // session (which tags its requests with X-MediaCache-MSE for bypass).
+  urlPatterns: [/^https:\/\/picsum\.photos/, /^https:\/\/i\.picsum\.photos/],
 });
 
 self.addEventListener('install', () => {

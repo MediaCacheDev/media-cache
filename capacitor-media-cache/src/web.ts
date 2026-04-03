@@ -67,9 +67,8 @@ function resolveWebConfig(cfg: CacheConfig): ResolvedWebConfig {
  */
 interface PlayerState {
   video: HTMLVideoElement;
-  videoSession: any;
+  msePlayer: any;
   cacheKey: string;
-  timeUpdateHandler: () => void;
 }
 
 export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
@@ -376,6 +375,13 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     cacheId: string;
     key: string;
   }): Promise<{ size: number }> {
+    // Check MsePlayer instances first — they know the totalSize
+    for (const [, state] of this.players) {
+      if (state.cacheKey === options.key && state.msePlayer) {
+        const total = state.msePlayer.totalSize;
+        if (total && total > 0) return { size: total };
+      }
+    }
     const cache = this.getCache(options.cacheId);
     const entry = cache.getEntrySync
       ? cache.getEntrySync(options.key)
@@ -529,6 +535,13 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     cacheId: string;
     key: string;
   }): Promise<{ ranges: ByteRange[] }> {
+    // Check MsePlayer instances first — they have accurate ranges
+    for (const [, state] of this.players) {
+      if (state.cacheKey === options.key && state.msePlayer) {
+        const ranges = await state.msePlayer.getBufferedRanges();
+        if (ranges && ranges.length > 0) return { ranges };
+      }
+    }
     const cache = this.getCache(options.cacheId);
     if (cache.getBufferedRanges) {
       const ranges = await cache.getBufferedRanges(options.key);
@@ -550,37 +563,39 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     const cacheKey = options.url;
     const playerId = this.genId('player');
 
-    const video = document.createElement('video');
-    video.style.width = '100%';
-    video.style.height = '100%';
-    video.style.objectFit = 'contain';
-    video.style.backgroundColor = '#000';
-    video.setAttribute('playsinline', '');
-    video.controls = true;
+    const { createMsePlayer } = await import('media-cache/video');
 
-    let videoSession: any = null;
+    const player = createMsePlayer({
+      url: options.url,
+      storage: storage!,
+      mimeType: options.mimeType,
+      cacheKey,
+      strategy: options.cacheStrategy,
+    });
 
-    if (storage && typeof MediaSource !== 'undefined') {
-      try {
-        const { createVideoSession } = await import('media-cache/video');
-        const mimeType = options.mimeType ?? 'video/mp4; codecs="avc1.42E01E,mp4a.40.2"';
-
-        videoSession = createVideoSession(options.url, {
-          storage,
-          mimeType,
-          cacheKey,
-          strategy: options.prefetchStrategy === 'full' ? undefined : undefined,
-        });
-
-        videoSession.on('error', (evt: any) => {
+    // Bridge MsePlayer events → Capacitor event bus
+    player.on((evt) => {
+      switch (evt.type) {
+        case 'timeupdate':
+        case 'playing':
+        case 'pause':
+        case 'ended':
           this.notifyListeners('videoPlaybackEvent', {
             playerId,
-            error: evt.error?.message ?? 'Unknown MSE error',
+            currentTime: evt.currentTime,
+            duration: evt.duration,
+            isPlaying: evt.isPlaying,
             cacheKey,
           });
-        });
-
-        videoSession.on('cacheProgress', (evt: any) => {
+          break;
+        case 'error':
+          this.notifyListeners('videoPlaybackEvent', {
+            playerId,
+            error: evt.error?.message ?? 'Unknown error',
+            cacheKey,
+          });
+          break;
+        case 'cacheProgress':
           this.notifyListeners('videoCacheProgress', {
             playerId,
             cachedBytes: evt.cachedBytes,
@@ -589,37 +604,21 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
             ranges: evt.ranges,
             cacheKey,
           });
-        });
-
-        await videoSession.attachTo(video);
-        videoSession.startCaching();
-      } catch {
-        video.src = options.url;
+          break;
       }
-    } else {
-      video.src = options.url;
-    }
+    });
 
-    const timeUpdateHandler = () => {
-      const dur = video.duration;
-      this.notifyListeners('videoPlaybackEvent', {
-        playerId,
-        currentTime: video.currentTime || 0,
-        duration: (dur && !isNaN(dur)) ? dur : 0,
-        isPlaying: !video.paused && !video.ended,
-        cacheKey,
-      });
-    };
-    video.addEventListener('timeupdate', timeUpdateHandler);
-    video.addEventListener('playing', timeUpdateHandler);
-    video.addEventListener('pause', timeUpdateHandler);
-    video.addEventListener('loadedmetadata', timeUpdateHandler);
+    this.players.set(playerId, {
+      video: player.video,
+      msePlayer: player,
+      cacheKey,
+    });
 
-    this.players.set(playerId, { video, videoSession, cacheKey, timeUpdateHandler });
-
-    // Attach to the <media-cache-player> web component if one exists
-    const el = document.querySelector(`media-cache-player[player-id="${playerId}"]`);
-    if (el) el.appendChild(video);
+    // Attach to the <media-cache-player> web component if one exists.
+    const el =
+      document.querySelector(`media-cache-player[cache-id="${options.cacheId}"]`) ??
+      document.querySelector('media-cache-player');
+    if (el) el.appendChild(player.video);
 
     return { playerId, cacheKey };
   }
@@ -634,22 +633,31 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   async playerPlay(options: { playerId: string }): Promise<void> {
     const state = this.players.get(options.playerId);
     if (!state) return;
-    await state.video.play();
-    state.videoSession?.onPlay?.();
+    if (state.msePlayer) {
+      await state.msePlayer.play();
+    } else {
+      await state.video.play();
+    }
   }
 
   async playerPause(options: { playerId: string }): Promise<void> {
     const state = this.players.get(options.playerId);
     if (!state) return;
-    state.video.pause();
-    state.videoSession?.onPause?.();
+    if (state.msePlayer) {
+      state.msePlayer.pause();
+    } else {
+      state.video.pause();
+    }
   }
 
   async playerSeek(options: { playerId: string; positionMs: number }): Promise<void> {
     const state = this.players.get(options.playerId);
     if (!state) return;
-    state.video.currentTime = options.positionMs / 1000;
-    state.videoSession?.onSeek?.(options.positionMs);
+    if (state.msePlayer) {
+      state.msePlayer.seek(options.positionMs);
+    } else {
+      state.video.currentTime = options.positionMs / 1000;
+    }
   }
 
   async playerSetFullscreen(options: { playerId: string; fullscreen: boolean }): Promise<void> {
@@ -665,12 +673,13 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   async destroyPlayer(options: { playerId: string }): Promise<void> {
     const state = this.players.get(options.playerId);
     if (!state) return;
-    state.video.removeEventListener('timeupdate', state.timeUpdateHandler);
-    state.video.removeEventListener('playing', state.timeUpdateHandler);
-    state.video.removeEventListener('pause', state.timeUpdateHandler);
-    state.video.removeEventListener('loadedmetadata', state.timeUpdateHandler);
-    state.videoSession?.destroy?.();
-    state.video.pause();
+    if (state.msePlayer) {
+      state.msePlayer.destroy();
+    } else {
+      state.video.pause();
+      state.video.removeAttribute('src');
+      state.video.load();
+    }
     state.video.remove();
     this.players.delete(options.playerId);
   }

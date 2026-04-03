@@ -1,7 +1,7 @@
-import { defineConfig } from "vite";
+import { defineConfig, build as viteBuild, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import type { IncomingMessage, ServerResponse } from "http";
-import { readFileSync, statSync } from "fs";
+import { readFileSync } from "fs";
 import { resolve } from "path";
 
 interface SyntheticAsset { path: string; size: number; contentType: string; }
@@ -147,9 +147,55 @@ function apiMiddleware(req: IncomingMessage, res: ServerResponse, next: () => vo
   res.end(fullBody);
 }
 
+const swEntry = resolve(__dirname, "src/sw-entry.ts");
+const mediaCacheDist = resolve(__dirname, "../media-cache/dist");
+
+const swAliases: Record<string, string> = {
+  "media-cache/sw": resolve(mediaCacheDist, "sw.js"),
+  "media-cache/sw-register": resolve(mediaCacheDist, "sw-register.js"),
+  "media-cache": resolve(mediaCacheDist, "index.js"),
+};
+
+function serviceWorkerDevPlugin(): Plugin {
+  let swBundle: string | null = null;
+
+  return {
+    name: "demo-sw-dev",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        if (req.url !== "/sw-simulator.js") return next();
+
+        if (!swBundle) {
+          const result = await viteBuild({
+            configFile: false,
+            logLevel: "silent",
+            build: {
+              write: false,
+              lib: { entry: swEntry, formats: ["iife"], name: "sw" },
+              rollupOptions: { output: { inlineDynamicImports: true } },
+            },
+            resolve: { alias: swAliases },
+          });
+          const output = Array.isArray(result) ? result[0] : result;
+          swBundle = (output as any).output[0].code;
+        }
+
+        res.setHeader("Content-Type", "application/javascript");
+        res.end(swBundle);
+      });
+
+      server.watcher.on("change", (file) => {
+        if (file === swEntry) swBundle = null;
+      });
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     react(),
+    serviceWorkerDevPlugin(),
     {
       name: "media-cache-api-simulator",
       configureServer(server) {
@@ -163,7 +209,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(__dirname, "index.html"),
-        "sw-simulator": resolve(__dirname, "src/sw-entry.ts"),
+        "sw-simulator": swEntry,
       },
       output: {
         entryFileNames: (chunkInfo) => {

@@ -32,13 +32,29 @@ export interface KeyframeEntry {
   byteOffset: number;
 }
 
+export interface StscEntry {
+  firstChunk: number;
+  samplesPerChunk: number;
+  sampleDescriptionIndex: number;
+}
+
+export interface CttsEntry {
+  count: number;
+  offset: number;
+}
+
 export interface Mp4TrackInfo {
+  trackId: number;
+  handlerType: string;
   timescale: number;
   duration: number;
   sampleCount: number;
   keyframes: KeyframeEntry[];
   sampleSizes: number[];
   chunkOffsets: number[];
+  stscEntries: StscEntry[];
+  cttsEntries: CttsEntry[];
+  timeEntries: Array<{ count: number; delta: number }>;
 }
 
 // ─── Top-Level Box Scanning ────────────────────────────────────
@@ -127,9 +143,16 @@ export function parseMoov(
   moovOffset: number = 0
 ): Mp4TrackInfo[] {
   const tracks: Mp4TrackInfo[] = [];
-  const view = new DataView(moovData);
 
-  const moovChildren = parseContainerBox(moovData, 0);
+  // Skip the moov box header to scan its children.
+  // The header is 8 bytes normally, or 16 bytes with 64-bit extended size.
+  let headerSize = 8;
+  if (moovData.byteLength >= 4) {
+    const view = new DataView(moovData);
+    if (view.getUint32(0) === 1) headerSize = 16;
+  }
+
+  const moovChildren = parseContainerBox(moovData, headerSize);
 
   for (const child of moovChildren) {
     if (child.type === "trak") {
@@ -152,11 +175,15 @@ function parseTrak(
     trakBox.offset + trakBox.size
   );
 
+  let tkhd: Mp4Box | null = null;
   let mdia: Mp4Box | null = null;
   for (const c of trakChildren) {
-    if (c.type === "mdia") { mdia = c; break; }
+    if (c.type === "tkhd") tkhd = c;
+    if (c.type === "mdia") mdia = c;
   }
   if (!mdia) return null;
+
+  const trackId = tkhd ? parseTkhd(data, tkhd) : 0;
 
   const mdiaChildren = parseContainerBox(
     data,
@@ -165,13 +192,14 @@ function parseTrak(
   );
 
   let mdhd: Mp4Box | null = null;
+  let hdlr: Mp4Box | null = null;
   let minf: Mp4Box | null = null;
   for (const c of mdiaChildren) {
     if (c.type === "mdhd") mdhd = c;
+    if (c.type === "hdlr") hdlr = c;
     if (c.type === "minf") minf = c;
   }
 
-  // Extract timescale and duration from mdhd
   let timescale = 1000;
   let duration = 0;
   if (mdhd) {
@@ -179,6 +207,8 @@ function parseTrak(
     timescale = result.timescale;
     duration = result.duration;
   }
+
+  const handlerType = hdlr ? parseHdlr(data, hdlr) : "unkn";
 
   if (!minf) return null;
 
@@ -205,6 +235,8 @@ function parseTrak(
   let stco: Mp4Box | null = null;
   let co64: Mp4Box | null = null;
   let stts: Mp4Box | null = null;
+  let stsc: Mp4Box | null = null;
+  let ctts: Mp4Box | null = null;
 
   for (const c of stblChildren) {
     switch (c.type) {
@@ -213,6 +245,8 @@ function parseTrak(
       case "stco": stco = c; break;
       case "co64": co64 = c; break;
       case "stts": stts = c; break;
+      case "stsc": stsc = c; break;
+      case "ctts": ctts = c; break;
     }
   }
 
@@ -222,8 +256,9 @@ function parseTrak(
     : stco ? parseStcoBox(data, stco) : [];
   const syncSamples = stss ? parseStssBox(data, stss) : [];
   const timeEntries = stts ? parseSttsBox(data, stts) : [];
+  const stscEntries = stsc ? parseStscBox(data, stsc) : [];
+  const cttsEntries = ctts ? parseCttsBox(data, ctts) : [];
 
-  // Build keyframe entries with time and byte offset
   const keyframes: KeyframeEntry[] = [];
   for (const sampleIndex of syncSamples) {
     const timeMs = sampleIndexToTimeMs(sampleIndex, timeEntries, timescale);
@@ -232,12 +267,17 @@ function parseTrak(
   }
 
   return {
+    trackId,
+    handlerType,
     timescale,
     duration,
     sampleCount: sampleSizes.length,
     keyframes,
     sampleSizes,
     chunkOffsets,
+    stscEntries,
+    cttsEntries,
+    timeEntries,
   };
 }
 
@@ -263,6 +303,50 @@ function parseMdhd(
       duration: view.getUint32(24) * 0x100000000 + view.getUint32(28),
     };
   }
+}
+
+function parseTkhd(data: ArrayBuffer, box: Mp4Box): number {
+  const view = new DataView(data, box.offset + box.headerSize);
+  const version = view.getUint8(0);
+  // v0: version(1)+flags(3) + creation(4) + modification(4) + track_id(4)
+  // v1: version(1)+flags(3) + creation(8) + modification(8) + track_id(4)
+  return version === 0 ? view.getUint32(12) : view.getUint32(20);
+}
+
+function parseHdlr(data: ArrayBuffer, box: Mp4Box): string {
+  const view = new DataView(data, box.offset + box.headerSize);
+  // version(1)+flags(3) + pre_defined(4) + handler_type(4)
+  return readBoxType(view, 8);
+}
+
+function parseStscBox(data: ArrayBuffer, box: Mp4Box): StscEntry[] {
+  const view = new DataView(data, box.offset + box.headerSize);
+  const count = view.getUint32(4);
+  const entries: StscEntry[] = [];
+  for (let i = 0; i < count; i++) {
+    entries.push({
+      firstChunk: view.getUint32(8 + i * 12),
+      samplesPerChunk: view.getUint32(8 + i * 12 + 4),
+      sampleDescriptionIndex: view.getUint32(8 + i * 12 + 8),
+    });
+  }
+  return entries;
+}
+
+function parseCttsBox(data: ArrayBuffer, box: Mp4Box): CttsEntry[] {
+  const view = new DataView(data, box.offset + box.headerSize);
+  const version = view.getUint8(0);
+  const count = view.getUint32(4);
+  const entries: CttsEntry[] = [];
+  for (let i = 0; i < count; i++) {
+    entries.push({
+      count: view.getUint32(8 + i * 8),
+      offset: version === 0
+        ? view.getUint32(8 + i * 8 + 4)
+        : view.getInt32(8 + i * 8 + 4),
+    });
+  }
+  return entries;
 }
 
 function parseStssBox(data: ArrayBuffer, box: Mp4Box): number[] {
@@ -481,4 +565,82 @@ export function computeSeekRange(
     start: startKf.byteOffset,
     end: Math.min(endKf.byteOffset + (endKf.byteOffset > 0 ? 1024 * 1024 : 0), totalSize),
   };
+}
+
+// ─── Init Segment Helpers (non-faststart → faststart) ──────────
+
+/**
+ * Rewrite stco/co64 chunk offsets in a moov atom to account for
+ * the moov being repositioned BEFORE mdat in the byte stream.
+ *
+ * When MSE receives [ftyp][moov][mdat] instead of [ftyp][mdat][moov],
+ * every absolute chunk offset must be shifted by +moov.size so the
+ * offsets point to the correct positions within the rearranged stream.
+ *
+ * Returns a new buffer — the original is not modified.
+ */
+export function rewriteChunkOffsets(
+  moovData: ArrayBuffer,
+  offsetDelta: number
+): ArrayBuffer {
+  const copy = moovData.slice(0);
+  const view = new DataView(copy);
+
+  let headerSize = 8;
+  if (copy.byteLength >= 4 && view.getUint32(0) === 1) headerSize = 16;
+
+  rewriteBoxTree(view, headerSize, copy.byteLength, offsetDelta);
+  return copy;
+}
+
+const CONTAINER_TYPES = new Set(["moov", "trak", "mdia", "minf", "stbl", "edts"]);
+
+function rewriteBoxTree(
+  view: DataView,
+  start: number,
+  end: number,
+  delta: number
+): void {
+  let offset = start;
+  while (offset < end - 8) {
+    let size = view.getUint32(offset);
+    const type = readBoxType(view, offset + 4);
+    let headerSize = 8;
+
+    if (size === 1) {
+      if (offset + 16 > end) break;
+      const hi = view.getUint32(offset + 8);
+      const lo = view.getUint32(offset + 12);
+      size = hi * 0x100000000 + lo;
+      headerSize = 16;
+    } else if (size === 0) {
+      size = end - offset;
+    }
+
+    if (size < headerSize || offset + size > end) break;
+
+    if (type === "stco") {
+      const base = offset + headerSize;
+      const count = view.getUint32(base + 4);
+      for (let i = 0; i < count; i++) {
+        const pos = base + 8 + i * 4;
+        view.setUint32(pos, view.getUint32(pos) + delta);
+      }
+    } else if (type === "co64") {
+      const base = offset + headerSize;
+      const count = view.getUint32(base + 4);
+      for (let i = 0; i < count; i++) {
+        const pos = base + 8 + i * 8;
+        const hi = view.getUint32(pos);
+        const lo = view.getUint32(pos + 4);
+        const val = hi * 0x100000000 + lo + delta;
+        view.setUint32(pos, Math.floor(val / 0x100000000));
+        view.setUint32(pos + 4, val % 0x100000000);
+      }
+    } else if (CONTAINER_TYPES.has(type)) {
+      rewriteBoxTree(view, offset + headerSize, offset + size, delta);
+    }
+
+    offset += size;
+  }
 }

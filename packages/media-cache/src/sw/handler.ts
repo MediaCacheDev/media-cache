@@ -154,6 +154,9 @@ export function createMediaCacheSWHandler(
   return (event: FetchEvent) => {
     if (event.request.method !== "GET") return;
 
+    // MSE sessions manage their own caching — let them through to the network
+    if (event.request.headers.get("X-MediaCache-MSE")) return;
+
     // Path 1: OPFS Range serving for video
     if (
       rangeStorage &&

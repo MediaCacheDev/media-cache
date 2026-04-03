@@ -65,3 +65,17 @@ export type {
   PhaseChangeEvent,
   VideoSessionPhase,
 } from "./mse-session.js";
+
+export { createMsePlayer } from "./mse-player.js";
+export type {
+  MsePlayer,
+  MsePlayerConfig,
+  MsePlayerEvent,
+  MsePlayerEventType,
+  MsePlayerListener,
+  MsePlayerTimeEvent,
+  MsePlayerErrorEvent,
+  MsePlayerCacheEvent,
+  MsePlayerSeekEvent,
+  MsePlayerCompleteEvent,
+} from "./mse-player.js";

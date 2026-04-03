@@ -4,6 +4,14 @@ import { RangeStore } from "../range-store.js";
 import { TeeBuffer, computeTeeCapacity } from "../tee-buffer.js";
 import { createStreamingSession } from "./streaming-cache.js";
 import type { StreamingSession, StreamingCacheConfig } from "./streaming-cache.js";
+import type { Mp4TrackInfo } from "./mp4-parser.js";
+import {
+  buildSampleTable,
+  planFragments,
+  buildFmp4Init,
+  buildFmp4Segment,
+} from "./mp4-transmuxer.js";
+import type { SampleInfo, FragmentPlan } from "./mp4-transmuxer.js";
 import { createNamespacedLogger } from "../log.js";
 
 const log = createNamespacedLogger("video-session");
@@ -238,6 +246,23 @@ export function createVideoSession(
   let destroyed = false;
   let phase: VideoSessionPhase = "idle";
   let prefetchFired = false;
+  let attachedVideo: HTMLVideoElement | null = null;
+
+  // fMP4 transmuxing state
+  let initSegmentFed = false;
+  let nonFastStart = false;
+  let fmp4Configured = false;
+  let videoSamples: SampleInfo[] = [];
+  let audioSamples: SampleInfo[] = [];
+  let videoTrack: Mp4TrackInfo | null = null;
+  let audioTrack: Mp4TrackInfo | null = null;
+  let fragmentPlans: FragmentPlan[] = [];
+  let fedFragments = new Set<number>();
+  let seekBusy = false;
+  let pendingSeekMs: number | null = null;
+
+  // Buffer-window config: keep this many seconds of data ahead of playhead
+  const BUFFER_AHEAD_SEC = 15;
 
   function setPhase(newPhase: VideoSessionPhase): void {
     if (phase === newPhase) return;
@@ -271,65 +296,368 @@ export function createVideoSession(
     return () => set!.delete(listener);
   }
 
+  let feedBusy = false;
+
   function stopFeedLoop(): void {
     if (feedTimer) {
       clearInterval(feedTimer);
       feedTimer = null;
     }
+    // Remove the append-complete listener
+    try { sourceBuffer?.removeEventListener("updateend", scheduleFeed); } catch { /* */ }
+  }
+
+  /**
+   * Run one feed cycle. Called both by the heartbeat interval and
+   * by the SourceBuffer 'updateend' callback (dash.js pattern:
+   * append-complete → immediate reschedule → zero-delay pipeline).
+   */
+  function scheduleFeed(): void {
+    if (feedBusy || destroyed) return;
+    const sb = sourceBuffer;
+    const ms = mediaSource;
+    if (!sb || !ms || sb.updating) return;
+    if (ms.readyState !== "open") return;
+
+    feedBusy = true;
+    feedTick(sb, ms)
+      .catch(() => { /* errors emitted inside feedTick */ })
+      .finally(() => { feedBusy = false; });
   }
 
   function startFeedLoop(): void {
     stopFeedLoop();
 
-    feedTimer = setInterval(async () => {
-      const sb = sourceBuffer;
-      const ms = mediaSource;
-      if (!sb || !ms || sb.updating) return;
-      if (ms.readyState !== "open") return;
+    // Listen for appendBuffer completion → immediately try feeding the
+    // next fragment.  This eliminates the up-to-80ms idle gap between
+    // appends that a pure setInterval would have (dash.js pattern).
+    const sb = sourceBuffer;
+    if (sb) {
+      sb.addEventListener("updateend", scheduleFeed);
+    }
 
-      const total = session.totalSize ?? 0;
-      const from = appendedUpTo;
+    // Heartbeat: fallback interval catches situations where no append
+    // was in-flight (e.g. data not yet cached, post-seek).  hls.js uses
+    // 100ms; we keep our existing feedInterval.
+    feedTimer = setInterval(scheduleFeed, feedInterval);
+  }
 
-      if (total > 0 && from >= total) {
-        try {
-          ms.endOfStream();
-        } catch {
-          /* already ended */
-        }
-        stopFeedLoop();
-        emit({ type: "complete", totalSize: total });
+  /**
+   * One-time setup: parse sample tables, plan fragments.
+   * Called once tracks are available (moov parsed).
+   */
+  function configureFmp4(): void {
+    if (fmp4Configured) return;
+    const tracks = session.tracks;
+    if (tracks.length === 0) return;
+
+    videoTrack = tracks.find((t) => t.handlerType === "vide") ?? null;
+    audioTrack = tracks.find((t) => t.handlerType === "soun") ?? null;
+
+    if (!videoTrack && !audioTrack) {
+      // Fall back: treat first track as video
+      videoTrack = tracks[0];
+    }
+
+    videoSamples = videoTrack ? buildSampleTable(videoTrack) : [];
+    audioSamples = audioTrack ? buildSampleTable(audioTrack) : [];
+
+    if (videoTrack && videoSamples.length > 0) {
+      fragmentPlans = planFragments(
+        videoSamples,
+        audioSamples,
+        videoTrack.timescale,
+        audioTrack?.timescale ?? videoTrack.timescale,
+      );
+    } else if (audioSamples.length > 0) {
+      // Audio-only: one big fragment
+      fragmentPlans = [{
+        videoStart: 0, videoEnd: 0,
+        audioStart: 0, audioEnd: audioSamples.length,
+      }];
+    }
+
+    fmp4Configured = true;
+
+    log.debug(
+      `fMP4 configured: ${videoSamples.length} video samples, ` +
+        `${audioSamples.length} audio samples, ` +
+        `${fragmentPlans.length} fragments`,
+    );
+  }
+
+  /**
+   * Compute the end-time (in seconds) of a fragment based on
+   * accumulated video sample durations.
+   */
+  function fragmentEndTimeSec(fragIdx: number): number {
+    if (!videoTrack || videoSamples.length === 0) return 0;
+    let accTime = 0;
+    for (let fi = 0; fi <= fragIdx && fi < fragmentPlans.length; fi++) {
+      const p = fragmentPlans[fi];
+      for (let si = p.videoStart; si < p.videoEnd; si++) {
+        accTime += videoSamples[si].duration;
+      }
+    }
+    return accTime / videoTrack.timescale;
+  }
+
+  async function feedTick(sb: SourceBuffer, ms: MediaSource): Promise<void> {
+    if (destroyed) return;
+
+    const total = session.totalSize ?? 0;
+    const layout = session.layout;
+
+    if (!layout || total === 0) return;
+
+    // Detect faststart vs non-faststart once
+    if (!fmp4Configured && !nonFastStart && !initSegmentFed) {
+      if (session.fastStart && layout.moov) {
+        nonFastStart = false;
+      } else if (!session.fastStart && layout.ftyp && layout.moov && layout.mdat) {
+        nonFastStart = true;
+      } else {
+        return;
+      }
+    }
+
+    if (session.tracks.length === 0) return;
+    configureFmp4();
+    if (!fmp4Configured) return;
+
+    // ── Step 1: Feed fMP4 init segment (once) ──
+    if (!initSegmentFed) {
+      const { ftyp, moov } = layout;
+      if (!ftyp || !moov) return;
+
+      const ftypCached = await session.hasRange(ftyp.offset, ftyp.offset + ftyp.size);
+      const moovCached = await session.hasRange(moov.offset, moov.offset + moov.size);
+      if (!ftypCached || !moovCached) {
+        log.debug("Waiting for ftyp/moov to be cached…");
         return;
       }
 
-      const ranges = await session.getBufferedRanges();
-      const covering = ranges.find((r) => r.start <= from && r.end > from);
-      if (!covering) return;
+      const ftypData = await session.readRange(ftyp.offset, ftyp.offset + ftyp.size);
+      const moovData = await session.readRange(moov.offset, moov.offset + moov.size);
+      if (!ftypData || !moovData) return;
 
-      const chunkEnd = Math.min(covering.end, from + chunkSize);
-      if (chunkEnd <= from) return;
+      const trackIds: number[] = [];
+      if (videoTrack) trackIds.push(videoTrack.trackId);
+      if (audioTrack) trackIds.push(audioTrack.trackId);
 
-      // readRange checks the TeeBuffer first (via RangeStore), avoiding
-      // a storage round-trip for freshly-downloaded data.
-      const data = await session.readRange(from, chunkEnd);
-      if (!data || data.byteLength === 0) return;
+      const initSegment = buildFmp4Init(ftypData, moovData, trackIds);
 
       try {
-        sb.appendBuffer(data);
-        appendedUpTo = chunkEnd;
-        rangeStore.setReadCursor(cacheKey, chunkEnd);
-        emit({
-          type: "feedProgress",
-          appendedUpTo: chunkEnd,
-          totalSize: total,
-        });
+        sb.appendBuffer(initSegment);
+        initSegmentFed = true;
+        emit({ type: "feedProgress", appendedUpTo: 0, totalSize: total });
+        console.info(
+          `[MediaCache:MSE] fMP4 init segment appended (${initSegment.byteLength}B). ` +
+            `Tracks: ${trackIds.join(",")}. Fragments planned: ${fragmentPlans.length}.`,
+        );
       } catch (err) {
+        console.error("[MediaCache:MSE] fMP4 init appendBuffer failed:", err);
         emit({
           type: "error",
           error: err instanceof Error ? err : new Error(String(err)),
           phase: "feed",
         });
       }
-    }, feedInterval);
+      return;
+    }
+
+    // ── Step 2: Buffer-window feed ──
+    // Find the current playback position and maintain a buffer of
+    // BUFFER_AHEAD_SEC seconds ahead. This naturally handles playback,
+    // seeks, and stalls: the loop always feeds what's needed next.
+
+    const currentTime = attachedVideo?.currentTime ?? 0;
+    const bufferTarget = currentTime + BUFFER_AHEAD_SEC;
+    const currentFrag = findFragmentForTime(Math.round(currentTime * 1000));
+
+    // Scan forward from the playhead fragment, feeding anything that's
+    // cached but not yet in the SourceBuffer, until we reach the target.
+    let fed = false;
+    for (let fi = currentFrag; fi < fragmentPlans.length; fi++) {
+      if (destroyed) return;
+      if (fed) return; // one append per tick (appendBuffer is async)
+
+      // Past our buffer window — stop for this tick
+      if (fi > currentFrag && fragmentEndTimeSec(fi - 1) > bufferTarget) break;
+
+      if (fedFragments.has(fi)) continue;
+
+      const plan = fragmentPlans[fi];
+      const neededRanges = collectSampleRanges(plan);
+
+      // Check if all sample data for this fragment is cached
+      let allCached = true;
+      for (const r of neededRanges) {
+        if (!(await session.hasRange(r.start, r.end))) {
+          allCached = false;
+          break;
+        }
+      }
+
+      if (!allCached) {
+        // Trigger cache fetching for this region so data arrives soon
+        if (isCaching && cachePosition !== neededRanges[0]?.start) {
+          cachePosition = neededRanges[0]?.start ?? cachePosition;
+        }
+        continue;
+      }
+
+      // Build and append the fragment
+      const trackFragments = await buildTrackFragments(plan);
+      if (!trackFragments || destroyed) return;
+
+      const segment = buildFmp4Segment(fi + 1, trackFragments);
+
+      try {
+        sb.appendBuffer(segment);
+        fedFragments.add(fi);
+        fed = true;
+
+        const fedCount = fedFragments.size;
+        const progress = Math.round((fedCount / fragmentPlans.length) * 100);
+        if (neededRanges.length > 0) {
+          appendedUpTo = Math.max(appendedUpTo, neededRanges[neededRanges.length - 1].end);
+        }
+        rangeStore.setReadCursor(cacheKey, appendedUpTo);
+        emit({ type: "feedProgress", appendedUpTo, totalSize: total });
+        if (fedCount % 10 === 0 || fedCount === fragmentPlans.length) {
+          log.debug(`Fragment ${fedCount}/${fragmentPlans.length} (${progress}%) fed to MSE`);
+        }
+      } catch (err: any) {
+        if (err?.name === "QuotaExceededError") {
+          log.warn("SourceBuffer quota exceeded — flushing old data");
+          try {
+            await flushSourceBuffer();
+            initSegmentFed = false;
+            fedFragments.clear();
+          } catch { /* flush failed */ }
+        }
+        emit({
+          type: "error",
+          error: err instanceof Error ? err : new Error(String(err)),
+          phase: "feed",
+        });
+        return;
+      }
+    }
+
+    // Also back-fill earlier unfed fragments when we have idle capacity
+    // (low priority — only if the buffer ahead is satisfied)
+    if (!fed) {
+      for (let fi = 0; fi < currentFrag; fi++) {
+        if (fedFragments.has(fi)) continue;
+        const plan = fragmentPlans[fi];
+        const neededRanges = collectSampleRanges(plan);
+        let allCached = true;
+        for (const r of neededRanges) {
+          if (!(await session.hasRange(r.start, r.end))) { allCached = false; break; }
+        }
+        if (!allCached) continue;
+
+        const trackFragments = await buildTrackFragments(plan);
+        if (!trackFragments || destroyed) return;
+        const segment = buildFmp4Segment(fi + 1, trackFragments);
+        try {
+          sb.appendBuffer(segment);
+          fedFragments.add(fi);
+          fed = true;
+          break; // one per tick
+        } catch { break; }
+      }
+    }
+
+    // All fragments fed → end of stream
+    if (fedFragments.size >= fragmentPlans.length) {
+      try {
+        if (ms.readyState === "open") ms.endOfStream();
+      } catch { /* already ended */ }
+      stopFeedLoop();
+      emit({ type: "complete", totalSize: total });
+    }
+  }
+
+  /** Collect byte ranges needed for all samples in a fragment plan. */
+  function collectSampleRanges(plan: FragmentPlan): Array<{ start: number; end: number }> {
+    const ranges: Array<{ start: number; end: number }> = [];
+    for (let i = plan.videoStart; i < plan.videoEnd; i++) {
+      const s = videoSamples[i];
+      ranges.push({ start: s.offset, end: s.offset + s.size });
+    }
+    for (let i = plan.audioStart; i < plan.audioEnd; i++) {
+      const s = audioSamples[i];
+      ranges.push({ start: s.offset, end: s.offset + s.size });
+    }
+    // Merge contiguous / overlapping ranges for efficient cache checks
+    if (ranges.length === 0) return ranges;
+    ranges.sort((a, b) => a.start - b.start);
+    const merged: Array<{ start: number; end: number }> = [ranges[0]];
+    for (let i = 1; i < ranges.length; i++) {
+      const prev = merged[merged.length - 1];
+      if (ranges[i].start <= prev.end) {
+        prev.end = Math.max(prev.end, ranges[i].end);
+      } else {
+        merged.push(ranges[i]);
+      }
+    }
+    return merged;
+  }
+
+  /** Read sample data from cache and construct TrackFragment objects. */
+  async function buildTrackFragments(plan: FragmentPlan) {
+    if (destroyed) return null;
+    const fragments = [];
+
+    if (videoTrack && plan.videoEnd > plan.videoStart) {
+      let baseDecodeTime = 0;
+      for (let i = 0; i < plan.videoStart; i++) {
+        baseDecodeTime += videoSamples[i].duration;
+      }
+      const samples = videoSamples.slice(plan.videoStart, plan.videoEnd);
+      const hasBFrames = samples.some((s) => s.cttsOffset !== 0);
+      const sampleData: ArrayBuffer[] = [];
+      for (const s of samples) {
+        const data = await session.readRange(s.offset, s.offset + s.size);
+        if (!data) return null;
+        sampleData.push(data);
+      }
+      fragments.push({
+        trackId: videoTrack.trackId,
+        timescale: videoTrack.timescale,
+        baseDecodeTime,
+        hasBFrames,
+        samples,
+        sampleData,
+      });
+    }
+
+    if (audioTrack && plan.audioEnd > plan.audioStart) {
+      let baseDecodeTime = 0;
+      for (let i = 0; i < plan.audioStart; i++) {
+        baseDecodeTime += audioSamples[i].duration;
+      }
+      const samples = audioSamples.slice(plan.audioStart, plan.audioEnd);
+      const sampleData: ArrayBuffer[] = [];
+      for (const s of samples) {
+        const data = await session.readRange(s.offset, s.offset + s.size);
+        if (!data) return null;
+        sampleData.push(data);
+      }
+      fragments.push({
+        trackId: audioTrack.trackId,
+        timescale: audioTrack.timescale,
+        baseDecodeTime,
+        hasBFrames: false,
+        samples,
+        sampleData,
+      });
+    }
+
+    return fragments.length > 0 ? fragments : null;
   }
 
   function stopCacheLoop(): void {
@@ -337,14 +665,29 @@ export function createVideoSession(
       clearInterval(cacheTimer);
       cacheTimer = null;
     }
+    clearBackoff();
+  }
+
+  const MAX_CONSECUTIVE_ERRORS = 5;
+  const BASE_BACKOFF_MS = 500;
+  const MAX_BACKOFF_MS = 30_000;
+  let consecutiveCacheErrors = 0;
+  let backoffTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function clearBackoff(): void {
+    if (backoffTimer) {
+      clearTimeout(backoffTimer);
+      backoffTimer = null;
+    }
   }
 
   function startCacheLoop(): void {
     stopCacheLoop();
+    consecutiveCacheErrors = 0;
 
     let busy = false;
     cacheTimer = setInterval(async () => {
-      if (busy) return;
+      if (busy || backoffTimer) return;
       busy = true;
 
       try {
@@ -355,10 +698,10 @@ export function createVideoSession(
           total = session.totalSize ?? 0;
           if (total > 0) {
             cachePosition = Math.min(chunkSize, total);
-            // Parse moov early so we can resize the tee based on bitrate
             await session.ensureMoov();
             tryAutoResizeTee();
           }
+          consecutiveCacheErrors = 0;
           await emitCacheProgress();
           return;
         }
@@ -372,9 +715,11 @@ export function createVideoSession(
         const end = Math.min(cachePosition + chunkSize, total);
         await session.requestRange(cachePosition, end);
         cachePosition = end;
+        consecutiveCacheErrors = 0;
         tryAutoResizeTee();
         await emitCacheProgress();
       } catch (err) {
+        consecutiveCacheErrors++;
         if (!destroyed) {
           emit({
             type: "error",
@@ -382,6 +727,24 @@ export function createVideoSession(
             phase: "cache",
           });
         }
+
+        if (consecutiveCacheErrors >= MAX_CONSECUTIVE_ERRORS) {
+          log.warn(
+            `${MAX_CONSECUTIVE_ERRORS} consecutive cache errors — stopping downloads for "${url}". ` +
+              "Call startCaching() or onPlay() to retry."
+          );
+          stopCacheLoop();
+          isCaching = false;
+          setPhase("paused");
+          return;
+        }
+
+        const delay = Math.min(
+          BASE_BACKOFF_MS * Math.pow(2, consecutiveCacheErrors - 1),
+          MAX_BACKOFF_MS,
+        );
+        log.debug(`Cache error ${consecutiveCacheErrors}/${MAX_CONSECUTIVE_ERRORS}, backing off ${delay}ms`);
+        backoffTimer = setTimeout(() => { backoffTimer = null; }, delay);
       } finally {
         busy = false;
       }
@@ -417,6 +780,16 @@ export function createVideoSession(
     sourceBuffer = null;
     mediaSource = null;
     appendedUpTo = 0;
+    initSegmentFed = false;
+    nonFastStart = false;
+    fmp4Configured = false;
+    videoSamples = [];
+    audioSamples = [];
+    videoTrack = null;
+    audioTrack = null;
+    fragmentPlans = [];
+    fedFragments = new Set();
+    seekBusy = false;
     if (mseUrl) {
       URL.revokeObjectURL(mseUrl);
       mseUrl = null;
@@ -426,6 +799,7 @@ export function createVideoSession(
   async function attachTo(video: HTMLVideoElement): Promise<void> {
     if (destroyed) throw new Error("VideoSession is destroyed");
     if (isAttached) teardownMse();
+    attachedVideo = video;
 
     return new Promise<void>((resolve, reject) => {
       const ms = new MediaSource();
@@ -463,6 +837,7 @@ export function createVideoSession(
   function startCaching(): void {
     if (destroyed) return;
     isCaching = true;
+    consecutiveCacheErrors = 0;
 
     if (initialChunkSize && !prefetchFired) {
       setPhase("prefetching");
@@ -509,7 +884,9 @@ export function createVideoSession(
   function onPlay(): void {
     if (destroyed) return;
     setPhase("streaming");
-    if (isCaching && !cacheTimer) {
+    consecutiveCacheErrors = 0;
+    if (!isCaching || !cacheTimer) {
+      isCaching = true;
       startCacheLoop();
     }
     log.debug("Play detected, phase → streaming");
@@ -546,39 +923,241 @@ export function createVideoSession(
     }
   }
 
+  /**
+   * Compute the effective forward buffer length from `timeSec`, merging
+   * gaps smaller than MAX_BUFFER_HOLE (hls.js BufferHelper pattern).
+   * Returns 0 if `timeSec` is not within any buffered range.
+   */
+  const MAX_BUFFER_HOLE = 0.5; // seconds — gaps smaller than this are ignored
+
+  function forwardBufferLength(timeSec: number): number {
+    const sb = sourceBuffer;
+    if (!sb) return 0;
+    try {
+      const len = sb.buffered.length;
+      if (len === 0) return 0;
+
+      // Find the range containing timeSec (or a gap smaller than MAX_BUFFER_HOLE)
+      let rangeEnd = 0;
+      let found = false;
+      for (let i = 0; i < len; i++) {
+        const start = sb.buffered.start(i);
+        const end = sb.buffered.end(i);
+        if (!found) {
+          if (timeSec >= start && timeSec < end) {
+            rangeEnd = end;
+            found = true;
+          } else if (timeSec < start && (start - timeSec) <= MAX_BUFFER_HOLE) {
+            // timeSec is in a small gap just before this range — merge
+            rangeEnd = end;
+            found = true;
+          }
+        } else {
+          // Extend through contiguous ranges (merging small gaps)
+          if ((start - rangeEnd) <= MAX_BUFFER_HOLE) {
+            rangeEnd = end;
+          } else {
+            break;
+          }
+        }
+      }
+      return found ? rangeEnd - timeSec : 0;
+    } catch { return 0; }
+  }
+
+  /**
+   * Check if the SourceBuffer has enough data ahead of the given time.
+   * Uses gap-merging so tiny alignment gaps between transmuxed fragments
+   * don't cause false negatives.
+   */
+  function isTimeBuffered(timeSec: number, marginSec = 1.0): boolean {
+    return forwardBufferLength(timeSec) >= marginSec;
+  }
+
+  /**
+   * Find the fragment index whose time range contains the given time.
+   */
+  function findFragmentForTime(timeMs: number): number {
+    if (!fmp4Configured || !videoTrack || videoSamples.length === 0) return 0;
+    const targetTsUnits = (timeMs / 1000) * videoTrack.timescale;
+    let accTime = 0;
+    for (let fi = 0; fi < fragmentPlans.length; fi++) {
+      const plan = fragmentPlans[fi];
+      let fragDuration = 0;
+      for (let si = plan.videoStart; si < plan.videoEnd; si++) {
+        fragDuration += videoSamples[si].duration;
+      }
+      if (accTime + fragDuration > targetTsUnits) return fi;
+      accTime += fragDuration;
+    }
+    return fragmentPlans.length - 1;
+  }
+
+  /**
+   * Wait for SourceBuffer to finish any pending update.
+   */
+  function waitForSbIdle(): Promise<void> {
+    const sb = sourceBuffer;
+    if (!sb || !sb.updating) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      sb.addEventListener("updateend", () => resolve(), { once: true });
+    });
+  }
+
+  /**
+   * Directly build and append a single fragment to the SourceBuffer.
+   * Returns true if the fragment was successfully appended.
+   */
+  async function feedFragmentDirectly(fragIdx: number): Promise<boolean> {
+    const sb = sourceBuffer;
+    const ms = mediaSource;
+    if (!sb || !ms || destroyed) return false;
+    if (fragIdx >= fragmentPlans.length) return false;
+    if (fedFragments.has(fragIdx)) return true; // already fed
+
+    const plan = fragmentPlans[fragIdx];
+    const neededRanges = collectSampleRanges(plan);
+
+    for (const r of neededRanges) {
+      if (!(await session.hasRange(r.start, r.end))) return false;
+    }
+
+    const trackFragments = await buildTrackFragments(plan);
+    if (!trackFragments || destroyed) return false;
+
+    const segment = buildFmp4Segment(fragIdx + 1, trackFragments);
+
+    await waitForSbIdle();
+    if (!sourceBuffer || destroyed) return false;
+
+    try {
+      sourceBuffer.appendBuffer(segment);
+      fedFragments.add(fragIdx);
+      await waitForSbIdle();
+      return true;
+    } catch (err: any) {
+      if (err?.name === "QuotaExceededError") {
+        log.warn("SourceBuffer quota exceeded — flushing old data");
+        try {
+          await flushSourceBuffer();
+          initSegmentFed = false;
+          fedFragments.clear();
+        } catch { /* flush failed */ }
+      }
+      return false;
+    }
+  }
+
+  /**
+   * Called when the playhead moves to a new position (user scrub, click,
+   * or stall/waiting). The buffer-window feed loop will naturally pick up
+   * the new position, but we also do eager work here:
+   *   1. Reopen the MediaSource if it was "ended"
+   *   2. Redirect the cache loop to the seek target
+   *   3. Eagerly fetch + directly append the target fragment(s) so Chrome
+   *      gets data as fast as possible (bypass the feed loop interval)
+   */
   function onSeek(timeMs: number): void {
+    if (destroyed) return;
+
+    // If the SourceBuffer already has enough data ahead, nothing to do
+    if (isTimeBuffered(timeMs / 1000)) {
+      emit({ type: "seekStart", timeMs, byteOffset: 0 });
+      emit({ type: "seekComplete", timeMs, byteOffset: 0, fromCache: true });
+      return;
+    }
+
+    // Serialise — only one seek runs at a time; latest wins
+    if (seekBusy) {
+      pendingSeekMs = timeMs;
+      return;
+    }
+    doSeek(timeMs);
+  }
+
+  function doSeek(timeMs: number): void {
+    seekBusy = true;
+    pendingSeekMs = null;
+
     (async () => {
-      const byteOffset = await session.getByteOffsetForTime(timeMs);
-      const seekByte = byteOffset ?? 0;
+      emit({ type: "seekStart", timeMs, byteOffset: 0 });
+      const targetFragment = findFragmentForTime(timeMs);
+      log.debug(`Seek to ${timeMs}ms → fragment ${targetFragment}`);
 
-      emit({ type: "seekStart", timeMs, byteOffset: seekByte });
-      rangeStore.setReadCursor(cacheKey, seekByte);
-      log.debug(`Seek to ${timeMs}ms → byte offset ${seekByte}`);
-
-      const alreadyCached = await session.hasRange(
-        seekByte,
-        Math.min(seekByte + chunkSize, session.totalSize ?? seekByte + chunkSize)
-      );
-
-      try {
-        await flushSourceBuffer();
-      } catch (err) {
-        log.warn("SourceBuffer flush failed:", String(err));
+      // Reopen "ended" MediaSource so we can append out-of-order fragments
+      if (mediaSource?.readyState === "ended") {
+        try {
+          await waitForSbIdle();
+          mediaSource.duration = mediaSource.duration;
+          await waitForSbIdle();
+        } catch { /* ignore */ }
       }
 
-      appendedUpTo = seekByte;
+      // Eagerly fetch + feed the target and the next fragment
+      const fragEnd = Math.min(targetFragment + 3, fragmentPlans.length);
+      for (let fi = targetFragment; fi < fragEnd; fi++) {
+        if (destroyed) break;
+        const plan = fragmentPlans[fi];
+        const ranges = collectSampleRanges(plan);
 
-      cachePosition = seekByte;
-      if (isCaching) {
-        startCacheLoop();
+        // Fetch any uncached byte ranges
+        for (const r of ranges) {
+          if (destroyed) break;
+          if (!(await session.hasRange(r.start, r.end))) {
+            try {
+              await session.requestRange(r.start, r.end);
+            } catch (err) {
+              log.warn(`Seek fetch for fragment ${fi} failed:`, String(err));
+            }
+          }
+        }
+
+        // Directly append if data arrived
+        if (!destroyed) {
+          const ok = await feedFragmentDirectly(fi);
+          if (ok) {
+            log.debug(`Seek fragment ${fi} appended directly`);
+          } else {
+            break; // data didn't arrive, stop
+          }
+        }
       }
 
-      if (!alreadyCached) {
-        await session.requestForTime(timeMs);
+      // Redirect the cache loop to continue from the seek region
+      if (fmp4Configured && targetFragment < fragmentPlans.length) {
+        const ranges = collectSampleRanges(fragmentPlans[targetFragment]);
+        if (ranges.length > 0) {
+          cachePosition = ranges[0].start;
+        }
       }
 
-      emit({ type: "seekComplete", timeMs, byteOffset: seekByte, fromCache: alreadyCached });
+      // Ensure both loops are running
+      if (isCaching && !destroyed) {
+        consecutiveCacheErrors = 0;
+        if (!cacheTimer) startCacheLoop();
+      }
+      if (isAttached && sourceBuffer && !destroyed) {
+        if (mediaSource?.readyState === "open" && !feedTimer) {
+          startFeedLoop();
+        }
+      }
+
+      seekBusy = false;
+      emit({ type: "seekComplete", timeMs, byteOffset: 0, fromCache: true });
+
+      // Process the latest queued seek
+      if (pendingSeekMs !== null) {
+        const next = pendingSeekMs;
+        pendingSeekMs = null;
+        if (isTimeBuffered(next / 1000)) {
+          emit({ type: "seekStart", timeMs: next, byteOffset: 0 });
+          emit({ type: "seekComplete", timeMs: next, byteOffset: 0, fromCache: true });
+        } else {
+          doSeek(next);
+        }
+      }
     })().catch((err) => {
+      seekBusy = false;
       emit({
         type: "error",
         error: err instanceof Error ? err : new Error(String(err)),
@@ -590,6 +1169,7 @@ export function createVideoSession(
   function destroy(): void {
     destroyed = true;
     stopCaching();
+    clearBackoff();
     teardownMse();
     session.abort();
     listeners.clear();
