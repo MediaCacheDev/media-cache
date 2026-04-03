@@ -151,6 +151,17 @@ export function createMediaCacheSWHandler(
     rangeStorage,
   } = config;
 
+  // Listen for re-claim requests from the main thread.
+  // After a hard refresh (Cmd+Shift+R), the controller is cleared and
+  // clients.claim() won't re-fire because the SW is already active.
+  // The sw-register module posts this message to prompt a re-claim.
+  const sw = self as unknown as ServiceWorkerGlobalScope;
+  sw.addEventListener("message", ((evt: ExtendableMessageEvent) => {
+    if (evt.data?.type === "media-cache:claim") {
+      sw.clients.claim();
+    }
+  }) as EventListener);
+
   return (event: FetchEvent) => {
     if (event.request.method !== "GET") return;
 

@@ -110,9 +110,14 @@ function waitUntilControlling(
   }
 
   return new Promise<void>((resolve) => {
+    function done() {
+      clearTimeout(fallback);
+      resolve();
+    }
+
     navigator.serviceWorker.addEventListener(
       "controllerchange",
-      () => resolve(),
+      () => done(),
       { once: true },
     );
 
@@ -121,9 +126,21 @@ function waitUntilControlling(
     if (worker && worker.state !== "activated") {
       worker.addEventListener("statechange", () => {
         if (worker.state === "activated" && navigator.serviceWorker.controller) {
-          resolve();
+          done();
         }
       });
     }
+
+    // Hard refresh (Cmd+Shift+R) bypasses the SW and sets controller=null.
+    // The SW is already active so clients.claim() won't re-fire.
+    // If the worker IS active, post a message asking it to re-claim,
+    // and use a timeout as a last-resort fallback.
+    if (worker?.state === "activated") {
+      try { worker.postMessage({ type: "media-cache:claim" }); } catch { /* */ }
+    }
+
+    // Fallback: resolve after 2s even if controllerchange never fires.
+    // The SW is registered — it will intercept future navigations.
+    const fallback = setTimeout(done, 2000);
   });
 }
