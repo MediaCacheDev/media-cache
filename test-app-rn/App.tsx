@@ -1,9 +1,8 @@
 import React, { useMemo } from 'react';
-import { Text } from 'react-native';
+import { Platform, Text } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { CacheProvider, createReactNativeCache } from 'media-cache/react-native';
-import { MemoryStorageAdapter } from 'media-cache';
 import { BasicCacheScreen } from './src/screens/BasicCacheScreen';
 import { StrategiesScreen } from './src/screens/StrategiesScreen';
 import { DownloadsScreen } from './src/screens/DownloadsScreen';
@@ -21,30 +20,43 @@ const TAB_ICONS: Record<string, string> = {
 };
 
 function buildCache() {
-  let nativeBackend;
-  try {
+  const isNative = Platform.OS === 'android' || Platform.OS === 'ios';
+
+  if (isNative) {
+    // Native platforms MUST use the native C++ backend — no fallback.
     const { createNativeBackend } = require('media-cache-react-native');
-    nativeBackend = createNativeBackend({
+    const nativeBackend = createNativeBackend({
       name: 'mediacache',
       location: 'cache',
       maxSizeBytes: 100 * 1024 * 1024,
       maxConcurrentDownloads: 6,
       debug: true,
     });
-  } catch {
-    // Native module unavailable (web, or native not linked)
+    console.log('[MediaCache] Native backend loaded, instanceId:', nativeBackend.cacheInstanceId);
+
+    const cache = createReactNativeCache({
+      backends: {
+        ios: nativeBackend,
+        android: nativeBackend,
+        default: nativeBackend,
+      },
+    });
+    console.log('[MediaCache] Resolved backend:', {
+      hasGetBufferedRanges: typeof cache.getBufferedRanges === 'function',
+      hasTotalSize: typeof cache.getTotalSize === 'function',
+      cacheInstanceId: cache.cacheInstanceId,
+      platform: Platform.OS,
+    });
+    return cache;
   }
 
+  // Web: JS backend with Cache API storage
+  const { CacheApiStorageAdapter } = require('media-cache/web');
   return createReactNativeCache({
-    backends: {
-      ios: nativeBackend ?? 'js',
-      android: nativeBackend ?? 'js',
-      web: 'js',
-      default: 'js',
-    },
+    backends: { web: 'js', default: 'js' },
     jsConfig: {
       name: 'mediacache-rn',
-      storage: new MemoryStorageAdapter(),
+      storage: new CacheApiStorageAdapter(),
       maxCacheSize: 100 * 1024 * 1024,
     },
   });

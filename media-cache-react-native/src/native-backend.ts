@@ -52,6 +52,10 @@ export class NativeBackend implements MediaCacheBackend {
     return this._cache;
   }
 
+  get cacheInstanceId(): number {
+    return this._cache.instanceId;
+  }
+
   get(
     url: string,
     options?: BackendGetOptions,
@@ -148,6 +152,14 @@ export class NativeBackend implements MediaCacheBackend {
 
   cancelAllDownloads(): void {
     this._cache.cancelAllDownloads();
+  }
+
+  async getBufferedRanges(key: string): Promise<Array<{ start: number; end: number }>> {
+    return this._cache.getBufferedRanges(key);
+  }
+
+  async getTotalSize(key: string): Promise<number> {
+    return this._cache.getTotalSize(key);
   }
 
   destroy(): void {

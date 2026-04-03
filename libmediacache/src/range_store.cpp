@@ -73,7 +73,8 @@ size_t MappedFile::size() const {
 
 RangeStore::RangeStore(std::filesystem::path baseDir)
     : baseDir_(std::move(baseDir)) {
-    std::filesystem::create_directories(baseDir_);
+    std::error_code ec;
+    std::filesystem::create_directories(baseDir_, ec);
 }
 
 std::string RangeStore::hashKey(const std::string& key) const {
@@ -105,7 +106,8 @@ void RangeStore::writeRange(const std::string& key, int64_t start,
 
     std::lock_guard<std::mutex> lock(mutex_);
 
-    std::filesystem::create_directories(keyDir(key));
+    std::error_code ec;
+    std::filesystem::create_directories(keyDir(key), ec);
 
     auto path = dataPath(key);
     std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
@@ -283,7 +285,8 @@ std::filesystem::path RangeStore::getFilePath(const std::string& key) const {
 void RangeStore::persistIndex(const std::string& key) {
     std::lock_guard<std::mutex> lock(mutex_);
 
-    std::filesystem::create_directories(keyDir(key));
+    std::error_code ec;
+    std::filesystem::create_directories(keyDir(key), ec);
 
     nlohmann::json j;
     j["key"] = key;

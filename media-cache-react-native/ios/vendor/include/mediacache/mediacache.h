@@ -1,0 +1,232 @@
+#ifndef MEDIACACHE_H
+#define MEDIACACHE_H
+
+#include <stdint.h>
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef void* mc_cache_t;
+typedef void* mc_session_t;
+
+// Retry config — zero-initialize to disable retry.
+typedef struct {
+    int enabled;                  // boolean, 0 = disabled
+    int max_retries;              // default 3 when enabled
+    int backoff;                  // 0=fixed, 1=exponential, 2=linear
+    int64_t backoff_delay_ms;     // base delay, default 1000
+    int retry_on_reconnect;       // boolean, wait for connectivity before retry
+} mc_retry_config_t;
+
+// Eviction policy constants
+#define MC_EVICTION_LRU    0
+#define MC_EVICTION_LFU    1
+#define MC_EVICTION_DECAY  2
+
+// Cache config — zero-initialize for defaults (500MB, CacheFirst, no TTL).
+typedef struct {
+    const char* base_path;
+    int64_t max_size_bytes;       // 0 = use default (500MB)
+    int default_strategy;         // CacheStrategy int (0=CacheFirst)
+    int64_t default_ttl;          // seconds, 0 = no TTL
+    int max_concurrent_downloads; // 0 = use default (6)
+    int64_t cleanup_interval_ms;  // 0 = use default (3600000)
+    int debug;                    // boolean
+    void* http;                   // shared_ptr<PlatformHttp>* or NULL
+    mc_retry_config_t retry;      // retry policy (zero = disabled)
+    void* connectivity;           // ConnectivityObserver* or NULL
+    int eviction_policy;          // MC_EVICTION_* (0=LRU, 1=LFU, 2=Decay); default Decay
+    int64_t decay_half_life_ms;   // 0 = use default (604800000 = 7 days)
+    double size_weight;           // decay policy size weight (default 0.0)
+    double age_weight;            // decay policy age weight (default 0.0)
+
+    // Proactive sweep
+    int proactive_sweep_enabled;           // boolean
+    double proactive_sweep_target_pct;     // 0-100, default 50
+    double proactive_sweep_interval_hours; // default 24
+
+    // Idle cache decay
+    int idle_decay_enabled;                // boolean
+    double idle_decay_half_life_days;      // default 7
+    int64_t idle_decay_min_budget_bytes;   // floor, default 0
+    double idle_decay_sweep_interval_hours; // default 12
+
+    // Video chunking
+    int video_chunking_enabled;                           // boolean
+    int64_t video_chunk_size_bytes;                        // 0 = use default (2MB), progressive only
+    const char* video_chunk_default_eviction_granularity;  // "video" or "chunk", NULL = "video"
+} mc_config_t;
+
+// Lifecycle
+mc_cache_t mc_create(const mc_config_t* config);
+mc_cache_t mc_create_with_urlsession(const mc_config_t* config);
+// Returns a heap-allocated shared_ptr<PlatformHttp>* wrapping URLSession.
+// Caller must cast to std::shared_ptr<mediacache::PlatformHttp>* and delete after use.
+void* mc_create_urlsession_http(void);
+void mc_destroy(mc_cache_t cache);
+
+// Get / Has
+typedef struct {
+    const char* uri;      // valid until next mc_get or mc_destroy
+    int from_cache;
+    int64_t size_bytes;
+    const char* key;
+    const char* error;    // NULL when no error; set on CacheOnly miss etc.
+} mc_get_result_t;
+
+// Get options — zero-initialize for defaults (CacheFirst, no TTL, no extras).
+typedef struct {
+    int strategy;                 // CacheStrategy int (0=CacheFirst)
+    int64_t ttl;                  // seconds, 0 = no TTL
+    const char* cache_key;        // NULL = use url as key
+    int ignore_server_headers;    // boolean
+    const char* integrity;        // expected hash, NULL = skip
+    const char** tags;            // array of tag strings, NULL = none
+    int tag_count;                // number of tags
+    const char** header_keys;     // array of header key strings, NULL = none
+    const char** header_values;   // array of header value strings
+    int header_count;             // number of header key-value pairs
+    // Signed URL resolver callback: given a key, returns a fresh signed URL.
+    // url_out must point to a buffer of at least url_out_size bytes.
+    // Returns the expires_at epoch ms (0 = unknown). Returns -1 on error.
+    int64_t (*resolve_signed_url)(const char* key, char* url_out, int url_out_size, void* ctx);
+    void* resolve_signed_url_ctx; // opaque context for the callback
+    int pinned;                   // boolean: if 1, pin the entry after get
+} mc_get_options_t;
+
+mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);
+int mc_has(mc_cache_t cache, const char* key);
+
+// Invalidation
+void mc_invalidate(mc_cache_t cache, const char* key);
+int mc_invalidate_by_tag(mc_cache_t cache, const char* tag);
+void mc_clear(mc_cache_t cache);
+
+// Prefetch strategy constants for mc_create_session
+#define MC_PREFETCH_PROGRESSIVE  0
+#define MC_PREFETCH_FULL         1
+
+// Streaming
+mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url,
+                               int prefetch_strategy, int cache_strategy);
+void mc_destroy_session(mc_session_t session);
+int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t end,
+                     uint8_t* buffer, size_t buffer_size);
+void mc_request_range(mc_session_t session, int64_t start, int64_t end);
+void mc_session_player_idle(mc_session_t session);
+
+// Returns the total file size for a given key, or -1 if unknown/not found.
+int64_t mc_get_total_size(mc_cache_t cache, const char* key);
+
+// Buffered ranges — returns count written; each range is [out_ranges[i*2], out_ranges[i*2+1])
+int mc_get_buffered_ranges(mc_cache_t cache, const char* key,
+                           int64_t* out_ranges, int max_ranges);
+
+// Downloads
+void mc_enqueue_download(mc_cache_t cache, const char* key, const char* url,
+                         int64_t range_start, int64_t range_end, int priority);
+void mc_cancel_download(mc_cache_t cache, const char* key);
+
+// Stats
+typedef struct {
+    int64_t total_size;
+    int64_t max_size;
+    int entry_count;
+    int active_downloads;
+    int queued_downloads;
+} mc_stats_t;
+
+mc_stats_t mc_get_stats(mc_cache_t cache);
+
+// Metrics
+typedef struct {
+    int64_t total_requests;
+    int64_t cache_hits;
+    int64_t cache_misses;
+    double hit_rate;
+    int64_t total_bytes_downloaded;
+    int64_t total_bytes_served_from_cache;
+    int64_t bandwidth_saved;
+    double bandwidth_saved_percent;
+    double avg_cache_latency_ms;
+    double avg_network_latency_ms;
+    int64_t total_errors;
+    int64_t failed_downloads;
+    int active_downloads;
+    int completed_downloads;
+    int64_t total_retries;
+    int queued_downloads;
+} mc_metrics_t;
+
+mc_metrics_t mc_get_metrics(mc_cache_t cache);
+void mc_reset_metrics(mc_cache_t cache);
+
+// Audit
+typedef struct {
+    const char* key;
+    const char* url;
+    int64_t total_size;
+    int64_t cached_bytes;
+    int complete;
+    int64_t created_at;
+    int64_t last_accessed_at;
+    int64_t expires_at;
+    int pinned;           // boolean: 1 if pinned
+    int64_t chunk_index;              // -1 if not a chunk
+    int chunk_count;                  // total expected chunks (on parent entries)
+    int cached_chunk_count;           // currently cached chunks (on parent entries)
+    const char* eviction_granularity; // "video" or "chunk" (on parent entries)
+    const char* filename;             // actual filename in storage
+} mc_entry_t;
+
+int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries);
+int mc_entry_count(mc_cache_t cache);
+int mc_get_entry(mc_cache_t cache, const char* key, mc_entry_t* entry);
+
+// Sync
+typedef struct {
+    int orphaned_entries;
+    int orphaned_files;
+    int removed_files;
+} mc_sync_result_t;
+
+mc_sync_result_t mc_sync(mc_cache_t cache, int remove_orphans);
+
+// Connectivity — create/destroy a ConnectivityObserver, set online state.
+// Pass the returned pointer as mc_config_t.connectivity before mc_create().
+void* mc_create_connectivity_observer(void);
+void mc_destroy_connectivity_observer(void* observer);
+void mc_set_online(void* observer, int online);
+
+// Tee buffer — resize the in-memory sliding window for a cache key.
+// Compute an ideal capacity from video totalSize (bytes) and duration (ms).
+size_t mc_compute_tee_capacity(int64_t total_size, double duration_ms);
+// Resize the tee buffer for a specific key (auto-clamped to [512KB, 32MB]).
+void mc_resize_tee(mc_cache_t cache, const char* key, size_t capacity);
+
+// Sweep & Activity
+void mc_mark_active(mc_cache_t cache);
+int mc_run_proactive_sweep(mc_cache_t cache);
+int mc_run_idle_sweep(mc_cache_t cache);
+int mc_run_background_sweep(mc_cache_t cache);
+
+// Pin / Unpin — pinned entries survive eviction policies and sweeps (only TTL removes them)
+void mc_pin(mc_cache_t cache, const char* key);
+void mc_unpin(mc_cache_t cache, const char* key);
+
+// Video chunking
+void mc_set_video_eviction_granularity(mc_cache_t cache, const char* key, const char* granularity);
+int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int max_entries);
+
+// Events
+typedef void (*mc_event_callback_t)(int event_type, const char* key,
+                                     int64_t size_bytes, double percent, void* user_data);
+int mc_on_event(mc_cache_t cache, int event_type, mc_event_callback_t callback, void* user_data);
+void mc_remove_event(mc_cache_t cache, int listener_id);
+
+#ifdef __cplusplus
+}
+#endif
+#endif // MEDIACACHE_H

@@ -368,7 +368,8 @@ void CacheIndex::persist() {
 
     auto parentDir = std::filesystem::path(indexFilePath_).parent_path();
     if (!parentDir.empty()) {
-        std::filesystem::create_directories(parentDir);
+        std::error_code ec;
+        std::filesystem::create_directories(parentDir, ec);
     }
 
     nlohmann::json entriesArr = nlohmann::json::array();

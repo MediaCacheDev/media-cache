@@ -29,6 +29,8 @@ const EMPTY_STATS: BackendCacheStats = {
   queuedDownloads: 0,
 };
 
+const CACHE_KEY = 'demo-video';
+
 export function VideoStreamingScreen() {
   const cache = useCacheBackend();
 
@@ -41,10 +43,11 @@ export function VideoStreamingScreen() {
   const [isActive, setIsActive] = useState(false);
   const [bufferedRanges, setBufferedRanges] = useState<ByteRange[]>([]);
   const [totalSize, setTotalSize] = useState(0);
+  const [cachedBytes, setCachedBytes] = useState(0);
   const videoRef = useRef<CachedVideoHandle>(null);
 
   const source: CachedVideoSource = {
-    key: 'demo-video',
+    key: CACHE_KEY,
     url: DemoConfig.VIDEO_URL,
     mimeType: DemoConfig.VIDEO_MIME_TYPE,
     prefetchStrategy: strategy,
@@ -57,16 +60,33 @@ export function VideoStreamingScreen() {
         setStats(await cache.stats());
       } catch {}
 
-      const handle = videoRef.current;
-      if (handle) {
+      let ranges: ByteRange[] = [];
+      let total = 0;
+
+      if (Platform.OS === 'web') {
+        // On web, get ranges from the MsePlayer via the video ref
+        const handle = videoRef.current;
+        if (handle) {
+          try { ranges = await handle.getBufferedRanges(); } catch {}
+          try { total = handle.totalSize; } catch {}
+        }
+      } else {
+        // On native, query the native SDK directly.
+        // Android CacheDataSource stores under the URL; iOS CachedVideoResourceLoader
+        // creates a StreamingSession keyed by source.key.
+        const nativeKey = Platform.OS === 'android' ? DemoConfig.VIDEO_URL : CACHE_KEY;
         try {
-          const ranges = await handle.getBufferedRanges();
-          setBufferedRanges(ranges);
+          if (cache.getBufferedRanges) ranges = await cache.getBufferedRanges(nativeKey);
         } catch {}
         try {
-          setTotalSize(handle.totalSize);
+          if (cache.getTotalSize) total = await cache.getTotalSize(nativeKey);
         } catch {}
       }
+
+      setBufferedRanges(ranges);
+      if (total > 0) setTotalSize(total);
+      const cb = ranges.reduce((acc, r) => acc + (r.end - r.start), 0);
+      setCachedBytes(cb);
     };
     refresh();
     const interval = setInterval(refresh, 500);
@@ -107,6 +127,7 @@ export function VideoStreamingScreen() {
       setDuration(0);
       setBufferedRanges([]);
       setTotalSize(0);
+      setCachedBytes(0);
       await cache.clear();
       setStrategy(s);
     },
@@ -119,9 +140,10 @@ export function VideoStreamingScreen() {
     setIsActive(false);
     setCurrentTime(0);
     setDuration(0);
-    setBufferedRanges([]);
-    setTotalSize(0);
-    await cache.clear();
+      setBufferedRanges([]);
+      setTotalSize(0);
+      setCachedBytes(0);
+      await cache.clear();
   }, [cache]);
 
   const playerState = playing
@@ -130,8 +152,15 @@ export function VideoStreamingScreen() {
       ? 'Paused'
       : 'Idle';
 
-  const cachedBytes = bufferedRanges.reduce((acc, r) => acc + (r.end - r.start), 0);
   const cachedPercent = totalSize > 0 ? (cachedBytes / totalSize) * 100 : 0;
+
+  // On Android, prevent ScrollView from stealing touches over the native PlayerView
+  const videoTouchProps = Platform.OS === 'android'
+    ? {
+        onStartShouldSetResponder: () => true,
+        onMoveShouldSetResponder: () => true,
+      }
+    : {};
 
   return (
     <ScrollView style={styles.container}>
@@ -165,17 +194,20 @@ export function VideoStreamingScreen() {
       </Text>
 
       {isActive ? (
-        <CachedVideo
-          ref={videoRef}
-          source={source}
-          paused={paused}
-          controls
-          resizeMode="contain"
-          style={styles.video}
-          onLoad={onLoad}
-          onProgress={onProgress}
-          onPlaybackStateChanged={onPlaybackStateChanged}
-        />
+        <View {...videoTouchProps}>
+          <CachedVideo
+            ref={videoRef}
+            source={source}
+            cacheInstanceId={cache.cacheInstanceId ?? 0}
+            paused={paused}
+            controls
+            resizeMode="contain"
+            style={styles.video}
+            onLoad={onLoad}
+            onProgress={onProgress}
+            onPlaybackStateChanged={onPlaybackStateChanged}
+          />
+        </View>
       ) : (
         <TouchableOpacity style={styles.videoPlaceholder} onPress={handlePlay}>
           <Text style={styles.playIcon}>{'\u25B6'}</Text>
@@ -184,43 +216,41 @@ export function VideoStreamingScreen() {
       )}
 
       {/* Cache Buffer Bar */}
-      {Platform.OS === 'web' && (
-        <View style={styles.bufferBarContainer}>
-          <Text style={styles.bufferBarLabel}>Cache Buffer</Text>
-          <View style={styles.bufferBar}>
-            {totalSize > 0 &&
-              bufferedRanges.map((r, i) => {
-                const left = (r.start / totalSize) * 100;
-                const width = ((r.end - r.start) / totalSize) * 100;
-                return (
-                  <View
-                    key={i}
-                    style={[
-                      styles.bufferSegment,
-                      {
-                        left: `${left}%` as any,
-                        width: `${Math.min(width, 100 - left)}%` as any,
-                      },
-                    ]}
-                  />
-                );
-              })}
-            {duration > 0 && (
-              <View
-                style={[
-                  styles.playheadMarker,
-                  { left: `${(currentTime / duration) * 100}%` as any },
-                ]}
-              />
-            )}
-          </View>
-          <View style={styles.bufferBarFooter}>
-            <Text style={styles.bufferBarStat}>{formatBytes(cachedBytes)} cached</Text>
-            <Text style={styles.bufferBarStat}>{cachedPercent.toFixed(1)}%</Text>
-            <Text style={styles.bufferBarStat}>{totalSize > 0 ? formatBytes(totalSize) : '?'}</Text>
-          </View>
+      <View style={styles.bufferBarContainer}>
+        <Text style={styles.bufferBarLabel}>Cache Buffer</Text>
+        <View style={styles.bufferBar}>
+          {totalSize > 0 &&
+            bufferedRanges.map((r, i) => {
+              const left = (r.start / totalSize) * 100;
+              const width = ((r.end - r.start) / totalSize) * 100;
+              return (
+                <View
+                  key={i}
+                  style={[
+                    styles.bufferSegment,
+                    {
+                      left: `${left}%` as any,
+                      width: `${Math.min(width, 100 - left)}%` as any,
+                    },
+                  ]}
+                />
+              );
+            })}
+          {duration > 0 && (
+            <View
+              style={[
+                styles.playheadMarker,
+                { left: `${(currentTime / duration) * 100}%` as any },
+              ]}
+            />
+          )}
         </View>
-      )}
+        <View style={styles.bufferBarFooter}>
+          <Text style={styles.bufferBarStat}>{formatBytes(cachedBytes)} cached</Text>
+          <Text style={styles.bufferBarStat}>{cachedPercent.toFixed(1)}%</Text>
+          <Text style={styles.bufferBarStat}>{totalSize > 0 ? formatBytes(totalSize) : '?'}</Text>
+        </View>
+      </View>
 
       {/* Playback card */}
       <View style={styles.card}>

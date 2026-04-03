@@ -1,0 +1,144 @@
+#pragma once
+#include "strategy_engine.h"
+#include "eviction_manager.h"
+#include "invalidation.h"
+#include "event_emitter.h"
+#include "streaming_session.h"
+#include "blocking_reader.h"
+#include "tee_buffer.h"
+#include "metrics_collector.h"
+#include "cache_sync.h"
+#include "hls_manager.h"
+#include "dash_manager.h"
+#include "platform_http.h"
+#include "retry_policy.h"
+#include "connectivity_observer.h"
+#include <memory>
+#include <chrono>
+
+namespace mediacache {
+
+struct MediaCacheConfig {
+    std::string basePath;
+    int64_t maxCacheSize = 500 * 1024 * 1024;  // 500MB
+    CacheStrategy defaultStrategy = CacheStrategy::CacheFirst;
+    int64_t defaultTTL = 0;
+    int maxConcurrentDownloads = 6;
+    int64_t cleanupIntervalMs = 3600000;
+    bool debug = false;
+    std::shared_ptr<PlatformHttp> http;
+    RetryPolicy retryPolicy;
+    std::shared_ptr<ConnectivityObserver> connectivity;
+    /** Pluggable eviction policy. If null, a DecayEvictionPolicy with default params is used. */
+    std::shared_ptr<IEvictionPolicy> evictionPolicy;
+    ProactiveSweepConfig proactiveSweep;
+    IdleCacheDecayConfig idleCacheDecay;
+    VideoChunkingConfig videoChunking;
+};
+
+class MediaCache {
+public:
+    explicit MediaCache(const MediaCacheConfig& config);
+    ~MediaCache();
+
+    MediaCache(const MediaCache&) = delete;
+    MediaCache& operator=(const MediaCache&) = delete;
+
+    // Main API
+    GetResult get(const std::string& url, const GetOptions& opts = {});
+    void getAsync(const std::string& url, const GetOptions& opts,
+                  std::function<void(GetResult)> onComplete,
+                  std::function<void(std::string)> onError = nullptr);
+    bool has(const std::string& key);
+    void prefetch(const std::vector<std::string>& urls,
+                  DownloadPriority priority = DownloadPriority::Low);
+
+    // Invalidation
+    void invalidate(const std::string& key,
+                    InvalidationMode mode = InvalidationMode::Hard);
+    int invalidateByPattern(const std::string& pattern,
+                            InvalidationMode mode = InvalidationMode::Hard);
+    int invalidateByTag(const std::string& tag,
+                        InvalidationMode mode = InvalidationMode::Hard);
+    void clear();
+
+    // Streaming
+    std::shared_ptr<StreamingSession> createStreamingSession(
+        const std::string& key, const std::string& url,
+        StreamingConfig config = {});
+
+    std::optional<std::vector<uint8_t>> readBlocking(
+        const std::string& key, int64_t start, int64_t end,
+        std::chrono::milliseconds timeout = std::chrono::milliseconds(10000));
+
+    // Zero-copy: blocks until range available, then copies via mmap into dest.
+    int readBlockingInto(
+        const std::string& key, int64_t start, int64_t end,
+        uint8_t* dest, size_t destSize,
+        std::chrono::milliseconds timeout = std::chrono::milliseconds(10000));
+
+    // Query & Audit
+    struct CacheStats {
+        int64_t totalSize = 0;
+        int64_t maxSize = 0;
+        int entryCount = 0;
+        double usagePercent = 0;
+        int activeDownloads = 0;
+        int queuedDownloads = 0;
+    };
+    CacheStats stats() const;
+
+    std::optional<CacheEntry> getMetadata(const std::string& key) const;
+    std::vector<CacheEntry> listAll() const;
+    std::vector<CacheEntry> listChunks(const std::string& key) const;
+    std::vector<CacheEntry> listByTag(const std::string& tag) const;
+    std::vector<ByteRange> getBufferedRanges(const std::string& key) const;
+
+    CacheMetrics getMetrics() const;
+    void resetMetrics();
+
+    SyncResult sync(bool removeOrphans = true);
+
+    // Events
+    std::function<void()> on(EventType type, EventListener listener);
+
+    // Sweep & Activity
+    void markActive();
+    void pin(const std::string& key);
+    void unpin(const std::string& key);
+    void setEvictionGranularity(const std::string& key, const std::string& granularity);
+    int runProactiveSweep();
+    int runIdleSweep();
+    int runBackgroundSweep();
+
+    // Downloads
+    void cancelDownload(const std::string& key);
+    void cancelAllDownloads();
+    void setPriority(const std::string& key, DownloadPriority priority);
+
+    // Subsystem access (for platform bindings)
+    RangeStore& rangeStore();
+    CacheIndex& index();
+    DownloadManager& downloadManager();
+    BlockingReader& blockingReader();
+    EventEmitter& eventEmitter();
+    TeeBuffer& teeBuffer();
+
+private:
+    MediaCacheConfig config_;
+    std::unique_ptr<EventEmitter> events_;
+    std::unique_ptr<CacheIndex> index_;
+    std::unique_ptr<RangeStore> store_;
+    std::unique_ptr<TeeBuffer> teeBuffer_;
+    std::unique_ptr<DownloadManager> downloads_;
+    std::unique_ptr<EvictionManager> eviction_;
+    std::unique_ptr<InvalidationEngine> invalidation_;
+    std::unique_ptr<StrategyEngine> strategy_;
+    std::unique_ptr<BlockingReader> reader_;
+    std::unique_ptr<MetricsCollector> metrics_;
+    std::unique_ptr<CacheSyncEngine> sync_;
+    std::unique_ptr<HlsManager> hls_;
+    std::unique_ptr<DashManager> dash_;
+};
+
+}  // namespace mediacache

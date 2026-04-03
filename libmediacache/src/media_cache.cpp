@@ -5,7 +5,8 @@
 namespace mediacache {
 
 MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
-    std::filesystem::create_directories(config.basePath);
+    std::error_code ec;
+    std::filesystem::create_directories(config.basePath, ec);
 
     events_ = std::make_unique<EventEmitter>();
 
@@ -191,6 +192,18 @@ void MediaCache::clear() {
 
 std::shared_ptr<StreamingSession> MediaCache::createStreamingSession(
     const std::string& key, const std::string& url, StreamingConfig config) {
+    // Ensure an index entry exists so getTotalSize / setTotalSizeCallback work.
+    if (!index_->has(key)) {
+        CacheEntry entry;
+        entry.key = key;
+        entry.url = url;
+        auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        entry.createdAt = now;
+        entry.lastAccessedAt = now;
+        index_->put(entry);
+    }
+
     if (config_.videoChunking.enabled) {
         auto entry = index_->get(key);
         if (entry.has_value() && entry->evictionGranularity.empty()) {

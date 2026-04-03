@@ -1,6 +1,7 @@
 package com.mediacache.reactnative.video
 
 import android.content.Context
+import android.view.MotionEvent
 import android.widget.FrameLayout
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -34,7 +35,14 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     init {
         playerView.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         playerView.useController = true
+        playerView.controllerAutoShow = true
+        playerView.controllerShowTimeoutMs = 4000
         addView(playerView)
+    }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent?): Boolean {
+        parent?.requestDisallowInterceptTouchEvent(true)
+        return false
     }
 
     fun setCacheInstanceId(id: Int) {
@@ -128,6 +136,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         exo.prepare()
 
         playerView.player = exo
+        playerView.showController()
         player = exo
 
         startProgressReporting()

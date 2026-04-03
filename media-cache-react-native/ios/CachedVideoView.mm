@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
 #import <AVFoundation/AVFoundation.h>
+#import <AVKit/AVKit.h>
 #import <React/RCTViewManager.h>
 #import <React/RCTBridge.h>
 #import <React/UIView+React.h>
@@ -7,7 +8,7 @@
 #import <React/RCTUIManager.h>
 #import "CachedVideoResourceLoader.h"
 #include <mediacache/media_cache.h>
-#include "../../MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.h"
+#include "vendor/platform/URLSessionPlatformHttp.h"
 
 @class MediaCacheModule;
 
@@ -18,14 +19,20 @@
 @interface CachedVideoView : UIView
 @property (nonatomic, strong) AVPlayer *player;
 @property (nonatomic, strong) AVPlayerLayer *playerLayer;
+@property (nonatomic, strong) AVPlayerViewController *playerVC;
 @property (nonatomic, strong) id timeObserver;
-@property (nonatomic, copy) RCTBubblingEventBlock onLoad;
-@property (nonatomic, copy) RCTBubblingEventBlock onProgress;
-@property (nonatomic, copy) RCTBubblingEventBlock onEnd;
-@property (nonatomic, copy) RCTBubblingEventBlock onPlaybackStateChanged;
+@property (nonatomic, copy) RCTDirectEventBlock onLoad;
+@property (nonatomic, copy) RCTDirectEventBlock onProgress;
+@property (nonatomic, copy) RCTDirectEventBlock onEnd;
+@property (nonatomic, copy) RCTDirectEventBlock onPlaybackStateChanged;
 @property (nonatomic, assign) mediacache::MediaCache* ownedCache;
 @property (nonatomic, strong) CachedVideoResourceLoader *resourceLoader;
 @property (nonatomic, assign) int cacheInstanceId;
+@property (nonatomic, strong) NSDictionary *pendingSource;
+@property (nonatomic, assign) BOOL cacheInstanceIdSet;
+@property (nonatomic, assign) BOOL isPaused;
+@property (nonatomic, assign) BOOL showControls;
+- (void)trySetupIfReady;
 @end
 
 @implementation CachedVideoView
@@ -36,13 +43,30 @@
         self.backgroundColor = [UIColor blackColor];
         _cacheInstanceId = 0;
         _ownedCache = nullptr;
+        _cacheInstanceIdSet = NO;
+        _pendingSource = nil;
+        _isPaused = YES;
+        _showControls = YES;
     }
     return self;
+}
+
+- (void)trySetupIfReady {
+    if (!_cacheInstanceIdSet || !_pendingSource) return;
+    NSString *key = _pendingSource[@"key"];
+    NSString *url = _pendingSource[@"url"];
+    NSString *strategy = _pendingSource[@"prefetchStrategy"] ?: @"progressive";
+    NSString *cacheStrategy = _pendingSource[@"cacheStrategy"] ?: @"cache-first";
+    _pendingSource = nil;
+    if (key && url) {
+        [self setSourceWithKey:key url:url strategy:strategy cacheStrategy:cacheStrategy];
+    }
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
     _playerLayer.frame = self.bounds;
+    _playerVC.view.frame = self.bounds;
 }
 
 - (void)setSourceWithKey:(NSString *)key url:(NSString *)url strategy:(NSString *)strategy cacheStrategy:(NSString *)cacheStrategyStr {
@@ -98,12 +122,22 @@
 
     AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:asset];
     _player = [AVPlayer playerWithPlayerItem:item];
-    _playerLayer = [AVPlayerLayer playerLayerWithPlayer:_player];
-    _playerLayer.videoGravity = AVLayerVideoGravityResizeAspect;
-    _playerLayer.frame = self.bounds;
-    [self.layer addSublayer:_playerLayer];
 
-    __weak typeof(self) weakSelf = self;
+    if (_showControls) {
+        _playerVC = [[AVPlayerViewController alloc] init];
+        _playerVC.player = _player;
+        _playerVC.showsPlaybackControls = YES;
+        _playerVC.view.frame = self.bounds;
+        _playerVC.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [self addSubview:_playerVC.view];
+    } else {
+        _playerLayer = [AVPlayerLayer playerLayerWithPlayer:_player];
+        _playerLayer.videoGravity = AVLayerVideoGravityResizeAspect;
+        _playerLayer.frame = self.bounds;
+        [self.layer addSublayer:_playerLayer];
+    }
+
+    __weak CachedVideoView *weakSelf = self;
     _timeObserver = [_player addPeriodicTimeObserverForInterval:CMTimeMakeWithSeconds(0.25, NSEC_PER_SEC)
                                                           queue:dispatch_get_main_queue()
                                                      usingBlock:^(CMTime time) {
@@ -128,6 +162,10 @@
                                                object:item];
 
     [item addObserver:self forKeyPath:@"status" options:NSKeyValueObservingOptionNew context:nil];
+
+    if (!_isPaused) {
+        [_player play];
+    }
 }
 
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object
@@ -151,6 +189,8 @@
 }
 
 - (void)setPaused:(BOOL)paused {
+    _isPaused = paused;
+    if (!_player) return;
     if (paused) {
         [_player pause];
     } else {
@@ -159,12 +199,15 @@
 }
 
 - (void)setResizeMode:(NSString *)mode {
+    AVLayerVideoGravity gravity = AVLayerVideoGravityResizeAspect;
     if ([mode isEqualToString:@"cover"]) {
-        _playerLayer.videoGravity = AVLayerVideoGravityResizeAspectFill;
+        gravity = AVLayerVideoGravityResizeAspectFill;
     } else if ([mode isEqualToString:@"stretch"]) {
-        _playerLayer.videoGravity = AVLayerVideoGravityResize;
-    } else {
-        _playerLayer.videoGravity = AVLayerVideoGravityResizeAspect;
+        gravity = AVLayerVideoGravityResize;
+    }
+    _playerLayer.videoGravity = gravity;
+    if (_playerVC) {
+        _playerVC.videoGravity = gravity;
     }
 }
 
@@ -177,6 +220,11 @@
     if (_player.currentItem) {
         @try { [_player.currentItem removeObserver:self forKeyPath:@"status"]; }
         @catch (NSException *e) {}
+    }
+    if (_playerVC) {
+        [_playerVC.view removeFromSuperview];
+        _playerVC.player = nil;
+        _playerVC = nil;
     }
     [_playerLayer removeFromSuperlayer];
     _playerLayer = nil;
@@ -205,17 +253,13 @@ RCT_EXPORT_MODULE(CachedVideoView)
 
 RCT_CUSTOM_VIEW_PROPERTY(cacheInstanceId, int, CachedVideoView) {
     view.cacheInstanceId = [RCTConvert int:json];
+    view.cacheInstanceIdSet = YES;
+    [view trySetupIfReady];
 }
 
 RCT_CUSTOM_VIEW_PROPERTY(source, NSDictionary, CachedVideoView) {
-    NSDictionary *src = [RCTConvert NSDictionary:json];
-    NSString *key = src[@"key"];
-    NSString *url = src[@"url"];
-    NSString *strategy = src[@"prefetchStrategy"] ?: @"progressive";
-    NSString *cacheStrategy = src[@"cacheStrategy"] ?: @"cache-first";
-    if (key && url) {
-        [view setSourceWithKey:key url:url strategy:strategy cacheStrategy:cacheStrategy];
-    }
+    view.pendingSource = [RCTConvert NSDictionary:json];
+    [view trySetupIfReady];
 }
 
 RCT_CUSTOM_VIEW_PROPERTY(paused, BOOL, CachedVideoView) {
@@ -223,16 +267,17 @@ RCT_CUSTOM_VIEW_PROPERTY(paused, BOOL, CachedVideoView) {
 }
 
 RCT_CUSTOM_VIEW_PROPERTY(controls, BOOL, CachedVideoView) {
+    view.showControls = [RCTConvert BOOL:json];
 }
 
 RCT_CUSTOM_VIEW_PROPERTY(resizeMode, NSString, CachedVideoView) {
     [view setResizeMode:[RCTConvert NSString:json]];
 }
 
-RCT_EXPORT_VIEW_PROPERTY(onLoad, RCTBubblingEventBlock)
-RCT_EXPORT_VIEW_PROPERTY(onProgress, RCTBubblingEventBlock)
-RCT_EXPORT_VIEW_PROPERTY(onEnd, RCTBubblingEventBlock)
-RCT_EXPORT_VIEW_PROPERTY(onPlaybackStateChanged, RCTBubblingEventBlock)
+RCT_EXPORT_VIEW_PROPERTY(onLoad, RCTDirectEventBlock)
+RCT_EXPORT_VIEW_PROPERTY(onProgress, RCTDirectEventBlock)
+RCT_EXPORT_VIEW_PROPERTY(onEnd, RCTDirectEventBlock)
+RCT_EXPORT_VIEW_PROPERTY(onPlaybackStateChanged, RCTDirectEventBlock)
 
 - (NSDictionary<NSString *, NSNumber *> *)commandsMap {
     return @{@"seekTo": @1};

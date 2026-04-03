@@ -143,6 +143,15 @@ export interface MediaCacheBackend {
   /** Cancel all active downloads. */
   cancelAllDownloads?(): void;
 
+  /** Get the cached byte ranges for a given cache key (video streaming). */
+  getBufferedRanges?(key: string): Promise<Array<{ start: number; end: number }>>;
+
+  /** Get the total size in bytes for a given cache key. Returns 0 if unknown. */
+  getTotalSize?(key: string): Promise<number>;
+
+  /** Native cache instance ID (used to share a cache between backend and native views). */
+  readonly cacheInstanceId?: number;
+
   /** Tear down the backend and release resources. */
   destroy(): void;
 }

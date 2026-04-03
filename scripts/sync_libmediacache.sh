@@ -4,7 +4,8 @@
 #
 # Canonical source:  libmediacache/   (repo root)
 # Targets:
-#   MediaCacheKit/libmediacache/   – iOS SDK (full copy, compiled by podspec)
+#   MediaCacheKit/libmediacache/           – iOS SDK (full copy: src + headers)
+#   media-cache-react-native/ios/vendor/   – RN module (headers only)
 #
 # Android does NOT need a copy — mediacache-android/CMakeLists.txt references
 # ../libmediacache directly.
@@ -22,9 +23,23 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CANONICAL="$REPO_ROOT/libmediacache"
 
-TARGETS=(
+# Full targets get both src/ and include/mediacache/
+FULL_TARGETS=(
   "$REPO_ROOT/MediaCacheKit/libmediacache"
 )
+
+# Header-only targets get just include/mediacache/
+HEADER_TARGETS=(
+  "$REPO_ROOT/media-cache-react-native/ios/vendor"
+)
+
+# Extra files to sync (src → dest pairs)
+EXTRA_SYNCS=(
+  "$REPO_ROOT/MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.h"
+  "$REPO_ROOT/media-cache-react-native/ios/vendor/platform/URLSessionPlatformHttp.h"
+)
+
+TARGETS=("${FULL_TARGETS[@]}")
 
 check_mode=false
 reverse_mode=false
@@ -55,8 +70,10 @@ fi
 
 out_of_sync=false
 
-sync_dir() {
-  local subdir="$1"   # "src" or "include/mediacache"
+sync_dir_to_targets() {
+  local subdir="$1"
+  shift
+  local targets=("$@")
   local src_dir="$CANONICAL/$subdir"
 
   if [ ! -d "$src_dir" ]; then
@@ -64,7 +81,7 @@ sync_dir() {
     return
   fi
 
-  for target in "${TARGETS[@]}"; do
+  for target in "${targets[@]}"; do
     local tgt_dir="$target/$subdir"
     mkdir -p "$tgt_dir"
 
@@ -90,12 +107,45 @@ sync_dir() {
   done
 }
 
+sync_file() {
+  local src="$1"
+  local dst="$2"
+
+  if [ ! -f "$src" ]; then
+    echo "WARNING: $src does not exist, skipping"
+    return
+  fi
+
+  mkdir -p "$(dirname "$dst")"
+
+  if [ "$check_mode" = true ]; then
+    if [ ! -f "$dst" ] || ! diff -q "$src" "$dst" >/dev/null 2>&1; then
+      echo "OUT OF SYNC: $dst"
+      out_of_sync=true
+    fi
+  else
+    if [ ! -f "$dst" ] || ! diff -q "$src" "$dst" >/dev/null 2>&1; then
+      cp "$src" "$dst"
+      echo "  updated  $dst"
+    fi
+  fi
+}
+
 echo "Syncing libmediacache C++ sources..."
 echo "  Canonical: $CANONICAL"
 echo ""
 
-sync_dir "src"
-sync_dir "include/mediacache"
+ALL_TARGETS=("${FULL_TARGETS[@]}" "${HEADER_TARGETS[@]}")
+
+sync_dir_to_targets "src" "${FULL_TARGETS[@]}"
+sync_dir_to_targets "include/mediacache" "${ALL_TARGETS[@]}"
+
+# Sync extra individual files
+i=0
+while [ $i -lt ${#EXTRA_SYNCS[@]} ]; do
+  sync_file "${EXTRA_SYNCS[$i]}" "${EXTRA_SYNCS[$((i+1))]}"
+  i=$((i + 2))
+done
 
 if [ "$check_mode" = true ]; then
   if [ "$out_of_sync" = true ]; then

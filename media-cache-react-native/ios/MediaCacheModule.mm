@@ -2,7 +2,7 @@
 #import <React/RCTEventEmitter.h>
 #include <mediacache/media_cache.h>
 #include <mediacache/eviction_policy.h>
-#include "../../MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.h"
+#include "vendor/platform/URLSessionPlatformHttp.h"
 #include <memory>
 #include <string>
 #include <vector>
