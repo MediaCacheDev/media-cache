@@ -89,3 +89,4 @@ export {
 } from "./video/buffer-timeline.js";
 export { AdapterEventEmitter } from "./video/adapter-events.js";
 export { createVideoSession } from "./video/mse-session.js";
+export { createMsePlayer } from "./video/mse-player.js";

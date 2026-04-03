@@ -1,4 +1,4 @@
-import type { Fetcher, StorageAdapter, ByteRange, CacheStrategy } from "../types.js";
+import type { Fetcher, ByteRange, CacheStrategy, MediaCache } from "../types.js";
 import { CacheEventEmitter } from "../event-emitter.js";
 import { RangeStore } from "../range-store.js";
 import { TeeBuffer, computeTeeCapacity } from "../tee-buffer.js";
@@ -19,7 +19,13 @@ const log = createNamespacedLogger("video-session");
 export type VideoSessionPhase = "idle" | "prefetching" | "streaming" | "paused" | "complete";
 
 export interface VideoSessionConfig {
-  storage: StorageAdapter;
+  /**
+   * MediaCache instance. The video session uses the cache's storage, fetcher,
+   * and default strategy — ensuring the video belongs to the cache and obeys
+   * its rules (eviction, metrics, etc.).
+   */
+  cache: MediaCache;
+  /** Override the cache's fetcher for this session. */
   fetcher?: Fetcher;
   mimeType: string;
   cacheKey?: string;
@@ -159,8 +165,9 @@ function globalFetch(): Fetcher {
  * starts caching, and the video plays while downloading.
  *
  * ```ts
+ * const cache = createMediaCache({ storage: new IndexedDBStorageAdapter() });
  * const vs = createVideoSession(url, {
- *   storage: new IndexedDBStorageAdapter(),
+ *   cache,
  *   mimeType: 'video/webm; codecs="vp9"',
  * });
  * await vs.attachTo(document.getElementById("player"));
@@ -172,9 +179,10 @@ export function createVideoSession(
   url: string,
   config: VideoSessionConfig
 ): VideoSession {
+  const cacheInstance = config.cache;
+  const storage = cacheInstance._storage;
   const {
-    storage,
-    fetcher = globalFetch(),
+    fetcher = cacheInstance._fetcher ?? globalFetch(),
     mimeType,
     cacheKey = url,
     chunkSize = 128 * 1024,
@@ -207,7 +215,7 @@ export function createVideoSession(
     fetcher,
     emitter,
     {
-      strategy: config.strategy,
+      strategy: config.strategy ?? cacheInstance.defaultStrategy,
       onMetadataUpdate(key, sessionUrl, totalSize) {
         config.onMetadataUpdate?.(key, sessionUrl, totalSize);
       },

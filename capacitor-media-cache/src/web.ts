@@ -559,7 +559,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     cacheStrategy?: CacheStrategy;
     mimeType?: string;
   }): Promise<{ playerId: string; cacheKey: string }> {
-    const storage = this.cacheStorages.get(options.cacheId);
+    const cacheInstance = this.caches.get(options.cacheId);
     const cacheKey = options.url;
     const playerId = this.genId('player');
 
@@ -567,7 +567,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
 
     const player = createMsePlayer({
       url: options.url,
-      storage: storage!,
+      cache: cacheInstance,
       mimeType: options.mimeType,
       cacheKey,
       strategy: options.cacheStrategy,

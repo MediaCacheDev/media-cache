@@ -13,7 +13,7 @@
  * Flutter Web, or vanilla JS all delegate to createMsePlayer().
  */
 
-import type { StorageAdapter, CacheStrategy, ByteRange } from "../types.js";
+import type { CacheStrategy, ByteRange, MediaCache } from "../types.js";
 import { createVideoSession } from "./mse-session.js";
 import type { VideoSession, VideoSessionConfig } from "./mse-session.js";
 
@@ -21,14 +21,20 @@ import type { VideoSession, VideoSessionConfig } from "./mse-session.js";
 
 export interface MsePlayerConfig {
   url: string;
-  storage: StorageAdapter;
+  /**
+   * MediaCache instance. The player uses the cache's storage, fetcher, and
+   * default strategy — ensuring the video belongs to that cache and obeys
+   * its rules (eviction, strategies, etc.).
+   */
+  cache: MediaCache;
   /** Full MIME type with codecs (e.g. 'video/mp4; codecs="avc1.42E01E,mp4a.40.2"').
    *  When provided, MSE path is used. Otherwise falls back to native <video>. */
   mimeType?: string;
   cacheKey?: string;
+  /** Override the cache's default strategy for this video. */
   strategy?: CacheStrategy;
   /** Extra VideoSession config (chunkSize, feedInterval, etc.) */
-  sessionConfig?: Partial<Omit<VideoSessionConfig, "storage" | "mimeType" | "cacheKey" | "strategy">>;
+  sessionConfig?: Partial<Omit<VideoSessionConfig, "cache" | "mimeType" | "cacheKey" | "strategy">>;
 }
 
 export type MsePlayerEventType =
@@ -119,7 +125,7 @@ export interface MsePlayer {
 export function createMsePlayer(config: MsePlayerConfig): MsePlayer {
   const {
     url,
-    storage,
+    cache: cacheInstance,
     mimeType,
     cacheKey = url,
     strategy,
@@ -160,7 +166,7 @@ export function createMsePlayer(config: MsePlayerConfig): MsePlayer {
     if (mimeType && typeof MediaSource !== "undefined") {
       try {
         const vs = createVideoSession(url, {
-          storage,
+          cache: cacheInstance,
           mimeType,
           cacheKey,
           strategy,

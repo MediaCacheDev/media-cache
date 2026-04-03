@@ -11,6 +11,7 @@ extension type MediaCacheGlobal._(JSObject _) implements JSObject {
   external static JSFunction get isServiceWorkerControlling;
   external static JSFunction get resolveImageSrc;
   external static JSFunction get createVideoSession;
+  external static JSFunction get createMsePlayer;
 }
 
 /// JS cache config object passed to `createMediaCache()`.

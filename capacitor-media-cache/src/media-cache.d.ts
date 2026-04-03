@@ -111,7 +111,7 @@ declare module 'media-cache/video' {
 
   export function createMsePlayer(config: {
     url: string;
-    storage: any;
+    cache: any;
     mimeType?: string;
     cacheKey?: string;
     strategy?: string;
@@ -119,7 +119,7 @@ declare module 'media-cache/video' {
   }): MsePlayer;
 
   export function createVideoSession(url: string, config: {
-    storage: any;
+    cache: any;
     fetcher?: any;
     mimeType: string;
     cacheKey?: string;

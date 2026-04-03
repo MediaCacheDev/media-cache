@@ -1,6 +1,7 @@
 /**
- * Web implementation of CachedVideo — uses MSE via media-cache's
- * createVideoSession with storage from the app-wide CacheProvider.
+ * Web implementation of CachedVideo — uses the centralized MsePlayer
+ * from media-cache/video which handles fMP4 transmuxing, buffer-window
+ * feeding, seek recovery, and stall detection automatically.
  *
  * On native (iOS/Android), Metro picks CachedVideo.native.tsx instead,
  * so this file (and its media-cache imports) are never bundled on native.
@@ -29,6 +30,13 @@ export interface CachedVideoHandle {
 export interface CachedVideoProps {
   source: CachedVideoSource;
   cacheInstanceId?: number;
+  /**
+   * MediaCache instance to use for video caching on web.
+   * The video will use the cache's storage, fetcher, strategy, and
+   * participate in its eviction policies.
+   * When omitted, the cache is obtained from the nearest CacheProvider context.
+   */
+  cache?: any;
   paused?: boolean;
   controls?: boolean;
   resizeMode?: 'contain' | 'cover' | 'stretch';
@@ -58,6 +66,7 @@ try {
 
 export function CachedVideo({
   source,
+  cache: cacheProp,
   paused = false,
   controls = true,
   resizeMode = 'contain',
@@ -68,9 +77,8 @@ export function CachedVideo({
   onPlaybackStateChanged,
 }: CachedVideoProps) {
   const backend: any = useContext(BackendContext);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const sessionRef = useRef<any>(null);
-  const progressTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const playerRef = useRef<any>(null);
 
   const sourceRef = useRef(source);
   sourceRef.current = source;
@@ -85,27 +93,38 @@ export function CachedVideo({
   onPlaybackStateRef.current = onPlaybackStateChanged;
 
   useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
+    const container = containerRef.current;
+    if (!container) return;
 
     let destroyed = false;
 
     (async () => {
       try {
         const videoMod = await import('media-cache/video');
-        const { createVideoSession } = videoMod;
+        const { createMsePlayer } = videoMod;
 
-        let storage: any =
-          backend?.inner?.storage ?? backend?.inner?._storage ?? null;
+        // Resolve the MediaCache instance: prop > context backend's inner cache
+        const resolvedCache: any =
+          cacheProp ??
+          backend?.inner ??
+          null;
 
-        if (!storage) {
-          const mediaCache = await import('media-cache');
-          storage = new mediaCache.MemoryStorageAdapter();
-          console.warn(
-            'CachedVideo (web): No CacheProvider found or backend has no storage. ' +
-              'Wrap your app with <CacheProvider value={cache}> from media-cache/react-native. ' +
-              'Falling back to ephemeral MemoryStorageAdapter.',
+        if (!resolvedCache) {
+          console.error(
+            'CachedVideo (web): No MediaCache instance available. ' +
+              'Either pass a `cache` prop or wrap your app with ' +
+              '<CacheProvider value={backend}> from media-cache/react-native.',
           );
+          const fallback = document.createElement('video');
+          fallback.src = sourceRef.current.url;
+          fallback.controls = controls;
+          fallback.autoplay = !paused;
+          fallback.playsInline = true;
+          fallback.style.width = '100%';
+          fallback.style.height = '100%';
+          fallback.style.backgroundColor = '#000';
+          container.appendChild(fallback);
+          return;
         }
 
         if (destroyed) return;
@@ -113,119 +132,98 @@ export function CachedVideo({
         const mimeType =
           sourceRef.current.mimeType ?? 'video/mp4; codecs="avc1.42E01E"';
 
-        if (
-          typeof MediaSource === 'undefined' ||
-          !MediaSource.isTypeSupported(mimeType)
-        ) {
-          video.src = sourceRef.current.url;
-          return;
-        }
-
-        const vs = createVideoSession(sourceRef.current.url, {
-          storage,
+        const player = createMsePlayer({
+          url: sourceRef.current.url,
+          cache: resolvedCache,
           mimeType,
           cacheKey: sourceRef.current.key,
         });
 
-        sessionRef.current = vs;
+        playerRef.current = player;
 
-        vs.on('complete', () => {
-          onEndRef.current?.();
+        const objectFit = RESIZE_MODE_TO_OBJECT_FIT[resizeMode] ?? 'contain';
+        player.video.controls = controls;
+        player.video.autoplay = !paused;
+        player.video.style.objectFit = objectFit;
+
+        player.on((evt: any) => {
+          switch (evt.type) {
+            case 'timeupdate':
+              onProgressRef.current?.({
+                currentTime: evt.currentTime,
+                playableDuration: evt.duration,
+              });
+              if (evt.duration > 0 && !onLoadRef.current) break;
+              break;
+            case 'playing':
+              onPlaybackStateRef.current?.({ isPlaying: true });
+              break;
+            case 'pause':
+              onPlaybackStateRef.current?.({ isPlaying: false });
+              break;
+            case 'ended':
+              onEndRef.current?.();
+              break;
+            case 'complete':
+              onEndRef.current?.();
+              break;
+          }
         });
 
-        await vs.attachTo(video);
-        vs.startCaching();
+        // Fire onLoad when metadata is available
+        player.video.addEventListener('loadedmetadata', () => {
+          onLoadRef.current?.({ duration: player.video.duration });
+        });
+
+        container.appendChild(player.video);
+
+        if (!paused) {
+          player.play().catch(() => {});
+        }
       } catch {
-        if (!destroyed && videoRef.current) {
-          videoRef.current.src = sourceRef.current.url;
+        if (!destroyed && containerRef.current) {
+          const fallback = document.createElement('video');
+          fallback.src = sourceRef.current.url;
+          fallback.controls = controls;
+          fallback.autoplay = !paused;
+          fallback.playsInline = true;
+          fallback.style.width = '100%';
+          fallback.style.height = '100%';
+          fallback.style.backgroundColor = '#000';
+          containerRef.current.appendChild(fallback);
         }
       }
     })();
 
-    const handleLoadedMetadata = () => {
-      onLoadRef.current?.({ duration: video.duration });
-    };
-
-    const handleEnded = () => {
-      onEndRef.current?.();
-    };
-
-    const handlePlay = () => {
-      onPlaybackStateRef.current?.({ isPlaying: true });
-      sessionRef.current?.onPlay?.();
-    };
-
-    const handlePause = () => {
-      onPlaybackStateRef.current?.({ isPlaying: false });
-      sessionRef.current?.onPause?.();
-    };
-
-    const handleSeeked = () => {
-      sessionRef.current?.onSeek?.(video.currentTime * 1000);
-    };
-
-    video.addEventListener('loadedmetadata', handleLoadedMetadata);
-    video.addEventListener('ended', handleEnded);
-    video.addEventListener('play', handlePlay);
-    video.addEventListener('pause', handlePause);
-    video.addEventListener('seeked', handleSeeked);
-
-    progressTimerRef.current = setInterval(() => {
-      if (!video.paused && video.duration > 0) {
-        const bufferedEnd =
-          video.buffered.length > 0
-            ? video.buffered.end(video.buffered.length - 1)
-            : 0;
-        onProgressRef.current?.({
-          currentTime: video.currentTime,
-          playableDuration: bufferedEnd,
-        });
-      }
-    }, 250);
-
     return () => {
       destroyed = true;
-      if (progressTimerRef.current) {
-        clearInterval(progressTimerRef.current);
-        progressTimerRef.current = null;
-      }
-      video.removeEventListener('loadedmetadata', handleLoadedMetadata);
-      video.removeEventListener('ended', handleEnded);
-      video.removeEventListener('play', handlePlay);
-      video.removeEventListener('pause', handlePause);
-      video.removeEventListener('seeked', handleSeeked);
-      sessionRef.current?.destroy?.();
-      sessionRef.current = null;
+      playerRef.current?.destroy?.();
+      playerRef.current = null;
+      if (container) container.innerHTML = '';
     };
-  }, [source.key, source.url, backend]);
+  }, [source.key, source.url, backend, cacheProp, controls, resizeMode, paused]);
 
   useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
+    const player = playerRef.current;
+    if (!player) return;
     if (paused) {
-      video.pause();
+      player.pause();
     } else {
-      video.play().catch(() => {});
+      player.play().catch(() => {});
     }
   }, [paused]);
 
-  const objectFit = RESIZE_MODE_TO_OBJECT_FIT[resizeMode] ?? 'contain';
-
-  const videoElement = React.createElement('video', {
-    ref: videoRef,
-    controls,
-    autoPlay: !paused,
-    playsInline: true,
+  const containerElement = React.createElement('div', {
+    ref: containerRef,
     style: {
       width: '100%',
       height: '100%',
-      objectFit,
       backgroundColor: '#000',
     },
   });
 
   return (
-    <View style={[styles.default, style]}>{videoElement}</View>
+    <View style={[styles.default, style]}>{containerElement}</View>
   );
 }
 
