@@ -1,4 +1,22 @@
 {
   "name": "MediaCacheDemo",
-  "displayName": "MediaCache Demo"
+  "displayName": "MediaCache Demo",
+  "expo": {
+    "name": "MediaCache Demo",
+    "slug": "media-cache-demo",
+    "version": "1.0.0",
+    "orientation": "default",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": false,
+    "jsEngine": "hermes",
+    "web": {
+      "bundler": "metro"
+    },
+    "android": {
+      "package": "com.mediacache.demo"
+    },
+    "ios": {
+      "bundleIdentifier": "com.mediacache.demo"
+    }
+  }
 }

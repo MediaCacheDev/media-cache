@@ -6,8 +6,9 @@ import {
   TouchableOpacity,
   ScrollView,
 } from 'react-native';
-import type { CacheStrategy, CacheResult } from 'media-cache-react-native';
-import { useCache, DemoConfig } from '../../App';
+import { useCacheBackend, type BackendCacheResult } from 'media-cache/react-native';
+import type { CacheStrategy } from 'media-cache-react-native';
+import { DemoConfig } from '../cache-context';
 
 const STRATEGIES: CacheStrategy[] = [
   'cache-first',
@@ -21,13 +22,13 @@ interface HistoryEntry {
   id: number;
   strategy: CacheStrategy;
   url: string;
-  result?: CacheResult;
+  result?: BackendCacheResult;
   error?: string;
   elapsedMs: number;
 }
 
 export function StrategiesScreen() {
-  const cache = useCache();
+  const cache = useCacheBackend();
   const [selected, setSelected] = useState<CacheStrategy>('cache-first');
   const [urlIndex, setUrlIndex] = useState(0);
   const [history, setHistory] = useState<HistoryEntry[]>([]);

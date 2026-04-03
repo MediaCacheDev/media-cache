@@ -1,8 +1,9 @@
 import React, { useMemo } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { Text } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { MediaCache } from 'media-cache-react-native';
+import { CacheProvider, createReactNativeCache } from 'media-cache/react-native';
+import { MemoryStorageAdapter } from 'media-cache';
 import { BasicCacheScreen } from './src/screens/BasicCacheScreen';
 import { StrategiesScreen } from './src/screens/StrategiesScreen';
 import { DownloadsScreen } from './src/screens/DownloadsScreen';
@@ -10,17 +11,6 @@ import { EventsScreen } from './src/screens/EventsScreen';
 import { VideoStreamingScreen } from './src/screens/VideoStreamingScreen';
 
 const Tab = createBottomTabNavigator();
-const CacheContext = React.createContext<MediaCache | null>(null);
-export const useCache = () => React.useContext(CacheContext)!;
-
-const DemoConfig = {
-  VIDEO_URL:
-    'https://download.blender.org/peach/bigbuckbunny_movies/BigBuckBunny_320x180.mp4',
-  IMAGE_URLS: [1, 2, 3, 4, 5].map(
-    i => `https://picsum.photos/id/${i * 10}/400/300`,
-  ),
-};
-export { DemoConfig };
 
 const TAB_ICONS: Record<string, string> = {
   Cache: '\u{1F4BE}',
@@ -30,27 +20,51 @@ const TAB_ICONS: Record<string, string> = {
   Video: '\u{25B6}\u{FE0F}',
 };
 
+function buildCache() {
+  let nativeBackend;
+  try {
+    const { createNativeBackend } = require('media-cache-react-native');
+    nativeBackend = createNativeBackend({
+      name: 'mediacache',
+      location: 'cache',
+      maxSizeBytes: 100 * 1024 * 1024,
+      maxConcurrentDownloads: 6,
+      debug: true,
+    });
+  } catch {
+    // Native module unavailable (web, or native not linked)
+  }
+
+  return createReactNativeCache({
+    backends: {
+      ios: nativeBackend ?? 'js',
+      android: nativeBackend ?? 'js',
+      web: 'js',
+      default: 'js',
+    },
+    jsConfig: {
+      name: 'mediacache-rn',
+      storage: new MemoryStorageAdapter(),
+      maxCacheSize: 100 * 1024 * 1024,
+    },
+  });
+}
+
 export default function App() {
-  const cache = useMemo(
-    () =>
-      new MediaCache({
-        name: 'mediacache',
-        location: 'cache',
-        maxSizeBytes: 100 * 1024 * 1024,
-        maxConcurrentDownloads: 6,
-        debug: true,
-      }),
-    [],
-  );
+  const cache = useMemo(() => buildCache(), []);
+
   return (
-    <CacheContext.Provider value={cache}>
+    <CacheProvider value={cache}>
       <NavigationContainer>
         <Tab.Navigator
           screenOptions={({ route }) => ({
             headerShown: true,
             headerStyle: { backgroundColor: '#0f3460' },
             headerTintColor: '#fff',
-            tabBarStyle: { backgroundColor: '#16213e', borderTopColor: '#0f3460' },
+            tabBarStyle: {
+              backgroundColor: '#16213e',
+              borderTopColor: '#0f3460',
+            },
             tabBarActiveTintColor: '#e94560',
             tabBarInactiveTintColor: '#888',
             tabBarIcon: ({ color }) => (
@@ -66,6 +80,6 @@ export default function App() {
           <Tab.Screen name="Video" component={VideoStreamingScreen} />
         </Tab.Navigator>
       </NavigationContainer>
-    </CacheContext.Provider>
+    </CacheProvider>
   );
 }

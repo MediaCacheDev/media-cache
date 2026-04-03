@@ -19,6 +19,8 @@ export interface CachedVideoSource {
 
 export interface CachedVideoHandle {
   seekTo(seconds: number): void;
+  getBufferedRanges(): Promise<Array<{ start: number; end: number }>>;
+  readonly totalSize: number;
 }
 
 export interface CachedVideoProps {
@@ -96,6 +98,12 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
         if (handle != null) {
           UIManager.dispatchViewManagerCommand(handle, 'seekTo', [seconds]);
         }
+      },
+      async getBufferedRanges() {
+        return [];
+      },
+      get totalSize() {
+        return 0;
       },
     }));
 

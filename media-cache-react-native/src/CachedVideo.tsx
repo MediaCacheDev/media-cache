@@ -6,7 +6,7 @@
  * On native (iOS/Android), Metro picks CachedVideo.native.tsx instead,
  * so this file (and its media-cache imports) are never bundled on native.
  */
-import React, { createContext, useContext, useEffect, useRef } from 'react';
+import React, { createContext, forwardRef, useContext, useEffect, useImperativeHandle, useRef } from 'react';
 import {
   StyleSheet,
   View,
@@ -25,6 +25,8 @@ export interface CachedVideoSource {
 
 export interface CachedVideoHandle {
   seekTo(seconds: number): void;
+  getBufferedRanges(): Promise<Array<{ start: number; end: number }>>;
+  readonly totalSize: number;
 }
 
 export interface CachedVideoProps {
@@ -64,7 +66,7 @@ try {
   BackendContext = createContext(null);
 }
 
-export function CachedVideo({
+export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(function CachedVideo({
   source,
   cache: cacheProp,
   paused = false,
@@ -75,10 +77,27 @@ export function CachedVideo({
   onProgress,
   onEnd,
   onPlaybackStateChanged,
-}: CachedVideoProps) {
+}, ref) {
   const backend: any = useContext(BackendContext);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<any>(null);
+
+  useImperativeHandle(ref, () => ({
+    seekTo(seconds: number) {
+      const player = playerRef.current;
+      if (player?.video) {
+        player.video.currentTime = seconds;
+      }
+    },
+    async getBufferedRanges() {
+      const player = playerRef.current;
+      if (player?.getBufferedRanges) return player.getBufferedRanges();
+      return [];
+    },
+    get totalSize() {
+      return playerRef.current?.totalSize ?? 0;
+    },
+  }), []);
 
   const sourceRef = useRef(source);
   sourceRef.current = source;
@@ -225,7 +244,7 @@ export function CachedVideo({
   return (
     <View style={[styles.default, style]}>{containerElement}</View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   default: {

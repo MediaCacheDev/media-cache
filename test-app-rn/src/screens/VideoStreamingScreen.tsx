@@ -12,49 +12,66 @@ import type {
   CachedVideoSource,
   CachedVideoHandle,
   PrefetchStrategy,
-  ByteRange,
-  CacheStats,
 } from 'media-cache-react-native';
-import { useCache, DemoConfig } from '../../App';
+import { useCacheBackend, type BackendCacheStats } from 'media-cache/react-native';
+import { DemoConfig } from '../cache-context';
+
+interface ByteRange {
+  start: number;
+  end: number;
+}
+
+const EMPTY_STATS: BackendCacheStats = {
+  totalSize: 0,
+  maxSize: 0,
+  entryCount: 0,
+  activeDownloads: 0,
+  queuedDownloads: 0,
+};
 
 export function VideoStreamingScreen() {
-  const cache = useCache();
+  const cache = useCacheBackend();
 
   const [strategy, setStrategy] = useState<PrefetchStrategy>('progressive');
   const [paused, setPaused] = useState(true);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [totalSize, setTotalSize] = useState(-1);
-  const [bufferedRanges, setBufferedRanges] = useState<ByteRange[]>([]);
-  const [stats, setStats] = useState<CacheStats | null>(null);
+  const [stats, setStats] = useState<BackendCacheStats>(EMPTY_STATS);
   const [isActive, setIsActive] = useState(false);
+  const [bufferedRanges, setBufferedRanges] = useState<ByteRange[]>([]);
+  const [totalSize, setTotalSize] = useState(0);
   const videoRef = useRef<CachedVideoHandle>(null);
 
-  const videoKey = 'demo-video';
-
   const source: CachedVideoSource = {
-    key: videoKey,
+    key: 'demo-video',
     url: DemoConfig.VIDEO_URL,
+    mimeType: DemoConfig.VIDEO_MIME_TYPE,
     prefetchStrategy: strategy,
   };
 
+  // Poll cache stats + buffered ranges
   useEffect(() => {
-    const interval = setInterval(() => {
+    const refresh = async () => {
       try {
-        setStats(cache.stats());
-
-        // Android CacheDataSource uses the URL as the cache key;
-        // iOS CachedVideoResourceLoader uses the source key prop.
-        const lookupKey = Platform.OS === 'ios' ? videoKey : DemoConfig.VIDEO_URL;
-        const ts = cache.getTotalSize(lookupKey);
-        const ranges = cache.getBufferedRanges(lookupKey);
-        setTotalSize(ts);
-        setBufferedRanges(ranges);
+        setStats(await cache.stats());
       } catch {}
-    }, 500);
+
+      const handle = videoRef.current;
+      if (handle) {
+        try {
+          const ranges = await handle.getBufferedRanges();
+          setBufferedRanges(ranges);
+        } catch {}
+        try {
+          setTotalSize(handle.totalSize);
+        } catch {}
+      }
+    };
+    refresh();
+    const interval = setInterval(refresh, 500);
     return () => clearInterval(interval);
-  }, [cache]);
+  }, [cache, isActive]);
 
   const onLoad = useCallback((data: { duration: number }) => {
     setDuration(data.duration);
@@ -75,43 +92,36 @@ export function VideoStreamingScreen() {
     [],
   );
 
-  const cachedBytes = bufferedRanges.reduce(
-    (acc, r) => acc + (r.end - r.start),
-    0,
-  );
-  const cachedPercent =
-    totalSize > 0 ? (cachedBytes / totalSize) * 100 : 0;
-
   const handlePlay = useCallback(() => {
     setPaused(false);
     setIsActive(true);
   }, []);
 
   const handleChangeStrategy = useCallback(
-    (s: PrefetchStrategy) => {
+    async (s: PrefetchStrategy) => {
       if (s === strategy) return;
       setPaused(true);
       setPlaying(false);
       setIsActive(false);
       setCurrentTime(0);
       setDuration(0);
-      setTotalSize(-1);
       setBufferedRanges([]);
-      cache.clear();
+      setTotalSize(0);
+      await cache.clear();
       setStrategy(s);
     },
     [strategy, cache],
   );
 
-  const handleClear = useCallback(() => {
+  const handleClear = useCallback(async () => {
     setPaused(true);
     setPlaying(false);
     setIsActive(false);
     setCurrentTime(0);
     setDuration(0);
-    setTotalSize(-1);
     setBufferedRanges([]);
-    cache.clear();
+    setTotalSize(0);
+    await cache.clear();
   }, [cache]);
 
   const playerState = playing
@@ -120,13 +130,15 @@ export function VideoStreamingScreen() {
       ? 'Paused'
       : 'Idle';
 
+  const cachedBytes = bufferedRanges.reduce((acc, r) => acc + (r.end - r.start), 0);
+  const cachedPercent = totalSize > 0 ? (cachedBytes / totalSize) * 100 : 0;
+
   return (
     <ScrollView style={styles.container}>
       <Text style={styles.subtitle}>
         Cache-backed video with single HTTP stream
       </Text>
 
-      {/* Strategy selector */}
       <View style={styles.strategyRow}>
         {(['progressive', 'full'] as PrefetchStrategy[]).map(s => (
           <TouchableOpacity
@@ -152,12 +164,10 @@ export function VideoStreamingScreen() {
           : 'Downloads ~30s ahead of playback. Pauses when player pauses.'}
       </Text>
 
-      {/* Video player */}
       {isActive ? (
         <CachedVideo
           ref={videoRef}
           source={source}
-          cacheInstanceId={cache.instanceId}
           paused={paused}
           controls
           resizeMode="contain"
@@ -174,44 +184,43 @@ export function VideoStreamingScreen() {
       )}
 
       {/* Cache Buffer Bar */}
-      <View style={styles.bufferSection}>
-        <Text style={styles.label}>Cache Buffer</Text>
-        <View style={styles.bufferBarBg}>
-          {totalSize > 0 &&
-            bufferedRanges.map((r, i) => {
-              const left = (r.start / totalSize) * 100;
-              const width = ((r.end - r.start) / totalSize) * 100;
-              return (
-                <View
-                  key={i}
-                  style={[
-                    styles.bufferBarFill,
-                    { left: `${left}%`, width: `${Math.min(width, 100 - left)}%` },
-                  ]}
-                />
-              );
-            })}
-          {duration > 0 && (
-            <View
-              style={[
-                styles.playhead,
-                { left: `${(currentTime / duration) * 100}%` },
-              ]}
-            />
-          )}
+      {Platform.OS === 'web' && (
+        <View style={styles.bufferBarContainer}>
+          <Text style={styles.bufferBarLabel}>Cache Buffer</Text>
+          <View style={styles.bufferBar}>
+            {totalSize > 0 &&
+              bufferedRanges.map((r, i) => {
+                const left = (r.start / totalSize) * 100;
+                const width = ((r.end - r.start) / totalSize) * 100;
+                return (
+                  <View
+                    key={i}
+                    style={[
+                      styles.bufferSegment,
+                      {
+                        left: `${left}%` as any,
+                        width: `${Math.min(width, 100 - left)}%` as any,
+                      },
+                    ]}
+                  />
+                );
+              })}
+            {duration > 0 && (
+              <View
+                style={[
+                  styles.playheadMarker,
+                  { left: `${(currentTime / duration) * 100}%` as any },
+                ]}
+              />
+            )}
+          </View>
+          <View style={styles.bufferBarFooter}>
+            <Text style={styles.bufferBarStat}>{formatBytes(cachedBytes)} cached</Text>
+            <Text style={styles.bufferBarStat}>{cachedPercent.toFixed(1)}%</Text>
+            <Text style={styles.bufferBarStat}>{totalSize > 0 ? formatBytes(totalSize) : '?'}</Text>
+          </View>
         </View>
-        <View style={styles.bufferLabels}>
-          <Text style={styles.bufferLabelText}>
-            {formatBytes(cachedBytes)} cached
-          </Text>
-          <Text style={styles.bufferLabelText}>
-            {cachedPercent.toFixed(1)}%
-          </Text>
-          <Text style={styles.bufferLabelText}>
-            {totalSize > 0 ? formatBytes(totalSize) : '?'}
-          </Text>
-        </View>
-      </View>
+      )}
 
       {/* Playback card */}
       <View style={styles.card}>
@@ -222,9 +231,7 @@ export function VideoStreamingScreen() {
         />
         <InfoRow
           label="Buffered"
-          value={
-            totalSize > 0 ? `${cachedPercent.toFixed(1)}%` : '\u2014'
-          }
+          value={totalSize > 0 ? `${cachedPercent.toFixed(1)}%` : '\u2014'}
         />
         <InfoRow label="State" value={playerState} />
         <InfoRow
@@ -238,40 +245,32 @@ export function VideoStreamingScreen() {
       </View>
 
       {/* Cache Stats card */}
-      {stats && (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Cache Stats</Text>
-          <InfoRow label="Total Cached" value={formatBytes(stats.totalSize)} />
-          <InfoRow label="Entries" value={String(stats.entryCount)} />
-          <InfoRow label="Active DL" value={String(stats.activeDownloads)} />
-          <InfoRow label="Queued DL" value={String(stats.queuedDownloads)} />
-          {(cachedBytes > 0 || totalSize > 0) && (
-            <>
-              <View style={styles.divider} />
-              <InfoRow label="Video Cached" value={formatBytes(cachedBytes)} />
-              <InfoRow
-                label="Video Total"
-                value={totalSize > 0 ? formatBytes(totalSize) : 'Unknown'}
-              />
-            </>
-          )}
-        </View>
-      )}
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Cache Stats</Text>
+        <InfoRow label="Total Cached" value={formatBytes(stats.totalSize)} />
+        <InfoRow label="Entries" value={String(stats.entryCount)} />
+        <InfoRow label="Active DL" value={String(stats.activeDownloads)} />
+        <InfoRow label="Queued DL" value={String(stats.queuedDownloads)} />
+        {(cachedBytes > 0 || totalSize > 0) && (
+          <>
+            <View style={styles.divider} />
+            <InfoRow label="Video Cached" value={formatBytes(cachedBytes)} />
+            <InfoRow label="Video Total" value={totalSize > 0 ? formatBytes(totalSize) : 'Unknown'} />
+          </>
+        )}
+      </View>
 
-      {/* Cached Ranges card */}
+      {/* Cached Ranges */}
       {bufferedRanges.length > 0 && (
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>
-            Cached Ranges ({bufferedRanges.length})
-          </Text>
+          <Text style={styles.cardTitle}>Cached Ranges ({bufferedRanges.length})</Text>
           {bufferedRanges.slice(0, 10).map((r, i) => (
             <Text key={i} style={styles.rangeText}>
-              #{i + 1}: {formatBytes(r.start)} {'\u2192'} {formatBytes(r.end)} (
-              {formatBytes(r.end - r.start)})
+              #{i + 1}: {formatBytes(r.start)} {'\u2192'} {formatBytes(r.end)} ({formatBytes(r.end - r.start)})
             </Text>
           ))}
           {bufferedRanges.length > 10 && (
-            <Text style={styles.moreText}>
+            <Text style={styles.rangeOverflow}>
               ... and {bufferedRanges.length - 10} more
             </Text>
           )}
@@ -409,35 +408,39 @@ const styles = StyleSheet.create({
   strategyText: { fontSize: 13, color: '#888' },
   strategyTextActive: { color: '#fff', fontWeight: '700' },
   strategyDesc: { fontSize: 11, color: '#666', marginBottom: 12 },
-  bufferSection: { marginBottom: 12 },
-  label: { fontSize: 12, color: '#aaa', marginBottom: 4 },
-  bufferBarBg: {
+
+  // Buffer bar
+  bufferBarContainer: { marginBottom: 12 },
+  bufferBarLabel: { fontSize: 12, color: '#aaa', marginBottom: 4 },
+  bufferBar: {
     height: 24,
     backgroundColor: '#333',
     borderRadius: 4,
     overflow: 'hidden',
     position: 'relative',
   },
-  bufferBarFill: {
+  bufferSegment: {
     position: 'absolute',
     top: 0,
     bottom: 0,
     backgroundColor: 'rgba(76,175,80,0.7)',
     borderRadius: 4,
   },
-  playhead: {
+  playheadMarker: {
     position: 'absolute',
     top: 0,
     bottom: 0,
     width: 2,
     backgroundColor: '#fff',
   },
-  bufferLabels: {
+  bufferBarFooter: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginTop: 4,
   },
-  bufferLabelText: { fontSize: 10, color: '#666', fontFamily: 'monospace' },
+  bufferBarStat: { fontSize: 11, color: '#666', fontFamily: 'monospace' },
+
+  // Cards
   card: {
     backgroundColor: '#16213e',
     borderRadius: 8,
@@ -461,11 +464,13 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
     paddingVertical: 1,
   },
-  moreText: {
+  rangeOverflow: {
     fontSize: 11,
     color: '#666',
     marginTop: 2,
   },
+
+  // Controls
   controls: {
     flexDirection: 'row',
     gap: 8,

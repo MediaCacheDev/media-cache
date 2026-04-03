@@ -9,7 +9,7 @@ import type {
   BackendEventType,
   BackendVideoSource,
 } from "media-cache/react-native";
-import { MediaCache } from "./index";
+import { MediaCache } from "./MediaCache";
 import type { MediaCacheConfig, EventType, CacheEvent } from "./types";
 
 const BACKEND_TO_NATIVE_EVENT: Record<BackendEventType, EventType> = {

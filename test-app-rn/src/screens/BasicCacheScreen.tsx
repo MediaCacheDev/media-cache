@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -7,27 +7,39 @@ import {
   TouchableOpacity,
   ActivityIndicator,
 } from 'react-native';
-import type { CacheResult, CacheStats } from 'media-cache-react-native';
-import { useCache, DemoConfig } from '../../App';
+import { useCacheBackend, type BackendCacheResult, type BackendCacheStats } from 'media-cache/react-native';
+import { DemoConfig } from '../cache-context';
+
+const EMPTY_STATS: BackendCacheStats = {
+  totalSize: 0,
+  maxSize: 0,
+  entryCount: 0,
+  activeDownloads: 0,
+  queuedDownloads: 0,
+};
 
 interface CacheItem {
   url: string;
-  result?: CacheResult;
+  result?: BackendCacheResult;
   loading: boolean;
   elapsedMs?: number;
 }
 
 export function BasicCacheScreen() {
-  const cache = useCache();
+  const cache = useCacheBackend();
   const [items, setItems] = useState<CacheItem[]>(
     DemoConfig.IMAGE_URLS.map(url => ({ url, loading: false })),
   );
-  const [stats, setStats] = useState<CacheStats>(cache.stats());
+  const [stats, setStats] = useState<BackendCacheStats>(EMPTY_STATS);
   const [fetchingAll, setFetchingAll] = useState(false);
 
   const refreshStats = useCallback(() => {
-    setStats(cache.stats());
+    cache.stats().then(setStats).catch(() => {});
   }, [cache]);
+
+  useEffect(() => {
+    refreshStats();
+  }, [refreshStats]);
 
   const fetchOne = useCallback(
     async (index: number) => {
@@ -64,8 +76,8 @@ export function BasicCacheScreen() {
     refreshStats();
   }, [items.length, fetchOne, refreshStats]);
 
-  const clearCache = useCallback(() => {
-    cache.clear();
+  const clearCache = useCallback(async () => {
+    await cache.clear();
     setItems(prev =>
       prev.map(item => ({ url: item.url, loading: false })),
     );
@@ -123,13 +135,22 @@ export function BasicCacheScreen() {
         <View style={styles.statsRow}>
           <StatBox label="Size" value={formatBytes(stats.totalSize)} />
           <StatBox label="Entries" value={String(stats.entryCount)} />
-          <StatBox label="Usage" value={`${stats.usagePercent.toFixed(1)}%`} />
+          <StatBox
+            label="Usage"
+            value={
+              stats.maxSize > 0
+                ? `${((stats.totalSize / stats.maxSize) * 100).toFixed(1)}%`
+                : '0.0%'
+            }
+          />
         </View>
         <View style={styles.usageBar}>
           <View
             style={[
               styles.usageFill,
-              { width: `${Math.min(stats.usagePercent, 100)}%` },
+              {
+                width: `${stats.maxSize > 0 ? Math.min((stats.totalSize / stats.maxSize) * 100, 100) : 0}%`,
+              },
             ]}
           />
         </View>

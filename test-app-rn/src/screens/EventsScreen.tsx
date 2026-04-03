@@ -6,51 +6,41 @@ import {
   TouchableOpacity,
   ScrollView,
 } from 'react-native';
-import type { CacheEvent, EventType } from 'media-cache-react-native';
-import { useCache, DemoConfig } from '../../App';
+import { useCacheBackend, type BackendCacheEvent, type BackendEventType } from 'media-cache/react-native';
+import { DemoConfig } from '../cache-context';
 
-const EVENT_TYPES: EventType[] = [
-  'mediaRequested',
+const EVENT_TYPES: BackendEventType[] = [
   'downloadStarted',
   'downloadProgress',
   'downloadCompleted',
   'downloadFailed',
-  'downloadCancelled',
   'cacheHit',
   'cacheMiss',
-  'cacheStored',
   'cacheEvicted',
-  'cacheExpired',
-  'cacheInvalidated',
   'cacheCleared',
   'error',
 ];
 
 const EVENT_COLORS: Record<string, string> = {
-  mediaRequested: '#2196f3',
   downloadStarted: '#03a9f4',
   downloadProgress: '#00bcd4',
   downloadCompleted: '#4caf50',
   downloadFailed: '#f44336',
-  downloadCancelled: '#ff9800',
   cacheHit: '#8bc34a',
   cacheMiss: '#ff5722',
-  cacheStored: '#4caf50',
   cacheEvicted: '#9c27b0',
-  cacheExpired: '#795548',
-  cacheInvalidated: '#607d8b',
   cacheCleared: '#e91e63',
   error: '#f44336',
 };
 
 interface EventEntry {
   id: number;
-  event: CacheEvent;
+  event: BackendCacheEvent;
   timestamp: Date;
 }
 
 export function EventsScreen() {
-  const cache = useCache();
+  const cache = useCacheBackend();
   const [events, setEvents] = useState<EventEntry[]>([]);
   const [listening, setListening] = useState(true);
   const scrollRef = useRef<ScrollView>(null);
@@ -60,7 +50,7 @@ export function EventsScreen() {
   const subscribe = useCallback(() => {
     const unsubs: (() => void)[] = [];
     EVENT_TYPES.forEach(eventType => {
-      const unsub = cache.on(eventType, (event: CacheEvent) => {
+      const unsub = cache.on(eventType, (event: BackendCacheEvent) => {
         const id = counterRef.current++;
         setEvents(prev => [...prev.slice(-200), { id, event, timestamp: new Date() }]);
       });
@@ -152,13 +142,13 @@ export function EventsScreen() {
                   <Text style={styles.eventTime}>{time}</Text>
                 </View>
                 <Text style={styles.eventKey} numberOfLines={1}>
-                  {entry.event.key || '—'}
+                  {entry.event.key || '\u2014'}
                 </Text>
-                {entry.event.sizeBytes > 0 && (
+                {(entry.event.sizeBytes ?? 0) > 0 && (
                   <Text style={styles.eventDetail}>
-                    {formatBytes(entry.event.sizeBytes)}
-                    {entry.event.percent > 0 &&
-                      ` · ${entry.event.percent.toFixed(0)}%`}
+                    {formatBytes(entry.event.sizeBytes!)}
+                    {(entry.event.percent ?? 0) > 0 &&
+                      ` \u00B7 ${entry.event.percent!.toFixed(0)}%`}
                   </Text>
                 )}
               </View>

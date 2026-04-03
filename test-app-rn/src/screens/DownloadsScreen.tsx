@@ -6,21 +6,62 @@ import {
   TouchableOpacity,
   ScrollView,
 } from 'react-native';
-import type { CacheStats, CacheEntry, CacheMetrics } from 'media-cache-react-native';
-import { useCache, DemoConfig } from '../../App';
+import {
+  useCacheBackend,
+  type BackendCacheStats,
+  type BackendCacheMetrics,
+  type BackendCacheEntry,
+} from 'media-cache/react-native';
+import { DemoConfig } from '../cache-context';
+
+const EMPTY_STATS: BackendCacheStats = {
+  totalSize: 0,
+  maxSize: 0,
+  entryCount: 0,
+  activeDownloads: 0,
+  queuedDownloads: 0,
+};
+
+const EMPTY_METRICS: BackendCacheMetrics = {
+  totalRequests: 0,
+  cacheHits: 0,
+  cacheMisses: 0,
+  hitRate: 0,
+  totalBytesDownloaded: 0,
+  totalBytesServedFromCache: 0,
+  bandwidthSaved: 0,
+  bandwidthSavedPercent: 0,
+  avgCacheLatencyMs: 0,
+  avgNetworkLatencyMs: 0,
+  totalErrors: 0,
+  totalRetries: 0,
+  failedDownloads: 0,
+  activeDownloads: 0,
+  queuedDownloads: 0,
+  completedDownloads: 0,
+};
 
 export function DownloadsScreen() {
-  const cache = useCache();
-  const [stats, setStats] = useState<CacheStats>(cache.stats());
-  const [metrics, setMetrics] = useState<CacheMetrics>(cache.metrics());
-  const [entries, setEntries] = useState<CacheEntry[]>(cache.listAll());
+  const cache = useCacheBackend();
+  const [stats, setStats] = useState<BackendCacheStats>(EMPTY_STATS);
+  const [metrics, setMetrics] = useState<BackendCacheMetrics>(EMPTY_METRICS);
+  const [entries, setEntries] = useState<BackendCacheEntry[]>([]);
 
   useEffect(() => {
-    const interval = setInterval(() => {
-      setStats(cache.stats());
-      setMetrics(cache.metrics());
-      setEntries(cache.listAll());
-    }, 300);
+    const refresh = async () => {
+      try {
+        const [s, m, e] = await Promise.all([
+          cache.stats(),
+          cache.metrics(),
+          cache.list(),
+        ]);
+        setStats(s);
+        setMetrics(m);
+        setEntries(e);
+      } catch {}
+    };
+    refresh();
+    const interval = setInterval(refresh, 300);
     return () => clearInterval(interval);
   }, [cache]);
 
@@ -40,18 +81,16 @@ export function DownloadsScreen() {
   }, [enqueueImages, enqueueVideo]);
 
   const cancelAll = useCallback(() => {
-    cache.cancelAllDownloads();
+    cache.cancelAllDownloads?.();
   }, [cache]);
 
-  const clearAll = useCallback(() => {
-    cache.cancelAllDownloads();
-    cache.clear();
-    cache.resetMetrics();
+  const clearAll = useCallback(async () => {
+    cache.cancelAllDownloads?.();
+    await cache.clear();
   }, [cache]);
 
   return (
     <ScrollView style={styles.container}>
-      {/* Download Queue Stats */}
       <View style={styles.statsCard}>
         <Text style={styles.statsTitle}>Download Queue</Text>
         <View style={styles.statsGrid}>
@@ -62,7 +101,6 @@ export function DownloadsScreen() {
         </View>
       </View>
 
-      {/* Download Metrics */}
       <View style={styles.metricsCard}>
         <Text style={styles.statsTitle}>Download Metrics</Text>
         <InfoRow label="Downloaded" value={formatBytes(metrics.totalBytesDownloaded)} />
@@ -87,7 +125,6 @@ export function DownloadsScreen() {
         <InfoRow label="Errors" value={String(metrics.totalErrors)} />
       </View>
 
-      {/* Action buttons */}
       <View style={styles.buttonRow}>
         <TouchableOpacity style={[styles.btn, styles.btnPrimary]} onPress={enqueueImages}>
           <Text style={styles.btnText}>Images</Text>
@@ -109,7 +146,6 @@ export function DownloadsScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* Entry list */}
       <Text style={styles.sectionTitle}>Entries</Text>
       {entries.length === 0 && (
         <Text style={styles.emptyText}>
@@ -163,7 +199,7 @@ export function DownloadsScreen() {
               {!entry.complete && (
                 <TouchableOpacity
                   style={styles.cancelBtn}
-                  onPress={() => cache.cancelDownload(entry.key)}>
+                  onPress={() => cache.cancelDownload?.(entry.key)}>
                   <Text style={styles.cancelBtnText}>Cancel</Text>
                 </TouchableOpacity>
               )}
