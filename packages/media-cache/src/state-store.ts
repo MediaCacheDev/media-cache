@@ -59,6 +59,7 @@ export interface ResolveOptions {
   priority?: import("./types.js").Priority;
   ttl?: number;
   tags?: string[];
+  pinned?: boolean;
 }
 
 /** Framework-agnostic observable store for cache state. */

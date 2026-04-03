@@ -5,6 +5,8 @@ import type {
   CacheConfig,
   CacheConfigBase,
   WebPlatformConfig,
+  WebStorageType,
+  ServiceWorkerConfig,
   GetOptions,
   CacheResult,
   CacheStats,
@@ -25,6 +27,9 @@ import type {
 /** Resolved web config — shared fields + web-only pluggables. */
 interface ResolvedWebConfig extends CacheConfigBase {
   storage?: WebStorageAdapter;
+  storageType?: WebStorageType;
+  cacheName?: string;
+  serviceWorker?: ServiceWorkerConfig;
   webEvictionPolicy?: EvictionPolicyType | WebEvictionPolicy;
 }
 
@@ -37,8 +42,15 @@ interface ResolvedWebConfig extends CacheConfigBase {
 function resolveWebConfig(cfg: CacheConfig): ResolvedWebConfig {
   const { web: _web, native: _native, ios: _ios, android: _android, ...shared } = cfg;
   const webOverrides: WebPlatformConfig = cfg.web ?? {};
-  const { storage, evictionPolicy: webEvictionPolicy, ...webBase } = webOverrides;
-  return { ...shared, ...webBase, storage, webEvictionPolicy };
+  const {
+    storage,
+    storageType,
+    cacheName,
+    serviceWorker,
+    evictionPolicy: webEvictionPolicy,
+    ...webBase
+  } = webOverrides;
+  return { ...shared, ...webBase, storage, storageType, cacheName, serviceWorker, webEvictionPolicy };
 }
 
 /**
@@ -67,6 +79,8 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   private players = new Map<string, PlayerState>();
   private eventCancellers = new Map<string, () => void>();
   private listenerCaches = new Map<string, string>();
+  private swRegistration: ServiceWorkerRegistration | null = null;
+  private swCacheCount = 0;
   private nextId = 1;
 
   private genId(prefix: string): string {
@@ -75,8 +89,49 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
 
   private async resolveStorage(resolved: ResolvedWebConfig): Promise<WebStorageAdapter> {
     if (resolved.storage) return resolved.storage;
-    const { IndexedDBStorageAdapter } = await import('media-cache/web');
-    return new IndexedDBStorageAdapter({ dbName: resolved.name || 'mediacache' });
+
+    const dbName = resolved.name || 'mediacache';
+    const bucket = resolved.cacheName ?? 'media-cache';
+
+    switch (resolved.storageType) {
+      case 'cache-api': {
+        const { CacheApiStorageAdapter } = await import('media-cache/web');
+        return new CacheApiStorageAdapter({ cacheName: bucket });
+      }
+      case 'opfs': {
+        const { OPFSStorageAdapter } = await import('media-cache/web');
+        return new OPFSStorageAdapter({ directoryName: dbName });
+      }
+      case 'indexeddb':
+      default: {
+        const { IndexedDBStorageAdapter } = await import('media-cache/web');
+        return new IndexedDBStorageAdapter({ dbName });
+      }
+    }
+  }
+
+  private async registerSW(config: ServiceWorkerConfig): Promise<void> {
+    this.swCacheCount++;
+    if (this.swRegistration) return;
+
+    try {
+      const { registerMediaCacheSW } = await import('media-cache/sw-register');
+      this.swRegistration = await registerMediaCacheSW(config.scriptUrl, {
+        scope: config.scope,
+        waitForControl: config.waitForControl,
+      });
+    } catch (err) {
+      console.warn('[MediaCacheWeb] Service Worker registration failed:', err);
+    }
+  }
+
+  private async unregisterSW(): Promise<void> {
+    this.swCacheCount--;
+    if (this.swCacheCount > 0 || !this.swRegistration) return;
+    try {
+      await this.swRegistration.unregister();
+    } catch { /* best effort */ }
+    this.swRegistration = null;
   }
 
   /**
@@ -114,6 +169,10 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     const resolved = resolveWebConfig(options.config);
     const storage = await this.resolveStorage(resolved);
     const { evictionPolicy, decayPolicy } = this.resolveEvictionPolicy(resolved);
+
+    if (resolved.serviceWorker) {
+      await this.registerSW(resolved.serviceWorker);
+    }
 
     const cache = createMediaCache({
       name: resolved.name || 'mediacache',
@@ -174,6 +233,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     if (cache.destroy) cache.destroy();
     this.caches.delete(options.cacheId);
     this.cacheStorages.delete(options.cacheId);
+    await this.unregisterSW();
   }
 
   async get(options: {

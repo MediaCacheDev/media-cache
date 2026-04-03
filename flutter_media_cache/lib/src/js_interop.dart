@@ -5,6 +5,11 @@ import 'dart:js_interop';
 extension type MediaCacheGlobal._(JSObject _) implements JSObject {
   external static JSFunction get createMediaCache;
   external static JSFunction get IndexedDBStorageAdapter;
+  external static JSFunction get CacheApiStorageAdapter;
+  external static JSFunction get OPFSStorageAdapter;
+  external static JSFunction get registerMediaCacheSW;
+  external static JSFunction get isServiceWorkerControlling;
+  external static JSFunction get resolveImageSrc;
   external static JSFunction get createVideoSession;
 }
 
@@ -97,6 +102,24 @@ extension type JsGetOptions._(JSObject _) implements JSObject {
 /// JS IndexedDB storage adapter options.
 extension type JsIndexedDBOptions._(JSObject _) implements JSObject {
   external factory JsIndexedDBOptions({String dbName});
+}
+
+/// JS CacheAPI storage adapter options.
+extension type JsCacheApiOptions._(JSObject _) implements JSObject {
+  external factory JsCacheApiOptions({String cacheName});
+}
+
+/// JS OPFS storage adapter options.
+extension type JsOPFSOptions._(JSObject _) implements JSObject {
+  external factory JsOPFSOptions({String directoryName});
+}
+
+/// JS SW registration config.
+extension type JsSWRegisterConfig._(JSObject _) implements JSObject {
+  external factory JsSWRegisterConfig({
+    String? scope,
+    bool? waitForControl,
+  });
 }
 
 /// Helpers for reading properties from generic JS objects returned by the cache.

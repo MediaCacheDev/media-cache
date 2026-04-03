@@ -42,10 +42,35 @@ Future<void> _ensureScriptLoaded() async {
   return completer.future;
 }
 
-JSObject _createStorage(String name) {
-  return MediaCacheGlobal.IndexedDBStorageAdapter.callAsConstructor(
-    JsIndexedDBOptions(dbName: name),
-  ) as JSObject;
+JSObject _createStorage(String name, WebStorageType storageType, String cacheName) {
+  switch (storageType) {
+    case WebStorageType.cacheApi:
+      return MediaCacheGlobal.CacheApiStorageAdapter.callAsConstructor(
+        JsCacheApiOptions(cacheName: cacheName),
+      ) as JSObject;
+    case WebStorageType.opfs:
+      return MediaCacheGlobal.OPFSStorageAdapter.callAsConstructor(
+        JsOPFSOptions(directoryName: name),
+      ) as JSObject;
+    case WebStorageType.indexeddb:
+      return MediaCacheGlobal.IndexedDBStorageAdapter.callAsConstructor(
+        JsIndexedDBOptions(dbName: name),
+      ) as JSObject;
+  }
+}
+
+Future<void> _registerServiceWorker(String scriptUrl) async {
+  try {
+    final config = JsSWRegisterConfig(waitForControl: true);
+    final result = MediaCacheGlobal.registerMediaCacheSW
+        .callAsFunction(null, scriptUrl.toJS, config);
+    if (result != null && result.isA<JSPromise>()) {
+      await (result as JSPromise).toDart;
+    }
+  } catch (e) {
+    // SW registration is best-effort; log and continue
+    web.console.warn('flutter_media_cache: SW registration failed: $e'.toJS);
+  }
 }
 
 String _mapStrategy(CacheStrategy s) {
@@ -85,6 +110,9 @@ class MediaCache {
 
   static Future<MediaCache> create({required CacheConfig config}) async {
     await _ensureScriptLoaded();
+    if (config.webServiceWorkerUrl != null) {
+      await _registerServiceWorker(config.webServiceWorkerUrl!);
+    }
     final mc = MediaCache._();
     mc._initWeb(config);
     return mc;
@@ -100,7 +128,7 @@ class MediaCache {
 
   void _initWeb(CacheConfig config) {
     final name = config.basePath.isNotEmpty ? config.basePath : 'mediacache';
-    final storage = _createStorage(name);
+    final storage = _createStorage(name, config.webStorageType, config.webCacheName);
 
     final jsConfig = JsCacheConfig(
       name: name,

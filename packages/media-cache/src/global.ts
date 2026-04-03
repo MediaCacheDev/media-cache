@@ -60,6 +60,16 @@ export {
 // Web storage adapters
 export { IndexedDBStorageAdapter } from "./web/storage/indexeddb-storage.js";
 export { CacheApiStorageAdapter } from "./web/storage/cache-api-storage.js";
+export { OPFSStorageAdapter } from "./web/storage/opfs-storage.js";
+
+// Service Worker registration & helpers (main-thread side)
+export {
+  registerMediaCacheSW,
+  isServiceWorkerControlling,
+  resolveImageSrc,
+  requestPersistentStorage,
+  getStorageEstimate,
+} from "./sw-register.js";
 
 // Video streaming
 export {

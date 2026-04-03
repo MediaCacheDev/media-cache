@@ -172,9 +172,48 @@ export interface CacheConfigBase {
  * }
  * ```
  */
+export type WebStorageType = 'indexeddb' | 'cache-api' | 'opfs';
+
+export interface ServiceWorkerConfig {
+  /** URL of the compiled Service Worker script (e.g. '/media-cache-sw.js'). */
+  scriptUrl: string;
+  /** SW registration scope. Default: '/' */
+  scope?: string;
+  /**
+   * Block until the SW has claimed this client so fetch events are
+   * intercepted from the very first render. Default: true
+   */
+  waitForControl?: boolean;
+}
+
 export interface WebPlatformConfig extends Omit<Partial<CacheConfigBase>, 'evictionPolicy'> {
   /** Pluggable storage adapter. Falls back to IndexedDB if omitted. */
   storage?: WebStorageAdapter;
+  /**
+   * Convenience shorthand for storage backend selection.
+   * Ignored when an explicit `storage` adapter is provided.
+   *
+   * - `'indexeddb'` (default) — `IndexedDBStorageAdapter`
+   * - `'cache-api'` — `CacheApiStorageAdapter` (pairs with Service Worker for
+   *   zero-blob-URL image serving)
+   * - `'opfs'` — `OPFSStorageAdapter` (best for large files and video range
+   *   serving via SW)
+   */
+  storageType?: WebStorageType;
+  /**
+   * Cache API bucket name — used when `storageType` is `'cache-api'` or when
+   * a `CacheApiStorageAdapter` is provided without an explicit name.
+   * Must match the `cacheName` in the Service Worker handler config.
+   * Default: `'media-cache'`
+   */
+  cacheName?: string;
+  /**
+   * Register a media-cache Service Worker during `create()`.
+   * The SW intercepts fetch requests and serves cached responses directly
+   * from the Cache API or OPFS, avoiding blob URL overhead for images and
+   * enabling zero-copy range serving for video.
+   */
+  serviceWorker?: ServiceWorkerConfig;
   /**
    * Eviction policy — a string shorthand ('lru', 'lfu', 'decay') or an
    * object implementing `WebEvictionPolicy`. On web, object instances are

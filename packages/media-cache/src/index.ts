@@ -115,8 +115,6 @@ export type {
   CacheStats,
   CacheMetrics,
   MediaCache,
-  SignedUrlResolver,
-  SignedUrlResult,
   SyncConfig,
   SyncResult,
   EvictionPolicyType,

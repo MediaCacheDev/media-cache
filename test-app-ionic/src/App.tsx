@@ -21,7 +21,6 @@ import {
 import { Capacitor } from '@capacitor/core';
 import { MediaCache } from 'capacitor-media-cache';
 import type { CacheConfig } from 'capacitor-media-cache';
-import { IndexedDBStorageAdapter } from 'media-cache/web';
 import { DecayEvictionPolicy } from 'media-cache';
 
 import BasicCachePage from './pages/BasicCachePage';
@@ -72,8 +71,13 @@ function buildCacheConfig(): CacheConfig {
 
   if (!Capacitor.isNativePlatform()) {
     config.web = {
-      storage: new IndexedDBStorageAdapter({ dbName: 'mediacache_ionic' }),
+      storageType: 'cache-api',
+      cacheName: 'media-cache',
       evictionPolicy: new DecayEvictionPolicy(decayConfig),
+      serviceWorker: {
+        scriptUrl: '/media-cache-sw.js',
+        waitForControl: true,
+      },
     };
   }
 

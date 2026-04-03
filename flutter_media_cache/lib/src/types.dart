@@ -9,6 +9,22 @@ enum CacheStrategy {
   const CacheStrategy(this.value);
 }
 
+/// Storage backend for the web (Flutter web / JS) platform.
+///
+/// On native platforms this is ignored — the C++ core uses the filesystem.
+enum WebStorageType {
+  /// IndexedDB via `IndexedDBStorageAdapter` (default).
+  indexeddb,
+
+  /// Cache API via `CacheApiStorageAdapter`.
+  /// Pairs with a Service Worker for zero-blob-URL image serving.
+  cacheApi,
+
+  /// Origin Private File System via `OPFSStorageAdapter`.
+  /// Best for large files and video range serving through the SW.
+  opfs,
+}
+
 enum DownloadPriority {
   high(0),
   normal(1),
@@ -161,6 +177,23 @@ class CacheConfig {
   final IdleCacheDecayConfig idleCacheDecay;
   final VideoChunkingConfig? videoChunking;
 
+  // ── Web-only configuration ──────────────────────────────────────────
+
+  /// Storage backend for Flutter web. Ignored on native platforms.
+  /// Defaults to [WebStorageType.indexeddb].
+  final WebStorageType webStorageType;
+
+  /// Cache API bucket name (used when [webStorageType] is [WebStorageType.cacheApi]).
+  /// Must match the `cacheName` in the Service Worker handler config.
+  /// Defaults to `'media-cache'`.
+  final String webCacheName;
+
+  /// URL of a media-cache Service Worker script to register on Flutter web.
+  /// When set, the SW is registered during [MediaCache.create] and intercepts
+  /// fetch requests to serve cached responses directly from the Cache API or
+  /// OPFS. Set to `null` (default) to skip SW registration.
+  final String? webServiceWorkerUrl;
+
   const CacheConfig({
     this.basePath = 'mediacache',
     this.maxSizeBytes = 500 * 1024 * 1024,
@@ -181,6 +214,9 @@ class CacheConfig {
     this.proactiveSweep = const ProactiveSweepConfig(),
     this.idleCacheDecay = const IdleCacheDecayConfig(),
     this.videoChunking,
+    this.webStorageType = WebStorageType.indexeddb,
+    this.webCacheName = 'media-cache',
+    this.webServiceWorkerUrl,
   });
 }
 

@@ -6,6 +6,7 @@ import type {
   CacheRequestOptions,
   CacheResult,
   CacheStats,
+  CacheStrategy,
   DownloadHandle,
   InvalidationMode,
   MediaCache,
@@ -495,7 +496,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     ensureInitialized().then(() => sync()).catch(() => {});
   }
 
-  const cache: MediaCache = {
+  const cache = {
     get,
     put,
     prefetch,
@@ -520,14 +521,14 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     getMetadataSync,
     getEntrySync,
     sync,
-  };
+    defaultStrategy: (config.defaultStrategy ?? "cache-first") as CacheStrategy,
+    _storage: config.storage,
+    _fetcher: fetcher,
+  } satisfies MediaCache;
 
-  // Expose internals for streaming adapters (not part of public API)
+  // Expose additional internals for streaming adapters (not part of public API)
   Object.defineProperties(cache, {
-    defaultStrategy: { value: config.defaultStrategy ?? "cache-first", enumerable: false },
     _emitter: { value: emitter, enumerable: false },
-    _storage: { value: config.storage, enumerable: false },
-    _fetcher: { value: fetcher, enumerable: false },
     _metadata: { value: metadata, enumerable: false },
   });
 

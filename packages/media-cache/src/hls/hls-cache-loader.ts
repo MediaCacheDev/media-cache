@@ -137,8 +137,10 @@ export function createHlsCacheLoader(config: HlsCacheLoaderConfig) {
     context: HlsLoaderContext | null = null;
     stats: HlsLoaderStats = freshStats();
 
-    private _abortController: AbortController | null = null;
-    private _destroyed = false;
+    /** @internal */
+    _abortController: AbortController | null = null;
+    /** @internal */
+    _destroyed = false;
 
     load(
       context: HlsLoaderContext,

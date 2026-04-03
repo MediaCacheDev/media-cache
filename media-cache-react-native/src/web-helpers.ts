@@ -1,0 +1,53 @@
+/**
+ * Web-only helpers for React Native Web projects using media-cache-react-native.
+ *
+ * These are tree-shaken on native builds (where `media-cache/sw-register` is
+ * never resolved), so they add zero overhead to iOS/Android bundles.
+ */
+
+export interface WebServiceWorkerOptions {
+  /** URL of the compiled SW script (e.g. '/media-cache-sw.js'). */
+  scriptUrl: string;
+  /** SW registration scope. Default: '/' */
+  scope?: string;
+  /** Block until the SW controls the page. Default: true */
+  waitForControl?: boolean;
+}
+
+/**
+ * Register a media-cache Service Worker for React Native Web.
+ *
+ * Call this once at app startup (e.g. in your root `App.tsx` or `index.web.ts`)
+ * **before** rendering any `<CachedVideo>` or cache operations.
+ *
+ * The SW intercepts fetch requests and serves cached responses directly from
+ * the Cache API, avoiding blob URL overhead for images and enabling efficient
+ * video range serving from OPFS.
+ *
+ * ```ts
+ * import { setupWebServiceWorker } from 'media-cache-react-native';
+ *
+ * if (Platform.OS === 'web') {
+ *   await setupWebServiceWorker({ scriptUrl: '/media-cache-sw.js' });
+ * }
+ * ```
+ */
+export async function setupWebServiceWorker(
+  options: WebServiceWorkerOptions,
+): Promise<void> {
+  const { registerMediaCacheSW } = await import('media-cache/sw-register');
+  await registerMediaCacheSW(options.scriptUrl, {
+    scope: options.scope,
+    waitForControl: options.waitForControl,
+  });
+}
+
+/**
+ * Check if a Service Worker is currently controlling this page.
+ * Useful for deciding whether to use direct URLs (SW serves from cache)
+ * or blob URLs (fallback).
+ */
+export async function isWebServiceWorkerActive(): Promise<boolean> {
+  const { isServiceWorkerControlling } = await import('media-cache/sw-register');
+  return isServiceWorkerControlling();
+}
