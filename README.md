@@ -866,18 +866,7 @@ const handler = createMediaCacheSWHandler({
 
 When `storage` is provided, the handler reads via `storage.read(key)` and wraps the result in a `Response`. When omitted, the handler uses the native Cache API path for best performance.
 
-#### Write-through caching
-
-Enable `writeThrough` so the SW automatically caches network responses on a cache miss — no need for explicit `cache.get()` calls on the main thread:
-
-```typescript
-const handler = createMediaCacheSWHandler({
-  cacheName: "media-cache",
-  writeThrough: true,  // cache network responses on miss
-});
-```
-
-This is useful for resources that should be transparently cached (e.g. CDN images) without requiring explicit cache population from application code.
+The SW is a **read-only serving layer** — on cache miss it falls through to the network. All caching decisions (strategy, TTL, eviction, metadata) are made by the main-thread `MediaCache` instance via `cache.get()` or `cache.prefetch()`. This keeps one source of truth for cache state and avoids orphan entries.
 
 #### SW Range Video Serving (OPFS)
 

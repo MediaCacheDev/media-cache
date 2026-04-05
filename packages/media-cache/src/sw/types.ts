@@ -6,7 +6,6 @@
  */
 export interface SWStorageAdapter {
   read(key: string): Promise<ArrayBuffer | null>;
-  write?(key: string, data: ArrayBuffer): Promise<void>;
 }
 
 /**
@@ -71,16 +70,6 @@ export interface SWHandlerConfig {
    * ```
    */
   resolveKey?: (url: string) => string;
-  /**
-   * When true, the SW writes network responses to storage on cache miss.
-   * This populates the cache transparently so subsequent requests are served
-   * from cache without needing `cache.get()` / `cache.prefetch()` on the
-   * main thread.
-   *
-   * Uses Cache API for writes (via `cacheName`) unless `storage.write` is
-   * available. Default: false.
-   */
-  writeThrough?: boolean;
   /**
    * Optional OPFS Range serving for video files. When configured, matching
    * requests with a `Range` header are served directly from a single OPFS

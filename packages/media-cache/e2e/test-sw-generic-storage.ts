@@ -31,22 +31,12 @@ const storage = {
       req.onerror = () => reject(req.error);
     });
   },
-  async write(key: string, data: ArrayBuffer): Promise<void> {
-    const db = await openDB();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readwrite");
-      const req = tx.objectStore(STORE_NAME).put(data, key);
-      req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error);
-    });
-  },
 };
 
 const handler = createMediaCacheSWHandler({
   cacheName: "unused-in-generic-mode",
   storage,
   resolveKey: (url: string) => new URL(url).pathname,
-  writeThrough: true,
 });
 
 self.addEventListener("fetch", handler);

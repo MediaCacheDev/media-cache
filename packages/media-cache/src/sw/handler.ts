@@ -2,7 +2,7 @@
 import { keyToUrl } from "./key-to-url.js";
 import { keyToFilename } from "./opfs-filename.js";
 import { parseRangeHeader, buildRangeResponse } from "./range-utils.js";
-import type { SWHandlerConfig, SWRangeStorageConfig, SWStorageAdapter } from "./types.js";
+import type { SWHandlerConfig, SWRangeStorageConfig } from "./types.js";
 
 const DEFAULT_OPFS_DIR = "media-cache";
 const DEFAULT_CONTENT_TYPE = "application/octet-stream";
@@ -112,7 +112,7 @@ async function handleRangeRequest(
 // ── Generic storage serving ─────────────────────────────────────────────
 
 async function serveFromGenericStorage(
-  storage: SWStorageAdapter,
+  storage: { read(key: string): Promise<ArrayBuffer | null> },
   cacheKey: string,
 ): Promise<Response | null> {
   const data = await storage.read(cacheKey);
@@ -126,55 +126,22 @@ async function serveFromGenericStorage(
   });
 }
 
-// ── Write-through helpers ───────────────────────────────────────────────
-
-async function writeThroughCacheApi(
-  cacheName: string,
-  cacheKey: string,
-  response: Response,
-): Promise<Response> {
-  const clone = response.clone();
-  try {
-    const store = await caches.open(cacheName);
-    const data = await clone.arrayBuffer();
-    const syntheticResponse = new Response(data, {
-      headers: {
-        "Content-Length": String(data.byteLength),
-        "Content-Type": response.headers.get("Content-Type") ?? DEFAULT_CONTENT_TYPE,
-        "X-MediaCache-Key": cacheKey,
-      },
-    });
-    await store.put(keyToUrl(cacheKey), syntheticResponse);
-  } catch { /* best-effort */ }
-  return response;
-}
-
-async function writeThroughStorage(
-  storage: SWStorageAdapter & { write?(key: string, data: ArrayBuffer): Promise<void> },
-  cacheKey: string,
-  response: Response,
-): Promise<Response> {
-  if (!storage.write) return response;
-  const clone = response.clone();
-  try {
-    const data = await clone.arrayBuffer();
-    await storage.write(cacheKey, data);
-  } catch { /* best-effort */ }
-  return response;
-}
-
 // ── Main handler factory ────────────────────────────────────────────────
 
 /**
  * Create a `fetch` event handler for a Service Worker that serves responses
- * from the cache. Supports multiple storage backends:
+ * from the cache. The SW is a **read-only serving layer** — all write/strategy
+ * decisions are made by the main-thread `MediaCache` instance.
+ *
+ * Supports multiple storage backends:
  *
  * - **Cache API** (default): Uses native `caches.match()` for zero-copy serving.
  * - **Generic storage**: Any `SWStorageAdapter` — reads via `.read()`, wraps in Response.
  * - **OPFS Range**: Serves video byte ranges via `File.slice()`.
  *
- * Optionally enables **write-through**: on cache miss, the SW fetches from
- * network AND writes the response to storage for next time.
+ * On cache miss the handler falls through to the network. The main thread's
+ * strategy engine (`cache.get()`, `cache.prefetch()`) handles writing to
+ * storage with full metadata, TTL, eviction, and plugin support.
  *
  * ```ts
  * import { createMediaCacheSWHandler } from "media-cache/sw";
@@ -182,7 +149,6 @@ async function writeThroughStorage(
  * const handler = createMediaCacheSWHandler({
  *   cacheName: "media-cache",
  *   urlPatterns: [/^https:\/\/cdn\.example\.com/],
- *   writeThrough: true,
  * });
  *
  * self.addEventListener("fetch", handler);
@@ -200,7 +166,6 @@ export function createMediaCacheSWHandler(
     storage,
     urlPatterns,
     resolveKey = (url: string) => url,
-    writeThrough = false,
     rangeStorage,
   } = config;
 
@@ -237,28 +202,18 @@ export function createMediaCacheSWHandler(
     const cacheKey = resolveKey(event.request.url);
 
     if (storage) {
-      // Generic storage path: read via adapter
+      // Generic storage path: read via adapter, fall through to network on miss
       event.respondWith(
-        serveFromGenericStorage(storage, cacheKey).then(async (response) => {
-          if (response) return response;
-          const networkResponse = await fetch(event.request);
-          if (writeThrough && networkResponse.ok) {
-            return writeThroughStorage(storage, cacheKey, networkResponse);
-          }
-          return networkResponse;
-        }),
+        serveFromGenericStorage(storage, cacheKey).then(
+          (response) => response ?? fetch(event.request),
+        ),
       );
     } else {
       // Cache API fast path: native caches.match() — zero-copy
       event.respondWith(
         caches.open(cacheName).then(async (cacheStore) => {
           const cached = await cacheStore.match(keyToUrl(cacheKey));
-          if (cached) return cached;
-          const networkResponse = await fetch(event.request);
-          if (writeThrough && networkResponse.ok) {
-            return writeThroughCacheApi(cacheName, cacheKey, networkResponse);
-          }
-          return networkResponse;
+          return cached ?? fetch(event.request);
         }),
       );
     }

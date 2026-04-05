@@ -46,30 +46,6 @@ async function writeToGenericStore(
   );
 }
 
-async function readFromGenericStore(
-  page: Page,
-  key: string,
-): Promise<string | null> {
-  return page.evaluate(async (key) => {
-    const DB_NAME = "e2e-generic-sw-store";
-    const STORE_NAME = "blobs";
-    const db: IDBDatabase = await new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB_NAME, 1);
-      req.onupgradeneeded = () => req.result.createObjectStore(STORE_NAME);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-    const buf: ArrayBuffer | undefined = await new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readonly");
-      const req = tx.objectStore(STORE_NAME).get(key);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-    if (!buf) return null;
-    return new TextDecoder().decode(buf);
-  }, key);
-}
-
 // ── Tests ───────────────────────────────────────────────────────────────
 
 test.describe("SW with generic SWStorageAdapter (IndexedDB)", () => {
@@ -124,23 +100,6 @@ test.describe("SW with generic SWStorageAdapter (IndexedDB)", () => {
     });
 
     expect(bytes).toEqual([10, 20, 30, 40, 50]);
-  });
-
-  test("write-through: caches network response in IndexedDB on miss", async ({
-    page,
-  }) => {
-    const url = `/generic-wt-${Date.now()}.txt`;
-
-    // Fetch a URL not in store — SW fetches from network and write-through stores it
-    await page.evaluate(async (url) => {
-      await fetch(url);
-    }, url);
-
-    // Verify the data was written to IndexedDB by the SW
-    const cached = await readFromGenericStore(page, url);
-    // The Vite dev server returns HTML for unknown paths, so we just check it's non-null
-    expect(cached).not.toBeNull();
-    expect(cached!.length).toBeGreaterThan(0);
   });
 
   test("delete from store and SW no longer serves it", async ({ page }) => {
