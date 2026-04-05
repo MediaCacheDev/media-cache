@@ -567,6 +567,18 @@ Video (MSE/streaming):
 
 ### Proposed performance test plan
 
+Two main delivery modes to compare — they have fundamentally different overhead profiles:
+
+```
+SW mode (no blob URL):                    No-SW mode (blob URL):
+  cache.get(url)                            cache.get(url)
+    → returns original URL immediately        → storage.read(key) → ArrayBuffer
+    → SW intercepts <img>/<video> request     → new Blob([data], {type}) → URL
+    → caches.match(key) → Response            → URL.createObjectURL(blob)
+    → zero-copy, no blob overhead             → consumer loads blob URL
+                                              → URL.revokeObjectURL() on cleanup
+```
+
 ```
                             ┌──────────────────────┐
                             │   Test Server         │
@@ -574,30 +586,32 @@ Video (MSE/streaming):
                             │   latency: 50ms       │
                             └──────────┬───────────┘
                                        │
-            ┌──────────────────────────┼──────────────────────────┐
-            │                          │                          │
-    ┌───────┴───────┐         ┌───────┴───────┐         ┌───────┴───────┐
-    │  Control       │         │  SW + Cache   │         │  No SW +      │
-    │  (plain fetch) │         │  API          │         │  IndexedDB    │
-    └───────┬───────┘         └───────┬───────┘         └───────┬───────┘
-            │                          │                          │
-    Measure:                   Measure:                   Measure:
-    - Cold fetch (ms)         - Cold fetch (ms)          - Cold fetch (ms)
-    - Warm fetch (ms)         - Cache hit (ms)           - Cache hit (ms)
-    - Bytes transferred       - SW overhead (ms)         - IDB overhead (ms)
-                              - Blob URL cost (ms)       - Blob URL cost (ms)
+     ┌─────────────────┬───────────────┼───────────────┬─────────────────┐
+     │                 │               │               │                 │
+┌────┴────┐    ┌───────┴───────┐ ┌────┴────────┐ ┌────┴────────┐ ┌─────┴──────┐
+│ Control  │    │ SW + Cache   │ │ No SW +     │ │ No SW +     │ │ No SW +    │
+│ (plain   │    │ API          │ │ Cache API   │ │ OPFS        │ │ IndexedDB  │
+│  fetch)  │    │ (no blob)    │ │ (+ blob)    │ │ (+ blob)    │ │ (+ blob)   │
+└────┬────┘    └───────┬───────┘ └────┬────────┘ └────┬────────┘ └─────┬──────┘
+     │                 │              │               │                │
+ Measure:          Measure:       Measure:        Measure:         Measure:
+ - Cold (ms)       - Cold (ms)    - Cold (ms)     - Cold (ms)      - Cold (ms)
+ - Warm (ms)       - Cache hit    - Cache hit     - Cache hit      - Cache hit
+ - Bytes xfer      - SW overhead  - Read + blob   - Read + blob    - Read + blob
+                   - No blob!       creation        creation         creation
 ```
 
 **Key comparisons to automate:**
 
-| Comparison | Expected Result |
-|-----------|-----------------|
-| SW + Cache API hit vs plain fetch (cached by browser) | SW should add < 5ms overhead |
-| SW + OPFS hit vs SW + Cache API hit | OPFS comparable or faster for large files |
-| IndexedDB hit vs Cache API hit | IDB adds measurable overhead (10-50ms) for large blobs |
-| Blob URL creation vs SW URL passthrough | Blob URL adds ~1-2ms; SW passthrough is zero-copy |
-| First request (cold) with cache vs without | Similar — both hit network. Cache adds metadata write. |
-| Second request (warm) with cache vs without | Cache should be faster (no network). Quantify how much. |
+| Comparison | Expected Result | What it measures |
+|-----------|-----------------|------------------|
+| **SW + Cache API** vs **No SW + Cache API** | SW has no blob overhead; No-SW adds blob create/revoke (~1-2ms) | Blob URL cost in isolation (same storage backend) |
+| **SW + Cache API** vs **plain fetch** (browser-cached) | SW should add < 5ms interception overhead | SW interception cost |
+| **No SW + Cache API** vs **No SW + OPFS** vs **No SW + IDB** | IDB slowest (10-50ms for large blobs); Cache API and OPFS comparable | Storage backend read latency (all include blob overhead) |
+| **SW + OPFS range** vs **SW + Cache API** | OPFS comparable or faster for large files; Cache API faster for small | OPFS vs Cache API under SW serving |
+| **Cold fetch** (any config) vs **plain fetch** | Similar — both hit network. Cache adds metadata write overhead. | Write-path overhead |
+| **Warm hit** (any config) vs **cold fetch** | Cache hit should be dramatically faster (no network) | Core value proposition of caching |
+| **Blob URL create + revoke cycle** (micro-benchmark) | ~1-2ms for typical media sizes | Isolated blob overhead without storage read |
 
 **JS `getMetrics()` needs real instrumentation:** The types exist but `strategies.ts` emits `latencyMs: 0` on hits and never populates `totalBytesDownloaded`, `totalBytesServedFromCache`, `avgCacheLatencyMs`, or `avgNetworkLatencyMs`. Need to add `performance.now()` around storage reads and network fetches.
 
