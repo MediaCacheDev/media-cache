@@ -443,9 +443,3 @@ class HandleState {
   }
 }
 
-class EnsureResult {
-  final String status;
-  final String key;
-
-  const EnsureResult({required this.status, required this.key});
-}

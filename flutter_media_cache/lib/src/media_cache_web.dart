@@ -256,42 +256,6 @@ class MediaCache {
   Future<CacheResult> getAsync(String url, {GetOptions? options}) =>
       get(url, options: options);
 
-  // ── Ensure ──────────────────────────────────────────────────────────
-
-  Future<EnsureResult> ensure(String url, {GetOptions? options}) async {
-    final opts = options ?? const GetOptions();
-    final jsOpts = JsGetOptions(
-      strategy: _mapStrategy(opts.strategy),
-      ttl: opts.ttl,
-      cacheKey: opts.cacheKey,
-      ignoreServerHeaders: opts.ignoreServerHeaders,
-      integrity: opts.integrity,
-      tags: opts.tags.isNotEmpty
-          ? opts.tags.map((t) => t.toJS).toList().toJS
-          : null,
-      headers: opts.headers.isNotEmpty ? _mapToJsObject(opts.headers) : null,
-    );
-
-    final ensureFn = _cache.getProperty('ensure'.toJS);
-    if (ensureFn != null && ensureFn.isA<JSFunction>()) {
-      final jsResult = (ensureFn as JSFunction).callAsFunction(_cache, url.toJS, jsOpts);
-      if (jsResult != null && jsResult.isA<JSPromise>()) {
-        final result = (await (jsResult as JSPromise).toDart) as JSObject;
-        final metadata = result.getProperty('metadata'.toJS);
-        final key = metadata != null && metadata.isA<JSObject>()
-            ? (metadata as JSObject).keyStr
-            : '';
-        return EnsureResult(
-          status: result.getString('status'),
-          key: key,
-        );
-      }
-    }
-    // Fallback: call get() and return a simplified result
-    final result = await get(url, options: options);
-    return EnsureResult(status: result.fromCache ? 'cached' : 'downloaded', key: result.key);
-  }
-
   // ── getLive ─────────────────────────────────────────────────────────
 
   DownloadHandle getLive(String url, {GetOptions? options}) {

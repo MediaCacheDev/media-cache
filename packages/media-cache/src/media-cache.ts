@@ -201,17 +201,6 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     });
   }
 
-  async function ensure(
-    url: string,
-    options?: CacheRequestOptions,
-  ): Promise<{ status: "cached" | "downloaded" | "revalidated"; metadata: CacheEntryMetadata }> {
-    const result = await get(url, options);
-    return {
-      status: result.status as "cached" | "downloaded" | "revalidated",
-      metadata: result.metadata,
-    };
-  }
-
   async function put(
     url: string,
     data: ArrayBuffer,
@@ -516,7 +505,6 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
 
   const cache = {
     get,
-    ensure,
     put,
     prefetch,
     invalidate,

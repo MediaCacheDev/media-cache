@@ -853,15 +853,6 @@ const result = await handle;
 
 Framework hooks (`useCachedMedia`, Vue composables, Svelte stores, etc.) are thin wrappers around this handle — they read `handle.uri` immediately and subscribe via `handle.onChange()`.
 
-#### Lightweight cache population with `ensure()`
-
-`cache.ensure()` triggers a download if the resource isn't cached, but skips the blob read and URL creation. Use it for background prefetching where you don't need the data immediately:
-
-```typescript
-const { status, metadata } = await cache.ensure(imageUrl);
-// status: "cached" | "downloaded" | "revalidated"
-```
-
 #### Generic storage adapter for SW
 
 By default, the SW handler uses the native **Cache API** fast path (`caches.match()`) for zero-copy serving. You can also pass any `SWStorageAdapter` (IndexedDB, OPFS, etc.) to the handler via the `storage` option:

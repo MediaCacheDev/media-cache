@@ -522,18 +522,6 @@ export interface MediaCache {
   get(options: CacheRequestOptions & { cacheKey: string; resolveSignedUrl: SignedUrlResolver }): DownloadHandle;
 
   /**
-   * Lightweight cache population. Ensures an item is cached (triggers download
-   * if needed) but does NOT read the blob back. Useful when the SW will serve
-   * the resource — the main thread only needs to track metadata.
-   *
-   * Returns a promise with status and metadata, but no blob data.
-   */
-  ensure(url: string, options?: CacheRequestOptions): Promise<{
-    status: "cached" | "downloaded" | "revalidated";
-    metadata: CacheEntryMetadata;
-  }>;
-
-  /**
    * Store data directly into the cache with full metadata/eviction tracking.
    * Use for pre-fetched blobs (DASH/Shaka segments, etc.) that bypass `get()`.
    */

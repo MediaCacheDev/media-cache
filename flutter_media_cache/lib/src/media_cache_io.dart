@@ -150,14 +150,6 @@ class MediaCache {
 
   Future<CacheResult> getAsync(String url, {GetOptions? options}) => get(url, options: options);
 
-  Future<EnsureResult> ensure(String url, {GetOptions? options}) async {
-    final result = await get(url, options: options);
-    return EnsureResult(
-      status: result.fromCache ? 'cached' : 'downloaded',
-      key: result.key,
-    );
-  }
-
   DownloadHandle getLive(String url, {GetOptions? options}) {
     return DownloadHandle._fromNativeFuture(get(url, options: options));
   }

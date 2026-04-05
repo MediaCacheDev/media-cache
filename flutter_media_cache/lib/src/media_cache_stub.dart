@@ -27,8 +27,6 @@ class MediaCache {
       throw UnsupportedError('Not supported');
   Future<CacheResult> getAsync(String url, {GetOptions? options}) =>
       get(url, options: options);
-  Future<EnsureResult> ensure(String url, {GetOptions? options}) async =>
-      throw UnsupportedError('Not supported');
   DownloadHandle getLive(String url, {GetOptions? options}) =>
       throw UnsupportedError('Not supported');
   Future<bool> has(String key) async => throw UnsupportedError('Not supported');
