@@ -24,14 +24,14 @@ async function setupPage(page: Page) {
 }
 
 async function resetLog(page: Page) {
-  await page.evaluate(() => fetch("/__test-request-log", { method: "DELETE" }));
+  await page.evaluate(() => fetch("/__test-request-log?ns=etag", { method: "DELETE" }));
 }
 
 async function getLog(
   page: Page,
 ): Promise<{ url: string; headers: Record<string, string> }[]> {
   return page.evaluate(async () => {
-    const r = await fetch("/__test-request-log");
+    const r = await fetch("/__test-request-log?ns=etag");
     return r.json();
   });
 }

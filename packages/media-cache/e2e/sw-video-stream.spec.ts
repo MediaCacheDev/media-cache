@@ -115,7 +115,7 @@ test.describe("SW Video Streaming (stream-while-cache)", () => {
     await page.waitForTimeout(500);
 
     // Clear request log
-    await page.evaluate(() => fetch("/__test-request-log", { method: "DELETE" }));
+    await page.evaluate(() => fetch("/__test-request-log?ns=vidstream", { method: "DELETE" }));
 
     // Second fetch — should come from OPFS
     const result = await fetchInPage(page, url);
@@ -124,7 +124,7 @@ test.describe("SW Video Streaming (stream-while-cache)", () => {
 
     // Verify no network request was made to the origin
     const logText = await page.evaluate(() =>
-      fetch("/__test-request-log").then((r) => r.json()),
+      fetch("/__test-request-log?ns=vidstream").then((r) => r.json()),
     );
     const videoRequests = logText.filter((e: any) =>
       e.url.includes("/cdn/video/test2.mp4"),
@@ -164,7 +164,7 @@ test.describe("SW Video Streaming (stream-while-cache)", () => {
     await page.waitForTimeout(500);
 
     // Clear log
-    await page.evaluate(() => fetch("/__test-request-log", { method: "DELETE" }));
+    await page.evaluate(() => fetch("/__test-request-log?ns=vidstream", { method: "DELETE" }));
 
     // Request cached range — should serve from OPFS (no network)
     const cached = await fetchInPage(page, url, "bytes=0-1023");
@@ -172,7 +172,7 @@ test.describe("SW Video Streaming (stream-while-cache)", () => {
     expect(cached.body.length).toBe(1024);
 
     const log1 = await page.evaluate(() =>
-      fetch("/__test-request-log").then((r) => r.json()),
+      fetch("/__test-request-log?ns=vidstream").then((r) => r.json()),
     );
     const cachedNetworkHits = log1.filter((e: any) =>
       e.url.includes("/cdn/video/test4.mp4"),
@@ -180,7 +180,7 @@ test.describe("SW Video Streaming (stream-while-cache)", () => {
     expect(cachedNetworkHits.length).toBe(0);
 
     // Request uncached range — should hit network
-    await page.evaluate(() => fetch("/__test-request-log", { method: "DELETE" }));
+    await page.evaluate(() => fetch("/__test-request-log?ns=vidstream", { method: "DELETE" }));
     const uncached = await fetchInPage(page, url, "bytes=2000-3023");
     expect(uncached.status).toBe(206);
     expect(uncached.body.length).toBe(1024);
@@ -188,7 +188,7 @@ test.describe("SW Video Streaming (stream-while-cache)", () => {
     expect(uncached.body[0]).toBe(2000 & 0xff);
 
     const log2 = await page.evaluate(() =>
-      fetch("/__test-request-log").then((r) => r.json()),
+      fetch("/__test-request-log?ns=vidstream").then((r) => r.json()),
     );
     const uncachedNetworkHits = log2.filter((e: any) =>
       e.url.includes("/cdn/video/test4.mp4"),
@@ -252,14 +252,14 @@ test.describe("SW Video Streaming (stream-while-cache)", () => {
     expect(meta!.ranges![1]).toEqual([102400, 104447]);
 
     // Now re-fetch the seeked range — should be from OPFS
-    await page.evaluate(() => fetch("/__test-request-log", { method: "DELETE" }));
+    await page.evaluate(() => fetch("/__test-request-log?ns=vidstream", { method: "DELETE" }));
     const cached = await fetchInPage(page, url, "bytes=102400-104447");
     expect(cached.status).toBe(206);
     expect(cached.body.length).toBe(2048);
     expect(cached.body[0]).toBe(102400 & 0xff);
 
     const log = await page.evaluate(() =>
-      fetch("/__test-request-log").then((r) => r.json()),
+      fetch("/__test-request-log?ns=vidstream").then((r) => r.json()),
     );
     const hits = log.filter((e: any) => e.url.includes("/cdn/video/test7.mp4"));
     expect(hits.length).toBe(0);

@@ -16,28 +16,43 @@ const VALID_BEARER_TOKEN = "test-token-abc123";
 const VALID_SESSION_COOKIE = "sid=e2e-session-xyz";
 
 function requestCounterPlugin(): Plugin {
-  const log: { url: string; headers: Record<string, string> }[] = [];
+  // Monotonic-counter namespaced logs: each test namespace records a "start"
+  // sequence number when reset (DELETE). On read (GET), only entries with a
+  // sequence number > start are returned. This gives parallel Playwright
+  // workers their own isolated view of the shared server-side request log.
+  let seq = 0;
+  interface LogEntry { url: string; headers: Record<string, string>; s: number }
+  const allLog: LogEntry[] = [];
+  const nsStart = new Map<string, number>();
 
   return {
     name: "e2e-request-counter",
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        if (req.url === "/__test-request-log") {
+        if (req.url?.startsWith("/__test-request-log")) {
+          const parsed = new URL(req.url, "http://localhost");
+          const ns = parsed.searchParams.get("ns") ?? "default";
+
           if (req.method === "DELETE") {
-            log.length = 0;
+            nsStart.set(ns, seq);
             res.writeHead(200, { "Content-Type": "application/json" });
             res.end("[]");
             return;
           }
+          const start = nsStart.get(ns) ?? 0;
+          const entries = allLog
+            .filter((e) => e.s > start)
+            .map(({ url, headers }) => ({ url, headers }));
           res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify(log));
+          res.end(JSON.stringify(entries));
           return;
         }
 
         if (req.url?.startsWith("/cdn/")) {
-          log.push({
+          allLog.push({
             url: req.url,
             headers: req.headers as Record<string, string>,
+            s: ++seq,
           });
 
           const parsed = new URL(req.url, "http://localhost");
