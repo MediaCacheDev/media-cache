@@ -74,18 +74,20 @@ Layer 5  Consumer apps & E2E: Playwright browser, test-app-rn, test-app-ionic, t
 
 | Strategy | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor | L5 Browser E2E |
 |----------|--------|------------|--------|-------|-------|------------|-------------|----------------|
-| **cache-first** | ✅ test_strategy | ❌ | ❌ | ✅ strategies-e2e | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
-| **network-first** | ✅ test_strategy | ❌ | ❌ | ✅ strategies-e2e | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
-| **cache-only** | ✅ test_strategy | ❌ | ❌ | ✅ strategies-e2e | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
-| **network-only** | 🐛 test_strategy (wrong behavior) | ❌ | ❌ | 🐛 strategies-e2e (wrong behavior) | ❌ | ❌ | ❌ | 🐛 sw-strategy-roundtrip (wrong behavior) |
-| **stale-while-revalidate** | ✅ test_strategy | ❌ | ❌ | ✅ strategies-e2e | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
+| **cache-first** | ✅ test_strategy + test_strategy_lifecycle (4) | ❌ | ❌ | ✅ strategies-e2e + strategy-lifecycle (5) | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
+| **network-first** | ✅ test_strategy + test_strategy_lifecycle (4) | ❌ | ❌ | ✅ strategies-e2e + strategy-lifecycle (5) | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
+| **cache-only** | ✅ test_strategy + test_strategy_lifecycle (3) | ❌ | ❌ | ✅ strategies-e2e + strategy-lifecycle (4) | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
+| **network-only** | ✅ FIXED — test_strategy_lifecycle (8: no write, no pollution, no fallback, events) | ❌ | ❌ | ✅ FIXED — strategy-lifecycle (7) + strategies-e2e (corrected) | ❌ | ❌ | ❌ | ⚠️ sw-strategy-roundtrip (SW e2e not yet updated) |
+| **stale-while-revalidate** | ✅ test_strategy + test_strategy_lifecycle (2) | ❌ | ❌ | ✅ strategies-e2e + strategy-lifecycle (2) | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
 | **Custom cacheKey** | ✅ test_strategy, test_cache_key | ❌ | ❌ | ✅ cache-key.test | ❌ | ❌ | ❌ | ➖ |
 | **defaultStrategy config** | ✅ test_strategy | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
 | **per-request strategy** | ✅ test_strategy | ❌ | ❌ | ✅ strategies-e2e | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
 
-### 2a. BUG: `network-only` writes to cache (should NOT)
+### 2a. ~~BUG~~ FIXED: `network-only` no longer writes to cache
 
-**Severity:** High — violates Workbox semantics; breaks use-case of "fetch without storing"
+**Status:** ✅ FIXED in both JS and C++ — commit `0f11b8a`
+
+**Severity:** Was High — violated semantics; broke use-case of "fetch without storing"
 
 **Workbox standard (correct semantics):**
 
@@ -97,29 +99,22 @@ Layer 5  Consumer apps & E2E: Playwright browser, test-app-rn, test-app-ionic, t
 | **cache-only** | Yes (only) | No | None — throws on miss |
 | **network-only** | **No** | **No** | **None — throws on network fail** |
 
-**Current broken behavior (both C++ and JS):**
+**Previous broken behavior (both C++ and JS):**
 
 ```
-// JS: strategies.ts line 198
-async function networkOnly(...) {
-  const key = await resolveKey(url, options, ctx);
-  return fetchAndStore(url, key, options, ctx);  // ← BUG: writes to cache
-}
-
-// C++: strategy_engine.cpp line 321
-GetResult StrategyEngine::executeNetworkOnly(...) {
-  return fetchAndStore(key, url, opts);           // ← same BUG
-}
+// JS: strategies.ts — was calling fetchAndStore which writes to cache
+// C++: strategy_engine.cpp — was calling fetchAndStore which writes to store_ and index_
 ```
 
-**Fix plan:**
-1. **JS `strategies.ts`** — `networkOnly()` should call `fetch()` directly (not `fetchAndStore`), skip `storage.write()`, skip `metadata.set()`, skip ETag storage. Return result with `fromCache: false`, no side effects.
-2. **C++ `strategy_engine.cpp`** — `executeNetworkOnly()` should call `http_.execute()` directly, return result without writing to `store_` or `index_`.
-3. **Events** — still emit a `Download` event (useful for metrics) but NOT a `CacheHit` or metadata-write.
+**Fix applied:**
+1. ✅ **JS `strategies.ts`** — `networkOnly()` now calls `fetch()` directly via `ctx.fetcher`, skips `storage.write()` and `metadata.set()`. Returns `fromCache: false` with no side effects.
+2. ✅ **C++ `strategy_engine.cpp`** — `executeNetworkOnly()` now calls `downloads_.http().execute()` directly, returns result without writing to `store_` or `index_`.
+3. ✅ **Events** — emits `DownloadStarted`/`DownloadCompleted` but NOT `CacheStored` or `CacheHit`.
+4. ✅ **Old tests corrected** — `test_strategy_events.cpp` and `strategies-e2e.test.ts` updated to assert correct (no-write) behavior.
 
-### 2b. Strategy behavior test matrix — what each test MUST verify
+### 2b. Strategy behavior test matrix — ✅ IMPLEMENTED
 
-No existing tests check **storage side-effects**. The `network-only` test only asserts "fetcher was called" — it never checks "was nothing written to storage?" Every strategy needs a **full lifecycle test** that checks all three dimensions:
+Full lifecycle tests now exist for all 5 strategies in both JS (`strategy-lifecycle.test.ts`, 23 tests) and C++ (`test_strategy_lifecycle.cpp`, 21 tests). Each test checks all three dimensions:
 
 | Dimension | What to assert |
 |-----------|---------------|
@@ -127,7 +122,7 @@ No existing tests check **storage side-effects**. The `network-only` test only a
 | **Cache read** | Was `storage.read()` called? Was `metadata.get()` checked? |
 | **Cache write** | After the call, is `cache.has(key)` true or false? Is data in storage? Is metadata present? |
 
-**Planned tests per strategy (JS Vitest):**
+**Tests per strategy (JS Vitest) — ✅ DONE (`strategy-lifecycle.test.ts`):**
 
 | Test | cache-first | network-first | SWR | cache-only | network-only |
 |------|------------|---------------|-----|------------|-------------|
@@ -144,15 +139,15 @@ No existing tests check **storage side-effects**. The `network-only` test only a
 | **ETag/If-None-Match sent?** | ✅ if expired | ✅ if expired | ✅ if expired | ❌ no network | **❌ never** |
 | **Metadata entry created?** | ✅ | ✅ | ✅ | ❌ read-only | **❌ no metadata** |
 
-**Planned tests per strategy (C++ GTest):**
+**Tests per strategy (C++ GTest) — ✅ DONE (`test_strategy_lifecycle.cpp`):**
 
 Same matrix as above, adapted for C++ API:
-- Check `store_.read(key)` returns data or empty
-- Check `index_.get(key)` returns entry or nullptr
-- Check `http_.getRequestHeaders(url)` for conditional headers
-- Check `events_` for emitted event types
+- ✅ Check `store->getCachedBytes(key)` returns data or 0
+- ✅ Check `index->has(key)` and `index->get(key)` for entry presence
+- ✅ Check `mockHttp->getRequestCount(url)` for network calls
+- ✅ Check `emittedEvents` vector for correct event types
 
-**Planned tests (Playwright e2e):**
+**Planned tests (Playwright e2e) — still TODO:**
 
 | Test | Description |
 |------|-------------|
@@ -440,7 +435,7 @@ The codebase has **four overlapping prefetch concepts** with inconsistent naming
 | Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor |
 |---------|--------|------------|--------|-------|-------|------------|-------------|
 | **EventEmitter (16 types)** | ✅ test_event_emitter (14 cases) | ❌ | ❌ | ✅ event-emitter.test (7 cases) | ❌ | ❌ | ❌ |
-| **Strategy events (hit/miss/etc.)** | ✅ test_strategy_events (13 cases) | ❌ | ❌ | ✅ media-cache.test (events) | ❌ | ❌ | ❌ |
+| **Strategy events (hit/miss/etc.)** | ✅ test_strategy_events (13) + test_strategy_lifecycle (events) | ❌ | ❌ | ✅ media-cache.test + strategy-lifecycle (events) | ❌ | ❌ | ❌ |
 | **Cache sync events** | ✅ test_cache_sync_events (6 cases) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | **MetricsCollector** | ✅ test_metrics_collector (21 cases) | ❌ | ❌ | ✅ media-cache.test (stats) | ❌ | ❌ | ❌ |
 | **Adapter events (video)** | ➖ | ❌ | ❌ | ✅ adapter-events.test (11) | ❌ | ❌ | ❌ |
@@ -531,7 +526,7 @@ Video (MSE/streaming):
 |---------|--------|-------|
 | **`cache.get()` for JSON APIs** | ✅ works | Stores as `ArrayBuffer`; consumer must deserialize (e.g. `new TextDecoder().decode(data)` then `JSON.parse`) |
 | **Content-Type preserved** | ⚠️ partial | Saved in `CacheEntryMetadata.contentType`; blob URLs use it. But Cache API adapter and SW generic storage serve as `application/octet-stream` |
-| **`network-only` strategy** | ✅ | Always fetches from network — but **still writes to cache**. No true "never store" mode. |
+| **`network-only` strategy** | ✅ FIXED | Always fetches from network — no longer writes to cache (fixed in commit `0f11b8a`). True passthrough mode. |
 | **`cache-first` strategy** | ✅ | Standard cache-first with network fallback |
 | **`stale-while-revalidate`** | ✅ | Return stale, revalidate in background |
 | **`cache-only` strategy** | ✅ | Offline mode — never hits network |
@@ -543,7 +538,7 @@ Video (MSE/streaming):
 | **Response body returned directly** | ❌ | `get()` returns `DownloadHandle` with `uri` (blob URL or original URL), not the response body. Must re-fetch the blob URL. |
 
 **Gaps / improvements needed:**
-1. **No "network-only-no-store" strategy** — `network-only` still writes to cache. Need a way to completely bypass caching for specific requests.
+1. ~~**No "network-only-no-store" strategy**~~ — ✅ FIXED: `network-only` no longer writes to cache. It is now a true passthrough. No additional "no-store" strategy needed.
 2. **Content-Type lost in Cache API / SW serving** — always serves as `application/octet-stream` instead of the stored `contentType`
 3. **No deny-list for SW** — can only allow-list URLs. For generic API caching, users may want "cache everything except these patterns"
 4. **No direct response body API** — `get()` returns a URI, not the data. For JSON APIs, users want the bytes directly without a blob URL round-trip
@@ -870,7 +865,7 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 
 | Gap | Impact | Recommended Action |
 |-----|--------|-------------------|
-| **`network-only` still writes to cache** | No true "never store" bypass — sensitive API responses may be cached unintentionally | Add `network-only-no-store` strategy or `noStore: true` option |
+| ~~**`network-only` still writes to cache**~~ | ✅ FIXED — `network-only` is now a true passthrough with no cache writes | Fixed in commit `0f11b8a` |
 | **Content-Type lost in Cache API adapter + SW generic serving** | JSON/HTML served as `application/octet-stream` — breaks consumers expecting correct MIME | Use stored `contentType` from metadata when building synthetic Response |
 | **No direct response body API** | `get()` returns URI (blob URL); JSON API consumers must re-fetch the blob | Add `cache.fetch()` or `cache.getData()` that returns `ArrayBuffer` / typed response |
 | **No generic data caching tests** | Zero tests cache a JSON response and verify content-type, strategy, deserialization | Add Vitest cases for JSON/text API caching round-trip |
@@ -916,45 +911,45 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 
 | Layer | Test Files | Test Cases | Notes |
 |-------|-----------|------------|-------|
-| **L0 C++ (libmediacache)** | 21 | ~400+ | GTest; comprehensive core coverage |
+| **L0 C++ (libmediacache)** | 22 | ~497 | GTest; comprehensive core coverage (+21 strategy lifecycle) |
 | **L1 Android SDK** | 0 | 0 | **Critical gap** |
 | **L1 iOS SDK** | 1 | ~5 | HLS rewriter only |
-| **L2 JS core (media-cache)** | 46 | ~746 | Vitest; strong coverage |
+| **L2 JS core (media-cache)** | 48 | ~769 | Vitest; strong coverage (+23 strategy lifecycle) |
 | **L2 JS e2e (Playwright)** | 7 | ~102 | SW + browser storage focus |
 | **L3 React Native** | 2 | 27 | backend-store.test (20) + use-cached-entry.test (7) — mock-only, no real native |
 | **L3 Flutter** | 0 | 0 | **Critical gap** |
 | **L3 Capacitor** | 0 | 0 | **Critical gap** |
 | **L4 Framework bindings** | 8 | ~54 | Mostly binding-level, no component tests |
 | **L5 Test apps** | 0 | 0 | Manual testing only |
-| **Total** | **83** | **~1,300+** | |
+| **Total** | **86** | **~1,400+** | |
 
 ---
 
 ## Next Steps — Implementation Order
 
-1. **Fix `network-only` strategy (JS + C++)** — critical bug: both call `fetchAndStore` instead of plain fetch. Fix `strategies.ts` `networkOnly()` and `strategy_engine.cpp` `executeNetworkOnly()` to skip cache writes. See §2a.
-2. **Add full strategy lifecycle tests (JS + C++)** — test every strategy for: network calls, cache reads, cache writes, events, fromCache flag, error handling. None of this is tested today. See §2b.
+1. ~~**Fix `network-only` strategy (JS + C++)**~~ — ✅ DONE (commit `0f11b8a`)
+2. ~~**Add full strategy lifecycle tests (JS + C++)**~~ — ✅ DONE (21 C++ GTests + 23 JS Vitest, commit `0f11b8a`)
 3. **Bridge RangeStore ↔ MetadataStore for video** — critical: connect `streaming-cache.ts` writes to MetadataStore chunk entries (`parentKey`/`chunkIndex`). Without this, chunk-level eviction and video cache visibility are non-functional. See §7b.
 4. **Bridge RangeStore → SW serving** — decide approach (teach SW to read range fragments vs. write flat OPFS file). Without this, SW can never serve video cached via MSE.
 5. **Unify video prefetch terminology & wiring** — rename `initialChunkSize` → time-based `videoPrefetchSeconds`; wire `bufferAheadMs` through MSE path; add cache-level defaults; add `downloadMode` to JS; remove or wire orphaned C++ `AdaptivePrefetchStrategy`. See §7c.
-4. **Wire `credentials` and `config.headers` to all fetch paths** — add `credentials?: RequestCredentials` to config + per-request; forward `config.headers` to video/range fetcher; fix Content-Type in Cache API adapter + SW generic serving. See §15b.
-5. **Add `network-only-no-store` strategy** — prevent sensitive API responses from being cached; or add `noStore: true` per-request option. See §15c.
-6. **Instrument JS `getMetrics()`** — add `performance.now()` in `strategies.ts` for cache read + network fetch latency; populate `totalBytesDownloaded`, `totalBytesServedFromCache`, `avgCacheLatencyMs`, `avgNetworkLatencyMs`. See §15d.
-7. **Add auth endpoints to test simulator** — add `/cdn/auth/*` routes requiring Bearer token and `/cdn/cookie/*` routes requiring session cookie; add Playwright e2e for authenticated caching flows.
-8. **Fix Capacitor iOS bugs** (P2 parity issues above) — quick wins before adding tests
-9. **JS index & metadata tests** — `metadata-store.test.ts`, `IndexStorageAdapter` impls, `indexStorage` config option
-10. **Android SDK tests** (JUnit + Robolectric) — highest value: most complex native layer
-11. **iOS SDK tests** (XCTest) — second most complex native layer
-12. **RN state sync** — implement RN Redux/Zustand adapters; add hook tests (`useCachedVideo`, `useBackendEvents`, `usePlayerAdapter`); add Detox end-to-end for native→JS pipeline
-13. **SW handler unit tests** — fast to write, unblocks SW development
-14. **JS ETag strategy tests** — close the gap between C++ and JS revalidation coverage
-15. **Implement SW video streaming (no-MSE path)** — see design below
-16. **Performance benchmarks** — set up Vitest bench suite + Playwright perf comparison: Cache API vs OPFS vs IDB, SW vs direct fetch, blob URL overhead. See §15d.
-17. **Generic data caching tests** — add Vitest cases for JSON/text API round-trip, Content-Type preservation, strategy per-request overrides.
-18. **React video hook tests** — `useCachedVideo`, `useVideoStream`, `CachedVideo` component
-19. **RN / Flutter / Capacitor bridge tests** — at least smoke tests for each native call
-20. **HLS/DASH e2e** — requires mock streaming server infra
-21. **Mobile e2e (Detox / Maestro)** — full integration on real devices
+6. **Wire `credentials` and `config.headers` to all fetch paths** — add `credentials?: RequestCredentials` to config + per-request; forward `config.headers` to video/range fetcher; fix Content-Type in Cache API adapter + SW generic serving. See §15b.
+7. ~~**Add `network-only-no-store` strategy**~~ — ✅ No longer needed: `network-only` is now a true passthrough (no cache writes). See §15c.
+8. **Instrument JS `getMetrics()`** — add `performance.now()` in `strategies.ts` for cache read + network fetch latency; populate `totalBytesDownloaded`, `totalBytesServedFromCache`, `avgCacheLatencyMs`, `avgNetworkLatencyMs`. See §15d.
+9. **Add auth endpoints to test simulator** — add `/cdn/auth/*` routes requiring Bearer token and `/cdn/cookie/*` routes requiring session cookie; add Playwright e2e for authenticated caching flows.
+10. **Fix Capacitor iOS bugs** (P2 parity issues above) — quick wins before adding tests
+11. **JS index & metadata tests** — `metadata-store.test.ts`, `IndexStorageAdapter` impls, `indexStorage` config option
+12. **Android SDK tests** (JUnit + Robolectric) — highest value: most complex native layer
+13. **iOS SDK tests** (XCTest) — second most complex native layer
+14. **RN state sync** — implement RN Redux/Zustand adapters; add hook tests (`useCachedVideo`, `useBackendEvents`, `usePlayerAdapter`); add Detox end-to-end for native→JS pipeline
+15. **SW handler unit tests** — fast to write, unblocks SW development
+16. **JS ETag strategy tests** — close the gap between C++ and JS revalidation coverage
+17. **Implement SW video streaming (no-MSE path)** — see design below
+18. **Performance benchmarks** — set up Vitest bench suite + Playwright perf comparison: Cache API vs OPFS vs IDB, SW vs direct fetch, blob URL overhead. See §15d.
+19. **Generic data caching tests** — add Vitest cases for JSON/text API round-trip, Content-Type preservation, strategy per-request overrides.
+20. **React video hook tests** — `useCachedVideo`, `useVideoStream`, `CachedVideo` component
+21. **RN / Flutter / Capacitor bridge tests** — at least smoke tests for each native call
+22. **HLS/DASH e2e** — requires mock streaming server infra
+23. **Mobile e2e (Detox / Maestro)** — full integration on real devices
 
 ---
 
