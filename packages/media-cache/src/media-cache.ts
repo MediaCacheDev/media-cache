@@ -548,6 +548,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     defaultStrategy: (config.defaultStrategy ?? "cache-first") as CacheStrategy,
     _storage: config.storage,
     _fetcher: fetcher,
+    _config: config,
     isServiceWorkerControlled: swControlled,
     _registerVideoChunk(parentKey: string, url: string, start: number, end: number, chunkIndex: number): void {
       const RANGE_PREFIX = ":range:";

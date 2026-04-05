@@ -18,6 +18,10 @@ export interface StreamingCacheConfig {
   prefetchWindowMs?: number;
   probeSize?: number;
   warnOnSlowStart?: boolean;
+  /** Extra headers to send with every range/probe request (e.g. Authorization). */
+  headers?: Record<string, string>;
+  /** Credentials mode for range/probe requests (e.g. "include" for cookies). */
+  credentials?: RequestCredentials;
   /** Called when a streaming session is created or when totalSize is discovered.
    *  Allows the caller to register the entry in a metadata store. */
   onMetadataUpdate?: (key: string, url: string, totalSize: number | null) => void;
@@ -85,11 +89,14 @@ export function createStreamingSession(
     prefetchWindowMs = 10_000,
     probeSize = 32 * 1024,
     warnOnSlowStart = false,
+    headers: configHeaders,
+    credentials: configCredentials,
     onMetadataUpdate,
     onChunkReceived,
     onRangeWritten,
     strategy,
   } = config;
+  const fetchOpts = { headers: configHeaders, credentials: configCredentials };
   const cacheOnly = strategy === "cache-only";
 
   // Register the entry immediately (totalSize unknown at this point)
@@ -114,7 +121,7 @@ export function createStreamingSession(
     }
 
     // Try HEAD first for a quick check
-    const headResult = await probeRangeSupport(url, fetcher, controller.signal);
+    const headResult = await probeRangeSupport(url, fetcher, controller.signal, fetchOpts);
     totalSize = headResult.totalSize;
     supportsRanges = headResult.supportsRanges;
 
@@ -126,7 +133,7 @@ export function createStreamingSession(
 
     const probeResult = await fetchRange(
       url, 0, rangeEnd, fetcher,
-      { signal: controller.signal }
+      { signal: controller.signal, ...fetchOpts }
     );
 
     supportsRanges = probeResult.supportsRanges;
@@ -179,7 +186,7 @@ export function createStreamingSession(
         try {
           const moovResult = await fetchRange(
             url, moovBox.offset, moovBox.offset + moovBox.size, fetcher,
-            { signal: controller.signal }
+            { signal: controller.signal, ...fetchOpts }
           );
           await rangeStore.writeRange(key, moovBox.offset, moovResult.data);
           onChunkReceived?.(moovBox.offset, moovResult.data);
@@ -214,7 +221,7 @@ export function createStreamingSession(
     if (!rangeMap.contains(moovStart, moovEnd)) {
       const moovResult = await fetchRange(
         url, moovStart, moovEnd, fetcher,
-        { signal: controller.signal }
+        { signal: controller.signal, ...fetchOpts }
       );
 
       await rangeStore.writeRange(key, moovBox.offset, moovResult.data);
@@ -297,8 +304,9 @@ export function createStreamingSession(
       }
       fullFetchAttempted = true;
       const response = await fetcher(url, {
-        headers: { "X-MediaCache-MSE": "1" },
+        headers: { ...configHeaders, "X-MediaCache-MSE": "1" },
         signal: controller.signal,
+        credentials: configCredentials,
       });
       if (!response.ok) {
         throw new Error(`[MediaCache] Full fetch failed: HTTP ${response.status} for "${url}"`);
@@ -324,6 +332,7 @@ export function createStreamingSession(
       try {
         const result = await fetchRange(url, gap.start, gap.end, fetcher, {
           signal: controller.signal,
+          ...fetchOpts,
         });
         await rangeStore.writeRange(key, result.start, result.data);
         onChunkReceived?.(result.start, result.data);

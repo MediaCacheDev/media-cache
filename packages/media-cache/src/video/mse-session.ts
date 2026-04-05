@@ -27,6 +27,10 @@ export interface VideoSessionConfig {
   cache: MediaCache;
   /** Override the cache's fetcher for this session. */
   fetcher?: Fetcher;
+  /** Extra headers for video range requests (e.g. Authorization). Falls back to cache config. */
+  headers?: Record<string, string>;
+  /** Credentials mode for video requests. Falls back to cache config. */
+  credentials?: RequestCredentials;
   mimeType: string;
   cacheKey?: string;
   chunkSize?: number;
@@ -217,6 +221,8 @@ export function createVideoSession(
     emitter,
     {
       strategy: config.strategy ?? cacheInstance.defaultStrategy,
+      headers: config.headers ?? cacheInstance._config?.headers,
+      credentials: config.credentials ?? cacheInstance._config?.credentials,
       onMetadataUpdate(key, sessionUrl, totalSize) {
         config.onMetadataUpdate?.(key, sessionUrl, totalSize);
       },

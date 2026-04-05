@@ -186,6 +186,8 @@ export interface MediaCacheConfig {
   request?: Fetcher;
   method?: HttpMethod;
   headers?: Record<string, string>;
+  /** Credentials mode for all fetch requests (e.g. "include" for cross-origin cookies). */
+  credentials?: RequestCredentials;
   defaultStrategy?: CacheStrategy;
   defaultTtl?: number;
   maxCacheSize?: number;
@@ -280,6 +282,8 @@ export interface CacheRequestOptions {
   naming?: NamingStrategy;
   cacheKey?: string;
   headers?: Record<string, string>;
+  /** Credentials mode for this request (overrides config-level). */
+  credentials?: RequestCredentials;
   method?: HttpMethod;
   body?: string | ArrayBuffer;
   signal?: AbortSignal;
@@ -578,6 +582,8 @@ export interface MediaCache {
   readonly _storage: StorageAdapter;
   /** The fetcher this cache uses for HTTP requests. Used by video streaming hooks. */
   readonly _fetcher: Fetcher;
+  /** The cache configuration (headers, credentials, etc.). Used by video streaming hooks. */
+  readonly _config: MediaCacheConfig;
   /** True when a Service Worker is controlling fetches and can serve cached resources. */
   readonly isServiceWorkerControlled: boolean;
 

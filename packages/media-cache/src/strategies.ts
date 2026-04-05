@@ -211,11 +211,13 @@ async function networkOnly(
   let response: Response;
   try {
     const doFetch = async (): Promise<Response> => {
+      const credentials = options.credentials ?? ctx.config.credentials;
       const resp = await ctx.fetcher(url, {
         method,
         headers,
         body: options.body as BodyInit | undefined,
         signal: options.signal,
+        credentials,
       });
       if (!resp.ok && isRetryableStatus(resp.status)) {
         throw new HttpError(resp.status, url);
@@ -326,12 +328,14 @@ async function fetchAndStore(
 
   let response: Response;
   try {
+    const credentials = options.credentials ?? ctx.config.credentials;
     const doFetch = async (): Promise<Response> => {
       const resp = await ctx.fetcher(currentFetchUrl, {
         method,
         headers,
         body: options.body as BodyInit | undefined,
         signal: options.signal,
+        credentials,
       });
 
       // 403 with a signed URL resolver means the signature likely expired —

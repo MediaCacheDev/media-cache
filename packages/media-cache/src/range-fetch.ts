@@ -25,13 +25,15 @@ export interface RangeFetchResult {
 export async function probeRangeSupport(
   url: string,
   fetcher: Fetcher,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  opts?: { headers?: Record<string, string>; credentials?: RequestCredentials }
 ): Promise<{ supportsRanges: boolean; totalSize: number | null }> {
   try {
     const response = await fetcher(url, {
       method: "HEAD",
-      headers: { [MSE_BYPASS_HEADER]: "1" },
+      headers: { ...opts?.headers, [MSE_BYPASS_HEADER]: "1" },
       signal,
+      credentials: opts?.credentials,
     });
 
     if (!response.ok) {
@@ -64,6 +66,7 @@ export async function fetchRange(
   fetcher: Fetcher,
   options: {
     headers?: Record<string, string>;
+    credentials?: RequestCredentials;
     signal?: AbortSignal;
   } = {}
 ): Promise<RangeFetchResult> {
@@ -83,6 +86,7 @@ export async function fetchRange(
     method: "GET",
     headers,
     signal: options.signal,
+    credentials: options.credentials,
   });
 
   if (response.status === 206) {
@@ -136,6 +140,7 @@ export async function fetchRanges(
   fetcher: Fetcher,
   options: {
     headers?: Record<string, string>;
+    credentials?: RequestCredentials;
     signal?: AbortSignal;
     onRangeFetched?: (result: RangeFetchResult) => void;
   } = {}
