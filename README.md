@@ -3377,7 +3377,42 @@ pnpm build
 ### Tracked Gaps (Future Work)
 
 - **Server header parsing**: JS has full `resolveTtl` implementation. C++ `StrategyEngine` has the plumbing but needs verification that response headers are parsed identically.
-- **Adaptive prefetch**: Initial chunk prefetch for instant playback start. Config fields exist in C++ (`AdaptivePrefetchConfig`) but not fully wired.
+
+- **Video prefetch unification** — the current codebase has four overlapping prefetch concepts with inconsistent naming and incomplete wiring. See below for the current state and proposed unification.
+
+#### Video Prefetch — Current State (confusing)
+
+| Current Name | What it actually does | Where | Status |
+|---|---|---|---|
+| `cache.prefetch(urls)` | Downloads entire files at low priority. Not video-specific. | JS `MediaCache`, C++ `MediaCache::prefetch` | ✅ Works, but not time-aware |
+| `initialChunkSize` | Bytes-based: fetch `[0, N)` bytes before playback starts. Drives `"prefetching"` → `"prefetchReady"` phase. | JS `VideoSessionConfig`, C++ `AdaptivePrefetchConfig` | ✅ JS MSE only. C++ class compiled but orphaned. |
+| `prefetchWindowMs` | Time-based: keep N ms of video ahead of playhead during playback. | JS `StreamingCacheConfig`, C++ `StreamingConfig` | ⚠️ Works in `StreamingAdapter`; NOT wired through `VideoSessionConfig` → MSE path. Android uses its own `WINDOW_DURATION_MS`. |
+| `PrefetchStrategy::Progressive` vs `Full` | Progressive: cancel downloads when player idle. Full: keep downloading in background. | C++ `StreamingConfig`, C API, Android `CacheDataSource` | ✅ Native only. JS has no equivalent. |
+
+**The test file `adaptive-prefetch.test.ts` tests `initialChunkSize` behavior — not an "adaptive" algorithm.**
+
+#### Video Prefetch — Proposed Unification
+
+Three clearly separated concerns with better names:
+
+**1. Video Prefetch (`videoPrefetch`)** — "download the first N seconds of this video so it's ready to play"
+- New config: `videoPrefetchSeconds?: number` (e.g. `10`)
+- Configurable at **cache level** (default for all videos in this cache) and **per-item** (override per video)
+- Converts time → bytes using bitrate estimation (content-length / duration, or explicit bitrate)
+- Replaces the confusingly-named `initialChunkSize` (bytes) with a time-based API
+- Falls back to byte-based when duration is unknown
+
+**2. Download Mode (`downloadMode`)** — "should we download the full video or just what's needed?"
+- Values: `"streaming"` (default) | `"full"`
+- `streaming`: download ranges as needed + prefetch window ahead of playhead; cancel on idle
+- `full`: download entire file in background regardless of playback state
+- Replaces `PrefetchStrategy::Progressive/Full` with clearer names
+- Configurable at cache level and per-item
+
+**3. Playback Buffer (`bufferAheadSeconds`)** — "how far ahead of the playhead to keep cached during playback"
+- Replaces `prefetchWindowMs` / `BUFFER_AHEAD_SEC` / `WINDOW_DURATION_MS` (currently inconsistent: 10s, 15s, 30s across layers)
+- Configurable at cache level and per-item
+- Only relevant during active playback (not initial prefetch)
 
 ---
 

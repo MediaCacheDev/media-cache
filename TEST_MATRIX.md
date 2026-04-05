@@ -1,0 +1,839 @@
+# MediaCache — Feature & Test Matrix
+
+Comprehensive map of every feature across every layer, with current test coverage status and gaps.
+
+**Legend:**
+- ✅ Tested (unit/integration/e2e)
+- ⚠️ Partially tested (some paths covered)
+- ❌ Not tested
+- ➖ Not applicable to this layer
+- 🔲 Not implemented
+
+---
+
+## Layer Map
+
+```
+Layer 0  libmediacache (C++17)          — core engine
+Layer 1  mediacache-android (Kotlin/JNI) / MediaCacheKit (Swift/ObjC)  — native SDKs
+Layer 2  media-cache (npm) — JS core    — web engine
+Layer 3  Hybrid wrappers: media-cache-react-native, flutter_media_cache, capacitor-media-cache
+Layer 4  Framework bindings: React, Vue, Angular, Svelte, Solid, Preact hooks/stores
+Layer 5  Consumer apps & E2E: Playwright browser, test-app-rn, test-app-ionic, test-app-flutter
+```
+
+---
+
+## 0. Cache Creation, Configuration & Lifecycle
+
+| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor | L4 Frameworks |
+|---------|--------|------------|--------|-------|-------|------------|-------------|---------------|
+| **Basic creation (config → instance)** | ⚠️ fixture only | ❌ | ❌ | ⚠️ implicit in all tests, no dedicated creation tests | ❌ | ❌ | ❌ | ➖ |
+| **destroy / cleanup** | ❌ | ❌ | ❌ | ✅ media-cache.test (1 case) | ❌ | ❌ | ❌ | ➖ |
+| **defaultStrategy config** | ✅ test_strategy | ❌ | ❌ | ✅ media-cache.test (2 cases) | ❌ | ❌ | ❌ | ➖ |
+| **maxCacheSize config** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
+| **Multi-instance (same storage, different names)** | ❌ | ❌ | ❌ | ⚠️ MetadataStore level only (3 cases) — no full MediaCache multi-instance test | ❌ | ❌ | ❌ | ➖ |
+| **Namespace isolation (index keys)** | ❌ | ❌ | ❌ | ✅ eviction-policy.test (3 cases: separate keys, default key, migration) | ❌ | ❌ | ❌ | ➖ |
+| **Legacy → named migration** | ➖ | ➖ | ➖ | ✅ eviction-policy.test (1 case) | ➖ | ➖ | ➖ | ➖ |
+| **Plugins (cacheKeyWillResolve, cacheWillWrite)** | ➖ (no plugin system) | ➖ | ➖ | ✅ media-cache.test (2 cases) | ❌ | ❌ | ❌ | ➖ |
+| **Sync API (hasSync, getMetadataSync, getEntrySync)** | ➖ | ➖ | ➖ | ✅ media-cache.test (6 cases) | ➖ | ➖ | ➖ | ➖ |
+| **put (direct store without fetch)** | ➖ | ❌ | ❌ | ✅ media-cache.test (4 cases) | ❌ | ❌ | ❌ | ➖ |
+| **Signed URL re-resolution (403 → re-resolve)** | ✅ test_signed_url | ❌ | ❌ | ✅ media-cache.test (1 case) | ❌ | ❌ | ❌ | ➖ |
+| **Tags (store with tags, query by tag)** | ✅ test_cache_index | ❌ | ❌ | ✅ media-cache.test (invalidateByTag) | ❌ | ❌ | ❌ | ➖ |
+| **Error handling (network failure → error state)** | ✅ test_strategy | ❌ | ❌ | ✅ media-cache.test, use-cached-media.test | ❌ | ❌ | ❌ | ➖ |
+| **Concurrency / request dedup** | ✅ test_download_dedup (6 cases) | ❌ | ❌ | ✅ strategies-e2e (concurrency section) | ❌ | ❌ | ❌ | ➖ |
+| **Download queue / priority** | ➖ | ❌ | ❌ | ✅ queue.test (5 cases) | ❌ | ❌ | ❌ | ➖ |
+| **Prefetch** | ✅ test_strategy | ❌ | ❌ | ✅ strategies-e2e | ❌ | ❌ | ❌ | ➖ |
+| **setOnline / connectivity** | ✅ test_retry | ❌ | ❌ | ➖ (browser online/offline) | ❌ | ❌ | ❌ | ➖ |
+
+### Key gaps in this section
+
+- **No dedicated creation/config tests** — creation works because every test creates a cache, but there's no test that verifies e.g. invalid config is rejected, or that all config options are honored
+- **Multi-instance at MediaCache level not tested** — MetadataStore namespace isolation is tested, but no test creates two full `createMediaCache({ name: "a" })` / `createMediaCache({ name: "b" })` on the same storage and verifies they don't see each other's data through `get`/`has`/`list`/`stats`
+- **C++ has no multi-instance or basePath isolation tests**
+- **No SDK/wrapper tests for any of these** — creation, config, destroy, multi-instance all untested at L1/L3
+
+---
+
+## 1. Core Cache Operations
+
+| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor | L4 React | L4 Vue/Ang/Svelte/Solid/Preact | L5 Browser E2E | L5 Mobile Apps |
+|---------|--------|------------|--------|-------|-------|------------|-------------|----------|-------------------------------|----------------|----------------|
+| **get (fetch + cache)** | ✅ test_media_cache, test_strategy | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ✅ use-cached-media.test | ⚠️ binding-only tests | ✅ sw-strategy-roundtrip | ❌ |
+| **has** | ✅ test_media_cache | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
+| **invalidate (by key)** | ✅ test_media_cache | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
+| **invalidate (by tag)** | ✅ test_media_cache | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
+| **clear** | ✅ test_media_cache | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
+| **listAll / getEntry** | ✅ test_media_cache, test_cache_index | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
+| **sync (index ↔ files)** | ✅ test_media_cache, test_cache_sync_events | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
+| **put (direct store)** | ➖ | ➖ | ➖ | ✅ media-cache.test | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ❌ |
+
+---
+
+## 2. Cache Strategies
+
+| Strategy | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor | L5 Browser E2E |
+|----------|--------|------------|--------|-------|-------|------------|-------------|----------------|
+| **cache-first** | ✅ test_strategy | ❌ | ❌ | ✅ strategies-e2e | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
+| **network-first** | ✅ test_strategy | ❌ | ❌ | ✅ strategies-e2e | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
+| **cache-only** | ✅ test_strategy | ❌ | ❌ | ✅ strategies-e2e | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
+| **network-only** | ✅ test_strategy | ❌ | ❌ | ✅ strategies-e2e | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
+| **stale-while-revalidate** | ✅ test_strategy | ❌ | ❌ | ✅ strategies-e2e | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
+| **Custom cacheKey** | ✅ test_strategy, test_cache_key | ❌ | ❌ | ✅ cache-key.test | ❌ | ❌ | ❌ | ➖ |
+| **defaultStrategy config** | ✅ test_strategy | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
+| **per-request strategy** | ✅ test_strategy | ❌ | ❌ | ✅ strategies-e2e | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
+
+---
+
+## 3. TTL & HTTP Header Parsing
+
+| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor | L5 Browser E2E |
+|---------|--------|------------|--------|-------|-------|------------|-------------|----------------|
+| **max-age → TTL** | ✅ test_ttl (30+ cases) | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ✅ sw-http-headers-ttl (31 tests) |
+| **no-store → immediate expire** | ✅ test_ttl | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ✅ sw-http-headers-ttl |
+| **immutable → cache forever** | ✅ test_ttl | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ✅ sw-http-headers-ttl |
+| **explicit ttl override** | ✅ test_ttl | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ✅ sw-http-headers-ttl |
+| **defaultTtl** | ✅ test_ttl | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ✅ sw-http-headers-ttl |
+| **ignoreServerHeaders** | ✅ test_ttl | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ✅ sw-http-headers-ttl |
+| **ttl=0 means expire immediately** | ✅ test_ttl | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ✅ |
+| **Case-insensitive header parsing** | ✅ test_ttl | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ✅ sw-http-headers-ttl |
+
+---
+
+## 4. ETag / Conditional Revalidation
+
+| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor | L5 Browser E2E |
+|---------|--------|------------|--------|-------|-------|------------|-------------|----------------|
+| **Store ETag from response** | ✅ test_etag_revalidation | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ✅ sw-etag-revalidation |
+| **Store Last-Modified** | ✅ test_etag_revalidation | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
+| **If-None-Match → 304** | ✅ test_etag_revalidation | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ✅ sw-etag-revalidation |
+| **If-Modified-Since → 304** | ✅ test_etag_revalidation | ❌ | ❌ | ⚠️ eviction preserves, no strategy test | ❌ | ❌ | ❌ | ➖ |
+| **304 refreshes TTL** | ✅ test_etag_revalidation | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ✅ sw-etag-revalidation |
+| **ETag mismatch → full re-download** | ✅ test_etag_revalidation | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ sw-etag-revalidation |
+| **SWR + conditional revalidation** | ✅ test_etag_revalidation | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ sw-etag-revalidation |
+| **ETag persistence across save/load** | ✅ test_etag_revalidation | ❌ | ❌ | ⚠️ (via metadata) | ❌ | ❌ | ❌ | ➖ |
+| **TTL eviction preserves ETag entries** | ✅ test_etag_revalidation | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
+| **Size eviction ignores ETag protection** | ✅ test_etag_revalidation | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
+
+---
+
+## 5. Eviction & Storage Management
+
+| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor | L5 Browser E2E |
+|---------|--------|------------|--------|-------|-------|------------|-------------|----------------|
+| **LRU policy** | ✅ test_eviction (52 cases) | ❌ | ❌ | ✅ eviction-policy.test (54 cases) | ❌ | ❌ | ❌ | ➖ |
+| **LFU policy** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
+| **Decay policy** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
+| **Custom policy** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
+| **TTL expiry** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
+| **Size-based eviction (maxCacheSize)** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
+| **Proactive sweep (evicts when over target %)** | ✅ test_eviction (3 cases) | ❌ | ❌ | ✅ eviction-policy.test (3 cases) | ❌ | ❌ | ❌ | ➖ |
+| **Idle cache decay** | ✅ test_eviction (7 cases) | ❌ | ❌ | ✅ eviction-policy.test (7 cases) — see §5b | ❌ | ❌ | ❌ | ➖ |
+| **Background sweep (proactive + idle combined)** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
+| **Eviction policy config/factory** | ✅ test_eviction_factory | ❌ | ❌ | ✅ eviction-policy-config.test | ❌ | ❌ | ❌ | ➖ |
+
+### 5a. Pinned Entries
+
+| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor |
+|---------|--------|------------|--------|-------|-------|------------|-------------|
+| **Pin survives size eviction** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **Pin survives proactive sweep** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **Pin survives idle sweep** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **Pinned still removed by TTL** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **Unpin allows eviction** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **Pinned persisted + loaded** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **All-pinned prevents further eviction** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **pin/unpin API at MediaCache level** | ❌ not tested at facade | ❌ | ❌ | ❌ not tested at facade | ❌ | ❌ | ❌ |
+
+### 5b. Idle Cache Decay
+
+| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor |
+|---------|--------|------------|--------|-------|-------|------------|-------------|
+| **computeIdleBudget: full when just active** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **computeIdleBudget: halves after halfLifeDays** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **computeIdleBudget: respects minBudgetBytes** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **computeIdleBudget: Infinity when disabled** | ❌ | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **markActive resets idle budget** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **Idle sweep evicts over budget** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **Idle sweep no-op when disabled** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **lastActiveAt persisted + loaded** | ✅ test_eviction | ❌ | ❌ | ❌ not tested | ❌ | ❌ | ❌ |
+| **Background sweep runs both (proactive + idle)** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **markActive API at MediaCache level** | ❌ not tested at facade | ❌ | ❌ | ❌ not tested at facade | ❌ | ❌ | ❌ |
+| **Android CacheSweepWorker / iOS BGTask** | ➖ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ |
+
+### 5c. Chunk-Level Video Eviction
+
+| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor |
+|---------|--------|------------|--------|-------|-------|------------|-------------|
+| **Chunk fields persist (parentKey, chunkIndex, start/end)** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **getAllTopLevel excludes chunk entries** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **getChunks returns sorted by index** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **Chunk-level eviction removes low-value chunks** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **Video-level eviction removes all chunks** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **Pinned parent protects chunks** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **Aggregate parent computes from chunks** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **Touch chunk updates parent lastAccessed** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **removeChunks deletes all chunks** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **setEvictionGranularity API at MediaCache level** | ❌ not tested at facade | ❌ | ❌ | ❌ not tested at facade | ❌ | ❌ | ❌ |
+| **listChunks API at MediaCache level** | ❌ not tested at facade | ❌ | ❌ | ❌ not tested at facade | ❌ | ❌ | ❌ |
+| **Chunk eviction during real video caching flow** | ❌ | ❌ | ❌ | ❌ no integration test | ❌ | ❌ | ❌ |
+
+---
+
+## 6. Range Store & Byte-Range I/O
+
+| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L5 Browser E2E |
+|---------|--------|------------|--------|-------|----------------|
+| **Write + read roundtrip** | ✅ test_range_store (35 cases) | ❌ | ❌ | ✅ range-store.test, streaming-e2e | ➖ |
+| **Partial reads** | ✅ test_range_store | ❌ | ❌ | ✅ range-store.test | ➖ |
+| **Gap detection (getMissing)** | ✅ test_range_store | ❌ | ❌ | ✅ range-store.test | ➖ |
+| **Assemble complete file** | ✅ test_range_store | ❌ | ❌ | ✅ range-store.test | ➖ |
+| **Persist + load index** | ✅ test_range_store | ❌ | ❌ | ✅ range-store.test | ➖ |
+| **RangeMap merge/split** | ✅ test_range_map (50+ cases) | ➖ | ➖ | ✅ range-map.test (17 cases) | ➖ |
+| **BlockingReader** | ✅ test_range_store | ➖ | ➖ | ➖ (not applicable) | ➖ |
+
+---
+
+## 7. Video Streaming
+
+| Feature | L0 C++ | L1 Android (Exo) | L1 iOS (AVPlayer) | L2 JS (MSE) | L3 RN | L3 Flutter | L3 Capacitor | L5 Browser E2E |
+|---------|--------|-------------------|-------------------|-------------|-------|------------|-------------|----------------|
+| **Streaming session (range-based)** | ✅ test_media_cache | ❌ | ❌ | ✅ streaming-e2e (26 cases) | ❌ | ❌ | ❌ | ➖ |
+| **MSE session (push-based)** | ➖ | ➖ | ➖ | ✅ mse-session.test (6 cases) | ❌ | ❌ | ❌ | ❌ **gap: no SW+MSE e2e** |
+| **TeeBuffer (zero-copy)** | ✅ test_tee_buffer (35+ cases) | ❌ | ❌ | ✅ tee-buffer.test (45 cases) | ❌ | ❌ | ❌ | ➖ |
+| **Adaptive prefetch** | ✅ (adaptive_prefetch module exists) | ❌ | ❌ | ✅ adaptive-prefetch.test (7 cases) | ❌ | ❌ | ❌ | ➖ |
+| **Mid-file seek** | ➖ (done at SDK level) | ❌ | ❌ | ✅ mid-file-seek.test (9 cases) | ❌ | ❌ | ❌ | ➖ |
+| **Streaming adapter (player bridge)** | ➖ | ❌ | ❌ | ✅ streaming-adapter.test (12 cases) | ❌ | ❌ | ❌ | ➖ |
+| **DataSource (pull-based, Exo)** | ➖ | ❌ CacheDataSource not tested | ➖ | ➖ | ❌ | ❌ CachedVideoPlayer | ❌ | ➖ |
+| **ResourceLoaderDelegate (pull-based, AV)** | ➖ | ➖ | ❌ CacheResourceLoader not tested | ➖ | ❌ | ❌ CachedVideoPlayer | ❌ | ➖ |
+| **Progressive buffer controller** | ➖ | ❌ | ➖ | ➖ | ❌ | ❌ | ❌ | ➖ |
+| **SW video passthrough (bypass)** | ➖ | ➖ | ➖ | ⚠️ SW bypasses for MSE | ❌ | ❌ | ❌ | ❌ **gap: no e2e for video+SW** |
+| **SW video streaming (no MSE)** | ➖ | ➖ | ➖ | 🔲 not implemented | ➖ | ➖ | ➖ | 🔲 |
+
+### 7b. Video Storage Architecture — How Chunks Appear in Cache
+
+There are **three different "chunk" concepts** that are currently disconnected from each other. This is a significant architectural gap:
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│ Layer 1: RangeStore (actual storage on disk/IndexedDB/OPFS)        │
+│                                                                     │
+│  video.mp4:range:0-32768        ← separate storage keys            │
+│  video.mp4:range:32768-65536    ← one per downloaded byte range    │
+│  video.mp4:range:65536-131072                                       │
+│  video.mp4:rangemap             ← JSON index of which ranges exist │
+│                                                                     │
+│  Written by: streaming-cache.ts → rangeStore.writeRange()          │
+│  Used by:    MSE session (readRange for SourceBuffer feed)         │
+│  SW:         ❌ CANNOT read these — SW expects flat file            │
+│  Eviction:   ❌ NOT tracked as MetadataStore chunk entries          │
+├─────────────────────────────────────────────────────────────────────┤
+│ Layer 2: MetadataStore chunk entries (index metadata)              │
+│                                                                     │
+│  { key: "video.mp4:chunk:0", parentKey: "video.mp4",               │
+│    chunkIndex: 0, chunkStart: 0, chunkEnd: 32768, size: 32768 }   │
+│  { key: "video.mp4:chunk:1", parentKey: "video.mp4",               │
+│    chunkIndex: 1, chunkStart: 32768, chunkEnd: 65536, ... }       │
+│                                                                     │
+│  Written by: ❌ NOTHING — no code creates these for video          │
+│  Used by:    eviction.ts (getChunks, removeChunks, aggregateParent)│
+│  Tested:     ✅ eviction-policy.test — but with manually created   │
+│              entries, never from a real video download flow         │
+├─────────────────────────────────────────────────────────────────────┤
+│ Layer 3: SW OPFS flat file (Service Worker serving)                │
+│                                                                     │
+│  OPFS: /media-cache/<hash-of-key>       ← single flat file        │
+│  OPFS: /media-cache/<hash-of-key>.meta  ← { totalSize, type }     │
+│                                                                     │
+│  Written by: ❌ SW is read-only — main thread writes via cache.get │
+│              But cache.get uses StorageAdapter.write(key, data)    │
+│              for NON-video (complete files). Video uses RangeStore. │
+│  Used by:    SW handleRangeRequest() → File.slice() → 206 response│
+│  Problem:    RangeStore writes to "key:range:0-N" storage keys,    │
+│              but SW looks for "key" as a flat file.                │
+│              These are DIFFERENT files → SW can never find video!   │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+| Issue | Impact | Status |
+|-------|--------|--------|
+| **RangeStore chunks ≠ MetadataStore chunks** | Video byte-range fragments are stored in `key:range:start-end` storage keys, but `MetadataStore` chunk entries (`parentKey`, `chunkIndex`) are **never created** during video downloads. The chunk-level eviction system is disconnected from actual video storage. | 🔲 Not connected |
+| **SW cannot serve RangeStore video** | SW `handleRangeRequest()` looks for a flat file at `keyToFilename(cacheKey)` and does `File.slice()`. But video data lives in `key:range:0-32768`, `key:range:32768-65536`, etc. — completely different storage keys. SW can never find video cached via MSE session. | 🔲 Not implemented |
+| **No code path writes video to OPFS as flat file** | For SW serving to work, video data would need to be written as a single file (or the SW would need to reassemble from range fragments). Neither path exists. | 🔲 Not implemented |
+| **Chunk-level eviction never tested with real video flow** | `eviction-policy.test` manually creates `parentKey` entries — but `createStreamingSession` / `createVideoSession` never calls `metadata.set()` with `parentKey` / `chunkIndex`. So the eviction logic is tested in isolation but never integrated. | ❌ Gap |
+| **`onMetadataUpdate` only registers top-level entry** | `streaming-cache.ts` calls `onMetadataUpdate(key, url, totalSize)` — this creates a single parent entry, but no chunk entries. The existing eviction model expects child chunks to be registered separately. | ❌ Gap |
+
+**What needs to happen to make it all work:**
+
+1. **Bridge RangeStore → MetadataStore**: When `streaming-cache.ts` writes a range chunk, it should also register a MetadataStore entry with `parentKey`, `chunkIndex`, `chunkStart`, `chunkEnd` — connecting the actual storage to the eviction model.
+
+2. **Bridge RangeStore → SW serving** (one of two approaches):
+   - **a) Teach the SW to read RangeStore fragments**: SW `handleRangeRequest()` would need access to the `rangemap` and would reassemble from `key:range:start-end` files. This is complex but avoids double-writing.
+   - **b) Write a flat file in parallel**: After video download completes (or during stream-while-cache), write a single flat file to OPFS alongside the range fragments. SW serves from the flat file.
+
+3. **Chunk-level eviction integration test**: Test the full flow: `createVideoSession` → download → chunks appear in MetadataStore → eviction policy can remove individual chunks → RangeStore data is deleted.
+
+### 7c. Video Prefetch — Terminology & Coverage Gaps
+
+The codebase has **four overlapping prefetch concepts** with inconsistent naming. See README "Video Prefetch — Current State" for the full breakdown.
+
+| Current Name | Layer | What it does | Tested? | Proposed Rename |
+|---|---|---|---|---|
+| `cache.prefetch(urls)` | JS `MediaCache`, C++ `MediaCache::prefetch` | Full-file download at low priority (not video-aware) | ✅ download-handle.test | Keep — not video-specific |
+| `initialChunkSize` (bytes) | JS `VideoSessionConfig` | Fetch `[0, N)` bytes, then pause until `onPlay()` | ✅ adaptive-prefetch.test (7 cases) | → `videoPrefetchBytes` or replaced by `videoPrefetchSeconds` |
+| `AdaptivePrefetchConfig` | C++ `adaptive_prefetch.h/.cpp` | Same idea as `initialChunkSize` + sliding window | ❌ compiled but orphaned — nothing instantiates it | → remove or wire into `StreamingSession` |
+| `prefetchWindowMs` | JS `StreamingCacheConfig`, C++ `StreamingConfig` | Forward window from playhead during playback | ⚠️ works in `StreamingAdapter`; NOT wired through `VideoSessionConfig` → MSE path | → `bufferAheadMs` |
+| `BUFFER_AHEAD_SEC = 15` | JS `mse-session.ts` (hardcoded) | MSE feed loop: how far ahead of playhead to feed SourceBuffer | ⚠️ not configurable | → use `bufferAheadMs` from config |
+| `WINDOW_DURATION_MS = 30_000` | Android `CacheDataSource.kt` | Kotlin progressive window sizing | ⚠️ hardcoded, inconsistent with C++ 10s default | → align with `bufferAheadMs` |
+| `PrefetchStrategy::Progressive/Full` | C++ `StreamingConfig`, C API | Progressive: cancel on idle. Full: keep downloading. | ✅ C++ `test_streaming_session` | → `downloadMode: "streaming" \| "full"` |
+| `pauseOnPause` | JS `VideoSessionConfig` | Stop cache loop on pause | ✅ adaptive-prefetch.test | Keep — orthogonal |
+
+**Key gaps:**
+
+| Gap | Impact |
+|---|---|
+| **No "prefetch first N seconds" API** | `initialChunkSize` is bytes. No way to say "prefetch 10s" — would need bitrate estimation (content-length / duration). |
+| **`prefetchWindowMs` not forwarded to MSE path** | `VideoSessionConfig` doesn't pass it to `createStreamingSession`. MSE uses hardcoded `BUFFER_AHEAD_SEC = 15`. |
+| **C++ `AdaptivePrefetchStrategy` orphaned** | Compiled into `libmediacache` and Android `.so` but never instantiated. Dead code. |
+| **No cache-level default for video prefetch** | `initialChunkSize` / `prefetchWindowMs` are per-session. No way to set "all videos in this cache prefetch 10s by default". |
+| **JS has no `downloadMode` / progressive vs full** | Native has `PrefetchStrategy::Progressive/Full`. JS `VideoSession` always downloads sequentially; no "full background download" mode. |
+| **Buffer ahead inconsistent** | C++ default 10s, JS MSE hardcoded 15s, Android hardcoded 30s. |
+
+---
+
+## 8. MP4 / Container Parsing
+
+| Feature | L0 C++ | L2 JS |
+|---------|--------|-------|
+| **Detect ftyp/moov/mdat layout** | ✅ test_mp4_parser | ✅ mp4-parser.test |
+| **Fast-start detection** | ✅ test_mp4_parser | ✅ mp4-parser.test |
+| **Moov parse (tracks, samples)** | ✅ test_mp4_parser | ✅ mp4-parser.test |
+| **Keyframe seek** | ✅ test_mp4_parser | ✅ mp4-parser.test |
+| **Buffer timeline** | ➖ | ✅ buffer-timeline.test (17 cases) |
+
+---
+
+## 9. HLS & DASH
+
+| Feature | L0 C++ | L1 iOS (HLS proxy) | L2 JS | L5 Browser E2E |
+|---------|--------|---------------------|-------|----------------|
+| **HLS manifest parse** | ✅ test_hls_manager (11 cases) | ➖ | ✅ hls-parser.test (17 cases) | ❌ |
+| **HLS cache loader** | ➖ | ❌ | ✅ hls-cache-loader.test (8 cases) | ❌ |
+| **HLS playlist rewrite** | ➖ | ✅ HlsPlaylistRewriterTests.swift | ➖ | ❌ |
+| **DASH MPD parse** | ✅ (dash_manager exists) | ➖ | ✅ dash-parser.test (11 cases) | ❌ |
+| **DASH cache interceptor** | ➖ | ➖ | ✅ dash-cache-interceptor.test (15 cases) | ❌ |
+| **Shaka filter** | ➖ | ➖ | ✅ shaka-cache-filter.test (15 cases) | ❌ |
+
+---
+
+## 10. Service Worker
+
+| Feature | L2 JS (handler) | L5 Browser E2E |
+|---------|-----------------|----------------|
+| **Fetch interception + strategy** | ❌ no unit test | ✅ sw-strategy-roundtrip (7 tests) |
+| **Cache API storage serving** | ❌ | ✅ cache-api-sw.spec (23 tests) |
+| **Generic SWStorageAdapter (IDB)** | ❌ | ✅ sw-generic-storage.spec (6 tests) |
+| **OPFS range serving (206)** | ❌ | ✅ sw-range.spec (11 tests) |
+| **ETag revalidation** | ❌ | ✅ sw-etag-revalidation.spec (7 tests) |
+| **HTTP header → TTL** | ❌ | ✅ sw-http-headers-ttl.spec (31 tests) |
+| **SW video streaming (stream-while-cache)** | 🔲 not implemented — see design section | 🔲 |
+| **SW registration + controlling** | ❌ | ⚠️ implicit in all SW specs |
+
+---
+
+## 11. Storage Adapters
+
+| Adapter | Unit Test | E2E Test |
+|---------|-----------|----------|
+| **MemoryStorage** | ✅ memory-storage.test (8) | ➖ |
+| **IndexedDB** | ✅ indexeddb-storage.test (11) | ➖ |
+| **Cache API** | ❌ | ✅ cache-api-sw.spec (23) |
+| **OPFS** | ✅ opfs-storage.test (15) | ✅ opfs-storage.spec (11) |
+| **Node FS** | ✅ filesystem-storage.test (10) | ➖ |
+| **RN BlobUtil** | ❌ | ❌ |
+| **RN RNFS** | ❌ | ❌ |
+| **RN Expo FS** | ❌ | ❌ |
+
+---
+
+## 12. Events & Metrics
+
+| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor |
+|---------|--------|------------|--------|-------|-------|------------|-------------|
+| **EventEmitter (16 types)** | ✅ test_event_emitter (14 cases) | ❌ | ❌ | ✅ event-emitter.test (7 cases) | ❌ | ❌ | ❌ |
+| **Strategy events (hit/miss/etc.)** | ✅ test_strategy_events (13 cases) | ❌ | ❌ | ✅ media-cache.test (events) | ❌ | ❌ | ❌ |
+| **Cache sync events** | ✅ test_cache_sync_events (6 cases) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **MetricsCollector** | ✅ test_metrics_collector (21 cases) | ❌ | ❌ | ✅ media-cache.test (stats) | ❌ | ❌ | ❌ |
+| **Adapter events (video)** | ➖ | ❌ | ❌ | ✅ adapter-events.test (11) | ❌ | ❌ | ❌ |
+
+---
+
+## 13. Retry & Connectivity
+
+| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS |
+|---------|--------|------------|--------|-------|
+| **Fixed/exponential/linear backoff** | ✅ test_retry | ❌ | ❌ | ✅ retry.test (24 cases) |
+| **Per-status retry rules** | ✅ test_retry | ❌ | ❌ | ✅ retry.test |
+| **ConnectivityObserver** | ✅ test_retry | ❌ | ❌ | ➖ (browser online/offline) |
+| **Resumable downloads** | ➖ | ❌ | ❌ | ✅ resumable-downloads.test (6) |
+
+---
+
+## 14. Integrity & Signed URLs
+
+| Feature | L0 C++ | L2 JS |
+|---------|--------|-------|
+| **SHA-256 + SRI** | ✅ test_integrity | ✅ (via strategies-e2e) |
+| **Signed URL expiry parse** | ✅ test_signed_url | ✅ signed-url.test (17 cases) |
+
+---
+
+## 15. Download Dedup & Queue
+
+| Feature | L0 C++ | L2 JS |
+|---------|--------|-------|
+| **Dedup concurrent requests** | ✅ test_download_dedup (6 cases) | ✅ strategies-e2e (concurrency) |
+| **Download queue / priority** | ➖ (DownloadManager) | ✅ queue.test (5 cases) |
+| **DownloadHandle (thenable)** | ➖ | ✅ download-handle.test (18 cases) |
+
+---
+
+## 16. State Management & Framework Bindings (summary)
+
+| Framework | Hook/Store Tests | Component Tests | State Adapter Tests |
+|-----------|-----------------|-----------------|---------------------|
+| **React** | ✅ use-cached-media.test (8) | ❌ CachedImage/CachedVideo not tested | ➖ |
+| **React (video)** | ❌ useCachedVideo, useVideoStream not tested | ❌ | ➖ |
+| **Vue** | ⚠️ vue-bindings.test (5) | ❌ | ⚠️ vuex-pinia.test (8) |
+| **Angular** | ⚠️ angular-binding.test (12) | ➖ | ➖ |
+| **Svelte** | ⚠️ svelte-bindings.test (4) | ❌ | ➖ |
+| **Preact** | ⚠️ preact-bindings.test (5) | ❌ | ➖ |
+| **Solid** | ❌ | ❌ | ➖ |
+| **React Native** | ⚠️ backend-store.test (20), use-cached-entry.test (7) | ❌ CachedVideo not tested | ❌ |
+| **State adapters (Redux/Zustand/MobX)** | ✅ state-adapters.test (17) | ➖ | ➖ |
+| **StateStore** | ✅ state-store.test (25) | ➖ | ➖ |
+
+See §18 for expanded RN state sync coverage and §17 for index tests.
+
+---
+
+## 17. Cache Index / Metadata Store
+
+The index is the source of truth for what's cached. On web it's a JS `MetadataStore`; on native it's the C++ `CacheIndex`. On React Native, the C++ index is authoritative and JS gets a read-only projection via events.
+
+### 17a. Index Operations
+
+| Feature | L0 C++ (CacheIndex) | L2 JS (MetadataStore) |
+|---------|---------------------|----------------------|
+| **Put + Get roundtrip** | ✅ test_cache_index | ✅ eviction-policy.test (implicit in all tests) |
+| **Overwrite existing** | ✅ test_cache_index | ✅ |
+| **Get non-existent → null** | ✅ test_cache_index | ✅ |
+| **Remove** | ✅ test_cache_index | ✅ |
+| **Has** | ✅ test_cache_index | ✅ |
+| **Touch (update lastAccessed)** | ✅ test_cache_index | ✅ |
+| **GetAll** | ✅ test_cache_index | ✅ |
+| **GetByTag** | ✅ test_cache_index | ✅ |
+| **GetExpired** | ✅ test_cache_index | ✅ |
+| **GetLRUKeys (sorted)** | ✅ test_cache_index | ✅ |
+| **TotalCachedSize** | ✅ test_cache_index | ✅ |
+| **EntryCount** | ✅ test_cache_index | ✅ |
+| **Empty index behavior** | ✅ test_cache_index | ✅ |
+| **Thread-safe concurrent access** | ✅ test_cache_index | ➖ (single-threaded JS) |
+
+### 17b. Index Persistence & Storage
+
+| Feature | L0 C++ | L2 JS | Notes |
+|---------|--------|-------|-------|
+| **Persist + load roundtrip (same-backend)** | ✅ test_cache_index | ✅ eviction-policy.test (namespace tests) | C++ uses JSON file; JS uses `StorageAdapter.write` |
+| **Load non-existent → empty** | ✅ test_cache_index | ❌ not tested | |
+| **Persist creates parent dirs** | ✅ test_cache_index | ➖ (handled by storage adapter) | |
+| **indexStorage option (separate backend)** | ➖ | ❌ not tested | JS supports `IndexStorageAdapter` (MMKV, AsyncStorage, localStorage) — completely untested |
+| **StorageBackedIndexStorage** | ➖ | ❌ not tested | Default adapter wrapping binary `StorageAdapter` for index — no dedicated test |
+| **MemoryIndexStorage** | ➖ | ❌ not tested | In-memory adapter — no test |
+| **Index on MMKV (RN)** | ➖ | ➖ | Documented use case — no test at any layer |
+| **Index on AsyncStorage (RN)** | ➖ | ➖ | Documented use case — no test at any layer |
+| **Index on localStorage (web)** | ➖ | ❌ | Documented use case — no test |
+
+### 17c. RN State Sync (native C++ index → JS state)
+
+On React Native, the cache index lives in C++ and JS gets a **projection** via native events. This is fundamentally different from web where JS owns the index directly.
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                       C++ (libmediacache)                    │
+│  CacheIndex (source of truth)                                │
+│    ↓ on mutation (put/remove/touch/evict)                    │
+│  EventEmitter → CacheEvent { type, key, sizeBytes, ... }    │
+└──────────────┬──────────────────────────────────────────────┘
+               │
+       ┌───────┴───────┐
+       │   JNI / ObjC  │  Android: DeviceEventEmitter
+       │   bridge       │  iOS: RCTEventEmitter
+       │               │  Maps C++ event enum → JSON
+       └───────┬───────┘
+               │
+┌──────────────┴──────────────────────────────────────────────┐
+│                    JS (React Native)                          │
+│                                                              │
+│  NativeEventEmitter                                          │
+│    ↓                                                         │
+│  MediaCacheBackend.on(eventType, cb)                         │
+│    ↓                                                         │
+│  createBackendCacheStore(backend)                            │
+│    ↓ subscribe()                                             │
+│  BackendCacheStore snapshot { entries, downloads, metrics }  │
+│    ↓                                                         │
+│  ┌────────────────┐ ┌────────────────┐ ┌──────────────────┐│
+│  │ useCachedEntry  │ │ useCachedVideo │ │ useBackendEvents ││
+│  └────────────────┘ └────────────────┘ └──────────────────┘│
+│    ↓                  ↓                  ↓                   │
+│  React component re-renders                                  │
+│    ↓                                                         │
+│  ┌─────────────────────────────┐  (NOT YET IMPLEMENTED)     │
+│  │ Redux dispatch / Zustand set │                            │
+│  └─────────────────────────────┘                            │
+└─────────────────────────────────────────────────────────────┘
+```
+
+| Feature | L3 RN (media-cache-react-native) | Test Status |
+|---------|----------------------------------|-------------|
+| **Native → JS event bridge (NativeEventEmitter)** | Implemented (Android `DeviceEventEmitter`, iOS `RCTEventEmitter`) | ❌ not tested |
+| **createBackendCacheStore (JS-side store from native events)** | Implemented | ✅ backend-store.test (20 cases) — but uses mock backend, not real native |
+| **Download lifecycle events (started/progress/completed/failed)** | Implemented | ✅ backend-store.test |
+| **Cache hit/miss events** | Implemented | ✅ backend-store.test |
+| **Eviction events** | Implemented | ⚠️ partial (event type exists, limited test) |
+| **Metrics pull after events** | Implemented | ✅ backend-store.test (pulls `metrics()` + `stats()` from backend) |
+| **Entries pull (getEntry on completion)** | Implemented | ✅ backend-store.test |
+| **Store snapshot → Redux dispatch** | ❌ no RN-specific Redux adapter | ❌ |
+| **Store snapshot → Zustand** | ❌ no RN-specific Zustand adapter | ❌ |
+| **useCachedEntry (RN hook)** | Implemented | ✅ use-cached-entry.test (7 cases) |
+| **useCachedVideo (RN hook)** | Implemented (`hooks.ts`) | ❌ not tested |
+| **useBackendEvents (RN hook)** | Implemented (`hooks.ts`) | ❌ not tested |
+| **usePlayerAdapter (RN hook)** | Implemented (`hooks.ts`) | ❌ not tested |
+| **Full round-trip: native cache.get → C++ index update → native event → JS store update → hook re-render** | Implemented | ❌ no integration test |
+| **Event type integer mapping parity (C++ enum ↔ Android ↔ iOS)** | Implemented | ❌ not tested — known source of off-by-one bugs |
+| **Index consistency: JS snapshot matches C++ index after burst of events** | Not tested | ❌ race condition risk — events could arrive out of order or be dropped |
+| **Cold start: JS store hydrates from native index on app launch** | Uses `backend.list()` + `backend.metrics()` | ⚠️ tested via mock, not real native |
+
+**Key architectural note:** Web state adapters (Redux/Zustand/MobX in `state-adapters.ts`) work with the JS `MediaCache` events directly — these are well tested (17 cases). But on React Native, the events originate from C++ → JNI/ObjC → JS bridge → `NativeEventEmitter`, and the RN-specific state hooks (`useCachedVideo`, `useBackendEvents`) consume them through `createBackendCacheStore`. This entire pipeline is untested end-to-end.
+
+**Major gaps for RN state sync:**
+1. **No real-native integration test** — `backend-store.test` uses a mock `MediaCacheBackend`, never touches JNI/ObjC
+2. **No Redux/Zustand adapters for RN** — web state adapters don't work because they subscribe to `MediaCache.on()` (JS-side events), not `BackendCacheStore.subscribe()` (native events)
+3. **No test for event ordering/loss** — if native fires events faster than the JS bridge can process, the JS snapshot could diverge from C++ index
+4. **Hook tests only cover `useCachedEntry`** — `useCachedVideo`, `useBackendEvents`, `usePlayerAdapter` all untested
+5. **No test for multi-instance RN** — two `NativeBackend` instances pointing to different C++ caches should have independent event streams
+
+---
+
+## 18. State Management & Framework Bindings (expanded from §16)
+
+### 18a. Web State Management
+
+| Feature | Tests | Notes |
+|---------|-------|-------|
+| **createCacheStore (core observable store)** | ✅ state-store.test (21 cases) | Snapshots, subscribers, downloads, metrics, entries, resolve, destroy |
+| **createReduxBinding** | ✅ state-adapters.test (5 cases) | Granular actions, custom action types, unsub, snapshot payload |
+| **mediaCacheReducer** | ✅ state-adapters.test (3 cases) | Initial state, ignore non-cache, progress updates |
+| **createZustandSlice** | ✅ state-adapters.test (2 cases) | Initial state, shallow merge |
+| **createMobxBinding** | ✅ state-adapters.test (4 cases) | Sync, granular props, unsub, stop after unsub |
+| **Structural sharing** | ✅ state-adapters.test (2 cases) | Event type tracking, reference identity |
+| **Vue Pinia/Vuex** | ⚠️ vuex-pinia.test (8 cases) | |
+| **React useCacheState** | ❌ | Not tested |
+| **React useCacheDownload** | ❌ | Not tested |
+
+### 18b. React Native State Management
+
+| Feature | Tests | Notes |
+|---------|-------|-------|
+| **createBackendCacheStore** | ✅ backend-store.test (20 cases) | Mock backend — not real native |
+| **useCachedEntry** | ✅ use-cached-entry.test (7 cases) | |
+| **useCachedVideo (RN hook)** | ❌ | Implemented in `hooks.ts`, no test |
+| **useBackendEvents (RN hook)** | ❌ | Implemented in `hooks.ts`, no test |
+| **usePlayerAdapter (RN hook)** | ❌ | Implemented in `hooks.ts`, no test |
+| **NativeBackend → BackendCacheStore pipeline** | ❌ | Full round-trip: C++ event → JNI/ObjC → NativeEventEmitter → BackendCacheStore |
+| **Redux/Zustand integration for RN** | 🔲 not implemented | Web Redux adapter exists but doesn't work with RN native events |
+| **BackendCacheStore → Redux dispatch** | 🔲 not implemented | Would need adapter: `store.subscribe(snap => dispatch({ type: 'CACHE', payload: snap }))` |
+| **BackendCacheStore → Zustand set** | 🔲 not implemented | Would need adapter: `store.subscribe(snap => useStore.setState(snap))` |
+
+---
+
+## 19. Platform Config & Misc
+
+| Feature | L2 JS |
+|---------|-------|
+| **Platform detection** | ✅ platform-config.test (12) |
+| **Logger** | ✅ logger.test (18) |
+| **Testing utilities** | ✅ testing-utilities.test (12) |
+| **Segment tee** | ✅ segment-tee.test (17) |
+| **Fetcher adapters (Axios, ky, got)** | ✅ fetcher-adapters.test (6) |
+
+---
+
+## 20. Server Simulator (test infra)
+
+| Feature | Tests |
+|---------|-------|
+| **Latency, headers, range, signed URLs** | ✅ simulator.test (29 cases) |
+
+---
+
+## Critical Gaps — Prioritized
+
+### P0 — No tests at any layer for shipped features
+
+| Gap | Impact | Recommended Action |
+|-----|--------|-------------------|
+| **Android SDK (mediacache-android)** has zero tests | Core native SDK untested | Add JUnit/Robolectric: config→create→get→has→invalidate→evict; DataSource read; JNI round-trip |
+| **iOS SDK (MediaCacheKit)** has 1 test file (HLS rewriter only) | Core native SDK untested | Add XCTest: config→create→get→has→invalidate→evict; ResourceLoaderDelegate; streaming session |
+| **CacheDataSource (Android Exo)** not tested | Video playback integration untested | Instrumented test: create→open→read→seek→close; progressive vs full prefetch; tee resize |
+| **CacheResourceLoaderDelegate (iOS AVPlayer)** not tested | Video playback integration untested | XCTest: scheme handling, range requests, session lifecycle, error paths |
+| **Capacitor plugin** has zero tests | Hybrid mobile untested | At minimum: Jest/Vitest for TS definitions; Detox or native tests for iOS/Android bridge calls |
+| **Flutter plugin** has zero tests | Hybrid mobile untested | Dart unit tests for API, widget tests for CachedVideoPlayer; integration_test for native channel |
+| **React Native module** has zero tests | Hybrid mobile untested | Jest for TS surface; Detox for native module round-trip |
+
+### P0.5a — Video Storage Architecture (three disconnected chunk systems)
+
+| Gap | Impact | Recommended Action |
+|-----|--------|-------------------|
+| **RangeStore ↔ MetadataStore not connected** | Video byte-range fragments (`key:range:0-N`) are never registered as MetadataStore chunk entries (`parentKey`, `chunkIndex`). Chunk-level eviction can't act on real video data. | Bridge: when `RangeStore.writeRange()` runs, also call `metadata.set()` with `parentKey`/`chunkIndex`/`chunkStart`/`chunkEnd` |
+| **SW cannot serve RangeStore video** | SW `handleRangeRequest` expects a flat file at `keyToFilename(cacheKey)`, but video data lives in separate `key:range:start-end` files. SW will **always miss** for video cached via MSE. | Option A: teach SW to read rangemap + assemble; Option B: write flat OPFS file alongside range fragments |
+| **Chunk-level eviction never tested end-to-end with real video** | All tests manually insert parentKey entries — no test uses `createVideoSession` → download → verify chunks in MetadataStore → evict | Write integration test: MSE session → RangeStore creates chunks → MetadataStore tracks them → eviction removes low-value chunks → storage freed |
+| **Video entry appears as 0-byte in cache list** | Since only the parent entry is registered (via `onMetadataUpdate`) with no chunks, `list()` shows the video but its `size` may be 0 or stale — no aggregation from actual stored range fragments | Connect `aggregateParent` to RangeStore's actual byte counts |
+
+### P0.5b — Index & State Sync (untested critical infrastructure)
+
+| Gap | Impact | Recommended Action |
+|-----|--------|-------------------|
+| **IndexStorageAdapter implementations untested** | `StorageBackedIndexStorage`, `MemoryIndexStorage` shipped with 0 tests | Add Vitest: `set`→`get` roundtrip, `delete`, null returns, text encoding fidelity |
+| **`indexStorage` config option untested** | Users can pass MMKV/AsyncStorage but it's never been validated | Add integration test: `createMediaCache({ indexStorage: new MmkvIndexStorage() })` → put→persist→reload→get |
+| **No dedicated JS MetadataStore test file** | Tested only indirectly through eviction — CRUD ops, persistence, namespace isolation only partial | Add `metadata-store.test.ts`: all CRUD ops, edge cases, load-from-empty, corruption handling |
+| **RN state sync pipeline untested end-to-end** | C++ index → JNI/ObjC → NativeEventEmitter → BackendCacheStore → hooks — never tested with real native | Add Detox/Maestro test: native `get()` → verify JS hook re-renders with correct entry |
+| **RN Redux/Zustand adapter missing** | RN devs can't use Redux/Zustand with native cache events | Implement `createRNReduxBinding(store)` that subscribes to `BackendCacheStore`, add tests |
+| **Event ordering / loss under load (RN)** | Rapid native events may arrive out of order or be dropped by JS bridge | Add stress test: burst 100 events from native → verify JS snapshot is consistent |
+| **RN hook coverage** | `useCachedVideo`, `useBackendEvents`, `usePlayerAdapter` all untested | Add `renderHook` tests with mock backend |
+
+### P1 — Partial coverage / important missing paths
+
+| Gap | Impact | Recommended Action |
+|-----|--------|-------------------|
+| **Multi-instance MediaCache isolation not tested** | Two caches on same storage may collide | Add test: two `createMediaCache({ name })` on same storage → `get`/`has`/`list`/`stats` fully isolated |
+| **C++ multi-instance / basePath isolation not tested** | Same risk on native side | Add GTest: two `MediaCache` with different `basePath` → data isolated |
+| **No dedicated creation/config validation tests** | Invalid config silently accepted? | Add tests: missing storage throws, conflicting options warn, all config options honored |
+| **SW handler has no unit tests** | Logic only tested via slow Playwright | Add Vitest tests with mock Request/Response for `createMediaCacheSWHandler` |
+| **SW video streaming (no-MSE path) not implemented** | No simple `<video src>` caching — only MSE orchestration works today | Implement stream-while-cache in SW handler; see "SW Video Streaming — Design" section |
+| **React useCachedVideo / useVideoStream not tested** | Video hooks shipped without coverage | Add renderHook tests with mock MediaSource |
+| **React CachedImage / CachedVideo components not tested** | UI components shipped without coverage | Add render tests with mock cache + snapshot tests |
+| **Solid bindings not tested** | Framework binding shipped without coverage | Add tests mirroring Vue/Angular/Svelte pattern |
+| **RN storage adapters (BlobUtil, RNFS, Expo) not tested** | Storage backends untested | Add Jest tests with mocked native modules |
+| **ETag revalidation in JS strategies.ts** not directly tested | Only eviction-side tested; strategy conditional request logic not unit-tested | Add strategies-e2e cases: expired+ETag→304, expired+ETag→200, If-Modified-Since |
+| **JS cache sync events** not tested | C++ has 6 tests, JS has 0 | Add Vitest cases for sync orphan detection + completion events |
+| **HLS/DASH e2e** not tested | Streaming manifest caching untested end-to-end | Add Playwright tests with mock HLS/DASH server |
+
+### P1.5 — Video Prefetch terminology & wiring (see §7c)
+
+| Gap | Impact | Recommended Action |
+|-----|--------|-------------------|
+| **No "prefetch N seconds" API** | `initialChunkSize` is bytes-only. Users can't say "prefetch 10s of this video". | Add `videoPrefetchSeconds` to `VideoSessionConfig` and `MediaCacheConfig` (cache-level default). Convert time → bytes via content-length / duration. |
+| **`prefetchWindowMs` not forwarded to MSE** | `VideoSessionConfig` doesn't pass it through — MSE uses hardcoded `BUFFER_AHEAD_SEC = 15` | Wire `bufferAheadMs` from config into `createStreamingSession` and MSE feed loop |
+| **C++ `AdaptivePrefetchStrategy` is dead code** | Compiled into `.so` but never instantiated | Either wire into `StreamingSession` or remove to reduce confusion |
+| **No cache-level video prefetch default** | Prefetch config is per-session only | Add `videoPrefetch?: { seconds?: number; downloadMode?: 'streaming' \| 'full' }` to `MediaCacheConfig` |
+| **JS has no `downloadMode` (progressive vs full)** | Native has `PrefetchStrategy::Progressive/Full`; JS always streams sequentially | Add `downloadMode: 'streaming' \| 'full'` to JS `VideoSessionConfig` |
+| **Buffer-ahead values inconsistent across layers** | C++ 10s, JS MSE 15s, Android 30s | Unify on a single configurable `bufferAheadMs` with consistent default |
+
+### P2 — SDK feature parity issues
+
+| Issue | Details |
+|-------|---------|
+| **Capacitor iOS `cancelAllDownloads`** calls `cache.clear()` instead of cancel | Bug: deletes all data instead of stopping downloads |
+| **Capacitor iOS `sessionPlayerIdle`** is a no-op | Missing implementation |
+| **Capacitor iOS `destroy`** doesn't tear down native cache | Potential memory leak |
+| **Flutter Dart API** missing: `listChunks`, `setEvictionGranularity`, `markActive`, sweeps, `cancelAllDownloads` | Feature gap vs native channel |
+| **Flutter `eventStream`** polls metrics instead of using native EventEmitter | Synthetic events, not real-time |
+| **RN `defaultTTL`** serializes as `0` when unset (should be `-1`) | TTL semantic mismatch |
+| **Swift `SyncResult`** missing `repairedEntries` field | Parity gap with Android/JNI |
+| **Swift `CacheMetrics`** missing `totalRetries` | Parity gap with Android/JNI |
+| **Capacitor JS `get()` options** only passes `strategy`, `ttl`, `pinned` to native | Missing: `cacheKey`, `tags`, `integrity`, `headers` |
+
+---
+
+## Test Count Summary
+
+| Layer | Test Files | Test Cases | Notes |
+|-------|-----------|------------|-------|
+| **L0 C++ (libmediacache)** | 21 | ~400+ | GTest; comprehensive core coverage |
+| **L1 Android SDK** | 0 | 0 | **Critical gap** |
+| **L1 iOS SDK** | 1 | ~5 | HLS rewriter only |
+| **L2 JS core (media-cache)** | 46 | ~746 | Vitest; strong coverage |
+| **L2 JS e2e (Playwright)** | 7 | ~102 | SW + browser storage focus |
+| **L3 React Native** | 2 | 27 | backend-store.test (20) + use-cached-entry.test (7) — mock-only, no real native |
+| **L3 Flutter** | 0 | 0 | **Critical gap** |
+| **L3 Capacitor** | 0 | 0 | **Critical gap** |
+| **L4 Framework bindings** | 8 | ~54 | Mostly binding-level, no component tests |
+| **L5 Test apps** | 0 | 0 | Manual testing only |
+| **Total** | **83** | **~1,300+** | |
+
+---
+
+## Next Steps — Implementation Order
+
+1. **Bridge RangeStore ↔ MetadataStore for video** — critical: connect `streaming-cache.ts` writes to MetadataStore chunk entries (`parentKey`/`chunkIndex`). Without this, chunk-level eviction and video cache visibility are non-functional. See §7b.
+2. **Bridge RangeStore → SW serving** — decide approach (teach SW to read range fragments vs. write flat OPFS file). Without this, SW can never serve video cached via MSE.
+3. **Unify video prefetch terminology & wiring** — rename `initialChunkSize` → time-based `videoPrefetchSeconds`; wire `bufferAheadMs` through MSE path; add cache-level defaults; add `downloadMode` to JS; remove or wire orphaned C++ `AdaptivePrefetchStrategy`. See §7c.
+4. **Fix Capacitor iOS bugs** (P2 parity issues above) — quick wins before adding tests
+5. **JS index & metadata tests** — `metadata-store.test.ts`, `IndexStorageAdapter` impls, `indexStorage` config option
+6. **Android SDK tests** (JUnit + Robolectric) — highest value: most complex native layer
+7. **iOS SDK tests** (XCTest) — second most complex native layer
+8. **RN state sync** — implement RN Redux/Zustand adapters; add hook tests (`useCachedVideo`, `useBackendEvents`, `usePlayerAdapter`); add Detox end-to-end for native→JS pipeline
+9. **SW handler unit tests** — fast to write, unblocks SW development
+10. **JS ETag strategy tests** — close the gap between C++ and JS revalidation coverage
+11. **Implement SW video streaming (no-MSE path)** — see design below
+12. **React video hook tests** — `useCachedVideo`, `useVideoStream`, `CachedVideo` component
+13. **RN / Flutter / Capacitor bridge tests** — at least smoke tests for each native call
+14. **HLS/DASH e2e** — requires mock streaming server infra
+15. **Mobile e2e (Detox / Maestro)** — full integration on real devices
+
+---
+
+## SW Video Streaming — Design
+
+### The Two Web Video Approaches
+
+MediaCache provides **two independent paths** for web video caching:
+
+| | MSE Approach (existing) | SW Approach (new) |
+|--|------------------------|-------------------|
+| **Mechanism** | JS pushes bytes into `MediaSource`/`SourceBuffer` via `createVideoSession` | SW intercepts native `<video>` range requests, serves from cache |
+| **Developer effort** | Moderate — need to create session, manage lifecycle, handle events | Minimal — just `<video src={url}>` with SW registered |
+| **Seeking** | JS-driven: `onSeek()` → recalculate byte offset → fetch range → push | Browser-native: `<video>` sends new Range request → SW handles |
+| **Streaming** | Push-based: TeeBuffer → SourceBuffer feed loop | Pull-based: browser requests ranges as needed |
+| **Offline** | Works (reads from cache) | Works (SW serves from OPFS) |
+| **Format support** | Requires fMP4 / transmuxing for MSE compatibility | Any format the browser supports natively |
+| **DX** | More control (progress events, prefetch phases, pause/resume) | Simpler — "just works" like a regular video element |
+| **Use case** | Complex players, custom UI, analytics, adaptive streaming | Simple playback, offline-first apps, quick integration |
+
+### Current State
+
+The SW already has **OPFS range serving** (`handleRangeRequest`) which:
+- ✅ Serves cached byte ranges with 206 Partial Content
+- ✅ Handles `bytes=X-Y`, `bytes=X-`, `bytes=-Y` range forms
+- ✅ Uses `.meta` sidecar for `totalSize` / `contentType`
+- ✅ Falls through to network on cache miss
+- ❌ **Does NOT cache network responses** — fallback `fetch()` result is discarded
+- ❌ **Does NOT stream-while-caching** — can't serve a range that's partially cached + partially on network
+- ❌ **No main-thread coordination** — no way to trigger background prefetch or track progress
+
+### What Needs to Be Built
+
+#### 1. SW Stream-While-Cache (`handleVideoRequest`)
+
+When a range request hits and the requested bytes aren't fully cached:
+
+```
+Browser: GET /video.mp4  Range: bytes=1000000-2000000
+                   ↓
+SW: Check OPFS for bytes 1000000-2000000
+                   ↓
+┌─────────────────────────────────────────────┐
+│ Case A: Fully cached                         │
+│   → Serve from OPFS (existing behavior)      │
+├─────────────────────────────────────────────┤
+│ Case B: Partially cached (e.g. 1M-1.5M)     │
+│   → Serve cached portion immediately         │
+│   → Fetch 1.5M-2M from network               │
+│   → Write fetched bytes to OPFS              │
+│   → Stitch into single 206 response          │
+├─────────────────────────────────────────────┤
+│ Case C: Not cached at all                    │
+│   → Fetch from network with same Range       │
+│   → Tee the response: one stream → browser,  │
+│     one stream → OPFS write                  │
+│   → Update .meta with totalSize from headers │
+└─────────────────────────────────────────────┘
+```
+
+**Key implementation detail:** Use `ReadableStream` + `tee()` or `TransformStream` to simultaneously serve to the browser and write to OPFS. The SW must not buffer the entire range in memory.
+
+#### 2. OPFS Sparse File Tracking
+
+The SW needs to know which byte ranges are cached to handle Case B. Options:
+
+- **Option A: RangeMap in `.meta` sidecar** — extend the existing `.meta` JSON to include a `ranges` array (e.g. `[[0, 500000], [1000000, 1500000]]`). SW reads this to determine cache hits/misses.
+- **Option B: Contiguous-only with file size** — simpler: treat the OPFS file as contiguous from byte 0 to `file.size`. If `range.start < file.size`, serve from file; otherwise fetch. No gap tracking. **Limitation:** seeks backward into a gap can't be served.
+- **Option C: Main-thread coordination** — SW posts message to main thread asking "do you have bytes X-Y?", main thread checks its RangeStore. **Limitation:** async message passing adds latency.
+
+**Recommendation:** Option A (RangeMap in `.meta`) for the general case. Option B as a fast-path optimization for sequential playback (most common case). The `.meta` file already exists; extending it with `ranges` is straightforward.
+
+#### 3. Main-Thread API
+
+Developers need a way to:
+- **Prefetch video** for offline: `cache.prefetchVideo(url)` — background-downloads the full file using range requests, writes to OPFS progressively
+- **Track progress**: Events for download progress / cached percentage
+- **Configure**: Which URLs get SW video treatment vs MSE vs passthrough
+
+```typescript
+// Developer usage — SW video streaming
+import { createMediaCache } from "media-cache"
+import { OPFSStorageAdapter } from "media-cache/web"
+import { registerMediaCacheSW } from "media-cache/sw-register"
+
+const cache = createMediaCache({
+  storage: new OPFSStorageAdapter(),
+  maxCacheSize: 2 * 1024 * 1024 * 1024,
+})
+
+await registerMediaCacheSW("/sw.js")
+
+// Optionally prefetch for offline
+cache.prefetchVideo("https://cdn.example.com/video.mp4")
+
+// In component — just use a normal <video> element
+<video src="https://cdn.example.com/video.mp4" controls />
+// SW handles everything: cache hits served from OPFS, misses
+// fetched from network + cached for next time
+```
+
+#### 4. SW Handler Config Extension
+
+```typescript
+interface SWVideoStreamConfig extends SWRangeStorageConfig {
+  /** Enable stream-while-cache: network fetches are written to OPFS as they're served. Default: true */
+  streamWhileCache?: boolean;
+  /** Max concurrent video cache-writes in the SW. Default: 2 */
+  maxConcurrentWrites?: number;
+}
+
+interface SWHandlerConfig {
+  // ... existing fields ...
+  /** Video streaming config. When set, matching requests get stream-while-cache behavior. */
+  videoStorage?: SWVideoStreamConfig;
+}
+```
+
+### Test Plan for SW Video Streaming
+
+| Test | Type | Description |
+|------|------|-------------|
+| **Fully cached video serves 206** | Playwright | Prefetch full video → `<video>` plays → all requests served from cache (no network) |
+| **Uncached video streams + caches** | Playwright | No prefetch → `<video>` plays → SW fetches from network → bytes appear in OPFS after playback |
+| **Partial cache + sequential play** | Playwright | Prefetch first 50% → play → first half from cache, second half from network + cached |
+| **Seek to uncached position** | Playwright | Prefetch first 30% → seek to 80% → SW fetches from network + caches → seek back to 0% → served from cache |
+| **Offline playback after full cache** | Playwright | Prefetch full → go offline → play → works |
+| **Offline seek within cached range** | Playwright | Prefetch first 50% → go offline → play → works up to 50%, fails at 51% |
+| **Content-Range headers correct** | Playwright | Verify 206 response headers match expected byte ranges |
+| **Multiple videos don't interfere** | Playwright | Two videos prefetching simultaneously → both cached correctly |
+| **Eviction respects video entries** | Vitest | Video cached via SW → cache over budget → video evicted per policy |
+| **Meta sidecar updated on partial** | Vitest | After stream-while-cache, `.meta` has correct `totalSize` and `ranges` |
+| **SW tee doesn't leak memory** | Playwright | Stream large video → monitor SW memory → no unbounded growth |
+| **No MSE header bypass needed** | Playwright | Video plays without `X-MediaCache-MSE` header (unlike MSE path) |
+
+### Interaction with Existing Features
+
+| Feature | Interaction |
+|---------|-------------|
+| **Eviction** | SW-cached video entries are normal cache entries — subject to LRU/LFU/decay/TTL eviction. No special treatment. |
+| **ETag revalidation** | Main thread's `prefetchVideo` uses standard strategy engine → ETags stored → conditional revalidation works |
+| **Pinned entries** | `cache.pin(videoKey)` protects from eviction — works same as any other entry |
+| **Metrics** | SW can `postMessage` cache hit/miss events to main thread → MetricsCollector picks them up |
+| **MSE coexistence** | Both approaches can coexist. `X-MediaCache-MSE` header marks MSE requests → SW ignores them. SW video uses `videoStorage.urlPatterns` → different URL patterns. |
+| **Strategies** | SW video is implicitly "cache-first with network fallback + write-through". The main-thread `prefetchVideo` can use any strategy for the initial download. |
