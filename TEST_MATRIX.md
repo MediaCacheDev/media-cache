@@ -914,14 +914,14 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 | **L0 C++ (libmediacache)** | 23 | ~505 | GTest; comprehensive core coverage (+21 strategy lifecycle, +8 video chunk eviction) |
 | **L1 Android SDK** | 0 | 0 | **Critical gap** |
 | **L1 iOS SDK** | 1 | ~5 | HLS rewriter only |
-| **L2 JS core (media-cache)** | 52 | ~905 | Vitest; strong coverage (+24 SW handler, +19 ETag, +69 metadata, +11 credentials) |
+| **L2 JS core (media-cache)** | 55 | ~952 | Vitest; strong coverage (+12 metrics, +17 generic data, +18 React hooks/components, +24 SW handler, +19 ETag, +69 metadata, +11 credentials) |
 | **L2 JS e2e (Playwright)** | 7 | ~102 | SW + browser storage focus |
 | **L3 React Native** | 2 | 27 | backend-store.test (20) + use-cached-entry.test (7) — mock-only, no real native |
 | **L3 Flutter** | 0 | 0 | **Critical gap** |
 | **L3 Capacitor** | 0 | 0 | **Critical gap** |
 | **L4 Framework bindings** | 8 | ~54 | Mostly binding-level, no component tests |
 | **L5 Test apps** | 0 | 0 | Manual testing only |
-| **Total** | **91** | **~1,543+** | |
+| **Total** | **94** | **~1,590+** | |
 
 ---
 
@@ -934,7 +934,7 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 5. **Unify video prefetch terminology & wiring** — rename `initialChunkSize` → time-based `videoPrefetchSeconds`; wire `bufferAheadMs` through MSE path; add cache-level defaults; add `downloadMode` to JS; remove or wire orphaned C++ `AdaptivePrefetchStrategy`. See §7c.
 6. ~~**Wire `credentials` and `config.headers` to all fetch paths**~~ — ✅ DONE: Added `credentials?: RequestCredentials` to `MediaCacheConfig` + `CacheRequestOptions` + `VideoSessionConfig` + `StreamingCacheConfig`; forwarded through `strategies.ts` (both `fetchAndStore` and `networkOnly`), `range-fetch.ts` (`probeRangeSupport`, `fetchRange`, `fetchRanges`), `streaming-cache.ts` (all 6 fetch sites), `mse-session.ts` (threads cache config into streaming session). 11 tests (`credentials-headers.test.ts`).
 7. ~~**Add `network-only-no-store` strategy**~~ — ✅ No longer needed: `network-only` is now a true passthrough (no cache writes). See §15c.
-8. **Instrument JS `getMetrics()`** — add `performance.now()` in `strategies.ts` for cache read + network fetch latency; populate `totalBytesDownloaded`, `totalBytesServedFromCache`, `avgCacheLatencyMs`, `avgNetworkLatencyMs`. See §15d.
+8. ~~**Instrument JS `getMetrics()`**~~ — ✅ DONE: Added `performance.now()` timing around cache reads (all 4 strategy cache-hit paths) and network fetches (both `fetchAndStore` and `networkOnly`). Populates `totalBytesDownloaded`, `totalBytesServedFromCache`, `bandwidthSaved`, `avgCacheLatencyMs`, `avgNetworkLatencyMs` via running averages. Added `CacheDownloadCompletedEvent` type with `size` + `latencyMs`. 12 tests in `metrics.test.ts`.
 9. **Add auth endpoints to test simulator** — add `/cdn/auth/*` routes requiring Bearer token and `/cdn/cookie/*` routes requiring session cookie; add Playwright e2e for authenticated caching flows.
 10. **Fix Capacitor iOS bugs** (P2 parity issues above) — quick wins before adding tests
 11. ~~**JS index & metadata tests**~~ — ✅ DONE: 69 tests in `metadata-store.test.ts` covering CRUD, persist/load roundtrip, namespace isolation, legacy migration, corrupt JSON, createEntry defaults, markStale/getExpired, getByTag/getByPattern, updateLastAccess, upsertStreamingEntry, chunk helpers, aggregateParent, getEvictionCandidates, MemoryIndexStorage, StorageBackedIndexStorage.
@@ -945,8 +945,8 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 16. ~~**JS ETag strategy tests**~~ — ✅ DONE: 19 tests in `etag-revalidation.test.ts` mirroring C++ `test_etag_revalidation.cpp`. Covers ETag/LM storage, conditional headers (INM, IMS, both, none), 304 handling (revalidated status, TTL refresh, stale clear), ETag mismatch re-download, network-only skip, SWR background revalidation, LM-only path, persist/load roundtrip.
 17. **Implement SW video streaming (no-MSE path)** — see design below
 18. **Performance benchmarks** — set up Vitest bench suite + Playwright perf comparison: Cache API vs OPFS vs IDB, SW vs direct fetch, blob URL overhead. See §15d.
-19. **Generic data caching tests** — add Vitest cases for JSON/text API round-trip, Content-Type preservation, strategy per-request overrides.
-20. **React video hook tests** — `useCachedVideo`, `useVideoStream`, `CachedVideo` component
+19. ~~**Generic data caching tests**~~ — ✅ DONE: 17 tests in `generic-data-caching.test.ts` covering JSON round-trip (store, cache hit, Content-Type preservation), text/plain + text/html, `put()` for arbitrary ArrayBuffer (size, list, contentType null), strategy per-request overrides (network-only, cache-first, cache-only, override default), per-request headers forwarding, tags + TTL on generic data, `list()` returns top-level entries.
+20. ~~**React video hook tests**~~ — ✅ DONE: 18 tests in `react-hooks-extended.test.tsx` covering `useCachedUri` (resolve, null, undefined), `useCachedMedia` extended (undefined URL, result metadata, URL change re-fetch), `useCachedVideo` extended (error, cancel), `CachedImage` component (fallback, img render), `CachedVideo` component (fallback, video render), `CacheBufferBar` component (empty, negative duration, segments, playhead, custom colors/className/style).
 21. **RN / Flutter / Capacitor bridge tests** — at least smoke tests for each native call
 22. **HLS/DASH e2e** — requires mock streaming server infra
 23. **Mobile e2e (Detox / Maestro)** — full integration on real devices

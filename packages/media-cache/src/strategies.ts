@@ -99,10 +99,12 @@ async function cacheFirst(
   const entry = ctx.metadata.get(key);
 
   if (entry && !entry.stale && !isExpired(entry)) {
+    const t0 = performance.now();
     const data = await ctx.storage.read(key);
     if (data) {
+      const cacheLatency = performance.now() - t0;
       ctx.metadata.updateLastAccess(key);
-      emitHit(ctx, key, url, data.byteLength);
+      emitHit(ctx, key, url, data.byteLength, cacheLatency);
       return buildResult(key, entry, "cached", true);
     }
   }
@@ -126,10 +128,12 @@ async function networkFirst(
   } catch (error) {
     const entry = ctx.metadata.get(key);
     if (entry) {
+      const t0 = performance.now();
       const data = await ctx.storage.read(key);
       if (data) {
+        const cacheLatency = performance.now() - t0;
         ctx.metadata.updateLastAccess(key);
-        emitHit(ctx, key, url, data.byteLength);
+        emitHit(ctx, key, url, data.byteLength, cacheLatency);
         return buildResult(key, entry, "cached", true);
       }
     }
@@ -150,10 +154,12 @@ async function staleWhileRevalidate(
   const entry = ctx.metadata.get(key);
 
   if (entry) {
+    const t0 = performance.now();
     const data = await ctx.storage.read(key);
     if (data) {
+      const cacheLatency = performance.now() - t0;
       ctx.metadata.updateLastAccess(key);
-      emitHit(ctx, key, url, data.byteLength);
+      emitHit(ctx, key, url, data.byteLength, cacheLatency);
 
       // Revalidate in the background — fire and forget
       fetchAndStore(url, key, options, ctx).catch((err) => {
@@ -179,10 +185,12 @@ async function cacheOnly(
   const entry = ctx.metadata.get(key);
 
   if (entry) {
+    const t0 = performance.now();
     const data = await ctx.storage.read(key);
     if (data) {
+      const cacheLatency = performance.now() - t0;
       ctx.metadata.updateLastAccess(key);
-      emitHit(ctx, key, url, data.byteLength);
+      emitHit(ctx, key, url, data.byteLength, cacheLatency);
       return buildResult(key, entry, "cached", true);
     }
   }
@@ -209,6 +217,7 @@ async function networkOnly(
   const retryOptions = resolveRetryOptions(options.retry, ctx.config.retry);
 
   let response: Response;
+  const fetchStart = performance.now();
   try {
     const doFetch = async (): Promise<Response> => {
       const credentials = options.credentials ?? ctx.config.credentials;
@@ -244,7 +253,16 @@ async function networkOnly(
     throw new HttpError(response.status, url);
   }
 
-  ctx.emitter.emit({ type: "downloadCompleted", timestamp: Date.now(), key, url });
+  const size = parseInt(response.headers.get("Content-Length") ?? "0", 10) || 0;
+  const fetchLatency = performance.now() - fetchStart;
+  ctx.emitter.emit({
+    type: "downloadCompleted",
+    timestamp: Date.now(),
+    key,
+    url,
+    size,
+    latencyMs: fetchLatency,
+  });
 
   return {
     uri: url,
@@ -254,7 +272,7 @@ async function networkOnly(
       url,
       filename: resolveFilename(url, options),
       contentType: response.headers.get("Content-Type"),
-      size: parseInt(response.headers.get("Content-Length") ?? "0", 10) || null,
+      size: size || null,
       totalBytes: null,
       headers: extractCacheHeaders(response),
     } as CacheEntryMetadata,
@@ -327,6 +345,7 @@ async function fetchAndStore(
   const retryOptions = resolveRetryOptions(options.retry, ctx.config.retry);
 
   let response: Response;
+  const fetchStart = performance.now();
   try {
     const credentials = options.credentials ?? ctx.config.credentials;
     const doFetch = async (): Promise<Response> => {
@@ -458,11 +477,14 @@ async function fetchAndStore(
   await ctx.plugins.runDownloadDidComplete(url, key, options);
   await ctx.plugins.runCacheDidWrite(url, key, options);
 
+  const fetchLatency = performance.now() - fetchStart;
   ctx.emitter.emit({
     type: "downloadCompleted",
     timestamp: Date.now(),
     key,
     url,
+    size: finalData.byteLength,
+    latencyMs: fetchLatency,
   });
 
   ctx.emitter.emit({
@@ -557,7 +579,8 @@ function emitHit(
   ctx: StrategyContext,
   key: string,
   url: string,
-  size: number
+  size: number,
+  latencyMs: number = 0,
 ): void {
   ctx.emitter.emit({
     type: "cacheHit",
@@ -565,7 +588,7 @@ function emitHit(
     key,
     url,
     size,
-    latencyMs: 0,
+    latencyMs,
   });
 }
 

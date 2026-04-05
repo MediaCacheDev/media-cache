@@ -100,10 +100,22 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
   const metrics = createMetricsCounter();
 
   // Track events for metrics + debug logging
+  let _cacheLatencySum = 0;
+  let _cacheLatencyCount = 0;
+  let _networkLatencySum = 0;
+  let _networkLatencyCount = 0;
+
   emitter.on("cacheHit", (event) => {
     metrics.cacheHits++;
     metrics.totalRequests++;
     const e = event as import("./types.js").CacheHitEvent;
+    if (e.size > 0) {
+      metrics.totalBytesServedFromCache += e.size;
+    }
+    if (e.latencyMs > 0) {
+      _cacheLatencySum += e.latencyMs;
+      _cacheLatencyCount++;
+    }
     logger.hit(e.key, e.latencyMs, e.size);
   });
   emitter.on("cacheMiss", (event) => {
@@ -111,8 +123,16 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     metrics.totalRequests++;
     logger.miss(event.key);
   });
-  emitter.on("downloadCompleted", () => {
+  emitter.on("downloadCompleted", (event) => {
     metrics.completedDownloads++;
+    const e = event as import("./types.js").CacheDownloadCompletedEvent;
+    if (e.size > 0) {
+      metrics.totalBytesDownloaded += e.size;
+    }
+    if (e.latencyMs > 0) {
+      _networkLatencySum += e.latencyMs;
+      _networkLatencyCount++;
+    }
   });
   emitter.on("downloadFailed", () => {
     metrics.failedDownloads++;
@@ -351,12 +371,14 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
 
   function getMetrics(): CacheMetrics {
     const totalRequests = metrics.totalRequests || 1;
+    const totalBytes = metrics.totalBytesDownloaded + metrics.totalBytesServedFromCache;
     return {
       ...metrics,
       hitRate: metrics.cacheHits / totalRequests,
-      bandwidthSavedPercent:
-        metrics.totalBytesServedFromCache /
-        (metrics.totalBytesDownloaded + metrics.totalBytesServedFromCache || 1),
+      bandwidthSaved: metrics.totalBytesServedFromCache,
+      bandwidthSavedPercent: totalBytes > 0 ? metrics.totalBytesServedFromCache / totalBytes : 0,
+      avgCacheLatencyMs: _cacheLatencyCount > 0 ? _cacheLatencySum / _cacheLatencyCount : 0,
+      avgNetworkLatencyMs: _networkLatencyCount > 0 ? _networkLatencySum / _networkLatencyCount : 0,
       activeDownloads: queue.activeCount,
       queuedDownloads: queue.pendingCount,
     };

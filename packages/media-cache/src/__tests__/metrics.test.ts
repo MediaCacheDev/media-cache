@@ -1,0 +1,174 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createMediaCache, MemoryStorageAdapter } from "../index.js";
+import type { MediaCache, CacheMetrics } from "../types.js";
+
+function createFetcher(body: string, headers?: Record<string, string>) {
+  const encoder = new TextEncoder();
+  const data = encoder.encode(body);
+  return vi.fn(async () =>
+    new Response(data, {
+      status: 200,
+      headers: {
+        "Content-Length": String(data.byteLength),
+        "Content-Type": "application/octet-stream",
+        ...headers,
+      },
+    })
+  );
+}
+
+describe("getMetrics()", () => {
+  let storage: MemoryStorageAdapter;
+  let fetcher: ReturnType<typeof createFetcher>;
+  let cache: MediaCache;
+
+  beforeEach(() => {
+    storage = new MemoryStorageAdapter();
+    fetcher = createFetcher("hello-world");
+    cache = createMediaCache({ storage, request: fetcher });
+  });
+
+  it("starts with all counters at zero", () => {
+    const m = cache.getMetrics();
+    expect(m.totalRequests).toBe(0);
+    expect(m.cacheHits).toBe(0);
+    expect(m.cacheMisses).toBe(0);
+    expect(m.hitRate).toBe(0);
+    expect(m.totalBytesDownloaded).toBe(0);
+    expect(m.totalBytesServedFromCache).toBe(0);
+    expect(m.bandwidthSaved).toBe(0);
+    expect(m.bandwidthSavedPercent).toBe(0);
+    expect(m.avgCacheLatencyMs).toBe(0);
+    expect(m.avgNetworkLatencyMs).toBe(0);
+    expect(m.completedDownloads).toBe(0);
+    expect(m.failedDownloads).toBe(0);
+    expect(m.totalErrors).toBe(0);
+  });
+
+  it("tracks a download: totalBytesDownloaded, avgNetworkLatencyMs", async () => {
+    const handle = cache.get("https://cdn.example.com/file.bin");
+    await handle;
+
+    const m = cache.getMetrics();
+    expect(m.totalRequests).toBe(1);
+    expect(m.cacheMisses).toBe(1);
+    expect(m.completedDownloads).toBe(1);
+    expect(m.totalBytesDownloaded).toBe(new TextEncoder().encode("hello-world").byteLength);
+    expect(m.avgNetworkLatencyMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it("tracks a cache hit: totalBytesServedFromCache, avgCacheLatencyMs", async () => {
+    await cache.get("https://cdn.example.com/file.bin");
+
+    // Second request — should be a cache hit
+    await cache.get("https://cdn.example.com/file.bin");
+
+    const m = cache.getMetrics();
+    expect(m.totalRequests).toBe(2);
+    expect(m.cacheHits).toBe(1);
+    expect(m.cacheMisses).toBe(1);
+    expect(m.totalBytesServedFromCache).toBeGreaterThan(0);
+    expect(m.avgCacheLatencyMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it("computes hitRate correctly", async () => {
+    await cache.get("https://cdn.example.com/a.bin");
+    await cache.get("https://cdn.example.com/a.bin"); // hit
+
+    const m = cache.getMetrics();
+    expect(m.hitRate).toBe(0.5);
+  });
+
+  it("computes bandwidthSavedPercent correctly", async () => {
+    const bodySize = new TextEncoder().encode("hello-world").byteLength;
+    await cache.get("https://cdn.example.com/a.bin");
+    await cache.get("https://cdn.example.com/a.bin"); // hit
+
+    const m = cache.getMetrics();
+    const expectedPercent = bodySize / (bodySize + bodySize);
+    expect(m.bandwidthSavedPercent).toBeCloseTo(expectedPercent, 2);
+    expect(m.bandwidthSaved).toBe(bodySize);
+  });
+
+  it("accumulates across multiple downloads", async () => {
+    const fetcher2 = createFetcher("longer-body-data-here");
+    const cache2 = createMediaCache({ storage: new MemoryStorageAdapter(), request: fetcher2 });
+
+    await cache2.get("https://cdn.example.com/a.bin");
+    await cache2.get("https://cdn.example.com/b.bin");
+    await cache2.get("https://cdn.example.com/c.bin");
+
+    const m = cache2.getMetrics();
+    expect(m.completedDownloads).toBe(3);
+    expect(m.cacheMisses).toBe(3);
+    expect(m.totalBytesDownloaded).toBe(
+      new TextEncoder().encode("longer-body-data-here").byteLength * 3
+    );
+    expect(m.avgNetworkLatencyMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it("tracks multiple cache hits for running average", async () => {
+    await cache.get("https://cdn.example.com/a.bin");
+    await cache.get("https://cdn.example.com/a.bin");
+    await cache.get("https://cdn.example.com/a.bin");
+    await cache.get("https://cdn.example.com/a.bin");
+
+    const m = cache.getMetrics();
+    expect(m.cacheHits).toBe(3);
+    expect(m.avgCacheLatencyMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it("tracks download failures", async () => {
+    const failFetcher = vi.fn(async () => {
+      throw new Error("Network failure");
+    });
+    const failCache = createMediaCache({
+      storage: new MemoryStorageAdapter(),
+      request: failFetcher,
+    });
+
+    try {
+      await failCache.get("https://cdn.example.com/fail.bin");
+    } catch {
+      // expected
+    }
+
+    const m = failCache.getMetrics();
+    expect(m.failedDownloads).toBeGreaterThanOrEqual(1);
+    expect(m.totalErrors).toBeGreaterThanOrEqual(1);
+    expect(m.totalBytesDownloaded).toBe(0);
+    expect(m.avgNetworkLatencyMs).toBe(0);
+  });
+
+  it("network-only still tracks download size + latency", async () => {
+    await cache.get("https://cdn.example.com/a.bin", { strategy: "network-only" });
+
+    const m = cache.getMetrics();
+    expect(m.totalBytesDownloaded).toBeGreaterThan(0);
+    expect(m.avgNetworkLatencyMs).toBeGreaterThanOrEqual(0);
+    expect(m.completedDownloads).toBe(1);
+  });
+
+  it("activeDownloads and queuedDownloads reflect live queue", () => {
+    const m = cache.getMetrics();
+    expect(m.activeDownloads).toBe(0);
+    expect(m.queuedDownloads).toBe(0);
+  });
+
+  it("bandwidthSavedPercent is 0 when no bytes transferred", () => {
+    const m = cache.getMetrics();
+    expect(m.bandwidthSavedPercent).toBe(0);
+  });
+
+  it("stale-while-revalidate emits cache hit metrics on cache read", async () => {
+    await cache.get("https://cdn.example.com/swr.bin");
+    await cache.get("https://cdn.example.com/swr.bin", {
+      strategy: "stale-while-revalidate",
+    });
+
+    const m = cache.getMetrics();
+    expect(m.cacheHits).toBe(1);
+    expect(m.totalBytesServedFromCache).toBeGreaterThan(0);
+  });
+});

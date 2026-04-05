@@ -456,6 +456,13 @@ export interface CacheMissEvent extends CacheEvent {
   type: "cacheMiss";
 }
 
+/** Download completed event — carries size + latency for metrics. */
+export interface CacheDownloadCompletedEvent extends CacheEvent {
+  type: "downloadCompleted";
+  size: number;
+  latencyMs: number;
+}
+
 /** Cache eviction event. */
 export interface CacheEvictedEvent extends CacheEvent {
   type: "cacheEvicted";
