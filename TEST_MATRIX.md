@@ -914,15 +914,15 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 | **L0 C++ (libmediacache)** | 23 | ~505 | GTest; comprehensive core coverage (+21 strategy lifecycle, +8 video chunk eviction) |
 | **L1 Android SDK** | 0 | 0 | **Critical gap** |
 | **L1 iOS SDK** | 1 | ~5 | HLS rewriter only |
-| **L2 JS core (media-cache)** | 55 | ~958 | Vitest; strong coverage (+12 metrics, +17 generic data, +18 React hooks/components, +24 SW handler, +19 ETag, +69 metadata, +11 credentials, +6 prefetch config) |
+| **L2 JS core (media-cache)** | 56 | ~972 | Vitest; strong coverage (+12 metrics, +17 generic data, +18 React hooks/components, +24 SW handler, +19 ETag, +69 metadata, +11 credentials, +6 prefetch config, +14 RN hooks) |
 | **L2 JS bench (Vitest bench)** | 1 | 7 benchmarks | MemoryStorage write/read, strategy overhead, metadata ops |
 | **L2 JS e2e (Playwright)** | 11 | ~140 | SW + browser storage focus (+10 auth, +17 perf comparison, +11 SW video stream-while-cache) |
-| **L3 React Native** | 2 | 27 | backend-store.test (20) + use-cached-entry.test (7) — mock-only, no real native |
+| **L3 React Native** | 3 | 41 | backend-store.test (20) + use-cached-entry.test (7) + rn-hooks.test (14) — mock-only, no real native |
 | **L3 Flutter** | 0 | 0 | **Critical gap** |
 | **L3 Capacitor** | 0 | 0 | **Critical gap** |
 | **L4 Framework bindings** | 8 | ~54 | Mostly binding-level, no component tests |
 | **L5 Test apps** | 0 | 0 | Manual testing only |
-| **Total** | **99** | **~1,658+** | |
+| **Total** | **100** | **~1,686+** | |
 
 ---
 
@@ -941,7 +941,7 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 11. ~~**JS index & metadata tests**~~ — ✅ DONE: 69 tests in `metadata-store.test.ts` covering CRUD, persist/load roundtrip, namespace isolation, legacy migration, corrupt JSON, createEntry defaults, markStale/getExpired, getByTag/getByPattern, updateLastAccess, upsertStreamingEntry, chunk helpers, aggregateParent, getEvictionCandidates, MemoryIndexStorage, StorageBackedIndexStorage.
 12. **Android SDK tests** (JUnit + Robolectric) — highest value: most complex native layer
 13. **iOS SDK tests** (XCTest) — second most complex native layer
-14. **RN state sync** — implement RN Redux/Zustand adapters; add hook tests (`useCachedVideo`, `useBackendEvents`, `usePlayerAdapter`); add Detox end-to-end for native→JS pipeline
+14. ~~**RN state sync**~~ — ✅ PARTIAL: RN hooks tested: `useCachedVideo` (7 tests: loading, resolve, null/undefined URL, error, cancel, URL change), `useBackendEvents` (4 tests: matching event, non-matching, unmount unsub, latest ref), `usePlayerAdapter` (3 tests: null/undefined, unmount cleanup). `createBackendCacheStore` already had 20 tests. **Remaining:** Redux/Zustand adapters for RN, Detox end-to-end for native→JS pipeline.
 15. ~~**SW handler unit tests**~~ — ✅ DONE: 24 tests in `sw-handler.test.ts` covering `parseRangeHeader` (12 cases: both bounds, open-ended, suffix, clamp, malformed, edge), `buildRangeResponse` (status/headers/body), `keyToUrl`/`urlToKey` roundtrip (unicode, special chars), `keyToFilename`/`filenameToKey` roundtrip (OPFS-safe, slashes, unicode, empty).
 16. ~~**JS ETag strategy tests**~~ — ✅ DONE: 19 tests in `etag-revalidation.test.ts` mirroring C++ `test_etag_revalidation.cpp`. Covers ETag/LM storage, conditional headers (INM, IMS, both, none), 304 handling (revalidated status, TTL refresh, stale clear), ETag mismatch re-download, network-only skip, SWR background revalidation, LM-only path, persist/load roundtrip.
 17. ~~**Implement SW video streaming (no-MSE path)**~~ — ✅ DONE: Core stream-while-cache implemented in SW handler. SW intercepts video range requests → checks OPFS cache → serves cached ranges as 206 Partial Content → fetches uncached ranges from network → writes to OPFS with sparse offset support → updates `.meta` sidecar with merged ranges. Test SW (`test-sw-video-stream.ts`), range-aware server route (`/cdn/video/*`), 11 Playwright tests. **Remaining:** partial-cache stitching (Case B), main-thread prefetchVideo API, progress/offline coordination.
