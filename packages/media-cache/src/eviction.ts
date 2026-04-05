@@ -127,13 +127,18 @@ export class EvictionManager {
   }
 
   /**
-   * Remove all entries past their TTL.
+   * Remove entries past their TTL — but preserve stale entries that carry
+   * revalidation tokens (ETag / Last-Modified).  Those stay in the index so
+   * the strategy engine can send If-None-Match / If-Modified-Since and get a
+   * cheap 304 instead of re-downloading.  They still count toward the size
+   * budget, so enforceSizeLimit() can reclaim them under pressure.
    */
   async removeExpired(): Promise<void> {
     const now = Date.now();
     const expired = this.metadata.getExpired(now);
 
     for (const entry of expired) {
+      if (entry.etag || entry.lastModified) continue;
       await this.evict(entry.key, "ttl");
     }
   }
@@ -354,14 +359,18 @@ export class EvictionManager {
   }
 
   /**
-   * Check a single entry on access — evict if expired.
-   * Returns true if the entry is still valid.
+   * Check a single entry on access — evict if expired AND has no revalidation
+   * tokens.  Entries with ETag / Last-Modified are kept so the strategy engine
+   * can 304-revalidate cheaply on the next get().
+   * Returns true if the entry is still valid (or revalidatable).
    */
   isValid(key: string): boolean {
     const entry = this.metadata.get(key);
     if (!entry) return false;
     if (entry.expiresAt !== null && Date.now() >= entry.expiresAt) {
-      // Lazy eviction on access
+      if (entry.etag || entry.lastModified) {
+        return false; // stale but revalidatable — don't evict
+      }
       void this.evict(key, "ttl");
       return false;
     }

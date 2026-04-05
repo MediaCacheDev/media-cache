@@ -30,12 +30,16 @@ typedef struct {
 #define MC_EVICTION_LFU    1
 #define MC_EVICTION_DECAY  2
 
-/* Cache config — zero-initialize for defaults (500MB, CacheFirst, no TTL). */
+/* TTL sentinel: -1 = not specified (use server headers / no expiry).
+   0 = expire immediately, >0 = TTL in seconds. */
+#define MC_TTL_UNSET (-1)
+
+/* Cache config — set default_ttl to MC_TTL_UNSET (-1) for server-driven caching. */
 typedef struct {
     const char* base_path;
     int64_t max_size_bytes;       /* 0 = use default (500MB) */
     int default_strategy;         /* CacheStrategy int (0=CacheFirst) */
-    int64_t default_ttl;          /* seconds, 0 = no TTL */
+    int64_t default_ttl;          /* seconds; MC_TTL_UNSET (-1) = use server headers, 0 = expire immediately */
     int max_concurrent_downloads; /* 0 = use default (6) */
     int64_t cleanup_interval_ms;  /* 0 = use default (3600000) */
     int debug;                    /* boolean */
@@ -83,10 +87,10 @@ typedef struct {
     const char* error;  /* NULL when no error; set on CacheOnly miss etc. */
 } mc_get_result_t;
 
-/* Get options — zero-initialize for defaults (CacheFirst, no TTL, no extras). */
+/* Get options — set ttl to MC_TTL_UNSET (-1) for server-driven TTL. */
 typedef struct {
     int strategy;                 /* CacheStrategy int (0=CacheFirst) */
-    int64_t ttl;                  /* seconds, 0 = no TTL */
+    int64_t ttl;                  /* seconds; MC_TTL_UNSET (-1) = use server headers, 0 = expire immediately */
     const char* cache_key;        /* NULL = use url as key */
     int ignore_server_headers;    /* boolean */
     const char* integrity;        /* expected hash, NULL = skip */

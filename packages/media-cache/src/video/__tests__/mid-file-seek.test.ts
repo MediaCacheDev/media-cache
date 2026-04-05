@@ -6,6 +6,7 @@ import { createStreamingSession } from "../streaming-cache.js";
 import type { StreamingSession } from "../streaming-cache.js";
 import { createVideoSession } from "../mse-session.js";
 import type { SeekStartEvent, SeekCompleteEvent } from "../mse-session.js";
+import type { MediaCache } from "../../types.js";
 
 const FILE_SIZE = 1024 * 1024;
 const TEST_URL = "https://cdn.example.com/seek-test.mp4";
@@ -189,6 +190,10 @@ describe("Mid-file seek — StreamingSession", () => {
   });
 });
 
+function mockCache(storage: MemoryStorageAdapter, fetcher?: Function): MediaCache {
+  return { _storage: storage, _fetcher: fetcher ?? null, defaultStrategy: "cache-first" } as any;
+}
+
 describe("Mid-file seek — VideoSession onSeek()", () => {
   let storage: MemoryStorageAdapter;
   let data: ArrayBuffer;
@@ -205,8 +210,9 @@ describe("Mid-file seek — VideoSession onSeek()", () => {
 
   it("emits seekStart and seekComplete events on seek", async () => {
     const { fn: fetcher } = createRangeFetcher(data);
+    const cache = mockCache(storage, fetcher);
     const vs = createVideoSession(TEST_URL, {
-      storage,
+      cache,
       fetcher,
       mimeType: 'video/webm; codecs="vp9"',
       chunkSize: 8192,
@@ -239,8 +245,9 @@ describe("Mid-file seek — VideoSession onSeek()", () => {
 
   it("onSeek shifts cache position to the seek offset", async () => {
     const { fn: fetcher, calls } = createRangeFetcher(data);
+    const cache = mockCache(storage, fetcher);
     const vs = createVideoSession(TEST_URL, {
-      storage,
+      cache,
       fetcher,
       mimeType: 'video/webm; codecs="vp9"',
       chunkSize: 8192,
@@ -264,8 +271,9 @@ describe("Mid-file seek — VideoSession onSeek()", () => {
 
   it("onSeek to already-cached region reports fromCache=true", async () => {
     const { fn: fetcher } = createRangeFetcher(data);
+    const cache = mockCache(storage, fetcher);
     const vs = createVideoSession(TEST_URL, {
-      storage,
+      cache,
       fetcher,
       mimeType: 'video/webm; codecs="vp9"',
       chunkSize: 16384,

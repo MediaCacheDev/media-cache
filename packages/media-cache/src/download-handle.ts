@@ -89,6 +89,11 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
     },
   );
 
+  // Prevent unhandled-rejection warnings when no consumer awaits or
+  // .catch()-es the handle (e.g. React hooks that only use onChange).
+  // Errors are already surfaced through the onChange listeners above.
+  settled.catch(() => {});
+
   const handle: DownloadHandle = {
     // Promise protocol — makes the handle thenable and awaitable
     then: settled.then.bind(settled),

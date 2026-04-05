@@ -620,8 +620,7 @@ Java_com_mediacache_NativeBridge_get(
     auto* cache = toCache(ptr);
     mediacache::GetOptions opts;
     opts.strategy = static_cast<mediacache::CacheStrategy>(strategy);
-    // JNI: 0 = not specified (default), map to kTtlUnset (-1)
-    opts.ttl = (ttl == 0) ? mediacache::kTtlUnset : ttl;
+    opts.ttl = ttl;
     if (cacheKey) opts.cacheKey = jstringToString(env, cacheKey);
     opts.ignoreServerHeaders = ignoreServerHeaders != 0;
     if (integrity) opts.integrity = jstringToString(env, integrity);

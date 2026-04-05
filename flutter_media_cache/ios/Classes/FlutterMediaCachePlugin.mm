@@ -290,7 +290,10 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     if (maxSize > 0) cfg.maxCacheSize = maxSize;
 
     cfg.defaultStrategy = static_cast<mediacache::CacheStrategy>(intArg(args, @"defaultStrategy", 0));
-    cfg.defaultTTL = llArg(args, @"defaultTTL");
+    {
+        id ttlVal = args[@"defaultTTL"];
+        cfg.defaultTTL = (ttlVal && ttlVal != [NSNull null]) ? [ttlVal longLongValue] : -1;
+    }
 
     int mcd = intArg(args, @"maxConcurrentDownloads", 6);
     if (mcd > 0) cfg.maxConcurrentDownloads = mcd;
@@ -434,7 +437,10 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
 
     mediacache::GetOptions opts;
     opts.strategy = static_cast<mediacache::CacheStrategy>(intArg(args, @"strategy", 0));
-    opts.ttl = llArg(args, @"ttl");
+    {
+        id ttlVal = args[@"ttl"];
+        opts.ttl = (ttlVal && ttlVal != [NSNull null]) ? [ttlVal longLongValue] : -1;
+    }
     opts.ignoreServerHeaders = intArg(args, @"ignoreServerHeaders", 0) != 0;
 
     id ckVal = args[@"cacheKey"];

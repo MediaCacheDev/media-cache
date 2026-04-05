@@ -90,6 +90,7 @@ public struct CacheConfig: @unchecked Sendable {
     public let basePath: String
     public let maxSizeBytes: Int64
     public let defaultStrategy: CacheStrategy
+    /// Seconds; -1 = use server headers (default), 0 = expire immediately, >0 = explicit TTL.
     public let defaultTTL: Int64
     public let maxConcurrentDownloads: Int
     public let cleanupIntervalMs: Int64
@@ -108,7 +109,7 @@ public struct CacheConfig: @unchecked Sendable {
         basePath: String? = nil,
         maxSizeBytes: Int64 = 500_000_000,
         defaultStrategy: CacheStrategy = .cacheFirst,
-        defaultTTL: Int64 = 0,
+        defaultTTL: Int64 = -1,
         maxConcurrentDownloads: Int = 6,
         cleanupIntervalMs: Int64 = 3_600_000,
         debug: Bool = false,
@@ -177,6 +178,7 @@ public typealias SignedUrlResolver = @Sendable (String) -> SignedUrlResult
 
 public struct GetOptions: Sendable {
     public let strategy: CacheStrategy
+    /// Seconds; -1 = use server headers (default), 0 = expire immediately, >0 = explicit TTL.
     public let ttl: Int64
     public let cacheKey: String?
     public let ignoreServerHeaders: Bool
@@ -188,7 +190,7 @@ public struct GetOptions: Sendable {
 
     public init(
         strategy: CacheStrategy = .cacheFirst,
-        ttl: Int64 = 0,
+        ttl: Int64 = -1,
         cacheKey: String? = nil,
         ignoreServerHeaders: Bool = false,
         integrity: String? = nil,
@@ -342,11 +344,11 @@ public final class MediaCache: @unchecked Sendable {
     /// Retrieve media through the cache using the given strategy.
     /// Returns immediately with a local URI when cached, otherwise downloads first.
     /// Throws `CacheOnlyMissError` if strategy is `.cacheOnly` and the item is not cached.
-    public func get(_ url: String, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = 0) throws -> CacheResult {
+    public func get(_ url: String, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = -1) throws -> CacheResult {
         try get(url, options: GetOptions(strategy: strategy, ttl: ttl))
     }
 
-    public func get(_ url: URL, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = 0) throws -> CacheResult {
+    public func get(_ url: URL, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = -1) throws -> CacheResult {
         try get(url.absoluteString, strategy: strategy, ttl: ttl)
     }
 

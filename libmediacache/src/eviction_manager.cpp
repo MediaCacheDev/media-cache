@@ -40,11 +40,20 @@ int EvictionManager::evictExpired() {
         std::chrono::system_clock::now().time_since_epoch()).count();
 
     auto expired = index_.getExpired(now);
+    int count = 0;
     for (const auto& key : expired) {
+        auto entry = index_.get(key);
+        if (entry.has_value() && (!entry->etag.empty() || !entry->lastModified.empty())) {
+            // Keep stale entries with revalidation tokens — the next
+            // access will 304-revalidate cheaply.  They still count
+            // toward the size budget, so evictByPolicy can reclaim them.
+            continue;
+        }
         store_.deleteAll(key);
         index_.remove(key);
+        count++;
     }
-    return static_cast<int>(expired.size());
+    return count;
 }
 
 int EvictionManager::evictByPolicy(int64_t targetSize) {
@@ -241,6 +250,12 @@ bool EvictionManager::checkAndEvict(const std::string& key) {
             std::chrono::system_clock::now().time_since_epoch()).count();
 
         if (entry->expiresAt < now) {
+            // Don't evict entries with revalidation tokens — strategy
+            // engine will use If-None-Match / If-Modified-Since to
+            // revalidate cheaply instead of re-downloading.
+            if (!entry->etag.empty() || !entry->lastModified.empty()) {
+                return false;
+            }
             store_.deleteAll(key);
             index_.remove(key);
             return true;

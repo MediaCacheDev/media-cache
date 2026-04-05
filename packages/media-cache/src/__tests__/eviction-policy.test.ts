@@ -705,6 +705,172 @@ describe("Pinned entries", () => {
   });
 });
 
+// ─── ETag Revalidation + Eviction ───────────────────────────
+
+describe("ETag-aware eviction", () => {
+  it("removeExpired preserves expired entries with ETag", async () => {
+    const now = Date.now();
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv(
+      [{ key: "etag_item", size: 1000, lastAccessedAt: 100 }],
+      100000,
+    );
+
+    const entry = metadata.get("etag_item");
+    if (entry) {
+      entry.expiresAt = now - 5000;
+      entry.etag = '"abc123"';
+      metadata.set("etag_item", entry);
+    }
+
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 100000, null, "lru",
+    );
+
+    await mgr.removeExpired();
+    expect(metadata.has("etag_item")).toBe(true);
+  });
+
+  it("removeExpired preserves expired entries with lastModified", async () => {
+    const now = Date.now();
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv(
+      [{ key: "lm_item", size: 1000, lastAccessedAt: 100 }],
+      100000,
+    );
+
+    const entry = metadata.get("lm_item");
+    if (entry) {
+      entry.expiresAt = now - 5000;
+      entry.lastModified = "Thu, 01 Jan 2026 00:00:00 GMT";
+      metadata.set("lm_item", entry);
+    }
+
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 100000, null, "lru",
+    );
+
+    await mgr.removeExpired();
+    expect(metadata.has("lm_item")).toBe(true);
+  });
+
+  it("removeExpired still deletes expired entries without revalidation tokens", async () => {
+    const now = Date.now();
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv(
+      [{ key: "no_etag", size: 1000, lastAccessedAt: 100 }],
+      100000,
+    );
+
+    const entry = metadata.get("no_etag");
+    if (entry) {
+      entry.expiresAt = now - 5000;
+      metadata.set("no_etag", entry);
+    }
+
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 100000, null, "lru",
+    );
+
+    await mgr.removeExpired();
+    expect(metadata.has("no_etag")).toBe(false);
+  });
+
+  it("enforceSizeLimit evicts entries with ETags when over budget", async () => {
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv(
+      [
+        { key: "etag_big", size: 8000, lastAccessedAt: 100 },
+      ],
+      5000,
+    );
+
+    const entry = metadata.get("etag_big");
+    if (entry) {
+      entry.etag = '"big-etag"';
+      metadata.set("etag_big", entry);
+    }
+
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 5000, null, "lru",
+    );
+
+    await mgr.enforceSizeLimit();
+    expect(metadata.has("etag_big")).toBe(false);
+  });
+
+  it("isValid returns false but does not evict expired entry with ETag", () => {
+    const now = Date.now();
+    const sizes: Record<string, number> = { "revalidatable": 1000 };
+    const storage = createMockStorage(sizes);
+    const metadata = new MetadataStore(storage);
+    metadata.setEvictionPolicy(new LRUEvictionPolicy());
+    const emitter = new CacheEventEmitter();
+    const plugins = new PluginRunner([]);
+
+    metadata.set("revalidatable", createEntry({
+      key: "revalidatable",
+      expiresAt: now - 1000,
+      etag: '"keep-me"',
+    }));
+
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 100000, null, "lru",
+    );
+
+    const valid = mgr.isValid("revalidatable");
+    expect(valid).toBe(false);
+    // Entry should still exist for revalidation
+    expect(metadata.has("revalidatable")).toBe(true);
+  });
+
+  it("isValid evicts expired entry without revalidation tokens", async () => {
+    const now = Date.now();
+    const sizes: Record<string, number> = { "plain_expired": 1000 };
+    const storage = createMockStorage(sizes);
+    const metadata = new MetadataStore(storage);
+    metadata.setEvictionPolicy(new LRUEvictionPolicy());
+    const emitter = new CacheEventEmitter();
+    const plugins = new PluginRunner([]);
+
+    metadata.set("plain_expired", createEntry({
+      key: "plain_expired",
+      expiresAt: now - 1000,
+    }));
+
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 100000, null, "lru",
+    );
+
+    const valid = mgr.isValid("plain_expired");
+    expect(valid).toBe(false);
+    // evict() is async fire-and-forget; wait for it to flush
+    await new Promise((r) => setTimeout(r, 10));
+    expect(metadata.has("plain_expired")).toBe(false);
+  });
+
+  it("runCleanup: expired+ETag entries survive TTL sweep but fall to size policy", async () => {
+    const now = Date.now();
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv(
+      [
+        { key: "etag_expired", size: 8000, lastAccessedAt: 100 },
+      ],
+      5000,
+    );
+
+    const entry = metadata.get("etag_expired");
+    if (entry) {
+      entry.expiresAt = now - 5000;
+      entry.etag = '"survives-ttl-not-size"';
+      metadata.set("etag_expired", entry);
+    }
+
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 5000, null, "lru",
+    );
+
+    await mgr.runCleanup();
+    // Should be evicted by size policy, not by TTL sweep
+    expect(metadata.has("etag_expired")).toBe(false);
+  });
+});
+
 // ─── Chunk-Level Video Eviction ─────────────────────────────
 
 describe("Chunk-level eviction", () => {

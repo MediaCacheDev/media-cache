@@ -125,7 +125,7 @@ export class MediaCache {
   async get(url: string, opts?: GetOptions): Promise<CacheResult> {
     this.ensureAlive();
     const strategy = STRATEGY_MAP[opts?.strategy ?? 'cache-first'];
-    const ttl = opts?.ttl ?? 0;
+    const ttl = opts?.ttl ?? -1;
 
     const nativeOpts: Record<string, unknown> = { strategy, ttl };
     if (opts?.cacheKey) nativeOpts.cacheKey = opts.cacheKey;

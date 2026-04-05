@@ -31,7 +31,9 @@ nlohmann::json entryToJson(const CacheEntry& e) {
         {"chunkEnd",            e.chunkEnd},
         {"evictionGranularity", e.evictionGranularity},
         {"chunkType",           e.chunkType},
-        {"filename",            e.filename}
+        {"filename",            e.filename},
+        {"etag",                e.etag},
+        {"lastModified",        e.lastModified}
     };
 }
 
@@ -58,6 +60,8 @@ CacheEntry jsonToEntry(const nlohmann::json& j) {
     if (j.contains("evictionGranularity")) e.evictionGranularity = j["evictionGranularity"].get<std::string>();
     if (j.contains("chunkType")) e.chunkType = j["chunkType"].get<std::string>();
     if (j.contains("filename")) e.filename = j["filename"].get<std::string>();
+    if (j.contains("etag")) e.etag = j["etag"].get<std::string>();
+    if (j.contains("lastModified")) e.lastModified = j["lastModified"].get<std::string>();
     return e;
 }
 

@@ -127,7 +127,7 @@ export interface MediaCacheConfig {
   maxSizeBytes?: number;
   /** Default cache strategy (default: 'cache-first'). */
   defaultStrategy?: CacheStrategy;
-  /** Default TTL in milliseconds (0 = no expiry). */
+  /** Default TTL in seconds (-1 = use server headers, 0 = expire immediately). */
   defaultTTL?: number;
   /** Maximum concurrent downloads (default: 6). */
   maxConcurrentDownloads?: number;

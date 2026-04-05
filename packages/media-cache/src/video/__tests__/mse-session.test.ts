@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { MemoryStorageAdapter } from "../../storage/memory-storage.js";
 import { createVideoSession } from "../mse-session.js";
 import type { VideoSession, CacheProgressEvent } from "../mse-session.js";
+import type { MediaCache } from "../../types.js";
 
 const TEST_URL = "https://cdn.example.com/video.webm";
 const TEST_MIME = 'video/webm; codecs="vp9"';
@@ -46,21 +47,27 @@ function createRangeFetcher(data: ArrayBuffer) {
   });
 }
 
+function mockCache(storage: MemoryStorageAdapter, fetcher?: ReturnType<typeof createRangeFetcher>): MediaCache {
+  return { _storage: storage, _fetcher: fetcher ?? null, defaultStrategy: "cache-first" } as any;
+}
+
 describe("createVideoSession", () => {
   let storage: MemoryStorageAdapter;
   let data: ArrayBuffer;
   let fetcher: ReturnType<typeof createRangeFetcher>;
+  let cache: MediaCache;
 
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
     data = createTestData(1024 * 64);
     fetcher = createRangeFetcher(data);
+    cache = mockCache(storage, fetcher);
   });
 
   it("throws when MediaSource is not available", () => {
     expect(() =>
       createVideoSession(TEST_URL, {
-        storage,
+        cache,
         fetcher,
         mimeType: TEST_MIME,
       })
@@ -70,7 +77,7 @@ describe("createVideoSession", () => {
   it("exposes initial state before caching", () => {
     stubMediaSource();
     const vs = createVideoSession(TEST_URL, {
-      storage,
+      cache,
       fetcher,
       mimeType: TEST_MIME,
     });
@@ -89,7 +96,7 @@ describe("createVideoSession", () => {
     stubMediaSource();
 
     const vs = createVideoSession(TEST_URL, {
-      storage,
+      cache,
       fetcher,
       mimeType: TEST_MIME,
       chunkSize: 16 * 1024,
@@ -121,7 +128,7 @@ describe("createVideoSession", () => {
     stubMediaSource();
 
     const vs = createVideoSession(TEST_URL, {
-      storage,
+      cache,
       fetcher,
       mimeType: TEST_MIME,
       chunkSize: 16 * 1024,
@@ -146,7 +153,7 @@ describe("createVideoSession", () => {
     stubMediaSource();
 
     const vs = createVideoSession(TEST_URL, {
-      storage,
+      cache,
       fetcher,
       mimeType: TEST_MIME,
       chunkSize: 32 * 1024,
@@ -166,7 +173,7 @@ describe("createVideoSession", () => {
     stubMediaSource();
 
     const vs = createVideoSession(TEST_URL, {
-      storage,
+      cache,
       fetcher,
       mimeType: TEST_MIME,
       cacheKey: "custom-key",

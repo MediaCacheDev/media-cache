@@ -22,7 +22,7 @@ struct MediaCacheConfig {
     std::string basePath;
     int64_t maxCacheSize = 500 * 1024 * 1024;  // 500MB
     CacheStrategy defaultStrategy = CacheStrategy::CacheFirst;
-    int64_t defaultTTL = 0;
+    int64_t defaultTTL = -1;  // kTtlUnset: use server headers by default
     int maxConcurrentDownloads = 6;
     int64_t cleanupIntervalMs = 3600000;
     bool debug = false;

@@ -59,7 +59,7 @@ data class CacheConfig(
     val basePath: String,
     val maxSizeBytes: Long = 500L * 1024 * 1024,
     val defaultStrategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
-    val defaultTTL: Long = 0,
+    val defaultTTL: Long = -1,
     val maxConcurrentDownloads: Int = 6,
     val cleanupIntervalMs: Long = 3_600_000,
     val debug: Boolean = false,
@@ -92,7 +92,7 @@ fun interface SignedUrlResolver {
 
 data class GetOptions(
     val strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
-    val ttl: Long = 0,
+    val ttl: Long = -1,
     val cacheKey: String? = null,
     val ignoreServerHeaders: Boolean = false,
     val integrity: String? = null,
@@ -210,7 +210,7 @@ class MediaCache private constructor(nativePtr: Long) {
     suspend fun get(
         url: String,
         strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
-        ttl: Long = 0
+        ttl: Long = -1
     ): CacheResult = get(url, GetOptions(strategy = strategy, ttl = ttl))
 
     suspend fun get(url: String, options: GetOptions): CacheResult = withContext(Dispatchers.IO) {
@@ -231,7 +231,7 @@ class MediaCache private constructor(nativePtr: Long) {
     fun getBlocking(
         url: String,
         strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
-        ttl: Long = 0
+        ttl: Long = -1
     ): CacheResult = getBlocking(url, GetOptions(strategy = strategy, ttl = ttl))
 
     fun getBlocking(url: String, options: GetOptions): CacheResult {

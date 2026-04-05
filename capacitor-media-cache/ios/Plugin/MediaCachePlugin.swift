@@ -218,7 +218,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             basePath: basePath,
             maxSizeBytes: config["maxSizeBytes"] as? Int64 ?? 500_000_000,
             defaultStrategy: mapStrategy(config["defaultStrategy"] as? String),
-            defaultTTL: config["defaultTTL"] as? Int64 ?? 0,
+            defaultTTL: config["defaultTTL"] as? Int64 ?? -1,
             maxConcurrentDownloads: config["maxConcurrentDownloads"] as? Int ?? 6,
             cleanupIntervalMs: config["cleanupIntervalMs"] as? Int64 ?? 3_600_000,
             debug: config["debug"] as? Bool ?? false,
@@ -261,7 +261,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
         let opts = call.getObject("options") ?? [:]
         let strategy = mapStrategy(opts["strategy"] as? String)
-        let ttl = opts["ttl"] as? Int64 ?? 0
+        let ttl = opts["ttl"] as? Int64 ?? -1
         let pinned = opts["pinned"] as? Bool ?? false
 
         DispatchQueue.global(qos: .userInitiated).async {

@@ -47,10 +47,22 @@ HttpResponse MockPlatformHttp::execute(const HttpRequest& request) {
     {
         std::lock_guard<std::mutex> lock(mockMutex_);
         requestCounts_[request.url]++;
+        requestHeaders_[request.url].push_back(request.headers);
     }
 
     auto cannedIt = responses_.find(request.url);
     if (cannedIt != responses_.end()) {
+        // ETag conditional: If-None-Match matches stored ETag → 304
+        auto etagIt = cannedIt->second.headers.find("etag");
+        if (etagIt != cannedIt->second.headers.end()) {
+            auto inmIt = request.headers.find("If-None-Match");
+            if (inmIt != request.headers.end() && inmIt->second == etagIt->second) {
+                HttpResponse notModified;
+                notModified.statusCode = 304;
+                notModified.headers = cannedIt->second.headers;
+                return notModified;
+            }
+        }
         return cannedIt->second;
     }
 
@@ -93,6 +105,15 @@ void MockPlatformHttp::executeStreaming(
     HeadersCallback onHeaders
 ) {
     HttpResponse full = execute(request);
+
+    if (full.statusCode == 304) {
+        HttpResponse finalResp;
+        finalResp.statusCode = 304;
+        finalResp.headers = full.headers;
+        onComplete(finalResp);
+        return;
+    }
+
     const auto& body = full.body;
 
     if (onHeaders && (full.statusCode == 200 || full.statusCode == 206)) {
@@ -122,6 +143,12 @@ int MockPlatformHttp::getRequestCount(const std::string& url) const {
     std::lock_guard<std::mutex> lock(mockMutex_);
     auto it = requestCounts_.find(url);
     return (it != requestCounts_.end()) ? it->second : 0;
+}
+
+std::vector<std::unordered_map<std::string, std::string>> MockPlatformHttp::getRequestHeaders(const std::string& url) const {
+    std::lock_guard<std::mutex> lock(mockMutex_);
+    auto it = requestHeaders_.find(url);
+    return (it != requestHeaders_.end()) ? it->second : std::vector<std::unordered_map<std::string, std::string>>{};
 }
 
 }  // namespace mediacache

@@ -223,6 +223,15 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
         req.url = url;
         req.priority = DownloadPriority::Low;
         req.headers = opts.headers;
+        // Add conditional request headers for ETag revalidation
+        if (entry.has_value()) {
+            if (!entry->etag.empty()) {
+                req.headers["If-None-Match"] = entry->etag;
+            }
+            if (!entry->lastModified.empty()) {
+                req.headers["If-Modified-Since"] = entry->lastModified;
+            }
+        }
         auto tags = opts.tags;
         int64_t optsTtl = opts.ttl;
         int64_t defTtl = defaultTTL_;
@@ -232,6 +241,21 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
                 auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
                     std::chrono::system_clock::now().time_since_epoch()).count();
                 int64_t ttl = resolveTtl(dr.responseHeaders, optsTtl, defTtl, ignoreHdrs);
+
+                // 304 Not Modified — just refresh TTL on the existing entry
+                if (dr.httpStatus == 304) {
+                    auto existing = index_.get(key);
+                    if (existing.has_value()) {
+                        CacheEntry refreshed = *existing;
+                        refreshed.lastAccessedAt = now;
+                        if (ttl >= 0) {
+                            refreshed.expiresAt = now + ttl * 1000;
+                        }
+                        index_.put(refreshed);
+                    }
+                    return;
+                }
+
                 CacheEntry updated;
                 updated.key = key;
                 updated.url = url;
@@ -243,6 +267,10 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
                     updated.expiresAt = now + ttl * 1000;
                 }
                 updated.complete = (dr.totalSize > 0 && dr.bytesDownloaded >= dr.totalSize);
+                auto etagIt = dr.responseHeaders.find("etag");
+                if (etagIt != dr.responseHeaders.end()) updated.etag = etagIt->second;
+                auto lmIt = dr.responseHeaders.find("last-modified");
+                if (lmIt != dr.responseHeaders.end()) updated.lastModified = lmIt->second;
                 index_.put(updated);
             }
         });
@@ -334,6 +362,18 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
     req.priority = opts.priority;
     req.headers = opts.headers;
 
+    // Conditional request: send If-None-Match / If-Modified-Since for revalidation.
+    // Skip for network-only — always wants a full fresh response.
+    auto existingEntry = index_.get(key);
+    if (opts.strategy != CacheStrategy::NetworkOnly && existingEntry.has_value()) {
+        if (!existingEntry->etag.empty()) {
+            req.headers["If-None-Match"] = existingEntry->etag;
+        }
+        if (!existingEntry->lastModified.empty()) {
+            req.headers["If-Modified-Since"] = existingEntry->lastModified;
+        }
+    }
+
     downloads_.enqueue(req, nullptr,
         [&promise](const DownloadResult& result) {
             promise.set_value(result);
@@ -370,6 +410,34 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
         return GetResult{};
     }
 
+    // 304 Not Modified — revalidation successful, refresh TTL and return cached data
+    if (dr.httpStatus == 304 && existingEntry.has_value()) {
+        auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+
+        int64_t ttl = resolveTtl(dr.responseHeaders, opts.ttl, defaultTTL_,
+                                  opts.ignoreServerHeaders || ignoreServerHeaders_);
+        CacheEntry updated = *existingEntry;
+        updated.lastAccessedAt = now;
+        if (ttl >= 0) {
+            updated.expiresAt = now + ttl * 1000;
+        }
+        index_.put(updated);
+
+        eviction_.touch(key);
+        GetResult result;
+        result.key = key;
+        result.fromCache = true;
+        result.sizeBytes = updated.cachedBytes;
+        if (updated.totalSize > 0) {
+            auto assembled = store_.assembleFile(key, updated.totalSize);
+            if (assembled.has_value()) {
+                result.uri = assembled->string();
+            }
+        }
+        return result;
+    }
+
     if (events_) {
         CacheEvent ev{};
         ev.type = EventType::DownloadCompleted;
@@ -401,6 +469,12 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
     if (dr.totalSize > 0) {
         entry.cachedPercent = static_cast<double>(dr.bytesDownloaded) / dr.totalSize * 100.0;
     }
+
+    // Store ETag and Last-Modified for conditional revalidation
+    auto etagIt = dr.responseHeaders.find("etag");
+    if (etagIt != dr.responseHeaders.end()) entry.etag = etagIt->second;
+    auto lmIt = dr.responseHeaders.find("last-modified");
+    if (lmIt != dr.responseHeaders.end()) entry.lastModified = lmIt->second;
 
     index_.put(entry);
 

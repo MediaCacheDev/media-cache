@@ -120,7 +120,7 @@
 - (instancetype)init {
     self = [super init];
     if (self) {
-        _strategy = 0; _ttl = 0; _ignoreServerHeaders = NO; _pinned = NO;
+        _strategy = 0; _ttl = -1; _ignoreServerHeaders = NO; _pinned = NO;
         _tags = @[]; _headers = @{};
     }
     return self;

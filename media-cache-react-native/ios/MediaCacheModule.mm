@@ -235,7 +235,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(create:(NSDictionary *)config) {
     int strategyInt = config[@"defaultStrategy"] ? [config[@"defaultStrategy"] intValue] : 0;
     cfg.defaultStrategy = static_cast<mediacache::CacheStrategy>(strategyInt);
 
-    cfg.defaultTTL = config[@"defaultTTL"] ? [config[@"defaultTTL"] longLongValue] : 0;
+    cfg.defaultTTL = config[@"defaultTTL"] ? [config[@"defaultTTL"] longLongValue] : -1;
     if (config[@"maxConcurrentDownloads"]) {
         int v = [config[@"maxConcurrentDownloads"] intValue];
         if (v > 0) cfg.maxConcurrentDownloads = v;
@@ -371,7 +371,7 @@ RCT_EXPORT_METHOD(get:(int)instanceId
             mediacache::GetOptions opts;
             opts.strategy = static_cast<mediacache::CacheStrategy>(
                 options[@"strategy"] ? [options[@"strategy"] intValue] : 0);
-            opts.ttl = options[@"ttl"] ? [options[@"ttl"] longLongValue] : 0;
+            opts.ttl = options[@"ttl"] ? [options[@"ttl"] longLongValue] : -1;
             opts.ignoreServerHeaders = options[@"ignoreServerHeaders"]
                 ? [options[@"ignoreServerHeaders"] boolValue] : false;
 

@@ -150,6 +150,7 @@ class CacheConfig {
   final String basePath;
   final int maxSizeBytes;
   final CacheStrategy defaultStrategy;
+  /// Seconds; -1 = use server headers (default), 0 = expire immediately, >0 = explicit TTL.
   final int defaultTTL;
   final int maxConcurrentDownloads;
   final int cleanupIntervalMs;
@@ -198,7 +199,7 @@ class CacheConfig {
     this.basePath = 'mediacache',
     this.maxSizeBytes = 500 * 1024 * 1024,
     this.defaultStrategy = CacheStrategy.cacheFirst,
-    this.defaultTTL = 0,
+    this.defaultTTL = -1,
     this.maxConcurrentDownloads = 6,
     this.cleanupIntervalMs = 3600000,
     this.debug = false,
@@ -222,6 +223,7 @@ class CacheConfig {
 
 class GetOptions {
   final CacheStrategy strategy;
+  /// Seconds; -1 = use server headers (default), 0 = expire immediately, >0 = explicit TTL.
   final int ttl;
   final String? cacheKey;
   final bool ignoreServerHeaders;
@@ -231,7 +233,7 @@ class GetOptions {
 
   const GetOptions({
     this.strategy = CacheStrategy.cacheFirst,
-    this.ttl = 0,
+    this.ttl = -1,
     this.cacheKey,
     this.ignoreServerHeaders = false,
     this.integrity,

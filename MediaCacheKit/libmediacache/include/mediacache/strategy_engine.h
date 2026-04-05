@@ -26,9 +26,11 @@ struct SignedUrlResult {
 
 using SignedUrlResolver = std::function<SignedUrlResult(const std::string& key)>;
 
+constexpr int64_t kTtlUnset = -1;
+
 struct GetOptions {
     CacheStrategy strategy = CacheStrategy::CacheFirst;
-    int64_t ttl = 0;
+    int64_t ttl = kTtlUnset;
     std::vector<std::string> tags;
     DownloadPriority priority = DownloadPriority::Normal;
     std::string cacheKey;

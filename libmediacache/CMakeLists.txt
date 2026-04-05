@@ -102,6 +102,7 @@ if(MC_BUILD_TESTS)
         tests/test_tee_buffer.cpp
         tests/test_download_dedup.cpp
         tests/test_strategy_events.cpp
+        tests/test_etag_revalidation.cpp
         tests/test_cache_sync_events.cpp
         tests/test_retry.cpp
         tests/test_metrics_collector.cpp

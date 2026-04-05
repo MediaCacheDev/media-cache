@@ -7,6 +7,7 @@ import type {
   CacheProgressEvent,
   VideoSessionPhase,
 } from "../mse-session.js";
+import type { MediaCache } from "../../types.js";
 
 const TEST_URL = "https://cdn.example.com/adaptive.mp4";
 const FILE_SIZE = 512 * 1024;
@@ -58,6 +59,10 @@ function createRangeFetcher(data: ArrayBuffer) {
   return { fn, calls };
 }
 
+function mockCache(storage: MemoryStorageAdapter, fetcher?: Function): MediaCache {
+  return { _storage: storage, _fetcher: fetcher ?? null, defaultStrategy: "cache-first" } as any;
+}
+
 describe("Adaptive prefetch", () => {
   let storage: MemoryStorageAdapter;
   let data: ArrayBuffer;
@@ -74,8 +79,9 @@ describe("Adaptive prefetch", () => {
 
   it("with initialChunkSize, only prefetches that amount before stopping", async () => {
     const { fn: fetcher, calls } = createRangeFetcher(data);
+    const cache = mockCache(storage, fetcher);
     const vs = createVideoSession(TEST_URL, {
-      storage,
+      cache,
       fetcher,
       mimeType: 'video/webm; codecs="vp9"',
       initialChunkSize: INITIAL_CHUNK,
@@ -104,8 +110,9 @@ describe("Adaptive prefetch", () => {
 
   it("emits prefetchReady event with correct data", async () => {
     const { fn: fetcher } = createRangeFetcher(data);
+    const cache = mockCache(storage, fetcher);
     const vs = createVideoSession(TEST_URL, {
-      storage,
+      cache,
       fetcher,
       mimeType: 'video/webm; codecs="vp9"',
       initialChunkSize: INITIAL_CHUNK,
@@ -128,8 +135,9 @@ describe("Adaptive prefetch", () => {
 
   it("onPlay() transitions from prefetching/idle to streaming", async () => {
     const { fn: fetcher } = createRangeFetcher(data);
+    const cache = mockCache(storage, fetcher);
     const vs = createVideoSession(TEST_URL, {
-      storage,
+      cache,
       fetcher,
       mimeType: 'video/webm; codecs="vp9"',
       initialChunkSize: INITIAL_CHUNK,
@@ -159,8 +167,9 @@ describe("Adaptive prefetch", () => {
 
   it("onPause() with pauseOnPause=true stops downloads", async () => {
     const { fn: fetcher, calls } = createRangeFetcher(data);
+    const cache = mockCache(storage, fetcher);
     const vs = createVideoSession(TEST_URL, {
-      storage,
+      cache,
       fetcher,
       mimeType: 'video/webm; codecs="vp9"',
       pauseOnPause: true,
@@ -189,8 +198,9 @@ describe("Adaptive prefetch", () => {
 
   it("onPause() without pauseOnPause continues background downloading", async () => {
     const { fn: fetcher, calls } = createRangeFetcher(data);
+    const cache = mockCache(storage, fetcher);
     const vs = createVideoSession(TEST_URL, {
-      storage,
+      cache,
       fetcher,
       mimeType: 'video/webm; codecs="vp9"',
       pauseOnPause: false,
@@ -216,8 +226,9 @@ describe("Adaptive prefetch", () => {
 
   it("without initialChunkSize, goes straight to streaming phase", async () => {
     const { fn: fetcher } = createRangeFetcher(data);
+    const cache = mockCache(storage, fetcher);
     const vs = createVideoSession(TEST_URL, {
-      storage,
+      cache,
       fetcher,
       mimeType: 'video/webm; codecs="vp9"',
       chunkSize: 16 * 1024,
@@ -237,8 +248,9 @@ describe("Adaptive prefetch", () => {
 
   it("phase transitions are tracked via phaseChange events", async () => {
     const { fn: fetcher } = createRangeFetcher(data);
+    const cache = mockCache(storage, fetcher);
     const vs = createVideoSession(TEST_URL, {
-      storage,
+      cache,
       fetcher,
       mimeType: 'video/webm; codecs="vp9"',
       pauseOnPause: true,

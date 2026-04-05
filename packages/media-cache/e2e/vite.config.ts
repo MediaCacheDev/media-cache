@@ -41,6 +41,17 @@ function requestCounterPlugin(): Plugin {
           const cc = parsed.searchParams.get("cc") ?? "max-age=3600";
           const etag = parsed.searchParams.get("etag");
 
+          // Conditional request: If-None-Match matches the etag → 304
+          if (etag && req.headers["if-none-match"] === `"${etag}"`) {
+            const notModifiedHeaders: Record<string, string> = {
+              "Cache-Control": cc,
+              "ETag": `"${etag}"`,
+            };
+            res.writeHead(304, notModifiedHeaders);
+            res.end();
+            return;
+          }
+
           const responseHeaders: Record<string, string> = {
             "Content-Type": "application/octet-stream",
             "Content-Length": "15",
