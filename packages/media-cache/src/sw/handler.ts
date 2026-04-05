@@ -180,11 +180,16 @@ export function createMediaCacheSWHandler(
     if (event.request.method !== "GET") return;
 
     // Internal MediaCache fetches (strategy revalidation, network-first, etc.)
-    // must reach the origin — strip the marker header and forward a clean request.
+    // must reach the origin — strip the marker header, skip the browser HTTP
+    // cache (cache:'no-store'), and forward a clean request. The response
+    // still carries the original Cache-Control/ETag headers so the library
+    // can compute TTL from them.
     if (event.request.headers.get("X-MediaCache-Bypass")) {
       const headers = new Headers(event.request.headers);
       headers.delete("X-MediaCache-Bypass");
-      event.respondWith(fetch(new Request(event.request, { headers })));
+      event.respondWith(
+        fetch(new Request(event.request, { headers, cache: "no-store" })),
+      );
       return;
     }
 

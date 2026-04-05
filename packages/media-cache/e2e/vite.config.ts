@@ -1,10 +1,74 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import path from "path";
+
+/**
+ * Vite plugin that simulates a CDN origin for e2e tests.
+ *
+ * - Tracks requests to /cdn/* and exposes a JSON log at /__test-request-log
+ *   (GET to read, DELETE to reset).
+ * - Response headers can be controlled per-request via URL search params:
+ *     /cdn/image.bin?cc=max-age%3D3600     → Cache-Control: max-age=3600
+ *     /cdn/image.bin?cc=no-store            → Cache-Control: no-store
+ *     /cdn/image.bin?etag=abc123            → ETag: "abc123"
+ *   Default: Cache-Control: max-age=3600
+ */
+function requestCounterPlugin(): Plugin {
+  const log: { url: string; headers: Record<string, string> }[] = [];
+
+  return {
+    name: "e2e-request-counter",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.url === "/__test-request-log") {
+          if (req.method === "DELETE") {
+            log.length = 0;
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end("[]");
+            return;
+          }
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify(log));
+          return;
+        }
+
+        if (req.url?.startsWith("/cdn/")) {
+          log.push({
+            url: req.url,
+            headers: req.headers as Record<string, string>,
+          });
+
+          const parsed = new URL(req.url, "http://localhost");
+          const cc = parsed.searchParams.get("cc") ?? "max-age=3600";
+          const etag = parsed.searchParams.get("etag");
+
+          const responseHeaders: Record<string, string> = {
+            "Content-Type": "application/octet-stream",
+            "Content-Length": "15",
+            "Cache-Control": cc,
+          };
+          if (etag) responseHeaders["ETag"] = `"${etag}"`;
+
+          res.writeHead(200, responseHeaders);
+          res.end("origin-response");
+          return;
+        }
+
+        next();
+      });
+    },
+  };
+}
 
 export default defineConfig({
   root: path.resolve(__dirname),
+  plugins: [requestCounterPlugin()],
   resolve: {
     alias: {
+      "media-cache/core": path.resolve(__dirname, "../src/media-cache.ts"),
+      "media-cache/memory": path.resolve(
+        __dirname,
+        "../src/storage/memory-storage.ts",
+      ),
       "media-cache/web": path.resolve(__dirname, "../src/web/index.ts"),
       "media-cache/sw": path.resolve(__dirname, "../src/sw/index.ts"),
       "media-cache/sw-register": path.resolve(

@@ -455,10 +455,12 @@ function resolveTtl(
 
   const cacheControl = response.headers.get("Cache-Control");
   if (cacheControl) {
-    if (cacheControl.includes("immutable")) return null; // cache forever
-    if (cacheControl.includes("no-store")) return 0;
+    // RFC 7234: directive names are case-insensitive
+    const cc = cacheControl.toLowerCase();
+    if (cc.includes("immutable")) return null; // cache forever
+    if (cc.includes("no-store")) return 0;
 
-    const maxAgeMatch = cacheControl.match(/max-age=(\d+)/);
+    const maxAgeMatch = cc.match(/max-age=(\d+)/);
     if (maxAgeMatch) return parseInt(maxAgeMatch[1], 10);
   }
 

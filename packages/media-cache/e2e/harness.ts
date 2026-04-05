@@ -4,11 +4,14 @@ import {
   isServiceWorkerControlling,
 } from "media-cache/sw-register";
 import { keyToFilename } from "media-cache/sw";
+import { createMediaCache } from "media-cache/core";
+import { MemoryStorageAdapter } from "media-cache/memory";
 
 declare global {
   interface Window {
     createAdapter: (dirName?: string) => OPFSStorageAdapter;
     createCacheApiAdapter: (cacheName?: string) => CacheApiStorageAdapter;
+    createMediaCache: (config: Record<string, any>) => any;
     registerTestSW: () => Promise<ServiceWorkerRegistration>;
     registerSW: (scriptUrl: string) => Promise<ServiceWorkerRegistration>;
     isServiceWorkerControlling: () => boolean;
@@ -21,6 +24,7 @@ declare global {
     readOPFSFileSize: (key: string, dirName?: string) => Promise<number>;
     OPFSStorageAdapter: typeof OPFSStorageAdapter;
     CacheApiStorageAdapter: typeof CacheApiStorageAdapter;
+    MemoryStorageAdapter: typeof MemoryStorageAdapter;
     HARNESS_READY: boolean;
   }
 }
@@ -88,6 +92,12 @@ window.readOPFSFileSize = async (
   return file.size;
 };
 
+window.createMediaCache = (config) => createMediaCache({
+  storage: new CacheApiStorageAdapter({ cacheName: config.name }),
+  ...config,
+});
+
 window.OPFSStorageAdapter = OPFSStorageAdapter;
 window.CacheApiStorageAdapter = CacheApiStorageAdapter;
+window.MemoryStorageAdapter = MemoryStorageAdapter;
 window.HARNESS_READY = true;
