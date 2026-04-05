@@ -179,6 +179,15 @@ export function createMediaCacheSWHandler(
   return (event: FetchEvent) => {
     if (event.request.method !== "GET") return;
 
+    // Internal MediaCache fetches (strategy revalidation, network-first, etc.)
+    // must reach the origin — strip the marker header and forward a clean request.
+    if (event.request.headers.get("X-MediaCache-Bypass")) {
+      const headers = new Headers(event.request.headers);
+      headers.delete("X-MediaCache-Bypass");
+      event.respondWith(fetch(new Request(event.request, { headers })));
+      return;
+    }
+
     // MSE sessions manage their own caching — let them through to the network
     if (event.request.headers.get("X-MediaCache-MSE")) return;
 

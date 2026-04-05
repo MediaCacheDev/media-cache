@@ -63,12 +63,24 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     cacheName,
   );
 
-  const fetcher = config.request ?? globalFetch();
+  const baseFetcher = config.request ?? globalFetch();
   const logger = createLogger(config.debug ?? false);
 
   const swControlled: boolean =
     config.serviceWorkerControlled ??
     (typeof navigator !== "undefined" && !!navigator.serviceWorker?.controller);
+
+  // When a SW is active, tag internal fetches so the SW lets them through
+  // to the network instead of serving from cache. This ensures strategies
+  // like stale-while-revalidate, network-first, and network-only actually
+  // reach the origin server.
+  const fetcher: typeof baseFetcher = swControlled
+    ? (input, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set("X-MediaCache-Bypass", "1");
+        return baseFetcher(input, { ...init, headers });
+      }
+    : baseFetcher;
 
   const strategyCtx = {
     storage: config.storage,
