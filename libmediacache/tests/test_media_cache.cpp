@@ -41,6 +41,7 @@ protected:
         HttpResponse resp;
         resp.statusCode = 200;
         resp.body = body;
+        resp.headers["content-length"] = std::to_string(body.size());
         mockHttp->setResponse(url, resp);
     }
 };

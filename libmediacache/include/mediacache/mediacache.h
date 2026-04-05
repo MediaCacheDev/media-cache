@@ -76,10 +76,10 @@ typedef struct {
     const char* error;    // NULL when no error; set on CacheOnly miss etc.
 } mc_get_result_t;
 
-// Get options — zero-initialize for defaults (CacheFirst, no TTL, no extras).
+// Get options — zero-initialize for defaults (CacheFirst, server-driven TTL, no extras).
 typedef struct {
     int strategy;                 // CacheStrategy int (0=CacheFirst)
-    int64_t ttl;                  // seconds, 0 = no TTL
+    int64_t ttl;                  // seconds; 0 = use server headers (zero-init default), >0 = explicit TTL
     const char* cache_key;        // NULL = use url as key
     int ignore_server_headers;    // boolean
     const char* integrity;        // expected hash, NULL = skip

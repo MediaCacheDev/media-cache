@@ -106,6 +106,7 @@ if(MC_BUILD_TESTS)
         tests/test_retry.cpp
         tests/test_metrics_collector.cpp
         tests/test_eviction_factory.cpp
+        tests/test_ttl.cpp
     )
 
     add_executable(mediacache_tests ${MC_TEST_SOURCES})

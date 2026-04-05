@@ -179,7 +179,9 @@ static mc_get_result_t getResultFromCpp(const GetResult& r) {
 static GetOptions optsFromC(const mc_get_options_t* c) {
     GetOptions opts;
     opts.strategy = intToStrategy(c->strategy);
-    opts.ttl = c->ttl;
+    // C API: 0 = not specified (zero-init compat), map to kTtlUnset (-1).
+    // Positive = explicit TTL. Negative = passed through directly.
+    opts.ttl = (c->ttl == 0) ? kTtlUnset : c->ttl;
     if (c->cache_key) opts.cacheKey = c->cache_key;
     opts.ignoreServerHeaders = c->ignore_server_headers != 0;
     if (c->integrity) opts.integrity = c->integrity;

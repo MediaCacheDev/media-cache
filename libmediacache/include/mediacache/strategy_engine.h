@@ -26,9 +26,11 @@ struct SignedUrlResult {
 
 using SignedUrlResolver = std::function<SignedUrlResult(const std::string& key)>;
 
+constexpr int64_t kTtlUnset = -1;
+
 struct GetOptions {
     CacheStrategy strategy = CacheStrategy::CacheFirst;
-    int64_t ttl = 0;
+    int64_t ttl = kTtlUnset;  // -1 = use server headers, 0 = expire immediately, >0 = seconds
     std::vector<std::string> tags;
     DownloadPriority priority = DownloadPriority::Normal;
     std::string cacheKey;
@@ -64,6 +66,7 @@ public:
 
     void setDefaultStrategy(CacheStrategy strategy);
     void setDefaultTTL(int64_t seconds);
+    void setIgnoreServerHeaders(bool ignore);
 
 private:
     CacheIndex& index_;
@@ -72,7 +75,8 @@ private:
     EvictionManager& eviction_;
     EventEmitter* events_ = nullptr;
     CacheStrategy defaultStrategy_ = CacheStrategy::CacheFirst;
-    int64_t defaultTTL_ = 0;
+    int64_t defaultTTL_ = kTtlUnset;
+    bool ignoreServerHeaders_ = false;
 
     GetResult executeCacheFirst(const std::string& key, const std::string& url, const GetOptions& opts);
     GetResult executeNetworkFirst(const std::string& key, const std::string& url, const GetOptions& opts);
@@ -84,5 +88,17 @@ private:
     bool isExpired(const CacheEntry& entry) const;
     std::string resolveKey(const std::string& url, const GetOptions& opts) const;
 };
+
+/**
+ * Resolves the TTL (in seconds) for a cached entry from response headers and options.
+ * Priority: opts.ttl → defaultTtl → ignoreServerHeaders → Cache-Control → Expires → kTtlUnset.
+ * Returns kTtlUnset (-1) for "no TTL" (cache forever), 0 for "expire immediately".
+ * Matches the JS resolveTtl in packages/media-cache/src/strategies.ts.
+ */
+int64_t resolveTtl(
+    const std::unordered_map<std::string, std::string>& responseHeaders,
+    int64_t optsTtl,
+    int64_t defaultTtl,
+    bool ignoreServerHeaders);
 
 }  // namespace mediacache

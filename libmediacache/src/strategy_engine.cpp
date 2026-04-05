@@ -4,11 +4,78 @@
 #include <mediacache/integrity.h>
 #include <mediacache/cache_key.h>
 #include <mediacache/signed_url.h>
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <future>
+#include <regex>
 #include <thread>
 
 namespace mediacache {
+
+static std::string toLower(const std::string& s) {
+    std::string out = s;
+    std::transform(out.begin(), out.end(), out.begin(),
+                   [](unsigned char c) { return std::tolower(c); });
+    return out;
+}
+
+// Case-insensitive header lookup (HTTP header names are case-insensitive)
+static std::string getHeader(
+    const std::unordered_map<std::string, std::string>& headers,
+    const std::string& name) {
+    auto it = headers.find(name);
+    if (it != headers.end()) return it->second;
+    // Try lowercase
+    auto lower = toLower(name);
+    it = headers.find(lower);
+    if (it != headers.end()) return it->second;
+    // Brute force search
+    for (const auto& [k, v] : headers) {
+        if (toLower(k) == lower) return v;
+    }
+    return {};
+}
+
+int64_t resolveTtl(
+    const std::unordered_map<std::string, std::string>& responseHeaders,
+    int64_t optsTtl,
+    int64_t defaultTtl,
+    bool ignoreServerHeaders) {
+    // Client TTL takes precedence
+    if (optsTtl != kTtlUnset) return optsTtl;
+    if (defaultTtl != kTtlUnset) return defaultTtl;
+
+    if (ignoreServerHeaders) return kTtlUnset;
+
+    auto cacheControl = getHeader(responseHeaders, "Cache-Control");
+    if (!cacheControl.empty()) {
+        // RFC 7234: directive names are case-insensitive
+        auto cc = toLower(cacheControl);
+        if (cc.find("immutable") != std::string::npos) return kTtlUnset;
+        if (cc.find("no-store") != std::string::npos) return 0;
+
+        std::regex maxAgeRe("max-age=(\\d+)");
+        std::smatch match;
+        if (std::regex_search(cc, match, maxAgeRe)) {
+            return std::stoll(match[1].str());
+        }
+    }
+
+    auto expires = getHeader(responseHeaders, "Expires");
+    if (!expires.empty()) {
+        // Parse HTTP date (simplified — std::get_time or platform-specific)
+        struct tm tm{};
+        if (strptime(expires.c_str(), "%a, %d %b %Y %H:%M:%S", &tm)) {
+            auto expiresTime = std::chrono::system_clock::from_time_t(timegm(&tm));
+            auto now = std::chrono::system_clock::now();
+            auto diffMs = std::chrono::duration_cast<std::chrono::milliseconds>(expiresTime - now).count();
+            return std::max(int64_t{0}, diffMs / 1000);
+        }
+    }
+
+    return kTtlUnset;
+}
 
 StrategyEngine::StrategyEngine(CacheIndex& index, RangeStore& store,
                                DownloadManager& downloads, EvictionManager& eviction,
@@ -25,7 +92,7 @@ bool StrategyEngine::isExpired(const CacheEntry& entry) const {
 
     auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
-    return now > entry.expiresAt;
+    return now >= entry.expiresAt;
 }
 
 GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
@@ -157,11 +224,14 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
         req.priority = DownloadPriority::Low;
         req.headers = opts.headers;
         auto tags = opts.tags;
-        int64_t ttl = defaultTTL_;
-        downloads_.enqueue(req, nullptr, [this, key, url, tags, ttl](const DownloadResult& dr) {
+        int64_t optsTtl = opts.ttl;
+        int64_t defTtl = defaultTTL_;
+        bool ignoreHdrs = opts.ignoreServerHeaders || ignoreServerHeaders_;
+        downloads_.enqueue(req, nullptr, [this, key, url, tags, optsTtl, defTtl, ignoreHdrs](const DownloadResult& dr) {
             if (dr.success) {
                 auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
                     std::chrono::system_clock::now().time_since_epoch()).count();
+                int64_t ttl = resolveTtl(dr.responseHeaders, optsTtl, defTtl, ignoreHdrs);
                 CacheEntry updated;
                 updated.key = key;
                 updated.url = url;
@@ -169,7 +239,7 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
                 updated.cachedBytes = dr.bytesDownloaded;
                 updated.lastAccessedAt = now;
                 updated.tags = tags;
-                if (ttl > 0) {
+                if (ttl >= 0) {
                     updated.expiresAt = now + ttl * 1000;
                 }
                 updated.complete = (dr.totalSize > 0 && dr.bytesDownloaded >= dr.totalSize);
@@ -311,7 +381,8 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
     auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
 
-    int64_t ttl = (opts.ttl > 0) ? opts.ttl : defaultTTL_;
+    int64_t ttl = resolveTtl(dr.responseHeaders, opts.ttl, defaultTTL_,
+                              opts.ignoreServerHeaders || ignoreServerHeaders_);
 
     CacheEntry entry;
     entry.key = key;
@@ -323,7 +394,7 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
     entry.tags = opts.tags;
     if (!opts.integrity.empty()) entry.integrity = opts.integrity;
     if (signedUrlExpiresAt > 0) entry.signedUrlExpiresAt = signedUrlExpiresAt;
-    if (ttl > 0) {
+    if (ttl >= 0) {
         entry.expiresAt = now + ttl * 1000;
     }
     entry.complete = (dr.totalSize > 0 && dr.bytesDownloaded >= dr.totalSize);
@@ -402,6 +473,10 @@ void StrategyEngine::setDefaultStrategy(CacheStrategy strategy) {
 
 void StrategyEngine::setDefaultTTL(int64_t seconds) {
     defaultTTL_ = seconds;
+}
+
+void StrategyEngine::setIgnoreServerHeaders(bool ignore) {
+    ignoreServerHeaders_ = ignore;
 }
 
 }  // namespace mediacache

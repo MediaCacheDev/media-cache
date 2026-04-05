@@ -42,6 +42,7 @@ struct DownloadResult {
     int64_t bytesDownloaded = 0;
     int64_t totalSize = -1;
     std::string errorMessage;
+    std::unordered_map<std::string, std::string> responseHeaders;
 };
 
 using ProgressCallback = std::function<void(const DownloadProgress&)>;

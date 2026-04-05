@@ -279,6 +279,8 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                 return;
             }
 
+            finalResult.responseHeaders = finalResponse.headers;
+
             if (finalResponse.statusCode == 200 || finalResponse.statusCode == 206) {
                 int64_t detectedTotal = parseTotalSizeFromHeaders(
                     finalResponse.headers, finalResponse.statusCode);
