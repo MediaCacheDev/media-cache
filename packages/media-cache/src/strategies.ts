@@ -192,8 +192,8 @@ async function cacheOnly(
 }
 
 /**
- * Network-only: always fetch from network. Never read from cache.
- * Still writes to cache for future use.
+ * Network-only: always fetch from network. Never read or write cache.
+ * Pure passthrough — matches Workbox semantics.
  */
 async function networkOnly(
   url: string,
@@ -201,7 +201,63 @@ async function networkOnly(
   ctx: StrategyContext
 ): Promise<CacheResult> {
   const key = await resolveKey(url, options, ctx);
-  return fetchAndStore(url, key, options, ctx);
+  const headers = mergeHeaders(ctx.config.headers, options.headers);
+  const method = options.method ?? ctx.config.method ?? "GET";
+
+  ctx.emitter.emit({ type: "downloadStarted", timestamp: Date.now(), key, url });
+
+  const retryOptions = resolveRetryOptions(options.retry, ctx.config.retry);
+
+  let response: Response;
+  try {
+    const doFetch = async (): Promise<Response> => {
+      const resp = await ctx.fetcher(url, {
+        method,
+        headers,
+        body: options.body as BodyInit | undefined,
+        signal: options.signal,
+      });
+      if (!resp.ok && isRetryableStatus(resp.status)) {
+        throw new HttpError(resp.status, url);
+      }
+      return resp;
+    };
+
+    if (retryOptions) {
+      response = await withRetry(doFetch, retryOptions, options.signal, (attempt, error, delayMs) => {
+        ctx.emitter.emit({ type: "downloadFailed", timestamp: Date.now(), key, url });
+        log.debug(`RETRY ${url} attempt ${attempt + 1}/${retryOptions.maxRetries} in ${delayMs}ms (${error.message})`);
+      });
+    } else {
+      response = await doFetch();
+    }
+  } catch (error) {
+    const err = error instanceof Error ? error : new Error(String(error));
+    ctx.emitter.emit({ type: "downloadFailed", timestamp: Date.now(), key, url });
+    throw err;
+  }
+
+  if (!response.ok) {
+    ctx.emitter.emit({ type: "downloadFailed", timestamp: Date.now(), key, url });
+    throw new HttpError(response.status, url);
+  }
+
+  ctx.emitter.emit({ type: "downloadCompleted", timestamp: Date.now(), key, url });
+
+  return {
+    uri: url,
+    status: "downloaded",
+    metadata: {
+      key,
+      url,
+      filename: resolveFilename(url, options),
+      contentType: response.headers.get("Content-Type"),
+      size: parseInt(response.headers.get("Content-Length") ?? "0", 10) || null,
+      totalBytes: null,
+      headers: extractCacheHeaders(response),
+    } as CacheEntryMetadata,
+    fromCache: false,
+  };
 }
 
 // ─── Shared Helpers ─────────────────────────────────────────────

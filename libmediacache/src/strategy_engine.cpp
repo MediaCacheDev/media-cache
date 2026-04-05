@@ -320,7 +320,47 @@ GetResult StrategyEngine::executeCacheOnly(const std::string& key, const std::st
 
 GetResult StrategyEngine::executeNetworkOnly(const std::string& key, const std::string& url,
                                              const GetOptions& opts) {
-    return fetchAndStore(key, url, opts);
+    if (events_) {
+        CacheEvent ev{};
+        ev.type = EventType::DownloadStarted;
+        ev.key = key;
+        events_->emit(ev);
+    }
+
+    HttpRequest req;
+    req.url = url;
+    req.method = "GET";
+    req.headers = opts.headers;
+
+    HttpResponse resp = downloads_.http().execute(req);
+
+    if (resp.statusCode == 0 || resp.statusCode >= 500 || !resp.error.empty()) {
+        if (events_) {
+            CacheEvent ev{};
+            ev.type = EventType::DownloadFailed;
+            ev.key = key;
+            ev.reason = resp.error.empty() ? "HTTP " + std::to_string(resp.statusCode) : resp.error;
+            events_->emit(ev);
+        }
+        GetResult result;
+        result.key = key;
+        result.error = resp.error.empty() ? "HTTP " + std::to_string(resp.statusCode) : resp.error;
+        return result;
+    }
+
+    if (events_) {
+        CacheEvent ev{};
+        ev.type = EventType::DownloadCompleted;
+        ev.key = key;
+        ev.sizeBytes = static_cast<int64_t>(resp.body.size());
+        events_->emit(ev);
+    }
+
+    GetResult result;
+    result.key = key;
+    result.fromCache = false;
+    result.sizeBytes = static_cast<int64_t>(resp.body.size());
+    return result;
 }
 
 GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::string& url,

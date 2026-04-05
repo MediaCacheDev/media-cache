@@ -66,6 +66,8 @@ public:
 
     void setPriority(const std::string& key, DownloadPriority priority);
 
+    PlatformHttp& http() { return *http_; }
+
     struct QueueState {
         int active = 0;
         int queued = 0;

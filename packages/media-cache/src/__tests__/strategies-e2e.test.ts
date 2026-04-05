@@ -304,23 +304,23 @@ describe("Strategy E2E — network-only", () => {
     c.destroy();
   });
 
-  it("still writes to cache for future use by other strategies", async () => {
+  it("does NOT write to cache (pure passthrough)", async () => {
     await cache.get(URL_A, { strategy: "network-only" });
 
-    expect(await cache.has(URL_A)).toBe(true);
+    expect(await cache.has(URL_A)).toBe(false);
     const entries = await cache.list();
-    expect(entries.some((e) => e.key === URL_A)).toBe(true);
+    expect(entries.some((e) => e.key === URL_A)).toBe(false);
   });
 
-  it("after network-only, cache-first returns from cache", async () => {
+  it("after network-only, cache-first must fetch from network (nothing cached)", async () => {
     await cache.get(URL_A, { strategy: "network-only" });
     fetcher.mockClear();
 
     const result = await cache.get(URL_A, { strategy: "cache-first" });
 
-    expect(result.status).toBe("cached");
-    expect(result.fromCache).toBe(true);
-    expect(fetcher).not.toHaveBeenCalled();
+    expect(result.status).toBe("downloaded");
+    expect(result.fromCache).toBe(false);
+    expect(fetcher).toHaveBeenCalledOnce();
   });
 
   it("cross-strategy: cache-first stores ETag, network-only ignores it", async () => {
@@ -534,13 +534,13 @@ describe("Strategy E2E — cross-strategy interactions", () => {
 
   afterEach(() => cache.destroy());
 
-  it("network-only populates cache for cache-first", async () => {
+  it("network-only does NOT populate cache — cache-first must re-fetch", async () => {
     await cache.get(URL_A, { strategy: "network-only" });
     fetcher.mockClear();
 
     const result = await cache.get(URL_A, { strategy: "cache-first" });
-    expect(result.fromCache).toBe(true);
-    expect(fetcher).not.toHaveBeenCalled();
+    expect(result.fromCache).toBe(false);
+    expect(fetcher).toHaveBeenCalledOnce();
   });
 
   it("cache-first populates cache for cache-only", async () => {

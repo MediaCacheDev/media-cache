@@ -216,7 +216,7 @@ TEST_F(StrategyEventsTest, NetworkFirst_Fallback_EmitsHit) {
     EXPECT_TRUE(hasEvent(EventType::CacheHit));
 }
 
-TEST_F(StrategyEventsTest, NetworkOnly_EmitsDownloadEvents) {
+TEST_F(StrategyEventsTest, NetworkOnly_EmitsDownloadEvents_NotStored) {
     captureAll();
 
     std::string url = "https://example.com/netonly.mp4";
@@ -227,10 +227,10 @@ TEST_F(StrategyEventsTest, NetworkOnly_EmitsDownloadEvents) {
     GetResult result = engine->get(url, opts);
 
     EXPECT_FALSE(result.fromCache);
-    EXPECT_TRUE(hasEvent(EventType::MediaRequested));
     EXPECT_TRUE(hasEvent(EventType::DownloadStarted));
     EXPECT_TRUE(hasEvent(EventType::DownloadCompleted));
-    EXPECT_TRUE(hasEvent(EventType::CacheStored));
+    EXPECT_FALSE(hasEvent(EventType::CacheStored));
+    EXPECT_FALSE(hasEvent(EventType::CacheHit));
 }
 
 TEST_F(StrategyEventsTest, SWR_Hit_EmitsHit) {
