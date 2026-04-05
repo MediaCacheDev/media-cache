@@ -830,6 +830,64 @@ Additional helpers from `media-cache/sw-register` and `media-cache/web`:
 - `requestPersistentStorage()` — calls `navigator.storage.persist()` to request durable storage
 - `getStorageEstimate()` — wraps `navigator.storage.estimate()` for quota visibility
 
+#### Enriched DownloadHandle (SW-aware)
+
+`cache.get()` returns a `DownloadHandle` — a thenable/awaitable object that also exposes **live synchronous state**. The handle is SW-aware: when a Service Worker is controlling the page, `handle.uri` resolves immediately to the original URL (the SW serves it from cache). Without a SW, `handle.uri` resolves to a blob URL after the cache operation completes.
+
+```typescript
+const handle = cache.get(imageUrl);
+
+// Synchronous — available immediately
+handle.uri;      // string | null  (original URL if SW, null then blob URL otherwise)
+handle.loading;  // boolean
+handle.status;   // "idle" | "downloading" | "cached" | "error"
+
+// Reactive — subscribe to state changes
+const unsub = handle.onChange((state) => {
+  console.log(state.uri, state.loading, state.status);
+});
+
+// Still a full Promise — await or .then() for the CacheResult
+const result = await handle;
+```
+
+Framework hooks (`useCachedMedia`, Vue composables, Svelte stores, etc.) are thin wrappers around this handle — they read `handle.uri` immediately and subscribe via `handle.onChange()`.
+
+#### Lightweight cache population with `ensure()`
+
+`cache.ensure()` triggers a download if the resource isn't cached, but skips the blob read and URL creation. Use it for background prefetching where you don't need the data immediately:
+
+```typescript
+const { status, metadata } = await cache.ensure(imageUrl);
+// status: "cached" | "downloaded" | "revalidated"
+```
+
+#### Generic storage adapter for SW
+
+By default, the SW handler uses the native **Cache API** fast path (`caches.match()`) for zero-copy serving. You can also pass any `SWStorageAdapter` (IndexedDB, OPFS, etc.) to the handler via the `storage` option:
+
+```typescript
+const handler = createMediaCacheSWHandler({
+  cacheName: "media-cache",
+  storage: myIndexedDBAdapter,  // any object with read(key): Promise<ArrayBuffer | null>
+});
+```
+
+When `storage` is provided, the handler reads via `storage.read(key)` and wraps the result in a `Response`. When omitted, the handler uses the native Cache API path for best performance.
+
+#### Write-through caching
+
+Enable `writeThrough` so the SW automatically caches network responses on a cache miss — no need for explicit `cache.get()` calls on the main thread:
+
+```typescript
+const handler = createMediaCacheSWHandler({
+  cacheName: "media-cache",
+  writeThrough: true,  // cache network responses on miss
+});
+```
+
+This is useful for resources that should be transparently cached (e.g. CDN images) without requiring explicit cache population from application code.
+
 #### SW Range Video Serving (OPFS)
 
 For progressive video files (MP4, WebM), the SW can serve Range requests directly from a single OPFS file using zero-copy `File.slice()`. This eliminates the need for MSE boilerplate — just set `<video src={url}>` and the browser handles buffering naturally.

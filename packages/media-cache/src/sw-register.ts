@@ -56,6 +56,11 @@ export function isServiceWorkerControlling(): boolean {
  * Otherwise, reads the data from storage and returns a blob URL.
  *
  * The caller is responsible for revoking the blob URL when done.
+ *
+ * Note: This logic is now built into the `DownloadHandle` returned by
+ * `cache.get()`. In SW mode, `handle.uri` is the original URL; without SW,
+ * `handle.uri` becomes a blob URL after resolution. This function remains
+ * available for cases where you need manual control outside the cache.
  */
 export async function resolveImageSrc(
   url: string,

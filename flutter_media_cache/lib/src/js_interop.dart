@@ -1,4 +1,5 @@
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 
 /// The global `window.MediaCache` namespace exposed by media-cache.global.min.js.
 @JS('MediaCache')

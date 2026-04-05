@@ -24,6 +24,7 @@ import type {
   CacheEvent,
   CacheEventType,
   CacheStats,
+  HandleState,
 } from "../types.js";
 import type { CacheStore, CacheSnapshot, DownloadState } from "../state-store.js";
 import { createCacheStore } from "../state-store.js";
@@ -51,6 +52,31 @@ export class MediaCacheService {
         });
 
       return { unsubscribe: () => handle.cancel() };
+    });
+  }
+
+  /**
+   * Observable that emits live handle state updates (uri, loading, status, error).
+   * With SW active, the first emission has `uri = url` immediately.
+   */
+  getLive(url: string, options?: CacheRequestOptions): CacheObservable<HandleState> {
+    return new CacheObservable((observer) => {
+      const handle = this.cache.get(url, options);
+
+      observer.next?.({
+        uri: handle.uri,
+        status: handle.status,
+        loading: handle.loading,
+        error: handle.error,
+        result: handle.result,
+      });
+
+      const unsub = handle.onChange((state) => {
+        observer.next?.(state);
+        if (!state.loading) observer.complete?.();
+      });
+
+      return { unsubscribe: () => { unsub(); handle.cancel(); } };
     });
   }
 

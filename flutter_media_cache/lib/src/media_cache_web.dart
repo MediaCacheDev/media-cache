@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
@@ -126,6 +127,13 @@ class MediaCache {
     throw StateError('On web, use MediaCache.create() instead');
   }
 
+  bool get isServiceWorkerControlled {
+    _checkDisposed();
+    final v = _cache.getProperty('isServiceWorkerControlled'.toJS);
+    if (v != null && v.isA<JSBoolean>()) return (v as JSBoolean).toDart;
+    return false;
+  }
+
   void _initWeb(CacheConfig config) {
     final name = config.basePath.isNotEmpty ? config.basePath : 'mediacache';
     final storage = _createStorage(name, config.webStorageType, config.webCacheName);
@@ -247,6 +255,63 @@ class MediaCache {
 
   Future<CacheResult> getAsync(String url, {GetOptions? options}) =>
       get(url, options: options);
+
+  // ── Ensure ──────────────────────────────────────────────────────────
+
+  Future<EnsureResult> ensure(String url, {GetOptions? options}) async {
+    final opts = options ?? const GetOptions();
+    final jsOpts = JsGetOptions(
+      strategy: _mapStrategy(opts.strategy),
+      ttl: opts.ttl,
+      cacheKey: opts.cacheKey,
+      ignoreServerHeaders: opts.ignoreServerHeaders,
+      integrity: opts.integrity,
+      tags: opts.tags.isNotEmpty
+          ? opts.tags.map((t) => t.toJS).toList().toJS
+          : null,
+      headers: opts.headers.isNotEmpty ? _mapToJsObject(opts.headers) : null,
+    );
+
+    final ensureFn = _cache.getProperty('ensure'.toJS);
+    if (ensureFn != null && ensureFn.isA<JSFunction>()) {
+      final jsResult = (ensureFn as JSFunction).callAsFunction(_cache, url.toJS, jsOpts);
+      if (jsResult != null && jsResult.isA<JSPromise>()) {
+        final result = (await (jsResult as JSPromise).toDart) as JSObject;
+        final metadata = result.getProperty('metadata'.toJS);
+        final key = metadata != null && metadata.isA<JSObject>()
+            ? (metadata as JSObject).keyStr
+            : '';
+        return EnsureResult(
+          status: result.getString('status'),
+          key: key,
+        );
+      }
+    }
+    // Fallback: call get() and return a simplified result
+    final result = await get(url, options: options);
+    return EnsureResult(status: result.fromCache ? 'cached' : 'downloaded', key: result.key);
+  }
+
+  // ── getLive ─────────────────────────────────────────────────────────
+
+  DownloadHandle getLive(String url, {GetOptions? options}) {
+    final opts = options ?? const GetOptions();
+    final jsOpts = JsGetOptions(
+      strategy: _mapStrategy(opts.strategy),
+      ttl: opts.ttl,
+      cacheKey: opts.cacheKey,
+      ignoreServerHeaders: opts.ignoreServerHeaders,
+      integrity: opts.integrity,
+      tags: opts.tags.isNotEmpty
+          ? opts.tags.map((t) => t.toJS).toList().toJS
+          : null,
+      headers: opts.headers.isNotEmpty ? _mapToJsObject(opts.headers) : null,
+    );
+
+    final getFn = _cache.getProperty('get'.toJS) as JSFunction;
+    final jsHandle = getFn.callAsFunction(_cache, url.toJS, jsOpts) as JSObject;
+    return DownloadHandle._fromJsHandle(jsHandle);
+  }
 
   // ── Has / Invalidate / Clear ─────────────────────────────────────────
 
@@ -578,6 +643,129 @@ class StreamingSession {
         }
       }
     }
+  }
+}
+
+// ── DownloadHandle (web) ─────────────────────────────────────────────────
+
+class DownloadHandle {
+  final JSObject _jsHandle;
+  final StreamController<HandleState> _controller =
+      StreamController<HandleState>.broadcast();
+  late HandleState _state;
+  JSFunction? _unsubscribe;
+
+  DownloadHandle._fromJsHandle(this._jsHandle) {
+    _state = _readCurrentState();
+
+    final onChange = _jsHandle.getProperty('onChange'.toJS);
+    if (onChange != null && onChange.isA<JSFunction>()) {
+      final callback = ((JSObject snapshot) {
+        _state = _snapshotToState(snapshot);
+        _controller.add(_state);
+      }).toJS;
+      final unsub = (onChange as JSFunction).callAsFunction(_jsHandle, callback);
+      if (unsub != null && unsub.isA<JSFunction>()) {
+        _unsubscribe = unsub as JSFunction;
+      }
+    }
+  }
+
+  HandleState _readCurrentState() {
+    return HandleState(
+      uri: _jsHandle.uri,
+      status: parseHandleStatus(_jsHandle.getString('status')),
+      loading: _jsHandle.getBool('loading'),
+      error: _readError(),
+      result: null,
+    );
+  }
+
+  String? _readError() {
+    final e = _jsHandle.getProperty('error'.toJS);
+    if (e == null || !e.isA<JSObject>()) return null;
+    final msg = (e as JSObject).getProperty('message'.toJS);
+    if (msg != null && msg.isA<JSString>()) return (msg as JSString).toDart;
+    return 'Unknown error';
+  }
+
+  HandleState _snapshotToState(JSObject snapshot) {
+    final uriVal = snapshot.uri;
+    final statusStr = snapshot.getString('status');
+    final loading = snapshot.getBool('loading');
+
+    String? error;
+    final errVal = snapshot.getProperty('error'.toJS);
+    if (errVal != null && errVal.isA<JSObject>()) {
+      final msg = (errVal as JSObject).getProperty('message'.toJS);
+      error = msg != null && msg.isA<JSString>() ? (msg as JSString).toDart : 'Unknown error';
+    }
+
+    CacheResult? result;
+    final resVal = snapshot.getProperty('result'.toJS);
+    if (resVal != null && resVal.isA<JSObject>()) {
+      final r = resVal as JSObject;
+      result = CacheResult(
+        uri: r.uri ?? '',
+        fromCache: r.fromCache,
+        sizeBytes: r.sizeBytes,
+        key: r.keyStr,
+      );
+    }
+
+    return HandleState(
+      uri: uriVal,
+      status: parseHandleStatus(statusStr),
+      loading: loading,
+      error: error,
+      result: result,
+    );
+  }
+
+  /// Current state snapshot (synchronous).
+  HandleState get state => _state;
+
+  /// Convenience: immediately-usable URI (null until resolved).
+  String? get uri => _state.uri;
+
+  /// Whether the operation is still in progress.
+  bool get loading => _state.loading;
+
+  /// Current status (idle, downloading, cached, error).
+  HandleStatus get status => _state.status;
+
+  /// Stream of state changes — use with StreamBuilder in Flutter.
+  Stream<HandleState> get changes => _controller.stream;
+
+  /// Await the underlying Promise for the full CacheResult.
+  Future<CacheResult> get asFuture async {
+    final thenFn = _jsHandle.getProperty('then'.toJS);
+    if (thenFn != null && thenFn.isA<JSFunction>()) {
+      final jsResult = await (_jsHandle as JSPromise).toDart;
+      final result = jsResult as JSObject;
+      return CacheResult(
+        uri: result.uri ?? '',
+        fromCache: result.fromCache,
+        sizeBytes: result.sizeBytes,
+        key: result.keyStr,
+      );
+    }
+    throw StateError('JS handle is not thenable');
+  }
+
+  /// Cancel the download.
+  void cancel() {
+    final fn = _jsHandle.getProperty('cancel'.toJS);
+    if (fn != null && fn.isA<JSFunction>()) {
+      (fn as JSFunction).callAsFunction(_jsHandle);
+    }
+  }
+
+  /// Clean up the subscription.
+  void dispose() {
+    _unsubscribe?.callAsFunction(null);
+    _unsubscribe = null;
+    _controller.close();
   }
 }
 

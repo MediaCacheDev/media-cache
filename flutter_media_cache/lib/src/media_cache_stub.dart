@@ -21,11 +21,16 @@ class MediaCache {
   Future<void> dispose() async => throw UnsupportedError('Not supported');
   Future<void> setOnline(bool online) async => throw UnsupportedError('Not supported');
   int get nativePointerAddress => throw UnsupportedError('Not supported');
+  bool get isServiceWorkerControlled => false;
 
   Future<CacheResult> get(String url, {GetOptions? options}) async =>
       throw UnsupportedError('Not supported');
   Future<CacheResult> getAsync(String url, {GetOptions? options}) =>
       get(url, options: options);
+  Future<EnsureResult> ensure(String url, {GetOptions? options}) async =>
+      throw UnsupportedError('Not supported');
+  DownloadHandle getLive(String url, {GetOptions? options}) =>
+      throw UnsupportedError('Not supported');
   Future<bool> has(String key) async => throw UnsupportedError('Not supported');
   Future<void> invalidate(String key) async => throw UnsupportedError('Not supported');
   Future<void> pin(String key) async => throw UnsupportedError('Not supported');
@@ -69,4 +74,15 @@ class StreamingSession {
   Future<List<ByteRange>> bufferedRanges() async =>
       throw UnsupportedError('Not supported');
   Future<void> destroy() async => throw UnsupportedError('Not supported');
+}
+
+class DownloadHandle {
+  HandleState get state => throw UnsupportedError('Not supported');
+  String? get uri => throw UnsupportedError('Not supported');
+  bool get loading => throw UnsupportedError('Not supported');
+  HandleStatus get status => throw UnsupportedError('Not supported');
+  Stream<HandleState> get changes => throw UnsupportedError('Not supported');
+  Future<CacheResult> get asFuture => throw UnsupportedError('Not supported');
+  void cancel() => throw UnsupportedError('Not supported');
+  void dispose() => throw UnsupportedError('Not supported');
 }

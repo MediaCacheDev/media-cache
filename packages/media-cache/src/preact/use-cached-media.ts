@@ -2,15 +2,12 @@ import type {
   MediaCache,
   CacheRequestOptions,
   CacheResult,
+  DownloadHandle,
+  HandleStatus,
 } from "../types.js";
 import type { PreactHooks } from "./types.js";
 
-export type CachedMediaStatus =
-  | "idle"
-  | "downloading"
-  | "cached"
-  | "error"
-  | "passthrough";
+export type CachedMediaStatus = HandleStatus | "passthrough";
 
 export interface UseCachedMediaResult {
   uri: string | null;
@@ -24,15 +21,8 @@ export interface UseCachedMediaResult {
 /**
  * Preact hook that resolves a remote URL through MediaCache.
  *
+ * With SW active, `uri` is set to the original URL immediately.
  * Automatically cancels in-flight downloads on unmount.
- *
- * ```tsx
- * import { useCachedMedia } from "media-cache/preact"
- * function Hero({ cache }) {
- *   const { uri, loading } = useCachedMedia(cache, "https://cdn.example.com/hero.jpg")
- *   return loading ? <div>Loading...</div> : <img src={uri} />
- * }
- * ```
  */
 export function useCachedMedia(
   cache: MediaCache,
@@ -51,7 +41,7 @@ export function useCachedMedia(
     };
   }
 
-  const { useState, useEffect, useRef, useCallback } = hooks;
+  const { useState, useEffect, useCallback } = hooks;
 
   const [state, setState] = useState<{
     uri: string | null;
@@ -67,49 +57,40 @@ export function useCachedMedia(
     result: null,
   });
 
-  const cancelRef = useRef<(() => void) | null>(null);
+  const [handle, setHandle] = useState<DownloadHandle | null>(null);
 
   const cancel = useCallback(() => {
-    cancelRef.current?.();
-    cancelRef.current = null;
-  }, []);
+    handle?.cancel();
+  }, [handle]);
 
   useEffect(() => {
     if (!url) return;
 
-    setState((prev: typeof state) => ({
-      ...prev,
-      loading: true,
-      status: "downloading" as CachedMediaStatus,
-      error: null,
-    }));
+    const h = cache.get(url, options);
+    setHandle(h);
 
-    const handle = cache.get(url, options);
-    cancelRef.current = handle.cancel;
+    setState({
+      uri: h.uri,
+      status: h.status,
+      loading: h.loading,
+      error: h.error,
+      result: h.result,
+    });
 
-    handle
-      .then((result: CacheResult) => {
-        setState({
-          uri: result.uri,
-          status: "cached" as CachedMediaStatus,
-          loading: false,
-          error: null,
-          result,
-        });
-      })
-      .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === "AbortError") return;
-        setState((prev: typeof state) => ({
-          ...prev,
-          status: "error" as CachedMediaStatus,
-          loading: false,
-          error: err instanceof Error ? err : new Error(String(err)),
-        }));
+    const unsub = h.onChange((s) => {
+      setState({
+        uri: s.uri,
+        status: s.status,
+        loading: s.loading,
+        error: s.error,
+        result: s.result,
       });
+    });
 
     return () => {
-      handle.cancel();
-      cancelRef.current = null;
+      unsub();
+      h.cancel();
+      setHandle(null);
     };
   }, [url, cache]);
 

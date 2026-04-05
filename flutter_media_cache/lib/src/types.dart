@@ -388,3 +388,64 @@ class CacheOnlyMissException implements Exception {
   @override
   String toString() => 'CacheOnlyMissException($key): $message';
 }
+
+// ── DownloadHandle & live state ─────────────────────────────────────────
+
+enum HandleStatus {
+  idle,
+  downloading,
+  cached,
+  error,
+}
+
+HandleStatus parseHandleStatus(String s) {
+  switch (s) {
+    case 'cached':
+      return HandleStatus.cached;
+    case 'downloading':
+      return HandleStatus.downloading;
+    case 'error':
+      return HandleStatus.error;
+    default:
+      return HandleStatus.idle;
+  }
+}
+
+class HandleState {
+  final String? uri;
+  final HandleStatus status;
+  final bool loading;
+  final String? error;
+  final CacheResult? result;
+
+  const HandleState({
+    this.uri,
+    this.status = HandleStatus.idle,
+    this.loading = false,
+    this.error,
+    this.result,
+  });
+
+  HandleState copyWith({
+    String? uri,
+    HandleStatus? status,
+    bool? loading,
+    String? error,
+    CacheResult? result,
+  }) {
+    return HandleState(
+      uri: uri ?? this.uri,
+      status: status ?? this.status,
+      loading: loading ?? this.loading,
+      error: error ?? this.error,
+      result: result ?? this.result,
+    );
+  }
+}
+
+class EnsureResult {
+  final String status;
+  final String key;
+
+  const EnsureResult({required this.status, required this.key});
+}

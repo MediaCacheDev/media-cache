@@ -1,14 +1,9 @@
 import { createSignal, createEffect, onCleanup } from "solid-js";
 import { isServer } from "solid-js/web";
-import type { CacheRequestOptions, CacheResult } from "../types.js";
+import type { CacheRequestOptions, CacheResult, HandleStatus } from "../types.js";
 import { useMediaCacheContext } from "./context.js";
 
-export type CachedMediaStatus =
-  | "idle"
-  | "downloading"
-  | "cached"
-  | "error"
-  | "passthrough";
+export type CachedMediaStatus = HandleStatus | "passthrough";
 
 export interface CachedMediaState {
   uri: string | null;
@@ -21,15 +16,9 @@ export interface CachedMediaState {
 /**
  * Solid reactive primitive that resolves a remote URL through MediaCache.
  *
- * During SSR, returns the original URL immediately with status "passthrough".
+ * With SW active, `uri` is set to the original URL immediately.
+ * During SSR, returns the original URL with status "passthrough".
  * Automatically cancels in-flight downloads on cleanup.
- *
- * ```tsx
- * const media = createCachedMedia(() => url());
- * <Show when={!media().loading}>
- *   <img src={media().uri!} />
- * </Show>
- * ```
  */
 export function createCachedMedia(
   url: () => string | null | undefined,
@@ -43,12 +32,15 @@ export function createCachedMedia(
 
   const [state, setState] = createSignal<CachedMediaState>(initial);
 
+  let unsubFn: (() => void) | null = null;
   let cancelFn: (() => void) | null = null;
 
   createEffect(() => {
     const currentUrl = url();
 
+    unsubFn?.();
     cancelFn?.();
+    unsubFn = null;
     cancelFn = null;
 
     if (!currentUrl || isServer) {
@@ -56,30 +48,31 @@ export function createCachedMedia(
       return;
     }
 
-    setState((prev) => ({ ...prev, loading: true, status: "downloading", error: null }));
-
     const handle = cache.get(currentUrl, options);
-    cancelFn = handle.cancel;
+    cancelFn = () => handle.cancel();
 
-    handle
-      .then((result) => {
-        setState({ uri: result.uri, status: "cached", loading: false, error: null, result });
-      })
-      .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === "AbortError") return;
-        setState((prev) => ({
-          ...prev,
-          status: "error",
-          loading: false,
-          error: err instanceof Error ? err : new Error(String(err)),
-          result: null,
-        }));
+    setState({
+      uri: handle.uri,
+      status: handle.status,
+      loading: handle.loading,
+      error: handle.error,
+      result: handle.result,
+    });
+
+    unsubFn = handle.onChange((s) => {
+      setState({
+        uri: s.uri,
+        status: s.status,
+        loading: s.loading,
+        error: s.error,
+        result: s.result,
       });
+    });
   });
 
   onCleanup(() => {
+    unsubFn?.();
     cancelFn?.();
-    cancelFn = null;
   });
 
   return state;

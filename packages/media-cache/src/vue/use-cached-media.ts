@@ -1,4 +1,4 @@
-import type { MediaCache, CacheRequestOptions, CacheResult } from "../types.js";
+import type { MediaCache, CacheRequestOptions, CacheResult, HandleStatus } from "../types.js";
 import type { Ref, VueApi } from "./types.js";
 
 export interface UseCachedMediaResult {
@@ -6,19 +6,15 @@ export interface UseCachedMediaResult {
   loading: Ref<boolean>;
   error: Ref<Error | null>;
   progress: Ref<number>;
-  status: Ref<"idle" | "downloading" | "cached" | "error">;
+  status: Ref<HandleStatus | "idle">;
   cancel: () => void;
 }
 
 /**
  * Vue 3 composable that resolves a URL through MediaCache.
  *
- * ```vue
- * <script setup>
- * import { useCachedMedia } from "media-cache/vue"
- * const { uri, loading } = useCachedMedia(cache, "https://cdn.example.com/hero.jpg")
- * </script>
- * ```
+ * With SW active, `uri` is set to the original URL immediately.
+ * Without SW, `uri` is set once the data is cached.
  */
 export function useCachedMedia(
   cache: MediaCache,
@@ -34,39 +30,37 @@ export function useCachedMedia(
   const loading = defaultRef(false);
   const error = defaultRef<Error | null>(null);
   const progress = defaultRef(0);
-  const status = defaultRef<"idle" | "downloading" | "cached" | "error">("idle");
+  const status = defaultRef<HandleStatus | "idle">("idle");
 
   let cancelFn: (() => void) | null = null;
+  let unsubFn: (() => void) | null = null;
 
   function doFetch(targetUrl: string) {
     if (!targetUrl) return;
 
-    loading.value = true;
-    status.value = "downloading";
-    error.value = null;
+    unsubFn?.();
+    cancelFn?.();
 
     const handle = cache.get(targetUrl, options);
-    cancelFn = handle.cancel;
+    cancelFn = () => handle.cancel();
 
-    handle
-      .then((result: CacheResult) => {
-        uri.value = result.uri;
-        status.value = "cached";
-        loading.value = false;
-      })
-      .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === "AbortError") return;
-        error.value = err instanceof Error ? err : new Error(String(err));
-        status.value = "error";
-        loading.value = false;
-      });
+    uri.value = handle.uri;
+    loading.value = handle.loading;
+    status.value = handle.status;
+
+    unsubFn = handle.onChange((s) => {
+      uri.value = s.uri;
+      loading.value = s.loading;
+      status.value = s.status;
+      error.value = s.error;
+    });
   }
 
   doFetch(resolvedUrl);
 
   if (vue && typeof url !== "string") {
     vue.watch(url, () => doFetch(url.value));
-    vue.onUnmounted(() => cancelFn?.());
+    vue.onUnmounted(() => { unsubFn?.(); cancelFn?.(); });
   }
 
   return {

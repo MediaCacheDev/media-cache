@@ -10,6 +10,7 @@ declare global {
     createAdapter: (dirName?: string) => OPFSStorageAdapter;
     createCacheApiAdapter: (cacheName?: string) => CacheApiStorageAdapter;
     registerTestSW: () => Promise<ServiceWorkerRegistration>;
+    registerSW: (scriptUrl: string) => Promise<ServiceWorkerRegistration>;
     isServiceWorkerControlling: () => boolean;
     writeOPFSVideoFile: (
       key: string,
@@ -32,6 +33,12 @@ window.createCacheApiAdapter = (cacheName?: string) =>
 
 window.registerTestSW = () =>
   registerMediaCacheSW("/test-sw.ts", {
+    type: "module",
+    waitForControl: true,
+  });
+
+window.registerSW = (scriptUrl: string) =>
+  registerMediaCacheSW(scriptUrl, {
     type: "module",
     waitForControl: true,
   });

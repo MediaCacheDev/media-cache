@@ -1,4 +1,15 @@
 /**
+ * Minimal read-only storage interface for the SW handler.
+ * Any StorageAdapter that implements `read()` can be used here.
+ * The SW instantiates its own adapter (same config as the main thread)
+ * so both sides share the same underlying database/bucket.
+ */
+export interface SWStorageAdapter {
+  read(key: string): Promise<ArrayBuffer | null>;
+  write?(key: string, data: ArrayBuffer): Promise<void>;
+}
+
+/**
  * OPFS-backed Range serving configuration for video files.
  *
  * When set on `SWHandlerConfig.rangeStorage`, the SW will intercept matching
@@ -24,10 +35,23 @@ export interface SWRangeStorageConfig {
 /** Configuration for the Service Worker fetch handler. */
 export interface SWHandlerConfig {
   /**
-   * Cache API bucket name — must match the `cacheName` passed to
-   * `CacheApiStorageAdapter` on the main thread.
+   * Cache API bucket name. Used by the native Cache API fast path when
+   * `storage` is not provided. Must match `CacheApiStorageAdapter`'s `cacheName`.
    */
   cacheName: string;
+  /**
+   * Optional generic storage adapter for serving cached data. When provided,
+   * the handler reads via `storage.read(key)` and wraps the result in a
+   * Response. This allows using any StorageAdapter (IndexedDB, OPFS, etc.)
+   * with the SW.
+   *
+   * When omitted, the handler uses the native Cache API fast path
+   * (`caches.match()`) which returns a Response directly — zero-copy, no
+   * ArrayBuffer materialization. Recommended for best performance.
+   *
+   * Note: MemoryStorageAdapter is NOT compatible — each thread has its own memory.
+   */
+  storage?: SWStorageAdapter;
   /**
    * Optional URL patterns to intercept. When provided, only requests whose
    * URL matches at least one pattern are handled; all others pass through.
@@ -47,6 +71,16 @@ export interface SWHandlerConfig {
    * ```
    */
   resolveKey?: (url: string) => string;
+  /**
+   * When true, the SW writes network responses to storage on cache miss.
+   * This populates the cache transparently so subsequent requests are served
+   * from cache without needing `cache.get()` / `cache.prefetch()` on the
+   * main thread.
+   *
+   * Uses Cache API for writes (via `cacheName`) unless `storage.write` is
+   * available. Default: false.
+   */
+  writeThrough?: boolean;
   /**
    * Optional OPFS Range serving for video files. When configured, matching
    * requests with a `Range` header are served directly from a single OPFS

@@ -1,17 +1,12 @@
-import { useState, useEffect, useRef, useCallback } from "react";
-import type { CacheRequestOptions, CacheResult, MediaCache } from "../types.js";
+import { useState, useEffect, useCallback } from "react";
+import type { CacheRequestOptions, CacheResult, DownloadHandle, HandleStatus } from "../types.js";
 import { useMediaCacheContext } from "./context.js";
 import { isSSR } from "./ssr.js";
 
-export type CachedMediaStatus =
-  | "idle"
-  | "downloading"
-  | "cached"
-  | "error"
-  | "passthrough";
+export type CachedMediaStatus = HandleStatus | "passthrough";
 
 export interface UseCachedMediaResult {
-  /** Local URI to the cached file, or the original URL during SSR / before download. */
+  /** Usable URI. With SW: original URL immediately. Without SW: null until resolved. */
   uri: string | null;
   /** Current status of the cache operation. */
   status: CachedMediaStatus;
@@ -28,9 +23,13 @@ export interface UseCachedMediaResult {
 /**
  * React hook that resolves a remote URL through MediaCache.
  *
- * During SSR, returns the original URL immediately with status "passthrough".
- * On the client, fetches through the cache and returns a local URI.
+ * **With SW**: returns `uri = url` immediately (SW serves transparently).
+ * The hook tracks background cache status without blocking render.
  *
+ * **Without SW**: waits for `cache.get()` to resolve and returns
+ * the cache key / blob URL.
+ *
+ * During SSR, returns the original URL immediately with status "passthrough".
  * Automatically cancels in-flight downloads on unmount.
  */
 export function useCachedMedia(
@@ -63,49 +62,41 @@ export function useCachedMedia(
     };
   });
 
-  const cancelRef = useRef<(() => void) | null>(null);
+  const [handle, setHandle] = useState<DownloadHandle | null>(null);
 
   const cancel = useCallback(() => {
-    cancelRef.current?.();
-    cancelRef.current = null;
-  }, []);
+    handle?.cancel();
+  }, [handle]);
 
   useEffect(() => {
     if (!url || isSSR()) return;
 
-    setState((prev) => ({
-      ...prev,
-      loading: true,
-      status: "downloading",
-      error: null,
-    }));
+    const h = cache.get(url, options);
+    setHandle(h);
 
-    const handle = cache.get(url, options);
-    cancelRef.current = handle.cancel;
+    // Sync initial state from the handle (uri is set immediately in SW mode)
+    setState({
+      uri: h.uri,
+      status: h.status,
+      loading: h.loading,
+      error: h.error,
+      result: h.result,
+    });
 
-    handle
-      .then((result) => {
-        setState({
-          uri: result.uri,
-          status: "cached",
-          loading: false,
-          error: null,
-          result,
-        });
-      })
-      .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === "AbortError") return;
-        setState((prev) => ({
-          ...prev,
-          status: "error",
-          loading: false,
-          error: err instanceof Error ? err : new Error(String(err)),
-        }));
+    const unsub = h.onChange((s) => {
+      setState({
+        uri: s.uri,
+        status: s.status,
+        loading: s.loading,
+        error: s.error,
+        result: s.result,
       });
+    });
 
     return () => {
-      handle.cancel();
-      cancelRef.current = null;
+      unsub();
+      h.cancel();
+      setHandle(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, cache]);

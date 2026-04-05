@@ -2,6 +2,7 @@ import type {
   CacheEvent,
   CacheEventListener,
   CacheEventType,
+  CacheEntryMetadata,
   CacheMetrics,
   CacheRequestOptions,
   CacheResult,
@@ -25,6 +26,7 @@ import { resolveCacheKey } from "./cache-key.js";
 import { createLogger } from "./logger.js";
 import { ConfigError } from "./errors.js";
 import { SegmentTee, createTeeStorageAdapter } from "./segment-tee.js";
+import { createDownloadHandle } from "./download-handle.js";
 
 /**
  * Creates a MediaCache instance — the one cache engine to serve them all.
@@ -63,6 +65,10 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
 
   const fetcher = config.request ?? globalFetch();
   const logger = createLogger(config.debug ?? false);
+
+  const swControlled: boolean =
+    config.serviceWorkerControlled ??
+    (typeof navigator !== "undefined" && !!navigator.serviceWorker?.controller);
 
   const strategyCtx = {
     storage: config.storage,
@@ -119,22 +125,21 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
 
   // ─── Public API ──────────────────────────────────────────
 
+  function resolveGetArgs(
+    urlOrOptions: string | (CacheRequestOptions & { cacheKey: string; resolveSignedUrl: import("./types.js").SignedUrlResolver }),
+    maybeOptions?: CacheRequestOptions,
+  ): { url: string; options: CacheRequestOptions } {
+    if (typeof urlOrOptions === "string") {
+      return { url: urlOrOptions, options: maybeOptions ?? {} };
+    }
+    return { url: "", options: urlOrOptions };
+  }
+
   function get(
     urlOrOptions: string | (CacheRequestOptions & { cacheKey: string; resolveSignedUrl: import("./types.js").SignedUrlResolver }),
     maybeOptions?: CacheRequestOptions
   ): DownloadHandle {
-    let url: string;
-    let options: CacheRequestOptions;
-
-    if (typeof urlOrOptions === "string") {
-      url = urlOrOptions;
-      options = maybeOptions ?? {};
-    } else {
-      // Options-only overload: cacheKey + resolveSignedUrl, no URL needed
-      url = "";
-      options = urlOrOptions;
-    }
-
+    const { url, options } = resolveGetArgs(urlOrOptions, maybeOptions);
     const priority = options.priority ?? "normal";
 
     const { promise, cancel, setPriority } = queue.enqueue(
@@ -170,7 +175,6 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
             }
           }
 
-          // Enforce size limit after writes
           await eviction.enforceSizeLimit();
 
           return result;
@@ -188,10 +192,24 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
       }
     );
 
-    const handle = promise as DownloadHandle;
-    handle.cancel = cancel;
-    handle.setPriority = setPriority;
-    return handle;
+    return createDownloadHandle({
+      promise,
+      cancel,
+      setPriority,
+      immediateUri: swControlled && url ? url : null,
+      storage: swControlled ? undefined : config.storage,
+    });
+  }
+
+  async function ensure(
+    url: string,
+    options?: CacheRequestOptions,
+  ): Promise<{ status: "cached" | "downloaded" | "revalidated"; metadata: CacheEntryMetadata }> {
+    const result = await get(url, options);
+    return {
+      status: result.status as "cached" | "downloaded" | "revalidated",
+      metadata: result.metadata,
+    };
   }
 
   async function put(
@@ -498,6 +516,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
 
   const cache = {
     get,
+    ensure,
     put,
     prefetch,
     invalidate,
@@ -524,6 +543,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     defaultStrategy: (config.defaultStrategy ?? "cache-first") as CacheStrategy,
     _storage: config.storage,
     _fetcher: fetcher,
+    isServiceWorkerControlled: swControlled,
   } satisfies MediaCache;
 
   // Expose additional internals for streaming adapters (not part of public API)

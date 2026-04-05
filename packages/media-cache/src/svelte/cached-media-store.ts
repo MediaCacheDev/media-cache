@@ -2,6 +2,7 @@ import type {
   MediaCache,
   CacheRequestOptions,
   CacheResult,
+  HandleStatus,
 } from "../types.js";
 import type { Readable } from "./types.js";
 
@@ -10,23 +11,13 @@ export interface CachedMediaState {
   loading: boolean;
   error: Error | null;
   progress: number;
-  status: "idle" | "downloading" | "cached" | "error";
+  status: HandleStatus | "idle";
 }
 
 /**
  * Svelte readable store that resolves a URL through MediaCache.
  *
- * ```svelte
- * <script>
- *   import { createCachedMediaStore } from "media-cache/svelte"
- *   const media = createCachedMediaStore(cache, url)
- * </script>
- * {#if $media.loading}
- *   <div>Loading...</div>
- * {:else}
- *   <img src={$media.uri} alt="" />
- * {/if}
- * ```
+ * With SW active, `uri` is set to the original URL immediately.
  */
 export function createCachedMediaStore(
   cache: MediaCache,
@@ -34,37 +25,33 @@ export function createCachedMediaStore(
   options?: CacheRequestOptions
 ): Readable<CachedMediaState> {
   const subscribers = new Set<(value: CachedMediaState) => void>();
-  let state: CachedMediaState = {
-    uri: null,
-    loading: true,
-    error: null,
-    progress: 0,
-    status: "downloading",
-  };
-  let cancelFn: (() => void) | null = null;
+  let state: CachedMediaState;
+  let unsubHandle: (() => void) | null = null;
 
   function notify() {
     for (const fn of subscribers) fn(state);
   }
 
   const handle = cache.get(url, options);
-  cancelFn = handle.cancel;
 
-  handle
-    .then((result: CacheResult) => {
-      state = { ...state, uri: result.uri, loading: false, status: "cached" };
-      notify();
-    })
-    .catch((err: unknown) => {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      state = {
-        ...state,
-        loading: false,
-        status: "error",
-        error: err instanceof Error ? err : new Error(String(err)),
-      };
-      notify();
-    });
+  state = {
+    uri: handle.uri,
+    loading: handle.loading,
+    error: handle.error,
+    progress: 0,
+    status: handle.status,
+  };
+
+  unsubHandle = handle.onChange((s) => {
+    state = {
+      uri: s.uri,
+      loading: s.loading,
+      error: s.error,
+      progress: 0,
+      status: s.status,
+    };
+    notify();
+  });
 
   return {
     subscribe(run: (value: CachedMediaState) => void): () => void {
@@ -72,7 +59,10 @@ export function createCachedMediaStore(
       run(state);
       return () => {
         subscribers.delete(run);
-        if (subscribers.size === 0) cancelFn?.();
+        if (subscribers.size === 0) {
+          unsubHandle?.();
+          handle.cancel();
+        }
       };
     },
   };

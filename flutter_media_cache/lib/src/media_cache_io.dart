@@ -136,6 +136,9 @@ class MediaCache {
   /// Legacy accessor. Wraps the address in a Pointer for FFI consumers.
   Pointer<Void> get nativePointer => Pointer.fromAddress(nativePointerAddress);
 
+  /// Always false on native platforms — Service Workers are a web-only concept.
+  bool get isServiceWorkerControlled => false;
+
   // ── Get ──────────────────────────────────────────────────────────────
 
   Future<CacheResult> get(String url, {GetOptions? options}) async {
@@ -146,6 +149,18 @@ class MediaCache {
   }
 
   Future<CacheResult> getAsync(String url, {GetOptions? options}) => get(url, options: options);
+
+  Future<EnsureResult> ensure(String url, {GetOptions? options}) async {
+    final result = await get(url, options: options);
+    return EnsureResult(
+      status: result.fromCache ? 'cached' : 'downloaded',
+      key: result.key,
+    );
+  }
+
+  DownloadHandle getLive(String url, {GetOptions? options}) {
+    return DownloadHandle._fromNativeFuture(get(url, options: options));
+  }
 
   CacheResult _getNative(String url, GetOptions opts) {
     final b = _bindings!;
@@ -591,5 +606,49 @@ class StreamingSession {
         MediaCache._bindings!.destroySession(_session!);
       }
     }
+  }
+}
+
+/// DownloadHandle wrapping a native Future for API parity with web.
+class DownloadHandle {
+  final StreamController<HandleState> _controller =
+      StreamController<HandleState>.broadcast();
+  HandleState _state;
+  final Future<CacheResult> _future;
+
+  DownloadHandle._fromNativeFuture(this._future)
+      : _state = const HandleState(
+          status: HandleStatus.downloading,
+          loading: true,
+        ) {
+    _future.then((result) {
+      _state = HandleState(
+        uri: result.uri,
+        status: HandleStatus.cached,
+        loading: false,
+        result: result,
+      );
+      _controller.add(_state);
+    }, onError: (Object err) {
+      _state = HandleState(
+        status: HandleStatus.error,
+        loading: false,
+        error: err.toString(),
+      );
+      _controller.add(_state);
+    });
+  }
+
+  HandleState get state => _state;
+  String? get uri => _state.uri;
+  bool get loading => _state.loading;
+  HandleStatus get status => _state.status;
+  Stream<HandleState> get changes => _controller.stream;
+  Future<CacheResult> get asFuture => _future;
+
+  void cancel() {}
+
+  void dispose() {
+    _controller.close();
   }
 }

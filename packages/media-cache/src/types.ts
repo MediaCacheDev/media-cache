@@ -231,6 +231,16 @@ export interface MediaCacheConfig {
   idleCacheDecay?: IdleCacheDecayConfig;
   /** Video chunking — enables chunk-level storage and eviction for video files. */
   videoChunking?: VideoChunkingConfig;
+  /**
+   * When true, indicates a Service Worker is controlling fetch events and
+   * can serve cached resources transparently. In this mode, `cache.get()`
+   * returns `handle.uri = originalUrl` immediately (the SW will serve it)
+   * and runs the cache resolution in the background.
+   *
+   * Default: auto-detected via `navigator.serviceWorker?.controller`.
+   * Set explicitly to `true` or `false` to override detection.
+   */
+  serviceWorkerControlled?: boolean;
 }
 
 /** Concurrency configuration. */
@@ -301,10 +311,48 @@ export interface CacheResult {
   fromCache: boolean;
 }
 
-/** A download handle returned by cache.get() for cancellation and priority changes. */
+/** Live state exposed by a DownloadHandle — same shape regardless of SW mode. */
+export type HandleStatus = "idle" | "downloading" | "cached" | "error";
+
+/** Snapshot of a handle's live state, passed to onChange listeners. */
+export interface HandleState {
+  uri: string | null;
+  status: HandleStatus;
+  loading: boolean;
+  error: Error | null;
+  result: CacheResult | null;
+}
+
+/** Callback for handle state changes. */
+export type HandleChangeListener = (state: HandleState) => void;
+
+/**
+ * A download handle returned by cache.get().
+ *
+ * The handle is a Promise (thenable / awaitable) for backward compatibility,
+ * AND exposes live synchronous properties that update as the operation
+ * progresses. In SW mode, `uri` is set to the original URL immediately
+ * so the SW can serve the resource without waiting for the main-thread
+ * cache resolution. Without SW, `uri` starts as null and is set to a
+ * blob URL once the data is downloaded.
+ */
 export interface DownloadHandle extends Promise<CacheResult> {
   cancel(): void;
   setPriority(priority: Priority): void;
+
+  /** Immediately usable URI. With SW: original URL. Without SW: null, then blob URL. */
+  readonly uri: string | null;
+  /** Current operation status. */
+  readonly status: HandleStatus;
+  /** True while the cache operation is in progress. */
+  readonly loading: boolean;
+  /** Error if the operation failed. */
+  readonly error: Error | null;
+  /** Full cache result (available after resolution). */
+  readonly result: CacheResult | null;
+
+  /** Subscribe to state changes. Returns an unsubscribe function. */
+  onChange(listener: HandleChangeListener): () => void;
 }
 
 /** Byte range descriptor for range caching. */
@@ -474,6 +522,18 @@ export interface MediaCache {
   get(options: CacheRequestOptions & { cacheKey: string; resolveSignedUrl: SignedUrlResolver }): DownloadHandle;
 
   /**
+   * Lightweight cache population. Ensures an item is cached (triggers download
+   * if needed) but does NOT read the blob back. Useful when the SW will serve
+   * the resource — the main thread only needs to track metadata.
+   *
+   * Returns a promise with status and metadata, but no blob data.
+   */
+  ensure(url: string, options?: CacheRequestOptions): Promise<{
+    status: "cached" | "downloaded" | "revalidated";
+    metadata: CacheEntryMetadata;
+  }>;
+
+  /**
    * Store data directly into the cache with full metadata/eviction tracking.
    * Use for pre-fetched blobs (DASH/Shaka segments, etc.) that bypass `get()`.
    */
@@ -530,6 +590,8 @@ export interface MediaCache {
   readonly _storage: StorageAdapter;
   /** The fetcher this cache uses for HTTP requests. Used by video streaming hooks. */
   readonly _fetcher: Fetcher;
+  /** True when a Service Worker is controlling fetches and can serve cached resources. */
+  readonly isServiceWorkerControlled: boolean;
 }
 
 /** Result of a cache synchronisation run. */
