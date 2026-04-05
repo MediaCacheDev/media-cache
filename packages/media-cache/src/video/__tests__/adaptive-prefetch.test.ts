@@ -60,7 +60,7 @@ function createRangeFetcher(data: ArrayBuffer) {
 }
 
 function mockCache(storage: MemoryStorageAdapter, fetcher?: Function): MediaCache {
-  return { _storage: storage, _fetcher: fetcher ?? null, defaultStrategy: "cache-first" } as any;
+  return { _storage: storage, _fetcher: fetcher ?? null, defaultStrategy: "cache-first", _registerVideoChunk() {} } as any;
 }
 
 describe("Adaptive prefetch", () => {

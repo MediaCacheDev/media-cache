@@ -24,6 +24,9 @@ export interface StreamingCacheConfig {
   /** Called when a chunk of data has been written to the range store.
    *  Allows the caller to keep an in-memory copy for low-latency reads. */
   onChunkReceived?: (offset: number, data: ArrayBuffer) => void;
+  /** Called after a byte range has been written to the range store.
+   *  Used to register chunk metadata entries for eviction tracking. */
+  onRangeWritten?: (parentKey: string, start: number, end: number) => void;
   /** Cache strategy. When "cache-only", network fetches for missing ranges are skipped (offline mode). */
   strategy?: CacheStrategy;
 }
@@ -84,6 +87,7 @@ export function createStreamingSession(
     warnOnSlowStart = false,
     onMetadataUpdate,
     onChunkReceived,
+    onRangeWritten,
     strategy,
   } = config;
   const cacheOnly = strategy === "cache-only";
@@ -132,6 +136,7 @@ export function createStreamingSession(
 
     await rangeStore.writeRange(key, 0, probeResult.data);
     onChunkReceived?.(0, probeResult.data);
+    onRangeWritten?.(key, 0, probeResult.data.byteLength);
 
     if (supportsRanges && totalSize) {
       layout = detectLayout(probeResult.data);
@@ -178,6 +183,7 @@ export function createStreamingSession(
           );
           await rangeStore.writeRange(key, moovBox.offset, moovResult.data);
           onChunkReceived?.(moovBox.offset, moovResult.data);
+          onRangeWritten?.(key, moovBox.offset, moovBox.offset + moovResult.data.byteLength);
           tracks = parseMoov(moovResult.data, moovBox.offset);
           moovParsed = true;
           log.debug(
@@ -213,6 +219,7 @@ export function createStreamingSession(
 
       await rangeStore.writeRange(key, moovBox.offset, moovResult.data);
       onChunkReceived?.(moovBox.offset, moovResult.data);
+      onRangeWritten?.(key, moovBox.offset, moovBox.offset + moovResult.data.byteLength);
 
       // Use the data we already have in hand — no storage round-trip
       tracks = parseMoov(moovResult.data, moovStart);
@@ -300,6 +307,7 @@ export function createStreamingSession(
       totalSize = data.byteLength;
       await rangeStore.writeRange(key, 0, data);
       onChunkReceived?.(0, data);
+      onRangeWritten?.(key, 0, data.byteLength);
       onMetadataUpdate?.(key, url, totalSize);
       return;
     }
@@ -319,6 +327,7 @@ export function createStreamingSession(
         });
         await rangeStore.writeRange(key, result.start, result.data);
         onChunkReceived?.(result.start, result.data);
+        onRangeWritten?.(key, result.start, result.start + result.data.byteLength);
         consecutiveErrors = 0;
       } catch (err) {
         consecutiveErrors++;

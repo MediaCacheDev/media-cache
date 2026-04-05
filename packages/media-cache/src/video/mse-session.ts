@@ -207,6 +207,7 @@ export function createVideoSession(
   const rangeStore = new RangeStore(storage, tee);
   const emitter = new CacheEventEmitter();
   let teeResized = false;
+  let chunkCounter = 0;
 
   const session = createStreamingSession(
     cacheKey,
@@ -218,6 +219,9 @@ export function createVideoSession(
       strategy: config.strategy ?? cacheInstance.defaultStrategy,
       onMetadataUpdate(key, sessionUrl, totalSize) {
         config.onMetadataUpdate?.(key, sessionUrl, totalSize);
+      },
+      onRangeWritten(parentKey, start, end) {
+        cacheInstance._registerVideoChunk(parentKey, url, start, end, chunkCounter++);
       },
     }
   );

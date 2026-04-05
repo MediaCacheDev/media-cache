@@ -133,6 +133,19 @@ export class RangeStore {
   }
 
   /**
+   * Delete a single range [start, end) for a resource and update the rangemap.
+   * Used by eviction to remove individual video chunks.
+   */
+  async deleteRange(key: string, start: number, end: number): Promise<void> {
+    const rangeKey = `${key}${RANGE_PREFIX}${start}-${end}`;
+    await this.storage.delete(rangeKey);
+
+    const map = await this.loadRangeMap(key);
+    map.remove(start, end);
+    await this.saveRangeMap(key, map);
+  }
+
+  /**
    * Delete all range data for a resource.
    */
   async deleteAll(key: string): Promise<void> {

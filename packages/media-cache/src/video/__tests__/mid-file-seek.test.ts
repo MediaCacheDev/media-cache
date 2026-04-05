@@ -191,7 +191,7 @@ describe("Mid-file seek — StreamingSession", () => {
 });
 
 function mockCache(storage: MemoryStorageAdapter, fetcher?: Function): MediaCache {
-  return { _storage: storage, _fetcher: fetcher ?? null, defaultStrategy: "cache-first" } as any;
+  return { _storage: storage, _fetcher: fetcher ?? null, defaultStrategy: "cache-first", _registerVideoChunk() {} } as any;
 }
 
 describe("Mid-file seek — VideoSession onSeek()", () => {

@@ -88,11 +88,22 @@ export class MetadataStore {
     return Array.from(this.cache.values());
   }
 
-  upsertStreamingEntry(key: string, url: string, totalSize: number | null): void {
+  upsertStreamingEntry(
+    key: string,
+    url: string,
+    totalSize: number | null,
+    opts?: { evictionGranularity?: string; chunkType?: string }
+  ): void {
     const existing = this.cache.get(key);
     if (existing) {
       if (totalSize != null && totalSize > 0) {
         existing.totalBytes = totalSize;
+      }
+      if (opts?.evictionGranularity && !existing.evictionGranularity) {
+        existing.evictionGranularity = opts.evictionGranularity;
+      }
+      if (opts?.chunkType && !existing.chunkType) {
+        existing.chunkType = opts.chunkType;
       }
       existing.lastAccessedAt = Date.now();
       this.dirty = true;
@@ -101,6 +112,12 @@ export class MetadataStore {
         totalBytes: totalSize,
         size: 0,
       });
+      if (opts?.evictionGranularity) {
+        entry.evictionGranularity = opts.evictionGranularity;
+      }
+      if (opts?.chunkType) {
+        entry.chunkType = opts.chunkType;
+      }
       this.cache.set(key, entry);
       this.dirty = true;
     }

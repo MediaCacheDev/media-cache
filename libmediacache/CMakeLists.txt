@@ -109,6 +109,7 @@ if(MC_BUILD_TESTS)
         tests/test_eviction_factory.cpp
         tests/test_ttl.cpp
         tests/test_strategy_lifecycle.cpp
+        tests/test_video_chunk_eviction.cpp
     )
 
     add_executable(mediacache_tests ${MC_TEST_SOURCES})

@@ -23,6 +23,8 @@ export class EvictionManager {
   private idleCacheDecayConfig: Required<IdleCacheDecayConfig>;
   readonly lastActiveKey: string;
 
+  private onChunkEvict?: (parentKey: string, chunkStart: number, chunkEnd: number) => Promise<void>;
+
   constructor(
     private storage: StorageAdapter,
     private metadata: MetadataStore,
@@ -34,7 +36,9 @@ export class EvictionManager {
     proactiveSweep?: ProactiveSweepConfig,
     idleCacheDecay?: IdleCacheDecayConfig,
     name?: string,
+    onChunkEvict?: (parentKey: string, chunkStart: number, chunkEnd: number) => Promise<void>,
   ) {
+    this.onChunkEvict = onChunkEvict;
     this.policyType = policyType;
     this.lastActiveKey = name ? `${name}::${DEFAULT_LAST_ACTIVE_KEY}` : DEFAULT_LAST_ACTIVE_KEY;
     this.proactiveSweepConfig = {
@@ -183,6 +187,9 @@ export class EvictionManager {
     if (entry?.parentKey) {
       // Evicting a chunk — delete only the chunk's storage
       await this.storage.delete(key);
+      if (this.onChunkEvict && entry.chunkStart != null && entry.chunkEnd != null) {
+        await this.onChunkEvict(entry.parentKey, entry.chunkStart, entry.chunkEnd);
+      }
       this.metadata.delete(key);
 
       // Update parent's cached size
@@ -216,6 +223,9 @@ export class EvictionManager {
       const chunks = this.metadata.getChunks(key);
       for (const chunk of chunks) {
         await this.storage.delete(chunk.key);
+        if (this.onChunkEvict && chunk.chunkStart != null && chunk.chunkEnd != null) {
+          await this.onChunkEvict(key, chunk.chunkStart, chunk.chunkEnd);
+        }
       }
       this.metadata.removeChunks(key);
       await this.storage.delete(key);

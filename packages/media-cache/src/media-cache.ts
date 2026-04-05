@@ -20,6 +20,7 @@ import { MetadataStore } from "./metadata-store.js";
 import { PluginRunner } from "./plugin-runner.js";
 import { DownloadQueue } from "./queue.js";
 import { EvictionManager } from "./eviction.js";
+import { RangeStore } from "./range-store.js";
 import { createEvictionPolicy, type EvictionPolicy } from "./eviction-policy.js";
 import { resolveWithStrategy } from "./strategies.js";
 import { resolveCacheKey } from "./cache-key.js";
@@ -50,6 +51,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
       : createEvictionPolicy(config.evictionPolicy ?? "decay", config.decayPolicy);
   metadata.setEvictionPolicy(evictionPolicy);
 
+  const evictionRangeStore = new RangeStore(config.storage);
   const eviction = new EvictionManager(
     config.storage,
     metadata,
@@ -61,6 +63,9 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     config.proactiveSweep,
     config.idleCacheDecay,
     cacheName,
+    async (parentKey, chunkStart, chunkEnd) => {
+      await evictionRangeStore.deleteRange(parentKey, chunkStart, chunkEnd);
+    },
   );
 
   const baseFetcher = config.request ?? globalFetch();
@@ -544,6 +549,25 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     _storage: config.storage,
     _fetcher: fetcher,
     isServiceWorkerControlled: swControlled,
+    _registerVideoChunk(parentKey: string, url: string, start: number, end: number, chunkIndex: number): void {
+      const RANGE_PREFIX = ":range:";
+      const chunkKey = `${parentKey}${RANGE_PREFIX}${start}-${end}`;
+      metadata.upsertStreamingEntry(parentKey, url, null, {
+        evictionGranularity: "chunk",
+        chunkType: "progressive",
+      });
+      const now = Date.now();
+      const chunkEntry = metadata.createEntry(chunkKey, url, chunkKey, {
+        size: end - start,
+      });
+      chunkEntry.parentKey = parentKey;
+      chunkEntry.chunkIndex = chunkIndex;
+      chunkEntry.chunkStart = start;
+      chunkEntry.chunkEnd = end;
+      chunkEntry.createdAt = now;
+      chunkEntry.lastAccessedAt = now;
+      metadata.set(chunkKey, chunkEntry);
+    },
   } satisfies MediaCache;
 
   // Expose additional internals for streaming adapters (not part of public API)

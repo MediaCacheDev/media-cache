@@ -331,15 +331,15 @@ There are **three different "chunk" concepts** that are currently disconnected f
 
 | Issue | Impact | Status |
 |-------|--------|--------|
-| **RangeStore chunks ≠ MetadataStore chunks** | Video byte-range fragments are stored in `key:range:start-end` storage keys, but `MetadataStore` chunk entries (`parentKey`, `chunkIndex`) are **never created** during video downloads. The chunk-level eviction system is disconnected from actual video storage. | 🔲 Not connected |
+| **RangeStore chunks ≠ MetadataStore chunks** | Video byte-range fragments written via `RangeStore` now create chunk entries in `MetadataStore`/`CacheIndex` via `_registerVideoChunk` (JS) and `DataWrittenCallback` (C++). Chunk metadata keys align with storage keys. Eviction properly cleans up rangemap via `deleteRange`. | ✅ FIXED — JS: `video-chunk-eviction.test.ts` (13 tests), C++: `test_video_chunk_eviction.cpp` (8 tests) |
 | **SW cannot serve RangeStore video** | SW `handleRangeRequest()` looks for a flat file at `keyToFilename(cacheKey)` and does `File.slice()`. But video data lives in `key:range:0-32768`, `key:range:32768-65536`, etc. — completely different storage keys. SW can never find video cached via MSE session. | 🔲 Not implemented |
 | **No code path writes video to OPFS as flat file** | For SW serving to work, video data would need to be written as a single file (or the SW would need to reassemble from range fragments). Neither path exists. | 🔲 Not implemented |
-| **Chunk-level eviction never tested with real video flow** | `eviction-policy.test` manually creates `parentKey` entries — but `createStreamingSession` / `createVideoSession` never calls `metadata.set()` with `parentKey` / `chunkIndex`. So the eviction logic is tested in isolation but never integrated. | ❌ Gap |
-| **`onMetadataUpdate` only registers top-level entry** | `streaming-cache.ts` calls `onMetadataUpdate(key, url, totalSize)` — this creates a single parent entry, but no chunk entries. The existing eviction model expects child chunks to be registered separately. | ❌ Gap |
+| **Chunk-level eviction never tested with real video flow** | Now fully integrated: `createVideoSession` (JS) wires `onRangeWritten` callback that calls `_registerVideoChunk`; C++ `DataWrittenCallback` creates chunk entries automatically when `videoChunking.enabled` (now defaults to `true`). Integration tests verify full lifecycle: write chunks, verify metadata, evict, verify rangemap cleanup. | ✅ FIXED — JS: 13 tests, C++: 8 tests |
+| **`onMetadataUpdate` only registers top-level entry** | `onMetadataUpdate` still only registers the parent entry, but this is now supplemented by `onRangeWritten` → `_registerVideoChunk` (JS) and `DataWrittenCallback` (C++) which register individual chunk entries on every range write. | ✅ Mitigated by chunk registration |
 
 **What needs to happen to make it all work:**
 
-1. **Bridge RangeStore → MetadataStore**: When `streaming-cache.ts` writes a range chunk, it should also register a MetadataStore entry with `parentKey`, `chunkIndex`, `chunkStart`, `chunkEnd` — connecting the actual storage to the eviction model.
+1. ~~**Bridge RangeStore → MetadataStore**~~ ✅ **DONE**: JS `_registerVideoChunk` + `onRangeWritten` callback + `onChunkEvict` → `deleteRange`; C++ `DataWrittenCallback` + `VideoChunkingConfig` (now enabled by default). Both sides have integration tests.
 
 2. **Bridge RangeStore → SW serving** (one of two approaches):
    - **a) Teach the SW to read RangeStore fragments**: SW `handleRangeRequest()` would need access to the `rangemap` and would reassemble from `key:range:start-end` files. This is complex but avoids double-writing.
@@ -911,17 +911,17 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 
 | Layer | Test Files | Test Cases | Notes |
 |-------|-----------|------------|-------|
-| **L0 C++ (libmediacache)** | 22 | ~497 | GTest; comprehensive core coverage (+21 strategy lifecycle) |
+| **L0 C++ (libmediacache)** | 23 | ~505 | GTest; comprehensive core coverage (+21 strategy lifecycle, +8 video chunk eviction) |
 | **L1 Android SDK** | 0 | 0 | **Critical gap** |
 | **L1 iOS SDK** | 1 | ~5 | HLS rewriter only |
-| **L2 JS core (media-cache)** | 48 | ~769 | Vitest; strong coverage (+23 strategy lifecycle) |
+| **L2 JS core (media-cache)** | 49 | ~782 | Vitest; strong coverage (+23 strategy lifecycle, +13 video chunk eviction) |
 | **L2 JS e2e (Playwright)** | 7 | ~102 | SW + browser storage focus |
 | **L3 React Native** | 2 | 27 | backend-store.test (20) + use-cached-entry.test (7) — mock-only, no real native |
 | **L3 Flutter** | 0 | 0 | **Critical gap** |
 | **L3 Capacitor** | 0 | 0 | **Critical gap** |
 | **L4 Framework bindings** | 8 | ~54 | Mostly binding-level, no component tests |
 | **L5 Test apps** | 0 | 0 | Manual testing only |
-| **Total** | **86** | **~1,400+** | |
+| **Total** | **88** | **~1,420+** | |
 
 ---
 
@@ -929,7 +929,7 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 
 1. ~~**Fix `network-only` strategy (JS + C++)**~~ — ✅ DONE (commit `0f11b8a`)
 2. ~~**Add full strategy lifecycle tests (JS + C++)**~~ — ✅ DONE (21 C++ GTests + 23 JS Vitest, commit `0f11b8a`)
-3. **Bridge RangeStore ↔ MetadataStore for video** — critical: connect `streaming-cache.ts` writes to MetadataStore chunk entries (`parentKey`/`chunkIndex`). Without this, chunk-level eviction and video cache visibility are non-functional. See §7b.
+3. ~~**Bridge RangeStore ↔ MetadataStore for video**~~ — ✅ DONE: JS `_registerVideoChunk` + `onRangeWritten` + `onChunkEvict` → `deleteRange`; C++ `DataWrittenCallback` + `VideoChunkingConfig` enabled by default. JS: 13 tests (`video-chunk-eviction.test.ts`), C++: 8 tests (`test_video_chunk_eviction.cpp`).
 4. **Bridge RangeStore → SW serving** — decide approach (teach SW to read range fragments vs. write flat OPFS file). Without this, SW can never serve video cached via MSE.
 5. **Unify video prefetch terminology & wiring** — rename `initialChunkSize` → time-based `videoPrefetchSeconds`; wire `bufferAheadMs` through MSE path; add cache-level defaults; add `downloadMode` to JS; remove or wire orphaned C++ `AdaptivePrefetchStrategy`. See §7c.
 6. **Wire `credentials` and `config.headers` to all fetch paths** — add `credentials?: RequestCredentials` to config + per-request; forward `config.headers` to video/range fetcher; fix Content-Type in Cache API adapter + SW generic serving. See §15b.

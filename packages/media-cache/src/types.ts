@@ -580,6 +580,14 @@ export interface MediaCache {
   readonly _fetcher: Fetcher;
   /** True when a Service Worker is controlling fetches and can serve cached resources. */
   readonly isServiceWorkerControlled: boolean;
+
+  /**
+   * Register a video chunk in the metadata store for eviction tracking.
+   * Called by video sessions after each range write. The chunk key is aligned
+   * with the RangeStore storage key so eviction can delete the correct blob.
+   * @internal
+   */
+  _registerVideoChunk(parentKey: string, url: string, start: number, end: number, chunkIndex: number): void;
 }
 
 /** Result of a cache synchronisation run. */
