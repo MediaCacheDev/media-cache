@@ -276,6 +276,7 @@ describe("Mid-file seek — VideoSession onSeek()", () => {
       cache,
       fetcher,
       mimeType: 'video/webm; codecs="vp9"',
+      downloadMode: "full",
       chunkSize: 16384,
       cacheInterval: 30,
     });

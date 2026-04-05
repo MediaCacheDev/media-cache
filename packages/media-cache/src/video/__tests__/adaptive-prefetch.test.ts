@@ -204,6 +204,7 @@ describe("Adaptive prefetch", () => {
       fetcher,
       mimeType: 'video/webm; codecs="vp9"',
       pauseOnPause: false,
+      downloadMode: "full",
       chunkSize: 16 * 1024,
       cacheInterval: 30,
     });
@@ -357,7 +358,7 @@ describe("Adaptive prefetch", () => {
     vs.destroy();
   });
 
-  it("downloadMode 'full' downloads the entire file before emitting prefetchReady", async () => {
+  it("downloadMode 'full' starts streaming immediately and downloads entire file", async () => {
     const { fn: fetcher } = createRangeFetcher(data);
     const cache = mockCache(storage, fetcher);
     const vs = createVideoSession(TEST_URL, {
@@ -369,20 +370,145 @@ describe("Adaptive prefetch", () => {
       cacheInterval: 30,
     });
 
+    vs.startCaching();
+    expect(vs.phase).toBe("streaming");
+
+    await vi.waitFor(async () => {
+      const pct = await vs.session.getBufferedPercent();
+      expect(pct).toBeGreaterThanOrEqual(0.9);
+    }, { timeout: 5000 });
+
+    vs.destroy();
+  });
+
+  it("progressive mode limits downloads to the buffer window", async () => {
+    const { fn: fetcher, calls } = createRangeFetcher(data);
+    const cache = mockCache(storage, fetcher);
+    const vs = createVideoSession(TEST_URL, {
+      cache,
+      fetcher,
+      mimeType: 'video/webm; codecs="vp9"',
+      downloadMode: "progressive",
+      chunkSize: 16 * 1024,
+      cacheInterval: 30,
+    });
+
+    vs.startCaching();
+    expect(vs.phase).toBe("streaming");
+
+    // Let the loop run long enough to fill the buffer window.
+    // Without track metadata, windowBytes falls back to chunkSize * 4 = 64 KB.
+    // The 512 KB file should NOT be fully downloaded.
+    await new Promise((r) => setTimeout(r, 600));
+
+    const pct = await vs.session.getBufferedPercent();
+    // Progressive should have downloaded far less than the full file
+    expect(pct).toBeGreaterThan(0);
+    expect(pct).toBeLessThan(0.5);
+
+    vs.destroy();
+  });
+
+  it("progressive mode idles once the buffer window is cached", async () => {
+    const { fn: fetcher, calls } = createRangeFetcher(data);
+    const cache = mockCache(storage, fetcher);
+    const vs = createVideoSession(TEST_URL, {
+      cache,
+      fetcher,
+      mimeType: 'video/webm; codecs="vp9"',
+      downloadMode: "progressive",
+      chunkSize: 16 * 1024,
+      cacheInterval: 30,
+    });
+
+    vs.startCaching();
+
+    // Wait for the window to fill
+    await new Promise((r) => setTimeout(r, 400));
+    const callsAfterFill = calls.length;
+
+    // Wait more — calls should NOT increase (loop is idling)
+    await new Promise((r) => setTimeout(r, 300));
+    const callsAfterIdle = calls.length;
+
+    expect(callsAfterIdle - callsAfterFill).toBeLessThanOrEqual(1);
+
+    vs.destroy();
+  });
+
+  it("full mode continues downloading after prefetchBytes completes", async () => {
+    const { fn: fetcher } = createRangeFetcher(data);
+    const cache = mockCache(storage, fetcher);
+    const vs = createVideoSession(TEST_URL, {
+      cache,
+      fetcher,
+      mimeType: 'video/webm; codecs="vp9"',
+      downloadMode: "full",
+      prefetchBytes: INITIAL_CHUNK,
+      chunkSize: 16 * 1024,
+      cacheInterval: 30,
+    });
+
     const readyEvents: PrefetchReadyEvent[] = [];
     vs.on("prefetchReady", (e) => readyEvents.push(e));
 
     vs.startCaching();
     expect(vs.phase).toBe("prefetching");
 
+    // Wait for prefetch to complete and cache loop to start
     await vi.waitFor(() => {
       expect(readyEvents.length).toBe(1);
+    }, { timeout: 2000 });
+
+    // Phase should transition to streaming after prefetch
+    expect(vs.phase).toBe("streaming");
+
+    // The full download should eventually complete the file
+    await vi.waitFor(async () => {
+      const pct = await vs.session.getBufferedPercent();
+      expect(pct).toBeGreaterThanOrEqual(0.9);
     }, { timeout: 5000 });
 
-    const pct = await vs.session.getBufferedPercent();
-    expect(pct).toBeGreaterThanOrEqual(0.9);
-
     vs.destroy();
+  });
+
+  it("progressive downloads less than full mode in the same time window", async () => {
+    const progressiveStorage = new MemoryStorageAdapter();
+    const { fn: progressiveFetcher } = createRangeFetcher(data);
+    const progressiveCache = mockCache(progressiveStorage, progressiveFetcher);
+    const vsProgressive = createVideoSession(TEST_URL, {
+      cache: progressiveCache,
+      fetcher: progressiveFetcher,
+      mimeType: 'video/webm; codecs="vp9"',
+      downloadMode: "progressive",
+      chunkSize: 16 * 1024,
+      cacheInterval: 30,
+    });
+
+    const fullStorage = new MemoryStorageAdapter();
+    const { fn: fullFetcher } = createRangeFetcher(data);
+    const fullCache = mockCache(fullStorage, fullFetcher);
+    const vsFull = createVideoSession(TEST_URL, {
+      cache: fullCache,
+      fetcher: fullFetcher,
+      mimeType: 'video/webm; codecs="vp9"',
+      downloadMode: "full",
+      chunkSize: 16 * 1024,
+      cacheInterval: 30,
+    });
+
+    vsProgressive.startCaching();
+    vsFull.startCaching();
+
+    await new Promise((r) => setTimeout(r, 600));
+
+    const progressivePct = await vsProgressive.session.getBufferedPercent();
+    const fullPct = await vsFull.session.getBufferedPercent();
+
+    expect(fullPct).toBeGreaterThan(progressivePct);
+
+    vsProgressive.destroy();
+    vsFull.destroy();
   });
 
   it("cache-level videoPrefetch.bufferAheadMs is passed to streaming session", async () => {

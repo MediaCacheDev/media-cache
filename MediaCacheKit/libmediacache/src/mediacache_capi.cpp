@@ -144,6 +144,14 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
         }
     }
 
+    cfg.videoPrefetch.prefetchBytes = c->prefetch_bytes;
+    if (c->buffer_ahead_ms > 0) {
+        cfg.videoPrefetch.bufferAheadMs = c->buffer_ahead_ms;
+    }
+    cfg.videoPrefetch.downloadMode = (c->default_prefetch_strategy == MC_PREFETCH_FULL)
+        ? PrefetchStrategy::Full
+        : PrefetchStrategy::Progressive;
+
     return cfg;
 }
 
@@ -236,9 +244,13 @@ mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* ur
                                int prefetch_strategy, int cache_strategy) {
     ensureIndexEntry(cast(cache), key, url);
     StreamingConfig config;
-    config.prefetchStrategy = (prefetch_strategy == MC_PREFETCH_FULL)
-        ? PrefetchStrategy::Full
-        : PrefetchStrategy::Progressive;
+    if (prefetch_strategy == MC_PREFETCH_DEFAULT) {
+        config.prefetchStrategy = cast(cache)->videoPrefetchDefaults().downloadMode;
+    } else {
+        config.prefetchStrategy = (prefetch_strategy == MC_PREFETCH_FULL)
+            ? PrefetchStrategy::Full
+            : PrefetchStrategy::Progressive;
+    }
     config.cacheStrategy = intToStrategy(cache_strategy);
     auto session = cast(cache)->createStreamingSession(key, url, config);
     auto* wrapper = new SessionWrapper{std::move(session)};

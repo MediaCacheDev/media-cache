@@ -707,6 +707,26 @@ export function createVideoSession(
     }
   }
 
+  function getPlayheadBytes(): number {
+    const total = session.totalSize ?? 0;
+    if (total <= 0) return 0;
+    if (!attachedVideo || !session.tracks.length) return 0;
+    const track = session.tracks[0];
+    if (!track.duration || !track.timescale) return 0;
+    const durationMs = (track.duration / track.timescale) * 1000;
+    if (durationMs <= 0) return 0;
+    return Math.floor((attachedVideo.currentTime * 1000 / durationMs) * total);
+  }
+
+  function getWindowBytes(): number {
+    const total = session.totalSize ?? 0;
+    const track = session.tracks?.[0];
+    if (!track?.duration || !track?.timescale || total <= 0) return chunkSize * 4;
+    const durationMs = (track.duration / track.timescale) * 1000;
+    if (durationMs <= 0) return chunkSize * 4;
+    return Math.floor((total / durationMs) * bufferAheadMs);
+  }
+
   function startCacheLoop(): void {
     stopCacheLoop();
     consecutiveCacheErrors = 0;
@@ -719,6 +739,7 @@ export function createVideoSession(
       try {
         let total = session.totalSize ?? 0;
 
+        // Probe phase: fetch first chunk to discover totalSize & metadata
         if (total === 0) {
           await session.requestRange(0, chunkSize);
           total = session.totalSize ?? 0;
@@ -732,15 +753,34 @@ export function createVideoSession(
           return;
         }
 
-        if (cachePosition >= total) {
-          stopCacheLoop();
-          isCaching = false;
-          return;
+        if (downloadMode === "progressive") {
+          // Progressive: only fetch within bufferAheadMs window around playhead
+          const playheadBytes = getPlayheadBytes();
+          const windowBytes = getWindowBytes();
+          const windowEnd = Math.min(playheadBytes + windowBytes, total);
+
+          if (await session.hasRange(playheadBytes, windowEnd)) {
+            return; // buffer ahead is sufficient — idle
+          }
+
+          const fetchStart = Math.max(playheadBytes, cachePosition);
+          if (fetchStart >= windowEnd) return;
+          const fetchEnd = Math.min(fetchStart + chunkSize, windowEnd);
+          await session.requestRange(fetchStart, fetchEnd);
+          cachePosition = fetchEnd;
+        } else {
+          // Full: sequential download from 0 to totalSize
+          if (cachePosition >= total) {
+            stopCacheLoop();
+            isCaching = false;
+            return;
+          }
+
+          const end = Math.min(cachePosition + chunkSize, total);
+          await session.requestRange(cachePosition, end);
+          cachePosition = end;
         }
 
-        const end = Math.min(cachePosition + chunkSize, total);
-        await session.requestRange(cachePosition, end);
-        cachePosition = end;
         consecutiveCacheErrors = 0;
         tryAutoResizeTee();
         await emitCacheProgress();
@@ -867,22 +907,20 @@ export function createVideoSession(
 
     if (prefetchBytes && !prefetchFired) {
       setPhase("prefetching");
-      doPrefetch().catch((err) => {
-        emit({
-          type: "error",
-          error: err instanceof Error ? err : new Error(String(err)),
-          phase: "cache",
+      doPrefetch()
+        .then(() => {
+          if (!destroyed && isCaching) {
+            setPhase("streaming");
+            startCacheLoop();
+          }
+        })
+        .catch((err) => {
+          emit({
+            type: "error",
+            error: err instanceof Error ? err : new Error(String(err)),
+            phase: "cache",
+          });
         });
-      });
-    } else if (downloadMode === "full") {
-      setPhase("prefetching");
-      doFullDownload().catch((err) => {
-        emit({
-          type: "error",
-          error: err instanceof Error ? err : new Error(String(err)),
-          phase: "cache",
-        });
-      });
     } else {
       setPhase("streaming");
       startCacheLoop();
@@ -904,21 +942,6 @@ export function createVideoSession(
       totalSize: total,
     });
 
-    await emitCacheProgress();
-  }
-
-  async function doFullDownload(): Promise<void> {
-    await session.requestRange(0, chunkSize);
-    const total = session.totalSize;
-    if (total && total > chunkSize) {
-      await session.requestRange(chunkSize, total);
-    }
-    prefetchFired = true;
-    emit({
-      type: "prefetchReady",
-      cachedBytes: total ?? 0,
-      totalSize: total ?? 0,
-    });
     await emitCacheProgress();
   }
 

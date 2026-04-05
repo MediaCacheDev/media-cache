@@ -18,6 +18,12 @@
 
 namespace mediacache {
 
+struct VideoPrefetchDefaults {
+    int64_t prefetchBytes = 0;       // 0 = no initial prefetch; per-session overrides take precedence
+    int64_t bufferAheadMs = 10000;   // streaming buffer-ahead window
+    PrefetchStrategy downloadMode = PrefetchStrategy::Progressive;
+};
+
 struct MediaCacheConfig {
     std::string basePath;
     int64_t maxCacheSize = 500 * 1024 * 1024;  // 500MB
@@ -34,6 +40,7 @@ struct MediaCacheConfig {
     ProactiveSweepConfig proactiveSweep;
     IdleCacheDecayConfig idleCacheDecay;
     VideoChunkingConfig videoChunking;
+    VideoPrefetchDefaults videoPrefetch;
 };
 
 class MediaCache {
@@ -123,6 +130,7 @@ public:
     BlockingReader& blockingReader();
     EventEmitter& eventEmitter();
     TeeBuffer& teeBuffer();
+    const VideoPrefetchDefaults& videoPrefetchDefaults() const { return config_.videoPrefetch; }
 
 private:
     MediaCacheConfig config_;

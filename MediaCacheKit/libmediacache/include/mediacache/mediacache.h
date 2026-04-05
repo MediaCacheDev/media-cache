@@ -25,12 +25,17 @@ typedef struct {
 #define MC_EVICTION_LFU    1
 #define MC_EVICTION_DECAY  2
 
-// Cache config — zero-initialize for defaults (500MB, CacheFirst, no TTL).
+// TTL sentinel: -1 = not specified (use server headers / no expiry).
+// 0 = expire immediately, >0 = TTL in seconds.
+#define MC_TTL_UNSET (-1)
+
+// Cache config — zero-initialize then set fields you care about.
+// NOTE: default_ttl should be set to MC_TTL_UNSET (-1) for server-driven caching.
 typedef struct {
     const char* base_path;
     int64_t max_size_bytes;       // 0 = use default (500MB)
     int default_strategy;         // CacheStrategy int (0=CacheFirst)
-    int64_t default_ttl;          // seconds, 0 = no TTL
+    int64_t default_ttl;          // seconds; MC_TTL_UNSET (-1) = use server headers, 0 = expire immediately
     int max_concurrent_downloads; // 0 = use default (6)
     int64_t cleanup_interval_ms;  // 0 = use default (3600000)
     int debug;                    // boolean
@@ -57,6 +62,11 @@ typedef struct {
     int video_chunking_enabled;                           // boolean
     int64_t video_chunk_size_bytes;                        // 0 = use default (2MB), progressive only
     const char* video_chunk_default_eviction_granularity;  // "video" or "chunk", NULL = "video"
+
+    // Video prefetch defaults (used when mc_create_session gets MC_PREFETCH_DEFAULT)
+    int64_t prefetch_bytes;             // 0 = no initial prefetch
+    int64_t buffer_ahead_ms;            // 0 = use default (10000ms)
+    int default_prefetch_strategy;      // MC_PREFETCH_PROGRESSIVE (0) or MC_PREFETCH_FULL (1)
 } mc_config_t;
 
 // Lifecycle
@@ -76,10 +86,10 @@ typedef struct {
     const char* error;    // NULL when no error; set on CacheOnly miss etc.
 } mc_get_result_t;
 
-// Get options — zero-initialize for defaults (CacheFirst, no TTL, no extras).
+// Get options — set ttl to MC_TTL_UNSET (-1) for server-driven TTL.
 typedef struct {
     int strategy;                 // CacheStrategy int (0=CacheFirst)
-    int64_t ttl;                  // seconds, 0 = no TTL
+    int64_t ttl;                  // seconds; MC_TTL_UNSET (-1) = use server headers, 0 = expire immediately
     const char* cache_key;        // NULL = use url as key
     int ignore_server_headers;    // boolean
     const char* integrity;        // expected hash, NULL = skip
@@ -104,9 +114,10 @@ void mc_invalidate(mc_cache_t cache, const char* key);
 int mc_invalidate_by_tag(mc_cache_t cache, const char* tag);
 void mc_clear(mc_cache_t cache);
 
-// Prefetch strategy constants for mc_create_session
+// Prefetch strategy constants for mc_create_session and mc_config_t.default_prefetch_strategy
 #define MC_PREFETCH_PROGRESSIVE  0
 #define MC_PREFETCH_FULL         1
+#define MC_PREFETCH_DEFAULT     -1  // Use cache-level default_prefetch_strategy
 
 // Streaming
 mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url,

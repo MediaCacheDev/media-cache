@@ -62,6 +62,11 @@ typedef struct {
     int video_chunking_enabled;                           // boolean
     int64_t video_chunk_size_bytes;                        // 0 = use default (2MB), progressive only
     const char* video_chunk_default_eviction_granularity;  // "video" or "chunk", NULL = "video"
+
+    // Video prefetch defaults (used when mc_create_session gets MC_PREFETCH_DEFAULT)
+    int64_t prefetch_bytes;             // 0 = no initial prefetch
+    int64_t buffer_ahead_ms;            // 0 = use default (10000ms)
+    int default_prefetch_strategy;      // MC_PREFETCH_PROGRESSIVE (0) or MC_PREFETCH_FULL (1)
 } mc_config_t;
 
 // Lifecycle
@@ -109,9 +114,10 @@ void mc_invalidate(mc_cache_t cache, const char* key);
 int mc_invalidate_by_tag(mc_cache_t cache, const char* tag);
 void mc_clear(mc_cache_t cache);
 
-// Prefetch strategy constants for mc_create_session
+// Prefetch strategy constants for mc_create_session and mc_config_t.default_prefetch_strategy
 #define MC_PREFETCH_PROGRESSIVE  0
 #define MC_PREFETCH_FULL         1
+#define MC_PREFETCH_DEFAULT     -1  // Use cache-level default_prefetch_strategy
 
 // Streaming
 mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url,
