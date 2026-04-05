@@ -12,6 +12,9 @@ import path from "path";
  *     /cdn/image.bin?etag=abc123            → ETag: "abc123"
  *   Default: Cache-Control: max-age=3600
  */
+const VALID_BEARER_TOKEN = "test-token-abc123";
+const VALID_SESSION_COOKIE = "sid=e2e-session-xyz";
+
 function requestCounterPlugin(): Plugin {
   const log: { url: string; headers: Record<string, string> }[] = [];
 
@@ -38,6 +41,52 @@ function requestCounterPlugin(): Plugin {
           });
 
           const parsed = new URL(req.url, "http://localhost");
+
+          // ── Auth: Bearer token routes (/cdn/auth/*) ──
+          if (parsed.pathname.startsWith("/cdn/auth/")) {
+            const authHeader = req.headers.authorization;
+            if (authHeader !== `Bearer ${VALID_BEARER_TOKEN}`) {
+              const body = JSON.stringify({ error: "unauthorized" });
+              res.writeHead(401, {
+                "Content-Type": "application/json",
+                "Content-Length": String(Buffer.byteLength(body)),
+                "WWW-Authenticate": 'Bearer realm="e2e"',
+              });
+              res.end(body);
+              return;
+            }
+            const body = "auth-ok-response";
+            res.writeHead(200, {
+              "Content-Type": "application/octet-stream",
+              "Content-Length": String(Buffer.byteLength(body)),
+              "Cache-Control": "max-age=3600",
+            });
+            res.end(body);
+            return;
+          }
+
+          // ── Auth: Cookie-gated routes (/cdn/cookie/*) ──
+          if (parsed.pathname.startsWith("/cdn/cookie/")) {
+            const cookieHeader = req.headers.cookie ?? "";
+            if (!cookieHeader.includes("sid=e2e-session-xyz")) {
+              const body = JSON.stringify({ error: "forbidden" });
+              res.writeHead(403, {
+                "Content-Type": "application/json",
+                "Content-Length": String(Buffer.byteLength(body)),
+              });
+              res.end(body);
+              return;
+            }
+            const body = "cookie-ok-response";
+            res.writeHead(200, {
+              "Content-Type": "application/octet-stream",
+              "Content-Length": String(Buffer.byteLength(body)),
+              "Cache-Control": "max-age=3600",
+            });
+            res.end(body);
+            return;
+          }
+
           const cc = parsed.searchParams.get("cc") ?? "max-age=3600";
           const etag = parsed.searchParams.get("etag");
 

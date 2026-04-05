@@ -66,13 +66,53 @@ export class OPFSStorageAdapter implements StorageAdapter {
     await writable.close();
   }
 
-  async delete(key: string): Promise<void> {
+  /**
+   * Write a `.meta` JSON sidecar for a key. The SW range handler reads these
+   * to learn `totalSize` and `contentType` when serving `206 Partial Content`.
+   * Call after writing the data file (or progressively updating it).
+   */
+  async writeMeta(
+    key: string,
+    meta: { totalSize: number; contentType: string; ranges?: [number, number][] },
+  ): Promise<void> {
+    const dir = await this.getDir();
+    const filename = keyToFilename(key) + ".meta";
+    const handle = await dir.getFileHandle(filename, { create: true });
+    const writable = await handle.createWritable();
+    await writable.write(JSON.stringify(meta));
+    await writable.close();
+  }
+
+  /**
+   * Read the `.meta` sidecar for a key (if it exists).
+   */
+  async readMeta(
+    key: string,
+  ): Promise<{ totalSize: number; contentType: string; ranges?: [number, number][] } | null> {
     try {
       const dir = await this.getDir();
-      await dir.removeEntry(keyToFilename(key));
+      const filename = keyToFilename(key) + ".meta";
+      const handle = await dir.getFileHandle(filename);
+      const file = await handle.getFile();
+      const text = await file.text();
+      return JSON.parse(text);
+    } catch {
+      return null;
+    }
+  }
+
+  async delete(key: string): Promise<void> {
+    const dir = await this.getDir();
+    const filename = keyToFilename(key);
+    try {
+      await dir.removeEntry(filename);
     } catch (err: any) {
-      if (err?.name === "NotFoundError") return;
-      throw err;
+      if (err?.name !== "NotFoundError") throw err;
+    }
+    try {
+      await dir.removeEntry(filename + ".meta");
+    } catch {
+      // .meta may not exist — that's fine
     }
   }
 
@@ -103,6 +143,7 @@ export class OPFSStorageAdapter implements StorageAdapter {
     const dir = await this.getDir();
     const keys: string[] = [];
     for await (const name of (dir as any).keys()) {
+      if (name.endsWith(".meta")) continue;
       try {
         const key = filenameToKey(name);
         if (!prefix || key.startsWith(prefix)) {
@@ -119,7 +160,7 @@ export class OPFSStorageAdapter implements StorageAdapter {
     const dir = await this.getDir();
     let total = 0;
     for await (const [name, handle] of (dir as any).entries()) {
-      if (handle.kind === "file") {
+      if (handle.kind === "file" && !name.endsWith(".meta")) {
         const file = await (handle as FileSystemFileHandle).getFile();
         total += file.size;
       }
