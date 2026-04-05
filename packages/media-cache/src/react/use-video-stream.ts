@@ -5,14 +5,12 @@ import type {
   VideoSessionPhase,
 } from "../video/mse-session.js";
 import { createVideoSession } from "../video/mse-session.js";
-import type { StorageAdapter, Fetcher } from "../types.js";
+import type { Fetcher } from "../types.js";
 import { useMediaCacheContext } from "./context.js";
 
 export interface VideoStreamOptions {
   /** MIME type with codec string, e.g. 'video/webm; codecs="vp9"'. Required for MSE. */
   mimeType: string;
-  /** Override the cache's storage adapter for this session. */
-  storage?: StorageAdapter;
   /** Override the cache's fetcher for this session. */
   fetcher?: Fetcher;
   /** Cache key override. Defaults to the URL. */
@@ -23,8 +21,12 @@ export interface VideoStreamOptions {
   feedInterval?: number;
   /** How often to issue range requests (ms). */
   cacheInterval?: number;
-  /** Initial bytes to prefetch before playback. */
+  /** Bytes to prefetch before playback starts (fast-start). Falls back to cache.videoPrefetch.prefetchBytes. */
+  prefetchBytes?: number;
+  /** @deprecated Use prefetchBytes. */
   initialChunkSize?: number;
+  /** Download mode: 'progressive' streams sequentially, 'full' downloads entire file. */
+  downloadMode?: "progressive" | "full";
   /** Stop downloading when the user pauses. */
   pauseOnPause?: boolean;
   /** Automatically start caching + attach when the URL changes. Defaults to true. */
@@ -114,14 +116,16 @@ export function useVideoStream(
     }
 
     const sessionConfig: VideoSessionConfig = {
-      storage: options.storage ?? cache._storage,
+      cache,
       mimeType: options.mimeType,
-      fetcher: options.fetcher ?? cache._fetcher,
+      fetcher: options.fetcher,
       cacheKey: options.cacheKey,
       chunkSize: options.chunkSize,
       feedInterval: options.feedInterval,
       cacheInterval: options.cacheInterval,
+      prefetchBytes: options.prefetchBytes,
       initialChunkSize: options.initialChunkSize,
+      downloadMode: options.downloadMode,
       pauseOnPause: options.pauseOnPause,
     };
 

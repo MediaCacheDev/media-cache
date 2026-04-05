@@ -122,4 +122,6 @@ export type {
   SyncResult,
   EvictionPolicyType,
   DecayPolicyConfig,
+  VideoPrefetchConfig,
+  VideoChunkingConfig,
 } from "./types.js";

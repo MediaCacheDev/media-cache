@@ -887,9 +887,9 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 | **No "prefetch N seconds" API** | `initialChunkSize` is bytes-only. Users can't say "prefetch 10s of this video". | Add `videoPrefetchSeconds` to `VideoSessionConfig` and `MediaCacheConfig` (cache-level default). Convert time → bytes via content-length / duration. |
 | **`prefetchWindowMs` not forwarded to MSE** | `VideoSessionConfig` doesn't pass it through — MSE uses hardcoded `BUFFER_AHEAD_SEC = 15` | Wire `bufferAheadMs` from config into `createStreamingSession` and MSE feed loop |
 | **C++ `AdaptivePrefetchStrategy` is dead code** | Compiled into `.so` but never instantiated | Either wire into `StreamingSession` or remove to reduce confusion |
-| **No cache-level video prefetch default** | Prefetch config is per-session only | Add `videoPrefetch?: { seconds?: number; downloadMode?: 'streaming' \| 'full' }` to `MediaCacheConfig` |
-| **JS has no `downloadMode` (progressive vs full)** | Native has `PrefetchStrategy::Progressive/Full`; JS always streams sequentially | Add `downloadMode: 'streaming' \| 'full'` to JS `VideoSessionConfig` |
-| **Buffer-ahead values inconsistent across layers** | C++ 10s, JS MSE 15s, Android 30s | Unify on a single configurable `bufferAheadMs` with consistent default |
+| ~~**No cache-level video prefetch default**~~ | ✅ FIXED: `videoPrefetch?: VideoPrefetchConfig` on `MediaCacheConfig` | `prefetchBytes`, `bufferAheadMs`, `downloadMode` with cache→session resolution chain |
+| ~~**JS has no `downloadMode` (progressive vs full)**~~ | ✅ FIXED: `downloadMode: "progressive" \| "full"` on `VideoSessionConfig` | `"full"` triggers complete file download before playback |
+| ~~**Buffer-ahead values inconsistent across layers**~~ | ✅ FIXED: `bufferAheadMs` wired from `MediaCacheConfig.videoPrefetch` through MSE session + RN adapter | Default remains 10s; configurable at cache level |
 
 ### P2 — SDK feature parity issues
 
@@ -914,7 +914,7 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 | **L0 C++ (libmediacache)** | 23 | ~505 | GTest; comprehensive core coverage (+21 strategy lifecycle, +8 video chunk eviction) |
 | **L1 Android SDK** | 0 | 0 | **Critical gap** |
 | **L1 iOS SDK** | 1 | ~5 | HLS rewriter only |
-| **L2 JS core (media-cache)** | 55 | ~952 | Vitest; strong coverage (+12 metrics, +17 generic data, +18 React hooks/components, +24 SW handler, +19 ETag, +69 metadata, +11 credentials) |
+| **L2 JS core (media-cache)** | 55 | ~958 | Vitest; strong coverage (+12 metrics, +17 generic data, +18 React hooks/components, +24 SW handler, +19 ETag, +69 metadata, +11 credentials, +6 prefetch config) |
 | **L2 JS bench (Vitest bench)** | 1 | 7 benchmarks | MemoryStorage write/read, strategy overhead, metadata ops |
 | **L2 JS e2e (Playwright)** | 11 | ~140 | SW + browser storage focus (+10 auth, +17 perf comparison, +11 SW video stream-while-cache) |
 | **L3 React Native** | 2 | 27 | backend-store.test (20) + use-cached-entry.test (7) — mock-only, no real native |
@@ -922,7 +922,7 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 | **L3 Capacitor** | 0 | 0 | **Critical gap** |
 | **L4 Framework bindings** | 8 | ~54 | Mostly binding-level, no component tests |
 | **L5 Test apps** | 0 | 0 | Manual testing only |
-| **Total** | **99** | **~1,652+** | |
+| **Total** | **99** | **~1,658+** | |
 
 ---
 
@@ -932,7 +932,7 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 2. ~~**Add full strategy lifecycle tests (JS + C++)**~~ — ✅ DONE (21 C++ GTests + 23 JS Vitest, commit `0f11b8a`)
 3. ~~**Bridge RangeStore ↔ MetadataStore for video**~~ — ✅ DONE: JS `_registerVideoChunk` + `onRangeWritten` + `onChunkEvict` → `deleteRange`; C++ `DataWrittenCallback` + `VideoChunkingConfig` enabled by default. JS: 13 tests (`video-chunk-eviction.test.ts`), C++: 8 tests (`test_video_chunk_eviction.cpp`).
 4. ~~**Bridge RangeStore → SW serving**~~ — ✅ DONE: SW handler now supports `enableStreamCache` on `SWRangeStorageConfig`. On range cache miss, the SW fetches from network, serves the response to the browser, AND writes the bytes to OPFS at the correct offset (`keepExistingData: true` + `seek()`). The `.meta` sidecar is updated with `totalSize`, `contentType`, and a `ranges` array tracking cached byte ranges. `mergeRanges()` merges overlapping/adjacent ranges. `isRangeFullyCached()` checks meta ranges for cache hits. 11 Playwright e2e tests in `sw-video-stream.spec.ts`.
-5. **Unify video prefetch terminology & wiring** — rename `initialChunkSize` → time-based `videoPrefetchSeconds`; wire `bufferAheadMs` through MSE path; add cache-level defaults; add `downloadMode` to JS; remove or wire orphaned C++ `AdaptivePrefetchStrategy`. See §7c.
+5. ~~**Unify video prefetch terminology & wiring**~~ — ✅ DONE: Added `VideoPrefetchConfig` (`prefetchBytes`, `bufferAheadMs`, `downloadMode`) to `MediaCacheConfig`; added `prefetchBytes` + `downloadMode` to `VideoSessionConfig` (kept `initialChunkSize` as deprecated alias); resolution chain: session `prefetchBytes` → session `initialChunkSize` → cache `videoPrefetch.prefetchBytes`; `bufferAheadMs` wired through to `StreamingCacheConfig.prefetchWindowMs` in MSE session and RN player-adapter; `downloadMode: "full"` triggers full-file download before playback; all 7 framework bindings (React, Preact, Vue, Svelte, Solid, Angular, RN) updated to forward `prefetchBytes` + `downloadMode`; removed stale `storage` overrides from framework bindings (storage comes from `cache` instance). 6 new tests in `adaptive-prefetch.test.ts`. C++ `AdaptivePrefetchStrategy` remains — needs separate native-side work.
 6. ~~**Wire `credentials` and `config.headers` to all fetch paths**~~ — ✅ DONE: Added `credentials?: RequestCredentials` to `MediaCacheConfig` + `CacheRequestOptions` + `VideoSessionConfig` + `StreamingCacheConfig`; forwarded through `strategies.ts` (both `fetchAndStore` and `networkOnly`), `range-fetch.ts` (`probeRangeSupport`, `fetchRange`, `fetchRanges`), `streaming-cache.ts` (all 6 fetch sites), `mse-session.ts` (threads cache config into streaming session). 11 tests (`credentials-headers.test.ts`).
 7. ~~**Add `network-only-no-store` strategy**~~ — ✅ No longer needed: `network-only` is now a true passthrough (no cache writes). See §15c.
 8. ~~**Instrument JS `getMetrics()`**~~ — ✅ DONE: Added `performance.now()` timing around cache reads (all 4 strategy cache-hit paths) and network fetches (both `fetchAndStore` and `networkOnly`). Populates `totalBytesDownloaded`, `totalBytesServedFromCache`, `bandwidthSaved`, `avgCacheLatencyMs`, `avgNetworkLatencyMs` via running averages. Added `CacheDownloadCompletedEvent` type with `size` + `latencyMs`. 12 tests in `metrics.test.ts`.

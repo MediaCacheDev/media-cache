@@ -176,6 +176,16 @@ export interface VideoChunkingConfig {
   defaultEvictionGranularity?: string;
 }
 
+/** Video prefetch configuration — cache-level defaults for video sessions. */
+export interface VideoPrefetchConfig {
+  /** Bytes to prefetch before playback starts (fast-start). Per-session overrides take precedence. */
+  prefetchBytes?: number;
+  /** Buffer-ahead window in milliseconds during streaming. Default: 10000 (10s). */
+  bufferAheadMs?: number;
+  /** Download mode: 'progressive' streams sequentially, 'full' downloads entire file. Default: 'progressive'. */
+  downloadMode?: "progressive" | "full";
+}
+
 /** Options for createMediaCache — the birth configuration of the cache. */
 export interface MediaCacheConfig {
   /** Instance name — used to namespace internal keys when multiple caches share a StorageAdapter. */
@@ -233,6 +243,8 @@ export interface MediaCacheConfig {
   idleCacheDecay?: IdleCacheDecayConfig;
   /** Video chunking — enables chunk-level storage and eviction for video files. */
   videoChunking?: VideoChunkingConfig;
+  /** Video prefetch defaults — applied to all video sessions unless overridden per-session. */
+  videoPrefetch?: VideoPrefetchConfig;
   /**
    * When true, indicates a Service Worker is controlling fetch events and
    * can serve cached resources transparently. In this mode, `cache.get()`

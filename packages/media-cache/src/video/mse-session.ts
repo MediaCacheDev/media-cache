@@ -36,8 +36,12 @@ export interface VideoSessionConfig {
   chunkSize?: number;
   feedInterval?: number;
   cacheInterval?: number;
-  /** Initial bytes to prefetch before playback (default: full sequential). Set to e.g. 1MB for fast start. */
+  /** Bytes to prefetch before playback starts (fast-start). Falls back to cache.videoPrefetch.prefetchBytes. */
+  prefetchBytes?: number;
+  /** @deprecated Use prefetchBytes. */
   initialChunkSize?: number;
+  /** Download mode: 'progressive' streams sequentially, 'full' downloads entire file. Falls back to cache config. */
+  downloadMode?: "progressive" | "full";
   /** Stop downloading when user pauses (default: false — continues in background). */
   pauseOnPause?: boolean;
   /** Called when a streaming session is created or when totalSize is discovered. */
@@ -185,6 +189,7 @@ export function createVideoSession(
 ): VideoSession {
   const cacheInstance = config.cache;
   const storage = cacheInstance._storage;
+  const vpDefaults = cacheInstance._config?.videoPrefetch;
   const {
     fetcher = cacheInstance._fetcher ?? globalFetch(),
     mimeType,
@@ -192,11 +197,13 @@ export function createVideoSession(
     chunkSize = 128 * 1024,
     feedInterval = 80,
     cacheInterval = 120,
-    initialChunkSize,
     pauseOnPause = false,
     teeCapacity,
     teeSeconds,
   } = config;
+  const prefetchBytes = config.prefetchBytes ?? config.initialChunkSize ?? vpDefaults?.prefetchBytes;
+  const bufferAheadMs = vpDefaults?.bufferAheadMs ?? 10_000;
+  const downloadMode = config.downloadMode ?? vpDefaults?.downloadMode ?? "progressive";
 
   if (typeof MediaSource === "undefined") {
     throw new Error(
@@ -220,6 +227,7 @@ export function createVideoSession(
     fetcher,
     emitter,
     {
+      prefetchWindowMs: bufferAheadMs,
       strategy: config.strategy ?? cacheInstance.defaultStrategy,
       headers: config.headers ?? cacheInstance._config?.headers,
       credentials: config.credentials ?? cacheInstance._config?.credentials,
@@ -857,9 +865,18 @@ export function createVideoSession(
     isCaching = true;
     consecutiveCacheErrors = 0;
 
-    if (initialChunkSize && !prefetchFired) {
+    if (prefetchBytes && !prefetchFired) {
       setPhase("prefetching");
       doPrefetch().catch((err) => {
+        emit({
+          type: "error",
+          error: err instanceof Error ? err : new Error(String(err)),
+          phase: "cache",
+        });
+      });
+    } else if (downloadMode === "full") {
+      setPhase("prefetching");
+      doFullDownload().catch((err) => {
         emit({
           type: "error",
           error: err instanceof Error ? err : new Error(String(err)),
@@ -875,7 +892,7 @@ export function createVideoSession(
   }
 
   async function doPrefetch(): Promise<void> {
-    const prefetchEnd = initialChunkSize!;
+    const prefetchEnd = prefetchBytes!;
     await session.requestRange(0, prefetchEnd);
 
     const total = session.totalSize ?? 0;
@@ -887,6 +904,21 @@ export function createVideoSession(
       totalSize: total,
     });
 
+    await emitCacheProgress();
+  }
+
+  async function doFullDownload(): Promise<void> {
+    await session.requestRange(0, chunkSize);
+    const total = session.totalSize;
+    if (total && total > chunkSize) {
+      await session.requestRange(chunkSize, total);
+    }
+    prefetchFired = true;
+    emit({
+      type: "prefetchReady",
+      cachedBytes: total ?? 0,
+      totalSize: total ?? 0,
+    });
     await emitCacheProgress();
   }
 

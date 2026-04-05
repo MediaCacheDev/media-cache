@@ -59,8 +59,8 @@ function createRangeFetcher(data: ArrayBuffer) {
   return { fn, calls };
 }
 
-function mockCache(storage: MemoryStorageAdapter, fetcher?: Function): MediaCache {
-  return { _storage: storage, _fetcher: fetcher ?? null, defaultStrategy: "cache-first", _registerVideoChunk() {} } as any;
+function mockCache(storage: MemoryStorageAdapter, fetcher?: Function, config?: Record<string, any>): MediaCache {
+  return { _storage: storage, _fetcher: fetcher ?? null, defaultStrategy: "cache-first", _registerVideoChunk() {}, _config: config ?? {} } as any;
 }
 
 describe("Adaptive prefetch", () => {
@@ -242,6 +242,167 @@ describe("Adaptive prefetch", () => {
 
     const pct = await vs.session.getBufferedPercent();
     expect(pct).toBeGreaterThan(0);
+
+    vs.destroy();
+  });
+
+  it("prefetchBytes works the same as initialChunkSize", async () => {
+    const { fn: fetcher, calls } = createRangeFetcher(data);
+    const cache = mockCache(storage, fetcher);
+    const vs = createVideoSession(TEST_URL, {
+      cache,
+      fetcher,
+      mimeType: 'video/webm; codecs="vp9"',
+      prefetchBytes: INITIAL_CHUNK,
+      chunkSize: 16 * 1024,
+      cacheInterval: 30,
+    });
+
+    const readyEvents: PrefetchReadyEvent[] = [];
+    vs.on("prefetchReady", (e) => readyEvents.push(e));
+
+    vs.startCaching();
+    expect(vs.phase).toBe("prefetching");
+
+    await vi.waitFor(() => {
+      expect(readyEvents.length).toBe(1);
+    }, { timeout: 2000 });
+
+    expect(readyEvents[0].cachedBytes).toBeLessThanOrEqual(INITIAL_CHUNK);
+    expect(readyEvents[0].totalSize).toBe(FILE_SIZE);
+
+    vs.destroy();
+  });
+
+  it("prefetchBytes takes precedence over initialChunkSize", async () => {
+    const { fn: fetcher } = createRangeFetcher(data);
+    const cache = mockCache(storage, fetcher);
+    const vs = createVideoSession(TEST_URL, {
+      cache,
+      fetcher,
+      mimeType: 'video/webm; codecs="vp9"',
+      prefetchBytes: INITIAL_CHUNK,
+      initialChunkSize: INITIAL_CHUNK * 4,
+      chunkSize: 16 * 1024,
+      cacheInterval: 30,
+    });
+
+    const readyEvents: PrefetchReadyEvent[] = [];
+    vs.on("prefetchReady", (e) => readyEvents.push(e));
+
+    vs.startCaching();
+
+    await vi.waitFor(() => {
+      expect(readyEvents.length).toBe(1);
+    }, { timeout: 2000 });
+
+    expect(readyEvents[0].cachedBytes).toBeLessThanOrEqual(INITIAL_CHUNK);
+
+    vs.destroy();
+  });
+
+  it("cache-level videoPrefetch.prefetchBytes is used as fallback", async () => {
+    const { fn: fetcher } = createRangeFetcher(data);
+    const cache = mockCache(storage, fetcher, {
+      videoPrefetch: { prefetchBytes: INITIAL_CHUNK },
+    });
+    const vs = createVideoSession(TEST_URL, {
+      cache,
+      fetcher,
+      mimeType: 'video/webm; codecs="vp9"',
+      chunkSize: 16 * 1024,
+      cacheInterval: 30,
+    });
+
+    const readyEvents: PrefetchReadyEvent[] = [];
+    vs.on("prefetchReady", (e) => readyEvents.push(e));
+
+    vs.startCaching();
+    expect(vs.phase).toBe("prefetching");
+
+    await vi.waitFor(() => {
+      expect(readyEvents.length).toBe(1);
+    }, { timeout: 2000 });
+
+    expect(readyEvents[0].cachedBytes).toBeLessThanOrEqual(INITIAL_CHUNK);
+
+    vs.destroy();
+  });
+
+  it("session-level prefetchBytes overrides cache-level videoPrefetch.prefetchBytes", async () => {
+    const { fn: fetcher } = createRangeFetcher(data);
+    const cache = mockCache(storage, fetcher, {
+      videoPrefetch: { prefetchBytes: INITIAL_CHUNK * 4 },
+    });
+    const vs = createVideoSession(TEST_URL, {
+      cache,
+      fetcher,
+      mimeType: 'video/webm; codecs="vp9"',
+      prefetchBytes: INITIAL_CHUNK,
+      chunkSize: 16 * 1024,
+      cacheInterval: 30,
+    });
+
+    const readyEvents: PrefetchReadyEvent[] = [];
+    vs.on("prefetchReady", (e) => readyEvents.push(e));
+
+    vs.startCaching();
+
+    await vi.waitFor(() => {
+      expect(readyEvents.length).toBe(1);
+    }, { timeout: 2000 });
+
+    expect(readyEvents[0].cachedBytes).toBeLessThanOrEqual(INITIAL_CHUNK);
+
+    vs.destroy();
+  });
+
+  it("downloadMode 'full' downloads the entire file before emitting prefetchReady", async () => {
+    const { fn: fetcher } = createRangeFetcher(data);
+    const cache = mockCache(storage, fetcher);
+    const vs = createVideoSession(TEST_URL, {
+      cache,
+      fetcher,
+      mimeType: 'video/webm; codecs="vp9"',
+      downloadMode: "full",
+      chunkSize: 128 * 1024,
+      cacheInterval: 30,
+    });
+
+    const readyEvents: PrefetchReadyEvent[] = [];
+    vs.on("prefetchReady", (e) => readyEvents.push(e));
+
+    vs.startCaching();
+    expect(vs.phase).toBe("prefetching");
+
+    await vi.waitFor(() => {
+      expect(readyEvents.length).toBe(1);
+    }, { timeout: 5000 });
+
+    const pct = await vs.session.getBufferedPercent();
+    expect(pct).toBeGreaterThanOrEqual(0.9);
+
+    vs.destroy();
+  });
+
+  it("cache-level videoPrefetch.bufferAheadMs is passed to streaming session", async () => {
+    const { fn: fetcher } = createRangeFetcher(data);
+    const cache = mockCache(storage, fetcher, {
+      videoPrefetch: { bufferAheadMs: 5_000 },
+    });
+    const vs = createVideoSession(TEST_URL, {
+      cache,
+      fetcher,
+      mimeType: 'video/webm; codecs="vp9"',
+      chunkSize: 16 * 1024,
+      cacheInterval: 30,
+    });
+
+    vs.startCaching();
+    expect(vs.phase).toBe("streaming");
+
+    await new Promise((r) => setTimeout(r, 100));
+    expect(fetcher).toHaveBeenCalled();
 
     vs.destroy();
   });

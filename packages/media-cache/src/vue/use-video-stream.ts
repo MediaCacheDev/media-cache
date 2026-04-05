@@ -4,18 +4,22 @@ import type {
   VideoSessionPhase,
 } from "../video/mse-session.js";
 import { createVideoSession } from "../video/mse-session.js";
-import type { MediaCache, StorageAdapter, Fetcher } from "../types.js";
+import type { MediaCache, Fetcher } from "../types.js";
 import type { Ref, VueApi } from "./types.js";
 
 export interface VideoStreamOptions {
   mimeType: string;
-  storage?: StorageAdapter;
   fetcher?: Fetcher;
   cacheKey?: string;
   chunkSize?: number;
   feedInterval?: number;
   cacheInterval?: number;
+  /** Bytes to prefetch before playback starts (fast-start). */
+  prefetchBytes?: number;
+  /** @deprecated Use prefetchBytes. */
   initialChunkSize?: number;
+  /** Download mode: 'progressive' streams sequentially, 'full' downloads entire file. */
+  downloadMode?: "progressive" | "full";
   pauseOnPause?: boolean;
   autoStart?: boolean;
 }
@@ -99,14 +103,16 @@ export function useVideoStream(
     if (!targetUrl) return;
 
     const cfg: VideoSessionConfig = {
-      storage: options.storage ?? cache._storage,
+      cache,
       mimeType: options.mimeType,
-      fetcher: options.fetcher ?? cache._fetcher,
+      fetcher: options.fetcher,
       cacheKey: options.cacheKey,
       chunkSize: options.chunkSize,
       feedInterval: options.feedInterval,
       cacheInterval: options.cacheInterval,
+      prefetchBytes: options.prefetchBytes,
       initialChunkSize: options.initialChunkSize,
+      downloadMode: options.downloadMode,
       pauseOnPause: options.pauseOnPause,
     };
 
