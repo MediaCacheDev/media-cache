@@ -29,6 +29,20 @@ export interface SWRangeStorageConfig {
    * ```
    */
   resolveKey?: (url: string) => string;
+  /**
+   * When true, cache misses are fetched from the network and the response
+   * is written to OPFS in the background (stream-while-cache). Subsequent
+   * requests for the same byte range are served from OPFS.
+   *
+   * The `.meta` sidecar is updated with `totalSize`, `contentType`, and a
+   * `ranges` array tracking which byte ranges are cached. This enables
+   * sparse caching — seeks to uncached positions trigger a network fetch
+   * that is also cached for later.
+   *
+   * Default: false (legacy behavior — cache miss falls through to network
+   * without caching).
+   */
+  enableStreamCache?: boolean;
 }
 
 /** Configuration for the Service Worker fetch handler. */

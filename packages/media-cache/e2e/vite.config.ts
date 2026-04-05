@@ -101,6 +101,63 @@ function requestCounterPlugin(): Plugin {
             return;
           }
 
+          // ── Bench: configurable-size payload (/cdn/bench/*?size=N) ──
+          if (parsed.pathname.startsWith("/cdn/bench/")) {
+            const sizeParam = parseInt(parsed.searchParams.get("size") ?? "4096", 10);
+            const size = Math.min(sizeParam, 4 * 1024 * 1024);
+            const body = Buffer.alloc(size, 0x42);
+            res.writeHead(200, {
+              "Content-Type": "application/octet-stream",
+              "Content-Length": String(size),
+              "Cache-Control": "max-age=3600",
+            });
+            res.end(body);
+            return;
+          }
+
+          // ── Video: range-aware route (/cdn/video/*?size=N) ──
+          // Supports Range requests → 206, full requests → 200.
+          // Each byte is deterministic: (index & 0xff) so tests can verify content.
+          if (parsed.pathname.startsWith("/cdn/video/")) {
+            const totalSize = Math.min(
+              parseInt(parsed.searchParams.get("size") ?? "131072", 10),
+              4 * 1024 * 1024,
+            );
+            const ct = parsed.searchParams.get("ct") ?? "video/mp4";
+            const rangeHeader = req.headers.range;
+
+            if (rangeHeader) {
+              const m = rangeHeader.match(/^bytes=(\d*)-(\d*)$/);
+              if (m) {
+                let start = m[1] !== "" ? parseInt(m[1], 10) : 0;
+                let end = m[2] !== "" ? parseInt(m[2], 10) : totalSize - 1;
+                start = Math.max(0, Math.min(start, totalSize - 1));
+                end = Math.max(start, Math.min(end, totalSize - 1));
+                const len = end - start + 1;
+                const chunk = Buffer.alloc(len);
+                for (let i = 0; i < len; i++) chunk[i] = (start + i) & 0xff;
+                res.writeHead(206, {
+                  "Content-Type": ct,
+                  "Content-Length": String(len),
+                  "Content-Range": `bytes ${start}-${end}/${totalSize}`,
+                  "Accept-Ranges": "bytes",
+                });
+                res.end(chunk);
+                return;
+              }
+            }
+
+            const body = Buffer.alloc(totalSize);
+            for (let i = 0; i < totalSize; i++) body[i] = i & 0xff;
+            res.writeHead(200, {
+              "Content-Type": ct,
+              "Content-Length": String(totalSize),
+              "Accept-Ranges": "bytes",
+            });
+            res.end(body);
+            return;
+          }
+
           const responseHeaders: Record<string, string> = {
             "Content-Type": "application/octet-stream",
             "Content-Length": "15",

@@ -1,4 +1,4 @@
-import { OPFSStorageAdapter, CacheApiStorageAdapter } from "media-cache/web";
+import { OPFSStorageAdapter, CacheApiStorageAdapter, IndexedDBStorageAdapter } from "media-cache/web";
 import {
   registerMediaCacheSW,
   isServiceWorkerControlling,
@@ -24,6 +24,7 @@ declare global {
     readOPFSFileSize: (key: string, dirName?: string) => Promise<number>;
     OPFSStorageAdapter: typeof OPFSStorageAdapter;
     CacheApiStorageAdapter: typeof CacheApiStorageAdapter;
+    IndexedDBStorageAdapter: typeof IndexedDBStorageAdapter;
     MemoryStorageAdapter: typeof MemoryStorageAdapter;
     HARNESS_READY: boolean;
   }
@@ -99,5 +100,6 @@ window.createMediaCache = (config) => createMediaCache({
 
 window.OPFSStorageAdapter = OPFSStorageAdapter;
 window.CacheApiStorageAdapter = CacheApiStorageAdapter;
+window.IndexedDBStorageAdapter = IndexedDBStorageAdapter;
 window.MemoryStorageAdapter = MemoryStorageAdapter;
 window.HARNESS_READY = true;

@@ -10,6 +10,7 @@ const DEFAULT_CONTENT_TYPE = "application/octet-stream";
 interface VideoMeta {
   totalSize: number;
   contentType: string;
+  ranges?: [number, number][];
 }
 
 function matchesPatterns(
@@ -29,15 +30,16 @@ let cachedDirName: string | null = null;
 
 async function getOPFSDir(
   dirName: string,
+  create = false,
 ): Promise<FileSystemDirectoryHandle> {
   if (cachedDirHandle && cachedDirName === dirName) return cachedDirHandle;
   const root = await navigator.storage.getDirectory();
-  cachedDirHandle = await root.getDirectoryHandle(dirName, { create: false });
+  cachedDirHandle = await root.getDirectoryHandle(dirName, { create });
   cachedDirName = dirName;
   return cachedDirHandle;
 }
 
-async function readMeta(
+async function readMetaFromDir(
   dir: FileSystemDirectoryHandle,
   filename: string,
 ): Promise<VideoMeta | null> {
@@ -49,6 +51,42 @@ async function readMeta(
   } catch {
     return null;
   }
+}
+
+/**
+ * Check whether [start, end] is fully contained within one of the cached
+ * ranges recorded in the `.meta` sidecar. Falls back to the contiguous
+ * heuristic (0..file.size) when no ranges are recorded.
+ */
+function isRangeFullyCached(
+  start: number,
+  end: number,
+  meta: VideoMeta | null,
+  fileSize: number,
+): boolean {
+  const ranges = meta?.ranges;
+  if (!ranges || ranges.length === 0) {
+    return start < fileSize && end < fileSize;
+  }
+  return ranges.some(([cs, ce]) => start >= cs && end <= ce);
+}
+
+/**
+ * Merge overlapping/adjacent byte ranges into a minimal sorted set.
+ */
+function mergeRanges(ranges: [number, number][]): [number, number][] {
+  if (ranges.length === 0) return [];
+  const sorted = [...ranges].sort((a, b) => a[0] - b[0]);
+  const merged: [number, number][] = [sorted[0]];
+  for (let i = 1; i < sorted.length; i++) {
+    const last = merged[merged.length - 1];
+    if (sorted[i][0] <= last[1] + 1) {
+      last[1] = Math.max(last[1], sorted[i][1]);
+    } else {
+      merged.push(sorted[i]);
+    }
+  }
+  return merged;
 }
 
 async function handleRangeRequest(
@@ -68,17 +106,18 @@ async function handleRangeRequest(
     return null;
   }
 
-  let fileHandle: FileSystemFileHandle;
+  let file: File | null = null;
   try {
-    fileHandle = await dir.getFileHandle(filename);
+    const fileHandle = await dir.getFileHandle(filename);
+    file = await fileHandle.getFile();
+    if (file.size === 0) file = null;
   } catch {
-    return null;
+    file = null;
   }
 
-  const file = await fileHandle.getFile();
-  if (file.size === 0) return null;
+  if (!file) return null;
 
-  const meta = await readMeta(dir, filename);
+  const meta = await readMetaFromDir(dir, filename);
   const totalSize = meta?.totalSize ?? file.size;
   const contentType = meta?.contentType ?? DEFAULT_CONTENT_TYPE;
 
@@ -100,13 +139,75 @@ async function handleRangeRequest(
   const range = parseRangeHeader(rangeHeader, totalSize);
   if (!range) return null;
 
-  if (range.start < file.size) {
+  if (isRangeFullyCached(range.start, range.end, meta, file.size)) {
     const actualEnd = Math.min(range.end, file.size - 1);
     const slice = file.slice(range.start, actualEnd + 1);
     return buildRangeResponse(slice, range.start, actualEnd, totalSize, contentType);
   }
 
   return null;
+}
+
+// ── Stream-while-cache: fetch from network and write to OPFS ────────────
+
+async function writeRangeToOPFS(
+  response: Response,
+  requestUrl: string,
+  config: SWRangeStorageConfig,
+): Promise<void> {
+  const { directoryName = DEFAULT_OPFS_DIR, resolveKey = (u: string) => u } =
+    config;
+  const cacheKey = resolveKey(requestUrl);
+  const filename = keyToFilename(cacheKey);
+
+  const data = await response.arrayBuffer();
+  if (data.byteLength === 0) return;
+
+  const dir = await getOPFSDir(directoryName, true);
+
+  let rangeStart = 0;
+  let rangeEnd = data.byteLength - 1;
+  let totalSize = 0;
+
+  const contentRange = response.headers.get("Content-Range");
+  if (contentRange) {
+    const m = contentRange.match(/bytes (\d+)-(\d+)\/(\d+|\*)/);
+    if (m) {
+      rangeStart = parseInt(m[1], 10);
+      rangeEnd = parseInt(m[2], 10);
+      if (m[3] !== "*") totalSize = parseInt(m[3], 10);
+    }
+  }
+
+  if (totalSize === 0 && response.status === 200) {
+    totalSize = data.byteLength;
+  }
+
+  const handle = await dir.getFileHandle(filename, { create: true });
+  const writable = await handle.createWritable({ keepExistingData: true });
+  if (rangeStart > 0) await writable.seek(rangeStart);
+  await writable.write(data);
+  await writable.close();
+
+  const existingMeta = await readMetaFromDir(dir, filename);
+  const existingRanges: [number, number][] = existingMeta?.ranges ?? [];
+  existingRanges.push([rangeStart, rangeEnd]);
+  const merged = mergeRanges(existingRanges);
+
+  const ct =
+    response.headers.get("Content-Type") ??
+    existingMeta?.contentType ??
+    DEFAULT_CONTENT_TYPE;
+  const ts = Math.max(totalSize, existingMeta?.totalSize ?? 0);
+
+  const metaHandle = await dir.getFileHandle(filename + ".meta", {
+    create: true,
+  });
+  const metaWritable = await metaHandle.createWritable();
+  await metaWritable.write(
+    JSON.stringify({ totalSize: ts, contentType: ct, ranges: merged }),
+  );
+  await metaWritable.close();
 }
 
 // ── Generic storage serving ─────────────────────────────────────────────
@@ -196,17 +297,46 @@ export function createMediaCacheSWHandler(
     // MSE sessions manage their own caching — let them through to the network
     if (event.request.headers.get("X-MediaCache-MSE")) return;
 
-    // Path 1: OPFS Range serving for video
+    // Path 1: OPFS Range serving for video (with optional stream-while-cache)
     if (
       rangeStorage &&
       matchesPatterns(event.request.url, rangeStorage.urlPatterns)
     ) {
-      event.respondWith(
-        handleRangeRequest(event, rangeStorage).then((response) => {
-          if (response) return response;
-          return fetch(event.request);
-        }),
-      );
+      if (rangeStorage.enableStreamCache) {
+        // Deferred promise so waitUntil keeps the SW alive for background writes
+        let bgResolve!: () => void;
+        const bgDone = new Promise<void>((r) => (bgResolve = r));
+
+        event.respondWith(
+          handleRangeRequest(event, rangeStorage).then(async (cached) => {
+            if (cached) {
+              bgResolve();
+              return cached;
+            }
+            const networkResp = await fetch(event.request);
+            if (networkResp.ok || networkResp.status === 206) {
+              writeRangeToOPFS(
+                networkResp.clone(),
+                event.request.url,
+                rangeStorage,
+              )
+                .catch(() => {})
+                .finally(bgResolve);
+            } else {
+              bgResolve();
+            }
+            return networkResp;
+          }),
+        );
+        event.waitUntil(bgDone);
+      } else {
+        event.respondWith(
+          handleRangeRequest(event, rangeStorage).then((response) => {
+            if (response) return response;
+            return fetch(event.request);
+          }),
+        );
+      }
       return;
     }
 
