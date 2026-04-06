@@ -175,3 +175,27 @@ export class JsBackend implements MediaCacheBackend {
     this._cache.destroy();
   }
 }
+
+/**
+ * Create a `JsBackend` — a `MediaCacheBackend` backed by the JavaScript cache engine.
+ *
+ * Use this on Web or when a native C++ backend is unavailable / unwanted.
+ * Mirrors the `createNativeBackend()` API from `media-cache-react-native`.
+ *
+ * @example
+ * ```ts
+ * import { createJSBackend, createReactNativeCache } from "media-cache/react-native";
+ * import { createNativeBackend } from "media-cache-react-native";
+ *
+ * const cache = createReactNativeCache({
+ *   backends: {
+ *     web: createJSBackend({ storage, maxCacheSize: 500 * 1024 * 1024 }),
+ *     ios: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
+ *     android: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
+ *   },
+ * });
+ * ```
+ */
+export function createJSBackend(config: MediaCacheConfig): JsBackend {
+  return new JsBackend(config);
+}

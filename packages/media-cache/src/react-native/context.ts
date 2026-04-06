@@ -7,9 +7,15 @@ const CacheBackendContext = createContext<MediaCacheBackend | null>(null);
  * Provides a `MediaCacheBackend` to the component tree.
  *
  * ```tsx
- * import { CacheProvider, createReactNativeCache } from "media-cache/react-native";
+ * import { CacheProvider, createReactNativeCache, createJSBackend } from "media-cache/react-native";
+ * import { createNativeBackend } from "media-cache-react-native";
  *
- * const cache = createReactNativeCache({ ... });
+ * const cache = createReactNativeCache({
+ *   backends: {
+ *     web: createJSBackend({ storage, maxCacheSize: 500 * 1024 * 1024 }),
+ *     default: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
+ *   },
+ * });
  *
  * <CacheProvider value={cache}>
  *   <App />

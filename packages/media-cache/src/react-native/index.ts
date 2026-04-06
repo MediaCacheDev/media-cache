@@ -11,7 +11,7 @@ export type {
   BackendEventType,
   BackendVideoSource,
 } from "./backend.js";
-export { JsBackend } from "./js-backend.js";
+export { JsBackend, createJSBackend } from "./js-backend.js";
 export { createReactNativeCache } from "./factory.js";
 export type { ReactNativeCacheConfig, ReactNativeCacheResult, BackendSpec } from "./factory.js";
 

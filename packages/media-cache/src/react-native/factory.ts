@@ -1,23 +1,26 @@
-import type { MediaCacheConfig } from "../types.js";
 import type { CacheStore } from "../state-store.js";
 import type { MediaCacheBackend } from "./backend.js";
-import { JsBackend } from "./js-backend.js";
 import { createBackendCacheStore } from "./backend-store.js";
 import { detectPlatform } from "./platform-storage.js";
 
 type Platform = "ios" | "android" | "web" | "macos" | "windows" | "unknown";
 
-/** Per-platform backend specification. */
-export type BackendSpec = "js" | MediaCacheBackend;
+/**
+ * Per-platform backend specification.
+ *
+ * Always a pre-built `MediaCacheBackend` — created via `createJSBackend()`,
+ * `createNativeBackend()`, or any custom implementation.
+ */
+export type BackendSpec = MediaCacheBackend;
 
 /** Configuration for createReactNativeCache(). */
 export interface ReactNativeCacheConfig {
   /**
    * Backend to use on each platform.
    *
-   * - `"js"` — JavaScript engine (works everywhere, no native code required).
-   * - `MediaCacheBackend` — a pre-built backend instance (e.g. a NativeBackend
-   *   from `media-cache-react-native`).
+   * Each value is a `MediaCacheBackend` instance — typically created via
+   * `createJSBackend()` (from `media-cache/react-native`) or
+   * `createNativeBackend()` (from `media-cache-react-native`).
    *
    * If a platform is not specified it falls through to `default`.
    */
@@ -29,12 +32,6 @@ export interface ReactNativeCacheConfig {
     windows?: BackendSpec;
     default?: BackendSpec;
   };
-
-  /**
-   * JS engine config — required when any platform resolves to `"js"`.
-   * Ignored for platforms that use a pre-built native backend.
-   */
-  jsConfig?: MediaCacheConfig;
 
   /**
    * If true, also create a `CacheStore` for the resolved backend.
@@ -50,10 +47,10 @@ export interface ReactNativeCacheResult {
   store: CacheStore;
 }
 
-function resolveBackendSpec(
+function resolveBackend(
   config: ReactNativeCacheConfig,
   platform: Platform,
-): BackendSpec {
+): MediaCacheBackend | undefined {
   const map = config.backends ?? {};
 
   switch (platform) {
@@ -74,7 +71,7 @@ function resolveBackendSpec(
       break;
   }
 
-  return map.default ?? "js";
+  return map.default;
 }
 
 /**
@@ -85,23 +82,24 @@ function resolveBackendSpec(
  *
  * @example
  * ```ts
- * import { createReactNativeCache, BlobUtilStorageAdapter } from "media-cache/react-native";
+ * import { createReactNativeCache, createJSBackend } from "media-cache/react-native";
  * import { createNativeBackend } from "media-cache-react-native";
  *
  * // Without store:
- * const cache = createReactNativeCache({ ... });
+ * const cache = createReactNativeCache({
+ *   backends: {
+ *     web: createJSBackend({ storage, maxCacheSize: 500 * 1024 * 1024 }),
+ *     default: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
+ *   },
+ * });
  *
  * // With store (for Redux / Zustand / useSyncExternalStore):
  * const { backend, store } = createReactNativeCache({
  *   createStore: true,
  *   backends: {
- *     web: "js",
- *     ios: createNativeBackend({ maxSize: 500 * 1024 * 1024 }),
- *     android: createNativeBackend({ maxSize: 500 * 1024 * 1024 }),
- *   },
- *   jsConfig: {
- *     storage: new BlobUtilStorageAdapter({ fs: ReactNativeBlobUtil.fs }),
- *     maxCacheSize: 500 * 1024 * 1024,
+ *     web: createJSBackend({ storage, maxCacheSize: 500 * 1024 * 1024 }),
+ *     ios: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
+ *     android: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
  *   },
  * });
  * ```
@@ -116,19 +114,13 @@ export function createReactNativeCache(
   config: ReactNativeCacheConfig,
 ): MediaCacheBackend | ReactNativeCacheResult {
   const platform = detectPlatform();
-  const spec = resolveBackendSpec(config, platform);
+  const backend = resolveBackend(config, platform);
 
-  let backend: MediaCacheBackend;
-
-  if (spec === "js") {
-    if (!config.jsConfig) {
-      throw new Error(
-        `Platform "${platform}" resolved to the JS backend but no jsConfig was provided.`,
-      );
-    }
-    backend = new JsBackend(config.jsConfig);
-  } else {
-    backend = spec;
+  if (!backend) {
+    throw new Error(
+      `[MediaCache] No backend configured for platform "${platform}" and no "default" backend was provided. ` +
+        `Use createJSBackend() or createNativeBackend() to create a backend for this platform.`,
+    );
   }
 
   if (config.createStore) {

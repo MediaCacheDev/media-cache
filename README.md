@@ -378,12 +378,15 @@ npm install media-cache-react-native
 Create a single cache instance at app startup and wrap your app with `<CacheProvider>`. All hooks and `<CachedVideo>` components consume this shared instance automatically:
 
 ```typescript
-import { CacheProvider, createReactNativeCache, BlobUtilStorageAdapter } from "media-cache/react-native";
-import { createNativeBackend } from "media-cache-react-native"; // optional
+import { CacheProvider, createReactNativeCache, createJSBackend, BlobUtilStorageAdapter } from "media-cache/react-native";
+import { createNativeBackend } from "media-cache-react-native";
 
 const cache = createReactNativeCache({
   backends: {
-    web: "js",
+    web: createJSBackend({
+      storage: new BlobUtilStorageAdapter({ fs: ReactNativeBlobUtil.fs }),
+      maxCacheSize: 500 * 1024 * 1024,
+    }),
     ios: createNativeBackend({
       name: "media",           // subdirectory name under the resolved location
       location: "cache",       // "cache" | "files" | "documents" (default: "cache")
@@ -394,10 +397,6 @@ const cache = createReactNativeCache({
       location: "cache",
       maxSizeBytes: 500 * 1024 * 1024,
     }),
-  },
-  jsConfig: {
-    storage: new BlobUtilStorageAdapter({ fs: ReactNativeBlobUtil.fs }),
-    maxCacheSize: 500 * 1024 * 1024,
   },
 });
 
@@ -2896,7 +2895,7 @@ binding.syncToRedux(reduxStore.dispatch);
 **Factory shorthand** — `createStore: true` returns both backend and store:
 
 ```ts
-import { createReactNativeCache } from "media-cache/react-native";
+import { createReactNativeCache, createJSBackend } from "media-cache/react-native";
 import { createNativeBackend } from "media-cache-react-native";
 
 const { backend, store } = createReactNativeCache({
@@ -2904,9 +2903,8 @@ const { backend, store } = createReactNativeCache({
   backends: {
     ios: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
     android: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
-    default: "js",
+    default: createJSBackend({ storage, maxCacheSize: 500 * 1024 * 1024 }),
   },
-  jsConfig: { storage, maxCacheSize: 500 * 1024 * 1024 },
 });
 ```
 
@@ -3403,11 +3401,11 @@ Three clearly separated concerns with better names:
 - Falls back to byte-based when duration is unknown
 
 **2. Download Mode (`downloadMode`)** — "should we download the full video or just what's needed?"
-- Values: `"streaming"` (default) | `"full"`
-- `streaming`: download ranges as needed + prefetch window ahead of playhead; cancel on idle
-- `full`: download entire file in background regardless of playback state
-- Replaces `PrefetchStrategy::Progressive/Full` with clearer names
-- Configurable at cache level and per-item
+- Values: `"progressive"` (default) | `"full"`
+- `progressive`: fetch chunks within a `bufferAheadMs` window of the playhead, idle when buffer is sufficient, resume when playhead advances — minimizes bandwidth
+- `full`: download entire file sequentially in the background while streaming starts immediately — does **not** block playback
+- Both modes allow immediate playback; the difference is bandwidth usage vs. cache completeness
+- Configurable at cache level (`videoPrefetch.downloadMode`) and per-session (`VideoSessionConfig.downloadMode`)
 
 **3. Playback Buffer (`bufferAheadSeconds`)** — "how far ahead of the playhead to keep cached during playback"
 - Replaces `prefetchWindowMs` / `BUFFER_AHEAD_SEC` / `WINDOW_DURATION_MS` (currently inconsistent: 10s, 15s, 30s across layers)
