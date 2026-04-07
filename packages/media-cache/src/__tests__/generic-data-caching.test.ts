@@ -174,13 +174,12 @@ describe("Generic data caching", () => {
       expect(fetcher).toHaveBeenCalledOnce();
     });
 
-    it("cache-only throws when not cached", async () => {
+    it("cache-only returns null when not cached", async () => {
       const fetcher = jsonFetcher({ x: 1 });
       const cache = createMediaCache({ storage, request: fetcher });
 
-      await expect(
-        cache.get("https://api.example.com/missing", { strategy: "cache-only" })
-      ).rejects.toThrow();
+      const result = await cache.get("https://api.example.com/missing", { strategy: "cache-only" });
+      expect(result).toBeNull();
     });
 
     it("per-request strategy overrides default", async () => {

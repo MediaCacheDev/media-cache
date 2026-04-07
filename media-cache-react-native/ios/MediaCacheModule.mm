@@ -399,12 +399,16 @@ RCT_EXPORT_METHOD(get:(int)instanceId
 
             auto r = cache->get(std::string(url.UTF8String), opts);
 
-            resolve(@{
-                @"uri": [NSString stringWithUTF8String:r.uri.c_str()],
-                @"fromCache": @(r.fromCache),
-                @"sizeBytes": @(r.sizeBytes),
-                @"key": [NSString stringWithUTF8String:r.key.c_str()],
-            });
+            if (r.uri.empty() && !r.fromCache && r.sizeBytes == 0) {
+                resolve([NSNull null]);
+            } else {
+                resolve(@{
+                    @"uri": [NSString stringWithUTF8String:r.uri.c_str()],
+                    @"fromCache": @(r.fromCache),
+                    @"sizeBytes": @(r.sizeBytes),
+                    @"key": [NSString stringWithUTF8String:r.key.c_str()],
+                });
+            }
         } @catch (NSException *exception) {
             reject(@"CACHE_ERROR", exception.reason, nil);
         }

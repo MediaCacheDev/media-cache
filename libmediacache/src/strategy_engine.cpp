@@ -337,7 +337,6 @@ GetResult StrategyEngine::executeCacheOnly(const std::string& key, const std::st
     }
     GetResult miss;
     miss.key = key;
-    miss.error = "CACHE_ONLY_MISS: no cached entry for key \"" + key + "\"";
     return miss;
 }
 

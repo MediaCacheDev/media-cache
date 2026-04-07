@@ -52,42 +52,43 @@ class _StrategiesScreenState extends State<StrategiesScreen> {
       );
       sw.stop();
 
-      setState(() {
-        _lastResult = result;
-        _lastElapsed = sw.elapsed;
-        _fetching = false;
-        _history.insert(
-          0,
-          _LogEntry(
-            time: DateTime.now(),
-            strategy: _selectedStrategy,
-            url: _selectedUrl,
-            fromCache: result.fromCache,
-            sizeBytes: result.sizeBytes,
-            elapsed: sw.elapsed,
-          ),
-        );
-      });
-    } on CacheOnlyMissException catch (e) {
-      setState(() {
-        _lastResult = null;
-        _lastError = e.message;
-        _lastElapsed = null;
-        _fetching = false;
-        _history.insert(
-          0,
-          _LogEntry(
-            time: DateTime.now(),
-            strategy: _selectedStrategy,
-            url: _selectedUrl,
-            fromCache: false,
-            sizeBytes: 0,
-            elapsed: Duration.zero,
-            error: e.message,
-          ),
-        );
-      });
-    }
+      if (result == null) {
+        setState(() {
+          _lastResult = null;
+          _lastError = 'cache-only: not in cache';
+          _lastElapsed = null;
+          _fetching = false;
+          _history.insert(
+            0,
+            _LogEntry(
+              time: DateTime.now(),
+              strategy: _selectedStrategy,
+              url: _selectedUrl,
+              fromCache: false,
+              sizeBytes: 0,
+              elapsed: Duration.zero,
+              error: 'cache-only: not in cache',
+            ),
+          );
+        });
+      } else {
+        setState(() {
+          _lastResult = result;
+          _lastElapsed = sw.elapsed;
+          _fetching = false;
+          _history.insert(
+            0,
+            _LogEntry(
+              time: DateTime.now(),
+              strategy: _selectedStrategy,
+              url: _selectedUrl,
+              fromCache: result.fromCache,
+              sizeBytes: result.sizeBytes,
+              elapsed: sw.elapsed,
+            ),
+          );
+        });
+      }
   }
 
   String _strategyLabel(CacheStrategy s) {

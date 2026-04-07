@@ -101,20 +101,6 @@ export class AbortedError extends MediaCacheError {
   }
 }
 
-/**
- * Cache-only strategy was used but no cached entry exists.
- */
-export class CacheOnlyMissError extends MediaCacheError {
-  readonly key: string;
-  readonly url: string;
-
-  constructor(url: string, key: string) {
-    super("CACHE_ONLY_MISS", `Cache-only: no cached entry for "${url}" (key: "${key}")`);
-    this.name = "CacheOnlyMissError";
-    this.key = key;
-    this.url = url;
-  }
-}
 
 /**
  * Configuration or environment error.

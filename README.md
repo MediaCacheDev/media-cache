@@ -1628,7 +1628,7 @@ All native implementations use streaming delegates (`NSURLSessionDataDelegate` /
 ```swift
 // iOS
 let result = try cache.get(url, strategy: .cacheFirst)
-let result = try cache.get(url, strategy: .cacheOnly) // throws CacheOnlyMissError on miss
+let result = cache.get(url, strategy: .cacheOnly) // returns nil on miss
 ```
 
 ```kotlin

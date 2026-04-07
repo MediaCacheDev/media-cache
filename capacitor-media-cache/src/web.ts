@@ -239,7 +239,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     cacheId: string;
     url: string;
     options?: GetOptions;
-  }): Promise<CacheResult> {
+  }): Promise<CacheResult | null> {
     const cache = this.getCache(options.cacheId);
     const opts = options.options || {};
     const handle = cache.get(options.url, {
@@ -253,6 +253,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       pinned: opts.pinned,
     });
     const result = await handle;
+    if (result == null) return null;
     return {
       uri: result.uri ?? '',
       fromCache: result.fromCache ?? false,

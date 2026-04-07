@@ -141,14 +141,14 @@ class MediaCache {
 
   // ── Get ──────────────────────────────────────────────────────────────
 
-  Future<CacheResult> get(String url, {GetOptions? options}) async {
+  Future<CacheResult?> get(String url, {GetOptions? options}) async {
     _checkDisposed();
     final opts = options ?? const GetOptions();
     if (_useChannel) return _channel!.get(url, opts);
     return _getNative(url, opts);
   }
 
-  Future<CacheResult> getAsync(String url, {GetOptions? options}) => get(url, options: options);
+  Future<CacheResult?> getAsync(String url, {GetOptions? options}) => get(url, options: options);
 
   DownloadHandle getLive(String url, {GetOptions? options}) {
     return DownloadHandle._fromNativeFuture(get(url, options: options));
@@ -228,16 +228,18 @@ class MediaCache {
 
       final result = b.get(_native, urlPtr, optsPtr);
 
-      final error = result.error != nullptr ? result.error.toDartString() : null;
-      if (error != null && error.isNotEmpty) {
-        final key = result.key != nullptr ? result.key.toDartString() : '';
-        throw CacheOnlyMissException(error, key);
+      final uri = result.uri == nullptr ? '' : result.uri.toDartString();
+      final fromCache = result.fromCache != 0;
+      final sizeBytes = result.sizeBytes;
+
+      if (uri.isEmpty && !fromCache && sizeBytes == 0) {
+        return null;
       }
 
       return CacheResult(
-        uri: result.uri == nullptr ? '' : result.uri.toDartString(),
-        fromCache: result.fromCache != 0,
-        sizeBytes: result.sizeBytes,
+        uri: uri,
+        fromCache: fromCache,
+        sizeBytes: sizeBytes,
         key: result.key == nullptr ? '' : result.key.toDartString(),
       );
     } finally {

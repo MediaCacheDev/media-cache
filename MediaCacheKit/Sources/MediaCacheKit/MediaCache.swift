@@ -154,14 +154,6 @@ public struct CacheConfig: @unchecked Sendable {
     }
 }
 
-// MARK: - Errors
-
-public struct CacheOnlyMissError: Error, CustomStringConvertible, Sendable {
-    public let key: String
-    public let message: String
-    public var description: String { message }
-}
-
 // MARK: - Result Types
 
 public struct CacheResult: Sendable {
@@ -359,17 +351,18 @@ public final class MediaCache: @unchecked Sendable {
 
     /// Retrieve media through the cache using the given strategy.
     /// Returns immediately with a local URI when cached, otherwise downloads first.
-    /// Throws `CacheOnlyMissError` if strategy is `.cacheOnly` and the item is not cached.
-    public func get(_ url: String, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = -1) throws -> CacheResult {
-        try get(url, options: GetOptions(strategy: strategy, ttl: ttl))
+    /// Returns `nil` when strategy is `.cacheOnly` and no cached entry exists.
+    public func get(_ url: String, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = -1) -> CacheResult? {
+        get(url, options: GetOptions(strategy: strategy, ttl: ttl))
     }
 
-    public func get(_ url: URL, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = -1) throws -> CacheResult {
-        try get(url.absoluteString, strategy: strategy, ttl: ttl)
+    public func get(_ url: URL, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = -1) -> CacheResult? {
+        get(url.absoluteString, strategy: strategy, ttl: ttl)
     }
 
     /// Get with full options (cacheKey, ignoreServerHeaders, integrity, headers, tags, resolveSignedUrl).
-    public func get(_ url: String, options: GetOptions) throws -> CacheResult {
+    /// Returns `nil` when strategy is `.cacheOnly` and no cached entry exists.
+    public func get(_ url: String, options: GetOptions) -> CacheResult? {
         let mcOpts = MCGetOptions()
         mcOpts.strategy = options.strategy.rawValue
         mcOpts.ttl = options.ttl
@@ -389,8 +382,8 @@ public final class MediaCache: @unchecked Sendable {
 
         let r = native.get(url, options: mcOpts)
 
-        if let error = r.error {
-            throw CacheOnlyMissError(key: r.key, message: error)
+        if r.uri.isEmpty && !r.fromCache && r.sizeBytes == 0 {
+            return nil
         }
         return CacheResult(
             uri: r.uri,
@@ -400,8 +393,8 @@ public final class MediaCache: @unchecked Sendable {
         )
     }
 
-    public func get(_ url: URL, options: GetOptions) throws -> CacheResult {
-        try get(url.absoluteString, options: options)
+    public func get(_ url: URL, options: GetOptions) -> CacheResult? {
+        get(url.absoluteString, options: options)
     }
 
     public func has(_ key: String) -> Bool {

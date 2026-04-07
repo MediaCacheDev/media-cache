@@ -79,7 +79,7 @@ class MediaCacheAndroid {
     }
   }
 
-  Future<CacheResult> get(String url, GetOptions opts) async {
+  Future<CacheResult?> get(String url, GetOptions opts) async {
     _checkDisposed();
     final json = await _channel.invokeMethod<String>('get', {
       'cachePtr': _cachePtr,
@@ -94,14 +94,17 @@ class MediaCacheAndroid {
       'headerValues': opts.headers.values.toList(),
     });
     final map = jsonDecode(json!) as Map<String, dynamic>;
-    final error = map['error'] as String?;
-    if (error != null && error.isNotEmpty) {
-      throw CacheOnlyMissException(error, map['key'] as String? ?? '');
+    final uri = map['uri'] as String? ?? '';
+    final fromCache = map['fromCache'] as bool? ?? false;
+    final sizeBytes = (map['sizeBytes'] as num?)?.toInt() ?? 0;
+
+    if (uri.isEmpty && !fromCache && sizeBytes == 0) {
+      return null;
     }
     return CacheResult(
-      uri: map['uri'] as String? ?? '',
-      fromCache: map['fromCache'] as bool? ?? false,
-      sizeBytes: (map['sizeBytes'] as num?)?.toInt() ?? 0,
+      uri: uri,
+      fromCache: fromCache,
+      sizeBytes: sizeBytes,
       key: map['key'] as String? ?? '',
     );
   }

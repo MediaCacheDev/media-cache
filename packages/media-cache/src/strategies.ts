@@ -15,7 +15,6 @@ import { resolveRetryOptions, withRetry } from "./retry.js";
 import { createNamespacedLogger } from "./log.js";
 import { normalizeResolverResult, isSignedUrlExpired } from "./signed-url.js";
 import {
-  CacheOnlyMissError,
   SignedUrlExpiredError,
   HttpError,
   ContentLengthMismatchError,
@@ -67,7 +66,7 @@ export async function resolveWithStrategy(
   url: string,
   options: CacheRequestOptions,
   ctx: StrategyContext
-): Promise<CacheResult> {
+): Promise<CacheResult | null> {
   const strategy = options.strategy ?? ctx.config.defaultStrategy ?? "cache-first";
 
   switch (strategy) {
@@ -175,16 +174,17 @@ async function staleWhileRevalidate(
 
 /**
  * Cache-only: only return cached data. Never touch the network.
+ * Returns `null` when nothing is cached (or the entry is expired/stale).
  */
 async function cacheOnly(
   url: string,
   options: CacheRequestOptions,
   ctx: StrategyContext
-): Promise<CacheResult> {
+): Promise<CacheResult | null> {
   const key = await resolveKey(url, options, ctx);
   const entry = ctx.metadata.get(key);
 
-  if (entry) {
+  if (entry && !isExpired(entry)) {
     const t0 = performance.now();
     const data = await ctx.storage.read(key);
     if (data) {
@@ -196,7 +196,7 @@ async function cacheOnly(
   }
 
   emitMiss(ctx, key, url);
-  throw new CacheOnlyMissError(url, key);
+  return null;
 }
 
 /**

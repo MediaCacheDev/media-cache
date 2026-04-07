@@ -226,12 +226,16 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
                 pinned = options.hasKey("pinned") && options.getBoolean("pinned"),
             )
             val result = getInstance(instanceId).getBlocking(url, opts)
-            val map = Arguments.createMap()
-            map.putString("uri", result.uri)
-            map.putBoolean("fromCache", result.fromCache)
-            map.putDouble("sizeBytes", result.sizeBytes.toDouble())
-            map.putString("key", result.key)
-            promise.resolve(map)
+            if (result == null) {
+                promise.resolve(null)
+            } else {
+                val map = Arguments.createMap()
+                map.putString("uri", result.uri)
+                map.putBoolean("fromCache", result.fromCache)
+                map.putDouble("sizeBytes", result.sizeBytes.toDouble())
+                map.putString("key", result.key)
+                promise.resolve(map)
+            }
         } catch (e: Exception) {
             promise.reject("CACHE_ERROR", e.message)
         }

@@ -115,12 +115,11 @@ describe("createMediaCache", () => {
   });
 
   describe("cache-only strategy", () => {
-    it("throws when entry is not cached", async () => {
-      await expect(
-        cache.get("https://cdn.example.com/missing.jpg", {
-          strategy: "cache-only",
-        })
-      ).rejects.toThrow("Cache-only");
+    it("returns null when entry is not cached", async () => {
+      const result = await cache.get("https://cdn.example.com/missing.jpg", {
+        strategy: "cache-only",
+      });
+      expect(result).toBeNull();
     });
 
     it("returns cached data without network", async () => {
@@ -131,7 +130,7 @@ describe("createMediaCache", () => {
         strategy: "cache-only",
       });
 
-      expect(result.fromCache).toBe(true);
+      expect(result!.fromCache).toBe(true);
       expect(fetcher).not.toHaveBeenCalled();
     });
   });

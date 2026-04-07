@@ -243,11 +243,12 @@ cache.get("https://cdn.example.com/profile.jpg", {
   strategy: "stale-while-revalidate",
 })
 
-// Cache-only: never touch the network (throws CacheOnlyMissError if not cached)
-cache.get("https://cdn.example.com/logo.png", {
+// Cache-only: never touch the network (returns null if not cached)
+var handle = cache.get("https://cdn.example.com/logo.png", {
   strategy: "cache-only",
-}).catch(function (err) {
-  console.log("Not in cache:", err.message)
+})
+handle.then(function (result) {
+  if (!result) console.log("Not in cache")
 })
 
 // Network-only: always fetch, never read or write cache

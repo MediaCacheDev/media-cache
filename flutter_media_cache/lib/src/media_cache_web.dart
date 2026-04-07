@@ -221,7 +221,7 @@ class MediaCache {
 
   // ── Get ──────────────────────────────────────────────────────────────
 
-  Future<CacheResult> get(String url, {GetOptions? options}) async {
+  Future<CacheResult?> get(String url, {GetOptions? options}) async {
     final opts = options ?? const GetOptions();
     final jsOpts = JsGetOptions(
       strategy: _mapStrategy(opts.strategy),
@@ -238,13 +238,16 @@ class MediaCache {
     final getFn = _cache.getProperty('get'.toJS) as JSFunction;
     final jsResult = getFn.callAsFunction(_cache, url.toJS, jsOpts);
 
-    JSObject result;
+    JSObject? result;
     if (jsResult != null && jsResult.isA<JSPromise>()) {
-      result = (await (jsResult as JSPromise).toDart) as JSObject;
+      final resolved = await (jsResult as JSPromise).toDart;
+      result = resolved is JSObject ? resolved : null;
     } else if (jsResult != null) {
       result = jsResult as JSObject;
-    } else {
-      return CacheResult(uri: '', fromCache: false, sizeBytes: 0, key: url);
+    }
+
+    if (result == null || result.isNull) {
+      return null;
     }
 
     final metadata = result.getProperty('metadata'.toJS) as JSObject;
@@ -256,7 +259,7 @@ class MediaCache {
     );
   }
 
-  Future<CacheResult> getAsync(String url, {GetOptions? options}) =>
+  Future<CacheResult?> getAsync(String url, {GetOptions? options}) =>
       get(url, options: options);
 
   // ── getLive ─────────────────────────────────────────────────────────

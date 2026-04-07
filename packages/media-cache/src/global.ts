@@ -16,7 +16,6 @@ export {
   NetworkTimeoutError,
   OfflineError,
   AbortedError,
-  CacheOnlyMissError,
   ConfigError,
   PlatformError,
   StorageError,

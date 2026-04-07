@@ -180,7 +180,6 @@ data class SyncResult(
     val repairedEntries: Int
 )
 
-class CacheOnlyMissException(message: String, val key: String) : Exception(message)
 
 class MediaCache private constructor(nativePtr: Long) {
     private val nativePtr = nativePtr
@@ -250,13 +249,15 @@ class MediaCache private constructor(nativePtr: Long) {
         ))
     }
 
+    /** Returns `null` when strategy is `CACHE_ONLY` and no cached entry exists. */
     fun getBlocking(
         url: String,
         strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
         ttl: Long = -1
-    ): CacheResult = getBlocking(url, GetOptions(strategy = strategy, ttl = ttl))
+    ): CacheResult? = getBlocking(url, GetOptions(strategy = strategy, ttl = ttl))
 
-    fun getBlocking(url: String, options: GetOptions): CacheResult {
+    /** Returns `null` when strategy is `CACHE_ONLY` and no cached entry exists. */
+    fun getBlocking(url: String, options: GetOptions): CacheResult? {
         checkNotDestroyed()
         return parseGetResult(NativeBridge.get(
             nativePtr, url,
@@ -459,16 +460,18 @@ class MediaCache private constructor(nativePtr: Long) {
         return nativePtr
     }
 
-    private fun parseGetResult(jsonStr: String): CacheResult {
+    private fun parseGetResult(jsonStr: String): CacheResult? {
         val json = JSONObject(jsonStr)
-        val error = json.optString("error", "")
-        if (error.isNotEmpty()) {
-            throw CacheOnlyMissException(error, json.optString("key", ""))
+        val uri = json.optString("uri", "")
+        val fromCache = json.optBoolean("fromCache", false)
+        val sizeBytes = json.optLong("sizeBytes", 0)
+        if (uri.isEmpty() && !fromCache && sizeBytes == 0L) {
+            return null
         }
         return CacheResult(
-            uri = json.optString("uri", ""),
-            fromCache = json.optBoolean("fromCache", false),
-            sizeBytes = json.optLong("sizeBytes", 0),
+            uri = uri,
+            fromCache = fromCache,
+            sizeBytes = sizeBytes,
             key = json.optString("key", "")
         )
     }

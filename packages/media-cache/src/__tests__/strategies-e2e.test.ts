@@ -365,19 +365,13 @@ describe("Strategy E2E — cache-only", () => {
 
   afterEach(() => cache.destroy());
 
-  it("throws CacheOnlyMissError when nothing is cached", async () => {
-    await expect(
-      cache.get(URL_A, { strategy: "cache-only" })
-    ).rejects.toThrow(/cache.only/i);
+  it("returns null when nothing is cached", async () => {
+    const result = await cache.get(URL_A, { strategy: "cache-only" });
+    expect(result).toBeNull();
   });
 
-  it("never touches the network — even when throwing", async () => {
-    try {
-      await cache.get(URL_A, { strategy: "cache-only" });
-    } catch {
-      // expected
-    }
-
+  it("never touches the network — even on miss", async () => {
+    await cache.get(URL_A, { strategy: "cache-only" });
     expect(fetcher).not.toHaveBeenCalled();
   });
 
@@ -387,29 +381,25 @@ describe("Strategy E2E — cache-only", () => {
 
     const result = await cache.get(URL_A, { strategy: "cache-only" });
 
-    expect(result.status).toBe("cached");
-    expect(result.fromCache).toBe(true);
-    expect(result.metadata.size).toBe(BODY.byteLength);
+    expect(result).not.toBeNull();
+    expect(result!.status).toBe("cached");
+    expect(result!.fromCache).toBe(true);
+    expect(result!.metadata.size).toBe(BODY.byteLength);
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it("after clearing cache, throws again", async () => {
+  it("after clearing cache, returns null again", async () => {
     await cache.get(URL_A, { strategy: "cache-first" });
     await cache.clear();
 
-    await expect(
-      cache.get(URL_A, { strategy: "cache-only" })
-    ).rejects.toThrow(/cache.only/i);
+    const result = await cache.get(URL_A, { strategy: "cache-only" });
+    expect(result).toBeNull();
   });
 
   it("emits cacheMiss event when entry not found", async () => {
     const misses = collectEvents(cache, "cacheMiss");
 
-    try {
-      await cache.get(URL_A, { strategy: "cache-only" });
-    } catch {
-      // expected
-    }
+    await cache.get(URL_A, { strategy: "cache-only" });
 
     expect(misses).toHaveLength(1);
   });
@@ -579,9 +569,8 @@ describe("Strategy E2E — cross-strategy interactions", () => {
     await cache.get(URL_A, { strategy: "cache-first" });
     await cache.invalidate(URL_A, { mode: "hard" });
 
-    await expect(
-      cache.get(URL_A, { strategy: "cache-only" })
-    ).rejects.toThrow();
+    const result = await cache.get(URL_A, { strategy: "cache-only" });
+    expect(result).toBeNull();
   });
 });
 

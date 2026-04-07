@@ -392,14 +392,6 @@ class ByteRange {
   int get length => end - start;
 }
 
-class CacheOnlyMissException implements Exception {
-  final String message;
-  final String key;
-  const CacheOnlyMissException(this.message, this.key);
-
-  @override
-  String toString() => 'CacheOnlyMissException($key): $message';
-}
 
 // ── DownloadHandle & live state ─────────────────────────────────────────
 

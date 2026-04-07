@@ -122,7 +122,8 @@ export class MediaCache {
     this._nm.destroy(this._instanceId);
   }
 
-  async get(url: string, opts?: GetOptions): Promise<CacheResult> {
+  /** Returns `null` when strategy is `cache-only` and no cached entry exists. */
+  async get(url: string, opts?: GetOptions): Promise<CacheResult | null> {
     this.ensureAlive();
     const strategy = STRATEGY_MAP[opts?.strategy ?? 'cache-first'];
     const ttl = opts?.ttl ?? -1;
@@ -134,7 +135,8 @@ export class MediaCache {
     if (opts?.tags && opts.tags.length > 0) nativeOpts.tags = opts.tags;
     if (opts?.headers && Object.keys(opts.headers).length > 0) nativeOpts.headers = opts.headers;
     const result = this._nm.get(this._instanceId, url, nativeOpts);
-    return result instanceof Promise ? result : Promise.resolve(result);
+    const resolved = result instanceof Promise ? await result : result;
+    return resolved ?? null;
   }
 
   has(key: string): boolean {

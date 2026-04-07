@@ -219,6 +219,8 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
             strategyCtx
           );
 
+          if (result == null) return null as any;
+
           if (optionsWithSignal.pinned) {
             const key = result.metadata.key;
             const entry = metadata.get(key);

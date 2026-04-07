@@ -243,7 +243,7 @@ TEST_F(StrategyLifecycleTest, CacheOnly_Warm_ServesFromCache) {
     EXPECT_EQ(mockHttp->getRequestCount(url), 0);
 }
 
-TEST_F(StrategyLifecycleTest, CacheOnly_Cold_ReturnsError) {
+TEST_F(StrategyLifecycleTest, CacheOnly_Cold_ReturnsNull) {
     std::string url = "https://cdn.example.com/co-cold.bin";
 
     GetOptions opts;
@@ -252,7 +252,8 @@ TEST_F(StrategyLifecycleTest, CacheOnly_Cold_ReturnsError) {
 
     EXPECT_FALSE(result.fromCache);
     EXPECT_EQ(result.sizeBytes, 0);
-    EXPECT_FALSE(result.error.empty());
+    EXPECT_TRUE(result.error.empty());
+    EXPECT_TRUE(result.uri.empty());
     EXPECT_EQ(mockHttp->getRequestCount(url), 0);
 }
 

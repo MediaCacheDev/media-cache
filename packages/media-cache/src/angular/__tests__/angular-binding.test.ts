@@ -49,14 +49,14 @@ describe("Angular binding", () => {
       svc.destroy();
     });
 
-    it("get() calls error callback on failure", async () => {
-      const error = await new Promise<Error>((resolve) => {
+    it("get() resolves with null on cache-only miss", async () => {
+      const result = await new Promise<unknown>((resolve) => {
         service.get("nonexistent", { strategy: "cache-only" }).subscribe({
-          error: resolve,
+          next: resolve,
         });
       });
 
-      expect(error).toBeInstanceOf(Error);
+      expect(result).toBeNull();
     });
 
     it("has() returns boolean observable", async () => {

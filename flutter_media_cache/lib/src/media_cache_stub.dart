@@ -23,9 +23,9 @@ class MediaCache {
   int get nativePointerAddress => throw UnsupportedError('Not supported');
   bool get isServiceWorkerControlled => false;
 
-  Future<CacheResult> get(String url, {GetOptions? options}) async =>
+  Future<CacheResult?> get(String url, {GetOptions? options}) async =>
       throw UnsupportedError('Not supported');
-  Future<CacheResult> getAsync(String url, {GetOptions? options}) =>
+  Future<CacheResult?> getAsync(String url, {GetOptions? options}) =>
       get(url, options: options);
   DownloadHandle getLive(String url, {GetOptions? options}) =>
       throw UnsupportedError('Not supported');

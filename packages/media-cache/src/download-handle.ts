@@ -53,6 +53,11 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
 
   const settled = init.promise.then(
     async (result) => {
+      if (result == null) {
+        updateState({ uri: null, status: "idle", loading: false, error: null, result: null });
+        return null;
+      }
+
       let resolvedUri = state.uri ?? result.uri;
 
       // No SW and we have storage: create a blob URL so img.src works
