@@ -22,6 +22,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
 - [Quick Start — iOS (Native)](#quick-start--ios-native)
 - [Quick Start — Android (Native)](#quick-start--android-native)
 - [Quick Start — C++ (Desktop)](#quick-start--c-desktop)
+- [Quick Start — Electron](#quick-start--electron)
 - [Service Worker](#service-worker)
   - [Setup](#setup-3-steps)
   - [Enriched DownloadHandle (SW-aware)](#enriched-downloadhandle-sw-aware)
@@ -1258,6 +1259,33 @@ auto stats = cache.stats();
 std::cout << "Entries: " << stats.entryCount
           << " Usage: " << stats.usagePercent << "%" << std::endl;
 ```
+
+---
+
+## Quick Start — Electron
+
+media-cache works in Electron with no code changes. The **renderer process** is a full Chromium browser — use it exactly like the [Web Quick Start](#quick-start--web). The **main process** uses the filesystem storage adapter for persistent disk-backed caching:
+
+```typescript
+// main.ts (Electron main process)
+import { app } from "electron";
+import { createMediaCache } from "media-cache";
+import { FilesystemStorageAdapter } from "media-cache/node";
+import { join } from "node:path";
+
+const cache = createMediaCache({
+  storage: new FilesystemStorageAdapter({
+    directory: join(app.getPath("userData"), "media-cache"),
+  }),
+  maxCacheSize: 1024 * 1024 * 1024,
+  defaultStrategy: "cache-first",
+  serviceWorkerControlled: false,
+});
+
+const result = await cache.get("https://cdn.example.com/image.jpg");
+```
+
+For IPC bridging between main and renderer, hybrid patterns, and a full feature compatibility matrix, see the **[Electron Guide](docs/electron-guide.md)**.
 
 ---
 
