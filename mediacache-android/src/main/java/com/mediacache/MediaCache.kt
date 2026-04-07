@@ -59,6 +59,16 @@ data class CacheConfig(
     val basePath: String,
     val maxSizeBytes: Long = 500L * 1024 * 1024,
     val defaultStrategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
+    /**
+     * Default TTL in seconds.
+     *
+     * Your explicit settings always win — server headers are only consulted when no TTL is set.
+     *
+     * - `-1` (default) — use server Cache-Control / Expires headers. If no headers, content
+     *   lives until evicted by size/policy.
+     * - `0` — expire immediately (forces revalidation every time).
+     * - `> 0` — explicit TTL in seconds. Server headers are completely ignored.
+     */
     val defaultTTL: Long = -1,
     val maxConcurrentDownloads: Int = 6,
     val cleanupIntervalMs: Long = 3_600_000,
@@ -92,8 +102,20 @@ fun interface SignedUrlResolver {
 
 data class GetOptions(
     val strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
+    /**
+     * TTL in seconds for this request. Overrides config-level [CacheConfig.defaultTTL].
+     *
+     * - `-1` (default) — fall through to [CacheConfig.defaultTTL], then server headers.
+     * - `0` — expire immediately.
+     * - `> 0` — explicit TTL. Server headers are completely ignored.
+     */
     val ttl: Long = -1,
     val cacheKey: String? = null,
+    /**
+     * When `true` and no explicit TTL is set, server Cache-Control / Expires headers are
+     * ignored and content is cached indefinitely (Cache-Everything Mode).
+     * Does NOT affect the fetching strategy.
+     */
     val ignoreServerHeaders: Boolean = false,
     val integrity: String? = null,
     val tags: List<String> = emptyList(),

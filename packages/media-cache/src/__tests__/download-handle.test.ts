@@ -365,6 +365,17 @@ describe("createDownloadHandle", () => {
 
     expect(handle[Symbol.toStringTag]).toBe("DownloadHandle");
   });
+
+  it("is instanceof Promise (not just thenable)", () => {
+    const handle = createDownloadHandle({
+      promise: new Promise(() => {}),
+      cancel: vi.fn(),
+      setPriority: vi.fn(),
+      immediateUri: null,
+    });
+
+    expect(handle).toBeInstanceOf(Promise);
+  });
 });
 
 // ─── Helpers ──────────────────────────────────────────────────────

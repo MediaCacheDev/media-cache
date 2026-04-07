@@ -59,7 +59,7 @@ class MediaCache {
     configPtr.ref.basePath = pathPtr;
     configPtr.ref.maxSizeBytes = config.maxSizeBytes;
     configPtr.ref.defaultStrategy = config.defaultStrategy.value;
-    configPtr.ref.defaultTTL = config.defaultTTL;
+    configPtr.ref.defaultTTL = config.defaultTTL ?? -1;
     configPtr.ref.maxConcurrentDownloads = config.maxConcurrentDownloads;
     configPtr.ref.cleanupIntervalMs = config.cleanupIntervalMs;
     configPtr.ref.debug = config.debug ? 1 : 0;
@@ -160,7 +160,7 @@ class MediaCache {
     final optsPtr = calloc<McGetOptions>();
 
     optsPtr.ref.strategy = opts.strategy.value;
-    optsPtr.ref.ttl = opts.ttl;
+    optsPtr.ref.ttl = opts.ttl ?? -1;
     optsPtr.ref.ignoreServerHeaders = opts.ignoreServerHeaders ? 1 : 0;
 
     Pointer<Utf8>? cacheKeyPtr;

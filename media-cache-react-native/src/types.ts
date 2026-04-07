@@ -31,11 +31,22 @@ export type EventType =
 
 export interface GetOptions {
   strategy?: CacheStrategy;
+  /**
+   * TTL in seconds for this request. Overrides config-level `defaultTTL`.
+   *
+   * - `undefined` (default) — fall through to `defaultTTL`, then headers.
+   * - `0` — expire immediately.
+   * - `> 0` — explicit TTL. Server headers are completely ignored.
+   */
   ttl?: number;
   tags?: string[];
   priority?: DownloadPriority;
   cacheKey?: string;
-  /** Skip server Cache-Control / Expires headers for this request. */
+  /**
+   * When `true` and no explicit TTL is set, server Cache-Control / Expires
+   * headers are ignored and content is cached indefinitely (Cache-Everything Mode).
+   * Does NOT affect the fetching strategy — `network-first` still fetches from network.
+   */
   ignoreServerHeaders?: boolean;
   /** Expected content hash (e.g. "sha256-...") for integrity verification. */
   integrity?: string;
@@ -127,7 +138,17 @@ export interface MediaCacheConfig {
   maxSizeBytes?: number;
   /** Default cache strategy (default: 'cache-first'). */
   defaultStrategy?: CacheStrategy;
-  /** Default TTL in seconds (-1 = use server headers, 0 = expire immediately). */
+  /**
+   * Default TTL in seconds.
+   *
+   * Your explicit settings always win — server headers are only consulted
+   * when no TTL is set.
+   *
+   * - `undefined` (default) — use server Cache-Control / Expires headers.
+   *   If no headers, content lives until evicted by size/policy.
+   * - `0` — expire immediately (forces revalidation every time).
+   * - `> 0` — explicit TTL in seconds. Server headers are completely ignored.
+   */
   defaultTTL?: number;
   /** Maximum concurrent downloads (default: 6). */
   maxConcurrentDownloads?: number;

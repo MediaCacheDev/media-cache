@@ -1,0 +1,356 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { createMediaCache } from "../media-cache.js";
+import { MemoryStorageAdapter } from "../storage/memory-storage.js";
+import type { MediaCache } from "../types.js";
+
+const BODY = new TextEncoder().encode("test-content");
+const URL_A = "https://cdn.test/resource.bin";
+
+function headerFetcher(headers: Record<string, string> = {}) {
+  return vi.fn(async () => {
+    return new Response(BODY, {
+      status: 200,
+      headers: {
+        "Content-Length": String(BODY.byteLength),
+        "Content-Type": "application/octet-stream",
+        ...headers,
+      },
+    });
+  });
+}
+
+// ─── TTL Resolution Cascade ─────────────────────────────────────
+
+describe("TTL Resolution — user-first cascade", () => {
+  let storage: MemoryStorageAdapter;
+  let cache: MediaCache;
+
+  beforeEach(() => {
+    storage = new MemoryStorageAdapter();
+  });
+
+  afterEach(() => cache?.destroy());
+
+  it("per-request TTL overrides everything (headers ignored)", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "max-age=3600" });
+    cache = createMediaCache({ storage, request: fetcher, defaultTtl: 999 });
+
+    await cache.get(URL_A, { ttl: 60 });
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry).not.toBeNull();
+    expect(entry!.ttl).toBe(60);
+    const expectedExpiry = entry!.createdAt + 60 * 1000;
+    expect(Math.abs(entry!.expiresAt! - expectedExpiry)).toBeLessThan(100);
+  });
+
+  it("config defaultTtl overrides headers", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "max-age=3600" });
+    cache = createMediaCache({ storage, request: fetcher, defaultTtl: 120 });
+
+    await cache.get(URL_A);
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry!.ttl).toBe(120);
+  });
+
+  it("ignoreServerHeaders (config) returns no expiry", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "max-age=10" });
+    cache = createMediaCache({ storage, request: fetcher, ignoreServerHeaders: true });
+
+    await cache.get(URL_A);
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry!.expiresAt).toBeNull();
+    expect(entry!.ttl).toBeNull();
+  });
+
+  it("ignoreServerHeaders (per-request) returns no expiry", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "no-store" });
+    cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A, { ignoreServerHeaders: true });
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry!.expiresAt).toBeNull();
+  });
+
+  it("no TTL set + no headers = no expiry (cache until evicted)", async () => {
+    const fetcher = headerFetcher({});
+    cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A);
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry!.expiresAt).toBeNull();
+    expect(entry!.ttl).toBeNull();
+  });
+
+  it("TTL 0 means expire immediately", async () => {
+    const fetcher = headerFetcher({});
+    cache = createMediaCache({ storage, request: fetcher, defaultTtl: 0 });
+
+    await cache.get(URL_A);
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry!.ttl).toBe(0);
+    expect(entry!.expiresAt).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("undefined/null TTL falls through to headers", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "max-age=300" });
+    cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A, { ttl: undefined });
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry!.ttl).toBe(300);
+  });
+});
+
+// ─── Server Header Behavior ──────────────────────────────────
+
+describe("TTL Resolution — Cache-Control directives", () => {
+  let storage: MemoryStorageAdapter;
+  let cache: MediaCache;
+
+  beforeEach(() => {
+    storage = new MemoryStorageAdapter();
+  });
+
+  afterEach(() => cache?.destroy());
+
+  it("immutable → no expiry", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "immutable" });
+    cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A);
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry!.expiresAt).toBeNull();
+    expect(entry!.stale).toBe(false);
+  });
+
+  it("immutable wins over no-store (immutable checked first)", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "immutable, no-store" });
+    cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A);
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry).not.toBeNull();
+    expect(entry!.expiresAt).toBeNull();
+  });
+
+  it("no-cache → stored but marked stale", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "no-cache" });
+    cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A);
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry).not.toBeNull();
+    expect(entry!.stale).toBe(true);
+    expect(await storage.exists(URL_A)).toBe(true);
+  });
+
+  it("must-revalidate → stored but marked stale", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "must-revalidate" });
+    cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A);
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry).not.toBeNull();
+    expect(entry!.stale).toBe(true);
+  });
+
+  it("no-cache with max-age → stale + TTL from max-age", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "no-cache, max-age=3600" });
+    cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A);
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry!.stale).toBe(true);
+    expect(entry!.ttl).toBe(3600);
+    expect(entry!.expiresAt).not.toBeNull();
+  });
+
+  it("no-store → not persisted to storage", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "no-store" });
+    cache = createMediaCache({ storage, request: fetcher });
+
+    const result = await cache.get(URL_A);
+
+    expect(result.fromCache).toBe(false);
+    expect(await storage.exists(URL_A)).toBe(false);
+    const entries = await cache.list();
+    expect(entries.some((e) => e.key === URL_A)).toBe(false);
+  });
+
+  it("no-store → stats show zero entries", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "no-store" });
+    cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A);
+    const stats = await cache.stats();
+
+    expect(stats.totalFiles).toBe(0);
+  });
+
+  it("max-age=N → TTL of N seconds", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "max-age=600" });
+    cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A);
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry!.ttl).toBe(600);
+    expect(entry!.stale).toBe(false);
+    const expectedExpiry = entry!.createdAt + 600 * 1000;
+    expect(Math.abs(entry!.expiresAt! - expectedExpiry)).toBeLessThan(100);
+  });
+
+  it("Expires header → computed TTL", async () => {
+    const future = new Date(Date.now() + 1800 * 1000).toUTCString();
+    const fetcher = headerFetcher({ Expires: future });
+    cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A);
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry!.ttl).not.toBeNull();
+    expect(entry!.ttl!).toBeGreaterThan(1700);
+    expect(entry!.ttl!).toBeLessThanOrEqual(1800);
+  });
+
+  it("Expires in the past → TTL 0 (expire immediately)", async () => {
+    const past = new Date(Date.now() - 60000).toUTCString();
+    const fetcher = headerFetcher({ Expires: past });
+    cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A);
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry!.ttl).toBe(0);
+  });
+});
+
+// ─── End-to-End: no-cache revalidation flow ─────────────────
+
+describe("TTL Resolution — no-cache triggers revalidation", () => {
+  let storage: MemoryStorageAdapter;
+
+  beforeEach(() => {
+    storage = new MemoryStorageAdapter();
+  });
+
+  it("no-cache entry is stale → cache-first re-fetches on next get", async () => {
+    const fetcher = headerFetcher({
+      "Cache-Control": "no-cache",
+      ETag: '"v1"',
+    });
+    const cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A, { strategy: "cache-first" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    fetcher.mockClear();
+    const result = await cache.get(URL_A, { strategy: "cache-first" });
+
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(result.status).toBe("downloaded");
+
+    cache.destroy();
+  });
+});
+
+// ─── End-to-End: no-store skip verification ─────────────────
+
+describe("TTL Resolution — no-store skips storage entirely", () => {
+  let storage: MemoryStorageAdapter;
+
+  beforeEach(() => {
+    storage = new MemoryStorageAdapter();
+  });
+
+  it("no-store: list() is empty, stats.totalFiles === 0", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "no-store" });
+    const cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A);
+    const list = await cache.list();
+    const stats = await cache.stats();
+
+    expect(list).toHaveLength(0);
+    expect(stats.totalFiles).toBe(0);
+
+    cache.destroy();
+  });
+
+  it("no-store: subsequent cache-first must re-fetch (nothing cached)", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "no-store" });
+    const cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A, { strategy: "cache-first" });
+    fetcher.mockClear();
+
+    const result = await cache.get(URL_A, { strategy: "cache-first" });
+    expect(result.fromCache).toBe(false);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    cache.destroy();
+  });
+});
+
+// ─── User TTL overrides headers completely ───────────────────
+
+describe("TTL Resolution — explicit TTL ignores all headers", () => {
+  let storage: MemoryStorageAdapter;
+
+  beforeEach(() => {
+    storage = new MemoryStorageAdapter();
+  });
+
+  it("explicit TTL overrides no-store (data IS cached)", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "no-store" });
+    const cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A, { ttl: 3600 });
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry).not.toBeNull();
+    expect(entry!.ttl).toBe(3600);
+    expect(await storage.exists(URL_A)).toBe(true);
+
+    cache.destroy();
+  });
+
+  it("explicit TTL overrides no-cache (entry is NOT stale)", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "no-cache" });
+    const cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A, { ttl: 3600 });
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry!.stale).toBe(false);
+    expect(entry!.ttl).toBe(3600);
+
+    cache.destroy();
+  });
+
+  it("defaultTtl overrides no-store (data IS cached)", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "no-store" });
+    const cache = createMediaCache({ storage, request: fetcher, defaultTtl: 600 });
+
+    await cache.get(URL_A);
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry).not.toBeNull();
+    expect(entry!.ttl).toBe(600);
+    expect(await storage.exists(URL_A)).toBe(true);
+
+    cache.destroy();
+  });
+});

@@ -94,27 +94,27 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
   // Errors are already surfaced through the onChange listeners above.
   settled.catch(() => {});
 
-  const handle: DownloadHandle = {
-    // Promise protocol — makes the handle thenable and awaitable
-    then: settled.then.bind(settled),
-    catch: settled.catch.bind(settled),
-    finally: settled.finally.bind(settled),
-    [Symbol.toStringTag]: "DownloadHandle",
-
-    cancel: init.cancel,
-    setPriority: init.setPriority,
-
-    get uri() { return state.uri; },
-    get status() { return state.status; },
-    get loading() { return state.loading; },
-    get error() { return state.error; },
-    get result() { return state.result; },
-
-    onChange(listener: HandleChangeListener): () => void {
-      listeners.add(listener);
-      return () => { listeners.delete(listener); };
+  // Decorate the real Promise with DownloadHandle properties.
+  // This makes `handle instanceof Promise === true` while keeping
+  // all the live-state getters and control methods.
+  Object.defineProperties(settled, {
+    uri:     { get() { return state.uri; },     configurable: true },
+    status:  { get() { return state.status; },  configurable: true },
+    loading: { get() { return state.loading; }, configurable: true },
+    error:   { get() { return state.error; },   configurable: true },
+    result:  { get() { return state.result; },  configurable: true },
+    cancel:  { value: init.cancel, writable: false, configurable: true },
+    setPriority: { value: init.setPriority, writable: false, configurable: true },
+    onChange: {
+      value(listener: HandleChangeListener): () => void {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+      writable: false,
+      configurable: true,
     },
-  };
+    [Symbol.toStringTag]: { value: "DownloadHandle", configurable: true },
+  });
 
-  return handle;
+  return settled as unknown as DownloadHandle;
 }

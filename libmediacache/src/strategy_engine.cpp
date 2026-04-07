@@ -37,44 +37,63 @@ static std::string getHeader(
     return {};
 }
 
-int64_t resolveTtl(
+TtlResult resolveTtl(
     const std::unordered_map<std::string, std::string>& responseHeaders,
     int64_t optsTtl,
     int64_t defaultTtl,
     bool ignoreServerHeaders) {
-    // Client TTL takes precedence
-    if (optsTtl != kTtlUnset) return optsTtl;
-    if (defaultTtl != kTtlUnset) return defaultTtl;
+    // User-first: explicit TTL short-circuits — headers are never consulted
+    if (optsTtl != kTtlUnset) return {optsTtl, false, false};
+    if (defaultTtl != kTtlUnset) return {defaultTtl, false, false};
 
-    if (ignoreServerHeaders) return kTtlUnset;
+    // No TTL set — check if headers are ignored (Cache-Everything Mode)
+    if (ignoreServerHeaders) return {kTtlUnset, false, false};
 
+    // Server-Driven Mode: parse Cache-Control / Expires
     auto cacheControl = getHeader(responseHeaders, "Cache-Control");
     if (!cacheControl.empty()) {
-        // RFC 7234: directive names are case-insensitive
         auto cc = toLower(cacheControl);
-        if (cc.find("immutable") != std::string::npos) return kTtlUnset;
-        if (cc.find("no-store") != std::string::npos) return 0;
+
+        if (cc.find("immutable") != std::string::npos) return {kTtlUnset, false, false};
+
+        bool needsRevalidation = cc.find("no-cache") != std::string::npos
+                              || cc.find("must-revalidate") != std::string::npos;
+
+        if (cc.find("no-store") != std::string::npos && !needsRevalidation) {
+            return {kTtlUnset, false, true};
+        }
+
+        if (needsRevalidation) {
+            std::regex maxAgeRe("max-age=(\\d+)");
+            std::smatch match;
+            int64_t ttl = kTtlUnset;
+            if (std::regex_search(cc, match, maxAgeRe)) {
+                ttl = std::stoll(match[1].str());
+            }
+            return {ttl, true, false};
+        }
+
+        if (cc.find("no-store") != std::string::npos) return {kTtlUnset, false, true};
 
         std::regex maxAgeRe("max-age=(\\d+)");
         std::smatch match;
         if (std::regex_search(cc, match, maxAgeRe)) {
-            return std::stoll(match[1].str());
+            return {std::stoll(match[1].str()), false, false};
         }
     }
 
     auto expires = getHeader(responseHeaders, "Expires");
     if (!expires.empty()) {
-        // Parse HTTP date (simplified — std::get_time or platform-specific)
         struct tm tm{};
         if (strptime(expires.c_str(), "%a, %d %b %Y %H:%M:%S", &tm)) {
             auto expiresTime = std::chrono::system_clock::from_time_t(timegm(&tm));
             auto now = std::chrono::system_clock::now();
             auto diffMs = std::chrono::duration_cast<std::chrono::milliseconds>(expiresTime - now).count();
-            return std::max(int64_t{0}, diffMs / 1000);
+            return {std::max(int64_t{0}, diffMs / 1000), false, false};
         }
     }
 
-    return kTtlUnset;
+    return {kTtlUnset, false, false};
 }
 
 StrategyEngine::StrategyEngine(CacheIndex& index, RangeStore& store,
@@ -130,7 +149,7 @@ GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
 GetResult StrategyEngine::executeCacheFirst(const std::string& key, const std::string& url,
                                             const GetOptions& opts) {
     auto entry = index_.get(key);
-    if (entry.has_value() && !isExpired(*entry) && store_.getCachedBytes(key) > 0) {
+    if (entry.has_value() && !entry->stale && !isExpired(*entry) && store_.getCachedBytes(key) > 0) {
         eviction_.touch(key);
         GetResult result;
         result.key = key;
@@ -240,7 +259,9 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
             if (dr.success) {
                 auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
                     std::chrono::system_clock::now().time_since_epoch()).count();
-                int64_t ttl = resolveTtl(dr.responseHeaders, optsTtl, defTtl, ignoreHdrs);
+                TtlResult ttlResult = resolveTtl(dr.responseHeaders, optsTtl, defTtl, ignoreHdrs);
+
+                if (ttlResult.skipStore) return;
 
                 // 304 Not Modified — just refresh TTL on the existing entry
                 if (dr.httpStatus == 304) {
@@ -248,8 +269,9 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
                     if (existing.has_value()) {
                         CacheEntry refreshed = *existing;
                         refreshed.lastAccessedAt = now;
-                        if (ttl >= 0) {
-                            refreshed.expiresAt = now + ttl * 1000;
+                        refreshed.stale = ttlResult.stale;
+                        if (ttlResult.ttl >= 0) {
+                            refreshed.expiresAt = now + ttlResult.ttl * 1000;
                         }
                         index_.put(refreshed);
                     }
@@ -263,8 +285,9 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
                 updated.cachedBytes = dr.bytesDownloaded;
                 updated.lastAccessedAt = now;
                 updated.tags = tags;
-                if (ttl >= 0) {
-                    updated.expiresAt = now + ttl * 1000;
+                updated.stale = ttlResult.stale;
+                if (ttlResult.ttl >= 0) {
+                    updated.expiresAt = now + ttlResult.ttl * 1000;
                 }
                 updated.complete = (dr.totalSize > 0 && dr.bytesDownloaded >= dr.totalSize);
                 auto etagIt = dr.responseHeaders.find("etag");
@@ -455,12 +478,13 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
         auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
 
-        int64_t ttl = resolveTtl(dr.responseHeaders, opts.ttl, defaultTTL_,
-                                  opts.ignoreServerHeaders || ignoreServerHeaders_);
+        TtlResult ttlResult = resolveTtl(dr.responseHeaders, opts.ttl, defaultTTL_,
+                                          opts.ignoreServerHeaders || ignoreServerHeaders_);
         CacheEntry updated = *existingEntry;
         updated.lastAccessedAt = now;
-        if (ttl >= 0) {
-            updated.expiresAt = now + ttl * 1000;
+        updated.stale = ttlResult.stale;
+        if (ttlResult.ttl >= 0) {
+            updated.expiresAt = now + ttlResult.ttl * 1000;
         }
         index_.put(updated);
 
@@ -489,8 +513,17 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
     auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
 
-    int64_t ttl = resolveTtl(dr.responseHeaders, opts.ttl, defaultTTL_,
-                              opts.ignoreServerHeaders || ignoreServerHeaders_);
+    TtlResult ttlResult = resolveTtl(dr.responseHeaders, opts.ttl, defaultTTL_,
+                                      opts.ignoreServerHeaders || ignoreServerHeaders_);
+
+    // no-store: skip storage entirely, return the fetched result without caching
+    if (ttlResult.skipStore) {
+        GetResult result;
+        result.key = key;
+        result.fromCache = false;
+        result.sizeBytes = dr.bytesDownloaded;
+        return result;
+    }
 
     CacheEntry entry;
     entry.key = key;
@@ -502,15 +535,16 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
     entry.tags = opts.tags;
     if (!opts.integrity.empty()) entry.integrity = opts.integrity;
     if (signedUrlExpiresAt > 0) entry.signedUrlExpiresAt = signedUrlExpiresAt;
-    if (ttl >= 0) {
-        entry.expiresAt = now + ttl * 1000;
+    if (ttlResult.ttl >= 0) {
+        entry.expiresAt = now + ttlResult.ttl * 1000;
     }
+    entry.stale = ttlResult.stale;
+    entry.pinned = opts.pinned;
     entry.complete = (dr.totalSize > 0 && dr.bytesDownloaded >= dr.totalSize);
     if (dr.totalSize > 0) {
         entry.cachedPercent = static_cast<double>(dr.bytesDownloaded) / dr.totalSize * 100.0;
     }
 
-    // Store ETag and Last-Modified for conditional revalidation
     auto etagIt = dr.responseHeaders.find("etag");
     if (etagIt != dr.responseHeaders.end()) entry.etag = etagIt->second;
     auto lmIt = dr.responseHeaders.find("last-modified");

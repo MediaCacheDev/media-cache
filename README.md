@@ -30,6 +30,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
   - [Multiple Cache Instances (SW Routing)](#multiple-cache-instances-sw-routing)
 - [C++ Core Internals](#c-core-libmediacache)
 - [Cache Strategies](#cache-strategies)
+- [TTL & Cache Headers](#ttl--cache-headers)
 - [Inline Video Player (Capacitor / Ionic)](#inline-video-player-capacitor--ionic)
 - [Video Streaming](#video-streaming)
   - [TeeBuffer — Zero-Copy Streaming](#teebuffer--zero-copy-streaming)
@@ -496,7 +497,7 @@ Each `createNativeBackend()` (or `new MediaCache()`) call creates a separate C++
 | `basePath` | `string` | — | Full path override (ignores `location`+`name`) |
 | `maxSizeBytes` | `number` | `500MB` | Maximum cache size in bytes |
 | `defaultStrategy` | `CacheStrategy` | `'cache-first'` | Default strategy for `get()` |
-| `defaultTTL` | `number` | `0` | Default entry TTL in ms (0 = no expiry) |
+| `defaultTTL` | `number \| undefined` | `undefined` | Default entry TTL in seconds. `undefined` = use server headers; `0` = expire immediately; `> 0` = explicit TTL (ignores headers). See [TTL & Cache Headers](docs/ttl-and-cache-headers.md). |
 | `maxConcurrentDownloads` | `number` | `6` | Max parallel downloads |
 | `debug` | `boolean` | `false` | Enable debug logging |
 
@@ -1634,6 +1635,43 @@ let result = try cache.get(url, strategy: .cacheOnly) // throws CacheOnlyMissErr
 // Android
 val result = cache.get(url, strategy = CacheStrategy.CACHE_FIRST)
 ```
+
+---
+
+## TTL & Cache Headers
+
+**Your explicit settings always win. Server headers are a fallback, never a co-pilot.**
+
+MediaCache gives you three clear modes of operation:
+
+| Mode | How to enable | What happens |
+|------|---------------|--------------|
+| **Explicit** | Set `defaultTTL` or per-request `ttl` | You control freshness. Server headers are completely ignored. |
+| **Server-Driven** *(default)* | Leave TTL unset | `Cache-Control` / `Expires` headers drive freshness. |
+| **Cache-Everything** | Set `ignoreServerHeaders: true` | Content cached indefinitely. Only evicted by size/policy. |
+
+```ts
+// Explicit — you control everything
+const cache = createMediaCache({ defaultTTL: 3600 });
+
+// Server-driven — headers decide freshness
+const cache = createMediaCache();
+
+// Cache-everything — ignore server headers entirely
+const cache = createMediaCache({ ignoreServerHeaders: true });
+```
+
+When the library needs to decide a TTL, it checks in this order and stops at the first match:
+
+1. **Per-request `ttl`** — if set, use it (headers ignored)
+2. **Config `defaultTTL`** — if set, use it (headers ignored)
+3. **`ignoreServerHeaders: true`** — cache indefinitely
+4. **Server headers** — `Cache-Control` (`immutable`, `no-cache`, `must-revalidate`, `no-store`, `max-age`) then `Expires`
+5. **No TTL, no headers** — cache indefinitely (eviction by size/policy)
+
+Server headers only matter when you haven't set a TTL. If you set one, headers are never consulted.
+
+> **Full reference**: [docs/ttl-and-cache-headers.md](docs/ttl-and-cache-headers.md) — resolution flowchart, header behavior table, `pin` vs TTL, common pitfalls, and SDK mapping.
 
 ---
 

@@ -90,7 +90,14 @@ public struct CacheConfig: @unchecked Sendable {
     public let basePath: String
     public let maxSizeBytes: Int64
     public let defaultStrategy: CacheStrategy
-    /// Seconds; -1 = use server headers (default), 0 = expire immediately, >0 = explicit TTL.
+    /// Default TTL in seconds.
+    ///
+    /// Your explicit settings always win — server headers are only consulted when no TTL is set.
+    ///
+    /// - `-1` (default) — use server `Cache-Control` / `Expires` headers. If no headers,
+    ///   content lives until evicted by size/policy.
+    /// - `0` — expire immediately (forces revalidation every time).
+    /// - `> 0` — explicit TTL in seconds. Server headers are completely ignored.
     public let defaultTTL: Int64
     public let maxConcurrentDownloads: Int
     public let cleanupIntervalMs: Int64
@@ -178,9 +185,18 @@ public typealias SignedUrlResolver = @Sendable (String) -> SignedUrlResult
 
 public struct GetOptions: Sendable {
     public let strategy: CacheStrategy
-    /// Seconds; -1 = use server headers (default), 0 = expire immediately, >0 = explicit TTL.
+    /// TTL in seconds for this request. Overrides ``CacheConfig/defaultTTL``.
+    ///
+    /// Your explicit settings always win — server headers are only consulted when no TTL is set.
+    ///
+    /// - `-1` (default) — fall through to ``CacheConfig/defaultTTL``, then server headers.
+    /// - `0` — expire immediately (forces revalidation every time).
+    /// - `> 0` — explicit TTL in seconds. Server headers are completely ignored.
     public let ttl: Int64
     public let cacheKey: String?
+    /// When `true` and no explicit TTL is set, server `Cache-Control` / `Expires` headers are
+    /// ignored and content is cached indefinitely (Cache-Everything Mode).
+    /// Does **not** affect the fetching strategy.
     public let ignoreServerHeaders: Bool
     public let integrity: String?
     public let tags: [String]

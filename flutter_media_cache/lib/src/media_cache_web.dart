@@ -21,7 +21,7 @@ Future<void> _ensureScriptLoaded() async {
   final script =
       web.document.createElement('script') as web.HTMLScriptElement;
   script.src =
-      'assets/packages/flutter_media_cache/assets/media_cache_bundle.min.js';
+      'assets/packages/flutter_media_cache/lib/src/assets/media_cache_bundle.min.js';
   script.type = 'text/javascript';
   script.addEventListener(
     'load',
@@ -241,15 +241,18 @@ class MediaCache {
     JSObject result;
     if (jsResult != null && jsResult.isA<JSPromise>()) {
       result = (await (jsResult as JSPromise).toDart) as JSObject;
-    } else {
+    } else if (jsResult != null) {
       result = jsResult as JSObject;
+    } else {
+      return CacheResult(uri: '', fromCache: false, sizeBytes: 0, key: url);
     }
 
+    final metadata = result.getProperty('metadata'.toJS) as JSObject;
     return CacheResult(
       uri: result.uri ?? '',
       fromCache: result.fromCache,
-      sizeBytes: result.sizeBytes,
-      key: result.keyStr,
+      sizeBytes: metadata.getInt('size'),
+      key: metadata.getString('key'),
     );
   }
 
@@ -356,7 +359,7 @@ class MediaCache {
     return CacheStats(
       totalSize: totalSize,
       maxSize: maxSize,
-      entryCount: s.getInt('entryCount'),
+      entryCount: s.getInt('totalFiles'),
       usagePercent: maxSize > 0 ? totalSize / maxSize * 100.0 : 0,
       activeDownloads: s.getInt('activeDownloads'),
       queuedDownloads: s.getInt('queuedDownloads'),

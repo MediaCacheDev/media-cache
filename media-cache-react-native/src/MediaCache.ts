@@ -59,7 +59,7 @@ export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
     basePath: config.basePath,
     maxSizeBytes: config.maxSizeBytes ?? 500 * 1024 * 1024,
     defaultStrategy: STRATEGY_MAP[config.defaultStrategy ?? 'cache-first'],
-    defaultTTL: config.defaultTTL ?? 0,
+    defaultTTL: config.defaultTTL ?? -1,
     maxConcurrentDownloads: config.maxConcurrentDownloads ?? 6,
     cleanupIntervalMs: config.cleanupIntervalMs ?? 3_600_000,
     debug: config.debug ?? false,

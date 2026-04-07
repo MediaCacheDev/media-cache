@@ -20,162 +20,232 @@ using Headers = std::unordered_map<std::string, std::string>;
 
 TEST(ResolveTtl, ExplicitOptsTtlTakesPrecedence) {
     Headers h{{"cache-control", "max-age=3600"}};
-    EXPECT_EQ(resolveTtl(h, 600, kTtlUnset, false), 600);
+    auto r = resolveTtl(h, 600, kTtlUnset, false);
+    EXPECT_EQ(r.ttl, 600);
+    EXPECT_FALSE(r.stale);
+    EXPECT_FALSE(r.skipStore);
 }
 
 TEST(ResolveTtl, ExplicitOptsTtlZeroMeansExpireImmediately) {
     Headers h{{"cache-control", "max-age=3600"}};
-    EXPECT_EQ(resolveTtl(h, 0, kTtlUnset, false), 0);
+    auto r = resolveTtl(h, 0, kTtlUnset, false);
+    EXPECT_EQ(r.ttl, 0);
+    EXPECT_FALSE(r.stale);
+    EXPECT_FALSE(r.skipStore);
 }
 
 TEST(ResolveTtl, ExplicitOptsTtlNegativePassedThrough) {
     Headers h{{"cache-control", "max-age=3600"}};
-    EXPECT_EQ(resolveTtl(h, -5, kTtlUnset, false), -5);
+    auto r = resolveTtl(h, -5, kTtlUnset, false);
+    EXPECT_EQ(r.ttl, -5);
 }
 
 TEST(ResolveTtl, DefaultTtlUsedWhenOptsUnset) {
     Headers h{{"cache-control", "no-store"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, 7200, false), 7200);
+    auto r = resolveTtl(h, kTtlUnset, 7200, false);
+    EXPECT_EQ(r.ttl, 7200);
+    EXPECT_FALSE(r.skipStore);
 }
 
 TEST(ResolveTtl, DefaultTtlZeroMeansExpireImmediately) {
     Headers h{{"cache-control", "max-age=3600"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, 0, false), 0);
+    auto r = resolveTtl(h, kTtlUnset, 0, false);
+    EXPECT_EQ(r.ttl, 0);
 }
 
 TEST(ResolveTtl, IgnoreServerHeadersReturnsUnset) {
     Headers h{{"cache-control", "no-store"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, true), kTtlUnset);
+    auto r = resolveTtl(h, kTtlUnset, kTtlUnset, true);
+    EXPECT_EQ(r.ttl, kTtlUnset);
+    EXPECT_FALSE(r.skipStore);
 }
 
 TEST(ResolveTtl, MaxAgeParseSimple) {
     Headers h{{"cache-control", "max-age=3600"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), 3600);
+    auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);
+    EXPECT_EQ(r.ttl, 3600);
+    EXPECT_FALSE(r.stale);
 }
 
-TEST(ResolveTtl, NoStoreReturnZero) {
+TEST(ResolveTtl, NoStoreSkipsStorage) {
     Headers h{{"cache-control", "no-store"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), 0);
+    auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);
+    EXPECT_TRUE(r.skipStore);
 }
 
 TEST(ResolveTtl, ImmutableReturnsUnset) {
     Headers h{{"cache-control", "immutable"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), kTtlUnset);
+    auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);
+    EXPECT_EQ(r.ttl, kTtlUnset);
+    EXPECT_FALSE(r.stale);
+    EXPECT_FALSE(r.skipStore);
 }
 
 TEST(ResolveTtl, NoHeadersReturnsUnset) {
     Headers h;
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), kTtlUnset);
+    auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);
+    EXPECT_EQ(r.ttl, kTtlUnset);
+    EXPECT_FALSE(r.stale);
+    EXPECT_FALSE(r.skipStore);
+}
+
+// ─── no-cache / must-revalidate → stale ──────────────────────────
+
+TEST(ResolveTtl, NoCacheMarksStale) {
+    Headers h{{"cache-control", "no-cache"}};
+    auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);
+    EXPECT_TRUE(r.stale);
+    EXPECT_EQ(r.ttl, kTtlUnset);
+    EXPECT_FALSE(r.skipStore);
+}
+
+TEST(ResolveTtl, MustRevalidateMarksStale) {
+    Headers h{{"cache-control", "must-revalidate"}};
+    auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);
+    EXPECT_TRUE(r.stale);
+    EXPECT_EQ(r.ttl, kTtlUnset);
+}
+
+TEST(ResolveTtl, NoCacheWithMaxAgeStaleAndTtl) {
+    Headers h{{"cache-control", "no-cache, max-age=3600"}};
+    auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);
+    EXPECT_TRUE(r.stale);
+    EXPECT_EQ(r.ttl, 3600);
+    EXPECT_FALSE(r.skipStore);
+}
+
+TEST(ResolveTtl, MustRevalidateWithMaxAgeZero) {
+    Headers h{{"cache-control", "max-age=0, must-revalidate"}};
+    auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);
+    EXPECT_TRUE(r.stale);
+    EXPECT_EQ(r.ttl, 0);
+}
+
+TEST(ResolveTtl, ExplicitTtlOverridesNoCache) {
+    Headers h{{"cache-control", "no-cache"}};
+    auto r = resolveTtl(h, 3600, kTtlUnset, false);
+    EXPECT_EQ(r.ttl, 3600);
+    EXPECT_FALSE(r.stale);
+}
+
+TEST(ResolveTtl, DefaultTtlOverridesNoCache) {
+    Headers h{{"cache-control", "no-cache"}};
+    auto r = resolveTtl(h, kTtlUnset, 600, false);
+    EXPECT_EQ(r.ttl, 600);
+    EXPECT_FALSE(r.stale);
 }
 
 // ─── Case-insensitive directive matching (RFC 7234) ──────────────
 
 TEST(ResolveTtl, MaxAgeTitleCase) {
     Headers h{{"Cache-Control", "Max-Age=3600"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), 3600);
+    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false).ttl, 3600);
 }
 
 TEST(ResolveTtl, MaxAgeAllCaps) {
     Headers h{{"CACHE-CONTROL", "MAX-AGE=3600"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), 3600);
+    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false).ttl, 3600);
 }
 
 TEST(ResolveTtl, NoStoreTitleCase) {
     Headers h{{"Cache-Control", "No-Store"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), 0);
+    EXPECT_TRUE(resolveTtl(h, kTtlUnset, kTtlUnset, false).skipStore);
 }
 
 TEST(ResolveTtl, NoStoreAllCaps) {
     Headers h{{"cache-control", "NO-STORE"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), 0);
+    EXPECT_TRUE(resolveTtl(h, kTtlUnset, kTtlUnset, false).skipStore);
 }
 
 TEST(ResolveTtl, ImmutableAllCaps) {
     Headers h{{"cache-control", "IMMUTABLE"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), kTtlUnset);
+    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false).ttl, kTtlUnset);
 }
 
 TEST(ResolveTtl, ImmutableTitleCase) {
     Headers h{{"cache-control", "Immutable"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), kTtlUnset);
+    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false).ttl, kTtlUnset);
 }
 
 TEST(ResolveTtl, MixedCaseNoStoreWithMaxAge) {
     Headers h{{"cache-control", "No-Store, Max-Age=3600"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), 0);
+    EXPECT_TRUE(resolveTtl(h, kTtlUnset, kTtlUnset, false).skipStore);
 }
 
 // ─── Malformed / unusual headers ────────────────────────────────
 
 TEST(ResolveTtl, MaxAgeLettersInsteadOfDigits) {
     Headers h{{"cache-control", "max-age=abc"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), kTtlUnset);
+    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false).ttl, kTtlUnset);
 }
 
 TEST(ResolveTtl, MaxAgeNegativeNumber) {
     Headers h{{"cache-control", "max-age=-1"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), kTtlUnset);
+    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false).ttl, kTtlUnset);
 }
 
 TEST(ResolveTtl, MaxAgeZero) {
     Headers h{{"cache-control", "max-age=0"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), 0);
+    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false).ttl, 0);
 }
 
 TEST(ResolveTtl, MaxAgeDecimal) {
     Headers h{{"cache-control", "max-age=1.5"}};
-    // regex matches "1" before the "."
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), 1);
+    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false).ttl, 1);
 }
 
 TEST(ResolveTtl, MaxAgeEmptyValue) {
     Headers h{{"cache-control", "max-age="}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), kTtlUnset);
+    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false).ttl, kTtlUnset);
 }
 
 TEST(ResolveTtl, EmptyCacheControl) {
     Headers h{{"cache-control", ""}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), kTtlUnset);
+    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false).ttl, kTtlUnset);
 }
 
 TEST(ResolveTtl, TotallyBogusValue) {
     Headers h{{"cache-control", "totally-bogus-value"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), kTtlUnset);
-}
-
-TEST(ResolveTtl, NoCacheNotTreatedAsNoStore) {
-    Headers h{{"cache-control", "no-cache"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), kTtlUnset);
+    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false).ttl, kTtlUnset);
 }
 
 TEST(ResolveTtl, ConflictNoStoreWinsOverMaxAge) {
     Headers h{{"cache-control", "no-store, max-age=3600"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), 0);
+    EXPECT_TRUE(resolveTtl(h, kTtlUnset, kTtlUnset, false).skipStore);
 }
 
 TEST(ResolveTtl, ConflictMaxAgeBeforeNoStore) {
     Headers h{{"cache-control", "max-age=3600, no-store"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), 0);
+    EXPECT_TRUE(resolveTtl(h, kTtlUnset, kTtlUnset, false).skipStore);
 }
 
 TEST(ResolveTtl, ConflictImmutableWinsOverNoStore) {
     Headers h{{"cache-control", "immutable, no-store"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), kTtlUnset);
+    auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);
+    EXPECT_EQ(r.ttl, kTtlUnset);
+    EXPECT_FALSE(r.skipStore);
 }
 
 TEST(ResolveTtl, HugeMaxAge) {
     Headers h{{"cache-control", "max-age=99999999999"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), 99999999999LL);
+    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false).ttl, 99999999999LL);
 }
 
 TEST(ResolveTtl, PrivateWithMaxAge) {
     Headers h{{"cache-control", "private, max-age=300"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), 300);
+    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false).ttl, 300);
 }
 
-TEST(ResolveTtl, MaxAgeZeroMustRevalidate) {
-    Headers h{{"cache-control", "max-age=0, must-revalidate"}};
-    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false), 0);
+TEST(ResolveTtl, NoCacheTitleCase) {
+    Headers h{{"Cache-Control", "No-Cache"}};
+    EXPECT_TRUE(resolveTtl(h, kTtlUnset, kTtlUnset, false).stale);
+}
+
+TEST(ResolveTtl, MustRevalidateTitleCase) {
+    Headers h{{"Cache-Control", "Must-Revalidate, Max-Age=600"}};
+    auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);
+    EXPECT_TRUE(r.stale);
+    EXPECT_EQ(r.ttl, 600);
 }
 
 // ─── Strategy + TTL integration tests ───────────────────────────

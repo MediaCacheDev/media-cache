@@ -28,6 +28,12 @@ using SignedUrlResolver = std::function<SignedUrlResult(const std::string& key)>
 
 constexpr int64_t kTtlUnset = -1;
 
+struct TtlResult {
+    int64_t ttl = kTtlUnset;
+    bool stale = false;
+    bool skipStore = false;
+};
+
 struct GetOptions {
     CacheStrategy strategy = CacheStrategy::CacheFirst;
     int64_t ttl = kTtlUnset;  // -1 = use server headers, 0 = expire immediately, >0 = seconds
@@ -90,12 +96,16 @@ private:
 };
 
 /**
- * Resolves the TTL (in seconds) for a cached entry from response headers and options.
- * Priority: opts.ttl → defaultTtl → ignoreServerHeaders → Cache-Control → Expires → kTtlUnset.
- * Returns kTtlUnset (-1) for "no TTL" (cache forever), 0 for "expire immediately".
- * Matches the JS resolveTtl in packages/media-cache/src/strategies.ts.
+ * Resolves TTL and header-driven behavior for a cached entry.
+ *
+ * User-first cascade: opts.ttl → defaultTtl → ignoreServerHeaders → Cache-Control → Expires.
+ * Explicit TTL short-circuits — headers are never consulted when a TTL is set.
+ *
+ * TtlResult.ttl: kTtlUnset = no expiry, 0 = expire immediately, >0 = seconds.
+ * TtlResult.stale: true when no-cache/must-revalidate — entry needs revalidation before serving.
+ * TtlResult.skipStore: true when no-store — do not persist to storage at all.
  */
-int64_t resolveTtl(
+TtlResult resolveTtl(
     const std::unordered_map<std::string, std::string>& responseHeaders,
     int64_t optsTtl,
     int64_t defaultTtl,

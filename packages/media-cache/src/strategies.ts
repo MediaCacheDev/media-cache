@@ -404,11 +404,11 @@ async function fetchAndStore(
 
   // 304 Not Modified — revalidation successful
   if (response.status === 304 && existingEntry) {
-    const ttl = options.ttl ?? ctx.config.defaultTtl ?? null;
-    if (ttl) {
-      existingEntry.expiresAt = Date.now() + ttl * 1000;
+    const revalTtl = resolveTtl(response, options, ctx.config);
+    if (revalTtl.ttl !== undefined && revalTtl.ttl !== null) {
+      existingEntry.expiresAt = Date.now() + revalTtl.ttl * 1000;
     }
-    existingEntry.stale = false;
+    existingEntry.stale = revalTtl.stale === true;
     existingEntry.lastAccessedAt = Date.now();
     ctx.metadata.set(key, existingEntry);
     await ctx.metadata.persist();
@@ -442,6 +442,33 @@ async function fetchAndStore(
   // Let plugins transform data before writing
   const finalData = await ctx.plugins.runCacheWillWrite(url, key, options, data);
 
+  const storedUrl = resolver ? currentFetchUrl : url;
+  const filename = resolveFilename(url || currentFetchUrl, options);
+  const ttlResult = resolveTtl(response, options, ctx.config);
+
+  // no-store: skip storage entirely, return the fetched result without caching
+  if (ttlResult.skipStore) {
+    const fetchLatency = performance.now() - fetchStart;
+    ctx.emitter.emit({
+      type: "downloadCompleted",
+      timestamp: Date.now(),
+      key,
+      url,
+      size: finalData.byteLength,
+      latencyMs: fetchLatency,
+    });
+
+    const passEntry = ctx.metadata.createEntry(key, storedUrl, filename, {
+      strategy: options.strategy ?? ctx.config.defaultStrategy,
+      ttl: null,
+      contentType: response.headers.get("Content-Type"),
+      size: finalData.byteLength,
+      totalBytes,
+      headers: extractCacheHeaders(response),
+    });
+    return buildResult(key, passEntry, "downloaded", false);
+  }
+
   await ctx.storage.write(key, finalData);
 
   if (options.integrity) {
@@ -452,12 +479,9 @@ async function fetchAndStore(
     }
   }
 
-  const storedUrl = resolver ? currentFetchUrl : url;
-  const filename = resolveFilename(url || currentFetchUrl, options);
-  const ttl = resolveTtl(response, options, ctx.config);
   const entry = ctx.metadata.createEntry(key, storedUrl, filename, {
     strategy: options.strategy ?? ctx.config.defaultStrategy,
-    ttl,
+    ttl: ttlResult.ttl,
     tags: options.tags,
     version: options.version,
     integrity: options.integrity,
@@ -470,6 +494,14 @@ async function fetchAndStore(
 
   entry.etag = response.headers.get("ETag");
   entry.lastModified = response.headers.get("Last-Modified");
+
+  if (ttlResult.stale) {
+    entry.stale = true;
+  }
+
+  if (options.pinned) {
+    entry.pinned = true;
+  }
 
   ctx.metadata.set(key, entry);
   await ctx.metadata.persist();
@@ -523,37 +555,54 @@ function mergeHeaders(
   return { ...global, ...perRequest };
 }
 
+interface TtlResult {
+  ttl: number | null;
+  stale?: boolean;
+  skipStore?: boolean;
+}
+
 function resolveTtl(
   response: Response,
   options: CacheRequestOptions,
   config: MediaCacheConfig
-): number | null {
-  // Client TTL takes precedence
-  if (options.ttl !== undefined) return options.ttl;
-  if (config.defaultTtl !== undefined) return config.defaultTtl;
+): TtlResult {
+  // User-first: explicit TTL short-circuits — headers are never consulted
+  if (options.ttl !== undefined && options.ttl !== null) return { ttl: options.ttl };
+  if (config.defaultTtl !== undefined && config.defaultTtl !== null) return { ttl: config.defaultTtl };
 
-  // Respect HTTP headers unless told not to
-  if (options.ignoreServerHeaders || config.ignoreServerHeaders) return null;
+  // No TTL set — check if headers are ignored (Cache-Everything Mode)
+  if (options.ignoreServerHeaders || config.ignoreServerHeaders) return { ttl: null };
 
+  // Server-Driven Mode: parse Cache-Control / Expires
   const cacheControl = response.headers.get("Cache-Control");
   if (cacheControl) {
-    // RFC 7234: directive names are case-insensitive
     const cc = cacheControl.toLowerCase();
-    if (cc.includes("immutable")) return null; // cache forever
-    if (cc.includes("no-store")) return 0;
+
+    if (cc.includes("immutable")) return { ttl: null };
+
+    const needsRevalidation = cc.includes("no-cache") || cc.includes("must-revalidate");
+    if (cc.includes("no-store") && !needsRevalidation) return { ttl: null, skipStore: true };
+
+    if (needsRevalidation) {
+      const maxAgeMatch = cc.match(/max-age=(\d+)/);
+      const ttl = maxAgeMatch ? parseInt(maxAgeMatch[1], 10) : null;
+      return { ttl, stale: true };
+    }
+
+    if (cc.includes("no-store")) return { ttl: null, skipStore: true };
 
     const maxAgeMatch = cc.match(/max-age=(\d+)/);
-    if (maxAgeMatch) return parseInt(maxAgeMatch[1], 10);
+    if (maxAgeMatch) return { ttl: parseInt(maxAgeMatch[1], 10) };
   }
 
   const expires = response.headers.get("Expires");
   if (expires) {
     const expiresTime = new Date(expires).getTime();
     const ttlMs = expiresTime - Date.now();
-    return Math.max(0, Math.floor(ttlMs / 1000));
+    return { ttl: Math.max(0, Math.floor(ttlMs / 1000)) };
   }
 
-  return null;
+  return { ttl: null };
 }
 
 function extractCacheHeaders(response: Response): Record<string, string> {

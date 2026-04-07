@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter_media_cache/flutter_media_cache.dart';
@@ -46,10 +47,16 @@ class _DemoHomeState extends State<DemoHome> {
   }
 
   Future<void> _initCache() async {
-    final dir = await getApplicationCacheDirectory();
+    String basePath;
+    if (kIsWeb) {
+      basePath = 'mediacache_demo';
+    } else {
+      final dir = await getApplicationCacheDirectory();
+      basePath = '${dir.path}/mediacache_demo';
+    }
     final cache = await MediaCache.create(
       config: CacheConfig(
-        basePath: '${dir.path}/mediacache_demo',
+        basePath: basePath,
         maxSizeBytes: 100 * 1024 * 1024,
         maxConcurrentDownloads: 6,
         debug: true,

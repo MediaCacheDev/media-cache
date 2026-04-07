@@ -26,6 +26,7 @@ struct CacheEntry {
     double score = 0.0;           // decay score — updated on every access
     int64_t accessCount = 0;      // total cache hits
     bool pinned = false;          // pinned entries survive eviction (only TTL removes them)
+    bool stale = false;            // requires revalidation before serving (no-cache / must-revalidate)
 
     // Chunk-level video support
     std::string parentKey;              // non-empty for chunk entries; references the parent video key

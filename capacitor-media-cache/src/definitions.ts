@@ -113,6 +113,17 @@ export interface CacheConfigBase {
   basePath?: string;
   maxSizeBytes?: number;
   defaultStrategy?: CacheStrategy;
+  /**
+   * Default TTL in seconds.
+   *
+   * Your explicit settings always win — server headers are only consulted
+   * when no TTL is set.
+   *
+   * - `undefined` (default) — use server Cache-Control / Expires headers.
+   *   If no headers, content lives until evicted by size/policy.
+   * - `0` — expire immediately (forces revalidation every time).
+   * - `> 0` — explicit TTL in seconds. Server headers are completely ignored.
+   */
   defaultTTL?: number;
   maxConcurrentDownloads?: number;
   cleanupIntervalMs?: number;
@@ -276,8 +287,20 @@ export interface CacheConfig extends CacheConfigBase {
 
 export interface GetOptions {
   strategy?: CacheStrategy;
+  /**
+   * TTL in seconds for this request. Overrides config-level `defaultTTL`.
+   *
+   * - `undefined` (default) — fall through to `defaultTTL`, then headers.
+   * - `0` — expire immediately.
+   * - `> 0` — explicit TTL. Server headers are completely ignored.
+   */
   ttl?: number;
   cacheKey?: string;
+  /**
+   * When `true` and no explicit TTL is set, server Cache-Control / Expires
+   * headers are ignored and content is cached indefinitely (Cache-Everything Mode).
+   * Does NOT affect the fetching strategy.
+   */
   ignoreServerHeaders?: boolean;
   integrity?: string;
   tags?: string[];
