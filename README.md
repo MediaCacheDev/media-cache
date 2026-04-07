@@ -22,6 +22,11 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
 - [Quick Start — iOS (Native)](#quick-start--ios-native)
 - [Quick Start — Android (Native)](#quick-start--android-native)
 - [Quick Start — C++ (Desktop)](#quick-start--c-desktop)
+- [Service Worker](#service-worker)
+  - [Setup](#setup-3-steps)
+  - [Enriched DownloadHandle (SW-aware)](#enriched-downloadhandle-sw-aware)
+  - [SW Range Video Serving (OPFS)](#sw-range-video-serving-opfs)
+  - [Multiple Cache Instances (SW Routing)](#multiple-cache-instances-sw-routing)
 - [C++ Core Internals](#c-core-libmediacache)
 - [Cache Strategies](#cache-strategies)
 - [Inline Video Player (Capacitor / Ionic)](#inline-video-player-capacitor--ionic)
@@ -731,300 +736,6 @@ Available built-in storage adapters:
 
 You can also implement the `StorageAdapter` interface for a custom backend (e.g. a remote API, etc.).
 
-### Service Worker Integration (Optional)
-
-For web apps, media-cache supports optional Service Worker integration that eliminates blob URL overhead for images, audio, and other static resources. When enabled, the SW intercepts fetch events and serves cached responses directly from the **same Cache API bucket** that `CacheApiStorageAdapter` writes to.
-
-**How it works**: `CacheApiStorageAdapter` stores data as `Response` objects keyed by synthetic URLs. The SW fetch handler applies the same key transform (`keyToUrl`) to incoming requests. If a match is found, the `Response` is served directly to the browser's image/audio decoder — no blob URLs, no extra copies.
-
-#### Setup (3 steps)
-
-**1. Create a SW entry file** (e.g. `media-cache-sw.ts`):
-
-```typescript
-import { createMediaCacheSWHandler } from "media-cache/sw";
-
-const handler = createMediaCacheSWHandler({
-  cacheName: "media-cache",      // must match CacheApiStorageAdapter config
-  urlPatterns: [/^https:\/\/cdn\.example\.com/],  // optional filter
-});
-
-self.addEventListener("fetch", handler);
-self.addEventListener("install", () => (self as any).skipWaiting());
-self.addEventListener("activate", (e: any) =>
-  e.waitUntil((self as any).clients.claim())
-);
-```
-
-**2. Register in your app entry:**
-
-```typescript
-import { registerMediaCacheSW } from "media-cache/sw-register";
-
-await registerMediaCacheSW("/media-cache-sw.js", {
-  waitForControl: true,  // blocks until SW is active
-});
-```
-
-**3. Use `CacheApiStorageAdapter` as your storage backend:**
-
-```typescript
-import { createMediaCache } from "media-cache";
-import { CacheApiStorageAdapter } from "media-cache/web";
-
-const cache = createMediaCache({
-  storage: new CacheApiStorageAdapter({ cacheName: "media-cache" }),
-});
-
-// Now images can use the direct URL — no blob URLs needed
-await cache.get(imageUrl);
-img.src = imageUrl;  // SW intercepts and serves from cache
-```
-
-#### First page load
-
-On the very first visit, the SW doesn't exist yet. The registration + `clients.claim()` takes ~50-100ms. Resources requested before the SW is active go straight to the network. For SPAs, `waitForControl: true` avoids this by blocking until the SW is ready. On subsequent visits, the SW is already installed and resolves instantly.
-
-For non-SPA or progressive enhancement, use the `isServiceWorkerControlling()` helper:
-
-```typescript
-import { isServiceWorkerControlling } from "media-cache/sw-register";
-
-if (isServiceWorkerControlling()) {
-  img.src = url;           // SW serves from cache
-} else {
-  img.src = blobUrl;       // blob URL fallback
-}
-```
-
-#### Limitations
-
-- **HTTPS required**: Service Workers only work on secure origins (and `localhost` for development).
-- **Scope**: The SW only intercepts requests within its scope (default: directory of the SW script). Place the SW at the root (`/`) to cover all requests.
-- **Video/MSE**: Cache API SW serving does not help video played via MSE (which needs `appendBuffer`, not a `Response`). For MSE-based playback, continue using `OPFSStorageAdapter`. For progressive video (`<video src>`), see [SW Range Video Serving](#sw-range-video-serving-opfs) below.
-- **Storage quota**: Cache API shares quota with other browser storage. Call `requestPersistentStorage()` to reduce the risk of silent eviction.
-
-#### Performance comparison
-
-| Serving mode | Extra copies | Blob URL leak risk | Requires SW |
-|---|---|---|---|
-| **Blob URL** (`URL.createObjectURL`) | 2-3 (read + Blob + decode) | Yes (must revoke) | No |
-| **Service Worker** (Cache API direct) | 0 (native decode from Response) | No | Yes |
-
-#### Quota resilience
-
-`CacheApiStorageAdapter` accepts an `onQuotaExceeded` callback that fires when a write hits `QuotaExceededError`. Use it to trigger eviction and retry:
-
-```typescript
-const storage = new CacheApiStorageAdapter({
-  cacheName: "media-cache",
-  onQuotaExceeded: async () => {
-    await cache.sync();  // or custom eviction logic
-  },
-});
-```
-
-Additional helpers from `media-cache/sw-register` and `media-cache/web`:
-
-- `requestPersistentStorage()` — calls `navigator.storage.persist()` to request durable storage
-- `getStorageEstimate()` — wraps `navigator.storage.estimate()` for quota visibility
-
-#### Enriched DownloadHandle (SW-aware)
-
-`cache.get()` returns a `DownloadHandle` — a thenable/awaitable object that also exposes **live synchronous state**. The handle is SW-aware: when a Service Worker is controlling the page, `handle.uri` resolves immediately to the original URL (the SW serves it from cache). For [named multi-instance caches](#multiple-cache-instances-sw-routing), `handle.uri` includes a `?__mc={name}` tag so the SW routes to the correct bucket. Without a SW, `handle.uri` resolves to a blob URL after the cache operation completes.
-
-```typescript
-const handle = cache.get(imageUrl);
-
-// Synchronous — available immediately
-handle.uri;      // string | null  (original URL if SW, null then blob URL otherwise)
-handle.loading;  // boolean
-handle.status;   // "idle" | "downloading" | "cached" | "error"
-
-// Reactive — subscribe to state changes
-const unsub = handle.onChange((state) => {
-  console.log(state.uri, state.loading, state.status);
-});
-
-// Still a full Promise — await or .then() for the CacheResult
-const result = await handle;
-```
-
-Framework hooks (`useCachedMedia`, Vue composables, Svelte stores, etc.) are thin wrappers around this handle — they read `handle.uri` immediately and subscribe via `handle.onChange()`.
-
-#### Generic storage adapter for SW
-
-By default, the SW handler uses the native **Cache API** fast path (`caches.match()`) for zero-copy serving. You can also pass any `SWStorageAdapter` (IndexedDB, OPFS, etc.) to the handler via the `storage` option:
-
-```typescript
-const handler = createMediaCacheSWHandler({
-  cacheName: "media-cache",
-  storage: myIndexedDBAdapter,  // any object with read(key): Promise<ArrayBuffer | null>
-});
-```
-
-When `storage` is provided, the handler reads via `storage.read(key)` and wraps the result in a `Response`. When omitted, the handler uses the native Cache API path for best performance.
-
-The SW is a **read-only serving layer** — on cache miss it falls through to the network. All caching decisions (strategy, TTL, eviction, metadata) are made by the main-thread `MediaCache` instance via `cache.get()` or `cache.prefetch()`. This keeps one source of truth for cache state and avoids orphan entries.
-
-#### SW Range Video Serving (OPFS)
-
-For progressive video files (MP4, WebM), the SW can serve Range requests directly from a single OPFS file using zero-copy `File.slice()`. This eliminates the need for MSE boilerplate — just set `<video src={url}>` and the browser handles buffering naturally.
-
-**How it works**: the main thread downloads video data into a single growing OPFS file. A `.meta` sidecar file stores `totalSize` and `contentType`. The SW intercepts Range requests, reads the OPFS file, and returns 206 Partial Content responses. If the requested range exceeds what has been cached so far, the SW falls through to the network. This enables stream-while-caching: playback can start immediately while the download continues in the background.
-
-The close-and-reopen pattern makes progressive writes visible to the SW: after writing each chunk, the writable stream is closed (releasing the OPFS lock) so the SW can see the updated file. Overhead is negligible for typical chunk sizes (256KB-1MB).
-
-**Add `rangeStorage` to your SW entry file:**
-
-```typescript
-import { createMediaCacheSWHandler } from "media-cache/sw";
-
-const handler = createMediaCacheSWHandler({
-  cacheName: "media-cache",
-  rangeStorage: {
-    directoryName: "media-cache",       // must match OPFSStorageAdapter config
-    urlPatterns: [/\.mp4$/, /\.webm$/], // which URLs to serve as Range
-    resolveKey: (url) => new URL(url).pathname,
-  },
-});
-
-self.addEventListener("fetch", handler);
-self.addEventListener("install", () => (self as any).skipWaiting());
-self.addEventListener("activate", (e: any) =>
-  e.waitUntil((self as any).clients.claim())
-);
-```
-
-**Write the video file + metadata from the main thread:**
-
-```typescript
-import { OPFSStorageAdapter } from "media-cache/web";
-import { keyToFilename } from "media-cache/sw";
-
-const adapter = new OPFSStorageAdapter({ directoryName: "media-cache" });
-
-// Write video data (can be done progressively, chunk by chunk)
-await adapter.write(cacheKey, videoData);
-
-// Write .meta sidecar so the SW knows totalSize and contentType
-const root = await navigator.storage.getDirectory();
-const dir = await root.getDirectoryHandle("media-cache");
-const metaHandle = await dir.getFileHandle(keyToFilename(cacheKey) + ".meta", { create: true });
-const w = await metaHandle.createWritable();
-await w.write(JSON.stringify({ totalSize: 12345678, contentType: "video/mp4" }));
-await w.close();
-```
-
-**Play with a plain `<video>` tag:**
-
-```html
-<video src="/videos/example.mp4" controls></video>
-<!-- SW intercepts Range requests and serves from OPFS cache -->
-```
-
-#### When to use SW Range vs MSE
-
-| Feature | SW Range + OPFS | MSE + RangeStore |
-|---|---|---|
-| Progressive playback | Yes (SW falls through for uncached ranges) | Yes (appendBuffer as chunks arrive) |
-| Chunk-level eviction | No (single file, all or nothing) | Yes (delete individual range fragments) |
-| Seeking during download | Limited to cached portion + network | Full (MSE handles it) |
-| Zero-copy serving | Yes (`File.slice()`) | No (read ArrayBuffer + appendBuffer) |
-| Code complexity | Minimal (`<video src>`) | Higher (createVideoSession, mimeType) |
-| Codec restrictions | Any format the browser supports | MSE codec limitations |
-| HLS/DASH support | No | Yes (via hls.js/dash.js segment caching) |
-| Offline replay | Yes | Yes |
-
-**Recommendations:**
-- Use **SW Range** for product videos, hero backgrounds, tutorials, and any progressive MP4/WebM where simplicity and zero-copy performance matter.
-- Use **MSE + RangeStore** for large files needing chunk-level eviction, HLS/DASH adaptive streaming, or fine-grained seek during progressive download.
-- Both paths can coexist: configure `rangeStorage.urlPatterns` to match video URLs, and Cache API `urlPatterns` for images and other static resources.
-
-#### Multiple Cache Instances (SW Routing)
-
-When your app uses **multiple `createMediaCache` instances** (e.g. one for images, one for video, one for API data), each with its own storage bucket, the single Service Worker needs to know which cache bucket to serve from. Without routing, every SW-intercepted request would hit the same `cacheName` — causing "crosstalk" where data written by one instance leaks into another.
-
-media-cache solves this with an automatic `__mc` query string tag:
-
-1. **Main thread**: when `config.name` is set and SW is controlling, `cache.get()` returns a `DownloadHandle` whose `uri` is tagged with `?__mc={name}` (e.g. `https://cdn.com/photo.jpg?__mc=images`).
-2. **Service Worker**: the handler parses `__mc`, strips it from the URL, and routes the request to the matching instance config. The origin server and CDN never see the `__mc` parameter.
-
-**Zero overhead for single-instance setups**: if `config.name` is not set, no `__mc` tag is appended and routing is skipped entirely. Existing single-cache configurations work unchanged.
-
-**Setup:**
-
-```typescript
-// main-thread — create two named cache instances
-import { createMediaCache } from "media-cache";
-import { CacheApiStorageAdapter } from "media-cache/web";
-
-const imageCache = createMediaCache({
-  name: "images",
-  storage: new CacheApiStorageAdapter({ cacheName: "images" }),
-  serviceWorkerControlled: true,
-});
-
-const videoCache = createMediaCache({
-  name: "video",
-  storage: new CacheApiStorageAdapter({ cacheName: "video" }),
-  serviceWorkerControlled: true,
-});
-```
-
-```typescript
-// media-cache-sw.ts — configure matching instance routing
-import { createMediaCacheSWHandler } from "media-cache/sw";
-
-const handler = createMediaCacheSWHandler({
-  cacheName: "default",       // fallback for untagged requests
-  instances: {
-    images: {
-      cacheName: "images",    // must match CacheApiStorageAdapter above
-      resolveKey: (url) => new URL(url).pathname,
-    },
-    video: {
-      cacheName: "video",
-      resolveKey: (url) => new URL(url).pathname,
-      rangeStorage: {         // optional: OPFS range serving for this instance
-        directoryName: "video-cache",
-        urlPatterns: [/\.mp4$/, /\.webm$/],
-      },
-    },
-  },
-});
-
-self.addEventListener("fetch", handler);
-self.addEventListener("install", () => (self as any).skipWaiting());
-self.addEventListener("activate", (e: any) =>
-  e.waitUntil((self as any).clients.claim())
-);
-```
-
-**How it works in practice:**
-
-```typescript
-// cache.get() fetches from origin, stores in the "images" Cache API bucket
-const handle = imageCache.get("https://cdn.com/photo.jpg");
-
-// handle.uri = "https://cdn.com/photo.jpg?__mc=images"
-// Use it directly — SW intercepts, strips __mc, serves from "images" bucket
-img.src = handle.uri;
-```
-
-| Scenario | `config.name` | `handle.uri` | SW routing |
-|---|---|---|---|
-| Single cache, unnamed | not set | original URL | Top-level config, zero overhead |
-| Single cache, named | `"media"` | `url?__mc=media` | Routes to `instances.media` or falls back to top-level |
-| Multiple caches | `"images"` / `"video"` | `url?__mc=images` / `url?__mc=video` | Each routes to its own `cacheName` and storage |
-
-**Key points:**
-
-- The `name` in `createMediaCache({ name })` determines the `__mc` value. The `cacheName` on `CacheApiStorageAdapter` and `SWInstanceConfig` determines the actual Cache API bucket. They must match between main thread and SW.
-- Each instance in the `instances` map can have its own `cacheName`, `storage` adapter, `resolveKey`, and `rangeStorage`. Unset fields inherit from the top-level config.
-- `urlPatterns` (on the top-level config) still apply for untagged requests. Requests with `__mc` bypass `urlPatterns` since they are already routed by instance name.
-- Works with `<img src>`, `<video src>`, `fetch()`, and any browser-initiated request.
-
 ### Eviction Policy
 
 Eviction is configurable on all platforms. The three built-in policies work everywhere using the shared string shorthand + flat config fields:
@@ -1549,6 +1260,300 @@ std::cout << "Entries: " << stats.entryCount
 ```
 
 ---
+
+## Service Worker
+
+For web apps, media-cache supports optional Service Worker integration that eliminates blob URL overhead for images, audio, and other static resources. When enabled, the SW intercepts fetch events and serves cached responses directly from the **same Cache API bucket** that `CacheApiStorageAdapter` writes to.
+
+**How it works**: `CacheApiStorageAdapter` stores data as `Response` objects keyed by synthetic URLs. The SW fetch handler applies the same key transform (`keyToUrl`) to incoming requests. If a match is found, the `Response` is served directly to the browser's image/audio decoder — no blob URLs, no extra copies.
+
+### Setup (3 steps)
+
+**1. Create a SW entry file** (e.g. `media-cache-sw.ts`):
+
+```typescript
+import { createMediaCacheSWHandler } from "media-cache/sw";
+
+const handler = createMediaCacheSWHandler({
+  cacheName: "media-cache",      // must match CacheApiStorageAdapter config
+  urlPatterns: [/^https:\/\/cdn\.example\.com/],  // optional filter
+});
+
+self.addEventListener("fetch", handler);
+self.addEventListener("install", () => (self as any).skipWaiting());
+self.addEventListener("activate", (e: any) =>
+  e.waitUntil((self as any).clients.claim())
+);
+```
+
+**2. Register in your app entry:**
+
+```typescript
+import { registerMediaCacheSW } from "media-cache/sw-register";
+
+await registerMediaCacheSW("/media-cache-sw.js", {
+  waitForControl: true,  // blocks until SW is active
+});
+```
+
+**3. Use `CacheApiStorageAdapter` as your storage backend:**
+
+```typescript
+import { createMediaCache } from "media-cache";
+import { CacheApiStorageAdapter } from "media-cache/web";
+
+const cache = createMediaCache({
+  storage: new CacheApiStorageAdapter({ cacheName: "media-cache" }),
+});
+
+// Now images can use the direct URL — no blob URLs needed
+await cache.get(imageUrl);
+img.src = imageUrl;  // SW intercepts and serves from cache
+```
+
+### First page load
+
+On the very first visit, the SW doesn't exist yet. The registration + `clients.claim()` takes ~50-100ms. Resources requested before the SW is active go straight to the network. For SPAs, `waitForControl: true` avoids this by blocking until the SW is ready. On subsequent visits, the SW is already installed and resolves instantly.
+
+For non-SPA or progressive enhancement, use the `isServiceWorkerControlling()` helper:
+
+```typescript
+import { isServiceWorkerControlling } from "media-cache/sw-register";
+
+if (isServiceWorkerControlling()) {
+  img.src = url;           // SW serves from cache
+} else {
+  img.src = blobUrl;       // blob URL fallback
+}
+```
+
+### Limitations
+
+- **HTTPS required**: Service Workers only work on secure origins (and `localhost` for development).
+- **Scope**: The SW only intercepts requests within its scope (default: directory of the SW script). Place the SW at the root (`/`) to cover all requests.
+- **Video/MSE**: Cache API SW serving does not help video played via MSE (which needs `appendBuffer`, not a `Response`). For MSE-based playback, continue using `OPFSStorageAdapter`. For progressive video (`<video src>`), see [SW Range Video Serving](#sw-range-video-serving-opfs) below.
+- **Storage quota**: Cache API shares quota with other browser storage. Call `requestPersistentStorage()` to reduce the risk of silent eviction.
+
+### Performance comparison
+
+| Serving mode | Extra copies | Blob URL leak risk | Requires SW |
+|---|---|---|---|
+| **Blob URL** (`URL.createObjectURL`) | 2-3 (read + Blob + decode) | Yes (must revoke) | No |
+| **Service Worker** (Cache API direct) | 0 (native decode from Response) | No | Yes |
+
+### Quota resilience
+
+`CacheApiStorageAdapter` accepts an `onQuotaExceeded` callback that fires when a write hits `QuotaExceededError`. Use it to trigger eviction and retry:
+
+```typescript
+const storage = new CacheApiStorageAdapter({
+  cacheName: "media-cache",
+  onQuotaExceeded: async () => {
+    await cache.sync();  // or custom eviction logic
+  },
+});
+```
+
+Additional helpers from `media-cache/sw-register` and `media-cache/web`:
+
+- `requestPersistentStorage()` — calls `navigator.storage.persist()` to request durable storage
+- `getStorageEstimate()` — wraps `navigator.storage.estimate()` for quota visibility
+
+### Enriched DownloadHandle (SW-aware)
+
+`cache.get()` returns a `DownloadHandle` — a thenable/awaitable object that also exposes **live synchronous state**. The handle is SW-aware: when a Service Worker is controlling the page, `handle.uri` resolves immediately to the original URL (the SW serves it from cache). For [named multi-instance caches](#multiple-cache-instances-sw-routing), `handle.uri` includes a `?__mc={name}` tag so the SW routes to the correct bucket. Without a SW, `handle.uri` resolves to a blob URL after the cache operation completes.
+
+```typescript
+const handle = cache.get(imageUrl);
+
+// Synchronous — available immediately
+handle.uri;      // string | null  (original URL if SW, null then blob URL otherwise)
+handle.loading;  // boolean
+handle.status;   // "idle" | "downloading" | "cached" | "error"
+
+// Reactive — subscribe to state changes
+const unsub = handle.onChange((state) => {
+  console.log(state.uri, state.loading, state.status);
+});
+
+// Still a full Promise — await or .then() for the CacheResult
+const result = await handle;
+```
+
+Framework hooks (`useCachedMedia`, Vue composables, Svelte stores, etc.) are thin wrappers around this handle — they read `handle.uri` immediately and subscribe via `handle.onChange()`.
+
+### Generic storage adapter for SW
+
+By default, the SW handler uses the native **Cache API** fast path (`caches.match()`) for zero-copy serving. You can also pass any `SWStorageAdapter` (IndexedDB, OPFS, etc.) to the handler via the `storage` option:
+
+```typescript
+const handler = createMediaCacheSWHandler({
+  cacheName: "media-cache",
+  storage: myIndexedDBAdapter,  // any object with read(key): Promise<ArrayBuffer | null>
+});
+```
+
+When `storage` is provided, the handler reads via `storage.read(key)` and wraps the result in a `Response`. When omitted, the handler uses the native Cache API path for best performance.
+
+The SW is a **read-only serving layer** — on cache miss it falls through to the network. All caching decisions (strategy, TTL, eviction, metadata) are made by the main-thread `MediaCache` instance via `cache.get()` or `cache.prefetch()`. This keeps one source of truth for cache state and avoids orphan entries.
+
+### SW Range Video Serving (OPFS)
+
+For progressive video files (MP4, WebM), the SW can serve Range requests directly from a single OPFS file using zero-copy `File.slice()`. This eliminates the need for MSE boilerplate — just set `<video src={url}>` and the browser handles buffering naturally.
+
+**How it works**: the main thread downloads video data into a single growing OPFS file. A `.meta` sidecar file stores `totalSize` and `contentType`. The SW intercepts Range requests, reads the OPFS file, and returns 206 Partial Content responses. If the requested range exceeds what has been cached so far, the SW falls through to the network. This enables stream-while-caching: playback can start immediately while the download continues in the background.
+
+The close-and-reopen pattern makes progressive writes visible to the SW: after writing each chunk, the writable stream is closed (releasing the OPFS lock) so the SW can see the updated file. Overhead is negligible for typical chunk sizes (256KB-1MB).
+
+**Add `rangeStorage` to your SW entry file:**
+
+```typescript
+import { createMediaCacheSWHandler } from "media-cache/sw";
+
+const handler = createMediaCacheSWHandler({
+  cacheName: "media-cache",
+  rangeStorage: {
+    directoryName: "media-cache",       // must match OPFSStorageAdapter config
+    urlPatterns: [/\.mp4$/, /\.webm$/], // which URLs to serve as Range
+    resolveKey: (url) => new URL(url).pathname,
+  },
+});
+
+self.addEventListener("fetch", handler);
+self.addEventListener("install", () => (self as any).skipWaiting());
+self.addEventListener("activate", (e: any) =>
+  e.waitUntil((self as any).clients.claim())
+);
+```
+
+**Write the video file + metadata from the main thread:**
+
+```typescript
+import { OPFSStorageAdapter } from "media-cache/web";
+import { keyToFilename } from "media-cache/sw";
+
+const adapter = new OPFSStorageAdapter({ directoryName: "media-cache" });
+
+// Write video data (can be done progressively, chunk by chunk)
+await adapter.write(cacheKey, videoData);
+
+// Write .meta sidecar so the SW knows totalSize and contentType
+const root = await navigator.storage.getDirectory();
+const dir = await root.getDirectoryHandle("media-cache");
+const metaHandle = await dir.getFileHandle(keyToFilename(cacheKey) + ".meta", { create: true });
+const w = await metaHandle.createWritable();
+await w.write(JSON.stringify({ totalSize: 12345678, contentType: "video/mp4" }));
+await w.close();
+```
+
+**Play with a plain `<video>` tag:**
+
+```html
+<video src="/videos/example.mp4" controls></video>
+<!-- SW intercepts Range requests and serves from OPFS cache -->
+```
+
+### When to use SW Range vs MSE
+
+| Feature | SW Range + OPFS | MSE + RangeStore |
+|---|---|---|
+| Progressive playback | Yes (SW falls through for uncached ranges) | Yes (appendBuffer as chunks arrive) |
+| Chunk-level eviction | No (single file, all or nothing) | Yes (delete individual range fragments) |
+| Seeking during download | Limited to cached portion + network | Full (MSE handles it) |
+| Zero-copy serving | Yes (`File.slice()`) | No (read ArrayBuffer + appendBuffer) |
+| Code complexity | Minimal (`<video src>`) | Higher (createVideoSession, mimeType) |
+| Codec restrictions | Any format the browser supports | MSE codec limitations |
+| HLS/DASH support | No | Yes (via hls.js/dash.js segment caching) |
+| Offline replay | Yes | Yes |
+
+**Recommendations:**
+- Use **SW Range** for product videos, hero backgrounds, tutorials, and any progressive MP4/WebM where simplicity and zero-copy performance matter.
+- Use **MSE + RangeStore** for large files needing chunk-level eviction, HLS/DASH adaptive streaming, or fine-grained seek during progressive download.
+- Both paths can coexist: configure `rangeStorage.urlPatterns` to match video URLs, and Cache API `urlPatterns` for images and other static resources.
+
+### Multiple Cache Instances (SW Routing)
+
+When your app uses **multiple `createMediaCache` instances** (e.g. one for images, one for video, one for API data), each with its own storage bucket, the single Service Worker needs to know which cache bucket to serve from. Without routing, every SW-intercepted request would hit the same `cacheName` — causing "crosstalk" where data written by one instance leaks into another.
+
+media-cache solves this with an automatic `__mc` query string tag:
+
+1. **Main thread**: when `config.name` is set and SW is controlling, `cache.get()` returns a `DownloadHandle` whose `uri` is tagged with `?__mc={name}` (e.g. `https://cdn.com/photo.jpg?__mc=images`).
+2. **Service Worker**: the handler parses `__mc`, strips it from the URL, and routes the request to the matching instance config. The origin server and CDN never see the `__mc` parameter.
+
+**Zero overhead for single-instance setups**: if `config.name` is not set, no `__mc` tag is appended and routing is skipped entirely. Existing single-cache configurations work unchanged.
+
+**Setup:**
+
+```typescript
+// main-thread — create two named cache instances
+import { createMediaCache } from "media-cache";
+import { CacheApiStorageAdapter } from "media-cache/web";
+
+const imageCache = createMediaCache({
+  name: "images",
+  storage: new CacheApiStorageAdapter({ cacheName: "images" }),
+  serviceWorkerControlled: true,
+});
+
+const videoCache = createMediaCache({
+  name: "video",
+  storage: new CacheApiStorageAdapter({ cacheName: "video" }),
+  serviceWorkerControlled: true,
+});
+```
+
+```typescript
+// media-cache-sw.ts — configure matching instance routing
+import { createMediaCacheSWHandler } from "media-cache/sw";
+
+const handler = createMediaCacheSWHandler({
+  cacheName: "default",       // fallback for untagged requests
+  instances: {
+    images: {
+      cacheName: "images",    // must match CacheApiStorageAdapter above
+      resolveKey: (url) => new URL(url).pathname,
+    },
+    video: {
+      cacheName: "video",
+      resolveKey: (url) => new URL(url).pathname,
+      rangeStorage: {         // optional: OPFS range serving for this instance
+        directoryName: "video-cache",
+        urlPatterns: [/\.mp4$/, /\.webm$/],
+      },
+    },
+  },
+});
+
+self.addEventListener("fetch", handler);
+self.addEventListener("install", () => (self as any).skipWaiting());
+self.addEventListener("activate", (e: any) =>
+  e.waitUntil((self as any).clients.claim())
+);
+```
+
+**How it works in practice:**
+
+```typescript
+// cache.get() fetches from origin, stores in the "images" Cache API bucket
+const handle = imageCache.get("https://cdn.com/photo.jpg");
+
+// handle.uri = "https://cdn.com/photo.jpg?__mc=images"
+// Use it directly — SW intercepts, strips __mc, serves from "images" bucket
+img.src = handle.uri;
+```
+
+| Scenario | `config.name` | `handle.uri` | SW routing |
+|---|---|---|---|
+| Single cache, unnamed | not set | original URL | Top-level config, zero overhead |
+| Single cache, named | `"media"` | `url?__mc=media` | Routes to `instances.media` or falls back to top-level |
+| Multiple caches | `"images"` / `"video"` | `url?__mc=images` / `url?__mc=video` | Each routes to its own `cacheName` and storage |
+
+**Key points:**
+
+- The `name` in `createMediaCache({ name })` determines the `__mc` value. The `cacheName` on `CacheApiStorageAdapter` and `SWInstanceConfig` determines the actual Cache API bucket. They must match between main thread and SW.
+- Each instance in the `instances` map can have its own `cacheName`, `storage` adapter, `resolveKey`, and `rangeStorage`. Unset fields inherit from the top-level config.
+- `urlPatterns` (on the top-level config) still apply for untagged requests. Requests with `__mc` bypass `urlPatterns` since they are already routed by instance name.
+- Works with `<img src>`, `<video src>`, `fetch()`, and any browser-initiated request.
 
 ## C++ Core (libmediacache)
 
