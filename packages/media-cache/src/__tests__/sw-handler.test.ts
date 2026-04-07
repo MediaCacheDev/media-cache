@@ -6,7 +6,9 @@ import {
   urlToKey,
   keyToFilename,
   filenameToKey,
+  parseInstanceTag,
 } from "../sw/index.js";
+import { appendInstanceTag } from "../media-cache.js";
 
 // ─── parseRangeHeader ────────────────────────────────────────
 
@@ -146,5 +148,116 @@ describe("keyToFilename / filenameToKey", () => {
 
   it("produces different filenames for different keys", () => {
     expect(keyToFilename("key-a")).not.toBe(keyToFilename("key-b"));
+  });
+});
+
+// ─── parseInstanceTag ────────────────────────────────────────
+
+describe("parseInstanceTag", () => {
+  it("returns null instanceName when no __mc param", () => {
+    const result = parseInstanceTag("https://cdn.example.com/img.jpg");
+    expect(result.instanceName).toBeNull();
+    expect(result.cleanUrl).toBe("https://cdn.example.com/img.jpg");
+  });
+
+  it("extracts __mc when it is the only param", () => {
+    const result = parseInstanceTag("https://cdn.example.com/img.jpg?__mc=images");
+    expect(result.instanceName).toBe("images");
+    expect(result.cleanUrl).toBe("https://cdn.example.com/img.jpg");
+  });
+
+  it("extracts __mc and preserves other params", () => {
+    const result = parseInstanceTag("https://cdn.example.com/img.jpg?w=800&__mc=video&h=600");
+    expect(result.instanceName).toBe("video");
+    expect(result.cleanUrl).toBe("https://cdn.example.com/img.jpg?w=800&h=600");
+  });
+
+  it("handles __mc as the first param among others", () => {
+    const result = parseInstanceTag("https://cdn.example.com/img.jpg?__mc=api&token=abc");
+    expect(result.instanceName).toBe("api");
+    expect(result.cleanUrl).toBe("https://cdn.example.com/img.jpg?token=abc");
+  });
+
+  it("handles __mc as the last param", () => {
+    const result = parseInstanceTag("https://cdn.example.com/img.jpg?token=abc&__mc=media");
+    expect(result.instanceName).toBe("media");
+    expect(result.cleanUrl).toBe("https://cdn.example.com/img.jpg?token=abc");
+  });
+
+  it("decodes encoded instance names", () => {
+    const result = parseInstanceTag("https://cdn.example.com/img.jpg?__mc=my%20cache");
+    expect(result.instanceName).toBe("my cache");
+    expect(result.cleanUrl).toBe("https://cdn.example.com/img.jpg");
+  });
+
+  it("preserves fragment", () => {
+    const result = parseInstanceTag("https://cdn.example.com/img.jpg?__mc=images#section");
+    expect(result.instanceName).toBe("images");
+    expect(result.cleanUrl).toBe("https://cdn.example.com/img.jpg#section");
+  });
+
+  it("preserves fragment with other params", () => {
+    const result = parseInstanceTag("https://cdn.example.com/img.jpg?w=800&__mc=images#top");
+    expect(result.instanceName).toBe("images");
+    expect(result.cleanUrl).toBe("https://cdn.example.com/img.jpg?w=800#top");
+  });
+
+  it("returns null for URL with query but no __mc", () => {
+    const result = parseInstanceTag("https://cdn.example.com/img.jpg?w=800&h=600");
+    expect(result.instanceName).toBeNull();
+    expect(result.cleanUrl).toBe("https://cdn.example.com/img.jpg?w=800&h=600");
+  });
+
+  it("handles __mc with no value", () => {
+    const result = parseInstanceTag("https://cdn.example.com/img.jpg?__mc");
+    expect(result.instanceName).toBe("");
+    expect(result.cleanUrl).toBe("https://cdn.example.com/img.jpg");
+  });
+});
+
+// ─── appendInstanceTag ───────────────────────────────────────
+
+describe("appendInstanceTag", () => {
+  it("appends to bare URL", () => {
+    expect(appendInstanceTag("https://cdn.com/img.jpg", "images")).toBe(
+      "https://cdn.com/img.jpg?__mc=images",
+    );
+  });
+
+  it("appends to URL with existing query string", () => {
+    expect(appendInstanceTag("https://cdn.com/img.jpg?w=800", "images")).toBe(
+      "https://cdn.com/img.jpg?w=800&__mc=images",
+    );
+  });
+
+  it("preserves fragment", () => {
+    expect(appendInstanceTag("https://cdn.com/img.jpg#top", "images")).toBe(
+      "https://cdn.com/img.jpg?__mc=images#top",
+    );
+  });
+
+  it("preserves existing QS and fragment", () => {
+    expect(appendInstanceTag("https://cdn.com/img.jpg?w=800#top", "media")).toBe(
+      "https://cdn.com/img.jpg?w=800&__mc=media#top",
+    );
+  });
+
+  it("encodes special characters in name", () => {
+    const result = appendInstanceTag("https://cdn.com/img.jpg", "my cache");
+    expect(result).toBe("https://cdn.com/img.jpg?__mc=my%20cache");
+  });
+
+  it("round-trips with parseInstanceTag", () => {
+    const tagged = appendInstanceTag("https://cdn.com/img.jpg?w=800", "video");
+    const { instanceName, cleanUrl } = parseInstanceTag(tagged);
+    expect(instanceName).toBe("video");
+    expect(cleanUrl).toBe("https://cdn.com/img.jpg?w=800");
+  });
+
+  it("round-trips with fragment", () => {
+    const tagged = appendInstanceTag("https://cdn.com/page#section", "api");
+    const { instanceName, cleanUrl } = parseInstanceTag(tagged);
+    expect(instanceName).toBe("api");
+    expect(cleanUrl).toBe("https://cdn.com/page#section");
   });
 });

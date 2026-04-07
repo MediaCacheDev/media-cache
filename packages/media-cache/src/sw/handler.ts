@@ -2,7 +2,7 @@
 import { keyToUrl } from "./key-to-url.js";
 import { keyToFilename } from "./opfs-filename.js";
 import { parseRangeHeader, buildRangeResponse } from "./range-utils.js";
-import type { SWHandlerConfig, SWRangeStorageConfig } from "./types.js";
+import type { SWHandlerConfig, SWInstanceConfig, SWRangeStorageConfig } from "./types.js";
 
 const DEFAULT_OPFS_DIR = "media-cache";
 const DEFAULT_CONTENT_TYPE = "application/octet-stream";
@@ -21,6 +21,55 @@ function matchesPatterns(
   return patterns.some((p) =>
     typeof p === "string" ? url.startsWith(p) : p.test(url),
   );
+}
+
+// ── Multi-instance routing ──────────────────────────────────────────────
+
+const MC_QS_PARAM = "__mc";
+
+/**
+ * Extract the `__mc` instance tag from a URL and return the clean URL
+ * (with `__mc` stripped) plus the instance name.
+ */
+export function parseInstanceTag(url: string): {
+  instanceName: string | null;
+  cleanUrl: string;
+} {
+  const qIdx = url.indexOf("?");
+  if (qIdx < 0) return { instanceName: null, cleanUrl: url };
+
+  const hashIdx = url.indexOf("#", qIdx);
+  const fragment = hashIdx >= 0 ? url.slice(hashIdx) : "";
+  const queryStr = hashIdx >= 0 ? url.slice(qIdx + 1, hashIdx) : url.slice(qIdx + 1);
+  const base = url.slice(0, qIdx);
+
+  const params = queryStr.split("&");
+  let instanceName: string | null = null;
+  const kept: string[] = [];
+
+  for (const p of params) {
+    const eqIdx = p.indexOf("=");
+    const key = eqIdx >= 0 ? p.slice(0, eqIdx) : p;
+    if (key === MC_QS_PARAM) {
+      instanceName = eqIdx >= 0 ? decodeURIComponent(p.slice(eqIdx + 1)) : "";
+    } else {
+      kept.push(p);
+    }
+  }
+
+  const cleanQuery = kept.length > 0 ? `?${kept.join("&")}` : "";
+  return { instanceName, cleanUrl: `${base}${cleanQuery}${fragment}` };
+}
+
+/**
+ * Resolved config for a single request — either from `instances[name]` or
+ * the top-level config fields.
+ */
+interface ResolvedInstanceConfig {
+  cacheName: string;
+  storage?: { read(key: string): Promise<ArrayBuffer | null> };
+  resolveKey: (url: string) => string;
+  rangeStorage?: SWRangeStorageConfig;
 }
 
 // ── OPFS Range serving helpers ──────────────────────────────────────────
@@ -92,11 +141,12 @@ function mergeRanges(ranges: [number, number][]): [number, number][] {
 async function handleRangeRequest(
   event: FetchEvent,
   rangeConfig: SWRangeStorageConfig,
+  url?: string,
 ): Promise<Response | null> {
   const { directoryName = DEFAULT_OPFS_DIR, resolveKey = (u: string) => u } =
     rangeConfig;
 
-  const cacheKey = resolveKey(event.request.url);
+  const cacheKey = resolveKey(url ?? event.request.url);
   const filename = keyToFilename(cacheKey);
 
   let dir: FileSystemDirectoryHandle;
@@ -268,7 +318,30 @@ export function createMediaCacheSWHandler(
     urlPatterns,
     resolveKey = (url: string) => url,
     rangeStorage,
+    instances,
   } = config;
+
+  const defaultResolved: ResolvedInstanceConfig = {
+    cacheName,
+    storage,
+    resolveKey,
+    rangeStorage,
+  };
+
+  function resolveInstance(
+    instanceName: string | null,
+  ): ResolvedInstanceConfig {
+    if (instanceName && instances?.[instanceName]) {
+      const inst = instances[instanceName];
+      return {
+        cacheName: inst.cacheName,
+        storage: inst.storage,
+        resolveKey: inst.resolveKey ?? resolveKey,
+        rangeStorage: inst.rangeStorage,
+      };
+    }
+    return defaultResolved;
+  }
 
   const sw = self as unknown as ServiceWorkerGlobalScope;
   sw.addEventListener("message", ((evt: ExtendableMessageEvent) => {
@@ -297,28 +370,39 @@ export function createMediaCacheSWHandler(
     // MSE sessions manage their own caching — let them through to the network
     if (event.request.headers.get("X-MediaCache-MSE")) return;
 
+    // Multi-instance routing: extract __mc tag, strip it from the URL,
+    // and resolve the per-instance config. Requests without __mc use the
+    // top-level config (single-instance / backwards compatible).
+    const { instanceName, cleanUrl } = parseInstanceTag(event.request.url);
+    const inst = resolveInstance(instanceName);
+
+    // Build a clean request (without __mc QS) for network fallback
+    const cleanRequest = cleanUrl !== event.request.url
+      ? new Request(cleanUrl, event.request)
+      : event.request;
+
     // Path 1: OPFS Range serving for video (with optional stream-while-cache)
     if (
-      rangeStorage &&
-      matchesPatterns(event.request.url, rangeStorage.urlPatterns)
+      inst.rangeStorage &&
+      matchesPatterns(cleanUrl, inst.rangeStorage.urlPatterns)
     ) {
-      if (rangeStorage.enableStreamCache) {
-        // Deferred promise so waitUntil keeps the SW alive for background writes
+      if (inst.rangeStorage.enableStreamCache) {
+        const currentRangeStorage = inst.rangeStorage;
         let bgResolve!: () => void;
         const bgDone = new Promise<void>((r) => (bgResolve = r));
 
         event.respondWith(
-          handleRangeRequest(event, rangeStorage).then(async (cached) => {
+          handleRangeRequest(event, currentRangeStorage, cleanUrl).then(async (cached) => {
             if (cached) {
               bgResolve();
               return cached;
             }
-            const networkResp = await fetch(event.request);
+            const networkResp = await fetch(cleanRequest);
             if (networkResp.ok || networkResp.status === 206) {
               writeRangeToOPFS(
                 networkResp.clone(),
-                event.request.url,
-                rangeStorage,
+                cleanUrl,
+                currentRangeStorage,
               )
                 .catch(() => {})
                 .finally(bgResolve);
@@ -331,9 +415,9 @@ export function createMediaCacheSWHandler(
         event.waitUntil(bgDone);
       } else {
         event.respondWith(
-          handleRangeRequest(event, rangeStorage).then((response) => {
+          handleRangeRequest(event, inst.rangeStorage, cleanUrl).then((response) => {
             if (response) return response;
-            return fetch(event.request);
+            return fetch(cleanRequest);
           }),
         );
       }
@@ -341,23 +425,23 @@ export function createMediaCacheSWHandler(
     }
 
     // Path 2: Generic storage or Cache API serving (images, small files)
-    if (!matchesPatterns(event.request.url, urlPatterns)) return;
+    // When __mc was present we already resolved the instance — skip urlPatterns.
+    // When __mc is absent, apply urlPatterns as the routing filter.
+    if (!instanceName && !matchesPatterns(cleanUrl, urlPatterns)) return;
 
-    const cacheKey = resolveKey(event.request.url);
+    const cacheKey = inst.resolveKey(cleanUrl);
 
-    if (storage) {
-      // Generic storage path: read via adapter, fall through to network on miss
+    if (inst.storage) {
       event.respondWith(
-        serveFromGenericStorage(storage, cacheKey).then(
-          (response) => response ?? fetch(event.request),
+        serveFromGenericStorage(inst.storage, cacheKey).then(
+          (response) => response ?? fetch(cleanRequest),
         ),
       );
     } else {
-      // Cache API fast path: native caches.match() — zero-copy
       event.respondWith(
-        caches.open(cacheName).then(async (cacheStore) => {
+        caches.open(inst.cacheName).then(async (cacheStore) => {
           const cached = await cacheStore.match(keyToUrl(cacheKey));
-          return cached ?? fetch(event.request);
+          return cached ?? fetch(cleanRequest);
         }),
       );
     }

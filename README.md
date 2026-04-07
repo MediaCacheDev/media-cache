@@ -831,7 +831,7 @@ Additional helpers from `media-cache/sw-register` and `media-cache/web`:
 
 #### Enriched DownloadHandle (SW-aware)
 
-`cache.get()` returns a `DownloadHandle` — a thenable/awaitable object that also exposes **live synchronous state**. The handle is SW-aware: when a Service Worker is controlling the page, `handle.uri` resolves immediately to the original URL (the SW serves it from cache). Without a SW, `handle.uri` resolves to a blob URL after the cache operation completes.
+`cache.get()` returns a `DownloadHandle` — a thenable/awaitable object that also exposes **live synchronous state**. The handle is SW-aware: when a Service Worker is controlling the page, `handle.uri` resolves immediately to the original URL (the SW serves it from cache). For [named multi-instance caches](#multiple-cache-instances-sw-routing), `handle.uri` includes a `?__mc={name}` tag so the SW routes to the correct bucket. Without a SW, `handle.uri` resolves to a blob URL after the cache operation completes.
 
 ```typescript
 const handle = cache.get(imageUrl);
@@ -940,6 +940,90 @@ await w.close();
 - Use **SW Range** for product videos, hero backgrounds, tutorials, and any progressive MP4/WebM where simplicity and zero-copy performance matter.
 - Use **MSE + RangeStore** for large files needing chunk-level eviction, HLS/DASH adaptive streaming, or fine-grained seek during progressive download.
 - Both paths can coexist: configure `rangeStorage.urlPatterns` to match video URLs, and Cache API `urlPatterns` for images and other static resources.
+
+#### Multiple Cache Instances (SW Routing)
+
+When your app uses **multiple `createMediaCache` instances** (e.g. one for images, one for video, one for API data), each with its own storage bucket, the single Service Worker needs to know which cache bucket to serve from. Without routing, every SW-intercepted request would hit the same `cacheName` — causing "crosstalk" where data written by one instance leaks into another.
+
+media-cache solves this with an automatic `__mc` query string tag:
+
+1. **Main thread**: when `config.name` is set and SW is controlling, `cache.get()` returns a `DownloadHandle` whose `uri` is tagged with `?__mc={name}` (e.g. `https://cdn.com/photo.jpg?__mc=images`).
+2. **Service Worker**: the handler parses `__mc`, strips it from the URL, and routes the request to the matching instance config. The origin server and CDN never see the `__mc` parameter.
+
+**Zero overhead for single-instance setups**: if `config.name` is not set, no `__mc` tag is appended and routing is skipped entirely. Existing single-cache configurations work unchanged.
+
+**Setup:**
+
+```typescript
+// main-thread — create two named cache instances
+import { createMediaCache } from "media-cache";
+import { CacheApiStorageAdapter } from "media-cache/web";
+
+const imageCache = createMediaCache({
+  name: "images",
+  storage: new CacheApiStorageAdapter({ cacheName: "images" }),
+  serviceWorkerControlled: true,
+});
+
+const videoCache = createMediaCache({
+  name: "video",
+  storage: new CacheApiStorageAdapter({ cacheName: "video" }),
+  serviceWorkerControlled: true,
+});
+```
+
+```typescript
+// media-cache-sw.ts — configure matching instance routing
+import { createMediaCacheSWHandler } from "media-cache/sw";
+
+const handler = createMediaCacheSWHandler({
+  cacheName: "default",       // fallback for untagged requests
+  instances: {
+    images: {
+      cacheName: "images",    // must match CacheApiStorageAdapter above
+      resolveKey: (url) => new URL(url).pathname,
+    },
+    video: {
+      cacheName: "video",
+      resolveKey: (url) => new URL(url).pathname,
+      rangeStorage: {         // optional: OPFS range serving for this instance
+        directoryName: "video-cache",
+        urlPatterns: [/\.mp4$/, /\.webm$/],
+      },
+    },
+  },
+});
+
+self.addEventListener("fetch", handler);
+self.addEventListener("install", () => (self as any).skipWaiting());
+self.addEventListener("activate", (e: any) =>
+  e.waitUntil((self as any).clients.claim())
+);
+```
+
+**How it works in practice:**
+
+```typescript
+// cache.get() fetches from origin, stores in the "images" Cache API bucket
+const handle = imageCache.get("https://cdn.com/photo.jpg");
+
+// handle.uri = "https://cdn.com/photo.jpg?__mc=images"
+// Use it directly — SW intercepts, strips __mc, serves from "images" bucket
+img.src = handle.uri;
+```
+
+| Scenario | `config.name` | `handle.uri` | SW routing |
+|---|---|---|---|
+| Single cache, unnamed | not set | original URL | Top-level config, zero overhead |
+| Single cache, named | `"media"` | `url?__mc=media` | Routes to `instances.media` or falls back to top-level |
+| Multiple caches | `"images"` / `"video"` | `url?__mc=images` / `url?__mc=video` | Each routes to its own `cacheName` and storage |
+
+**Key points:**
+
+- The `name` in `createMediaCache({ name })` determines the `__mc` value. The `cacheName` on `CacheApiStorageAdapter` and `SWInstanceConfig` determines the actual Cache API bucket. They must match between main thread and SW.
+- Each instance in the `instances` map can have its own `cacheName`, `storage` adapter, `resolveKey`, and `rangeStorage`. Unset fields inherit from the top-level config.
+- `urlPatterns` (on the top-level config) still apply for untagged requests. Requests with `__mc` bypass `urlPatterns` since they are already routed by instance name.
+- Works with `<img src>`, `<video src>`, `fetch()`, and any browser-initiated request.
 
 ### Eviction Policy
 

@@ -32,7 +32,7 @@ Layer 5  Consumer apps & E2E: Playwright browser, test-app-rn, test-app-ionic, t
 | **destroy / cleanup** | ❌ | ❌ | ❌ | ✅ media-cache.test (1 case) | ❌ | ❌ | ❌ | ➖ |
 | **defaultStrategy config** | ✅ test_strategy | ❌ | ❌ | ✅ media-cache.test (2 cases) | ❌ | ❌ | ❌ | ➖ |
 | **maxCacheSize config** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
-| **Multi-instance (same storage, different names)** | ❌ | ❌ | ❌ | ⚠️ MetadataStore level only (3 cases) — no full MediaCache multi-instance test | ❌ | ❌ | ❌ | ➖ |
+| **Multi-instance (same storage, different names)** | ❌ | ❌ | ❌ | ✅ MetadataStore (3 cases) + SW multi-instance routing: unit (27 cases) + handler integration (10 cases) | ❌ | ❌ | ❌ | ➖ |
 | **Namespace isolation (index keys)** | ❌ | ❌ | ❌ | ✅ eviction-policy.test (3 cases: separate keys, default key, migration) | ❌ | ❌ | ❌ | ➖ |
 | **Legacy → named migration** | ➖ | ➖ | ➖ | ✅ eviction-policy.test (1 case) | ➖ | ➖ | ➖ | ➖ |
 | **Plugins (cacheKeyWillResolve, cacheWillWrite)** | ➖ (no plugin system) | ➖ | ➖ | ✅ media-cache.test (2 cases) | ❌ | ❌ | ❌ | ➖ |
@@ -49,7 +49,7 @@ Layer 5  Consumer apps & E2E: Playwright browser, test-app-rn, test-app-ionic, t
 ### Key gaps in this section
 
 - **No dedicated creation/config tests** — creation works because every test creates a cache, but there's no test that verifies e.g. invalid config is rejected, or that all config options are honored
-- **Multi-instance at MediaCache level not tested** — MetadataStore namespace isolation is tested, but no test creates two full `createMediaCache({ name: "a" })` / `createMediaCache({ name: "b" })` on the same storage and verifies they don't see each other's data through `get`/`has`/`list`/`stats`
+- ~~**Multi-instance at MediaCache level not tested**~~ — ✅ PARTIALLY FIXED: SW multi-instance routing fully tested (`__mc` QS tagging, per-instance cache bucket routing, no crosstalk, `<img>` load, network fallback strip). MetadataStore namespace isolation tested. **Remaining:** no test creates two full `createMediaCache({ name })` and verifies `get`/`has`/`list`/`stats` isolation without SW
 - **C++ has no multi-instance or basePath isolation tests**
 - **No SDK/wrapper tests for any of these** — creation, config, destroy, multi-instance all untested at L1/L3
 
@@ -411,6 +411,7 @@ The codebase has **four overlapping prefetch concepts** with inconsistent naming
 | **ETag revalidation** | ❌ | ✅ sw-etag-revalidation.spec (7 tests) |
 | **HTTP header → TTL** | ❌ | ✅ sw-http-headers-ttl.spec (31 tests) |
 | **SW video streaming (stream-while-cache)** | 🔲 not implemented — see design section | 🔲 |
+| **Multi-instance routing (`__mc` QS)** | ✅ sw-handler.test (17 parseInstanceTag + 7 appendInstanceTag) + sw-multi-instance.test (10 handler integration) | ✅ sw-multi-instance.spec (8 tests: tagging, routing, no crosstalk, `<img>` load, network fallback strip, roundtrip) |
 | **SW registration + controlling** | ❌ | ⚠️ implicit in all SW specs |
 
 ---
@@ -838,10 +839,10 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 
 | Gap | Impact | Recommended Action |
 |-----|--------|-------------------|
-| **Multi-instance MediaCache isolation not tested** | Two caches on same storage may collide | Add test: two `createMediaCache({ name })` on same storage → `get`/`has`/`list`/`stats` fully isolated |
+| ~~**Multi-instance MediaCache isolation not tested**~~ | ✅ PARTIALLY FIXED: SW multi-instance routing tested (27 unit + 10 integration + 8 e2e). `__mc` QS tagging, per-instance cache bucket routing, no crosstalk between named instances. | **Remaining:** no test for two `createMediaCache({ name })` verifying `get`/`has`/`list`/`stats` isolation without SW |
 | **C++ multi-instance / basePath isolation not tested** | Same risk on native side | Add GTest: two `MediaCache` with different `basePath` → data isolated |
 | **No dedicated creation/config validation tests** | Invalid config silently accepted? | Add tests: missing storage throws, conflicting options warn, all config options honored |
-| ~~**SW handler has no unit tests**~~ | ✅ FIXED: 24 tests in `sw-handler.test.ts` | `parseRangeHeader`, `buildRangeResponse`, `keyToUrl`/`urlToKey`, `keyToFilename`/`filenameToKey` |
+| ~~**SW handler has no unit tests**~~ | ✅ FIXED: 41 tests in `sw-handler.test.ts` + 10 in `sw-multi-instance.test.ts` | `parseRangeHeader`, `buildRangeResponse`, `keyToUrl`/`urlToKey`, `keyToFilename`/`filenameToKey`, `parseInstanceTag` (10), `appendInstanceTag` (7), multi-instance handler routing (10) |
 | ~~**SW video streaming (no-MSE path) not implemented**~~ | ✅ FIXED: stream-while-cache in SW handler, 11 Playwright tests | `handleVideoRequest` serves cached ranges as 206, tees network fetches to OPFS |
 | ~~**React useCachedVideo / useVideoStream not tested**~~ | ✅ FIXED: tested in `react-hooks-extended.test.tsx` | `useCachedVideo` error/cancel, `CachedVideo` component render |
 | ~~**React CachedImage / CachedVideo components not tested**~~ | ✅ FIXED: tested in `react-hooks-extended.test.tsx` | `CachedImage` fallback+render, `CachedVideo` fallback+render, `CacheBufferBar` |
@@ -914,15 +915,15 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 | **L0 C++ (libmediacache)** | 23 | ~505 | GTest; comprehensive core coverage (+21 strategy lifecycle, +8 video chunk eviction) |
 | **L1 Android SDK** | 0 | 0 | **Critical gap** |
 | **L1 iOS SDK** | 1 | ~5 | HLS rewriter only |
-| **L2 JS core (media-cache)** | 56 | ~976 | Vitest; strong coverage (+12 metrics, +17 generic data, +18 React hooks/components, +24 SW handler, +19 ETag, +69 metadata, +11 credentials, +6 prefetch config, +4 progressive/full download mode, +14 RN hooks) |
+| **L2 JS core (media-cache)** | 58 | ~1,003 | Vitest; strong coverage (+12 metrics, +17 generic data, +18 React hooks/components, +41 SW handler, +10 SW multi-instance, +19 ETag, +69 metadata, +11 credentials, +6 prefetch config, +4 progressive/full download mode, +14 RN hooks) |
 | **L2 JS bench (Vitest bench)** | 1 | 7 benchmarks | MemoryStorage write/read, strategy overhead, metadata ops |
-| **L2 JS e2e (Playwright)** | 11 | ~140 | SW + browser storage focus (+10 auth, +17 perf comparison, +11 SW video stream-while-cache) |
+| **L2 JS e2e (Playwright)** | 12 | ~148 | SW + browser storage focus (+10 auth, +17 perf comparison, +11 SW video stream-while-cache, +8 SW multi-instance routing) |
 | **L3 React Native** | 3 | 41 | backend-store.test (20) + use-cached-entry.test (7) + rn-hooks.test (14) — mock-only, no real native |
 | **L3 Flutter** | 0 | 0 | **Critical gap** |
 | **L3 Capacitor** | 0 | 0 | **Critical gap** |
 | **L4 Framework bindings** | 8 | ~54 | Mostly binding-level, no component tests |
 | **L5 Test apps** | 0 | 0 | Manual testing only |
-| **Total** | **100** | **~1,690+** | |
+| **Total** | **102** | **~1,725+** | |
 
 ---
 
@@ -948,9 +949,10 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 18. ~~**Performance benchmarks**~~ — ✅ DONE: **Vitest bench** (`perf.bench.ts`, 7 benchmarks): write/read latency (1KB/64KB/1MB), strategy overhead, metadata ops, multi-instance isolation. **Playwright perf** (`perf-comparison.spec.ts`, 17 tests): full comparison at 4KB/64KB/512KB across control `fetch()`, SW + Cache API, no-SW + Cache API (blob URL), no-SW + OPFS (blob URL), no-SW + IndexedDB (blob URL), plus isolated blob URL overhead and SW interception overhead tests. Results confirm SW + Cache API ≈ native fetch, no-SW paths add ~0.3-0.5ms blob overhead, IDB competitive with Cache API, OPFS slightly slower.
 19. ~~**Generic data caching tests**~~ — ✅ DONE: 17 tests in `generic-data-caching.test.ts` covering JSON round-trip (store, cache hit, Content-Type preservation), text/plain + text/html, `put()` for arbitrary ArrayBuffer (size, list, contentType null), strategy per-request overrides (network-only, cache-first, cache-only, override default), per-request headers forwarding, tags + TTL on generic data, `list()` returns top-level entries.
 20. ~~**React video hook tests**~~ — ✅ DONE: 18 tests in `react-hooks-extended.test.tsx` covering `useCachedUri` (resolve, null, undefined), `useCachedMedia` extended (undefined URL, result metadata, URL change re-fetch), `useCachedVideo` extended (error, cancel), `CachedImage` component (fallback, img render), `CachedVideo` component (fallback, video render), `CacheBufferBar` component (empty, negative duration, segments, playhead, custom colors/className/style).
-21. **RN / Flutter / Capacitor bridge tests** — at least smoke tests for each native call
-22. **HLS/DASH e2e** — requires mock streaming server infra
-23. **Mobile e2e (Detox / Maestro)** — full integration on real devices
+21. ~~**SW multi-instance routing**~~ — ✅ DONE: `appendInstanceTag()` in `media-cache.ts` tags `immediateUri` with `?__mc={name}` when `config.name` is set + SW controlled. `parseInstanceTag()` in `sw/handler.ts` strips `__mc` and routes to per-instance config (`SWInstanceConfig` type with `cacheName`, `storage`, `resolveKey`, `rangeStorage`). `instances` map on `SWHandlerConfig`. Zero overhead for single/unnamed instances. 27 unit tests (`sw-handler.test.ts`: parseInstanceTag + appendInstanceTag), 10 handler integration tests (`sw-multi-instance.test.ts`: routing, crosstalk, fallback, resolveKey inheritance, urlPatterns interaction, clean URL fallback), 8 Playwright e2e tests (`sw-multi-instance.spec.ts`: immediateUri tagging, separate buckets, no crosstalk, direct fetch, `__mc` strip, `<img>` load, full roundtrip).
+22. **RN / Flutter / Capacitor bridge tests** — at least smoke tests for each native call
+23. **HLS/DASH e2e** — requires mock streaming server infra
+24. **Mobile e2e (Detox / Maestro)** — full integration on real devices
 
 ---
 

@@ -29,6 +29,20 @@ import { ConfigError } from "./errors.js";
 import { SegmentTee, createTeeStorageAdapter } from "./segment-tee.js";
 import { createDownloadHandle } from "./download-handle.js";
 
+const MC_QS_PARAM = "__mc";
+
+/**
+ * Append `__mc={name}` to a URL for SW multi-instance routing.
+ * Preserves existing query params and fragments.
+ */
+export function appendInstanceTag(url: string, name: string): string {
+  const hashIdx = url.indexOf("#");
+  const fragment = hashIdx >= 0 ? url.slice(hashIdx) : "";
+  const base = hashIdx >= 0 ? url.slice(0, hashIdx) : url;
+  const sep = base.includes("?") ? "&" : "?";
+  return `${base}${sep}${MC_QS_PARAM}=${encodeURIComponent(name)}${fragment}`;
+}
+
 /**
  * Creates a MediaCache instance — the one cache engine to serve them all.
  */
@@ -74,6 +88,10 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
   const swControlled: boolean =
     config.serviceWorkerControlled ??
     (typeof navigator !== "undefined" && !!navigator.serviceWorker?.controller);
+
+  // When name is set and SW is controlling, tag returned URLs with __mc QS
+  // so the SW can route requests to the correct cache instance.
+  const instanceTag = config.name && swControlled ? config.name : null;
 
   // When a SW is active, tag internal fetches so the SW lets them through
   // to the network instead of serving from cache. This ensures strategies
@@ -233,7 +251,9 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
       promise,
       cancel,
       setPriority,
-      immediateUri: swControlled && url ? url : null,
+      immediateUri: swControlled && url
+        ? (instanceTag ? appendInstanceTag(url, instanceTag) : url)
+        : null,
       storage: swControlled ? undefined : config.storage,
     });
   }

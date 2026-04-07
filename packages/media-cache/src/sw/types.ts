@@ -45,6 +45,21 @@ export interface SWRangeStorageConfig {
   enableStreamCache?: boolean;
 }
 
+/**
+ * Per-instance configuration for multi-instance SW routing.
+ * Each instance maps to a separate cache bucket and/or OPFS directory.
+ */
+export interface SWInstanceConfig {
+  /** Cache API bucket name for this instance. */
+  cacheName: string;
+  /** Optional generic storage adapter (same semantics as top-level `storage`). */
+  storage?: SWStorageAdapter;
+  /** Key resolver for this instance. Default: identity. */
+  resolveKey?: (url: string) => string;
+  /** OPFS Range serving config for this instance's video files. */
+  rangeStorage?: SWRangeStorageConfig;
+}
+
 /** Configuration for the Service Worker fetch handler. */
 export interface SWHandlerConfig {
   /**
@@ -91,6 +106,26 @@ export interface SWHandlerConfig {
    * fall through to the network transparently.
    */
   rangeStorage?: SWRangeStorageConfig;
+
+  /**
+   * Multi-instance routing map. Key = instance name (matches `MediaCacheConfig.name`).
+   *
+   * When the main thread's `cache.get()` returns a URL tagged with `?__mc={name}`,
+   * the SW strips the tag and routes the request to the matching instance config.
+   * Requests without `__mc` fall back to the top-level config fields above.
+   *
+   * @example
+   * ```ts
+   * createMediaCacheSWHandler({
+   *   cacheName: "mc-default",
+   *   instances: {
+   *     images: { cacheName: "mc-images" },
+   *     video:  { cacheName: "mc-video", rangeStorage: { ... } },
+   *   },
+   * });
+   * ```
+   */
+  instances?: Record<string, SWInstanceConfig>;
 }
 
 /** Configuration for the main-thread SW registration helper. */
