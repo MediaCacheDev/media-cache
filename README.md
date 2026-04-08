@@ -29,6 +29,8 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
   - [SW Range Video Serving (OPFS)](#sw-range-video-serving-opfs)
   - [Multiple Cache Instances (SW Routing)](#multiple-cache-instances-sw-routing)
   - [Building an Offline PWA](#building-an-offline-pwa)
+  - [Caching API Responses](#caching-api-responses)
+- [Offline Mobile Apps](#offline-mobile-apps)
 - [C++ Core Internals](#c-core-libmediacache)
 - [Cache Strategies](#cache-strategies)
 - [TTL & Cache Headers](#ttl--cache-headers)
@@ -1736,6 +1738,164 @@ For full PWA installability, add a `manifest.json` to your HTML and include it i
 ```
 
 The manifest itself is app-specific — media-cache doesn't generate or manage it.
+
+#### Caching API Responses
+
+The precache list isn't limited to static assets — any GET URL works, including API endpoints that return JSON. This is useful for bootstrapping an offline-capable app with reference data:
+
+```typescript
+precacheOnInstall([
+  "/", "/index.html", "/assets/app.js", "/assets/style.css",
+  "/api/config",          // app configuration
+  "/api/categories",      // reference data
+  "/api/user/profile",    // user-specific data
+])
+```
+
+The SW serves `/api/categories` from cache exactly like it serves `/assets/app.js` — same cache-first logic, same offline fallback. The app code doesn't need to know whether data came from cache or network.
+
+For data that changes frequently, you'd want a different strategy per route (stale-while-revalidate for feeds, network-first for user data). That's application-specific logic — `createFetchHandler` handles the static/navigation layer, and you can add custom fetch logic alongside it for API routes:
+
+```typescript
+self.addEventListener("fetch", (event) => {
+  const url = new URL(event.request.url);
+
+  // Custom: stale-while-revalidate for /api/feed
+  if (url.pathname.startsWith("/api/feed")) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => {
+        const networkFetch = fetch(event.request).then((response) => {
+          const clone = response.clone();
+          caches.open("api-data").then((c) => c.put(event.request, clone));
+          return response;
+        });
+        return cached ?? networkFetch;
+      }),
+    );
+    return;
+  }
+});
+
+// The composable handler runs after — handles static assets and media
+self.addEventListener("fetch", createFetchHandler({ /* ... */ }));
+```
+
+---
+
+## Offline Mobile Apps
+
+On native mobile (iOS, Android, React Native, Flutter), there's no Service Worker complexity. The cache **is** the offline layer — `cache.get()` with a `cache-first` or `stale-while-revalidate` strategy returns data from disk when the network is unavailable. The same code works online and offline with no mode switching.
+
+The pattern is simple: **prefetch on launch** (or in the background), then let cache strategies serve everything at runtime.
+
+### React Native
+
+```typescript
+import { createReactNativeCache, createNativeBackend } from "media-cache-react-native";
+
+const cache = createReactNativeCache({
+  backends: {
+    ios: createNativeBackend({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
+    android: createNativeBackend({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
+  },
+});
+
+// Prefetch critical content on first launch or app startup
+async function bootstrapOfflineContent() {
+  await cache.prefetch([
+    "https://cdn.example.com/hero.jpg",
+    "https://cdn.example.com/intro-video.mp4",
+    "https://api.example.com/config",
+    "https://api.example.com/categories",
+  ]);
+}
+
+// At runtime — same API, works offline transparently
+const result = await cache.get("https://api.example.com/categories", {
+  strategy: "cache-first",
+});
+// Returns cached data when offline, fresh data when online
+```
+
+### iOS (Swift)
+
+```swift
+import MediaCacheKit
+
+let cache = MediaCache(config: CacheConfig(maxSizeBytes: 500_000_000))
+
+// Prefetch on app launch (background queue)
+func bootstrapOfflineContent() async throws {
+    try cache.prefetch([
+        "https://cdn.example.com/hero.jpg",
+        "https://api.example.com/config",
+        "https://api.example.com/categories",
+    ])
+}
+
+// At runtime — returns cached data when offline
+let categories = try cache.get("https://api.example.com/categories",
+                                strategy: .cacheFirst)
+
+// Video: prefetch the full file for offline playback
+let item = cache.playerItem(for: videoURL, prefetchStrategy: .full)
+```
+
+### Android (Kotlin)
+
+```kotlin
+import com.mediacache.*
+
+val cache = MediaCache(
+    CacheConfig(basePath = context.cacheDir.resolve("mediacache").absolutePath)
+)
+
+// Prefetch on app launch
+suspend fun bootstrapOfflineContent() {
+    cache.prefetch(listOf(
+        "https://cdn.example.com/hero.jpg",
+        "https://api.example.com/config",
+        "https://api.example.com/categories",
+    ))
+}
+
+// At runtime — same API, offline-transparent
+val categories = cache.get("https://api.example.com/categories",
+    strategy = CacheStrategy.CACHE_FIRST)
+
+// Video: prefetch full file for offline playback
+val factory = cache.dataSourceFactory(VideoPrefetchStrategy.FULL)
+```
+
+### How It Works
+
+| Online | Offline |
+|---|---|
+| `cache-first` returns cached data instantly, revalidates in background | Returns cached data, no network call attempted |
+| `stale-while-revalidate` returns stale cache, refreshes behind the scenes | Returns stale cache, refresh silently fails (data still served) |
+| `network-first` fetches fresh data, updates cache | Falls back to cached data on network error |
+| `cache.get()` for new URLs fetches and caches | Returns error (no cached data available) |
+
+No separate "offline mode" is needed. Cache strategies handle the transition transparently — the app simply calls `cache.get()` and gets data regardless of connectivity. Pin critical content with `cache.pin()` to protect it from eviction.
+
+### Background Prefetch
+
+For the best offline experience, prefetch content before the user needs it:
+
+- **On first launch**: Download essential API data, hero images, and intro videos
+- **On Wi-Fi**: Opportunistically cache frequently accessed content
+- **On user action**: When a user saves an article/playlist for offline, prefetch all associated media
+- **Periodic**: Use platform background tasks (iOS BGAppRefreshTask, Android WorkManager) to keep cached data fresh
+
+```typescript
+// React Native: prefetch when on Wi-Fi
+import NetInfo from "@react-native-community/netinfo";
+
+const state = await NetInfo.fetch();
+if (state.type === "wifi") {
+  await bootstrapOfflineContent();
+}
+```
 
 ## C++ Core (libmediacache)
 
