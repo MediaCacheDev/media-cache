@@ -29,7 +29,6 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
   - [SW Range Video Serving (OPFS)](#sw-range-video-serving-opfs)
   - [Multiple Cache Instances (SW Routing)](#multiple-cache-instances-sw-routing)
   - [Building an Offline PWA](#building-an-offline-pwa)
-  - [Caching API Responses](#caching-api-responses)
 - [Offline Mobile Apps](#offline-mobile-apps)
 - [C++ Core Internals](#c-core-libmediacache)
 - [Cache Strategies](#cache-strategies)
@@ -1596,84 +1595,100 @@ img.src = handle.uri;
 
 ### Building an Offline PWA
 
-media-cache provides composable Service Worker helpers that handle the full offline story — app shell precaching, navigation fallback, and media serving.
+Everything goes through `cache.prefetch()` / `cache.get()` on the main thread — app shell assets, API data, media files. The SW just serves what media-cache has cached. No separate precache system, no manual cache versioning. You get full control over strategies, TTL, eviction, and storage adapters for every cached resource.
 
-**What the helpers do:**
+**How it works:**
 
-| Helper | Purpose |
-|---|---|
-| `precacheOnInstall(urls, opts?)` | Caches your app shell (HTML, JS, CSS, fonts) during SW install |
-| `activateAndClaim()` | Claims all clients on activate so the SW controls pages immediately |
-| `createFetchHandler(config)` | Composes precache serving + navigation fallback + media-cache into a single fetch handler |
+1. First visit (online): browser loads from network normally, app calls `cache.prefetch()`, assets get cached
+2. Subsequent visits: SW serves everything from cache, `prefetch()` is a no-op for already-cached items
+3. Updates: `stale-while-revalidate` serves the old version instantly and refreshes in the background — no manual cache-busting needed
 
-**What you provide:**
+#### Complete Example
 
-- The **precache URL list** — only you know your assets (hardcode them, or import from your build tool's manifest)
-- **`manifest.json`** — PWA metadata for installability is app-specific
-- **API/data caching** — business-logic-dependent, not covered by these generic helpers
-
-#### Complete Example — Offline-Capable Service Worker
+**Main thread** — two cache instances with different policies:
 
 ```typescript
-// sw.ts — complete offline PWA service worker
+// main.ts
+import { registerMediaCacheSW, createMediaCache } from "media-cache";
+import { CacheApiStorageAdapter } from "media-cache/web";
+
+await registerMediaCacheSW("/sw.js");
+
+// App shell: stale-while-revalidate (instant load, auto-updates in background)
+const shellCache = createMediaCache({
+  name: "shell",
+  storage: new CacheApiStorageAdapter({ cacheName: "shell" }),
+  defaultStrategy: "stale-while-revalidate",
+  serviceWorkerControlled: true,
+});
+
+// Media: cache-first with 500MB eviction budget
+const mediaCache = createMediaCache({
+  name: "media",
+  storage: new CacheApiStorageAdapter({ cacheName: "media" }),
+  defaultStrategy: "cache-first",
+  maxCacheSize: 500 * 1024 * 1024,
+  serviceWorkerControlled: true,
+});
+
+// Prefetch app shell + API data (idempotent — no-op if already cached)
+await shellCache.prefetch([
+  "/index.html",
+  "/assets/app.js",
+  "/assets/style.css",
+  "/assets/logo.svg",
+  "/api/config",
+  "/api/categories",
+]);
+
+// Prefetch hero media
+await mediaCache.prefetch([
+  "https://cdn.example.com/hero.jpg",
+  "https://cdn.example.com/intro.mp4",
+]);
+
+// At runtime — same API, works offline transparently
+const handle = mediaCache.get("https://cdn.example.com/photo.jpg");
+img.src = handle.uri;
+```
+
+**Service Worker** — navigation fallback + media-cache handler:
+
+```typescript
+// sw.ts
 import {
-  precacheOnInstall,
   activateAndClaim,
   createFetchHandler,
   createMediaCacheSWHandler,
 } from "media-cache/sw";
 
-// 1. Precache the app shell on install
-self.addEventListener("install", precacheOnInstall([
-  "/",
-  "/index.html",
-  "/assets/app.js",
-  "/assets/style.css",
-  "/assets/logo.svg",
-], { cacheName: "app-shell" }));
-
-// 2. Claim clients on activate (no reload needed)
 self.addEventListener("activate", activateAndClaim());
 
-// 3. Compose fetch handling — each layer is optional
 self.addEventListener("fetch", createFetchHandler({
-  // Serve precached static assets (cache-first, safe for hashed filenames)
-  precache: { cacheName: "app-shell" },
-
   // SPA: serve cached /index.html for navigation requests when offline
-  navigationFallback: { url: "/index.html", cacheName: "app-shell" },
+  navigationFallback: {
+    url: "/index.html",
+    cacheName: "shell",
+  },
 
-  // Media serving — images from Cache API, video from OPFS Range
+  // Serves everything cached by shellCache and mediaCache
   media: createMediaCacheSWHandler({
-    cacheName: "media-cache",
-    rangeStorage: {
-      directoryName: "media-cache",
-      urlPatterns: [/\.mp4$/, /\.webm$/],
+    cacheName: "shell",
+    instances: {
+      shell: { cacheName: "shell" },
+      media: {
+        cacheName: "media",
+        rangeStorage: {
+          directoryName: "media-cache",
+          urlPatterns: [/\.mp4$/, /\.webm$/],
+        },
+      },
     },
   }),
 }));
 ```
 
-```typescript
-// main.ts — register the SW and use media-cache as usual
-import { registerMediaCacheSW, createMediaCache } from "media-cache";
-import { CacheApiStorageAdapter, OPFSStorageAdapter } from "media-cache/web";
-
-await registerMediaCacheSW("/sw.js");
-
-const cache = createMediaCache({
-  storage: new CacheApiStorageAdapter({ cacheName: "media-cache" }),
-  serviceWorkerControlled: true,
-});
-
-// Images — SW serves from Cache API, no blob URL needed
-const handle = cache.get("https://cdn.example.com/photo.jpg");
-img.src = handle.uri;
-
-// Video — SW serves Range requests from OPFS
-const session = cache.createVideoSession("hero.mp4", "https://cdn.example.com/hero.mp4");
-video.src = session.uri;
-```
+That's it — **no `precacheOnInstall`**, no separate cache buckets, no manual versioning. The SW is just a thin serving layer; all caching logic lives in your app code.
 
 #### Fetch Handler Chain
 
@@ -1682,103 +1697,47 @@ video.src = session.uri;
 ```
 1. Not GET?           → ignore (browser handles normally)
 2. Navigation request → network-first, fall back to cached /index.html
-3. Same-origin GET    → serve from precache bucket (cache-first, network fallback)
-4. Cross-origin GET   → delegate to media-cache handler (Cache API / OPFS Range)
-5. No match           → pass through to network
+3. All other GETs     → media-cache handler (Cache API / OPFS Range)
+4. No match           → pass through to network
 ```
 
-Navigation uses **network-first** by default (so users get fresh HTML when online, cached HTML when offline). Switch to cache-first for instant offline-first loading:
+Navigation uses **network-first** by default (fresh HTML when online, cached when offline). Switch to cache-first for instant offline-first loading:
 
 ```typescript
 navigationFallback: {
   url: "/index.html",
-  cacheName: "app-shell",
-  strategy: "cache-first",  // default: "network-first"
+  cacheName: "shell",
+  strategy: "cache-first",
 },
 ```
 
-#### Generating the Precache List
+#### Why `cache.prefetch()` Instead of SW Install-Time Caching
 
-The URL list is intentionally a plain `string[]` — no build tool lock-in. Common approaches:
+| | `cache.prefetch()` (recommended) | `precacheOnInstall()` (escape hatch) |
+|---|---|---|
+| **Strategies** | Full control — cache-first, stale-while-revalidate, etc. | None — raw `cache.addAll()` |
+| **TTL / Expiry** | Configurable per item | None |
+| **Eviction** | media-cache policies (LRU, priority, decay) | Manual cleanup |
+| **Updates** | Automatic via strategy (SWR refreshes in background) | Must manually version cache buckets |
+| **Storage** | Any adapter (Cache API, IndexedDB, OPFS) | Cache API only |
+| **When it runs** | Main thread, on app load | SW install event |
+| **First visit** | Assets cached after app loads (first visit always loads from network anyway) | Assets cached before SW activates |
 
-**Hardcoded** (simplest, works with any setup):
-```typescript
-precacheOnInstall(["/", "/index.html", "/app.js", "/style.css"])
-```
-
-**From Vite manifest** (hashed filenames):
-```typescript
-import manifest from "./dist/.vite/manifest.json";
-const urls = ["/", ...Object.values(manifest).map(e => "/" + e.file)];
-precacheOnInstall(urls);
-```
-
-**From webpack asset-manifest**:
-```typescript
-import manifest from "./build/asset-manifest.json";
-precacheOnInstall(["/", "/index.html", ...Object.values(manifest.files)]);
-```
+For the rare case where you need SW-install-time caching (before any main-thread code), `precacheOnInstall()` is still available as a low-level escape hatch.
 
 #### Web App Manifest
 
-For full PWA installability, add a `manifest.json` to your HTML and include it in the precache list:
+For full PWA installability, add a `manifest.json` and cache it alongside other assets:
 
 ```html
 <link rel="manifest" href="/manifest.json">
 ```
 
-```json
-{
-  "name": "My App",
-  "short_name": "App",
-  "start_url": "/",
-  "display": "standalone",
-  "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
-}
+```typescript
+await shellCache.prefetch(["/index.html", "/assets/app.js", "/manifest.json"]);
 ```
 
 The manifest itself is app-specific — media-cache doesn't generate or manage it.
-
-#### Caching API Responses
-
-The precache list isn't limited to static assets — any GET URL works, including API endpoints that return JSON. This is useful for bootstrapping an offline-capable app with reference data:
-
-```typescript
-precacheOnInstall([
-  "/", "/index.html", "/assets/app.js", "/assets/style.css",
-  "/api/config",          // app configuration
-  "/api/categories",      // reference data
-  "/api/user/profile",    // user-specific data
-])
-```
-
-The SW serves `/api/categories` from cache exactly like it serves `/assets/app.js` — same cache-first logic, same offline fallback. The app code doesn't need to know whether data came from cache or network.
-
-For data that changes frequently, you'd want a different strategy per route (stale-while-revalidate for feeds, network-first for user data). That's application-specific logic — `createFetchHandler` handles the static/navigation layer, and you can add custom fetch logic alongside it for API routes:
-
-```typescript
-self.addEventListener("fetch", (event) => {
-  const url = new URL(event.request.url);
-
-  // Custom: stale-while-revalidate for /api/feed
-  if (url.pathname.startsWith("/api/feed")) {
-    event.respondWith(
-      caches.match(event.request).then((cached) => {
-        const networkFetch = fetch(event.request).then((response) => {
-          const clone = response.clone();
-          caches.open("api-data").then((c) => c.put(event.request, clone));
-          return response;
-        });
-        return cached ?? networkFetch;
-      }),
-    );
-    return;
-  }
-});
-
-// The composable handler runs after — handles static assets and media
-self.addEventListener("fetch", createFetchHandler({ /* ... */ }));
-```
 
 ---
 

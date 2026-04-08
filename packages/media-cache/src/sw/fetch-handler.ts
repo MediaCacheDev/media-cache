@@ -1,27 +1,28 @@
 /// <reference lib="webworker" />
 
-declare const self: ServiceWorkerGlobalScope;
+import { keyToUrl } from "./key-to-url.js";
 
-export interface PrecacheServingConfig {
-  /**
-   * Cache API bucket where precached assets are stored.
-   * Must match the `cacheName` used in `precacheOnInstall()`.
-   * Default: "app-shell"
-   */
-  cacheName?: string;
-}
+declare const self: ServiceWorkerGlobalScope;
 
 export interface NavigationFallbackConfig {
   /**
-   * URL to serve when a navigation request can't reach the network
-   * (e.g. "/index.html" for SPAs). Must be in the precache list.
+   * Cache key for the fallback document (e.g. the URL you passed to
+   * `cache.prefetch()` for your index page). When a navigation request
+   * fails offline, this entry is served from the media-cache bucket.
    */
   url: string;
   /**
-   * Cache bucket containing the fallback document.
-   * Default: "app-shell"
+   * Cache API bucket containing the fallback document. Must match the
+   * `cacheName` of the `CacheApiStorageAdapter` used by the media-cache
+   * instance that cached the document via `cache.prefetch()`.
    */
-  cacheName?: string;
+  cacheName: string;
+  /**
+   * Transform the fallback URL into the cache key. Must match the
+   * `resolveKey` on the SW handler config if one is set.
+   * Default: identity.
+   */
+  resolveKey?: (url: string) => string;
   /**
    * Strategy for navigation requests.
    * - "network-first": try network, fall back to cache (default — keeps
@@ -33,26 +34,23 @@ export interface NavigationFallbackConfig {
 
 export interface FetchHandlerConfig {
   /**
-   * Serve precached static assets (JS, CSS, HTML, fonts, images).
-   * Uses cache-first with network fallback — safe for hashed filenames.
-   *
-   * When enabled, all same-origin GET requests are routed through the
-   * precache bucket. Cache misses fall through to the network.
-   * Cross-origin requests are handled by the `media` handler instead.
-   */
-  precache?: PrecacheServingConfig;
-
-  /**
    * Handle navigation requests (`request.mode === "navigate"`) with an
-   * offline fallback. For SPAs, set `url` to "/index.html" and the
-   * client-side router handles the rest.
+   * offline fallback. For SPAs, set `url` to the cache key for your
+   * index page. The fallback is served from the media-cache bucket.
+   *
+   * The `cacheName` must match the `CacheApiStorageAdapter` bucket that
+   * holds the document (typically the same instance you called
+   * `cache.prefetch(["/index.html", ...])` on).
    */
   navigationFallback?: NavigationFallbackConfig;
 
   /**
-   * The existing media-cache SW handler for images, video, and audio.
-   * Created via `createMediaCacheSWHandler()`. Handles cross-origin
-   * CDN requests, OPFS Range serving, and Cache API media lookups.
+   * The media-cache SW handler. Created via `createMediaCacheSWHandler()`.
+   * Handles all non-navigation GET requests — same-origin static assets,
+   * cross-origin CDN resources, OPFS Range video, etc.
+   *
+   * All assets cached via `cache.prefetch()` or `cache.get()` on the main
+   * thread are served by this handler automatically.
    */
   media?: (event: FetchEvent) => void;
 }
@@ -61,26 +59,37 @@ export interface FetchHandlerConfig {
  * Creates a composable SW fetch handler that chains:
  *
  * 1. **Navigation** — network-first (or cache-first) with offline fallback
- * 2. **Precache** — cache-first for same-origin static assets
- * 3. **Media** — existing media-cache handler for CDN / cross-origin media
- * 4. **Pass-through** — anything unmatched goes to the network normally
+ *    from the media-cache bucket
+ * 2. **Media handler** — serves all other requests from media-cache
+ *    (same-origin assets, cross-origin CDN, OPFS Range video)
+ * 3. **Pass-through** — anything unmatched goes to the network normally
  *
- * Each layer is optional — omit what you don't need.
+ * All cached content is managed by media-cache on the main thread via
+ * `cache.prefetch()` / `cache.get()` — giving you full control over
+ * strategies, TTL, eviction, and storage adapters. No separate precache
+ * system needed.
  *
  * @example
  * ```ts
  * self.addEventListener("fetch", createFetchHandler({
- *   precache: { cacheName: "app-shell" },
- *   navigationFallback: { url: "/index.html", cacheName: "app-shell" },
- *   media: createMediaCacheSWHandler({ cacheName: "media-cache" }),
+ *   navigationFallback: {
+ *     url: "https://myapp.com/index.html",
+ *     cacheName: "app-shell",
+ *   },
+ *   media: createMediaCacheSWHandler({
+ *     cacheName: "app-shell",
+ *     instances: {
+ *       shell: { cacheName: "app-shell" },
+ *       media: { cacheName: "media" },
+ *     },
+ *   }),
  * }));
  * ```
  */
 export function createFetchHandler(config: FetchHandlerConfig) {
-  const precacheName = config.precache?.cacheName ?? "app-shell";
   const navConfig = config.navigationFallback;
-  const navCacheName = navConfig?.cacheName ?? "app-shell";
   const navStrategy = navConfig?.strategy ?? "network-first";
+  const navResolveKey = navConfig?.resolveKey ?? ((u: string) => u);
 
   return (event: FetchEvent) => {
     if (event.request.method !== "GET") return;
@@ -89,13 +98,14 @@ export function createFetchHandler(config: FetchHandlerConfig) {
     if (navConfig && event.request.mode === "navigate") {
       if (navStrategy === "cache-first") {
         event.respondWith(
-          caches.match(navConfig.url, { cacheName: navCacheName }).then(
+          lookupInMediaCache(navConfig.url, navConfig.cacheName, navResolveKey).then(
             (cached) =>
               cached ??
               fetchNavigationWithFallback(
                 event.request,
                 navConfig.url,
-                navCacheName,
+                navConfig.cacheName,
+                navResolveKey,
               ),
           ),
         );
@@ -104,44 +114,50 @@ export function createFetchHandler(config: FetchHandlerConfig) {
           fetchNavigationWithFallback(
             event.request,
             navConfig.url,
-            navCacheName,
+            navConfig.cacheName,
+            navResolveKey,
           ),
         );
       }
       return;
     }
 
-    // ── 2. Precached static assets (same-origin, cache-first) ──────────
-    if (config.precache) {
-      const url = new URL(event.request.url);
-      if (url.origin === self.location.origin) {
-        event.respondWith(
-          caches
-            .match(event.request, { cacheName: precacheName })
-            .then((cached) => cached ?? fetch(event.request)),
-        );
-        return;
-      }
-    }
-
-    // ── 3. Media handler (cross-origin CDN, OPFS Range, etc.) ──────────
+    // ── 2. All other requests → media handler ──────────────────────────
     if (config.media) {
       config.media(event);
     }
   };
 }
 
+/**
+ * Look up a URL in the media-cache Cache API bucket using the same
+ * synthetic key scheme that `CacheApiStorageAdapter` writes.
+ */
+async function lookupInMediaCache(
+  url: string,
+  cacheName: string,
+  resolveKey: (url: string) => string,
+): Promise<Response | undefined> {
+  const key = resolveKey(url);
+  const cache = await caches.open(cacheName);
+  return cache.match(keyToUrl(key));
+}
+
 async function fetchNavigationWithFallback(
   request: Request,
   fallbackUrl: string,
   cacheName: string,
+  resolveKey: (url: string) => string,
 ): Promise<Response> {
   try {
     const response = await fetch(request);
     if (response.ok) return response;
-    return (await caches.match(fallbackUrl, { cacheName })) ?? response;
+    return (
+      (await lookupInMediaCache(fallbackUrl, cacheName, resolveKey)) ??
+      response
+    );
   } catch {
-    const cached = await caches.match(fallbackUrl, { cacheName });
+    const cached = await lookupInMediaCache(fallbackUrl, cacheName, resolveKey);
     return (
       cached ??
       new Response("Offline", {

@@ -6,7 +6,6 @@ export { precacheOnInstall, activateAndClaim } from "./precache.js";
 export { createFetchHandler } from "./fetch-handler.js";
 export type { PrecacheOptions } from "./precache.js";
 export type {
-  PrecacheServingConfig,
   NavigationFallbackConfig,
   FetchHandlerConfig,
 } from "./fetch-handler.js";

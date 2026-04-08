@@ -4,8 +4,7 @@ declare const self: ServiceWorkerGlobalScope;
 
 export interface PrecacheOptions {
   /**
-   * Cache API bucket for the app shell. Keep this separate from the
-   * media-cache bucket so eviction policies don't interfere.
+   * Cache API bucket name.
    * Default: "app-shell"
    */
   cacheName?: string;
@@ -17,16 +16,20 @@ export interface PrecacheOptions {
 }
 
 /**
- * Returns an `install` event listener that precaches the given URLs.
+ * **Low-level escape hatch** — most apps should use `cache.prefetch()` on
+ * the main thread instead, which gives you full control over strategies,
+ * TTL, eviction, and storage adapters.
  *
- * The developer provides the URL list — it can be hardcoded, imported
- * from a build-tool manifest (Vite, webpack), or generated at build time.
+ * Returns an `install` event listener that precaches URLs using the raw
+ * Cache API (`cache.addAll()`). Entries are stored outside of media-cache's
+ * management — no TTL, no eviction, no strategies. Use this only when you
+ * need assets cached at SW install time before any main-thread code runs
+ * (rare in practice — on first visit the browser loads from network anyway).
  *
  * @example
  * ```ts
  * self.addEventListener("install", precacheOnInstall([
  *   "/", "/index.html",
- *   "/assets/app.js", "/assets/style.css",
  * ], { cacheName: "app-shell" }));
  * ```
  */
