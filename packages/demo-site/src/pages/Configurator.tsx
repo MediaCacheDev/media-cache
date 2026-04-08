@@ -70,13 +70,22 @@ function isJsCore(ctx: ConfigContext): boolean {
   const p = ctx.platform;
   if (["react", "vue", "angular", "svelte", "solid", "preact", "vanilla"].includes(p)) return true;
   if (["react-native", "flutter", "ionic"].includes(p) && ctx.targetPlatforms.includes("web")) return true;
+  if (p === "react-native") {
+    if (ctx.targetPlatforms.includes("ios") && ctx.singleSelections.iosBackend === "js") return true;
+    if (ctx.targetPlatforms.includes("android") && ctx.singleSelections.androidBackend === "js") return true;
+  }
   return false;
 }
 
 function isCppCore(ctx: ConfigContext): boolean {
   const p = ctx.platform;
   if (["ios", "android", "desktop-cpp"].includes(p)) return true;
-  if (["react-native", "flutter", "ionic"].includes(p)) {
+  if (p === "react-native") {
+    if (ctx.targetPlatforms.includes("ios") && ctx.singleSelections.iosBackend !== "js") return true;
+    if (ctx.targetPlatforms.includes("android") && ctx.singleSelections.androidBackend !== "js") return true;
+    return false;
+  }
+  if (["flutter", "ionic"].includes(p)) {
     return ctx.targetPlatforms.some((t) => t === "ios" || t === "android");
   }
   return false;
@@ -576,6 +585,16 @@ const NUMBER_OPTIONS: NumberOption[] = [
   { id: "defaultTtl", label: "Default TTL (days)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 365, step: 1, unit: "days" },
 ];
 
+// ─── TTL Mode ────────────────────────────────────────────────────────────────
+
+type TtlMode = "server-driven" | "explicit" | "cache-everything";
+
+function deriveTtlMode(ctx: ConfigContext): TtlMode {
+  if (ctx.toggles.ignoreServerHeaders) return "cache-everything";
+  if ((ctx.numbers.defaultTtl ?? 0) > 0) return "explicit";
+  return "server-driven";
+}
+
 // ─── Retry Backoff Options ──────────────────────────────────────────────────
 
 const RETRY_BACKOFF: FeatureSection = {
@@ -622,7 +641,15 @@ function buildDecayConfigEntry(ctx: ConfigContext): string {
   })`;
 }
 
-function generateCode(ctx: ConfigContext): { install: string; init: string; usage: string; perItem: string } {
+interface GeneratedCode {
+  install: string;
+  init: string;
+  usage: string;
+  perItem: string;
+  sw?: string;
+}
+
+function generateCode(ctx: ConfigContext): GeneratedCode {
   const p = ctx.platform;
 
   if (["ios", "android", "desktop-cpp"].includes(p)) {
@@ -634,7 +661,7 @@ function generateCode(ctx: ConfigContext): { install: string; init: string; usag
   return generateJsCode(ctx);
 }
 
-function generateJsCode(ctx: ConfigContext): { install: string; init: string; usage: string; perItem: string } {
+function generateJsCode(ctx: ConfigContext): GeneratedCode {
   const pkgs = new Set(["media-cache"]);
   const imports: string[] = ['import { createMediaCache } from "media-cache";'];
   const configLines: string[] = [];
@@ -686,6 +713,7 @@ function generateJsCode(ctx: ConfigContext): { install: string; init: string; us
   if (mc !== 6) configLines.push(`  concurrency: { maxConcurrent: ${mc} },`);
   const ttlDays = ctx.numbers.defaultTtl ?? 0;
   if (ttlDays > 0) configLines.push(`  defaultTtl: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
+  if (ctx.toggles.ignoreServerHeaders) configLines.push(`  ignoreServerHeaders: true,`);
 
   if (ctx.toggles.retry) {
     const backoff = ctx.singleSelections.retryBackoff ?? "exponential";
@@ -729,12 +757,27 @@ function generateJsCode(ctx: ConfigContext): { install: string; init: string; us
       initLines.push("", iface);
     }
   }
+
+  let sw: string | undefined;
+  if (ctx.toggles.serviceWorker) {
+    initLines.push(
+      "",
+      '// Register the Service Worker',
+      'import { registerServiceWorker } from "media-cache/sw-register";',
+      'await registerServiceWorker("/sw.js", { scope: "/" });',
+    );
+    sw = `import { createCacheHandler } from "media-cache/sw";
+
+const handler = createCacheHandler({ cacheName: "my-cache" });
+self.addEventListener("fetch", (e) => handler.handleFetch(e));`;
+  }
+
   const init = initLines.join("\n");
 
   const usage = generateJsUsageCode(ctx);
   const perItem = generatePerItemCode(ctx);
 
-  return { install, init, usage, perItem };
+  return { install, init, usage, perItem, sw };
 }
 
 function generateJsUsageCode(ctx: ConfigContext): string {
@@ -872,7 +915,7 @@ console.log(result.fromCache); // boolean
 console.log(result.uri);       // serveable URL${pinned ? "\n\n// Pin to protect from eviction and sweeps\nawait cache.pin(result.key);" : ""}`;
 }
 
-function generateNativeCode(ctx: ConfigContext): { install: string; init: string; usage: string; perItem: string } {
+function generateNativeCode(ctx: ConfigContext): GeneratedCode {
   const p = ctx.platform;
   const eviction = ctx.singleSelections["native-eviction"] ?? "decay";
   const strategy = ctx.singleSelections["native-strategy"] ?? "cache-first";
@@ -890,6 +933,7 @@ function generateNativeCode(ctx: ConfigContext): { install: string; init: string
   if (p === "ios") {
     const swiftEviction: Record<string, string> = { lru: ".lru", lfu: ".lfu", decay: ".decay" };
     const swiftStrategy = strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
+    const swiftIgnore = ctx.toggles.ignoreServerHeaders ? ",\n    ignoreServerHeaders: true" : "";
     return {
       install: "// Add MediaCacheKit via Swift Package Manager\n// .package(url: \"https://github.com/.../MediaCacheKit\", from: \"1.0.0\")",
       init: `import MediaCacheKit
@@ -899,7 +943,7 @@ let config = CacheConfig(
         .appendingPathComponent("mediacache").path,
     maxSizeBytes: ${maxSize} * 1024 * 1024,
     evictionPolicy: ${eviction === "custom" ? "MyEvictionPolicy()" : `BuiltInEvictionPolicy(${swiftEviction[eviction] ?? ".decay"})`},
-    defaultStrategy: .${swiftStrategy}
+    defaultStrategy: .${swiftStrategy}${swiftIgnore}
 )
 let cache = MediaCache(config: config)`,
       usage: `let result = try cache.get("https://cdn.example.com/image.jpg")
@@ -917,6 +961,7 @@ let player = AVPlayer(playerItem: playerItem)`,
       lru: "LRUEvictionPolicy()", lfu: "LFUEvictionPolicy()",
       decay: "DecayEvictionPolicy()", custom: "MyEvictionPolicy()",
     };
+    const ktIgnore = ctx.toggles.ignoreServerHeaders ? ",\n    ignoreServerHeaders = true" : "";
     return {
       install: '// Add to build.gradle.kts:\nimplementation("com.mediacache:mediacache-android:1.0.0")',
       init: `import com.mediacache.MediaCache
@@ -927,7 +972,7 @@ val config = CacheConfig(
     basePath = context.cacheDir.absolutePath + "/mediacache",
     maxSizeBytes = ${maxSize}L * 1024 * 1024,
     evictionPolicy = ${ktEviction[eviction] ?? "DecayEvictionPolicy()"},
-    defaultStrategy = CacheStrategy.${strategy.replace(/-/g, "_").toUpperCase()}
+    defaultStrategy = CacheStrategy.${strategy.replace(/-/g, "_").toUpperCase()}${ktIgnore}
 )
 val cache = MediaCache(config)`,
       usage: `val result = cache.get("https://cdn.example.com/image.jpg")
@@ -941,6 +986,7 @@ player.setMediaItem(mediaItem)`,
     };
   }
 
+  const cppIgnore = ctx.toggles.ignoreServerHeaders ? "\nconfig.ignore_server_headers = true;" : "";
   // Desktop C++
   return {
     install: "# Build libmediacache from source\ncmake -B build && cmake --build build",
@@ -950,7 +996,7 @@ mc_config_t config{};
 config.base_path = "/tmp/mediacache";
 config.max_size_bytes = ${maxSize}LL * 1024 * 1024;
 config.default_strategy = ${cppStrategyMap[strategy] ?? "MC_STRATEGY_CACHE_FIRST"};
-config.eviction_policy = ${evictionMap[eviction] ?? "MC_EVICTION_DECAY"};
+config.eviction_policy = ${evictionMap[eviction] ?? "MC_EVICTION_DECAY"};${cppIgnore}
 
 mc_cache_t cache = mc_create(&config);`,
     usage: `mc_get_options_t opts{};
@@ -964,37 +1010,89 @@ mc_destroy(cache);`,
   };
 }
 
-function generateHybridCode(ctx: ConfigContext): { install: string; init: string; usage: string; perItem: string } {
+function generateHybridCode(ctx: ConfigContext): GeneratedCode {
   const p = ctx.platform;
   const maxSize = ctx.numbers.maxSize ?? 500;
   const eviction = ctx.singleSelections.eviction ?? ctx.singleSelections["native-eviction"] ?? "decay";
   const strategy = ctx.singleSelections.strategy ?? ctx.singleSelections["native-strategy"] ?? "cache-first";
 
   if (p === "react-native") {
-    const jsPkgs = ["media-cache", "media-cache-react-native"];
+    const pkgs = new Set(["media-cache"]);
     const webActive = ctx.targetPlatforms.includes("web");
-    const nativeActive = ctx.targetPlatforms.some((t) => t === "ios" || t === "android");
+    const iosActive = ctx.targetPlatforms.includes("ios");
+    const androidActive = ctx.targetPlatforms.includes("android");
 
-    let initCode = 'import { createMediaCache } from "media-cache/react-native";\n';
-    if (webActive) {
-      initCode += 'import { IndexedDBStorageAdapter } from "media-cache/web";\n';
+    const coreImports: string[] = [];
+    const jsBackendUsed = webActive || (iosActive && ctx.singleSelections.iosBackend === "js") || (androidActive && ctx.singleSelections.androidBackend === "js");
+    const nativeBackendUsed = (iosActive && ctx.singleSelections.iosBackend !== "js") || (androidActive && ctx.singleSelections.androidBackend !== "js");
+
+    const coreSymbols = ["createReactNativeCache", "CacheProvider"];
+    if (jsBackendUsed) coreSymbols.push("createJSBackend");
+    coreImports.push(`import { ${coreSymbols.join(", ")} } from "media-cache/react-native";`);
+
+    if (nativeBackendUsed) {
+      pkgs.add("media-cache-react-native");
+      coreImports.push('import { createNativeBackend } from "media-cache-react-native";');
     }
-    initCode += `\nconst cache = createMediaCache({
-  maxCacheSize: ${maxSize} * 1024 * 1024,
-  defaultStrategy: "${strategy}",
-  evictionPolicy: "${eviction}",${webActive ? '\n  web: { storage: new IndexedDBStorageAdapter({ dbName: "rn-cache" }) },' : ""}${nativeActive ? '\n  native: { basePath: "mediacache" },' : ""}
-});`;
+
+    const ttlDays = ctx.numbers.defaultTtl ?? 0;
+
+    const jsExtras: string[] = [];
+    if (ttlDays > 0) jsExtras.push(`      defaultTtl: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
+    if (ctx.toggles.ignoreServerHeaders) jsExtras.push(`      ignoreServerHeaders: true,`);
+    const jsExtraBlock = jsExtras.length > 0 ? "\n" + jsExtras.join("\n") : "";
+
+    const nativeExtras: string[] = [];
+    if (ttlDays > 0) nativeExtras.push(`      defaultTTL: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
+    if (ctx.toggles.ignoreServerHeaders) nativeExtras.push(`      ignoreServerHeaders: true,`);
+    const nativeExtraBlock = nativeExtras.length > 0 ? "\n" + nativeExtras.join("\n") : "";
+
+    function jsBackendBlock(platform: string): string {
+      return `    ${platform}: createJSBackend({
+      maxCacheSize: ${maxSize} * 1024 * 1024,
+      defaultStrategy: "${strategy}",
+      evictionPolicy: "${eviction}",${jsExtraBlock}
+    }),`;
+    }
+
+    function nativeBackendBlock(platform: string): string {
+      return `    ${platform}: createNativeBackend({
+      name: "media",
+      maxSizeBytes: ${maxSize} * 1024 * 1024,
+      defaultStrategy: "${strategy}",
+      evictionPolicy: "${eviction}",${nativeExtraBlock}
+    }),`;
+    }
+
+    const backendLines: string[] = [];
+    if (webActive) backendLines.push(jsBackendBlock("web"));
+    if (iosActive) backendLines.push(ctx.singleSelections.iosBackend === "js" ? jsBackendBlock("ios") : nativeBackendBlock("ios"));
+    if (androidActive) backendLines.push(ctx.singleSelections.androidBackend === "js" ? jsBackendBlock("android") : nativeBackendBlock("android"));
+
+    const initCode = [
+      ...coreImports,
+      "",
+      "const cache = createReactNativeCache({",
+      "  backends: {",
+      ...backendLines,
+      "  },",
+      "});",
+    ].join("\n");
 
     return {
-      install: `npm install ${jsPkgs.join(" ")}`,
+      install: `npm install ${[...pkgs].join(" ")}`,
       init: initCode,
-      usage: `const result = await cache.get("https://cdn.example.com/image.jpg");
+      usage: `// Wrap your app with CacheProvider:
+// <CacheProvider value={cache}><App /></CacheProvider>
+
+const result = await cache.get("https://cdn.example.com/image.jpg");
 console.log(result.fromCache);`,
       perItem: generatePerItemCode(ctx),
     };
   }
 
   if (p === "flutter") {
+    const flutterIgnore = ctx.toggles.ignoreServerHeaders ? "\n    ignoreServerHeaders: true," : "";
     return {
       install: `# pubspec.yaml
 dependencies:
@@ -1006,7 +1104,7 @@ final cache = await MediaCache.create(
     basePath: 'mediacache',
     maxSizeBytes: ${maxSize} * 1024 * 1024,
     evictionPolicy: EvictionPolicyType.${eviction},
-    defaultStrategy: CacheStrategy.${strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())},
+    defaultStrategy: CacheStrategy.${strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())},${flutterIgnore}
   ),
 );`,
       usage: `final result = await cache.get('https://cdn.example.com/image.jpg');
@@ -1017,6 +1115,7 @@ print(result.uri);`,
   }
 
   if (p === "ionic") {
+    const ionicIgnore = ctx.toggles.ignoreServerHeaders ? '\n  ignoreServerHeaders: true,' : "";
     return {
       install: "npm install capacitor-media-cache",
       init: `import { MediaCachePlugin } from 'capacitor-media-cache';
@@ -1024,7 +1123,7 @@ print(result.uri);`,
 await MediaCachePlugin.initialize({
   maxCacheSize: ${maxSize} * 1024 * 1024,
   defaultStrategy: "${strategy}",
-  evictionPolicy: "${eviction}",
+  evictionPolicy: "${eviction}",${ionicIgnore}
   web: {
     storage: new IndexedDBStorageAdapter({ dbName: "ionic-cache" }),
   },
@@ -1320,6 +1419,8 @@ export function ConfiguratorPage() {
       const def = s.choices.find((c) => c.isDefault);
       defaults[s.id] = def?.id ?? s.choices[0]?.id ?? "";
     }
+    defaults.iosBackend = "native";
+    defaults.androidBackend = "native";
     return defaults;
   });
 
@@ -1332,6 +1433,8 @@ export function ConfiguratorPage() {
     for (const f of TOGGLE_FEATURES) t[f.id] = f.enabled;
     t.perItemPinned = false;
     t.perItemIgnoreHeaders = false;
+    t.ignoreServerHeaders = false;
+    t.serviceWorker = false;
     return t;
   });
 
@@ -1384,6 +1487,21 @@ export function ConfiguratorPage() {
       prev.includes(id) ? prev.filter((t) => t !== id) : [...prev, id],
     );
   }, []);
+
+  const setTtlMode = useCallback((mode: TtlMode) => {
+    if (mode === "server-driven") {
+      setNumbers((prev) => ({ ...prev, defaultTtl: 0 }));
+      setToggles((prev) => ({ ...prev, ignoreServerHeaders: false }));
+    } else if (mode === "explicit") {
+      setNumbers((prev) => ({ ...prev, defaultTtl: prev.defaultTtl > 0 ? prev.defaultTtl : 7 }));
+      setToggles((prev) => ({ ...prev, ignoreServerHeaders: false }));
+    } else {
+      setNumbers((prev) => ({ ...prev, defaultTtl: 0 }));
+      setToggles((prev) => ({ ...prev, ignoreServerHeaders: true }));
+    }
+  }, []);
+
+  const ttlMode = deriveTtlMode(ctx);
 
   const code = useMemo(() => generateCode(ctx), [ctx]);
 
@@ -1453,6 +1571,36 @@ export function ConfiguratorPage() {
                   </button>
                 ))}
               </div>
+              {platform === "react-native" && (targetPlatforms.includes("ios") || targetPlatforms.includes("android")) && (
+                <div className="cfg-backend-pickers">
+                  {targetPlatforms.includes("ios") && (
+                    <div className="cfg-backend-row">
+                      <span className="cfg-backend-label">{"\uD83C\uDF4F"} iOS backend:</span>
+                      <div className="cfg-pills cfg-pills-compact">
+                        <button className={`cfg-pill cfg-pill-sm${singleSelections.iosBackend !== "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("iosBackend", "native")}>
+                          Native (C++)
+                        </button>
+                        <button className={`cfg-pill cfg-pill-sm${singleSelections.iosBackend === "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("iosBackend", "js")}>
+                          JS Engine
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {targetPlatforms.includes("android") && (
+                    <div className="cfg-backend-row">
+                      <span className="cfg-backend-label">{"\uD83E\uDD16"} Android backend:</span>
+                      <div className="cfg-pills cfg-pills-compact">
+                        <button className={`cfg-pill cfg-pill-sm${singleSelections.androidBackend !== "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("androidBackend", "native")}>
+                          Native (C++)
+                        </button>
+                        <button className={`cfg-pill cfg-pill-sm${singleSelections.androidBackend === "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("androidBackend", "js")}>
+                          JS Engine
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -1490,6 +1638,51 @@ export function ConfiguratorPage() {
                   onChange={(v) => handleNumberChange(opt.id, v)}
                 />
               ))}
+            </div>
+            {(numbers.defaultTtl ?? 0) === 0 && !toggles.ignoreServerHeaders && (
+              <div className="cfg-ttl-zero-hint">0 = use server headers (Cache-Control / Expires)</div>
+            )}
+
+            <div className="cfg-toggle-inline" onClick={() => handleToggle("ignoreServerHeaders")}>
+              <div className={`cfg-switch small${toggles.ignoreServerHeaders ? " on" : ""}`}>
+                <div className="cfg-switch-thumb" />
+              </div>
+              <div>
+                <span>Ignore Server Cache Headers</span>
+                <p className="cfg-toggle-desc">Bypass Cache-Control / Expires headers globally. Content is cached indefinitely unless you set an explicit TTL.</p>
+              </div>
+            </div>
+
+            <div className="cfg-ttl-explainer">
+              <div className="cfg-section-header">
+                <span className="cfg-section-icon">{"\u23F0"}</span>
+                <div>
+                  <h3 className="cfg-section-title">TTL Resolution</h3>
+                  <p className="cfg-section-desc">How freshness is determined — click a mode to configure</p>
+                </div>
+              </div>
+              <div className="cfg-explainer-grid">
+                <div className={`cfg-explainer-card${ttlMode === "server-driven" ? " active" : ""}`} onClick={() => setTtlMode("server-driven")}>
+                  <strong>Server-Driven</strong> <span className="cfg-explainer-default">default</span> — Leave TTL unset. <code>Cache-Control</code> / <code>Expires</code> headers drive freshness. If no headers are present, content is cached indefinitely.
+                </div>
+                <div className={`cfg-explainer-card${ttlMode === "explicit" ? " active" : ""}`} onClick={() => setTtlMode("explicit")}>
+                  <strong>Explicit</strong> — Set <code>defaultTTL</code>. You control freshness. Server headers are completely ignored.
+                </div>
+                <div className={`cfg-explainer-card${ttlMode === "cache-everything" ? " active" : ""}`} onClick={() => setTtlMode("cache-everything")}>
+                  <strong>Cache-Everything</strong> — Set <code>ignoreServerHeaders: true</code>. Content cached indefinitely. Only evicted by size/policy.
+                </div>
+              </div>
+              <div className="cfg-ttl-cascade">
+                <strong>Resolution cascade</strong> (first match wins):
+                <ol>
+                  <li>Per-request <code>ttl</code> (if set, headers ignored)</li>
+                  <li>Config <code>defaultTTL</code> (if set, headers ignored)</li>
+                  <li><code>ignoreServerHeaders: true</code> — cache indefinitely</li>
+                  <li>Server headers (<code>Cache-Control</code>, then <code>Expires</code>)</li>
+                  <li>No TTL, no headers — cache indefinitely</li>
+                </ol>
+                <p className="cfg-ttl-cascade-note">Your explicit settings always win. Server headers are a fallback, never a co-pilot.</p>
+              </div>
             </div>
           </div>
 
@@ -1623,6 +1816,34 @@ export function ConfiguratorPage() {
             />
           )}
 
+          {jsActive && (
+            <div className="cfg-section">
+              <div className="cfg-section-header">
+                <span className="cfg-section-icon">{"\uD83D\uDD27"}</span>
+                <div>
+                  <h3 className="cfg-section-title">Service Worker</h3>
+                  <p className="cfg-section-desc">Optional — intercept fetch requests for true offline support and instant cache hits</p>
+                </div>
+              </div>
+              <div className="cfg-toggle-inline" onClick={() => handleToggle("serviceWorker")}>
+                <div className={`cfg-switch small${toggles.serviceWorker ? " on" : ""}`}>
+                  <div className="cfg-switch-thumb" />
+                </div>
+                <span>Enable Service Worker</span>
+              </div>
+              {toggles.serviceWorker && (
+                <div className="cfg-sw-details">
+                  <ul className="cfg-sw-explainer-list">
+                    <li><strong>Scope</strong> controls which paths the SW intercepts</li>
+                    <li>The SW serves cached responses before network — instant loads</li>
+                    <li><code>cache.get()</code> works the same with or without the SW</li>
+                    <li>Without a SW, <code>cache.get()</code> returns blob URLs; with a SW, it returns the original URL (intercepted transparently)</li>
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="cfg-divider"><span>Per-Item Options</span></div>
 
           <PillPicker
@@ -1668,6 +1889,7 @@ export function ConfiguratorPage() {
             <CodePanel code={code.init} label="Initialize" />
             <CodePanel code={code.usage} label="Usage" />
             <CodePanel code={code.perItem} label="Per-Item" />
+            {code.sw && <CodePanel code={code.sw} label="Service Worker (sw.js)" />}
           </div>
         </div>
       </div>

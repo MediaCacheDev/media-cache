@@ -245,6 +245,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(create:(NSDictionary *)config) {
         if (v > 0) cfg.cleanupIntervalMs = v;
     }
     cfg.debug = config[@"debug"] ? [config[@"debug"] boolValue] : false;
+    cfg.ignoreServerHeaders = config[@"ignoreServerHeaders"] ? [config[@"ignoreServerHeaders"] boolValue] : false;
     cfg.http = mediacache::createURLSessionHttp();
 
     // Eviction policy

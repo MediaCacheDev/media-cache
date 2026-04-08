@@ -82,6 +82,7 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
     if (c->max_concurrent_downloads > 0) cfg.maxConcurrentDownloads = c->max_concurrent_downloads;
     if (c->cleanup_interval_ms > 0) cfg.cleanupIntervalMs = c->cleanup_interval_ms;
     cfg.debug = c->debug != 0;
+    cfg.ignoreServerHeaders = c->ignore_server_headers != 0;
     if (c->http) {
         auto* ptr = static_cast<std::shared_ptr<PlatformHttp>*>(c->http);
         cfg.http = *ptr;

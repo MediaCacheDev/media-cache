@@ -12,7 +12,7 @@ object NativeBridge {
         basePath: String, maxSizeBytes: Long,
         defaultStrategy: Int, defaultTTL: Long,
         maxConcurrentDownloads: Int, cleanupIntervalMs: Long,
-        debug: Int, httpExecutor: Any,
+        debug: Int, ignoreServerHeaders: Int, httpExecutor: Any,
         retryEnabled: Int, retryMaxRetries: Int,
         retryBackoff: Int, retryBackoffDelayMs: Long,
         retryOnReconnect: Int, connectivityPtr: Long,

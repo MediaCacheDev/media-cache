@@ -42,6 +42,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         *index_, *store_, *downloads_, *eviction_, events_.get());
     strategy_->setDefaultStrategy(config.defaultStrategy);
     strategy_->setDefaultTTL(config.defaultTTL);
+    strategy_->setIgnoreServerHeaders(config.ignoreServerHeaders);
 
     reader_ = std::make_unique<BlockingReader>(*store_, *teeBuffer_);
 

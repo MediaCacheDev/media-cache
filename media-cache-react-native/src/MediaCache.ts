@@ -79,6 +79,7 @@ export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
     idleDecayHalfLifeDays: config.idleCacheDecay?.halfLifeDays ?? 7,
     idleDecayMinBudgetBytes: config.idleCacheDecay?.minBudgetBytes ?? 0,
     idleDecaySweepIntervalHours: config.idleCacheDecay?.sweepIntervalHours ?? 12,
+    ignoreServerHeaders: config.ignoreServerHeaders ?? false,
     videoChunkingEnabled: config.videoChunking?.enabled ?? false,
     videoChunkSizeBytes: config.videoChunking?.chunkSizeBytes ?? 2 * 1024 * 1024,
     videoChunkDefaultEvictionGranularity: config.videoChunking?.defaultEvictionGranularity ?? 'video',

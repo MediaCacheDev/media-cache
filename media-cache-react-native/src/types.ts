@@ -198,6 +198,11 @@ export interface MediaCacheConfig {
     minBudgetBytes?: number;
     sweepIntervalHours?: number;
   };
+  /**
+   * When `true` and no explicit TTL is set, server Cache-Control / Expires
+   * headers are ignored and content is cached indefinitely (Cache-Everything Mode).
+   */
+  ignoreServerHeaders?: boolean;
   /** Video chunking: split cached videos into evictable chunks. */
   videoChunking?: VideoChunkingConfig;
 }
@@ -248,6 +253,7 @@ export interface NativeCreateConfig {
   idleDecayHalfLifeDays: number;
   idleDecayMinBudgetBytes: number;
   idleDecaySweepIntervalHours: number;
+  ignoreServerHeaders: boolean;
   videoChunkingEnabled: boolean;
   videoChunkSizeBytes: number;
   videoChunkDefaultEvictionGranularity: string;

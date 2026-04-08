@@ -83,6 +83,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
         val cleanupIntervalMs = if (config.hasKey("cleanupIntervalMs"))
             config.getDouble("cleanupIntervalMs").toLong() else 3_600_000L
         val debug = config.hasKey("debug") && config.getBoolean("debug")
+        val ignoreServerHeaders = config.hasKey("ignoreServerHeaders") && config.getBoolean("ignoreServerHeaders")
 
         val decayHalfLifeMs = if (config.hasKey("decayHalfLifeMs"))
             config.getDouble("decayHalfLifeMs").toLong() else 604_800_000L
@@ -164,6 +165,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : ReactContextBase
             maxConcurrentDownloads = maxConcurrentDownloads,
             cleanupIntervalMs = cleanupIntervalMs,
             debug = debug,
+            ignoreServerHeaders = ignoreServerHeaders,
             evictionPolicy = evictionPolicy,
             proactiveSweep = ProactiveSweepConfig(pSweepEnabled, pSweepTarget, pSweepInterval),
             idleCacheDecay = IdleCacheDecayConfig(idEnabled, idHalfLife, idMinBudget, idSweepInterval),

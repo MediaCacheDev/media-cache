@@ -41,7 +41,7 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
         JNIEnv* env, jobject, jstring basePath, jlong maxSizeBytes,
         jint defaultStrategy, jlong defaultTTL,
         jint maxConcurrentDownloads, jlong cleanupIntervalMs,
-        jint debug, jobject httpExecutor,
+        jint debug, jint ignoreServerHeaders, jobject httpExecutor,
         jint retryEnabled, jint retryMaxRetries,
         jint retryBackoff, jlong retryBackoffDelayMs,
         jint retryOnReconnect, jlong connectivityPtr,
@@ -64,6 +64,7 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
     if (maxConcurrentDownloads > 0) config.maxConcurrentDownloads = maxConcurrentDownloads;
     if (cleanupIntervalMs > 0) config.cleanupIntervalMs = cleanupIntervalMs;
     config.debug = debug != 0;
+    config.ignoreServerHeaders = ignoreServerHeaders != 0;
     config.http = std::shared_ptr<mediacache::PlatformHttp>(
         new mediacache::OkHttpPlatformHttp(jvm, httpExecutor));
     if (retryEnabled) {

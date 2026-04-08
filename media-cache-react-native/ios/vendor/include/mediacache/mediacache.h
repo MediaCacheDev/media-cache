@@ -38,6 +38,7 @@ typedef struct {
     int max_concurrent_downloads; // 0 = use default (6)
     int64_t cleanup_interval_ms;  // 0 = use default (3600000)
     int debug;                    // boolean
+    int ignore_server_headers;    // boolean – ignore Cache-Control/Expires globally
     void* http;                   // shared_ptr<PlatformHttp>* or NULL
     mc_retry_config_t retry;      // retry policy (zero = disabled)
     void* connectivity;           // ConnectivityObserver* or NULL

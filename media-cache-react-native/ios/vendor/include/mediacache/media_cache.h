@@ -32,6 +32,7 @@ struct MediaCacheConfig {
     int maxConcurrentDownloads = 6;
     int64_t cleanupIntervalMs = 3600000;
     bool debug = false;
+    bool ignoreServerHeaders = false;
     std::shared_ptr<PlatformHttp> http;
     RetryPolicy retryPolicy;
     std::shared_ptr<ConnectivityObserver> connectivity;
