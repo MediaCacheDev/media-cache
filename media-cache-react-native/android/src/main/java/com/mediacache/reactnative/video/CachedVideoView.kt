@@ -2,6 +2,7 @@ package com.mediacache.reactnative.video
 
 import android.content.Context
 import android.view.MotionEvent
+import android.view.View
 import android.widget.FrameLayout
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -36,6 +37,19 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     private var activeUrl: String? = null
     private var activeInstanceId: Int = -1
 
+    /**
+     * Fabric's layout system doesn't propagate requestLayout() to children of
+     * custom native views, so PlayerView's controller overlay ends up with zero
+     * dimensions. Force a measure/layout pass whenever React asks for one.
+     */
+    private val measureAndLayout = Runnable {
+        measure(
+            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
+        )
+        layout(left, top, right, bottom)
+    }
+
     init {
         playerView.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         playerView.useController = true
@@ -44,9 +58,14 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         addView(playerView)
     }
 
-    override fun onInterceptTouchEvent(ev: MotionEvent?): Boolean {
-        parent?.requestDisallowInterceptTouchEvent(true)
-        return false
+    override fun requestLayout() {
+        super.requestLayout()
+        post(measureAndLayout)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        playerView.dispatchTouchEvent(ev!!)
+        return true
     }
 
     fun setCacheInstanceId(id: Int) {
