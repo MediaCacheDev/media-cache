@@ -217,6 +217,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val maxConcurrentDownloads = call.argument<Int>("maxConcurrentDownloads") ?: 6
         val cleanupIntervalMs = call.long("cleanupIntervalMs")
         val debug = call.argument<Int>("debug") ?: 0
+        val ignoreServerHeaders = call.argument<Int>("configIgnoreServerHeaders") ?: 0
         val retryEnabled = call.argument<Int>("retryEnabled") ?: 0
         val retryMaxRetries = call.argument<Int>("retryMaxRetries") ?: 3
         val retryBackoff = call.argument<Int>("retryBackoff") ?: 1
@@ -294,7 +295,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             basePath, maxSizeBytes,
             defaultStrategy, defaultTTL,
             maxConcurrentDownloads, cleanupIntervalMs,
-            debug, OkHttpExecutor(),
+            debug, ignoreServerHeaders, OkHttpExecutor(),
             retryEnabled, retryMaxRetries,
             retryBackoff, retryBackoffDelayMs,
             retryOnReconnect, connectivityPtr,

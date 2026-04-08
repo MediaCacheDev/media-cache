@@ -154,7 +154,7 @@ class MediaCache {
     return DownloadHandle._fromNativeFuture(get(url, options: options));
   }
 
-  CacheResult _getNative(String url, GetOptions opts) {
+  CacheResult? _getNative(String url, GetOptions opts) {
     final b = _bindings!;
     final urlPtr = url.toNativeUtf8();
     final optsPtr = calloc<McGetOptions>();
@@ -608,7 +608,7 @@ class DownloadHandle {
   final StreamController<HandleState> _controller =
       StreamController<HandleState>.broadcast();
   HandleState _state;
-  final Future<CacheResult> _future;
+  final Future<CacheResult?> _future;
 
   DownloadHandle._fromNativeFuture(this._future)
       : _state = const HandleState(
@@ -616,12 +616,20 @@ class DownloadHandle {
           loading: true,
         ) {
     _future.then((result) {
-      _state = HandleState(
-        uri: result.uri,
-        status: HandleStatus.cached,
-        loading: false,
-        result: result,
-      );
+      if (result == null) {
+        _state = const HandleState(
+          status: HandleStatus.error,
+          loading: false,
+          error: 'cache-only: not in cache',
+        );
+      } else {
+        _state = HandleState(
+          uri: result.uri,
+          status: HandleStatus.cached,
+          loading: false,
+          result: result,
+        );
+      }
       _controller.add(_state);
     }, onError: (Object err) {
       _state = HandleState(
@@ -638,7 +646,7 @@ class DownloadHandle {
   bool get loading => _state.loading;
   HandleStatus get status => _state.status;
   Stream<HandleState> get changes => _controller.stream;
-  Future<CacheResult> get asFuture => _future;
+  Future<CacheResult?> get asFuture => _future;
 
   void cancel() {}
 

@@ -69,6 +69,8 @@ class _BasicCacheScreenState extends State<BasicCacheScreen> {
       final result = await widget.cache.get(url);
       sw.stop();
 
+      if (result == null) continue;
+
       final hasCached = await widget.cache.has(result.key);
 
       setState(() {

@@ -13,7 +13,9 @@ static std::mutex g_listenerMutex;
 static int g_nextListenerId = 1;
 static std::unordered_map<int, std::function<void()>> g_unsubscribers;
 
-@interface FlutterMediaCachePlugin : NSObject <FlutterPlugin, FlutterStreamHandler>
+#import "FlutterMediaCachePlugin.h"
+
+@interface FlutterMediaCachePlugin ()
 @property (nonatomic, copy) FlutterEventSink eventSink;
 @end
 

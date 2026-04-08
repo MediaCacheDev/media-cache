@@ -16,10 +16,15 @@ Pod::Spec.new do |s|
   s.frameworks = 'Foundation'
   s.library = 'c++'
 
+  # Resolve MediaCacheKit's root relative to the real (not symlinked) podspec
+  real_podspec_dir = File.dirname(File.realpath(__FILE__))
+  mediacache_kit_root = File.expand_path('../../MediaCacheKit', real_podspec_dir)
+
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
     'CLANG_CXX_LANGUAGE_STANDARD' => 'c++17',
-    'GCC_PREPROCESSOR_DEFINITIONS' => '$(inherited) MEDIACACHE_IOS=1'
+    'GCC_PREPROCESSOR_DEFINITIONS' => '$(inherited) MEDIACACHE_IOS=1',
+    'HEADER_SEARCH_PATHS' => "\"#{mediacache_kit_root}/libmediacache/include\" \"#{mediacache_kit_root}/Sources/CMediaCache/include\"",
   }
 
   s.dependency 'Flutter'

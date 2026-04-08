@@ -89,6 +89,14 @@ class _StrategiesScreenState extends State<StrategiesScreen> {
           );
         });
       }
+    } catch (e) {
+      setState(() {
+        _lastResult = null;
+        _lastError = e.toString();
+        _lastElapsed = null;
+        _fetching = false;
+      });
+    }
   }
 
   String _strategyLabel(CacheStrategy s) {
