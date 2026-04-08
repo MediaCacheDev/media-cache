@@ -8,19 +8,17 @@ extension HlsProxyServer {
     /// Read a cached segment from `MediaCache` by its original URL.
     /// Returns the raw bytes, or `nil` if not cached.
     func cachedSegmentRead(key: String) -> Data? {
-        guard cache.has(key) else { return nil }
-        do {
-            let result = try cache.get(key, strategy: .cacheOnly)
-            return try Data(contentsOf: URL(fileURLWithPath: result.uri))
-        } catch {
-            return nil
-        }
+        guard cache.has(key),
+              let result = cache.get(key, strategy: .cacheOnly) else { return nil }
+        return try? Data(contentsOf: URL(fileURLWithPath: result.uri))
     }
 
     /// Fetch a resource from the network through `MediaCache`, which automatically
     /// stores it on disk. Returns `(data, fromCache)`.
     func fetchAndCache(url: String, strategy: CacheStrategy = .cacheFirst) throws -> (data: Data, fromCache: Bool) {
-        let result = try cache.get(url, strategy: strategy)
+        guard let result = cache.get(url, strategy: strategy) else {
+            throw NSError(domain: "MediaCache", code: -1, userInfo: [NSLocalizedDescriptionKey: "Cache returned nil for \(url)"])
+        }
         let data = try Data(contentsOf: URL(fileURLWithPath: result.uri))
         return (data, result.fromCache)
     }

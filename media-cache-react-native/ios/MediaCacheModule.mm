@@ -238,8 +238,8 @@ RCT_EXPORT_MODULE(MediaCacheNative)
 // --- Lifecycle ---
 
 RCT_EXPORT_METHOD(create:(NSDictionary *)config
-                  resolver:(RCTPromiseResolveBlock)resolve
-                  rejecter:(RCTPromiseRejectBlock)reject) {
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
             NSString *name = config[@"name"] ?: @"mediacache";
@@ -370,19 +370,19 @@ RCT_EXPORT_METHOD(create:(NSDictionary *)config
     });
 }
 
-RCT_EXPORT_METHOD(destroy:(int)instanceId) {
-    [self destroyInstance:instanceId];
+RCT_EXPORT_METHOD(destroy:(double)instanceId) {
+    [self destroyInstance:(int)instanceId];
 }
 
 // --- Core API ---
 
-RCT_EXPORT_METHOD(has:(int)instanceId
+RCT_EXPORT_METHOD(has:(double)instanceId
                   key:(NSString *)key
-                  resolver:(RCTPromiseResolveBlock)resolve
-                  rejecter:(RCTPromiseRejectBlock)reject) {
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
-            auto* cache = [self cacheForInstance:instanceId];
+            auto* cache = [self cacheForInstance:(int)instanceId];
             if (!cache) {
                 resolve(@(NO));
                 return;
@@ -394,12 +394,12 @@ RCT_EXPORT_METHOD(has:(int)instanceId
     });
 }
 
-RCT_EXPORT_METHOD(get:(int)instanceId
+RCT_EXPORT_METHOD(get:(double)instanceId
                   url:(NSString *)url
                   options:(NSDictionary *)options
-                  resolver:(RCTPromiseResolveBlock)resolve
-                  rejecter:(RCTPromiseRejectBlock)reject) {
-    auto* cache = [self cacheForInstance:instanceId];
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    auto* cache = [self cacheForInstance:(int)instanceId];
     if (!cache) {
         reject(@"CACHE_ERROR", @"Invalid instance", nil);
         return;
@@ -453,19 +453,19 @@ RCT_EXPORT_METHOD(get:(int)instanceId
     });
 }
 
-RCT_EXPORT_METHOD(invalidate:(int)instanceId key:(NSString *)key) {
-    auto* cache = [self cacheForInstance:instanceId];
+RCT_EXPORT_METHOD(invalidate:(double)instanceId key:(NSString *)key) {
+    auto* cache = [self cacheForInstance:(int)instanceId];
     if (cache) cache->invalidate(std::string(key.UTF8String));
 }
 
-RCT_EXPORT_METHOD(pin:(int)instanceId
+RCT_EXPORT_METHOD(pin:(double)instanceId
                   key:(NSString *)key
-                  resolver:(RCTPromiseResolveBlock)resolve
-                  rejecter:(RCTPromiseRejectBlock)reject)
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject)
 {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
-            auto* cache = [self cacheForInstance:instanceId];
+            auto* cache = [self cacheForInstance:(int)instanceId];
             if (!cache) {
                 reject(@"NOT_FOUND", @"Cache not found", nil);
                 return;
@@ -478,14 +478,14 @@ RCT_EXPORT_METHOD(pin:(int)instanceId
     });
 }
 
-RCT_EXPORT_METHOD(unpin:(int)instanceId
+RCT_EXPORT_METHOD(unpin:(double)instanceId
                   key:(NSString *)key
-                  resolver:(RCTPromiseResolveBlock)resolve
-                  rejecter:(RCTPromiseRejectBlock)reject)
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject)
 {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
-            auto* cache = [self cacheForInstance:instanceId];
+            auto* cache = [self cacheForInstance:(int)instanceId];
             if (!cache) {
                 reject(@"NOT_FOUND", @"Cache not found", nil);
                 return;
@@ -553,13 +553,13 @@ RCT_EXPORT_METHOD(listChunks:(double)instanceId
     });
 }
 
-RCT_EXPORT_METHOD(invalidateByTag:(int)instanceId
+RCT_EXPORT_METHOD(invalidateByTag:(double)instanceId
                   tag:(NSString *)tag
-                  resolver:(RCTPromiseResolveBlock)resolve
-                  rejecter:(RCTPromiseRejectBlock)reject) {
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
-            auto* cache = [self cacheForInstance:instanceId];
+            auto* cache = [self cacheForInstance:(int)instanceId];
             if (!cache) {
                 resolve(@(0));
                 return;
@@ -571,17 +571,17 @@ RCT_EXPORT_METHOD(invalidateByTag:(int)instanceId
     });
 }
 
-RCT_EXPORT_METHOD(clear:(int)instanceId) {
-    auto* cache = [self cacheForInstance:instanceId];
+RCT_EXPORT_METHOD(clear:(double)instanceId) {
+    auto* cache = [self cacheForInstance:(int)instanceId];
     if (cache) cache->clear();
 }
 
-RCT_EXPORT_METHOD(stats:(int)instanceId
-                  resolver:(RCTPromiseResolveBlock)resolve
-                  rejecter:(RCTPromiseRejectBlock)reject) {
+RCT_EXPORT_METHOD(stats:(double)instanceId
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
-            auto* cache = [self cacheForInstance:instanceId];
+            auto* cache = [self cacheForInstance:(int)instanceId];
             if (!cache) {
                 resolve(@{});
                 return;
@@ -593,12 +593,12 @@ RCT_EXPORT_METHOD(stats:(int)instanceId
     });
 }
 
-RCT_EXPORT_METHOD(metrics:(int)instanceId
-                  resolver:(RCTPromiseResolveBlock)resolve
-                  rejecter:(RCTPromiseRejectBlock)reject) {
+RCT_EXPORT_METHOD(metrics:(double)instanceId
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
-            auto* cache = [self cacheForInstance:instanceId];
+            auto* cache = [self cacheForInstance:(int)instanceId];
             if (!cache) {
                 resolve(@{});
                 return;
@@ -610,17 +610,17 @@ RCT_EXPORT_METHOD(metrics:(int)instanceId
     });
 }
 
-RCT_EXPORT_METHOD(resetMetrics:(int)instanceId) {
-    auto* cache = [self cacheForInstance:instanceId];
+RCT_EXPORT_METHOD(resetMetrics:(double)instanceId) {
+    auto* cache = [self cacheForInstance:(int)instanceId];
     if (cache) cache->resetMetrics();
 }
 
-RCT_EXPORT_METHOD(listAll:(int)instanceId
-                  resolver:(RCTPromiseResolveBlock)resolve
-                  rejecter:(RCTPromiseRejectBlock)reject) {
+RCT_EXPORT_METHOD(listAll:(double)instanceId
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
-            auto* cache = [self cacheForInstance:instanceId];
+            auto* cache = [self cacheForInstance:(int)instanceId];
             if (!cache) {
                 resolve(@[]);
                 return;
@@ -641,13 +641,13 @@ RCT_EXPORT_METHOD(listAll:(int)instanceId
     });
 }
 
-RCT_EXPORT_METHOD(getEntry:(int)instanceId
+RCT_EXPORT_METHOD(getEntry:(double)instanceId
                   key:(NSString *)key
-                  resolver:(RCTPromiseResolveBlock)resolve
-                  rejecter:(RCTPromiseRejectBlock)reject) {
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
-            auto* cache = [self cacheForInstance:instanceId];
+            auto* cache = [self cacheForInstance:(int)instanceId];
             if (!cache) {
                 resolve([NSNull null]);
                 return;
@@ -664,13 +664,13 @@ RCT_EXPORT_METHOD(getEntry:(int)instanceId
     });
 }
 
-RCT_EXPORT_METHOD(sync:(int)instanceId
+RCT_EXPORT_METHOD(sync:(double)instanceId
                   removeOrphans:(BOOL)removeOrphans
-                  resolver:(RCTPromiseResolveBlock)resolve
-                  rejecter:(RCTPromiseRejectBlock)reject) {
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
-            auto* cache = [self cacheForInstance:instanceId];
+            auto* cache = [self cacheForInstance:(int)instanceId];
             if (!cache) {
                 resolve(@{});
                 return;
@@ -687,24 +687,24 @@ RCT_EXPORT_METHOD(sync:(int)instanceId
     });
 }
 
-RCT_EXPORT_METHOD(cancelDownload:(int)instanceId key:(NSString *)key) {
-    auto* cache = [self cacheForInstance:instanceId];
+RCT_EXPORT_METHOD(cancelDownload:(double)instanceId key:(NSString *)key) {
+    auto* cache = [self cacheForInstance:(int)instanceId];
     if (cache) cache->cancelDownload(std::string(key.UTF8String));
 }
 
-RCT_EXPORT_METHOD(cancelAllDownloads:(int)instanceId) {
-    auto* cache = [self cacheForInstance:instanceId];
+RCT_EXPORT_METHOD(cancelAllDownloads:(double)instanceId) {
+    auto* cache = [self cacheForInstance:(int)instanceId];
     if (cache) cache->cancelAllDownloads();
 }
 
-RCT_EXPORT_METHOD(createVideoSource:(int)instanceId
+RCT_EXPORT_METHOD(createVideoSource:(double)instanceId
                   key:(NSString *)key
                   url:(NSString *)url
-                  resolver:(RCTPromiseResolveBlock)resolve
-                  rejecter:(RCTPromiseRejectBlock)reject) {
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
-            auto* cache = [self cacheForInstance:instanceId];
+            auto* cache = [self cacheForInstance:(int)instanceId];
             if (!cache) {
                 reject(@"VIDEO_SOURCE_ERROR", @"Invalid instance", nil);
                 return;
@@ -728,13 +728,14 @@ RCT_EXPORT_METHOD(createVideoSource:(int)instanceId
 
 // --- Events ---
 
-RCT_EXPORT_METHOD(on:(int)instanceId
-                  eventType:(int)eventType
-                  resolver:(RCTPromiseResolveBlock)resolve
-                  rejecter:(RCTPromiseRejectBlock)reject) {
+RCT_EXPORT_METHOD(on:(double)instanceId
+                  eventType:(double)eventType
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
-            auto* cache = [self cacheForInstance:instanceId];
+            int instId = (int)instanceId;
+            auto* cache = [self cacheForInstance:instId];
             if (!cache) {
                 reject(@"ON_ERROR", @"Invalid instance", nil);
                 return;
@@ -747,9 +748,9 @@ RCT_EXPORT_METHOD(on:(int)instanceId
             }
 
             __weak MediaCacheModule *weakSelf = self;
-            int capturedInstanceId = instanceId;
+            int capturedInstanceId = instId;
 
-            auto unsub = cache->on(static_cast<mediacache::EventType>(eventType),
+            auto unsub = cache->on(static_cast<mediacache::EventType>((int)eventType),
                 [weakSelf, capturedInstanceId](const mediacache::CacheEvent& event) {
                     MediaCacheModule *strongSelf = weakSelf;
                     if (!strongSelf || !strongSelf->_hasListeners) return;
@@ -769,10 +770,10 @@ RCT_EXPORT_METHOD(on:(int)instanceId
                 g_unsubscribers[listenerId] = std::move(unsub);
             }
 
-            if (!self->_listenerIds[@(instanceId)]) {
-                self->_listenerIds[@(instanceId)] = [NSMutableArray new];
+            if (!self->_listenerIds[@(instId)]) {
+                self->_listenerIds[@(instId)] = [NSMutableArray new];
             }
-            [self->_listenerIds[@(instanceId)] addObject:@(listenerId)];
+            [self->_listenerIds[@(instId)] addObject:@(listenerId)];
 
             resolve(@(listenerId));
         } @catch (NSException *exception) {
@@ -781,47 +782,49 @@ RCT_EXPORT_METHOD(on:(int)instanceId
     });
 }
 
-RCT_EXPORT_METHOD(removeListener:(int)instanceId listenerId:(int)listenerId) {
+RCT_EXPORT_METHOD(removeListener:(double)instanceId id:(double)listenerId) {
+    int lid = (int)listenerId;
     {
         std::lock_guard<std::mutex> lock(g_listenerMutex);
-        auto it = g_unsubscribers.find(listenerId);
+        auto it = g_unsubscribers.find(lid);
         if (it != g_unsubscribers.end()) {
             it->second();
             g_unsubscribers.erase(it);
         }
     }
-    NSMutableArray *lids = _listenerIds[@(instanceId)];
+    NSMutableArray *lids = _listenerIds[@((int)instanceId)];
     if (lids) {
-        [lids removeObject:@(listenerId)];
+        [lids removeObject:@(lid)];
     }
 }
 
 // --- Streaming sessions ---
 
-RCT_EXPORT_METHOD(createStreamingSession:(int)instanceId
+RCT_EXPORT_METHOD(createStreamingSession:(double)instanceId
                   key:(NSString *)key
                   url:(NSString *)url
-                  prefetchStrategy:(int)prefetchStrategy
-                  cacheStrategy:(int)cacheStrategy
-                  resolver:(RCTPromiseResolveBlock)resolve
-                  rejecter:(RCTPromiseRejectBlock)reject) {
+                  prefetchStrategy:(double)prefetchStrategy
+                  cacheStrategy:(double)cacheStrategy
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
-            auto* cache = [self cacheForInstance:instanceId];
+            int instId = (int)instanceId;
+            auto* cache = [self cacheForInstance:instId];
             if (!cache) {
                 reject(@"SESSION_ERROR", @"Invalid instance", nil);
                 return;
             }
 
             mediacache::StreamingConfig sc;
-            sc.prefetchStrategy = static_cast<mediacache::PrefetchStrategy>(prefetchStrategy);
-            sc.cacheStrategy = static_cast<mediacache::CacheStrategy>(cacheStrategy);
+            sc.prefetchStrategy = static_cast<mediacache::PrefetchStrategy>((int)prefetchStrategy);
+            sc.cacheStrategy = static_cast<mediacache::CacheStrategy>((int)cacheStrategy);
 
             auto session = cache->createStreamingSession(
                 std::string(key.UTF8String), std::string(url.UTF8String), sc);
 
             int sessionId = self->_nextSessionId++;
-            self->_sessions[@(instanceId)][@(sessionId)] = [NSValue valueWithPointer:new std::shared_ptr<mediacache::StreamingSession>(session)];
+            self->_sessions[@(instId)][@(sessionId)] = [NSValue valueWithPointer:new std::shared_ptr<mediacache::StreamingSession>(session)];
             resolve(@(sessionId));
         } @catch (NSException *exception) {
             reject(@"SESSION_ERROR", exception.reason, nil);
@@ -829,22 +832,22 @@ RCT_EXPORT_METHOD(createStreamingSession:(int)instanceId
     });
 }
 
-RCT_EXPORT_METHOD(destroyStreamingSession:(int)instanceId sessionId:(int)sessionId) {
-    NSValue *val = _sessions[@(instanceId)][@(sessionId)];
+RCT_EXPORT_METHOD(destroyStreamingSession:(double)instanceId sessionId:(double)sessionId) {
+    NSValue *val = _sessions[@((int)instanceId)][@((int)sessionId)];
     if (val) {
         auto* ptr = (std::shared_ptr<mediacache::StreamingSession>*)[val pointerValue];
         delete ptr;
-        [_sessions[@(instanceId)] removeObjectForKey:@(sessionId)];
+        [_sessions[@((int)instanceId)] removeObjectForKey:@((int)sessionId)];
     }
 }
 
-RCT_EXPORT_METHOD(getBufferedRanges:(int)instanceId
+RCT_EXPORT_METHOD(getBufferedRanges:(double)instanceId
                   key:(NSString *)key
-                  resolver:(RCTPromiseResolveBlock)resolve
-                  rejecter:(RCTPromiseRejectBlock)reject) {
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
-            auto* cache = [self cacheForInstance:instanceId];
+            auto* cache = [self cacheForInstance:(int)instanceId];
             if (!cache) {
                 resolve(@[]);
                 return;
@@ -864,13 +867,13 @@ RCT_EXPORT_METHOD(getBufferedRanges:(int)instanceId
     });
 }
 
-RCT_EXPORT_METHOD(getTotalSize:(int)instanceId
+RCT_EXPORT_METHOD(getTotalSize:(double)instanceId
                   key:(NSString *)key
-                  resolver:(RCTPromiseResolveBlock)resolve
-                  rejecter:(RCTPromiseRejectBlock)reject) {
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
-            auto* cache = [self cacheForInstance:instanceId];
+            auto* cache = [self cacheForInstance:(int)instanceId];
             if (!cache) {
                 resolve(@(-1));
                 return;
@@ -887,16 +890,16 @@ RCT_EXPORT_METHOD(getTotalSize:(int)instanceId
     });
 }
 
-RCT_EXPORT_METHOD(requestRange:(int)instanceId sessionId:(int)sessionId start:(double)start end:(double)end) {
-    NSValue *val = _sessions[@(instanceId)][@(sessionId)];
+RCT_EXPORT_METHOD(requestRange:(double)instanceId sessionId:(double)sessionId start:(double)start end:(double)end) {
+    NSValue *val = _sessions[@((int)instanceId)][@((int)sessionId)];
     if (val) {
         auto* ptr = (std::shared_ptr<mediacache::StreamingSession>*)[val pointerValue];
         (*ptr)->requestRange((int64_t)start, (int64_t)end);
     }
 }
 
-RCT_EXPORT_METHOD(sessionPlayerIdle:(int)instanceId sessionId:(int)sessionId) {
-    NSValue *val = _sessions[@(instanceId)][@(sessionId)];
+RCT_EXPORT_METHOD(sessionPlayerIdle:(double)instanceId sessionId:(double)sessionId) {
+    NSValue *val = _sessions[@((int)instanceId)][@((int)sessionId)];
     if (val) {
         auto* ptr = (std::shared_ptr<mediacache::StreamingSession>*)[val pointerValue];
         (*ptr)->playerIdle();

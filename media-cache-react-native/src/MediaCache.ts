@@ -291,7 +291,7 @@ export class MediaCache {
     const typeNum = EVENT_TYPE_MAP[eventType];
 
     let listenerId: number | undefined;
-    const emitter = new NativeEventEmitter(NativeModules.MediaCacheNative);
+    const emitter = new NativeEventEmitter(this._nm as any);
     const sub = emitter.addListener('MediaCacheEvent', (data: any) => {
       if (data.instanceId === this._instanceId && data.type === typeNum) {
         callback({
