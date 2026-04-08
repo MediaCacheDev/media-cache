@@ -10,6 +10,20 @@
 #include <unordered_map>
 #include <functional>
 
+#ifdef RCT_NEW_ARCH_ENABLED
+#import <MediaCacheNativeSpec/MediaCacheNativeSpec.h>
+#endif
+
+static dispatch_queue_t MCBackgroundQueue(void) {
+    static dispatch_queue_t queue;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        queue = dispatch_queue_create("com.mediacache.reactnative.bg",
+                                      DISPATCH_QUEUE_CONCURRENT);
+    });
+    return queue;
+}
+
 static NSDictionary* statsToDict(const mediacache::MediaCache::CacheStats& s) {
     return @{
         @"totalSize": @(s.totalSize),
@@ -56,7 +70,7 @@ static NSDictionary* entryToDict(const mediacache::CacheEntry& e) {
     }];
     dict[@"chunkIndex"] = @(e.chunkIndex);
     if (!e.evictionGranularity.empty()) {
-        auto chunks = std::vector<mediacache::CacheEntry>(); // chunk count deferred to caller
+        auto chunks = std::vector<mediacache::CacheEntry>();
         dict[@"evictionGranularity"] = [NSString stringWithUTF8String:e.evictionGranularity.c_str()];
     }
     if (!e.filename.empty()) dict[@"filename"] = [NSString stringWithUTF8String:e.filename.c_str()];
@@ -125,8 +139,13 @@ static NSMutableDictionary<NSNumber*, NSValue*> *sSharedInstances = nil;
 + (mediacache::MediaCache*)sharedCacheForInstanceId:(int)instanceId;
 @end
 
+#ifdef RCT_NEW_ARCH_ENABLED
+@interface MediaCacheModule () <NativeMediaCacheSpec>
+@end
+#endif
+
 @implementation MediaCacheModule {
-    NSMutableDictionary<NSNumber*, NSValue*> *_instances;  // instanceId -> MediaCache* wrapped
+    NSMutableDictionary<NSNumber*, NSValue*> *_instances;
     NSMutableDictionary<NSNumber*, NSMutableArray<NSNumber*>*> *_listenerIds;
     NSMutableDictionary<NSNumber*, NSMutableDictionary<NSNumber*, NSValue*>*> *_sessions;
     int _nextInstanceId;
@@ -183,14 +202,12 @@ RCT_EXPORT_MODULE(MediaCacheNative)
 }
 
 - (void)destroyInstance:(int)instanceId {
-    // Clean up sessions
     NSMutableDictionary *sessMap = _sessions[@(instanceId)];
     if (sessMap) {
         [sessMap removeAllObjects];
         [_sessions removeObjectForKey:@(instanceId)];
     }
 
-    // Clean up listeners
     NSMutableArray *lids = _listenerIds[@(instanceId)];
     if (lids) {
         std::lock_guard<std::mutex> lock(g_listenerMutex);
@@ -220,129 +237,137 @@ RCT_EXPORT_MODULE(MediaCacheNative)
 
 // --- Lifecycle ---
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(create:(NSDictionary *)config) {
-    NSString *name = config[@"name"] ?: @"mediacache";
-    NSString *location = config[@"location"] ?: @"cache";
-    NSString *basePath = config[@"basePath"];
-    if (!basePath || [basePath isKindOfClass:[NSNull class]]) {
-        basePath = resolveBasePath(name, location);
-    }
+RCT_EXPORT_METHOD(create:(NSDictionary *)config
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            NSString *name = config[@"name"] ?: @"mediacache";
+            NSString *location = config[@"location"] ?: @"cache";
+            NSString *basePath = config[@"basePath"];
+            if (!basePath || [basePath isKindOfClass:[NSNull class]]) {
+                basePath = resolveBasePath(name, location);
+            }
 
-    mediacache::MediaCacheConfig cfg;
-    cfg.basePath = basePath.UTF8String;
-    cfg.maxCacheSize = config[@"maxSizeBytes"] ? [config[@"maxSizeBytes"] longLongValue] : 500LL * 1024 * 1024;
+            mediacache::MediaCacheConfig cfg;
+            cfg.basePath = basePath.UTF8String;
+            cfg.maxCacheSize = config[@"maxSizeBytes"] ? [config[@"maxSizeBytes"] longLongValue] : 500LL * 1024 * 1024;
 
-    int strategyInt = config[@"defaultStrategy"] ? [config[@"defaultStrategy"] intValue] : 0;
-    cfg.defaultStrategy = static_cast<mediacache::CacheStrategy>(strategyInt);
+            int strategyInt = config[@"defaultStrategy"] ? [config[@"defaultStrategy"] intValue] : 0;
+            cfg.defaultStrategy = static_cast<mediacache::CacheStrategy>(strategyInt);
 
-    cfg.defaultTTL = config[@"defaultTTL"] ? [config[@"defaultTTL"] longLongValue] : -1;
-    if (config[@"maxConcurrentDownloads"]) {
-        int v = [config[@"maxConcurrentDownloads"] intValue];
-        if (v > 0) cfg.maxConcurrentDownloads = v;
-    }
-    if (config[@"cleanupIntervalMs"]) {
-        int64_t v = [config[@"cleanupIntervalMs"] longLongValue];
-        if (v > 0) cfg.cleanupIntervalMs = v;
-    }
-    cfg.debug = config[@"debug"] ? [config[@"debug"] boolValue] : false;
-    cfg.ignoreServerHeaders = config[@"ignoreServerHeaders"] ? [config[@"ignoreServerHeaders"] boolValue] : false;
-    cfg.http = mediacache::createURLSessionHttp();
+            cfg.defaultTTL = config[@"defaultTTL"] ? [config[@"defaultTTL"] longLongValue] : -1;
+            if (config[@"maxConcurrentDownloads"]) {
+                int v = [config[@"maxConcurrentDownloads"] intValue];
+                if (v > 0) cfg.maxConcurrentDownloads = v;
+            }
+            if (config[@"cleanupIntervalMs"]) {
+                int64_t v = [config[@"cleanupIntervalMs"] longLongValue];
+                if (v > 0) cfg.cleanupIntervalMs = v;
+            }
+            cfg.debug = config[@"debug"] ? [config[@"debug"] boolValue] : false;
+            cfg.ignoreServerHeaders = config[@"ignoreServerHeaders"] ? [config[@"ignoreServerHeaders"] boolValue] : false;
+            cfg.http = mediacache::createURLSessionHttp();
 
-    // Eviction policy
-    {
-        mediacache::DecayConfig dc;
-        int64_t halfLife = config[@"decayHalfLifeMs"] ? [config[@"decayHalfLifeMs"] longLongValue] : 0;
-        if (halfLife > 0) dc.decayHalfLifeMs = halfLife;
-        dc.sizeWeight = config[@"sizeWeight"] ? [config[@"sizeWeight"] doubleValue] : 0.0;
-        dc.ageWeight = config[@"ageWeight"] ? [config[@"ageWeight"] doubleValue] : 0.0;
+            // Eviction policy
+            {
+                mediacache::DecayConfig dc;
+                int64_t halfLife = config[@"decayHalfLifeMs"] ? [config[@"decayHalfLifeMs"] longLongValue] : 0;
+                if (halfLife > 0) dc.decayHalfLifeMs = halfLife;
+                dc.sizeWeight = config[@"sizeWeight"] ? [config[@"sizeWeight"] doubleValue] : 0.0;
+                dc.ageWeight = config[@"ageWeight"] ? [config[@"ageWeight"] doubleValue] : 0.0;
 
-        std::string policyName;
-        mediacache::EvictionPolicyConfig policyConfig;
+                std::string policyName;
+                mediacache::EvictionPolicyConfig policyConfig;
 
-        id epRaw = config[@"evictionPolicy"];
-        if ([epRaw isKindOfClass:[NSDictionary class]]) {
-            NSDictionary *epDict = (NSDictionary *)epRaw;
-            policyName = epDict[@"type"] ? [epDict[@"type"] UTF8String] : "decay";
-            for (NSString *key in epDict) {
-                if ([key isEqualToString:@"type"]) continue;
-                id val = epDict[key];
-                if ([val isKindOfClass:[NSString class]]) {
-                    policyConfig[[key UTF8String]] = std::string([(NSString *)val UTF8String]);
-                } else if (val == (id)kCFBooleanTrue) {
-                    policyConfig[[key UTF8String]] = true;
-                } else if (val == (id)kCFBooleanFalse) {
-                    policyConfig[[key UTF8String]] = false;
-                } else if ([val isKindOfClass:[NSNumber class]]) {
-                    NSNumber *num = (NSNumber *)val;
-                    const char *t = num.objCType;
-                    if (t[0] == 'f' || t[0] == 'd') {
-                        policyConfig[[key UTF8String]] = [num doubleValue];
-                    } else {
-                        policyConfig[[key UTF8String]] = static_cast<int64_t>([num longLongValue]);
+                id epRaw = config[@"evictionPolicy"];
+                if ([epRaw isKindOfClass:[NSDictionary class]]) {
+                    NSDictionary *epDict = (NSDictionary *)epRaw;
+                    policyName = epDict[@"type"] ? [epDict[@"type"] UTF8String] : "decay";
+                    for (NSString *key in epDict) {
+                        if ([key isEqualToString:@"type"]) continue;
+                        id val = epDict[key];
+                        if ([val isKindOfClass:[NSString class]]) {
+                            policyConfig[[key UTF8String]] = std::string([(NSString *)val UTF8String]);
+                        } else if (val == (id)kCFBooleanTrue) {
+                            policyConfig[[key UTF8String]] = true;
+                        } else if (val == (id)kCFBooleanFalse) {
+                            policyConfig[[key UTF8String]] = false;
+                        } else if ([val isKindOfClass:[NSNumber class]]) {
+                            NSNumber *num = (NSNumber *)val;
+                            const char *t = num.objCType;
+                            if (t[0] == 'f' || t[0] == 'd') {
+                                policyConfig[[key UTF8String]] = [num doubleValue];
+                            } else {
+                                policyConfig[[key UTF8String]] = static_cast<int64_t>([num longLongValue]);
+                            }
+                        }
                     }
+                    if (policyName == "decay") {
+                        if (policyConfig.count("decayHalfLifeMs")) dc.decayHalfLifeMs = mediacache::configInt(policyConfig, "decayHalfLifeMs", dc.decayHalfLifeMs);
+                        if (policyConfig.count("sizeWeight")) dc.sizeWeight = mediacache::configDouble(policyConfig, "sizeWeight", dc.sizeWeight);
+                        if (policyConfig.count("ageWeight")) dc.ageWeight = mediacache::configDouble(policyConfig, "ageWeight", dc.ageWeight);
+                    }
+                } else {
+                    NSString *policyStr = [epRaw isKindOfClass:[NSString class]] ? (NSString *)epRaw : nil;
+                    policyName = policyStr ? [policyStr UTF8String] : "decay";
+                }
+
+                if (policyName == "lru") {
+                    cfg.evictionPolicy = mediacache::createEvictionPolicy(mediacache::EvictionPolicyType::LRU, dc);
+                } else if (policyName == "lfu") {
+                    cfg.evictionPolicy = mediacache::createEvictionPolicy(mediacache::EvictionPolicyType::LFU, dc);
+                } else if (policyName == "decay") {
+                    cfg.evictionPolicy = mediacache::createEvictionPolicy(mediacache::EvictionPolicyType::Decay, dc);
+                } else {
+                    auto custom = mediacache::createEvictionPolicyFromFactory(policyName, policyConfig);
+                    cfg.evictionPolicy = custom ? custom : mediacache::createEvictionPolicy(mediacache::EvictionPolicyType::Decay, dc);
                 }
             }
-            if (policyName == "decay") {
-                if (policyConfig.count("decayHalfLifeMs")) dc.decayHalfLifeMs = mediacache::configInt(policyConfig, "decayHalfLifeMs", dc.decayHalfLifeMs);
-                if (policyConfig.count("sizeWeight")) dc.sizeWeight = mediacache::configDouble(policyConfig, "sizeWeight", dc.sizeWeight);
-                if (policyConfig.count("ageWeight")) dc.ageWeight = mediacache::configDouble(policyConfig, "ageWeight", dc.ageWeight);
+
+            // Proactive sweep
+            if ([config[@"proactiveSweepEnabled"] boolValue]) {
+                cfg.proactiveSweep.enabled = true;
+                double pct = config[@"proactiveSweepTargetPct"] ? [config[@"proactiveSweepTargetPct"] doubleValue] : 0;
+                if (pct > 0) cfg.proactiveSweep.targetPercent = pct;
+                double hrs = config[@"proactiveSweepIntervalHours"] ? [config[@"proactiveSweepIntervalHours"] doubleValue] : 0;
+                if (hrs > 0) cfg.proactiveSweep.intervalHours = hrs;
             }
-        } else {
-            NSString *policyStr = [epRaw isKindOfClass:[NSString class]] ? (NSString *)epRaw : nil;
-            policyName = policyStr ? [policyStr UTF8String] : "decay";
+
+            // Idle cache decay
+            if ([config[@"idleDecayEnabled"] boolValue]) {
+                cfg.idleCacheDecay.enabled = true;
+                double days = config[@"idleDecayHalfLifeDays"] ? [config[@"idleDecayHalfLifeDays"] doubleValue] : 0;
+                if (days > 0) cfg.idleCacheDecay.halfLifeDays = days;
+                cfg.idleCacheDecay.minBudgetBytes = config[@"idleDecayMinBudgetBytes"]
+                    ? [config[@"idleDecayMinBudgetBytes"] longLongValue] : 0;
+                double sweepHrs = config[@"idleDecaySweepIntervalHours"] ? [config[@"idleDecaySweepIntervalHours"] doubleValue] : 0;
+                if (sweepHrs > 0) cfg.idleCacheDecay.sweepIntervalHours = sweepHrs;
+            }
+
+            // Video chunking
+            if ([config[@"videoChunkingEnabled"] boolValue]) {
+                cfg.videoChunking.enabled = true;
+                int64_t cs = [config[@"videoChunkSizeBytes"] longLongValue];
+                if (cs > 0) cfg.videoChunking.chunkSizeBytes = cs;
+                if (config[@"videoChunkDefaultEvictionGranularity"]) {
+                    cfg.videoChunking.defaultEvictionGranularity =
+                        [config[@"videoChunkDefaultEvictionGranularity"] UTF8String];
+                }
+            }
+
+            auto* cache = new mediacache::MediaCache(cfg);
+            int instanceId = self->_nextInstanceId++;
+            NSValue *cacheVal = [NSValue valueWithPointer:cache];
+            self->_instances[@(instanceId)] = cacheVal;
+            sSharedInstances[@(instanceId)] = cacheVal;
+            self->_listenerIds[@(instanceId)] = [NSMutableArray new];
+            self->_sessions[@(instanceId)] = [NSMutableDictionary new];
+            resolve(@(instanceId));
+        } @catch (NSException *exception) {
+            reject(@"CREATE_ERROR", exception.reason, nil);
         }
-
-        if (policyName == "lru") {
-            cfg.evictionPolicy = mediacache::createEvictionPolicy(mediacache::EvictionPolicyType::LRU, dc);
-        } else if (policyName == "lfu") {
-            cfg.evictionPolicy = mediacache::createEvictionPolicy(mediacache::EvictionPolicyType::LFU, dc);
-        } else if (policyName == "decay") {
-            cfg.evictionPolicy = mediacache::createEvictionPolicy(mediacache::EvictionPolicyType::Decay, dc);
-        } else {
-            auto custom = mediacache::createEvictionPolicyFromFactory(policyName, policyConfig);
-            cfg.evictionPolicy = custom ? custom : mediacache::createEvictionPolicy(mediacache::EvictionPolicyType::Decay, dc);
-        }
-    }
-
-    // Proactive sweep
-    if ([config[@"proactiveSweepEnabled"] boolValue]) {
-        cfg.proactiveSweep.enabled = true;
-        double pct = config[@"proactiveSweepTargetPct"] ? [config[@"proactiveSweepTargetPct"] doubleValue] : 0;
-        if (pct > 0) cfg.proactiveSweep.targetPercent = pct;
-        double hrs = config[@"proactiveSweepIntervalHours"] ? [config[@"proactiveSweepIntervalHours"] doubleValue] : 0;
-        if (hrs > 0) cfg.proactiveSweep.intervalHours = hrs;
-    }
-
-    // Idle cache decay
-    if ([config[@"idleDecayEnabled"] boolValue]) {
-        cfg.idleCacheDecay.enabled = true;
-        double days = config[@"idleDecayHalfLifeDays"] ? [config[@"idleDecayHalfLifeDays"] doubleValue] : 0;
-        if (days > 0) cfg.idleCacheDecay.halfLifeDays = days;
-        cfg.idleCacheDecay.minBudgetBytes = config[@"idleDecayMinBudgetBytes"]
-            ? [config[@"idleDecayMinBudgetBytes"] longLongValue] : 0;
-        double sweepHrs = config[@"idleDecaySweepIntervalHours"] ? [config[@"idleDecaySweepIntervalHours"] doubleValue] : 0;
-        if (sweepHrs > 0) cfg.idleCacheDecay.sweepIntervalHours = sweepHrs;
-    }
-
-    // Video chunking
-    if ([config[@"videoChunkingEnabled"] boolValue]) {
-        cfg.videoChunking.enabled = true;
-        int64_t cs = [config[@"videoChunkSizeBytes"] longLongValue];
-        if (cs > 0) cfg.videoChunking.chunkSizeBytes = cs;
-        if (config[@"videoChunkDefaultEvictionGranularity"]) {
-            cfg.videoChunking.defaultEvictionGranularity =
-                [config[@"videoChunkDefaultEvictionGranularity"] UTF8String];
-        }
-    }
-
-    auto* cache = new mediacache::MediaCache(cfg);
-    int instanceId = _nextInstanceId++;
-    NSValue *cacheVal = [NSValue valueWithPointer:cache];
-    _instances[@(instanceId)] = cacheVal;
-    sSharedInstances[@(instanceId)] = cacheVal;
-    _listenerIds[@(instanceId)] = [NSMutableArray new];
-    _sessions[@(instanceId)] = [NSMutableDictionary new];
-    return @(instanceId);
+    });
 }
 
 RCT_EXPORT_METHOD(destroy:(int)instanceId) {
@@ -351,10 +376,22 @@ RCT_EXPORT_METHOD(destroy:(int)instanceId) {
 
 // --- Core API ---
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(has:(int)instanceId key:(NSString *)key) {
-    auto* cache = [self cacheForInstance:instanceId];
-    if (!cache) return @(NO);
-    return @(cache->has(std::string(key.UTF8String)));
+RCT_EXPORT_METHOD(has:(int)instanceId
+                  key:(NSString *)key
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:instanceId];
+            if (!cache) {
+                resolve(@(NO));
+                return;
+            }
+            resolve(@(cache->has(std::string(key.UTF8String))));
+        } @catch (NSException *exception) {
+            reject(@"HAS_ERROR", exception.reason, nil);
+        }
+    });
 }
 
 RCT_EXPORT_METHOD(get:(int)instanceId
@@ -367,7 +404,7 @@ RCT_EXPORT_METHOD(get:(int)instanceId
         reject(@"CACHE_ERROR", @"Invalid instance", nil);
         return;
     }
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+    dispatch_async(MCBackgroundQueue(), ^{
         @try {
             mediacache::GetOptions opts;
             opts.strategy = static_cast<mediacache::CacheStrategy>(
@@ -426,13 +463,19 @@ RCT_EXPORT_METHOD(pin:(int)instanceId
                   resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
 {
-    auto* cache = [self cacheForInstance:instanceId];
-    if (!cache) {
-        reject(@"NOT_FOUND", @"Cache not found", nil);
-        return;
-    }
-    cache->pin(std::string(key.UTF8String));
-    resolve(nil);
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:instanceId];
+            if (!cache) {
+                reject(@"NOT_FOUND", @"Cache not found", nil);
+                return;
+            }
+            cache->pin(std::string(key.UTF8String));
+            resolve(nil);
+        } @catch (NSException *exception) {
+            reject(@"PIN_ERROR", exception.reason, nil);
+        }
+    });
 }
 
 RCT_EXPORT_METHOD(unpin:(int)instanceId
@@ -440,13 +483,19 @@ RCT_EXPORT_METHOD(unpin:(int)instanceId
                   resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
 {
-    auto* cache = [self cacheForInstance:instanceId];
-    if (!cache) {
-        reject(@"NOT_FOUND", @"Cache not found", nil);
-        return;
-    }
-    cache->unpin(std::string(key.UTF8String));
-    resolve(nil);
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:instanceId];
+            if (!cache) {
+                reject(@"NOT_FOUND", @"Cache not found", nil);
+                return;
+            }
+            cache->unpin(std::string(key.UTF8String));
+            resolve(nil);
+        } @catch (NSException *exception) {
+            reject(@"UNPIN_ERROR", exception.reason, nil);
+        }
+    });
 }
 
 RCT_EXPORT_METHOD(setEvictionGranularity:(double)instanceId
@@ -454,48 +503,72 @@ RCT_EXPORT_METHOD(setEvictionGranularity:(double)instanceId
                   granularity:(NSString *)granularity
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
-    auto* cache = [self cacheForInstance:(int)instanceId];
-    if (!cache) {
-        reject(@"ERR_NOT_FOUND", @"Instance not found", nil);
-        return;
-    }
-    cache->setEvictionGranularity(std::string(key.UTF8String), std::string(granularity.UTF8String));
-    resolve(nil);
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (!cache) {
+                reject(@"ERR_NOT_FOUND", @"Instance not found", nil);
+                return;
+            }
+            cache->setEvictionGranularity(std::string(key.UTF8String), std::string(granularity.UTF8String));
+            resolve(nil);
+        } @catch (NSException *exception) {
+            reject(@"ERR_SET_EVICTION_GRANULARITY", exception.reason, nil);
+        }
+    });
 }
 
 RCT_EXPORT_METHOD(listChunks:(double)instanceId
                   key:(NSString *)key
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
-    auto* cache = [self cacheForInstance:(int)instanceId];
-    if (!cache) {
-        reject(@"ERR_NOT_FOUND", @"Instance not found", nil);
-        return;
-    }
-    auto chunks = cache->listChunks(std::string(key.UTF8String));
-    NSMutableArray *arr = [NSMutableArray arrayWithCapacity:chunks.size()];
-    for (const auto& e : chunks) {
-        NSMutableDictionary *dict = [NSMutableDictionary dictionary];
-        dict[@"key"] = [NSString stringWithUTF8String:e.key.c_str()];
-        dict[@"url"] = [NSString stringWithUTF8String:e.url.c_str()];
-        dict[@"totalSize"] = @(e.totalSize);
-        dict[@"cachedBytes"] = @(e.cachedBytes);
-        dict[@"complete"] = @(e.complete);
-        dict[@"createdAt"] = @(e.createdAt);
-        dict[@"lastAccessedAt"] = @(e.lastAccessedAt);
-        dict[@"expiresAt"] = @(e.expiresAt);
-        dict[@"pinned"] = @(e.pinned);
-        dict[@"chunkIndex"] = @(e.chunkIndex);
-        if (!e.filename.empty()) dict[@"filename"] = [NSString stringWithUTF8String:e.filename.c_str()];
-        [arr addObject:dict];
-    }
-    resolve(arr);
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (!cache) {
+                reject(@"ERR_NOT_FOUND", @"Instance not found", nil);
+                return;
+            }
+            auto chunks = cache->listChunks(std::string(key.UTF8String));
+            NSMutableArray *arr = [NSMutableArray arrayWithCapacity:chunks.size()];
+            for (const auto& e : chunks) {
+                NSMutableDictionary *dict = [NSMutableDictionary dictionary];
+                dict[@"key"] = [NSString stringWithUTF8String:e.key.c_str()];
+                dict[@"url"] = [NSString stringWithUTF8String:e.url.c_str()];
+                dict[@"totalSize"] = @(e.totalSize);
+                dict[@"cachedBytes"] = @(e.cachedBytes);
+                dict[@"complete"] = @(e.complete);
+                dict[@"createdAt"] = @(e.createdAt);
+                dict[@"lastAccessedAt"] = @(e.lastAccessedAt);
+                dict[@"expiresAt"] = @(e.expiresAt);
+                dict[@"pinned"] = @(e.pinned);
+                dict[@"chunkIndex"] = @(e.chunkIndex);
+                if (!e.filename.empty()) dict[@"filename"] = [NSString stringWithUTF8String:e.filename.c_str()];
+                [arr addObject:dict];
+            }
+            resolve(arr);
+        } @catch (NSException *exception) {
+            reject(@"ERR_LIST_CHUNKS", exception.reason, nil);
+        }
+    });
 }
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(invalidateByTag:(int)instanceId tag:(NSString *)tag) {
-    auto* cache = [self cacheForInstance:instanceId];
-    if (!cache) return @(0);
-    return @(cache->invalidateByTag(std::string(tag.UTF8String)));
+RCT_EXPORT_METHOD(invalidateByTag:(int)instanceId
+                  tag:(NSString *)tag
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:instanceId];
+            if (!cache) {
+                resolve(@(0));
+                return;
+            }
+            resolve(@(cache->invalidateByTag(std::string(tag.UTF8String))));
+        } @catch (NSException *exception) {
+            reject(@"INVALIDATE_TAG_ERROR", exception.reason, nil);
+        }
+    });
 }
 
 RCT_EXPORT_METHOD(clear:(int)instanceId) {
@@ -503,16 +576,38 @@ RCT_EXPORT_METHOD(clear:(int)instanceId) {
     if (cache) cache->clear();
 }
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(stats:(int)instanceId) {
-    auto* cache = [self cacheForInstance:instanceId];
-    if (!cache) return @{};
-    return statsToDict(cache->stats());
+RCT_EXPORT_METHOD(stats:(int)instanceId
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:instanceId];
+            if (!cache) {
+                resolve(@{});
+                return;
+            }
+            resolve(statsToDict(cache->stats()));
+        } @catch (NSException *exception) {
+            reject(@"STATS_ERROR", exception.reason, nil);
+        }
+    });
 }
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(metrics:(int)instanceId) {
-    auto* cache = [self cacheForInstance:instanceId];
-    if (!cache) return @{};
-    return metricsToDict(cache->getMetrics());
+RCT_EXPORT_METHOD(metrics:(int)instanceId
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:instanceId];
+            if (!cache) {
+                resolve(@{});
+                return;
+            }
+            resolve(metricsToDict(cache->getMetrics()));
+        } @catch (NSException *exception) {
+            reject(@"METRICS_ERROR", exception.reason, nil);
+        }
+    });
 }
 
 RCT_EXPORT_METHOD(resetMetrics:(int)instanceId) {
@@ -520,39 +615,76 @@ RCT_EXPORT_METHOD(resetMetrics:(int)instanceId) {
     if (cache) cache->resetMetrics();
 }
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(listAll:(int)instanceId) {
-    auto* cache = [self cacheForInstance:instanceId];
-    if (!cache) return @[];
-
-    auto entries = cache->listAll();
-    if (entries.empty()) return @[];
-
-    NSMutableArray *result = [NSMutableArray arrayWithCapacity:entries.size()];
-    for (const auto& e : entries) {
-        [result addObject:entryToDictWithChunks(cache, e)];
-    }
-    return [result copy];
+RCT_EXPORT_METHOD(listAll:(int)instanceId
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:instanceId];
+            if (!cache) {
+                resolve(@[]);
+                return;
+            }
+            auto entries = cache->listAll();
+            if (entries.empty()) {
+                resolve(@[]);
+                return;
+            }
+            NSMutableArray *result = [NSMutableArray arrayWithCapacity:entries.size()];
+            for (const auto& e : entries) {
+                [result addObject:entryToDictWithChunks(cache, e)];
+            }
+            resolve([result copy]);
+        } @catch (NSException *exception) {
+            reject(@"LIST_ALL_ERROR", exception.reason, nil);
+        }
+    });
 }
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(getEntry:(int)instanceId key:(NSString*)key) {
-    auto* cache = [self cacheForInstance:instanceId];
-    if (!cache) return [NSNull null];
-
-    auto opt = cache->getMetadata(std::string(key.UTF8String));
-    if (!opt.has_value()) return [NSNull null];
-
-    return entryToDictWithChunks(cache, *opt);
+RCT_EXPORT_METHOD(getEntry:(int)instanceId
+                  key:(NSString *)key
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:instanceId];
+            if (!cache) {
+                resolve([NSNull null]);
+                return;
+            }
+            auto opt = cache->getMetadata(std::string(key.UTF8String));
+            if (!opt.has_value()) {
+                resolve([NSNull null]);
+                return;
+            }
+            resolve(entryToDictWithChunks(cache, *opt));
+        } @catch (NSException *exception) {
+            reject(@"GET_ENTRY_ERROR", exception.reason, nil);
+        }
+    });
 }
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(sync:(int)instanceId removeOrphans:(BOOL)removeOrphans) {
-    auto* cache = [self cacheForInstance:instanceId];
-    if (!cache) return @{};
-    auto r = cache->sync(removeOrphans);
-    return @{
-        @"orphanedEntries": @((int)r.orphanedEntries.size()),
-        @"orphanedFiles": @((int)r.orphanedFiles.size()),
-        @"removedFiles": @(r.removedOrphanedFiles),
-    };
+RCT_EXPORT_METHOD(sync:(int)instanceId
+                  removeOrphans:(BOOL)removeOrphans
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:instanceId];
+            if (!cache) {
+                resolve(@{});
+                return;
+            }
+            auto r = cache->sync(removeOrphans);
+            resolve(@{
+                @"orphanedEntries": @((int)r.orphanedEntries.size()),
+                @"orphanedFiles": @((int)r.orphanedFiles.size()),
+                @"removedFiles": @(r.removedOrphanedFiles),
+            });
+        } @catch (NSException *exception) {
+            reject(@"SYNC_ERROR", exception.reason, nil);
+        }
+    });
 }
 
 RCT_EXPORT_METHOD(cancelDownload:(int)instanceId key:(NSString *)key) {
@@ -565,64 +697,88 @@ RCT_EXPORT_METHOD(cancelAllDownloads:(int)instanceId) {
     if (cache) cache->cancelAllDownloads();
 }
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(createVideoSource:(int)instanceId key:(NSString *)key url:(NSString *)url) {
-    auto* cache = [self cacheForInstance:instanceId];
-    if (!cache) return @{};
-    auto r = cache->get(std::string(url.UTF8String));
-    NSString *uri = [NSString stringWithUTF8String:r.uri.c_str()];
-    NSMutableDictionary *result = [NSMutableDictionary dictionaryWithDictionary:@{@"uri": uri}];
+RCT_EXPORT_METHOD(createVideoSource:(int)instanceId
+                  key:(NSString *)key
+                  url:(NSString *)url
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:instanceId];
+            if (!cache) {
+                reject(@"VIDEO_SOURCE_ERROR", @"Invalid instance", nil);
+                return;
+            }
+            auto r = cache->get(std::string(url.UTF8String));
+            NSString *uri = [NSString stringWithUTF8String:r.uri.c_str()];
+            NSMutableDictionary *result = [NSMutableDictionary dictionaryWithDictionary:@{@"uri": uri}];
 
-    NSString *ext = uri.pathExtension.lowercaseString;
-    if ([ext isEqualToString:@"mp4"] || [ext isEqualToString:@"m4v"]) {
-        result[@"type"] = @"video/mp4";
-    } else if ([ext isEqualToString:@"webm"]) {
-        result[@"type"] = @"video/webm";
-    }
-
-    return [result copy];
+            NSString *ext = uri.pathExtension.lowercaseString;
+            if ([ext isEqualToString:@"mp4"] || [ext isEqualToString:@"m4v"]) {
+                result[@"type"] = @"video/mp4";
+            } else if ([ext isEqualToString:@"webm"]) {
+                result[@"type"] = @"video/webm";
+            }
+            resolve([result copy]);
+        } @catch (NSException *exception) {
+            reject(@"VIDEO_SOURCE_ERROR", exception.reason, nil);
+        }
+    });
 }
 
 // --- Events ---
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(on:(int)instanceId eventType:(int)eventType) {
-    auto* cache = [self cacheForInstance:instanceId];
-    if (!cache) return @(-1);
+RCT_EXPORT_METHOD(on:(int)instanceId
+                  eventType:(int)eventType
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:instanceId];
+            if (!cache) {
+                reject(@"ON_ERROR", @"Invalid instance", nil);
+                return;
+            }
 
-    int listenerId;
-    {
-        std::lock_guard<std::mutex> lock(g_listenerMutex);
-        listenerId = g_nextListenerId++;
-    }
+            int listenerId;
+            {
+                std::lock_guard<std::mutex> lock(g_listenerMutex);
+                listenerId = g_nextListenerId++;
+            }
 
-    __weak MediaCacheModule *weakSelf = self;
-    int capturedInstanceId = instanceId;
+            __weak MediaCacheModule *weakSelf = self;
+            int capturedInstanceId = instanceId;
 
-    auto unsub = cache->on(static_cast<mediacache::EventType>(eventType),
-        [weakSelf, capturedInstanceId](const mediacache::CacheEvent& event) {
-            MediaCacheModule *strongSelf = weakSelf;
-            if (!strongSelf || !strongSelf->_hasListeners) return;
-            NSString *key = [NSString stringWithUTF8String:event.key.c_str()];
-            NSDictionary *body = @{
-                @"instanceId": @(capturedInstanceId),
-                @"type": @(static_cast<int>(event.type)),
-                @"key": key,
-                @"sizeBytes": @((double)event.sizeBytes),
-                @"percent": @(event.percent),
-            };
-            [strongSelf sendEventWithName:@"MediaCacheEvent" body:body];
-        });
+            auto unsub = cache->on(static_cast<mediacache::EventType>(eventType),
+                [weakSelf, capturedInstanceId](const mediacache::CacheEvent& event) {
+                    MediaCacheModule *strongSelf = weakSelf;
+                    if (!strongSelf || !strongSelf->_hasListeners) return;
+                    NSString *key = [NSString stringWithUTF8String:event.key.c_str()];
+                    NSDictionary *body = @{
+                        @"instanceId": @(capturedInstanceId),
+                        @"type": @(static_cast<int>(event.type)),
+                        @"key": key,
+                        @"sizeBytes": @((double)event.sizeBytes),
+                        @"percent": @(event.percent),
+                    };
+                    [strongSelf sendEventWithName:@"MediaCacheEvent" body:body];
+                });
 
-    {
-        std::lock_guard<std::mutex> lock(g_listenerMutex);
-        g_unsubscribers[listenerId] = std::move(unsub);
-    }
+            {
+                std::lock_guard<std::mutex> lock(g_listenerMutex);
+                g_unsubscribers[listenerId] = std::move(unsub);
+            }
 
-    if (!_listenerIds[@(instanceId)]) {
-        _listenerIds[@(instanceId)] = [NSMutableArray new];
-    }
-    [_listenerIds[@(instanceId)] addObject:@(listenerId)];
+            if (!self->_listenerIds[@(instanceId)]) {
+                self->_listenerIds[@(instanceId)] = [NSMutableArray new];
+            }
+            [self->_listenerIds[@(instanceId)] addObject:@(listenerId)];
 
-    return @(listenerId);
+            resolve(@(listenerId));
+        } @catch (NSException *exception) {
+            reject(@"ON_ERROR", exception.reason, nil);
+        }
+    });
 }
 
 RCT_EXPORT_METHOD(removeListener:(int)instanceId listenerId:(int)listenerId) {
@@ -642,24 +798,35 @@ RCT_EXPORT_METHOD(removeListener:(int)instanceId listenerId:(int)listenerId) {
 
 // --- Streaming sessions ---
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(createStreamingSession:(int)instanceId
-                                       key:(NSString *)key
-                                       url:(NSString *)url
-                                       prefetchStrategy:(int)prefetchStrategy
-                                       cacheStrategy:(int)cacheStrategy) {
-    auto* cache = [self cacheForInstance:instanceId];
-    if (!cache) return @(-1);
+RCT_EXPORT_METHOD(createStreamingSession:(int)instanceId
+                  key:(NSString *)key
+                  url:(NSString *)url
+                  prefetchStrategy:(int)prefetchStrategy
+                  cacheStrategy:(int)cacheStrategy
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:instanceId];
+            if (!cache) {
+                reject(@"SESSION_ERROR", @"Invalid instance", nil);
+                return;
+            }
 
-    mediacache::StreamingConfig sc;
-    sc.prefetchStrategy = static_cast<mediacache::PrefetchStrategy>(prefetchStrategy);
-    sc.cacheStrategy = static_cast<mediacache::CacheStrategy>(cacheStrategy);
+            mediacache::StreamingConfig sc;
+            sc.prefetchStrategy = static_cast<mediacache::PrefetchStrategy>(prefetchStrategy);
+            sc.cacheStrategy = static_cast<mediacache::CacheStrategy>(cacheStrategy);
 
-    auto session = cache->createStreamingSession(
-        std::string(key.UTF8String), std::string(url.UTF8String), sc);
+            auto session = cache->createStreamingSession(
+                std::string(key.UTF8String), std::string(url.UTF8String), sc);
 
-    int sessionId = _nextSessionId++;
-    _sessions[@(instanceId)][@(sessionId)] = [NSValue valueWithPointer:new std::shared_ptr<mediacache::StreamingSession>(session)];
-    return @(sessionId);
+            int sessionId = self->_nextSessionId++;
+            self->_sessions[@(instanceId)][@(sessionId)] = [NSValue valueWithPointer:new std::shared_ptr<mediacache::StreamingSession>(session)];
+            resolve(@(sessionId));
+        } @catch (NSException *exception) {
+            reject(@"SESSION_ERROR", exception.reason, nil);
+        }
+    });
 }
 
 RCT_EXPORT_METHOD(destroyStreamingSession:(int)instanceId sessionId:(int)sessionId) {
@@ -671,26 +838,53 @@ RCT_EXPORT_METHOD(destroyStreamingSession:(int)instanceId sessionId:(int)session
     }
 }
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(getBufferedRanges:(int)instanceId key:(NSString *)key) {
-    auto* cache = [self cacheForInstance:instanceId];
-    if (!cache) return @[];
-    auto ranges = cache->getBufferedRanges(std::string(key.UTF8String));
-    NSMutableArray *result = [NSMutableArray arrayWithCapacity:ranges.size()];
-    for (const auto& r : ranges) {
-        [result addObject:@{
-            @"start": @((double)r.start),
-            @"end": @((double)r.end),
-        }];
-    }
-    return [result copy];
+RCT_EXPORT_METHOD(getBufferedRanges:(int)instanceId
+                  key:(NSString *)key
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:instanceId];
+            if (!cache) {
+                resolve(@[]);
+                return;
+            }
+            auto ranges = cache->getBufferedRanges(std::string(key.UTF8String));
+            NSMutableArray *result = [NSMutableArray arrayWithCapacity:ranges.size()];
+            for (const auto& r : ranges) {
+                [result addObject:@{
+                    @"start": @((double)r.start),
+                    @"end": @((double)r.end),
+                }];
+            }
+            resolve([result copy]);
+        } @catch (NSException *exception) {
+            reject(@"BUFFERED_RANGES_ERROR", exception.reason, nil);
+        }
+    });
 }
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(getTotalSize:(int)instanceId key:(NSString *)key) {
-    auto* cache = [self cacheForInstance:instanceId];
-    if (!cache) return @(-1);
-    auto opt = cache->getMetadata(std::string(key.UTF8String));
-    if (!opt.has_value()) return @(-1);
-    return @((double)opt->totalSize);
+RCT_EXPORT_METHOD(getTotalSize:(int)instanceId
+                  key:(NSString *)key
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:instanceId];
+            if (!cache) {
+                resolve(@(-1));
+                return;
+            }
+            auto opt = cache->getMetadata(std::string(key.UTF8String));
+            if (!opt.has_value()) {
+                resolve(@(-1));
+                return;
+            }
+            resolve(@((double)opt->totalSize));
+        } @catch (NSException *exception) {
+            reject(@"TOTAL_SIZE_ERROR", exception.reason, nil);
+        }
+    });
 }
 
 RCT_EXPORT_METHOD(requestRange:(int)instanceId sessionId:(int)sessionId start:(double)start end:(double)end) {
@@ -708,5 +902,11 @@ RCT_EXPORT_METHOD(sessionPlayerIdle:(int)instanceId sessionId:(int)sessionId) {
         (*ptr)->playerIdle();
     }
 }
+
+#ifdef RCT_NEW_ARCH_ENABLED
+- (std::shared_ptr<facebook::react::TurboModule>)getTurboModule:(const facebook::react::ObjCTurboModule::InitParams &)params {
+    return std::make_shared<facebook::react::NativeMediaCacheSpecJSI>(params);
+}
+#endif
 
 @end

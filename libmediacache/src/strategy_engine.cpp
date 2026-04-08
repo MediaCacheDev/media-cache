@@ -89,7 +89,7 @@ TtlResult resolveTtl(
             auto expiresTime = std::chrono::system_clock::from_time_t(timegm(&tm));
             auto now = std::chrono::system_clock::now();
             auto diffMs = std::chrono::duration_cast<std::chrono::milliseconds>(expiresTime - now).count();
-            return {std::max(int64_t{0}, diffMs / 1000), false, false};
+            return {std::max(static_cast<decltype(diffMs)>(0), diffMs / 1000), false, false};
         }
     }
 

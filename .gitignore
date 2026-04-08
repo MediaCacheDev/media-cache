@@ -80,12 +80,13 @@ test-app-rn/ios/MediaCacheDemo.xcworkspace/
 # Desktop
 desktop_example/build/
 
-# Binaries
+# Binaries / build artifacts
 *.o
 *.a
 *.so
 *.dylib
 *.apk
+*.tgz
 
 # Playwright
 test-results/

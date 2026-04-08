@@ -16,4 +16,8 @@ Pod::Spec.new do |s|
     "CLANG_CXX_LANGUAGE_STANDARD" => "c++17",
     "HEADER_SEARCH_PATHS" => '"${PODS_TARGET_SRCROOT}/ios/vendor/include"',
   }
+
+  if ENV['RCT_NEW_ARCH_ENABLED'] == '1'
+    install_modules_dependencies(s)
+  end
 end

@@ -1,4 +1,4 @@
-import { NativeModules, NativeEventEmitter } from 'react-native';
+import { NativeModules, NativeEventEmitter, TurboModuleRegistry } from 'react-native';
 import type {
   CacheResult,
   CacheStats,
@@ -86,15 +86,33 @@ export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
   };
 }
 
+let _cachedNm: NativeMediaCache | undefined;
+
 function getNativeModule(): NativeMediaCache {
-  const nm = NativeModules.MediaCacheNative as NativeMediaCache | undefined;
-  if (!nm) {
-    throw new Error(
-      'media-cache-react-native: Native module not found. ' +
-        'Make sure the package is properly linked.',
-    );
+  if (_cachedNm) return _cachedNm;
+
+  // New arch: TurboModule (JSI-backed, codegen spec)
+  try {
+    const turbo = TurboModuleRegistry.get('MediaCacheNative') as unknown as NativeMediaCache | null;
+    if (turbo) {
+      _cachedNm = turbo;
+      return turbo;
+    }
+  } catch {
+    // TurboModuleRegistry not available on old arch
   }
-  return nm;
+
+  // Old arch: legacy bridge
+  const nm = NativeModules.MediaCacheNative as NativeMediaCache | undefined;
+  if (nm) {
+    _cachedNm = nm;
+    return nm;
+  }
+
+  throw new Error(
+    'media-cache-react-native: Native module not found. ' +
+      'Make sure the package is properly linked.',
+  );
 }
 
 export class MediaCache {
@@ -102,9 +120,15 @@ export class MediaCache {
   private _instanceId: number;
   private _destroyed = false;
 
-  constructor(config: MediaCacheConfig) {
-    this._nm = getNativeModule();
-    this._instanceId = this._nm.create(serializeConfig(config));
+  private constructor(nm: NativeMediaCache, instanceId: number) {
+    this._nm = nm;
+    this._instanceId = instanceId;
+  }
+
+  static async create(config: MediaCacheConfig): Promise<MediaCache> {
+    const nm = getNativeModule();
+    const instanceId = await nm.create(serializeConfig(config));
+    return new MediaCache(nm, instanceId);
   }
 
   get instanceId(): number {
@@ -135,12 +159,11 @@ export class MediaCache {
     if (opts?.integrity) nativeOpts.integrity = opts.integrity;
     if (opts?.tags && opts.tags.length > 0) nativeOpts.tags = opts.tags;
     if (opts?.headers && Object.keys(opts.headers).length > 0) nativeOpts.headers = opts.headers;
-    const result = this._nm.get(this._instanceId, url, nativeOpts);
-    const resolved = result instanceof Promise ? await result : result;
-    return resolved ?? null;
+    const result = await this._nm.get(this._instanceId, url, nativeOpts);
+    return result ?? null;
   }
 
-  has(key: string): boolean {
+  async has(key: string): Promise<boolean> {
     this.ensureAlive();
     return this._nm.has(this._instanceId, key);
   }
@@ -160,7 +183,7 @@ export class MediaCache {
     return this._nm.unpin(this._instanceId, key);
   }
 
-  invalidateByTag(tag: string): number {
+  async invalidateByTag(tag: string): Promise<number> {
     this.ensureAlive();
     return this._nm.invalidateByTag(this._instanceId, tag);
   }
@@ -170,12 +193,12 @@ export class MediaCache {
     this._nm.clear(this._instanceId);
   }
 
-  stats(): CacheStats {
+  async stats(): Promise<CacheStats> {
     this.ensureAlive();
     return this._nm.stats(this._instanceId);
   }
 
-  metrics(): CacheMetrics {
+  async metrics(): Promise<CacheMetrics> {
     this.ensureAlive();
     return this._nm.metrics(this._instanceId);
   }
@@ -185,27 +208,27 @@ export class MediaCache {
     this._nm.resetMetrics(this._instanceId);
   }
 
-  listAll(): CacheEntry[] {
+  async listAll(): Promise<CacheEntry[]> {
     this.ensureAlive();
     return this._nm.listAll(this._instanceId);
   }
 
-  getEntry(key: string): CacheEntry | null {
+  async getEntry(key: string): Promise<CacheEntry | null> {
     this.ensureAlive();
     return this._nm.getEntry(this._instanceId, key);
   }
 
-  listChunks(key: string): CacheEntry[] {
+  async listChunks(key: string): Promise<CacheEntry[]> {
     this.ensureAlive();
     return this._nm.listChunks(this._instanceId, key);
   }
 
-  setEvictionGranularity(key: string, granularity: string): void {
+  async setEvictionGranularity(key: string, granularity: string): Promise<void> {
     this.ensureAlive();
-    this._nm.setEvictionGranularity(this._instanceId, key, granularity);
+    return this._nm.setEvictionGranularity(this._instanceId, key, granularity);
   }
 
-  sync(removeOrphans: boolean = true): SyncResult {
+  async sync(removeOrphans: boolean = true): Promise<SyncResult> {
     this.ensureAlive();
     return this._nm.sync(this._instanceId, removeOrphans);
   }
@@ -220,21 +243,21 @@ export class MediaCache {
     this._nm.cancelAllDownloads(this._instanceId);
   }
 
-  createVideoSource(key: string, url: string): VideoSource {
+  async createVideoSource(key: string, url: string): Promise<VideoSource> {
     this.ensureAlive();
     return this._nm.createVideoSource(this._instanceId, key, url);
   }
 
-  createStreamingSession(
+  async createStreamingSession(
     key: string,
     url: string,
     prefetchStrategy: PrefetchStrategy = 'progressive',
     cacheStrategy: CacheStrategy = 'cache-first',
-  ): StreamingSessionInfo {
+  ): Promise<StreamingSessionInfo> {
     this.ensureAlive();
     const strategyNum = prefetchStrategy === 'full' ? 1 : 0;
     const cacheStrategyNum = STRATEGY_MAP[cacheStrategy];
-    const sessionId = this._nm.createStreamingSession(this._instanceId, key, url, strategyNum, cacheStrategyNum);
+    const sessionId = await this._nm.createStreamingSession(this._instanceId, key, url, strategyNum, cacheStrategyNum);
     return { sessionId, key };
   }
 
@@ -243,12 +266,12 @@ export class MediaCache {
     this._nm.destroyStreamingSession(this._instanceId, sessionId);
   }
 
-  getBufferedRanges(key: string): ByteRange[] {
+  async getBufferedRanges(key: string): Promise<ByteRange[]> {
     this.ensureAlive();
     return this._nm.getBufferedRanges(this._instanceId, key);
   }
 
-  getTotalSize(key: string): number {
+  async getTotalSize(key: string): Promise<number> {
     this.ensureAlive();
     return this._nm.getTotalSize(this._instanceId, key);
   }
@@ -267,7 +290,7 @@ export class MediaCache {
     this.ensureAlive();
     const typeNum = EVENT_TYPE_MAP[eventType];
 
-    const id = this._nm.on(this._instanceId, typeNum);
+    let listenerId: number | undefined;
     const emitter = new NativeEventEmitter(NativeModules.MediaCacheNative);
     const sub = emitter.addListener('MediaCacheEvent', (data: any) => {
       if (data.instanceId === this._instanceId && data.type === typeNum) {
@@ -279,9 +302,14 @@ export class MediaCache {
         });
       }
     });
+
+    this._nm.on(this._instanceId, typeNum).then((id) => {
+      listenerId = id;
+    });
+
     return () => {
-      if (!this._destroyed) {
-        this._nm.removeListener(this._instanceId, id);
+      if (!this._destroyed && listenerId !== undefined) {
+        this._nm.removeListener(this._instanceId, listenerId);
       }
       sub.remove();
     };

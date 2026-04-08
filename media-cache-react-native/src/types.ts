@@ -260,40 +260,42 @@ export interface NativeCreateConfig {
 }
 
 /**
- * Low-level NativeModule bridge contract.
+ * Low-level NativeModule / TurboModule bridge contract.
  * All methods take an instanceId as the first argument to identify which
- * cache instance to operate on. JSI HostObjects don't need this (the object
- * IS the instance), but the NativeModule path does.
+ * cache instance to operate on.
+ *
+ * Every method that previously blocked the JS thread is now Promise-based.
+ * Fire-and-forget commands remain void.
  */
 export interface NativeMediaCache {
-  create(config: NativeCreateConfig): number;
+  create(config: NativeCreateConfig): Promise<number>;
   destroy(instanceId: number): void;
 
-  get(instanceId: number, url: string, options: Record<string, unknown>): CacheResult | Promise<CacheResult>;
-  has(instanceId: number, key: string): boolean;
+  get(instanceId: number, url: string, options: Record<string, unknown>): Promise<CacheResult>;
+  has(instanceId: number, key: string): Promise<boolean>;
   invalidate(instanceId: number, key: string): void;
   pin(instanceId: number, key: string): Promise<void>;
   unpin(instanceId: number, key: string): Promise<void>;
-  invalidateByTag(instanceId: number, tag: string): number;
+  invalidateByTag(instanceId: number, tag: string): Promise<number>;
   clear(instanceId: number): void;
-  stats(instanceId: number): CacheStats;
-  metrics(instanceId: number): CacheMetrics;
+  stats(instanceId: number): Promise<CacheStats>;
+  metrics(instanceId: number): Promise<CacheMetrics>;
   resetMetrics(instanceId: number): void;
-  listAll(instanceId: number): CacheEntry[];
-  getEntry(instanceId: number, key: string): CacheEntry | null;
-  listChunks(instanceId: number, key: string): CacheEntry[];
-  setEvictionGranularity(instanceId: number, key: string, granularity: string): void;
-  sync(instanceId: number, removeOrphans: boolean): SyncResult;
+  listAll(instanceId: number): Promise<CacheEntry[]>;
+  getEntry(instanceId: number, key: string): Promise<CacheEntry | null>;
+  listChunks(instanceId: number, key: string): Promise<CacheEntry[]>;
+  setEvictionGranularity(instanceId: number, key: string, granularity: string): Promise<void>;
+  sync(instanceId: number, removeOrphans: boolean): Promise<SyncResult>;
   cancelDownload(instanceId: number, key: string): void;
   cancelAllDownloads(instanceId: number): void;
-  createVideoSource(instanceId: number, key: string, url: string): VideoSource;
-  on(instanceId: number, eventType: number, callback: (event: CacheEvent) => void): number;
+  createVideoSource(instanceId: number, key: string, url: string): Promise<VideoSource>;
+  on(instanceId: number, eventType: number): Promise<number>;
   removeListener(instanceId: number, id: number): void;
 
-  createStreamingSession(instanceId: number, key: string, url: string, prefetchStrategy: number, cacheStrategy: number): number;
+  createStreamingSession(instanceId: number, key: string, url: string, prefetchStrategy: number, cacheStrategy: number): Promise<number>;
   destroyStreamingSession(instanceId: number, sessionId: number): void;
-  getBufferedRanges(instanceId: number, key: string): ByteRange[];
-  getTotalSize(instanceId: number, key: string): number;
+  getBufferedRanges(instanceId: number, key: string): Promise<ByteRange[]>;
+  getTotalSize(instanceId: number, key: string): Promise<number>;
   requestRange(instanceId: number, sessionId: number, start: number, end: number): void;
   sessionPlayerIdle(instanceId: number, sessionId: number): void;
 }

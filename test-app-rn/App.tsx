@@ -1,8 +1,8 @@
-import React, { useMemo } from 'react';
-import { Platform, Text } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Platform, Text, View, ActivityIndicator, StyleSheet } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { CacheProvider, createReactNativeCache } from 'media-cache/react-native';
+import { CacheProvider, createReactNativeCache, type MediaCacheBackend } from 'media-cache/react-native';
 import { BasicCacheScreen } from './src/screens/BasicCacheScreen';
 import { StrategiesScreen } from './src/screens/StrategiesScreen';
 import { DownloadsScreen } from './src/screens/DownloadsScreen';
@@ -19,13 +19,12 @@ const TAB_ICONS: Record<string, string> = {
   Video: '\u{25B6}\u{FE0F}',
 };
 
-function buildCache() {
+async function buildCache(): Promise<MediaCacheBackend> {
   const isNative = Platform.OS === 'android' || Platform.OS === 'ios';
 
   if (isNative) {
-    // Native platforms MUST use the native C++ backend — no fallback.
     const { createNativeBackend } = require('media-cache-react-native');
-    const nativeBackend = createNativeBackend({
+    const nativeBackend = await createNativeBackend({
       name: 'mediacache',
       location: 'cache',
       maxSizeBytes: 100 * 1024 * 1024,
@@ -63,7 +62,33 @@ function buildCache() {
 }
 
 export default function App() {
-  const cache = useMemo(() => buildCache(), []);
+  const [cache, setCache] = useState<MediaCacheBackend | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    buildCache()
+      .then((c) => { if (!cancelled) setCache(c); })
+      .catch((e) => { if (!cancelled) setError(e?.message ?? 'Failed to init cache'); });
+    return () => { cancelled = true; };
+  }, []);
+
+  if (error) {
+    return (
+      <View style={loadStyles.container}>
+        <Text style={loadStyles.errorText}>Cache init failed: {error}</Text>
+      </View>
+    );
+  }
+
+  if (!cache) {
+    return (
+      <View style={loadStyles.container}>
+        <ActivityIndicator size="large" color="#e94560" />
+        <Text style={loadStyles.loadingText}>Initializing cache...</Text>
+      </View>
+    );
+  }
 
   return (
     <CacheProvider value={cache}>
@@ -95,3 +120,15 @@ export default function App() {
     </CacheProvider>
   );
 }
+
+const loadStyles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#1a1a2e',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 16,
+  },
+  loadingText: { color: '#888', fontSize: 14 },
+  errorText: { color: '#e94560', fontSize: 14, textAlign: 'center', paddingHorizontal: 32 },
+});

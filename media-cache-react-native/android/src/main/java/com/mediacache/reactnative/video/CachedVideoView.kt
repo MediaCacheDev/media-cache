@@ -30,7 +30,11 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     private var prefetchStrategy = VideoPrefetchStrategy.PROGRESSIVE
     private var cacheStrategy = CacheStrategy.CACHE_FIRST
     private var isPaused = false
+    private var showControls = true
     private var cacheInstanceId: Int = 0
+    private var pendingSetup: Runnable? = null
+    private var activeUrl: String? = null
+    private var activeInstanceId: Int = -1
 
     init {
         playerView.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
@@ -46,20 +50,42 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     }
 
     fun setCacheInstanceId(id: Int) {
+        if (cacheInstanceId == id) return
         cacheInstanceId = id
+        scheduleSetupIfReady()
     }
 
     fun setSource(key: String, url: String, strategy: String, cacheSt: String) {
-        currentKey = key
-        currentUrl = url
-        prefetchStrategy = when (strategy) {
+        val newPrefetch = when (strategy) {
             "full" -> VideoPrefetchStrategy.FULL
             else -> VideoPrefetchStrategy.PROGRESSIVE
         }
-        cacheStrategy = CacheStrategy.entries.getOrElse(
+        val newCacheSt = CacheStrategy.entries.getOrElse(
             CACHE_STRATEGY_MAP[cacheSt] ?: 0
         ) { CacheStrategy.CACHE_FIRST }
-        setupPlayer()
+        if (currentKey == key && currentUrl == url && prefetchStrategy == newPrefetch && cacheStrategy == newCacheSt) return
+        currentKey = key
+        currentUrl = url
+        prefetchStrategy = newPrefetch
+        cacheStrategy = newCacheSt
+        scheduleSetupIfReady()
+    }
+
+    /**
+     * Defer setupPlayer to the next frame so all props from a single React
+     * update (source, cacheInstanceId, paused …) are applied before we build
+     * the ExoPlayer. On Fabric the prop-set order is non-deterministic.
+     */
+    private fun scheduleSetupIfReady() {
+        if (currentUrl == null) return
+        pendingSetup?.let { removeCallbacks(it) }
+        pendingSetup = Runnable {
+            pendingSetup = null
+            if (currentUrl != activeUrl || cacheInstanceId != activeInstanceId) {
+                setupPlayer()
+            }
+        }
+        post(pendingSetup!!)
     }
 
     companion object {
@@ -78,7 +104,9 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     }
 
     fun setControls(show: Boolean) {
+        showControls = show
         playerView.useController = show
+        if (show && player != null) playerView.showController()
     }
 
     fun seekTo(positionMs: Long) {
@@ -108,6 +136,9 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
             ownedCache = mc
         }
 
+        activeUrl = url
+        activeInstanceId = cacheInstanceId
+
         val dsFactory = CacheDataSourceFactory(mc.getNativePtr(), prefetchStrategy, cacheStrategy)
         val exo = ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dsFactory))
@@ -136,7 +167,8 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         exo.prepare()
 
         playerView.player = exo
-        playerView.showController()
+        playerView.useController = showControls
+        if (showControls) playerView.showController()
         player = exo
 
         startProgressReporting()
@@ -167,6 +199,8 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     }
 
     fun tearDown() {
+        pendingSetup?.let { removeCallbacks(it) }
+        pendingSetup = null
         progressRunnable?.let { removeCallbacks(it) }
         progressRunnable = null
         playerView.player = null
@@ -174,6 +208,8 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         player = null
         ownedCache?.destroy()
         ownedCache = null
+        activeUrl = null
+        activeInstanceId = -1
     }
 
     override fun onDetachedFromWindow() {

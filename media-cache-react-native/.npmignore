@@ -1,0 +1,4 @@
+android/build/
+ios/vendor/lib/
+node_modules/
+*.tgz

@@ -233,9 +233,9 @@ class MediaCache private constructor(nativePtr: Long) {
         url: String,
         strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
         ttl: Long = -1
-    ): CacheResult = get(url, GetOptions(strategy = strategy, ttl = ttl))
+    ): CacheResult? = get(url, GetOptions(strategy = strategy, ttl = ttl))
 
-    suspend fun get(url: String, options: GetOptions): CacheResult = withContext(Dispatchers.IO) {
+    suspend fun get(url: String, options: GetOptions): CacheResult? = withContext(Dispatchers.IO) {
         checkNotDestroyed()
         parseGetResult(NativeBridge.get(
             nativePtr, url,

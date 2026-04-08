@@ -39,12 +39,19 @@ function nativeEventToBackend(
 /**
  * NativeBackend wraps the C++ native module (`MediaCache`) to satisfy
  * the unified `MediaCacheBackend` interface.
+ *
+ * Use the async factory `createNativeBackend()` or `NativeBackend.create()`.
  */
 export class NativeBackend implements MediaCacheBackend {
   private _cache: MediaCache;
 
-  constructor(config: MediaCacheConfig) {
-    this._cache = new MediaCache(config);
+  private constructor(cache: MediaCache) {
+    this._cache = cache;
+  }
+
+  static async create(config: MediaCacheConfig): Promise<NativeBackend> {
+    const cache = await MediaCache.create(config);
+    return new NativeBackend(cache);
   }
 
   /** Access the underlying native MediaCache for advanced use. */
@@ -70,10 +77,10 @@ export class NativeBackend implements MediaCacheBackend {
       })
       .then(
         (r): BackendCacheResult => ({
-          uri: r.uri,
-          fromCache: r.fromCache,
-          key: r.key,
-          sizeBytes: r.sizeBytes,
+          uri: r!.uri,
+          fromCache: r!.fromCache,
+          key: r!.key,
+          sizeBytes: r!.sizeBytes,
         }),
       ) as Promise<BackendCacheResult> & { cancel?: () => void };
 
@@ -93,7 +100,7 @@ export class NativeBackend implements MediaCacheBackend {
   }
 
   async stats(): Promise<BackendCacheStats> {
-    const s = this._cache.stats();
+    const s = await this._cache.stats();
     return {
       totalSize: s.totalSize,
       maxSize: s.maxSize,
@@ -104,7 +111,7 @@ export class NativeBackend implements MediaCacheBackend {
   }
 
   async metrics(): Promise<BackendCacheMetrics> {
-    const m = this._cache.metrics();
+    const m = await this._cache.metrics();
     return {
       totalRequests: m.totalRequests,
       cacheHits: m.cacheHits,
@@ -126,11 +133,14 @@ export class NativeBackend implements MediaCacheBackend {
   }
 
   async list(): Promise<BackendCacheEntry[]> {
-    return this._cache.listAll();
+    const entries = await this._cache.listAll();
+    return entries.map((e) => ({ ...e, pinned: e.pinned ?? false }));
   }
 
   async getEntry(key: string): Promise<BackendCacheEntry | null> {
-    return this._cache.getEntry(key);
+    const entry = await this._cache.getEntry(key);
+    if (!entry) return null;
+    return { ...entry, pinned: entry.pinned ?? false };
   }
 
   on(
@@ -142,7 +152,7 @@ export class NativeBackend implements MediaCacheBackend {
     return this._cache.on(nativeEvent, (e) => cb(nativeEventToBackend(event, e)));
   }
 
-  createVideoSource(key: string, url: string): BackendVideoSource {
+  async createVideoSource(key: string, url: string): Promise<BackendVideoSource> {
     return this._cache.createVideoSource(key, url);
   }
 
@@ -175,7 +185,7 @@ export class NativeBackend implements MediaCacheBackend {
  * import { createNativeBackend } from "media-cache-react-native";
  * import { CacheProvider } from "media-cache/react-native";
  *
- * const cache = createNativeBackend({
+ * const cache = await createNativeBackend({
  *   name: "media",
  *   location: "cache",
  *   maxSizeBytes: 500 * 1024 * 1024,
@@ -186,6 +196,6 @@ export class NativeBackend implements MediaCacheBackend {
  * </CacheProvider>
  * ```
  */
-export function createNativeBackend(config: MediaCacheConfig): NativeBackend {
-  return new NativeBackend(config);
+export async function createNativeBackend(config: MediaCacheConfig): Promise<NativeBackend> {
+  return NativeBackend.create(config);
 }

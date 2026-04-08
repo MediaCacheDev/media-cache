@@ -76,11 +76,21 @@ export function VideoStreamingScreen() {
         // creates a StreamingSession keyed by source.key.
         const nativeKey = Platform.OS === 'android' ? DemoConfig.VIDEO_URL : CACHE_KEY;
         try {
-          if (cache.getBufferedRanges) ranges = await cache.getBufferedRanges(nativeKey);
-        } catch {}
+          if (cache.getBufferedRanges) {
+            ranges = await cache.getBufferedRanges(nativeKey);
+            if (isActive) console.log('[VideoDebug] ranges:', JSON.stringify(ranges).slice(0, 200), 'len:', ranges?.length);
+          }
+        } catch (e: any) {
+          console.error('[VideoDebug] getBufferedRanges error:', e?.message);
+        }
         try {
-          if (cache.getTotalSize) total = await cache.getTotalSize(nativeKey);
-        } catch {}
+          if (cache.getTotalSize) {
+            total = await cache.getTotalSize(nativeKey);
+            if (isActive) console.log('[VideoDebug] totalSize:', total);
+          }
+        } catch (e: any) {
+          console.error('[VideoDebug] getTotalSize error:', e?.message);
+        }
       }
 
       setBufferedRanges(ranges);

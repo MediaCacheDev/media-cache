@@ -135,7 +135,7 @@ export interface MediaCacheBackend {
    * Create a video source for native player integration.
    * Only meaningful on the native backend — JS backend returns a simple file URI.
    */
-  createVideoSource?(key: string, url: string): BackendVideoSource;
+  createVideoSource?(key: string, url: string): BackendVideoSource | Promise<BackendVideoSource>;
 
   /** Cancel a download by key. */
   cancelDownload?(key: string): void;
