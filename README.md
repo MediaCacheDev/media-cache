@@ -366,9 +366,16 @@ React Native supports two backends behind a unified `MediaCacheBackend` interfac
 | Backend | Package | Bridge | Video Streaming | When to use |
 |---------|---------|--------|-----------------|-------------|
 | **JS Backend** | `media-cache/react-native` | — | MSE (web only) | Web / React Native Web, or when native compilation isn't needed |
-| **Native Backend** | `media-cache-react-native` | NativeModules | `<CachedVideo>` (ExoPlayer / AVPlayer) | iOS / Android — C++ core with streaming video |
+| **Native Backend** | `media-cache-react-native` | TurboModules / NativeModules | `<CachedVideo>` (ExoPlayer / AVPlayer) | iOS / Android — C++ core with streaming video |
 
-The native backend wraps the same Android (`mediacache-android`) and iOS (`MediaCacheKit`) SDKs used by the native demo apps. It communicates via **NativeModules** (compatible with both old and new React Native architectures). Multiple independent cache instances are supported.
+The native backend wraps the same Android (`mediacache-android`) and iOS (`MediaCacheKit`) SDKs used by the native demo apps. Both React Native architectures are supported and **auto-detected at runtime**:
+
+| Architecture | Bridge | How it works |
+|---|---|---|
+| **New Architecture** (Fabric + TurboModules) | JSI via codegen spec | Methods are dispatched via direct C++ function calls through JSI — no JSON serialization or async bridge hops. All methods return Promises and execute on background threads, so the JS thread is never blocked. The TypeScript spec (`NativeMediaCache.ts`) drives codegen for both iOS (Obj-C++) and Android (Kotlin). |
+| **Old Architecture** (Paper + Bridge) | Async JSON bridge | Falls back to `NativeModules.MediaCacheNative` automatically when TurboModules are unavailable. |
+
+No configuration is needed — `media-cache-react-native` checks `TurboModuleRegistry` first and falls back to `NativeModules` transparently. All methods are fully async (Promise-based) on both architectures, so the JS thread is never blocked. Multiple independent cache instances are supported.
 
 ### Installation
 
@@ -470,12 +477,12 @@ For advanced control, the streaming session API provides direct access to downlo
 ```typescript
 import { MediaCache } from "media-cache-react-native";
 
-const cache = new MediaCache({ name: "media", maxSizeBytes: 500 * 1024 * 1024 });
-const session = cache.createStreamingSession("video-key", videoUrl, "progressive");
+const cache = await MediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 });
+const session = await cache.createStreamingSession("video-key", videoUrl, "progressive");
 
-// Query buffer state
-const ranges = cache.getBufferedRanges("video-key"); // [{start, end}, ...]
-const total = cache.getTotalSize("video-key");        // bytes or -1
+// Query buffer state (all async — never blocks the JS thread)
+const ranges = await cache.getBufferedRanges("video-key"); // [{start, end}, ...]
+const total = await cache.getTotalSize("video-key");        // bytes or -1
 
 // Control downloads
 cache.requestRange(session.sessionId, 0, 5_000_000);
@@ -488,7 +495,7 @@ cache.destroy(); // releases the native C++ instance
 
 ### Native cache configuration
 
-Each `createNativeBackend()` (or `new MediaCache()`) call creates a separate C++ `libmediacache` instance via the native SDK. The `name` field is required and becomes a subdirectory under the resolved location:
+Each `createNativeBackend()` (or `MediaCache.create()`) call creates a separate C++ `libmediacache` instance via the native SDK. The `name` field is required and becomes a subdirectory under the resolved location:
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
