@@ -42,7 +42,7 @@ class MediaCacheAndroid {
       'idleDecayHalfLifeDays': config.idleCacheDecay.halfLifeDays,
       'idleDecayMinBudgetBytes': config.idleCacheDecay.minBudgetBytes,
       'idleDecaySweepIntervalHours': config.idleCacheDecay.sweepIntervalHours,
-      'videoChunkingEnabled': config.videoChunking?.enabled ?? false,
+      'videoChunkingEnabled': (config.videoChunking?.enabled ?? false) ? 1 : 0,
       'videoChunkSizeBytes': config.videoChunking?.chunkSizeBytes ?? 2 * 1024 * 1024,
       'videoChunkDefaultEvictionGranularity': config.videoChunking?.defaultEvictionGranularity ?? 'video',
     });
