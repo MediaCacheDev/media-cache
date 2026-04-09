@@ -16,7 +16,7 @@
       "package": "com.mediacache.demo"
     },
     "ios": {
-      "bundleIdentifier": "com.mediacache.demo"
+      "bundleIdentifier": "com.mediacache.demo.rn.ios"
     }
   }
 }
