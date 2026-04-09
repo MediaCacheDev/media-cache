@@ -152,15 +152,28 @@ fun StrategiesScreen(cache: MediaCache) {
                             val t0 = System.currentTimeMillis()
                             try {
                                 val result = cache.get(selectedUrl, strategy = selectedStrategy)
-                                history.add(
-                                    0,
-                                    StrategyResult(
-                                        strategy = selectedStrategy,
-                                        fromCache = result.fromCache,
-                                        sizeBytes = result.sizeBytes,
-                                        timeMs = System.currentTimeMillis() - t0
+                                if (result != null) {
+                                    history.add(
+                                        0,
+                                        StrategyResult(
+                                            strategy = selectedStrategy,
+                                            fromCache = result.fromCache,
+                                            sizeBytes = result.sizeBytes,
+                                            timeMs = System.currentTimeMillis() - t0
+                                        )
                                     )
-                                )
+                                } else {
+                                    history.add(
+                                        0,
+                                        StrategyResult(
+                                            strategy = selectedStrategy,
+                                            fromCache = false,
+                                            sizeBytes = 0,
+                                            timeMs = System.currentTimeMillis() - t0,
+                                            error = "Not found in cache"
+                                        )
+                                    )
+                                }
                             } catch (e: Exception) {
                                 history.add(
                                     0,

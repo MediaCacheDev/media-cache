@@ -157,14 +157,25 @@ struct StrategiesView: View {
                     lastResult = result
                     lastError = nil
                     lastElapsedMs = elapsed
-                    history.insert(StrategyLogEntry(
-                        url: url,
-                        strategy: strategy,
-                        fromCache: result.fromCache,
-                        sizeBytes: result.sizeBytes,
-                        elapsedMs: elapsed,
-                        error: nil
-                    ), at: 0)
+                    if let result = result {
+                        history.insert(StrategyLogEntry(
+                            url: url,
+                            strategy: strategy,
+                            fromCache: result.fromCache,
+                            sizeBytes: result.sizeBytes,
+                            elapsedMs: elapsed,
+                            error: nil
+                        ), at: 0)
+                    } else {
+                        history.insert(StrategyLogEntry(
+                            url: url,
+                            strategy: strategy,
+                            fromCache: false,
+                            sizeBytes: 0,
+                            elapsedMs: elapsed,
+                            error: "Not found in cache"
+                        ), at: 0)
+                    }
                     isFetching = false
                 }
             } catch {

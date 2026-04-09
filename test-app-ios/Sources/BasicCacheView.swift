@@ -134,9 +134,13 @@ struct BasicCacheView: View {
                 let elapsed = (CFAbsoluteTimeGetCurrent() - start) * 1000
                 await MainActor.run {
                     if let idx = items.firstIndex(where: { $0.url == url }) {
-                        items[idx].status = result.fromCache ? .cached : .network
-                        items[idx].sizeBytes = result.sizeBytes
-                        items[idx].elapsedMs = elapsed
+                        if let result = result {
+                            items[idx].status = result.fromCache ? .cached : .network
+                            items[idx].sizeBytes = result.sizeBytes
+                            items[idx].elapsedMs = elapsed
+                        } else {
+                            items[idx].status = .idle
+                        }
                     }
                     refreshStats()
                 }
@@ -162,9 +166,13 @@ struct BasicCacheView: View {
                     let elapsed = (CFAbsoluteTimeGetCurrent() - start) * 1000
                     await MainActor.run {
                         if let idx = items.firstIndex(where: { $0.url == url }) {
-                            items[idx].status = result.fromCache ? .cached : .network
-                            items[idx].sizeBytes = result.sizeBytes
-                            items[idx].elapsedMs = elapsed
+                            if let result = result {
+                                items[idx].status = result.fromCache ? .cached : .network
+                                items[idx].sizeBytes = result.sizeBytes
+                                items[idx].elapsedMs = elapsed
+                            } else {
+                                items[idx].status = .idle
+                            }
                         }
                     }
                 } catch {

@@ -147,6 +147,9 @@
 - (void)requestRangeFrom:(int64_t)start to:(int64_t)end {
     (*_sessionPtr)->requestRange(start, end);
 }
+- (void)setTotalSize:(int64_t)totalSize {
+    (*_sessionPtr)->setTotalSize(totalSize);
+}
 - (void)playerIdle {
     (*_sessionPtr)->playerIdle();
 }
@@ -387,12 +390,23 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity {
 }
 
 - (NSData *)readBlockingKey:(NSString *)key start:(int64_t)start end:(int64_t)end {
+    return [self readBlockingKey:key start:start end:end timeoutMs:10000];
+}
+
+- (NSData *)readBlockingKey:(NSString *)key start:(int64_t)start end:(int64_t)end timeoutMs:(int64_t)timeoutMs {
     int length = (int)(end - start);
     if (length <= 0) return nil;
     std::vector<uint8_t> buf(length);
-    int n = _cache->readBlockingInto(std::string(key.UTF8String), start, end, buf.data(), length);
+    int n = _cache->readBlockingInto(std::string(key.UTF8String), start, end, buf.data(), length,
+                                     std::chrono::milliseconds(timeoutMs));
     if (n <= 0) return nil;
     return [NSData dataWithBytes:buf.data() length:n];
+}
+
+- (int64_t)getTotalSize:(NSString *)key {
+    auto entry = _cache->getMetadata(std::string(key.UTF8String));
+    if (!entry.has_value()) return -1;
+    return entry->totalSize;
 }
 
 - (MCStreamingSession *)createSessionWithKey:(NSString *)key

@@ -20,10 +20,13 @@ struct CacheEntry {
     std::vector<std::string> tags;
     bool complete = false;
     std::string integrity;        // expected content hash (e.g. "sha256-abc...")
+    std::string etag;             // ETag from response, for conditional revalidation
+    std::string lastModified;     // Last-Modified from response, for conditional revalidation
     int64_t signedUrlExpiresAt = 0; // epoch ms, 0 = not a signed URL
     double score = 0.0;           // decay score — updated on every access
     int64_t accessCount = 0;      // total cache hits
     bool pinned = false;          // pinned entries survive eviction (only TTL removes them)
+    bool stale = false;            // requires revalidation before serving (no-cache / must-revalidate)
 
     // Chunk-level video support
     std::string parentKey;              // non-empty for chunk entries; references the parent video key

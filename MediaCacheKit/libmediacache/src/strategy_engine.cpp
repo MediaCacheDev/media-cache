@@ -4,11 +4,97 @@
 #include <mediacache/integrity.h>
 #include <mediacache/cache_key.h>
 #include <mediacache/signed_url.h>
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <future>
+#include <regex>
 #include <thread>
 
 namespace mediacache {
+
+static std::string toLower(const std::string& s) {
+    std::string out = s;
+    std::transform(out.begin(), out.end(), out.begin(),
+                   [](unsigned char c) { return std::tolower(c); });
+    return out;
+}
+
+// Case-insensitive header lookup (HTTP header names are case-insensitive)
+static std::string getHeader(
+    const std::unordered_map<std::string, std::string>& headers,
+    const std::string& name) {
+    auto it = headers.find(name);
+    if (it != headers.end()) return it->second;
+    // Try lowercase
+    auto lower = toLower(name);
+    it = headers.find(lower);
+    if (it != headers.end()) return it->second;
+    // Brute force search
+    for (const auto& [k, v] : headers) {
+        if (toLower(k) == lower) return v;
+    }
+    return {};
+}
+
+TtlResult resolveTtl(
+    const std::unordered_map<std::string, std::string>& responseHeaders,
+    int64_t optsTtl,
+    int64_t defaultTtl,
+    bool ignoreServerHeaders) {
+    // User-first: explicit TTL short-circuits — headers are never consulted
+    if (optsTtl != kTtlUnset) return {optsTtl, false, false};
+    if (defaultTtl != kTtlUnset) return {defaultTtl, false, false};
+
+    // No TTL set — check if headers are ignored (Cache-Everything Mode)
+    if (ignoreServerHeaders) return {kTtlUnset, false, false};
+
+    // Server-Driven Mode: parse Cache-Control / Expires
+    auto cacheControl = getHeader(responseHeaders, "Cache-Control");
+    if (!cacheControl.empty()) {
+        auto cc = toLower(cacheControl);
+
+        if (cc.find("immutable") != std::string::npos) return {kTtlUnset, false, false};
+
+        bool needsRevalidation = cc.find("no-cache") != std::string::npos
+                              || cc.find("must-revalidate") != std::string::npos;
+
+        if (cc.find("no-store") != std::string::npos && !needsRevalidation) {
+            return {kTtlUnset, false, true};
+        }
+
+        if (needsRevalidation) {
+            std::regex maxAgeRe("max-age=(\\d+)");
+            std::smatch match;
+            int64_t ttl = kTtlUnset;
+            if (std::regex_search(cc, match, maxAgeRe)) {
+                ttl = std::stoll(match[1].str());
+            }
+            return {ttl, true, false};
+        }
+
+        if (cc.find("no-store") != std::string::npos) return {kTtlUnset, false, true};
+
+        std::regex maxAgeRe("max-age=(\\d+)");
+        std::smatch match;
+        if (std::regex_search(cc, match, maxAgeRe)) {
+            return {std::stoll(match[1].str()), false, false};
+        }
+    }
+
+    auto expires = getHeader(responseHeaders, "Expires");
+    if (!expires.empty()) {
+        struct tm tm{};
+        if (strptime(expires.c_str(), "%a, %d %b %Y %H:%M:%S", &tm)) {
+            auto expiresTime = std::chrono::system_clock::from_time_t(timegm(&tm));
+            auto now = std::chrono::system_clock::now();
+            auto diffMs = std::chrono::duration_cast<std::chrono::milliseconds>(expiresTime - now).count();
+            return {std::max(static_cast<decltype(diffMs)>(0), diffMs / 1000), false, false};
+        }
+    }
+
+    return {kTtlUnset, false, false};
+}
 
 StrategyEngine::StrategyEngine(CacheIndex& index, RangeStore& store,
                                DownloadManager& downloads, EvictionManager& eviction,
@@ -25,7 +111,7 @@ bool StrategyEngine::isExpired(const CacheEntry& entry) const {
 
     auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
-    return now > entry.expiresAt;
+    return now >= entry.expiresAt;
 }
 
 GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
@@ -63,7 +149,7 @@ GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
 GetResult StrategyEngine::executeCacheFirst(const std::string& key, const std::string& url,
                                             const GetOptions& opts) {
     auto entry = index_.get(key);
-    if (entry.has_value() && !isExpired(*entry) && store_.getCachedBytes(key) > 0) {
+    if (entry.has_value() && !entry->stale && !isExpired(*entry) && store_.getCachedBytes(key) > 0) {
         eviction_.touch(key);
         GetResult result;
         result.key = key;
@@ -156,12 +242,42 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
         req.url = url;
         req.priority = DownloadPriority::Low;
         req.headers = opts.headers;
+        // Add conditional request headers for ETag revalidation
+        if (entry.has_value()) {
+            if (!entry->etag.empty()) {
+                req.headers["If-None-Match"] = entry->etag;
+            }
+            if (!entry->lastModified.empty()) {
+                req.headers["If-Modified-Since"] = entry->lastModified;
+            }
+        }
         auto tags = opts.tags;
-        int64_t ttl = defaultTTL_;
-        downloads_.enqueue(req, nullptr, [this, key, url, tags, ttl](const DownloadResult& dr) {
+        int64_t optsTtl = opts.ttl;
+        int64_t defTtl = defaultTTL_;
+        bool ignoreHdrs = opts.ignoreServerHeaders || ignoreServerHeaders_;
+        downloads_.enqueue(req, nullptr, [this, key, url, tags, optsTtl, defTtl, ignoreHdrs](const DownloadResult& dr) {
             if (dr.success) {
                 auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
                     std::chrono::system_clock::now().time_since_epoch()).count();
+                TtlResult ttlResult = resolveTtl(dr.responseHeaders, optsTtl, defTtl, ignoreHdrs);
+
+                if (ttlResult.skipStore) return;
+
+                // 304 Not Modified — just refresh TTL on the existing entry
+                if (dr.httpStatus == 304) {
+                    auto existing = index_.get(key);
+                    if (existing.has_value()) {
+                        CacheEntry refreshed = *existing;
+                        refreshed.lastAccessedAt = now;
+                        refreshed.stale = ttlResult.stale;
+                        if (ttlResult.ttl >= 0) {
+                            refreshed.expiresAt = now + ttlResult.ttl * 1000;
+                        }
+                        index_.put(refreshed);
+                    }
+                    return;
+                }
+
                 CacheEntry updated;
                 updated.key = key;
                 updated.url = url;
@@ -169,10 +285,15 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
                 updated.cachedBytes = dr.bytesDownloaded;
                 updated.lastAccessedAt = now;
                 updated.tags = tags;
-                if (ttl > 0) {
-                    updated.expiresAt = now + ttl * 1000;
+                updated.stale = ttlResult.stale;
+                if (ttlResult.ttl >= 0) {
+                    updated.expiresAt = now + ttlResult.ttl * 1000;
                 }
                 updated.complete = (dr.totalSize > 0 && dr.bytesDownloaded >= dr.totalSize);
+                auto etagIt = dr.responseHeaders.find("etag");
+                if (etagIt != dr.responseHeaders.end()) updated.etag = etagIt->second;
+                auto lmIt = dr.responseHeaders.find("last-modified");
+                if (lmIt != dr.responseHeaders.end()) updated.lastModified = lmIt->second;
                 index_.put(updated);
             }
         });
@@ -216,13 +337,52 @@ GetResult StrategyEngine::executeCacheOnly(const std::string& key, const std::st
     }
     GetResult miss;
     miss.key = key;
-    miss.error = "CACHE_ONLY_MISS: no cached entry for key \"" + key + "\"";
     return miss;
 }
 
 GetResult StrategyEngine::executeNetworkOnly(const std::string& key, const std::string& url,
                                              const GetOptions& opts) {
-    return fetchAndStore(key, url, opts);
+    if (events_) {
+        CacheEvent ev{};
+        ev.type = EventType::DownloadStarted;
+        ev.key = key;
+        events_->emit(ev);
+    }
+
+    HttpRequest req;
+    req.url = url;
+    req.method = "GET";
+    req.headers = opts.headers;
+
+    HttpResponse resp = downloads_.http().execute(req);
+
+    if (resp.statusCode == 0 || resp.statusCode >= 500 || !resp.error.empty()) {
+        if (events_) {
+            CacheEvent ev{};
+            ev.type = EventType::DownloadFailed;
+            ev.key = key;
+            ev.reason = resp.error.empty() ? "HTTP " + std::to_string(resp.statusCode) : resp.error;
+            events_->emit(ev);
+        }
+        GetResult result;
+        result.key = key;
+        result.error = resp.error.empty() ? "HTTP " + std::to_string(resp.statusCode) : resp.error;
+        return result;
+    }
+
+    if (events_) {
+        CacheEvent ev{};
+        ev.type = EventType::DownloadCompleted;
+        ev.key = key;
+        ev.sizeBytes = static_cast<int64_t>(resp.body.size());
+        events_->emit(ev);
+    }
+
+    GetResult result;
+    result.key = key;
+    result.fromCache = false;
+    result.sizeBytes = static_cast<int64_t>(resp.body.size());
+    return result;
 }
 
 GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::string& url,
@@ -264,6 +424,18 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
     req.priority = opts.priority;
     req.headers = opts.headers;
 
+    // Conditional request: send If-None-Match / If-Modified-Since for revalidation.
+    // Skip for network-only — always wants a full fresh response.
+    auto existingEntry = index_.get(key);
+    if (opts.strategy != CacheStrategy::NetworkOnly && existingEntry.has_value()) {
+        if (!existingEntry->etag.empty()) {
+            req.headers["If-None-Match"] = existingEntry->etag;
+        }
+        if (!existingEntry->lastModified.empty()) {
+            req.headers["If-Modified-Since"] = existingEntry->lastModified;
+        }
+    }
+
     downloads_.enqueue(req, nullptr,
         [&promise](const DownloadResult& result) {
             promise.set_value(result);
@@ -300,6 +472,35 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
         return GetResult{};
     }
 
+    // 304 Not Modified — revalidation successful, refresh TTL and return cached data
+    if (dr.httpStatus == 304 && existingEntry.has_value()) {
+        auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+
+        TtlResult ttlResult = resolveTtl(dr.responseHeaders, opts.ttl, defaultTTL_,
+                                          opts.ignoreServerHeaders || ignoreServerHeaders_);
+        CacheEntry updated = *existingEntry;
+        updated.lastAccessedAt = now;
+        updated.stale = ttlResult.stale;
+        if (ttlResult.ttl >= 0) {
+            updated.expiresAt = now + ttlResult.ttl * 1000;
+        }
+        index_.put(updated);
+
+        eviction_.touch(key);
+        GetResult result;
+        result.key = key;
+        result.fromCache = true;
+        result.sizeBytes = updated.cachedBytes;
+        if (updated.totalSize > 0) {
+            auto assembled = store_.assembleFile(key, updated.totalSize);
+            if (assembled.has_value()) {
+                result.uri = assembled->string();
+            }
+        }
+        return result;
+    }
+
     if (events_) {
         CacheEvent ev{};
         ev.type = EventType::DownloadCompleted;
@@ -311,7 +512,17 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
     auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
 
-    int64_t ttl = (opts.ttl > 0) ? opts.ttl : defaultTTL_;
+    TtlResult ttlResult = resolveTtl(dr.responseHeaders, opts.ttl, defaultTTL_,
+                                      opts.ignoreServerHeaders || ignoreServerHeaders_);
+
+    // no-store: skip storage entirely, return the fetched result without caching
+    if (ttlResult.skipStore) {
+        GetResult result;
+        result.key = key;
+        result.fromCache = false;
+        result.sizeBytes = dr.bytesDownloaded;
+        return result;
+    }
 
     CacheEntry entry;
     entry.key = key;
@@ -323,13 +534,20 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
     entry.tags = opts.tags;
     if (!opts.integrity.empty()) entry.integrity = opts.integrity;
     if (signedUrlExpiresAt > 0) entry.signedUrlExpiresAt = signedUrlExpiresAt;
-    if (ttl > 0) {
-        entry.expiresAt = now + ttl * 1000;
+    if (ttlResult.ttl >= 0) {
+        entry.expiresAt = now + ttlResult.ttl * 1000;
     }
+    entry.stale = ttlResult.stale;
+    entry.pinned = opts.pinned;
     entry.complete = (dr.totalSize > 0 && dr.bytesDownloaded >= dr.totalSize);
     if (dr.totalSize > 0) {
         entry.cachedPercent = static_cast<double>(dr.bytesDownloaded) / dr.totalSize * 100.0;
     }
+
+    auto etagIt = dr.responseHeaders.find("etag");
+    if (etagIt != dr.responseHeaders.end()) entry.etag = etagIt->second;
+    auto lmIt = dr.responseHeaders.find("last-modified");
+    if (lmIt != dr.responseHeaders.end()) entry.lastModified = lmIt->second;
 
     index_.put(entry);
 
@@ -402,6 +620,10 @@ void StrategyEngine::setDefaultStrategy(CacheStrategy strategy) {
 
 void StrategyEngine::setDefaultTTL(int64_t seconds) {
     defaultTTL_ = seconds;
+}
+
+void StrategyEngine::setIgnoreServerHeaders(bool ignore) {
+    ignoreServerHeaders_ = ignore;
 }
 
 }  // namespace mediacache

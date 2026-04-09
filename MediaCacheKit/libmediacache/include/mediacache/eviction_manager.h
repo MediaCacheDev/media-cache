@@ -27,9 +27,9 @@ struct IdleCacheDecayConfig {
 };
 
 struct VideoChunkingConfig {
-    bool enabled = false;
+    bool enabled = true;
     int64_t chunkSizeBytes = 2 * 1024 * 1024;  // 2MB default (progressive only)
-    std::string defaultEvictionGranularity = "video";  // "video" or "chunk"
+    std::string defaultEvictionGranularity = "chunk";  // "video" or "chunk"
 };
 
 struct EvictionConfig {

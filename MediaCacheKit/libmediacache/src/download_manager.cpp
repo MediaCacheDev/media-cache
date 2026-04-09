@@ -279,7 +279,14 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                 return;
             }
 
-            if (finalResponse.statusCode == 200 || finalResponse.statusCode == 206) {
+            finalResult.responseHeaders = finalResponse.headers;
+
+            if (finalResponse.statusCode == 304) {
+                finalResult.success = true;
+                finalResult.httpStatus = 304;
+                finalResult.bytesDownloaded = 0;
+                finalResult.totalSize = -1;
+            } else if (finalResponse.statusCode == 200 || finalResponse.statusCode == 206) {
                 int64_t detectedTotal = parseTotalSizeFromHeaders(
                     finalResponse.headers, finalResponse.statusCode);
 

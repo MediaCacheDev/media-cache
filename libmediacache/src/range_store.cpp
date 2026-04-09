@@ -18,6 +18,26 @@
 
 namespace mediacache {
 
+// Iterative mkdir -p using POSIX — std::filesystem::create_directories can
+// silently fail or report spurious errors on some Apple toolchains.
+static bool mkdirs(const std::string& path) {
+    if (path.empty() || path[0] != '/') return false;
+    std::string built;
+    built.reserve(path.size());
+    for (size_t i = 0; i < path.size(); ++i) {
+        built += path[i];
+        if (path[i] == '/' || i == path.size() - 1) {
+            struct stat st;
+            if (::stat(built.c_str(), &st) == 0) {
+                if (!S_ISDIR(st.st_mode)) return false;
+                continue;
+            }
+            if (::mkdir(built.c_str(), 0755) != 0 && errno != EEXIST) return false;
+        }
+    }
+    return true;
+}
+
 // --- MappedFile ---
 
 #ifdef _WIN32
@@ -73,8 +93,7 @@ size_t MappedFile::size() const {
 
 RangeStore::RangeStore(std::filesystem::path baseDir)
     : baseDir_(std::move(baseDir)) {
-    std::error_code ec;
-    std::filesystem::create_directories(baseDir_, ec);
+    mkdirs(baseDir_.string());
 }
 
 std::string RangeStore::hashKey(const std::string& key) const {
@@ -106,20 +125,17 @@ void RangeStore::writeRange(const std::string& key, int64_t start,
 
     std::lock_guard<std::mutex> lock(mutex_);
 
-    std::error_code ec;
-    std::filesystem::create_directories(keyDir(key), ec);
+    auto dir = keyDir(key);
+    if (!mkdirs(dir.string())) return;
 
     auto path = dataPath(key);
-    std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
-    if (!file.is_open()) {
-        file.open(path, std::ios::out | std::ios::binary);
-        file.close();
-        file.open(path, std::ios::in | std::ios::out | std::ios::binary);
-    }
 
-    file.seekp(start);
-    file.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(length));
-    file.flush();
+    int fd = ::open(path.c_str(), O_WRONLY | O_CREAT, 0644);
+    if (fd < 0) return;
+
+    auto written = ::pwrite(fd, data, length, start);
+    ::close(fd);
+    if (written < 0 || static_cast<size_t>(written) != length) return;
 
     indices_[key].add(start, start + static_cast<int64_t>(length));
 }
@@ -285,8 +301,7 @@ std::filesystem::path RangeStore::getFilePath(const std::string& key) const {
 void RangeStore::persistIndex(const std::string& key) {
     std::lock_guard<std::mutex> lock(mutex_);
 
-    std::error_code ec;
-    std::filesystem::create_directories(keyDir(key), ec);
+    mkdirs(keyDir(key).string());
 
     nlohmann::json j;
     j["key"] = key;

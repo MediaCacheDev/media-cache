@@ -91,9 +91,13 @@ fun BasicCacheScreen(cache: MediaCache) {
                                 val t0 = System.currentTimeMillis()
                                 try {
                                     val r = cache.get(url)
-                                    fetched.add(
-                                        FetchResult(url, r.fromCache, r.sizeBytes, System.currentTimeMillis() - t0)
-                                    )
+                                    if (r != null) {
+                                        fetched.add(
+                                            FetchResult(url, r.fromCache, r.sizeBytes, System.currentTimeMillis() - t0)
+                                        )
+                                    } else {
+                                        fetched.add(FetchResult(url, false, 0, System.currentTimeMillis() - t0))
+                                    }
                                 } catch (e: Exception) {
                                     fetched.add(FetchResult(url, false, 0, System.currentTimeMillis() - t0))
                                 }

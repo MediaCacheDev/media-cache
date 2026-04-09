@@ -98,6 +98,7 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 
 @interface MCStreamingSession : NSObject
 - (void)requestRangeFrom:(int64_t)start to:(int64_t)end;
+- (void)setTotalSize:(int64_t)totalSize;
 - (void)playerIdle;
 @end
 
@@ -157,6 +158,9 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity;
 - (void)cancelDownload:(NSString *)key;
 
 - (nullable NSData *)readBlockingKey:(NSString *)key start:(int64_t)start end:(int64_t)end;
+- (nullable NSData *)readBlockingKey:(NSString *)key start:(int64_t)start end:(int64_t)end timeoutMs:(int64_t)timeoutMs;
+
+- (int64_t)getTotalSize:(NSString *)key;
 
 - (MCStreamingSession *)createSessionWithKey:(NSString *)key
                                          url:(NSString *)url

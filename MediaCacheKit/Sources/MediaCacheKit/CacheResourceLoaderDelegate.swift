@@ -168,9 +168,8 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
         session.requestRange(from: 0, to: contentLength)
     }
 
-    /// Issues a single HEAD request to the original URL to discover the file
-    /// size. Called at most once; subsequent calls are no-ops.
-    /// Falls back to a GET with Range: bytes=0-0 if HEAD fails.
+    /// Resolves content length. Checks cache metadata first (instant), then
+    /// falls back to HEAD / Range GET if the size isn't known yet.
     private func resolveContentLengthIfNeeded() {
         var shouldResolve = false
         resolveOnce.sync {
@@ -183,14 +182,19 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
 
         if contentLength > 0 { return }
 
+        let cachedSize = nativeCache.getTotalSize(key)
+        if cachedSize > 0 {
+            contentLength = cachedSize
+            session.setTotalSize(cachedSize)
+            return
+        }
+
         os_log(.info, log: log, "resolving content length via HEAD key=%{public}@", key)
 
         let timeout: TimeInterval = 10
 
-        // Attempt HEAD request
         var resolved = headContentLength(timeout: timeout)
 
-        // Fallback: use a Range GET to extract Content-Range header
         if resolved <= 0 {
             os_log(.info, log: log, "HEAD failed, trying Range GET fallback key=%{public}@", key)
             resolved = rangeGetContentLength(timeout: timeout)
@@ -198,6 +202,7 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
 
         if resolved > 0 {
             contentLength = resolved
+            session.setTotalSize(resolved)
             os_log(.info, log: log, "content length resolved: %lld bytes key=%{public}@",
                    resolved, key)
         } else {

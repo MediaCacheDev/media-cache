@@ -5,8 +5,27 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <sys/stat.h>
 
 namespace mediacache {
+
+static bool mkdirs_ci(const std::string& path) {
+    if (path.empty() || path[0] != '/') return false;
+    std::string built;
+    built.reserve(path.size());
+    for (size_t i = 0; i < path.size(); ++i) {
+        built += path[i];
+        if (path[i] == '/' || i == path.size() - 1) {
+            struct stat st;
+            if (::stat(built.c_str(), &st) == 0) {
+                if (!S_ISDIR(st.st_mode)) return false;
+                continue;
+            }
+            if (::mkdir(built.c_str(), 0755) != 0 && errno != EEXIST) return false;
+        }
+    }
+    return true;
+}
 
 namespace {
 
@@ -374,8 +393,7 @@ void CacheIndex::persist() {
 
     auto parentDir = std::filesystem::path(indexFilePath_).parent_path();
     if (!parentDir.empty()) {
-        std::error_code ec;
-        std::filesystem::create_directories(parentDir, ec);
+        mkdirs_ci(parentDir.string());
     }
 
     nlohmann::json entriesArr = nlohmann::json::array();
