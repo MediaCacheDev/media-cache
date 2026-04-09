@@ -32,7 +32,7 @@ Layer 5  Consumer apps & E2E: Playwright browser, test-app-rn, test-app-ionic, t
 | **destroy / cleanup** | ❌ | ❌ | ❌ | ✅ media-cache.test (1 case) | ❌ | ❌ | ❌ | ➖ |
 | **defaultStrategy config** | ✅ test_strategy | ❌ | ❌ | ✅ media-cache.test (2 cases) | ❌ | ❌ | ❌ | ➖ |
 | **maxCacheSize config** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
-| **Multi-instance (same storage, different names)** | ❌ | ❌ | ❌ | ✅ MetadataStore (3 cases) + SW multi-instance routing: unit (27 cases) + handler integration (10 cases) | ❌ | ❌ | ❌ | ➖ |
+| **Multi-instance (same storage, different names)** | ✅ BasePathIsolation (1 case) | ❌ | ❌ | ✅ multi-instance.test (9 cases: has/list/stats/delete/clear/pin/sync/events isolation) + MetadataStore (3 cases) + SW multi-instance routing: unit (27 cases) + handler integration (10 cases) | ❌ | ❌ | ❌ | ➖ |
 | **Namespace isolation (index keys)** | ❌ | ❌ | ❌ | ✅ eviction-policy.test (3 cases: separate keys, default key, migration) | ❌ | ❌ | ❌ | ➖ |
 | **Legacy → named migration** | ➖ | ➖ | ➖ | ✅ eviction-policy.test (1 case) | ➖ | ➖ | ➖ | ➖ |
 | **Plugins (cacheKeyWillResolve, cacheWillWrite)** | ➖ (no plugin system) | ➖ | ➖ | ✅ media-cache.test (2 cases) | ❌ | ❌ | ❌ | ➖ |
@@ -49,8 +49,8 @@ Layer 5  Consumer apps & E2E: Playwright browser, test-app-rn, test-app-ionic, t
 ### Key gaps in this section
 
 - **No dedicated creation/config tests** — creation works because every test creates a cache, but there's no test that verifies e.g. invalid config is rejected, or that all config options are honored
-- ~~**Multi-instance at MediaCache level not tested**~~ — ✅ PARTIALLY FIXED: SW multi-instance routing fully tested (`__mc` QS tagging, per-instance cache bucket routing, no crosstalk, `<img>` load, network fallback strip). MetadataStore namespace isolation tested. **Remaining:** no test creates two full `createMediaCache({ name })` and verifies `get`/`has`/`list`/`stats` isolation without SW
-- **C++ has no multi-instance or basePath isolation tests**
+- ~~**Multi-instance at MediaCache level not tested**~~ — ✅ FIXED: `multi-instance.test.ts` (9 cases) tests two full `createMediaCache({ name })` verifying `has`/`list`/`stats`/`delete`/`clear`/`pin`/`sync`/`events` isolation. Plus SW routing: unit (27) + handler (10) + e2e (8).
+- ~~**C++ has no multi-instance or basePath isolation tests**~~ — ✅ FIXED: `BasePathIsolation.TwoInstancesWithDifferentBasePaths` in `test_media_cache.cpp`
 - **No SDK/wrapper tests for any of these** — creation, config, destroy, multi-instance all untested at L1/L3
 
 ---
@@ -217,7 +217,7 @@ Same matrix as above, adapted for C++ API:
 | **Unpin allows eviction** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
 | **Pinned persisted + loaded** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
 | **All-pinned prevents further eviction** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
-| **pin/unpin API at MediaCache level** | ❌ not tested at facade | ❌ | ❌ | ❌ not tested at facade | ❌ | ❌ | ❌ |
+| **pin/unpin API at MediaCache level** | ❌ not tested at facade | ❌ | ❌ | ✅ pin-unpin.test (7 cases: pin, unpin, no-op on missing, get with pinned option, persistence, round-trip) | ❌ | ❌ | ❌ |
 
 ### 5b. Idle Cache Decay
 
@@ -226,7 +226,7 @@ Same matrix as above, adapted for C++ API:
 | **computeIdleBudget: full when just active** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
 | **computeIdleBudget: halves after halfLifeDays** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
 | **computeIdleBudget: respects minBudgetBytes** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
-| **computeIdleBudget: Infinity when disabled** | ❌ | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
+| **computeIdleBudget: Infinity when disabled** | ✅ test_eviction (IdleBudgetEqualsMaxWhenDisabled) | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
 | **markActive resets idle budget** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
 | **Idle sweep evicts over budget** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
 | **Idle sweep no-op when disabled** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
@@ -437,7 +437,7 @@ The codebase has **four overlapping prefetch concepts** with inconsistent naming
 |---------|--------|------------|--------|-------|-------|------------|-------------|
 | **EventEmitter (16 types)** | ✅ test_event_emitter (14 cases) | ❌ | ❌ | ✅ event-emitter.test (7 cases) | ❌ | ❌ | ❌ |
 | **Strategy events (hit/miss/etc.)** | ✅ test_strategy_events (13) + test_strategy_lifecycle (events) | ❌ | ❌ | ✅ media-cache.test + strategy-lifecycle (events) | ❌ | ❌ | ❌ |
-| **Cache sync events** | ✅ test_cache_sync_events (6 cases) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Cache sync events** | ✅ test_cache_sync_events (6 cases) | ❌ | ❌ | ✅ cache-sync-events.test (10 cases: clean, orphaned entry, multiple orphans, mixed, empty, orphaned files, removeOrphanedFiles flag, metadata cleanup, internal key skip, timestamp) | ❌ | ❌ | ❌ |
 | **MetricsCollector** | ✅ test_metrics_collector (21 cases) | ❌ | ❌ | ✅ media-cache.test (stats) | ❌ | ❌ | ❌ |
 | **Adapter events (video)** | ➖ | ❌ | ❌ | ✅ adapter-events.test (11) | ❌ | ❌ | ❌ |
 
@@ -662,9 +662,9 @@ The index is the source of truth for what's cached. On web it's a JS `MetadataSt
 | **Persist + load roundtrip (same-backend)** | ✅ test_cache_index | ✅ eviction-policy.test (namespace tests) | C++ uses JSON file; JS uses `StorageAdapter.write` |
 | **Load non-existent → empty** | ✅ test_cache_index | ❌ not tested | |
 | **Persist creates parent dirs** | ✅ test_cache_index | ➖ (handled by storage adapter) | |
-| **indexStorage option (separate backend)** | ➖ | ❌ not tested | JS supports `IndexStorageAdapter` (MMKV, AsyncStorage, localStorage) — completely untested |
-| **StorageBackedIndexStorage** | ➖ | ❌ not tested | Default adapter wrapping binary `StorageAdapter` for index — no dedicated test |
-| **MemoryIndexStorage** | ➖ | ❌ not tested | In-memory adapter — no test |
+| **indexStorage option (separate backend)** | ➖ | ✅ index-storage-config.test (5 cases: MemoryIndexStorage wiring, metadata round-trip, two separate indexes, StorageBackedIndexStorage delegation, default implicit) | JS supports `IndexStorageAdapter` (MMKV, AsyncStorage, localStorage) |
+| **StorageBackedIndexStorage** | ➖ | ✅ index-storage-config.test + metadata-store.test | Default adapter wrapping binary `StorageAdapter` for index |
+| **MemoryIndexStorage** | ➖ | ✅ metadata-store.test (4 cases) + index-storage-config.test | In-memory adapter |
 | **Index on MMKV (RN)** | ➖ | ➖ | Documented use case — no test at any layer |
 | **Index on AsyncStorage (RN)** | ➖ | ➖ | Documented use case — no test at any layer |
 | **Index on localStorage (web)** | ➖ | ❌ | Documented use case — no test |
@@ -828,7 +828,7 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 | Gap | Impact | Recommended Action |
 |-----|--------|-------------------|
 | ~~**IndexStorageAdapter implementations untested**~~ | ✅ FIXED: tested in `metadata-store.test.ts` | `MemoryIndexStorage` + `StorageBackedIndexStorage` roundtrips |
-| **`indexStorage` config option untested** | Users can pass MMKV/AsyncStorage but it's never been validated | Add integration test: `createMediaCache({ indexStorage: new MmkvIndexStorage() })` → put→persist→reload→get |
+| ~~**`indexStorage` config option untested**~~ | ✅ FIXED: `index-storage-config.test.ts` (5 cases) | `MemoryIndexStorage` wiring, metadata round-trip, separate indexes, `StorageBackedIndexStorage` delegation, default implicit |
 | ~~**No dedicated JS MetadataStore test file**~~ | ✅ FIXED: 69 tests in `metadata-store.test.ts` | CRUD, persist/load, namespace isolation, legacy migration, corrupt JSON, chunk helpers, eviction candidates |
 | **RN state sync pipeline untested end-to-end** | C++ index → JNI/ObjC → NativeEventEmitter → BackendCacheStore → hooks — never tested with real native | Add Detox/Maestro test: native `get()` → verify JS hook re-renders with correct entry |
 | **RN Redux/Zustand adapter missing** | RN devs can't use Redux/Zustand with native cache events | Implement `createRNReduxBinding(store)` that subscribes to `BackendCacheStore`, add tests |
@@ -839,8 +839,8 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 
 | Gap | Impact | Recommended Action |
 |-----|--------|-------------------|
-| ~~**Multi-instance MediaCache isolation not tested**~~ | ✅ PARTIALLY FIXED: SW multi-instance routing tested (27 unit + 10 integration + 8 e2e). `__mc` QS tagging, per-instance cache bucket routing, no crosstalk between named instances. | **Remaining:** no test for two `createMediaCache({ name })` verifying `get`/`has`/`list`/`stats` isolation without SW |
-| **C++ multi-instance / basePath isolation not tested** | Same risk on native side | Add GTest: two `MediaCache` with different `basePath` → data isolated |
+| ~~**Multi-instance MediaCache isolation not tested**~~ | ✅ FIXED: `multi-instance.test.ts` (9 cases) tests two `createMediaCache({ name })` verifying `has`/`list`/`stats`/`delete`/`clear`/`pin`/`sync`/`events` isolation. SW routing: 27 unit + 10 integration + 8 e2e. | All layers covered |
+| ~~**C++ multi-instance / basePath isolation not tested**~~ | ✅ FIXED: `BasePathIsolation.TwoInstancesWithDifferentBasePaths` in `test_media_cache.cpp` | Two `MediaCache` with different `basePath` → data isolated, `clear()` independent |
 | **No dedicated creation/config validation tests** | Invalid config silently accepted? | Add tests: missing storage throws, conflicting options warn, all config options honored |
 | ~~**SW handler has no unit tests**~~ | ✅ FIXED: 41 tests in `sw-handler.test.ts` + 10 in `sw-multi-instance.test.ts` | `parseRangeHeader`, `buildRangeResponse`, `keyToUrl`/`urlToKey`, `keyToFilename`/`filenameToKey`, `parseInstanceTag` (10), `appendInstanceTag` (7), multi-instance handler routing (10) |
 | ~~**SW video streaming (no-MSE path) not implemented**~~ | ✅ FIXED: stream-while-cache in SW handler, 11 Playwright tests | `handleVideoRequest` serves cached ranges as 206, tees network fetches to OPFS |
@@ -849,7 +849,7 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 | **Solid bindings not tested** | Framework binding shipped without coverage | Add tests mirroring Vue/Angular/Svelte pattern |
 | **RN storage adapters (BlobUtil, RNFS, Expo) not tested** | Storage backends untested | Add Jest tests with mocked native modules |
 | ~~**ETag revalidation in JS strategies.ts** not directly tested~~ | ✅ FIXED: 19 tests in `etag-revalidation.test.ts` + 10 Playwright e2e in `sw-etag-revalidation.spec.ts` | Conditional headers, 304 handling, TTL refresh, SWR background revalidation |
-| **JS cache sync events** not tested | C++ has 6 tests, JS has 0 | Add Vitest cases for sync orphan detection + completion events |
+| ~~**JS cache sync events**~~ not tested | ✅ FIXED: `cache-sync-events.test.ts` (10 cases) mirrors C++ coverage | Clean, orphaned entry/files, mixed, empty, removeOrphanedFiles, metadata cleanup, internal key skip, timestamp |
 | **HLS/DASH e2e** not tested | Streaming manifest caching untested end-to-end | Add Playwright tests with mock HLS/DASH server |
 
 ### P1.5a — Authentication, Cookies & Headers (see §15b)
@@ -912,10 +912,10 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 
 | Layer | Test Files | Test Cases | Notes |
 |-------|-----------|------------|-------|
-| **L0 C++ (libmediacache)** | 23 | ~505 | GTest; comprehensive core coverage (+21 strategy lifecycle, +8 video chunk eviction) |
+| **L0 C++ (libmediacache)** | 23 | ~513 | GTest; comprehensive core coverage (+21 strategy lifecycle, +8 video chunk eviction, +1 basePath isolation, +1 idle budget disabled) |
 | **L1 Android SDK** | 0 | 0 | **Critical gap** |
 | **L1 iOS SDK** | 1 | ~5 | HLS rewriter only |
-| **L2 JS core (media-cache)** | 58 | ~1,003 | Vitest; strong coverage (+12 metrics, +17 generic data, +18 React hooks/components, +41 SW handler, +10 SW multi-instance, +19 ETag, +69 metadata, +11 credentials, +6 prefetch config, +4 progressive/full download mode, +14 RN hooks) |
+| **L2 JS core (media-cache)** | 62 | ~1,058 | Vitest; strong coverage (+10 cache sync events, +9 multi-instance, +7 pin/unpin, +5 indexStorage config, +12 metrics, +17 generic data, +18 React hooks/components, +41 SW handler, +10 SW multi-instance, +19 ETag, +69 metadata, +11 credentials, +6 prefetch config, +4 progressive/full download mode, +14 RN hooks) |
 | **L2 JS bench (Vitest bench)** | 1 | 7 benchmarks | MemoryStorage write/read, strategy overhead, metadata ops |
 | **L2 JS e2e (Playwright)** | 12 | ~148 | SW + browser storage focus (+10 auth, +17 perf comparison, +11 SW video stream-while-cache, +8 SW multi-instance routing) |
 | **L3 React Native** | 3 | 41 | backend-store.test (20) + use-cached-entry.test (7) + rn-hooks.test (14) — mock-only, no real native |
@@ -923,7 +923,7 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 | **L3 Capacitor** | 0 | 0 | **Critical gap** |
 | **L4 Framework bindings** | 8 | ~54 | Mostly binding-level, no component tests |
 | **L5 Test apps** | 0 | 0 | Manual testing only |
-| **Total** | **102** | **~1,725+** | |
+| **Total** | **106** | **~1,789+** | |
 
 ---
 

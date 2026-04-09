@@ -213,6 +213,52 @@ TEST_F(MediaCacheTest, GetMetadataReturnsNulloptForMissingKey) {
     EXPECT_FALSE(entry.has_value());
 }
 
+TEST(BasePathIsolation, TwoInstancesWithDifferentBasePaths) {
+    auto http = std::make_shared<MockPlatformHttp>();
+
+    HttpResponse resp;
+    resp.statusCode = 200;
+    resp.body = {1, 2, 3, 4, 5};
+    resp.headers["content-length"] = "5";
+    http->setResponse("https://example.com/file.mp4", resp);
+
+    fs::path dirA = fs::temp_directory_path() / "mc_basepath_a";
+    fs::path dirB = fs::temp_directory_path() / "mc_basepath_b";
+    fs::create_directories(dirA);
+    fs::create_directories(dirB);
+
+    MediaCacheConfig cfgA;
+    cfgA.basePath = dirA.string();
+    cfgA.maxCacheSize = 10 * 1024 * 1024;
+    cfgA.http = http;
+    auto cacheA = std::make_unique<MediaCache>(cfgA);
+
+    MediaCacheConfig cfgB;
+    cfgB.basePath = dirB.string();
+    cfgB.maxCacheSize = 10 * 1024 * 1024;
+    cfgB.http = http;
+    auto cacheB = std::make_unique<MediaCache>(cfgB);
+
+    // Store in A, should not appear in B
+    cacheA->get("https://example.com/file.mp4");
+    EXPECT_TRUE(cacheA->has("https://example.com/file.mp4"));
+    EXPECT_FALSE(cacheB->has("https://example.com/file.mp4"));
+
+    // Store in B
+    cacheB->get("https://example.com/file.mp4");
+    EXPECT_TRUE(cacheB->has("https://example.com/file.mp4"));
+
+    // Clearing A doesn't affect B
+    cacheA->clear();
+    EXPECT_FALSE(cacheA->has("https://example.com/file.mp4"));
+    EXPECT_TRUE(cacheB->has("https://example.com/file.mp4"));
+
+    cacheA.reset();
+    cacheB.reset();
+    fs::remove_all(dirA);
+    fs::remove_all(dirB);
+}
+
 TEST_F(MediaCacheTest, InvalidateByTag) {
     std::string url1 = "https://example.com/tagged1.mp4";
     std::string url2 = "https://example.com/tagged2.mp4";

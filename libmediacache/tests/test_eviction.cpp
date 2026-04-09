@@ -584,6 +584,20 @@ TEST_F(EvictionManagerTest, IdleSweepEvictsOverBudget) {
     EXPECT_LE(index_->getTotalCachedSize(), 2500);
 }
 
+TEST_F(EvictionManagerTest, IdleBudgetEqualsMaxWhenDisabled) {
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 50000;
+    cfg.idleCacheDecay.enabled = false;
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    // Even after simulating long idle time, budget should equal maxCacheSize
+    int64_t thirtyDaysAgoMs = nowMs() - 30LL * 86400000LL;
+    index_->setLastActiveAt(thirtyDaysAgoMs);
+
+    int64_t budget = mgr.computeIdleBudget();
+    EXPECT_EQ(budget, 50000);
+}
+
 TEST_F(EvictionManagerTest, IdleSweepNoOpWhenDisabled) {
     addEntry("a", 8000, 100);
 

@@ -14,10 +14,11 @@ import { test, expect, type Page } from "@playwright/test";
  *   2. config.defaultTtl (global)
  *   3. ignoreServerHeaders → null (cache forever)
  *   4. Cache-Control: immutable → null (cache forever)
- *   5. Cache-Control: no-store → 0 (expire immediately)
- *   6. Cache-Control: max-age=N → N seconds
- *   7. Expires header → seconds until expiry
- *   8. No header → null (cache forever)
+ *   5. Cache-Control: no-cache / must-revalidate → stale (TTL from max-age or null)
+ *   6. Cache-Control: no-store → null + skipStore (not cached at all)
+ *   7. Cache-Control: max-age=N → N seconds
+ *   8. Expires header → seconds until expiry
+ *   9. No header → null (cache forever)
  */
 
 async function setupPage(page: Page) {
@@ -83,7 +84,7 @@ test.describe("HTTP header-driven TTL", () => {
     expect(log.length).toBe(1);
   });
 
-  test("no-store: entry expires immediately, second cache-first re-fetches", async ({
+  test("no-store: not cached, second cache-first re-fetches", async ({
     page,
   }) => {
     await resetLog(page);
@@ -109,7 +110,7 @@ test.describe("HTTP header-driven TTL", () => {
 
     expect(results.r1FromCache).toBe(false);
     expect(results.r2FromCache).toBe(false);
-    expect(results.ttl).toBe(0);
+    expect(results.ttl).toBeNull();
     expect(countFor(log, "/cdn/ttl-ns-")).toBe(2);
   });
 
@@ -396,29 +397,29 @@ test.describe("TTL edge cases — malformed & unusual headers", () => {
     expect(r.originHits).toBe(1);
   });
 
-  test("no-cache (without no-store): not treated as uncacheable", async ({
+  test("no-cache (without no-store): cached but stale — revalidated on second access", async ({
     page,
   }) => {
     const r = await ttlProbe(page, "nocache", "no-cache");
     expect(r.ttl).toBeNull();
-    expect(r.r2FromCache).toBe(true);
-    expect(r.originHits).toBe(1);
-  });
-
-  test("no-store, max-age=3600 (conflicting): no-store wins, TTL 0", async ({
-    page,
-  }) => {
-    const r = await ttlProbe(page, "conflict1", "no-store, max-age=3600");
-    expect(r.ttl).toBe(0);
     expect(r.r2FromCache).toBe(false);
     expect(r.originHits).toBe(2);
   });
 
-  test("max-age=3600, no-store (reversed order): no-store still wins, TTL 0", async ({
+  test("no-store, max-age=3600 (conflicting): no-store wins, TTL null (skipStore)", async ({
+    page,
+  }) => {
+    const r = await ttlProbe(page, "conflict1", "no-store, max-age=3600");
+    expect(r.ttl).toBeNull();
+    expect(r.r2FromCache).toBe(false);
+    expect(r.originHits).toBe(2);
+  });
+
+  test("max-age=3600, no-store (reversed order): no-store still wins, TTL null", async ({
     page,
   }) => {
     const r = await ttlProbe(page, "conflict2", "max-age=3600, no-store");
-    expect(r.ttl).toBe(0);
+    expect(r.ttl).toBeNull();
     expect(r.r2FromCache).toBe(false);
     expect(r.originHits).toBe(2);
   });
@@ -503,20 +504,20 @@ test.describe("TTL edge cases — directive casing (RFC 7234 case-insensitive)",
     expect(r.originHits).toBe(1);
   });
 
-  test("No-Store (title case): recognized as no-store, TTL 0", async ({
+  test("No-Store (title case): recognized as no-store, TTL null (skipStore)", async ({
     page,
   }) => {
     const r = await ttlProbe(page, "tcns", "No-Store");
-    expect(r.ttl).toBe(0);
+    expect(r.ttl).toBeNull();
     expect(r.r2FromCache).toBe(false);
     expect(r.originHits).toBe(2);
   });
 
-  test("NO-STORE (all caps): recognized as no-store, TTL 0", async ({
+  test("NO-STORE (all caps): recognized as no-store, TTL null (skipStore)", async ({
     page,
   }) => {
     const r = await ttlProbe(page, "ucns", "NO-STORE");
-    expect(r.ttl).toBe(0);
+    expect(r.ttl).toBeNull();
     expect(r.r2FromCache).toBe(false);
     expect(r.originHits).toBe(2);
   });
@@ -539,11 +540,11 @@ test.describe("TTL edge cases — directive casing (RFC 7234 case-insensitive)",
     expect(r.originHits).toBe(1);
   });
 
-  test("mixed casing: No-Store, Max-Age=3600 — no-store still wins", async ({
+  test("mixed casing: No-Store, Max-Age=3600 — no-store still wins, TTL null", async ({
     page,
   }) => {
     const r = await ttlProbe(page, "mxcase", "No-Store, Max-Age=3600");
-    expect(r.ttl).toBe(0);
+    expect(r.ttl).toBeNull();
     expect(r.r2FromCache).toBe(false);
     expect(r.originHits).toBe(2);
   });
