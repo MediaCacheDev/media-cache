@@ -100,7 +100,10 @@ public:
                         }
                         for (NSString* hdrKey in httpResp.allHeaderFields) {
                             NSString* val = [httpResp.allHeaderFields[hdrKey] description];
-                            response.headers[hdrKey.UTF8String] = val.UTF8String;
+                            std::string lowKey = hdrKey.UTF8String;
+                            std::transform(lowKey.begin(), lowKey.end(), lowKey.begin(),
+                                [](unsigned char c) { return std::tolower(c); });
+                            response.headers[lowKey] = val.UTF8String;
                         }
                     }
                     dispatch_semaphore_signal(sem);
@@ -175,7 +178,10 @@ public:
             if (delegate.responseHeaders) {
                 for (NSString* hdrKey in delegate.responseHeaders) {
                     NSString* val = [delegate.responseHeaders[hdrKey] description];
-                    finalResponse.headers[hdrKey.UTF8String] = val.UTF8String;
+                    std::string lowKey = hdrKey.UTF8String;
+                    std::transform(lowKey.begin(), lowKey.end(), lowKey.begin(),
+                        [](unsigned char c) { return std::tolower(c); });
+                    finalResponse.headers[lowKey] = val.UTF8String;
                 }
             }
 

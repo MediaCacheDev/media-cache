@@ -43,7 +43,7 @@ module.exports = {
   devices: {
     simulator: {
       type: "ios.simulator",
-      device: { type: "iPhone 15" },
+      device: { type: "iPhone 16 Pro" },
     },
     emulator: {
       type: "android.emulator",

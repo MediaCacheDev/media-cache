@@ -278,10 +278,15 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
                     return;
                 }
 
+                int64_t effectiveTotal = dr.totalSize;
+                if (effectiveTotal <= 0 && dr.bytesDownloaded > 0) {
+                    effectiveTotal = dr.bytesDownloaded;
+                }
+
                 CacheEntry updated;
                 updated.key = key;
                 updated.url = url;
-                updated.totalSize = dr.totalSize;
+                updated.totalSize = effectiveTotal;
                 updated.cachedBytes = dr.bytesDownloaded;
                 updated.lastAccessedAt = now;
                 updated.tags = tags;
@@ -289,7 +294,7 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
                 if (ttlResult.ttl >= 0) {
                     updated.expiresAt = now + ttlResult.ttl * 1000;
                 }
-                updated.complete = (dr.totalSize > 0 && dr.bytesDownloaded >= dr.totalSize);
+                updated.complete = (effectiveTotal > 0 && dr.bytesDownloaded >= effectiveTotal);
                 auto etagIt = dr.responseHeaders.find("etag");
                 if (etagIt != dr.responseHeaders.end()) updated.etag = etagIt->second;
                 auto lmIt = dr.responseHeaders.find("last-modified");
@@ -524,10 +529,15 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
         return result;
     }
 
+    int64_t effectiveTotal = dr.totalSize;
+    if (effectiveTotal <= 0 && dr.bytesDownloaded > 0) {
+        effectiveTotal = dr.bytesDownloaded;
+    }
+
     CacheEntry entry;
     entry.key = key;
     entry.url = opts.resolveSignedUrl ? resolvedUrl : url;
-    entry.totalSize = dr.totalSize;
+    entry.totalSize = effectiveTotal;
     entry.cachedBytes = dr.bytesDownloaded;
     entry.createdAt = now;
     entry.lastAccessedAt = now;
@@ -539,9 +549,9 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
     }
     entry.stale = ttlResult.stale;
     entry.pinned = opts.pinned;
-    entry.complete = (dr.totalSize > 0 && dr.bytesDownloaded >= dr.totalSize);
-    if (dr.totalSize > 0) {
-        entry.cachedPercent = static_cast<double>(dr.bytesDownloaded) / dr.totalSize * 100.0;
+    entry.complete = (effectiveTotal > 0 && dr.bytesDownloaded >= effectiveTotal);
+    if (effectiveTotal > 0) {
+        entry.cachedPercent = static_cast<double>(dr.bytesDownloaded) / effectiveTotal * 100.0;
     }
 
     auto etagIt = dr.responseHeaders.find("etag");
@@ -564,8 +574,8 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
     result.fromCache = false;
     result.sizeBytes = dr.bytesDownloaded;
 
-    if (dr.totalSize > 0) {
-        auto assembled = store_.assembleFile(key, dr.totalSize);
+    if (effectiveTotal > 0) {
+        auto assembled = store_.assembleFile(key, effectiveTotal);
         if (assembled.has_value()) {
             result.uri = assembled->string();
 
