@@ -3,8 +3,8 @@
 # Tests the core feature contract through the Capacitor native bridge:
 # get/has/invalidate/clear, stats, metrics, events, list, strategies, streaming.
 #
-# Each test taps a button on the TestRunner page, waits for the result JSON,
-# and asserts that { ok: true } is present in the output.
+# Each test taps a button on the TestRunner page, waits for the result,
+# and asserts that the RESULT OK indicator appears.
 #
 # Prerequisites:
 #   1. Build and install the app: npx cap sync && npx cap open android
@@ -15,91 +15,96 @@ appId: com.mediacache.demo.ionic.android
 
 ---
 
+- launchApp
+
+- extendedWaitUntil:
+    visible: "Cache"
+    timeout: 15000
+
 # Navigate to the Test tab
 - tapOn: "Test"
 - assertVisible: "Test Runner"
 
 # ── get (miss) ────────────────────────────────────────────
-- tapOn: "get (miss)"
+- tapOn: "GET (MISS)"
 - extendedWaitUntil:
-    visible: '"ok":true'
+    visible: "RESULT OK"
     timeout: 15000
-- assertVisible: '"ok":true'
+- assertVisible: "RESULT OK"
 
 # ── get (hit) ─────────────────────────────────────────────
-- tapOn: "get (hit)"
+- tapOn: "GET (HIT)"
 - extendedWaitUntil:
-    visible: '"ok":true'
+    visible: "RESULT OK"
     timeout: 10000
-- assertVisible: '"ok":true'
+- assertVisible: "RESULT OK"
 
 # ── has (true) ────────────────────────────────────────────
-- tapOn: "has (true)"
+- tapOn: "HAS (TRUE)"
 - extendedWaitUntil:
-    visible: '"ok":true'
+    visible: "RESULT OK"
     timeout: 10000
-- assertVisible: '"ok":true'
+- assertVisible: "RESULT OK"
 
 # ── has (false) ───────────────────────────────────────────
-- tapOn: "has (false)"
+- tapOn: "HAS (FALSE)"
 - extendedWaitUntil:
-    visible: '"ok":true'
+    visible: "RESULT OK"
     timeout: 10000
-- assertVisible: '"ok":true'
+- assertVisible: "RESULT OK"
 
 # ── invalidate ────────────────────────────────────────────
-- tapOn: "invalidate"
+- tapOn: "INVALIDATE"
 - extendedWaitUntil:
-    visible: '"ok":true'
+    visible: "RESULT OK"
     timeout: 10000
-- assertVisible: '"ok":true'
+- assertVisible: "RESULT OK"
 
 # ── clear ─────────────────────────────────────────────────
-- tapOn: "clear"
+- tapOn: "CLEAR"
 - extendedWaitUntil:
-    visible: '"ok":true'
+    visible: "RESULT OK"
     timeout: 10000
-- assertVisible: '"ok":true'
+- assertVisible: "RESULT OK"
 
 # ── stats ─────────────────────────────────────────────────
-- tapOn: "stats"
+- tapOn: "STATS"
 - extendedWaitUntil:
-    visible: '"ok":true'
+    visible: "RESULT OK"
     timeout: 15000
-- assertVisible: '"ok":true'
+- assertVisible: "RESULT OK"
 
 # ── metrics ───────────────────────────────────────────────
-- tapOn: "metrics"
+- tapOn: "METRICS"
 - extendedWaitUntil:
-    visible: '"ok":true'
+    visible: "RESULT OK"
     timeout: 15000
-- assertVisible: '"ok":true'
+- assertVisible: "RESULT OK"
 
 # ── list ──────────────────────────────────────────────────
-- tapOn: "list"
+- tapOn: "LIST"
 - extendedWaitUntil:
-    visible: '"ok":true'
+    visible: "RESULT OK"
     timeout: 15000
-- assertVisible: '"ok":true'
+- assertVisible: "RESULT OK"
 
 # ── events ────────────────────────────────────────────────
-- tapOn: "events"
+- tapOn: "EVENTS"
 - extendedWaitUntil:
-    visible: '"ok":true'
+    visible: "RESULT OK"
     timeout: 15000
-- assertVisible: '"ok":true'
+- assertVisible: "RESULT OK"
 
 # ── strategy: network-only ────────────────────────────────
-- tapOn:
-    text: "strategy: network-only"
+- tapOn: "STRATEGY: NETWORK-ONLY"
 - extendedWaitUntil:
-    visible: '"ok":true'
+    visible: "RESULT OK"
     timeout: 15000
-- assertVisible: '"ok":true'
+- assertVisible: "RESULT OK"
 
 # ── streaming session ─────────────────────────────────────
-- tapOn: "streaming session"
+- tapOn: "STREAMING SESSION"
 - extendedWaitUntil:
-    visible: '"ok":true'
+    visible: "RESULT OK"
     timeout: 10000
-- assertVisible: '"ok":true'
+- assertVisible: "RESULT OK"

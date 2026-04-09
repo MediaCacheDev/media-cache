@@ -196,6 +196,17 @@ const TestRunnerPage: React.FC = () => {
         </IonToolbar>
       </IonHeader>
       <IonContent className="ion-padding">
+        {result ? (
+          <IonButton
+            data-testid="status"
+            fill="outline"
+            color={result.includes('"ok":true') ? 'success' : 'danger'}
+            disabled
+            size="small"
+          >
+            {result.includes('"ok":true') ? 'RESULT OK' : 'RESULT FAIL'}
+          </IonButton>
+        ) : null}
         <pre
           data-testid="result"
           style={{
