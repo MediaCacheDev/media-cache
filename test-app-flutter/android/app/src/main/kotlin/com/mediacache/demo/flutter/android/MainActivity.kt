@@ -1,4 +1,4 @@
-package com.mediacache.demo.media_cache_demo
+package com.mediacache.demo.flutter.android
 
 import io.flutter.embedding.android.FlutterActivity
 

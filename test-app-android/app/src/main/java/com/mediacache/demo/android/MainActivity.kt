@@ -1,4 +1,4 @@
-package com.mediacache.demo
+package com.mediacache.demo.android
 
 import android.os.Build
 import android.os.Bundle
@@ -33,11 +33,11 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.mediacache.CacheConfig
 import com.mediacache.MediaCache
-import com.mediacache.demo.screens.BasicCacheScreen
-import com.mediacache.demo.screens.DownloadsScreen
-import com.mediacache.demo.screens.EventsScreen
-import com.mediacache.demo.screens.StrategiesScreen
-import com.mediacache.demo.screens.VideoStreamingScreen
+import com.mediacache.demo.android.screens.BasicCacheScreen
+import com.mediacache.demo.android.screens.DownloadsScreen
+import com.mediacache.demo.android.screens.EventsScreen
+import com.mediacache.demo.android.screens.StrategiesScreen
+import com.mediacache.demo.android.screens.VideoStreamingScreen
 
 object DemoConfig {
     const val VIDEO_URL = "https://download.blender.org/peach/bigbuckbunny_movies/BigBuckBunny_320x180.mp4"

@@ -13,7 +13,7 @@
       "bundler": "metro"
     },
     "android": {
-      "package": "com.mediacache.demo"
+      "package": "com.mediacache.demo.rn.android"
     },
     "ios": {
       "bundleIdentifier": "com.mediacache.demo.rn.ios"

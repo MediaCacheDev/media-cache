@@ -86,9 +86,9 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace 'com.mediacache.demo'
+    namespace 'com.mediacache.demo.rn.android'
     defaultConfig {
-        applicationId 'com.mediacache.demo'
+        applicationId 'com.mediacache.demo.rn.android'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

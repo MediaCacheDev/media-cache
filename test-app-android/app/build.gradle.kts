@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.mediacache.demo"
+    namespace = "com.mediacache.demo.android"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.mediacache.demo"
+        applicationId = "com.mediacache.demo.android"
         minSdk = 24
         targetSdk = 34
         versionCode = 1

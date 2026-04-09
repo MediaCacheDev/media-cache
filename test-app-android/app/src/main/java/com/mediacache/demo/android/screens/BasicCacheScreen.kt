@@ -1,4 +1,4 @@
-package com.mediacache.demo.screens
+package com.mediacache.demo.android.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -42,8 +42,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mediacache.CacheStats
 import com.mediacache.MediaCache
-import com.mediacache.demo.DemoConfig
-import com.mediacache.demo.urlDisplayName
+import com.mediacache.demo.android.DemoConfig
+import com.mediacache.demo.android.urlDisplayName
 import kotlinx.coroutines.launch
 
 private data class FetchResult(

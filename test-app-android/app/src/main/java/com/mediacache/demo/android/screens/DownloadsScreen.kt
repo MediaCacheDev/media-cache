@@ -1,4 +1,4 @@
-package com.mediacache.demo.screens
+package com.mediacache.demo.android.screens
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -40,7 +40,7 @@ import com.mediacache.CacheMetrics
 import com.mediacache.CacheStats
 import com.mediacache.DownloadPriority
 import com.mediacache.MediaCache
-import com.mediacache.demo.DemoConfig
+import com.mediacache.demo.android.DemoConfig
 import kotlinx.coroutines.delay
 
 private data class DownloadItem(

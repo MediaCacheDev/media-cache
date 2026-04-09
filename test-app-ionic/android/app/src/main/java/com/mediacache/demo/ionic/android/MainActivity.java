@@ -1,4 +1,4 @@
-package com.mediacache.ionicdemo;
+package com.mediacache.demo.ionic.android;
 
 import com.getcapacitor.BridgeActivity;
 

@@ -1,4 +1,4 @@
-package com.mediacache.demo.screens
+package com.mediacache.demo.android.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -63,7 +63,7 @@ import com.mediacache.MediaCache
 import com.mediacache.NativeBridge
 import com.mediacache.ProgressiveBufferController
 import com.mediacache.VideoPrefetchStrategy
-import com.mediacache.demo.DemoConfig
+import com.mediacache.demo.android.DemoConfig
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)

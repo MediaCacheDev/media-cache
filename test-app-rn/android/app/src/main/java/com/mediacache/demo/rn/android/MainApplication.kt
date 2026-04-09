@@ -1,4 +1,4 @@
-package com.mediacache.demo
+package com.mediacache.demo.rn.android
 
 import android.app.Application
 import android.content.res.Configuration

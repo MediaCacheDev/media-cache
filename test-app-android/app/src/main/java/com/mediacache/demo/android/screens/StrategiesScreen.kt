@@ -1,4 +1,4 @@
-package com.mediacache.demo.screens
+package com.mediacache.demo.android.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -43,8 +43,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.mediacache.CacheStrategy
 import com.mediacache.MediaCache
-import com.mediacache.demo.DemoConfig
-import com.mediacache.demo.urlDisplayName
+import com.mediacache.demo.android.DemoConfig
+import com.mediacache.demo.android.urlDisplayName
 import kotlinx.coroutines.launch
 
 private data class StrategyResult(

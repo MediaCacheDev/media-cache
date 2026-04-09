@@ -1,4 +1,4 @@
-package com.mediacache.demo.screens
+package com.mediacache.demo.android.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -46,7 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mediacache.CacheMetrics
 import com.mediacache.MediaCache
-import com.mediacache.demo.DemoConfig
+import com.mediacache.demo.android.DemoConfig
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
