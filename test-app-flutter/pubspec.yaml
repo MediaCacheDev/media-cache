@@ -12,5 +12,10 @@ dependencies:
   flutter_cached_video_player:
     path: ../flutter_cached_video_player
   path_provider: ^2.1.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
 flutter:
   uses-material-design: true

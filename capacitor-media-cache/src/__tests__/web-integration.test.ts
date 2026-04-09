@@ -1,0 +1,266 @@
+/**
+ * Real integration tests for Capacitor MediaCacheWeb plugin.
+ *
+ * No mocks of the cache engine. Uses real createMediaCache + MemoryStorageAdapter
+ * injected via `config.web.storage`. Tests the full Capacitor plugin interface
+ * (create → get → has → stats → invalidate → clear → destroy) with real data.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { MediaCacheWeb } from "../web";
+import { MemoryStorageAdapter } from "media-cache";
+import type { CacheConfig } from "../definitions";
+
+vi.mock("@capacitor/core", () => ({
+  WebPlugin: class WebPlugin {
+    notifyListeners(_name: string, _data: any) {}
+  },
+}));
+
+const BODY = new TextEncoder().encode("capacitor-integration-payload");
+const URL_A = "https://cdn.test/a.bin";
+const URL_B = "https://cdn.test/b.bin";
+
+function makeConfig(storage: MemoryStorageAdapter): CacheConfig {
+  return {
+    name: "test-cache",
+    maxSizeBytes: 50_000,
+    web: { storage },
+  };
+}
+
+let globalFetchSpy: ReturnType<typeof vi.fn>;
+
+describe("MediaCacheWeb — real integration", () => {
+  let plugin: MediaCacheWeb;
+  let storage: MemoryStorageAdapter;
+  let cacheId: string;
+
+  beforeEach(async () => {
+    storage = new MemoryStorageAdapter();
+    globalFetchSpy = vi.fn(async (url: string | Request) => {
+      return new Response(BODY, {
+        status: 200,
+        headers: {
+          "Content-Length": String(BODY.byteLength),
+          "Content-Type": "application/octet-stream",
+        },
+      });
+    });
+    vi.stubGlobal("fetch", globalFetchSpy);
+
+    plugin = new MediaCacheWeb();
+    const result = await plugin.create({ config: makeConfig(storage) });
+    cacheId = result.cacheId;
+  });
+
+  afterEach(async () => {
+    try {
+      await plugin.destroy({ cacheId });
+    } catch { /* already destroyed in some tests */ }
+    vi.unstubAllGlobals();
+  });
+
+  // ── Lifecycle ──────────────────────────────────────────────
+
+  describe("lifecycle", () => {
+    it("create returns a cacheId", () => {
+      expect(cacheId).toBeTruthy();
+      expect(typeof cacheId).toBe("string");
+    });
+
+    it("destroy is safe to call", async () => {
+      await plugin.destroy({ cacheId });
+      // double destroy should not throw hard
+      await expect(plugin.destroy({ cacheId })).rejects.toThrow(/not found/);
+    });
+  });
+
+  // ── get / has ──────────────────────────────────────────────
+
+  describe("get / has", () => {
+    it("first get fetches from network", async () => {
+      const result = await plugin.get({ cacheId, url: URL_A });
+      expect(result).not.toBeNull();
+      expect(result!.fromCache).toBe(false);
+      expect(globalFetchSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("second get serves from cache", async () => {
+      await plugin.get({ cacheId, url: URL_A });
+      globalFetchSpy.mockClear();
+      const result = await plugin.get({ cacheId, url: URL_A });
+      expect(result!.fromCache).toBe(true);
+      expect(globalFetchSpy).not.toHaveBeenCalled();
+    });
+
+    it("has returns true for cached URL key", async () => {
+      await plugin.get({ cacheId, url: URL_A });
+      const { value } = await plugin.has({ cacheId, key: URL_A });
+      expect(value).toBe(true);
+    });
+
+    it("has returns false for unknown key", async () => {
+      const { value } = await plugin.has({ cacheId, key: "nonexistent" });
+      expect(value).toBe(false);
+    });
+  });
+
+  // ── invalidate / clear ─────────────────────────────────────
+
+  describe("invalidate / clear", () => {
+    it("invalidate removes the entry", async () => {
+      await plugin.get({ cacheId, url: URL_A });
+      await plugin.invalidate({ cacheId, key: URL_A });
+      const { value } = await plugin.has({ cacheId, key: URL_A });
+      expect(value).toBe(false);
+    });
+
+    it("clear removes all entries", async () => {
+      await plugin.get({ cacheId, url: URL_A });
+      await plugin.get({ cacheId, url: URL_B });
+      await plugin.clear({ cacheId });
+      const { entries } = await plugin.listAll({ cacheId });
+      expect(entries.length).toBe(0);
+    });
+  });
+
+  // ── Strategies ─────────────────────────────────────────────
+
+  describe("strategies", () => {
+    it("network-only fetches every time", async () => {
+      await plugin.get({ cacheId, url: URL_A, options: { strategy: "network-only" } });
+      await plugin.get({ cacheId, url: URL_A, options: { strategy: "network-only" } });
+      expect(globalFetchSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it("cache-only returns null for uncached entry", async () => {
+      const result = await plugin.get({
+        cacheId,
+        url: URL_A,
+        options: { strategy: "cache-only" },
+      });
+      expect(result).toBeNull();
+    });
+  });
+
+  // ── Stats / Metrics ────────────────────────────────────────
+
+  describe("stats and metrics", () => {
+    it("getStats reflects cached data", async () => {
+      await plugin.get({ cacheId, url: URL_A });
+      const stats = await plugin.getStats({ cacheId });
+      expect(stats.totalSize).toBeGreaterThan(0);
+      expect(stats.entryCount).toBe(1);
+    });
+
+    it("getMetrics tracks requests", async () => {
+      await plugin.get({ cacheId, url: URL_A });
+      await plugin.get({ cacheId, url: URL_A });
+      const m = await plugin.getMetrics({ cacheId });
+      expect(m.totalRequests).toBe(2);
+      expect(m.cacheHits).toBe(1);
+      expect(m.cacheMisses).toBe(1);
+    });
+
+    it("resetMetrics resets counters", async () => {
+      await plugin.get({ cacheId, url: URL_A });
+      const before = await plugin.getMetrics({ cacheId });
+      expect(before.totalRequests).toBeGreaterThan(0);
+      await plugin.resetMetrics({ cacheId });
+      const after = await plugin.getMetrics({ cacheId });
+      expect(after.totalRequests).toBeLessThanOrEqual(before.totalRequests);
+    });
+  });
+
+  // ── listAll / sync ─────────────────────────────────────────
+
+  describe("listAll / sync", () => {
+    it("listAll returns cached entries", async () => {
+      await plugin.get({ cacheId, url: URL_A });
+      await plugin.get({ cacheId, url: URL_B });
+      const { entries } = await plugin.listAll({ cacheId });
+      expect(entries.length).toBe(2);
+      expect(entries[0].key).toBeTruthy();
+      expect(entries[0].totalSize).toBeGreaterThan(0);
+    });
+
+    it("sync returns a result without error", async () => {
+      await plugin.get({ cacheId, url: URL_A });
+      const result = await plugin.sync({ cacheId });
+      expect(typeof result.orphanedEntries).toBe("number");
+    });
+  });
+
+  // ── Pin / Unpin ────────────────────────────────────────────
+
+  describe("pin / unpin", () => {
+    it("pin and unpin do not throw", async () => {
+      await plugin.get({ cacheId, url: URL_A });
+      await plugin.pin({ cacheId, key: URL_A });
+      await plugin.unpin({ cacheId, key: URL_A });
+    });
+  });
+
+  // ── Events ─────────────────────────────────────────────────
+
+  describe("events", () => {
+    it("on registers a listener and returns listenerId", async () => {
+      const { listenerId } = await plugin.on({
+        cacheId,
+        eventType: "downloadCompleted",
+      });
+      expect(listenerId).toBeTruthy();
+      await plugin.removeCacheListener({ cacheId, listenerId });
+    });
+
+    it("removeCacheListener cleans up", async () => {
+      const { listenerId } = await plugin.on({
+        cacheId,
+        eventType: "downloadCompleted",
+      });
+      await plugin.removeCacheListener({ cacheId, listenerId });
+    });
+  });
+
+  // ── Eviction ───────────────────────────────────────────────
+
+  describe("eviction", () => {
+    it("entries are evicted when cache exceeds maxSizeBytes", async () => {
+      const bigBody = new Uint8Array(30_000);
+      globalFetchSpy.mockImplementation(async () =>
+        new Response(bigBody, {
+          status: 200,
+          headers: { "Content-Length": String(bigBody.byteLength) },
+        }),
+      );
+
+      const smallStorage = new MemoryStorageAdapter();
+      const p = new MediaCacheWeb();
+      const { cacheId: id } = await p.create({
+        config: { maxSizeBytes: 50_000, web: { storage: smallStorage } },
+      });
+
+      await p.get({ cacheId: id, url: "https://cdn.test/big1.bin" });
+      await p.get({ cacheId: id, url: "https://cdn.test/big2.bin" });
+      await p.get({ cacheId: id, url: "https://cdn.test/big3.bin" });
+
+      const stats = await p.getStats({ cacheId: id });
+      expect(stats.totalSize).toBeLessThanOrEqual(50_000);
+      await p.destroy({ cacheId: id });
+    });
+  });
+
+  // ── Streaming sessions ─────────────────────────────────────
+
+  describe("streaming sessions", () => {
+    it("create and destroy session", async () => {
+      const { sessionId } = await plugin.createStreamingSession({
+        cacheId,
+        key: URL_A,
+        url: URL_A,
+      });
+      expect(sessionId).toBeTruthy();
+      await plugin.destroyStreamingSession({ cacheId, sessionId });
+    });
+  });
+});

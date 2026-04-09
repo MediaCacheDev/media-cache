@@ -1,0 +1,56 @@
+import { vi } from "vitest";
+
+const mockNm: Record<string, any> = {
+  create: vi.fn().mockResolvedValue(42),
+  destroy: vi.fn(),
+  get: vi.fn().mockResolvedValue({ uri: "/cached/v.mp4", fromCache: true, sizeBytes: 2048, key: "v.mp4" }),
+  has: vi.fn().mockResolvedValue(true),
+  invalidate: vi.fn(),
+  pin: vi.fn().mockResolvedValue(undefined),
+  unpin: vi.fn().mockResolvedValue(undefined),
+  invalidateByTag: vi.fn().mockResolvedValue(5),
+  clear: vi.fn(),
+  stats: vi.fn().mockResolvedValue({ totalSize: 5000, maxSize: 100000, entryCount: 10, usagePercent: 5, activeDownloads: 1, queuedDownloads: 0 }),
+  metrics: vi.fn().mockResolvedValue({
+    totalRequests: 100, cacheHits: 80, cacheMisses: 20, hitRate: 0.8,
+    totalBytesDownloaded: 50000, totalBytesServedFromCache: 200000,
+    bandwidthSaved: 150000, bandwidthSavedPercent: 75,
+    avgCacheLatencyMs: 2, avgNetworkLatencyMs: 120,
+    totalErrors: 0, totalRetries: 0, failedDownloads: 0,
+    activeDownloads: 1, queuedDownloads: 0, completedDownloads: 99,
+  }),
+  resetMetrics: vi.fn(),
+  listAll: vi.fn().mockResolvedValue([
+    { key: "k1", url: "https://cdn.test/1.mp4", totalSize: 1000, cachedBytes: 1000, complete: true, createdAt: 100, lastAccessedAt: 200, expiresAt: 0 },
+  ]),
+  getEntry: vi.fn().mockResolvedValue({
+    key: "k1", url: "https://cdn.test/1.mp4", totalSize: 1000, cachedBytes: 1000, complete: true, createdAt: 100, lastAccessedAt: 200, expiresAt: 0,
+  }),
+  listChunks: vi.fn().mockResolvedValue([]),
+  setEvictionGranularity: vi.fn().mockResolvedValue(undefined),
+  sync: vi.fn().mockResolvedValue({ orphanedEntries: 1, orphanedFiles: 2, removedFiles: 2 }),
+  cancelDownload: vi.fn(),
+  cancelAllDownloads: vi.fn(),
+  createVideoSource: vi.fn().mockResolvedValue({ uri: "file:///cached/v.mp4" }),
+  on: vi.fn().mockResolvedValue(1),
+  removeListener: vi.fn(),
+  createStreamingSession: vi.fn().mockResolvedValue(99),
+  destroyStreamingSession: vi.fn(),
+  getBufferedRanges: vi.fn().mockResolvedValue([{ start: 0, end: 4096 }]),
+  getTotalSize: vi.fn().mockResolvedValue(65536),
+  requestRange: vi.fn(),
+  sessionPlayerIdle: vi.fn(),
+  addListener: vi.fn(),
+  removeListeners: vi.fn(),
+};
+
+export const NativeModules = { MediaCacheNative: mockNm };
+export const TurboModuleRegistry = {
+  get: vi.fn(() => null),
+  getEnforcing: vi.fn(() => mockNm),
+};
+export const NativeEventEmitter = vi.fn().mockImplementation(() => ({
+  addListener: vi.fn(() => ({ remove: vi.fn() })),
+}));
+
+export const __mockNm = mockNm;

@@ -1,0 +1,105 @@
+# Maestro integration test flow for capacitor-media-cache.
+#
+# Tests the core feature contract through the Capacitor native bridge:
+# get/has/invalidate/clear, stats, metrics, events, list, strategies, streaming.
+#
+# Each test taps a button on the TestRunner page, waits for the result JSON,
+# and asserts that { ok: true } is present in the output.
+#
+# Prerequisites:
+#   1. Build and install the app: npx cap sync && npx cap open android
+#   2. Install Maestro: curl -Ls "https://get.maestro.mobile.dev" | bash
+#   3. Run: maestro test .maestro/cache-integration.yaml
+
+appId: com.mediacache.demo.ionic.android
+
+---
+
+# Navigate to the Test tab
+- tapOn: "Test"
+- assertVisible: "Test Runner"
+
+# ── get (miss) ────────────────────────────────────────────
+- tapOn: "get (miss)"
+- extendedWaitUntil:
+    visible: '"ok":true'
+    timeout: 15000
+- assertVisible: '"ok":true'
+
+# ── get (hit) ─────────────────────────────────────────────
+- tapOn: "get (hit)"
+- extendedWaitUntil:
+    visible: '"ok":true'
+    timeout: 10000
+- assertVisible: '"ok":true'
+
+# ── has (true) ────────────────────────────────────────────
+- tapOn: "has (true)"
+- extendedWaitUntil:
+    visible: '"ok":true'
+    timeout: 10000
+- assertVisible: '"ok":true'
+
+# ── has (false) ───────────────────────────────────────────
+- tapOn: "has (false)"
+- extendedWaitUntil:
+    visible: '"ok":true'
+    timeout: 10000
+- assertVisible: '"ok":true'
+
+# ── invalidate ────────────────────────────────────────────
+- tapOn: "invalidate"
+- extendedWaitUntil:
+    visible: '"ok":true'
+    timeout: 10000
+- assertVisible: '"ok":true'
+
+# ── clear ─────────────────────────────────────────────────
+- tapOn: "clear"
+- extendedWaitUntil:
+    visible: '"ok":true'
+    timeout: 10000
+- assertVisible: '"ok":true'
+
+# ── stats ─────────────────────────────────────────────────
+- tapOn: "stats"
+- extendedWaitUntil:
+    visible: '"ok":true'
+    timeout: 15000
+- assertVisible: '"ok":true'
+
+# ── metrics ───────────────────────────────────────────────
+- tapOn: "metrics"
+- extendedWaitUntil:
+    visible: '"ok":true'
+    timeout: 15000
+- assertVisible: '"ok":true'
+
+# ── list ──────────────────────────────────────────────────
+- tapOn: "list"
+- extendedWaitUntil:
+    visible: '"ok":true'
+    timeout: 15000
+- assertVisible: '"ok":true'
+
+# ── events ────────────────────────────────────────────────
+- tapOn: "events"
+- extendedWaitUntil:
+    visible: '"ok":true'
+    timeout: 15000
+- assertVisible: '"ok":true'
+
+# ── strategy: network-only ────────────────────────────────
+- tapOn:
+    text: "strategy: network-only"
+- extendedWaitUntil:
+    visible: '"ok":true'
+    timeout: 15000
+- assertVisible: '"ok":true'
+
+# ── streaming session ─────────────────────────────────────
+- tapOn: "streaming session"
+- extendedWaitUntil:
+    visible: '"ok":true'
+    timeout: 10000
+- assertVisible: '"ok":true'

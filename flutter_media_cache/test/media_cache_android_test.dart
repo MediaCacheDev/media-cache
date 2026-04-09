@@ -1,0 +1,417 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_media_cache/src/media_cache_android.dart';
+import 'package:flutter_media_cache/src/types.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late MediaCacheAndroid cache;
+  late List<MethodCall> log;
+  dynamic nextResult;
+
+  setUp(() {
+    cache = MediaCacheAndroid();
+    log = [];
+    nextResult = null;
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      const MethodChannel('flutter_media_cache'),
+      (MethodCall call) async {
+        log.add(call);
+        return nextResult;
+      },
+    );
+  });
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      const MethodChannel('flutter_media_cache'),
+      null,
+    );
+  });
+
+  CacheConfig defaultConfig({String basePath = '/tmp/mc'}) => CacheConfig(
+        basePath: basePath,
+        maxSizeBytes: 100 * 1024 * 1024,
+      );
+
+  Future<void> initWithDefaults() async {
+    nextResult = <String, dynamic>{'cachePtr': 42, 'connectivityPtr': 7};
+    await cache.init(defaultConfig());
+    log.clear();
+    nextResult = null;
+  }
+
+  // ═══════════════════════════════════════════════════════════════
+  // Lifecycle
+  // ═══════════════════════════════════════════════════════════════
+
+  group('Lifecycle', () {
+    test('init sends correct config to native and stores cachePtr', () async {
+      nextResult = <String, dynamic>{'cachePtr': 99, 'connectivityPtr': 5};
+      await cache.init(defaultConfig(basePath: '/data/mc'));
+
+      expect(log.length, 1);
+      expect(log[0].method, 'create');
+      expect(log[0].arguments['basePath'], '/data/mc');
+      expect(log[0].arguments['maxSizeBytes'], 100 * 1024 * 1024);
+      expect(log[0].arguments['defaultStrategy'], CacheStrategy.cacheFirst.value);
+      expect(cache.nativePointerAddress, 99);
+    });
+
+    test('init throws StateError when cachePtr is 0', () async {
+      nextResult = <String, dynamic>{'cachePtr': 0, 'connectivityPtr': 0};
+      expect(() => cache.init(defaultConfig()), throwsStateError);
+    });
+
+    test('dispose calls removeEvent for each listener then destroy', () async {
+      await initWithDefaults();
+      nextResult = 1;
+      await cache.onEvent(EventType.downloadStarted.value);
+      nextResult = 2;
+      await cache.onEvent(EventType.downloadCompleted.value);
+      log.clear();
+
+      nextResult = null;
+      await cache.dispose();
+
+      final removeEvents = log.where((c) => c.method == 'removeEvent').toList();
+      expect(removeEvents.length, 2);
+      expect(log.last.method, 'destroy');
+      expect(log.last.arguments['cachePtr'], 42);
+    });
+
+    test('dispose is idempotent', () async {
+      await initWithDefaults();
+      await cache.dispose();
+      final firstCallCount = log.length;
+      await cache.dispose();
+      expect(log.length, firstCallCount);
+    });
+  });
+
+  // ═══════════════════════════════════════════════════════════════
+  // Core API
+  // ═══════════════════════════════════════════════════════════════
+
+  group('Core API', () {
+    test('get serializes options and parses CacheResult', () async {
+      await initWithDefaults();
+      nextResult = jsonEncode({
+        'uri': '/cached/video.mp4',
+        'fromCache': true,
+        'sizeBytes': 2048,
+        'key': 'video.mp4',
+      });
+
+      final result = await cache.get(
+        'https://cdn.example.com/v.mp4',
+        const GetOptions(strategy: CacheStrategy.networkFirst),
+      );
+
+      expect(log[0].method, 'get');
+      expect(log[0].arguments['url'], 'https://cdn.example.com/v.mp4');
+      expect(log[0].arguments['strategy'], CacheStrategy.networkFirst.value);
+      expect(result, isNotNull);
+      expect(result!.uri, '/cached/video.mp4');
+      expect(result.fromCache, true);
+      expect(result.sizeBytes, 2048);
+    });
+
+    test('get returns null on empty result', () async {
+      await initWithDefaults();
+      nextResult = jsonEncode({
+        'uri': '',
+        'fromCache': false,
+        'sizeBytes': 0,
+      });
+      final result = await cache.get(
+        'https://cdn.example.com/missing.mp4',
+        const GetOptions(),
+      );
+      expect(result, isNull);
+    });
+
+    test('has returns true/false from native', () async {
+      await initWithDefaults();
+      nextResult = true;
+      expect(await cache.has('key1'), true);
+      expect(log[0].arguments['key'], 'key1');
+    });
+
+    test('invalidate sends correct key', () async {
+      await initWithDefaults();
+      await cache.invalidate('key1');
+      expect(log[0].method, 'invalidate');
+      expect(log[0].arguments['key'], 'key1');
+    });
+
+    test('invalidateByTag returns count from native', () async {
+      await initWithDefaults();
+      nextResult = 5;
+      final count = await cache.invalidateByTag('video');
+      expect(count, 5);
+      expect(log[0].arguments['tag'], 'video');
+    });
+
+    test('clear sends deleteAll', () async {
+      await initWithDefaults();
+      await cache.clear();
+      expect(log[0].method, 'clear');
+      expect(log[0].arguments['cachePtr'], 42);
+    });
+
+    test('pin/unpin send correct args', () async {
+      await initWithDefaults();
+      await cache.pin('pinned-key');
+      expect(log[0].method, 'pin');
+      expect(log[0].arguments['key'], 'pinned-key');
+
+      log.clear();
+      await cache.unpin('pinned-key');
+      expect(log[0].method, 'unpin');
+      expect(log[0].arguments['key'], 'pinned-key');
+    });
+
+    test('stats parses CacheStats from native JSON', () async {
+      await initWithDefaults();
+      nextResult = jsonEncode({
+        'totalSize': 5000,
+        'maxSize': 100000,
+        'entryCount': 10,
+        'usagePercent': 5.0,
+        'activeDownloads': 2,
+        'queuedDownloads': 1,
+      });
+      final s = await cache.stats();
+      expect(s.totalSize, 5000);
+      expect(s.maxSize, 100000);
+      expect(s.entryCount, 10);
+      expect(s.usagePercent, 5.0);
+    });
+
+    test('metrics parses CacheMetrics', () async {
+      await initWithDefaults();
+      nextResult = jsonEncode({
+        'totalRequests': 100,
+        'cacheHits': 80,
+        'cacheMisses': 20,
+        'hitRate': 0.8,
+        'totalBytesDownloaded': 50000,
+        'totalBytesServedFromCache': 200000,
+        'bandwidthSaved': 150000,
+        'bandwidthSavedPercent': 75.0,
+        'avgCacheLatencyMs': 2.5,
+        'avgNetworkLatencyMs': 150.0,
+        'totalErrors': 3,
+        'failedDownloads': 1,
+        'activeDownloads': 0,
+        'completedDownloads': 99,
+      });
+      final m = await cache.metrics();
+      expect(m.totalRequests, 100);
+      expect(m.cacheHits, 80);
+      expect(m.hitRate, 0.8);
+      expect(m.bandwidthSavedPercent, 75.0);
+    });
+
+    test('resetMetrics calls native', () async {
+      await initWithDefaults();
+      await cache.resetMetrics();
+      expect(log[0].method, 'resetMetrics');
+    });
+
+    test('listAll parses array of CacheEntry', () async {
+      await initWithDefaults();
+      nextResult = jsonEncode([
+        {
+          'key': 'k1',
+          'url': 'https://cdn.example.com/1.mp4',
+          'totalSize': 1000,
+          'cachedBytes': 1000,
+          'complete': true,
+          'createdAt': 1700000000,
+          'lastAccessedAt': 1700001000,
+          'expiresAt': 0,
+          'pinned': false,
+        },
+        {
+          'key': 'k2',
+          'url': 'https://cdn.example.com/2.mp4',
+          'totalSize': 2000,
+          'cachedBytes': 500,
+          'complete': false,
+          'createdAt': 1700000000,
+          'lastAccessedAt': 1700001000,
+          'expiresAt': 0,
+        },
+      ]);
+      final entries = await cache.listAll();
+      expect(entries.length, 2);
+      expect(entries[0].key, 'k1');
+      expect(entries[0].complete, true);
+      expect(entries[1].cachedBytes, 500);
+    });
+
+    test('sync parses SyncResult', () async {
+      await initWithDefaults();
+      nextResult = jsonEncode({
+        'orphanedEntries': 2,
+        'orphanedFiles': 3,
+        'removedFiles': 3,
+      });
+      final result = await cache.sync();
+      expect(result.orphanedEntries, 2);
+      expect(result.removedFiles, 3);
+    });
+  });
+
+  // ═══════════════════════════════════════════════════════════════
+  // Streaming
+  // ═══════════════════════════════════════════════════════════════
+
+  group('Streaming', () {
+    test('createSession returns session pointer', () async {
+      await initWithDefaults();
+      nextResult = 123;
+      final ptr = await cache.createSession(
+        'key1',
+        'https://cdn.example.com/v.mp4',
+        VideoPrefetchStrategy.progressive.value,
+        CacheStrategy.cacheFirst.value,
+      );
+      expect(ptr, 123);
+      expect(log[0].method, 'createSession');
+      expect(log[0].arguments['key'], 'key1');
+      expect(log[0].arguments['prefetchStrategy'], 0);
+    });
+
+    test('readBlocking returns Uint8List from native', () async {
+      await initWithDefaults();
+      nextResult = Uint8List.fromList([1, 2, 3, 4, 5]);
+      final data = await cache.readBlocking('k', 0, 5);
+      expect(data.length, 5);
+      expect(data[0], 1);
+      expect(log[0].arguments['offset'], 0);
+      expect(log[0].arguments['length'], 5);
+    });
+
+    test('readBlocking returns empty for zero-length range', () async {
+      await initWithDefaults();
+      final data = await cache.readBlocking('k', 5, 5);
+      expect(data.length, 0);
+      expect(log, isEmpty);
+    });
+
+    test('getTotalSize returns size', () async {
+      await initWithDefaults();
+      nextResult = 65536;
+      final size = await cache.getTotalSize('k');
+      expect(size, 65536);
+      expect(log[0].method, 'getTotalSize');
+    });
+
+    test('bufferedRanges parses ByteRange list', () async {
+      await initWithDefaults();
+      nextResult = <int>[0, 1000, 5000, 8000];
+      final ranges = await cache.bufferedRanges('k');
+      expect(ranges.length, 2);
+      expect(ranges[0].start, 0);
+      expect(ranges[0].end, 1000);
+      expect(ranges[1].start, 5000);
+      expect(ranges[1].end, 8000);
+    });
+
+    test('destroySession sends sessionPtr', () async {
+      await initWithDefaults();
+      await cache.destroySession(123);
+      expect(log[0].method, 'destroySession');
+      expect(log[0].arguments['sessionPtr'], 123);
+    });
+  });
+
+  // ═══════════════════════════════════════════════════════════════
+  // Type serialization
+  // ═══════════════════════════════════════════════════════════════
+
+  group('Type serialization', () {
+    test('CacheConfig sends eviction policy string', () async {
+      nextResult = <String, dynamic>{'cachePtr': 1, 'connectivityPtr': 1};
+      final config = CacheConfig(
+        basePath: '/tmp',
+        evictionPolicy: 'lfu',
+      );
+      await cache.init(config);
+      expect(log[0].arguments['evictionPolicy'], 'lfu');
+    });
+
+    test('CacheConfig sends EvictionPolicyWithConfig map', () async {
+      nextResult = <String, dynamic>{'cachePtr': 1, 'connectivityPtr': 1};
+      final config = CacheConfig(
+        basePath: '/tmp',
+        evictionPolicy: const EvictionPolicyWithConfig('priority', {
+          'threshold': 0.5,
+          'maxAge': 86400000,
+        }),
+      );
+      await cache.init(config);
+      final sent = log[0].arguments['evictionPolicy'] as Map;
+      expect(sent['type'], 'priority');
+      expect(sent['threshold'], 0.5);
+      expect(sent['maxAge'], 86400000);
+    });
+
+    test('CacheConfig sends sweep and decay flags', () async {
+      nextResult = <String, dynamic>{'cachePtr': 1, 'connectivityPtr': 1};
+      final config = CacheConfig(
+        basePath: '/tmp',
+        proactiveSweep: const ProactiveSweepConfig(
+          enabled: true,
+          targetPercent: 80.0,
+          intervalHours: 6.0,
+        ),
+        idleCacheDecay: const IdleCacheDecayConfig(
+          enabled: true,
+          halfLifeDays: 14.0,
+        ),
+      );
+      await cache.init(config);
+      expect(log[0].arguments['proactiveSweepEnabled'], 1);
+      expect(log[0].arguments['proactiveSweepTargetPct'], 80.0);
+      expect(log[0].arguments['idleDecayEnabled'], 1);
+      expect(log[0].arguments['idleDecayHalfLifeDays'], 14.0);
+    });
+
+    test('CacheConfig sends video chunking fields', () async {
+      nextResult = <String, dynamic>{'cachePtr': 1, 'connectivityPtr': 1};
+      final config = CacheConfig(
+        basePath: '/tmp',
+        videoChunking: const VideoChunkingConfig(
+          enabled: true,
+          chunkSizeBytes: 4 * 1024 * 1024,
+          defaultEvictionGranularity: 'chunk',
+        ),
+      );
+      await cache.init(config);
+      expect(log[0].arguments['videoChunkingEnabled'], 1);
+      expect(log[0].arguments['videoChunkSizeBytes'], 4 * 1024 * 1024);
+      expect(log[0].arguments['videoChunkDefaultEvictionGranularity'], 'chunk');
+    });
+
+    test('disposed cache throws StateError on API calls', () async {
+      await initWithDefaults();
+      await cache.dispose();
+
+      expect(() => cache.get('url', const GetOptions()), throwsStateError);
+      expect(() => cache.has('key'), throwsStateError);
+      expect(() => cache.invalidate('key'), throwsStateError);
+      expect(() => cache.stats(), throwsStateError);
+    });
+  });
+}

@@ -1,0 +1,11 @@
+# Maestro configuration for Capacitor media-cache integration tests.
+#
+# Install Maestro: curl -Ls "https://get.maestro.mobile.dev" | bash
+#
+# Run all flows:
+#   maestro test .maestro/
+#
+# Run a single flow:
+#   maestro test .maestro/cache-integration.yaml
+
+appId: com.mediacache.demo.ionic.android

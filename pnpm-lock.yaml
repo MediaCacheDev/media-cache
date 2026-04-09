@@ -38,6 +38,9 @@ importers:
       typescript:
         specifier: ^5.0.0
         version: 5.9.3
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.4(@types/node@22.19.15)(jsdom@26.1.0)(terser@5.46.0)(yaml@2.8.2)
 
   packages/demo-site:
     dependencies:

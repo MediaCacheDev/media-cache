@@ -8,6 +8,7 @@ import { StrategiesScreen } from './src/screens/StrategiesScreen';
 import { DownloadsScreen } from './src/screens/DownloadsScreen';
 import { EventsScreen } from './src/screens/EventsScreen';
 import { VideoStreamingScreen } from './src/screens/VideoStreamingScreen';
+import { TestRunnerScreen } from './src/screens/TestRunnerScreen';
 
 const Tab = createBottomTabNavigator();
 
@@ -17,6 +18,7 @@ const TAB_ICONS: Record<string, string> = {
   Downloads: '\u{2B07}\u{FE0F}',
   Events: '\u{1F4CB}',
   Video: '\u{25B6}\u{FE0F}',
+  Test: '\u{1F9EA}',
 };
 
 async function buildCache(): Promise<MediaCacheBackend> {
@@ -115,6 +117,7 @@ export default function App() {
           <Tab.Screen name="Downloads" component={DownloadsScreen} />
           <Tab.Screen name="Events" component={EventsScreen} />
           <Tab.Screen name="Video" component={VideoStreamingScreen} />
+          <Tab.Screen name="Test" component={TestRunnerScreen} />
         </Tab.Navigator>
       </NavigationContainer>
     </CacheProvider>

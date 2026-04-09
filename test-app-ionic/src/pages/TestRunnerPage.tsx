@@ -1,0 +1,237 @@
+/**
+ * TestRunner page for Maestro integration tests.
+ *
+ * Exposes cache operations via buttons. Each operation writes its result to
+ * an element with testID="result" that Maestro can assert against.
+ *
+ * Result format: JSON string with { ok: boolean, data?: any, error?: string }.
+ */
+import React, { useCallback, useState } from 'react';
+import {
+  IonContent,
+  IonHeader,
+  IonPage,
+  IonTitle,
+  IonToolbar,
+  IonButton,
+  IonText,
+} from '@ionic/react';
+import { MediaCache } from 'capacitor-media-cache';
+import { useCacheId } from '../App';
+
+const TEST_URL_A = 'https://picsum.photos/200/200';
+const TEST_URL_B = 'https://picsum.photos/300/300';
+
+type Result = { ok: boolean; data?: unknown; error?: string };
+
+const TestRunnerPage: React.FC = () => {
+  const cacheId = useCacheId();
+  const [result, setResult] = useState('');
+  const [log, setLog] = useState<string[]>([]);
+
+  const addLog = useCallback((msg: string) => {
+    setLog((prev) => [...prev.slice(-20), msg]);
+  }, []);
+
+  const run = useCallback(
+    async (label: string, fn: () => Promise<Result>) => {
+      setResult('');
+      addLog(`▶ ${label}`);
+      try {
+        const r = await fn();
+        const s = JSON.stringify(r);
+        setResult(s);
+        addLog(`✓ ${label}: ${s.slice(0, 120)}`);
+      } catch (err: any) {
+        const s = JSON.stringify({ ok: false, error: err.message });
+        setResult(s);
+        addLog(`✗ ${label}: ${err.message}`);
+      }
+    },
+    [addLog],
+  );
+
+  const ops = [
+    {
+      id: 'get-miss',
+      label: 'get (miss)',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        const r = await MediaCache.get({ cacheId, url: TEST_URL_A });
+        return { ok: r !== null && !r.fromCache, data: { fromCache: r?.fromCache } };
+      },
+    },
+    {
+      id: 'get-hit',
+      label: 'get (hit)',
+      fn: async (): Promise<Result> => {
+        await MediaCache.get({ cacheId, url: TEST_URL_A });
+        const r = await MediaCache.get({ cacheId, url: TEST_URL_A });
+        return { ok: r !== null && r.fromCache, data: { fromCache: r?.fromCache } };
+      },
+    },
+    {
+      id: 'has-true',
+      label: 'has (true)',
+      fn: async (): Promise<Result> => {
+        await MediaCache.get({ cacheId, url: TEST_URL_A });
+        const { value } = await MediaCache.has({ cacheId, key: TEST_URL_A });
+        return { ok: value, data: { has: value } };
+      },
+    },
+    {
+      id: 'has-false',
+      label: 'has (false)',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        const { value } = await MediaCache.has({ cacheId, key: 'nonexistent' });
+        return { ok: !value, data: { has: value } };
+      },
+    },
+    {
+      id: 'invalidate',
+      label: 'invalidate',
+      fn: async (): Promise<Result> => {
+        await MediaCache.get({ cacheId, url: TEST_URL_A });
+        await MediaCache.invalidate({ cacheId, key: TEST_URL_A });
+        const { value } = await MediaCache.has({ cacheId, key: TEST_URL_A });
+        return { ok: !value, data: { hasAfter: value } };
+      },
+    },
+    {
+      id: 'clear',
+      label: 'clear',
+      fn: async (): Promise<Result> => {
+        await MediaCache.get({ cacheId, url: TEST_URL_A });
+        await MediaCache.get({ cacheId, url: TEST_URL_B });
+        await MediaCache.clear({ cacheId });
+        const { entries } = await MediaCache.listAll({ cacheId });
+        return { ok: entries.length === 0, data: { count: entries.length } };
+      },
+    },
+    {
+      id: 'stats',
+      label: 'stats',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await MediaCache.get({ cacheId, url: TEST_URL_A });
+        const s = await MediaCache.getStats({ cacheId });
+        return { ok: s.entryCount >= 1, data: s };
+      },
+    },
+    {
+      id: 'metrics',
+      label: 'metrics',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await MediaCache.resetMetrics({ cacheId });
+        await MediaCache.get({ cacheId, url: TEST_URL_A });
+        await MediaCache.get({ cacheId, url: TEST_URL_A });
+        const m = await MediaCache.getMetrics({ cacheId });
+        return {
+          ok: m.totalRequests >= 2 && m.cacheHits >= 1,
+          data: { totalRequests: m.totalRequests, cacheHits: m.cacheHits },
+        };
+      },
+    },
+    {
+      id: 'list',
+      label: 'list',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await MediaCache.get({ cacheId, url: TEST_URL_A });
+        await MediaCache.get({ cacheId, url: TEST_URL_B });
+        const { entries } = await MediaCache.listAll({ cacheId });
+        return {
+          ok: entries.length === 2,
+          data: { count: entries.length },
+        };
+      },
+    },
+    {
+      id: 'events',
+      label: 'events',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        const { listenerId } = await MediaCache.on({ cacheId, eventType: 'downloadCompleted' });
+        await MediaCache.get({ cacheId, url: TEST_URL_A });
+        await MediaCache.removeCacheListener({ cacheId, listenerId });
+        return { ok: true, data: { listenerId } };
+      },
+    },
+    {
+      id: 'network-only',
+      label: 'strategy: network-only',
+      fn: async (): Promise<Result> => {
+        await MediaCache.get({ cacheId, url: TEST_URL_A });
+        const r = await MediaCache.get({
+          cacheId,
+          url: TEST_URL_A,
+          options: { strategy: 'network-only' },
+        });
+        return { ok: r !== null && !r.fromCache, data: { fromCache: r?.fromCache } };
+      },
+    },
+    {
+      id: 'streaming',
+      label: 'streaming session',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        const { sessionId } = await MediaCache.createStreamingSession({
+          cacheId,
+          key: TEST_URL_A,
+          url: TEST_URL_A,
+        });
+        await MediaCache.destroyStreamingSession({ cacheId, sessionId });
+        return { ok: true, data: { sessionId } };
+      },
+    },
+  ];
+
+  return (
+    <IonPage>
+      <IonHeader>
+        <IonToolbar>
+          <IonTitle>Test Runner</IonTitle>
+        </IonToolbar>
+      </IonHeader>
+      <IonContent className="ion-padding">
+        <pre
+          data-testid="result"
+          style={{
+            color: '#0f0',
+            fontFamily: 'monospace',
+            fontSize: 12,
+            minHeight: 40,
+            whiteSpace: 'pre-wrap',
+          }}
+        >
+          {result}
+        </pre>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {ops.map((op) => (
+            <IonButton
+              key={op.id}
+              data-testid={`btn-${op.id}`}
+              size="small"
+              onClick={() => run(op.label, op.fn)}
+            >
+              {op.label}
+            </IonButton>
+          ))}
+        </div>
+
+        <div style={{ marginTop: 16 }}>
+          {log.map((line, i) => (
+            <IonText key={i} color="medium">
+              <p style={{ fontSize: 11, margin: 2, fontFamily: 'monospace' }}>{line}</p>
+            </IonText>
+          ))}
+        </div>
+      </IonContent>
+    </IonPage>
+  );
+};
+
+export default TestRunnerPage;

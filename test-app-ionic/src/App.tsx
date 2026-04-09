@@ -17,6 +17,7 @@ import {
   downloadOutline,
   listOutline,
   playOutline,
+  flaskOutline,
 } from 'ionicons/icons';
 import { Capacitor } from '@capacitor/core';
 import { MediaCache } from 'capacitor-media-cache';
@@ -28,6 +29,7 @@ import StrategiesPage from './pages/StrategiesPage';
 import DownloadsPage from './pages/DownloadsPage';
 import EventsPage from './pages/EventsPage';
 import VideoPage from './pages/VideoPage';
+import TestRunnerPage from './pages/TestRunnerPage';
 
 interface CacheContextValue {
   cacheId: string;
@@ -120,6 +122,7 @@ export default function App() {
               <Route exact path="/downloads" component={DownloadsPage} />
               <Route exact path="/events" component={EventsPage} />
               <Route exact path="/video" component={VideoPage} />
+              <Route exact path="/test" component={TestRunnerPage} />
               <Route exact path="/">
                 <Redirect to="/cache" />
               </Route>
@@ -145,6 +148,10 @@ export default function App() {
               <IonTabButton tab="video" href="/video">
                 <IonIcon icon={playOutline} />
                 <IonLabel>Video</IonLabel>
+              </IonTabButton>
+              <IonTabButton tab="test" href="/test">
+                <IonIcon icon={flaskOutline} />
+                <IonLabel>Test</IonLabel>
               </IonTabButton>
             </IonTabBar>
           </IonTabs>

@@ -37,6 +37,10 @@ android {
         jvmTarget = '17'
     }
 
+    packagingOptions {
+        pickFirst '**/libc++_shared.so'
+    }
+
     testOptions {
         unitTests {
             includeAndroidResources = true
