@@ -1,0 +1,560 @@
+import XCTest
+import Network
+@testable import MediaCacheKit
+
+// MARK: - Lightweight HTTP Server for Tests
+
+private final class TestHTTPServer {
+    private var listener: NWListener!
+    private let queue = DispatchQueue(label: "test-http-server", attributes: .concurrent)
+    private var responses: [(status: Int, body: Data, headers: [String: String])] = []
+    private let lock = NSLock()
+    private(set) var requestCount = 0
+    var port: UInt16 { listener.port!.rawValue }
+
+    func enqueue(_ body: String, status: Int = 200, headers: [String: String] = [:]) {
+        lock.lock(); defer { lock.unlock() }
+        responses.append((status, Data(body.utf8), headers))
+    }
+
+    func start() throws {
+        listener = try NWListener(using: .tcp, on: .any)
+        let ready = DispatchSemaphore(value: 0)
+        listener.stateUpdateHandler = { state in
+            if case .ready = state { ready.signal() }
+        }
+        listener.newConnectionHandler = { [weak self] conn in
+            self?.handle(conn)
+        }
+        listener.start(queue: queue)
+        ready.wait()
+    }
+
+    func stop() { listener.cancel() }
+
+    func url(_ path: String) -> String { "http://127.0.0.1:\(port)\(path)" }
+
+    private func handle(_ conn: NWConnection) {
+        conn.start(queue: queue)
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] _, _, _, _ in
+            guard let self else { conn.cancel(); return }
+            self.lock.lock()
+            self.requestCount += 1
+            let r: (status: Int, body: Data, headers: [String: String])
+            if !self.responses.isEmpty {
+                r = self.responses.removeFirst()
+            } else {
+                r = (500, Data("No response queued".utf8), [:])
+            }
+            self.lock.unlock()
+
+            var hdr = "HTTP/1.1 \(r.status) OK\r\nContent-Length: \(r.body.count)\r\nConnection: close\r\n"
+            for (k, v) in r.headers { hdr += "\(k): \(v)\r\n" }
+            hdr += "\r\n"
+
+            var data = Data(hdr.utf8)
+            data.append(r.body)
+            conn.send(content: data, completion: .contentProcessed { _ in conn.cancel() })
+        }
+    }
+}
+
+// MARK: - MediaCache Lifecycle Tests
+
+final class MediaCacheLifecycleTests: XCTestCase {
+
+    private var server: TestHTTPServer!
+    private var cache: MediaCache!
+    private var basePath: String!
+
+    override func setUp() {
+        super.setUp()
+        server = TestHTTPServer()
+        try! server.start()
+
+        basePath = NSTemporaryDirectory() + "test_mc_\(ProcessInfo.processInfo.globallyUniqueString)"
+        cache = MediaCache(config: CacheConfig(
+            basePath: basePath,
+            maxSizeBytes: 10 * 1024 * 1024,
+            defaultStrategy: .cacheFirst
+        ))
+    }
+
+    override func tearDown() {
+        server.stop()
+        cache = nil
+        try? FileManager.default.removeItem(atPath: basePath)
+        super.tearDown()
+    }
+
+    private func fetchAssertOk(_ path: String, options: GetOptions = GetOptions()) -> CacheResult {
+        let result = cache.get(server.url(path), options: options)
+        XCTAssertNotNil(result, "get(\(path)) returned nil — HTTP fetch likely failed")
+        return result!
+    }
+
+    // ─── Get / Has ───────────────────────────────────────────────
+
+    func testGetFetchesAndCaches() {
+        server.enqueue("hello-world")
+        let result = fetchAssertOk("/file.txt")
+        XCTAssertGreaterThan(result.sizeBytes, 0)
+        XCTAssertTrue(cache.has(server.url("/file.txt")))
+    }
+
+    func testGetServesFromCacheOnSecondCall() {
+        server.enqueue("data-one")
+        let r1 = fetchAssertOk("/cached.txt")
+        XCTAssertFalse(r1.fromCache)
+
+        let r2 = fetchAssertOk("/cached.txt")
+        XCTAssertTrue(r2.fromCache)
+        XCTAssertEqual(server.requestCount, 1)
+    }
+
+    func testHasReturnsFalseForUncachedKey() {
+        XCTAssertFalse(cache.has("https://example.com/never-fetched"))
+    }
+
+    // ─── Invalidate ──────────────────────────────────────────────
+
+    func testInvalidateRemovesEntry() {
+        server.enqueue("to-delete")
+        fetchAssertOk("/deleteme.txt")
+        XCTAssertTrue(cache.has(server.url("/deleteme.txt")))
+
+        cache.invalidate(server.url("/deleteme.txt"))
+        XCTAssertFalse(cache.has(server.url("/deleteme.txt")))
+    }
+
+    func testInvalidateByTagRemovesTaggedEntries() {
+        server.enqueue("tagged1")
+        server.enqueue("tagged2")
+        server.enqueue("untagged")
+
+        fetchAssertOk("/t1.txt", options: GetOptions(tags: ["campaign"]))
+        fetchAssertOk("/t2.txt", options: GetOptions(tags: ["campaign"]))
+        fetchAssertOk("/u1.txt", options: GetOptions(tags: ["other"]))
+
+        let removed = cache.invalidateByTag("campaign")
+        XCTAssertEqual(removed, 2)
+        XCTAssertFalse(cache.has(server.url("/t1.txt")))
+        XCTAssertFalse(cache.has(server.url("/t2.txt")))
+        XCTAssertTrue(cache.has(server.url("/u1.txt")))
+    }
+
+    // ─── Clear ───────────────────────────────────────────────────
+
+    func testClearRemovesAllEntries() {
+        server.enqueue("a")
+        server.enqueue("b")
+        fetchAssertOk("/a.txt")
+        fetchAssertOk("/b.txt")
+        XCTAssertEqual(cache.entries.count, 2)
+
+        cache.clear()
+        XCTAssertEqual(cache.entries.count, 0)
+    }
+
+    // ─── Stats / Metrics ─────────────────────────────────────────
+
+    func testStatsReflectCachedData() {
+        server.enqueue("stats-data")
+        fetchAssertOk("/stats.txt")
+
+        let stats = cache.stats
+        XCTAssertEqual(stats.entryCount, 1)
+        XCTAssertGreaterThan(stats.totalSize, 0)
+        XCTAssertEqual(stats.maxSize, 10 * 1024 * 1024)
+    }
+
+    func testMetricsTrackRequests() {
+        server.enqueue("m1")
+        fetchAssertOk("/m1.txt")
+        _ = fetchAssertOk("/m1.txt") // cache hit
+
+        let metrics = cache.metrics
+        XCTAssertEqual(metrics.totalRequests, 2)
+        XCTAssertGreaterThanOrEqual(metrics.cacheHits, 1)
+    }
+
+    func testResetMetricsClearsCounters() {
+        server.enqueue("rm")
+        fetchAssertOk("/rm.txt")
+        cache.resetMetrics()
+        XCTAssertEqual(cache.metrics.totalRequests, 0)
+    }
+
+    // ─── Entries ─────────────────────────────────────────────────
+
+    func testEntriesReturnsAllEntries() {
+        server.enqueue("e1")
+        server.enqueue("e2")
+        fetchAssertOk("/e1.txt")
+        fetchAssertOk("/e2.txt")
+        XCTAssertEqual(cache.entries.count, 2)
+    }
+
+    // ─── Pin / Unpin ─────────────────────────────────────────────
+
+    func testPinAndUnpinRoundTrip() {
+        server.enqueue("pinned")
+        fetchAssertOk("/pin.txt")
+
+        cache.pin(server.url("/pin.txt"))
+        let entry = cache.entries.first { $0.key == server.url("/pin.txt") }
+        XCTAssertTrue(entry!.pinned)
+
+        cache.unpin(server.url("/pin.txt"))
+        let entry2 = cache.entries.first { $0.key == server.url("/pin.txt") }
+        XCTAssertFalse(entry2!.pinned)
+    }
+
+    func testGetWithPinnedOption() {
+        server.enqueue("pinopt")
+        fetchAssertOk("/pinopt.txt", options: GetOptions(pinned: true))
+
+        let entry = cache.entries.first { $0.key == server.url("/pinopt.txt") }
+        XCTAssertTrue(entry!.pinned)
+    }
+
+    // ─── Sync ────────────────────────────────────────────────────
+
+    func testSyncOnCleanCacheReturnsZeroes() {
+        server.enqueue("sync")
+        fetchAssertOk("/sync.txt")
+        let result = cache.sync()
+        XCTAssertEqual(result.orphanedEntries, 0)
+        XCTAssertEqual(result.orphanedFiles, 0)
+    }
+
+    // ─── Strategies ──────────────────────────────────────────────
+
+    func testNetworkOnlyDoesNotCache() {
+        server.enqueue("netonly")
+        let result = fetchAssertOk("/netonly.txt", options: GetOptions(strategy: .networkOnly))
+        XCTAssertFalse(result.fromCache)
+        XCTAssertFalse(cache.has(server.url("/netonly.txt")))
+    }
+
+    func testCacheOnlyReturnsNilOnMiss() {
+        let result = cache.get(server.url("/cacheonly.txt"), options: GetOptions(strategy: .cacheOnly))
+        XCTAssertNil(result)
+    }
+
+    func testNetworkFirstAlwaysHitsNetwork() {
+        server.enqueue("nf1")
+        server.enqueue("nf2")
+
+        fetchAssertOk("/nf.txt", options: GetOptions(strategy: .networkFirst))
+        fetchAssertOk("/nf.txt", options: GetOptions(strategy: .networkFirst))
+
+        XCTAssertEqual(server.requestCount, 2)
+    }
+
+    // ─── TTL ─────────────────────────────────────────────────────
+
+    func testTtlZeroExpiresImmediately() {
+        server.enqueue("ttl0-1")
+        server.enqueue("ttl0-2")
+
+        fetchAssertOk("/ttl0.txt", options: GetOptions(ttl: 0))
+        fetchAssertOk("/ttl0.txt")
+
+        XCTAssertEqual(server.requestCount, 2)
+    }
+
+    // ─── Buffered Ranges ─────────────────────────────────────────
+
+    func testBufferedRangesAndCachedBytes() {
+        server.enqueue("range-test-data")
+        fetchAssertOk("/range.txt")
+
+        let ranges = cache.bufferedRanges(for: server.url("/range.txt"))
+        XCTAssertFalse(ranges.isEmpty)
+    }
+
+    // ─── Connectivity Bridge ─────────────────────────────────────
+
+    func testConnectivityBridgeStartStop() {
+        let retryCache = MediaCache(config: CacheConfig(
+            basePath: basePath + "_conn",
+            retryEnabled: true,
+            retryOnReconnect: true
+        ))
+        defer {
+            retryCache.setOnline(true) // cleanup
+            try? FileManager.default.removeItem(atPath: basePath + "_conn")
+        }
+
+        if let bridge = NWPathConnectivityBridge(cache: retryCache) {
+            bridge.start()
+            bridge.stop()
+        }
+    }
+
+    // ─── ARC-based Lifecycle ─────────────────────────────────────
+
+    func testCacheReleasedViaARC() {
+        var tmpCache: MediaCache? = MediaCache(config: CacheConfig(
+            basePath: basePath + "_arc"
+        ))
+        let s = tmpCache!.stats
+        XCTAssertEqual(s.entryCount, 0)
+        tmpCache = nil // ARC releases the C++ cache
+        try? FileManager.default.removeItem(atPath: basePath + "_arc")
+    }
+
+    // ─── Sweep on Empty Cache ────────────────────────────────────
+
+    func testSweepOnEmptyCacheReturnsZero() {
+        let sweepCache = MediaCache(config: CacheConfig(
+            basePath: basePath + "_sweep",
+            defaultStrategy: .cacheFirst,
+            evictionPolicy: LRUEvictionPolicy(),
+            proactiveSweep: ProactiveSweepConfig(enabled: true, targetPercent: 50.0)
+        ))
+        defer { try? FileManager.default.removeItem(atPath: basePath + "_sweep") }
+        XCTAssertEqual(sweepCache.runProactiveSweep(), 0)
+        XCTAssertEqual(sweepCache.runIdleSweep(), 0)
+        XCTAssertEqual(sweepCache.runBackgroundSweep(), 0)
+    }
+}
+
+// MARK: - Eviction Tests
+
+final class MediaCacheEvictionTests: XCTestCase {
+
+    private var server: TestHTTPServer!
+    private var basePath: String!
+
+    override func setUp() {
+        super.setUp()
+        server = TestHTTPServer()
+        try! server.start()
+        basePath = NSTemporaryDirectory() + "test_eviction_\(ProcessInfo.processInfo.globallyUniqueString)"
+    }
+
+    override func tearDown() {
+        server.stop()
+        try? FileManager.default.removeItem(atPath: basePath)
+        super.tearDown()
+    }
+
+    private func body(_ size: Int = 2000) -> String { String(repeating: "x", count: size) }
+
+    private func makeCache(
+        maxSizeBytes: Int64 = 8000,
+        proactiveSweepEnabled: Bool = true,
+        proactiveSweepTarget: Double = 50.0,
+        idleDecayEnabled: Bool = false,
+        idleDecayHalfLifeDays: Double = 7.0,
+        evictionPolicy: EvictionPolicyProtocol = LRUEvictionPolicy()
+    ) -> MediaCache {
+        MediaCache(config: CacheConfig(
+            basePath: basePath,
+            maxSizeBytes: maxSizeBytes,
+            defaultStrategy: .cacheFirst,
+            evictionPolicy: evictionPolicy,
+            proactiveSweep: ProactiveSweepConfig(
+                enabled: proactiveSweepEnabled,
+                targetPercent: proactiveSweepTarget
+            ),
+            idleCacheDecay: IdleCacheDecayConfig(
+                enabled: idleDecayEnabled,
+                halfLifeDays: idleDecayHalfLifeDays
+            )
+        ))
+    }
+
+    private func fetchOk(_ cache: MediaCache, _ path: String, options: GetOptions = GetOptions()) -> CacheResult {
+        let r = cache.get(server.url(path), options: options)
+        XCTAssertNotNil(r, "get(\(path)) returned nil")
+        return r!
+    }
+
+    // ─── Proactive sweep reduces cache size ──────────────────────
+
+    func testProactiveSweepReducesCacheSize() {
+        let cache = makeCache(maxSizeBytes: 8000, proactiveSweepTarget: 50.0)
+        let b = body(2000)
+        for i in 0..<5 { server.enqueue(b); _ = fetchOk(cache, "/file\(i).txt") }
+
+        XCTAssertGreaterThan(cache.stats.totalSize, 8000)
+
+        let evicted = cache.runProactiveSweep()
+
+        XCTAssertGreaterThan(evicted, 0)
+        XCTAssertLessThanOrEqual(cache.stats.totalSize, 4000)
+    }
+
+    // ─── Pinned entry survives eviction ──────────────────────────
+
+    func testPinnedEntrySurvivesEviction() {
+        let cache = makeCache(maxSizeBytes: 8000, proactiveSweepTarget: 50.0)
+        let b = body(2000)
+        for i in 0..<5 { server.enqueue(b); _ = fetchOk(cache, "/pf\(i).txt") }
+
+        cache.pin(server.url("/pf0.txt"))
+
+        cache.runProactiveSweep()
+
+        XCTAssertTrue(cache.has(server.url("/pf0.txt")), "Pinned entry should survive eviction")
+        let entry = cache.entries.first { $0.key == server.url("/pf0.txt") }
+        XCTAssertNotNil(entry)
+        XCTAssertTrue(entry!.pinned)
+    }
+
+    // ─── Multiple pinned entries survive ─────────────────────────
+
+    func testMultiplePinnedEntriesSurvive() {
+        let cache = makeCache(maxSizeBytes: 8000, proactiveSweepTarget: 50.0)
+        let b = body(2000)
+        for i in 0..<5 { server.enqueue(b); _ = fetchOk(cache, "/mp\(i).txt") }
+
+        cache.pin(server.url("/mp0.txt"))
+        cache.pin(server.url("/mp1.txt"))
+
+        cache.runProactiveSweep()
+
+        XCTAssertTrue(cache.has(server.url("/mp0.txt")))
+        XCTAssertTrue(cache.has(server.url("/mp1.txt")))
+    }
+
+    // ─── Idle sweep evicts when idle ─────────────────────────────
+
+    func testIdleSweepEvictsWhenIdle() {
+        let cache = makeCache(
+            maxSizeBytes: 8000,
+            proactiveSweepEnabled: false,
+            idleDecayEnabled: true,
+            idleDecayHalfLifeDays: 0.00000001
+        )
+        let b = body(2000)
+        for i in 0..<3 { server.enqueue(b); _ = fetchOk(cache, "/idle\(i).txt") }
+
+        Thread.sleep(forTimeInterval: 0.05)
+
+        let evicted = cache.runIdleSweep()
+        XCTAssertGreaterThan(evicted, 0, "Idle sweep should evict entries")
+    }
+
+    // ─── Background sweep combines both ──────────────────────────
+
+    func testBackgroundSweepEvicts() {
+        let cache = makeCache(maxSizeBytes: 8000, proactiveSweepTarget: 50.0)
+        let b = body(2000)
+        for i in 0..<5 { server.enqueue(b); _ = fetchOk(cache, "/bg\(i).txt") }
+
+        let evicted = cache.runBackgroundSweep()
+        XCTAssertGreaterThan(evicted, 0)
+    }
+
+    // ─── LRU evicts least recently accessed ──────────────────────
+
+    func testLruEvictsLeastRecentlyAccessed() {
+        let cache = makeCache(maxSizeBytes: 8000, proactiveSweepTarget: 50.0)
+        let b = body(2000)
+        for i in 0..<5 { server.enqueue(b); _ = fetchOk(cache, "/lru\(i).txt") }
+
+        // Re-access entries 3 and 4
+        _ = fetchOk(cache, "/lru3.txt")
+        _ = fetchOk(cache, "/lru4.txt")
+
+        cache.runProactiveSweep()
+
+        XCTAssertTrue(cache.has(server.url("/lru3.txt")), "Recently accessed 3 should survive")
+        XCTAssertTrue(cache.has(server.url("/lru4.txt")), "Recently accessed 4 should survive")
+    }
+
+    // ─── Eviction reduces totalSize below target ─────────────────
+
+    func testEvictionReducesTotalSizeBelowTarget() {
+        let cache = makeCache(maxSizeBytes: 8000, proactiveSweepTarget: 50.0)
+        let b = body(2000)
+        for i in 0..<6 { server.enqueue(b); _ = fetchOk(cache, "/sz\(i).txt") }
+
+        let before = cache.stats.totalSize
+        XCTAssertGreaterThan(before, 8000)
+
+        cache.runProactiveSweep()
+
+        let after = cache.stats.totalSize
+        XCTAssertLessThan(after, before)
+        XCTAssertLessThanOrEqual(after, 4000)
+    }
+
+    // ─── Entry count decreases after eviction ────────────────────
+
+    func testEntryCountDecreasesAfterEviction() {
+        let cache = makeCache(maxSizeBytes: 8000, proactiveSweepTarget: 50.0)
+        let b = body(2000)
+        for i in 0..<5 { server.enqueue(b); _ = fetchOk(cache, "/ec\(i).txt") }
+
+        XCTAssertEqual(cache.stats.entryCount, 5)
+
+        cache.runProactiveSweep()
+
+        XCTAssertLessThan(cache.stats.entryCount, 5)
+    }
+
+    // ─── Clear then sweep evicts nothing ─────────────────────────
+
+    func testClearFollowedBySweepEvictsNothing() {
+        let cache = makeCache(maxSizeBytes: 8000, proactiveSweepTarget: 50.0)
+        let b = body(2000)
+        for i in 0..<3 { server.enqueue(b); _ = fetchOk(cache, "/clr\(i).txt") }
+
+        cache.clear()
+
+        let evicted = cache.runProactiveSweep()
+        XCTAssertEqual(evicted, 0)
+        XCTAssertEqual(cache.stats.entryCount, 0)
+    }
+
+    // ─── Unpin makes entry evictable ─────────────────────────────
+
+    func testUnpinnedEntryBecomesEvictable() {
+        let cache = makeCache(maxSizeBytes: 8000, proactiveSweepTarget: 50.0)
+        let b = body(2000)
+        for i in 0..<5 { server.enqueue(b); _ = fetchOk(cache, "/unp\(i).txt") }
+
+        cache.pin(server.url("/unp0.txt"))
+        cache.unpin(server.url("/unp0.txt"))
+
+        cache.runProactiveSweep()
+
+        XCTAssertLessThanOrEqual(cache.stats.totalSize, 4000)
+    }
+
+    // ─── Decay eviction policy works ─────────────────────────────
+
+    func testDecayEvictionPolicyEvicts() {
+        let cache = makeCache(
+            maxSizeBytes: 8000,
+            proactiveSweepTarget: 50.0,
+            evictionPolicy: DecayEvictionPolicy()
+        )
+        let b = body(2000)
+        for i in 0..<5 { server.enqueue(b); _ = fetchOk(cache, "/decay\(i).txt") }
+
+        let evicted = cache.runProactiveSweep()
+        XCTAssertGreaterThan(evicted, 0)
+        XCTAssertLessThanOrEqual(cache.stats.totalSize, 4000)
+    }
+
+    // ─── LFU eviction policy works ───────────────────────────────
+
+    func testLfuEvictionPolicyEvicts() {
+        let cache = makeCache(
+            maxSizeBytes: 8000,
+            proactiveSweepTarget: 50.0,
+            evictionPolicy: LFUEvictionPolicy()
+        )
+        let b = body(2000)
+        for i in 0..<5 { server.enqueue(b); _ = fetchOk(cache, "/lfu\(i).txt") }
+
+        let evicted = cache.runProactiveSweep()
+        XCTAssertGreaterThan(evicted, 0)
+    }
+}

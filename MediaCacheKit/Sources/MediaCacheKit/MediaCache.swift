@@ -602,7 +602,8 @@ public final class MediaCache: @unchecked Sendable {
     public static func registerBackgroundSweep(config: CacheConfig) {
         guard config.proactiveSweep.enabled || config.idleCacheDecay.enabled else { return }
         _sweepConfigRegistry[config.basePath] = config
-        if #available(iOS 13.0, *) {
+        #if os(iOS) || os(tvOS)
+        if #available(iOS 13.0, tvOS 13.0, *) {
             if !_sweepTaskRegistered {
                 _sweepTaskRegistered = true
                 BGTaskScheduler.shared.register(
@@ -624,6 +625,7 @@ public final class MediaCache: @unchecked Sendable {
             }
             _scheduleNextSweep()
         }
+        #endif
     }
 
     /// Unregister a cache from background sweeps.
@@ -693,7 +695,8 @@ private let _sweepTaskIdentifier = "com.mediacache.sweep"
 private var _sweepConfigRegistry: [String: CacheConfig] = [:]
 private var _sweepTaskRegistered = false
 
-@available(iOS 13.0, *)
+#if os(iOS) || os(tvOS)
+@available(iOS 13.0, tvOS 13.0, *)
 private func _scheduleNextSweep() {
     var minInterval: Double = .infinity
     for (_, config) in _sweepConfigRegistry {
@@ -712,3 +715,4 @@ private func _scheduleNextSweep() {
     request.requiresNetworkConnectivity = false
     try? BGTaskScheduler.shared.submit(request)
 }
+#endif
