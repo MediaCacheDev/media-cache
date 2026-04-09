@@ -1,0 +1,361 @@
+package com.mediacache
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.test.runTest
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+@RunWith(AndroidJUnit4::class)
+class MediaCacheInstrumentedTest {
+
+    private lateinit var server: MockWebServer
+    private lateinit var cache: MediaCache
+    private lateinit var basePath: String
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        basePath = File(ctx.cacheDir, "test_mc_${System.nanoTime()}").absolutePath
+
+        cache = MediaCache(CacheConfig(
+            basePath = basePath,
+            maxSizeBytes = 10L * 1024 * 1024,
+            defaultStrategy = CacheStrategy.CACHE_FIRST,
+        ))
+    }
+
+    @After
+    fun tearDown() {
+        cache.destroy()
+        server.shutdown()
+        File(basePath).deleteRecursively()
+    }
+
+    private fun url(path: String = "/data"): String = server.url(path).toString()
+
+    private fun fetchAssertOk(urlPath: String, options: GetOptions = GetOptions()): CacheResult {
+        val result = cache.getBlocking(url(urlPath), options)
+        assertNotNull("getBlocking($urlPath) returned null — HTTP fetch likely failed", result)
+        return result!!
+    }
+
+    // ─── get + has round-trip ───────────────────────────────────
+
+    @Test
+    fun getBlockingFetchesAndCaches() {
+        server.enqueue(MockResponse().setBody("hello-world").setResponseCode(200))
+
+        val result = fetchAssertOk("/file.txt")
+
+        assertTrue(result.sizeBytes > 0)
+        assertTrue(cache.has(url("/file.txt")))
+    }
+
+    @Test
+    fun getBlockingServesFromCacheOnSecondCall() {
+        server.enqueue(MockResponse().setBody("data-one").setResponseCode(200))
+
+        val r1 = fetchAssertOk("/cached.txt")
+        assertFalse(r1.fromCache)
+
+        val r2 = fetchAssertOk("/cached.txt")
+        assertTrue(r2.fromCache)
+
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun getSuspendFetchesAndCaches() = runTest {
+        server.enqueue(MockResponse().setBody("async-data").setResponseCode(200))
+
+        val result = cache.get(url("/async.txt"))
+
+        assertNotNull("suspend get() returned null", result)
+        assertTrue(cache.has(url("/async.txt")))
+    }
+
+    // ─── has ────────────────────────────────────────────────────
+
+    @Test
+    fun hasReturnsFalseForUncachedKey() {
+        assertFalse(cache.has("https://example.com/never-fetched"))
+    }
+
+    // ─── invalidate ─────────────────────────────────────────────
+
+    @Test
+    fun invalidateRemovesEntry() {
+        server.enqueue(MockResponse().setBody("to-delete").setResponseCode(200))
+
+        fetchAssertOk("/deleteme.txt")
+        assertTrue(cache.has(url("/deleteme.txt")))
+
+        cache.invalidate(url("/deleteme.txt"))
+        assertFalse(cache.has(url("/deleteme.txt")))
+    }
+
+    @Test
+    fun invalidateByTagRemovesTaggedEntries() {
+        server.enqueue(MockResponse().setBody("tagged1").setResponseCode(200))
+        server.enqueue(MockResponse().setBody("tagged2").setResponseCode(200))
+        server.enqueue(MockResponse().setBody("untagged").setResponseCode(200))
+
+        fetchAssertOk("/t1.txt", GetOptions(tags = listOf("campaign")))
+        fetchAssertOk("/t2.txt", GetOptions(tags = listOf("campaign")))
+        fetchAssertOk("/u1.txt", GetOptions(tags = listOf("other")))
+
+        val removed = cache.invalidateByTag("campaign")
+
+        assertEquals(2, removed)
+        assertFalse(cache.has(url("/t1.txt")))
+        assertFalse(cache.has(url("/t2.txt")))
+        assertTrue(cache.has(url("/u1.txt")))
+    }
+
+    // ─── clear ──────────────────────────────────────────────────
+
+    @Test
+    fun clearRemovesAllEntries() {
+        server.enqueue(MockResponse().setBody("a").setResponseCode(200))
+        server.enqueue(MockResponse().setBody("b").setResponseCode(200))
+
+        fetchAssertOk("/a.txt")
+        fetchAssertOk("/b.txt")
+        assertEquals(2, cache.listAll().size)
+
+        cache.clear()
+
+        assertEquals(0, cache.listAll().size)
+        assertFalse(cache.has(url("/a.txt")))
+    }
+
+    // ─── stats / metrics ────────────────────────────────────────
+
+    @Test
+    fun statsReflectCachedData() {
+        server.enqueue(MockResponse().setBody("stats-data").setResponseCode(200))
+
+        fetchAssertOk("/stats.txt")
+
+        val stats = cache.stats()
+        assertEquals(1, stats.entryCount)
+        assertTrue(stats.totalSize > 0)
+        assertEquals(10L * 1024 * 1024, stats.maxSize)
+    }
+
+    @Test
+    fun metricsTrackRequests() {
+        server.enqueue(MockResponse().setBody("m1").setResponseCode(200))
+
+        fetchAssertOk("/m1.txt")
+        fetchAssertOk("/m1.txt") // cache hit
+
+        val metrics = cache.metrics()
+        assertEquals(2, metrics.totalRequests)
+        assertTrue(metrics.cacheHits >= 1)
+    }
+
+    @Test
+    fun resetMetricsClearsCounters() {
+        server.enqueue(MockResponse().setBody("rm").setResponseCode(200))
+
+        fetchAssertOk("/rm.txt")
+        cache.resetMetrics()
+
+        val metrics = cache.metrics()
+        assertEquals(0, metrics.totalRequests)
+    }
+
+    // ─── listAll / getEntry ─────────────────────────────────────
+
+    @Test
+    fun listAllReturnsAllEntries() {
+        server.enqueue(MockResponse().setBody("e1").setResponseCode(200))
+        server.enqueue(MockResponse().setBody("e2").setResponseCode(200))
+
+        fetchAssertOk("/e1.txt")
+        fetchAssertOk("/e2.txt")
+
+        val entries = cache.listAll()
+        assertEquals(2, entries.size)
+    }
+
+    @Test
+    fun getEntryReturnsMetadata() {
+        server.enqueue(MockResponse().setBody("entry-data").setResponseCode(200))
+
+        fetchAssertOk("/entry.txt")
+
+        val entry = cache.getEntry(url("/entry.txt"))
+        assertNotNull(entry)
+        assertEquals(url("/entry.txt"), entry!!.key)
+        assertTrue(entry.createdAt > 0)
+        assertTrue(entry.lastAccessedAt > 0)
+    }
+
+    @Test
+    fun getEntryReturnsNullForMissing() {
+        assertNull(cache.getEntry("https://example.com/missing"))
+    }
+
+    // ─── pin / unpin ────────────────────────────────────────────
+
+    @Test
+    fun pinAndUnpinRoundTrip() {
+        server.enqueue(MockResponse().setBody("pinned").setResponseCode(200))
+
+        fetchAssertOk("/pin.txt")
+        cache.pin(url("/pin.txt"))
+
+        val entry = cache.getEntry(url("/pin.txt"))
+        assertTrue(entry!!.pinned)
+
+        cache.unpin(url("/pin.txt"))
+        val entry2 = cache.getEntry(url("/pin.txt"))
+        assertFalse(entry2!!.pinned)
+    }
+
+    @Test
+    fun getPinnedOptionPinsEntry() {
+        server.enqueue(MockResponse().setBody("pinopt").setResponseCode(200))
+
+        fetchAssertOk("/pinopt.txt", GetOptions(pinned = true))
+
+        val entry = cache.getEntry(url("/pinopt.txt"))
+        assertTrue(entry!!.pinned)
+    }
+
+    // ─── sync ───────────────────────────────────────────────────
+
+    @Test
+    fun syncOnCleanCacheReturnsZeroes() {
+        server.enqueue(MockResponse().setBody("sync").setResponseCode(200))
+        fetchAssertOk("/sync.txt")
+
+        val result = cache.sync()
+
+        assertEquals(0, result.orphanedEntries)
+        assertEquals(0, result.orphanedFiles)
+    }
+
+    // ─── strategies ─────────────────────────────────────────────
+
+    @Test
+    fun networkOnlyDoesNotCache() {
+        server.enqueue(MockResponse().setBody("netonly").setResponseCode(200))
+
+        val result = fetchAssertOk("/netonly.txt", GetOptions(strategy = CacheStrategy.NETWORK_ONLY))
+
+        assertFalse(result.fromCache)
+        assertFalse(cache.has(url("/netonly.txt")))
+    }
+
+    @Test
+    fun cacheOnlyReturnsNullOnMiss() {
+        val result = cache.getBlocking(url("/cacheonly.txt"), GetOptions(strategy = CacheStrategy.CACHE_ONLY))
+        assertNull(result)
+    }
+
+    @Test
+    fun networkFirstAlwaysHitsNetwork() {
+        server.enqueue(MockResponse().setBody("nf1").setResponseCode(200))
+        server.enqueue(MockResponse().setBody("nf2").setResponseCode(200))
+
+        fetchAssertOk("/nf.txt", GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
+        fetchAssertOk("/nf.txt", GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
+
+        assertEquals(2, server.requestCount)
+    }
+
+    // ─── TTL ────────────────────────────────────────────────────
+
+    @Test
+    fun explicitTtlZeroExpiresImmediately() {
+        server.enqueue(MockResponse().setBody("ttl0-1").setResponseCode(200))
+        server.enqueue(MockResponse().setBody("ttl0-2").setResponseCode(200))
+
+        fetchAssertOk("/ttl0.txt", GetOptions(ttl = 0))
+        fetchAssertOk("/ttl0.txt")
+
+        assertEquals(2, server.requestCount)
+    }
+
+    // ─── custom headers ─────────────────────────────────────────
+
+    @Test
+    fun customHeadersSentToServer() {
+        server.enqueue(MockResponse().setBody("auth-ok").setResponseCode(200))
+
+        fetchAssertOk("/auth.txt", GetOptions(
+            headers = mapOf("Authorization" to "Bearer test-token"),
+            strategy = CacheStrategy.NETWORK_ONLY
+        ))
+
+        val request = server.takeRequest(5, TimeUnit.SECONDS)
+        assertNotNull("Expected HTTP request to arrive at MockWebServer", request)
+        assertEquals("Bearer test-token", request!!.getHeader("Authorization"))
+    }
+
+    // ─── destroy prevents further use ───────────────────────────
+
+    @Test
+    fun destroyedCacheThrowsOnUse() {
+        val tmpCache = MediaCache(CacheConfig(
+            basePath = File(basePath, "tmp_destroy").absolutePath,
+        ))
+        tmpCache.destroy()
+
+        try {
+            tmpCache.has("key")
+            fail("Expected IllegalStateException")
+        } catch (e: IllegalStateException) {
+            assertTrue(e.message!!.contains("destroyed"))
+        }
+    }
+
+    @Test
+    fun doubleDestroyIsSafe() {
+        val tmpCache = MediaCache(CacheConfig(
+            basePath = File(basePath, "tmp_double").absolutePath,
+        ))
+        tmpCache.destroy()
+        tmpCache.destroy()
+    }
+
+    // ─── bufferedRanges / cachedBytes / isComplete ──────────────
+
+    @Test
+    fun bufferedRangesAndCachedBytesWork() {
+        server.enqueue(MockResponse().setBody("range-test-data").setResponseCode(200))
+
+        fetchAssertOk("/range.txt")
+
+        cache.bufferedRanges(url("/range.txt"))
+        val bytes = cache.cachedBytes(url("/range.txt"))
+        assertTrue(bytes > 0)
+    }
+
+    // ─── Context constructor ────────────────────────────────────
+
+    @Test
+    fun contextConstructorCreatesCache() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val contextCache = MediaCache(ctx, maxSizeBytes = 5L * 1024 * 1024)
+
+        val stats = contextCache.stats()
+        assertEquals(5L * 1024 * 1024, stats.maxSize)
+
+        contextCache.destroy()
+    }
+}

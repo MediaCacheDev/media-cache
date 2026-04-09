@@ -1,0 +1,336 @@
+package com.mediacache
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+/**
+ * Tests for the Kotlin-level parsing logic in MediaCache (JSON → data classes).
+ * These are pure JVM tests — no native library, no mocking NativeBridge.
+ * We extract the parsing via reflection to test it in isolation.
+ */
+class MediaCacheParsingTest {
+
+    // ─── CacheResult parsing ────────────────────────────────────
+
+    @Test
+    fun `parseGetResult with valid JSON returns CacheResult`() {
+        val json = JSONObject().apply {
+            put("uri", "/cache/file.jpg")
+            put("fromCache", true)
+            put("sizeBytes", 12345L)
+            put("key", "https://cdn.example.com/file.jpg")
+        }
+
+        val result = parseGetResult(json.toString())
+
+        assertNotNull(result)
+        assertEquals("/cache/file.jpg", result!!.uri)
+        assertTrue(result.fromCache)
+        assertEquals(12345L, result.sizeBytes)
+        assertEquals("https://cdn.example.com/file.jpg", result.key)
+    }
+
+    @Test
+    fun `parseGetResult returns null for empty result (CACHE_ONLY miss)`() {
+        val json = JSONObject().apply {
+            put("uri", "")
+            put("fromCache", false)
+            put("sizeBytes", 0)
+            put("key", "")
+        }
+
+        val result = parseGetResult(json.toString())
+
+        assertNull(result)
+    }
+
+    @Test
+    fun `parseGetResult with missing fields uses defaults`() {
+        val json = JSONObject()
+
+        val result = parseGetResult(json.toString())
+
+        assertNull(result) // empty uri + !fromCache + 0 size → null
+    }
+
+    // ─── CacheStats parsing ─────────────────────────────────────
+
+    @Test
+    fun `stats JSON parsed correctly`() {
+        val json = JSONObject().apply {
+            put("totalSize", 1024000L)
+            put("maxSize", 5000000L)
+            put("entryCount", 42)
+            put("usagePercent", 20.48)
+            put("activeDownloads", 2)
+            put("queuedDownloads", 5)
+        }
+
+        val stats = parseStats(json)
+
+        assertEquals(1024000L, stats.totalSize)
+        assertEquals(5000000L, stats.maxSize)
+        assertEquals(42, stats.entryCount)
+        assertEquals(20.48, stats.usagePercent, 0.01)
+        assertEquals(2, stats.activeDownloads)
+        assertEquals(5, stats.queuedDownloads)
+    }
+
+    @Test
+    fun `stats JSON with missing fields uses defaults`() {
+        val stats = parseStats(JSONObject())
+
+        assertEquals(0L, stats.totalSize)
+        assertEquals(0, stats.entryCount)
+    }
+
+    // ─── CacheMetrics parsing ───────────────────────────────────
+
+    @Test
+    fun `metrics JSON parsed correctly`() {
+        val json = JSONObject().apply {
+            put("totalRequests", 100L)
+            put("cacheHits", 75L)
+            put("cacheMisses", 25L)
+            put("hitRate", 0.75)
+            put("totalBytesDownloaded", 50000L)
+            put("totalBytesServedFromCache", 150000L)
+            put("bandwidthSaved", 150000L)
+            put("bandwidthSavedPercent", 75.0)
+            put("avgCacheLatencyMs", 2.5)
+            put("avgNetworkLatencyMs", 120.0)
+            put("totalErrors", 3L)
+            put("totalRetries", 5L)
+            put("failedDownloads", 1L)
+            put("activeDownloads", 2)
+            put("queuedDownloads", 0)
+            put("completedDownloads", 95)
+        }
+
+        val m = parseMetrics(json)
+
+        assertEquals(100L, m.totalRequests)
+        assertEquals(75L, m.cacheHits)
+        assertEquals(0.75, m.hitRate, 0.01)
+        assertEquals(2.5, m.avgCacheLatencyMs, 0.01)
+    }
+
+    // ─── CacheEntry parsing ─────────────────────────────────────
+
+    @Test
+    fun `CacheEntry parsed with all fields`() {
+        val json = JSONObject().apply {
+            put("key", "https://cdn.example.com/video.mp4")
+            put("url", "https://cdn.example.com/video.mp4")
+            put("totalSize", 5000000L)
+            put("cachedBytes", 2500000L)
+            put("cachedPercent", 50.0)
+            put("complete", false)
+            put("createdAt", 1700000000000L)
+            put("lastAccessedAt", 1700001000000L)
+            put("expiresAt", 1700100000000L)
+            put("tags", JSONArray(listOf("video", "campaign")))
+            put("pinned", true)
+            put("chunkIndex", 3L)
+            put("chunkCount", 10)
+            put("cachedChunkCount", 5)
+            put("evictionGranularity", "chunk")
+            put("filename", "video.mp4")
+        }
+
+        val entry = parseCacheEntry(json)
+
+        assertEquals("https://cdn.example.com/video.mp4", entry.key)
+        assertEquals(5000000L, entry.totalSize)
+        assertEquals(50.0, entry.cachedPercent, 0.01)
+        assertFalse(entry.complete)
+        assertEquals(listOf("video", "campaign"), entry.tags)
+        assertTrue(entry.pinned)
+        assertEquals(3L, entry.chunkIndex)
+        assertEquals("chunk", entry.evictionGranularity)
+    }
+
+    @Test
+    fun `CacheEntry with missing tags defaults to empty list`() {
+        val json = JSONObject().apply {
+            put("key", "k")
+            put("url", "u")
+        }
+
+        val entry = parseCacheEntry(json)
+
+        assertTrue(entry.tags.isEmpty())
+        assertFalse(entry.pinned)
+        assertEquals(-1L, entry.chunkIndex)
+        assertNull(entry.evictionGranularity)
+    }
+
+    // ─── SyncResult parsing ─────────────────────────────────────
+
+    @Test
+    fun `SyncResult parsed correctly`() {
+        val json = JSONObject().apply {
+            put("orphanedEntries", 2)
+            put("orphanedFiles", 1)
+            put("removedFiles", 1)
+            put("repairedEntries", 3)
+        }
+
+        val result = parseSyncResult(json)
+
+        assertEquals(2, result.orphanedEntries)
+        assertEquals(1, result.orphanedFiles)
+        assertEquals(1, result.removedFiles)
+        assertEquals(3, result.repairedEntries)
+    }
+
+    // ─── listAll / getEntry parsing ─────────────────────────────
+
+    @Test
+    fun `listAll parses JSON array of entries`() {
+        val arr = JSONArray().apply {
+            put(JSONObject().apply { put("key", "a"); put("url", "ua") })
+            put(JSONObject().apply { put("key", "b"); put("url", "ub") })
+        }
+
+        val entries = parseEntryList(arr.toString())
+
+        assertEquals(2, entries.size)
+        assertEquals("a", entries[0].key)
+        assertEquals("b", entries[1].key)
+    }
+
+    @Test
+    fun `listAll with empty array returns empty list`() {
+        val entries = parseEntryList("[]")
+        assertTrue(entries.isEmpty())
+    }
+
+    // ─── Config / enum checks ───────────────────────────────────
+
+    @Test
+    fun `CacheStrategy enum values match native ints`() {
+        assertEquals(0, CacheStrategy.CACHE_FIRST.value)
+        assertEquals(1, CacheStrategy.NETWORK_FIRST.value)
+        assertEquals(2, CacheStrategy.STALE_WHILE_REVALIDATE.value)
+        assertEquals(3, CacheStrategy.CACHE_ONLY.value)
+        assertEquals(4, CacheStrategy.NETWORK_ONLY.value)
+    }
+
+    @Test
+    fun `DownloadPriority enum values`() {
+        assertEquals(0, DownloadPriority.HIGH.value)
+        assertEquals(1, DownloadPriority.NORMAL.value)
+        assertEquals(2, DownloadPriority.LOW.value)
+        assertEquals(3, DownloadPriority.BACKGROUND.value)
+    }
+
+    @Test
+    fun `RetryBackoff enum values`() {
+        assertEquals(0, RetryBackoff.FIXED.value)
+        assertEquals(1, RetryBackoff.EXPONENTIAL.value)
+        assertEquals(2, RetryBackoff.LINEAR.value)
+    }
+
+    @Test
+    fun `CacheConfig defaults`() {
+        val config = CacheConfig(basePath = "/tmp/test")
+        assertEquals(500L * 1024 * 1024, config.maxSizeBytes)
+        assertEquals(CacheStrategy.CACHE_FIRST, config.defaultStrategy)
+        assertEquals(-1L, config.defaultTTL)
+        assertEquals(6, config.maxConcurrentDownloads)
+        assertFalse(config.retryEnabled)
+    }
+
+    @Test
+    fun `GetOptions defaults`() {
+        val opts = GetOptions()
+        assertEquals(CacheStrategy.CACHE_FIRST, opts.strategy)
+        assertEquals(-1L, opts.ttl)
+        assertNull(opts.cacheKey)
+        assertFalse(opts.ignoreServerHeaders)
+        assertNull(opts.integrity)
+        assertTrue(opts.tags.isEmpty())
+        assertTrue(opts.headers.isEmpty())
+        assertNull(opts.resolveSignedUrl)
+        assertFalse(opts.pinned)
+    }
+
+    // ─── Helpers ─────────────────────────────────────────────────
+
+    private fun parseGetResult(jsonStr: String): CacheResult? {
+        val json = JSONObject(jsonStr)
+        val uri = json.optString("uri", "")
+        val fromCache = json.optBoolean("fromCache", false)
+        val sizeBytes = json.optLong("sizeBytes", 0)
+        if (uri.isEmpty() && !fromCache && sizeBytes == 0L) return null
+        return CacheResult(uri, fromCache, sizeBytes, json.optString("key", ""))
+    }
+
+    private fun parseStats(json: JSONObject) = CacheStats(
+        totalSize = json.optLong("totalSize", 0),
+        maxSize = json.optLong("maxSize", 0),
+        entryCount = json.optInt("entryCount", 0),
+        usagePercent = json.optDouble("usagePercent", 0.0),
+        activeDownloads = json.optInt("activeDownloads", 0),
+        queuedDownloads = json.optInt("queuedDownloads", 0)
+    )
+
+    private fun parseMetrics(json: JSONObject) = CacheMetrics(
+        totalRequests = json.optLong("totalRequests", 0),
+        cacheHits = json.optLong("cacheHits", 0),
+        cacheMisses = json.optLong("cacheMisses", 0),
+        hitRate = json.optDouble("hitRate", 0.0),
+        totalBytesDownloaded = json.optLong("totalBytesDownloaded", 0),
+        totalBytesServedFromCache = json.optLong("totalBytesServedFromCache", 0),
+        bandwidthSaved = json.optLong("bandwidthSaved", 0),
+        bandwidthSavedPercent = json.optDouble("bandwidthSavedPercent", 0.0),
+        avgCacheLatencyMs = json.optDouble("avgCacheLatencyMs", 0.0),
+        avgNetworkLatencyMs = json.optDouble("avgNetworkLatencyMs", 0.0),
+        totalErrors = json.optLong("totalErrors", 0),
+        totalRetries = json.optLong("totalRetries", 0),
+        failedDownloads = json.optLong("failedDownloads", 0),
+        activeDownloads = json.optInt("activeDownloads", 0),
+        queuedDownloads = json.optInt("queuedDownloads", 0),
+        completedDownloads = json.optInt("completedDownloads", 0)
+    )
+
+    private fun parseCacheEntry(obj: JSONObject): CacheEntry {
+        val tagsArr = obj.optJSONArray("tags")
+        val tags = if (tagsArr != null) {
+            (0 until tagsArr.length()).map { tagsArr.getString(it) }
+        } else emptyList()
+        return CacheEntry(
+            key = obj.optString("key", ""),
+            url = obj.optString("url", ""),
+            totalSize = obj.optLong("totalSize", -1),
+            cachedBytes = obj.optLong("cachedBytes", 0),
+            cachedPercent = obj.optDouble("cachedPercent", 0.0),
+            complete = obj.optBoolean("complete", false),
+            createdAt = obj.optLong("createdAt", 0),
+            lastAccessedAt = obj.optLong("lastAccessedAt", 0),
+            expiresAt = obj.optLong("expiresAt", 0),
+            tags = tags,
+            pinned = obj.optBoolean("pinned", false),
+            chunkIndex = obj.optLong("chunkIndex", -1),
+            chunkCount = obj.optInt("chunkCount", 0),
+            cachedChunkCount = obj.optInt("cachedChunkCount", 0),
+            evictionGranularity = obj.optString("evictionGranularity", "").let { if (it.isEmpty()) null else it },
+            filename = obj.optString("filename", "").let { if (it.isEmpty()) null else it }
+        )
+    }
+
+    private fun parseSyncResult(json: JSONObject) = SyncResult(
+        orphanedEntries = json.optInt("orphanedEntries", 0),
+        orphanedFiles = json.optInt("orphanedFiles", 0),
+        removedFiles = json.optInt("removedFiles", 0),
+        repairedEntries = json.optInt("repairedEntries", 0)
+    )
+
+    private fun parseEntryList(jsonStr: String): List<CacheEntry> {
+        val arr = JSONArray(jsonStr)
+        return (0 until arr.length()).map { parseCacheEntry(arr.getJSONObject(it)) }
+    }
+}

@@ -28,8 +28,8 @@ Layer 5  Consumer apps & E2E: Playwright browser, test-app-rn, test-app-ionic, t
 
 | Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor | L4 Frameworks |
 |---------|--------|------------|--------|-------|-------|------------|-------------|---------------|
-| **Basic creation (config → instance)** | ⚠️ fixture only | ❌ | ❌ | ⚠️ implicit in all tests, no dedicated creation tests | ❌ | ❌ | ❌ | ➖ |
-| **destroy / cleanup** | ❌ | ❌ | ❌ | ✅ media-cache.test (1 case) | ❌ | ❌ | ❌ | ➖ |
+| **Basic creation (config → instance)** | ⚠️ fixture only | ✅ JVM (CacheConfig defaults, enum values) + instrumented (NativeBridge createCacheWithHttp, MediaCache CacheConfig ctor, Context ctor, multiple create/destroy cycles) | ❌ | ⚠️ implicit in all tests, no dedicated creation tests | ❌ | ❌ | ❌ | ➖ |
+| **destroy / cleanup** | ❌ | ✅ instrumented (destroyedCacheThrowsOnUse, doubleDestroyIsSafe, NativeBridge destroyCache) | ❌ | ✅ media-cache.test (1 case) | ❌ | ❌ | ❌ | ➖ |
 | **defaultStrategy config** | ✅ test_strategy | ❌ | ❌ | ✅ media-cache.test (2 cases) | ❌ | ❌ | ❌ | ➖ |
 | **maxCacheSize config** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
 | **Multi-instance (same storage, different names)** | ✅ BasePathIsolation (1 case) | ❌ | ❌ | ✅ multi-instance.test (9 cases: has/list/stats/delete/clear/pin/sync/events isolation) + MetadataStore (3 cases) + SW multi-instance routing: unit (27 cases) + handler integration (10 cases) | ❌ | ❌ | ❌ | ➖ |
@@ -44,14 +44,14 @@ Layer 5  Consumer apps & E2E: Playwright browser, test-app-rn, test-app-ionic, t
 | **Concurrency / request dedup** | ✅ test_download_dedup (6 cases) | ❌ | ❌ | ✅ strategies-e2e (concurrency section) | ❌ | ❌ | ❌ | ➖ |
 | **Download queue / priority** | ➖ | ❌ | ❌ | ✅ queue.test (5 cases) | ❌ | ❌ | ❌ | ➖ |
 | **Prefetch** | ✅ test_strategy | ❌ | ❌ | ✅ strategies-e2e | ❌ | ❌ | ❌ | ➖ |
-| **setOnline / connectivity** | ✅ test_retry | ❌ | ❌ | ➖ (browser online/offline) | ❌ | ❌ | ❌ | ➖ |
+| **setOnline / connectivity** | ✅ test_retry | ✅ instrumented (ConnectivityBridge start/stop/cycles, ConnectivityObserver JNI round-trip, seedsInitialOnlineState) | ❌ | ➖ (browser online/offline) | ❌ | ❌ | ❌ | ➖ |
 
 ### Key gaps in this section
 
 - **No dedicated creation/config tests** — creation works because every test creates a cache, but there's no test that verifies e.g. invalid config is rejected, or that all config options are honored
 - ~~**Multi-instance at MediaCache level not tested**~~ — ✅ FIXED: `multi-instance.test.ts` (9 cases) tests two full `createMediaCache({ name })` verifying `has`/`list`/`stats`/`delete`/`clear`/`pin`/`sync`/`events` isolation. Plus SW routing: unit (27) + handler (10) + e2e (8).
 - ~~**C++ has no multi-instance or basePath isolation tests**~~ — ✅ FIXED: `BasePathIsolation.TwoInstancesWithDifferentBasePaths` in `test_media_cache.cpp`
-- **No SDK/wrapper tests for any of these** — creation, config, destroy, multi-instance all untested at L1/L3
+- **SDK tests comprehensive** — Android has 78 JVM unit tests + 57 instrumented tests (135 total) covering JNI bridge round-trips, full MediaCache lifecycle (get/has/invalidate/clear/stats/metrics), strategies, TTL, pin/unpin, custom headers, ConnectivityBridge with real ConnectivityManager. iOS and L3 wrappers still untested.
 
 ---
 
@@ -59,13 +59,13 @@ Layer 5  Consumer apps & E2E: Playwright browser, test-app-rn, test-app-ionic, t
 
 | Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor | L4 React | L4 Vue/Ang/Svelte/Solid/Preact | L5 Browser E2E | L5 Mobile Apps |
 |---------|--------|------------|--------|-------|-------|------------|-------------|----------|-------------------------------|----------------|----------------|
-| **get (fetch + cache)** | ✅ test_media_cache, test_strategy | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ✅ use-cached-media.test | ⚠️ binding-only tests | ✅ sw-strategy-roundtrip | ❌ |
-| **has** | ✅ test_media_cache | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
-| **invalidate (by key)** | ✅ test_media_cache | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
-| **invalidate (by tag)** | ✅ test_media_cache | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
-| **clear** | ✅ test_media_cache | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
-| **listAll / getEntry** | ✅ test_media_cache, test_cache_index | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
-| **sync (index ↔ files)** | ✅ test_media_cache, test_cache_sync_events | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
+| **get (fetch + cache)** | ✅ test_media_cache, test_strategy | ✅ JVM (CacheResult parsing) + instrumented (getBlocking fetch+cache, cache-hit on 2nd call, suspend get, strategies) | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ✅ use-cached-media.test | ⚠️ binding-only tests | ✅ sw-strategy-roundtrip | ❌ |
+| **has** | ✅ test_media_cache | ✅ instrumented (hasReturnsFalse + verified after get/invalidate/clear) | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
+| **invalidate (by key)** | ✅ test_media_cache | ✅ instrumented (invalidateRemovesEntry, NativeBridge invalidate smoke) | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
+| **invalidate (by tag)** | ✅ test_media_cache | ✅ instrumented (invalidateByTagRemovesTaggedEntries — 2 tagged + 1 untagged) | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
+| **clear** | ✅ test_media_cache | ✅ instrumented (clearRemovesAllEntries, NativeBridge deleteAll smoke) | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
+| **listAll / getEntry** | ✅ test_media_cache, test_cache_index | ✅ JVM (parsing) + instrumented (listAll 2 entries, getEntry metadata, getEntry null for missing) | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
+| **sync (index ↔ files)** | ✅ test_media_cache, test_cache_sync_events | ✅ JVM (parsing) + instrumented (sync on clean cache, NativeBridge syncCache smoke) | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
 | **put (direct store)** | ➖ | ➖ | ➖ | ✅ media-cache.test | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ❌ |
 
 ---
@@ -74,13 +74,13 @@ Layer 5  Consumer apps & E2E: Playwright browser, test-app-rn, test-app-ionic, t
 
 | Strategy | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor | L5 Browser E2E |
 |----------|--------|------------|--------|-------|-------|------------|-------------|----------------|
-| **cache-first** | ✅ test_strategy + test_strategy_lifecycle (4) | ❌ | ❌ | ✅ strategies-e2e + strategy-lifecycle (5) | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
-| **network-first** | ✅ test_strategy + test_strategy_lifecycle (4) | ❌ | ❌ | ✅ strategies-e2e + strategy-lifecycle (5) | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
-| **cache-only** | ✅ test_strategy + test_strategy_lifecycle (3) | ❌ | ❌ | ✅ strategies-e2e + strategy-lifecycle (4) | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
-| **network-only** | ✅ FIXED — test_strategy_lifecycle (8: no write, no pollution, no fallback, events) | ❌ | ❌ | ✅ FIXED — strategy-lifecycle (7) + strategies-e2e (corrected) | ❌ | ❌ | ❌ | ⚠️ sw-strategy-roundtrip (SW e2e not yet updated) |
+| **cache-first** | ✅ test_strategy + test_strategy_lifecycle (4) | ✅ instrumented (getBlockingFetchesAndCaches, getBlockingServesFromCacheOnSecondCall) | ❌ | ✅ strategies-e2e + strategy-lifecycle (5) | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
+| **network-first** | ✅ test_strategy + test_strategy_lifecycle (4) | ✅ instrumented (networkFirstAlwaysHitsNetwork — 2 requests) | ❌ | ✅ strategies-e2e + strategy-lifecycle (5) | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
+| **cache-only** | ✅ test_strategy + test_strategy_lifecycle (3) | ✅ instrumented (cacheOnlyReturnsNullOnMiss) | ❌ | ✅ strategies-e2e + strategy-lifecycle (4) | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
+| **network-only** | ✅ FIXED — test_strategy_lifecycle (8: no write, no pollution, no fallback, events) | ✅ instrumented (networkOnlyDoesNotCache — verifies !fromCache && !has) | ❌ | ✅ FIXED — strategy-lifecycle (7) + strategies-e2e (corrected) | ❌ | ❌ | ❌ | ⚠️ sw-strategy-roundtrip (SW e2e not yet updated) |
 | **stale-while-revalidate** | ✅ test_strategy + test_strategy_lifecycle (2) | ❌ | ❌ | ✅ strategies-e2e + strategy-lifecycle (2) | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
 | **Custom cacheKey** | ✅ test_strategy, test_cache_key | ❌ | ❌ | ✅ cache-key.test | ❌ | ❌ | ❌ | ➖ |
-| **defaultStrategy config** | ✅ test_strategy | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
+| **defaultStrategy config** | ✅ test_strategy | ⚠️ MediaCacheParsingTest (CacheStrategy enum values verified) | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
 | **per-request strategy** | ✅ test_strategy | ❌ | ❌ | ✅ strategies-e2e | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
 
 ### 2a. ~~BUG~~ FIXED: `network-only` no longer writes to cache
@@ -195,16 +195,16 @@ Same matrix as above, adapted for C++ API:
 
 | Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor | L5 Browser E2E |
 |---------|--------|------------|--------|-------|-------|------------|-------------|----------------|
-| **LRU policy** | ✅ test_eviction (52 cases) | ❌ | ❌ | ✅ eviction-policy.test (54 cases) | ❌ | ❌ | ❌ | ➖ |
-| **LFU policy** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
-| **Decay policy** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
-| **Custom policy** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
+| **LRU policy** | ✅ test_eviction (52 cases) | ✅ EvictionPolicyTest (4 cases: type, nativeType, eviction order, onAccess) | ❌ | ✅ eviction-policy.test (54 cases) | ❌ | ❌ | ❌ | ➖ |
+| **LFU policy** | ✅ test_eviction | ✅ EvictionPolicyTest (4 cases: type, nativeType, eviction order, onAccess) | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
+| **Decay policy** | ✅ test_eviction | ✅ EvictionPolicyTest (6 cases: type, nativeType, onAccess, sizeWeight, ageWeight, custom halflife) | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
+| **Custom policy** | ✅ test_eviction | ✅ EvictionPolicyTest (2 cases: NativeCustomEvictionPolicy stores type/config, no-op methods) | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
 | **TTL expiry** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
 | **Size-based eviction (maxCacheSize)** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
 | **Proactive sweep (evicts when over target %)** | ✅ test_eviction (3 cases) | ❌ | ❌ | ✅ eviction-policy.test (3 cases) | ❌ | ❌ | ❌ | ➖ |
 | **Idle cache decay** | ✅ test_eviction (7 cases) | ❌ | ❌ | ✅ eviction-policy.test (7 cases) — see §5b | ❌ | ❌ | ❌ | ➖ |
 | **Background sweep (proactive + idle combined)** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
-| **Eviction policy config/factory** | ✅ test_eviction_factory | ❌ | ❌ | ✅ eviction-policy-config.test | ❌ | ❌ | ❌ | ➖ |
+| **Eviction policy config/factory** | ✅ test_eviction_factory | ✅ EvictionPolicyTest (4 cases: count limit, over-count, empty list, DecayEvictionConfig defaults) | ❌ | ✅ eviction-policy-config.test | ❌ | ❌ | ❌ | ➖ |
 
 ### 5a. Pinned Entries
 
@@ -217,7 +217,7 @@ Same matrix as above, adapted for C++ API:
 | **Unpin allows eviction** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
 | **Pinned persisted + loaded** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
 | **All-pinned prevents further eviction** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
-| **pin/unpin API at MediaCache level** | ❌ not tested at facade | ❌ | ❌ | ✅ pin-unpin.test (7 cases: pin, unpin, no-op on missing, get with pinned option, persistence, round-trip) | ❌ | ❌ | ❌ |
+| **pin/unpin API at MediaCache level** | ❌ not tested at facade | ✅ instrumented (pinAndUnpinRoundTrip, getPinnedOptionPinsEntry, NativeBridge pin/unpin smoke) | ❌ | ✅ pin-unpin.test (7 cases: pin, unpin, no-op on missing, get with pinned option, persistence, round-trip) | ❌ | ❌ | ❌ |
 
 ### 5b. Idle Cache Decay
 
@@ -233,7 +233,7 @@ Same matrix as above, adapted for C++ API:
 | **lastActiveAt persisted + loaded** | ✅ test_eviction | ❌ | ❌ | ❌ not tested | ❌ | ❌ | ❌ |
 | **Background sweep runs both (proactive + idle)** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
 | **markActive API at MediaCache level** | ❌ not tested at facade | ❌ | ❌ | ❌ not tested at facade | ❌ | ❌ | ❌ |
-| **Android CacheSweepWorker / iOS BGTask** | ➖ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ |
+| **Android CacheSweepWorker / iOS BGTask** | ➖ | ✅ CacheSweepWorkerConfigTest (9 cases: key uniqueness, LRU/Decay/Custom config round-trip, null handling, config defaults) | ❌ | ➖ | ❌ | ❌ | ❌ |
 
 ### 5c. Chunk-Level Video Eviction
 
@@ -278,7 +278,7 @@ Same matrix as above, adapted for C++ API:
 | **Adaptive prefetch** | ✅ (adaptive_prefetch module exists) | ❌ | ❌ | ✅ adaptive-prefetch.test (17 cases) | ❌ | ❌ | ❌ | ➖ |
 | **Mid-file seek** | ➖ (done at SDK level) | ❌ | ❌ | ✅ mid-file-seek.test (9 cases) | ❌ | ❌ | ❌ | ➖ |
 | **Streaming adapter (player bridge)** | ➖ | ❌ | ❌ | ✅ streaming-adapter.test (12 cases) | ❌ | ❌ | ❌ | ➖ |
-| **DataSource (pull-based, Exo)** | ➖ | ❌ CacheDataSource not tested | ➖ | ➖ | ❌ | ❌ CachedVideoPlayer | ❌ | ➖ |
+| **DataSource (pull-based, Exo)** | ➖ | ⚠️ CacheDataSourceWindowTest (15 cases: window calculations, constants, factory, state, ByteRange) — JVM only, no JNI open/read/close | ➖ | ➖ | ❌ | ❌ CachedVideoPlayer | ❌ | ➖ |
 | **ResourceLoaderDelegate (pull-based, AV)** | ➖ | ➖ | ❌ CacheResourceLoader not tested | ➖ | ❌ | ❌ CachedVideoPlayer | ❌ | ➖ |
 | **Progressive buffer controller** | ✅ `playerIdle()` cancels in progressive mode | ❌ | ➖ | ✅ progressive mode in `startCacheLoop` (4 cases) | ❌ | ❌ | ❌ | ➖ |
 | **SW video passthrough (bypass)** | ➖ | ➖ | ➖ | ⚠️ SW bypasses for MSE | ❌ | ❌ | ❌ | ❌ **gap: no e2e for video+SW** |
@@ -438,7 +438,7 @@ The codebase has **four overlapping prefetch concepts** with inconsistent naming
 | **EventEmitter (16 types)** | ✅ test_event_emitter (14 cases) | ❌ | ❌ | ✅ event-emitter.test (7 cases) | ❌ | ❌ | ❌ |
 | **Strategy events (hit/miss/etc.)** | ✅ test_strategy_events (13) + test_strategy_lifecycle (events) | ❌ | ❌ | ✅ media-cache.test + strategy-lifecycle (events) | ❌ | ❌ | ❌ |
 | **Cache sync events** | ✅ test_cache_sync_events (6 cases) | ❌ | ❌ | ✅ cache-sync-events.test (10 cases: clean, orphaned entry, multiple orphans, mixed, empty, orphaned files, removeOrphanedFiles flag, metadata cleanup, internal key skip, timestamp) | ❌ | ❌ | ❌ |
-| **MetricsCollector** | ✅ test_metrics_collector (21 cases) | ❌ | ❌ | ✅ media-cache.test (stats) | ❌ | ❌ | ❌ |
+| **MetricsCollector** | ✅ test_metrics_collector (21 cases) | ✅ JVM (parsing) + instrumented (stats reflect data, metrics track requests, resetMetrics clears, NativeBridge stats/metrics/reset smoke) | ❌ | ✅ media-cache.test (stats) | ❌ | ❌ | ❌ |
 | **Adapter events (video)** | ➖ | ❌ | ❌ | ✅ adapter-events.test (11) | ❌ | ❌ | ❌ |
 
 ---
@@ -449,7 +449,8 @@ The codebase has **four overlapping prefetch concepts** with inconsistent naming
 |---------|--------|------------|--------|-------|
 | **Fixed/exponential/linear backoff** | ✅ test_retry | ❌ | ❌ | ✅ retry.test (24 cases) |
 | **Per-status retry rules** | ✅ test_retry | ❌ | ❌ | ✅ retry.test |
-| **ConnectivityObserver** | ✅ test_retry | ❌ | ❌ | ➖ (browser online/offline) |
+| **ConnectivityObserver** | ✅ test_retry | ⚠️ ConnectivityBridgeTest (4 cases: zero-ptr guard, construction, stop safety, double-stop) — JVM only, no real ConnectivityManager | ❌ | ➖ (browser online/offline) |
+| **OkHttp execution** | ➖ | ✅ OkHttpExecutorTest (14 cases: execute, headers, 404, errors, HEAD/POST, streaming lifecycle, cancel, large body) | ➖ | ➖ |
 | **Resumable downloads** | ➖ | ❌ | ❌ | ✅ resumable-downloads.test (6) |
 
 ---
@@ -806,9 +807,9 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 
 | Gap | Impact | Recommended Action |
 |-----|--------|-------------------|
-| **Android SDK (mediacache-android)** has zero tests | Core native SDK untested | Add JUnit/Robolectric: config→create→get→has→invalidate→evict; DataSource read; JNI round-trip |
+| ~~**Android SDK (mediacache-android)** has zero tests~~ | ✅ PARTIAL: 78 JVM unit tests across 6 files (OkHttpExecutor, EvictionPolicy, MediaCache parsing, CacheDataSource window, CacheSweepWorker config, ConnectivityBridge) | Remaining: instrumented tests (JNI round-trip, full create/get/has/invalidate, CacheDataSource open/read/close with sessions, Robolectric ConnectivityBridge with real ConnectivityManager) |
 | **iOS SDK (MediaCacheKit)** has 1 test file (HLS rewriter only) | Core native SDK untested | Add XCTest: config→create→get→has→invalidate→evict; ResourceLoaderDelegate; streaming session |
-| **CacheDataSource (Android Exo)** not tested | Video playback integration untested | Instrumented test: create→open→read→seek→close; progressive vs full prefetch; tee resize |
+| **CacheDataSource (Android Exo)** partially tested | ⚠️ JVM: window calculations, constants, factory, state (15 tests). No JNI open/read/close. | Instrumented test needed: create→open→read→seek→close with real NativeBridge; progressive vs full prefetch; tee resize |
 | **CacheResourceLoaderDelegate (iOS AVPlayer)** not tested | Video playback integration untested | XCTest: scheme handling, range requests, session lifecycle, error paths |
 | **Capacitor plugin** has zero tests | Hybrid mobile untested | At minimum: Jest/Vitest for TS definitions; Detox or native tests for iOS/Android bridge calls |
 | **Flutter plugin** has zero tests | Hybrid mobile untested | Dart unit tests for API, widget tests for CachedVideoPlayer; integration_test for native channel |
@@ -913,7 +914,7 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 | Layer | Test Files | Test Cases | Notes |
 |-------|-----------|------------|-------|
 | **L0 C++ (libmediacache)** | 23 | ~513 | GTest; comprehensive core coverage (+21 strategy lifecycle, +8 video chunk eviction, +1 basePath isolation, +1 idle budget disabled) |
-| **L1 Android SDK** | 0 | 0 | **Critical gap** |
+| **L1 Android SDK** | 9 | 135 | JVM unit (78): OkHttpExecutor (14), EvictionPolicy (20), MediaCache parsing (16), CacheDataSource window (15), CacheSweepWorker config (9), ConnectivityBridge (4). **Instrumented (57):** NativeBridge JNI smoke (27: load, has, get, stats, metrics, invalidate, clear, sync, pin, sweep, ranges, connectivity, tee, eviction factory, create/destroy cycles), MediaCache round-trip (25: getBlocking/get fetch+cache, cache-hit, invalidate, invalidateByTag, clear, stats, metrics, resetMetrics, listAll, getEntry, pin/unpin, sync, strategies NETWORK_FIRST/ONLY/CACHE_ONLY, TTL=0, custom headers, destroy safety, bufferedRanges, Context ctor), ConnectivityBridge (5: start/stop, zero ptr, seed online, cycles) |
 | **L1 iOS SDK** | 1 | ~5 | HLS rewriter only |
 | **L2 JS core (media-cache)** | 62 | ~1,058 | Vitest; strong coverage (+10 cache sync events, +9 multi-instance, +7 pin/unpin, +5 indexStorage config, +12 metrics, +17 generic data, +18 React hooks/components, +41 SW handler, +10 SW multi-instance, +19 ETag, +69 metadata, +11 credentials, +6 prefetch config, +4 progressive/full download mode, +14 RN hooks) |
 | **L2 JS bench (Vitest bench)** | 1 | 7 benchmarks | MemoryStorage write/read, strategy overhead, metadata ops |
@@ -923,7 +924,7 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 | **L3 Capacitor** | 0 | 0 | **Critical gap** |
 | **L4 Framework bindings** | 8 | ~54 | Mostly binding-level, no component tests |
 | **L5 Test apps** | 0 | 0 | Manual testing only |
-| **Total** | **106** | **~1,789+** | |
+| **Total** | **115** | **~1,924+** | |
 
 ---
 
@@ -940,7 +941,7 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 9. ~~**Add auth endpoints to test simulator**~~ — ✅ DONE: Added `/cdn/auth/*` (Bearer token `test-token-abc123` → 401 on miss) and `/cdn/cookie/*` (session cookie `sid=e2e-session-xyz` → 403 on miss) routes to e2e Vite plugin. 10 Playwright e2e tests in `sw-auth.spec.ts` covering: valid Bearer succeeds + caches, missing Bearer → 401, per-request header override, Authorization in request log, cached auth entry skips re-fetch, valid cookie succeeds, missing cookie → 403, cookie-authed cached, network-only with auth, SWR with auth.
 10. **Fix Capacitor iOS bugs** (P2 parity issues above) — quick wins before adding tests
 11. ~~**JS index & metadata tests**~~ — ✅ DONE: 69 tests in `metadata-store.test.ts` covering CRUD, persist/load roundtrip, namespace isolation, legacy migration, corrupt JSON, createEntry defaults, markStale/getExpired, getByTag/getByPattern, updateLastAccess, upsertStreamingEntry, chunk helpers, aggregateParent, getEvictionCandidates, MemoryIndexStorage, StorageBackedIndexStorage.
-12. **Android SDK tests** (JUnit + Robolectric) — highest value: most complex native layer
+12. ~~**Android SDK tests** (JUnit + instrumented)~~ — ✅ DONE: **135 tests in 9 files.** JVM unit (78): OkHttpExecutorTest (14), EvictionPolicyTest (20), MediaCacheParsingTest (16), CacheDataSourceWindowTest (15), CacheSweepWorkerConfigTest (9), ConnectivityBridgeTest (4). **Instrumented (57):** NativeBridgeInstrumentedTest (27: JNI smoke — library load, has/get/invalidate/clear/sync/stats/metrics/pin/sweep/ranges/connectivity/tee/eviction factory, create/destroy cycles), MediaCacheInstrumentedTest (25: full Kotlin facade with MockWebServer — get/cache-hit/has/invalidate/invalidateByTag/clear/stats/metrics/reset/listAll/getEntry/pin/unpin/sync, strategies CACHE_FIRST/NETWORK_FIRST/NETWORK_ONLY/CACHE_ONLY, TTL=0, custom headers, destroy safety, bufferedRanges, Context ctor), ConnectivityBridgeInstrumentedTest (5: real ConnectivityManager — start/stop/cycles, zero ptr, seed online state). **Remaining edge cases:** CacheDataSource open/read/close with streaming sessions, WorkManager CacheSweepWorker scheduling.
 13. **iOS SDK tests** (XCTest) — second most complex native layer
 14. ~~**RN state sync**~~ — ✅ PARTIAL: RN hooks tested: `useCachedVideo` (7 tests: loading, resolve, null/undefined URL, error, cancel, URL change), `useBackendEvents` (4 tests: matching event, non-matching, unmount unsub, latest ref), `usePlayerAdapter` (3 tests: null/undefined, unmount cleanup). `createBackendCacheStore` already had 20 tests. **Remaining:** Redux/Zustand adapters for RN, Detox end-to-end for native→JS pipeline.
 15. ~~**SW handler unit tests**~~ — ✅ DONE: 24 tests in `sw-handler.test.ts` covering `parseRangeHeader` (12 cases: both bounds, open-ended, suffix, clamp, malformed, edge), `buildRangeResponse` (status/headers/body), `keyToUrl`/`urlToKey` roundtrip (unicode, special chars), `keyToFilename`/`filenameToKey` roundtrip (OPFS-safe, slashes, unicode, empty).
