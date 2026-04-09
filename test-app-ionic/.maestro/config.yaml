@@ -2,10 +2,7 @@
 #
 # Install Maestro: curl -Ls "https://get.maestro.mobile.dev" | bash
 #
-# Run all flows:
-#   maestro test .maestro/
-#
-# Run a single flow:
-#   maestro test .maestro/cache-integration.yaml
+# Run (Android): maestro test .maestro/ -e APP_ID=com.mediacache.demo.ionic.android
+# Run (iOS):     maestro test .maestro/ --platform ios -e APP_ID=com.mediacache.demo.ionic.ios
 
-appId: com.mediacache.demo.ionic.android
+appId: ${APP_ID}

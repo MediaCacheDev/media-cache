@@ -268,10 +268,10 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             do {
                 let result = try cache.get(url, options: GetOptions(strategy: strategy, ttl: ttl, pinned: pinned))
                 call.resolve([
-                    "uri": result.uri,
-                    "fromCache": result.fromCache,
-                    "sizeBytes": result.sizeBytes,
-                    "key": result.key,
+                    "uri": result?.uri ?? "",
+                    "fromCache": result?.fromCache ?? false,
+                    "sizeBytes": result?.sizeBytes ?? 0,
+                    "key": result?.key ?? "",
                 ])
             } catch {
                 call.reject(error.localizedDescription)
