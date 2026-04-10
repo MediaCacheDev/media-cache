@@ -282,11 +282,24 @@ class MediaCachePlugin : Plugin() {
 
         scope.launch(Dispatchers.IO) {
             try {
+                val tagsArray = mutableListOf<String>()
+                opts.optJSONArray("tags")?.let { arr ->
+                    for (i in 0 until arr.length()) tagsArray.add(arr.getString(i))
+                }
+                val headersMap = mutableMapOf<String, String>()
+                opts.optJSONObject("headers")?.let { obj ->
+                    obj.keys().forEach { k -> headersMap[k] = obj.getString(k) }
+                }
                 val result = cache.get(
                     url,
                     GetOptions(
                         strategy = mapStrategy(opts.optString("strategy", "cache-first")),
                         ttl = opts.optLong("ttl", -1),
+                        cacheKey = if (opts.has("cacheKey")) opts.getString("cacheKey") else null,
+                        ignoreServerHeaders = opts.optBoolean("ignoreServerHeaders", false),
+                        integrity = if (opts.has("integrity")) opts.getString("integrity") else null,
+                        tags = tagsArray,
+                        headers = headersMap,
                         pinned = opts.optBoolean("pinned", false),
                     ),
                 )
@@ -971,6 +984,7 @@ class MediaCachePlugin : Plugin() {
         "cacheSyncOrphaned" -> 13
         "cacheSyncCompleted" -> 14
         "error" -> 15
+        "entryRevalidated" -> 16
         else -> 15
     }
 
@@ -990,6 +1004,7 @@ class MediaCachePlugin : Plugin() {
         12 -> "cacheCleared"
         13 -> "cacheSyncOrphaned"
         14 -> "cacheSyncCompleted"
+        16 -> "entryRevalidated"
         else -> "error"
     }
 }

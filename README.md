@@ -1316,9 +1316,9 @@ MediaCache can sit underneath popular image-loading libraries as the shared disk
 └─────────────────────────────────────────┘
 ```
 
-### Kingfisher (iOS)
+### Kingfisher (iOS) — zero-copy mmap + SWR
 
-[Kingfisher](https://github.com/onevcat/Kingfisher) exposes an `ImageDataProvider` protocol for custom data sources. Implement it to route image fetches through MediaCache instead of Kingfisher's built-in downloader:
+[Kingfisher](https://github.com/onevcat/Kingfisher) exposes an `ImageDataProvider` protocol for custom data sources. Implement it once to route all image fetches through MediaCache with zero-copy mmap reads:
 
 ```swift
 import Kingfisher
@@ -1328,30 +1328,43 @@ struct MediaCacheImageProvider: ImageDataProvider {
 
     let url: String
     let cache: MediaCache
+    let strategy: CacheStrategy
 
     var cacheKey: String { url }
 
+    init(url: String, cache: MediaCache, strategy: CacheStrategy = .cacheFirst) {
+        self.url = url
+        self.cache = cache
+        self.strategy = strategy
+    }
+
     func data(handler: @escaping @Sendable (Result<Data, Error>) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
-            do {
-                let result = try cache.get(url)
-                let fileURL = URL(fileURLWithPath: result.uri)
-                let data = try Data(contentsOf: fileURL, options: .mappedIfSafe)
-                handler(.success(data))
-            } catch {
-                handler(.failure(error))
+            guard let result = cache.get(url, strategy: strategy),
+                  let data = cache.mappedData(forKey: result.key) else {
+                handler(.failure(MediaCacheError.notFound))
+                return
             }
+            handler(.success(data))
         }
     }
 }
 ```
 
-Use it with UIKit or SwiftUI:
+`mappedData(forKey:)` returns `NSData` backed by mmap — Core Graphics decodes directly from the kernel page cache, no heap allocation for the raw bytes.
+
+Disable Kingfisher's disk cache at startup so MediaCache is the sole disk layer:
+
+```swift
+ImageCache.default.diskStorage.config.sizeLimit = 0
+```
+
+**One-shot usage** — Kingfisher handles memory cache, processors, placeholders, and transitions. MediaCache handles disk, network, TTL, and eviction:
 
 ```swift
 // UIKit
 let provider = MediaCacheImageProvider(url: imageURL, cache: cache)
-imageView.kf.setImage(with: provider.convertToSource(), options: [.cacheMemoryOnly])
+imageView.kf.setImage(with: provider, options: [.cacheMemoryOnly])
 
 // SwiftUI
 KFImage(source: .provider(MediaCacheImageProvider(url: imageURL, cache: cache)))
@@ -1359,33 +1372,35 @@ KFImage(source: .provider(MediaCacheImageProvider(url: imageURL, cache: cache)))
     .fade(duration: 0.2)
 ```
 
-Disable Kingfisher's disk cache so MediaCache is the sole disk layer:
+**Reactive SWR** — the stale image appears immediately via Kingfisher, then `getStream()` emits a fresh result when background revalidation completes. Each emission reads via mmap and feeds the data back to Kingfisher for its transitions and memory cache:
 
 ```swift
-// At app startup — keep memory cache, skip disk writes
-ImageCache.default.diskStorage.config.sizeLimit = 0
-```
-
-With this setup, Kingfisher handles memory caching, downsampling, processors, placeholders, and SwiftUI/UIKit extensions. MediaCache handles disk persistence, TTL, eviction, offline, and shares the cache with video content.
-
-**Zero-copy alternative:** For maximum performance, use `mappedData(forKey:)` instead of reading the file from disk. This returns an `NSData` backed directly by mmap'd memory — no heap allocation, no copy:
-
-```swift
-func data(handler: @escaping @Sendable (Result<Data, Error>) -> Void) {
-    DispatchQueue.global(qos: .userInitiated).async {
-        guard let result = cache.get(url),
-              let data = cache.mappedData(forKey: result.key) else {
-            handler(.failure(MediaCacheError.notFound))
-            return
-        }
-        handler(.success(data))
+Task {
+    for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
+        guard let data = cache.mappedData(forKey: result.key) else { continue }
+        let provider = MediaCacheImageProvider(url: url, cache: cache)
+        imageView.kf.setImage(with: provider, options: [
+            .cacheMemoryOnly,
+            .transition(.fade(0.2)),
+        ])
     }
 }
 ```
 
-### Glide (Android)
+The stream emits once immediately (stale) and once more if revalidation produces new data. Each time, Kingfisher's `setImage` replaces the displayed image with a crossfade. If you don't need Kingfisher's transitions, you can skip it entirely:
 
-[Glide](https://github.com/bumptech/glide) supports custom `ModelLoader` + `DataFetcher` components. Register a loader that resolves URLs through MediaCache:
+```swift
+Task {
+    for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
+        let image = cache.decodeImage(from: result)  // mmap → UIImage
+        await MainActor.run { imageView.image = image }
+    }
+}
+```
+
+### Glide (Android) — file-based + SWR
+
+[Glide](https://github.com/bumptech/glide) supports custom `ModelLoader` + `DataFetcher` components. This fetcher resolves URLs through MediaCache and returns a file-backed `InputStream`:
 
 ```kotlin
 class MediaCacheFetcher(
@@ -1393,10 +1408,12 @@ class MediaCacheFetcher(
     private val url: String,
 ) : DataFetcher<InputStream> {
 
+    private var stream: InputStream? = null
+
     override fun loadData(priority: Priority, callback: DataFetcher.DataCallback<in InputStream>) {
         try {
-            val result = cache.get(url)
-            val stream = File(result.uri).inputStream()
+            val result = cache.get(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
+            stream = File(result.uri).inputStream()
             callback.onDataReady(stream)
         } catch (e: Exception) {
             callback.onLoadFailed(e)
@@ -1405,7 +1422,7 @@ class MediaCacheFetcher(
 
     override fun getDataClass() = InputStream::class.java
     override fun getDataSource() = DataSource.LOCAL
-    override fun cleanup() {}
+    override fun cleanup() { stream?.close() }
     override fun cancel() {}
 }
 
@@ -1432,7 +1449,7 @@ class MediaCacheModelLoader(
 }
 ```
 
-Register it in your `AppGlideModule` and disable Glide's disk cache:
+Register it and disable Glide's disk cache:
 
 ```kotlin
 @GlideModule
@@ -1443,16 +1460,29 @@ class MyGlideModule : AppGlideModule() {
     }
 }
 
-// Per-request: skip Glide's disk cache, keep memory cache
 Glide.with(context)
     .load(url)
     .diskCacheStrategy(DiskCacheStrategy.NONE)
     .into(imageView)
 ```
 
-### Coil (Android)
+**Reactive SWR** — stale image appears instantly, fresh version replaces it after revalidation:
 
-[Coil](https://github.com/coil-kt/coil) uses a `Fetcher` interface. The pattern is the same — fetch through MediaCache, return a file-backed source, disable Coil's disk cache:
+```kotlin
+lifecycleScope.launch {
+    cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE).collect { result ->
+        Glide.with(this@Activity)
+            .load(File(result.uri))
+            .diskCacheStrategy(DiskCacheStrategy.NONE)
+            .transition(DrawableTransitionOptions.withCrossFade())
+            .into(imageView)
+    }
+}
+```
+
+### Coil (Android) — file-based + SWR
+
+[Coil](https://github.com/coil-kt/coil) uses a `Fetcher` interface with Okio sources. The fetcher returns a file-backed Okio source:
 
 ```kotlin
 class MediaCacheCoilFetcher(
@@ -1461,9 +1491,9 @@ class MediaCacheCoilFetcher(
 ) : Fetcher {
 
     override suspend fun fetch(): FetchResult {
-        val result = cache.get(url)
+        val result = cache.get(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
         return SourceFetchResult(
-            source = File(result.uri).source().buffer(),
+            source = ImageSource(File(result.uri).source().buffer(), context.cacheDir.toOkioPath()),
             mimeType = null,
             dataSource = coil.decode.DataSource.DISK,
         )
@@ -1487,9 +1517,26 @@ val imageLoader = ImageLoader.Builder(context)
     .build()
 ```
 
+**Reactive SWR** with Compose:
+
+```kotlin
+@Composable
+fun SWRImage(url: String, cache: MediaCache, imageLoader: ImageLoader) {
+    val result by cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
+        .collectAsState(initial = null)
+    result?.let {
+        AsyncImage(
+            model = File(it.uri),
+            contentDescription = null,
+            imageLoader = imageLoader,
+        )
+    }
+}
+```
+
 ### SDWebImage (iOS)
 
-[SDWebImage](https://github.com/SDWebImage/SDWebImage) supports a custom `SDImageLoader` protocol — the same pattern applies. Implement `requestImage(with:options:context:progress:completed:)` to fetch through MediaCache, then disable `SDImageCache` disk storage.
+[SDWebImage](https://github.com/SDWebImage/SDWebImage) supports a custom `SDImageLoader` protocol — the same pattern applies. Implement `requestImage(with:options:context:progress:completed:)` to fetch through MediaCache using `mappedData(forKey:)` for zero-copy reads, then disable `SDImageCache` disk storage.
 
 ### What you get
 
@@ -1505,33 +1552,22 @@ val imageLoader = ImageLoader.Builder(context)
 | Pinned entries | No | Yes |
 | Shared cache with video | No | Yes |
 | Network layer (retry, auth, signed URLs) | Bypassed | Yes |
+| SWR reactive refresh | No | Yes |
 
-### Performance notes
+### How data flows
 
-The Kingfisher example above uses `Data(contentsOf:options:.mappedIfSafe)` which memory-maps the file instead of copying it into heap. The kernel loads pages on demand as the image decoder touches them, avoiding a full upfront allocation for large images.
-
-For true zero-copy without any intermediate `Data` allocation, MediaCache exposes `mappedData(forKey:)` on iOS and `mapFile(key)` on Android. These return memory backed directly by the cache's mmap — no `memcpy`, no heap allocation:
-
-```swift
-// iOS — zero-copy NSData backed by mmap
-if let result = cache.get(url),
-   let data = cache.mappedData(forKey: result.key) {
-    // data.bytes points directly at mmap'd pages — no copy
-    handler(.success(data))
-}
+```
+Request → MediaCache (SWR: serve stale, revalidate in background)
+        → cached file on disk
+        → Image library (decode, memory cache, display)
+        → [SWR revalidation completes] → re-read file → library re-displays
 ```
 
-```kotlin
-// Android — zero-copy DirectByteBuffer backed by mmap
-cache.mapFile(key)?.use { mapped ->
-    // mapped.buffer is a direct ByteBuffer over mmap'd memory
-    val bytes = ByteArray(mapped.buffer.remaining())
-    mapped.buffer.get(bytes)
-    callback.onDataReady(ByteArrayInputStream(bytes))
-}
-```
+### Platform-specific I/O notes
 
-On Android, most image libraries (Glide, Coil) expect `InputStream`, so a copy into a byte array is still needed at that boundary. The `DirectByteBuffer` is most useful for custom decoders or Coil's Okio `BufferedSource` path.
+**iOS — true zero-copy via mmap.** `mappedData(forKey:)` returns `Data` backed by mmap. When you pass this to `UIImage(data:)`, or through a Kingfisher `ImageDataProvider`, Core Graphics decodes directly from the kernel page cache — no `malloc`, no `memcpy`. This is the recommended path for all iOS integrations.
+
+**Android — file-based streaming.** Android's `BitmapFactory` crosses a JNI boundary and reads through `InputStream` or `byte[]`, both of which require copying data from native memory into the Java heap. Glide and Coil also expect `InputStream` or Okio `Source`. Because of this, MediaCache's mmap (`mapFile(key)`) doesn't help for standard image decoding — `BitmapFactory.decodeFile()` and `FileInputStream` already read natively in chunks through Skia, with the OS paging data from the file cache on demand. The `mapFile()` API is still useful on Android for custom JNI decoders or direct `ByteBuffer` consumers that can read from native memory without copying.
 
 Cancellation support is available through `MediaCache.cancel(key:)` on both platforms. If your image library supports cooperative cancellation (Kingfisher's `DownloadTask`, Glide's `DataFetcher.cancel()`), wire it through for faster cleanup on rapid scrolling.
 
@@ -1645,18 +1681,22 @@ const handle = cache.get(imageUrl);
 // Synchronous — available immediately
 handle.uri;      // string | null  (original URL if SW, null then blob URL otherwise)
 handle.loading;  // boolean
-handle.status;   // "idle" | "downloading" | "cached" | "error"
+handle.status;   // "idle" | "downloading" | "cached" | "revalidating" | "revalidated" | "error"
 
 // Reactive — subscribe to state changes
 const unsub = handle.onChange((state) => {
   console.log(state.uri, state.loading, state.status);
 });
 
+// Bind directly to a DOM element (auto-updates on SWR revalidation)
+const unbind = handle.bind(img);             // sets img.src, updates automatically
+const unbind2 = handle.bind(anchor, "href"); // works with any attribute
+
 // Still a full Promise — await or .then() for the CacheResult
 const result = await handle;
 ```
 
-Framework hooks (`useCachedMedia`, Vue composables, Svelte stores, etc.) are thin wrappers around this handle — they read `handle.uri` immediately and subscribe via `handle.onChange()`.
+Framework hooks (`useCachedMedia`, Vue composables, Svelte stores, etc.) are thin wrappers around this handle — they read `handle.uri` immediately and subscribe via `handle.onChange()`. See [Reactive Stale-While-Revalidate](#reactive-stale-while-revalidate) for how the handle automatically pushes fresh data after background revalidation.
 
 ### Generic storage adapter for SW
 
@@ -2216,6 +2256,228 @@ let result = cache.get(url, strategy: .cacheOnly) // returns nil on miss
 ```kotlin
 // Android
 val result = cache.get(url, strategy = CacheStrategy.CACHE_FIRST)
+```
+
+### Reactive Stale-While-Revalidate
+
+When using the `stale-while-revalidate` strategy, the `DownloadHandle` returned by `cache.get()` is **reactive**: it delivers stale data instantly, then automatically pushes the fresh version after background revalidation completes. Consumers see the content update in-place without any extra code.
+
+**State flow:**
+
+```
+[downloading] ──▶ [cached]        (stale data ready — immediate)
+                     │
+                     ▼
+               [revalidating]     (background fetch in progress)
+                     │
+              ┌──────┴──────┐
+              ▼              ▼
+          [cached]     [revalidated]
+         (304: same     (200: new data,
+          data, done)    URI updated)
+```
+
+**How it works:** `cache.get()` resolves its Promise with the stale result immediately. In the background, a conditional request (`If-None-Match` / `If-Modified-Since`) is sent. When that request completes:
+
+- **304 Not Modified**: TTL is refreshed, handle stays at `"cached"`. No visible change.
+- **200 OK with new data**: handle transitions to `"revalidated"` with an updated `uri`. All `onChange` subscribers and `bind()` targets receive the new URI automatically.
+
+Consumers that only `await` the handle get the stale result (backward compatible). Only `onChange` subscribers and `bind()` targets see the live update.
+
+**React / Vue / Solid / Preact — automatic, zero code:**
+
+Framework hooks already subscribe to `onChange` internally. A component using SWR will render the stale image first, then re-render with the fresh version automatically:
+
+```jsx
+function Avatar({ url }) {
+  const { uri, status } = useCachedMedia(url, {
+    strategy: "stale-while-revalidate",
+  });
+  return <img src={uri} />;  // renders stale, then auto-updates if data changed
+}
+```
+
+**Vanilla JS — `handle.bind()`:**
+
+The `bind()` method sets a property on any target object and keeps it updated. It works with `<img>`, `<video>`, `<audio>`, `<source>`, `<a>`, `<link>`, or any plain JS object:
+
+```javascript
+const handle = cache.get("/hero.jpg", { strategy: "stale-while-revalidate" });
+
+// Default: sets .src (works for <img>, <video>, <audio>, <source>)
+const unbind = handle.bind(img);
+
+// Explicit attribute for <a> or <link>
+handle.bind(anchor, "href");
+
+// Arbitrary JS object
+handle.bind(myState, "backgroundUrl");
+
+// Cleanup
+unbind();
+```
+
+`bind(target, attribute?)` sets `target[attribute]` immediately (attribute defaults to `"src"`) and subscribes to `onChange` so the property is updated on every state change. It returns an unbind function.
+
+**Vanilla JS — `handle.onChange()`:**
+
+For full control over the update lifecycle:
+
+```javascript
+const handle = cache.get("/hero.jpg", { strategy: "stale-while-revalidate" });
+img.src = handle.uri;  // stale data immediately
+
+handle.onChange(({ uri, status }) => {
+  if (status === "revalidated") {
+    img.src = uri;  // fresh data arrived
+  }
+});
+```
+
+**Native SDKs (iOS, Android):**
+
+Native SDKs provide three levels of reactivity — pick whichever fits your architecture:
+
+**1. `bind()` — callback-based, works with any content type:**
+
+The generic `bind(url:onUpdate:)` calls your closure immediately with the current result, then again whenever SWR revalidation produces new data. It manages the event listener lifecycle for you — just call the returned cancel/close handle when done. No coroutine scope or async context required.
+
+```swift
+// iOS — image (uses mmap internally for zero-copy)
+let cancel = cache.bind(url: avatarURL) { result in
+    let image = UIImage(contentsOfFile: result.uri)
+    DispatchQueue.main.async { imageView.image = image }
+}
+
+// iOS — video
+let cancel = cache.bind(url: videoURL) { result in
+    player.replaceCurrentItem(with: AVPlayerItem(url: URL(fileURLWithPath: result.uri)))
+}
+
+cancel()  // stop listening
+```
+
+```kotlin
+// Android — image
+val handle = cache.bind(url) { result ->
+    val bitmap = BitmapFactory.decodeFile(result.uri)
+    imageView.post { imageView.setImageBitmap(bitmap) }
+}
+
+// Android — video (ExoPlayer)
+val handle = cache.bind(videoUrl) { result ->
+    player.setMediaItem(MediaItem.fromUri(result.uri))
+}
+
+handle.close()  // stop listening
+```
+
+**ImageView convenience** — a one-liner overload for the most common case:
+
+```swift
+// iOS — decodes via mmap, auto-updates on SWR
+let cancel = cache.bind(imageView, url: "https://cdn.example.com/hero.jpg")
+```
+
+```kotlin
+// Android — decodes via BitmapFactory, auto-updates on SWR
+val handle = cache.bind(imageView, "https://cdn.example.com/hero.jpg")
+```
+
+**2. Reactive streams — for Compose / SwiftUI / custom views:**
+
+`getFlow()` / `getStream()` return `CacheResult` (uri, key, size) — content-agnostic and suitable for any file type. Use `decodeBitmap()` / `decodeImage(from:)` as convenience helpers for image decoding.
+
+On iOS, `decodeImage(from:)` uses `mappedData(forKey:)` under the hood — Core Graphics decodes directly from mmap'd pages with no heap copy for the raw bytes. On Android, `decodeBitmap()` uses `BitmapFactory.decodeFile()` which reads natively through Skia in chunks, with the OS paging data from the file cache on demand.
+
+```kotlin
+// Android — Kotlin Flow
+cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
+    .mapNotNull { cache.decodeBitmap(it) }
+    .collect { bitmap -> imageView.setImageBitmap(bitmap) }
+
+// Jetpack Compose
+@Composable
+fun CachedImage(url: String, cache: MediaCache) {
+    val bitmap by cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
+        .mapNotNull { cache.decodeBitmap(it) }
+        .collectAsState(initial = null)
+    bitmap?.let { Image(bitmap = it.asImageBitmap(), contentDescription = null) }
+}
+```
+
+```swift
+// iOS — AsyncStream with zero-copy mmap decoding
+for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
+    imageView.image = cache.decodeImage(from: result)  // mmap → Core Graphics
+}
+
+// SwiftUI
+struct CachedImage: View {
+    let url: String
+    let cache: MediaCache
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image { Image(uiImage: image).resizable() }
+            else { ProgressView() }
+        }
+        .task {
+            for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
+                image = cache.decodeImage(from: result)
+            }
+        }
+    }
+}
+```
+
+> **Note:** For non-image content (video, audio, arbitrary files), use `result.uri` directly. On iOS, `mappedData(forKey: result.key)` gives zero-copy raw byte access. On Android, `mapFile(result.key)` returns a `DirectByteBuffer` over mmap'd memory — useful for custom JNI decoders or direct `ByteBuffer` consumers.
+
+**3. Raw event — for maximum control:**
+
+```swift
+// iOS
+let cancel = cache.onEntryRevalidated { key, sizeBytes in
+    // re-read the file to get the fresh data
+}
+```
+
+```kotlin
+// Android
+val listenerId = cache.onEntryRevalidated { key, sizeBytes ->
+    // re-read the file to get the fresh data
+}
+cache.removeEventListener(listenerId)
+```
+
+**SWR with 3rd party image libraries:**
+
+Kingfisher, Glide, and Coil all work with `getFlow()` / `getStream()` for reactive SWR updates. The image library handles decoding, memory caching, and transitions while MediaCache handles disk, network, TTL, and background revalidation. See the [Third-Party Image Library Integration](#third-party-image-library-integration) section for full adapter setup + SWR examples.
+
+```kotlin
+// Glide + SWR (Android) — stale image instantly, fresh after revalidation
+lifecycleScope.launch {
+    cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE).collect { result ->
+        Glide.with(this@Activity)
+            .load(File(result.uri))
+            .diskCacheStrategy(DiskCacheStrategy.NONE)
+            .transition(DrawableTransitionOptions.withCrossFade())
+            .into(imageView)
+    }
+}
+```
+
+```swift
+// Kingfisher + SWR + mmap (iOS) — stale image instantly, fresh after revalidation
+Task {
+    for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
+        let provider = MediaCacheImageProvider(url: url, cache: cache)
+        imageView.kf.setImage(with: provider, options: [
+            .cacheMemoryOnly, .transition(.fade(0.2))
+        ])
+    }
+}
 ```
 
 ---

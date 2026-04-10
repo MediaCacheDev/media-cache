@@ -58,6 +58,12 @@ export interface StrategyContext {
   fetcher: Fetcher;
 }
 
+export interface StrategyOutcome {
+  result: CacheResult | null;
+  /** Present only for SWR when stale data was returned. Resolves when background revalidation completes. */
+  revalidationPromise?: Promise<CacheResult | null>;
+}
+
 /**
  * Resolves a request using the given strategy.
  * Each strategy is a function: clean, testable, composable.
@@ -66,20 +72,20 @@ export async function resolveWithStrategy(
   url: string,
   options: CacheRequestOptions,
   ctx: StrategyContext
-): Promise<CacheResult | null> {
+): Promise<StrategyOutcome> {
   const strategy = options.strategy ?? ctx.config.defaultStrategy ?? "cache-first";
 
   switch (strategy) {
     case "cache-first":
-      return cacheFirst(url, options, ctx);
+      return { result: await cacheFirst(url, options, ctx) };
     case "network-first":
-      return networkFirst(url, options, ctx);
+      return { result: await networkFirst(url, options, ctx) };
     case "stale-while-revalidate":
       return staleWhileRevalidate(url, options, ctx);
     case "cache-only":
-      return cacheOnly(url, options, ctx);
+      return { result: await cacheOnly(url, options, ctx) };
     case "network-only":
-      return networkOnly(url, options, ctx);
+      return { result: await networkOnly(url, options, ctx) };
     default:
       throw new MediaCacheError("UNKNOWN_STRATEGY", `Unknown cache strategy: ${strategy as string}`);
   }
@@ -148,7 +154,7 @@ async function staleWhileRevalidate(
   url: string,
   options: CacheRequestOptions,
   ctx: StrategyContext
-): Promise<CacheResult> {
+): Promise<StrategyOutcome> {
   const key = await resolveKey(url, options, ctx);
   const entry = ctx.metadata.get(key);
 
@@ -160,16 +166,19 @@ async function staleWhileRevalidate(
       ctx.metadata.updateLastAccess(key);
       emitHit(ctx, key, url, data.byteLength, cacheLatency);
 
-      // Revalidate in the background — fire and forget
-      fetchAndStore(url, key, options, ctx).catch((err) => {
+      const revalidationPromise = fetchAndStore(url, key, options, ctx).catch((err) => {
         log.debug("SWR background revalidation failed for", key, String(err));
+        return null;
       });
 
-      return buildResult(key, entry, "cached", true);
+      return {
+        result: buildResult(key, entry, "cached", true),
+        revalidationPromise,
+      };
     }
   }
 
-  return fetchAndStore(url, key, options, ctx);
+  return { result: await fetchAndStore(url, key, options, ctx) };
 }
 
 /**

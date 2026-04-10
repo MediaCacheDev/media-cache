@@ -3,10 +3,16 @@ package com.mediacache
 import android.content.Context
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import android.graphics.BitmapFactory
+import android.widget.ImageView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.json.JSONArray
+import java.io.Closeable
 
 enum class CacheStrategy(val value: Int) {
     CACHE_FIRST(0),
@@ -495,6 +501,186 @@ class MediaCache private constructor(nativePtr: Long) {
         checkNotDestroyed()
         return nativePtr
     }
+
+    // Events
+    object EventType {
+        const val MEDIA_REQUESTED = 0
+        const val DOWNLOAD_STARTED = 1
+        const val DOWNLOAD_PROGRESS = 2
+        const val DOWNLOAD_COMPLETED = 3
+        const val DOWNLOAD_FAILED = 4
+        const val DOWNLOAD_CANCELLED = 5
+        const val CACHE_HIT = 6
+        const val CACHE_MISS = 7
+        const val CACHE_STORED = 8
+        const val CACHE_EVICTED = 9
+        const val CACHE_EXPIRED = 10
+        const val CACHE_INVALIDATED = 11
+        const val CACHE_CLEARED = 12
+        const val CACHE_SYNC_ORPHANED = 13
+        const val CACHE_SYNC_COMPLETED = 14
+        const val ERROR = 15
+        const val ENTRY_REVALIDATED = 16
+    }
+
+    fun on(eventType: Int, callback: EventCallback): Int {
+        checkNotDestroyed()
+        return NativeBridge.onEvent(nativePtr, eventType, callback)
+    }
+
+    fun removeEventListener(listenerId: Int) {
+        checkNotDestroyed()
+        NativeBridge.removeEvent(nativePtr, listenerId)
+    }
+
+    fun onEntryRevalidated(handler: (key: String, sizeBytes: Long) -> Unit): Int {
+        return on(EventType.ENTRY_REVALIDATED, object : EventCallback {
+            override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
+                handler(key, sizeBytes)
+            }
+        })
+    }
+
+    /**
+     * Returns a [Flow] that emits [CacheResult] values reactively.
+     * For SWR: emits the stale result immediately, then the fresh result
+     * when background revalidation completes. For other strategies: emits once.
+     */
+    fun getFlow(
+        url: String,
+        options: GetOptions = GetOptions()
+    ): Flow<CacheResult> = callbackFlow {
+        val result = withContext(Dispatchers.IO) {
+            getBlocking(url, options)
+        }
+        if (result != null) {
+            send(result)
+
+            if (options.strategy == CacheStrategy.STALE_WHILE_REVALIDATE) {
+                val key = result.key
+                val listenerId = on(EventType.ENTRY_REVALIDATED, object : EventCallback {
+                    override fun onEvent(type: Int, eventKey: String, sizeBytes: Long, percent: Double) {
+                        if (eventKey == key) {
+                            val fresh = getBlocking(url, GetOptions(strategy = CacheStrategy.CACHE_ONLY))
+                            if (fresh != null) trySend(fresh)
+                        }
+                    }
+                })
+                awaitClose { removeEventListener(listenerId) }
+            } else {
+                awaitClose()
+            }
+        } else {
+            awaitClose()
+        }
+    }
+
+    /**
+     * Convenience overload: `getFlow(url, strategy, ttl)`.
+     */
+    fun getFlow(
+        url: String,
+        strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
+        ttl: Long = -1
+    ): Flow<CacheResult> = getFlow(url, GetOptions(strategy = strategy, ttl = ttl))
+
+    /**
+     * Decodes a [android.graphics.Bitmap] from a [CacheResult].
+     *
+     * Uses [BitmapFactory.decodeFile] which reads natively through Skia in chunks,
+     * letting the OS page in data from the file cache on demand. On API 28+ uses
+     * [android.graphics.ImageDecoder] when available for hardware bitmap support.
+     *
+     * Useful with [getFlow]:
+     * ```
+     * cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
+     *     .mapNotNull { cache.decodeBitmap(it) }
+     *     .collect { bitmap -> imageView.setImageBitmap(bitmap) }
+     * ```
+     */
+    fun decodeBitmap(result: CacheResult): android.graphics.Bitmap? =
+        BitmapFactory.decodeFile(result.uri)
+
+    /**
+     * Binds a cache entry to a callback. Calls [onUpdate] immediately with the
+     * current result, and again whenever SWR background revalidation produces new data.
+     * Returns a [Closeable] — call `close()` to stop updates.
+     *
+     * Works with any content type — images, video, audio, arbitrary files:
+     * ```
+     * // Image
+     * val handle = cache.bind(url) { result ->
+     *     imageView.post { imageView.setImageBitmap(BitmapFactory.decodeFile(result.uri)) }
+     * }
+     *
+     * // Video
+     * val handle = cache.bind(videoUrl) { result ->
+     *     player.setMediaItem(MediaItem.fromUri(result.uri))
+     * }
+     *
+     * handle.close() // stop listening
+     * ```
+     */
+    fun bind(
+        url: String,
+        options: GetOptions = GetOptions(strategy = CacheStrategy.STALE_WHILE_REVALIDATE),
+        onUpdate: (CacheResult) -> Unit
+    ): Closeable {
+        val result = getBlocking(url, options)
+        if (result != null) {
+            onUpdate(result)
+        }
+
+        val key = result?.key
+        var listenerId: Int? = null
+        if (key != null && options.strategy == CacheStrategy.STALE_WHILE_REVALIDATE) {
+            listenerId = on(EventType.ENTRY_REVALIDATED, object : EventCallback {
+                override fun onEvent(type: Int, eventKey: String, sizeBytes: Long, percent: Double) {
+                    if (eventKey == key) {
+                        val fresh = getBlocking(url, GetOptions(strategy = CacheStrategy.CACHE_ONLY))
+                        if (fresh != null) {
+                            onUpdate(fresh)
+                        }
+                    }
+                }
+            })
+        }
+
+        return Closeable { listenerId?.let { removeEventListener(it) } }
+    }
+
+    /**
+     * Convenience overload: `bind(url, strategy, ttl, onUpdate)`.
+     */
+    fun bind(
+        url: String,
+        strategy: CacheStrategy = CacheStrategy.STALE_WHILE_REVALIDATE,
+        ttl: Long = -1,
+        onUpdate: (CacheResult) -> Unit
+    ): Closeable = bind(url, GetOptions(strategy = strategy, ttl = ttl), onUpdate)
+
+    /**
+     * Convenience: binds a cache entry to an [ImageView].
+     * Loads the image immediately and auto-updates if SWR revalidation produces new data.
+     */
+    fun bind(
+        imageView: ImageView,
+        url: String,
+        options: GetOptions = GetOptions(strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
+    ): Closeable = bind(url, options) { result ->
+        val bitmap = BitmapFactory.decodeFile(result.uri)
+        imageView.post { imageView.setImageBitmap(bitmap) }
+    }
+
+    /**
+     * Convenience overload: `bind(imageView, url, strategy, ttl)`.
+     */
+    fun bind(
+        imageView: ImageView,
+        url: String,
+        strategy: CacheStrategy = CacheStrategy.STALE_WHILE_REVALIDATE,
+        ttl: Long = -1
+    ): Closeable = bind(imageView, url, GetOptions(strategy = strategy, ttl = ttl))
 
     private fun parseGetResult(jsonStr: String): CacheResult? {
         val json = JSONObject(jsonStr)

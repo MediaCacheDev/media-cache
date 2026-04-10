@@ -197,6 +197,8 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     const { url, options } = resolveGetArgs(urlOrOptions, maybeOptions);
     const priority = options.priority ?? "normal";
 
+    const revalidation: { promise?: Promise<import("./types.js").CacheResult | null> } = {};
+
     const { promise, cancel, setPriority } = queue.enqueue(
       resolveCacheKey(url, options, config),
       priority,
@@ -213,11 +215,14 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
         });
 
         try {
-          const result = await resolveWithStrategy(
+          const outcome = await resolveWithStrategy(
             url,
             optionsWithSignal,
             strategyCtx
           );
+
+          revalidation.promise = outcome.revalidationPromise;
+          const result = outcome.result;
 
           if (result == null) return null as any;
 
@@ -257,6 +262,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
         ? (instanceTag ? appendInstanceTag(url, instanceTag) : url)
         : null,
       storage: swControlled ? undefined : config.storage,
+      revalidation,
     });
   }
 

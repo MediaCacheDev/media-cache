@@ -275,6 +275,13 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
                         }
                         index_.put(refreshed);
                     }
+                    if (events_) {
+                        CacheEvent ev{};
+                        ev.type = EventType::EntryRevalidated;
+                        ev.key = key;
+                        ev.sizeBytes = existing.has_value() ? existing->cachedBytes : 0;
+                        events_->emit(ev);
+                    }
                     return;
                 }
 
@@ -300,6 +307,14 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
                 auto lmIt = dr.responseHeaders.find("last-modified");
                 if (lmIt != dr.responseHeaders.end()) updated.lastModified = lmIt->second;
                 index_.put(updated);
+
+                if (events_) {
+                    CacheEvent ev{};
+                    ev.type = EventType::EntryRevalidated;
+                    ev.key = key;
+                    ev.sizeBytes = dr.bytesDownloaded;
+                    events_->emit(ev);
+                }
             }
         });
 

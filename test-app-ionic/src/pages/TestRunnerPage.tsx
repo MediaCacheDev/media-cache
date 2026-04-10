@@ -209,6 +209,121 @@ const TestRunnerPage: React.FC = () => {
         }
       },
     },
+    {
+      id: 'ttl-expire',
+      label: 'TTL: ttl=0 expires',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await MediaCache.get({ cacheId, url: TEST_URL_A, options: { ttl: 0 } });
+        const r2 = await MediaCache.get({ cacheId, url: TEST_URL_A });
+        return { ok: r2 !== null && !r2.fromCache, data: { fromCache: r2?.fromCache } };
+      },
+    },
+    {
+      id: 'network-first',
+      label: 'strategy: network-first',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await MediaCache.get({ cacheId, url: TEST_URL_A });
+        const r = await MediaCache.get({
+          cacheId,
+          url: TEST_URL_A,
+          options: { strategy: 'network-first' },
+        });
+        const { value } = await MediaCache.has({ cacheId, key: TEST_URL_A });
+        return { ok: value, data: { fromCache: r?.fromCache, hasEntry: value } };
+      },
+    },
+    {
+      id: 'cache-only',
+      label: 'strategy: cache-only',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await MediaCache.get({ cacheId, url: TEST_URL_A });
+        const r = await MediaCache.get({
+          cacheId,
+          url: TEST_URL_A,
+          options: { strategy: 'cache-only' },
+        });
+        return { ok: r !== null && r.fromCache, data: { fromCache: r?.fromCache } };
+      },
+    },
+    {
+      id: 'swr',
+      label: 'strategy: SWR',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await MediaCache.get({ cacheId, url: TEST_URL_A, options: { ttl: 0 } });
+        const r = await MediaCache.get({
+          cacheId,
+          url: TEST_URL_A,
+          options: { strategy: 'stale-while-revalidate' },
+        });
+        return { ok: r !== null && r.fromCache, data: { fromCache: r?.fromCache } };
+      },
+    },
+    {
+      id: 'swr-updates-cache',
+      label: 'SWR: revalidation updates cache',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        const r0 = await MediaCache.get({ cacheId, url: TEST_URL_A, options: { ttl: 0 } });
+        const initialSize = r0?.sizeBytes ?? 0;
+        const r1 = await MediaCache.get({
+          cacheId,
+          url: TEST_URL_A,
+          options: { strategy: 'stale-while-revalidate' },
+        });
+        if (!r1?.fromCache) return { ok: false, error: 'SWR did not return stale' };
+        if (r1.sizeBytes !== initialSize) return { ok: false, error: `SWR stale size mismatch: ${r1.sizeBytes} vs ${initialSize}` };
+        await new Promise(res => setTimeout(res, 2000));
+        const r2 = await MediaCache.get({ cacheId, url: TEST_URL_A });
+        const sizeOk = (r2?.sizeBytes ?? 0) > 0 && r2?.sizeBytes === initialSize;
+        return {
+          ok: r2 !== null && r2.fromCache && sizeOk,
+          data: { swrFromCache: r1.fromCache, afterRevalidation: r2?.fromCache, initialSize, afterSize: r2?.sizeBytes },
+        };
+      },
+    },
+    {
+      id: 'invalidate-by-tag',
+      label: 'invalidateByTag',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await MediaCache.get({ cacheId, url: TEST_URL_A, options: { tags: ['group-a'] } });
+        await MediaCache.get({ cacheId, url: TEST_URL_B, options: { tags: ['group-a'] } });
+        await MediaCache.get({ cacheId, url: TEST_URL_C, options: { tags: ['group-b'] } });
+        const { removedCount } = await MediaCache.invalidateByTag({ cacheId, tag: 'group-a' });
+        const { entries } = await MediaCache.listAll({ cacheId });
+        return { ok: entries.length === 1, data: { removedCount, remaining: entries.length } };
+      },
+    },
+    {
+      id: 'sync',
+      label: 'sync',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await MediaCache.get({ cacheId, url: TEST_URL_A });
+        const syncResult = await MediaCache.sync({ cacheId });
+        return { ok: true, data: syncResult };
+      },
+    },
+    {
+      id: 'pin-unpin',
+      label: 'pin/unpin',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await MediaCache.get({ cacheId, url: TEST_URL_A });
+        await MediaCache.pin({ cacheId, key: TEST_URL_A });
+        const entryPinned = await MediaCache.getEntry({ cacheId, key: TEST_URL_A });
+        await MediaCache.unpin({ cacheId, key: TEST_URL_A });
+        const entryUnpinned = await MediaCache.getEntry({ cacheId, key: TEST_URL_A });
+        return {
+          ok: entryPinned?.pinned === true && entryUnpinned?.pinned === false,
+          data: { pinned: entryPinned?.pinned, unpinned: entryUnpinned?.pinned },
+        };
+      },
+    },
   ];
 
   return (

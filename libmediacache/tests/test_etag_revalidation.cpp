@@ -7,6 +7,7 @@
 #include <mediacache/eviction_manager.h>
 #include <mediacache/platform_http.h>
 #include <filesystem>
+#include <fstream>
 #include <thread>
 #include <chrono>
 
@@ -321,6 +322,69 @@ TEST_F(ETagRevalidationTest, SWR_304_RefreshesExistingEntry) {
     EXPECT_GT(entry->expiresAt, nowMs());
     // Entry size should be unchanged (no re-download)
     EXPECT_EQ(entry->cachedBytes, 3);
+}
+
+TEST_F(ETagRevalidationTest, SWR_304_SubsequentCacheFirstHitsCache) {
+    std::string url = "https://cdn.example.com/swr-304-then-cf.mp4";
+    std::vector<uint8_t> data = {7, 8, 9};
+
+    populateCache(url, data, nowMs() - 1000, "\"swr-304-cf\"");
+
+    setMockResponseWithETag(url, data, "\"swr-304-cf\"", "max-age=3600");
+
+    GetOptions swrOpts;
+    swrOpts.strategy = CacheStrategy::StaleWhileRevalidate;
+    swrOpts.ttl = 120;
+    GetResult r1 = engine->get(url, swrOpts);
+    EXPECT_TRUE(r1.fromCache);
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+
+    // 304 should have refreshed TTL; cache-first should now hit cache
+    mockHttp->setResponse(url, HttpResponse{});  // clear mock to catch accidental fetches
+    GetResult r2 = engine->get(url);
+    EXPECT_TRUE(r2.fromCache);
+    EXPECT_EQ(r2.sizeBytes, 3);
+    // Only the SWR revalidation request should have been made (not the final get)
+    EXPECT_EQ(mockHttp->getRequestCount(url), 1);
+}
+
+TEST_F(ETagRevalidationTest, SWR_200_NewBody_UpdatesCache) {
+    std::string url = "https://cdn.example.com/swr-200-update.mp4";
+    std::vector<uint8_t> v1Data = {1, 2, 3};
+    std::vector<uint8_t> v2Data = {10, 20, 30, 40, 50};
+
+    populateCache(url, v1Data, 0, "\"etag-v1\"");
+
+    // Server has new ETag — If-None-Match won't match, returns 200 with new body
+    setMockResponseWithETag(url, v2Data, "\"etag-v2\"", "max-age=3600");
+
+    GetOptions swrOpts;
+    swrOpts.strategy = CacheStrategy::StaleWhileRevalidate;
+    GetResult r1 = engine->get(url, swrOpts);
+    EXPECT_TRUE(r1.fromCache);
+    EXPECT_EQ(r1.sizeBytes, 3);  // returns stale v1
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+
+    // Background revalidation should have fetched v2 and updated the cache
+    auto entry = index->get(url);
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->etag, "\"etag-v2\"");
+    EXPECT_EQ(entry->cachedBytes, 5);
+
+    // Subsequent cache-first get should return updated data
+    GetResult r2 = engine->get(url);
+    EXPECT_TRUE(r2.fromCache);
+    EXPECT_EQ(r2.sizeBytes, 5);
+
+    // Read back the actual file bytes and verify content matches v2
+    ASSERT_FALSE(r2.uri.empty());
+    std::ifstream fin(r2.uri, std::ios::binary);
+    ASSERT_TRUE(fin.good());
+    std::vector<uint8_t> diskBytes((std::istreambuf_iterator<char>(fin)),
+                                    std::istreambuf_iterator<char>());
+    EXPECT_EQ(diskBytes, v2Data);
 }
 
 // ─── CacheIndex persists ETag and Last-Modified across save/load ───

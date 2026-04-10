@@ -59,6 +59,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) int orphanedEntries;
 @property (nonatomic, readonly) int orphanedFiles;
 @property (nonatomic, readonly) int removedFiles;
+@property (nonatomic, readonly) int repairedEntries;
 @end
 
 @interface MCByteRange : NSObject
@@ -156,6 +157,7 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity;
                     rangeStart:(int64_t)rangeStart rangeEnd:(int64_t)rangeEnd
                       priority:(int32_t)priority;
 - (void)cancelDownload:(NSString *)key;
+- (void)cancelAllDownloads;
 
 - (nullable NSData *)readBlockingKey:(NSString *)key start:(int64_t)start end:(int64_t)end;
 - (nullable NSData *)readBlockingKey:(NSString *)key start:(int64_t)start end:(int64_t)end timeoutMs:(int64_t)timeoutMs;

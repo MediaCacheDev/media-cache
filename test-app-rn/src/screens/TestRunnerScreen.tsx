@@ -208,6 +208,117 @@ export function TestRunnerScreen() {
         }
       },
     },
+    {
+      id: 'ttl-expire',
+      label: 'TTL: ttl=0 expires',
+      fn: async () => {
+        await backend.clear();
+        await backend.get(TEST_URL_A, { ttl: 0 });
+        const r2 = await backend.get(TEST_URL_A);
+        return { ok: !r2.fromCache, data: { fromCache: r2.fromCache } };
+      },
+    },
+    {
+      id: 'network-first',
+      label: 'strategy: network-first',
+      fn: async () => {
+        await backend.clear();
+        await backend.get(TEST_URL_A);
+        const r = await backend.get(TEST_URL_A, { strategy: 'network-first' });
+        const hasEntry = await backend.has(TEST_URL_A);
+        return { ok: hasEntry, data: { fromCache: r.fromCache, hasEntry } };
+      },
+    },
+    {
+      id: 'cache-only',
+      label: 'strategy: cache-only',
+      fn: async () => {
+        await backend.clear();
+        await backend.get(TEST_URL_A);
+        const r = await backend.get(TEST_URL_A, { strategy: 'cache-only' });
+        return { ok: r.fromCache, data: { fromCache: r.fromCache } };
+      },
+    },
+    {
+      id: 'invalidate-by-tag',
+      label: 'invalidateByTag',
+      fn: async () => {
+        await backend.clear();
+        const mc = (backend as any).inner ?? backend;
+        if (mc.get && mc.invalidateByTag) {
+          await mc.get(TEST_URL_A, { tags: ['group-a'] });
+          await mc.get(TEST_URL_B, { tags: ['group-a'] });
+          await mc.get(TEST_URL_C, { tags: ['group-b'] });
+          const removed = await mc.invalidateByTag('group-a');
+          const list = await mc.listAll();
+          return { ok: list.length === 1, data: { removed, remaining: list.length } };
+        }
+        return { ok: false, error: 'invalidateByTag not available' };
+      },
+    },
+    {
+      id: 'sync',
+      label: 'sync',
+      fn: async () => {
+        const mc = (backend as any).inner ?? backend;
+        if (mc.sync) {
+          await mc.clear();
+          await mc.get(TEST_URL_A);
+          const syncResult = await mc.sync();
+          return { ok: true, data: syncResult };
+        }
+        return { ok: false, error: 'sync not available' };
+      },
+    },
+    {
+      id: 'swr',
+      label: 'strategy: SWR',
+      fn: async () => {
+        await backend.clear();
+        await backend.get(TEST_URL_A, { ttl: 0 });
+        const r = await backend.get(TEST_URL_A, { strategy: 'stale-while-revalidate' });
+        return { ok: r.fromCache, data: { fromCache: r.fromCache } };
+      },
+    },
+    {
+      id: 'swr-updates-cache',
+      label: 'SWR: revalidation updates cache',
+      fn: async () => {
+        await backend.clear();
+        const r0 = await backend.get(TEST_URL_A, { ttl: 0 });
+        const initialSize = r0.sizeBytes;
+        const r1 = await backend.get(TEST_URL_A, { strategy: 'stale-while-revalidate' });
+        if (!r1.fromCache) return { ok: false, error: 'SWR did not return stale' };
+        if (r1.sizeBytes !== initialSize) return { ok: false, error: `SWR stale size mismatch: ${r1.sizeBytes} vs ${initialSize}` };
+        await new Promise(res => setTimeout(res, 2000));
+        const r2 = await backend.get(TEST_URL_A);
+        const sizeOk = r2.sizeBytes > 0 && r2.sizeBytes === initialSize;
+        return {
+          ok: r2.fromCache && sizeOk,
+          data: { swrFromCache: r1.fromCache, afterRevalidation: r2.fromCache, initialSize, afterSize: r2.sizeBytes },
+        };
+      },
+    },
+    {
+      id: 'pin-unpin',
+      label: 'pin/unpin',
+      fn: async () => {
+        const mc = (backend as any).inner ?? backend;
+        if (mc.pin && mc.unpin) {
+          await mc.clear();
+          await mc.get(TEST_URL_A);
+          await mc.pin(TEST_URL_A);
+          const entryPinned = await mc.getEntry(TEST_URL_A);
+          await mc.unpin(TEST_URL_A);
+          const entryUnpinned = await mc.getEntry(TEST_URL_A);
+          return {
+            ok: entryPinned?.pinned === true && entryUnpinned?.pinned === false,
+            data: { pinned: entryPinned?.pinned, unpinned: entryUnpinned?.pinned },
+          };
+        }
+        return { ok: false, error: 'pin/unpin not available' };
+      },
+    },
   ];
 
   return (

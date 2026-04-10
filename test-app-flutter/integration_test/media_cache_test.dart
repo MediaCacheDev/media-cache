@@ -296,4 +296,76 @@ void main() {
       }
     });
   });
+
+  // ── TTL ─────────────────────────────────────────────────────
+
+  group('ttl', () {
+    testWidgets('ttl=0 forces re-fetch on second call', (tester) async {
+      await cache.clear();
+      final r1 = await cache.get(testUrlA, options: GetOptions(ttl: 0));
+      expect(r1, isNotNull);
+      expect(r1!.fromCache, isFalse);
+
+      final r2 = await cache.get(testUrlA);
+      expect(r2, isNotNull);
+      expect(r2!.fromCache, isFalse);
+    });
+  });
+
+  // ── Additional Strategies ───────────────────────────────────
+
+  group('additional strategies', () {
+    testWidgets('network-first always hits network', (tester) async {
+      await cache.clear();
+      await cache.get(testUrlA);
+      final r = await cache.get(testUrlA,
+          options: GetOptions(strategy: CacheStrategy.networkFirst));
+      expect(r, isNotNull);
+      final hasEntry = await cache.has(testUrlA);
+      expect(hasEntry, isTrue);
+    });
+
+    testWidgets('cache-only returns null for uncached key', (tester) async {
+      await cache.clear();
+      final r = await cache.get('https://example.com/uncached.txt',
+          options: GetOptions(strategy: CacheStrategy.cacheOnly));
+      expect(r, isNull);
+    });
+
+    testWidgets('stale-while-revalidate returns stale data', (tester) async {
+      await cache.clear();
+      await cache.get(testUrlA, options: GetOptions(ttl: 0));
+      final r = await cache.get(testUrlA,
+          options: GetOptions(strategy: CacheStrategy.staleWhileRevalidate));
+      expect(r, isNotNull);
+      expect(r!.fromCache, isTrue);
+    });
+
+    testWidgets('SWR revalidation updates cache for subsequent hit',
+        (tester) async {
+      await cache.clear();
+      final r0 = await cache.get(testUrlA, options: GetOptions(ttl: 0));
+      expect(r0, isNotNull);
+      final initialSize = r0!.sizeBytes;
+      expect(initialSize, greaterThan(0), reason: 'Initial fetch should have size > 0');
+
+      final r1 = await cache.get(testUrlA,
+          options: GetOptions(strategy: CacheStrategy.staleWhileRevalidate));
+      expect(r1, isNotNull);
+      expect(r1!.fromCache, isTrue);
+      expect(r1.sizeBytes, equals(initialSize),
+          reason: 'SWR stale response should have same size as initial');
+
+      await Future.delayed(const Duration(seconds: 2));
+
+      final r2 = await cache.get(testUrlA);
+      expect(r2, isNotNull);
+      expect(r2!.fromCache, isTrue,
+          reason: 'Cache-first after SWR revalidation should hit refreshed cache');
+      expect(r2.sizeBytes, greaterThan(0),
+          reason: 'Post-revalidation result should have size > 0');
+      expect(r2.sizeBytes, equals(initialSize),
+          reason: 'Size should be consistent after 304 revalidation');
+    });
+  });
 }

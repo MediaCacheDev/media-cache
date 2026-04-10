@@ -420,6 +420,90 @@ describe("ETag Revalidation — stale-while-revalidate", () => {
   });
 });
 
+describe("ETag Revalidation — SWR outcome verification", () => {
+  let storage: MemoryStorageAdapter;
+
+  beforeEach(() => {
+    storage = new MemoryStorageAdapter();
+  });
+
+  it("SWR 200: subsequent get() returns new data after background revalidation", async () => {
+    let callCount = 0;
+    const fetcher = vi.fn(async () => {
+      callCount++;
+      if (callCount === 1) {
+        return new Response(BODY_V1, {
+          status: 200,
+          headers: {
+            "Content-Length": String(BODY_V1.byteLength),
+            "Content-Type": "application/octet-stream",
+            ETag: '"v1"',
+          },
+        });
+      }
+      return new Response(BODY_V2, {
+        status: 200,
+        headers: {
+          "Content-Length": String(BODY_V2.byteLength),
+          "Content-Type": "application/octet-stream",
+          ETag: '"v2"',
+        },
+      });
+    });
+    const cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A, { strategy: "stale-while-revalidate" });
+    fetcher.mockClear();
+
+    const stale = await cache.get(URL_A, { strategy: "stale-while-revalidate" });
+    expect(stale.fromCache).toBe(true);
+
+    await vi.waitFor(() => {
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    });
+    await new Promise((r) => setTimeout(r, 100));
+
+    const fresh = await cache.get(URL_A, { strategy: "cache-first" });
+    expect(fresh.fromCache).toBe(true);
+
+    const entries = await cache.list();
+    const entry = entries.find((e) => e.key === URL_A);
+    expect(entry?.etag).toBe('"v2"');
+    expect(entry?.size).toBe(BODY_V2.byteLength);
+
+    const stored = await storage.read(URL_A);
+    expect(new Uint8Array(stored!)).toEqual(BODY_V2);
+    cache.destroy();
+  });
+
+  it("SWR 304: subsequent get() returns same data with refreshed TTL", async () => {
+    const fetcher = conditionalFetcher('"swr-304"');
+    const cache = createMediaCache({ storage, request: fetcher, defaultTtl: 3600 });
+
+    await cache.get(URL_A, { strategy: "stale-while-revalidate" });
+    fetcher.mockClear();
+
+    await cache.get(URL_A, { strategy: "stale-while-revalidate" });
+
+    await vi.waitFor(() => {
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    });
+    await new Promise((r) => setTimeout(r, 50));
+
+    const entries = await cache.list();
+    const entry = entries.find((e) => e.key === URL_A);
+    expect(entry?.stale).toBe(false);
+    expect(entry?.etag).toBe('"swr-304"');
+
+    const result = await cache.get(URL_A, { strategy: "cache-first" });
+    expect(result.fromCache).toBe(true);
+
+    const stored = await storage.read(URL_A);
+    expect(new Uint8Array(stored!)).toEqual(BODY_V1);
+    cache.destroy();
+  });
+});
+
 describe("ETag Revalidation — If-Modified-Since only", () => {
   let storage: MemoryStorageAdapter;
 
@@ -438,6 +522,95 @@ describe("ETag Revalidation — If-Modified-Since only", () => {
     const result = await cache.get(URL_A, { strategy: "cache-first" });
     expect(result.status).toBe("revalidated");
     expect(result.fromCache).toBe(true);
+    cache.destroy();
+  });
+});
+
+describe("ETag Revalidation — Reactive SWR handle", () => {
+  let storage: MemoryStorageAdapter;
+
+  beforeEach(() => {
+    storage = new MemoryStorageAdapter();
+  });
+
+  it("SWR handle: onChange fires 'revalidated' with new URI on 200", async () => {
+    let callCount = 0;
+    const fetcher = vi.fn(async () => {
+      callCount++;
+      if (callCount === 1) {
+        return new Response(BODY_V1, {
+          status: 200,
+          headers: {
+            "Content-Length": String(BODY_V1.byteLength),
+            "Content-Type": "application/octet-stream",
+            ETag: '"v1"',
+          },
+        });
+      }
+      return new Response(BODY_V2, {
+        status: 200,
+        headers: {
+          "Content-Length": String(BODY_V2.byteLength),
+          "Content-Type": "application/octet-stream",
+          ETag: '"v2"',
+        },
+      });
+    });
+    const cache = createMediaCache({ storage, request: fetcher });
+
+    // Populate cache
+    await cache.get(URL_A, { strategy: "stale-while-revalidate" });
+
+    // SWR get — returns stale, fires background revalidation
+    const handle = cache.get(URL_A, { strategy: "stale-while-revalidate" });
+
+    const statuses: string[] = [];
+    handle.onChange(({ status }) => statuses.push(status));
+
+    await handle;
+
+    // Wait for background revalidation
+    await vi.waitFor(
+      () => {
+        expect(statuses).toContain("revalidated");
+      },
+      { timeout: 2000 },
+    );
+
+    expect(statuses).toContain("revalidating");
+    expect(handle.status).toBe("revalidated");
+
+    // Verify the stored data is now v2
+    const stored = await storage.read(URL_A);
+    expect(new Uint8Array(stored!)).toEqual(BODY_V2);
+    cache.destroy();
+  });
+
+  it("SWR handle: onChange does NOT fire 'revalidated' on 304", async () => {
+    const fetcher = conditionalFetcher('"unchanged-etag"');
+    const cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A, { strategy: "stale-while-revalidate" });
+
+    const handle = cache.get(URL_A, { strategy: "stale-while-revalidate" });
+
+    const statuses: string[] = [];
+    handle.onChange(({ status }) => statuses.push(status));
+
+    await handle;
+
+    await vi.waitFor(
+      () => {
+        expect(statuses.filter((s) => s !== "cached" && s !== "downloading")).not.toHaveLength(0);
+      },
+      { timeout: 2000 },
+    ).catch(() => {});
+
+    // Wait a bit for any async operations
+    await new Promise((r) => setTimeout(r, 200));
+
+    expect(statuses).not.toContain("revalidated");
+    expect(handle.status).toBe("cached");
     cache.destroy();
   });
 });

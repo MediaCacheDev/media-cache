@@ -244,6 +244,11 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("cacheId required")
             return
         }
+        let orphanedSessionIds = sessionCaches.filter { $0.value == cacheId }.map { $0.key }
+        for sessionId in orphanedSessionIds {
+            sessions.removeValue(forKey: sessionId)
+            sessionCaches.removeValue(forKey: sessionId)
+        }
         cleanupListenersForCache(cacheId)
         caches.removeValue(forKey: cacheId)
         call.resolve()
@@ -263,10 +268,27 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let strategy = mapStrategy(opts["strategy"] as? String)
         let ttl = opts["ttl"] as? Int64 ?? -1
         let pinned = opts["pinned"] as? Bool ?? false
+        let cacheKey = opts["cacheKey"] as? String
+        let ignoreServerHeaders = opts["ignoreServerHeaders"] as? Bool ?? false
+        let integrity = opts["integrity"] as? String
+        let tags: [String] = (opts["tags"] as? [String]) ?? []
+        var headers: [String: String] = [:]
+        if let h = opts["headers"] as? [String: String] {
+            headers = h
+        }
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let result = try cache.get(url, options: GetOptions(strategy: strategy, ttl: ttl, pinned: pinned))
+                let result = try cache.get(url, options: GetOptions(
+                    strategy: strategy,
+                    ttl: ttl,
+                    cacheKey: cacheKey,
+                    ignoreServerHeaders: ignoreServerHeaders,
+                    integrity: integrity,
+                    tags: tags,
+                    headers: headers,
+                    pinned: pinned
+                ))
                 call.resolve([
                     "uri": result?.uri ?? "",
                     "fromCache": result?.fromCache ?? false,
@@ -500,7 +522,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("cacheId required")
             return
         }
-        cache.clear()
+        cache.cancelAllDownloads()
         call.resolve()
     }
 
@@ -633,10 +655,11 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func sessionPlayerIdle(_ call: CAPPluginCall) {
         guard let sessionId = call.getString("sessionId"),
-              let _ = sessions[sessionId] else {
+              let session = sessions[sessionId] else {
             call.reject("sessionId required")
             return
         }
+        session.playerIdle()
         call.resolve()
     }
 
@@ -1024,6 +1047,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         case "cacheExpired": return .cacheExpired
         case "cacheInvalidated": return .cacheInvalidated
         case "cacheCleared": return .cacheCleared
+        case "cacheSyncOrphaned": return .cacheSyncOrphaned
+        case "cacheSyncCompleted": return .cacheSyncCompleted
+        case "entryRevalidated": return .entryRevalidated
         default: return .error
         }
     }
@@ -1043,7 +1069,10 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         case .cacheExpired: return "cacheExpired"
         case .cacheInvalidated: return "cacheInvalidated"
         case .cacheCleared: return "cacheCleared"
+        case .cacheSyncOrphaned: return "cacheSyncOrphaned"
+        case .cacheSyncCompleted: return "cacheSyncCompleted"
         case .error: return "error"
+        case .entryRevalidated: return "entryRevalidated"
         @unknown default: return "error"
         }
     }

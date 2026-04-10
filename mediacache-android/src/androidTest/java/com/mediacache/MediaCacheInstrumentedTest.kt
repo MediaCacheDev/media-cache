@@ -359,6 +359,236 @@ class MediaCacheInstrumentedTest {
         contextCache.destroy()
     }
 
+    // ─── TTL & Cache-Control headers ──────────────────────────────
+
+    @Test
+    fun maxAgeCacheFirstRespectsIt() {
+        server.enqueue(
+            MockResponse().setBody("max-age-data")
+                .setResponseCode(200)
+                .addHeader("Cache-Control", "max-age=3600")
+        )
+
+        val r1 = fetchAssertOk("/maxage.txt")
+        assertFalse(r1.fromCache)
+
+        val r2 = fetchAssertOk("/maxage.txt")
+        assertTrue(r2.fromCache)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun noStoreSkipsCache() {
+        server.enqueue(
+            MockResponse().setBody("no-store-1")
+                .setResponseCode(200)
+                .addHeader("Cache-Control", "no-store")
+        )
+        server.enqueue(
+            MockResponse().setBody("no-store-2")
+                .setResponseCode(200)
+                .addHeader("Cache-Control", "no-store")
+        )
+
+        fetchAssertOk("/nostore.txt")
+        fetchAssertOk("/nostore.txt")
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun explicitTtlZeroOverridesServerMaxAge() {
+        server.enqueue(
+            MockResponse().setBody("ttl0-1")
+                .setResponseCode(200)
+                .addHeader("Cache-Control", "max-age=3600")
+        )
+        server.enqueue(
+            MockResponse().setBody("ttl0-2")
+                .setResponseCode(200)
+                .addHeader("Cache-Control", "max-age=3600")
+        )
+
+        fetchAssertOk("/ttl0.txt", GetOptions(ttl = 0))
+        fetchAssertOk("/ttl0.txt")
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun immutableCachesForever() {
+        server.enqueue(
+            MockResponse().setBody("immutable-data")
+                .setResponseCode(200)
+                .addHeader("Cache-Control", "immutable")
+        )
+
+        val r1 = fetchAssertOk("/immutable.txt")
+        assertFalse(r1.fromCache)
+
+        val r2 = fetchAssertOk("/immutable.txt")
+        assertTrue(r2.fromCache)
+        assertEquals(1, server.requestCount)
+    }
+
+    // ─── Stale-While-Revalidate ───────────────────────────────────
+
+    @Test
+    fun swrReturnsStaleAndRevalidates() {
+        server.enqueue(MockResponse().setBody("swr-v1").setResponseCode(200))
+        server.enqueue(MockResponse().setBody("swr-v2").setResponseCode(200))
+
+        val r1 = fetchAssertOk("/swr.txt", GetOptions(ttl = 0))
+        assertFalse(r1.fromCache)
+
+        val r2 = fetchAssertOk("/swr.txt", GetOptions(strategy = CacheStrategy.STALE_WHILE_REVALIDATE))
+        assertTrue("SWR should return stale data from cache", r2.fromCache)
+
+        Thread.sleep(1000)
+        assertEquals("SWR should have triggered background revalidation", 2, server.requestCount)
+    }
+
+    @Test
+    fun swrRevalidation304RefreshesTTL() {
+        // Initial fetch with ETag + short TTL
+        server.enqueue(
+            MockResponse().setBody("swr-304-data")
+                .setResponseCode(200)
+                .addHeader("ETag", "\"v1\"")
+                .addHeader("Cache-Control", "max-age=0")
+        )
+        // Revalidation returns 304 with refreshed max-age
+        server.enqueue(
+            MockResponse().setResponseCode(304)
+                .addHeader("ETag", "\"v1\"")
+                .addHeader("Cache-Control", "max-age=3600")
+        )
+
+        val r1 = fetchAssertOk("/swr-304.txt")
+        assertFalse(r1.fromCache)
+
+        val r2 = fetchAssertOk("/swr-304.txt", GetOptions(strategy = CacheStrategy.STALE_WHILE_REVALIDATE))
+        assertTrue("SWR should return stale data", r2.fromCache)
+
+        Thread.sleep(1500)
+
+        // After 304 revalidation refreshed TTL, cache-first should hit cache
+        val r3 = fetchAssertOk("/swr-304.txt")
+        assertTrue("Cache-first after SWR 304 should hit refreshed cache", r3.fromCache)
+        assertEquals("Only initial fetch + SWR revalidation", 2, server.requestCount)
+    }
+
+    @Test
+    fun swrRevalidation200UpdatesCachedData() {
+        // Initial fetch — short body (8 bytes)
+        server.enqueue(
+            MockResponse().setBody("old-data")
+                .setResponseCode(200)
+                .addHeader("Cache-Control", "max-age=0")
+        )
+        // SWR background revalidation returns longer body (22 bytes)
+        server.enqueue(
+            MockResponse().setBody("new-data-after-revalid")
+                .setResponseCode(200)
+                .addHeader("Cache-Control", "max-age=3600")
+        )
+
+        val r1 = fetchAssertOk("/swr-200.txt")
+        assertEquals("Initial fetch size", 8L, r1.sizeBytes)
+
+        val r2 = fetchAssertOk("/swr-200.txt", GetOptions(strategy = CacheStrategy.STALE_WHILE_REVALIDATE))
+        assertTrue("SWR should return stale data", r2.fromCache)
+        assertEquals("SWR returns stale (old) size", 8L, r2.sizeBytes)
+
+        Thread.sleep(1500)
+
+        val r3 = fetchAssertOk("/swr-200.txt")
+        assertTrue("Cache-first after SWR 200 update should hit cache", r3.fromCache)
+        assertEquals("Cached data should now be the new (longer) version", 22L, r3.sizeBytes)
+        assertEquals("Only initial fetch + SWR revalidation", 2, server.requestCount)
+
+        val fileContent = java.io.File(r3.uri).readText()
+        assertEquals("File on disk should contain new data", "new-data-after-revalid", fileContent)
+    }
+
+    // ─── Custom cacheKey ────────────────────────────────────────
+
+    @Test
+    fun customCacheKeyStoresUnderDifferentKey() {
+        server.enqueue(MockResponse().setBody("custom-key-data").setResponseCode(200))
+
+        fetchAssertOk("/custom.txt", GetOptions(cacheKey = "my-custom-key"))
+
+        assertTrue(cache.has("my-custom-key"))
+        assertFalse(cache.has(url("/custom.txt")))
+    }
+
+    // ─── Per-request strategy ───────────────────────────────────
+
+    @Test
+    fun perRequestStrategyOverridesDefault() {
+        server.enqueue(MockResponse().setBody("default-data").setResponseCode(200))
+        server.enqueue(MockResponse().setBody("network-data").setResponseCode(200))
+
+        fetchAssertOk("/per-req.txt")
+        val r = fetchAssertOk("/per-req.txt", GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
+
+        assertEquals(2, server.requestCount)
+    }
+
+    // ─── ETag / Conditional Revalidation ──────────────────────────
+
+    @Test
+    fun etagStoredFromServerResponse() {
+        server.enqueue(
+            MockResponse().setBody("etag-data")
+                .setResponseCode(200)
+                .addHeader("ETag", "\"abc123\"")
+                .addHeader("Cache-Control", "max-age=3600")
+        )
+
+        val r = fetchAssertOk("/etag.txt")
+        assertFalse(r.fromCache)
+
+        val entry = cache.getEntry(url("/etag.txt"))
+        assertNotNull("Entry should exist after fetch", entry)
+    }
+
+    @Test
+    fun expiredEtagEntryRefetches() {
+        server.enqueue(
+            MockResponse().setBody("etag-v1")
+                .setResponseCode(200)
+                .addHeader("ETag", "\"v1\"")
+                .addHeader("Cache-Control", "max-age=0")
+        )
+        server.enqueue(
+            MockResponse().setBody("etag-v2")
+                .setResponseCode(200)
+                .addHeader("ETag", "\"v2\"")
+        )
+
+        fetchAssertOk("/etag-expire.txt")
+        fetchAssertOk("/etag-expire.txt")
+
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun etagWithLongMaxAgeCachesNormally() {
+        server.enqueue(
+            MockResponse().setBody("etag-cached")
+                .setResponseCode(200)
+                .addHeader("ETag", "\"cached\"")
+                .addHeader("Cache-Control", "max-age=3600")
+        )
+
+        val r1 = fetchAssertOk("/etag-cached.txt")
+        assertFalse(r1.fromCache)
+
+        val r2 = fetchAssertOk("/etag-cached.txt")
+        assertTrue(r2.fromCache)
+        assertEquals(1, server.requestCount)
+    }
+
     // ─── mapFile (zero-copy mmap) ────────────────────────────────
 
     @Test

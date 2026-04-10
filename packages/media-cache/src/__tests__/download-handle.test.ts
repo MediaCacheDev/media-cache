@@ -353,6 +353,285 @@ describe("createDownloadHandle", () => {
     expect(handle.uri).toBe("https://cdn.example.com/hero.jpg");
   });
 
+  // ─── Reactive SWR (revalidation) ────────────────────────────────
+
+  it("SWR handle: onChange fires 'revalidating' then 'revalidated' on 200", async () => {
+    const staleResult = makeCacheResult({ status: "cached", fromCache: true, uri: "stale-key" });
+    const freshResult = makeCacheResult({
+      status: "downloaded",
+      fromCache: false,
+      uri: "fresh-key",
+      metadata: { ...staleResult.metadata, size: 42 },
+    });
+
+    const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CacheResult | null>();
+    const revalidation = { promise: revalPromise };
+
+    const states: HandleState[] = [];
+    const handle = createDownloadHandle({
+      promise: Promise.resolve(staleResult),
+      cancel: vi.fn(),
+      setPriority: vi.fn(),
+      immediateUri: null,
+      revalidation,
+    });
+
+    handle.onChange((s) => states.push({ ...s }));
+
+    await handle;
+
+    // After await: "cached" and "revalidating" have both fired
+    // (monitorRevalidation runs synchronously until its first await)
+    const statusesSoFar = states.map((s) => s.status);
+    expect(statusesSoFar).toContain("cached");
+    expect(statusesSoFar).toContain("revalidating");
+
+    // Now the revalidation completes with new data
+    resolveReval(freshResult);
+    await new Promise((r) => setTimeout(r, 50));
+
+    const statuses = states.map((s) => s.status);
+    expect(statuses).toContain("revalidated");
+
+    const revalidatedState = states.find((s) => s.status === "revalidated");
+    expect(revalidatedState).toBeDefined();
+    expect(revalidatedState!.result).toBe(freshResult);
+    expect(handle.status).toBe("revalidated");
+  });
+
+  it("SWR handle: onChange does NOT fire 'revalidated' on 304", async () => {
+    const staleResult = makeCacheResult({ status: "cached", fromCache: true, uri: "stale-key" });
+    const sameResult = makeCacheResult({ status: "revalidated", fromCache: true, uri: "stale-key" });
+
+    const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CacheResult | null>();
+    const revalidation = { promise: revalPromise };
+
+    const states: HandleState[] = [];
+    const handle = createDownloadHandle({
+      promise: Promise.resolve(staleResult),
+      cancel: vi.fn(),
+      setPriority: vi.fn(),
+      immediateUri: "https://cdn.example.com/hero.jpg",
+      revalidation,
+    });
+
+    handle.onChange((s) => states.push({ ...s }));
+    await handle;
+
+    // Revalidation returns 304 (same data)
+    resolveReval(sameResult);
+    await new Promise((r) => setTimeout(r, 50));
+
+    // Should go revalidating → cached, never "revalidated"
+    const statuses = states.map((s) => s.status);
+    expect(statuses).not.toContain("revalidated");
+    expect(handle.status).toBe("cached");
+  });
+
+  it("SWR handle: revalidation failure stays on cached state silently", async () => {
+    const staleResult = makeCacheResult({ status: "cached", fromCache: true, uri: "stale-key" });
+
+    const { promise: revalPromise, reject: rejectReval } = makeDeferred<CacheResult | null>();
+    const revalidation = { promise: revalPromise };
+
+    const states: HandleState[] = [];
+    const handle = createDownloadHandle({
+      promise: Promise.resolve(staleResult),
+      cancel: vi.fn(),
+      setPriority: vi.fn(),
+      immediateUri: "https://cdn.example.com/hero.jpg",
+      revalidation,
+    });
+
+    handle.onChange((s) => states.push({ ...s }));
+    await handle;
+
+    // Revalidation fails
+    rejectReval(new Error("network error"));
+    await new Promise((r) => setTimeout(r, 50));
+
+    // Should not crash and should not show "revalidated"
+    const statuses = states.map((s) => s.status);
+    expect(statuses).not.toContain("revalidated");
+    expect(handle.error).toBeNull();
+  });
+
+  it("SWR handle: vanilla JS pattern works (stale → fresh)", async () => {
+    const staleResult = makeCacheResult({ status: "cached", fromCache: true, uri: "stale-key" });
+    const freshResult = makeCacheResult({
+      status: "downloaded",
+      fromCache: false,
+      uri: "fresh-key",
+    });
+
+    const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CacheResult | null>();
+    const revalidation = { promise: revalPromise };
+
+    const handle = createDownloadHandle({
+      promise: Promise.resolve(staleResult),
+      cancel: vi.fn(),
+      setPriority: vi.fn(),
+      immediateUri: null,
+      revalidation,
+    });
+
+    await handle;
+    const initialUri = handle.uri;
+    expect(initialUri).toBe("stale-key");
+
+    const uris: (string | null)[] = [];
+    handle.onChange(({ uri, status }) => {
+      if (status === "revalidated") uris.push(uri);
+    });
+
+    resolveReval(freshResult);
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(uris.length).toBe(1);
+    expect(uris[0]).toBe("fresh-key");
+    expect(handle.status).toBe("revalidated");
+  });
+
+  it("SWR handle: no revalidation ref means no reactive updates", async () => {
+    const result = makeCacheResult({ status: "cached", fromCache: true });
+    const states: HandleState[] = [];
+
+    const handle = createDownloadHandle({
+      promise: Promise.resolve(result),
+      cancel: vi.fn(),
+      setPriority: vi.fn(),
+      immediateUri: "https://cdn.example.com/hero.jpg",
+    });
+
+    handle.onChange((s) => states.push({ ...s }));
+    await handle;
+    await new Promise((r) => setTimeout(r, 50));
+
+    const statuses = states.map((s) => s.status);
+    expect(statuses).not.toContain("revalidating");
+    expect(statuses).not.toContain("revalidated");
+    expect(handle.status).toBe("cached");
+  });
+
+  // ─── bind() ─────────────────────────────────────────────────────
+
+  it("bind() sets target.src immediately when URI is available", async () => {
+    const result = makeCacheResult();
+    const handle = createDownloadHandle({
+      promise: Promise.resolve(result),
+      cancel: vi.fn(),
+      setPriority: vi.fn(),
+      immediateUri: "https://cdn.example.com/hero.jpg",
+    });
+
+    const img = { src: "" };
+    handle.bind(img);
+
+    expect(img.src).toBe("https://cdn.example.com/hero.jpg");
+  });
+
+  it("bind() updates target.src on state change", async () => {
+    const result = makeCacheResult({ uri: "resolved-key" });
+    const handle = createDownloadHandle({
+      promise: Promise.resolve(result),
+      cancel: vi.fn(),
+      setPriority: vi.fn(),
+      immediateUri: null,
+    });
+
+    const img = { src: "" };
+    handle.bind(img);
+
+    await handle;
+    expect(img.src).toBe("resolved-key");
+  });
+
+  it("bind() uses custom attribute name", async () => {
+    const result = makeCacheResult();
+    const handle = createDownloadHandle({
+      promise: Promise.resolve(result),
+      cancel: vi.fn(),
+      setPriority: vi.fn(),
+      immediateUri: "https://cdn.example.com/file.zip",
+    });
+
+    const anchor = { href: "" };
+    handle.bind(anchor, "href");
+
+    expect(anchor.href).toBe("https://cdn.example.com/file.zip");
+  });
+
+  it("bind() auto-updates on SWR revalidation", async () => {
+    const staleResult = makeCacheResult({ status: "cached", fromCache: true, uri: "stale-key" });
+    const freshResult = makeCacheResult({ status: "downloaded", fromCache: false, uri: "fresh-key" });
+
+    const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CacheResult | null>();
+    const revalidation = { promise: revalPromise };
+
+    const handle = createDownloadHandle({
+      promise: Promise.resolve(staleResult),
+      cancel: vi.fn(),
+      setPriority: vi.fn(),
+      immediateUri: null,
+      revalidation,
+    });
+
+    const video = { src: "" };
+    handle.bind(video);
+
+    await handle;
+    expect(video.src).toBe("stale-key");
+
+    resolveReval(freshResult);
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(video.src).toBe("fresh-key");
+  });
+
+  it("bind() unbind stops further updates", async () => {
+    const staleResult = makeCacheResult({ status: "cached", fromCache: true, uri: "stale-key" });
+    const freshResult = makeCacheResult({ status: "downloaded", fromCache: false, uri: "fresh-key" });
+
+    const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CacheResult | null>();
+    const revalidation = { promise: revalPromise };
+
+    const handle = createDownloadHandle({
+      promise: Promise.resolve(staleResult),
+      cancel: vi.fn(),
+      setPriority: vi.fn(),
+      immediateUri: null,
+      revalidation,
+    });
+
+    const audio = { src: "" };
+    const unbind = handle.bind(audio);
+
+    await handle;
+    expect(audio.src).toBe("stale-key");
+
+    unbind();
+
+    resolveReval(freshResult);
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(audio.src).toBe("stale-key");
+  });
+
+  it("bind() works with arbitrary object property", async () => {
+    const result = makeCacheResult();
+    const handle = createDownloadHandle({
+      promise: Promise.resolve(result),
+      cancel: vi.fn(),
+      setPriority: vi.fn(),
+      immediateUri: "https://cdn.example.com/bg.png",
+    });
+
+    const myState = { backgroundUrl: "" };
+    handle.bind(myState, "backgroundUrl");
+
+    expect(myState.backgroundUrl).toBe("https://cdn.example.com/bg.png");
+  });
+
   // ─── Symbol.toStringTag ───────────────────────────────────────
 
   it("has DownloadHandle as toStringTag", () => {

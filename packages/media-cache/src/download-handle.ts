@@ -18,6 +18,12 @@ interface HandleInit {
    * data after the promise resolves. Requires the storage adapter.
    */
   storage?: StorageAdapter;
+  /**
+   * Mutable ref populated by the queue callback when the strategy is SWR.
+   * The promise resolves when background revalidation completes.
+   * Set before the main promise resolves, so it is safe to read in the .then() handler.
+   */
+  revalidation?: { promise?: Promise<CacheResult | null> };
 }
 
 /**
@@ -51,6 +57,65 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
     notify();
   }
 
+  async function resolveUri(result: CacheResult): Promise<string> {
+    let resolvedUri = state.uri ?? result.uri;
+    if (!init.immediateUri && init.storage) {
+      try {
+        const data = await init.storage.read(result.metadata.key);
+        if (data) {
+          const contentType = result.metadata.contentType ?? "application/octet-stream";
+          const blob = new Blob([data], { type: contentType });
+          resolvedUri = URL.createObjectURL(blob);
+        }
+      } catch {
+        // Fall back to the cache key if blob creation fails
+      }
+    }
+    return resolvedUri;
+  }
+
+  async function monitorRevalidation(revalPromise: Promise<CacheResult | null>): Promise<void> {
+    updateState({ status: "revalidating" });
+    try {
+      const freshResult = await revalPromise;
+      if (!freshResult || freshResult.status !== "downloaded") {
+        // 304 or error: data unchanged, revert to "cached"
+        updateState({ status: "cached" });
+        return;
+      }
+
+      // 200: new data available — resolve fresh URI (don't fall back to stale state.uri)
+      let newUri: string = freshResult.uri;
+      if (!init.immediateUri && init.storage) {
+        try {
+          const data = await init.storage.read(freshResult.metadata.key);
+          if (data) {
+            const contentType = freshResult.metadata.contentType ?? "application/octet-stream";
+            const blob = new Blob([data], { type: contentType });
+            newUri = URL.createObjectURL(blob);
+          }
+        } catch {
+          // fall back to freshResult.uri
+        }
+      }
+
+      const oldUri = state.uri;
+      if (oldUri && oldUri.startsWith("blob:") && newUri !== oldUri) {
+        URL.revokeObjectURL(oldUri);
+      }
+
+      updateState({
+        uri: newUri,
+        status: "revalidated",
+        loading: false,
+        error: null,
+        result: freshResult,
+      });
+    } catch {
+      // Background revalidation failure is silent — keep showing stale data
+    }
+  }
+
   const settled = init.promise.then(
     async (result) => {
       if (result == null) {
@@ -58,21 +123,7 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
         return null;
       }
 
-      let resolvedUri = state.uri ?? result.uri;
-
-      // No SW and we have storage: create a blob URL so img.src works
-      if (!init.immediateUri && init.storage) {
-        try {
-          const data = await init.storage.read(result.metadata.key);
-          if (data) {
-            const contentType = result.metadata.contentType ?? "application/octet-stream";
-            const blob = new Blob([data], { type: contentType });
-            resolvedUri = URL.createObjectURL(blob);
-          }
-        } catch {
-          // Fall back to the cache key if blob creation fails
-        }
-      }
+      const resolvedUri = await resolveUri(result);
 
       updateState({
         uri: resolvedUri,
@@ -81,6 +132,12 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
         error: null,
         result,
       });
+
+      // SWR: monitor background revalidation and push updates to subscribers
+      if (init.revalidation?.promise) {
+        monitorRevalidation(init.revalidation.promise).catch(() => {});
+      }
+
       return result;
     },
     (err: unknown) => {
@@ -114,6 +171,17 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
       value(listener: HandleChangeListener): () => void {
         listeners.add(listener);
         return () => { listeners.delete(listener); };
+      },
+      writable: false,
+      configurable: true,
+    },
+    bind: {
+      value(target: Record<string, any>, attribute = "src"): () => void {
+        if (state.uri) target[attribute] = state.uri;
+        const unsub = (settled as unknown as import("./types.js").DownloadHandle).onChange(
+          ({ uri }) => { if (uri) target[attribute] = uri; },
+        );
+        return unsub;
       },
       writable: false,
       configurable: true,

@@ -27,7 +27,8 @@ export type EventType =
   | 'cacheCleared'
   | 'cacheSyncOrphaned'
   | 'cacheSyncCompleted'
-  | 'error';
+  | 'error'
+  | 'entryRevalidated';
 
 export interface GetOptions {
   strategy?: CacheStrategy;

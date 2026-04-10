@@ -264,6 +264,183 @@ final class MediaCacheLifecycleTests: XCTestCase {
         XCTAssertEqual(server.requestCount, 2)
     }
 
+    func testMaxAgeCacheFirstRespectsIt() {
+        server.enqueue("max-age-data", headers: ["Cache-Control": "max-age=3600"])
+
+        let r1 = fetchAssertOk("/maxage.txt")
+        XCTAssertFalse(r1.fromCache)
+
+        let r2 = fetchAssertOk("/maxage.txt")
+        XCTAssertTrue(r2.fromCache)
+        XCTAssertEqual(server.requestCount, 1)
+    }
+
+    func testNoStoreSkipsCache() {
+        server.enqueue("no-store-1", headers: ["Cache-Control": "no-store"])
+        server.enqueue("no-store-2", headers: ["Cache-Control": "no-store"])
+
+        fetchAssertOk("/nostore.txt")
+        fetchAssertOk("/nostore.txt")
+
+        XCTAssertEqual(server.requestCount, 2)
+    }
+
+    func testExplicitTtlZeroOverridesServerMaxAge() {
+        server.enqueue("ttl0-override-1", headers: ["Cache-Control": "max-age=3600"])
+        server.enqueue("ttl0-override-2", headers: ["Cache-Control": "max-age=3600"])
+
+        fetchAssertOk("/ttl0-override.txt", options: GetOptions(ttl: 0))
+        fetchAssertOk("/ttl0-override.txt")
+
+        XCTAssertEqual(server.requestCount, 2)
+    }
+
+    func testImmutableCachesForever() {
+        server.enqueue("immutable-data", headers: ["Cache-Control": "immutable"])
+
+        let r1 = fetchAssertOk("/immutable.txt")
+        XCTAssertFalse(r1.fromCache)
+
+        let r2 = fetchAssertOk("/immutable.txt")
+        XCTAssertTrue(r2.fromCache)
+        XCTAssertEqual(server.requestCount, 1)
+    }
+
+    // ─── Stale-While-Revalidate ─────────────────────────────────
+
+    func testSwrReturnsStaleAndRevalidates() {
+        server.enqueue("swr-v1")
+        server.enqueue("swr-v2")
+
+        fetchAssertOk("/swr.txt", options: GetOptions(ttl: 0))
+
+        let r2 = fetchAssertOk("/swr.txt", options: GetOptions(strategy: .staleWhileRevalidate))
+        XCTAssertTrue(r2.fromCache, "SWR should return stale data from cache")
+
+        Thread.sleep(forTimeInterval: 1.0)
+        XCTAssertEqual(server.requestCount, 2, "SWR should trigger background revalidation")
+    }
+
+    func testSwrRevalidation304RefreshesTTL() {
+        server.enqueue("swr-304-data", headers: [
+            "ETag": "\"v1\"",
+            "Cache-Control": "max-age=0"
+        ])
+        server.enqueue("", status: 304, headers: [
+            "ETag": "\"v1\"",
+            "Cache-Control": "max-age=3600"
+        ])
+
+        fetchAssertOk("/swr-304.txt")
+
+        let r2 = fetchAssertOk("/swr-304.txt", options: GetOptions(strategy: .staleWhileRevalidate))
+        XCTAssertTrue(r2.fromCache, "SWR should return stale data")
+
+        Thread.sleep(forTimeInterval: 1.5)
+
+        let r3 = fetchAssertOk("/swr-304.txt")
+        XCTAssertTrue(r3.fromCache, "Cache-first after SWR 304 should hit refreshed cache")
+        XCTAssertEqual(server.requestCount, 2, "Only initial + SWR revalidation")
+    }
+
+    func testSwrRevalidation200UpdatesCachedData() {
+        server.enqueue("old-data", headers: ["Cache-Control": "max-age=0"])
+        server.enqueue("new-data-after-revalid", headers: ["Cache-Control": "max-age=3600"])
+
+        let r1 = fetchAssertOk("/swr-200.txt")
+        XCTAssertEqual(r1.sizeBytes, 8, "Initial fetch size")
+
+        let r2 = fetchAssertOk("/swr-200.txt", options: GetOptions(strategy: .staleWhileRevalidate))
+        XCTAssertTrue(r2.fromCache, "SWR should return stale data")
+        XCTAssertEqual(r2.sizeBytes, 8, "SWR returns stale (old) size")
+
+        Thread.sleep(forTimeInterval: 1.5)
+
+        let r3 = fetchAssertOk("/swr-200.txt")
+        XCTAssertTrue(r3.fromCache, "Cache-first after SWR 200 update should hit cache")
+        XCTAssertEqual(r3.sizeBytes, 22, "Cached data should now be the new (longer) version")
+        XCTAssertEqual(server.requestCount, 2, "Only initial + SWR revalidation")
+
+        let fileContent = try? String(contentsOfFile: r3.uri, encoding: .utf8)
+        XCTAssertEqual(fileContent, "new-data-after-revalid", "File on disk should contain new data")
+    }
+
+    // ─── Custom cacheKey ──────────────────────────────────────
+
+    func testCustomCacheKeyStoresUnderDifferentKey() {
+        server.enqueue("custom-key-data")
+
+        fetchAssertOk("/custom.txt", options: GetOptions(cacheKey: "my-custom-key"))
+
+        XCTAssertTrue(cache.has("my-custom-key"))
+        XCTAssertFalse(cache.has(server.url("/custom.txt")))
+    }
+
+    // ─── Per-request strategy ─────────────────────────────────
+
+    func testPerRequestStrategyOverridesDefault() {
+        server.enqueue("data-1")
+        server.enqueue("data-2")
+
+        fetchAssertOk("/per-req.txt")
+        fetchAssertOk("/per-req.txt", options: GetOptions(strategy: .networkFirst))
+
+        XCTAssertEqual(server.requestCount, 2)
+    }
+
+    // ─── defaultStrategy config ───────────────────────────────
+
+    func testDefaultStrategyNetworkFirst() {
+        let nfCache = MediaCache(config: CacheConfig(
+            basePath: basePath + "_nf",
+            defaultStrategy: .networkFirst
+        ))
+        defer {
+            try? FileManager.default.removeItem(atPath: basePath + "_nf")
+        }
+
+        server.enqueue("nf-1")
+        server.enqueue("nf-2")
+
+        let _ = nfCache.get(server.url("/nf-default.txt"))
+        let _ = nfCache.get(server.url("/nf-default.txt"))
+
+        XCTAssertEqual(server.requestCount, 2, "network-first default should always hit network")
+    }
+
+    // ─── ETag / Conditional Revalidation ────────────────────────
+
+    func testEtagStoredFromServerResponse() {
+        server.enqueue("etag-data", headers: ["ETag": "\"abc123\"", "Cache-Control": "max-age=3600"])
+
+        let r = fetchAssertOk("/etag.txt")
+        XCTAssertFalse(r.fromCache)
+
+        let entry = cache.getEntry(for: server.url("/etag.txt"))
+        XCTAssertNotNil(entry)
+    }
+
+    func testExpiredEtagEntryRefetches() {
+        server.enqueue("etag-v1", headers: ["ETag": "\"v1\"", "Cache-Control": "max-age=0"])
+        server.enqueue("etag-v2", headers: ["ETag": "\"v2\""])
+
+        fetchAssertOk("/etag-expire.txt")
+        fetchAssertOk("/etag-expire.txt")
+
+        XCTAssertEqual(server.requestCount, 2)
+    }
+
+    func testEtagWithLongMaxAgeCachesNormally() {
+        server.enqueue("etag-cached", headers: ["ETag": "\"cached\"", "Cache-Control": "max-age=3600"])
+
+        let r1 = fetchAssertOk("/etag-cached.txt")
+        XCTAssertFalse(r1.fromCache)
+
+        let r2 = fetchAssertOk("/etag-cached.txt")
+        XCTAssertTrue(r2.fromCache)
+        XCTAssertEqual(server.requestCount, 1)
+    }
+
     // ─── Buffered Ranges ─────────────────────────────────────────
 
     func testBufferedRangesAndCachedBytes() {

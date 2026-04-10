@@ -85,9 +85,9 @@
 @end
 
 @implementation MCSyncResult
-- (instancetype)initWithOrphanedEntries:(int)oe orphanedFiles:(int)of removedFiles:(int)rf {
+- (instancetype)initWithOrphanedEntries:(int)oe orphanedFiles:(int)of removedFiles:(int)rf repairedEntries:(int)re {
     self = [super init];
-    if (self) { _orphanedEntries = oe; _orphanedFiles = of; _removedFiles = rf; }
+    if (self) { _orphanedEntries = oe; _orphanedFiles = of; _removedFiles = rf; _repairedEntries = re; }
     return self;
 }
 @end
@@ -344,7 +344,8 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity {
     auto r = _cache->sync(removeOrphans);
     return [[MCSyncResult alloc] initWithOrphanedEntries:(int)r.orphanedEntries.size()
                                           orphanedFiles:(int)r.orphanedFiles.size()
-                                           removedFiles:r.removedOrphanedFiles];
+                                           removedFiles:r.removedOrphanedFiles
+                                        repairedEntries:r.repairedEntries];
 }
 
 - (MCCancellable)on:(int32_t)eventType handler:(MCEventHandler)handler {
@@ -387,6 +388,10 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity {
 
 - (void)cancelDownload:(NSString *)key {
     _cache->cancelDownload(std::string(key.UTF8String));
+}
+
+- (void)cancelAllDownloads {
+    _cache->cancelAllDownloads();
 }
 
 - (NSData *)readBlockingKey:(NSString *)key start:(int64_t)start end:(int64_t)end {

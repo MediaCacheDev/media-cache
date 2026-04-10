@@ -115,3 +115,59 @@ appId: ${APP_ID}
     visible: "RESULT OK"
     timeout: 30000
 - assertVisible: "RESULT OK"
+
+# ── TTL: ttl=0 expires ───────────────────────────────────
+- tapOn: "TTL: TTL=0 EXPIRES"
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 15000
+- assertVisible: "RESULT OK"
+
+# ── strategy: network-first ──────────────────────────────
+- tapOn: "STRATEGY: NETWORK-FIRST"
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 15000
+- assertVisible: "RESULT OK"
+
+# ── strategy: cache-only ─────────────────────────────────
+- tapOn: "STRATEGY: CACHE-ONLY"
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 10000
+- assertVisible: "RESULT OK"
+
+# ── strategy: SWR ─────────────────────────────────────────
+- tapOn: "STRATEGY: SWR"
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 15000
+- assertVisible: "RESULT OK"
+
+# ── SWR: revalidation updates cache ──────────────────────
+- tapOn: "SWR: REVALIDATION UPDATES CACHE"
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 20000
+- assertVisible: "RESULT OK"
+
+# ── invalidateByTag ──────────────────────────────────────
+- tapOn: "INVALIDATEBYTAG"
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 15000
+- assertVisible: "RESULT OK"
+
+# ── sync ─────────────────────────────────────────────────
+- tapOn: "SYNC"
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 10000
+- assertVisible: "RESULT OK"
+
+# ── pin/unpin ────────────────────────────────────────────
+- tapOn: "PIN/UNPIN"
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 15000
+- assertVisible: "RESULT OK"

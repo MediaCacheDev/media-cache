@@ -140,4 +140,55 @@ describe("MediaCache Integration", () => {
       `totalSize (${r.data?.totalSize}) should be <= maxSize (${r.data?.maxSize})`,
     );
   });
+
+  it("TTL: ttl=0 forces re-fetch", async () => {
+    const r = await tapAndWaitForResult("ttl-expire");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.fromCache, false);
+  });
+
+  it("strategy: network-first always hits network", async () => {
+    const r = await tapAndWaitForResult("network-first");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.hasEntry, true);
+  });
+
+  it("strategy: cache-only serves from cache", async () => {
+    const r = await tapAndWaitForResult("cache-only");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.fromCache, true);
+  });
+
+  it("strategy: stale-while-revalidate returns stale", async () => {
+    const r = await tapAndWaitForResult("swr");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.fromCache, true);
+  });
+
+  it("SWR: revalidation updates cache for subsequent hit", async () => {
+    const r = await tapAndWaitForResult("swr-updates-cache", 20000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.swrFromCache, true);
+    assert.strictEqual(r.data?.afterRevalidation, true);
+    assert.ok(r.data?.afterSize > 0, `sizeBytes should be > 0 after revalidation, got: ${r.data?.afterSize}`);
+    assert.strictEqual(r.data?.afterSize, r.data?.initialSize, "sizeBytes should be consistent after 304 revalidation");
+  });
+
+  it("invalidateByTag: removes tagged entries", async () => {
+    const r = await tapAndWaitForResult("invalidate-by-tag");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.remaining, 1);
+  });
+
+  it("sync: reconciles index with files", async () => {
+    const r = await tapAndWaitForResult("sync");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+  });
+
+  it("pin/unpin: pin and unpin entries", async () => {
+    const r = await tapAndWaitForResult("pin-unpin");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.pinned, true);
+    assert.strictEqual(r.data?.unpinned, false);
+  });
 });

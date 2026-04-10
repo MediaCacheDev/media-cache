@@ -54,7 +54,8 @@ export type EventType =
   | 'cacheCleared'
   | 'cacheSyncOrphaned'
   | 'cacheSyncCompleted'
-  | 'error';
+  | 'error'
+  | 'entryRevalidated';
 
 export interface VideoChunkingConfig {
   enabled?: boolean;

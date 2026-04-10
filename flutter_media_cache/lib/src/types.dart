@@ -100,7 +100,10 @@ enum EventType {
   cacheExpired(10),
   cacheInvalidated(11),
   cacheCleared(12),
-  error(13);
+  cacheSyncOrphaned(13),
+  cacheSyncCompleted(14),
+  error(15),
+  entryRevalidated(16);
 
   final int value;
   const EventType(this.value);

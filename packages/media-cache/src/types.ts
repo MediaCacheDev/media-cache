@@ -328,7 +328,7 @@ export interface CacheResult {
 }
 
 /** Live state exposed by a DownloadHandle — same shape regardless of SW mode. */
-export type HandleStatus = "idle" | "downloading" | "cached" | "error";
+export type HandleStatus = "idle" | "downloading" | "cached" | "revalidating" | "revalidated" | "error";
 
 /** Snapshot of a handle's live state, passed to onChange listeners. */
 export interface HandleState {
@@ -369,6 +369,15 @@ export interface DownloadHandle extends Promise<CacheResult> {
 
   /** Subscribe to state changes. Returns an unsubscribe function. */
   onChange(listener: HandleChangeListener): () => void;
+
+  /**
+   * Bind the handle's URI to a target object property.
+   * Sets `target[attribute]` immediately and auto-updates on every state change.
+   * Works with any element (`<img>`, `<video>`, `<audio>`, `<a>`, `<link>`) or plain object.
+   * @param attribute - Property name to set. Defaults to `"src"`.
+   * @returns An unbind function that stops updates.
+   */
+  bind(target: Record<string, any>, attribute?: string): () => void;
 }
 
 /** Byte range descriptor for range caching. */

@@ -3,6 +3,9 @@ import CMediaCache
 #if canImport(BackgroundTasks)
 import BackgroundTasks
 #endif
+#if canImport(UIKit)
+import UIKit
+#endif
 
 // MARK: - Enums
 
@@ -41,7 +44,10 @@ public enum EventType: Int32, Sendable {
     case cacheExpired = 10
     case cacheInvalidated = 11
     case cacheCleared = 12
-    case error = 13
+    case cacheSyncOrphaned = 13
+    case cacheSyncCompleted = 14
+    case error = 15
+    case entryRevalidated = 16
 }
 
 // MARK: - Configuration
@@ -258,6 +264,7 @@ public struct CacheMetrics: Sendable {
     public let avgCacheLatencyMs: Double
     public let avgNetworkLatencyMs: Double
     public let totalErrors: Int64
+    public let totalRetries: Int64
     public let failedDownloads: Int64
     public let activeDownloads: Int
     public let completedDownloads: Int
@@ -267,6 +274,7 @@ public struct SyncResult: Sendable {
     public let orphanedEntries: Int
     public let orphanedFiles: Int
     public let removedFiles: Int
+    public let repairedEntries: Int
 }
 
 public struct CacheEvent: Sendable {
@@ -457,6 +465,7 @@ public final class MediaCache: @unchecked Sendable {
             avgCacheLatencyMs: m.avgCacheLatencyMs,
             avgNetworkLatencyMs: m.avgNetworkLatencyMs,
             totalErrors: m.totalErrors,
+            totalRetries: m.totalRetries,
             failedDownloads: m.failedDownloads,
             activeDownloads: Int(m.activeDownloads),
             completedDownloads: Int(m.completedDownloads)
@@ -481,7 +490,8 @@ public final class MediaCache: @unchecked Sendable {
         return SyncResult(
             orphanedEntries: Int(r.orphanedEntries),
             orphanedFiles: Int(r.orphanedFiles),
-            removedFiles: Int(r.removedFiles)
+            removedFiles: Int(r.removedFiles),
+            repairedEntries: Int(r.repairedEntries)
         )
     }
 
@@ -515,6 +525,146 @@ public final class MediaCache: @unchecked Sendable {
         }
     }
 
+    public func onEntryRevalidated(handler: @escaping @Sendable (String, Int64) -> Void) -> Cancellable {
+        on(.entryRevalidated) { event in
+            handler(event.key, event.sizeBytes)
+        }
+    }
+
+    // MARK: Reactive SWR
+
+    /// Returns an `AsyncStream` that yields `CacheResult` values reactively.
+    /// For SWR: yields the stale result immediately, then the fresh result
+    /// when background revalidation completes. For other strategies: yields once.
+    public func getStream(_ url: String, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = -1) -> AsyncStream<CacheResult> {
+        getStream(url, options: GetOptions(strategy: strategy, ttl: ttl))
+    }
+
+    /// Returns an `AsyncStream` with full options support.
+    public func getStream(_ url: String, options: GetOptions) -> AsyncStream<CacheResult> {
+        AsyncStream { continuation in
+            let result = self.get(url, options: options)
+            guard let result else {
+                continuation.finish()
+                return
+            }
+            continuation.yield(result)
+
+            if options.strategy == .staleWhileRevalidate {
+                let key = result.key
+                let cancel = self.on(.entryRevalidated) { [weak self] event in
+                    guard event.key == key, let self else { return }
+                    let cacheOnlyOpts = GetOptions(strategy: .cacheOnly)
+                    if let fresh = self.get(url, options: cacheOnlyOpts) {
+                        continuation.yield(fresh)
+                    }
+                }
+                continuation.onTermination = { _ in cancel() }
+            } else {
+                continuation.finish()
+            }
+        }
+    }
+
+    /// Decodes a `UIImage` from a `CacheResult` using zero-copy mmap when possible,
+    /// falling back to file-based decoding otherwise.
+    ///
+    /// Useful with `getStream`:
+    /// ```swift
+    /// for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
+    ///     imageView.image = cache.decodeImage(from: result)
+    /// }
+    /// ```
+    public func decodeImage(from result: CacheResult) -> UIImage? {
+        decodeImage(forKey: result.key, fileURI: result.uri)
+    }
+
+    private func decodeImage(forKey key: String, fileURI: String) -> UIImage? {
+        if let data = mappedData(forKey: key) {
+            return UIImage(data: data)
+        }
+        return UIImage(contentsOfFile: fileURI)
+    }
+
+    /// Binds a cache entry to a closure. Calls `onUpdate` immediately with the
+    /// current result, and again whenever SWR background revalidation produces new data.
+    /// Returns a cancellation closure — call it to stop updates.
+    ///
+    /// Works with any content type — images, video, audio, arbitrary files:
+    /// ```swift
+    /// let cancel = cache.bind(url: avatarURL) { result in
+    ///     imageView.image = UIImage(contentsOfFile: result.uri)
+    /// }
+    ///
+    /// let cancel = cache.bind(url: videoURL, options: GetOptions(strategy: .staleWhileRevalidate, ttl: 3600)) { result in
+    ///     player.replaceCurrentItem(with: AVPlayerItem(url: URL(fileURLWithPath: result.uri)))
+    /// }
+    /// ```
+    @discardableResult
+    public func bind(
+        url: String,
+        options: GetOptions = GetOptions(strategy: .staleWhileRevalidate),
+        onUpdate: @escaping @Sendable (CacheResult) -> Void
+    ) -> Cancellable {
+        let result = get(url, options: options)
+        if let result {
+            onUpdate(result)
+        }
+
+        guard let key = result?.key, options.strategy == .staleWhileRevalidate else {
+            return {}
+        }
+
+        let cancel = on(.entryRevalidated) { [weak self] event in
+            guard event.key == key, let self else { return }
+            let cacheOnlyOpts = GetOptions(strategy: .cacheOnly)
+            if let fresh = self.get(url, options: cacheOnlyOpts) {
+                onUpdate(fresh)
+            }
+        }
+        return cancel
+    }
+
+    /// Convenience overload: `bind(url:strategy:ttl:onUpdate:)`.
+    @discardableResult
+    public func bind(
+        url: String,
+        strategy: CacheStrategy = .staleWhileRevalidate,
+        ttl: Int64 = -1,
+        onUpdate: @escaping @Sendable (CacheResult) -> Void
+    ) -> Cancellable {
+        bind(url: url, options: GetOptions(strategy: strategy, ttl: ttl), onUpdate: onUpdate)
+    }
+
+    #if canImport(UIKit)
+    /// Convenience: binds a cache entry to a `UIImageView` with zero-copy mmap decoding.
+    /// Loads the image immediately and auto-updates if SWR revalidation produces new data.
+    @discardableResult
+    public func bind(
+        _ imageView: UIImageView,
+        url: String,
+        options: GetOptions = GetOptions(strategy: .staleWhileRevalidate)
+    ) -> Cancellable {
+        bind(url: url, options: options) { [weak self, weak imageView] result in
+            guard let self, let imageView else { return }
+            if let image = self.decodeImage(forKey: result.key, fileURI: result.uri) {
+                DispatchQueue.main.async { imageView.image = image }
+            }
+        }
+    }
+
+    /// Convenience overload: `bind(_:url:strategy:ttl:)`.
+    @discardableResult
+    public func bind(
+        _ imageView: UIImageView,
+        url: String,
+        strategy: CacheStrategy = .staleWhileRevalidate,
+        ttl: Int64 = -1
+    ) -> Cancellable {
+        bind(imageView, url: url, options: GetOptions(strategy: strategy, ttl: ttl))
+    }
+    #endif
+
     // MARK: Buffered Ranges
 
     public struct ByteRange: Sendable {
@@ -541,6 +691,10 @@ public final class MediaCache: @unchecked Sendable {
 
     public func cancelDownload(_ key: String) {
         native.cancelDownload(key)
+    }
+
+    public func cancelAllDownloads() {
+        native.cancelAllDownloads()
     }
 
     // MARK: Streaming
@@ -668,6 +822,10 @@ public final class StreamingSession: @unchecked Sendable {
 
     public func requestRange(start: Int64, end: Int64) {
         session.requestRange(from: start, to: end)
+    }
+
+    public func playerIdle() {
+        session.playerIdle()
     }
 
     public func read(start: Int64, end: Int64) -> Data? {
