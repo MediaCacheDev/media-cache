@@ -1,0 +1,8 @@
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- tapOn: "SWR: FRESH ENTRY — NO BG REVALIDATION"
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 15000
+- assertVisible: "RESULT OK"

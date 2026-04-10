@@ -34,7 +34,8 @@ IOS_SIMULATOR := iPhone 16 Pro
         e2e-rn-android e2e-rn-ios \
         e2e-flutter-android e2e-flutter-ios \
         e2e-ionic-android e2e-ionic-ios \
-        ensure-android-emulator ensure-ios-simulator
+        ensure-android-emulator ensure-ios-simulator \
+        start-test-server stop-test-server
 
 # ── JS unit tests (vitest) ────────────────────────────────────
 
@@ -92,13 +93,39 @@ test-all:
 		echo "FAILED:$$failed"; exit 1; \
 	fi
 
+# ── Test server (TTL & ETag fixture endpoints) ───────────────
+
+start-test-server:
+	@if lsof -i :4567 -sTCP:LISTEN >/dev/null 2>&1; then \
+		echo "🌐 Restarting test server on port 4567..."; \
+		kill $$(lsof -t -i :4567) 2>/dev/null || true; \
+		sleep 1; \
+	else \
+		echo "🌐 Starting test server on port 4567..."; \
+	fi; \
+	node test-server/index.js >test-server/server.log 2>&1 & \
+	sleep 1; \
+	if lsof -i :4567 -sTCP:LISTEN >/dev/null 2>&1; then \
+		echo "   Test server ready (pid $$(lsof -t -i :4567))."; \
+	else \
+		echo "   ❌ Test server failed to start. Log:"; \
+		cat test-server/server.log; \
+		exit 1; \
+	fi
+
+stop-test-server:
+	@if lsof -i :4567 -sTCP:LISTEN >/dev/null 2>&1; then \
+		kill $$(lsof -t -i :4567) 2>/dev/null || true; \
+		echo "🌐 Test server stopped."; \
+	fi
+
 # ── Emulator/Simulator helpers ────────────────────────────────
 
 ensure-android-emulator:
-	@if ! adb devices 2>/dev/null | grep -q "emulator-"; then \
+	@if ! adb devices 2>/dev/null | grep -E 'emulator-[0-9]+\s+device' >/dev/null; then \
 		echo "📱 Starting Android emulator ($(AVD_NAME))..."; \
-		$$ANDROID_HOME/emulator/emulator -avd $(AVD_NAME) -no-snapshot-load &>/dev/null & \
-		echo "   Waiting for emulator to boot..."; \
+		$$ANDROID_HOME/emulator/emulator -avd $(AVD_NAME) -no-snapshot-load >emulator.log 2>&1 & \
+		echo "   Waiting for emulator to boot (log: emulator.log)..."; \
 		adb wait-for-device; \
 		while [ "$$(adb shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; do sleep 2; done; \
 		echo "   Emulator ready."; \
@@ -109,7 +136,9 @@ ensure-android-emulator:
 ensure-ios-simulator:
 	@if ! xcrun simctl list devices booted 2>/dev/null | grep -q "$(IOS_SIMULATOR)"; then \
 		echo "📱 Booting iOS simulator ($(IOS_SIMULATOR))..."; \
-		xcrun simctl boot "$(IOS_SIMULATOR)" 2>/dev/null || true; \
+		if ! xcrun simctl boot "$(IOS_SIMULATOR)"; then \
+			echo "   ⚠️  simctl boot returned non-zero (may already be booted)"; \
+		fi; \
 		open -a Simulator; \
 		sleep 5; \
 		echo "   Simulator ready."; \
@@ -138,36 +167,38 @@ endef
 # clean first: avoids AGP stale intermediates where the same .class appears under
 # runtime_library_classes_dir/debug/ and .../bundleLibRuntimeToDirDebug/ (D8 duplicate type error).
 
-e2e-native-android: ensure-android-emulator
+e2e-native-android: ensure-android-emulator start-test-server
 	cd test-app-android && ./gradlew :mediacache-android:clean :mediacache-android:connectedDebugAndroidTest
 	$(call android-test-summary,mediacache-android/build/outputs/androidTest-results/connected/debug)
 
-e2e-native-ios: ensure-ios-simulator
+e2e-native-ios: ensure-ios-simulator start-test-server
 	cd MediaCacheKit && swift test 2>&1 | tee /dev/stderr | tail -5
 
 # ── React Native (Detox) ─────────────────────────────────────
 
-e2e-rn-android: ensure-android-emulator
+e2e-rn-android: ensure-android-emulator start-test-server
 	cd test-app-rn && npm run e2e:build:android && npm run e2e:test:android
 
-e2e-rn-ios: ensure-ios-simulator
+e2e-rn-ios: ensure-ios-simulator start-test-server
 	cd test-app-rn && npm run e2e:build:ios && npm run e2e:test:ios
 
 # ── Flutter (integration_test) ────────────────────────────────
 
-e2e-flutter-android: ensure-android-emulator
-	@device_id=$$(adb devices | grep 'emulator-' | head -1 | cut -f1) && \
+e2e-flutter-android: ensure-android-emulator start-test-server
+	@device_id=$$(adb devices | grep -E 'emulator-[0-9]+\s+device' | head -1 | cut -f1) && \
+	if [ -z "$$device_id" ]; then echo "❌ No online Android emulator found"; exit 1; fi && \
+	echo "📱 Using device: $$device_id" && \
 	cd test-app-flutter && flutter test integration_test/media_cache_test.dart -d "$$device_id"
 
-e2e-flutter-ios: ensure-ios-simulator
+e2e-flutter-ios: ensure-ios-simulator start-test-server
 	cd test-app-flutter && flutter test integration_test/media_cache_test.dart -d "$(IOS_SIMULATOR)"
 
 # ── Capacitor / Ionic (Maestro) ───────────────────────────────
 
-e2e-ionic-android: ensure-android-emulator
+e2e-ionic-android: ensure-android-emulator start-test-server
 	cd test-app-ionic && npm run e2e:build:android && npm run e2e:test:android
 
-e2e-ionic-ios: ensure-ios-simulator
+e2e-ionic-ios: ensure-ios-simulator start-test-server
 	cd test-app-ionic && npm run e2e:build:ios && npm run e2e:test:ios
 
 # ── Platform aggregates (continue on failure, report at end) ──

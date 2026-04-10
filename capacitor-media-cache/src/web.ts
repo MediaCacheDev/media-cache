@@ -268,6 +268,23 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     return { value };
   }
 
+  async getEntry(options: { cacheId: string; key: string }): Promise<any> {
+    const cache = this.getCache(options.cacheId);
+    const entry = cache.getEntrySync ? cache.getEntrySync(options.key) : null;
+    if (!entry) return null;
+    return {
+      key: entry.key,
+      url: entry.url,
+      totalSize: entry.totalBytes ?? entry.size ?? 0,
+      cachedBytes: entry.bytesReceived ?? entry.size ?? 0,
+      complete: entry.complete ?? true,
+      createdAt: entry.createdAt ?? 0,
+      lastAccessedAt: entry.lastAccessedAt ?? 0,
+      expiresAt: entry.expiresAt ?? 0,
+      pinned: entry.pinned ?? false,
+    };
+  }
+
   async invalidate(options: { cacheId: string; key: string }): Promise<void> {
     const cache = this.getCache(options.cacheId);
     await cache.invalidate(options.key);

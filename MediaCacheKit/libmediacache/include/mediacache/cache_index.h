@@ -27,6 +27,7 @@ struct CacheEntry {
     int64_t accessCount = 0;      // total cache hits
     bool pinned = false;          // pinned entries survive eviction (only TTL removes them)
     bool stale = false;            // requires revalidation before serving (no-cache / must-revalidate)
+    int64_t swrExpiresAt = 0;       // 0 = no SWR window; epoch ms when stale-while-revalidate window ends
 
     // Chunk-level video support
     std::string parentKey;              // non-empty for chunk entries; references the parent video key

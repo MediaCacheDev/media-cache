@@ -211,15 +211,119 @@ TEST_F(StrategyLifecycleTest, SWR_Cold_FetchesAndWritesToCache) {
     EXPECT_TRUE(index->has(url));
 }
 
-TEST_F(StrategyLifecycleTest, SWR_Warm_ReturnsCachedTriggersBackground) {
-    std::string url = "https://cdn.example.com/swr-warm.bin";
-    populateCache(url, {1, 2, 3});
+TEST_F(StrategyLifecycleTest, SWR_Fresh_ReturnsCachedNoNetwork) {
+    std::string url = "https://cdn.example.com/swr-fresh.bin";
+    std::vector<uint8_t> body = {1, 2, 3};
+
+    HttpResponse resp;
+    resp.statusCode = 200;
+    resp.body = body;
+    resp.headers["Content-Length"] = std::to_string(body.size());
+    resp.headers["cache-control"] = "max-age=3600, stale-while-revalidate=600";
+    mockHttp->setResponse(url, resp);
+
+    GetOptions opts;
+    opts.strategy = CacheStrategy::StaleWhileRevalidate;
+    auto r1 = engine->get(url, opts);
+    EXPECT_FALSE(r1.fromCache);
+    EXPECT_EQ(mockHttp->getRequestCount(url), 1);
+
+    auto r2 = engine->get(url, opts);
+    EXPECT_TRUE(r2.fromCache);
+    EXPECT_EQ(r2.sizeBytes, 3);
+    // No background revalidation should be triggered for fresh entry
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    EXPECT_EQ(mockHttp->getRequestCount(url), 1);
+}
+
+TEST_F(StrategyLifecycleTest, SWR_StaleInWindow_ReturnsCachedWithBgRevalidation) {
+    std::string url = "https://cdn.example.com/swr-stale-window.bin";
+    // Pre-populate with expired entry but SWR window still open
+    store->writeRange(url, 0, std::vector<uint8_t>{1, 2, 3}.data(), 3);
+    CacheEntry entry;
+    entry.key = url;
+    entry.url = url;
+    entry.totalSize = 3;
+    entry.cachedBytes = 3;
+    entry.cachedPercent = 100.0;
+    entry.createdAt = nowMs() - 120000;
+    entry.lastAccessedAt = nowMs() - 120000;
+    entry.expiresAt = nowMs() - 60000; // expired 60s ago
+    entry.swrExpiresAt = nowMs() + 3600000; // SWR window ends in 1 hour
+    entry.complete = true;
+    entry.etag = "\"v1\"";
+    index->put(entry);
+
+    HttpResponse resp;
+    resp.statusCode = 304;
+    resp.headers["cache-control"] = "max-age=0, stale-while-revalidate=3600";
+    resp.headers["etag"] = "\"v1\"";
+    mockHttp->setResponse(url, resp);
+
+    GetOptions opts;
+    opts.strategy = CacheStrategy::StaleWhileRevalidate;
+    auto result = engine->get(url, opts);
+
+    EXPECT_TRUE(result.fromCache);
+    EXPECT_EQ(result.sizeBytes, 3);
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    EXPECT_GE(mockHttp->getRequestCount(url), 1);
+}
+
+TEST_F(StrategyLifecycleTest, SWR_TooStale_BlockingFetch) {
+    std::string url = "https://cdn.example.com/swr-too-stale.bin";
+    // Pre-populate with entry that is past both max-age and SWR window
+    store->writeRange(url, 0, std::vector<uint8_t>{1, 2, 3}.data(), 3);
+    CacheEntry entry;
+    entry.key = url;
+    entry.url = url;
+    entry.totalSize = 3;
+    entry.cachedBytes = 3;
+    entry.cachedPercent = 100.0;
+    entry.createdAt = nowMs() - 120000;
+    entry.lastAccessedAt = nowMs() - 120000;
+    entry.expiresAt = nowMs() - 60000; // expired 60s ago
+    entry.swrExpiresAt = nowMs() - 30000; // SWR window ended 30s ago
+    entry.complete = true;
+    index->put(entry);
+
     setMockResponse(url, {4, 5, 6, 7});
 
     GetOptions opts;
     opts.strategy = CacheStrategy::StaleWhileRevalidate;
-    GetResult result = engine->get(url, opts);
+    auto result = engine->get(url, opts);
 
+    // Should do a blocking fetch, NOT serve stale
+    EXPECT_FALSE(result.fromCache);
+    EXPECT_EQ(result.sizeBytes, 4);
+    EXPECT_EQ(mockHttp->getRequestCount(url), 1);
+}
+
+TEST_F(StrategyLifecycleTest, SWR_NoSwrHeader_TreatsAsUnlimitedWindow) {
+    std::string url = "https://cdn.example.com/swr-no-header.bin";
+    // Pre-populate with expired entry but swrExpiresAt=0 (no server SWR header)
+    store->writeRange(url, 0, std::vector<uint8_t>{1, 2, 3}.data(), 3);
+    CacheEntry entry;
+    entry.key = url;
+    entry.url = url;
+    entry.totalSize = 3;
+    entry.cachedBytes = 3;
+    entry.cachedPercent = 100.0;
+    entry.createdAt = nowMs() - 120000;
+    entry.lastAccessedAt = nowMs() - 120000;
+    entry.expiresAt = nowMs() - 60000; // expired 60s ago
+    entry.swrExpiresAt = 0; // no SWR window → unlimited
+    entry.complete = true;
+    index->put(entry);
+
+    setMockResponse(url, {4, 5, 6, 7});
+
+    GetOptions opts;
+    opts.strategy = CacheStrategy::StaleWhileRevalidate;
+    auto result = engine->get(url, opts);
+
+    // Backward compat: treat as unlimited window, serve stale + bg revalidate
     EXPECT_TRUE(result.fromCache);
     EXPECT_EQ(result.sizeBytes, 3);
 

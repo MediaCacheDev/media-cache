@@ -380,7 +380,17 @@ describe("ETag Revalidation — stale-while-revalidate", () => {
   });
 
   it("background revalidation sends If-None-Match", async () => {
-    const fetcher = etagFetcher('"swr-etag"');
+    const fetcher = vi.fn(async () =>
+      new Response(BODY_V1, {
+        status: 200,
+        headers: {
+          "Content-Length": String(BODY_V1.byteLength),
+          "Content-Type": "application/octet-stream",
+          ETag: '"swr-etag"',
+          "Cache-Control": "max-age=0",
+        },
+      }),
+    );
     const cache = createMediaCache({ storage, request: fetcher });
 
     await cache.get(URL_A, { strategy: "stale-while-revalidate" });
@@ -398,8 +408,26 @@ describe("ETag Revalidation — stale-while-revalidate", () => {
   });
 
   it("background 304 refreshes entry (TTL + stale flag)", async () => {
-    const fetcher = conditionalFetcher('"swr-v1"');
-    const cache = createMediaCache({ storage, request: fetcher, defaultTtl: 3600 });
+    let firstCall = true;
+    const fetcher = vi.fn(async (_url: string, init?: RequestInit) => {
+      const reqHeaders = init?.headers as Record<string, string> | undefined;
+      if (reqHeaders?.["If-None-Match"] === '"swr-v1"') {
+        return new Response(null, { status: 304 });
+      }
+      const body = firstCall ? BODY_V1 : BODY_V2;
+      const etag = firstCall ? '"swr-v1"' : '"v2-new"';
+      firstCall = false;
+      return new Response(body, {
+        status: 200,
+        headers: {
+          "Content-Length": String(body.byteLength),
+          "Content-Type": "application/octet-stream",
+          ETag: etag,
+          "Cache-Control": "max-age=0",
+        },
+      });
+    });
+    const cache = createMediaCache({ storage, request: fetcher });
 
     await cache.get(URL_A, { strategy: "stale-while-revalidate" });
     const beforeRevalidate = Date.now();
@@ -438,6 +466,7 @@ describe("ETag Revalidation — SWR outcome verification", () => {
             "Content-Length": String(BODY_V1.byteLength),
             "Content-Type": "application/octet-stream",
             ETag: '"v1"',
+            "Cache-Control": "max-age=0",
           },
         });
       }
@@ -477,8 +506,26 @@ describe("ETag Revalidation — SWR outcome verification", () => {
   });
 
   it("SWR 304: subsequent get() returns same data with refreshed TTL", async () => {
-    const fetcher = conditionalFetcher('"swr-304"');
-    const cache = createMediaCache({ storage, request: fetcher, defaultTtl: 3600 });
+    let firstCall = true;
+    const fetcher = vi.fn(async (_url: string, init?: RequestInit) => {
+      const reqHeaders = init?.headers as Record<string, string> | undefined;
+      if (reqHeaders?.["If-None-Match"] === '"swr-304"') {
+        return new Response(null, { status: 304, headers: { "Cache-Control": "max-age=3600" } });
+      }
+      const body = firstCall ? BODY_V1 : BODY_V2;
+      const etag = firstCall ? '"swr-304"' : '"v2-new"';
+      firstCall = false;
+      return new Response(body, {
+        status: 200,
+        headers: {
+          "Content-Length": String(body.byteLength),
+          "Content-Type": "application/octet-stream",
+          ETag: etag,
+          "Cache-Control": "max-age=0",
+        },
+      });
+    });
+    const cache = createMediaCache({ storage, request: fetcher });
 
     await cache.get(URL_A, { strategy: "stale-while-revalidate" });
     fetcher.mockClear();
@@ -543,6 +590,7 @@ describe("ETag Revalidation — Reactive SWR handle", () => {
           headers: {
             "Content-Length": String(BODY_V1.byteLength),
             "Content-Type": "application/octet-stream",
+            "Cache-Control": "max-age=0",
             ETag: '"v1"',
           },
         });
@@ -552,13 +600,14 @@ describe("ETag Revalidation — Reactive SWR handle", () => {
         headers: {
           "Content-Length": String(BODY_V2.byteLength),
           "Content-Type": "application/octet-stream",
+          "Cache-Control": "max-age=0",
           ETag: '"v2"',
         },
       });
     });
     const cache = createMediaCache({ storage, request: fetcher });
 
-    // Populate cache
+    // Populate cache (max-age=0 → immediately stale)
     await cache.get(URL_A, { strategy: "stale-while-revalidate" });
 
     // SWR get — returns stale, fires background revalidation

@@ -435,19 +435,23 @@ describe("Strategy E2E — stale-while-revalidate", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
-  it("second request (warm): returns stale immediately, revalidates in background", async () => {
-    await cache.get(URL_A, { strategy: "stale-while-revalidate" });
-    fetcher.mockClear();
+  it("second request (warm, stale): returns stale immediately, revalidates in background", async () => {
+    const staleFetcher = spyFetcher(BODY, { "Cache-Control": "max-age=0" });
+    const staleCache = createMediaCache({ storage, request: staleFetcher });
 
-    const result = await cache.get(URL_A, { strategy: "stale-while-revalidate" });
+    await staleCache.get(URL_A, { strategy: "stale-while-revalidate" });
+    staleFetcher.mockClear();
+
+    const result = await staleCache.get(URL_A, { strategy: "stale-while-revalidate" });
 
     expect(result.status).toBe("cached");
     expect(result.fromCache).toBe(true);
 
-    // Wait for background revalidation
     await vi.waitFor(() => {
-      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(staleFetcher).toHaveBeenCalledTimes(1);
     });
+
+    staleCache.destroy();
   });
 
   it("background revalidation updates cached data", async () => {
@@ -463,6 +467,7 @@ describe("Strategy E2E — stale-while-revalidate", () => {
         headers: {
           "Content-Length": String(body.byteLength),
           "Content-Type": "application/octet-stream",
+          "Cache-Control": "max-age=0",
         },
       });
     });
@@ -472,7 +477,6 @@ describe("Strategy E2E — stale-while-revalidate", () => {
     await c.get(URL_A, { strategy: "stale-while-revalidate" });
     await c.get(URL_A, { strategy: "stale-while-revalidate" });
 
-    // Wait for background revalidation to fetch AND write to storage
     await vi.waitFor(async () => {
       const data = await storage.read(URL_A);
       expect(data!.byteLength).toBe(v2.byteLength);

@@ -53,7 +53,8 @@ nlohmann::json entryToJson(const CacheEntry& e) {
         {"filename",            e.filename},
         {"etag",                e.etag},
         {"lastModified",        e.lastModified},
-        {"stale",               e.stale}
+        {"stale",               e.stale},
+        {"swrExpiresAt",        e.swrExpiresAt}
     };
 }
 
@@ -83,6 +84,7 @@ CacheEntry jsonToEntry(const nlohmann::json& j) {
     if (j.contains("etag")) e.etag = j["etag"].get<std::string>();
     if (j.contains("lastModified")) e.lastModified = j["lastModified"].get<std::string>();
     if (j.contains("stale")) e.stale = j["stale"].get<bool>();
+    if (j.contains("swrExpiresAt")) e.swrExpiresAt = j["swrExpiresAt"].get<int64_t>();
     return e;
 }
 

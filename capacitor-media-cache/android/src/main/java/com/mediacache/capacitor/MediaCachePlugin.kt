@@ -323,6 +323,19 @@ class MediaCachePlugin : Plugin() {
         call.resolve(JSObject().put("value", cache.has(key)))
     }
 
+    @PluginMethod
+    fun getEntry(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val key = call.getString("key") ?: return call.reject("key required")
+        val entry = cache.getEntry(key)
+        if (entry == null) {
+            call.resolve(JSObject().put("entry", JSObject.NULL))
+        } else {
+            call.resolve(serializeCacheEntry(entry))
+        }
+    }
+
     // ── Invalidation ──────────────────────────────────────────────────
 
     @PluginMethod

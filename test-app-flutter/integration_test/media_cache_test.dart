@@ -15,9 +15,12 @@ import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter_media_cache/flutter_media_cache.dart';
 
-const testUrlA = 'https://picsum.photos/200/200';
-const testUrlB = 'https://picsum.photos/300/300';
-const testUrlC = 'https://picsum.photos/400/400';
+final _testServerBase =
+    Platform.isAndroid ? 'http://10.0.2.2:4567' : 'http://localhost:4567';
+
+final testUrlA = '$_testServerBase/image/a';
+final testUrlB = '$_testServerBase/image/b';
+final testUrlC = '$_testServerBase/image/c';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -166,8 +169,8 @@ void main() {
     testWidgets('cache-only returns null for uncached entry', (tester) async {
       await cache.clear();
       final result = await cache.get(
-        'https://example.com/uncached.jpg',
-        options: const GetOptions(strategy: CacheStrategy.cacheOnly),
+        '$_testServerBase/nonexistent',
+        options: GetOptions(strategy: CacheStrategy.cacheOnly),
       );
       expect(result, isNull);
     });
@@ -327,45 +330,175 @@ void main() {
 
     testWidgets('cache-only returns null for uncached key', (tester) async {
       await cache.clear();
-      final r = await cache.get('https://example.com/uncached.txt',
+      final r = await cache.get('$_testServerBase/nonexistent',
           options: GetOptions(strategy: CacheStrategy.cacheOnly));
       expect(r, isNull);
     });
 
     testWidgets('stale-while-revalidate returns stale data', (tester) async {
-      await cache.clear();
-      await cache.get(testUrlA, options: GetOptions(ttl: 0));
-      final r = await cache.get(testUrlA,
-          options: GetOptions(strategy: CacheStrategy.staleWhileRevalidate));
-      expect(r, isNotNull);
-      expect(r!.fromCache, isTrue);
-    });
-
-    testWidgets('SWR revalidation updates cache for subsequent hit',
-        (tester) async {
-      await cache.clear();
-      final r0 = await cache.get(testUrlA, options: GetOptions(ttl: 0));
-      expect(r0, isNotNull);
-      final initialSize = r0!.sizeBytes;
-      expect(initialSize, greaterThan(0), reason: 'Initial fetch should have size > 0');
-
-      final r1 = await cache.get(testUrlA,
+      final url = '$_testServerBase/swr/stale-in-window';
+      await cache.invalidate(url);
+      final r1 = await cache.get(url,
           options: GetOptions(strategy: CacheStrategy.staleWhileRevalidate));
       expect(r1, isNotNull);
-      expect(r1!.fromCache, isTrue);
-      expect(r1.sizeBytes, equals(initialSize),
-          reason: 'SWR stale response should have same size as initial');
+      expect(r1!.fromCache, isFalse);
+      final r2 = await cache.get(url,
+          options: GetOptions(strategy: CacheStrategy.staleWhileRevalidate));
+      expect(r2, isNotNull);
+      expect(r2!.fromCache, isTrue);
+    });
+
+    testWidgets('SWR: fresh entry — no background revalidation',
+        (tester) async {
+      final url = '$_testServerBase/swr/fresh';
+      await cache.invalidate(url);
+      final r1 = await cache.get(url,
+          options: GetOptions(strategy: CacheStrategy.staleWhileRevalidate));
+      final r2 = await cache.get(url,
+          options: GetOptions(strategy: CacheStrategy.staleWhileRevalidate));
+      expect(r1!.fromCache, isFalse);
+      expect(r2!.fromCache, isTrue);
+    });
+
+    testWidgets('SWR: stale-in-window, 304 refreshes TTL',
+        (tester) async {
+      final url = '$_testServerBase/swr/stale-in-window';
+      await cache.invalidate(url);
+      final r1 = await cache.get(url,
+          options: GetOptions(strategy: CacheStrategy.staleWhileRevalidate));
+      final initialSize = r1!.sizeBytes;
+      // Stale but in window → serves stale + bg 304 revalidation
+      final r2 = await cache.get(url,
+          options: GetOptions(strategy: CacheStrategy.staleWhileRevalidate));
+      expect(r2!.fromCache, isTrue);
+      await Future.delayed(const Duration(seconds: 2));
+      final r3 = await cache.get(url,
+          options: GetOptions(strategy: CacheStrategy.staleWhileRevalidate));
+      expect(r3!.fromCache, isTrue);
+      expect(r3.sizeBytes, equals(initialSize),
+          reason: 'Size unchanged after 304');
+    });
+
+    testWidgets('SWR: stale-in-window, 200 updates data',
+        (tester) async {
+      final url = '$_testServerBase/swr/changed';
+      await cache.invalidate(url);
+      final r1 = await cache.get(url,
+          options: GetOptions(strategy: CacheStrategy.staleWhileRevalidate));
+      final v1Size = r1!.sizeBytes;
+      final r2 = await cache.get(url,
+          options: GetOptions(strategy: CacheStrategy.staleWhileRevalidate));
+      expect(r2!.fromCache, isTrue);
+      await Future.delayed(const Duration(seconds: 2));
+      final r3 = await cache.get(url,
+          options: GetOptions(strategy: CacheStrategy.staleWhileRevalidate));
+      expect(r3!.fromCache, isTrue);
+      expect(r3.sizeBytes, isNot(equals(v1Size)),
+          reason: 'Size should change after 200 with new data');
+    });
+  });
+
+  // ── TTL (server-controlled) ───────────────────────────────
+
+  group('TTL (server-controlled)', () {
+    testWidgets('max-age caches correctly', (tester) async {
+      await cache.clear();
+      final r1 = await cache.get('$_testServerBase/ttl/max-age');
+      expect(r1, isNotNull);
+      expect(r1!.fromCache, isFalse, reason: 'First fetch should be from network');
+
+      final r2 = await cache.get('$_testServerBase/ttl/max-age');
+      expect(r2, isNotNull);
+      expect(r2!.fromCache, isTrue, reason: 'Second fetch should be cached (max-age=3600)');
+    });
+
+    testWidgets('no-store prevents caching', (tester) async {
+      await cache.clear();
+      await cache.get('$_testServerBase/ttl/no-store');
+
+      final r2 = await cache.get('$_testServerBase/ttl/no-store');
+      expect(r2, isNotNull);
+      expect(r2!.fromCache, isFalse, reason: 'no-store should prevent caching');
+    });
+
+    testWidgets('immutable caches forever', (tester) async {
+      await cache.clear();
+      final r1 = await cache.get('$_testServerBase/ttl/immutable');
+      expect(r1, isNotNull);
+      expect(r1!.fromCache, isFalse, reason: 'First fetch should be from network');
+
+      final r2 = await cache.get('$_testServerBase/ttl/immutable');
+      expect(r2, isNotNull);
+      expect(r2!.fromCache, isTrue, reason: 'Immutable should cache permanently');
+    });
+
+    testWidgets('client ttl=0 overrides server max-age', (tester) async {
+      await cache.clear();
+      await cache.get('$_testServerBase/ttl/max-age', options: GetOptions(ttl: 0));
+
+      final r2 = await cache.get('$_testServerBase/ttl/max-age');
+      expect(r2, isNotNull);
+      expect(r2!.fromCache, isFalse, reason: 'ttl=0 should override max-age=3600');
+    });
+  });
+
+  // ── ETag (server-controlled) ──────────────────────────────
+
+  group('ETag (server-controlled)', () {
+    testWidgets('ETag stored from server response', (tester) async {
+      await cache.clear();
+      final r = await cache.get('$_testServerBase/etag/fresh');
+      expect(r, isNotNull);
+      expect(r!.fromCache, isFalse);
+
+      final hasCached = await cache.has('$_testServerBase/etag/fresh');
+      expect(hasCached, isTrue, reason: 'Entry should exist with ETag metadata');
+    });
+
+    testWidgets('SWR 304 refreshes TTL without changing data', (tester) async {
+      await cache.clear();
+      final r1 = await cache.get('$_testServerBase/etag/revalidate');
+      expect(r1, isNotNull);
+      expect(r1!.fromCache, isFalse, reason: 'Initial fetch should be from network');
+      final initialSize = r1.sizeBytes;
+
+      final r2 = await cache.get('$_testServerBase/etag/revalidate',
+          options: GetOptions(strategy: CacheStrategy.staleWhileRevalidate));
+      expect(r2, isNotNull);
+      expect(r2!.fromCache, isTrue, reason: 'SWR should return stale data');
 
       await Future.delayed(const Duration(seconds: 2));
 
-      final r2 = await cache.get(testUrlA);
+      final r3 = await cache.get('$_testServerBase/etag/revalidate');
+      expect(r3, isNotNull);
+      expect(r3!.fromCache, isTrue,
+          reason: 'After 304 revalidation, cache-first should hit refreshed cache');
+      expect(r3.sizeBytes, equals(initialSize),
+          reason: '304 should not change data size');
+    });
+
+    testWidgets('SWR 200 updates cached data', (tester) async {
+      await cache.clear();
+      final r1 = await cache.get('$_testServerBase/etag/update');
+      expect(r1, isNotNull);
+      expect(r1!.fromCache, isFalse, reason: 'Initial fetch should be from network');
+      final initialSize = r1.sizeBytes;
+
+      final r2 = await cache.get('$_testServerBase/etag/update',
+          options: GetOptions(strategy: CacheStrategy.staleWhileRevalidate));
       expect(r2, isNotNull);
-      expect(r2!.fromCache, isTrue,
-          reason: 'Cache-first after SWR revalidation should hit refreshed cache');
-      expect(r2.sizeBytes, greaterThan(0),
-          reason: 'Post-revalidation result should have size > 0');
-      expect(r2.sizeBytes, equals(initialSize),
-          reason: 'Size should be consistent after 304 revalidation');
+      expect(r2!.fromCache, isTrue, reason: 'SWR should return stale data');
+
+      await Future.delayed(const Duration(seconds: 2));
+
+      final r3 = await cache.get('$_testServerBase/etag/update');
+      expect(r3, isNotNull);
+      expect(r3!.fromCache, isTrue,
+          reason: 'After 200 revalidation, cache-first should hit updated data');
+      expect(r3.sizeBytes, isNot(equals(initialSize)),
+          reason: '200 revalidation should change data size');
+      expect(r3.sizeBytes, greaterThan(initialSize),
+          reason: 'New data should be larger');
     });
   });
 }

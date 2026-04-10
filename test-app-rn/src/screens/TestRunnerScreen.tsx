@@ -18,9 +18,14 @@ import {
 import { useCacheBackend } from 'media-cache/react-native';
 import { createNativeBackend } from 'media-cache-react-native';
 
-const TEST_URL_A = 'https://picsum.photos/200/200';
-const TEST_URL_B = 'https://picsum.photos/300/300';
-const TEST_URL_C = 'https://picsum.photos/400/400';
+const TEST_SERVER =
+  Platform.OS === 'android'
+    ? 'http://10.0.2.2:4567'
+    : 'http://localhost:4567';
+
+const TEST_URL_A = `${TEST_SERVER}/image/a`;
+const TEST_URL_B = `${TEST_SERVER}/image/b`;
+const TEST_URL_C = `${TEST_SERVER}/image/c`;
 
 type Result = { ok: boolean; data?: unknown; error?: string };
 
@@ -272,30 +277,57 @@ export function TestRunnerScreen() {
     },
     {
       id: 'swr',
-      label: 'strategy: SWR',
+      label: 'SWR: stale-in-window returns cached',
       fn: async () => {
-        await backend.clear();
-        await backend.get(TEST_URL_A, { ttl: 0 });
-        const r = await backend.get(TEST_URL_A, { strategy: 'stale-while-revalidate' });
-        return { ok: r.fromCache, data: { fromCache: r.fromCache } };
+        const url = `${TEST_SERVER}/swr/stale-in-window`;
+        await backend.invalidate(url);
+        const r1 = await backend.get(url, { strategy: 'stale-while-revalidate' });
+        const r2 = await backend.get(url, { strategy: 'stale-while-revalidate' });
+        return { ok: r2.fromCache === true, data: { firstFromCache: r1.fromCache, secondFromCache: r2.fromCache } };
       },
     },
     {
-      id: 'swr-updates-cache',
-      label: 'SWR: revalidation updates cache',
+      id: 'swr-fresh-no-network',
+      label: 'SWR: fresh entry — no background revalidation',
       fn: async () => {
-        await backend.clear();
-        const r0 = await backend.get(TEST_URL_A, { ttl: 0 });
-        const initialSize = r0.sizeBytes;
-        const r1 = await backend.get(TEST_URL_A, { strategy: 'stale-while-revalidate' });
-        if (!r1.fromCache) return { ok: false, error: 'SWR did not return stale' };
-        if (r1.sizeBytes !== initialSize) return { ok: false, error: `SWR stale size mismatch: ${r1.sizeBytes} vs ${initialSize}` };
-        await new Promise(res => setTimeout(res, 2000));
-        const r2 = await backend.get(TEST_URL_A);
-        const sizeOk = r2.sizeBytes > 0 && r2.sizeBytes === initialSize;
+        const url = `${TEST_SERVER}/swr/fresh`;
+        await backend.invalidate(url);
+        const r1 = await backend.get(url, { strategy: 'stale-while-revalidate' });
+        const r2 = await backend.get(url, { strategy: 'stale-while-revalidate' });
+        return { ok: !r1.fromCache && r2.fromCache, data: { r1Cache: r1.fromCache, r2Cache: r2.fromCache } };
+      },
+    },
+    {
+      id: 'swr-stale-revalidate-304',
+      label: 'SWR: stale in window, 304 refreshes TTL',
+      fn: async () => {
+        const url = `${TEST_SERVER}/swr/stale-in-window`;
+        await backend.invalidate(url);
+        const r1 = await backend.get(url, { strategy: 'stale-while-revalidate' });
+        const initialSize = r1.sizeBytes;
+        const r2 = await backend.get(url, { strategy: 'stale-while-revalidate' });
+        await new Promise(r => setTimeout(r, 2000));
+        const r3 = await backend.get(url, { strategy: 'stale-while-revalidate' });
         return {
-          ok: r2.fromCache && sizeOk,
-          data: { swrFromCache: r1.fromCache, afterRevalidation: r2.fromCache, initialSize, afterSize: r2.sizeBytes },
+          ok: r2.fromCache && r3.fromCache && r3.sizeBytes === initialSize,
+          data: { r2Cache: r2.fromCache, r3Cache: r3.fromCache, initialSize, r3Size: r3.sizeBytes },
+        };
+      },
+    },
+    {
+      id: 'swr-stale-revalidate-200',
+      label: 'SWR: stale in window, 200 updates data',
+      fn: async () => {
+        const url = `${TEST_SERVER}/swr/changed`;
+        await backend.invalidate(url);
+        const r1 = await backend.get(url, { strategy: 'stale-while-revalidate' });
+        const v1Size = r1.sizeBytes;
+        const r2 = await backend.get(url, { strategy: 'stale-while-revalidate' });
+        await new Promise(r => setTimeout(r, 2000));
+        const r3 = await backend.get(url, { strategy: 'stale-while-revalidate' });
+        return {
+          ok: r2.fromCache && r3.fromCache && r3.sizeBytes !== v1Size,
+          data: { r2Cache: r2.fromCache, r3Cache: r3.fromCache, v1Size, v2Size: r3.sizeBytes },
         };
       },
     },
@@ -317,6 +349,91 @@ export function TestRunnerScreen() {
           };
         }
         return { ok: false, error: 'pin/unpin not available' };
+      },
+    },
+    // ── TTL tests (require test-server running) ──────────────
+    {
+      id: 'ttl-max-age',
+      label: 'TTL: max-age caches',
+      fn: async () => {
+        await backend.clear();
+        const r1 = await backend.get(`${TEST_SERVER}/ttl/max-age`);
+        const r2 = await backend.get(`${TEST_SERVER}/ttl/max-age`);
+        return { ok: !r1.fromCache && r2.fromCache, data: { r1Cache: r1.fromCache, r2Cache: r2.fromCache } };
+      },
+    },
+    {
+      id: 'ttl-no-store',
+      label: 'TTL: no-store skips cache',
+      fn: async () => {
+        await backend.clear();
+        await backend.get(`${TEST_SERVER}/ttl/no-store`);
+        const r2 = await backend.get(`${TEST_SERVER}/ttl/no-store`);
+        return { ok: !r2.fromCache, data: { fromCache: r2.fromCache } };
+      },
+    },
+    {
+      id: 'ttl-immutable',
+      label: 'TTL: immutable caches forever',
+      fn: async () => {
+        await backend.clear();
+        const r1 = await backend.get(`${TEST_SERVER}/ttl/immutable`);
+        const r2 = await backend.get(`${TEST_SERVER}/ttl/immutable`);
+        return { ok: !r1.fromCache && r2.fromCache, data: { r1Cache: r1.fromCache, r2Cache: r2.fromCache } };
+      },
+    },
+    {
+      id: 'ttl-override',
+      label: 'TTL: ttl=0 overrides max-age',
+      fn: async () => {
+        await backend.clear();
+        await backend.get(`${TEST_SERVER}/ttl/max-age`, { ttl: 0 });
+        const r2 = await backend.get(`${TEST_SERVER}/ttl/max-age`);
+        return { ok: !r2.fromCache, data: { fromCache: r2.fromCache } };
+      },
+    },
+    // ── ETag tests (require test-server running) ─────────────
+    {
+      id: 'etag-stored',
+      label: 'ETag: stored from response',
+      fn: async () => {
+        await backend.clear();
+        const r = await backend.get(`${TEST_SERVER}/etag/fresh`);
+        const entry = await backend.getEntry(`${TEST_SERVER}/etag/fresh`);
+        return { ok: !r.fromCache && entry !== null, data: { fromCache: r.fromCache, hasEntry: entry !== null } };
+      },
+    },
+    {
+      id: 'etag-304',
+      label: 'ETag: SWR 304 refreshes TTL',
+      fn: async () => {
+        await backend.clear();
+        const r1 = await backend.get(`${TEST_SERVER}/etag/revalidate`);
+        const initialSize = r1.sizeBytes;
+        const r2 = await backend.get(`${TEST_SERVER}/etag/revalidate`, { strategy: 'stale-while-revalidate' });
+        await new Promise(res => setTimeout(res, 2000));
+        const r3 = await backend.get(`${TEST_SERVER}/etag/revalidate`);
+        return {
+          ok: !r1.fromCache && r2.fromCache && r3.fromCache && r3.sizeBytes === initialSize,
+          data: { r1Cache: r1.fromCache, r2Cache: r2.fromCache, r3Cache: r3.fromCache, initialSize, finalSize: r3.sizeBytes },
+        };
+      },
+    },
+    {
+      id: 'etag-update',
+      label: 'ETag: SWR 200 updates data',
+      fn: async () => {
+        await backend.clear();
+        const r1 = await backend.get(`${TEST_SERVER}/etag/update`);
+        const initialSize = r1.sizeBytes;
+        const r2 = await backend.get(`${TEST_SERVER}/etag/update`, { strategy: 'stale-while-revalidate' });
+        await new Promise(res => setTimeout(res, 2000));
+        const r3 = await backend.get(`${TEST_SERVER}/etag/update`);
+        const sizeChanged = r3.sizeBytes !== initialSize && r3.sizeBytes > 0;
+        return {
+          ok: !r1.fromCache && r2.fromCache && r3.fromCache && sizeChanged,
+          data: { r1Cache: r1.fromCache, r2Cache: r2.fromCache, r3Cache: r3.fromCache, initialSize, finalSize: r3.sizeBytes },
+        };
       },
     },
   ];

@@ -1,0 +1,8 @@
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- tapOn: "LIST"
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 15000
+- assertVisible: "RESULT OK"

@@ -1,0 +1,8 @@
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- tapOn: "ETAG: SWR 304 REFRESHES TTL"
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 20000
+- assertVisible: "RESULT OK"

@@ -124,7 +124,7 @@ describe("Strategy lifecycle — storage side-effects", () => {
       expect(await cache.has(TEST_URL)).toBe(true);
     });
 
-    it("warm: returns stale from cache immediately, triggers background revalidation", async () => {
+    it("warm (no-ttl): returns cache and does NOT bg-revalidate (treated as fresh)", async () => {
       await cache.get(TEST_URL, { strategy });
       fetcher.mockClear();
 
@@ -133,15 +133,95 @@ describe("Strategy lifecycle — storage side-effects", () => {
       expect(result.fromCache).toBe(true);
       expect(result.status).toBe("cached");
       expect(await cache.has(TEST_URL)).toBe(true);
-      // Background fetch fires asynchronously
+      // No Cache-Control → expiresAt=null → not expired → no bg revalidation
       await new Promise((r) => setTimeout(r, 50));
-      expect(fetcher).toHaveBeenCalledOnce();
+      expect(fetcher).not.toHaveBeenCalled();
     });
 
     it("cold + network failure: throws", async () => {
       const failCache = makeCache(storage, createFailingFetcher(), strategy);
       await expect(failCache.get(TEST_URL, { strategy })).rejects.toThrow();
       failCache.destroy();
+    });
+  });
+
+  // ─── SWR 3-state lifecycle ─────────────────────────────────────
+
+  describe("stale-while-revalidate — 3-state model", () => {
+    const strategy: CacheStrategy = "stale-while-revalidate";
+
+    it("STATE 1: fresh entry — serves cache, no network", async () => {
+      const freshFetcher = createMockFetcher(TEST_BODY, 200, {
+        "Cache-Control": "max-age=3600, stale-while-revalidate=600",
+      });
+      const freshCache = makeCache(storage, freshFetcher, strategy);
+
+      await freshCache.get(TEST_URL, { strategy });
+      expect(freshFetcher).toHaveBeenCalledOnce();
+      freshFetcher.mockClear();
+
+      const result = await freshCache.get(TEST_URL, { strategy });
+      expect(result.fromCache).toBe(true);
+      // No background revalidation for fresh entry
+      await new Promise((r) => setTimeout(r, 50));
+      expect(freshFetcher).not.toHaveBeenCalled();
+
+      freshCache.destroy();
+    });
+
+    it("STATE 2: stale in window — serves stale + bg revalidation", async () => {
+      const staleFetcher = createMockFetcher(TEST_BODY, 200, {
+        "Cache-Control": "max-age=0, stale-while-revalidate=3600",
+      });
+      const staleCache = makeCache(storage, staleFetcher, strategy);
+
+      await staleCache.get(TEST_URL, { strategy });
+      expect(staleFetcher).toHaveBeenCalledOnce();
+      staleFetcher.mockClear();
+
+      const result = await staleCache.get(TEST_URL, { strategy });
+      expect(result.fromCache).toBe(true);
+      // Background revalidation fires for stale-in-window
+      await new Promise((r) => setTimeout(r, 50));
+      expect(staleFetcher).toHaveBeenCalledOnce();
+
+      staleCache.destroy();
+    });
+
+    it("STATE 3: too stale (past SWR window) — blocking fetch", async () => {
+      const tooStaleFetcher = createMockFetcher(TEST_BODY, 200, {
+        "Cache-Control": "max-age=0, stale-while-revalidate=0",
+      });
+      const tooStaleCache = makeCache(storage, tooStaleFetcher, strategy);
+
+      await tooStaleCache.get(TEST_URL, { strategy });
+      expect(tooStaleFetcher).toHaveBeenCalledOnce();
+      tooStaleFetcher.mockClear();
+
+      // max-age=0 + swr=0 → swrExpiresAt = expiresAt, entry is immediately too stale
+      const result = await tooStaleCache.get(TEST_URL, { strategy });
+      expect(result.fromCache).toBe(false);
+      expect(tooStaleFetcher).toHaveBeenCalledOnce();
+
+      tooStaleCache.destroy();
+    });
+
+    it("no SWR header — backward compat: unlimited window, serves stale", async () => {
+      const noSwrFetcher = createMockFetcher(TEST_BODY, 200, {
+        "Cache-Control": "max-age=0",
+      });
+      const noSwrCache = makeCache(storage, noSwrFetcher, strategy);
+
+      await noSwrCache.get(TEST_URL, { strategy });
+      expect(noSwrFetcher).toHaveBeenCalledOnce();
+      noSwrFetcher.mockClear();
+
+      const result = await noSwrCache.get(TEST_URL, { strategy });
+      expect(result.fromCache).toBe(true);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(noSwrFetcher).toHaveBeenCalledOnce();
+
+      noSwrCache.destroy();
     });
   });
 

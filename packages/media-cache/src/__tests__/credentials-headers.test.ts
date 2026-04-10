@@ -175,7 +175,16 @@ describe("Credentials & Headers — stale-while-revalidate", () => {
   afterEach(() => cache?.destroy());
 
   it("background revalidation includes global headers", async () => {
-    const fetcher = captureFetcher();
+    const fetcher = vi.fn(async (_url: string, init?: RequestInit) => {
+      return new Response(BODY, {
+        status: 200,
+        headers: {
+          "Content-Length": String(BODY.byteLength),
+          "Content-Type": "application/octet-stream",
+          "Cache-Control": "max-age=0",
+        },
+      });
+    });
     cache = createMediaCache({
       storage: new MemoryStorageAdapter(),
       request: fetcher,
@@ -196,7 +205,16 @@ describe("Credentials & Headers — stale-while-revalidate", () => {
   });
 
   it("background revalidation includes credentials", async () => {
-    const fetcher = captureFetcher();
+    const fetcher = vi.fn(async (_url: string, init?: RequestInit) => {
+      return new Response(BODY, {
+        status: 200,
+        headers: {
+          "Content-Length": String(BODY.byteLength),
+          "Content-Type": "application/octet-stream",
+          "Cache-Control": "max-age=0",
+        },
+      });
+    });
     cache = createMediaCache({
       storage: new MemoryStorageAdapter(),
       request: fetcher,

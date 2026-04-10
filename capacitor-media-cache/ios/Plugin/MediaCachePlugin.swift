@@ -311,6 +311,20 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve(["value": cache.has(key)])
     }
 
+    @objc func getEntry(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId],
+              let key = call.getString("key") else {
+            call.reject("cacheId and key required")
+            return
+        }
+        if let entry = cache.entries.first(where: { $0.key == key }) {
+            call.resolve(serializeCacheEntry(entry))
+        } else {
+            call.resolve(["entry": NSNull()])
+        }
+    }
+
     // MARK: - Invalidation
 
     @objc func invalidate(_ call: CAPPluginCall) {

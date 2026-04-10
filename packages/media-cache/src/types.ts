@@ -75,6 +75,8 @@ export interface CacheEntryMetadata {
   totalBytes: number | null;
   complete: boolean;
   stale: boolean;
+  /** Epoch timestamp (ms) when the stale-while-revalidate window ends. Null = no window. */
+  swrExpiresAt: number | null;
   /** Epoch timestamp (ms) when the signed URL expires. Null when unknown. */
   signedUrlExpiresAt: number | null;
   /** Decay score — updated on every access, decays over time. */

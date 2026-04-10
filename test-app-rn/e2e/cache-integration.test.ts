@@ -159,19 +159,25 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.fromCache, true);
   });
 
-  it("strategy: stale-while-revalidate returns stale", async () => {
+  it("strategy: stale-while-revalidate returns stale from cache", async () => {
     const r = await tapAndWaitForResult("swr");
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
-    assert.strictEqual(r.data?.fromCache, true);
+    assert.strictEqual(r.data?.secondFromCache, true);
   });
 
-  it("SWR: revalidation updates cache for subsequent hit", async () => {
-    const r = await tapAndWaitForResult("swr-updates-cache", 20000);
+  it("SWR: fresh entry — no background revalidation", async () => {
+    const r = await tapAndWaitForResult("swr-fresh-no-network");
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
-    assert.strictEqual(r.data?.swrFromCache, true);
-    assert.strictEqual(r.data?.afterRevalidation, true);
-    assert.ok(r.data?.afterSize > 0, `sizeBytes should be > 0 after revalidation, got: ${r.data?.afterSize}`);
-    assert.strictEqual(r.data?.afterSize, r.data?.initialSize, "sizeBytes should be consistent after 304 revalidation");
+  });
+
+  it("SWR: stale-in-window, 304 refreshes TTL", async () => {
+    const r = await tapAndWaitForResult("swr-stale-revalidate-304", 20000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+  });
+
+  it("SWR: stale-in-window, 200 updates data", async () => {
+    const r = await tapAndWaitForResult("swr-stale-revalidate-200", 20000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
   });
 
   it("invalidateByTag: removes tagged entries", async () => {
@@ -190,5 +196,59 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
     assert.strictEqual(r.data?.pinned, true);
     assert.strictEqual(r.data?.unpinned, false);
+  });
+
+  // ── TTL tests (require test-server on port 4567) ────────
+  it("TTL: max-age caches correctly", async () => {
+    const r = await tapAndWaitForResult("ttl-max-age", 15000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.r1Cache, false, "first fetch should be network");
+    assert.strictEqual(r.data?.r2Cache, true, "second fetch should be cached (max-age=3600)");
+  });
+
+  it("TTL: no-store prevents caching", async () => {
+    const r = await tapAndWaitForResult("ttl-no-store", 15000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.fromCache, false, "no-store should prevent caching");
+  });
+
+  it("TTL: immutable caches forever", async () => {
+    const r = await tapAndWaitForResult("ttl-immutable", 15000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.r1Cache, false, "first fetch should be network");
+    assert.strictEqual(r.data?.r2Cache, true, "immutable should cache permanently");
+  });
+
+  it("TTL: client ttl=0 overrides server max-age", async () => {
+    const r = await tapAndWaitForResult("ttl-override", 15000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.fromCache, false, "ttl=0 should override max-age=3600");
+  });
+
+  // ── ETag tests (require test-server on port 4567) ───────
+  it("ETag: stored from server response", async () => {
+    const r = await tapAndWaitForResult("etag-stored", 15000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.fromCache, false, "first fetch should be network");
+    assert.strictEqual(r.data?.hasEntry, true, "entry should exist with ETag metadata");
+  });
+
+  it("ETag: SWR 304 refreshes TTL without changing data", async () => {
+    const r = await tapAndWaitForResult("etag-304", 20000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.r1Cache, false, "initial fetch should be network");
+    assert.strictEqual(r.data?.r2Cache, true, "SWR should return stale");
+    assert.strictEqual(r.data?.r3Cache, true, "after 304 revalidation, cache-first should hit");
+    assert.strictEqual(r.data?.finalSize, r.data?.initialSize, "304 should not change data size");
+  });
+
+  it("ETag: SWR 200 updates cached data", async () => {
+    const r = await tapAndWaitForResult("etag-update", 20000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.r1Cache, false, "initial fetch should be network");
+    assert.strictEqual(r.data?.r2Cache, true, "SWR should return stale");
+    assert.strictEqual(r.data?.r3Cache, true, "after 200 revalidation, cache-first should hit");
+    assert.notStrictEqual(r.data?.finalSize, r.data?.initialSize, "200 revalidation should change data size");
+    assert.ok(r.data?.finalSize > r.data?.initialSize, `new data should be larger: ${r.data?.finalSize} > ${r.data?.initialSize}`);
   });
 });

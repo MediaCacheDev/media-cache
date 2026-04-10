@@ -354,3 +354,76 @@ describe("TTL Resolution — explicit TTL ignores all headers", () => {
     cache.destroy();
   });
 });
+
+// ─── stale-while-revalidate parsing ─────────────────────────────
+
+describe("TTL Resolution — stale-while-revalidate parsing", () => {
+  let storage: MemoryStorageAdapter;
+
+  beforeEach(() => {
+    storage = new MemoryStorageAdapter();
+  });
+
+  it("parses stale-while-revalidate and stores swrExpiresAt", async () => {
+    const fetcher = headerFetcher({
+      "Cache-Control": "max-age=60, stale-while-revalidate=300",
+    });
+    const cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A);
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry).not.toBeNull();
+    expect(entry!.expiresAt).not.toBeNull();
+    expect(entry!.swrExpiresAt).not.toBeNull();
+    // swrExpiresAt should be expiresAt + 300s
+    expect(entry!.swrExpiresAt! - entry!.expiresAt!).toBe(300_000);
+
+    cache.destroy();
+  });
+
+  it("swrExpiresAt is null when stale-while-revalidate absent", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "max-age=3600" });
+    const cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A);
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry).not.toBeNull();
+    expect(entry!.swrExpiresAt).toBeNull();
+
+    cache.destroy();
+  });
+
+  it("explicit TTL ignores stale-while-revalidate header", async () => {
+    const fetcher = headerFetcher({
+      "Cache-Control": "max-age=60, stale-while-revalidate=300",
+    });
+    const cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A, { ttl: 120 });
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry).not.toBeNull();
+    expect(entry!.swrExpiresAt).toBeNull();
+    expect(entry!.ttl).toBe(120);
+
+    cache.destroy();
+  });
+
+  it("stale-while-revalidate=0 sets swrExpiresAt equal to expiresAt", async () => {
+    const fetcher = headerFetcher({
+      "Cache-Control": "max-age=60, stale-while-revalidate=0",
+    });
+    const cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A);
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry).not.toBeNull();
+    // swr=0 → swrExpiresAt = expiresAt + 0 = expiresAt (zero-second window)
+    expect(entry!.swrExpiresAt).toBe(entry!.expiresAt);
+
+    cache.destroy();
+  });
+});

@@ -1,0 +1,8 @@
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- tapOn: "EVICTION"
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 30000
+- assertVisible: "RESULT OK"

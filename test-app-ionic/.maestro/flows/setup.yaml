@@ -1,0 +1,8 @@
+appId: ${APP_ID}
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Cache"
+    timeout: 15000
+- tapOn: "Test"
+- assertVisible: "Test Runner"

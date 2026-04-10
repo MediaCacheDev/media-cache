@@ -460,3 +460,54 @@ TEST_F(TTLStrategyTest, ExplicitTtlZero_ExpiresImmediately) {
     EXPECT_FALSE(r2.fromCache);
     EXPECT_EQ(mockHttp->getRequestCount(url), 2);
 }
+
+// ─── stale-while-revalidate parsing ──────────────────────────────
+
+TEST(ResolveTtl, SwrSecondsParseSimple) {
+    Headers h{{"cache-control", "max-age=60, stale-while-revalidate=300"}};
+    auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);
+    EXPECT_EQ(r.ttl, 60);
+    EXPECT_EQ(r.swrSeconds, 300);
+    EXPECT_FALSE(r.stale);
+}
+
+TEST(ResolveTtl, SwrSecondsZero) {
+    Headers h{{"cache-control", "max-age=0, stale-while-revalidate=0"}};
+    auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);
+    EXPECT_EQ(r.ttl, 0);
+    EXPECT_EQ(r.swrSeconds, 0);
+}
+
+TEST(ResolveTtl, SwrSecondsMissingReturnsNegativeOne) {
+    Headers h{{"cache-control", "max-age=3600"}};
+    auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);
+    EXPECT_EQ(r.ttl, 3600);
+    EXPECT_EQ(r.swrSeconds, -1);
+}
+
+TEST(ResolveTtl, SwrSecondsWithNoCacheStale) {
+    Headers h{{"cache-control", "no-cache, stale-while-revalidate=600"}};
+    auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);
+    EXPECT_TRUE(r.stale);
+    EXPECT_EQ(r.swrSeconds, 600);
+}
+
+TEST(ResolveTtl, SwrSecondsCaseInsensitive) {
+    Headers h{{"Cache-Control", "Max-Age=60, Stale-While-Revalidate=300"}};
+    auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);
+    EXPECT_EQ(r.swrSeconds, 300);
+}
+
+TEST(ResolveTtl, SwrSecondsExplicitTtlIgnoresHeaders) {
+    Headers h{{"cache-control", "max-age=60, stale-while-revalidate=300"}};
+    auto r = resolveTtl(h, 120, kTtlUnset, false);
+    EXPECT_EQ(r.ttl, 120);
+    EXPECT_EQ(r.swrSeconds, -1);
+}
+
+TEST(ResolveTtl, SwrSecondsDefaultTtlIgnoresHeaders) {
+    Headers h{{"cache-control", "max-age=60, stale-while-revalidate=300"}};
+    auto r = resolveTtl(h, kTtlUnset, 120, false);
+    EXPECT_EQ(r.ttl, 120);
+    EXPECT_EQ(r.swrSeconds, -1);
+}

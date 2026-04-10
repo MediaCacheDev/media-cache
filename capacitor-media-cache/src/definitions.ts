@@ -392,6 +392,9 @@ export interface MediaCachePlugin {
   get(options: { cacheId: string; url: string; options?: GetOptions }): Promise<CacheResult>;
   has(options: { cacheId: string; key: string }): Promise<{ value: boolean }>;
 
+  // Entry lookup
+  getEntry(options: { cacheId: string; key: string }): Promise<CacheEntry | null>;
+
   // Invalidation
   invalidate(options: { cacheId: string; key: string }): Promise<void>;
   invalidateByTag(options: { cacheId: string; tag: string }): Promise<{ count: number }>;

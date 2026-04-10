@@ -147,8 +147,12 @@ async function networkFirst(
 }
 
 /**
- * Stale-while-revalidate: return cached data immediately,
- * then revalidate in the background. The next request gets fresh data.
+ * Stale-while-revalidate: implements the 3-state HTTP SWR model:
+ *   1. Fresh (age < max-age) → serve cache, NO network
+ *   2. Stale-in-window (max-age < age < max-age + swr) → serve stale + bg revalidate
+ *   3. Too-stale (age > max-age + swr) → blocking fetch
+ * When swrExpiresAt is null (server didn't send swr header), treat as unlimited window
+ * for backward compat (user explicitly chose SWR strategy).
  */
 async function staleWhileRevalidate(
   url: string,
@@ -162,19 +166,42 @@ async function staleWhileRevalidate(
     const t0 = performance.now();
     const data = await ctx.storage.read(key);
     if (data) {
-      const cacheLatency = performance.now() - t0;
-      ctx.metadata.updateLastAccess(key);
-      emitHit(ctx, key, url, data.byteLength, cacheLatency);
+      const expired = isExpired(entry);
+      const requiresRevalidation = entry.stale;
 
-      const revalidationPromise = fetchAndStore(url, key, options, ctx).catch((err) => {
-        log.debug("SWR background revalidation failed for", key, String(err));
-        return null;
-      });
+      // STATE 1: Fresh and no revalidation flag — serve from cache, no network
+      if (!expired && !requiresRevalidation) {
+        const cacheLatency = performance.now() - t0;
+        ctx.metadata.updateLastAccess(key);
+        emitHit(ctx, key, url, data.byteLength, cacheLatency);
+        return { result: buildResult(key, entry, "cached", true) };
+      }
 
-      return {
-        result: buildResult(key, entry, "cached", true),
-        revalidationPromise,
-      };
+      // Determine if we're within the SWR window
+      // swrExpiresAt === null means no server-provided window → unlimited
+      let inSwrWindow = true;
+      if (expired && entry.swrExpiresAt !== null) {
+        inSwrWindow = Date.now() < entry.swrExpiresAt;
+      }
+
+      if (requiresRevalidation || inSwrWindow) {
+        // STATE 2: Stale but within SWR window — serve stale + bg revalidate
+        const cacheLatency = performance.now() - t0;
+        ctx.metadata.updateLastAccess(key);
+        emitHit(ctx, key, url, data.byteLength, cacheLatency);
+
+        const revalidationPromise = fetchAndStore(url, key, options, ctx).catch((err) => {
+          log.debug("SWR background revalidation failed for", key, String(err));
+          return null;
+        });
+
+        return {
+          result: buildResult(key, entry, "cached", true),
+          revalidationPromise,
+        };
+      }
+
+      // STATE 3: Too stale (past SWR window) — fall through to blocking fetch
     }
   }
 
@@ -416,6 +443,9 @@ async function fetchAndStore(
     const revalTtl = resolveTtl(response, options, ctx.config);
     if (revalTtl.ttl !== undefined && revalTtl.ttl !== null) {
       existingEntry.expiresAt = Date.now() + revalTtl.ttl * 1000;
+      if (revalTtl.swrSeconds != null && revalTtl.swrSeconds >= 0) {
+        existingEntry.swrExpiresAt = existingEntry.expiresAt + revalTtl.swrSeconds * 1000;
+      }
     }
     existingEntry.stale = revalTtl.stale === true;
     existingEntry.lastAccessedAt = Date.now();
@@ -508,6 +538,10 @@ async function fetchAndStore(
     entry.stale = true;
   }
 
+  if (ttlResult.swrSeconds != null && ttlResult.swrSeconds >= 0 && entry.expiresAt !== null) {
+    entry.swrExpiresAt = entry.expiresAt + ttlResult.swrSeconds * 1000;
+  }
+
   if (options.pinned) {
     entry.pinned = true;
   }
@@ -566,8 +600,14 @@ function mergeHeaders(
 
 interface TtlResult {
   ttl: number | null;
+  swrSeconds?: number;
   stale?: boolean;
   skipStore?: boolean;
+}
+
+function parseSwrSeconds(cc: string): number | undefined {
+  const m = cc.match(/stale-while-revalidate=(\d+)/);
+  return m ? parseInt(m[1], 10) : undefined;
 }
 
 function resolveTtl(
@@ -586,6 +626,7 @@ function resolveTtl(
   const cacheControl = response.headers.get("Cache-Control");
   if (cacheControl) {
     const cc = cacheControl.toLowerCase();
+    const swrSeconds = parseSwrSeconds(cc);
 
     if (cc.includes("immutable")) return { ttl: null };
 
@@ -595,13 +636,13 @@ function resolveTtl(
     if (needsRevalidation) {
       const maxAgeMatch = cc.match(/max-age=(\d+)/);
       const ttl = maxAgeMatch ? parseInt(maxAgeMatch[1], 10) : null;
-      return { ttl, stale: true };
+      return { ttl, swrSeconds, stale: true };
     }
 
     if (cc.includes("no-store")) return { ttl: null, skipStore: true };
 
     const maxAgeMatch = cc.match(/max-age=(\d+)/);
-    if (maxAgeMatch) return { ttl: parseInt(maxAgeMatch[1], 10) };
+    if (maxAgeMatch) return { ttl: parseInt(maxAgeMatch[1], 10), swrSeconds };
   }
 
   const expires = response.headers.get("Expires");

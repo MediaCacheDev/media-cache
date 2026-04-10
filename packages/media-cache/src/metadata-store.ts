@@ -50,6 +50,7 @@ export class MetadataStore {
         if (entry.accessCount === undefined) entry.accessCount = 0;
         if (entry.pinned === undefined) entry.pinned = false;
         if (entry.parentKey === undefined) entry.parentKey = undefined;
+        if ((entry as any).swrExpiresAt === undefined) entry.swrExpiresAt = null;
         this.cache.set(entry.key, entry);
       }
     } catch (err) {
@@ -319,6 +320,7 @@ export class MetadataStore {
       totalBytes: options.totalBytes ?? null,
       complete: true,
       stale: false,
+      swrExpiresAt: null,
       signedUrlExpiresAt: options.signedUrlExpiresAt ?? null,
       score: 1.0,
       accessCount: 1,

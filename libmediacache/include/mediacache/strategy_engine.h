@@ -30,6 +30,7 @@ constexpr int64_t kTtlUnset = -1;
 
 struct TtlResult {
     int64_t ttl = kTtlUnset;
+    int64_t swrSeconds = -1;  // stale-while-revalidate window (seconds); -1 = not present
     bool stale = false;
     bool skipStore = false;
 };
