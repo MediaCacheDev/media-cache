@@ -6,7 +6,7 @@
  *
  * Result format: JSON string with { ok: boolean, data?: any, error?: string }.
  */
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   IonContent,
   IonHeader,
@@ -35,6 +35,7 @@ const TestRunnerPage: React.FC = () => {
   const cacheId = useCacheId();
   const [result, setResult] = useState('');
   const [log, setLog] = useState<string[]>([]);
+  const contentRef = useRef<HTMLIonContentElement>(null);
 
   const addLog = useCallback((msg: string) => {
     setLog((prev) => [...prev.slice(-20), msg]);
@@ -54,6 +55,7 @@ const TestRunnerPage: React.FC = () => {
         setResult(s);
         addLog(`✗ ${label}: ${err.message}`);
       }
+      contentRef.current?.scrollToTop(300);
     },
     [addLog],
   );
@@ -459,7 +461,7 @@ const TestRunnerPage: React.FC = () => {
           <IonTitle>Test Runner</IonTitle>
         </IonToolbar>
       </IonHeader>
-      <IonContent className="ion-padding">
+      <IonContent ref={contentRef} className="ion-padding">
         {result ? (
           <IonButton
             data-testid="status"

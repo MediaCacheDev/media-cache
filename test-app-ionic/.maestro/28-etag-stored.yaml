@@ -1,6 +1,12 @@
 appId: ${APP_ID}
 ---
 - runFlow: flows/setup.yaml
+- scrollUntilVisible:
+    element:
+      text: "ETAG: STORED FROM RESPONSE"
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
 - tapOn: "ETAG: STORED FROM RESPONSE"
 - extendedWaitUntil:
     visible: "RESULT OK"
