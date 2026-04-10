@@ -401,6 +401,13 @@ public final class MediaCache: @unchecked Sendable {
         native.has(key)
     }
 
+    /// Returns `Data` backed directly by the cache's memory-mapped file storage (zero-copy).
+    /// The mapping stays valid for the lifetime of the returned `Data`.
+    /// Returns `nil` if the key is unknown, incomplete, or the file cannot be mapped.
+    public func mappedData(forKey key: String) -> Data? {
+        native.mappedData(forKey: key)
+    }
+
     // MARK: Connectivity
 
     public func setOnline(_ online: Bool) {

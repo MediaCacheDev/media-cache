@@ -44,6 +44,15 @@ static bool mkdirs(const std::string& path) {
 
 MappedFile::MappedFile(const std::filesystem::path& path) {}
 MappedFile::~MappedFile() {}
+MappedFile::MappedFile(MappedFile&& o) noexcept
+    : addr_(o.addr_), length_(o.length_), fd_(o.fd_) {
+    o.addr_ = nullptr; o.length_ = 0; o.fd_ = -1;
+}
+MappedFile& MappedFile::operator=(MappedFile&& o) noexcept {
+    if (this != &o) { addr_ = o.addr_; length_ = o.length_; fd_ = o.fd_;
+        o.addr_ = nullptr; o.length_ = 0; o.fd_ = -1; }
+    return *this;
+}
 const uint8_t* MappedFile::data() const { return nullptr; }
 size_t MappedFile::size() const { return 0; }
 
@@ -77,6 +86,27 @@ MappedFile::~MappedFile() {
     if (fd_ >= 0) {
         ::close(fd_);
     }
+}
+
+MappedFile::MappedFile(MappedFile&& o) noexcept
+    : addr_(o.addr_), length_(o.length_), fd_(o.fd_) {
+    o.addr_ = nullptr;
+    o.length_ = 0;
+    o.fd_ = -1;
+}
+
+MappedFile& MappedFile::operator=(MappedFile&& o) noexcept {
+    if (this != &o) {
+        if (addr_) ::munmap(addr_, length_);
+        if (fd_ >= 0) ::close(fd_);
+        addr_ = o.addr_;
+        length_ = o.length_;
+        fd_ = o.fd_;
+        o.addr_ = nullptr;
+        o.length_ = 0;
+        o.fd_ = -1;
+    }
+    return *this;
 }
 
 const uint8_t* MappedFile::data() const {

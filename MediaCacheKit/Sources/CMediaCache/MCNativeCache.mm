@@ -403,6 +403,20 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity {
     return [NSData dataWithBytes:buf.data() length:n];
 }
 
+- (NSData *)mappedDataForKey:(NSString *)key {
+    auto mf = _cache->mapFile(std::string(key.UTF8String));
+    if (!mf.has_value() || !mf->valid()) return nil;
+
+    auto* heap = new mediacache::MappedFile(std::move(*mf));
+    const void* ptr = heap->data();
+    NSUInteger len = heap->size();
+    return [[NSData alloc] initWithBytesNoCopy:const_cast<void*>(ptr)
+                                        length:len
+                                   deallocator:^(void* __unused bytes, NSUInteger __unused length) {
+        delete heap;
+    }];
+}
+
 - (int64_t)getTotalSize:(NSString *)key {
     auto entry = _cache->getMetadata(std::string(key.UTF8String));
     if (!entry.has_value()) return -1;

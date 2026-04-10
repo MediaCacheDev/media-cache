@@ -254,6 +254,18 @@ int MediaCache::readBlockingInto(
     return reader_->readBlockingInto(key, start, end, dest, destSize, timeout);
 }
 
+std::optional<MappedFile> MediaCache::mapFile(const std::string& key) {
+    auto entry = index_->get(key);
+    if (!entry.has_value() || entry->totalSize <= 0) return std::nullopt;
+
+    auto path = store_->assembleFile(key, entry->totalSize);
+    if (!path.has_value()) return std::nullopt;
+
+    MappedFile mf(*path);
+    if (!mf.valid()) return std::nullopt;
+    return mf;
+}
+
 // --- Query & Audit ---
 
 MediaCache::CacheStats MediaCache::stats() const {

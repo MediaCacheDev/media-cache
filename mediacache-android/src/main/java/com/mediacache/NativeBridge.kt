@@ -49,6 +49,11 @@ object NativeBridge {
     external fun readBlocking(ptr: Long, key: String, offset: Long,
                               buffer: ByteArray, bufferOffset: Int, length: Int): Int
     external fun getTotalSize(ptr: Long, key: String): Long
+
+    // Zero-copy mmap
+    external fun mapFile(ptr: Long, key: String): Long
+    external fun getMapBuffer(handle: Long): java.nio.ByteBuffer?
+    external fun unmapFile(handle: Long)
     external fun requestRange(ptr: Long, key: String, start: Long, end: Long)
     external fun hasRange(ptr: Long, key: String, start: Long, end: Long): Boolean
 

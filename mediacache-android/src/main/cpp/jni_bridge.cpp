@@ -226,6 +226,32 @@ Java_com_mediacache_NativeBridge_readBlocking(JNIEnv* env, jobject, jlong ptr,
 }
 
 JNIEXPORT jlong JNICALL
+Java_com_mediacache_NativeBridge_mapFile(JNIEnv* env, jobject, jlong ptr, jstring key) {
+    auto* cache = toCache(ptr);
+    std::string k = jstringToString(env, key);
+    auto mf = cache->mapFile(k);
+    if (!mf.has_value() || !mf->valid()) return 0;
+    auto* heap = new mediacache::MappedFile(std::move(*mf));
+    return reinterpret_cast<jlong>(heap);
+}
+
+JNIEXPORT jobject JNICALL
+Java_com_mediacache_NativeBridge_getMapBuffer(JNIEnv* env, jobject, jlong handle) {
+    if (handle == 0) return nullptr;
+    auto* mf = reinterpret_cast<mediacache::MappedFile*>(handle);
+    return env->NewDirectByteBuffer(
+        const_cast<void*>(static_cast<const void*>(mf->data())),
+        static_cast<jlong>(mf->size()));
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_unmapFile(JNIEnv*, jobject, jlong handle) {
+    if (handle != 0) {
+        delete reinterpret_cast<mediacache::MappedFile*>(handle);
+    }
+}
+
+JNIEXPORT jlong JNICALL
 Java_com_mediacache_NativeBridge_getTotalSize(JNIEnv* env, jobject, jlong ptr, jstring key) {
     auto* cache = toCache(ptr);
     std::string k = jstringToString(env, key);

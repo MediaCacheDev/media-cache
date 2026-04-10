@@ -182,6 +182,29 @@ data class SyncResult(
 )
 
 
+/**
+ * Zero-copy read handle backed by a memory-mapped cache file.
+ * The mmap stays valid until [close] is called. Use with `use { }` for automatic cleanup.
+ */
+class MappedCacheData internal constructor(private var handle: Long) : java.io.Closeable {
+    val buffer: java.nio.ByteBuffer = NativeBridge.getMapBuffer(handle)
+        ?: throw IllegalStateException("Invalid mmap handle")
+
+    val size: Int get() = buffer.remaining()
+
+    override fun close() {
+        val h = handle
+        if (h != 0L) {
+            handle = 0L
+            NativeBridge.unmapFile(h)
+        }
+    }
+
+    protected fun finalize() {
+        close()
+    }
+}
+
 class MediaCache private constructor(nativePtr: Long) {
     private val nativePtr = nativePtr
     private val connectivityPtr: Long
@@ -276,6 +299,18 @@ class MediaCache private constructor(nativePtr: Long) {
     fun has(key: String): Boolean {
         checkNotDestroyed()
         return NativeBridge.has(nativePtr, key)
+    }
+
+    /**
+     * Returns a zero-copy [MappedCacheData] backed by the cache's memory-mapped file.
+     * The mapping stays valid until [MappedCacheData.close] is called.
+     * Returns `null` if the key is unknown, incomplete, or the file cannot be mapped.
+     */
+    fun mapFile(key: String): MappedCacheData? {
+        checkNotDestroyed()
+        val handle = NativeBridge.mapFile(nativePtr, key)
+        if (handle == 0L) return null
+        return MappedCacheData(handle)
     }
 
     // Invalidation

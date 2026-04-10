@@ -31,6 +31,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
   - [Building an Offline PWA](#building-an-offline-pwa)
 - [Offline Mobile Apps](#offline-mobile-apps)
 - [C++ Core Internals](#c-core-libmediacache)
+- [Zero-Copy Mapped Reads](#zero-copy-mapped-reads)
 - [Cache Strategies](#cache-strategies)
 - [TTL & Cache Headers](#ttl--cache-headers)
 - [Inline Video Player (Capacitor / Ionic)](#inline-video-player-capacitor--ionic)
@@ -1299,6 +1300,243 @@ For IPC bridging between main and renderer, hybrid patterns, and a full feature 
 
 ---
 
+## Third-Party Image Library Integration
+
+MediaCache can sit underneath popular image-loading libraries as the shared disk + network layer, while those libraries continue to handle memory caching, image processing, and UI integration. This gives you a single, unified disk cache for images *and* video — with TTL, eviction policies, offline support, and pinning — without losing the UX features of dedicated image libraries.
+
+```
+┌─────────────────────────────────────────┐
+│  UI Layer                               │
+│  Kingfisher / Glide / Coil / SDWebImage │
+│  memory cache, decoding, transitions    │
+├─────────────────────────────────────────┤
+│  Disk + Network Layer                   │
+│  MediaCache                             │
+│  TTL, eviction, offline, streaming      │
+└─────────────────────────────────────────┘
+```
+
+### Kingfisher (iOS)
+
+[Kingfisher](https://github.com/onevcat/Kingfisher) exposes an `ImageDataProvider` protocol for custom data sources. Implement it to route image fetches through MediaCache instead of Kingfisher's built-in downloader:
+
+```swift
+import Kingfisher
+import MediaCacheKit
+
+struct MediaCacheImageProvider: ImageDataProvider {
+
+    let url: String
+    let cache: MediaCache
+
+    var cacheKey: String { url }
+
+    func data(handler: @escaping @Sendable (Result<Data, Error>) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let result = try cache.get(url)
+                let fileURL = URL(fileURLWithPath: result.uri)
+                let data = try Data(contentsOf: fileURL, options: .mappedIfSafe)
+                handler(.success(data))
+            } catch {
+                handler(.failure(error))
+            }
+        }
+    }
+}
+```
+
+Use it with UIKit or SwiftUI:
+
+```swift
+// UIKit
+let provider = MediaCacheImageProvider(url: imageURL, cache: cache)
+imageView.kf.setImage(with: provider.convertToSource(), options: [.cacheMemoryOnly])
+
+// SwiftUI
+KFImage(source: .provider(MediaCacheImageProvider(url: imageURL, cache: cache)))
+    .cacheMemoryOnly()
+    .fade(duration: 0.2)
+```
+
+Disable Kingfisher's disk cache so MediaCache is the sole disk layer:
+
+```swift
+// At app startup — keep memory cache, skip disk writes
+ImageCache.default.diskStorage.config.sizeLimit = 0
+```
+
+With this setup, Kingfisher handles memory caching, downsampling, processors, placeholders, and SwiftUI/UIKit extensions. MediaCache handles disk persistence, TTL, eviction, offline, and shares the cache with video content.
+
+**Zero-copy alternative:** For maximum performance, use `mappedData(forKey:)` instead of reading the file from disk. This returns an `NSData` backed directly by mmap'd memory — no heap allocation, no copy:
+
+```swift
+func data(handler: @escaping @Sendable (Result<Data, Error>) -> Void) {
+    DispatchQueue.global(qos: .userInitiated).async {
+        guard let result = cache.get(url),
+              let data = cache.mappedData(forKey: result.key) else {
+            handler(.failure(MediaCacheError.notFound))
+            return
+        }
+        handler(.success(data))
+    }
+}
+```
+
+### Glide (Android)
+
+[Glide](https://github.com/bumptech/glide) supports custom `ModelLoader` + `DataFetcher` components. Register a loader that resolves URLs through MediaCache:
+
+```kotlin
+class MediaCacheFetcher(
+    private val cache: MediaCache,
+    private val url: String,
+) : DataFetcher<InputStream> {
+
+    override fun loadData(priority: Priority, callback: DataFetcher.DataCallback<in InputStream>) {
+        try {
+            val result = cache.get(url)
+            val stream = File(result.uri).inputStream()
+            callback.onDataReady(stream)
+        } catch (e: Exception) {
+            callback.onLoadFailed(e)
+        }
+    }
+
+    override fun getDataClass() = InputStream::class.java
+    override fun getDataSource() = DataSource.LOCAL
+    override fun cleanup() {}
+    override fun cancel() {}
+}
+
+class MediaCacheModelLoader(
+    private val cache: MediaCache,
+) : ModelLoader<GlideUrl, InputStream> {
+
+    override fun buildLoadData(
+        model: GlideUrl, width: Int, height: Int, options: Options
+    ): ModelLoader.LoadData<InputStream> {
+        return ModelLoader.LoadData(
+            ObjectKey(model.toStringUrl()),
+            MediaCacheFetcher(cache, model.toStringUrl())
+        )
+    }
+
+    override fun handles(model: GlideUrl) = true
+
+    class Factory(private val cache: MediaCache) : ModelLoaderFactory<GlideUrl, InputStream> {
+        override fun build(multiFactory: MultiModelLoaderFactory) =
+            MediaCacheModelLoader(cache)
+        override fun teardown() {}
+    }
+}
+```
+
+Register it in your `AppGlideModule` and disable Glide's disk cache:
+
+```kotlin
+@GlideModule
+class MyGlideModule : AppGlideModule() {
+    override fun registerComponents(context: Context, glide: Glide, registry: Registry) {
+        registry.prepend(GlideUrl::class.java, InputStream::class.java,
+            MediaCacheModelLoader.Factory(myMediaCache))
+    }
+}
+
+// Per-request: skip Glide's disk cache, keep memory cache
+Glide.with(context)
+    .load(url)
+    .diskCacheStrategy(DiskCacheStrategy.NONE)
+    .into(imageView)
+```
+
+### Coil (Android)
+
+[Coil](https://github.com/coil-kt/coil) uses a `Fetcher` interface. The pattern is the same — fetch through MediaCache, return a file-backed source, disable Coil's disk cache:
+
+```kotlin
+class MediaCacheCoilFetcher(
+    private val cache: MediaCache,
+    private val url: String,
+) : Fetcher {
+
+    override suspend fun fetch(): FetchResult {
+        val result = cache.get(url)
+        return SourceFetchResult(
+            source = File(result.uri).source().buffer(),
+            mimeType = null,
+            dataSource = coil.decode.DataSource.DISK,
+        )
+    }
+
+    class Factory(private val cache: MediaCache) : Fetcher.Factory<Uri> {
+        override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
+            if (data.scheme == "https" || data.scheme == "http") {
+                return MediaCacheCoilFetcher(cache, data.toString())
+            }
+            return null
+        }
+    }
+}
+```
+
+```kotlin
+val imageLoader = ImageLoader.Builder(context)
+    .components { add(MediaCacheCoilFetcher.Factory(myMediaCache)) }
+    .diskCachePolicy(CachePolicy.DISABLED)
+    .build()
+```
+
+### SDWebImage (iOS)
+
+[SDWebImage](https://github.com/SDWebImage/SDWebImage) supports a custom `SDImageLoader` protocol — the same pattern applies. Implement `requestImage(with:options:context:progress:completed:)` to fetch through MediaCache, then disable `SDImageCache` disk storage.
+
+### What you get
+
+| Responsibility | Image library | MediaCache |
+|---|---|---|
+| Memory cache | Yes | No |
+| Image decoding / processing | Yes | No |
+| UI integration (placeholders, transitions) | Yes | No |
+| Disk cache | **Disabled** | Yes |
+| TTL / expiry | No | Yes |
+| Eviction (LRU/LFU/Decay) | No | Yes |
+| Offline support | No | Yes |
+| Pinned entries | No | Yes |
+| Shared cache with video | No | Yes |
+| Network layer (retry, auth, signed URLs) | Bypassed | Yes |
+
+### Performance notes
+
+The Kingfisher example above uses `Data(contentsOf:options:.mappedIfSafe)` which memory-maps the file instead of copying it into heap. The kernel loads pages on demand as the image decoder touches them, avoiding a full upfront allocation for large images.
+
+For true zero-copy without any intermediate `Data` allocation, MediaCache exposes `mappedData(forKey:)` on iOS and `mapFile(key)` on Android. These return memory backed directly by the cache's mmap — no `memcpy`, no heap allocation:
+
+```swift
+// iOS — zero-copy NSData backed by mmap
+if let result = cache.get(url),
+   let data = cache.mappedData(forKey: result.key) {
+    // data.bytes points directly at mmap'd pages — no copy
+    handler(.success(data))
+}
+```
+
+```kotlin
+// Android — zero-copy DirectByteBuffer backed by mmap
+cache.mapFile(key)?.use { mapped ->
+    // mapped.buffer is a direct ByteBuffer over mmap'd memory
+    val bytes = ByteArray(mapped.buffer.remaining())
+    mapped.buffer.get(bytes)
+    callback.onDataReady(ByteArrayInputStream(bytes))
+}
+```
+
+On Android, most image libraries (Glide, Coil) expect `InputStream`, so a copy into a byte array is still needed at that boundary. The `DirectByteBuffer` is most useful for custom decoders or Coil's Okio `BufferedSource` path.
+
+Cancellation support is available through `MediaCache.cancel(key:)` on both platforms. If your image library supports cooperative cancellation (Kingfisher's `DownloadTask`, Glide's `DataFetcher.cancel()`), wire it through for faster cleanup on rapid scrolling.
+
+---
+
 ## Service Worker
 
 For web apps, media-cache supports optional Service Worker integration that eliminates blob URL overhead for images, audio, and other static resources. When enabled, the SW intercepts fetch events and serves cached responses directly from the **same Cache API bucket** that `CacheApiStorageAdapter` writes to.
@@ -1884,6 +2122,78 @@ The core defines a `PlatformHttp` abstract class. Each platform provides an impl
 | Desktop | Custom (user-provided) | — |
 
 All native implementations use streaming delegates (`NSURLSessionDataDelegate` / OkHttp streaming body) to forward chunks directly to the C++ `onChunk` callback without buffering the full response in memory. Flutter and React Native both use these same implementations via their respective native SDK dependencies (`mediacache-android` and `MediaCacheKit`).
+
+---
+
+## Zero-Copy Mapped Reads
+
+MediaCache uses `mmap` internally for all disk reads (POSIX) via the `MappedFile` class. The `readBlockingInto` path already avoids a `read()` syscall by sourcing bytes directly from the kernel page cache, but it still `memcpy`s into the caller's buffer.
+
+The `mapFile` / `mappedData` API goes one step further: it hands the caller a **long-lived memory mapping** of the cached file with **no copy at all**. The mapping stays valid until the caller releases it.
+
+### API
+
+**C++:**
+
+```cpp
+auto mapped = cache->mapFile(key);       // std::optional<MappedFile>
+if (mapped) {
+    const uint8_t* ptr = mapped->data(); // direct pointer into mmap'd pages
+    size_t len = mapped->size();
+    // ... decode, pass to GPU, etc.
+}   // mapping released on destruction
+```
+
+**iOS (Swift):**
+
+```swift
+if let data = cache.mappedData(forKey: result.key) {
+    // data.bytes points directly at mmap'd pages — zero heap allocation
+    imageView.image = UIImage(data: data)
+}
+```
+
+The returned `Data` is backed by `NSData(bytesNoCopy:length:deallocator:)`. The mmap is released when the `Data` is deallocated — no manual cleanup needed.
+
+**Android (Kotlin):**
+
+```kotlin
+cache.mapFile(key)?.use { mapped ->
+    // mapped.buffer is a DirectByteBuffer over mmap'd memory
+    val channel = Channels.newChannel(ByteArrayInputStream(ByteArray(0)))
+    // ... pass to decoder, write to texture, etc.
+}
+```
+
+`MappedCacheData` implements `Closeable`. The `use { }` block ensures the mmap is released. The `buffer` property is a `java.nio.DirectByteBuffer` pointing at the mapped pages — the JVM never allocates a heap copy.
+
+### When to use it
+
+| Scenario | Recommended API |
+|----------|----------------|
+| Image library integration (Kingfisher, Glide) | `get()` + read from file path, or `mappedData` for zero-copy |
+| Custom image/texture decoder | `mapFile` / `mappedData` — avoids heap allocation entirely |
+| Passing data to GPU (Metal, Vulkan) | `mapFile` — pointer is suitable for GPU upload |
+| ExoPlayer / AVPlayer streaming | `readBlockingInto` — designed for pull-based chunk reads |
+| Web / JS | Not applicable — browser handles memory management |
+
+### How it works internally
+
+```
+get(url) → GetResult.uri (file path)
+                 ↓
+mapFile(key) → assembleFile(key, totalSize)
+                 ↓
+           MappedFile(path)
+                 ↓
+         mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0)
+                 ↓
+     iOS: NSData(bytesNoCopy:deallocator:)  →  Swift Data
+     Android: JNI NewDirectByteBuffer       →  Kotlin MappedCacheData
+     C++: std::optional<MappedFile>         →  raw pointer
+```
+
+The mapping is read-only (`PROT_READ | MAP_PRIVATE`). Multiple callers can hold simultaneous mappings of the same file without interference.
 
 ---
 

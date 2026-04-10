@@ -319,6 +319,24 @@ final class MediaCacheLifecycleTests: XCTestCase {
         XCTAssertEqual(sweepCache.runIdleSweep(), 0)
         XCTAssertEqual(sweepCache.runBackgroundSweep(), 0)
     }
+
+    // ─── mappedData (zero-copy mmap) ─────────────────────────────
+
+    func testMappedDataReturnsCorrectBytes() {
+        let bodyStr = "hello-mmap-world-1234567890"
+        server.enqueue(bodyStr)
+        let result = fetchAssertOk("/mmap.txt")
+
+        let data = cache.mappedData(forKey: result.key)
+        XCTAssertNotNil(data, "mappedData should return non-nil for a cached entry")
+        XCTAssertEqual(data!.count, bodyStr.utf8.count)
+        XCTAssertEqual(String(data: data!, encoding: .utf8), bodyStr)
+    }
+
+    func testMappedDataReturnsNilForUnknownKey() {
+        let data = cache.mappedData(forKey: "nonexistent_key")
+        XCTAssertNil(data)
+    }
 }
 
 // MARK: - Eviction Tests

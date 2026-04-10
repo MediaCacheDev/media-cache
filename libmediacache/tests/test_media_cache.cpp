@@ -330,3 +330,39 @@ TEST_F(MediaCacheTest, InvalidateByTag) {
     EXPECT_FALSE(cache->has(url2));
     EXPECT_TRUE(cache->has(url3));
 }
+
+TEST_F(MediaCacheTest, MapFileReturnsValidMapping) {
+    std::string url = "https://example.com/mappable.bin";
+    std::vector<uint8_t> body(1024);
+    for (size_t i = 0; i < body.size(); i++) body[i] = static_cast<uint8_t>(i & 0xFF);
+    setMockResponse(url, body);
+
+    auto result = cache->get(url);
+    ASSERT_TRUE(result.error.empty());
+
+    auto mf = cache->mapFile(result.key);
+    ASSERT_TRUE(mf.has_value());
+    ASSERT_TRUE(mf->valid());
+    EXPECT_EQ(mf->size(), body.size());
+    EXPECT_EQ(std::memcmp(mf->data(), body.data(), body.size()), 0);
+}
+
+TEST_F(MediaCacheTest, MapFileReturnsNulloptForUnknownKey) {
+    auto mf = cache->mapFile("nonexistent_key");
+    EXPECT_FALSE(mf.has_value());
+}
+
+TEST_F(MediaCacheTest, MapFileMoveSemantics) {
+    std::string url = "https://example.com/movable.bin";
+    std::vector<uint8_t> body = {10, 20, 30, 40, 50};
+    setMockResponse(url, body);
+
+    auto result = cache->get(url);
+    auto mf = cache->mapFile(result.key);
+    ASSERT_TRUE(mf.has_value());
+
+    MappedFile moved(std::move(*mf));
+    EXPECT_TRUE(moved.valid());
+    EXPECT_EQ(moved.size(), body.size());
+    EXPECT_FALSE(mf->valid());
+}

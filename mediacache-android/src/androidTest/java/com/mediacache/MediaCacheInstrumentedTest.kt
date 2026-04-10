@@ -358,4 +358,29 @@ class MediaCacheInstrumentedTest {
 
         contextCache.destroy()
     }
+
+    // ─── mapFile (zero-copy mmap) ────────────────────────────────
+
+    @Test
+    fun mapFileReturnsDirectByteBuffer() {
+        val bodyStr = "hello-mmap-world-1234567890"
+        server.enqueue(MockResponse().setBody(bodyStr).setResponseCode(200))
+
+        val result = fetchAssertOk("/mmap.txt")
+
+        val mapped = cache.mapFile(result.key)
+        assertNotNull("mapFile should return non-null for a cached entry", mapped)
+        mapped!!.use {
+            assertEquals(bodyStr.length, it.size)
+            val bytes = ByteArray(it.buffer.remaining())
+            it.buffer.get(bytes)
+            assertEquals(bodyStr, String(bytes))
+        }
+    }
+
+    @Test
+    fun mapFileReturnsNullForUnknownKey() {
+        val mapped = cache.mapFile("nonexistent_key")
+        assertNull("mapFile should return null for unknown key", mapped)
+    }
 }

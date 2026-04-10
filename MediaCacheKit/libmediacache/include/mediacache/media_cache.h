@@ -85,6 +85,11 @@ public:
         uint8_t* dest, size_t destSize,
         std::chrono::milliseconds timeout = std::chrono::milliseconds(10000));
 
+    // Returns a long-lived mmap of the complete cached file for the given key.
+    // The caller owns the MappedFile; the mapping stays valid until it is destroyed.
+    // Returns nullopt if the key is unknown, incomplete, or the file cannot be mapped.
+    std::optional<MappedFile> mapFile(const std::string& key);
+
     // Query & Audit
     struct CacheStats {
         int64_t totalSize = 0;

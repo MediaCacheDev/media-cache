@@ -160,6 +160,10 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity;
 - (nullable NSData *)readBlockingKey:(NSString *)key start:(int64_t)start end:(int64_t)end;
 - (nullable NSData *)readBlockingKey:(NSString *)key start:(int64_t)start end:(int64_t)end timeoutMs:(int64_t)timeoutMs;
 
+/// Returns an NSData backed directly by mmap'd cache storage (zero-copy).
+/// The mapping stays valid for the lifetime of the returned NSData.
+- (nullable NSData *)mappedDataForKey:(NSString *)key;
+
 - (int64_t)getTotalSize:(NSString *)key;
 
 - (MCStreamingSession *)createSessionWithKey:(NSString *)key
