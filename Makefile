@@ -1,61 +1,230 @@
 # ──────────────────────────────────────────────────────────────
-# E2E test targets for media-cache
+# Test targets for media-cache
 #
-# Usage:
+# Unit tests:
+#   make test-js              # JS/TS unit tests (vitest)
+#   make test-js-e2e          # JS/TS browser e2e tests (Playwright)
+#   make test-cpp             # C++ unit tests (GTest)
+#   make test-unit            # all unit tests (JS + C++)
+#
+# E2E / integration tests:
 #   make e2e-android          # all Android e2e (native + RN + Flutter + Ionic)
 #   make e2e-ios              # all iOS e2e (native + RN + Flutter + Ionic)
-#   make e2e-all              # everything
+#   make e2e-all              # all e2e (Android + iOS)
 #   make e2e-rn-android       # just React Native on Android
 #   make e2e-native-ios       # just the native Swift/C++ SDK tests
 #
+# Everything:
+#   make test-all             # unit + e2e (all platforms)
+#
 # Prerequisites:
-#   - Android emulator running (avdName: Pixel_9_Pro)
-#   - iOS simulator booted (iPhone 16 Pro)
 #   - Metro bundler running for RN tests (cd test-app-rn && npm start)
+#
+# The emulator/simulator will be auto-launched if not already running.
 # ──────────────────────────────────────────────────────────────
 
-.PHONY: e2e-all e2e-android e2e-ios \
+SHELL := /bin/bash
+
+AVD_NAME := Pixel_9_Pro
+IOS_SIMULATOR := iPhone 16 Pro
+
+.PHONY: test-js test-js-e2e test-cpp test-unit test-all \
+        e2e-all e2e-android e2e-ios \
         e2e-native-android e2e-native-ios \
         e2e-rn-android e2e-rn-ios \
         e2e-flutter-android e2e-flutter-ios \
-        e2e-ionic-android e2e-ionic-ios
+        e2e-ionic-android e2e-ionic-ios \
+        ensure-android-emulator ensure-ios-simulator
+
+# ── JS unit tests (vitest) ────────────────────────────────────
+
+test-js:
+	pnpm test
+
+# ── JS browser e2e tests (Playwright) ────────────────────────
+
+test-js-e2e:
+	cd packages/media-cache && pnpm exec playwright test
+
+# ── C++ unit tests (GTest) ───────────────────────────────────
+
+test-cpp:
+	@mkdir -p libmediacache/build
+	cd libmediacache/build && cmake .. -DCMAKE_BUILD_TYPE=Debug && cmake --build . -j$$(sysctl -n hw.ncpu) && ctest --output-on-failure
+
+# ── All unit tests ───────────────────────────────────────────
+
+test-unit:
+	@failed=""; \
+	for suite in test-js test-js-e2e test-cpp; do \
+		echo ""; echo "━━━ $$suite ━━━"; echo ""; \
+		if $(MAKE) $$suite; then \
+			echo "✅ $$suite passed"; \
+		else \
+			echo "❌ $$suite FAILED"; \
+			failed="$$failed $$suite"; \
+		fi; \
+	done; \
+	echo ""; echo "━━━ Summary ━━━"; \
+	if [ -z "$$failed" ]; then \
+		echo "All unit test suites passed."; \
+	else \
+		echo "FAILED:$$failed"; exit 1; \
+	fi
+
+# ── Everything (unit + e2e) ──────────────────────────────────
+
+test-all:
+	@failed=""; \
+	for suite in test-js test-js-e2e test-cpp $(SUITES_ANDROID) $(SUITES_IOS); do \
+		echo ""; echo "━━━ $$suite ━━━"; echo ""; \
+		if $(MAKE) $$suite; then \
+			echo "✅ $$suite passed"; \
+		else \
+			echo "❌ $$suite FAILED"; \
+			failed="$$failed $$suite"; \
+		fi; \
+	done; \
+	echo ""; echo "━━━ Summary ━━━"; \
+	if [ -z "$$failed" ]; then \
+		echo "All suites passed."; \
+	else \
+		echo "FAILED:$$failed"; exit 1; \
+	fi
+
+# ── Emulator/Simulator helpers ────────────────────────────────
+
+ensure-android-emulator:
+	@if ! adb devices 2>/dev/null | grep -q "emulator-"; then \
+		echo "📱 Starting Android emulator ($(AVD_NAME))..."; \
+		$$ANDROID_HOME/emulator/emulator -avd $(AVD_NAME) -no-snapshot-load &>/dev/null & \
+		echo "   Waiting for emulator to boot..."; \
+		adb wait-for-device; \
+		while [ "$$(adb shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; do sleep 2; done; \
+		echo "   Emulator ready."; \
+	else \
+		echo "📱 Android emulator already running."; \
+	fi
+
+ensure-ios-simulator:
+	@if ! xcrun simctl list devices booted 2>/dev/null | grep -q "$(IOS_SIMULATOR)"; then \
+		echo "📱 Booting iOS simulator ($(IOS_SIMULATOR))..."; \
+		xcrun simctl boot "$(IOS_SIMULATOR)" 2>/dev/null || true; \
+		open -a Simulator; \
+		sleep 5; \
+		echo "   Simulator ready."; \
+	else \
+		echo "📱 iOS simulator already running."; \
+	fi
+
+# Helper: print Android instrumented test summary from JUnit XML reports
+define android-test-summary
+	@echo "" && \
+	xml=$$(find $(1) -name 'TEST-*.xml' 2>/dev/null | head -1) && \
+	if [ -n "$$xml" ]; then \
+		total=$$(grep -o 'tests="[0-9]*"' "$$xml" | head -1 | sed 's/[^0-9]//g') && \
+		failed=$$(grep -o 'failures="[0-9]*"' "$$xml" | head -1 | sed 's/[^0-9]//g') && \
+		errors=$$(grep -o 'errors="[0-9]*"' "$$xml" | head -1 | sed 's/[^0-9]//g') && \
+		passed=$$((total - failed - errors)) && \
+		echo "══════════════════════════════════════════════" && \
+		echo "  Android instrumented tests: $$total total, $$passed passed, $$failed failed, $$errors errors" && \
+		echo "══════════════════════════════════════════════"; \
+	else \
+		echo "  (no JUnit XML found)"; \
+	fi
+endef
 
 # ── Native SDK tests ──────────────────────────────────────────
+# clean first: avoids AGP stale intermediates where the same .class appears under
+# runtime_library_classes_dir/debug/ and .../bundleLibRuntimeToDirDebug/ (D8 duplicate type error).
 
-e2e-native-android:
-	cd test-app-android && ./gradlew :mediacache-android:connectedDebugAndroidTest
+e2e-native-android: ensure-android-emulator
+	cd test-app-android && ./gradlew :mediacache-android:clean :mediacache-android:connectedDebugAndroidTest
+	$(call android-test-summary,mediacache-android/build/outputs/androidTest-results/connected/debug)
 
-e2e-native-ios:
-	cd MediaCacheKit && swift test
+e2e-native-ios: ensure-ios-simulator
+	cd MediaCacheKit && swift test 2>&1 | tee /dev/stderr | tail -5
 
 # ── React Native (Detox) ─────────────────────────────────────
 
-e2e-rn-android:
+e2e-rn-android: ensure-android-emulator
 	cd test-app-rn && npm run e2e:build:android && npm run e2e:test:android
 
-e2e-rn-ios:
+e2e-rn-ios: ensure-ios-simulator
 	cd test-app-rn && npm run e2e:build:ios && npm run e2e:test:ios
 
 # ── Flutter (integration_test) ────────────────────────────────
 
-e2e-flutter-android:
-	cd test-app-flutter && flutter test integration_test/media_cache_test.dart -d emulator
+e2e-flutter-android: ensure-android-emulator
+	@device_id=$$(adb devices | grep 'emulator-' | head -1 | cut -f1) && \
+	cd test-app-flutter && flutter test integration_test/media_cache_test.dart -d "$$device_id"
 
-e2e-flutter-ios:
-	cd test-app-flutter && flutter test integration_test/media_cache_test.dart -d "iPhone 16 Pro"
+e2e-flutter-ios: ensure-ios-simulator
+	cd test-app-flutter && flutter test integration_test/media_cache_test.dart -d "$(IOS_SIMULATOR)"
 
 # ── Capacitor / Ionic (Maestro) ───────────────────────────────
 
-e2e-ionic-android:
+e2e-ionic-android: ensure-android-emulator
 	cd test-app-ionic && npm run e2e:build:android && npm run e2e:test:android
 
-e2e-ionic-ios:
+e2e-ionic-ios: ensure-ios-simulator
 	cd test-app-ionic && npm run e2e:build:ios && npm run e2e:test:ios
 
-# ── Platform aggregates ───────────────────────────────────────
+# ── Platform aggregates (continue on failure, report at end) ──
 
-e2e-android: e2e-native-android e2e-rn-android e2e-flutter-android e2e-ionic-android
+SUITES_ANDROID := e2e-native-android e2e-rn-android e2e-flutter-android e2e-ionic-android
+SUITES_IOS     := e2e-native-ios e2e-rn-ios e2e-flutter-ios e2e-ionic-ios
 
-e2e-ios: e2e-native-ios e2e-rn-ios e2e-flutter-ios e2e-ionic-ios
+e2e-android:
+	@failed=""; \
+	for suite in $(SUITES_ANDROID); do \
+		echo ""; echo "━━━ $$suite ━━━"; echo ""; \
+		if $(MAKE) $$suite; then \
+			echo "✅ $$suite passed"; \
+		else \
+			echo "❌ $$suite FAILED"; \
+			failed="$$failed $$suite"; \
+		fi; \
+	done; \
+	echo ""; echo "━━━ Summary ━━━"; \
+	if [ -z "$$failed" ]; then \
+		echo "All Android suites passed."; \
+	else \
+		echo "FAILED:$$failed"; exit 1; \
+	fi
 
-e2e-all: e2e-android e2e-ios
+e2e-ios:
+	@failed=""; \
+	for suite in $(SUITES_IOS); do \
+		echo ""; echo "━━━ $$suite ━━━"; echo ""; \
+		if $(MAKE) $$suite; then \
+			echo "✅ $$suite passed"; \
+		else \
+			echo "❌ $$suite FAILED"; \
+			failed="$$failed $$suite"; \
+		fi; \
+	done; \
+	echo ""; echo "━━━ Summary ━━━"; \
+	if [ -z "$$failed" ]; then \
+		echo "All iOS suites passed."; \
+	else \
+		echo "FAILED:$$failed"; exit 1; \
+	fi
+
+e2e-all:
+	@failed=""; \
+	for suite in $(SUITES_ANDROID) $(SUITES_IOS); do \
+		echo ""; echo "━━━ $$suite ━━━"; echo ""; \
+		if $(MAKE) $$suite; then \
+			echo "✅ $$suite passed"; \
+		else \
+			echo "❌ $$suite FAILED"; \
+			failed="$$failed $$suite"; \
+		fi; \
+	done; \
+	echo ""; echo "━━━ Summary ━━━"; \
+	if [ -z "$$failed" ]; then \
+		echo "All suites passed."; \
+	else \
+		echo "FAILED:$$failed"; exit 1; \
+	fi

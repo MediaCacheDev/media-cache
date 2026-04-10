@@ -259,6 +259,50 @@ TEST(BasePathIsolation, TwoInstancesWithDifferentBasePaths) {
     fs::remove_all(dirB);
 }
 
+TEST(EvictionIntegration, GetEvictsWhenOverBudget) {
+    auto http = std::make_shared<MockPlatformHttp>();
+
+    auto make30k = [](uint8_t seed) {
+        std::vector<uint8_t> v(30 * 1024);
+        for (size_t i = 0; i < v.size(); i++) v[i] = static_cast<uint8_t>((i + seed) % 256);
+        return v;
+    };
+
+    auto setResp = [&](const std::string& url, std::vector<uint8_t> body) {
+        HttpResponse resp;
+        resp.statusCode = 200;
+        resp.body = std::move(body);
+        resp.headers["content-length"] = std::to_string(resp.body.size());
+        http->setResponse(url, resp);
+    };
+
+    setResp("https://example.com/a.bin", make30k(0));
+    setResp("https://example.com/b.bin", make30k(1));
+    setResp("https://example.com/c.bin", make30k(2));
+
+    fs::path dir = fs::temp_directory_path() / "mc_eviction_integ";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+
+    MediaCacheConfig cfg;
+    cfg.basePath = dir.string();
+    cfg.maxCacheSize = 50 * 1024;  // 50 KB
+    cfg.http = http;
+
+    auto cache = std::make_unique<MediaCache>(cfg);
+
+    cache->get("https://example.com/a.bin");
+    cache->get("https://example.com/b.bin");
+    cache->get("https://example.com/c.bin");
+
+    auto s = cache->stats();
+    EXPECT_LE(s.totalSize, 50 * 1024)
+        << "Cache totalSize (" << s.totalSize << ") should be <= maxSize (51200) after eviction";
+
+    cache.reset();
+    fs::remove_all(dir);
+}
+
 TEST_F(MediaCacheTest, InvalidateByTag) {
     std::string url1 = "https://example.com/tagged1.mp4";
     std::string url2 = "https://example.com/tagged2.mp4";

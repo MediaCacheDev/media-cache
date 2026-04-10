@@ -445,6 +445,39 @@ class CacheDataSourceInstrumentedTest {
         assertEquals("onTransferEnd called once", 1, endCount)
     }
 
+    // ─── Eviction: cache stays within maxSize ──────────────────
+
+    @Test
+    fun evictionEnforcesSizeLimitAfterGet() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val evictionPath = File(ctx.cacheDir, "test_eviction_${System.nanoTime()}").absolutePath
+        val body30k = ByteArray(30 * 1024) { (it % 256).toByte() }
+
+        // Enqueue 3 responses of 30KB each = 90KB total
+        repeat(3) { enqueueBody(body30k) }
+
+        val smallCache = MediaCache(CacheConfig(
+            basePath = evictionPath,
+            maxSizeBytes = 50L * 1024,
+            defaultStrategy = CacheStrategy.CACHE_FIRST,
+        ))
+
+        try {
+            smallCache.get(url("/evict_a.bin"))
+            smallCache.get(url("/evict_b.bin"))
+            smallCache.get(url("/evict_c.bin"))
+
+            val stats = smallCache.stats()
+            assertTrue(
+                "Cache totalSize (${stats.totalSize}) should be <= maxSize (${50 * 1024})",
+                stats.totalSize <= 50L * 1024
+            )
+        } finally {
+            smallCache.destroy()
+            File(evictionPath).deleteRecursively()
+        }
+    }
+
     // ─── Progressive does not create background session ─────────
 
     @Test

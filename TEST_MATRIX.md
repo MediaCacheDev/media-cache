@@ -9,25 +9,26 @@ Comprehensive map of every feature across every layer, with current test coverag
 - ➖ Not applicable to this layer
 - 🔲 Not implemented
 
+> **Hybrid framework columns (RN, Flutter, Capacitor):** Each cell shows the best available coverage combining bridge-level mock tests (fast CI, no device needed) and on-device E2E tests (Detox / Flutter integration_test / Maestro). Device E2E is noted where available since it exercises the full stack (JS/Dart → bridge → native SDK → C++ core → disk/network).
+
 ---
 
 ## Layer Map
 
 ```
-Layer 0  libmediacache (C++17)          — core engine
+Layer 0  libmediacache (C++17)                                         — core engine
 Layer 1  mediacache-android (Kotlin/JNI) / MediaCacheKit (Swift/ObjC)  — native SDKs
-Layer 2  media-cache (npm) — JS core    — web engine
-Layer 3  Hybrid wrappers: media-cache-react-native, flutter_media_cache, capacitor-media-cache
+Layer 2  media-cache (npm) — JS core                                   — web engine
+Layer 3  Hybrid frameworks: RN (bridge mocks + Detox E2E), Flutter (MethodChannel mocks + integration_test E2E), Capacitor (web plugin mocks + Maestro E2E)
 Layer 4  Framework bindings: React, Vue, Angular, Svelte, Solid, Preact hooks/stores
-Layer 5  Consumer apps & E2E: Playwright browser, test-app-rn, test-app-ionic, test-app-flutter
 ```
 
 ---
 
 ## 0. Cache Creation, Configuration & Lifecycle
 
-| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor | L4 Frameworks |
-|---------|--------|------------|--------|-------|-------|------------|-------------|---------------|
+| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | RN | Flutter | Capacitor | L4 Frameworks |
+|---------|--------|------------|--------|-------|-----|---------|-----------|---------------|
 | **Basic creation (config → instance)** | ⚠️ fixture only | ✅ JVM (CacheConfig defaults, enum values) + instrumented (NativeBridge createCacheWithHttp, MediaCache CacheConfig ctor, Context ctor, multiple create/destroy cycles) | ✅ XCTest (implicit in all 34 tests; testCacheReleasedViaARC verifies ARC lifecycle) | ⚠️ implicit in all tests, no dedicated creation tests | ❌ | ❌ | ❌ | ➖ |
 | **destroy / cleanup** | ❌ | ✅ instrumented (destroyedCacheThrowsOnUse, doubleDestroyIsSafe, NativeBridge destroyCache) | ✅ XCTest (testCacheReleasedViaARC — ARC-based dealloc) | ✅ media-cache.test (1 case) | ❌ | ❌ | ❌ | ➖ |
 | **defaultStrategy config** | ✅ test_strategy | ❌ | ❌ | ✅ media-cache.test (2 cases) | ❌ | ❌ | ❌ | ➖ |
@@ -52,40 +53,40 @@ Layer 5  Consumer apps & E2E: Playwright browser, test-app-rn, test-app-ionic, t
 - ~~**Multi-instance at MediaCache level not tested**~~ — ✅ FIXED: `multi-instance.test.ts` (9 cases) tests two full `createMediaCache({ name })` verifying `has`/`list`/`stats`/`delete`/`clear`/`pin`/`sync`/`events` isolation. Plus SW routing: unit (27) + handler (10) + e2e (8).
 - ~~**C++ has no multi-instance or basePath isolation tests**~~ — ✅ FIXED: `BasePathIsolation.TwoInstancesWithDifferentBasePaths` in `test_media_cache.cpp`
 - **SDK tests comprehensive** — Android has 78 JVM unit tests + 70 instrumented tests (148 total, including 13 eviction-specific) covering JNI bridge round-trips, full MediaCache lifecycle, strategies, TTL, pin/unpin, custom headers, ConnectivityBridge, and eviction (proactive/idle/background sweep, LRU ordering, pinned survival). iOS has 54 XCTests (20 HLS rewriter + 21 lifecycle + 13 eviction) covering full MediaCache facade, strategies, pin/unpin, connectivity bridge, and size-based/policy-based eviction with LRU/LFU/Decay policies.
-- **L3 framework integration tests added** — Replaced mock-assert-mock tests with real integration tests:
+- **Framework integration tests added** — Replaced mock-assert-mock tests with real integration tests:
   - **RN JsBackend**: 22 real integration tests (MemoryStorageAdapter + spy fetcher, no mocks) covering lifecycle, get/has/invalidate/clear, strategies, stats, metrics, events, list/getEntry, pin/unpin, eviction, onProgress
   - **RN Factory + CacheStore**: 12 real integration tests — backend resolution, end-to-end operations through factory, CacheStore snapshots, download tracking, resolve(), event subscriptions
   - **Capacitor Web**: 20 real integration tests (MediaCacheWeb plugin + MemoryStorageAdapter, no mocks) covering lifecycle, get/has, invalidate/clear, strategies, stats/metrics, listAll/sync, pin/unpin, events, eviction, streaming sessions
-  - **RN Detox (device)**: 12 E2E tests via TestRunner screen (get miss/hit, has, invalidate, clear, stats, metrics, events, list, strategies, getEntry) — requires device/emulator
+  - **RN Detox (device)**: 13 E2E tests via TestRunner screen (get miss/hit, has, invalidate, clear, stats, metrics, events, list, strategies, getEntry, eviction) — requires device/emulator
   - **Flutter integration_test (device)**: 21 on-device tests (Dart → MethodChannel → Kotlin/Swift → C++) covering lifecycle, get/has, invalidate/clear, pin/unpin, invalidateByTag, strategies, stats, metrics, listAll/sync, events, streaming, eviction
-  - **Capacitor Maestro (device)**: 12-step YAML flow covering all core operations through the native bridge
+  - **Capacitor Maestro (device)**: 14-step YAML flow covering all core operations through the native bridge (get miss/hit, has, invalidate, clear, stats, metrics, list, events, strategies, streaming, eviction)
   - Deleted 5 pointless mock-assert-mock test files (native-backend.test.ts, js-backend.test.ts, storage-adapters.test.ts, player-adapter.test.ts, web.test.ts). Kept serializeConfig (pure function), context.test.tsx (real React), memory-pressure.test.ts (real logic), media-cache-player.test.ts (real DOM), factory.test.ts (real platform detection)
 
 ---
 
 ## 1. Core Cache Operations
 
-| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor | L4 React | L4 Vue/Ang/Svelte/Solid/Preact | L5 Browser E2E | L5 Mobile Apps |
-|---------|--------|------------|--------|-------|-------|------------|-------------|----------|-------------------------------|----------------|----------------|
-| **get (fetch + cache)** | ✅ test_media_cache, test_strategy | ✅ JVM (CacheResult parsing) + instrumented (getBlocking fetch+cache, cache-hit on 2nd call, suspend get, strategies) | ✅ XCTest (testGetFetchesAndCaches, testGetServesFromCacheOnSecondCall) | ✅ media-cache.test | ❌ | ❌ | ❌ | ✅ use-cached-media.test | ⚠️ binding-only tests | ✅ sw-strategy-roundtrip | ❌ |
-| **has** | ✅ test_media_cache | ✅ instrumented (hasReturnsFalse + verified after get/invalidate/clear) | ✅ XCTest (testHasReturnsFalseForUncachedKey) | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
-| **invalidate (by key)** | ✅ test_media_cache | ✅ instrumented (invalidateRemovesEntry, NativeBridge invalidate smoke) | ✅ XCTest (testInvalidateRemovesEntry) | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
-| **invalidate (by tag)** | ✅ test_media_cache | ✅ instrumented (invalidateByTagRemovesTaggedEntries — 2 tagged + 1 untagged) | ✅ XCTest (testInvalidateByTagRemovesTaggedEntries) | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
-| **clear** | ✅ test_media_cache | ✅ instrumented (clearRemovesAllEntries, NativeBridge deleteAll smoke) | ✅ XCTest (testClearRemovesAllEntries) | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
-| **listAll / getEntry** | ✅ test_media_cache, test_cache_index | ✅ JVM (parsing) + instrumented (listAll 2 entries, getEntry metadata, getEntry null for missing) | ✅ XCTest (testEntriesReturnsAllEntries) | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
-| **sync (index ↔ files)** | ✅ test_media_cache, test_cache_sync_events | ✅ JVM (parsing) + instrumented (sync on clean cache, NativeBridge syncCache smoke) | ✅ XCTest (testSyncOnCleanCacheReturnsZeroes) | ✅ media-cache.test | ❌ | ❌ | ❌ | ➖ | ➖ | ➖ | ❌ |
-| **put (direct store)** | ➖ | ➖ | ➖ | ✅ media-cache.test | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ❌ |
+| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | RN | Flutter | Capacitor | L4 React | L4 Vue/Ang/Svelte/Solid/Preact | L5 Browser E2E |
+|---------|--------|------------|--------|-------|-----|---------|-----------|----------|-------------------------------|----------------|
+| **get (fetch + cache)** | ✅ test_media_cache, test_strategy | ✅ JVM (CacheResult parsing) + instrumented (getBlocking fetch+cache, cache-hit on 2nd call, suspend get, strategies) | ✅ XCTest (testGetFetchesAndCaches, testGetServesFromCacheOnSecondCall) | ✅ media-cache.test | ✅ Detox (get miss/hit) | ✅ integration_test (get miss/hit) | ✅ Maestro (GET MISS/HIT) | ✅ use-cached-media.test | ⚠️ binding-only tests | ✅ sw-strategy-roundtrip |
+| **has** | ✅ test_media_cache | ✅ instrumented (hasReturnsFalse + verified after get/invalidate/clear) | ✅ XCTest (testHasReturnsFalseForUncachedKey) | ✅ media-cache.test | ✅ Detox (has true/false) | ✅ integration_test (has true/false) | ✅ Maestro (HAS TRUE/FALSE) | ➖ | ➖ | ➖ |
+| **invalidate (by key)** | ✅ test_media_cache | ✅ instrumented (invalidateRemovesEntry, NativeBridge invalidate smoke) | ✅ XCTest (testInvalidateRemovesEntry) | ✅ media-cache.test | ✅ Detox | ✅ integration_test | ✅ Maestro | ➖ | ➖ | ➖ |
+| **invalidate (by tag)** | ✅ test_media_cache | ✅ instrumented (invalidateByTagRemovesTaggedEntries — 2 tagged + 1 untagged) | ✅ XCTest (testInvalidateByTagRemovesTaggedEntries) | ✅ media-cache.test | ❌ | ⚠️ integration_test (invalidateByTag) | ❌ | ➖ | ➖ | ➖ |
+| **clear** | ✅ test_media_cache | ✅ instrumented (clearRemovesAllEntries, NativeBridge deleteAll smoke) | ✅ XCTest (testClearRemovesAllEntries) | ✅ media-cache.test | ✅ Detox | ✅ integration_test | ✅ Maestro | ➖ | ➖ | ➖ |
+| **listAll / getEntry** | ✅ test_media_cache, test_cache_index | ✅ JVM (parsing) + instrumented (listAll 2 entries, getEntry metadata, getEntry null for missing) | ✅ XCTest (testEntriesReturnsAllEntries) | ✅ media-cache.test | ✅ Detox (list, getEntry) | ✅ integration_test (listAll) | ✅ Maestro (LIST) | ➖ | ➖ | ➖ |
+| **sync (index ↔ files)** | ✅ test_media_cache, test_cache_sync_events | ✅ JVM (parsing) + instrumented (sync on clean cache, NativeBridge syncCache smoke) | ✅ XCTest (testSyncOnCleanCacheReturnsZeroes) | ✅ media-cache.test | ❌ | ⚠️ integration_test (sync) | ❌ | ➖ | ➖ | ➖ |
+| **put (direct store)** | ➖ | ➖ | ➖ | ✅ media-cache.test | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ |
 
 ---
 
 ## 2. Cache Strategies
 
-| Strategy | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor | L5 Browser E2E |
-|----------|--------|------------|--------|-------|-------|------------|-------------|----------------|
-| **cache-first** | ✅ test_strategy + test_strategy_lifecycle (4) | ✅ instrumented (getBlockingFetchesAndCaches, getBlockingServesFromCacheOnSecondCall) | ✅ XCTest (testGetFetchesAndCaches, testGetServesFromCacheOnSecondCall) | ✅ strategies-e2e + strategy-lifecycle (5) | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
-| **network-first** | ✅ test_strategy + test_strategy_lifecycle (4) | ✅ instrumented (networkFirstAlwaysHitsNetwork — 2 requests) | ✅ XCTest (testNetworkFirstAlwaysHitsNetwork) | ✅ strategies-e2e + strategy-lifecycle (5) | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
-| **cache-only** | ✅ test_strategy + test_strategy_lifecycle (3) | ✅ instrumented (cacheOnlyReturnsNullOnMiss) | ✅ XCTest (testCacheOnlyReturnsNilOnMiss) | ✅ strategies-e2e + strategy-lifecycle (4) | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
-| **network-only** | ✅ FIXED — test_strategy_lifecycle (8: no write, no pollution, no fallback, events) | ✅ instrumented (networkOnlyDoesNotCache — verifies !fromCache && !has) | ✅ XCTest (testNetworkOnlyDoesNotCache) | ✅ FIXED — strategy-lifecycle (7) + strategies-e2e (corrected) | ❌ | ❌ | ❌ | ⚠️ sw-strategy-roundtrip (SW e2e not yet updated) |
+| Strategy | L0 C++ | L1 Android | L1 iOS | L2 JS | RN | Flutter | Capacitor | L5 Browser E2E |
+|----------|--------|------------|--------|-------|-----|---------|-----------|----------------|
+| **cache-first** | ✅ test_strategy + test_strategy_lifecycle (4) | ✅ instrumented (getBlockingFetchesAndCaches, getBlockingServesFromCacheOnSecondCall) | ✅ XCTest (testGetFetchesAndCaches, testGetServesFromCacheOnSecondCall) | ✅ strategies-e2e + strategy-lifecycle (5) | ✅ Detox (get miss/hit implicit) | ✅ integration_test (get miss/hit implicit) | ✅ Maestro (GET MISS/HIT implicit) | ✅ sw-strategy-roundtrip |
+| **network-first** | ✅ test_strategy + test_strategy_lifecycle (4) | ✅ instrumented (networkFirstAlwaysHitsNetwork — 2 requests) | ✅ XCTest (testNetworkFirstAlwaysHitsNetwork) | ✅ strategies-e2e + strategy-lifecycle (5) | ❌ | ⚠️ integration_test (network-only tested, not network-first explicitly) | ❌ | ✅ sw-strategy-roundtrip |
+| **cache-only** | ✅ test_strategy + test_strategy_lifecycle (3) | ✅ instrumented (cacheOnlyReturnsNullOnMiss) | ✅ XCTest (testCacheOnlyReturnsNilOnMiss) | ✅ strategies-e2e + strategy-lifecycle (4) | ❌ | ✅ integration_test (cache-only returns null for uncached) | ❌ | ✅ sw-strategy-roundtrip |
+| **network-only** | ✅ FIXED — test_strategy_lifecycle (8: no write, no pollution, no fallback, events) | ✅ instrumented (networkOnlyDoesNotCache — verifies !fromCache && !has) | ✅ XCTest (testNetworkOnlyDoesNotCache) | ✅ FIXED — strategy-lifecycle (7) + strategies-e2e (corrected) | ✅ Detox (network-only bypasses cache) | ✅ integration_test (network-only bypasses cache) | ✅ Maestro (network-only bypasses cache) | ⚠️ sw-strategy-roundtrip (SW e2e not yet updated) |
 | **stale-while-revalidate** | ✅ test_strategy + test_strategy_lifecycle (2) | ❌ | ❌ | ✅ strategies-e2e + strategy-lifecycle (2) | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
 | **Custom cacheKey** | ✅ test_strategy, test_cache_key | ❌ | ❌ | ✅ cache-key.test | ❌ | ❌ | ❌ | ➖ |
 | **defaultStrategy config** | ✅ test_strategy | ⚠️ MediaCacheParsingTest (CacheStrategy enum values verified) | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
@@ -169,8 +170,8 @@ Same matrix as above, adapted for C++ API:
 
 ## 3. TTL & HTTP Header Parsing
 
-| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor | L5 Browser E2E |
-|---------|--------|------------|--------|-------|-------|------------|-------------|----------------|
+| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | RN | Flutter | Capacitor | L5 Browser E2E |
+|---------|--------|------------|--------|-------|-----|---------|-----------|----------------|
 | **max-age → TTL** | ✅ test_ttl (30+ cases) | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ✅ sw-http-headers-ttl (31 tests) |
 | **no-store → immediate expire** | ✅ test_ttl | ❌ | ❌ | ✅ media-cache.test | ❌ | ❌ | ❌ | ✅ sw-http-headers-ttl |
 | **immutable → cache forever** | ✅ test_ttl | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ✅ sw-http-headers-ttl |
@@ -184,8 +185,8 @@ Same matrix as above, adapted for C++ API:
 
 ## 4. ETag / Conditional Revalidation
 
-| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor | L5 Browser E2E |
-|---------|--------|------------|--------|-------|-------|------------|-------------|----------------|
+| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | RN | Flutter | Capacitor | L5 Browser E2E |
+|---------|--------|------------|--------|-------|-----|---------|-----------|----------------|
 | **Store ETag from response** | ✅ test_etag_revalidation | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ✅ sw-etag-revalidation |
 | **Store Last-Modified** | ✅ test_etag_revalidation | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
 | **If-None-Match → 304** | ✅ test_etag_revalidation | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ✅ sw-etag-revalidation |
@@ -201,14 +202,15 @@ Same matrix as above, adapted for C++ API:
 
 ## 5. Eviction & Storage Management
 
-| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor | L5 Browser E2E |
-|---------|--------|------------|--------|-------|-------|------------|-------------|----------------|
+| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | RN | Flutter | Capacitor | L5 Browser E2E |
+|---------|--------|------------|--------|-------|-----|---------|-----------|----------------|
 | **LRU policy** | ✅ test_eviction (52 cases) | ✅ EvictionPolicyTest (4 cases: type, nativeType, eviction order, onAccess) | ❌ | ✅ eviction-policy.test (54 cases) | ❌ | ❌ | ❌ | ➖ |
 | **LFU policy** | ✅ test_eviction | ✅ EvictionPolicyTest (4 cases: type, nativeType, eviction order, onAccess) | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
 | **Decay policy** | ✅ test_eviction | ✅ EvictionPolicyTest (6 cases: type, nativeType, onAccess, sizeWeight, ageWeight, custom halflife) | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
 | **Custom policy** | ✅ test_eviction | ✅ EvictionPolicyTest (2 cases: NativeCustomEvictionPolicy stores type/config, no-op methods) | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
 | **TTL expiry** | ✅ test_eviction | ✅ instrumented (ttlZeroExpiresImmediately) | ✅ XCTest (testTtlZeroExpiresImmediately) | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
 | **Size-based eviction (maxCacheSize)** | ✅ test_eviction | ✅ instrumented (proactiveSweepReducesCacheSize, evictionReducesTotalSizeBelowTarget, entryCountDecreasesAfterEviction) | ✅ XCTest (testProactiveSweepReducesCacheSize, testEvictionReducesTotalSizeBelowTarget, testEntryCountDecreasesAfterEviction) | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
+| **Inline eviction (get() triggers evict when over budget)** | ✅ test_media_cache (EvictionIntegration.GetEvictsWhenOverBudget) | ✅ instrumented (evictionEnforcesSizeLimitAfterGet — 3×30KB into 50KB cache) | ✅ XCTest (testGetEvictsWhenOverBudget — 3×30KB into 50KB cache) | ✅ (JS calls eviction.enforceSizeLimit synchronously) | ✅ Detox (eviction) | ✅ integration_test (eviction) | ✅ Maestro (EVICTION) | ➖ |
 | **Proactive sweep (evicts when over target %)** | ✅ test_eviction (3 cases) | ✅ instrumented (3: proactiveSweepReducesCacheSize, proactiveSweepReturnsEvictedCount, backgroundSweepEvicts) | ✅ XCTest (testProactiveSweepReducesCacheSize, testBackgroundSweepEvicts) | ✅ eviction-policy.test (3 cases) | ❌ | ❌ | ❌ | ➖ |
 | **Idle cache decay** | ✅ test_eviction (7 cases) | ✅ instrumented (idleSweepEvictsWhenIdle, idleSweepOnEmptyCacheReturnsZero) | ✅ XCTest (testIdleSweepEvictsWhenIdle) | ✅ eviction-policy.test (7 cases) — see §5b | ❌ | ❌ | ❌ | ➖ |
 | **Background sweep (proactive + idle combined)** | ✅ test_eviction | ✅ instrumented (backgroundSweepEvicts) | ✅ XCTest (testBackgroundSweepEvicts) | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
@@ -216,8 +218,8 @@ Same matrix as above, adapted for C++ API:
 
 ### 5a. Pinned Entries
 
-| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor |
-|---------|--------|------------|--------|-------|-------|------------|-------------|
+| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | RN | Flutter | Capacitor |
+|---------|--------|------------|--------|-------|-----|---------|-----------|
 | **Pin survives size eviction** | ✅ test_eviction | ✅ instrumented (pinnedEntrySurvivesEviction, multiplePinnedEntriesSurviveEviction) | ✅ XCTest (testPinnedEntrySurvivesEviction, testMultiplePinnedEntriesSurvive) | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
 | **Pin survives proactive sweep** | ✅ test_eviction | ✅ instrumented (pinnedEntrySurvivesEviction) | ✅ XCTest (testPinnedEntrySurvivesEviction) | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
 | **Pin survives idle sweep** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
@@ -225,12 +227,12 @@ Same matrix as above, adapted for C++ API:
 | **Unpin allows eviction** | ✅ test_eviction | ✅ instrumented (unpinnedEntryBecomesEvictable) | ✅ XCTest (testUnpinnedEntryBecomesEvictable) | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
 | **Pinned persisted + loaded** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
 | **All-pinned prevents further eviction** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
-| **pin/unpin API at MediaCache level** | ❌ not tested at facade | ✅ instrumented (pinAndUnpinRoundTrip, getPinnedOptionPinsEntry, NativeBridge pin/unpin smoke) | ❌ | ✅ pin-unpin.test (7 cases: pin, unpin, no-op on missing, get with pinned option, persistence, round-trip) | ❌ | ❌ | ❌ |
+| **pin/unpin API at MediaCache level** | ❌ not tested at facade | ✅ instrumented (pinAndUnpinRoundTrip, getPinnedOptionPinsEntry, NativeBridge pin/unpin smoke) | ✅ XCTest (testPinAndUnpinRoundTrip, testGetWithPinnedOption) | ✅ pin-unpin.test (7 cases: pin, unpin, no-op on missing, get with pinned option, persistence, round-trip) | ❌ | ✅ integration_test (pin and unpin) | ❌ |
 
 ### 5b. Idle Cache Decay
 
-| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor |
-|---------|--------|------------|--------|-------|-------|------------|-------------|
+| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | RN | Flutter | Capacitor |
+|---------|--------|------------|--------|-------|-----|---------|-----------|
 | **computeIdleBudget: full when just active** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
 | **computeIdleBudget: halves after halfLifeDays** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
 | **computeIdleBudget: respects minBudgetBytes** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
@@ -245,8 +247,8 @@ Same matrix as above, adapted for C++ API:
 
 ### 5c. Chunk-Level Video Eviction
 
-| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor |
-|---------|--------|------------|--------|-------|-------|------------|-------------|
+| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | RN | Flutter | Capacitor |
+|---------|--------|------------|--------|-------|-----|---------|-----------|
 | **Chunk fields persist (parentKey, chunkIndex, start/end)** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
 | **getAllTopLevel excludes chunk entries** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
 | **getChunks returns sorted by index** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
@@ -278,15 +280,15 @@ Same matrix as above, adapted for C++ API:
 
 ## 7. Video Streaming
 
-| Feature | L0 C++ | L1 Android (Exo) | L1 iOS (AVPlayer) | L2 JS (MSE) | L3 RN | L3 Flutter | L3 Capacitor | L5 Browser E2E |
-|---------|--------|-------------------|-------------------|-------------|-------|------------|-------------|----------------|
-| **Streaming session (range-based)** | ✅ test_media_cache | ❌ | ✅ StreamingSessionPipelineTests (10 cases: create, requestRange+read, byte-for-byte match, progressive subrange, full prefetch, chunked reads, cacheFirst from cache, cacheOnly nil, multi-session, timeout) | ✅ streaming-e2e (26 cases) | ❌ | ❌ | ❌ | ➖ |
+| Feature | L0 C++ | L1 Android (Exo) | L1 iOS (AVPlayer) | L2 JS (MSE) | RN | Flutter | Capacitor | L5 Browser E2E |
+|---------|--------|-------------------|-------------------|-------------|-----|---------|-----------|----------------|
+| **Streaming session (range-based)** | ✅ test_media_cache | ❌ | ✅ StreamingSessionPipelineTests (10 cases: create, requestRange+read, byte-for-byte match, progressive subrange, full prefetch, chunked reads, cacheFirst from cache, cacheOnly nil, multi-session, timeout) | ✅ streaming-e2e (26 cases) | ❌ | ✅ integration_test (create/destroy session, requestRange) | ✅ Maestro (STREAMING SESSION) | ➖ |
 | **MSE session (push-based)** | ➖ | ➖ | ➖ | ✅ mse-session.test (6 cases) | ❌ | ❌ | ❌ | ❌ **gap: no SW+MSE e2e** |
 | **TeeBuffer (zero-copy)** | ✅ test_tee_buffer (35+ cases) | ❌ | ❌ | ✅ tee-buffer.test (45 cases) | ❌ | ❌ | ❌ | ➖ |
 | **Adaptive prefetch** | ✅ (adaptive_prefetch module exists) | ❌ | ❌ | ✅ adaptive-prefetch.test (17 cases) | ❌ | ❌ | ❌ | ➖ |
 | **Mid-file seek** | ➖ (done at SDK level) | ❌ | ❌ | ✅ mid-file-seek.test (9 cases) | ❌ | ❌ | ❌ | ➖ |
 | **Streaming adapter (player bridge)** | ➖ | ❌ | ❌ | ✅ streaming-adapter.test (12 cases) | ❌ | ❌ | ❌ | ➖ |
-| **DataSource (pull-based, Exo)** | ➖ | ✅ CacheDataSourceWindowTest (15 JVM: window math, constants, factory, state) + **CacheDataSourceInstrumentedTest (15 instrumented: open/read/close FULL + PROGRESSIVE, EOF detection, getUri, close→read safety, seek offset, explicit length, sequential open/close cycles, factory bg session create/reuse/destroy, cache-hit second read, byte-for-byte match, progressive large file, TransferListener callbacks, progressive no bg session)** | ➖ | ➖ | ❌ | ❌ CachedVideoPlayer | ❌ | ➖ |
+| **DataSource (pull-based, Exo)** | ➖ | ✅ CacheDataSourceWindowTest (15 JVM: window math, constants, factory, state) + **CacheDataSourceInstrumentedTest (17 instrumented: open/read/close FULL + PROGRESSIVE, EOF detection, getUri, close→read safety, seek offset, explicit length, sequential open/close cycles, factory bg session create/reuse/destroy, cache-hit second read, byte-for-byte match, progressive large file, TransferListener callbacks, progressive no bg session, eviction enforced after get)** | ➖ | ➖ | ❌ | ❌ CachedVideoPlayer | ❌ | ➖ |
 | **ResourceLoaderDelegate (pull-based, AV)** | ➖ | ➖ | ✅ CacheResourceLoaderDelegateTests (9 cases: mediacache:// scheme URL, delegate attached, known contentLength no HEAD, HEAD content-length resolution, full/progressive prefetch properties, resizeTee, deallocation cleanup, asset retains delegate) | ➖ | ❌ | ❌ CachedVideoPlayer | ❌ | ➖ |
 | **Progressive buffer controller** | ✅ `playerIdle()` cancels in progressive mode | ❌ | ➖ | ✅ progressive mode in `startCacheLoop` (4 cases) | ❌ | ❌ | ❌ | ➖ |
 | **SW video passthrough (bypass)** | ➖ | ➖ | ➖ | ⚠️ SW bypasses for MSE | ❌ | ❌ | ❌ | ❌ **gap: no e2e for video+SW** |
@@ -441,12 +443,12 @@ The codebase has **four overlapping prefetch concepts** with inconsistent naming
 
 ## 12. Events & Metrics
 
-| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | L3 RN | L3 Flutter | L3 Capacitor |
-|---------|--------|------------|--------|-------|-------|------------|-------------|
+| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | RN | Flutter | Capacitor |
+|---------|--------|------------|--------|-------|-----|---------|-----------|
 | **EventEmitter (16 types)** | ✅ test_event_emitter (14 cases) | ❌ | ❌ | ✅ event-emitter.test (7 cases) | ❌ | ❌ | ❌ |
 | **Strategy events (hit/miss/etc.)** | ✅ test_strategy_events (13) + test_strategy_lifecycle (events) | ❌ | ❌ | ✅ media-cache.test + strategy-lifecycle (events) | ❌ | ❌ | ❌ |
 | **Cache sync events** | ✅ test_cache_sync_events (6 cases) | ❌ | ❌ | ✅ cache-sync-events.test (10 cases: clean, orphaned entry, multiple orphans, mixed, empty, orphaned files, removeOrphanedFiles flag, metadata cleanup, internal key skip, timestamp) | ❌ | ❌ | ❌ |
-| **MetricsCollector** | ✅ test_metrics_collector (21 cases) | ✅ JVM (parsing) + instrumented (stats reflect data, metrics track requests, resetMetrics clears, NativeBridge stats/metrics/reset smoke) | ❌ | ✅ media-cache.test (stats) | ❌ | ❌ | ❌ |
+| **MetricsCollector** | ✅ test_metrics_collector (21 cases) | ✅ JVM (parsing) + instrumented (stats reflect data, metrics track requests, resetMetrics clears, NativeBridge stats/metrics/reset smoke) | ✅ XCTest (testStatsReflectCachedData, testMetricsTrackRequests, testResetMetricsClearsCounters) | ✅ media-cache.test (stats) | ✅ Detox (stats, metrics) | ✅ integration_test (stats, metrics, resetMetrics) | ✅ Maestro (STATS, METRICS) |
 | **Adapter events (video)** | ➖ | ❌ | ❌ | ✅ adapter-events.test (11) | ❌ | ❌ | ❌ |
 
 ---
@@ -719,7 +721,7 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 └─────────────────────────────────────────────────────────────┘
 ```
 
-| Feature | L3 RN (media-cache-react-native) | Test Status |
+| Feature | RN (media-cache-react-native) | Test Status |
 |---------|----------------------------------|-------------|
 | **Native → JS event bridge (NativeEventEmitter)** | Implemented (Android `DeviceEventEmitter`, iOS `RCTEventEmitter`) | ❌ not tested |
 | **createBackendCacheStore (JS-side store from native events)** | Implemented | ✅ backend-store.test (20 cases) — but uses mock backend, not real native |
@@ -815,9 +817,9 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 
 | Gap | Impact | Recommended Action |
 |-----|--------|-------------------|
-| ~~**Android SDK (mediacache-android)** has zero tests~~ | ✅ DONE: 10 test files, 148 tests (78 JVM + 70 instrumented). Full lifecycle, strategies, pin/unpin, connectivity, **eviction (13 instrumented: proactive/idle/background sweep, LRU ordering, pinned survival, size reduction)**. | Remaining: CacheDataSource instrumented open/read/close with real sessions |
-| ~~**iOS SDK (MediaCacheKit)** has 1 test file (HLS rewriter only)~~ | ✅ DONE: 2 test files, 54 XCTests (20 HLS rewriter + 21 lifecycle + 13 eviction). Full MediaCache facade, strategies, pin/unpin, connectivity, eviction (LRU/LFU/Decay, proactive/idle/background sweep, pinned survival). | Remaining: CacheResourceLoaderDelegate, streaming session, HLS proxy integration |
-| ~~**CacheDataSource (Android Exo)** partially tested~~ | ✅ DONE: JVM (15) + Instrumented (15) = 30 tests. CacheDataSourceInstrumentedTest covers open/read/close with real JNI for both FULL and PROGRESSIVE prefetch, seek simulation, factory background session lifecycle, cache-hit verification, byte-for-byte match, large-file progressive window extension, TransferListener callbacks. | Remaining: ProgressiveBufferController integration with real ExoPlayer |
+| ~~**Android SDK (mediacache-android)** has zero tests~~ | ✅ DONE: 11 test files, 165 tests (78 JVM + 87 instrumented). Full lifecycle, strategies, pin/unpin, connectivity, **eviction (13 instrumented: proactive/idle/background sweep, LRU ordering, pinned survival, size reduction, inline eviction via get), CacheDataSource (17 instrumented)**. | Remaining: WorkManager CacheSweepWorker scheduling, ProgressiveBufferController integration |
+| ~~**iOS SDK (MediaCacheKit)** has 1 test file (HLS rewriter only)~~ | ✅ DONE: 3 test files, 74 XCTests (21 HLS rewriter + 21 lifecycle + 13 eviction incl. inline get→evict + 10 streaming session + 9 resource loader delegate). Full MediaCache facade, strategies, pin/unpin, connectivity, eviction (LRU/LFU/Decay, proactive/idle/background sweep, pinned survival, **inline eviction on get()**). | Remaining: AVPlayer integration with real media, HLS proxy integration |
+| ~~**CacheDataSource (Android Exo)** partially tested~~ | ✅ DONE: JVM (15) + Instrumented (17) = 32 tests. CacheDataSourceInstrumentedTest covers open/read/close with real JNI for both FULL and PROGRESSIVE prefetch, seek simulation, factory background session lifecycle, cache-hit verification, byte-for-byte match, large-file progressive window extension, TransferListener callbacks, eviction enforcement. | Remaining: ProgressiveBufferController integration with real ExoPlayer |
 | ~~**CacheResourceLoaderDelegate (iOS AVPlayer)** not tested~~ | ✅ DONE: 19 XCTests (10 StreamingSessionPipeline + 9 CacheResourceLoaderDelegate). StreamingSession: full native C++ round-trip (createSession→requestRange→readBlocking), progressive/full strategies, caching, multi-session, timeout. Delegate: scheme URL, attachment, content-length, prefetch properties, resizeTee, deallocation. | Remaining: AVPlayer integration test with real media loading |
 | ~~**Capacitor plugin** has zero tests~~ | ✅ DONE: **41 Vitest tests in 2 files.** `web.test.ts` (22): lifecycle, core API, streaming, eviction. `media-cache-player.test.ts` (19): MediaCachePlayerElement custom element lifecycle, create/play/pause/seek/setFullscreen, destroy, event dispatch, connectedCallback/disconnectedCallback, plugin-unavailable. | Remaining: iOS/Android native bridge plugin tests (MediaCachePlugin.kt, MediaCachePlugin.swift) |
 | ~~**Flutter plugin** has zero tests~~ | ✅ DONE: 27 Dart MethodChannel tests (`media_cache_android_test.dart`): lifecycle (init, error, dispose, idempotent), core API (get, null, has, invalidate, invalidateByTag, clear, pin/unpin, stats, metrics, resetMetrics, listAll, sync), streaming (createSession, readBlocking, empty range, getTotalSize, bufferedRanges, destroySession), type serialization (eviction string, EvictionPolicyWithConfig, sweep/decay flags, videoChunking, disposed throws). | Remaining: **`MediaCacheWeb` (Dart web impl, needs `dart:js_interop` browser env — `dart test -p chrome`)**, widget tests for CachedVideoPlayer, integration_test for native channel |
@@ -921,19 +923,17 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 
 | Layer | Test Files | Test Cases | Notes |
 |-------|-----------|------------|-------|
-| **L0 C++ (libmediacache)** | 23 | ~513 | GTest; comprehensive core coverage (+21 strategy lifecycle, +8 video chunk eviction, +1 basePath isolation, +1 idle budget disabled) |
-| **L1 Android SDK** | 11 | 163 | JVM unit (78): OkHttpExecutor (14), EvictionPolicy (20), MediaCache parsing (16), CacheDataSource window (15), CacheSweepWorker config (9), ConnectivityBridge (4). **Instrumented (85):** NativeBridge JNI smoke (27), MediaCache round-trip (25), ConnectivityBridge (5), Eviction (13), **CacheDataSource (15: open/read/close FULL+PROGRESSIVE, EOF, getUri, close safety, seek offset, explicit length, sequential cycles, factory bg session create/reuse/destroy, cache-hit, byte-match, progressive large file, TransferListener, progressive no bg session)** |
-| **L1 iOS SDK** | 3 | 73 | XCTest via SwiftPM. HlsPlaylistRewriterTests (21). MediaCacheLifecycleTests (21). MediaCacheEvictionTests (12). **StreamingSessionPipelineTests (10: session create, requestRange+read, byte-for-byte match, progressive subrange, full prefetch, chunked reads, cacheFirst from cache, cacheOnly nil, multi-session, timeout).** **CacheResourceLoaderDelegateTests (9: mediacache:// scheme, delegate attached, known contentLength, HEAD resolution, full/progressive properties, resizeTee, deallocation, asset retention)** |
+| **L0 C++ (libmediacache)** | 23 | 514 | GTest; comprehensive core coverage (+21 strategy lifecycle, +8 video chunk eviction, +1 basePath isolation, +1 idle budget disabled, +1 eviction integration: get→evict) |
+| **L1 Android SDK** | 11 | 165 | JVM unit (78): OkHttpExecutor (14), EvictionPolicy (20), MediaCache parsing (16), CacheDataSource window (15), CacheSweepWorker config (9), ConnectivityBridge (4). **Instrumented (87):** NativeBridge JNI smoke (27), MediaCache round-trip (25), ConnectivityBridge (5), Eviction (13: proactive/idle/background sweep, LRU ordering, pinned survival, size reduction, **inline eviction via get**), **CacheDataSource (17: open/read/close FULL+PROGRESSIVE, EOF, getUri, close safety, seek offset, explicit length, sequential cycles, factory bg session create/reuse/destroy, cache-hit, byte-match, progressive large file, TransferListener, progressive no bg session, eviction enforced)** |
+| **L1 iOS SDK** | 3 | 74 | XCTest via SwiftPM. HlsPlaylistRewriterTests (21). MediaCacheLifecycleTests (21). MediaCacheEvictionTests (13: proactive/idle/background sweep, LRU ordering, pinned survival, LFU, Decay, size reduction, **inline eviction via get**). **StreamingSessionPipelineTests (10: session create, requestRange+read, byte-for-byte match, progressive subrange, full prefetch, chunked reads, cacheFirst from cache, cacheOnly nil, multi-session, timeout).** **CacheResourceLoaderDelegateTests (9: mediacache:// scheme, delegate attached, known contentLength, HEAD resolution, full/progressive properties, resizeTee, deallocation, asset retention)** |
 | **L2 JS core (media-cache)** | 62 | ~1,058 | Vitest; strong coverage (+10 cache sync events, +9 multi-instance, +7 pin/unpin, +5 indexStorage config, +12 metrics, +17 generic data, +18 React hooks/components, +41 SW handler, +10 SW multi-instance, +19 ETag, +69 metadata, +11 credentials, +6 prefetch config, +4 progressive/full download mode, +14 RN hooks) |
 | **L2 JS bench (Vitest bench)** | 1 | 7 benchmarks | MemoryStorage write/read, strategy overhead, metadata ops |
 | **L2 JS e2e (Playwright)** | 12 | ~148 | SW + browser storage focus (+10 auth, +17 perf comparison, +11 SW video stream-while-cache, +8 SW multi-instance routing) |
-| **L3 React Native (JS layer)** | 10 | 153 | backend-store.test (20) + use-cached-entry.test (7) + rn-hooks.test (14) + storage-adapters.test (30) + platform-storage.test (12) + player-adapter.test (8) + **js-backend.test (19: constructor, inner, get mapping/cancel/onProgress, has, invalidate, clear, stats, metrics, list, getEntry/null, on/unsub/unknown, createVideoSource, destroy, createJSBackend)** + **factory.test (9: web/default/unknown resolution, preference, error throwing, createStore option)** + **context.test (5: CacheProvider provides backend, throws without provider, re-render update, CacheBackendContext export, null value throws)** + **memory-pressure.test (8: handler shape, trigger levels, no-op without callback, AppState sub, undefined sub, destroy removes subs, idempotent destroy, trigger after destroy)** |
-| **L3 RN Native Bridge** | 2 | 49 | **MediaCache.test (31: serializeConfig defaults/strategies/retry/sweep/decay/chunking/allOptions, MediaCache create, get+options+null, has, invalidate, pin/unpin, invalidateByTag, clear, stats, metrics, resetMetrics, listAll, getEntry+null, sync, cancel/cancelAll, createVideoSource, createStreamingSession+strategies, destroySession, getBufferedRanges, getTotalSize, requestRange/sessionPlayerIdle, destroy idempotent, methods-throw-after-destroy)** + **native-backend.test (18: create, cacheInstanceId, get mapping, has, invalidate, clear, stats, metrics, list+pinned-default, getEntry+null, on+unknown, createVideoSource, cancel/cancelAll, getBufferedRanges, getTotalSize, destroy, createNativeBackend factory)** |
-| **L3 Flutter** | 1 | 27 | **media_cache_android_test.dart (27: Lifecycle init/error/dispose/idempotent, Core API get/null/has/invalidate/invalidateByTag/clear/pin-unpin/stats/metrics/resetMetrics/listAll/sync, Streaming createSession/readBlocking/empty/getTotalSize/bufferedRanges/destroySession, Types eviction-string/EvictionPolicyWithConfig/sweep-decay/videoChunking/disposed-throws)** |
-| **L3 Capacitor** | 2 | 41 | **web.test.ts (22: Lifecycle create/destroy/unknown-id, Core API get/null/has/invalidate/invalidateByTag/clear/pin-unpin/getStats/getMetrics/resetMetrics/listAll, Streaming createSession/requestRange/playerIdle/destroySession, Eviction markActive/proactiveSweep/idleSweep/backgroundSweep)** + **media-cache-player.test (19: initial state, create+args+idempotent+eventSub, play/pause/seek/setFullscreen, destroy+idempotent, player-update/player-error/ignore-other-id events, connectedCallback styles, disconnectedCallback destroy, plugin-unavailable)** |
+| **RN** (bridge mocks + Detox device E2E) | 13 | 215 | **Bridge mocks (202):** JS layer (10 files, 153): backend-store (20), use-cached-entry (7), rn-hooks (14), storage-adapters (30), platform-storage (12), player-adapter (8), js-backend (19), factory (9), context (5), memory-pressure (8). Native bridge (2 files, 49): MediaCache.test (31), native-backend.test (18). **Device E2E (13):** Detox on Android/iOS — get miss/hit, has, invalidate, clear, stats, metrics, events, list, strategies, getEntry, **eviction**. |
+| **Flutter** (MethodChannel mocks + integration_test device E2E) | 2 | 48 | **Bridge mocks (27):** media_cache_android_test.dart — lifecycle, core API, streaming, types. **Device E2E (21):** integration_test on Android/iOS — lifecycle, get/has, invalidate/clear, pin/unpin, invalidateByTag, strategies, stats, metrics, listAll/sync, events, streaming, **eviction**. |
+| **Capacitor** (web plugin mocks + Maestro device E2E) | 3 | 55 | **Bridge mocks (41):** web.test.ts (22: lifecycle, core API, streaming, eviction sweeps) + media-cache-player.test (19: custom element lifecycle, playback, events). **Device E2E (14 steps):** Maestro YAML flow on Android/iOS — get miss/hit, has, invalidate, clear, stats, metrics, list, events, strategies, streaming, **eviction**. |
 | **L4 Framework bindings** | 8 | ~54 | Mostly binding-level, no component tests |
-| **L5 Test apps** | 0 | 0 | Manual testing only |
-| **Total** | **131** | **~2,273+** | |
+| **Total** | **131+** | **~2,325+** | |
 
 ---
 
@@ -950,8 +950,8 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 9. ~~**Add auth endpoints to test simulator**~~ — ✅ DONE: Added `/cdn/auth/*` (Bearer token `test-token-abc123` → 401 on miss) and `/cdn/cookie/*` (session cookie `sid=e2e-session-xyz` → 403 on miss) routes to e2e Vite plugin. 10 Playwright e2e tests in `sw-auth.spec.ts` covering: valid Bearer succeeds + caches, missing Bearer → 401, per-request header override, Authorization in request log, cached auth entry skips re-fetch, valid cookie succeeds, missing cookie → 403, cookie-authed cached, network-only with auth, SWR with auth.
 10. **Fix Capacitor iOS bugs** (P2 parity issues above) — quick wins before adding tests
 11. ~~**JS index & metadata tests**~~ — ✅ DONE: 69 tests in `metadata-store.test.ts` covering CRUD, persist/load roundtrip, namespace isolation, legacy migration, corrupt JSON, createEntry defaults, markStale/getExpired, getByTag/getByPattern, updateLastAccess, upsertStreamingEntry, chunk helpers, aggregateParent, getEvictionCandidates, MemoryIndexStorage, StorageBackedIndexStorage.
-12. ~~**Android SDK tests** (JUnit + instrumented)~~ — ✅ DONE: **163 tests in 11 files.** JVM unit (78): OkHttpExecutorTest (14), EvictionPolicyTest (20), MediaCacheParsingTest (16), CacheDataSourceWindowTest (15), CacheSweepWorkerConfigTest (9), ConnectivityBridgeTest (4). **Instrumented (85):** NativeBridgeInstrumentedTest (27), MediaCacheInstrumentedTest (25), ConnectivityBridgeInstrumentedTest (5), EvictionInstrumentedTest (13), **CacheDataSourceInstrumentedTest (15: open/read/close FULL+PROGRESSIVE with real JNI readBlocking, EOF detection, getUri, close→read safety, seek at non-zero offset, explicit DataSpec length, sequential open/close cycles, factory bg session create/reuse/destroy, cache-hit second read, byte-for-byte match, progressive 6MB large file, TransferListener callbacks, progressive no bg session).** **Remaining:** WorkManager CacheSweepWorker scheduling, ProgressiveBufferController integration.
-13. ~~**iOS SDK tests** (XCTest)~~ — ✅ DONE: **73 tests in 3 files.** HlsPlaylistRewriterTests (21), MediaCacheLifecycleTests (21), MediaCacheEvictionTests (12), **StreamingSessionPipelineTests (10: session create, requestRange+read byte-for-byte, progressive subrange, full prefetch, chunked reads, cacheFirst from cache, cacheOnly nil for uncached, multi-session same key, unrequested range timeout).** **CacheResourceLoaderDelegateTests (9: mediacache:// scheme URL, delegate attached via associated object, known contentLength skips HEAD, HEAD content-length resolution, full/progressive prefetch properties, resizeTee no-crash, deallocation cleanup via weak ref, asset retains delegate).** **Remaining:** AVPlayer integration test with real media loading, HLS proxy integration.
+12. ~~**Android SDK tests** (JUnit + instrumented)~~ — ✅ DONE: **165 tests in 11 files.** JVM unit (78): OkHttpExecutor (14), EvictionPolicy (20), MediaCache parsing (16), CacheDataSource window (15), CacheSweepWorker config (9), ConnectivityBridge (4). **Instrumented (87):** NativeBridgeInstrumentedTest (27), MediaCacheInstrumentedTest (25), ConnectivityBridgeInstrumentedTest (5), EvictionInstrumentedTest (13: proactive/idle/background sweep, LRU ordering, pinned survival, inline eviction via get), **CacheDataSourceInstrumentedTest (17: open/read/close FULL+PROGRESSIVE with real JNI readBlocking, EOF detection, getUri, close→read safety, seek offset, explicit length, sequential cycles, factory bg session, cache-hit, byte-match, progressive large file, TransferListener, progressive no bg session, eviction enforced).** **Remaining:** WorkManager CacheSweepWorker scheduling, ProgressiveBufferController integration.
+13. ~~**iOS SDK tests** (XCTest)~~ — ✅ DONE: **74 tests in 3 files.** HlsPlaylistRewriterTests (21), MediaCacheLifecycleTests (21), MediaCacheEvictionTests (13: proactive/idle/background sweep, LRU/LFU/Decay, pinned survival, **inline eviction via get**), **StreamingSessionPipelineTests (10: session create, requestRange+read byte-for-byte, progressive subrange, full prefetch, chunked reads, cacheFirst from cache, cacheOnly nil for uncached, multi-session same key, unrequested range timeout).** **CacheResourceLoaderDelegateTests (9: mediacache:// scheme URL, delegate attached, known contentLength, HEAD resolution, full/progressive properties, resizeTee, deallocation, asset retention).** **Remaining:** AVPlayer integration test with real media, HLS proxy integration.
 14. ~~**RN state sync**~~ — ✅ PARTIAL: RN hooks tested: `useCachedVideo` (7 tests: loading, resolve, null/undefined URL, error, cancel, URL change), `useBackendEvents` (4 tests: matching event, non-matching, unmount unsub, latest ref), `usePlayerAdapter` (3 tests: null/undefined, unmount cleanup). `createBackendCacheStore` already had 20 tests. **Remaining:** Redux/Zustand adapters for RN, Detox end-to-end for native→JS pipeline.
 15. ~~**SW handler unit tests**~~ — ✅ DONE: 24 tests in `sw-handler.test.ts` covering `parseRangeHeader` (12 cases: both bounds, open-ended, suffix, clamp, malformed, edge), `buildRangeResponse` (status/headers/body), `keyToUrl`/`urlToKey` roundtrip (unicode, special chars), `keyToFilename`/`filenameToKey` roundtrip (OPFS-safe, slashes, unicode, empty).
 16. ~~**JS ETag strategy tests**~~ — ✅ DONE: 19 tests in `etag-revalidation.test.ts` mirroring C++ `test_etag_revalidation.cpp`. Covers ETag/LM storage, conditional headers (INM, IMS, both, none), 304 handling (revalidated status, TTL refresh, stale clear), ETag mismatch re-download, network-only skip, SWR background revalidation, LM-only path, persist/load roundtrip.
@@ -962,7 +962,7 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 21. ~~**SW multi-instance routing**~~ — ✅ DONE: `appendInstanceTag()` in `media-cache.ts` tags `immediateUri` with `?__mc={name}` when `config.name` is set + SW controlled. `parseInstanceTag()` in `sw/handler.ts` strips `__mc` and routes to per-instance config (`SWInstanceConfig` type with `cacheName`, `storage`, `resolveKey`, `rangeStorage`). `instances` map on `SWHandlerConfig`. Zero overhead for single/unnamed instances. 27 unit tests (`sw-handler.test.ts`: parseInstanceTag + appendInstanceTag), 10 handler integration tests (`sw-multi-instance.test.ts`: routing, crosstalk, fallback, resolveKey inheritance, urlPatterns interaction, clean URL fallback), 8 Playwright e2e tests (`sw-multi-instance.spec.ts`: immediateUri tagging, separate buckets, no crosstalk, direct fetch, `__mc` strip, `<img>` load, full roundtrip).
 22. ~~**RN / Flutter / Capacitor bridge tests**~~ — ✅ DONE (Phase 1 + Phase 2): **Phase 1 (99 tests):** RN storage-adapters (30), platform-storage (12), player-adapter (8). Flutter MethodChannel (27). Capacitor web plugin (22). **Phase 2 (109 new tests):** **RN JS layer (41 new in 4 files):** `js-backend.test.ts` (19: JsBackend wraps createMediaCache, maps BackendCacheResult/Stats/Metrics/Entry, cancel propagation, onProgress forwarding, event subscription/unsubscribe, createVideoSource, destroy), `factory.test.ts` (9: createReactNativeCache platform resolution web/unknown/default, preference rules, error throwing, createStore option), `context.test.tsx` (5: CacheProvider, useCacheBackend throw/update, CacheBackendContext export), `memory-pressure.test.ts` (8: trigger, AppState subscription, destroy cleanup). **RN Native Bridge (49 new in 2 files):** `MediaCache.test.ts` (31: serializeConfig all fields/strategies/backoff/sweep/decay/chunking, MediaCache.create, full API surface through mocked TurboModule, get with all options, destroy idempotent, methods-throw-after-destroy), `native-backend.test.ts` (18: NativeBackend wraps MediaCache, maps all Backend* types, cacheInstanceId, event subscription, cancel/cancelAll, streaming, createNativeBackend factory). **Capacitor Player (19 new):** `media-cache-player.test.ts` (19: MediaCachePlayerElement custom element lifecycle, create/play/pause/seek/setFullscreen, destroy+cleanup, videoPlaybackEvent→CustomEvent dispatch, error handling, connectedCallback/disconnectedCallback, plugin-unavailable). **Remaining gaps:** Flutter `MediaCacheWeb` (Dart, needs `dart:js_interop` browser env — cannot unit test without Chrome), native Kotlin/Swift plugin code (requires device/emulator), Detox/Maestro for RN end-to-end
 23. **HLS/DASH e2e** — requires mock streaming server infra
-24. **Mobile e2e (Detox / Maestro)** — full integration on real devices
+24. ~~**Mobile e2e (Detox / Maestro)**~~ — ✅ DONE: **RN Detox** (13 tests: get miss/hit, has, invalidate, clear, stats, metrics, events, list, strategies, getEntry, eviction). **Flutter integration_test** (21 tests: lifecycle, get/has, invalidate/clear, pin/unpin, invalidateByTag, strategies, stats, metrics, listAll/sync, events, streaming, eviction). **Capacitor Maestro** (14-step flow: get miss/hit, has, invalidate, clear, stats, metrics, list, events, strategies, streaming, eviction). All runnable via `make e2e-all` / `make e2e-android` / `make e2e-ios`. **Root Makefile** also includes `make test-js`, `make test-js-e2e` (Playwright), `make test-cpp` (GTest), `make test-unit`, `make test-all`.
 
 ---
 

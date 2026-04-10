@@ -380,7 +380,8 @@ final class MediaCacheEvictionTests: XCTestCase {
         let b = body(2000)
         for i in 0..<5 { server.enqueue(b); _ = fetchOk(cache, "/file\(i).txt") }
 
-        XCTAssertGreaterThan(cache.stats.totalSize, 8000)
+        // Inline eviction caps at maxSize; proactive target is 50% = 4000
+        XCTAssertGreaterThan(cache.stats.totalSize, 4000)
 
         let evicted = cache.runProactiveSweep()
 
@@ -393,9 +394,9 @@ final class MediaCacheEvictionTests: XCTestCase {
     func testPinnedEntrySurvivesEviction() {
         let cache = makeCache(maxSizeBytes: 8000, proactiveSweepTarget: 50.0)
         let b = body(2000)
-        for i in 0..<5 { server.enqueue(b); _ = fetchOk(cache, "/pf\(i).txt") }
-
-        cache.pin(server.url("/pf0.txt"))
+        // Pin item 0 at fetch time so inline eviction skips it
+        server.enqueue(b); _ = fetchOk(cache, "/pf0.txt", options: GetOptions(pinned: true))
+        for i in 1..<5 { server.enqueue(b); _ = fetchOk(cache, "/pf\(i).txt") }
 
         cache.runProactiveSweep()
 
@@ -410,10 +411,10 @@ final class MediaCacheEvictionTests: XCTestCase {
     func testMultiplePinnedEntriesSurvive() {
         let cache = makeCache(maxSizeBytes: 8000, proactiveSweepTarget: 50.0)
         let b = body(2000)
-        for i in 0..<5 { server.enqueue(b); _ = fetchOk(cache, "/mp\(i).txt") }
-
-        cache.pin(server.url("/mp0.txt"))
-        cache.pin(server.url("/mp1.txt"))
+        // Pin items 0 and 1 at fetch time so inline eviction skips them
+        server.enqueue(b); _ = fetchOk(cache, "/mp0.txt", options: GetOptions(pinned: true))
+        server.enqueue(b); _ = fetchOk(cache, "/mp1.txt", options: GetOptions(pinned: true))
+        for i in 2..<5 { server.enqueue(b); _ = fetchOk(cache, "/mp\(i).txt") }
 
         cache.runProactiveSweep()
 
@@ -474,8 +475,9 @@ final class MediaCacheEvictionTests: XCTestCase {
         let b = body(2000)
         for i in 0..<6 { server.enqueue(b); _ = fetchOk(cache, "/sz\(i).txt") }
 
+        // Inline eviction caps at maxSize; still above proactive target of 4000
         let before = cache.stats.totalSize
-        XCTAssertGreaterThan(before, 8000)
+        XCTAssertGreaterThan(before, 4000)
 
         cache.runProactiveSweep()
 
@@ -491,11 +493,13 @@ final class MediaCacheEvictionTests: XCTestCase {
         let b = body(2000)
         for i in 0..<5 { server.enqueue(b); _ = fetchOk(cache, "/ec\(i).txt") }
 
-        XCTAssertEqual(cache.stats.entryCount, 5)
+        // Inline eviction may have already removed 1 entry; at least 4 remain
+        let countBefore = cache.stats.entryCount
+        XCTAssertGreaterThanOrEqual(countBefore, 4)
 
         cache.runProactiveSweep()
 
-        XCTAssertLessThan(cache.stats.entryCount, 5)
+        XCTAssertLessThan(cache.stats.entryCount, countBefore)
     }
 
     // ─── Clear then sweep evicts nothing ─────────────────────────
@@ -517,9 +521,10 @@ final class MediaCacheEvictionTests: XCTestCase {
     func testUnpinnedEntryBecomesEvictable() {
         let cache = makeCache(maxSizeBytes: 8000, proactiveSweepTarget: 50.0)
         let b = body(2000)
-        for i in 0..<5 { server.enqueue(b); _ = fetchOk(cache, "/unp\(i).txt") }
+        // Pin item 0 at fetch time, then unpin after filling cache
+        server.enqueue(b); _ = fetchOk(cache, "/unp0.txt", options: GetOptions(pinned: true))
+        for i in 1..<5 { server.enqueue(b); _ = fetchOk(cache, "/unp\(i).txt") }
 
-        cache.pin(server.url("/unp0.txt"))
         cache.unpin(server.url("/unp0.txt"))
 
         cache.runProactiveSweep()
@@ -556,5 +561,19 @@ final class MediaCacheEvictionTests: XCTestCase {
 
         let evicted = cache.runProactiveSweep()
         XCTAssertGreaterThan(evicted, 0)
+    }
+
+    // ─── Inline eviction keeps cache within maxSize ──────────────
+
+    func testGetEvictsWhenOverBudget() {
+        let maxSize: Int64 = 50 * 1024
+        let cache = makeCache(maxSizeBytes: maxSize)
+        let b = body(30 * 1024)
+        for i in 0..<3 { server.enqueue(b); _ = fetchOk(cache, "/evict\(i).bin") }
+
+        XCTAssertLessThanOrEqual(
+            cache.stats.totalSize, maxSize,
+            "Cache totalSize (\(cache.stats.totalSize)) should be <= maxSize (\(maxSize)) after inline eviction"
+        )
     }
 }

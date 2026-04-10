@@ -76,7 +76,8 @@ class EvictionInstrumentedTest {
         repeat(5) { server.enqueue(MockResponse().setBody(b).setResponseCode(200)) }
 
         repeat(5) { i -> fetchAssertOk("/file$i.txt") }
-        assertTrue("Cache should exceed max before sweep", cache.stats().totalSize > 8000)
+        // Inline eviction caps at maxSize; proactive target is 50% = 4000
+        assertTrue("Cache should exceed proactive target before sweep", cache.stats().totalSize > 4000)
 
         val evicted = cache.runProactiveSweep()
 
@@ -92,8 +93,9 @@ class EvictionInstrumentedTest {
         val b = body(2000)
         repeat(5) { server.enqueue(MockResponse().setBody(b).setResponseCode(200)) }
 
-        repeat(5) { i -> fetchAssertOk("/pf$i.txt") }
-        cache.pin(url("/pf0.txt"))
+        // Pin item 0 at fetch time so inline eviction skips it
+        fetchAssertOk("/pf0.txt", GetOptions(pinned = true))
+        for (i in 1..4) fetchAssertOk("/pf$i.txt")
 
         cache.runProactiveSweep()
 
@@ -180,9 +182,10 @@ class EvictionInstrumentedTest {
         val b = body(2000)
         repeat(5) { server.enqueue(MockResponse().setBody(b).setResponseCode(200)) }
 
-        repeat(5) { i -> fetchAssertOk("/mp$i.txt") }
-        cache.pin(url("/mp0.txt"))
-        cache.pin(url("/mp1.txt"))
+        // Pin items 0 and 1 at fetch time so inline eviction skips them
+        fetchAssertOk("/mp0.txt", GetOptions(pinned = true))
+        fetchAssertOk("/mp1.txt", GetOptions(pinned = true))
+        for (i in 2..4) fetchAssertOk("/mp$i.txt")
 
         cache.runProactiveSweep()
 
@@ -200,8 +203,9 @@ class EvictionInstrumentedTest {
 
         repeat(6) { i -> fetchAssertOk("/sz$i.txt") }
 
+        // Inline eviction caps at maxSize; still above proactive target of 4000
         val before = cache.stats().totalSize
-        assertTrue("Should exceed max before sweep", before > 8000)
+        assertTrue("Should exceed proactive target before sweep", before > 4000)
 
         cache.runProactiveSweep()
 
@@ -253,8 +257,9 @@ class EvictionInstrumentedTest {
         val b = body(2000)
         repeat(5) { server.enqueue(MockResponse().setBody(b).setResponseCode(200)) }
 
-        repeat(5) { i -> fetchAssertOk("/unp$i.txt") }
-        cache.pin(url("/unp0.txt"))
+        // Pin item 0 at fetch time, then unpin after filling cache
+        fetchAssertOk("/unp0.txt", GetOptions(pinned = true))
+        for (i in 1..4) fetchAssertOk("/unp$i.txt")
         cache.unpin(url("/unp0.txt"))
 
         cache.runProactiveSweep()
@@ -271,8 +276,9 @@ class EvictionInstrumentedTest {
         repeat(5) { server.enqueue(MockResponse().setBody(b).setResponseCode(200)) }
 
         repeat(5) { i -> fetchAssertOk("/ec$i.txt") }
+        // Inline eviction may have already removed 1 entry; at least 4 remain
         val countBefore = cache.stats().entryCount
-        assertEquals(5, countBefore)
+        assertTrue("Should have at least 4 entries", countBefore >= 4)
 
         cache.runProactiveSweep()
 

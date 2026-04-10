@@ -21,6 +21,7 @@ import { useCacheId } from '../App';
 
 const TEST_URL_A = 'https://picsum.photos/200/200';
 const TEST_URL_B = 'https://picsum.photos/300/300';
+const TEST_URL_C = 'https://picsum.photos/400/400';
 
 type Result = { ok: boolean; data?: unknown; error?: string };
 
@@ -184,6 +185,28 @@ const TestRunnerPage: React.FC = () => {
         });
         await MediaCache.destroyStreamingSession({ cacheId, sessionId });
         return { ok: true, data: { sessionId } };
+      },
+    },
+    {
+      id: 'eviction',
+      label: 'eviction',
+      fn: async (): Promise<Result> => {
+        const { cacheId: smallId } = await MediaCache.create({
+          config: { name: 'eviction_test', maxSizeBytes: 50 * 1024 },
+        });
+        try {
+          await MediaCache.get({ cacheId: smallId, url: TEST_URL_A });
+          await MediaCache.get({ cacheId: smallId, url: TEST_URL_B });
+          await MediaCache.get({ cacheId: smallId, url: TEST_URL_C });
+          const s = await MediaCache.getStats({ cacheId: smallId });
+          const maxSize = 50 * 1024;
+          return {
+            ok: s.totalSize <= maxSize,
+            data: { totalSize: s.totalSize, maxSize },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: smallId });
+        }
       },
     },
   ];

@@ -108,3 +108,10 @@ appId: ${APP_ID}
     visible: "RESULT OK"
     timeout: 10000
 - assertVisible: "RESULT OK"
+
+# ── eviction ──────────────────────────────────────────────
+- tapOn: "EVICTION"
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 30000
+- assertVisible: "RESULT OK"

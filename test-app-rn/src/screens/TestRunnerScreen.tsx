@@ -16,9 +16,11 @@ import {
   Platform,
 } from 'react-native';
 import { useCacheBackend } from 'media-cache/react-native';
+import { createNativeBackend } from 'media-cache-react-native';
 
 const TEST_URL_A = 'https://picsum.photos/200/200';
 const TEST_URL_B = 'https://picsum.photos/300/300';
+const TEST_URL_C = 'https://picsum.photos/400/400';
 
 type Result = { ok: boolean; data?: unknown; error?: string };
 
@@ -181,6 +183,29 @@ export function TestRunnerScreen() {
           ok: entry !== null && entry.complete,
           data: entry ? { key: entry.key, complete: entry.complete, totalSize: entry.totalSize } : null,
         };
+      },
+    },
+    {
+      id: 'eviction',
+      label: 'eviction',
+      fn: async () => {
+        const smallCache = await createNativeBackend({
+          name: 'eviction_test',
+          maxSizeBytes: 50 * 1024,
+        });
+        try {
+          await smallCache.get(TEST_URL_A);
+          await smallCache.get(TEST_URL_B);
+          await smallCache.get(TEST_URL_C);
+          const s = await smallCache.stats();
+          const maxSize = 50 * 1024;
+          return {
+            ok: s.totalSize <= maxSize,
+            data: { totalSize: s.totalSize, maxSize },
+          };
+        } finally {
+          await smallCache.destroy();
+        }
       },
     },
   ];

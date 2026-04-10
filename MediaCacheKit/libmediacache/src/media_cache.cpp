@@ -168,13 +168,19 @@ GetResult MediaCache::get(const std::string& url, const GetOptions& opts) {
     if (opts.pinned && result.error.empty()) {
         pin(result.key);
     }
+    eviction_->evict();
     return result;
 }
 
 void MediaCache::getAsync(const std::string& url, const GetOptions& opts,
                           std::function<void(GetResult)> onComplete,
                           std::function<void(std::string)> onError) {
-    strategy_->getAsync(url, opts, std::move(onComplete), std::move(onError));
+    strategy_->getAsync(url, opts,
+        [this, onComplete](GetResult result) {
+            eviction_->evict();
+            if (onComplete) onComplete(std::move(result));
+        },
+        std::move(onError));
 }
 
 bool MediaCache::has(const std::string& key) {

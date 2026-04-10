@@ -131,4 +131,13 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.complete, true);
     assert.ok(r.data?.totalSize > 0, `totalSize should be > 0, got ${r.data?.totalSize}`);
   });
+
+  it("eviction: cache size stays within maxSize after exceeding budget", async () => {
+    const r = await tapAndWaitForResult("eviction", 30000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.ok(
+      r.data?.totalSize <= r.data?.maxSize,
+      `totalSize (${r.data?.totalSize}) should be <= maxSize (${r.data?.maxSize})`,
+    );
+  });
 });

@@ -181,6 +181,8 @@ class CacheDataSource(
         if (sessionPtr != 0L) {
             refreshTotalSizeIfNeeded()
         }
+        if (remainingBytes == 0L) return C.RESULT_END_OF_INPUT
+
         if (prefetchStrategy == VideoPrefetchStrategy.PROGRESSIVE && sessionPtr != 0L) {
             maybeExtendWindow()
         }
@@ -206,9 +208,20 @@ class CacheDataSource(
             if (!opened) return C.RESULT_END_OF_INPUT
             bytesRead = result
         } else {
-            bytesRead = NativeBridge.readBlocking(
+            var result = NativeBridge.readBlocking(
                 nativeCachePtr, currentKey, currentOffset, buffer, offset, toRead
             )
+            if (result <= 0 && remainingBytes == C.LENGTH_UNSET.toLong()) {
+                refreshTotalSizeIfNeeded()
+                if (remainingBytes == 0L) return C.RESULT_END_OF_INPUT
+                if (remainingBytes > 0) {
+                    val retryRead = minOf(length.toLong(), remainingBytes).toInt()
+                    result = NativeBridge.readBlocking(
+                        nativeCachePtr, currentKey, currentOffset, buffer, offset, retryRead
+                    )
+                }
+            }
+            bytesRead = result
         }
 
         if (bytesRead <= 0) {
