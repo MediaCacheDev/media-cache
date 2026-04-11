@@ -39,6 +39,7 @@ class MediaCache {
   Future<CacheMetrics> metrics() async => throw UnsupportedError('Not supported');
   Future<void> resetMetrics() async => throw UnsupportedError('Not supported');
   Future<List<CacheEntry>> listAll() async => throw UnsupportedError('Not supported');
+  Future<CacheEntry?> getEntry(String key) async => throw UnsupportedError('Not supported');
   Future<SyncResult> sync({bool removeOrphans = true}) async =>
       throw UnsupportedError('Not supported');
   Future<void> enqueueDownload(String key, String url,

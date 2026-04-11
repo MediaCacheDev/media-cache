@@ -106,6 +106,13 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "listAll" -> {
                     result.success(NativeBridge.getIndexJSON(call.long("cachePtr")))
                 }
+                "getEntry" -> {
+                    val json = NativeBridge.getEntryJSON(
+                        call.long("cachePtr"),
+                        call.argument<String>("key")!!
+                    )
+                    result.success(json)
+                }
                 "sync" -> {
                     val json = NativeBridge.syncCache(
                         call.long("cachePtr"),

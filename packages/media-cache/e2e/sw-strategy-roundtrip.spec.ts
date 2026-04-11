@@ -143,9 +143,9 @@ test.describe("Strategy + SW round-trip integration", () => {
         name: "e2e-sw-test",
         serviceWorkerControlled: true,
       });
-      const url = `${location.origin}/cdn/swr-${Date.now()}.bin`;
+      const url = `${location.origin}/cdn/swr-${Date.now()}.bin?cc=max-age%3D0`;
 
-      // Seed the cache
+      // Seed the cache (max-age=0 makes the entry immediately stale for SWR)
       await cache.get(url, { strategy: "cache-first" });
       // SWR returns cached immediately AND fires background revalidation
       const r = await cache.get(url, { strategy: "stale-while-revalidate" });
@@ -160,6 +160,86 @@ test.describe("Strategy + SW round-trip integration", () => {
     expect(results.fromCache).toBe(true);
     // Seed (1) + SWR background revalidation (1) = 2
     expect(countFor(log, "/cdn/swr-")).toBe(2);
+  });
+
+  test("stale-while-revalidate: fresh entry skips background revalidation", async ({
+    page,
+  }) => {
+    await resetLog(page);
+
+    const results = await page.evaluate(async () => {
+      const cache = (window as any).createMediaCache({
+        name: "e2e-sw-test",
+        serviceWorkerControlled: true,
+      });
+      const url = `${location.origin}/cdn/swr-fresh-${Date.now()}.bin?cc=${encodeURIComponent("max-age=3600, stale-while-revalidate=600")}`;
+
+      await cache.get(url, { strategy: "cache-first" });
+      const r = await cache.get(url, { strategy: "stale-while-revalidate" });
+
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return { fromCache: r.fromCache };
+    });
+
+    const log = await getLog(page);
+
+    expect(results.fromCache).toBe(true);
+    // Only the seed request — no bg revalidation for a fresh entry
+    expect(countFor(log, "/cdn/swr-fresh-")).toBe(1);
+  });
+
+  test("stale-while-revalidate: too-stale entry triggers blocking fetch", async ({
+    page,
+  }) => {
+    await resetLog(page);
+
+    const results = await page.evaluate(async () => {
+      const cache = (window as any).createMediaCache({
+        name: "e2e-sw-test",
+        serviceWorkerControlled: true,
+      });
+      const url = `${location.origin}/cdn/swr-toostale-${Date.now()}.bin?cc=${encodeURIComponent("max-age=0, stale-while-revalidate=0")}`;
+
+      await cache.get(url, { strategy: "cache-first" });
+      // max-age=0 + swr=0 → entry is immediately past the SWR window → blocking fetch
+      const r = await cache.get(url, { strategy: "stale-while-revalidate" });
+
+      return { fromCache: r.fromCache };
+    });
+
+    const log = await getLog(page);
+
+    // Too stale → blocking fetch, not served from cache
+    expect(results.fromCache).toBe(false);
+    // Seed (1) + blocking re-fetch (1) = 2
+    expect(countFor(log, "/cdn/swr-toostale-")).toBe(2);
+  });
+
+  test("stale-while-revalidate: no swr header uses unlimited window (backward compat)", async ({
+    page,
+  }) => {
+    await resetLog(page);
+
+    const results = await page.evaluate(async () => {
+      const cache = (window as any).createMediaCache({
+        name: "e2e-sw-test",
+        serviceWorkerControlled: true,
+      });
+      const url = `${location.origin}/cdn/swr-noswr-${Date.now()}.bin?cc=max-age%3D0`;
+
+      await cache.get(url, { strategy: "cache-first" });
+      // max-age=0 with no swr directive → stale with unlimited window → bg revalidation
+      const r = await cache.get(url, { strategy: "stale-while-revalidate" });
+
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      return { fromCache: r.fromCache };
+    });
+
+    const log = await getLog(page);
+
+    expect(results.fromCache).toBe(true);
+    // Seed (1) + bg revalidation (1) = 2 (unlimited window treats stale as in-window)
+    expect(countFor(log, "/cdn/swr-noswr-")).toBe(2);
   });
 
   test("bypass header is stripped before reaching origin", async ({

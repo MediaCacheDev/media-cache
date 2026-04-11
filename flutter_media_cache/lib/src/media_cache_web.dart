@@ -422,6 +422,14 @@ class MediaCache {
     return arr.toDart.map(_jsEntryToDart).toList();
   }
 
+  Future<CacheEntry?> getEntry(String key) async {
+    final fn = _cache.getProperty('getEntrySync'.toJS);
+    if (fn == null || !fn.isA<JSFunction>()) return null;
+    final entry = (fn as JSFunction).callAsFunction(_cache, key.toJS);
+    if (entry == null || !entry.isA<JSObject>()) return null;
+    return _jsEntryToDart(entry as JSObject);
+  }
+
   Future<SyncResult> sync({bool removeOrphans = true}) async {
     final fn = _cache.getProperty('sync'.toJS);
     if (fn == null || !fn.isA<JSFunction>()) {

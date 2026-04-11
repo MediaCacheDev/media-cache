@@ -226,6 +226,18 @@ void main() {
       final result = await cache.sync();
       expect(result.orphanedEntries, greaterThanOrEqualTo(0));
     });
+
+    testWidgets('getEntry returns metadata for cached key',
+        (tester) async {
+      await cache.clear();
+      await cache.get(testUrlA);
+      final entry = await cache.getEntry(testUrlA);
+      expect(entry, isNotNull);
+      expect(entry!.key, equals(testUrlA));
+      expect(entry.totalSize, greaterThan(0));
+      final missing = await cache.getEntry('https://example.com/no-such-thing.bin');
+      expect(missing, isNull);
+    });
   });
 
   // ── Events ─────────────────────────────────────────────────
@@ -395,6 +407,21 @@ void main() {
       expect(r3!.fromCache, isTrue);
       expect(r3.sizeBytes, isNot(equals(v1Size)),
           reason: 'Size should change after 200 with new data');
+    });
+
+    testWidgets('SWR: too-stale triggers blocking fetch',
+        (tester) async {
+      final url = '$_testServerBase/swr/too-stale';
+      await cache.invalidate(url);
+      final r1 = await cache.get(url,
+          options: GetOptions(strategy: CacheStrategy.staleWhileRevalidate));
+      expect(r1, isNotNull);
+      expect(r1!.fromCache, isFalse, reason: 'First fetch should be from network');
+      final r2 = await cache.get(url,
+          options: GetOptions(strategy: CacheStrategy.staleWhileRevalidate));
+      expect(r2, isNotNull);
+      expect(r2!.fromCache, isFalse,
+          reason: 'max-age=0 + swr=0 means entry is past SWR window, blocking fetch');
     });
   });
 

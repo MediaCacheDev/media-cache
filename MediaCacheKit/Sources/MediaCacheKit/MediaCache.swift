@@ -482,6 +482,11 @@ public final class MediaCache: @unchecked Sendable {
         native.listAll().map { _entryFromObj($0) }
     }
 
+    public func getEntry(for key: String) -> CacheEntry? {
+        guard let obj = native.getEntry(key) else { return nil }
+        return _entryFromObj(obj)
+    }
+
     // MARK: Sync
 
     @discardableResult
@@ -575,6 +580,7 @@ public final class MediaCache: @unchecked Sendable {
     ///     imageView.image = cache.decodeImage(from: result)
     /// }
     /// ```
+    #if canImport(UIKit)
     public func decodeImage(from result: CacheResult) -> UIImage? {
         decodeImage(forKey: result.key, fileURI: result.uri)
     }
@@ -585,6 +591,7 @@ public final class MediaCache: @unchecked Sendable {
         }
         return UIImage(contentsOfFile: fileURI)
     }
+    #endif
 
     /// Binds a cache entry to a closure. Calls `onUpdate` immediately with the
     /// current result, and again whenever SWR background revalidation produces new data.

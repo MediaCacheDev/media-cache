@@ -169,6 +169,20 @@ export function TestRunnerScreen() {
       },
     },
     {
+      id: 'get-entry',
+      label: 'getEntry returns metadata for cached key',
+      fn: async () => {
+        await backend.clear();
+        await backend.get(TEST_URL_A);
+        const entry = await backend.getEntry(TEST_URL_A);
+        const missing = await backend.getEntry('https://example.com/no-such-thing.bin');
+        return {
+          ok: entry != null && entry.key === TEST_URL_A && entry.totalSize > 0 && missing == null,
+          data: { key: entry?.key, size: entry?.totalSize, missing },
+        };
+      },
+    },
+    {
       id: 'network-only',
       label: 'strategy: network-only',
       fn: async () => {
@@ -328,6 +342,20 @@ export function TestRunnerScreen() {
         return {
           ok: r2.fromCache && r3.fromCache && r3.sizeBytes !== v1Size,
           data: { r2Cache: r2.fromCache, r3Cache: r3.fromCache, v1Size, v2Size: r3.sizeBytes },
+        };
+      },
+    },
+    {
+      id: 'swr-too-stale',
+      label: 'SWR: too-stale triggers blocking fetch',
+      fn: async () => {
+        const url = `${TEST_SERVER}/swr/too-stale`;
+        await backend.invalidate(url);
+        const r1 = await backend.get(url, { strategy: 'stale-while-revalidate' });
+        const r2 = await backend.get(url, { strategy: 'stale-while-revalidate' });
+        return {
+          ok: !r1.fromCache && !r2.fromCache,
+          data: { r1Cache: r1.fromCache, r2Cache: r2.fromCache },
         };
       },
     },

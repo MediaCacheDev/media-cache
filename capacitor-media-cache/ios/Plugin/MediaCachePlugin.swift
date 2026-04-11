@@ -318,7 +318,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("cacheId and key required")
             return
         }
-        if let entry = cache.entries.first(where: { $0.key == key }) {
+        if let entry = cache.getEntry(for: key) {
             call.resolve(serializeCacheEntry(entry))
         } else {
             call.resolve(["entry": NSNull()])

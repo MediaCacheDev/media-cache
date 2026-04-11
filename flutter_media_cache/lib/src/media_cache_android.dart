@@ -260,6 +260,32 @@ class MediaCacheAndroid {
     }).toList();
   }
 
+  Future<CacheEntry?> getEntry(String key) async {
+    _checkDisposed();
+    final json = await _channel.invokeMethod<String?>('getEntry', {
+      'cachePtr': _cachePtr,
+      'key': key,
+    });
+    if (json == null) return null;
+    final m = jsonDecode(json) as Map<String, dynamic>;
+    return CacheEntry(
+      key: m['key'] as String? ?? '',
+      url: m['url'] as String? ?? '',
+      totalSize: (m['totalSize'] as num?)?.toInt() ?? 0,
+      cachedBytes: (m['cachedBytes'] as num?)?.toInt() ?? 0,
+      complete: m['complete'] as bool? ?? false,
+      createdAt: (m['createdAt'] as num?)?.toInt() ?? 0,
+      lastAccessedAt: (m['lastAccessedAt'] as num?)?.toInt() ?? 0,
+      expiresAt: (m['expiresAt'] as num?)?.toInt() ?? 0,
+      pinned: m['pinned'] as bool? ?? false,
+      chunkIndex: (m['chunkIndex'] as num?)?.toInt() ?? -1,
+      chunkCount: (m['chunkCount'] as num?)?.toInt() ?? 0,
+      cachedChunkCount: (m['cachedChunkCount'] as num?)?.toInt() ?? 0,
+      evictionGranularity: m['evictionGranularity'] as String?,
+      filename: m['filename'] as String?,
+    );
+  }
+
   Future<SyncResult> sync({bool removeOrphans = true}) async {
     _checkDisposed();
     final json = await _channel.invokeMethod<String>('sync', {

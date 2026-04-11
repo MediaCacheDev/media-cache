@@ -256,6 +256,14 @@ bool EvictionManager::checkAndEvict(const std::string& key) {
             if (!entry->etag.empty() || !entry->lastModified.empty()) {
                 return false;
             }
+            // Don't evict entries that may still be served stale by the
+            // SWR strategy. Entries with an explicit SWR window are kept
+            // while the window is open; entries without one (swrExpiresAt == 0)
+            // are also kept because the caller may use SWR with an unlimited
+            // window. Background sweep handles eventual cleanup.
+            if (entry->swrExpiresAt == 0 || now < entry->swrExpiresAt) {
+                return false;
+            }
             store_.deleteAll(key);
             index_.remove(key);
             return true;

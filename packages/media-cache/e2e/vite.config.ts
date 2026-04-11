@@ -71,10 +71,11 @@ function requestCounterPlugin(): Plugin {
               return;
             }
             const body = "auth-ok-response";
+            const authCc = parsed.searchParams.get("cc") ?? "max-age=3600";
             res.writeHead(200, {
               "Content-Type": "application/octet-stream",
               "Content-Length": String(Buffer.byteLength(body)),
-              "Cache-Control": "max-age=3600",
+              "Cache-Control": authCc,
             });
             res.end(body);
             return;
@@ -93,10 +94,11 @@ function requestCounterPlugin(): Plugin {
               return;
             }
             const body = "cookie-ok-response";
+            const cookieCc = parsed.searchParams.get("cc") ?? "max-age=3600";
             res.writeHead(200, {
               "Content-Type": "application/octet-stream",
               "Content-Length": String(Buffer.byteLength(body)),
-              "Cache-Control": "max-age=3600",
+              "Cache-Control": cookieCc,
             });
             res.end(body);
             return;

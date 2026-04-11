@@ -63,6 +63,8 @@ public:
         NSURLSessionConfiguration* config = [NSURLSessionConfiguration defaultSessionConfiguration];
         config.timeoutIntervalForRequest = 30;
         config.timeoutIntervalForResource = 300;
+        config.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+        config.URLCache = nil;
         session_ = [NSURLSession sessionWithConfiguration:config];
     }
 
@@ -83,6 +85,7 @@ public:
 
             NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:nsUrl];
             req.HTTPMethod = @(request.method.c_str());
+            req.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
             for (const auto& [key, value] : request.headers) {
                 [req setValue:@(value.c_str()) forHTTPHeaderField:@(key.c_str())];
             }
@@ -132,6 +135,7 @@ public:
 
             NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:nsUrl];
             req.HTTPMethod = @(request.method.c_str());
+            req.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
             for (const auto& [key, value] : request.headers) {
                 [req setValue:@(value.c_str()) forHTTPHeaderField:@(key.c_str())];
             }
@@ -158,6 +162,8 @@ public:
             NSURLSessionConfiguration* streamConfig = [NSURLSessionConfiguration defaultSessionConfiguration];
             streamConfig.timeoutIntervalForRequest = 30;
             streamConfig.timeoutIntervalForResource = 600;
+            streamConfig.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+            streamConfig.URLCache = nil;
             NSOperationQueue* delegateQueue = [[NSOperationQueue alloc] init];
             delegateQueue.maxConcurrentOperationCount = 1;
             NSURLSession* streamSession = [NSURLSession sessionWithConfiguration:streamConfig

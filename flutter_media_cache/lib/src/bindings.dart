@@ -194,6 +194,11 @@ typedef McListAllNative = Int32 Function(
 typedef McListAllDart = int Function(
     Pointer<Void> cache, Pointer<McEntry> entries, int maxEntries);
 
+typedef McGetEntryNative = Int32 Function(
+    Pointer<Void> cache, Pointer<Utf8> key, Pointer<McEntry> entry);
+typedef McGetEntryDart = int Function(
+    Pointer<Void> cache, Pointer<Utf8> key, Pointer<McEntry> entry);
+
 // ── mc_sync_result_t ─────────────────────────────────────────────────────
 final class McSyncResult extends Struct {
   @Int32()
@@ -298,6 +303,7 @@ class MediaCacheBindings {
   late final McPinDart unpin;
   late final McEntryCountDart entryCount;
   late final McListAllDart listAll;
+  late final McGetEntryDart getEntry;
   late final McSyncDart sync;
   late final McEnqueueDownloadDart enqueueDownload;
   late final McCancelDownloadDart cancelDownload;
@@ -348,6 +354,8 @@ class MediaCacheBindings {
         .lookupFunction<McEntryCountNative, McEntryCountDart>('mc_entry_count');
     listAll =
         _lib.lookupFunction<McListAllNative, McListAllDart>('mc_list_all');
+    getEntry =
+        _lib.lookupFunction<McGetEntryNative, McGetEntryDart>('mc_get_entry');
     sync = _lib.lookupFunction<McSyncNative, McSyncDart>('mc_sync');
     enqueueDownload =
         _lib.lookupFunction<McEnqueueDownloadNative, McEnqueueDownloadDart>(

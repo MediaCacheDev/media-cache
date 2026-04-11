@@ -279,7 +279,7 @@ test.describe("Mixed auth scenarios", () => {
         serviceWorkerControlled: true,
         headers: { Authorization: "Bearer test-token-abc123" },
       });
-      const url = `${location.origin}/cdn/auth/swr-${Date.now()}.bin`;
+      const url = `${location.origin}/cdn/auth/swr-${Date.now()}.bin?cc=max-age%3D0`;
 
       const r1 = await cache.get(url, { strategy: "cache-first" });
       const r2 = await cache.get(url, { strategy: "stale-while-revalidate" });

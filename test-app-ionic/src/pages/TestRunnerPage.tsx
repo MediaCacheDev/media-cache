@@ -158,6 +158,20 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
+      id: 'get-entry',
+      label: 'getEntry returns metadata for cached key',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await MediaCache.get({ cacheId, url: TEST_URL_A });
+        const entry = await MediaCache.getEntry({ cacheId, key: TEST_URL_A });
+        const missing = await MediaCache.getEntry({ cacheId, key: 'https://example.com/no-such-thing.bin' });
+        return {
+          ok: entry != null && entry.key === TEST_URL_A && entry.totalSize > 0 && missing == null,
+          data: { key: entry?.key, size: entry?.totalSize, missing },
+        };
+      },
+    },
+    {
       id: 'events',
       label: 'events',
       fn: async (): Promise<Result> => {
@@ -309,6 +323,20 @@ const TestRunnerPage: React.FC = () => {
         return {
           ok: r2.fromCache && r3.fromCache && r3.sizeBytes !== v1Size,
           data: { r2Cache: r2.fromCache, r3Cache: r3.fromCache, v1Size, v2Size: r3.sizeBytes },
+        };
+      },
+    },
+    {
+      id: 'swr-too-stale',
+      label: 'SWR: too-stale triggers blocking fetch',
+      fn: async (): Promise<Result> => {
+        const url = `${TEST_SERVER}/swr/too-stale`;
+        await MediaCache.invalidate({ cacheId, key: url });
+        const r1 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
+        const r2 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
+        return {
+          ok: !r1.fromCache && !r2.fromCache,
+          data: { r1Cache: r1.fromCache, r2Cache: r2.fromCache },
         };
       },
     },

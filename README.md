@@ -2243,7 +2243,7 @@ The mapping is read-only (`PROT_READ | MAP_PRIVATE`). Multiple callers can hold 
 |----------|-----------|
 | **Cache First** | Return cached data if available; fetch from network only on miss. |
 | **Network First** | Always fetch from network; fall back to cache on failure. |
-| **Stale While Revalidate** | Return stale cache immediately; refresh in background. |
+| **Stale While Revalidate** | Spec-compliant 3-state model: **Fresh** (serve from cache, no network), **Stale-in-window** (serve stale + background revalidate), **Too-stale** (blocking network fetch). Respects `max-age` and `stale-while-revalidate` directives from `Cache-Control`. |
 | **Cache Only** | Return cached data or throw an error. Never hits the network. |
 | **Network Only** | Always fetch from network. Never reads from cache. |
 
@@ -2261,6 +2261,16 @@ val result = cache.get(url, strategy = CacheStrategy.CACHE_FIRST)
 ### Reactive Stale-While-Revalidate
 
 When using the `stale-while-revalidate` strategy, the `DownloadHandle` returned by `cache.get()` is **reactive**: it delivers stale data instantly, then automatically pushes the fresh version after background revalidation completes. Consumers see the content update in-place without any extra code.
+
+The SWR implementation follows a **spec-compliant 3-state model** based on the HTTP `Cache-Control` directives `max-age` and `stale-while-revalidate` (per [RFC 5861](https://tools.ietf.org/html/rfc5861)):
+
+| State | Condition | Behaviour |
+|-------|-----------|-----------|
+| **Fresh** | `age < max-age` | Serve from cache. No network request at all. |
+| **Stale-in-window** | `max-age ≤ age < max-age + stale-while-revalidate` | Serve stale immediately, trigger background revalidation. |
+| **Too-stale** | `age ≥ max-age + stale-while-revalidate` | Blocking network fetch (entry is too old to serve). |
+
+When no `stale-while-revalidate` directive is present but the caller explicitly requests the SWR strategy, the stale window is treated as unlimited (backward compatible — stale data is always served while revalidating in the background).
 
 **State flow:**
 
@@ -4354,6 +4364,7 @@ pnpm build
 | `proactiveSweep` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `idleCacheDecay` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `pin()` / `unpin()` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `getEntry(key)` | Yes | Yes (`mc_get_entry`) | Yes (`getEntry(for:)`) | Yes (`getEntryJSON`) | Yes (NM `getEntry`) | Yes (FFI + method channel) | Yes |
 | **Video Streaming** | | | | | | | |
 | Strategy: `progressive` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Strategy: `full` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -4373,7 +4384,7 @@ pnpm build
 
 ### Tracked Gaps (Future Work)
 
-- **Server header parsing**: JS has full `resolveTtl` implementation. C++ `StrategyEngine` has the plumbing but needs verification that response headers are parsed identically.
+- **Server header parsing**: JS and C++ both implement `resolveTtl` with spec-compliant `Cache-Control` parsing including `max-age`, `stale-while-revalidate`, `no-store`, `no-cache`, `must-revalidate`, and `immutable`. The SWR 3-state model is tested across all layers (Playwright E2E, Swift unit tests, native integration tests).
 
 - **Video prefetch unification** — the current codebase has four overlapping prefetch concepts with inconsistent naming and incomplete wiring. See below for the current state and proposed unification.
 

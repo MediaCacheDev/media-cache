@@ -1,0 +1,14 @@
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- scrollUntilVisible:
+    element:
+      text: "GETENTRY RETURNS METADATA FOR CACHED KEY"
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
+- tapOn: "GETENTRY RETURNS METADATA FOR CACHED KEY"
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 15000
+- assertVisible: "RESULT OK"

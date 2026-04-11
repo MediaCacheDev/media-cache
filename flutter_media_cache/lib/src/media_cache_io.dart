@@ -382,6 +382,36 @@ class MediaCache {
     return entries;
   }
 
+  Future<CacheEntry?> getEntry(String key) async {
+    _checkDisposed();
+    if (_useChannel) return _channel!.getEntry(key);
+
+    final b = _bindings!;
+    final keyPtr = key.toNativeUtf8();
+    final entryPtr = calloc<McEntry>(1);
+    final found = b.getEntry(_native, keyPtr, entryPtr);
+    calloc.free(keyPtr);
+
+    if (found == 0) {
+      calloc.free(entryPtr);
+      return null;
+    }
+    final e = entryPtr.ref;
+    final result = CacheEntry(
+      key: e.key == nullptr ? '' : e.key.toDartString(),
+      url: e.url == nullptr ? '' : e.url.toDartString(),
+      totalSize: e.totalSize,
+      cachedBytes: e.cachedBytes,
+      complete: e.complete != 0,
+      createdAt: e.createdAt,
+      lastAccessedAt: e.lastAccessedAt,
+      expiresAt: e.expiresAt,
+      pinned: e.pinned != 0,
+    );
+    calloc.free(entryPtr);
+    return result;
+  }
+
   Future<SyncResult> sync({bool removeOrphans = true}) async {
     _checkDisposed();
     if (_useChannel) return _channel!.sync(removeOrphans: removeOrphans);
