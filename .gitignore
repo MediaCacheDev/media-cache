@@ -10,6 +10,7 @@ build/
 
 # C++ / CMake
 libmediacache/build/
+libmediacache/build-cov/
 
 # Swift Package Manager
 MediaCacheKit/.build/
@@ -87,6 +88,12 @@ desktop_example/build/
 *.dylib
 *.apk
 *.tgz
+
+# Coverage
+coverage/
+
+# Maestro
+**/maestro-output/
 
 # Playwright
 test-results/

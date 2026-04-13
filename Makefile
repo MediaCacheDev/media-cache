@@ -7,6 +7,12 @@
 #   make test-cpp             # C++ unit tests (GTest)
 #   make test-unit            # all unit tests (JS + C++)
 #
+# Coverage:
+#   make coverage-js          # JS/TS coverage (vitest + v8)
+#   make coverage-cpp         # C++ coverage (gcov + lcov)
+#   make coverage-swift       # Swift/C++ SDK coverage (llvm-cov)
+#   make coverage             # all three + merged HTML report
+#
 # E2E / integration tests:
 #   make e2e-android          # all Android e2e (native + RN + Flutter + Ionic)
 #   make e2e-ios              # all iOS e2e (native + RN + Flutter + Ionic)
@@ -19,6 +25,7 @@
 #
 # Prerequisites:
 #   - Metro bundler running for RN tests (cd test-app-rn && npm start)
+#   - lcov + genhtml for coverage reports (brew install lcov)
 #
 # The emulator/simulator will be auto-launched if not already running.
 # ──────────────────────────────────────────────────────────────
@@ -27,8 +34,10 @@ SHELL := /bin/bash
 
 AVD_NAME := Pixel_9_Pro
 IOS_SIMULATOR := iPhone 16 Pro
+LCOV_IGNORE_ALL := mismatch,inconsistent,unsupported,format,corrupt,unused,empty,negative,category
 
 .PHONY: test-js test-js-e2e test-cpp test-unit test-all \
+        coverage-js coverage-cpp coverage-swift coverage \
         e2e-all e2e-android e2e-ios \
         e2e-native-android e2e-native-ios \
         e2e-rn-android e2e-rn-ios \
@@ -72,6 +81,70 @@ test-unit:
 	else \
 		echo "FAILED:$$failed"; exit 1; \
 	fi
+
+# ── Coverage: JS/TS (vitest + v8) ───────────────────────────
+
+coverage-js:
+	@mkdir -p coverage/js
+	pnpm run test:coverage
+
+# ── Coverage: C++ (gcov + lcov) ─────────────────────────────
+
+coverage-cpp:
+	@mkdir -p coverage/cpp libmediacache/build-cov
+	cd libmediacache/build-cov && \
+		cmake .. -DCMAKE_BUILD_TYPE=Debug -DMC_COVERAGE=ON && \
+		cmake --build . -j$$(sysctl -n hw.ncpu 2>/dev/null || nproc) && \
+		(ctest --output-on-failure || echo "⚠️  Some tests failed — collecting coverage anyway")
+	lcov --capture --directory libmediacache/build-cov \
+		--output-file coverage/cpp/raw.info \
+		--ignore-errors $(LCOV_IGNORE_ALL)
+	lcov --remove coverage/cpp/raw.info \
+		'*/googletest/*' '*/nlohmann/*' '*/tests/*' '/usr/*' \
+		--output-file coverage/cpp/lcov.info \
+		--ignore-errors $(LCOV_IGNORE_ALL)
+	@rm -f coverage/cpp/raw.info
+	@echo ""; lcov --summary coverage/cpp/lcov.info --ignore-errors $(LCOV_IGNORE_ALL) 2>&1 | tail -4
+
+# ── Coverage: Swift/C++ SDK (llvm-cov) ──────────────────────
+
+coverage-swift:
+	@mkdir -p coverage/swift
+	@cd MediaCacheKit && \
+	swift test --enable-code-coverage 2>&1 | tail -5 && \
+	profdata=$$(find .build -name 'default.profdata' 2>/dev/null | head -1) && \
+	builddir=$$(echo "$$profdata" | sed 's|/codecov/default.profdata$$||') && \
+	testbin=$$(find "$$builddir" -name 'MediaCacheKitPackageTests' -type f -perm +111 ! -path '*/DWARF/*' 2>/dev/null | head -1) && \
+	if [ -z "$$profdata" ] || [ -z "$$testbin" ]; then \
+		echo "❌ Could not find profdata ($$profdata) or test binary ($$testbin)"; exit 1; \
+	fi && \
+	echo "📊 profdata: $$profdata" && \
+	echo "📊 testbin:  $$testbin" && \
+	xcrun llvm-cov export -format=lcov \
+		-instr-profile="$$profdata" "$$testbin" \
+		> ../coverage/swift/lcov.info && \
+	echo "" && xcrun llvm-cov report \
+		-instr-profile="$$profdata" "$$testbin" 2>&1 | tail -10
+
+# ── Coverage: umbrella (merge + HTML) ───────────────────────
+
+coverage:
+	@rm -rf coverage
+	@$(MAKE) coverage-js coverage-cpp coverage-swift
+	@mkdir -p coverage/html
+	@lcov_args=""; \
+	for f in coverage/js/lcov.info coverage/cpp/lcov.info coverage/swift/lcov.info; do \
+		if [ -f "$$f" ]; then lcov_args="$$lcov_args --add-tracefile $$f"; fi; \
+	done; \
+	if [ -z "$$lcov_args" ]; then \
+		echo "❌ No coverage files found"; exit 1; \
+	fi; \
+	lcov $$lcov_args -o coverage/merged.info --ignore-errors $(LCOV_IGNORE_ALL) && \
+	genhtml coverage/merged.info -o coverage/html --ignore-errors $(LCOV_IGNORE_ALL) 2>&1 | tail -5
+	@echo ""
+	@echo "══════════════════════════════════════════════"
+	@echo "  Coverage report: coverage/html/index.html"
+	@echo "══════════════════════════════════════════════"
 
 # ── Everything (unit + e2e) ──────────────────────────────────
 

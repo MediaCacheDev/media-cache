@@ -8,6 +8,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(MC_BUILD_TESTS "Build tests" ON)
 option(MC_BUILD_SHARED "Build shared library" OFF)
+option(MC_COVERAGE "Build with code coverage instrumentation" OFF)
 
 include(FetchContent)
 
@@ -74,6 +75,11 @@ set_target_properties(mediacache PROPERTIES
     SOVERSION 1
 )
 
+if(MC_COVERAGE)
+    target_compile_options(mediacache PRIVATE --coverage -O0 -g)
+    target_link_options(mediacache PRIVATE --coverage)
+endif()
+
 if(MC_BUILD_TESTS)
     enable_testing()
 
@@ -117,6 +123,11 @@ if(MC_BUILD_TESTS)
     target_include_directories(mediacache_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
     )
+
+    if(MC_COVERAGE)
+        target_compile_options(mediacache_tests PRIVATE --coverage -O0 -g)
+        target_link_options(mediacache_tests PRIVATE --coverage)
+    endif()
 
     include(GoogleTest)
     gtest_discover_tests(mediacache_tests)

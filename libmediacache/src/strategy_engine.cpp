@@ -135,10 +135,14 @@ GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
         events_->emit(ev);
     }
 
-    eviction_.checkAndEvict(key);
-
     CacheStrategy strategy = (opts.strategy != CacheStrategy::CacheFirst)
         ? opts.strategy : defaultStrategy_;
+
+    // SWR needs stale entries to remain in the index so it can serve them
+    // while background-revalidating; skip lazy eviction for that strategy.
+    if (strategy != CacheStrategy::StaleWhileRevalidate) {
+        eviction_.checkAndEvict(key);
+    }
 
     switch (strategy) {
         case CacheStrategy::CacheFirst:

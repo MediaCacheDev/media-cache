@@ -214,21 +214,28 @@ describe("useBackendEvents", () => {
 });
 
 describe("usePlayerAdapter", () => {
+  function createMockCache() {
+    const handle = Object.assign(
+      Promise.resolve({ uri: "/local/video.mp4", metadata: { totalBytes: 1024 } }),
+      { cancel: vi.fn() },
+    );
+    return { get: vi.fn(() => handle) } as any;
+  }
+
   it("returns null when url is null", () => {
-    const { backend } = createMockBackend();
-    const cache = { _storage: {}, _fetcher: vi.fn() } as any;
+    const cache = createMockCache();
     const { result } = renderHook(() => usePlayerAdapter(cache, null));
     expect(result.current).toBeNull();
   });
 
   it("returns null when url is undefined", () => {
-    const cache = { _storage: {}, _fetcher: vi.fn() } as any;
+    const cache = createMockCache();
     const { result } = renderHook(() => usePlayerAdapter(cache, undefined));
     expect(result.current).toBeNull();
   });
 
   it("cleans up adapter on unmount", () => {
-    const cache = { _storage: {}, _fetcher: vi.fn() } as any;
+    const cache = createMockCache();
     const { unmount } = renderHook(() =>
       usePlayerAdapter(cache, "https://cdn.example.com/video.mp4"),
     );

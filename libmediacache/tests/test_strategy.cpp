@@ -177,7 +177,7 @@ TEST_F(StrategyTest, NetworkOnly) {
 TEST_F(StrategyTest, StaleWhileRevalidate) {
     std::string url = "https://example.com/swr.mp4";
     std::vector<uint8_t> staleData = {1, 2, 3};
-    populateCache(url, staleData);
+    populateCache(url, staleData, nowMs() - 1000);
     setMockResponse(url, {4, 5, 6, 7});
 
     GetOptions opts;

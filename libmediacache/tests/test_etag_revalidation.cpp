@@ -278,7 +278,7 @@ TEST_F(ETagRevalidationTest, SWR_BackgroundRevalidation_SendsIfNoneMatch) {
     std::string url = "https://cdn.example.com/swr-etag.mp4";
     std::vector<uint8_t> data = {1, 2, 3};
 
-    populateCache(url, data, 0, "\"swr-etag-v1\"");
+    populateCache(url, data, nowMs() - 1000, "\"swr-etag-v1\"");
 
     setMockResponseWithETag(url, data, "\"swr-etag-v1\"", "max-age=3600");
 
@@ -354,7 +354,7 @@ TEST_F(ETagRevalidationTest, SWR_200_NewBody_UpdatesCache) {
     std::vector<uint8_t> v1Data = {1, 2, 3};
     std::vector<uint8_t> v2Data = {10, 20, 30, 40, 50};
 
-    populateCache(url, v1Data, 0, "\"etag-v1\"");
+    populateCache(url, v1Data, nowMs() - 1000, "\"etag-v1\"");
 
     // Server has new ETag — If-None-Match won't match, returns 200 with new body
     setMockResponseWithETag(url, v2Data, "\"etag-v2\"", "max-age=3600");
