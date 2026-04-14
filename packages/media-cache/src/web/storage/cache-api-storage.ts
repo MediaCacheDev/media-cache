@@ -1,4 +1,4 @@
-import type { StorageAdapter } from "../../types.js";
+import type { StorageAdapter, StorageWriteOptions } from "../../types.js";
 import { keyToUrl } from "../../sw/key-to-url.js";
 
 export interface CacheApiStorageConfig {
@@ -44,13 +44,14 @@ export class CacheApiStorageAdapter implements StorageAdapter {
     return response.arrayBuffer();
   }
 
-  async write(key: string, data: ArrayBuffer): Promise<void> {
+  async write(key: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void> {
     const cache = await this.getCache();
     const url = keyToUrl(key);
+    const ct = options?.contentType ?? "application/octet-stream";
     const response = new Response(data, {
       headers: {
         "Content-Length": String(data.byteLength),
-        "Content-Type": "application/octet-stream",
+        "Content-Type": ct,
         "X-MediaCache-Key": key,
       },
     });
@@ -67,7 +68,7 @@ export class CacheApiStorageAdapter implements StorageAdapter {
         const retryResponse = new Response(data, {
           headers: {
             "Content-Length": String(data.byteLength),
-            "Content-Type": "application/octet-stream",
+            "Content-Type": ct,
             "X-MediaCache-Key": key,
           },
         });

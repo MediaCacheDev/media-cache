@@ -118,6 +118,35 @@ function requestCounterPlugin(): Plugin {
             return;
           }
 
+          // ── JSON: returns JSON body with application/json Content-Type ──
+          // /cdn/json/config.json → {"version":1,"feature":"test"}
+          // /cdn/json/users.json  → [{"id":1,"name":"Alice"}]
+          // Arbitrary key after /cdn/json/ determines the cache key uniqueness.
+          if (parsed.pathname.startsWith("/cdn/json/")) {
+            const payload = parsed.searchParams.get("body") ?? '{"version":1,"feature":"test"}';
+            const ct = parsed.searchParams.get("ct") ?? "application/json";
+            res.writeHead(200, {
+              "Content-Type": ct,
+              "Content-Length": String(Buffer.byteLength(payload)),
+              "Cache-Control": cc,
+            });
+            res.end(payload);
+            return;
+          }
+
+          // ── Text: returns plain text with text/plain Content-Type ──
+          if (parsed.pathname.startsWith("/cdn/text/")) {
+            const payload = parsed.searchParams.get("body") ?? "hello from CDN";
+            const ct = parsed.searchParams.get("ct") ?? "text/plain; charset=utf-8";
+            res.writeHead(200, {
+              "Content-Type": ct,
+              "Content-Length": String(Buffer.byteLength(payload)),
+              "Cache-Control": cc,
+            });
+            res.end(payload);
+            return;
+          }
+
           // ── Bench: configurable-size payload (/cdn/bench/*?size=N) ──
           if (parsed.pathname.startsWith("/cdn/bench/")) {
             const sizeParam = parseInt(parsed.searchParams.get("size") ?? "4096", 10);

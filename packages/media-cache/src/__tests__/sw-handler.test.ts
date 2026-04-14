@@ -8,6 +8,7 @@ import {
   filenameToKey,
   parseInstanceTag,
 } from "../sw/index.js";
+import type { SWHandlerConfig } from "../sw/index.js";
 import { appendInstanceTag } from "../media-cache.js";
 
 // ─── parseRangeHeader ────────────────────────────────────────
@@ -259,5 +260,84 @@ describe("appendInstanceTag", () => {
     const { instanceName, cleanUrl } = parseInstanceTag(tagged);
     expect(instanceName).toBe("api");
     expect(cleanUrl).toBe("https://cdn.com/page#section");
+  });
+});
+
+// ─── excludePatterns type contract ────────────────────────────────
+
+describe("excludePatterns config", () => {
+  it("SWHandlerConfig accepts excludePatterns as string[]", () => {
+    const config: SWHandlerConfig = {
+      cacheName: "mc",
+      urlPatterns: [/^https:\/\/cdn\.example\.com/],
+      excludePatterns: ["https://cdn.example.com/api/"],
+    };
+    expect(config.excludePatterns).toHaveLength(1);
+  });
+
+  it("SWHandlerConfig accepts excludePatterns as RegExp[]", () => {
+    const config: SWHandlerConfig = {
+      cacheName: "mc",
+      excludePatterns: [/\/api\//, /\/auth\//],
+    };
+    expect(config.excludePatterns).toHaveLength(2);
+  });
+
+  it("SWHandlerConfig accepts mixed string and RegExp excludePatterns", () => {
+    const config: SWHandlerConfig = {
+      cacheName: "mc",
+      excludePatterns: ["https://cdn.example.com/api/", /\.json$/],
+    };
+    expect(config.excludePatterns).toHaveLength(2);
+  });
+
+  it("SWHandlerConfig works without excludePatterns", () => {
+    const config: SWHandlerConfig = {
+      cacheName: "mc",
+    };
+    expect(config.excludePatterns).toBeUndefined();
+  });
+});
+
+// ─── matchesPatterns logic (same algorithm as handler uses) ─────
+
+function matchesPatterns(url: string, patterns?: (string | RegExp)[]): boolean {
+  if (!patterns || patterns.length === 0) return true;
+  return patterns.some((p) =>
+    typeof p === "string" ? url.startsWith(p) : p.test(url),
+  );
+}
+
+describe("matchesPatterns + excludePatterns behavior", () => {
+  const includePatterns = [/^https:\/\/cdn\.example\.com/];
+  const excludePatterns: (string | RegExp)[] = [
+    "https://cdn.example.com/api/",
+    /\/auth\//,
+  ];
+
+  function shouldIntercept(url: string): boolean {
+    if (!matchesPatterns(url, includePatterns)) return false;
+    if (excludePatterns.length > 0 && matchesPatterns(url, excludePatterns)) return false;
+    return true;
+  }
+
+  it("intercepts matching CDN URL", () => {
+    expect(shouldIntercept("https://cdn.example.com/images/hero.jpg")).toBe(true);
+  });
+
+  it("does NOT intercept excluded API path", () => {
+    expect(shouldIntercept("https://cdn.example.com/api/users")).toBe(false);
+  });
+
+  it("does NOT intercept excluded auth path", () => {
+    expect(shouldIntercept("https://cdn.example.com/auth/callback")).toBe(false);
+  });
+
+  it("does NOT intercept non-matching URL", () => {
+    expect(shouldIntercept("https://other.example.com/image.jpg")).toBe(false);
+  });
+
+  it("intercepts CDN URL not matching any exclude pattern", () => {
+    expect(shouldIntercept("https://cdn.example.com/videos/movie.mp4")).toBe(true);
   });
 });

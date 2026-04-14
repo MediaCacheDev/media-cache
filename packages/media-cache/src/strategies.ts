@@ -110,7 +110,7 @@ async function cacheFirst(
       const cacheLatency = performance.now() - t0;
       ctx.metadata.updateLastAccess(key);
       emitHit(ctx, key, url, data.byteLength, cacheLatency);
-      return buildResult(key, entry, "cached", true);
+      return buildResult(key, entry, "cached", true, ctx.storage);
     }
   }
 
@@ -139,7 +139,7 @@ async function networkFirst(
         const cacheLatency = performance.now() - t0;
         ctx.metadata.updateLastAccess(key);
         emitHit(ctx, key, url, data.byteLength, cacheLatency);
-        return buildResult(key, entry, "cached", true);
+        return buildResult(key, entry, "cached", true, ctx.storage);
       }
     }
     throw error;
@@ -174,7 +174,7 @@ async function staleWhileRevalidate(
         const cacheLatency = performance.now() - t0;
         ctx.metadata.updateLastAccess(key);
         emitHit(ctx, key, url, data.byteLength, cacheLatency);
-        return { result: buildResult(key, entry, "cached", true) };
+        return { result: buildResult(key, entry, "cached", true, ctx.storage) };
       }
 
       // Determine if we're within the SWR window
@@ -196,7 +196,7 @@ async function staleWhileRevalidate(
         });
 
         return {
-          result: buildResult(key, entry, "cached", true),
+          result: buildResult(key, entry, "cached", true, ctx.storage),
           revalidationPromise,
         };
       }
@@ -227,7 +227,7 @@ async function cacheOnly(
       const cacheLatency = performance.now() - t0;
       ctx.metadata.updateLastAccess(key);
       emitHit(ctx, key, url, data.byteLength, cacheLatency);
-      return buildResult(key, entry, "cached", true);
+      return buildResult(key, entry, "cached", true, ctx.storage);
     }
   }
 
@@ -300,6 +300,12 @@ async function networkOnly(
     latencyMs: fetchLatency,
   });
 
+  let cachedRead: Promise<ArrayBuffer> | null = null;
+  function readOnce(): Promise<ArrayBuffer> {
+    if (!cachedRead) cachedRead = response.arrayBuffer();
+    return cachedRead;
+  }
+
   return {
     uri: url,
     status: "downloaded",
@@ -313,6 +319,9 @@ async function networkOnly(
       headers: extractCacheHeaders(response),
     } as CacheEntryMetadata,
     fromCache: false,
+    data: () => readOnce(),
+    text: () => readOnce().then((buf) => new TextDecoder().decode(buf)),
+    json: <T = unknown>() => readOnce().then((buf) => JSON.parse(new TextDecoder().decode(buf)) as T),
   };
 }
 
@@ -452,7 +461,7 @@ async function fetchAndStore(
     ctx.metadata.set(key, existingEntry);
     await ctx.metadata.persist();
 
-    return buildResult(key, existingEntry, "revalidated", true);
+    return buildResult(key, existingEntry, "revalidated", true, ctx.storage);
   }
 
   if (!response.ok) {
@@ -505,10 +514,11 @@ async function fetchAndStore(
       totalBytes,
       headers: extractCacheHeaders(response),
     });
-    return buildResult(key, passEntry, "downloaded", false);
+    return buildResult(key, passEntry, "downloaded", false, ctx.storage);
   }
 
-  await ctx.storage.write(key, finalData);
+  const ct = response.headers.get("Content-Type") ?? undefined;
+  await ctx.storage.write(key, finalData, ct ? { contentType: ct } : undefined);
 
   if (options.integrity) {
     const verified = await verifyIntegritySRI(finalData, options.integrity);
@@ -569,20 +579,36 @@ async function fetchAndStore(
     url,
   });
 
-  return buildResult(key, entry, "downloaded", false);
+  return buildResult(key, entry, "downloaded", false, ctx.storage);
 }
 
 function buildResult(
   key: string,
   metadata: CacheEntryMetadata,
   status: CacheResult["status"],
-  fromCache: boolean
+  fromCache: boolean,
+  storage: StorageAdapter,
 ): CacheResult {
+  let cachedRead: Promise<ArrayBuffer> | null = null;
+
+  function readOnce(): Promise<ArrayBuffer> {
+    if (!cachedRead) {
+      cachedRead = storage.read(key).then((buf) => {
+        if (!buf) throw new MediaCacheError("BODY_UNAVAILABLE", `Body unavailable for key "${key}"`);
+        return buf;
+      });
+    }
+    return cachedRead;
+  }
+
   return {
     uri: key,
     status,
     metadata,
     fromCache,
+    data: () => readOnce(),
+    text: () => readOnce().then((buf) => new TextDecoder().decode(buf)),
+    json: <T = unknown>() => readOnce().then((buf) => JSON.parse(new TextDecoder().decode(buf)) as T),
   };
 }
 

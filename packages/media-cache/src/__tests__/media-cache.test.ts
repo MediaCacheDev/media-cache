@@ -602,4 +602,48 @@ describe("createMediaCache", () => {
       expect(() => cache.destroy()).not.toThrow();
     });
   });
+
+  // ─── Config & creation ────────────────────────────────
+
+  describe("config validation", () => {
+    it("creates with minimal valid config", () => {
+      const c = createMediaCache({ storage, request: fetcher });
+      expect(c).toBeDefined();
+      expect(c.defaultStrategy).toBe("cache-first");
+      c.destroy();
+    });
+
+    it("exposes _storage and _fetcher from config", () => {
+      const c = createMediaCache({ storage, request: fetcher });
+      expect(c._storage).toBe(storage);
+      expect(typeof c._fetcher).toBe("function");
+      c.destroy();
+    });
+
+    it("respects custom name in config", () => {
+      const c = createMediaCache({ storage, request: fetcher, name: "my-cache" });
+      expect(c._config.name).toBe("my-cache");
+      c.destroy();
+    });
+
+    it("respects maxCacheSize config", () => {
+      const c = createMediaCache({ storage, request: fetcher, maxCacheSize: 5000 });
+      expect(c._config.maxCacheSize).toBe(5000);
+      c.destroy();
+    });
+
+    it("creates with all strategy types", () => {
+      for (const strategy of ["cache-first", "network-first", "stale-while-revalidate", "cache-only", "network-only"] as const) {
+        const c = createMediaCache({ storage, request: fetcher, defaultStrategy: strategy });
+        expect(c.defaultStrategy).toBe(strategy);
+        c.destroy();
+      }
+    });
+
+    it("double-destroy is safe", () => {
+      const c = createMediaCache({ storage, request: fetcher });
+      c.destroy();
+      expect(() => c.destroy()).not.toThrow();
+    });
+  });
 });

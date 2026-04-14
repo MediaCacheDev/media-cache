@@ -360,6 +360,46 @@ const session = createVideoSession(cache, videoUrl)
 session.attachTo(videoElement)
 ```
 
+### Reading cached data directly
+
+`CacheResult` exposes `.data()`, `.text()`, and `.json()` methods that mirror
+the standard `fetch()` Response API. They let you read the cached body without
+creating a blob URL, which is useful for JSON configs, text files, or any
+non-media asset where you need the raw bytes.
+
+```typescript
+const result = await cache.get("https://api.example.com/config.json")
+
+// Parse as JSON
+const config = await result.json<{ version: number }>()
+
+// Or read as a UTF-8 string
+const readme = await (await cache.get("https://cdn.example.com/readme.txt")).text()
+
+// Or get the raw ArrayBuffer
+const wasm = await (await cache.get("https://cdn.example.com/module.wasm")).data()
+```
+
+All three methods are **lazy** — no storage read happens until you call one of
+them. Once called, the result is cached internally so repeated calls (e.g.
+`result.text()` twice) only hit storage once. This works identically with and
+without a Service Worker: the SW handles the `result.uri` path for media
+elements, while `.data()` / `.text()` / `.json()` read directly from the
+storage adapter on the main thread.
+
+**Framework hooks:** The React `useCachedMedia` hook and Angular
+`MediaCacheService.get()` both expose the full `CacheResult`, so body methods
+are available via `result.data()` / `result.text()` / `result.json()`. The
+video-specific helpers in Vue, Preact, Solid, and Svelte only surface a URI
+for `<video src>` usage. For body access in those frameworks, call
+`cache.get()` directly:
+
+```typescript
+// Vue example — reading JSON through the cache
+const result = await cache.get("https://api.example.com/config.json")
+const config = await result.json()
+```
+
 ---
 
 ## Quick Start — React Native

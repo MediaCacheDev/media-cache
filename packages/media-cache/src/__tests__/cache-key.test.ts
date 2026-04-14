@@ -113,6 +113,37 @@ describe("resolveCacheKey", () => {
     expect(key1).not.toBe(key2);
   });
 
+  it("Authorization header produces per-user cache keys", () => {
+    const opts = (token: string) => ({
+      headers: { Authorization: `Bearer ${token}` },
+      cacheKeyStrategy: { includeHeaders: ["Authorization"] },
+    });
+    const keyUser1 = resolveCacheKey("https://api.example.com/me", opts("tok-user1"));
+    const keyUser2 = resolveCacheKey("https://api.example.com/me", opts("tok-user2"));
+    const keyNoAuth = resolveCacheKey("https://api.example.com/me", {
+      cacheKeyStrategy: { includeHeaders: ["Authorization"] },
+    });
+
+    expect(keyUser1).not.toBe(keyUser2);
+    expect(keyUser1).toContain("authorization=Bearer tok-user1");
+    expect(keyUser2).toContain("authorization=Bearer tok-user2");
+    expect(keyNoAuth).not.toContain("authorization");
+  });
+
+  it("Authorization + query string isolation", () => {
+    const opts = (token: string) => ({
+      headers: { Authorization: `Bearer ${token}` },
+      cacheKeyStrategy: { includeHeaders: ["Authorization"], includeQueryString: true },
+    });
+    const k1 = resolveCacheKey("https://api.example.com/data?page=1", opts("a"));
+    const k2 = resolveCacheKey("https://api.example.com/data?page=1", opts("b"));
+    const k3 = resolveCacheKey("https://api.example.com/data?page=2", opts("a"));
+
+    expect(k1).not.toBe(k2);
+    expect(k1).not.toBe(k3);
+    expect(k2).not.toBe(k3);
+  });
+
   it("explicit cacheKey still overrides all strategy", () => {
     const key = resolveCacheKey("https://cdn.example.com/img.jpg?token=abc", {
       cacheKey: "products-hero",

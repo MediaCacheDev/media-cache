@@ -2,9 +2,14 @@
  * Storage adapter interface — the contract every storage backend must fulfill.
  * Any storage that implements this interface can serve as the vessel of memory.
  */
+export interface StorageWriteOptions {
+  /** MIME type to store alongside the data (e.g. "image/png"). */
+  contentType?: string;
+}
+
 export interface StorageAdapter {
   read(key: string): Promise<ArrayBuffer | null>;
-  write(key: string, data: ArrayBuffer): Promise<void>;
+  write(key: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void>;
   delete(key: string): Promise<void>;
   exists(key: string): Promise<boolean>;
   getSize(key: string): Promise<number | null>;
@@ -327,6 +332,13 @@ export interface CacheResult {
   status: "cached" | "downloaded" | "revalidated" | "passthrough";
   metadata: CacheEntryMetadata;
   fromCache: boolean;
+
+  /** Read the cached body as raw bytes (like `Response.arrayBuffer()`). */
+  data(): Promise<ArrayBuffer>;
+  /** Read the cached body as a UTF-8 string (like `Response.text()`). */
+  text(): Promise<string>;
+  /** Read and JSON-parse the cached body (like `Response.json()`). */
+  json<T = unknown>(): Promise<T>;
 }
 
 /** Live state exposed by a DownloadHandle — same shape regardless of SW mode. */

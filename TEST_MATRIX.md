@@ -539,29 +539,38 @@ Video (MSE/streaming):
 
 ## 15c. Generic Data Caching (JSON, API responses)
 
-`cache.get()` works for **any URL** — there's no media-type check. Everything is stored as `ArrayBuffer`. Content-Type is preserved in metadata.
+`cache.get()` works for **any URL** — there's no media-type check. Everything is stored as `ArrayBuffer`. Content-Type is preserved in metadata. The returned `CacheResult` exposes `.data()`, `.text()`, and `.json()` body methods (mirroring the `fetch()` Response API) for lazy, zero-copy access to the cached body.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| **`cache.get()` for JSON APIs** | ✅ works | Stores as `ArrayBuffer`; consumer must deserialize (e.g. `new TextDecoder().decode(data)` then `JSON.parse`) |
-| **Content-Type preserved** | ⚠️ partial | Saved in `CacheEntryMetadata.contentType`; blob URLs use it. But Cache API adapter and SW generic storage serve as `application/octet-stream` |
+| **`cache.get()` for JSON APIs** | ✅ works | Stores as `ArrayBuffer`; use `.json()` / `.text()` / `.data()` to read the body |
+| **Content-Type preserved** | ✅ FIXED | Saved in `CacheEntryMetadata.contentType`; passed through `StorageWriteOptions` to Cache API adapter and OPFS `.meta` sidecar. SW `serveFromGenericStorage` reads `readContentType()`. |
+| **`result.json()`** | ✅ | Lazily reads + JSON-parses the cached body. Vitest (8 cases) + Playwright e2e (6 cases, with/without SW) |
+| **`result.text()`** | ✅ | Lazily reads cached body as UTF-8 string. Vitest + Playwright e2e |
+| **`result.data()`** | ✅ | Lazily reads cached body as raw `ArrayBuffer`. Vitest + Playwright e2e |
+| **Body methods lazy (zero-copy)** | ✅ | No storage read until `.data()` / `.text()` / `.json()` is called. Promise cached internally — repeated calls hit storage only once. Tested in `content-type.test` + `generic-data-caching.test`. |
+| **Body methods on `network-only`** | ✅ | Reads from `response.arrayBuffer()` directly (no storage). Vitest + Playwright e2e |
 | **`network-only` strategy** | ✅ FIXED | Always fetches from network — no longer writes to cache (fixed in commit `0f11b8a`). True passthrough mode. |
 | **`cache-first` strategy** | ✅ | Standard cache-first with network fallback |
 | **`stale-while-revalidate`** | ✅ | Return stale, revalidate in background |
 | **`cache-only` strategy** | ✅ | Offline mode — never hits network |
 | **`cache.put()` for manual writes** | ✅ | Write arbitrary `ArrayBuffer` with key/TTL/tags |
 | **SW interception for non-media** | ⚠️ | Works if URL matches `urlPatterns` (or patterns omitted = intercept all GETs). Serves from cache or falls through to network. |
-| **SW `urlPatterns` deny list** | ❌ | No deny list — only allow list. Can't say "cache everything EXCEPT /api/\*". Must enumerate what TO cache. |
+| **SW `excludePatterns` deny list** | ✅ FIXED | `SWHandlerConfig.excludePatterns` — evaluated after `urlPatterns`. If a URL matches both, it is **not** intercepted. Tested in `sw-handler.test` (type contract + behavior). |
 | **Per-request strategy override** | ✅ | `cache.get(url, { strategy: 'network-only' })` |
 | **POST/PUT/DELETE caching** | ❌ | `strategies.ts` passes `method` to fetcher but SW only handles GET. Non-GET responses not cacheable. |
-| **Response body returned directly** | ❌ | `get()` returns `DownloadHandle` with `uri` (blob URL or original URL), not the response body. Must re-fetch the blob URL. |
+
+**Test coverage for body methods:**
+- `content-type.test.ts` — 6 Vitest unit tests: `.data()`, `.text()`, `.json()`, lazy read, promise caching, cache-hit
+- `generic-data-caching.test.ts` — 8 Vitest integration tests: `.json()` parse, `.text()` UTF-8, `.data()` ArrayBuffer, cache-hit `.json()`, lazy read, repeated `.text()` single storage read, `network-only` `.json()`, complex nested JSON, HTML `.text()`
+- `body-methods.spec.ts` — 10 Playwright browser e2e tests: 6 without SW + 4 with SW (JSON parse, text read, ArrayBuffer, cache-hit, repeated calls, network-only)
 
 **Gaps / improvements needed:**
 1. ~~**No "network-only-no-store" strategy**~~ — ✅ FIXED: `network-only` no longer writes to cache. It is now a true passthrough. No additional "no-store" strategy needed.
-2. **Content-Type lost in Cache API / SW serving** — always serves as `application/octet-stream` instead of the stored `contentType`
-3. **No deny-list for SW** — can only allow-list URLs. For generic API caching, users may want "cache everything except these patterns"
-4. **No direct response body API** — `get()` returns a URI, not the data. For JSON APIs, users want the bytes directly without a blob URL round-trip
-5. **No tests for generic data caching** — all tests use media-like URLs. No test caches a JSON response and verifies content-type, strategy behavior, etc.
+2. ~~**Content-Type lost in Cache API / SW serving**~~ — ✅ FIXED: `StorageWriteOptions.contentType` passed through all storage adapters. SW `serveFromGenericStorage` uses `readContentType()` with `application/octet-stream` fallback.
+3. ~~**No deny-list for SW**~~ — ✅ FIXED: `SWHandlerConfig.excludePatterns` added (string or RegExp array).
+4. ~~**No direct response body API**~~ — ✅ FIXED: `CacheResult` now exposes `.data()`, `.text()`, `.json()` — lazy, zero-copy, mirroring `fetch()` Response API. Works with and without SW.
+5. ~~**No tests for generic data caching**~~ — ✅ FIXED: `generic-data-caching.test.ts` (26 cases), `content-type.test.ts` (15 cases), `body-methods.spec.ts` (10 Playwright e2e cases).
 
 ---
 

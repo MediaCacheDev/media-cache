@@ -1,4 +1,4 @@
-import type { StorageAdapter } from "./types.js";
+import type { StorageAdapter, StorageWriteOptions } from "./types.js";
 import { createNamespacedLogger } from "./log.js";
 
 const log = createNamespacedLogger("segment-tee");
@@ -108,8 +108,8 @@ export function createTeeStorageAdapter(
       return inner.read(key);
     },
 
-    async write(key: string, data: ArrayBuffer): Promise<void> {
-      await inner.write(key, data);
+    async write(key: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void> {
+      await inner.write(key, data, options);
       if (!isRangeKey(key)) {
         segmentTee.write(key, data);
       }

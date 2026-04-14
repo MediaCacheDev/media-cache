@@ -3,11 +3,11 @@ import { createDownloadHandle } from "../download-handle.js";
 import type { CacheResult, HandleState, StorageAdapter } from "../types.js";
 
 function makeCacheResult(overrides: Partial<CacheResult> = {}): CacheResult {
+  const buf = new ArrayBuffer(10);
   return {
     status: "downloaded",
     fromCache: false,
     uri: "https://cdn.example.com/hero.jpg",
-    data: new ArrayBuffer(10),
     metadata: {
       key: "hero.jpg",
       url: "https://cdn.example.com/hero.jpg",
@@ -39,6 +39,9 @@ function makeCacheResult(overrides: Partial<CacheResult> = {}): CacheResult {
       chunkCount: null,
       parentKey: null,
     },
+    data: () => Promise.resolve(buf),
+    text: () => Promise.resolve(new TextDecoder().decode(buf)),
+    json: () => Promise.resolve(JSON.parse(new TextDecoder().decode(buf))),
     ...overrides,
   };
 }

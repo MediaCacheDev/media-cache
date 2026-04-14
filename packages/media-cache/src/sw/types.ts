@@ -6,6 +6,8 @@
  */
 export interface SWStorageAdapter {
   read(key: string): Promise<ArrayBuffer | null>;
+  /** Return the stored Content-Type for a key (e.g. from a `.meta` sidecar). */
+  readContentType?(key: string): Promise<string | null>;
 }
 
 /**
@@ -86,6 +88,12 @@ export interface SWHandlerConfig {
    * Omit to intercept every GET request.
    */
   urlPatterns?: (string | RegExp)[];
+  /**
+   * URL patterns to exclude from interception. Evaluated after `urlPatterns` —
+   * if a URL matches both an include and an exclude pattern, it is **not**
+   * intercepted. Useful for API endpoints, auth callbacks, etc.
+   */
+  excludePatterns?: (string | RegExp)[];
   /**
    * Transform the incoming request URL into the cache key that media-cache
    * used when storing the data. The result is fed into `keyToUrl()` to look

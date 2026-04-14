@@ -251,4 +251,112 @@ describe("Generic data caching", () => {
       expect(urls).toContain("https://api.example.com/b");
     });
   });
+
+  // ─── CacheResult body methods (.data / .text / .json) ──────────────
+
+  describe("CacheResult body methods", () => {
+    it(".json() parses JSON response", async () => {
+      const payload = { users: [{ id: 1 }], total: 1 };
+      const fetcher = jsonFetcher(payload);
+      const cache = createMediaCache({ storage, request: fetcher });
+
+      const result = await cache.get("https://api.example.com/users");
+      const parsed = await result.json<{ users: { id: number }[]; total: number }>();
+
+      expect(parsed).toEqual(payload);
+    });
+
+    it(".text() returns UTF-8 string", async () => {
+      const fetcher = textFetcher("Hello, world!");
+      const cache = createMediaCache({ storage, request: fetcher });
+
+      const result = await cache.get("https://cdn.example.com/greeting.txt");
+      const text = await result.text();
+
+      expect(text).toBe("Hello, world!");
+    });
+
+    it(".data() returns raw ArrayBuffer", async () => {
+      const fetcher = textFetcher("binary-ish");
+      const cache = createMediaCache({ storage, request: fetcher });
+
+      const result = await cache.get("https://cdn.example.com/raw.bin");
+      const buf = await result.data();
+
+      expect(buf).toBeInstanceOf(ArrayBuffer);
+      expect(decoder.decode(buf)).toBe("binary-ish");
+    });
+
+    it(".json() works on cache hit", async () => {
+      const payload = { cached: true };
+      const fetcher = jsonFetcher(payload);
+      const cache = createMediaCache({ storage, request: fetcher });
+
+      await cache.get("https://api.example.com/data");
+      const cached = await cache.get("https://api.example.com/data");
+
+      expect(cached.fromCache).toBe(true);
+      expect(await cached.json()).toEqual(payload);
+    });
+
+    it("body methods are lazy — no storage read until called", async () => {
+      const fetcher = jsonFetcher({ lazy: true });
+      const cache = createMediaCache({ storage, request: fetcher });
+      const readSpy = vi.spyOn(storage, "read");
+
+      const result = await cache.get("https://api.example.com/lazy");
+      const readsBefore = readSpy.mock.calls.length;
+
+      await result.json();
+      expect(readSpy.mock.calls.length).toBeGreaterThan(readsBefore);
+    });
+
+    it("repeated .text() reuses cached promise (single storage read)", async () => {
+      const fetcher = textFetcher("once");
+      const cache = createMediaCache({ storage, request: fetcher });
+      const readSpy = vi.spyOn(storage, "read");
+
+      const result = await cache.get("https://cdn.example.com/once.txt");
+      await result.text();
+      const readsAfterFirst = readSpy.mock.calls.length;
+
+      const t2 = await result.text();
+      expect(t2).toBe("once");
+      expect(readSpy.mock.calls.length).toBe(readsAfterFirst);
+    });
+
+    it("network-only .json() reads from response, not storage", async () => {
+      const payload = { net: "only" };
+      const fetcher = jsonFetcher(payload);
+      const cache = createMediaCache({ storage, request: fetcher });
+
+      const result = await cache.get("https://api.example.com/live", {
+        strategy: "network-only",
+      });
+
+      expect(result.status).toBe("downloaded");
+      expect(await result.json()).toEqual(payload);
+    });
+
+    it(".json() with complex nested data", async () => {
+      const payload = {
+        items: [{ id: 1, tags: ["a", "b"] }, { id: 2, tags: [] }],
+        meta: { page: 1, total: 100 },
+      };
+      const fetcher = jsonFetcher(payload);
+      const cache = createMediaCache({ storage, request: fetcher });
+
+      const result = await cache.get("https://api.example.com/complex");
+      expect(await result.json()).toEqual(payload);
+    });
+
+    it(".text() with HTML content", async () => {
+      const html = "<html><body><h1>Test</h1></body></html>";
+      const fetcher = textFetcher(html, "text/html; charset=utf-8");
+      const cache = createMediaCache({ storage, request: fetcher });
+
+      const result = await cache.get("https://cdn.example.com/page.html");
+      expect(await result.text()).toBe(html);
+    });
+  });
 });

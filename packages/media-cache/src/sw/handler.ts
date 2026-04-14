@@ -67,7 +67,7 @@ export function parseInstanceTag(url: string): {
  */
 interface ResolvedInstanceConfig {
   cacheName: string;
-  storage?: { read(key: string): Promise<ArrayBuffer | null> };
+  storage?: { read(key: string): Promise<ArrayBuffer | null>; readContentType?(key: string): Promise<string | null> };
   resolveKey: (url: string) => string;
   rangeStorage?: SWRangeStorageConfig;
 }
@@ -263,15 +263,18 @@ async function writeRangeToOPFS(
 // ── Generic storage serving ─────────────────────────────────────────────
 
 async function serveFromGenericStorage(
-  storage: { read(key: string): Promise<ArrayBuffer | null> },
+  storage: { read(key: string): Promise<ArrayBuffer | null>; readContentType?(key: string): Promise<string | null> },
   cacheKey: string,
 ): Promise<Response | null> {
   const data = await storage.read(cacheKey);
   if (!data) return null;
+  const contentType = (storage.readContentType
+    ? await storage.readContentType(cacheKey)
+    : null) ?? DEFAULT_CONTENT_TYPE;
   return new Response(data, {
     status: 200,
     headers: {
-      "Content-Type": DEFAULT_CONTENT_TYPE,
+      "Content-Type": contentType,
       "Content-Length": String(data.byteLength),
     },
   });
@@ -316,6 +319,7 @@ export function createMediaCacheSWHandler(
     cacheName,
     storage,
     urlPatterns,
+    excludePatterns,
     resolveKey = (url: string) => url,
     rangeStorage,
     instances,
@@ -380,6 +384,9 @@ export function createMediaCacheSWHandler(
     const cleanRequest = cleanUrl !== event.request.url
       ? new Request(cleanUrl, event.request)
       : event.request;
+
+    // Deny-list: if the URL matches an exclude pattern, let it through to the network
+    if (excludePatterns && excludePatterns.length > 0 && matchesPatterns(cleanUrl, excludePatterns)) return;
 
     // Path 1: OPFS Range serving for video (with optional stream-while-cache)
     if (

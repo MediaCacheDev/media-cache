@@ -82,6 +82,7 @@ export type {
 
 export type {
   StorageAdapter,
+  StorageWriteOptions,
   CacheStrategy,
   CacheKeyStrategy,
   Priority,

@@ -1,4 +1,4 @@
-import type { StorageAdapter } from "../../types.js";
+import type { StorageAdapter, StorageWriteOptions } from "../../types.js";
 import { keyToFilename, filenameToKey } from "../../sw/opfs-filename.js";
 
 const DEFAULT_DIR_NAME = "media-cache";
@@ -58,12 +58,21 @@ export class OPFSStorageAdapter implements StorageAdapter {
     }
   }
 
-  async write(key: string, data: ArrayBuffer): Promise<void> {
+  async write(key: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void> {
     const dir = await this.getDir();
     const handle = await dir.getFileHandle(keyToFilename(key), { create: true });
     const writable = await handle.createWritable();
     await writable.write(data);
     await writable.close();
+
+    if (options?.contentType) {
+      const existing = await this.readMeta(key);
+      await this.writeMeta(key, {
+        totalSize: existing?.totalSize ?? data.byteLength,
+        contentType: options.contentType,
+        ranges: existing?.ranges,
+      });
+    }
   }
 
   /**
@@ -99,6 +108,11 @@ export class OPFSStorageAdapter implements StorageAdapter {
     } catch {
       return null;
     }
+  }
+
+  async readContentType(key: string): Promise<string | null> {
+    const meta = await this.readMeta(key);
+    return meta?.contentType ?? null;
   }
 
   async delete(key: string): Promise<void> {
