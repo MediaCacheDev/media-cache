@@ -110,7 +110,7 @@ async function cacheFirst(
       const cacheLatency = performance.now() - t0;
       ctx.metadata.updateLastAccess(key);
       emitHit(ctx, key, url, data.byteLength, cacheLatency);
-      return buildResult(key, entry, "cached", true, ctx.storage);
+      return buildResult(key, entry, "cached", true, ctx.storage, data);
     }
   }
 
@@ -139,7 +139,7 @@ async function networkFirst(
         const cacheLatency = performance.now() - t0;
         ctx.metadata.updateLastAccess(key);
         emitHit(ctx, key, url, data.byteLength, cacheLatency);
-        return buildResult(key, entry, "cached", true, ctx.storage);
+        return buildResult(key, entry, "cached", true, ctx.storage, data);
       }
     }
     throw error;
@@ -174,7 +174,7 @@ async function staleWhileRevalidate(
         const cacheLatency = performance.now() - t0;
         ctx.metadata.updateLastAccess(key);
         emitHit(ctx, key, url, data.byteLength, cacheLatency);
-        return { result: buildResult(key, entry, "cached", true, ctx.storage) };
+        return { result: buildResult(key, entry, "cached", true, ctx.storage, data) };
       }
 
       // Determine if we're within the SWR window
@@ -196,7 +196,7 @@ async function staleWhileRevalidate(
         });
 
         return {
-          result: buildResult(key, entry, "cached", true, ctx.storage),
+          result: buildResult(key, entry, "cached", true, ctx.storage, data),
           revalidationPromise,
         };
       }
@@ -227,7 +227,7 @@ async function cacheOnly(
       const cacheLatency = performance.now() - t0;
       ctx.metadata.updateLastAccess(key);
       emitHit(ctx, key, url, data.byteLength, cacheLatency);
-      return buildResult(key, entry, "cached", true, ctx.storage);
+      return buildResult(key, entry, "cached", true, ctx.storage, data);
     }
   }
 
@@ -514,7 +514,7 @@ async function fetchAndStore(
       totalBytes,
       headers: extractCacheHeaders(response),
     });
-    return buildResult(key, passEntry, "downloaded", false, ctx.storage);
+    return buildResult(key, passEntry, "downloaded", false, ctx.storage, finalData);
   }
 
   const ct = response.headers.get("Content-Type") ?? undefined;
@@ -579,7 +579,7 @@ async function fetchAndStore(
     url,
   });
 
-  return buildResult(key, entry, "downloaded", false, ctx.storage);
+  return buildResult(key, entry, "downloaded", false, ctx.storage, finalData);
 }
 
 function buildResult(
@@ -588,8 +588,10 @@ function buildResult(
   status: CacheResult["status"],
   fromCache: boolean,
   storage: StorageAdapter,
+  preloadedData?: ArrayBuffer,
 ): CacheResult {
-  let cachedRead: Promise<ArrayBuffer> | null = null;
+  let cachedRead: Promise<ArrayBuffer> | null =
+    preloadedData ? Promise.resolve(preloadedData) : null;
 
   function readOnce(): Promise<ArrayBuffer> {
     if (!cachedRead) {

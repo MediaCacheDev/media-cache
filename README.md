@@ -380,12 +380,15 @@ const readme = await (await cache.get("https://cdn.example.com/readme.txt")).tex
 const wasm = await (await cache.get("https://cdn.example.com/module.wasm")).data()
 ```
 
-All three methods are **lazy** — no storage read happens until you call one of
-them. Once called, the result is cached internally so repeated calls (e.g.
-`result.text()` twice) only hit storage once. This works identically with and
-without a Service Worker: the SW handles the `result.uri` path for media
-elements, while `.data()` / `.text()` / `.json()` read directly from the
-storage adapter on the main thread.
+All three methods are **lazy** and **zero-copy** — for freshly downloaded data
+and cache hits, the bytes are already in memory so `.data()` resolves instantly
+without a storage round-trip. For rare edge cases (e.g. a 304 revalidation
+where the body wasn't re-read), a single storage read is performed on first
+call. Once resolved, the result is cached internally so repeated calls (e.g.
+`result.text()` twice) never trigger additional I/O. This works identically
+with and without a Service Worker: the SW handles the `result.uri` path for
+media elements, while `.data()` / `.text()` / `.json()` read directly from
+the in-memory buffer (or storage adapter as fallback) on the main thread.
 
 **Framework hooks:** The React `useCachedMedia` hook and Angular
 `MediaCacheService.get()` both expose the full `CacheResult`, so body methods

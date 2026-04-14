@@ -204,7 +204,7 @@ describe("Content-Type preservation", () => {
       expect(parsed).toEqual({ ok: true });
     });
 
-    it("body read is lazy — only hits storage when called", async () => {
+    it("fresh download .data() uses pre-seeded data — no extra storage.read()", async () => {
       storage = new SpyStorageAdapter();
       const readSpy = vi.spyOn(storage, "read");
       const fetcher = createTypedFetcher(JSON_BODY, "application/json");
@@ -214,7 +214,7 @@ describe("Content-Type preservation", () => {
       const readsBefore = readSpy.mock.calls.length;
 
       await result.text();
-      expect(readSpy.mock.calls.length).toBeGreaterThan(readsBefore);
+      expect(readSpy.mock.calls.length).toBe(readsBefore);
     });
 
     it("repeated calls return the same cached promise", async () => {

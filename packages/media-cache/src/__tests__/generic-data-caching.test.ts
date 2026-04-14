@@ -299,7 +299,7 @@ describe("Generic data caching", () => {
       expect(await cached.json()).toEqual(payload);
     });
 
-    it("body methods are lazy — no storage read until called", async () => {
+    it("fresh download .json() uses pre-seeded data — no extra storage.read()", async () => {
       const fetcher = jsonFetcher({ lazy: true });
       const cache = createMediaCache({ storage, request: fetcher });
       const readSpy = vi.spyOn(storage, "read");
@@ -308,7 +308,7 @@ describe("Generic data caching", () => {
       const readsBefore = readSpy.mock.calls.length;
 
       await result.json();
-      expect(readSpy.mock.calls.length).toBeGreaterThan(readsBefore);
+      expect(readSpy.mock.calls.length).toBe(readsBefore);
     });
 
     it("repeated .text() reuses cached promise (single storage read)", async () => {
@@ -357,6 +357,24 @@ describe("Generic data caching", () => {
 
       const result = await cache.get("https://cdn.example.com/page.html");
       expect(await result.text()).toBe(html);
+    });
+
+    it("cache-hit .data() also uses pre-seeded data — no extra storage.read()", async () => {
+      const payload = { cached: true };
+      const fetcher = jsonFetcher(payload);
+      const cache = createMediaCache({ storage, request: fetcher });
+
+      await cache.get("https://api.example.com/preseeded");
+      const readSpy = vi.spyOn(storage, "read");
+
+      const cached = await cache.get("https://api.example.com/preseeded");
+      const readsForGet = readSpy.mock.calls.length;
+
+      const buf = await cached.data();
+      expect(readSpy.mock.calls.length).toBe(readsForGet);
+
+      const decoded = JSON.parse(new TextDecoder().decode(buf));
+      expect(decoded).toEqual(payload);
     });
   });
 });
