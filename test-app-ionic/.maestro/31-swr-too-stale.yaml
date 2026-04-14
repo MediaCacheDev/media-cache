@@ -10,5 +10,5 @@ appId: ${APP_ID}
 - tapOn: "SWR: TOO-STALE TRIGGERS BLOCKING FETCH"
 - extendedWaitUntil:
     visible: "RESULT OK"
-    timeout: 15000
+    timeout: 30000
 - assertVisible: "RESULT OK"

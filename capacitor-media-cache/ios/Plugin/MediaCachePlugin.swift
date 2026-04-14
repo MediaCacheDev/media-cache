@@ -321,7 +321,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         if let entry = cache.getEntry(for: key) {
             call.resolve(serializeCacheEntry(entry))
         } else {
-            call.resolve(["entry": NSNull()])
+            call.resolve()
         }
     }
 

@@ -1,6 +1,12 @@
 appId: ${APP_ID}
 ---
 - runFlow: flows/setup.yaml
+- scrollUntilVisible:
+    element:
+      text: "TTL: IMMUTABLE CACHES FOREVER"
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
 - tapOn: "TTL: IMMUTABLE CACHES FOREVER"
 - extendedWaitUntil:
     visible: "RESULT OK"

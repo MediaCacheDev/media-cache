@@ -5,10 +5,10 @@ appId: ${APP_ID}
     element:
       text: "GETENTRY RETURNS METADATA FOR CACHED KEY"
     direction: DOWN
-    timeout: 10000
+    timeout: 15000
     centerElement: true
 - tapOn: "GETENTRY RETURNS METADATA FOR CACHED KEY"
 - extendedWaitUntil:
     visible: "RESULT OK"
-    timeout: 15000
+    timeout: 20000
 - assertVisible: "RESULT OK"

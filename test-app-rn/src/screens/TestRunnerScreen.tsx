@@ -177,8 +177,8 @@ export function TestRunnerScreen() {
         const entry = await backend.getEntry(TEST_URL_A);
         const missing = await backend.getEntry('https://example.com/no-such-thing.bin');
         return {
-          ok: entry != null && entry.key === TEST_URL_A && entry.totalSize > 0 && missing == null,
-          data: { key: entry?.key, size: entry?.totalSize, missing },
+          ok: entry != null && entry.key === TEST_URL_A && entry.totalSize > 0 && entry.complete && missing == null,
+          data: { key: entry?.key, totalSize: entry?.totalSize, complete: entry?.complete, missing },
         };
       },
     },
@@ -189,19 +189,6 @@ export function TestRunnerScreen() {
         await backend.get(TEST_URL_A);
         const r = await backend.get(TEST_URL_A, { strategy: 'network-only' });
         return { ok: !r.fromCache, data: { fromCache: r.fromCache } };
-      },
-    },
-    {
-      id: 'get-entry',
-      label: 'getEntry',
-      fn: async () => {
-        await backend.clear();
-        await backend.get(TEST_URL_A);
-        const entry = await backend.getEntry(TEST_URL_A);
-        return {
-          ok: entry !== null && entry.complete,
-          data: entry ? { key: entry.key, complete: entry.complete, totalSize: entry.totalSize } : null,
-        };
       },
     },
     {
@@ -365,15 +352,18 @@ export function TestRunnerScreen() {
       fn: async () => {
         const mc = (backend as any).inner ?? backend;
         if (mc.pin && mc.unpin) {
-          await mc.clear();
-          await mc.get(TEST_URL_A);
-          await mc.pin(TEST_URL_A);
-          const entryPinned = await mc.getEntry(TEST_URL_A);
-          await mc.unpin(TEST_URL_A);
-          const entryUnpinned = await mc.getEntry(TEST_URL_A);
+          await backend.clear();
+          const getResult = await backend.get(TEST_URL_A);
+          const key = getResult?.key ?? TEST_URL_A;
+          const exists = await backend.has(key);
+          if (!exists) return { ok: false, error: 'entry not found after get' };
+          await mc.pin(key);
+          const entryPinned = await mc.getEntry(key);
+          await mc.unpin(key);
+          const entryUnpinned = await mc.getEntry(key);
           return {
             ok: entryPinned?.pinned === true && entryUnpinned?.pinned === false,
-            data: { pinned: entryPinned?.pinned, unpinned: entryUnpinned?.pinned },
+            data: { pinned: entryPinned?.pinned, unpinned: entryUnpinned?.pinned, key },
           };
         }
         return { ok: false, error: 'pin/unpin not available' };
@@ -467,7 +457,7 @@ export function TestRunnerScreen() {
   ];
 
   return (
-    <ScrollView style={styles.container}>
+    <ScrollView testID="scroll-container" style={styles.container}>
       <Text testID="result" style={styles.result}>
         {result}
       </Text>

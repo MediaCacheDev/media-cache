@@ -370,8 +370,17 @@ RCT_EXPORT_METHOD(create:(NSDictionary *)config
     });
 }
 
-RCT_EXPORT_METHOD(destroy:(double)instanceId) {
-    [self destroyInstance:(int)instanceId];
+RCT_EXPORT_METHOD(destroy:(double)instanceId
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            [self destroyInstance:(int)instanceId];
+            resolve(nil);
+        } @catch (NSException *exception) {
+            reject(@"DESTROY_ERROR", exception.reason, nil);
+        }
+    });
 }
 
 // --- Core API ---
@@ -453,9 +462,19 @@ RCT_EXPORT_METHOD(get:(double)instanceId
     });
 }
 
-RCT_EXPORT_METHOD(invalidate:(double)instanceId key:(NSString *)key) {
-    auto* cache = [self cacheForInstance:(int)instanceId];
-    if (cache) cache->invalidate(std::string(key.UTF8String));
+RCT_EXPORT_METHOD(invalidate:(double)instanceId
+                  key:(NSString *)key
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (cache) cache->invalidate(std::string(key.UTF8String));
+            resolve(nil);
+        } @catch (NSException *exception) {
+            reject(@"INVALIDATE_ERROR", exception.reason, nil);
+        }
+    });
 }
 
 RCT_EXPORT_METHOD(pin:(double)instanceId
@@ -571,9 +590,18 @@ RCT_EXPORT_METHOD(invalidateByTag:(double)instanceId
     });
 }
 
-RCT_EXPORT_METHOD(clear:(double)instanceId) {
-    auto* cache = [self cacheForInstance:(int)instanceId];
-    if (cache) cache->clear();
+RCT_EXPORT_METHOD(clear:(double)instanceId
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (cache) cache->clear();
+            resolve(nil);
+        } @catch (NSException *exception) {
+            reject(@"CLEAR_ERROR", exception.reason, nil);
+        }
+    });
 }
 
 RCT_EXPORT_METHOD(stats:(double)instanceId
@@ -610,9 +638,18 @@ RCT_EXPORT_METHOD(metrics:(double)instanceId
     });
 }
 
-RCT_EXPORT_METHOD(resetMetrics:(double)instanceId) {
-    auto* cache = [self cacheForInstance:(int)instanceId];
-    if (cache) cache->resetMetrics();
+RCT_EXPORT_METHOD(resetMetrics:(double)instanceId
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (cache) cache->resetMetrics();
+            resolve(nil);
+        } @catch (NSException *exception) {
+            reject(@"RESET_METRICS_ERROR", exception.reason, nil);
+        }
+    });
 }
 
 RCT_EXPORT_METHOD(listAll:(double)instanceId
@@ -687,14 +724,33 @@ RCT_EXPORT_METHOD(sync:(double)instanceId
     });
 }
 
-RCT_EXPORT_METHOD(cancelDownload:(double)instanceId key:(NSString *)key) {
-    auto* cache = [self cacheForInstance:(int)instanceId];
-    if (cache) cache->cancelDownload(std::string(key.UTF8String));
+RCT_EXPORT_METHOD(cancelDownload:(double)instanceId
+                  key:(NSString *)key
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (cache) cache->cancelDownload(std::string(key.UTF8String));
+            resolve(nil);
+        } @catch (NSException *exception) {
+            reject(@"CANCEL_DOWNLOAD_ERROR", exception.reason, nil);
+        }
+    });
 }
 
-RCT_EXPORT_METHOD(cancelAllDownloads:(double)instanceId) {
-    auto* cache = [self cacheForInstance:(int)instanceId];
-    if (cache) cache->cancelAllDownloads();
+RCT_EXPORT_METHOD(cancelAllDownloads:(double)instanceId
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (cache) cache->cancelAllDownloads();
+            resolve(nil);
+        } @catch (NSException *exception) {
+            reject(@"CANCEL_ALL_DOWNLOADS_ERROR", exception.reason, nil);
+        }
+    });
 }
 
 RCT_EXPORT_METHOD(createVideoSource:(double)instanceId
@@ -832,13 +888,23 @@ RCT_EXPORT_METHOD(createStreamingSession:(double)instanceId
     });
 }
 
-RCT_EXPORT_METHOD(destroyStreamingSession:(double)instanceId sessionId:(double)sessionId) {
-    NSValue *val = _sessions[@((int)instanceId)][@((int)sessionId)];
-    if (val) {
-        auto* ptr = (std::shared_ptr<mediacache::StreamingSession>*)[val pointerValue];
-        delete ptr;
-        [_sessions[@((int)instanceId)] removeObjectForKey:@((int)sessionId)];
-    }
+RCT_EXPORT_METHOD(destroyStreamingSession:(double)instanceId
+                  sessionId:(double)sessionId
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            NSValue *val = self->_sessions[@((int)instanceId)][@((int)sessionId)];
+            if (val) {
+                auto* ptr = (std::shared_ptr<mediacache::StreamingSession>*)[val pointerValue];
+                delete ptr;
+                [self->_sessions[@((int)instanceId)] removeObjectForKey:@((int)sessionId)];
+            }
+            resolve(nil);
+        } @catch (NSException *exception) {
+            reject(@"DESTROY_SESSION_ERROR", exception.reason, nil);
+        }
+    });
 }
 
 RCT_EXPORT_METHOD(getBufferedRanges:(double)instanceId

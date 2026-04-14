@@ -138,10 +138,10 @@ export interface MediaCacheBackend {
   createVideoSource?(key: string, url: string): BackendVideoSource | Promise<BackendVideoSource>;
 
   /** Cancel a download by key. */
-  cancelDownload?(key: string): void;
+  cancelDownload?(key: string): Promise<void>;
 
   /** Cancel all active downloads. */
-  cancelAllDownloads?(): void;
+  cancelAllDownloads?(): Promise<void>;
 
   /** Get the cached byte ranges for a given cache key (video streaming). */
   getBufferedRanges?(key: string): Promise<Array<{ start: number; end: number }>>;
@@ -153,5 +153,5 @@ export interface MediaCacheBackend {
   readonly cacheInstanceId?: number;
 
   /** Tear down the backend and release resources. */
-  destroy(): void;
+  destroy(): Promise<void>;
 }

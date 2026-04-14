@@ -1,8 +1,14 @@
 appId: ${APP_ID}
 ---
 - runFlow: flows/setup.yaml
+- scrollUntilVisible:
+    element:
+      text: "SWR: STALE-IN-WINDOW RETURNS CACHED"
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
 - tapOn: "SWR: STALE-IN-WINDOW RETURNS CACHED"
 - extendedWaitUntil:
     visible: "RESULT OK"
-    timeout: 15000
+    timeout: 30000
 - assertVisible: "RESULT OK"

@@ -1,6 +1,12 @@
 appId: ${APP_ID}
 ---
 - runFlow: flows/setup.yaml
+- scrollUntilVisible:
+    element:
+      text: "STRATEGY: NETWORK-FIRST"
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
 - tapOn: "STRATEGY: NETWORK-FIRST"
 - extendedWaitUntil:
     visible: "RESULT OK"

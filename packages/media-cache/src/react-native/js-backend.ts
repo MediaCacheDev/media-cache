@@ -171,7 +171,7 @@ export class JsBackend implements MediaCacheBackend {
     return { uri: url };
   }
 
-  destroy(): void {
+  async destroy(): Promise<void> {
     this._cache.destroy();
   }
 }

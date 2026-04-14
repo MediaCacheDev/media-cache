@@ -92,11 +92,11 @@ export class NativeBackend implements MediaCacheBackend {
   }
 
   async invalidate(key: string): Promise<void> {
-    this._cache.invalidate(key);
+    await this._cache.invalidate(key);
   }
 
   async clear(): Promise<void> {
-    this._cache.clear();
+    await this._cache.clear();
   }
 
   async stats(): Promise<BackendCacheStats> {
@@ -156,12 +156,12 @@ export class NativeBackend implements MediaCacheBackend {
     return this._cache.createVideoSource(key, url);
   }
 
-  cancelDownload(key: string): void {
-    this._cache.cancelDownload(key);
+  async cancelDownload(key: string): Promise<void> {
+    await this._cache.cancelDownload(key);
   }
 
-  cancelAllDownloads(): void {
-    this._cache.cancelAllDownloads();
+  async cancelAllDownloads(): Promise<void> {
+    await this._cache.cancelAllDownloads();
   }
 
   async getBufferedRanges(key: string): Promise<Array<{ start: number; end: number }>> {
@@ -172,8 +172,8 @@ export class NativeBackend implements MediaCacheBackend {
     return this._cache.getTotalSize(key);
   }
 
-  destroy(): void {
-    this._cache.destroy();
+  async destroy(): Promise<void> {
+    await this._cache.destroy();
   }
 }
 

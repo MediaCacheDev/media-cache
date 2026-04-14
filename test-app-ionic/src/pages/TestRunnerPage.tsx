@@ -514,7 +514,7 @@ const TestRunnerPage: React.FC = () => {
           {result}
         </pre>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, paddingBottom: 120 }}>
           {ops.map((op) => (
             <IonButton
               key={op.id}

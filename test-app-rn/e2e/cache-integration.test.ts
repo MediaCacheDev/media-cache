@@ -17,13 +17,17 @@
  * Each button writes JSON to testID="result".
  * Format: { ok: boolean, data?: any, error?: string }
  */
-import { by, device, element } from "detox";
+import { by, device, element, waitFor } from "detox";
 import * as assert from "assert";
 
 async function tapAndWaitForResult(
   buttonId: string,
   timeoutMs = 10000,
 ): Promise<{ ok: boolean; data?: any; error?: string }> {
+  await waitFor(element(by.id(`btn-${buttonId}`)))
+    .toBeVisible()
+    .whileElement(by.id("scroll-container"))
+    .scroll(200, "down");
   await element(by.id(`btn-${buttonId}`)).tap();
 
   const start = Date.now();

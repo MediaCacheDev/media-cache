@@ -196,14 +196,21 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun destroy(instanceId: Double) {
-        val id = instanceId.toInt()
-        instanceSessions.remove(id)?.values?.forEach { NativeBridge.destroySession(it) }
-        sharedInstances.remove(id)
-        instances.remove(id)?.let { cache ->
-            val ptr = cache.getNativePtr()
-            instanceListeners.remove(id)?.values?.forEach { NativeBridge.removeEvent(ptr, it) }
-            cache.destroy()
+    override fun destroy(instanceId: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val id = instanceId.toInt()
+                instanceSessions.remove(id)?.values?.forEach { NativeBridge.destroySession(it) }
+                sharedInstances.remove(id)
+                instances.remove(id)?.let { cache ->
+                    val ptr = cache.getNativePtr()
+                    instanceListeners.remove(id)?.values?.forEach { NativeBridge.removeEvent(ptr, it) }
+                    cache.destroy()
+                }
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("DESTROY_ERROR", e.message, e)
+            }
         }
     }
 
@@ -267,8 +274,15 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun invalidate(instanceId: Double, key: String) {
-        getInstance(instanceId.toInt()).invalidate(key)
+    override fun invalidate(instanceId: Double, key: String, promise: Promise) {
+        executor.execute {
+            try {
+                getInstance(instanceId.toInt()).invalidate(key)
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("INVALIDATE_ERROR", e.message, e)
+            }
+        }
     }
 
     @ReactMethod
@@ -351,8 +365,15 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun clear(instanceId: Double) {
-        getInstance(instanceId.toInt()).clear()
+    override fun clear(instanceId: Double, promise: Promise) {
+        executor.execute {
+            try {
+                getInstance(instanceId.toInt()).clear()
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("CLEAR_ERROR", e.message, e)
+            }
+        }
     }
 
     @ReactMethod
@@ -404,8 +425,15 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun resetMetrics(instanceId: Double) {
-        getInstance(instanceId.toInt()).resetMetrics()
+    override fun resetMetrics(instanceId: Double, promise: Promise) {
+        executor.execute {
+            try {
+                getInstance(instanceId.toInt()).resetMetrics()
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("RESET_METRICS_ERROR", e.message, e)
+            }
+        }
     }
 
     @ReactMethod
@@ -487,13 +515,27 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun cancelDownload(instanceId: Double, key: String) {
-        getInstance(instanceId.toInt()).cancelDownload(key)
+    override fun cancelDownload(instanceId: Double, key: String, promise: Promise) {
+        executor.execute {
+            try {
+                getInstance(instanceId.toInt()).cancelDownload(key)
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("CANCEL_DOWNLOAD_ERROR", e.message, e)
+            }
+        }
     }
 
     @ReactMethod
-    override fun cancelAllDownloads(instanceId: Double) {
-        getInstance(instanceId.toInt()).cancelAllDownloads()
+    override fun cancelAllDownloads(instanceId: Double, promise: Promise) {
+        executor.execute {
+            try {
+                getInstance(instanceId.toInt()).cancelAllDownloads()
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("CANCEL_ALL_DOWNLOADS_ERROR", e.message, e)
+            }
+        }
     }
 
     @ReactMethod
@@ -537,8 +579,15 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun destroyStreamingSession(instanceId: Double, sessionId: Double) {
-        instanceSessions[instanceId.toInt()]?.remove(sessionId.toInt())?.let { NativeBridge.destroySession(it) }
+    override fun destroyStreamingSession(instanceId: Double, sessionId: Double, promise: Promise) {
+        executor.execute {
+            try {
+                instanceSessions[instanceId.toInt()]?.remove(sessionId.toInt())?.let { NativeBridge.destroySession(it) }
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("DESTROY_SESSION_ERROR", e.message, e)
+            }
+        }
     }
 
     @ReactMethod
@@ -645,8 +694,14 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     // --- Cleanup ---
 
     override fun onCatalystInstanceDestroy() {
-        for ((instanceId, _) in instances.toMap()) {
-            destroy(instanceId.toDouble())
+        for ((id, _) in instances.toMap()) {
+            instanceSessions.remove(id)?.values?.forEach { NativeBridge.destroySession(it) }
+            sharedInstances.remove(id)
+            instances.remove(id)?.let { cache ->
+                val ptr = cache.getNativePtr()
+                instanceListeners.remove(id)?.values?.forEach { NativeBridge.removeEvent(ptr, it) }
+                cache.destroy()
+            }
         }
         instances.clear()
         executor.shutdown()

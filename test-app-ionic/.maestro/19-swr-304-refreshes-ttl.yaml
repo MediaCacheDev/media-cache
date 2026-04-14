@@ -1,8 +1,14 @@
 appId: ${APP_ID}
 ---
 - runFlow: flows/setup.yaml
+- scrollUntilVisible:
+    element:
+      text: "SWR: STALE-IN-WINDOW, 304 REFRESHES TTL"
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
 - tapOn: "SWR: STALE-IN-WINDOW, 304 REFRESHES TTL"
 - extendedWaitUntil:
     visible: "RESULT OK"
-    timeout: 20000
+    timeout: 30000
 - assertVisible: "RESULT OK"

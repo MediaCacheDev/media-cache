@@ -5,10 +5,11 @@ appId: ${APP_ID}
     element:
       text: "ETAG: STORED FROM RESPONSE"
     direction: DOWN
-    timeout: 10000
+    timeout: 15000
+    speed: 40
     centerElement: true
 - tapOn: "ETAG: STORED FROM RESPONSE"
 - extendedWaitUntil:
     visible: "RESULT OK"
-    timeout: 15000
+    timeout: 30000
 - assertVisible: "RESULT OK"

@@ -142,10 +142,10 @@ export class MediaCache {
     }
   }
 
-  destroy(): void {
+  async destroy(): Promise<void> {
     if (this._destroyed) return;
     this._destroyed = true;
-    this._nm.destroy(this._instanceId);
+    await this._nm.destroy(this._instanceId);
   }
 
   /** Returns `null` when strategy is `cache-only` and no cached entry exists. */
@@ -169,9 +169,9 @@ export class MediaCache {
     return this._nm.has(this._instanceId, key);
   }
 
-  invalidate(key: string): void {
+  async invalidate(key: string): Promise<void> {
     this.ensureAlive();
-    this._nm.invalidate(this._instanceId, key);
+    await this._nm.invalidate(this._instanceId, key);
   }
 
   async pin(key: string): Promise<void> {
@@ -189,9 +189,9 @@ export class MediaCache {
     return this._nm.invalidateByTag(this._instanceId, tag);
   }
 
-  clear(): void {
+  async clear(): Promise<void> {
     this.ensureAlive();
-    this._nm.clear(this._instanceId);
+    await this._nm.clear(this._instanceId);
   }
 
   async stats(): Promise<CacheStats> {
@@ -204,9 +204,9 @@ export class MediaCache {
     return this._nm.metrics(this._instanceId);
   }
 
-  resetMetrics(): void {
+  async resetMetrics(): Promise<void> {
     this.ensureAlive();
-    this._nm.resetMetrics(this._instanceId);
+    await this._nm.resetMetrics(this._instanceId);
   }
 
   async listAll(): Promise<CacheEntry[]> {
@@ -234,14 +234,14 @@ export class MediaCache {
     return this._nm.sync(this._instanceId, removeOrphans);
   }
 
-  cancelDownload(key: string): void {
+  async cancelDownload(key: string): Promise<void> {
     this.ensureAlive();
-    this._nm.cancelDownload(this._instanceId, key);
+    await this._nm.cancelDownload(this._instanceId, key);
   }
 
-  cancelAllDownloads(): void {
+  async cancelAllDownloads(): Promise<void> {
     this.ensureAlive();
-    this._nm.cancelAllDownloads(this._instanceId);
+    await this._nm.cancelAllDownloads(this._instanceId);
   }
 
   async createVideoSource(key: string, url: string): Promise<VideoSource> {
@@ -262,9 +262,9 @@ export class MediaCache {
     return { sessionId, key };
   }
 
-  destroyStreamingSession(sessionId: number): void {
+  async destroyStreamingSession(sessionId: number): Promise<void> {
     this.ensureAlive();
-    this._nm.destroyStreamingSession(this._instanceId, sessionId);
+    await this._nm.destroyStreamingSession(this._instanceId, sessionId);
   }
 
   async getBufferedRanges(key: string): Promise<ByteRange[]> {

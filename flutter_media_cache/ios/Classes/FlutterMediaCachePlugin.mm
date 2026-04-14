@@ -211,6 +211,14 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             result(@((int)toCache(llArg(args, @"cachePtr"))->listAll().size()));
         }
         else if ([m isEqualToString:@"listAll"])                 { [self handleListAll:args result:result]; }
+        else if ([m isEqualToString:@"getEntry"]) {
+            auto* cache = toCache(llArg(args, @"cachePtr"));
+            NSString *key = args[@"key"];
+            if (!key) { result([FlutterError errorWithCode:@"ARG" message:@"key required" details:nil]); return; }
+            auto opt = cache->getMetadata(std::string(key.UTF8String));
+            if (!opt.has_value()) { result(nil); return; }
+            result(toJSON(entryToDictWithChunks(cache, *opt)));
+        }
         else if ([m isEqualToString:@"sync"])                    { [self handleSync:args result:result]; }
         else if ([m isEqualToString:@"enqueueDownload"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));

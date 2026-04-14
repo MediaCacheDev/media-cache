@@ -11,33 +11,33 @@ import { TurboModuleRegistry } from 'react-native';
 export interface Spec extends TurboModule {
   // Lifecycle
   create(config: Object): Promise<number>;
-  destroy(instanceId: number): void;
+  destroy(instanceId: number): Promise<void>;
 
   // Main API
   get(instanceId: number, url: string, options: Object): Promise<Object>;
   has(instanceId: number, key: string): Promise<boolean>;
-  invalidate(instanceId: number, key: string): void;
+  invalidate(instanceId: number, key: string): Promise<void>;
   pin(instanceId: number, key: string): Promise<void>;
   unpin(instanceId: number, key: string): Promise<void>;
   invalidateByTag(instanceId: number, tag: string): Promise<number>;
-  clear(instanceId: number): void;
+  clear(instanceId: number): Promise<void>;
   stats(instanceId: number): Promise<Object>;
   metrics(instanceId: number): Promise<Object>;
-  resetMetrics(instanceId: number): void;
+  resetMetrics(instanceId: number): Promise<void>;
   listAll(instanceId: number): Promise<Object[]>;
   getEntry(instanceId: number, key: string): Promise<Object | null>;
   listChunks(instanceId: number, key: string): Promise<Object[]>;
   setEvictionGranularity(instanceId: number, key: string, granularity: string): Promise<void>;
   sync(instanceId: number, removeOrphans: boolean): Promise<Object>;
-  cancelDownload(instanceId: number, key: string): void;
-  cancelAllDownloads(instanceId: number): void;
+  cancelDownload(instanceId: number, key: string): Promise<void>;
+  cancelAllDownloads(instanceId: number): Promise<void>;
   createVideoSource(instanceId: number, key: string, url: string): Promise<Object>;
   on(instanceId: number, eventType: number): Promise<number>;
   removeListener(instanceId: number, id: number): void;
 
   // Streaming
   createStreamingSession(instanceId: number, key: string, url: string, prefetchStrategy: number, cacheStrategy: number): Promise<number>;
-  destroyStreamingSession(instanceId: number, sessionId: number): void;
+  destroyStreamingSession(instanceId: number, sessionId: number): Promise<void>;
   getBufferedRanges(instanceId: number, key: string): Promise<Object[]>;
   getTotalSize(instanceId: number, key: string): Promise<number>;
   requestRange(instanceId: number, sessionId: number, start: number, end: number): void;

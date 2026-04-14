@@ -270,31 +270,31 @@ export interface NativeCreateConfig {
  */
 export interface NativeMediaCache {
   create(config: NativeCreateConfig): Promise<number>;
-  destroy(instanceId: number): void;
+  destroy(instanceId: number): Promise<void>;
 
   get(instanceId: number, url: string, options: Record<string, unknown>): Promise<CacheResult>;
   has(instanceId: number, key: string): Promise<boolean>;
-  invalidate(instanceId: number, key: string): void;
+  invalidate(instanceId: number, key: string): Promise<void>;
   pin(instanceId: number, key: string): Promise<void>;
   unpin(instanceId: number, key: string): Promise<void>;
   invalidateByTag(instanceId: number, tag: string): Promise<number>;
-  clear(instanceId: number): void;
+  clear(instanceId: number): Promise<void>;
   stats(instanceId: number): Promise<CacheStats>;
   metrics(instanceId: number): Promise<CacheMetrics>;
-  resetMetrics(instanceId: number): void;
+  resetMetrics(instanceId: number): Promise<void>;
   listAll(instanceId: number): Promise<CacheEntry[]>;
   getEntry(instanceId: number, key: string): Promise<CacheEntry | null>;
   listChunks(instanceId: number, key: string): Promise<CacheEntry[]>;
   setEvictionGranularity(instanceId: number, key: string, granularity: string): Promise<void>;
   sync(instanceId: number, removeOrphans: boolean): Promise<SyncResult>;
-  cancelDownload(instanceId: number, key: string): void;
-  cancelAllDownloads(instanceId: number): void;
+  cancelDownload(instanceId: number, key: string): Promise<void>;
+  cancelAllDownloads(instanceId: number): Promise<void>;
   createVideoSource(instanceId: number, key: string, url: string): Promise<VideoSource>;
   on(instanceId: number, eventType: number): Promise<number>;
   removeListener(instanceId: number, id: number): void;
 
   createStreamingSession(instanceId: number, key: string, url: string, prefetchStrategy: number, cacheStrategy: number): Promise<number>;
-  destroyStreamingSession(instanceId: number, sessionId: number): void;
+  destroyStreamingSession(instanceId: number, sessionId: number): Promise<void>;
   getBufferedRanges(instanceId: number, key: string): Promise<ByteRange[]>;
   getTotalSize(instanceId: number, key: string): Promise<number>;
   requestRange(instanceId: number, sessionId: number, start: number, end: number): void;

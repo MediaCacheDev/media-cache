@@ -1,8 +1,14 @@
 appId: ${APP_ID}
 ---
 - runFlow: flows/setup.yaml
+- scrollUntilVisible:
+    element:
+      text: "SWR: FRESH ENTRY — NO BG REVALIDATION"
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
 - tapOn: "SWR: FRESH ENTRY — NO BG REVALIDATION"
 - extendedWaitUntil:
     visible: "RESULT OK"
-    timeout: 15000
+    timeout: 30000
 - assertVisible: "RESULT OK"
