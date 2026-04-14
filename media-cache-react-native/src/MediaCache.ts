@@ -160,6 +160,7 @@ export class MediaCache {
     if (opts?.integrity) nativeOpts.integrity = opts.integrity;
     if (opts?.tags && opts.tags.length > 0) nativeOpts.tags = opts.tags;
     if (opts?.headers && Object.keys(opts.headers).length > 0) nativeOpts.headers = opts.headers;
+    if (opts?.pinned) nativeOpts.pinned = true;
     const result = await this._nm.get(this._instanceId, url, nativeOpts);
     return result ?? null;
   }

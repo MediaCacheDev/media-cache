@@ -74,6 +74,7 @@ export class NativeBackend implements MediaCacheBackend {
         ttl: options?.ttl,
         tags: options?.tags,
         cacheKey: options?.cacheKey,
+        pinned: options?.pinned,
       })
       .then(
         (r): BackendCacheResult => ({

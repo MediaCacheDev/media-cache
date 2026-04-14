@@ -53,6 +53,8 @@ export interface GetOptions {
   integrity?: string;
   /** Additional HTTP headers to send with the request. */
   headers?: Record<string, string>;
+  /** When `true`, the entry is pinned on fetch — it survives eviction until explicitly unpinned. */
+  pinned?: boolean;
 }
 
 export interface CacheResult {
