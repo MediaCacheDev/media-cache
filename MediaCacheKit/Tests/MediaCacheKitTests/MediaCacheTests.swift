@@ -210,6 +210,20 @@ final class MediaCacheLifecycleTests: XCTestCase {
         XCTAssertFalse(entry2!.pinned)
     }
 
+    func testPinSurvivesSubsequentGet() {
+        server.enqueue("pin-survive-1")
+        server.enqueue("pin-survive-1")
+        fetchAssertOk("/pin-survive.txt")
+
+        cache.pin(server.url("/pin-survive.txt"))
+        let pinned = cache.entries.first { $0.key == server.url("/pin-survive.txt") }
+        XCTAssertTrue(pinned!.pinned, "entry should be pinned after pin()")
+
+        fetchAssertOk("/pin-survive.txt")
+        let afterGet = cache.entries.first { $0.key == server.url("/pin-survive.txt") }
+        XCTAssertTrue(afterGet!.pinned, "pin must survive a subsequent get()")
+    }
+
     func testGetWithPinnedOption() {
         server.enqueue("pinopt")
         fetchAssertOk("/pinopt.txt", options: GetOptions(pinned: true))

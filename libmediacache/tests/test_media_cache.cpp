@@ -366,3 +366,43 @@ TEST_F(MediaCacheTest, MapFileMoveSemantics) {
     EXPECT_EQ(moved.size(), body.size());
     EXPECT_FALSE(mf->valid());
 }
+
+TEST_F(MediaCacheTest, PinUnpinBasic) {
+    std::string url = "https://example.com/pinnable.bin";
+    setMockResponse(url, {1, 2, 3});
+    auto result = cache->get(url);
+    ASSERT_TRUE(result.error.empty());
+
+    auto before = cache->getMetadata(result.key);
+    ASSERT_TRUE(before.has_value());
+    EXPECT_FALSE(before->pinned);
+
+    cache->pin(result.key);
+    auto afterPin = cache->getMetadata(result.key);
+    ASSERT_TRUE(afterPin.has_value());
+    EXPECT_TRUE(afterPin->pinned);
+
+    cache->unpin(result.key);
+    auto afterUnpin = cache->getMetadata(result.key);
+    ASSERT_TRUE(afterUnpin.has_value());
+    EXPECT_FALSE(afterUnpin->pinned);
+}
+
+TEST_F(MediaCacheTest, PinSurvivesSubsequentGet) {
+    std::string url = "https://example.com/pin-survives.bin";
+    setMockResponse(url, {1, 2, 3});
+    auto r1 = cache->get(url);
+    ASSERT_TRUE(r1.error.empty());
+
+    cache->pin(r1.key);
+    auto pinned = cache->getMetadata(r1.key);
+    ASSERT_TRUE(pinned.has_value());
+    EXPECT_TRUE(pinned->pinned);
+
+    auto r2 = cache->get(url);
+    ASSERT_TRUE(r2.error.empty());
+
+    auto afterGet = cache->getMetadata(r1.key);
+    ASSERT_TRUE(afterGet.has_value());
+    EXPECT_TRUE(afterGet->pinned) << "pin must survive a subsequent get()";
+}

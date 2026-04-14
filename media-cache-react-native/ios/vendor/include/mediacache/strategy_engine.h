@@ -28,9 +28,16 @@ using SignedUrlResolver = std::function<SignedUrlResult(const std::string& key)>
 
 constexpr int64_t kTtlUnset = -1;
 
+struct TtlResult {
+    int64_t ttl = kTtlUnset;
+    int64_t swrSeconds = -1;  // stale-while-revalidate window (seconds); -1 = not present
+    bool stale = false;
+    bool skipStore = false;
+};
+
 struct GetOptions {
     CacheStrategy strategy = CacheStrategy::CacheFirst;
-    int64_t ttl = kTtlUnset;
+    int64_t ttl = kTtlUnset;  // -1 = use server headers, 0 = expire immediately, >0 = seconds
     std::vector<std::string> tags;
     DownloadPriority priority = DownloadPriority::Normal;
     std::string cacheKey;
@@ -66,6 +73,7 @@ public:
 
     void setDefaultStrategy(CacheStrategy strategy);
     void setDefaultTTL(int64_t seconds);
+    void setIgnoreServerHeaders(bool ignore);
 
 private:
     CacheIndex& index_;
@@ -74,7 +82,8 @@ private:
     EvictionManager& eviction_;
     EventEmitter* events_ = nullptr;
     CacheStrategy defaultStrategy_ = CacheStrategy::CacheFirst;
-    int64_t defaultTTL_ = 0;
+    int64_t defaultTTL_ = kTtlUnset;
+    bool ignoreServerHeaders_ = false;
 
     GetResult executeCacheFirst(const std::string& key, const std::string& url, const GetOptions& opts);
     GetResult executeNetworkFirst(const std::string& key, const std::string& url, const GetOptions& opts);
@@ -86,5 +95,21 @@ private:
     bool isExpired(const CacheEntry& entry) const;
     std::string resolveKey(const std::string& url, const GetOptions& opts) const;
 };
+
+/**
+ * Resolves TTL and header-driven behavior for a cached entry.
+ *
+ * User-first cascade: opts.ttl → defaultTtl → ignoreServerHeaders → Cache-Control → Expires.
+ * Explicit TTL short-circuits — headers are never consulted when a TTL is set.
+ *
+ * TtlResult.ttl: kTtlUnset = no expiry, 0 = expire immediately, >0 = seconds.
+ * TtlResult.stale: true when no-cache/must-revalidate — entry needs revalidation before serving.
+ * TtlResult.skipStore: true when no-store — do not persist to storage at all.
+ */
+TtlResult resolveTtl(
+    const std::unordered_map<std::string, std::string>& responseHeaders,
+    int64_t optsTtl,
+    int64_t defaultTtl,
+    bool ignoreServerHeaders);
 
 }  // namespace mediacache

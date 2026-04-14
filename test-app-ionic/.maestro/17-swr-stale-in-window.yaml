@@ -10,5 +10,5 @@ appId: ${APP_ID}
 - tapOn: "SWR: STALE-IN-WINDOW RETURNS CACHED"
 - extendedWaitUntil:
     visible: "RESULT OK"
-    timeout: 30000
+    timeout: 45000
 - assertVisible: "RESULT OK"

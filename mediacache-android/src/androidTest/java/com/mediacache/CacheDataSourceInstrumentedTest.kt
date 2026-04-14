@@ -15,6 +15,7 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -463,9 +464,11 @@ class CacheDataSourceInstrumentedTest {
         ))
 
         try {
-            smallCache.get(url("/evict_a.bin"))
-            smallCache.get(url("/evict_b.bin"))
-            smallCache.get(url("/evict_c.bin"))
+            runBlocking {
+                smallCache.get(url("/evict_a.bin"))
+                smallCache.get(url("/evict_b.bin"))
+                smallCache.get(url("/evict_c.bin"))
+            }
 
             val stats = smallCache.stats()
             assertTrue(

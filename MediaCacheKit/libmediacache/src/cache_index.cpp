@@ -102,7 +102,14 @@ CacheIndex::CacheIndex(const std::string& indexFilePath)
 
 void CacheIndex::put(const CacheEntry& entry) {
     std::lock_guard<std::mutex> lock(mutex_);
-    entries_[entry.key] = entry;
+    auto it = entries_.find(entry.key);
+    if (it != entries_.end()) {
+        bool wasPinned = it->second.pinned;
+        it->second = entry;
+        if (wasPinned) it->second.pinned = true;
+    } else {
+        entries_[entry.key] = entry;
+    }
 }
 
 std::optional<CacheEntry> CacheIndex::get(const std::string& key) const {

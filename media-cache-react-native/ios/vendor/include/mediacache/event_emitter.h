@@ -24,7 +24,8 @@ enum class EventType {
     CacheCleared,       // 12
     CacheSyncOrphaned,  // 13
     CacheSyncCompleted, // 14
-    Error               // 15
+    Error,              // 15
+    EntryRevalidated    // 16
 };
 
 struct CacheEvent {

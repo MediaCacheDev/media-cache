@@ -10,6 +10,7 @@
     "cap:sync": "cap sync",
     "cap:android": "cap open android",
     "cap:ios": "cap open ios",
+    "e2e:assemble:android": "vite build && cap sync android && cd android && ./gradlew assembleDebug",
     "e2e:build:android": "vite build && cap sync android && cd android && ./gradlew assembleDebug && adb install -r app/build/outputs/apk/debug/app-debug.apk",
     "e2e:test:android": "maestro test .maestro/ -e APP_ID=com.mediacache.demo.ionic.android --debug-output maestro-output",
     "e2e:build:ios": "vite build && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 cap sync ios && xcodebuild -workspace ios/App/App.xcworkspace -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath ios/build -quiet && xcrun simctl install booted ios/build/Build/Products/Debug-iphonesimulator/App.app",

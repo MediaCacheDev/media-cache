@@ -149,6 +149,7 @@ export function TestRunnerScreen() {
         await backend.clear();
         const events: string[] = [];
         const unsub = backend.on('downloadCompleted', () => events.push('downloadCompleted'));
+        await new Promise(r => setTimeout(r, 100));
         await backend.get(TEST_URL_A);
         unsub();
         return { ok: events.length >= 1, data: { events } };
@@ -361,9 +362,15 @@ export function TestRunnerScreen() {
           const entryPinned = await mc.getEntry(key);
           await mc.unpin(key);
           const entryUnpinned = await mc.getEntry(key);
+          const pinOk = entryPinned?.pinned === true;
+          const unpinOk = entryUnpinned?.pinned === false;
           return {
-            ok: entryPinned?.pinned === true && entryUnpinned?.pinned === false,
-            data: { pinned: entryPinned?.pinned, unpinned: entryUnpinned?.pinned, key },
+            ok: pinOk && unpinOk,
+            data: {
+              pinned: entryPinned?.pinned,
+              unpinned: entryUnpinned?.pinned,
+              key,
+            },
           };
         }
         return { ok: false, error: 'pin/unpin not available' };

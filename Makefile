@@ -23,6 +23,11 @@
 # Everything:
 #   make test-all             # unit + e2e (all platforms)
 #
+# Maintenance:
+#   make sync-cpp             # copy libmediacache C++ sources to all SDK targets
+#   make pack-rn              # rebuild RN SDK tarball + reinstall in test app
+#   make clean                # wipe all build caches (iOS, Android, C++, Flutter)
+#
 # Prerequisites:
 #   - Metro bundler running for RN tests (cd test-app-rn && npm start)
 #   - lcov + genhtml for coverage reports (brew install lcov)
@@ -44,7 +49,8 @@ LCOV_IGNORE_ALL := mismatch,inconsistent,unsupported,format,corrupt,unused,empty
         e2e-flutter-android e2e-flutter-ios \
         e2e-ionic-android e2e-ionic-ios \
         ensure-android-emulator ensure-ios-simulator \
-        start-test-server stop-test-server
+        start-test-server stop-test-server \
+        sync-cpp pack-rn clean
 
 # ── JS unit tests (vitest) ────────────────────────────────────
 
@@ -108,7 +114,7 @@ coverage-cpp:
 
 # ── Coverage: Swift/C++ SDK (llvm-cov) ──────────────────────
 
-coverage-swift:
+coverage-swift: sync-cpp
 	@mkdir -p coverage/swift
 	@cd MediaCacheKit && \
 	swift test --enable-code-coverage 2>&1 | tail -5 && \
@@ -192,6 +198,58 @@ stop-test-server:
 		echo "🌐 Test server stopped."; \
 	fi
 
+# ── Sync C++ sources to all SDK targets ──────────────────────
+
+sync-cpp:
+	@if ./scripts/sync_libmediacache.sh 2>&1 | tee /dev/stderr | grep -q 'updated'; then \
+		echo "🔄 C++ sources changed — clearing Xcode DerivedData to force recompile..."; \
+		rm -rf ~/Library/Developer/Xcode/DerivedData/MediaCacheDemo-* \
+		       ~/Library/Developer/Xcode/DerivedData/Runner-* \
+		       ~/Library/Developer/Xcode/DerivedData/App-* \
+		       ~/Library/Developer/Xcode/DerivedData/Pods-*; \
+	fi
+
+# ── Rebuild RN SDK tarball + reinstall in test app ────────────
+
+pack-rn: sync-cpp
+	@echo "📦 Packing media-cache-react-native..."
+	@cd media-cache-react-native && npm pack --pack-destination . >/dev/null 2>&1
+	@echo "📦 Reinstalling in test-app-rn..."
+	@cd test-app-rn && npm install ../media-cache-react-native/media-cache-react-native-1.0.0.tgz --no-audit --no-fund >/dev/null 2>&1
+	@echo "✅ RN SDK tarball rebuilt and installed."
+
+# ── Clean all build caches ────────────────────────────────────
+
+clean:
+	@echo "🧹 Cleaning build caches..."
+	@# C++ / CMake
+	-rm -rf libmediacache/build libmediacache/build-cov
+	@# SwiftPM
+	-rm -rf MediaCacheKit/.build
+	@# iOS Pods & build artifacts
+	-rm -rf test-app-rn/ios/Pods test-app-rn/ios/build
+	-rm -rf test-app-flutter/ios/Pods
+	-rm -rf test-app-ionic/ios/App/Pods test-app-ionic/ios/build
+	@# Android build / gradle / cxx caches
+	-rm -rf test-app-rn/android/.gradle test-app-rn/android/app/build test-app-rn/android/build test-app-rn/android/app/.cxx
+	-rm -rf test-app-android/.gradle test-app-android/app/build test-app-android/build
+	-rm -rf test-app-ionic/android/.gradle test-app-ionic/android/app/build test-app-ionic/android/capacitor-cordova-android-plugins/build
+	-rm -rf mediacache-android/build mediacache-android/.cxx
+	-rm -rf capacitor-media-cache/android/build
+	@# Flutter
+	-rm -rf test-app-flutter/.dart_tool test-app-flutter/build
+	@# Metro / RN cache
+	-rm -rf /tmp/metro-* /tmp/haste-map-*
+	-rm -rf test-app-rn/node_modules/.cache
+	@# RN native module SDK build artifacts
+	-rm -rf media-cache-react-native/android/build
+	@# Xcode DerivedData (all test app iOS builds)
+	-rm -rf ~/Library/Developer/Xcode/DerivedData/MediaCacheDemo-*
+	-rm -rf ~/Library/Developer/Xcode/DerivedData/Runner-*
+	-rm -rf ~/Library/Developer/Xcode/DerivedData/App-*
+	-rm -rf ~/Library/Developer/Xcode/DerivedData/Pods-*
+	@echo "✅ All build caches cleared."
+
 # ── Emulator/Simulator helpers ────────────────────────────────
 
 ensure-android-emulator:
@@ -244,34 +302,58 @@ e2e-native-android: ensure-android-emulator start-test-server
 	cd test-app-android && ./gradlew :mediacache-android:clean :mediacache-android:connectedDebugAndroidTest
 	$(call android-test-summary,mediacache-android/build/outputs/androidTest-results/connected/debug)
 
-e2e-native-ios: ensure-ios-simulator start-test-server
-	cd MediaCacheKit && swift test 2>&1 | tee /dev/stderr | tail -5
+e2e-native-ios: sync-cpp ensure-ios-simulator start-test-server
+	@# nlohmann/json is symlinked from libmediacache/build/_deps; ensure CMake has fetched it
+	@mkdir -p libmediacache/build && cd libmediacache/build && cmake .. -DCMAKE_BUILD_TYPE=Debug >/dev/null 2>&1
+	cd MediaCacheKit && swift package resolve
+	cd MediaCacheKit && set -o pipefail && swift test 2>&1 | tee /dev/stderr | tail -5
 
 # ── React Native (Detox) ─────────────────────────────────────
 
-e2e-rn-android: ensure-android-emulator start-test-server
+e2e-rn-android: pack-rn ensure-android-emulator start-test-server
 	cd test-app-rn && npm run e2e:build:android && npm run e2e:test:android
 
-e2e-rn-ios: ensure-ios-simulator start-test-server
+e2e-rn-ios: pack-rn ensure-ios-simulator start-test-server
+	cd test-app-rn/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install
 	cd test-app-rn && npm run e2e:build:ios && npm run e2e:test:ios
 
 # ── Flutter (integration_test) ────────────────────────────────
 
 e2e-flutter-android: ensure-android-emulator start-test-server
 	@device_id=$$(adb devices | grep -E 'emulator-[0-9]+\s+device' | head -1 | cut -f1) && \
-	if [ -z "$$device_id" ]; then echo "❌ No online Android emulator found"; exit 1; fi && \
+	if [ -z "$$device_id" ] || [ "$$(adb -s $$device_id shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; then \
+		echo "📱 Emulator unhealthy – restarting..."; \
+		adb -s $$device_id emu kill 2>/dev/null || true; sleep 2; \
+		$$ANDROID_HOME/emulator/emulator -avd $(AVD_NAME) -no-snapshot-load >emulator.log 2>&1 & \
+		adb wait-for-device; \
+		while [ "$$(adb shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; do sleep 2; done; \
+		device_id=$$(adb devices | grep -E 'emulator-[0-9]+\s+device' | head -1 | cut -f1); \
+		echo "   Emulator restarted ($$device_id)."; \
+	fi && \
 	echo "📱 Using device: $$device_id" && \
 	cd test-app-flutter && flutter test integration_test/media_cache_test.dart -d "$$device_id"
 
-e2e-flutter-ios: ensure-ios-simulator start-test-server
+e2e-flutter-ios: sync-cpp ensure-ios-simulator start-test-server
 	cd test-app-flutter && flutter test integration_test/media_cache_test.dart -d "$(IOS_SIMULATOR)"
 
 # ── Capacitor / Ionic (Maestro) ───────────────────────────────
 
 e2e-ionic-android: ensure-android-emulator start-test-server
-	cd test-app-ionic && npm run e2e:build:android && npm run e2e:test:android
+	cd test-app-ionic && npm run e2e:assemble:android
+	@# Emulator may have died during the long gradle build – ensure it is healthy
+	@device_id=$$(adb devices 2>/dev/null | grep -E 'emulator-[0-9]+\s+device' | head -1 | cut -f1); \
+	if [ -z "$$device_id" ] || [ "$$(adb -s $$device_id shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; then \
+		echo "📱 Emulator unhealthy – restarting..."; \
+		adb -s $$device_id emu kill 2>/dev/null || true; sleep 2; \
+		$$ANDROID_HOME/emulator/emulator -avd $(AVD_NAME) -no-snapshot-load >emulator.log 2>&1 & \
+		adb wait-for-device; \
+		while [ "$$(adb shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; do sleep 2; done; \
+		echo "   Emulator restarted."; \
+	fi
+	adb install -r test-app-ionic/android/app/build/outputs/apk/debug/app-debug.apk
+	cd test-app-ionic && npm run e2e:test:android
 
-e2e-ionic-ios: ensure-ios-simulator start-test-server
+e2e-ionic-ios: sync-cpp ensure-ios-simulator start-test-server
 	cd test-app-ionic && npm run e2e:build:ios && npm run e2e:test:ios
 
 # ── Platform aggregates (continue on failure, report at end) ──

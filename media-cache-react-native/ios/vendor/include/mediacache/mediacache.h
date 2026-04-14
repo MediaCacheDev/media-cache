@@ -29,7 +29,8 @@ typedef struct {
 // 0 = expire immediately, >0 = TTL in seconds.
 #define MC_TTL_UNSET (-1)
 
-// Cache config — set default_ttl to MC_TTL_UNSET (-1) for server-driven caching.
+// Cache config — zero-initialize then set fields you care about.
+// NOTE: default_ttl should be set to MC_TTL_UNSET (-1) for server-driven caching.
 typedef struct {
     const char* base_path;
     int64_t max_size_bytes;       // 0 = use default (500MB)

@@ -330,7 +330,7 @@ class MediaCachePlugin : Plugin() {
         val key = call.getString("key") ?: return call.reject("key required")
         val entry = cache.getEntry(key)
         if (entry == null) {
-            call.resolve(JSObject().put("entry", JSObject.NULL))
+            call.resolve()
         } else {
             call.resolve(serializeCacheEntry(entry))
         }

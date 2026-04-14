@@ -6,6 +6,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.WritableMap
 import com.facebook.react.bridge.ReadableType
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.mediacache.CacheConfig
@@ -467,31 +468,31 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         }
     }
 
+    private fun entryToMap(entry: com.mediacache.CacheEntry): WritableMap {
+        val obj = Arguments.createMap()
+        obj.putString("key", entry.key)
+        obj.putString("url", entry.url)
+        obj.putDouble("totalSize", entry.totalSize.toDouble())
+        obj.putDouble("cachedBytes", entry.cachedBytes.toDouble())
+        obj.putBoolean("complete", entry.complete)
+        obj.putDouble("createdAt", entry.createdAt.toDouble())
+        obj.putDouble("lastAccessedAt", entry.lastAccessedAt.toDouble())
+        obj.putDouble("expiresAt", entry.expiresAt.toDouble())
+        obj.putBoolean("pinned", entry.pinned)
+        obj.putDouble("chunkIndex", entry.chunkIndex.toDouble())
+        obj.putInt("chunkCount", entry.chunkCount)
+        obj.putInt("cachedChunkCount", entry.cachedChunkCount)
+        entry.evictionGranularity?.let { obj.putString("evictionGranularity", it) }
+        entry.filename?.let { obj.putString("filename", it) }
+        return obj
+    }
+
     @ReactMethod
     override fun getEntry(instanceId: Double, key: String, promise: Promise) {
         executor.execute {
             try {
                 val entry = getInstance(instanceId.toInt()).getEntry(key)
-                if (entry == null) {
-                    promise.resolve(null)
-                    return@execute
-                }
-                val obj = Arguments.createMap()
-                obj.putString("key", entry.key)
-                obj.putString("url", entry.url)
-                obj.putDouble("totalSize", entry.totalSize.toDouble())
-                obj.putDouble("cachedBytes", entry.cachedBytes.toDouble())
-                obj.putBoolean("complete", entry.complete)
-                obj.putDouble("createdAt", entry.createdAt.toDouble())
-                obj.putDouble("lastAccessedAt", entry.lastAccessedAt.toDouble())
-                obj.putDouble("expiresAt", entry.expiresAt.toDouble())
-                obj.putBoolean("pinned", entry.pinned)
-                obj.putDouble("chunkIndex", entry.chunkIndex.toDouble())
-                obj.putInt("chunkCount", entry.chunkCount)
-                obj.putInt("cachedChunkCount", entry.cachedChunkCount)
-                entry.evictionGranularity?.let { obj.putString("evictionGranularity", it) }
-                entry.filename?.let { obj.putString("filename", it) }
-                promise.resolve(obj)
+                promise.resolve(entry?.let { entryToMap(it) })
             } catch (e: Exception) {
                 promise.reject("GET_ENTRY_ERROR", e.message, e)
             }

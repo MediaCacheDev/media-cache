@@ -51,12 +51,14 @@ public:
     ) override;
     void cancel(const std::string& url) override;
     int getRequestCount(const std::string& url) const;
+    std::vector<std::unordered_map<std::string, std::string>> getRequestHeaders(const std::string& url) const;
 
 private:
     mutable std::mutex mockMutex_;
     std::unordered_map<std::string, HttpResponse> responses_;
     std::unordered_map<std::string, std::vector<uint8_t>> rangeData_;
     std::unordered_map<std::string, int> requestCounts_;
+    std::unordered_map<std::string, std::vector<std::unordered_map<std::string, std::string>>> requestHeaders_;
 };
 
 }  // namespace mediacache

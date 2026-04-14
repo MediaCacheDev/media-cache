@@ -19,7 +19,7 @@ static dispatch_queue_t MCBackgroundQueue(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         queue = dispatch_queue_create("com.mediacache.reactnative.bg",
-                                      DISPATCH_QUEUE_CONCURRENT);
+                                      DISPATCH_QUEUE_SERIAL);
     });
     return queue;
 }
