@@ -246,7 +246,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
         strategy: "cache-first", tags: [], version: null, integrity: null,
         storedHash: null, headers: {}, bytesReceived: 0, totalBytes: null,
         complete: false, stale: false, signedUrlExpiresAt: null,
-        score: 0, accessCount: 0, pinned: false,
+        swrExpiresAt: null, score: 0, accessCount: 0, pinned: false,
       })),
       resolveStatus: "resolving",
       error: null,
@@ -270,7 +270,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
           priority: options?.priority,
           ttl: options?.ttl,
           tags: options?.tags,
-          cacheKey: options?.cacheKey,
+          cacheKey: options?.resolveSignedUrl ? key : options?.cacheKey,
           pinned: options?.pinned,
         });
 

@@ -658,7 +658,6 @@ describe("createBackendCacheStore", () => {
     backend._setEntries([makeEntry("signed.jpg")]);
 
     store.resolve("signed.jpg", {
-      cacheKey: "signed.jpg",
       resolveSignedUrl: mockResolver,
     });
     await flush();

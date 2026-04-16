@@ -414,6 +414,8 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             cfg.videoChunking.defaultEvictionGranularity = [args[@"videoChunkDefaultEvictionGranularity"] UTF8String];
     }
 
+    cfg.includeQueryString = boolArg(args, @"includeQueryString", YES);
+
     // Connectivity observer
     mediacache::ConnectivityObserver* connectivityPtr = nullptr;
     if (cfg.retryPolicy.enabled && cfg.retryPolicy.retryOnReconnect) {
@@ -474,6 +476,9 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
 
     id pinnedVal = args[@"pinned"];
     if (pinnedVal && pinnedVal != [NSNull null]) opts.pinned = [pinnedVal boolValue];
+
+    id iqsVal = args[@"includeQueryString"];
+    if (iqsVal && iqsVal != [NSNull null]) opts.includeQueryString = [iqsVal boolValue] ? 1 : 0;
 
     auto r = cache->get(std::string(url.UTF8String), opts);
 

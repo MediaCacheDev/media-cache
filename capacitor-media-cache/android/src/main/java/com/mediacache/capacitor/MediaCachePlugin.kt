@@ -255,6 +255,7 @@ class MediaCachePlugin : Plugin() {
             proactiveSweep = proactiveSweep,
             idleCacheDecay = idleCacheDecay,
             videoChunking = videoChunking,
+            includeQueryString = config.optBoolean("includeQueryString", true),
         )
 
         val cache = MediaCache(cacheConfig)
@@ -290,6 +291,7 @@ class MediaCachePlugin : Plugin() {
                 opts.optJSONObject("headers")?.let { obj ->
                     obj.keys().forEach { k -> headersMap[k] = obj.getString(k) }
                 }
+                val includeQs: Boolean? = if (opts.has("includeQueryString")) opts.optBoolean("includeQueryString", true) else null
                 val result = cache.get(
                     url,
                     GetOptions(
@@ -301,6 +303,7 @@ class MediaCachePlugin : Plugin() {
                         tags = tagsArray,
                         headers = headersMap,
                         pinned = opts.optBoolean("pinned", false),
+                        includeQueryString = includeQs,
                     ),
                 )
                 val ret = JSObject()

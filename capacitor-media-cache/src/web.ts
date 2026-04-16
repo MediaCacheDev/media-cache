@@ -176,6 +176,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     const cache = createMediaCache({
       name: resolved.name || 'mediacache',
       storage,
+      resolveSignedUrl: options.config.resolveSignedUrl,
       maxCacheSize: resolved.maxSizeBytes ?? 500 * 1024 * 1024,
       defaultStrategy: mapStrategy(resolved.defaultStrategy),
       defaultTtl: resolved.defaultTTL,
@@ -251,6 +252,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       tags: opts.tags,
       headers: opts.headers,
       pinned: opts.pinned,
+      resolveSignedUrl: opts.resolveSignedUrl,
     });
     const result = await handle;
     if (result == null) return null;

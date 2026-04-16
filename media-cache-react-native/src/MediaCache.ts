@@ -17,6 +17,7 @@ import type {
   ByteRange,
   StreamingSessionInfo,
   RetryBackoff,
+  SignedUrlResolver,
 } from './types';
 
 const STRATEGY_MAP: Record<CacheStrategy, number> = {
@@ -80,6 +81,7 @@ export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
     idleDecayHalfLifeDays: config.idleCacheDecay?.halfLifeDays ?? 7,
     idleDecayMinBudgetBytes: config.idleCacheDecay?.minBudgetBytes ?? 0,
     idleDecaySweepIntervalHours: config.idleCacheDecay?.sweepIntervalHours ?? 12,
+    includeQueryString: config.includeQueryString ?? true,
     ignoreServerHeaders: config.ignoreServerHeaders ?? false,
     videoChunkingEnabled: config.videoChunking?.enabled ?? false,
     videoChunkSizeBytes: config.videoChunking?.chunkSizeBytes ?? 2 * 1024 * 1024,
@@ -120,16 +122,18 @@ export class MediaCache {
   private _nm: NativeMediaCache;
   private _instanceId: number;
   private _destroyed = false;
+  private _configResolver?: SignedUrlResolver;
 
-  private constructor(nm: NativeMediaCache, instanceId: number) {
+  private constructor(nm: NativeMediaCache, instanceId: number, configResolver?: SignedUrlResolver) {
     this._nm = nm;
     this._instanceId = instanceId;
+    this._configResolver = configResolver;
   }
 
   static async create(config: MediaCacheConfig): Promise<MediaCache> {
     const nm = getNativeModule();
     const instanceId = await nm.create(serializeConfig(config));
-    return new MediaCache(nm, instanceId);
+    return new MediaCache(nm, instanceId, config.resolveSignedUrl);
   }
 
   get instanceId(): number {
@@ -151,17 +155,34 @@ export class MediaCache {
   /** Returns `null` when strategy is `cache-only` and no cached entry exists. */
   async get(url: string, opts?: GetOptions): Promise<CacheResult | null> {
     this.ensureAlive();
+
+    const resolver = opts?.resolveSignedUrl ?? this._configResolver;
+    let fetchUrl = url;
+    const cacheKey = opts?.cacheKey ?? url;
+
+    if (resolver) {
+      const resolved = await resolver(cacheKey);
+      if (resolved?.url) {
+        fetchUrl = resolved.url;
+      }
+    }
+
     const strategy = STRATEGY_MAP[opts?.strategy ?? 'cache-first'];
     const ttl = opts?.ttl ?? -1;
 
     const nativeOpts: Record<string, unknown> = { strategy, ttl };
-    if (opts?.cacheKey) nativeOpts.cacheKey = opts.cacheKey;
+    if (resolver) {
+      nativeOpts.cacheKey = cacheKey;
+    } else if (opts?.cacheKey) {
+      nativeOpts.cacheKey = opts.cacheKey;
+    }
     if (opts?.ignoreServerHeaders) nativeOpts.ignoreServerHeaders = true;
     if (opts?.integrity) nativeOpts.integrity = opts.integrity;
     if (opts?.tags && opts.tags.length > 0) nativeOpts.tags = opts.tags;
     if (opts?.headers && Object.keys(opts.headers).length > 0) nativeOpts.headers = opts.headers;
     if (opts?.pinned) nativeOpts.pinned = true;
-    const result = await this._nm.get(this._instanceId, url, nativeOpts);
+    if (opts?.includeQueryString !== undefined) nativeOpts.includeQueryString = opts.includeQueryString;
+    const result = await this._nm.get(this._instanceId, fetchUrl, nativeOpts);
     return result ?? null;
   }
 

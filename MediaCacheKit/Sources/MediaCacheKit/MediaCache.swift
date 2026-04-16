@@ -117,6 +117,8 @@ public struct CacheConfig: @unchecked Sendable {
     public let proactiveSweep: ProactiveSweepConfig
     public let idleCacheDecay: IdleCacheDecayConfig
     public let videoChunking: VideoChunkingConfig
+    public let includeQueryString: Bool
+    public let resolveSignedUrl: SignedUrlResolver?
 
     public init(
         basePath: String? = nil,
@@ -134,7 +136,9 @@ public struct CacheConfig: @unchecked Sendable {
         evictionPolicy: EvictionPolicyProtocol = DecayEvictionPolicy(),
         proactiveSweep: ProactiveSweepConfig = ProactiveSweepConfig(),
         idleCacheDecay: IdleCacheDecayConfig = IdleCacheDecayConfig(),
-        videoChunking: VideoChunkingConfig = VideoChunkingConfig()
+        videoChunking: VideoChunkingConfig = VideoChunkingConfig(),
+        includeQueryString: Bool = true,
+        resolveSignedUrl: SignedUrlResolver? = nil
     ) {
         if let basePath {
             self.basePath = basePath
@@ -157,6 +161,8 @@ public struct CacheConfig: @unchecked Sendable {
         self.proactiveSweep = proactiveSweep
         self.idleCacheDecay = idleCacheDecay
         self.videoChunking = videoChunking
+        self.includeQueryString = includeQueryString
+        self.resolveSignedUrl = resolveSignedUrl
     }
 }
 
@@ -201,6 +207,7 @@ public struct GetOptions: Sendable {
     public let headers: [String: String]
     public let resolveSignedUrl: SignedUrlResolver?
     public let pinned: Bool
+    public let includeQueryString: Bool?
 
     public init(
         strategy: CacheStrategy = .cacheFirst,
@@ -211,7 +218,8 @@ public struct GetOptions: Sendable {
         tags: [String] = [],
         headers: [String: String] = [:],
         resolveSignedUrl: SignedUrlResolver? = nil,
-        pinned: Bool = false
+        pinned: Bool = false,
+        includeQueryString: Bool? = nil
     ) {
         self.strategy = strategy
         self.ttl = ttl
@@ -222,6 +230,7 @@ public struct GetOptions: Sendable {
         self.headers = headers
         self.resolveSignedUrl = resolveSignedUrl
         self.pinned = pinned
+        self.includeQueryString = includeQueryString
     }
 }
 
@@ -341,7 +350,14 @@ public final class MediaCache: @unchecked Sendable {
             idleDecaySweepIntervalHours: config.idleCacheDecay.sweepIntervalHours,
             videoChunkingEnabled: config.videoChunking.enabled,
             videoChunkSizeBytes: config.videoChunking.chunkSizeBytes,
-            videoChunkDefaultEvictionGranularity: config.videoChunking.defaultEvictionGranularity
+            videoChunkDefaultEvictionGranularity: config.videoChunking.defaultEvictionGranularity,
+            includeQueryString: config.includeQueryString,
+            resolveSignedUrl: config.resolveSignedUrl.map { resolver in
+                { (key: String) -> MCSignedUrlResult in
+                    let result = resolver(key)
+                    return MCSignedUrlResult(url: result.url, expiresAt: result.expiresAt)
+                }
+            }
         )
         defaultStrategy = config.defaultStrategy
     }
@@ -380,6 +396,9 @@ public final class MediaCache: @unchecked Sendable {
         mcOpts.tags = options.tags
         mcOpts.headers = options.headers
         mcOpts.pinned = options.pinned
+        if let iq = options.includeQueryString {
+            mcOpts.includeQueryString = iq ? 1 : 0
+        }
 
         if let resolver = options.resolveSignedUrl {
             mcOpts.resolveSignedUrl = { key in

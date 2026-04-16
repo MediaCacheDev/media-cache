@@ -1,4 +1,5 @@
 import { defineConfig, type Plugin } from "vite";
+import solidPlugin from "vite-plugin-solid";
 import path from "path";
 
 /**
@@ -224,7 +225,10 @@ function requestCounterPlugin(): Plugin {
 
 export default defineConfig({
   root: path.resolve(__dirname),
-  plugins: [requestCounterPlugin()],
+  plugins: [
+    solidPlugin({ ssr: false }),
+    requestCounterPlugin(),
+  ],
   resolve: {
     alias: {
       "media-cache/core": path.resolve(__dirname, "../src/media-cache.ts"),
@@ -238,6 +242,8 @@ export default defineConfig({
         __dirname,
         "../src/sw-register.ts",
       ),
+      "media-cache/solid": path.resolve(__dirname, "../src/solid/index.ts"),
+      "media-cache/state-store": path.resolve(__dirname, "../src/state-store.ts"),
     },
   },
 });

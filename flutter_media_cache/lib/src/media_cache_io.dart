@@ -21,12 +21,14 @@ class MediaCache {
   MediaCacheAndroid? _channel;
 
   bool _disposed = false;
+  SignedUrlResolver? _configResolver;
 
   MediaCache._();
 
   /// Async factory — works on all platforms.
   static Future<MediaCache> create({required CacheConfig config}) async {
     final mc = MediaCache._();
+    mc._configResolver = config.resolveSignedUrl;
     if (_useChannel) {
       mc._channel = MediaCacheAndroid();
       await mc._channel!.init(config);
@@ -42,6 +44,7 @@ class MediaCache {
       throw StateError('On Android/iOS, use MediaCache.create() instead');
     }
     final mc = MediaCache._();
+    mc._configResolver = config.resolveSignedUrl;
     mc._initNative(config);
     return mc;
   }
@@ -77,6 +80,8 @@ class MediaCache {
     } else {
       configPtr.ref.connectivity = nullptr;
     }
+
+    configPtr.ref.includeQueryString = config.includeQueryString ? 1 : 0;
 
     if ((Platform.isIOS || Platform.isMacOS) && b.createWithUrlsession != null) {
       _native = b.createWithUrlsession!(configPtr);
@@ -143,9 +148,34 @@ class MediaCache {
 
   Future<CacheResult?> get(String url, {GetOptions? options}) async {
     _checkDisposed();
-    final opts = options ?? const GetOptions();
-    if (_useChannel) return _channel!.get(url, opts);
-    return _getNative(url, opts);
+    final opts = options ?? GetOptions();
+
+    final resolver = opts.resolveSignedUrl ?? _configResolver;
+    var fetchUrl = url;
+    final cacheKey = opts.cacheKey ?? url;
+
+    if (resolver != null) {
+      final resolved = await resolver(cacheKey);
+      if (resolved.url.isNotEmpty) {
+        fetchUrl = resolved.url;
+      }
+    }
+
+    final effectiveOpts = resolver != null
+        ? GetOptions(
+            strategy: opts.strategy,
+            ttl: opts.ttl,
+            cacheKey: cacheKey,
+            ignoreServerHeaders: opts.ignoreServerHeaders,
+            integrity: opts.integrity,
+            tags: opts.tags,
+            headers: opts.headers,
+            includeQueryString: opts.includeQueryString,
+          )
+        : opts;
+
+    if (_useChannel) return _channel!.get(fetchUrl, effectiveOpts);
+    return _getNative(fetchUrl, effectiveOpts);
   }
 
   Future<CacheResult?> getAsync(String url, {GetOptions? options}) => get(url, options: options);
@@ -225,6 +255,10 @@ class MediaCache {
 
       optsPtr.ref.resolveSignedUrl = nullptr;
       optsPtr.ref.resolveSignedUrlCtx = nullptr;
+      optsPtr.ref.pinned = 0;
+      optsPtr.ref.includeQueryString = opts.includeQueryString == null
+          ? -1
+          : (opts.includeQueryString! ? 1 : 0);
 
       final result = b.get(_native, urlPtr, optsPtr);
 

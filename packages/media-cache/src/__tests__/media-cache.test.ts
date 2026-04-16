@@ -59,12 +59,20 @@ describe("createMediaCache", () => {
     expect(fetcher).toHaveBeenCalledOnce();
   });
 
-  it("strips query parameters from cache key by default", async () => {
+  it("includes query parameters in cache key by default", async () => {
     await cache.get("https://cdn.example.com/hero.jpg?token=abc");
     const result = await cache.get("https://cdn.example.com/hero.jpg?token=xyz");
 
+    expect(result.status).toBe("downloaded");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("strips query parameters when includeQueryString is false", async () => {
+    await cache.get("https://cdn.example.com/hero.jpg?token=abc", { includeQueryString: false });
+    const result = await cache.get("https://cdn.example.com/hero.jpg?token=xyz", { includeQueryString: false });
+
     expect(result.status).toBe("cached");
-    expect(fetcher).toHaveBeenCalledOnce();
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   // ─── Strategies ──────────────────────────────────────────
@@ -644,6 +652,103 @@ describe("createMediaCache", () => {
       const c = createMediaCache({ storage, request: fetcher });
       c.destroy();
       expect(() => c.destroy()).not.toThrow();
+    });
+
+    it("uses default fetcher when request is not provided", () => {
+      const c = createMediaCache({ storage });
+      expect(typeof c._fetcher).toBe("function");
+      c.destroy();
+    });
+
+    it("honors defaultTtl in config", () => {
+      const c = createMediaCache({ storage, request: fetcher, defaultTtl: 60 });
+      expect(c._config.defaultTtl).toBe(60);
+      c.destroy();
+    });
+
+    it("honors debug flag", () => {
+      const c = createMediaCache({ storage, request: fetcher, debug: true });
+      expect(c._config.debug).toBe(true);
+      c.destroy();
+    });
+
+    it("honors ignoreServerHeaders flag", () => {
+      const c = createMediaCache({ storage, request: fetcher, ignoreServerHeaders: true });
+      expect(c._config.ignoreServerHeaders).toBe(true);
+      c.destroy();
+    });
+
+    it("honors credentials config", () => {
+      const c = createMediaCache({ storage, request: fetcher, credentials: "include" });
+      expect(c._config.credentials).toBe("include");
+      c.destroy();
+    });
+
+    it("accepts eviction policy string shorthand", () => {
+      for (const policy of ["lru", "lfu", "decay"] as const) {
+        const c = createMediaCache({ storage, request: fetcher, evictionPolicy: policy });
+        expect(c).toBeDefined();
+        c.destroy();
+      }
+    });
+
+    it("accepts concurrency config", () => {
+      const c = createMediaCache({
+        storage,
+        request: fetcher,
+        concurrency: { maxConcurrent: 2 },
+      });
+      expect(c._config.concurrency?.maxConcurrent).toBe(2);
+      c.destroy();
+    });
+
+    it("isServiceWorkerControlled defaults to false in test env", () => {
+      const c = createMediaCache({ storage, request: fetcher });
+      expect(c.isServiceWorkerControlled).toBe(false);
+      c.destroy();
+    });
+
+    it("accepts includeQueryString config (default true)", () => {
+      const c1 = createMediaCache({ storage, request: fetcher });
+      expect(c1._config.includeQueryString).toBeUndefined();
+      c1.destroy();
+
+      const c2 = createMediaCache({ storage, request: fetcher, includeQueryString: false });
+      expect(c2._config.includeQueryString).toBe(false);
+      c2.destroy();
+    });
+
+    it("accepts custom headers config", async () => {
+      const spy = vi.fn(async (_url: string, init?: RequestInit) => {
+        return new Response("ok", { status: 200, headers: { "Content-Length": "2" } });
+      });
+      const c = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: spy,
+        headers: { "X-Custom": "test" },
+      });
+
+      await c.get("https://cdn.example.com/file");
+      const passedHeaders = new Headers(spy.mock.calls[0][1]?.headers);
+      expect(passedHeaders.get("X-Custom")).toBe("test");
+      c.destroy();
+    });
+
+    it("per-request headers merge with config headers", async () => {
+      const spy = vi.fn(async (_url: string, init?: RequestInit) => {
+        return new Response("ok", { status: 200, headers: { "Content-Length": "2" } });
+      });
+      const c = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: spy,
+        headers: { "X-Base": "base" },
+      });
+
+      await c.get("https://cdn.example.com/file", { headers: { "X-Request": "req" } });
+      const passedHeaders = new Headers(spy.mock.calls[0][1]?.headers);
+      expect(passedHeaders.get("X-Base")).toBe("base");
+      expect(passedHeaders.get("X-Request")).toBe("req");
+      c.destroy();
     });
   });
 });

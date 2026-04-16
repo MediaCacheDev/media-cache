@@ -53,7 +53,9 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
         jint idleDecayEnabled, jdouble idleDecayHalfLifeDays,
         jlong idleDecayMinBudgetBytes, jdouble idleDecaySweepIntervalHours,
         jint videoChunkingEnabled, jlong videoChunkSizeBytes,
-        jstring videoChunkDefaultEvictionGranularity) {
+        jstring videoChunkDefaultEvictionGranularity,
+        jboolean includeQueryString,
+        jobject configResolver) {
     JavaVM* jvm = nullptr;
     env->GetJavaVM(&jvm);
     mediacache::MediaCacheConfig config;
@@ -119,6 +121,13 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
             config.videoChunking.defaultEvictionGranularity =
                 jstringToString(env, videoChunkDefaultEvictionGranularity);
         }
+    }
+    config.includeQueryString = includeQueryString;
+    if (configResolver) {
+        jobject globalResolver = env->NewGlobalRef(configResolver);
+        config.resolveSignedUrl = [jvm, globalResolver](const std::string& key) -> mediacache::SignedUrlResult {
+            return callJavaResolver(jvm, globalResolver, key);
+        };
     }
     auto* cache = new mediacache::MediaCache(config);
     return reinterpret_cast<jlong>(cache);
@@ -641,7 +650,7 @@ Java_com_mediacache_NativeBridge_get(
         jstring cacheKey, jint ignoreServerHeaders,
         jstring integrity,
         jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
-        jobject resolver, jint pinned) {
+        jobject resolver, jint pinned, jint includeQueryString) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
@@ -680,6 +689,7 @@ Java_com_mediacache_NativeBridge_get(
     }
 
     opts.pinned = pinned != 0;
+    opts.includeQueryString = includeQueryString;
     auto result = cache->get(jstringToString(env, url), opts);
 
     if (globalResolver) {

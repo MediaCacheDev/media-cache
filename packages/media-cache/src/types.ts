@@ -34,14 +34,6 @@ export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "HEAD";
 /** Naming strategy for cached files. */
 export type NamingStrategy = "original" | "uuid" | "custom";
 
-/** Cache key derivation strategy — controls how URLs map to cache keys. */
-export interface CacheKeyStrategy {
-  /** Include query string parameters in the cache key. Default: false (strips query). */
-  includeQueryString?: boolean;
-  /** Request headers whose values should be folded into the cache key. */
-  includeHeaders?: string[];
-}
-
 /** Invalidation mode — soft marks stale, hard deletes immediately. */
 export type InvalidationMode = "soft" | "hard";
 
@@ -217,8 +209,8 @@ export interface MediaCacheConfig {
   warnOnSlowStart?: boolean;
   ignoreServerHeaders?: boolean;
   resolveSignedUrl?: SignedUrlResolver;
-  /** Global cache key derivation strategy. Per-request overrides take precedence. */
-  cacheKeyStrategy?: CacheKeyStrategy;
+  /** Include query-string parameters in derived cache keys. Default: true. Per-request overrides take precedence. */
+  includeQueryString?: boolean;
   /** Cache synchronisation options. */
   sync?: SyncConfig;
   /**
@@ -313,8 +305,8 @@ export interface CacheRequestOptions {
   onProgress?: (event: DownloadProgressEvent) => void;
   retry?: boolean | RetryConfig;
   resolveSignedUrl?: SignedUrlResolver;
-  /** Per-request cache key derivation strategy. Overrides global config. */
-  cacheKeyStrategy?: CacheKeyStrategy;
+  /** Include query-string parameters in the cache key for this request. Overrides global config. */
+  includeQueryString?: boolean;
   /** Pin this entry — it will survive eviction policies and sweeps. */
   pinned?: boolean;
 }

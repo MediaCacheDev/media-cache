@@ -29,7 +29,7 @@ Layer 4  Framework bindings: React, Vue, Angular, Svelte, Solid, Preact hooks/st
 
 | Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | RN | Flutter | Capacitor | L4 Frameworks |
 |---------|--------|------------|--------|-------|-----|---------|-----------|---------------|
-| **Basic creation (config → instance)** | ⚠️ fixture only | ✅ JVM (CacheConfig defaults, enum values) + instrumented (NativeBridge createCacheWithHttp, MediaCache CacheConfig ctor, Context ctor, multiple create/destroy cycles) | ✅ XCTest (implicit in all 34 tests; testCacheReleasedViaARC verifies ARC lifecycle) | ⚠️ implicit in all tests, no dedicated creation tests | ❌ | ❌ | ❌ | ➖ |
+| **Basic creation (config → instance)** | ⚠️ fixture only | ✅ JVM (CacheConfig defaults, enum values) + instrumented (NativeBridge createCacheWithHttp, MediaCache CacheConfig ctor, Context ctor, multiple create/destroy cycles) | ✅ XCTest (implicit in all 34 tests; testCacheReleasedViaARC verifies ARC lifecycle) | ✅ media-cache.test (11 config validation cases: minimal config, _storage/_fetcher exposed, custom name, maxCacheSize, all strategy types, double-destroy, default fetcher, defaultTtl, debug, ignoreServerHeaders, credentials, eviction policy shorthands, concurrency, isServiceWorkerControlled, includeQueryString, custom headers, per-request header merge) | ❌ | ❌ | ❌ | ➖ |
 | **destroy / cleanup** | ❌ | ✅ instrumented (destroyedCacheThrowsOnUse, doubleDestroyIsSafe, NativeBridge destroyCache) | ✅ XCTest (testCacheReleasedViaARC — ARC-based dealloc) | ✅ media-cache.test (1 case) | ❌ | ❌ | ❌ | ➖ |
 | **defaultStrategy config** | ✅ test_strategy | ❌ | ❌ | ✅ media-cache.test (2 cases) | ❌ | ❌ | ❌ | ➖ |
 | **maxCacheSize config** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ | ➖ |
@@ -49,7 +49,7 @@ Layer 4  Framework bindings: React, Vue, Angular, Svelte, Solid, Preact hooks/st
 
 ### Key gaps in this section
 
-- **No dedicated creation/config tests** — creation works because every test creates a cache, but there's no test that verifies e.g. invalid config is rejected, or that all config options are honored
+- ~~**No dedicated creation/config tests**~~ — ✅ FIXED: `media-cache.test.ts` now has 11 dedicated config validation tests verifying minimal config, all strategy types, eviction policy shorthands, concurrency, credentials, includeQueryString, custom headers merge, and more
 - ~~**Multi-instance at MediaCache level not tested**~~ — ✅ FIXED: `multi-instance.test.ts` (9 cases) tests two full `createMediaCache({ name })` verifying `has`/`list`/`stats`/`delete`/`clear`/`pin`/`sync`/`events` isolation. Plus SW routing: unit (27) + handler (10) + e2e (8).
 - ~~**C++ has no multi-instance or basePath isolation tests**~~ — ✅ FIXED: `BasePathIsolation.TwoInstancesWithDifferentBasePaths` in `test_media_cache.cpp`
 - **SDK tests comprehensive** — Android has 78 JVM unit tests + 99 instrumented tests (177 total, including 13 eviction-specific, +4 TTL/Cache-Control, +3 ETag, +3 strategy) covering JNI bridge round-trips, full MediaCache lifecycle, strategies (SWR, cacheKey, per-request), TTL (max-age, no-store, immutable, ttl=0), ETag/revalidation, pin/unpin, custom headers, ConnectivityBridge, and eviction. iOS has 87 XCTests (21 HLS rewriter + 34 lifecycle + 13 eviction + 10 streaming pipeline + 9 resource loader) covering full MediaCache facade, strategies (SWR, cacheKey, per-request, defaultStrategy), TTL/Cache-Control, ETag, pin/unpin, connectivity bridge, and size-based/policy-based eviction.
@@ -89,7 +89,7 @@ Layer 4  Framework bindings: React, Vue, Angular, Svelte, Solid, Preact hooks/st
 | **cache-only** | ✅ test_strategy + test_strategy_lifecycle (3) | ✅ instrumented (cacheOnlyReturnsNullOnMiss) | ✅ XCTest (testCacheOnlyReturnsNilOnMiss) | ✅ strategies-e2e + strategy-lifecycle (4) | ✅ Detox (cache-only) | ✅ integration_test (cache-only returns null for uncached) | ✅ Maestro (CACHE-ONLY) | ✅ sw-strategy-roundtrip |
 | **network-only** | ✅ FIXED — test_strategy_lifecycle (8: no write, no pollution, no fallback, events) | ✅ instrumented (networkOnlyDoesNotCache — verifies !fromCache && !has) | ✅ XCTest (testNetworkOnlyDoesNotCache) | ✅ FIXED — strategy-lifecycle (7) + strategies-e2e (corrected) | ✅ Detox (network-only bypasses cache) | ✅ integration_test (network-only bypasses cache) | ✅ Maestro (network-only bypasses cache) | ⚠️ sw-strategy-roundtrip (SW e2e not yet updated) |
 | **stale-while-revalidate** | ✅ test_strategy + test_strategy_lifecycle (2) + test_etag_revalidation (SWR 304 refreshes TTL + subsequent cache hit, SWR 200 updates cached data + ETag) | ✅ instrumented (swrReturnsStaleAndRevalidates, swrRevalidation304RefreshesTTL, swrRevalidation200UpdatesCachedData) | ✅ XCTest (testSwrReturnsStaleAndRevalidates, testSwrRevalidation304RefreshesTTL, testSwrRevalidation200UpdatesCachedData) | ✅ strategies-e2e + strategy-lifecycle (2) | ✅ Detox (SWR returns stale, SWR revalidation updates cache) | ✅ integration_test (SWR returns stale, SWR revalidation updates cache) | ✅ Maestro (SWR, SWR revalidation updates cache) | ✅ sw-strategy-roundtrip |
-| **Custom cacheKey** | ✅ test_strategy, test_cache_key | ✅ instrumented (customCacheKeyStoresUnderDifferentKey) | ✅ XCTest (testCustomCacheKeyStoresUnderDifferentKey) | ✅ cache-key.test | ❌ | ❌ | ❌ | ➖ |
+| **Custom cacheKey** | ✅ test_strategy, test_cache_key | ✅ instrumented (customCacheKeyStoresUnderDifferentKey) | ✅ XCTest (testCustomCacheKeyStoresUnderDifferentKey) | ✅ cache-key.test (24 cases: explicit key, includeQueryString default/override/per-request, param order stability, signed URL stripping, integration roundtrips) | ❌ | ❌ | ❌ | ➖ |
 | **defaultStrategy config** | ✅ test_strategy | ⚠️ MediaCacheParsingTest (CacheStrategy enum values verified) | ✅ XCTest (testDefaultStrategyNetworkFirst) | ✅ media-cache.test | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
 | **per-request strategy** | ✅ test_strategy | ✅ instrumented (perRequestStrategyOverridesDefault) | ✅ XCTest (testPerRequestStrategyOverridesDefault) | ✅ strategies-e2e | ❌ | ❌ | ❌ | ✅ sw-strategy-roundtrip |
 
@@ -474,10 +474,20 @@ The codebase has **four overlapping prefetch concepts** with inconsistent naming
 
 ## 14. Integrity & Signed URLs
 
-| Feature | L0 C++ | L2 JS |
-|---------|--------|-------|
-| **SHA-256 + SRI** | ✅ test_integrity | ✅ (via strategies-e2e) |
-| **Signed URL expiry parse** | ✅ test_signed_url | ✅ signed-url.test (17 cases) |
+| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | RN | Flutter | Capacitor | L5 Browser E2E |
+|---------|--------|------------|--------|-------|-----|---------|-----------|----------------|
+| **SHA-256 + SRI** | ✅ test_integrity | ❌ | ❌ | ✅ (via strategies-e2e) | ❌ | ❌ | ❌ | ❌ |
+| **Signed URL expiry parse** | ✅ test_signed_url | ❌ | ❌ | ✅ signed-url.test (17 cases) | ❌ | ❌ | ❌ | ❌ |
+| **resolveSignedUrl per-request** | ✅ test_signed_url (GetOptions) | ❌ (wired via JNI, no test) | ❌ (wired via ObjC++, no test) | ✅ media-cache.test (403 re-resolve) + state-store.test (signed URL pre-resolution) | ❌ (JS-side orchestration, no test) | ❌ (Dart-side orchestration, no test) | ❌ (wired, no test) | ❌ |
+| **resolveSignedUrl config-level** | ❌ (wired in MediaCacheConfig, no test) | ❌ (wired via JNI, no test) | ❌ (wired via MCNativeCache, no test) | ❌ (wired in MediaCacheConfig, no test) | ❌ (stored on MediaCache, no test) | ❌ (stored on MediaCache, no test) | ❌ (passed to JS core, no test) | ❌ |
+| **Signed URL e2e (full roundtrip)** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+
+### Signed URL gaps
+
+- **No e2e tests** — no Playwright, Detox, or Maestro test verifies the full signed URL flow (key → resolver → fetch → cache → re-resolve on 403)
+- **Config-level resolver has no unit tests** — wired across all layers (C++, Android, iOS, JS, RN, Flutter, Capacitor) but no dedicated unit tests exist for config-level resolution
+- **Per-request resolver untested on native SDKs** — Android, iOS, RN, Flutter, and Capacitor all wire per-request `resolveSignedUrl` but have no integration tests exercising it
+- **RN/Flutter/Capacitor resolution is JS/Dart-orchestrated** — the resolver runs in JS/Dart, resolves the signed URL, then passes the concrete URL + cacheKey to native `get()`. This is by design (avoids crossing the bridge with function callbacks on every request) and consistent with how `store.resolve()` works in the JS core.
 
 ---
 
@@ -524,7 +534,7 @@ Video (MSE/streaming):
 | **`Authorization` header** | ✅ generic `headers` map | ✅ passes through to fetcher | ❌ | No dedicated test; `fetcher-adapters.test` has a Bearer example |
 | **Cookie header** | ✅ generic `headers` map | ⚠️ Browser `fetch` blocks script-set `Cookie` — need `credentials: 'include'` | ❌ | Library never sets `RequestInit.credentials` |
 | **`credentials` (fetch mode)** | ➖ | ❌ not wired | ❌ | Only `DashRequest` has a `credentials` field (unused). `MediaCache` / `strategies.ts` never set `credentials` on `RequestInit` |
-| **`includeHeaders` in cache key** | ➖ | ✅ `cacheKeyStrategy.includeHeaders` tested in `cache-key.test` | ❌ | Can fold `Authorization` into key so different tokens don't share entries |
+| **`includeQueryString` in cache key** | ✅ `GetOptions.includeQueryString` (per-request + config default) | ✅ `includeQueryString` unit tests (10 cases: default true, per-request false, global false, per-request override, param order stability, signed URL stripping) + integration tests (4 cases: separate entries by default, same QS cached, global false shares entries, per-request override) in `cache-key.test` | ❌ | Defaults to `true`; set `false` for signed URLs passed directly as `url` |
 | **Headers on video/range fetches** | ✅ | ❌ `config.headers` not forwarded to streaming fetcher | ❌ | Must wrap fetcher manually to add auth to range requests |
 | **SW forwards client headers** | ➖ | ⚠️ bypass path yes; other paths use `fetch(event.request)` | ❌ | Browser handles cookies automatically via same-origin |
 | **Response headers stored in metadata** | ✅ | ✅ `CacheEntryMetadata.headers` + `contentType` | ❌ | Stored after download for revalidation (ETag, Cache-Control) |
@@ -533,7 +543,7 @@ Video (MSE/streaming):
 1. **No `credentials` option** — users can't set `credentials: 'include'` for cookie-based auth APIs
 2. **Video auth broken** — `config.headers` (Authorization, etc.) are NOT forwarded to the video streaming fetcher; users must wrap the fetcher
 3. **No auth e2e test** — the test simulator has no auth endpoints; no test verifies Bearer/Cookie flows through `cache.get()` → SW → origin
-4. **No auth-aware cache key by default** — if two users share a cache (unlikely but possible), different `Authorization` values resolve to the same key unless `includeHeaders` is configured
+4. **Auth-aware cache keys** — `includeHeaders` has been removed; if two users share a cache, use explicit `cacheKey` or scope by user. `includeQueryString` (default `true`) ensures query-string-based assets are cached separately.
 
 ---
 
@@ -548,7 +558,7 @@ Video (MSE/streaming):
 | **`result.json()`** | ✅ | Lazily reads + JSON-parses the cached body. Vitest (8 cases) + Playwright e2e (6 cases, with/without SW) |
 | **`result.text()`** | ✅ | Lazily reads cached body as UTF-8 string. Vitest + Playwright e2e |
 | **`result.data()`** | ✅ | Lazily reads cached body as raw `ArrayBuffer`. Vitest + Playwright e2e |
-| **Body methods lazy (zero-copy)** | ✅ | No storage read until `.data()` / `.text()` / `.json()` is called. Promise cached internally — repeated calls hit storage only once. Tested in `content-type.test` + `generic-data-caching.test`. |
+| **Body methods lazy (zero-copy)** | ✅ | Pre-seeded with in-memory data for fresh downloads and cache hits — no storage round-trip. Tests verify zero extra `storage.read()` calls on `.data()` / `.text()` / `.json()` for both fresh downloads and cache hits (`content-type.test` + `generic-data-caching.test`). 304 revalidation path falls back to lazy storage read. |
 | **Body methods on `network-only`** | ✅ | Reads from `response.arrayBuffer()` directly (no storage). Vitest + Playwright e2e |
 | **`network-only` strategy** | ✅ FIXED | Always fetches from network — no longer writes to cache (fixed in commit `0f11b8a`). True passthrough mode. |
 | **`cache-first` strategy** | ✅ | Standard cache-first with network fallback |
@@ -650,7 +660,7 @@ SW mode (no blob URL):                    No-SW mode (blob URL):
 | **Angular** | ⚠️ angular-binding.test (12) | ➖ | ➖ |
 | **Svelte** | ⚠️ svelte-bindings.test (4) | ❌ | ➖ |
 | **Preact** | ⚠️ preact-bindings.test (5) | ❌ | ➖ |
-| **Solid** | ❌ | ❌ | ➖ |
+| **Solid** | ✅ solid-bindings.test (11: context throws without provider, exports, createCacheState snapshot, createCacheDownload null key, createCachedMedia/Uri/Video throw without context, full export surface) | ✅ Playwright e2e: solid-e2e.spec (12: createCachedMedia idle/cached/reactivity/reset/cache-hit, createCachedUri null/resolve, createCachedVideo null/resolve, createCacheState initial/update, CachedImage fallback+render) | ➖ |
 | **React Native** | ⚠️ backend-store.test (20), use-cached-entry.test (7) | ❌ CachedVideo not tested | ❌ |
 | **State adapters (Redux/Zustand/MobX)** | ✅ state-adapters.test (17) | ➖ | ➖ |
 | **StateStore** | ✅ state-store.test (25) | ➖ | ➖ |
@@ -868,12 +878,12 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 |-----|--------|-------------------|
 | ~~**Multi-instance MediaCache isolation not tested**~~ | ✅ FIXED: `multi-instance.test.ts` (9 cases) tests two `createMediaCache({ name })` verifying `has`/`list`/`stats`/`delete`/`clear`/`pin`/`sync`/`events` isolation. SW routing: 27 unit + 10 integration + 8 e2e. | All layers covered |
 | ~~**C++ multi-instance / basePath isolation not tested**~~ | ✅ FIXED: `BasePathIsolation.TwoInstancesWithDifferentBasePaths` in `test_media_cache.cpp` | Two `MediaCache` with different `basePath` → data isolated, `clear()` independent |
-| **No dedicated creation/config validation tests** | Invalid config silently accepted? | Add tests: missing storage throws, conflicting options warn, all config options honored |
+| ~~**No dedicated creation/config validation tests**~~ | ✅ FIXED: 11 config validation tests in `media-cache.test.ts` — minimal config, all strategy types, eviction shorthands, concurrency, credentials, includeQueryString, custom headers, per-request header merge, debug, defaultTtl, ignoreServerHeaders, isServiceWorkerControlled, double-destroy | |
 | ~~**SW handler has no unit tests**~~ | ✅ FIXED: 41 tests in `sw-handler.test.ts` + 10 in `sw-multi-instance.test.ts` | `parseRangeHeader`, `buildRangeResponse`, `keyToUrl`/`urlToKey`, `keyToFilename`/`filenameToKey`, `parseInstanceTag` (10), `appendInstanceTag` (7), multi-instance handler routing (10) |
 | ~~**SW video streaming (no-MSE path) not implemented**~~ | ✅ FIXED: stream-while-cache in SW handler, 11 Playwright tests | `handleVideoRequest` serves cached ranges as 206, tees network fetches to OPFS |
 | ~~**React useCachedVideo / useVideoStream not tested**~~ | ✅ FIXED: tested in `react-hooks-extended.test.tsx` | `useCachedVideo` error/cancel, `CachedVideo` component render |
 | ~~**React CachedImage / CachedVideo components not tested**~~ | ✅ FIXED: tested in `react-hooks-extended.test.tsx` | `CachedImage` fallback+render, `CachedVideo` fallback+render, `CacheBufferBar` |
-| **Solid bindings not tested** | Framework binding shipped without coverage | Add tests mirroring Vue/Angular/Svelte pattern |
+| ~~**Solid bindings not tested**~~ | ✅ FIXED: `solid-bindings.test.ts` (11 unit tests) + `solid-e2e.spec.ts` (12 Playwright e2e — real browser: createCachedMedia, createCachedUri, createCachedVideo, createCacheState, CachedImage component, reactivity, cache hit) | Full coverage: unit + browser e2e |
 | ~~**RN storage adapters (BlobUtil, RNFS, Expo) not tested**~~ | ✅ DONE: 30 tests in `storage-adapters.test.ts` — BlobUtil (12), RNFS (10), Expo (8). All StorageAdapter contract methods with mocked native modules. | Remaining: integration tests on real devices |
 | ~~**ETag revalidation in JS strategies.ts** not directly tested~~ | ✅ FIXED: 19 tests in `etag-revalidation.test.ts` + 10 Playwright e2e in `sw-etag-revalidation.spec.ts` | Conditional headers, 304 handling, TTL refresh, SWR background revalidation |
 | ~~**JS cache sync events**~~ not tested | ✅ FIXED: `cache-sync-events.test.ts` (10 cases) mirrors C++ coverage | Clean, orphaned entry/files, mixed, empty, removeOrphanedFiles, metadata cleanup, internal key skip, timestamp |
@@ -886,7 +896,7 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 | ~~**No `credentials` option on `MediaCache` or `CacheRequestOptions`**~~ | ✅ FIXED: `credentials?: RequestCredentials` on `MediaCacheConfig` + `CacheRequestOptions` + `VideoSessionConfig` + `StreamingCacheConfig` | Wired through `strategies.ts`, `range-fetch.ts`, `streaming-cache.ts`, `mse-session.ts`; 11 tests in `credentials-headers.test.ts` |
 | ~~**`config.headers` not forwarded to video streaming fetcher**~~ | ✅ FIXED: `config.headers` forwarded into range-fetch and streaming-cache | All fetch paths include configured headers |
 | ~~**No auth e2e tests**~~ | ✅ FIXED: 10 Playwright tests in `sw-auth.spec.ts` | Bearer + Cookie scenarios, per-request overrides, network-only with auth |
-| **`includeHeaders` not tested with `Authorization`** | Different auth tokens could silently share cache entries | Add `cache-key.test` case with Authorization header |
+| ~~**`includeHeaders` not tested with `Authorization`**~~ | ✅ FIXED: 3 integration tests in `cache-key.test` — different tokens → separate entries, same token → cache hit, no `includeHeaders` → shared entry | |
 | **No deny-list for SW URL patterns** | Can't say "cache everything except /api/auth/*" — only allow-list | Add `excludePatterns` to `SWHandlerConfig` |
 
 ### P1.5b — Generic Data Caching gaps (see §15c)
@@ -942,14 +952,14 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 | **L0 C++ (libmediacache)** | 23 | 521 | GTest; comprehensive core coverage (+21 strategy lifecycle, +8 video chunk eviction, +1 basePath isolation, +1 idle budget disabled, +1 eviction integration: get→evict, +3 mapFile zero-copy mmap, +2 SWR revalidation outcome: 304 refreshes TTL + subsequent cache hit, 200 updates data + ETag, +2 pin: PinUnpinBasic, PinSurvivesSubsequentGet). **BUG FIX:** CacheIndex::put() now preserves pinned flag during entry updates (prevents background ops from clobbering pin state). |
 | **L1 Android SDK** | 11 | 179 | JVM unit (78): OkHttpExecutor (14), EvictionPolicy (20), MediaCache parsing (16), CacheDataSource window (15), CacheSweepWorker config (9), ConnectivityBridge (4). **Instrumented (101):** NativeBridge JNI smoke (27), MediaCache round-trip (39: +2 mapFile zero-copy mmap, +4 TTL/Cache-Control: max-age, no-store, immutable, ttl=0 override, +3 ETag: store, expired refetch, long max-age, +3 strategies: SWR, customCacheKey, perRequestStrategy, +2 SWR revalidation: 304 refreshes TTL, 200 updates data), ConnectivityBridge (5), Eviction (13: proactive/idle/background sweep, LRU ordering, pinned survival, size reduction, **inline eviction via get**), **CacheDataSource (17: open/read/close FULL+PROGRESSIVE, EOF, getUri, close safety, seek offset, explicit length, sequential cycles, factory bg session create/reuse/destroy, cache-hit, byte-match, progressive large file, TransferListener, progressive no bg session, eviction enforced)** |
 | **L1 iOS SDK** | 3 | 90 | XCTest via SwiftPM. HlsPlaylistRewriterTests (21). MediaCacheLifecycleTests (37: +2 mappedData zero-copy mmap, +4 TTL/Cache-Control: max-age, no-store, immutable, ttl=0 override, +3 ETag: store, expired refetch, long max-age, +4 strategies: SWR, customCacheKey, perRequestStrategy, defaultStrategy, +2 SWR revalidation: 304 refreshes TTL, 200 updates data, +1 testPinSurvivesSubsequentGet). MediaCacheEvictionTests (13: proactive/idle/background sweep, LRU ordering, pinned survival, LFU, Decay, size reduction, **inline eviction via get**). **StreamingSessionPipelineTests (10: session create, requestRange+read, byte-for-byte match, progressive subrange, full prefetch, chunked reads, cacheFirst from cache, cacheOnly nil, multi-session, timeout).** **CacheResourceLoaderDelegateTests (9: mediacache:// scheme, delegate attached, known contentLength, HEAD resolution, full/progressive properties, resizeTee, deallocation, asset retention)** |
-| **L2 JS core (media-cache)** | 62 | ~1,058 | Vitest; strong coverage (+10 cache sync events, +9 multi-instance, +7 pin/unpin, +5 indexStorage config, +12 metrics, +17 generic data, +18 React hooks/components, +41 SW handler, +10 SW multi-instance, +19 ETag, +69 metadata, +11 credentials, +6 prefetch config, +4 progressive/full download mode, +14 RN hooks) |
+| **L2 JS core (media-cache)** | 63 | ~1,083 | Vitest; strong coverage (+10 cache sync events, +9 multi-instance, +7 pin/unpin, +5 indexStorage config, +12 metrics, +17 generic data, +18 React hooks/components, +41 SW handler, +10 SW multi-instance, +19 ETag, +69 metadata, +11 credentials, +6 prefetch config, +4 progressive/full download mode, +14 RN hooks, +11 config validation, +3 Authorization cache key integration, +1 zero-copy cache-hit body test) |
 | **L2 JS bench (Vitest bench)** | 1 | 7 benchmarks | MemoryStorage write/read, strategy overhead, metadata ops |
 | **L2 JS e2e (Playwright)** | 12 | ~148 | SW + browser storage focus (+10 auth, +17 perf comparison, +11 SW video stream-while-cache, +8 SW multi-instance routing) |
 | **RN** (bridge mocks + Detox device E2E) | 13 | 223 | **Bridge mocks (202):** JS layer (10 files, 153): backend-store (20), use-cached-entry (7), rn-hooks (14), storage-adapters (30), platform-storage (12), player-adapter (8), js-backend (19), factory (9), context (5), memory-pressure (8). Native bridge (2 files, 49): MediaCache.test (31), native-backend.test (18). **Device E2E (21):** Detox on Android/iOS — get miss/hit, has, invalidate, clear, stats, metrics, events, list, strategies, getEntry, **eviction**, ttl-expire, network-first, cache-only, invalidateByTag, sync, pin/unpin, SWR, **SWR revalidation updates cache**. |
 | **Flutter** (MethodChannel mocks + integration_test device E2E) | 2 | 53 | **Bridge mocks (27):** media_cache_android_test.dart — lifecycle, core API, streaming, types. **Device E2E (26):** integration_test on Android/iOS — lifecycle, get/has, invalidate/clear, pin/unpin, invalidateByTag, strategies (network-first, cache-only, SWR), stats, metrics, listAll/sync, events, streaming, **eviction**, ttl=0 re-fetch, **SWR revalidation updates cache**. |
 | **Capacitor** (web plugin mocks + Maestro device E2E) | 3 | 63 | **Bridge mocks (41):** web.test.ts (22: lifecycle, core API, streaming, eviction sweeps) + media-cache-player.test (19: custom element lifecycle, playback, events). **Device E2E (22 steps):** Maestro YAML flow on Android/iOS — get miss/hit, has, invalidate, clear, stats, metrics, list, events, strategies, streaming, **eviction**, ttl-expire, network-first, cache-only, invalidateByTag, sync, pin/unpin, SWR, **SWR revalidation updates cache**. |
-| **L4 Framework bindings** | 8 | ~54 | Mostly binding-level, no component tests |
-| **Total** | **131+** | **~2,377+** | |
+| **L4 Framework bindings** | 9 | ~77 | Mostly binding-level, no component tests. +11 Solid unit tests (context, exports, createCacheState, createCacheDownload, throw-without-provider) +12 Solid Playwright e2e (createCachedMedia, createCachedUri, createCachedVideo, createCacheState, CachedImage, reactivity, cache hit) |
+| **Total** | **132+** | **~2,403+** | |
 
 ---
 

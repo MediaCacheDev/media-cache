@@ -84,7 +84,6 @@ export type {
   StorageAdapter,
   StorageWriteOptions,
   CacheStrategy,
-  CacheKeyStrategy,
   Priority,
   HttpMethod,
   NamingStrategy,

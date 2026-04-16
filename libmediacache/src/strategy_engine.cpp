@@ -113,7 +113,10 @@ StrategyEngine::StrategyEngine(CacheIndex& index, RangeStore& store,
 
 std::string StrategyEngine::resolveKey(const std::string& url, const GetOptions& opts) const {
     if (!opts.cacheKey.empty()) return opts.cacheKey;
-    return normalizeUrl(url);
+    bool includeQs = (opts.includeQueryString >= 0)
+        ? (opts.includeQueryString != 0)
+        : includeQueryString_;
+    return normalizeUrl(url, includeQs);
 }
 
 bool StrategyEngine::isExpired(const CacheEntry& entry) const {
@@ -466,7 +469,8 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
                                         const GetOptions& opts) {
     std::string resolvedUrl = url;
     int64_t signedUrlExpiresAt = 0;
-    if (opts.resolveSignedUrl) {
+    const auto& resolver = opts.resolveSignedUrl ? opts.resolveSignedUrl : resolveSignedUrl_;
+    if (resolver) {
         // Check if we have a cached signed URL that's still valid
         auto existing = index_.get(key);
         if (existing.has_value() && !existing->url.empty()
@@ -475,7 +479,7 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
             resolvedUrl = existing->url;
             signedUrlExpiresAt = existing->signedUrlExpiresAt;
         } else {
-            auto resolved = normalizeSignedUrlResult(opts.resolveSignedUrl(key));
+            auto resolved = normalizeSignedUrlResult(resolver(key));
             if (!resolved.url.empty()) {
                 resolvedUrl = resolved.url;
                 signedUrlExpiresAt = resolved.expiresAt;
@@ -521,8 +525,8 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
     DownloadResult dr = future.get();
 
     // On 403 with signed URL, try resolving a fresh URL and retrying once
-    if (!dr.success && opts.resolveSignedUrl && dr.httpStatus == 403) {
-        auto refreshed = normalizeSignedUrlResult(opts.resolveSignedUrl(key));
+    if (!dr.success && resolver && dr.httpStatus == 403) {
+        auto refreshed = normalizeSignedUrlResult(resolver(key));
         if (!refreshed.url.empty() && refreshed.url != resolvedUrl) {
             resolvedUrl = refreshed.url;
             signedUrlExpiresAt = refreshed.expiresAt;
@@ -611,7 +615,7 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
 
     CacheEntry entry;
     entry.key = key;
-    entry.url = opts.resolveSignedUrl ? resolvedUrl : url;
+    entry.url = resolver ? resolvedUrl : url;
     entry.totalSize = effectiveTotal;
     entry.cachedBytes = dr.bytesDownloaded;
     entry.createdAt = now;
@@ -712,6 +716,14 @@ void StrategyEngine::setDefaultTTL(int64_t seconds) {
 
 void StrategyEngine::setIgnoreServerHeaders(bool ignore) {
     ignoreServerHeaders_ = ignore;
+}
+
+void StrategyEngine::setIncludeQueryString(bool include) {
+    includeQueryString_ = include;
+}
+
+void StrategyEngine::setResolveSignedUrl(SignedUrlResolver resolver) {
+    resolveSignedUrl_ = std::move(resolver);
 }
 
 }  // namespace mediacache

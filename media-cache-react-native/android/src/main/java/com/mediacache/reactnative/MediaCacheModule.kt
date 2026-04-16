@@ -90,6 +90,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     config.getDouble("cleanupIntervalMs").toLong() else 3_600_000L
                 val debug = config.hasKey("debug") && config.getBoolean("debug")
                 val ignoreServerHeaders = config.hasKey("ignoreServerHeaders") && config.getBoolean("ignoreServerHeaders")
+                val includeQueryString = if (config.hasKey("includeQueryString")) config.getBoolean("includeQueryString") else true
 
                 val decayHalfLifeMs = if (config.hasKey("decayHalfLifeMs"))
                     config.getDouble("decayHalfLifeMs").toLong() else 604_800_000L
@@ -180,6 +181,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                         chunkSizeBytes = config.getDouble("videoChunkSizeBytes").toLong(),
                         defaultEvictionGranularity = config.getString("videoChunkDefaultEvictionGranularity") ?: "video",
                     ),
+                    includeQueryString = includeQueryString,
                 ))
                 val id = synchronized(this) {
                     val id = nextInstanceId++
@@ -256,6 +258,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                         result
                     } else emptyMap(),
                     pinned = options.hasKey("pinned") && options.getBoolean("pinned"),
+                    includeQueryString = if (options.hasKey("includeQueryString")) options.getBoolean("includeQueryString") else null,
                 )
                 val result = getInstance(instanceId.toInt()).getBlocking(url, opts)
                 if (result == null) {

@@ -273,7 +273,7 @@ describe("createCacheStore", () => {
     await new Promise((r) => setTimeout(r, 50));
 
     const getCalls = getSpy.mock.calls.filter(
-      (args) => args[0] === url
+      (args) => String(args[0]) === url
     );
     expect(getCalls.length).toBe(1);
     getSpy.mockRestore();
@@ -292,7 +292,7 @@ describe("createCacheStore", () => {
     await new Promise((r) => setTimeout(r, 50));
 
     const getCalls = getSpy.mock.calls.filter(
-      (args) => args[0] === url
+      (args) => String(args[0]) === url
     );
     expect(getCalls.length).toBe(0);
     getSpy.mockRestore();
@@ -338,7 +338,6 @@ describe("createCacheStore", () => {
     const getSpy = vi.spyOn(cache, "get");
 
     store.resolve("my-asset-key", {
-      cacheKey: "my-asset-key",
       resolveSignedUrl: resolver,
     });
     await new Promise((r) => setTimeout(r, 50));
@@ -346,7 +345,7 @@ describe("createCacheStore", () => {
     expect(resolver).toHaveBeenCalledWith("my-asset-key");
 
     const signedCalls = getSpy.mock.calls.filter(
-      (args) => args[0] === signedUrl
+      (args) => String(args[0]) === signedUrl
     );
     expect(signedCalls.length).toBe(1);
 

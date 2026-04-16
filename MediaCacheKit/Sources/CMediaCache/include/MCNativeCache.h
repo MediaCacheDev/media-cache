@@ -95,6 +95,7 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 @property (nonatomic, copy) NSDictionary<NSString *, NSString *> *headers;
 @property (nonatomic) BOOL pinned;
 @property (nonatomic, copy, nullable) MCSignedUrlResolverBlock resolveSignedUrl;
+@property (nonatomic) int includeQueryString;  // tri-state: -1=config default, 0=false, 1=true
 @end
 
 @interface MCStreamingSession : NSObject
@@ -131,7 +132,9 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
     idleDecaySweepIntervalHours:(double)idleDecaySweepIntervalHours
            videoChunkingEnabled:(BOOL)videoChunkingEnabled
            videoChunkSizeBytes:(int64_t)videoChunkSizeBytes
-videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity;
+videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
+             includeQueryString:(BOOL)includeQueryString
+          resolveSignedUrl:(nullable MCSignedUrlResolverBlock)resolveSignedUrl;
 
 - (MCGetResult *)get:(NSString *)url options:(nullable MCGetOptions *)opts;
 - (BOOL)has:(NSString *)key;

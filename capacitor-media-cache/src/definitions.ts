@@ -13,6 +13,13 @@ export type RetryBackoff = 'fixed' | 'exponential' | 'linear';
 
 export type EvictionPolicyType = 'lru' | 'lfu' | 'decay' | (string & {});
 
+export interface SignedUrlResult {
+  url: string;
+  expiresAt: number;
+}
+
+export type SignedUrlResolver = (key: string) => Promise<SignedUrlResult> | SignedUrlResult;
+
 /**
  * Config for native C++ custom eviction policies.
  *
@@ -164,6 +171,11 @@ export interface CacheConfigBase {
   };
   /** Video chunking: split cached videos into evictable chunks. */
   videoChunking?: VideoChunkingConfig;
+  /**
+   * Whether to include query strings in cache key derivation.
+   * Default: `true`.
+   */
+  includeQueryString?: boolean;
 }
 
 // ── Per-platform overrides ────────────────────────────────────────────
@@ -282,6 +294,8 @@ export interface CacheConfig extends CacheConfigBase {
   ios?: NativePlatformConfig;
   /** Android-specific overrides (wins over `native`). */
   android?: NativePlatformConfig;
+  /** Config-level signed URL resolver. Called when `get()` has no per-request resolver. Resolution runs in JS. */
+  resolveSignedUrl?: SignedUrlResolver;
 }
 
 // ── Other types ───────────────────────────────────────────────────────
@@ -307,6 +321,14 @@ export interface GetOptions {
   tags?: string[];
   headers?: Record<string, string>;
   pinned?: boolean;
+  /**
+   * Whether to include the query string in cache key derivation for this request.
+   * Overrides the cache-level `includeQueryString` setting.
+   * Default: `undefined` (uses the cache-level default).
+   */
+  includeQueryString?: boolean;
+  /** Resolve a fresh signed URL for the given cache key. Resolution runs in JS; the resolved URL is passed to native. */
+  resolveSignedUrl?: SignedUrlResolver;
 }
 
 export interface CacheResult {

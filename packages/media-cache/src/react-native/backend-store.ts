@@ -454,7 +454,7 @@ export function createBackendCacheStore(
           priority: options?.priority,
           ttl: options?.ttl,
           tags: options?.tags,
-          cacheKey: options?.cacheKey,
+          cacheKey: options?.resolveSignedUrl ? key : options?.cacheKey,
           pinned: options?.pinned,
         });
 

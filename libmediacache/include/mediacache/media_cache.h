@@ -42,6 +42,8 @@ struct MediaCacheConfig {
     IdleCacheDecayConfig idleCacheDecay;
     VideoChunkingConfig videoChunking;
     VideoPrefetchDefaults videoPrefetch;
+    bool includeQueryString = true;
+    SignedUrlResolver resolveSignedUrl;
 };
 
 class MediaCache {

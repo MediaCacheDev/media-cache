@@ -230,7 +230,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             evictionPolicy: evictionPolicy,
             proactiveSweep: proactiveSweep,
             idleCacheDecay: idleCacheDecay,
-            videoChunking: videoChunking
+            videoChunking: videoChunking,
+            includeQueryString: config["includeQueryString"] as? Bool ?? true
         )
 
         let cache = MediaCacheKit.MediaCache(config: cacheConfig)
@@ -276,6 +277,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         if let h = opts["headers"] as? [String: String] {
             headers = h
         }
+        let includeQueryString = opts["includeQueryString"] as? Bool
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
@@ -287,7 +289,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     integrity: integrity,
                     tags: tags,
                     headers: headers,
-                    pinned: pinned
+                    pinned: pinned,
+                    includeQueryString: includeQueryString
                 ))
                 call.resolve([
                     "uri": result?.uri ?? "",

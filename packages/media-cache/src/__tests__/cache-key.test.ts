@@ -1,5 +1,6 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { resolveCacheKey, normalizeUrl, resolveFilename } from "../cache-key.js";
+import { createMediaCache } from "../media-cache.js";
 import type { MediaCacheConfig } from "../types.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 
@@ -46,110 +47,174 @@ describe("resolveCacheKey", () => {
       .toBe("my-key");
   });
 
-  it("normalizes URL when no explicit key (strips query by default)", () => {
-    expect(resolveCacheKey("https://cdn.example.com/img.jpg?token=abc"))
-      .toBe("https://cdn.example.com/img.jpg");
+  it("includes query string by default (includeQueryString defaults to true)", () => {
+    expect(resolveCacheKey("https://cdn.example.com/img.jpg?page=2"))
+      .toBe("https://cdn.example.com/img.jpg?page=2");
   });
 
-  it("includes query string with per-request cacheKeyStrategy", () => {
-    const key = resolveCacheKey("https://cdn.example.com/img.jpg?page=2", {
-      cacheKeyStrategy: { includeQueryString: true },
+  it("strips query string with per-request includeQueryString: false", () => {
+    const key = resolveCacheKey("https://cdn.example.com/img.jpg?token=abc", {
+      includeQueryString: false,
     });
-    expect(key).toBe("https://cdn.example.com/img.jpg?page=2");
+    expect(key).toBe("https://cdn.example.com/img.jpg");
   });
 
-  it("includes query string with global cacheKeyStrategy", () => {
+  it("strips query string with global includeQueryString: false", () => {
     const config = stubConfig({
-      cacheKeyStrategy: { includeQueryString: true },
+      includeQueryString: false,
     });
     const key = resolveCacheKey(
-      "https://cdn.example.com/img.jpg?page=2",
+      "https://cdn.example.com/img.jpg?token=abc",
       {},
-      config
-    );
-    expect(key).toBe("https://cdn.example.com/img.jpg?page=2");
-  });
-
-  it("per-request strategy overrides global strategy", () => {
-    const config = stubConfig({
-      cacheKeyStrategy: { includeQueryString: true },
-    });
-    const key = resolveCacheKey(
-      "https://cdn.example.com/img.jpg?page=2",
-      { cacheKeyStrategy: { includeQueryString: false } },
       config
     );
     expect(key).toBe("https://cdn.example.com/img.jpg");
   });
 
-  it("folds request headers into cache key when configured", () => {
-    const key = resolveCacheKey("https://cdn.example.com/img.jpg", {
-      headers: { Accept: "image/webp", "X-Custom": "foo" },
-      cacheKeyStrategy: { includeHeaders: ["Accept"] },
+  it("per-request includeQueryString overrides global config", () => {
+    const config = stubConfig({
+      includeQueryString: false,
     });
-    expect(key).toBe("https://cdn.example.com/img.jpg|accept=image/webp");
+    const key = resolveCacheKey(
+      "https://cdn.example.com/img.jpg?page=2",
+      { includeQueryString: true },
+      config
+    );
+    expect(key).toBe("https://cdn.example.com/img.jpg?page=2");
   });
 
-  it("includes multiple headers sorted alphabetically", () => {
-    const key = resolveCacheKey("https://cdn.example.com/img.jpg", {
-      headers: { "Accept": "image/webp", "Accept-Language": "en" },
-      cacheKeyStrategy: { includeHeaders: ["Accept-Language", "Accept"] },
+  it("per-request false overrides global true", () => {
+    const config = stubConfig({
+      includeQueryString: true,
     });
-    expect(key).toBe("https://cdn.example.com/img.jpg|accept-language=en|accept=image/webp");
+    const key = resolveCacheKey(
+      "https://cdn.example.com/img.jpg?page=2",
+      { includeQueryString: false },
+      config
+    );
+    expect(key).toBe("https://cdn.example.com/img.jpg");
   });
 
-  it("ignores headers not present in the request", () => {
-    const key = resolveCacheKey("https://cdn.example.com/img.jpg", {
-      headers: { Accept: "image/webp" },
-      cacheKeyStrategy: { includeHeaders: ["Accept", "X-Missing"] },
-    });
-    expect(key).toBe("https://cdn.example.com/img.jpg|accept=image/webp");
-  });
-
-  it("different query strings produce different keys with includeQueryString", () => {
-    const opts = { cacheKeyStrategy: { includeQueryString: true } };
-    const key1 = resolveCacheKey("https://cdn.example.com/list?page=1", opts);
-    const key2 = resolveCacheKey("https://cdn.example.com/list?page=2", opts);
+  it("different query strings produce different keys by default", () => {
+    const key1 = resolveCacheKey("https://cdn.example.com/list?page=1");
+    const key2 = resolveCacheKey("https://cdn.example.com/list?page=2");
     expect(key1).not.toBe(key2);
   });
 
-  it("Authorization header produces per-user cache keys", () => {
-    const opts = (token: string) => ({
-      headers: { Authorization: `Bearer ${token}` },
-      cacheKeyStrategy: { includeHeaders: ["Authorization"] },
-    });
-    const keyUser1 = resolveCacheKey("https://api.example.com/me", opts("tok-user1"));
-    const keyUser2 = resolveCacheKey("https://api.example.com/me", opts("tok-user2"));
-    const keyNoAuth = resolveCacheKey("https://api.example.com/me", {
-      cacheKeyStrategy: { includeHeaders: ["Authorization"] },
-    });
-
-    expect(keyUser1).not.toBe(keyUser2);
-    expect(keyUser1).toContain("authorization=Bearer tok-user1");
-    expect(keyUser2).toContain("authorization=Bearer tok-user2");
-    expect(keyNoAuth).not.toContain("authorization");
+  it("same query strings produce same key regardless of param order", () => {
+    const key1 = resolveCacheKey("https://cdn.example.com/list?a=1&b=2");
+    const key2 = resolveCacheKey("https://cdn.example.com/list?b=2&a=1");
+    expect(key1).toBe(key2);
   });
 
-  it("Authorization + query string isolation", () => {
-    const opts = (token: string) => ({
-      headers: { Authorization: `Bearer ${token}` },
-      cacheKeyStrategy: { includeHeaders: ["Authorization"], includeQueryString: true },
-    });
-    const k1 = resolveCacheKey("https://api.example.com/data?page=1", opts("a"));
-    const k2 = resolveCacheKey("https://api.example.com/data?page=1", opts("b"));
-    const k3 = resolveCacheKey("https://api.example.com/data?page=2", opts("a"));
-
-    expect(k1).not.toBe(k2);
-    expect(k1).not.toBe(k3);
-    expect(k2).not.toBe(k3);
-  });
-
-  it("explicit cacheKey still overrides all strategy", () => {
+  it("explicit cacheKey overrides includeQueryString", () => {
     const key = resolveCacheKey("https://cdn.example.com/img.jpg?token=abc", {
       cacheKey: "products-hero",
-      cacheKeyStrategy: { includeQueryString: true },
+      includeQueryString: true,
     });
     expect(key).toBe("products-hero");
+  });
+
+  it("signed URL tokens are stripped when includeQueryString is false", () => {
+    const config = stubConfig({ includeQueryString: false });
+    const key1 = resolveCacheKey(
+      "https://cdn.example.com/img.jpg?token=abc&expires=123",
+      {},
+      config
+    );
+    const key2 = resolveCacheKey(
+      "https://cdn.example.com/img.jpg?token=xyz&expires=456",
+      {},
+      config
+    );
+    expect(key1).toBe(key2);
+    expect(key1).toBe("https://cdn.example.com/img.jpg");
+  });
+});
+
+describe("includeQueryString integration (full cache roundtrip)", () => {
+  const encoder = new TextEncoder();
+
+  function pageFetcher() {
+    return vi.fn(async (url: string) => {
+      const page = new URL(url).searchParams.get("page") ?? "unknown";
+      const body = encoder.encode(JSON.stringify({ page }));
+      return new Response(body, {
+        status: 200,
+        headers: { "Content-Length": String(body.byteLength), "Content-Type": "application/json" },
+      });
+    });
+  }
+
+  it("different query strings produce separate cache entries by default", async () => {
+    const fetcher = pageFetcher();
+    const cache = createMediaCache({
+      storage: new MemoryStorageAdapter(),
+      request: fetcher,
+    });
+
+    const r1 = await cache.get("https://api.example.com/data?page=1");
+    const r2 = await cache.get("https://api.example.com/data?page=2");
+
+    expect(r1.status).toBe("downloaded");
+    expect(r2.status).toBe("downloaded");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+
+    const d1 = await r1.json();
+    const d2 = await r2.json();
+    expect(d1).toEqual({ page: "1" });
+    expect(d2).toEqual({ page: "2" });
+  });
+
+  it("same query string serves from cache", async () => {
+    const fetcher = pageFetcher();
+    const cache = createMediaCache({
+      storage: new MemoryStorageAdapter(),
+      request: fetcher,
+    });
+
+    await cache.get("https://api.example.com/data?page=1");
+    const r2 = await cache.get("https://api.example.com/data?page=1");
+
+    expect(r2.status).toBe("cached");
+    expect(r2.fromCache).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("with includeQueryString: false, different query strings share entry", async () => {
+    const fetcher = pageFetcher();
+    const cache = createMediaCache({
+      storage: new MemoryStorageAdapter(),
+      request: fetcher,
+      includeQueryString: false,
+    });
+
+    const r1 = await cache.get("https://api.example.com/data?page=1");
+    const r2 = await cache.get("https://api.example.com/data?page=2");
+
+    expect(r1.status).toBe("downloaded");
+    expect(r2.status).toBe("cached");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("per-request override isolates entries despite global false", async () => {
+    const fetcher = pageFetcher();
+    const cache = createMediaCache({
+      storage: new MemoryStorageAdapter(),
+      request: fetcher,
+      includeQueryString: false,
+    });
+
+    const r1 = await cache.get("https://api.example.com/data?page=1", {
+      includeQueryString: true,
+    });
+    const r2 = await cache.get("https://api.example.com/data?page=2", {
+      includeQueryString: true,
+    });
+
+    expect(r1.status).toBe("downloaded");
+    expect(r2.status).toBe("downloaded");
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
 });
 

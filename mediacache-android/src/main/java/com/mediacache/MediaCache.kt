@@ -89,6 +89,8 @@ data class CacheConfig(
     val proactiveSweep: ProactiveSweepConfig = ProactiveSweepConfig(),
     val idleCacheDecay: IdleCacheDecayConfig = IdleCacheDecayConfig(),
     val videoChunking: VideoChunkingConfig = VideoChunkingConfig(),
+    val includeQueryString: Boolean = true,
+    val resolveSignedUrl: SignedUrlResolver? = null,
 )
 
 data class CacheResult(
@@ -129,6 +131,7 @@ data class GetOptions(
     val headers: Map<String, String> = emptyMap(),
     val resolveSignedUrl: SignedUrlResolver? = null,
     val pinned: Boolean = false,
+    val includeQueryString: Boolean? = null,
 )
 
 data class CacheStats(
@@ -275,7 +278,8 @@ class MediaCache private constructor(nativePtr: Long) {
             options.headers.keys.toTypedArray(),
             options.headers.values.toTypedArray(),
             options.resolveSignedUrl,
-            if (options.pinned) 1 else 0
+            if (options.pinned) 1 else 0,
+            when (options.includeQueryString) { null -> -1; true -> 1; false -> 0 }
         ))
     }
 
@@ -298,7 +302,8 @@ class MediaCache private constructor(nativePtr: Long) {
             options.headers.keys.toTypedArray(),
             options.headers.values.toTypedArray(),
             options.resolveSignedUrl,
-            if (options.pinned) 1 else 0
+            if (options.pinned) 1 else 0,
+            when (options.includeQueryString) { null -> -1; true -> 1; false -> 0 }
         ))
     }
 
@@ -761,7 +766,9 @@ class MediaCache private constructor(nativePtr: Long) {
                 config.idleCacheDecay.sweepIntervalHours,
                 if (config.videoChunking.enabled) 1 else 0,
                 config.videoChunking.chunkSizeBytes,
-                config.videoChunking.defaultEvictionGranularity
+                config.videoChunking.defaultEvictionGranularity,
+                config.includeQueryString,
+                config.resolveSignedUrl
             )
             pendingData[ptr] = Pair(connPtr, config.defaultStrategy.value)
             return ptr

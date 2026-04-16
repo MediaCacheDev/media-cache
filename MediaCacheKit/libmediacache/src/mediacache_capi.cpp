@@ -153,6 +153,21 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
         ? PrefetchStrategy::Full
         : PrefetchStrategy::Progressive;
 
+    if (c->include_query_string >= 0) {
+        cfg.includeQueryString = (c->include_query_string != 0);
+    }
+
+    if (c->resolve_signed_url) {
+        auto cb = c->resolve_signed_url;
+        auto ctx = c->resolve_signed_url_ctx;
+        cfg.resolveSignedUrl = [cb, ctx](const std::string& key) -> SignedUrlResult {
+            char buf[4096];
+            int64_t expiresAt = cb(key.c_str(), buf, sizeof(buf), ctx);
+            if (expiresAt < 0) return {};
+            return { std::string(buf), expiresAt };
+        };
+    }
+
     return cfg;
 }
 
@@ -211,6 +226,7 @@ static GetOptions optsFromC(const mc_get_options_t* c) {
         };
     }
     opts.pinned = c->pinned != 0;
+    opts.includeQueryString = c->include_query_string;
     return opts;
 }
 

@@ -61,6 +61,10 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     strategy_->setDefaultStrategy(config.defaultStrategy);
     strategy_->setDefaultTTL(config.defaultTTL);
     strategy_->setIgnoreServerHeaders(config.ignoreServerHeaders);
+    strategy_->setIncludeQueryString(config.includeQueryString);
+    if (config.resolveSignedUrl) {
+        strategy_->setResolveSignedUrl(config.resolveSignedUrl);
+    }
 
     reader_ = std::make_unique<BlockingReader>(*store_, *teeBuffer_);
 

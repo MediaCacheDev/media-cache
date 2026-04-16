@@ -45,6 +45,7 @@ class MediaCacheAndroid {
       'videoChunkingEnabled': (config.videoChunking?.enabled ?? false) ? 1 : 0,
       'videoChunkSizeBytes': config.videoChunking?.chunkSizeBytes ?? 2 * 1024 * 1024,
       'videoChunkDefaultEvictionGranularity': config.videoChunking?.defaultEvictionGranularity ?? 'video',
+      'includeQueryString': config.includeQueryString,
     });
     _cachePtr = (result!['cachePtr'] as num).toInt();
     _connectivityPtr = (result['connectivityPtr'] as num).toInt();
@@ -92,6 +93,7 @@ class MediaCacheAndroid {
       'tags': opts.tags,
       'headerKeys': opts.headers.keys.toList(),
       'headerValues': opts.headers.values.toList(),
+      if (opts.includeQueryString != null) 'includeQueryString': opts.includeQueryString,
     });
     final map = jsonDecode(json!) as Map<String, dynamic>;
     final uri = map['uri'] as String? ?? '';

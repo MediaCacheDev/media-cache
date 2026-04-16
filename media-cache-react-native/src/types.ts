@@ -55,7 +55,18 @@ export interface GetOptions {
   headers?: Record<string, string>;
   /** When `true`, the entry is pinned on fetch — it survives eviction until explicitly unpinned. */
   pinned?: boolean;
+  /** Include query-string parameters in the derived cache key for this request. */
+  includeQueryString?: boolean;
+  /** Resolve a fresh signed URL for the given cache key. Resolution runs in JS; the resolved URL is passed to native. */
+  resolveSignedUrl?: SignedUrlResolver;
 }
+
+export interface SignedUrlResult {
+  url: string;
+  expiresAt: number;
+}
+
+export type SignedUrlResolver = (key: string) => Promise<SignedUrlResult> | SignedUrlResult;
 
 export interface CacheResult {
   uri: string;
@@ -201,11 +212,15 @@ export interface MediaCacheConfig {
     minBudgetBytes?: number;
     sweepIntervalHours?: number;
   };
+  /** Include query-string parameters in derived cache keys. Default: true. */
+  includeQueryString?: boolean;
   /**
    * When `true` and no explicit TTL is set, server Cache-Control / Expires
    * headers are ignored and content is cached indefinitely (Cache-Everything Mode).
    */
   ignoreServerHeaders?: boolean;
+  /** Config-level signed URL resolver. Called when `get()` has no per-request resolver. Resolution runs in JS. */
+  resolveSignedUrl?: SignedUrlResolver;
   /** Video chunking: split cached videos into evictable chunks. */
   videoChunking?: VideoChunkingConfig;
 }
@@ -256,6 +271,7 @@ export interface NativeCreateConfig {
   idleDecayHalfLifeDays: number;
   idleDecayMinBudgetBytes: number;
   idleDecaySweepIntervalHours: number;
+  includeQueryString: boolean;
   ignoreServerHeaders: boolean;
   videoChunkingEnabled: boolean;
   videoChunkSizeBytes: number;

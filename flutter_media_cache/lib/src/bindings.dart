@@ -31,9 +31,46 @@ final class McConfig extends Struct {
   external int cleanupIntervalMs;
   @Int32()
   external int debug;
+  @Int32()
+  external int ignoreServerHeaders;
   external Pointer<Void> http;
   external McRetryConfig retry;
   external Pointer<Void> connectivity;
+  @Int32()
+  external int evictionPolicy;
+  @Int64()
+  external int decayHalfLifeMs;
+  @Double()
+  external double sizeWeight;
+  @Double()
+  external double ageWeight;
+  @Int32()
+  external int proactiveSweepEnabled;
+  @Double()
+  external double proactiveSweepTargetPct;
+  @Double()
+  external double proactiveSweepIntervalHours;
+  @Int32()
+  external int idleDecayEnabled;
+  @Double()
+  external double idleDecayHalfLifeDays;
+  @Int64()
+  external int idleDecayMinBudgetBytes;
+  @Double()
+  external double idleDecaySweepIntervalHours;
+  @Int32()
+  external int videoChunkingEnabled;
+  @Int64()
+  external int videoChunkSizeBytes;
+  external Pointer<Utf8> videoChunkDefaultEvictionGranularity;
+  @Int64()
+  external int prefetchBytes;
+  @Int64()
+  external int bufferAheadMs;
+  @Int32()
+  external int defaultPrefetchStrategy;
+  @Int32()
+  external int includeQueryString;
 }
 
 typedef McCreateNative = Pointer<Void> Function(Pointer<McConfig> config);
@@ -82,6 +119,10 @@ final class McGetOptions extends Struct {
   external int headerCount;
   external Pointer<NativeFunction<McResolveSignedUrlNative>> resolveSignedUrl;
   external Pointer<Void> resolveSignedUrlCtx;
+  @Int32()
+  external int pinned;
+  @Int32()
+  external int includeQueryString;
 }
 
 typedef McResolveSignedUrlNative = Int64 Function(

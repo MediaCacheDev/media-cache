@@ -1197,6 +1197,7 @@ await MediaCache.removeListener({ cacheId, listenerId });
 | `retryBackoff` | `'fixed' \| 'exponential' \| 'linear'` | `'exponential'` | All | Backoff strategy |
 | `retryBackoffDelayMs` | `number` | `1000` | All | Base retry delay |
 | `retryOnReconnect` | `boolean` | `false` | All | Retry on network restore |
+| `includeQueryString` | `boolean` | `true` | All | Include URL query-string parameters in derived cache keys. Set to `false` if signed URL tokens are passed directly in the URL (without `resolveSignedUrl`) to prevent token churn from creating duplicate entries. Can be overridden per-request via `get()` options. |
 | `web.storage` | `WebStorageAdapter` | IndexedDB | Web | Pluggable web storage |
 | `web.evictionPolicy` | `string \| WebEvictionPolicy` | — | Web | Object-style eviction (web only) |
 
@@ -3871,11 +3872,12 @@ One `backend.get()` call per URL. Subsequent renders with the same URL return fr
 **With signed URLs** (S3, CloudFront, etc.):
 
 ```tsx
-function SecureImage({ cacheKey }: { cacheKey: string }) {
-  const entry = useCachedEntry(store, cacheKey, {
-    cacheKey,
+function SecureImage({ assetKey }: { assetKey: string }) {
+  // assetKey is the cache key — e.g. "user-avatars/alice", "products/hero-banner"
+  const entry = useCachedEntry(store, assetKey, {
     resolveSignedUrl: async (key) => {
-      const { url, expiresAt } = await myApi.getSignedUrl(key);
+      const res = await fetch(`/api/signed-url?key=${key}`);
+      const { url, expiresAt } = await res.json();
       return { url, expiresAt };
     },
   });
@@ -3885,7 +3887,7 @@ function SecureImage({ cacheKey }: { cacheKey: string }) {
 }
 ```
 
-The signed URL resolver runs in JavaScript (no native callback needed). The resolved URL is passed to `backend.get()`, and the expiry is tracked on the `StoreEntry`. On 403 errors, the resolver is called again automatically to obtain a fresh signed URL.
+The second argument to `useCachedEntry` is the cache key — any stable identifier for the asset. The `resolveSignedUrl` callback hits your backend to obtain a short-lived download URL from S3/CloudFront/GCS. On 403 errors, the resolver is called again automatically.
 
 **Plain hooks** (zero dependencies):
 
@@ -4099,22 +4101,68 @@ Each `StoreEntry` in the snapshot tracks resolution state:
 
 ### Signed URL Flow
 
-For resources behind signed URLs (S3, CloudFront, GCS), the resolver function runs entirely in JavaScript — no native callbacks or bridge complexity:
+For resources behind signed URLs (S3, CloudFront, GCS), pass a `resolveSignedUrl` callback. The cache key stays stable while the resolver produces short-lived fetch URLs on demand.
+
+#### Direct `cache.get()` (JS core)
+
+The first argument to `cache.get()` is the **cache key** — it can be any stable string that identifies the asset. It does not have to be a URL. The `resolveSignedUrl` callback hits your backend to obtain a short-lived S3/CloudFront/GCS download URL:
 
 ```typescript
-store.resolve("my-asset-key", {
-  cacheKey: "my-asset-key",
+const result = await cache.get("user-avatars/alice", {
   resolveSignedUrl: async (key) => {
-    const { url, expiresAt } = await api.getPresignedUrl(key);
+    // key === "user-avatars/alice" — call your backend to get a signed URL
+    const res = await fetch(`/api/signed-url?key=${key}`);
+    const { url, expiresAt } = await res.json();
+    return { url, expiresAt };
+  },
+});
+console.log(result.uri); // local/cached path
+```
+
+Config-level resolver — defined once, handles all requests:
+
+```typescript
+const cache = createMediaCache({
+  storage,
+  resolveSignedUrl: async (key) => {
+    const res = await fetch(`/api/signed-url?key=${key}`);
+    const { url, expiresAt } = await res.json();
+    return { url, expiresAt };
+  },
+});
+
+// Each get() call uses the same resolver — the key tells it which asset to resolve
+await cache.get("user-avatars/alice");
+await cache.get("products/hero-banner");
+```
+
+How it works:
+
+1. The first argument is the cache key (any stable identifier — a path, slug, UUID, etc.)
+2. `resolveSignedUrl` is called with that key; your backend returns a short-lived download URL
+3. The file is fetched from the signed URL and stored under the stable cache key
+4. On subsequent requests, the cache serves from storage without calling the resolver
+5. If the cached entry is stale or the signed URL returns 403, the resolver is called again
+
+#### `store.resolve()` (state store / hooks)
+
+The same flow works through the reactive state store, which is used by framework hooks like `useCachedEntry`:
+
+```typescript
+store.resolve("user-avatars/alice", {
+  resolveSignedUrl: async (key) => {
+    const res = await fetch(`/api/signed-url?key=${key}`);
+    const { url, expiresAt } = await res.json();
     return { url, expiresAt };
   },
 });
 ```
 
-1. `resolveSignedUrl` is called in JS to obtain the concrete URL and expiry
-2. The resolved URL is passed to `backend.get()` (one bridge crossing)
-3. `signedUrlExpiresAt` is stored on the `StoreEntry`
-4. On 403 errors, the resolver is called again to obtain a fresh URL
+1. The first argument (`"user-avatars/alice"`) is the cache key
+2. `resolveSignedUrl` is called with that key; your backend returns a signed download URL
+3. The resolved URL is passed to `cache.get()` / `backend.get()` with `cacheKey` set automatically
+4. `signedUrlExpiresAt` is stored on the `StoreEntry`
+5. On 403 errors, the resolver is called again to obtain a fresh URL
 
 This pattern works identically on web (JS core), React Native (native backend), Flutter, and Capacitor.
 
@@ -4418,6 +4466,7 @@ pnpm build
 | `ignoreServerHeaders` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
 | `integrity` | Yes (verified via SubtleCrypto) | Yes (SHA-256 verification) | Yes (via C++) | Yes (via C++) | Yes (via NM/C++) | Yes (via native SDKs) | Yes (via SDK) |
 | `headers` / `tags` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
+| `includeQueryString` | Yes (config + per-request) | Yes (`mc_config_t` + `mc_get_options_t`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (config + get) | Yes (`GetOptions`) | Yes (config + get) |
 | **Server Headers** | | | | | | | |
 | `Cache-Control` / `Expires` parsing | Yes (`resolveTtl`) | `StrategyEngine` field | Via C++ | Via C++ | Via C++ | Via C++ (FFI) | Via SDK |
 | `ignoreServerHeaders` option | Yes | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |

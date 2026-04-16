@@ -121,6 +121,7 @@
     self = [super init];
     if (self) {
         _strategy = 0; _ttl = -1; _ignoreServerHeaders = NO; _pinned = NO;
+        _includeQueryString = -1;
         _tags = @[]; _headers = @{};
     }
     return self;
@@ -188,7 +189,9 @@
     idleDecaySweepIntervalHours:(double)idleDecaySweepIntervalHours
            videoChunkingEnabled:(BOOL)videoChunkingEnabled
            videoChunkSizeBytes:(int64_t)videoChunkSizeBytes
-videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity {
+videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
+             includeQueryString:(BOOL)includeQueryString
+          resolveSignedUrl:(MCSignedUrlResolverBlock)resolveSignedUrl {
     self = [super init];
     if (!self) return nil;
 
@@ -197,6 +200,7 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity {
     if (maxSize > 0) cfg.maxCacheSize = maxSize;
     cfg.defaultStrategy = static_cast<mediacache::CacheStrategy>(strategy);
     cfg.defaultTTL = ttl;
+    cfg.includeQueryString = includeQueryString;
     if (maxDownloads > 0) cfg.maxConcurrentDownloads = maxDownloads;
     if (cleanupMs > 0) cfg.cleanupIntervalMs = cleanupMs;
     cfg.debug = debug;
@@ -257,6 +261,17 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity {
             cfg.videoChunking.defaultEvictionGranularity = videoChunkGranularity.UTF8String;
     }
 
+    if (resolveSignedUrl) {
+        MCSignedUrlResolverBlock block = [resolveSignedUrl copy];
+        cfg.resolveSignedUrl = [block](const std::string& key) -> mediacache::SignedUrlResult {
+            @autoreleasepool {
+                NSString *nsKey = [NSString stringWithUTF8String:key.c_str()];
+                MCSignedUrlResult *result = block(nsKey);
+                return { std::string(result.url.UTF8String), result.expiresAt };
+            }
+        };
+    }
+
     _cache = new mediacache::MediaCache(cfg);
     return self;
 }
@@ -288,6 +303,7 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity {
             };
         }
         cOpts.pinned = opts.pinned;
+        cOpts.includeQueryString = opts.includeQueryString;
     }
     auto r = _cache->get(std::string(url.UTF8String), cOpts);
     return [[MCGetResult alloc] initWithUri:[NSString stringWithUTF8String:r.uri.c_str()]

@@ -147,6 +147,15 @@ class VideoChunkingConfig {
   });
 }
 
+class SignedUrlResult {
+  final String url;
+  final int expiresAt;
+
+  const SignedUrlResult({required this.url, this.expiresAt = 0});
+}
+
+typedef SignedUrlResolver = Future<SignedUrlResult> Function(String key);
+
 class CacheConfig {
   /// Filesystem base path for native platforms, or IndexedDB database name on web.
   /// Defaults to `'mediacache'` when omitted (useful for web where no filesystem path is needed).
@@ -185,6 +194,8 @@ class CacheConfig {
   final ProactiveSweepConfig proactiveSweep;
   final IdleCacheDecayConfig idleCacheDecay;
   final VideoChunkingConfig? videoChunking;
+  final bool includeQueryString;
+  final SignedUrlResolver? resolveSignedUrl;
 
   // ── Web-only configuration ──────────────────────────────────────────
 
@@ -203,7 +214,7 @@ class CacheConfig {
   /// OPFS. Set to `null` (default) to skip SW registration.
   final String? webServiceWorkerUrl;
 
-  const CacheConfig({
+  CacheConfig({
     this.basePath = 'mediacache',
     this.maxSizeBytes = 500 * 1024 * 1024,
     this.defaultStrategy = CacheStrategy.cacheFirst,
@@ -223,6 +234,8 @@ class CacheConfig {
     this.proactiveSweep = const ProactiveSweepConfig(),
     this.idleCacheDecay = const IdleCacheDecayConfig(),
     this.videoChunking,
+    this.includeQueryString = true,
+    this.resolveSignedUrl,
     this.webStorageType = WebStorageType.indexeddb,
     this.webCacheName = 'media-cache',
     this.webServiceWorkerUrl,
@@ -243,8 +256,10 @@ class GetOptions {
   final String? integrity;
   final List<String> tags;
   final Map<String, String> headers;
+  final bool? includeQueryString;
+  final SignedUrlResolver? resolveSignedUrl;
 
-  const GetOptions({
+  GetOptions({
     this.strategy = CacheStrategy.cacheFirst,
     this.ttl,
     this.cacheKey,
@@ -252,6 +267,8 @@ class GetOptions {
     this.integrity,
     this.tags = const [],
     this.headers = const {},
+    this.includeQueryString,
+    this.resolveSignedUrl,
   });
 }
 

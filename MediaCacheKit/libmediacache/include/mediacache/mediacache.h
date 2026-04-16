@@ -68,6 +68,12 @@ typedef struct {
     int64_t prefetch_bytes;             // 0 = no initial prefetch
     int64_t buffer_ahead_ms;            // 0 = use default (10000ms)
     int default_prefetch_strategy;      // MC_PREFETCH_PROGRESSIVE (0) or MC_PREFETCH_FULL (1)
+
+    int include_query_string;           // -1 = use default (true), 0 = false, 1 = true
+
+    // Config-level signed URL resolver (optional). Same signature as per-request one.
+    int64_t (*resolve_signed_url)(const char* key, char* url_out, int url_out_size, void* ctx);
+    void* resolve_signed_url_ctx;
 } mc_config_t;
 
 // Lifecycle
@@ -105,6 +111,7 @@ typedef struct {
     int64_t (*resolve_signed_url)(const char* key, char* url_out, int url_out_size, void* ctx);
     void* resolve_signed_url_ctx; // opaque context for the callback
     int pinned;                   // boolean: if 1, pin the entry after get
+    int include_query_string;     // -1 = use config default, 0 = false, 1 = true
 } mc_get_options_t;
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);

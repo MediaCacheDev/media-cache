@@ -24,7 +24,9 @@ object NativeBridge {
         idleDecayEnabled: Int, idleDecayHalfLifeDays: Double,
         idleDecayMinBudgetBytes: Long, idleDecaySweepIntervalHours: Double,
         videoChunkingEnabled: Int, videoChunkSizeBytes: Long,
-        videoChunkDefaultEvictionGranularity: String
+        videoChunkDefaultEvictionGranularity: String,
+        includeQueryString: Boolean,
+        resolver: Any?
     ): Long
     external fun destroyCache(ptr: Long)
 
@@ -91,7 +93,8 @@ object NativeBridge {
         integrity: String?,
         tags: Array<String>, headerKeys: Array<String>, headerValues: Array<String>,
         resolver: Any?,
-        pinned: Int
+        pinned: Int,
+        includeQueryString: Int
     ): String
     external fun has(ptr: Long, key: String): Boolean
     external fun invalidate(ptr: Long, key: String)

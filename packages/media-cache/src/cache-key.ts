@@ -1,4 +1,4 @@
-import type { CacheKeyStrategy, CacheRequestOptions, HttpMethod, MediaCacheConfig } from "./types.js";
+import type { CacheRequestOptions, HttpMethod, MediaCacheConfig } from "./types.js";
 import { createNamespacedLogger } from "./log.js";
 
 const log = createNamespacedLogger("cache-key");
@@ -8,7 +8,7 @@ const log = createNamespacedLogger("cache-key");
  *
  * Key resolution order:
  * 1. Explicit `cacheKey` option — highest priority
- * 2. Derived from URL using the cache key strategy (query string, headers)
+ * 2. Derived from URL using `includeQueryString` (per-request > global config > true)
  * 3. For non-GET methods without explicit cacheKey, warn
  */
 export function resolveCacheKey(
@@ -30,39 +30,10 @@ export function resolveCacheKey(
     );
   }
 
-  const strategy = resolveKeyStrategy(options, debugOrConfig);
-  let key = normalizeUrl(url, strategy.includeQueryString);
+  const globalInclude = typeof debugOrConfig === "object" ? debugOrConfig.includeQueryString : undefined;
+  const includeQs = options?.includeQueryString ?? globalInclude ?? true;
 
-  if (strategy.includeHeaders?.length && options?.headers) {
-    const headerParts: string[] = [];
-    for (const name of strategy.includeHeaders) {
-      const value = options.headers[name] ?? options.headers[name.toLowerCase()];
-      if (value) {
-        headerParts.push(`${name.toLowerCase()}=${value}`);
-      }
-    }
-    if (headerParts.length > 0) {
-      key += `|${headerParts.sort().join("|")}`;
-    }
-  }
-
-  return key;
-}
-
-/**
- * Resolves the effective CacheKeyStrategy by merging per-request and global config.
- */
-function resolveKeyStrategy(
-  options?: CacheRequestOptions,
-  debugOrConfig?: boolean | MediaCacheConfig
-): CacheKeyStrategy {
-  const globalStrategy = (typeof debugOrConfig === "object" ? debugOrConfig.cacheKeyStrategy : undefined) ?? {};
-  const perRequest = options?.cacheKeyStrategy ?? {};
-
-  return {
-    includeQueryString: perRequest.includeQueryString ?? globalStrategy.includeQueryString ?? false,
-    includeHeaders: perRequest.includeHeaders ?? globalStrategy.includeHeaders,
-  };
+  return normalizeUrl(url, includeQs);
 }
 
 /**

@@ -267,6 +267,7 @@ RCT_EXPORT_METHOD(create:(NSDictionary *)config
             }
             cfg.debug = config[@"debug"] ? [config[@"debug"] boolValue] : false;
             cfg.ignoreServerHeaders = config[@"ignoreServerHeaders"] ? [config[@"ignoreServerHeaders"] boolValue] : false;
+            cfg.includeQueryString = config[@"includeQueryString"] ? [config[@"includeQueryString"] boolValue] : true;
             cfg.http = mediacache::createURLSessionHttp();
 
             // Eviction policy
@@ -443,6 +444,10 @@ RCT_EXPORT_METHOD(get:(double)instanceId
             }
 
             opts.pinned = options[@"pinned"] ? [options[@"pinned"] boolValue] : false;
+
+            if (options[@"includeQueryString"]) {
+                opts.includeQueryString = [options[@"includeQueryString"] boolValue] ? 1 : 0;
+            }
 
             auto r = cache->get(std::string(url.UTF8String), opts);
 

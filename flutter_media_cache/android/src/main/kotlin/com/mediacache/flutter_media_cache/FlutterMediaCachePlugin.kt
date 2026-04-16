@@ -293,6 +293,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             ?: (2L * 1024 * 1024)
         val videoChunkDefaultEvictionGranularity =
             call.argument<String>("videoChunkDefaultEvictionGranularity") ?: "video"
+        val includeQueryString = call.argument<Boolean>("includeQueryString") ?: true
 
         val connectivityPtr = if (retryEnabled != 0 && retryOnReconnect != 0) {
             NativeBridge.createConnectivityObserver()
@@ -310,7 +311,8 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             sizeWeight, ageWeight, customEvictionPolicyPtr,
             pSweepEnabled, pSweepTarget, pSweepInterval,
             idEnabled, idHalfLife, idMinBudget, idSweepInterval,
-            videoChunkingEnabled, videoChunkSizeBytes, videoChunkDefaultEvictionGranularity
+            videoChunkingEnabled, videoChunkSizeBytes, videoChunkDefaultEvictionGranularity,
+            includeQueryString
         )
 
         result.success(mapOf(
@@ -341,11 +343,13 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val headerKeys = call.argument<List<String>>("headerKeys")?.toTypedArray() ?: emptyArray()
         val headerValues = call.argument<List<String>>("headerValues")?.toTypedArray() ?: emptyArray()
         val pinned = if (call.argument<Boolean>("pinned") == true) 1 else 0
+        val includeQueryString = call.argument<Boolean>("includeQueryString")
+        val includeQsInt = when (includeQueryString) { null -> -1; true -> 1; false -> 0 }
 
         val json = NativeBridge.get(
             cachePtr, url, strategy, ttl,
             cacheKey, ignoreServerHeaders, integrity,
-            tags, headerKeys, headerValues, null, pinned
+            tags, headerKeys, headerValues, null, pinned, includeQsInt
         )
         result.success(json)
     }
