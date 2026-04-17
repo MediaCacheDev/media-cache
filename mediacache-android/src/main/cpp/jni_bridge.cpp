@@ -34,6 +34,10 @@ static mediacache::MediaCache* toCache(jlong ptr) {
     return reinterpret_cast<mediacache::MediaCache*>(ptr);
 }
 
+// Forward declaration: defined later in this file.
+static mediacache::SignedUrlResult callJavaResolver(JavaVM* jvm, jobject resolver,
+                                                    const std::string& key);
+
 extern "C" {
 
 JNIEXPORT jlong JNICALL

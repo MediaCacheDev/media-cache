@@ -31,7 +31,7 @@ export function useCacheDownload(
 const EMPTY_ENTRY: StoreEntry = {
   key: "", url: "", filename: "", size: 0, contentType: null,
   etag: null, lastModified: null, createdAt: 0, lastAccessedAt: 0,
-  expiresAt: null, ttl: null, strategy: "cache-first", tags: [],
+  expiresAt: null, swrExpiresAt: null, ttl: null, strategy: "cache-first", tags: [],
   version: null, integrity: null, storedHash: null, headers: {},
   bytesReceived: 0, totalBytes: null, complete: false, stale: false,
   signedUrlExpiresAt: null, score: 0, accessCount: 0, pinned: false,

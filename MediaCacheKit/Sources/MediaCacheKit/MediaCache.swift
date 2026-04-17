@@ -295,6 +295,12 @@ public struct CacheEvent: Sendable {
 
 public typealias Cancellable = @Sendable () -> Void
 
+/// Errors thrown by async MediaCache APIs.
+public enum MediaCacheError: Error, Sendable {
+    /// `once()` did not receive an event of the requested type within `timeoutMs`.
+    case timeout(eventType: EventType, timeoutMs: Int)
+}
+
 // MARK: - MediaCache
 
 /// Thread-safe media cache backed by a C++ core with disk-backed range storage,
@@ -553,6 +559,42 @@ public final class MediaCache: @unchecked Sendable {
         on(.entryRevalidated) { event in
             handler(event.key, event.sizeBytes)
         }
+    }
+
+    /// Async companion to `on()`. Suspends until the next event of the given
+    /// type is emitted, then returns it. If `timeoutMs` is provided and the
+    /// event does not arrive in time, throws `MediaCacheError.timeout`. Also
+    /// honours task cancellation — cancelling the calling task unsubscribes
+    /// the listener and throws `CancellationError`.
+    public func once(
+        _ eventType: EventType,
+        timeoutMs: Int? = nil
+    ) async throws -> CacheEvent {
+        let stream = AsyncStream<CacheEvent> { continuation in
+            let cancel = self.on(eventType) { event in
+                continuation.yield(event)
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in cancel() }
+        }
+
+        if let timeoutMs, timeoutMs > 0 {
+            return try await withThrowingTaskGroup(of: CacheEvent.self) { group in
+                group.addTask {
+                    for await event in stream { return event }
+                    throw CancellationError()
+                }
+                group.addTask {
+                    try await Task.sleep(nanoseconds: UInt64(timeoutMs) * 1_000_000)
+                    throw MediaCacheError.timeout(eventType: eventType, timeoutMs: timeoutMs)
+                }
+                defer { group.cancelAll() }
+                return try await group.next()!
+            }
+        }
+
+        for await event in stream { return event }
+        throw CancellationError()
     }
 
     // MARK: Reactive SWR

@@ -83,6 +83,7 @@ function backendEntryToStoreEntry(
     createdAt: e.createdAt,
     lastAccessedAt: e.lastAccessedAt,
     expiresAt: e.expiresAt || null,
+    swrExpiresAt: null,
     ttl: null,
     strategy: "cache-first",
     tags: [],
@@ -581,7 +582,7 @@ function createPlaceholderEntry(key: string, url: string): StoreEntry {
   return {
     key, url, filename: key, size: 0, contentType: null,
     etag: null, lastModified: null, createdAt: Date.now(),
-    lastAccessedAt: Date.now(), expiresAt: null, ttl: null,
+    lastAccessedAt: Date.now(), expiresAt: null, swrExpiresAt: null, ttl: null,
     strategy: "cache-first", tags: [], version: null, integrity: null,
     storedHash: null, headers: {}, bytesReceived: 0, totalBytes: null,
     complete: false, stale: false, signedUrlExpiresAt: null,

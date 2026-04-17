@@ -459,6 +459,13 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     return emitter.on(type, listener);
   }
 
+  function once<T extends CacheEvent = CacheEvent>(
+    type: CacheEventType,
+    options?: { timeoutMs?: number; signal?: AbortSignal }
+  ): Promise<T> {
+    return emitter.once<T>(type, options);
+  }
+
   function destroy(): void {
     eviction.stop();
     emitter.removeAllListeners();
@@ -590,6 +597,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     unpin,
     setEvictionGranularity,
     on,
+    once,
     destroy: destroyWithSync,
     hasSync,
     getMetadataSync,

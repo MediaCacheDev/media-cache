@@ -9,10 +9,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import org.json.JSONObject
 import org.json.JSONArray
 import java.io.Closeable
+
+/**
+ * Structured cache event fired by the native engine. Matches the parameters
+ * passed to [EventCallback.onEvent].
+ */
+data class CacheEvent(
+    val type: Int,
+    val key: String,
+    val sizeBytes: Long,
+    val percent: Double,
+)
 
 enum class CacheStrategy(val value: Int) {
     CACHE_FIRST(0),
@@ -536,6 +551,45 @@ class MediaCache private constructor(nativePtr: Long) {
     fun removeEventListener(listenerId: Int) {
         checkNotDestroyed()
         NativeBridge.removeEvent(nativePtr, listenerId)
+    }
+
+    /**
+     * Coroutine companion to [on]. Suspends until the next event of the given
+     * [eventType] is emitted, then returns it. Optional [timeoutMs] cancels the
+     * wait with a [kotlinx.coroutines.TimeoutCancellationException] if the event
+     * does not arrive in time.
+     */
+    suspend fun once(eventType: Int, timeoutMs: Long? = null): CacheEvent {
+        checkNotDestroyed()
+        val await: suspend () -> CacheEvent = {
+            suspendCancellableCoroutine { cont ->
+                var listenerId: Int? = null
+                val cb = object : EventCallback {
+                    override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
+                        val id = listenerId
+                        if (id != null) {
+                            try { NativeBridge.removeEvent(nativePtr, id) } catch (_: Throwable) {}
+                        }
+                        if (cont.isActive) {
+                            cont.resume(CacheEvent(type, key, sizeBytes, percent))
+                        }
+                    }
+                }
+                try {
+                    listenerId = NativeBridge.onEvent(nativePtr, eventType, cb)
+                } catch (t: Throwable) {
+                    cont.resumeWithException(t)
+                    return@suspendCancellableCoroutine
+                }
+                cont.invokeOnCancellation {
+                    val id = listenerId
+                    if (id != null) {
+                        try { NativeBridge.removeEvent(nativePtr, id) } catch (_: Throwable) {}
+                    }
+                }
+            }
+        }
+        return if (timeoutMs != null && timeoutMs > 0) withTimeout(timeoutMs) { await() } else await()
     }
 
     fun onEntryRevalidated(handler: (key: String, sizeBytes: Long) -> Unit): Int {

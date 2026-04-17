@@ -1,4 +1,4 @@
-import type { CacheStrategy, Priority } from "../types.js";
+import type { CacheStrategy, Priority, SignedUrlResolver } from "../types.js";
 
 /** Options for a backend get() call. */
 export interface BackendGetOptions {
@@ -9,6 +9,8 @@ export interface BackendGetOptions {
   cacheKey?: string;
   pinned?: boolean;
   onProgress?: (event: BackendProgressEvent) => void;
+  /** Resolve a fresh signed URL for the given cache key. Resolution runs on the JS side. */
+  resolveSignedUrl?: SignedUrlResolver;
 }
 
 /** Progress event from the backend. */
@@ -130,6 +132,15 @@ export interface MediaCacheBackend {
 
   /** Subscribe to cache events. Returns an unsubscribe function. */
   on(event: BackendEventType, cb: (e: BackendCacheEvent) => void): () => void;
+
+  /**
+   * Promise-based companion to `on()`. Resolves with the next event of the
+   * given type; supports optional `timeoutMs` and `AbortSignal` for cancellation.
+   */
+  once(
+    event: BackendEventType,
+    options?: { timeoutMs?: number; signal?: AbortSignal }
+  ): Promise<BackendCacheEvent>;
 
   /**
    * Create a video source for native player integration.

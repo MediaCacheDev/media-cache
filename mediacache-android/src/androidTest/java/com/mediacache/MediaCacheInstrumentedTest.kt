@@ -2,6 +2,11 @@ package com.mediacache
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -612,5 +617,91 @@ class MediaCacheInstrumentedTest {
     fun mapFileReturnsNullForUnknownKey() {
         val mapped = cache.mapFile("nonexistent_key")
         assertNull("mapFile should return null for unknown key", mapped)
+    }
+
+    // ─── Signed URL resolver ──────────────────────────────────────
+
+    @Test
+    fun signedUrlResolverFetchesSuccessfully() {
+        server.enqueue(MockResponse().setBody("signed-payload").setResponseCode(200))
+
+        val result = cache.getBlocking(url("/signed/asset.bin"), GetOptions(
+            cacheKey = "signed-key-1",
+            resolveSignedUrl = SignedUrlResolver { _ ->
+                SignedUrlResult(url = url("/signed/asset.bin?token=valid"))
+            }
+        ))
+        assertNotNull("signed URL fetch should succeed", result)
+        assertFalse(result!!.fromCache)
+        assertTrue(result.sizeBytes > 0)
+    }
+
+    @Test
+    fun signedUrlCacheHitByLogicalKey() {
+        server.enqueue(MockResponse().setBody("signed-hit-data").setResponseCode(200))
+
+        cache.getBlocking(url("/signed/hit.bin"), GetOptions(
+            cacheKey = "signed-hit-key",
+            resolveSignedUrl = SignedUrlResolver { _ ->
+                SignedUrlResult(url = url("/signed/hit.bin?token=tok1"))
+            }
+        ))
+        val r2 = cache.getBlocking(url("/signed/hit.bin"), GetOptions(
+            cacheKey = "signed-hit-key",
+            resolveSignedUrl = SignedUrlResolver { _ ->
+                SignedUrlResult(url = url("/signed/hit.bin?token=tok2"))
+            }
+        ))
+        assertNotNull(r2)
+        assertTrue("Second request should be cache hit", r2!!.fromCache)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun signedUrl403TriggersReResolution() {
+        server.enqueue(MockResponse().setResponseCode(403).setBody("Forbidden"))
+        server.enqueue(MockResponse().setBody("fresh-payload").setResponseCode(200))
+
+        var callCount = 0
+        val result = cache.getBlocking("logical-retry-key", GetOptions(
+            cacheKey = "logical-retry-key",
+            resolveSignedUrl = SignedUrlResolver { _ ->
+                callCount++
+                val token = if (callCount == 1) "expired" else "fresh"
+                SignedUrlResult(url = url("/signed/retry.bin?token=$token"))
+            }
+        ))
+        assertNotNull("Should succeed after re-resolution", result)
+        assertEquals("Resolver should be called twice", 2, callCount)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun onceResolvesOnDownloadCompleted() = runBlocking {
+        server.enqueue(MockResponse().setBody("payload").setResponseCode(200))
+
+        val deferred = async(Dispatchers.Default) {
+            cache.once(MediaCache.EventType.DOWNLOAD_COMPLETED, timeoutMs = 5_000L)
+        }
+        delay(50)
+        cache.getBlocking(url("/once-ok.bin"), GetOptions())
+        val event = deferred.await()
+        assertEquals(MediaCache.EventType.DOWNLOAD_COMPLETED, event.type)
+        assertTrue(event.sizeBytes > 0)
+    }
+
+    @Test
+    fun onceTimesOutWhenNoEventFires() = runBlocking {
+        var threw: Throwable? = null
+        try {
+            cache.once(MediaCache.EventType.DOWNLOAD_COMPLETED, timeoutMs = 100L)
+        } catch (t: Throwable) {
+            threw = t
+        }
+        assertNotNull("once() should throw on timeout", threw)
+        assertTrue(
+            "Expected TimeoutCancellationException, got ${threw!!::class.java.name}",
+            threw is TimeoutCancellationException
+        )
     }
 }

@@ -23,6 +23,49 @@ export class CacheEventEmitter {
     return () => set!.delete(listener as CacheEventListener);
   }
 
+  /**
+   * Promise-based companion to `on()`. Resolves with the next event of the given
+   * type, or rejects if the provided `AbortSignal` aborts or the timeout elapses.
+   */
+  once<T extends CacheEvent = CacheEvent>(
+    type: CacheEventType,
+    options?: { timeoutMs?: number; signal?: AbortSignal }
+  ): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const cleanup = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        options?.signal?.removeEventListener("abort", onAbort);
+        unsub();
+      };
+
+      const onAbort = () => {
+        cleanup();
+        reject(new Error("once() aborted"));
+      };
+
+      if (options?.signal?.aborted) {
+        reject(new Error("once() aborted"));
+        return;
+      }
+
+      const unsub = this.on<T>(type, (event) => {
+        cleanup();
+        resolve(event);
+      });
+
+      if (options?.timeoutMs && options.timeoutMs > 0) {
+        timer = setTimeout(() => {
+          cleanup();
+          reject(new Error(`once("${type}") timed out after ${options.timeoutMs}ms`));
+        }, options.timeoutMs);
+      }
+
+      options?.signal?.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+
   emit<T extends CacheEvent>(event: T): void {
     const set = this.listeners.get(event.type);
     if (!set) return;

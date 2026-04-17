@@ -46,6 +46,7 @@ struct GetOptions {
     std::string integrity;
     SignedUrlResolver resolveSignedUrl;
     bool pinned = false;
+    int includeQueryString = -1;  // -1 = use config default, 0 = false, 1 = true
 };
 
 struct GetResult {
@@ -74,6 +75,8 @@ public:
     void setDefaultStrategy(CacheStrategy strategy);
     void setDefaultTTL(int64_t seconds);
     void setIgnoreServerHeaders(bool ignore);
+    void setIncludeQueryString(bool include);
+    void setResolveSignedUrl(SignedUrlResolver resolver);
 
 private:
     CacheIndex& index_;
@@ -84,6 +87,8 @@ private:
     CacheStrategy defaultStrategy_ = CacheStrategy::CacheFirst;
     int64_t defaultTTL_ = kTtlUnset;
     bool ignoreServerHeaders_ = false;
+    bool includeQueryString_ = true;
+    SignedUrlResolver resolveSignedUrl_;
 
     GetResult executeCacheFirst(const std::string& key, const std::string& url, const GetOptions& opts);
     GetResult executeNetworkFirst(const std::string& key, const std::string& url, const GetOptions& opts);

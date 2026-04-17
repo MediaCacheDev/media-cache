@@ -234,6 +234,26 @@ describe("createMediaCache", () => {
       expect(types).toContain("started");
       expect(types).toContain("completed");
     });
+
+    it("once() resolves with the next matching event", async () => {
+      const waiter = cache.once("downloadCompleted");
+      await cache.get("https://cdn.example.com/a.jpg");
+      const ev = await waiter;
+      expect(ev.type).toBe("downloadCompleted");
+    });
+
+    it("once() rejects on timeout when event never fires", async () => {
+      await expect(
+        cache.once("downloadFailed", { timeoutMs: 20 })
+      ).rejects.toThrow(/timed out/);
+    });
+
+    it("once() rejects when aborted", async () => {
+      const ac = new AbortController();
+      const waiter = cache.once("downloadCompleted", { signal: ac.signal });
+      ac.abort();
+      await expect(waiter).rejects.toThrow(/aborted/);
+    });
   });
 
   // ─── Stats & Inspection ─────────────────────────────────

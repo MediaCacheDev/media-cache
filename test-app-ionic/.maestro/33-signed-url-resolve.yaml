@@ -1,0 +1,15 @@
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- scrollUntilVisible:
+    element:
+      text: "SIGNED URL: RESOLVE + FETCH"
+    direction: DOWN
+    timeout: 15000
+    speed: 40
+    centerElement: true
+- tapOn: "SIGNED URL: RESOLVE + FETCH"
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 30000
+- assertVisible: "RESULT OK"

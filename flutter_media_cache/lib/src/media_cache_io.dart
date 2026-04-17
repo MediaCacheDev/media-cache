@@ -148,7 +148,7 @@ class MediaCache {
 
   Future<CacheResult?> get(String url, {GetOptions? options}) async {
     _checkDisposed();
-    final opts = options ?? GetOptions();
+    final opts = options ?? const GetOptions();
 
     final resolver = opts.resolveSignedUrl ?? _configResolver;
     var fetchUrl = url;
@@ -174,8 +174,30 @@ class MediaCache {
           )
         : opts;
 
-    if (_useChannel) return _channel!.get(fetchUrl, effectiveOpts);
-    return _getNative(fetchUrl, effectiveOpts);
+    Future<CacheResult?> callOnce(String u) async {
+      try {
+        if (_useChannel) return await _channel!.get(u, effectiveOpts);
+        return _getNative(u, effectiveOpts);
+      } catch (e) {
+        final msg = e.toString();
+        if (resolver != null &&
+            (msg.contains('403') || msg.toLowerCase().contains('forbidden'))) {
+          return null;
+        }
+        rethrow;
+      }
+    }
+
+    var result = await callOnce(fetchUrl);
+    final canRetry =
+        resolver != null && opts.strategy != CacheStrategy.cacheOnly;
+    if (result == null && canRetry) {
+      final retry = await resolver!(cacheKey);
+      if (retry.url.isNotEmpty && retry.url != fetchUrl) {
+        result = await callOnce(retry.url);
+      }
+    }
+    return result;
   }
 
   Future<CacheResult?> getAsync(String url, {GetOptions? options}) => get(url, options: options);

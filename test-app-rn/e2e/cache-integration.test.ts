@@ -202,6 +202,25 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.unpinned, false);
   });
 
+  // ── Signed URL tests (require test-server /signed/* endpoint) ──
+  it("Signed URL: resolve and fetch via per-request resolver", async () => {
+    const r = await tapAndWaitForResult("signed-url-resolve", 15000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.fromCache, false, "first signed URL fetch should be from network");
+  });
+
+  it("Signed URL: second request is a cache hit by logical key", async () => {
+    const r = await tapAndWaitForResult("signed-url-cache-hit", 15000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.fromCache, true, "second request should be cache hit");
+  });
+
+  it("Signed URL: 403 triggers re-resolution with fresh token", async () => {
+    const r = await tapAndWaitForResult("signed-url-403-retry", 15000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.resolverCalls, 2, "resolver should be called twice (expired + fresh)");
+  });
+
   // ── TTL tests (require test-server on port 4567) ────────
   it("TTL: max-age caches correctly", async () => {
     const r = await tapAndWaitForResult("ttl-max-age", 15000);

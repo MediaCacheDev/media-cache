@@ -528,6 +528,101 @@ final class MediaCacheLifecycleTests: XCTestCase {
         let data = cache.mappedData(forKey: "nonexistent_key")
         XCTAssertNil(data)
     }
+
+    // ─── Signed URL resolver ──────────────────────────────────
+
+    func testSignedUrlResolverFetchesSuccessfully() {
+        server.enqueue("signed-payload")
+
+        let result = cache.get(server.url("/signed/asset.bin"), options: GetOptions(
+            cacheKey: "signed-key-ios-1",
+            resolveSignedUrl: { _ in
+                SignedUrlResult(url: self.server.url("/signed/asset.bin?token=valid"))
+            }
+        ))
+        XCTAssertNotNil(result, "signed URL fetch should succeed")
+        XCTAssertFalse(result!.fromCache)
+        XCTAssertGreaterThan(result!.sizeBytes, 0)
+    }
+
+    func testSignedUrlCacheHitByLogicalKey() {
+        server.enqueue("signed-hit-data")
+
+        _ = cache.get(server.url("/signed/hit.bin"), options: GetOptions(
+            cacheKey: "signed-hit-ios",
+            resolveSignedUrl: { _ in
+                SignedUrlResult(url: self.server.url("/signed/hit.bin?token=tok1"))
+            }
+        ))
+        let r2 = cache.get(server.url("/signed/hit.bin"), options: GetOptions(
+            cacheKey: "signed-hit-ios",
+            resolveSignedUrl: { _ in
+                SignedUrlResult(url: self.server.url("/signed/hit.bin?token=tok2"))
+            }
+        ))
+        XCTAssertNotNil(r2)
+        XCTAssertTrue(r2!.fromCache, "Second request should be cache hit")
+        XCTAssertEqual(server.requestCount, 1)
+    }
+
+    func testSignedUrl403TriggersReResolution() {
+        server.enqueue("Forbidden", status: 403)
+        server.enqueue("fresh-payload")
+
+        var callCount = 0
+        let result = cache.get("logical-retry-ios", options: GetOptions(
+            cacheKey: "logical-retry-ios",
+            resolveSignedUrl: { _ in
+                callCount += 1
+                let token = callCount == 1 ? "expired" : "fresh"
+                return SignedUrlResult(url: self.server.url("/signed/retry.bin?token=\(token)"))
+            }
+        ))
+        XCTAssertNotNil(result, "Should succeed after re-resolution")
+        XCTAssertEqual(callCount, 2, "Resolver should be called twice")
+        XCTAssertEqual(server.requestCount, 2)
+    }
+
+    // MARK: - once() async event API
+
+    func testOnceResolvesOnDownloadCompleted() async throws {
+        server.enqueue("payload")
+
+        async let event = cache.once(.downloadCompleted, timeoutMs: 5_000)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        _ = cache.get(server.url("/once-ok.bin"), options: GetOptions())
+
+        let received = try await event
+        XCTAssertEqual(received.type, .downloadCompleted)
+        XCTAssertGreaterThan(received.sizeBytes, 0)
+    }
+
+    func testOnceTimesOutWhenNoEventFires() async {
+        do {
+            _ = try await cache.once(.downloadCompleted, timeoutMs: 100)
+            XCTFail("once() should throw on timeout")
+        } catch MediaCacheError.timeout(let type, let timeoutMs) {
+            XCTAssertEqual(type, .downloadCompleted)
+            XCTAssertEqual(timeoutMs, 100)
+        } catch {
+            XCTFail("Expected MediaCacheError.timeout, got \(error)")
+        }
+    }
+
+    func testOnceCancelsOnTaskCancellation() async {
+        let task = Task { try await cache.once(.downloadCompleted, timeoutMs: 5_000) }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        task.cancel()
+
+        do {
+            _ = try await task.value
+            XCTFail("once() should throw on cancellation")
+        } catch is CancellationError {
+            // expected
+        } catch {
+            XCTFail("Expected CancellationError, got \(error)")
+        }
+    }
 }
 
 // MARK: - Eviction Tests

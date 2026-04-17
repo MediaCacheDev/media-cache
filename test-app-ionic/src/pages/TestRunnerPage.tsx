@@ -426,6 +426,56 @@ const TestRunnerPage: React.FC = () => {
         return { ok: r2 !== null && !r2.fromCache, data: { fromCache: r2?.fromCache } };
       },
     },
+    // ── Signed URL tests (require test-server /signed/* endpoint) ──
+    {
+      id: 'signed-url-resolve',
+      label: 'Signed URL: resolve + fetch',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        const r = await MediaCache.get({
+          cacheId,
+          url: `${TEST_SERVER}/signed/asset.bin?token=valid`,
+          options: {
+            cacheKey: 'signed-ionic-1',
+            resolveSignedUrl: async () => ({
+              url: `${TEST_SERVER}/signed/asset.bin?token=valid`,
+              expiresAt: Date.now() + 600_000,
+            }),
+          },
+        });
+        return { ok: r !== null && !r.fromCache, data: { fromCache: r?.fromCache, sizeBytes: r?.sizeBytes } };
+      },
+    },
+    {
+      id: 'signed-url-cache-hit',
+      label: 'Signed URL: cache hit by key',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        let callCount = 0;
+        const resolver = async () => {
+          callCount++;
+          return { url: `${TEST_SERVER}/signed/asset.bin?token=tok-${callCount}`, expiresAt: Date.now() + 600_000 };
+        };
+        await MediaCache.get({ cacheId, url: `${TEST_SERVER}/signed/asset.bin?token=tok-1`, options: { cacheKey: 'signed-hit-ionic', resolveSignedUrl: resolver } });
+        const r2 = await MediaCache.get({ cacheId, url: `${TEST_SERVER}/signed/asset.bin?token=tok-2`, options: { cacheKey: 'signed-hit-ionic', resolveSignedUrl: resolver } });
+        return { ok: r2 !== null && r2.fromCache, data: { fromCache: r2?.fromCache, resolverCalls: callCount } };
+      },
+    },
+    {
+      id: 'signed-url-403-retry',
+      label: 'Signed URL: 403 → re-resolve',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        let callCount = 0;
+        const resolver = async () => {
+          callCount++;
+          const token = callCount === 1 ? 'expired' : 'fresh';
+          return { url: `${TEST_SERVER}/signed/retry.bin?token=${token}`, expiresAt: Date.now() + 600_000 };
+        };
+        const r = await MediaCache.get({ cacheId, url: 'signed-retry-ionic', options: { cacheKey: 'signed-retry-ionic', resolveSignedUrl: resolver } });
+        return { ok: r !== null && callCount === 2, data: { resolverCalls: callCount, sizeBytes: r?.sizeBytes } };
+      },
+    },
     // ── ETag tests (require test-server running) ─────────────
     {
       id: 'etag-stored',

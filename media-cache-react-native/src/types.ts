@@ -63,10 +63,15 @@ export interface GetOptions {
 
 export interface SignedUrlResult {
   url: string;
-  expiresAt: number;
+  expiresAt?: number;
 }
 
-export type SignedUrlResolver = (key: string) => Promise<SignedUrlResult> | SignedUrlResult;
+export type SignedUrlResolver = (
+  key: string,
+) =>
+  | Promise<SignedUrlResult | string>
+  | SignedUrlResult
+  | string;
 
 export interface CacheResult {
   uri: string;

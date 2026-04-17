@@ -214,7 +214,7 @@ class CacheConfig {
   /// OPFS. Set to `null` (default) to skip SW registration.
   final String? webServiceWorkerUrl;
 
-  CacheConfig({
+  const CacheConfig({
     this.basePath = 'mediacache',
     this.maxSizeBytes = 500 * 1024 * 1024,
     this.defaultStrategy = CacheStrategy.cacheFirst,
@@ -259,7 +259,7 @@ class GetOptions {
   final bool? includeQueryString;
   final SignedUrlResolver? resolveSignedUrl;
 
-  GetOptions({
+  const GetOptions({
     this.strategy = CacheStrategy.cacheFirst,
     this.ttl,
     this.cacheKey,

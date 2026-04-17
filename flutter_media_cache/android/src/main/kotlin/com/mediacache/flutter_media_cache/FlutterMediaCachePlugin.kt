@@ -312,7 +312,8 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             pSweepEnabled, pSweepTarget, pSweepInterval,
             idEnabled, idHalfLife, idMinBudget, idSweepInterval,
             videoChunkingEnabled, videoChunkSizeBytes, videoChunkDefaultEvictionGranularity,
-            includeQueryString
+            includeQueryString,
+            null
         )
 
         result.success(mapOf(

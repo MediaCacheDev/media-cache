@@ -105,6 +105,30 @@ function requestCounterPlugin(): Plugin {
             return;
           }
 
+          // ── Signed URL simulation (/cdn/signed/*?token=X) ──
+          // Returns 403 for token=expired, 200 with body for any other token.
+          // Used to test resolveSignedUrl 403→re-resolve→retry flow.
+          if (parsed.pathname.startsWith("/cdn/signed/")) {
+            const token = parsed.searchParams.get("token");
+            if (!token || token === "expired") {
+              const body = JSON.stringify({ error: "token expired" });
+              res.writeHead(403, {
+                "Content-Type": "application/json",
+                "Content-Length": String(Buffer.byteLength(body)),
+              });
+              res.end(body);
+              return;
+            }
+            const body = `signed-content-${parsed.pathname.split("/").pop()}`;
+            res.writeHead(200, {
+              "Content-Type": "application/octet-stream",
+              "Content-Length": String(Buffer.byteLength(body)),
+              "Cache-Control": "max-age=3600",
+            });
+            res.end(body);
+            return;
+          }
+
           const cc = parsed.searchParams.get("cc") ?? "max-age=3600";
           const etag = parsed.searchParams.get("etag");
 

@@ -35,7 +35,8 @@ class NativeBridgeInstrumentedTest {
             2, 604_800_000, 0.0, 0.0, 0L,
             0, 50.0, 24.0,
             0, 7.0, 0L, 12.0,
-            0, 2L * 1024 * 1024, "video"
+            0, 2L * 1024 * 1024, "video",
+            true, null
         )
         assertTrue("createCacheWithHttp should return non-zero ptr", cachePtr != 0L)
     }
@@ -244,7 +245,8 @@ class NativeBridgeInstrumentedTest {
                 2, 604_800_000, 0.0, 0.0, 0L,
                 0, 50.0, 24.0,
                 0, 7.0, 0L, 12.0,
-                0, 2L * 1024 * 1024, "video"
+                0, 2L * 1024 * 1024, "video",
+                true, null
             )
             assertTrue(ptr != 0L)
             NativeBridge.destroyCache(ptr)

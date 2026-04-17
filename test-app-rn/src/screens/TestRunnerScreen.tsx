@@ -148,10 +148,12 @@ export function TestRunnerScreen() {
       fn: async () => {
         await backend.clear();
         const events: string[] = [];
-        const unsub = backend.on('downloadCompleted', () => events.push('downloadCompleted'));
-        await new Promise(r => setTimeout(r, 100));
+        const waiter = backend
+          .once('downloadCompleted', { timeoutMs: 2000 })
+          .then(() => events.push('downloadCompleted'))
+          .catch(() => {});
         await backend.get(TEST_URL_A);
-        unsub();
+        await waiter;
         return { ok: events.length >= 1, data: { events } };
       },
     },
@@ -374,6 +376,52 @@ export function TestRunnerScreen() {
           };
         }
         return { ok: false, error: 'pin/unpin not available' };
+      },
+    },
+    // ── Signed URL tests (require test-server /signed/* endpoint) ──
+    {
+      id: 'signed-url-resolve',
+      label: 'Signed URL: resolve + fetch',
+      fn: async () => {
+        await backend.clear();
+        const r = await backend.get(`${TEST_SERVER}/signed/asset.bin?token=valid`, {
+          cacheKey: 'signed-asset-1',
+          resolveSignedUrl: async () => ({
+            url: `${TEST_SERVER}/signed/asset.bin?token=valid`,
+            expiresAt: Date.now() + 600_000,
+          }),
+        });
+        return { ok: !r.fromCache, data: { fromCache: r.fromCache, sizeBytes: r.sizeBytes } };
+      },
+    },
+    {
+      id: 'signed-url-cache-hit',
+      label: 'Signed URL: cache hit by key',
+      fn: async () => {
+        await backend.clear();
+        let callCount = 0;
+        const resolver = async () => {
+          callCount++;
+          return { url: `${TEST_SERVER}/signed/asset.bin?token=tok-${callCount}`, expiresAt: Date.now() + 600_000 };
+        };
+        await backend.get(`${TEST_SERVER}/signed/asset.bin?token=tok-1`, { cacheKey: 'signed-hit-key', resolveSignedUrl: resolver });
+        const r2 = await backend.get(`${TEST_SERVER}/signed/asset.bin?token=tok-2`, { cacheKey: 'signed-hit-key', resolveSignedUrl: resolver });
+        return { ok: r2.fromCache, data: { fromCache: r2.fromCache, resolverCalls: callCount } };
+      },
+    },
+    {
+      id: 'signed-url-403-retry',
+      label: 'Signed URL: 403 → re-resolve',
+      fn: async () => {
+        await backend.clear();
+        let callCount = 0;
+        const resolver = async () => {
+          callCount++;
+          const token = callCount === 1 ? 'expired' : 'fresh';
+          return { url: `${TEST_SERVER}/signed/retry.bin?token=${token}`, expiresAt: Date.now() + 600_000 };
+        };
+        const r = await backend.get('signed-retry-key', { cacheKey: 'signed-retry-key', resolveSignedUrl: resolver });
+        return { ok: !!r && callCount === 2, data: { resolverCalls: callCount, sizeBytes: r?.sizeBytes } };
       },
     },
     // ── TTL tests (require test-server running) ──────────────

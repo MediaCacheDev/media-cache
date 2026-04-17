@@ -75,6 +75,7 @@ export class NativeBackend implements MediaCacheBackend {
         tags: options?.tags,
         cacheKey: options?.cacheKey,
         pinned: options?.pinned,
+        resolveSignedUrl: options?.resolveSignedUrl,
       })
       .then(
         (r): BackendCacheResult => ({
@@ -151,6 +152,18 @@ export class NativeBackend implements MediaCacheBackend {
     const nativeEvent = BACKEND_TO_NATIVE_EVENT[event];
     if (!nativeEvent) return () => {};
     return this._cache.on(nativeEvent, (e) => cb(nativeEventToBackend(event, e)));
+  }
+
+  async once(
+    event: BackendEventType,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ): Promise<BackendCacheEvent> {
+    const nativeEvent = BACKEND_TO_NATIVE_EVENT[event];
+    if (!nativeEvent) {
+      throw new Error(`once(): unsupported event "${event}"`);
+    }
+    const nativeResult = await this._cache.once(nativeEvent as EventType, options);
+    return nativeEventToBackend(event, nativeResult);
   }
 
   async createVideoSource(key: string, url: string): Promise<BackendVideoSource> {

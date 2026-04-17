@@ -575,6 +575,40 @@ const unsub = cache.on("downloadProgress", (event) => {
 // later: unsub();
 ```
 
+#### Awaiting a single event with `once()`
+
+When you need to wait for one specific event — e.g. to show a "Download complete" toast, chain a follow-up request, or gate a UI transition — use the Promise-based `once()` companion instead of wiring up `on()` + a manual timeout:
+
+```typescript
+try {
+  const event = await cache.once("downloadCompleted", { timeoutMs: 5_000 });
+  showToast(`Saved ${event.key} (${event.sizeBytes} bytes)`);
+} catch (err) {
+  // Throws "once("downloadCompleted") timed out after 5000ms" if the event
+  // never fires. Listener is auto-unsubscribed either way.
+}
+```
+
+`once()` also accepts an `AbortSignal` so it composes with the same `AbortController` you already use for `fetch()`:
+
+```typescript
+const ctrl = new AbortController();
+navigation.addListener("blur", () => ctrl.abort()); // user left the screen
+
+try {
+  const event = await cache.once("downloadCompleted", { signal: ctrl.signal });
+  // …
+} catch (err) {
+  // Throws "once() aborted" when the signal fires.
+}
+```
+
+Behaviour:
+- Subscribes via the same native→JS event bridge as `on()` — no polling, no extra listener on the native side.
+- Auto-unsubscribes on first matching event, timeout, or abort (so it cannot leak).
+- Non-blocking: the JS/UI thread continues running while you `await` the promise.
+- Same signature is available on the JS core (`media-cache`) and on the React Native `MediaCacheBackend`.
+
 ### Using hooks
 
 ```typescript
@@ -3820,6 +3854,68 @@ cache.eventStream().listen((event) {
 // C API
 mc_on_event(cache, 2 /* DownloadProgress */, my_callback, user_data);
 ```
+
+### Awaiting a single event — `once()`
+
+Every SDK that has first-class async primitives exposes a Promise/coroutine/async companion to `on()` called `once()`. It resolves with the next matching event and auto-unsubscribes — so you can write linear "do X after Y happens" code without manual listener bookkeeping or timers.
+
+```typescript
+// JS / React Native / Capacitor
+try {
+  const event = await cache.once("downloadCompleted", { timeoutMs: 5_000 });
+  showToast(`Saved ${event.key}`);
+} catch (err) {
+  // Timed out or the AbortSignal fired.
+}
+
+// Optional AbortSignal — composes with the same controllers you use with fetch()
+const ctrl = new AbortController();
+const event = await cache.once("downloadCompleted", { signal: ctrl.signal });
+```
+
+```kotlin
+// Android (mediacache-android) — suspend fun, cooperative, non-blocking
+lifecycleScope.launch {
+    try {
+        val event = cache.once(
+            MediaCache.EventType.DOWNLOAD_COMPLETED,
+            timeoutMs = 5_000L
+        )
+        showToast("Saved ${event.key}")
+    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+        // No event within 5s
+    }
+}
+// Cancelling the coroutine (e.g. screen closed) also unsubscribes.
+```
+
+```swift
+// iOS (MediaCacheKit) — async throws, integrates with structured concurrency
+Task {
+    do {
+        let event = try await cache.once(.downloadCompleted, timeoutMs: 5_000)
+        print("Saved \(event.key)")
+    } catch MediaCacheError.timeout {
+        // No event within 5s
+    } catch is CancellationError {
+        // Task was cancelled; listener already unsubscribed
+    }
+}
+```
+
+```dart
+// Flutter — already Promise-shaped via Stream
+final event = await cache
+    .eventStream()
+    .firstWhere((e) => e.type == CacheEventType.downloadCompleted)
+    .timeout(const Duration(seconds: 5));
+```
+
+**Guarantees across all platforms:**
+- Non-blocking — JS/main-thread UI keeps running while awaiting.
+- Auto-unsubscribes on resolve, timeout, or cancellation. No listener leaks.
+- Uses the same native→SDK event bridge as `on()` — not a separate event source.
+- Cancellation is automatic: JS `AbortSignal`, Kotlin coroutine cancellation, and Swift `Task.cancel()` all unsubscribe the underlying listener.
 
 ### Request Deduplication
 

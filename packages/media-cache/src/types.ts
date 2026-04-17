@@ -593,6 +593,14 @@ export interface MediaCache {
     type: CacheEventType,
     listener: CacheEventListener<T>
   ): () => void;
+  /**
+   * Promise-based companion to `on()` — resolves with the next matching event.
+   * Supports optional `timeoutMs` and `AbortSignal` for cancellation.
+   */
+  once<T extends CacheEvent = CacheEvent>(
+    type: CacheEventType,
+    options?: { timeoutMs?: number; signal?: AbortSignal }
+  ): Promise<T>;
   destroy(): void;
 
   /**

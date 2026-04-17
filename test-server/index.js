@@ -22,6 +22,7 @@
  *   GET  /swr/stale-in-window — max-age=0 + swr=3600 (immediately stale, within window)
  *   GET  /swr/too-stale       — max-age=0 + swr=0 (immediately stale, window=0)
  *   GET  /swr/changed         — max-age=0 + swr=3600; returns new body on revalidation
+ *   GET  /signed/*?token=X    — 403 for token=expired, 200 otherwise (signed URL sim)
  */
 const http = require('http');
 
@@ -36,8 +37,11 @@ const IMAGE_C = Buffer.alloc(30 * 1024, 0xCC); // 30 KB
 const SWR_BODY_V1 = Buffer.from('swr-original-content-v1');
 const SWR_BODY_V2 = Buffer.from('swr-updated-content-v2');
 
+const SIGNED_BODY = Buffer.alloc(8 * 1024, 0xDD); // 8 KB
+
 function handler(req, res) {
-  const path = req.url.split('?')[0];
+  const parsed = new URL(req.url, `http://localhost:${PORT}`);
+  const path = parsed.pathname;
   const ifNoneMatch = req.headers['if-none-match'];
 
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -47,6 +51,21 @@ function handler(req, res) {
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     return res.end();
+  }
+
+  // ── Signed URL endpoints (token-gated) ─────────────────
+  if (path.startsWith('/signed/')) {
+    const token = parsed.searchParams.get('token');
+    if (token === 'expired') {
+      res.writeHead(403, { 'Content-Type': 'text/plain' });
+      return res.end('Forbidden – token expired');
+    }
+    res.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': String(SIGNED_BODY.length),
+      'Cache-Control': 'max-age=3600',
+    });
+    return res.end(SIGNED_BODY);
   }
 
   switch (path) {

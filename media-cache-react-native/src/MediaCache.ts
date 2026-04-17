@@ -160,8 +160,14 @@ export class MediaCache {
     let fetchUrl = url;
     const cacheKey = opts?.cacheKey ?? url;
 
+    const normalize = (r: unknown): { url?: string } | null => {
+      if (!r) return null;
+      if (typeof r === 'string') return { url: r };
+      return r as { url?: string };
+    };
+
     if (resolver) {
-      const resolved = await resolver(cacheKey);
+      const resolved = normalize(await resolver(cacheKey));
       if (resolved?.url) {
         fetchUrl = resolved.url;
       }
@@ -182,8 +188,29 @@ export class MediaCache {
     if (opts?.headers && Object.keys(opts.headers).length > 0) nativeOpts.headers = opts.headers;
     if (opts?.pinned) nativeOpts.pinned = true;
     if (opts?.includeQueryString !== undefined) nativeOpts.includeQueryString = opts.includeQueryString;
-    const result = await this._nm.get(this._instanceId, fetchUrl, nativeOpts);
-    return result ?? null;
+
+    const callNative = async (u: string): Promise<CacheResult | null> => {
+      try {
+        const r = await this._nm.get(this._instanceId, u, nativeOpts);
+        return r ?? null;
+      } catch (e) {
+        const msg = (e as Error)?.message ?? String(e);
+        if (resolver && /\b403\b|forbidden/i.test(msg)) {
+          return null;
+        }
+        throw e;
+      }
+    };
+
+    let result = await callNative(fetchUrl);
+    const canRetry = resolver && (opts?.strategy ?? 'cache-first') !== 'cache-only';
+    if (result == null && canRetry) {
+      const retry = normalize(await resolver(cacheKey));
+      if (retry?.url && retry.url !== fetchUrl) {
+        result = await callNative(retry.url);
+      }
+    }
+    return result;
   }
 
   async has(key: string): Promise<boolean> {
@@ -336,5 +363,77 @@ export class MediaCache {
       }
       sub.remove();
     };
+  }
+
+  /**
+   * Promise-based companion to `on()`. Resolves with the next event of the
+   * given type, or rejects if `signal` aborts or `timeoutMs` elapses.
+   */
+  async once(
+    eventType: EventType,
+    options?: { timeoutMs?: number; signal?: AbortSignal }
+  ): Promise<CacheEvent> {
+    this.ensureAlive();
+    const typeNum = EVENT_TYPE_MAP[eventType];
+    const emitter = new NativeEventEmitter(this._nm as any);
+
+    // Honour a pre-aborted signal before doing any async work.
+    if (options?.signal?.aborted) {
+      throw new Error('once() aborted');
+    }
+
+    // Install the JS listener FIRST so we can't miss an event emitted as soon
+    // as the native subscription is registered.
+    let resolveEvent!: (e: CacheEvent) => void;
+    let rejectEvent!: (err: Error) => void;
+    const eventPromise = new Promise<CacheEvent>((resolve, reject) => {
+      resolveEvent = resolve;
+      rejectEvent = reject;
+    });
+    const sub = emitter.addListener('MediaCacheEvent', (data: any) => {
+      if (data.instanceId === this._instanceId && data.type === typeNum) {
+        resolveEvent({
+          type: eventType,
+          key: data.key,
+          sizeBytes: data.sizeBytes,
+          percent: data.percent,
+        });
+      }
+    });
+
+    // Await the native-side subscription so the caller is guaranteed to
+    // receive events emitted after `await cache.once(...)` resumes its caller.
+    let listenerId: number;
+    try {
+      listenerId = await this._nm.on(this._instanceId, typeNum);
+    } catch (err) {
+      sub.remove();
+      throw err;
+    }
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onAbort = () => rejectEvent(new Error('once() aborted'));
+    const cleanup = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      options?.signal?.removeEventListener('abort', onAbort);
+      if (!this._destroyed) {
+        this._nm.removeListener(this._instanceId, listenerId);
+      }
+      sub.remove();
+    };
+
+    options?.signal?.addEventListener('abort', onAbort, { once: true });
+    if (options?.timeoutMs && options.timeoutMs > 0) {
+      timer = setTimeout(
+        () => rejectEvent(new Error(`once("${eventType}") timed out after ${options.timeoutMs}ms`)),
+        options.timeoutMs
+      );
+    }
+
+    try {
+      return await eventPromise;
+    } finally {
+      cleanup();
+    }
   }
 }

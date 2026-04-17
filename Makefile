@@ -339,6 +339,10 @@ e2e-flutter-ios: sync-cpp ensure-ios-simulator start-test-server
 # ── Capacitor / Ionic (Maestro) ───────────────────────────────
 
 e2e-ionic-android: ensure-android-emulator start-test-server
+	@# Clean stale mediacache-android build output (avoids duplicate-class errors
+	@# when the previous suite in the same make run built mediacache-android via
+	@# a different gradle project with different artifact layout).
+	@rm -rf mediacache-android/build
 	cd test-app-ionic && npm run e2e:assemble:android
 	@# Emulator may have died during the long gradle build – ensure it is healthy
 	@device_id=$$(adb devices 2>/dev/null | grep -E 'emulator-[0-9]+\s+device' | head -1 | cut -f1); \

@@ -411,7 +411,7 @@ export interface MediaCachePlugin {
   destroy(options: { cacheId: string }): Promise<void>;
 
   // Get / Has
-  get(options: { cacheId: string; url: string; options?: GetOptions }): Promise<CacheResult>;
+  get(options: { cacheId: string; url: string; options?: GetOptions }): Promise<CacheResult | null>;
   has(options: { cacheId: string; key: string }): Promise<{ value: boolean }>;
 
   // Entry lookup

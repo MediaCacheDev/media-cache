@@ -73,6 +73,7 @@ export class JsBackend implements MediaCacheBackend {
       tags: options?.tags,
       cacheKey: options?.cacheKey,
       pinned: options?.pinned,
+      resolveSignedUrl: options?.resolveSignedUrl,
       onProgress: options?.onProgress
         ? (e) =>
             options.onProgress!({
@@ -164,6 +165,45 @@ export class JsBackend implements MediaCacheBackend {
         percent: (e as any).percent,
         error: (e as any).error?.message ?? (e as any).reason,
       });
+    });
+  }
+
+  once(
+    event: BackendEventType,
+    options?: { timeoutMs?: number; signal?: AbortSignal }
+  ): Promise<BackendCacheEvent> {
+    return new Promise<BackendCacheEvent>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let unsub: (() => void) | null = null;
+
+      const cleanup = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        options?.signal?.removeEventListener("abort", onAbort);
+        unsub?.();
+      };
+      const onAbort = () => {
+        cleanup();
+        reject(new Error("once() aborted"));
+      };
+
+      if (options?.signal?.aborted) {
+        reject(new Error("once() aborted"));
+        return;
+      }
+
+      unsub = this.on(event, (e) => {
+        cleanup();
+        resolve(e);
+      });
+
+      if (options?.timeoutMs && options.timeoutMs > 0) {
+        timer = setTimeout(() => {
+          cleanup();
+          reject(new Error(`once("${event}") timed out after ${options.timeoutMs}ms`));
+        }, options.timeoutMs);
+      }
+
+      options?.signal?.addEventListener("abort", onAbort, { once: true });
     });
   }
 

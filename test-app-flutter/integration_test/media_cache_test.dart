@@ -528,4 +528,65 @@ void main() {
           reason: 'New data should be larger');
     });
   });
+
+  // ── Signed URL tests ────────────────────────────────────────────
+  group('Signed URL', () {
+    testWidgets('per-request resolver fetches successfully', (tester) async {
+      await cache.clear();
+      final r = await cache.get(
+        '$_testServerBase/signed/asset.bin?token=valid',
+        options: GetOptions(
+          cacheKey: 'signed-flutter-1',
+          resolveSignedUrl: (key) async => SignedUrlResult(
+            url: '$_testServerBase/signed/asset.bin?token=valid',
+            expiresAt: DateTime.now().millisecondsSinceEpoch + 600000,
+          ),
+        ),
+      );
+      expect(r, isNotNull);
+      expect(r!.fromCache, isFalse, reason: 'First signed URL fetch should be from network');
+      expect(r.sizeBytes, greaterThan(0));
+    });
+
+    testWidgets('second request is a cache hit by logical key', (tester) async {
+      await cache.clear();
+      var callCount = 0;
+      Future<SignedUrlResult> resolver(String key) async {
+        callCount++;
+        return SignedUrlResult(
+          url: '$_testServerBase/signed/asset.bin?token=tok-$callCount',
+          expiresAt: DateTime.now().millisecondsSinceEpoch + 600000,
+        );
+      }
+      await cache.get(
+        '$_testServerBase/signed/asset.bin?token=tok-1',
+        options: GetOptions(cacheKey: 'signed-hit-flutter', resolveSignedUrl: resolver),
+      );
+      final r2 = await cache.get(
+        '$_testServerBase/signed/asset.bin?token=tok-2',
+        options: GetOptions(cacheKey: 'signed-hit-flutter', resolveSignedUrl: resolver),
+      );
+      expect(r2, isNotNull);
+      expect(r2!.fromCache, isTrue, reason: 'Second request should be cache hit');
+    });
+
+    testWidgets('403 triggers re-resolution with fresh token', (tester) async {
+      await cache.clear();
+      var callCount = 0;
+      Future<SignedUrlResult> resolver(String key) async {
+        callCount++;
+        final token = callCount == 1 ? 'expired' : 'fresh';
+        return SignedUrlResult(
+          url: '$_testServerBase/signed/retry.bin?token=$token',
+          expiresAt: DateTime.now().millisecondsSinceEpoch + 600000,
+        );
+      }
+      final r = await cache.get(
+        'signed-retry-flutter',
+        options: GetOptions(cacheKey: 'signed-retry-flutter', resolveSignedUrl: resolver),
+      );
+      expect(r, isNotNull, reason: 'Should succeed after re-resolution');
+      expect(callCount, equals(2), reason: 'Resolver should be called twice (expired + fresh)');
+    });
+  });
 }
