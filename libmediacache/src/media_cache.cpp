@@ -172,7 +172,12 @@ GetResult MediaCache::get(const std::string& url, const GetOptions& opts) {
     if (opts.pinned && result.error.empty()) {
         pin(result.key);
     }
-    eviction_->evict();
+    // Size-based eviction only. Expired entries stay in the index so the
+    // spec-compliant SWR 3-state model can still serve them stale +
+    // background-revalidate on a subsequent SWR request (see README
+    // "Reactive Stale-While-Revalidate"). Background sweep handles eventual
+    // reap of truly dead expired entries.
+    eviction_->enforceSizeLimit();
     return result;
 }
 
@@ -181,7 +186,7 @@ void MediaCache::getAsync(const std::string& url, const GetOptions& opts,
                           std::function<void(std::string)> onError) {
     strategy_->getAsync(url, opts,
         [this, onComplete](GetResult result) {
-            eviction_->evict();
+            eviction_->enforceSizeLimit();
             if (onComplete) onComplete(std::move(result));
         },
         std::move(onError));

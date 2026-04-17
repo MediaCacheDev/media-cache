@@ -26,6 +26,31 @@ export { ExpoStorageAdapter } from "./storage/expo-storage.js";
 // Backend store (event-driven CacheStore for NativeBackend)
 export { createBackendCacheStore } from "./backend-store.js";
 
+// State adapters — Redux / Zustand / MobX bindings for the CacheStore
+// returned by createBackendCacheStore. These are identical to the web
+// adapters (they operate on the generic CacheStore interface) and are
+// re-exported here so RN developers can import from a single entry point.
+export {
+  createReduxBinding,
+  createZustandSlice,
+  createMobxBinding,
+  mediaCacheReducer,
+  REDUX_ACTION_TYPES,
+} from "../state-adapters.js";
+export type { ReduxAction } from "../state-adapters.js";
+
+// Shared state-store types (used by store consumers and state adapters)
+export type {
+  CacheStore,
+  CacheSnapshot,
+  DownloadState,
+  StoreEntry,
+  ResolveStatus,
+  ResolveOptions,
+  SignedUrlResult,
+  SignedUrlResolver,
+} from "../state-store.js";
+
 // Hooks
 export { useCachedVideo, usePlayerAdapter, useBackendEvents } from "./hooks.js";
 export { useCacheState, useCacheDownload, useCachedEntry } from "./use-cache-state.js";

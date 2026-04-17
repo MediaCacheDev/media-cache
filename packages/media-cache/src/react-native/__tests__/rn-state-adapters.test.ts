@@ -1,0 +1,396 @@
+/**
+ * React Native state-adapter tests.
+ *
+ * The Redux / Zustand / MobX adapters in `../../state-adapters.ts`
+ * operate on the generic `CacheStore` interface. `createBackendCacheStore`
+ * returns exactly that interface, so the same adapters work unchanged
+ * with a native-backed store.
+ *
+ * These tests lock in that contract from the RN perspective: they emit
+ * native `BackendCacheEvent`s through a mock backend and verify the
+ * adapter receives the correctly mapped granular Redux actions / Zustand
+ * patches / MobX observable updates.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { createBackendCacheStore } from "../backend-store.js";
+import {
+  createReduxBinding,
+  createZustandSlice,
+  createMobxBinding,
+  mediaCacheReducer,
+  REDUX_ACTION_TYPES,
+  type ReduxAction,
+} from "../index.js";
+import type {
+  MediaCacheBackend,
+  BackendCacheEvent,
+  BackendCacheMetrics,
+  BackendCacheStats,
+  BackendCacheEntry,
+  BackendEventType,
+  BackendCacheResult,
+} from "../backend.js";
+import type { CacheStore, CacheSnapshot } from "../../state-store.js";
+
+// ─── Mock native backend ──────────────────────────────────
+
+type EventCb = (e: BackendCacheEvent) => void;
+
+function createMockBackend() {
+  const listeners = new Map<BackendEventType, Set<EventCb>>();
+
+  const metrics: BackendCacheMetrics = {
+    totalRequests: 0,
+    cacheHits: 0,
+    cacheMisses: 0,
+    hitRate: 0,
+    totalBytesDownloaded: 0,
+    totalBytesServedFromCache: 0,
+    bandwidthSaved: 0,
+    bandwidthSavedPercent: 0,
+    avgCacheLatencyMs: 0,
+    avgNetworkLatencyMs: 0,
+    totalErrors: 0,
+    totalRetries: 0,
+    failedDownloads: 0,
+    activeDownloads: 0,
+    queuedDownloads: 0,
+    completedDownloads: 0,
+  };
+
+  const stats: BackendCacheStats = {
+    totalSize: 0,
+    maxSize: 100 * 1024 * 1024,
+    entryCount: 0,
+    activeDownloads: 0,
+    queuedDownloads: 0,
+  };
+
+  const entries = new Map<string, BackendCacheEntry>();
+
+  const backend: MediaCacheBackend & {
+    _emit(event: BackendCacheEvent): void;
+    _setEntry(entry: BackendCacheEntry): void;
+    _updateMetrics(patch: Partial<BackendCacheMetrics>): void;
+  } = {
+    get: vi.fn(async (url: string) => ({
+      uri: `/cache/${url}`,
+      fromCache: false,
+      key: url,
+      sizeBytes: 100,
+    } as BackendCacheResult)),
+    has: vi.fn(async () => false),
+    invalidate: vi.fn(async () => {}),
+    clear: vi.fn(async () => {}),
+    stats: vi.fn(async () => ({ ...stats })),
+    metrics: vi.fn(async () => ({ ...metrics })),
+    list: vi.fn(async () => Array.from(entries.values())),
+    getEntry: vi.fn(async (key: string) => entries.get(key) ?? null),
+    on: vi.fn((event: BackendEventType, cb: EventCb) => {
+      if (!listeners.has(event)) listeners.set(event, new Set());
+      listeners.get(event)!.add(cb);
+      return () => { listeners.get(event)?.delete(cb); };
+    }),
+    destroy: vi.fn(),
+
+    _emit(event: BackendCacheEvent) {
+      const cbs = listeners.get(event.type);
+      if (cbs) for (const cb of cbs) cb(event);
+    },
+    _setEntry(entry: BackendCacheEntry) {
+      entries.set(entry.key, entry);
+    },
+    _updateMetrics(patch: Partial<BackendCacheMetrics>) {
+      Object.assign(metrics, patch);
+    },
+  };
+
+  return backend;
+}
+
+function makeEntry(key: string, size = 1024): BackendCacheEntry {
+  const now = Date.now();
+  return {
+    key,
+    url: `https://cdn.example.com/${key}`,
+    totalSize: size,
+    cachedBytes: size,
+    complete: true,
+    createdAt: now - 60_000,
+    lastAccessedAt: now,
+    expiresAt: now + 86_400_000,
+  };
+}
+
+function flush(): Promise<void> {
+  return new Promise((r) => setTimeout(r, 10));
+}
+
+// ─── Tests ────────────────────────────────────────────────
+
+describe("RN state-adapters — Redux/Zustand/MobX with createBackendCacheStore", () => {
+  let backend: ReturnType<typeof createMockBackend>;
+  let store: CacheStore;
+
+  beforeEach(async () => {
+    backend = createMockBackend();
+    store = createBackendCacheStore(backend);
+    await flush();
+  });
+
+  afterEach(() => {
+    store.destroy();
+  });
+
+  // ─── Redux binding ─────────────────────────────────────
+
+  describe("createReduxBinding", () => {
+    it("dispatches granular action types for native-emitted events", async () => {
+      const dispatch = vi.fn();
+      createReduxBinding(store).syncToRedux(dispatch);
+
+      backend._emit({ type: "downloadStarted", key: "vid.mp4" });
+      backend._emit({ type: "downloadProgress", key: "vid.mp4", sizeBytes: 500, percent: 0.5 });
+      backend._setEntry(makeEntry("vid.mp4", 1000));
+      backend._emit({ type: "downloadCompleted", key: "vid.mp4" });
+      await flush();
+
+      const types = dispatch.mock.calls.map((c) => (c[0] as ReduxAction).type);
+      expect(types).toContain(REDUX_ACTION_TYPES.DOWNLOAD_STARTED);
+      expect(types).toContain(REDUX_ACTION_TYPES.DOWNLOAD_PROGRESS);
+      expect(types).toContain(REDUX_ACTION_TYPES.DOWNLOAD_COMPLETED);
+    });
+
+    it("maps cacheHit and cacheMiss to their granular action types", async () => {
+      const dispatch = vi.fn();
+      createReduxBinding(store).syncToRedux(dispatch);
+
+      backend._emit({ type: "cacheHit", key: "hit.jpg" });
+      backend._emit({ type: "cacheMiss", key: "miss.jpg" });
+      await flush();
+
+      const types = dispatch.mock.calls.map((c) => (c[0] as ReduxAction).type);
+      expect(types).toContain(REDUX_ACTION_TYPES.CACHE_HIT);
+      expect(types).toContain(REDUX_ACTION_TYPES.CACHE_MISS);
+    });
+
+    it("maps cacheEvicted and cacheCleared", () => {
+      const dispatch = vi.fn();
+      createReduxBinding(store).syncToRedux(dispatch);
+
+      backend._emit({ type: "cacheEvicted", key: "old.jpg" });
+      backend._emit({ type: "cacheCleared", key: "" });
+
+      const types = dispatch.mock.calls.map((c) => (c[0] as ReduxAction).type);
+      expect(types).toContain(REDUX_ACTION_TYPES.CACHE_EVICTED);
+      expect(types).toContain(REDUX_ACTION_TYPES.CACHE_CLEARED);
+    });
+
+    it("uses custom action type when provided", () => {
+      const dispatch = vi.fn();
+      createReduxBinding(store).syncToRedux(dispatch, "APP/MEDIA_CACHE_UPDATED");
+
+      backend._emit({ type: "cacheHit", key: "a" });
+
+      const last = dispatch.mock.calls.at(-1)![0] as ReduxAction;
+      expect(last.type).toBe("APP/MEDIA_CACHE_UPDATED");
+    });
+
+    it("returns an unsubscribe function that stops dispatching", () => {
+      const dispatch = vi.fn();
+      const unsub = createReduxBinding(store).syncToRedux(dispatch);
+      unsub();
+      dispatch.mockClear();
+
+      backend._emit({ type: "cacheHit", key: "a" });
+      expect(dispatch).not.toHaveBeenCalled();
+    });
+
+    it("payload carries the full CacheSnapshot with native-sourced data", async () => {
+      const dispatch = vi.fn();
+      createReduxBinding(store).syncToRedux(dispatch);
+
+      backend._updateMetrics({
+        totalRequests: 5,
+        cacheHits: 3,
+        totalBytesDownloaded: 12345,
+      });
+      backend._emit({ type: "cacheHit", key: "a" });
+      await flush();
+
+      const action = dispatch.mock.calls.at(-1)![0] as ReduxAction;
+      expect(action.payload.metrics.totalRequests).toBe(5);
+      expect(action.payload.metrics.cacheHits).toBe(3);
+      expect(action.payload.metrics.totalBytesDownloaded).toBe(12345);
+    });
+  });
+
+  // ─── mediaCacheReducer ─────────────────────────────────
+
+  describe("mediaCacheReducer", () => {
+    it("applies payload from a native DOWNLOAD_COMPLETED action", () => {
+      const dispatch = vi.fn();
+      createReduxBinding(store).syncToRedux(dispatch);
+
+      backend._setEntry(makeEntry("reducer-key", 777));
+      backend._emit({ type: "downloadCompleted", key: "reducer-key" });
+
+      const action = dispatch.mock.calls.at(-1)![0] as ReduxAction;
+      const nextState = mediaCacheReducer(undefined, action);
+      expect(nextState.lastEvent?.type).toBe("downloadCompleted");
+      expect(nextState.lastEvent?.key).toBe("reducer-key");
+    });
+
+    it("DOWNLOAD_PROGRESS only updates downloads/activeCount/lastEvent", () => {
+      const initial: CacheSnapshot = {
+        metrics: {
+          totalRequests: 99, cacheHits: 10, cacheMisses: 5, hitRate: 0.67,
+          totalBytesDownloaded: 123, totalBytesServedFromCache: 456,
+          bandwidthSaved: 0, bandwidthSavedPercent: 0,
+          avgCacheLatencyMs: 0, avgNetworkLatencyMs: 0,
+          totalErrors: 0, totalRetries: 0, failedDownloads: 0,
+          activeDownloads: 0, queuedDownloads: 0, completedDownloads: 0,
+        } as CacheSnapshot["metrics"],
+        queue: { active: 2, queued: 0, byPriority: { high: 0, normal: 2, low: 0, background: 0 } },
+        downloads: {},
+        entries: {},
+        activeCount: 2,
+        lastEvent: null,
+      };
+
+      const dispatch = vi.fn();
+      createReduxBinding(store).syncToRedux(dispatch);
+      backend._emit({ type: "downloadStarted", key: "p.mp4" });
+      backend._emit({ type: "downloadProgress", key: "p.mp4", sizeBytes: 50, percent: 0.1 });
+
+      const progressAction = dispatch.mock.calls
+        .map((c) => c[0] as ReduxAction)
+        .find((a) => a.type === REDUX_ACTION_TYPES.DOWNLOAD_PROGRESS)!;
+      expect(progressAction).toBeDefined();
+
+      const next = mediaCacheReducer(initial, progressAction);
+      // Metrics must be preserved (not clobbered) on progress ticks
+      expect(next.metrics).toBe(initial.metrics);
+      expect(next.downloads).toBe(progressAction.payload.downloads);
+      expect(next.lastEvent?.type).toBe("downloadProgress");
+    });
+
+    it("ignores non-MEDIA_CACHE action types", () => {
+      const s: CacheSnapshot = {
+        metrics: {} as CacheSnapshot["metrics"],
+        queue: { active: 0, queued: 0, byPriority: { high: 0, normal: 0, low: 0, background: 0 } },
+        downloads: {},
+        entries: {},
+        activeCount: 0,
+        lastEvent: null,
+      };
+      const next = mediaCacheReducer(s, { type: "USER/LOGIN", payload: s as CacheSnapshot });
+      expect(next).toBe(s);
+    });
+  });
+
+  // ─── Zustand slice ─────────────────────────────────────
+
+  describe("createZustandSlice", () => {
+    it("initial slice exposes cache state fields", () => {
+      const slice = createZustandSlice(store);
+      const set = vi.fn();
+      const initial = slice(set);
+
+      expect(initial).toHaveProperty("cacheMetrics");
+      expect(initial).toHaveProperty("cacheDownloads");
+      expect(initial).toHaveProperty("cacheEntries");
+      expect(initial).toHaveProperty("cacheActiveCount");
+      expect(initial).toHaveProperty("cacheLastEvent");
+    });
+
+    it("downloadProgress patches only the downloads slot", async () => {
+      const slice = createZustandSlice(store);
+      const set = vi.fn();
+      slice(set);
+
+      backend._emit({ type: "downloadStarted", key: "z.mp4" });
+      backend._emit({ type: "downloadProgress", key: "z.mp4", sizeBytes: 250, percent: 0.25 });
+      await flush();
+
+      const progressPatches = set.mock.calls
+        .map((c) => c[0] as Record<string, unknown>)
+        .filter((p) => p.cacheDownloads !== undefined);
+
+      expect(progressPatches.length).toBeGreaterThan(0);
+      const latest = progressPatches.at(-1)!;
+      const downloads = latest.cacheDownloads as CacheSnapshot["downloads"];
+      expect(downloads["z.mp4"]?.bytesReceived).toBe(250);
+    });
+
+    it("cacheHit patches lastEvent", () => {
+      const slice = createZustandSlice(store);
+      const set = vi.fn();
+      slice(set);
+
+      backend._emit({ type: "cacheHit", key: "hit" });
+
+      const lastEventPatches = set.mock.calls
+        .map((c) => c[0] as Record<string, unknown>)
+        .filter((p) => p.cacheLastEvent !== undefined);
+
+      expect(lastEventPatches.length).toBeGreaterThan(0);
+      const evt = lastEventPatches.at(-1)!.cacheLastEvent as CacheSnapshot["lastEvent"];
+      expect(evt?.type).toBe("cacheHit");
+    });
+  });
+
+  // ─── MobX binding ──────────────────────────────────────
+
+  describe("createMobxBinding", () => {
+    it("updates target.cacheState on every native event", () => {
+      const target: Parameters<
+        ReturnType<typeof createMobxBinding>["syncToObservable"]
+      >[0] = {
+        cacheState: store.getSnapshot(),
+      };
+      const runInAction = vi.fn((fn: () => void) => fn());
+      createMobxBinding(store).syncToObservable(target, runInAction);
+
+      backend._emit({ type: "cacheHit", key: "mob" });
+
+      expect(runInAction).toHaveBeenCalled();
+      expect(target.cacheState.lastEvent?.type).toBe("cacheHit");
+      expect(target.cacheState.lastEvent?.key).toBe("mob");
+    });
+
+    it("only touches cacheDownloads when downloads change", () => {
+      const originalDownloads = store.getSnapshot().downloads;
+      const target: Parameters<
+        ReturnType<typeof createMobxBinding>["syncToObservable"]
+      >[0] = {
+        cacheState: store.getSnapshot(),
+        cacheMetrics: store.getSnapshot().metrics,
+        cacheDownloads: originalDownloads,
+      };
+      const runInAction = vi.fn((fn: () => void) => fn());
+      createMobxBinding(store).syncToObservable(target, runInAction);
+
+      backend._emit({ type: "downloadStarted", key: "only-dl" });
+      backend._emit({ type: "downloadProgress", key: "only-dl", sizeBytes: 1, percent: 0.01 });
+
+      expect(runInAction).toHaveBeenCalled();
+      // cacheDownloads should have been replaced with a new reference reflecting the progress
+      expect(target.cacheDownloads).not.toBe(originalDownloads);
+      expect((target.cacheDownloads as CacheSnapshot["downloads"])["only-dl"]?.bytesReceived).toBe(1);
+    });
+
+    it("returns an unsubscribe that stops updates", () => {
+      const target: Parameters<
+        ReturnType<typeof createMobxBinding>["syncToObservable"]
+      >[0] = { cacheState: store.getSnapshot() };
+      const runInAction = vi.fn((fn: () => void) => fn());
+      const unsub = createMobxBinding(store).syncToObservable(target, runInAction);
+      unsub();
+
+      runInAction.mockClear();
+      backend._emit({ type: "cacheHit", key: "x" });
+      expect(runInAction).not.toHaveBeenCalled();
+    });
+  });
+});

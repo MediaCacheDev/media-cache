@@ -127,6 +127,49 @@ TEST_F(EvictionManagerTest, EvictExpiredEntries) {
     EXPECT_TRUE(index_->has("noexpiry"));
 }
 
+// enforceSizeLimit() is the size-only eviction path used by MediaCache::get()
+// and MediaCache::put(). It must NOT reap expired entries — that would break
+// the SWR 3-state model's unlimited-window backward-compat case, where an
+// expired entry with no `stale-while-revalidate` directive has to stay in the
+// index so a subsequent SWR request can serve it stale + background revalidate.
+TEST_F(EvictionManagerTest, EnforceSizeLimitPreservesExpiredEntries) {
+    int64_t now = nowMs();
+    addEntry("expired-no-swr",  1000, 100, now - 5000);  // expired, no etag, no SWR window
+    addEntry("expired-in-swr",  2000, 200, now - 1000);  // also expired, no revalidation tokens
+    addEntry("fresh",           3000, 300, now + 60000);
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 100 * 1024 * 1024; // well above current 6KB total
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    int evicted = mgr.enforceSizeLimit();
+    EXPECT_EQ(evicted, 0);
+    // All entries (including expired ones) must still be present — the SWR
+    // strategy engine is the sole authority for deciding whether an expired
+    // entry should be served stale or re-fetched. Inline post-get eviction
+    // must not make that decision for it.
+    EXPECT_TRUE(index_->has("expired-no-swr"));
+    EXPECT_TRUE(index_->has("expired-in-swr"));
+    EXPECT_TRUE(index_->has("fresh"));
+}
+
+TEST_F(EvictionManagerTest, EnforceSizeLimitEvictsWhenOverBudget) {
+    int64_t now = nowMs();
+    // 3 × 100KB entries = 300KB. Budget is 200KB → one must be evicted.
+    addEntry("oldest",   100 * 1024, 1000, now + 60000);
+    addEntry("middle",   100 * 1024, 2000, now + 60000);
+    addEntry("newest",   100 * 1024, 3000, now + 60000);
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 200 * 1024;
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    int evicted = mgr.enforceSizeLimit();
+    EXPECT_GE(evicted, 1);
+    EXPECT_FALSE(index_->has("oldest")); // LRU (default policy) evicts least recently accessed
+    EXPECT_TRUE(index_->has("newest"));
+}
+
 TEST_F(EvictionManagerTest, EvictLRUWhenOverBudget) {
     addEntry("oldest",  5000, 100);
     addEntry("middle",  3000, 200);

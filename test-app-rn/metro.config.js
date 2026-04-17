@@ -6,12 +6,18 @@ const config = getDefaultConfig(__dirname);
 // Enable package.json "exports" field resolution (required for media-cache subpaths)
 config.resolver.unstable_enablePackageExports = true;
 
-// Watch the local media-cache-react-native package and core package
-const rnModulePath = path.resolve(__dirname, '../media-cache-react-native');
-const mediaCachePath = path.resolve(__dirname, '../packages/media-cache');
-config.watchFolders = [rnModulePath, mediaCachePath];
+// `media-cache` and `media-cache-react-native` are installed as real directories
+// from tarballs (see `make install-test-app-rn`). Do NOT add the source packages
+// to watchFolders — that caused Metro's TreeFS to see node_modules/media-cache as
+// both a file (stale symlink entry from the pre-tarball era) and a directory,
+// which crashes the bundler on startup:
+//   "TreeFS: Could not add directory node_modules/media-cache ... already exists
+//    in the file map as a file."
+// To iterate on the source packages, re-run `make install-test-app-rn` and restart
+// Metro with `--clear` (or `npm start -- --clear`).
 
-// Ensure these local packages resolve node_modules from here
+// Confine module resolution to this app's own node_modules so Metro doesn't walk
+// up into the monorepo root and resolve a second copy of React/etc.
 config.resolver.nodeModulesPaths = [
   path.resolve(__dirname, 'node_modules'),
 ];

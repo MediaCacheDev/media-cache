@@ -25,8 +25,20 @@
 #
 # Maintenance:
 #   make sync-cpp             # copy libmediacache C++ sources to all SDK targets
-#   make pack-rn              # rebuild RN SDK tarball + reinstall in test app
+#   make pack-core            # build + npm pack media-cache              → packages/media-cache/*.tgz
+#   make pack-rn              # npm pack media-cache-react-native         → media-cache-react-native/*.tgz
+#   make pack-capacitor       # build + npm pack capacitor-media-cache    → capacitor-media-cache/*.tgz
+#   make pack-all             # all three of the above
+#   make install-test-app-rn      # pack-core + pack-rn + npm install <tgz> in test-app-rn
+#   make install-test-app-ionic   # pack-core + pack-capacitor + npm install <tgz> in test-app-ionic
+#   make install-test-apps    # both of the above
+#   make reset-rn-metro       # clear Metro / watchman / haste-map caches (fixes TreeFS errors)
 #   make clean                # wipe all build caches (iOS, Android, C++, Flutter)
+#
+# NOTE: All test apps install media-cache / capacitor-media-cache / media-cache-react-native
+# from npm-pack tarballs (NOT `file:directory` links). This matches what real users see
+# from `npm install media-cache` and prevents the source workspace's devDependencies
+# (e.g. @types/react@19) from leaking through symlinks into consumer type resolution.
 #
 # Prerequisites:
 #   - Metro bundler running for RN tests (cd test-app-rn && npm start)
@@ -50,7 +62,18 @@ LCOV_IGNORE_ALL := mismatch,inconsistent,unsupported,format,corrupt,unused,empty
         e2e-ionic-android e2e-ionic-ios \
         ensure-android-emulator ensure-ios-simulator \
         start-test-server stop-test-server \
-        sync-cpp pack-rn clean
+        sync-cpp pack-core pack-rn pack-capacitor pack-all \
+        install-test-app-rn install-test-app-ionic install-test-apps \
+        reset-rn-metro clean
+
+# Tarball locations — derived from each package's "version" field. Bump these
+# (or query them dynamically) if you cut a new version of any of these packages.
+MEDIA_CACHE_VERSION := 0.1.0
+RN_SDK_VERSION      := 1.0.0
+CAPACITOR_VERSION   := 1.0.0
+MEDIA_CACHE_TGZ := packages/media-cache/media-cache-$(MEDIA_CACHE_VERSION).tgz
+RN_SDK_TGZ      := media-cache-react-native/media-cache-react-native-$(RN_SDK_VERSION).tgz
+CAPACITOR_TGZ   := capacitor-media-cache/capacitor-media-cache-$(CAPACITOR_VERSION).tgz
 
 # ── JS unit tests (vitest) ────────────────────────────────────
 
@@ -209,14 +232,77 @@ sync-cpp:
 		       ~/Library/Developer/Xcode/DerivedData/Pods-*; \
 	fi
 
-# ── Rebuild RN SDK tarball + reinstall in test app ────────────
+# ── Pack JS packages as tarballs ──────────────────────────────
+#
+# All test apps install media-cache / media-cache-react-native / capacitor-media-cache
+# from these tarballs (see install-test-app-* below). This guarantees every consumer
+# install path matches a real `npm install` from a registry — devDeps stripped, only
+# files in `package.json:"files"` shipped, no leaks from the source workspace's
+# node_modules (notably @types/react@19, which clobbers the test-app-rn's React 18).
+
+pack-core:
+	@echo "📦 Building media-cache (tsup)..."
+	@cd packages/media-cache && pnpm run build >/dev/null
+	@echo "📦 Packing media-cache → $(MEDIA_CACHE_TGZ)..."
+	@cd packages/media-cache && npm pack --pack-destination . >/dev/null 2>&1
+	@echo "✅ $(MEDIA_CACHE_TGZ)"
 
 pack-rn: sync-cpp
-	@echo "📦 Packing media-cache-react-native..."
+	@echo "📦 Packing media-cache-react-native → $(RN_SDK_TGZ)..."
 	@cd media-cache-react-native && npm pack --pack-destination . >/dev/null 2>&1
-	@echo "📦 Reinstalling in test-app-rn..."
-	@cd test-app-rn && npm install ../media-cache-react-native/media-cache-react-native-1.0.0.tgz --no-audit --no-fund >/dev/null 2>&1
-	@echo "✅ RN SDK tarball rebuilt and installed."
+	@echo "✅ $(RN_SDK_TGZ)"
+
+pack-capacitor:
+	@echo "📦 Building capacitor-media-cache..."
+	@cd capacitor-media-cache && npm run build >/dev/null
+	@echo "📦 Packing capacitor-media-cache → $(CAPACITOR_TGZ)..."
+	@cd capacitor-media-cache && npm pack --pack-destination . >/dev/null 2>&1
+	@echo "✅ $(CAPACITOR_TGZ)"
+
+pack-all: pack-core pack-rn pack-capacitor
+
+# ── Install test apps from packed tarballs ────────────────────
+#
+# Always invokes `npm install <explicit-tgz-path>` rather than bare `npm install`.
+# Bare `npm install` would re-resolve from package-lock.json and could fall back
+# to file:directory links if the lockfile points there. The explicit path forces
+# npm to use the freshly built tarball every time, overriding anything in the
+# lockfile.
+
+install-test-app-rn: pack-core pack-rn
+	@echo "📥 Installing tarballs into test-app-rn..."
+	@cd test-app-rn && npm install \
+		../$(MEDIA_CACHE_TGZ) \
+		../$(RN_SDK_TGZ) \
+		--no-audit --no-fund >/dev/null
+	@$(MAKE) --no-print-directory reset-rn-metro
+	@echo "✅ test-app-rn installed:"
+	@echo "   • media-cache              ← ../$(MEDIA_CACHE_TGZ)"
+	@echo "   • media-cache-react-native ← ../$(RN_SDK_TGZ)"
+
+# Clears Metro / watchman / metro-file-map caches. Re-installing media-cache as
+# a real directory on top of a prior symlink leaves a stale entry in Metro's
+# Haste file map ("node_modules/media-cache already exists in the file map as
+# a file") which crashes `expo start` on the next run. `install-test-app-rn`
+# invokes this automatically; run manually if you see the TreeFS error.
+reset-rn-metro:
+	@echo "🧹 Resetting Metro / watchman / metro-file-map caches..."
+	@rm -rf test-app-rn/node_modules/.cache
+	@rm -rf /tmp/metro-* /tmp/haste-map-* 2>/dev/null || true
+	@command -v watchman >/dev/null 2>&1 && watchman watch-del-all >/dev/null 2>&1 || true
+	@echo "✅ Metro caches cleared. Next \`npm start\` will rebuild the file map."
+
+install-test-app-ionic: pack-core pack-capacitor
+	@echo "📥 Installing tarballs into test-app-ionic..."
+	@cd test-app-ionic && npm install \
+		../$(MEDIA_CACHE_TGZ) \
+		../$(CAPACITOR_TGZ) \
+		--no-audit --no-fund >/dev/null
+	@echo "✅ test-app-ionic installed:"
+	@echo "   • media-cache           ← ../$(MEDIA_CACHE_TGZ)"
+	@echo "   • capacitor-media-cache ← ../$(CAPACITOR_TGZ)"
+
+install-test-apps: install-test-app-rn install-test-app-ionic
 
 # ── Clean all build caches ────────────────────────────────────
 
@@ -243,6 +329,8 @@ clean:
 	-rm -rf test-app-rn/node_modules/.cache
 	@# RN native module SDK build artifacts
 	-rm -rf media-cache-react-native/android/build
+	@# Generated tarballs from `make pack-*`
+	-rm -f $(MEDIA_CACHE_TGZ) $(RN_SDK_TGZ) $(CAPACITOR_TGZ)
 	@# Xcode DerivedData (all test app iOS builds)
 	-rm -rf ~/Library/Developer/Xcode/DerivedData/MediaCacheDemo-*
 	-rm -rf ~/Library/Developer/Xcode/DerivedData/Runner-*
@@ -309,11 +397,12 @@ e2e-native-ios: sync-cpp ensure-ios-simulator start-test-server
 	cd MediaCacheKit && set -o pipefail && swift test 2>&1 | tee /dev/stderr | tail -5
 
 # ── React Native (Detox) ─────────────────────────────────────
+# install-test-app-rn implies pack-core + pack-rn (which itself implies sync-cpp).
 
-e2e-rn-android: pack-rn ensure-android-emulator start-test-server
+e2e-rn-android: install-test-app-rn ensure-android-emulator start-test-server
 	cd test-app-rn && npm run e2e:build:android && npm run e2e:test:android
 
-e2e-rn-ios: pack-rn ensure-ios-simulator start-test-server
+e2e-rn-ios: install-test-app-rn ensure-ios-simulator start-test-server
 	cd test-app-rn/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install
 	cd test-app-rn && npm run e2e:build:ios && npm run e2e:test:ios
 
@@ -337,8 +426,9 @@ e2e-flutter-ios: sync-cpp ensure-ios-simulator start-test-server
 	cd test-app-flutter && flutter test integration_test/media_cache_test.dart -d "$(IOS_SIMULATOR)"
 
 # ── Capacitor / Ionic (Maestro) ───────────────────────────────
+# install-test-app-ionic implies pack-core + pack-capacitor.
 
-e2e-ionic-android: ensure-android-emulator start-test-server
+e2e-ionic-android: install-test-app-ionic ensure-android-emulator start-test-server
 	@# Clean stale mediacache-android build output (avoids duplicate-class errors
 	@# when the previous suite in the same make run built mediacache-android via
 	@# a different gradle project with different artifact layout).
@@ -357,7 +447,7 @@ e2e-ionic-android: ensure-android-emulator start-test-server
 	adb install -r test-app-ionic/android/app/build/outputs/apk/debug/app-debug.apk
 	cd test-app-ionic && npm run e2e:test:android
 
-e2e-ionic-ios: sync-cpp ensure-ios-simulator start-test-server
+e2e-ionic-ios: install-test-app-ionic sync-cpp ensure-ios-simulator start-test-server
 	cd test-app-ionic && npm run e2e:build:ios && npm run e2e:test:ios
 
 # ── Platform aggregates (continue on failure, report at end) ──

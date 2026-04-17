@@ -406,3 +406,90 @@ TEST_F(MediaCacheTest, PinSurvivesSubsequentGet) {
     ASSERT_TRUE(afterGet.has_value());
     EXPECT_TRUE(afterGet->pinned) << "pin must survive a subsequent get()";
 }
+
+// ─── Facade-level SWR regression tests ───────────────────────────
+//
+// These tests exercise `MediaCache::get()` (the public façade), not the
+// lower-level `StrategyEngine`, so they cover the post-get eviction path as
+// well. The existing `test_strategy_lifecycle.cpp` tests drive
+// `StrategyEngine` directly and therefore cannot catch bugs in the wrapper.
+//
+// Specifically, these would have caught the regression where
+// `MediaCache::get()` called `eviction_->evict()` (which internally ran
+// `evictExpired()`) after every GET, deleting expired entries the SWR
+// 3-state model needed to serve stale on the next request.
+
+TEST_F(MediaCacheTest, GetDoesNotReapExpiredEntriesFromUnrelatedKeys) {
+    // Regression test for the Android/iOS `swrReturnsStaleAndRevalidates`
+    // failure. The previous `MediaCache::get()` called
+    // `eviction_->evict()` (which runs `evictExpired`) after every GET,
+    // which would silently delete any *other* expired entry in the index
+    // regardless of strategy. That violates the spec-compliant SWR 3-state
+    // model: entries with ttl=0 (or past expiresAt) must remain so a later
+    // SWR request can serve them stale + background revalidate.
+    //
+    // We use two unrelated keys so the timing of the FIRST get's internal
+    // eviction sweep is irrelevant — the expiry has already elapsed by the
+    // time the SECOND get triggers its inline eviction.
+    std::string urlA = "https://example.com/swr-stale.bin";
+    std::string urlB = "https://example.com/unrelated.bin";
+    setMockResponse(urlA, {1, 2, 3, 4, 5, 6});
+    setMockResponse(urlB, {9, 9, 9});
+
+    GetOptions optsA;
+    optsA.ttl = 1; // expires in 1 second, no revalidation tokens
+    GetResult rA = cache->get(urlA, optsA);
+    ASSERT_TRUE(rA.error.empty());
+    EXPECT_FALSE(rA.fromCache);
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+
+    // Unrelated get — with the old bug, this would run evict() ->
+    // evictExpired() and wipe urlA from the index.
+    GetResult rB = cache->get(urlB);
+    ASSERT_TRUE(rB.error.empty());
+
+    EXPECT_TRUE(cache->has(urlA))
+        << "Expired entry urlA must not be reaped by an unrelated get(). "
+           "If this fails, MediaCache::get() is calling eviction_->evict() "
+           "instead of eviction_->enforceSizeLimit() after each fetch — the "
+           "SWR 3-state model requires expired entries to stay available "
+           "for stale serving.";
+
+    // And the stale entry must still satisfy an SWR request.
+    setMockResponse(urlA, {7, 7, 7, 7, 7, 7}); // for background revalidation
+    GetOptions swrOpts;
+    swrOpts.strategy = CacheStrategy::StaleWhileRevalidate;
+    GetResult rA2 = cache->get(urlA, swrOpts);
+    ASSERT_TRUE(rA2.error.empty());
+    EXPECT_TRUE(rA2.fromCache)
+        << "SWR must serve the stale entry; a miss here means the entry was "
+           "reaped by an earlier inline evict().";
+}
+
+TEST_F(MediaCacheTest, CacheFirstOnExpiredEntryWithoutTokensStillRefetches) {
+    // Companion to the SWR test: ensures the fix does not over-correct.
+    // A non-SWR request on an expired entry with no revalidation tokens
+    // must still trigger a fresh fetch (via
+    // StrategyEngine::checkAndEvict). Without this, the change from
+    // evict()->enforceSizeLimit() could cause expired entries to be
+    // served indefinitely for cache-first reads.
+    std::string url = "https://example.com/cf-expired-refetch.bin";
+    setMockResponse(url, {1, 2, 3});
+
+    GetOptions ttl1;
+    ttl1.ttl = 1;
+    GetResult r1 = cache->get(url, ttl1);
+    ASSERT_TRUE(r1.error.empty());
+    EXPECT_FALSE(r1.fromCache);
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+
+    setMockResponse(url, {4, 5, 6, 7});
+    GetResult r2 = cache->get(url);
+    ASSERT_TRUE(r2.error.empty());
+    EXPECT_FALSE(r2.fromCache)
+        << "CacheFirst on an expired entry without etag/last-modified must "
+           "re-fetch (checkAndEvict in the strategy engine handles this).";
+    EXPECT_EQ(r2.sizeBytes, 4);
+}

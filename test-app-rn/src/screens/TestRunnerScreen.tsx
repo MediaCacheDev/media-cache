@@ -15,7 +15,18 @@ import {
   StyleSheet,
   Platform,
 } from 'react-native';
-import { useCacheBackend } from 'media-cache/react-native';
+import {
+  useCacheBackend,
+  createBackendCacheStore,
+  createReduxBinding,
+  createZustandSlice,
+  createMobxBinding,
+  REDUX_ACTION_TYPES,
+  mediaCacheReducer,
+  type ReduxAction,
+  type CacheSnapshot,
+  type StoreEntry,
+} from 'media-cache/react-native';
 import { createNativeBackend } from 'media-cache-react-native';
 
 const TEST_SERVER =
@@ -490,6 +501,195 @@ export function TestRunnerScreen() {
           ok: !r1.fromCache && r2.fromCache && r3.fromCache && r3.sizeBytes === initialSize,
           data: { r1Cache: r1.fromCache, r2Cache: r2.fromCache, r3Cache: r3.fromCache, initialSize, finalSize: r3.sizeBytes },
         };
+      },
+    },
+    // ── RN state-sync pipeline: native cache events → BackendCacheStore → Redux/Zustand ──
+    {
+      id: 'state-sync-redux',
+      label: 'State sync: native events → Redux actions',
+      fn: async () => {
+        await backend.clear();
+        const store = createBackendCacheStore(backend);
+        try {
+          const actions: ReduxAction[] = [];
+          const unsub = createReduxBinding(store).syncToRedux((a: ReduxAction) => {
+            actions.push(a);
+          });
+
+          // Trigger a real native download and a cache hit
+          await backend.get(TEST_URL_A);
+          await backend.get(TEST_URL_A);
+
+          // Allow async metrics + getEntry refresh to land
+          await new Promise((r) => setTimeout(r, 500));
+          unsub();
+
+          const types = actions.map((a) => a.type);
+          const hasDownloadCompleted = types.includes(REDUX_ACTION_TYPES.DOWNLOAD_COMPLETED);
+          const hasCacheHit = types.includes(REDUX_ACTION_TYPES.CACHE_HIT);
+
+          // Reduce the action stream through mediaCacheReducer and check that
+          // the final snapshot reflects what we did on the native side
+          const finalState = actions.reduce<CacheSnapshot | undefined>(
+            (s, a) => mediaCacheReducer(s, a),
+            undefined,
+          );
+          const entryCount = finalState ? Object.keys(finalState.entries).length : 0;
+          const totalRequests = finalState?.metrics.totalRequests ?? 0;
+
+          return {
+            ok: hasDownloadCompleted && hasCacheHit && entryCount >= 1 && totalRequests >= 2,
+            data: {
+              actionCount: actions.length,
+              types: Array.from(new Set(types)),
+              entryCount,
+              totalRequests,
+            },
+          };
+        } finally {
+          store.destroy();
+        }
+      },
+    },
+    {
+      id: 'state-sync-zustand',
+      label: 'State sync: native events → Zustand patches',
+      fn: async () => {
+        await backend.clear();
+        const store = createBackendCacheStore(backend);
+        try {
+          const patches: Record<string, unknown>[] = [];
+          const set = (partial: Record<string, unknown>) => {
+            patches.push(partial);
+          };
+          createZustandSlice(store)(set);
+
+          await backend.get(TEST_URL_A);
+          await backend.get(TEST_URL_B);
+          await new Promise((r) => setTimeout(r, 500));
+
+          const downloadsPatches = patches.filter((p) => p.cacheDownloads !== undefined);
+          const entriesPatches = patches.filter((p) => p.cacheEntries !== undefined);
+          const lastEventPatches = patches.filter((p) => p.cacheLastEvent !== undefined);
+
+          return {
+            ok:
+              downloadsPatches.length > 0 &&
+              entriesPatches.length > 0 &&
+              lastEventPatches.length > 0,
+            data: {
+              totalPatches: patches.length,
+              downloadsPatches: downloadsPatches.length,
+              entriesPatches: entriesPatches.length,
+              lastEventPatches: lastEventPatches.length,
+            },
+          };
+        } finally {
+          store.destroy();
+        }
+      },
+    },
+    {
+      id: 'state-sync-mobx',
+      label: 'State sync: native events → MobX observable target',
+      fn: async () => {
+        await backend.clear();
+        const store = createBackendCacheStore(backend);
+        try {
+          // The MobX binding is library-agnostic: it drives a plain object
+          // through whatever `runInAction` you provide. Here we use an
+          // identity runInAction to avoid pulling MobX as a dependency into
+          // the Detox test app — the observable semantics are handled by
+          // the adapter regardless of whether the target is a `makeAutoObservable`
+          // instance or a plain object.
+          const initial = store.getSnapshot();
+          const target: {
+            cacheState: CacheSnapshot;
+            cacheMetrics: CacheSnapshot['metrics'];
+            cacheDownloads: CacheSnapshot['downloads'];
+            cacheQueue: CacheSnapshot['queue'];
+            cacheEntries: CacheSnapshot['entries'];
+          } = {
+            cacheState: initial,
+            cacheMetrics: initial.metrics,
+            cacheDownloads: initial.downloads,
+            cacheQueue: initial.queue,
+            cacheEntries: initial.entries,
+          };
+          const runInActionCalls: number[] = [];
+          const runInAction = (fn: () => void) => {
+            runInActionCalls.push(Date.now());
+            fn();
+          };
+
+          const unsub = createMobxBinding(store).syncToObservable(
+            target,
+            runInAction,
+          );
+
+          await backend.get(TEST_URL_A);
+          await backend.get(TEST_URL_A);
+          await new Promise((r) => setTimeout(r, 500));
+          unsub();
+
+          const lastEventType = target.cacheState.lastEvent?.type;
+          const entryCount = Object.keys(target.cacheEntries).length;
+          const totalRequests = target.cacheMetrics.totalRequests;
+          const downloadsRefChanged = target.cacheDownloads !== initial.downloads;
+          const entriesRefChanged = target.cacheEntries !== initial.entries;
+          const stateRefChanged = target.cacheState !== initial;
+
+          return {
+            ok:
+              runInActionCalls.length > 0 &&
+              stateRefChanged &&
+              entriesRefChanged &&
+              downloadsRefChanged &&
+              entryCount >= 1 &&
+              totalRequests >= 2 &&
+              // last native event should be cacheHit (second get is a hit)
+              (lastEventType === 'cacheHit' ||
+                lastEventType === 'downloadCompleted'),
+            data: {
+              runInActionCalls: runInActionCalls.length,
+              lastEventType,
+              entryCount,
+              totalRequests,
+              stateRefChanged,
+              entriesRefChanged,
+              downloadsRefChanged,
+            },
+          };
+        } finally {
+          store.destroy();
+        }
+      },
+    },
+    {
+      id: 'state-sync-entries',
+      label: 'State sync: entries populated from native getEntry',
+      fn: async () => {
+        await backend.clear();
+        const store = createBackendCacheStore(backend);
+        try {
+          await backend.get(TEST_URL_A);
+          await new Promise((r) => setTimeout(r, 500));
+
+          const snap = store.getSnapshot();
+          const entries: StoreEntry[] = Object.values(snap.entries);
+          const found = entries.find((e: StoreEntry) => e.key === TEST_URL_A);
+          return {
+            ok: !!found && found.size > 0 && found.complete,
+            data: {
+              entryCount: entries.length,
+              firstKey: found?.key,
+              firstSize: found?.size,
+              complete: found?.complete,
+            },
+          };
+        } finally {
+          store.destroy();
+        }
       },
     },
     {

@@ -93,10 +93,16 @@ export function resolveNativePlatformConfig(
  * Detect the current React Native platform at runtime.
  * Returns undefined outside of React Native environments.
  */
+// CommonJS `require` shim so the React Native detection below typechecks
+// without depending on `@types/node`. We deliberately do NOT add @types/node
+// to this package — it would leak Node globals (`process`, `Buffer`, …) into
+// every consumer's TS build. The `try/catch` keeps it safe to call in any env.
+declare const require: (id: string) => { Platform?: { OS?: string } } | undefined;
+
 export function detectNativePlatform(): NativePlatform | undefined {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { Platform } = require("react-native");
+    const mod = require("react-native");
+    const Platform = mod?.Platform;
     if (Platform?.OS === "ios" || Platform?.OS === "android") {
       return Platform.OS;
     }

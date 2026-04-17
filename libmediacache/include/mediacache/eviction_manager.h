@@ -48,6 +48,11 @@ public:
     ~EvictionManager();
 
     int evict();
+    // Size-based eviction only — preserves expired entries so SWR callers can
+    // still serve them stale. Mirrors the JS `enforceSizeLimit()` behavior.
+    // Called inline after `MediaCache::get()` / `put()`. Full expiry-based
+    // eviction runs in the background sweep (`runBackgroundSweep`).
+    int enforceSizeLimit();
     bool checkAndEvict(const std::string& key);
 
     void startBackgroundCleanup();

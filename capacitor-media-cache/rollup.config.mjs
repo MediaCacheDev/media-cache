@@ -19,6 +19,14 @@ export default [
         inlineDynamicImports: true,
       },
     ],
-    external: ['@capacitor/core'],
+    // Keep @capacitor/core external (standard Capacitor plugin pattern) AND
+    // leave `media-cache` (+ its subpath exports) external so the consumer's
+    // installed `media-cache` package is used at runtime instead of bundling a
+    // second copy into the plugin's dist. Listed explicitly here to silence
+    // rollup's "Unresolved dependencies" warning on every build.
+    external: [
+      '@capacitor/core',
+      /^media-cache(\/|$)/,
+    ],
   },
 ];

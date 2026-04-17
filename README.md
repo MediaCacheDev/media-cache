@@ -2799,8 +2799,19 @@ MediaCache supports pluggable eviction policies. The eviction policy is an **obj
 
 All policies share the same two-phase eviction cycle:
 
-1. **Phase 1** -- Remove TTL-expired entries (always, regardless of policy).
+1. **Phase 1** -- Remove TTL-expired entries. Entries with revalidation tokens (`ETag` / `Last-Modified`) are kept so the next access can 304-revalidate cheaply; they still count toward the size budget and can be reclaimed by Phase 2 under pressure.
 2. **Phase 2** -- If still over `maxCacheSize`, evict by policy sort order until under budget.
+
+**When each phase runs:**
+
+| Path | Phase 1 (expired reap) | Phase 2 (size reclaim) |
+|---|---|---|
+| Hot path (`cache.get()` / `getAsync()` returns) | **No** — expired entries are kept so `stale-while-revalidate` can serve them stale + revalidate in the background | Yes — `enforceSizeLimit()` runs synchronously if the cache is over budget |
+| Per-key lazy check before a non-SWR read | Yes — `checkAndEvict(key)` reaps an expired entry without revalidation tokens before cache-first / network-first / cache-only read it | No |
+| Background sweep (proactive + idle, on a timer) | Yes — `runBackgroundSweep()` + `runIdleSweep()` reap truly-dead expired entries | Yes — when over budget or the idle budget shrinks |
+| Explicit `cache.clear()` / `cache.invalidate(key)` | — | — (deletes unconditionally) |
+
+This split is deliberate: the SWR 3-state model (see *Reactive Stale-While-Revalidate*) relies on expired entries staying in the index so a subsequent SWR request can serve them immediately while revalidating in the background. The full two-phase cycle still runs on the background sweep, so expired entries without revalidation tokens don't accumulate forever.
 
 ### Built-in Eviction Policies
 
@@ -3937,6 +3948,8 @@ The JS event system integrates with popular state management libraries via `Cach
 | **Angular** | `media-cache/angular` | `MediaCacheService` with `CacheObservable<T>`, injection token |
 | **Solid** | `media-cache/solid` | `createCachedMedia()`, `createCachedVideo()`, `createCacheState()` reactive primitives, `CachedImage`, `CachedVideo`, `CacheBufferBar` components |
 | **Preact** | `media-cache/preact` | Preact-compatible hooks |
+
+**Not yet bundled, but trivial to wire up via the generic `CacheStore` interface:** Jotai, Valtio, Recoil, Effector, XState, nano-stores. The pattern is the same as Redux/Zustand/MobX — subscribe to `cacheStore.subscribe(...)`, read from `cacheStore.getSnapshot()`, and mirror the snapshot (or a selected slice of it) into your target store. The adapters in `state-adapters.ts` are ~20–40 lines each and serve as reference implementations.
 
 On native platforms, the C++ `EventEmitter` fires the same events. Native SDKs expose `on(eventType, callback)` which bridges to Swift closures, Kotlin lambdas, Dart streams, or Capacitor plugin events.
 

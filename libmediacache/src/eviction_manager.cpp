@@ -35,6 +35,23 @@ int EvictionManager::evict() {
     return total;
 }
 
+// Size-based eviction only — mirrors the JS core's post-get behaviour.
+//
+// `MediaCache::get()` calls this inline after storing. Deliberately does NOT
+// reap expired entries: the spec-compliant SWR 3-state model (see README
+// "Reactive Stale-While-Revalidate") relies on expired entries staying in the
+// index so a subsequent SWR request can serve them stale + revalidate.
+//
+// Expired-but-still-useful entries get reaped by `runBackgroundSweep` /
+// `runIdleSweep`, which run on a timer and are independent of the hot GET
+// path. If you want hard reap-on-access, use `checkAndEvict(key)` at call
+// sites that cannot tolerate stale serving (non-SWR strategies already do
+// this via the strategy engine).
+int EvictionManager::enforceSizeLimit() {
+    if (index_.getTotalCachedSize() <= config_.maxCacheSize) return 0;
+    return evictByPolicy(config_.maxCacheSize);
+}
+
 int EvictionManager::evictExpired() {
     auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();

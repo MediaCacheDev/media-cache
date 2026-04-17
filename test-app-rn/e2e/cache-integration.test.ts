@@ -274,4 +274,95 @@ describe("MediaCache Integration", () => {
     assert.notStrictEqual(r.data?.finalSize, r.data?.initialSize, "200 revalidation should change data size");
     assert.ok(r.data?.finalSize > r.data?.initialSize, `new data should be larger: ${r.data?.finalSize} > ${r.data?.initialSize}`);
   });
+
+  // ── RN state-sync pipeline (native events → BackendCacheStore → Redux/Zustand) ──
+  it("State sync: native cache events flow through Redux binding", async () => {
+    const r = await tapAndWaitForResult("state-sync-redux", 15000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.ok(
+      r.data?.actionCount >= 2,
+      `expected at least 2 dispatched actions, got ${r.data?.actionCount}`,
+    );
+    assert.ok(
+      Array.isArray(r.data?.types) &&
+        r.data.types.includes("MEDIA_CACHE/DOWNLOAD_COMPLETED"),
+      `expected DOWNLOAD_COMPLETED action type, got ${JSON.stringify(r.data?.types)}`,
+    );
+    assert.ok(
+      r.data.types.includes("MEDIA_CACHE/CACHE_HIT"),
+      `expected CACHE_HIT action type, got ${JSON.stringify(r.data?.types)}`,
+    );
+    assert.ok(
+      r.data?.entryCount >= 1,
+      `reducer-built state should have at least 1 entry, got ${r.data?.entryCount}`,
+    );
+    assert.ok(
+      r.data?.totalRequests >= 2,
+      `metrics should show >= 2 requests, got ${r.data?.totalRequests}`,
+    );
+  });
+
+  it("State sync: Zustand slice patches downloads / entries / lastEvent", async () => {
+    const r = await tapAndWaitForResult("state-sync-zustand", 15000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.ok(
+      r.data?.downloadsPatches > 0,
+      `expected > 0 downloads patches, got ${r.data?.downloadsPatches}`,
+    );
+    assert.ok(
+      r.data?.entriesPatches > 0,
+      `expected > 0 entries patches, got ${r.data?.entriesPatches}`,
+    );
+    assert.ok(
+      r.data?.lastEventPatches > 0,
+      `expected > 0 lastEvent patches, got ${r.data?.lastEventPatches}`,
+    );
+  });
+
+  it("State sync: native cache events drive MobX observable target", async () => {
+    const r = await tapAndWaitForResult("state-sync-mobx", 15000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.ok(
+      r.data?.runInActionCalls > 0,
+      `expected runInAction to be called at least once, got ${r.data?.runInActionCalls}`,
+    );
+    assert.strictEqual(
+      r.data?.stateRefChanged,
+      true,
+      "target.cacheState reference should have changed after native events",
+    );
+    assert.strictEqual(
+      r.data?.entriesRefChanged,
+      true,
+      "target.cacheEntries reference should have changed after download completes",
+    );
+    assert.strictEqual(
+      r.data?.downloadsRefChanged,
+      true,
+      "target.cacheDownloads reference should have changed during download",
+    );
+    assert.ok(
+      r.data?.entryCount >= 1,
+      `target.cacheEntries should hold >= 1 entry, got ${r.data?.entryCount}`,
+    );
+    assert.ok(
+      r.data?.totalRequests >= 2,
+      `target.cacheMetrics.totalRequests should be >= 2, got ${r.data?.totalRequests}`,
+    );
+    assert.ok(
+      r.data?.lastEventType === "cacheHit" ||
+        r.data?.lastEventType === "downloadCompleted",
+      `expected last native event cacheHit or downloadCompleted, got ${r.data?.lastEventType}`,
+    );
+  });
+
+  it("State sync: entries snapshot populated from native getEntry", async () => {
+    const r = await tapAndWaitForResult("state-sync-entries", 15000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.complete, true, "entry should be marked complete");
+    assert.ok(
+      r.data?.firstSize > 0,
+      `entry size should be > 0, got ${r.data?.firstSize}`,
+    );
+  });
 });

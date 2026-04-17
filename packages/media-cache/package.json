@@ -112,7 +112,11 @@
     "test:e2e": "playwright test",
     "clean": "rm -rf dist"
   },
-  "sideEffects": false,
+  "sideEffects": [
+    "./src/angular/video.ts",
+    "./dist/angular.js",
+    "./dist/angular.cjs"
+  ],
   "license": "MIT",
   "peerDependencies": {
     "preact": ">=10.0.0",

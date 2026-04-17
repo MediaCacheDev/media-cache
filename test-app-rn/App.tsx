@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Platform, Text, View, ActivityIndicator, StyleSheet } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { CacheProvider, createReactNativeCache, type MediaCacheBackend } from 'media-cache/react-native';
+import { CacheProvider, createReactNativeCache, createJSBackend, type MediaCacheBackend } from 'media-cache/react-native';
 import { BasicCacheScreen } from './src/screens/BasicCacheScreen';
 import { StrategiesScreen } from './src/screens/StrategiesScreen';
 import { DownloadsScreen } from './src/screens/DownloadsScreen';
@@ -53,13 +53,13 @@ async function buildCache(): Promise<MediaCacheBackend> {
 
   // Web: JS backend with Cache API storage
   const { CacheApiStorageAdapter } = require('media-cache/web');
+  const jsBackend = createJSBackend({
+    name: 'mediacache-rn',
+    storage: new CacheApiStorageAdapter(),
+    maxCacheSize: 100 * 1024 * 1024,
+  });
   return createReactNativeCache({
-    backends: { web: 'js', default: 'js' },
-    jsConfig: {
-      name: 'mediacache-rn',
-      storage: new CacheApiStorageAdapter(),
-      maxCacheSize: 100 * 1024 * 1024,
-    },
+    backends: { web: jsBackend, default: jsBackend },
   });
 }
 
