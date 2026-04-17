@@ -1,9 +1,14 @@
 appId: ${APP_ID}
 ---
 - runFlow: flows/setup.yaml
+# Scroll to a target FURTHER DOWN the list so that
+# "SWR: STALE-IN-WINDOW RETURNS CACHED" lands in the middle of the viewport,
+# not underneath the IonHeader banner. Maestro's native-hierarchy visibility
+# check otherwise stops scrolling while the target is still overlapped by
+# the header (iOS paints the banner on top; taps don't reach the button).
 - scrollUntilVisible:
     element:
-      text: "SWR: STALE-IN-WINDOW RETURNS CACHED"
+      text: "SWR: TOO-STALE TRIGGERS BLOCKING FETCH"
     direction: DOWN
     timeout: 10000
     centerElement: true
