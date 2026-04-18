@@ -10,7 +10,7 @@ PODS:
 DEPENDENCIES:
   - "Capacitor (from `../../node_modules/@capacitor/ios`)"
   - "CapacitorCordova (from `../../node_modules/@capacitor/ios`)"
-  - CapacitorMediaCache (from `../../../capacitor-media-cache`)
+  - CapacitorMediaCache (from `../../node_modules/capacitor-media-cache`)
   - MediaCacheKit (from `../../../MediaCacheKit`)
 
 EXTERNAL SOURCES:
@@ -19,7 +19,7 @@ EXTERNAL SOURCES:
   CapacitorCordova:
     :path: "../../node_modules/@capacitor/ios"
   CapacitorMediaCache:
-    :path: "../../../capacitor-media-cache"
+    :path: "../../node_modules/capacitor-media-cache"
   MediaCacheKit:
     :path: "../../../MediaCacheKit"
 
@@ -29,6 +29,6 @@ SPEC CHECKSUMS:
   CapacitorMediaCache: 85df4a475c3f2be166dbb44647cc1c00705a27c3
   MediaCacheKit: 98337455a4665af4f8694e11bb148ea18c5376d3
 
-PODFILE CHECKSUM: a4181a7a9e84897e990ec3d4c0bcab03da1e1a62
+PODFILE CHECKSUM: f53f7b49e0a1961110212d4fd101221c8f3794ae
 
 COCOAPODS: 1.16.2

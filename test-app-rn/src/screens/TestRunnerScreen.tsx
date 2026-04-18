@@ -520,22 +520,38 @@ export function TestRunnerScreen() {
           await backend.get(TEST_URL_A);
           await backend.get(TEST_URL_A);
 
-          // Allow async metrics + getEntry refresh to land
-          await new Promise((r) => setTimeout(r, 500));
+          // Poll for the reducer-aggregated state to reflect the native-side
+          // work. The fixed-sleep approach is flaky on the Android bridge where
+          // `scheduleMetricsRefresh` round-trips can land after a 500ms wait,
+          // leaving the last dispatched action's metrics snapshot stale.
+          const deadline = Date.now() + 3000;
+          let entryCount = 0;
+          let totalRequests = 0;
+          let hasDownloadCompleted = false;
+          let hasCacheHit = false;
+          let finalState: CacheSnapshot | undefined;
+          let types: string[] = [];
+          while (Date.now() < deadline) {
+            await new Promise((r) => setTimeout(r, 50));
+            types = actions.map((a) => a.type);
+            hasDownloadCompleted = types.includes(REDUX_ACTION_TYPES.DOWNLOAD_COMPLETED);
+            hasCacheHit = types.includes(REDUX_ACTION_TYPES.CACHE_HIT);
+            finalState = actions.reduce<CacheSnapshot | undefined>(
+              (s, a) => mediaCacheReducer(s, a),
+              undefined,
+            );
+            entryCount = finalState ? Object.keys(finalState.entries).length : 0;
+            totalRequests = finalState?.metrics.totalRequests ?? 0;
+            if (
+              hasDownloadCompleted &&
+              hasCacheHit &&
+              entryCount >= 1 &&
+              totalRequests >= 2
+            ) {
+              break;
+            }
+          }
           unsub();
-
-          const types = actions.map((a) => a.type);
-          const hasDownloadCompleted = types.includes(REDUX_ACTION_TYPES.DOWNLOAD_COMPLETED);
-          const hasCacheHit = types.includes(REDUX_ACTION_TYPES.CACHE_HIT);
-
-          // Reduce the action stream through mediaCacheReducer and check that
-          // the final snapshot reflects what we did on the native side
-          const finalState = actions.reduce<CacheSnapshot | undefined>(
-            (s, a) => mediaCacheReducer(s, a),
-            undefined,
-          );
-          const entryCount = finalState ? Object.keys(finalState.entries).length : 0;
-          const totalRequests = finalState?.metrics.totalRequests ?? 0;
 
           return {
             ok: hasDownloadCompleted && hasCacheHit && entryCount >= 1 && totalRequests >= 2,
