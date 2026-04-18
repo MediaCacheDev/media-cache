@@ -530,6 +530,121 @@ const TestRunnerPage: React.FC = () => {
         };
       },
     },
+    {
+      id: 'cache-key',
+      label: 'cacheKey: custom key groups URLs',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        const key = 'custom-logical-key-ionic';
+        const r1 = await MediaCache.get({ cacheId, url: TEST_URL_A, options: { cacheKey: key } });
+        const r2 = await MediaCache.get({ cacheId, url: TEST_URL_B, options: { cacheKey: key } });
+        const { value: hasByKey } = await MediaCache.has({ cacheId, key });
+        const { value: hasByUrlA } = await MediaCache.has({ cacheId, key: TEST_URL_A });
+        const { entries } = await MediaCache.listAll({ cacheId });
+        return {
+          ok: r1 !== null && !r1.fromCache && r2 !== null && r2.fromCache &&
+              hasByKey && !hasByUrlA && entries.length === 1,
+          data: {
+            r1FromCache: r1?.fromCache,
+            r2FromCache: r2?.fromCache,
+            hasByKey,
+            hasByUrlA,
+            entryCount: entries.length,
+          },
+        };
+      },
+    },
+    {
+      id: 'default-strategy',
+      label: 'defaultStrategy config at create',
+      fn: async (): Promise<Result> => {
+        const { cacheId: nfId } = await MediaCache.create({
+          config: { name: 'default_strategy_test', defaultStrategy: 'network-first' },
+        });
+        try {
+          await MediaCache.clear({ cacheId: nfId });
+          const r1 = await MediaCache.get({ cacheId: nfId, url: TEST_URL_A });
+          const r2 = await MediaCache.get({ cacheId: nfId, url: TEST_URL_A });
+          const { value: hasEntry } = await MediaCache.has({ cacheId: nfId, key: TEST_URL_A });
+          return {
+            ok: r1 !== null && !r1.fromCache && r2 !== null && !r2.fromCache && hasEntry,
+            data: {
+              r1FromCache: r1?.fromCache,
+              r2FromCache: r2?.fromCache,
+              hasEntry,
+            },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: nfId });
+        }
+      },
+    },
+    {
+      id: 'event-types',
+      label: 'emitter: multi types covered',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        const seen = new Set<string>();
+        // Capacitor plugins expose a generic addListener via their base class.
+        const handle = await (MediaCache as any).addListener(
+          'MediaCacheEvent',
+          (evt: any) => {
+            if (evt?.event?.type) seen.add(evt.event.type);
+          },
+        );
+        const required = ['cacheMiss', 'downloadStarted', 'downloadCompleted', 'cacheHit', 'cacheCleared'];
+        const listeners: { listenerId: string }[] = [];
+        try {
+          for (const t of required) {
+            listeners.push(await MediaCache.on({ cacheId, eventType: t as any }));
+          }
+          await MediaCache.get({ cacheId, url: TEST_URL_A });
+          await MediaCache.get({ cacheId, url: TEST_URL_A });
+          await MediaCache.clear({ cacheId });
+          await new Promise((r) => setTimeout(r, 500));
+          const missing = required.filter((t) => !seen.has(t));
+          return {
+            ok: missing.length === 0,
+            data: { seen: Array.from(seen), missing },
+          };
+        } finally {
+          for (const { listenerId } of listeners) {
+            await MediaCache.removeCacheListener({ cacheId, listenerId });
+          }
+          await handle.remove();
+        }
+      },
+    },
+    {
+      id: 'sync-events',
+      label: 'reconcile: cacheSyncCompleted fires',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        let syncCount = 0;
+        const handle = await (MediaCache as any).addListener(
+          'MediaCacheEvent',
+          (evt: any) => {
+            if (evt?.event?.type === 'cacheSyncCompleted') syncCount++;
+          },
+        );
+        const { listenerId } = await MediaCache.on({
+          cacheId,
+          eventType: 'cacheSyncCompleted' as any,
+        });
+        try {
+          await MediaCache.get({ cacheId, url: TEST_URL_A });
+          await MediaCache.sync({ cacheId });
+          await new Promise((r) => setTimeout(r, 500));
+          return {
+            ok: syncCount >= 1,
+            data: { syncCount },
+          };
+        } finally {
+          await MediaCache.removeCacheListener({ cacheId, listenerId });
+          await handle.remove();
+        }
+      },
+    },
   ];
 
   return (

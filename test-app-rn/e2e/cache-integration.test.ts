@@ -198,6 +198,37 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.unpinned, false);
   });
 
+  it("cacheKey: two URLs sharing a logical key hit the same entry", async () => {
+    const r = await tapAndWaitForResult("cache-key");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.r2FromCache, true, "second URL with same cacheKey should be a cache hit");
+    assert.strictEqual(r.data?.hasByKey, true, "has() should return true for the custom key");
+    assert.strictEqual(r.data?.hasByUrlA, false, "has() should not match the URL when a cacheKey is set");
+    assert.strictEqual(r.data?.entryCount, 1, "only one entry should exist for the shared cacheKey");
+  });
+
+  it("defaultStrategy: network-first at cache-creation applies to bare gets", async () => {
+    const r = await tapAndWaitForResult("default-strategy");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.r1FromCache, false);
+    assert.strictEqual(r.data?.r2FromCache, false, "network-first should always hit network");
+    assert.strictEqual(r.data?.hasEntry, true, "network-first should still write to cache");
+  });
+
+  it("events: multiple types fire across get/hit/clear", async () => {
+    const r = await tapAndWaitForResult("event-types");
+    assert.strictEqual(r.ok, true, `expected all required events, got: ${JSON.stringify(r)}`);
+    for (const t of ["cacheMiss", "downloadStarted", "downloadCompleted", "cacheHit", "cacheCleared"]) {
+      assert.ok(r.data?.seen?.includes(t), `event ${t} should fire, got ${JSON.stringify(r.data?.seen)}`);
+    }
+  });
+
+  it("events: cacheSyncCompleted fires on sync()", async () => {
+    const r = await tapAndWaitForResult("sync-events", 15000);
+    assert.strictEqual(r.ok, true, `expected sync event to fire, got: ${JSON.stringify(r)}`);
+    assert.ok(r.data?.syncEvents >= 1, `syncEvents should be >= 1, got ${r.data?.syncEvents}`);
+  });
+
   // ── Signed URL tests (require test-server /signed/* endpoint) ──
   it("Signed URL: resolve and fetch via per-request resolver", async () => {
     const r = await tapAndWaitForResult("signed-url-resolve", 15000);

@@ -27,7 +27,7 @@ import {
   type CacheSnapshot,
   type StoreEntry,
 } from 'media-cache/react-native';
-import { createNativeBackend } from 'media-cache-react-native';
+import { createNativeBackend, MediaCache } from 'media-cache-react-native';
 
 const TEST_SERVER =
   Platform.OS === 'android'
@@ -387,6 +387,121 @@ export function TestRunnerScreen() {
           };
         }
         return { ok: false, error: 'pin/unpin not available' };
+      },
+    },
+    {
+      id: 'cache-key',
+      label: 'cacheKey: custom logical key groups URLs',
+      fn: async () => {
+        // Two different URLs sharing the same logical cacheKey should
+        // resolve to the same entry (second get is a hit).
+        await backend.clear();
+        const key = 'custom-logical-key-1';
+        const r1 = await backend.get(TEST_URL_A, { cacheKey: key });
+        const r2 = await backend.get(TEST_URL_B, { cacheKey: key });
+        const hasByKey = await backend.has(key);
+        const hasByUrlA = await backend.has(TEST_URL_A);
+        const list = await backend.list();
+        return {
+          ok: !r1.fromCache && r2.fromCache && hasByKey && !hasByUrlA && list.length === 1,
+          data: {
+            r1FromCache: r1.fromCache,
+            r2FromCache: r2.fromCache,
+            hasByKey,
+            hasByUrlA,
+            entryCount: list.length,
+          },
+        };
+      },
+    },
+    {
+      id: 'default-strategy',
+      label: 'defaultStrategy: network-first applied at cache level',
+      fn: async () => {
+        // A cache created with defaultStrategy 'network-first' should hit
+        // the network on every bare get(), even when an entry is cached.
+        const nfCache = await createNativeBackend({
+          name: 'default_strategy_test',
+          defaultStrategy: 'network-first',
+        });
+        try {
+          await nfCache.clear();
+          const r1 = await nfCache.get(TEST_URL_A);
+          const r2 = await nfCache.get(TEST_URL_A);
+          const hasEntry = await nfCache.has(TEST_URL_A);
+          return {
+            ok: !r1.fromCache && !r2.fromCache && hasEntry,
+            data: {
+              r1FromCache: r1.fromCache,
+              r2FromCache: r2.fromCache,
+              hasEntry,
+            },
+          };
+        } finally {
+          await nfCache.destroy();
+        }
+      },
+    },
+    {
+      id: 'event-types',
+      label: 'events: multiple types fire on expected operations',
+      fn: async () => {
+        await backend.clear();
+        const seen = new Set<string>();
+        const unsubs = [
+          backend.on('cacheMiss', () => seen.add('cacheMiss')),
+          backend.on('downloadStarted', () => seen.add('downloadStarted')),
+          backend.on('downloadCompleted', () => seen.add('downloadCompleted')),
+          backend.on('cacheHit', () => seen.add('cacheHit')),
+          backend.on('cacheCleared', () => seen.add('cacheCleared')),
+        ];
+        try {
+          // miss → downloadStarted → downloadCompleted
+          await backend.get(TEST_URL_A);
+          // hit
+          await backend.get(TEST_URL_A);
+          // clear
+          await backend.clear();
+          // Give native events a moment to flush.
+          await new Promise((r) => setTimeout(r, 500));
+          const required = ['cacheMiss', 'downloadStarted', 'downloadCompleted', 'cacheHit', 'cacheCleared'];
+          const missing = required.filter((t) => !seen.has(t));
+          return {
+            ok: missing.length === 0,
+            data: { seen: Array.from(seen), missing },
+          };
+        } finally {
+          for (const u of unsubs) u();
+        }
+      },
+    },
+    {
+      id: 'sync-events',
+      label: 'events: cacheSyncCompleted fires on sync()',
+      fn: async () => {
+        // The BackendCache wrapper only exposes 8 event types — to test the
+        // full native event plumbing we subscribe on the underlying MediaCache
+        // instance directly.
+        const mcCache = await MediaCache.create({ name: 'sync_events_test' });
+        try {
+          let syncEvents = 0;
+          const unsubscribe = mcCache.on('cacheSyncCompleted', () => {
+            syncEvents += 1;
+          });
+          try {
+            await mcCache.get(TEST_URL_A);
+            await mcCache.sync();
+            await new Promise((r) => setTimeout(r, 500));
+            return {
+              ok: syncEvents >= 1,
+              data: { syncEvents },
+            };
+          } finally {
+            unsubscribe();
+          }
+        } finally {
+          await mcCache.destroy();
+        }
       },
     },
     // ── Signed URL tests (require test-server /signed/* endpoint) ──

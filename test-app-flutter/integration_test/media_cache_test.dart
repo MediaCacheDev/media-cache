@@ -425,6 +425,94 @@ void main() {
     });
   });
 
+  // ── Custom cacheKey + defaultStrategy ──────────────────────
+
+  group('cacheKey + defaultStrategy', () {
+    testWidgets('custom cacheKey groups distinct URLs under one entry',
+        (tester) async {
+      await cache.clear();
+      const key = 'custom-logical-key-flutter';
+      final r1 = await cache.get(testUrlA, options: GetOptions(cacheKey: key));
+      final r2 = await cache.get(testUrlB, options: GetOptions(cacheKey: key));
+      final hasByKey = await cache.has(key);
+      final hasByUrlA = await cache.has(testUrlA);
+      final entries = await cache.listAll();
+      expect(r1!.fromCache, isFalse);
+      expect(r2!.fromCache, isTrue,
+          reason: 'second URL sharing cacheKey should hit the cache');
+      expect(hasByKey, isTrue);
+      expect(hasByUrlA, isFalse,
+          reason: 'has() by URL should not match when cacheKey is set');
+      expect(entries.length, equals(1),
+          reason: 'only one entry should exist for the shared cacheKey');
+    });
+
+    testWidgets('defaultStrategy networkFirst applies to bare gets',
+        (tester) async {
+      // Create a second cache instance with a non-default strategy.
+      final nfCache = await MediaCache.create(
+        config: CacheConfig(
+          basePath: '$basePath/default_strategy',
+          maxSizeBytes: 50 * 1024 * 1024,
+          defaultStrategy: CacheStrategy.networkFirst,
+        ),
+      );
+      try {
+        await nfCache.clear();
+        final r1 = await nfCache.get(testUrlA);
+        final r2 = await nfCache.get(testUrlA);
+        final hasEntry = await nfCache.has(testUrlA);
+        expect(r1!.fromCache, isFalse);
+        expect(r2!.fromCache, isFalse,
+            reason: 'network-first should always hit the network');
+        expect(hasEntry, isTrue,
+            reason: 'network-first should still populate the cache');
+      } finally {
+        await nfCache.dispose();
+      }
+    });
+  });
+
+  // ── Event emitter — multiple types + sync ──────────────────
+
+  group('events (full bridge coverage)', () {
+    testWidgets('multiple event types fire across get/hit/clear',
+        (tester) async {
+      await cache.clear();
+      final seen = <EventType>{};
+      final sub = cache
+          .eventStream(interval: const Duration(milliseconds: 100))
+          .listen((e) => seen.add(e.type));
+
+      await cache.get(testUrlA);
+      await cache.get(testUrlA);
+      await cache.clear();
+      await Future.delayed(const Duration(seconds: 2));
+      await sub.cancel();
+
+      // Required: miss → (started/completed) → hit → cleared.
+      expect(seen, contains(EventType.cacheMiss));
+      expect(seen, contains(EventType.downloadCompleted));
+      expect(seen, contains(EventType.cacheHit));
+      expect(seen, contains(EventType.cacheCleared));
+    });
+
+    testWidgets('cacheSyncCompleted fires on sync()', (tester) async {
+      await cache.clear();
+      final seen = <EventType>[];
+      final sub = cache
+          .eventStream(interval: const Duration(milliseconds: 100))
+          .listen((e) => seen.add(e.type));
+
+      await cache.get(testUrlA);
+      await cache.sync();
+      await Future.delayed(const Duration(seconds: 2));
+      await sub.cancel();
+
+      expect(seen, contains(EventType.cacheSyncCompleted));
+    });
+  });
+
   // ── TTL (server-controlled) ───────────────────────────────
 
   group('TTL (server-controlled)', () {

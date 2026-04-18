@@ -1,0 +1,14 @@
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- scrollUntilVisible:
+    element:
+      text: "DEFAULTSTRATEGY CONFIG AT CREATE"
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
+- tapOn: "DEFAULTSTRATEGY CONFIG AT CREATE"
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 15000
+- assertVisible: "RESULT OK"
