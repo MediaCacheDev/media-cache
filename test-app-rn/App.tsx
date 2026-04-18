@@ -96,6 +96,7 @@ export default function App() {
     <CacheProvider value={cache}>
       <NavigationContainer>
         <Tab.Navigator
+          initialRouteName="Test"
           screenOptions={({ route }) => ({
             headerShown: true,
             headerStyle: { backgroundColor: '#0f3460' },
@@ -112,12 +113,13 @@ export default function App() {
               </Text>
             ),
           })}>
+          {/* Test tab is first so e2e (Detox/Maestro) lands on it directly. */}
+          <Tab.Screen name="Test" component={TestRunnerScreen} />
           <Tab.Screen name="Cache" component={BasicCacheScreen} />
           <Tab.Screen name="Strategies" component={StrategiesScreen} />
           <Tab.Screen name="Downloads" component={DownloadsScreen} />
           <Tab.Screen name="Events" component={EventsScreen} />
           <Tab.Screen name="Video" component={VideoStreamingScreen} />
-          <Tab.Screen name="Test" component={TestRunnerScreen} />
         </Tab.Navigator>
       </NavigationContainer>
     </CacheProvider>

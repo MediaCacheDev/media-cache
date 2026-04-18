@@ -117,18 +117,23 @@ export default function App() {
         <IonReactRouter>
           <IonTabs>
             <IonRouterOutlet>
+              <Route exact path="/test" component={TestRunnerPage} />
               <Route exact path="/cache" component={BasicCachePage} />
               <Route exact path="/strategies" component={StrategiesPage} />
               <Route exact path="/downloads" component={DownloadsPage} />
               <Route exact path="/events" component={EventsPage} />
               <Route exact path="/video" component={VideoPage} />
-              <Route exact path="/test" component={TestRunnerPage} />
               <Route exact path="/">
-                <Redirect to="/cache" />
+                <Redirect to="/test" />
               </Route>
             </IonRouterOutlet>
 
             <IonTabBar slot="bottom">
+              {/* Test tab is first so e2e (Maestro) lands on it directly. */}
+              <IonTabButton tab="test" href="/test">
+                <IonIcon icon={flaskOutline} />
+                <IonLabel>Test</IonLabel>
+              </IonTabButton>
               <IonTabButton tab="cache" href="/cache">
                 <IonIcon icon={serverOutline} />
                 <IonLabel>Cache</IonLabel>
@@ -148,10 +153,6 @@ export default function App() {
               <IonTabButton tab="video" href="/video">
                 <IonIcon icon={playOutline} />
                 <IonLabel>Video</IonLabel>
-              </IonTabButton>
-              <IonTabButton tab="test" href="/test">
-                <IonIcon icon={flaskOutline} />
-                <IonLabel>Test</IonLabel>
               </IonTabButton>
             </IonTabBar>
           </IonTabs>

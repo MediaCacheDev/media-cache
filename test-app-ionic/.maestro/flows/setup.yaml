@@ -2,8 +2,8 @@ appId: ${APP_ID}
 ---
 - launchApp:
     clearState: true
+# App's default route is /test, so we land on the Test Runner page directly.
+# Waiting on "Test Runner" confirms both "app launched" and "correct tab".
 - extendedWaitUntil:
-    visible: "Cache"
+    visible: "Test Runner"
     timeout: 15000
-- tapOn: "Test"
-- assertVisible: "Test Runner"

@@ -41,7 +41,7 @@ async function tapAndWaitForResult(
     } catch {
       // Element not ready yet
     }
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, 100));
   }
 
   throw new Error(`Timeout waiting for result from btn-${buttonId}`);
@@ -53,13 +53,9 @@ describe("MediaCache Integration", () => {
   });
 
   beforeEach(async () => {
+    // App's initialRouteName is "Test", so reloading drops us straight on the
+    // Test tab — no tab-tap needed.
     await device.reloadReactNative();
-    // Navigate to the Test tab if tabs exist
-    try {
-      await element(by.text("Test")).tap();
-    } catch {
-      // Test tab might not exist yet or already on it
-    }
   });
 
   it("get (miss): fetches from network", async () => {
