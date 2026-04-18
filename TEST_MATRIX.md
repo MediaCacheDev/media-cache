@@ -283,7 +283,7 @@ Same matrix as above, adapted for C++ API:
 | **Idle sweep no-op when disabled** | ✅ test_eviction | ✅ instrumented (idleSweepOnEmptyCacheReturnsZero) | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
 | **lastActiveAt persisted + loaded** | ✅ test_eviction | ❌ | ❌ | ❌ not tested | ❌ | ❌ | ❌ |
 | **Background sweep runs both (proactive + idle)** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
-| **markActive API at MediaCache level** | ❌ not tested at facade | ❌ | ❌ | ❌ not tested at facade | ❌ | ❌ | ❌ |
+| **markActive API at MediaCache level** | ❌ not tested at facade | ❌ | ❌ | ✅ media-cache.test (3 cases: public method exposed, lazy-safe before init, idempotent) | ❌ | ❌ | ✅ definitions.ts markActive({cacheId}) |
 | **Android CacheSweepWorker / iOS BGTask** | ➖ | ✅ CacheSweepWorkerConfigTest (9 cases: key uniqueness, LRU/Decay/Custom config round-trip, null handling, config defaults) | ❌ | ➖ | ❌ | ❌ | ❌ |
 
 ### 5c. Chunk-Level Video Eviction
@@ -299,8 +299,8 @@ Same matrix as above, adapted for C++ API:
 | **Aggregate parent computes from chunks** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
 | **Touch chunk updates parent lastAccessed** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
 | **removeChunks deletes all chunks** | ✅ test_eviction | ❌ | ❌ | ✅ eviction-policy.test | ❌ | ❌ | ❌ |
-| **setEvictionGranularity API at MediaCache level** | ❌ not tested at facade | ❌ | ❌ | ❌ not tested at facade | ❌ | ❌ | ❌ |
-| **listChunks API at MediaCache level** | ❌ not tested at facade | ❌ | ❌ | ❌ not tested at facade | ❌ | ❌ | ❌ |
+| **setEvictionGranularity API at MediaCache level** | ❌ not tested at facade | ❌ | ❌ | ✅ media-cache.test (3 cases: writes+persists, no-op on missing key, flip chunk↔video) | ❌ | ❌ | ❌ |
+| **listChunks API at MediaCache level** | ❌ not tested at facade | ❌ | ❌ | ✅ media-cache.test (3 cases: sorted by chunkIndex via _registerVideoChunk, empty for top-level, empty for missing key) | ❌ | ❌ | ❌ |
 | **Chunk eviction during real video caching flow** | ❌ | ❌ | ❌ | ❌ no integration test | ❌ | ❌ | ❌ |
 
 ---
@@ -515,7 +515,7 @@ The codebase has **four overlapping prefetch concepts** with inconsistent naming
 | **SHA-256 + SRI** | ✅ test_integrity | ❌ | ❌ | ✅ (via strategies-e2e) | ❌ | ❌ | ❌ | ❌ |
 | **Signed URL expiry parse** | ✅ test_signed_url | ❌ | ❌ | ✅ signed-url.test (17 cases) | ❌ | ❌ | ❌ | ❌ |
 | **resolveSignedUrl per-request** | ✅ test_signed_url (GetOptions) | ✅ instrumented (3 cases: resolve+fetch, cache hit by key, 403 re-resolve) | ✅ XCTest (3 cases: resolve+fetch, cache hit by key, 403 re-resolve) | ✅ media-cache.test (403 re-resolve) + state-store.test (signed URL pre-resolution) | ✅ Detox (3 cases: resolve+fetch, cache hit, 403 retry) | ✅ integration_test (3 cases: resolve+fetch, cache hit, 403 retry) | ✅ Maestro (3 flows: resolve, cache hit, 403 retry) | ✅ Playwright (3 cases: resolve+fetch, cache hit, 403 re-resolve) |
-| **resolveSignedUrl config-level** | ❌ (wired in MediaCacheConfig, no test) | ❌ (wired via JNI, no test) | ❌ (wired via MCNativeCache, no test) | ✅ Playwright (3 cases: config applies to all, per-request overrides config, config-level 403 re-resolve) | ❌ | ❌ | ❌ | ✅ Playwright (3 cases) |
+| **resolveSignedUrl config-level** | ❌ (wired in MediaCacheConfig, no test) | ❌ (wired via JNI, no test) | ❌ (wired via MCNativeCache, no test) | ✅ Playwright (3 cases: config applies to all, per-request overrides config, config-level 403 re-resolve) | ✅ Detox (3 cases: config applies, per-request overrides, config 403 retry) | ✅ integration_test (3 cases: config applies, per-request overrides, config 403 retry) | ✅ Maestro (40/41/42: config applies, per-request overrides, config 403 retry) | ✅ Playwright (3 cases) |
 | **Signed URL e2e (full roundtrip)** | ➖ | ✅ instrumented (3 cases) | ✅ XCTest (3 cases) | ✅ Playwright (7 cases) | ✅ Detox (3 cases) | ✅ integration_test (3 cases) | ✅ Maestro (3 flows) | ✅ Playwright (7 cases) |
 
 ### Signed URL gaps

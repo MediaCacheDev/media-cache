@@ -229,6 +229,26 @@ describe("MediaCache Integration", () => {
     assert.ok(r.data?.syncEvents >= 1, `syncEvents should be >= 1, got ${r.data?.syncEvents}`);
   });
 
+  it("events: burst of N concurrent gets — no drops, per-key ordering preserved", async () => {
+    const r = await tapAndWaitForResult("event-burst", 30000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(
+      r.data?.completedCount,
+      r.data?.expectedN,
+      `downloadCompleted count should equal expectedN (${r.data?.expectedN}), got ${r.data?.completedCount}`,
+    );
+    assert.strictEqual(
+      r.data?.listCount,
+      r.data?.expectedN,
+      `final list length should equal expectedN, got ${r.data?.listCount}`,
+    );
+    assert.strictEqual(
+      r.data?.orderingViolations,
+      0,
+      `no per-key ordering violations expected, got ${r.data?.orderingViolations}`,
+    );
+  });
+
   // ── Signed URL tests (require test-server /signed/* endpoint) ──
   it("Signed URL: resolve and fetch via per-request resolver", async () => {
     const r = await tapAndWaitForResult("signed-url-resolve", 15000);
@@ -246,6 +266,26 @@ describe("MediaCache Integration", () => {
     const r = await tapAndWaitForResult("signed-url-403-retry", 15000);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
     assert.strictEqual(r.data?.resolverCalls, 2, "resolver should be called twice (expired + fresh)");
+  });
+
+  it("Signed URL: config-level resolver applies to bare gets", async () => {
+    const r = await tapAndWaitForResult("signed-url-config", 15000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.configCalls, 1, "config-level resolver should be called exactly once");
+    assert.strictEqual(r.data?.fromCache, false, "first get should not be from cache");
+  });
+
+  it("Signed URL: per-request resolver overrides config-level resolver", async () => {
+    const r = await tapAndWaitForResult("signed-url-config-override", 15000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.configCalls, 0, "config-level resolver should NOT be called when per-request is supplied");
+    assert.strictEqual(r.data?.perReqCalls, 1, "per-request resolver should be called exactly once");
+  });
+
+  it("Signed URL: config-level 403 triggers re-resolution", async () => {
+    const r = await tapAndWaitForResult("signed-url-config-403", 15000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.configCalls, 2, "config-level resolver should retry after 403 (expired + fresh)");
   });
 
   // ── TTL tests (require test-server on port 4567) ────────

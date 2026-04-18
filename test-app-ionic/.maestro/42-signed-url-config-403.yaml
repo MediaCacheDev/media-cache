@@ -1,0 +1,15 @@
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- scrollUntilVisible:
+    element:
+      text: "SIGNEDURL: CONFIG RESOLVER RETRIES AFTER 403"
+    direction: DOWN
+    timeout: 15000
+    speed: 40
+    centerElement: true
+- tapOn: "SIGNEDURL: CONFIG RESOLVER RETRIES AFTER 403"
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 30000
+- assertVisible: "RESULT OK"

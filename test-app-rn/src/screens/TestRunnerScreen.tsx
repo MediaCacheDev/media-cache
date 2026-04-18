@@ -504,6 +504,76 @@ export function TestRunnerScreen() {
         }
       },
     },
+    {
+      id: 'event-burst',
+      label: 'events: burst of N concurrent gets — no drops, per-key ordering',
+      fn: async () => {
+        // Fire a burst of concurrent get()s and verify:
+        //   1. `downloadCompleted` count matches the request count (no drops).
+        //   2. For each key, `downloadStarted` precedes `downloadCompleted`
+        //      in event stream order (per-key ordering preserved across the
+        //      native → RN bridge).
+        //   3. The final `list()` contains all N entries (C++ index stayed
+        //      in sync with the stream).
+        await backend.clear();
+        const N = 20;
+        const events: Array<{ type: string; key: string; at: number }> = [];
+        const push = (type: string, key: string) =>
+          events.push({ type, key, at: events.length });
+        const unsubs = [
+          backend.on('downloadStarted', (e) => push('downloadStarted', e.key)),
+          backend.on('downloadCompleted', (e) => push('downloadCompleted', e.key)),
+          backend.on('cacheMiss', (e) => push('cacheMiss', e.key)),
+        ];
+        try {
+          const urls = Array.from(
+            { length: N },
+            (_, i) => `${TEST_SERVER}/image/a?burst=${i}`,
+          );
+          await Promise.all(urls.map((u) => backend.get(u)));
+          await new Promise((r) => setTimeout(r, 750));
+
+          const completedCount = events.filter(
+            (e) => e.type === 'downloadCompleted',
+          ).length;
+          const startedCount = events.filter(
+            (e) => e.type === 'downloadStarted',
+          ).length;
+
+          // Per-key ordering: downloadStarted index < downloadCompleted index.
+          const violations: string[] = [];
+          for (const url of urls) {
+            const startIdx = events.findIndex(
+              (e) => e.type === 'downloadStarted' && e.key === url,
+            );
+            const compIdx = events.findIndex(
+              (e) => e.type === 'downloadCompleted' && e.key === url,
+            );
+            if (startIdx >= 0 && compIdx >= 0 && startIdx >= compIdx) {
+              violations.push(url);
+            }
+          }
+
+          const list = await backend.list();
+          return {
+            ok:
+              completedCount === N &&
+              list.length === N &&
+              violations.length === 0,
+            data: {
+              expectedN: N,
+              completedCount,
+              startedCount,
+              listCount: list.length,
+              orderingViolations: violations.length,
+              totalEvents: events.length,
+            },
+          };
+        } finally {
+          for (const u of unsubs) u();
+        }
+      },
+    },
     // ── Signed URL tests (require test-server /signed/* endpoint) ──
     {
       id: 'signed-url-resolve',
@@ -548,6 +618,99 @@ export function TestRunnerScreen() {
         };
         const r = await backend.get('signed-retry-key', { cacheKey: 'signed-retry-key', resolveSignedUrl: resolver });
         return { ok: !!r && callCount === 2, data: { resolverCalls: callCount, sizeBytes: r?.sizeBytes } };
+      },
+    },
+    {
+      id: 'signed-url-config',
+      label: 'Signed URL: config-level resolver applies to bare gets',
+      fn: async () => {
+        // A resolver supplied at MediaCache.create({ resolveSignedUrl })
+        // time must be used for get() calls that don't override it.
+        let configCalls = 0;
+        const mcCache = await MediaCache.create({
+          name: 'signed_config_test',
+          resolveSignedUrl: async () => {
+            configCalls++;
+            return {
+              url: `${TEST_SERVER}/signed/config.bin?token=cfg-${configCalls}`,
+              expiresAt: Date.now() + 600_000,
+            };
+          },
+        });
+        try {
+          const r = await mcCache.get('signed-config-key', { cacheKey: 'signed-config-key' });
+          return {
+            ok: !!r && !r.fromCache && configCalls === 1,
+            data: { configCalls, fromCache: r?.fromCache, sizeBytes: r?.sizeBytes },
+          };
+        } finally {
+          await mcCache.destroy();
+        }
+      },
+    },
+    {
+      id: 'signed-url-config-override',
+      label: 'Signed URL: per-request resolver overrides config-level',
+      fn: async () => {
+        let configCalls = 0;
+        let perReqCalls = 0;
+        const mcCache = await MediaCache.create({
+          name: 'signed_override_test',
+          resolveSignedUrl: async () => {
+            configCalls++;
+            return {
+              url: `${TEST_SERVER}/signed/wrong.bin?token=cfg`,
+              expiresAt: Date.now() + 600_000,
+            };
+          },
+        });
+        try {
+          const r = await mcCache.get('signed-override-key', {
+            cacheKey: 'signed-override-key',
+            resolveSignedUrl: async () => {
+              perReqCalls++;
+              return {
+                url: `${TEST_SERVER}/signed/right.bin?token=req-${perReqCalls}`,
+                expiresAt: Date.now() + 600_000,
+              };
+            },
+          });
+          return {
+            ok: !!r && !r.fromCache && perReqCalls === 1 && configCalls === 0,
+            data: { configCalls, perReqCalls, fromCache: r?.fromCache, sizeBytes: r?.sizeBytes },
+          };
+        } finally {
+          await mcCache.destroy();
+        }
+      },
+    },
+    {
+      id: 'signed-url-config-403',
+      label: 'Signed URL: config-level 403 → re-resolve',
+      fn: async () => {
+        let configCalls = 0;
+        const mcCache = await MediaCache.create({
+          name: 'signed_config_403_test',
+          resolveSignedUrl: async () => {
+            configCalls++;
+            const token = configCalls === 1 ? 'expired' : 'fresh';
+            return {
+              url: `${TEST_SERVER}/signed/cfg-retry.bin?token=${token}`,
+              expiresAt: Date.now() + 600_000,
+            };
+          },
+        });
+        try {
+          const r = await mcCache.get('signed-config-retry-key', {
+            cacheKey: 'signed-config-retry-key',
+          });
+          return {
+            ok: !!r && configCalls === 2,
+            data: { configCalls, sizeBytes: r?.sizeBytes },
+          };
+        } finally {
+          await mcCache.destroy();
+        }
       },
     },
     // ── TTL tests (require test-server running) ──────────────

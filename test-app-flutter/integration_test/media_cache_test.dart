@@ -677,4 +677,105 @@ void main() {
       expect(callCount, equals(2), reason: 'Resolver should be called twice (expired + fresh)');
     });
   });
+
+  // ── Signed URL: config-level resolver ───────────────────────────
+  group('Signed URL: config-level resolver', () {
+    testWidgets('config-level resolver applies to bare gets', (tester) async {
+      var configCalls = 0;
+      final configCache = await MediaCache.create(
+        config: CacheConfig(
+          basePath: '$basePath/signed_config',
+          maxSizeBytes: 10 * 1024 * 1024,
+          resolveSignedUrl: (key) async {
+            configCalls++;
+            return SignedUrlResult(
+              url: '$_testServerBase/signed/config.bin?token=cfg-$configCalls',
+              expiresAt: DateTime.now().millisecondsSinceEpoch + 600000,
+            );
+          },
+        ),
+      );
+      try {
+        final r = await configCache.get(
+          'signed-config-flutter',
+          options: GetOptions(cacheKey: 'signed-config-flutter'),
+        );
+        expect(r, isNotNull);
+        expect(r!.fromCache, isFalse);
+        expect(configCalls, equals(1),
+            reason: 'config-level resolver should be used when no per-request resolver is provided');
+      } finally {
+        await configCache.dispose();
+      }
+    });
+
+    testWidgets('per-request resolver overrides config-level', (tester) async {
+      var configCalls = 0;
+      var perReqCalls = 0;
+      final configCache = await MediaCache.create(
+        config: CacheConfig(
+          basePath: '$basePath/signed_override',
+          maxSizeBytes: 10 * 1024 * 1024,
+          resolveSignedUrl: (key) async {
+            configCalls++;
+            return SignedUrlResult(
+              url: '$_testServerBase/signed/wrong.bin?token=cfg',
+              expiresAt: DateTime.now().millisecondsSinceEpoch + 600000,
+            );
+          },
+        ),
+      );
+      try {
+        final r = await configCache.get(
+          'signed-override-flutter',
+          options: GetOptions(
+            cacheKey: 'signed-override-flutter',
+            resolveSignedUrl: (key) async {
+              perReqCalls++;
+              return SignedUrlResult(
+                url: '$_testServerBase/signed/right.bin?token=req-$perReqCalls',
+                expiresAt: DateTime.now().millisecondsSinceEpoch + 600000,
+              );
+            },
+          ),
+        );
+        expect(r, isNotNull);
+        expect(r!.fromCache, isFalse);
+        expect(configCalls, equals(0),
+            reason: 'config-level resolver should NOT be called when per-request is supplied');
+        expect(perReqCalls, equals(1));
+      } finally {
+        await configCache.dispose();
+      }
+    });
+
+    testWidgets('config-level 403 triggers re-resolution', (tester) async {
+      var configCalls = 0;
+      final configCache = await MediaCache.create(
+        config: CacheConfig(
+          basePath: '$basePath/signed_config_403',
+          maxSizeBytes: 10 * 1024 * 1024,
+          resolveSignedUrl: (key) async {
+            configCalls++;
+            final token = configCalls == 1 ? 'expired' : 'fresh';
+            return SignedUrlResult(
+              url: '$_testServerBase/signed/cfg-retry.bin?token=$token',
+              expiresAt: DateTime.now().millisecondsSinceEpoch + 600000,
+            );
+          },
+        ),
+      );
+      try {
+        final r = await configCache.get(
+          'signed-config-retry-flutter',
+          options: GetOptions(cacheKey: 'signed-config-retry-flutter'),
+        );
+        expect(r, isNotNull, reason: 'should succeed after re-resolution');
+        expect(configCalls, equals(2),
+            reason: 'config-level resolver should retry after 403 (expired + fresh)');
+      } finally {
+        await configCache.dispose();
+      }
+    });
+  });
 }

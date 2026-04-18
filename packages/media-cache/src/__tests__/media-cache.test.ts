@@ -623,6 +623,96 @@ describe("createMediaCache", () => {
     });
   });
 
+  // ─── Facade-level API surface (listChunks / setEvictionGranularity / markActive) ──
+
+  describe("listChunks", () => {
+    it("returns chunks sorted by chunkIndex for a parent video key", async () => {
+      // Use the public _registerVideoChunk hook to seed the metadata store
+      // the same way the video streaming adapter would.
+      const VIDEO = "https://cdn.example.com/video.mp4";
+      // ensureInitialized() has to run before _registerVideoChunk, which
+      // assumes metadata.load() has happened. Touch the cache with any async
+      // op first.
+      await cache.has(VIDEO);
+
+      cache._registerVideoChunk(VIDEO, VIDEO, 64, 128, 1);
+      cache._registerVideoChunk(VIDEO, VIDEO, 0, 64, 0);
+      cache._registerVideoChunk(VIDEO, VIDEO, 128, 192, 2);
+
+      const chunks = await cache.listChunks(VIDEO);
+      expect(chunks).toHaveLength(3);
+      expect(chunks.map((c) => c.chunkIndex)).toEqual([0, 1, 2]);
+      expect(chunks.every((c) => c.parentKey === VIDEO)).toBe(true);
+      expect(chunks[0].chunkStart).toBe(0);
+      expect(chunks[0].chunkEnd).toBe(64);
+      expect(chunks[2].chunkEnd).toBe(192);
+    });
+
+    it("returns empty array for a key that has no chunks", async () => {
+      await cache.get("https://cdn.example.com/top-level.jpg");
+      const chunks = await cache.listChunks("https://cdn.example.com/top-level.jpg");
+      expect(chunks).toEqual([]);
+    });
+
+    it("returns empty array for a non-existent key", async () => {
+      const chunks = await cache.listChunks("https://nope.example.com/missing.mp4");
+      expect(chunks).toEqual([]);
+    });
+  });
+
+  describe("setEvictionGranularity", () => {
+    it("writes evictionGranularity to an existing entry and persists it", async () => {
+      const URL = "https://cdn.example.com/clip.mp4";
+      await cache.get(URL);
+      const before = cache.getMetadataSync(URL);
+      expect(before).not.toBeNull();
+      // Default is "video" (entries are top-level, not chunked) unless the
+      // streaming adapter set it. Either way, flipping to "chunk" must stick.
+      await cache.setEvictionGranularity(before!.key, "chunk");
+      const after = cache.getEntrySync(before!.key);
+      expect(after?.evictionGranularity).toBe("chunk");
+    });
+
+    it("is a no-op when the key does not exist (does not throw)", async () => {
+      await cache.has("priming"); // force initialization
+      await expect(
+        cache.setEvictionGranularity("nonexistent-key", "chunk"),
+      ).resolves.toBeUndefined();
+    });
+
+    it("flipping granularity back to 'video' persists", async () => {
+      const URL = "https://cdn.example.com/another.mp4";
+      await cache.get(URL);
+      const meta = cache.getMetadataSync(URL)!;
+      await cache.setEvictionGranularity(meta.key, "chunk");
+      expect(cache.getEntrySync(meta.key)?.evictionGranularity).toBe("chunk");
+      await cache.setEvictionGranularity(meta.key, "video");
+      expect(cache.getEntrySync(meta.key)?.evictionGranularity).toBe("video");
+    });
+  });
+
+  describe("markActive", () => {
+    it("is exposed as a synchronous public method", () => {
+      expect(typeof cache.markActive).toBe("function");
+      expect(() => cache.markActive()).not.toThrow();
+    });
+
+    it("can be called before any async init (lazy-safe)", () => {
+      // Eviction policy is constructed up-front, so markActive() must not
+      // require metadata.load() to have run.
+      const fresh = createMediaCache({ storage: new MemoryStorageAdapter(), request: fetcher });
+      expect(() => fresh.markActive()).not.toThrow();
+      fresh.destroy();
+    });
+
+    it("is idempotent across repeated calls", () => {
+      for (let i = 0; i < 10; i++) cache.markActive();
+      // No observable state from the facade, but the call must remain safe
+      // and not accumulate errors.
+      expect(() => cache.markActive()).not.toThrow();
+    });
+  });
+
   // ─── Cleanup ────────────────────────────────────────────
 
   describe("cleanup", () => {

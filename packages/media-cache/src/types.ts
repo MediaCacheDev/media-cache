@@ -601,6 +601,13 @@ export interface MediaCache {
     type: CacheEventType,
     options?: { timeoutMs?: number; signal?: AbortSignal }
   ): Promise<T>;
+  /**
+   * Reset the idle-eviction budget back to full. Call this on app-level
+   * activity events (foreground, user interaction, tab focus, etc.) when
+   * no cache I/O happens yet, so the idle sweep doesn't evict entries that
+   * are still in use. `get()` and `put()` already call this internally.
+   */
+  markActive(): void;
   destroy(): void;
 
   /**

@@ -476,6 +476,113 @@ const TestRunnerPage: React.FC = () => {
         return { ok: r !== null && callCount === 2, data: { resolverCalls: callCount, sizeBytes: r?.sizeBytes } };
       },
     },
+    {
+      id: 'signed-url-config',
+      label: 'signedUrl: config resolver on bare gets',
+      fn: async (): Promise<Result> => {
+        let configCalls = 0;
+        const { cacheId: sId } = await MediaCache.create({
+          config: {
+            name: 'signed_config_ionic',
+            resolveSignedUrl: async () => {
+              configCalls++;
+              return {
+                url: `${TEST_SERVER}/signed/config.bin?token=cfg-${configCalls}`,
+                expiresAt: Date.now() + 600_000,
+              };
+            },
+          },
+        });
+        try {
+          const r = await MediaCache.get({
+            cacheId: sId,
+            url: 'signed-config-ionic',
+            options: { cacheKey: 'signed-config-ionic' },
+          });
+          return {
+            ok: r !== null && !r.fromCache && configCalls === 1,
+            data: { configCalls, fromCache: r?.fromCache, sizeBytes: r?.sizeBytes },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
+    {
+      id: 'signed-url-config-override',
+      label: 'signedUrl: per-req overrides config resolver',
+      fn: async (): Promise<Result> => {
+        let configCalls = 0;
+        let perReqCalls = 0;
+        const { cacheId: sId } = await MediaCache.create({
+          config: {
+            name: 'signed_override_ionic',
+            resolveSignedUrl: async () => {
+              configCalls++;
+              return {
+                url: `${TEST_SERVER}/signed/wrong.bin?token=cfg`,
+                expiresAt: Date.now() + 600_000,
+              };
+            },
+          },
+        });
+        try {
+          const r = await MediaCache.get({
+            cacheId: sId,
+            url: 'signed-override-ionic',
+            options: {
+              cacheKey: 'signed-override-ionic',
+              resolveSignedUrl: async () => {
+                perReqCalls++;
+                return {
+                  url: `${TEST_SERVER}/signed/right.bin?token=req-${perReqCalls}`,
+                  expiresAt: Date.now() + 600_000,
+                };
+              },
+            },
+          });
+          return {
+            ok: r !== null && !r.fromCache && perReqCalls === 1 && configCalls === 0,
+            data: { configCalls, perReqCalls, fromCache: r?.fromCache },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
+    {
+      id: 'signed-url-config-403',
+      label: 'signedUrl: config resolver retries after 403',
+      fn: async (): Promise<Result> => {
+        let configCalls = 0;
+        const { cacheId: sId } = await MediaCache.create({
+          config: {
+            name: 'signed_config_403_ionic',
+            resolveSignedUrl: async () => {
+              configCalls++;
+              const token = configCalls === 1 ? 'expired' : 'fresh';
+              return {
+                url: `${TEST_SERVER}/signed/cfg-retry.bin?token=${token}`,
+                expiresAt: Date.now() + 600_000,
+              };
+            },
+          },
+        });
+        try {
+          const r = await MediaCache.get({
+            cacheId: sId,
+            url: 'signed-config-retry-ionic',
+            options: { cacheKey: 'signed-config-retry-ionic' },
+          });
+          return {
+            ok: r !== null && configCalls === 2,
+            data: { configCalls, sizeBytes: r?.sizeBytes },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
     // ── ETag tests (require test-server running) ─────────────
     {
       id: 'etag-stored',

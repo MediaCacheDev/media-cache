@@ -596,6 +596,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     pin,
     unpin,
     setEvictionGranularity,
+    markActive: () => eviction.markActive(),
     on,
     once,
     destroy: destroyWithSync,
