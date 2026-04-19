@@ -6,7 +6,7 @@
  *
  * Result format: JSON string with { ok: boolean, data?: any, error?: string }.
  */
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ScrollView,
   Text,
@@ -15,6 +15,7 @@ import {
   StyleSheet,
   Platform,
 } from 'react-native';
+import { testRegistry } from '../testRegistry';
 import {
   useCacheBackend,
   createBackendCacheStore,
@@ -1004,6 +1005,19 @@ export function TestRunnerScreen() {
       },
     },
   ];
+
+  // Deep-link dispatch: expose the current ops table + result writer so the
+  // Linking handler in App.tsx can invoke an op by id without a UI tap.
+  const opsRef = useRef(ops);
+  opsRef.current = ops;
+  useEffect(() => {
+    testRegistry.setOpProvider(() => opsRef.current);
+    testRegistry.setResultWriter(setResult);
+    return () => {
+      testRegistry.setOpProvider(null);
+      testRegistry.setResultWriter(null);
+    };
+  }, []);
 
   return (
     <ScrollView testID="scroll-container" style={styles.container}>

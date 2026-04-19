@@ -20,6 +20,7 @@ import {
   flaskOutline,
 } from 'ionicons/icons';
 import { Capacitor } from '@capacitor/core';
+import { App as CapApp, type URLOpenListenerEvent } from '@capacitor/app';
 import { MediaCache } from 'capacitor-media-cache';
 import type { CacheConfig } from 'capacitor-media-cache';
 import { DecayEvictionPolicy } from 'media-cache';
@@ -30,6 +31,7 @@ import DownloadsPage from './pages/DownloadsPage';
 import EventsPage from './pages/EventsPage';
 import VideoPage from './pages/VideoPage';
 import TestRunnerPage from './pages/TestRunnerPage';
+import { parseMcTestUrl, testRegistry } from './testRegistry';
 
 interface CacheContextValue {
   cacheId: string;
@@ -100,6 +102,27 @@ export default function App() {
       if (id) MediaCache.destroy({ cacheId: id }).catch(() => {});
     };
   }, [cacheConfig]);
+
+  // Deep-link dispatch for Maestro e2e: mctest://run/<op-id>.
+  // Bypasses UI scroll/tap so test ops run reliably regardless of
+  // button position, label case/wrap, or WKWebView tap races.
+  useEffect(() => {
+    let cancelled = false;
+    let sub: { remove: () => void } | null = null;
+    const dispatch = (url: string | null | undefined) => {
+      if (cancelled) return;
+      const opId = parseMcTestUrl(url);
+      if (opId) testRegistry.enqueue(opId);
+    };
+    if (Capacitor.isNativePlatform()) {
+      CapApp.getLaunchUrl().then((r) => dispatch(r?.url)).catch(() => {});
+      CapApp.addListener('appUrlOpen', (e: URLOpenListenerEvent) => dispatch(e.url))
+        .then((handle) => { sub = handle; });
+    } else if (typeof window !== 'undefined') {
+      dispatch(window.location.href);
+    }
+    return () => { cancelled = true; sub?.remove(); };
+  }, []);
 
   if (!cacheId) {
     return (

@@ -1,13 +1,15 @@
+# Dispatches op 'ttl-no-store' via deep link (mctest://run/<id>). The App.tsx
+# appUrlOpen handler routes to testRegistry.run, which invokes the op
+# directly and writes { ok, data?, error?, _opId } to data-testid=result;
+# the status button shows 'RESULT OK' / 'RESULT FAIL' accordingly.
 appId: ${APP_ID}
 ---
 - runFlow: flows/setup.yaml
-- scrollUntilVisible:
-    element:
-      text: "TTL: NO-STORE SKIPS CACHE"
-    direction: DOWN
-    timeout: 10000
-    centerElement: true
-- tapOn: "TTL: NO-STORE SKIPS CACHE"
+- openLink: "mctest://run/ttl-no-store"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
 - extendedWaitUntil:
     visible: "RESULT OK"
     timeout: 15000

@@ -6,7 +6,7 @@
  *
  * Result format: JSON string with { ok: boolean, data?: any, error?: string }.
  */
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   IonContent,
   IonHeader,
@@ -19,6 +19,7 @@ import {
 import { MediaCache } from 'capacitor-media-cache';
 import { Capacitor } from '@capacitor/core';
 import { useCacheId } from '../App';
+import { testRegistry } from '../testRegistry';
 
 const TEST_SERVER =
   Capacitor.getPlatform() === 'android'
@@ -756,6 +757,19 @@ const TestRunnerPage: React.FC = () => {
       },
     },
   ];
+
+  // Deep-link dispatch: expose the current ops table + result writer so the
+  // appUrlOpen handler in App.tsx can invoke an op by id without a UI tap.
+  const opsRef = useRef(ops);
+  opsRef.current = ops;
+  useEffect(() => {
+    testRegistry.setResultWriter(setResult);
+    testRegistry.setOpProvider(() => opsRef.current);
+    return () => {
+      testRegistry.setOpProvider(null);
+      testRegistry.setResultWriter(null);
+    };
+  }, []);
 
   return (
     <IonPage>

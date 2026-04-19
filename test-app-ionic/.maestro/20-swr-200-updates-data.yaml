@@ -1,14 +1,16 @@
+# Dispatches op 'swr-stale-revalidate-200' via deep link (mctest://run/<id>). The App.tsx
+# appUrlOpen handler routes to testRegistry.run, which invokes the op
+# directly and writes { ok, data?, error?, _opId } to data-testid=result;
+# the status button shows 'RESULT OK' / 'RESULT FAIL' accordingly.
 appId: ${APP_ID}
 ---
 - runFlow: flows/setup.yaml
-- scrollUntilVisible:
-    element:
-      text: "SWR: STALE-IN-WINDOW, 200 UPDATES DATA"
-    direction: DOWN
-    timeout: 10000
-    centerElement: true
-- tapOn: "SWR: STALE-IN-WINDOW, 200 UPDATES DATA"
+- openLink: "mctest://run/swr-stale-revalidate-200"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
 - extendedWaitUntil:
     visible: "RESULT OK"
-    timeout: 30000
+    timeout: 20000
 - assertVisible: "RESULT OK"

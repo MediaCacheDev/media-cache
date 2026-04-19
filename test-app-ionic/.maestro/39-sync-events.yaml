@@ -1,18 +1,16 @@
+# Dispatches op 'sync-events' via deep link (mctest://run/<id>). The App.tsx
+# appUrlOpen handler routes to testRegistry.run, which invokes the op
+# directly and writes { ok, data?, error?, _opId } to data-testid=result;
+# the status button shows 'RESULT OK' / 'RESULT FAIL' accordingly.
 appId: ${APP_ID}
 ---
 - runFlow: flows/setup.yaml
-- scrollUntilVisible:
-    element:
-      text: "RECONCILE: CACHESYNCCOMPLETED FIRES"
-    direction: DOWN
-    # sync-events is the last button in the grid and has the longest label; on
-    # iPhone 16 Pro width it wraps to an extra row past `event-types`, so a
-    # 10 s scroll budget is too tight. 20 s gives Maestro headroom for the
-    # extra swipe without adding retries everywhere else.
-    timeout: 20000
-    centerElement: true
-- tapOn: "RECONCILE: CACHESYNCCOMPLETED FIRES"
+- openLink: "mctest://run/sync-events"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
 - extendedWaitUntil:
     visible: "RESULT OK"
-    timeout: 15000
+    timeout: 20000
 - assertVisible: "RESULT OK"

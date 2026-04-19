@@ -75,6 +75,12 @@ export default function App() {
     return () => { cancelled = true; };
   }, []);
 
+  // Note: the Detox deep-link handler (`mctestrn://run/<op-id>`) is
+  // wired in index.js at module scope so it's attached before the
+  // first render — earlier than any React useEffect could run — and
+  // therefore cannot race Detox's `device.openURL`. Events that arrive
+  // before TestRunnerScreen mounts are queued in `testRegistry`.
+
   if (error) {
     return (
       <View style={loadStyles.container}>

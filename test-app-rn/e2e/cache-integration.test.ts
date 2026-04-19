@@ -17,18 +17,33 @@
  * Each button writes JSON to testID="result".
  * Format: { ok: boolean, data?: any, error?: string }
  */
-import { by, device, element, waitFor } from "detox";
+import { by, device, element } from "detox";
 import * as assert from "assert";
 
+/**
+ * Dispatches a test op by deep link (mctestrn://run/<op-id>) and waits
+ * for a matching JSON result on testID="result".
+ *
+ * This bypasses UI scroll + label-match + tap, eliminating a class of
+ * flakes (row-wrap on narrow screens, label-substring collisions,
+ * WKWebView tap-didn't-land). App.tsx's Linking handler routes the
+ * URL to testRegistry.run(opId) which invokes the op's fn directly
+ * and writes the result (plus an `_opId` tag) back into the same
+ * <Text testID="result"> element the UI uses.
+ *
+ * Scheme note: we use `mctestrn://` (not `mctest://`) so Android
+ * doesn't show an intent-chooser when the Ionic test app (which
+ * claims `mctest://`) is also installed on the emulator — otherwise
+ * 'Always use' can silently route every Detox deep link to the
+ * wrong app.
+ *
+ * Name preserved so all 46 call sites remain unchanged.
+ */
 async function tapAndWaitForResult(
   buttonId: string,
-  timeoutMs = 10000,
+  timeoutMs = 30000,
 ): Promise<{ ok: boolean; data?: any; error?: string }> {
-  await waitFor(element(by.id(`btn-${buttonId}`)))
-    .toBeVisible()
-    .whileElement(by.id("scroll-container"))
-    .scroll(200, "down");
-  await element(by.id(`btn-${buttonId}`)).tap();
+  await device.openURL({ url: `mctestrn://run/${encodeURIComponent(buttonId)}` });
 
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
@@ -36,26 +51,22 @@ async function tapAndWaitForResult(
       const attrs = await element(by.id("result")).getAttributes();
       const text = (attrs as any).text?.trim();
       if (text && text.startsWith("{")) {
-        return JSON.parse(text);
+        const parsed = JSON.parse(text);
+        // Ignore stale results from a previous op.
+        if (parsed._opId === buttonId) return parsed;
       }
     } catch {
-      // Element not ready yet
+      // Element not ready yet or result is mid-update.
     }
     await new Promise((r) => setTimeout(r, 100));
   }
 
-  throw new Error(`Timeout waiting for result from btn-${buttonId}`);
+  throw new Error(`Timeout waiting for result from ${buttonId}`);
 }
 
 describe("MediaCache Integration", () => {
   beforeAll(async () => {
     await device.launchApp({ newInstance: true });
-  });
-
-  beforeEach(async () => {
-    // App's initialRouteName is "Test", so reloading drops us straight on the
-    // Test tab — no tab-tap needed.
-    await device.reloadReactNative();
   });
 
   it("get (miss): fetches from network", async () => {

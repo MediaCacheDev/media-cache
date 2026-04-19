@@ -280,17 +280,38 @@ install-test-app-rn: pack-core pack-rn
 	@echo "   • media-cache              ← ../$(MEDIA_CACHE_TGZ)"
 	@echo "   • media-cache-react-native ← ../$(RN_SDK_TGZ)"
 
-# Clears Metro / watchman / metro-file-map caches. Re-installing media-cache as
-# a real directory on top of a prior symlink leaves a stale entry in Metro's
-# Haste file map ("node_modules/media-cache already exists in the file map as
-# a file") which crashes `expo start` on the next run. `install-test-app-rn`
-# invokes this automatically; run manually if you see the TreeFS error.
+# Clears Metro / watchman / metro-file-map caches AND kills any running Metro
+# process on :8081 so the next launch rebundles from source.
+#
+# Why kill: Metro keeps the resolved module graph + bytecode in memory.
+# Clearing disk caches alone doesn't invalidate that — a long-running
+# `npm start` will happily keep serving the old bundle (including stale
+# scheme strings, stale imports, stale deep-link handlers) even after you
+# edit the files. That cost us a full debug cycle hunting phantom bugs
+# during the deep-link migration; don't repeat it.
+#
+# Re-installing media-cache as a real directory on top of a prior symlink
+# also leaves a stale entry in Metro's Haste file map ("node_modules/
+# media-cache already exists in the file map as a file") which crashes
+# `expo start` on the next run. `install-test-app-rn` invokes this
+# automatically; run manually if you see the TreeFS error or suspect
+# stale JS is being served.
 reset-rn-metro:
 	@echo "🧹 Resetting Metro / watchman / metro-file-map caches..."
 	@rm -rf test-app-rn/node_modules/.cache
 	@rm -rf /tmp/metro-* /tmp/haste-map-* 2>/dev/null || true
 	@command -v watchman >/dev/null 2>&1 && watchman watch-del-all >/dev/null 2>&1 || true
-	@echo "✅ Metro caches cleared. Next \`npm start\` will rebuild the file map."
+	@pids=$$(lsof -tiTCP:8081 -sTCP:LISTEN 2>/dev/null); \
+	if [ -n "$$pids" ]; then \
+	  echo "🔪 Killing running Metro on :8081 (pids: $$pids) to force fresh bundle..."; \
+	  kill $$pids 2>/dev/null || true; \
+	  sleep 1; \
+	  pids2=$$(lsof -tiTCP:8081 -sTCP:LISTEN 2>/dev/null); \
+	  [ -n "$$pids2" ] && kill -9 $$pids2 2>/dev/null || true; \
+	  echo "   Restart Metro with \`cd test-app-rn && npm start\` before running e2e tests."; \
+	else \
+	  echo "✅ Metro caches cleared. Next \`npm start\` will rebuild the file map."; \
+	fi
 
 install-test-app-ionic: pack-core pack-capacitor
 	@echo "📥 Installing tarballs into test-app-ionic..."

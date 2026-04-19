@@ -1,0 +1,11 @@
+appId: ${APP_ID}
+---
+# iOS system prompts the user to confirm opening a custom URL scheme
+# (mctest://) the first time it's invoked on a given simulator/device.
+# The choice is remembered simulator-wide, so subsequent openLinks skip
+# the prompt. This subflow dismisses the dialog if present — a no-op
+# otherwise — so a pristine iOS simulator doesn't eat the first test.
+#
+# Android has no equivalent prompt for registered intent-filters, so
+# this flow is essentially iOS-only in practice.
+- tapOn: "Open"
