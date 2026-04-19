@@ -6,12 +6,31 @@ import 'dart:convert';
 import 'types.dart';
 
 const _channel = MethodChannel('flutter_media_cache');
+const _eventChannel = EventChannel('flutter_media_cache/events');
+
+// The native plugin (Android + iOS) has a single event sink: it streams every
+// registered listener's events into one EventChannel. If we let each call to
+// `events()` subscribe directly to that channel, the second call would race
+// with the first and native plugins only honour the most-recent `onListen`.
+// We therefore multiplex a single subscription into a broadcast stream that
+// every `events()` call filters by cachePtr.
+Stream<dynamic>? _sharedEventStream;
+Stream<dynamic> _getSharedBroadcastStream() {
+  return _sharedEventStream ??= _eventChannel.receiveBroadcastStream().asBroadcastStream();
+}
 
 class MediaCacheAndroid {
   int _cachePtr = 0;
   int _connectivityPtr = 0;
   bool _disposed = false;
   final List<int> _listenerIds = [];
+
+  // Native listener IDs auto-registered at init() for full EventType coverage.
+  // Tracked separately from _listenerIds (caller-owned) so we can clean them
+  // up independently at dispose() time.
+  final List<int> _autoListenerIds = [];
+  StreamSubscription<dynamic>? _eventChannelSub;
+  StreamController<CacheEvent>? _eventsController;
 
   int get nativePointerAddress => _cachePtr;
 
@@ -52,23 +71,108 @@ class MediaCacheAndroid {
     if (_cachePtr == 0) {
       throw StateError('Failed to create MediaCache');
     }
+
+    await _initEventPipeline();
+  }
+
+  /// Subscribe to the shared EventChannel and register a native listener per
+  /// EventType so the instance is ready to receive every event type before
+  /// the first call to [events]. This avoids a race where the caller kicks
+  /// off a `get()` immediately after `eventStream().listen(...)` and events
+  /// fire on native before per-type listeners finish registering.
+  Future<void> _initEventPipeline() async {
+    final controller = StreamController<CacheEvent>.broadcast();
+    _eventsController = controller;
+
+    // Subscribing to the shared broadcast FIRST ensures the native eventSink
+    // is active by the time we register listeners below — otherwise early
+    // events could be dropped on the native side.
+    _eventChannelSub = _getSharedBroadcastStream().listen((raw) {
+      if (raw is! Map) return;
+      final cp = (raw['cachePtr'] as num?)?.toInt() ?? 0;
+      if (cp != _cachePtr) return;
+      final typeIdx = (raw['type'] as num?)?.toInt() ?? -1;
+      if (typeIdx < 0 || typeIdx >= EventType.values.length) return;
+      if (controller.isClosed) return;
+      controller.add(CacheEvent(
+        type: EventType.values[typeIdx],
+        key: (raw['key'] as String?) ?? '',
+        sizeBytes: (raw['sizeBytes'] as num?)?.toInt() ?? 0,
+        percent: (raw['percent'] as num?)?.toDouble() ?? 0.0,
+      ));
+    });
+
+    for (final t in EventType.values) {
+      if (_disposed) break;
+      try {
+        final id = await _channel.invokeMethod<int>('onEvent', {
+          'cachePtr': _cachePtr,
+          'eventType': t.value,
+        }) ?? 0;
+        if (id > 0) _autoListenerIds.add(id);
+      } catch (_) {
+        // Per-type registration failure doesn't fail init; other types still
+        // deliver. Polling fallback is desktop-only, so this path is best-effort.
+      }
+    }
+  }
+
+  /// Stream of every cache event emitted by this instance's native pointer.
+  /// Returns a broadcast stream backed by a single pre-registered native
+  /// listener set, so there's no registration race for callers.
+  Stream<CacheEvent> events() {
+    _checkDisposed();
+    final controller = _eventsController;
+    if (controller == null) {
+      return const Stream<CacheEvent>.empty();
+    }
+    return controller.stream;
   }
 
   Future<void> dispose() async {
-    if (!_disposed) {
-      _disposed = true;
-      for (final id in _listenerIds) {
+    if (_disposed) return;
+    _disposed = true;
+
+    // Tear down the auto-registered event pipeline first. Iterate over a
+    // copy to avoid concurrent-modification if any in-flight callback also
+    // mutates the list.
+    final autoIds = List<int>.from(_autoListenerIds);
+    _autoListenerIds.clear();
+    for (final id in autoIds) {
+      try {
         await _channel.invokeMethod('removeEvent', {
           'cachePtr': _cachePtr,
           'listenerId': id,
         });
+      } catch (_) {
+        // Best-effort: continue cleaning up the rest.
       }
-      _listenerIds.clear();
-      await _channel.invokeMethod('destroy', {
-        'cachePtr': _cachePtr,
-        'connectivityPtr': _connectivityPtr,
-      });
     }
+
+    await _eventChannelSub?.cancel();
+    _eventChannelSub = null;
+    await _eventsController?.close();
+    _eventsController = null;
+
+    // Caller-owned listener IDs (anyone who called onEvent() directly).
+    // Same copy-first pattern for safety.
+    final callerIds = List<int>.from(_listenerIds);
+    _listenerIds.clear();
+    for (final id in callerIds) {
+      try {
+        await _channel.invokeMethod('removeEvent', {
+          'cachePtr': _cachePtr,
+          'listenerId': id,
+        });
+      } catch (_) {
+        // Best-effort.
+      }
+    }
+
+    await _channel.invokeMethod('destroy', {
+      'cachePtr': _cachePtr,
+      'connectivityPtr': _connectivityPtr,
+    });
   }
 
   Future<void> setOnline(bool online) async {
@@ -410,6 +514,7 @@ class MediaCacheAndroid {
     });
     _listenerIds.remove(listenerId);
   }
+
 
   void _checkDisposed() {
     if (_disposed) throw StateError('MediaCache has been disposed');

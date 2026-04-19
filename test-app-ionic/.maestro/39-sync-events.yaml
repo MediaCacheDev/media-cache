@@ -5,7 +5,11 @@ appId: ${APP_ID}
     element:
       text: "RECONCILE: CACHESYNCCOMPLETED FIRES"
     direction: DOWN
-    timeout: 10000
+    # sync-events is the last button in the grid and has the longest label; on
+    # iPhone 16 Pro width it wraps to an extra row past `event-types`, so a
+    # 10 s scroll budget is too tight. 20 s gives Maestro headroom for the
+    # extra swipe without adding retries everywhere else.
+    timeout: 20000
     centerElement: true
 - tapOn: "RECONCILE: CACHESYNCCOMPLETED FIRES"
 - extendedWaitUntil:

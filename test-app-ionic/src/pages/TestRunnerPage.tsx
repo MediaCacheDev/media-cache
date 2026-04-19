@@ -586,10 +586,13 @@ const TestRunnerPage: React.FC = () => {
         await MediaCache.clear({ cacheId });
         const seen = new Set<string>();
         // Capacitor plugins expose a generic addListener via their base class.
+        // notifyListeners(name, data) delivers `data` directly to the JS handler,
+        // so the payload is flat — `{ cacheId, type, key, sizeBytes, percent }`,
+        // NOT `{ event: { type, ... } }`.
         const handle = await (MediaCache as any).addListener(
           'MediaCacheEvent',
           (evt: any) => {
-            if (evt?.event?.type) seen.add(evt.event.type);
+            if (evt?.type) seen.add(evt.type);
           },
         );
         const required = ['cacheMiss', 'downloadStarted', 'downloadCompleted', 'cacheHit', 'cacheCleared'];
@@ -624,7 +627,7 @@ const TestRunnerPage: React.FC = () => {
         const handle = await (MediaCache as any).addListener(
           'MediaCacheEvent',
           (evt: any) => {
-            if (evt?.event?.type === 'cacheSyncCompleted') syncCount++;
+            if (evt?.type === 'cacheSyncCompleted') syncCount++;
           },
         );
         const { listenerId } = await MediaCache.on({

@@ -977,7 +977,7 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 | ~~**Capacitor iOS `sessionPlayerIdle`** is a no-op~~ | ✅ FIXED: Now calls `session.playerIdle()` via new Swift `StreamingSession.playerIdle()` wrapper |
 | ~~**Capacitor iOS `destroy`** doesn't tear down native cache~~ | ✅ FIXED: Now cleans up orphaned sessions in `sessionCaches`/`sessions` for the destroyed `cacheId` |
 | **Flutter Dart API** missing: `listChunks`, `setEvictionGranularity`, `markActive`, sweeps, `cancelAllDownloads` | Feature gap vs native channel |
-| **Flutter `eventStream`** polls metrics instead of using native EventEmitter | Architectural choice — larger refactor, not a bug |
+| ~~**Flutter `eventStream`** polls metrics instead of using native EventEmitter~~ | ✅ FIXED: mobile (Android + iOS) now subscribe to the `flutter_media_cache/events` EventChannel and eagerly register one native listener per `EventType` at init; desktop FFI keeps the existing metric-delta polling fallback. Unblocks full-bridge tests (`downloadCompleted`, `cacheCleared`, `cacheSyncCompleted`). |
 | ~~**RN `defaultTTL`** serializes as `0` when unset (should be `-1`)~~ | ✅ NOT A BUG: Verified RN correctly uses `-1` (unset) when `undefined`, matching C++ convention |
 | ~~**Swift `SyncResult`** missing `repairedEntries` field~~ | ✅ FIXED: Added to `MCSyncResult` (ObjC bridge) + Swift `SyncResult` struct |
 | ~~**Swift `CacheMetrics`** missing `totalRetries`~~ | ✅ FIXED: Added to Swift `CacheMetrics` struct, mapped from `MCCacheMetrics` |

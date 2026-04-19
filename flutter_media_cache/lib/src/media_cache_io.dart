@@ -585,6 +585,15 @@ class MediaCache {
     Duration interval = const Duration(milliseconds: 750),
   }) {
     _checkDisposed();
+
+    // On Android/iOS we have a real native EventChannel that surfaces every
+    // EventType the C++ core emits (17 types, not just the 3 the metrics poll
+    // can reconstruct). Desktop FFI has no EventChannel equivalent yet, so it
+    // keeps the existing metric-delta polling fallback.
+    if (_useChannel) {
+      return _channel!.events();
+    }
+
     late StreamController<CacheEvent> controller;
     Timer? timer;
     CacheMetrics? prev;
