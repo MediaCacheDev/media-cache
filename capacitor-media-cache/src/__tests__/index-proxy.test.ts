@@ -1,0 +1,685 @@
+// @vitest-environment jsdom
+/**
+ * Tests for the Capacitor MediaCache TS wrapper (`src/index.ts`).
+ *
+ * This is the Capacitor equivalent of RN's `MediaCache.test.ts`: it mocks
+ * `@capacitor/core.registerPlugin` to return a controllable fake native
+ * plugin, then exercises the Proxy + signed-URL-resolver orchestration layer
+ * that sits between consumer code and the native iOS/Android bridge.
+ *
+ * What we're covering here (no real native bridge):
+ *  - `create` strips `resolveSignedUrl` before crossing the bridge and stores
+ *    the resolver in the per-cacheId config-level resolver map.
+ *  - `destroy` drops the resolver and forwards to native.
+ *  - `get` passes through unchanged when no resolver is configured.
+ *  - `get` with a per-request resolver swaps the URL, strips the function,
+ *    and forwards a derived `cacheKey` so native can still dedupe.
+ *  - `get` with a config-level resolver does the same.
+ *  - Per-request resolver overrides the config-level one.
+ *  - Signed-URL 403 retry: when native returns null (or a 403-shaped error)
+ *    and strategy allows it, the resolver is called a second time and the
+ *    fresh URL is retried. `cache-only` skips the retry.
+ *  - Native "empty placeholder" result (`{ key: '' }`) is normalised to null.
+ *  - Unknown methods fall through the Proxy to native untouched.
+ *  - `setPluginRef` is wired up at module init.
+ */
+import {
+  describe,
+  it,
+  expect,
+  vi,
+  beforeEach,
+  afterEach,
+  beforeAll,
+} from 'vitest';
+
+// ── Mocks ────────────────────────────────────────────────────────────────────
+
+// `vi.hoisted` makes these mock fns available inside the factory below, which
+// is hoisted above imports by Vitest.
+const hoisted = vi.hoisted(() => {
+  const native = {
+    create: vi.fn(),
+    destroy: vi.fn(),
+    get: vi.fn(),
+    has: vi.fn(),
+    invalidate: vi.fn(),
+    clear: vi.fn(),
+    getStats: vi.fn(),
+    addListener: vi.fn(),
+    removeAllListeners: vi.fn(),
+  };
+  return { native };
+});
+
+vi.mock('@capacitor/core', () => ({
+  registerPlugin: vi.fn(() => hoisted.native),
+  // The player module (transitively imported by ./index) references `Capacitor`.
+  Capacitor: { isNativePlatform: vi.fn(() => false) },
+  WebPlugin: class {
+    notifyListeners(_name: string, _data: unknown) {}
+  },
+}));
+
+// Stub `./media-cache-player` so module init doesn't register a custom element
+// and doesn't pull in the whole player implementation we don't care about here.
+vi.mock('../media-cache-player', () => ({
+  MediaCachePlayerElement: class {},
+}));
+
+// Import AFTER mocks are declared. The mocks are hoisted by Vitest regardless,
+// but keeping the import here makes the data flow obvious.
+import { MediaCache } from '../index';
+import { getPluginRef } from '../plugin-ref';
+import type { CacheConfig, SignedUrlResolver } from '../definitions';
+
+const { native: mockNative } = hoisted;
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+function resetNative() {
+  for (const fn of Object.values(mockNative)) {
+    fn.mockReset();
+  }
+}
+
+function stubCreate(cacheId: string) {
+  mockNative.create.mockResolvedValue({ cacheId });
+  mockNative.destroy.mockResolvedValue(undefined);
+}
+
+async function createCache(
+  cacheId: string,
+  config: Partial<CacheConfig> = {},
+  resolveSignedUrl?: SignedUrlResolver,
+) {
+  stubCreate(cacheId);
+  const full: CacheConfig = { name: cacheId, ...config, resolveSignedUrl };
+  await MediaCache.create({ config: full });
+  return cacheId;
+}
+
+// ── Tests ────────────────────────────────────────────────────────────────────
+
+describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
+  beforeEach(() => {
+    resetNative();
+  });
+
+  // ── Module init ────────────────────────────────────────────────────────────
+
+  describe('module init', () => {
+    it('registers the native plugin proxy via plugin-ref after load', () => {
+      const ref = getPluginRef();
+      expect(ref).toBe(MediaCache);
+    });
+
+    it('exposes pass-through methods via the Proxy', () => {
+      // Any method accessed on `MediaCache` that isn't overridden must resolve
+      // to the underlying native plugin function.
+      expect(typeof MediaCache.has).toBe('function');
+      expect(typeof MediaCache.invalidate).toBe('function');
+      expect(typeof MediaCache.clear).toBe('function');
+      expect(typeof MediaCache.getStats).toBe('function');
+    });
+  });
+
+  // ── create ────────────────────────────────────────────────────────────────
+
+  describe('create', () => {
+    afterEach(async () => {
+      // Leave resolver map clean between tests.
+      try {
+        await MediaCache.destroy({ cacheId: 'cache-create' });
+      } catch {
+        /* not created in this test */
+      }
+    });
+
+    it('forwards config to native and returns the cacheId', async () => {
+      stubCreate('cache-create');
+      const result = await MediaCache.create({
+        config: { name: 'cache-create', maxSizeBytes: 1_000 },
+      });
+
+      expect(result).toEqual({ cacheId: 'cache-create' });
+      expect(mockNative.create).toHaveBeenCalledTimes(1);
+      expect(mockNative.create).toHaveBeenCalledWith({
+        config: { name: 'cache-create', maxSizeBytes: 1_000 },
+      });
+    });
+
+    it('strips `resolveSignedUrl` from the config before calling native', async () => {
+      stubCreate('cache-create');
+      const resolver = vi.fn();
+
+      await MediaCache.create({
+        config: {
+          name: 'cache-create',
+          maxSizeBytes: 1_000,
+          resolveSignedUrl: resolver,
+        } as CacheConfig,
+      });
+
+      const passed = mockNative.create.mock.calls[0][0].config;
+      expect(passed.name).toBe('cache-create');
+      expect(passed.maxSizeBytes).toBe(1_000);
+      expect(passed.resolveSignedUrl).toBeUndefined();
+    });
+
+    it('handles missing config gracefully (no resolver to store)', async () => {
+      mockNative.create.mockResolvedValue({ cacheId: 'cache-bare' });
+      // The override path guards against `options.config` being undefined.
+      const res = await MediaCache.create({
+        config: undefined as unknown as CacheConfig,
+      });
+      expect(res.cacheId).toBe('cache-bare');
+      expect(mockNative.create).toHaveBeenCalledWith({ config: {} });
+    });
+  });
+
+  // ── destroy ───────────────────────────────────────────────────────────────
+
+  describe('destroy', () => {
+    it('forwards to native', async () => {
+      stubCreate('cache-destroy');
+      await MediaCache.create({ config: { name: 'cache-destroy' } });
+
+      mockNative.destroy.mockResolvedValue(undefined);
+      await MediaCache.destroy({ cacheId: 'cache-destroy' });
+      expect(mockNative.destroy).toHaveBeenCalledWith({
+        cacheId: 'cache-destroy',
+      });
+    });
+
+    it('removes a stored resolver so future get() calls do not re-invoke it', async () => {
+      const resolver = vi.fn().mockResolvedValue({
+        url: 'https://signed.test/a?sig=1',
+        expiresAt: 0,
+      });
+
+      await createCache(
+        'cache-destroy-resolver',
+        { name: 'cache-destroy-resolver' },
+        resolver,
+      );
+
+      // Destroy clears the resolver map entry.
+      mockNative.destroy.mockResolvedValue(undefined);
+      await MediaCache.destroy({ cacheId: 'cache-destroy-resolver' });
+
+      // Re-create the same cacheId without a resolver. `get` must not call
+      // the old (now-removed) resolver.
+      stubCreate('cache-destroy-resolver');
+      await MediaCache.create({
+        config: { name: 'cache-destroy-resolver' },
+      });
+
+      mockNative.get.mockResolvedValue({
+        uri: 'file:///x',
+        key: 'https://cdn.test/a',
+        sizeBytes: 1,
+        fromCache: true,
+      });
+      await MediaCache.get({
+        cacheId: 'cache-destroy-resolver',
+        url: 'https://cdn.test/a',
+      });
+
+      expect(resolver).not.toHaveBeenCalled();
+    });
+  });
+
+  // ── get — no resolver ─────────────────────────────────────────────────────
+
+  describe('get (no resolver)', () => {
+    beforeEach(async () => {
+      await createCache('cache-plain');
+    });
+    afterEach(async () => {
+      try {
+        await MediaCache.destroy({ cacheId: 'cache-plain' });
+      } catch {}
+    });
+
+    it('passes through url + options unchanged', async () => {
+      mockNative.get.mockResolvedValue({
+        uri: 'file:///x',
+        key: 'https://cdn.test/a',
+        sizeBytes: 5,
+        fromCache: false,
+      });
+
+      await MediaCache.get({
+        cacheId: 'cache-plain',
+        url: 'https://cdn.test/a',
+        options: { strategy: 'network-first', ttl: 60 },
+      });
+
+      expect(mockNative.get).toHaveBeenCalledTimes(1);
+      expect(mockNative.get).toHaveBeenCalledWith({
+        cacheId: 'cache-plain',
+        url: 'https://cdn.test/a',
+        options: { strategy: 'network-first', ttl: 60 },
+      });
+    });
+
+    it('returns the native result unchanged on success', async () => {
+      const raw = {
+        uri: 'file:///hit',
+        key: 'https://cdn.test/a',
+        sizeBytes: 123,
+        fromCache: true,
+      };
+      mockNative.get.mockResolvedValue(raw);
+
+      const result = await MediaCache.get({
+        cacheId: 'cache-plain',
+        url: 'https://cdn.test/a',
+      });
+
+      expect(result).toEqual(raw);
+    });
+
+    it('normalises a native empty-placeholder result to null', async () => {
+      // Native plugins (Android/iOS) return `{ uri: '', key: '', sizeBytes: 0,
+      // fromCache: false }` when the underlying get returned null. The Proxy
+      // must convert that to `null`.
+      mockNative.get.mockResolvedValue({
+        uri: '',
+        key: '',
+        sizeBytes: 0,
+        fromCache: false,
+      });
+
+      const result = await MediaCache.get({
+        cacheId: 'cache-plain',
+        url: 'https://cdn.test/missing',
+      });
+
+      expect(result).toBeNull();
+    });
+
+    it('rethrows native errors that are not 403/forbidden', async () => {
+      mockNative.get.mockRejectedValue(new Error('boom-500'));
+
+      await expect(
+        MediaCache.get({
+          cacheId: 'cache-plain',
+          url: 'https://cdn.test/a',
+        }),
+      ).rejects.toThrow('boom-500');
+    });
+  });
+
+  // ── get — per-request resolver ────────────────────────────────────────────
+
+  describe('get (per-request resolver)', () => {
+    beforeEach(async () => {
+      await createCache('cache-req-resolver');
+    });
+    afterEach(async () => {
+      try {
+        await MediaCache.destroy({ cacheId: 'cache-req-resolver' });
+      } catch {}
+    });
+
+    it('calls the resolver, swaps the URL, strips the fn, and forwards a cacheKey', async () => {
+      const resolver = vi.fn().mockResolvedValue({
+        url: 'https://signed.test/a?sig=abc',
+        expiresAt: 0,
+      });
+      mockNative.get.mockResolvedValue({
+        uri: 'file:///x',
+        key: 'https://cdn.test/a',
+        sizeBytes: 5,
+        fromCache: false,
+      });
+
+      await MediaCache.get({
+        cacheId: 'cache-req-resolver',
+        url: 'https://cdn.test/a',
+        options: { resolveSignedUrl: resolver, strategy: 'cache-first' },
+      });
+
+      // Resolver invoked with the cacheKey (== original url when not explicit).
+      expect(resolver).toHaveBeenCalledTimes(1);
+      expect(resolver).toHaveBeenCalledWith('https://cdn.test/a');
+
+      // Native called with the *resolved* URL and no function.
+      expect(mockNative.get).toHaveBeenCalledTimes(1);
+      const passed = mockNative.get.mock.calls[0][0];
+      expect(passed.url).toBe('https://signed.test/a?sig=abc');
+      expect(passed.options).not.toHaveProperty('resolveSignedUrl');
+      // cacheKey must be set to the original url so native dedupes by stable key.
+      expect(passed.options.cacheKey).toBe('https://cdn.test/a');
+      expect(passed.options.strategy).toBe('cache-first');
+    });
+
+    it('accepts a bare-string resolver result (not just { url })', async () => {
+      const resolver = vi
+        .fn()
+        .mockResolvedValue('https://signed.test/a?sig=raw');
+      mockNative.get.mockResolvedValue({
+        uri: 'file:///x',
+        key: 'k',
+        sizeBytes: 1,
+        fromCache: false,
+      });
+
+      await MediaCache.get({
+        cacheId: 'cache-req-resolver',
+        url: 'https://cdn.test/a',
+        options: { resolveSignedUrl: resolver as SignedUrlResolver },
+      });
+
+      const passed = mockNative.get.mock.calls[0][0];
+      expect(passed.url).toBe('https://signed.test/a?sig=raw');
+    });
+
+    it('falls back to the original URL if the resolver returns a nullish result', async () => {
+      const resolver = vi.fn().mockResolvedValue(null);
+      mockNative.get.mockResolvedValue({
+        uri: 'file:///x',
+        key: 'k',
+        sizeBytes: 1,
+        fromCache: false,
+      });
+
+      await MediaCache.get({
+        cacheId: 'cache-req-resolver',
+        url: 'https://cdn.test/original',
+        options: { resolveSignedUrl: resolver as SignedUrlResolver },
+      });
+
+      const passed = mockNative.get.mock.calls[0][0];
+      expect(passed.url).toBe('https://cdn.test/original');
+    });
+
+    it('respects an explicit cacheKey when invoking the resolver and native', async () => {
+      const resolver = vi.fn().mockResolvedValue({
+        url: 'https://signed.test/kkey?sig=k',
+        expiresAt: 0,
+      });
+      mockNative.get.mockResolvedValue({
+        uri: 'file:///x',
+        key: 'stable-key',
+        sizeBytes: 1,
+        fromCache: false,
+      });
+
+      await MediaCache.get({
+        cacheId: 'cache-req-resolver',
+        url: 'https://cdn.test/dynamic?v=1',
+        options: {
+          cacheKey: 'stable-key',
+          resolveSignedUrl: resolver as SignedUrlResolver,
+        },
+      });
+
+      // Resolver receives the stable cacheKey, not the raw URL.
+      expect(resolver).toHaveBeenCalledWith('stable-key');
+      // Native gets the resolved URL and the explicit cacheKey preserved.
+      const passed = mockNative.get.mock.calls[0][0];
+      expect(passed.url).toBe('https://signed.test/kkey?sig=k');
+      expect(passed.options.cacheKey).toBe('stable-key');
+    });
+  });
+
+  // ── get — config-level resolver ───────────────────────────────────────────
+
+  describe('get (config-level resolver)', () => {
+    it('uses the config-level resolver when no per-request one is provided', async () => {
+      const configResolver = vi.fn().mockResolvedValue({
+        url: 'https://signed.test/cfg?sig=cfg',
+        expiresAt: 0,
+      });
+      await createCache('cache-cfg-resolver', {}, configResolver);
+
+      mockNative.get.mockResolvedValue({
+        uri: 'file:///x',
+        key: 'k',
+        sizeBytes: 1,
+        fromCache: false,
+      });
+      await MediaCache.get({
+        cacheId: 'cache-cfg-resolver',
+        url: 'https://cdn.test/cfg',
+      });
+
+      expect(configResolver).toHaveBeenCalledTimes(1);
+      const passed = mockNative.get.mock.calls[0][0];
+      expect(passed.url).toBe('https://signed.test/cfg?sig=cfg');
+
+      await MediaCache.destroy({ cacheId: 'cache-cfg-resolver' });
+    });
+
+    it('lets a per-request resolver take precedence over the config-level one', async () => {
+      const configResolver = vi.fn().mockResolvedValue({
+        url: 'https://signed.test/cfg',
+        expiresAt: 0,
+      });
+      const reqResolver = vi.fn().mockResolvedValue({
+        url: 'https://signed.test/req',
+        expiresAt: 0,
+      });
+      await createCache('cache-both-resolver', {}, configResolver);
+
+      mockNative.get.mockResolvedValue({
+        uri: 'file:///x',
+        key: 'k',
+        sizeBytes: 1,
+        fromCache: false,
+      });
+      await MediaCache.get({
+        cacheId: 'cache-both-resolver',
+        url: 'https://cdn.test/x',
+        options: { resolveSignedUrl: reqResolver as SignedUrlResolver },
+      });
+
+      expect(reqResolver).toHaveBeenCalledTimes(1);
+      expect(configResolver).not.toHaveBeenCalled();
+      const passed = mockNative.get.mock.calls[0][0];
+      expect(passed.url).toBe('https://signed.test/req');
+
+      await MediaCache.destroy({ cacheId: 'cache-both-resolver' });
+    });
+  });
+
+  // ── get — 403 signed-URL retry ────────────────────────────────────────────
+
+  describe('get (403 signed-URL retry)', () => {
+    afterEach(async () => {
+      try {
+        await MediaCache.destroy({ cacheId: 'cache-retry' });
+      } catch {}
+    });
+
+    it('retries with a fresh URL when native returns null (cache-first)', async () => {
+      const resolver = vi
+        .fn()
+        .mockResolvedValueOnce({
+          url: 'https://signed.test/a?sig=stale',
+          expiresAt: 0,
+        })
+        .mockResolvedValueOnce({
+          url: 'https://signed.test/a?sig=fresh',
+          expiresAt: 0,
+        });
+      await createCache('cache-retry', {}, resolver);
+
+      // First native call returns null (empty placeholder), second succeeds.
+      mockNative.get
+        .mockResolvedValueOnce({
+          uri: '',
+          key: '',
+          sizeBytes: 0,
+          fromCache: false,
+        })
+        .mockResolvedValueOnce({
+          uri: 'file:///hit',
+          key: 'https://cdn.test/a',
+          sizeBytes: 42,
+          fromCache: false,
+        });
+
+      const result = await MediaCache.get({
+        cacheId: 'cache-retry',
+        url: 'https://cdn.test/a',
+      });
+
+      expect(resolver).toHaveBeenCalledTimes(2);
+      expect(mockNative.get).toHaveBeenCalledTimes(2);
+      expect(mockNative.get.mock.calls[0][0].url).toBe(
+        'https://signed.test/a?sig=stale',
+      );
+      expect(mockNative.get.mock.calls[1][0].url).toBe(
+        'https://signed.test/a?sig=fresh',
+      );
+      expect(result).not.toBeNull();
+      expect(result?.sizeBytes).toBe(42);
+    });
+
+    it('retries after native throws a 403-shaped error', async () => {
+      const resolver = vi
+        .fn()
+        .mockResolvedValueOnce({
+          url: 'https://signed.test/a?sig=stale',
+          expiresAt: 0,
+        })
+        .mockResolvedValueOnce({
+          url: 'https://signed.test/a?sig=fresh',
+          expiresAt: 0,
+        });
+      await createCache('cache-retry', {}, resolver);
+
+      mockNative.get
+        .mockRejectedValueOnce(new Error('HTTP 403 Forbidden'))
+        .mockResolvedValueOnce({
+          uri: 'file:///hit',
+          key: 'https://cdn.test/a',
+          sizeBytes: 9,
+          fromCache: false,
+        });
+
+      const result = await MediaCache.get({
+        cacheId: 'cache-retry',
+        url: 'https://cdn.test/a',
+      });
+
+      expect(resolver).toHaveBeenCalledTimes(2);
+      expect(mockNative.get).toHaveBeenCalledTimes(2);
+      expect(result?.sizeBytes).toBe(9);
+    });
+
+    it('does NOT retry when strategy is cache-only', async () => {
+      const resolver = vi.fn().mockResolvedValue({
+        url: 'https://signed.test/a?sig=1',
+        expiresAt: 0,
+      });
+      await createCache('cache-retry', {}, resolver);
+
+      mockNative.get.mockResolvedValue({
+        uri: '',
+        key: '',
+        sizeBytes: 0,
+        fromCache: false,
+      });
+
+      const result = await MediaCache.get({
+        cacheId: 'cache-retry',
+        url: 'https://cdn.test/a',
+        options: { strategy: 'cache-only' },
+      });
+
+      expect(result).toBeNull();
+      // Resolver called exactly once (initial URL sign), no retry.
+      expect(resolver).toHaveBeenCalledTimes(1);
+      expect(mockNative.get).toHaveBeenCalledTimes(1);
+    });
+
+    it('does NOT retry when the refreshed URL equals the original', async () => {
+      // If the resolver returns the exact same URL, we must not re-call native.
+      const sameUrl = { url: 'https://signed.test/a?sig=same', expiresAt: 0 };
+      const resolver = vi.fn().mockResolvedValue(sameUrl);
+      await createCache('cache-retry', {}, resolver);
+
+      mockNative.get.mockResolvedValue({
+        uri: '',
+        key: '',
+        sizeBytes: 0,
+        fromCache: false,
+      });
+
+      const result = await MediaCache.get({
+        cacheId: 'cache-retry',
+        url: 'https://cdn.test/a',
+      });
+
+      expect(result).toBeNull();
+      // Initial + retry call = 2 resolver invocations, but only 1 native call
+      // because the retry URL matched the original.
+      expect(resolver).toHaveBeenCalledTimes(2);
+      expect(mockNative.get).toHaveBeenCalledTimes(1);
+    });
+
+    it('rethrows non-403 errors instead of treating them as retryable', async () => {
+      const resolver = vi
+        .fn()
+        .mockResolvedValue({ url: 'https://signed.test/a', expiresAt: 0 });
+      await createCache('cache-retry', {}, resolver);
+
+      mockNative.get.mockRejectedValue(new Error('network unreachable'));
+
+      await expect(
+        MediaCache.get({
+          cacheId: 'cache-retry',
+          url: 'https://cdn.test/a',
+        }),
+      ).rejects.toThrow('network unreachable');
+      expect(mockNative.get).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // ── Proxy pass-through ────────────────────────────────────────────────────
+
+  describe('Proxy pass-through', () => {
+    it('routes non-overridden methods straight to the native plugin', async () => {
+      mockNative.has.mockResolvedValue({ hit: true });
+      mockNative.invalidate.mockResolvedValue({ removed: 1 });
+      mockNative.clear.mockResolvedValue(undefined);
+      mockNative.getStats.mockResolvedValue({
+        entries: 3,
+        sizeBytes: 10,
+        hits: 2,
+        misses: 1,
+      });
+
+      const hasResult = await MediaCache.has({
+        cacheId: 'x',
+        url: 'https://cdn.test/a',
+      });
+      const invResult = await MediaCache.invalidate({
+        cacheId: 'x',
+        url: 'https://cdn.test/a',
+      });
+      await MediaCache.clear({ cacheId: 'x' });
+      const stats = await MediaCache.getStats({ cacheId: 'x' });
+
+      expect(hasResult).toEqual({ hit: true });
+      expect(invResult).toEqual({ removed: 1 });
+      expect(stats.entries).toBe(3);
+
+      expect(mockNative.has).toHaveBeenCalledWith({
+        cacheId: 'x',
+        url: 'https://cdn.test/a',
+      });
+      expect(mockNative.invalidate).toHaveBeenCalledWith({
+        cacheId: 'x',
+        url: 'https://cdn.test/a',
+      });
+      expect(mockNative.clear).toHaveBeenCalledWith({ cacheId: 'x' });
+      expect(mockNative.getStats).toHaveBeenCalledWith({ cacheId: 'x' });
+    });
+  });
+});
