@@ -2,8 +2,11 @@
 #include "cache_index.h"
 #include "download_manager.h"
 #include "event_emitter.h"
+#include <future>
+#include <mutex>
 #include <string>
 #include <functional>
+#include <unordered_map>
 #include <vector>
 
 namespace mediacache {
@@ -97,8 +100,17 @@ private:
     GetResult executeNetworkOnly(const std::string& key, const std::string& url, const GetOptions& opts);
 
     GetResult fetchAndStore(const std::string& key, const std::string& url, const GetOptions& opts);
+    GetResult fetchAndStoreLeader(const std::string& key, const std::string& url, const GetOptions& opts);
     bool isExpired(const CacheEntry& entry) const;
     std::string resolveKey(const std::string& url, const GetOptions& opts) const;
+
+    // §P1.5g: per-key in-flight coalescing for fetchAndStore.
+    // K concurrent callers for the same key trigger at most one HTTP fetch +
+    // one storage write + one set of download-lifecycle events. Per-caller
+    // observability (MediaRequested, CacheHit/CacheMiss) is emitted outside
+    // fetchAndStore and stays per-caller.
+    std::mutex inflightFetchMutex_;
+    std::unordered_map<std::string, std::shared_future<GetResult>> inflightFetches_;
 };
 
 /**

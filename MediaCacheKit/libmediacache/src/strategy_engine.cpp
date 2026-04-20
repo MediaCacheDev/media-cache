@@ -467,6 +467,50 @@ GetResult StrategyEngine::executeNetworkOnly(const std::string& key, const std::
 
 GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::string& url,
                                         const GetOptions& opts) {
+    // §P1.5g leader gate: only one concurrent caller per key executes the
+    // download + write + lifecycle-event emission. Others subscribe to the
+    // leader's shared_future<GetResult> and return the same result.
+    std::shared_future<GetResult> shared;
+    std::shared_ptr<std::promise<GetResult>> leaderPromise;
+    {
+        std::lock_guard<std::mutex> lk(inflightFetchMutex_);
+        auto it = inflightFetches_.find(key);
+        if (it != inflightFetches_.end()) {
+            shared = it->second;
+        } else {
+            leaderPromise = std::make_shared<std::promise<GetResult>>();
+            shared = leaderPromise->get_future().share();
+            inflightFetches_[key] = shared;
+        }
+    }
+
+    if (!leaderPromise) {
+        // Subscriber — block until the leader publishes its GetResult.
+        return shared.get();
+    }
+
+    GetResult result;
+    try {
+        result = fetchAndStoreLeader(key, url, opts);
+    } catch (...) {
+        {
+            std::lock_guard<std::mutex> lk(inflightFetchMutex_);
+            inflightFetches_.erase(key);
+        }
+        leaderPromise->set_exception(std::current_exception());
+        throw;
+    }
+
+    {
+        std::lock_guard<std::mutex> lk(inflightFetchMutex_);
+        inflightFetches_.erase(key);
+    }
+    leaderPromise->set_value(result);
+    return result;
+}
+
+GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std::string& url,
+                                              const GetOptions& opts) {
     std::string resolvedUrl = url;
     int64_t signedUrlExpiresAt = 0;
     const auto& resolver = opts.resolveSignedUrl ? opts.resolveSignedUrl : resolveSignedUrl_;
