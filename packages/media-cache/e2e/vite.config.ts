@@ -186,6 +186,186 @@ function requestCounterPlugin(): Plugin {
             return;
           }
 
+          // ── HLS: manifest + media playlists + segments + key ──
+          // Layout (relative to /cdn/hls/):
+          //   master.m3u8           → master playlist referencing 720p + 480p
+          //   {variant}.m3u8        → media playlist with N segments (default 3)
+          //   {variant}/seg{N}.ts   → binary segment, deterministic body
+          //   key.bin               → 16-byte AES-128 key
+          // All paths served with plausible Content-Type values so that
+          // the SDK's classify-by-extension helpers behave realistically.
+          if (parsed.pathname.startsWith("/cdn/hls/")) {
+            const rel = parsed.pathname.slice("/cdn/hls/".length);
+
+            if (rel === "master.m3u8") {
+              const body = [
+                "#EXTM3U",
+                "#EXT-X-VERSION:3",
+                "#EXT-X-STREAM-INF:BANDWIDTH=1280000,RESOLUTION=1280x720,CODECS=\"avc1.64001f,mp4a.40.2\"",
+                "720p.m3u8",
+                "#EXT-X-STREAM-INF:BANDWIDTH=640000,RESOLUTION=854x480,CODECS=\"avc1.640020,mp4a.40.2\"",
+                "480p.m3u8",
+                "",
+              ].join("\n");
+              res.writeHead(200, {
+                "Content-Type": "application/vnd.apple.mpegurl",
+                "Content-Length": String(Buffer.byteLength(body)),
+                "Cache-Control": cc,
+              });
+              res.end(body);
+              return;
+            }
+
+            const mediaPlaylistMatch = rel.match(/^(720p|480p)\.m3u8$/);
+            if (mediaPlaylistMatch) {
+              const variant = mediaPlaylistMatch[1];
+              const segCount = parseInt(parsed.searchParams.get("segCount") ?? "3", 10);
+              const lines = [
+                "#EXTM3U",
+                "#EXT-X-VERSION:3",
+                "#EXT-X-TARGETDURATION:10",
+                "#EXT-X-MEDIA-SEQUENCE:0",
+              ];
+              for (let i = 0; i < segCount; i++) {
+                lines.push("#EXTINF:9.009,");
+                lines.push(`${variant}/seg${i}.ts`);
+              }
+              lines.push("#EXT-X-ENDLIST");
+              lines.push("");
+              const body = lines.join("\n");
+              res.writeHead(200, {
+                "Content-Type": "application/vnd.apple.mpegurl",
+                "Content-Length": String(Buffer.byteLength(body)),
+                "Cache-Control": cc,
+              });
+              res.end(body);
+              return;
+            }
+
+            const segMatch = rel.match(/^(720p|480p)\/seg(\d+)\.ts$/);
+            if (segMatch) {
+              const [, variant, idxStr] = segMatch;
+              const idx = parseInt(idxStr, 10);
+              const size = parseInt(parsed.searchParams.get("size") ?? "1024", 10);
+              const body = Buffer.alloc(size);
+              const seed = (variant === "720p" ? 0x70 : 0x40) ^ idx;
+              for (let i = 0; i < size; i++) body[i] = (i + seed) & 0xff;
+              res.writeHead(200, {
+                "Content-Type": "video/mp2t",
+                "Content-Length": String(size),
+                "Cache-Control": cc,
+              });
+              res.end(body);
+              return;
+            }
+
+            if (rel === "key.bin") {
+              const key = Buffer.alloc(16);
+              for (let i = 0; i < 16; i++) key[i] = (i * 13) & 0xff;
+              res.writeHead(200, {
+                "Content-Type": "application/octet-stream",
+                "Content-Length": "16",
+                "Cache-Control": "max-age=86400",
+              });
+              res.end(key);
+              return;
+            }
+
+            res.writeHead(404, { "Content-Type": "text/plain" });
+            res.end("hls path not found");
+            return;
+          }
+
+          // ── DASH: MPD manifest + init + media segments ─────────
+          // Layout (relative to /cdn/dash/):
+          //   manifest.mpd          → MPD with 2 video reps + 1 audio rep
+          //   video_{rep}_init.mp4  → init segment for a representation
+          //   video_{rep}_seg{N}.m4s → media segment
+          //   audio_init.mp4        → audio init
+          //   audio_seg{N}.m4s      → audio segment
+          if (parsed.pathname.startsWith("/cdn/dash/")) {
+            const rel = parsed.pathname.slice("/cdn/dash/".length);
+
+            if (rel === "manifest.mpd") {
+              const body = `<?xml version="1.0"?>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011"
+     type="static"
+     mediaPresentationDuration="PT20S"
+     minBufferTime="PT2S">
+  <Period id="1" duration="PT20S">
+    <AdaptationSet mimeType="video/mp4" contentType="video">
+      <Representation id="v720" bandwidth="1500000" width="1280" height="720" codecs="avc1.64001f">
+        <SegmentTemplate media="video_v720_seg$Number$.m4s"
+                         initialization="video_v720_init.mp4"
+                         startNumber="1"
+                         timescale="1000"
+                         duration="4000"/>
+      </Representation>
+      <Representation id="v480" bandwidth="600000" width="854" height="480" codecs="avc1.640020">
+        <SegmentTemplate media="video_v480_seg$Number$.m4s"
+                         initialization="video_v480_init.mp4"
+                         startNumber="1"
+                         timescale="1000"
+                         duration="4000"/>
+      </Representation>
+    </AdaptationSet>
+    <AdaptationSet mimeType="audio/mp4" contentType="audio">
+      <Representation id="audio_en" bandwidth="128000" codecs="mp4a.40.2">
+        <SegmentTemplate media="audio_seg$Number$.m4s"
+                         initialization="audio_init.mp4"
+                         startNumber="1"
+                         timescale="1000"
+                         duration="4000"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>`;
+              res.writeHead(200, {
+                "Content-Type": "application/dash+xml",
+                "Content-Length": String(Buffer.byteLength(body)),
+                "Cache-Control": cc,
+              });
+              res.end(body);
+              return;
+            }
+
+            const initMatch = rel.match(/^(video_v720|video_v480|audio)_init\.mp4$/);
+            if (initMatch) {
+              const size = 256;
+              const body = Buffer.alloc(size);
+              const seed = initMatch[1].charCodeAt(6);
+              for (let i = 0; i < size; i++) body[i] = (i + seed) & 0xff;
+              res.writeHead(200, {
+                "Content-Type": "video/mp4",
+                "Content-Length": String(size),
+                "Cache-Control": cc,
+              });
+              res.end(body);
+              return;
+            }
+
+            const segMatch = rel.match(/^(video_v720|video_v480|audio)_seg(\d+)\.m4s$/);
+            if (segMatch) {
+              const [, rep, idxStr] = segMatch;
+              const idx = parseInt(idxStr, 10);
+              const size = parseInt(parsed.searchParams.get("size") ?? "2048", 10);
+              const body = Buffer.alloc(size);
+              const seed = (rep.charCodeAt(6) ^ idx) & 0xff;
+              for (let i = 0; i < size; i++) body[i] = (i + seed) & 0xff;
+              res.writeHead(200, {
+                "Content-Type": "video/iso.segment",
+                "Content-Length": String(size),
+                "Cache-Control": cc,
+              });
+              res.end(body);
+              return;
+            }
+
+            res.writeHead(404, { "Content-Type": "text/plain" });
+            res.end("dash path not found");
+            return;
+          }
+
           // ── Video: range-aware route (/cdn/video/*?size=N) ──
           // Supports Range requests → 206, full requests → 200.
           // Each byte is deterministic: (index & 0xff) so tests can verify content.
@@ -268,6 +448,8 @@ export default defineConfig({
       ),
       "media-cache/solid": path.resolve(__dirname, "../src/solid/index.ts"),
       "media-cache/state-store": path.resolve(__dirname, "../src/state-store.ts"),
+      "media-cache/hls": path.resolve(__dirname, "../src/hls/index.ts"),
+      "media-cache/dash": path.resolve(__dirname, "../src/dash/index.ts"),
     },
   },
 });

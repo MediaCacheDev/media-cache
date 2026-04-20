@@ -6,6 +6,16 @@ import {
 import { keyToFilename } from "media-cache/sw";
 import { createMediaCache } from "media-cache/core";
 import { MemoryStorageAdapter } from "media-cache/memory";
+import {
+  parseHlsManifest,
+  createHlsSession,
+  createHlsCacheLoader,
+} from "media-cache/hls";
+import {
+  parseDashMpd,
+  createDashSession,
+  attachDashCacheInterceptor,
+} from "media-cache/dash";
 
 declare global {
   interface Window {
@@ -26,6 +36,12 @@ declare global {
     CacheApiStorageAdapter: typeof CacheApiStorageAdapter;
     IndexedDBStorageAdapter: typeof IndexedDBStorageAdapter;
     MemoryStorageAdapter: typeof MemoryStorageAdapter;
+    parseHlsManifest: typeof parseHlsManifest;
+    createHlsSession: typeof createHlsSession;
+    createHlsCacheLoader: typeof createHlsCacheLoader;
+    parseDashMpd: typeof parseDashMpd;
+    createDashSession: typeof createDashSession;
+    attachDashCacheInterceptor: typeof attachDashCacheInterceptor;
     HARNESS_READY: boolean;
   }
 }
@@ -102,4 +118,10 @@ window.OPFSStorageAdapter = OPFSStorageAdapter;
 window.CacheApiStorageAdapter = CacheApiStorageAdapter;
 window.IndexedDBStorageAdapter = IndexedDBStorageAdapter;
 window.MemoryStorageAdapter = MemoryStorageAdapter;
+window.parseHlsManifest = parseHlsManifest;
+window.createHlsSession = createHlsSession;
+window.createHlsCacheLoader = createHlsCacheLoader;
+window.parseDashMpd = parseDashMpd;
+window.createDashSession = createDashSession;
+window.attachDashCacheInterceptor = attachDashCacheInterceptor;
 window.HARNESS_READY = true;
