@@ -1,0 +1,18 @@
+#  §P1.5g end-to-end verification for Capacitor: K parallel cache.get calls
+#  on the same cold URL must produce exactly 1 HTTP fetch + 1 set of
+#  download-lifecycle / store events, but K mediaRequested + K cacheMiss
+#  events. The native test `test_concurrent_gets.cpp` covers this at the
+#  engine level; this flow pins the same contract across the JS ↔ Capacitor
+#  bridge ↔ native C++ stack.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/event-cold-fanin"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 45000
+- assertVisible: "RESULT OK"

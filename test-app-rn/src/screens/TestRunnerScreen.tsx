@@ -762,6 +762,118 @@ export function TestRunnerScreen() {
         }
       },
     },
+    {
+      id: 'event-cold-fanin',
+      label:
+        '§P1.5g: K parallel gets on SAME cold URL — 1 fetch / 1 download lifecycle / K mediaRequested+cacheMiss',
+      fn: async () => {
+        // Closes the bridge-level gap for §P1.5g "deduplicate work, not
+        // observability". Fires K concurrent get() calls on the same cold
+        // URL and asserts that:
+        //   - Exactly 1 HTTP request reaches the test server
+        //     (confirmed by /_counts endpoint).
+        //   - Exactly 1 downloadStarted / downloadCompleted / cacheStored
+        //     event is emitted at the JS bridge side (per-work).
+        //   - K mediaRequested and K cacheMiss events are emitted at the
+        //     JS bridge side (per-caller).
+        //   - All K callers resolve with the same cached result.
+        //
+        // We tag the URL with a unique token and __delay_ms=200 so the
+        // leader's HTTP fetch is parked long enough for the K-1 follower
+        // callers to subscribe to the shared in-flight promise inside the
+        // native leader gate (otherwise a too-fast leader would cause
+        // stragglers to observe cacheHit instead of cacheMiss).
+        await backend.clear();
+        const K = 5;
+        const token = `cold-fanin-${Date.now()}`;
+        const url = `${TEST_SERVER}/image/a?${token}=1&__delay_ms=200`;
+
+        const resetResp = await fetch(`${TEST_SERVER}/_counts/reset`, {
+          method: 'POST',
+        });
+        if (!resetResp.ok) throw new Error('counter reset failed');
+
+        const counters = {
+          mediaRequested: 0,
+          downloadStarted: 0,
+          downloadCompleted: 0,
+          cacheMiss: 0,
+          cacheHit: 0,
+          cacheStored: 0,
+        };
+        const unsubs = [
+          backend.on('mediaRequested', () => {
+            counters.mediaRequested++;
+          }),
+          backend.on('downloadStarted', () => {
+            counters.downloadStarted++;
+          }),
+          backend.on('downloadCompleted', () => {
+            counters.downloadCompleted++;
+          }),
+          backend.on('cacheMiss', () => {
+            counters.cacheMiss++;
+          }),
+          backend.on('cacheHit', () => {
+            counters.cacheHit++;
+          }),
+          backend.on('cacheStored', () => {
+            counters.cacheStored++;
+          }),
+        ];
+
+        try {
+          const results = await Promise.all(
+            Array.from({ length: K }, () => backend.get(url)),
+          );
+          await new Promise((r) => setTimeout(r, 500));
+
+          const sizes = results.map((r) => r.sizeBytes);
+          const allSameSize = sizes.every((s) => s === sizes[0] && s > 0);
+
+          const encodedUrl = encodeURIComponent(
+            url.replace(TEST_SERVER, ''),
+          );
+          const httpResp = await fetch(
+            `${TEST_SERVER}/_counts?url=${encodedUrl}`,
+          );
+          const httpJson = (await httpResp.json()) as { count: number };
+          const httpRequests = httpJson.count;
+
+          const resolvedKey = results[0]?.key;
+          const list = await backend.list();
+          const entry = resolvedKey
+            ? list.find((e) => e.key === resolvedKey)
+            : undefined;
+
+          return {
+            ok:
+              counters.mediaRequested === K &&
+              counters.cacheMiss === K &&
+              counters.cacheHit === 0 &&
+              counters.downloadStarted === 1 &&
+              counters.downloadCompleted === 1 &&
+              counters.cacheStored === 1 &&
+              httpRequests === 1 &&
+              allSameSize &&
+              !!entry,
+            data: {
+              K,
+              url,
+              ...counters,
+              httpRequests,
+              resultsReturned: results.length,
+              allSameSize,
+              entryExists: !!entry,
+              resolvedKey,
+              listCount: list.length,
+            },
+          };
+        } finally {
+          for (const u of unsubs) u();
+        }
+      },
+    },
     // ── Signed URL tests (require test-server /signed/* endpoint) ──
     {
       id: 'signed-url-resolve',

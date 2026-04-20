@@ -24,6 +24,27 @@ static dispatch_queue_t MCBackgroundQueue(void) {
     return queue;
 }
 
+// Concurrent queue dedicated to `get()`. We can't make the general
+// MCBackgroundQueue concurrent without auditing every handler on it
+// (create/destroy/listener registration have ordering requirements), but
+// `get()` is the one method that MUST support K parallel calls racing
+// into libmediacache's leader gate to satisfy the §P1.5g contract
+// ("deduplicate work, not observability"). A serial queue here would
+// cause follower callers to arrive after the leader has already written
+// to cache, so they'd observe `cacheHit` instead of `cacheMiss` — which
+// broke e2e-rn-ios until this separation. libmediacache is internally
+// thread-safe (the Swift MediaCacheKit, Flutter iOS, and Capacitor iOS
+// bindings all call `cache->get(...)` from concurrent dispatch queues).
+static dispatch_queue_t MCGetQueue(void) {
+    static dispatch_queue_t queue;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        queue = dispatch_queue_create("com.mediacache.reactnative.get",
+                                      DISPATCH_QUEUE_CONCURRENT);
+    });
+    return queue;
+}
+
 static NSDictionary* statsToDict(const mediacache::MediaCache::CacheStats& s) {
     return @{
         @"totalSize": @(s.totalSize),
@@ -437,7 +458,13 @@ RCT_EXPORT_METHOD(get:(double)instanceId
         reject(@"CACHE_ERROR", @"Invalid instance", nil);
         return;
     }
-    dispatch_async(MCBackgroundQueue(), ^{
+    // Intentionally on the CONCURRENT get-queue (not the serial
+    // MCBackgroundQueue). See `MCGetQueue()` comment: K parallel `get()`
+    // calls from JS must actually race at the C++ layer to satisfy §P1.5g
+    // ("deduplicate work, not observability"). A serial queue here would
+    // serialise followers behind the leader → follower callers would
+    // observe `cacheHit` instead of `cacheMiss`.
+    dispatch_async(MCGetQueue(), ^{
         @try {
             mediacache::GetOptions opts;
             opts.strategy = static_cast<mediacache::CacheStrategy>(
@@ -816,84 +843,92 @@ RCT_EXPORT_METHOD(on:(double)instanceId
                   eventType:(double)eventType
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
-    dispatch_async(MCBackgroundQueue(), ^{
-        @try {
-            int instId = (int)instanceId;
-            int typeInt = (int)eventType;
-            auto* cache = [self cacheForInstance:instId];
-            if (!cache) {
-                reject(@"ON_ERROR", @"Invalid instance", nil);
-                return;
-            }
+    // IMPORTANT: listener registration runs SYNCHRONOUSLY on the RN method
+    // queue (no `dispatch_async`). If we punted this to `MCBackgroundQueue`
+    // it would race with `get()` calls on `MCGetQueue` (they're separate
+    // queues — see MCGetQueue comment). A follower `get()` dispatched
+    // immediately after a JS-side `backend.on(...)` could reach the C++
+    // layer and emit `mediaRequested` / `cacheMiss` before the C++ event
+    // callback was registered — silently dropping events. libmediacache's
+    // `cache->on(...)` is an in-memory listener-map insert, cheap enough
+    // to block the method queue on. This mirrors the same fix applied to
+    // RN Android's `MediaCacheModule.on()`.
+    @try {
+        int instId = (int)instanceId;
+        int typeInt = (int)eventType;
+        auto* cache = [self cacheForInstance:instId];
+        if (!cache) {
+            reject(@"ON_ERROR", @"Invalid instance", nil);
+            return;
+        }
 
-            // Decide under the lock whether we're the first subscriber for
-            // this (instance, type) pair. Only the first subscriber installs
-            // a C++-level callback; subsequent subscribers bump the refcount
-            // and share it. This keeps every real C++ event to a single
-            // `sendEventWithName:@"MediaCacheEvent"` regardless of how many
-            // JS listeners are attached — the JS-side `NativeEventEmitter`
-            // filter fans back out to each subscriber exactly once.
-            int listenerId;
-            bool needsRegister = false;
+        // Decide under the lock whether we're the first subscriber for
+        // this (instance, type) pair. Only the first subscriber installs
+        // a C++-level callback; subsequent subscribers bump the refcount
+        // and share it. This keeps every real C++ event to a single
+        // `sendEventWithName:@"MediaCacheEvent"` regardless of how many
+        // JS listeners are attached — the JS-side `NativeEventEmitter`
+        // filter fans back out to each subscriber exactly once.
+        int listenerId;
+        bool needsRegister = false;
+        {
+            std::lock_guard<std::mutex> lock(g_listenerMutex);
+            listenerId = g_nextListenerId++;
+            auto& typeMap = g_sharedSubs[instId];
+            auto it = typeMap.find(typeInt);
+            if (it != typeMap.end()) {
+                it->second.refCount++;
+            } else {
+                needsRegister = true;
+            }
+            g_listenerToSub[listenerId] = std::make_pair(instId, typeInt);
+        }
+
+        if (needsRegister) {
+            __weak MediaCacheModule *weakSelf = self;
+            int capturedInstanceId = instId;
+
+            auto unsub = cache->on(static_cast<mediacache::EventType>(typeInt),
+                [weakSelf, capturedInstanceId](const mediacache::CacheEvent& event) {
+                    MediaCacheModule *strongSelf = weakSelf;
+                    if (!strongSelf || !strongSelf->_hasListeners) return;
+                    NSString *key = [NSString stringWithUTF8String:event.key.c_str()];
+                    NSDictionary *body = @{
+                        @"instanceId": @(capturedInstanceId),
+                        @"type": @(static_cast<int>(event.type)),
+                        @"key": key,
+                        @"sizeBytes": @((double)event.sizeBytes),
+                        @"percent": @(event.percent),
+                    };
+                    [strongSelf sendEventWithName:@"MediaCacheEvent" body:body];
+                });
+
+            std::function<void()> losingRaceUnsub;
             {
                 std::lock_guard<std::mutex> lock(g_listenerMutex);
-                listenerId = g_nextListenerId++;
                 auto& typeMap = g_sharedSubs[instId];
                 auto it = typeMap.find(typeInt);
-                if (it != typeMap.end()) {
-                    it->second.refCount++;
+                if (it == typeMap.end()) {
+                    typeMap[typeInt] = SharedEventSub{std::move(unsub), 1};
                 } else {
-                    needsRegister = true;
+                    // Another thread beat us — bump the existing
+                    // refcount instead and discard our fresh sub.
+                    it->second.refCount++;
+                    losingRaceUnsub = std::move(unsub);
                 }
-                g_listenerToSub[listenerId] = std::make_pair(instId, typeInt);
             }
-
-            if (needsRegister) {
-                __weak MediaCacheModule *weakSelf = self;
-                int capturedInstanceId = instId;
-
-                auto unsub = cache->on(static_cast<mediacache::EventType>(typeInt),
-                    [weakSelf, capturedInstanceId](const mediacache::CacheEvent& event) {
-                        MediaCacheModule *strongSelf = weakSelf;
-                        if (!strongSelf || !strongSelf->_hasListeners) return;
-                        NSString *key = [NSString stringWithUTF8String:event.key.c_str()];
-                        NSDictionary *body = @{
-                            @"instanceId": @(capturedInstanceId),
-                            @"type": @(static_cast<int>(event.type)),
-                            @"key": key,
-                            @"sizeBytes": @((double)event.sizeBytes),
-                            @"percent": @(event.percent),
-                        };
-                        [strongSelf sendEventWithName:@"MediaCacheEvent" body:body];
-                    });
-
-                std::function<void()> losingRaceUnsub;
-                {
-                    std::lock_guard<std::mutex> lock(g_listenerMutex);
-                    auto& typeMap = g_sharedSubs[instId];
-                    auto it = typeMap.find(typeInt);
-                    if (it == typeMap.end()) {
-                        typeMap[typeInt] = SharedEventSub{std::move(unsub), 1};
-                    } else {
-                        // Another thread beat us — bump the existing
-                        // refcount instead and discard our fresh sub.
-                        it->second.refCount++;
-                        losingRaceUnsub = std::move(unsub);
-                    }
-                }
-                if (losingRaceUnsub) losingRaceUnsub();
-            }
-
-            if (!self->_listenerIds[@(instId)]) {
-                self->_listenerIds[@(instId)] = [NSMutableArray new];
-            }
-            [self->_listenerIds[@(instId)] addObject:@(listenerId)];
-
-            resolve(@(listenerId));
-        } @catch (NSException *exception) {
-            reject(@"ON_ERROR", exception.reason, nil);
+            if (losingRaceUnsub) losingRaceUnsub();
         }
-    });
+
+        if (!self->_listenerIds[@(instId)]) {
+            self->_listenerIds[@(instId)] = [NSMutableArray new];
+        }
+        [self->_listenerIds[@(instId)] addObject:@(listenerId)];
+
+        resolve(@(listenerId));
+    } @catch (NSException *exception) {
+        reject(@"ON_ERROR", exception.reason, nil);
+    }
 }
 
 RCT_EXPORT_METHOD(removeListener:(double)instanceId id:(double)listenerId) {

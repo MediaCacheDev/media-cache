@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+#
+# quiet-build.sh — run a build step with suppressed output.
+#
+# Usage: quiet-build.sh LABEL -- CMD [ARG...]
+#
+# Behaviour:
+#   - Runs CMD, capturing all stdout+stderr to  .build-logs/<LABEL>.log
+#   - Shows a single "→ <label> (log: …)" progress line up front.
+#   - On success, shows a ✓ summary line plus any BUILD/passed/failed
+#     one-liners from common build tools (Gradle, Flutter, Xcode, Maestro).
+#   - On failure, dumps the last N lines of the log (default 200) indented
+#     under a visible "FAILED" banner so errors are obvious, and exits
+#     with the same non-zero code.
+#
+# Rationale: the default `make e2e-*` runs produced multi-MB log streams
+# dominated by Gradle/CMake/pod chatter that drowns the actual failure
+# signal. This helper restores a signal-to-noise ratio where the user sees
+# per-step status + real errors, and can drill into the log file when
+# needed (`tail -f .build-logs/<label>.log` while the build runs).
+
+set -uo pipefail
+
+if [ $# -lt 3 ] || [ "$2" != "--" ]; then
+  echo "usage: $0 LABEL -- CMD [ARG...]" >&2
+  exit 2
+fi
+
+label="$1"; shift
+shift  # drop the "--" sentinel
+
+# Find repo root by walking up from this script's location; fall back to PWD.
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+repo_root="$(cd "$script_dir/.." && pwd)"
+log_dir="$repo_root/.build-logs"
+mkdir -p "$log_dir"
+logfile="$log_dir/$label.log"
+
+tail_lines="${QUIET_BUILD_TAIL_LINES:-200}"
+
+indent() { sed 's/^/    /'; }
+
+echo "  → $label (log: .build-logs/$label.log)"
+start_ts=$(date +%s 2>/dev/null || echo 0)
+
+if "$@" >"$logfile" 2>&1; then
+  end_ts=$(date +%s 2>/dev/null || echo 0)
+  dur=$((end_ts - start_ts))
+  # Surface the useful one-liners that build tools print at the end.
+  # Grep patterns matched: Gradle, Flutter, Xcode, Maestro summaries.
+  summary=$(
+    grep -E \
+      '^BUILD SUCCESSFUL|^BUILD FAILED|^[0-9]+ actionable tasks|^All tests passed|^[0-9]+ passed|tests? passed|tests? failed|^\*\* BUILD |^\*\* TEST |tests? total|Test Suites:|^\[Passed\]|^\[Failed\]' \
+      "$logfile" 2>/dev/null | tail -3 || true
+  )
+  if [ -n "$summary" ]; then
+    echo "$summary" | indent
+  fi
+  if [ "$dur" -gt 0 ]; then
+    echo "    ✓ $label (${dur}s)"
+  else
+    echo "    ✓ $label"
+  fi
+  exit 0
+else
+  ec=$?
+  end_ts=$(date +%s 2>/dev/null || echo 0)
+  dur=$((end_ts - start_ts))
+  echo ""
+  echo "    ══════════════════════════════════════════════════════════"
+  echo "    ✗ $label FAILED (exit=$ec, ${dur}s)"
+  echo "    ──── last $tail_lines lines of .build-logs/$label.log ────"
+  tail -n "$tail_lines" "$logfile" | indent
+  echo "    ══════════════════════════════════════════════════════════"
+  echo "    (full log: $logfile)"
+  exit $ec
+fi

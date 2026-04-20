@@ -19,12 +19,14 @@ import type {
 } from "./backend.js";
 
 const EVENT_MAP: Record<BackendEventType, CacheEventType> = {
+  mediaRequested: "mediaRequested",
   downloadStarted: "downloadStarted",
   downloadProgress: "downloadProgress",
   downloadCompleted: "downloadCompleted",
   downloadFailed: "downloadFailed",
   cacheHit: "cacheHit",
   cacheMiss: "cacheMiss",
+  cacheStored: "cacheStored",
   cacheEvicted: "cacheEvicted",
   cacheCleared: "cacheCleared",
   error: "error",

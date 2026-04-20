@@ -40,6 +40,15 @@
 # from `npm install media-cache` and prevents the source workspace's devDependencies
 # (e.g. @types/react@19) from leaking through symlinks into consumer type resolution.
 #
+# Log output:
+#   Each noisy build phase (gradle, pod install, cap sync, vite build, etc.) is
+#   wrapped by scripts/quiet-build.sh → its full output goes to
+#     .build-logs/<step>.log
+#   and stdout only shows a compact ✓/✗ summary. On failure, the tail of the log
+#   is dumped inline so you can see the real error without scrolling. Actual test
+#   runs (jest, maestro, flutter test, swift test) keep their normal live output.
+#   To watch a build live while it's running:   tail -f .build-logs/<step>.log
+#
 # Prerequisites:
 #   - Metro bundler running for RN tests (cd test-app-rn && npm start)
 #   - lcov + genhtml for coverage reports (brew install lcov)
@@ -52,6 +61,17 @@ SHELL := /bin/bash
 AVD_NAME := Pixel_9_Pro
 IOS_SIMULATOR := iPhone 16 Pro
 LCOV_IGNORE_ALL := mismatch,inconsistent,unsupported,format,corrupt,unused,empty,negative,category
+
+# Per-target helper: run a noisy build step quietly.
+# On success, only a short "→ label (log: …) / ✓ label (Xs)" banner is
+# emitted along with tool summary one-liners (BUILD SUCCESSFUL, etc). On
+# failure the tail of the log is dumped so the user can see what broke
+# without scrolling through MB of Gradle/CMake/Pod chatter.
+#
+# Full logs persist under .build-logs/<label>.log for each e2e run, so
+# `tail -f .build-logs/rn-android-build.log` in another terminal still
+# lets you watch a build live while the stdout stays clean.
+QUIET := scripts/quiet-build.sh
 
 .PHONY: test-js test-js-e2e test-cpp test-unit test-all \
         coverage-js coverage-cpp coverage-swift coverage \
@@ -400,24 +420,30 @@ endef
 # runtime_library_classes_dir/debug/ and .../bundleLibRuntimeToDirDebug/ (D8 duplicate type error).
 
 e2e-native-android: ensure-android-emulator start-test-server
-	cd test-app-android && ./gradlew :mediacache-android:clean :mediacache-android:connectedDebugAndroidTest
+	@$(QUIET) native-android-gradle -- \
+		bash -c "cd test-app-android && ./gradlew :mediacache-android:clean :mediacache-android:connectedDebugAndroidTest"
 	$(call android-test-summary,mediacache-android/build/outputs/androidTest-results/connected/debug)
 
 e2e-native-ios: sync-cpp ensure-ios-simulator start-test-server
 	@# nlohmann/json is symlinked from libmediacache/build/_deps; ensure CMake has fetched it
 	@mkdir -p libmediacache/build && cd libmediacache/build && cmake .. -DCMAKE_BUILD_TYPE=Debug >/dev/null 2>&1
-	cd MediaCacheKit && swift package resolve
+	@$(QUIET) native-ios-swift-resolve -- bash -c "cd MediaCacheKit && swift package resolve"
 	cd MediaCacheKit && set -o pipefail && swift test 2>&1 | tee /dev/stderr | tail -5
 
 # ── React Native (Detox) ─────────────────────────────────────
 # install-test-app-rn implies pack-core + pack-rn (which itself implies sync-cpp).
 
 e2e-rn-android: install-test-app-rn ensure-android-emulator start-test-server
-	cd test-app-rn && npm run e2e:build:android && npm run e2e:test:android
+	@$(QUIET) rn-android-build -- \
+		bash -c "cd test-app-rn && npm run e2e:build:android"
+	cd test-app-rn && npm run e2e:test:android
 
 e2e-rn-ios: install-test-app-rn ensure-ios-simulator start-test-server
-	cd test-app-rn/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install
-	cd test-app-rn && npm run e2e:build:ios && npm run e2e:test:ios
+	@$(QUIET) rn-ios-pod-install -- \
+		bash -c "cd test-app-rn/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install"
+	@$(QUIET) rn-ios-build -- \
+		bash -c "cd test-app-rn && npm run e2e:build:ios"
+	cd test-app-rn && npm run e2e:test:ios
 
 # ── Flutter (integration_test) ────────────────────────────────
 
@@ -446,7 +472,8 @@ e2e-ionic-android: install-test-app-ionic ensure-android-emulator start-test-ser
 	@# when the previous suite in the same make run built mediacache-android via
 	@# a different gradle project with different artifact layout).
 	@rm -rf mediacache-android/build
-	cd test-app-ionic && npm run e2e:assemble:android
+	@$(QUIET) ionic-android-assemble -- \
+		bash -c "cd test-app-ionic && npm run e2e:assemble:android"
 	@# Emulator may have died during the long gradle build – ensure it is healthy
 	@device_id=$$(adb devices 2>/dev/null | grep -E 'emulator-[0-9]+\s+device' | head -1 | cut -f1); \
 	if [ -z "$$device_id" ] || [ "$$(adb -s $$device_id shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; then \
@@ -457,11 +484,14 @@ e2e-ionic-android: install-test-app-ionic ensure-android-emulator start-test-ser
 		while [ "$$(adb shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; do sleep 2; done; \
 		echo "   Emulator restarted."; \
 	fi
-	adb install -r test-app-ionic/android/app/build/outputs/apk/debug/app-debug.apk
+	@$(QUIET) ionic-android-install -- \
+		adb install -r test-app-ionic/android/app/build/outputs/apk/debug/app-debug.apk
 	cd test-app-ionic && npm run e2e:test:android
 
 e2e-ionic-ios: install-test-app-ionic sync-cpp ensure-ios-simulator start-test-server
-	cd test-app-ionic && npm run e2e:build:ios && npm run e2e:test:ios
+	@$(QUIET) ionic-ios-build -- \
+		bash -c "cd test-app-ionic && npm run e2e:build:ios"
+	cd test-app-ionic && npm run e2e:test:ios
 
 # ── Platform aggregates (continue on failure, report at end) ──
 

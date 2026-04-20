@@ -104,3 +104,4 @@ playwright-report/
 
 # Logs
 *.log
+.build-logs/

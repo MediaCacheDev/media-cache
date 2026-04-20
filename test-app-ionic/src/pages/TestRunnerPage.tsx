@@ -17,7 +17,7 @@ import {
   IonText,
 } from '@ionic/react';
 import { MediaCache } from 'capacitor-media-cache';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { useCacheId } from '../App';
 import { testRegistry } from '../testRegistry';
 
@@ -882,6 +882,128 @@ const TestRunnerPage: React.FC = () => {
               missingHit: missingHit.length,
               nativeEntryCount,
               allKeysInNative,
+            },
+          };
+        } finally {
+          for (const listenerId of listenerIds) {
+            await MediaCache.removeCacheListener({ cacheId, listenerId });
+          }
+          await handle.remove();
+        }
+      },
+    },
+    {
+      id: 'event-cold-fanin',
+      label:
+        '§P1.5g: K parallel gets on SAME cold URL — 1 fetch / 1 download lifecycle / K mediaRequested+cacheMiss',
+      fn: async (): Promise<Result> => {
+        // End-to-end verification of the "deduplicate work, not
+        // observability" contract across the JS ↔ Capacitor bridge ↔
+        // native C++ stack. The native test `test_concurrent_gets.cpp`
+        // covers this at the engine layer with a blocking HTTP mock; this
+        // test pins the same contract across the plugin bridge using the
+        // test-server's request counter + __delay_ms to hold the leader's
+        // HTTP fetch while all K followers subscribe.
+        await MediaCache.clear({ cacheId });
+        const K = 5;
+        const token = `cold-fanin-${Date.now()}`;
+        const url = `${TEST_SERVER}/image/a?${token}=1&__delay_ms=200`;
+
+        // Use CapacitorHttp (not window.fetch) so the request is issued by
+        // the native HTTP stack. The WebView runs on `https://localhost`
+        // (capacitor.config `androidScheme: 'https'`), so `fetch()` against
+        // `http://10.0.2.2:4567` is blocked by Mixed Content + CORS preflight
+        // (server only allows GET/OPTIONS). CapacitorHttp bypasses both.
+        const resetResp = await CapacitorHttp.request({
+          url: `${TEST_SERVER}/_counts/reset`,
+          method: 'POST',
+        });
+        if (resetResp.status < 200 || resetResp.status >= 300) {
+          throw new Error(`counter reset failed (status=${resetResp.status})`);
+        }
+
+        const counters = {
+          mediaRequested: 0,
+          downloadStarted: 0,
+          downloadCompleted: 0,
+          cacheMiss: 0,
+          cacheHit: 0,
+          cacheStored: 0,
+        };
+        const handle = await (MediaCache as any).addListener(
+          'MediaCacheEvent',
+          (evt: any) => {
+            if (evt && typeof evt.type === 'string' && evt.type in counters) {
+              counters[evt.type as keyof typeof counters]++;
+            }
+          },
+        );
+
+        const listenerIds: string[] = [];
+        try {
+          for (const t of [
+            'mediaRequested',
+            'downloadStarted',
+            'downloadCompleted',
+            'cacheMiss',
+            'cacheHit',
+            'cacheStored',
+          ]) {
+            const { listenerId } = await MediaCache.on({
+              cacheId,
+              eventType: t as any,
+            });
+            listenerIds.push(listenerId);
+          }
+
+          const results = await Promise.all(
+            Array.from({ length: K }, () => MediaCache.get({ cacheId, url })),
+          );
+          await new Promise((r) => setTimeout(r, 500));
+
+          const sizes = results.map((r) => r?.sizeBytes ?? 0);
+          const allSameSize = sizes.every((s) => s === sizes[0] && s > 0);
+
+          const encodedUrl = encodeURIComponent(
+            url.replace(TEST_SERVER, ''),
+          );
+          const httpResp = await CapacitorHttp.request({
+            url: `${TEST_SERVER}/_counts?url=${encodedUrl}`,
+            method: 'GET',
+          });
+          // CapacitorHttp parses JSON bodies into `.data` automatically.
+          const httpJson = httpResp.data as { count: number };
+          const httpRequests = httpJson.count;
+
+          const failures: string[] = [];
+          if (counters.mediaRequested !== K)
+            failures.push(`mediaRequested=${counters.mediaRequested} (want ${K})`);
+          if (counters.cacheMiss !== K)
+            failures.push(`cacheMiss=${counters.cacheMiss} (want ${K})`);
+          if (counters.cacheHit !== 0)
+            failures.push(`cacheHit=${counters.cacheHit} (want 0)`);
+          if (counters.downloadStarted !== 1)
+            failures.push(`downloadStarted=${counters.downloadStarted} (want 1)`);
+          if (counters.downloadCompleted !== 1)
+            failures.push(
+              `downloadCompleted=${counters.downloadCompleted} (want 1)`,
+            );
+          if (counters.cacheStored !== 1)
+            failures.push(`cacheStored=${counters.cacheStored} (want 1)`);
+          if (httpRequests !== 1)
+            failures.push(`httpRequests=${httpRequests} (want 1)`);
+          if (!allSameSize) failures.push(`allSameSize=false`);
+
+          return {
+            ok: failures.length === 0,
+            data: {
+              K,
+              url,
+              ...counters,
+              httpRequests,
+              resultsReturned: results.length,
+              allSameSize,
+              failures,
             },
           };
         } finally {

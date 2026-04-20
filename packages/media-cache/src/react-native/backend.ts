@@ -72,12 +72,14 @@ export interface BackendCacheEntry {
 
 /** Event types emitted by the backend. */
 export type BackendEventType =
+  | "mediaRequested"
   | "downloadStarted"
   | "downloadProgress"
   | "downloadCompleted"
   | "downloadFailed"
   | "cacheHit"
   | "cacheMiss"
+  | "cacheStored"
   | "cacheEvicted"
   | "cacheCleared"
   | "error";

@@ -13,12 +13,14 @@ import { MediaCache } from "./MediaCache";
 import type { MediaCacheConfig, EventType, CacheEvent } from "./types";
 
 const BACKEND_TO_NATIVE_EVENT: Record<BackendEventType, EventType> = {
+  mediaRequested: "mediaRequested",
   downloadStarted: "downloadStarted",
   downloadProgress: "downloadProgress",
   downloadCompleted: "downloadCompleted",
   downloadFailed: "downloadFailed",
   cacheHit: "cacheHit",
   cacheMiss: "cacheMiss",
+  cacheStored: "cacheStored",
   cacheEvicted: "cacheEvicted",
   cacheCleared: "cacheCleared",
   error: "error",

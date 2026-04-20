@@ -23,10 +23,21 @@
  *   GET  /swr/too-stale       — max-age=0 + swr=0 (immediately stale, window=0)
  *   GET  /swr/changed         — max-age=0 + swr=3600; returns new body on revalidation
  *   GET  /signed/*?token=X    — 403 for token=expired, 200 otherwise (signed URL sim)
+ *
+ *   GET  /_counts             — { byUrl: {url: count, ...}, total: N } (observability)
+ *   GET  /_counts?url=<u>     — { count: N } for one raw request URL (path+query)
+ *   POST /_counts/reset       — { ok: true } (clears all counters)
+ *
+ * The `_counts` endpoints let integration tests verify §P1.5g semantics:
+ * K concurrent `cache.get(SAME_URL)` calls should reach the server exactly once
+ * because the native leader gate coalesces the fetch. Control-plane requests
+ * (`/_counts*`, `/health`, `OPTIONS`) are never counted.
  */
 const http = require('http');
 
 const PORT = parseInt(process.env.TEST_SERVER_PORT || '4567', 10);
+
+const requestCounts = new Map(); // raw req.url (path+query) → int
 
 // Pre-generate deterministic binary blobs.
 // Sizes chosen so that A+B+C (75 KB) exceeds the 50 KB eviction-test cache.
@@ -53,6 +64,47 @@ function handler(req, res) {
     return res.end();
   }
 
+  // ── Observability control plane (NOT counted) ─────────
+  if (path === '/_counts' || path.startsWith('/_counts/')) {
+    if (path === '/_counts/reset' && req.method === 'POST') {
+      requestCounts.clear();
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ ok: true }));
+    }
+    if (path === '/_counts' && req.method === 'GET') {
+      const queriedUrl = parsed.searchParams.get('url');
+      if (queriedUrl !== null) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ count: requestCounts.get(queriedUrl) ?? 0 }));
+      }
+      const byUrl = {};
+      let total = 0;
+      for (const [u, c] of requestCounts) { byUrl[u] = c; total += c; }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ byUrl, total }));
+    }
+    res.writeHead(405, { 'Content-Type': 'text/plain' });
+    return res.end('Method Not Allowed');
+  }
+
+  // Count all non-control-plane requests (health included would skew under poll).
+  if (path !== '/health') {
+    requestCounts.set(req.url, (requestCounts.get(req.url) ?? 0) + 1);
+  }
+
+  // Optional artificial delay (query param `__delay_ms=N`). Used by §P1.5g
+  // cold-fan-in tests to keep the leader's HTTP fetch parked long enough
+  // for the K-1 follower callers to subscribe to the shared in-flight
+  // promise. Without this, a fast leader can win the race and later
+  // callers would see cacheHit instead of cacheMiss.
+  const delayMs = parseInt(parsed.searchParams.get('__delay_ms') || '0', 10);
+  if (delayMs > 0) {
+    return setTimeout(() => dispatch(req, res, parsed, path, ifNoneMatch), delayMs);
+  }
+  return dispatch(req, res, parsed, path, ifNoneMatch);
+}
+
+function dispatch(req, res, parsed, path, ifNoneMatch) {
   // ── Signed URL endpoints (token-gated) ─────────────────
   if (path.startsWith('/signed/')) {
     const token = parsed.searchParams.get('token');

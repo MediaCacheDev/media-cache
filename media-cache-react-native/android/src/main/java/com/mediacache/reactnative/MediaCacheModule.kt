@@ -656,69 +656,77 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
     @ReactMethod
     override fun on(instanceId: Double, eventType: Double, promise: Promise) {
-        executor.execute {
-            try {
-                val instId = instanceId.toInt()
-                val typeInt = eventType.toInt()
-                val ptr = getInstance(instId).getNativePtr()
+        // CRITICAL: listener registration runs synchronously on the React
+        // Native modules queue thread (no `executor.execute`). If we punted
+        // this work to the executor, it would race with subsequent
+        // `get()` calls (also on the executor) — and the C++ side would
+        // start emitting `mediaRequested` / `downloadStarted` / `cacheMiss`
+        // before our native callback was registered, silently dropping
+        // events. `NativeBridge.onEvent` is a cheap in-memory map insert,
+        // so blocking the queue thread for it is fine and guarantees
+        // ordering: when this `@ReactMethod` returns, every downstream
+        // JS call is processed AFTER the listener is live.
+        try {
+            val instId = instanceId.toInt()
+            val typeInt = eventType.toInt()
+            val ptr = getInstance(instId).getNativePtr()
 
-                // Decide under the lock whether we're the first subscriber
-                // for this (instance, type) pair. Only the first subscriber
-                // registers a native callback; subsequent subscribers just
-                // bump the refcount and share the existing one. This keeps
-                // every real C++ event to a single `emit("MediaCacheEvent")`
-                // regardless of how many JS listeners are attached — the
-                // JS-side `NativeEventEmitter` filter fans back out to each
-                // subscriber exactly once.
-                var needsNativeRegistration = false
-                val listenerId: Int
-                synchronized(this) {
-                    val typeMap = sharedSubs.getOrPut(instId) { mutableMapOf() }
-                    val existing = typeMap[typeInt]
-                    if (existing != null) {
-                        existing.refCount++
-                    } else {
-                        needsNativeRegistration = true
-                    }
-                    listenerId = nextListenerId++
-                    listenerTypeMap.getOrPut(instId) { mutableMapOf() }[listenerId] = typeInt
+            // Decide under the lock whether we're the first subscriber
+            // for this (instance, type) pair. Only the first subscriber
+            // registers a native callback; subsequent subscribers just
+            // bump the refcount and share the existing one. This keeps
+            // every real C++ event to a single `emit("MediaCacheEvent")`
+            // regardless of how many JS listeners are attached — the
+            // JS-side `NativeEventEmitter` filter fans back out to each
+            // subscriber exactly once.
+            var needsNativeRegistration = false
+            val listenerId: Int
+            synchronized(this) {
+                val typeMap = sharedSubs.getOrPut(instId) { mutableMapOf() }
+                val existing = typeMap[typeInt]
+                if (existing != null) {
+                    existing.refCount++
+                } else {
+                    needsNativeRegistration = true
                 }
-
-                if (needsNativeRegistration) {
-                    val nativeId = NativeBridge.onEvent(ptr, typeInt, object : EventCallback {
-                        override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
-                            val params = Arguments.createMap()
-                            params.putInt("instanceId", instId)
-                            params.putInt("type", type)
-                            params.putString("key", key)
-                            params.putDouble("sizeBytes", sizeBytes.toDouble())
-                            params.putDouble("percent", percent)
-                            try {
-                                reactApplicationContext
-                                    .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-                                    .emit("MediaCacheEvent", params)
-                            } catch (_: Exception) {}
-                        }
-                    })
-                    synchronized(this) {
-                        // Another thread may have raced us; if so, drop the
-                        // newly created native sub and adopt the existing
-                        // one by bumping its refcount instead.
-                        val typeMap = sharedSubs.getOrPut(instId) { mutableMapOf() }
-                        val winner = typeMap[typeInt]
-                        if (winner == null) {
-                            typeMap[typeInt] = SharedEventSub(nativeId, 1)
-                        } else {
-                            winner.refCount++
-                            NativeBridge.removeEvent(ptr, nativeId)
-                        }
-                    }
-                }
-
-                promise.resolve(listenerId)
-            } catch (e: Exception) {
-                promise.reject("ON_ERROR", e.message, e)
+                listenerId = nextListenerId++
+                listenerTypeMap.getOrPut(instId) { mutableMapOf() }[listenerId] = typeInt
             }
+
+            if (needsNativeRegistration) {
+                val nativeId = NativeBridge.onEvent(ptr, typeInt, object : EventCallback {
+                    override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
+                        val params = Arguments.createMap()
+                        params.putInt("instanceId", instId)
+                        params.putInt("type", type)
+                        params.putString("key", key)
+                        params.putDouble("sizeBytes", sizeBytes.toDouble())
+                        params.putDouble("percent", percent)
+                        try {
+                            reactApplicationContext
+                                .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                                .emit("MediaCacheEvent", params)
+                        } catch (_: Exception) {}
+                    }
+                })
+                synchronized(this) {
+                    // Another thread may have raced us (e.g. via a parallel
+                    // @ReactMethod dispatch if an app overrides the module
+                    // queue). Fall back to the existing sub.
+                    val typeMap = sharedSubs.getOrPut(instId) { mutableMapOf() }
+                    val winner = typeMap[typeInt]
+                    if (winner == null) {
+                        typeMap[typeInt] = SharedEventSub(nativeId, 1)
+                    } else {
+                        winner.refCount++
+                        NativeBridge.removeEvent(ptr, nativeId)
+                    }
+                }
+            }
+
+            promise.resolve(listenerId)
+        } catch (e: Exception) {
+            promise.reject("ON_ERROR", e.message, e)
         }
     }
 

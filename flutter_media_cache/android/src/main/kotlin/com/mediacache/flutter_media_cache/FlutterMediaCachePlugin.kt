@@ -1,10 +1,14 @@
 package com.mediacache.flutter_media_cache
 
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import com.mediacache.EventCallback
 import com.mediacache.NativeBridge
 import com.mediacache.OkHttpExecutor
@@ -15,6 +19,36 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var eventChannel: EventChannel
     private var eventSink: EventChannel.EventSink? = null
     private val eventListeners = mutableMapOf<Int, Int>()
+
+    // MethodChannel delivers every `onMethodCall` on the Flutter platform
+    // thread. If we block that thread inside `NativeBridge.get(...)` while
+    // the C++ core is downloading, K "parallel" `cache.get(url)` calls from
+    // Dart get serialized behind the first — defeating the §P1.5g leader-
+    // gate dedup semantics (followers see cacheHit because the leader has
+    // already stored before the follower's main-thread slot even runs).
+    //
+    // We therefore dispatch blocking calls onto a background pool so K
+    // concurrent get()s actually race inside the native layer the way
+    // they do in the RN/JSI and Swift/GCD bindings. `result.success`/
+    // `result.error` are posted back to the platform thread because Flutter
+    // forbids invoking them from non-platform threads.
+    private val work: ExecutorService = Executors.newCachedThreadPool()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private inline fun <T> runOffThread(
+        result: MethodChannel.Result,
+        crossinline block: () -> T,
+    ) {
+        work.execute {
+            try {
+                val value = block()
+                mainHandler.post { result.success(value) }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error in off-thread call: ${e.message}", e)
+                mainHandler.post { result.error("NATIVE_ERROR", e.message, null) }
+            }
+        }
+    }
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         methodChannel = MethodChannel(binding.binaryMessenger, "flutter_media_cache")
@@ -34,6 +68,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         methodChannel.setMethodCallHandler(null)
         eventChannel.setStreamHandler(null)
+        work.shutdown()
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -364,12 +399,13 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val includeQueryString = call.argument<Boolean>("includeQueryString")
         val includeQsInt = when (includeQueryString) { null -> -1; true -> 1; false -> 0 }
 
-        val json = NativeBridge.get(
-            cachePtr, url, strategy, ttl,
-            cacheKey, ignoreServerHeaders, integrity,
-            tags, headerKeys, headerValues, null, pinned, includeQsInt
-        )
-        result.success(json)
+        runOffThread(result) {
+            NativeBridge.get(
+                cachePtr, url, strategy, ttl,
+                cacheKey, ignoreServerHeaders, integrity,
+                tags, headerKeys, headerValues, null, pinned, includeQsInt
+            )
+        }
     }
 
     companion object {

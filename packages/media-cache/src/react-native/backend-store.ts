@@ -24,12 +24,14 @@ import type {
 // ─── Backend → CacheStore event type mapping ─────────────
 
 const BACKEND_TO_CACHE_EVENT: Record<BackendEventType, CacheEventType> = {
+  mediaRequested: "mediaRequested",
   downloadStarted: "downloadStarted",
   downloadProgress: "downloadProgress",
   downloadCompleted: "downloadCompleted",
   downloadFailed: "downloadFailed",
   cacheHit: "cacheHit",
   cacheMiss: "cacheMiss",
+  cacheStored: "cacheStored",
   cacheEvicted: "cacheEvicted",
   cacheCleared: "cacheCleared",
   error: "error",

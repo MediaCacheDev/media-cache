@@ -7,14 +7,27 @@ import Network
 private final class TestHTTPServer {
     private var listener: NWListener!
     private let queue = DispatchQueue(label: "test-http-server", attributes: .concurrent)
-    private var responses: [(status: Int, body: Data, headers: [String: String])] = []
+    private var responses: [(status: Int, body: Data, headers: [String: String], delay: TimeInterval)] = []
     private let lock = NSLock()
     private(set) var requestCount = 0
     var port: UInt16 { listener.port!.rawValue }
 
-    func enqueue(_ body: String, status: Int = 200, headers: [String: String] = [:]) {
+    func enqueue(
+        _ body: String,
+        status: Int = 200,
+        headers: [String: String] = [:],
+        delay: TimeInterval = 0
+    ) {
         lock.lock(); defer { lock.unlock() }
-        responses.append((status, Data(body.utf8), headers))
+        responses.append((status, Data(body.utf8), headers, delay))
+    }
+
+    /// Enqueue a response used for §P1.5g cold-fan-in: the first (and only)
+    /// HTTP request the native leader gate will emit parks for `delay`
+    /// seconds so every follower caller has time to subscribe to the
+    /// shared in-flight promise before the leader finishes its fetch.
+    func enqueueHeld(body: String, delay: TimeInterval = 0.2) {
+        enqueue(body, delay: delay)
     }
 
     func start() throws {
@@ -40,21 +53,29 @@ private final class TestHTTPServer {
             guard let self else { conn.cancel(); return }
             self.lock.lock()
             self.requestCount += 1
-            let r: (status: Int, body: Data, headers: [String: String])
+            let r: (status: Int, body: Data, headers: [String: String], delay: TimeInterval)
             if !self.responses.isEmpty {
                 r = self.responses.removeFirst()
             } else {
-                r = (500, Data("No response queued".utf8), [:])
+                r = (500, Data("No response queued".utf8), [:], 0)
             }
             self.lock.unlock()
 
-            var hdr = "HTTP/1.1 \(r.status) OK\r\nContent-Length: \(r.body.count)\r\nConnection: close\r\n"
-            for (k, v) in r.headers { hdr += "\(k): \(v)\r\n" }
-            hdr += "\r\n"
+            let send = {
+                var hdr = "HTTP/1.1 \(r.status) OK\r\nContent-Length: \(r.body.count)\r\nConnection: close\r\n"
+                for (k, v) in r.headers { hdr += "\(k): \(v)\r\n" }
+                hdr += "\r\n"
 
-            var data = Data(hdr.utf8)
-            data.append(r.body)
-            conn.send(content: data, completion: .contentProcessed { _ in conn.cancel() })
+                var data = Data(hdr.utf8)
+                data.append(r.body)
+                conn.send(content: data, completion: .contentProcessed { _ in conn.cancel() })
+            }
+
+            if r.delay > 0 {
+                self.queue.asyncAfter(deadline: .now() + r.delay) { send() }
+            } else {
+                send()
+            }
         }
     }
 }
@@ -879,5 +900,120 @@ final class MediaCacheEvictionTests: XCTestCase {
             cache.stats.totalSize, maxSize,
             "Cache totalSize (\(cache.stats.totalSize)) should be <= maxSize (\(maxSize)) after inline eviction"
         )
+    }
+}
+
+// MARK: - §P1.5g: Concurrent gets on same cold URL
+
+/// Verifies the "deduplicate work, not observability" contract at the
+/// Swift/MediaCacheKit level. The native C++ test
+/// `libmediacache/tests/test_concurrent_gets.cpp` covers this at the
+/// engine layer with a hermetic blocking HTTP mock; this test pins the
+/// same contract across the Swift API surface using a held TCP response
+/// so all K callers pile up inside the native leader gate before the
+/// fetch completes.
+final class MediaCacheConcurrentGetsTests: XCTestCase {
+
+    private var server: TestHTTPServer!
+    private var cache: MediaCache!
+    private var basePath: String!
+
+    override func setUp() {
+        super.setUp()
+        server = TestHTTPServer()
+        try! server.start()
+
+        basePath = NSTemporaryDirectory() + "test_mc_fanin_\(ProcessInfo.processInfo.globallyUniqueString)"
+        cache = MediaCache(config: CacheConfig(
+            basePath: basePath,
+            maxSizeBytes: 10 * 1024 * 1024,
+            defaultStrategy: .cacheFirst
+        ))
+    }
+
+    override func tearDown() {
+        server.stop()
+        cache = nil
+        try? FileManager.default.removeItem(atPath: basePath)
+        super.tearDown()
+    }
+
+    func testKParallelGetsOnColdUrlShareOneFetchAndStore() {
+        let k = 5
+        // 200 ms hold on the single response — long enough for the K-1
+        // follower callers to reach `fetchAndStore` and subscribe to the
+        // leader's shared_future before the HTTP body arrives back on the
+        // socket.
+        server.enqueueHeld(body: "cold-fanin-payload", delay: 0.2)
+
+        // Per-type counters, guarded with a serial queue (CacheEvent
+        // callbacks can fire on arbitrary threads).
+        let counterQueue = DispatchQueue(label: "cold-fanin-counters")
+        var counts: [EventType: Int] = [:]
+        var cancellables: [Cancellable] = []
+        let types: [EventType] = [
+            .mediaRequested,
+            .downloadStarted,
+            .downloadCompleted,
+            .cacheMiss,
+            .cacheHit,
+            .cacheStored,
+        ]
+        for t in types {
+            let c = cache.on(t) { _ in
+                counterQueue.sync { counts[t, default: 0] += 1 }
+            }
+            cancellables.append(c)
+        }
+        defer { for c in cancellables { c() } }
+
+        let group = DispatchGroup()
+        var results: [CacheResult?] = Array(repeating: nil, count: k)
+        let resultsLock = NSLock()
+
+        // Fire K parallel synchronous gets. `DispatchQueue.concurrentPerform`
+        // blocks until all iterations complete.
+        DispatchQueue.global().async(group: group) {
+            DispatchQueue.concurrentPerform(iterations: k) { i in
+                let r = self.cache.get(self.server.url("/cold-fanin.bin"))
+                resultsLock.lock()
+                results[i] = r
+                resultsLock.unlock()
+            }
+        }
+        group.wait()
+
+        // Let the EventEmitter drain any in-flight callbacks queued after
+        // the final get() returned.
+        Thread.sleep(forTimeInterval: 0.3)
+
+        let frozen = counterQueue.sync { counts }
+
+        // All K callers should receive identical, non-empty bytes.
+        let sizes = results.compactMap { $0?.sizeBytes }
+        XCTAssertEqual(sizes.count, k, "every caller must receive a result")
+        XCTAssertTrue(sizes.allSatisfy { $0 == sizes.first && $0 > 0 },
+                      "all K callers must receive identically-sized bytes")
+
+        // Work is deduped — exactly one HTTP request reached the server
+        // even though K callers raced on the same cold URL.
+        XCTAssertEqual(server.requestCount, 1,
+                       "exactly 1 HTTP request should reach the server for K concurrent gets on the same cold URL")
+
+        // Observability is per-caller for request-level events.
+        XCTAssertEqual(frozen[.mediaRequested] ?? 0, k,
+                       "mediaRequested must fire once per caller")
+        XCTAssertEqual(frozen[.cacheMiss] ?? 0, k,
+                       "cacheMiss must fire once per caller")
+        XCTAssertEqual(frozen[.cacheHit] ?? 0, 0,
+                       "no cacheHit expected — all K callers race on cold key")
+
+        // Observability is per-work for download-lifecycle events.
+        XCTAssertEqual(frozen[.downloadStarted] ?? 0, 1,
+                       "exactly 1 downloadStarted (work is deduped)")
+        XCTAssertEqual(frozen[.downloadCompleted] ?? 0, 1,
+                       "exactly 1 downloadCompleted (work is deduped)")
+        XCTAssertEqual(frozen[.cacheStored] ?? 0, 1,
+                       "exactly 1 cacheStored (work is deduped)")
     }
 }

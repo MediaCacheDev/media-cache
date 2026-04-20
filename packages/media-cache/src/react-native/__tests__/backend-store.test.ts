@@ -161,8 +161,9 @@ describe("createBackendCacheStore", () => {
 
   it("subscribes to all backend event types", () => {
     const expectedEvents: BackendEventType[] = [
+      "mediaRequested",
       "downloadStarted", "downloadProgress", "downloadCompleted",
-      "downloadFailed", "cacheHit", "cacheMiss",
+      "downloadFailed", "cacheHit", "cacheMiss", "cacheStored",
       "cacheEvicted", "cacheCleared", "error",
     ];
     for (const evt of expectedEvents) {

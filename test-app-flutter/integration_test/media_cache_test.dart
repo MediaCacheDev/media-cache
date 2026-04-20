@@ -8,6 +8,7 @@
 ///
 /// Or for a specific platform:
 ///   flutter test integration_test/media_cache_test.dart -d <device_id>
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -558,6 +559,107 @@ void main() {
       await sub.cancel();
 
       expect(seen, contains(EventType.cacheSyncCompleted));
+    });
+
+    testWidgets(
+        'P1.5g: K parallel gets on SAME cold URL → 1 fetch / 1 download lifecycle / K mediaRequested+cacheMiss',
+        (tester) async {
+      // End-to-end verification of the "deduplicate work, not
+      // observability" contract across the Dart ↔ MethodChannel ↔
+      // native C++ stack. The native test `test_concurrent_gets.cpp`
+      // covers this at the engine level with a blocking HTTP mock; this
+      // flow pins the same contract across the Flutter plugin bridge
+      // using the test-server's `/_counts` endpoints and `__delay_ms`
+      // query param to hold the leader's HTTP fetch while all K
+      // followers subscribe to the shared in-flight promise.
+      await cache.clear();
+      const k = 5;
+      final token = 'cold-fanin-${DateTime.now().microsecondsSinceEpoch}';
+      final url = '$_testServerBase/image/a?$token=1&__delay_ms=200';
+
+      Future<void> resetCounts() async {
+        final client = HttpClient();
+        try {
+          final req = await client.postUrl(
+            Uri.parse('$_testServerBase/_counts/reset'),
+          );
+          final resp = await req.close();
+          if (resp.statusCode != 200) {
+            throw StateError(
+                'counter reset failed: HTTP ${resp.statusCode}');
+          }
+          await resp.drain<void>();
+        } finally {
+          client.close(force: true);
+        }
+      }
+
+      Future<int> getCount(String fullUrl) async {
+        final pathAndQuery = fullUrl.replaceFirst(_testServerBase, '');
+        final client = HttpClient();
+        try {
+          final req = await client.getUrl(Uri.parse(
+              '$_testServerBase/_counts?url=${Uri.encodeComponent(pathAndQuery)}'));
+          final resp = await req.close();
+          final body = await resp.transform(utf8.decoder).join();
+          final parsed = jsonDecode(body) as Map<String, dynamic>;
+          return (parsed['count'] as num).toInt();
+        } finally {
+          client.close(force: true);
+        }
+      }
+
+      await resetCounts();
+
+      final counters = <EventType, int>{};
+      final received = <String>[];
+      final sub = cache.eventStream().listen((e) {
+        counters[e.type] = (counters[e.type] ?? 0) + 1;
+        received.add('${e.type.name}:${e.key.hashCode}');
+      });
+
+      try {
+        final results = await Future.wait(
+            List.generate(k, (_) => cache.get(url)));
+        // Let the native event sink drain into the Dart broadcast stream.
+        await Future.delayed(const Duration(milliseconds: 500));
+
+        final sizes = results.map((r) => r?.sizeBytes ?? 0).toList();
+        final allSameSize =
+            sizes.every((s) => s == sizes.first && s > 0);
+
+        final httpRequests = await getCount(url);
+
+        // Print full event trace so we can diagnose which events get dropped
+        // when the assertions fail. This is invaluable when RN passes with
+        // the exact same C++ core but Flutter's bridge drops per-caller
+        // events (mediaRequested/cacheMiss/cacheHit).
+        // ignore: avoid_print
+        print('[P1.5g counters] $counters');
+        // ignore: avoid_print
+        print('[P1.5g received] $received');
+        // ignore: avoid_print
+        print('[P1.5g httpRequests] $httpRequests allSameSize=$allSameSize');
+
+        expect(allSameSize, isTrue,
+            reason: 'all K callers should receive identical bytes');
+        expect(httpRequests, equals(1),
+            reason: 'exactly 1 HTTP request should reach the server');
+        expect(counters[EventType.mediaRequested] ?? 0, equals(k),
+            reason: 'mediaRequested must fire once per caller');
+        expect(counters[EventType.cacheMiss] ?? 0, equals(k),
+            reason: 'cacheMiss must fire once per caller');
+        expect(counters[EventType.cacheHit] ?? 0, equals(0),
+            reason: 'no cacheHit expected on cold-fan-in');
+        expect(counters[EventType.downloadStarted] ?? 0, equals(1),
+            reason: 'exactly 1 downloadStarted (work is deduped)');
+        expect(counters[EventType.downloadCompleted] ?? 0, equals(1),
+            reason: 'exactly 1 downloadCompleted (work is deduped)');
+        expect(counters[EventType.cacheStored] ?? 0, equals(1),
+            reason: 'exactly 1 cacheStored (work is deduped)');
+      } finally {
+        await sub.cancel();
+      }
     });
   });
 

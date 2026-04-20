@@ -17,9 +17,23 @@ static std::unordered_map<int, std::function<void()>> g_unsubscribers;
 
 @interface FlutterMediaCachePlugin ()
 @property (nonatomic, copy) FlutterEventSink eventSink;
+// Background queue for blocking native calls (see `handleGet:` for why).
+// A concurrent queue lets K parallel `cache.get(url)` calls from Dart
+// actually race inside libmediacache instead of being serialized behind
+// each other on the Flutter platform (main) thread.
+@property (nonatomic, strong) dispatch_queue_t workQueue;
 @end
 
 @implementation FlutterMediaCachePlugin
+
+- (instancetype)init {
+    if ((self = [super init])) {
+        _workQueue = dispatch_queue_create(
+            "com.mediacache.flutter.work",
+            DISPATCH_QUEUE_CONCURRENT);
+    }
+    return self;
+}
 
 #pragma mark - Helpers
 
@@ -461,6 +475,15 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
 #pragma mark - get
 
 - (void)handleGet:(NSDictionary *)args result:(FlutterResult)result {
+    // Flutter's iOS MethodChannel delivers `handleMethodCall:` on the main
+    // thread. Calling `cache->get(...)` synchronously here would block the
+    // main thread inside the C++ leader-gate and serialize K "parallel"
+    // `cache.get(url)` calls from Dart — defeating the §P1.5g "deduplicate
+    // work, not observability" semantics (followers would observe cacheHit
+    // because the leader had already stored before the follower's main-
+    // thread slot ran). Dispatch onto a concurrent background queue so K
+    // gets actually race inside libmediacache, matching what the Swift
+    // MediaCacheKit (GCD) and RN/JSI bindings already do.
     auto* cache = toCache(llArg(args, @"cachePtr"));
     NSString *url = strArg(args, @"url");
 
@@ -497,16 +520,30 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     id iqsVal = args[@"includeQueryString"];
     if (iqsVal && iqsVal != [NSNull null]) opts.includeQueryString = [iqsVal boolValue] ? 1 : 0;
 
-    auto r = cache->get(std::string(url.UTF8String), opts);
+    std::string urlCxx = std::string(url.UTF8String);
 
-    NSDictionary *dict = @{
-        @"uri":       [NSString stringWithUTF8String:r.uri.c_str()],
-        @"fromCache": @(r.fromCache),
-        @"sizeBytes": @(r.sizeBytes),
-        @"key":       [NSString stringWithUTF8String:r.key.c_str()],
-        @"error":     r.error.empty() ? (id)[NSNull null] : [NSString stringWithUTF8String:r.error.c_str()],
-    };
-    result(toJSON(dict));
+    dispatch_async(self.workQueue, ^{
+        @try {
+            auto r = cache->get(urlCxx, opts);
+            NSDictionary *dict = @{
+                @"uri":       [NSString stringWithUTF8String:r.uri.c_str()],
+                @"fromCache": @(r.fromCache),
+                @"sizeBytes": @(r.sizeBytes),
+                @"key":       [NSString stringWithUTF8String:r.key.c_str()],
+                @"error":     r.error.empty() ? (id)[NSNull null] : [NSString stringWithUTF8String:r.error.c_str()],
+            };
+            NSString *json = toJSON(dict);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                result(json);
+            });
+        } @catch (NSException *ex) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                result([FlutterError errorWithCode:@"NATIVE_ERROR"
+                                           message:ex.reason
+                                           details:nil]);
+            });
+        }
+    });
 }
 
 #pragma mark - stats / metrics

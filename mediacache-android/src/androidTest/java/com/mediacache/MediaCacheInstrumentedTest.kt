@@ -704,4 +704,104 @@ class MediaCacheInstrumentedTest {
             threw is TimeoutCancellationException
         )
     }
+
+    // ─── §P1.5g: concurrent gets on same cold URL ────────────────
+    //
+    // End-to-end verification of the "deduplicate work, not observability"
+    // contract at the Kotlin API surface. The native C++ test
+    // `libmediacache/tests/test_concurrent_gets.cpp` covers this at the
+    // engine layer with a hermetic blocking HTTP mock; this test pins the
+    // same contract across the Kotlin → JNI bridge by holding MockWebServer's
+    // response so all K callers pile up inside the native leader gate
+    // before the fetch completes.
+    @Test
+    fun kParallelGetsOnColdUrlShareOneFetchAndStore() {
+        val k = 5
+        // 200 ms body delay on the single response keeps the leader
+        // parked long enough for the K-1 followers to subscribe to the
+        // shared in-flight promise. Without this, a fast leader can win
+        // the race and stragglers would observe cacheHit.
+        server.enqueue(
+            MockResponse()
+                .setBody("cold-fanin-payload")
+                .setResponseCode(200)
+                .setBodyDelay(200, TimeUnit.MILLISECONDS)
+        )
+
+        val counts = java.util.concurrent.ConcurrentHashMap<Int, java.util.concurrent.atomic.AtomicInteger>()
+        val listenerIds = mutableListOf<Int>()
+        val types = listOf(
+            MediaCache.EventType.MEDIA_REQUESTED,
+            MediaCache.EventType.DOWNLOAD_STARTED,
+            MediaCache.EventType.DOWNLOAD_COMPLETED,
+            MediaCache.EventType.CACHE_MISS,
+            MediaCache.EventType.CACHE_HIT,
+            MediaCache.EventType.CACHE_STORED,
+        )
+        for (t in types) {
+            listenerIds += cache.on(t, object : EventCallback {
+                override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
+                    counts.getOrPut(t) { java.util.concurrent.atomic.AtomicInteger(0) }.incrementAndGet()
+                }
+            })
+        }
+
+        try {
+            val url = url("/cold-fanin.bin")
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(k)
+            val results = java.util.Collections.synchronizedList(mutableListOf<CacheResult?>())
+            val futures = (0 until k).map {
+                pool.submit<Unit> {
+                    results += cache.getBlocking(url, GetOptions())
+                }
+            }
+            for (f in futures) f.get(10, TimeUnit.SECONDS)
+            pool.shutdown()
+
+            Thread.sleep(300) // let the event emitter drain queued callbacks
+
+            val sizes = results.mapNotNull { it?.sizeBytes }
+            assertEquals("every caller must receive a result", k, sizes.size)
+            assertTrue(
+                "all K callers should receive identically-sized bytes",
+                sizes.all { it == sizes.first() && it > 0 }
+            )
+
+            // Work is deduped — exactly 1 HTTP request reached MockWebServer.
+            assertEquals(
+                "exactly 1 HTTP request should reach the server for K concurrent gets on the same cold URL",
+                1, server.requestCount
+            )
+
+            // Per-caller events
+            assertEquals(
+                "mediaRequested must fire once per caller",
+                k, counts[MediaCache.EventType.MEDIA_REQUESTED]?.get() ?: 0
+            )
+            assertEquals(
+                "cacheMiss must fire once per caller",
+                k, counts[MediaCache.EventType.CACHE_MISS]?.get() ?: 0
+            )
+            assertEquals(
+                "no cacheHit expected — all K callers race on cold key",
+                0, counts[MediaCache.EventType.CACHE_HIT]?.get() ?: 0
+            )
+
+            // Per-work events
+            assertEquals(
+                "exactly 1 downloadStarted (work is deduped)",
+                1, counts[MediaCache.EventType.DOWNLOAD_STARTED]?.get() ?: 0
+            )
+            assertEquals(
+                "exactly 1 downloadCompleted (work is deduped)",
+                1, counts[MediaCache.EventType.DOWNLOAD_COMPLETED]?.get() ?: 0
+            )
+            assertEquals(
+                "exactly 1 cacheStored (work is deduped)",
+                1, counts[MediaCache.EventType.CACHE_STORED]?.get() ?: 0
+            )
+        } finally {
+            for (id in listenerIds) cache.removeEventListener(id)
+        }
+    }
 }

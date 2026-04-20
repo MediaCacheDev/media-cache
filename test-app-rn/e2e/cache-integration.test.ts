@@ -260,6 +260,25 @@ describe("MediaCache Integration", () => {
     );
   });
 
+  it("§P1.5g: K parallel gets on SAME cold URL → 1 fetch/download/store, K mediaRequested+cacheMiss", async () => {
+    // End-to-end verification of the "deduplicate work, not observability"
+    // contract across the JS ↔ RN bridge ↔ native C++ stack. The native
+    // test `test_concurrent_gets.cpp` covers this at the engine layer with
+    // a blocking HTTP mock; this test pins the same contract across the
+    // bridge by using the test-server's request counter and a __delay_ms
+    // query param to hold the leader's HTTP fetch.
+    const r = await tapAndWaitForResult("event-cold-fanin", 30000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.mediaRequested, r.data?.K, "mediaRequested must fire once per caller");
+    assert.strictEqual(r.data?.cacheMiss, r.data?.K, "cacheMiss must fire once per caller");
+    assert.strictEqual(r.data?.cacheHit, 0, "no cacheHit expected — all K callers race on cold key");
+    assert.strictEqual(r.data?.downloadStarted, 1, "exactly 1 downloadStarted (work is deduped)");
+    assert.strictEqual(r.data?.downloadCompleted, 1, "exactly 1 downloadCompleted (work is deduped)");
+    assert.strictEqual(r.data?.cacheStored, 1, "exactly 1 cacheStored (work is deduped)");
+    assert.strictEqual(r.data?.httpRequests, 1, "exactly 1 HTTP request reached the server");
+    assert.strictEqual(r.data?.allSameSize, true, "all K callers should receive identical bytes");
+  });
+
   // ── Signed URL tests (require test-server /signed/* endpoint) ──
   it("Signed URL: resolve and fetch via per-request resolver", async () => {
     const r = await tapAndWaitForResult("signed-url-resolve", 15000);
