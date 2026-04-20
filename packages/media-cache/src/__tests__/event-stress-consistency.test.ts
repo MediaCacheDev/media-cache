@@ -92,23 +92,20 @@ describe("Event stress — JS-core parity (TEST_MATRIX §P1.5f)", () => {
       const phase1 = await Promise.all(urls.map((u) => cache.get(u)));
       const phase1Hits = phase1.filter((r) => r.fromCache).length;
 
-      // Phase 2: sequential re-gets per URL (→ N×(K-1) cacheHit).
+      // Phase 2: parallel re-gets per URL (→ N×(K-1) cacheHit).
       //
-      // The JS-core queue coalesces *in-flight* gets for the same key — if we
-      // fired K-1 parallel gets per URL, the back-subscribers would piggyback
-      // on the leader's promise and only one cacheHit would fire. That's
-      // correct, efficient behaviour, and not what this test is trying to
-      // surface. We want to verify event delivery fidelity (no drops, no
-      // duplicates), so we serialise per-URL gets (awaiting each before
-      // firing the next) to guarantee every call hits storage independently.
-      const phase2Results: Array<{ fromCache: boolean }> = [];
-      for (let k = 0; k < K - 1; k++) {
-        for (const u of urls) {
-          const r = await cache.get(u);
-          phase2Results.push({ fromCache: r.fromCache });
-        }
-      }
-      const phase2Misses = phase2Results.filter((r) => !r.fromCache).length;
+      // §P1.5g alignment: per-caller events (`mediaRequested`, `cacheHit`,
+      // `cacheMiss`) fire for every `cache.get()` call, even when multiple
+      // gets for the same key race. Only the underlying fetch+store work
+      // (and its download-lifecycle events) is coalesced across parallel
+      // callers — which on a warm cache is a no-op anyway. So K-1 parallel
+      // re-gets on a fully-cached key must emit K-1 `cacheHit`.
+      const phase2 = await Promise.all(
+        urls.flatMap((u) =>
+          Array.from({ length: K - 1 }, () => cache.get(u)),
+        ),
+      );
+      const phase2Misses = phase2.filter((r) => !r.fromCache).length;
 
       // Events are synchronous, so by the time awaits complete everything
       // must have been dispatched — no need to sleep/deadline.
@@ -191,6 +188,79 @@ describe("Event stress — JS-core parity (TEST_MATRIX §P1.5f)", () => {
     } finally {
       for (const u of unsubs) u();
       store.destroy();
+    }
+  });
+
+  it("§P1.5g: K cold parallel gets on same key emit K mediaRequested/cacheMiss + 1 fetch/store", async () => {
+    // Mirror of libmediacache/tests/test_concurrent_gets.cpp: the JS core
+    // must deduplicate *work* (one fetch, one store, one downloadStarted /
+    // downloadCompleted / cacheStored) but keep *observability* per-caller
+    // (K mediaRequested + K cacheMiss for K concurrent callers on a cold key).
+    const K = 5;
+    const url = "https://cdn.example.com/cold-concurrent.bin";
+
+    // Gate the fetcher so all K callers arrive before the leader completes.
+    let releaseFetch!: () => void;
+    const fetchGate = new Promise<void>((r) => { releaseFetch = r; });
+    let fetchCalls = 0;
+    const gatedFetcher = vi.fn(async () => {
+      fetchCalls++;
+      await fetchGate;
+      const body = new TextEncoder().encode("cold-data");
+      return new Response(body, {
+        status: 200,
+        headers: {
+          "Content-Length": String(body.byteLength),
+          "Content-Type": "application/octet-stream",
+        },
+      });
+    });
+
+    const coldCache = createMediaCache({
+      storage: new MemoryStorageAdapter(),
+      request: gatedFetcher as unknown as typeof fetch,
+    });
+
+    const events = {
+      mediaRequested: 0,
+      cacheMiss: 0,
+      cacheHit: 0,
+      downloadStarted: 0,
+      downloadCompleted: 0,
+      cacheStored: 0,
+    };
+    const offs = [
+      coldCache.on("mediaRequested", () => { events.mediaRequested++; }),
+      coldCache.on("cacheMiss", () => { events.cacheMiss++; }),
+      coldCache.on("cacheHit", () => { events.cacheHit++; }),
+      coldCache.on("downloadStarted", () => { events.downloadStarted++; }),
+      coldCache.on("downloadCompleted", () => { events.downloadCompleted++; }),
+      coldCache.on("cacheStored", () => { events.cacheStored++; }),
+    ];
+
+    try {
+      const gets = Array.from({ length: K }, () => coldCache.get(url));
+      // Give all K enqueue calls a chance to land on the queue as subscribers
+      // before the leader's fetch returns.
+      await new Promise((r) => setTimeout(r, 20));
+      releaseFetch();
+      const results = await Promise.all(gets);
+
+      expect(fetchCalls).toBe(1);
+      expect(events.mediaRequested).toBe(K);
+      expect(events.cacheMiss).toBe(K);
+      expect(events.cacheHit).toBe(0);
+      expect(events.downloadStarted).toBe(1);
+      expect(events.downloadCompleted).toBe(1);
+      expect(events.cacheStored).toBe(1);
+
+      // All K callers got the same bytes.
+      for (const r of results) {
+        const body = await r.data();
+        expect(new TextDecoder().decode(body)).toBe("cold-data");
+      }
+    } finally {
+      for (const off of offs) off();
     }
   });
 

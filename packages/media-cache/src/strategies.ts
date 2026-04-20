@@ -3,12 +3,14 @@ import type {
   CacheResult,
   CacheStrategy,
   Fetcher,
+  Priority,
   StorageAdapter,
   CacheRequestOptions,
   MediaCacheConfig,
 } from "./types.js";
 import type { MetadataStore } from "./metadata-store.js";
 import type { CacheEventEmitter } from "./event-emitter.js";
+import type { DownloadQueue } from "./queue.js";
 import { resolveCacheKey, resolveFilename } from "./cache-key.js";
 import type { PluginRunner } from "./plugin-runner.js";
 import { resolveRetryOptions, withRetry } from "./retry.js";
@@ -56,6 +58,19 @@ export interface StrategyContext {
   plugins: PluginRunner;
   config: MediaCacheConfig;
   fetcher: Fetcher;
+  /**
+   * §P1.5g — per-key in-flight coalescing for the fetch-and-store path.
+   * When provided, `fetchAndStore` routes its work through the queue so that
+   * K concurrent callers on the same key share one HTTP round-trip + one
+   * storage write + one set of download-lifecycle events. Per-caller events
+   * (`mediaRequested`, `cacheHit`, `cacheMiss`) are emitted *outside* the
+   * queue and remain per-caller.
+   *
+   * `onQueueHandle` surfaces the leader's queue handle so the caller can
+   * forward cancel / setPriority to the shared in-flight work.
+   */
+  queue?: DownloadQueue;
+  onQueueHandle?: (handle: { cancel: () => void; setPriority: (p: Priority) => void }) => void;
 }
 
 export interface StrategyOutcome {
@@ -342,8 +357,34 @@ async function fetchAndStore(
   options: CacheRequestOptions,
   ctx: StrategyContext
 ): Promise<CacheResult> {
+  // §P1.5g: `cacheMiss` is per-caller observability — emit before the
+  // queue gate so subscribers who piggyback on an existing in-flight fetch
+  // still record their miss.
   emitMiss(ctx, key, url);
 
+  // When a queue is wired in, coalesce the actual work (network fetch,
+  // storage write, download-lifecycle events). K concurrent callers share
+  // one execution of `doFetchAndStoreLeader`.
+  if (ctx.queue) {
+    const priority = (options.priority ?? "normal") as Priority;
+    const handle = ctx.queue.enqueue(key, priority, async (signal) => {
+      return doFetchAndStoreLeader(url, key, { ...options, signal }, ctx);
+    });
+    ctx.onQueueHandle?.({ cancel: handle.cancel, setPriority: handle.setPriority });
+    return handle.promise;
+  }
+
+  // Fallback path (unit tests / direct strategy calls without a queue):
+  // run the leader body inline. Same semantics as before the split.
+  return doFetchAndStoreLeader(url, key, options, ctx);
+}
+
+async function doFetchAndStoreLeader(
+  url: string,
+  key: string,
+  options: CacheRequestOptions,
+  ctx: StrategyContext
+): Promise<CacheResult> {
   await ctx.plugins.runDownloadWillStart(url, key, options);
 
   const resolver = options.resolveSignedUrl ?? ctx.config.resolveSignedUrl;

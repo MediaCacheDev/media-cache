@@ -95,7 +95,7 @@ describe("Download Queue", () => {
   });
 
   describe("queue state inspection", () => {
-    it("reports active and queued counts", () => {
+    it("reports active and queued counts", async () => {
       const { fetcher } = createSlowFetcher(100);
       const cache = createMediaCache({
         storage: new MemoryStorageAdapter(),
@@ -108,6 +108,11 @@ describe("Download Queue", () => {
       cache.get("https://cdn.example.com/b.jpg");
       cache.get("https://cdn.example.com/c.jpg");
       cache.get("https://cdn.example.com/d.jpg");
+
+      // §P1.5g: `cache.get()` now emits `mediaRequested` synchronously but
+      // defers queue.enqueue until the strategy path reaches `fetchAndStore`.
+      // Wait for the init + strategy microtasks to flush before sampling.
+      await new Promise((r) => setTimeout(r, 20));
 
       const state = cache.getQueueState();
       expect(state.active).toBe(2);

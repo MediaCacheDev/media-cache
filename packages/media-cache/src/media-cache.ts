@@ -12,6 +12,7 @@ import type {
   InvalidationMode,
   MediaCache,
   MediaCacheConfig,
+  Priority,
   QueueState,
   SyncResult,
 } from "./types.js";
@@ -196,68 +197,88 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
   ): DownloadHandle {
     const { url, options } = resolveGetArgs(urlOrOptions, maybeOptions);
     const priority = options.priority ?? "normal";
+    const key = resolveCacheKey(url, options, config);
 
     const revalidation: { promise?: Promise<import("./types.js").CacheResult | null> } = {};
 
-    const { promise, cancel, setPriority } = queue.enqueue(
-      resolveCacheKey(url, options, config),
-      priority,
-      async (signal) => {
-        await ensureInitialized();
-        touchActivity();
+    // §P1.5g: `mediaRequested` is per-caller observability — emit here,
+    // outside the in-flight-dedup path inside `fetchAndStore`. K concurrent
+    // `get()` calls for the same key all record their `mediaRequested`.
+    emitter.emit({
+      type: "mediaRequested",
+      timestamp: Date.now(),
+      key,
+      url,
+    });
 
-        const optionsWithSignal = { ...options, signal };
-        emitter.emit({
-          type: "mediaRequested",
-          timestamp: Date.now(),
-          key: resolveCacheKey(url, options, config),
-          url,
+    // Outer cancel/priority controller — forwarded to the queue handle when
+    // the strategy path decides to do a coalesced fetch. Every caller gets
+    // its own outer AbortController so caller-level `cancel()` stays
+    // subscriber-aware (see DownloadQueue.enqueue: dec subscribers, only
+    // abort the leader when the last one cancels).
+    const outerAbort = new AbortController();
+    if (options.signal) {
+      if (options.signal.aborted) outerAbort.abort();
+      else options.signal.addEventListener("abort", () => outerAbort.abort(), { once: true });
+    }
+
+    let queueHandle: { cancel: () => void; setPriority: (p: Priority) => void } | null = null;
+
+    const promise: Promise<CacheResult> = (async () => {
+      await ensureInitialized();
+      touchActivity();
+
+      const optionsWithSignal: CacheRequestOptions = {
+        ...options,
+        signal: outerAbort.signal,
+        priority,
+      };
+
+      try {
+        const outcome = await resolveWithStrategy(url, optionsWithSignal, {
+          ...strategyCtx,
+          queue,
+          onQueueHandle: (h) => {
+            queueHandle = h;
+          },
         });
 
-        try {
-          const outcome = await resolveWithStrategy(
-            url,
-            optionsWithSignal,
-            strategyCtx
-          );
+        revalidation.promise = outcome.revalidationPromise;
+        const result = outcome.result;
 
-          revalidation.promise = outcome.revalidationPromise;
-          const result = outcome.result;
+        if (result == null) return null as any;
 
-          if (result == null) return null as any;
-
-          if (optionsWithSignal.pinned) {
-            const key = result.metadata.key;
-            const entry = metadata.get(key);
-            if (entry) {
-              entry.pinned = true;
-              metadata.set(key, entry);
-              result.metadata.pinned = true;
-              await metadata.persist();
-            }
+        if (optionsWithSignal.pinned) {
+          const resultKey = result.metadata.key;
+          const entry = metadata.get(resultKey);
+          if (entry) {
+            entry.pinned = true;
+            metadata.set(resultKey, entry);
+            result.metadata.pinned = true;
+            await metadata.persist();
           }
-
-          await eviction.enforceSizeLimit();
-
-          return result;
-        } catch (error) {
-          const err = error instanceof Error ? error : new Error(String(error));
-          const fallback = await plugins.runHandlerDidError(
-            url,
-            resolveCacheKey(url, options, config),
-            options,
-            err
-          );
-          if (fallback) return fallback;
-          throw err;
         }
+
+        await eviction.enforceSizeLimit();
+
+        return result;
+      } catch (error) {
+        const err = error instanceof Error ? error : new Error(String(error));
+        const fallback = await plugins.runHandlerDidError(url, key, options, err);
+        if (fallback) return fallback;
+        throw err;
       }
-    );
+    })();
 
     return createDownloadHandle({
       promise,
-      cancel,
-      setPriority,
+      cancel: () => {
+        queueHandle?.cancel();
+        outerAbort.abort();
+      },
+      setPriority: (p) => {
+        queueHandle?.setPriority(p);
+      },
       immediateUri: swControlled && url
         ? (instanceTag ? appendInstanceTag(url, instanceTag) : url)
         : null,
