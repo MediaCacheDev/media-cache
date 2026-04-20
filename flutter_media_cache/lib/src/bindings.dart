@@ -207,6 +207,11 @@ typedef McResetMetricsNative = Void Function(Pointer<Void> cache);
 typedef McResetMetricsDart = void Function(Pointer<Void> cache);
 
 // ── mc_entry_t ───────────────────────────────────────────────────────────
+// NOTE: Field order/sizes MUST mirror `mc_entry_t` in
+// libmediacache/include/mediacache/mediacache.h exactly. `mc_list_all`,
+// `mc_get_entry`, and `mc_list_chunks` all write past the first 9 fields,
+// so an undersized Dart struct would corrupt adjacent memory in the
+// calloc<McEntry>(count) buffer.
 final class McEntry extends Struct {
   external Pointer<Utf8> key;
   external Pointer<Utf8> url;
@@ -224,6 +229,14 @@ final class McEntry extends Struct {
   external int expiresAt;
   @Int32()
   external int pinned;
+  @Int64()
+  external int chunkIndex;
+  @Int32()
+  external int chunkCount;
+  @Int32()
+  external int cachedChunkCount;
+  external Pointer<Utf8> evictionGranularity;
+  external Pointer<Utf8> filename;
 }
 
 typedef McPinNative = Void Function(Pointer<Void> cache, Pointer<Utf8> key);
@@ -241,6 +254,16 @@ typedef McGetEntryNative = Int32 Function(
     Pointer<Void> cache, Pointer<Utf8> key, Pointer<McEntry> entry);
 typedef McGetEntryDart = int Function(
     Pointer<Void> cache, Pointer<Utf8> key, Pointer<McEntry> entry);
+
+typedef McListChunksNative = Int32 Function(Pointer<Void> cache,
+    Pointer<Utf8> key, Pointer<McEntry> entries, Int32 maxEntries);
+typedef McListChunksDart = int Function(Pointer<Void> cache, Pointer<Utf8> key,
+    Pointer<McEntry> entries, int maxEntries);
+
+typedef McSetEvictionGranularityNative = Void Function(
+    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> granularity);
+typedef McSetEvictionGranularityDart = void Function(
+    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> granularity);
 
 // ── mc_sync_result_t ─────────────────────────────────────────────────────
 final class McSyncResult extends Struct {
@@ -379,6 +402,11 @@ class MediaCacheBindings {
   // Not all native libs in the field will have mc_cancel_all_downloads yet; we
   // look it up lazily and surface a StateError if missing.
   McCancelAllDownloadsDart? cancelAllDownloads;
+  // Likewise for mc_list_chunks / mc_set_video_eviction_granularity — both
+  // were added late and may be absent from older embedded libmediacache
+  // binaries. We look them up lazily and surface a StateError if missing.
+  McListChunksDart? listChunks;
+  McSetEvictionGranularityDart? setEvictionGranularity;
 
   MediaCacheBindings() {
     _lib = _loadLibrary();
@@ -470,6 +498,19 @@ class MediaCacheBindings {
           McCancelAllDownloadsDart>('mc_cancel_all_downloads');
     } catch (_) {
       cancelAllDownloads = null;
+    }
+    try {
+      listChunks = _lib.lookupFunction<McListChunksNative, McListChunksDart>(
+          'mc_list_chunks');
+    } catch (_) {
+      listChunks = null;
+    }
+    try {
+      setEvictionGranularity = _lib.lookupFunction<
+          McSetEvictionGranularityNative,
+          McSetEvictionGranularityDart>('mc_set_video_eviction_granularity');
+    } catch (_) {
+      setEvictionGranularity = null;
     }
   }
 

@@ -466,7 +466,13 @@ class MediaCache {
     final entries = <CacheEntry>[];
     for (int i = 0; i < actualCount; i++) {
       final e = entriesPtr[i];
-      entries.add(CacheEntry(
+      entries.add(_entryFromStruct(e));
+    }
+    calloc.free(entriesPtr);
+    return entries;
+  }
+
+  CacheEntry _entryFromStruct(McEntry e) => CacheEntry(
         key: e.key == nullptr ? '' : e.key.toDartString(),
         url: e.url == nullptr ? '' : e.url.toDartString(),
         totalSize: e.totalSize,
@@ -476,11 +482,14 @@ class MediaCache {
         lastAccessedAt: e.lastAccessedAt,
         expiresAt: e.expiresAt,
         pinned: e.pinned != 0,
-      ));
-    }
-    calloc.free(entriesPtr);
-    return entries;
-  }
+        chunkIndex: e.chunkIndex,
+        chunkCount: e.chunkCount,
+        cachedChunkCount: e.cachedChunkCount,
+        evictionGranularity: e.evictionGranularity == nullptr
+            ? null
+            : e.evictionGranularity.toDartString(),
+        filename: e.filename == nullptr ? null : e.filename.toDartString(),
+      );
 
   Future<CacheEntry?> getEntry(String key) async {
     _checkDisposed();
@@ -496,20 +505,55 @@ class MediaCache {
       calloc.free(entryPtr);
       return null;
     }
-    final e = entryPtr.ref;
-    final result = CacheEntry(
-      key: e.key == nullptr ? '' : e.key.toDartString(),
-      url: e.url == nullptr ? '' : e.url.toDartString(),
-      totalSize: e.totalSize,
-      cachedBytes: e.cachedBytes,
-      complete: e.complete != 0,
-      createdAt: e.createdAt,
-      lastAccessedAt: e.lastAccessedAt,
-      expiresAt: e.expiresAt,
-      pinned: e.pinned != 0,
-    );
+    final result = _entryFromStruct(entryPtr.ref);
     calloc.free(entryPtr);
     return result;
+  }
+
+  /// Lists the persisted chunks for a video entry keyed by [key]. Returns an
+  /// empty list if the entry is not chunked or does not exist.
+  Future<List<CacheEntry>> listChunks(String key) async {
+    _checkDisposed();
+    if (_useChannel) return _channel!.listChunks(key);
+    final fn = _bindings!.listChunks;
+    if (fn == null) {
+      throw StateError(
+          'mc_list_chunks is not available in the loaded native library');
+    }
+    // Video entries typically expose ≤ a few hundred chunks; 512 is a safe
+    // upper bound that avoids a two-pass count+alloc.
+    const maxEntries = 512;
+    final keyPtr = key.toNativeUtf8();
+    final entriesPtr = calloc<McEntry>(maxEntries);
+    final actualCount = fn(_native, keyPtr, entriesPtr, maxEntries);
+    calloc.free(keyPtr);
+
+    final chunks = <CacheEntry>[];
+    for (int i = 0; i < actualCount; i++) {
+      chunks.add(_entryFromStruct(entriesPtr[i]));
+    }
+    calloc.free(entriesPtr);
+    return chunks;
+  }
+
+  /// Switches the eviction granularity for the given video [key]. Accepted
+  /// values are `'video'` (evict the whole video atomically) and `'chunk'`
+  /// (evict chunks independently under LRU / TTL pressure).
+  Future<void> setEvictionGranularity(String key, String granularity) async {
+    _checkDisposed();
+    if (_useChannel) {
+      return _channel!.setEvictionGranularity(key, granularity);
+    }
+    final fn = _bindings!.setEvictionGranularity;
+    if (fn == null) {
+      throw StateError(
+          'mc_set_video_eviction_granularity is not available in the loaded native library');
+    }
+    final keyPtr = key.toNativeUtf8();
+    final granPtr = granularity.toNativeUtf8();
+    fn(_native, keyPtr, granPtr);
+    calloc.free(keyPtr);
+    calloc.free(granPtr);
   }
 
   Future<SyncResult> sync({bool removeOrphans = true}) async {

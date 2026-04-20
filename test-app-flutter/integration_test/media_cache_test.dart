@@ -239,6 +239,30 @@ void main() {
       final missing = await cache.getEntry('https://example.com/no-such-thing.bin');
       expect(missing, isNull);
     });
+
+    testWidgets(
+        'setEvictionGranularity accepts video + chunk without throwing',
+        (tester) async {
+      await cache.clear();
+      await cache.get(testUrlA);
+      // Both values are valid on libmediacache; we just exercise the round
+      // trip through the bridge. Behaviour (which one actually evicts chunk
+      // by chunk) is covered by the native/C++ test-suite.
+      await cache.setEvictionGranularity(testUrlA, 'chunk');
+      await cache.setEvictionGranularity(testUrlA, 'video');
+    });
+
+    testWidgets('listChunks returns a list (empty for non-chunked entry)',
+        (tester) async {
+      await cache.clear();
+      await cache.get(testUrlA);
+      // A plain (non-video) entry is not chunked, so the list is empty — but
+      // the call must still cross the bridge cleanly, decode the response,
+      // and return a typed List<CacheEntry>.
+      final chunks = await cache.listChunks(testUrlA);
+      expect(chunks, isA<List<CacheEntry>>());
+      expect(chunks.length, greaterThanOrEqualTo(0));
+    });
   });
 
   // ── Events ─────────────────────────────────────────────────

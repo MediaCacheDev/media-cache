@@ -323,6 +323,64 @@ void main() {
       expect(result.orphanedEntries, 2);
       expect(result.removedFiles, 3);
     });
+
+    test('listChunks parses chunk entries with chunkIndex + filename',
+        () async {
+      await initWithDefaults();
+      nextResult = jsonEncode([
+        {
+          'key': 'video-1#chunk-0',
+          'url': 'https://cdn.example.com/v.mp4',
+          'totalSize': 500000,
+          'cachedBytes': 500000,
+          'complete': true,
+          'createdAt': 1700000000,
+          'lastAccessedAt': 1700001000,
+          'expiresAt': 0,
+          'pinned': false,
+          'chunkIndex': 0,
+          'filename': 'video-1_0.bin',
+        },
+        {
+          'key': 'video-1#chunk-1',
+          'url': 'https://cdn.example.com/v.mp4',
+          'totalSize': 500000,
+          'cachedBytes': 250000,
+          'complete': false,
+          'createdAt': 1700000000,
+          'lastAccessedAt': 1700001000,
+          'expiresAt': 0,
+          'chunkIndex': 1,
+          'filename': 'video-1_1.bin',
+        },
+      ]);
+      final chunks = await cache.listChunks('video-1');
+      expect(log[0].method, 'listChunks');
+      expect(log[0].arguments['cachePtr'], 42);
+      expect(log[0].arguments['key'], 'video-1');
+      expect(chunks.length, 2);
+      expect(chunks[0].chunkIndex, 0);
+      expect(chunks[0].filename, 'video-1_0.bin');
+      expect(chunks[0].complete, true);
+      expect(chunks[1].chunkIndex, 1);
+      expect(chunks[1].cachedBytes, 250000);
+    });
+
+    test('listChunks returns empty list when native returns empty', () async {
+      await initWithDefaults();
+      nextResult = jsonEncode(<Map<String, dynamic>>[]);
+      final chunks = await cache.listChunks('unknown-key');
+      expect(chunks, isEmpty);
+    });
+
+    test('setEvictionGranularity forwards key + granularity', () async {
+      await initWithDefaults();
+      await cache.setEvictionGranularity('video-1', 'chunk');
+      expect(log[0].method, 'setEvictionGranularity');
+      expect(log[0].arguments['cachePtr'], 42);
+      expect(log[0].arguments['key'], 'video-1');
+      expect(log[0].arguments['granularity'], 'chunk');
+    });
   });
 
   // ═══════════════════════════════════════════════════════════════
