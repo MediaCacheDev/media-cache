@@ -19,7 +19,9 @@ Stream<dynamic> _getSharedBroadcastStream() {
   return _sharedEventStream ??= _eventChannel.receiveBroadcastStream().asBroadcastStream();
 }
 
-class MediaCacheAndroid {
+/// MethodChannel client used on Android and iOS. Desktop platforms bypass
+/// this and talk to the native library directly via FFI (see bindings.dart).
+class MediaCacheChannel {
   int _cachePtr = 0;
   int _connectivityPtr = 0;
   bool _disposed = false;
@@ -279,6 +281,40 @@ class MediaCacheAndroid {
       'key': key,
       'granularity': granularity,
     });
+  }
+
+  Future<void> markActive() async {
+    _checkDisposed();
+    await _channel.invokeMethod('markActive', {'cachePtr': _cachePtr});
+  }
+
+  Future<void> cancelAllDownloads() async {
+    _checkDisposed();
+    await _channel.invokeMethod('cancelAllDownloads', {'cachePtr': _cachePtr});
+  }
+
+  Future<int> runProactiveSweep() async {
+    _checkDisposed();
+    return await _channel.invokeMethod<int>(
+          'runProactiveSweep', {'cachePtr': _cachePtr},
+        ) ??
+        0;
+  }
+
+  Future<int> runIdleSweep() async {
+    _checkDisposed();
+    return await _channel.invokeMethod<int>(
+          'runIdleSweep', {'cachePtr': _cachePtr},
+        ) ??
+        0;
+  }
+
+  Future<int> runBackgroundSweep() async {
+    _checkDisposed();
+    return await _channel.invokeMethod<int>(
+          'runBackgroundSweep', {'cachePtr': _cachePtr},
+        ) ??
+        0;
   }
 
   Future<int> invalidateByTag(String tag) async {

@@ -443,4 +443,58 @@ describe("MediaCache Integration", () => {
       `entry size should be > 0, got ${r.data?.firstSize}`,
     );
   });
+
+  // Closes TEST_MATRIX §P1.5 gap: "JS snapshot matches C++ index after burst of
+  // events". 120 ops (30 keys × 4 gets) in parallel, then verify every layer
+  // (event stream, BackendCacheStore, native list/metrics) agrees.
+  it("Event stress: store snapshot matches native index after mixed burst", async () => {
+    const r = await tapAndWaitForResult("event-stress-consistency", 45000);
+    assert.strictEqual(
+      r.ok,
+      true,
+      `expected ok, got: ${JSON.stringify(r.data)} err=${r.error}`,
+    );
+    assert.strictEqual(r.data?.phase1Hits, 0, "phase 1 (downloads) must all miss");
+    assert.strictEqual(r.data?.phase2Misses, 0, "phase 2 (hits) must all hit");
+    // No-drops: each distinct URL must appear in every event stream.
+    assert.strictEqual(r.data?.missingStarted, 0, "every URL must fire downloadStarted");
+    assert.strictEqual(r.data?.missingCompleted, 0, "every URL must fire downloadCompleted");
+    assert.strictEqual(r.data?.missingHit, 0, "every URL must fire cacheHit");
+    // Exact-count assertions guard against the native-bridge fan-out
+    // regression (§P1.5f): one C++ event must produce exactly one JS call
+    // per subscribed handler, regardless of how many other listeners are
+    // attached to the same event type.
+    assert.strictEqual(
+      r.data?.downloadStartedCount,
+      r.data?.distinctKeys,
+      `expected exactly ${r.data?.distinctKeys} downloadStarted, got ${r.data?.downloadStartedCount} (native-bridge fan-out regression?)`,
+    );
+    assert.strictEqual(
+      r.data?.downloadCompletedCount,
+      r.data?.distinctKeys,
+      `expected exactly ${r.data?.distinctKeys} downloadCompleted, got ${r.data?.downloadCompletedCount} (native-bridge fan-out regression?)`,
+    );
+    assert.strictEqual(
+      r.data?.cacheHitCount,
+      r.data?.distinctKeys * (r.data?.opsPerKey - 1),
+      `expected exactly ${r.data?.distinctKeys * (r.data?.opsPerKey - 1)} cacheHit, got ${r.data?.cacheHitCount} (native-bridge fan-out regression?)`,
+    );
+    assert.strictEqual(
+      r.data?.orderingViolations,
+      0,
+      `per-key ordering violations: ${JSON.stringify(r.data?.orderingSample)}`,
+    );
+    assert.strictEqual(
+      r.data?.entriesMatch,
+      true,
+      `JS entry count (${r.data?.jsEntryCount}) must match native (${r.data?.nativeEntryCount})`,
+    );
+    assert.strictEqual(
+      r.data?.metricsMatch,
+      true,
+      `JS totalRequests (${r.data?.jsTotalRequests}) must match native (${r.data?.nativeTotalRequests})`,
+    );
+    assert.strictEqual(r.data?.allJsKeysInNative, true, "every JS-tracked key must be in native index");
+    assert.strictEqual(r.data?.allNativeKeysInJs, true, "every native-index key must be in JS snapshot");
+  });
 });

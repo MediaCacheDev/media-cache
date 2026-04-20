@@ -5,6 +5,19 @@
 
 namespace mediacache {
 
+int64_t resolvePrefetchSecondsToBytes(int64_t prefetchSeconds,
+                                      int64_t totalSize,
+                                      const std::vector<Mp4TrackInfo>& tracks) {
+    if (tracks.empty() || totalSize <= 0) return 0;
+    const auto& t = tracks.front();
+    if (t.duration <= 0 || t.timescale <= 0) return 0;
+    const double durationMs = (static_cast<double>(t.duration) / t.timescale) * 1000.0;
+    if (durationMs <= 0.0) return 0;
+    const double targetMs = prefetchSeconds > 0 ? static_cast<double>(prefetchSeconds) * 1000.0 : 0.0;
+    if (targetMs >= durationMs) return totalSize;
+    return static_cast<int64_t>((targetMs / durationMs) * totalSize);
+}
+
 static bool mkdirs_mc(const std::string& path) {
     if (path.empty() || path[0] != '/') return false;
     std::string built;

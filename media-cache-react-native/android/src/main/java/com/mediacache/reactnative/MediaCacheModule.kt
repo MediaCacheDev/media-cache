@@ -43,7 +43,14 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     private val instances = mutableMapOf<Int, MediaCache>()
     private var nextInstanceId = 1
 
-    private val instanceListeners = mutableMapOf<Int, MutableMap<Int, Int>>()
+    // One native `EventCallback` is registered per (instanceId, eventType) and
+    // reference-counted across all JS-side subscribers. Without refcounting,
+    // each `on()` call would install its own native callback, and every C++
+    // event would be emitted K times to the RN bridge (K = JS subscribers to
+    // that type) — every JS handler would then fire K times per real event.
+    private data class SharedEventSub(val nativeId: Int, var refCount: Int)
+    private val sharedSubs = mutableMapOf<Int, MutableMap<Int, SharedEventSub>>()
+    private val listenerTypeMap = mutableMapOf<Int, MutableMap<Int, Int>>()
     private val instanceSessions = mutableMapOf<Int, MutableMap<Int, Long>>()
     private var nextListenerId = 1
     private var nextSessionId = 1
@@ -187,7 +194,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     val id = nextInstanceId++
                     instances[id] = cache
                     sharedInstances[id] = cache
-                    instanceListeners[id] = mutableMapOf()
+                    sharedSubs[id] = mutableMapOf()
+                    listenerTypeMap[id] = mutableMapOf()
                     instanceSessions[id] = mutableMapOf()
                     id
                 }
@@ -207,7 +215,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 sharedInstances.remove(id)
                 instances.remove(id)?.let { cache ->
                     val ptr = cache.getNativePtr()
-                    instanceListeners.remove(id)?.values?.forEach { NativeBridge.removeEvent(ptr, it) }
+                    sharedSubs.remove(id)?.values?.forEach { NativeBridge.removeEvent(ptr, it.nativeId) }
+                    listenerTypeMap.remove(id)
                     cache.destroy()
                 }
                 promise.resolve(null)
@@ -649,27 +658,63 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     override fun on(instanceId: Double, eventType: Double, promise: Promise) {
         executor.execute {
             try {
-                val ptr = getInstance(instanceId.toInt()).getNativePtr()
+                val instId = instanceId.toInt()
+                val typeInt = eventType.toInt()
+                val ptr = getInstance(instId).getNativePtr()
+
+                // Decide under the lock whether we're the first subscriber
+                // for this (instance, type) pair. Only the first subscriber
+                // registers a native callback; subsequent subscribers just
+                // bump the refcount and share the existing one. This keeps
+                // every real C++ event to a single `emit("MediaCacheEvent")`
+                // regardless of how many JS listeners are attached — the
+                // JS-side `NativeEventEmitter` filter fans back out to each
+                // subscriber exactly once.
+                var needsNativeRegistration = false
                 val listenerId: Int
-                val nativeId = NativeBridge.onEvent(ptr, eventType.toInt(), object : EventCallback {
-                    override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
-                        val params = Arguments.createMap()
-                        params.putInt("instanceId", instanceId.toInt())
-                        params.putInt("type", type)
-                        params.putString("key", key)
-                        params.putDouble("sizeBytes", sizeBytes.toDouble())
-                        params.putDouble("percent", percent)
-                        try {
-                            reactApplicationContext
-                                .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-                                .emit("MediaCacheEvent", params)
-                        } catch (_: Exception) {}
-                    }
-                })
                 synchronized(this) {
+                    val typeMap = sharedSubs.getOrPut(instId) { mutableMapOf() }
+                    val existing = typeMap[typeInt]
+                    if (existing != null) {
+                        existing.refCount++
+                    } else {
+                        needsNativeRegistration = true
+                    }
                     listenerId = nextListenerId++
-                    instanceListeners.getOrPut(instanceId.toInt()) { mutableMapOf() }[listenerId] = nativeId
+                    listenerTypeMap.getOrPut(instId) { mutableMapOf() }[listenerId] = typeInt
                 }
+
+                if (needsNativeRegistration) {
+                    val nativeId = NativeBridge.onEvent(ptr, typeInt, object : EventCallback {
+                        override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
+                            val params = Arguments.createMap()
+                            params.putInt("instanceId", instId)
+                            params.putInt("type", type)
+                            params.putString("key", key)
+                            params.putDouble("sizeBytes", sizeBytes.toDouble())
+                            params.putDouble("percent", percent)
+                            try {
+                                reactApplicationContext
+                                    .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                                    .emit("MediaCacheEvent", params)
+                            } catch (_: Exception) {}
+                        }
+                    })
+                    synchronized(this) {
+                        // Another thread may have raced us; if so, drop the
+                        // newly created native sub and adopt the existing
+                        // one by bumping its refcount instead.
+                        val typeMap = sharedSubs.getOrPut(instId) { mutableMapOf() }
+                        val winner = typeMap[typeInt]
+                        if (winner == null) {
+                            typeMap[typeInt] = SharedEventSub(nativeId, 1)
+                        } else {
+                            winner.refCount++
+                            NativeBridge.removeEvent(ptr, nativeId)
+                        }
+                    }
+                }
+
                 promise.resolve(listenerId)
             } catch (e: Exception) {
                 promise.reject("ON_ERROR", e.message, e)
@@ -679,10 +724,21 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
     @ReactMethod
     override fun removeListener(instanceId: Double, id: Double) {
-        val ptr = getInstance(instanceId.toInt()).getNativePtr()
-        instanceListeners[instanceId.toInt()]?.remove(id.toInt())?.let { nativeId ->
-            NativeBridge.removeEvent(ptr, nativeId)
+        val instId = instanceId.toInt()
+        val lid = id.toInt()
+        val ptr = getInstance(instId).getNativePtr()
+        var nativeIdToRemove: Int? = null
+        synchronized(this) {
+            val typeInt = listenerTypeMap[instId]?.remove(lid) ?: return
+            val typeMap = sharedSubs[instId] ?: return
+            val sub = typeMap[typeInt] ?: return
+            sub.refCount--
+            if (sub.refCount <= 0) {
+                nativeIdToRemove = sub.nativeId
+                typeMap.remove(typeInt)
+            }
         }
+        nativeIdToRemove?.let { NativeBridge.removeEvent(ptr, it) }
     }
 
     @ReactMethod
@@ -703,7 +759,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
             sharedInstances.remove(id)
             instances.remove(id)?.let { cache ->
                 val ptr = cache.getNativePtr()
-                instanceListeners.remove(id)?.values?.forEach { NativeBridge.removeEvent(ptr, it) }
+                sharedSubs.remove(id)?.values?.forEach { NativeBridge.removeEvent(ptr, it.nativeId) }
+                listenerTypeMap.remove(id)
                 cache.destroy()
             }
         }

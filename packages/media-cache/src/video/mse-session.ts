@@ -38,8 +38,13 @@ export interface VideoSessionConfig {
   cacheInterval?: number;
   /** Bytes to prefetch before playback starts (fast-start). Falls back to cache.videoPrefetch.prefetchBytes. */
   prefetchBytes?: number;
-  /** @deprecated Use prefetchBytes. */
-  initialChunkSize?: number;
+  /**
+   * Seconds of video to prefetch before playback starts. Resolved to bytes
+   * after the first probe chunk exposes total size + track duration.
+   * Ignored when an explicit byte target (`prefetchBytes`) is already set.
+   * Falls back to `cache.videoPrefetch.prefetchSeconds`.
+   */
+  prefetchSeconds?: number;
   /** Download mode: 'progressive' streams sequentially, 'full' downloads entire file. Falls back to cache config. */
   downloadMode?: "progressive" | "full";
   /** Stop downloading when user pauses (default: false — continues in background). */
@@ -166,6 +171,34 @@ function globalFetch(): Fetcher {
 }
 
 /**
+ * Convert a seconds-of-video target into a byte offset, using the first
+ * track's duration + the total size in bytes. Returns `null` when
+ * metadata is insufficient (no tracks, missing duration/timescale).
+ *
+ * Assumes roughly-uniform bitrate — fine for a warm-up budget but not
+ * precise for VBR content late in the file.
+ *
+ * @param seconds    Seconds of video to target (must be >= 0).
+ * @param totalSize  Total size of the media file in bytes.
+ * @param tracks     Track metadata (from StreamingSession.tracks after ensureMoov()).
+ */
+export function resolveSecondsToBytes(
+  seconds: number,
+  totalSize: number,
+  tracks: readonly Mp4TrackInfo[] | undefined,
+): number | null {
+  if (!tracks || tracks.length === 0) return null;
+  if (totalSize <= 0) return null;
+  const track = tracks[0];
+  if (!track.duration || !track.timescale) return null;
+  const durationMs = (track.duration / track.timescale) * 1000;
+  if (durationMs <= 0) return null;
+  const targetMs = Math.max(0, seconds * 1000);
+  if (targetMs >= durationMs) return totalSize;
+  return Math.floor((targetMs / durationMs) * totalSize);
+}
+
+/**
  * High-level video session with integrated MSE (MediaSource Extensions).
  *
  * Encapsulates streaming cache session + MSE SourceBuffer management.
@@ -201,7 +234,15 @@ export function createVideoSession(
     teeCapacity,
     teeSeconds,
   } = config;
-  const prefetchBytes = config.prefetchBytes ?? config.initialChunkSize ?? vpDefaults?.prefetchBytes;
+  // Resolve prefetch target (bytes-based wins; seconds fills in when bytes absent).
+  // Session-level overrides beat cache-level defaults at the same "kind".
+  const sessionBytes = config.prefetchBytes;
+  const sessionSeconds = config.prefetchSeconds;
+  const cacheBytes = vpDefaults?.prefetchBytes;
+  const cacheSeconds = vpDefaults?.prefetchSeconds;
+  const prefetchBytes = sessionBytes ?? cacheBytes;
+  const prefetchSeconds =
+    prefetchBytes != null ? undefined : (sessionSeconds ?? cacheSeconds);
   const bufferAheadMs = vpDefaults?.bufferAheadMs ?? 10_000;
   const downloadMode = config.downloadMode ?? vpDefaults?.downloadMode ?? "progressive";
 
@@ -905,7 +946,7 @@ export function createVideoSession(
     isCaching = true;
     consecutiveCacheErrors = 0;
 
-    if (prefetchBytes && !prefetchFired) {
+    if ((prefetchBytes || prefetchSeconds) && !prefetchFired) {
       setPhase("prefetching");
       doPrefetch()
         .then(() => {
@@ -930,8 +971,35 @@ export function createVideoSession(
   }
 
   async function doPrefetch(): Promise<void> {
-    const prefetchEnd = prefetchBytes!;
-    await session.requestRange(0, prefetchEnd);
+    let prefetchEnd: number;
+
+    if (prefetchBytes) {
+      prefetchEnd = prefetchBytes;
+      await session.requestRange(0, prefetchEnd);
+    } else {
+      // Seconds-based: probe first chunk to discover totalSize + duration,
+      // then resolve seconds → bytes and extend the download if needed.
+      const probeBytes = Math.max(chunkSize, 64 * 1024);
+      await session.requestRange(0, probeBytes);
+      const total = session.totalSize ?? 0;
+
+      if (total > 0) {
+        try { await session.ensureMoov(); } catch { /* moov unavailable — use probe only */ }
+        const resolved = resolveSecondsToBytes(
+          prefetchSeconds!,
+          total,
+          session.tracks,
+        );
+        prefetchEnd = resolved != null ? Math.max(resolved, probeBytes) : probeBytes;
+      } else {
+        // Couldn't discover total size — emit ready with what we have.
+        prefetchEnd = probeBytes;
+      }
+
+      if (prefetchEnd > probeBytes && prefetchEnd <= (session.totalSize ?? prefetchEnd)) {
+        await session.requestRange(probeBytes, prefetchEnd);
+      }
+    }
 
     const total = session.totalSize ?? 0;
     prefetchFired = true;

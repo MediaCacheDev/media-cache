@@ -3,18 +3,18 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_media_cache/src/media_cache_android.dart';
+import 'package:flutter_media_cache/src/media_cache_channel.dart';
 import 'package:flutter_media_cache/src/types.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late MediaCacheAndroid cache;
+  late MediaCacheChannel cache;
   late List<MethodCall> log;
   dynamic nextResult;
 
   setUp(() {
-    cache = MediaCacheAndroid();
+    cache = MediaCacheChannel();
     log = [];
     nextResult = null;
 
@@ -57,12 +57,16 @@ void main() {
       nextResult = <String, dynamic>{'cachePtr': 99, 'connectivityPtr': 5};
       await cache.init(defaultConfig(basePath: '/data/mc'));
 
-      expect(log.length, 1);
-      expect(log[0].method, 'create');
-      expect(log[0].arguments['basePath'], '/data/mc');
-      expect(log[0].arguments['maxSizeBytes'], 100 * 1024 * 1024);
-      expect(log[0].arguments['defaultStrategy'], CacheStrategy.cacheFirst.value);
+      final createCall = log.firstWhere((c) => c.method == 'create');
+      expect(createCall.arguments['basePath'], '/data/mc');
+      expect(createCall.arguments['maxSizeBytes'], 100 * 1024 * 1024);
+      expect(createCall.arguments['defaultStrategy'], CacheStrategy.cacheFirst.value);
       expect(cache.nativePointerAddress, 99);
+      // init also auto-registers one `onEvent` listener per EventType so the
+      // event pipeline is ready before the first `events()` call. We only
+      // assert the create call shape above.
+      final onEventCalls = log.where((c) => c.method == 'onEvent').toList();
+      expect(onEventCalls, isNotEmpty);
     });
 
     test('init throws StateError when cachePtr is 0', () async {
@@ -225,6 +229,55 @@ void main() {
       await initWithDefaults();
       await cache.resetMetrics();
       expect(log[0].method, 'resetMetrics');
+    });
+
+    test('markActive forwards cachePtr only', () async {
+      await initWithDefaults();
+      await cache.markActive();
+      expect(log[0].method, 'markActive');
+      expect(log[0].arguments['cachePtr'], 42);
+      expect(log[0].arguments.length, 1);
+    });
+
+    test('cancelAllDownloads forwards cachePtr only', () async {
+      await initWithDefaults();
+      await cache.cancelAllDownloads();
+      expect(log[0].method, 'cancelAllDownloads');
+      expect(log[0].arguments['cachePtr'], 42);
+      expect(log[0].arguments.length, 1);
+    });
+
+    test('runProactiveSweep returns evicted count from native', () async {
+      await initWithDefaults();
+      nextResult = 7;
+      final n = await cache.runProactiveSweep();
+      expect(n, 7);
+      expect(log[0].method, 'runProactiveSweep');
+      expect(log[0].arguments['cachePtr'], 42);
+    });
+
+    test('runIdleSweep returns evicted count from native', () async {
+      await initWithDefaults();
+      nextResult = 3;
+      final n = await cache.runIdleSweep();
+      expect(n, 3);
+      expect(log[0].method, 'runIdleSweep');
+    });
+
+    test('runBackgroundSweep returns evicted count from native', () async {
+      await initWithDefaults();
+      nextResult = 2;
+      final n = await cache.runBackgroundSweep();
+      expect(n, 2);
+      expect(log[0].method, 'runBackgroundSweep');
+    });
+
+    test('sweep methods fall back to 0 when native returns null', () async {
+      await initWithDefaults();
+      nextResult = null;
+      expect(await cache.runProactiveSweep(), 0);
+      expect(await cache.runIdleSweep(), 0);
+      expect(await cache.runBackgroundSweep(), 0);
     });
 
     test('listAll parses array of CacheEntry', () async {

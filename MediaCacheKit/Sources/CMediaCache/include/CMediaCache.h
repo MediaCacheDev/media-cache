@@ -70,7 +70,8 @@ typedef struct {
     const char* video_chunk_default_eviction_granularity;  /* "video" or "chunk", NULL = "video" */
 
     /* Video prefetch defaults (used when mc_create_session gets MC_PREFETCH_DEFAULT) */
-    int64_t prefetch_bytes;             /* 0 = no initial prefetch */
+    int64_t prefetch_bytes;             /* 0 = no initial prefetch (explicit bytes win over seconds) */
+    int64_t prefetch_seconds;           /* 0 = no seconds-based prefetch; ignored when prefetch_bytes > 0 */
     int64_t buffer_ahead_ms;            /* 0 = use default (10000ms) */
     int default_prefetch_strategy;      /* MC_PREFETCH_PROGRESSIVE (0) or MC_PREFETCH_FULL (1) */
 } mc_config_t;
@@ -132,6 +133,9 @@ int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t e
                      uint8_t* buffer, size_t buffer_size);
 void mc_request_range(mc_session_t session, int64_t start, int64_t end);
 void mc_session_player_idle(mc_session_t session);
+/* Issue a seconds-based prefetch. Returns the byte count actually requested,
+ * or 0 if metadata isn't yet known. */
+int64_t mc_session_prefetch_seconds(mc_session_t session, int64_t seconds);
 
 /* Buffered ranges — returns count written; each range is [out_ranges[i*2], out_ranges[i*2+1]) */
 int mc_get_buffered_ranges(mc_cache_t cache, const char* key,

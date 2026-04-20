@@ -756,6 +756,142 @@ const TestRunnerPage: React.FC = () => {
         }
       },
     },
+    {
+      id: 'event-stress-consistency',
+      label:
+        'Event stress: exact-count events with multiple on() subs under mixed burst',
+      fn: async (): Promise<Result> => {
+        // Regression guard for the Capacitor native-bridge fan-out bug
+        // (TEST_MATRIX §P1.5f). Multiple plugin.on() calls for the same
+        // (cacheId, eventType) pair must share a single native callback so
+        // every real C++ event produces exactly one notifyListeners() call
+        // — regardless of how many subscribers are installed. Without the
+        // refcounted-shared-sub fix, each on() registers an independent
+        // callback and event counts multiply by the subscriber count.
+        await MediaCache.clear({ cacheId });
+        const N = 20; // distinct keys
+        const K = 3; // gets per key (1 download + K-1 cache hits)
+        // M on() subscriptions for each event type — if the native bridge
+        // ever stops sharing callbacks, counts become M× what they should be.
+        const M = 3;
+
+        const events: Array<{ type: string; key: string }> = [];
+        const handle = await (MediaCache as any).addListener(
+          'MediaCacheEvent',
+          (evt: any) => {
+            if (evt?.type === 'downloadStarted' ||
+                evt?.type === 'downloadCompleted' ||
+                evt?.type === 'cacheHit') {
+              events.push({ type: evt.type, key: evt.key });
+            }
+          },
+        );
+
+        const listenerIds: string[] = [];
+        try {
+          for (let i = 0; i < M; i++) {
+            for (const t of ['downloadStarted', 'downloadCompleted', 'cacheHit']) {
+              const { listenerId } = await MediaCache.on({
+                cacheId,
+                eventType: t as any,
+              });
+              listenerIds.push(listenerId);
+            }
+          }
+
+          const urls = Array.from(
+            { length: N },
+            (_, i) => `${TEST_SERVER}/image/a?stress=${i}`,
+          );
+
+          const phase1 = await Promise.all(
+            urls.map((u) => MediaCache.get({ cacheId, url: u })),
+          );
+          const phase1Hits = phase1.filter((r) => r?.fromCache).length;
+
+          const hitCalls: Promise<any>[] = [];
+          for (let k = 0; k < K - 1; k++) {
+            for (const u of urls) hitCalls.push(MediaCache.get({ cacheId, url: u }));
+          }
+          const phase2 = await Promise.all(hitCalls);
+          const phase2Misses = phase2.filter((r) => !r?.fromCache).length;
+
+          const deadline = Date.now() + 5000;
+          while (Date.now() < deadline) {
+            const started = events.filter((e) => e.type === 'downloadStarted').length;
+            const completed = events.filter((e) => e.type === 'downloadCompleted').length;
+            const hits = events.filter((e) => e.type === 'cacheHit').length;
+            if (started >= N && completed >= N && hits >= N * (K - 1)) break;
+            await new Promise((r) => setTimeout(r, 100));
+          }
+
+          const downloadStartedCount = events.filter(
+            (e) => e.type === 'downloadStarted',
+          ).length;
+          const downloadCompletedCount = events.filter(
+            (e) => e.type === 'downloadCompleted',
+          ).length;
+          const cacheHitCount = events.filter(
+            (e) => e.type === 'cacheHit',
+          ).length;
+
+          const startedKeys = new Set(
+            events.filter((e) => e.type === 'downloadStarted').map((e) => e.key),
+          );
+          const completedKeys = new Set(
+            events.filter((e) => e.type === 'downloadCompleted').map((e) => e.key),
+          );
+          const hitKeys = new Set(
+            events.filter((e) => e.type === 'cacheHit').map((e) => e.key),
+          );
+          const missingStarted = urls.filter((u) => !startedKeys.has(u));
+          const missingCompleted = urls.filter((u) => !completedKeys.has(u));
+          const missingHit = urls.filter((u) => !hitKeys.has(u));
+
+          const nativeList = await MediaCache.listAll({ cacheId });
+          const nativeEntryCount = nativeList.entries.length;
+          const allKeysInNative = urls.every((u) =>
+            nativeList.entries.some((e: any) => e.key === u),
+          );
+
+          return {
+            ok:
+              phase1Hits === 0 &&
+              phase2Misses === 0 &&
+              missingStarted.length === 0 &&
+              missingCompleted.length === 0 &&
+              missingHit.length === 0 &&
+              downloadStartedCount === N &&
+              downloadCompletedCount === N &&
+              cacheHitCount === N * (K - 1) &&
+              nativeEntryCount >= N &&
+              allKeysInNative,
+            data: {
+              distinctKeys: N,
+              opsPerKey: K,
+              onSubsPerType: M,
+              totalOps: N * K,
+              phase1Hits,
+              phase2Misses,
+              downloadStartedCount,
+              downloadCompletedCount,
+              cacheHitCount,
+              totalEvents: events.length,
+              missingStarted: missingStarted.length,
+              missingCompleted: missingCompleted.length,
+              missingHit: missingHit.length,
+              nativeEntryCount,
+              allKeysInNative,
+            },
+          };
+        } finally {
+          for (const listenerId of listenerIds) {
+            await MediaCache.removeCacheListener({ cacheId, listenerId });
+          }
+          await handle.remove();
+        }
+      },
+    },
   ];
 
   // Deep-link dispatch: expose the current ops table + result writer so the

@@ -20,9 +20,31 @@ namespace mediacache {
 
 struct VideoPrefetchDefaults {
     int64_t prefetchBytes = 0;       // 0 = no initial prefetch; per-session overrides take precedence
+    /**
+     * Seconds of video to prefetch before playback starts. Resolved to bytes
+     * via the first track's duration/timescale once the session has parsed
+     * moov. Used only when `prefetchBytes == 0` — explicit bytes win.
+     * Use `mediacache::resolvePrefetchSecondsToBytes()` to perform the
+     * conversion inside a platform adapter.
+     */
+    int64_t prefetchSeconds = 0;
     int64_t bufferAheadMs = 10000;   // streaming buffer-ahead window
     PrefetchStrategy downloadMode = PrefetchStrategy::Progressive;
 };
+
+/**
+ * Convert a seconds-of-video prefetch target into a byte offset, using the
+ * first track's duration and the discovered total size. Returns 0 when
+ * metadata is insufficient (no tracks, zero duration/timescale, zero total
+ * size) — the caller should fall back to a probe-only prefetch in that case.
+ *
+ * Mirrors the JS `resolveSecondsToBytes()` helper in `mse-session.ts` so that
+ * the per-platform adapters (Android CacheDataSource, iOS AVAssetResourceLoader,
+ * etc.) can apply identical seconds→bytes semantics.
+ */
+int64_t resolvePrefetchSecondsToBytes(int64_t prefetchSeconds,
+                                      int64_t totalSize,
+                                      const std::vector<Mp4TrackInfo>& tracks);
 
 struct MediaCacheConfig {
     std::string basePath;

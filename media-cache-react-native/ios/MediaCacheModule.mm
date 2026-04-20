@@ -129,9 +129,21 @@ static NSString* resolveBasePath(NSString *name, NSString *location) {
     return path;
 }
 
+// One C++ `on(...)` subscription is installed per (instanceId, eventType) and
+// reference-counted across all JS-side subscribers. Without refcounting, each
+// JS-side `on()` call would install its own C++ callback, and every real C++
+// event would be emitted K times to the RN bridge (K = JS subscribers to that
+// type) — every JS handler would then fire K times per real event.
+struct SharedEventSub {
+    std::function<void()> unsub;
+    int refCount;
+};
 static std::mutex g_listenerMutex;
 static int g_nextListenerId = 1;
-static std::unordered_map<int, std::function<void()>> g_unsubscribers;
+// instanceId -> (eventType -> shared sub)
+static std::unordered_map<int, std::unordered_map<int, SharedEventSub>> g_sharedSubs;
+// listenerId -> (instanceId, eventType) so removeListener can find its shared sub
+static std::unordered_map<int, std::pair<int, int>> g_listenerToSub;
 
 static NSMutableDictionary<NSNumber*, NSValue*> *sSharedInstances = nil;
 
@@ -210,13 +222,24 @@ RCT_EXPORT_MODULE(MediaCacheNative)
 
     NSMutableArray *lids = _listenerIds[@(instanceId)];
     if (lids) {
-        std::lock_guard<std::mutex> lock(g_listenerMutex);
-        for (NSNumber *lid in lids) {
-            auto it = g_unsubscribers.find(lid.intValue);
-            if (it != g_unsubscribers.end()) {
-                it->second();
-                g_unsubscribers.erase(it);
+        std::vector<std::function<void()>> toUnsub;
+        {
+            std::lock_guard<std::mutex> lock(g_listenerMutex);
+            for (NSNumber *lid in lids) {
+                g_listenerToSub.erase(lid.intValue);
             }
+            auto it = g_sharedSubs.find(instanceId);
+            if (it != g_sharedSubs.end()) {
+                for (auto& kv : it->second) {
+                    if (kv.second.unsub) toUnsub.emplace_back(std::move(kv.second.unsub));
+                }
+                g_sharedSubs.erase(it);
+            }
+        }
+        // Invoke unsubs outside the lock to avoid holding it across
+        // potentially expensive C++ teardown that may itself take locks.
+        for (auto& fn : toUnsub) {
+            if (fn) fn();
         }
         [_listenerIds removeObjectForKey:@(instanceId)];
     }
@@ -796,39 +819,69 @@ RCT_EXPORT_METHOD(on:(double)instanceId
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
             int instId = (int)instanceId;
+            int typeInt = (int)eventType;
             auto* cache = [self cacheForInstance:instId];
             if (!cache) {
                 reject(@"ON_ERROR", @"Invalid instance", nil);
                 return;
             }
 
+            // Decide under the lock whether we're the first subscriber for
+            // this (instance, type) pair. Only the first subscriber installs
+            // a C++-level callback; subsequent subscribers bump the refcount
+            // and share it. This keeps every real C++ event to a single
+            // `sendEventWithName:@"MediaCacheEvent"` regardless of how many
+            // JS listeners are attached — the JS-side `NativeEventEmitter`
+            // filter fans back out to each subscriber exactly once.
             int listenerId;
+            bool needsRegister = false;
             {
                 std::lock_guard<std::mutex> lock(g_listenerMutex);
                 listenerId = g_nextListenerId++;
+                auto& typeMap = g_sharedSubs[instId];
+                auto it = typeMap.find(typeInt);
+                if (it != typeMap.end()) {
+                    it->second.refCount++;
+                } else {
+                    needsRegister = true;
+                }
+                g_listenerToSub[listenerId] = std::make_pair(instId, typeInt);
             }
 
-            __weak MediaCacheModule *weakSelf = self;
-            int capturedInstanceId = instId;
+            if (needsRegister) {
+                __weak MediaCacheModule *weakSelf = self;
+                int capturedInstanceId = instId;
 
-            auto unsub = cache->on(static_cast<mediacache::EventType>((int)eventType),
-                [weakSelf, capturedInstanceId](const mediacache::CacheEvent& event) {
-                    MediaCacheModule *strongSelf = weakSelf;
-                    if (!strongSelf || !strongSelf->_hasListeners) return;
-                    NSString *key = [NSString stringWithUTF8String:event.key.c_str()];
-                    NSDictionary *body = @{
-                        @"instanceId": @(capturedInstanceId),
-                        @"type": @(static_cast<int>(event.type)),
-                        @"key": key,
-                        @"sizeBytes": @((double)event.sizeBytes),
-                        @"percent": @(event.percent),
-                    };
-                    [strongSelf sendEventWithName:@"MediaCacheEvent" body:body];
-                });
+                auto unsub = cache->on(static_cast<mediacache::EventType>(typeInt),
+                    [weakSelf, capturedInstanceId](const mediacache::CacheEvent& event) {
+                        MediaCacheModule *strongSelf = weakSelf;
+                        if (!strongSelf || !strongSelf->_hasListeners) return;
+                        NSString *key = [NSString stringWithUTF8String:event.key.c_str()];
+                        NSDictionary *body = @{
+                            @"instanceId": @(capturedInstanceId),
+                            @"type": @(static_cast<int>(event.type)),
+                            @"key": key,
+                            @"sizeBytes": @((double)event.sizeBytes),
+                            @"percent": @(event.percent),
+                        };
+                        [strongSelf sendEventWithName:@"MediaCacheEvent" body:body];
+                    });
 
-            {
-                std::lock_guard<std::mutex> lock(g_listenerMutex);
-                g_unsubscribers[listenerId] = std::move(unsub);
+                std::function<void()> losingRaceUnsub;
+                {
+                    std::lock_guard<std::mutex> lock(g_listenerMutex);
+                    auto& typeMap = g_sharedSubs[instId];
+                    auto it = typeMap.find(typeInt);
+                    if (it == typeMap.end()) {
+                        typeMap[typeInt] = SharedEventSub{std::move(unsub), 1};
+                    } else {
+                        // Another thread beat us — bump the existing
+                        // refcount instead and discard our fresh sub.
+                        it->second.refCount++;
+                        losingRaceUnsub = std::move(unsub);
+                    }
+                }
+                if (losingRaceUnsub) losingRaceUnsub();
             }
 
             if (!self->_listenerIds[@(instId)]) {
@@ -845,14 +898,31 @@ RCT_EXPORT_METHOD(on:(double)instanceId
 
 RCT_EXPORT_METHOD(removeListener:(double)instanceId id:(double)listenerId) {
     int lid = (int)listenerId;
+    std::function<void()> unsubToCall;
     {
         std::lock_guard<std::mutex> lock(g_listenerMutex);
-        auto it = g_unsubscribers.find(lid);
-        if (it != g_unsubscribers.end()) {
-            it->second();
-            g_unsubscribers.erase(it);
+        auto lit = g_listenerToSub.find(lid);
+        if (lit != g_listenerToSub.end()) {
+            int instId = lit->second.first;
+            int typeInt = lit->second.second;
+            g_listenerToSub.erase(lit);
+
+            auto instIt = g_sharedSubs.find(instId);
+            if (instIt != g_sharedSubs.end()) {
+                auto typeIt = instIt->second.find(typeInt);
+                if (typeIt != instIt->second.end()) {
+                    typeIt->second.refCount--;
+                    if (typeIt->second.refCount <= 0) {
+                        unsubToCall = std::move(typeIt->second.unsub);
+                        instIt->second.erase(typeIt);
+                    }
+                }
+            }
         }
     }
+    // Invoke outside the lock: C++ unsub may take internal core locks.
+    if (unsubToCall) unsubToCall();
+
     NSMutableArray *lids = _listenerIds[@((int)instanceId)];
     if (lids) {
         [lids removeObject:@(lid)];

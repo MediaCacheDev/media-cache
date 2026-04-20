@@ -126,7 +126,8 @@ declare module 'media-cache/video' {
     chunkSize?: number;
     feedInterval?: number;
     cacheInterval?: number;
-    initialChunkSize?: number;
+    prefetchBytes?: number;
+    prefetchSeconds?: number;
     pauseOnPause?: boolean;
     teeCapacity?: number;
     teeSeconds?: number;

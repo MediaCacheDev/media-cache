@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 
 import 'bindings.dart';
-import 'media_cache_android.dart';
+import 'media_cache_channel.dart';
 import 'types.dart';
 
 class MediaCache {
@@ -18,7 +18,7 @@ class MediaCache {
   final List<int> _listenerIds = [];
 
   // MethodChannel state (Android/iOS)
-  MediaCacheAndroid? _channel;
+  MediaCacheChannel? _channel;
 
   bool _disposed = false;
   SignedUrlResolver? _configResolver;
@@ -30,7 +30,7 @@ class MediaCache {
     final mc = MediaCache._();
     mc._configResolver = config.resolveSignedUrl;
     if (_useChannel) {
-      mc._channel = MediaCacheAndroid();
+      mc._channel = MediaCacheChannel();
       await mc._channel!.init(config);
     } else {
       mc._initNative(config);
@@ -404,6 +404,50 @@ class MediaCache {
     _checkDisposed();
     if (_useChannel) return _channel!.resetMetrics();
     _bindings!.resetMetrics(_native);
+  }
+
+  // ── Sweeps / Activity / Cancellation ────────────────────────────────
+
+  /// Signals user-facing activity so the idle-decay budget is reset and the
+  /// proactive sweep cooldown is refreshed.
+  Future<void> markActive() async {
+    _checkDisposed();
+    if (_useChannel) return _channel!.markActive();
+    _bindings!.markActive(_native);
+  }
+
+  /// Cancels every in-flight and queued download owned by this cache.
+  /// Useful when tearing down a screen / route to free sockets immediately.
+  Future<void> cancelAllDownloads() async {
+    _checkDisposed();
+    if (_useChannel) return _channel!.cancelAllDownloads();
+    final fn = _bindings!.cancelAllDownloads;
+    if (fn == null) {
+      throw StateError(
+          'mc_cancel_all_downloads is not available in the loaded native library');
+    }
+    fn(_native);
+  }
+
+  /// Runs the proactive sweep now. Returns the number of entries evicted.
+  Future<int> runProactiveSweep() async {
+    _checkDisposed();
+    if (_useChannel) return _channel!.runProactiveSweep();
+    return _bindings!.runProactiveSweep(_native);
+  }
+
+  /// Runs the idle-decay sweep now. Returns the number of entries evicted.
+  Future<int> runIdleSweep() async {
+    _checkDisposed();
+    if (_useChannel) return _channel!.runIdleSweep();
+    return _bindings!.runIdleSweep(_native);
+  }
+
+  /// Runs the background sweep (TTL + size eviction). Returns entries evicted.
+  Future<int> runBackgroundSweep() async {
+    _checkDisposed();
+    if (_useChannel) return _channel!.runBackgroundSweep();
+    return _bindings!.runBackgroundSweep(_native);
   }
 
   // ── List / Sync ──────────────────────────────────────────────────────

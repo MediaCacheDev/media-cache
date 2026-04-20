@@ -65,7 +65,8 @@ typedef struct {
     const char* video_chunk_default_eviction_granularity;  // "video" or "chunk", NULL = "video"
 
     // Video prefetch defaults (used when mc_create_session gets MC_PREFETCH_DEFAULT)
-    int64_t prefetch_bytes;             // 0 = no initial prefetch
+    int64_t prefetch_bytes;             // 0 = no initial prefetch (explicit bytes win over seconds)
+    int64_t prefetch_seconds;           // 0 = no seconds-based prefetch; ignored when prefetch_bytes > 0
     int64_t buffer_ahead_ms;            // 0 = use default (10000ms)
     int default_prefetch_strategy;      // MC_PREFETCH_PROGRESSIVE (0) or MC_PREFETCH_FULL (1)
 
@@ -135,6 +136,13 @@ int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t e
                      uint8_t* buffer, size_t buffer_size);
 void mc_request_range(mc_session_t session, int64_t start, int64_t end);
 void mc_session_player_idle(mc_session_t session);
+
+// Issue a seconds-based prefetch on the given session. Uses the session's
+// currently-known total size and first-track duration/timescale to compute a
+// byte target, then calls requestRange(0, bytes) internally. Returns the byte
+// count actually requested, or 0 if metadata isn't yet known (caller should
+// retry after a probe or fall back to prefetch_bytes).
+int64_t mc_session_prefetch_seconds(mc_session_t session, int64_t seconds);
 
 // Returns the total file size for a given key, or -1 if unknown/not found.
 int64_t mc_get_total_size(mc_cache_t cache, const char* key);
@@ -230,6 +238,9 @@ void mc_mark_active(mc_cache_t cache);
 int mc_run_proactive_sweep(mc_cache_t cache);
 int mc_run_idle_sweep(mc_cache_t cache);
 int mc_run_background_sweep(mc_cache_t cache);
+
+// Cancel every in-flight + queued download owned by this cache.
+void mc_cancel_all_downloads(mc_cache_t cache);
 
 // Pin / Unpin — pinned entries survive eviction policies and sweeps (only TTL removes them)
 void mc_pin(mc_cache_t cache, const char* key);

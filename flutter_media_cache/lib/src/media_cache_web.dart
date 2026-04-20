@@ -407,6 +407,39 @@ class MediaCache {
     }
   }
 
+  Future<void> markActive() async {
+    final fn = _cache.getProperty('markActive'.toJS);
+    if (fn != null && fn.isA<JSFunction>()) {
+      (fn as JSFunction).callAsFunction(_cache);
+    }
+  }
+
+  Future<void> cancelAllDownloads() async {
+    final fn = _cache.getProperty('cancelAllDownloads'.toJS);
+    if (fn != null && fn.isA<JSFunction>()) {
+      final res = (fn as JSFunction).callAsFunction(_cache);
+      if (res != null && res.isA<JSPromise>()) {
+        await (res as JSPromise).toDart;
+      }
+    }
+  }
+
+  Future<int> _runSweep(String name) async {
+    final fn = _cache.getProperty(name.toJS);
+    if (fn == null || !fn.isA<JSFunction>()) return 0;
+    final res = (fn as JSFunction).callAsFunction(_cache);
+    if (res == null) return 0;
+    if (res.isA<JSPromise>()) {
+      final awaited = await (res as JSPromise).toDart;
+      return (awaited as JSNumber?)?.toDartInt ?? 0;
+    }
+    return (res as JSNumber).toDartInt;
+  }
+
+  Future<int> runProactiveSweep() => _runSweep('runProactiveSweep');
+  Future<int> runIdleSweep() => _runSweep('runIdleSweep');
+  Future<int> runBackgroundSweep() => _runSweep('runBackgroundSweep');
+
   // ── List / Sync ──────────────────────────────────────────────────────
 
   Future<List<CacheEntry>> listAll() async {

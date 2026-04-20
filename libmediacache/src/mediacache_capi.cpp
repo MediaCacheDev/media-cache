@@ -146,6 +146,7 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
     }
 
     cfg.videoPrefetch.prefetchBytes = c->prefetch_bytes;
+    cfg.videoPrefetch.prefetchSeconds = c->prefetch_seconds;
     if (c->buffer_ahead_ms > 0) {
         cfg.videoPrefetch.bufferAheadMs = c->buffer_ahead_ms;
     }
@@ -289,6 +290,16 @@ void mc_request_range(mc_session_t session, int64_t start, int64_t end) {
 
 void mc_session_player_idle(mc_session_t session) {
     castSession(session)->session->playerIdle();
+}
+
+int64_t mc_session_prefetch_seconds(mc_session_t session, int64_t seconds) {
+    if (seconds <= 0) return 0;
+    auto* s = castSession(session)->session.get();
+    const int64_t bytes = resolvePrefetchSecondsToBytes(seconds, s->totalSize(), s->tracks());
+    if (bytes > 0) {
+        s->requestRange(0, bytes);
+    }
+    return bytes;
 }
 
 // --- Total Size ---
@@ -500,6 +511,10 @@ int mc_run_idle_sweep(mc_cache_t cache) {
 
 int mc_run_background_sweep(mc_cache_t cache) {
     return cast(cache)->runBackgroundSweep();
+}
+
+void mc_cancel_all_downloads(mc_cache_t cache) {
+    cast(cache)->cancelAllDownloads();
 }
 
 void mc_pin(mc_cache_t cache, const char* key) {

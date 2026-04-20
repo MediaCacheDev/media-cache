@@ -414,7 +414,8 @@ window.addEventListener("beforeunload", function () {
 var session = createVideoSession("https://cdn.example.com/movie.mp4", {
   storage: storage,
   mimeType: 'video/mp4; codecs="avc1.640029,mp4a.40.2"',
-  initialChunkSize: 1024 * 1024, // prefetch 1MB before playback
+  prefetchBytes: 1024 * 1024, // prefetch 1MB before playback
+  // prefetchSeconds: 3,      // …or express prefetch as seconds of video
   pauseOnPause: true,             // stop downloading when user pauses
 })
 

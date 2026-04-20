@@ -116,6 +116,7 @@ if(MC_BUILD_TESTS)
         tests/test_ttl.cpp
         tests/test_strategy_lifecycle.cpp
         tests/test_video_chunk_eviction.cpp
+        tests/test_prefetch_seconds.cpp
     )
 
     add_executable(mediacache_tests ${MC_TEST_SOURCES})

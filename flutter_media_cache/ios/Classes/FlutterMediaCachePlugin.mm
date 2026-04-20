@@ -171,6 +171,23 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 std::string(key.UTF8String), std::string(granularity.UTF8String));
             result(nil);
         }
+        else if ([m isEqualToString:@"markActive"]) {
+            toCache(llArg(args, @"cachePtr"))->markActive();
+            result(nil);
+        }
+        else if ([m isEqualToString:@"cancelAllDownloads"]) {
+            toCache(llArg(args, @"cachePtr"))->cancelAllDownloads();
+            result(nil);
+        }
+        else if ([m isEqualToString:@"runProactiveSweep"]) {
+            result(@(toCache(llArg(args, @"cachePtr"))->runProactiveSweep()));
+        }
+        else if ([m isEqualToString:@"runIdleSweep"]) {
+            result(@(toCache(llArg(args, @"cachePtr"))->runIdleSweep()));
+        }
+        else if ([m isEqualToString:@"runBackgroundSweep"]) {
+            result(@(toCache(llArg(args, @"cachePtr"))->runBackgroundSweep()));
+        }
         else if ([m isEqualToString:@"listChunks"]) {
             NSString *key = args[@"key"];
             auto* cache = toCache(llArg(args, @"cachePtr"));

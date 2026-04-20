@@ -38,6 +38,11 @@ class MediaCache {
   Future<CacheStats> stats() async => throw UnsupportedError('Not supported');
   Future<CacheMetrics> metrics() async => throw UnsupportedError('Not supported');
   Future<void> resetMetrics() async => throw UnsupportedError('Not supported');
+  Future<void> markActive() async => throw UnsupportedError('Not supported');
+  Future<void> cancelAllDownloads() async => throw UnsupportedError('Not supported');
+  Future<int> runProactiveSweep() async => throw UnsupportedError('Not supported');
+  Future<int> runIdleSweep() async => throw UnsupportedError('Not supported');
+  Future<int> runBackgroundSweep() async => throw UnsupportedError('Not supported');
   Future<List<CacheEntry>> listAll() async => throw UnsupportedError('Not supported');
   Future<CacheEntry?> getEntry(String key) async => throw UnsupportedError('Not supported');
   Future<SyncResult> sync({bool removeOrphans = true}) async =>

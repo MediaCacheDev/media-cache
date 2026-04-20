@@ -16,8 +16,8 @@ export interface VideoStreamOptions {
   cacheInterval?: number;
   /** Bytes to prefetch before playback starts (fast-start). */
   prefetchBytes?: number;
-  /** @deprecated Use prefetchBytes. */
-  initialChunkSize?: number;
+  /** Seconds of video to prefetch before playback starts. Ignored when prefetchBytes is set. */
+  prefetchSeconds?: number;
   /** Download mode: 'progressive' streams sequentially, 'full' downloads entire file. */
   downloadMode?: "progressive" | "full";
   pauseOnPause?: boolean;
@@ -100,7 +100,7 @@ export function useVideoStream(
       feedInterval: options.feedInterval,
       cacheInterval: options.cacheInterval,
       prefetchBytes: options.prefetchBytes,
-      initialChunkSize: options.initialChunkSize,
+      prefetchSeconds: options.prefetchSeconds,
       downloadMode: options.downloadMode,
       pauseOnPause: options.pauseOnPause,
     };

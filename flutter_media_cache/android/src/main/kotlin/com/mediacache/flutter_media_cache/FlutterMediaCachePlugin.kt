@@ -81,6 +81,23 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     val json = NativeBridge.listChunksJSON(call.long("cachePtr"), key)
                     result.success(json)
                 }
+                "markActive" -> {
+                    NativeBridge.markActive(call.long("cachePtr"))
+                    result.success(null)
+                }
+                "cancelAllDownloads" -> {
+                    NativeBridge.cancelAllDownloads(call.long("cachePtr"))
+                    result.success(null)
+                }
+                "runProactiveSweep" -> {
+                    result.success(NativeBridge.runProactiveSweep(call.long("cachePtr")))
+                }
+                "runIdleSweep" -> {
+                    result.success(NativeBridge.runIdleSweep(call.long("cachePtr")))
+                }
+                "runBackgroundSweep" -> {
+                    result.success(NativeBridge.runBackgroundSweep(call.long("cachePtr")))
+                }
                 "invalidateByTag" -> {
                     result.success(NativeBridge.invalidateByTag(call.long("cachePtr"), call.string("tag")))
                 }

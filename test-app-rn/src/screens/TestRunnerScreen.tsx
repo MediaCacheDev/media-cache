@@ -575,6 +575,193 @@ export function TestRunnerScreen() {
         }
       },
     },
+    {
+      id: 'event-stress-consistency',
+      label:
+        'Event stress: BackendCacheStore snapshot stays consistent with native index under mixed burst',
+      fn: async () => {
+        // Closes the TEST_MATRIX §P1.5 gap "JS snapshot matches C++ index
+        // after burst of events". Does a mixed-burst (downloads + hits) at
+        // high concurrency and asserts that every layer — event stream,
+        // BackendCacheStore snapshot, and native list()/metrics() — agrees
+        // on what happened. Complements `event-burst`, which only checks
+        // download events and native list size.
+        await backend.clear();
+        const N = 30; // distinct keys
+        const K = 4;  // gets per key (1 download + K-1 cache hits)
+
+        const events: Array<{ type: string; key: string }> = [];
+        const unsubs = [
+          backend.on('downloadStarted', (e) =>
+            events.push({ type: 'downloadStarted', key: e.key }),
+          ),
+          backend.on('downloadCompleted', (e) =>
+            events.push({ type: 'downloadCompleted', key: e.key }),
+          ),
+          backend.on('cacheHit', (e) =>
+            events.push({ type: 'cacheHit', key: e.key }),
+          ),
+        ];
+
+        const store = createBackendCacheStore(backend);
+        try {
+          const urls = Array.from(
+            { length: N },
+            (_, i) => `${TEST_SERVER}/image/a?stress=${i}`,
+          );
+
+          const phase1 = await Promise.all(urls.map((u) => backend.get(u)));
+          const phase1Hits = phase1.filter((r) => r.fromCache).length;
+
+          const hitCalls: ReturnType<typeof backend.get>[] = [];
+          for (let k = 0; k < K - 1; k++) {
+            for (const u of urls) hitCalls.push(backend.get(u));
+          }
+          const phase2 = await Promise.all(hitCalls);
+          const phase2Misses = phase2.filter((r) => !r.fromCache).length;
+
+          const deadline = Date.now() + 5000;
+          let lastSnap = store.getSnapshot();
+          let nativeList = await backend.list();
+          let nativeMetrics = await backend.metrics();
+          while (Date.now() < deadline) {
+            lastSnap = store.getSnapshot();
+            nativeList = await backend.list();
+            nativeMetrics = await backend.metrics();
+            const jsEntryCount = Object.keys(lastSnap.entries).length;
+            const completed = events.filter(
+              (e) => e.type === 'downloadCompleted',
+            ).length;
+            const hits = events.filter((e) => e.type === 'cacheHit').length;
+            if (
+              jsEntryCount === N &&
+              jsEntryCount === nativeList.length &&
+              completed === N &&
+              hits >= N * (K - 1) &&
+              lastSnap.metrics.totalRequests ===
+                nativeMetrics.totalRequests
+            ) {
+              break;
+            }
+            await new Promise((r) => setTimeout(r, 100));
+          }
+
+          const downloadStartedCount = events.filter(
+            (e) => e.type === 'downloadStarted',
+          ).length;
+          const downloadCompletedCount = events.filter(
+            (e) => e.type === 'downloadCompleted',
+          ).length;
+          const cacheHitCount = events.filter(
+            (e) => e.type === 'cacheHit',
+          ).length;
+
+          // Per-key coverage. The native bridge refcounts callbacks per
+          // (instance, eventType), so each real C++ event is delivered to
+          // every JS subscriber exactly once — counts should equal N (or
+          // N*(K-1) for cacheHit) regardless of how many listeners are
+          // installed. If that ever regresses, these checks catch drops
+          // while the stricter count asserts catch duplicates.
+          const startedKeys = new Set(
+            events.filter((e) => e.type === 'downloadStarted').map((e) => e.key),
+          );
+          const completedKeys = new Set(
+            events.filter((e) => e.type === 'downloadCompleted').map((e) => e.key),
+          );
+          const hitKeys = new Set(
+            events.filter((e) => e.type === 'cacheHit').map((e) => e.key),
+          );
+          const missingStarted = urls.filter((u) => !startedKeys.has(u));
+          const missingCompleted = urls.filter((u) => !completedKeys.has(u));
+          const missingHit = urls.filter((u) => !hitKeys.has(u));
+
+          const orderingViolations: string[] = [];
+          for (const url of urls) {
+            const startIdx = events.findIndex(
+              (e) => e.type === 'downloadStarted' && e.key === url,
+            );
+            const compIdx = events.findIndex(
+              (e) => e.type === 'downloadCompleted' && e.key === url,
+            );
+            const firstHitIdx = events.findIndex(
+              (e) => e.type === 'cacheHit' && e.key === url,
+            );
+            if (startIdx < 0 || compIdx < 0) {
+              orderingViolations.push(`${url}: missing start/complete`);
+              continue;
+            }
+            if (startIdx >= compIdx) {
+              orderingViolations.push(`${url}: started@${startIdx} >= completed@${compIdx}`);
+            }
+            if (firstHitIdx >= 0 && firstHitIdx <= compIdx) {
+              orderingViolations.push(
+                `${url}: hit@${firstHitIdx} fired before complete@${compIdx}`,
+              );
+            }
+          }
+
+          const jsEntryCount = Object.keys(lastSnap.entries).length;
+          const jsTotalRequests = lastSnap.metrics.totalRequests;
+          const nativeEntryCount = nativeList.length;
+          const nativeTotalRequests = nativeMetrics.totalRequests;
+          const entriesMatch = jsEntryCount === nativeEntryCount;
+          const metricsMatch = jsTotalRequests === nativeTotalRequests;
+          const allJsKeysInNative = urls.every((u) =>
+            nativeList.some((e) => e.key === u),
+          );
+          const allNativeKeysInJs = urls.every((u) => !!lastSnap.entries[u]);
+
+          return {
+            ok:
+              phase1Hits === 0 &&
+              phase2Misses === 0 &&
+              // No drops: every URL must appear in every event stream
+              missingStarted.length === 0 &&
+              missingCompleted.length === 0 &&
+              missingHit.length === 0 &&
+              // Exact counts: refcounted native subs must deliver each real
+              // C++ event exactly once per JS subscriber. Regressions that
+              // re-introduce per-subscriber native fan-out will trip this.
+              downloadStartedCount === N &&
+              downloadCompletedCount === N &&
+              cacheHitCount === N * (K - 1) &&
+              orderingViolations.length === 0 &&
+              entriesMatch &&
+              metricsMatch &&
+              allJsKeysInNative &&
+              allNativeKeysInJs &&
+              jsEntryCount === N,
+            data: {
+              distinctKeys: N,
+              opsPerKey: K,
+              totalOps: N * K,
+              phase1Hits,
+              phase2Misses,
+              downloadStartedCount,
+              downloadCompletedCount,
+              cacheHitCount,
+              totalEvents: events.length,
+              missingStarted: missingStarted.length,
+              missingCompleted: missingCompleted.length,
+              missingHit: missingHit.length,
+              orderingViolations: orderingViolations.length,
+              orderingSample: orderingViolations.slice(0, 3),
+              jsEntryCount,
+              nativeEntryCount,
+              jsTotalRequests,
+              nativeTotalRequests,
+              entriesMatch,
+              metricsMatch,
+              allJsKeysInNative,
+              allNativeKeysInJs,
+            },
+          };
+        } finally {
+          for (const u of unsubs) u();
+          store.destroy();
+        }
+      },
+    },
     // ── Signed URL tests (require test-server /signed/* endpoint) ──
     {
       id: 'signed-url-resolve',

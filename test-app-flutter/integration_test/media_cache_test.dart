@@ -260,6 +260,54 @@ void main() {
     });
   });
 
+  // ── Sweeps, activity, and cancellation ─────────────────────
+
+  group('sweeps & activity', () {
+    testWidgets('markActive does not throw on a live cache', (tester) async {
+      await cache.markActive();
+    });
+
+    testWidgets('runProactiveSweep returns a non-negative count',
+        (tester) async {
+      await cache.clear();
+      await cache.get(testUrlA);
+      final n = await cache.runProactiveSweep();
+      expect(n, greaterThanOrEqualTo(0));
+    });
+
+    testWidgets('runIdleSweep returns a non-negative count', (tester) async {
+      await cache.clear();
+      final n = await cache.runIdleSweep();
+      expect(n, greaterThanOrEqualTo(0));
+    });
+
+    testWidgets('runBackgroundSweep returns a non-negative count',
+        (tester) async {
+      await cache.clear();
+      final n = await cache.runBackgroundSweep();
+      expect(n, greaterThanOrEqualTo(0));
+    });
+
+    testWidgets('cancelAllDownloads drains the download queue',
+        (tester) async {
+      await cache.clear();
+      // Fire-and-forget a handful of downloads to prime the queue. We don't
+      // await them — the point is to observe activeDownloads == 0 after cancel.
+      // ignore: unawaited_futures
+      cache.get('$_testServerBase/image/a');
+      // ignore: unawaited_futures
+      cache.get('$_testServerBase/image/b');
+      // ignore: unawaited_futures
+      cache.get('$_testServerBase/image/c');
+
+      await cache.cancelAllDownloads();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final s = await cache.stats();
+      expect(s.activeDownloads, 0);
+      expect(s.queuedDownloads, 0);
+    });
+  });
+
   // ── Streaming session ──────────────────────────────────────
 
   group('streaming', () {

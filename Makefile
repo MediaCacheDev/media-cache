@@ -275,43 +275,35 @@ install-test-app-rn: pack-core pack-rn
 		../$(MEDIA_CACHE_TGZ) \
 		../$(RN_SDK_TGZ) \
 		--no-audit --no-fund >/dev/null
-	@$(MAKE) --no-print-directory reset-rn-metro
 	@echo "✅ test-app-rn installed:"
 	@echo "   • media-cache              ← ../$(MEDIA_CACHE_TGZ)"
 	@echo "   • media-cache-react-native ← ../$(RN_SDK_TGZ)"
+	@echo "   ℹ️  If you suspect stale Metro state, run \`make reset-rn-metro\` manually"
+	@echo "      and restart \`npm start\` — this target no longer touches Metro."
 
-# Clears Metro / watchman / metro-file-map caches AND kills any running Metro
-# process on :8081 so the next launch rebundles from source.
+# Clears Metro / watchman / metro-file-map disk caches.
 #
-# Why kill: Metro keeps the resolved module graph + bytecode in memory.
-# Clearing disk caches alone doesn't invalidate that — a long-running
-# `npm start` will happily keep serving the old bundle (including stale
-# scheme strings, stale imports, stale deep-link handlers) even after you
-# edit the files. That cost us a full debug cycle hunting phantom bugs
-# during the deep-link migration; don't repeat it.
+# **Must be run manually** — NOT invoked from `install-test-app-rn` or
+# `e2e-rn-android`, because killing a user-started Metro leaves the e2e run
+# with nothing to bundle against. Previously we also `kill`ed the Metro
+# process on :8081 to force a fresh in-memory graph, but that was racy
+# with a running test: Metro would die mid-`e2e-rn-android`, the Detox
+# build step would bundle fine, then the test launch would fail to hit
+# the bundler. Now we only touch disk caches; restart your own Metro
+# after running this if you want a fresh module graph.
 #
 # Re-installing media-cache as a real directory on top of a prior symlink
-# also leaves a stale entry in Metro's Haste file map ("node_modules/
+# can still leave a stale entry in Metro's Haste file map ("node_modules/
 # media-cache already exists in the file map as a file") which crashes
-# `expo start` on the next run. `install-test-app-rn` invokes this
-# automatically; run manually if you see the TreeFS error or suspect
-# stale JS is being served.
+# `expo start` on the next run. If you see the TreeFS error or suspect
+# stale JS, run this target, then restart `npm start` yourself.
 reset-rn-metro:
-	@echo "🧹 Resetting Metro / watchman / metro-file-map caches..."
+	@echo "🧹 Resetting Metro / watchman / metro-file-map disk caches..."
 	@rm -rf test-app-rn/node_modules/.cache
 	@rm -rf /tmp/metro-* /tmp/haste-map-* 2>/dev/null || true
 	@command -v watchman >/dev/null 2>&1 && watchman watch-del-all >/dev/null 2>&1 || true
-	@pids=$$(lsof -tiTCP:8081 -sTCP:LISTEN 2>/dev/null); \
-	if [ -n "$$pids" ]; then \
-	  echo "🔪 Killing running Metro on :8081 (pids: $$pids) to force fresh bundle..."; \
-	  kill $$pids 2>/dev/null || true; \
-	  sleep 1; \
-	  pids2=$$(lsof -tiTCP:8081 -sTCP:LISTEN 2>/dev/null); \
-	  [ -n "$$pids2" ] && kill -9 $$pids2 2>/dev/null || true; \
-	  echo "   Restart Metro with \`cd test-app-rn && npm start\` before running e2e tests."; \
-	else \
-	  echo "✅ Metro caches cleared. Next \`npm start\` will rebuild the file map."; \
-	fi
+	@echo "✅ Disk caches cleared. If Metro is currently running, stop it and"
+	@echo "   restart \`cd test-app-rn && npm start\` to rebuild the file map."
 
 install-test-app-ionic: pack-core pack-capacitor
 	@echo "📥 Installing tarballs into test-app-ionic..."

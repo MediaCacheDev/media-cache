@@ -49,8 +49,19 @@ class MediaCachePlugin : Plugin() {
     private val sessions = mutableMapOf<String, Long>()
     private val sessionCaches = mutableMapOf<String, String>()
     private val players = mutableMapOf<String, PlayerHolder>()
-    private val eventListeners = mutableMapOf<String, Int>() // listenerId -> native listener id
+
+    // Refcounted shared subscriptions keyed by (cacheId, eventTypeInt).
+    // Only the first JS subscriber for a given pair installs a native C++
+    // callback; subsequent subscribers share it and bump a refcount. The
+    // native callback always calls notifyListeners() exactly once per real
+    // event, avoiding the K-fold fan-out that would otherwise happen
+    // because Capacitor's notifyListeners broadcasts to every JS handler
+    // that registered via addListener('MediaCacheEvent').
+    private data class SharedEventSub(val nativeId: Int, var refCount: Int)
+    private val sharedSubs = mutableMapOf<String, MutableMap<Int, SharedEventSub>>()
+    private val listenerTypeMap = mutableMapOf<String, MutableMap<String, Int>>() // cacheId -> listenerId -> eventTypeInt
     private val listenerCaches = mutableMapOf<String, String>() // listenerId -> cacheId
+    private val eventLock = Any()
     private var nextId = 1
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -571,22 +582,51 @@ class MediaCachePlugin : Plugin() {
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
         val eventTypeStr = call.getString("eventType") ?: return call.reject("eventType required")
         val eventTypeInt = mapEventType(eventTypeStr)
+        val ptr = cache.getNativePtr()
 
-        val nativeId = NativeBridge.onEvent(cache.getNativePtr(), eventTypeInt, object : EventCallback {
-            override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
-                val data = JSObject()
-                data.put("cacheId", cacheId)
-                data.put("type", reverseEventType(type))
-                data.put("key", key)
-                data.put("sizeBytes", sizeBytes)
-                data.put("percent", percent)
-                notifyListeners("MediaCacheEvent", data)
-            }
-        })
-
+        // Decide under the lock whether we're the first subscriber for this
+        // (cacheId, eventType) pair. First wins: registers the native sub.
+        // Subsequent subscribers share it by bumping refcount.
+        var needsNativeRegistration = false
         val listenerId = genId("listener")
-        eventListeners[listenerId] = nativeId
-        listenerCaches[listenerId] = cacheId
+        synchronized(eventLock) {
+            val typeMap = sharedSubs.getOrPut(cacheId) { mutableMapOf() }
+            val existing = typeMap[eventTypeInt]
+            if (existing != null) {
+                existing.refCount++
+            } else {
+                needsNativeRegistration = true
+            }
+            listenerTypeMap.getOrPut(cacheId) { mutableMapOf() }[listenerId] = eventTypeInt
+            listenerCaches[listenerId] = cacheId
+        }
+
+        if (needsNativeRegistration) {
+            val nativeId = NativeBridge.onEvent(ptr, eventTypeInt, object : EventCallback {
+                override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
+                    val data = JSObject()
+                    data.put("cacheId", cacheId)
+                    data.put("type", reverseEventType(type))
+                    data.put("key", key)
+                    data.put("sizeBytes", sizeBytes)
+                    data.put("percent", percent)
+                    notifyListeners("MediaCacheEvent", data)
+                }
+            })
+            synchronized(eventLock) {
+                // Another thread may have raced us; adopt the winner and
+                // drop our newly created native sub if so.
+                val typeMap = sharedSubs.getOrPut(cacheId) { mutableMapOf() }
+                val winner = typeMap[eventTypeInt]
+                if (winner == null) {
+                    typeMap[eventTypeInt] = SharedEventSub(nativeId, 1)
+                } else {
+                    winner.refCount++
+                    NativeBridge.removeEvent(ptr, nativeId)
+                }
+            }
+        }
+
         call.resolve(JSObject().put("listenerId", listenerId))
     }
 
@@ -595,10 +635,25 @@ class MediaCachePlugin : Plugin() {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
         val listenerId = call.getString("listenerId") ?: return call.reject("listenerId required")
-        eventListeners.remove(listenerId)?.let { nativeId ->
-            NativeBridge.removeEvent(cache.getNativePtr(), nativeId)
+        val ptr = cache.getNativePtr()
+
+        var nativeIdToRemove: Int? = null
+        synchronized(eventLock) {
+            val typeInt = listenerTypeMap[cacheId]?.remove(listenerId)
+            listenerCaches.remove(listenerId)
+            if (typeInt != null) {
+                val typeMap = sharedSubs[cacheId]
+                val sub = typeMap?.get(typeInt)
+                if (sub != null) {
+                    sub.refCount--
+                    if (sub.refCount <= 0) {
+                        nativeIdToRemove = sub.nativeId
+                        typeMap.remove(typeInt)
+                    }
+                }
+            }
         }
-        listenerCaches.remove(listenerId)
+        nativeIdToRemove?.let { NativeBridge.removeEvent(ptr, it) }
         call.resolve()
     }
 
@@ -920,13 +975,18 @@ class MediaCachePlugin : Plugin() {
             NativeBridge.destroySession(ptr)
         }
         sessions.clear()
-        for ((listenerId, nativeId) in eventListeners) {
-            val cacheId = listenerCaches[listenerId] ?: continue
-            val cache = caches[cacheId] ?: continue
-            NativeBridge.removeEvent(cache.getNativePtr(), nativeId)
+        synchronized(eventLock) {
+            for ((cacheId, typeMap) in sharedSubs) {
+                val cache = caches[cacheId] ?: continue
+                val ptr = cache.getNativePtr()
+                for ((_, sub) in typeMap) {
+                    NativeBridge.removeEvent(ptr, sub.nativeId)
+                }
+            }
+            sharedSubs.clear()
+            listenerTypeMap.clear()
+            listenerCaches.clear()
         }
-        eventListeners.clear()
-        listenerCaches.clear()
         for ((_, cache) in caches) {
             cache.destroy()
         }
@@ -954,13 +1014,17 @@ class MediaCachePlugin : Plugin() {
 
     private fun cleanupListenersForCache(cacheId: String) {
         val cache = caches[cacheId] ?: return
-        val toRemove = listenerCaches.filter { it.value == cacheId }.keys
-        for (lid in toRemove) {
-            eventListeners.remove(lid)?.let { nativeId ->
-                NativeBridge.removeEvent(cache.getNativePtr(), nativeId)
+        val ptr = cache.getNativePtr()
+        val toRemove = mutableListOf<Int>()
+        synchronized(eventLock) {
+            sharedSubs.remove(cacheId)?.values?.forEach { sub ->
+                toRemove.add(sub.nativeId)
             }
-            listenerCaches.remove(lid)
+            listenerTypeMap.remove(cacheId)
+            val lids = listenerCaches.filter { it.value == cacheId }.keys.toList()
+            for (lid in lids) listenerCaches.remove(lid)
         }
+        for (nid in toRemove) NativeBridge.removeEvent(ptr, nid)
     }
 
     private fun mapStrategy(s: String): CacheStrategy = when (s) {

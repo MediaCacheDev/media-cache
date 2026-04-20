@@ -66,6 +66,8 @@ final class McConfig extends Struct {
   @Int64()
   external int prefetchBytes;
   @Int64()
+  external int prefetchSeconds;
+  @Int64()
   external int bufferAheadMs;
   @Int32()
   external int defaultPrefetchStrategy;
@@ -324,6 +326,16 @@ typedef McRemoveEventNative = Void Function(
     Pointer<Void> cache, Int32 listenerId);
 typedef McRemoveEventDart = void Function(Pointer<Void> cache, int listenerId);
 
+// ── Sweeps / Activity / Cancellation ─────────────────────────────────────
+typedef McMarkActiveNative = Void Function(Pointer<Void> cache);
+typedef McMarkActiveDart = void Function(Pointer<Void> cache);
+
+typedef McRunSweepNative = Int32 Function(Pointer<Void> cache);
+typedef McRunSweepDart = int Function(Pointer<Void> cache);
+
+typedef McCancelAllDownloadsNative = Void Function(Pointer<Void> cache);
+typedef McCancelAllDownloadsDart = void Function(Pointer<Void> cache);
+
 /// Loads the native library and provides access to all C API functions.
 class MediaCacheBindings {
   late final DynamicLibrary _lib;
@@ -360,6 +372,13 @@ class MediaCacheBindings {
   late final McCreateConnectivityObserverDart createConnectivityObserver;
   late final McDestroyConnectivityObserverDart destroyConnectivityObserver;
   late final McSetOnlineDart setOnline;
+  late final McMarkActiveDart markActive;
+  late final McRunSweepDart runProactiveSweep;
+  late final McRunSweepDart runIdleSweep;
+  late final McRunSweepDart runBackgroundSweep;
+  // Not all native libs in the field will have mc_cancel_all_downloads yet; we
+  // look it up lazily and surface a StateError if missing.
+  McCancelAllDownloadsDart? cancelAllDownloads;
 
   MediaCacheBindings() {
     _lib = _loadLibrary();
@@ -438,6 +457,20 @@ class MediaCacheBindings {
         McDestroyConnectivityObserverDart>('mc_destroy_connectivity_observer');
     setOnline = _lib
         .lookupFunction<McSetOnlineNative, McSetOnlineDart>('mc_set_online');
+    markActive = _lib
+        .lookupFunction<McMarkActiveNative, McMarkActiveDart>('mc_mark_active');
+    runProactiveSweep = _lib.lookupFunction<McRunSweepNative, McRunSweepDart>(
+        'mc_run_proactive_sweep');
+    runIdleSweep = _lib.lookupFunction<McRunSweepNative, McRunSweepDart>(
+        'mc_run_idle_sweep');
+    runBackgroundSweep = _lib.lookupFunction<McRunSweepNative, McRunSweepDart>(
+        'mc_run_background_sweep');
+    try {
+      cancelAllDownloads = _lib.lookupFunction<McCancelAllDownloadsNative,
+          McCancelAllDownloadsDart>('mc_cancel_all_downloads');
+    } catch (_) {
+      cancelAllDownloads = null;
+    }
   }
 
   static DynamicLibrary _loadLibrary() {

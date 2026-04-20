@@ -54,8 +54,26 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     private var sessions: [String: MediaCacheKit.StreamingSession] = [:]
     private var sessionCaches: [String: String] = [:]
     private var playerHolders: [String: PlayerHolder] = [:]
-    private var cacheEventListeners: [String: MediaCacheKit.Cancellable] = [:]
+
+    // Refcounted shared event subscriptions keyed by (cacheId, eventType).
+    // First JS subscriber for the pair installs the underlying
+    // MediaCacheKit.on() listener; subsequent subscribers share it and
+    // bump the refcount. Ensures each real C++ event produces exactly
+    // one notifyListeners() call regardless of JS subscriber count,
+    // avoiding the K-fold fan-out that Capacitor's broadcast semantics
+    // would otherwise produce.
+    private class SharedEventSub {
+        let cancel: MediaCacheKit.Cancellable
+        var refCount: Int
+        init(cancel: @escaping @Sendable () -> Void, refCount: Int) {
+            self.cancel = cancel
+            self.refCount = refCount
+        }
+    }
+    private var sharedSubs: [String: [MediaCacheKit.EventType: SharedEventSub]] = [:]
+    private var listenerTypeMap: [String: (cacheId: String, eventType: MediaCacheKit.EventType)] = [:]
     private var listenerCaches: [String: String] = [:]
+    private let eventLock = NSLock()
     private var nextId = 1
     private var touchPassthroughView: TouchPassthroughWebView?
     private var playerTouchEnabled: [String: Bool] = [:]
@@ -596,19 +614,50 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         let eventType = mapEventType(eventTypeStr)
 
+        // Decide under the lock whether we're the first subscriber for
+        // this (cacheId, eventType) pair. If so, we'll register the
+        // underlying MediaCacheKit.on() after dropping the lock (since
+        // cache.on may acquire its own locks). Subsequent subscribers
+        // simply bump the refcount.
+        var needsNativeRegistration = false
         let listenerId = genId("listener")
-        let cancel = cache.on(eventType) { [weak self] event in
-            self?.notifyListeners("MediaCacheEvent", data: [
-                "cacheId": cacheId,
-                "type": self?.reverseEventType(event.type) ?? "error",
-                "key": event.key,
-                "sizeBytes": event.sizeBytes,
-                "percent": event.percent,
-            ])
+        eventLock.lock()
+        var typeMap = sharedSubs[cacheId] ?? [:]
+        if let existing = typeMap[eventType] {
+            existing.refCount += 1
+        } else {
+            needsNativeRegistration = true
+        }
+        listenerTypeMap[listenerId] = (cacheId, eventType)
+        listenerCaches[listenerId] = cacheId
+        sharedSubs[cacheId] = typeMap
+        eventLock.unlock()
+
+        if needsNativeRegistration {
+            let cancel = cache.on(eventType) { [weak self] event in
+                self?.notifyListeners("MediaCacheEvent", data: [
+                    "cacheId": cacheId,
+                    "type": self?.reverseEventType(event.type) ?? "error",
+                    "key": event.key,
+                    "sizeBytes": event.sizeBytes,
+                    "percent": event.percent,
+                ])
+            }
+            var cancelToDrop: MediaCacheKit.Cancellable? = nil
+            eventLock.lock()
+            typeMap = sharedSubs[cacheId] ?? [:]
+            if let winner = typeMap[eventType] {
+                // Lost the race – adopt the winning sub, drop ours.
+                winner.refCount += 1
+                cancelToDrop = cancel
+            } else {
+                typeMap[eventType] = SharedEventSub(cancel: cancel, refCount: 1)
+                sharedSubs[cacheId] = typeMap
+            }
+            eventLock.unlock()
+            cancelToDrop?()
         }
 
-        cacheEventListeners[listenerId] = cancel
-        listenerCaches[listenerId] = cacheId
         call.resolve(["listenerId": listenerId])
     }
 
@@ -618,8 +667,22 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("cacheId and listenerId required")
             return
         }
-        cacheEventListeners.removeValue(forKey: listenerId)?()
-        listenerCaches.removeValue(forKey: listenerId)
+
+        var cancelToCall: MediaCacheKit.Cancellable? = nil
+        eventLock.lock()
+        if let pair = listenerTypeMap.removeValue(forKey: listenerId) {
+            listenerCaches.removeValue(forKey: listenerId)
+            if var typeMap = sharedSubs[pair.cacheId], let sub = typeMap[pair.eventType] {
+                sub.refCount -= 1
+                if sub.refCount <= 0 {
+                    cancelToCall = sub.cancel
+                    typeMap.removeValue(forKey: pair.eventType)
+                    sharedSubs[pair.cacheId] = typeMap
+                }
+            }
+        }
+        eventLock.unlock()
+        cancelToCall?()
         call.resolve()
     }
 
@@ -1023,11 +1086,19 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func cleanupListenersForCache(_ cacheId: String) {
-        let toRemove = listenerCaches.filter { $0.value == cacheId }.keys
-        for lid in toRemove {
-            cacheEventListeners.removeValue(forKey: lid)?()
-            listenerCaches.removeValue(forKey: lid)
+        var cancels: [MediaCacheKit.Cancellable] = []
+        eventLock.lock()
+        if let typeMap = sharedSubs.removeValue(forKey: cacheId) {
+            for (_, sub) in typeMap { cancels.append(sub.cancel) }
         }
+        // Drop any JS-side listenerIds that pointed at this cache.
+        let lidsToRemove = listenerCaches.filter { $0.value == cacheId }.keys
+        for lid in lidsToRemove {
+            listenerCaches.removeValue(forKey: lid)
+            listenerTypeMap.removeValue(forKey: lid)
+        }
+        eventLock.unlock()
+        for c in cancels { c() }
     }
 
     private func mapStrategy(_ s: String?) -> MediaCacheKit.CacheStrategy {

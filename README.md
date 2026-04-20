@@ -3928,9 +3928,28 @@ final event = await cache
 - Uses the same native→SDK event bridge as `on()` — not a separate event source.
 - Cancellation is automatic: JS `AbortSignal`, Kotlin coroutine cancellation, and Swift `Task.cancel()` all unsubscribe the underlying listener.
 
-### Request Deduplication
+### Request Deduplication — and why events are **not** deduplicated
 
-Both JS and C++ deduplicate concurrent requests for the same cache key. If 5 components request the same URL simultaneously, only one network request is made. All callers share the same in-flight promise/future and receive the same result. Cancellation is subscriber-aware — the download is only aborted when the last subscriber cancels.
+The cache separates two concerns:
+
+1. **Work** (HTTP fetch, disk I/O): deduplicated. 5 concurrent `get()` calls for the same key trigger **1** network request and **1** disk write / read. Every caller shares the same in-flight promise/future and receives the same bytes. Cancellation is subscriber-aware — the fetch is only aborted when the last subscriber cancels.
+2. **Observability** (events, metrics): **not** deduplicated at the request/strategy level. 5 concurrent `get()` calls emit **5** `mediaRequested`, **5** `cacheHit`/`cacheMiss`, and `totalRequests` increments by 5.
+
+This split is deliberate. If a developer's UI accidentally requests the same image 3 times, they want their metrics and event stream to say "3 requests". Silently collapsing that to 1 event would hide the bug in their code while the cache was being helpful about the underlying work. Observability should reflect caller intent; work should reflect reality.
+
+Download-lifecycle events follow reality: **1** `downloadStarted`, **1** `downloadCompleted`, **1** `cacheStored` per actual HTTP round-trip, regardless of how many callers were waiting. So a burst of 5 concurrent misses on the same URL emits:
+
+```
+5× mediaRequested
+5× cacheMiss
+1× downloadStarted     ← one real fetch
+1× downloadCompleted   ← one real fetch
+1× cacheStored         ← one real disk write
+```
+
+Derived metrics (`totalRequests`, `cacheHits`, `cacheMisses`) follow the per-caller events automatically. `bytesDownloaded` follows the per-work events.
+
+> **Implementation status** (TEST_MATRIX §P1.5g): the target semantics above are the authoritative model. JS core currently over-deduplicates events because its request queue coalesces the full `execute` closure, and native C++ currently under-deduplicates `downloadStarted`/`downloadCompleted`/`cacheStored` because those are emitted from the per-caller strategy frame instead of from the download manager / store-writer. Tracked and being aligned.
 
 ### State Adapters (JS)
 
@@ -4594,11 +4613,11 @@ pnpm build
 | Current Name | What it actually does | Where | Status |
 |---|---|---|---|
 | `cache.prefetch(urls)` | Downloads entire files at low priority. Not video-specific. | JS `MediaCache`, C++ `MediaCache::prefetch` | ✅ Works, but not time-aware |
-| `initialChunkSize` | Bytes-based: fetch `[0, N)` bytes before playback starts. Drives `"prefetching"` → `"prefetchReady"` phase. | JS `VideoSessionConfig`, C++ `AdaptivePrefetchConfig` | ✅ JS MSE only. C++ class compiled but orphaned. |
+| `prefetchBytes` / `prefetchSeconds` | Fetch first N bytes (or N seconds resolved to bytes via moov duration) before playback. Drives `"prefetching"` → `"prefetchReady"` phase. | JS `VideoSessionConfig` + `VideoPrefetchConfig` (cache default); C++ `VideoPrefetchDefaults` + `resolvePrefetchSecondsToBytes()`; C API `mc_config_t.prefetch_bytes` / `prefetch_seconds` + `mc_session_prefetch_seconds()` | ✅ JS + native parity. C++ `AdaptivePrefetchConfig` class still orphaned (separate concern). |
 | `prefetchWindowMs` | Time-based: keep N ms of video ahead of playhead during playback. | JS `StreamingCacheConfig`, C++ `StreamingConfig` | ⚠️ Works in `StreamingAdapter`; NOT wired through `VideoSessionConfig` → MSE path. Android uses its own `WINDOW_DURATION_MS`. |
 | `PrefetchStrategy::Progressive` vs `Full` | Progressive: cancel downloads when player idle. Full: keep downloading in background. | C++ `StreamingConfig`, C API, Android `CacheDataSource` | ✅ Native only. JS has no equivalent. |
 
-**The test file `adaptive-prefetch.test.ts` tests `initialChunkSize` behavior — not an "adaptive" algorithm.**
+**The test file `adaptive-prefetch.test.ts` tests `prefetchBytes` behavior — not an "adaptive" algorithm.**
 
 #### Video Prefetch — Proposed Unification
 
@@ -4608,8 +4627,8 @@ Three clearly separated concerns with better names:
 - New config: `videoPrefetchSeconds?: number` (e.g. `10`)
 - Configurable at **cache level** (default for all videos in this cache) and **per-item** (override per video)
 - Converts time → bytes using bitrate estimation (content-length / duration, or explicit bitrate)
-- Replaces the confusingly-named `initialChunkSize` (bytes) with a time-based API
-- Falls back to byte-based when duration is unknown
+- Added as `prefetchSeconds` alongside the existing `prefetchBytes` — use either, bytes wins when both are set
+- Falls back to probe-only prefetch when duration is unknown
 
 **2. Download Mode (`downloadMode`)** — "should we download the full video or just what's needed?"
 - Values: `"progressive"` (default) | `"full"`

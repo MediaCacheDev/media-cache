@@ -179,6 +179,15 @@ export interface VideoChunkingConfig {
 export interface VideoPrefetchConfig {
   /** Bytes to prefetch before playback starts (fast-start). Per-session overrides take precedence. */
   prefetchBytes?: number;
+  /**
+   * Seconds of video to prefetch before playback starts. Resolved to bytes
+   * at runtime once total size and duration are discovered. Useful when you
+   * know roughly how much start-up buffer you want but not the encoding bitrate.
+   *
+   * Precedence: `prefetchBytes` (session) > `prefetchSeconds` (session)
+   * > `prefetchBytes` (cache) > `prefetchSeconds` (cache).
+   */
+  prefetchSeconds?: number;
   /** Buffer-ahead window in milliseconds during streaming. Default: 10000 (10s). */
   bufferAheadMs?: number;
   /** Download mode: 'progressive' streams sequentially, 'full' downloads entire file. Default: 'progressive'. */
