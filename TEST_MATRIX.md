@@ -19,9 +19,33 @@ Comprehensive map of every feature across every layer, with current test coverag
 Layer 0  libmediacache (C++17)                                         — core engine
 Layer 1  mediacache-android (Kotlin/JNI) / MediaCacheKit (Swift/ObjC)  — native SDKs
 Layer 2  media-cache (npm) — JS core                                   — web engine
-Layer 3  Hybrid frameworks: RN (bridge mocks + Detox E2E), Flutter (MethodChannel mocks + integration_test E2E), Capacitor (web plugin mocks + Maestro E2E)
+Layer 3  Hybrid frameworks (dual-engine: JS on web, C++ on native):
+           • React Native (bridge mocks + Detox E2E)
+           • Capacitor / Ionic (web plugin mocks + Maestro E2E)
+Layer 3b Native frameworks (C++ core only, no web target):
+           • Flutter (MethodChannel mocks + integration_test E2E on Android/iOS,
+             `dart:ffi` on macOS/Linux/Windows). Flutter Web is intentionally
+             not shipped — see §"Flutter Web not supported" below.
 Layer 4  Framework bindings: React, Vue, Angular, Svelte, Solid, Preact hooks/stores
 ```
+
+### Flutter Web not supported
+
+`flutter_media_cache` does **not** ship to Flutter Web.
+
+What that means for this matrix:
+
+- Any row that used to list coverage in a "Flutter web" column is N/A.
+- The "Layer 3 Hybrid" block above covers **React Native** and **Capacitor
+  only**. Flutter is a native framework in MediaCache's taxonomy — it runs
+  the C++17 core on every platform it ships to (Android, iOS, macOS, Linux,
+  Windows), just delivered through MethodChannel on mobile and `dart:ffi`
+  on desktop.
+- At runtime on web, every `MediaCache.*` call throws a descriptive
+  `UnsupportedError` from `media_cache_stub.dart`. A Flutter-Web-hosted app
+  that needs media caching can target the `media-cache` npm package from
+  its JS/TS entry points directly — the surface area there is a superset
+  of what the Flutter facade exposes.
 
 ---
 
@@ -888,8 +912,8 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 | ~~**CacheDataSource (Android Exo)** partially tested~~ | ✅ DONE: JVM (15) + Instrumented (17) = 32 tests. CacheDataSourceInstrumentedTest covers open/read/close with real JNI for both FULL and PROGRESSIVE prefetch, seek simulation, factory background session lifecycle, cache-hit verification, byte-for-byte match, large-file progressive window extension, TransferListener callbacks, eviction enforcement. | Remaining: ProgressiveBufferController integration with real ExoPlayer |
 | ~~**CacheResourceLoaderDelegate (iOS AVPlayer)** not tested~~ | ✅ DONE: 19 XCTests (10 StreamingSessionPipeline + 9 CacheResourceLoaderDelegate). StreamingSession: full native C++ round-trip (createSession→requestRange→readBlocking), progressive/full strategies, caching, multi-session, timeout. Delegate: scheme URL, attachment, content-length, prefetch properties, resizeTee, deallocation. | Remaining: AVPlayer integration test with real media loading |
 | ~~**Capacitor plugin** has zero tests~~ | ✅ DONE: **41 Vitest tests in 2 files.** `web.test.ts` (22): lifecycle, core API, streaming, eviction. `media-cache-player.test.ts` (19): MediaCachePlayerElement custom element lifecycle, create/play/pause/seek/setFullscreen, destroy, event dispatch, connectedCallback/disconnectedCallback, plugin-unavailable. | Remaining: iOS/Android native bridge plugin tests (MediaCachePlugin.kt, MediaCachePlugin.swift) |
-| ~~**Flutter plugin** has zero tests~~ | ✅ DONE: 27 Dart MethodChannel tests (`media_cache_android_test.dart`): lifecycle (init, error, dispose, idempotent), core API (get, null, has, invalidate, invalidateByTag, clear, pin/unpin, stats, metrics, resetMetrics, listAll, sync), streaming (createSession, readBlocking, empty range, getTotalSize, bufferedRanges, destroySession), type serialization (eviction string, EvictionPolicyWithConfig, sweep/decay flags, videoChunking, disposed throws). | Remaining: **`MediaCacheWeb` (Dart web impl, needs `dart:js_interop` browser env — `dart test -p chrome`)**, widget tests for CachedVideoPlayer, integration_test for native channel |
-| ~~**React Native module** has zero tests~~ | ✅ DONE: **202 Vitest tests across 12 files (2 packages).** `media-cache/react-native` JS layer (153 tests in 10 files): backend-store (20), use-cached-entry (7), rn-hooks (14), storage-adapters (30), platform-storage (12), player-adapter (8), **js-backend (19: JsBackend→createMediaCache mapping, cancel, onProgress, events, all Backend* types)**, **factory (9: createReactNativeCache platform resolution, createStore)**, **context (5: CacheProvider/useCacheBackend)**, **memory-pressure (8)**. `media-cache-react-native` native bridge (49 tests in 2 files): **MediaCache wrapper (31: serializeConfig, TurboModule delegation, get/has/invalidate/clear/stats/metrics/listAll/getEntry/sync/streaming, destroy-idempotent, methods-throw-after-destroy)**, **NativeBackend (18: BackendCacheResult/Stats/Metrics/Entry mapping, event subscription, cancel, streaming delegation)**. | Remaining: Flutter `MediaCacheWeb` (needs browser env), Detox/Maestro for native e2e |
+| ~~**Flutter plugin** has zero tests~~ | ✅ DONE: 36 Dart MethodChannel tests (`media_cache_channel_test.dart`): lifecycle (init, error, dispose, idempotent), core API (get, null, has, invalidate, invalidateByTag, clear, pin/unpin, stats, metrics, resetMetrics, listAll, sync, markActive, cancelAllDownloads, 3× runSweep, listChunks, setEvictionGranularity), streaming (createSession, readBlocking, empty range, getTotalSize, bufferedRanges, destroySession), type serialization (eviction string, EvictionPolicyWithConfig, sweep/decay flags, videoChunking, disposed throws). | Remaining: widget tests for CachedVideoPlayer, integration_test for native channel. (Flutter Web is **not supported** — the `MediaCacheWeb` / `dart:js_interop` shim was removed; see the "Flutter Web not supported" note in §Layer Map.) |
+| ~~**React Native module** has zero tests~~ | ✅ DONE: **202 Vitest tests across 12 files (2 packages).** `media-cache/react-native` JS layer (153 tests in 10 files): backend-store (20), use-cached-entry (7), rn-hooks (14), storage-adapters (30), platform-storage (12), player-adapter (8), **js-backend (19: JsBackend→createMediaCache mapping, cancel, onProgress, events, all Backend* types)**, **factory (9: createReactNativeCache platform resolution, createStore)**, **context (5: CacheProvider/useCacheBackend)**, **memory-pressure (8)**. `media-cache-react-native` native bridge (49 tests in 2 files): **MediaCache wrapper (31: serializeConfig, TurboModule delegation, get/has/invalidate/clear/stats/metrics/listAll/getEntry/sync/streaming, destroy-idempotent, methods-throw-after-destroy)**, **NativeBackend (18: BackendCacheResult/Stats/Metrics/Entry mapping, event subscription, cancel, streaming delegation)**. | Remaining: Detox/Maestro for native e2e (Flutter Web support was dropped — see §Layer Map note). |
 
 ### P0.5a — Video Storage Architecture (three disconnected chunk systems)
 
@@ -1031,8 +1055,9 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 | ~~**Capacitor iOS `cancelAllDownloads`** calls `cache.clear()` instead of cancel~~ | ✅ FIXED: Now calls `native.cancelAllDownloads()` via new ObjC bridge method |
 | ~~**Capacitor iOS `sessionPlayerIdle`** is a no-op~~ | ✅ FIXED: Now calls `session.playerIdle()` via new Swift `StreamingSession.playerIdle()` wrapper |
 | ~~**Capacitor iOS `destroy`** doesn't tear down native cache~~ | ✅ FIXED: Now cleans up orphaned sessions in `sessionCaches`/`sessions` for the destroyed `cacheId` |
-| ~~**Flutter Dart API** missing: `markActive`, sweeps, `cancelAllDownloads`~~ | ✅ FIXED (commit `696b5b3`): `markActive`, `cancelAllDownloads`, `runProactiveSweep`, `runIdleSweep`, `runBackgroundSweep` now exposed on public `MediaCache` facade (io + web + stub), wired through MethodChannel (mobile) + FFI (desktop) + js_interop (web). Unit tests in `media_cache_channel_test.dart` (5 cases: markActive, cancelAllDownloads, 3× runSweep, noop-after-dispose) + integration_test cases in `test-app-flutter/integration_test/media_cache_test.dart` (5 cases exercising them against native). Remaining in this row: `listChunks` + `setEvictionGranularity` — see next row. |
-| **Flutter Dart API** still missing on public facade: `listChunks`, `setEvictionGranularity` | Both C API functions (`mc_list_chunks`, `mc_set_video_eviction_granularity`) and mobile MethodChannel handlers already exist (see `flutter_media_cache/lib/src/media_cache_channel.dart:252` + `:277` and the corresponding Kotlin/ObjC handlers). Only missing pieces: public `MediaCache` facade methods in `media_cache_io.dart` + `media_cache_web.dart` + `media_cache_stub.dart`; FFI function-pointer bindings in `bindings.dart`; js_interop shim in `media_cache_web.dart`; Dart unit tests for channel + FFI paths; integration_test cases against native. |
+| ~~**Flutter Dart API** missing: `markActive`, sweeps, `cancelAllDownloads`~~ | ✅ FIXED (commit `696b5b3`): `markActive`, `cancelAllDownloads`, `runProactiveSweep`, `runIdleSweep`, `runBackgroundSweep` now exposed on public `MediaCache` facade (io + stub), wired through MethodChannel (mobile) + FFI (desktop). Unit tests in `media_cache_channel_test.dart` (5 cases: markActive, cancelAllDownloads, 3× runSweep, noop-after-dispose) + integration_test cases in `test-app-flutter/integration_test/media_cache_test.dart` (5 cases exercising them against native). |
+| ~~**Flutter Dart API** still missing on public facade: `listChunks`, `setEvictionGranularity`~~ | ✅ FIXED (commit `e2eaffd`): Both methods now exposed on public `MediaCache` facade (io + stub), wired through MethodChannel (mobile) + FFI (desktop) with lazy lookup so older embedded libmediacache binaries surface a clear `StateError`. Also extended the Dart `McEntry` struct to mirror the full C `mc_entry_t` layout (chunkIndex, chunkCount, cachedChunkCount, evictionGranularity, filename) — previously ~24 bytes short, which was latent UB during `mc_list_all`. **+3 unit tests** in `media_cache_channel_test.dart` (listChunks parse, listChunks empty, setEvictionGranularity args) and **+2 integration_test** cases. |
+| **Flutter Web** | ❌ **NOT SUPPORTED.** `flutter_media_cache` is native-only: Android/iOS via MethodChannel, macOS/Linux/Windows via `dart:ffi`. On web every `MediaCache.*` call throws a descriptive `UnsupportedError` from the stub. Users needing web caching from a Flutter-Web-hosted app should call the `media-cache` npm package directly from JS. |
 | ~~**Flutter `eventStream`** polls metrics instead of using native EventEmitter~~ | ✅ FIXED: mobile (Android + iOS) now subscribe to the `flutter_media_cache/events` EventChannel and eagerly register one native listener per `EventType` at init; desktop FFI keeps the existing metric-delta polling fallback. Unblocks full-bridge tests (`downloadCompleted`, `cacheCleared`, `cacheSyncCompleted`). |
 | ~~**RN `defaultTTL`** serializes as `0` when unset (should be `-1`)~~ | ✅ NOT A BUG: Verified RN correctly uses `-1` (unset) when `undefined`, matching C++ convention |
 | ~~**Swift `SyncResult`** missing `repairedEntries` field~~ | ✅ FIXED: Added to `MCSyncResult` (ObjC bridge) + Swift `SyncResult` struct |

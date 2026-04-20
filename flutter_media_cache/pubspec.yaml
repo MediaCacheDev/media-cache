@@ -1,5 +1,5 @@
 name: flutter_media_cache
-description: Universal media caching for Flutter — native C++ core on mobile/desktop, JS core on web
+description: Universal media caching for Flutter — native C++ core on Android, iOS, macOS, Linux, and Windows. Flutter Web is not supported.
 version: 1.0.0
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -10,7 +10,6 @@ dependencies:
   ffi: ^2.0.0
   path_provider: ^2.1.0
   path: ^1.8.0
-  web: ^1.0.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -29,5 +28,3 @@ flutter:
         ffiPlugin: true
       windows:
         ffiPlugin: true
-  assets:
-    - lib/src/assets/media_cache_bundle.min.js

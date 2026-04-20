@@ -2,7 +2,7 @@
 
 **Universal media cache for every platform and framework.**
 
-Cache images, video, audio, and any file — with stream-while-caching, byte-range support, and offline-ready storage. Two parallel engines power every platform: a **JavaScript core** for web frameworks (React, Vue, Angular, Svelte, Solid, Preact) and a **C++17 core** for native apps (iOS, Android, desktop). Hybrid frameworks (React Native, Flutter, Ionic/Capacitor) use both — JS on web, C++ on native — through a single unified API.
+Cache images, video, audio, and any file — with stream-while-caching, byte-range support, and offline-ready storage. Two parallel engines power every platform: a **JavaScript core** for web frameworks (React, Vue, Angular, Svelte, Solid, Preact) and a **C++17 core** for native apps (iOS, Android, macOS, Linux, Windows). **React Native** and **Ionic/Capacitor** are hybrid and use both cores (JS on web, C++ on native) behind a single unified API; **Flutter** runs the C++ core natively on all of its non-web targets (Flutter Web is not supported).
 
 ---
 
@@ -122,7 +122,7 @@ MediaCache is built on **two parallel core engines** — a JavaScript engine for
   └───────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Web frameworks** (React, Vue, Angular, etc.) use the JS core directly — no native code, no build step, works in any browser. **Native apps** (iOS, Android, desktop) use the C++ core via platform-specific SDKs with deep player integration (AVPlayer, ExoPlayer). **Hybrid frameworks** (React Native, Flutter, Ionic/Capacitor) use the JS core on web and the C++ core on native — the right engine is selected automatically per platform.
+**Web frameworks** (React, Vue, Angular, etc.) use the JS core directly — no native code, no build step, works in any browser. **Native apps** (iOS, Android, desktop) use the C++ core via platform-specific SDKs with deep player integration (AVPlayer, ExoPlayer). **Hybrid frameworks** (React Native, Ionic/Capacitor) use the JS core on web and the C++ core on native — the right engine is selected automatically per platform. **Flutter** uses the C++ core on Android, iOS, macOS, Linux, and Windows; **Flutter Web is not supported** — see the note under [Quick Start — Flutter](#quick-start--flutter).
 
 ---
 
@@ -145,16 +145,19 @@ MediaCache is built on **two parallel core engines** — a JavaScript engine for
 | Framework | Package | Web Engine | Native Engine |
 |-----------|---------|------------|---------------|
 | **React Native** | `media-cache/react-native` + `media-cache-react-native` | JS (MSE) | C++ via NativeModules (AVPlayer / ExoPlayer) |
-| **Flutter** | `flutter_media_cache` + `flutter_cached_video_player` | JS via `dart:js_interop` | C++ via platform channels (AVPlayer / ExoPlayer) |
 | **Ionic / Capacitor** | `capacitor-media-cache` | JS (MSE) | C++ via Capacitor bridge (AVPlayer / ExoPlayer) |
 
-### Native Platforms (C++ Core)
+### Native Frameworks & Platforms (C++ Core)
 
 | Platform | SDK | Player Integration | HTTP Backend |
 |----------|-----|-------------------|--------------|
 | **iOS / macOS** | `MediaCacheKit` (Swift Package) | AVPlayer via `AVAssetResourceLoaderDelegate` | NSURLSession |
 | **Android** | `mediacache-android` (Kotlin) | ExoPlayer via `CacheDataSource` | OkHttp |
+| **Flutter** (Android / iOS) | `flutter_media_cache` + `flutter_cached_video_player` | — | C++ via MethodChannel (delegates to `mediacache-android` / `MediaCacheKit`) |
+| **Flutter** (macOS / Linux / Windows) | `flutter_media_cache` | — | C++ via `dart:ffi` → `libmediacache` |
 | **Desktop** | `libmediacache` (C++17) | Custom | Custom `PlatformHttp` |
+
+> **Flutter Web is not supported.** If you need media caching in a web build, target the `media-cache` npm package directly from your web entry point.
 
 ---
 
@@ -708,35 +711,14 @@ cache.dispose();
 
 The Flutter plugin delegates to the native Android (`mediacache-android`) and iOS (`MediaCacheKit`) SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `com.mediacache.NativeBridge`. On iOS, `FlutterMediaCachePlugin` wraps `MediaCacheKit` via its C API. This approach avoids duplicating native SDK logic and ensures the same battle-tested code paths are used across Flutter, React Native, and the native demo apps.
 
-### Flutter Web
+### Platform Support
 
-On web, `flutter_media_cache` automatically bridges to the JS core via `dart:js_interop`. The same Dart API works unchanged — `MediaCache.create()` injects the bundled `media-cache.global.min.js` into the page and delegates all operations to `window.MediaCache`. Storage uses IndexedDB (the `basePath` becomes the database name).
+`flutter_media_cache` ships on Android, iOS, macOS, Linux, and Windows. The right binding is selected automatically at compile time via conditional imports:
 
-```dart
-import 'package:flutter_media_cache/flutter_media_cache.dart';
+- **Android / iOS** — MethodChannel to `mediacache-android` / `MediaCacheKit` (same native SDK as the standalone native apps).
+- **macOS / Linux / Windows** — `dart:ffi` direct to `libmediacache`.
 
-// Works identically on web — no path_provider needed
-final cache = await MediaCache.create(
-  config: CacheConfig(
-    basePath: 'my-app-cache',     // becomes the IndexedDB database name
-    maxSizeBytes: 200 * 1024 * 1024,
-    evictionPolicy: EvictionPolicyType.decay,
-    debug: true,
-  ),
-);
-
-final result = await cache.get('https://cdn.example.com/image.jpg');
-print(result.fromCache); // true on subsequent calls
-
-// Video streaming via MSE
-final session = await cache.createStreamingSession(
-  'video-key', 'https://cdn.example.com/video.mp4',
-);
-
-await cache.dispose();
-```
-
-No additional setup is required. The JS bundle is packaged as a Flutter asset and loaded on first use. Desktop FFI, Android/iOS method channels, and web JS interop are selected automatically at compile time via conditional imports.
+> **Flutter Web is not supported.** On web, every `MediaCache.*` call throws a descriptive `UnsupportedError`. If you need media caching in a Flutter-Web-hosted app, call the `media-cache` npm package directly from your JS/TS entry point — the same API surface is available there.
 
 ---
 
