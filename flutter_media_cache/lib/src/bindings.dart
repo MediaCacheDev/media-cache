@@ -111,7 +111,6 @@ final class McGetOptions extends Struct {
   external Pointer<Utf8> cacheKey;
   @Int32()
   external int ignoreServerHeaders;
-  external Pointer<Utf8> integrity;
   external Pointer<Pointer<Utf8>> tags;
   @Int32()
   external int tagCount;

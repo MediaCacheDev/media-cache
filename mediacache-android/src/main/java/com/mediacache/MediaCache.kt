@@ -141,7 +141,6 @@ data class GetOptions(
      * Does NOT affect the fetching strategy.
      */
     val ignoreServerHeaders: Boolean = false,
-    val integrity: String? = null,
     val tags: List<String> = emptyList(),
     val headers: Map<String, String> = emptyMap(),
     val resolveSignedUrl: SignedUrlResolver? = null,
@@ -288,7 +287,6 @@ class MediaCache private constructor(nativePtr: Long) {
             nativePtr, url,
             options.strategy.value, options.ttl,
             options.cacheKey, if (options.ignoreServerHeaders) 1 else 0,
-            options.integrity,
             options.tags.toTypedArray(),
             options.headers.keys.toTypedArray(),
             options.headers.values.toTypedArray(),
@@ -312,7 +310,6 @@ class MediaCache private constructor(nativePtr: Long) {
             nativePtr, url,
             options.strategy.value, options.ttl,
             options.cacheKey, if (options.ignoreServerHeaders) 1 else 0,
-            options.integrity,
             options.tags.toTypedArray(),
             options.headers.keys.toTypedArray(),
             options.headers.values.toTypedArray(),

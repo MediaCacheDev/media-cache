@@ -476,9 +476,6 @@ RCT_EXPORT_METHOD(get:(double)instanceId
             NSString *cacheKey = options[@"cacheKey"];
             if (cacheKey) opts.cacheKey = cacheKey.UTF8String;
 
-            NSString *integrity = options[@"integrity"];
-            if (integrity) opts.integrity = integrity.UTF8String;
-
             NSArray<NSString *> *tags = options[@"tags"];
             if (tags.count > 0) {
                 for (NSString *tag in tags) {

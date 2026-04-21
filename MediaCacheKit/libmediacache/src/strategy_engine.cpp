@@ -1,7 +1,6 @@
 #include <mediacache/strategy_engine.h>
 #include <mediacache/range_store.h>
 #include <mediacache/eviction_manager.h>
-#include <mediacache/integrity.h>
 #include <mediacache/cache_key.h>
 #include <mediacache/signed_url.h>
 #include <algorithm>
@@ -665,7 +664,6 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     entry.createdAt = now;
     entry.lastAccessedAt = now;
     entry.tags = opts.tags;
-    if (!opts.integrity.empty()) entry.integrity = opts.integrity;
     if (signedUrlExpiresAt > 0) entry.signedUrlExpiresAt = signedUrlExpiresAt;
     if (ttlResult.ttl >= 0) {
         entry.expiresAt = now + ttlResult.ttl * 1000;
@@ -704,13 +702,6 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
         auto assembled = store_.assembleFile(key, effectiveTotal);
         if (assembled.has_value()) {
             result.uri = assembled->string();
-
-            if (!opts.integrity.empty() && !verifyIntegrity(result.uri, opts.integrity)) {
-                result.error = "INTEGRITY_MISMATCH: content hash does not match expected \"" + opts.integrity + "\"";
-                result.uri.clear();
-                index_.remove(key);
-                return result;
-            }
         }
     }
 

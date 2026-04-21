@@ -90,7 +90,6 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 @property (nonatomic) int64_t ttl;
 @property (nonatomic, copy, nullable) NSString *cacheKey;
 @property (nonatomic) BOOL ignoreServerHeaders;
-@property (nonatomic, copy, nullable) NSString *integrity;
 @property (nonatomic, copy) NSArray<NSString *> *tags;
 @property (nonatomic, copy) NSDictionary<NSString *, NSString *> *headers;
 @property (nonatomic) BOOL pinned;

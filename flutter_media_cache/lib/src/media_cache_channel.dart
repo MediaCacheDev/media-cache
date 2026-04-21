@@ -196,7 +196,6 @@ class MediaCacheChannel {
       'ttl': opts.ttl ?? -1,
       'cacheKey': opts.cacheKey,
       'ignoreServerHeaders': opts.ignoreServerHeaders ? 1 : 0,
-      'integrity': opts.integrity,
       'tags': opts.tags,
       'headerKeys': opts.headers.keys.toList(),
       'headerValues': opts.headers.values.toList(),

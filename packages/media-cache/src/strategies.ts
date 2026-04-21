@@ -20,36 +20,10 @@ import {
   SignedUrlExpiredError,
   HttpError,
   ContentLengthMismatchError,
-  IntegrityMismatchError,
   MediaCacheError,
 } from "./errors.js";
 
 const log = createNamespacedLogger("strategy");
-
-async function verifyIntegritySRI(data: ArrayBuffer, sri: string): Promise<boolean> {
-  const dashIdx = sri.indexOf("-");
-  if (dashIdx === -1) return false;
-  const algo = sri.slice(0, dashIdx);
-  const expectedB64 = sri.slice(dashIdx + 1);
-
-  const algoMap: Record<string, string> = {
-    sha256: "SHA-256",
-    sha384: "SHA-384",
-    sha512: "SHA-512",
-  };
-  const webCryptoAlgo = algoMap[algo];
-  if (!webCryptoAlgo || typeof globalThis.crypto?.subtle?.digest !== "function") {
-    log.warn("Integrity verification not available for algorithm:", algo);
-    return true;
-  }
-
-  const hashBuffer = await globalThis.crypto.subtle.digest(webCryptoAlgo, data);
-  const hashBytes = new Uint8Array(hashBuffer);
-  let binary = "";
-  for (const byte of hashBytes) binary += String.fromCharCode(byte);
-  const actualB64 = btoa(binary);
-  return actualB64 === expectedB64;
-}
 
 export interface StrategyContext {
   storage: StorageAdapter;
@@ -561,20 +535,11 @@ async function doFetchAndStoreLeader(
   const ct = response.headers.get("Content-Type") ?? undefined;
   await ctx.storage.write(key, finalData, ct ? { contentType: ct } : undefined);
 
-  if (options.integrity) {
-    const verified = await verifyIntegritySRI(finalData, options.integrity);
-    if (!verified) {
-      await ctx.storage.delete(key);
-      throw new IntegrityMismatchError(key, options.integrity);
-    }
-  }
-
   const entry = ctx.metadata.createEntry(key, storedUrl, filename, {
     strategy: options.strategy ?? ctx.config.defaultStrategy,
     ttl: ttlResult.ttl,
     tags: options.tags,
     version: options.version,
-    integrity: options.integrity,
     contentType: response.headers.get("Content-Type"),
     size: finalData.byteLength,
     totalBytes,

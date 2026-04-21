@@ -183,7 +183,6 @@ export class MediaCache {
       nativeOpts.cacheKey = opts.cacheKey;
     }
     if (opts?.ignoreServerHeaders) nativeOpts.ignoreServerHeaders = true;
-    if (opts?.integrity) nativeOpts.integrity = opts.integrity;
     if (opts?.tags && opts.tags.length > 0) nativeOpts.tags = opts.tags;
     if (opts?.headers && Object.keys(opts.headers).length > 0) nativeOpts.headers = opts.headers;
     if (opts?.pinned) nativeOpts.pinned = true;

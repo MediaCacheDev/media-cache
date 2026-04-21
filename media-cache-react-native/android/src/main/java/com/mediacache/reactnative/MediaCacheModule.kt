@@ -251,7 +251,6 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     ttl = if (options.hasKey("ttl")) options.getDouble("ttl").toLong() else -1L,
                     cacheKey = if (options.hasKey("cacheKey")) options.getString("cacheKey") else null,
                     ignoreServerHeaders = options.hasKey("ignoreServerHeaders") && options.getBoolean("ignoreServerHeaders"),
-                    integrity = if (options.hasKey("integrity")) options.getString("integrity") else null,
                     tags = if (options.hasKey("tags")) {
                         val arr = options.getArray("tags")
                         (0 until (arr?.size() ?: 0)).mapNotNull { arr?.getString(it) }

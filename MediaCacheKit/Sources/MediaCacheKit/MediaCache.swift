@@ -212,7 +212,6 @@ public struct GetOptions: Sendable {
     /// ignored and content is cached indefinitely (Cache-Everything Mode).
     /// Does **not** affect the fetching strategy.
     public let ignoreServerHeaders: Bool
-    public let integrity: String?
     public let tags: [String]
     public let headers: [String: String]
     public let resolveSignedUrl: SignedUrlResolver?
@@ -224,7 +223,6 @@ public struct GetOptions: Sendable {
         ttl: Int64 = -1,
         cacheKey: String? = nil,
         ignoreServerHeaders: Bool = false,
-        integrity: String? = nil,
         tags: [String] = [],
         headers: [String: String] = [:],
         resolveSignedUrl: SignedUrlResolver? = nil,
@@ -235,7 +233,6 @@ public struct GetOptions: Sendable {
         self.ttl = ttl
         self.cacheKey = cacheKey
         self.ignoreServerHeaders = ignoreServerHeaders
-        self.integrity = integrity
         self.tags = tags
         self.headers = headers
         self.resolveSignedUrl = resolveSignedUrl
@@ -401,7 +398,7 @@ public final class MediaCache: @unchecked Sendable {
         get(url.absoluteString, strategy: strategy, ttl: ttl)
     }
 
-    /// Get with full options (cacheKey, ignoreServerHeaders, integrity, headers, tags, resolveSignedUrl).
+    /// Get with full options (cacheKey, ignoreServerHeaders, headers, tags, resolveSignedUrl).
     /// Returns `nil` when strategy is `.cacheOnly` and no cached entry exists.
     public func get(_ url: String, options: GetOptions) -> CacheResult? {
         let mcOpts = MCGetOptions()
@@ -409,7 +406,6 @@ public final class MediaCache: @unchecked Sendable {
         mcOpts.ttl = options.ttl
         mcOpts.cacheKey = options.cacheKey
         mcOpts.ignoreServerHeaders = options.ignoreServerHeaders
-        mcOpts.integrity = options.integrity
         mcOpts.tags = options.tags
         mcOpts.headers = options.headers
         mcOpts.pinned = options.pinned

@@ -90,7 +90,6 @@ object NativeBridge {
         ptr: Long, url: String,
         strategy: Int, ttl: Long,
         cacheKey: String?, ignoreServerHeaders: Int,
-        integrity: String?,
         tags: Array<String>, headerKeys: Array<String>, headerValues: Array<String>,
         resolver: Any?,
         pinned: Int,

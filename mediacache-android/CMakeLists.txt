@@ -32,7 +32,6 @@ set(LIBMEDIACACHE_SOURCES
     ${LIBMEDIACACHE_DIR}/src/mp4_parser.cpp
     ${LIBMEDIACACHE_DIR}/src/hls_manager.cpp
     ${LIBMEDIACACHE_DIR}/src/dash_manager.cpp
-    ${LIBMEDIACACHE_DIR}/src/integrity.cpp
     ${LIBMEDIACACHE_DIR}/src/cache_key.cpp
     ${LIBMEDIACACHE_DIR}/src/signed_url.cpp
     ${LIBMEDIACACHE_DIR}/src/tee_buffer.cpp

@@ -94,7 +94,6 @@ export function createTestCache(
         strategy: "cache-first",
         tags: [],
         version: null,
-        integrity: null,
         storedHash: null,
         headers: {},
         bytesReceived: data.byteLength,

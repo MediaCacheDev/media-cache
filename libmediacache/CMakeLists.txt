@@ -38,7 +38,6 @@ set(MC_SOURCES
     src/streaming_session.cpp
     src/metrics_collector.cpp
     src/cache_sync.cpp
-    src/integrity.cpp
     src/cache_key.cpp
     src/signed_url.cpp
     src/tee_buffer.cpp
@@ -102,7 +101,6 @@ if(MC_BUILD_TESTS)
         tests/test_strategy.cpp
         tests/test_media_cache.cpp
         tests/test_cache_key.cpp
-        tests/test_integrity.cpp
         tests/test_signed_url.cpp
         tests/test_tee_buffer.cpp
         tests/test_download_dedup.cpp

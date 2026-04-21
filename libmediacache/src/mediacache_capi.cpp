@@ -207,7 +207,6 @@ static GetOptions optsFromC(const mc_get_options_t* c) {
     opts.ttl = c->ttl;
     if (c->cache_key) opts.cacheKey = c->cache_key;
     opts.ignoreServerHeaders = c->ignore_server_headers != 0;
-    if (c->integrity) opts.integrity = c->integrity;
     for (int i = 0; i < c->tag_count && c->tags; ++i) {
         if (c->tags[i]) opts.tags.emplace_back(c->tags[i]);
     }

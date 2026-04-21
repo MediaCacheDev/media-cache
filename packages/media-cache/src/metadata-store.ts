@@ -286,7 +286,6 @@ export class MetadataStore {
       ttl?: number | null;
       tags?: string[];
       version?: string | null;
-      integrity?: string | null;
       contentType?: string | null;
       size?: number;
       totalBytes?: number | null;
@@ -313,7 +312,6 @@ export class MetadataStore {
       strategy: options.strategy ?? "cache-first",
       tags: options.tags ?? [],
       version: options.version ?? null,
-      integrity: options.integrity ?? null,
       storedHash: null,
       headers: options.headers ?? {},
       bytesReceived: options.size ?? 0,

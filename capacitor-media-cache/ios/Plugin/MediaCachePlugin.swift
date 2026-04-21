@@ -291,7 +291,6 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let pinned = opts["pinned"] as? Bool ?? false
         let cacheKey = opts["cacheKey"] as? String
         let ignoreServerHeaders = opts["ignoreServerHeaders"] as? Bool ?? false
-        let integrity = opts["integrity"] as? String
         let tags: [String] = (opts["tags"] as? [String]) ?? []
         var headers: [String: String] = [:]
         if let h = opts["headers"] as? [String: String] {
@@ -306,7 +305,6 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     ttl: ttl,
                     cacheKey: cacheKey,
                     ignoreServerHeaders: ignoreServerHeaders,
-                    integrity: integrity,
                     tags: tags,
                     headers: headers,
                     pinned: pinned,

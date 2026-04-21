@@ -289,7 +289,6 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
         cOpts.ttl = opts.ttl;
         cOpts.ignoreServerHeaders = opts.ignoreServerHeaders;
         if (opts.cacheKey) cOpts.cacheKey = opts.cacheKey.UTF8String;
-        if (opts.integrity) cOpts.integrity = opts.integrity.UTF8String;
         for (NSString *tag in opts.tags) cOpts.tags.push_back(tag.UTF8String);
         for (NSString *hKey in opts.headers) {
             cOpts.headers[std::string(hKey.UTF8String)] = std::string(opts.headers[hKey].UTF8String);

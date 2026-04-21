@@ -243,7 +243,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
         key, url: urlOrKey, filename: key, size: 0, contentType: null,
         etag: null, lastModified: null, createdAt: Date.now(),
         lastAccessedAt: Date.now(), expiresAt: null, ttl: null,
-        strategy: "cache-first", tags: [], version: null, integrity: null,
+        strategy: "cache-first", tags: [], version: null,
         storedHash: null, headers: {}, bytesReceived: 0, totalBytes: null,
         complete: false, stale: false, signedUrlExpiresAt: null,
         swrExpiresAt: null, score: 0, accessCount: 0, pinned: false,

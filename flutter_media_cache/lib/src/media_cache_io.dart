@@ -168,7 +168,6 @@ class MediaCache {
             ttl: opts.ttl,
             cacheKey: cacheKey,
             ignoreServerHeaders: opts.ignoreServerHeaders,
-            integrity: opts.integrity,
             tags: opts.tags,
             headers: opts.headers,
             includeQueryString: opts.includeQueryString,
@@ -217,7 +216,6 @@ class MediaCache {
     optsPtr.ref.ignoreServerHeaders = opts.ignoreServerHeaders ? 1 : 0;
 
     Pointer<Utf8>? cacheKeyPtr;
-    Pointer<Utf8>? integrityPtr;
     final tagPtrs = <Pointer<Utf8>>[];
     Pointer<Pointer<Utf8>>? tagsArray;
     final hkPtrs = <Pointer<Utf8>>[];
@@ -231,13 +229,6 @@ class MediaCache {
         optsPtr.ref.cacheKey = cacheKeyPtr;
       } else {
         optsPtr.ref.cacheKey = nullptr;
-      }
-
-      if (opts.integrity != null) {
-        integrityPtr = opts.integrity!.toNativeUtf8();
-        optsPtr.ref.integrity = integrityPtr;
-      } else {
-        optsPtr.ref.integrity = nullptr;
       }
 
       if (opts.tags.isNotEmpty) {
@@ -302,7 +293,6 @@ class MediaCache {
     } finally {
       calloc.free(urlPtr);
       if (cacheKeyPtr != null) calloc.free(cacheKeyPtr);
-      if (integrityPtr != null) calloc.free(integrityPtr);
       for (final p in tagPtrs) calloc.free(p);
       if (tagsArray != null) calloc.free(tagsArray);
       for (final p in hkPtrs) calloc.free(p);

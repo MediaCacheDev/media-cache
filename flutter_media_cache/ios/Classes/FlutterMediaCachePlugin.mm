@@ -499,9 +499,6 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     id ckVal = args[@"cacheKey"];
     if (ckVal && ckVal != [NSNull null]) opts.cacheKey = [ckVal UTF8String];
 
-    id intVal = args[@"integrity"];
-    if (intVal && intVal != [NSNull null]) opts.integrity = [intVal UTF8String];
-
     NSArray *tags = args[@"tags"];
     if ([tags isKindOfClass:[NSArray class]]) {
         for (NSString *tag in tags) opts.tags.push_back(tag.UTF8String);

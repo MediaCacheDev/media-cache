@@ -311,7 +311,6 @@ class MediaCachePlugin : Plugin() {
                         ttl = opts.optLong("ttl", -1),
                         cacheKey = if (opts.has("cacheKey")) opts.getString("cacheKey") else null,
                         ignoreServerHeaders = opts.optBoolean("ignoreServerHeaders", false),
-                        integrity = if (opts.has("integrity")) opts.getString("integrity") else null,
                         tags = tagsArray,
                         headers = headersMap,
                         pinned = opts.optBoolean("pinned", false),

@@ -42,7 +42,6 @@ function makeEntry(key: string, overrides: Partial<CacheEntryMetadata> = {}): Ca
     strategy: "cache-first",
     tags: [],
     version: null,
-    integrity: null,
     storedHash: null,
     headers: {},
     bytesReceived: 100,
@@ -377,7 +376,6 @@ describe("MetadataStore — createEntry", () => {
     expect(entry.strategy).toBe("cache-first");
     expect(entry.tags).toEqual([]);
     expect(entry.version).toBeNull();
-    expect(entry.integrity).toBeNull();
     expect(entry.storedHash).toBeNull();
     expect(entry.headers).toEqual({});
     expect(entry.bytesReceived).toBe(0);
@@ -413,7 +411,6 @@ describe("MetadataStore — createEntry", () => {
       strategy: "network-first",
       tags: ["video", "hd"],
       version: "2.0",
-      integrity: "sha256-abc",
       contentType: "video/mp4",
       size: 5000,
       totalBytes: 10000,
@@ -424,7 +421,6 @@ describe("MetadataStore — createEntry", () => {
     expect(entry.strategy).toBe("network-first");
     expect(entry.tags).toEqual(["video", "hd"]);
     expect(entry.version).toBe("2.0");
-    expect(entry.integrity).toBe("sha256-abc");
     expect(entry.contentType).toBe("video/mp4");
     expect(entry.size).toBe(5000);
     expect(entry.bytesReceived).toBe(5000);

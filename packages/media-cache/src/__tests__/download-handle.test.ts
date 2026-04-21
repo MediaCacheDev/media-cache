@@ -23,7 +23,6 @@ function makeCacheResult(overrides: Partial<CacheResult> = {}): CacheResult {
       strategy: "cache-first",
       tags: [],
       version: null,
-      integrity: null,
       storedHash: null,
       headers: {},
       bytesReceived: 10,

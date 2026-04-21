@@ -49,8 +49,6 @@ export interface GetOptions {
    * Does NOT affect the fetching strategy — `network-first` still fetches from network.
    */
   ignoreServerHeaders?: boolean;
-  /** Expected content hash (e.g. "sha256-...") for integrity verification. */
-  integrity?: string;
   /** Additional HTTP headers to send with the request. */
   headers?: Record<string, string>;
   /** When `true`, the entry is pinned on fetch — it survives eviction until explicitly unpinned. */

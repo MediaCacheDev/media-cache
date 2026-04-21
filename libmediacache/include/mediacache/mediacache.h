@@ -100,7 +100,6 @@ typedef struct {
     int64_t ttl;                  // seconds; MC_TTL_UNSET (-1) = use server headers, 0 = expire immediately
     const char* cache_key;        // NULL = use url as key
     int ignore_server_headers;    // boolean
-    const char* integrity;        // expected hash, NULL = skip
     const char** tags;            // array of tag strings, NULL = none
     int tag_count;                // number of tags
     const char** header_keys;     // array of header key strings, NULL = none

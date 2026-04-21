@@ -19,7 +19,6 @@ struct CacheEntry {
     int64_t expiresAt = 0;        // 0 = no expiry
     std::vector<std::string> tags;
     bool complete = false;
-    std::string integrity;        // expected content hash (e.g. "sha256-abc...")
     std::string etag;             // ETag from response, for conditional revalidation
     std::string lastModified;     // Last-Modified from response, for conditional revalidation
     int64_t signedUrlExpiresAt = 0; // epoch ms, 0 = not a signed URL

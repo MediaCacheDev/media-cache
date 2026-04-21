@@ -25,7 +25,6 @@ function createEntry(
     strategy: "cache-first",
     tags: [],
     version: null,
-    integrity: null,
     storedHash: null,
     headers: {},
     bytesReceived: 1000,

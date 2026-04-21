@@ -249,7 +249,6 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       ttl: opts.ttl,
       cacheKey: opts.cacheKey,
       ignoreServerHeaders: opts.ignoreServerHeaders,
-      integrity: opts.integrity,
       tags: opts.tags,
       headers: opts.headers,
       pinned: opts.pinned,

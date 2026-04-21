@@ -652,7 +652,6 @@ Java_com_mediacache_NativeBridge_get(
         JNIEnv* env, jobject, jlong ptr, jstring url,
         jint strategy, jlong ttl,
         jstring cacheKey, jint ignoreServerHeaders,
-        jstring integrity,
         jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
         jobject resolver, jint pinned, jint includeQueryString) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
@@ -663,7 +662,6 @@ Java_com_mediacache_NativeBridge_get(
     opts.ttl = ttl;
     if (cacheKey) opts.cacheKey = jstringToString(env, cacheKey);
     opts.ignoreServerHeaders = ignoreServerHeaders != 0;
-    if (integrity) opts.integrity = jstringToString(env, integrity);
 
     if (tags) {
         int tagCount = env->GetArrayLength(tags);

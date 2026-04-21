@@ -46,7 +46,6 @@ struct GetOptions {
     std::string cacheKey;
     std::unordered_map<std::string, std::string> headers;
     bool ignoreServerHeaders = false;
-    std::string integrity;
     SignedUrlResolver resolveSignedUrl;
     bool pinned = false;
     int includeQueryString = -1;  // -1 = use config default, 0 = false, 1 = true

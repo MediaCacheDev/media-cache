@@ -65,7 +65,6 @@ export interface CacheEntryMetadata {
   strategy: CacheStrategy;
   tags: string[];
   version: string | null;
-  integrity: string | null;
   storedHash: string | null;
   headers: Record<string, string>;
   bytesReceived: number;
@@ -214,15 +213,6 @@ export interface MediaCacheConfig {
   retry?: RetryConfig;
   plugins?: MediaCachePlugin[];
   debug?: boolean;
-  /**
-   * **Reserved.** A global "fail closed if integrity cannot be verified" toggle.
-   * Currently not consumed: the JS implementation always honours
-   * `CacheRequestOptions.integrity` (the SRI string) when present and skips
-   * verification silently when it is missing — see
-   * `PRE_RELEASE_AUDIT.md` §A3 for the known gaps. Kept on the type for
-   * forward-compatibility; has no runtime effect today.
-   */
-  verifyIntegrity?: boolean;
   warnOnSlowStart?: boolean;
   ignoreServerHeaders?: boolean;
   resolveSignedUrl?: SignedUrlResolver;
@@ -356,14 +346,6 @@ export interface CacheRequestOptions {
   method?: HttpMethod;
   body?: string | ArrayBuffer;
   signal?: AbortSignal;
-  /** SRI-style integrity string, e.g. `sha256-<base64>`. Verified by JS after fetch-and-store; by C++ on all fetch paths. See `PRE_RELEASE_AUDIT.md` §A3/A4 for the known verification gaps. */
-  integrity?: string;
-  /**
-   * **Reserved.** Per-request counterpart of `MediaCacheConfig.verifyIntegrity`.
-   * Not currently consumed — verification runs whenever `integrity` is set. No
-   * runtime effect today.
-   */
-  verifyIntegrity?: boolean;
   ignoreServerHeaders?: boolean;
   onCancel?: CancelBehaviour;
   onProgress?: (event: DownloadProgressEvent) => void;

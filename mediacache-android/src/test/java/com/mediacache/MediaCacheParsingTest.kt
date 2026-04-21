@@ -258,7 +258,6 @@ class MediaCacheParsingTest {
         assertEquals(-1L, opts.ttl)
         assertNull(opts.cacheKey)
         assertFalse(opts.ignoreServerHeaders)
-        assertNull(opts.integrity)
         assertTrue(opts.tags.isEmpty())
         assertTrue(opts.headers.isEmpty())
         assertNull(opts.resolveSignedUrl)

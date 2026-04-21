@@ -328,7 +328,6 @@ export interface GetOptions {
    * Does NOT affect the fetching strategy.
    */
   ignoreServerHeaders?: boolean;
-  integrity?: string;
   tags?: string[];
   headers?: Record<string, string>;
   pinned?: boolean;

@@ -263,7 +263,6 @@ class GetOptions {
   final int? ttl;
   final String? cacheKey;
   final bool ignoreServerHeaders;
-  final String? integrity;
   final List<String> tags;
   final Map<String, String> headers;
   final bool? includeQueryString;
@@ -274,7 +273,6 @@ class GetOptions {
     this.ttl,
     this.cacheKey,
     this.ignoreServerHeaders = false,
-    this.integrity,
     this.tags = const [],
     this.headers = const {},
     this.includeQueryString,

@@ -4577,27 +4577,21 @@ pnpm build
 | `strategy` + `ttl` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `cacheKey` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
 | `ignoreServerHeaders` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
-| `integrity` | Partial — see Integrity section below | Partial — see Integrity section below | Via C++ | Via C++ | Via NM/C++ | Via native SDKs | Via SDK |
 | `headers` / `tags` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
 | `includeQueryString` | Yes (config + per-request) | Yes (`mc_config_t` + `mc_get_options_t`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (config + get) | Yes (`GetOptions`) | Yes (config + get) |
 | **Server Headers** | | | | | | | |
 | `Cache-Control` / `Expires` parsing | Yes (`resolveTtl`) | `StrategyEngine` field | Via C++ | Via C++ | Via C++ | Via C++ (FFI) | Via SDK |
 | `ignoreServerHeaders` option | Yes | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
 | **Signed URLs** | Yes (`resolveSignedUrl`) | Yes (callback + 403 retry) | Yes (`GetOptions.resolveSignedUrl`) | Yes (`GetOptions.resolveSignedUrl`) | Via JS layer | Via C++ (callback) | Via SDK |
-| **Integrity Verification** | Partial (see below) | SHA-256 only | Via C++ (SHA-256) | Via C++ (SHA-256) | Via NM/C++ (SHA-256) | Via C++ FFI (SHA-256) | Via SDK |
 | **Native Video Overlay** | N/A | N/A | AVPlayer | ExoPlayer | `<CachedVideo>` (with seekTo + shared cache) | `CachedVideoPlayer` (forked video_player) | ExoPlayer / AVPlayer overlay |
 
 ### Tracked Gaps (Future Work)
 
 - **Server header parsing**: JS and C++ both implement `resolveTtl` with spec-compliant `Cache-Control` parsing including `max-age`, `stale-while-revalidate`, `no-store`, `no-cache`, `must-revalidate`, and `immutable`. The SWR 3-state model is tested across all layers (Playwright E2E, Swift unit tests, native integration tests).
 
-- **Integrity verification** — partially implemented, not a complete security feature. Current state (from the 2026-04 pre-release audit):
-  - **C++** verifies `sha256:<base64>` SRI strings at the end of `doFetchAndStore`; on mismatch the entry is removed and an `INTEGRITY_MISMATCH` error is surfaced. **SHA-384 / SHA-512 are not implemented** in C++.
-  - **JS** implements SRI via SubtleCrypto for SHA-256/384/512, but **silently returns `true` if SubtleCrypto is unavailable** (non-secure contexts, certain test environments), and **only verifies on the fetch-and-store path** — not on cache hit, not on `network-only`.
-  - **Kotlin / Swift bridges** currently **drop the C++ `error` field** in `CacheResult`, so a mismatch on native looks like a silent cache miss from the SDK caller's perspective.
-  - **No end-to-end SRI tests** exist on any platform except C++.
-
-  If your app's threat model depends on integrity verification, treat the current behaviour as "best-effort informational" rather than "guaranteed", and do not rely on it as a security boundary until the issues above are closed. Tracking doc: `PRE_RELEASE_AUDIT.md` §D.
+- **Integrity verification — removed (2026-04).** The built-in SRI / SHA-256 content-verification path has been removed from all layers (C++, JS, C API, Swift, Kotlin, Dart, RN/Capacitor/Flutter bindings). The feature was only partially implemented across the stack (SHA-256 only in C++, silent-skip in JS when `SubtleCrypto` is unavailable, mismatch errors dropped by native bridges) and a media cache is not the right layer to enforce application-level content verification. Two production needs remain covered by the cache:
+  - **"Has the server's copy changed?"** — covered by **ETag + `stale-while-revalidate`** (fully implemented, tested across all layers).
+  - **"Does my bundle hash match a trusted hash?"** — implement per-app via the **plugin system** (`cacheWillWrite` / `cacheWillRead` hooks — see Plugin Recipes), or with an app-side check after `get()`.
 
 - **Video prefetch — current state (unified, 2026-04 audit).** The earlier "four overlapping concepts" situation has been unified into three clearly-separated concerns, each with consistent naming on JS and a largely parallel shape on native. `cache.prefetchVideo()` is **not** a real API — it was an early design sketch that was never implemented, because `VideoSessionConfig` ended up covering the same need more cleanly.
 
@@ -4605,7 +4599,7 @@ pnpm build
 
 | Concept | What it does | JS config | Native config |
 |---|---|---|---|
-| **Precache arbitrary files** | Background-download full files at low priority. Not video-specific — goes through the strategy engine, so TTL/eviction/integrity all apply. | `cache.prefetch([url])` | C++ `MediaCache::prefetch()` |
+| **Precache arbitrary files** | Background-download full files at low priority. Not video-specific — goes through the strategy engine, so TTL/eviction/plugins all apply. | `cache.prefetch([url])` | C++ `MediaCache::prefetch()` |
 | **Prefetch first N of a video before playback** | Fetch the first N bytes (or seconds resolved via moov duration) before driving `"prefetching"` → `"prefetchReady"`. | `VideoSessionConfig.prefetchSeconds` / `prefetchBytes` (per-session) with fallback to `MediaCacheConfig.videoPrefetch.{prefetchSeconds,prefetchBytes}` (cache-wide default). Precedence: session bytes → session seconds → cache bytes → cache seconds. | `MediaCacheConfig.videoPrefetch.{prefetchSeconds,prefetchBytes}` (cache-wide default). Per-session prefetch is a post-create call: `mc_session_prefetch_seconds(session, seconds)` — resolves via moov, calls `requestRange(0, bytes)` internally. |
 | **Download mode during/after prefetch** | `"progressive"` (default): fetch chunks within `bufferAheadMs` of the playhead, idle when buffer is sufficient, resume when playhead advances. `"full"`: start streaming immediately AND continue downloading the entire file in the background; does **not** block playback. | `VideoSessionConfig.downloadMode` (per-session) / `MediaCacheConfig.videoPrefetch.downloadMode` (cache default). | C API session-creation `download_mode: MC_DOWNLOAD_MODE_PROGRESSIVE \| MC_DOWNLOAD_MODE_FULL \| MC_DOWNLOAD_MODE_DEFAULT`, plus cache-level `mc_config_t.default_download_mode`. |
 | **Playback buffer size** | How far ahead of the playhead to keep cached during active streaming. | `MediaCacheConfig.videoPrefetch.bufferAheadMs` — wired through to MSE's `StreamingCacheConfig.prefetchWindowMs` (`mse-session.ts:246-271`). **Per-session override on `VideoSessionConfig` is not yet exposed** — track as a small follow-up if needed. | `MediaCacheConfig.videoPrefetch.bufferAheadMs` → C++ `StreamingConfig.prefetchWindowMs`. Android `CacheDataSource` still hardcodes `WINDOW_DURATION_MS = 30_000` independently — a known inconsistency. |

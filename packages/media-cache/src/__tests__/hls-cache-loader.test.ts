@@ -20,7 +20,6 @@ function makeMetadata(key: string, url: string): CacheEntryMetadata {
     strategy: "cache-first",
     tags: [],
     version: null,
-    integrity: null,
     storedHash: null,
     headers: {},
     bytesReceived: 0,

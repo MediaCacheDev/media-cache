@@ -391,7 +391,6 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val ttl = call.argument<Number>("ttl")?.toLong() ?: -1L
         val cacheKey = call.argument<String>("cacheKey")
         val ignoreServerHeaders = call.argument<Int>("ignoreServerHeaders") ?: 0
-        val integrity = call.argument<String>("integrity")
         val tags = call.argument<List<String>>("tags")?.toTypedArray() ?: emptyArray()
         val headerKeys = call.argument<List<String>>("headerKeys")?.toTypedArray() ?: emptyArray()
         val headerValues = call.argument<List<String>>("headerValues")?.toTypedArray() ?: emptyArray()
@@ -402,7 +401,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         runOffThread(result) {
             NativeBridge.get(
                 cachePtr, url, strategy, ttl,
-                cacheKey, ignoreServerHeaders, integrity,
+                cacheKey, ignoreServerHeaders,
                 tags, headerKeys, headerValues, null, pinned, includeQsInt
             )
         }
