@@ -142,14 +142,14 @@ void StreamingSession::abort() {
 
 void StreamingSession::playerIdle() {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (config_.prefetchStrategy == PrefetchStrategy::Progressive) {
+    if (config_.downloadMode == DownloadMode::Progressive) {
         downloads_.cancel(key_);
     }
 }
 
-PrefetchStrategy StreamingSession::prefetchStrategy() const {
+DownloadMode StreamingSession::downloadMode() const {
     std::lock_guard<std::mutex> lock(mutex_);
-    return config_.prefetchStrategy;
+    return config_.downloadMode;
 }
 
 CacheStrategy StreamingSession::cacheStrategy() const {

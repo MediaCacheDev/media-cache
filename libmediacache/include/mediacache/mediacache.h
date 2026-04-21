@@ -64,11 +64,11 @@ typedef struct {
     int64_t video_chunk_size_bytes;                        // 0 = use default (2MB), progressive only
     const char* video_chunk_default_eviction_granularity;  // "video" or "chunk", NULL = "video"
 
-    // Video prefetch defaults (used when mc_create_session gets MC_PREFETCH_DEFAULT)
+    // Video prefetch defaults (used when mc_create_session gets MC_DOWNLOAD_MODE_DEFAULT)
     int64_t prefetch_bytes;             // 0 = no initial prefetch (explicit bytes win over seconds)
     int64_t prefetch_seconds;           // 0 = no seconds-based prefetch; ignored when prefetch_bytes > 0
     int64_t buffer_ahead_ms;            // 0 = use default (10000ms)
-    int default_prefetch_strategy;      // MC_PREFETCH_PROGRESSIVE (0) or MC_PREFETCH_FULL (1)
+    int default_download_mode;      // MC_DOWNLOAD_MODE_PROGRESSIVE (0) or MC_DOWNLOAD_MODE_FULL (1)
 
     int include_query_string;           // -1 = use default (true), 0 = false, 1 = true
 
@@ -123,14 +123,14 @@ void mc_invalidate(mc_cache_t cache, const char* key);
 int mc_invalidate_by_tag(mc_cache_t cache, const char* tag);
 void mc_clear(mc_cache_t cache);
 
-// Prefetch strategy constants for mc_create_session and mc_config_t.default_prefetch_strategy
-#define MC_PREFETCH_PROGRESSIVE  0
-#define MC_PREFETCH_FULL         1
-#define MC_PREFETCH_DEFAULT     -1  // Use cache-level default_prefetch_strategy
+// Prefetch strategy constants for mc_create_session and mc_config_t.default_download_mode
+#define MC_DOWNLOAD_MODE_PROGRESSIVE  0
+#define MC_DOWNLOAD_MODE_FULL         1
+#define MC_DOWNLOAD_MODE_DEFAULT     -1  // Use cache-level default_download_mode
 
 // Streaming
 mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url,
-                               int prefetch_strategy, int cache_strategy);
+                               int download_mode, int cache_strategy);
 void mc_destroy_session(mc_session_t session);
 int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t end,
                      uint8_t* buffer, size_t buffer_size);

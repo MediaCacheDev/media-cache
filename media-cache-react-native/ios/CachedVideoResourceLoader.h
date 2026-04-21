@@ -7,7 +7,7 @@
 - (instancetype)initWithCache:(mediacache::MediaCache*)cache
                           key:(NSString *)key
                   originalURL:(NSURL *)originalURL
-             prefetchStrategy:(int)prefetchStrategy
+             downloadMode:(int)downloadMode
                 cacheStrategy:(int)cacheStrategy;
 
 @end

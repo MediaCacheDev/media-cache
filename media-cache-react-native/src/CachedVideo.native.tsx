@@ -7,12 +7,12 @@ import {
   type ViewStyle,
   type NativeSyntheticEvent,
 } from 'react-native';
-import type { PrefetchStrategy, CacheStrategy } from './types';
+import type { DownloadMode, CacheStrategy } from './types';
 
 export interface CachedVideoSource {
   key: string;
   url: string;
-  prefetchStrategy?: PrefetchStrategy;
+  downloadMode?: DownloadMode;
   cacheStrategy?: CacheStrategy;
   mimeType?: string;
 }
@@ -43,7 +43,7 @@ interface NativeProps {
   source: {
     key: string;
     url: string;
-    prefetchStrategy: string;
+    downloadMode: string;
     cacheStrategy: string;
   };
   cacheInstanceId: number;
@@ -88,7 +88,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
     const nativeSource = useRef({
       key: source.key,
       url: source.url,
-      prefetchStrategy: source.prefetchStrategy ?? 'progressive',
+      downloadMode: source.downloadMode ?? 'progressive',
       cacheStrategy: source.cacheStrategy ?? 'cache-first',
     }).current;
 

@@ -64,7 +64,7 @@ const { sessionId } = await MediaCache.createStreamingSession({
   cacheId,
   key: 'hero-video',
   url: 'https://cdn.example.com/hero.mp4',
-  prefetchStrategy: 'progressive',
+  downloadMode: 'progressive',
 });
 
 // Request a byte range
@@ -93,7 +93,7 @@ On Android (ExoPlayer) and iOS (AVPlayer), the plugin can render a native video 
 const { playerId } = await MediaCache.playVideo({
   cacheId,
   url: 'https://cdn.example.com/hero.mp4',
-  prefetchStrategy: 'progressive',
+  downloadMode: 'progressive',
   x: 0,
   y: 100,
   width: 360,
@@ -129,7 +129,7 @@ await MediaCache.destroyVideo({ playerId });
 - `cancelDownload(cacheId, key)`
 
 ### Streaming
-- `createStreamingSession(cacheId, key, url, prefetchStrategy?)` → `{ sessionId }`
+- `createStreamingSession(cacheId, key, url, downloadMode?)` → `{ sessionId }`
 - `destroyStreamingSession(cacheId, sessionId)`
 - `requestRange(cacheId, sessionId, start, end)`
 - `sessionPlayerIdle(cacheId, sessionId)`

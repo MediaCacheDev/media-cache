@@ -60,7 +60,7 @@ object NativeBridge {
     external fun hasRange(ptr: Long, key: String, start: Long, end: Long): Boolean
 
     // Streaming sessions (strategy-aware)
-    external fun createSession(ptr: Long, key: String, url: String, prefetchStrategy: Int, cacheStrategy: Int = 0): Long
+    external fun createSession(ptr: Long, key: String, url: String, downloadMode: Int, cacheStrategy: Int = 0): Long
     external fun destroySession(sessionPtr: Long)
     external fun sessionRequestRange(sessionPtr: Long, start: Long, end: Long)
     external fun sessionPlayerIdle(sessionPtr: Long)

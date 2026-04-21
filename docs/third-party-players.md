@@ -296,7 +296,7 @@ const adapter = createStreamingAdapter(key, url, storage, fetcher, emitter, {
 On Android, `CacheDataSource` implements ExoPlayer's `DataSource` interface. ExoPlayer's `HlsMediaSource` and `DashMediaSource` both use `DataSource.Factory` for all network I/O — each segment URL gets its own cache session automatically.
 
 ```kotlin
-val factory = cache.dataSourceFactory(VideoPrefetchStrategy.PROGRESSIVE)
+val factory = cache.dataSourceFactory(VideoDownloadMode.PROGRESSIVE)
 val player = ExoPlayer.Builder(context)
     .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
     .build()
@@ -320,7 +320,7 @@ player.play()
 AVPlayer natively handles HLS with no third-party player needed. For progressive MP4 caching, use `CacheResourceLoaderDelegate`:
 
 ```swift
-let item = cache.playerItem(for: videoURL, prefetchStrategy: .progressive)
+let item = cache.playerItem(for: videoURL, downloadMode: .progressive)
 let player = AVPlayer(playerItem: item)
 player.play()
 ```

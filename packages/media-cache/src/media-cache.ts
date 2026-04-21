@@ -364,12 +364,13 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     }
   }
 
-  async function invalidateByTag(tag: string): Promise<void> {
+  async function invalidateByTag(tag: string): Promise<number> {
     await ensureInitialized();
     const entries = metadata.getByTag(tag);
     for (const entry of entries) {
       await eviction.evict(entry.key, "manual");
     }
+    return entries.length;
   }
 
   async function del(key: string): Promise<void> {

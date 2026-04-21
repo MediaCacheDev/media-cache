@@ -67,6 +67,7 @@ class MediaCacheChannel {
       'videoChunkSizeBytes': config.videoChunking?.chunkSizeBytes ?? 2 * 1024 * 1024,
       'videoChunkDefaultEvictionGranularity': config.videoChunking?.defaultEvictionGranularity ?? 'video',
       'includeQueryString': config.includeQueryString,
+      'configIgnoreServerHeaders': config.ignoreServerHeaders ? 1 : 0,
     });
     _cachePtr = (result!['cachePtr'] as num).toInt();
     _connectivityPtr = (result['connectivityPtr'] as num).toInt();
@@ -463,13 +464,13 @@ class MediaCacheChannel {
     });
   }
 
-  Future<int> createSession(String key, String url, int prefetchStrategy, int cacheStrategy) async {
+  Future<int> createSession(String key, String url, int downloadMode, int cacheStrategy) async {
     _checkDisposed();
     return await _channel.invokeMethod<int>('createSession', {
       'cachePtr': _cachePtr,
       'key': key,
       'url': url,
-      'prefetchStrategy': prefetchStrategy,
+      'downloadMode': downloadMode,
       'cacheStrategy': cacheStrategy,
     }) ?? 0;
   }

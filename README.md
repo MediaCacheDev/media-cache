@@ -498,7 +498,7 @@ function VideoPlayer({ cache }: { cache: MediaCache }) {
         source={{
           key: "my-video",
           url: "https://cdn.example.com/video.mp4",
-          prefetchStrategy: "progressive", // or "full"
+          downloadMode: "progressive", // or "full"
           mimeType: 'video/mp4; codecs="avc1.42E01E"', // required for web MSE
         }}
         cacheInstanceId={cache.instanceId}
@@ -675,7 +675,7 @@ import 'package:flutter_cached_video_player/flutter_cached_video_player.dart';
 final controller = CachedVideoPlayerController(
   cache: cache,
   url: 'https://cdn.example.com/video.mp4',
-  prefetchStrategy: VideoPrefetchStrategy.progressive,
+  downloadMode: VideoDownloadMode.progressive,
 );
 
 await controller.initialize();
@@ -697,7 +697,7 @@ For advanced use cases, the streaming session API provides direct control over d
 ```dart
 final session = cache.createStreamingSession(
   videoUrl, videoUrl,
-  prefetchStrategy: VideoPrefetchStrategy.progressive,
+  downloadMode: VideoDownloadMode.progressive,
 );
 
 session.requestRange(0, 2 * 1024 * 1024);
@@ -1112,7 +1112,7 @@ through the WebView.
 const { playerId, cacheKey } = await MediaCache.createPlayer({
   cacheId,
   url: 'https://cdn.example.com/video.mp4',
-  prefetchStrategy: 'progressive',   // or 'full' for offline caching
+  downloadMode: 'progressive',   // or 'full' for offline caching
   playerPosition: 'overlay',         // or 'behind' for stacked layout (see trade-offs above)
 });
 
@@ -1165,7 +1165,7 @@ const { sessionId } = await MediaCache.createStreamingSession({
   cacheId,
   key: 'hero-video',
   url: 'https://cdn.example.com/video.mp4',
-  prefetchStrategy: 'progressive',
+  downloadMode: 'progressive',
   cacheStrategy: 'cache-first',
 });
 
@@ -1241,7 +1241,7 @@ print(result.uri)       // local file path
 print(result.fromCache) // true on subsequent calls
 
 // Stream video through AVPlayer
-let item = cache.playerItem(for: videoURL, prefetchStrategy: .full)
+let item = cache.playerItem(for: videoURL, downloadMode: .full)
 let player = AVPlayer(playerItem: item)
 player.play()
 ```
@@ -1250,10 +1250,10 @@ player.play()
 
 ```swift
 // Progressive — download only what the player needs (saves bandwidth)
-let item = cache.playerItem(for: url, prefetchStrategy: .progressive)
+let item = cache.playerItem(for: url, downloadMode: .progressive)
 
 // Full — download the entire file for offline caching
-let item = cache.playerItem(for: url, prefetchStrategy: .full)
+let item = cache.playerItem(for: url, downloadMode: .full)
 ```
 
 The `CacheResourceLoaderDelegate` intercepts AVPlayer's byte-range requests via a custom `mediacache://` URL scheme, resolves the content length with a HEAD request, and serves data in 256KB chunks via the C++ blocking reader. Fresh data near the playback position is served directly from the in-memory TeeBuffer; previously cached data is served via mmap from the range store. In full mode, the entire file downloads in the background from byte 0 while AVPlayer reads from the cache.
@@ -1278,7 +1278,7 @@ println(result.uri)       // local file path
 println(result.fromCache) // true on subsequent calls
 
 // Stream video through ExoPlayer
-val factory = cache.dataSourceFactory(VideoPrefetchStrategy.FULL)
+val factory = cache.dataSourceFactory(VideoDownloadMode.FULL)
 val player = ExoPlayer.Builder(context)
     .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
     .build()
@@ -1291,10 +1291,10 @@ player.play()
 
 ```kotlin
 // Full — download the entire file from byte 0 (default)
-val factory = cache.dataSourceFactory(VideoPrefetchStrategy.FULL)
+val factory = cache.dataSourceFactory(VideoDownloadMode.FULL)
 
 // Progressive — download only what ExoPlayer reads
-val factory = cache.dataSourceFactory(VideoPrefetchStrategy.PROGRESSIVE)
+val factory = cache.dataSourceFactory(VideoDownloadMode.PROGRESSIVE)
 ```
 
 The `CacheDataSource` implements ExoPlayer's `DataSource` interface. In `open()`, it calls `requestRange` to trigger downloads through the C++ core. In `read()`, it uses the blocking reader which serves bytes from the in-memory TeeBuffer for freshly downloaded data (no disk round-trip) or falls back to the mmap-backed range store for previously cached data. In progressive mode, a `ProgressiveBufferController` monitors the player state and pauses/resumes downloads based on a duration-based sliding window (~30 seconds ahead of the playback position).
@@ -2135,7 +2135,7 @@ let categories = try cache.get("https://api.example.com/categories",
                                 strategy: .cacheFirst)
 
 // Video: prefetch the full file for offline playback
-let item = cache.playerItem(for: videoURL, prefetchStrategy: .full)
+let item = cache.playerItem(for: videoURL, downloadMode: .full)
 ```
 
 ### Android (Kotlin)
@@ -2161,7 +2161,7 @@ val categories = cache.get("https://api.example.com/categories",
     strategy = CacheStrategy.CACHE_FIRST)
 
 // Video: prefetch full file for offline playback
-val factory = cache.dataSourceFactory(VideoPrefetchStrategy.FULL)
+val factory = cache.dataSourceFactory(VideoDownloadMode.FULL)
 ```
 
 ### How It Works
@@ -2744,23 +2744,23 @@ All platforms support configurable prefetch behaviour:
 
 ```swift
 // iOS — full (downloads entire file)
-cache.playerItem(for: url, prefetchStrategy: .full)
+cache.playerItem(for: url, downloadMode: .full)
 
 // iOS — progressive (on-demand ranges only)
-cache.playerItem(for: url, prefetchStrategy: .progressive)
+cache.playerItem(for: url, downloadMode: .progressive)
 ```
 
 ```kotlin
 // Android — full (downloads entire file)
-cache.dataSourceFactory(VideoPrefetchStrategy.FULL)
+cache.dataSourceFactory(VideoDownloadMode.FULL)
 
 // Android — progressive (sliding window ahead of playback)
-cache.dataSourceFactory(VideoPrefetchStrategy.PROGRESSIVE)
+cache.dataSourceFactory(VideoDownloadMode.PROGRESSIVE)
 ```
 
 ```typescript
 // React Native — via CachedVideo component
-<CachedVideo source={{ key: "k", url, prefetchStrategy: "progressive" }} />
+<CachedVideo source={{ key: "k", url, downloadMode: "progressive" }} />
 ```
 
 ### Progressive Window Sizing
@@ -4306,7 +4306,7 @@ int mc_has(mc_cache_t cache, const char* key);
 
 ```c
 mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url,
-                               int prefetch_strategy);
+                               int download_mode);
 void mc_destroy_session(mc_session_t session);
 void mc_request_range(mc_session_t session, int64_t start, int64_t end);
 void mc_session_player_idle(mc_session_t session);
@@ -4577,55 +4577,70 @@ pnpm build
 | `strategy` + `ttl` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `cacheKey` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
 | `ignoreServerHeaders` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
-| `integrity` | Yes (verified via SubtleCrypto) | Yes (SHA-256 verification) | Yes (via C++) | Yes (via C++) | Yes (via NM/C++) | Yes (via native SDKs) | Yes (via SDK) |
+| `integrity` | Partial — see Integrity section below | Partial — see Integrity section below | Via C++ | Via C++ | Via NM/C++ | Via native SDKs | Via SDK |
 | `headers` / `tags` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
 | `includeQueryString` | Yes (config + per-request) | Yes (`mc_config_t` + `mc_get_options_t`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (config + get) | Yes (`GetOptions`) | Yes (config + get) |
 | **Server Headers** | | | | | | | |
 | `Cache-Control` / `Expires` parsing | Yes (`resolveTtl`) | `StrategyEngine` field | Via C++ | Via C++ | Via C++ | Via C++ (FFI) | Via SDK |
 | `ignoreServerHeaders` option | Yes | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
 | **Signed URLs** | Yes (`resolveSignedUrl`) | Yes (callback + 403 retry) | Yes (`GetOptions.resolveSignedUrl`) | Yes (`GetOptions.resolveSignedUrl`) | Via JS layer | Via C++ (callback) | Via SDK |
-| **Integrity Verification** | Yes (SubtleCrypto SHA-256/384/512) | Yes (built-in SHA-256) | Yes (via C++) | Yes (via C++) | Yes (via NM/C++) | Yes (via C++ FFI) | Via SDK |
+| **Integrity Verification** | Partial (see below) | SHA-256 only | Via C++ (SHA-256) | Via C++ (SHA-256) | Via NM/C++ (SHA-256) | Via C++ FFI (SHA-256) | Via SDK |
 | **Native Video Overlay** | N/A | N/A | AVPlayer | ExoPlayer | `<CachedVideo>` (with seekTo + shared cache) | `CachedVideoPlayer` (forked video_player) | ExoPlayer / AVPlayer overlay |
 
 ### Tracked Gaps (Future Work)
 
 - **Server header parsing**: JS and C++ both implement `resolveTtl` with spec-compliant `Cache-Control` parsing including `max-age`, `stale-while-revalidate`, `no-store`, `no-cache`, `must-revalidate`, and `immutable`. The SWR 3-state model is tested across all layers (Playwright E2E, Swift unit tests, native integration tests).
 
-- **Video prefetch unification** — the current codebase has four overlapping prefetch concepts with inconsistent naming and incomplete wiring. See below for the current state and proposed unification.
+- **Integrity verification** — partially implemented, not a complete security feature. Current state (from the 2026-04 pre-release audit):
+  - **C++** verifies `sha256:<base64>` SRI strings at the end of `doFetchAndStore`; on mismatch the entry is removed and an `INTEGRITY_MISMATCH` error is surfaced. **SHA-384 / SHA-512 are not implemented** in C++.
+  - **JS** implements SRI via SubtleCrypto for SHA-256/384/512, but **silently returns `true` if SubtleCrypto is unavailable** (non-secure contexts, certain test environments), and **only verifies on the fetch-and-store path** — not on cache hit, not on `network-only`.
+  - **Kotlin / Swift bridges** currently **drop the C++ `error` field** in `CacheResult`, so a mismatch on native looks like a silent cache miss from the SDK caller's perspective.
+  - **No end-to-end SRI tests** exist on any platform except C++.
 
-#### Video Prefetch — Current State (confusing)
+  If your app's threat model depends on integrity verification, treat the current behaviour as "best-effort informational" rather than "guaranteed", and do not rely on it as a security boundary until the issues above are closed. Tracking doc: `PRE_RELEASE_AUDIT.md` §D.
 
-| Current Name | What it actually does | Where | Status |
+- **Video prefetch — current state (unified, 2026-04 audit).** The earlier "four overlapping concepts" situation has been unified into three clearly-separated concerns, each with consistent naming on JS and a largely parallel shape on native. `cache.prefetchVideo()` is **not** a real API — it was an early design sketch that was never implemented, because `VideoSessionConfig` ended up covering the same need more cleanly.
+
+#### Video Prefetch — the three concerns
+
+| Concept | What it does | JS config | Native config |
 |---|---|---|---|
-| `cache.prefetch(urls)` | Downloads entire files at low priority. Not video-specific. | JS `MediaCache`, C++ `MediaCache::prefetch` | ✅ Works, but not time-aware |
-| `prefetchBytes` / `prefetchSeconds` | Fetch first N bytes (or N seconds resolved to bytes via moov duration) before playback. Drives `"prefetching"` → `"prefetchReady"` phase. | JS `VideoSessionConfig` + `VideoPrefetchConfig` (cache default); C++ `VideoPrefetchDefaults` + `resolvePrefetchSecondsToBytes()`; C API `mc_config_t.prefetch_bytes` / `prefetch_seconds` + `mc_session_prefetch_seconds()` | ✅ JS + native parity. C++ `AdaptivePrefetchConfig` class still orphaned (separate concern). |
-| `prefetchWindowMs` | Time-based: keep N ms of video ahead of playhead during playback. | JS `StreamingCacheConfig`, C++ `StreamingConfig` | ⚠️ Works in `StreamingAdapter`; NOT wired through `VideoSessionConfig` → MSE path. Android uses its own `WINDOW_DURATION_MS`. |
-| `PrefetchStrategy::Progressive` vs `Full` | Progressive: cancel downloads when player idle. Full: keep downloading in background. | C++ `StreamingConfig`, C API, Android `CacheDataSource` | ✅ Native only. JS has no equivalent. |
+| **Precache arbitrary files** | Background-download full files at low priority. Not video-specific — goes through the strategy engine, so TTL/eviction/integrity all apply. | `cache.prefetch([url])` | C++ `MediaCache::prefetch()` |
+| **Prefetch first N of a video before playback** | Fetch the first N bytes (or seconds resolved via moov duration) before driving `"prefetching"` → `"prefetchReady"`. | `VideoSessionConfig.prefetchSeconds` / `prefetchBytes` (per-session) with fallback to `MediaCacheConfig.videoPrefetch.{prefetchSeconds,prefetchBytes}` (cache-wide default). Precedence: session bytes → session seconds → cache bytes → cache seconds. | `MediaCacheConfig.videoPrefetch.{prefetchSeconds,prefetchBytes}` (cache-wide default). Per-session prefetch is a post-create call: `mc_session_prefetch_seconds(session, seconds)` — resolves via moov, calls `requestRange(0, bytes)` internally. |
+| **Download mode during/after prefetch** | `"progressive"` (default): fetch chunks within `bufferAheadMs` of the playhead, idle when buffer is sufficient, resume when playhead advances. `"full"`: start streaming immediately AND continue downloading the entire file in the background; does **not** block playback. | `VideoSessionConfig.downloadMode` (per-session) / `MediaCacheConfig.videoPrefetch.downloadMode` (cache default). | C API session-creation `download_mode: MC_DOWNLOAD_MODE_PROGRESSIVE \| MC_DOWNLOAD_MODE_FULL \| MC_DOWNLOAD_MODE_DEFAULT`, plus cache-level `mc_config_t.default_download_mode`. |
+| **Playback buffer size** | How far ahead of the playhead to keep cached during active streaming. | `MediaCacheConfig.videoPrefetch.bufferAheadMs` — wired through to MSE's `StreamingCacheConfig.prefetchWindowMs` (`mse-session.ts:246-271`). **Per-session override on `VideoSessionConfig` is not yet exposed** — track as a small follow-up if needed. | `MediaCacheConfig.videoPrefetch.bufferAheadMs` → C++ `StreamingConfig.prefetchWindowMs`. Android `CacheDataSource` still hardcodes `WINDOW_DURATION_MS = 30_000` independently — a known inconsistency. |
 
-**The test file `adaptive-prefetch.test.ts` tests `prefetchBytes` behavior — not an "adaptive" algorithm.**
+**Known remaining inconsistencies** (tracked; not release-blocking):
 
-#### Video Prefetch — Proposed Unification
+- Default playback-buffer size differs per layer: JS MSE `BUFFER_AHEAD_SEC = 15`, Android `CacheDataSource.WINDOW_DURATION_MS = 30_000`, C++ `StreamingConfig` default 10s. Consider aligning on one value (likely 10s for JS+C++, bumping Android to match) in a follow-up.
+- `VideoSessionConfig.bufferAheadMs` (per-session) on JS is not currently exposed — the cache-level default is honoured, but there's no way to override on a single session.
+- The test file `adaptive-prefetch.test.ts` actually tests `prefetchBytes` + `downloadMode` + `bufferAheadMs` — it's not a separate adaptive algorithm. Consider renaming to `video-prefetch.test.ts` in a follow-up.
 
-Three clearly separated concerns with better names:
+**Mental model for consumers:**
 
-**1. Video Prefetch (`videoPrefetch`)** — "download the first N seconds of this video so it's ready to play"
-- New config: `videoPrefetchSeconds?: number` (e.g. `10`)
-- Configurable at **cache level** (default for all videos in this cache) and **per-item** (override per video)
-- Converts time → bytes using bitrate estimation (content-length / duration, or explicit bitrate)
-- Added as `prefetchSeconds` alongside the existing `prefetchBytes` — use either, bytes wins when both are set
-- Falls back to probe-only prefetch when duration is unknown
+```ts
+const cache = createMediaCache({
+  // Cache-wide defaults for ALL video sessions created from this cache
+  videoPrefetch: {
+    prefetchSeconds: 5,           // preload first 5s of every video
+    bufferAheadMs: 10_000,        // keep 10s of buffer during playback
+    downloadMode: "progressive",  // stop downloading when buffer is full
+  },
+});
 
-**2. Download Mode (`downloadMode`)** — "should we download the full video or just what's needed?"
-- Values: `"progressive"` (default) | `"full"`
-- `progressive`: fetch chunks within a `bufferAheadMs` window of the playhead, idle when buffer is sufficient, resume when playhead advances — minimizes bandwidth
-- `full`: download entire file sequentially in the background while streaming starts immediately — does **not** block playback
-- Both modes allow immediate playback; the difference is bandwidth usage vs. cache completeness
-- Configurable at cache level (`videoPrefetch.downloadMode`) and per-session (`VideoSessionConfig.downloadMode`)
+// Per-session override (JS)
+const session = cache.createVideoSession({
+  url: "https://cdn.example.com/hero.mp4",
+  prefetchSeconds: 10,       // this session wants 10s, not 5s
+  downloadMode: "full",      // and download the rest in the background
+});
 
-**3. Playback Buffer (`bufferAheadSeconds`)** — "how far ahead of the playhead to keep cached during playback"
-- Replaces `prefetchWindowMs` / `BUFFER_AHEAD_SEC` / `WINDOW_DURATION_MS` (currently inconsistent: 10s, 15s, 30s across layers)
-- Configurable at cache level and per-item
-- Only relevant during active playback (not initial prefetch)
+// Separately, non-video prefetch (any file type, just warm the cache):
+await cache.prefetch([
+  "https://cdn.example.com/poster.jpg",
+  "https://cdn.example.com/manifest.m3u8",
+]);
+```
 
 ---
 

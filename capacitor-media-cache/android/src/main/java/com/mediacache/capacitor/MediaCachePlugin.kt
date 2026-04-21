@@ -35,7 +35,7 @@ import com.mediacache.NativeBridge
 import com.mediacache.NativeCustomEvictionPolicy
 import com.mediacache.ProactiveSweepConfig
 import com.mediacache.VideoChunkingConfig
-import com.mediacache.VideoPrefetchStrategy
+import com.mediacache.VideoDownloadMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -267,6 +267,7 @@ class MediaCachePlugin : Plugin() {
             idleCacheDecay = idleCacheDecay,
             videoChunking = videoChunking,
             includeQueryString = config.optBoolean("includeQueryString", true),
+            ignoreServerHeaders = config.optBoolean("ignoreServerHeaders", false),
         )
 
         val cache = MediaCache(cacheConfig)
@@ -665,8 +666,8 @@ class MediaCachePlugin : Plugin() {
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
         val key = call.getString("key") ?: return call.reject("key required")
         val url = call.getString("url") ?: return call.reject("url required")
-        val strategy = mapPrefetchStrategy(
-            call.getString("prefetchStrategy", "progressive") ?: "progressive"
+        val strategy = mapDownloadMode(
+            call.getString("downloadMode", "progressive") ?: "progressive"
         )
         val cacheStrategy = mapStrategy(
             call.getString("cacheStrategy", "cache-first") ?: "cache-first"
@@ -674,7 +675,7 @@ class MediaCachePlugin : Plugin() {
 
         val ptr = NativeBridge.createSession(
             cache.getNativePtr(), key, url,
-            if (strategy == VideoPrefetchStrategy.FULL) 1 else 0,
+            if (strategy == VideoDownloadMode.FULL) 1 else 0,
             cacheStrategy.value
         )
         val sessionId = genId("session")
@@ -736,8 +737,8 @@ class MediaCachePlugin : Plugin() {
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
         val url = call.getString("url") ?: return call.reject("url required")
         val cacheKey = url
-        val strategy = mapPrefetchStrategy(
-            call.getString("prefetchStrategy", "progressive") ?: "progressive"
+        val strategy = mapDownloadMode(
+            call.getString("downloadMode", "progressive") ?: "progressive"
         )
         val isBehind = call.getString("playerPosition") == "behind"
 
@@ -1042,9 +1043,9 @@ class MediaCachePlugin : Plugin() {
         else -> DownloadPriority.NORMAL
     }
 
-    private fun mapPrefetchStrategy(s: String): VideoPrefetchStrategy = when (s) {
-        "full" -> VideoPrefetchStrategy.FULL
-        else -> VideoPrefetchStrategy.PROGRESSIVE
+    private fun mapDownloadMode(s: String): VideoDownloadMode = when (s) {
+        "full" -> VideoDownloadMode.FULL
+        else -> VideoDownloadMode.PROGRESSIVE
     }
 
     private fun mapEventType(s: String): Int = when (s) {

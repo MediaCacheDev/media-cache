@@ -7,7 +7,7 @@ static const int64_t kChunkSize = 256 * 1024;
     std::shared_ptr<mediacache::StreamingSession> _session;
     NSString *_key;
     NSURL *_originalURL;
-    int _prefetchStrategy;
+    int _downloadMode;
     int64_t _contentLength;
     BOOL _contentLengthResolved;
     BOOL _fullDownloadStarted;
@@ -17,21 +17,21 @@ static const int64_t kChunkSize = 256 * 1024;
 - (instancetype)initWithCache:(mediacache::MediaCache*)cache
                           key:(NSString *)key
                   originalURL:(NSURL *)originalURL
-             prefetchStrategy:(int)prefetchStrategy
+             downloadMode:(int)downloadMode
                 cacheStrategy:(int)cacheStrategy {
     self = [super init];
     if (self) {
         _cache = cache;
         _key = [key copy];
         _originalURL = [originalURL copy];
-        _prefetchStrategy = prefetchStrategy;
+        _downloadMode = downloadMode;
         _contentLength = -1;
         _contentLengthResolved = NO;
         _fullDownloadStarted = NO;
         _resolveQueue = dispatch_queue_create("com.mediacache.rn.resolve", DISPATCH_QUEUE_SERIAL);
 
         mediacache::StreamingConfig sc;
-        sc.prefetchStrategy = static_cast<mediacache::PrefetchStrategy>(prefetchStrategy);
+        sc.downloadMode = static_cast<mediacache::DownloadMode>(downloadMode);
         sc.cacheStrategy = static_cast<mediacache::CacheStrategy>(cacheStrategy);
         _session = cache->createStreamingSession(
             std::string(key.UTF8String), std::string(originalURL.absoluteString.UTF8String), sc);
@@ -125,7 +125,7 @@ didCancelLoadingRequest:(AVAssetResourceLoadingRequest *)loadingRequest {
 }
 
 - (void)startFullDownloadIfNeeded {
-    if (_prefetchStrategy != static_cast<int>(mediacache::PrefetchStrategy::Full)) return;
+    if (_downloadMode != static_cast<int>(mediacache::DownloadMode::Full)) return;
     if (_contentLength <= 0) return;
     if (_fullDownloadStarted) return;
     _fullDownloadStarted = YES;

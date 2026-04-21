@@ -34,12 +34,12 @@ class CachedAVFoundationVideoPlayer extends VideoPlayerPlatform {
   final Map<int, _PlayerInstance> _players = <int, _PlayerInstance>{};
 
   static int? _pendingCachePtr;
-  static int? _pendingPrefetchStrategy;
+  static int? _pendingDownloadMode;
   static int? _pendingCacheStrategy;
 
-  static void setCacheConfig({required int cachePtr, int prefetchStrategy = 0, int cacheStrategy = 0}) {
+  static void setCacheConfig({required int cachePtr, int downloadMode = 0, int cacheStrategy = 0}) {
     _pendingCachePtr = cachePtr;
-    _pendingPrefetchStrategy = prefetchStrategy;
+    _pendingDownloadMode = downloadMode;
     _pendingCacheStrategy = cacheStrategy;
   }
 
@@ -106,7 +106,7 @@ class CachedAVFoundationVideoPlayer extends VideoPlayerPlatform {
       uri: uri,
       httpHeaders: dataSource.httpHeaders,
       cachePtr: _pendingCachePtr,
-      prefetchStrategy: _pendingPrefetchStrategy,
+      downloadMode: _pendingDownloadMode,
       cacheStrategy: _pendingCacheStrategy,
     );
 

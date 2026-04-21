@@ -242,6 +242,13 @@ class MediaCacheParsingTest {
         assertEquals(-1L, config.defaultTTL)
         assertEquals(6, config.maxConcurrentDownloads)
         assertFalse(config.retryEnabled)
+        assertFalse(config.ignoreServerHeaders)
+    }
+
+    @Test
+    fun `CacheConfig ignoreServerHeaders can be enabled`() {
+        val cfg = CacheConfig(basePath = "/tmp/test", ignoreServerHeaders = true)
+        assertTrue(cfg.ignoreServerHeaders)
     }
 
     @Test
@@ -256,6 +263,12 @@ class MediaCacheParsingTest {
         assertTrue(opts.headers.isEmpty())
         assertNull(opts.resolveSignedUrl)
         assertFalse(opts.pinned)
+    }
+
+    @Test
+    fun `GetOptions ignoreServerHeaders can be enabled per-request`() {
+        val opts = GetOptions(ignoreServerHeaders = true)
+        assertTrue(opts.ignoreServerHeaders)
     }
 
     // ─── Helpers ─────────────────────────────────────────────────

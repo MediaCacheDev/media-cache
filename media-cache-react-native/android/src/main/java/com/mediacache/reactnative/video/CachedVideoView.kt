@@ -17,7 +17,7 @@ import com.mediacache.CacheConfig
 import com.mediacache.CacheDataSourceFactory
 import com.mediacache.MediaCache
 import com.mediacache.CacheStrategy
-import com.mediacache.VideoPrefetchStrategy
+import com.mediacache.VideoDownloadMode
 import com.mediacache.reactnative.MediaCacheModule
 
 @UnstableApi
@@ -28,7 +28,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     private var ownedCache: MediaCache? = null
     private var currentKey: String? = null
     private var currentUrl: String? = null
-    private var prefetchStrategy = VideoPrefetchStrategy.PROGRESSIVE
+    private var downloadMode = VideoDownloadMode.PROGRESSIVE
     private var cacheStrategy = CacheStrategy.CACHE_FIRST
     private var isPaused = false
     private var showControls = true
@@ -76,16 +76,16 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
 
     fun setSource(key: String, url: String, strategy: String, cacheSt: String) {
         val newPrefetch = when (strategy) {
-            "full" -> VideoPrefetchStrategy.FULL
-            else -> VideoPrefetchStrategy.PROGRESSIVE
+            "full" -> VideoDownloadMode.FULL
+            else -> VideoDownloadMode.PROGRESSIVE
         }
         val newCacheSt = CacheStrategy.entries.getOrElse(
             CACHE_STRATEGY_MAP[cacheSt] ?: 0
         ) { CacheStrategy.CACHE_FIRST }
-        if (currentKey == key && currentUrl == url && prefetchStrategy == newPrefetch && cacheStrategy == newCacheSt) return
+        if (currentKey == key && currentUrl == url && downloadMode == newPrefetch && cacheStrategy == newCacheSt) return
         currentKey = key
         currentUrl = url
-        prefetchStrategy = newPrefetch
+        downloadMode = newPrefetch
         cacheStrategy = newCacheSt
         scheduleSetupIfReady()
     }
@@ -158,7 +158,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         activeUrl = url
         activeInstanceId = cacheInstanceId
 
-        val dsFactory = CacheDataSourceFactory(mc.getNativePtr(), prefetchStrategy, cacheStrategy)
+        val dsFactory = CacheDataSourceFactory(mc.getNativePtr(), downloadMode, cacheStrategy)
         val exo = ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dsFactory))
             .build()

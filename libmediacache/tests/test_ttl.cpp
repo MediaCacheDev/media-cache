@@ -60,6 +60,34 @@ TEST(ResolveTtl, IgnoreServerHeadersReturnsUnset) {
     EXPECT_FALSE(r.skipStore);
 }
 
+TEST(ResolveTtl, IgnoreServerHeadersPlusDefaultTtl_UserTtlWinsOverMaxAge) {
+    // Contract: when the server sends its own TTL (max-age=10) but the user
+    // has asked to ignore server headers AND supplied a defaultTtl of 3600,
+    // we must honour 3600 — not the server's 10, and not "unset/forever".
+    Headers h{{"cache-control", "max-age=10"}};
+    auto r = resolveTtl(h, kTtlUnset, 3600, true);
+    EXPECT_EQ(r.ttl, 3600);
+    EXPECT_FALSE(r.stale);
+    EXPECT_FALSE(r.skipStore);
+}
+
+TEST(ResolveTtl, IgnoreServerHeadersPlusOptsTtl_UserTtlWinsOverMaxAge) {
+    Headers h{{"cache-control", "max-age=10"}};
+    auto r = resolveTtl(h, 7200, kTtlUnset, true);
+    EXPECT_EQ(r.ttl, 7200);
+    EXPECT_FALSE(r.skipStore);
+}
+
+TEST(ResolveTtl, IgnoreServerHeadersPlusOptsTtl_UserTtlWinsOverNoStore) {
+    // With ignoreServerHeaders + explicit user TTL, even `no-store` must
+    // be ignored and the entry persisted for the user's requested TTL.
+    Headers h{{"cache-control", "no-store"}};
+    auto r = resolveTtl(h, 1800, kTtlUnset, true);
+    EXPECT_EQ(r.ttl, 1800);
+    EXPECT_FALSE(r.skipStore)
+        << "no-store must not propagate skipStore when user set their own TTL";
+}
+
 TEST(ResolveTtl, MaxAgeParseSimple) {
     Headers h{{"cache-control", "max-age=3600"}};
     auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);

@@ -16,7 +16,7 @@ import type {
   StreamingSessionResult,
   ByteRange,
   DownloadPriority,
-  VideoPrefetchStrategy,
+  VideoDownloadMode,
   CacheStrategy,
   EventType,
   EvictionPolicyType,
@@ -180,6 +180,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       maxCacheSize: resolved.maxSizeBytes ?? 500 * 1024 * 1024,
       defaultStrategy: mapStrategy(resolved.defaultStrategy),
       defaultTtl: resolved.defaultTTL,
+      ignoreServerHeaders: resolved.ignoreServerHeaders,
       concurrency: {
         maxConcurrent: resolved.maxConcurrentDownloads ?? 6,
       },
@@ -297,8 +298,8 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     tag: string;
   }): Promise<{ count: number }> {
     const cache = this.getCache(options.cacheId);
-    await cache.invalidateByTag(options.tag);
-    return { count: 0 };
+    const count = await cache.invalidateByTag(options.tag);
+    return { count };
   }
 
   async clear(options: { cacheId: string }): Promise<void> {
@@ -510,14 +511,14 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     cacheId: string;
     key: string;
     url: string;
-    prefetchStrategy?: VideoPrefetchStrategy;
+    downloadMode?: VideoDownloadMode;
     cacheStrategy?: CacheStrategy;
   }): Promise<StreamingSessionResult> {
     const cache = this.getCache(options.cacheId);
     const session = cache.createStreamingSession?.(
       options.key,
       options.url,
-      options.prefetchStrategy ?? 'progressive',
+      options.downloadMode ?? 'progressive',
     );
     const sessionId = this.genId('session');
     this.sessions.set(sessionId, session);
@@ -575,7 +576,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   async createPlayer(options: {
     cacheId: string;
     url: string;
-    prefetchStrategy?: VideoPrefetchStrategy;
+    downloadMode?: VideoDownloadMode;
     cacheStrategy?: CacheStrategy;
     mimeType?: string;
   }): Promise<{ playerId: string; cacheKey: string }> {

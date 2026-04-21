@@ -969,7 +969,7 @@ RCT_EXPORT_METHOD(removeListener:(double)instanceId id:(double)listenerId) {
 RCT_EXPORT_METHOD(createStreamingSession:(double)instanceId
                   key:(NSString *)key
                   url:(NSString *)url
-                  prefetchStrategy:(double)prefetchStrategy
+                  downloadMode:(double)downloadMode
                   cacheStrategy:(double)cacheStrategy
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
@@ -983,7 +983,7 @@ RCT_EXPORT_METHOD(createStreamingSession:(double)instanceId
             }
 
             mediacache::StreamingConfig sc;
-            sc.prefetchStrategy = static_cast<mediacache::PrefetchStrategy>((int)prefetchStrategy);
+            sc.downloadMode = static_cast<mediacache::DownloadMode>((int)downloadMode);
             sc.cacheStrategy = static_cast<mediacache::CacheStrategy>((int)cacheStrategy);
 
             auto session = cache->createStreamingSession(

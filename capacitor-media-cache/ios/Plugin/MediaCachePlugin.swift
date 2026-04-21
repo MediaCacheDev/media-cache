@@ -12,6 +12,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "create", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "destroy", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "get", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getEntry", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "has", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "invalidate", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "invalidateByTag", returnType: CAPPluginReturnPromise),
@@ -249,7 +250,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             proactiveSweep: proactiveSweep,
             idleCacheDecay: idleCacheDecay,
             videoChunking: videoChunking,
-            includeQueryString: config["includeQueryString"] as? Bool ?? true
+            includeQueryString: config["includeQueryString"] as? Bool ?? true,
+            ignoreServerHeaders: config["ignoreServerHeaders"] as? Bool ?? false
         )
 
         let cache = MediaCacheKit.MediaCache(config: cacheConfig)
@@ -696,13 +698,13 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("cacheId, key, and url required")
             return
         }
-        let strategyStr = call.getString("prefetchStrategy") ?? "progressive"
-        let prefetch: MediaCacheKit.VideoPrefetchStrategy = strategyStr == "full" ? .full : .progressive
+        let strategyStr = call.getString("downloadMode") ?? "progressive"
+        let prefetch: MediaCacheKit.VideoDownloadMode = strategyStr == "full" ? .full : .progressive
         let cacheStrategyStr = call.getString("cacheStrategy") ?? "cache-first"
         let cacheStrategy = mapStrategy(cacheStrategyStr)
 
         let session = cache.createSession(key: key, url: url,
-                                          prefetchStrategy: prefetch,
+                                          downloadMode: prefetch,
                                           strategy: cacheStrategy)
         let sessionId = genId("session")
         sessions[sessionId] = session
@@ -772,8 +774,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
 
-        let prefetchStr = call.getString("prefetchStrategy") ?? "progressive"
-        let prefetch: MediaCacheKit.VideoPrefetchStrategy = prefetchStr == "full" ? .full : .progressive
+        let prefetchStr = call.getString("downloadMode") ?? "progressive"
+        let prefetch: MediaCacheKit.VideoDownloadMode = prefetchStr == "full" ? .full : .progressive
         let cacheStrategyStr = call.getString("cacheStrategy") ?? "cache-first"
         let cacheStrategy = mapStrategy(cacheStrategyStr)
         let rawPosition = call.getString("playerPosition")
@@ -793,7 +795,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             let isHLS = url.pathExtension.lowercased() == "m3u8"
             let playerItem = cache.playerItem(
                 for: url,
-                prefetchStrategy: prefetch,
+                downloadMode: prefetch,
                 strategy: cacheStrategy,
                 isHLS: isHLS
             )

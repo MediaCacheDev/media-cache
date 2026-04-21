@@ -55,7 +55,7 @@
     if (!_cacheInstanceIdSet || !_pendingSource) return;
     NSString *key = _pendingSource[@"key"];
     NSString *url = _pendingSource[@"url"];
-    NSString *strategy = _pendingSource[@"prefetchStrategy"] ?: @"progressive";
+    NSString *strategy = _pendingSource[@"downloadMode"] ?: @"progressive";
     NSString *cacheStrategy = _pendingSource[@"cacheStrategy"] ?: @"cache-first";
     _pendingSource = nil;
     if (key && url) {
@@ -95,8 +95,8 @@
     }
 
     int prefetch = [strategy isEqualToString:@"full"]
-        ? static_cast<int>(mediacache::PrefetchStrategy::Full)
-        : static_cast<int>(mediacache::PrefetchStrategy::Progressive);
+        ? static_cast<int>(mediacache::DownloadMode::Full)
+        : static_cast<int>(mediacache::DownloadMode::Progressive);
 
     int cacheStrat = 0;
     if ([cacheStrategyStr isEqualToString:@"network-first"]) cacheStrat = 1;
@@ -113,7 +113,7 @@
     _resourceLoader = [[CachedVideoResourceLoader alloc] initWithCache:cache
                                                                    key:key
                                                            originalURL:originalURL
-                                                      prefetchStrategy:prefetch
+                                                      downloadMode:prefetch
                                                          cacheStrategy:cacheStrat];
 
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:customURL options:nil];

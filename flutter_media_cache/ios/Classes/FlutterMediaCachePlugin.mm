@@ -269,7 +269,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         else if ([m isEqualToString:@"createSession"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
             mediacache::StreamingConfig sc;
-            sc.prefetchStrategy = static_cast<mediacache::PrefetchStrategy>(intArg(args, @"prefetchStrategy", 0));
+            sc.downloadMode = static_cast<mediacache::DownloadMode>(intArg(args, @"downloadMode", 0));
             sc.cacheStrategy = static_cast<mediacache::CacheStrategy>(intArg(args, @"cacheStrategy", 0));
             auto session = cache->createStreamingSession(
                 std::string([strArg(args, @"key") UTF8String]),
@@ -343,6 +343,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     if (cim > 0) cfg.cleanupIntervalMs = cim;
 
     cfg.debug = intArg(args, @"debug", 0) != 0;
+    cfg.ignoreServerHeaders = intArg(args, @"configIgnoreServerHeaders", 0) != 0;
     cfg.http = mediacache::createURLSessionHttp();
 
     // Retry

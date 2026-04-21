@@ -36,7 +36,7 @@ export interface Spec extends TurboModule {
   removeListener(instanceId: number, id: number): void;
 
   // Streaming
-  createStreamingSession(instanceId: number, key: string, url: string, prefetchStrategy: number, cacheStrategy: number): Promise<number>;
+  createStreamingSession(instanceId: number, key: string, url: string, downloadMode: number, cacheStrategy: number): Promise<number>;
   destroyStreamingSession(instanceId: number, sessionId: number): Promise<void>;
   getBufferedRanges(instanceId: number, key: string): Promise<Object[]>;
   getTotalSize(instanceId: number, key: string): Promise<number>;

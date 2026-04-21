@@ -62,7 +62,7 @@ import com.mediacache.CacheStats
 import com.mediacache.MediaCache
 import com.mediacache.NativeBridge
 import com.mediacache.ProgressiveBufferController
-import com.mediacache.VideoPrefetchStrategy
+import com.mediacache.VideoDownloadMode
 import com.mediacache.demo.android.DemoConfig
 import kotlinx.coroutines.delay
 
@@ -70,7 +70,7 @@ import kotlinx.coroutines.delay
 @UnstableApi
 @Composable
 fun VideoStreamingScreen(cache: MediaCache) {
-    var prefetchStrategy by remember { mutableStateOf(VideoPrefetchStrategy.PROGRESSIVE) }
+    var downloadMode by remember { mutableStateOf(VideoDownloadMode.PROGRESSIVE) }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var bufferController by remember { mutableStateOf<ProgressiveBufferController?>(null) }
     val context = LocalContext.current
@@ -87,7 +87,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
     var downloadsPaused by remember { mutableStateOf(false) }
 
     fun createPlayer(): ExoPlayer {
-        val factory = CacheDataSourceFactory(cache.getNativePtr(), prefetchStrategy)
+        val factory = CacheDataSourceFactory(cache.getNativePtr(), downloadMode)
         val exo = ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
             .build()
@@ -97,7 +97,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
                 prepare()
             }
 
-        if (prefetchStrategy == VideoPrefetchStrategy.PROGRESSIVE) {
+        if (downloadMode == VideoDownloadMode.PROGRESSIVE) {
             val ctrl = ProgressiveBufferController(
                 player = exo,
                 factory = factory,
@@ -188,32 +188,32 @@ fun VideoStreamingScreen(cache: MediaCache) {
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
-                selected = prefetchStrategy == VideoPrefetchStrategy.PROGRESSIVE,
+                selected = downloadMode == VideoDownloadMode.PROGRESSIVE,
                 onClick = {
-                    if (prefetchStrategy != VideoPrefetchStrategy.PROGRESSIVE) {
+                    if (downloadMode != VideoDownloadMode.PROGRESSIVE) {
                         tearDown()
                         cache.clear()
                         resetUIState()
-                        prefetchStrategy = VideoPrefetchStrategy.PROGRESSIVE
+                        downloadMode = VideoDownloadMode.PROGRESSIVE
                     }
                 },
                 label = { Text("Progressive") }
             )
             FilterChip(
-                selected = prefetchStrategy == VideoPrefetchStrategy.FULL,
+                selected = downloadMode == VideoDownloadMode.FULL,
                 onClick = {
-                    if (prefetchStrategy != VideoPrefetchStrategy.FULL) {
+                    if (downloadMode != VideoDownloadMode.FULL) {
                         tearDown()
                         cache.clear()
                         resetUIState()
-                        prefetchStrategy = VideoPrefetchStrategy.FULL
+                        downloadMode = VideoDownloadMode.FULL
                     }
                 },
                 label = { Text("Full") }
             )
         }
         Text(
-            if (prefetchStrategy == VideoPrefetchStrategy.FULL)
+            if (downloadMode == VideoDownloadMode.FULL)
                 "Downloads the entire file from byte 0 — caches for offline."
             else
                 "Downloads ~30 s ahead of playback. Pauses downloads when player pauses.",
@@ -300,7 +300,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
                 else "—"
                 InfoRow("Buffered", buffPct)
                 InfoRow("State", playerState)
-                if (prefetchStrategy == VideoPrefetchStrategy.PROGRESSIVE) {
+                if (downloadMode == VideoDownloadMode.PROGRESSIVE) {
                     InfoRow("Downloads", if (downloadsPaused) "⏸ Paused" else "▶ Active")
                 }
             }

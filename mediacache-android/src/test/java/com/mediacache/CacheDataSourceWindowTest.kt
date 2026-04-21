@@ -108,13 +108,13 @@ class CacheDataSourceWindowTest {
         assertEquals(2048L, copy.end)
     }
 
-    // ─── VideoPrefetchStrategy enum ─────────────────────────────
+    // ─── VideoDownloadMode enum ─────────────────────────────
 
     @Test
-    fun `VideoPrefetchStrategy values`() {
-        assertEquals(2, VideoPrefetchStrategy.entries.size)
-        assertNotNull(VideoPrefetchStrategy.FULL)
-        assertNotNull(VideoPrefetchStrategy.PROGRESSIVE)
+    fun `VideoDownloadMode values`() {
+        assertEquals(2, VideoDownloadMode.entries.size)
+        assertNotNull(VideoDownloadMode.FULL)
+        assertNotNull(VideoDownloadMode.PROGRESSIVE)
     }
 
     // ─── InvalidationMode enum ──────────────────────────────────

@@ -81,7 +81,7 @@ class CacheDataSourceInstrumentedTest {
     fun openReadCloseFullPrefetch() {
         enqueueBody(mediumBody)
         val factory = cache.dataSourceFactory(
-            prefetchStrategy = VideoPrefetchStrategy.FULL
+            downloadMode = VideoDownloadMode.FULL
         ) as CacheDataSourceFactory
         val ds = factory.createDataSource() as CacheDataSource
 
@@ -102,7 +102,7 @@ class CacheDataSourceInstrumentedTest {
     fun openReadCloseProgressivePrefetch() {
         enqueueBody(mediumBody)
         val factory = cache.dataSourceFactory(
-            prefetchStrategy = VideoPrefetchStrategy.PROGRESSIVE
+            downloadMode = VideoDownloadMode.PROGRESSIVE
         ) as CacheDataSourceFactory
         val ds = factory.createDataSource() as CacheDataSource
 
@@ -121,7 +121,7 @@ class CacheDataSourceInstrumentedTest {
     fun readReturnsEndOfInputAtEof() {
         enqueueBody(smallBody)
         val factory = cache.dataSourceFactory(
-            prefetchStrategy = VideoPrefetchStrategy.FULL
+            downloadMode = VideoDownloadMode.FULL
         ) as CacheDataSourceFactory
         val ds = factory.createDataSource() as CacheDataSource
 
@@ -142,7 +142,7 @@ class CacheDataSourceInstrumentedTest {
     fun getUriReturnsDataSpecUri() {
         enqueueBody(smallBody)
         val factory = cache.dataSourceFactory(
-            prefetchStrategy = VideoPrefetchStrategy.FULL
+            downloadMode = VideoDownloadMode.FULL
         ) as CacheDataSourceFactory
         val ds = factory.createDataSource() as CacheDataSource
 
@@ -161,7 +161,7 @@ class CacheDataSourceInstrumentedTest {
     fun closedDataSourceReturnsEndOfInput() {
         enqueueBody(smallBody)
         val factory = cache.dataSourceFactory(
-            prefetchStrategy = VideoPrefetchStrategy.FULL
+            downloadMode = VideoDownloadMode.FULL
         ) as CacheDataSourceFactory
         val ds = factory.createDataSource() as CacheDataSource
 
@@ -182,7 +182,7 @@ class CacheDataSourceInstrumentedTest {
         enqueueBody(mediumBody)
         // First, cache the full file
         val factory = cache.dataSourceFactory(
-            prefetchStrategy = VideoPrefetchStrategy.FULL
+            downloadMode = VideoDownloadMode.FULL
         ) as CacheDataSourceFactory
         val ds1 = factory.createDataSource() as CacheDataSource
         ds1.open(DataSpec(Uri.parse(url())))
@@ -209,7 +209,7 @@ class CacheDataSourceInstrumentedTest {
     fun openWithLengthReadsExactBytes() {
         enqueueBody(mediumBody)
         val factory = cache.dataSourceFactory(
-            prefetchStrategy = VideoPrefetchStrategy.FULL
+            downloadMode = VideoDownloadMode.FULL
         ) as CacheDataSourceFactory
         val ds = factory.createDataSource() as CacheDataSource
 
@@ -233,7 +233,7 @@ class CacheDataSourceInstrumentedTest {
     fun sequentialOpenCloseCycles() {
         enqueueBody(mediumBody)
         val factory = cache.dataSourceFactory(
-            prefetchStrategy = VideoPrefetchStrategy.FULL
+            downloadMode = VideoDownloadMode.FULL
         ) as CacheDataSourceFactory
 
         // First open: cache the file
@@ -266,7 +266,7 @@ class CacheDataSourceInstrumentedTest {
     fun factoryCreatesBackgroundSessionForFull() {
         enqueueBody(mediumBody)
         val factory = cache.dataSourceFactory(
-            prefetchStrategy = VideoPrefetchStrategy.FULL
+            downloadMode = VideoDownloadMode.FULL
         ) as CacheDataSourceFactory
 
         assertEquals("bgSessionPtr should be 0 before open", 0L, factory.bgSessionPtr)
@@ -285,7 +285,7 @@ class CacheDataSourceInstrumentedTest {
     fun factoryReusesBgSessionOnReopen() {
         enqueueBody(mediumBody)
         val factory = cache.dataSourceFactory(
-            prefetchStrategy = VideoPrefetchStrategy.FULL
+            downloadMode = VideoDownloadMode.FULL
         ) as CacheDataSourceFactory
 
         val ds1 = factory.createDataSource() as CacheDataSource
@@ -307,7 +307,7 @@ class CacheDataSourceInstrumentedTest {
     fun factoryDestroyBackgroundSessionResets() {
         enqueueBody(mediumBody)
         val factory = cache.dataSourceFactory(
-            prefetchStrategy = VideoPrefetchStrategy.FULL
+            downloadMode = VideoDownloadMode.FULL
         ) as CacheDataSourceFactory
         val ds = factory.createDataSource() as CacheDataSource
         ds.open(DataSpec(Uri.parse(url())))
@@ -327,7 +327,7 @@ class CacheDataSourceInstrumentedTest {
     fun secondReadServesFromCache() {
         enqueueBody(mediumBody)
         val factory = cache.dataSourceFactory(
-            prefetchStrategy = VideoPrefetchStrategy.FULL
+            downloadMode = VideoDownloadMode.FULL
         ) as CacheDataSourceFactory
 
         // First read — fetches from network
@@ -357,7 +357,7 @@ class CacheDataSourceInstrumentedTest {
         enqueueBody(body)
 
         val factory = cache.dataSourceFactory(
-            prefetchStrategy = VideoPrefetchStrategy.FULL
+            downloadMode = VideoDownloadMode.FULL
         ) as CacheDataSourceFactory
         val ds = factory.createDataSource() as CacheDataSource
 
@@ -378,7 +378,7 @@ class CacheDataSourceInstrumentedTest {
         enqueueBody(largeBody)
 
         val factory = cache.dataSourceFactory(
-            prefetchStrategy = VideoPrefetchStrategy.PROGRESSIVE
+            downloadMode = VideoDownloadMode.PROGRESSIVE
         ) as CacheDataSourceFactory
         val ds = factory.createDataSource() as CacheDataSource
 
@@ -429,7 +429,7 @@ class CacheDataSourceInstrumentedTest {
         }
 
         val factory = cache.dataSourceFactory(
-            prefetchStrategy = VideoPrefetchStrategy.FULL
+            downloadMode = VideoDownloadMode.FULL
         ) as CacheDataSourceFactory
         val ds = factory.createDataSource() as CacheDataSource
         ds.addTransferListener(listener)
@@ -487,7 +487,7 @@ class CacheDataSourceInstrumentedTest {
     fun progressiveDoesNotCreateBackgroundSession() {
         enqueueBody(mediumBody)
         val factory = cache.dataSourceFactory(
-            prefetchStrategy = VideoPrefetchStrategy.PROGRESSIVE
+            downloadMode = VideoDownloadMode.PROGRESSIVE
         ) as CacheDataSourceFactory
 
         val ds = factory.createDataSource() as CacheDataSource

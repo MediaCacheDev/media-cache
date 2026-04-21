@@ -341,6 +341,87 @@ final class MediaCacheLifecycleTests: XCTestCase {
         XCTAssertEqual(server.requestCount, 1)
     }
 
+    // ─── ignoreServerHeaders (cache-level + per-request) ─────────
+    //
+    // Verifies the A8 threading contract: `CacheConfig.ignoreServerHeaders`
+    // (Swift) → `MCNativeCache` init → `mediacache::MediaCacheConfig`
+    // → `StrategyEngine` (C++). Also covers per-request override.
+
+    func testCacheLevelIgnoreServerHeadersIgnoresNoStore() {
+        let ishPath = NSTemporaryDirectory() + "test_mc_ish_\(ProcessInfo.processInfo.globallyUniqueString)"
+        defer { try? FileManager.default.removeItem(atPath: ishPath) }
+
+        let ishCache = MediaCache(config: CacheConfig(
+            basePath: ishPath,
+            maxSizeBytes: 10 * 1024 * 1024,
+            defaultStrategy: .cacheFirst,
+            ignoreServerHeaders: true
+        ))
+
+        server.enqueue("ish-global-1", headers: ["Cache-Control": "no-store"])
+
+        let r1 = ishCache.get(server.url("/ish-global.txt"))
+        XCTAssertNotNil(r1)
+        XCTAssertFalse(r1!.fromCache)
+
+        let r2 = ishCache.get(server.url("/ish-global.txt"))
+        XCTAssertNotNil(r2)
+        XCTAssertTrue(r2!.fromCache,
+            "cache-level ignoreServerHeaders=true must cause no-store to be ignored")
+        XCTAssertEqual(server.requestCount, 1)
+    }
+
+    func testPerRequestIgnoreServerHeadersOverridesCacheLevelFalse() {
+        server.enqueue("ish-per-req-1", headers: ["Cache-Control": "no-store"])
+
+        let opts = GetOptions(ignoreServerHeaders: true)
+        let r1 = cache.get(server.url("/ish-per-req.txt"), options: opts)
+        XCTAssertNotNil(r1)
+        XCTAssertFalse(r1!.fromCache)
+
+        let r2 = cache.get(server.url("/ish-per-req.txt"), options: opts)
+        XCTAssertNotNil(r2)
+        XCTAssertTrue(r2!.fromCache,
+            "per-request ignoreServerHeaders=true must override cache-level false")
+        XCTAssertEqual(server.requestCount, 1)
+    }
+
+    func testCacheLevelIgnoreServerHeadersKeepsEntryPastMaxAge() {
+        let ishPath = NSTemporaryDirectory() + "test_mc_ish_maxage_\(ProcessInfo.processInfo.globallyUniqueString)"
+        defer { try? FileManager.default.removeItem(atPath: ishPath) }
+
+        let ishCache = MediaCache(config: CacheConfig(
+            basePath: ishPath,
+            maxSizeBytes: 10 * 1024 * 1024,
+            defaultStrategy: .cacheFirst,
+            ignoreServerHeaders: true
+        ))
+
+        server.enqueue("ish-maxage-data", headers: ["Cache-Control": "max-age=1"])
+
+        _ = ishCache.get(server.url("/ish-maxage.txt"))
+        Thread.sleep(forTimeInterval: 1.2)
+        let r2 = ishCache.get(server.url("/ish-maxage.txt"))
+
+        XCTAssertNotNil(r2)
+        XCTAssertTrue(r2!.fromCache,
+            "with ignoreServerHeaders=true even a past-max-age entry must stay cached")
+        XCTAssertEqual(server.requestCount, 1)
+    }
+
+    func testCacheLevelFalseRespectsNoStore() {
+        // Companion: locks in that ignoreServerHeaders defaults to false
+        // and the cache still honours no-store when the flag isn't set.
+        server.enqueue("no-store-default-1", headers: ["Cache-Control": "no-store"])
+        server.enqueue("no-store-default-2", headers: ["Cache-Control": "no-store"])
+
+        fetchAssertOk("/ns-default.txt")
+        fetchAssertOk("/ns-default.txt")
+
+        XCTAssertEqual(server.requestCount, 2,
+            "default ignoreServerHeaders=false must still honour no-store")
+    }
+
     // ─── Stale-While-Revalidate ─────────────────────────────────
 
     func testSwrReturnsStaleAndRevalidates() {

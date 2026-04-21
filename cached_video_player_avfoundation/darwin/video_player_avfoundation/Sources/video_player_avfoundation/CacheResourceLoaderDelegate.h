@@ -10,7 +10,7 @@ typedef void *mc_session_ptr;
                      originalURL:(NSURL *)originalURL
                    contentLength:(int64_t)contentLength
                      contentType:(NSString *)contentType
-                prefetchStrategy:(int)prefetchStrategy
+                downloadMode:(int)downloadMode
                    cacheStrategy:(int)cacheStrategy;
 
 @property (nonatomic, assign) int64_t contentLength;

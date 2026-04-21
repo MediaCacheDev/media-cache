@@ -29,7 +29,7 @@ struct VideoPrefetchDefaults {
      */
     int64_t prefetchSeconds = 0;
     int64_t bufferAheadMs = 10000;   // streaming buffer-ahead window
-    PrefetchStrategy downloadMode = PrefetchStrategy::Progressive;
+    DownloadMode downloadMode = DownloadMode::Progressive;
 };
 
 /**

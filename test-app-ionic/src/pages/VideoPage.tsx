@@ -9,7 +9,7 @@ import {
   IonChip,
 } from '@ionic/react';
 import { MediaCache } from 'capacitor-media-cache';
-import type { CacheStats, ByteRange, VideoPrefetchStrategy, VideoPlaybackEvent } from 'capacitor-media-cache';
+import type { CacheStats, ByteRange, VideoDownloadMode, VideoPlaybackEvent } from 'capacitor-media-cache';
 import { useCacheId } from '../App';
 import { DemoConfig } from '../config';
 
@@ -45,7 +45,7 @@ function formatTime(s: number): string {
 
 const VideoPage: React.FC = () => {
   const cacheId = useCacheId();
-  const [strategy, setStrategy] = useState<VideoPrefetchStrategy>('progressive');
+  const [strategy, setStrategy] = useState<VideoDownloadMode>('progressive');
   const [playerPosition, setPlayerPosition] = useState<'overlay' | 'behind'>('overlay');
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -122,7 +122,7 @@ const VideoPage: React.FC = () => {
       const result = await MediaCache.createPlayer({
         cacheId,
         url: DemoConfig.VIDEO_URL,
-        prefetchStrategy: strategy,
+        downloadMode: strategy,
         playerPosition,
         mimeType: DemoConfig.VIDEO_MIME_TYPE,
       });
@@ -171,7 +171,7 @@ const VideoPage: React.FC = () => {
   }, [cacheId, playerId]);
 
   const handleChangeStrategy = useCallback(
-    async (s: VideoPrefetchStrategy) => {
+    async (s: VideoDownloadMode) => {
       if (s === strategy) return;
       await handleClear();
       setStrategy(s);
@@ -204,7 +204,7 @@ const VideoPage: React.FC = () => {
 
         {/* Strategy selector */}
         <div style={{ display: 'flex', gap: 8, marginBottom: 4 }}>
-          {(['progressive', 'full'] as VideoPrefetchStrategy[]).map((s) => (
+          {(['progressive', 'full'] as VideoDownloadMode[]).map((s) => (
             <IonChip
               key={s}
               color={strategy === s ? 'danger' : 'medium'}

@@ -191,6 +191,7 @@
            videoChunkSizeBytes:(int64_t)videoChunkSizeBytes
 videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
              includeQueryString:(BOOL)includeQueryString
+            ignoreServerHeaders:(BOOL)ignoreServerHeaders
           resolveSignedUrl:(MCSignedUrlResolverBlock)resolveSignedUrl {
     self = [super init];
     if (!self) return nil;
@@ -204,6 +205,7 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
     if (maxDownloads > 0) cfg.maxConcurrentDownloads = maxDownloads;
     if (cleanupMs > 0) cfg.cleanupIntervalMs = cleanupMs;
     cfg.debug = debug;
+    cfg.ignoreServerHeaders = ignoreServerHeaders;
     cfg.http = mediacache::createURLSessionHttp();
 
     if (retryEnabled) {
@@ -446,10 +448,10 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
 
 - (MCStreamingSession *)createSessionWithKey:(NSString *)key
                                          url:(NSString *)url
-                            prefetchStrategy:(int32_t)prefetchStrategy
+                            downloadMode:(int32_t)downloadMode
                                cacheStrategy:(int32_t)cacheStrategy {
     mediacache::StreamingConfig sc;
-    sc.prefetchStrategy = static_cast<mediacache::PrefetchStrategy>(prefetchStrategy);
+    sc.downloadMode = static_cast<mediacache::DownloadMode>(downloadMode);
     sc.cacheStrategy = static_cast<mediacache::CacheStrategy>(cacheStrategy);
     auto session = _cache->createStreamingSession(
         std::string(key.UTF8String), std::string(url.UTF8String), sc);

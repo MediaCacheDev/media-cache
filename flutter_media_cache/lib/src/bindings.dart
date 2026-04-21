@@ -70,7 +70,7 @@ final class McConfig extends Struct {
   @Int64()
   external int bufferAheadMs;
   @Int32()
-  external int defaultPrefetchStrategy;
+  external int defaultDownloadMode;
   @Int32()
   external int includeQueryString;
 }
@@ -298,9 +298,9 @@ typedef McCancelDownloadDart = void Function(
 
 // ── Streaming ────────────────────────────────────────────────────────────
 typedef McCreateSessionNative = Pointer<Void> Function(
-    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, Int32 prefetchStrategy, Int32 cacheStrategy);
+    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, Int32 downloadMode, Int32 cacheStrategy);
 typedef McCreateSessionDart = Pointer<Void> Function(
-    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, int prefetchStrategy, int cacheStrategy);
+    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, int downloadMode, int cacheStrategy);
 
 typedef McDestroySessionNative = Void Function(Pointer<Void> session);
 typedef McDestroySessionDart = void Function(Pointer<Void> session);

@@ -242,7 +242,7 @@ export interface VideoSource {
   headers?: Record<string, string>;
 }
 
-export type PrefetchStrategy = 'progressive' | 'full';
+export type DownloadMode = 'progressive' | 'full';
 
 export interface StreamingSessionInfo {
   sessionId: number;
@@ -316,7 +316,7 @@ export interface NativeMediaCache {
   on(instanceId: number, eventType: number): Promise<number>;
   removeListener(instanceId: number, id: number): void;
 
-  createStreamingSession(instanceId: number, key: string, url: string, prefetchStrategy: number, cacheStrategy: number): Promise<number>;
+  createStreamingSession(instanceId: number, key: string, url: string, downloadMode: number, cacheStrategy: number): Promise<number>;
   destroyStreamingSession(instanceId: number, sessionId: number): Promise<void>;
   getBufferedRanges(instanceId: number, key: string): Promise<ByteRange[]>;
   getTotalSize(instanceId: number, key: string): Promise<number>;

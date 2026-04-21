@@ -15,7 +15,7 @@ struct VideoStreamingView: View {
     @State private var cachedRanges: [MediaCache.ByteRange] = []
     @State private var cachedBytes: Int64 = 0
     @State private var resolvedContentLength: Int64 = -1
-    @State private var prefetchStrategy: VideoPrefetchStrategy = .progressive
+    @State private var downloadMode: VideoDownloadMode = .progressive
 
     private let ticker = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
 
@@ -37,7 +37,7 @@ struct VideoStreamingView: View {
         }
         .onDisappear { tearDown() }
         .onReceive(ticker) { _ in updateState() }
-        .onChange(of: prefetchStrategy) { _ in
+        .onChange(of: downloadMode) { _ in
             tearDown()
             cache.clear()
             resetUIState()
@@ -54,13 +54,13 @@ struct VideoStreamingView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            Picker("Prefetch", selection: $prefetchStrategy) {
-                Text("Progressive").tag(VideoPrefetchStrategy.progressive)
-                Text("Full").tag(VideoPrefetchStrategy.full)
+            Picker("Prefetch", selection: $downloadMode) {
+                Text("Progressive").tag(VideoDownloadMode.progressive)
+                Text("Full").tag(VideoDownloadMode.full)
             }
             .pickerStyle(.segmented)
 
-            Text(prefetchStrategy == .progressive
+            Text(downloadMode == .progressive
                  ? "Downloads only what the player needs — saves bandwidth."
                  : "Downloads the entire file from byte 0 — caches for offline.")
                 .font(.caption2)
@@ -231,7 +231,7 @@ struct VideoStreamingView: View {
     private func loadPlayer() {
         player?.pause()
         let item = cache.playerItem(for: DemoConfig.videoURL,
-                                    prefetchStrategy: prefetchStrategy)
+                                    downloadMode: downloadMode)
         self.playerItem = item
         let p = AVPlayer(playerItem: item)
         p.isMuted = true

@@ -7,7 +7,7 @@ export type CacheStrategy =
 
 export type DownloadPriority = 'high' | 'normal' | 'low' | 'background';
 
-export type VideoPrefetchStrategy = 'progressive' | 'full';
+export type VideoDownloadMode = 'progressive' | 'full';
 
 export type RetryBackoff = 'fixed' | 'exponential' | 'linear';
 
@@ -176,6 +176,17 @@ export interface CacheConfigBase {
    * Default: `true`.
    */
   includeQueryString?: boolean;
+  /**
+   * When `true`, server `Cache-Control` / `Expires` headers are ignored for
+   * every request against this cache; only explicit `defaultTTL` (cache-level)
+   * or per-request `GetOptions.ttl` decides entry lifetime.
+   *
+   * Per-request `GetOptions.ignoreServerHeaders` can still override this on a
+   * per-call basis even when the cache-level default is `false`.
+   *
+   * Default: `false`.
+   */
+  ignoreServerHeaders?: boolean;
 }
 
 // ── Per-platform overrides ────────────────────────────────────────────
@@ -465,7 +476,7 @@ export interface MediaCachePlugin {
     cacheId: string;
     key: string;
     url: string;
-    prefetchStrategy?: VideoPrefetchStrategy;
+    downloadMode?: VideoDownloadMode;
     cacheStrategy?: CacheStrategy;
   }): Promise<StreamingSessionResult>;
   destroyStreamingSession(options: { cacheId: string; sessionId: string }): Promise<void>;
@@ -483,7 +494,7 @@ export interface MediaCachePlugin {
   createPlayer(options: {
     cacheId: string;
     url: string;
-    prefetchStrategy?: VideoPrefetchStrategy;
+    downloadMode?: VideoDownloadMode;
     cacheStrategy?: CacheStrategy;
     /** MIME type with codecs for MSE (web only). */
     mimeType?: string;

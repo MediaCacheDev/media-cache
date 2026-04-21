@@ -14,7 +14,7 @@ extension MediaCache {
     ///   - key:              Cache key. Defaults to `url.absoluteString`.
     ///   - contentLength:    Known file size in bytes, or `-1` if unknown.
     ///   - contentType:      UTI string (e.g. `"public.mpeg-4"`). Defaults to `"public.mpeg-4"`.
-    ///   - prefetchStrategy: `.progressive` downloads only what the player needs;
+    ///   - downloadMode: `.progressive` downloads only what the player needs;
     ///                       `.full` downloads the entire file from byte 0 for
     ///                       offline caching while also streaming to the player.
     ///   - strategy:         Cache strategy. `.cacheOnly` serves only cached data (offline).
@@ -25,7 +25,7 @@ extension MediaCache {
         key: String? = nil,
         contentLength: Int64 = -1,
         contentType: String = "public.mpeg-4",
-        prefetchStrategy: VideoPrefetchStrategy = .progressive,
+        downloadMode: VideoDownloadMode = .progressive,
         strategy: CacheStrategy? = nil,
         isHLS: Bool? = nil
     ) -> AVURLAsset {
@@ -53,7 +53,7 @@ extension MediaCache {
             originalURL: url,
             contentLength: contentLength,
             contentType: contentType,
-            prefetchStrategy: prefetchStrategy,
+            downloadMode: downloadMode,
             cacheStrategy: resolvedStrategy
         )
 
@@ -71,14 +71,14 @@ extension MediaCache {
         key: String? = nil,
         contentLength: Int64 = -1,
         contentType: String = "public.mpeg-4",
-        prefetchStrategy: VideoPrefetchStrategy = .progressive,
+        downloadMode: VideoDownloadMode = .progressive,
         strategy: CacheStrategy? = nil,
         isHLS: Bool? = nil
     ) -> AVPlayerItem {
         let asset = streamingAsset(for: url, key: key,
                                    contentLength: contentLength,
                                    contentType: contentType,
-                                   prefetchStrategy: prefetchStrategy,
+                                   downloadMode: downloadMode,
                                    strategy: strategy,
                                    isHLS: isHLS)
         return AVPlayerItem(asset: asset)

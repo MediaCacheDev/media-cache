@@ -80,8 +80,8 @@ class MediaCache {
   Future<void> cancelDownload(String key) async =>
       throw UnsupportedError(_kUnsupported);
   Future<StreamingSession> createStreamingSession(String key, String url,
-          {VideoPrefetchStrategy prefetchStrategy =
-              VideoPrefetchStrategy.progressive,
+          {VideoDownloadMode downloadMode =
+              VideoDownloadMode.progressive,
           CacheStrategy cacheStrategy = CacheStrategy.cacheFirst}) async =>
       throw UnsupportedError(_kUnsupported);
   Future<Uint8List> readBlocking(String key, int start, int end) async =>

@@ -319,7 +319,7 @@ static SessionHandle* toSession(jlong ptr) {
 JNIEXPORT jlong JNICALL
 Java_com_mediacache_NativeBridge_createSession(JNIEnv* env, jobject, jlong ptr,
                                                jstring key, jstring url,
-                                               jint prefetchStrategy, jint cacheStrategy) {
+                                               jint downloadMode, jint cacheStrategy) {
     auto* cache = toCache(ptr);
     std::string k = jstringToString(env, key);
     std::string u = jstringToString(env, url);
@@ -336,9 +336,9 @@ Java_com_mediacache_NativeBridge_createSession(JNIEnv* env, jobject, jlong ptr,
     }
 
     mediacache::StreamingConfig config;
-    config.prefetchStrategy = (prefetchStrategy == 1)
-        ? mediacache::PrefetchStrategy::Full
-        : mediacache::PrefetchStrategy::Progressive;
+    config.downloadMode = (downloadMode == 1)
+        ? mediacache::DownloadMode::Full
+        : mediacache::DownloadMode::Progressive;
     config.cacheStrategy = static_cast<mediacache::CacheStrategy>(cacheStrategy);
     auto session = cache->createStreamingSession(k, u, config);
     auto* handle = new SessionHandle{std::move(session)};

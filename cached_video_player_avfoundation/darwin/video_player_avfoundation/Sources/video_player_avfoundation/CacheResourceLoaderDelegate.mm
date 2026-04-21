@@ -16,7 +16,7 @@ static os_log_t mcLog(void) {
 @property (nonatomic, assign) mc_session_t session;
 @property (nonatomic, copy) NSString *key;
 @property (nonatomic, strong) NSURL *originalURL;
-@property (nonatomic, assign) int prefetchStrategy;
+@property (nonatomic, assign) int downloadMode;
 @property (nonatomic, assign) BOOL contentLengthResolved;
 @property (nonatomic, assign) BOOL fullDownloadStarted;
 @end
@@ -28,7 +28,7 @@ static os_log_t mcLog(void) {
                      originalURL:(NSURL *)originalURL
                    contentLength:(int64_t)contentLength
                      contentType:(NSString *)contentType
-                prefetchStrategy:(int)prefetchStrategy
+                downloadMode:(int)downloadMode
                    cacheStrategy:(int)cacheStrategy {
     self = [super init];
     if (self) {
@@ -37,13 +37,13 @@ static os_log_t mcLog(void) {
         _originalURL = originalURL;
         _contentLength = contentLength;
         _contentType = [contentType copy];
-        _prefetchStrategy = prefetchStrategy;
+        _downloadMode = downloadMode;
         _contentLengthResolved = NO;
         _fullDownloadStarted = NO;
 
         _session = mc_create_session(_cachePtr, key.UTF8String,
                                      originalURL.absoluteString.UTF8String,
-                                     prefetchStrategy, cacheStrategy);
+                                     downloadMode, cacheStrategy);
     }
     return self;
 }
@@ -163,7 +163,7 @@ didCancelLoadingRequest:(AVAssetResourceLoadingRequest *)loadingRequest {
 }
 
 - (void)startFullDownloadIfNeeded {
-    if (_prefetchStrategy != 1) return;
+    if (_downloadMode != 1) return;
     if (_contentLength <= 0) return;
     if (_fullDownloadStarted) return;
     _fullDownloadStarted = YES;

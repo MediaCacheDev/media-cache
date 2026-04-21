@@ -27,7 +27,7 @@ class CachedVideoViewManager : SimpleViewManager<CachedVideoView>() {
         source ?: return
         val key = source.getString("key") ?: return
         val url = source.getString("url") ?: return
-        val strategy = source.getString("prefetchStrategy") ?: "progressive"
+        val strategy = source.getString("downloadMode") ?: "progressive"
         val cacheStrategy = source.getString("cacheStrategy") ?: "cache-first"
         view.setSource(key, url, strategy, cacheStrategy)
     }

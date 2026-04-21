@@ -75,6 +75,47 @@ describe("TTL Resolution — user-first cascade", () => {
     expect(entry!.expiresAt).toBeNull();
   });
 
+  it("ignoreServerHeaders + defaultTtl: user TTL wins over server max-age", async () => {
+    // Server says "expire in 10s". User says "ignore server, use my 3600s."
+    // We must pick the user's 3600 — not the server's 10, and not "null/forever".
+    const fetcher = headerFetcher({ "Cache-Control": "max-age=10" });
+    cache = createMediaCache({
+      storage,
+      request: fetcher,
+      ignoreServerHeaders: true,
+      defaultTtl: 3600,
+    });
+
+    await cache.get(URL_A);
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry!.ttl).toBe(3600);
+    expect(entry!.expiresAt).not.toBeNull();
+    expect(entry!.expiresAt!).toBeGreaterThan(Date.now() + 3000 * 1000);
+  });
+
+  it("ignoreServerHeaders + per-request ttl: user TTL wins over server max-age", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "max-age=10" });
+    cache = createMediaCache({ storage, request: fetcher, ignoreServerHeaders: true });
+
+    await cache.get(URL_A, { ttl: 7200 });
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry!.ttl).toBe(7200);
+  });
+
+  it("ignoreServerHeaders + per-request ttl overrides server no-store (entry IS persisted and honours user TTL)", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "no-store" });
+    cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A, { ignoreServerHeaders: true, ttl: 1800 });
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry).not.toBeNull();
+    expect(entry!.ttl).toBe(1800);
+    expect(await storage.exists(URL_A)).toBe(true);
+  });
+
   it("no TTL set + no headers = no expiry (cache until evicted)", async () => {
     const fetcher = headerFetcher({});
     cache = createMediaCache({ storage, request: fetcher });

@@ -214,6 +214,14 @@ export interface MediaCacheConfig {
   retry?: RetryConfig;
   plugins?: MediaCachePlugin[];
   debug?: boolean;
+  /**
+   * **Reserved.** A global "fail closed if integrity cannot be verified" toggle.
+   * Currently not consumed: the JS implementation always honours
+   * `CacheRequestOptions.integrity` (the SRI string) when present and skips
+   * verification silently when it is missing — see
+   * `PRE_RELEASE_AUDIT.md` §A3 for the known gaps. Kept on the type for
+   * forward-compatibility; has no runtime effect today.
+   */
   verifyIntegrity?: boolean;
   warnOnSlowStart?: boolean;
   ignoreServerHeaders?: boolean;
@@ -249,7 +257,17 @@ export interface MediaCacheConfig {
   proactiveSweep?: ProactiveSweepConfig;
   /** Idle cache decay — shrink cache budget exponentially during inactivity. */
   idleCacheDecay?: IdleCacheDecayConfig;
-  /** Video chunking — enables chunk-level storage and eviction for video files. */
+  /**
+   * Video chunking — enables chunk-level storage and eviction for video files.
+   *
+   * **Implementation status:** Fully honoured by the C++ core (`libmediacache`)
+   * and therefore by every hybrid SDK that forwards to native (RN, Capacitor,
+   * Flutter). The **pure-JS in-browser** implementation currently ignores this
+   * field — eviction runs at the whole-entry level only. If you're running
+   * JS-only (SW + OPFS/IndexedDB in a browser) this has no effect today.
+   * Planned: wire `videoChunking` into the JS `EvictionManager` so the JS path
+   * matches native semantics.
+   */
   videoChunking?: VideoChunkingConfig;
   /** Video prefetch defaults — applied to all video sessions unless overridden per-session. */
   videoPrefetch?: VideoPrefetchConfig;
@@ -267,8 +285,24 @@ export interface MediaCacheConfig {
 
 /** Concurrency configuration. */
 export interface ConcurrencyConfig {
+  /** Maximum concurrent network requests across all hosts. Honoured by JS download queue. */
   maxConcurrent?: number;
+  /**
+   * Maximum concurrent network requests per host.
+   *
+   * **Implementation status:** Reserved — forwarded to native SDKs but currently
+   * not consumed by the pure-JS download queue (which caps only on the
+   * global `maxConcurrent`). Planned for the JS side; has no effect today on
+   * browser/JS-only deployments.
+   */
   maxConcurrentPerHost?: number;
+  /**
+   * Global bandwidth cap (e.g. `"5mbps"`).
+   *
+   * **Implementation status:** Reserved — not consumed by the current JS or
+   * native implementations. Present on the type so consumers can write
+   * forward-compatible configs; no runtime effect today.
+   */
   maxBandwidth?: string;
 }
 
@@ -286,8 +320,23 @@ export interface RetryConfig {
   maxRetries?: number;
   backoff?: "fixed" | "exponential" | "linear";
   backoffDelay?: number;
+  /**
+   * When true, pending retries should resume immediately when the network
+   * transitions back to online (instead of waiting for the next scheduled
+   * backoff).
+   *
+   * **Implementation status:** Reserved on JS — the JS `retry.ts` module
+   * currently performs unconditional backoff waits regardless of this flag.
+   * Honoured by native SDKs. JS wiring is planned.
+   */
   retryOnReconnect?: boolean;
-  /** Per-HTTP-status-code retry configuration. */
+  /**
+   * Per-HTTP-status-code retry configuration.
+   *
+   * **Implementation status:** Honoured by JS (`retry.ts` `resolveRetryOptions`
+   * / `computeDelay`). The native SDKs currently expose a simpler scalar retry
+   * config without a per-status map, so this field is JS-only for now.
+   */
   perStatusCode?: Record<number, StatusCodeRetryConfig>;
 }
 
@@ -307,7 +356,13 @@ export interface CacheRequestOptions {
   method?: HttpMethod;
   body?: string | ArrayBuffer;
   signal?: AbortSignal;
+  /** SRI-style integrity string, e.g. `sha256-<base64>`. Verified by JS after fetch-and-store; by C++ on all fetch paths. See `PRE_RELEASE_AUDIT.md` §A3/A4 for the known verification gaps. */
   integrity?: string;
+  /**
+   * **Reserved.** Per-request counterpart of `MediaCacheConfig.verifyIntegrity`.
+   * Not currently consumed — verification runs whenever `integrity` is set. No
+   * runtime effect today.
+   */
   verifyIntegrity?: boolean;
   ignoreServerHeaders?: boolean;
   onCancel?: CancelBehaviour;
@@ -583,7 +638,8 @@ export interface MediaCache {
   ): Promise<void>;
   invalidate(url: string, options?: { mode?: InvalidationMode }): Promise<void>;
   invalidateByPattern(pattern: string | RegExp): Promise<void>;
-  invalidateByTag(tag: string): Promise<void>;
+  /** Invalidate all entries matching a tag. Returns the number of entries invalidated. */
+  invalidateByTag(tag: string): Promise<number>;
   delete(key: string): Promise<void>;
   deleteMany(keys: string[]): Promise<void>;
   pin(key: string): Promise<void>;

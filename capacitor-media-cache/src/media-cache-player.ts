@@ -110,7 +110,7 @@ export class MediaCachePlayerElement extends HTMLElement {
       return;
     }
 
-    const prefetchStrategy =
+    const downloadMode =
       (this.getAttribute('prefetch-strategy') as 'progressive' | 'full') ?? 'progressive';
     const cacheStrategy = this.getAttribute('cache-strategy') as any;
     const mimeType = this.getAttribute('mime-type') ?? undefined;
@@ -120,7 +120,7 @@ export class MediaCachePlayerElement extends HTMLElement {
     const result = await plugin.createPlayer({
       cacheId,
       url,
-      prefetchStrategy,
+      downloadMode,
       cacheStrategy: cacheStrategy || undefined,
       mimeType,
       playerPosition,

@@ -193,11 +193,19 @@ describe("createMediaCache", () => {
       await cache.get("https://cdn.example.com/b.jpg", { tags: ["campaign"] });
       await cache.get("https://cdn.example.com/c.jpg", { tags: ["other"] });
 
-      await cache.invalidateByTag("campaign");
+      const count = await cache.invalidateByTag("campaign");
 
+      expect(count).toBe(2);
       expect(await cache.has("https://cdn.example.com/a.jpg")).toBe(false);
       expect(await cache.has("https://cdn.example.com/b.jpg")).toBe(false);
       expect(await cache.has("https://cdn.example.com/c.jpg")).toBe(true);
+    });
+
+    it("invalidateByTag returns 0 when no entries match", async () => {
+      await cache.get("https://cdn.example.com/a.jpg", { tags: ["campaign"] });
+      const count = await cache.invalidateByTag("nonexistent");
+      expect(count).toBe(0);
+      expect(await cache.has("https://cdn.example.com/a.jpg")).toBe(true);
     });
   });
 

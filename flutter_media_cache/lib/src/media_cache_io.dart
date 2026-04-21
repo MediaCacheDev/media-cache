@@ -82,6 +82,7 @@ class MediaCache {
     }
 
     configPtr.ref.includeQueryString = config.includeQueryString ? 1 : 0;
+    configPtr.ref.ignoreServerHeaders = config.ignoreServerHeaders ? 1 : 0;
 
     if ((Platform.isIOS || Platform.isMacOS) && b.createWithUrlsession != null) {
       _native = b.createWithUrlsession!(configPtr);
@@ -601,17 +602,17 @@ class MediaCache {
   Future<StreamingSession> createStreamingSession(
     String key,
     String url, {
-    VideoPrefetchStrategy prefetchStrategy = VideoPrefetchStrategy.progressive,
+    VideoDownloadMode downloadMode = VideoDownloadMode.progressive,
     CacheStrategy cacheStrategy = CacheStrategy.cacheFirst,
   }) async {
     _checkDisposed();
     if (_useChannel) {
-      final sessionHandle = await _channel!.createSession(key, url, prefetchStrategy.value, cacheStrategy.value);
+      final sessionHandle = await _channel!.createSession(key, url, downloadMode.value, cacheStrategy.value);
       return StreamingSession._channel(this, sessionHandle, key);
     }
     final keyPtr = key.toNativeUtf8();
     final urlPtr = url.toNativeUtf8();
-    final session = _bindings!.createSession(_native, keyPtr, urlPtr, prefetchStrategy.value, cacheStrategy.value);
+    final session = _bindings!.createSession(_native, keyPtr, urlPtr, downloadMode.value, cacheStrategy.value);
     calloc.free(keyPtr);
     calloc.free(urlPtr);
     return StreamingSession._native(this, session, key);

@@ -250,6 +250,105 @@ describe("MediaCacheWeb — real integration", () => {
     });
   });
 
+  // ── ignoreServerHeaders threading ──────────────────────────
+  //
+  // Verifies that both cache-level (`CacheConfig.ignoreServerHeaders`) and
+  // per-request (`GetOptions.ignoreServerHeaders`) are forwarded from the
+  // Capacitor plugin surface down into `createMediaCache` so server
+  // Cache-Control headers are actually bypassed.
+
+  describe("ignoreServerHeaders — cache-level (web)", () => {
+    it("cache-level ignoreServerHeaders=true causes no-store to be ignored", async () => {
+      globalFetchSpy.mockImplementation(async () =>
+        new Response(BODY, {
+          status: 200,
+          headers: {
+            "Content-Length": String(BODY.byteLength),
+            "Cache-Control": "no-store",
+          },
+        }),
+      );
+
+      const ishStorage = new MemoryStorageAdapter();
+      const p = new MediaCacheWeb();
+      const { cacheId: id } = await p.create({
+        config: {
+          name: "ish-web",
+          web: { storage: ishStorage },
+          ignoreServerHeaders: true,
+        },
+      });
+
+      const r1 = await p.get({ cacheId: id, url: URL_A });
+      const r2 = await p.get({ cacheId: id, url: URL_A });
+
+      expect(r1!.fromCache).toBe(false);
+      expect(r2!.fromCache).toBe(true);
+      expect(globalFetchSpy).toHaveBeenCalledTimes(1);
+      await p.destroy({ cacheId: id });
+    });
+
+    it("default (false) still respects no-store", async () => {
+      globalFetchSpy.mockImplementation(async () =>
+        new Response(BODY, {
+          status: 200,
+          headers: {
+            "Content-Length": String(BODY.byteLength),
+            "Cache-Control": "no-store",
+          },
+        }),
+      );
+
+      const nsStorage = new MemoryStorageAdapter();
+      const p = new MediaCacheWeb();
+      const { cacheId: id } = await p.create({
+        config: { name: "ns-default", web: { storage: nsStorage } },
+      });
+
+      const r1 = await p.get({ cacheId: id, url: URL_A });
+      const r2 = await p.get({ cacheId: id, url: URL_A });
+
+      expect(r1!.fromCache).toBe(false);
+      expect(r2!.fromCache).toBe(false);
+      expect(globalFetchSpy).toHaveBeenCalledTimes(2);
+      await p.destroy({ cacheId: id });
+    });
+
+    it("per-request ignoreServerHeaders=true overrides cache-level false", async () => {
+      globalFetchSpy.mockImplementation(async () =>
+        new Response(BODY, {
+          status: 200,
+          headers: {
+            "Content-Length": String(BODY.byteLength),
+            "Cache-Control": "no-store",
+          },
+        }),
+      );
+
+      const pqStorage = new MemoryStorageAdapter();
+      const p = new MediaCacheWeb();
+      const { cacheId: id } = await p.create({
+        config: { name: "per-req", web: { storage: pqStorage } },
+      });
+
+      const r1 = await p.get({
+        cacheId: id,
+        url: URL_A,
+        options: { ignoreServerHeaders: true },
+      });
+      const r2 = await p.get({
+        cacheId: id,
+        url: URL_A,
+        options: { ignoreServerHeaders: true },
+      });
+
+      expect(r1!.fromCache).toBe(false);
+      expect(r2!.fromCache).toBe(true);
+      expect(globalFetchSpy).toHaveBeenCalledTimes(1);
+      await p.destroy({ cacheId: id });
+    });
+  });
+
   // ── Streaming sessions ─────────────────────────────────────
 
   describe("streaming sessions", () => {

@@ -150,9 +150,9 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
     if (c->buffer_ahead_ms > 0) {
         cfg.videoPrefetch.bufferAheadMs = c->buffer_ahead_ms;
     }
-    cfg.videoPrefetch.downloadMode = (c->default_prefetch_strategy == MC_PREFETCH_FULL)
-        ? PrefetchStrategy::Full
-        : PrefetchStrategy::Progressive;
+    cfg.videoPrefetch.downloadMode = (c->default_download_mode == MC_DOWNLOAD_MODE_FULL)
+        ? DownloadMode::Full
+        : DownloadMode::Progressive;
 
     if (c->include_query_string >= 0) {
         cfg.includeQueryString = (c->include_query_string != 0);
@@ -259,15 +259,15 @@ void mc_clear(mc_cache_t cache) {
 // --- Streaming ---
 
 mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url,
-                               int prefetch_strategy, int cache_strategy) {
+                               int download_mode, int cache_strategy) {
     ensureIndexEntry(cast(cache), key, url);
     StreamingConfig config;
-    if (prefetch_strategy == MC_PREFETCH_DEFAULT) {
-        config.prefetchStrategy = cast(cache)->videoPrefetchDefaults().downloadMode;
+    if (download_mode == MC_DOWNLOAD_MODE_DEFAULT) {
+        config.downloadMode = cast(cache)->videoPrefetchDefaults().downloadMode;
     } else {
-        config.prefetchStrategy = (prefetch_strategy == MC_PREFETCH_FULL)
-            ? PrefetchStrategy::Full
-            : PrefetchStrategy::Progressive;
+        config.downloadMode = (download_mode == MC_DOWNLOAD_MODE_FULL)
+            ? DownloadMode::Full
+            : DownloadMode::Progressive;
     }
     config.cacheStrategy = intToStrategy(cache_strategy);
     auto session = cast(cache)->createStreamingSession(key, url, config);

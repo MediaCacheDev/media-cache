@@ -77,13 +77,13 @@ static id GetNullableObjectAtIndex(NSArray<id> *array, NSInteger key) {
 + (instancetype)makeWithUri:(NSString *)uri
                 httpHeaders:(NSDictionary<NSString *, NSString *> *)httpHeaders
                    cachePtr:(nullable NSNumber *)cachePtr
-           prefetchStrategy:(nullable NSNumber *)prefetchStrategy
+           downloadMode:(nullable NSNumber *)downloadMode
               cacheStrategy:(nullable NSNumber *)cacheStrategy {
   FVPCreationOptions *pigeonResult = [[FVPCreationOptions alloc] init];
   pigeonResult.uri = uri;
   pigeonResult.httpHeaders = httpHeaders;
   pigeonResult.cachePtr = cachePtr;
-  pigeonResult.prefetchStrategy = prefetchStrategy;
+  pigeonResult.downloadMode = downloadMode;
   pigeonResult.cacheStrategy = cacheStrategy;
   return pigeonResult;
 }
@@ -92,7 +92,7 @@ static id GetNullableObjectAtIndex(NSArray<id> *array, NSInteger key) {
   pigeonResult.uri = GetNullableObjectAtIndex(list, 0);
   pigeonResult.httpHeaders = GetNullableObjectAtIndex(list, 1);
   pigeonResult.cachePtr = GetNullableObjectAtIndex(list, 2);
-  pigeonResult.prefetchStrategy = GetNullableObjectAtIndex(list, 3);
+  pigeonResult.downloadMode = GetNullableObjectAtIndex(list, 3);
   pigeonResult.cacheStrategy = GetNullableObjectAtIndex(list, 4);
   return pigeonResult;
 }
@@ -104,7 +104,7 @@ static id GetNullableObjectAtIndex(NSArray<id> *array, NSInteger key) {
     self.uri ?: [NSNull null],
     self.httpHeaders ?: [NSNull null],
     self.cachePtr ?: [NSNull null],
-    self.prefetchStrategy ?: [NSNull null],
+    self.downloadMode ?: [NSNull null],
     self.cacheStrategy ?: [NSNull null],
   ];
 }

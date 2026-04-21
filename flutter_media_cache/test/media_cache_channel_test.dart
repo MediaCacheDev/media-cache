@@ -69,6 +69,26 @@ void main() {
       expect(onEventCalls, isNotEmpty);
     });
 
+    test('init forwards configIgnoreServerHeaders=1 when set on CacheConfig', () async {
+      nextResult = <String, dynamic>{'cachePtr': 123, 'connectivityPtr': 4};
+      await cache.init(CacheConfig(
+        basePath: '/data/mc-ish',
+        maxSizeBytes: 100 * 1024 * 1024,
+        ignoreServerHeaders: true,
+      ));
+
+      final createCall = log.firstWhere((c) => c.method == 'create');
+      expect(createCall.arguments['configIgnoreServerHeaders'], 1);
+    });
+
+    test('init forwards configIgnoreServerHeaders=0 by default', () async {
+      nextResult = <String, dynamic>{'cachePtr': 124, 'connectivityPtr': 4};
+      await cache.init(defaultConfig());
+
+      final createCall = log.firstWhere((c) => c.method == 'create');
+      expect(createCall.arguments['configIgnoreServerHeaders'], 0);
+    });
+
     test('init throws StateError when cachePtr is 0', () async {
       nextResult = <String, dynamic>{'cachePtr': 0, 'connectivityPtr': 0};
       expect(() => cache.init(defaultConfig()), throwsStateError);
@@ -394,13 +414,13 @@ void main() {
       final ptr = await cache.createSession(
         'key1',
         'https://cdn.example.com/v.mp4',
-        VideoPrefetchStrategy.progressive.value,
+        VideoDownloadMode.progressive.value,
         CacheStrategy.cacheFirst.value,
       );
       expect(ptr, 123);
       expect(log[0].method, 'createSession');
       expect(log[0].arguments['key'], 'key1');
-      expect(log[0].arguments['prefetchStrategy'], 0);
+      expect(log[0].arguments['downloadMode'], 0);
     });
 
     test('readBlocking returns Uint8List from native', () async {

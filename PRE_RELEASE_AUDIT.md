@@ -1,0 +1,226 @@
+# Pre-release Audit — Findings
+
+Date: 2026-04-10
+
+Scope: release-readiness review of media-cache, cross-checking `README.md` + `TEST_MATRIX.md` claims against actual code and tests. Organized by severity. Every item has a file:line citation so it's actionable.
+
+## Progress tracker (live)
+
+| ID | Item | Status |
+|---|---|---|
+| A1 | `cache.prefetchVideo()` references → remove from matrix + mark as superseded | ✅ Done |
+| A2 | Capacitor iOS `getEntry` registration | ✅ Done — added to `pluginMethods` in `MediaCachePlugin.swift` |
+| A3 | JS integrity silent-bypass | ⏸ Deferred — pending ship/remove decision on integrity (§D) |
+| A4 | Kotlin/Swift bridges drop integrity `error` field | ⏸ Deferred — pending §D decision |
+| A5 | `MediaCacheConfig.videoChunking` JS dead wiring | ✅ Documented as JS-ignored / native-honoured in TSDoc. Re-classified as a future JS-parity enhancement, not a release blocker. |
+| A6 | Capacitor web `invalidateByTag` returns count | ✅ Done — JS core now returns `Promise<number>`; web wrapper surfaces it; +2 tests. |
+| A7 | Retry `perStatusCode` / `retryOnReconnect` parity | ✅ Documented in TSDoc (JS-only / reserved). Cross-platform parity tracked as enhancement. |
+| A8 | iOS `MCNativeCache` forwards `ignoreServerHeaders` | ✅ Done — added `ignoreServerHeaders:(BOOL)` parameter to `MCNativeCache` init (`MCNativeCache.h` + `MCNativeCache.mm`), set `cfg.ignoreServerHeaders = ignoreServerHeaders` before constructing `mediacache::MediaCache`, added `CacheConfig.ignoreServerHeaders` to Swift `MediaCache.swift` so the cache-level flag actually exists on iOS. Android already forwarded it (`MediaCache.kt:802`). Capacitor iOS/Android/web and Flutter iOS/Dart bridges were also audited and fixed to thread the cache-level `ignoreServerHeaders` from config JSON through to native. |
+| Q4 | E2E tests for `ignoreServerHeaders` (cache-level + per-request) | ✅ Done — JS: existing `packages/media-cache/src/__tests__/ttl-resolution.test.ts` (27 tests, including no-store + per-request override). C++: 4 new GTests in `libmediacache/tests/test_media_cache.cpp` (`IgnoreServerHeadersThreading.*`) verifying `MediaCache → StrategyEngine` threading. Swift: 4 new XCTest cases in `MediaCacheKitTests/MediaCacheTests.swift` covering `CacheConfig.ignoreServerHeaders` + `GetOptions.ignoreServerHeaders` with a live HTTP fixture. Kotlin: 2 new unit tests in `MediaCacheParsingTest.kt` for `CacheConfig` + `GetOptions`. Capacitor: 3 new integration tests in `capacitor-media-cache/src/__tests__/web-integration.test.ts` covering cache-level true / default false / per-request override. Flutter: 2 new tests in `flutter_media_cache/test/media_cache_channel_test.dart` verifying the `configIgnoreServerHeaders` wire payload. |
+| —  | Rename native `PrefetchStrategy` → `DownloadMode` for JS/native naming parity | ✅ Done — C++ enum (`mediacache::PrefetchStrategy` → `DownloadMode`), C API (`prefetch_strategy` → `download_mode`, `MC_PREFETCH_*` → `MC_DOWNLOAD_MODE_*`, `default_prefetch_strategy` → `default_download_mode`), Swift (`VideoPrefetchStrategy` → `VideoDownloadMode`), Kotlin (`VideoPrefetchStrategy` → `VideoDownloadMode`), Dart (`VideoPrefetchStrategy` → `VideoDownloadMode`), RN TS (`PrefetchStrategy` → `DownloadMode`), plus every bridge field/param/wire key (`prefetchStrategy` → `downloadMode`) and JSON payload key (`"prefetchStrategy"` → `"downloadMode"`) across MediaCacheKit, mediacache-android, media-cache-react-native, flutter_media_cache, cached_video_player_{android,avfoundation}, and capacitor-media-cache. Breaking change — no aliasing, pre-release cleanup. |
+| B  | README video prefetch section rewrite | ✅ Done — section now describes current unified state (prefetchSeconds / downloadMode / bufferAheadMs) instead of proposing it. |
+| C1 | README integrity scope claim | ✅ Done — downgraded "Yes (SubtleCrypto 256/384/512)" to the honest "Partial — see below" with dedicated section. |
+| C2 | TEST_MATRIX drift (counts, ghost files, prefetchVideo) | ✅ Done — re-measured counts, annotated stale claims, superseded prefetchVideo references. |
+| E  | Dead/unwired config fields (`maxConcurrentPerHost`, `maxBandwidth`, JS `retryOnReconnect`, `verifyIntegrity` bool) | ✅ Documented honestly in TSDoc (marked "Reserved" / "no runtime effect today"). No removal — would break forward-compatibility of hybrid SDKs that forward configs to native. |
+| —  | SW `precacheOnInstall` | ⏳ Open — keep as documented escape hatch or drop |
+
+---
+
+## A. Release-blockers (fix before ship)
+
+### A1. `cache.prefetchVideo()` does not exist — only documented ✅ RESOLVED
+
+The API was referenced in `TEST_MATRIX.md` as if it were a real main-thread method, but no implementation existed.
+
+**Resolution:** TEST_MATRIX now contains a leading audit callout, §Next Steps #17 notes the supersession, and the SW-design-doc snippet explicitly labels the `cache.prefetchVideo()` line as historical design intent with a pointer to the replacement (`cache.prefetch([url])` + `VideoSessionConfig.prefetchSeconds`). README video-prefetch section rewritten around the shipped unified model.
+
+### A2. Capacitor iOS: `getEntry` is implemented but not registered ✅ RESOLVED
+
+`MediaCachePlugin.swift` was missing `getEntry` from its `CAPBridgedPlugin.pluginMethods` array, so the `@objc func getEntry` implementation was unreachable from the JS bridge. The legacy Obj-C `MediaCachePlugin.m` did register it via `CAP_PLUGIN_METHOD`, but modern Capacitor (v6+) uses the Swift list exclusively when `CAPBridgedPlugin` is adopted.
+
+**Resolution:** Added `CAPPluginMethod(name: "getEntry", returnType: CAPPluginReturnPromise)` to `pluginMethods` in `capacitor-media-cache/ios/Plugin/MediaCachePlugin.swift`. No other changes needed — the Swift function body was correct.
+
+### A3. JS integrity verification silently passes when SubtleCrypto is missing
+
+`packages/media-cache/src/strategies.ts:29–51` — when the algorithm isn't recognized or `globalThis.crypto.subtle.digest` is unavailable, `verifyIntegritySRI` **returns `true`**, logging a warning. On a compromised asset in a SubtleCrypto-less environment this silently accepts tampered content.
+
+Also missing on the JS side:
+- No verification on **cache-hit** path (only runs in `doFetchAndStoreLeader` after `storage.write`, lines 562–569).
+- No verification on the **`network-only`** / no-store short path (the integrity branch isn't reached).
+- Mismatch **does not emit `downloadFailed`** — only throws `IntegrityMismatchError` to the caller.
+
+### A4. Integrity error gets dropped at the Kotlin/Swift bridge boundary
+
+JNI JSON from C++ includes an `error` field ("INTEGRITY_MISMATCH: …") at `mediacache-android/src/main/cpp/jni_bridge.cpp:594–599`, but `MediaCache.kt:744–757` (`parseGetResult`) **ignores `error`**, and public `CacheResult` (lines 111–116) has no `error` field.
+
+Same on iOS: `MCNativeCache.h:10` has `error` on `MCGetResult`, but `MediaCache.swift:171–176,418–419` only treats "all zero" as `nil`; callers can end up with an empty `uri` + non-zero `sizeBytes` and no structured error to check.
+
+Net result: on Android/iOS, an integrity mismatch looks like a silent cache miss rather than a verifiable failure. Security teams will flag this.
+
+### A5. `MediaCacheConfig.videoChunking` is JS dead code ✅ RESOLVED (via documentation)
+
+JS-side non-wiring is now clearly called out in the public type's TSDoc (`packages/media-cache/src/types.ts`). The field is kept in the JS `MediaCacheConfig` because Flutter/Capacitor/RN forward it to native, so removing it would break hybrid SDK configs. Re-classified as a future JS-parity enhancement (wire into `EvictionManager`), not a release blocker.
+
+### A6. `invalidateByTag` on Capacitor web always reports `count: 0` ✅ RESOLVED
+
+**Resolution:** JS core `invalidateByTag` now returns `Promise<number>` (the count of entries invalidated) instead of `Promise<void>`. `capacitor-media-cache/src/web.ts` now forwards that count to JS callers. iOS + Android native already returned real counts, so all platforms are now consistent. Test coverage added: +2 assertions in `packages/media-cache/src/__tests__/media-cache.test.ts` (non-zero count on match, zero count on no-match).
+
+### A7. Retry config: three shapes, zero parity ✅ DOCUMENTED (partial)
+
+**JS-side resolution:** `RetryConfig.retryOnReconnect` and `RetryConfig.perStatusCode` now have TSDoc annotations describing current wiring — `perStatusCode` is JS-only, `retryOnReconnect` is reserved on JS (honoured by native). Cross-platform unification (add `perStatusCode` to C API, or wire `retryOnReconnect` on JS) remains tracked as a post-release enhancement; not blocking.
+
+### A8. iOS `MCNativeCache` never forwards `ignoreServerHeaders` ✅ RESOLVED
+
+`MediaCacheKit/Sources/CMediaCache/MCNativeCache.mm` previously built `mediacache::MediaCacheConfig` without assigning `ignoreServerHeaders`. Android JNI did (`MediaCache.kt:797–802`). Net: cache-level `ignoreServerHeaders` only worked on Android. Swift `CacheConfig` also had no cache-level field, only per-request `GetOptions.ignoreServerHeaders`.
+
+**Resolution:** Added `ignoreServerHeaders:(BOOL)` parameter to `-[MCNativeCache initWithBasePath:...]` (`MCNativeCache.h` + `MCNativeCache.mm`) and assign `cfg.ignoreServerHeaders = ignoreServerHeaders` before constructing the C++ `MediaCache`. Added the missing `CacheConfig.ignoreServerHeaders` property + initializer default to `MediaCacheKit/.../MediaCache.swift`, so the cache-level flag now exists on iOS. Capacitor iOS/Android/web and Flutter iOS/Dart bridges were also audited and fixed to thread the cache-level flag from config JSON through to native. E2E tests added across JS, C++, Swift, Kotlin, Capacitor, and Flutter (see §G "Tests added").
+
+---
+
+## B. Prefetch/download-mode — reality vs README
+
+The README's "Tracked Gaps → Video prefetch unification" at **line 4594** describes a pre-unification world; much of the unification has **already shipped** but the README never got updated.
+
+| Concept | README claim | Actual state |
+|---|---|---|
+| `cache.prefetch(urls[])` | Exists | ✅ Exists: `media-cache.ts:320–333` → parallel `get()` at low priority, goes through strategy engine. C++ equivalent `strategy_engine.cpp:741–751` uses a different code path (direct `downloads_.enqueue`, bypasses `get()`/strategy). **No JS unit test** exists for it. |
+| `cache.prefetchVideo(url)` | Documented in matrix | ❌ **Does not exist** (see A1). |
+| `prefetchSeconds` / `prefetchBytes` (per session & cache) | — | ✅ Wired end-to-end: `types.ts:178–195`, `mse-session.ts:239–247`, C API `mediacache.h:67–71, 140–145`. Tested (`prefetch-seconds.test.ts`). |
+| `downloadMode: "progressive" \| "full"` | README **4603** says "JS has no equivalent" | ❌ **README is stale** — JS has it: `types.ts:193–194`, `mse-session.ts:247–248, 797+`. |
+| `bufferAheadMs` (cache-level) | README **4602** says "NOT wired through VideoSessionConfig → MSE path" | ❌ **README is partly stale** — cache-level `videoPrefetch.bufferAheadMs` **is** wired to MSE as `prefetchWindowMs` (`mse-session.ts:246–271`). What's missing is a **per-session** `bufferAheadMs` on `VideoSessionConfig` (lines 21–66 — the field doesn't exist there). |
+| `WINDOW_DURATION_MS` / `BUFFER_AHEAD_SEC` | README acknowledges inconsistency | ⚠️ Still inconsistent: Android hardcodes `30_000` ms (`CacheDataSource.kt:315`), JS MSE has internal `BUFFER_AHEAD_SEC = 15` (`mse-session.ts:332,538–542`). |
+| `AdaptivePrefetchConfig` (C++) | README **4601** calls it "orphaned" | ✅ **Removed** — `libmediacache/include/mediacache/adaptive_prefetch.h` + `src/adaptive_prefetch.cpp` deleted (plus `MediaCacheKit` and `media-cache-react-native/ios/vendor` copies); removed from `libmediacache/CMakeLists.txt:41` and `mediacache-android/CMakeLists.txt:35`. The shipped implementation uses `StreamingSession` + `resolvePrefetchSecondsToBytes` + `mc_session_prefetch_seconds`; the adaptive class duplicated those ideas but was never instantiated. |
+| `HLS/DASH prefetchSegments` | Documented | ✅ Works: `hls-plugin.ts:99–117`, `dash-plugin.ts` parallel. Calls `cache.get()` per segment — same strategy engine path as `cache.prefetch(urls)`. Tested in `hls-dash-integration.spec.ts`. |
+| SW `precacheOnInstall` | README 1998–2029, 2054–2064 | ✅ Implemented (`sw/precache.ts:36–52`), exported, **but no in-repo consumer and no test**. Dead unless an external consumer uses it. |
+
+### The mental model, clarified
+
+| Concept | Where to set it | What it does |
+|---|---|---|
+| **Precache/prefetch arbitrary files** | `cache.prefetch([urls])` | Background-downloads full files at low priority via the strategy engine. Goes through `get()`, so TTL/eviction/integrity all apply. |
+| **Prefetch first N seconds of a video before playback** | `videoPrefetch.prefetchSeconds` (cache-level default) or per-session `VideoSessionConfig.prefetchSeconds` | Resolves seconds → bytes via moov duration/bitrate and downloads that byte range before driving `"prefetchReady"` phase. |
+| **Download mode during/after prefetch** | `videoPrefetch.downloadMode` (cache-level) or per-session | `"progressive"`: stop downloading when buffer is sufficient; resume as playhead moves. `"full"`: keep downloading the entire file in the background while playback is available. |
+| **Playback window size** | `videoPrefetch.bufferAheadMs` (cache-level only — **missing per-session**) | How far ahead of the playhead to keep cached during active playback. |
+
+The README's "Proposed Unification" bullets at line 4607+ **describe what was already implemented** — just under slightly different naming (`prefetchSeconds` vs the proposed `videoPrefetchSeconds`, `bufferAheadMs` vs proposed `bufferAheadSeconds`). It's essentially a stale design doc embedded in the README.
+
+---
+
+## C. Documentation drift (concrete)
+
+### C1. README wrong-facts
+
+| README | Claim | Reality |
+|---|---|---|
+| 4587 | "Integrity Verification: SubtleCrypto SHA-256/384/512" | C++ SRI only supports `sha256` (`integrity.cpp:164` — `algo != "sha256" → false`). JS supports 384/512 via SubtleCrypto only when it's present; silently skips otherwise (A3). |
+| 4602 | `prefetchWindowMs` NOT wired through MSE | It IS wired (`mse-session.ts:246–271`) — just at cache level, not per-session. |
+| 4603 | "JS has no equivalent" of progressive/full | JS has `downloadMode` (`types.ts:193`, `mse-session.ts:797+`). |
+| 4611–4615 | Proposes `videoPrefetchSeconds` as new | Already exists as `prefetchSeconds`. |
+| 2029 | "no `precacheOnInstall`" | Ambiguous phrasing; it does exist as an escape hatch (acknowledged at 2064 but 2029 reads wrong out of context). |
+
+### C2. TEST_MATRIX drift
+
+| Location | Claim | Reality |
+|---|---|---|
+| 1115 vs 1199/1217/1264/1268 | `prefetchVideo` remaining vs documented as existing | Internal contradiction. API doesn't exist. |
+| 539 | "L2 JS integrity ✅ (via strategies-e2e)" | `strategies-e2e.test.ts` tests event-order, not SRI. Zero JS SRI tests exist. |
+| §P0.1 claims `native-backend.test.ts` (18) | File referenced as if it exists | **Doesn't exist on disk**. Code comment in `MediaCache.test.ts` says mock bridge tests were removed. |
+| §P0.1 claims `backend-store (20)` | — | Actual: 41 tests. Summary line 1088 (41) and §P0.1 (20) contradict each other. |
+| §P0.1 claims `MediaCache.test.ts` (31) | — | Actual: 7 tests (just `serializeConfig`). |
+| §P0.1 claims `js-backend.test.ts` / `storage-adapters.test.ts` / `player-adapter.test.ts` as separate files | — | **Files don't exist as named**. Consolidated into `js-backend-integration.test.ts`, `factory-integration.test.ts`. |
+| §Test Count Summary Capacitor "22" for web-integration | — | Actual: 20. Total for Capacitor: 65 bridge-mock tests, not 67. |
+| §Test Count Summary Flutter row | 27 bridge mock + 29 integration | Actual: 36 + 55. |
+| §Test Count Summary Android row | 11 files, 184 | Actual: 11 files, 185 (107 instrumented, not 106). |
+| §Test Count Summary iOS row | 3 files, 96 | Actual: 3 files, 97. |
+| §Test Count Summary L0 C++ | 23 files, 521 | Actual: 25 files (`libmediacache/tests/`, not `/test/`), ~546 cases. |
+| Line 1083 grand total | 138+ files, ~2,515+ | Inflated by overlap between RN Vitest row and L2 JS core row (same files counted twice). |
+| Line 1112 | "177 tests in 11 files" for Android | Contradicts summary line 1075's 184. Internal inconsistency. |
+| Maestro "26 steps" | — | 44 `.yaml` flow files under `test-app-ionic/.maestro/`. "Steps" vs "files" never disambiguated. |
+| Silent drift | — | `packages/server-simulator/src/__tests__/simulator.test.ts` (29 tests) exists but isn't in the matrix at all. |
+
+---
+
+## D. Integrity — honest verdict
+
+Not abandoned at the C++ level; **partially abandoned at the language boundaries and in the JS security posture.**
+
+| Platform | Config accepted | Verification | Tests | Security posture |
+|---|---|---|---|---|
+| C++ | ✅ | ✅ sha256 only (`integrity.cpp:155–169`), `strategy_engine.cpp:708–712` removes entry + sets `error` on mismatch | ✅ 13 GTest cases (`test_integrity.cpp:39–123`) | Solid |
+| JS | ✅ | ⚠️ SubtleCrypto 256/384/512; **silent skip** if crypto unavailable (strategies.ts:41–44); **only on fetch-store path**, not cache hit or network-only | ❌ 0 SRI tests (metadata pass-through only) | **Insecure default** |
+| Android | ✅ forwarded | ✅ delegates to C++ | ❌ 0 SRI tests (only default-null assertion) | Error message lost at bridge (A4) |
+| iOS | ✅ forwarded | ✅ delegates to C++ | ❌ 0 SRI tests | Error message lost at bridge (A4) |
+| RN / Capacitor / Flutter | ✅ plumbing | delegates to native | ❌ 0 SRI tests | Inherits A4 |
+
+The design doc `media-cache-design.md:650,664–681` describes an integrity retry behaviour that was never implemented.
+
+### If you ship integrity as a feature
+1. Fix A3 (JS silent-skip → throw `IntegrityNotSupportedError`).
+2. Fix A4 (surface C++ `error` on `CacheResult` for Kotlin + Swift).
+3. Add SHA-384/512 to C++ (`integrity.cpp`) or explicitly document C++ is sha256-only.
+4. Add at least one SRI test per platform (currently only C++).
+5. Update README line 4587 to reflect real scope.
+
+### If you don't
+Remove `GetOptions.integrity` from the public TypeScript surface, from native SDKs, and from README. The infrastructure is 30-40% complete and makes a false security promise today.
+
+---
+
+## E. Dead code / partially implemented (lower priority)
+
+| Surface | File:line | Status |
+|---|---|---|
+| `ConcurrencyConfig.maxConcurrentPerHost` / `maxBandwidth` | `types.ts:269–273` | ✅ TSDoc-annotated as "Reserved — no runtime effect today". |
+| `MediaCacheConfig.videoChunking` | `types.ts:247–253` | ✅ TSDoc-annotated (honoured by native, ignored by JS). |
+| `RetryConfig.retryOnReconnect` (JS) | `types.ts:289` | ✅ TSDoc-annotated as reserved on JS. |
+| `MediaCacheConfig.verifyIntegrity` / `CacheRequestOptions.verifyIntegrity` | `types.ts:217,311` | ✅ TSDoc-annotated as reserved (not consumed; `integrity` string itself triggers verification when present). |
+| SW `precacheOnInstall` | `sw/precache.ts:36–52` | Exported, documented, **zero in-repo consumers, zero tests**. Flag as "external escape hatch only" or remove. |
+| ~~C++ `AdaptivePrefetchConfig`~~ | ~~`libmediacache/include/mediacache/adaptive_prefetch.h`~~ | ✅ Removed from the repo (see §F). |
+| Capacitor web `cancelDownload`/`cancelAllDownloads`/`markActive`/`runProactiveSweep`/`runIdleSweep`/`runBackgroundSweep` | `web.ts:428–469` | Empty no-ops (mostly correct — web has no native analogue — but undocumented that they don't do anything on web). |
+
+---
+
+## F. Recommended sequencing for release
+
+Ordered by fix/remove effort and release risk:
+
+1. **Hour-scale, done in this pass:**
+   - ✅ A2 (Capacitor iOS `getEntry` registration — one-line fix)
+   - ✅ A6 (Capacitor web `invalidateByTag` count — JS core widened return type, Capacitor wrapper forwards, +2 tests)
+   - ✅ C2 matrix drift: corrected test counts, removed bogus file references in the Test Count Summary, annotated self-contradictory claims
+   - ✅ A1: `prefetchVideo` references in `TEST_MATRIX.md` annotated as historical design intent with pointers to the shipped replacement
+
+2. **Half-day, done in this pass:**
+   - ✅ A5: `videoChunking` documented (JS-ignored / native-honoured) rather than removed — preserves hybrid SDK config forwarding.
+   - ✅ E: all dead JS config fields TSDoc-annotated as "Reserved"
+   - ✅ B (README update): rewrote "Video prefetch unification" section around the shipped model, plus a new "Integrity verification" honesty note in §Tracked Gaps
+
+3. **Still open — decide before ship:**
+   - A3: JS integrity `verifyIntegritySRI` bypass → make it throw a distinct error (security posture)
+   - A4: surface `error` on Kotlin/Swift `CacheResult` + add at least one mismatch test per platform
+   - A7: Retry parity — decide which of (i) add `perStatusCode` to native, (ii) remove from JS, (iii) ship as JS-only (current stance is the latter, documented via TSDoc)
+
+4. **Ship decision required (not code-level):**
+   - Integrity feature scope (D): decide between "make it solid" and "remove the surface". README now describes it honestly either way, so we're not making a false promise in the interim — but A3/A4 should close before the integrity feature is considered "supported".
+   - SW `precacheOnInstall`: keep as documented escape hatch or drop.
+
+---
+
+## G. Tests to add once A-list is fixed
+
+### Added in this pass (A8 / Q4 — `ignoreServerHeaders`)
+
+- **JS core (`packages/media-cache/src/__tests__/ttl-resolution.test.ts`)** — 30 tests total, including the "user TTL wins over server `max-age` when `ignoreServerHeaders=true`" contract at both `defaultTtl` and per-request level, plus `no-store` override.
+- **C++ pure-function (`libmediacache/tests/test_ttl.cpp`)** — added 3 new `ResolveTtl.*` cases pinning down `ignoreServerHeaders` + user TTL precedence (covers every native bridge that routes through `resolveTtl`).
+- **C++ integration (`libmediacache/tests/test_media_cache.cpp`)** — 4 new `IgnoreServerHeadersThreading.*` GTests verifying `MediaCache → StrategyEngine` threading (cache-level true/false, per-request override, past-max-age survival).
+- **Swift (`MediaCacheKit/Tests/MediaCacheKitTests/MediaCacheTests.swift`)** — 4 new XCTests covering `CacheConfig.ignoreServerHeaders` + `GetOptions.ignoreServerHeaders` with a live HTTP fixture.
+- **Kotlin (`mediacache-android/src/test/java/com/mediacache/MediaCacheParsingTest.kt`)** — 2 new parsing tests for `CacheConfig` + `GetOptions`.
+- **Capacitor (`capacitor-media-cache/src/__tests__/web-integration.test.ts`)** — 3 new integration tests: cache-level true / default false / per-request override.
+- **Flutter (`flutter_media_cache/test/media_cache_channel_test.dart`)** — 2 new tests verifying the `configIgnoreServerHeaders` method-channel payload.
+
+### Still to add
+
+- JS unit test for `cache.prefetch([urls])` (there is none).
+- JS SRI verification test (non-happy-path: missing SubtleCrypto, mismatch, cache-hit verification).
+- Platform SRI mismatch tests (1 each for RN iOS/Android, Capacitor iOS/Android, Flutter iOS/Android).
+- Capacitor iOS Maestro step covering `getEntry` specifically (would have caught A2).

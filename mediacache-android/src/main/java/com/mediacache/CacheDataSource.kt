@@ -15,7 +15,7 @@ private const val TAG = "CacheDataSource"
 @UnstableApi
 class CacheDataSourceFactory(
     private val nativeCachePtr: Long,
-    private val prefetchStrategy: VideoPrefetchStrategy = VideoPrefetchStrategy.FULL,
+    private val downloadMode: VideoDownloadMode = VideoDownloadMode.FULL,
     private val cacheStrategy: CacheStrategy = CacheStrategy.CACHE_FIRST
 ) : DataSource.Factory {
     @Volatile var activeDataSource: CacheDataSource? = null
@@ -30,7 +30,7 @@ class CacheDataSourceFactory(
         private set
 
     override fun createDataSource(): DataSource {
-        val ds = CacheDataSource(nativeCachePtr, prefetchStrategy, cacheStrategy, this)
+        val ds = CacheDataSource(nativeCachePtr, downloadMode, cacheStrategy, this)
         activeDataSource = ds
         return ds
     }
@@ -61,7 +61,7 @@ class CacheDataSourceFactory(
 @UnstableApi
 class CacheDataSource(
     private val nativeCachePtr: Long,
-    private val prefetchStrategy: VideoPrefetchStrategy = VideoPrefetchStrategy.FULL,
+    private val downloadMode: VideoDownloadMode = VideoDownloadMode.FULL,
     private val cacheStrategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
     private val factory: CacheDataSourceFactory? = null
 ) : BaseDataSource(/* isNetwork= */ true) {
@@ -113,9 +113,9 @@ class CacheDataSource(
         currentOffset = dataSpec.position
         readCount = 0
 
-        val strategyInt = when (prefetchStrategy) {
-            VideoPrefetchStrategy.FULL -> 1
-            VideoPrefetchStrategy.PROGRESSIVE -> 0
+        val strategyInt = when (downloadMode) {
+            VideoDownloadMode.FULL -> 1
+            VideoDownloadMode.PROGRESSIVE -> 0
         }
 
         totalSize = NativeBridge.getTotalSize(nativeCachePtr, currentKey)
@@ -128,8 +128,8 @@ class CacheDataSource(
             remainingBytes = C.LENGTH_UNSET.toLong()
         }
 
-        when (prefetchStrategy) {
-            VideoPrefetchStrategy.FULL -> {
+        when (downloadMode) {
+            VideoDownloadMode.FULL -> {
                 // Use factory-level persistent background session for the full download
                 factory?.ensureBackgroundSession(currentKey, currentUrl, totalSize)
 
@@ -154,7 +154,7 @@ class CacheDataSource(
                 requestedUpTo = if (totalSize > 0) totalSize else Long.MAX_VALUE
                 Log.d(TAG, "open FULL pos=$currentOffset totalSize=$totalSize")
             }
-            VideoPrefetchStrategy.PROGRESSIVE -> {
+            VideoDownloadMode.PROGRESSIVE -> {
                 sessionPtr = NativeBridge.createSession(nativeCachePtr, currentKey, currentUrl, strategyInt, cacheStrategy.value)
                 val windowEnd = if (totalSize > 0) {
                     min(currentOffset + effectiveWindowBytes, totalSize)
@@ -183,7 +183,7 @@ class CacheDataSource(
         }
         if (remainingBytes == 0L) return C.RESULT_END_OF_INPUT
 
-        if (prefetchStrategy == VideoPrefetchStrategy.PROGRESSIVE && sessionPtr != 0L) {
+        if (downloadMode == VideoDownloadMode.PROGRESSIVE && sessionPtr != 0L) {
             maybeExtendWindow()
         }
 
@@ -194,7 +194,7 @@ class CacheDataSource(
         }
 
         val bytesRead: Int
-        if (prefetchStrategy == VideoPrefetchStrategy.PROGRESSIVE) {
+        if (downloadMode == VideoDownloadMode.PROGRESSIVE) {
             var result: Int
             while (true) {
                 result = NativeBridge.readBlocking(
@@ -252,7 +252,7 @@ class CacheDataSource(
                 Log.d(TAG, "totalSize resolved: ${totalSize / 1024 / 1024}MB (offset=$currentOffset remaining=$remainingBytes)")
                 // Now that we know the total size, update the background session range
                 factory?.let { f ->
-                    if (prefetchStrategy == VideoPrefetchStrategy.FULL && f.bgTotalSize <= 0) {
+                    if (downloadMode == VideoDownloadMode.FULL && f.bgTotalSize <= 0) {
                         f.ensureBackgroundSession(currentKey, currentUrl, totalSize)
                     }
                 }

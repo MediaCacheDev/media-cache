@@ -118,6 +118,14 @@ public struct CacheConfig: @unchecked Sendable {
     public let idleCacheDecay: IdleCacheDecayConfig
     public let videoChunking: VideoChunkingConfig
     public let includeQueryString: Bool
+    /// When `true`, all server `Cache-Control` / `Expires` headers are ignored for every
+    /// request against this cache; only explicit `defaultTTL` (cache-level) or
+    /// `GetOptions.ttl` (per-request) decide how long entries live.
+    ///
+    /// Equivalent of the JS `MediaCacheConfig.ignoreServerHeaders` flag. Per-request
+    /// `GetOptions.ignoreServerHeaders` can still override this to `true` on a per-call
+    /// basis even when this cache-level default is `false`.
+    public let ignoreServerHeaders: Bool
     public let resolveSignedUrl: SignedUrlResolver?
 
     public init(
@@ -138,6 +146,7 @@ public struct CacheConfig: @unchecked Sendable {
         idleCacheDecay: IdleCacheDecayConfig = IdleCacheDecayConfig(),
         videoChunking: VideoChunkingConfig = VideoChunkingConfig(),
         includeQueryString: Bool = true,
+        ignoreServerHeaders: Bool = false,
         resolveSignedUrl: SignedUrlResolver? = nil
     ) {
         if let basePath {
@@ -162,6 +171,7 @@ public struct CacheConfig: @unchecked Sendable {
         self.idleCacheDecay = idleCacheDecay
         self.videoChunking = videoChunking
         self.includeQueryString = includeQueryString
+        self.ignoreServerHeaders = ignoreServerHeaders
         self.resolveSignedUrl = resolveSignedUrl
     }
 }
@@ -358,6 +368,7 @@ public final class MediaCache: @unchecked Sendable {
             videoChunkSizeBytes: config.videoChunking.chunkSizeBytes,
             videoChunkDefaultEvictionGranularity: config.videoChunking.defaultEvictionGranularity,
             includeQueryString: config.includeQueryString,
+            ignoreServerHeaders: config.ignoreServerHeaders,
             resolveSignedUrl: config.resolveSignedUrl.map { resolver in
                 { (key: String) -> MCSignedUrlResult in
                     let result = resolver(key)
@@ -774,12 +785,12 @@ public final class MediaCache: @unchecked Sendable {
 
     /// Create a streaming session for progressive download / playback.
     public func createSession(key: String, url: String,
-                              prefetchStrategy: VideoPrefetchStrategy = .progressive,
+                              downloadMode: VideoDownloadMode = .progressive,
                               strategy: CacheStrategy? = nil) -> StreamingSession {
         let resolvedStrategy = strategy ?? defaultStrategy
-        let ps: Int32 = prefetchStrategy == .full ? 1 : 0
+        let ps: Int32 = downloadMode == .full ? 1 : 0
         return StreamingSession(native: native, key: key, url: url,
-                                prefetchStrategy: ps, cacheStrategy: resolvedStrategy)
+                                downloadMode: ps, cacheStrategy: resolvedStrategy)
     }
 
     // MARK: Sweep & Activity
@@ -880,11 +891,11 @@ public final class StreamingSession: @unchecked Sendable {
     public let key: String
 
     init(native: MCNativeCache, key: String, url: String,
-         prefetchStrategy: Int32 = 0, cacheStrategy: CacheStrategy = .cacheFirst) {
+         downloadMode: Int32 = 0, cacheStrategy: CacheStrategy = .cacheFirst) {
         self.nativeCache = native
         self.key = key
         self.session = native.createSession(withKey: key, url: url,
-                                            prefetchStrategy: prefetchStrategy,
+                                            downloadMode: downloadMode,
                                             cacheStrategy: cacheStrategy.rawValue)
     }
 

@@ -134,6 +134,7 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
            videoChunkSizeBytes:(int64_t)videoChunkSizeBytes
 videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
              includeQueryString:(BOOL)includeQueryString
+            ignoreServerHeaders:(BOOL)ignoreServerHeaders
           resolveSignedUrl:(nullable MCSignedUrlResolverBlock)resolveSignedUrl;
 
 - (MCGetResult *)get:(NSString *)url options:(nullable MCGetOptions *)opts;
@@ -173,7 +174,7 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
 
 - (MCStreamingSession *)createSessionWithKey:(NSString *)key
                                          url:(NSString *)url
-                            prefetchStrategy:(int32_t)prefetchStrategy
+                            downloadMode:(int32_t)downloadMode
                                cacheStrategy:(int32_t)cacheStrategy;
 
 - (void)markActive;

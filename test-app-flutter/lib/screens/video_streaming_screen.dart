@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter_media_cache/flutter_media_cache.dart' hide VideoPrefetchStrategy;
+import 'package:flutter_media_cache/flutter_media_cache.dart' hide VideoDownloadMode;
 import 'package:flutter_cached_video_player/flutter_cached_video_player.dart';
 import '../demo_config.dart';
 
@@ -20,7 +20,7 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
   int _totalFileSize = 0;
   bool _initialized = false;
   bool _loading = false;
-  VideoPrefetchStrategy _prefetchStrategy = VideoPrefetchStrategy.progressive;
+  VideoDownloadMode _downloadMode = VideoDownloadMode.progressive;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
   String _playerState = 'Idle';
@@ -80,7 +80,7 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
     final controller = CachedVideoPlayerController(
       cache: widget.cache,
       url: DemoConfig.videoUrl,
-      prefetchStrategy: _prefetchStrategy,
+      downloadMode: _downloadMode,
     );
 
     controller.addListener(() {
@@ -128,12 +128,12 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
     });
   }
 
-  Future<void> _changeStrategy(VideoPrefetchStrategy strategy) async {
-    if (strategy == _prefetchStrategy) return;
+  Future<void> _changeStrategy(VideoDownloadMode strategy) async {
+    if (strategy == _downloadMode) return;
     _tearDown();
     await widget.cache.clear();
     setState(() {
-      _prefetchStrategy = strategy;
+      _downloadMode = strategy;
       _cachedRanges = [];
       _cachedBytes = 0;
       _totalFileSize = 0;
@@ -185,23 +185,23 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
               children: [
                 FilterChip(
                   selected:
-                      _prefetchStrategy == VideoPrefetchStrategy.progressive,
+                      _downloadMode == VideoDownloadMode.progressive,
                   onSelected: (_) =>
-                      _changeStrategy(VideoPrefetchStrategy.progressive),
+                      _changeStrategy(VideoDownloadMode.progressive),
                   label: const Text('Progressive'),
                 ),
                 const SizedBox(width: 8),
                 FilterChip(
-                  selected: _prefetchStrategy == VideoPrefetchStrategy.full,
+                  selected: _downloadMode == VideoDownloadMode.full,
                   onSelected: (_) =>
-                      _changeStrategy(VideoPrefetchStrategy.full),
+                      _changeStrategy(VideoDownloadMode.full),
                   label: const Text('Full'),
                 ),
               ],
             ),
             const SizedBox(height: 4),
             Text(
-              _prefetchStrategy == VideoPrefetchStrategy.full
+              _downloadMode == VideoDownloadMode.full
                   ? 'Downloads entire file from byte 0 — caches for offline.'
                   : 'Downloads ~30s ahead of playback. Pauses when player pauses.',
               style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),

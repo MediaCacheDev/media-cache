@@ -574,11 +574,11 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     // --- Streaming sessions ---
 
     @ReactMethod
-    override fun createStreamingSession(instanceId: Double, key: String, url: String, prefetchStrategy: Double, cacheStrategy: Double, promise: Promise) {
+    override fun createStreamingSession(instanceId: Double, key: String, url: String, downloadMode: Double, cacheStrategy: Double, promise: Promise) {
         executor.execute {
             try {
                 val ptr = getInstance(instanceId.toInt()).getNativePtr()
-                val sessionPtr = NativeBridge.createSession(ptr, key, url, prefetchStrategy.toInt(), cacheStrategy.toInt())
+                val sessionPtr = NativeBridge.createSession(ptr, key, url, downloadMode.toInt(), cacheStrategy.toInt())
                 val id = synchronized(this) {
                     val id = nextSessionId++
                     instanceSessions.getOrPut(instanceId.toInt()) { mutableMapOf() }[id] = sessionPtr

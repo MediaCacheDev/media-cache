@@ -11,7 +11,7 @@ import { CachedVideo } from 'media-cache-react-native';
 import type {
   CachedVideoSource,
   CachedVideoHandle,
-  PrefetchStrategy,
+  DownloadMode,
 } from 'media-cache-react-native';
 import { useCacheBackend, type BackendCacheStats } from 'media-cache/react-native';
 import { DemoConfig } from '../cache-context';
@@ -34,7 +34,7 @@ const CACHE_KEY = 'demo-video';
 export function VideoStreamingScreen() {
   const cache = useCacheBackend();
 
-  const [strategy, setStrategy] = useState<PrefetchStrategy>('progressive');
+  const [strategy, setStrategy] = useState<DownloadMode>('progressive');
   const [paused, setPaused] = useState(true);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -50,7 +50,7 @@ export function VideoStreamingScreen() {
     key: CACHE_KEY,
     url: DemoConfig.VIDEO_URL,
     mimeType: DemoConfig.VIDEO_MIME_TYPE,
-    prefetchStrategy: strategy,
+    downloadMode: strategy,
   };
 
   // Poll cache stats + buffered ranges
@@ -128,7 +128,7 @@ export function VideoStreamingScreen() {
   }, []);
 
   const handleChangeStrategy = useCallback(
-    async (s: PrefetchStrategy) => {
+    async (s: DownloadMode) => {
       if (s === strategy) return;
       setPaused(true);
       setPlaying(false);
@@ -179,7 +179,7 @@ export function VideoStreamingScreen() {
       </Text>
 
       <View style={styles.strategyRow}>
-        {(['progressive', 'full'] as PrefetchStrategy[]).map(s => (
+        {(['progressive', 'full'] as DownloadMode[]).map(s => (
           <TouchableOpacity
             key={s}
             style={[

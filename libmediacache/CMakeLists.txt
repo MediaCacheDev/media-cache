@@ -38,7 +38,6 @@ set(MC_SOURCES
     src/streaming_session.cpp
     src/metrics_collector.cpp
     src/cache_sync.cpp
-    src/adaptive_prefetch.cpp
     src/integrity.cpp
     src/cache_key.cpp
     src/signed_url.cpp

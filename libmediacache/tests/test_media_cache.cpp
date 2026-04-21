@@ -467,6 +467,153 @@ TEST_F(MediaCacheTest, GetDoesNotReapExpiredEntriesFromUnrelatedKeys) {
            "reaped by an earlier inline evict().";
 }
 
+// ─── ignoreServerHeaders threading (MediaCache → StrategyEngine) ─────
+//
+// The `StrategyEngine`-level behaviour is covered exhaustively in
+// test_ttl.cpp. These tests lock in the *public-API threading contract*:
+// constructing `MediaCache` with `MediaCacheConfig::ignoreServerHeaders=true`
+// MUST cause server `Cache-Control: no-store` to be ignored, and a
+// per-request `GetOptions::ignoreServerHeaders=true` MUST override a
+// cache-level `false`.
+
+namespace {
+void setResponseWithHeader(std::shared_ptr<MockPlatformHttp>& http,
+                            const std::string& url,
+                            const std::vector<uint8_t>& body,
+                            const std::string& cacheControl) {
+    HttpResponse resp;
+    resp.statusCode = 200;
+    resp.body = body;
+    resp.headers["content-length"] = std::to_string(body.size());
+    resp.headers["cache-control"] = cacheControl;
+    http->setResponse(url, resp);
+}
+}
+
+TEST(IgnoreServerHeadersThreading, CacheLevelTrue_IgnoresNoStore) {
+    fs::path dir = fs::temp_directory_path() /
+        ("mc_ish_cache_" +
+         std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id())));
+    fs::create_directories(dir);
+    auto http = std::make_shared<MockPlatformHttp>();
+
+    MediaCacheConfig cfg;
+    cfg.basePath = dir.string();
+    cfg.maxCacheSize = 10 * 1024 * 1024;
+    cfg.defaultStrategy = CacheStrategy::CacheFirst;
+    cfg.maxConcurrentDownloads = 2;
+    cfg.ignoreServerHeaders = true;
+    cfg.http = http;
+
+    auto cache = std::make_unique<MediaCache>(cfg);
+    const std::string url = "https://example.com/ish-cache-level.bin";
+    setResponseWithHeader(http, url, {1, 2, 3}, "no-store");
+
+    GetResult r1 = cache->get(url);
+    GetResult r2 = cache->get(url);
+
+    EXPECT_FALSE(r1.fromCache);
+    EXPECT_TRUE(r2.fromCache)
+        << "cache-level ignoreServerHeaders=true must cause no-store to be ignored";
+    EXPECT_EQ(http->getRequestCount(url), 1);
+
+    cache.reset();
+    fs::remove_all(dir);
+}
+
+TEST(IgnoreServerHeadersThreading, CacheLevelFalse_RespectsNoStore) {
+    fs::path dir = fs::temp_directory_path() /
+        ("mc_ish_cache_default_" +
+         std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id())));
+    fs::create_directories(dir);
+    auto http = std::make_shared<MockPlatformHttp>();
+
+    MediaCacheConfig cfg;
+    cfg.basePath = dir.string();
+    cfg.maxCacheSize = 10 * 1024 * 1024;
+    cfg.defaultStrategy = CacheStrategy::CacheFirst;
+    cfg.maxConcurrentDownloads = 2;
+    cfg.http = http;
+
+    auto cache = std::make_unique<MediaCache>(cfg);
+    const std::string url = "https://example.com/ish-respect.bin";
+    setResponseWithHeader(http, url, {1, 2, 3}, "no-store");
+
+    cache->get(url);
+    cache->get(url);
+
+    EXPECT_EQ(http->getRequestCount(url), 2)
+        << "default ignoreServerHeaders=false must still honour no-store";
+
+    cache.reset();
+    fs::remove_all(dir);
+}
+
+TEST(IgnoreServerHeadersThreading, PerRequestOverridesCacheLevelFalse) {
+    fs::path dir = fs::temp_directory_path() /
+        ("mc_ish_per_req_" +
+         std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id())));
+    fs::create_directories(dir);
+    auto http = std::make_shared<MockPlatformHttp>();
+
+    MediaCacheConfig cfg;
+    cfg.basePath = dir.string();
+    cfg.maxCacheSize = 10 * 1024 * 1024;
+    cfg.defaultStrategy = CacheStrategy::CacheFirst;
+    cfg.maxConcurrentDownloads = 2;
+    cfg.http = http;
+
+    auto cache = std::make_unique<MediaCache>(cfg);
+    const std::string url = "https://example.com/ish-per-req.bin";
+    setResponseWithHeader(http, url, {1, 2, 3}, "no-store");
+
+    GetOptions opts;
+    opts.ignoreServerHeaders = true;
+    GetResult r1 = cache->get(url, opts);
+    GetResult r2 = cache->get(url, opts);
+
+    EXPECT_FALSE(r1.fromCache);
+    EXPECT_TRUE(r2.fromCache)
+        << "per-request ignoreServerHeaders=true must override cache-level false";
+    EXPECT_EQ(http->getRequestCount(url), 1);
+
+    cache.reset();
+    fs::remove_all(dir);
+}
+
+TEST(IgnoreServerHeadersThreading, CacheFirstOnPrefetchedData) {
+    fs::path dir = fs::temp_directory_path() /
+        ("mc_ish_prefetch_" +
+         std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id())));
+    fs::create_directories(dir);
+    auto http = std::make_shared<MockPlatformHttp>();
+
+    MediaCacheConfig cfg;
+    cfg.basePath = dir.string();
+    cfg.maxCacheSize = 10 * 1024 * 1024;
+    cfg.defaultStrategy = CacheStrategy::CacheFirst;
+    cfg.maxConcurrentDownloads = 2;
+    cfg.ignoreServerHeaders = true;
+    cfg.http = http;
+
+    auto cache = std::make_unique<MediaCache>(cfg);
+    const std::string url = "https://example.com/ish-maxage-override.bin";
+    // Server advertises a valid short TTL but user asked to ignore headers —
+    // entry should be kept indefinitely until invalidate/evict.
+    setResponseWithHeader(http, url, {9, 9, 9}, "max-age=1");
+
+    cache->get(url);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    GetResult r2 = cache->get(url);
+
+    EXPECT_TRUE(r2.fromCache)
+        << "with ignoreServerHeaders=true even a past-max-age entry must stay cached";
+    EXPECT_EQ(http->getRequestCount(url), 1);
+
+    cache.reset();
+    fs::remove_all(dir);
+}
+
 TEST_F(MediaCacheTest, CacheFirstOnExpiredEntryWithoutTokensStillRefetches) {
     // Companion to the SWR test: ensures the fix does not over-correct.
     // A non-SWR request on an expired entry with no revalidation tokens

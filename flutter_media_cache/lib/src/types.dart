@@ -35,12 +35,12 @@ enum DownloadPriority {
   const DownloadPriority(this.value);
 }
 
-enum VideoPrefetchStrategy {
+enum VideoDownloadMode {
   progressive(0),
   full(1);
 
   final int value;
-  const VideoPrefetchStrategy(this.value);
+  const VideoDownloadMode(this.value);
 }
 
 enum RetryBackoff {
@@ -195,6 +195,15 @@ class CacheConfig {
   final IdleCacheDecayConfig idleCacheDecay;
   final VideoChunkingConfig? videoChunking;
   final bool includeQueryString;
+  /// When `true`, server `Cache-Control` / `Expires` headers are ignored for
+  /// every request against this cache; only explicit [defaultTTL] (cache-level)
+  /// or per-request [GetOptions.ttl] decides entry lifetime.
+  ///
+  /// Per-request [GetOptions.ignoreServerHeaders] can still override this on
+  /// a per-call basis even when the cache-level default is `false`.
+  ///
+  /// Default: `false`.
+  final bool ignoreServerHeaders;
   final SignedUrlResolver? resolveSignedUrl;
 
   // ── Web-only configuration ──────────────────────────────────────────
@@ -235,6 +244,7 @@ class CacheConfig {
     this.idleCacheDecay = const IdleCacheDecayConfig(),
     this.videoChunking,
     this.includeQueryString = true,
+    this.ignoreServerHeaders = false,
     this.resolveSignedUrl,
     this.webStorageType = WebStorageType.indexeddb,
     this.webCacheName = 'media-cache',

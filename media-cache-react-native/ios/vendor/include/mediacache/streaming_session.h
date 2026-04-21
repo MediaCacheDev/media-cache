@@ -10,7 +10,7 @@
 
 namespace mediacache {
 
-enum class PrefetchStrategy {
+enum class DownloadMode {
     Progressive = 0,
     Full = 1
 };
@@ -19,7 +19,7 @@ struct StreamingConfig {
     int64_t probeSize = 32768;          // 32KB
     int64_t prefetchWindowMs = 10000;   // 10 seconds
     bool warnOnSlowStart = false;
-    PrefetchStrategy prefetchStrategy = PrefetchStrategy::Progressive;
+    DownloadMode downloadMode = DownloadMode::Progressive;
     /// Cache strategy for this streaming session. CacheOnly skips network fetches (offline mode).
     CacheStrategy cacheStrategy = CacheStrategy::CacheFirst;
 };
@@ -50,7 +50,7 @@ public:
     /// In full mode this is a no-op so the background download continues.
     void playerIdle();
 
-    PrefetchStrategy prefetchStrategy() const;
+    DownloadMode downloadMode() const;
     CacheStrategy cacheStrategy() const;
 
     void setTotalSize(int64_t size);

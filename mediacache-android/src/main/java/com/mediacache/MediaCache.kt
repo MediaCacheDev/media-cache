@@ -50,7 +50,7 @@ enum class RetryBackoff(val value: Int) {
     FIXED(0), EXPONENTIAL(1), LINEAR(2)
 }
 
-enum class VideoPrefetchStrategy {
+enum class VideoDownloadMode {
     /** Download the entire file from byte 0 while playing — caches for offline. */
     FULL,
     /** Download only the byte ranges the player needs on demand — saves bandwidth. */
@@ -358,11 +358,11 @@ class MediaCache private constructor(nativePtr: Long) {
     // ExoPlayer DataSource integration
     @UnstableApi
     fun dataSourceFactory(
-        prefetchStrategy: VideoPrefetchStrategy = VideoPrefetchStrategy.FULL,
+        downloadMode: VideoDownloadMode = VideoDownloadMode.FULL,
         strategy: CacheStrategy = defaultStrategy
     ): DataSource.Factory {
         checkNotDestroyed()
-        return CacheDataSourceFactory(nativePtr, prefetchStrategy, strategy)
+        return CacheDataSourceFactory(nativePtr, downloadMode, strategy)
     }
 
     // Query

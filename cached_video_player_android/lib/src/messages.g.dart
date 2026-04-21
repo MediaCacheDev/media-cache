@@ -262,7 +262,7 @@ class CreationOptions {
     required this.httpHeaders,
     this.userAgent,
     this.cachePtr,
-    this.prefetchStrategy,
+    this.downloadMode,
     this.cacheStrategy,
   });
 
@@ -276,12 +276,12 @@ class CreationOptions {
 
   int? cachePtr;
 
-  int? prefetchStrategy;
+  int? downloadMode;
 
   int? cacheStrategy;
 
   List<Object?> _toList() {
-    return <Object?>[uri, formatHint, httpHeaders, userAgent, cachePtr, prefetchStrategy, cacheStrategy];
+    return <Object?>[uri, formatHint, httpHeaders, userAgent, cachePtr, downloadMode, cacheStrategy];
   }
 
   Object encode() {
@@ -297,7 +297,7 @@ class CreationOptions {
           .cast<String, String>(),
       userAgent: result[3] as String?,
       cachePtr: result[4] as int?,
-      prefetchStrategy: result[5] as int?,
+      downloadMode: result[5] as int?,
       cacheStrategy: result[6] as int?,
     );
   }

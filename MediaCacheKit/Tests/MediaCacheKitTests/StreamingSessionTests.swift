@@ -126,7 +126,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
         let session = cache.createSession(
             key: server.url("/vid.mp4"),
             url: server.url("/vid.mp4"),
-            prefetchStrategy: .progressive
+            downloadMode: .progressive
         )
 
         XCTAssertEqual(session.key, server.url("/vid.mp4"))
@@ -141,7 +141,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
         let session = cache.createSession(
             key: server.url("/data.bin"),
             url: server.url("/data.bin"),
-            prefetchStrategy: .progressive
+            downloadMode: .progressive
         )
 
         session.requestRange(start: 0, end: Int64(payload.count))
@@ -162,7 +162,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
         let session = cache.createSession(
             key: server.url("/exact.bin"),
             url: server.url("/exact.bin"),
-            prefetchStrategy: .progressive
+            downloadMode: .progressive
         )
 
         session.requestRange(start: 0, end: Int64(payload.count))
@@ -183,7 +183,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
         let session = cache.createSession(
             key: server.url("/sub.bin"),
             url: server.url("/sub.bin"),
-            prefetchStrategy: .progressive
+            downloadMode: .progressive
         )
 
         session.requestRange(start: 0, end: 2048)
@@ -205,7 +205,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
         let session = cache.createSession(
             key: server.url("/full.bin"),
             url: server.url("/full.bin"),
-            prefetchStrategy: .full
+            downloadMode: .full
         )
 
         session.requestRange(start: 0, end: Int64(payload.count))
@@ -226,7 +226,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
         let session = cache.createSession(
             key: server.url("/chunked.bin"),
             url: server.url("/chunked.bin"),
-            prefetchStrategy: .progressive
+            downloadMode: .progressive
         )
 
         session.requestRange(start: 0, end: Int64(payload.count))
@@ -258,7 +258,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
         let session1 = cache.createSession(
             key: server.url("/cached.bin"),
             url: server.url("/cached.bin"),
-            prefetchStrategy: .progressive
+            downloadMode: .progressive
         )
         session1.requestRange(start: 0, end: Int64(payload.count))
         Thread.sleep(forTimeInterval: 1.5)
@@ -271,7 +271,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
         let session2 = cache.createSession(
             key: server.url("/cached.bin"),
             url: server.url("/cached.bin"),
-            prefetchStrategy: .progressive,
+            downloadMode: .progressive,
             strategy: .cacheFirst
         )
         session2.requestRange(start: 0, end: Int64(payload.count))
@@ -289,7 +289,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
         let session = cache.createSession(
             key: "http://example.com/missing.bin",
             url: "http://example.com/missing.bin",
-            prefetchStrategy: .progressive,
+            downloadMode: .progressive,
             strategy: .cacheOnly
         )
 
@@ -311,8 +311,8 @@ final class StreamingSessionPipelineTests: XCTestCase {
 
         let url = server.url("/multi.bin")
 
-        let s1 = cache.createSession(key: url, url: url, prefetchStrategy: .progressive)
-        let s2 = cache.createSession(key: url, url: url, prefetchStrategy: .progressive)
+        let s1 = cache.createSession(key: url, url: url, downloadMode: .progressive)
+        let s2 = cache.createSession(key: url, url: url, downloadMode: .progressive)
 
         s1.requestRange(start: 0, end: Int64(payload.count))
         s2.requestRange(start: 0, end: Int64(payload.count))
@@ -397,7 +397,7 @@ final class CacheResourceLoaderDelegateTests: XCTestCase {
             originalURL: original,
             contentLength: 1_000_000,
             contentType: "public.mpeg-4",
-            prefetchStrategy: .progressive
+            downloadMode: .progressive
         )
 
         XCTAssertEqual(delegate.contentLength, 1_000_000)
@@ -424,7 +424,7 @@ final class CacheResourceLoaderDelegateTests: XCTestCase {
             key: server.url("/head-test.mp4"),
             originalURL: original,
             contentLength: -1,
-            prefetchStrategy: .progressive
+            downloadMode: .progressive
         )
 
         // Since data is cached, getTotalSize should return the size without HEAD
@@ -439,7 +439,7 @@ final class CacheResourceLoaderDelegateTests: XCTestCase {
         let asset = cache.streamingAsset(
             for: original,
             contentLength: 10_000,
-            prefetchStrategy: .full
+            downloadMode: .full
         )
 
         let delegate = MediaCache.resourceLoaderDelegate(for: asset)
@@ -454,7 +454,7 @@ final class CacheResourceLoaderDelegateTests: XCTestCase {
         let asset = cache.streamingAsset(
             for: original,
             contentLength: 20_000,
-            prefetchStrategy: .progressive
+            downloadMode: .progressive
         )
 
         let delegate = MediaCache.resourceLoaderDelegate(for: asset)
@@ -469,7 +469,7 @@ final class CacheResourceLoaderDelegateTests: XCTestCase {
         let asset = cache.streamingAsset(
             for: original,
             contentLength: 10_000_000,
-            prefetchStrategy: .full
+            downloadMode: .full
         )
 
         let delegate = MediaCache.resourceLoaderDelegate(for: asset)
@@ -493,7 +493,7 @@ final class CacheResourceLoaderDelegateTests: XCTestCase {
                 key: original.absoluteString,
                 originalURL: original,
                 contentLength: 1000,
-                prefetchStrategy: .progressive
+                downloadMode: .progressive
             )
             weakDelegate = delegate
             XCTAssertNotNil(weakDelegate)
