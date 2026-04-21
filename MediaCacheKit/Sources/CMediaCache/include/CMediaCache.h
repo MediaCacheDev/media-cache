@@ -74,6 +74,12 @@ typedef struct {
     int64_t prefetch_seconds;           /* 0 = no seconds-based prefetch; ignored when prefetch_bytes > 0 */
     int64_t buffer_ahead_ms;            /* 0 = use default (10000ms) */
     int default_download_mode;      /* MC_DOWNLOAD_MODE_PROGRESSIVE (0) or MC_DOWNLOAD_MODE_FULL (1) */
+
+    /* Cache plugins (opaque handles from mc_create_cache_plugin_from_factory*).
+       Ownership transfers to the cache; each handle is consumed by mc_create
+       and deleted when the cache is destroyed. NULL / plugin_count=0 disables. */
+    void** plugins;
+    int plugin_count;
 } mc_config_t;
 
 /* Lifecycle */
@@ -267,6 +273,29 @@ void* mc_create_eviction_policy_from_factory(const char* type_name);
 void* mc_create_eviction_policy_from_factory_with_dict(
     const char* type_name, const void* _Nullable config_dict);
 int   mc_has_eviction_policy_factory(const char* type_name);
+
+/* ───────────────────────── Cache Plugins ─────────────────────────────
+
+   Same story as the eviction-policy factory registry above — hybrid SDKs
+   register plugins by NAME (string identifier + scalar config map) to
+   keep data-heavy bytes off the language bridge. Users drop a C++ file
+   into their native target that calls:
+
+       #include <mediacache/cache_plugin.h>
+       mediacache::registerCachePluginFactory("my-plugin", createMyPlugin);
+
+   Then from Swift / Obj-C / RN JS / Capacitor TS / Flutter Dart they
+   pass the type name + optional scalar config. The C wrappers below
+   return an opaque handle that must be fed into mc_config_t.plugins[]
+   (ownership transfers to the cache on mc_create). */
+void* mc_create_cache_plugin_from_factory(const char* type_name);
+/** With typed config dictionary (NSDictionary* / Map<String, Any>). Values
+    may be NSNumber (Int/Double/Bool) or NSString. NULL is empty-map. */
+void* mc_create_cache_plugin_from_factory_with_dict(
+    const char* type_name, const void* _Nullable config_dict);
+int   mc_has_cache_plugin_factory(const char* type_name);
+/** Dispose a handle that was never consumed by mc_create (leaks otherwise). */
+void  mc_destroy_cache_plugin_handle(void* handle);
 
 #ifdef __cplusplus
 }

@@ -29,6 +29,7 @@ set(MC_SOURCES
     src/download_manager.cpp
     src/eviction_policy.cpp
     src/eviction_manager.cpp
+    src/cache_plugin.cpp
     src/invalidation.cpp
     src/strategy_engine.cpp
     src/platform_http_mock.cpp
@@ -110,6 +111,7 @@ if(MC_BUILD_TESTS)
         tests/test_retry.cpp
         tests/test_metrics_collector.cpp
         tests/test_eviction_factory.cpp
+        tests/test_cache_plugins.cpp
         tests/test_ttl.cpp
         tests/test_strategy_lifecycle.cpp
         tests/test_video_chunk_eviction.cpp

@@ -89,6 +89,27 @@ describe("serializeConfig", () => {
     expect(result.evictionPolicy).toBe("lru");
     expect(result.ignoreServerHeaders).toBe(true);
   });
+
+  it("serializes cache plugins: string shorthand, object form, filters non-scalar values", () => {
+    const result = serializeConfig({
+      name: "t",
+      plugins: [
+        "simple-plugin",
+        { type: "encrypt", key: 42, mode: "xor", verbose: true },
+        // Non-scalar values should be stripped — no bridge crossings for large data.
+        { type: "hash", payload: { nested: "stuff" } as unknown as string, scalar: "ok" },
+      ],
+    });
+    expect(result.plugins).toHaveLength(3);
+    expect(result.plugins[0]).toEqual({ type: "simple-plugin" });
+    expect(result.plugins[1]).toEqual({ type: "encrypt", key: 42, mode: "xor", verbose: true });
+    expect(result.plugins[2]).toEqual({ type: "hash", scalar: "ok" });
+  });
+
+  it("defaults plugins to empty array when not set", () => {
+    const result = serializeConfig({ name: "t" });
+    expect(result.plugins).toEqual([]);
+  });
 });
 
 // Mock-based MediaCache tests removed — these are covered by Detox device

@@ -127,6 +127,11 @@ public struct CacheConfig: @unchecked Sendable {
     /// basis even when this cache-level default is `false`.
     public let ignoreServerHeaders: Bool
     public let resolveSignedUrl: SignedUrlResolver?
+    /// Native C++ cache plugins registered via `registerCachePluginFactory()` in C++.
+    ///
+    /// Plugins run entirely in C++ — bytes never cross the Swift ↔ C++ bridge. See
+    /// ``NativeCustomCachePlugin`` for how to register and use plugin types.
+    public let plugins: [NativeCustomCachePlugin]
 
     public init(
         basePath: String? = nil,
@@ -147,7 +152,8 @@ public struct CacheConfig: @unchecked Sendable {
         videoChunking: VideoChunkingConfig = VideoChunkingConfig(),
         includeQueryString: Bool = true,
         ignoreServerHeaders: Bool = false,
-        resolveSignedUrl: SignedUrlResolver? = nil
+        resolveSignedUrl: SignedUrlResolver? = nil,
+        plugins: [NativeCustomCachePlugin] = []
     ) {
         if let basePath {
             self.basePath = basePath
@@ -173,6 +179,7 @@ public struct CacheConfig: @unchecked Sendable {
         self.includeQueryString = includeQueryString
         self.ignoreServerHeaders = ignoreServerHeaders
         self.resolveSignedUrl = resolveSignedUrl
+        self.plugins = plugins
     }
 }
 
@@ -336,6 +343,16 @@ public final class MediaCache: @unchecked Sendable {
             ageWeight = builtIn.ageWeight
         }
 
+        // Create fresh C++ plugin instances via the factory registry.
+        // Ownership of each NSValue's pointer is transferred into MCNativeCache,
+        // which moves it into the C++ config and frees the handle.
+        var pluginHandles: [NSValue] = []
+        for plugin in config.plugins {
+            if let h = plugin.createNativeHandle() {
+                pluginHandles.append(NSValue(pointer: h))
+            }
+        }
+
         native = MCNativeCache(
             basePath: config.basePath,
             maxSizeBytes: config.maxSizeBytes,
@@ -371,7 +388,8 @@ public final class MediaCache: @unchecked Sendable {
                     let result = resolver(key)
                     return MCSignedUrlResult(url: result.url, expiresAt: result.expiresAt)
                 }
-            }
+            },
+            plugins: pluginHandles.isEmpty ? nil : pluginHandles
         )
         defaultStrategy = config.defaultStrategy
     }

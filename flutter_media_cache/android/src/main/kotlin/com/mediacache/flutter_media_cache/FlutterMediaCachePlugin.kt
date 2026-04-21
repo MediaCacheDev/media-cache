@@ -347,6 +347,40 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             call.argument<String>("videoChunkDefaultEvictionGranularity") ?: "video"
         val includeQueryString = call.argument<Boolean>("includeQueryString") ?: true
 
+        // Resolve cache plugins to raw C++ handles so the data never crosses
+        // the method channel — only plugin factory names + scalar configs do.
+        val pluginsRaw = call.argument<List<Any>>("plugins")
+        val cachePluginPtrs: LongArray = if (pluginsRaw.isNullOrEmpty()) {
+            LongArray(0)
+        } else {
+            val handles = mutableListOf<Long>()
+            for (entry in pluginsRaw) {
+                val (pType, pCfg) = when (entry) {
+                    is Map<*, *> -> {
+                        val t = entry["type"]?.toString() ?: ""
+                        val cfgMap = mutableMapOf<String, Any>()
+                        for ((k, v) in entry) {
+                            if (k != "type" && k is String) {
+                                if (v is Boolean || v is String || v is Number) cfgMap[k] = v
+                            }
+                        }
+                        t to cfgMap
+                    }
+                    is String -> entry to mutableMapOf()
+                    else -> "" to mutableMapOf()
+                }
+                if (pType.isBlank()) continue
+                val ptr = if (pCfg.isNotEmpty()) {
+                    val json = org.json.JSONObject(pCfg).toString()
+                    NativeBridge.createCachePluginFromFactory(pType, json)
+                } else {
+                    NativeBridge.createCachePluginFromFactory(pType)
+                }
+                if (ptr != 0L) handles.add(ptr)
+            }
+            handles.toLongArray()
+        }
+
         val connectivityPtr = if (retryEnabled != 0 && retryOnReconnect != 0) {
             NativeBridge.createConnectivityObserver()
         } else 0L
@@ -365,7 +399,8 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             idEnabled, idHalfLife, idMinBudget, idSweepInterval,
             videoChunkingEnabled, videoChunkSizeBytes, videoChunkDefaultEvictionGranularity,
             includeQueryString,
-            null
+            null,
+            cachePluginPtrs
         )
 
         result.success(mapOf(

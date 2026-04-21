@@ -12,6 +12,7 @@
 namespace mediacache {
 
 class RangeStore;  // forward declaration
+class CachePluginRegistry;
 
 struct ProactiveSweepConfig {
     bool enabled = false;
@@ -74,10 +75,15 @@ public:
 
     int64_t computeIdleBudget() const;
 
+    /** Non-owning pointer; the MediaCache owns the registry. Plugins may
+        veto individual eviction candidates via `cacheWillEvict`. */
+    void setPluginRegistry(CachePluginRegistry* plugins) { plugins_ = plugins; }
+
 private:
     CacheIndex& index_;
     RangeStore& store_;
     EvictionConfig config_;
+    CachePluginRegistry* plugins_ = nullptr;
     std::thread cleanupThread_;
     std::atomic<bool> running_{false};
     std::mutex cvMutex_;

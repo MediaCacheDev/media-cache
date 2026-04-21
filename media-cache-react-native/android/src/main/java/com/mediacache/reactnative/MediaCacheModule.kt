@@ -21,6 +21,7 @@ import com.mediacache.LFUEvictionPolicy
 import com.mediacache.LRUEvictionPolicy
 import com.mediacache.MediaCache
 import com.mediacache.NativeBridge
+import com.mediacache.NativeCustomCachePlugin
 import com.mediacache.NativeCustomEvictionPolicy
 import com.mediacache.ProactiveSweepConfig
 import com.mediacache.VideoChunkingConfig
@@ -171,6 +172,32 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val idMinBudget = if (config.hasKey("idleDecayMinBudgetBytes")) config.getDouble("idleDecayMinBudgetBytes").toLong() else 0L
                 val idSweepInterval = if (config.hasKey("idleDecaySweepIntervalHours")) config.getDouble("idleDecaySweepIntervalHours") else 12.0
 
+                val plugins = mutableListOf<NativeCustomCachePlugin>()
+                if (config.hasKey("plugins") && config.getType("plugins") == ReadableType.Array) {
+                    val pluginArr = config.getArray("plugins")
+                    if (pluginArr != null) {
+                        for (i in 0 until pluginArr.size()) {
+                            if (pluginArr.getType(i) != ReadableType.Map) continue
+                            val pMap = pluginArr.getMap(i) ?: continue
+                            val pType = if (pMap.hasKey("type")) pMap.getString("type") else null
+                            if (pType.isNullOrBlank()) continue
+                            val pConfig = mutableMapOf<String, Any>()
+                            val pIter = pMap.keySetIterator()
+                            while (pIter.hasNextKey()) {
+                                val key = pIter.nextKey()
+                                if (key == "type") continue
+                                when (pMap.getType(key)) {
+                                    ReadableType.Boolean -> pConfig[key] = pMap.getBoolean(key)
+                                    ReadableType.Number -> pConfig[key] = pMap.getDouble(key)
+                                    ReadableType.String -> pConfig[key] = pMap.getString(key)!!
+                                    else -> {}
+                                }
+                            }
+                            plugins.add(NativeCustomCachePlugin(pType, pConfig))
+                        }
+                    }
+                }
+
                 val cache = MediaCache(CacheConfig(
                     basePath = basePath,
                     maxSizeBytes = maxSizeBytes,
@@ -189,6 +216,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                         defaultEvictionGranularity = config.getString("videoChunkDefaultEvictionGranularity") ?: "video",
                     ),
                     includeQueryString = includeQueryString,
+                    plugins = plugins,
                 ))
                 val id = synchronized(this) {
                     val id = nextInstanceId++

@@ -2,6 +2,7 @@
 #include <mediacache/range_store.h>
 #include <mediacache/eviction_manager.h>
 #include <mediacache/cache_key.h>
+#include <mediacache/cache_plugin.h>
 #include <mediacache/signed_url.h>
 #include <algorithm>
 #include <cctype>
@@ -129,6 +130,26 @@ bool StrategyEngine::isExpired(const CacheEntry& entry) const {
 GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
     std::string key = resolveKey(url, opts);
 
+    // ── Plugin hooks: requestWillStart + cacheKeyWillResolve ─────────
+    // These fire BEFORE we emit MediaRequested so that a plugin-rewritten
+    // key shows up in downstream analytics with the resolved value.
+    PluginContext pluginCtx{url, key, &opts};
+    if (plugins_ && !plugins_->empty()) {
+        try {
+            plugins_->runRequestWillStart(pluginCtx);
+            key = plugins_->runCacheKeyWillResolve(pluginCtx, key);
+            pluginCtx.key = key;
+        } catch (const std::exception& e) {
+            auto recovered = plugins_->runHandlerDidError(pluginCtx, e.what());
+            if (recovered.has_value()) return *recovered;
+            GetResult r{}; r.key = key; r.error = e.what(); return r;
+        } catch (...) {
+            auto recovered = plugins_->runHandlerDidError(pluginCtx, "unknown error");
+            if (recovered.has_value()) return *recovered;
+            GetResult r{}; r.key = key; r.error = "unknown error"; return r;
+        }
+    }
+
     // MediaRequested event
     if (events_) {
         CacheEvent ev{};
@@ -146,20 +167,59 @@ GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
         eviction_.checkAndEvict(key);
     }
 
-    switch (strategy) {
-        case CacheStrategy::CacheFirst:
-            return executeCacheFirst(key, url, opts);
-        case CacheStrategy::NetworkFirst:
-            return executeNetworkFirst(key, url, opts);
-        case CacheStrategy::StaleWhileRevalidate:
-            return executeSWR(key, url, opts);
-        case CacheStrategy::CacheOnly:
-            return executeCacheOnly(key, url, opts);
-        case CacheStrategy::NetworkOnly:
-            return executeNetworkOnly(key, url, opts);
+    // Dispatch wrapped in try/catch so plugin-throwing hooks further down
+    // (cacheWillRead / cacheWillWrite) can still be recovered from.
+    auto dispatch = [&]() -> GetResult {
+        switch (strategy) {
+            case CacheStrategy::CacheFirst:
+                return executeCacheFirst(key, url, opts);
+            case CacheStrategy::NetworkFirst:
+                return executeNetworkFirst(key, url, opts);
+            case CacheStrategy::StaleWhileRevalidate:
+                return executeSWR(key, url, opts);
+            case CacheStrategy::CacheOnly:
+                return executeCacheOnly(key, url, opts);
+            case CacheStrategy::NetworkOnly:
+                return executeNetworkOnly(key, url, opts);
+        }
+        return executeCacheFirst(key, url, opts);
+    };
+
+    if (!plugins_ || plugins_->empty()) {
+        return dispatch();
     }
 
-    return executeCacheFirst(key, url, opts);
+    try {
+        return dispatch();
+    } catch (const std::exception& e) {
+        auto recovered = plugins_->runHandlerDidError(pluginCtx, e.what());
+        if (recovered.has_value()) return *recovered;
+        GetResult r{}; r.key = key; r.error = e.what(); return r;
+    } catch (...) {
+        auto recovered = plugins_->runHandlerDidError(pluginCtx, "unknown error");
+        if (recovered.has_value()) return *recovered;
+        GetResult r{}; r.key = key; r.error = "unknown error"; return r;
+    }
+}
+
+// Helper: fire `cacheWillRead` against the assembled file URI, once per hit
+// path. Safe to call with no plugins registered (becomes a no-op).
+static void applyCacheWillRead(CachePluginRegistry* plugins, const std::string& url,
+                               const std::string& key, const GetOptions* opts,
+                               const std::string& filePath) {
+    if (!plugins || plugins->empty() || filePath.empty()) return;
+    PluginContext ctx{url, key, opts};
+    plugins->runCacheWillRead(ctx, filePath);
+}
+
+// Helper: fire `cacheWillWrite` against the freshly-assembled file URI after
+// a download completes. Called once per successful fetch in fetchAndStoreLeader.
+static void applyCacheWillWrite(CachePluginRegistry* plugins, const std::string& url,
+                                const std::string& key, const GetOptions* opts,
+                                const std::string& filePath) {
+    if (!plugins || plugins->empty() || filePath.empty()) return;
+    PluginContext ctx{url, key, opts};
+    plugins->runCacheWillWrite(ctx, filePath);
 }
 
 GetResult StrategyEngine::executeCacheFirst(const std::string& key, const std::string& url,
@@ -177,6 +237,7 @@ GetResult StrategyEngine::executeCacheFirst(const std::string& key, const std::s
                 result.uri = assembled->string();
             }
         }
+        applyCacheWillRead(plugins_, url, key, &opts, result.uri);
         if (events_) {
             CacheEvent ev{};
             ev.type = EventType::CacheHit;
@@ -216,6 +277,7 @@ GetResult StrategyEngine::executeNetworkFirst(const std::string& key, const std:
                 cached.uri = assembled->string();
             }
         }
+        applyCacheWillRead(plugins_, url, key, &opts, cached.uri);
         if (events_) {
             CacheEvent ev{};
             ev.type = EventType::CacheHit;
@@ -249,6 +311,7 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
                     result.uri = assembled->string();
                 }
             }
+            applyCacheWillRead(plugins_, url, key, &opts, result.uri);
             if (events_) {
                 CacheEvent ev{};
                 ev.type = EventType::CacheHit;
@@ -282,6 +345,7 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
                     result.uri = assembled->string();
                 }
             }
+            applyCacheWillRead(plugins_, url, key, &opts, result.uri);
             if (events_) {
                 CacheEvent ev{};
                 ev.type = EventType::CacheHit;
@@ -383,8 +447,8 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
     return fetchAndStore(key, url, opts);
 }
 
-GetResult StrategyEngine::executeCacheOnly(const std::string& key, const std::string& /*url*/,
-                                           const GetOptions& /*opts*/) {
+GetResult StrategyEngine::executeCacheOnly(const std::string& key, const std::string& url,
+                                           const GetOptions& opts) {
     auto entry = index_.get(key);
     if (entry.has_value() && !isExpired(*entry) && store_.getCachedBytes(key) > 0) {
         eviction_.touch(key);
@@ -398,6 +462,7 @@ GetResult StrategyEngine::executeCacheOnly(const std::string& key, const std::st
                 result.uri = assembled->string();
             }
         }
+        applyCacheWillRead(plugins_, url, key, &opts, result.uri);
         if (events_) {
             CacheEvent ev{};
             ev.type = EventType::CacheHit;
@@ -625,6 +690,7 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
                 result.uri = assembled->string();
             }
         }
+        applyCacheWillRead(plugins_, url, key, &opts, result.uri);
         return result;
     }
 
@@ -705,6 +771,11 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
         }
     }
 
+    // cacheWillWrite fires once per fresh download, after the assembled file
+    // is on disk but before the URI is returned. Plugins may transform the
+    // file in place (encrypt / sign / rewrite).
+    applyCacheWillWrite(plugins_, url, key, &opts, result.uri);
+
     return result;
 }
 
@@ -759,6 +830,10 @@ void StrategyEngine::setIncludeQueryString(bool include) {
 
 void StrategyEngine::setResolveSignedUrl(SignedUrlResolver resolver) {
     resolveSignedUrl_ = std::move(resolver);
+}
+
+void StrategyEngine::setPluginRegistry(CachePluginRegistry* plugins) {
+    plugins_ = plugins;
 }
 
 }  // namespace mediacache

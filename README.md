@@ -3287,6 +3287,186 @@ The decay policy has three knobs. All are neutral by default -- only adjust what
 | Force cache freshness over time | Set `ageWeight` to a small negative (e.g. `-0.01`) |
 | Reward long-term cached items | Set `ageWeight` to a small positive (e.g. `+0.01`) |
 | Domain-specific ordering | Implement `EvictionPolicy` / `IEvictionPolicy` with your own logic |
+| Wrap every cache read/write in your own crypto or hashing | Use a [Cache Plugin](#cache-plugins) |
+
+---
+
+## Cache Plugins
+
+Plugins let you hook into the cache lifecycle — the moments just before the cache resolves a key, reads a cached file, writes a new entry, evicts something, or when a handler errors. Common uses: **encryption / decryption**, **hashing / integrity checking**, **compression**, **request signing**, **custom URL rewriting**, and **audit logging**.
+
+Plugins are intentionally split across two tiers:
+
+| Tier | Where hooks run | Data passed through hooks | Use for |
+|------|----------------|---------------------------|---------|
+| **JS plugins** | JavaScript (web, RN web layer) | `ArrayBuffer` / string | Per-request transforms in browser/web runtimes, or auditing in JS code |
+| **Native C++ plugins** | C++ core (iOS/Android/desktop) | File path (on-disk, zero-copy) | Heavy-duty transforms on native — encryption, hashing, compression |
+
+> **The data-bridge rule.** When running on a hybrid framework (React Native, Capacitor, Flutter), **only the plugin's string type name and scalar config cross the native bridge**, and they do so exactly once, at cache-creation time. Cache bytes **never** cross the bridge for plugin invocations. If you want to encrypt or hash every cache entry on mobile, you must write your plugin in C++ and register it in your app's native code — exactly like the [Custom C++ Eviction Policies](#custom-c-eviction-policies-ios--android) flow.
+
+### The 6 Hooks
+
+| Hook | When it fires | Can mutate / veto? |
+|------|--------------|--------------------|
+| `requestWillStart` | Before any `cache.get()` work begins | Mutate headers / options |
+| `cacheKeyWillResolve` | After the cache key is derived but before lookup | Rewrite the key |
+| `cacheWillRead` | After a cached file is found, before returning it | Transform bytes / file (decrypt, decompress) |
+| `cacheWillWrite` | After a download completes, before writing to cache | Transform bytes / file (encrypt, compress) |
+| `cacheWillEvict` | Before the eviction manager removes an entry | Veto to keep the entry |
+| `handlerDidError` | After any hook throws or a handler fails | Recover by returning a replacement value |
+
+All hooks are **synchronous and blocking** — the cache operation waits for them to complete. For passive observation (analytics, metrics, logging of hits/misses) use the [event system](#event-system) instead; events are async and fire-and-forget.
+
+### JS Plugins (web / JS core)
+
+```typescript
+import { createCache, type MediaCachePlugin } from "media-cache";
+
+const xorEncrypt: MediaCachePlugin = {
+  name: "xor-encrypt",
+  cacheWillWrite: (url, key, bytes) => {
+    // Encrypt before persisting
+    const out = new Uint8Array(bytes);
+    for (let i = 0; i < out.length; i++) out[i] ^= 0x42;
+    return out.buffer;
+  },
+  cacheWillRead: (url, key, bytes) => {
+    // Decrypt on read
+    const out = new Uint8Array(bytes);
+    for (let i = 0; i < out.length; i++) out[i] ^= 0x42;
+    return out.buffer;
+  },
+  handlerDidError: (err, url, key) => {
+    console.warn("cache error:", err, url, key);
+  },
+};
+
+const cache = await createCache({ name: "my-cache", plugins: [xorEncrypt] });
+```
+
+### Native C++ Plugins
+
+Native plugins live in your app's native code and operate on on-disk file paths — no data ever leaves C++.
+
+#### Step 1 — Write the C++ plugin
+
+```cpp
+#include <mediacache/cache_plugin.h>
+#include <fstream>
+#include <vector>
+
+class XorEncryptPlugin : public mediacache::CachePlugin {
+ public:
+  explicit XorEncryptPlugin(uint8_t key) : key_(key) {}
+
+  void cacheWillWrite(const mediacache::PluginContext& ctx,
+                      const std::string& filePath) override {
+    xorFileInPlace(filePath);
+  }
+
+  void cacheWillRead(const mediacache::PluginContext& ctx,
+                     const std::string& filePath) override {
+    xorFileInPlace(filePath);
+  }
+
+ private:
+  void xorFileInPlace(const std::string& path) {
+    std::fstream f(path, std::ios::in | std::ios::out | std::ios::binary);
+    std::vector<char> buf((std::istreambuf_iterator<char>(f)), {});
+    for (auto& b : buf) b ^= key_;
+    f.seekp(0);
+    f.write(buf.data(), buf.size());
+  }
+
+  uint8_t key_;
+};
+
+// Register the factory at library-load time. The `type` string is the
+// name that the host language / hybrid framework passes in `plugins`.
+__attribute__((constructor))
+static void registerPlugins() {
+  mediacache::registerCachePluginFactory(
+    "xor-encrypt",
+    [](const mediacache::CachePluginConfig& cfg) {
+      auto key = mediacache::configInt(cfg, "key", 0x42);
+      return std::make_shared<XorEncryptPlugin>(static_cast<uint8_t>(key));
+    });
+}
+```
+
+Drop the `.cpp` file into your app's native target (CMake on Android, SPM/Xcode on iOS). The `__attribute__((constructor))` ensures the factory is registered before any cache is constructed.
+
+#### Step 2 — Reference it from the host language
+
+**Swift (iOS / MediaCacheKit)**
+
+```swift
+import MediaCacheKit
+
+let cache = MediaCache(config: CacheConfig(
+    basePath: "/path/to/cache",
+    plugins: [
+        NativeCustomCachePlugin(type: "xor-encrypt", config: ["key": 0x42])
+    ]
+))
+```
+
+**Kotlin (Android / mediacache-android)**
+
+```kotlin
+import com.mediacache.*
+
+val cache = MediaCache(CacheConfig(
+    basePath = "/path/to/cache",
+    plugins = listOf(
+        NativeCustomCachePlugin("xor-encrypt", mapOf("key" to 0x42L))
+    )
+))
+```
+
+**React Native / Capacitor / Flutter**
+
+Only the factory name + scalar config cross the bridge — no callbacks, no data:
+
+```typescript
+// React Native
+await MediaCache.create({
+  name: "my-cache",
+  plugins: [{ type: "xor-encrypt", key: 0x42 }],
+});
+
+// Capacitor
+await MediaCachePlugin.create({
+  config: {
+    name: "my-cache",
+    plugins: [{ type: "xor-encrypt", key: 0x42 }],
+  },
+});
+```
+
+```dart
+// Flutter
+final cache = await MediaCache.create(CacheConfig(
+  basePath: 'my-cache',
+  plugins: const [
+    CachePluginConfig('xor-encrypt', {'key': 0x42}),
+  ],
+));
+```
+
+The C++ factory receives the scalar config (`int`, `double`, `String`, `bool` only) and instantiates the plugin natively. From that point on, every `cacheWillRead` / `cacheWillWrite` runs entirely in C++ on the on-disk file — **zero bridge traffic** per cache operation.
+
+#### Writing your own integrity-check plugin
+
+The cache does not ship a built-in content-integrity feature — you own the trust model. The plugin system gives you the hooks you need; here is a sketch:
+
+```cpp
+// cacheWillWrite: compute SHA-256 and store it alongside the file
+// cacheWillRead:  recompute SHA-256 and compare — on mismatch, throw;
+//                 the handlerDidError hook can then force a refetch.
+```
+
+For a server-revalidation model (ETag / If-None-Match / `stale-while-revalidate`), use the [`stale-while-revalidate` strategy](#reactive-stale-while-revalidate) — revalidation is already built in.
 
 ---
 

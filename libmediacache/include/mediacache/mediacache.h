@@ -75,6 +75,12 @@ typedef struct {
     // Config-level signed URL resolver (optional). Same signature as per-request one.
     int64_t (*resolve_signed_url)(const char* key, char* url_out, int url_out_size, void* ctx);
     void* resolve_signed_url_ctx;
+
+    // Cache plugins (opaque handles from mc_create_cache_plugin_from_factory*).
+    // Ownership transfers to the cache; each handle is consumed by mc_create
+    // and deleted when the cache is destroyed.
+    void** plugins;
+    int plugin_count;
 } mc_config_t;
 
 // Lifecycle
@@ -254,6 +260,33 @@ typedef void (*mc_event_callback_t)(int event_type, const char* key,
                                      int64_t size_bytes, double percent, void* user_data);
 int mc_on_event(mc_cache_t cache, int event_type, mc_event_callback_t callback, void* user_data);
 void mc_remove_event(mc_cache_t cache, int listener_id);
+
+// ───────────────────────── Cache Plugins ─────────────────────────────
+//
+// Plugin factory registry — mirrors the eviction-policy story (see
+// eviction_policy.h). Hybrid SDKs (RN / Capacitor / Flutter) MUST NOT
+// cross the bridge with plugin bytes. Instead, users drop a .cpp into
+// their native target and register a factory:
+//
+//     #include <mediacache/cache_plugin.h>
+//     __attribute__((constructor))
+//     static void reg() {
+//         mediacache::registerCachePluginFactory("my-encrypt", createMyPlugin);
+//     }
+//
+// From the host language they then pass only the type name + a scalar
+// config map. All hook byte transforms run purely in C++.
+//
+// The C API helper functions that expose the factory registry to host
+// languages (mc_create_cache_plugin_from_factory,
+// mc_has_cache_plugin_factory, mc_destroy_cache_plugin_handle,
+// mc_create_cache_plugin_from_factory_with_dict) are defined per-platform:
+//  - MediaCacheKit/Sources/CMediaCache/MCNativeCache.mm   (iOS / macOS — NSDictionary)
+//  - mediacache-android/src/main/cpp/jni_bridge.cpp        (Android — jobject/JSON)
+//  - flutter bindings (when added)                         (Dart — JSON)
+//
+// This keeps ObjC / JNI shims isolated to their own translation units
+// while the portable C API stays runtime-free.
 
 #ifdef __cplusplus
 }

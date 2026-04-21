@@ -25,9 +25,18 @@ let package = Package(
             dependencies: ["CMediaCache"],
             path: "Sources/MediaCacheKit"
         ),
+        .target(
+            name: "CMediaCacheTestSupport",
+            dependencies: ["CMediaCache"],
+            path: "Tests/CMediaCacheTestSupport",
+            publicHeadersPath: "include",
+            cxxSettings: [
+                .headerSearchPath("../../Sources/CMediaCache/private_headers"),
+            ]
+        ),
         .testTarget(
             name: "MediaCacheKitTests",
-            dependencies: ["MediaCacheKit"],
+            dependencies: ["MediaCacheKit", "CMediaCacheTestSupport"],
             path: "Tests/MediaCacheKitTests"
         ),
     ],

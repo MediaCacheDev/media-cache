@@ -13,6 +13,7 @@ namespace mediacache {
 
 class RangeStore;
 class EvictionManager;
+class CachePluginRegistry;
 
 enum class CacheStrategy {
     CacheFirst,
@@ -79,6 +80,9 @@ public:
     void setIgnoreServerHeaders(bool ignore);
     void setIncludeQueryString(bool include);
     void setResolveSignedUrl(SignedUrlResolver resolver);
+    /** Non-owning pointer; the MediaCache owns the registry. Pass nullptr
+        to detach (e.g. during teardown). */
+    void setPluginRegistry(CachePluginRegistry* plugins);
 
 private:
     CacheIndex& index_;
@@ -86,6 +90,7 @@ private:
     DownloadManager& downloads_;
     EvictionManager& eviction_;
     EventEmitter* events_ = nullptr;
+    CachePluginRegistry* plugins_ = nullptr;
     CacheStrategy defaultStrategy_ = CacheStrategy::CacheFirst;
     int64_t defaultTTL_ = kTtlUnset;
     bool ignoreServerHeaders_ = false;

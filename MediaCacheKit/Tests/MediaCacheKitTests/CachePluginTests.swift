@@ -1,0 +1,195 @@
+import XCTest
+import CMediaCache
+import CMediaCacheTestSupport
+@testable import MediaCacheKit
+
+final class CachePluginTests: XCTestCase {
+
+    override func setUp() {
+        super.setUp()
+        // Idempotent — registers `mc-test-marker` / `mc-test-key-rewriter` once.
+        mc_test_register_test_plugins()
+        mc_test_marker_reset()
+    }
+
+    // MARK: - Factory-registry surface
+
+    func testFactoryRegistered_afterSetup() {
+        XCTAssertTrue(NativeCustomCachePlugin.isRegistered(type: "mc-test-marker"))
+        XCTAssertTrue(NativeCustomCachePlugin.isRegistered(type: "mc-test-key-rewriter"))
+    }
+
+    func testFactoryNotRegistered_returnsFalse() {
+        XCTAssertFalse(NativeCustomCachePlugin.isRegistered(type: "mc-nonexistent"))
+    }
+
+    func testCreateNativeHandle_succeeds_whenFactoryRegistered() {
+        let plugin = NativeCustomCachePlugin(type: "mc-test-marker", config: ["id": "unit-a"])
+        let handle = plugin.createNativeHandle()
+        XCTAssertNotNil(handle)
+        // Handle ownership normally transfers to MCNativeCache; since we never
+        // pass it in here, manually release via the C API to avoid a leak.
+        mc_destroy_cache_plugin_handle(handle)
+    }
+
+    func testCreateNativeHandle_returnsNil_whenFactoryMissing() {
+        let plugin = NativeCustomCachePlugin(type: "mc-no-such-factory")
+        XCTAssertNil(plugin.createNativeHandle())
+    }
+
+    // MARK: - End-to-end plugin execution
+
+    func testPluginFiresOnEveryGet() throws {
+        let server = try makeServer(body: "plugin-body-1")
+        defer { server.stop() }
+
+        let cache = makeCache(
+            basePath: makeTempDir(),
+            plugins: [
+                NativeCustomCachePlugin(
+                    type: "mc-test-marker",
+                    config: ["id": "e2e-basic"]
+                )
+            ]
+        )
+
+        let url = server.url("/alpha")
+        _ = cache.get(url)
+        // Second call — plugin should fire again.
+        _ = cache.get(url)
+        _ = cache.get(url)
+
+        XCTAssertGreaterThanOrEqual(mc_test_marker_get_request_count("e2e-basic"), 3)
+        XCTAssertEqual(String(cString: mc_test_marker_last_url("e2e-basic")!), url)
+    }
+
+    func testPluginScalarConfigCrossesBridge() throws {
+        let server = try makeServer(body: "scalar-config-body")
+        defer { server.stop() }
+
+        // Two independent markers, distinguished only by scalar config.
+        let cache = makeCache(
+            basePath: makeTempDir(),
+            plugins: [
+                NativeCustomCachePlugin(type: "mc-test-marker", config: ["id": "marker-a"]),
+                NativeCustomCachePlugin(type: "mc-test-marker", config: ["id": "marker-b"]),
+            ]
+        )
+        _ = cache.get(server.url("/a"))
+
+        XCTAssertEqual(mc_test_marker_get_request_count("marker-a"), 1)
+        XCTAssertEqual(mc_test_marker_get_request_count("marker-b"), 1)
+        XCTAssertEqual(mc_test_marker_get_request_count("default"), 0)
+    }
+
+    func testKeyRewriterPluginChangesCacheKey() throws {
+        let server = try makeServer(body: "rewriter-body")
+        defer { server.stop() }
+
+        let cache = makeCache(
+            basePath: makeTempDir(),
+            plugins: [
+                NativeCustomCachePlugin(
+                    type: "mc-test-key-rewriter",
+                    config: ["prefix": "plug-"]
+                )
+            ]
+        )
+
+        let result = cache.get(server.url("/foo"))
+        XCTAssertNotNil(result)
+        // The key-rewriter plugin prepends "plug-" to whatever cacheKey the
+        // native core resolved, so the final stored key must start with it.
+        XCTAssertTrue(
+            result?.key.hasPrefix("plug-") ?? false,
+            "expected key to start with 'plug-' but got '\(result?.key ?? "<nil>")'"
+        )
+    }
+
+    func testUnregisteredPluginIsSkipped_cacheStillFunctional() throws {
+        let server = try makeServer(body: "skip-body")
+        defer { server.stop() }
+
+        // Pass a plugin whose factory is NOT registered. createNativeHandle()
+        // returns nil, and MediaCache should tolerate that without crashing.
+        let cache = makeCache(
+            basePath: makeTempDir(),
+            plugins: [
+                NativeCustomCachePlugin(type: "mc-totally-unknown"),
+                NativeCustomCachePlugin(type: "mc-test-marker", config: ["id": "tolerant"]),
+            ]
+        )
+        _ = cache.get(server.url("/tolerant"))
+
+        XCTAssertEqual(mc_test_marker_get_request_count("tolerant"), 1)
+    }
+
+    // MARK: - Helpers
+
+    private func makeTempDir() -> String {
+        let path = NSTemporaryDirectory() +
+            "media-cache-plugin-tests-\(UUID().uuidString)"
+        try? FileManager.default.createDirectory(
+            atPath: path, withIntermediateDirectories: true)
+        return path
+    }
+
+    private func makeCache(basePath: String,
+                           plugins: [NativeCustomCachePlugin]) -> MediaCache {
+        let cfg = CacheConfig(
+            basePath: basePath,
+            maxSizeBytes: 10 * 1024 * 1024,
+            defaultTTL: -1,
+            plugins: plugins
+        )
+        return MediaCache(config: cfg)
+    }
+
+    private func makeServer(body: String) throws -> PluginTestHTTPServer {
+        let s = PluginTestHTTPServer(body: body)
+        try s.start()
+        return s
+    }
+}
+
+// ───────────────────────── Lightweight HTTP server ─────────────────────────
+//
+// Minimal stand-alone HTTP server tailored to these plugin tests. We keep it
+// deliberately simple (one fixed body, always 200) so the tests stay focused
+// on verifying plugin wiring, not fetcher state machines.
+
+import Network
+
+private final class PluginTestHTTPServer {
+    private var listener: NWListener!
+    private let queue = DispatchQueue(label: "plugin-tests-http", attributes: .concurrent)
+    private let body: Data
+    var port: UInt16 { listener.port!.rawValue }
+
+    init(body: String) { self.body = Data(body.utf8) }
+
+    func url(_ path: String) -> String { "http://127.0.0.1:\(port)\(path)" }
+
+    func start() throws {
+        listener = try NWListener(using: .tcp, on: .any)
+        let ready = DispatchSemaphore(value: 0)
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
+        listener.newConnectionHandler = { [weak self] c in self?.handle(c) }
+        listener.start(queue: queue)
+        ready.wait()
+    }
+
+    func stop() { listener.cancel() }
+
+    private func handle(_ c: NWConnection) {
+        c.start(queue: queue)
+        c.receive(minimumIncompleteLength: 1, maximumLength: 65536) {
+            [body] _, _, _, _ in
+            let hdr = "HTTP/1.1 200 OK\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+            var data = Data(hdr.utf8)
+            data.append(body)
+            c.send(content: data,
+                   completion: .contentProcessed { _ in c.cancel() })
+        }
+    }
+}

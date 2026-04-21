@@ -1,5 +1,6 @@
 #include <mediacache/eviction_manager.h>
 #include <mediacache/range_store.h>
+#include <mediacache/cache_plugin.h>
 #include <chrono>
 #include <cmath>
 #include <algorithm>
@@ -113,6 +114,13 @@ int EvictionManager::evictByPolicy(int64_t targetSize) {
             auto entry = index_.get(key);
             if (!entry.has_value()) continue;
             if (entry->pinned) continue;
+
+            // Plugin veto. Plugins may block eviction of specific keys
+            // (e.g. pinned-via-user-logic, currently-in-use by the app).
+            if (plugins_ && !plugins_->empty()) {
+                PluginContext pctx{entry->url, key, nullptr};
+                if (!plugins_->runCacheWillEvict(pctx, key)) continue;
+            }
 
             if (!entry->parentKey.empty()) {
                 // Evicting a chunk

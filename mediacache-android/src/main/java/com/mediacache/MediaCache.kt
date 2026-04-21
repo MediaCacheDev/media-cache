@@ -106,6 +106,13 @@ data class CacheConfig(
     val videoChunking: VideoChunkingConfig = VideoChunkingConfig(),
     val includeQueryString: Boolean = true,
     val resolveSignedUrl: SignedUrlResolver? = null,
+    /**
+     * Native C++ cache plugins registered via `registerCachePluginFactory()` in C++.
+     *
+     * Plugins run entirely in C++ — bytes never cross the Kotlin ↔ C++ bridge.
+     * See [NativeCustomCachePlugin] for how to register and use plugin types.
+     */
+    val plugins: List<NativeCustomCachePlugin> = emptyList(),
 )
 
 data class CacheResult(
@@ -791,6 +798,14 @@ class MediaCache private constructor(nativePtr: Long) {
             val nativeCustom = policy as? NativeCustomEvictionPolicy
             val builtIn = policy as? BuiltInEvictionPolicy
             val customHandle = nativeCustom?.createNativeHandle() ?: 0L
+
+            // Create fresh C++ plugin instances via the factory registry.
+            // Ownership of each non-zero handle transfers to native code, which
+            // moves it into MediaCacheConfig::plugins and frees it.
+            val pluginHandles = LongArray(config.plugins.size).also { arr ->
+                config.plugins.forEachIndexed { i, p -> arr[i] = p.createNativeHandle() }
+            }
+
             val ptr = NativeBridge.createCacheWithHttp(
                 config.basePath, config.maxSizeBytes,
                 config.defaultStrategy.value, config.defaultTTL,
@@ -819,7 +834,8 @@ class MediaCache private constructor(nativePtr: Long) {
                 config.videoChunking.chunkSizeBytes,
                 config.videoChunking.defaultEvictionGranularity,
                 config.includeQueryString,
-                config.resolveSignedUrl
+                config.resolveSignedUrl,
+                pluginHandles
             )
             pendingData[ptr] = Pair(connPtr, config.defaultStrategy.value)
             return ptr

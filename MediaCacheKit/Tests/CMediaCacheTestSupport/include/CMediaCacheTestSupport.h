@@ -1,0 +1,42 @@
+#ifndef CMEDIACACHE_TEST_SUPPORT_H
+#define CMEDIACACHE_TEST_SUPPORT_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Idempotent. Registers the `mc-test-marker` and `mc-test-key-rewriter`
+ * factories with the shared `CachePlugin` factory registry. Call once from
+ * an XCTestCase `setUp()` before constructing any `MediaCache` that
+ * references these plugin types.
+ *
+ *   - `mc-test-marker`: on each hook firing, increments a counter whose
+ *     name is taken from the plugin config key `"id"` (defaults to
+ *     `"default"`). Also records the last `url` seen in
+ *     `requestWillStart`. Exposed via
+ *     `mc_test_marker_get_request_count()` / `mc_test_marker_last_url()`.
+ *
+ *   - `mc-test-key-rewriter`: rewrites `cacheKey` inside
+ *     `cacheKeyWillResolve` by prepending the config string `"prefix"`
+ *     (default `"t:"`).
+ */
+void mc_test_register_test_plugins(void);
+
+/* Returns the `requestWillStart` firing count for the given marker id.
+ * Returns 0 for unknown ids. Thread-safe. */
+int mc_test_marker_get_request_count(const char* id);
+
+/* Returns a C string of the last URL observed by `mc-test-marker` plugins
+ * with the given id. Returns `NULL` if no URL has been observed. The
+ * returned pointer is owned by the support module and lives until
+ * `mc_test_marker_reset()` is called. Thread-safe for reads only. */
+const char* mc_test_marker_last_url(const char* id);
+
+/* Clears all marker state. Safe to call between test cases. */
+void mc_test_marker_reset(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* CMEDIACACHE_TEST_SUPPORT_H */

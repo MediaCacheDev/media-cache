@@ -1,6 +1,7 @@
 #pragma once
 #include "strategy_engine.h"
 #include "eviction_manager.h"
+#include "cache_plugin.h"
 #include "invalidation.h"
 #include "event_emitter.h"
 #include "streaming_session.h"
@@ -66,6 +67,15 @@ struct MediaCacheConfig {
     VideoPrefetchDefaults videoPrefetch;
     bool includeQueryString = true;
     SignedUrlResolver resolveSignedUrl;
+    /**
+     * Ordered list of cache plugins. Hooks fire in registration order
+     * (see `CachePlugin` for the 6-hook surface). Keep data-heavy logic in
+     * C++ plugins — hybrid SDK users should register plugins via
+     * `registerCachePluginFactory()` from a .cpp dropped into their native
+     * target and reference them by type name from their host language. No
+     * byte buffers cross the bridge.
+     */
+    std::vector<std::shared_ptr<CachePlugin>> plugins;
 };
 
 class MediaCache {
@@ -164,6 +174,7 @@ public:
 
 private:
     MediaCacheConfig config_;
+    std::unique_ptr<CachePluginRegistry> pluginRegistry_;
     std::unique_ptr<EventEmitter> events_;
     std::unique_ptr<CacheIndex> index_;
     std::unique_ptr<RangeStore> store_;

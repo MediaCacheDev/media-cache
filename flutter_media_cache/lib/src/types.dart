@@ -86,6 +86,28 @@ class EvictionPolicyWithConfig {
   const EvictionPolicyWithConfig(this.type, [this.config = const {}]);
 }
 
+/// Reference to a native C++ cache plugin registered via
+/// `registerCachePluginFactory()` in your app's native code (iOS:
+/// MediaCacheKit, Android: mediacache-android).
+///
+/// Plugin hook execution (encryption / hashing / signing / compression / …)
+/// runs entirely in C++ — **no cache data ever crosses the Flutter method
+/// channel** for plugin invocations. Only the [type] name and scalar
+/// [config] map cross the channel once during [MediaCache.create].
+///
+/// Example:
+/// ```dart
+/// CachePluginConfig('my-encrypt', {'key': 42, 'mode': 'xor'})
+/// ```
+class CachePluginConfig {
+  /// Required. The C++ factory name registered via `registerCachePluginFactory()`.
+  final String type;
+  /// Scalar config values: `int`, `double`, `String`, or `bool`.
+  final Map<String, Object> config;
+
+  const CachePluginConfig(this.type, [this.config = const {}]);
+}
+
 enum EventType {
   mediaRequested(0),
   downloadStarted(1),
@@ -206,6 +228,20 @@ class CacheConfig {
   final bool ignoreServerHeaders;
   final SignedUrlResolver? resolveSignedUrl;
 
+  /// Native C++ cache plugins registered via `registerCachePluginFactory()`
+  /// in your app's native code. Each entry can be:
+  ///
+  /// * A `String` — factory name with default (empty) config.
+  /// * A [CachePluginConfig] — factory name + scalar config map.
+  ///
+  /// Plugin hook logic runs entirely in C++; no cache data crosses the
+  /// Flutter method channel during plugin execution. Only the factory name
+  /// and scalar config cross the channel once, during [MediaCache.create].
+  ///
+  /// Ignored on Flutter web (plugins there are wired via the JS plugin
+  /// interface from the web runtime instead).
+  final List<Object> plugins;
+
   // ── Web-only configuration ──────────────────────────────────────────
 
   /// Storage backend for Flutter web. Ignored on native platforms.
@@ -246,6 +282,7 @@ class CacheConfig {
     this.includeQueryString = true,
     this.ignoreServerHeaders = false,
     this.resolveSignedUrl,
+    this.plugins = const [],
     this.webStorageType = WebStorageType.indexeddb,
     this.webCacheName = 'media-cache',
     this.webServiceWorkerUrl,

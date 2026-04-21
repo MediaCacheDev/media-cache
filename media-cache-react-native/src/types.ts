@@ -226,6 +226,29 @@ export interface MediaCacheConfig {
   resolveSignedUrl?: SignedUrlResolver;
   /** Video chunking: split cached videos into evictable chunks. */
   videoChunking?: VideoChunkingConfig;
+  /**
+   * Native C++ cache plugins registered via `registerCachePluginFactory()`
+   * in your app's native code.
+   *
+   * Plugin hook logic (encryption / hashing / signing / compression / …)
+   * runs entirely in C++ — **no cache data ever crosses the JS bridge**
+   * for plugin execution. Only the plugin's **string type name** and
+   * optional **scalar config** cross the bridge once during cache
+   * construction.
+   *
+   * String shorthand: `'my-encrypt'` — resolves to the factory named
+   * `"my-encrypt"` with default (empty) config.
+   *
+   * Object: `{ type: 'my-encrypt', key: 42, mode: 'xor' }` — forwards
+   * the scalar params to the factory.
+   *
+   * See README § "Cache Plugins" for how to register plugin factories
+   * in your native code.
+   */
+  plugins?: Array<
+    | string
+    | { type: string; [param: string]: number | string | boolean }
+  >;
 }
 
 export interface VideoChunkingConfig {
@@ -279,6 +302,9 @@ export interface NativeCreateConfig {
   videoChunkingEnabled: boolean;
   videoChunkSizeBytes: number;
   videoChunkDefaultEvictionGranularity: string;
+  /** Plugins, serialized as an array of `{ type, ...scalarParams }` objects.
+   *  Only string factory names + scalar config values cross the bridge. */
+  plugins: Array<{ type: string; [param: string]: number | string | boolean }>;
 }
 
 /**

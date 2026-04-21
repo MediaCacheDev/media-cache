@@ -68,6 +68,15 @@ class MediaCacheChannel {
       'videoChunkDefaultEvictionGranularity': config.videoChunking?.defaultEvictionGranularity ?? 'video',
       'includeQueryString': config.includeQueryString,
       'configIgnoreServerHeaders': config.ignoreServerHeaders ? 1 : 0,
+      'plugins': config.plugins.map((p) {
+        if (p is CachePluginConfig) {
+          return {'type': p.type, ...p.config};
+        }
+        if (p is String) {
+          return {'type': p};
+        }
+        return {'type': p.toString()};
+      }).toList(),
     });
     _cachePtr = (result!['cachePtr'] as num).toInt();
     _connectivityPtr = (result['connectivityPtr'] as num).toInt();

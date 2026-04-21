@@ -26,7 +26,11 @@ object NativeBridge {
         videoChunkingEnabled: Int, videoChunkSizeBytes: Long,
         videoChunkDefaultEvictionGranularity: String,
         includeQueryString: Boolean,
-        resolver: Any?
+        resolver: Any?,
+        // Cache plugin handles obtained via createCachePluginFromFactory(type)
+        // or createCachePluginFromFactory(type, configJson). Empty/zero entries
+        // are skipped by the JNI layer. Ownership transfers to native code.
+        cachePluginPtrs: LongArray
     ): Long
     external fun destroyCache(ptr: Long)
 
@@ -120,4 +124,13 @@ object NativeBridge {
     external fun createEvictionPolicyFromFactory(typeName: String): Long
     external fun createEvictionPolicyFromFactory(typeName: String, configJson: String): Long
     external fun hasEvictionPolicyFactory(typeName: String): Boolean
+
+    // Cache plugin factory registry — mirrors the eviction policy surface.
+    // Plugin instances are constructed in C++ via the user's registered
+    // factory; nothing about per-hook execution crosses the JNI bridge.
+    external fun createCachePluginFromFactory(typeName: String): Long
+    external fun createCachePluginFromFactory(typeName: String, configJson: String): Long
+    external fun hasCachePluginFactory(typeName: String): Boolean
+    // Dispose a handle that was never consumed by createCacheWithHttp().
+    external fun destroyCachePluginHandle(handle: Long)
 }

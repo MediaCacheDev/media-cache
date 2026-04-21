@@ -134,7 +134,8 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
              includeQueryString:(BOOL)includeQueryString
             ignoreServerHeaders:(BOOL)ignoreServerHeaders
-          resolveSignedUrl:(nullable MCSignedUrlResolverBlock)resolveSignedUrl;
+          resolveSignedUrl:(nullable MCSignedUrlResolverBlock)resolveSignedUrl
+                        plugins:(nullable NSArray<NSValue *> *)plugins;
 
 - (MCGetResult *)get:(NSString *)url options:(nullable MCGetOptions *)opts;
 - (BOOL)has:(NSString *)key;

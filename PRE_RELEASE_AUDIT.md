@@ -217,4 +217,10 @@ Ordered by fix/remove effort and release risk:
 
 - JS unit test for `cache.prefetch([urls])` (there is none).
 - Capacitor iOS Maestro step covering `getEntry` specifically (would have caught A2).
-- Plugin-system tests once Phase C-F lands (C++ GTests for `registerPlugin` + hook dispatch; Swift/Kotlin unit tests; RN/Capacitor/Flutter bridge tests for host-language plugins).
+- ~~Plugin-system tests once Phase C-F lands~~ ✅ **Landed 2026-04** (all six phases A-F complete):
+  - **Phase A (integrity removal):** see §D.
+  - **Phase B (JS hook surface):** trimmed to 6 sync/blocking hooks — `requestWillStart`, `cacheKeyWillResolve`, `cacheWillRead`, `cacheWillWrite`, `cacheWillEvict`, `handlerDidError`. Dropped 6 observational hooks (use the event system for those).
+  - **Phase C (C++ core):** abstract `CachePlugin` interface + thread-safe factory registry + `CachePluginRegistry` dispatcher wired into `StrategyEngine` and `EvictionManager`. 13 new GTests in `test_cache_plugins.cpp`. Hooks operate on file paths so mmap / on-disk transforms stay zero-copy.
+  - **Phase D (Swift + Kotlin):** `NativeCustomCachePlugin` in both `MediaCacheKit` and `mediacache-android` that resolves a C++ factory by string name with a scalar config map. 8 new Swift tests (including `CMediaCacheTestSupport` for registering test plugins into the C++ registry) + JVM + JNI-instrumented tests.
+  - **Phase E (hybrid SDKs):** RN (TS + iOS/Android native modules), Capacitor (TS + iOS/Android plugin), Flutter (Dart + iOS/Android channel handler) thread a `plugins: [{ type, ...scalarConfig } | string]` array from the host language through to C++ **without ever crossing the bridge with data** — only factory names + scalar config cross, and only once, at cache-creation time. Data-heavy plugin logic stays in user-authored C++ (same pattern as Custom C++ Eviction Policies). RN + Flutter + Capacitor all have serialisation tests covering both string-shorthand and object-form, default empty behaviour, and the no-large-data guarantee.
+  - **Phase F (docs):** README "Cache Plugins" section (the 6 hooks, JS plugin example, full C++ factory + cross-language wiring walkthrough). TEST_MATRIX plugin row now lists all concrete test counts per layer.

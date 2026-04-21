@@ -32,6 +32,7 @@ import com.mediacache.LFUEvictionPolicy
 import com.mediacache.LRUEvictionPolicy
 import com.mediacache.MediaCache
 import com.mediacache.NativeBridge
+import com.mediacache.NativeCustomCachePlugin
 import com.mediacache.NativeCustomEvictionPolicy
 import com.mediacache.ProactiveSweepConfig
 import com.mediacache.VideoChunkingConfig
@@ -242,6 +243,38 @@ class MediaCachePlugin : Plugin() {
             defaultEvictionGranularity = chunkingObj?.optString("defaultEvictionGranularity", "video") ?: "video",
         )
 
+        val plugins = mutableListOf<NativeCustomCachePlugin>()
+        val pluginsRaw = config.optJSONArray("plugins")
+        if (pluginsRaw != null) {
+            for (i in 0 until pluginsRaw.length()) {
+                val entry = pluginsRaw.opt(i)
+                val (pType, pCfg) = when (entry) {
+                    is String -> entry to mutableMapOf<String, Any>()
+                    is org.json.JSONObject -> {
+                        val t = entry.optString("type", "")
+                        val cfgMap = mutableMapOf<String, Any>()
+                        val keys = entry.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            if (k == "type") continue
+                            val v = entry.opt(k)
+                            when (v) {
+                                is Boolean -> cfgMap[k] = v
+                                is Number -> cfgMap[k] = v.toDouble()
+                                is String -> cfgMap[k] = v
+                                else -> {}
+                            }
+                        }
+                        t to cfgMap
+                    }
+                    else -> "" to mutableMapOf()
+                }
+                if (pType.isNotBlank()) {
+                    plugins.add(NativeCustomCachePlugin(pType, pCfg))
+                }
+            }
+        }
+
         val retryBackoffStr = config.optString("retryBackoff", "exponential")
         val retryBackoff = when (retryBackoffStr) {
             "fixed" -> com.mediacache.RetryBackoff.FIXED
@@ -268,6 +301,7 @@ class MediaCachePlugin : Plugin() {
             videoChunking = videoChunking,
             includeQueryString = config.optBoolean("includeQueryString", true),
             ignoreServerHeaders = config.optBoolean("ignoreServerHeaders", false),
+            plugins = plugins,
         )
 
         val cache = MediaCache(cacheConfig)

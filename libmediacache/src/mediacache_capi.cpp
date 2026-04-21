@@ -1,5 +1,6 @@
 #include <mediacache/mediacache.h>
 #include <mediacache/media_cache.h>
+#include <mediacache/cache_plugin.h>
 #include <mediacache/tee_buffer.h>
 #include <mediacache/connectivity_observer.h>
 #include <vector>
@@ -167,6 +168,21 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
             if (expiresAt < 0) return {};
             return { std::string(buf), expiresAt };
         };
+    }
+
+    // Plugin handles — each handle is a heap-allocated
+    // std::shared_ptr<CachePlugin>* produced by the factory helpers below.
+    // Ownership transfers to the cache (the shared_ptr is moved into
+    // cfg.plugins and the heap wrapper is deleted).
+    if (c->plugin_count > 0 && c->plugins) {
+        for (int i = 0; i < c->plugin_count; ++i) {
+            if (!c->plugins[i]) continue;
+            auto* holder = static_cast<std::shared_ptr<CachePlugin>*>(c->plugins[i]);
+            if (holder && *holder) {
+                cfg.plugins.push_back(*holder);
+            }
+            delete holder;
+        }
     }
 
     return cfg;
@@ -624,3 +640,17 @@ size_t mc_compute_tee_capacity(int64_t total_size, double duration_ms) {
 void mc_resize_tee(mc_cache_t cache, const char* key, size_t capacity) {
     cast(cache)->teeBuffer().resize(key, capacity);
 }
+
+// --- Cache plugin factory registry ---
+//
+// The factory helpers (mc_create_cache_plugin_from_factory,
+// mc_has_cache_plugin_factory, mc_destroy_cache_plugin_handle,
+// mc_create_cache_plugin_from_factory_with_dict) are intentionally defined
+// PER-PLATFORM rather than here, mirroring the custom-eviction-policy
+// pattern (see MCNativeCache.mm for iOS and jni_bridge.cpp for Android).
+//
+// Why: the *_with_dict form needs to accept whatever native map type the
+// host language uses (NSDictionary, JNI jobject, etc.) and flatten it into
+// a CachePluginConfig without a bridge crossing per hook. Keeping the
+// conversion code next to the platform shim avoids a universal dependency
+// on ObjC/JNI runtime headers inside the portable capi translation unit.

@@ -1,6 +1,7 @@
 #import <Flutter/Flutter.h>
 #include <mediacache/media_cache.h>
 #include <mediacache/eviction_policy.h>
+#include <mediacache/cache_plugin.h>
 #include <mediacache/connectivity_observer.h>
 #include "../../../MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.h"
 #include <memory>
@@ -447,6 +448,46 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     }
 
     cfg.includeQueryString = boolArg(args, @"includeQueryString", YES);
+
+    // Cache plugins (C++ factories registered via
+    // mediacache::registerCachePluginFactory in app code). Only the factory
+    // type name + scalar config cross the Flutter method channel; plugin
+    // hook execution stays entirely in C++.
+    {
+        id pluginsRaw = args[@"plugins"];
+        if ([pluginsRaw isKindOfClass:[NSArray class]]) {
+            for (id pEntry in (NSArray *)pluginsRaw) {
+                if (![pEntry isKindOfClass:[NSDictionary class]]) continue;
+                NSDictionary *pDict = (NSDictionary *)pEntry;
+                id typeVal = pDict[@"type"];
+                if (![typeVal isKindOfClass:[NSString class]]) continue;
+                std::string typeName = [(NSString *)typeVal UTF8String];
+                if (typeName.empty()) continue;
+                mediacache::CachePluginConfig pCfg;
+                for (NSString *key in pDict) {
+                    if ([key isEqualToString:@"type"]) continue;
+                    id val = pDict[key];
+                    if ([val isKindOfClass:[NSString class]]) {
+                        pCfg[[key UTF8String]] = std::string([(NSString *)val UTF8String]);
+                    } else if (val == (id)kCFBooleanTrue) {
+                        pCfg[[key UTF8String]] = true;
+                    } else if (val == (id)kCFBooleanFalse) {
+                        pCfg[[key UTF8String]] = false;
+                    } else if ([val isKindOfClass:[NSNumber class]]) {
+                        NSNumber *num = (NSNumber *)val;
+                        const char *t = num.objCType;
+                        if (t[0] == 'f' || t[0] == 'd') {
+                            pCfg[[key UTF8String]] = [num doubleValue];
+                        } else {
+                            pCfg[[key UTF8String]] = static_cast<int64_t>([num longLongValue]);
+                        }
+                    }
+                }
+                auto plugin = mediacache::createCachePluginFromFactory(typeName, pCfg);
+                if (plugin) cfg.plugins.push_back(std::move(plugin));
+            }
+        }
+    }
 
     // Connectivity observer
     mediacache::ConnectivityObserver* connectivityPtr = nullptr;

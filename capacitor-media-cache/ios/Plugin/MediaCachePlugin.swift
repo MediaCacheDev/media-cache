@@ -225,6 +225,24 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             defaultEvictionGranularity: chunkingObj?["defaultEvictionGranularity"] as? String ?? "video"
         )
 
+        var plugins: [NativeCustomCachePlugin] = []
+        if let pluginsArr = config["plugins"] as? [Any] {
+            for entry in pluginsArr {
+                if let s = entry as? String, !s.isEmpty {
+                    plugins.append(NativeCustomCachePlugin(type: s))
+                } else if let dict = entry as? [String: Any],
+                          let t = dict["type"] as? String, !t.isEmpty {
+                    var cfg: [String: Any] = [:]
+                    for (k, v) in dict where k != "type" {
+                        if v is String || v is Bool || v is NSNumber {
+                            cfg[k] = v
+                        }
+                    }
+                    plugins.append(NativeCustomCachePlugin(type: t, config: cfg))
+                }
+            }
+        }
+
         let retryBackoffStr = config["retryBackoff"] as? String ?? "exponential"
         let retryBackoff: MediaCacheKit.RetryBackoff
         switch retryBackoffStr {
@@ -251,7 +269,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             idleCacheDecay: idleCacheDecay,
             videoChunking: videoChunking,
             includeQueryString: config["includeQueryString"] as? Bool ?? true,
-            ignoreServerHeaders: config["ignoreServerHeaders"] as? Bool ?? false
+            ignoreServerHeaders: config["ignoreServerHeaders"] as? Bool ?? false,
+            plugins: plugins
         )
 
         let cache = MediaCacheKit.MediaCache(config: cacheConfig)

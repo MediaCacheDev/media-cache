@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <mediacache/media_cache.h>
 #include <mediacache/eviction_policy.h>
+#include <mediacache/cache_plugin.h>
 #include <mediacache/tee_buffer.h>
 #include <mediacache/streaming_session.h>
 #include <mediacache/event_emitter.h>
@@ -59,7 +60,8 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
         jint videoChunkingEnabled, jlong videoChunkSizeBytes,
         jstring videoChunkDefaultEvictionGranularity,
         jboolean includeQueryString,
-        jobject configResolver) {
+        jobject configResolver,
+        jlongArray cachePluginPtrs) {
     JavaVM* jvm = nullptr;
     env->GetJavaVM(&jvm);
     mediacache::MediaCacheConfig config;
@@ -132,6 +134,23 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
         config.resolveSignedUrl = [jvm, globalResolver](const std::string& key) -> mediacache::SignedUrlResult {
             return callJavaResolver(jvm, globalResolver, key);
         };
+    }
+    // Consume cache plugin handles (ownership transferred from Kotlin).
+    // Each non-zero entry is a heap-allocated shared_ptr<CachePlugin>* obtained
+    // from createCachePluginFromFactory(...). Zero entries are silently skipped
+    // (factory was unregistered, etc.).
+    if (cachePluginPtrs) {
+        jsize len = env->GetArrayLength(cachePluginPtrs);
+        if (len > 0) {
+            std::vector<jlong> handles(len);
+            env->GetLongArrayRegion(cachePluginPtrs, 0, len, handles.data());
+            for (jlong h : handles) {
+                if (h == 0) continue;
+                auto* sp = reinterpret_cast<std::shared_ptr<mediacache::CachePlugin>*>(h);
+                if (*sp) config.plugins.push_back(*sp);
+                delete sp;
+            }
+        }
     }
     auto* cache = new mediacache::MediaCache(config);
     return reinterpret_cast<jlong>(cache);
@@ -898,6 +917,53 @@ JNIEXPORT jboolean JNICALL
 Java_com_mediacache_NativeBridge_hasEvictionPolicyFactory(JNIEnv* env, jobject, jstring jTypeName) {
     auto typeName = jstringToString(env, jTypeName);
     return mediacache::hasEvictionPolicyFactory(typeName) ? JNI_TRUE : JNI_FALSE;
+}
+
+// --- Cache plugin factory registry JNI ---
+// Mirrors the eviction-policy registry above. Users register their
+// plugin factories from their app's native code (linked into the same
+// .so as libmediacache) via mediacache::registerCachePluginFactory().
+
+JNIEXPORT jlong JNICALL
+Java_com_mediacache_NativeBridge_createCachePluginFromFactory__Ljava_lang_String_2(
+        JNIEnv* env, jobject, jstring jTypeName) {
+    auto typeName = jstringToString(env, jTypeName);
+    auto sp = mediacache::createCachePluginFromFactory(typeName, {});
+    if (!sp) return 0;
+    return reinterpret_cast<jlong>(new std::shared_ptr<mediacache::CachePlugin>(std::move(sp)));
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_mediacache_NativeBridge_createCachePluginFromFactory__Ljava_lang_String_2Ljava_lang_String_2(
+        JNIEnv* env, jobject, jstring jTypeName, jstring jConfigJson) {
+    auto typeName = jstringToString(env, jTypeName);
+    mediacache::CachePluginConfig cfg;
+    if (jConfigJson) {
+        try {
+            auto j = json::parse(jstringToString(env, jConfigJson));
+            for (auto& [key, val] : j.items()) {
+                if (val.is_boolean()) cfg[key] = val.get<bool>();
+                else if (val.is_number_integer()) cfg[key] = val.get<int64_t>();
+                else if (val.is_number_float()) cfg[key] = val.get<double>();
+                else if (val.is_string()) cfg[key] = val.get<std::string>();
+            }
+        } catch (...) {}
+    }
+    auto sp = mediacache::createCachePluginFromFactory(typeName, cfg);
+    if (!sp) return 0;
+    return reinterpret_cast<jlong>(new std::shared_ptr<mediacache::CachePlugin>(std::move(sp)));
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_mediacache_NativeBridge_hasCachePluginFactory(JNIEnv* env, jobject, jstring jTypeName) {
+    auto typeName = jstringToString(env, jTypeName);
+    return mediacache::hasCachePluginFactory(typeName) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_destroyCachePluginHandle(JNIEnv*, jobject, jlong handle) {
+    if (handle == 0) return;
+    delete reinterpret_cast<std::shared_ptr<mediacache::CachePlugin>*>(handle);
 }
 
 }  // extern "C"

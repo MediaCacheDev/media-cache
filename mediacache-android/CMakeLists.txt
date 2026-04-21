@@ -36,6 +36,7 @@ set(LIBMEDIACACHE_SOURCES
     ${LIBMEDIACACHE_DIR}/src/signed_url.cpp
     ${LIBMEDIACACHE_DIR}/src/tee_buffer.cpp
     ${LIBMEDIACACHE_DIR}/src/platform_http_mock.cpp
+    ${LIBMEDIACACHE_DIR}/src/cache_plugin.cpp
 )
 
 set(JNI_SOURCES

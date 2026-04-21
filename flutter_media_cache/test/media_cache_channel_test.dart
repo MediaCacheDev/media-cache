@@ -89,6 +89,41 @@ void main() {
       expect(createCall.arguments['configIgnoreServerHeaders'], 0);
     });
 
+    test('init forwards cache plugins: string shorthand + CachePluginConfig', () async {
+      nextResult = <String, dynamic>{'cachePtr': 301, 'connectivityPtr': 0};
+      await cache.init(CacheConfig(
+        basePath: '/data/mc-plugins',
+        maxSizeBytes: 100 * 1024 * 1024,
+        plugins: const [
+          'simple-plugin',
+          CachePluginConfig('encrypt', {
+            'key': 42,
+            'mode': 'xor',
+            'verbose': true,
+          }),
+        ],
+      ));
+
+      final createCall = log.firstWhere((c) => c.method == 'create');
+      final plugins = createCall.arguments['plugins'] as List<Object?>;
+      expect(plugins.length, 2);
+      expect(plugins[0], {'type': 'simple-plugin'});
+      expect(plugins[1], {
+        'type': 'encrypt',
+        'key': 42,
+        'mode': 'xor',
+        'verbose': true,
+      });
+    });
+
+    test('init forwards empty plugins list by default', () async {
+      nextResult = <String, dynamic>{'cachePtr': 302, 'connectivityPtr': 0};
+      await cache.init(defaultConfig());
+
+      final createCall = log.firstWhere((c) => c.method == 'create');
+      expect(createCall.arguments['plugins'], isEmpty);
+    });
+
     test('init throws StateError when cachePtr is 0', () async {
       nextResult = <String, dynamic>{'cachePtr': 0, 'connectivityPtr': 0};
       expect(() => cache.init(defaultConfig()), throwsStateError);

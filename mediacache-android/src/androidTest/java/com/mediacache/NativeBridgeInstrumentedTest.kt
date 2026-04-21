@@ -36,7 +36,8 @@ class NativeBridgeInstrumentedTest {
             0, 50.0, 24.0,
             0, 7.0, 0L, 12.0,
             0, 2L * 1024 * 1024, "video",
-            true, null
+            true, null,
+            LongArray(0)  // no cache plugins
         )
         assertTrue("createCacheWithHttp should return non-zero ptr", cachePtr != 0L)
     }
@@ -246,10 +247,60 @@ class NativeBridgeInstrumentedTest {
                 0, 50.0, 24.0,
                 0, 7.0, 0L, 12.0,
                 0, 2L * 1024 * 1024, "video",
-                true, null
+                true, null,
+                LongArray(0)
             )
             assertTrue(ptr != 0L)
             NativeBridge.destroyCache(ptr)
         }
+    }
+
+    // ─── Cache plugin factory ───────────────────────────────────
+
+    @Test
+    fun hasCachePluginFactoryReturnsFalseForUnknown() {
+        assertFalse(NativeBridge.hasCachePluginFactory("no_such_cache_plugin"))
+    }
+
+    @Test
+    fun createCachePluginFromFactoryUnknownReturnsZero() {
+        val handle = NativeBridge.createCachePluginFromFactory("no_such_cache_plugin")
+        assertEquals(0L, handle)
+    }
+
+    @Test
+    fun createCachePluginFromFactoryUnknownWithConfigReturnsZero() {
+        val handle = NativeBridge.createCachePluginFromFactory(
+            "no_such_cache_plugin", "{\"key\":42}"
+        )
+        assertEquals(0L, handle)
+    }
+
+    @Test
+    fun destroyCachePluginHandleOnZeroIsNoOp() {
+        NativeBridge.destroyCachePluginHandle(0L)
+    }
+
+    @Test
+    fun createCacheWithUnknownPluginHandlesIsTolerant() {
+        // Passing a LongArray whose entries are all zero (unregistered factories)
+        // must not crash — the JNI layer should skip zero entries.
+        val ptr = NativeBridge.createCacheWithHttp(
+            File(basePath, "with_zero_plugins").absolutePath,
+            5L * 1024 * 1024,
+            0, -1,
+            2, 3_600_000,
+            0, 0,
+            OkHttpExecutor(),
+            0, 3, 1, 1000, 0, 0L,
+            2, 604_800_000, 0.0, 0.0, 0L,
+            0, 50.0, 24.0,
+            0, 7.0, 0L, 12.0,
+            0, 2L * 1024 * 1024, "video",
+            true, null,
+            longArrayOf(0L, 0L, 0L)
+        )
+        assertTrue(ptr != 0L)
+        NativeBridge.destroyCache(ptr)
     }
 }

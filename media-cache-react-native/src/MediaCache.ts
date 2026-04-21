@@ -86,6 +86,24 @@ export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
     videoChunkingEnabled: config.videoChunking?.enabled ?? false,
     videoChunkSizeBytes: config.videoChunking?.chunkSizeBytes ?? 2 * 1024 * 1024,
     videoChunkDefaultEvictionGranularity: config.videoChunking?.defaultEvictionGranularity ?? 'video',
+    plugins: (config.plugins ?? []).map((p) => {
+      if (typeof p === 'string') return { type: p };
+      const out: { type: string; [k: string]: number | string | boolean } = {
+        type: p.type,
+      };
+      for (const k of Object.keys(p)) {
+        if (k === 'type') continue;
+        const v = (p as Record<string, unknown>)[k];
+        if (
+          typeof v === 'string' ||
+          typeof v === 'number' ||
+          typeof v === 'boolean'
+        ) {
+          out[k] = v;
+        }
+      }
+      return out;
+    }),
   };
 }
 

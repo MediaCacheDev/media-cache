@@ -79,6 +79,16 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         strategy_->setResolveSignedUrl(config.resolveSignedUrl);
     }
 
+    // Plugin registry — shared by strategy and eviction. The registry is
+    // owned by MediaCache; engines hold non-owning pointers. See
+    // `cache_plugin.h` for the 6-hook surface and factory registration
+    // pattern used by hybrid SDKs.
+    if (!config.plugins.empty()) {
+        pluginRegistry_ = std::make_unique<CachePluginRegistry>(config.plugins);
+        strategy_->setPluginRegistry(pluginRegistry_.get());
+        eviction_->setPluginRegistry(pluginRegistry_.get());
+    }
+
     reader_ = std::make_unique<BlockingReader>(*store_, *teeBuffer_);
 
     metrics_ = std::make_unique<MetricsCollector>(*events_);
