@@ -234,6 +234,11 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
         priority,
       };
 
+      // §Plugin-v2: fires once per get() call, before key-resolution /
+      // cache lookup / network. Plugins wanting early-exit on a specific
+      // request throw here and are caught by the handlerDidError recovery.
+      await plugins.runRequestWillStart(url, key, optionsWithSignal);
+
       try {
         const outcome = await resolveWithStrategy(url, optionsWithSignal, {
           ...strategyCtx,

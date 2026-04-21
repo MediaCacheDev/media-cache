@@ -1,14 +1,23 @@
 import type {
   CacheResult,
   CacheRequestOptions,
-  DownloadProgressEvent,
   MediaCachePlugin,
   PluginContext,
 } from "./types.js";
 
 /**
  * Runs plugin lifecycle hooks in registration order.
- * Each hook is awaited sequentially — plugins see the effects of prior plugins.
+ *
+ * All hooks here are **blocking / synchronous-semantic** — the cache waits
+ * for each plugin's promise to settle before continuing. They exist to
+ * **transform** (key, read data, write data), **decide** (block eviction,
+ * recover from error), or **early-inspect** a request (`requestWillStart`).
+ *
+ * For fire-and-forget observation (progress, completion, eviction notice,
+ * etc.) subscribe to the async event system instead: `cache.events.on(...)`.
+ * Observational hooks (`downloadDid*`, `cacheDid*`) are intentionally NOT
+ * part of this surface — they duplicated the event bus without adding
+ * cancel/transform power, and doubled the work on every request.
  */
 export class PluginRunner {
   constructor(private plugins: MediaCachePlugin[]) {}
@@ -22,60 +31,28 @@ export class PluginRunner {
     return { url, key, options, metadata };
   }
 
-  async runDownloadWillStart(
+  /**
+   * Fires once per `cache.get()` call, before cache lookup or network fetch.
+   * Plugins cannot reject the request here (return type is `void`); use
+   * `handlerDidError` for recovery or throw from a later hook.
+   */
+  async runRequestWillStart(
     url: string,
     key: string,
     options: CacheRequestOptions
   ): Promise<void> {
     const ctx = this.createContext(url, key, options);
     for (const plugin of this.plugins) {
-      if (plugin.downloadWillStart) {
-        await plugin.downloadWillStart(ctx);
+      if (plugin.requestWillStart) {
+        await plugin.requestWillStart(ctx);
       }
     }
   }
 
-  async runDownloadDidProgress(
-    url: string,
-    key: string,
-    options: CacheRequestOptions,
-    event: DownloadProgressEvent
-  ): Promise<void> {
-    const ctx = this.createContext(url, key, options);
-    for (const plugin of this.plugins) {
-      if (plugin.downloadDidProgress) {
-        await plugin.downloadDidProgress(ctx, event);
-      }
-    }
-  }
-
-  async runDownloadDidComplete(
-    url: string,
-    key: string,
-    options: CacheRequestOptions
-  ): Promise<void> {
-    const ctx = this.createContext(url, key, options);
-    for (const plugin of this.plugins) {
-      if (plugin.downloadDidComplete) {
-        await plugin.downloadDidComplete(ctx);
-      }
-    }
-  }
-
-  async runDownloadDidFail(
-    url: string,
-    key: string,
-    options: CacheRequestOptions,
-    error: Error
-  ): Promise<void> {
-    const ctx = this.createContext(url, key, options);
-    for (const plugin of this.plugins) {
-      if (plugin.downloadDidFail) {
-        await plugin.downloadDidFail(ctx, error);
-      }
-    }
-  }
-
+  /**
+   * Transforms the cache key before it hits storage/metadata. Each plugin
+   * sees the previous plugin's output. Typical use: namespacing, versioning.
+   */
   async runCacheKeyWillResolve(
     url: string,
     key: string,
@@ -91,6 +68,32 @@ export class PluginRunner {
     return resolved;
   }
 
+  /**
+   * Transforms cached bytes on the way out (cache-hit path only). Typical
+   * uses: decryption, signature verification, bundle-hash check.
+   * Each plugin receives the previous plugin's output.
+   */
+  async runCacheWillRead(
+    url: string,
+    key: string,
+    options: CacheRequestOptions,
+    data: ArrayBuffer
+  ): Promise<ArrayBuffer> {
+    const ctx = this.createContext(url, key, options);
+    let result = data;
+    for (const plugin of this.plugins) {
+      if (plugin.cacheWillRead) {
+        result = await plugin.cacheWillRead(ctx, result);
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Transforms bytes before they're written to the cache (post-download).
+   * Typical uses: encryption, compression, hash stamping.
+   * Each plugin receives the previous plugin's output.
+   */
   async runCacheWillWrite(
     url: string,
     key: string,
@@ -107,19 +110,10 @@ export class PluginRunner {
     return result;
   }
 
-  async runCacheDidWrite(
-    url: string,
-    key: string,
-    options: CacheRequestOptions
-  ): Promise<void> {
-    const ctx = this.createContext(url, key, options);
-    for (const plugin of this.plugins) {
-      if (plugin.cacheDidWrite) {
-        await plugin.cacheDidWrite(ctx);
-      }
-    }
-  }
-
+  /**
+   * Veto eviction. Any plugin returning `false` blocks the eviction.
+   * Short-circuits on the first veto.
+   */
   async runCacheWillEvict(
     url: string,
     key: string,
@@ -135,19 +129,11 @@ export class PluginRunner {
     return true;
   }
 
-  async runCacheDidEvict(
-    url: string,
-    key: string,
-    options: CacheRequestOptions
-  ): Promise<void> {
-    const ctx = this.createContext(url, key, options);
-    for (const plugin of this.plugins) {
-      if (plugin.cacheDidEvict) {
-        await plugin.cacheDidEvict(ctx, key);
-      }
-    }
-  }
-
+  /**
+   * Recovery hook — fired when a handler throws. The first plugin that
+   * returns a non-null `CacheResult` short-circuits the error and that
+   * result is returned to the caller.
+   */
   async runHandlerDidError(
     url: string,
     key: string,

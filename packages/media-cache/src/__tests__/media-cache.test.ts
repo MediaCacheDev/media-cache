@@ -381,6 +381,115 @@ describe("createMediaCache", () => {
 
       expect(plugin.cacheWillWrite).toHaveBeenCalled();
     });
+
+    it("runs requestWillStart hook once per get() before network / lookup", async () => {
+      const plugin = {
+        name: "test-request-plugin",
+        requestWillStart: vi.fn(async () => {}),
+      };
+
+      const c = createMediaCache({
+        storage,
+        request: fetcher,
+        plugins: [plugin],
+      });
+
+      await c.get("https://cdn.example.com/a.jpg");
+      // Second call — still fires once per call (even on cache hit)
+      await c.get("https://cdn.example.com/a.jpg");
+
+      expect(plugin.requestWillStart).toHaveBeenCalledTimes(2);
+      // Network was only hit once (cache-first serves second from cache)
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    });
+
+    it("runs cacheWillRead hook on cache-hit and can transform bytes", async () => {
+      const plugin = {
+        name: "test-read-plugin",
+        cacheWillRead: vi.fn((_ctx, data: ArrayBuffer) => {
+          // Rot-13-style reversible transform: XOR each byte with 0xFF.
+          // A real plugin might decrypt or verify a signature here.
+          const view = new Uint8Array(data);
+          const out = new Uint8Array(view.length);
+          for (let i = 0; i < view.length; i++) out[i] = view[i] ^ 0xff;
+          return out.buffer;
+        }),
+      };
+
+      const c = createMediaCache({
+        storage,
+        request: fetcher,
+        plugins: [plugin],
+      });
+
+      // First call populates the cache — does NOT trigger cacheWillRead
+      await c.get("https://cdn.example.com/a.jpg");
+      expect(plugin.cacheWillRead).not.toHaveBeenCalled();
+
+      // Second call hits the cache → cacheWillRead fires
+      const res = await c.get("https://cdn.example.com/a.jpg");
+      expect(plugin.cacheWillRead).toHaveBeenCalledOnce();
+
+      // Transform was applied on the served bytes
+      const rawBytes = new Uint8Array(await res.data());
+      const originalFirstByte = "f".charCodeAt(0); // createMockFetcher body = "file-content"
+      expect(rawBytes[0]).toBe(originalFirstByte ^ 0xff);
+    });
+
+    it("runs handlerDidError and can recover from a fetch error", async () => {
+      const errFetcher = vi.fn(async () => {
+        throw new Error("network down");
+      });
+
+      const fallbackResult = {
+        uri: "fallback://a.jpg",
+        status: "cached" as const,
+        metadata: {
+          key: "fallback",
+          url: "fallback://a.jpg",
+          filename: "a.jpg",
+          size: 0,
+          contentType: null,
+          etag: null,
+          lastModified: null,
+          createdAt: Date.now(),
+          lastAccessedAt: Date.now(),
+          expiresAt: null,
+          ttl: null,
+          strategy: "cache-first" as const,
+          tags: [],
+          version: undefined,
+          totalBytes: null,
+          bytesReceived: 0,
+          complete: true,
+          stale: false,
+          signedUrlExpiresAt: null,
+          headers: {},
+          swrExpiresAt: null,
+          score: 0,
+          accessCount: 0,
+          pinned: false,
+        },
+        fromCache: true,
+        data: async () => new ArrayBuffer(0),
+        text: async () => "",
+        json: async () => ({}),
+      };
+      const plugin = {
+        name: "test-recover-plugin",
+        handlerDidError: vi.fn(async () => fallbackResult),
+      };
+
+      const c = createMediaCache({
+        storage,
+        request: errFetcher,
+        plugins: [plugin],
+      });
+
+      const result = await c.get("https://cdn.example.com/a.jpg");
+      expect(plugin.handlerDidError).toHaveBeenCalledOnce();
+      expect(result.uri).toBe("fallback://a.jpg");
+    });
   });
 
   // ─── Signed URL Re-resolution ────────────────────────────

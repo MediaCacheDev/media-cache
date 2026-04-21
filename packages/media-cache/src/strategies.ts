@@ -99,7 +99,8 @@ async function cacheFirst(
       const cacheLatency = performance.now() - t0;
       ctx.metadata.updateLastAccess(key);
       emitHit(ctx, key, url, data.byteLength, cacheLatency);
-      return buildResult(key, entry, "cached", true, ctx.storage, data);
+      const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
+      return buildResult(key, entry, "cached", true, ctx.storage, out);
     }
   }
 
@@ -128,7 +129,8 @@ async function networkFirst(
         const cacheLatency = performance.now() - t0;
         ctx.metadata.updateLastAccess(key);
         emitHit(ctx, key, url, data.byteLength, cacheLatency);
-        return buildResult(key, entry, "cached", true, ctx.storage, data);
+        const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
+        return buildResult(key, entry, "cached", true, ctx.storage, out);
       }
     }
     throw error;
@@ -163,7 +165,8 @@ async function staleWhileRevalidate(
         const cacheLatency = performance.now() - t0;
         ctx.metadata.updateLastAccess(key);
         emitHit(ctx, key, url, data.byteLength, cacheLatency);
-        return { result: buildResult(key, entry, "cached", true, ctx.storage, data) };
+        const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
+        return { result: buildResult(key, entry, "cached", true, ctx.storage, out) };
       }
 
       // Determine if we're within the SWR window
@@ -184,8 +187,9 @@ async function staleWhileRevalidate(
           return null;
         });
 
+        const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
         return {
-          result: buildResult(key, entry, "cached", true, ctx.storage, data),
+          result: buildResult(key, entry, "cached", true, ctx.storage, out),
           revalidationPromise,
         };
       }
@@ -216,7 +220,8 @@ async function cacheOnly(
       const cacheLatency = performance.now() - t0;
       ctx.metadata.updateLastAccess(key);
       emitHit(ctx, key, url, data.byteLength, cacheLatency);
-      return buildResult(key, entry, "cached", true, ctx.storage, data);
+      const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
+      return buildResult(key, entry, "cached", true, ctx.storage, out);
     }
   }
 
@@ -359,8 +364,6 @@ async function doFetchAndStoreLeader(
   options: CacheRequestOptions,
   ctx: StrategyContext
 ): Promise<CacheResult> {
-  await ctx.plugins.runDownloadWillStart(url, key, options);
-
   const resolver = options.resolveSignedUrl ?? ctx.config.resolveSignedUrl;
   let currentFetchUrl: string;
   let signedUrlExpiresAt: number | undefined;
@@ -452,7 +455,6 @@ async function doFetchAndStoreLeader(
     }
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error));
-    await ctx.plugins.runDownloadDidFail(url, key, options, err);
     ctx.emitter.emit({
       type: "downloadFailed",
       timestamp: Date.now(),
@@ -481,7 +483,6 @@ async function doFetchAndStoreLeader(
 
   if (!response.ok) {
     const err = new HttpError(response.status, url);
-    await ctx.plugins.runDownloadDidFail(url, key, options, err);
     ctx.emitter.emit({
       type: "downloadFailed",
       timestamp: Date.now(),
@@ -498,7 +499,6 @@ async function doFetchAndStoreLeader(
   // Content-Length verification
   if (totalBytes !== null && data.byteLength !== totalBytes) {
     const err = new ContentLengthMismatchError(url, totalBytes, data.byteLength);
-    await ctx.plugins.runDownloadDidFail(url, key, options, err);
     throw err;
   }
 
@@ -564,9 +564,6 @@ async function doFetchAndStoreLeader(
 
   ctx.metadata.set(key, entry);
   await ctx.metadata.persist();
-
-  await ctx.plugins.runDownloadDidComplete(url, key, options);
-  await ctx.plugins.runCacheDidWrite(url, key, options);
 
   const fetchLatency = performance.now() - fetchStart;
   ctx.emitter.emit({

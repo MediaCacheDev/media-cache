@@ -439,35 +439,48 @@ export interface ByteRange {
 }
 
 /**
- * Plugin lifecycle hooks — inspired by Workbox, adapted for
- * the download → cache → stream lifecycle.
+ * Plugin lifecycle hooks — the **blocking / transforming / deciding** surface.
+ *
+ * All hooks are awaited; the cache waits for the plugin before continuing.
+ * Use this surface to **transform** bytes (encrypt/decrypt/compress/sign),
+ * **transform** keys (namespace/version), **decide** (block eviction), or
+ * **recover** (fallback on handler error). The hook set is deliberately
+ * small — 6 hooks — because each hook costs a promise tick on every
+ * matching request.
+ *
+ * Observational signals (progress, completion, eviction notice, cache-hit,
+ * error occurred, …) are NOT plugin hooks — they're delivered via the async
+ * event system: `cache.events.on("downloadProgress", handler)`. Use events
+ * for analytics / logging / metrics — they don't block the cache.
+ *
+ * Hook set (in request lifecycle order):
+ *
+ * 1. `requestWillStart` — fires once per `cache.get()` before lookup.
+ * 2. `cacheKeyWillResolve` — transforms the cache key.
+ * 3. `cacheWillRead` — transforms bytes on cache-hit read (decrypt / verify).
+ * 4. `cacheWillWrite` — transforms bytes before caching (encrypt / sign).
+ * 5. `cacheWillEvict` — veto an eviction candidate.
+ * 6. `handlerDidError` — recover from a thrown error by returning a result.
  */
 export interface MediaCachePlugin {
   name: string;
-  downloadWillStart?(context: PluginContext): Promise<void> | void;
-  downloadDidProgress?(
-    context: PluginContext,
-    event: DownloadProgressEvent
-  ): Promise<void> | void;
-  downloadDidComplete?(context: PluginContext): Promise<void> | void;
-  downloadDidFail?(
-    context: PluginContext,
-    error: Error
-  ): Promise<void> | void;
+  requestWillStart?(context: PluginContext): Promise<void> | void;
   cacheKeyWillResolve?(
     context: PluginContext,
     key: string
   ): Promise<string> | string;
+  cacheWillRead?(
+    context: PluginContext,
+    data: ArrayBuffer
+  ): Promise<ArrayBuffer> | ArrayBuffer;
   cacheWillWrite?(
     context: PluginContext,
     data: ArrayBuffer
   ): Promise<ArrayBuffer> | ArrayBuffer;
-  cacheDidWrite?(context: PluginContext): Promise<void> | void;
   cacheWillEvict?(
     context: PluginContext,
     key: string
   ): Promise<boolean> | boolean;
-  cacheDidEvict?(context: PluginContext, key: string): Promise<void> | void;
   handlerDidError?(
     context: PluginContext,
     error: Error

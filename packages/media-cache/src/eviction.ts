@@ -237,7 +237,6 @@ export class EvictionManager {
     }
 
     await this.metadata.persist();
-    await this.plugins.runCacheDidEvict("", key, {});
 
     this.emitter.emit({
       type: "cacheEvicted",
