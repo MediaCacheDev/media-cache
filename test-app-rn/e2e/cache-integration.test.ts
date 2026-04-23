@@ -562,4 +562,64 @@ describe("MediaCache Integration", () => {
       `expected cacheWillEvict counter >= 1, got ${r.data?.evictCalls}`,
     );
   });
+
+  // ── Custom eviction policy e2e: drives the three demo C++ `IEvictionPolicy`
+  // factories from `tester-plugins/demo_eviction_policies.cpp`, compiled
+  // alongside the plugin factories into the same tester-plugins target.
+  // Parallels test-app-ios/Tests/DemoPluginsE2ETests/DemoEvictionPoliciesE2ETests
+  // and test-app-android/app/src/androidTest EvictionPolicyE2ETest.kt.
+
+  it("policy: library loaded + 3 factories registered", async () => {
+    const r = await tapAndWaitForResult("policy-loaded");
+    assert.strictEqual(
+      r.ok,
+      true,
+      `expected DemoPluginCounters.policiesLoaded() === true, got: ${JSON.stringify(r)}`,
+    );
+  });
+
+  it("policy: priority-prefix protects 'pinned/' keys on forced eviction", async () => {
+    const r = await tapAndWaitForResult("policy-priority-prefix");
+    assert.strictEqual(
+      r.ok,
+      true,
+      `priority-prefix policy failed: ${JSON.stringify(r)}`,
+    );
+    assert.strictEqual(r.data?.hasPinnedA, true, "pinned/a must survive eviction");
+    assert.strictEqual(r.data?.hasPinnedB, true, "pinned/b must survive eviction");
+    assert.ok(
+      !(r.data?.hasFreeC && r.data?.hasFreeD),
+      "at least one 'free/' key must have been evicted after the 4th get()",
+    );
+    assert.ok(
+      (r.data?.created ?? 0) >= 1,
+      `expected priority-prefix factory createdCount >= 1, got ${r.data?.created}`,
+    );
+    assert.ok(
+      (r.data?.candidates ?? 0) >= 1,
+      `expected priority-prefix to have returned a non-empty candidate list at least once, got ${r.data?.candidates}`,
+    );
+  });
+
+  it("policy: evict-none preserves every entry past cache budget", async () => {
+    const r = await tapAndWaitForResult("policy-evict-none");
+    assert.strictEqual(
+      r.ok,
+      true,
+      `evict-none policy failed: ${JSON.stringify(r)}`,
+    );
+    assert.strictEqual(r.data?.hasA, true, "key 'a' should survive");
+    assert.strictEqual(r.data?.hasB, true, "key 'b' should survive");
+    assert.strictEqual(r.data?.hasC, true, "key 'c' should survive");
+    assert.strictEqual(r.data?.hasD, true, "key 'd' should survive");
+    assert.ok(
+      (r.data?.created ?? 0) >= 1,
+      `expected evict-none factory createdCount >= 1, got ${r.data?.created}`,
+    );
+    assert.strictEqual(
+      r.data?.candidates,
+      0,
+      "evict-none must never return a non-empty candidate list",
+    );
+  });
 });

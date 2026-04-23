@@ -1,0 +1,17 @@
+# Dispatches op 'policy-priority-prefix'. Verifies that the custom
+# priority-prefix eviction policy (registered via the C++ factory
+# registry) protects keys beginning with "pinned/" while allowing
+# free/* keys to be chosen as eviction candidates when the cache
+# budget is exceeded.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/policy-priority-prefix"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 25000
+- assertVisible: "RESULT OK"

@@ -49,6 +49,27 @@ object DemoPluginCountersPlugin {
                         nativeResetCounters()
                         result.success(true)
                     }
+                    "policiesLoaded" -> result.success(nativePoliciesLoaded())
+                    "policyCreatedCount" -> {
+                        val type = call.argument<String>("type")
+                        if (type == null) {
+                            result.error("bad_args", "type is required", null)
+                        } else {
+                            result.success(nativePolicyCreatedCount(type))
+                        }
+                    }
+                    "policyCandidatesCount" -> {
+                        val type = call.argument<String>("type")
+                        if (type == null) {
+                            result.error("bad_args", "type is required", null)
+                        } else {
+                            result.success(nativePolicyCandidatesCount(type))
+                        }
+                    }
+                    "resetPolicyCounters" -> {
+                        nativeResetPolicyCounters()
+                        result.success(true)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -57,4 +78,9 @@ object DemoPluginCountersPlugin {
     @JvmStatic external fun nativePluginsLoaded(): Boolean
     @JvmStatic external fun nativeGetCounter(hook: String): Int
     @JvmStatic external fun nativeResetCounters()
+
+    @JvmStatic external fun nativePoliciesLoaded(): Boolean
+    @JvmStatic external fun nativePolicyCreatedCount(type: String): Int
+    @JvmStatic external fun nativePolicyCandidatesCount(type: String): Int
+    @JvmStatic external fun nativeResetPolicyCounters()
 }

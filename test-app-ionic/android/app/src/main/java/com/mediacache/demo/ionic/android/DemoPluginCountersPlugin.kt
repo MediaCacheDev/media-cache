@@ -50,6 +50,11 @@ class DemoPluginCountersPlugin : Plugin() {
         @JvmStatic external fun nativePluginsLoaded(): Boolean
         @JvmStatic external fun nativeGetCounter(hook: String): Int
         @JvmStatic external fun nativeResetCounters()
+
+        @JvmStatic external fun nativePoliciesLoaded(): Boolean
+        @JvmStatic external fun nativePolicyCreatedCount(type: String): Int
+        @JvmStatic external fun nativePolicyCandidatesCount(type: String): Int
+        @JvmStatic external fun nativeResetPolicyCounters()
     }
 
     override fun load() {
@@ -79,6 +84,45 @@ class DemoPluginCountersPlugin : Plugin() {
     @PluginMethod
     fun reset(call: PluginCall) {
         nativeResetCounters()
+        call.resolve()
+    }
+
+    // ─── Eviction-policy counter surface ─────────────────────────────
+
+    @PluginMethod
+    fun policiesLoaded(call: PluginCall) {
+        val ret = JSObject()
+        ret.put("loaded", nativePoliciesLoaded())
+        call.resolve(ret)
+    }
+
+    @PluginMethod
+    fun policyCreatedCount(call: PluginCall) {
+        val type = call.getString("type")
+        if (type == null) {
+            call.reject("type is required")
+            return
+        }
+        val ret = JSObject()
+        ret.put("value", nativePolicyCreatedCount(type))
+        call.resolve(ret)
+    }
+
+    @PluginMethod
+    fun policyCandidatesCount(call: PluginCall) {
+        val type = call.getString("type")
+        if (type == null) {
+            call.reject("type is required")
+            return
+        }
+        val ret = JSObject()
+        ret.put("value", nativePolicyCandidatesCount(type))
+        call.resolve(ret)
+    }
+
+    @PluginMethod
+    fun resetPolicyCounters(call: PluginCall) {
+        nativeResetPolicyCounters()
         call.resolve()
     }
 }

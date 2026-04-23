@@ -17,6 +17,7 @@ find_package(mediacache-android REQUIRED CONFIG)
 
 add_library(tester_plugins SHARED
     demo_plugins.cpp
+    demo_eviction_policies.cpp
     demo_plugin_counters_jni.cpp
 )
 

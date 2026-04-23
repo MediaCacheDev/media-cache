@@ -1182,6 +1182,143 @@ const TestRunnerPage: React.FC = () => {
         }
       },
     },
+    // ── Custom eviction policy e2e ───────────────────────────────────
+    // Parallels plugins-* ops above, drives the three demo
+    // `IEvictionPolicy` factories from
+    // `tester-plugins/demo_eviction_policies.cpp` (compiled into the
+    // App binary by the DemoPlugins pod / CMake, same binary as the
+    // plugin factories).
+    {
+      id: 'policy-loaded',
+      label: 'policy: library loaded + 3 factories registered',
+      fn: async (): Promise<Result> => {
+        await DemoPluginCounters.resetPolicyCounters();
+        const { loaded } = await DemoPluginCounters.policiesLoaded();
+
+        // Structural proof: a cache referencing each factory must
+        // succeed or the C++ registry is missing the factory.
+        const ids: string[] = [];
+        try {
+          for (const type of ['fifo', 'priority-prefix', 'evict-none']) {
+            const { cacheId } = await MediaCache.create({
+              config: {
+                name: `policy_loaded_${type}_${Date.now()}`,
+                evictionPolicy: { type },
+              },
+            });
+            ids.push(cacheId);
+          }
+          return {
+            ok: loaded && ids.length === 3,
+            data: { loaded, createdWithAllFactories: ids.length === 3 },
+          };
+        } finally {
+          for (const id of ids) {
+            await MediaCache.destroy({ cacheId: id });
+          }
+        }
+      },
+    },
+    {
+      id: 'policy-priority-prefix',
+      label: 'policy: priority-prefix protects pinned/ on forced eviction',
+      fn: async (): Promise<Result> => {
+        await DemoPluginCounters.resetPolicyCounters();
+        const { cacheId: sId } = await MediaCache.create({
+          config: {
+            name: `policy_priority_${Date.now()}`,
+            maxSizeBytes: 50 * 1024,
+            evictionPolicy: {
+              type: 'priority-prefix',
+              protectedPrefix: 'pinned/',
+            },
+          },
+        });
+        try {
+          await MediaCache.get({
+            cacheId: sId, url: TEST_URL_A, options: { cacheKey: 'pinned/a' } });
+          await MediaCache.get({
+            cacheId: sId, url: TEST_URL_B, options: { cacheKey: 'pinned/b' } });
+          await MediaCache.get({
+            cacheId: sId, url: TEST_URL_C, options: { cacheKey: 'free/c' } });
+          await MediaCache.get({
+            cacheId: sId, url: TEST_URL_A, options: { cacheKey: 'free/d' } });
+
+          const [pa, pb, fc, fd] = await Promise.all([
+            MediaCache.has({ cacheId: sId, key: 'pinned/a' }),
+            MediaCache.has({ cacheId: sId, key: 'pinned/b' }),
+            MediaCache.has({ cacheId: sId, key: 'free/c' }),
+            MediaCache.has({ cacheId: sId, key: 'free/d' }),
+          ]);
+          const created = (await DemoPluginCounters.policyCreatedCount({ type: 'priority-prefix' })).value;
+          const candidates = (await DemoPluginCounters.policyCandidatesCount({ type: 'priority-prefix' })).value;
+
+          const ok =
+            pa.value === true &&
+            pb.value === true &&
+            !(fc.value && fd.value) &&
+            created >= 1 &&
+            candidates >= 1;
+          return {
+            ok,
+            data: {
+              pinnedA: pa.value, pinnedB: pb.value,
+              freeC: fc.value, freeD: fd.value,
+              created, candidates,
+            },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
+    {
+      id: 'policy-evict-none',
+      label: 'policy: evict-none preserves every entry past budget',
+      fn: async (): Promise<Result> => {
+        await DemoPluginCounters.resetPolicyCounters();
+        const { cacheId: sId } = await MediaCache.create({
+          config: {
+            name: `policy_none_${Date.now()}`,
+            maxSizeBytes: 30 * 1024,
+            evictionPolicy: { type: 'evict-none' },
+          },
+        });
+        try {
+          await MediaCache.get({
+            cacheId: sId, url: TEST_URL_A, options: { cacheKey: 'a' } });
+          await MediaCache.get({
+            cacheId: sId, url: TEST_URL_B, options: { cacheKey: 'b' } });
+          await MediaCache.get({
+            cacheId: sId, url: TEST_URL_C, options: { cacheKey: 'c' } });
+          await MediaCache.get({
+            cacheId: sId, url: TEST_URL_A, options: { cacheKey: 'd' } });
+
+          const [ha, hb, hc, hd] = await Promise.all([
+            MediaCache.has({ cacheId: sId, key: 'a' }),
+            MediaCache.has({ cacheId: sId, key: 'b' }),
+            MediaCache.has({ cacheId: sId, key: 'c' }),
+            MediaCache.has({ cacheId: sId, key: 'd' }),
+          ]);
+          const created = (await DemoPluginCounters.policyCreatedCount({ type: 'evict-none' })).value;
+          const candidates = (await DemoPluginCounters.policyCandidatesCount({ type: 'evict-none' })).value;
+
+          const ok =
+            ha.value && hb.value && hc.value && hd.value &&
+            created >= 1 &&
+            candidates === 0;
+          return {
+            ok,
+            data: {
+              hasA: ha.value, hasB: hb.value, hasC: hc.value, hasD: hd.value,
+              created, candidates,
+            },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
   ];
 
   // Deep-link dispatch: expose the current ops table + result writer so the

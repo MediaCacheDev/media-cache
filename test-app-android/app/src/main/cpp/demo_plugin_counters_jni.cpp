@@ -1,10 +1,13 @@
-// Thin JNI wrapper around the C API exposed by tester-plugins/demo_plugins.h.
-// Kept inside the same tester_plugins.so so the Kotlin test code can query
-// hook invocation counts without routing through a separate native module.
+// Thin JNI wrapper around the C API exposed by tester-plugins/demo_plugins.h
+// AND tester-plugins/demo_eviction_policies.h. Kept inside the same
+// tester_plugins.so so the Kotlin test code can query both plugin hook
+// counters and eviction-policy factory-invocation counters without
+// loading a second shared library.
 
 #include <jni.h>
 
 #include "demo_plugins.h"
+#include "demo_eviction_policies.h"
 
 extern "C" {
 
@@ -26,6 +29,40 @@ Java_com_mediacache_demo_android_DemoPluginCounters_nativeGetCounter(
 JNIEXPORT void JNICALL
 Java_com_mediacache_demo_android_DemoPluginCounters_nativeResetCounters(JNIEnv*, jclass) {
     mc_demo_reset_counters();
+}
+
+// ─── Eviction-policy counters ──────────────────────────────────────────────
+
+JNIEXPORT jboolean JNICALL
+Java_com_mediacache_demo_android_DemoEvictionPolicyCounters_nativePoliciesLoaded(
+    JNIEnv*, jclass) {
+    return mc_demo_policies_loaded() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_mediacache_demo_android_DemoEvictionPolicyCounters_nativeCreatedCount(
+    JNIEnv* env, jclass, jstring typeName) {
+    if (typeName == nullptr) return 0;
+    const char* utf = env->GetStringUTFChars(typeName, nullptr);
+    int n = mc_demo_policy_created_count(utf);
+    env->ReleaseStringUTFChars(typeName, utf);
+    return static_cast<jint>(n);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_mediacache_demo_android_DemoEvictionPolicyCounters_nativeCandidatesCount(
+    JNIEnv* env, jclass, jstring typeName) {
+    if (typeName == nullptr) return 0;
+    const char* utf = env->GetStringUTFChars(typeName, nullptr);
+    int n = mc_demo_policy_candidates_count(utf);
+    env->ReleaseStringUTFChars(typeName, utf);
+    return static_cast<jint>(n);
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_demo_android_DemoEvictionPolicyCounters_nativeResetCounters(
+    JNIEnv*, jclass) {
+    mc_demo_policy_reset_counters();
 }
 
 }  // extern "C"

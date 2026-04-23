@@ -1,0 +1,18 @@
+# Dispatches op 'policy-evict-none'. Verifies that the engine honours
+# the custom evict-none policy's empty candidate list — even when the
+# cache budget is exceeded, nothing is removed because the policy
+# refuses to surrender any entry. Complementary to the priority-prefix
+# test: both prove the C++ policy's decision flows back through the
+# bridge with no JS-side short-circuiting.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/policy-evict-none"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 25000
+- assertVisible: "RESULT OK"

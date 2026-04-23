@@ -81,6 +81,16 @@ public final class NativeCustomEvictionPolicy: EvictionPolicyProtocol, @unchecke
 
     public func onAccess(entry: inout EvictionEntry, now: Int64) {}
     public func getEvictionCandidates(entries: [EvictionEntry], count: Int) -> [String] { [] }
+
+    /// Returns `true` iff a C++ factory for `type` has been registered via
+    /// `mediacache::registerEvictionPolicyFactory(...)`. Mirrors
+    /// ``NativeCustomCachePlugin/isRegistered(type:)`` and lets apps (and
+    /// end-to-end tests) assert that the static constructor in their
+    /// plugin .cpp has actually fired before they try to build a
+    /// `CacheConfig` that depends on it.
+    public static func isRegistered(type: String) -> Bool {
+        return mc_has_eviction_policy_factory(type) != 0
+    }
 }
 
 /// Marker protocol for built-in policies that map directly to C++ implementations.

@@ -269,20 +269,36 @@ sync-cpp:
 PLUGIN_LINKS := \
 	test-app-ios/DemoPlugins/demo_plugins.cpp \
 	test-app-ios/DemoPlugins/demo_plugins.h \
+	test-app-ios/DemoPlugins/demo_eviction_policies.cpp \
+	test-app-ios/DemoPlugins/demo_eviction_policies.h \
 	test-app-android/app/src/main/cpp/demo_plugins.cpp \
 	test-app-android/app/src/main/cpp/demo_plugins.h \
+	test-app-android/app/src/main/cpp/demo_eviction_policies.cpp \
+	test-app-android/app/src/main/cpp/demo_eviction_policies.h \
 	test-app-rn/ios/DemoPlugins/demo_plugins.cpp \
 	test-app-rn/ios/DemoPlugins/demo_plugins.h \
+	test-app-rn/ios/DemoPlugins/demo_eviction_policies.cpp \
+	test-app-rn/ios/DemoPlugins/demo_eviction_policies.h \
 	test-app-rn/android/app/src/main/cpp/demo_plugins.cpp \
 	test-app-rn/android/app/src/main/cpp/demo_plugins.h \
+	test-app-rn/android/app/src/main/cpp/demo_eviction_policies.cpp \
+	test-app-rn/android/app/src/main/cpp/demo_eviction_policies.h \
 	test-app-flutter/ios/DemoPlugins/demo_plugins.cpp \
 	test-app-flutter/ios/DemoPlugins/demo_plugins.h \
+	test-app-flutter/ios/DemoPlugins/demo_eviction_policies.cpp \
+	test-app-flutter/ios/DemoPlugins/demo_eviction_policies.h \
 	test-app-flutter/android/app/src/main/cpp/demo_plugins.cpp \
 	test-app-flutter/android/app/src/main/cpp/demo_plugins.h \
+	test-app-flutter/android/app/src/main/cpp/demo_eviction_policies.cpp \
+	test-app-flutter/android/app/src/main/cpp/demo_eviction_policies.h \
 	test-app-ionic/ios/DemoPlugins/demo_plugins.cpp \
 	test-app-ionic/ios/DemoPlugins/demo_plugins.h \
+	test-app-ionic/ios/DemoPlugins/demo_eviction_policies.cpp \
+	test-app-ionic/ios/DemoPlugins/demo_eviction_policies.h \
 	test-app-ionic/android/app/src/main/cpp/demo_plugins.cpp \
-	test-app-ionic/android/app/src/main/cpp/demo_plugins.h
+	test-app-ionic/android/app/src/main/cpp/demo_plugins.h \
+	test-app-ionic/android/app/src/main/cpp/demo_eviction_policies.cpp \
+	test-app-ionic/android/app/src/main/cpp/demo_eviction_policies.h
 
 verify-tester-plugins:
 	@failed=""; \
@@ -297,7 +313,7 @@ verify-tester-plugins:
 	done; \
 	if [ -n "$$failed" ]; then \
 		echo ""; \
-		echo "Fix with: cd <test-app>/<dir> && ln -sf <relpath-to-tester-plugins>/demo_plugins.{cpp,h} ."; \
+		echo "Fix with: cd <test-app>/<dir> && ln -sf <relpath-to-tester-plugins>/demo_{plugins,eviction_policies}.{cpp,h} ."; \
 		exit 1; \
 	fi; \
 	echo "✅ $$(echo $(PLUGIN_LINKS) | wc -w | tr -d ' ') tester-plugin symlinks valid"
@@ -600,10 +616,24 @@ e2e-flutter-android: build-aar verify-tester-plugins ensure-android-emulator sta
 		echo "   Emulator restarted ($$device_id)."; \
 	fi && \
 	echo "📱 Using device: $$device_id" && \
-	cd test-app-flutter && flutter test integration_test/media_cache_test.dart -d "$$device_id"
+	cd test-app-flutter && flutter test \
+		integration_test/media_cache_test.dart \
+		integration_test/plugins_test.dart \
+		integration_test/eviction_policy_test.dart \
+		-d "$$device_id"
 
 e2e-flutter-ios: build-xcframework verify-tester-plugins ensure-ios-simulator start-test-server
-	cd test-app-flutter && flutter test integration_test/media_cache_test.dart -d "$(IOS_SIMULATOR)"
+	@# `flutter test` triggers pod install only if Podfile.lock is stale,
+	@# so when we add or remove source files from the :path-based DemoPlugins
+	@# pod the pbxproj can drift silently — forcing `pod install` here
+	@# keeps the Runner's Pods.xcodeproj in sync with the symlinked
+	@# tester-plugins/ tree on every e2e run.
+	cd test-app-flutter/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install
+	cd test-app-flutter && flutter test \
+		integration_test/media_cache_test.dart \
+		integration_test/plugins_test.dart \
+		integration_test/eviction_policy_test.dart \
+		-d "$(IOS_SIMULATOR)"
 
 # ── Capacitor / Ionic (Maestro) ───────────────────────────────
 # install-test-app-ionic implies pack-core + pack-capacitor.
@@ -629,6 +659,12 @@ e2e-ionic-android: build-aar install-test-app-ionic verify-tester-plugins ensure
 	cd test-app-ionic && npm run e2e:test:android
 
 e2e-ionic-ios: build-xcframework install-test-app-ionic verify-tester-plugins ensure-ios-simulator start-test-server
+	@# `cap sync` only re-runs `pod install` when Podfile.lock diverges from
+	@# the on-disk manifest — so adding/removing sources inside a
+	@# `:path`-based pod (like DemoPlugins) leaves the Runner's Pods
+	@# xcodeproj stale. Force it here so every e2e run rediscovers the
+	@# symlinked tester-plugins/ tree.
+	cd test-app-ionic/ios/App && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install
 	@$(QUIET) ionic-ios-build -- \
 		bash -c "cd test-app-ionic && npm run e2e:build:ios"
 	cd test-app-ionic && npm run e2e:test:ios

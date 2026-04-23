@@ -68,6 +68,20 @@ class NativeCustomEvictionPolicy(
 
     override fun onAccess(entry: EvictionEntry, nowMs: Long) {}
     override fun getEvictionCandidates(entries: List<EvictionEntry>, count: Int): List<String> = emptyList()
+
+    companion object {
+        /**
+         * Returns `true` iff a C++ factory for [type] has been registered via
+         * `mediacache::registerEvictionPolicyFactory(...)`. Mirrors
+         * [NativeCustomCachePlugin.isRegistered] and lets apps (and e2e
+         * tests) assert that the static constructor in their plugin .cpp
+         * has actually fired before building a [CacheConfig] that depends
+         * on it.
+         */
+        @JvmStatic
+        fun isRegistered(type: String): Boolean =
+            NativeBridge.hasEvictionPolicyFactory(type)
+    }
 }
 
 /**

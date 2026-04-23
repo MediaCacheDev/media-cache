@@ -3,10 +3,12 @@
  *
  * The native side is registered in `android/app/.../DemoPluginCountersPlugin.kt`
  * and `ios/DemoPlugins/DemoPluginCountersPlugin.swift` — both wrap the
- * C API exposed by `tester-plugins/demo_plugins.cpp`:
- *   - `mc_demo_plugins_loaded()`
- *   - `mc_demo_get_counter(hook)`
- *   - `mc_demo_reset_counters()`
+ * C APIs exposed by `tester-plugins/demo_plugins.cpp` (plugin hook
+ * counters) and `tester-plugins/demo_eviction_policies.cpp` (custom
+ * eviction-policy factory counters):
+ *   - `mc_demo_plugins_loaded()` / `mc_demo_get_counter(hook)` / `mc_demo_reset_counters()`
+ *   - `mc_demo_policies_loaded()` / `mc_demo_policy_created_count(type)` /
+ *     `mc_demo_policy_candidates_count(type)` / `mc_demo_policy_reset_counters()`
  *
  * Used exclusively by the Maestro flows and the `TestRunnerPage` ops —
  * never by production code. Mirrors DemoPluginCounters on test-app-ios /
@@ -19,6 +21,10 @@ export interface DemoPluginCountersPluginShape {
   pluginsLoaded(): Promise<{ loaded: boolean }>;
   getCounter(opts: { hook: string }): Promise<{ value: number }>;
   reset(): Promise<void>;
+  policiesLoaded(): Promise<{ loaded: boolean }>;
+  policyCreatedCount(opts: { type: string }): Promise<{ value: number }>;
+  policyCandidatesCount(opts: { type: string }): Promise<{ value: number }>;
+  resetPolicyCounters(): Promise<void>;
 }
 
 export const DemoPluginCounters = registerPlugin<DemoPluginCountersPluginShape>(

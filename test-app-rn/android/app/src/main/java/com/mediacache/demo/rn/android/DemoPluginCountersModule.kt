@@ -44,9 +44,37 @@ class DemoPluginCountersModule(reactContext: ReactApplicationContext) :
         promise.resolve(true)
     }
 
+    // ─── Eviction-policy counter surface (same .so, same module) ───────
+
+    @ReactMethod
+    fun policiesLoaded(promise: Promise) {
+        promise.resolve(nativePoliciesLoaded())
+    }
+
+    @ReactMethod
+    fun policyCreatedCount(typeName: String, promise: Promise) {
+        promise.resolve(nativePolicyCreatedCount(typeName))
+    }
+
+    @ReactMethod
+    fun policyCandidatesCount(typeName: String, promise: Promise) {
+        promise.resolve(nativePolicyCandidatesCount(typeName))
+    }
+
+    @ReactMethod
+    fun resetPolicyCounters(promise: Promise) {
+        nativeResetPolicyCounters()
+        promise.resolve(true)
+    }
+
     companion object {
         @JvmStatic external fun nativePluginsLoaded(): Boolean
         @JvmStatic external fun nativeGetCounter(hookName: String): Int
         @JvmStatic external fun nativeResetCounters()
+
+        @JvmStatic external fun nativePoliciesLoaded(): Boolean
+        @JvmStatic external fun nativePolicyCreatedCount(typeName: String): Int
+        @JvmStatic external fun nativePolicyCandidatesCount(typeName: String): Int
+        @JvmStatic external fun nativeResetPolicyCounters()
     }
 }

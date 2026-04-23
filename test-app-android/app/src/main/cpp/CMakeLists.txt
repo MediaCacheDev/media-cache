@@ -19,6 +19,7 @@ find_package(mediacache-android REQUIRED CONFIG)
 # CMAKE_ABSOLUTE_DESTINATION_FILES semantics so the build is deterministic.
 add_library(tester_plugins SHARED
     demo_plugins.cpp
+    demo_eviction_policies.cpp
     demo_plugin_counters_jni.cpp
 )
 

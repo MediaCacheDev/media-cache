@@ -8,6 +8,7 @@
 #include <jni.h>
 
 #include "demo_plugins.h"
+#include "demo_eviction_policies.h"
 
 extern "C" {
 
@@ -31,6 +32,40 @@ JNIEXPORT void JNICALL
 Java_com_mediacache_demo_rn_android_DemoPluginCountersModule_nativeResetCounters(
     JNIEnv*, jclass) {
     mc_demo_reset_counters();
+}
+
+// ─── Eviction-policy counters (routed through the same RN native module) ───
+
+JNIEXPORT jboolean JNICALL
+Java_com_mediacache_demo_rn_android_DemoPluginCountersModule_nativePoliciesLoaded(
+    JNIEnv*, jclass) {
+    return mc_demo_policies_loaded() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_mediacache_demo_rn_android_DemoPluginCountersModule_nativePolicyCreatedCount(
+    JNIEnv* env, jclass, jstring typeName) {
+    if (typeName == nullptr) return 0;
+    const char* utf = env->GetStringUTFChars(typeName, nullptr);
+    int n = mc_demo_policy_created_count(utf);
+    env->ReleaseStringUTFChars(typeName, utf);
+    return static_cast<jint>(n);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_mediacache_demo_rn_android_DemoPluginCountersModule_nativePolicyCandidatesCount(
+    JNIEnv* env, jclass, jstring typeName) {
+    if (typeName == nullptr) return 0;
+    const char* utf = env->GetStringUTFChars(typeName, nullptr);
+    int n = mc_demo_policy_candidates_count(utf);
+    env->ReleaseStringUTFChars(typeName, utf);
+    return static_cast<jint>(n);
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_demo_rn_android_DemoPluginCountersModule_nativeResetPolicyCounters(
+    JNIEnv*, jclass) {
+    mc_demo_policy_reset_counters();
 }
 
 }  // extern "C"

@@ -12,9 +12,15 @@ media-cache stack.
 
 ## Contents
 
-- [`demo_plugins.h`](./demo_plugins.h) — counter read-back C API.
+- [`demo_plugins.h`](./demo_plugins.h) — counter read-back C API for the
+  cache-plugin hooks.
 - [`demo_plugins.cpp`](./demo_plugins.cpp) — four plugins + factory
   auto-registration via `__attribute__((constructor))`.
+- [`demo_eviction_policies.h`](./demo_eviction_policies.h) — counter
+  read-back C API for the custom eviction-policy factory registry.
+- [`demo_eviction_policies.cpp`](./demo_eviction_policies.cpp) — three
+  custom `IEvictionPolicy` implementations registered via
+  `registerEvictionPolicyFactory`.
 
 ## Plugins
 
@@ -24,6 +30,14 @@ media-cache stack.
 | `hook-counter` | every hook (invocation count only)  | _(none)_              |
 | `key-prefix`   | `cacheKeyWillResolve`               | `prefix: string`      |
 | `evict-veto`   | `cacheWillEvict`                    | `protectedPrefix: string` |
+
+## Eviction policies
+
+| Type name         | Semantics                              | Config                      |
+|-------------------|----------------------------------------|-----------------------------|
+| `fifo`            | oldest `createdAt` evicted first       | _(none)_                    |
+| `priority-prefix` | protected-prefix keys evicted last     | `protectedPrefix: string`   |
+| `evict-none`      | never returns any eviction candidate   | _(none)_                    |
 
 ## How each tester app picks these up
 

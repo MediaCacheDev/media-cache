@@ -31,12 +31,17 @@ import {
 } from 'media-cache/react-native';
 import { createNativeBackend, MediaCache } from 'media-cache-react-native';
 
-// Wraps the native module that fronts `tester-plugins/demo_plugins.cpp`.
-// Available on both iOS (DemoPlugins podspec) and Android (DemoPluginCountersPackage).
+// Wraps the native module that fronts both `tester-plugins/demo_plugins.cpp`
+// and `tester-plugins/demo_eviction_policies.cpp`. Available on both
+// iOS (DemoPlugins podspec) and Android (DemoPluginCountersPackage).
 const DemoPluginCounters = (NativeModules as any).DemoPluginCounters as {
   pluginsLoaded(): Promise<boolean>;
   getCounter(hookName: string): Promise<number>;
   reset(): Promise<boolean>;
+  policiesLoaded(): Promise<boolean>;
+  policyCreatedCount(typeName: string): Promise<number>;
+  policyCandidatesCount(typeName: string): Promise<number>;
+  resetPolicyCounters(): Promise<boolean>;
 } | undefined;
 
 const TEST_SERVER =
@@ -1396,6 +1401,95 @@ export function TestRunnerScreen() {
           return {
             ok: hasPinnedA && hasPinnedB && !(hasFreeC && hasFreeD) && evictCalls >= 1,
             data: { hasPinnedA, hasPinnedB, hasFreeC, hasFreeD, evictCalls },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    // ── Custom eviction policy e2e (C++ factories from
+    //    tester-plugins/demo_eviction_policies.cpp). Parallels the plugin
+    //    ops above — same symbols, same RN bridge path, separate
+    //    factory registry on the C++ side.
+    {
+      id: 'policy-loaded',
+      label: 'Eviction policies: library loaded + all 3 factories registered',
+      fn: async () => {
+        if (!DemoPluginCounters) {
+          return { ok: false, error: 'DemoPluginCounters native module not found' };
+        }
+        const loaded = await DemoPluginCounters.policiesLoaded();
+        return { ok: loaded === true, data: { loaded } };
+      },
+    },
+    {
+      id: 'policy-priority-prefix',
+      label: 'Eviction policies: priority-prefix protects "pinned/" on forced eviction',
+      fn: async () => {
+        if (!DemoPluginCounters) {
+          return { ok: false, error: 'DemoPluginCounters native module not found' };
+        }
+        await DemoPluginCounters.resetPolicyCounters();
+        // Same cache size as plugin-evict-veto so a 4th ~12KB asset
+        // forces eviction; priority-prefix must protect pinned/*.
+        const mc = await MediaCache.create({
+          name: `policy_priority_${Date.now()}`,
+          maxSizeBytes: 40 * 1024,
+          evictionPolicy: { type: 'priority-prefix', protectedPrefix: 'pinned/' },
+        });
+        try {
+          const urlFor = (tag: string) =>
+            `${TEST_SERVER}/image/a?priority=${tag}-${Date.now()}`;
+          await mc.get(urlFor('a'), { cacheKey: 'pinned/a' });
+          await mc.get(urlFor('b'), { cacheKey: 'pinned/b' });
+          await mc.get(urlFor('c'), { cacheKey: 'free/c' });
+          await mc.get(urlFor('d'), { cacheKey: 'free/d' });
+          const hasPinnedA = await mc.has('pinned/a');
+          const hasPinnedB = await mc.has('pinned/b');
+          const hasFreeC = await mc.has('free/c');
+          const hasFreeD = await mc.has('free/d');
+          const created = await DemoPluginCounters.policyCreatedCount('priority-prefix');
+          const candidates = await DemoPluginCounters.policyCandidatesCount('priority-prefix');
+          return {
+            ok: hasPinnedA && hasPinnedB && !(hasFreeC && hasFreeD) && created >= 1 && candidates >= 1,
+            data: { hasPinnedA, hasPinnedB, hasFreeC, hasFreeD, created, candidates },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    {
+      id: 'policy-evict-none',
+      label: 'Eviction policies: evict-none preserves everything past budget',
+      fn: async () => {
+        if (!DemoPluginCounters) {
+          return { ok: false, error: 'DemoPluginCounters native module not found' };
+        }
+        await DemoPluginCounters.resetPolicyCounters();
+        // Intentionally tight: 4 × ~12KB > 30KB budget, but the policy
+        // refuses to surrender any candidate so every entry survives.
+        const mc = await MediaCache.create({
+          name: `policy_none_${Date.now()}`,
+          maxSizeBytes: 30 * 1024,
+          evictionPolicy: { type: 'evict-none' },
+        });
+        try {
+          const urlFor = (tag: string) =>
+            `${TEST_SERVER}/image/a?none=${tag}-${Date.now()}`;
+          await mc.get(urlFor('a'), { cacheKey: 'a' });
+          await mc.get(urlFor('b'), { cacheKey: 'b' });
+          await mc.get(urlFor('c'), { cacheKey: 'c' });
+          await mc.get(urlFor('d'), { cacheKey: 'd' });
+          const hasA = await mc.has('a');
+          const hasB = await mc.has('b');
+          const hasC = await mc.has('c');
+          const hasD = await mc.has('d');
+          const created = await DemoPluginCounters.policyCreatedCount('evict-none');
+          const candidates = await DemoPluginCounters.policyCandidatesCount('evict-none');
+          return {
+            ok: hasA && hasB && hasC && hasD && created >= 1 && candidates === 0,
+            data: { hasA, hasB, hasC, hasD, created, candidates },
           };
         } finally {
           await mc.destroy();

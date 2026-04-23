@@ -1925,8 +1925,8 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   boost: 1dca942403ed9342f98334bf4c3621f011aa7946
-  CMediaCache: 239b582f8c632535255e4bcc65467c1d496936af
-  DemoPlugins: 286d08cbad3f99ffead7865cf32dc7e8d114c579
+  CMediaCache: c39244716f8e43bd26f2a34b95880122bb1bb1ff
+  DemoPlugins: c6ab8109aa3df1a331afb16ec4f8cbd2dda05333
   DoubleConversion: f16ae600a246532c4020132d54af21d0ddb2a385
   EXConstants: fcfc75800824ac2d5c592b5bc74130bad17b146b
   Expo: 4bb70893882e6382b41d1e910d7226c6a1b85f0a
@@ -1939,8 +1939,8 @@ SPEC CHECKSUMS:
   fmt: 10c6e61f4be25dc963c36bd73fc7b1705fe975be
   glog: 08b301085f15bcbb6ff8632a8ebaf239aae04e6a
   hermes-engine: eb4a80f6bf578536c58a44198ec93a30f6e69218
-  media-cache-react-native: 48878431af02f1f6b178d2399a23eec779c85816
-  MediaCacheKit: 22fb6df557f9476d01491b35f29a17d5166cbfab
+  media-cache-react-native: 8691fea967980ba40e23a2c176b04969e1697781
+  MediaCacheKit: cce4fe9a260d8907fa637cbb756f9207a5079a42
   RCT-Folly: 84578c8756030547307e4572ab1947de1685c599
   RCTDeprecation: 7691283dd69fed46f6653d376de6fa83aaad774c
   RCTRequired: eac044a04629288f272ee6706e31f81f3a2b4bfe

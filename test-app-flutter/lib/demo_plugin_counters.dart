@@ -45,4 +45,46 @@ class DemoPluginCounters {
   static Future<void> reset() async {
     await _channel.invokeMethod<bool>('reset');
   }
+
+  // ─── Eviction-policy counter surface ───────────────────────────────
+  //
+  // Backed by the same MethodChannel / JNI library / xcframework as
+  // the plugin surface above — the shared
+  // `tester-plugins/demo_eviction_policies.cpp` registers three
+  // `IEvictionPolicy` factories (`fifo`, `priority-prefix`,
+  // `evict-none`) at library-load time.
+
+  /// `true` when the demo eviction-policy library has been dynamically
+  /// linked and its `__attribute__((constructor))` has fired — i.e. the
+  /// three custom factories are registered in the C++ registry.
+  static Future<bool> policiesLoaded() async {
+    final result = await _channel.invokeMethod<bool>('policiesLoaded');
+    return result ?? false;
+  }
+
+  /// Returns how many times the factory registered under [type] was
+  /// invoked since the last [resetPolicyCounters].
+  static Future<int> policyCreatedCount(String type) async {
+    final result = await _channel.invokeMethod<int>(
+      'policyCreatedCount',
+      {'type': type},
+    );
+    return result ?? 0;
+  }
+
+  /// Returns how many times [type]'s `getEvictionCandidates` returned
+  /// a non-empty candidate list since the last [resetPolicyCounters].
+  static Future<int> policyCandidatesCount(String type) async {
+    final result = await _channel.invokeMethod<int>(
+      'policyCandidatesCount',
+      {'type': type},
+    );
+    return result ?? 0;
+  }
+
+  /// Zeroes every eviction-policy counter maintained by the shared
+  /// `tester-plugins/demo_eviction_policies.cpp`. Call from `setUp`.
+  static Future<void> resetPolicyCounters() async {
+    await _channel.invokeMethod<bool>('resetPolicyCounters');
+  }
 }

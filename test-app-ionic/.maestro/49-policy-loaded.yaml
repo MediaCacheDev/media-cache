@@ -1,0 +1,17 @@
+# Dispatches op 'policy-loaded' via deep link. Verifies that the
+# tester-plugins library (libtester_plugins.so on Android, DemoPlugins
+# pod on iOS) registered all three custom eviction-policy factories
+# (fifo, priority-prefix, evict-none) so each can be instantiated from
+# a ScalarConfig through the C++ factory registry.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/policy-loaded"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 15000
+- assertVisible: "RESULT OK"
