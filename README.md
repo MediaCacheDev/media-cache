@@ -23,6 +23,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
 - [Quick Start — Android (Native)](#quick-start--android-native)
 - [Quick Start — C++ (Desktop)](#quick-start--c-desktop)
 - [Quick Start — Electron](#quick-start--electron)
+- [Third-Party Image Library Integration](#third-party-image-library-integration)
 - [Service Worker](#service-worker)
   - [Setup](#setup-3-steps)
   - [Enriched DownloadHandle (SW-aware)](#enriched-downloadhandle-sw-aware)
@@ -41,6 +42,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
 - [Video Prefetch Strategies](#video-prefetch-strategies)
 - [Eviction & Expiry](#eviction--expiry)
   - [Custom C++ Eviction Policies (iOS & Android)](#custom-c-eviction-policies-ios--android)
+- [Cache Plugins](#cache-plugins)
 - [Proactive Storage Sweep](#proactive-storage-sweep)
 - [Idle Cache Decay](#idle-cache-decay)
 - [Pinned Entries](#pinned-entries)
@@ -53,6 +55,9 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
 - [C API Reference](#c-api-reference)
 - [Repository Structure](#repository-structure)
 - [Building](#building)
+- [Packaging & Distribution](#packaging--distribution)
+- [Installing Cache Plugins in Your App](#installing-cache-plugins-in-your-app)
+- [Platform Feature Matrix](#platform-feature-matrix)
 - [License](#license)
 
 ---
