@@ -1,0 +1,124 @@
+name: MediaCacheKitBuilder
+
+# Throw-away Xcode project used ONLY by scripts/build_xcframework.sh to
+# produce distributable .xcframeworks for CMediaCache and MediaCacheKit.
+# Not checked into git as a generated .xcodeproj; regenerated each build.
+#
+# Path convention:
+#   Generated at:           build/xcframework/MediaCacheKitBuilder.xcodeproj
+#   Repo root, from that:   $(PROJECT_DIR)/../.. = <repo root>
+#
+# Every `path:` below is relative to the PROJECT directory
+# (build/xcframework/), which is what xcodegen uses to resolve source
+# references into the .xcodeproj's PBXGroup tree.
+
+options:
+  minimumXcodeGenVersion: "2.45.0"
+  deploymentTarget:
+    iOS: "15.0"
+  defaultConfig: Release
+  groupSortPosition: top
+
+settingGroups:
+  frameworkCommon:
+    base:
+      SWIFT_VERSION: "5.9"
+      CLANG_CXX_LANGUAGE_STANDARD: c++17
+      GCC_C_LANGUAGE_STANDARD: c11
+      GCC_PREPROCESSOR_DEFINITIONS: $(inherited) MEDIACACHE_IOS=1
+      DEFINES_MODULE: YES
+      BUILD_LIBRARY_FOR_DISTRIBUTION: YES
+      SKIP_INSTALL: NO
+      ENABLE_BITCODE: NO
+      DEAD_CODE_STRIPPING: YES
+      # Static framework — App Store friendly, no runtime dylib loading.
+      MACH_O_TYPE: staticlib
+      IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+      # Xcode requires an Info.plist even for static framework archives;
+      # let the build system synthesize one from these settings.
+      GENERATE_INFOPLIST_FILE: YES
+      CURRENT_PROJECT_VERSION: "1"
+      MARKETING_VERSION: "1.0.0"
+      # Static libraries don't need signing. Disabling here avoids the
+      # simulator-archive failure "target does not have an Info.plist".
+      CODE_SIGNING_REQUIRED: NO
+      CODE_SIGNING_ALLOWED: NO
+      CODE_SIGN_IDENTITY: ""
+
+targets:
+  CMediaCache:
+    type: framework
+    platform: iOS
+    settings:
+      groups: [frameworkCommon]
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mediacache.CMediaCache
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        # $(PROJECT_DIR) = build/xcframework/  →  repo root = ../..
+        HEADER_SEARCH_PATHS:
+          - $(PROJECT_DIR)/../../MediaCacheKit/Sources/CMediaCache/private_headers
+          - $(PROJECT_DIR)/../../MediaCacheKit/Sources/CMediaCache/include
+          - $(PROJECT_DIR)/../../libmediacache/include
+    sources:
+      # Paths are relative to THIS spec file (scripts/xcframework.project.yml).
+      # C++ core — all libmediacache sources except platforms we don't ship
+      # on Apple (curl / mock).
+      - path: ../libmediacache/src
+        type: group
+        excludes:
+          - platform_http_curl.cpp
+          - platform_http_curl.h
+          - platform_http_mock.cpp
+      # ObjC++ bridge (MCNativeCache.mm + the URLSession platform glue)
+      - path: ../MediaCacheKit/Sources/CMediaCache/MCNativeCache.mm
+      - path: ../MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.mm
+      # URLSessionPlatformHttp.h is kept at project-visibility so it does
+      # NOT land in the auto-generated Clang module map (its body
+      # references C++ types like std::shared_ptr which break Swift module
+      # compilation if processed as part of `import CMediaCache`).
+      #
+      # Instead it's manually copied into the .framework's Headers/
+      # directory post-archive by scripts/build_xcframework.sh — consumers
+      # that need it reach it via explicit `#include
+      # <CMediaCache/URLSessionPlatformHttp.h>` from ObjC++ .mm code.
+      - path: ../MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.h
+        headerVisibility: project
+      # Public C API headers — promoted to the framework umbrella.
+      - path: ../MediaCacheKit/Sources/CMediaCache/include/CMediaCache.h
+        headerVisibility: public
+      - path: ../MediaCacheKit/Sources/CMediaCache/include/MCNativeCache.h
+        headerVisibility: public
+      # NOTE: The C++ plugin-author headers (libmediacache/include/mediacache/*.h)
+      # are injected into the built .framework by
+      # scripts/build_xcframework.sh AFTER xcodebuild archive finishes,
+      # rather than being added here. xcodegen's public-headers copy
+      # phase flattens subdirectories into Headers/, which would break
+      # the `#include <CMediaCache/mediacache/cache_plugin.h>` convention
+      # since mediacache/ needs to survive as a subdirectory. Manual
+      # injection post-archive is the idiomatic workaround.
+      #
+      # Project-visibility so libmediacache/src/*.cpp compilation can
+      # still resolve `#include <mediacache/X.h>` via HEADER_SEARCH_PATHS.
+      - path: ../libmediacache/include/mediacache
+        type: group
+        includes: ["*.h"]
+        headerVisibility: project
+
+  MediaCacheKit:
+    type: framework
+    platform: iOS
+    dependencies:
+      - target: CMediaCache
+        embed: false
+        link: true
+    settings:
+      groups: [frameworkCommon]
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mediacache.MediaCacheKit
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+    sources:
+      - path: ../MediaCacheKit/Sources/MediaCacheKit
+        type: group
+        includes: ["*.swift"]

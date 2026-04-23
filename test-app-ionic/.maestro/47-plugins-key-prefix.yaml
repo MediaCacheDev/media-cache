@@ -1,0 +1,15 @@
+# Dispatches op 'plugins-key-prefix'. Verifies that the key-prefix
+# plugin's cacheKeyWillResolve hook rewrites the cache key (and that
+# has(key) confirms the prefixed key is the one actually stored).
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/plugins-key-prefix"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 15000
+- assertVisible: "RESULT OK"

@@ -5,10 +5,9 @@ options:
     iOS: "16.0"
   xcodeVersion: "16.0"
 
-packages:
-  MediaCacheKit:
-    path: ../MediaCacheKit
-
+# Binary distribution — consume the xcframeworks produced by
+# `make build-xcframework`. xcodegen adds their Headers/ to the
+# framework search path automatically via the frameworks:sources: list.
 targets:
   MediaCacheDemo:
     type: application
@@ -16,7 +15,10 @@ targets:
     sources:
       - path: Sources
     dependencies:
-      - package: MediaCacheKit
+      - framework: ../dist/CMediaCache.xcframework
+        embed: false
+      - framework: ../dist/MediaCacheKit.xcframework
+        embed: false
     settings:
       base:
         SWIFT_VERSION: "5.9"

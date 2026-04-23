@@ -1,4 +1,7 @@
-platform :ios, '13.0'
+# 15.0 matches MediaCacheKit.podspec (and the new CocoaPods spec repo).
+# Flutter's default template sets 13.0 which fails to resolve the
+# transitive MediaCacheKit dependency.
+platform :ios, '15.0'
 
 # CocoaPods analytics sends network stats synchronously affecting flutter build latency.
 ENV['COCOAPODS_DISABLE_STATS'] = 'true'
@@ -26,10 +29,28 @@ require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelpe
 
 flutter_ios_podfile_setup
 
-target 'Runner' do
-  use_frameworks!
+# ── CocoaPods sources ──────────────────────────────────────────
+# media-cache-local = iOS analog of mavenLocal() (see
+# scripts/build_xcframework.sh). flutter_media_cache.podspec
+# declares `s.dependency 'MediaCacheKit'` which resolves through
+# this local spec repo — zero explicit MediaCacheKit reference in
+# the consumer Podfile, matching the downstream-user experience.
+source 'https://cdn.cocoapods.org/'
+source File.expand_path(ENV['COCOAPODS_LOCAL_REPO'] || '~/.cocoapods/repos/media-cache-local')
 
-  pod 'MediaCacheKit', :path => '../../MediaCacheKit'
+target 'Runner' do
+  # :linkage => :static keeps Flutter's module-map isolation (needed
+  # for Swift `import`) while linking statically — which matches our
+  # vendored MediaCacheKit / CMediaCache xcframeworks (static mach-O
+  # binaries). Without :static, CocoaPods rejects the graph with
+  # "transitive dependencies that include statically linked binaries"
+  # for the Runner's aggregate Pods target.
+  use_frameworks! :linkage => :static
+
+  # Tester-only pod that compiles the shared tester-plugins/*.cpp into
+  # the Runner binary and exposes a plugin-counter MethodChannel for the
+  # integration_test suite. Never shipped to end users.
+  pod 'DemoPlugins', :path => '..'
 
   flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
   target 'RunnerTests' do

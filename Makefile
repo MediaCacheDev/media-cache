@@ -25,6 +25,7 @@
 #
 # Maintenance:
 #   make sync-cpp             # copy libmediacache C++ sources to all SDK targets
+#   make verify-tester-plugins # sanity-check tester-plugins symlinks in every test app
 #   make pack-core            # build + npm pack media-cache              → packages/media-cache/*.tgz
 #   make pack-rn              # npm pack media-cache-react-native         → media-cache-react-native/*.tgz
 #   make pack-capacitor       # build + npm pack capacitor-media-cache    → capacitor-media-cache/*.tgz
@@ -82,7 +83,9 @@ QUIET := scripts/quiet-build.sh
         e2e-ionic-android e2e-ionic-ios \
         ensure-android-emulator ensure-ios-simulator \
         start-test-server stop-test-server \
-        sync-cpp pack-core pack-rn pack-capacitor pack-all \
+        sync-cpp verify-tester-plugins \
+        build-aar build-xcframework build-sdks \
+        pack-core pack-rn pack-capacitor pack-all \
         install-test-app-rn install-test-app-ionic install-test-apps \
         reset-rn-metro clean
 
@@ -252,6 +255,124 @@ sync-cpp:
 		       ~/Library/Developer/Xcode/DerivedData/Pods-*; \
 	fi
 
+# ── Verify tester-plugins symlinks ────────────────────────────
+#
+# Every tester app pulls the shared demo_plugins.{cpp,h} via a relative
+# symlink into `tester-plugins/`. If a dev accidentally commits a copy
+# instead of the symlink (e.g. after an editor "refactor" or a git
+# checkout on a filesystem that doesn't preserve symlinks), the plugin
+# e2e tests silently drift. This target fails loudly when that happens.
+#
+# Symmetric with `sync-cpp`, but the tester plugins never need copying —
+# they already live in a single canonical location and every test app
+# just points at it.
+PLUGIN_LINKS := \
+	test-app-ios/DemoPlugins/demo_plugins.cpp \
+	test-app-ios/DemoPlugins/demo_plugins.h \
+	test-app-android/app/src/main/cpp/demo_plugins.cpp \
+	test-app-android/app/src/main/cpp/demo_plugins.h \
+	test-app-rn/ios/DemoPlugins/demo_plugins.cpp \
+	test-app-rn/ios/DemoPlugins/demo_plugins.h \
+	test-app-rn/android/app/src/main/cpp/demo_plugins.cpp \
+	test-app-rn/android/app/src/main/cpp/demo_plugins.h \
+	test-app-flutter/ios/DemoPlugins/demo_plugins.cpp \
+	test-app-flutter/ios/DemoPlugins/demo_plugins.h \
+	test-app-flutter/android/app/src/main/cpp/demo_plugins.cpp \
+	test-app-flutter/android/app/src/main/cpp/demo_plugins.h \
+	test-app-ionic/ios/DemoPlugins/demo_plugins.cpp \
+	test-app-ionic/ios/DemoPlugins/demo_plugins.h \
+	test-app-ionic/android/app/src/main/cpp/demo_plugins.cpp \
+	test-app-ionic/android/app/src/main/cpp/demo_plugins.h
+
+verify-tester-plugins:
+	@failed=""; \
+	for link in $(PLUGIN_LINKS); do \
+		if [ ! -L "$$link" ]; then \
+			echo "❌ missing symlink: $$link"; \
+			failed="yes"; \
+		elif [ ! -e "$$link" ]; then \
+			echo "❌ dangling symlink: $$link → $$(readlink $$link)"; \
+			failed="yes"; \
+		fi; \
+	done; \
+	if [ -n "$$failed" ]; then \
+		echo ""; \
+		echo "Fix with: cd <test-app>/<dir> && ln -sf <relpath-to-tester-plugins>/demo_plugins.{cpp,h} ."; \
+		exit 1; \
+	fi; \
+	echo "✅ $$(echo $(PLUGIN_LINKS) | wc -w | tr -d ' ') tester-plugin symlinks valid"
+
+# ── Build native SDKs as publishable artifacts ────────────────
+#
+# `build-aar` publishes mediacache-android as `com.mediacache:mediacache-android:1.0.0`
+# to the user's local Maven repo (~/.m2). The resulting AAR bundles
+# libmediacache_jni.so, libc++_shared.so, and the prefab module with the
+# full public `mediacache/*.h` C++ plugin header tree — same install path
+# downstream Android consumers (Gradle / Kotlin / RN / Flutter / Ionic)
+# will go through after the SDK is released. Pre-building the AAR also
+# eliminates the prefab CLI 2.1.0 task-ordering race we hit when 4 hybrid
+# test apps tried to build `:mediacache-android` from source in parallel.
+#
+# Incremental: re-publishes only if any libmediacache source, the Kotlin
+# SDK sources, or the SDK build script itself is newer than the AAR in
+# ~/.m2. Bumping the dependency coordinate / toolchain requires an
+# explicit rebuild (the user deletes ~/.m2/.../mediacache-android).
+AAR_PATH := $(HOME)/.m2/repository/com/mediacache/mediacache-android/1.0.0/mediacache-android-1.0.0.aar
+
+build-aar:
+	@if [ -f "$(AAR_PATH)" ] && \
+	   [ -z "$$(find libmediacache/src libmediacache/include mediacache-android/src mediacache-android/build.gradle mediacache-android/CMakeLists.txt build.gradle settings.gradle -newer $(AAR_PATH) 2>/dev/null | head -1)" ]; then \
+		echo "✅ mediacache-android AAR up-to-date → $(AAR_PATH)"; \
+	else \
+		echo "📦 Building & publishing mediacache-android AAR → mavenLocal (com.mediacache:mediacache-android:1.0.0)..."; \
+		GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :mediacache-android:publishReleasePublicationToMavenLocal -q; \
+		echo "✅ $(AAR_PATH)"; \
+	fi
+
+# `build-xcframework` produces CMediaCache.xcframework + MediaCacheKit.xcframework
+# under dist/ AND publishes them as podspecs to a private CocoaPods spec repo at
+# ~/.cocoapods/repos/media-cache-local/ — the iOS analog of `./gradlew
+# publishToMavenLocal`. Every e2e-*-ios target depends on this so iOS consumers
+# link against the same binary artifact (at a real ABI boundary) that downstream
+# users will install via CocoaPods trunk or SwiftPM .binaryTarget. Each test app
+# Podfile adds `source 'file://~/.cocoapods/repos/media-cache-local'` and declares
+# NO explicit MediaCacheKit / CMediaCache pod lines — the hybrid SDK podspecs
+# (media-cache-react-native etc.) pull them transitively, exactly as they would
+# if MediaCacheKit were already on trunk. See scripts/build_xcframework.sh.
+#
+# Incremental: re-runs only if any libmediacache or MediaCacheKit source file
+# (or the builder itself) is newer than the published CMediaCache.podspec.
+# Using the spec repo's podspec as the stamp means "did publish happen?"
+# rather than just "did archive happen?". Force a rebuild with
+# `./scripts/build_xcframework.sh --clean` or delete the dist/ directory.
+COCOAPODS_LOCAL_REPO ?= $(HOME)/.cocoapods/repos/media-cache-local
+XCFRAMEWORK_STAMP    := $(COCOAPODS_LOCAL_REPO)/CMediaCache/1.0.0/CMediaCache.podspec
+
+build-xcframework:
+	@if [ -f "$(XCFRAMEWORK_STAMP)" ] && \
+	   [ -f "$(COCOAPODS_LOCAL_REPO)/MediaCacheKit/1.0.0/MediaCacheKit.podspec" ] && \
+	   [ -f "dist/CMediaCache.xcframework/Info.plist" ] && \
+	   [ -f "dist/MediaCacheKit.xcframework/Info.plist" ] && \
+	   [ -z "$$(find libmediacache/src libmediacache/include \
+	                  MediaCacheKit/Sources MediaCacheKit/Package.swift \
+	                  scripts/build_xcframework.sh scripts/xcframework.project.yml \
+	                  -newer $(XCFRAMEWORK_STAMP) 2>/dev/null | head -1)" ]; then \
+		echo "✅ iOS xcframeworks up-to-date → dist/ + $(COCOAPODS_LOCAL_REPO)"; \
+	else \
+		echo "📦 Building CMediaCache + MediaCacheKit xcframeworks → dist/ + local spec repo ..."; \
+		./scripts/build_xcframework.sh; \
+	fi
+	@# Always invalidate CocoaPods' auto-mirror of our local spec repo +
+	@# its Release cache for CMediaCache / MediaCacheKit — the up-to-date
+	@# fast-path above skips build_xcframework.sh entirely, and without
+	@# this step a stale cached zip from a prior build causes `pod install`
+	@# to hit "Verification checksum was incorrect" during e2e. The script
+	@# is idempotent + cheap; see its docstring for the full rationale.
+	@COCOAPODS_LOCAL_REPO=$(COCOAPODS_LOCAL_REPO) ./scripts/invalidate_cocoapods_caches.sh
+
+# `build-sdks` is the umbrella target: Android AAR + iOS XCFrameworks.
+build-sdks: build-aar build-xcframework
+
 # ── Pack JS packages as tarballs ──────────────────────────────
 #
 # All test apps install media-cache / media-cache-react-native / capacitor-media-cache
@@ -364,6 +485,17 @@ clean:
 	-rm -rf media-cache-react-native/android/build
 	@# Generated tarballs from `make pack-*`
 	-rm -f $(MEDIA_CACHE_TGZ) $(RN_SDK_TGZ) $(CAPACITOR_TGZ)
+	@# iOS distribution artifacts (xcframeworks, zips, flat headers)
+	-rm -rf dist/CMediaCache.xcframework dist/MediaCacheKit.xcframework
+	-rm -f  dist/CMediaCache.xcframework.zip dist/MediaCacheKit.xcframework.zip
+	-rm -rf dist/mediacache-headers
+	-rm -rf build/xcframework
+	@# Local CocoaPods spec repo (iOS mavenLocal). Also flush the
+	@# global External Pods cache so next `pod install` forces a fresh
+	@# copy from the regenerated xcframework zips.
+	-rm -rf $(COCOAPODS_LOCAL_REPO)
+	-rm -rf ~/Library/Caches/CocoaPods/Pods/External/CMediaCache
+	-rm -rf ~/Library/Caches/CocoaPods/Pods/External/MediaCacheKit
 	@# Xcode DerivedData (all test app iOS builds)
 	-rm -rf ~/Library/Developer/Xcode/DerivedData/MediaCacheDemo-*
 	-rm -rf ~/Library/Developer/Xcode/DerivedData/Runner-*
@@ -419,12 +551,16 @@ endef
 # clean first: avoids AGP stale intermediates where the same .class appears under
 # runtime_library_classes_dir/debug/ and .../bundleLibRuntimeToDirDebug/ (D8 duplicate type error).
 
-e2e-native-android: ensure-android-emulator start-test-server
+e2e-native-android: build-aar verify-tester-plugins ensure-android-emulator start-test-server
+	@# SDK's own instrumented test suite runs out of the repo-root Gradle build
+	@# (settings.gradle includes only `:mediacache-android`). Test apps do NOT
+	@# include mediacache-android as a subproject anymore — they consume the
+	@# AAR from mavenLocal just like downstream users will.
 	@$(QUIET) native-android-gradle -- \
-		bash -c "cd test-app-android && ./gradlew :mediacache-android:clean :mediacache-android:connectedDebugAndroidTest"
+		bash -c "GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :mediacache-android:connectedDebugAndroidTest"
 	$(call android-test-summary,mediacache-android/build/outputs/androidTest-results/connected/debug)
 
-e2e-native-ios: sync-cpp ensure-ios-simulator start-test-server
+e2e-native-ios: sync-cpp verify-tester-plugins ensure-ios-simulator start-test-server
 	@# nlohmann/json is symlinked from libmediacache/build/_deps; ensure CMake has fetched it
 	@mkdir -p libmediacache/build && cd libmediacache/build && cmake .. -DCMAKE_BUILD_TYPE=Debug >/dev/null 2>&1
 	@$(QUIET) native-ios-swift-resolve -- bash -c "cd MediaCacheKit && swift package resolve"
@@ -433,12 +569,17 @@ e2e-native-ios: sync-cpp ensure-ios-simulator start-test-server
 # ── React Native (Detox) ─────────────────────────────────────
 # install-test-app-rn implies pack-core + pack-rn (which itself implies sync-cpp).
 
-e2e-rn-android: install-test-app-rn ensure-android-emulator start-test-server
+e2e-rn-android: build-aar install-test-app-rn verify-tester-plugins ensure-android-emulator start-test-server
 	@$(QUIET) rn-android-build -- \
 		bash -c "cd test-app-rn && npm run e2e:build:android"
+	@# Clear leftover `adb reverse` bindings from previous runs. Detox picks
+	@# a random host port for the Metro bundler and binds it via `adb reverse`;
+	@# if a prior (cancelled) detox session left the port bound, every test in
+	@# the current run fails with `cannot bind listener: Address already in use`.
+	@adb reverse --remove-all 2>/dev/null || true
 	cd test-app-rn && npm run e2e:test:android
 
-e2e-rn-ios: install-test-app-rn ensure-ios-simulator start-test-server
+e2e-rn-ios: build-xcframework install-test-app-rn verify-tester-plugins ensure-ios-simulator start-test-server
 	@$(QUIET) rn-ios-pod-install -- \
 		bash -c "cd test-app-rn/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install"
 	@$(QUIET) rn-ios-build -- \
@@ -447,7 +588,7 @@ e2e-rn-ios: install-test-app-rn ensure-ios-simulator start-test-server
 
 # ── Flutter (integration_test) ────────────────────────────────
 
-e2e-flutter-android: ensure-android-emulator start-test-server
+e2e-flutter-android: build-aar verify-tester-plugins ensure-android-emulator start-test-server
 	@device_id=$$(adb devices | grep -E 'emulator-[0-9]+\s+device' | head -1 | cut -f1) && \
 	if [ -z "$$device_id" ] || [ "$$(adb -s $$device_id shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; then \
 		echo "📱 Emulator unhealthy – restarting..."; \
@@ -461,17 +602,16 @@ e2e-flutter-android: ensure-android-emulator start-test-server
 	echo "📱 Using device: $$device_id" && \
 	cd test-app-flutter && flutter test integration_test/media_cache_test.dart -d "$$device_id"
 
-e2e-flutter-ios: sync-cpp ensure-ios-simulator start-test-server
+e2e-flutter-ios: build-xcframework verify-tester-plugins ensure-ios-simulator start-test-server
 	cd test-app-flutter && flutter test integration_test/media_cache_test.dart -d "$(IOS_SIMULATOR)"
 
 # ── Capacitor / Ionic (Maestro) ───────────────────────────────
 # install-test-app-ionic implies pack-core + pack-capacitor.
 
-e2e-ionic-android: install-test-app-ionic ensure-android-emulator start-test-server
-	@# Clean stale mediacache-android build output (avoids duplicate-class errors
-	@# when the previous suite in the same make run built mediacache-android via
-	@# a different gradle project with different artifact layout).
-	@rm -rf mediacache-android/build
+e2e-ionic-android: build-aar install-test-app-ionic verify-tester-plugins ensure-android-emulator start-test-server
+	@# No more `rm -rf mediacache-android/build` — with AAR consumption
+	@# every test app resolves the SDK through mavenLocal, so there's no
+	@# shared mutable `:mediacache-android` build dir to collide on.
 	@$(QUIET) ionic-android-assemble -- \
 		bash -c "cd test-app-ionic && npm run e2e:assemble:android"
 	@# Emulator may have died during the long gradle build – ensure it is healthy
@@ -488,7 +628,7 @@ e2e-ionic-android: install-test-app-ionic ensure-android-emulator start-test-ser
 		adb install -r test-app-ionic/android/app/build/outputs/apk/debug/app-debug.apk
 	cd test-app-ionic && npm run e2e:test:android
 
-e2e-ionic-ios: install-test-app-ionic sync-cpp ensure-ios-simulator start-test-server
+e2e-ionic-ios: build-xcframework install-test-app-ionic verify-tester-plugins ensure-ios-simulator start-test-server
 	@$(QUIET) ionic-ios-build -- \
 		bash -c "cd test-app-ionic && npm run e2e:build:ios"
 	cd test-app-ionic && npm run e2e:test:ios

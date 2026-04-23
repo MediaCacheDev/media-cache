@@ -37,7 +37,7 @@ package com.mediacache
  * __attribute__((constructor))
  * static void registerXorPlugin() {
  *     mediacache::registerCachePluginFactory("xor-encryption",
- *         [](const mediacache::CachePluginConfig& cfg)
+ *         [](const mediacache::ScalarConfig& cfg)
  *             -> std::shared_ptr<mediacache::CachePlugin> {
  *             uint8_t k = 0x5A;
  *             auto it = cfg.find("key");

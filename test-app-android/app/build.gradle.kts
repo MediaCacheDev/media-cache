@@ -13,10 +13,27 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        externalNativeBuild {
+            cmake {
+                cppFlags("-std=c++17")
+                arguments("-DANDROID_STL=c++_shared")
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.18.1+"
+        }
     }
 
     buildFeatures {
         compose = true
+        prefab = true
     }
 
     composeOptions {
@@ -34,7 +51,12 @@ android {
 }
 
 dependencies {
-    implementation(project(":mediacache-android"))
+    // Consume the published mediacache-android AAR from mavenLocal — the
+    // exact same coord/install path downstream users will go through. The
+    // AAR ships libmediacache_jni.so and the prefab module, so the app's
+    // CMake (src/main/cpp/CMakeLists.txt) can call
+    // `find_package(mediacache-android CONFIG)` with zero source deps.
+    implementation("com.mediacache:mediacache-android:1.0.0")
 
     val composeBom = platform("androidx.compose:compose-bom:2024.01.00")
     implementation(composeBom)
@@ -55,4 +77,11 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.7.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    androidTestImplementation("androidx.test.ext:junit:1.1.5")
+    androidTestImplementation("androidx.test:runner:1.5.2")
+    androidTestImplementation("androidx.test:core:1.5.0")
+    androidTestImplementation("androidx.test:rules:1.5.0")
+    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
+    androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }

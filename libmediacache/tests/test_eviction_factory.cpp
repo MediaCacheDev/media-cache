@@ -9,7 +9,7 @@ using namespace mediacache;
 
 class ConfigHelpersTest : public ::testing::Test {
 protected:
-    EvictionPolicyConfig cfg_;
+    ScalarConfig cfg_;
 
     void SetUp() override {
         cfg_["dbl"] = 3.14;
@@ -106,7 +106,7 @@ TEST_F(ConfigHelpersTest, ConfigBoolDefaultIsFalse) {
 }
 
 TEST_F(ConfigHelpersTest, EmptyConfigReturnsDefaults) {
-    EvictionPolicyConfig empty;
+    ScalarConfig empty;
     EXPECT_DOUBLE_EQ(configDouble(empty, "x", 1.5), 1.5);
     EXPECT_EQ(configInt(empty, "x", 10), 10);
     EXPECT_EQ(configString(empty, "x", "def"), "def");
@@ -137,7 +137,7 @@ TEST(ConfigValueTest, HoldsAllTypes) {
 }
 
 TEST(ConfigValueTest, CanBeStoredInMap) {
-    EvictionPolicyConfig cfg;
+    ScalarConfig cfg;
     cfg["a"] = int64_t{1};
     cfg["b"] = 2.0;
     cfg["c"] = std::string("three");
@@ -151,7 +151,7 @@ TEST(ConfigValueTest, CanBeStoredInMap) {
 }
 
 TEST(ConfigValueTest, CanOverwriteWithDifferentType) {
-    EvictionPolicyConfig cfg;
+    ScalarConfig cfg;
     cfg["x"] = int64_t{42};
     EXPECT_EQ(std::get<int64_t>(cfg["x"]), 42);
 
@@ -180,7 +180,7 @@ public:
     }
 };
 
-std::shared_ptr<IEvictionPolicy> createTestPolicy(const EvictionPolicyConfig& cfg) {
+std::shared_ptr<IEvictionPolicy> createTestPolicy(const ScalarConfig& cfg) {
     return std::make_shared<TestPolicy>(
         configDouble(cfg, "threshold", 0.5),
         configString(cfg, "mode", "default"),
@@ -198,7 +198,7 @@ public:
     }
 };
 
-std::shared_ptr<IEvictionPolicy> createMinimalPolicy(const EvictionPolicyConfig&) {
+std::shared_ptr<IEvictionPolicy> createMinimalPolicy(const ScalarConfig&) {
     return std::make_shared<MinimalPolicy>();
 }
 
@@ -226,7 +226,7 @@ TEST_F(FactoryRegistryTest, CreateFromFactoryNoConfig) {
 }
 
 TEST_F(FactoryRegistryTest, CreateFromFactoryWithConfig) {
-    EvictionPolicyConfig cfg;
+    ScalarConfig cfg;
     cfg["threshold"] = 0.75;
     cfg["mode"] = std::string("strict");
     cfg["verbose"] = true;
@@ -254,7 +254,7 @@ TEST_F(FactoryRegistryTest, CreateFromFactoryUsesDefaults) {
 }
 
 TEST_F(FactoryRegistryTest, CreateFromFactoryWithMixedConfig) {
-    EvictionPolicyConfig cfg;
+    ScalarConfig cfg;
     cfg["threshold"] = int64_t{10};
     cfg["mode"] = std::string("relaxed");
     cfg["verbose"] = false;

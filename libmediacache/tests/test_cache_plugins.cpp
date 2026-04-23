@@ -295,7 +295,7 @@ TEST(CachePluginFactoryTest, RegisterAndLookup) {
         std::string name() const override { return "threshold"; }
     };
 
-    auto factory = [](const CachePluginConfig& cfg) -> std::shared_ptr<CachePlugin> {
+    auto factory = [](const ScalarConfig& cfg) -> std::shared_ptr<CachePlugin> {
         auto p = std::make_shared<TestPlugin>();
         p->threshold_ = static_cast<int>(configInt(cfg, "threshold", 0));
         return p;
@@ -305,7 +305,7 @@ TEST(CachePluginFactoryTest, RegisterAndLookup) {
     registerCachePluginFactory("my-threshold", factory);
     EXPECT_TRUE(hasCachePluginFactory("my-threshold"));
 
-    CachePluginConfig cfg;
+    ScalarConfig cfg;
     cfg["threshold"] = int64_t{42};
     auto plugin = createCachePluginFromFactory("my-threshold", cfg);
     ASSERT_NE(plugin, nullptr);
@@ -321,7 +321,7 @@ TEST(CachePluginFactoryTest, UnregisteredTypeReturnsNull) {
 }
 
 TEST(CachePluginFactoryTest, EmptyTypeNameRejected) {
-    auto noop = [](const CachePluginConfig&) -> std::shared_ptr<CachePlugin> { return nullptr; };
+    auto noop = [](const ScalarConfig&) -> std::shared_ptr<CachePlugin> { return nullptr; };
     registerCachePluginFactory("", noop);
     EXPECT_FALSE(hasCachePluginFactory(""));
 }

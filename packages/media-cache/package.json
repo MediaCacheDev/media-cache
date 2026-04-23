@@ -105,6 +105,19 @@
   ],
   "unpkg": "./dist/media-cache.global.min.js",
   "jsdelivr": "./dist/media-cache.global.min.js",
+  "author": {
+    "name": "Daniel Kasprowicz",
+    "email": "9932671+danielkpl2@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/danielkpl2/media-cache/tree/main/packages/media-cache",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/danielkpl2/media-cache.git",
+    "directory": "packages/media-cache"
+  },
+  "bugs": {
+    "url": "https://github.com/danielkpl2/media-cache/issues"
+  },
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit",

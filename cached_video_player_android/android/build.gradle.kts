@@ -20,6 +20,9 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        // mediacache-android AAR (com.mediacache:mediacache-android:1.0.0)
+        // is published to ~/.m2 by `make build-aar`.
+        mavenLocal()
     }
 }
 
@@ -62,7 +65,11 @@ android {
         implementation("androidx.media3:media3-exoplayer-dash:${exoplayerVersion}")
         implementation("androidx.media3:media3-exoplayer-rtsp:${exoplayerVersion}")
         implementation("androidx.media3:media3-exoplayer-smoothstreaming:${exoplayerVersion}")
-        implementation(project(":mediacache-android"))
+        // Consume the published mediacache-android AAR from mavenLocal
+        // instead of an in-monorepo Gradle subproject. Same coord a
+        // downstream Flutter app using this fork of cached_video_player
+        // would resolve once published.
+        implementation("com.mediacache:mediacache-android:1.0.0")
         testImplementation("junit:junit:4.13.2")
         testImplementation("androidx.test:core:1.7.0")
         testImplementation("org.mockito:mockito-core:5.23.0")

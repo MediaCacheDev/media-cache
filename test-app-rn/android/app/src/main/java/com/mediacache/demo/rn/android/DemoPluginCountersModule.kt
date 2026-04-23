@@ -1,0 +1,52 @@
+package com.mediacache.demo.rn.android
+
+import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactContextBaseJavaModule
+import com.facebook.react.bridge.ReactMethod
+import com.mediacache.NativeBridge
+
+/**
+ * React Native native module that exposes the `mc_demo_*` C API (from
+ * tester-plugins/demo_plugins.h) to the JS Detox test runner.
+ *
+ * `libtester_plugins.so` is compiled by this app's own CMake build
+ * (see app/src/main/cpp/CMakeLists.txt) and links against
+ * `libmediacache_jni.so` via prefab so the C++ factory registry is
+ * singleton across both .so files.
+ */
+class DemoPluginCountersModule(reactContext: ReactApplicationContext) :
+    ReactContextBaseJavaModule(reactContext) {
+
+    init {
+        // Force mediacache_jni to load first so the dynamic linker can
+        // resolve registerCachePluginFactory when tester_plugins's static
+        // constructors fire.
+        NativeBridge
+        System.loadLibrary("tester_plugins")
+    }
+
+    override fun getName(): String = "DemoPluginCounters"
+
+    @ReactMethod
+    fun pluginsLoaded(promise: Promise) {
+        promise.resolve(nativePluginsLoaded())
+    }
+
+    @ReactMethod
+    fun getCounter(hookName: String, promise: Promise) {
+        promise.resolve(nativeGetCounter(hookName))
+    }
+
+    @ReactMethod
+    fun reset(promise: Promise) {
+        nativeResetCounters()
+        promise.resolve(true)
+    }
+
+    companion object {
+        @JvmStatic external fun nativePluginsLoaded(): Boolean
+        @JvmStatic external fun nativeGetCounter(hookName: String): Int
+        @JvmStatic external fun nativeResetCounters()
+    }
+}

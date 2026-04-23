@@ -20,6 +20,7 @@ import { MediaCache } from 'capacitor-media-cache';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { useCacheId } from '../App';
 import { testRegistry } from '../testRegistry';
+import { DemoPluginCounters } from '../demoPluginCounters';
 
 const TEST_SERVER =
   Capacitor.getPlatform() === 'android'
@@ -1011,6 +1012,173 @@ const TestRunnerPage: React.FC = () => {
             await MediaCache.removeCacheListener({ cacheId, listenerId });
           }
           await handle.remove();
+        }
+      },
+    },
+
+    // ── Custom C++ CachePlugin e2e ─────────────────────────────────
+    //
+    // All four ops below prove that a user-authored C++ plugin (compiled
+    // into the App binary by the DemoPlugins pod / CMake) is reachable
+    // from the web layer via nothing but a CacheConfig.plugins entry —
+    // no bridge crossings of cache data. Symmetric with the XCTest /
+    // Detox / integration_test matrices.
+    {
+      id: 'plugins-loaded',
+      label: 'plugins: library loaded',
+      fn: async (): Promise<Result> => {
+        await DemoPluginCounters.reset();
+        const { loaded } = await DemoPluginCounters.pluginsLoaded();
+
+        // Structural proof that all four factories are registered: a
+        // cache that references each of them will fail to construct if
+        // any is missing from the C++ registry.
+        const { cacheId: sId } = await MediaCache.create({
+          config: {
+            name: `plugins_loaded_${Date.now()}`,
+            plugins: [
+              { type: 'xor-encrypt', key: 0x42 },
+              'hook-counter',
+              { type: 'key-prefix', prefix: 'probe/' },
+              { type: 'evict-veto', protectedPrefix: 'pinned/' },
+            ],
+          },
+        });
+        try {
+          return { ok: loaded, data: { loaded, createdWithAllFactories: true } };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
+    {
+      id: 'plugins-xor-roundtrip',
+      label: 'plugins: xor-encrypt round-trip',
+      fn: async (): Promise<Result> => {
+        await DemoPluginCounters.reset();
+        const { cacheId: sId } = await MediaCache.create({
+          config: {
+            name: `plugins_xor_${Date.now()}`,
+            plugins: [
+              { type: 'xor-encrypt', key: 0x42 },
+              'hook-counter',
+            ],
+          },
+        });
+        try {
+          const first = await MediaCache.get({
+            cacheId: sId,
+            url: TEST_URL_A,
+            options: { cacheKey: 'plugins/xor' },
+          });
+          const writeCount = (await DemoPluginCounters.getCounter({ hook: 'cacheWillWrite' })).value;
+          const readOnMiss = (await DemoPluginCounters.getCounter({ hook: 'cacheWillRead' })).value;
+
+          const second = await MediaCache.get({
+            cacheId: sId,
+            url: TEST_URL_A,
+            options: { cacheKey: 'plugins/xor' },
+          });
+          const readCount = (await DemoPluginCounters.getCounter({ hook: 'cacheWillRead' })).value;
+          const startCount = (await DemoPluginCounters.getCounter({ hook: 'requestWillStart' })).value;
+
+          const ok =
+            first !== null && !first.fromCache &&
+            second !== null && second.fromCache &&
+            writeCount === 1 &&
+            readOnMiss === 0 &&
+            readCount === 1 &&
+            startCount === 2;
+          return {
+            ok,
+            data: { writeCount, readOnMiss, readCount, startCount },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
+    {
+      id: 'plugins-key-prefix',
+      label: 'plugins: key-prefix rewrites key',
+      fn: async (): Promise<Result> => {
+        await DemoPluginCounters.reset();
+        const { cacheId: sId } = await MediaCache.create({
+          config: {
+            name: `plugins_prefix_${Date.now()}`,
+            plugins: [
+              { type: 'key-prefix', prefix: 'demo/' },
+              'hook-counter',
+            ],
+          },
+        });
+        try {
+          const r = await MediaCache.get({ cacheId: sId, url: TEST_URL_B });
+          const resolveCount = (await DemoPluginCounters.getCounter({ hook: 'cacheKeyWillResolve' })).value;
+          const keyStartsCorrectly = typeof r?.key === 'string' && r!.key.startsWith('demo/');
+          const { value: hasPrefixedKey } = r?.key
+            ? await MediaCache.has({ cacheId: sId, key: r.key })
+            : { value: false };
+          return {
+            ok: keyStartsCorrectly && hasPrefixedKey && resolveCount >= 1,
+            data: { key: r?.key, resolveCount, hasPrefixedKey },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
+    {
+      id: 'plugins-evict-veto',
+      label: 'plugins: evict-veto protects keys',
+      fn: async (): Promise<Result> => {
+        await DemoPluginCounters.reset();
+        const { cacheId: sId } = await MediaCache.create({
+          config: {
+            name: `plugins_veto_${Date.now()}`,
+            // Budget sized below (pinned/a 20KB + pinned/b 25KB + one free/* 30KB)
+            // so a 4th get forces eviction. With pinned/* vetoed, free/* is
+            // the only candidate — evictCount >= 1 asserts the hook fired.
+            maxSizeBytes: 50 * 1024,
+            plugins: [
+              { type: 'evict-veto', protectedPrefix: 'pinned/' },
+              'hook-counter',
+            ],
+          },
+        });
+        try {
+          await MediaCache.get({
+            cacheId: sId, url: TEST_URL_A, options: { cacheKey: 'pinned/a' } });
+          await MediaCache.get({
+            cacheId: sId, url: TEST_URL_B, options: { cacheKey: 'pinned/b' } });
+          await MediaCache.get({
+            cacheId: sId, url: TEST_URL_C, options: { cacheKey: 'free/c' } });
+          // Fourth entry forces eviction under the tight budget.
+          await MediaCache.get({
+            cacheId: sId, url: TEST_URL_A, options: { cacheKey: 'free/d' } });
+
+          const [pa, pb, fc, fd] = await Promise.all([
+            MediaCache.has({ cacheId: sId, key: 'pinned/a' }),
+            MediaCache.has({ cacheId: sId, key: 'pinned/b' }),
+            MediaCache.has({ cacheId: sId, key: 'free/c' }),
+            MediaCache.has({ cacheId: sId, key: 'free/d' }),
+          ]);
+          const evictCount = (await DemoPluginCounters.getCounter({ hook: 'cacheWillEvict' })).value;
+
+          const ok =
+            pa.value === true &&
+            pb.value === true &&
+            !(fc.value && fd.value) &&
+            evictCount >= 1;
+          return {
+            ok,
+            data: {
+              pinnedA: pa.value, pinnedB: pb.value,
+              freeC: fc.value, freeD: fd.value, evictCount,
+            },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
         }
       },
     },

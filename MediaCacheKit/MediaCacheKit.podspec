@@ -2,9 +2,9 @@ Pod::Spec.new do |s|
   s.name             = 'MediaCacheKit'
   s.version          = '1.0.0'
   s.summary          = 'iOS/macOS media caching SDK powered by libmediacache C++ core'
-  s.homepage         = 'https://github.com/example/MediaCacheKit'
+  s.homepage         = 'https://github.com/danielkpl2/media-cache/tree/main/MediaCacheKit'
   s.license          = { :type => 'MIT' }
-  s.author           = { 'Author' => 'author@example.com' }
+  s.author           = { 'Daniel Kasprowicz' => '9932671+danielkpl2@users.noreply.github.com' }
   s.source           = { :path => '.' }
 
   s.ios.deployment_target = '13.0'
@@ -25,8 +25,20 @@ Pod::Spec.new do |s|
     'libmediacache/src/platform_http_mock.cpp',
   ]
 
+  # Listed explicitly (not via `**/*.h`) so the symlink at
+  # Sources/CMediaCache/include/mediacache -> ../../libmediacache/include/mediacache
+  # (added for SPM plugin-authoring visibility) does NOT accidentally drag
+  # the C++17 `mediacache/*.h` headers into CocoaPods' auto-generated
+  # framework umbrella — those headers can't live in a Swift-importable
+  # clang module.
+  #
+  # C++ plugin authors reach `<mediacache/cache_plugin.h>` via the
+  # HEADER_SEARCH_PATHS set in `pod_target_xcconfig` below, which is the
+  # CocoaPods-native way to expose headers to C/C++/Obj-C++ consumers
+  # without promoting them to the framework umbrella.
   s.public_header_files = [
-    'Sources/CMediaCache/include/**/*.h',
+    'Sources/CMediaCache/include/CMediaCache.h',
+    'Sources/CMediaCache/include/MCNativeCache.h',
   ]
 
   s.preserve_paths = [

@@ -7,8 +7,8 @@
 #import <React/RCTEventDispatcher.h>
 #import <React/RCTUIManager.h>
 #import "CachedVideoResourceLoader.h"
-#include <mediacache/media_cache.h>
-#include "vendor/platform/URLSessionPlatformHttp.h"
+#include <CMediaCache/mediacache/media_cache.h>
+#include <CMediaCache/URLSessionPlatformHttp.h>
 
 @class MediaCacheModule;
 

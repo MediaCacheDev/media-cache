@@ -1,5 +1,5 @@
 #pragma once
-#include "eviction_policy.h"   // for ConfigValue / EvictionPolicyConfig-style typed scalar map
+#include "scalar_config.h"     // ScalarConfig / ConfigValue + config* helpers
 #include "strategy_engine.h"   // for GetOptions / GetResult
 #include <memory>
 #include <optional>
@@ -54,7 +54,7 @@ struct PluginContext {
  *     };
  *
  *     mediacache::registerCachePluginFactory("encrypt",
- *         [](const CachePluginConfig& cfg) -> std::shared_ptr<CachePlugin> {
+ *         [](const ScalarConfig& cfg) -> std::shared_ptr<CachePlugin> {
  *             auto p = std::make_shared<EncryptPlugin>();
  *             p->key_ = configString(cfg, "key", "");
  *             return p;
@@ -110,10 +110,6 @@ public:
     }
 };
 
-// ─── Typed scalar config (same shape used by eviction policy factories) ─
-
-using CachePluginConfig = EvictionPolicyConfig;
-
 // ─── Factory registry ──────────────────────────────────────────────────
 //
 // Registering a plugin factory by name mirrors the eviction-policy story.
@@ -121,7 +117,7 @@ using CachePluginConfig = EvictionPolicyConfig;
 // bridge with plugin bytes — instead, users drop a .cpp into their native
 // target and register a factory here:
 //
-//     static std::shared_ptr<CachePlugin> createMyPlugin(const CachePluginConfig& cfg) {
+//     static std::shared_ptr<CachePlugin> createMyPlugin(const ScalarConfig& cfg) {
 //         auto p = std::make_shared<MyPlugin>();
 //         p->threshold_ = configDouble(cfg, "threshold", 0.5);
 //         return p;
@@ -133,16 +129,19 @@ using CachePluginConfig = EvictionPolicyConfig;
 //
 // From the host language (Swift / Kotlin / Dart / TS) the user then passes
 // only the type name + a scalar config map. No data crosses the bridge.
+// See ``scalar_config.h`` for the ``ScalarConfig`` container and the
+// ``configDouble`` / ``configInt`` / ``configString`` / ``configBool``
+// extractor helpers.
 
 using CachePluginFactory = std::shared_ptr<CachePlugin>(*)(
-    const CachePluginConfig& config);
+    const ScalarConfig& config);
 
 void registerCachePluginFactory(const std::string& typeName,
                                 CachePluginFactory factory);
 
 std::shared_ptr<CachePlugin> createCachePluginFromFactory(
     const std::string& typeName,
-    const CachePluginConfig& config = {});
+    const ScalarConfig& config = {});
 
 bool hasCachePluginFactory(const std::string& typeName);
 

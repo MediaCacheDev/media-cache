@@ -1,5 +1,5 @@
 #import "CacheResourceLoaderDelegate.h"
-#import <MediaCacheKit/CMediaCache.h>
+#import <CMediaCache/CMediaCache.h>
 #include <os/log.h>
 
 static os_log_t mcLog(void) {

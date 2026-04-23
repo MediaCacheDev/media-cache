@@ -516,4 +516,50 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.allJsKeysInNative, true, "every JS-tracked key must be in native index");
     assert.strictEqual(r.data?.allNativeKeysInJs, true, "every native-index key must be in JS snapshot");
   });
+
+  // ── Plugin e2e: drives the four demo C++ `CachePlugin` factories from
+  // `tester-plugins/demo_plugins.cpp`, compiled into the test app via
+  // DemoPlugins.podspec (iOS) + app/src/main/cpp/CMakeLists.txt (Android).
+  // Parallels test-app-ios/Tests/DemoPluginsE2ETests and
+  // test-app-android/app/src/androidTest PluginE2ETest.kt so the exact
+  // same four scenarios run bit-identically on every platform.
+
+  it("plugin: library loaded + 4 factories registered", async () => {
+    const r = await tapAndWaitForResult("plugin-loaded");
+    assert.strictEqual(r.ok, true, `expected DemoPluginCounters.pluginsLoaded() === true, got: ${JSON.stringify(r)}`);
+  });
+
+  it("plugin: xor-encrypt writes ciphertext on miss, decrypts on hit", async () => {
+    const r = await tapAndWaitForResult("plugin-xor");
+    assert.strictEqual(r.ok, true, `xor round-trip failed: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.r1Cache, false, "first get should be a miss");
+    assert.strictEqual(r.data?.r2Cache, true, "second get should be a hit");
+    assert.strictEqual(r.data?.writes, 1, `expected exactly 1 cacheWillWrite firing, got ${r.data?.writes}`);
+    assert.strictEqual(r.data?.reads, 1, `expected exactly 1 cacheWillRead firing on hit, got ${r.data?.reads}`);
+  });
+
+  it("plugin: key-prefix rewrites cache key via cacheKeyWillResolve", async () => {
+    const r = await tapAndWaitForResult("plugin-key-prefix");
+    assert.strictEqual(r.ok, true, `key-prefix plugin failed: ${JSON.stringify(r)}`);
+    assert.ok(
+      typeof r.data?.key === 'string' && r.data.key.startsWith('demo/'),
+      `expected rewritten key to start with 'demo/', got: ${r.data?.key}`,
+    );
+    assert.strictEqual(r.data?.hasByResolvedKey, true, "cache should report has() for rewritten key");
+  });
+
+  it("plugin: evict-veto protects 'pinned/' keys via cacheWillEvict", async () => {
+    const r = await tapAndWaitForResult("plugin-evict-veto");
+    assert.strictEqual(r.ok, true, `evict-veto plugin failed: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.hasPinnedA, true, "pinned/a must survive eviction");
+    assert.strictEqual(r.data?.hasPinnedB, true, "pinned/b must survive eviction");
+    assert.ok(
+      !(r.data?.hasFreeC && r.data?.hasFreeD),
+      "at least one 'free/' key must have been evicted after the 4th get()",
+    );
+    assert.ok(
+      (r.data?.evictCalls ?? 0) >= 1,
+      `expected cacheWillEvict counter >= 1, got ${r.data?.evictCalls}`,
+    );
+  });
 });

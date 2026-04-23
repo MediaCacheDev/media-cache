@@ -1,7 +1,20 @@
 plugins {
     id 'com.android.library'
     id 'org.jetbrains.kotlin.android'
+    id 'maven-publish'
 }
+
+// Coordinate for downstream consumers. Published to the user's local Maven
+// repo via `./gradlew :mediacache-android:publishReleasePublicationToMavenLocal`
+// (invoked by `make build-aar`). Consumers then resolve the AAR as a normal
+// Maven dep — identical to how they'll pick up the package after it's
+// released publicly. Shipping a pre-built AAR also sidesteps the prefab /
+// CMake task-ordering race we hit when the 4 hybrid test apps built
+// `:mediacache-android` from source in parallel with their own native
+// CMake (prefab CLI 2.1.0 would see an empty prefab dir at configure time
+// and emit INTERFACE IMPORTED targets with no `.so` to link against).
+group = 'com.mediacache'
+version = '1.0.0'
 
 android {
     namespace 'com.mediacache'
@@ -28,6 +41,29 @@ android {
         }
     }
 
+    // Expose libmediacache_jni.so + the public `mediacache/*.h` headers to
+    // downstream native consumers (e.g. user-authored C++ `CachePlugin`
+    // subclasses compiled into their own app's libtester_plugins.so).
+    //
+    // This is the Android-equivalent of MediaCacheKit's
+    // Sources/CMediaCache/include/mediacache SPM symlink — both ship the
+    // same public C++ API to plugin authors without dragging C++ types into
+    // the Kotlin / Swift module surface.
+    //
+    // Consumers opt in with `buildFeatures { prefab = true }` and then
+    // `find_package(mediacache-android REQUIRED CONFIG)` inside their own
+    // CMakeLists.txt, after which they can `#include <mediacache/cache_plugin.h>`
+    // and link against `mediacache-android::mediacache_jni`.
+    buildFeatures {
+        prefabPublishing true
+    }
+
+    prefab {
+        mediacache_jni {
+            headers '../libmediacache/include'
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -44,6 +80,63 @@ android {
     testOptions {
         unitTests {
             includeAndroidResources = true
+        }
+    }
+
+    // Produce a single release AAR for publication. `withSourcesJar()` ships
+    // the Kotlin sources alongside the binary so IDE navigation works for
+    // downstream consumers; the prefab `.so` + headers are included
+    // automatically because `buildFeatures.prefabPublishing` is on.
+    publishing {
+        singleVariant('release') {
+            withSourcesJar()
+        }
+    }
+}
+
+afterEvaluate {
+    publishing {
+        publications {
+            release(MavenPublication) {
+                from components.release
+                groupId = project.group
+                artifactId = 'mediacache-android'
+                version = project.version
+
+                // POM metadata for downstream consumers (Maven Central
+                // requires these fields; mavenLocal() does not — we set
+                // them anyway so the dev flow mirrors the publish flow).
+                pom {
+                    name = 'mediacache-android'
+                    description = 'Android SDK for libmediacache — cross-platform streaming media cache powered by a C++17 core'
+                    // Monorepo: artifact page on Maven Central links to this
+                    // package's subfolder on GitHub so users land on the
+                    // Android-specific README. The `scm.url` below stays at
+                    // the repo root because it's a clone URL.
+                    url = 'https://github.com/danielkpl2/media-cache/tree/main/mediacache-android'
+                    licenses {
+                        license {
+                            name = 'MIT'
+                            url = 'https://opensource.org/licenses/MIT'
+                        }
+                    }
+                    developers {
+                        developer {
+                            id = 'danielkpl2'
+                            name = 'Daniel Kasprowicz'
+                            email = '9932671+danielkpl2@users.noreply.github.com'
+                        }
+                    }
+                    scm {
+                        connection = 'scm:git:git://github.com/danielkpl2/media-cache.git'
+                        developerConnection = 'scm:git:ssh://github.com:danielkpl2/media-cache.git'
+                        url = 'https://github.com/danielkpl2/media-cache'
+                    }
+                }
+            }
+        }
+        repositories {
+            mavenLocal()
         }
     }
 }

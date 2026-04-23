@@ -15,6 +15,7 @@ import {
   StyleSheet,
   Platform,
 } from 'react-native';
+import { NativeModules } from 'react-native';
 import { testRegistry } from '../testRegistry';
 import {
   useCacheBackend,
@@ -29,6 +30,14 @@ import {
   type StoreEntry,
 } from 'media-cache/react-native';
 import { createNativeBackend, MediaCache } from 'media-cache-react-native';
+
+// Wraps the native module that fronts `tester-plugins/demo_plugins.cpp`.
+// Available on both iOS (DemoPlugins podspec) and Android (DemoPluginCountersPackage).
+const DemoPluginCounters = (NativeModules as any).DemoPluginCounters as {
+  pluginsLoaded(): Promise<boolean>;
+  getCounter(hookName: string): Promise<number>;
+  reset(): Promise<boolean>;
+} | undefined;
 
 const TEST_SERVER =
   Platform.OS === 'android'
@@ -1283,6 +1292,113 @@ export function TestRunnerScreen() {
           };
         } finally {
           store.destroy();
+        }
+      },
+    },
+    // ── Plugin e2e (C++ factories from tester-plugins/demo_plugins.cpp) ──
+    {
+      id: 'plugin-loaded',
+      label: 'Plugins: library loaded + all 4 factories registered',
+      fn: async () => {
+        if (!DemoPluginCounters) {
+          return { ok: false, error: 'DemoPluginCounters native module not found' };
+        }
+        const loaded = await DemoPluginCounters.pluginsLoaded();
+        return { ok: loaded === true, data: { loaded } };
+      },
+    },
+    {
+      id: 'plugin-xor',
+      label: 'Plugins: xor-encrypt writes ciphertext on miss, decrypts on hit',
+      fn: async () => {
+        if (!DemoPluginCounters) {
+          return { ok: false, error: 'DemoPluginCounters native module not found' };
+        }
+        await DemoPluginCounters.reset();
+        const mc = await MediaCache.create({
+          name: `plugin_xor_${Date.now()}`,
+          plugins: [
+            { type: 'xor-encrypt', key: 0x42 },
+            'hook-counter',
+          ],
+        });
+        try {
+          const url = `${TEST_SERVER}/image/a?plugin-xor=${Date.now()}`;
+          const r1 = await mc.get(url);
+          const r2 = await mc.get(url);
+          const writes = await DemoPluginCounters.getCounter('cacheWillWrite');
+          const reads = await DemoPluginCounters.getCounter('cacheWillRead');
+          const requests = await DemoPluginCounters.getCounter('requestWillStart');
+          return {
+            ok: r1.fromCache === false && r2.fromCache === true && writes === 1 && reads === 1 && requests >= 2,
+            data: { r1Cache: r1.fromCache, r2Cache: r2.fromCache, writes, reads, requests },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    {
+      id: 'plugin-key-prefix',
+      label: 'Plugins: key-prefix rewrites cache key via cacheKeyWillResolve',
+      fn: async () => {
+        if (!DemoPluginCounters) {
+          return { ok: false, error: 'DemoPluginCounters native module not found' };
+        }
+        await DemoPluginCounters.reset();
+        const mc = await MediaCache.create({
+          name: `plugin_prefix_${Date.now()}`,
+          plugins: [{ type: 'key-prefix', prefix: 'demo/' }, 'hook-counter'],
+        });
+        try {
+          const url = `${TEST_SERVER}/image/a?plugin-prefix=${Date.now()}`;
+          const r = await mc.get(url);
+          const keyResolves = await DemoPluginCounters.getCounter('cacheKeyWillResolve');
+          const hasByResolvedKey = r?.key ? await mc.has(r.key) : false;
+          return {
+            ok: !!r && r.key.startsWith('demo/') && keyResolves >= 1 && hasByResolvedKey,
+            data: { key: r?.key, keyResolves, hasByResolvedKey },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    {
+      id: 'plugin-evict-veto',
+      label: 'Plugins: evict-veto protects "pinned/" keys via cacheWillEvict',
+      fn: async () => {
+        if (!DemoPluginCounters) {
+          return { ok: false, error: 'DemoPluginCounters native module not found' };
+        }
+        await DemoPluginCounters.reset();
+        // Cache sized so 3 × ~12KB assets fit but a 4th forces eviction.
+        const mc = await MediaCache.create({
+          name: `plugin_veto_${Date.now()}`,
+          maxSizeBytes: 40 * 1024,
+          plugins: [
+            { type: 'evict-veto', protectedPrefix: 'pinned/' },
+            'hook-counter',
+          ],
+        });
+        try {
+          const urlFor = (tag: string) =>
+            `${TEST_SERVER}/image/a?veto=${tag}-${Date.now()}`;
+          await mc.get(urlFor('a'), { cacheKey: 'pinned/a' });
+          await mc.get(urlFor('b'), { cacheKey: 'pinned/b' });
+          await mc.get(urlFor('c'), { cacheKey: 'free/c' });
+          await mc.get(urlFor('d'), { cacheKey: 'free/d' });
+          const hasPinnedA = await mc.has('pinned/a');
+          const hasPinnedB = await mc.has('pinned/b');
+          const hasFreeC = await mc.has('free/c');
+          const hasFreeD = await mc.has('free/d');
+          const evictCalls = await DemoPluginCounters.getCounter('cacheWillEvict');
+          return {
+            ok: hasPinnedA && hasPinnedB && !(hasFreeC && hasFreeD) && evictCalls >= 1,
+            data: { hasPinnedA, hasPinnedB, hasFreeC, hasFreeD, evictCalls },
+          };
+        } finally {
+          await mc.destroy();
         }
       },
     },

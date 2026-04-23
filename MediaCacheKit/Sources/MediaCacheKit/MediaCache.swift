@@ -1,5 +1,10 @@
 import Foundation
-import CMediaCache
+// Re-export the CMediaCache module so Swift consumers that `import
+// MediaCacheKit` can also reach C symbols (mc_*) and ObjC types
+// (MCNativeCache) without a separate `import CMediaCache`. Required for
+// capacitor-media-cache's MediaCachePlugin.swift to see
+// mc_has_eviction_policy_factory when consuming prebuilt xcframeworks.
+@_exported import CMediaCache
 #if canImport(BackgroundTasks)
 import BackgroundTasks
 #endif

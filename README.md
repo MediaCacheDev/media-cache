@@ -3035,7 +3035,7 @@ The Swift and Kotlin interfaces above run eviction logic in the managed layer. F
 
 #### Step 1 — Write the C++ policy
 
-Create a `.cpp` file in your app project (not inside `libmediacache`). The factory function receives an `EvictionPolicyConfig` map whose values can be `int64_t`, `double`, `std::string`, or `bool`. Use the `configDouble()`, `configInt()`, `configString()`, and `configBool()` helpers for type-safe extraction with defaults:
+Create a `.cpp` file in your app project (not inside `libmediacache`). The factory function receives a `ScalarConfig` map whose values can be `int64_t`, `double`, `std::string`, or `bool`. Use the `configDouble()`, `configInt()`, `configString()`, and `configBool()` helpers for type-safe extraction with defaults:
 
 ```cpp
 // my_eviction_policy.cpp
@@ -3072,7 +3072,7 @@ public:
 };
 
 static std::shared_ptr<mediacache::IEvictionPolicy> createPriorityPolicy(
-    const mediacache::EvictionPolicyConfig& cfg) {
+    const mediacache::ScalarConfig& cfg) {
     // Config values can be int64_t, double, std::string, or bool.
     // Use the helper accessors for type-safe extraction with defaults:
     double threshold = mediacache::configDouble(cfg, "threshold", 100.0);
@@ -3387,7 +3387,7 @@ __attribute__((constructor))
 static void registerPlugins() {
   mediacache::registerCachePluginFactory(
     "xor-encrypt",
-    [](const mediacache::CachePluginConfig& cfg) {
+    [](const mediacache::ScalarConfig& cfg) {
       auto key = mediacache::configInt(cfg, "key", 0x42);
       return std::make_shared<XorEncryptPlugin>(static_cast<uint8_t>(key));
     });
@@ -3467,6 +3467,29 @@ The cache does not ship a built-in content-integrity feature — you own the tru
 ```
 
 For a server-revalidation model (ETag / If-None-Match / `stale-while-revalidate`), use the [`stale-while-revalidate` strategy](#reactive-stale-while-revalidate) — revalidation is already built in.
+
+#### Working examples in the tester apps
+
+Every tester app under `test-app-*` ships four reference C++ plugin factories via a single shared source file — `tester-plugins/demo_plugins.cpp` — symlinked into each app's native target. These aren't unit-test helpers; they're compiled into the same app binaries the e2e suites run against:
+
+| Factory name | Demonstrates | Hooks exercised |
+|--------------|--------------|-----------------|
+| `xor-encrypt` | On-disk byte transform with scalar `key` config | `cacheWillWrite` + `cacheWillRead` |
+| `hook-counter` | Passive observation w/ atomic counters (read out via a dedicated C API) | all 6 |
+| `key-prefix` | Cache key rewriting via scalar `prefix` config | `cacheKeyWillResolve` |
+| `evict-veto` | Per-key eviction veto based on a `protectedPrefix` | `cacheWillEvict` |
+
+Reach-through integrations (all symlinked, never copied):
+
+| App | iOS path | Android path | Host-language binding | E2E runner |
+|-----|---------|--------------|-----------------------|------------|
+| [`test-app-ios`](test-app-ios/) | `DemoPlugins/` SPM target | — | Direct `@_silgen_name` to the C API | `DemoPluginsE2ETests.swift` (4 XCTest) |
+| [`test-app-android`](test-app-android/) | — | `app/src/main/cpp/` + CMake (prefab-linked to `:mediacache-android`) | `DemoPluginCounters.kt` over JNI | `PluginE2ETest.kt` (4 instrumented) |
+| [`test-app-rn`](test-app-rn/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` | `android/app/src/main/cpp/` + CMake | `DemoPluginCounters` RN native module | 4 Detox cases in `cache-integration.test.ts` |
+| [`test-app-flutter`](test-app-flutter/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` | `android/app/src/main/cpp/` + CMake | `DemoPluginCountersPlugin.kt` + `DemoPluginCountersChannel.mm` MethodChannel | `integration_test/plugins_test.dart` (4 cases) |
+| [`test-app-ionic`](test-app-ionic/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` (registers a Capacitor plugin) | `android/app/src/main/cpp/` + CMake (registers a Capacitor plugin) | `DemoPluginCounters` Capacitor plugin | 4 Maestro flows (`.maestro/45-48-plugins-*.yaml`) driving `TestRunnerPage` ops via deep-link |
+
+Run `make verify-tester-plugins` from the repo root to confirm all 16 tester-plugin symlinks are intact (it's a prereq of every `e2e-*` target, so any drift fails fast).
 
 ---
 
@@ -4644,6 +4667,9 @@ media-cache/
 ├── test-app-android/           Android demo app (Jetpack Compose, 5 tabs)
 ├── test-app-rn/                React Native demo app (5 tabs, bridge indicator)
 ├── test-app-flutter/           Flutter demo app
+├── test-app-ionic/             Ionic / Capacitor demo app (Maestro-driven e2e)
+├── tester-plugins/             Shared C++ demo CachePlugin factories (symlinked
+│                                 into every tester app — see §Cache Plugins)
 │
 └── docs/                       Additional documentation
 ```
@@ -4730,6 +4756,176 @@ The Capacitor plugin's Android module references `mediacache-android` as a proje
 pnpm install
 pnpm build
 ```
+
+---
+
+## Packaging & Distribution
+
+MediaCache ships **the same SDK artifacts** in dev and in prod — the only thing that changes between "working in this repo" and "installed from a published registry" is **where the artifact is resolved from**. There are no source-only consumers, no vendored symlinks in consumer apps, and no bundled copies of native binaries inside the npm packages. That means the dev loop mirrors the future public install flow 1:1, and the tester apps under `test-app-*` are the reference implementations for each framework.
+
+### Artifacts produced
+
+Running `make build-sdks` (or any `make e2e-*` which depends on it) produces four canonical artifacts:
+
+| SDK | Artifact | Module/import name |
+|-----|----------|--------------------|
+| Android core | `mediacache-android-<version>.aar` (+ Maven POM with `prefab` publish config) | `com.mediacache:mediacache-android` |
+| iOS C++/ObjC++ layer | `CMediaCache.xcframework` (device + simulator) | `CMediaCache` (CocoaPods / SwiftPM binaryTarget) |
+| iOS Swift layer | `MediaCacheKit.xcframework` (depends on `CMediaCache`) | `MediaCacheKit` (CocoaPods / SwiftPM binaryTarget) |
+| JS core & framework wrappers | `media-cache-*.tgz` (tsup → CJS + ESM) | `media-cache`, `media-cache-react-native`, `capacitor-media-cache`, `flutter_media_cache` |
+
+The C++ headers that user-authored plugins / eviction policies need (`<mediacache/cache_plugin.h>`, `<mediacache/eviction_policy.h>`, `<mediacache/scalar_config.h>`, …) are **bundled inside the AAR (via `prefab`) and inside `CMediaCache.xcframework/Headers/`**, so consumer apps can `#include` them without a separate header-only package.
+
+### Dev workflow — local Maven + local CocoaPods spec repo
+
+When building from this repo, the artifacts are published to the per-user local registries that Gradle and CocoaPods consume transparently:
+
+| Layer | Registry | Where it lives on disk |
+|-------|----------|------------------------|
+| Android AAR | `mavenLocal()` | `~/.m2/repository/com/mediacache/mediacache-android/<version>/` |
+| iOS XCFrameworks | a local **CocoaPods spec repo** (analogous to `mavenLocal()` for CocoaPods) | `~/.cocoapods/repos/media-cache-local/` |
+| JS packages | packed tarballs | `packages/*/media-cache-*.tgz`, `capacitor-media-cache/*.tgz`, etc. |
+
+A tester-app Podfile in this repo therefore looks like this — no file paths, no relative references:
+
+```ruby
+# test-app-rn/ios/Podfile
+source 'https://cdn.cocoapods.org/'
+source File.expand_path(ENV['COCOAPODS_LOCAL_REPO'] || '~/.cocoapods/repos/media-cache-local')
+
+target 'MediaCacheDemo' do
+  use_expo_modules!
+  pod 'media-cache-react-native', '~> 0.1'
+  pod 'DemoPlugins', :path => '..'   # tester-only C++ plugin sources
+end
+```
+
+and the Android side just adds `mavenLocal()` to its repositories block:
+
+```gradle
+// test-app-*/android/build.gradle
+allprojects {
+    repositories {
+        mavenLocal()                // ← resolves mediacache-android from ~/.m2
+        google()
+        mavenCentral()
+    }
+}
+```
+
+That's the **only** difference between dev resolution and published resolution — swap `mavenLocal()` for `mavenCentral()`, and the `ENV['COCOAPODS_LOCAL_REPO']` source for `'https://cdn.cocoapods.org/'`. Nothing else in the tester apps' configuration changes.
+
+### How it will be published
+
+At ship time, the same artifacts are pushed to public registries:
+
+| SDK | Public registry | Consumer-facing install |
+|-----|-----------------|-------------------------|
+| `media-cache` (JS core) | npm | `npm install media-cache` |
+| `media-cache-react-native` | npm (metadata), CocoaPods trunk (iOS podspec references `CMediaCache` + `MediaCacheKit`), Maven Central (transitive `mediacache-android`) | `npm install media-cache-react-native` → `pod install` + Gradle sync pull native SDKs transitively |
+| `capacitor-media-cache` | npm (metadata), CocoaPods trunk, Maven Central | `npm install capacitor-media-cache && npx cap sync` |
+| `flutter_media_cache` | pub.dev (metadata), CocoaPods trunk, Maven Central | `flutter pub add flutter_media_cache` |
+| `mediacache-android` | Maven Central (`com.mediacache:mediacache-android`) | `implementation 'com.mediacache:mediacache-android:<v>'` |
+| `CMediaCache` / `MediaCacheKit` | CocoaPods trunk + SwiftPM (binaryTarget to GitHub Release zip) | `pod 'MediaCacheKit'` / SPM URL |
+
+**The npm package never bundles the native SDKs.** The iOS / Android SDKs are resolved by CocoaPods / Gradle from their respective registries at install time. This keeps the JS package small, honours Apple / Google's guidance against redistributing prebuilt third-party binaries inside app bundles, and makes version upgrades work like every other hybrid framework the community is used to.
+
+### Re-publishing locally
+
+```bash
+# One shot: rebuild C++ core + publish AAR to mavenLocal + publish
+# xcframeworks to local CocoaPods spec repo. Idempotent + incremental.
+make build-sdks
+
+# Or individually:
+make build-aar          # → ~/.m2/repository
+make build-xcframework  # → dist/*.xcframework + ~/.cocoapods/repos/media-cache-local
+
+# Verify the tester apps can still resolve everything:
+make e2e-ios
+make e2e-android
+```
+
+The `build-xcframework` target also unconditionally invalidates CocoaPods' auto-mirror and Release cache for the two xcframework pods — required because CocoaPods aggressively caches by checksum and we ship fresh checksums on every rebuild (see `scripts/invalidate_cocoapods_caches.sh`).
+
+---
+
+## Installing Cache Plugins in Your App
+
+The plugin API and wire-format is covered under [Cache Plugins](#cache-plugins); this section focuses on **where the code lives** and **what you have to add to your native build** for each framework. The rule of thumb: JS plugins are a pure `npm install` + config change; native C++ plugins require compiling **your** `.cpp` file into the host app's native target alongside `libmediacache` — same story as [Custom C++ Eviction Policies](#custom-c-eviction-policies-ios--android).
+
+### Just JS plugins (web / JS core)
+
+No native build changes. Import, pass in config:
+
+```ts
+import { createMediaCache } from "media-cache";
+
+const cache = await createMediaCache({
+  name: "my-cache",
+  plugins: [myJsPlugin],   // see "JS Plugins" section
+});
+```
+
+### Native C++ plugins on React Native
+
+1. **Drop the plugin source into the app's native targets.**
+
+   - iOS: add the `.cpp` to your app's Xcode target (or ship it via a local Podspec — see `test-app-rn/DemoPlugins.podspec` for the reference pattern, which declares `s.dependency "MediaCacheKit"` and compiles the `.cpp` directly into the app's static-lib graph).
+   - Android: add the `.cpp` to a `CMakeLists.txt` under `android/app/src/main/cpp/` and link it against the `mediacache_jni` prefab module exposed by the `mediacache-android` AAR:
+
+     ```cmake
+     find_package(mediacache-android REQUIRED CONFIG)
+     add_library(my_plugins SHARED my_plugin.cpp)
+     target_link_libraries(my_plugins PRIVATE mediacache-android::mediacache_jni)
+     ```
+
+     And in `android/app/build.gradle`:
+
+     ```gradle
+     android {
+         buildFeatures { prefab true }
+         defaultConfig {
+             externalNativeBuild {
+                 cmake { arguments "-DANDROID_STL=c++_shared" }
+             }
+         }
+         packagingOptions { jniLibs { useLegacyPackaging = true } }
+     }
+     ```
+
+2. **Reference the plugin by factory name from JS** — only the name + scalar config cross the bridge:
+
+   ```ts
+   await MediaCache.create({
+     name: "my-cache",
+     plugins: [{ type: "my-plugin", key: 0x42 }],
+   });
+   ```
+
+### Native C++ plugins on Flutter
+
+Same pattern, different build system — `test-app-flutter` is the reference:
+
+- iOS: add a local `DemoPlugins.podspec` (or extend your existing Flutter plugin's podspec) that `s.dependency "MediaCacheKit"` and `s.source_files` points at your `.cpp`.
+- Android: add a module-level `CMakeLists.txt` under `android/app/src/main/cpp/` as above (the prefab consumer pattern is identical to RN).
+- Declare plugins in Dart:
+
+  ```dart
+  final cache = await MediaCache.create(CacheConfig(
+    basePath: 'my-cache',
+    plugins: const [CachePluginConfig('my-plugin', {'key': 0x42})],
+  ));
+  ```
+
+### Native C++ plugins on Capacitor / Ionic
+
+Same `.cpp` + `CMakeLists.txt` + `DemoPlugins.podspec` pattern as RN — see `test-app-ionic` for the reference. One extra detail unique to Capacitor if your plugin ships a *companion* Capacitor plugin (e.g. for reading back counters):
+
+- **iOS:** Capacitor only auto-registers plugins whose class name appears in the generated `capacitor.config.json` `packageClassList`, and local Podfile pods don't make it in there. Subclass `CAPBridgeViewController` and register your plugin in `capacitorDidLoad()` — there's a worked example at [`test-app-ionic/ios/App/App/MainViewController.swift`](test-app-ionic/ios/App/App/MainViewController.swift).
+- **Android:** mirror the same registration in `MainActivity.onCreate` via `registerPlugin(YourPlugin::class.java)` — see [`test-app-ionic/android/…/MainActivity.kt`](test-app-ionic/android/app/src/main/java/com/mediacache/demo/ionic/android/MainActivity.kt).
+
+The `DemoPluginCounters*` plugins in the test apps demonstrate this end-to-end and are exercised by the e2e suites in every framework — they're the closest thing to copy-paste templates for writing your own.
 
 ---
 

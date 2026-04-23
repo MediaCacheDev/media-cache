@@ -1,0 +1,38 @@
+// JNI bridge used by the DemoPluginCountersPlugin Capacitor plugin
+// (see android/app/src/main/java/.../DemoPluginCountersPlugin.kt).
+//
+// Symmetric with test-app-android, test-app-ios, test-app-rn, and
+// test-app-flutter — every tester app exposes the same three-method
+// surface (pluginsLoaded, getCounter, reset) on top of the shared
+// `tester-plugins/demo_plugins.cpp` so the e2e matrices stay
+// bit-identical across platforms.
+
+#include <jni.h>
+
+#include "demo_plugins.h"
+
+extern "C" {
+
+JNIEXPORT jboolean JNICALL
+Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativePluginsLoaded(
+    JNIEnv*, jclass) {
+    return mc_demo_plugins_loaded() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeGetCounter(
+    JNIEnv* env, jclass, jstring hookName) {
+    if (hookName == nullptr) return 0;
+    const char* utf = env->GetStringUTFChars(hookName, nullptr);
+    int n = mc_demo_get_counter(utf);
+    env->ReleaseStringUTFChars(hookName, utf);
+    return static_cast<jint>(n);
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeResetCounters(
+    JNIEnv*, jclass) {
+    mc_demo_reset_counters();
+}
+
+}  // extern "C"

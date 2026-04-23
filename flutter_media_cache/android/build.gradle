@@ -15,6 +15,8 @@ rootProject.allprojects {
     repositories {
         google()
         mavenCentral()
+        // Consume the published mediacache-android AAR from ~/.m2.
+        mavenLocal()
     }
 }
 
@@ -46,5 +48,9 @@ android {
 }
 
 dependencies {
-    implementation project(':mediacache-android')
+    // Resolved from mavenLocal() (staged by `make build-aar`) during dev,
+    // and from the public Maven repo after the SDK is released. The bridge
+    // plugin doesn't care where the AAR comes from — only that the coord
+    // resolves to a valid `com.mediacache:mediacache-android:1.0.0` AAR.
+    implementation 'com.mediacache:mediacache-android:1.0.0'
 }

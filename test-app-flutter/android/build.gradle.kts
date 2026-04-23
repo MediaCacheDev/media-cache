@@ -2,6 +2,9 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        // mediacache-android AAR (com.mediacache:mediacache-android:1.0.0)
+        // is published here by `make build-aar` before every e2e run.
+        mavenLocal()
     }
 }
 

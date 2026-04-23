@@ -8,6 +8,20 @@ cursor_instructions.md
 # Top-level build output
 build/
 
+# Repo-root Gradle build (for SDK-only tasks: publish AAR to mavenLocal,
+# run SDK instrumented tests). See settings.gradle at the repo root.
+.gradle/
+/build/
+
+# Published SDK artifacts (local build output, not checked in — users of
+# the repo republish locally via `make build-sdks`). In dev, these are
+# published to `~/.m2/repository` (Android AARs, via `mavenLocal()`) and
+# to a local CocoaPods spec repo (iOS XCFrameworks — see README
+# "Packaging & Distribution"). Neither belongs in git.
+*.aar
+*.xcframework
+scripts/.xcframework.stamp
+
 # C++ / CMake
 libmediacache/build/
 libmediacache/build-cov/
@@ -29,6 +43,7 @@ mediacache-android/.gradle/
 mediacache-android/local.properties
 test-app-android/build/
 test-app-android/app/build/
+test-app-android/app/.cxx/
 test-app-android/.gradle/
 test-app-android/local.properties
 test-app-android/.cxx/
@@ -77,6 +92,20 @@ test-app-rn/android/local.properties
 test-app-rn/ios/build/
 test-app-rn/ios/Pods/
 test-app-rn/ios/MediaCacheDemo.xcworkspace/
+
+# Capacitor / Ionic
+capacitor-media-cache/dist/
+capacitor-media-cache/node_modules/
+test-app-ionic/node_modules/
+test-app-ionic/dist/
+test-app-ionic/android/app/build/
+test-app-ionic/android/app/.cxx/
+test-app-ionic/android/build/
+test-app-ionic/android/.gradle/
+test-app-ionic/android/local.properties
+test-app-ionic/ios/App/build/
+test-app-ionic/ios/App/Pods/
+test-app-ionic/ios/DerivedData/
 
 # Desktop
 desktop_example/build/

@@ -651,6 +651,6 @@ void mc_resize_tee(mc_cache_t cache, const char* key, size_t capacity) {
 //
 // Why: the *_with_dict form needs to accept whatever native map type the
 // host language uses (NSDictionary, JNI jobject, etc.) and flatten it into
-// a CachePluginConfig without a bridge crossing per hook. Keeping the
+// a ScalarConfig without a bridge crossing per hook. Keeping the
 // conversion code next to the platform shim avoids a universal dependency
 // on ObjC/JNI runtime headers inside the portable capi translation unit.

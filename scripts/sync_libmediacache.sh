@@ -5,13 +5,13 @@
 # Canonical source:  libmediacache/   (repo root)
 # Targets:
 #   MediaCacheKit/libmediacache/           – iOS SDK (full copy: src + headers)
-#   media-cache-react-native/ios/vendor/   – RN module (headers only)
 #
 # Android does NOT need a copy — mediacache-android/CMakeLists.txt references
 # ../libmediacache directly.
 #
-# Flutter does NOT need a copy — it depends on MediaCacheKit (iOS) and
-# mediacache-android (Android) which compile the C++ themselves.
+# Flutter / React Native / Capacitor do NOT need a copy — their .mm bridges
+# now consume CMediaCache.xcframework's public Headers/ directly via
+# `#include <CMediaCache/mediacache/X.h>` framework-qualified paths.
 #
 # Usage:
 #   ./scripts/sync_libmediacache.sh            # sync from canonical → targets
@@ -29,15 +29,10 @@ FULL_TARGETS=(
 )
 
 # Header-only targets get just include/mediacache/
-HEADER_TARGETS=(
-  "$REPO_ROOT/media-cache-react-native/ios/vendor"
-)
+HEADER_TARGETS=()
 
 # Extra files to sync (src → dest pairs)
-EXTRA_SYNCS=(
-  "$REPO_ROOT/MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.h"
-  "$REPO_ROOT/media-cache-react-native/ios/vendor/platform/URLSessionPlatformHttp.h"
-)
+EXTRA_SYNCS=()
 
 TARGETS=("${FULL_TARGETS[@]}")
 
@@ -135,17 +130,23 @@ echo "Syncing libmediacache C++ sources..."
 echo "  Canonical: $CANONICAL"
 echo ""
 
-ALL_TARGETS=("${FULL_TARGETS[@]}" "${HEADER_TARGETS[@]}")
+if [ ${#HEADER_TARGETS[@]} -gt 0 ]; then
+  ALL_TARGETS=("${FULL_TARGETS[@]}" "${HEADER_TARGETS[@]}")
+else
+  ALL_TARGETS=("${FULL_TARGETS[@]}")
+fi
 
 sync_dir_to_targets "src" "${FULL_TARGETS[@]}"
 sync_dir_to_targets "include/mediacache" "${ALL_TARGETS[@]}"
 
 # Sync extra individual files
-i=0
-while [ $i -lt ${#EXTRA_SYNCS[@]} ]; do
-  sync_file "${EXTRA_SYNCS[$i]}" "${EXTRA_SYNCS[$((i+1))]}"
-  i=$((i + 2))
-done
+if [ ${#EXTRA_SYNCS[@]} -gt 0 ]; then
+  i=0
+  while [ $i -lt ${#EXTRA_SYNCS[@]} ]; do
+    sync_file "${EXTRA_SYNCS[$i]}" "${EXTRA_SYNCS[$((i+1))]}"
+    i=$((i + 2))
+  done
+fi
 
 if [ "$check_mode" = true ]; then
   if [ "$out_of_sync" = true ]; then

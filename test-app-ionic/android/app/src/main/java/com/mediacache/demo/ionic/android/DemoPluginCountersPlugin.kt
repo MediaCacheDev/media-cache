@@ -1,0 +1,84 @@
+package com.mediacache.demo.ionic.android
+
+import com.getcapacitor.JSObject
+import com.getcapacitor.Plugin
+import com.getcapacitor.PluginCall
+import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.CapacitorPlugin
+
+/**
+ * Capacitor plugin that exposes the C++ demo-plugin counter API from
+ * `tester-plugins/demo_plugins.cpp` to the Ionic web layer.
+ *
+ * Mirrors DemoPluginCounters on test-app-ios / test-app-android /
+ * test-app-rn / test-app-flutter so the Maestro flows can stay
+ * bit-identical with the XCTest / Detox / integration_test matrices.
+ *
+ * Usage from JS:
+ * ```ts
+ * import { registerPlugin } from '@capacitor/core';
+ * const DemoPluginCounters = registerPlugin<{
+ *   pluginsLoaded(): Promise<{ loaded: boolean }>;
+ *   getCounter(opts: { hook: string }): Promise<{ value: number }>;
+ *   reset(): Promise<void>;
+ * }>('DemoPluginCounters');
+ * ```
+ */
+@CapacitorPlugin(name = "DemoPluginCounters")
+class DemoPluginCountersPlugin : Plugin() {
+
+    companion object {
+        @Volatile private var loaded = false
+
+        @Synchronized
+        internal fun ensureLoaded() {
+            if (loaded) return
+            // :capacitor-media-cache loads libmediacache_jni.so via its
+            // own plugin class — which in turn owns the singleton
+            // CachePluginRegistry that our factories register into.
+            // Force it up here so libtester_plugins.so's static
+            // constructors land in a populated registry.
+            try {
+                System.loadLibrary("mediacache_jni")
+            } catch (_: Throwable) {
+                // Already loaded — ignore.
+            }
+            System.loadLibrary("tester_plugins")
+            loaded = true
+        }
+
+        @JvmStatic external fun nativePluginsLoaded(): Boolean
+        @JvmStatic external fun nativeGetCounter(hook: String): Int
+        @JvmStatic external fun nativeResetCounters()
+    }
+
+    override fun load() {
+        super.load()
+        ensureLoaded()
+    }
+
+    @PluginMethod
+    fun pluginsLoaded(call: PluginCall) {
+        val ret = JSObject()
+        ret.put("loaded", nativePluginsLoaded())
+        call.resolve(ret)
+    }
+
+    @PluginMethod
+    fun getCounter(call: PluginCall) {
+        val hook = call.getString("hook")
+        if (hook == null) {
+            call.reject("hook is required")
+            return
+        }
+        val ret = JSObject()
+        ret.put("value", nativeGetCounter(hook))
+        call.resolve(ret)
+    }
+
+    @PluginMethod
+    fun reset(call: PluginCall) {
+        nativeResetCounters()
+        call.resolve()
+    }
+}

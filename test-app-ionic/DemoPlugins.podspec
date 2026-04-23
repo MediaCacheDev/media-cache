@@ -1,0 +1,40 @@
+Pod::Spec.new do |s|
+  s.name         = "DemoPlugins"
+  s.version      = "1.0.0"
+  s.summary      = "Tester-only C++ CachePlugin factories + Capacitor bridge for test-app-ionic"
+  s.description  = <<-DESC
+    Compiles the shared `tester-plugins/demo_plugins.cpp` (symlinked
+    from `ios/DemoPlugins/`) into the test-app-ionic App binary so the
+    four demo plugin factories (xor-encrypt / hook-counter / key-prefix
+    / evict-veto) auto-register at process launch. Also ships a minimal
+    Capacitor plugin — `DemoPluginCounters` — that lets Maestro flows
+    query and reset the per-hook counters from web-layer JS.
+
+    Only consumed by the test app — never shipped to end users.
+  DESC
+  s.homepage     = "https://github.com/danielkpl2/media-cache"
+  s.license      = "MIT"
+  s.author       = { 'Daniel Kasprowicz' => '9932671+danielkpl2@users.noreply.github.com' }
+  s.source       = { :git => "https://github.com/danielkpl2/media-cache.git", :tag => s.version }
+  s.platform     = :ios, "15.0"
+  s.swift_version = "5.9"
+
+  s.source_files = "ios/DemoPlugins/**/*.{swift,h,m,mm,cpp}"
+
+  s.dependency "Capacitor"
+  # CapacitorMediaCache depends on MediaCacheKit, which transitively
+  # pulls in CMediaCache.xcframework (the C++/ObjC++ core). Our plugin
+  # .cpp sources `#include <CMediaCache/mediacache/...>` — CocoaPods
+  # adds the framework to the -F search path so the framework-qualified
+  # include resolves without extra HEADER_SEARCH_PATHS here.
+  s.dependency "CapacitorMediaCache"
+  s.dependency "MediaCacheKit"
+
+  # Matches MediaCacheKit / CMediaCache linkage — see their podspecs.
+  s.static_framework = true
+
+  s.pod_target_xcconfig = {
+    "CLANG_CXX_LANGUAGE_STANDARD" => "c++17",
+    "GCC_C_LANGUAGE_STANDARD"     => "c11",
+  }
+end

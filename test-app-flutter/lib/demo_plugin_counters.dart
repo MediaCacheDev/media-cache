@@ -1,0 +1,48 @@
+/// Thin Dart wrapper around the native DemoPluginCounters MethodChannel.
+///
+/// Mirrors the same three-method surface as DemoPluginCounters on
+/// test-app-ios / test-app-android / test-app-rn so the integration_test
+/// suite can stay bit-identical with the XCTest and Detox matrices.
+///
+/// Backed by a single MethodChannel registered by the platform layer
+/// (see `AppDelegate.swift` on iOS and `MainActivity.kt` / `DemoPluginCountersPlugin.kt`
+/// on Android). The channel forwards straight to the C API from
+/// `tester-plugins/demo_plugins.cpp` — no Dart-side plugin logic runs.
+library demo_plugin_counters;
+
+import 'package:flutter/services.dart';
+
+class DemoPluginCounters {
+  static const MethodChannel _channel = MethodChannel(
+    'com.mediacache.demo.flutter/plugin_counters',
+  );
+
+  /// `true` when libtester_plugins has been dynamically linked and its
+  /// `__attribute__((constructor))` has fired — which is the signal that
+  /// the four demo factories (xor-encrypt / hook-counter / key-prefix /
+  /// evict-veto) are registered in the C++ `CachePluginRegistry`.
+  static Future<bool> pluginsLoaded() async {
+    final result = await _channel.invokeMethod<bool>('pluginsLoaded');
+    return result ?? false;
+  }
+
+  /// Returns how many times the named hook fired across all live
+  /// `HookCounterPlugin` instances since the last [reset].
+  ///
+  /// Hook name must match one of:
+  ///   `requestWillStart`, `cacheKeyWillResolve`, `cacheWillRead`,
+  ///   `cacheWillWrite`, `cacheWillEvict`, `handlerDidError`.
+  static Future<int> getCounter(String hook) async {
+    final result = await _channel.invokeMethod<int>(
+      'getCounter',
+      {'hook': hook},
+    );
+    return result ?? 0;
+  }
+
+  /// Zeroes every counter maintained by the shared
+  /// `tester-plugins/demo_plugins.cpp`. Call from `setUp`.
+  static Future<void> reset() async {
+    await _channel.invokeMethod<bool>('reset');
+  }
+}

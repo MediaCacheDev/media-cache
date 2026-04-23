@@ -25,5 +25,8 @@ plugins {
 
 include(":app")
 
-include(":mediacache-android")
-project(":mediacache-android").projectDir = file("../../mediacache-android")
+// mediacache-android is consumed as a published AAR from mavenLocal (see
+// `mavenLocal()` in build.gradle.kts's allprojects repositories). `make
+// build-aar` stages `com.mediacache:mediacache-android:1.0.0` in ~/.m2
+// before every e2e-*-android run, matching how downstream Flutter apps
+// will resolve the package once it's released.

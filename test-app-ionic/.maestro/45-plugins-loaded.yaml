@@ -1,0 +1,17 @@
+# Dispatches op 'plugins-loaded' via deep link. Verifies that the
+# tester-plugins shared library (libtester_plugins.so on Android,
+# DemoPlugins pod on iOS) is linked and that all four factories
+# (xor-encrypt / hook-counter / key-prefix / evict-veto) can be
+# instantiated from a ScalarConfig.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/plugins-loaded"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 15000
+- assertVisible: "RESULT OK"

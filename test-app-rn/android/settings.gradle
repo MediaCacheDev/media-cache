@@ -37,6 +37,8 @@ useExpoModules()
 include ':app'
 include ':detox'
 project(':detox').projectDir = new File(rootProject.projectDir, '../node_modules/detox/android/detox')
-include ':mediacache-android'
-project(':mediacache-android').projectDir = new File(rootProject.projectDir, '../../mediacache-android')
+// mediacache-android is consumed as a published AAR from mavenLocal (see
+// `mavenLocal()` in build.gradle's allprojects repositories), exactly like
+// a downstream RN app would after the package is released. `make build-aar`
+// stages it in ~/.m2 before every e2e-*-android target.
 includeBuild(new File(["node", "--print", "require.resolve('@react-native/gradle-plugin/package.json', { paths: [require.resolve('react-native/package.json')] })"].execute(null, rootDir).text.trim()).getParentFile())

@@ -1,0 +1,42 @@
+// Flutter MethodChannel bridge for the test-app-flutter demo plugin
+// counters. Registered from AppDelegate.swift so it's active on every
+// implicit engine the app spawns.
+//
+// Symmetric with test-app-ios/DemoPluginsE2ETests + test-app-rn/Detox +
+// test-app-android/PluginE2ETest — the three methods (pluginsLoaded,
+// getCounter, reset) are the public surface every tester app exposes on
+// top of the shared `tester-plugins/demo_plugins.cpp`.
+
+#import <Flutter/Flutter.h>
+#import "demo_plugins.h"
+
+static FlutterMethodChannel *gDemoPluginCountersChannel = nil;
+
+// C entry point consumed by AppDelegate.swift. Takes a binary messenger
+// so we don't have to expose FlutterPluginRegistrar across the ABI.
+extern "C" void DemoPluginCountersChannelRegister(
+    NSObject<FlutterBinaryMessenger> *messenger) {
+    gDemoPluginCountersChannel = [FlutterMethodChannel
+        methodChannelWithName:@"com.mediacache.demo.flutter/plugin_counters"
+              binaryMessenger:messenger];
+    [gDemoPluginCountersChannel setMethodCallHandler:^(
+        FlutterMethodCall *call, FlutterResult result) {
+        if ([@"pluginsLoaded" isEqualToString:call.method]) {
+            result(@(mc_demo_plugins_loaded() == 1));
+        } else if ([@"getCounter" isEqualToString:call.method]) {
+            NSString *hook = call.arguments[@"hook"];
+            if (hook == nil) {
+                result([FlutterError errorWithCode:@"bad_args"
+                                           message:@"hook is required"
+                                           details:nil]);
+                return;
+            }
+            result(@(mc_demo_get_counter([hook UTF8String])));
+        } else if ([@"reset" isEqualToString:call.method]) {
+            mc_demo_reset_counters();
+            result(@(YES));
+        } else {
+            result(FlutterMethodNotImplemented);
+        }
+    }];
+}

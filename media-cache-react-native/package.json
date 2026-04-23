@@ -13,6 +13,20 @@
     "media-cache-react-native.podspec",
     "react-native.config.js"
   ],
+  "license": "MIT",
+  "author": {
+    "name": "Daniel Kasprowicz",
+    "email": "9932671+danielkpl2@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/danielkpl2/media-cache/tree/main/media-cache-react-native",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/danielkpl2/media-cache.git",
+    "directory": "media-cache-react-native"
+  },
+  "bugs": {
+    "url": "https://github.com/danielkpl2/media-cache/issues"
+  },
   "peerDependencies": {
     "media-cache": ">=0.1.0",
     "react": ">=18.0.0",

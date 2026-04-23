@@ -64,7 +64,7 @@ private:
     std::string prefix_;
 };
 
-std::string configStringOr(const mediacache::CachePluginConfig& cfg,
+std::string configStringOr(const mediacache::ScalarConfig& cfg,
                            const std::string& key,
                            std::string fallback) {
     auto it = cfg.find(key);
@@ -82,14 +82,14 @@ void mc_test_register_test_plugins(void) {
     std::call_once(once, [] {
         mediacache::registerCachePluginFactory(
             "mc-test-marker",
-            [](const mediacache::CachePluginConfig& cfg)
+            [](const mediacache::ScalarConfig& cfg)
                 -> std::shared_ptr<mediacache::CachePlugin> {
                 std::string id = configStringOr(cfg, "id", "default");
                 return std::make_shared<TestMarkerPlugin>(std::move(id));
             });
         mediacache::registerCachePluginFactory(
             "mc-test-key-rewriter",
-            [](const mediacache::CachePluginConfig& cfg)
+            [](const mediacache::ScalarConfig& cfg)
                 -> std::shared_ptr<mediacache::CachePlugin> {
                 std::string prefix = configStringOr(cfg, "prefix", "t:");
                 return std::make_shared<TestKeyRewriterPlugin>(std::move(prefix));

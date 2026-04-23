@@ -540,7 +540,7 @@ void* mc_create_eviction_policy_from_factory_with_dict(
     const char* type_name, const void* _Nullable config_dict) {
     if (!type_name) return nullptr;
     NSDictionary *config = (__bridge NSDictionary *)config_dict;
-    mediacache::EvictionPolicyConfig cfg;
+    mediacache::ScalarConfig cfg;
     if (config) {
         for (NSString *key in config) {
             id val = config[key];
@@ -592,7 +592,7 @@ void* mc_create_cache_plugin_from_factory_with_dict(
     const char* type_name, const void* _Nullable config_dict) {
     if (!type_name) return nullptr;
     NSDictionary *config = (__bridge NSDictionary *)config_dict;
-    mediacache::CachePluginConfig cfg;
+    mediacache::ScalarConfig cfg;
     if (config) {
         for (NSString *key in config) {
             id val = config[key];

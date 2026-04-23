@@ -1,9 +1,9 @@
 #import <React/RCTBridgeModule.h>
 #import <React/RCTEventEmitter.h>
-#include <mediacache/media_cache.h>
-#include <mediacache/eviction_policy.h>
-#include <mediacache/cache_plugin.h>
-#include "vendor/platform/URLSessionPlatformHttp.h"
+#include <CMediaCache/mediacache/media_cache.h>
+#include <CMediaCache/mediacache/eviction_policy.h>
+#include <CMediaCache/mediacache/cache_plugin.h>
+#include <CMediaCache/URLSessionPlatformHttp.h>
 #include <memory>
 #include <string>
 #include <vector>
@@ -324,7 +324,7 @@ RCT_EXPORT_METHOD(create:(NSDictionary *)config
                 dc.ageWeight = config[@"ageWeight"] ? [config[@"ageWeight"] doubleValue] : 0.0;
 
                 std::string policyName;
-                mediacache::EvictionPolicyConfig policyConfig;
+                mediacache::ScalarConfig policyConfig;
 
                 id epRaw = config[@"evictionPolicy"];
                 if ([epRaw isKindOfClass:[NSDictionary class]]) {
@@ -406,7 +406,7 @@ RCT_EXPORT_METHOD(create:(NSDictionary *)config
                         if (![typeVal isKindOfClass:[NSString class]]) continue;
                         std::string typeName = [(NSString *)typeVal UTF8String];
                         if (typeName.empty()) continue;
-                        mediacache::CachePluginConfig pCfg;
+                        mediacache::ScalarConfig pCfg;
                         for (NSString *key in pDict) {
                             if ([key isEqualToString:@"type"]) continue;
                             id val = pDict[key];

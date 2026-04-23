@@ -159,7 +159,7 @@ void registerEvictionPolicyFactory(const std::string& typeName,
 
 std::shared_ptr<IEvictionPolicy> createEvictionPolicyFromFactory(
     const std::string& typeName,
-    const EvictionPolicyConfig& config) {
+    const ScalarConfig& config) {
     auto& reg = factoryRegistry();
     auto it = reg.find(typeName);
     if (it == reg.end()) return nullptr;

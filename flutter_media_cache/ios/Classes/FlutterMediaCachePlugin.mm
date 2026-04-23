@@ -1,9 +1,9 @@
 #import <Flutter/Flutter.h>
-#include <mediacache/media_cache.h>
-#include <mediacache/eviction_policy.h>
-#include <mediacache/cache_plugin.h>
-#include <mediacache/connectivity_observer.h>
-#include "../../../MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.h"
+#include <CMediaCache/mediacache/media_cache.h>
+#include <CMediaCache/mediacache/eviction_policy.h>
+#include <CMediaCache/mediacache/cache_plugin.h>
+#include <CMediaCache/mediacache/connectivity_observer.h>
+#include <CMediaCache/URLSessionPlatformHttp.h>
 #include <memory>
 #include <string>
 #include <mutex>
@@ -372,7 +372,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         dc.ageWeight = [args[@"ageWeight"] doubleValue];
 
         std::string policyName;
-        mediacache::EvictionPolicyConfig policyConfig;
+        mediacache::ScalarConfig policyConfig;
 
         id epRaw = args[@"evictionPolicy"];
         if ([epRaw isKindOfClass:[NSDictionary class]]) {
@@ -463,7 +463,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 if (![typeVal isKindOfClass:[NSString class]]) continue;
                 std::string typeName = [(NSString *)typeVal UTF8String];
                 if (typeName.empty()) continue;
-                mediacache::CachePluginConfig pCfg;
+                mediacache::ScalarConfig pCfg;
                 for (NSString *key in pDict) {
                     if ([key isEqualToString:@"type"]) continue;
                     id val = pDict[key];

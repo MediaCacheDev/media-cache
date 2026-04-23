@@ -23,8 +23,11 @@ class MainApplication : Application(), ReactApplication {
         object : DefaultReactNativeHost(this) {
           override fun getPackages(): List<ReactPackage> {
             val packages = PackageList(this).packages
-            // Packages that cannot be autolinked yet can be added manually here, for example:
-            // packages.add(new MyReactNativePackage());
+            // Tester-only: expose the libtester_plugins.so counter API to
+            // the Detox test runner via `NativeModules.DemoPluginCounters`.
+            // Not autolinked because the plugin lives inside the test app
+            // rather than as a standalone RN module.
+            packages.add(DemoPluginCountersPackage())
             return packages
           }
 

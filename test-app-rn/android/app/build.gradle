@@ -97,6 +97,33 @@ android {
         testBuildType System.getProperty('testBuildType', 'debug')
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         missingDimensionStrategy 'detox', 'full'
+
+        // CMake flags for `libappmodules.so` + `libtester_plugins.so`. RN's
+        // `ReactNative-application.cmake` sets CMAKE_CXX_STANDARD=20 internally
+        // for appmodules; c++_shared is required so it matches prefab
+        // `mediacache-android::mediacache_jni` (also c++_shared).
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_shared'
+            }
+        }
+    }
+
+    // Builds BOTH libappmodules.so (RN New-Architecture codegen registry — required
+    // for TurboModules incl. `PlatformConstants`) and libtester_plugins.so (demo
+    // C++ plugins for plugin-system e2e). See src/main/jni/CMakeLists.txt.
+    externalNativeBuild {
+        cmake {
+            path file('src/main/jni/CMakeLists.txt')
+            version '3.22.1'
+        }
+    }
+
+    buildFeatures {
+        // Consume prefab metadata from :mediacache-android (so
+        // find_package(mediacache-android) resolves + libtester_plugins.so
+        // can dynamically link against libmediacache_jni.so).
+        prefab true
     }
     signingConfigs {
         debug {
@@ -154,6 +181,14 @@ android {
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
+
+    // Direct dep on the published mediacache-android AAR so prefab metadata
+    // is available to this app's CMake build (autolinking through
+    // media-cache-react-native transitively pulls in the same AAR, but
+    // declaring it here explicitly ensures Gradle extracts the prefab
+    // module before externalNativeBuild configures). This is the exact
+    // install path downstream RN apps will use.
+    implementation 'com.mediacache:mediacache-android:1.0.0'
 
     def isGifEnabled = (findProperty('expo.gif.enabled') ?: "") == "true";
     def isWebpEnabled = (findProperty('expo.webp.enabled') ?: "") == "true";

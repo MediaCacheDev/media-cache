@@ -1,4 +1,5 @@
 apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
 
 android {
     namespace "com.mediacache.demo.ionic.android"
@@ -15,11 +16,49 @@ android {
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
+        externalNativeBuild {
+            cmake {
+                cppFlags '-std=c++17'
+                // Must match :mediacache-android's STL (shared) — its prefab
+                // metadata rejects static libc++ consumers.
+                arguments '-DANDROID_STL=c++_shared'
+            }
+        }
     }
     buildTypes {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
+    // Consume the prefab module published by :mediacache-android (see
+    // mediacache-android/build.gradle → `prefabPublishing`).
+    buildFeatures {
+        prefab true
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file('src/main/cpp/CMakeLists.txt')
+            version = '3.22.1'
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // libc++_shared.so ships from :mediacache-android and from our
+            // own libtester_plugins.so build. They're bit-identical; pick
+            // one copy rather than failing the merge task.
+            pickFirsts += '**/libc++_shared.so'
         }
     }
 }
@@ -36,6 +75,10 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    // Consume the published AAR directly so AGP extracts the prefab module
+    // before externalNativeBuild configures. :capacitor-media-cache pulls
+    // in the same coord transitively; declaring it here is explicit.
+    implementation 'com.mediacache:mediacache-android:1.0.0'
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

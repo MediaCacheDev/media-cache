@@ -1,5 +1,5 @@
 #import <AVFoundation/AVFoundation.h>
-#include <mediacache/media_cache.h>
+#include <CMediaCache/mediacache/media_cache.h>
 #include <memory>
 
 @interface CachedVideoResourceLoader : NSObject <AVAssetResourceLoaderDelegate>

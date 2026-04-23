@@ -8,6 +8,15 @@ use_frameworks!
 # Requires CocoaPods 1.6 or newer
 install! 'cocoapods', :disable_input_output_paths => true
 
+# ── CocoaPods sources ──────────────────────────────────────────
+# media-cache-local = iOS analog of mavenLocal() (see
+# scripts/build_xcframework.sh). CapacitorMediaCache.podspec
+# declares `s.dependency 'MediaCacheKit'`, resolved transitively
+# through this local spec repo — Podfile stays free of direct
+# MediaCacheKit references.
+source 'https://cdn.cocoapods.org/'
+source File.expand_path(ENV['COCOAPODS_LOCAL_REPO'] || '~/.cocoapods/repos/media-cache-local')
+
 def capacitor_pods
   pod 'Capacitor', :path => '../../node_modules/@capacitor/ios'
   pod 'CapacitorCordova', :path => '../../node_modules/@capacitor/ios'
@@ -17,7 +26,10 @@ end
 
 target 'App' do
   capacitor_pods
-  pod 'MediaCacheKit', :path => '../../../MediaCacheKit'
+  # Tester-only pod that compiles the shared tester-plugins/*.cpp into
+  # the App binary and registers the DemoPluginCounters Capacitor
+  # plugin for the Maestro flows. Never shipped to end users.
+  pod 'DemoPlugins', :path => '../..'
 end
 
 post_install do |installer|

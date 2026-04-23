@@ -896,7 +896,7 @@ JNIEXPORT jlong JNICALL
 Java_com_mediacache_NativeBridge_createEvictionPolicyFromFactory__Ljava_lang_String_2Ljava_lang_String_2(
         JNIEnv* env, jobject, jstring jTypeName, jstring jConfigJson) {
     auto typeName = jstringToString(env, jTypeName);
-    mediacache::EvictionPolicyConfig cfg;
+    mediacache::ScalarConfig cfg;
     if (jConfigJson) {
         try {
             auto j = json::parse(jstringToString(env, jConfigJson));
@@ -937,7 +937,7 @@ JNIEXPORT jlong JNICALL
 Java_com_mediacache_NativeBridge_createCachePluginFromFactory__Ljava_lang_String_2Ljava_lang_String_2(
         JNIEnv* env, jobject, jstring jTypeName, jstring jConfigJson) {
     auto typeName = jstringToString(env, jTypeName);
-    mediacache::CachePluginConfig cfg;
+    mediacache::ScalarConfig cfg;
     if (jConfigJson) {
         try {
             auto j = json::parse(jstringToString(env, jConfigJson));

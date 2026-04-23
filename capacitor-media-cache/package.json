@@ -13,12 +13,19 @@
     "ios/Plugin/",
     "CapacitorMediaCache.podspec"
   ],
-  "author": "MediaCache Contributors",
+  "author": {
+    "name": "Daniel Kasprowicz",
+    "email": "9932671+danielkpl2@users.noreply.github.com"
+  },
   "license": "MIT",
+  "homepage": "https://github.com/danielkpl2/media-cache/tree/main/capacitor-media-cache",
   "repository": {
     "type": "git",
-    "url": "https://github.com/nicepkg/media-cache.git",
+    "url": "git+https://github.com/danielkpl2/media-cache.git",
     "directory": "capacitor-media-cache"
+  },
+  "bugs": {
+    "url": "https://github.com/danielkpl2/media-cache/issues"
   },
   "scripts": {
     "build": "tsc && rollup -c rollup.config.mjs",

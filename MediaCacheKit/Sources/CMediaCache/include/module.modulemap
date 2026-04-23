@@ -1,4 +1,17 @@
+// Explicit-header CMediaCache module.
+//
+// We deliberately do NOT use `umbrella header` here. The `include/` tree
+// also ships `mediacache/*.h` (the C++ plugin-authoring headers, wired in
+// via a symlink to the bundled `libmediacache/include/mediacache/` copy).
+// Those are C++ headers with templates, std::variant, std::optional, etc.
+// and are NOT importable from Swift — but they MUST stay reachable for
+// C++ plugin authors via `#include <mediacache/cache_plugin.h>`.
+//
+// Listing only the two Objective-C/C headers keeps the Swift module clean
+// while SPM still exposes the entire `include/` directory as a header
+// search path for C/C++/Obj-C++ dependents.
 module CMediaCache {
-    umbrella header "CMediaCache.h"
+    header "CMediaCache.h"
+    header "MCNativeCache.h"
     export *
 }

@@ -59,7 +59,10 @@ android {
 
 dependencies {
     implementation "com.facebook.react:react-android:+"
-    implementation project(path: ':mediacache-android')
+    // Resolved from mavenLocal() (staged by `make build-aar`) in dev, and
+    // from the public Maven repo once the SDK is released. Same coord
+    // either way — the bridge module doesn't care where it came from.
+    implementation 'com.mediacache:mediacache-android:1.0.0'
     implementation "androidx.media3:media3-exoplayer:1.2.1"
     implementation "androidx.media3:media3-ui:1.2.1"
 }

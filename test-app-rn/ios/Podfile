@@ -13,10 +13,47 @@ install! 'cocoapods',
 
 prepare_react_native_project!
 
-pod 'MediaCacheKit', :path => '../../MediaCacheKit'
+# ── CocoaPods sources ──────────────────────────────────────────
+# `media-cache-local` is the iOS analog of Gradle's mavenLocal():
+# a private spec repo at ~/.cocoapods/repos/media-cache-local/
+# populated by `make build-xcframework` with podspecs for
+# CMediaCache + MediaCacheKit (pointing at the locally-built
+# xcframework zips in dist/). media-cache-react-native.podspec
+# declares `s.dependency 'MediaCacheKit'` and CocoaPods resolves
+# it transitively through this repo — exactly mirroring what a
+# downstream user sees once the SDK is published to trunk.
+#
+# Trunk is declared second for everything else (React, Expo,
+# Flutter etc.). Once any explicit `source` is present the
+# implicit trunk default is removed, so we have to list it here.
+source 'https://cdn.cocoapods.org/'
+source File.expand_path(ENV['COCOAPODS_LOCAL_REPO'] || '~/.cocoapods/repos/media-cache-local')
 
 target 'MediaCacheDemo' do
   use_expo_modules!
+
+  # Tester-only: compiles tester-plugins/demo_plugins.cpp + a tiny
+  # RN native module into the app binary so Detox e2e tests can drive
+  # the four demo CachePlugin factories end-to-end (see e2e/plugins.test.ts).
+  #
+  # IMPORTANT: declared AFTER `use_expo_modules!` and INSIDE the target
+  # block — order matters. `use_expo_modules!` calls Expo autolinking's
+  # `use_modular_headers_for_dependencies` on ExpoModulesCore's deps,
+  # which flips React-Core to modular-headers for this target. If
+  # DemoPlugins (which transitively depends on React-Core) is declared
+  # BEFORE that happens — or at root-level, outside the target — then
+  # CocoaPods sees two conflicting requests for React-Core (non-modular
+  # from DemoPlugins, modular from ExpoModulesCore) and splits it into
+  # two pod targets: `React-Core-<hash>` (modular) + `React-Core.common`
+  # (non-modular). ExpoBridgeModule.h does `#import <React/React-Core-umbrella.h>`
+  # which only exists under the un-scoped, single pod-target layout, so
+  # the split breaks ExpoModulesCore's Swift compile with
+  # `'React/React-Core-umbrella.h' file not found`.
+  #
+  # Declaring DemoPlugins here, post-`use_expo_modules!`, lets it inherit
+  # the target-wide modular-headers setting on React-Core and keeps
+  # React-Core as a single pod target.
+  pod 'DemoPlugins', :path => '..'
 
   if ENV['EXPO_USE_COMMUNITY_AUTOLINKING'] == '1'
     config_command = ['node', '-e', "process.argv=['', '', 'config'];require('@react-native-community/cli').run()"];

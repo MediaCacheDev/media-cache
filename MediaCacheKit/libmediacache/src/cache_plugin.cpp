@@ -29,7 +29,7 @@ void registerCachePluginFactory(const std::string& typeName,
 
 std::shared_ptr<CachePlugin> createCachePluginFromFactory(
     const std::string& typeName,
-    const CachePluginConfig& config) {
+    const ScalarConfig& config) {
     CachePluginFactory f = nullptr;
     {
         std::lock_guard<std::mutex> lock(factoryMutex());
