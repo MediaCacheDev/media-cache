@@ -368,6 +368,167 @@ const session = createVideoSession(cache, videoUrl)
 session.attachTo(videoElement)
 ```
 
+### Full configuration surface — every option, with defaults
+
+This is the **complete `MediaCacheConfig`** as accepted by `createMediaCache()` —
+every field set to its default value, annotated with what it does. Use it as a
+"lay of the land" reference: copy whatever you need into the minimum example
+above; everything you don't set falls back to these defaults.
+
+```typescript
+import { createMediaCache, DecayEvictionPolicy } from "media-cache"
+import { IndexedDBStorageAdapter } from "media-cache/web"
+
+const cache = createMediaCache({
+  // ── Identity & storage ──────────────────────────────────────────────
+  name: "media",                                       // namespace for index keys when sharing storage
+  storage: new IndexedDBStorageAdapter({ dbName: "media" }), // required — pluggable: IndexedDB / CacheAPI / OPFS
+  indexStorage: undefined,                             // optional separate adapter for the metadata index (MMKV/AsyncStorage); falls back to `storage`
+
+  // ── Networking ──────────────────────────────────────────────────────
+  request: undefined,                                  // custom fetcher (defaults to global `fetch`)
+  method: "GET",                                       // default HTTP method
+  headers: undefined,                                  // default headers merged into every request
+  credentials: undefined,                              // "omit" | "same-origin" | "include" — default: undefined
+
+  // ── Strategy & TTL ──────────────────────────────────────────────────
+  defaultStrategy: "cache-first",                      // "cache-first" | "network-first" | "stale-while-revalidate" | "cache-only" | "network-only"
+  defaultTtl: undefined,                               // seconds; undefined = use server headers; 0 = always revalidate; >0 = explicit
+  ignoreServerHeaders: false,                          // when true, server Cache-Control / Expires are ignored
+  includeQueryString: true,                            // include ?query in derived cache keys (set false for token-in-URL signed URLs)
+
+  // ── Limits & lifecycle ──────────────────────────────────────────────
+  maxCacheSize: 500 * 1024 * 1024,                     // bytes; soft cap — eviction kicks in when exceeded
+  cleanupInterval: 60 * 60 * 1000,                     // ms; how often to run TTL/eviction sweep
+  warnOnSlowStart: false,                              // log a warning if init takes too long (dev aid)
+  debug: false,                                        // verbose console logging
+
+  // ── Concurrency ─────────────────────────────────────────────────────
+  concurrency: {
+    maxConcurrent: 6,                                  // global parallel downloads
+    maxConcurrentPerHost: undefined,                   // reserved — forwarded to native, not consumed by JS yet
+    maxBandwidth: undefined,                           // reserved — e.g. "5mbps" (no JS runtime effect today)
+  },
+
+  // ── Retry policy (two-lane: HTTP + transport) ───────────────────────
+  retry: {
+    enabled: true,                                     // master switch
+    maxRetries: 0,                                     // HTTP lane — explicit opt-in (server errors are NOT blindly retried)
+    backoff: "exponential",                            // "fixed" | "exponential" | "linear"
+    backoffDelay: 1000,                                // ms — base delay
+    maxBackoffDelay: 60_000,                           // ms — ceiling per retry
+    backoffJitter: 0.2,                                // 0..1 — ±fraction added on top of backoff
+    retryOnReconnect: true,                            // transport lane — wait for online before retrying
+    reconnectWaitMs: -1,                               // ms; -1 = unbounded patience
+    maxReconnectRetries: 3,                            // bound on transport-lane retries; -1 = unbounded
+    perStatusCode: {
+      // 429: { retry: true, backoffMs: 5000, maxRetries: 10 },  // example — opt 429 into the retry lane
+    },
+  },
+
+  // ── Eviction ────────────────────────────────────────────────────────
+  evictionPolicy: new DecayEvictionPolicy({            // also accepts "lru" | "lfu" | "decay" string shorthand
+    decayHalfLifeMs: 7 * 24 * 60 * 60 * 1000,          // 7 days — score halves if not accessed
+    sizeWeight: 0,                                     // signed — penalise large files when negative
+    ageWeight: 0,                                      // signed — penalise old entries when negative
+  }),
+
+  // ── Sweeps ──────────────────────────────────────────────────────────
+  proactiveSweep: {
+    enabled: false,                                    // periodic trim regardless of pressure
+    targetPercent: 50,                                 // shrink to 50% of maxCacheSize
+    intervalHours: 24,
+  },
+  idleCacheDecay: {
+    enabled: false,                                    // shrink budget exponentially during inactivity
+    halfLifeDays: 7,
+    minBudgetBytes: 0,                                 // floor
+    sweepIntervalHours: 12,
+  },
+
+  // ── Index sync ──────────────────────────────────────────────────────
+  sync: {
+    enabled: true,                                     // master switch for automatic sync
+    onStartup: false,                                  // run sync() right after init
+    periodic: false,                                   // run sync() on a timer
+    intervalMs: 5 * 60 * 1000,
+    removeOrphanedFiles: false,                        // delete files on disk with no index entry
+  },
+
+  // ── Video ───────────────────────────────────────────────────────────
+  videoChunking: {
+    enabled: false,                                    // store video as evictable chunks (native; ignored by JS-only path today)
+    chunkSizeBytes: 2 * 1024 * 1024,
+    defaultEvictionGranularity: "video",               // "video" | "chunk"
+  },
+  videoPrefetch: {
+    prefetchBytes: undefined,                          // bytes to prefetch before playback starts
+    prefetchSeconds: undefined,                        // alt — resolved to bytes once size+duration are known
+    bufferAheadMs: 10_000,                             // streaming window
+    downloadMode: "progressive",                       // "progressive" | "full"
+  },
+  segmentTee: false,                                   // true | { capacity? } — in-memory LRU for whole-blob segments
+
+  // ── Service Worker ──────────────────────────────────────────────────
+  serviceWorkerControlled: undefined,                  // auto-detected via navigator.serviceWorker?.controller; set explicitly to override
+
+  // ── Signed URLs & plugins ───────────────────────────────────────────
+  resolveSignedUrl: undefined,                         // (key) => string | { url, expiresAt } — config-level resolver
+  plugins: [],                                         // MediaCachePlugin[] — encrypt / sign / namespace / veto-evict
+
+  // ── Strategies (already covered above) ──────────────────────────────
+})
+```
+
+### Per-request options — `cache.get(url, options)`
+
+Every field is optional and falls back to the cache-level default. The
+`retry` block shallow-merges onto `MediaCacheConfig.retry` (omitted fields
+inherit).
+
+```typescript
+const result = await cache.get("https://cdn.example.com/hero.jpg", {
+  // ── Resolution & freshness ────────────────────────────────────────
+  strategy: "cache-first",                             // overrides MediaCacheConfig.defaultStrategy
+  ttl: undefined,                                      // seconds; undefined = inherit; 0 = revalidate; >0 = explicit
+  ignoreServerHeaders: false,                          // ignore server Cache-Control / Expires for this call
+  includeQueryString: undefined,                       // override the cache-level setting for this call
+
+  // ── Identity & metadata ───────────────────────────────────────────
+  cacheKey: undefined,                                 // override derived key (default: from URL)
+  filename: undefined,                                 // explicit filename in storage
+  naming: undefined,                                   // "original" | "uuid" | "custom"
+  version: undefined,                                  // bump to invalidate without changing the URL
+  tags: [],                                            // for `invalidateByTag()` later
+  pinned: false,                                       // survive eviction policies and sweeps
+
+  // ── Networking ────────────────────────────────────────────────────
+  method: "GET",                                       // "GET" | "POST" | "PUT" | "PATCH" | "HEAD"
+  body: undefined,                                     // string | ArrayBuffer
+  headers: undefined,                                  // merged on top of MediaCacheConfig.headers
+  credentials: undefined,                              // overrides config-level
+  resolveSignedUrl: undefined,                         // per-request signed-URL resolver
+
+  // ── Queue & lifecycle ─────────────────────────────────────────────
+  priority: "normal",                                  // "high" | "normal" | "low" | "background"
+  signal: undefined,                                   // AbortSignal — cancels download (and pending retries)
+  onCancel: "discard",                                 // "discard" | "keep" partial bytes
+  onProgress: undefined,                               // ({ bytesReceived, totalBytes, percent }) => void
+
+  // ── Retry override (shallow-merged onto cache.retry) ──────────────
+  retry: {
+    maxRetries: 2,
+    perStatusCode: { 429: { retry: true, backoffMs: 5000 } },
+  },
+})
+```
+
+`cache.get()` returns a `DownloadHandle` — a Promise you can also poll
+synchronously via `handle.uri` / `handle.status` / `handle.loading`,
+subscribe to via `handle.onChange()`, or bind directly to a DOM element via
+`handle.bind(imgEl)`. See the [DownloadHandle](#downloadhandle) section
+below for the full surface.
+
 ### Reading cached data directly
 
 `CacheResult` exposes `.data()`, `.text()`, and `.json()` methods that mirror
@@ -572,6 +733,93 @@ The `location` maps to platform-specific directories:
 
 Call `destroy()` to release native resources when a cache instance is no longer needed.
 
+### Full configuration surface — every option, with defaults
+
+Both backends accept the same shape. Below is the **complete** native-backend
+config (`MediaCacheConfig` from `media-cache-react-native`) with every field
+at its default, annotated. The JS backend (`createJSBackend`) accepts the
+same fields plus a `storage` adapter (see Web quick-start above for the JS
+config surface).
+
+```typescript
+import { createNativeBackend } from "media-cache-react-native"
+
+const backend = createNativeBackend({
+  // ── Identity & location ───────────────────────────────────────────
+  name: "media",                                       // required — subdirectory under the resolved location
+  location: "cache",                                   // "cache" | "files" | "documents"
+  basePath: undefined,                                 // absolute path override (ignores location+name)
+
+  // ── Limits & strategy ─────────────────────────────────────────────
+  maxSizeBytes: 500 * 1024 * 1024,                     // bytes
+  defaultStrategy: "cache-first",                      // "cache-first" | "network-first" | "stale-while-revalidate" | "cache-only" | "network-only"
+  defaultTTL: undefined,                               // seconds; undefined = use server headers; 0 = revalidate; >0 = explicit
+  ignoreServerHeaders: false,                          // when true, server Cache-Control / Expires are ignored
+  includeQueryString: true,                            // include ?query in derived cache keys
+  maxConcurrentDownloads: 6,                           // parallel downloads
+  cleanupIntervalMs: 60 * 60 * 1000,                   // ms — TTL/eviction sweep cadence
+  debug: false,                                        // verbose logging
+
+  // ── Retry policy (two-lane: HTTP + transport) ─────────────────────
+  retry: {
+    enabled: true,
+    maxRetries: 0,                                     // HTTP lane — explicit opt-in
+    backoff: "exponential",                            // "fixed" | "exponential" | "linear"
+    backoffDelay: 1000,
+    maxBackoffDelay: 60_000,
+    backoffJitter: 0.2,
+    retryOnReconnect: true,                            // wait for online before retrying transport failures
+    reconnectWaitMs: -1,                               // -1 = unbounded
+    maxReconnectRetries: 3,                            // -1 = unbounded
+    perStatusCode: {
+      // 429: { retry: true, backoffMs: 5000, maxRetries: 10 },
+    },
+  },
+
+  // ── Eviction ──────────────────────────────────────────────────────
+  evictionPolicy: "decay",                             // "lru" | "lfu" | "decay" — or { type: "priority", … } / new XEvictionPolicy(...)
+  decayHalfLifeMs: 7 * 24 * 60 * 60 * 1000,            // 7 days
+  sizeWeight: 0,
+  ageWeight: 0,
+
+  // ── Sweeps ────────────────────────────────────────────────────────
+  proactiveSweep: { enabled: false, targetPercent: 50, intervalHours: 24 },
+  idleCacheDecay: { enabled: false, halfLifeDays: 7, minBudgetBytes: 0, sweepIntervalHours: 12 },
+
+  // ── Video ─────────────────────────────────────────────────────────
+  videoChunking: {
+    enabled: false,
+    chunkSizeBytes: 2 * 1024 * 1024,
+    defaultEvictionGranularity: "video",               // "video" | "chunk"
+  },
+
+  // ── Signed URLs & plugins ─────────────────────────────────────────
+  resolveSignedUrl: undefined,                         // (key) => string | { url, expiresAt }
+  plugins: [],                                         // string[] | { type, …scalars }[] — references C++-registered plugin factories
+})
+```
+
+### Per-request options — `cache.get(url, options)`
+
+Every field optional. Item-level `retry` shallow-merges onto cache-level
+`retry`.
+
+```typescript
+const result = await cache.get("https://cdn.example.com/hero.jpg", {
+  strategy: "cache-first",                             // overrides defaultStrategy
+  ttl: undefined,                                      // seconds; undefined = inherit
+  cacheKey: undefined,                                 // override derived key
+  ignoreServerHeaders: false,
+  includeQueryString: undefined,
+  pinned: false,                                       // survive eviction
+  tags: [],
+  headers: {},
+  priority: "normal",                                  // "high" | "normal" | "low" | "background"
+  resolveSignedUrl: undefined,
+  retry: { maxRetries: 2 },                            // shallow-merge onto cache.retry
+})
+```
+
 ### Events
 
 Events work via the NativeModule bridge:
@@ -666,6 +914,96 @@ final result2 = cache.get(url, options: GetOptions(
   ttl: 3600,
   tags: ['user-avatars'],
   headers: {'Authorization': 'Bearer ...'},
+));
+```
+
+### Full configuration surface — every option, with defaults
+
+The complete `CacheConfig` from `flutter_media_cache/lib/src/types.dart`,
+with every field at its default and annotated. Copy the bits you need into
+the minimum example above; everything you omit falls back to these
+defaults.
+
+```dart
+final cache = MediaCache(
+  config: CacheConfig(
+    // ── Identity & location ─────────────────────────────────────────
+    basePath: 'mediacache',                           // filesystem path on native; IndexedDB DB name on web
+
+    // ── Limits & strategy ───────────────────────────────────────────
+    maxSizeBytes: 500 * 1024 * 1024,                  // bytes
+    defaultStrategy: CacheStrategy.cacheFirst,        // cacheFirst | networkFirst | staleWhileRevalidate | cacheOnly | networkOnly
+    defaultTTL: null,                                 // seconds; null = server headers; 0 = revalidate; >0 = explicit
+    ignoreServerHeaders: false,
+    includeQueryString: true,
+    maxConcurrentDownloads: 6,
+    cleanupIntervalMs: 3600000,                       // 1 hour
+    debug: false,
+
+    // ── Retry policy (two-lane: HTTP + transport) ───────────────────
+    retry: const RetryConfig(
+      enabled: true,
+      maxRetries: 0,                                  // HTTP lane — explicit opt-in
+      backoff: RetryBackoff.exponential,              // fixed | exponential | linear
+      backoffDelay: 1000,
+      maxBackoffDelay: 60000,
+      backoffJitter: 0.2,
+      retryOnReconnect: true,                         // wait for online before retrying transport failures
+      reconnectWaitMs: -1,                            // -1 = unbounded
+      maxReconnectRetries: 3,                         // -1 = unbounded
+      // perStatusCode: { 429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10) },
+    ),
+
+    // ── Eviction ────────────────────────────────────────────────────
+    evictionPolicy: 'decay',                          // 'lru' | 'lfu' | 'decay' — or EvictionPolicyWithConfig('priority', { ... })
+    decayHalfLifeMs: 604800000,                       // 7 days
+    sizeWeight: 0.0,
+    ageWeight: 0.0,
+
+    // ── Sweeps ──────────────────────────────────────────────────────
+    proactiveSweep: const ProactiveSweepConfig(
+      // enabled: false,
+      // targetPercent: 50,
+      // intervalHours: 24,
+    ),
+    idleCacheDecay: const IdleCacheDecayConfig(
+      // enabled: false,
+      // halfLifeDays: 7,
+      // minBudgetBytes: 0,
+      // sweepIntervalHours: 12,
+    ),
+
+    // ── Video ───────────────────────────────────────────────────────
+    videoChunking: null,                              // VideoChunkingConfig(enabled: true, chunkSizeBytes: 2 << 20, defaultEvictionGranularity: 'video')
+
+    // ── Signed URLs & plugins ───────────────────────────────────────
+    resolveSignedUrl: null,                           // Future<SignedUrlResult> Function(String key)
+    plugins: const [],                                // ['my-encrypt'] or [CachePluginConfig('my-encrypt', { 'key': 42 })]
+
+    // ── Web-only (ignored on Android / iOS / desktop FFI) ───────────
+    webStorageType: WebStorageType.indexeddb,         // indexeddb | cacheApi | opfs
+    webCacheName: 'media-cache',
+    webServiceWorkerUrl: null,                        // register a SW for fetch interception on Flutter web
+  ),
+);
+```
+
+### Per-request options — `cache.get(url, options)`
+
+Every field optional. Item-level `retry` shallow-merges onto cache-level
+`retry`.
+
+```dart
+final result = cache.get(url, options: GetOptions(
+  strategy: CacheStrategy.cacheFirst,                 // overrides defaultStrategy
+  ttl: null,                                          // seconds; null = inherit
+  cacheKey: null,                                     // override derived key
+  ignoreServerHeaders: false,
+  includeQueryString: null,
+  tags: const [],
+  headers: const {},
+  resolveSignedUrl: null,
+  retry: null,                                        // RetryConfig — shallow-merge onto cache.retry
 ));
 ```
 
@@ -1198,6 +1536,110 @@ MediaCache.addListener('MediaCacheEvent', (event) => {
 await MediaCache.removeListener({ cacheId, listenerId });
 ```
 
+### Full configuration surface — every option, with defaults
+
+The complete `CacheConfig` (`CacheConfigBase` + per-platform override
+sections), with every field at its default and annotated. Top-level fields
+are shared defaults; `web` / `native` / `ios` / `android` sections override
+them for that platform (resolution: shared ← native ← ios|android, and
+shared ← web).
+
+```typescript
+import { MediaCache } from 'capacitor-media-cache'
+// import { IndexedDBStorageAdapter, DecayEvictionPolicy } from 'media-cache/web'
+
+const { cacheId } = await MediaCache.create({
+  config: {
+    // ── Identity & location ───────────────────────────────────────────
+    name: 'media',                                       // cache directory name (resolved under platform cache dir)
+    basePath: undefined,                                 // absolute path override (native only — ignored on web)
+
+    // ── Limits & strategy ─────────────────────────────────────────────
+    maxSizeBytes: 500 * 1024 * 1024,                     // bytes
+    defaultStrategy: 'cache-first',                      // 'cache-first' | 'network-first' | 'stale-while-revalidate' | 'cache-only' | 'network-only'
+    defaultTTL: undefined,                               // seconds; undefined = server headers; 0 = revalidate; >0 = explicit
+    ignoreServerHeaders: false,
+    includeQueryString: true,
+    maxConcurrentDownloads: 6,
+    cleanupIntervalMs: 60 * 60 * 1000,
+    debug: false,
+
+    // ── Retry policy (two-lane: HTTP + transport) ─────────────────────
+    retry: {
+      enabled: true,
+      maxRetries: 0,                                     // HTTP lane — explicit opt-in
+      backoff: 'exponential',                            // 'fixed' | 'exponential' | 'linear'
+      backoffDelay: 1000,
+      maxBackoffDelay: 60_000,
+      backoffJitter: 0.2,
+      retryOnReconnect: true,                            // wait for online before retrying transport failures
+      reconnectWaitMs: -1,                               // -1 = unbounded
+      maxReconnectRetries: 3,                            // -1 = unbounded
+      // perStatusCode: { 429: { retry: true, backoffMs: 5000, maxRetries: 10 } },
+    },
+
+    // ── Eviction ──────────────────────────────────────────────────────
+    evictionPolicy: 'decay',                             // 'lru' | 'lfu' | 'decay' — or { type: 'priority', threshold: 0.5 } / new XEvictionPolicy(...)
+    decayHalfLifeMs: 7 * 24 * 60 * 60 * 1000,            // 7 days
+    sizeWeight: 0,
+    ageWeight: 0,
+
+    // ── Sweeps ────────────────────────────────────────────────────────
+    proactiveSweep: { enabled: false, targetPercent: 50, intervalHours: 24 },
+    idleCacheDecay: { enabled: false, halfLifeDays: 7, minBudgetBytes: 0, sweepIntervalHours: 12 },
+
+    // ── Video ─────────────────────────────────────────────────────────
+    videoChunking: { enabled: false, chunkSizeBytes: 2 * 1024 * 1024, defaultEvictionGranularity: 'video' },
+
+    // ── Signed URLs & plugins ─────────────────────────────────────────
+    resolveSignedUrl: undefined,                         // (key) => string | { url, expiresAt } — config-level; runs in JS
+    plugins: [],                                         // ['my-encrypt'] or [{ type: 'my-encrypt', key: 42 }] — references native C++ factories
+
+    // ── Per-platform overrides (each shape mirrors the keys above) ────
+    web: {
+      // storage: new IndexedDBStorageAdapter({ dbName: 'media' }),
+      // storageType: 'indexeddb',                       // 'indexeddb' | 'cache-api' | 'opfs'
+      // cacheName: 'media-cache',
+      // serviceWorker: { scriptUrl: '/media-cache-sw.js', scope: '/', waitForControl: true },
+      // evictionPolicy: new DecayEvictionPolicy({ decayHalfLifeMs: 86_400_000 }),  // class instance allowed on web
+    },
+    native: {
+      // maxSizeBytes: 200 * 1024 * 1024,                // applies to both iOS and Android
+    },
+    ios: {
+      // basePath: '/custom/ios/path',                   // wins over `native`
+    },
+    android: {
+      // maxConcurrentDownloads: 4,                      // wins over `native`
+    },
+  },
+})
+```
+
+### Per-request options — `MediaCache.get({ cacheId, url, options })`
+
+Every field optional. Item-level `retry` shallow-merges onto cache-level
+`retry`.
+
+```typescript
+const result = await MediaCache.get({
+  cacheId,
+  url: 'https://cdn.example.com/hero.jpg',
+  options: {
+    strategy: 'cache-first',                             // overrides defaultStrategy
+    ttl: undefined,                                      // seconds; undefined = inherit
+    cacheKey: undefined,                                 // override derived key
+    ignoreServerHeaders: false,
+    includeQueryString: undefined,
+    pinned: false,
+    tags: [],
+    headers: {},
+    resolveSignedUrl: undefined,                         // per-request signed-URL resolver
+    retry: { maxRetries: 2 },                            // shallow-merge onto cache.retry
+  },
+})
+```
+
 ### Configuration Reference
 
 | Field | Type | Default | Platforms | Description |
@@ -1259,6 +1701,80 @@ let item = cache.playerItem(for: url, downloadMode: .full)
 
 The `CacheResourceLoaderDelegate` intercepts AVPlayer's byte-range requests via a custom `mediacache://` URL scheme, resolves the content length with a HEAD request, and serves data in 256KB chunks via the C++ blocking reader. Fresh data near the playback position is served directly from the in-memory TeeBuffer; previously cached data is served via mmap from the range store. In full mode, the entire file downloads in the background from byte 0 while AVPlayer reads from the cache.
 
+### Full configuration surface — every option, with defaults
+
+The complete `CacheConfig` from `MediaCacheKit/Sources/MediaCacheKit/MediaCache.swift`,
+with every field at its default and annotated.
+
+```swift
+import MediaCacheKit
+
+let cache = MediaCache(config: CacheConfig(
+    // ── Identity & location ─────────────────────────────────────────
+    basePath: nil,                                      // nil = ~/Library/Caches/MediaCache; pass a String to override
+
+    // ── Limits & strategy ───────────────────────────────────────────
+    maxSizeBytes: 500_000_000,                          // bytes
+    defaultStrategy: .cacheFirst,                       // .cacheFirst | .networkFirst | .staleWhileRevalidate | .cacheOnly | .networkOnly
+    defaultTTL: -1,                                     // seconds; -1 = server headers; 0 = revalidate; >0 = explicit
+    maxConcurrentDownloads: 6,
+    cleanupIntervalMs: 3_600_000,
+    debug: false,
+
+    // ── Retry policy (two-lane: HTTP + transport) ───────────────────
+    retry: RetryConfig(
+        enabled: true,
+        maxRetries: 0,                                  // HTTP lane — explicit opt-in
+        backoff: .exponential,                          // .fixed | .exponential | .linear
+        backoffDelay: 1000,
+        maxBackoffDelay: 60_000,
+        backoffJitter: 0.2,
+        retryOnReconnect: true,                         // wait for online before retrying transport failures
+        reconnectWaitMs: -1,                            // -1 = unbounded
+        maxReconnectRetries: 3                          // -1 = unbounded
+        // perStatusCode: [429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10)]
+    ),
+
+    // ── Eviction ────────────────────────────────────────────────────
+    evictionPolicy: DecayEvictionPolicy(),              // also: LRUEvictionPolicy() / LFUEvictionPolicy() / native custom by name
+
+    // ── Sweeps ──────────────────────────────────────────────────────
+    proactiveSweep: ProactiveSweepConfig(),             // .enabled = false by default; .targetPercent = 50; .intervalHours = 24
+    idleCacheDecay: IdleCacheDecayConfig(),             // .enabled = false; .halfLifeDays = 7; .minBudgetBytes = 0; .sweepIntervalHours = 12
+
+    // ── Video ───────────────────────────────────────────────────────
+    videoChunking: VideoChunkingConfig(),               // .enabled = false; .chunkSizeBytes = 2 MB; .defaultEvictionGranularity = "video"
+
+    // ── Behaviour flags ─────────────────────────────────────────────
+    includeQueryString: true,
+    ignoreServerHeaders: false,
+
+    // ── Signed URLs & plugins ───────────────────────────────────────
+    resolveSignedUrl: nil,                              // @Sendable (String) -> SignedUrlResult
+    plugins: []                                         // [NativeCustomCachePlugin(name: "my-encrypt", config: ["key": 42])]
+))
+```
+
+### Per-request options — `cache.get(url, options:)`
+
+Every field has a default; item-level `retry` shallow-merges onto
+cache-level `retry`.
+
+```swift
+let result = try cache.get(url, options: GetOptions(
+    strategy: .cacheFirst,                              // overrides CacheConfig.defaultStrategy
+    ttl: -1,                                            // seconds; -1 = inherit
+    cacheKey: nil,                                      // override derived key
+    ignoreServerHeaders: false,
+    tags: [],
+    headers: [:],
+    resolveSignedUrl: nil,
+    pinned: false,                                      // survive eviction
+    includeQueryString: nil,
+    retry: nil                                          // RetryConfig — shallow-merge onto cache.retry
+))
+```
+
 ---
 
 ## Quick Start — Android (Native)
@@ -1299,6 +1815,80 @@ val factory = cache.dataSourceFactory(VideoDownloadMode.PROGRESSIVE)
 ```
 
 The `CacheDataSource` implements ExoPlayer's `DataSource` interface. In `open()`, it calls `requestRange` to trigger downloads through the C++ core. In `read()`, it uses the blocking reader which serves bytes from the in-memory TeeBuffer for freshly downloaded data (no disk round-trip) or falls back to the mmap-backed range store for previously cached data. In progressive mode, a `ProgressiveBufferController` monitors the player state and pauses/resumes downloads based on a duration-based sliding window (~30 seconds ahead of the playback position).
+
+### Full configuration surface — every option, with defaults
+
+The complete `CacheConfig` from `mediacache-android/.../MediaCache.kt`, with
+every field at its default and annotated.
+
+```kotlin
+import com.mediacache.*
+
+val cache = MediaCache(CacheConfig(
+    // ── Identity & location ─────────────────────────────────────────
+    basePath = context.cacheDir.resolve("mediacache").absolutePath,  // required
+
+    // ── Limits & strategy ───────────────────────────────────────────
+    maxSizeBytes = 500L * 1024 * 1024,                  // bytes
+    defaultStrategy = CacheStrategy.CACHE_FIRST,        // CACHE_FIRST | NETWORK_FIRST | STALE_WHILE_REVALIDATE | CACHE_ONLY | NETWORK_ONLY
+    defaultTTL = -1L,                                   // seconds; -1 = server headers; 0 = revalidate; >0 = explicit
+    maxConcurrentDownloads = 6,
+    cleanupIntervalMs = 3_600_000L,
+    debug = false,
+    ignoreServerHeaders = false,
+
+    // ── Retry policy (two-lane: HTTP + transport) ───────────────────
+    retry = RetryConfig(
+        enabled = true,
+        maxRetries = 0,                                 // HTTP lane — explicit opt-in
+        backoff = RetryBackoff.EXPONENTIAL,             // FIXED | EXPONENTIAL | LINEAR
+        backoffDelay = 1000,
+        maxBackoffDelay = 60_000,
+        backoffJitter = 0.2,
+        retryOnReconnect = true,                        // wait for online before retrying transport failures
+        reconnectWaitMs = -1,                           // -1 = unbounded
+        maxReconnectRetries = 3,                        // -1 = unbounded
+        // perStatusCode = mapOf(429 to StatusCodeRetryConfig(retry = true, backoffMs = 5000, maxRetries = 10))
+    ),
+
+    // ── Eviction ────────────────────────────────────────────────────
+    evictionPolicy = DecayEvictionPolicy(),             // also: LRUEvictionPolicy() / LFUEvictionPolicy() / native custom by name
+
+    // ── Sweeps ──────────────────────────────────────────────────────
+    proactiveSweep = ProactiveSweepConfig(),            // .enabled = false; .targetPercent = 50; .intervalHours = 24
+    idleCacheDecay = IdleCacheDecayConfig(),            // .enabled = false; .halfLifeDays = 7; .minBudgetBytes = 0; .sweepIntervalHours = 12
+
+    // ── Video ───────────────────────────────────────────────────────
+    videoChunking = VideoChunkingConfig(),              // .enabled = false; .chunkSizeBytes = 2 MB; .defaultEvictionGranularity = "video"
+
+    // ── Behaviour flags ─────────────────────────────────────────────
+    includeQueryString = true,
+
+    // ── Signed URLs & plugins ───────────────────────────────────────
+    resolveSignedUrl = null,                            // SignedUrlResolver { key -> SignedUrlResult(url, expiresAt) }
+    plugins = emptyList()                               // listOf(NativeCustomCachePlugin("my-encrypt", mapOf("key" to 42)))
+))
+```
+
+### Per-request options — `cache.get(url, options)`
+
+Every field has a default; item-level `retry` shallow-merges onto
+cache-level `retry`.
+
+```kotlin
+val result = cache.get(url, GetOptions(
+    strategy = CacheStrategy.CACHE_FIRST,               // overrides CacheConfig.defaultStrategy
+    ttl = -1L,                                          // seconds; -1 = inherit
+    cacheKey = null,                                    // override derived key
+    ignoreServerHeaders = false,
+    tags = emptyList(),
+    headers = emptyMap(),
+    resolveSignedUrl = null,
+    pinned = false,                                     // survive eviction
+    includeQueryString = null,
+    retry = null,                                       // RetryConfig — shallow-merge onto cache.retry
+))
+```
 
 ---
 
