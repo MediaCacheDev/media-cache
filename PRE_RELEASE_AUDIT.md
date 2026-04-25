@@ -1,8 +1,21 @@
 # Pre-release Audit — Findings
 
-Date: 2026-04-10
+Date: 2026-04-10 — last refreshed 2026-04-25.
 
 Scope: release-readiness review of media-cache, cross-checking `README.md` + `TEST_MATRIX.md` claims against actual code and tests. Organized by severity. Every item has a file:line citation so it's actionable.
+
+**2026-04-25 refresh.** Second-pass doc-consistency sweep against disk, triggered after the retry workstream landed (4 new RN Detox cases, 4 new Maestro flows, 4 new Flutter integration cases, +13 iOS XCTest in `RetryTests.swift`, +10 Android instrumented in `RetryInstrumentedTest.kt`, +33 C++ in `test_retry.cpp`, +13 JS in `retry.test.ts`). Findings:
+
+- §C2 below logs the second drift. All numbers in `TEST_MATRIX.md` Test Count Summary, §P0.1, §Next Steps #24, and the closing notes are now back in sync with disk.
+- Stale "❌ not tested" rows in §16 (React/RN bindings) and §17c (RN hooks) were resolved — `useCachedVideo`, `useBackendEvents`, `usePlayerAdapter` all have unit coverage in `rn-hooks.test.ts` and the native event bridge is exercised by every Detox case.
+- §5 "Custom policy" row was upgraded to point at the §0 Phase G′ tester-plugin coverage on every hybrid SDK (was showing ❌ for L1 iOS / RN / Flutter / Capacitor despite the green Phase G′ work).
+- §Next Steps #24/#25 reordered (24 was below 25 in source).
+
+Genuinely open items surfaced in the same sweep (now tracked in the progress tracker below):
+- Multi-instance RN — no Detox test exercises two `NativeBackend`s with distinct C++ caches.
+- Cross-language `EventType` integer parity — no dedicated unit test pinning the C++ enum ↔ JS const map.
+- SwiftPM public distribution (root `Package.swift`) — known gap, see §H.
+- SW `precacheOnInstall` — keep-or-drop decision still pending.
 
 ## Progress tracker (live)
 
@@ -20,7 +33,9 @@ Scope: release-readiness review of media-cache, cross-checking `README.md` + `TE
 | —  | Rename native `PrefetchStrategy` → `DownloadMode` for JS/native naming parity | ✅ Done — C++ enum (`mediacache::PrefetchStrategy` → `DownloadMode`), C API (`prefetch_strategy` → `download_mode`, `MC_PREFETCH_*` → `MC_DOWNLOAD_MODE_*`, `default_prefetch_strategy` → `default_download_mode`), Swift (`VideoPrefetchStrategy` → `VideoDownloadMode`), Kotlin (`VideoPrefetchStrategy` → `VideoDownloadMode`), Dart (`VideoPrefetchStrategy` → `VideoDownloadMode`), RN TS (`PrefetchStrategy` → `DownloadMode`), plus every bridge field/param/wire key (`prefetchStrategy` → `downloadMode`) and JSON payload key (`"prefetchStrategy"` → `"downloadMode"`) across MediaCacheKit, mediacache-android, media-cache-react-native, flutter_media_cache, cached_video_player_{android,avfoundation}, and capacitor-media-cache. Breaking change — no aliasing, pre-release cleanup. |
 | B  | README video prefetch section rewrite | ✅ Done — section now describes current unified state (prefetchSeconds / downloadMode / bufferAheadMs) instead of proposing it. |
 | C1 | README integrity scope claim | ✅ Done — initially downgraded to honest "Partial" wording, then superseded 2026-04 by removing the integrity feature entirely (see §D). |
-| C2 | TEST_MATRIX drift (counts, ghost files, prefetchVideo) | ✅ Done — re-measured counts, annotated stale claims, superseded prefetchVideo references. |
+| C2 | TEST_MATRIX drift (counts, ghost files, prefetchVideo) | ✅ Done — re-measured counts, annotated stale claims, superseded prefetchVideo references. **Refreshed 2026-04-25** after retry workstream drift (see §C2). |
+| C3 | Multi-instance RN Detox case (two NativeBackends, independent event streams) | ⏳ Open — surfaced in 2026-04-25 sweep. |
+| C4 | Cross-language `EventType` integer parity unit test | ⏳ Open — surfaced in 2026-04-25 sweep. Implicitly covered by every Detox event assertion but no dedicated guard. |
 | E  | Dead/unwired config fields (`maxConcurrentPerHost`, `maxBandwidth`, JS `retryOnReconnect`) | ✅ Documented honestly in TSDoc (marked "Reserved" / "no runtime effect today"). No removal — would break forward-compatibility of hybrid SDKs that forward configs to native. `verifyIntegrity` removed entirely along with the rest of the integrity surface (§D). JS `retryOnReconnect` now fully wired end-to-end via the unified `RetryConfig` (see A7). |
 | —  | Publish-path parity (Android AAR → `mavenLocal` / Maven Central; iOS XCFramework → local CocoaPods spec repo / CocoaPods trunk) | ✅ Done — `make build-aar` + `make build-xcframework` produce the exact artifacts that will be published, and every tester app now resolves them from the per-user local registry (no symlinks, no vendored source). Dev ↔ prod flow is 1:1. See README §Packaging & Distribution. |
 | —  | Tester-app e2e on all 5 apps × iOS + Android (plugin system) | ✅ Done — `make e2e-ios` (all 5) + `make e2e-android` (all 5) green. Ionic iOS needed a `MainViewController` subclass of `CAPBridgeViewController` to register the tester-only `DemoPluginCountersPlugin` programmatically (local Podfile pod → not in `packageClassList` → bridge doesn't auto-register). Pattern now documented in README §Installing Cache Plugins. |
@@ -151,23 +166,26 @@ The README's "Proposed Unification" bullets at line 4607+ **describe what was al
 
 ### C2. TEST_MATRIX drift
 
-| Location | Claim | Reality |
-|---|---|---|
-| 1115 vs 1199/1217/1264/1268 | `prefetchVideo` remaining vs documented as existing | Internal contradiction. API doesn't exist. |
-| 539 | "L2 JS integrity ✅ (via strategies-e2e)" | ✅ Moot — integrity feature removed 2026-04 (§D). TEST_MATRIX row deleted accordingly. |
-| §P0.1 claims `native-backend.test.ts` (18) | File referenced as if it exists | **Doesn't exist on disk**. Code comment in `MediaCache.test.ts` says mock bridge tests were removed. |
-| §P0.1 claims `backend-store (20)` | — | Actual: 41 tests. Summary line 1088 (41) and §P0.1 (20) contradict each other. |
-| §P0.1 claims `MediaCache.test.ts` (31) | — | Actual: 7 tests (just `serializeConfig`). |
-| §P0.1 claims `js-backend.test.ts` / `storage-adapters.test.ts` / `player-adapter.test.ts` as separate files | — | **Files don't exist as named**. Consolidated into `js-backend-integration.test.ts`, `factory-integration.test.ts`. |
-| §Test Count Summary Capacitor "22" for web-integration | — | Actual: 20. Total for Capacitor: 65 bridge-mock tests, not 67. |
-| §Test Count Summary Flutter row | 27 bridge mock + 29 integration | Actual: 36 + 55. |
-| §Test Count Summary Android row | 11 files, 184 | Actual: 11 files, 185 (107 instrumented, not 106). |
-| §Test Count Summary iOS row | 3 files, 96 | Actual: 3 files, 97. |
-| §Test Count Summary L0 C++ | 23 files, 521 | Actual: 25 files (`libmediacache/tests/`, not `/test/`), ~546 cases. |
-| Line 1083 grand total | 138+ files, ~2,515+ | Inflated by overlap between RN Vitest row and L2 JS core row (same files counted twice). |
-| Line 1112 | "177 tests in 11 files" for Android | Contradicts summary line 1075's 184. Internal inconsistency. |
-| Maestro "26 steps" | — | 44 `.yaml` flow files under `test-app-ionic/.maestro/`. "Steps" vs "files" never disambiguated. |
-| Silent drift | — | `packages/server-simulator/src/__tests__/simulator.test.ts` (29 tests) exists but isn't in the matrix at all. |
+> **Re-measured 2026-04-25** after the retry workstream landed. The table below logs the original findings (left intact for history) plus a "2026-04-25 reality" column where numbers have moved again. Test Count Summary has been updated in lockstep.
+
+| Location | Original claim (2026-04-10) | Reality 2026-04-10 | Reality 2026-04-25 |
+|---|---|---|---|
+| 1115 vs 1199/1217/1264/1268 | `prefetchVideo` remaining vs documented as existing | Internal contradiction. API doesn't exist. | ✅ Resolved — annotated as historical design intent throughout. |
+| 539 | "L2 JS integrity ✅ (via strategies-e2e)" | ✅ Moot — integrity removed 2026-04 (§D). | Same. |
+| §P0.1 `native-backend.test.ts` (18) | File referenced as if it exists | Doesn't exist on disk. | Still doesn't — bridge mock tests live in `MediaCache.test.ts` only (9 cases incl. retry-config serialisation). |
+| §P0.1 `backend-store (20)` | — | Actual: 41 tests. | 41 (unchanged). Matrix updated. |
+| §P0.1 `MediaCache.test.ts` (31) | — | Actual: 7 tests. | **9** tests (added retry + plugin shorthand serialisation). Matrix updated. |
+| §P0.1 separate `js-backend.test.ts` / `storage-adapters.test.ts` / `player-adapter.test.ts` files | — | Don't exist as named. | Consolidated into `js-backend-integration.test.ts`, `factory.test.ts`, `factory-integration.test.ts`. |
+| §Test Count Summary Capacitor | 4 files / 67 | Actual 65 (web-integration was 20 not 22). | **70** (web-integration 23 + index-proxy 25 + media-cache-player 19 + plugin-ref 3). |
+| §Test Count Summary Flutter row | 27 bridge mock + 29 integration | 36 + 55. | **43 unit + 66 device E2E across 3 files** (`media_cache_test.dart` 59 + `plugins_test.dart` 4 + `eviction_policy_test.dart` 3). |
+| §Test Count Summary Android row | 11 files / 184 | 11 / 185 (107 instrumented). | **13 files / 211** (added `RetryInstrumentedTest.kt` 10 + `CachePluginTest.kt` 5; `MediaCacheParsingTest` grew 16 → 22 with retry-config parsing). |
+| §Test Count Summary iOS row | 3 files / 96 | 3 / 97. | **5 files / 122** (added `RetryTests.swift` 13 + `CachePluginTests.swift` 8; `MediaCacheTests` grew). |
+| §Test Count Summary L0 C++ | 23 / 521 | 25 / ~546. | **25 / 566** (added `test_retry.cpp` 33; concurrent_gets +0 stable; rest stable). |
+| §Test Count Summary L2 JS core | 73 / 1,267 | — | 73 / **1,270** (retry rewrite + invalidateByTag count). |
+| §Test Count Summary L2 JS Playwright | 15 / ~183 | — | **17 / 194**. |
+| Maestro "26 steps" | — | 44 `.yaml` flow files (mid-April). | **55 numbered flows** in `test-app-ionic/.maestro/` (excludes `flows/setup.yaml` + `flows/confirm-open.yaml`). 4 new retry flows, 4 plugin flows, 3 custom-policy flows, 2 event-stress flows added since 2026-04-10. |
+| RN Detox count | "47" / "29" | 47 (mid-April). | **58** (added 4 retry + 4 plugin + 3 custom-policy + 4 state-sync). |
+| Silent drift (server-simulator) | — | 29 tests, not listed. | ✅ Now listed as a dedicated row in Test Count Summary. |
 
 ---
 
