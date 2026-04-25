@@ -5,6 +5,8 @@
 #include <mediacache/tee_buffer.h>
 #include <mediacache/streaming_session.h>
 #include <mediacache/event_emitter.h>
+#include <mediacache/retry_policy.h>
+#include <mediacache/retry_policy_json.h>
 #include "platform_http_okhttp.h"
 #include <nlohmann/json.hpp>
 #include <string>
@@ -47,9 +49,7 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
         jint defaultStrategy, jlong defaultTTL,
         jint maxConcurrentDownloads, jlong cleanupIntervalMs,
         jint debug, jint ignoreServerHeaders, jobject httpExecutor,
-        jint retryEnabled, jint retryMaxRetries,
-        jint retryBackoff, jlong retryBackoffDelayMs,
-        jint retryOnReconnect, jlong connectivityPtr,
+        jstring retryConfigJson, jlong connectivityPtr,
         jint evictionPolicy, jlong decayHalfLifeMs,
         jdouble sizeWeight, jdouble ageWeight,
         jlong customEvictionPolicyPtr,
@@ -75,17 +75,11 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
     config.ignoreServerHeaders = ignoreServerHeaders != 0;
     config.http = std::shared_ptr<mediacache::PlatformHttp>(
         new mediacache::OkHttpPlatformHttp(jvm, httpExecutor));
-    if (retryEnabled) {
-        config.retryPolicy.enabled = true;
-        config.retryPolicy.maxRetries = (retryMaxRetries > 0) ? retryMaxRetries : 3;
-        switch (retryBackoff) {
-            case 0:  config.retryPolicy.backoff = mediacache::BackoffStrategy::Fixed; break;
-            case 1:  config.retryPolicy.backoff = mediacache::BackoffStrategy::Exponential; break;
-            case 2:  config.retryPolicy.backoff = mediacache::BackoffStrategy::Linear; break;
-            default: config.retryPolicy.backoff = mediacache::BackoffStrategy::Exponential; break;
+    if (retryConfigJson) {
+        auto s = jstringToString(env, retryConfigJson);
+        if (!s.empty()) {
+            mediacache::parseRetryPolicyJson(std::string_view(s), config.retryPolicy);
         }
-        config.retryPolicy.backoffDelayMs = (retryBackoffDelayMs > 0) ? retryBackoffDelayMs : 1000;
-        config.retryPolicy.retryOnReconnect = retryOnReconnect != 0;
     }
     if (connectivityPtr != 0) {
         auto* obs = reinterpret_cast<mediacache::ConnectivityObserver*>(connectivityPtr);
@@ -672,7 +666,8 @@ Java_com_mediacache_NativeBridge_get(
         jint strategy, jlong ttl,
         jstring cacheKey, jint ignoreServerHeaders,
         jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
-        jobject resolver, jint pinned, jint includeQueryString) {
+        jobject resolver, jint pinned, jint includeQueryString,
+        jstring retryConfigJson) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
@@ -711,6 +706,15 @@ Java_com_mediacache_NativeBridge_get(
 
     opts.pinned = pinned != 0;
     opts.includeQueryString = includeQueryString;
+    if (retryConfigJson) {
+        auto js = jstringToString(env, retryConfigJson);
+        if (!js.empty()) {
+            mediacache::RetryPolicy merged = cache->retryPolicy();
+            if (mediacache::parseRetryPolicyJson(std::string_view(js), merged)) {
+                opts.retry = merged;
+            }
+        }
+    }
     auto result = cache->get(jstringToString(env, url), opts);
 
     if (globalResolver) {

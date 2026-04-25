@@ -3,6 +3,7 @@
 #include <CMediaCache/mediacache/eviction_policy.h>
 #include <CMediaCache/mediacache/cache_plugin.h>
 #include <CMediaCache/mediacache/connectivity_observer.h>
+#include <CMediaCache/mediacache/retry_policy_json.h>
 #include <CMediaCache/URLSessionPlatformHttp.h>
 #include <memory>
 #include <string>
@@ -347,20 +348,14 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     cfg.ignoreServerHeaders = intArg(args, @"configIgnoreServerHeaders", 0) != 0;
     cfg.http = mediacache::createURLSessionHttp();
 
-    // Retry
-    if (intArg(args, @"retryEnabled", 0)) {
-        cfg.retryPolicy.enabled = true;
-        cfg.retryPolicy.maxRetries = intArg(args, @"retryMaxRetries", 3);
-        int bo = intArg(args, @"retryBackoff", 1);
-        switch (bo) {
-            case 0: cfg.retryPolicy.backoff = mediacache::BackoffStrategy::Fixed; break;
-            case 1: cfg.retryPolicy.backoff = mediacache::BackoffStrategy::Exponential; break;
-            case 2: cfg.retryPolicy.backoff = mediacache::BackoffStrategy::Linear; break;
-            default: cfg.retryPolicy.backoff = mediacache::BackoffStrategy::Exponential; break;
+    // Retry — JSON string decoded by the shared helper.
+    {
+        NSString *retryJson = args[@"retryConfigJson"];
+        if ([retryJson isKindOfClass:[NSString class]] && retryJson.length > 0) {
+            mediacache::parseRetryPolicyJson(
+                std::string_view([retryJson UTF8String], retryJson.length),
+                cfg.retryPolicy);
         }
-        int64_t bd = llArg(args, @"retryBackoffDelayMs");
-        if (bd > 0) cfg.retryPolicy.backoffDelayMs = bd;
-        cfg.retryPolicy.retryOnReconnect = intArg(args, @"retryOnReconnect", 0) != 0;
     }
 
     // Eviction
@@ -489,9 +484,11 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         }
     }
 
-    // Connectivity observer
+    // Connectivity observer — only needed when the merged retry policy
+    // actually waits for reconnect. `enabled=false` bypasses HTTP retries but
+    // the transport lane (retryOnReconnect) is independent.
     mediacache::ConnectivityObserver* connectivityPtr = nullptr;
-    if (cfg.retryPolicy.enabled && cfg.retryPolicy.retryOnReconnect) {
+    if (cfg.retryPolicy.retryOnReconnect) {
         connectivityPtr = new mediacache::ConnectivityObserver();
         cfg.connectivity = std::shared_ptr<mediacache::ConnectivityObserver>(connectivityPtr, [](mediacache::ConnectivityObserver*){});
     }
@@ -558,6 +555,20 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
 
     id iqsVal = args[@"includeQueryString"];
     if (iqsVal && iqsVal != [NSNull null]) opts.includeQueryString = [iqsVal boolValue] ? 1 : 0;
+
+    // Per-request retry override — shallow-merge cache-level policy with the
+    // caller's JSON so missing fields fall through to the cache default.
+    {
+        NSString *retryJson = args[@"retryConfigJson"];
+        if ([retryJson isKindOfClass:[NSString class]] && retryJson.length > 0) {
+            mediacache::RetryPolicy merged = cache->retryPolicy();
+            if (mediacache::parseRetryPolicyJson(
+                    std::string_view([retryJson UTF8String], retryJson.length),
+                    merged)) {
+                opts.retry = merged;
+            }
+        }
+    }
 
     std::string urlCxx = std::string(url.UTF8String);
 

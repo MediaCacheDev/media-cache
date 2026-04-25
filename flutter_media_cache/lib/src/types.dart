@@ -44,12 +44,124 @@ enum VideoDownloadMode {
 }
 
 enum RetryBackoff {
-  fixed(0),
-  exponential(1),
-  linear(2);
+  fixed('fixed'),
+  exponential('exponential'),
+  linear('linear');
 
-  final int value;
-  const RetryBackoff(this.value);
+  /// JSON string value for this backoff kind ("fixed" | "exponential" | "linear").
+  final String jsonValue;
+  const RetryBackoff(this.jsonValue);
+}
+
+/// Per-HTTP-status-code retry override (e.g. treat `503` differently from `500`).
+///
+/// All fields are optional — only the ones you set override the parent
+/// [RetryConfig]. Used via [RetryConfig.perStatusCode].
+class StatusCodeRetryConfig {
+  final bool? enabled;
+  final int? maxRetries;
+  final RetryBackoff? backoff;
+  final int? backoffDelayMs;
+  final int? maxBackoffDelayMs;
+  final double? backoffJitter;
+  final bool? retryOnReconnect;
+  final int? reconnectWaitMs;
+  final int? maxReconnectRetries;
+
+  const StatusCodeRetryConfig({
+    this.enabled,
+    this.maxRetries,
+    this.backoff,
+    this.backoffDelayMs,
+    this.maxBackoffDelayMs,
+    this.backoffJitter,
+    this.retryOnReconnect,
+    this.reconnectWaitMs,
+    this.maxReconnectRetries,
+  });
+
+  Map<String, dynamic> toJson() {
+    final m = <String, dynamic>{};
+    if (enabled != null) m['enabled'] = enabled;
+    if (maxRetries != null) m['maxRetries'] = maxRetries;
+    if (backoff != null) m['backoff'] = backoff!.jsonValue;
+    if (backoffDelayMs != null) m['backoffDelay'] = backoffDelayMs;
+    if (maxBackoffDelayMs != null) m['maxBackoffDelay'] = maxBackoffDelayMs;
+    if (backoffJitter != null) m['backoffJitter'] = backoffJitter;
+    if (retryOnReconnect != null) m['retryOnReconnect'] = retryOnReconnect;
+    if (reconnectWaitMs != null) m['reconnectWaitMs'] = reconnectWaitMs;
+    if (maxReconnectRetries != null) {
+      m['maxReconnectRetries'] = maxReconnectRetries;
+    }
+    return m;
+  }
+}
+
+/// Unified retry policy (two-lane model).
+///
+/// Covers both HTTP-error retries (status code > 0) and transport-failure
+/// retries (status code == 0 — DNS, network down, offline, …). Defaults:
+///
+/// * HTTP lane — `enabled=true`, `maxRetries=0` (no blind HTTP retries),
+///   `backoff=exponential`, `backoffDelayMs=1000`, `maxBackoffDelayMs=60000`,
+///   `backoffJitter=0.2`.
+/// * Transport lane — `retryOnReconnect=true`, `reconnectWaitMs=-1` (wait
+///   indefinitely for the `online` event), `maxReconnectRetries=3` (bounded
+///   total transport retries — set to `-1` for unlimited).
+///
+/// Serialised to JSON and forwarded to the C++ core unchanged. Omitted
+/// fields keep their native defaults (or, for per-request overrides, the
+/// cache-level value).
+class RetryConfig {
+  final bool? enabled;
+  final int? maxRetries;
+  final RetryBackoff? backoff;
+  final int? backoffDelayMs;
+  final int? maxBackoffDelayMs;
+  final double? backoffJitter;
+  final bool? retryOnReconnect;
+  /// Milliseconds to wait for an `online` event before giving up on one
+  /// reconnect cycle. `-1` (default) means wait indefinitely.
+  final int? reconnectWaitMs;
+  /// Total cap on transport-lane retry attempts. Default `3`; `-1` =
+  /// unlimited; `0` = no transport retries.
+  final int? maxReconnectRetries;
+  /// Per-HTTP-status-code overrides keyed by status code (e.g. `503`).
+  final Map<int, StatusCodeRetryConfig>? perStatusCode;
+
+  const RetryConfig({
+    this.enabled,
+    this.maxRetries,
+    this.backoff,
+    this.backoffDelayMs,
+    this.maxBackoffDelayMs,
+    this.backoffJitter,
+    this.retryOnReconnect,
+    this.reconnectWaitMs,
+    this.maxReconnectRetries,
+    this.perStatusCode,
+  });
+
+  Map<String, dynamic> toJson() {
+    final m = <String, dynamic>{};
+    if (enabled != null) m['enabled'] = enabled;
+    if (maxRetries != null) m['maxRetries'] = maxRetries;
+    if (backoff != null) m['backoff'] = backoff!.jsonValue;
+    if (backoffDelayMs != null) m['backoffDelay'] = backoffDelayMs;
+    if (maxBackoffDelayMs != null) m['maxBackoffDelay'] = maxBackoffDelayMs;
+    if (backoffJitter != null) m['backoffJitter'] = backoffJitter;
+    if (retryOnReconnect != null) m['retryOnReconnect'] = retryOnReconnect;
+    if (reconnectWaitMs != null) m['reconnectWaitMs'] = reconnectWaitMs;
+    if (maxReconnectRetries != null) {
+      m['maxReconnectRetries'] = maxReconnectRetries;
+    }
+    if (perStatusCode != null && perStatusCode!.isNotEmpty) {
+      m['perStatusCode'] = perStatusCode!.map(
+        (code, cfg) => MapEntry(code.toString(), cfg.toJson()),
+      );
+    }
+    return m;
+  }
 }
 
 enum EvictionPolicyType {
@@ -194,11 +306,8 @@ class CacheConfig {
   final int maxConcurrentDownloads;
   final int cleanupIntervalMs;
   final bool debug;
-  final bool retryEnabled;
-  final int retryMaxRetries;
-  final RetryBackoff retryBackoff;
-  final int retryBackoffDelayMs;
-  final bool retryOnReconnect;
+  /// Unified retry policy. `null` uses the native defaults (see [RetryConfig]).
+  final RetryConfig? retry;
   /// Built-in: `EvictionPolicyType.lru`, `.lfu`, `.decay`.
   /// Custom C++ factory: pass the registered type name as a string,
   /// or use [EvictionPolicyWithConfig] for parameters:
@@ -267,11 +376,7 @@ class CacheConfig {
     this.maxConcurrentDownloads = 6,
     this.cleanupIntervalMs = 3600000,
     this.debug = false,
-    this.retryEnabled = false,
-    this.retryMaxRetries = 3,
-    this.retryBackoff = RetryBackoff.exponential,
-    this.retryBackoffDelayMs = 1000,
-    this.retryOnReconnect = false,
+    this.retry,
     this.evictionPolicy = 'decay',
     this.decayHalfLifeMs = 604800000,
     this.sizeWeight = 0.0,
@@ -304,6 +409,9 @@ class GetOptions {
   final Map<String, String> headers;
   final bool? includeQueryString;
   final SignedUrlResolver? resolveSignedUrl;
+  /// Per-request retry override. Shallow-merged into the cache-level
+  /// [CacheConfig.retry] by the native core.
+  final RetryConfig? retry;
 
   const GetOptions({
     this.strategy = CacheStrategy.cacheFirst,
@@ -314,6 +422,7 @@ class GetOptions {
     this.headers = const {},
     this.includeQueryString,
     this.resolveSignedUrl,
+    this.retry,
   });
 }
 

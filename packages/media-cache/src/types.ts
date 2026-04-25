@@ -298,35 +298,45 @@ export interface ConcurrencyConfig {
 
 /** Per-status-code retry behaviour. */
 export interface StatusCodeRetryConfig {
-  retry: boolean;
+  retry?: boolean;
   backoffMs?: number;
   maxRetries?: number;
 }
 
-/** Retry configuration. */
+/**
+ * Unified retry policy used at both the cache level (`MediaCacheConfig.retry`)
+ * and per-request level (`CacheRequestOptions.retry`). Item-level fields
+ * shallow-merge on top of cache-level defaults.
+ *
+ * Two independent lanes share a single config object:
+ * - **HTTP lane** (`enabled`, `maxRetries`, `backoff*`, `perStatusCode`) —
+ *   controls retries for HTTP error status codes. Default `maxRetries: 0`:
+ *   the engine never retries error codes unless you explicitly opt in.
+ * - **Transport lane** (`retryOnReconnect`, `reconnectWaitMs`,
+ *   `maxReconnectRetries`) — controls what happens for transport failures
+ *   (offline, DNS, TCP reset). Default: `retryOnReconnect: true` with an
+ *   unbounded wait, so a download resumes automatically the moment the
+ *   network comes back.
+ */
 export interface RetryConfig {
-  /** Whether retries are enabled. Default: false (opt-in). Set true for 3 retries with exponential backoff. */
+  /** Master switch. When false, the engine performs a single attempt. */
   enabled?: boolean;
+  /** Max retries on HTTP error status. Default: 0. */
   maxRetries?: number;
   backoff?: "fixed" | "exponential" | "linear";
+  /** Base backoff in milliseconds. */
   backoffDelay?: number;
-  /**
-   * When true, pending retries should resume immediately when the network
-   * transitions back to online (instead of waiting for the next scheduled
-   * backoff).
-   *
-   * **Implementation status:** Reserved on JS — the JS `retry.ts` module
-   * currently performs unconditional backoff waits regardless of this flag.
-   * Honoured by native SDKs. JS wiring is planned.
-   */
+  /** Ceiling on any single backoff delay (ms). Prevents exponential runaway. */
+  maxBackoffDelay?: number;
+  /** ±jitter fraction applied on top of backoff (0 = off, 1 = ±100%). */
+  backoffJitter?: number;
+  /** When true, transport-level failures wait for connectivity before retrying. */
   retryOnReconnect?: boolean;
-  /**
-   * Per-HTTP-status-code retry configuration.
-   *
-   * **Implementation status:** Honoured by JS (`retry.ts` `resolveRetryOptions`
-   * / `computeDelay`). The native SDKs currently expose a simpler scalar retry
-   * config without a per-status map, so this field is JS-only for now.
-   */
+  /** Max wait for reconnect, in ms. -1 / omitted = unbounded. */
+  reconnectWaitMs?: number;
+  /** Max reconnect-retry attempts. -1 / omitted = unbounded. */
+  maxReconnectRetries?: number;
+  /** Per-HTTP-status-code retry overrides. */
   perStatusCode?: Record<number, StatusCodeRetryConfig>;
 }
 
@@ -349,7 +359,7 @@ export interface CacheRequestOptions {
   ignoreServerHeaders?: boolean;
   onCancel?: CancelBehaviour;
   onProgress?: (event: DownloadProgressEvent) => void;
-  retry?: boolean | RetryConfig;
+  retry?: RetryConfig;
   resolveSignedUrl?: SignedUrlResolver;
   /** Include query-string parameters in the cache key for this request. Overrides global config. */
   includeQueryString?: boolean;

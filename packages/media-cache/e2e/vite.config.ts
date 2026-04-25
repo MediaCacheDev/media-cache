@@ -25,6 +25,9 @@ function requestCounterPlugin(): Plugin {
   interface LogEntry { url: string; headers: Record<string, string>; s: number }
   const allLog: LogEntry[] = [];
   const nsStart = new Map<string, number>();
+  // Flaky endpoint: per-URL attempt counter. The map key is the full URL (with
+  // query string) so tests can make each flow unique via `?t=<timestamp>`.
+  const flakyAttempts = new Map<string, number>();
 
   return {
     name: "e2e-request-counter",
@@ -102,6 +105,57 @@ function requestCounterPlugin(): Plugin {
               "Cache-Control": cookieCc,
             });
             res.end(body);
+            return;
+          }
+
+          // ── Flaky endpoint (retry / reconnect e2e) ────────────
+          // /cdn/flaky/<key>?failUntil=N&status=S&body=ok
+          //   - First N requests to this exact URL respond with status `S`
+          //     (default 503). Subsequent requests respond 200 with `body`.
+          //   - `?always=1` → never recover, every request returns S (useful
+          //     for `exhausted` tests).
+          //   - `?t=<timestamp>` is the conventional cache-buster / isolation
+          //     key — each test should pass a unique `t` so counters don't
+          //     leak between tests.
+          //   - `DELETE /cdn/flaky/<key>?...` resets the counter for that URL.
+          if (parsed.pathname.startsWith("/cdn/flaky/")) {
+            const flakyKey = req.url!;
+            if (req.method === "DELETE") {
+              flakyAttempts.delete(flakyKey);
+              res.writeHead(204);
+              res.end();
+              return;
+            }
+            const failUntil = parseInt(parsed.searchParams.get("failUntil") ?? "2", 10);
+            const failStatus = parseInt(parsed.searchParams.get("status") ?? "503", 10);
+            const always = parsed.searchParams.get("always") === "1";
+            const attempt = (flakyAttempts.get(flakyKey) ?? 0) + 1;
+            flakyAttempts.set(flakyKey, attempt);
+
+            const shouldFail = always || attempt <= failUntil;
+            if (shouldFail) {
+              const body = JSON.stringify({ error: "flaky", attempt, failStatus });
+              res.writeHead(failStatus, {
+                "Content-Type": "application/json",
+                "Content-Length": String(Buffer.byteLength(body)),
+                // Flaky responses are explicitly non-cacheable so retry
+                // replays actually hit the server every time.
+                "Cache-Control": "no-store",
+                "X-Flaky-Attempt": String(attempt),
+                ...(failStatus === 429 ? { "Retry-After": "1" } : {}),
+              });
+              res.end(body);
+              return;
+            }
+
+            const okBody = parsed.searchParams.get("body") ?? `flaky-ok-attempt-${attempt}`;
+            res.writeHead(200, {
+              "Content-Type": "application/octet-stream",
+              "Content-Length": String(Buffer.byteLength(okBody)),
+              "Cache-Control": "max-age=3600",
+              "X-Flaky-Attempt": String(attempt),
+            });
+            res.end(okBody);
             return;
           }
 

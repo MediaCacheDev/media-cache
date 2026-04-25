@@ -53,6 +53,8 @@ void DownloadManager::stop() {
         running_ = false;
     }
     cv_.notify_all();
+    retryCv_.notify_all();
+    if (connectivity_) connectivity_->wakeWaiters();
     for (auto& t : workers_) {
         if (t.joinable()) t.join();
     }
@@ -90,7 +92,46 @@ void DownloadManager::workerLoop() {
     }
 }
 
+bool DownloadManager::isKeyCancelled(const std::string& key) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = cancelled_.find(key);
+    return it != cancelled_.end() && it->second;
+}
+
+bool DownloadManager::interruptibleSleep(const std::string& key, int64_t ms) {
+    if (ms <= 0) return true;
+    std::unique_lock<std::mutex> lock(mutex_);
+    retryCv_.wait_for(lock, std::chrono::milliseconds(ms), [this, &key] {
+        if (!running_.load()) return true;
+        auto it = cancelled_.find(key);
+        return it != cancelled_.end() && it->second;
+    });
+    if (!running_.load()) return false;
+    auto it = cancelled_.find(key);
+    if (it != cancelled_.end() && it->second) return false;
+    return true;
+}
+
+void DownloadManager::emitRetryEvent(const RetryEvent& ev) {
+    RetryEventCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        cb = retryEventCb_;
+    }
+    if (cb) cb(ev);
+}
+
 void DownloadManager::executeDownload(QueueEntry entry) {
+    auto fireCancelled = [&]() {
+        if (entry.onComplete) {
+            DownloadResult result;
+            result.key = entry.request.key;
+            result.errorMessage = "Cancelled";
+            entry.onComplete(result);
+        }
+    };
+
+    // Fast-path cancel check at dequeue.
     {
         bool cancelledAtTop = false;
         {
@@ -102,52 +143,39 @@ void DownloadManager::executeDownload(QueueEntry entry) {
             }
         }
         if (cancelledAtTop) {
-            if (entry.onComplete) {
-                DownloadResult result;
-                result.key = entry.request.key;
-                result.errorMessage = "Cancelled";
-                entry.onComplete(result);
-            }
+            fireCancelled();
             return;
         }
     }
 
-    int maxAttempts = retryPolicy_.enabled ? (retryPolicy_.maxRetries + 1) : 1;
+    // Resolve the effective retry policy for this request.
+    const RetryPolicy& policy = entry.request.retryOverride.has_value()
+        ? *entry.request.retryOverride
+        : retryPolicy_;
 
-    for (int attempt = 0; attempt < maxAttempts; attempt++) {
-        if (attempt > 0 && retryPolicy_.retryOnReconnect && connectivity_) {
-            if (!connectivity_->isOnline()) {
-                auto waitResult = connectivity_->waitForOnline(
-                    std::chrono::milliseconds(30000), &running_);
-                if (waitResult == ConnectivityObserver::WaitResult::Aborted) return;
-                if (waitResult == ConnectivityObserver::WaitResult::Timeout) {
-                    break;
-                }
-            }
-        }
+    // Two independent attempt counters — HTTP-error retries and
+    // transport/reconnect retries have separate budgets.
+    int httpAttempt = 0;
+    int transportAttempt = 0;
 
+    DownloadResult lastResult;
+    lastResult.key = entry.request.key;
+
+    while (true) {
+        // Per-iteration cancel gate.
         {
-            bool wasCancelled = false;
-            {
-                std::lock_guard<std::mutex> lock(mutex_);
-                auto it = cancelled_.find(entry.request.key);
-                if (it != cancelled_.end() && it->second) {
-                    cancelled_.erase(it);
-                    wasCancelled = true;
-                }
-            }
-            if (wasCancelled) {
-                if (entry.onComplete) {
-                    DownloadResult result;
-                    result.key = entry.request.key;
-                    result.errorMessage = "Cancelled";
-                    entry.onComplete(result);
-                }
+            std::lock_guard<std::mutex> lock(mutex_);
+            auto it = cancelled_.find(entry.request.key);
+            if (it != cancelled_.end() && it->second) {
+                cancelled_.erase(it);
+                fireCancelled();
                 return;
             }
+            if (!running_.load()) return;
         }
 
         DownloadResult dr = executeSingleAttempt(entry);
+        lastResult = dr;
 
         if (dr.success) {
             if (entry.onProgress) {
@@ -158,9 +186,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
                 progress.percent = 100.0;
                 entry.onProgress(progress);
             }
-            if (entry.onComplete) {
-                entry.onComplete(dr);
-            }
+            if (entry.onComplete) entry.onComplete(dr);
             return;
         }
 
@@ -169,11 +195,150 @@ void DownloadManager::executeDownload(QueueEntry entry) {
             return;
         }
 
-        if (!shouldRetry(attempt, dr.httpStatus, dr.errorMessage)) {
+        if (!policy.enabled) {
             if (entry.onComplete) entry.onComplete(dr);
             return;
         }
 
+        // ── HTTP-error lane ──────────────────────────────────────
+        if (dr.httpStatus > 0) {
+            if (!isRetryableStatus(dr.httpStatus, policy)) {
+                emitRetryEvent({entry.request.key, entry.request.url,
+                                RetryEventKind::Exhausted, httpAttempt,
+                                maxRetriesForStatus(dr.httpStatus, policy),
+                                0, dr.httpStatus, dr.errorMessage, "http"});
+                if (entry.onComplete) entry.onComplete(dr);
+                return;
+            }
+
+            int maxForStatus = maxRetriesForStatus(dr.httpStatus, policy);
+            if (httpAttempt >= maxForStatus) {
+                emitRetryEvent({entry.request.key, entry.request.url,
+                                RetryEventKind::Exhausted, httpAttempt,
+                                maxForStatus, 0, dr.httpStatus,
+                                dr.errorMessage, "http"});
+                if (entry.onComplete) entry.onComplete(dr);
+                return;
+            }
+
+            int64_t delayMs = computeBackoffDelay(httpAttempt, policy, dr.httpStatus);
+
+            emitRetryEvent({entry.request.key, entry.request.url,
+                            RetryEventKind::Scheduled, httpAttempt + 1,
+                            maxForStatus, delayMs, dr.httpStatus,
+                            dr.errorMessage, "http"});
+
+            // Legacy metrics hook.
+            {
+                std::function<void()> cb;
+                {
+                    std::lock_guard<std::mutex> lk(mutex_);
+                    cb = retryCb_;
+                }
+                if (cb) cb();
+            }
+
+            if (!interruptibleSleep(entry.request.key, delayMs)) {
+                // Interrupted — honour cancel / shutdown.
+                if (!running_.load()) return;
+                fireCancelled();
+                {
+                    std::lock_guard<std::mutex> lk(mutex_);
+                    cancelled_.erase(entry.request.key);
+                }
+                return;
+            }
+            httpAttempt++;
+            continue;
+        }
+
+        // ── Transport / reconnect lane (httpStatus == 0) ─────────
+        //
+        // Always bounded by `maxReconnectRetries` (default 3). The flag
+        // `retryOnReconnect` + a wired `ConnectivityObserver` additionally
+        // insert a wait-for-online step before each retry when the device
+        // is offline. Without those, we just sleep the backoff curve and
+        // try again — bounded by the same cap.
+        //
+        // Semantics matrix (transportAttempt < maxReconnectRetries assumed):
+        //   retryOnReconnect=true  + observer + offline → wait-for-online + backoff + retry
+        //   retryOnReconnect=true  + observer + online  → backoff + retry
+        //   retryOnReconnect=true  + no observer        → backoff + retry
+        //   retryOnReconnect=false                       → backoff + retry (no online-wait)
+        //   maxReconnectRetries = 0                      → fail fast, single attempt
+        //   maxReconnectRetries = -1                     → unbounded transport retries
+        if (policy.maxReconnectRetries == 0) {
+            emitRetryEvent({entry.request.key, entry.request.url,
+                            RetryEventKind::Exhausted, transportAttempt,
+                            0, 0, 0, dr.errorMessage, "transport"});
+            if (entry.onComplete) entry.onComplete(dr);
+            return;
+        }
+        if (policy.maxReconnectRetries > 0 &&
+            transportAttempt >= policy.maxReconnectRetries) {
+            emitRetryEvent({entry.request.key, entry.request.url,
+                            RetryEventKind::Exhausted, transportAttempt,
+                            policy.maxReconnectRetries, 0, 0,
+                            dr.errorMessage, "transport"});
+            if (entry.onComplete) entry.onComplete(dr);
+            return;
+        }
+
+        // Optional wait-for-online phase. We park here only when the user
+        // opted in (`retryOnReconnect`), an observer is wired, and the
+        // device reports offline. Otherwise this is a no-op and we fall
+        // through to the backoff sleep below.
+        if (policy.retryOnReconnect && connectivity_ &&
+            !connectivity_->isOnline()) {
+            emitRetryEvent({entry.request.key, entry.request.url,
+                            RetryEventKind::ReconnectWaiting, transportAttempt + 1,
+                            policy.maxReconnectRetries, policy.reconnectWaitMs,
+                            0, dr.errorMessage, "transport"});
+
+            // Cancel-aware predicate. Also wakes when the observer is
+            // externally notified via wakeWaiters() on per-key cancel.
+            auto shouldAbort = [this, &entry]() {
+                if (!running_.load()) return true;
+                return isKeyCancelled(entry.request.key);
+            };
+
+            auto waitResult = connectivity_->waitForOnline(
+                policy.reconnectWaitMs, shouldAbort);
+
+            if (waitResult == ConnectivityObserver::WaitResult::Aborted) {
+                if (!running_.load()) return;
+                fireCancelled();
+                {
+                    std::lock_guard<std::mutex> lk(mutex_);
+                    cancelled_.erase(entry.request.key);
+                }
+                return;
+            }
+            if (waitResult == ConnectivityObserver::WaitResult::Timeout) {
+                emitRetryEvent({entry.request.key, entry.request.url,
+                                RetryEventKind::ReconnectTimeout, transportAttempt,
+                                policy.maxReconnectRetries, policy.reconnectWaitMs,
+                                0, dr.errorMessage, "transport"});
+                if (entry.onComplete) entry.onComplete(dr);
+                return;
+            }
+
+            emitRetryEvent({entry.request.key, entry.request.url,
+                            RetryEventKind::ReconnectResumed, transportAttempt + 1,
+                            policy.maxReconnectRetries, 0, 0,
+                            dr.errorMessage, "transport"});
+        }
+
+        // Backoff sleep. Applied even after a reconnect to avoid thundering,
+        // and serves as the only delay between retries when there is no
+        // online-wait phase. Uses the transport-attempt curve.
+        int64_t delayMs = computeBackoffDelay(transportAttempt, policy, 0);
+        if (delayMs > 0) {
+            emitRetryEvent({entry.request.key, entry.request.url,
+                            RetryEventKind::Scheduled, transportAttempt + 1,
+                            policy.maxReconnectRetries, delayMs, 0,
+                            dr.errorMessage, "transport"});
+        }
         {
             std::function<void()> cb;
             {
@@ -182,20 +347,16 @@ void DownloadManager::executeDownload(QueueEntry entry) {
             }
             if (cb) cb();
         }
-
-        // Backoff delay before next attempt
-        if (attempt < maxAttempts - 1) {
-            int64_t delayMs = computeBackoffDelay(attempt, retryPolicy_, dr.httpStatus);
-            std::this_thread::sleep_for(std::chrono::milliseconds(delayMs));
+        if (!interruptibleSleep(entry.request.key, delayMs)) {
+            if (!running_.load()) return;
+            fireCancelled();
+            {
+                std::lock_guard<std::mutex> lk(mutex_);
+                cancelled_.erase(entry.request.key);
+            }
+            return;
         }
-    }
-
-    // All retries exhausted
-    if (entry.onComplete) {
-        DownloadResult result;
-        result.key = entry.request.key;
-        result.errorMessage = "All retry attempts exhausted";
-        entry.onComplete(result);
+        transportAttempt++;
     }
 }
 
@@ -327,21 +488,6 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
     return finalResult;
 }
 
-bool DownloadManager::shouldRetry(int attempt, int httpStatus, const std::string& errorMsg) const {
-    if (!retryPolicy_.enabled) return false;
-    if (errorMsg == "Cancelled") return false;
-
-    int maxForStatus = maxRetriesForStatus(httpStatus, retryPolicy_);
-    if (attempt >= maxForStatus) return false;
-
-    if (httpStatus > 0) {
-        return isRetryableStatus(httpStatus, retryPolicy_);
-    }
-
-    // Transport-level failure (no HTTP status) — retryable
-    return true;
-}
-
 void DownloadManager::enqueue(const DownloadRequest& request,
                                ProgressCallback onProgress,
                                CompletionCallback onComplete) {
@@ -433,6 +579,10 @@ void DownloadManager::cancel(const std::string& key) {
             url = it->second;
         }
     }
+    // Wake any workers sleeping between retry attempts or waiting for
+    // connectivity on behalf of this key.
+    retryCv_.notify_all();
+    if (connectivity_) connectivity_->wakeWaiters();
     if (!url.empty()) {
         http_->cancel(url);
     }
@@ -462,6 +612,9 @@ void DownloadManager::cancelAll() {
         }
         urlsToCancel = activeUrls_;
     }
+
+    retryCv_.notify_all();
+    if (connectivity_) connectivity_->wakeWaiters();
 
     for (const auto& [key, url] : urlsToCancel) {
         http_->cancel(url);
@@ -577,6 +730,11 @@ void DownloadManager::setDataWrittenCallback(DataWrittenCallback cb) {
 void DownloadManager::setRetryCallback(std::function<void()> cb) {
     std::lock_guard<std::mutex> lock(mutex_);
     retryCb_ = std::move(cb);
+}
+
+void DownloadManager::setRetryEventCallback(RetryEventCallback cb) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    retryEventCb_ = std::move(cb);
 }
 
 int64_t DownloadManager::parseTotalSizeFromHeaders(

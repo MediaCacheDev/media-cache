@@ -31,7 +31,7 @@ class NativeBridgeInstrumentedTest {
             4, 3_600_000,
             0, 0,
             OkHttpExecutor(),
-            0, 3, 1, 1000, 0, 0L,
+            null, 0L, // retryConfigJson + connectivityPtr (was 6 scalar retry args before JSON refactor)
             2, 604_800_000, 0.0, 0.0, 0L,
             0, 50.0, 24.0,
             0, 7.0, 0L, 12.0,
@@ -242,7 +242,7 @@ class NativeBridgeInstrumentedTest {
                 2, 3_600_000,
                 0, 0,
                 OkHttpExecutor(),
-                0, 3, 1, 1000, 0, 0L,
+                null, 0L, // retryConfigJson + connectivityPtr (was 6 scalar retry args before JSON refactor)
                 2, 604_800_000, 0.0, 0.0, 0L,
                 0, 50.0, 24.0,
                 0, 7.0, 0L, 12.0,
@@ -292,7 +292,7 @@ class NativeBridgeInstrumentedTest {
             2, 3_600_000,
             0, 0,
             OkHttpExecutor(),
-            0, 3, 1, 1000, 0, 0L,
+            null, 0L, // retryConfigJson + connectivityPtr (was 6 scalar retry args before JSON refactor)
             2, 604_800_000, 0.0, 0.0, 0L,
             0, 50.0, 24.0,
             0, 7.0, 0L, 12.0,

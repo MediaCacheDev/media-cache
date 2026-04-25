@@ -570,6 +570,57 @@ void main() {
       expect(log[0].arguments['videoChunkDefaultEvictionGranularity'], 'chunk');
     });
 
+    test('CacheConfig.retry is serialised to retryConfigJson', () async {
+      nextResult = <String, dynamic>{'cachePtr': 1, 'connectivityPtr': 1};
+      await cache.init(CacheConfig(
+        basePath: '/tmp',
+        retry: const RetryConfig(
+          maxRetries: 2,
+          backoff: RetryBackoff.linear,
+          backoffDelayMs: 500,
+          maxBackoffDelayMs: 10000,
+          backoffJitter: 0.3,
+          retryOnReconnect: false,
+          perStatusCode: {
+            503: StatusCodeRetryConfig(maxRetries: 5, backoffDelayMs: 2000),
+          },
+        ),
+      ));
+
+      final arg = log[0].arguments['retryConfigJson'] as String;
+      final decoded = jsonDecode(arg) as Map<String, dynamic>;
+      expect(decoded['maxRetries'], 2);
+      expect(decoded['backoff'], 'linear');
+      expect(decoded['backoffDelay'], 500);
+      expect(decoded['maxBackoffDelay'], 10000);
+      expect(decoded['backoffJitter'], 0.3);
+      expect(decoded['retryOnReconnect'], false);
+      expect((decoded['perStatusCode'] as Map)['503'], {
+        'maxRetries': 5,
+        'backoffDelay': 2000,
+      });
+    });
+
+    test('GetOptions.retry is serialised on per-request get', () async {
+      await initWithDefaults();
+      nextResult = jsonEncode({
+        'uri': '', 'fromCache': false, 'sizeBytes': 0,
+      });
+      await cache.get('https://x', const GetOptions(
+        retry: RetryConfig(maxRetries: 7, enabled: true),
+      ));
+      final arg = log[0].arguments['retryConfigJson'] as String;
+      final decoded = jsonDecode(arg) as Map<String, dynamic>;
+      expect(decoded['maxRetries'], 7);
+      expect(decoded['enabled'], true);
+    });
+
+    test('CacheConfig.retry null omits retryConfigJson', () async {
+      nextResult = <String, dynamic>{'cachePtr': 1, 'connectivityPtr': 1};
+      await cache.init(defaultConfig());
+      expect(log[0].arguments['retryConfigJson'], isNull);
+    });
+
     test('disposed cache throws StateError on API calls', () async {
       await initWithDefaults();
       await cache.dispose();

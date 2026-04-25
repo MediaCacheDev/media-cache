@@ -176,6 +176,44 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
       expect(res.cacheId).toBe('cache-bare');
       expect(mockNative.create).toHaveBeenCalledWith({ config: {} });
     });
+
+    it('forwards the full RetryConfig shape (both lanes + perStatusCode)', async () => {
+      stubCreate('cache-create');
+      await MediaCache.create({
+        config: {
+          name: 'cache-create',
+          retry: {
+            enabled: true,
+            maxRetries: 5,
+            backoff: 'exponential',
+            backoffDelay: 500,
+            maxBackoffDelay: 30_000,
+            backoffJitter: 0.25,
+            retryOnReconnect: true,
+            reconnectWaitMs: -1,
+            perStatusCode: {
+              429: { retry: true, backoffMs: 1000, maxRetries: 3 },
+              500: { retry: false },
+            },
+          },
+        },
+      });
+      const forwarded = mockNative.create.mock.calls[0][0].config;
+      expect(forwarded.retry).toEqual({
+        enabled: true,
+        maxRetries: 5,
+        backoff: 'exponential',
+        backoffDelay: 500,
+        maxBackoffDelay: 30_000,
+        backoffJitter: 0.25,
+        retryOnReconnect: true,
+        reconnectWaitMs: -1,
+        perStatusCode: {
+          429: { retry: true, backoffMs: 1000, maxRetries: 3 },
+          500: { retry: false },
+        },
+      });
+    });
   });
 
   // ── destroy ───────────────────────────────────────────────────────────────
@@ -309,6 +347,41 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
           url: 'https://cdn.test/a',
         }),
       ).rejects.toThrow('boom-500');
+    });
+
+    it('forwards per-request RetryConfig override to native unchanged', async () => {
+      mockNative.get.mockResolvedValue({
+        uri: 'file:///x',
+        key: 'https://cdn.test/a',
+        sizeBytes: 5,
+        fromCache: false,
+      });
+
+      await MediaCache.get({
+        cacheId: 'cache-plain',
+        url: 'https://cdn.test/a',
+        options: {
+          retry: {
+            enabled: true,
+            maxRetries: 2,
+            backoff: 'fixed',
+            backoffDelay: 250,
+          },
+        },
+      });
+
+      expect(mockNative.get).toHaveBeenCalledWith({
+        cacheId: 'cache-plain',
+        url: 'https://cdn.test/a',
+        options: {
+          retry: {
+            enabled: true,
+            maxRetries: 2,
+            backoff: 'fixed',
+            backoffDelay: 250,
+          },
+        },
+      });
     });
   });
 

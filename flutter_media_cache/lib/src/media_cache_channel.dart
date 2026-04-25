@@ -45,11 +45,8 @@ class MediaCacheChannel {
       'maxConcurrentDownloads': config.maxConcurrentDownloads,
       'cleanupIntervalMs': config.cleanupIntervalMs,
       'debug': config.debug ? 1 : 0,
-      'retryEnabled': config.retryEnabled ? 1 : 0,
-      'retryMaxRetries': config.retryMaxRetries,
-      'retryBackoff': config.retryBackoff.value,
-      'retryBackoffDelayMs': config.retryBackoffDelayMs,
-      'retryOnReconnect': config.retryOnReconnect ? 1 : 0,
+      'retryConfigJson':
+          config.retry == null ? null : jsonEncode(config.retry!.toJson()),
       'evictionPolicy': config.evictionPolicy is EvictionPolicyWithConfig
           ? {'type': (config.evictionPolicy as EvictionPolicyWithConfig).type, ...(config.evictionPolicy as EvictionPolicyWithConfig).config}
           : config.evictionPolicy,
@@ -209,6 +206,7 @@ class MediaCacheChannel {
       'headerKeys': opts.headers.keys.toList(),
       'headerValues': opts.headers.values.toList(),
       if (opts.includeQueryString != null) 'includeQueryString': opts.includeQueryString,
+      if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
     });
     final map = jsonDecode(json!) as Map<String, dynamic>;
     final uri = map['uri'] as String? ?? '';

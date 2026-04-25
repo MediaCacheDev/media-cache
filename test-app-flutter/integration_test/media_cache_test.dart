@@ -952,4 +952,156 @@ void main() {
       }
     });
   });
+
+  // ── Retry (HTTP lane via /retry/* endpoints) ──────────────
+  //
+  // Mirrors the Playwright (web) and Detox (RN) HTTP-lane retry suites:
+  //   • cache-level maxRetries=2 recovers after 503×2  → /retry/flaky?fail=2
+  //   • default policy (maxRetries=0) does NOT retry   → /retry/flaky?fail=1
+  //   • per-request retry overrides cache-level         → /retry/flaky?fail=1
+  //   • maxRetries=1 exhausted on always-503            → /retry/always-fail
+  //
+  // The transport-lane (status-0 + retryOnReconnect) is covered by Swift &
+  // Kotlin instrumented suites that can drive ConnectivityObserver state
+  // directly — Flutter's public surface intentionally does not expose that
+  // hook, so we keep coverage scoped to the HTTP lane here.
+  group('Retry (HTTP lane)', () {
+    Future<void> resetFlakyCounter(String id) async {
+      final client = HttpClient();
+      try {
+        final req = await client.postUrl(
+          Uri.parse('$_testServerBase/retry/reset?id=$id'),
+        );
+        final resp = await req.close();
+        await resp.drain<void>();
+      } finally {
+        client.close(force: true);
+      }
+    }
+
+    testWidgets('cache-level maxRetries=2 recovers after 503×2',
+        (tester) async {
+      const id = 'flutter-recovers';
+      await resetFlakyCounter(id);
+      final mc = await MediaCache.create(
+        config: CacheConfig(
+          basePath: '$basePath/retry_recovers',
+          maxSizeBytes: 10 * 1024 * 1024,
+          retry: const RetryConfig(
+            enabled: true,
+            maxRetries: 2,
+            backoff: RetryBackoff.fixed,
+            backoffDelayMs: 20,
+          ),
+        ),
+      );
+      try {
+        final url =
+            '$_testServerBase/retry/flaky?fail=2&id=$id&t=${DateTime.now().millisecondsSinceEpoch}';
+        final r = await mc.get(url);
+        expect(r, isNotNull, reason: 'should recover after 2 retries');
+        expect(r!.fromCache, isFalse, reason: 'first fetch should be network');
+        expect(r.sizeBytes, greaterThan(0),
+            reason: 'recovered body should be non-empty');
+      } finally {
+        await mc.dispose();
+      }
+    });
+
+    testWidgets('default policy (maxRetries=0) does NOT retry on 503',
+        (tester) async {
+      const id = 'flutter-default';
+      await resetFlakyCounter(id);
+      final mc = await MediaCache.create(
+        config: CacheConfig(
+          basePath: '$basePath/retry_default',
+          maxSizeBytes: 10 * 1024 * 1024,
+        ),
+      );
+      try {
+        final url =
+            '$_testServerBase/retry/flaky?fail=1&id=$id&t=${DateTime.now().millisecondsSinceEpoch}';
+        CacheResult? r;
+        try {
+          r = await mc.get(url);
+        } catch (_) {
+          // Expected: a single 503 surfaces as a fetch failure with no retry.
+        }
+        final recovered = r != null && !r.fromCache && r.sizeBytes > 0;
+        expect(recovered, isFalse,
+            reason: 'default maxRetries=0 must not recover the 503');
+      } finally {
+        await mc.dispose();
+      }
+    });
+
+    testWidgets('per-request retry overrides cache-level (shallow merge)',
+        (tester) async {
+      const id = 'flutter-override';
+      await resetFlakyCounter(id);
+      final mc = await MediaCache.create(
+        config: CacheConfig(
+          basePath: '$basePath/retry_override',
+          maxSizeBytes: 10 * 1024 * 1024,
+          retry: const RetryConfig(
+            enabled: true,
+            maxRetries: 0, // cache-level: retries off
+            backoff: RetryBackoff.fixed,
+            backoffDelayMs: 5,
+          ),
+        ),
+      );
+      try {
+        final url =
+            '$_testServerBase/retry/flaky?fail=1&id=$id&t=${DateTime.now().millisecondsSinceEpoch}';
+        final r = await mc.get(
+          url,
+          options: const GetOptions(
+            retry: RetryConfig(
+              maxRetries: 2,
+              backoff: RetryBackoff.fixed,
+              backoffDelayMs: 5,
+            ),
+          ),
+        );
+        expect(r, isNotNull,
+            reason: 'per-request override should recover the flaky 503');
+        expect(r!.fromCache, isFalse, reason: 'first fetch should be network');
+        expect(r.sizeBytes, greaterThan(0));
+      } finally {
+        await mc.dispose();
+      }
+    });
+
+    testWidgets('maxRetries=1 exhausted on /retry/always-fail',
+        (tester) async {
+      final mc = await MediaCache.create(
+        config: CacheConfig(
+          basePath: '$basePath/retry_exhausted',
+          maxSizeBytes: 10 * 1024 * 1024,
+          retry: const RetryConfig(
+            enabled: true,
+            maxRetries: 1,
+            backoff: RetryBackoff.fixed,
+            backoffDelayMs: 5,
+          ),
+        ),
+      );
+      try {
+        final url =
+            '$_testServerBase/retry/always-fail?t=${DateTime.now().millisecondsSinceEpoch}';
+        CacheResult? r;
+        try {
+          r = await mc.get(url);
+        } catch (_) {
+          // Expected: always-503 exhausts retries → fetch failure.
+        }
+        final recovered = r != null && !r.fromCache && r.sizeBytes > 0;
+        expect(recovered, isFalse,
+            reason: 'always-503 must not yield a cached body even with retries');
+      } finally {
+        await mc.dispose();
+      }
+    });
+  });
 }

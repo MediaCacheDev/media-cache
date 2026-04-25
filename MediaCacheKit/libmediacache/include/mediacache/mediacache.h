@@ -11,14 +11,31 @@ extern "C" {
 typedef void* mc_cache_t;
 typedef void* mc_session_t;
 
-// Retry config — zero-initialize to disable retry.
-typedef struct {
-    int enabled;                  // boolean, 0 = disabled
-    int max_retries;              // default 3 when enabled
-    int backoff;                  // 0=fixed, 1=exponential, 2=linear
-    int64_t backoff_delay_ms;     // base delay, default 1000
-    int retry_on_reconnect;       // boolean, wait for connectivity before retry
-} mc_retry_config_t;
+/*
+ * Retry configuration is expressed as a JSON string and applied identically at
+ * the cache level (mc_config_t.retry_config_json) and per-request level
+ * (mc_get_options_t.retry_config_json). Hosts perform any shallow-merging
+ * (cache ← item) before building the JSON payload.
+ *
+ * Schema (all fields optional; defaults match those in retry_policy.h):
+ *   {
+ *     "enabled": true,
+ *     "maxRetries": 0,                  // HTTP-error retry budget
+ *     "backoff": "exponential",        // "fixed" | "exponential" | "linear"
+ *     "backoffDelay": 1000,             // ms
+ *     "maxBackoffDelay": 60000,         // ms; 0 = no clamp
+ *     "backoffJitter": 0.2,             // ±fraction; 0 = deterministic
+ *     "retryOnReconnect": true,
+ *     "reconnectWaitMs": -1,            // -1 = unbounded, 0 = fail fast, >0 = ms
+ *     "maxReconnectRetries": -1,        // -1 = unbounded, 0 = off, >0 = cap
+ *     "perStatusCode": {                // optional HTTP-status overrides
+ *       "429": { "retry": true, "backoffMs": 5000, "maxRetries": 10 },
+ *       "500": { "retry": false }
+ *     }
+ *   }
+ *
+ * Pass NULL (or empty string) to use engine defaults.
+ */
 
 // Eviction policy constants
 #define MC_EVICTION_LRU    0
@@ -41,7 +58,7 @@ typedef struct {
     int debug;                    // boolean
     int ignore_server_headers;    // boolean – ignore Cache-Control/Expires globally
     void* http;                   // shared_ptr<PlatformHttp>* or NULL
-    mc_retry_config_t retry;      // retry policy (zero = disabled)
+    const char* retry_config_json; // RetryPolicy JSON; NULL = engine defaults
     void* connectivity;           // ConnectivityObserver* or NULL
     int eviction_policy;          // MC_EVICTION_* (0=LRU, 1=LFU, 2=Decay); default Decay
     int64_t decay_half_life_ms;   // 0 = use default (604800000 = 7 days)
@@ -118,6 +135,7 @@ typedef struct {
     void* resolve_signed_url_ctx; // opaque context for the callback
     int pinned;                   // boolean: if 1, pin the entry after get
     int include_query_string;     // -1 = use config default, 0 = false, 1 = true
+    const char* retry_config_json; // RetryPolicy JSON override; NULL = use cache policy
 } mc_get_options_t;
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);

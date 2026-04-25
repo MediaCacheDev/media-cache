@@ -16,14 +16,31 @@ extern "C" {
 typedef void* mc_cache_t;
 typedef void* mc_session_t;
 
-/* Retry configuration — nested inside mc_config_t */
-typedef struct {
-    int enabled;            /* boolean */
-    int max_retries;
-    int backoff;            /* 0=Fixed, 1=Exponential, 2=Linear */
-    int64_t backoff_delay_ms;
-    int retry_on_reconnect; /* boolean */
-} mc_retry_config_t;
+/*
+ * Retry configuration is expressed as a JSON string and applied identically at
+ * the cache level (mc_config_t.retry_config_json) and per-request level
+ * (mc_get_options_t.retry_config_json). The C API shallow-merges the two so
+ * partial per-request overrides fall back to cache-level values.
+ *
+ * Schema (all fields optional; defaults match those in retry_policy.h):
+ *   {
+ *     "enabled": true,
+ *     "maxRetries": 0,
+ *     "backoff": "exponential",        // "fixed" | "exponential" | "linear"
+ *     "backoffDelay": 1000,
+ *     "maxBackoffDelay": 60000,
+ *     "backoffJitter": 0.2,
+ *     "retryOnReconnect": true,
+ *     "reconnectWaitMs": -1,            // -1 = unbounded
+ *     "maxReconnectRetries": -1,
+ *     "perStatusCode": {
+ *       "429": { "retry": true, "backoffMs": 5000, "maxRetries": 10 },
+ *       "500": { "retry": false }
+ *     }
+ *   }
+ *
+ * Pass NULL (or empty string) to use engine defaults.
+ */
 
 /* Eviction policy constants */
 #define MC_EVICTION_LRU    0
@@ -44,7 +61,7 @@ typedef struct {
     int64_t cleanup_interval_ms;  /* 0 = use default (3600000) */
     int debug;                    /* boolean */
     void* http;                   /* shared_ptr<PlatformHttp>* or NULL */
-    mc_retry_config_t retry;
+    const char* retry_config_json; /* RetryPolicy JSON; NULL = engine defaults */
     void* connectivity;           /* ConnectivityObserver* or NULL */
     int eviction_policy;          /* MC_EVICTION_* (0=LRU, 1=LFU, 2=Decay); default Decay */
     int64_t decay_half_life_ms;   /* 0 = use default (604800000 = 7 days) */
@@ -115,6 +132,7 @@ typedef struct {
     int64_t (*resolve_signed_url)(const char* key, char* url_out, int url_out_size, void* ctx);
     void* resolve_signed_url_ctx; /* opaque context for the callback */
     int pinned;                   /* boolean: if 1, pin the entry after get */
+    const char* retry_config_json; /* RetryPolicy JSON override; NULL = cache policy */
 } mc_get_options_t;
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);

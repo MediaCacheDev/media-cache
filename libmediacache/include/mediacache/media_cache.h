@@ -171,6 +171,7 @@ public:
     EventEmitter& eventEmitter();
     TeeBuffer& teeBuffer();
     const VideoPrefetchDefaults& videoPrefetchDefaults() const { return config_.videoPrefetch; }
+    const RetryPolicy& retryPolicy() const { return config_.retryPolicy; }
 
 private:
     MediaCacheConfig config_;

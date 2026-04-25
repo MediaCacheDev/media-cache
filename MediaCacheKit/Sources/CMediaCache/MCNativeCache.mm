@@ -4,10 +4,19 @@
 #include <mediacache/eviction_policy.h>
 #include <mediacache/cache_plugin.h>
 #include <mediacache/connectivity_observer.h>
+#include <mediacache/retry_policy.h>
+#include <mediacache/retry_policy_json.h>
 #include <mediacache/tee_buffer.h>
 #include "platform/URLSessionPlatformHttp.h"
 #include <memory>
 #include <functional>
+
+namespace {
+static bool parseRetryPolicyJsonNS(NSString *json, mediacache::RetryPolicy& out) {
+    if (!json || json.length == 0) return false;
+    return mediacache::parseRetryPolicyJson(std::string_view(json.UTF8String), out);
+}
+}  // namespace
 
 // MARK: - Data class implementations
 
@@ -171,11 +180,7 @@
            maxConcurrentDownloads:(int)maxDownloads
               cleanupIntervalMs:(int64_t)cleanupMs
                            debug:(BOOL)debug
-                    retryEnabled:(BOOL)retryEnabled
-                  retryMaxRetries:(int)retryMaxRetries
-                    retryBackoff:(int32_t)retryBackoff
-               retryBackoffDelayMs:(int64_t)retryBackoffDelayMs
-              retryOnReconnect:(BOOL)retryOnReconnect
+                 retryConfigJson:(nullable NSString *)retryConfigJson
                   evictionPolicy:(int32_t)evictionPolicy
                decayHalfLifeMs:(int64_t)decayHalfLifeMs
                       sizeWeight:(double)sizeWeight
@@ -210,19 +215,14 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
     cfg.ignoreServerHeaders = ignoreServerHeaders;
     cfg.http = mediacache::createURLSessionHttp();
 
-    if (retryEnabled) {
-        cfg.retryPolicy.enabled = true;
-        cfg.retryPolicy.maxRetries = retryMaxRetries > 0 ? retryMaxRetries : 3;
-        switch (retryBackoff) {
-            case 0: cfg.retryPolicy.backoff = mediacache::BackoffStrategy::Fixed; break;
-            case 2: cfg.retryPolicy.backoff = mediacache::BackoffStrategy::Linear; break;
-            default: cfg.retryPolicy.backoff = mediacache::BackoffStrategy::Exponential; break;
-        }
-        if (retryBackoffDelayMs > 0) cfg.retryPolicy.backoffDelayMs = retryBackoffDelayMs;
-        cfg.retryPolicy.retryOnReconnect = retryOnReconnect;
+    if (retryConfigJson && retryConfigJson.length > 0) {
+        parseRetryPolicyJsonNS(retryConfigJson, cfg.retryPolicy);
     }
 
-    if (retryEnabled && retryOnReconnect) {
+    // The C++ engine treats reconnect-retries as "on" by default, so always
+    // seed a ConnectivityObserver when the resolved policy wants it. This
+    // lets UI layers call setOnline(...) to integrate with platform monitors.
+    if (cfg.retryPolicy.enabled && cfg.retryPolicy.retryOnReconnect) {
         _connectivity = std::make_shared<mediacache::ConnectivityObserver>();
         cfg.connectivity = _connectivity;
     }
@@ -319,6 +319,13 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
         }
         cOpts.pinned = opts.pinned;
         cOpts.includeQueryString = opts.includeQueryString;
+        if (opts.retryConfigJson && opts.retryConfigJson.length > 0) {
+            // Shallow-merge over cache-level defaults (same contract as the C API).
+            mediacache::RetryPolicy merged = _cache->retryPolicy();
+            if (parseRetryPolicyJsonNS(opts.retryConfigJson, merged)) {
+                cOpts.retry = merged;
+            }
+        }
     }
     auto r = _cache->get(std::string(url.UTF8String), cOpts);
     return [[MCGetResult alloc] initWithUri:[NSString stringWithUTF8String:r.uri.c_str()]

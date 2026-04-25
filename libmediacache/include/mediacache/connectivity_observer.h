@@ -3,6 +3,7 @@
 #include <mutex>
 #include <condition_variable>
 #include <chrono>
+#include <functional>
 
 namespace mediacache {
 
@@ -21,27 +22,52 @@ public:
         }
     }
 
+    /** Wake up any callers currently inside `waitForOnline` without changing
+     *  the online state. Used by DownloadManager to abort reconnect waits
+     *  when a per-key cancel fires. */
+    void wakeWaiters() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        cv_.notify_all();
+    }
+
     enum class WaitResult { Online, Timeout, Aborted };
 
-    // Blocks until online or timeout. If keepRunning is provided, aborts when
-    // *keepRunning becomes false (used by DownloadManager to exit on stop()).
-    WaitResult waitForOnline(std::chrono::milliseconds timeout = std::chrono::milliseconds(30000),
-                             const std::atomic<bool>* keepRunning = nullptr) {
+    /**
+     * Block until the observer reports online, the optional `shouldAbort`
+     * predicate returns true, or the (optional) timeout elapses.
+     *
+     * @param timeoutMs  -1 (or any negative value) = unbounded wait;
+     *                    0 = fail-fast — return Timeout immediately if offline;
+     *                    >0 = bounded wait in milliseconds.
+     * @param shouldAbort Optional predicate polled every ~50ms while waiting.
+     *                    Returning true aborts the wait with `Aborted`. Useful
+     *                    for caller-side cancellation (destroy, per-key cancel).
+     */
+    WaitResult waitForOnline(int64_t timeoutMs = -1,
+                             std::function<bool()> shouldAbort = nullptr) {
         if (online_.load(std::memory_order_acquire)) return WaitResult::Online;
+        if (timeoutMs == 0) return WaitResult::Timeout;
 
-        auto deadline = std::chrono::steady_clock::now() + timeout;
+        const bool unbounded = timeoutMs < 0;
+        auto deadline = unbounded
+            ? std::chrono::steady_clock::time_point::max()
+            : std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+
         std::unique_lock<std::mutex> lock(mutex_);
 
         while (!online_.load(std::memory_order_acquire)) {
-            if (keepRunning && !keepRunning->load(std::memory_order_acquire))
-                return WaitResult::Aborted;
+            if (shouldAbort && shouldAbort()) return WaitResult::Aborted;
 
-            auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
-                deadline - std::chrono::steady_clock::now());
-            if (remaining <= std::chrono::milliseconds(0)) return WaitResult::Timeout;
-
-            auto poll = std::min(remaining, std::chrono::milliseconds(50));
-            cv_.wait_for(lock, poll);
+            if (!unbounded) {
+                auto now = std::chrono::steady_clock::now();
+                if (now >= deadline) return WaitResult::Timeout;
+                auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    deadline - now);
+                auto poll = std::min(remaining, std::chrono::milliseconds(50));
+                cv_.wait_for(lock, poll);
+            } else {
+                cv_.wait_for(lock, std::chrono::milliseconds(50));
+            }
         }
         return WaitResult::Online;
     }

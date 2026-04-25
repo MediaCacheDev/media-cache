@@ -229,9 +229,9 @@ class MediaCacheParsingTest {
 
     @Test
     fun `RetryBackoff enum values`() {
-        assertEquals(0, RetryBackoff.FIXED.value)
-        assertEquals(1, RetryBackoff.EXPONENTIAL.value)
-        assertEquals(2, RetryBackoff.LINEAR.value)
+        assertEquals("fixed", RetryBackoff.FIXED.jsonValue)
+        assertEquals("exponential", RetryBackoff.EXPONENTIAL.jsonValue)
+        assertEquals("linear", RetryBackoff.LINEAR.jsonValue)
     }
 
     @Test
@@ -241,8 +241,80 @@ class MediaCacheParsingTest {
         assertEquals(CacheStrategy.CACHE_FIRST, config.defaultStrategy)
         assertEquals(-1L, config.defaultTTL)
         assertEquals(6, config.maxConcurrentDownloads)
-        assertFalse(config.retryEnabled)
+        assertNull(config.retry)
         assertFalse(config.ignoreServerHeaders)
+    }
+
+    @Test
+    fun `RetryConfig serialises only set fields`() {
+        val full = RetryConfig(
+            enabled = true,
+            maxRetries = 5,
+            backoff = RetryBackoff.LINEAR,
+            backoffDelay = 500,
+            maxBackoffDelay = 30_000,
+            backoffJitter = 0.25,
+            retryOnReconnect = false,
+            reconnectWaitMs = -1,
+            maxReconnectRetries = 10,
+            perStatusCode = mapOf(
+                503 to StatusCodeRetryConfig(retry = true, backoffMs = 250, maxRetries = 3),
+                404 to StatusCodeRetryConfig(retry = false),
+            ),
+        )
+        val json = full.toJsonString()
+        assertNotNull(json)
+        assertTrue(json!!.contains("\"maxRetries\":5"))
+        assertTrue(json.contains("\"backoff\":\"linear\""))
+        assertTrue(json.contains("\"perStatusCode\""))
+        assertTrue(json.contains("\"503\""))
+
+        val empty = RetryConfig().toJsonString()
+        assertNull(empty)
+
+        val partial = RetryConfig(maxRetries = 2).toJsonString()
+        assertNotNull(partial)
+        assertFalse(partial!!.contains("backoff"))
+    }
+
+    @Test
+    fun `RetryConfig fromJsonString round-trip preserves every field`() {
+        val original = RetryConfig(
+            enabled = true,
+            maxRetries = 4,
+            backoff = RetryBackoff.EXPONENTIAL,
+            backoffDelay = 750,
+            maxBackoffDelay = 60_000,
+            backoffJitter = 0.3,
+            retryOnReconnect = true,
+            reconnectWaitMs = -1,
+            maxReconnectRetries = 2,
+            perStatusCode = mapOf(
+                429 to StatusCodeRetryConfig(retry = true, backoffMs = 500, maxRetries = 3),
+                500 to StatusCodeRetryConfig(retry = false),
+            ),
+        )
+        val json = original.toJsonString()
+        assertNotNull(json)
+        val roundTripped = RetryConfig.fromJsonString(json)
+        assertEquals(original, roundTripped)
+    }
+
+    @Test
+    fun `RetryConfig fromJsonString returns null for empty or invalid input`() {
+        assertNull(RetryConfig.fromJsonString(null))
+        assertNull(RetryConfig.fromJsonString(""))
+        assertNull(RetryConfig.fromJsonString("{not json"))
+    }
+
+    @Test
+    fun `RetryConfig fromJsonString ignores unknown fields`() {
+        val json = "{\"maxRetries\":3,\"unknownField\":42,\"backoff\":\"linear\"}"
+        val cfg = RetryConfig.fromJsonString(json)
+        assertNotNull(cfg)
+        assertEquals(3, cfg!!.maxRetries)
+        assertEquals(RetryBackoff.LINEAR, cfg.backoff)
+        assertNull(cfg.enabled)
     }
 
     @Test

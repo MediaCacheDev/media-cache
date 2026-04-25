@@ -216,13 +216,24 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     // its own outer AbortController so caller-level `cancel()` stays
     // subscriber-aware (see DownloadQueue.enqueue: dec subscribers, only
     // abort the leader when the last one cancels).
-    const outerAbort = new AbortController();
-    if (options.signal) {
-      if (options.signal.aborted) outerAbort.abort();
-      else options.signal.addEventListener("abort", () => outerAbort.abort(), { once: true });
-    }
-
     let queueHandle: { cancel: () => void; setPriority: (p: Priority) => void } | null = null;
+    const outerAbort = new AbortController();
+    // When the caller aborts their `options.signal` directly (as opposed to
+    // calling `handle.cancel()`), we must ALSO tell the queue this
+    // subscriber is leaving — otherwise the queue's own internal signal
+    // (which replaces `options.signal` inside the leader, see
+    // `fetchAndStore` in strategies.ts) keeps the work alive and the
+    // waiting promise never settles. Resolves a class of hangs where
+    // aborting `cache.get({ signal })` while the engine is parked in
+    // `waitForOnline` or a retry backoff left the leader running forever.
+    const onCallerAbort = () => {
+      queueHandle?.cancel();
+      outerAbort.abort();
+    };
+    if (options.signal) {
+      if (options.signal.aborted) onCallerAbort();
+      else options.signal.addEventListener("abort", onCallerAbort, { once: true });
+    }
 
     const promise: Promise<CacheResult> = (async () => {
       await ensureInitialized();

@@ -1,57 +1,121 @@
-import type { RetryConfig } from "./types.js";
+import type { RetryConfig, StatusCodeRetryConfig } from "./types.js";
 import { createNamespacedLogger } from "./log.js";
-import { NetworkTimeoutError, OfflineError, AbortedError, SignedUrlExpiredError, HttpError } from "./errors.js";
+import {
+  NetworkTimeoutError,
+  OfflineError,
+  AbortedError,
+  SignedUrlExpiredError,
+  HttpError,
+} from "./errors.js";
 
 const log = createNamespacedLogger("retry");
 
+/**
+ * Fully-resolved retry options (all fields populated with concrete defaults).
+ * Shape mirrors the C++ `RetryPolicy` struct so per-field semantics are
+ * identical across JS and native. Internal — consumers use `RetryConfig`.
+ */
 export interface RetryOptions {
+  enabled: boolean;
+  // HTTP lane
   maxRetries: number;
   backoff: "fixed" | "exponential" | "linear";
   backoffDelay: number;
+  maxBackoffDelay: number;
+  backoffJitter: number;
+  // Transport / reconnect lane
+  retryOnReconnect: boolean;
+  /** ms. -1 = wait indefinitely for connectivity. */
+  reconnectWaitMs: number;
+  /** Total cap on transport-lane retries. -1 = unbounded; 0 = no transport retries. */
+  maxReconnectRetries: number;
   perStatusCode?: Record<number, StatusCodeRetryConfig>;
 }
 
-export interface StatusCodeRetryConfig {
-  retry: boolean;
-  backoffMs?: number;
-  maxRetries?: number;
+/** Retry lifecycle events. Mirrors C++ `RetryEventKind`. */
+export type RetryEventKind =
+  | "scheduled"
+  | "reconnectWaiting"
+  | "reconnectResumed"
+  | "reconnectTimeout"
+  | "exhausted";
+
+export interface RetryEvent {
+  kind: RetryEventKind;
+  /** 0-indexed attempt counter. `scheduled` event fires before attempt `attempt+1`. */
+  attempt: number;
+  /** Computed delay in ms for `scheduled`. 0 for other kinds. */
+  delayMs: number;
+  /** HTTP status (non-zero) when triggered by an HTTP error. */
+  statusCode?: number;
+  /** Error that triggered the event. */
+  error?: Error;
 }
 
+export type RetryEventCallback = (event: RetryEvent) => void;
+
+/**
+ * Canonical defaults. Matches the C++ `RetryPolicy` defaults:
+ *   - HTTP lane off (`maxRetries: 0`) — no blind retries on 4xx/5xx.
+ *   - Transport lane on (`retryOnReconnect: true`) with a bounded retry cap
+ *     (`maxReconnectRetries: 3`) and unbounded patience for the `online`
+ *     event itself (`reconnectWaitMs: -1`).
+ */
 const DEFAULT_RETRY: RetryOptions = {
-  maxRetries: 3,
+  enabled: true,
+  maxRetries: 0,
   backoff: "exponential",
   backoffDelay: 1000,
+  maxBackoffDelay: 60_000,
+  backoffJitter: 0.2,
+  retryOnReconnect: true,
+  reconnectWaitMs: -1,
+  maxReconnectRetries: 3,
 };
 
-export function resolveRetryOptions(
-  perRequest: boolean | RetryConfig | undefined,
-  globalConfig: RetryConfig | undefined
-): RetryOptions | null {
-  if (perRequest === false) return null;
-
-  if (perRequest === true) {
-    return { ...DEFAULT_RETRY, ...globalConfig };
+/**
+ * Merge a partial `RetryConfig` onto an existing `RetryOptions` without
+ * copying `undefined` fields. Fields left `undefined` on the overlay
+ * inherit from `base`.
+ */
+function applyOverlay(base: RetryOptions, overlay: RetryConfig | undefined): RetryOptions {
+  if (!overlay) return base;
+  const merged: RetryOptions = { ...base };
+  if (overlay.enabled !== undefined) merged.enabled = overlay.enabled;
+  if (overlay.maxRetries !== undefined) merged.maxRetries = overlay.maxRetries;
+  if (overlay.backoff !== undefined) merged.backoff = overlay.backoff;
+  if (overlay.backoffDelay !== undefined) merged.backoffDelay = overlay.backoffDelay;
+  if (overlay.maxBackoffDelay !== undefined) merged.maxBackoffDelay = overlay.maxBackoffDelay;
+  if (overlay.backoffJitter !== undefined) merged.backoffJitter = overlay.backoffJitter;
+  if (overlay.retryOnReconnect !== undefined) merged.retryOnReconnect = overlay.retryOnReconnect;
+  if (overlay.reconnectWaitMs !== undefined) merged.reconnectWaitMs = overlay.reconnectWaitMs;
+  if (overlay.maxReconnectRetries !== undefined) merged.maxReconnectRetries = overlay.maxReconnectRetries;
+  if (overlay.perStatusCode !== undefined) {
+    merged.perStatusCode = { ...(base.perStatusCode ?? {}), ...overlay.perStatusCode };
   }
-
-  if (perRequest !== undefined && typeof perRequest === "object") {
-    return { ...DEFAULT_RETRY, ...globalConfig, ...perRequest };
-  }
-
-  // perRequest is undefined — fall back to global config
-  if (!globalConfig) return null;
-  if ((globalConfig as any).enabled === false) return null;
-  return { ...DEFAULT_RETRY, ...globalConfig };
+  return merged;
 }
 
-export function computeDelay(
-  attempt: number,
-  options: RetryOptions,
-  statusCode?: number
-): number {
+/**
+ * Resolve per-request + cache-level retry configs into a fully populated
+ * `RetryOptions` object. Returns `null` only when retries are fully disabled
+ * (`enabled: false`) — otherwise returns a valid options object even when
+ * `maxRetries: 0`, because the transport lane can still fire on reconnect.
+ */
+export function resolveRetryOptions(
+  perRequest: RetryConfig | undefined,
+  globalConfig: RetryConfig | undefined
+): RetryOptions | null {
+  const withGlobal = applyOverlay(DEFAULT_RETRY, globalConfig);
+  const resolved = applyOverlay(withGlobal, perRequest);
+  if (resolved.enabled === false) return null;
+  return resolved;
+}
+
+function rawBackoff(attempt: number, options: RetryOptions, statusCode?: number): number {
   if (statusCode && options.perStatusCode?.[statusCode]?.backoffMs != null) {
     return options.perStatusCode[statusCode].backoffMs!;
   }
-
   switch (options.backoff) {
     case "fixed":
       return options.backoffDelay;
@@ -62,43 +126,66 @@ export function computeDelay(
   }
 }
 
-function isRetryableError(error: unknown, options?: RetryOptions): boolean {
-  if (error instanceof AbortedError) return false;
-  if (error instanceof Error && error.name === "AbortError") return false;
-  if (error instanceof SignedUrlExpiredError) return true;
-
-  // Typed HttpError — check status directly
-  if (error instanceof HttpError && error.status != null) {
-    const code = error.status;
-    if (options?.perStatusCode?.[code] !== undefined) {
-      return options.perStatusCode[code].retry;
-    }
-    if (code === 408 || code === 429 || code >= 500) return true;
-    if (code >= 400 && code < 500) return false;
+/**
+ * Compute the final backoff delay for `attempt`, applying the `maxBackoffDelay`
+ * clamp and ±`backoffJitter`. Deterministic when `backoffJitter === 0`.
+ */
+export function computeDelay(attempt: number, options: RetryOptions, statusCode?: number): number {
+  let delay = rawBackoff(attempt, options, statusCode);
+  if (options.maxBackoffDelay > 0 && delay > options.maxBackoffDelay) {
+    delay = options.maxBackoffDelay;
   }
+  if (options.backoffJitter > 0 && delay > 0) {
+    const j = Math.max(0, Math.min(1, options.backoffJitter));
+    const factor = 1 + (Math.random() * 2 - 1) * j;
+    delay = Math.max(0, Math.round(delay * factor));
+  }
+  return delay < 0 ? 0 : delay;
+}
 
-  // Fallback: parse status from message for non-typed errors
+function extractStatusCode(error: unknown): number | undefined {
+  if (error instanceof HttpError && error.status != null) return error.status;
   if (error instanceof Error) {
-    const msg = error.message.toLowerCase();
-    if (msg.includes("signed url expired")) return true;
-
-    const statusMatch = msg.match(/http (\d{3})/);
-    if (statusMatch) {
-      const code = parseInt(statusMatch[1], 10);
-      if (options?.perStatusCode?.[code] !== undefined) {
-        return options.perStatusCode[code].retry;
-      }
-      if (code === 408 || code === 429 || code >= 500) return true;
-      if (code >= 400 && code < 500) return false;
-    }
+    const m = error.message.match(/HTTP (\d{3})/i);
+    if (m) return parseInt(m[1], 10);
   }
+  return undefined;
+}
 
-  return true;
+function isAbortLike(error: unknown): boolean {
+  if (error instanceof AbortedError) return true;
+  if (error instanceof Error && error.name === "AbortError") return true;
+  return false;
 }
 
 /**
- * Detect whether the runtime has network connectivity.
- * Returns true if online or unknown, false only when we're certain we're offline.
+ * Decide if an HTTP-status error should be retried. Defaults:
+ *   - 408 / 429 / 5xx → retryable
+ *   - other 4xx       → not retryable
+ *   - overridden by `perStatusCode[code].retry`
+ */
+function isRetryableStatus(code: number, options: RetryOptions): boolean {
+  const perStatus = options.perStatusCode?.[code];
+  if (perStatus?.retry !== undefined) return perStatus.retry;
+  if (code === 408 || code === 429 || code >= 500) return true;
+  if (code >= 400 && code < 500) return false;
+  return true;
+}
+
+/** Classifies an error into "http-lane" vs "transport-lane". */
+type Lane = "http" | "transport" | "abort" | "signed-url";
+function classify(error: unknown): { lane: Lane; status?: number } {
+  if (isAbortLike(error)) return { lane: "abort" };
+  if (error instanceof SignedUrlExpiredError) return { lane: "signed-url" };
+  const status = extractStatusCode(error);
+  if (status) return { lane: "http", status };
+  return { lane: "transport" };
+}
+
+/**
+ * True when we can be reasonably certain the device is offline.
+ * In Node/unknown runtimes we return `true` (assume online) so we don't
+ * stall tests that don't simulate `navigator.onLine`.
  */
 function isOnline(): boolean {
   if (typeof navigator !== "undefined" && "onLine" in navigator) {
@@ -108,98 +195,43 @@ function isOnline(): boolean {
 }
 
 /**
- * Wait until the device comes back online (or resolve immediately if already online).
- * Times out after `maxWaitMs` to prevent indefinite blocking.
+ * Wait until the device comes back online, the supplied signal aborts,
+ * or `timeoutMs` elapses. `timeoutMs === -1` means "wait forever".
+ *
+ * Returns `true` if a reconnect event actually fired (we slept), `false` if
+ * the device already reported `online` and we returned synchronously. Callers
+ * use the boolean to decide whether to emit a `reconnectResumed` event.
  */
-function waitForOnline(signal?: AbortSignal, maxWaitMs = 30_000): Promise<void> {
-  if (isOnline()) return Promise.resolve();
-
-  return new Promise<void>((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      cleanup();
-      reject(new NetworkTimeoutError());
-    }, maxWaitMs);
-
+function waitForOnline(signal?: AbortSignal, timeoutMs: number = -1): Promise<boolean> {
+  if (isOnline()) return Promise.resolve(false);
+  return new Promise<boolean>((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (timeoutMs >= 0) {
+      timer = setTimeout(() => {
+        cleanup();
+        reject(new NetworkTimeoutError());
+      }, timeoutMs);
+    }
     const onOnline = () => {
       cleanup();
-      resolve();
+      resolve(true);
     };
-
     const onAbort = () => {
       cleanup();
       reject(new AbortedError());
     };
-
     function cleanup() {
-      clearTimeout(timeout);
+      if (timer !== undefined) clearTimeout(timer);
       if (typeof globalThis !== "undefined" && (globalThis as any).removeEventListener) {
         (globalThis as any).removeEventListener("online", onOnline);
       }
       signal?.removeEventListener("abort", onAbort);
     }
-
     if (typeof globalThis !== "undefined" && (globalThis as any).addEventListener) {
       (globalThis as any).addEventListener("online", onOnline, { once: true });
     }
     signal?.addEventListener("abort", onAbort, { once: true });
   });
-}
-
-/**
- * Wraps an async operation with retry logic, backoff delays, connectivity
- * awareness, and abort support.
- */
-export async function withRetry<T>(
-  operation: () => Promise<T>,
-  options: RetryOptions,
-  signal?: AbortSignal,
-  onRetry?: (attempt: number, error: Error, delayMs: number) => void
-): Promise<T> {
-  let lastError: Error | undefined;
-
-  const effectiveMax = options.maxRetries;
-
-  for (let attempt = 0; attempt <= effectiveMax; attempt++) {
-    // If offline, wait before attempting
-    if (!isOnline() && attempt > 0) {
-      log.debug("Device offline — waiting for connectivity before retry", attempt);
-      try {
-        await waitForOnline(signal);
-      } catch {
-        throw lastError ?? new OfflineError();
-      }
-    }
-
-    try {
-      return await operation();
-    } catch (error) {
-      lastError = error instanceof Error ? error : new Error(String(error));
-
-      if (signal?.aborted) throw lastError;
-      if (!isRetryableError(error, options)) throw lastError;
-      if (attempt >= effectiveMax) throw lastError;
-
-      // Extract status code for per-status delay
-      let statusCode: number | undefined;
-      const statusMatch = lastError.message.match(/HTTP (\d{3})/i);
-      if (statusMatch) statusCode = parseInt(statusMatch[1], 10);
-
-      // Check per-status max retries
-      if (statusCode && options.perStatusCode?.[statusCode]) {
-        const perStatus = options.perStatusCode[statusCode];
-        if (perStatus.maxRetries !== undefined && attempt >= perStatus.maxRetries) {
-          throw lastError;
-        }
-      }
-
-      const delay = computeDelay(attempt, options, statusCode);
-      onRetry?.(attempt, lastError, delay);
-
-      await sleep(delay, signal);
-    }
-  }
-
-  throw lastError!;
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -208,9 +240,7 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
       reject(new AbortedError());
       return;
     }
-
     const timer = setTimeout(resolve, ms);
-
     signal?.addEventListener(
       "abort",
       () => {
@@ -220,4 +250,169 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
       { once: true }
     );
   });
+}
+
+/**
+ * Options for `withRetry`. `onEvent` replaces the legacy `(attempt, error, delayMs)`
+ * callback; callers that still want the terse form can adapt in-line. A
+ * `destroyedSignal` can be passed to interrupt waits when the owning cache
+ * is destroyed (e.g. a component unmounts).
+ */
+export interface WithRetryExtras {
+  onEvent?: RetryEventCallback;
+  destroyedSignal?: AbortSignal;
+}
+
+function mergeAbortSignals(a?: AbortSignal, b?: AbortSignal): AbortSignal | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  const merged = new AbortController();
+  const forward = (s: AbortSignal) => {
+    if (s.aborted) merged.abort();
+    else s.addEventListener("abort", () => merged.abort(), { once: true });
+  };
+  forward(a);
+  forward(b);
+  return merged.signal;
+}
+
+/**
+ * Core retry loop. Implements the two-lane model:
+ *
+ *   - HTTP lane   (error with a status code): capped by `maxRetries` and
+ *                 `perStatusCode[code].maxRetries`, backoff + jitter applied.
+ *   - Transport lane (no status, e.g. offline/DNS): capped by
+ *                 `maxReconnectRetries` (-1 = unbounded). When
+ *                 `retryOnReconnect: true` and the runtime reports offline,
+ *                 we additionally park on the `"online"` event up to
+ *                 `reconnectWaitMs` (-1 = forever) before each retry.
+ *                 In every case we sleep the backoff curve before re-running
+ *                 the operation — so a misbehaving fetch can't spin a tight
+ *                 zero-delay loop, and reconnect storms don't thunder-herd.
+ *
+ * `AbortedError` / `AbortError` short-circuits every lane. Both `signal` and
+ * `extras.destroyedSignal` interrupt sleeps and reconnect waits.
+ */
+export async function withRetry<T>(
+  operation: () => Promise<T>,
+  options: RetryOptions,
+  signal?: AbortSignal,
+  extras: WithRetryExtras = {}
+): Promise<T> {
+  const combinedSignal = mergeAbortSignals(signal, extras.destroyedSignal);
+
+  let lastError: Error | undefined;
+  let httpAttempt = 0;
+  let reconnectAttempt = 0;
+
+  while (true) {
+    try {
+      return await operation();
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error));
+      if (combinedSignal?.aborted) throw lastError;
+      const { lane, status } = classify(error);
+
+      if (lane === "abort") throw lastError;
+
+      if (lane === "signed-url") {
+        // Always allow a single re-resolution retry for signed-URL expiry,
+        // independent of the HTTP lane's maxRetries.
+        if (httpAttempt >= (options.maxRetries > 0 ? options.maxRetries : 3)) {
+          extras.onEvent?.({ kind: "exhausted", attempt: httpAttempt, delayMs: 0, error: lastError });
+          throw lastError;
+        }
+        const delayMs = computeDelay(httpAttempt, options);
+        extras.onEvent?.({ kind: "scheduled", attempt: httpAttempt, delayMs, error: lastError });
+        httpAttempt++;
+        await sleep(delayMs, combinedSignal);
+        continue;
+      }
+
+      if (lane === "http") {
+        if (!options.enabled) throw lastError;
+        const code = status!;
+        if (!isRetryableStatus(code, options)) throw lastError;
+
+        const perStatusMax = options.perStatusCode?.[code]?.maxRetries;
+        const maxForThis = perStatusMax !== undefined ? perStatusMax : options.maxRetries;
+        if (httpAttempt >= maxForThis) {
+          extras.onEvent?.({ kind: "exhausted", attempt: httpAttempt, delayMs: 0, statusCode: code, error: lastError });
+          throw lastError;
+        }
+
+        const delayMs = computeDelay(httpAttempt, options, code);
+        extras.onEvent?.({
+          kind: "scheduled",
+          attempt: httpAttempt,
+          delayMs,
+          statusCode: code,
+          error: lastError,
+        });
+        httpAttempt++;
+        await sleep(delayMs, combinedSignal);
+        continue;
+      }
+
+      // lane === "transport"
+      if (!options.enabled) {
+        extras.onEvent?.({ kind: "exhausted", attempt: reconnectAttempt, delayMs: 0, error: lastError });
+        throw lastError;
+      }
+      // `maxReconnectRetries` is the single bound for transport-lane retries.
+      // 0 = no transport retries; -1 = unbounded; positive = exact cap.
+      if (options.maxReconnectRetries === 0) {
+        extras.onEvent?.({ kind: "exhausted", attempt: reconnectAttempt, delayMs: 0, error: lastError });
+        throw lastError;
+      }
+      if (options.maxReconnectRetries > 0 && reconnectAttempt >= options.maxReconnectRetries) {
+        extras.onEvent?.({ kind: "exhausted", attempt: reconnectAttempt, delayMs: 0, error: lastError });
+        throw lastError;
+      }
+
+      // Optional wait-for-online phase. Only fires when the user opted in
+      // *and* the runtime reports offline. When we're already online — or
+      // `retryOnReconnect: false` — we skip straight to the backoff sleep.
+      if (options.retryOnReconnect && !isOnline()) {
+        extras.onEvent?.({
+          kind: "reconnectWaiting",
+          attempt: reconnectAttempt,
+          delayMs: 0,
+          error: lastError,
+        });
+        try {
+          await waitForOnline(combinedSignal, options.reconnectWaitMs);
+        } catch (waitError) {
+          if (waitError instanceof AbortedError) throw waitError;
+          extras.onEvent?.({
+            kind: "reconnectTimeout",
+            attempt: reconnectAttempt,
+            delayMs: 0,
+            error: lastError,
+          });
+          throw lastError;
+        }
+        extras.onEvent?.({
+          kind: "reconnectResumed",
+          attempt: reconnectAttempt,
+          delayMs: 0,
+        });
+      }
+
+      // Backoff sleep before the retry. Applied even after a reconnect so
+      // we don't stampede the server, and serves as the only delay between
+      // retries when there's no online-wait phase. Uses the transport-attempt
+      // curve — independent of the HTTP-lane attempt counter.
+      const delayMs = computeDelay(reconnectAttempt, options);
+      extras.onEvent?.({
+        kind: "scheduled",
+        attempt: reconnectAttempt,
+        delayMs,
+        error: lastError,
+      });
+      await sleep(delayMs, combinedSignal);
+      reconnectAttempt++;
+      log.debug("transport retry", reconnectAttempt);
+    }
+  }
 }

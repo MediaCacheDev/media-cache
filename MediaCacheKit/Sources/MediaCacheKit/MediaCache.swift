@@ -29,10 +29,119 @@ public enum DownloadPriority: Int32, Sendable {
     case background = 3
 }
 
-public enum RetryBackoff: Int32, Sendable {
-    case fixed = 0
-    case exponential = 1
-    case linear = 2
+public enum RetryBackoff: String, Sendable, Codable {
+    case fixed
+    case exponential
+    case linear
+}
+
+// MARK: - Retry Configuration
+
+/// Per–status-code override within a ``RetryConfig``.
+public struct StatusCodeRetryConfig: Sendable, Codable, Equatable {
+    /// When `false`, the engine gives up on this status code immediately.
+    public var retry: Bool?
+    /// Base backoff in milliseconds for this status. Overrides the global backoff.
+    public var backoffMs: Int64?
+    /// Max retries for this status. Overrides ``RetryConfig/maxRetries``.
+    public var maxRetries: Int?
+
+    public init(retry: Bool? = nil, backoffMs: Int64? = nil, maxRetries: Int? = nil) {
+        self.retry = retry
+        self.backoffMs = backoffMs
+        self.maxRetries = maxRetries
+    }
+}
+
+/// Unified retry policy for both cache-level and per-request configuration.
+///
+/// The policy is split into two independent "lanes":
+/// - **HTTP lane** (`enabled`, `maxRetries`, backoff fields, `perStatusCode`) —
+///   controls retries for responses with a non-zero status code (e.g. 5xx).
+///   Default is `maxRetries: 0` (no blind retries on server errors — explicit
+///   opt-in required).
+/// - **Transport lane** (`retryOnReconnect`, `reconnectWaitMs`,
+///   `maxReconnectRetries`) — controls retries for transport failures
+///   (DNS/timeout/offline). Default is `retryOnReconnect: true` with
+///   `maxReconnectRetries: 3` and an unbounded wait for the `online` event
+///   itself (`reconnectWaitMs: -1`), so a download automatically resumes when
+///   the network comes back, but a persistently failing transport (e.g. CORS
+///   refused, dead host) can't spin an unbounded retry loop.
+///
+/// Item-level overrides are shallow-merged on top of the cache-level policy:
+/// any field you leave `nil` inherits from the cache default.
+public struct RetryConfig: Sendable, Codable, Equatable {
+    // HTTP lane
+    public var enabled: Bool?
+    public var maxRetries: Int?
+    public var backoff: RetryBackoff?
+    public var backoffDelay: Int64?
+    public var maxBackoffDelay: Int64?
+    public var backoffJitter: Double?
+
+    // Transport lane
+    public var retryOnReconnect: Bool?
+    /// Reconnect wait in milliseconds. `-1` (or `nil` treated as default) = unbounded.
+    public var reconnectWaitMs: Int64?
+    /// Total cap on transport-lane retries. `nil` defers to the engine default
+    /// (`3`); `-1` = unbounded; `0` = no transport retries.
+    public var maxReconnectRetries: Int?
+
+    public var perStatusCode: [Int: StatusCodeRetryConfig]?
+
+    public init(
+        enabled: Bool? = nil,
+        maxRetries: Int? = nil,
+        backoff: RetryBackoff? = nil,
+        backoffDelay: Int64? = nil,
+        maxBackoffDelay: Int64? = nil,
+        backoffJitter: Double? = nil,
+        retryOnReconnect: Bool? = nil,
+        reconnectWaitMs: Int64? = nil,
+        maxReconnectRetries: Int? = nil,
+        perStatusCode: [Int: StatusCodeRetryConfig]? = nil
+    ) {
+        self.enabled = enabled
+        self.maxRetries = maxRetries
+        self.backoff = backoff
+        self.backoffDelay = backoffDelay
+        self.maxBackoffDelay = maxBackoffDelay
+        self.backoffJitter = backoffJitter
+        self.retryOnReconnect = retryOnReconnect
+        self.reconnectWaitMs = reconnectWaitMs
+        self.maxReconnectRetries = maxReconnectRetries
+        self.perStatusCode = perStatusCode
+    }
+
+    /// Serialises the retry config to the JSON shape expected by the C core.
+    /// Keys with `nil` values are omitted so the C side can shallow-merge them
+    /// on top of the cache-level defaults.
+    internal func toJsonString() -> String? {
+        var obj: [String: Any] = [:]
+        if let v = enabled { obj["enabled"] = v }
+        if let v = maxRetries { obj["maxRetries"] = v }
+        if let v = backoff { obj["backoff"] = v.rawValue }
+        if let v = backoffDelay { obj["backoffDelay"] = v }
+        if let v = maxBackoffDelay { obj["maxBackoffDelay"] = v }
+        if let v = backoffJitter { obj["backoffJitter"] = v }
+        if let v = retryOnReconnect { obj["retryOnReconnect"] = v }
+        if let v = reconnectWaitMs { obj["reconnectWaitMs"] = v }
+        if let v = maxReconnectRetries { obj["maxReconnectRetries"] = v }
+        if let perStatus = perStatusCode, !perStatus.isEmpty {
+            var dict: [String: [String: Any]] = [:]
+            for (code, cfg) in perStatus {
+                var entry: [String: Any] = [:]
+                if let r = cfg.retry { entry["retry"] = r }
+                if let b = cfg.backoffMs { entry["backoffMs"] = b }
+                if let m = cfg.maxRetries { entry["maxRetries"] = m }
+                dict[String(code)] = entry
+            }
+            obj["perStatusCode"] = dict
+        }
+        guard !obj.isEmpty else { return nil }
+        guard let data = try? JSONSerialization.data(withJSONObject: obj, options: []) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
 }
 
 public enum EventType: Int32, Sendable {
@@ -113,11 +222,10 @@ public struct CacheConfig: @unchecked Sendable {
     public let maxConcurrentDownloads: Int
     public let cleanupIntervalMs: Int64
     public let debug: Bool
-    public let retryEnabled: Bool
-    public let retryMaxRetries: Int
-    public let retryBackoff: RetryBackoff
-    public let retryBackoffDelayMs: Int64
-    public let retryOnReconnect: Bool
+    /// Retry policy for this cache. See ``RetryConfig`` for details.
+    /// `nil` means "use native defaults": HTTP lane off (`maxRetries: 0`),
+    /// transport lane on (`retryOnReconnect: true`, unbounded wait).
+    public let retry: RetryConfig?
     public let evictionPolicy: EvictionPolicyProtocol
     public let proactiveSweep: ProactiveSweepConfig
     public let idleCacheDecay: IdleCacheDecayConfig
@@ -146,11 +254,7 @@ public struct CacheConfig: @unchecked Sendable {
         maxConcurrentDownloads: Int = 6,
         cleanupIntervalMs: Int64 = 3_600_000,
         debug: Bool = false,
-        retryEnabled: Bool = false,
-        retryMaxRetries: Int = 3,
-        retryBackoff: RetryBackoff = .exponential,
-        retryBackoffDelayMs: Int64 = 1000,
-        retryOnReconnect: Bool = true,
+        retry: RetryConfig? = nil,
         evictionPolicy: EvictionPolicyProtocol = DecayEvictionPolicy(),
         proactiveSweep: ProactiveSweepConfig = ProactiveSweepConfig(),
         idleCacheDecay: IdleCacheDecayConfig = IdleCacheDecayConfig(),
@@ -172,11 +276,7 @@ public struct CacheConfig: @unchecked Sendable {
         self.maxConcurrentDownloads = maxConcurrentDownloads
         self.cleanupIntervalMs = cleanupIntervalMs
         self.debug = debug
-        self.retryEnabled = retryEnabled
-        self.retryMaxRetries = retryMaxRetries
-        self.retryBackoff = retryBackoff
-        self.retryBackoffDelayMs = retryBackoffDelayMs
-        self.retryOnReconnect = retryOnReconnect
+        self.retry = retry
         self.evictionPolicy = evictionPolicy
         self.proactiveSweep = proactiveSweep
         self.idleCacheDecay = idleCacheDecay
@@ -229,6 +329,10 @@ public struct GetOptions: Sendable {
     public let resolveSignedUrl: SignedUrlResolver?
     public let pinned: Bool
     public let includeQueryString: Bool?
+    /// Per-request retry override. Any field left `nil` inherits from the
+    /// cache-level ``CacheConfig/retry`` (shallow merge performed in the native
+    /// layer).
+    public let retry: RetryConfig?
 
     public init(
         strategy: CacheStrategy = .cacheFirst,
@@ -239,7 +343,8 @@ public struct GetOptions: Sendable {
         headers: [String: String] = [:],
         resolveSignedUrl: SignedUrlResolver? = nil,
         pinned: Bool = false,
-        includeQueryString: Bool? = nil
+        includeQueryString: Bool? = nil,
+        retry: RetryConfig? = nil
     ) {
         self.strategy = strategy
         self.ttl = ttl
@@ -250,6 +355,7 @@ public struct GetOptions: Sendable {
         self.resolveSignedUrl = resolveSignedUrl
         self.pinned = pinned
         self.includeQueryString = includeQueryString
+        self.retry = retry
     }
 }
 
@@ -366,11 +472,7 @@ public final class MediaCache: @unchecked Sendable {
             maxConcurrentDownloads: Int32(config.maxConcurrentDownloads),
             cleanupIntervalMs: config.cleanupIntervalMs,
             debug: config.debug,
-            retryEnabled: config.retryEnabled,
-            retryMaxRetries: Int32(config.retryMaxRetries),
-            retryBackoff: config.retryBackoff.rawValue,
-            retryBackoffDelayMs: config.retryBackoffDelayMs,
-            retryOnReconnect: config.retryOnReconnect,
+            retryConfigJson: config.retry?.toJsonString(),
             evictionPolicy: evictionType,
             decayHalfLifeMs: decayHalfLifeMs,
             sizeWeight: sizeWeight,
@@ -435,6 +537,7 @@ public final class MediaCache: @unchecked Sendable {
         if let iq = options.includeQueryString {
             mcOpts.includeQueryString = iq ? 1 : 0
         }
+        mcOpts.retryConfigJson = options.retry?.toJsonString()
 
         if let resolver = options.resolveSignedUrl {
             mcOpts.resolveSignedUrl = { key in

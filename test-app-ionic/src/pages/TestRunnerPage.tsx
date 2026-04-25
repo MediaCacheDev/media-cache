@@ -1272,6 +1272,154 @@ const TestRunnerPage: React.FC = () => {
         }
       },
     },
+    // ── Retry (HTTP lane via /retry/* endpoints) ─────────────────
+    //
+    // Mirrors the Playwright (web), Detox (RN) and Flutter integration
+    // suites. Exercises the `retry: RetryConfig` field end-to-end through
+    // the Capacitor plugin → native MediaCacheKit / mediacache-android →
+    // C++ libmediacache. The transport lane (status==0 + retryOnReconnect)
+    // is covered by Swift / Kotlin instrumented suites that can drive
+    // ConnectivityObserver state directly.
+    {
+      id: 'retry-http-recovers',
+      label: 'Retry: cache-level maxRetries=2 recovers after 503×2',
+      fn: async (): Promise<Result> => {
+        const id = 'ionic-recovers';
+        await CapacitorHttp.request({
+          url: `${TEST_SERVER}/retry/reset?id=${id}`,
+          method: 'POST',
+        });
+        const { cacheId: smallId } = await MediaCache.create({
+          config: {
+            name: `retry_recovers_${Date.now()}`,
+            maxSizeBytes: 10 * 1024 * 1024,
+            retry: {
+              enabled: true,
+              maxRetries: 2,
+              backoff: 'fixed',
+              backoffDelay: 20,
+            },
+          },
+        });
+        try {
+          const url = `${TEST_SERVER}/retry/flaky?fail=2&id=${id}&t=${Date.now()}`;
+          const r = await MediaCache.get({ cacheId: smallId, url });
+          return {
+            ok: !!r && !r.fromCache && (r.sizeBytes ?? 0) > 0,
+            data: { fromCache: r?.fromCache, sizeBytes: r?.sizeBytes },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: smallId });
+        }
+      },
+    },
+    {
+      id: 'retry-default-no-retry',
+      label: 'Retry: default policy (maxRetries=0) does NOT retry on 503',
+      fn: async (): Promise<Result> => {
+        const id = 'ionic-default';
+        await CapacitorHttp.request({
+          url: `${TEST_SERVER}/retry/reset?id=${id}`,
+          method: 'POST',
+        });
+        // No retry config → engine default `maxRetries: 0`. A single 503
+        // must surface as a fetch failure (no successful cache write).
+        const { cacheId: smallId } = await MediaCache.create({
+          config: { name: `retry_default_${Date.now()}` },
+        });
+        try {
+          const url = `${TEST_SERVER}/retry/flaky?fail=1&id=${id}&t=${Date.now()}`;
+          let r: Awaited<ReturnType<typeof MediaCache.get>> | null = null;
+          try {
+            r = await MediaCache.get({ cacheId: smallId, url });
+          } catch {
+            // Expected: a single 503 surfaces as a fetch failure.
+          }
+          const recovered = !!r && !r.fromCache && (r.sizeBytes ?? 0) > 0;
+          return {
+            ok: !recovered,
+            data: { recovered, sizeBytes: r?.sizeBytes ?? null },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: smallId });
+        }
+      },
+    },
+    {
+      id: 'retry-per-request-override',
+      label: 'Retry: per-request retry overrides cache-level (shallow merge)',
+      fn: async (): Promise<Result> => {
+        const id = 'ionic-override';
+        await CapacitorHttp.request({
+          url: `${TEST_SERVER}/retry/reset?id=${id}`,
+          method: 'POST',
+        });
+        const { cacheId: smallId } = await MediaCache.create({
+          config: {
+            name: `retry_override_${Date.now()}`,
+            retry: {
+              enabled: true,
+              maxRetries: 0, // cache-level: retries off
+              backoff: 'fixed',
+              backoffDelay: 5,
+            },
+          },
+        });
+        try {
+          const url = `${TEST_SERVER}/retry/flaky?fail=1&id=${id}&t=${Date.now()}`;
+          const r = await MediaCache.get({
+            cacheId: smallId,
+            url,
+            options: {
+              retry: {
+                maxRetries: 2,
+                backoff: 'fixed',
+                backoffDelay: 5,
+              },
+            },
+          });
+          return {
+            ok: !!r && !r.fromCache && (r.sizeBytes ?? 0) > 0,
+            data: { fromCache: r?.fromCache, sizeBytes: r?.sizeBytes },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: smallId });
+        }
+      },
+    },
+    {
+      id: 'retry-exhausted',
+      label: 'Retry: maxRetries=1 exhausted on /retry/always-fail',
+      fn: async (): Promise<Result> => {
+        const { cacheId: smallId } = await MediaCache.create({
+          config: {
+            name: `retry_exhausted_${Date.now()}`,
+            retry: {
+              enabled: true,
+              maxRetries: 1,
+              backoff: 'fixed',
+              backoffDelay: 5,
+            },
+          },
+        });
+        try {
+          const url = `${TEST_SERVER}/retry/always-fail?t=${Date.now()}`;
+          let r: Awaited<ReturnType<typeof MediaCache.get>> | null = null;
+          try {
+            r = await MediaCache.get({ cacheId: smallId, url });
+          } catch {
+            // Expected: always-503 exhausts retries → fetch failure.
+          }
+          const recovered = !!r && !r.fromCache && (r.sizeBytes ?? 0) > 0;
+          return {
+            ok: !recovered,
+            data: { recovered, sizeBytes: r?.sizeBytes ?? null },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: smallId });
+        }
+      },
+    },
     {
       id: 'policy-evict-none',
       label: 'policy: evict-none preserves every entry past budget',

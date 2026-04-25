@@ -95,6 +95,9 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 @property (nonatomic) BOOL pinned;
 @property (nonatomic, copy, nullable) MCSignedUrlResolverBlock resolveSignedUrl;
 @property (nonatomic) int includeQueryString;  // tri-state: -1=config default, 0=false, 1=true
+/// JSON-encoded RetryPolicy override. See CMediaCache.h for schema.
+/// Nil = use cache-level policy. Partial objects shallow-merge over the cache policy.
+@property (nonatomic, copy, nullable) NSString *retryConfigJson;
 @end
 
 @interface MCStreamingSession : NSObject
@@ -112,11 +115,7 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
            maxConcurrentDownloads:(int)maxDownloads
               cleanupIntervalMs:(int64_t)cleanupMs
                            debug:(BOOL)debug
-                    retryEnabled:(BOOL)retryEnabled
-                  retryMaxRetries:(int)retryMaxRetries
-                    retryBackoff:(int32_t)retryBackoff
-               retryBackoffDelayMs:(int64_t)retryBackoffDelayMs
-              retryOnReconnect:(BOOL)retryOnReconnect
+                 retryConfigJson:(nullable NSString *)retryConfigJson
                   evictionPolicy:(int32_t)evictionPolicy
                decayHalfLifeMs:(int64_t)decayHalfLifeMs
                       sizeWeight:(double)sizeWeight

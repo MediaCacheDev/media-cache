@@ -13,9 +13,7 @@ object NativeBridge {
         defaultStrategy: Int, defaultTTL: Long,
         maxConcurrentDownloads: Int, cleanupIntervalMs: Long,
         debug: Int, ignoreServerHeaders: Int, httpExecutor: Any,
-        retryEnabled: Int, retryMaxRetries: Int,
-        retryBackoff: Int, retryBackoffDelayMs: Long,
-        retryOnReconnect: Int, connectivityPtr: Long,
+        retryConfigJson: String?, connectivityPtr: Long,
         evictionPolicy: Int, decayHalfLifeMs: Long,
         sizeWeight: Double, ageWeight: Double,
         customEvictionPolicyPtr: Long,
@@ -97,7 +95,8 @@ object NativeBridge {
         tags: Array<String>, headerKeys: Array<String>, headerValues: Array<String>,
         resolver: Any?,
         pinned: Int,
-        includeQueryString: Int
+        includeQueryString: Int,
+        retryConfigJson: String?
     ): String
     external fun has(ptr: Long, key: String): Boolean
     external fun invalidate(ptr: Long, key: String)

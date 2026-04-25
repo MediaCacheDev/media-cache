@@ -612,6 +612,9 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     req.rangeEnd = -1;
     req.priority = opts.priority;
     req.headers = opts.headers;
+    if (opts.retry.has_value()) {
+        req.retryOverride = opts.retry;
+    }
 
     // Conditional request: send If-None-Match / If-Modified-Since for revalidation.
     // Skip for network-only — always wants a full fresh response.

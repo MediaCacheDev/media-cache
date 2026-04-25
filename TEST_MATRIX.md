@@ -533,13 +533,124 @@ The codebase has **four overlapping prefetch concepts** with inconsistent naming
 
 ## 13. Retry & Connectivity
 
-| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS |
-|---------|--------|------------|--------|-------|
-| **Fixed/exponential/linear backoff** | ✅ test_retry | ❌ | ❌ | ✅ retry.test (24 cases) |
-| **Per-status retry rules** | ✅ test_retry | ❌ | ❌ | ✅ retry.test |
-| **ConnectivityObserver** | ✅ test_retry | ⚠️ ConnectivityBridgeTest (4 cases: zero-ptr guard, construction, stop safety, double-stop) — JVM only, no real ConnectivityManager | ❌ | ➖ (browser online/offline) |
-| **OkHttp execution** | ➖ | ✅ OkHttpExecutorTest (14 cases: execute, headers, 404, errors, HEAD/POST, streaming lifecycle, cancel, large body) | ➖ | ➖ |
-| **Resumable downloads** | ➖ | ❌ | ❌ | ✅ resumable-downloads.test (6) |
+> **Unified `RetryConfig` shipped (2026-04).** One shape at cache-level (`CacheConfig.retry`) and per-request (`GetOptions.retry`), shallow-merged on the native side. Two independent lanes: **HTTP** (default `maxRetries: 0` — explicit opt-in) and **transport** (default `retryOnReconnect: true`, `maxReconnectRetries: 3`, unbounded `reconnectWaitMs`). `retryOnReconnect` toggles wait-for-online; `maxReconnectRetries` bounds total transport retries. Complex configs cross the C ABI as a JSON string via `mediacache::parseRetryPolicyJson`; scalar legacy fields removed. See README §Retry & PRE_RELEASE_AUDIT §A7.
+
+| Feature | L0 C++ | L1 Android | L1 iOS | L2 JS | RN | Flutter | Capacitor |
+|---------|--------|------------|--------|-------|-----|---------|-----------|
+| **Fixed/exponential/linear backoff** | ✅ test_retry | ✅ `MediaCacheParsingTest` (RetryConfig round-trip) + `RetryInstrumentedTest` (e2e) | ✅ `RetryConfigJsonTests` + `RetryHttpLaneTests` (Swift → C API → C++ E2E) | ✅ retry.test (26 cases) + Playwright `retry.spec.ts` (6) | ✅ MediaCache.test (JSON roundtrip) + Detox e2e (4 retry cases) | ✅ media_cache_channel_test + integration_test (4 retry cases) | ✅ index-proxy.test (forward RetryConfig) + Maestro (4 retry flows) |
+| **Backoff jitter + maxBackoffDelay clamp** | ✅ test_retry (ComputeBackoff) | ➖ (inherits core) | ➖ (inherits core) | ✅ retry.test (computeDelay cases) | ➖ | ➖ | ➖ |
+| **HTTP-lane `perStatusCode` overrides** | ✅ test_retry (PerStatus + PerRequest override) | ✅ Parsing test + `RetryInstrumentedTest.perStatusCodeOverrideOpensRetryLaneForSpecificCode` | ✅ Obj-C++ helper + `RetryHttpLaneTests.testPerStatusCodeOverrideOpensRetryLaneForSpecificCode` | ✅ retry.test + Playwright `retry.spec.ts` | ✅ JSON roundtrip | ✅ channel payload test | ✅ full shape forwarded |
+| **Cache-level vs item-level shallow merge** | ✅ test_retry (PerRequestRetryOverride_WinsOverCacheDefault) | ✅ via `jni_bridge` + `RetryInstrumentedTest.perRequestRetryOverridesCacheLevel` + `perRequestEnabledFalseDisablesRetries` | ✅ `MCNativeCache.mm` + `RetryHttpLaneTests.testPerRequestRetryOverridesCacheLevel` + `testPerRequestEnabledFalseDisablesRetries` | ✅ retry.test (applyOverlay) + Playwright | ✅ Detox `retry-per-request-override` (cache-level retries=0 + per-request=2 recovers) | ✅ integration_test `per-request retry overrides cache-level (shallow merge)` | ✅ Maestro `54-retry-per-request-override` |
+| **Cache-level `maxRetries` recovers after 503×N** | ✅ test_retry | ✅ `RetryInstrumentedTest.cacheLevelMaxRetriesRecoversAfter503` | ✅ `RetryHttpLaneTests.testRetrySucceedsOnThirdAttempt` | ✅ Playwright `retry.spec.ts` | ✅ Detox `retry-http-recovers` | ✅ integration_test `cache-level maxRetries=2 recovers after 503×2` | ✅ Maestro `52-retry-http-recovers` |
+| **Default policy (`maxRetries: 0`) does NOT retry** | ✅ test_retry (DefaultHttpLane_NoRetriesOn500) | ✅ `RetryInstrumentedTest.defaultPolicyDoesNotRetryOn503` | ✅ `RetryHttpLaneTests.testDefaultMaxRetriesZeroNoRetry` | ✅ Playwright `retry.spec.ts` | ✅ Detox `retry-default-no-retry` | ✅ integration_test `default policy (maxRetries=0) does NOT retry on 503` | ✅ Maestro `53-retry-default-no-retry` |
+| **Exhausted retries (always-503)** | ✅ test_retry | ✅ `RetryInstrumentedTest.exhaustedRetriesOnAlwaysFail` | ✅ `RetryHttpLaneTests.testExhaustedRetriesAfterMaxRetries` | ✅ Playwright `retry.spec.ts` | ✅ Detox `retry-exhausted` | ✅ integration_test `maxRetries=1 exhausted on /retry/always-fail` | ✅ Maestro `55-retry-exhausted` |
+| **Transport-lane `retryOnReconnect` (unbounded wait)** | ✅ test_retry (WaitForOnline_Unbounded, TransportLane_ReconnectWaitsAndResumes) | ⚠️ ConnectivityBridgeTest (4 cases) — JVM only | ❌ | ✅ retry.test + Playwright `retry-reconnect.spec.ts` (waits while offline, resumes on online) | ➖ | ➖ | ➖ (browser online/offline) |
+| **Transport-lane `reconnectWaitMs` timeout** | ✅ test_retry (TransportLane_ReconnectTimeout) | ➖ | ➖ | ✅ retry.test + Playwright `retry-reconnect.spec.ts` (bounded wait timeout) | ➖ | ➖ | ➖ |
+| **Cancellation interrupts backoff sleep** | ✅ test_retry (CancelDuringBackoff_StopsFurtherAttempts) | ➖ | ➖ | ✅ retry.test (AbortSignal mid-backoff) + Playwright `retry-reconnect.spec.ts` (AbortSignal cancels pending reconnect wait — surfaced + fixed `onCallerAbort` → `queueHandle.cancel()` bug) | ➖ | ➖ | ➖ |
+| **Retry events (scheduled/reconnect*/exhausted)** | ✅ test_retry (RetryEvents_EmitScheduledAndExhausted) | ➖ | ➖ | ✅ retry.test (full lifecycle) + Playwright `retry.spec.ts` (`downloadFailed` event sequence on exhausted retries) | ➖ | ➖ | ➖ |
+| **ConnectivityObserver** | ✅ test_retry | ⚠️ ConnectivityBridgeTest (4 cases) — JVM only | ✅ XCTest (testConnectivityBridgeStartStop, NWPathMonitor) | ➖ (browser online/offline) | ➖ | ➖ | ➖ |
+| **OkHttp execution** | ➖ | ✅ OkHttpExecutorTest (14 cases) | ➖ | ➖ | ➖ | ➖ | ➖ |
+| **Resumable downloads** | ➖ | ❌ | ❌ | ✅ resumable-downloads.test (6) | ➖ | ➖ | ➖ |
+
+### Retry test coverage — what's done vs planned
+
+Unit / parsing coverage is comprehensive at the contract surface; end-to-end
+coverage through the tester apps is still missing. The current plan:
+
+**Shipped (2026-04)**
+
+- **C++** (`libmediacache/tests/test_retry.cpp`) — ComputeBackoff (jitter /
+  clamp), PerStatus + PerRequest override, two-lane split, cancel during
+  backoff, `WaitForOnline_Unbounded`, reconnect wait + timeout, retry-event
+  emission. Build & run via `ctest -R Retry`.
+- **JS core** (`packages/media-cache/src/__tests__/retry.test.ts`) — 26 cases
+  covering `resolveRetryOptions` overlay semantics, event lifecycle,
+  `AbortSignal` merging, transport lane, `perStatusCode`.
+- **Kotlin** (`mediacache-android/.../MediaCacheParsingTest.kt`) —
+  `RetryConfig.fromJsonString` round-trip, null / blank / malformed input,
+  unknown-field ignore.
+- **Capacitor TS** (`capacitor-media-cache/src/__tests__/index-proxy.test.ts`) —
+  full two-lane `RetryConfig` + `perStatusCode` forwards unchanged through
+  `create()` and per-request through `get()`.
+- **RN TS** (`media-cache-react-native/src/__tests__/MediaCache.test.ts`) —
+  `serializeConfig` emits `retryConfigJson` with the correct shape.
+- **Flutter channel test** — `retryConfigJson` generated for `init()` + `get()`
+  payloads (existing `media_cache_channel_test.dart`).
+
+**E2E passes — status**
+
+1. ✅ **Playwright (web, HTTP lane)** — `packages/media-cache/e2e/retry.spec.ts`
+   (6 tests). Uses the stateful `/cdn/flaky/:key?failUntil=N&status=S` endpoint
+   (`vite.config.ts` request-counter plugin). Covers: retry-success-on-3rd,
+   default `maxRetries: 0` no-retry, `perStatusCode` unlocks 429, per-request
+   override, exhausted retries (final `downloadFailed` sequence), fast-fail
+   `enabled: false`.
+2. ✅ **Playwright (web, transport lane — reconnect)** —
+   `packages/media-cache/e2e/retry-reconnect.spec.ts` (4 tests). Uses
+   `context.setOffline()` to flip connectivity. Covers: waits-while-offline /
+   resume-on-online, `reconnectWaitMs` bounded timeout, `retryOnReconnect:
+   false` fast-fail, **AbortSignal-interrupts-pending-reconnect-wait** (this
+   one surfaced a real propagation bug in `media-cache.ts`'s `onCallerAbort`
+   that also needed to `queueHandle.cancel()` — now fixed; unit suite green).
+3. ✅ **iOS XCTest** — `MediaCacheKit/Tests/.../RetryTests.swift` (10 tests).
+   Two classes: `RetryConfigJsonTests` (3 — `toJsonString` shape: nil-field
+   omission, every-field serialisation, empty-config → nil) and
+   `RetryHttpLaneTests` (7 — retry-success-on-3rd, default-no-retry,
+   exhausted-retries, `perStatusCode` opens 429, per-request override, per-
+   request `enabled:false`, non-retriable 4xx). All go through the real Swift
+   → `retry_config_json` → C-API → C++ `StrategyEngine` stack with a
+   `NWListener`-based embedded HTTP server.
+4. ✅ **Android instrumented** — `mediacache-android/src/androidTest/.../
+   RetryInstrumentedTest.kt` (7 tests). Mirror of iOS `RetryHttpLaneTests`
+   through `MediaCache.getBlocking` against `MockWebServer`. Compiles clean
+   (also fixed two pre-existing `NativeBridgeInstrumentedTest` call-sites
+   that still used the old 6-scalar retry arity on `createCacheWithHttp`;
+   now `null, 0L` for `retryConfigJson, connectivityPtr`). Runs next time
+   a device/emulator is attached.
+
+5. ✅ **Detox (RN tester app)** — `test-app-rn/e2e/cache-integration.test.ts`
+   adds 4 HTTP-lane cases (`Retry: cache-level maxRetries=2 recovers after
+   503×2`, `Retry: default policy does NOT retry on 503`, `Retry: per-request
+   retry overrides cache-level`, `Retry: maxRetries=1 exhausted on
+   /retry/always-fail`). Drives the real `MediaCache.create` /
+   `MediaCache.get` path through `media-cache-react-native` →
+   `mediacache-android` / `MediaCacheKit` → C++ libmediacache. Hits the
+   deterministic `/retry/flaky?fail=N&id=…` and `/retry/always-fail`
+   endpoints (`test-server/index.js`). Both iOS (`make e2e-rn-ios`) and
+   Android (`npx detox test -c android.emu.debug` after `adb reverse
+   tcp:8081`) green — full 58-test suite passes.
+6. ✅ **Flutter integration_test (Flutter tester app)** —
+   `test-app-flutter/integration_test/media_cache_test.dart` has a `Retry
+   (HTTP lane)` group with the same 4 cases. Driven via real
+   `MediaCache.create` / `MediaCache.get` through `flutter_media_cache` →
+   native plugins → C++ libmediacache. Each test resets the deterministic
+   counter via `POST /retry/reset?id=…` then exercises the flaky/always-fail
+   endpoints. Runs green via `make e2e-flutter-android` (66 tests pass total).
+7. ✅ **Maestro (Ionic tester app)** —
+   `test-app-ionic/.maestro/52-retry-http-recovers.yaml` through `55-retry-
+   exhausted.yaml` mirror the same 4 ops (registered in
+   `test-app-ionic/src/pages/TestRunnerPage.tsx`) through the Capacitor
+   plugin → native MediaCacheKit / mediacache-android → C++ libmediacache.
+   All 4 flows green on both iOS and Android emulators. The transport lane
+   (status==0 + `retryOnReconnect`) is covered by Swift / Kotlin
+   instrumented suites that can drive `ConnectivityObserver` state directly,
+   so it doesn't repeat at the Maestro layer.
+
+**Still open**
+
+8. **Connectivity reconnect e2e — native side.** C++ test + iOS
+   `NWPathConnectivityBridge` XCTest already cover the observer start/stop,
+   and Playwright covers the behaviour end-to-end on the web lane. What's
+   still missing is the through-the-native-stack test that stalls a real
+   download while offline and asserts it resumes when `NWPathMonitor` /
+   `ConnectivityManager` flips back to online.
+
+Rationale for shipping unit-first: the JSON schema is the contract boundary;
+every native layer round-trips through `mediacache::parseRetryPolicyJson` /
+`RetryConfig.fromJsonString` / `parseRetryConfig` / `RetryConfig.fromJson`.
+If the unit tests agree on the schema and the C++ tests agree on the
+behaviour, the remaining failure modes are plumbing — exactly what the e2e
+passes above are designed to catch.
 
 ---
 

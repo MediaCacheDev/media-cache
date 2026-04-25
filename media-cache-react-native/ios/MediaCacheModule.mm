@@ -3,6 +3,8 @@
 #include <CMediaCache/mediacache/media_cache.h>
 #include <CMediaCache/mediacache/eviction_policy.h>
 #include <CMediaCache/mediacache/cache_plugin.h>
+#include <CMediaCache/mediacache/connectivity_observer.h>
+#include <CMediaCache/mediacache/retry_policy_json.h>
 #include <CMediaCache/URLSessionPlatformHttp.h>
 #include <memory>
 #include <string>
@@ -432,6 +434,21 @@ RCT_EXPORT_METHOD(create:(NSDictionary *)config
                 }
             }
 
+            // Retry policy (JSON string from JS; shallow-merged into cache defaults)
+            {
+                NSString *retryJson = config[@"retryConfigJson"];
+                if ([retryJson isKindOfClass:[NSString class]] && retryJson.length > 0) {
+                    mediacache::parseRetryPolicyJson(
+                        std::string_view([retryJson UTF8String], retryJson.length),
+                        cfg.retryPolicy);
+                }
+            }
+
+            // Connectivity observer — wired whenever the transport lane may wait.
+            if (cfg.retryPolicy.retryOnReconnect) {
+                cfg.connectivity = std::make_shared<mediacache::ConnectivityObserver>();
+            }
+
             // Video chunking
             if ([config[@"videoChunkingEnabled"] boolValue]) {
                 cfg.videoChunking.enabled = true;
@@ -536,6 +553,20 @@ RCT_EXPORT_METHOD(get:(double)instanceId
 
             if (options[@"includeQueryString"]) {
                 opts.includeQueryString = [options[@"includeQueryString"] boolValue] ? 1 : 0;
+            }
+
+            // Per-request retry override — shallow-merge cache-level policy
+            // with the caller-provided JSON so omitted fields keep defaults.
+            {
+                NSString *retryJson = options[@"retryConfigJson"];
+                if ([retryJson isKindOfClass:[NSString class]] && retryJson.length > 0) {
+                    mediacache::RetryPolicy merged = cache->retryPolicy();
+                    if (mediacache::parseRetryPolicyJson(
+                            std::string_view([retryJson UTF8String], retryJson.length),
+                            merged)) {
+                        opts.retry = merged;
+                    }
+                }
             }
 
             auto r = cache->get(std::string(url.UTF8String), opts);

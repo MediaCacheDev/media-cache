@@ -25,7 +25,8 @@ export { MemoryStorageAdapter } from "./storage/memory-storage.js";
 export { CacheEventEmitter } from "./event-emitter.js";
 export { resolveCacheKey, normalizeUrl, resolveFilename } from "./cache-key.js";
 export { withRetry, computeDelay, resolveRetryOptions } from "./retry.js";
-export type { RetryOptions, StatusCodeRetryConfig as RetryStatusCodeConfig } from "./retry.js";
+export type { RetryOptions, RetryEvent, RetryEventKind, RetryEventCallback, WithRetryExtras } from "./retry.js";
+export type { StatusCodeRetryConfig as RetryStatusCodeConfig } from "./types.js";
 export { createLogger } from "./logger.js";
 export type { CacheLogger } from "./logger.js";
 export {

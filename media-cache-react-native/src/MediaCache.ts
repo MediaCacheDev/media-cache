@@ -16,7 +16,6 @@ import type {
   DownloadMode,
   ByteRange,
   StreamingSessionInfo,
-  RetryBackoff,
   SignedUrlResolver,
 } from './types';
 
@@ -26,12 +25,6 @@ const STRATEGY_MAP: Record<CacheStrategy, number> = {
   'stale-while-revalidate': 2,
   'cache-only': 3,
   'network-only': 4,
-};
-
-const BACKOFF_MAP: Record<RetryBackoff, number> = {
-  fixed: 0,
-  exponential: 1,
-  linear: 2,
 };
 
 const EVENT_TYPE_MAP: Record<EventType, number> = {
@@ -65,11 +58,7 @@ export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
     maxConcurrentDownloads: config.maxConcurrentDownloads ?? 6,
     cleanupIntervalMs: config.cleanupIntervalMs ?? 3_600_000,
     debug: config.debug ?? false,
-    retryEnabled: config.retryEnabled ?? false,
-    retryMaxRetries: config.retryMaxRetries ?? 3,
-    retryBackoff: BACKOFF_MAP[config.retryBackoff ?? 'exponential'],
-    retryBackoffDelayMs: config.retryBackoffDelayMs ?? 1000,
-    retryOnReconnect: config.retryOnReconnect ?? false,
+    retryConfigJson: config.retry ? JSON.stringify(config.retry) : null,
     evictionPolicy: config.evictionPolicy ?? 'decay',
     decayHalfLifeMs: config.decayHalfLifeMs ?? 604_800_000,
     sizeWeight: config.sizeWeight ?? 0,
@@ -205,6 +194,7 @@ export class MediaCache {
     if (opts?.headers && Object.keys(opts.headers).length > 0) nativeOpts.headers = opts.headers;
     if (opts?.pinned) nativeOpts.pinned = true;
     if (opts?.includeQueryString !== undefined) nativeOpts.includeQueryString = opts.includeQueryString;
+    if (opts?.retry) nativeOpts.retryConfigJson = JSON.stringify(opts.retry);
 
     const callNative = async (u: string): Promise<CacheResult | null> => {
       try {

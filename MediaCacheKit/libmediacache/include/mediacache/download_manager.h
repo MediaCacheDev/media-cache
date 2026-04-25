@@ -12,6 +12,7 @@
 #include <mutex>
 #include <condition_variable>
 #include <atomic>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -26,6 +27,34 @@ struct DownloadRequest {
     int64_t rangeEnd = -1;
     DownloadPriority priority = DownloadPriority::Normal;
     std::unordered_map<std::string, std::string> headers;
+    /** Optional per-request retry policy override. When set, fully replaces
+     *  the DownloadManager's default policy for this request — hosts are
+     *  expected to merge cache-level and item-level configs before enqueuing. */
+    std::optional<RetryPolicy> retryOverride;
+};
+
+/**
+ * Structured retry event emitted by the DownloadManager for observability.
+ * Hosts map these to application-level events (see event_emitter.h).
+ */
+enum class RetryEventKind {
+    Scheduled,          // about to sleep for `delayMs` before attempt `attempt`
+    ReconnectWaiting,   // offline; blocked on ConnectivityObserver
+    ReconnectResumed,   // connectivity returned; will now retry
+    ReconnectTimeout,   // reconnectWaitMs elapsed without recovery
+    Exhausted,          // no more attempts; giving up
+};
+
+struct RetryEvent {
+    std::string key;
+    std::string url;
+    RetryEventKind kind = RetryEventKind::Scheduled;
+    int attempt = 0;          // 0-indexed; the upcoming attempt number
+    int maxAttempts = 0;      // resolved maxRetries for this lane
+    int64_t delayMs = 0;      // scheduled backoff (Scheduled) or wait (ReconnectWaiting)
+    int httpStatus = 0;       // HTTP status that triggered retry (0 = transport)
+    std::string errorMessage; // last attempt's error
+    std::string lane;         // "http" | "transport"
 };
 
 struct DownloadProgress {
@@ -98,6 +127,9 @@ public:
 
     void setRetryCallback(std::function<void()> cb);
 
+    using RetryEventCallback = std::function<void(const RetryEvent&)>;
+    void setRetryEventCallback(RetryEventCallback cb);
+
 private:
     struct QueueEntry {
         DownloadRequest request;
@@ -117,6 +149,9 @@ private:
 
     mutable std::mutex mutex_;
     std::condition_variable cv_;
+    /** Interruptible condvar for in-progress retry backoff sleeps. Woken by
+     *  stop(), cancel(), cancelAll(), so waits abort promptly. */
+    std::condition_variable retryCv_;
     std::priority_queue<QueueEntry, std::vector<QueueEntry>, std::greater<QueueEntry>> queue_;
     std::unordered_map<std::string, bool> cancelled_;
     std::unordered_map<std::string, DownloadPriority> priorityOverrides_;
@@ -141,11 +176,18 @@ private:
     TotalSizeCallback totalSizeCb_;
     DataWrittenCallback dataWrittenCb_;
     std::function<void()> retryCb_;
+    RetryEventCallback retryEventCb_;
 
     void workerLoop();
     void executeDownload(QueueEntry entry);
     DownloadResult executeSingleAttempt(QueueEntry& entry);
-    bool shouldRetry(int attempt, int httpStatus, const std::string& errorMsg) const;
+    /** Sleep up to `ms` on retryCv_ — wakes early if the engine stops or the
+     *  key is cancelled. Returns true if the wait completed normally, false
+     *  if it was interrupted. */
+    bool interruptibleSleep(const std::string& key, int64_t ms);
+    /** Returns true if the given key has a pending cancel flag set. */
+    bool isKeyCancelled(const std::string& key) const;
+    void emitRetryEvent(const RetryEvent& ev);
     int64_t parseTotalSizeFromHeaders(const std::unordered_map<std::string, std::string>& headers,
                                        int statusCode) const;
 };

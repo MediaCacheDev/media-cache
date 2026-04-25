@@ -35,6 +35,7 @@ import com.mediacache.NativeBridge
 import com.mediacache.NativeCustomCachePlugin
 import com.mediacache.NativeCustomEvictionPolicy
 import com.mediacache.ProactiveSweepConfig
+import com.mediacache.RetryConfig
 import com.mediacache.VideoChunkingConfig
 import com.mediacache.VideoDownloadMode
 import kotlinx.coroutines.CoroutineScope
@@ -275,12 +276,7 @@ class MediaCachePlugin : Plugin() {
             }
         }
 
-        val retryBackoffStr = config.optString("retryBackoff", "exponential")
-        val retryBackoff = when (retryBackoffStr) {
-            "fixed" -> com.mediacache.RetryBackoff.FIXED
-            "linear" -> com.mediacache.RetryBackoff.LINEAR
-            else -> com.mediacache.RetryBackoff.EXPONENTIAL
-        }
+        val retryConfig = parseRetryConfig(config.optJSONObject("retry"))
 
         val cacheConfig = CacheConfig(
             basePath = basePath,
@@ -290,11 +286,7 @@ class MediaCachePlugin : Plugin() {
             maxConcurrentDownloads = config.optInt("maxConcurrentDownloads", 6),
             cleanupIntervalMs = config.optLong("cleanupIntervalMs", 3_600_000),
             debug = config.optBoolean("debug", false),
-            retryEnabled = config.optBoolean("retryEnabled", false),
-            retryMaxRetries = config.optInt("retryMaxRetries", 3),
-            retryBackoff = retryBackoff,
-            retryBackoffDelayMs = config.optLong("retryBackoffDelayMs", 1000),
-            retryOnReconnect = config.optBoolean("retryOnReconnect", true),
+            retry = retryConfig,
             evictionPolicy = evictionPolicy,
             proactiveSweep = proactiveSweep,
             idleCacheDecay = idleCacheDecay,
@@ -349,6 +341,7 @@ class MediaCachePlugin : Plugin() {
                         headers = headersMap,
                         pinned = opts.optBoolean("pinned", false),
                         includeQueryString = includeQs,
+                        retry = parseRetryConfig(opts.optJSONObject("retry")),
                     ),
                 )
                 val ret = JSObject()
@@ -1067,6 +1060,17 @@ class MediaCachePlugin : Plugin() {
         "cache-only" -> CacheStrategy.CACHE_ONLY
         "network-only" -> CacheStrategy.NETWORK_ONLY
         else -> CacheStrategy.CACHE_FIRST
+    }
+
+    /**
+     * Parse a Capacitor-serialised retry object (`JSONObject`, mirrors the
+     * `RetryConfig` TS interface) into a [RetryConfig]. Returns `null` when
+     * the object is empty or null — letting the native layer inherit cache
+     * defaults via shallow-merge.
+     */
+    private fun parseRetryConfig(obj: org.json.JSONObject?): RetryConfig? {
+        if (obj == null || obj.length() == 0) return null
+        return RetryConfig.fromJsonString(obj.toString())
     }
 
     private fun mapPriority(s: String): DownloadPriority = when (s) {

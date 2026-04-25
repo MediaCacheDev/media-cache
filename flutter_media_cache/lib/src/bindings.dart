@@ -2,21 +2,9 @@ import 'dart:ffi';
 import 'dart:io' show Platform;
 import 'package:ffi/ffi.dart';
 
-// ── mc_retry_config_t ────────────────────────────────────────────────────
-final class McRetryConfig extends Struct {
-  @Int32()
-  external int enabled;
-  @Int32()
-  external int maxRetries;
-  @Int32()
-  external int backoff;
-  @Int64()
-  external int backoffDelayMs;
-  @Int32()
-  external int retryOnReconnect;
-}
-
 // ── mc_config_t ──────────────────────────────────────────────────────────
+// Retry configuration is now a JSON string (`retry_config_json`); see the
+// schema in `libmediacache/include/mediacache/mediacache.h`.
 final class McConfig extends Struct {
   external Pointer<Utf8> basePath;
   @Int64()
@@ -34,7 +22,7 @@ final class McConfig extends Struct {
   @Int32()
   external int ignoreServerHeaders;
   external Pointer<Void> http;
-  external McRetryConfig retry;
+  external Pointer<Utf8> retryConfigJson;
   external Pointer<Void> connectivity;
   @Int32()
   external int evictionPolicy;
@@ -124,6 +112,7 @@ final class McGetOptions extends Struct {
   external int pinned;
   @Int32()
   external int includeQueryString;
+  external Pointer<Utf8> retryConfigJson;
 }
 
 typedef McResolveSignedUrlNative = Int64 Function(

@@ -44,6 +44,7 @@ set(MC_SOURCES
     src/tee_buffer.cpp
     src/media_cache.cpp
     src/mediacache_capi.cpp
+    src/retry_policy_json.cpp
 )
 
 if(MC_BUILD_SHARED)

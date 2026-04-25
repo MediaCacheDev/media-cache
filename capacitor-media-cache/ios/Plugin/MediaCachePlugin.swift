@@ -243,13 +243,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             }
         }
 
-        let retryBackoffStr = config["retryBackoff"] as? String ?? "exponential"
-        let retryBackoff: MediaCacheKit.RetryBackoff
-        switch retryBackoffStr {
-        case "fixed": retryBackoff = .fixed
-        case "linear": retryBackoff = .linear
-        default: retryBackoff = .exponential
-        }
+        let retry = parseRetryConfig(config["retry"])
 
         let cacheConfig = MediaCacheKit.CacheConfig(
             basePath: basePath,
@@ -259,11 +253,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             maxConcurrentDownloads: config["maxConcurrentDownloads"] as? Int ?? 6,
             cleanupIntervalMs: config["cleanupIntervalMs"] as? Int64 ?? 3_600_000,
             debug: config["debug"] as? Bool ?? false,
-            retryEnabled: config["retryEnabled"] as? Bool ?? false,
-            retryMaxRetries: config["retryMaxRetries"] as? Int ?? 3,
-            retryBackoff: retryBackoff,
-            retryBackoffDelayMs: config["retryBackoffDelayMs"] as? Int64 ?? 1000,
-            retryOnReconnect: config["retryOnReconnect"] as? Bool ?? true,
+            retry: retry,
             evictionPolicy: evictionPolicy,
             proactiveSweep: proactiveSweep,
             idleCacheDecay: idleCacheDecay,
@@ -316,6 +306,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             headers = h
         }
         let includeQueryString = opts["includeQueryString"] as? Bool
+        let retry = parseRetryConfig(opts["retry"])
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
@@ -327,7 +318,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     tags: tags,
                     headers: headers,
                     pinned: pinned,
-                    includeQueryString: includeQueryString
+                    includeQueryString: includeQueryString,
+                    retry: retry
                 ))
                 call.resolve([
                     "uri": result?.uri ?? "",
@@ -1128,6 +1120,47 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         case "network-only": return .networkOnly
         default: return .cacheFirst
         }
+    }
+
+    /// Parse a Capacitor-serialised retry dict (mirrors `RetryConfig` in the JS
+    /// definitions) into a strongly-typed ``RetryConfig``. `nil` fields are
+    /// preserved so the native layer can shallow-merge onto cache defaults.
+    private func parseRetryConfig(_ raw: Any?) -> MediaCacheKit.RetryConfig? {
+        guard let obj = raw as? [String: Any] else { return nil }
+        let backoff: MediaCacheKit.RetryBackoff? = {
+            guard let s = obj["backoff"] as? String else { return nil }
+            switch s {
+            case "fixed": return .fixed
+            case "linear": return .linear
+            case "exponential": return .exponential
+            default: return nil
+            }
+        }()
+        let perStatus: [Int: StatusCodeRetryConfig]? = {
+            guard let raw = obj["perStatusCode"] as? [String: Any] else { return nil }
+            var out: [Int: StatusCodeRetryConfig] = [:]
+            for (k, v) in raw {
+                guard let code = Int(k), let entry = v as? [String: Any] else { continue }
+                out[code] = StatusCodeRetryConfig(
+                    retry: entry["retry"] as? Bool,
+                    backoffMs: (entry["backoffMs"] as? NSNumber)?.int64Value,
+                    maxRetries: entry["maxRetries"] as? Int
+                )
+            }
+            return out.isEmpty ? nil : out
+        }()
+        return RetryConfig(
+            enabled: obj["enabled"] as? Bool,
+            maxRetries: obj["maxRetries"] as? Int,
+            backoff: backoff,
+            backoffDelay: (obj["backoffDelay"] as? NSNumber)?.int64Value,
+            maxBackoffDelay: (obj["maxBackoffDelay"] as? NSNumber)?.int64Value,
+            backoffJitter: obj["backoffJitter"] as? Double,
+            retryOnReconnect: obj["retryOnReconnect"] as? Bool,
+            reconnectWaitMs: (obj["reconnectWaitMs"] as? NSNumber)?.int64Value,
+            maxReconnectRetries: obj["maxReconnectRetries"] as? Int,
+            perStatusCode: perStatus
+        )
     }
 
     private func mapPriority(_ s: String) -> MediaCacheKit.DownloadPriority {

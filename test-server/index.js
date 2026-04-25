@@ -24,6 +24,12 @@
  *   GET  /swr/changed         — max-age=0 + swr=3600; returns new body on revalidation
  *   GET  /signed/*?token=X    — 403 for token=expired, 200 otherwise (signed URL sim)
  *
+ *   GET  /retry/flaky?fail=N&id=K — first N hits return 503; subsequent hits return 200.
+ *                                    Counter is keyed by `id` so parallel test cases
+ *                                    don't interfere. Default `id=default`.
+ *   GET  /retry/always-fail        — always returns 503 (drives `maxRetries` exhaustion).
+ *   POST /retry/reset?id=K         — reset the per-id counter (`id` optional → resets all).
+ *
  *   GET  /_counts             — { byUrl: {url: count, ...}, total: N } (observability)
  *   GET  /_counts?url=<u>     — { count: N } for one raw request URL (path+query)
  *   POST /_counts/reset       — { ok: true } (clears all counters)
@@ -50,6 +56,11 @@ const SWR_BODY_V2 = Buffer.from('swr-updated-content-v2');
 
 const SIGNED_BODY = Buffer.alloc(8 * 1024, 0xDD); // 8 KB
 
+// /retry/flaky per-id counter. Each `id` accumulates hits independently
+// so concurrent test cases (different ids) don't share state.
+const flakyHits = new Map(); // id → int
+const FLAKY_BODY = Buffer.from('retry-flaky-recovered');
+
 function handler(req, res) {
   const parsed = new URL(req.url, `http://localhost:${PORT}`);
   const path = parsed.pathname;
@@ -62,6 +73,17 @@ function handler(req, res) {
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     return res.end();
+  }
+
+  // ── Retry control plane (counters live across reqs) ──
+  // Reset BEFORE counting so the call itself is excluded from
+  // `requestCounts` / flakyHits — keeps test arithmetic clean.
+  if (path === '/retry/reset' && req.method === 'POST') {
+    const id = parsed.searchParams.get('id');
+    if (id == null) flakyHits.clear();
+    else flakyHits.delete(id);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ ok: true }));
   }
 
   // ── Observability control plane (NOT counted) ─────────
@@ -105,6 +127,33 @@ function handler(req, res) {
 }
 
 function dispatch(req, res, parsed, path, ifNoneMatch) {
+  // ── Retry endpoints (data plane) ───────────────────────
+  // /retry/flaky?fail=N&id=K — first N hits return 503, then 200.
+  // Keeping body identical across attempts lets the cache verify it
+  // received & stored the recovered payload exactly once.
+  if (path === '/retry/flaky') {
+    const id = parsed.searchParams.get('id') ?? 'default';
+    const failTarget = parseInt(parsed.searchParams.get('fail') ?? '0', 10);
+    const seen = (flakyHits.get(id) ?? 0) + 1;
+    flakyHits.set(id, seen);
+    if (seen <= failTarget) {
+      res.writeHead(503, { 'Content-Type': 'text/plain' });
+      return res.end(`flaky-503-attempt-${seen}`);
+    }
+    res.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': String(FLAKY_BODY.length),
+      'Cache-Control': 'max-age=3600',
+    });
+    return res.end(FLAKY_BODY);
+  }
+
+  // /retry/always-fail — uniform 503 forever, for `maxRetries` exhaustion.
+  if (path === '/retry/always-fail') {
+    res.writeHead(503, { 'Content-Type': 'text/plain' });
+    return res.end('always-503');
+  }
+
   // ── Signed URL endpoints (token-gated) ─────────────────
   if (path.startsWith('/signed/')) {
     const token = parsed.searchParams.get('token');

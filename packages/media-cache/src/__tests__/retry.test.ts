@@ -3,268 +3,373 @@ import {
   withRetry,
   computeDelay,
   resolveRetryOptions,
+  type RetryOptions,
 } from "../retry.js";
 import { HttpError, SignedUrlExpiredError, AbortedError } from "../errors.js";
 
+/** Build a deterministic (no-jitter) RetryOptions for predictable math. */
+function opts(overrides: Partial<RetryOptions> = {}): RetryOptions {
+  return {
+    enabled: true,
+    maxRetries: 3,
+    backoff: "exponential",
+    backoffDelay: 1000,
+    maxBackoffDelay: 60_000,
+    backoffJitter: 0,
+    retryOnReconnect: false,
+    reconnectWaitMs: -1,
+    maxReconnectRetries: -1,
+    ...overrides,
+  };
+}
+
 describe("computeDelay", () => {
   it("fixed backoff returns constant delay", () => {
-    const opts = { maxRetries: 3, backoff: "fixed" as const, backoffDelay: 1000 };
-    expect(computeDelay(0, opts)).toBe(1000);
-    expect(computeDelay(1, opts)).toBe(1000);
-    expect(computeDelay(2, opts)).toBe(1000);
+    const o = opts({ backoff: "fixed", backoffDelay: 1000 });
+    expect(computeDelay(0, o)).toBe(1000);
+    expect(computeDelay(1, o)).toBe(1000);
+    expect(computeDelay(2, o)).toBe(1000);
   });
 
   it("linear backoff scales linearly", () => {
-    const opts = { maxRetries: 3, backoff: "linear" as const, backoffDelay: 500 };
-    expect(computeDelay(0, opts)).toBe(500);
-    expect(computeDelay(1, opts)).toBe(1000);
-    expect(computeDelay(2, opts)).toBe(1500);
+    const o = opts({ backoff: "linear", backoffDelay: 500 });
+    expect(computeDelay(0, o)).toBe(500);
+    expect(computeDelay(1, o)).toBe(1000);
+    expect(computeDelay(2, o)).toBe(1500);
   });
 
   it("exponential backoff doubles each attempt", () => {
-    const opts = { maxRetries: 3, backoff: "exponential" as const, backoffDelay: 100 };
-    expect(computeDelay(0, opts)).toBe(100);
-    expect(computeDelay(1, opts)).toBe(200);
-    expect(computeDelay(2, opts)).toBe(400);
-    expect(computeDelay(3, opts)).toBe(800);
+    const o = opts({ backoff: "exponential", backoffDelay: 100 });
+    expect(computeDelay(0, o)).toBe(100);
+    expect(computeDelay(1, o)).toBe(200);
+    expect(computeDelay(2, o)).toBe(400);
+    expect(computeDelay(3, o)).toBe(800);
   });
 
   it("uses per-status-code backoffMs when provided", () => {
-    const opts = {
-      maxRetries: 3,
-      backoff: "exponential" as const,
+    const o = opts({
+      backoff: "exponential",
       backoffDelay: 100,
       perStatusCode: { 429: { retry: true, backoffMs: 5000 } },
-    };
-    expect(computeDelay(0, opts, 429)).toBe(5000);
-    expect(computeDelay(2, opts, 429)).toBe(5000);
-    expect(computeDelay(0, opts, 500)).toBe(100);
+    });
+    expect(computeDelay(0, o, 429)).toBe(5000);
+    expect(computeDelay(2, o, 429)).toBe(5000);
+    expect(computeDelay(0, o, 500)).toBe(100);
+  });
+
+  it("clamps to maxBackoffDelay", () => {
+    const o = opts({ backoff: "exponential", backoffDelay: 1000, maxBackoffDelay: 3000 });
+    expect(computeDelay(0, o)).toBe(1000);
+    expect(computeDelay(1, o)).toBe(2000);
+    expect(computeDelay(2, o)).toBe(3000); // clamped
+    expect(computeDelay(5, o)).toBe(3000); // clamped
   });
 });
 
 describe("resolveRetryOptions", () => {
-  it("returns null when retry is false", () => {
-    expect(resolveRetryOptions(false, undefined)).toBeNull();
+  it("returns null when enabled is false", () => {
+    expect(resolveRetryOptions(undefined, { enabled: false })).toBeNull();
+    expect(resolveRetryOptions({ enabled: false }, undefined)).toBeNull();
   });
 
-  it("returns defaults when retry is true with global config", () => {
-    const result = resolveRetryOptions(true, { maxRetries: 5, backoff: "linear" });
-    expect(result).toEqual({
-      maxRetries: 5,
-      backoff: "linear",
-      backoffDelay: 1000,
-    });
+  it("applies cache-level defaults on top of library defaults", () => {
+    const r = resolveRetryOptions(undefined, { maxRetries: 5, backoff: "linear" });
+    expect(r).not.toBeNull();
+    expect(r!.maxRetries).toBe(5);
+    expect(r!.backoff).toBe("linear");
+    // Inherited defaults:
+    expect(r!.backoffDelay).toBe(1000);
+    expect(r!.retryOnReconnect).toBe(true);
+    expect(r!.reconnectWaitMs).toBe(-1);
   });
 
-  it("returns non-null when retry is true even without global config", () => {
-    const result = resolveRetryOptions(true, undefined);
-    expect(result).toEqual({
-      maxRetries: 3,
-      backoff: "exponential",
-      backoffDelay: 1000,
-    });
-  });
-
-  it("uses per-request config overriding defaults", () => {
-    const result = resolveRetryOptions(
+  it("item-level fields shallow-merge over cache-level", () => {
+    const r = resolveRetryOptions(
       { maxRetries: 10, backoffDelay: 2000 },
       { maxRetries: 3 }
     );
-    expect(result).toEqual({
-      maxRetries: 10,
-      backoff: "exponential",
-      backoffDelay: 2000,
+    expect(r!.maxRetries).toBe(10); // item wins
+    expect(r!.backoffDelay).toBe(2000); // item wins
+    expect(r!.backoff).toBe("exponential"); // inherited default
+  });
+
+  it("returns defaults even with no configs (transport lane still active)", () => {
+    const r = resolveRetryOptions(undefined, undefined);
+    expect(r).not.toBeNull();
+    expect(r!.maxRetries).toBe(0); // new default: no blind HTTP retries
+    expect(r!.retryOnReconnect).toBe(true); // transport lane on
+    expect(r!.maxReconnectRetries).toBe(3); // bounded transport retries
+    expect(r!.reconnectWaitMs).toBe(-1); // but unbounded patience for `online`
+  });
+
+  it("item-level enabled:true overrides cache-level enabled:false", () => {
+    const r = resolveRetryOptions({ enabled: true }, { enabled: false });
+    expect(r).not.toBeNull();
+  });
+
+  it("merges perStatusCode maps from both levels", () => {
+    const r = resolveRetryOptions(
+      { perStatusCode: { 503: { retry: false } } },
+      { enabled: true, perStatusCode: { 429: { retry: true, backoffMs: 2000 } } }
+    );
+    expect(r!.perStatusCode).toEqual({
+      429: { retry: true, backoffMs: 2000 },
+      503: { retry: false },
     });
-  });
-
-  it("returns null when global config has enabled: false and perRequest is undefined", () => {
-    expect(resolveRetryOptions(undefined, { enabled: false })).toBeNull();
-  });
-
-  it("returns config when global config has enabled: true", () => {
-    const result = resolveRetryOptions(undefined, { enabled: true, maxRetries: 2 });
-    expect(result).not.toBeNull();
-    expect(result!.maxRetries).toBe(2);
-  });
-
-  it("per-request true overrides global enabled: false", () => {
-    const result = resolveRetryOptions(true, { enabled: false, maxRetries: 2 });
-    expect(result).not.toBeNull();
-  });
-
-  it("passes through perStatusCode from global config", () => {
-    const result = resolveRetryOptions(undefined, {
-      enabled: true,
-      maxRetries: 3,
-      perStatusCode: { 429: { retry: true, backoffMs: 2000 } },
-    });
-    expect(result!.perStatusCode).toEqual({ 429: { retry: true, backoffMs: 2000 } });
   });
 });
 
-describe("withRetry", () => {
+describe("withRetry (HTTP lane)", () => {
   it("succeeds on first attempt", async () => {
     const fn = vi.fn().mockResolvedValue("ok");
-    const result = await withRetry(fn, {
-      maxRetries: 3,
-      backoff: "fixed",
-      backoffDelay: 10,
-    });
+    const result = await withRetry(fn, opts());
     expect(result).toBe("ok");
     expect(fn).toHaveBeenCalledTimes(1);
   });
 
-  it("retries on failure and eventually succeeds", async () => {
+  it("retries retryable errors up to maxRetries and eventually succeeds", async () => {
     const fn = vi
       .fn()
-      .mockRejectedValueOnce(new Error("fail-1"))
-      .mockRejectedValueOnce(new Error("fail-2"))
+      .mockRejectedValueOnce(new HttpError(500, "x"))
+      .mockRejectedValueOnce(new HttpError(500, "x"))
       .mockResolvedValue("success");
 
-    const onRetry = vi.fn();
+    const events = vi.fn();
     const result = await withRetry(
       fn,
-      { maxRetries: 3, backoff: "fixed", backoffDelay: 10 },
+      opts({ backoff: "fixed", backoffDelay: 5, maxRetries: 3 }),
       undefined,
-      onRetry
+      { onEvent: events }
     );
 
     expect(result).toBe("success");
     expect(fn).toHaveBeenCalledTimes(3);
-    expect(onRetry).toHaveBeenCalledTimes(2);
+    // Two "scheduled" events were emitted.
+    expect(events).toHaveBeenCalledTimes(2);
   });
 
-  it("throws after exhausting retries", async () => {
-    const fn = vi.fn().mockRejectedValue(new Error("always fails"));
-
+  it("throws after exhausting retries and emits 'exhausted'", async () => {
+    const fn = vi.fn().mockRejectedValue(new HttpError(500, "x"));
+    const events: string[] = [];
     await expect(
-      withRetry(fn, { maxRetries: 2, backoff: "fixed", backoffDelay: 10 })
-    ).rejects.toThrow("always fails");
+      withRetry(fn, opts({ backoff: "fixed", backoffDelay: 5, maxRetries: 2 }), undefined, {
+        onEvent: (e) => events.push(e.kind),
+      })
+    ).rejects.toThrow("HTTP 500");
 
     expect(fn).toHaveBeenCalledTimes(3); // 1 initial + 2 retries
+    expect(events).toEqual(["scheduled", "scheduled", "exhausted"]);
   });
 
-  it("does not retry AbortError", async () => {
-    const abortError = new Error("Aborted");
-    abortError.name = "AbortError";
-    const fn = vi.fn().mockRejectedValue(abortError);
-
-    await expect(
-      withRetry(fn, { maxRetries: 3, backoff: "fixed", backoffDelay: 10 })
-    ).rejects.toThrow("Aborted");
-
-    expect(fn).toHaveBeenCalledTimes(1);
-  });
-
-  it("respects abort signal during delay", async () => {
-    const controller = new AbortController();
-    const fn = vi.fn().mockRejectedValue(new Error("network error"));
-
-    const promise = withRetry(
-      fn,
-      { maxRetries: 5, backoff: "fixed", backoffDelay: 5000 },
-      controller.signal
-    );
-
-    setTimeout(() => controller.abort(), 50);
-
-    await expect(promise).rejects.toThrow();
-    expect(fn).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not retry 4xx-style errors by default", async () => {
-    const fn = vi.fn().mockRejectedValue(new HttpError(404, "test.jpg"));
-
-    await expect(
-      withRetry(fn, { maxRetries: 3, backoff: "fixed", backoffDelay: 10 })
-    ).rejects.toThrow("HTTP 404");
-
-    expect(fn).toHaveBeenCalledTimes(1);
-  });
-
-  it("retries signed URL expired errors (403 re-resolve)", async () => {
-    const fn = vi
-      .fn()
-      .mockRejectedValueOnce(new SignedUrlExpiredError("key"))
-      .mockResolvedValue("fresh-response");
-
-    const onRetry = vi.fn();
-    const result = await withRetry(
-      fn,
-      { maxRetries: 3, backoff: "fixed", backoffDelay: 10 },
-      undefined,
-      onRetry
-    );
-
-    expect(result).toBe("fresh-response");
-    expect(fn).toHaveBeenCalledTimes(2);
-    expect(onRetry).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not retry plain 403 errors (no signed URL context)", async () => {
-    const fn = vi.fn().mockRejectedValue(new HttpError(403, "secret.jpg"));
-
-    await expect(
-      withRetry(fn, { maxRetries: 3, backoff: "fixed", backoffDelay: 10 })
-    ).rejects.toThrow("HTTP 403");
-
+  it("does not retry 4xx by default", async () => {
+    const fn = vi.fn().mockRejectedValue(new HttpError(404, "x"));
+    await expect(withRetry(fn, opts())).rejects.toThrow("HTTP 404");
     expect(fn).toHaveBeenCalledTimes(1);
   });
 
   it("respects perStatusCode.retry=true overriding default non-retryable", async () => {
     const fn = vi
       .fn()
-      .mockRejectedValueOnce(new HttpError(403, "file.jpg"))
+      .mockRejectedValueOnce(new HttpError(403, "x"))
       .mockResolvedValue("ok");
 
-    const result = await withRetry(fn, {
-      maxRetries: 3,
-      backoff: "fixed",
-      backoffDelay: 10,
-      perStatusCode: { 403: { retry: true } },
-    });
+    const result = await withRetry(
+      fn,
+      opts({
+        backoff: "fixed",
+        backoffDelay: 5,
+        perStatusCode: { 403: { retry: true } },
+      })
+    );
 
     expect(result).toBe("ok");
     expect(fn).toHaveBeenCalledTimes(2);
   });
 
   it("respects perStatusCode.retry=false overriding default retryable", async () => {
-    const fn = vi.fn().mockRejectedValue(new HttpError(500, "file.jpg"));
-
+    const fn = vi.fn().mockRejectedValue(new HttpError(500, "x"));
     await expect(
-      withRetry(fn, {
-        maxRetries: 3,
-        backoff: "fixed",
-        backoffDelay: 10,
-        perStatusCode: { 500: { retry: false } },
-      })
+      withRetry(
+        fn,
+        opts({
+          backoff: "fixed",
+          backoffDelay: 5,
+          perStatusCode: { 500: { retry: false } },
+        })
+      )
     ).rejects.toThrow("HTTP 500");
-
     expect(fn).toHaveBeenCalledTimes(1);
   });
 
   it("respects perStatusCode.maxRetries", async () => {
-    const fn = vi.fn().mockRejectedValue(new HttpError(429, "file.jpg"));
-
+    const fn = vi.fn().mockRejectedValue(new HttpError(429, "x"));
     await expect(
-      withRetry(fn, {
-        maxRetries: 10,
-        backoff: "fixed",
-        backoffDelay: 10,
-        perStatusCode: { 429: { retry: true, maxRetries: 1 } },
-      })
+      withRetry(
+        fn,
+        opts({
+          backoff: "fixed",
+          backoffDelay: 5,
+          maxRetries: 10,
+          perStatusCode: { 429: { retry: true, maxRetries: 1 } },
+        })
+      )
     ).rejects.toThrow("HTTP 429");
-
     expect(fn).toHaveBeenCalledTimes(2); // 1 initial + 1 retry
+  });
+
+  it("does not retry AbortError", async () => {
+    const abortError = new Error("Aborted");
+    abortError.name = "AbortError";
+    const fn = vi.fn().mockRejectedValue(abortError);
+    await expect(withRetry(fn, opts())).rejects.toThrow("Aborted");
+    expect(fn).toHaveBeenCalledTimes(1);
   });
 
   it("does not retry AbortedError", async () => {
     const fn = vi.fn().mockRejectedValue(new AbortedError());
-
-    await expect(
-      withRetry(fn, { maxRetries: 3, backoff: "fixed", backoffDelay: 10 })
-    ).rejects.toThrow("Operation aborted");
-
+    await expect(withRetry(fn, opts())).rejects.toThrow("Operation aborted");
     expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it("respects abort signal during delay", async () => {
+    const controller = new AbortController();
+    const fn = vi.fn().mockRejectedValue(new HttpError(500, "x"));
+
+    const promise = withRetry(
+      fn,
+      opts({ backoff: "fixed", backoffDelay: 5000, maxRetries: 5 }),
+      controller.signal
+    );
+    setTimeout(() => controller.abort(), 50);
+    await expect(promise).rejects.toThrow();
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries SignedUrlExpiredError for a re-resolve cycle", async () => {
+    const fn = vi
+      .fn()
+      .mockRejectedValueOnce(new SignedUrlExpiredError("key"))
+      .mockResolvedValue("fresh");
+    const events = vi.fn();
+    const result = await withRetry(
+      fn,
+      opts({ backoff: "fixed", backoffDelay: 5 }),
+      undefined,
+      { onEvent: events }
+    );
+    expect(result).toBe("fresh");
+    expect(fn).toHaveBeenCalledTimes(2);
+    expect(events).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("withRetry (transport lane)", () => {
+  it("retryOnReconnect:false skips wait-for-online but still applies bounded backoff", async () => {
+    // The new contract: `retryOnReconnect: false` only controls the
+    // wait-for-online step. Transport retries are still bounded by
+    // `maxReconnectRetries` (default 3, here 2 for a tighter test).
+    const fn = vi.fn().mockRejectedValue(new Error("ECONNRESET"));
+    const events: string[] = [];
+    await expect(
+      withRetry(
+        fn,
+        opts({
+          retryOnReconnect: false,
+          maxReconnectRetries: 2,
+          backoff: "fixed",
+          backoffDelay: 1,
+        }),
+        undefined,
+        { onEvent: (e) => events.push(e.kind) }
+      )
+    ).rejects.toThrow("ECONNRESET");
+    // 1 initial + 2 backoff retries.
+    expect(fn).toHaveBeenCalledTimes(3);
+    expect(events).toEqual(["scheduled", "scheduled", "exhausted"]);
+    expect(events).not.toContain("reconnectWaiting");
+    expect(events).not.toContain("reconnectResumed");
+  });
+
+  it("maxReconnectRetries:0 fails fast even with retryOnReconnect:true", async () => {
+    // Explicit "no transport retries" knob — the only way to disable the
+    // transport lane while keeping HTTP retries on.
+    const fn = vi.fn().mockRejectedValue(new Error("ECONNRESET"));
+    const events: string[] = [];
+    await expect(
+      withRetry(
+        fn,
+        opts({ retryOnReconnect: true, maxReconnectRetries: 0 }),
+        undefined,
+        { onEvent: (e) => events.push(e.kind) }
+      )
+    ).rejects.toThrow("ECONNRESET");
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(events).toEqual(["exhausted"]);
+  });
+
+  it("when already online, applies bounded backoff using maxReconnectRetries", async () => {
+    // In Node / jsdom `navigator.onLine === true`, so the wait-for-online
+    // phase is a no-op. We still sleep the backoff curve and retry up to
+    // `maxReconnectRetries` — the HTTP-lane cap (`maxRetries`) is irrelevant
+    // for transport-style errors.
+    const fn = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("ECONNRESET"))
+      .mockResolvedValue("ok");
+
+    const events: string[] = [];
+    const result = await withRetry(
+      fn,
+      opts({
+        retryOnReconnect: true,
+        maxRetries: 0, // HTTP lane explicitly off — must not bound transport retries
+        maxReconnectRetries: 2,
+        backoff: "fixed",
+        backoffDelay: 1,
+      }),
+      undefined,
+      { onEvent: (e) => events.push(e.kind) }
+    );
+    expect(result).toBe("ok");
+    expect(fn).toHaveBeenCalledTimes(2);
+    // Already online → no reconnectWaiting/Resumed; just one scheduled
+    // backoff before the successful retry.
+    expect(events).toEqual(["scheduled"]);
+  });
+
+  it("transport lane is bounded by maxReconnectRetries (not maxRetries)", async () => {
+    // Regression: prior to the unified bound, `maxReconnectRetries: -1` +
+    // `navigator.onLine === true` accidentally fell back to the HTTP-lane
+    // `maxRetries`. The new design uses `maxReconnectRetries` for every
+    // transport-lane retry decision.
+    const fn = vi.fn().mockRejectedValue(new Error("ECONNRESET"));
+    await expect(
+      withRetry(
+        fn,
+        opts({
+          retryOnReconnect: true,
+          maxRetries: 2, // would bound at 3 attempts under the old logic
+          maxReconnectRetries: 4,
+          backoff: "fixed",
+          backoffDelay: 1,
+        })
+      )
+    ).rejects.toThrow("ECONNRESET");
+    // 1 initial + 4 transport retries.
+    expect(fn).toHaveBeenCalledTimes(5);
+  });
+
+  it("destroyedSignal interrupts reconnect waits", async () => {
+    const fn = vi.fn().mockRejectedValue(new Error("ECONNRESET"));
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 20);
+    await expect(
+      withRetry(
+        fn,
+        opts({ retryOnReconnect: true, maxReconnectRetries: 100 }),
+        undefined,
+        { destroyedSignal: controller.signal }
+      )
+    ).rejects.toBeDefined();
   });
 });

@@ -2,8 +2,10 @@
 #include "cache_index.h"
 #include "download_manager.h"
 #include "event_emitter.h"
+#include "retry_policy.h"
 #include <future>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <functional>
 #include <unordered_map>
@@ -50,6 +52,11 @@ struct GetOptions {
     SignedUrlResolver resolveSignedUrl;
     bool pinned = false;
     int includeQueryString = -1;  // -1 = use config default, 0 = false, 1 = true
+    /** Optional per-request retry override. When set, replaces the cache-level
+     *  policy for this request. Host SDKs perform cache↔item shallow-merge
+     *  before populating this field, so the engine sees a fully-resolved
+     *  policy (all defaults filled in). */
+    std::optional<RetryPolicy> retry;
 };
 
 struct GetResult {

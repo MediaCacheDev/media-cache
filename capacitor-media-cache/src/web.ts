@@ -186,15 +186,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       },
       cleanupInterval: resolved.cleanupIntervalMs,
       debug: resolved.debug,
-      retry: resolved.retryEnabled
-        ? {
-            enabled: true,
-            maxRetries: resolved.retryMaxRetries ?? 3,
-            backoff: resolved.retryBackoff ?? 'exponential',
-            backoffDelay: resolved.retryBackoffDelayMs ?? 1000,
-            retryOnReconnect: resolved.retryOnReconnect ?? false,
-          }
-        : undefined,
+      retry: resolved.retry,
       evictionPolicy,
       decayPolicy,
       proactiveSweep: resolved.proactiveSweep
@@ -252,6 +244,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       tags: opts.tags,
       headers: opts.headers,
       pinned: opts.pinned,
+      retry: opts.retry,
       resolveSignedUrl: opts.resolveSignedUrl,
     });
     const result = await handle;

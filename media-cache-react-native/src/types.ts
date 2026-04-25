@@ -11,6 +11,50 @@ export type InvalidationMode = 'hard' | 'soft';
 
 export type RetryBackoff = 'fixed' | 'exponential' | 'linear';
 
+/**
+ * Per-HTTP-status-code retry override. Set only the fields that should
+ * diverge from the parent `RetryConfig`.
+ */
+export interface StatusCodeRetryConfig {
+  enabled?: boolean;
+  maxRetries?: number;
+  backoff?: RetryBackoff;
+  backoffDelay?: number;
+  maxBackoffDelay?: number;
+  backoffJitter?: number;
+  retryOnReconnect?: boolean;
+  reconnectWaitMs?: number;
+  maxReconnectRetries?: number;
+}
+
+/**
+ * Unified retry policy. Serialised as JSON and forwarded to the native
+ * core. See the schema in `libmediacache/include/mediacache/mediacache.h`.
+ *
+ * Two-lane defaults (applied by the native core when omitted):
+ * - HTTP lane: `enabled=true`, `maxRetries=0` (no blind HTTP retries),
+ *   `backoff='exponential'`, `backoffDelay=1000`, `maxBackoffDelay=60000`,
+ *   `backoffJitter=0.2`.
+ * - Transport lane: `retryOnReconnect=true`, `reconnectWaitMs=-1`
+ *   (wait indefinitely for an `online` event), `maxReconnectRetries=3`
+ *   (bounded total transport retries — `-1` for unlimited, `0` to skip).
+ */
+export interface RetryConfig {
+  enabled?: boolean;
+  maxRetries?: number;
+  backoff?: RetryBackoff;
+  backoffDelay?: number;
+  maxBackoffDelay?: number;
+  backoffJitter?: number;
+  retryOnReconnect?: boolean;
+  /** Milliseconds to wait for one `online` event. `-1` = unbounded. */
+  reconnectWaitMs?: number;
+  /** Total cap on transport-lane retries. `-1` = unlimited; `0` = none. */
+  maxReconnectRetries?: number;
+  /** Per-HTTP-status-code overrides, keyed by stringified status code. */
+  perStatusCode?: Record<string, StatusCodeRetryConfig>;
+}
+
 export type EventType =
   | 'mediaRequested'
   | 'downloadStarted'
@@ -57,6 +101,11 @@ export interface GetOptions {
   includeQueryString?: boolean;
   /** Resolve a fresh signed URL for the given cache key. Resolution runs in JS; the resolved URL is passed to native. */
   resolveSignedUrl?: SignedUrlResolver;
+  /**
+   * Per-request retry override. Shallow-merged into the cache-level
+   * `MediaCacheConfig.retry` by the native core.
+   */
+  retry?: RetryConfig;
 }
 
 export interface SignedUrlResult {
@@ -173,16 +222,11 @@ export interface MediaCacheConfig {
   cleanupIntervalMs?: number;
   /** Enable debug logging. */
   debug?: boolean;
-  /** Enable automatic download retries. */
-  retryEnabled?: boolean;
-  /** Maximum number of retry attempts (default: 3). */
-  retryMaxRetries?: number;
-  /** Backoff strategy between retries (default: 'exponential'). */
-  retryBackoff?: RetryBackoff;
-  /** Base delay between retries in milliseconds (default: 1000). */
-  retryBackoffDelayMs?: number;
-  /** Automatically retry failed downloads when connectivity is restored. */
-  retryOnReconnect?: boolean;
+  /**
+   * Unified retry policy (two-lane: HTTP + transport).
+   * `undefined` uses the native defaults. See {@link RetryConfig}.
+   */
+  retry?: RetryConfig;
   /**
    * Eviction policy — string shorthand, object, or class instance.
    *
@@ -281,11 +325,11 @@ export interface NativeCreateConfig {
   maxConcurrentDownloads: number;
   cleanupIntervalMs: number;
   debug: boolean;
-  retryEnabled: boolean;
-  retryMaxRetries: number;
-  retryBackoff: number;
-  retryBackoffDelayMs: number;
-  retryOnReconnect: boolean;
+  /**
+   * JSON-serialised {@link RetryConfig}. `null` / undefined = native defaults.
+   * Keeps the bridge payload small and lets the native core own the parse step.
+   */
+  retryConfigJson: string | null;
   evictionPolicy: string | { type: string; [param: string]: number | string | boolean };
   decayHalfLifeMs: number;
   sizeWeight: number;

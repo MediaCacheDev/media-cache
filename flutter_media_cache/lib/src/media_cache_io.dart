@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io' show Platform;
 import 'dart:typed_data';
@@ -68,13 +69,17 @@ class MediaCache {
     configPtr.ref.debug = config.debug ? 1 : 0;
     configPtr.ref.http = nullptr;
 
-    configPtr.ref.retry.enabled = config.retryEnabled ? 1 : 0;
-    configPtr.ref.retry.maxRetries = config.retryMaxRetries;
-    configPtr.ref.retry.backoff = config.retryBackoff.value;
-    configPtr.ref.retry.backoffDelayMs = config.retryBackoffDelayMs;
-    configPtr.ref.retry.retryOnReconnect = config.retryOnReconnect ? 1 : 0;
+    Pointer<Utf8> retryJsonPtr = nullptr;
+    if (config.retry != null) {
+      retryJsonPtr = jsonEncode(config.retry!.toJson()).toNativeUtf8();
+    }
+    configPtr.ref.retryConfigJson = retryJsonPtr;
 
-    if (config.retryOnReconnect) {
+    // Wire a ConnectivityObserver when retry may wait for reconnect. We can't
+    // cheaply introspect the full merged policy here, so create the observer
+    // whenever any retry policy is set — the native core wakes it on destroy.
+    if (config.retry != null &&
+        (config.retry!.retryOnReconnect ?? true)) {
       _connectivityObserver = b.createConnectivityObserver();
       configPtr.ref.connectivity = _connectivityObserver;
     } else {
@@ -91,6 +96,7 @@ class MediaCache {
     }
 
     calloc.free(pathPtr);
+    if (retryJsonPtr != nullptr) calloc.free(retryJsonPtr);
     calloc.free(configPtr);
 
     if (_native == nullptr) {
@@ -171,6 +177,7 @@ class MediaCache {
             tags: opts.tags,
             headers: opts.headers,
             includeQueryString: opts.includeQueryString,
+            retry: opts.retry,
           )
         : opts;
 
@@ -274,6 +281,12 @@ class MediaCache {
           ? -1
           : (opts.includeQueryString! ? 1 : 0);
 
+      Pointer<Utf8> retryJsonPtr = nullptr;
+      if (opts.retry != null) {
+        retryJsonPtr = jsonEncode(opts.retry!.toJson()).toNativeUtf8();
+      }
+      optsPtr.ref.retryConfigJson = retryJsonPtr;
+
       final result = b.get(_native, urlPtr, optsPtr);
 
       final uri = result.uri == nullptr ? '' : result.uri.toDartString();
@@ -299,6 +312,9 @@ class MediaCache {
       for (final p in hvPtrs) calloc.free(p);
       if (hkArray != null) calloc.free(hkArray);
       if (hvArray != null) calloc.free(hvArray);
+      if (optsPtr.ref.retryConfigJson != nullptr) {
+        calloc.free(optsPtr.ref.retryConfigJson);
+      }
       calloc.free(optsPtr);
     }
   }

@@ -318,6 +318,35 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.configCalls, 2, "config-level resolver should retry after 403 (expired + fresh)");
   });
 
+  // ── Retry tests (RN bridge round-trip — see ops definition for
+  //    rationale; native engine semantics are exhaustively covered by
+  //    MediaCacheKitTests/RetryInstrumentedTest). ───────────
+  it("Retry: cache-level maxRetries=2 recovers after 503×2", async () => {
+    const r = await tapAndWaitForResult("retry-http-recovers", 15000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.fromCache, false, "first fetch should be network");
+    assert.ok((r.data?.sizeBytes ?? 0) > 0, `recovered body should be non-empty, got ${r.data?.sizeBytes}`);
+  });
+
+  it("Retry: default policy does NOT retry on 503", async () => {
+    const r = await tapAndWaitForResult("retry-default-no-retry", 15000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.recovered, false, "default maxRetries=0 must not recover the 503");
+  });
+
+  it("Retry: per-request retry overrides cache-level", async () => {
+    const r = await tapAndWaitForResult("retry-per-request-override", 15000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.fromCache, false, "first fetch should be network");
+    assert.ok((r.data?.sizeBytes ?? 0) > 0, `per-request retry should have recovered, got sizeBytes=${r.data?.sizeBytes}`);
+  });
+
+  it("Retry: maxRetries=1 exhausted on /retry/always-fail", async () => {
+    const r = await tapAndWaitForResult("retry-exhausted", 15000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.recovered, false, "always-503 must not yield a cached body even with retries");
+  });
+
   // ── TTL tests (require test-server on port 4567) ────────
   it("TTL: max-age caches correctly", async () => {
     const r = await tapAndWaitForResult("ttl-max-age", 15000);

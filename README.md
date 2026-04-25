@@ -1213,11 +1213,7 @@ await MediaCache.removeListener({ cacheId, listenerId });
 | `decayHalfLifeMs` | `number` | `604800000` | All | Decay half-life (7 days) |
 | `sizeWeight` | `number` | `0` | All | Size influence on decay scoring |
 | `ageWeight` | `number` | `0` | All | Age influence on decay scoring |
-| `retryEnabled` | `boolean` | `false` | All | Enable download retries |
-| `retryMaxRetries` | `number` | `3` | All | Max retry attempts |
-| `retryBackoff` | `'fixed' \| 'exponential' \| 'linear'` | `'exponential'` | All | Backoff strategy |
-| `retryBackoffDelayMs` | `number` | `1000` | All | Base retry delay |
-| `retryOnReconnect` | `boolean` | `false` | All | Retry on network restore |
+| `retry` | `RetryConfig` | see §Retry | All | Unified retry policy (HTTP + transport lanes, per-status-code overrides, backoff jitter, reconnect waits). See [Retry & Network Reconnect](#retry--network-reconnect). |
 | `includeQueryString` | `boolean` | `true` | All | Include URL query-string parameters in derived cache keys. Set to `false` if signed URL tokens are passed directly in the URL (without `resolveSignedUrl`) to prevent token churn from creating duplicate entries. Can be overridden per-request via `get()` options. |
 | `web.storage` | `WebStorageAdapter` | IndexedDB | Web | Pluggable web storage |
 | `web.evictionPolicy` | `string \| WebEvictionPolicy` | — | Web | Object-style eviction (web only) |
@@ -4306,38 +4302,79 @@ println("Bandwidth saved: ${m.bandwidthSaved}")
 
 ## Retry & Network Reconnect
 
-Failed downloads are automatically retried with configurable backoff. When paired with
-platform connectivity monitoring, retries pause while offline and resume the moment
-the network returns — no wasted attempts against a dead connection.
+One unified `RetryConfig` at the cache level (`CacheConfig.retry`) or per request
+(`GetOptions.retry`). Item-level fields shallow-merge onto the cache-level policy,
+so anything you leave `null` / `undefined` inherits the cache default.
+
+### Two-lane model
+
+Retry is split into two independent lanes so you never confuse "server returned an
+error" with "phone has no signal":
+
+- **HTTP lane** — status code `> 0` (e.g. `500`, `429`). Default is
+  `maxRetries: 0`: server errors are **not** blindly retried. Opt in explicitly via
+  `enabled` / `maxRetries` / `perStatusCode` when the API you're talking to has
+  well-known transient failure codes.
+- **Transport lane** — status code `== 0` (DNS, TCP reset, timeout, offline).
+  Default is `retryOnReconnect: true` with `reconnectWaitMs: -1` (unbounded
+  patience for an `online` event) and `maxReconnectRetries: 3` (bounded total
+  retry attempts). Downloads pause while offline and resume the instant the
+  network comes back, but a persistently failing transport (e.g. CORS refused,
+  dead host) can't spin an unbounded retry loop.
+
+Both lanes share the same backoff controls (`backoff`, `backoffDelay`,
+`maxBackoffDelay`, `backoffJitter`). Backoff sleeps and reconnect waits are fully
+interruptible — cancelling or destroying the cache unblocks every worker immediately.
 
 ### How it works
 
-1. **Retry loop** (`DownloadManager`) — wraps every HTTP attempt. On a retryable failure
-   (5xx, 408, 429, or transport error) the manager sleeps with fixed/linear/exponential
-   backoff and retries up to `maxRetries` times. 4xx errors (except 408/429) are not
-   retried by default but can be overridden per status code.
+1. **`DownloadManager::executeDownload`** drives the HTTP lane: counts attempts,
+   consults `perStatusCode`, computes delay via
+   `RetryPolicy::computeBackoffDelay(attempt, maxBackoffDelay, jitter)`, then sleeps
+   on a shared condition variable so `cancel()` / `stop()` wakes it up.
+2. **`ConnectivityObserver`** drives the transport lane: on a status-zero failure
+   the worker optionally waits for an `online` event (`waitForOnline(timeoutMs,
+   isCancelled)`) before applying the backoff sleep. Platform bridges push real
+   connectivity into the observer (`NWPathMonitor` on iOS, `ConnectivityManager`
+   on Android, `navigator.onLine` on web).
+3. **Retry events** (`scheduled`, `reconnectWaiting`, `reconnectResumed`,
+   `reconnectTimeout`, `exhausted`) are emitted on every transition so your UI can
+   show "Waiting for network…" / "Retrying in 4 s" spinners without guesswork.
 
-2. **ConnectivityObserver** (C++ core) — a thread-safe boolean flag + condition variable.
-   If `retryOnReconnect` is enabled and the observer reports offline, the retry loop
-   blocks (up to 30 s) waiting for the `online` signal instead of burning retries.
+#### Transport-lane decision matrix
 
-3. **Platform bridges** push real connectivity state into the observer:
-   - **iOS** — `NWPathConnectivityBridge` wraps `NWPathMonitor`
-   - **Android** — `ConnectivityBridge` wraps `ConnectivityManager.registerDefaultNetworkCallback`
-   - **JS/Web** — existing `navigator.onLine` + `online` event (in `retry.ts`)
-   - **React Native / Flutter / Capacitor** — wired through native modules / FFI
+`maxReconnectRetries` is the **single bound** for transport-lane retries.
+`retryOnReconnect` only controls whether the engine waits for an `online`
+event between retries; it never disables retries on its own. To disable the
+transport lane entirely, set `enabled: false` or `maxReconnectRetries: 0`.
 
-### Configuration
+| `retryOnReconnect` | observer wired? | runtime online? | behaviour                                         |
+|--------------------|-----------------|-----------------|---------------------------------------------------|
+| `true` (default)   | yes             | no (offline)    | wait for `online` (up to `reconnectWaitMs`) → backoff → retry |
+| `true`             | yes             | yes             | backoff → retry                                   |
+| `true`             | no              | n/a             | backoff → retry (no online-wait fallback)         |
+| `false`            | n/a             | n/a             | backoff → retry (skip online-wait)                |
 
-All platforms accept the same five retry fields (shown here in TypeScript style):
+In every case the loop is bounded by `maxReconnectRetries` (default `3`,
+`-1` for unbounded). The backoff sleep between retries uses the shared
+`backoff*` curve and prevents thundering on reconnect storms.
 
-| Field                | Type                                   | Default        |
-|----------------------|----------------------------------------|----------------|
-| `retryEnabled`       | `boolean`                              | `false`        |
-| `retryMaxRetries`    | `number`                               | `3`            |
-| `retryBackoff`       | `'fixed' \| 'exponential' \| 'linear'` | `'exponential'`|
-| `retryBackoffDelayMs`| `number` (ms)                          | `1000`         |
-| `retryOnReconnect`   | `boolean`                              | `true`         |
+### Configuration shape
+
+All platforms use the same field names (TypeScript style):
+
+| Field                 | Type                                   | Default                    | Lane      |
+|-----------------------|----------------------------------------|----------------------------|-----------|
+| `enabled`             | `boolean`                              | `true`                     | HTTP      |
+| `maxRetries`          | `number`                               | `0` (no blind retry)       | HTTP      |
+| `backoff`             | `'fixed' \| 'exponential' \| 'linear'` | `'exponential'`            | Both      |
+| `backoffDelay`        | `number` (ms)                          | `1000`                     | Both      |
+| `maxBackoffDelay`     | `number` (ms)                          | `60_000`                   | Both      |
+| `backoffJitter`       | `number` (0..1)                        | `0.2`                      | Both      |
+| `retryOnReconnect`    | `boolean`                              | `true`                     | Transport |
+| `reconnectWaitMs`     | `number` (ms, `-1` = unbounded)        | `-1`                       | Transport |
+| `maxReconnectRetries` | `number` (`-1` = unbounded, `0` = off) | `3`                        | Transport |
+| `perStatusCode`       | `Record<number, StatusCodeRetryConfig>`| `{}`                       | HTTP      |
 
 ### Examples
 
@@ -4345,64 +4382,118 @@ All platforms accept the same five retry fields (shown here in TypeScript style)
 
 ```swift
 let config = CacheConfig(
-    retryEnabled: true,
-    retryMaxRetries: 5,
-    retryBackoff: .exponential,
-    retryBackoffDelayMs: 2000,
-    retryOnReconnect: true
+    retry: RetryConfig(
+        maxRetries: 5,
+        backoff: .exponential,
+        backoffDelay: 1000,
+        backoffJitter: 0.2,
+        retryOnReconnect: true,
+        reconnectWaitMs: -1,
+        perStatusCode: [
+            429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10),
+            403: StatusCodeRetryConfig(retry: true),
+            500: StatusCodeRetryConfig(retry: false),
+        ]
+    )
 )
 let cache = MediaCache(config: config)
 
-// Auto-bridge NWPathMonitor → retry engine
-if let bridge = NWPathConnectivityBridge(cache: cache) {
-    bridge.start()
-}
+// Per-request override (shallow-merged onto the cache default)
+try cache.get(url, options: GetOptions(
+    retry: RetryConfig(maxRetries: 2)
+))
 ```
 
 **Kotlin (Android)**
 
 ```kotlin
 val config = CacheConfig(
-    retryEnabled = true,
-    retryMaxRetries = 5,
-    retryBackoff = RetryBackoff.EXPONENTIAL,
-    retryBackoffDelayMs = 2000,
-    retryOnReconnect = true
+    basePath = basePath,
+    retry = RetryConfig(
+        maxRetries = 5,
+        backoff = RetryBackoff.EXPONENTIAL,
+        backoffDelay = 1000,
+        backoffJitter = 0.2,
+        retryOnReconnect = true,
+        reconnectWaitMs = -1,
+        perStatusCode = mapOf(
+            429 to StatusCodeRetryConfig(retry = true, backoffMs = 5000, maxRetries = 10),
+            500 to StatusCodeRetryConfig(retry = false),
+        ),
+    ),
 )
 val cache = MediaCache(config)
-cache.connectivityBridge?.start(context)
+cache.get(url, GetOptions(retry = RetryConfig(maxRetries = 2)))
 ```
 
-**TypeScript (JS / Web)**
+**TypeScript (JS / Web / RN / Capacitor)**
 
 ```ts
 const cache = createMediaCache({
   retry: {
-    enabled: true,
     maxRetries: 5,
     backoff: 'exponential',
-    backoffDelay: 2000,
+    backoffDelay: 1000,
+    backoffJitter: 0.2,
     retryOnReconnect: true,
+    reconnectWaitMs: -1,
+    perStatusCode: {
+      429: { retry: true, backoffMs: 5000, maxRetries: 10 },
+      403: { retry: true },
+      500: { retry: false },
+    },
+  },
+});
+
+await cache.get(url, { retry: { maxRetries: 2 } });
+```
+
+**Dart (Flutter)**
+
+```dart
+final cache = await MediaCache.init(CacheConfig(
+  basePath: path,
+  retry: RetryConfig(
+    maxRetries: 5,
+    backoff: RetryBackoff.exponential,
+    backoffDelay: 1000,
+    backoffJitter: 0.2,
+    retryOnReconnect: true,
+    reconnectWaitMs: -1,
+  ),
+));
+```
+
+### Retry events
+
+Subscribe to structured lifecycle events for UI feedback:
+
+```ts
+await cache.get(url, {
+  retry: {
+    maxRetries: 3,
+    onEvent: (ev) => {
+      switch (ev.kind) {
+        case 'scheduled':          /* "Retrying in 4 s…" */ break;
+        case 'reconnectWaiting':   /* "Waiting for network…" */ break;
+        case 'reconnectResumed':   /* clear the banner */ break;
+        case 'reconnectTimeout':   /* `reconnectWaitMs` elapsed without an online event */ break;
+        case 'exhausted':          /* final failure (HTTP cap or `maxReconnectRetries` reached) */ break;
+      }
+    },
   },
 });
 ```
 
-### Per-status-code overrides (JS)
+The same events fire through `DownloadManager::setRetryEventCallback` on native.
 
-```ts
-retry: {
-  enabled: true,
-  perStatusCode: {
-    429: { retry: true, backoffMs: 5000, maxRetries: 10 },
-    403: { retry: true },   // retry signed-URL expiry
-    500: { retry: false },  // give up on internal errors
-  },
-}
-```
+### Bridge representation
 
-The C++ core honours `perStatusCode` via `RetryPolicy::perStatusCode`. Native SDKs
-can expose it as needed; currently the per-status map is fully available through the
-C API and JS layer.
+Complex retry configs cross the C ABI as a single JSON string
+(`mc_config_t::retry_config_json` / `mc_get_options_t::retry_config_json`),
+decoded by the shared helper `mediacache::parseRetryPolicyJson` in every native
+bridge. This keeps the C API ABI-stable as fields are added and lets every SDK
+round-trip the same schema.
 
 ---
 

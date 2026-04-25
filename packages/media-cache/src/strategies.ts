@@ -265,9 +265,15 @@ async function networkOnly(
     };
 
     if (retryOptions) {
-      response = await withRetry(doFetch, retryOptions, options.signal, (attempt, error, delayMs) => {
-        ctx.emitter.emit({ type: "downloadFailed", timestamp: Date.now(), key, url });
-        log.debug(`RETRY ${url} attempt ${attempt + 1}/${retryOptions.maxRetries} in ${delayMs}ms (${error.message})`);
+      response = await withRetry(doFetch, retryOptions, options.signal, {
+        onEvent: (ev) => {
+          if (ev.kind === "scheduled" && ev.error) {
+            ctx.emitter.emit({ type: "downloadFailed", timestamp: Date.now(), key, url });
+            log.debug(
+              `RETRY ${url} attempt ${ev.attempt + 1}/${retryOptions.maxRetries} in ${ev.delayMs}ms (${ev.error.message})`
+            );
+          }
+        },
       });
     } else {
       response = await doFetch();
@@ -436,20 +442,21 @@ async function doFetchAndStoreLeader(
     };
 
     if (retryOptions) {
-      response = await withRetry(
-        doFetch,
-        retryOptions,
-        options.signal,
-        (attempt, error, delayMs) => {
-          ctx.emitter.emit({
-            type: "downloadFailed",
-            timestamp: Date.now(),
-            key,
-            url,
-          });
-          log.debug(`RETRY ${url} attempt ${attempt + 1}/${retryOptions.maxRetries} in ${delayMs}ms (${error.message})`);
-        }
-      );
+      response = await withRetry(doFetch, retryOptions, options.signal, {
+        onEvent: (ev) => {
+          if (ev.kind === "scheduled" && ev.error) {
+            ctx.emitter.emit({
+              type: "downloadFailed",
+              timestamp: Date.now(),
+              key,
+              url,
+            });
+            log.debug(
+              `RETRY ${url} attempt ${ev.attempt + 1}/${retryOptions.maxRetries} in ${ev.delayMs}ms (${ev.error.message})`
+            );
+          }
+        },
+      });
     } else {
       response = await doFetch();
     }

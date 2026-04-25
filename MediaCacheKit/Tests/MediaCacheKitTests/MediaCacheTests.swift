@@ -572,8 +572,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
     func testConnectivityBridgeStartStop() {
         let retryCache = MediaCache(config: CacheConfig(
             basePath: basePath + "_conn",
-            retryEnabled: true,
-            retryOnReconnect: true
+            retry: RetryConfig(enabled: true, retryOnReconnect: true)
         ))
         defer {
             retryCache.setOnline(true) // cleanup

@@ -14,14 +14,14 @@ Scope: release-readiness review of media-cache, cross-checking `README.md` + `TE
 | A4 | Kotlin/Swift bridges drop integrity `error` field | ✅ Resolved via removal — feature no longer exists. See §D. |
 | A5 | `MediaCacheConfig.videoChunking` JS dead wiring | ✅ Documented as JS-ignored / native-honoured in TSDoc. Re-classified as a future JS-parity enhancement, not a release blocker. |
 | A6 | Capacitor web `invalidateByTag` returns count | ✅ Done — JS core now returns `Promise<number>`; web wrapper surfaces it; +2 tests. |
-| A7 | Retry `perStatusCode` / `retryOnReconnect` parity | ✅ Documented in TSDoc (JS-only / reserved). Cross-platform parity tracked as enhancement. |
+| A7 | Retry `perStatusCode` / `retryOnReconnect` parity | ✅ Resolved (2026-04) — unified `RetryConfig` shape shipped at cache + item level across C++, C API (JSON), JS, Swift, Kotlin, Dart, RN, Flutter, Capacitor. Two-lane model (HTTP vs transport), granular retry events, interruptible sleeps. See §A7 below. |
 | A8 | iOS `MCNativeCache` forwards `ignoreServerHeaders` | ✅ Done — added `ignoreServerHeaders:(BOOL)` parameter to `MCNativeCache` init (`MCNativeCache.h` + `MCNativeCache.mm`), set `cfg.ignoreServerHeaders = ignoreServerHeaders` before constructing `mediacache::MediaCache`, added `CacheConfig.ignoreServerHeaders` to Swift `MediaCache.swift` so the cache-level flag actually exists on iOS. Android already forwarded it (`MediaCache.kt:802`). Capacitor iOS/Android/web and Flutter iOS/Dart bridges were also audited and fixed to thread the cache-level `ignoreServerHeaders` from config JSON through to native. |
 | Q4 | E2E tests for `ignoreServerHeaders` (cache-level + per-request) | ✅ Done — JS: existing `packages/media-cache/src/__tests__/ttl-resolution.test.ts` (27 tests, including no-store + per-request override). C++: 4 new GTests in `libmediacache/tests/test_media_cache.cpp` (`IgnoreServerHeadersThreading.*`) verifying `MediaCache → StrategyEngine` threading. Swift: 4 new XCTest cases in `MediaCacheKitTests/MediaCacheTests.swift` covering `CacheConfig.ignoreServerHeaders` + `GetOptions.ignoreServerHeaders` with a live HTTP fixture. Kotlin: 2 new unit tests in `MediaCacheParsingTest.kt` for `CacheConfig` + `GetOptions`. Capacitor: 3 new integration tests in `capacitor-media-cache/src/__tests__/web-integration.test.ts` covering cache-level true / default false / per-request override. Flutter: 2 new tests in `flutter_media_cache/test/media_cache_channel_test.dart` verifying the `configIgnoreServerHeaders` wire payload. |
 | —  | Rename native `PrefetchStrategy` → `DownloadMode` for JS/native naming parity | ✅ Done — C++ enum (`mediacache::PrefetchStrategy` → `DownloadMode`), C API (`prefetch_strategy` → `download_mode`, `MC_PREFETCH_*` → `MC_DOWNLOAD_MODE_*`, `default_prefetch_strategy` → `default_download_mode`), Swift (`VideoPrefetchStrategy` → `VideoDownloadMode`), Kotlin (`VideoPrefetchStrategy` → `VideoDownloadMode`), Dart (`VideoPrefetchStrategy` → `VideoDownloadMode`), RN TS (`PrefetchStrategy` → `DownloadMode`), plus every bridge field/param/wire key (`prefetchStrategy` → `downloadMode`) and JSON payload key (`"prefetchStrategy"` → `"downloadMode"`) across MediaCacheKit, mediacache-android, media-cache-react-native, flutter_media_cache, cached_video_player_{android,avfoundation}, and capacitor-media-cache. Breaking change — no aliasing, pre-release cleanup. |
 | B  | README video prefetch section rewrite | ✅ Done — section now describes current unified state (prefetchSeconds / downloadMode / bufferAheadMs) instead of proposing it. |
 | C1 | README integrity scope claim | ✅ Done — initially downgraded to honest "Partial" wording, then superseded 2026-04 by removing the integrity feature entirely (see §D). |
 | C2 | TEST_MATRIX drift (counts, ghost files, prefetchVideo) | ✅ Done — re-measured counts, annotated stale claims, superseded prefetchVideo references. |
-| E  | Dead/unwired config fields (`maxConcurrentPerHost`, `maxBandwidth`, JS `retryOnReconnect`) | ✅ Documented honestly in TSDoc (marked "Reserved" / "no runtime effect today"). No removal — would break forward-compatibility of hybrid SDKs that forward configs to native. `verifyIntegrity` removed entirely along with the rest of the integrity surface (§D). |
+| E  | Dead/unwired config fields (`maxConcurrentPerHost`, `maxBandwidth`, JS `retryOnReconnect`) | ✅ Documented honestly in TSDoc (marked "Reserved" / "no runtime effect today"). No removal — would break forward-compatibility of hybrid SDKs that forward configs to native. `verifyIntegrity` removed entirely along with the rest of the integrity surface (§D). JS `retryOnReconnect` now fully wired end-to-end via the unified `RetryConfig` (see A7). |
 | —  | Publish-path parity (Android AAR → `mavenLocal` / Maven Central; iOS XCFramework → local CocoaPods spec repo / CocoaPods trunk) | ✅ Done — `make build-aar` + `make build-xcframework` produce the exact artifacts that will be published, and every tester app now resolves them from the per-user local registry (no symlinks, no vendored source). Dev ↔ prod flow is 1:1. See README §Packaging & Distribution. |
 | —  | Tester-app e2e on all 5 apps × iOS + Android (plugin system) | ✅ Done — `make e2e-ios` (all 5) + `make e2e-android` (all 5) green. Ionic iOS needed a `MainViewController` subclass of `CAPBridgeViewController` to register the tester-only `DemoPluginCountersPlugin` programmatically (local Podfile pod → not in `packageClassList` → bridge doesn't auto-register). Pattern now documented in README §Installing Cache Plugins. |
 | —  | SW `precacheOnInstall` | ⏳ Open — keep as documented escape hatch or drop |
@@ -64,9 +64,41 @@ JS-side non-wiring is now clearly called out in the public type's TSDoc (`packag
 
 **Resolution:** JS core `invalidateByTag` now returns `Promise<number>` (the count of entries invalidated) instead of `Promise<void>`. `capacitor-media-cache/src/web.ts` now forwards that count to JS callers. iOS + Android native already returned real counts, so all platforms are now consistent. Test coverage added: +2 assertions in `packages/media-cache/src/__tests__/media-cache.test.ts` (non-zero count on match, zero count on no-match).
 
-### A7. Retry config: three shapes, zero parity ✅ DOCUMENTED (partial)
+### A7. Retry config: unified across every layer ✅ RESOLVED (2026-04)
 
-**JS-side resolution:** `RetryConfig.retryOnReconnect` and `RetryConfig.perStatusCode` now have TSDoc annotations describing current wiring — `perStatusCode` is JS-only, `retryOnReconnect` is reserved on JS (honoured by native). Cross-platform unification (add `perStatusCode` to C API, or wire `retryOnReconnect` on JS) remains tracked as a post-release enhancement; not blocking.
+Retry is now a single `RetryConfig` shape shared by the cache (`CacheConfig.retry`) and every individual `get()` call (`GetOptions.retry`). Item-level overrides shallow-merge onto the cache-level default, so omitted fields inherit. The same fields appear in every SDK (JS / Swift / Kotlin / Dart / RN / Flutter / Capacitor) with the same JSON on the wire.
+
+**Two-lane model.** Retry is split into two independent lanes so HTTP errors and offline phones don't share a counter:
+
+- **HTTP lane** — non-zero status (5xx, 429, etc.). Default `maxRetries: 0` (no blind retry), opt-in via `enabled` / `maxRetries` / `perStatusCode`.
+- **Transport lane** — status 0 (DNS / timeout / offline). Default `retryOnReconnect: true`, `reconnectWaitMs: -1` (unbounded patience for an `online` event), `maxReconnectRetries: 3` (bounded total retries — `-1` = unbounded, `0` = off). Downloads pause while offline and resume the instant the network comes back, but a persistently failing transport (CORS refused, dead host) can't spin an unbounded retry loop.
+
+Both lanes share `backoff`, `backoffDelay`, `maxBackoffDelay`, `backoffJitter` (default `0.2`).
+
+**Bridge plumbing.**
+- C ABI now carries retry as a single JSON string (`mc_config_t::retry_config_json`, `mc_get_options_t::retry_config_json`) decoded by the shared helper `mediacache::parseRetryPolicyJson` (`libmediacache/include/mediacache/retry_policy_json.h`). Native bridges (Objective-C++, JNI, Flutter iOS/Android, RN iOS/Android, Capacitor iOS/Android) all use the same helper, so adding fields is O(1): land them in `RetryPolicy` + schema, every SDK inherits.
+- `DownloadManager` now emits `RetryEvent` kinds (`scheduled`, `reconnectWaiting`, `reconnectResumed`, `reconnectTimeout`, `exhausted`). JS exposes them through `RetryEventCallback`; native via `DownloadManager::setRetryEventCallback`.
+- Backoff sleeps and reconnect waits run on a shared condition variable — `cancel()` / `stop()` / `AbortSignal` wake everything immediately.
+
+**Tests.**
+- C++: new cases in `libmediacache/tests/test_retry.cpp` — `DefaultHttpLane_NoRetriesOn500`, `PerRequestRetryOverride_WinsOverCacheDefault`, `RetryEvents_EmitScheduledAndExhausted`, `TransportLane_ReconnectWaitsAndResumes`, `TransportLane_ReconnectTimeout`, `CancelDuringBackoff_StopsFurtherAttempts`, `WaitForOnline_Unbounded`.
+- JS: full rewrite of `packages/media-cache/src/__tests__/retry.test.ts` (26 tests, all pass) covering the new `resolveRetryOptions` semantics, event emission, two-lane behaviour, signal merging.
+- Kotlin: `MediaCacheParsingTest.RetryConfig fromJsonString round-trip`, `_returns null for empty or invalid input`, `_ignores unknown fields`, plus the pre-existing `serialises only set fields`.
+- Flutter: `flutter_media_cache/test/media_cache_channel_test.dart` asserts `retryConfigJson` is generated for both `init()` and `get()`.
+- RN: `media-cache-react-native/src/__tests__/MediaCache.test.ts` asserts `serializeConfig` emits the full JSON payload.
+- Capacitor: new test cases in `capacitor-media-cache/src/__tests__/index-proxy.test.ts` verify the full `RetryConfig` (both lanes + `perStatusCode`) forwards unchanged through the proxy for both `create()` and `get()`.
+- iOS XCTest: `MediaCacheKit/Tests/MediaCacheKitTests/RetryTests.swift` (10 cases) covers `RetryConfig.toJsonString` shape + the full Swift → C-API → C++ HTTP-lane path against a `NWListener`-backed embedded server (success-on-3rd, default-no-retry, exhausted, `perStatusCode` opens 429, per-request override, per-request `enabled:false`, non-retriable 4xx).
+- Android instrumented: `mediacache-android/src/androidTest/.../RetryInstrumentedTest.kt` (7 cases) mirrors the iOS suite through `MediaCache.getBlocking` against `MockWebServer`.
+- Web e2e (Playwright): `packages/media-cache/e2e/retry.spec.ts` (6 HTTP-lane cases) + `retry-reconnect.spec.ts` (4 transport-lane cases via `context.setOffline()`); the latter surfaced and fixed a real `onCallerAbort` bug where AbortSignal during a pending reconnect-wait failed to propagate `queueHandle.cancel()`.
+- React Native Detox: `test-app-rn/e2e/cache-integration.test.ts` adds 4 HTTP-lane cases driving the real bridge → native → C++ stack against the deterministic `/retry/flaky` and `/retry/always-fail` endpoints in `test-server/index.js`. Green on both iOS (`make e2e-rn-ios`) and Android.
+- Flutter integration_test: `test-app-flutter/integration_test/media_cache_test.dart` adds a "Retry (HTTP lane)" group with the same 4 cases. Each test resets the per-id counter via `POST /retry/reset` then exercises flaky/always-fail. Green via `make e2e-flutter-android`.
+- Ionic Maestro: `test-app-ionic/.maestro/52-retry-http-recovers.yaml` through `55-retry-exhausted.yaml` (registered in `test-app-ionic/src/pages/TestRunnerPage.tsx`) cover the same 4 cases through the Capacitor plugin. Green on both iOS and Android emulators.
+
+**Note on packing during this work.** Rolling these changes through the hybrid SDKs surfaced a few stale-`node_modules` traps: the `media-cache-react-native` and `capacitor-media-cache` tarballs in the test apps' `node_modules` have to be re-packed (`make pack-rn` / `make pack-capacitor`) and reinstalled after every SDK type-surface change, otherwise the tester apps compile against the *old* `RetryConfig` shape and silently drop the field. The Makefile targets do this automatically; manual workflows should follow the same pattern.
+
+**Note on RN Android Metro requirement (false-positive crash).** During this round the RN Android Detox suite intermittently reported an "eviction test crash" via `device.openURL` throwing `Attempt to invoke virtual method 'java.lang.Class java.lang.Object.getClass()' on a null object reference`. Logcat showed the real failure was `RuntimeException: Unable to load script` from `Failed to connect to /10.0.2.2:8081` — i.e. Metro wasn't reachable from the emulator, so the RN context never built and Detox crashed when it tried to drive a non-existent context. **Mitigation:** ensure `npm start` is running and `adb reverse tcp:8081 tcp:8081` is active before launching `npx detox test -c android.emu.debug`. Once Metro is reachable, all 58 Detox tests (incl. eviction + 4 retry cases) pass cleanly. No bug in cache or eviction logic.
+
+**Backward compatibility dropped.** Scalar fields (`retryEnabled`, `retryMaxRetries`, `retryBackoff`, `retryBackoffDelayMs`, `retryOnReconnect`) were removed from `MediaCacheConfig`, Capacitor `CacheConfigBase`, RN `NativeCreateConfig`, Flutter `CacheConfig`, Kotlin `CacheConfig`, Swift `CacheConfig`. Callers migrate to `retry: RetryConfig`.
 
 ### A8. iOS `MCNativeCache` never forwards `ignoreServerHeaders` ✅ RESOLVED
 
@@ -172,7 +204,7 @@ This preserves the option without making a false built-in security promise.
 |---|---|---|
 | `ConcurrencyConfig.maxConcurrentPerHost` / `maxBandwidth` | `types.ts:269–273` | ✅ TSDoc-annotated as "Reserved — no runtime effect today". |
 | `MediaCacheConfig.videoChunking` | `types.ts:247–253` | ✅ TSDoc-annotated (honoured by native, ignored by JS). |
-| `RetryConfig.retryOnReconnect` (JS) | `types.ts:289` | ✅ TSDoc-annotated as reserved on JS. |
+| `RetryConfig.retryOnReconnect` (JS) | `types.ts` | ✅ Fully wired end-to-end via the unified `RetryConfig` (2026-04). See A7. |
 | ~~`MediaCacheConfig.verifyIntegrity` / `CacheRequestOptions.verifyIntegrity`~~ | ~~`types.ts`~~ | ✅ Removed 2026-04 along with the rest of the integrity surface (§D). |
 | SW `precacheOnInstall` | `sw/precache.ts:36–52` | Exported, documented, **zero in-repo consumers, zero tests**. Flag as "external escape hatch only" or remove. |
 | ~~C++ `AdaptivePrefetchConfig`~~ | ~~`libmediacache/include/mediacache/adaptive_prefetch.h`~~ | ✅ Removed from the repo (see §F). |
@@ -197,7 +229,7 @@ Ordered by fix/remove effort and release risk:
 
 3. **Still open — decide before ship:**
    - ~~A3 / A4: integrity~~ ✅ Resolved via removal (§D).
-   - A7: Retry parity — decide which of (i) add `perStatusCode` to native, (ii) remove from JS, (iii) ship as JS-only (current stance is the latter, documented via TSDoc)
+   - ~~A7: Retry parity — decide which of (i) add `perStatusCode` to native, (ii) remove from JS, (iii) ship as JS-only~~ ✅ Resolved (2026-04) — unified `RetryConfig` with full two-lane parity across every SDK. See A7.
 
 4. **Ship decision required (not code-level):**
    - SW `precacheOnInstall`: keep as documented escape hatch or drop.

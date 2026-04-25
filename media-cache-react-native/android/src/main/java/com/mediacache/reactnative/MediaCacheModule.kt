@@ -24,6 +24,7 @@ import com.mediacache.NativeBridge
 import com.mediacache.NativeCustomCachePlugin
 import com.mediacache.NativeCustomEvictionPolicy
 import com.mediacache.ProactiveSweepConfig
+import com.mediacache.RetryConfig
 import com.mediacache.VideoChunkingConfig
 import java.io.File
 import java.util.concurrent.ExecutorService
@@ -198,6 +199,9 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     }
                 }
 
+                val retryConfig = if (config.hasKey("retryConfigJson") && !config.isNull("retryConfigJson"))
+                    RetryConfig.fromJsonString(config.getString("retryConfigJson")) else null
+
                 val cache = MediaCache(CacheConfig(
                     basePath = basePath,
                     maxSizeBytes = maxSizeBytes,
@@ -207,6 +211,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     cleanupIntervalMs = cleanupIntervalMs,
                     debug = debug,
                     ignoreServerHeaders = ignoreServerHeaders,
+                    retry = retryConfig,
                     evictionPolicy = evictionPolicy,
                     proactiveSweep = ProactiveSweepConfig(pSweepEnabled, pSweepTarget, pSweepInterval),
                     idleCacheDecay = IdleCacheDecayConfig(idEnabled, idHalfLife, idMinBudget, idSweepInterval),
@@ -295,6 +300,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     } else emptyMap(),
                     pinned = options.hasKey("pinned") && options.getBoolean("pinned"),
                     includeQueryString = if (options.hasKey("includeQueryString")) options.getBoolean("includeQueryString") else null,
+                    retry = if (options.hasKey("retryConfigJson") && !options.isNull("retryConfigJson"))
+                        RetryConfig.fromJsonString(options.getString("retryConfigJson")) else null,
                 )
                 val result = getInstance(instanceId.toInt()).getBlocking(url, opts)
                 if (result == null) {

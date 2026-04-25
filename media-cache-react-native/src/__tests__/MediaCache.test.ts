@@ -17,8 +17,7 @@ describe("serializeConfig", () => {
     expect(result.defaultTTL).toBe(-1);
     expect(result.maxConcurrentDownloads).toBe(6);
     expect(result.debug).toBe(false);
-    expect(result.retryEnabled).toBe(false);
-    expect(result.retryBackoff).toBe(1);
+    expect(result.retryConfigJson).toBeNull();
     expect(result.evictionPolicy).toBe("decay");
     expect(result.proactiveSweepEnabled).toBe(false);
     expect(result.idleDecayEnabled).toBe(false);
@@ -32,9 +31,40 @@ describe("serializeConfig", () => {
     expect(serializeConfig({ name: "t", defaultStrategy: "network-only" }).defaultStrategy).toBe(4);
   });
 
-  it("serializes retry backoff types", () => {
-    expect(serializeConfig({ name: "t", retryBackoff: "fixed" }).retryBackoff).toBe(0);
-    expect(serializeConfig({ name: "t", retryBackoff: "linear" }).retryBackoff).toBe(2);
+  it("serialises the unified RetryConfig as a JSON string", () => {
+    const result = serializeConfig({
+      name: "t",
+      retry: {
+        enabled: true,
+        maxRetries: 4,
+        backoff: "exponential",
+        backoffDelay: 500,
+        maxBackoffDelay: 30_000,
+        backoffJitter: 0.2,
+        retryOnReconnect: true,
+        reconnectWaitMs: -1,
+        perStatusCode: {
+          429: { retry: true, backoffMs: 1000, maxRetries: 3 },
+          500: { retry: false },
+        },
+      },
+    });
+    expect(result.retryConfigJson).toBeTypeOf("string");
+    const parsed = JSON.parse(result.retryConfigJson!);
+    expect(parsed).toEqual({
+      enabled: true,
+      maxRetries: 4,
+      backoff: "exponential",
+      backoffDelay: 500,
+      maxBackoffDelay: 30_000,
+      backoffJitter: 0.2,
+      retryOnReconnect: true,
+      reconnectWaitMs: -1,
+      perStatusCode: {
+        429: { retry: true, backoffMs: 1000, maxRetries: 3 },
+        500: { retry: false },
+      },
+    });
   });
 
   it("serializes proactive sweep config", () => {
@@ -74,18 +104,12 @@ describe("serializeConfig", () => {
       location: "files",
       basePath: "/custom/path",
       debug: true,
-      retryEnabled: true,
-      retryMaxRetries: 5,
-      retryOnReconnect: true,
       evictionPolicy: "lru",
       ignoreServerHeaders: true,
     });
     expect(result.location).toBe("files");
     expect(result.basePath).toBe("/custom/path");
     expect(result.debug).toBe(true);
-    expect(result.retryEnabled).toBe(true);
-    expect(result.retryMaxRetries).toBe(5);
-    expect(result.retryOnReconnect).toBe(true);
     expect(result.evictionPolicy).toBe("lru");
     expect(result.ignoreServerHeaders).toBe(true);
   });

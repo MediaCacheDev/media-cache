@@ -11,6 +11,41 @@ export type VideoDownloadMode = 'progressive' | 'full';
 
 export type RetryBackoff = 'fixed' | 'exponential' | 'linear';
 
+/**
+ * Per-status-code retry override. Values shallow-merge onto the top-level
+ * [RetryConfig]. Keyed by HTTP status code (e.g. `429`, `503`).
+ */
+export interface StatusCodeRetryConfig {
+  /** Whether to retry on this status code. When `false`, fail immediately. */
+  retry?: boolean;
+  /** Override the base backoff delay for this status code (ms). */
+  backoffMs?: number;
+  /** Override the HTTP-lane `maxRetries` for this status code. */
+  maxRetries?: number;
+}
+
+/**
+ * Unified retry policy, identical shape at the cache level ([CacheConfig.retry])
+ * and per-request ([GetOptions.retry]). See README §Retry for the full
+ * two-lane design. Omitted fields inherit from the cache-level default via
+ * shallow-merge in the native layer.
+ */
+export interface RetryConfig {
+  // HTTP lane (status > 0). Default: disabled (`maxRetries: 0`).
+  enabled?: boolean;
+  maxRetries?: number;
+  backoff?: RetryBackoff;
+  backoffDelay?: number;
+  maxBackoffDelay?: number;
+  /** Random ±jitter as fraction of the computed delay (0..1). Default: 0.2. */
+  backoffJitter?: number;
+  // Transport lane (status == 0 / connectivity). Default: on, unbounded wait.
+  retryOnReconnect?: boolean;
+  reconnectWaitMs?: number;
+  maxReconnectRetries?: number;
+  perStatusCode?: Record<number, StatusCodeRetryConfig>;
+}
+
 export type EvictionPolicyType = 'lru' | 'lfu' | 'decay' | (string & {});
 
 export interface SignedUrlResult {
@@ -136,11 +171,12 @@ export interface CacheConfigBase {
   maxConcurrentDownloads?: number;
   cleanupIntervalMs?: number;
   debug?: boolean;
-  retryEnabled?: boolean;
-  retryMaxRetries?: number;
-  retryBackoff?: RetryBackoff;
-  retryBackoffDelayMs?: number;
-  retryOnReconnect?: boolean;
+  /**
+   * Retry policy. Omit to use native defaults:
+   * HTTP lane off (`maxRetries: 0` — server errors are not blindly retried),
+   * transport lane on (`retryOnReconnect: true`, unbounded wait).
+   */
+  retry?: RetryConfig;
 
   /**
    * Eviction policy — string shorthand, object, or class instance.
@@ -364,6 +400,11 @@ export interface GetOptions {
    * Default: `undefined` (uses the cache-level default).
    */
   includeQueryString?: boolean;
+  /**
+   * Per-request retry override. Shallow-merged on top of the cache-level
+   * [CacheConfig.retry] — omitted fields inherit the cache default.
+   */
+  retry?: RetryConfig;
   /** Resolve a fresh signed URL for the given cache key. Resolution runs in JS; the resolved URL is passed to native. */
   resolveSignedUrl?: SignedUrlResolver;
 }

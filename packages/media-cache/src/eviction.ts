@@ -319,13 +319,16 @@ export class EvictionManager {
     }
 
     const idleMs = Date.now() - this.lastActiveAt;
-    if (idleMs <= 0) return this.maxCacheSize;
+    // Treat sub-second gaps as "just active" — otherwise floating-point
+    // `Math.exp` of a near-zero exponent yields 0.99999… and `Math.floor`
+    // silently eats one byte of budget right after `markActive()`.
+    if (idleMs < 1000) return this.maxCacheSize;
 
     const idleDays = idleMs / 86_400_000;
     const halfLifeDays = this.idleCacheDecayConfig.halfLifeDays || 7;
 
     const decayFactor = Math.exp(-Math.LN2 / halfLifeDays * idleDays);
-    let budget = Math.floor(this.maxCacheSize * decayFactor);
+    let budget = Math.round(this.maxCacheSize * decayFactor);
 
     budget = Math.max(budget, this.idleCacheDecayConfig.minBudgetBytes);
     budget = Math.min(budget, this.maxCacheSize);

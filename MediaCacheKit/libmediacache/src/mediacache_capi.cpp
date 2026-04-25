@@ -3,6 +3,9 @@
 #include <mediacache/cache_plugin.h>
 #include <mediacache/tee_buffer.h>
 #include <mediacache/connectivity_observer.h>
+#include <mediacache/retry_policy.h>
+#include <mediacache/retry_policy_json.h>
+#include <nlohmann/json.hpp>
 #include <vector>
 #include <string>
 #include <unordered_map>
@@ -48,6 +51,14 @@ CacheStrategy intToStrategy(int s) {
     }
 }
 
+// Bridge: retry policy JSON is parsed via the shared helper in
+// retry_policy_json.h (std::string_view). This keeps parsing logic
+// centralized across mediacache_capi, MCNativeCache.mm and jni_bridge.cpp.
+static bool parseRetryPolicyJsonC(const char* json, RetryPolicy& out) {
+    if (!json || !*json) return false;
+    return parseRetryPolicyJson(std::string_view(json), out);
+}
+
 DownloadPriority intToPriority(int p) {
     switch (p) {
         case 0:  return DownloadPriority::High;
@@ -88,17 +99,8 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
         auto* ptr = static_cast<std::shared_ptr<PlatformHttp>*>(c->http);
         cfg.http = *ptr;
     }
-    if (c->retry.enabled) {
-        cfg.retryPolicy.enabled = true;
-        cfg.retryPolicy.maxRetries = (c->retry.max_retries > 0) ? c->retry.max_retries : 3;
-        switch (c->retry.backoff) {
-            case 0:  cfg.retryPolicy.backoff = BackoffStrategy::Fixed; break;
-            case 1:  cfg.retryPolicy.backoff = BackoffStrategy::Exponential; break;
-            case 2:  cfg.retryPolicy.backoff = BackoffStrategy::Linear; break;
-            default: cfg.retryPolicy.backoff = BackoffStrategy::Exponential; break;
-        }
-        cfg.retryPolicy.backoffDelayMs = (c->retry.backoff_delay_ms > 0) ? c->retry.backoff_delay_ms : 1000;
-        cfg.retryPolicy.retryOnReconnect = c->retry.retry_on_reconnect != 0;
+    if (c->retry_config_json) {
+        parseRetryPolicyJsonC(c->retry_config_json, cfg.retryPolicy);
     }
     if (c->connectivity) {
         auto* obs = static_cast<ConnectivityObserver*>(c->connectivity);
@@ -248,7 +250,18 @@ static GetOptions optsFromC(const mc_get_options_t* c) {
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* c) {
     GetOptions opts;
-    if (c) opts = optsFromC(c);
+    if (c) {
+        opts = optsFromC(c);
+        // Shallow-merge cache-level retry policy ← item-level JSON so hosts
+        // can pass partial overrides (e.g. `{"maxRetries":5}`) without
+        // re-specifying the whole shape.
+        if (c->retry_config_json && *c->retry_config_json) {
+            RetryPolicy merged = cast(cache)->retryPolicy();
+            if (parseRetryPolicyJsonC(c->retry_config_json, merged)) {
+                opts.retry = merged;
+            }
+        }
+    }
     auto result = cast(cache)->get(url, opts);
     return getResultFromCpp(result);
 }

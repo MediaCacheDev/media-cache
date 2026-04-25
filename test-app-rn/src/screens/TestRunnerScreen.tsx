@@ -1027,6 +1027,126 @@ export function TestRunnerScreen() {
         }
       },
     },
+    // ── Retry tests (require test-server /retry/* endpoints) ─
+    //
+    // These exercise the unified `RetryConfig` round-trip through the
+    // RN bridge: JS → JSON → JNI/Obj-C++ → C++ retry engine. Native
+    // suites (`MediaCacheKitTests`, `RetryInstrumentedTest`) cover the
+    // engine itself in depth; here we only need to prove the bridge
+    // doesn't drop or rewrite the policy.
+    {
+      id: 'retry-http-recovers',
+      label: 'Retry: 503×2 then 200 (cache-level maxRetries=2)',
+      fn: async () => {
+        const id = 'rn-recovers';
+        await fetch(`${TEST_SERVER}/retry/reset?id=${id}`, { method: 'POST' });
+        const mc = await MediaCache.create({
+          name: `retry_recovers_${Date.now()}`,
+          retry: {
+            enabled: true,
+            maxRetries: 2,
+            backoff: 'fixed',
+            backoffDelay: 20,
+          },
+        });
+        try {
+          const url = `${TEST_SERVER}/retry/flaky?fail=2&id=${id}&t=${Date.now()}`;
+          const r = await mc.get(url);
+          return {
+            ok: !!r && !r.fromCache && (r.sizeBytes ?? 0) > 0,
+            data: { fromCache: r?.fromCache, sizeBytes: r?.sizeBytes },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    {
+      id: 'retry-default-no-retry',
+      label: 'Retry: default policy (maxRetries=0) does NOT retry on 503',
+      fn: async () => {
+        const id = 'rn-default';
+        await fetch(`${TEST_SERVER}/retry/reset?id=${id}`, { method: 'POST' });
+        // No retry config → engine default `maxRetries: 0`. A single 503
+        // must surface as a fetch failure (no successful cache write).
+        const mc = await MediaCache.create({ name: `retry_default_${Date.now()}` });
+        try {
+          const url = `${TEST_SERVER}/retry/flaky?fail=1&id=${id}&t=${Date.now()}`;
+          let r: any = null;
+          try { r = await mc.get(url); } catch { /* expected */ }
+          // Engine default must NOT retry, so the recovery hit (3rd
+          // request) must never occur. We can't read the per-id counter
+          // through the public API, so rely on the cache being empty.
+          const has = !!r && !r.fromCache && (r.sizeBytes ?? 0) > 0;
+          return {
+            ok: !has,
+            data: { recovered: has, sizeBytes: r?.sizeBytes ?? null },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    {
+      id: 'retry-per-request-override',
+      label: 'Retry: per-request retry overrides cache-level (shallow merge)',
+      fn: async () => {
+        const id = 'rn-override';
+        await fetch(`${TEST_SERVER}/retry/reset?id=${id}`, { method: 'POST' });
+        const mc = await MediaCache.create({
+          name: `retry_override_${Date.now()}`,
+          retry: {
+            enabled: true,
+            maxRetries: 0, // cache-level: retries off
+            backoff: 'fixed',
+            backoffDelay: 5,
+          },
+        });
+        try {
+          const url = `${TEST_SERVER}/retry/flaky?fail=1&id=${id}&t=${Date.now()}`;
+          const r = await mc.get(url, {
+            retry: {
+              maxRetries: 2,
+              backoff: 'fixed',
+              backoffDelay: 5,
+            },
+          });
+          return {
+            ok: !!r && !r.fromCache && (r.sizeBytes ?? 0) > 0,
+            data: { fromCache: r?.fromCache, sizeBytes: r?.sizeBytes },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    {
+      id: 'retry-exhausted',
+      label: 'Retry: maxRetries=1 exhausted on /retry/always-fail',
+      fn: async () => {
+        const mc = await MediaCache.create({
+          name: `retry_exhausted_${Date.now()}`,
+          retry: {
+            enabled: true,
+            maxRetries: 1,
+            backoff: 'fixed',
+            backoffDelay: 5,
+          },
+        });
+        try {
+          const url = `${TEST_SERVER}/retry/always-fail?t=${Date.now()}`;
+          let r: any = null;
+          try { r = await mc.get(url); } catch { /* expected */ }
+          const has = !!r && !r.fromCache && (r.sizeBytes ?? 0) > 0;
+          return {
+            ok: !has,
+            data: { recovered: has, sizeBytes: r?.sizeBytes ?? null },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
     // ── TTL tests (require test-server running) ──────────────
     {
       id: 'ttl-max-age',

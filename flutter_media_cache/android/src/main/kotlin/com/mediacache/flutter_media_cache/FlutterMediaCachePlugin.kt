@@ -277,11 +277,12 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val cleanupIntervalMs = call.long("cleanupIntervalMs")
         val debug = call.argument<Int>("debug") ?: 0
         val ignoreServerHeaders = call.argument<Int>("configIgnoreServerHeaders") ?: 0
-        val retryEnabled = call.argument<Int>("retryEnabled") ?: 0
-        val retryMaxRetries = call.argument<Int>("retryMaxRetries") ?: 3
-        val retryBackoff = call.argument<Int>("retryBackoff") ?: 1
-        val retryBackoffDelayMs = call.long("retryBackoffDelayMs")
-        val retryOnReconnect = call.argument<Int>("retryOnReconnect") ?: 0
+        val retryConfigJson = call.argument<String>("retryConfigJson")
+        // Create a connectivity observer whenever retry may wait on reconnect.
+        // Cheap parse: if the JSON explicitly disables retryOnReconnect we
+        // skip allocating the observer; otherwise keep it (default is `true`).
+        val wantsReconnectObserver = retryConfigJson == null ||
+            !retryConfigJson.contains("\"retryOnReconnect\":false")
         val evictionPolicyRaw = call.argument<Any>("evictionPolicy")
         val evictionPolicy: Int
         val customEvictionPolicyPtr: Long
@@ -381,7 +382,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             handles.toLongArray()
         }
 
-        val connectivityPtr = if (retryEnabled != 0 && retryOnReconnect != 0) {
+        val connectivityPtr = if (retryConfigJson != null && wantsReconnectObserver) {
             NativeBridge.createConnectivityObserver()
         } else 0L
 
@@ -390,9 +391,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             defaultStrategy, defaultTTL,
             maxConcurrentDownloads, cleanupIntervalMs,
             debug, ignoreServerHeaders, OkHttpExecutor(),
-            retryEnabled, retryMaxRetries,
-            retryBackoff, retryBackoffDelayMs,
-            retryOnReconnect, connectivityPtr,
+            retryConfigJson, connectivityPtr,
             evictionPolicy, decayHalfLifeMs,
             sizeWeight, ageWeight, customEvictionPolicyPtr,
             pSweepEnabled, pSweepTarget, pSweepInterval,
@@ -432,12 +431,14 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val pinned = if (call.argument<Boolean>("pinned") == true) 1 else 0
         val includeQueryString = call.argument<Boolean>("includeQueryString")
         val includeQsInt = when (includeQueryString) { null -> -1; true -> 1; false -> 0 }
+        val retryConfigJson = call.argument<String>("retryConfigJson")
 
         runOffThread(result) {
             NativeBridge.get(
                 cachePtr, url, strategy, ttl,
                 cacheKey, ignoreServerHeaders,
-                tags, headerKeys, headerValues, null, pinned, includeQsInt
+                tags, headerKeys, headerValues, null, pinned, includeQsInt,
+                retryConfigJson
             )
         }
     }
