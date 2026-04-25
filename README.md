@@ -16,11 +16,23 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
   - [Solid](#solid)
   - [Preact](#preact)
   - [Vanilla JS / TypeScript](#vanilla-js--typescript)
+  - [Full configuration surface (Vanilla JS / TypeScript)](#full-configuration-surface-vanilla-js--typescript)
+  - [Per-request options (Vanilla JS / TypeScript)](#per-request-options-vanilla-js--typescript)
 - [Quick Start — React Native](#quick-start--react-native)
+  - [Full configuration surface (React Native)](#full-configuration-surface-react-native)
+  - [Per-request options (React Native)](#per-request-options-react-native)
 - [Quick Start — Flutter](#quick-start--flutter)
+  - [Full configuration surface (Flutter)](#full-configuration-surface-flutter)
+  - [Per-request options (Flutter)](#per-request-options-flutter)
 - [Quick Start — Ionic / Capacitor](#quick-start--ionic--capacitor)
+  - [Full configuration surface (Ionic / Capacitor)](#full-configuration-surface-ionic--capacitor)
+  - [Per-request options (Ionic / Capacitor)](#per-request-options-ionic--capacitor)
 - [Quick Start — iOS (Native)](#quick-start--ios-native)
+  - [Full configuration surface (iOS / Swift)](#full-configuration-surface-ios--swift)
+  - [Per-request options (iOS / Swift)](#per-request-options-ios--swift)
 - [Quick Start — Android (Native)](#quick-start--android-native)
+  - [Full configuration surface (Android / Kotlin)](#full-configuration-surface-android--kotlin)
+  - [Per-request options (Android / Kotlin)](#per-request-options-android--kotlin)
 - [Quick Start — C++ (Desktop)](#quick-start--c-desktop)
 - [Quick Start — Electron](#quick-start--electron)
 - [Third-Party Image Library Integration](#third-party-image-library-integration)
@@ -368,7 +380,7 @@ const session = createVideoSession(cache, videoUrl)
 session.attachTo(videoElement)
 ```
 
-### Full configuration surface — every option, with defaults
+### Full configuration surface (Vanilla JS / TypeScript)
 
 This is the **complete `MediaCacheConfig`** as accepted by `createMediaCache()` —
 every field set to its default value, annotated with what it does. Use it as a
@@ -480,7 +492,7 @@ const cache = createMediaCache({
 })
 ```
 
-### Per-request options — `cache.get(url, options)`
+### Per-request options (Vanilla JS / TypeScript)
 
 Every field is optional and falls back to the cache-level default. The
 `retry` block shallow-merges onto `MediaCacheConfig.retry` (omitted fields
@@ -733,7 +745,7 @@ The `location` maps to platform-specific directories:
 
 Call `destroy()` to release native resources when a cache instance is no longer needed.
 
-### Full configuration surface — every option, with defaults
+### Full configuration surface (React Native)
 
 Both backends accept the same shape. Below is the **complete** native-backend
 config (`MediaCacheConfig` from `media-cache-react-native`) with every field
@@ -799,7 +811,7 @@ const backend = createNativeBackend({
 })
 ```
 
-### Per-request options — `cache.get(url, options)`
+### Per-request options (React Native)
 
 Every field optional. Item-level `retry` shallow-merges onto cache-level
 `retry`.
@@ -917,7 +929,7 @@ final result2 = cache.get(url, options: GetOptions(
 ));
 ```
 
-### Full configuration surface — every option, with defaults
+### Full configuration surface (Flutter)
 
 The complete `CacheConfig` from `flutter_media_cache/lib/src/types.dart`,
 with every field at its default and annotated. Copy the bits you need into
@@ -988,7 +1000,7 @@ final cache = MediaCache(
 );
 ```
 
-### Per-request options — `cache.get(url, options)`
+### Per-request options (Flutter)
 
 Every field optional. Item-level `retry` shallow-merges onto cache-level
 `retry`.
@@ -1536,7 +1548,7 @@ MediaCache.addListener('MediaCacheEvent', (event) => {
 await MediaCache.removeListener({ cacheId, listenerId });
 ```
 
-### Full configuration surface — every option, with defaults
+### Full configuration surface (Ionic / Capacitor)
 
 The complete `CacheConfig` (`CacheConfigBase` + per-platform override
 sections), with every field at its default and annotated. Top-level fields
@@ -1616,7 +1628,7 @@ const { cacheId } = await MediaCache.create({
 })
 ```
 
-### Per-request options — `MediaCache.get({ cacheId, url, options })`
+### Per-request options (Ionic / Capacitor)
 
 Every field optional. Item-level `retry` shallow-merges onto cache-level
 `retry`.
@@ -1701,7 +1713,7 @@ let item = cache.playerItem(for: url, downloadMode: .full)
 
 The `CacheResourceLoaderDelegate` intercepts AVPlayer's byte-range requests via a custom `mediacache://` URL scheme, resolves the content length with a HEAD request, and serves data in 256KB chunks via the C++ blocking reader. Fresh data near the playback position is served directly from the in-memory TeeBuffer; previously cached data is served via mmap from the range store. In full mode, the entire file downloads in the background from byte 0 while AVPlayer reads from the cache.
 
-### Full configuration surface — every option, with defaults
+### Full configuration surface (iOS / Swift)
 
 The complete `CacheConfig` from `MediaCacheKit/Sources/MediaCacheKit/MediaCache.swift`,
 with every field at its default and annotated.
@@ -1755,7 +1767,7 @@ let cache = MediaCache(config: CacheConfig(
 ))
 ```
 
-### Per-request options — `cache.get(url, options:)`
+### Per-request options (iOS / Swift)
 
 Every field has a default; item-level `retry` shallow-merges onto
 cache-level `retry`.
@@ -1816,7 +1828,7 @@ val factory = cache.dataSourceFactory(VideoDownloadMode.PROGRESSIVE)
 
 The `CacheDataSource` implements ExoPlayer's `DataSource` interface. In `open()`, it calls `requestRange` to trigger downloads through the C++ core. In `read()`, it uses the blocking reader which serves bytes from the in-memory TeeBuffer for freshly downloaded data (no disk round-trip) or falls back to the mmap-backed range store for previously cached data. In progressive mode, a `ProgressiveBufferController` monitors the player state and pauses/resumes downloads based on a duration-based sliding window (~30 seconds ahead of the playback position).
 
-### Full configuration surface — every option, with defaults
+### Full configuration surface (Android / Kotlin)
 
 The complete `CacheConfig` from `mediacache-android/.../MediaCache.kt`, with
 every field at its default and annotated.
@@ -1870,7 +1882,7 @@ val cache = MediaCache(CacheConfig(
 ))
 ```
 
-### Per-request options — `cache.get(url, options)`
+### Per-request options (Android / Kotlin)
 
 Every field has a default; item-level `retry` shallow-merges onto
 cache-level `retry`.
