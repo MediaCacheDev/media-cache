@@ -1017,6 +1017,61 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 
 ---
 
+## 21. Hybrid Web Targets (RN Web + Capacitor / Ionic Web)
+
+> **Scope.** The two hybrid SDKs that ship a JS-only "web" platform — `media-cache-react-native` (via `react-native-web` + Expo Web) and `capacitor-media-cache` (via the Capacitor `web` platform with `vite`). Flutter Web is **not** in scope (see §Layer Map "Flutter Web not supported"). Both targets resolve to the underlying `media-cache` npm package on the web runtime, but each adds platform-detection + SW registration glue that needs its own test coverage.
+
+### 21a. What's currently shipping
+
+| Layer | Implementation | Where |
+|-------|----------------|-------|
+| **RN Web platform detection** | `detectPlatform()` returns `"web"` when `window`+`document` globals exist | `packages/media-cache/src/react-native/platform-storage.ts` |
+| **RN Web backend resolution** | `createReactNativeCache({ backends: { web: ... } })` falls through to a JS backend on web | `packages/media-cache/src/react-native/factory.ts` |
+| **RN Web SW glue** | `setupWebServiceWorker({ scriptUrl })` + `isWebServiceWorkerActive()` lazy-import `media-cache/sw-register` (tree-shaken on native) | `media-cache-react-native/src/web-helpers.ts` |
+| **RN Web platform storage** | `resolvePlatformStorage({ web })` → web-side `StorageAdapter` (typically OPFS / Cache API) | `packages/media-cache/src/react-native/platform-storage.ts` |
+| **Capacitor Web platform** | `MediaCacheWeb` extends `WebPlugin`, maps every `MediaCachePlugin` method to a JS `MediaCache` instance | `capacitor-media-cache/src/web.ts` |
+| **Capacitor Web config merge** | `WebPlatformConfig` carries web-only `storage` / `serviceWorker` / `webEvictionPolicy` and merges over `CacheConfigBase` | `capacitor-media-cache/src/definitions.ts` + `web.ts` |
+| **Capacitor Web auto-routing** | At runtime, `Capacitor.getPlatform() === 'web'` resolves the JS plugin proxy; `'ios'` / `'android'` resolve the native plugin | `capacitor-media-cache/src/index.ts` (Proxy wrapper) |
+
+### 21b. Test coverage today (what already exists)
+
+| Feature | RN Web | Capacitor Web | Notes |
+|---------|--------|---------------|-------|
+| **Platform detection (`web` branch)** | ✅ platform-storage.test (3 cases: `web` when globals exist, `web` even with partial globals + document, `unknown` without document) | ➖ N/A — uses `Capacitor.getPlatform()` | Vitest+jsdom — no real-browser run |
+| **Factory backend resolution (`web` → JS backend)** | ✅ factory.test (4 cases: `web` backend when platform is web, prefer `web` over `default`, fall through to `default`, never use native backends on web) | ➖ N/A | jsdom only |
+| **Platform storage resolution (`web` → web adapter)** | ✅ platform-storage.test (5 cases: returns web adapter, prefers web over default, falls back to default, throws when neither, ignores native adapters on web) | ➖ N/A | jsdom only |
+| **Web plugin methods (lifecycle, get/has, strategies, stats, eviction, streaming, ignoreServerHeaders)** | ➖ — RN Web doesn't have a parallel facade; it goes straight to `createMediaCache` | ✅ web-integration.test (23 cases) | Vitest+jsdom against a live `MediaCacheWeb` + `MemoryStorageAdapter` |
+| **Web plugin proxy routing (Capacitor.getPlatform() === 'web')** | ➖ N/A | ✅ index-proxy.test (25 cases) | Mocked `@capacitor/core.registerPlugin` — covers Proxy pass-through, signed-URL resolver orchestration, 403 retry |
+| **Web custom-element player (`MediaCachePlayerElement`)** | ➖ — no parallel — RN renders `CachedVideoView` directly | ✅ media-cache-player.test (19 cases) | jsdom — custom-element lifecycle, play/pause/seek, event dispatch |
+
+### 21c. Gaps — what RN Web + Ionic Web are missing
+
+| Gap | Impact | Recommended action |
+|-----|--------|-------------------|
+| **No served-browser e2e for RN Web** | The `expo export --platform web` build path is never driven by a real browser. Bugs in the Expo Web bundler config (e.g. `media-cache/sw-register` ESM resolution, `Platform.OS === 'web'` runtime branching, blob-URL fallbacks for `<CachedImage>` / `<CachedVideo>`) only surface when a developer hits them in production. | **C5.** Add a Playwright spec that builds `test-app-rn` for web (`npx expo export -p web`), serves the output via the existing `e2e/vite.config.ts` SW harness (or a new lightweight `serve` step), and exercises a small surface: `setupWebServiceWorker` registers the SW, `<CachedImage>` renders a cached resource, `<CachedVideo>` plays from cache, `useCachedEntry` reflects native-shaped events. Target ~6-10 cases. |
+| **No served-browser e2e for Capacitor / Ionic Web** | The `vite build` + `vite preview` of `test-app-ionic` is never driven by a real browser. Bugs in the runtime auto-routing (`Capacitor.getPlatform() === 'web'` → MediaCacheWeb, on iOS/Android → native plugin), in the `WebPlatformConfig` merge, or in `serviceWorker` registration only show up at runtime in production builds. | **C6.** Add a Playwright spec that runs `npm run build && npm run preview` on `test-app-ionic` and exercises the same `TestRunnerPage` deep-link operations the Maestro flows do — but in a desktop browser. Reuse the deep-link dispatch pattern already in place. Target the same surface as the 55 Maestro flows but capped at ~12 representative cases (lifecycle, strategies, retry, plugin, eviction policy, streaming, signed URL). |
+| **`setupWebServiceWorker` / `isWebServiceWorkerActive` have zero direct tests** | Bridge file is tree-shaken on native, never exercised at unit level. Lazy `import('media-cache/sw-register')` could break silently on bundler-config drift. | **C7.** Add a Vitest unit suite for `media-cache-react-native/src/__tests__/web-helpers.test.ts` (~4 cases): module loads, registration succeeds with mocked `navigator.serviceWorker`, registration failure logs and returns false, `isWebServiceWorkerActive()` reflects controller state. |
+| **Capacitor Web `serviceWorker` config wiring untested** | `WebPlatformConfig.serviceWorker` is parsed and merged but no test asserts it actually triggers SW registration with the right `scriptUrl` / `scope`. | **C8.** Extend `web-integration.test.ts` (or add a sibling) with 3-4 cases covering `serviceWorker: { register: true, scriptUrl, scope }` → `navigator.serviceWorker.register` called with the right args; `serviceWorker: { register: false }` → no-op; failure path swallowed gracefully. |
+| **RN Web SW + `<CachedVideo>` range serving never exercised** | The "register SW → request video → SW serves from OPFS" path is fully tested for the JS package directly (`sw-video-stream.spec.ts`, 11 Playwright cases) but not through the RN-Web `<CachedVideo>` component, which uses the `usePlayerAdapter` hook and may emit different request shapes (e.g. blob URL fallback when SW not controlling). | **C9.** Add 2-3 Playwright cases under §C5 above asserting that with SW registered, `<CachedVideo>` requests are intercepted and served from OPFS — i.e. the same end-to-end guarantee `sw-video-stream.spec.ts` proves for direct `<video>` works for the RN-Web component too. |
+| **Eviction + multi-instance on RN Web / Capacitor Web** | Both targets share the JS-core eviction code paths (covered by `eviction-policy.test`), but the wiring through the hybrid wrapper's config merge has no test. | **C10.** Add 2 cases per target asserting `maxCacheSize` enforcement under the hybrid config shape (`backends.web: createJSBackend(...)` for RN; `web: { storage, evictionPolicy }` for Capacitor). |
+| **Web SW build artefacts in tester apps** | `test-app-ionic/src/media-cache-sw.ts` exists but `test-app-rn` has no equivalent — RN Web users today must wire a SW manually via `setupWebServiceWorker({ scriptUrl })`. Documented but untested. | **C11.** Either (a) add a tiny `test-app-rn/web/media-cache-sw.ts` + Expo Web `public/` serving step + cover via §C5, or (b) document that RN Web users provide their own SW and surface that in the README quickstart. Decide before ship. |
+
+### 21d. Why this matters for v1.0.0
+
+- **RN Web is a documented, claimed-supported target.** README quick-start for React Native lists `react-native-web` as the web entry; `media-cache-react-native/src/web-helpers.ts` exposes a public API; `createReactNativeCache` exposes a `web` backend slot. We must not ship a v1.0.0 where the web target is "code only, never proven end-to-end".
+- **Ionic / Capacitor Web is the default dev surface.** Most Ionic apps run `vite dev` for daily development and only sync to Android/iOS for testing. Shipping with mobile-only e2e leaves the most-frequently-used dev path uncovered.
+- **The fix is small and self-contained.** Both gaps are addressed by adding two Playwright specs (one per target) plus one Vitest suite for `web-helpers.ts`. No SDK code changes anticipated unless C5/C6 surface real bugs.
+
+### 21e. Suggested ordering
+
+1. **C7 + C8** (1-2 hours): Vitest unit coverage for `web-helpers.ts` and `WebPlatformConfig.serviceWorker` wiring. Cheap, no new infra.
+2. **C6** (half day): Playwright spec for Capacitor Web — reuses existing `vite preview` of `test-app-ionic` + the `mctest://` deep-link harness Maestro already uses.
+3. **C5 + C9** (half day): Playwright spec for RN Web — builds via `expo export -p web`, serves via Playwright's `webServer`, exercises `<CachedImage>` / `<CachedVideo>` + `setupWebServiceWorker`. C9 (SW range serving) tags onto the same harness.
+4. **C10** (1 hour): two eviction tests per hybrid web wrapper.
+5. **C11** (decision): include a tester `media-cache-sw.ts` for RN Web or document the BYO-SW pattern. README update either way.
+
+---
+
 ## Critical Gaps — Prioritized
 
 ### P0 — Bugs

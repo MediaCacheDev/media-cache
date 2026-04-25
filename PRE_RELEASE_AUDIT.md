@@ -16,6 +16,7 @@ Genuinely open items surfaced in the same sweep (now tracked in the progress tra
 - Cross-language `EventType` integer parity — no dedicated unit test pinning the C++ enum ↔ JS const map.
 - SwiftPM public distribution (root `Package.swift`) — known gap, see §H.
 - SW `precacheOnInstall` — keep-or-drop decision still pending.
+- **Hybrid web targets — RN Web (`react-native-web`) and Capacitor / Ionic Web — never driven end-to-end in a real served browser.** Unit tests cover the platform-detection / factory / web-plugin code paths in jsdom, but the `expo export -p web` build of `test-app-rn` and the `vite preview` build of `test-app-ionic` have zero Playwright coverage. Flutter Web is **not** in scope (intentionally not shipped). Surfaced and scoped 2026-04-25 — see TEST_MATRIX §21 and §I below.
 
 ## Progress tracker (live)
 
@@ -36,6 +37,13 @@ Genuinely open items surfaced in the same sweep (now tracked in the progress tra
 | C2 | TEST_MATRIX drift (counts, ghost files, prefetchVideo) | ✅ Done — re-measured counts, annotated stale claims, superseded prefetchVideo references. **Refreshed 2026-04-25** after retry workstream drift (see §C2). |
 | C3 | Multi-instance RN Detox case (two NativeBackends, independent event streams) | ⏳ Open — surfaced in 2026-04-25 sweep. |
 | C4 | Cross-language `EventType` integer parity unit test | ⏳ Open — surfaced in 2026-04-25 sweep. Implicitly covered by every Detox event assertion but no dedicated guard. |
+| C5 | RN Web (`react-native-web`) Playwright e2e against `expo export -p web` | ⏳ Open — surfaced in 2026-04-25 sweep. See §I + TEST_MATRIX §21c. |
+| C6 | Capacitor / Ionic Web Playwright e2e against `vite preview` of `test-app-ionic` | ⏳ Open — surfaced in 2026-04-25 sweep. See §I + TEST_MATRIX §21c. |
+| C7 | Direct Vitest unit suite for `media-cache-react-native/src/web-helpers.ts` (`setupWebServiceWorker`, `isWebServiceWorkerActive`) | ⏳ Open — surfaced in 2026-04-25 sweep. See §I + TEST_MATRIX §21c. |
+| C8 | Capacitor Web `WebPlatformConfig.serviceWorker` wiring tests | ⏳ Open — surfaced in 2026-04-25 sweep. See §I + TEST_MATRIX §21c. |
+| C9 | RN Web `<CachedVideo>` + SW range-serving Playwright cases | ⏳ Open — folds into C5 harness. See §I + TEST_MATRIX §21c. |
+| C10 | RN Web + Capacitor Web eviction-under-config-shape tests (2 cases per target) | ⏳ Open — surfaced in 2026-04-25 sweep. See §I + TEST_MATRIX §21c. |
+| C11 | Decision: ship a tester `media-cache-sw.ts` for `test-app-rn` Web, or document BYO-SW + leave to consumers | ⏳ Open — surfaced in 2026-04-25 sweep. See §I + TEST_MATRIX §21c. |
 | E  | Dead/unwired config fields (`maxConcurrentPerHost`, `maxBandwidth`, JS `retryOnReconnect`) | ✅ Documented honestly in TSDoc (marked "Reserved" / "no runtime effect today"). No removal — would break forward-compatibility of hybrid SDKs that forward configs to native. `verifyIntegrity` removed entirely along with the rest of the integrity surface (§D). JS `retryOnReconnect` now fully wired end-to-end via the unified `RetryConfig` (see A7). |
 | —  | Publish-path parity (Android AAR → `mavenLocal` / Maven Central; iOS XCFramework → local CocoaPods spec repo / CocoaPods trunk) | ✅ Done — `make build-aar` + `make build-xcframework` produce the exact artifacts that will be published, and every tester app now resolves them from the per-user local registry (no symlinks, no vendored source). Dev ↔ prod flow is 1:1. See README §Packaging & Distribution. |
 | —  | Tester-app e2e on all 5 apps × iOS + Android (plugin system) | ✅ Done — `make e2e-ios` (all 5) + `make e2e-android` (all 5) green. Ionic iOS needed a `MainViewController` subclass of `CAPBridgeViewController` to register the tester-only `DemoPluginCountersPlugin` programmatically (local Podfile pod → not in `packageClassList` → bridge doesn't auto-register). Pattern now documented in README §Installing Cache Plugins. |
@@ -314,3 +322,51 @@ Ordered by fix/remove effort and release risk:
     - **React Native Podfile gotcha (fixed 2026-04-23):** `media-cache-react-native.podspec` and `test-app-rn/DemoPlugins.podspec` must **not** set `s.static_framework = true` — doing so flips React-Core into modular-headers mode only on the subgraph that transitively depends on them, which makes CocoaPods split React-Core into two pod targets (`React-Core-<hash>` + `React-Core.common`) with different umbrella headers, breaking `ExpoModulesCore` with `'React/React-Core-umbrella.h' file not found`. The vendored-binary chain (`MediaCacheKit` + `CMediaCache` podspecs) already carries `static_framework = true` where it's actually required. `pod 'DemoPlugins', :path => '..'` also has to be declared *inside* the `target 'MediaCacheDemo' do` block — after `use_expo_modules!` — so it inherits the target-wide modular-headers setting on React-Core. Both traps are commented in the podspecs / Podfile for posterity.
     - **Publish path:** swapping `mavenLocal()` → `mavenCentral()` on Android and the local CocoaPods spec-repo source → `https://cdn.cocoapods.org/` on iOS is the *only* consumer-side change required at ship time. Dev flow is a 1:1 dry run of the public install flow.
     - **SwiftPM distribution — open item:** CocoaPods coverage is in place for v1.0.0, but **SwiftPM is not yet wired for external consumption**. `test-app-ios/Package.swift` uses `.binaryTarget(path: "../dist/…")` which only works for in-repo consumers. For public SwiftPM users we need a **root `Package.swift`** at the monorepo root exposing `MediaCacheKit` + `CMediaCache` as `.binaryTarget(url:, checksum:)` entries pointing at `https://github.com/danielkpl2/media-cache/releases/download/v<X>/{MediaCacheKit,CMediaCache}.xcframework.zip`. (SwiftPM resolves one `Package.swift` per git URL at the repo root — it can't point to a subfolder, so mono-repo Option A means one root manifest that wraps both xcframeworks as products; Firebase iOS uses this exact shape. Option B would be a separate thin `github.com/danielkpl2/MediaCacheKit` publishing repo — AWS iOS pattern — but not worth the two-repo tax here.) **Work needed at publish time:** (1) draft `/Package.swift` at repo root with the two `.binaryTarget(url:, checksum:)` entries + matching `.library(name:, targets:)` products; (2) extend `scripts/build_xcframework.sh` (or add a `scripts/publish_release.sh`) to `zip` both xcframeworks and `gh release create v<X> dist/*.xcframework.zip`, emitting the SHA256s into the root `Package.swift`; (3) add a CI job to verify `.package(url: "https://github.com/danielkpl2/media-cache", from: "<X>")` resolves from a clean consumer project. Does not block v1.0.0 shipping via CocoaPods — SwiftPM can ship as v1.0.1 or v1.1.0 once the Release pipeline is in place.
+
+---
+
+## I. Hybrid Web Targets — RN Web + Capacitor / Ionic Web (open, scoped 2026-04-25)
+
+### Why this is on the list
+
+`media-cache` ships two hybrid SDKs that have a real, claimed-supported web target:
+
+- **`media-cache-react-native`** runs under `react-native-web` (e.g. via Expo Web). `setupWebServiceWorker(...)` + `isWebServiceWorkerActive()` are public API in `media-cache-react-native/src/web-helpers.ts`. `createReactNativeCache({ backends: { web: ... } })` exposes a `web` backend slot, and `detectPlatform()` returns `"web"` when DOM globals exist. `test-app-rn` already has Expo Web wired (`expo start --web`, `expo export -p web`, `react-native-web ~0.19.6`).
+- **`capacitor-media-cache`** runs under `Capacitor.getPlatform() === 'web'` via the `MediaCacheWeb` `WebPlugin`. `WebPlatformConfig` accepts web-only `storage` / `serviceWorker` / `webEvictionPolicy` overrides. `test-app-ionic` is a Vite + Capacitor app — the `vite dev` / `vite preview` build is the *primary* dev surface for an Ionic app; mobile sync is a downstream step.
+
+**Flutter Web is intentionally not in scope** — `flutter_media_cache` deliberately does not ship Flutter Web; the `MediaCacheWeb` Dart shim was removed (see TEST_MATRIX §"Flutter Web not supported"). Web Flutter consumers are pointed at the `media-cache` npm package directly.
+
+### Current state vs gap
+
+| Surface | Implemented | Unit-tested (jsdom) | Served-browser e2e | Gap |
+|---------|-------------|---------------------|---------------------|------|
+| RN Web — platform detect / factory / storage | ✅ | ✅ 12 cases (factory.test 4, platform-storage.test 8) | ❌ — never run under a real `expo export -p web` build | C5 + C9 |
+| RN Web — `setupWebServiceWorker` / `isWebServiceWorkerActive` | ✅ | ❌ — zero direct tests | ❌ | C7 |
+| RN Web — `<CachedImage>` / `<CachedVideo>` SW range serving | ✅ via JS core | ➖ — JS core has 11 Playwright cases for `<video>` directly, not for the RN-Web component | ❌ | C9 |
+| Capacitor Web — `MediaCacheWeb` plugin surface | ✅ | ✅ 23 cases (`web-integration.test.ts`) | ❌ — never run under a real `vite preview` of `test-app-ionic` | C6 |
+| Capacitor Web — runtime auto-routing (Capacitor.getPlatform()) | ✅ | ✅ 25 cases (`index-proxy.test.ts`) | ❌ | C6 |
+| Capacitor Web — `WebPlatformConfig.serviceWorker` registration | ✅ | ❌ — config field parsed but no test asserts SW registration is triggered | ❌ | C8 |
+| Both — eviction under hybrid config shape | ✅ via JS core | ⚠️ — JS-core eviction tested directly; not via the hybrid wrapper's config merge | ❌ | C10 |
+| RN Web — tester `media-cache-sw.ts` artefact | ❌ — `test-app-ionic/src/media-cache-sw.ts` exists but `test-app-rn` has no equivalent | ➖ | ➖ | C11 (decision) |
+
+### Suggested implementation sequence
+
+Mirroring TEST_MATRIX §21e — same numbering:
+
+1. **C7 + C8** (1-2 hours, no new infra) — Vitest unit suite for `web-helpers.ts`; extend `web-integration.test.ts` (or sibling) for `WebPlatformConfig.serviceWorker` wiring.
+2. **C6** (half day) — Playwright spec against `vite build && vite preview` of `test-app-ionic`, dispatching ops via the same `mctest://run/<op-id>` deep-link harness Maestro already uses (works in browsers via `window.location.href = 'mctest://...'` shimmed to a `postMessage` in dev, or directly via the `TestRunnerPage` exported function). Cap at ~12 representative cases mirroring the Maestro suite shape.
+3. **C5 + C9** (half day) — Playwright spec building `test-app-rn` for web (`npx expo export -p web`) and serving via Playwright's `webServer` config. Exercises `setupWebServiceWorker`, `<CachedImage>`, `<CachedVideo>` (with C9 asserting SW range serving end-to-end on the RN-Web component path), `useCachedEntry` reflecting events.
+4. **C10** (1 hour) — eviction tests: 2 cases per target asserting `maxCacheSize` enforcement under the hybrid config shape (`backends.web: createJSBackend(...)` for RN; `web: { storage, evictionPolicy }` for Capacitor).
+5. **C11** (decision) — either (a) ship a tester `test-app-rn/web/media-cache-sw.ts` + Expo Web `public/` serving step + cover via §C5, or (b) document BYO-SW in the README RN quickstart and surface an example pattern. Decide before v1.0.0.
+
+### Why this matters for v1.0.0
+
+- README quickstart for RN already names `react-native-web` as the web entry. Shipping with code-only-never-proven web support invites consumer bug reports we can't reproduce.
+- Capacitor / Ionic Web is the *primary daily-dev surface* for most Ionic teams. Mobile-only e2e leaves the most-frequently-used path untested.
+- The fix is small, self-contained, and reuses existing harnesses (Playwright `webServer`, the `mctest://` deep-link pattern, the `TestRunnerPage` op registry). No SDK code changes anticipated unless C5/C6 surface real bugs.
+
+### Out of scope
+
+- **Flutter Web** — by design (see above).
+- **React Native macOS / Windows** — `react-native-windows` and `react-native-macos` are theoretically callable through `createReactNativeCache`'s `macos` / `windows` backend slots, but neither is shipped or supported. Those slots exist for forward-compatibility only and stay unverified at v1.0.0.
+- **Web SW versioning / upgrade flows** — covered by the JS-core `sw-register` tests; the hybrid wrappers just call into it.
