@@ -1,0 +1,21 @@
+# Drives op 'watchmedia-revalidation' end-to-end. Proves that the
+# Capacitor-side `watchMedia(MediaCache, cacheId, url)` reactive primitive
+# re-emits a fresh CachedMediaState (`src#v=…` and `version` both flipped)
+# after the C++ core fires entryRevalidated on a SWR 200 background
+# revalidation — same path Ionic React/Vue/Angular consumers use.
+#
+# Pulls bytes from `${TEST_SERVER}/etag/update`, which the test server
+# serves with strong-ETag + `max-age=0` so the second hit is a 200 with
+# different bytes (mirrors the existing `30-etag-swr-200` flow).
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/watchmedia-revalidation"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 30000
+- assertVisible: "RESULT OK"

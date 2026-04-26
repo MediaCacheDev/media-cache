@@ -34,6 +34,7 @@ const BACKEND_TO_CACHE_EVENT: Record<BackendEventType, CacheEventType> = {
   cacheStored: "cacheStored",
   cacheEvicted: "cacheEvicted",
   cacheCleared: "cacheCleared",
+  entryRevalidated: "entryRevalidated",
   error: "error",
 };
 
@@ -342,6 +343,16 @@ export function createBackendCacheStore(
       case "downloadCompleted":
         // Fetch fresh metadata for the completed entry
         refreshEntry(backendEvent.key);
+        break;
+
+      case "entryRevalidated":
+        // SWR background revalidation produced fresh bytes (200) or refreshed
+        // TTL (304). Either way, the on-disk entry has changed under us — pull
+        // fresh metadata so consumers (e.g. useCachedEntry) re-render against
+        // the new size / etag / expiresAt.
+        if (backendEvent.key) {
+          refreshEntry(backendEvent.key);
+        }
         break;
 
       case "cacheEvicted":

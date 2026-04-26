@@ -3,9 +3,16 @@ import {
   withRetry,
   computeDelay,
   resolveRetryOptions,
+  isTransportLike,
   type RetryOptions,
 } from "../retry.js";
-import { HttpError, SignedUrlExpiredError, AbortedError } from "../errors.js";
+import {
+  HttpError,
+  SignedUrlExpiredError,
+  AbortedError,
+  NetworkTimeoutError,
+  OfflineError,
+} from "../errors.js";
 
 /** Build a deterministic (no-jitter) RetryOptions for predictable math. */
 function opts(overrides: Partial<RetryOptions> = {}): RetryOptions {
@@ -371,5 +378,78 @@ describe("withRetry (transport lane)", () => {
         { destroyedSignal: controller.signal }
       )
     ).rejects.toBeDefined();
+  });
+});
+
+describe("isTransportLike — classifier", () => {
+  // Affirmative cases: real connectivity failures we actively want to park
+  // on the transport lane (so `retryOnReconnect` + `maxReconnectRetries`
+  // kick in).
+  it.each([
+    ["NetworkTimeoutError", new NetworkTimeoutError()],
+    ["OfflineError", new OfflineError()],
+    ["TypeError 'Failed to fetch' (browser)", Object.assign(new TypeError("Failed to fetch"), {})],
+    [
+      "TypeError 'NetworkError when attempting to fetch resource.' (Firefox)",
+      new TypeError("NetworkError when attempting to fetch resource."),
+    ],
+    ["TypeError 'Load failed' (Safari)", new TypeError("Load failed")],
+    ["Error 'Network request failed' (RN)", new Error("Network request failed")],
+    ["DOMException-style NetworkError", Object.assign(new Error("x"), { name: "NetworkError" })],
+    ["Error with .code = ECONNRESET", Object.assign(new Error("oops"), { code: "ECONNRESET" })],
+    [
+      "Error with .cause.code = ENOTFOUND (Node 18+ undici)",
+      Object.assign(new Error("fetch failed"), { cause: { code: "ENOTFOUND" } }),
+    ],
+    ["Error with errno in message ('ECONNRESET')", new Error("ECONNRESET")],
+    ["Error with errno in message ('ETIMEDOUT')", new Error("Connection ETIMEDOUT")],
+  ])("classifies %s as transport", (_label, err) => {
+    expect(isTransportLike(err)).toBe(true);
+  });
+
+  // Negative cases: programmer-thrown errors and HTTP-lane failures that
+  // must NOT trigger the transport lane (otherwise an offline-style retry
+  // loop hangs the operation indefinitely under the default policy).
+  it.each([
+    ["plain Error('Download failed')", new Error("Download failed")],
+    ["plain Error('boom')", new Error("boom")],
+    ["HttpError(500)", new HttpError(500, "https://x/y")],
+    ["HttpError(404)", new HttpError(404, "https://x/y")],
+    ["AbortedError", new AbortedError()],
+    ["non-Error rejection (string)", "rejected" as unknown as Error],
+    ["non-Error rejection (null)", null as unknown as Error],
+  ])("classifies %s as NON-transport", (_label, err) => {
+    expect(isTransportLike(err)).toBe(false);
+  });
+
+  it("plain Error fails fast under default maxRetries:0 (no transport hang)", async () => {
+    // Regression for the 17 vitest failures before the classifier tighten:
+    // a plain-Error throw must propagate immediately without waiting on
+    // the transport-lane retry budget.
+    const fn = vi.fn().mockRejectedValue(new Error("Download failed"));
+    const t0 = Date.now();
+    await expect(
+      withRetry(fn, opts({ maxRetries: 0, retryOnReconnect: true, maxReconnectRetries: 3 }))
+    ).rejects.toThrow("Download failed");
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(Date.now() - t0).toBeLessThan(200);
+  });
+
+  it("transport-shaped error still parks on the transport lane", async () => {
+    // Counter-test: tightening the classifier must NOT regress real
+    // transport handling. ECONNRESET → transport → bounded retries.
+    const fn = vi.fn().mockRejectedValue(new Error("ECONNRESET"));
+    await expect(
+      withRetry(
+        fn,
+        opts({
+          retryOnReconnect: true,
+          maxReconnectRetries: 2,
+          backoff: "fixed",
+          backoffDelay: 1,
+        })
+      )
+    ).rejects.toThrow("ECONNRESET");
+    expect(fn).toHaveBeenCalledTimes(3); // 1 initial + 2 transport retries
   });
 });

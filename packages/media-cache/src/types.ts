@@ -515,6 +515,7 @@ export type CacheEventType =
   | "cacheCleared"
   | "cacheSyncOrphaned"
   | "cacheSyncCompleted"
+  | "entryRevalidated"
   | "error";
 
 /** Base event shape. */

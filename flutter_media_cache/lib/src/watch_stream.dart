@@ -1,0 +1,154 @@
+// Reactive `MediaCache.watch()` core.
+//
+// Extracted from `MediaCache` so the Stream contract — initial loading
+// snapshot → resolved snapshot → re-emit on every `entryRevalidated` for
+// the matching key — can be unit-tested with fake [CacheResult] /
+// [CacheEntry] / [CacheEvent] producers, no FFI or MethodChannel required.
+
+import 'dart:async';
+
+import 'types.dart';
+
+/// Build the [Stream] backing [MediaCache.watch]. Public for testing only.
+///
+/// * [getFn] — resolves the entry. Called once with [initialOpts] on listen,
+///   then on every matching `entryRevalidated` event with `cacheOnly`.
+/// * [getEntryFn] — fetches metadata for version derivation; tolerated to
+///   throw or return null.
+/// * [eventStreamFn] — supplies the platform's [CacheEvent] stream;
+///   filtered to `entryRevalidated` for the observed key.
+///
+/// The version stamp is `${cachedBytes}:${lastAccessedAt}` when entry
+/// metadata is available, falling back to `${sizeBytes}:0`. Both fields
+/// flip on SWR mutations (200 changes `cachedBytes`; 304 bumps
+/// `lastAccessedAt`), so `ValueKey(state.version)` is sufficient to force
+/// a `Image.file` / `VideoPlayerController.file` rebuild.
+Stream<CachedMediaState> buildWatchStream({
+  required String url,
+  required GetOptions initialOpts,
+  required Future<CacheResult?> Function(String url, GetOptions opts) getFn,
+  required Future<CacheEntry?> Function(String key) getEntryFn,
+  required Stream<CacheEvent> Function() eventStreamFn,
+}) {
+  late StreamController<CachedMediaState> controller;
+  StreamSubscription<CacheEvent>? eventSub;
+  String? observedKey;
+  String? lastPath;
+  var cancelled = false;
+  var emitting = false;
+
+  Future<void> emitInitial() async {
+    if (cancelled || controller.isClosed) return;
+    if (emitting) return;
+    emitting = true;
+    try {
+      final result = await getFn(url, initialOpts);
+      if (cancelled || controller.isClosed) return;
+
+      if (result == null) {
+        controller.add(const CachedMediaState(loading: false));
+        return;
+      }
+
+      observedKey = result.key;
+      lastPath = result.uri;
+
+      // Pull mutable metadata so the version reflects entry-level state.
+      // Tolerated to throw/return null — we still emit a path-only snapshot
+      // so consumers never get stuck loading.
+      CacheEntry? entry;
+      try {
+        entry = await getEntryFn(result.key);
+      } catch (_) {
+        entry = null;
+      }
+      final version = entry != null
+          ? '${entry.cachedBytes}:${entry.lastAccessedAt}'
+          : '${result.sizeBytes}:0';
+
+      if (cancelled || controller.isClosed) return;
+      controller.add(CachedMediaState(
+        path: result.uri,
+        version: version,
+        loading: false,
+        sizeBytes: result.sizeBytes,
+      ));
+    } catch (e) {
+      if (cancelled || controller.isClosed) return;
+      controller.add(CachedMediaState(
+        loading: false,
+        error: e.toString(),
+      ));
+    } finally {
+      emitting = false;
+    }
+  }
+
+  // Metadata-only re-emit triggered by `entryRevalidated`. We deliberately
+  // *do not* re-issue `getFn` here:
+  //   * `cacheOnly` would refuse `max-age=0` entries (the common SWR case)
+  //   * `cacheFirst`/`networkFirst` would loop on 200 swaps
+  //   * `staleWhileRevalidate` would fire another bg revalidation → infinite
+  //     ping-pong with servers that flip bytes per ETag.
+  // The on-disk path is stable across revalidation (same key → same file),
+  // so re-reading the entry metadata is sufficient to emit a fresh
+  // `(path, version)` pair and let widgets reload via `ValueKey(version)`.
+  Future<void> emitRevalidated() async {
+    if (cancelled || controller.isClosed) return;
+    if (emitting) return;
+    if (observedKey == null) return;
+    emitting = true;
+    try {
+      CacheEntry? entry;
+      try {
+        entry = await getEntryFn(observedKey!);
+      } catch (_) {
+        entry = null;
+      }
+      if (cancelled || controller.isClosed) return;
+
+      // No entry means it was invalidated mid-flight — surface a "gone"
+      // snapshot rather than a stale `(path, version)` pair.
+      if (entry == null) {
+        controller.add(const CachedMediaState(loading: false));
+        return;
+      }
+
+      controller.add(CachedMediaState(
+        path: lastPath,
+        version: '${entry.cachedBytes}:${entry.lastAccessedAt}',
+        loading: false,
+        sizeBytes: entry.cachedBytes,
+      ));
+    } finally {
+      emitting = false;
+    }
+  }
+
+  controller = StreamController<CachedMediaState>(
+    onListen: () {
+      controller.add(const CachedMediaState(loading: true));
+      // Kick off resolution + subscribe to revalidation events. The
+      // subscribe happens after the initial fetch resolves so observedKey
+      // is populated before any event filtering runs.
+      emitInitial().then((_) {
+        if (cancelled || controller.isClosed) return;
+        eventSub = eventStreamFn()
+            .where((e) =>
+                e.type == EventType.entryRevalidated &&
+                observedKey != null &&
+                e.key == observedKey)
+            .listen((_) {
+          emitRevalidated();
+        });
+      });
+    },
+    onCancel: () async {
+      cancelled = true;
+      await eventSub?.cancel();
+      eventSub = null;
+    },
+  );
+
+  return controller.stream;
+}

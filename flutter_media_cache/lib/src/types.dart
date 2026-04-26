@@ -565,6 +565,62 @@ class CacheEvent {
   });
 }
 
+/// State emitted by [MediaCache.watch] — a reactive snapshot of a cached
+/// media entry suitable for direct consumption from a `StreamBuilder`.
+///
+/// `path` is the local file path on disk; pass it to `Image.file(File(state.path!))`
+/// or `VideoPlayerController.file(File(state.path!))`. The path itself is
+/// stable across SWR revalidation (the cache reuses the same filename) — what
+/// changes is [version], which flips on every meaningful entry mutation
+/// (download complete, SWR 200 swap, SWR 304 TTL refresh, eviction, etc.).
+///
+/// Use [version] as a `ValueKey` to force-rebuild image/video widgets when
+/// the underlying bytes change:
+///
+/// ```dart
+/// StreamBuilder<CachedMediaState>(
+///   stream: cache.watch('https://cdn/photo.jpg'),
+///   builder: (ctx, snap) {
+///     final s = snap.data;
+///     if (s == null || s.loading) return const CircularProgressIndicator();
+///     if (s.error != null) return Text('Error: ${s.error}');
+///     return Image.file(
+///       File(s.path!),
+///       key: ValueKey(s.version),  // ← force reload on revalidation
+///     );
+///   },
+/// )
+/// ```
+class CachedMediaState {
+  /// Local file path. `null` while loading or after an unrecoverable error.
+  final String? path;
+
+  /// Version stamp derived from the cache entry's mutable state
+  /// (`cachedBytes:lastAccessedAt` today; will gain etag once the Flutter
+  /// `CacheEntry` exposes it). Use as a `ValueKey` to force widget rebuild.
+  ///
+  /// `null` until the first resolution completes.
+  final String? version;
+
+  /// True while a fetch / revalidation is in flight. Goes false on first
+  /// emission and stays false unless an explicit refresh is requested.
+  final bool loading;
+
+  /// Error message from the most recent failed resolution, or `null`.
+  final String? error;
+
+  /// Convenience: total size in bytes of the cached entry.
+  final int sizeBytes;
+
+  const CachedMediaState({
+    this.path,
+    this.version,
+    required this.loading,
+    this.error,
+    this.sizeBytes = 0,
+  });
+}
+
 class ByteRange {
   final int start;
   final int end;

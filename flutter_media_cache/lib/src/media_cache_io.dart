@@ -8,6 +8,7 @@ import 'package:ffi/ffi.dart';
 import 'bindings.dart';
 import 'media_cache_channel.dart';
 import 'types.dart';
+import 'watch_stream.dart';
 
 class MediaCache {
   static MediaCacheBindings? _bindings;
@@ -703,6 +704,33 @@ class MediaCache {
     );
 
     return controller.stream;
+  }
+
+  /// Watch a URL as a reactive [Stream] of [CachedMediaState].
+  ///
+  /// Emits an initial loading snapshot, then a resolved snapshot once the
+  /// entry is on disk, then a fresh snapshot on every SWR background
+  /// revalidation (200 swap or 304 TTL refresh). [CachedMediaState.version]
+  /// flips on every meaningful mutation so widgets can use it as a
+  /// `ValueKey` to force-rebuild.
+  ///
+  /// Cancel by cancelling the [StreamSubscription]; the underlying
+  /// `entryRevalidated` listener is detached automatically.
+  ///
+  /// On desktop FFI builds the platform-side `eventStream()` only synthesises
+  /// hit/miss/stored deltas from the metrics poll — `entryRevalidated` is
+  /// only delivered on Android / iOS today. Initial resolution still works
+  /// everywhere; reactive re-emission only fires on the channel-backed
+  /// platforms.
+  Stream<CachedMediaState> watch(String url, {GetOptions? options}) {
+    _checkDisposed();
+    return buildWatchStream(
+      url: url,
+      initialOpts: options ?? const GetOptions(),
+      getFn: (u, o) => get(u, options: o),
+      getEntryFn: getEntry,
+      eventStreamFn: eventStream,
+    );
   }
 
   void _startEventPolling(Duration interval, StreamController<CacheEvent> controller) {

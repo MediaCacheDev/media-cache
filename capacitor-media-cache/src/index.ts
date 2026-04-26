@@ -125,3 +125,10 @@ import './media-cache-player';
 export * from './definitions';
 export { MediaCache };
 export { MediaCachePlayerElement } from './media-cache-player';
+export {
+  watchMedia,
+  stampUri,
+  deriveVersion,
+  type CachedMediaState,
+  type MediaWatcher,
+} from './use-cached-media';

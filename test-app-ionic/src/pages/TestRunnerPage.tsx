@@ -16,7 +16,7 @@ import {
   IonButton,
   IonText,
 } from '@ionic/react';
-import { MediaCache } from 'capacitor-media-cache';
+import { MediaCache, watchMedia, type CachedMediaState } from 'capacitor-media-cache';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { useCacheId } from '../App';
 import { testRegistry } from '../testRegistry';
@@ -637,6 +637,90 @@ const TestRunnerPage: React.FC = () => {
               r3 !== null && r3.fromCache && sizeChanged,
           data: { r1Cache: r1?.fromCache, r2Cache: r2?.fromCache, r3Cache: r3?.fromCache, initialSize, finalSize: r3?.sizeBytes },
         };
+      },
+    },
+    {
+      // Drives the full reactive path: native C++ entryRevalidated → Capacitor
+      // bridge MediaCacheEvent → watchMedia → src#v=… flip. Asserts the
+      // watcher reports a different version + stamped src after the SWR 200
+      // background revalidation, proving the auto-update primitive works
+      // end-to-end on real iOS/Android.
+      id: 'watchmedia-revalidation',
+      label: 'watchMedia: SWR 200 flips src#v=… reactively',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        // /swr/changed responds with `max-age=0, stale-while-revalidate=3600`
+        // on every hit — keeps the entry permanently stale-in-window so each
+        // SWR call triggers a real background revalidation. /etag/update is
+        // unsuitable because its second response is max-age=3600 (entry
+        // becomes fresh, subsequent SWR calls don't revalidate).
+        const url = `${TEST_SERVER}/swr/changed`;
+        // Prime the cache so the watcher resolves to a stable initial entry
+        // (avoids racing the initial fetch against the SWR trigger below).
+        const primed = await MediaCache.get({ cacheId, url });
+        if (!primed || primed.fromCache) {
+          return { ok: false, error: 'priming get unexpectedly served from cache' };
+        }
+
+        const snapshots: CachedMediaState[] = [];
+        const watcher = watchMedia(MediaCache, cacheId, url);
+        const unsub = watcher.subscribe(() => snapshots.push(watcher.getSnapshot()));
+
+        try {
+          // Wait for initial resolution. The watcher's initial fetch goes
+          // through the default strategy (cache-first), which on the
+          // primed `max-age=0` entry triggers an immediate ETag swap
+          // (v1 → v2). That's fine — we use the post-swap snapshot as
+          // our baseline.
+          await new Promise(res => setTimeout(res, 2000));
+          const initial = watcher.getSnapshot();
+          if (initial.loading || !initial.src || !initial.version) {
+            return {
+              ok: false,
+              error: `initial snapshot not resolved`,
+              data: { initial },
+            };
+          }
+
+          // Trigger SWR — entry is still stale (max-age=0), so this fires
+          // another background revalidation. The server cycles
+          // "swr-v2" → "swr-v1" because /swr/changed only matches the
+          // initial "swr-v1" ETag — so bytes change again, version flips,
+          // entryRevalidated fires.
+          const swr = await MediaCache.get({
+            cacheId,
+            url,
+            options: { strategy: 'stale-while-revalidate' },
+          });
+          if (!swr || !swr.fromCache) {
+            return { ok: false, error: 'SWR get did not return cached bytes synchronously' };
+          }
+
+          // Wait for the bg revalidation + reactive re-emit.
+          await new Promise(res => setTimeout(res, 3000));
+
+          const after = watcher.getSnapshot();
+          const versionFlipped = after.version !== initial.version && !!after.version;
+          const srcFlipped = after.src !== initial.src && !!after.src;
+          const stamped = !!after.src && after.src.includes('#v=');
+
+          return {
+            ok: versionFlipped && srcFlipped && stamped && !after.loading && !after.error,
+            data: {
+              initialVersion: initial.version,
+              afterVersion: after.version,
+              initialSrc: initial.src,
+              afterSrc: after.src,
+              snapshotCount: snapshots.length,
+              versionFlipped,
+              srcFlipped,
+              stamped,
+            },
+          };
+        } finally {
+          unsub();
+          await watcher.destroy();
+        }
       },
     },
     {

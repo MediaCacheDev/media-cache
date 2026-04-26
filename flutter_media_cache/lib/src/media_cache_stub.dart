@@ -93,6 +93,8 @@ class MediaCache {
   Stream<CacheEvent> eventStream(
           {Duration interval = const Duration(milliseconds: 750)}) =>
       throw UnsupportedError(_kUnsupported);
+  Stream<CachedMediaState> watch(String url, {GetOptions? options}) =>
+      throw UnsupportedError(_kUnsupported);
 }
 
 class StreamingSession {

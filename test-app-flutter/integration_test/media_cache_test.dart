@@ -791,6 +791,124 @@ void main() {
     });
   });
 
+  // ── Reactive watch() tests ──────────────────────────────────────
+  //
+  // These exercise the full reactive path:
+  //   C++ entryRevalidated event → MethodChannel → Dart eventStream
+  //   → buildWatchStream → re-emitted CachedMediaState with flipped version.
+  //
+  // The watcher must produce a brand-new `version` after the on-disk bytes
+  // change so consumers (StreamBuilder + Image.file with ValueKey) reload.
+  group('watch() — reactive SWR', () {
+    testWidgets('emits initial loading + resolved snapshot', (tester) async {
+      await cache.clear();
+
+      final emissions = <CachedMediaState>[];
+      final sub = cache.watch('$_testServerBase/etag/fresh').listen(
+            emissions.add,
+            onError: (e) => fail('watch errored: $e'),
+          );
+
+      // Drain initial loading + first resolution.
+      await Future.delayed(const Duration(seconds: 2));
+      await sub.cancel();
+
+      expect(emissions.length, greaterThanOrEqualTo(2),
+          reason: 'expected loading + resolved emissions');
+      expect(emissions.first.loading, isTrue);
+      final resolved = emissions.last;
+      expect(resolved.loading, isFalse);
+      expect(resolved.path, isNotNull);
+      expect(resolved.path, isNotEmpty);
+      expect(resolved.version, isNotNull);
+      expect(resolved.error, isNull);
+    });
+
+    testWidgets('re-emits with flipped version on SWR 200 revalidation',
+        (tester) async {
+      await cache.clear();
+      // /swr/changed responds with `max-age=0, stale-while-revalidate=3600`
+      // on every hit — that keeps the entry permanently stale-in-window so
+      // every SWR call triggers a fresh background revalidation. /etag/update
+      // is unsuitable here because its second response is `max-age=3600`
+      // (cache becomes fresh, no further revalidations fire).
+      final url = '$_testServerBase/swr/changed';
+
+      // Prime the cache so SWR has stale bytes to revalidate.
+      final primed = await cache.get(url);
+      expect(primed, isNotNull);
+      expect(primed!.fromCache, isFalse);
+
+      final emissions = <CachedMediaState>[];
+      final sub = cache.watch(url).listen(
+            emissions.add,
+            onError: (e) => fail('watch errored: $e'),
+          );
+
+      // Drain the initial resolved emission against primed bytes. The
+      // watcher's initial fetch goes through `cache-first`, which on a
+      // `max-age=0` entry triggers an immediate ETag swap (v1 → v2). That's
+      // fine — we just record the post-swap snapshot as our baseline.
+      await Future.delayed(const Duration(seconds: 2));
+      final initialCount = emissions.length;
+      expect(initialCount, greaterThanOrEqualTo(2));
+      final initialVersion = emissions.last.version;
+      final initialPath = emissions.last.path;
+      expect(initialVersion, isNotNull);
+
+      // Trigger SWR — entry is still stale (max-age=0), so this fires
+      // another background revalidation (200 because /swr/changed only
+      // serves "swr-v2" when If-None-Match is "swr-v1"; with any other ETag
+      // it cycles back to "swr-v1"). Either way bytes change → version
+      // flips → entryRevalidated fires → watcher re-emits.
+      final swrResult = await cache.get(
+        url,
+        options: const GetOptions(strategy: CacheStrategy.staleWhileRevalidate),
+      );
+      expect(swrResult, isNotNull);
+      expect(swrResult!.fromCache, isTrue,
+          reason: 'SWR hands back stale bytes synchronously');
+
+      // Wait for entryRevalidated to fire and the watcher to re-emit.
+      await Future.delayed(const Duration(seconds: 3));
+      await sub.cancel();
+
+      expect(emissions.length, greaterThan(initialCount),
+          reason: 'watch() must re-emit after entryRevalidated');
+      final reactive = emissions.last;
+      expect(reactive.loading, isFalse);
+      expect(reactive.error, isNull);
+      expect(reactive.path, equals(initialPath),
+          reason: 'on-disk path is stable across revalidation');
+      expect(reactive.version, isNot(equals(initialVersion)),
+          reason: 'version must flip after 200 byte swap so widgets reload');
+    });
+
+    testWidgets('cancelling subscription stops further emissions',
+        (tester) async {
+      await cache.clear();
+      final url = '$_testServerBase/etag/update';
+
+      await cache.get(url);
+      final emissions = <CachedMediaState>[];
+      final sub = cache.watch(url).listen(emissions.add);
+
+      await Future.delayed(const Duration(seconds: 1));
+      final beforeCancel = emissions.length;
+      await sub.cancel();
+
+      // Trigger another revalidation post-cancel.
+      await cache.get(
+        url,
+        options: const GetOptions(strategy: CacheStrategy.staleWhileRevalidate),
+      );
+      await Future.delayed(const Duration(seconds: 3));
+
+      expect(emissions.length, beforeCancel,
+          reason: 'no emissions should arrive after subscription is cancelled');
+    });
+  });
+
   // ── Signed URL tests ────────────────────────────────────────────
   group('Signed URL', () {
     testWidgets('per-request resolver fetches successfully', (tester) async {

@@ -1495,22 +1495,30 @@ export function TestRunnerScreen() {
             };
           }
 
-          // 4. Cache-only get → returns the freshly revalidated v2 body.
-          //    This is the second half of the bind() recipe: receiving
-          //    the event tells the user the cache now holds new bytes,
-          //    and `cache-only` retrieves them without round-tripping
-          //    again.
-          const r3 = await mcCache.get(url, { strategy: 'cache-only' });
+          // 4. SWR get → returns the freshly revalidated v2 body from cache.
+          //    This is the second half of the bind() recipe: the event
+          //    told the user the cache now holds new bytes, and the next
+          //    read serves them synchronously. We use SWR (not cache-only)
+          //    because /swr/changed responds with `max-age=0,
+          //    stale-while-revalidate=3600` — which makes the entry
+          //    perpetually stale-in-window, so the strict `cache-only`
+          //    strategy (which honours TTL) misses, while SWR returns the
+          //    cached v2 immediately. A second background revalidation
+          //    will fire (304 this time, since etag is now "swr-v2") but
+          //    cannot affect the bytes we just read.
+          const r3 = await mcCache.get(url, {
+            strategy: 'stale-while-revalidate',
+          });
           if (!r3) {
             return {
               ok: false,
-              error: 'post-revalidation cache-only get returned null',
+              error: 'post-revalidation get returned null',
             };
           }
           if (!r3.fromCache) {
             return {
               ok: false,
-              error: `cache-only must serve from cache, got fromCache=${r3.fromCache}`,
+              error: `post-revalidation get must serve from cache, got fromCache=${r3.fromCache}`,
             };
           }
           if (r3.sizeBytes === v1Size) {
@@ -1532,6 +1540,242 @@ export function TestRunnerScreen() {
         } finally {
           unsubscribe();
           await mcCache.destroy();
+        }
+      },
+    },
+    // ── Reactive SWR through the backend cache store (C14 from PRE_RELEASE_AUDIT) ──
+    //
+    // Closes the C14 audit gap. The previous `bind-equivalence-via-events`
+    // case proved that the *raw* `entryRevalidated` event reaches JS through
+    // the bridge. This case proves the *higher-level* reactive surface that
+    // `useCachedEntry` consumes — `createBackendCacheStore` — actually
+    // re-notifies subscribers and re-pulls metadata when SWR background
+    // revalidation overwrites the cached bytes.
+    //
+    // Pre-fix behaviour: store ignored `entryRevalidated`, so the snapshot
+    // entry kept showing v1's size/etag forever even though the cache held v2.
+    // Post-fix behaviour: store calls `refreshEntry(key)` on the event, and
+    // the next snapshot reflects v2.
+    {
+      id: 'swr-store-revalidation',
+      label:
+        'Reactive SWR (C14): backend store snapshot updates after entryRevalidated',
+      fn: async () => {
+        const url = `${TEST_SERVER}/swr/changed`;
+        await backend.invalidate(url);
+
+        const store = createBackendCacheStore(backend);
+        let notifyCount = 0;
+        const unsub = store.subscribe(() => {
+          notifyCount++;
+        });
+
+        try {
+          // 1. Cold SWR get → primes the cache with v1 bytes + ETag "swr-v1".
+          const r1 = await backend.get(url, {
+            strategy: 'stale-while-revalidate',
+          });
+          const v1Size = r1.sizeBytes;
+          // Let the store catch up via cacheStored / downloadCompleted.
+          await new Promise((r) => setTimeout(r, 500));
+          const beforeRevalidate =
+            store.getSnapshot().entries[r1.key] ?? null;
+          const beforeNotify = notifyCount;
+
+          // 2. Stale-in-window SWR get → returns v1, schedules background
+          //    revalidation. Server sees If-None-Match: "swr-v1" → 200
+          //    with v2 body + ETag "swr-v2".
+          const r2 = await backend.get(url, {
+            strategy: 'stale-while-revalidate',
+          });
+          if (!r2.fromCache) {
+            return {
+              ok: false,
+              error: `stale get must serve from cache, got fromCache=${r2.fromCache}`,
+            };
+          }
+
+          // 3. Wait for the conditional GET + entryRevalidated event.
+          await new Promise((r) => setTimeout(r, 2500));
+
+          const afterSnap = store.getSnapshot();
+          const afterEntry = afterSnap.entries[r1.key] ?? null;
+          const afterNotify = notifyCount;
+
+          if (!beforeRevalidate || !afterEntry) {
+            return {
+              ok: false,
+              error: `entry missing from store: before=${!!beforeRevalidate}, after=${!!afterEntry}`,
+            };
+          }
+
+          // The store should have:
+          //   (a) re-notified subscribers at least once between t1 and t2
+          //       (the entryRevalidated handler calls refreshEntry → notify)
+          //   (b) updated the entry's reported size to match v2 on disk
+          //   (c) stamped lastEvent.type as 'entryRevalidated' for the most
+          //       recent change (or kept it sticky if no other event followed).
+          const sizeChanged = afterEntry.size !== v1Size;
+          const reNotified = afterNotify > beforeNotify;
+          const lastEventType = afterSnap.lastEvent?.type ?? null;
+
+          if (!reNotified) {
+            return {
+              ok: false,
+              error: `store did not re-notify after revalidation: before=${beforeNotify}, after=${afterNotify}`,
+            };
+          }
+          if (!sizeChanged) {
+            return {
+              ok: false,
+              error: `store entry size unchanged after revalidation: v1=${v1Size}, after=${afterEntry.size}`,
+            };
+          }
+
+          return {
+            ok: true,
+            data: {
+              v1Size,
+              v2Size: afterEntry.size,
+              beforeNotify,
+              afterNotify,
+              lastEventType,
+            },
+          };
+        } finally {
+          unsub();
+          store.destroy();
+        }
+      },
+    },
+    // ── useCachedMedia src/version stamping flips after SWR revalidation (C14) ──
+    //
+    // Pairs with `swr-store-revalidation` above. That case proves the *store
+    // snapshot* updates after `entryRevalidated`. This case proves the *user
+    // visible* result — the `(src, version)` pair that `useCachedMedia`
+    // returns to consumers — changes accordingly, so a `<Image source={{ uri:
+    // src }} />` will actually re-decode the new bytes off disk instead of
+    // hitting RN's RCTImageLoader cache for the original URI.
+    //
+    // The hook itself is unit-tested in
+    // `packages/media-cache/src/react-native/__tests__/use-cached-media.test.tsx`
+    // (10 cases covering stamping priority, fragment replacement, error
+    // surfacing, refresh imperative). This op mirrors the same derivation
+    // inline against the live store so we test the *integration* path —
+    // C++ → bridge → backend store → derived stamp — end to end without
+    // needing to mount a hidden React subtree just to observe `src`.
+    {
+      id: 'usecachedmedia-revalidation',
+      label:
+        'useCachedMedia (C14): src + version flip after SWR background revalidation',
+      fn: async () => {
+        const url = `${TEST_SERVER}/swr/changed`;
+        await backend.invalidate(url);
+
+        const store = createBackendCacheStore(backend);
+
+        // Mirror of `deriveVersion` + `stampUri` from `use-cached-media.ts`.
+        // Kept inline so this op is self-contained; the hook's own unit tests
+        // lock down the derivation rules.
+        function snapshotDerived(key: string) {
+          const entry: StoreEntry | undefined =
+            store.getSnapshot().entries[key];
+          if (!entry || !entry.uri) return { src: null, version: null };
+          let version: string | null = null;
+          if (entry.etag) version = entry.etag;
+          else if (entry.version) version = entry.version;
+          else if (entry.size > 0 || entry.lastAccessedAt > 0) {
+            version = `${entry.size}:${entry.lastAccessedAt}`;
+          }
+          if (!version) return { src: entry.uri, version: null };
+          const hashIdx = entry.uri.indexOf('#');
+          const base = hashIdx >= 0 ? entry.uri.slice(0, hashIdx) : entry.uri;
+          return {
+            src: `${base}#v=${encodeURIComponent(version)}`,
+            version,
+          };
+        }
+
+        // The actual `useCachedMedia` hook drives the store via
+        // `store.resolve(url)` (under the hood: `useCachedEntry` →
+        // `store.resolve` → `backend.get` → captures `result.uri`). That
+        // `result.uri` is what gets written into `entry.uri` in the snapshot,
+        // and is the *only* path that populates it. Calling `backend.get`
+        // directly bypasses this step and leaves `entry.uri = null`, which
+        // would prevent any URI stamping — so this op must use the same
+        // `store.resolve` API the hook uses.
+        async function waitForResolveCached(
+          key: string,
+          timeoutMs: number,
+        ): Promise<StoreEntry | null> {
+          const deadline = Date.now() + timeoutMs;
+          while (Date.now() < deadline) {
+            const e = store.getSnapshot().entries[key];
+            if (e?.uri && e.resolveStatus === 'cached') return e;
+            await new Promise((r) => setTimeout(r, 50));
+          }
+          return store.getSnapshot().entries[key] ?? null;
+        }
+
+        // No `cacheKey` override → key === url; same convention as
+        // `backend-store.ts#resolve`.
+        const key = url;
+
+        try {
+          // 1. Cold SWR resolve → primes cache with v1 + ETag "swr-v1" and
+          //    populates `entry.uri` via the resolve path.
+          store.resolve(url, { strategy: 'stale-while-revalidate' });
+          const e1 = await waitForResolveCached(key, 5000);
+          if (!e1) {
+            return {
+              ok: false,
+              error: 'cold resolve did not reach resolveStatus=cached within 5s',
+            };
+          }
+          const v1 = snapshotDerived(key);
+
+          if (!v1.src || !v1.version) {
+            return {
+              ok: false,
+              error: `expected stamped src after cold resolve, got src=${v1.src} version=${v1.version} (uri=${e1.uri} etag=${e1.etag} size=${e1.size})`,
+            };
+          }
+          if (!v1.src.includes('#v=')) {
+            return {
+              ok: false,
+              error: `cold src must carry #v= fragment, got ${v1.src}`,
+            };
+          }
+
+          // 2. Stale-in-window SWR get → returns v1, fires revalidation
+          //    that the store observes via `entryRevalidated` (see C14 fix
+          //    in backend-store.ts).
+          await backend.get(url, { strategy: 'stale-while-revalidate' });
+          await new Promise((r) => setTimeout(r, 2500));
+          const v2 = snapshotDerived(key);
+
+          if (!v2.src || !v2.version) {
+            return {
+              ok: false,
+              error: `expected stamped src after revalidation, got src=${v2.src} version=${v2.version}`,
+            };
+          }
+          if (v1.src === v2.src) {
+            return {
+              ok: false,
+              error: `src must change after revalidation: v1=${v1.src} v2=${v2.src}`,
+            };
+          }
+          if (v1.version === v2.version) {
+            return {
+              ok: false,
+              error: `version must change after revalidation: v1=${v1.version} v2=${v2.version}`,
+            };
+          }
+
+          return { ok: true, data: { v1, v2 } };
+        } finally {
+          store.destroy();
         }
       },
     },

@@ -54,6 +54,8 @@ export type {
 // Hooks
 export { useCachedVideo, usePlayerAdapter, useBackendEvents } from "./hooks.js";
 export { useCacheState, useCacheDownload, useCachedEntry } from "./use-cache-state.js";
+export { useCachedMedia } from "./use-cached-media.js";
+export type { UseCachedMediaResult } from "./use-cached-media.js";
 
 // Platform-aware storage
 export { resolvePlatformStorage, detectPlatform } from "./platform-storage.js";

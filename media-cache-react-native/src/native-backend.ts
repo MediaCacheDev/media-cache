@@ -23,6 +23,7 @@ const BACKEND_TO_NATIVE_EVENT: Record<BackendEventType, EventType> = {
   cacheStored: "cacheStored",
   cacheEvicted: "cacheEvicted",
   cacheCleared: "cacheCleared",
+  entryRevalidated: "entryRevalidated",
   error: "error",
 };
 

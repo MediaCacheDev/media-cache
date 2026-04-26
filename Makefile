@@ -55,6 +55,14 @@
 #   - lcov + genhtml for coverage reports (brew install lcov)
 #
 # The emulator/simulator will be auto-launched if not already running.
+#
+# Android emulator UX (override at the make command line):
+#   HEADLESS=1            no window + software GPU + no audio + no boot anim
+#                         (CI-style; faster boot, no Dock icon)
+#   VERBOSE_EMULATOR=1    tee `emulator.log` to stdout while waiting for boot
+#                         (so a launch crash is visible inline instead of
+#                          buried in the log file)
+# Defaults: windowed, log → file. Already-running emulators are left alone.
 # ──────────────────────────────────────────────────────────────
 
 SHELL := /bin/bash
@@ -62,6 +70,38 @@ SHELL := /bin/bash
 AVD_NAME := Pixel_9_Pro
 IOS_SIMULATOR := iPhone 16 Pro
 LCOV_IGNORE_ALL := mismatch,inconsistent,unsupported,format,corrupt,unused,empty,negative,category
+
+# ── Emulator UX knobs ─────────────────────────────────────────
+#
+# HEADLESS=1            launch the Android emulator with no window + software
+#                       GPU + no audio + no boot animation (a la CI runners).
+#                       Faster boot, no Dock icon, but you can't watch the
+#                       UI. Default is windowed so you can debug visually.
+# VERBOSE_EMULATOR=1    tee `emulator.log` to stdout while we wait for boot,
+#                       so a launch-time crash (kernel panic, missing AVD,
+#                       Vulkan init failure, etc.) shows up in the make
+#                       output instead of getting buried in the log file.
+#                       Pair with HEADLESS=0 to see *both* the window and
+#                       the log lines.
+#
+# Examples:
+#   make e2e-rn-android                          # windowed, log → file (default)
+#   HEADLESS=1 make e2e-rn-android               # CI-style, no window
+#   VERBOSE_EMULATOR=1 make e2e-rn-android       # see crash output inline
+#   HEADLESS=1 VERBOSE_EMULATOR=1 make e2e-rn-android  # both
+#
+# Note: these only affect emulators *we* start in `ensure-android-emulator`.
+# An already-running emulator (e.g. one you booted from Android Studio's
+# AVD Manager) is detected via `adb devices` and left alone — its window
+# state was decided at its own launch.
+HEADLESS         ?= 0
+VERBOSE_EMULATOR ?= 0
+
+ifeq ($(HEADLESS),1)
+EMULATOR_FLAGS := -no-snapshot-load -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim
+else
+EMULATOR_FLAGS := -no-snapshot-load
+endif
 
 # Per-target helper: run a noisy build step quietly.
 # On success, only a short "→ label (log: …) / ✓ label (Xs)" banner is
@@ -523,11 +563,31 @@ clean:
 
 ensure-android-emulator:
 	@if ! adb devices 2>/dev/null | grep -E 'emulator-[0-9]+\s+device' >/dev/null; then \
-		echo "📱 Starting Android emulator ($(AVD_NAME))..."; \
-		$$ANDROID_HOME/emulator/emulator -avd $(AVD_NAME) -no-snapshot-load >emulator.log 2>&1 & \
-		echo "   Waiting for emulator to boot (log: emulator.log)..."; \
+		mode="windowed"; \
+		if [ "$(HEADLESS)" = "1" ]; then mode="headless"; fi; \
+		echo "📱 Starting Android emulator ($(AVD_NAME), $$mode)..."; \
+		echo "   Flags: $(EMULATOR_FLAGS)"; \
+		$$ANDROID_HOME/emulator/emulator -avd $(AVD_NAME) $(EMULATOR_FLAGS) >emulator.log 2>&1 & \
+		emu_pid=$$!; \
+		if [ "$(VERBOSE_EMULATOR)" = "1" ]; then \
+			echo "   Waiting for emulator to boot (streaming emulator.log)..."; \
+			tail -F emulator.log 2>/dev/null & tail_pid=$$!; \
+			trap "kill $$tail_pid 2>/dev/null || true" EXIT; \
+		else \
+			echo "   Waiting for emulator to boot (log: emulator.log)..."; \
+		fi; \
 		adb wait-for-device; \
-		while [ "$$(adb shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; do sleep 2; done; \
+		while [ "$$(adb shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; do \
+			if ! kill -0 $$emu_pid 2>/dev/null; then \
+				echo "   ❌ Emulator process ($$emu_pid) died before boot completed."; \
+				echo "   ── Last 30 lines of emulator.log ───────────────────"; \
+				tail -30 emulator.log 2>/dev/null || echo "   (emulator.log empty or missing)"; \
+				echo "   ─────────────────────────────────────────────────────"; \
+				exit 1; \
+			fi; \
+			sleep 2; \
+		done; \
+		if [ "$(VERBOSE_EMULATOR)" = "1" ]; then kill $$tail_pid 2>/dev/null || true; fi; \
 		echo "   Emulator ready."; \
 	else \
 		echo "📱 Android emulator already running."; \
@@ -609,7 +669,7 @@ e2e-flutter-android: build-aar verify-tester-plugins ensure-android-emulator sta
 	if [ -z "$$device_id" ] || [ "$$(adb -s $$device_id shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; then \
 		echo "📱 Emulator unhealthy – restarting..."; \
 		adb -s $$device_id emu kill 2>/dev/null || true; sleep 2; \
-		$$ANDROID_HOME/emulator/emulator -avd $(AVD_NAME) -no-snapshot-load >emulator.log 2>&1 & \
+		$$ANDROID_HOME/emulator/emulator -avd $(AVD_NAME) $(EMULATOR_FLAGS) >emulator.log 2>&1 & \
 		adb wait-for-device; \
 		while [ "$$(adb shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; do sleep 2; done; \
 		device_id=$$(adb devices | grep -E 'emulator-[0-9]+\s+device' | head -1 | cut -f1); \
@@ -649,7 +709,7 @@ e2e-ionic-android: build-aar install-test-app-ionic verify-tester-plugins ensure
 	if [ -z "$$device_id" ] || [ "$$(adb -s $$device_id shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; then \
 		echo "📱 Emulator unhealthy – restarting..."; \
 		adb -s $$device_id emu kill 2>/dev/null || true; sleep 2; \
-		$$ANDROID_HOME/emulator/emulator -avd $(AVD_NAME) -no-snapshot-load >emulator.log 2>&1 & \
+		$$ANDROID_HOME/emulator/emulator -avd $(AVD_NAME) $(EMULATOR_FLAGS) >emulator.log 2>&1 & \
 		adb wait-for-device; \
 		while [ "$$(adb shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; do sleep 2; done; \
 		echo "   Emulator restarted."; \

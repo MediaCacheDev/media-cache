@@ -29,6 +29,7 @@ const EVENT_MAP: Record<BackendEventType, CacheEventType> = {
   cacheStored: "cacheStored",
   cacheEvicted: "cacheEvicted",
   cacheCleared: "cacheCleared",
+  entryRevalidated: "entryRevalidated",
   error: "error",
 };
 

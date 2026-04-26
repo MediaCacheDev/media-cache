@@ -159,6 +159,99 @@ function isAbortLike(error: unknown): boolean {
 }
 
 /**
+ * Posix `errno` codes that fetch/Node/undici surface for real connectivity
+ * failures (DNS / TCP / TLS handshake / interface down). Anything else is
+ * treated as an application/HTTP-lane error so we don't accidentally park
+ * on the transport lane (which can wait-for-online + bounded reconnect
+ * retries) for a programmer-thrown `Error` like `new Error("Download failed")`.
+ */
+const TRANSPORT_ERRNO = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ECONNABORTED",
+  "ETIMEDOUT",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EAI_FAIL",
+  "EAI_NODATA",
+  "ENETUNREACH",
+  "ENETDOWN",
+  "EHOSTUNREACH",
+  "EHOSTDOWN",
+  "EPIPE",
+  "ECONNCLOSED",
+  "ESOCKETTIMEDOUT",
+  "EPROTO",
+]);
+
+/**
+ * True when `error` is identifiably a connectivity / transport failure
+ * (offline, DNS, TCP reset, fetch-level NetworkError) rather than an
+ * application-level rejection that happens to lack a status code.
+ *
+ * Conservative on purpose: anything we can't positively identify as
+ * transport falls through to the HTTP lane. With the default
+ * `maxRetries: 0`, that means unknown rejections fail fast — which matches
+ * how almost every consumer expects `cache.get()` to behave when the user
+ * has opted out of HTTP retries.
+ *
+ * Recognises:
+ *   - `NetworkTimeoutError` / `OfflineError` (our own markers).
+ *   - `Error.cause?.code` ∈ TRANSPORT_ERRNO (Node 18+ / undici fetch).
+ *   - `Error.code` ∈ TRANSPORT_ERRNO (some HTTP clients put it on the error).
+ *   - `TypeError("Failed to fetch")` (browser fetch) /
+ *     `TypeError("NetworkError when attempting to fetch resource.")` (Firefox) /
+ *     `TypeError("Load failed")` (Safari) /
+ *     `Error("Network request failed")` (React Native fetch).
+ *   - `DOMException` with `name === "NetworkError"`.
+ *   - `Error` whose `.message` mentions one of the TRANSPORT_ERRNO codes —
+ *     covers tests that throw `new Error("ECONNRESET")` to simulate a
+ *     reset, plus libraries that stringify the errno into the message.
+ */
+export function isTransportLike(error: unknown): boolean {
+  if (error instanceof NetworkTimeoutError) return true;
+  if (error instanceof OfflineError) return true;
+  if (!(error instanceof Error)) return false;
+
+  const code = (error as { code?: unknown }).code;
+  if (typeof code === "string" && TRANSPORT_ERRNO.has(code)) return true;
+
+  const cause = (error as { cause?: unknown }).cause;
+  if (cause && typeof cause === "object") {
+    const causeCode = (cause as { code?: unknown }).code;
+    if (typeof causeCode === "string" && TRANSPORT_ERRNO.has(causeCode)) return true;
+  }
+
+  if (error.name === "NetworkError") return true;
+
+  // React Native's polyfilled `fetch()` throws a plain `Error("Network
+  // request failed")` rather than a TypeError, so we recognise that
+  // message regardless of constructor.
+  if (/network request failed/i.test(error.message)) return true;
+
+  // TypeError from a runtime `fetch()` is the canonical browser transport
+  // marker — narrow on the message to avoid catching unrelated TypeErrors.
+  if (error.name === "TypeError") {
+    const msg = error.message;
+    if (
+      /failed to fetch/i.test(msg) ||
+      /network ?error/i.test(msg) ||
+      /load failed/i.test(msg)
+    ) {
+      return true;
+    }
+  }
+
+  // Last resort: explicit errno mention in the message string. Required
+  // because tests (and some HTTP clients) throw `new Error("ECONNRESET")`.
+  for (const errno of TRANSPORT_ERRNO) {
+    if (error.message.includes(errno)) return true;
+  }
+
+  return false;
+}
+
+/**
  * Decide if an HTTP-status error should be retried. Defaults:
  *   - 408 / 429 / 5xx → retryable
  *   - other 4xx       → not retryable
@@ -179,7 +272,13 @@ function classify(error: unknown): { lane: Lane; status?: number } {
   if (error instanceof SignedUrlExpiredError) return { lane: "signed-url" };
   const status = extractStatusCode(error);
   if (status) return { lane: "http", status };
-  return { lane: "transport" };
+  // No status — only park on the transport lane if we can positively
+  // identify a connectivity failure. Otherwise fall through to the HTTP
+  // lane with `status: undefined`; under the default `maxRetries: 0` the
+  // loop exits on first attempt and the error propagates immediately,
+  // which is what consumers expect for application-level rejections.
+  if (isTransportLike(error)) return { lane: "transport" };
+  return { lane: "http" };
 }
 
 /**

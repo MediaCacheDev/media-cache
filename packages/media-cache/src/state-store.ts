@@ -90,6 +90,7 @@ const ALL_EVENTS: CacheEventType[] = [
   "cacheCleared",
   "cacheSyncOrphaned",
   "cacheSyncCompleted",
+  "entryRevalidated",
   "error",
 ];
 
@@ -103,6 +104,10 @@ const MUTATION_EVENTS = new Set<CacheEventType>([
   "cacheSyncOrphaned",
   "cacheSyncCompleted",
   "downloadCompleted",
+  // SWR background revalidation: 200 swaps the on-disk bytes (and metadata),
+  // 304 refreshes the TTL. Both must trigger a snapshot refresh so consumers
+  // (useCachedEntry, useCachedMedia, etc.) re-render with the new entry state.
+  "entryRevalidated",
 ]);
 
 // ─── Implementation ──────────────────────────────────────

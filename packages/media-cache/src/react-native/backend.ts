@@ -82,6 +82,7 @@ export type BackendEventType =
   | "cacheStored"
   | "cacheEvicted"
   | "cacheCleared"
+  | "entryRevalidated"
   | "error";
 
 /** Event payload from the backend. */

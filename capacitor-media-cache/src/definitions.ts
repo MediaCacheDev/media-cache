@@ -618,6 +618,34 @@ export interface MediaCachePlugin {
     eventName: 'videoPlaybackEvent',
     listenerFunc: (event: VideoPlaybackEvent) => void,
   ): Promise<{ remove: () => Promise<void> }>;
+
+  /**
+   * Listen for cache lifecycle events. Pair with [on] to register the
+   * specific [EventType]s you care about — `on()` installs the native-side
+   * filter (one C++ callback per type, refcounted across JS subscribers),
+   * `addListener('MediaCacheEvent', cb)` receives the broadcast.
+   *
+   * Use [removeCacheListener] to detach the native filter when done; the
+   * returned `remove()` only detaches the JS-side broadcast handler.
+   */
+  addListener(
+    eventName: 'MediaCacheEvent',
+    listenerFunc: (event: MediaCacheEventPayload) => void,
+  ): Promise<{ remove: () => Promise<void> }>;
+}
+
+/**
+ * Payload broadcast by the plugin on every registered cache event.
+ *
+ * `cacheId` lets a single global `addListener('MediaCacheEvent', …)`
+ * disambiguate events when multiple `MediaCache` instances are active.
+ */
+export interface MediaCacheEventPayload {
+  cacheId: string;
+  type: EventType;
+  key: string;
+  sizeBytes: number;
+  percent: number;
 }
 
 export interface VideoPlaybackEvent {

@@ -577,6 +577,69 @@ describe("MediaCache Integration", () => {
     );
   });
 
+  // Closes the C14 audit gap (PRE_RELEASE_AUDIT §K). The previous case
+  // proves the *raw* `entryRevalidated` event reaches JS via the bridge.
+  // This case proves the *higher-level* reactive surface that
+  // `useCachedEntry` consumes — `createBackendCacheStore` — actually
+  // re-notifies subscribers and re-pulls metadata when SWR background
+  // revalidation overwrites the cached bytes. Pre-fix: store ignored
+  // entryRevalidated, snapshot kept showing v1's size forever. Post-fix:
+  // store calls refreshEntry on the event, snapshot reflects v2.
+  it("Reactive SWR (C14): backend store snapshot updates after entryRevalidated", async () => {
+    const r = await tapAndWaitForResult("swr-store-revalidation", 15000);
+    assert.strictEqual(
+      r.ok,
+      true,
+      `expected ok, got: ${JSON.stringify(r.data)} err=${r.error}`,
+    );
+    assert.ok(
+      typeof r.data?.afterNotify === "number" &&
+        typeof r.data?.beforeNotify === "number" &&
+        r.data.afterNotify > r.data.beforeNotify,
+      `store must re-notify after revalidation, got before=${r.data?.beforeNotify} after=${r.data?.afterNotify}`,
+    );
+    assert.notStrictEqual(
+      r.data?.v1Size,
+      r.data?.v2Size,
+      `store entry size must change after revalidation, got v1=${r.data?.v1Size} v2=${r.data?.v2Size}`,
+    );
+  });
+
+  // Pairs with the case above: proves the user-visible (src, version) pair
+  // that useCachedMedia returns actually flips after SWR revalidation, so
+  // <Image source={{uri: src}} /> will invalidate RCTImageLoader's cache and
+  // re-decode the new bytes. Hook unit tests live in use-cached-media.test.tsx
+  // (10 cases); this Detox case asserts the C++ → bridge → store → derived
+  // stamp integration path.
+  it("useCachedMedia (C14): src + version flip after SWR background revalidation", async () => {
+    const r = await tapAndWaitForResult("usecachedmedia-revalidation", 15000);
+    assert.strictEqual(
+      r.ok,
+      true,
+      `expected ok, got: ${JSON.stringify(r.data)} err=${r.error}`,
+    );
+    const v1 = r.data?.v1;
+    const v2 = r.data?.v2;
+    assert.ok(
+      v1?.src && v2?.src && typeof v1.src === "string" && typeof v2.src === "string",
+      `both phases must produce a stamped src, got v1=${v1?.src} v2=${v2?.src}`,
+    );
+    assert.notStrictEqual(
+      v1.src,
+      v2.src,
+      `src must change after revalidation: v1=${v1?.src} v2=${v2?.src}`,
+    );
+    assert.notStrictEqual(
+      v1.version,
+      v2.version,
+      `version must change after revalidation: v1=${v1?.version} v2=${v2?.version}`,
+    );
+    assert.ok(
+      v2.src.includes("#v="),
+      `post-revalidation src must carry #v= fragment, got ${v2.src}`,
+    );
+  });
+
   // Closes the C3 audit gap (PRE_RELEASE_AUDIT). Two `createNativeBackend`
   // calls must produce fully isolated cache instances: distinct
   // `cacheInstanceId`, isolated storage, isolated event streams, and
