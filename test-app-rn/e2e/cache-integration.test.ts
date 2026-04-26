@@ -546,6 +546,39 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.allNativeKeysInJs, true, "every native-index key must be in JS snapshot");
   });
 
+  // Closes the C3 audit gap (PRE_RELEASE_AUDIT). Two `createNativeBackend`
+  // calls must produce fully isolated cache instances: distinct
+  // `cacheInstanceId`, isolated storage, isolated event streams, and
+  // independent `destroy()`.
+  it("Multi-instance: 2 NativeBackends — distinct ids, isolated storage, isolated event streams", async () => {
+    const r = await tapAndWaitForResult("multi-instance-isolation", 30000);
+    assert.strictEqual(
+      r.ok,
+      true,
+      `expected ok, got: ${JSON.stringify(r.data)} err=${r.error}`,
+    );
+    assert.notStrictEqual(
+      r.data?.instanceIdA,
+      r.data?.instanceIdB,
+      `cacheInstanceIds must differ, got A=${r.data?.instanceIdA} B=${r.data?.instanceIdB}`,
+    );
+    assert.strictEqual(
+      r.data?.eventsAfromB,
+      false,
+      "instance A must NOT receive any events fired by instance B",
+    );
+    assert.strictEqual(
+      r.data?.eventsBfromOwn,
+      true,
+      "instance B must receive its own downloadCompleted event",
+    );
+    assert.strictEqual(
+      r.data?.bUsableAfterAdestroy,
+      true,
+      "instance B must remain usable after instance A is destroyed",
+    );
+  });
+
   // ── Plugin e2e: drives the four demo C++ `CachePlugin` factories from
   // `tester-plugins/demo_plugins.cpp`, compiled into the test app via
   // DemoPlugins.podspec (iOS) + app/src/main/cpp/CMakeLists.txt (Android).

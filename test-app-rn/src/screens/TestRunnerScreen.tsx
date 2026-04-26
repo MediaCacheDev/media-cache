@@ -1420,6 +1420,150 @@ export function TestRunnerScreen() {
         }
       },
     },
+    // ── Multi-instance isolation (C3 from PRE_RELEASE_AUDIT) ──
+    {
+      id: 'multi-instance-isolation',
+      label:
+        'Multi-instance: 2 NativeBackends → distinct ids, isolated storage, isolated event streams',
+      fn: async () => {
+        // Closes the C3 audit gap. Verifies that two fresh `createNativeBackend`
+        // calls produce fully isolated cache instances:
+        //   1. distinct cacheInstanceId (the JNI / RCT-bridge handle)
+        //   2. independent storage (an entry in A is invisible to B)
+        //   3. independent event streams (events on A do NOT leak to B)
+        //   4. independent destroy() (destroying A leaves B usable)
+        //
+        // Uses a distinct test URL pinned to an instance-specific cache-buster
+        // so any cross-talk via the shared HTTP path would still surface as
+        // mismatched event keys.
+        const SUFFIX = `mi-${Date.now()}`;
+        const URL_FOR_A = `${TEST_SERVER}/image/a?${SUFFIX}-A`;
+        const URL_FOR_B = `${TEST_SERVER}/image/b?${SUFFIX}-B`;
+
+        const backendA = await createNativeBackend({
+          name: `mi-test-a-${SUFFIX}`,
+          location: 'cache',
+          maxSizeBytes: 50 * 1024 * 1024,
+          debug: true,
+        });
+        const backendB = await createNativeBackend({
+          name: `mi-test-b-${SUFFIX}`,
+          location: 'cache',
+          maxSizeBytes: 50 * 1024 * 1024,
+          debug: true,
+        });
+
+        const eventsA: Array<{ type: string; key: string }> = [];
+        const eventsB: Array<{ type: string; key: string }> = [];
+        const unsubs: Array<() => void> = [
+          backendA.on('downloadCompleted', (e) =>
+            eventsA.push({ type: 'downloadCompleted', key: e.key }),
+          ),
+          backendA.on('cacheStored', (e) =>
+            eventsA.push({ type: 'cacheStored', key: e.key }),
+          ),
+          backendB.on('downloadCompleted', (e) =>
+            eventsB.push({ type: 'downloadCompleted', key: e.key }),
+          ),
+          backendB.on('cacheStored', (e) =>
+            eventsB.push({ type: 'cacheStored', key: e.key }),
+          ),
+        ];
+
+        try {
+          // 1) Distinct instance ids — the bridge handle must differ.
+          const idA = backendA.cacheInstanceId;
+          const idB = backendB.cacheInstanceId;
+          if (idA == null || idB == null) {
+            return {
+              ok: false,
+              error: `cacheInstanceId missing — A=${idA} B=${idB}`,
+            };
+          }
+          if (idA === idB) {
+            return {
+              ok: false,
+              error: `instance ids must differ but both are ${idA}`,
+            };
+          }
+
+          // 2) Storage isolation — write to A, B must NOT see it.
+          await backendA.get(URL_FOR_A);
+          await new Promise((r) => setTimeout(r, 250)); // let events drain
+          const aHasA = await backendA.has(URL_FOR_A);
+          const bHasA = await backendB.has(URL_FOR_A);
+          const aListAfterA = await backendA.list();
+          const bListAfterA = await backendB.list();
+          if (!aHasA || bHasA) {
+            return {
+              ok: false,
+              error: `storage leak: A.has(URL_A)=${aHasA} expected true; B.has(URL_A)=${bHasA} expected false`,
+            };
+          }
+          if (aListAfterA.length !== 1 || bListAfterA.length !== 0) {
+            return {
+              ok: false,
+              error: `list leak: A.list=${aListAfterA.length} expected 1; B.list=${bListAfterA.length} expected 0`,
+            };
+          }
+
+          // 3) Event isolation — A's downloadCompleted must NOT fire on B.
+          //    Drop events captured up to here; we'll assert *only* B's URL goes to B.
+          const aBaseline = eventsA.length;
+          const bBaseline = eventsB.length;
+
+          await backendB.get(URL_FOR_B);
+          await new Promise((r) => setTimeout(r, 250));
+
+          const newA = eventsA.slice(aBaseline);
+          const newB = eventsB.slice(bBaseline);
+
+          const aSawBKey = newA.some((e) => e.key === URL_FOR_B);
+          const bSawBKey = newB.some(
+            (e) => e.type === 'downloadCompleted' && e.key === URL_FOR_B,
+          );
+          if (aSawBKey || !bSawBKey) {
+            return {
+              ok: false,
+              error: `event leak: A saw B's URL=${aSawBKey} expected false; B saw own URL=${bSawBKey} expected true`,
+            };
+          }
+
+          // 4) Destroy isolation — destroying A must leave B usable.
+          await backendA.destroy();
+          let bStillUsable = false;
+          try {
+            const bList = await backendB.list();
+            bStillUsable = bList.length === 1; // still has URL_FOR_B from step 3
+          } catch (_err) {
+            bStillUsable = false;
+          }
+
+          await backendB.destroy();
+
+          return {
+            ok: bStillUsable,
+            data: {
+              instanceIdA: idA,
+              instanceIdB: idB,
+              eventsAfromB: aSawBKey,
+              eventsBfromOwn: bSawBKey,
+              bUsableAfterAdestroy: bStillUsable,
+              eventCountA: eventsA.length,
+              eventCountB: eventsB.length,
+            },
+          };
+        } finally {
+          for (const u of unsubs) {
+            try {
+              u();
+            } catch {
+              /* listener already torn down with destroy() — fine */
+            }
+          }
+        }
+      },
+    },
     // ── Plugin e2e (C++ factories from tester-plugins/demo_plugins.cpp) ──
     {
       id: 'plugin-loaded',
