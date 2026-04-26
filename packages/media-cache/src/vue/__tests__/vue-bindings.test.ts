@@ -41,13 +41,21 @@ describe("Vue bindings", () => {
       const result = useCachedMedia(cache, "https://cdn.example.com/photo.jpg");
       expect(result.loading.value).toBe(true);
       expect(result.status.value).toBe("downloading");
+      expect(result.version.value).toBeNull();
 
       await vi.waitFor(() => {
         expect(result.status.value).toBe("cached");
       }, { timeout: 1000 });
 
-      expect(result.uri.value).toBeTruthy();
+      expect(result.src.value).toBeTruthy();
       expect(result.error.value).toBeNull();
+      expect(result.version.value).toBeTruthy();
+    });
+
+    it("exposes a refresh() function", () => {
+      const result = useCachedMedia(cache, "https://cdn.example.com/photo.jpg");
+      expect(typeof result.refresh).toBe("function");
+      expect(() => result.refresh()).not.toThrow();
     });
 
     it("handles errors gracefully", async () => {

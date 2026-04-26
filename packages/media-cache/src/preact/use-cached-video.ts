@@ -1,7 +1,7 @@
 import type {
   MediaCache,
   CacheRequestOptions,
-  CacheResult,
+  CacheEntry,
 } from "../types.js";
 import type { PreactHooks } from "./types.js";
 
@@ -47,8 +47,8 @@ export function useCachedVideo(
     cancelRef.current = handle.cancel;
 
     handle
-      .then((result: CacheResult) => {
-        setState({ streamUri: result.uri, loading: false, error: null });
+      .then((result: CacheEntry) => {
+        setState({ streamUri: result.src, loading: false, error: null });
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === "AbortError") return;

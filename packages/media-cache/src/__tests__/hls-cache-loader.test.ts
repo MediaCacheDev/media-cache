@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createHlsCacheLoader } from "../hls/hls-cache-loader.js";
 import type { HlsLoaderContext, HlsLoaderCallbacks, HlsLoaderConfig, HlsLoaderStats } from "../hls/hls-cache-loader.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
-import type { MediaCache, CacheResult, CacheEntryMetadata, DownloadHandle } from "../types.js";
+import type { MediaCache, CacheEntry, CacheEntryMetadata, DownloadHandle } from "../types.js";
 
 function makeMetadata(key: string, url: string): CacheEntryMetadata {
   return {
@@ -256,8 +256,8 @@ describe("createHlsCacheLoader", () => {
   });
 
   it("abort prevents callbacks from firing", async () => {
-    let resolve!: (val: CacheResult) => void;
-    const handle = new Promise<CacheResult>((r) => { resolve = r; }) as DownloadHandle;
+    let resolve!: (val: CacheEntry) => void;
+    const handle = new Promise<CacheEntry>((r) => { resolve = r; }) as DownloadHandle;
     handle.cancel = vi.fn();
     handle.setPriority = vi.fn();
     (cache.get as ReturnType<typeof vi.fn>).mockReturnValue(handle);

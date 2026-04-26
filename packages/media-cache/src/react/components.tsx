@@ -23,9 +23,9 @@ export function CachedImage({
   alt,
   ...imgProps
 }: CachedImageProps) {
-  const { uri, loading, error } = useCachedMedia(source.uri, cacheOptions);
+  const { src, loading, error } = useCachedMedia(source.uri, cacheOptions);
 
-  if (loading || !uri) {
+  if (loading || !src) {
     return fallback ? <>{fallback}</> : null;
   }
 
@@ -33,7 +33,7 @@ export function CachedImage({
     return fallback ? <>{fallback}</> : null;
   }
 
-  return <img src={uri} alt={alt} {...imgProps} />;
+  return <img src={src} alt={alt} {...imgProps} />;
 }
 
 // ─── CachedVideo ────────────────────────────────────────────

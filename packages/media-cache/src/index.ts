@@ -97,7 +97,7 @@ export type {
   StatusCodeRetryConfig,
   CacheRequestOptions,
   DownloadProgressEvent,
-  CacheResult,
+  CacheEntry,
   DownloadHandle,
   HandleStatus,
   HandleState,

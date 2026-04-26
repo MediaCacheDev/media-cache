@@ -1,5 +1,6 @@
+import { deriveVersion, stampSrc } from "./derive-version.js";
 import type {
-  CacheResult,
+  CacheEntry,
   DownloadHandle,
   HandleChangeListener,
   HandleState,
@@ -8,11 +9,11 @@ import type {
 } from "./types.js";
 
 interface HandleInit {
-  promise: Promise<CacheResult>;
+  promise: Promise<CacheEntry>;
   cancel: () => void;
   setPriority: (priority: import("./types.js").Priority) => void;
   /** When SW is controlling, set to the original URL for immediate use. */
-  immediateUri: string | null;
+  immediateSrc: string | null;
   /**
    * When no SW is controlling, the handle creates a blob URL from cached
    * data after the promise resolves. Requires the storage adapter.
@@ -23,28 +24,29 @@ interface HandleInit {
    * The promise resolves when background revalidation completes.
    * Set before the main promise resolves, so it is safe to read in the .then() handler.
    */
-  revalidation?: { promise?: Promise<CacheResult | null> };
+  revalidation?: { promise?: Promise<CacheEntry | null> };
 }
 
 /**
  * Build an enriched DownloadHandle from a raw promise.
  *
  * The handle is a real thenable/awaitable (delegates to the inner promise)
- * AND exposes live `.uri`, `.loading`, `.status`, `.error`, `.result`
+ * AND exposes live `.src`, `.loading`, `.status`, `.error`, `.entry`
  * properties that update as the operation progresses.
  *
- * **With SW**: `uri` is set to the original URL immediately.
- * **Without SW**: `uri` starts null, then is set to a blob URL once cached.
+ * **With SW**: `src` is set to the original URL immediately.
+ * **Without SW**: `src` starts null, then is set to a blob URL once cached.
  */
 export function createDownloadHandle(init: HandleInit): DownloadHandle {
   const listeners = new Set<HandleChangeListener>();
 
   const state: HandleState = {
-    uri: init.immediateUri,
+    src: init.immediateSrc,
+    version: null,
     status: "downloading",
     loading: true,
     error: null,
-    result: null,
+    entry: null,
   };
 
   function notify(): void {
@@ -57,24 +59,24 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
     notify();
   }
 
-  async function resolveUri(result: CacheResult): Promise<string> {
-    let resolvedUri = state.uri ?? result.uri;
-    if (!init.immediateUri && init.storage) {
+  async function resolveSrc(result: CacheEntry): Promise<string> {
+    let resolvedSrc = state.src ?? result.src;
+    if (!init.immediateSrc && init.storage) {
       try {
         const data = await init.storage.read(result.metadata.key);
         if (data) {
           const contentType = result.metadata.contentType ?? "application/octet-stream";
           const blob = new Blob([data], { type: contentType });
-          resolvedUri = URL.createObjectURL(blob);
+          resolvedSrc = URL.createObjectURL(blob);
         }
       } catch {
         // Fall back to the cache key if blob creation fails
       }
     }
-    return resolvedUri;
+    return resolvedSrc;
   }
 
-  async function monitorRevalidation(revalPromise: Promise<CacheResult | null>): Promise<void> {
+  async function monitorRevalidation(revalPromise: Promise<CacheEntry | null>): Promise<void> {
     updateState({ status: "revalidating" });
     try {
       const freshResult = await revalPromise;
@@ -84,32 +86,39 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
         return;
       }
 
-      // 200: new data available — resolve fresh URI (don't fall back to stale state.uri)
-      let newUri: string = freshResult.uri;
-      if (!init.immediateUri && init.storage) {
+      // 200: new data available — resolve fresh URL (don't fall back to stale state.src)
+      let newSrc: string = freshResult.src;
+      if (!init.immediateSrc && init.storage) {
         try {
           const data = await init.storage.read(freshResult.metadata.key);
           if (data) {
             const contentType = freshResult.metadata.contentType ?? "application/octet-stream";
             const blob = new Blob([data], { type: contentType });
-            newUri = URL.createObjectURL(blob);
+            newSrc = URL.createObjectURL(blob);
           }
         } catch {
-          // fall back to freshResult.uri
+          // fall back to freshResult.src
         }
       }
 
-      const oldUri = state.uri;
-      if (oldUri && oldUri.startsWith("blob:") && newUri !== oldUri) {
-        URL.revokeObjectURL(oldUri);
+      // Compare against the un-stamped `state.entry.src` (not `state.src`
+      // which now carries `#v=<old>` from initial cached state). Without
+      // this, the revoke heuristic would never match for SW-mode blob URLs
+      // because the stamp differs even when the underlying blob is the same.
+      const oldRawSrc = state.entry?.src ?? state.src;
+      if (oldRawSrc && oldRawSrc.startsWith("blob:") && newSrc !== oldRawSrc) {
+        URL.revokeObjectURL(oldRawSrc);
       }
 
+      const newVersion = deriveVersion(freshResult.metadata);
+
       updateState({
-        uri: newUri,
+        src: stampSrc(newSrc, newVersion),
+        version: newVersion,
         status: "revalidated",
         loading: false,
         error: null,
-        result: freshResult,
+        entry: freshResult,
       });
     } catch {
       // Background revalidation failure is silent — keep showing stale data
@@ -119,18 +128,25 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
   const settled = init.promise.then(
     async (result) => {
       if (result == null) {
-        updateState({ uri: null, status: "idle", loading: false, error: null, result: null });
+        updateState({ src: null, version: null, status: "idle", loading: false, error: null, entry: null });
         return null;
       }
 
-      const resolvedUri = await resolveUri(result);
+      const resolvedSrc = await resolveSrc(result);
+      const version = deriveVersion(result.metadata);
 
       updateState({
-        uri: resolvedUri,
+        // Stamp the consumer-visible `src` with `#v=<version>` so `<img>`
+        // / decoded-bitmap caches re-decode after SWR revalidation. The
+        // canonical un-stamped URL is still available via
+        // `state.entry.src` for power-user direct binding (see
+        // `useCachedVideo` for an example).
+        src: stampSrc(resolvedSrc, version),
+        version,
         status: "cached",
         loading: false,
         error: null,
-        result,
+        entry: result,
       });
 
       // SWR: monitor background revalidation and push updates to subscribers
@@ -160,11 +176,12 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
   // This makes `handle instanceof Promise === true` while keeping
   // all the live-state getters and control methods.
   Object.defineProperties(settled, {
-    uri:     { get() { return state.uri; },     configurable: true },
+    src:     { get() { return state.src; },     configurable: true },
+    version: { get() { return state.version; }, configurable: true },
     status:  { get() { return state.status; },  configurable: true },
     loading: { get() { return state.loading; }, configurable: true },
     error:   { get() { return state.error; },   configurable: true },
-    result:  { get() { return state.result; },  configurable: true },
+    entry:   { get() { return state.entry; },   configurable: true },
     cancel:  { value: init.cancel, writable: false, configurable: true },
     setPriority: { value: init.setPriority, writable: false, configurable: true },
     onChange: {
@@ -177,9 +194,9 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
     },
     bind: {
       value(target: Record<string, any>, attribute = "src"): () => void {
-        if (state.uri) target[attribute] = state.uri;
+        if (state.src) target[attribute] = state.src;
         const unsub = (settled as unknown as import("./types.js").DownloadHandle).onChange(
-          ({ uri }) => { if (uri) target[attribute] = uri; },
+          ({ src }) => { if (src) target[attribute] = src; },
         );
         return unsub;
       },

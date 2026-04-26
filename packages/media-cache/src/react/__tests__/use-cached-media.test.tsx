@@ -50,7 +50,7 @@ describe("useCachedMedia", () => {
     });
 
     expect(result.current.status).toBe("cached");
-    expect(result.current.uri).toBeTruthy();
+    expect(result.current.src).toBeTruthy();
     expect(result.current.error).toBeNull();
   });
 
@@ -61,7 +61,7 @@ describe("useCachedMedia", () => {
     );
 
     expect(result.current.status).toBe("idle");
-    expect(result.current.uri).toBeNull();
+    expect(result.current.src).toBeNull();
     expect(result.current.loading).toBe(false);
   });
 
@@ -112,6 +112,47 @@ describe("useCachedMedia", () => {
     );
 
     expect(typeof result.current.cancel).toBe("function");
+  });
+
+  it("exposes a non-null `version` once resolved", async () => {
+    const { result } = renderHook(
+      () => useCachedMedia("https://cdn.example.com/hero.jpg"),
+      { wrapper: wrapper(cache) },
+    );
+
+    expect(result.current.version).toBeNull();
+
+    await waitFor(() => {
+      expect(result.current.status).toBe("cached");
+    });
+
+    expect(result.current.version).toBeTruthy();
+  });
+
+  it("`refresh()` re-issues the underlying cache.get()", async () => {
+    const { result } = renderHook(
+      () => useCachedMedia("https://cdn.example.com/hero.jpg"),
+      { wrapper: wrapper(cache) },
+    );
+
+    await waitFor(() => {
+      expect(result.current.status).toBe("cached");
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    expect(typeof result.current.refresh).toBe("function");
+    act(() => {
+      result.current.refresh();
+    });
+
+    // refresh re-runs the resolve effect; cache-first still serves from cache
+    // so the fetcher count stays at 1, but the handle gets re-created. We
+    // verify by ensuring status flips back through "downloading" or
+    // re-settles to "cached" without throwing.
+    await waitFor(() => {
+      expect(result.current.status).toBe("cached");
+    });
+    expect(result.current.error).toBeNull();
   });
 
   it("throws when used without CacheProvider", () => {

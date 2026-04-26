@@ -29,7 +29,7 @@ import {
 } from '../use-cached-media';
 import type {
   CacheEntry,
-  CacheResult,
+  CacheEntryMetadata,
   MediaCacheEventPayload,
   MediaCachePlugin,
 } from '../definitions';
@@ -38,7 +38,7 @@ const URL_A = 'https://cdn.example.com/photo.jpg';
 const CACHE_ID = 'cache-1';
 const KEY = URL_A;
 
-function makeResult(overrides: Partial<CacheResult> = {}): CacheResult {
+function makeResult(overrides: Partial<CacheEntry> = {}): CacheEntry {
   return {
     uri: 'file:///cache/photo.jpg',
     fromCache: true,
@@ -48,7 +48,7 @@ function makeResult(overrides: Partial<CacheResult> = {}): CacheResult {
   };
 }
 
-function makeEntry(overrides: Partial<CacheEntry> = {}): CacheEntry {
+function makeEntry(overrides: Partial<CacheEntryMetadata> = {}): CacheEntryMetadata {
   return {
     key: KEY,
     url: URL_A,
@@ -70,8 +70,8 @@ interface Harness {
 }
 
 function makeHarness(opts: {
-  result?: CacheResult | null | (() => CacheResult | null);
-  entry?: CacheEntry | null | (() => CacheEntry | null);
+  result?: CacheEntry | null | (() => CacheEntry | null);
+  entry?: CacheEntryMetadata | null | (() => CacheEntryMetadata | null);
   getThrows?: Error;
   registerListenerThrows?: boolean;
 }): Harness {
@@ -160,13 +160,16 @@ describe('watchMedia', () => {
     const w = watchMedia(plugin, CACHE_ID, URL_A);
     const s = w.getSnapshot();
     expect(s.loading).toBe(true);
+    expect(s.status).toBe('downloading');
     expect(s.src).toBeNull();
   });
 
   it('initial state is loading=false when url is null/undefined', () => {
     const { plugin } = makeHarness({});
     const w = watchMedia(plugin, CACHE_ID, null);
-    expect(w.getSnapshot().loading).toBe(false);
+    const s = w.getSnapshot();
+    expect(s.loading).toBe(false);
+    expect(s.status).toBe('idle');
     expect(plugin.get).not.toHaveBeenCalled();
   });
 
@@ -182,6 +185,7 @@ describe('watchMedia', () => {
 
     const s = w.getSnapshot();
     expect(s.loading).toBe(false);
+    expect(s.status).toBe('cached');
     expect(s.error).toBeNull();
     expect(s.version).toBe('2048:5000');
     expect(s.src).toBe('file:///cache/photo.jpg#v=2048%3A5000');
@@ -189,6 +193,91 @@ describe('watchMedia', () => {
     expect(s.entry).not.toBeNull();
     expect(listener).toHaveBeenCalled();
     unsub();
+    await w.destroy();
+  });
+
+  it('walks status through downloading → cached → revalidating → revalidated on a 200 byte swap', async () => {
+    let entryCall = 0;
+    const { plugin, emitNativeEvent } = makeHarness({
+      result: makeResult({ sizeBytes: 100 }),
+      entry: () => {
+        entryCall += 1;
+        return entryCall === 1
+          ? makeEntry({ cachedBytes: 100, lastAccessedAt: 1000 })
+          : makeEntry({ cachedBytes: 200, lastAccessedAt: 2000 });
+      },
+    });
+
+    const seen: string[] = [];
+    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    expect(w.getSnapshot().status).toBe('downloading');
+    w.subscribe(() => {
+      seen.push(w.getSnapshot().status);
+    });
+    await flush();
+    await flush();
+    expect(w.getSnapshot().status).toBe('cached');
+
+    emitNativeEvent({
+      cacheId: CACHE_ID,
+      type: 'entryRevalidated',
+      key: KEY,
+      sizeBytes: 200,
+      percent: 0,
+    });
+    await flush();
+    await flush();
+    await flush();
+
+    expect(seen).toContain('cached');
+    expect(seen).toContain('revalidating');
+    expect(seen).toContain('revalidated');
+    expect(w.getSnapshot().status).toBe('revalidated');
+    await w.destroy();
+  });
+
+  it('reverts to cached (not revalidated) when revalidation produces no version change (304 TTL refresh)', async () => {
+    const { plugin, emitNativeEvent } = makeHarness({
+      result: makeResult({ sizeBytes: 100 }),
+      entry: makeEntry({ cachedBytes: 100, lastAccessedAt: 1000 }),
+    });
+
+    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    await flush();
+    await flush();
+    expect(w.getSnapshot().status).toBe('cached');
+
+    emitNativeEvent({
+      cacheId: CACHE_ID,
+      type: 'entryRevalidated',
+      key: KEY,
+      sizeBytes: 0,
+      percent: 0,
+    });
+    await flush();
+    await flush();
+    await flush();
+
+    expect(w.getSnapshot().status).toBe('cached');
+    await w.destroy();
+  });
+
+  it('surfaces status="error" when plugin.get throws', async () => {
+    const { plugin } = makeHarness({ getThrows: new Error('network down') });
+    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    await flush();
+    await flush();
+    expect(w.getSnapshot().status).toBe('error');
+    expect(w.getSnapshot().error).toBe('network down');
+    await w.destroy();
+  });
+
+  it('surfaces status="idle" when plugin.get returns null', async () => {
+    const { plugin } = makeHarness({ result: null });
+    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    await flush();
+    await flush();
+    expect(w.getSnapshot().status).toBe('idle');
     await w.destroy();
   });
 

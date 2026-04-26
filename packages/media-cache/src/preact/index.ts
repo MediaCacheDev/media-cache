@@ -18,5 +18,5 @@ export type { PreactHooks } from "./types.js";
 export type { CachedMediaStatus, UseCachedMediaResult } from "./use-cached-media.js";
 export type { UseCachedVideoResult } from "./use-cached-video.js";
 export type { VideoStreamOptions, VideoStreamState, UseVideoStreamResult } from "./use-video-stream.js";
-export type { MediaCache, CacheRequestOptions, CacheResult } from "../types.js";
+export type { MediaCache, CacheRequestOptions, CacheEntry } from "../types.js";
 export type { CacheSnapshot, DownloadState } from "../state-store.js";

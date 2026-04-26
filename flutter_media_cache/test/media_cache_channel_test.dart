@@ -160,7 +160,7 @@ void main() {
   // ═══════════════════════════════════════════════════════════════
 
   group('Core API', () {
-    test('get serializes options and parses CacheResult', () async {
+    test('get serializes options and parses CacheEntry', () async {
       await initWithDefaults();
       nextResult = jsonEncode({
         'uri': '/cached/video.mp4',
@@ -178,7 +178,7 @@ void main() {
       expect(log[0].arguments['url'], 'https://cdn.example.com/v.mp4');
       expect(log[0].arguments['strategy'], CacheStrategy.networkFirst.value);
       expect(result, isNotNull);
-      expect(result!.uri, '/cached/video.mp4');
+      expect(result!.src, '/cached/video.mp4');
       expect(result.fromCache, true);
       expect(result.sizeBytes, 2048);
     });
@@ -335,7 +335,7 @@ void main() {
       expect(await cache.runBackgroundSweep(), 0);
     });
 
-    test('listAll parses array of CacheEntry', () async {
+    test('listAll parses array of CacheEntryMetadata', () async {
       await initWithDefaults();
       nextResult = jsonEncode([
         {

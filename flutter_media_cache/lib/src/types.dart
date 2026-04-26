@@ -434,15 +434,22 @@ class GetOptions {
   });
 }
 
-class CacheResult {
-  final String uri;
+class CacheEntry {
+  /// Local file path (or web blob/object URL) for the cached entry.
+  ///
+  /// Renamed from `uri` → `src` (April 2026) to match the canonical field
+  /// name used by [HandleState], [CachedMediaState], and the React Native /
+  /// Capacitor / web `useCachedMedia` hooks. Pass it straight to
+  /// `Image.file(File(result.src!))` or
+  /// `VideoPlayerController.file(File(result.src!))`.
+  final String src;
   final bool fromCache;
   final int sizeBytes;
   final String key;
   final String? error;
 
-  const CacheResult({
-    required this.uri,
+  const CacheEntry({
+    required this.src,
     required this.fromCache,
     required this.sizeBytes,
     required this.key,
@@ -468,7 +475,13 @@ class CacheStats {
   });
 }
 
-class CacheEntry {
+/// Metadata describing a cached entry on disk.
+///
+/// Mirrors the cross-platform `CacheEntryMetadata` interface used by the web
+/// `media-cache` core (TypeScript) and the React Native / Capacitor /
+/// Swift / Kotlin bindings. Surfaces from `listChunks`, `listAll`,
+/// `getEntry`, and the SWR revalidation events.
+class CacheEntryMetadata {
   final String key;
   final String url;
   final int totalSize;
@@ -484,7 +497,7 @@ class CacheEntry {
   final String? evictionGranularity;
   final String? filename;
 
-  const CacheEntry({
+  const CacheEntryMetadata({
     required this.key,
     required this.url,
     required this.totalSize,
@@ -568,8 +581,8 @@ class CacheEvent {
 /// State emitted by [MediaCache.watch] — a reactive snapshot of a cached
 /// media entry suitable for direct consumption from a `StreamBuilder`.
 ///
-/// `path` is the local file path on disk; pass it to `Image.file(File(state.path!))`
-/// or `VideoPlayerController.file(File(state.path!))`. The path itself is
+/// `src` is the local file path on disk; pass it to `Image.file(File(state.src!))`
+/// or `VideoPlayerController.file(File(state.src!))`. The path itself is
 /// stable across SWR revalidation (the cache reuses the same filename) — what
 /// changes is [version], which flips on every meaningful entry mutation
 /// (download complete, SWR 200 swap, SWR 304 TTL refresh, eviction, etc.).
@@ -585,15 +598,22 @@ class CacheEvent {
 ///     if (s == null || s.loading) return const CircularProgressIndicator();
 ///     if (s.error != null) return Text('Error: ${s.error}');
 ///     return Image.file(
-///       File(s.path!),
+///       File(s.src!),
 ///       key: ValueKey(s.version),  // ← force reload on revalidation
 ///     );
 ///   },
 /// )
 /// ```
+///
+/// Renamed from `path` → `src` in April 2026 to match the canonical field
+/// name used by [CacheEntry], [HandleState], and the cross-platform
+/// `useCachedMedia` hooks (React Native, Capacitor, Vue, Solid, Svelte,
+/// Angular).
 class CachedMediaState {
   /// Local file path. `null` while loading or after an unrecoverable error.
-  final String? path;
+  ///
+  /// Renamed from `path` → `src` (April 2026) for cross-platform parity.
+  final String? src;
 
   /// Version stamp derived from the cache entry's mutable state
   /// (`cachedBytes:lastAccessedAt` today; will gain etag once the Flutter
@@ -606,6 +626,19 @@ class CachedMediaState {
   /// emission and stays false unless an explicit refresh is requested.
   final bool loading;
 
+  /// Lifecycle status — see [HandleStatus] for values.
+  ///
+  /// Mirrors the `status` field exposed by the cross-platform
+  /// `useCachedMedia` hooks (web React/Vue/Solid/Svelte/Angular,
+  /// Capacitor, React Native). Listen to it instead of [loading] when
+  /// you need to distinguish a first-time download from an SWR
+  /// revalidation, or when you want a transient "fresh bytes just landed"
+  /// signal ([HandleStatus.revalidated]) for, e.g., a flash highlight.
+  ///
+  /// Defaults to [HandleStatus.idle] when no URL is bound and to
+  /// [HandleStatus.downloading] during the initial fetch.
+  final HandleStatus status;
+
   /// Error message from the most recent failed resolution, or `null`.
   final String? error;
 
@@ -613,9 +646,10 @@ class CachedMediaState {
   final int sizeBytes;
 
   const CachedMediaState({
-    this.path,
+    this.src,
     this.version,
     required this.loading,
+    this.status = HandleStatus.idle,
     this.error,
     this.sizeBytes = 0,
   });
@@ -633,10 +667,26 @@ class ByteRange {
 
 // ── DownloadHandle & live state ─────────────────────────────────────────
 
+/// Lifecycle status reported by [HandleState] and [CachedMediaState].
+///
+/// Values mirror the cross-platform enum used by the web `useCachedMedia`
+/// hooks and the Capacitor / React Native bindings:
+///
+/// * [idle] — no URL bound, no resolution in flight.
+/// * [downloading] — initial fetch in progress (cache miss or first read).
+/// * [cached] — entry resolved, bytes available on disk.
+/// * [revalidating] — SWR background revalidation in flight; previous bytes
+///   remain available for read.
+/// * [revalidated] — SWR revalidation produced fresh bytes (HTTP 200 swap).
+///   Reverts to [cached] on the next resolution or after a 304 TTL refresh.
+/// * [error] — most recent resolution failed; previous bytes (if any) still
+///   served from disk, so [error] is informational.
 enum HandleStatus {
   idle,
   downloading,
   cached,
+  revalidating,
+  revalidated,
   error,
 }
 
@@ -646,6 +696,10 @@ HandleStatus parseHandleStatus(String s) {
       return HandleStatus.cached;
     case 'downloading':
       return HandleStatus.downloading;
+    case 'revalidating':
+      return HandleStatus.revalidating;
+    case 'revalidated':
+      return HandleStatus.revalidated;
     case 'error':
       return HandleStatus.error;
     default:
@@ -654,33 +708,40 @@ HandleStatus parseHandleStatus(String s) {
 }
 
 class HandleState {
-  final String? uri;
+  /// Local file path (or web blob/object URL) — what you'd hand to
+  /// `Image.file` / `VideoPlayerController.file`. Matches [CacheEntry.src]
+  /// and the cross-platform `useCachedMedia` hooks.
+  final String? src;
   final HandleStatus status;
   final bool loading;
   final String? error;
-  final CacheResult? result;
+
+  /// Resolved cache entry. `null` while loading or after an error. Matches
+  /// the `entry` field on the cross-platform `useCachedMedia` surfaces
+  /// (web React/Vue/Solid/Svelte/Angular, React Native, Capacitor).
+  final CacheEntry? entry;
 
   const HandleState({
-    this.uri,
+    this.src,
     this.status = HandleStatus.idle,
     this.loading = false,
     this.error,
-    this.result,
+    this.entry,
   });
 
   HandleState copyWith({
-    String? uri,
+    String? src,
     HandleStatus? status,
     bool? loading,
     String? error,
-    CacheResult? result,
+    CacheEntry? entry,
   }) {
     return HandleState(
-      uri: uri ?? this.uri,
+      src: src ?? this.src,
       status: status ?? this.status,
       loading: loading ?? this.loading,
       error: error ?? this.error,
-      result: result ?? this.result,
+      entry: entry ?? this.entry,
     );
   }
 }

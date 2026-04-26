@@ -26,8 +26,8 @@ export function CachedImage(props: CachedImageProps) {
   const media = createCachedMedia(() => local.source.uri, local.cache);
 
   return (
-    <Show when={!media().loading && !media().error && media().uri} fallback={local.fallback}>
-      <img src={media().uri!} {...imgProps} />
+    <Show when={!media().loading && !media().error && media().src} fallback={local.fallback}>
+      <img src={media().src!} {...imgProps} />
     </Show>
   );
 }

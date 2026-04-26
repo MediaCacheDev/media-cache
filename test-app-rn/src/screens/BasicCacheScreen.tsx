@@ -7,7 +7,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
 } from 'react-native';
-import { useCacheBackend, type BackendCacheResult, type BackendCacheStats } from 'media-cache/react-native';
+import { useCacheBackend, type BackendCacheEntry, type BackendCacheStats } from 'media-cache/react-native';
 import { DemoConfig } from '../cache-context';
 
 const EMPTY_STATS: BackendCacheStats = {
@@ -20,7 +20,7 @@ const EMPTY_STATS: BackendCacheStats = {
 
 interface CacheItem {
   url: string;
-  result?: BackendCacheResult;
+  result?: BackendCacheEntry;
   loading: boolean;
   elapsedMs?: number;
 }

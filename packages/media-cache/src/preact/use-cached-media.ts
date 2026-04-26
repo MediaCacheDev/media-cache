@@ -1,7 +1,7 @@
 import type {
   MediaCache,
+  CacheEntry,
   CacheRequestOptions,
-  CacheResult,
   DownloadHandle,
   HandleStatus,
 } from "../types.js";
@@ -10,18 +10,36 @@ import type { PreactHooks } from "./types.js";
 export type CachedMediaStatus = HandleStatus | "passthrough";
 
 export interface UseCachedMediaResult {
-  uri: string | null;
+  /**
+   * Usable URL. With SW: original URL immediately. Without SW: `null` until resolved.
+   *
+   * Renamed from `uri` → `src` (April 2026) for cross-platform parity with
+   * the React Native and Capacitor `useCachedMedia` hooks.
+   */
+  src: string | null;
+  /**
+   * Change-detecting version stamp (`etag` → `version` → `size:lastAccessedAt`).
+   * `null` until resolved. Cross-platform parity with RN / Capacitor / Flutter.
+   */
+  version: string | null;
   status: CachedMediaStatus;
   loading: boolean;
   error: Error | null;
   cancel: () => void;
-  result: CacheResult | null;
+  /** Re-issue `cache.get(url, options)` — for pull-to-refresh / retry. */
+  refresh: () => void;
+  /**
+   * Resolved cache entry. `null` while loading or after an error. Mirrors
+   * the `entry` field on the React Native, Capacitor, and Flutter
+   * `useCachedMedia` surfaces — same {@link CacheEntry} shape everywhere.
+   */
+  entry: CacheEntry | null;
 }
 
 /**
  * Preact hook that resolves a remote URL through MediaCache.
  *
- * With SW active, `uri` is set to the original URL immediately.
+ * With SW active, `src` is set to the original URL immediately.
  * Automatically cancels in-flight downloads on unmount.
  */
 export function useCachedMedia(
@@ -32,36 +50,45 @@ export function useCachedMedia(
 ): UseCachedMediaResult {
   if (!hooks) {
     return {
-      uri: url ?? null,
+      src: url ?? null,
+      version: null,
       status: "passthrough",
       loading: false,
       error: null,
       cancel: () => {},
-      result: null,
+      refresh: () => {},
+      entry: null,
     };
   }
 
   const { useState, useEffect, useCallback } = hooks;
 
   const [state, setState] = useState<{
-    uri: string | null;
+    src: string | null;
+    version: string | null;
     status: CachedMediaStatus;
     loading: boolean;
     error: Error | null;
-    result: CacheResult | null;
+    entry: CacheEntry | null;
   }>({
-    uri: null,
+    src: null,
+    version: null,
     status: "idle",
     loading: false,
     error: null,
-    result: null,
+    entry: null,
   });
 
   const [handle, setHandle] = useState<DownloadHandle | null>(null);
+  const [refreshTick, setRefreshTick] = useState(0);
 
   const cancel = useCallback(() => {
     handle?.cancel();
   }, [handle]);
+
+  const refresh = useCallback(() => {
+    setRefreshTick((t) => t + 1);
+  }, []);
 
   useEffect(() => {
     if (!url) return;
@@ -70,20 +97,22 @@ export function useCachedMedia(
     setHandle(h);
 
     setState({
-      uri: h.uri,
+      src: h.src,
+      version: h.version,
       status: h.status,
       loading: h.loading,
       error: h.error,
-      result: h.result,
+      entry: h.entry,
     });
 
     const unsub = h.onChange((s) => {
       setState({
-        uri: s.uri,
+        src: s.src,
+        version: s.version,
         status: s.status,
         loading: s.loading,
         error: s.error,
-        result: s.result,
+        entry: s.entry,
       });
     });
 
@@ -92,7 +121,7 @@ export function useCachedMedia(
       h.cancel();
       setHandle(null);
     };
-  }, [url, cache]);
+  }, [url, cache, refreshTick]);
 
-  return { ...state, cancel };
+  return { ...state, cancel, refresh };
 }

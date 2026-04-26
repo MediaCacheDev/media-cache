@@ -118,7 +118,7 @@ test.describe("Retry (transport lane — reconnect)", () => {
         })
         .then((r: any) => {
           (window as any).__settled = true;
-          return { ok: true, uri: r.uri };
+          return { ok: true, src: r.src };
         })
         .catch((e: any) => {
           (window as any).__settled = true;
@@ -138,10 +138,10 @@ test.describe("Retry (transport lane — reconnect)", () => {
 
     const result = await page.evaluate(
       () => (window as any).__pending,
-    ) as { ok: boolean; uri?: string; msg?: string };
+    ) as { ok: boolean; src?: string; msg?: string };
 
     expect(result.ok).toBe(true);
-    expect(result.uri).toBeTruthy();
+    expect(result.src).toBeTruthy();
 
     const log = await getLog(page);
     const hits = log.filter((r) => r.url.includes("reconnect-resume"));

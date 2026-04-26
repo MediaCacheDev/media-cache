@@ -12,10 +12,10 @@ import org.junit.Test
  */
 class MediaCacheParsingTest {
 
-    // ─── CacheResult parsing ────────────────────────────────────
+    // ─── CacheEntry parsing ────────────────────────────────────
 
     @Test
-    fun `parseGetResult with valid JSON returns CacheResult`() {
+    fun `parseGetResult with valid JSON returns CacheEntry`() {
         val json = JSONObject().apply {
             put("uri", "/cache/file.jpg")
             put("fromCache", true)
@@ -344,13 +344,13 @@ class MediaCacheParsingTest {
 
     // ─── Helpers ─────────────────────────────────────────────────
 
-    private fun parseGetResult(jsonStr: String): CacheResult? {
+    private fun parseGetResult(jsonStr: String): CacheEntry? {
         val json = JSONObject(jsonStr)
         val uri = json.optString("uri", "")
         val fromCache = json.optBoolean("fromCache", false)
         val sizeBytes = json.optLong("sizeBytes", 0)
         if (uri.isEmpty() && !fromCache && sizeBytes == 0L) return null
-        return CacheResult(uri, fromCache, sizeBytes, json.optString("key", ""))
+        return CacheEntry(uri, fromCache, sizeBytes, json.optString("key", ""))
     }
 
     private fun parseStats(json: JSONObject) = CacheStats(
@@ -381,12 +381,12 @@ class MediaCacheParsingTest {
         completedDownloads = json.optInt("completedDownloads", 0)
     )
 
-    private fun parseCacheEntry(obj: JSONObject): CacheEntry {
+    private fun parseCacheEntry(obj: JSONObject): CacheEntryMetadata {
         val tagsArr = obj.optJSONArray("tags")
         val tags = if (tagsArr != null) {
             (0 until tagsArr.length()).map { tagsArr.getString(it) }
         } else emptyList()
-        return CacheEntry(
+        return CacheEntryMetadata(
             key = obj.optString("key", ""),
             url = obj.optString("url", ""),
             totalSize = obj.optLong("totalSize", -1),
@@ -413,7 +413,7 @@ class MediaCacheParsingTest {
         repairedEntries = json.optInt("repairedEntries", 0)
     )
 
-    private fun parseEntryList(jsonStr: String): List<CacheEntry> {
+    private fun parseEntryList(jsonStr: String): List<CacheEntryMetadata> {
         val arr = JSONArray(jsonStr)
         return (0 until arr.length()).map { parseCacheEntry(arr.getJSONObject(it)) }
     }

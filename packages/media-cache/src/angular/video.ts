@@ -1,7 +1,7 @@
 import type {
   MediaCache,
   CacheRequestOptions,
-  CacheResult,
+  CacheEntry,
   Fetcher,
 } from "../types.js";
 import type {
@@ -19,7 +19,7 @@ import { MediaCacheService } from "./service.js";
  *
  * ```typescript
  * this.cacheService.getVideo(videoUrl).subscribe(result => {
- *   this.videoSrc = result.uri;
+ *   this.videoSrc = result.src;
  * });
  * ```
  */
@@ -27,7 +27,7 @@ MediaCacheService.prototype.getVideo = function (
   this: MediaCacheService,
   url: string,
   options?: CacheRequestOptions
-): CacheObservable<CacheResult> {
+): CacheObservable<CacheEntry> {
   return this.get(url, options);
 };
 
@@ -196,7 +196,7 @@ MediaCacheService.prototype.videoStream = function (
 
 declare module "./service.js" {
   interface MediaCacheService {
-    getVideo(url: string, options?: CacheRequestOptions): CacheObservable<CacheResult>;
+    getVideo(url: string, options?: CacheRequestOptions): CacheObservable<CacheEntry>;
     videoStream(url: string, options: VideoStreamOptions): VideoStreamHandle;
   }
 }

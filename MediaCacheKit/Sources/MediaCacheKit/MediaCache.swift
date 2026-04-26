@@ -298,7 +298,7 @@ public struct CacheConfig: @unchecked Sendable {
 
 // MARK: - Result Types
 
-public struct CacheResult: Sendable {
+public struct CacheEntry: Sendable {
     public let uri: String
     public let fromCache: Bool
     public let sizeBytes: Int64
@@ -376,7 +376,13 @@ public struct CacheStats: Sendable {
     public let queuedDownloads: Int
 }
 
-public struct CacheEntry: Sendable, Identifiable {
+/// Metadata describing a cached entry on disk.
+///
+/// Mirrors the cross-platform `CacheEntryMetadata` interface used by the
+/// web `media-cache` core, the Capacitor plugin, the React Native package,
+/// and the Flutter plugin. Surfaces from `entries`, `getEntry(for:)`,
+/// `listChunks(_:)`, and the SWR revalidation events.
+public struct CacheEntryMetadata: Sendable, Identifiable {
     public var id: String { key }
     public let key: String
     public let url: String
@@ -523,17 +529,17 @@ public final class MediaCache: @unchecked Sendable {
     /// Retrieve media through the cache using the given strategy.
     /// Returns immediately with a local URI when cached, otherwise downloads first.
     /// Returns `nil` when strategy is `.cacheOnly` and no cached entry exists.
-    public func get(_ url: String, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = -1) -> CacheResult? {
+    public func get(_ url: String, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = -1) -> CacheEntry? {
         get(url, options: GetOptions(strategy: strategy, ttl: ttl))
     }
 
-    public func get(_ url: URL, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = -1) -> CacheResult? {
+    public func get(_ url: URL, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = -1) -> CacheEntry? {
         get(url.absoluteString, strategy: strategy, ttl: ttl)
     }
 
     /// Get with full options (cacheKey, ignoreServerHeaders, headers, tags, resolveSignedUrl).
     /// Returns `nil` when strategy is `.cacheOnly` and no cached entry exists.
-    public func get(_ url: String, options: GetOptions) -> CacheResult? {
+    public func get(_ url: String, options: GetOptions) -> CacheEntry? {
         let mcOpts = MCGetOptions()
         mcOpts.strategy = options.strategy.rawValue
         mcOpts.ttl = options.ttl
@@ -559,7 +565,7 @@ public final class MediaCache: @unchecked Sendable {
         if r.uri.isEmpty && !r.fromCache && r.sizeBytes == 0 {
             return nil
         }
-        return CacheResult(
+        return CacheEntry(
             uri: r.uri,
             fromCache: r.fromCache,
             sizeBytes: r.sizeBytes,
@@ -567,7 +573,7 @@ public final class MediaCache: @unchecked Sendable {
         )
     }
 
-    public func get(_ url: URL, options: GetOptions) -> CacheResult? {
+    public func get(_ url: URL, options: GetOptions) -> CacheEntry? {
         get(url.absoluteString, options: options)
     }
 
@@ -644,11 +650,11 @@ public final class MediaCache: @unchecked Sendable {
 
     // MARK: Entries
 
-    public var entries: [CacheEntry] {
+    public var entries: [CacheEntryMetadata] {
         native.listAll().map { _entryFromObj($0) }
     }
 
-    public func getEntry(for key: String) -> CacheEntry? {
+    public func getEntry(for key: String) -> CacheEntryMetadata? {
         guard let obj = native.getEntry(key) else { return nil }
         return _entryFromObj(obj)
     }
@@ -740,15 +746,15 @@ public final class MediaCache: @unchecked Sendable {
 
     // MARK: Reactive SWR
 
-    /// Returns an `AsyncStream` that yields `CacheResult` values reactively.
+    /// Returns an `AsyncStream` that yields `CacheEntry` values reactively.
     /// For SWR: yields the stale result immediately, then the fresh result
     /// when background revalidation completes. For other strategies: yields once.
-    public func getStream(_ url: String, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = -1) -> AsyncStream<CacheResult> {
+    public func getStream(_ url: String, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = -1) -> AsyncStream<CacheEntry> {
         getStream(url, options: GetOptions(strategy: strategy, ttl: ttl))
     }
 
     /// Returns an `AsyncStream` with full options support.
-    public func getStream(_ url: String, options: GetOptions) -> AsyncStream<CacheResult> {
+    public func getStream(_ url: String, options: GetOptions) -> AsyncStream<CacheEntry> {
         AsyncStream { continuation in
             let result = self.get(url, options: options)
             guard let result else {
@@ -773,7 +779,7 @@ public final class MediaCache: @unchecked Sendable {
         }
     }
 
-    /// Decodes a `UIImage` from a `CacheResult` using zero-copy mmap when possible,
+    /// Decodes a `UIImage` from a `CacheEntry` using zero-copy mmap when possible,
     /// falling back to file-based decoding otherwise.
     ///
     /// Useful with `getStream`:
@@ -783,7 +789,7 @@ public final class MediaCache: @unchecked Sendable {
     /// }
     /// ```
     #if canImport(UIKit)
-    public func decodeImage(from result: CacheResult) -> UIImage? {
+    public func decodeImage(from result: CacheEntry) -> UIImage? {
         decodeImage(forKey: result.key, fileURI: result.uri)
     }
 
@@ -813,7 +819,7 @@ public final class MediaCache: @unchecked Sendable {
     public func bind(
         url: String,
         options: GetOptions = GetOptions(strategy: .staleWhileRevalidate),
-        onUpdate: @escaping @Sendable (CacheResult) -> Void
+        onUpdate: @escaping @Sendable (CacheEntry) -> Void
     ) -> Cancellable {
         let result = get(url, options: options)
         if let result {
@@ -840,7 +846,7 @@ public final class MediaCache: @unchecked Sendable {
         url: String,
         strategy: CacheStrategy = .staleWhileRevalidate,
         ttl: Int64 = -1,
-        onUpdate: @escaping @Sendable (CacheResult) -> Void
+        onUpdate: @escaping @Sendable (CacheEntry) -> Void
     ) -> Cancellable {
         bind(url: url, options: GetOptions(strategy: strategy, ttl: ttl), onUpdate: onUpdate)
     }
@@ -960,7 +966,7 @@ public final class MediaCache: @unchecked Sendable {
         native.setEvictionGranularity(key, granularity: granularity)
     }
 
-    public func listChunks(_ key: String) -> [CacheEntry] {
+    public func listChunks(_ key: String) -> [CacheEntryMetadata] {
         native.listChunks(key).map { _entryFromObj($0) }
     }
 
@@ -1044,8 +1050,8 @@ public final class StreamingSession: @unchecked Sendable {
 
 // MARK: - Private Helpers
 
-private func _entryFromObj(_ e: MCCacheEntryObj) -> CacheEntry {
-    CacheEntry(
+private func _entryFromObj(_ e: MCCacheEntryObj) -> CacheEntryMetadata {
+    CacheEntryMetadata(
         key: e.key,
         url: e.url,
         totalSize: e.totalSize,

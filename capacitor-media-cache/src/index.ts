@@ -4,7 +4,7 @@ import type {
   MediaCachePlugin,
   CacheConfig,
   GetOptions,
-  CacheResult,
+  CacheEntry,
   SignedUrlResolver,
 } from './definitions';
 import { setPluginRef } from './plugin-ref';
@@ -54,7 +54,7 @@ const overrides = {
     cacheId: string;
     url: string;
     options?: GetOptions;
-  }): Promise<CacheResult | null> {
+  }): Promise<CacheEntry | null> {
     const opts = options.options ?? {};
     const resolver: SignedUrlResolver | undefined =
       opts.resolveSignedUrl ?? configResolvers.get(options.cacheId);
@@ -73,7 +73,7 @@ const overrides = {
     const nativeOpts: GetOptions = { ...safeOpts };
     if (resolver && !nativeOpts.cacheKey) nativeOpts.cacheKey = cacheKey;
 
-    const callOnce = async (u: string): Promise<CacheResult | null> => {
+    const callOnce = async (u: string): Promise<CacheEntry | null> => {
       try {
         const raw = await rawPlugin.get({
           cacheId: options.cacheId,

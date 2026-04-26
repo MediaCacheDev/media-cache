@@ -57,7 +57,7 @@ export function createCachedVideo(
 
     handle
       .then((result) => {
-        setState({ streamUri: result.uri, loading: false, error: null });
+        setState({ streamUri: result.src, loading: false, error: null });
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === "AbortError") return;

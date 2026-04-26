@@ -36,9 +36,9 @@ class MediaCache {
   int get nativePointerAddress => throw UnsupportedError(_kUnsupported);
   bool get isServiceWorkerControlled => false;
 
-  Future<CacheResult?> get(String url, {GetOptions? options}) async =>
+  Future<CacheEntry?> get(String url, {GetOptions? options}) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<CacheResult?> getAsync(String url, {GetOptions? options}) =>
+  Future<CacheEntry?> getAsync(String url, {GetOptions? options}) =>
       get(url, options: options);
   DownloadHandle getLive(String url, {GetOptions? options}) =>
       throw UnsupportedError(_kUnsupported);
@@ -62,11 +62,11 @@ class MediaCache {
   Future<int> runIdleSweep() async => throw UnsupportedError(_kUnsupported);
   Future<int> runBackgroundSweep() async =>
       throw UnsupportedError(_kUnsupported);
-  Future<List<CacheEntry>> listAll() async =>
+  Future<List<CacheEntryMetadata>> listAll() async =>
       throw UnsupportedError(_kUnsupported);
-  Future<CacheEntry?> getEntry(String key) async =>
+  Future<CacheEntryMetadata?> getEntry(String key) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<List<CacheEntry>> listChunks(String key) async =>
+  Future<List<CacheEntryMetadata>> listChunks(String key) async =>
       throw UnsupportedError(_kUnsupported);
   Future<void> setEvictionGranularity(String key, String granularity) async =>
       throw UnsupportedError(_kUnsupported);
@@ -113,11 +113,11 @@ class StreamingSession {
 
 class DownloadHandle {
   HandleState get state => throw UnsupportedError(_kUnsupported);
-  String? get uri => throw UnsupportedError(_kUnsupported);
+  String? get src => throw UnsupportedError(_kUnsupported);
   bool get loading => throw UnsupportedError(_kUnsupported);
   HandleStatus get status => throw UnsupportedError(_kUnsupported);
   Stream<HandleState> get changes => throw UnsupportedError(_kUnsupported);
-  Future<CacheResult> get asFuture => throw UnsupportedError(_kUnsupported);
+  Future<CacheEntry> get asFuture => throw UnsupportedError(_kUnsupported);
   void cancel() => throw UnsupportedError(_kUnsupported);
   void dispose() => throw UnsupportedError(_kUnsupported);
 }

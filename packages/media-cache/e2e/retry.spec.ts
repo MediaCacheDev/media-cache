@@ -88,13 +88,13 @@ test.describe("Retry (HTTP lane)", () => {
         },
       });
       return {
-        uri: r.uri,
+        src: r.src,
         elapsedMs: performance.now() - start,
         failedEvents: events.length,
       };
     }, url);
 
-    expect(result.uri).toBeTruthy();
+    expect(result.src).toBeTruthy();
     // Two retries × 20 ms ≥ 40 ms of real backoff time.
     expect(result.elapsedMs).toBeGreaterThanOrEqual(40);
     // Exactly 2 retry events (attempts 1 & 2 failed; attempt 3 succeeded).
@@ -151,9 +151,9 @@ test.describe("Retry (HTTP lane)", () => {
       const r = await cache.get(location.origin + u, {
         strategy: "network-first",
       });
-      return { uri: r.uri };
+      return { src: r.src };
     }, url429);
-    expect(r429.uri).toBeTruthy();
+    expect(r429.src).toBeTruthy();
 
     const log = await getLog(page);
     const hits = log.filter((r) => r.url.includes("ps-429"));
@@ -175,10 +175,10 @@ test.describe("Retry (HTTP lane)", () => {
         strategy: "network-first",
         retry: { maxRetries: 2, backoff: "fixed", backoffDelay: 10 },
       });
-      return { uri: r.uri };
+      return { src: r.src };
     }, url);
 
-    expect(result.uri).toBeTruthy();
+    expect(result.src).toBeTruthy();
 
     const log = await getLog(page);
     const hits = log.filter((r) => r.url.includes("override"));

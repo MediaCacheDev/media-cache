@@ -1,8 +1,8 @@
 import { NativeModules, NativeEventEmitter, TurboModuleRegistry } from 'react-native';
 import type {
-  CacheResult,
-  CacheStats,
   CacheEntry,
+  CacheStats,
+  CacheEntryMetadata,
   CacheMetrics,
   SyncResult,
   CacheEvent,
@@ -166,7 +166,7 @@ export class MediaCache {
   }
 
   /** Returns `null` when strategy is `cache-only` and no cached entry exists. */
-  async get(url: string, opts?: GetOptions): Promise<CacheResult | null> {
+  async get(url: string, opts?: GetOptions): Promise<CacheEntry | null> {
     this.ensureAlive();
 
     const resolver = opts?.resolveSignedUrl ?? this._configResolver;
@@ -202,7 +202,7 @@ export class MediaCache {
     if (opts?.includeQueryString !== undefined) nativeOpts.includeQueryString = opts.includeQueryString;
     if (opts?.retry) nativeOpts.retryConfigJson = JSON.stringify(opts.retry);
 
-    const callNative = async (u: string): Promise<CacheResult | null> => {
+    const callNative = async (u: string): Promise<CacheEntry | null> => {
       try {
         const r = await this._nm.get(this._instanceId, u, nativeOpts);
         return r ?? null;
@@ -271,17 +271,17 @@ export class MediaCache {
     await this._nm.resetMetrics(this._instanceId);
   }
 
-  async listAll(): Promise<CacheEntry[]> {
+  async listAll(): Promise<CacheEntryMetadata[]> {
     this.ensureAlive();
     return this._nm.listAll(this._instanceId);
   }
 
-  async getEntry(key: string): Promise<CacheEntry | null> {
+  async getEntry(key: string): Promise<CacheEntryMetadata | null> {
     this.ensureAlive();
     return this._nm.getEntry(this._instanceId, key);
   }
 
-  async listChunks(key: string): Promise<CacheEntry[]> {
+  async listChunks(key: string): Promise<CacheEntryMetadata[]> {
     this.ensureAlive();
     return this._nm.listChunks(this._instanceId, key);
   }

@@ -1,6 +1,6 @@
 import type {
   CacheEntryMetadata,
-  CacheResult,
+  CacheEntry,
   CacheStrategy,
   Fetcher,
   Priority,
@@ -48,9 +48,9 @@ export interface StrategyContext {
 }
 
 export interface StrategyOutcome {
-  result: CacheResult | null;
+  result: CacheEntry | null;
   /** Present only for SWR when stale data was returned. Resolves when background revalidation completes. */
-  revalidationPromise?: Promise<CacheResult | null>;
+  revalidationPromise?: Promise<CacheEntry | null>;
 }
 
 /**
@@ -88,7 +88,7 @@ async function cacheFirst(
   url: string,
   options: CacheRequestOptions,
   ctx: StrategyContext
-): Promise<CacheResult> {
+): Promise<CacheEntry> {
   const key = await resolveKey(url, options, ctx);
   const entry = ctx.metadata.get(key);
 
@@ -115,7 +115,7 @@ async function networkFirst(
   url: string,
   options: CacheRequestOptions,
   ctx: StrategyContext
-): Promise<CacheResult> {
+): Promise<CacheEntry> {
   const key = await resolveKey(url, options, ctx);
 
   try {
@@ -209,7 +209,7 @@ async function cacheOnly(
   url: string,
   options: CacheRequestOptions,
   ctx: StrategyContext
-): Promise<CacheResult | null> {
+): Promise<CacheEntry | null> {
   const key = await resolveKey(url, options, ctx);
   const entry = ctx.metadata.get(key);
 
@@ -237,7 +237,7 @@ async function networkOnly(
   url: string,
   options: CacheRequestOptions,
   ctx: StrategyContext
-): Promise<CacheResult> {
+): Promise<CacheEntry> {
   const key = await resolveKey(url, options, ctx);
   const headers = mergeHeaders(ctx.config.headers, options.headers);
   const method = options.method ?? ctx.config.method ?? "GET";
@@ -307,7 +307,7 @@ async function networkOnly(
   }
 
   return {
-    uri: url,
+    src: url,
     status: "downloaded",
     metadata: {
       key,
@@ -341,7 +341,7 @@ async function fetchAndStore(
   key: string,
   options: CacheRequestOptions,
   ctx: StrategyContext
-): Promise<CacheResult> {
+): Promise<CacheEntry> {
   // §P1.5g: `cacheMiss` is per-caller observability — emit before the
   // queue gate so subscribers who piggyback on an existing in-flight fetch
   // still record their miss.
@@ -369,7 +369,7 @@ async function doFetchAndStoreLeader(
   key: string,
   options: CacheRequestOptions,
   ctx: StrategyContext
-): Promise<CacheResult> {
+): Promise<CacheEntry> {
   const resolver = options.resolveSignedUrl ?? ctx.config.resolveSignedUrl;
   let currentFetchUrl: string;
   let signedUrlExpiresAt: number | undefined;
@@ -595,11 +595,11 @@ async function doFetchAndStoreLeader(
 function buildResult(
   key: string,
   metadata: CacheEntryMetadata,
-  status: CacheResult["status"],
+  status: CacheEntry["status"],
   fromCache: boolean,
   storage: StorageAdapter,
   preloadedData?: ArrayBuffer,
-): CacheResult {
+): CacheEntry {
   let cachedRead: Promise<ArrayBuffer> | null =
     preloadedData ? Promise.resolve(preloadedData) : null;
 
@@ -614,7 +614,7 @@ function buildResult(
   }
 
   return {
-    uri: key,
+    src: key,
     status,
     metadata,
     fromCache,

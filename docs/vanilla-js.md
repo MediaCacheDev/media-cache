@@ -36,14 +36,14 @@ Once a key exists in the cache, `cache.get(key)` returns the cached data without
 
 ## What `cache.get()` Returns
 
-`cache.get()` returns a `DownloadHandle` — a `Promise` that resolves to a `CacheResult`, with extra methods for control:
+`cache.get()` returns a `DownloadHandle` — a `Promise` that resolves to a `CacheEntry`, with extra methods for control:
 
 ```javascript
 const handle = cache.get("https://cdn.example.com/hero.jpg")
 
-// DownloadHandle extends Promise<CacheResult>
+// DownloadHandle extends Promise<CacheEntry>
 handle.then(result => {
-  console.log(result.uri)        // cache key string (e.g. "https://cdn.example.com/hero.jpg")
+  console.log(result.src)        // cache key string (e.g. "https://cdn.example.com/hero.jpg")
   console.log(result.status)     // "cached" | "downloaded" | "revalidated" | "passthrough"
   console.log(result.fromCache)  // true if served from cache, false if fetched
   console.log(result.metadata)   // full CacheEntryMetadata object
@@ -78,7 +78,7 @@ const cache = createMediaCache({
 // Cache an image and display it
 cache.get("https://cdn.example.com/hero.jpg").then(result => {
   console.log(result.fromCache ? "From cache" : "Downloaded")
-  // result.uri is the cache key; for IndexedDB, read the data separately
+  // result.src is the cache key; for IndexedDB, read the data separately
   // or use the CacheApiStorageAdapter which works with the Cache API
 })
 
@@ -274,7 +274,7 @@ cache.get({
       })
   },
 }).then(function (result) {
-  console.log("Got signed URL resource:", result.uri)
+  console.log("Got signed URL resource:", result.src)
 })
 ```
 
@@ -448,7 +448,7 @@ For projects without a bundler, use the IIFE build via `<script>` tag:
   })
 
   cache.get("https://cdn.example.com/hero.jpg").then(function (result) {
-    console.log("Cached:", result.uri)
+    console.log("Cached:", result.src)
   })
 </script>
 ```

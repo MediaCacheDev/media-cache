@@ -1,20 +1,34 @@
-import type { MediaCache, CacheRequestOptions, CacheResult, HandleStatus } from "../types.js";
+import type { MediaCache, CacheRequestOptions, CacheEntry, HandleStatus } from "../types.js";
 import type { Ref, VueApi } from "./types.js";
 
 export interface UseCachedMediaResult {
-  uri: Ref<string | null>;
+  /**
+   * Usable URL ref. With SW: the original URL immediately. Without SW: a
+   * `blob:` URL once the cache resolves. `null` until ready.
+   *
+   * Renamed from `uri` → `src` (April 2026) for cross-platform parity with
+   * the React Native and Capacitor `useCachedMedia` hooks.
+   */
+  src: Ref<string | null>;
+  /**
+   * Change-detecting version stamp ref (`etag` → `version` → `size:lastAccessedAt`).
+   * `null` until resolved. Cross-platform parity with RN / Capacitor / Flutter.
+   */
+  version: Ref<string | null>;
   loading: Ref<boolean>;
   error: Ref<Error | null>;
   progress: Ref<number>;
   status: Ref<HandleStatus | "idle">;
   cancel: () => void;
+  /** Re-issue `cache.get(url, options)` — for pull-to-refresh / retry. */
+  refresh: () => void;
 }
 
 /**
  * Vue 3 composable that resolves a URL through MediaCache.
  *
- * With SW active, `uri` is set to the original URL immediately.
- * Without SW, `uri` is set once the data is cached.
+ * With SW active, `src` is set to the original URL immediately.
+ * Without SW, `src` is set once the data is cached.
  */
 export function useCachedMedia(
   cache: MediaCache,
@@ -26,7 +40,8 @@ export function useCachedMedia(
   const defaultRef = <T>(v: T): Ref<T> =>
     vue ? vue.ref(v) : { value: v };
 
-  const uri = defaultRef<string | null>(null);
+  const src = defaultRef<string | null>(null);
+  const version = defaultRef<string | null>(null);
   const loading = defaultRef(false);
   const error = defaultRef<Error | null>(null);
   const progress = defaultRef(0);
@@ -34,9 +49,11 @@ export function useCachedMedia(
 
   let cancelFn: (() => void) | null = null;
   let unsubFn: (() => void) | null = null;
+  let lastUrl = resolvedUrl;
 
   function doFetch(targetUrl: string) {
     if (!targetUrl) return;
+    lastUrl = targetUrl;
 
     unsubFn?.();
     cancelFn?.();
@@ -44,12 +61,14 @@ export function useCachedMedia(
     const handle = cache.get(targetUrl, options);
     cancelFn = () => handle.cancel();
 
-    uri.value = handle.uri;
+    src.value = handle.src;
+    version.value = handle.version;
     loading.value = handle.loading;
     status.value = handle.status;
 
     unsubFn = handle.onChange((s) => {
-      uri.value = s.uri;
+      src.value = s.src;
+      version.value = s.version;
       loading.value = s.loading;
       status.value = s.status;
       error.value = s.error;
@@ -64,11 +83,13 @@ export function useCachedMedia(
   }
 
   return {
-    uri,
+    src,
+    version,
     loading,
     error,
     progress,
     status,
     cancel: () => cancelFn?.(),
+    refresh: () => { if (lastUrl) doFetch(lastUrl); },
   };
 }

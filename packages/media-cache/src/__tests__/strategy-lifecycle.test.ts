@@ -315,7 +315,7 @@ describe("Strategy lifecycle — storage side-effects", () => {
 
     it("returns the original URL (not a cache key) as uri", async () => {
       const result = await cache.get(TEST_URL, { strategy });
-      expect(result.uri).toBe(TEST_URL);
+      expect(result.src).toBe(TEST_URL);
     });
   });
 });

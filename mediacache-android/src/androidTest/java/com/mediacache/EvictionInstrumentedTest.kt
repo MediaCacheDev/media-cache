@@ -38,7 +38,7 @@ class EvictionInstrumentedTest {
 
     private fun body(size: Int = 2000): String = "x".repeat(size)
 
-    private fun fetchAssertOk(urlPath: String, options: GetOptions = GetOptions()): CacheResult {
+    private fun fetchAssertOk(urlPath: String, options: GetOptions = GetOptions()): CacheEntry {
         val result = cache.getBlocking(url(urlPath), options)
         assertNotNull("getBlocking($urlPath) returned null — fetch likely failed", result)
         return result!!

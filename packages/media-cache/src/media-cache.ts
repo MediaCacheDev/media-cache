@@ -5,7 +5,7 @@ import type {
   CacheEntryMetadata,
   CacheMetrics,
   CacheRequestOptions,
-  CacheResult,
+  CacheEntry,
   CacheStats,
   CacheStrategy,
   DownloadHandle,
@@ -199,7 +199,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     const priority = options.priority ?? "normal";
     const key = resolveCacheKey(url, options, config);
 
-    const revalidation: { promise?: Promise<import("./types.js").CacheResult | null> } = {};
+    const revalidation: { promise?: Promise<import("./types.js").CacheEntry | null> } = {};
 
     // §P1.5g: `mediaRequested` is per-caller observability — emit here,
     // outside the in-flight-dedup path inside `fetchAndStore`. K concurrent
@@ -235,7 +235,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
       else options.signal.addEventListener("abort", onCallerAbort, { once: true });
     }
 
-    const promise: Promise<CacheResult> = (async () => {
+    const promise: Promise<CacheEntry> = (async () => {
       await ensureInitialized();
       touchActivity();
 
@@ -295,7 +295,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
       setPriority: (p) => {
         queueHandle?.setPriority(p);
       },
-      immediateUri: swControlled && url
+      immediateSrc: swControlled && url
         ? (instanceTag ? appendInstanceTag(url, instanceTag) : url)
         : null,
       storage: swControlled ? undefined : config.storage,

@@ -2,8 +2,8 @@
 //
 // Extracted from `MediaCache` so the Stream contract — initial loading
 // snapshot → resolved snapshot → re-emit on every `entryRevalidated` for
-// the matching key — can be unit-tested with fake [CacheResult] /
-// [CacheEntry] / [CacheEvent] producers, no FFI or MethodChannel required.
+// the matching key — can be unit-tested with fake [CacheEntry] /
+// [CacheEntryMetadata] / [CacheEvent] producers, no FFI or MethodChannel required.
 
 import 'dart:async';
 
@@ -26,14 +26,15 @@ import 'types.dart';
 Stream<CachedMediaState> buildWatchStream({
   required String url,
   required GetOptions initialOpts,
-  required Future<CacheResult?> Function(String url, GetOptions opts) getFn,
-  required Future<CacheEntry?> Function(String key) getEntryFn,
+  required Future<CacheEntry?> Function(String url, GetOptions opts) getFn,
+  required Future<CacheEntryMetadata?> Function(String key) getEntryFn,
   required Stream<CacheEvent> Function() eventStreamFn,
 }) {
   late StreamController<CachedMediaState> controller;
   StreamSubscription<CacheEvent>? eventSub;
   String? observedKey;
-  String? lastPath;
+  String? lastSrc;
+  String? lastVersion;
   var cancelled = false;
   var emitting = false;
 
@@ -46,17 +47,20 @@ Stream<CachedMediaState> buildWatchStream({
       if (cancelled || controller.isClosed) return;
 
       if (result == null) {
-        controller.add(const CachedMediaState(loading: false));
+        controller.add(const CachedMediaState(
+          loading: false,
+          status: HandleStatus.idle,
+        ));
         return;
       }
 
       observedKey = result.key;
-      lastPath = result.uri;
+      lastSrc = result.src;
 
       // Pull mutable metadata so the version reflects entry-level state.
-      // Tolerated to throw/return null — we still emit a path-only snapshot
+      // Tolerated to throw/return null — we still emit a src-only snapshot
       // so consumers never get stuck loading.
-      CacheEntry? entry;
+      CacheEntryMetadata? entry;
       try {
         entry = await getEntryFn(result.key);
       } catch (_) {
@@ -67,16 +71,19 @@ Stream<CachedMediaState> buildWatchStream({
           : '${result.sizeBytes}:0';
 
       if (cancelled || controller.isClosed) return;
+      lastVersion = version;
       controller.add(CachedMediaState(
-        path: result.uri,
+        src: result.src,
         version: version,
         loading: false,
+        status: HandleStatus.cached,
         sizeBytes: result.sizeBytes,
       ));
     } catch (e) {
       if (cancelled || controller.isClosed) return;
       controller.add(CachedMediaState(
         loading: false,
+        status: HandleStatus.error,
         error: e.toString(),
       ));
     } finally {
@@ -90,16 +97,27 @@ Stream<CachedMediaState> buildWatchStream({
   //   * `cacheFirst`/`networkFirst` would loop on 200 swaps
   //   * `staleWhileRevalidate` would fire another bg revalidation → infinite
   //     ping-pong with servers that flip bytes per ETag.
-  // The on-disk path is stable across revalidation (same key → same file),
+  // The on-disk src is stable across revalidation (same key → same file),
   // so re-reading the entry metadata is sufficient to emit a fresh
-  // `(path, version)` pair and let widgets reload via `ValueKey(version)`.
+  // `(src, version)` pair and let widgets reload via `ValueKey(version)`.
   Future<void> emitRevalidated() async {
     if (cancelled || controller.isClosed) return;
     if (emitting) return;
     if (observedKey == null) return;
     emitting = true;
     try {
-      CacheEntry? entry;
+      // Surface the "in flight" phase so consumers can render a subtle
+      // indicator (e.g. spinner overlay) without losing the previously
+      // resolved bytes. Mirrors the web `DownloadHandle` contract.
+      controller.add(CachedMediaState(
+        src: lastSrc,
+        version: lastVersion,
+        loading: true,
+        status: HandleStatus.revalidating,
+        sizeBytes: 0,
+      ));
+
+      CacheEntryMetadata? entry;
       try {
         entry = await getEntryFn(observedKey!);
       } catch (_) {
@@ -108,16 +126,28 @@ Stream<CachedMediaState> buildWatchStream({
       if (cancelled || controller.isClosed) return;
 
       // No entry means it was invalidated mid-flight — surface a "gone"
-      // snapshot rather than a stale `(path, version)` pair.
+      // snapshot rather than a stale `(src, version)` pair.
       if (entry == null) {
-        controller.add(const CachedMediaState(loading: false));
+        lastVersion = null;
+        controller.add(const CachedMediaState(
+          loading: false,
+          status: HandleStatus.idle,
+        ));
         return;
       }
 
+      final newVersion = '${entry.cachedBytes}:${entry.lastAccessedAt}';
+      // Distinguish a 200 byte swap from a 304 TTL refresh: a fresh
+      // version stamp means new bytes landed (`revalidated`), an
+      // unchanged stamp means only `lastAccessedAt` was bumped — fall
+      // back to `cached` so consumers can ignore no-op revalidations.
+      final fresh = newVersion != lastVersion;
+      lastVersion = newVersion;
       controller.add(CachedMediaState(
-        path: lastPath,
-        version: '${entry.cachedBytes}:${entry.lastAccessedAt}',
+        src: lastSrc,
+        version: newVersion,
         loading: false,
+        status: fresh ? HandleStatus.revalidated : HandleStatus.cached,
         sizeBytes: entry.cachedBytes,
       ));
     } finally {
@@ -127,7 +157,10 @@ Stream<CachedMediaState> buildWatchStream({
 
   controller = StreamController<CachedMediaState>(
     onListen: () {
-      controller.add(const CachedMediaState(loading: true));
+      controller.add(const CachedMediaState(
+        loading: true,
+        status: HandleStatus.downloading,
+      ));
       // Kick off resolution + subscribe to revalidation events. The
       // subscribe happens after the initial fetch resolves so observedKey
       // is populated before any event filtering runs.

@@ -1,13 +1,42 @@
 import { useState, useEffect, useCallback } from "react";
-import type { CacheRequestOptions, CacheResult, DownloadHandle, HandleStatus } from "../types.js";
+import type { CacheEntry, CacheRequestOptions, DownloadHandle, HandleStatus } from "../types.js";
 import { useMediaCacheContext } from "./context.js";
 import { isSSR } from "./ssr.js";
 
 export type CachedMediaStatus = HandleStatus | "passthrough";
 
 export interface UseCachedMediaResult {
-  /** Usable URI. With SW: original URL immediately. Without SW: null until resolved. */
-  uri: string | null;
+  /**
+   * Usable URL. With SW: original URL immediately. Without SW: `null` until resolved.
+   *
+   * Bind directly to `<img src>`. Once resolved, `src` carries a
+   * `#v=<version>` fragment that busts the browser's decoded-bitmap cache
+   * on SWR revalidation — fragments are stripped client-side before any
+   * HTTP request, so this is transparent to the network and to the service
+   * worker. For `<video>` / `<audio>` prefer {@link useCachedVideo} which
+   * exposes the un-stamped `streamUri` (a stable URL avoids restarting
+   * playback on revalidation).
+   *
+   * Renamed from `uri` → `src` (April 2026) for cross-platform parity with
+   * the React Native and Capacitor `useCachedMedia` hooks. Stamping made
+   * always-on April 2026.
+   */
+  src: string | null;
+  /**
+   * Change-detecting version stamp derived from the resolved entry metadata
+   * (`etag` → `version` → `size:lastAccessedAt`). Flips on every meaningful
+   * mutation, including SWR 304 refreshes. Use as a `key` to force a remount
+   * or as an effect dep when you need to react to bytes-changed:
+   *
+   * ```tsx
+   * const { src, version } = useCachedMedia(url);
+   * return <img src={src} key={version ?? undefined} />;
+   * ```
+   *
+   * `null` until the first resolution completes. Mirrors the field exposed
+   * by the React Native, Capacitor, and Flutter hooks.
+   */
+  version: string | null;
   /** Current status of the cache operation. */
   status: CachedMediaStatus;
   /** True while downloading. */
@@ -16,14 +45,29 @@ export interface UseCachedMediaResult {
   error: Error | null;
   /** Cancel the in-flight download. */
   cancel: () => void;
-  /** Full cache result metadata (available after resolution). */
-  result: CacheResult | null;
+  /**
+   * Imperatively re-issue the underlying `cache.get(url, options)`. Useful
+   * for "pull-to-refresh" gestures, retry buttons, or any flow where the
+   * user explicitly asks for a fresh fetch. Cancels the previous handle and
+   * starts a new one with the same URL + options.
+   *
+   * Mirrors the `refresh()` method on the React Native and Capacitor
+   * `useCachedMedia` hooks. Added April 2026.
+   */
+  refresh: () => void;
+  /**
+   * Resolved cache entry (the value `cache.get()` resolves to). `null` while
+   * loading, after an error, or when the request is cancelled. Mirrors the
+   * `entry` field on the React Native, Capacitor, and Flutter
+   * `useCachedMedia` surfaces — same {@link CacheEntry} shape everywhere.
+   */
+  entry: CacheEntry | null;
 }
 
 /**
  * React hook that resolves a remote URL through MediaCache.
  *
- * **With SW**: returns `uri = url` immediately (SW serves transparently).
+ * **With SW**: returns `src = url` immediately (SW serves transparently).
  * The hook tracks background cache status without blocking render.
  *
  * **Without SW**: waits for `cache.get()` to resolve and returns
@@ -38,35 +82,46 @@ export function useCachedMedia(
 ): UseCachedMediaResult {
   const cache = useMediaCacheContext();
   const [state, setState] = useState<{
-    uri: string | null;
+    src: string | null;
+    version: string | null;
     status: CachedMediaStatus;
     loading: boolean;
     error: Error | null;
-    result: CacheResult | null;
+    entry: CacheEntry | null;
   }>(() => {
     if (isSSR()) {
       return {
-        uri: url ?? null,
+        src: url ?? null,
+        version: null,
         status: "passthrough",
         loading: false,
         error: null,
-        result: null,
+        entry: null,
       };
     }
     return {
-      uri: null,
+      src: null,
+      version: null,
       status: "idle",
       loading: false,
       error: null,
-      result: null,
+      entry: null,
     };
   });
 
   const [handle, setHandle] = useState<DownloadHandle | null>(null);
+  // Bumped by `refresh()` to retrigger the resolve effect with the same
+  // `(url, options)`. Kept out of the public state shape because consumers
+  // never need to read it.
+  const [refreshTick, setRefreshTick] = useState(0);
 
   const cancel = useCallback(() => {
     handle?.cancel();
   }, [handle]);
+
+  const refresh = useCallback(() => {
+    setRefreshTick((t) => t + 1);
+  }, []);
 
   useEffect(() => {
     if (!url || isSSR()) return;
@@ -74,22 +129,24 @@ export function useCachedMedia(
     const h = cache.get(url, options);
     setHandle(h);
 
-    // Sync initial state from the handle (uri is set immediately in SW mode)
+    // Sync initial state from the handle (src is set immediately in SW mode)
     setState({
-      uri: h.uri,
+      src: h.src,
+      version: h.version,
       status: h.status,
       loading: h.loading,
       error: h.error,
-      result: h.result,
+      entry: h.entry,
     });
 
     const unsub = h.onChange((s) => {
       setState({
-        uri: s.uri,
+        src: s.src,
+        version: s.version,
         status: s.status,
         loading: s.loading,
         error: s.error,
-        result: s.result,
+        entry: s.entry,
       });
     });
 
@@ -99,19 +156,26 @@ export function useCachedMedia(
       setHandle(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, cache]);
+  }, [url, cache, refreshTick]);
 
-  return { ...state, cancel };
+  return { ...state, cancel, refresh };
 }
 
 /**
  * Convenience hook — resolves a cached media URL or returns null.
- * Simpler API for cases where you just need the URI.
+ * Simpler API for cases where you just need the URL.
  */
-export function useCachedUri(
+export function useCachedSrc(
   url: string | null | undefined,
   options?: CacheRequestOptions
 ): string | null {
-  const { uri } = useCachedMedia(url, options);
-  return uri;
+  const { src } = useCachedMedia(url, options);
+  return src;
 }
+
+/**
+ * @deprecated Renamed to {@link useCachedSrc} (April 2026) for cross-platform
+ * field-name parity (`uri` → `src`). The old name is preserved as an alias
+ * during the transition; remove your usages and switch to `useCachedSrc`.
+ */
+export const useCachedUri = useCachedSrc;

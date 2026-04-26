@@ -27,12 +27,12 @@ export function cachedSrc(
     const handle = params.cache.get(url, params.options);
     cancelFn = () => handle.cancel();
 
-    if (handle.uri) {
-      node.src = handle.uri;
+    if (handle.src) {
+      node.src = handle.src;
     }
 
     unsubFn = handle.onChange((s) => {
-      if (s.uri) node.src = s.uri;
+      if (s.src) node.src = s.src;
     });
   }
 

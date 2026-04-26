@@ -77,6 +77,7 @@ describe("useCachedMedia", () => {
     expect(result.current.src).toBeNull();
     expect(result.current.version).toBeNull();
     expect(result.current.loading).toBe(false);
+    expect(result.current.status).toBe("idle");
     expect(result.current.error).toBeNull();
     expect(store.resolve).not.toHaveBeenCalled();
   });
@@ -89,10 +90,68 @@ describe("useCachedMedia", () => {
     expect(result.current.src).toBeNull();
     expect(result.current.version).toBeNull();
     expect(result.current.loading).toBe(true);
+    expect(result.current.status).toBe("downloading");
     expect(store.resolve).toHaveBeenCalledWith(
       "https://cdn/loading.jpg",
       undefined,
     );
+  });
+
+  it("derives status from entry.resolveStatus across the lifecycle", () => {
+    // resolving → downloading
+    store._setEntries({
+      "https://cdn/s.jpg": makeStoreEntry({
+        key: "https://cdn/s.jpg",
+        resolveStatus: "resolving",
+      }),
+    });
+    const { result, rerender } = renderHook(() =>
+      useCachedMedia(store, "https://cdn/s.jpg"),
+    );
+    expect(result.current.status).toBe("downloading");
+
+    // downloading (chunk progress) → downloading
+    act(() => {
+      store._setEntries({
+        "https://cdn/s.jpg": makeStoreEntry({
+          key: "https://cdn/s.jpg",
+          resolveStatus: "downloading",
+          progress: 0.5,
+        }),
+      });
+      store._notify();
+    });
+    rerender();
+    expect(result.current.status).toBe("downloading");
+
+    // cached + uri set → cached
+    act(() => {
+      store._setEntries({
+        "https://cdn/s.jpg": makeStoreEntry({
+          key: "https://cdn/s.jpg",
+          uri: "file:///cache/s.bin",
+          etag: "v1",
+          resolveStatus: "cached",
+        }),
+      });
+      store._notify();
+    });
+    rerender();
+    expect(result.current.status).toBe("cached");
+
+    // error → error
+    act(() => {
+      store._setEntries({
+        "https://cdn/s.jpg": makeStoreEntry({
+          key: "https://cdn/s.jpg",
+          resolveStatus: "error",
+          error: "boom",
+        }),
+      });
+      store._notify();
+    });
+    rerender();
+    expect(result.current.status).toBe("error");
   });
 
   it("stamps URI with #v=<etag> when entry has etag", () => {

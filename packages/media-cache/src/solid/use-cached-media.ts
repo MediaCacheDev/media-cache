@@ -1,42 +1,74 @@
 import { createSignal, createEffect, onCleanup } from "solid-js";
 import { isServer } from "solid-js/web";
-import type { CacheRequestOptions, CacheResult, HandleStatus } from "../types.js";
+import type { CacheEntry, CacheRequestOptions, HandleStatus } from "../types.js";
 import { useMediaCacheContext } from "./context.js";
 
 export type CachedMediaStatus = HandleStatus | "passthrough";
 
 export interface CachedMediaState {
-  uri: string | null;
+  /**
+   * Usable URL. With SW: original URL immediately. Without SW: `null` until resolved.
+   *
+   * Renamed from `uri` → `src` (April 2026) for cross-platform parity with
+   * the React Native and Capacitor `useCachedMedia` hooks.
+   */
+  src: string | null;
+  /**
+   * Change-detecting version stamp (`etag` → `version` → `size:lastAccessedAt`).
+   * `null` until resolved. Cross-platform parity with RN / Capacitor / Flutter.
+   */
+  version: string | null;
   status: CachedMediaStatus;
   loading: boolean;
   error: Error | null;
-  result: CacheResult | null;
+  /**
+   * Resolved cache entry. `null` while loading or after an error. Mirrors
+   * the `entry` field on the React Native, Capacitor, and Flutter
+   * `useCachedMedia` surfaces — same {@link CacheEntry} shape everywhere.
+   */
+  entry: CacheEntry | null;
+}
+
+/**
+ * Accessor returned by {@link createCachedMedia}.
+ *
+ * The state signal exposes a `refresh()` method for re-issuing
+ * `cache.get(url, options)` (e.g. on pull-to-refresh). The method is mounted
+ * directly on the accessor so the common `const media = createCachedMedia(...)`
+ * → `media().src` pattern still works without renaming.
+ */
+export interface CachedMediaAccessor {
+  (): CachedMediaState;
+  /** Re-issue the underlying cache.get(). Mirrors RN/Capacitor `refresh()`. */
+  refresh: () => void;
 }
 
 /**
  * Solid reactive primitive that resolves a remote URL through MediaCache.
  *
- * With SW active, `uri` is set to the original URL immediately.
+ * With SW active, `src` is set to the original URL immediately.
  * During SSR, returns the original URL with status "passthrough".
  * Automatically cancels in-flight downloads on cleanup.
  */
 export function createCachedMedia(
   url: () => string | null | undefined,
   options?: CacheRequestOptions
-): () => CachedMediaState {
+): CachedMediaAccessor {
   const cache = useMediaCacheContext();
 
   const initial: CachedMediaState = isServer
-    ? { uri: url() ?? null, status: "passthrough", loading: false, error: null, result: null }
-    : { uri: null, status: "idle", loading: false, error: null, result: null };
+    ? { src: url() ?? null, version: null, status: "passthrough", loading: false, error: null, entry: null }
+    : { src: null, version: null, status: "idle", loading: false, error: null, entry: null };
 
   const [state, setState] = createSignal<CachedMediaState>(initial);
+  const [refreshTick, setRefreshTick] = createSignal(0);
 
   let unsubFn: (() => void) | null = null;
   let cancelFn: (() => void) | null = null;
 
   createEffect(() => {
     const currentUrl = url();
+    refreshTick();
 
     unsubFn?.();
     cancelFn?.();
@@ -44,7 +76,14 @@ export function createCachedMedia(
     cancelFn = null;
 
     if (!currentUrl || isServer) {
-      setState({ uri: currentUrl ?? null, status: isServer ? "passthrough" : "idle", loading: false, error: null, result: null });
+      setState({
+        src: currentUrl ?? null,
+        version: null,
+        status: isServer ? "passthrough" : "idle",
+        loading: false,
+        error: null,
+        entry: null,
+      });
       return;
     }
 
@@ -52,20 +91,22 @@ export function createCachedMedia(
     cancelFn = () => handle.cancel();
 
     setState({
-      uri: handle.uri,
+      src: handle.src,
+      version: handle.version,
       status: handle.status,
       loading: handle.loading,
       error: handle.error,
-      result: handle.result,
+      entry: handle.entry,
     });
 
     unsubFn = handle.onChange((s) => {
       setState({
-        uri: s.uri,
+        src: s.src,
+        version: s.version,
         status: s.status,
         loading: s.loading,
         error: s.error,
-        result: s.result,
+        entry: s.entry,
       });
     });
   });
@@ -75,16 +116,24 @@ export function createCachedMedia(
     cancelFn?.();
   });
 
-  return state;
+  const accessor = (() => state()) as CachedMediaAccessor;
+  accessor.refresh = () => setRefreshTick((t) => t + 1);
+  return accessor;
 }
 
 /**
  * Convenience primitive — resolves a cached media URL or returns null.
  */
-export function createCachedUri(
+export function createCachedSrc(
   url: () => string | null | undefined,
   options?: CacheRequestOptions
 ): () => string | null {
   const media = createCachedMedia(url, options);
-  return () => media().uri;
+  return () => media().src;
 }
+
+/**
+ * @deprecated Renamed to {@link createCachedSrc} (April 2026) for
+ * cross-platform field-name parity (`uri` → `src`).
+ */
+export const createCachedUri = createCachedSrc;

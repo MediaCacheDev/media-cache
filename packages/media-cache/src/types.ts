@@ -367,9 +367,22 @@ export interface DownloadProgressEvent {
   percent: number | null;
 }
 
-/** The result returned by cache.get() — what memory provides. */
-export interface CacheResult {
-  uri: string;
+/**
+ * The resolved cache entry returned by `cache.get()` and exposed as the
+ * `entry` escape hatch on the cross-platform `useCachedMedia` hooks
+ * (React, Preact, Solid, Angular, Vue, Svelte, React Native, Capacitor,
+ * Flutter). The shape is the same everywhere.
+ */
+export interface CacheEntry {
+  /**
+   * Usable URL for the cached resource.
+   *
+   * - **With SW active**: the original request URL (the SW intercepts and serves).
+   * - **Without SW**: a `blob:` URL created from the cached bytes.
+   *
+   * Bind directly to `<img src>`, `<video src>`, `<audio src>`, etc.
+   */
+  src: string;
   status: "cached" | "downloaded" | "revalidated" | "passthrough";
   metadata: CacheEntryMetadata;
   fromCache: boolean;
@@ -387,11 +400,50 @@ export type HandleStatus = "idle" | "downloading" | "cached" | "revalidating" | 
 
 /** Snapshot of a handle's live state, passed to onChange listeners. */
 export interface HandleState {
-  uri: string | null;
+  /**
+   * Usable URL — original URL when SW is active, `blob:` URL otherwise.
+   * `null` until the handle resolves (without SW).
+   *
+   * Once the entry resolves, `src` carries a `#v=<version>` cache-bust
+   * fragment so HTML image decode caches re-decode after SWR revalidation
+   * (see {@link version}). Servers never see the fragment — HTTP strips it
+   * client-side before the request, and the service worker handler also
+   * normalises it off the lookup URL — so it's safe for `<img>`, `<video>`
+   * and Range-request scenarios. The canonical un-stamped URL is on
+   * `entry.src` for power-user direct binding.
+   *
+   * Always-on stamping mirrors React Native and Capacitor `useCachedMedia`,
+   * where the stamp is the only way to bust `RCTImageLoader` /
+   * `UIImageView` decode caches on revalidation. Added April 2026.
+   *
+   * Renamed from `uri` → `src` (April 2026) for cross-platform parity.
+   */
+  src: string | null;
+  /**
+   * Change-detecting version stamp derived from the resolved entry's metadata
+   * (`etag` → `version` → `size:lastAccessedAt`). Flips on every meaningful
+   * mutation — including SWR 304 refreshes that bump `lastAccessedAt` without
+   * changing bytes — so consumers can use it as a `key` to force a remount,
+   * a `deps` entry to re-run an effect, or to compose their own `#v=<stamp>`
+   * URL fragments. `null` until the first resolution completes.
+   *
+   * Mirrors the `version` field exposed by the React Native, Capacitor, and
+   * Flutter `useCachedMedia` hooks. Added April 2026.
+   */
+  version: string | null;
   status: HandleStatus;
   loading: boolean;
   error: Error | null;
-  result: CacheResult | null;
+  /**
+   * Resolved cache entry (the value `cache.get()` resolves to). `null` while
+   * loading, after an error, or when the request is cancelled.
+   *
+   * Renamed from `result` → `entry` (April 2026) to match the field name
+   * exposed by the React Native, Capacitor, and Flutter `useCachedMedia`
+   * surfaces. Type {@link CacheEntry} is a public alias for the original
+   * {@link CacheEntry} — the shape is unchanged.
+   */
+  entry: CacheEntry | null;
 }
 
 /** Callback for handle state changes. */
@@ -402,25 +454,44 @@ export type HandleChangeListener = (state: HandleState) => void;
  *
  * The handle is a Promise (thenable / awaitable) for backward compatibility,
  * AND exposes live synchronous properties that update as the operation
- * progresses. In SW mode, `uri` is set to the original URL immediately
+ * progresses. In SW mode, `src` is set to the original URL immediately
  * so the SW can serve the resource without waiting for the main-thread
- * cache resolution. Without SW, `uri` starts as null and is set to a
+ * cache resolution. Without SW, `src` starts as null and is set to a
  * blob URL once the data is downloaded.
  */
-export interface DownloadHandle extends Promise<CacheResult> {
+export interface DownloadHandle extends Promise<CacheEntry> {
   cancel(): void;
   setPriority(priority: Priority): void;
 
-  /** Immediately usable URI. With SW: original URL. Without SW: null, then blob URL. */
-  readonly uri: string | null;
+  /**
+   * Immediately usable URL. With SW: original URL. Without SW: null, then
+   * blob URL. After resolution, carries a `#v=<version>` cache-bust fragment
+   * so `<img>` decode caches re-decode on SWR revalidation. See
+   * {@link HandleState.src} for the full contract.
+   *
+   * Renamed from `uri` → `src` (April 2026) for cross-platform parity.
+   */
+  readonly src: string | null;
+  /**
+   * Change-detecting version stamp derived from the resolved entry metadata.
+   * `null` until the handle resolves. See {@link HandleState.version}.
+   */
+  readonly version: string | null;
   /** Current operation status. */
   readonly status: HandleStatus;
   /** True while the cache operation is in progress. */
   readonly loading: boolean;
   /** Error if the operation failed. */
   readonly error: Error | null;
-  /** Full cache result (available after resolution). */
-  readonly result: CacheResult | null;
+  /**
+   * Resolved cache entry (available after resolution).
+   *
+   * Renamed from `result` → `entry` (April 2026) to match the field name
+   * exposed by the React Native, Capacitor, and Flutter `useCachedMedia`
+   * surfaces. Type {@link CacheEntry} is a public alias for the original
+   * {@link CacheEntry} — the shape is unchanged.
+   */
+  readonly entry: CacheEntry | null;
 
   /** Subscribe to state changes. Returns an unsubscribe function. */
   onChange(listener: HandleChangeListener): () => void;
@@ -487,7 +558,7 @@ export interface MediaCachePlugin {
   handlerDidError?(
     context: PluginContext,
     error: Error
-  ): Promise<CacheResult | null> | CacheResult | null;
+  ): Promise<CacheEntry | null> | CacheEntry | null;
 }
 
 /** Context object provided to plugin hooks. */

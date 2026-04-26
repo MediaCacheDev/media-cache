@@ -1,7 +1,7 @@
 // Unit tests for `buildWatchStream` — the core of `MediaCache.watch()`.
 //
-// Exercises the full Stream contract with fake CacheResult/CacheEntry/
-// CacheEvent producers, no FFI or platform channels involved:
+// Exercises the full Stream contract with fake CacheEntry/CacheEvent
+// producers, no FFI or platform channels involved:
 //   1. emits initial loading=true on listen
 //   2. emits resolved snapshot with version after first getFn
 //   3. re-emits with new version on each entryRevalidated for matching key
@@ -19,20 +19,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_media_cache/src/types.dart';
 import 'package:flutter_media_cache/src/watch_stream.dart';
 
-CacheResult _result({
-  String uri = '/cache/foo.bin',
+CacheEntry _result({
+  String src = '/cache/foo.bin',
   int sizeBytes = 100,
   String key = 'foo',
   bool fromCache = true,
 }) =>
-    CacheResult(uri: uri, fromCache: fromCache, sizeBytes: sizeBytes, key: key);
+    CacheEntry(src: src, fromCache: fromCache, sizeBytes: sizeBytes, key: key);
 
-CacheEntry _entry({
+CacheEntryMetadata _entry({
   String key = 'foo',
   int cachedBytes = 100,
   int lastAccessedAt = 1000,
 }) =>
-    CacheEntry(
+    CacheEntryMetadata(
       key: key,
       url: 'https://example.com/foo',
       totalSize: cachedBytes,
@@ -68,9 +68,11 @@ void main() {
 
       expect(emitted, hasLength(2));
       expect(emitted[0].loading, true);
-      expect(emitted[0].path, isNull);
+      expect(emitted[0].status, HandleStatus.downloading);
+      expect(emitted[0].src, isNull);
       expect(emitted[1].loading, false);
-      expect(emitted[1].path, '/cache/foo.bin');
+      expect(emitted[1].status, HandleStatus.cached);
+      expect(emitted[1].src, '/cache/foo.bin');
       expect(emitted[1].version, '100:1000');
       expect(emitted[1].sizeBytes, 100);
     });
@@ -101,11 +103,54 @@ void main() {
       eventCtrl.add(_revalidated('foo'));
       await Future<void>.delayed(const Duration(milliseconds: 10));
 
-      expect(emitted, hasLength(3));
-      expect(emitted[0].loading, true);
+      // 4 emissions now: downloading → cached → revalidating → revalidated.
+      // The transient `revalidating` snapshot keeps the previous (src,
+      // version) pair so consumers don't lose their image while a fresh
+      // resolution is in flight.
+      expect(emitted, hasLength(4));
+      expect(emitted[0].status, HandleStatus.downloading);
+      expect(emitted[1].status, HandleStatus.cached);
       expect(emitted[1].version, '100:1000');
-      expect(emitted[2].version, '200:2000');
-      expect(emitted[2].path, '/cache/foo.bin');
+      expect(emitted[2].status, HandleStatus.revalidating);
+      expect(emitted[2].loading, true);
+      expect(emitted[2].src, '/cache/foo.bin');
+      expect(emitted[2].version, '100:1000');
+      expect(emitted[3].status, HandleStatus.revalidated);
+      expect(emitted[3].version, '200:2000');
+      expect(emitted[3].src, '/cache/foo.bin');
+
+      await sub.cancel();
+      await eventCtrl.close();
+    });
+
+    test(
+        'falls back to `cached` when revalidation is a no-op (304 TTL refresh)',
+        () async {
+      // Same `cachedBytes:lastAccessedAt` before and after — i.e. the
+      // server returned 304 and only the TTL got bumped, but the version
+      // stamp didn't move. We still emit a snapshot (so consumers can
+      // observe the touch via metadata if they want), but the status
+      // reverts to `cached` rather than `revalidated`. This matches the
+      // web `DownloadHandle` and avoids spurious "fresh bytes!" UI flashes.
+      final emitted = <CachedMediaState>[];
+      final eventCtrl = StreamController<CacheEvent>.broadcast();
+      final stream = buildWatchStream(
+        url: 'https://example.com/foo',
+        initialOpts: const GetOptions(),
+        getFn: (_, __) async => _result(),
+        getEntryFn: (_) async =>
+            _entry(cachedBytes: 100, lastAccessedAt: 1000),
+        eventStreamFn: () => eventCtrl.stream,
+      );
+
+      final sub = stream.listen(emitted.add);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      eventCtrl.add(_revalidated('foo'));
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      expect(emitted, hasLength(4));
+      expect(emitted[3].status, HandleStatus.cached);
+      expect(emitted[3].version, '100:1000');
 
       await sub.cancel();
       await eventCtrl.close();
@@ -167,7 +212,7 @@ void main() {
       // entries carry `Cache-Control: max-age=0` (the strict `cacheOnly`
       // strategy refuses expired entries even when bytes exist on disk).
       // The watcher now does a metadata-only re-emit: no `getFn` call,
-      // just a fresh `getEntryFn` to update the version stamp. The path
+      // just a fresh `getEntryFn` to update the version stamp. The src
       // captured during the initial resolve is reused (it's stable
       // across revalidation: same key → same on-disk file).
       var getCalls = 0;
@@ -219,7 +264,7 @@ void main() {
       expect(emitted, hasLength(2));
       expect(emitted[0].loading, true);
       expect(emitted[1].loading, false);
-      expect(emitted[1].path, isNull);
+      expect(emitted[1].src, isNull);
       expect(emitted[1].version, isNull);
       expect(emitted[1].error, isNull);
     });
@@ -241,7 +286,7 @@ void main() {
       expect(emitted, hasLength(2));
       expect(emitted[0].loading, true);
       expect(emitted[1].loading, false);
-      expect(emitted[1].path, isNull);
+      expect(emitted[1].src, isNull);
       expect(emitted[1].error, contains('network down'));
     });
 
@@ -261,7 +306,7 @@ void main() {
       await sub.cancel();
 
       expect(emitted, hasLength(2));
-      expect(emitted[1].path, '/cache/foo.bin');
+      expect(emitted[1].src, '/cache/foo.bin');
       expect(emitted[1].version, '555:0'); // fallback ${sizeBytes}:0
       expect(emitted[1].error, isNull);
     });
@@ -338,7 +383,8 @@ void main() {
       eventCtrl.add(_revalidated('stable-key'));
       await Future<void>.delayed(const Duration(milliseconds: 10));
 
-      expect(emitted, hasLength(3)); // loading + initial + revalidated
+      // 4 emissions: downloading + cached + revalidating + revalidated/cached.
+      expect(emitted, hasLength(4));
       expect(keyArgsUsed, ['stable-key', 'stable-key']);
       await sub.cancel();
       await eventCtrl.close();

@@ -1,4 +1,4 @@
-import type { CacheResult, Priority, QueueState } from "./types.js";
+import type { CacheEntry, Priority, QueueState } from "./types.js";
 
 const PRIORITY_ORDER: Record<Priority, number> = {
   high: 0,
@@ -10,14 +10,14 @@ const PRIORITY_ORDER: Record<Priority, number> = {
 interface QueueItem {
   key: string;
   priority: Priority;
-  execute: () => Promise<CacheResult>;
-  resolve: (result: CacheResult) => void;
+  execute: () => Promise<CacheEntry>;
+  resolve: (result: CacheEntry) => void;
   reject: (error: Error) => void;
   aborted: boolean;
 }
 
 interface InFlightEntry {
-  promise: Promise<CacheResult>;
+  promise: Promise<CacheEntry>;
   subscribers: number;
   controller: AbortController;
 }
@@ -55,8 +55,8 @@ export class DownloadQueue {
   enqueue(
     key: string,
     priority: Priority,
-    execute: (signal: AbortSignal) => Promise<CacheResult>
-  ): { promise: Promise<CacheResult>; cancel: () => void; setPriority: (p: Priority) => void } {
+    execute: (signal: AbortSignal) => Promise<CacheEntry>
+  ): { promise: Promise<CacheEntry>; cancel: () => void; setPriority: (p: Priority) => void } {
     // Deduplication: if already in-flight, subscribe
     const existing = this.inFlight.get(key);
     if (existing) {
@@ -77,10 +77,10 @@ export class DownloadQueue {
     }
 
     // Not in-flight — enqueue
-    let itemResolve: (result: CacheResult) => void;
+    let itemResolve: (result: CacheEntry) => void;
     let itemReject: (error: Error) => void;
 
-    const promise = new Promise<CacheResult>((resolve, reject) => {
+    const promise = new Promise<CacheEntry>((resolve, reject) => {
       itemResolve = resolve;
       itemReject = reject;
     });

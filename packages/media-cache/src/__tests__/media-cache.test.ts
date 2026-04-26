@@ -442,7 +442,7 @@ describe("createMediaCache", () => {
       });
 
       const fallbackResult = {
-        uri: "fallback://a.jpg",
+        src: "fallback://a.jpg",
         status: "cached" as const,
         metadata: {
           key: "fallback",
@@ -488,7 +488,7 @@ describe("createMediaCache", () => {
 
       const result = await c.get("https://cdn.example.com/a.jpg");
       expect(plugin.handlerDidError).toHaveBeenCalledOnce();
-      expect(result.uri).toBe("fallback://a.jpg");
+      expect(result.src).toBe("fallback://a.jpg");
     });
   });
 
@@ -533,7 +533,7 @@ describe("createMediaCache", () => {
 
       const result = await c.get("https://cdn.example.com/video.mp4");
 
-      expect(result.uri).toBeDefined();
+      expect(result.src).toBeDefined();
       expect(resolver).toHaveBeenCalledTimes(2);
       expect(signedFetcher).toHaveBeenCalledTimes(2);
       expect(signedFetcher.mock.calls[0][0]).toContain("expired-token");

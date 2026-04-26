@@ -11,7 +11,7 @@
  * constructor(private cacheService: MediaCacheService) {}
  * ngOnInit() {
  *   this.cacheService.get("https://cdn.example.com/hero.jpg").subscribe(result => {
- *     this.uri = result.uri;
+ *     this.src = result.src;
  *   });
  * }
  * ```
@@ -20,7 +20,7 @@
 import type {
   MediaCache,
   CacheRequestOptions,
-  CacheResult,
+  CacheEntry,
   CacheEvent,
   CacheEventType,
   CacheStats,
@@ -39,7 +39,7 @@ export class MediaCacheService {
     this._store = createCacheStore(cache);
   }
 
-  get(url: string, options?: CacheRequestOptions): CacheObservable<CacheResult> {
+  get(url: string, options?: CacheRequestOptions): CacheObservable<CacheEntry> {
     return new CacheObservable((observer) => {
       const handle = this.cache.get(url, options);
       handle
@@ -56,19 +56,23 @@ export class MediaCacheService {
   }
 
   /**
-   * Observable that emits live handle state updates (uri, loading, status, error).
-   * With SW active, the first emission has `uri = url` immediately.
+   * Observable that emits live handle state updates (src, version, loading,
+   * status, error). With SW active, the first emission has `src = url`
+   * immediately. The `version` field flips on every meaningful entry mutation
+   * (etag → version → size:lastAccessedAt) so consumers can use it as a
+   * trackBy / change-detection key for `<img>` / `<video>` re-renders.
    */
   getLive(url: string, options?: CacheRequestOptions): CacheObservable<HandleState> {
     return new CacheObservable((observer) => {
       const handle = this.cache.get(url, options);
 
       observer.next?.({
-        uri: handle.uri,
+        src: handle.src,
+        version: handle.version,
         status: handle.status,
         loading: handle.loading,
         error: handle.error,
-        result: handle.result,
+        entry: handle.entry,
       });
 
       const unsub = handle.onChange((state) => {

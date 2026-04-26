@@ -154,7 +154,7 @@ class MediaCache {
 
   // ── Get ──────────────────────────────────────────────────────────────
 
-  Future<CacheResult?> get(String url, {GetOptions? options}) async {
+  Future<CacheEntry?> get(String url, {GetOptions? options}) async {
     _checkDisposed();
     final opts = options ?? const GetOptions();
 
@@ -182,7 +182,7 @@ class MediaCache {
           )
         : opts;
 
-    Future<CacheResult?> callOnce(String u) async {
+    Future<CacheEntry?> callOnce(String u) async {
       try {
         if (_useChannel) return await _channel!.get(u, effectiveOpts);
         return _getNative(u, effectiveOpts);
@@ -208,13 +208,13 @@ class MediaCache {
     return result;
   }
 
-  Future<CacheResult?> getAsync(String url, {GetOptions? options}) => get(url, options: options);
+  Future<CacheEntry?> getAsync(String url, {GetOptions? options}) => get(url, options: options);
 
   DownloadHandle getLive(String url, {GetOptions? options}) {
     return DownloadHandle._fromNativeFuture(get(url, options: options));
   }
 
-  CacheResult? _getNative(String url, GetOptions opts) {
+  CacheEntry? _getNative(String url, GetOptions opts) {
     final b = _bindings!;
     final urlPtr = url.toNativeUtf8();
     final optsPtr = calloc<McGetOptions>();
@@ -290,16 +290,16 @@ class MediaCache {
 
       final result = b.get(_native, urlPtr, optsPtr);
 
-      final uri = result.uri == nullptr ? '' : result.uri.toDartString();
+      final src = result.uri == nullptr ? '' : result.uri.toDartString();
       final fromCache = result.fromCache != 0;
       final sizeBytes = result.sizeBytes;
 
-      if (uri.isEmpty && !fromCache && sizeBytes == 0) {
+      if (src.isEmpty && !fromCache && sizeBytes == 0) {
         return null;
       }
 
-      return CacheResult(
-        uri: uri,
+      return CacheEntry(
+        src: src,
         fromCache: fromCache,
         sizeBytes: sizeBytes,
         key: result.key == nullptr ? '' : result.key.toDartString(),
@@ -460,7 +460,7 @@ class MediaCache {
 
   // ── List / Sync ──────────────────────────────────────────────────────
 
-  Future<List<CacheEntry>> listAll() async {
+  Future<List<CacheEntryMetadata>> listAll() async {
     _checkDisposed();
     if (_useChannel) return _channel!.listAll();
 
@@ -471,7 +471,7 @@ class MediaCache {
     final entriesPtr = calloc<McEntry>(count);
     final actualCount = b.listAll(_native, entriesPtr, count);
 
-    final entries = <CacheEntry>[];
+    final entries = <CacheEntryMetadata>[];
     for (int i = 0; i < actualCount; i++) {
       final e = entriesPtr[i];
       entries.add(_entryFromStruct(e));
@@ -480,7 +480,7 @@ class MediaCache {
     return entries;
   }
 
-  CacheEntry _entryFromStruct(McEntry e) => CacheEntry(
+  CacheEntryMetadata _entryFromStruct(McEntry e) => CacheEntryMetadata(
         key: e.key == nullptr ? '' : e.key.toDartString(),
         url: e.url == nullptr ? '' : e.url.toDartString(),
         totalSize: e.totalSize,
@@ -499,7 +499,7 @@ class MediaCache {
         filename: e.filename == nullptr ? null : e.filename.toDartString(),
       );
 
-  Future<CacheEntry?> getEntry(String key) async {
+  Future<CacheEntryMetadata?> getEntry(String key) async {
     _checkDisposed();
     if (_useChannel) return _channel!.getEntry(key);
 
@@ -520,7 +520,7 @@ class MediaCache {
 
   /// Lists the persisted chunks for a video entry keyed by [key]. Returns an
   /// empty list if the entry is not chunked or does not exist.
-  Future<List<CacheEntry>> listChunks(String key) async {
+  Future<List<CacheEntryMetadata>> listChunks(String key) async {
     _checkDisposed();
     if (_useChannel) return _channel!.listChunks(key);
     final fn = _bindings!.listChunks;
@@ -536,7 +536,7 @@ class MediaCache {
     final actualCount = fn(_native, keyPtr, entriesPtr, maxEntries);
     calloc.free(keyPtr);
 
-    final chunks = <CacheEntry>[];
+    final chunks = <CacheEntryMetadata>[];
     for (int i = 0; i < actualCount; i++) {
       chunks.add(_entryFromStruct(entriesPtr[i]));
     }
@@ -826,7 +826,7 @@ class DownloadHandle {
   final StreamController<HandleState> _controller =
       StreamController<HandleState>.broadcast();
   HandleState _state;
-  final Future<CacheResult?> _future;
+  final Future<CacheEntry?> _future;
 
   DownloadHandle._fromNativeFuture(this._future)
       : _state = const HandleState(
@@ -842,10 +842,10 @@ class DownloadHandle {
         );
       } else {
         _state = HandleState(
-          uri: result.uri,
+          src: result.src,
           status: HandleStatus.cached,
           loading: false,
-          result: result,
+          entry: result,
         );
       }
       _controller.add(_state);
@@ -860,11 +860,14 @@ class DownloadHandle {
   }
 
   HandleState get state => _state;
-  String? get uri => _state.uri;
+  /// Local file path (or null while loading / on error). Renamed from `uri`
+  /// → `src` (April 2026) to match [HandleState.src] and the cross-platform
+  /// `useCachedMedia` hook contract.
+  String? get src => _state.src;
   bool get loading => _state.loading;
   HandleStatus get status => _state.status;
   Stream<HandleState> get changes => _controller.stream;
-  Future<CacheResult?> get asFuture => _future;
+  Future<CacheEntry?> get asFuture => _future;
 
   void cancel() {}
 

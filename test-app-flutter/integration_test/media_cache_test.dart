@@ -258,9 +258,9 @@ void main() {
       await cache.get(testUrlA);
       // A plain (non-video) entry is not chunked, so the list is empty — but
       // the call must still cross the bridge cleanly, decode the response,
-      // and return a typed List<CacheEntry>.
+      // and return a typed List<CacheEntryMetadata>.
       final chunks = await cache.listChunks(testUrlA);
-      expect(chunks, isA<List<CacheEntry>>());
+      expect(chunks, isA<List<CacheEntryMetadata>>());
       expect(chunks.length, greaterThanOrEqualTo(0));
     });
   });
@@ -818,8 +818,8 @@ void main() {
       expect(emissions.first.loading, isTrue);
       final resolved = emissions.last;
       expect(resolved.loading, isFalse);
-      expect(resolved.path, isNotNull);
-      expect(resolved.path, isNotEmpty);
+      expect(resolved.src, isNotNull);
+      expect(resolved.src, isNotEmpty);
       expect(resolved.version, isNotNull);
       expect(resolved.error, isNull);
     });
@@ -853,7 +853,7 @@ void main() {
       final initialCount = emissions.length;
       expect(initialCount, greaterThanOrEqualTo(2));
       final initialVersion = emissions.last.version;
-      final initialPath = emissions.last.path;
+      final initialSrc = emissions.last.src;
       expect(initialVersion, isNotNull);
 
       // Trigger SWR — entry is still stale (max-age=0), so this fires
@@ -878,8 +878,8 @@ void main() {
       final reactive = emissions.last;
       expect(reactive.loading, isFalse);
       expect(reactive.error, isNull);
-      expect(reactive.path, equals(initialPath),
-          reason: 'on-disk path is stable across revalidation');
+      expect(reactive.src, equals(initialSrc),
+          reason: 'on-disk src is stable across revalidation');
       expect(reactive.version, isNot(equals(initialVersion)),
           reason: 'version must flip after 200 byte swap so widgets reload');
     });
@@ -1139,7 +1139,7 @@ void main() {
       try {
         final url =
             '$_testServerBase/retry/flaky?fail=1&id=$id&t=${DateTime.now().millisecondsSinceEpoch}';
-        CacheResult? r;
+        CacheEntry? r;
         try {
           r = await mc.get(url);
         } catch (_) {
@@ -1208,7 +1208,7 @@ void main() {
       try {
         final url =
             '$_testServerBase/retry/always-fail?t=${DateTime.now().millisecondsSinceEpoch}';
-        CacheResult? r;
+        CacheEntry? r;
         try {
           r = await mc.get(url);
         } catch (_) {

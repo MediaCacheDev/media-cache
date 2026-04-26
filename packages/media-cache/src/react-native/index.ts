@@ -3,17 +3,17 @@ export type {
   MediaCacheBackend,
   BackendGetOptions,
   BackendProgressEvent,
-  BackendCacheResult,
+  BackendCacheEntry,
   BackendCacheStats,
   BackendCacheMetrics,
-  BackendCacheEntry,
+  BackendCacheEntryMetadata,
   BackendCacheEvent,
   BackendEventType,
   BackendVideoSource,
 } from "./backend.js";
 export { JsBackend, createJSBackend } from "./js-backend.js";
 export { createReactNativeCache } from "./factory.js";
-export type { ReactNativeCacheConfig, ReactNativeCacheResult, BackendSpec } from "./factory.js";
+export type { ReactNativeCacheConfig, ReactNativeCacheEntry, BackendSpec } from "./factory.js";
 
 // Context — app-wide CacheProvider
 export { CacheProvider, useCacheBackend, CacheBackendContext } from "./context.js";

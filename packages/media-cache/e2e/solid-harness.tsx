@@ -43,7 +43,7 @@ function TestCreateCachedMedia() {
   return (
     <div id="cached-media">
       <span id="cm-status">{media().status}</span>
-      <span id="cm-uri">{media().uri ?? ""}</span>
+      <span id="cm-uri">{media().src ?? ""}</span>
       <span id="cm-loading">{String(media().loading)}</span>
       <span id="cm-error">{media().error?.message ?? ""}</span>
     </div>
@@ -55,11 +55,11 @@ function TestCreateCachedUri() {
 
   (window as any).setUriTestUrl = (v: string | null) => setUrl(v);
 
-  const uri = createCachedUri(url);
+  const src = createCachedUri(url);
 
   return (
     <div id="cached-uri">
-      <span id="cu-value">{uri() ?? ""}</span>
+      <span id="cu-value">{src() ?? ""}</span>
     </div>
   );
 }

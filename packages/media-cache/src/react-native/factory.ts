@@ -42,7 +42,7 @@ export interface ReactNativeCacheConfig {
 }
 
 /** Result of createReactNativeCache when `createStore` is true. */
-export interface ReactNativeCacheResult {
+export interface ReactNativeCacheEntry {
   backend: MediaCacheBackend;
   store: CacheStore;
 }
@@ -106,13 +106,13 @@ function resolveBackend(
  */
 export function createReactNativeCache(
   config: ReactNativeCacheConfig & { createStore: true },
-): ReactNativeCacheResult;
+): ReactNativeCacheEntry;
 export function createReactNativeCache(
   config: ReactNativeCacheConfig,
 ): MediaCacheBackend;
 export function createReactNativeCache(
   config: ReactNativeCacheConfig,
-): MediaCacheBackend | ReactNativeCacheResult {
+): MediaCacheBackend | ReactNativeCacheEntry {
   const platform = detectPlatform();
   const backend = resolveBackend(config, platform);
 

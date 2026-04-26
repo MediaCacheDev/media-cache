@@ -36,9 +36,9 @@ describe("Download Queue", () => {
       expect(getFetchCount()).toBe(1);
 
       // All three should have resolved
-      expect(r1.uri).toBeTruthy();
-      expect(r2.uri).toBeTruthy();
-      expect(r3.uri).toBeTruthy();
+      expect(r1.src).toBeTruthy();
+      expect(r2.src).toBeTruthy();
+      expect(r3.src).toBeTruthy();
     });
 
     it("does not deduplicate different URLs", async () => {

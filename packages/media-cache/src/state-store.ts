@@ -284,7 +284,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
         const updated = { ...(entries as Record<string, StoreEntry>) };
         updated[key] = {
           ...(freshMeta ? metadataToStoreEntry(freshMeta) : (current ?? mutable[key])),
-          uri: result.uri,
+          uri: result.src,
           resolveStatus: "cached" as const,
           progress: 1,
           error: null,

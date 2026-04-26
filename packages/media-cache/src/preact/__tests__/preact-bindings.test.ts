@@ -22,14 +22,14 @@ describe("Preact bindings", () => {
     it("returns passthrough when no hooks are provided", () => {
       const result = useCachedMedia(cache, "https://cdn.example.com/photo.jpg");
       expect(result.status).toBe("passthrough");
-      expect(result.uri).toBe("https://cdn.example.com/photo.jpg");
+      expect(result.src).toBe("https://cdn.example.com/photo.jpg");
       expect(result.loading).toBe(false);
     });
 
-    it("returns null uri for null url in passthrough", () => {
+    it("returns null src for null url in passthrough", () => {
       const result = useCachedMedia(cache, null);
       expect(result.status).toBe("passthrough");
-      expect(result.uri).toBeNull();
+      expect(result.src).toBeNull();
     });
   });
 

@@ -7,7 +7,7 @@ import type {
   BackendCacheStats,
   BackendCacheEntry,
   BackendEventType,
-  BackendCacheResult,
+  BackendCacheEntryMetadata,
 } from "../backend.js";
 import type { CacheStore, CacheSnapshot } from "../../state-store.js";
 
@@ -16,7 +16,7 @@ import type { CacheStore, CacheSnapshot } from "../../state-store.js";
 type EventCb = (e: BackendCacheEvent) => void;
 
 function createMockBackend(overrides?: Partial<{
-  entries: BackendCacheEntry[];
+  entries: BackendCacheEntryMetadata[];
   metrics: Partial<BackendCacheMetrics>;
   stats: Partial<BackendCacheStats>;
 }>) {
@@ -49,13 +49,13 @@ function createMockBackend(overrides?: Partial<{
     queuedDownloads: 0,
   };
 
-  let mockEntries: BackendCacheEntry[] = overrides?.entries ?? [];
+  let mockEntries: BackendCacheEntryMetadata[] = overrides?.entries ?? [];
   let mockMetrics: BackendCacheMetrics = { ...defaultMetrics, ...overrides?.metrics };
   let mockStats: BackendCacheStats = { ...defaultStats, ...overrides?.stats };
 
   const backend: MediaCacheBackend & {
     _emit(event: BackendCacheEvent): void;
-    _setEntries(entries: BackendCacheEntry[]): void;
+    _setEntries(entries: BackendCacheEntryMetadata[]): void;
     _setMetrics(metrics: Partial<BackendCacheMetrics>): void;
     _setStats(stats: Partial<BackendCacheStats>): void;
   } = {
@@ -64,7 +64,7 @@ function createMockBackend(overrides?: Partial<{
       fromCache: false,
       key: url.split("/").pop() ?? url,
       sizeBytes: 100,
-    } as BackendCacheResult)),
+    } as BackendCacheEntry)),
     has: vi.fn(async () => false),
     invalidate: vi.fn(async () => {}),
     clear: vi.fn(async () => {}),
@@ -85,7 +85,7 @@ function createMockBackend(overrides?: Partial<{
       const cbs = listeners.get(event.type);
       if (cbs) for (const cb of cbs) cb(event);
     },
-    _setEntries(entries: BackendCacheEntry[]) {
+    _setEntries(entries: BackendCacheEntryMetadata[]) {
       mockEntries = entries;
     },
     _setMetrics(partial: Partial<BackendCacheMetrics>) {
@@ -99,7 +99,7 @@ function createMockBackend(overrides?: Partial<{
   return backend;
 }
 
-function makeEntry(key: string, size = 1024): BackendCacheEntry {
+function makeEntry(key: string, size = 1024): BackendCacheEntryMetadata {
   const now = Date.now();
   return {
     key,
@@ -110,6 +110,7 @@ function makeEntry(key: string, size = 1024): BackendCacheEntry {
     createdAt: now - 60_000,
     lastAccessedAt: now,
     expiresAt: now + 86_400_000,
+    pinned: false,
   };
 }
 
@@ -552,6 +553,7 @@ describe("createBackendCacheStore", () => {
       createdAt: now - 10_000,
       lastAccessedAt: now - 1_000,
       expiresAt: now + 86_400_000,
+      pinned: false,
     }]);
 
     store = createBackendCacheStore(backend);

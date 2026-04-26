@@ -193,7 +193,7 @@ class MediaCacheChannel {
     }
   }
 
-  Future<CacheResult?> get(String url, GetOptions opts) async {
+  Future<CacheEntry?> get(String url, GetOptions opts) async {
     _checkDisposed();
     final json = await _channel.invokeMethod<String>('get', {
       'cachePtr': _cachePtr,
@@ -209,15 +209,19 @@ class MediaCacheChannel {
       if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
     });
     final map = jsonDecode(json!) as Map<String, dynamic>;
-    final uri = map['uri'] as String? ?? '';
+    // Native side serialises the local file path under the `uri` key (a
+    // historical name shared with the C++ `CacheEntry` struct). On the
+    // Dart side this surfaces as `CacheEntry.src` for parity with the
+    // cross-platform `useCachedMedia` API.
+    final src = map['uri'] as String? ?? '';
     final fromCache = map['fromCache'] as bool? ?? false;
     final sizeBytes = (map['sizeBytes'] as num?)?.toInt() ?? 0;
 
-    if (uri.isEmpty && !fromCache && sizeBytes == 0) {
+    if (src.isEmpty && !fromCache && sizeBytes == 0) {
       return null;
     }
-    return CacheResult(
-      uri: uri,
+    return CacheEntry(
+      src: src,
       fromCache: fromCache,
       sizeBytes: sizeBytes,
       key: map['key'] as String? ?? '',
@@ -256,7 +260,7 @@ class MediaCacheChannel {
     });
   }
 
-  Future<List<CacheEntry>> listChunks(String key) async {
+  Future<List<CacheEntryMetadata>> listChunks(String key) async {
     _checkDisposed();
     final result = await _channel.invokeMethod('listChunks', {
       'cachePtr': _cachePtr,
@@ -265,7 +269,7 @@ class MediaCacheChannel {
     final arr = (result is String ? jsonDecode(result) : result) as List;
     return arr.map((e) {
       final m = e as Map<String, dynamic>;
-      return CacheEntry(
+      return CacheEntryMetadata(
         key: m['key'] as String? ?? '',
         url: m['url'] as String? ?? '',
         totalSize: (m['totalSize'] as num?)?.toInt() ?? 0,
@@ -382,7 +386,7 @@ class MediaCacheChannel {
     await _channel.invokeMethod('resetMetrics', {'cachePtr': _cachePtr});
   }
 
-  Future<List<CacheEntry>> listAll() async {
+  Future<List<CacheEntryMetadata>> listAll() async {
     _checkDisposed();
     final json = await _channel.invokeMethod<String>('listAll', {
       'cachePtr': _cachePtr,
@@ -390,7 +394,7 @@ class MediaCacheChannel {
     final arr = jsonDecode(json!) as List<dynamic>;
     return arr.map((e) {
       final m = e as Map<String, dynamic>;
-      return CacheEntry(
+      return CacheEntryMetadata(
         key: m['key'] as String? ?? '',
         url: m['url'] as String? ?? '',
         totalSize: (m['totalSize'] as num?)?.toInt() ?? 0,
@@ -409,7 +413,7 @@ class MediaCacheChannel {
     }).toList();
   }
 
-  Future<CacheEntry?> getEntry(String key) async {
+  Future<CacheEntryMetadata?> getEntry(String key) async {
     _checkDisposed();
     final json = await _channel.invokeMethod<String?>('getEntry', {
       'cachePtr': _cachePtr,
@@ -417,7 +421,7 @@ class MediaCacheChannel {
     });
     if (json == null) return null;
     final m = jsonDecode(json) as Map<String, dynamic>;
-    return CacheEntry(
+    return CacheEntryMetadata(
       key: m['key'] as String? ?? '',
       url: m['url'] as String? ?? '',
       totalSize: (m['totalSize'] as num?)?.toInt() ?? 0,

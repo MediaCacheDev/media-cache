@@ -41,11 +41,35 @@
 
 import type {
   CacheEntry,
-  CacheResult,
+  CacheEntryMetadata,
   GetOptions,
   MediaCacheEventPayload,
   MediaCachePlugin,
 } from './definitions';
+
+/**
+ * Lifecycle status for a watched media entry — mirrors the cross-platform
+ * enum used by the web `useCachedMedia` hooks (React/Vue/Solid/Svelte/
+ * Angular), the React Native `useCachedMedia`, and the Flutter
+ * `MediaCache.watch()` Stream.
+ *
+ * - `'idle'` — no URL bound, or resolution returned a null result.
+ * - `'downloading'` — initial fetch in flight (cache miss / first read).
+ * - `'cached'` — entry resolved, bytes available on the local URI.
+ * - `'revalidating'` — SWR background revalidation in flight; previously
+ *   resolved bytes remain available so the consumer keeps rendering.
+ * - `'revalidated'` — revalidation produced fresh bytes (HTTP 200 swap);
+ *   the version stamp on `src` has changed so `<img>` / `<video>` reload.
+ * - `'error'` — the most recent resolution failed; previously cached
+ *   bytes (if any) are still served — `error` is informational.
+ */
+export type CachedMediaStatus =
+  | 'idle'
+  | 'downloading'
+  | 'cached'
+  | 'revalidating'
+  | 'revalidated'
+  | 'error';
 
 export interface CachedMediaState {
   /** Stamped local URI ready for direct binding to `<img>` / `<video>`. */
@@ -54,10 +78,21 @@ export interface CachedMediaState {
   version: string | null;
   /** True while a fetch / revalidation is in flight. */
   loading: boolean;
+  /**
+   * Lifecycle status — see {@link CachedMediaStatus} for values.
+   *
+   * Distinguishes a first-time download (`downloading`) from an in-flight
+   * SWR revalidation (`revalidating`) and a "fresh bytes just landed"
+   * signal (`revalidated`) that `loading` alone cannot express. Use it
+   * to drive subtle UI affordances (e.g. spinner overlay during
+   * `revalidating`, brief flash on `revalidated`) without losing the
+   * previously resolved `src`.
+   */
+  status: CachedMediaStatus;
   /** Error message from the most recent failed resolution, or `null`. */
   error: string | null;
   /** Full entry metadata, or `null` if not yet resolved. */
-  entry: CacheEntry | null;
+  entry: CacheEntryMetadata | null;
   /** Convenience: total cached size in bytes. */
   sizeBytes: number;
 }
@@ -90,6 +125,7 @@ const INITIAL: Readonly<CachedMediaState> = Object.freeze({
   src: null,
   version: null,
   loading: false,
+  status: 'idle',
   error: null,
   entry: null,
   sizeBytes: 0,
@@ -105,8 +141,8 @@ export function stampUri(uri: string, version: string): string {
 
 /** Derive a stable version stamp from cached entry metadata. */
 export function deriveVersion(
-  entry: CacheEntry | null,
-  result: CacheResult | null,
+  entry: CacheEntryMetadata | null,
+  result: CacheEntry | null,
 ): string | null {
   if (entry) {
     // cachedBytes flips on a 200 byte swap; lastAccessedAt flips on every
@@ -132,10 +168,11 @@ export function watchMedia(
   options?: GetOptions,
 ): MediaWatcher {
   let state: CachedMediaState = url
-    ? { ...INITIAL, loading: true }
+    ? { ...INITIAL, loading: true, status: 'downloading' }
     : INITIAL;
   let observedKey: string | null = null;
   let observedUri: string | null = null;
+  let lastVersion: string | null = null;
   let listenerId: string | null = null;
   let pluginListener: { remove: () => Promise<void> } | null = null;
   let destroyed = false;
@@ -160,7 +197,7 @@ export function watchMedia(
     if (emitting) return;
     emitting = true;
     try {
-      let result: CacheResult | null = null;
+      let result: CacheEntry | null = null;
       try {
         result = await plugin.get({
           cacheId,
@@ -172,6 +209,7 @@ export function watchMedia(
         emit({
           ...state,
           loading: false,
+          status: 'error',
           error: (e as Error)?.message ?? String(e),
         });
         return;
@@ -180,14 +218,14 @@ export function watchMedia(
       if (destroyed) return;
 
       if (!result) {
-        emit({ ...INITIAL, loading: false });
+        emit({ ...INITIAL, loading: false, status: 'idle' });
         return;
       }
 
       observedKey = result.key;
       observedUri = result.uri;
 
-      let entry: CacheEntry | null = null;
+      let entry: CacheEntryMetadata | null = null;
       try {
         entry = await plugin.getEntry({ cacheId, key: result.key });
       } catch {
@@ -197,11 +235,13 @@ export function watchMedia(
 
       const version = deriveVersion(entry, result);
       const src = version ? stampUri(result.uri, version) : result.uri;
+      lastVersion = version;
 
       emit({
         src,
         version,
         loading: false,
+        status: 'cached',
         error: null,
         entry,
         sizeBytes: result.sizeBytes,
@@ -228,7 +268,16 @@ export function watchMedia(
     if (!observedKey || !observedUri) return;
     emitting = true;
     try {
-      let entry: CacheEntry | null = null;
+      // Surface the in-flight phase so consumers can render a subtle
+      // overlay (e.g. spinner) without losing the previously resolved
+      // bytes. Mirrors the web `DownloadHandle` contract.
+      emit({
+        ...state,
+        loading: true,
+        status: 'revalidating',
+      });
+
+      let entry: CacheEntryMetadata | null = null;
       try {
         entry = await plugin.getEntry({ cacheId, key: observedKey });
       } catch {
@@ -239,17 +288,25 @@ export function watchMedia(
       // No entry means the cache invalidated mid-flight — surface a "gone"
       // snapshot rather than a stale `(src, version)` pair.
       if (!entry) {
-        emit({ ...INITIAL, loading: false });
+        lastVersion = null;
+        emit({ ...INITIAL, loading: false, status: 'idle' });
         return;
       }
 
       const version = deriveVersion(entry, null);
       const src = version ? stampUri(observedUri, version) : observedUri;
+      // Distinguish a 200 byte swap from a 304 TTL refresh: a fresh
+      // version stamp means new bytes landed (`revalidated`), an
+      // unchanged stamp means only `lastAccessedAt` was bumped — fall
+      // back to `cached` so consumers can ignore no-op revalidations.
+      const fresh = version != null && version !== lastVersion;
+      lastVersion = version;
 
       emit({
         src,
         version,
         loading: false,
+        status: fresh ? 'revalidated' : 'cached',
         error: null,
         entry,
         sizeBytes: entry.cachedBytes,

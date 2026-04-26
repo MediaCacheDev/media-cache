@@ -25,7 +25,7 @@ describe("Angular binding", () => {
       expect(obs).toBeInstanceOf(CacheObservable);
     });
 
-    it("get() resolves with CacheResult on subscribe", async () => {
+    it("get() resolves with CacheEntry on subscribe", async () => {
       const storage = new MemoryStorageAdapter();
       const c = createMediaCache({
         storage,
@@ -43,7 +43,7 @@ describe("Angular binding", () => {
         });
       });
 
-      expect(result).toHaveProperty("uri");
+      expect(result).toHaveProperty("src");
       expect(result).toHaveProperty("status");
       expect(result).toHaveProperty("fromCache");
       svc.destroy();

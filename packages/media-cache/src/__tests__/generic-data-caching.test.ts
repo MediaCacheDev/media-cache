@@ -252,9 +252,9 @@ describe("Generic data caching", () => {
     });
   });
 
-  // ─── CacheResult body methods (.data / .text / .json) ──────────────
+  // ─── CacheEntry body methods (.data / .text / .json) ──────────────
 
-  describe("CacheResult body methods", () => {
+  describe("CacheEntry body methods", () => {
     it(".json() parses JSON response", async () => {
       const payload = { users: [{ id: 1 }], total: 1 };
       const fetcher = jsonFetcher(payload);

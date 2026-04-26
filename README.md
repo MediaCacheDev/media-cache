@@ -210,12 +210,12 @@ function App() {
 
 function Gallery() {
   // Hook-based usage
-  const { uri, loading, error } = useCachedMedia("https://cdn.example.com/hero.jpg")
+  const { src, loading, error } = useCachedMedia("https://cdn.example.com/hero.jpg")
   if (loading) return <Spinner />
 
   return (
     <>
-      <img src={uri} />
+      <img src={src} />
 
       {/* Component-based usage */}
       <CachedImage src="https://cdn.example.com/thumb.jpg" />
@@ -236,8 +236,8 @@ const video = useCachedVideo("https://cdn.example.com/video.mp4")
 </script>
 
 <template>
-  <img v-if="image.uri.value" :src="image.uri.value" />
-  <video v-if="video.uri.value" :src="video.uri.value" controls />
+  <img v-if="image.src.value" :src="image.src.value" />
+  <video v-if="video.src.value" :src="video.src.value" controls />
 </template>
 ```
 
@@ -289,7 +289,7 @@ export class GalleryComponent {
 
   async ngOnInit() {
     const result = await this.cache.get("https://cdn.example.com/hero.jpg")
-    this.imageUri = result.uri
+    this.imageUri = result.src
   }
 }
 ```
@@ -305,8 +305,8 @@ export class GalleryComponent {
 
 <img use:cachedSrc={"https://cdn.example.com/thumb.jpg"} />
 
-{#if $image.uri}
-  <img src={$image.uri} />
+{#if $image.src}
+  <img src={$image.src} />
 {/if}
 ```
 
@@ -320,8 +320,8 @@ function Gallery() {
 
   return (
     <>
-      <Show when={image().uri}>
-        <img src={image().uri} />
+      <Show when={image().src}>
+        <img src={image().src} />
       </Show>
       <CachedImage src="https://cdn.example.com/thumb.jpg" />
       <CachedVideo src="https://cdn.example.com/video.mp4" controls />
@@ -353,9 +353,9 @@ function App() {
 }
 
 function Gallery() {
-  const { uri, loading } = useCachedMedia("https://cdn.example.com/hero.jpg")
+  const { src, loading } = useCachedMedia("https://cdn.example.com/hero.jpg")
   if (loading) return <div>Loading...</div>
-  return <img src={uri} />
+  return <img src={src} />
 }
 ```
 
@@ -372,7 +372,7 @@ const cache = createMediaCache({
 })
 
 const result = await cache.get("https://cdn.example.com/hero.jpg")
-img.src = result.uri
+img.src = result.src
 
 // Video streaming with MSE
 import { createVideoSession } from "media-cache/video"
@@ -534,14 +534,14 @@ const result = await cache.get("https://cdn.example.com/hero.jpg", {
 ```
 
 `cache.get()` returns a `DownloadHandle` — a Promise you can also poll
-synchronously via `handle.uri` / `handle.status` / `handle.loading`,
+synchronously via `handle.src` / `handle.status` / `handle.loading`,
 subscribe to via `handle.onChange()`, or bind directly to a DOM element via
 `handle.bind(imgEl)`. See the [DownloadHandle](#downloadhandle) section
 below for the full surface.
 
 ### Reading cached data directly
 
-`CacheResult` exposes `.data()`, `.text()`, and `.json()` methods that mirror
+`CacheEntry` exposes `.data()`, `.text()`, and `.json()` methods that mirror
 the standard `fetch()` Response API. They let you read the cached body without
 creating a blob URL, which is useful for JSON configs, text files, or any
 non-media asset where you need the raw bytes.
@@ -565,12 +565,12 @@ without a storage round-trip. For rare edge cases (e.g. a 304 revalidation
 where the body wasn't re-read), a single storage read is performed on first
 call. Once resolved, the result is cached internally so repeated calls (e.g.
 `result.text()` twice) never trigger additional I/O. This works identically
-with and without a Service Worker: the SW handles the `result.uri` path for
+with and without a Service Worker: the SW handles the `result.src` path for
 media elements, while `.data()` / `.text()` / `.json()` read directly from
 the in-memory buffer (or storage adapter as fallback) on the main thread.
 
 **Framework hooks:** The React `useCachedMedia` hook and Angular
-`MediaCacheService.get()` both expose the full `CacheResult`, so body methods
+`MediaCacheService.get()` both expose the full `CacheEntry`, so body methods
 are available via `result.data()` / `result.text()` / `result.json()`. The
 video-specific helpers in Vue, Preact, Solid, and Svelte only surface a URI
 for `<video src>` usage. For body access in those frameworks, call
@@ -914,7 +914,7 @@ final cache = MediaCache(
 
 // Fetch through the cache
 final result = cache.get('https://cdn.example.com/image.jpg');
-print(result.uri);       // local file path
+print(result.src);       // local file path
 print(result.fromCache); // true on subsequent calls
 
 // With full options
@@ -2333,30 +2333,30 @@ Additional helpers from `media-cache/sw-register` and `media-cache/web`:
 
 ### Enriched DownloadHandle (SW-aware)
 
-`cache.get()` returns a `DownloadHandle` — a thenable/awaitable object that also exposes **live synchronous state**. The handle is SW-aware: when a Service Worker is controlling the page, `handle.uri` resolves immediately to the original URL (the SW serves it from cache). For [named multi-instance caches](#multiple-cache-instances-sw-routing), `handle.uri` includes a `?__mc={name}` tag so the SW routes to the correct bucket. Without a SW, `handle.uri` resolves to a blob URL after the cache operation completes.
+`cache.get()` returns a `DownloadHandle` — a thenable/awaitable object that also exposes **live synchronous state**. The handle is SW-aware: when a Service Worker is controlling the page, `handle.src` resolves immediately to the original URL (the SW serves it from cache). For [named multi-instance caches](#multiple-cache-instances-sw-routing), `handle.src` includes a `?__mc={name}` tag so the SW routes to the correct bucket. Without a SW, `handle.src` resolves to a blob URL after the cache operation completes.
 
 ```typescript
 const handle = cache.get(imageUrl);
 
 // Synchronous — available immediately
-handle.uri;      // string | null  (original URL if SW, null then blob URL otherwise)
+handle.src;      // string | null  (original URL if SW, null then blob URL otherwise)
 handle.loading;  // boolean
 handle.status;   // "idle" | "downloading" | "cached" | "revalidating" | "revalidated" | "error"
 
 // Reactive — subscribe to state changes
 const unsub = handle.onChange((state) => {
-  console.log(state.uri, state.loading, state.status);
+  console.log(state.src, state.loading, state.status);
 });
 
 // Bind directly to a DOM element (auto-updates on SWR revalidation)
 const unbind = handle.bind(img);             // sets img.src, updates automatically
 const unbind2 = handle.bind(anchor, "href"); // works with any attribute
 
-// Still a full Promise — await or .then() for the CacheResult
+// Still a full Promise — await or .then() for the CacheEntry
 const result = await handle;
 ```
 
-Framework hooks (`useCachedMedia`, Vue composables, Svelte stores, etc.) are thin wrappers around this handle — they read `handle.uri` immediately and subscribe via `handle.onChange()`. See [Reactive Stale-While-Revalidate](#reactive-stale-while-revalidate) for how the handle automatically pushes fresh data after background revalidation.
+Framework hooks (`useCachedMedia`, Vue composables, Svelte stores, etc.) are thin wrappers around this handle — they read `handle.src` immediately and subscribe via `handle.onChange()`. See [Reactive Stale-While-Revalidate](#reactive-stale-while-revalidate) for how the handle automatically pushes fresh data after background revalidation.
 
 ### Generic storage adapter for SW
 
@@ -2453,7 +2453,7 @@ When your app uses **multiple `createMediaCache` instances** (e.g. one for image
 
 media-cache solves this with an automatic `__mc` query string tag:
 
-1. **Main thread**: when `config.name` is set and SW is controlling, `cache.get()` returns a `DownloadHandle` whose `uri` is tagged with `?__mc={name}` (e.g. `https://cdn.com/photo.jpg?__mc=images`).
+1. **Main thread**: when `config.name` is set and SW is controlling, `cache.get()` returns a `DownloadHandle` whose `src` is tagged with `?__mc={name}` (e.g. `https://cdn.com/photo.jpg?__mc=images`).
 2. **Service Worker**: the handler parses `__mc`, strips it from the URL, and routes the request to the matching instance config. The origin server and CDN never see the `__mc` parameter.
 
 **Zero overhead for single-instance setups**: if `config.name` is not set, no `__mc` tag is appended and routing is skipped entirely. Existing single-cache configurations work unchanged.
@@ -2513,12 +2513,12 @@ self.addEventListener("activate", (e: any) =>
 // cache.get() fetches from origin, stores in the "images" Cache API bucket
 const handle = imageCache.get("https://cdn.com/photo.jpg");
 
-// handle.uri = "https://cdn.com/photo.jpg?__mc=images"
+// handle.src = "https://cdn.com/photo.jpg?__mc=images"
 // Use it directly — SW intercepts, strips __mc, serves from "images" bucket
-img.src = handle.uri;
+img.src = handle.src;
 ```
 
-| Scenario | `config.name` | `handle.uri` | SW routing |
+| Scenario | `config.name` | `handle.src` | SW routing |
 |---|---|---|---|
 | Single cache, unnamed | not set | original URL | Top-level config, zero overhead |
 | Single cache, named | `"media"` | `url?__mc=media` | Routes to `instances.media` or falls back to top-level |
@@ -2587,7 +2587,7 @@ await mediaCache.prefetch([
 
 // At runtime — same API, works offline transparently
 const handle = mediaCache.get("https://cdn.example.com/photo.jpg");
-img.src = handle.uri;
+img.src = handle.src;
 ```
 
 **Service Worker** — navigation fallback + media-cache handler:
@@ -2950,7 +2950,7 @@ When no `stale-while-revalidate` directive is present but the caller explicitly 
 **How it works:** `cache.get()` resolves its Promise with the stale result immediately. In the background, a conditional request (`If-None-Match` / `If-Modified-Since`) is sent. When that request completes:
 
 - **304 Not Modified**: TTL is refreshed, handle stays at `"cached"`. No visible change.
-- **200 OK with new data**: handle transitions to `"revalidated"` with an updated `uri`. All `onChange` subscribers and `bind()` targets receive the new URI automatically.
+- **200 OK with new data**: handle transitions to `"revalidated"` with an updated `src`. All `onChange` subscribers and `bind()` targets receive the new URL automatically.
 
 Consumers that only `await` the handle get the stale result (backward compatible). Only `onChange` subscribers and `bind()` targets see the live update.
 
@@ -2960,10 +2960,10 @@ Framework hooks already subscribe to `onChange` internally. A component using SW
 
 ```jsx
 function Avatar({ url }) {
-  const { uri, status } = useCachedMedia(url, {
+  const { src, status } = useCachedMedia(url, {
     strategy: "stale-while-revalidate",
   });
-  return <img src={uri} />;  // renders stale, then auto-updates if data changed
+  return <img src={src} />;  // renders stale, then auto-updates if data changed
 }
 ```
 
@@ -2995,11 +2995,11 @@ For full control over the update lifecycle:
 
 ```javascript
 const handle = cache.get("/hero.jpg", { strategy: "stale-while-revalidate" });
-img.src = handle.uri;  // stale data immediately
+img.src = handle.src;  // stale data immediately
 
-handle.onChange(({ uri, status }) => {
+handle.onChange(({ src, status }) => {
   if (status === "revalidated") {
-    img.src = uri;  // fresh data arrived
+    img.src = src;  // fresh data arrived
   }
 });
 ```
@@ -3056,7 +3056,7 @@ val handle = cache.bind(imageView, "https://cdn.example.com/hero.jpg")
 
 **2. Reactive streams — for Compose / SwiftUI / custom views:**
 
-`getFlow()` / `getStream()` return `CacheResult` (uri, key, size) — content-agnostic and suitable for any file type. Use `decodeBitmap()` / `decodeImage(from:)` as convenience helpers for image decoding.
+`getFlow()` / `getStream()` return `CacheEntry` (uri, key, size) — content-agnostic and suitable for any file type. Use `decodeBitmap()` / `decodeImage(from:)` as convenience helpers for image decoding.
 
 On iOS, `decodeImage(from:)` uses `mappedData(forKey:)` under the hood — Core Graphics decodes directly from mmap'd pages with no heap copy for the raw bytes. On Android, `decodeBitmap()` uses `BitmapFactory.decodeFile()` which reads natively through Skia in chunks, with the OS paging data from the file cache on demand.
 
@@ -5127,7 +5127,7 @@ const result = await cache.get("user-avatars/alice", {
     return { url, expiresAt };
   },
 });
-console.log(result.uri); // local/cached path
+console.log(result.src); // local/cached path
 ```
 
 Config-level resolver — defined once, handles all requests:

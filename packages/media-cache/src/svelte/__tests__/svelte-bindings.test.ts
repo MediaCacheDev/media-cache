@@ -55,6 +55,31 @@ describe("Svelte bindings", () => {
       const unsub = store.subscribe(() => {});
       unsub();
     });
+
+    it("exposes `version` once resolved", async () => {
+      const store = createCachedMediaStore(cache, "https://cdn.example.com/photo.jpg");
+      const states: Array<{ status: string; version: string | null }> = [];
+
+      const unsub = store.subscribe((s) =>
+        states.push({ status: s.status, version: s.version }),
+      );
+
+      await vi.waitFor(() => {
+        expect(states.some((s) => s.status === "cached")).toBe(true);
+      }, { timeout: 1000 });
+
+      const cached = states.find((s) => s.status === "cached")!;
+      expect(cached.version).toBeTruthy();
+      unsub();
+    });
+
+    it("exposes `refresh()` and `cancel()` on the store", () => {
+      const store = createCachedMediaStore(cache, "https://cdn.example.com/photo.jpg");
+      expect(typeof store.refresh).toBe("function");
+      expect(typeof store.cancel).toBe("function");
+      expect(() => store.refresh()).not.toThrow();
+      expect(() => store.cancel()).not.toThrow();
+    });
   });
 
   describe("createCacheStateStore", () => {

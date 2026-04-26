@@ -9,7 +9,7 @@ import {
   IonChip,
 } from '@ionic/react';
 import { MediaCache } from 'capacitor-media-cache';
-import type { CacheStrategy, CacheResult } from 'capacitor-media-cache';
+import type { CacheStrategy, CacheEntry } from 'capacitor-media-cache';
 import { useCacheId } from '../App';
 import { DemoConfig } from '../config';
 
@@ -25,7 +25,7 @@ interface HistoryEntry {
   id: number;
   strategy: CacheStrategy;
   url: string;
-  result?: CacheResult;
+  result?: CacheEntry;
   error?: string;
   elapsedMs: number;
 }

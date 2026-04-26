@@ -245,11 +245,11 @@ if (filePath) {
 
 ## Known Gaps and Future Work
 
-### `DownloadHandle.uri` in the main process
+### `DownloadHandle.src` in the main process
 
-In non-SW mode, `DownloadHandle` resolves `.uri` to a blob URL via `new Blob()` + `URL.createObjectURL()`. Node 18+ has `Blob` but `URL.createObjectURL` is browser-only.
+In non-SW mode, `DownloadHandle` resolves `.src` to a blob URL via `new Blob()` + `URL.createObjectURL()`. Node 18+ has `Blob` but `URL.createObjectURL` is browser-only.
 
-The current code has a try/catch fallback, so it won't crash — `.uri` will just remain the cache key string rather than a usable URL.
+The current code has a try/catch fallback, so it won't crash — `.src` will just remain the cache key string rather than a usable URL.
 
 **Possible fix**: add a `resolveUri` callback to `MediaCacheConfig` that lets Electron apps return a `file://` path or custom protocol URL instead of a blob URL.
 

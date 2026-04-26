@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
 /**
- * E2E tests for CacheResult body methods: .data(), .text(), .json().
+ * E2E tests for CacheEntry body methods: .data(), .text(), .json().
  *
  * Verifies that cached data can be read lazily through the fetch()-like
  * body API, both with and without a controlling Service Worker.
@@ -24,7 +24,7 @@ async function setupWithSW(page: Page) {
 
 // ── Without Service Worker ──────────────────────────────────────────────
 
-test.describe("CacheResult body methods — no SW", () => {
+test.describe("CacheEntry body methods — no SW", () => {
   test.beforeEach(async ({ page }) => {
     await setupPage(page);
   });
@@ -129,7 +129,7 @@ test.describe("CacheResult body methods — no SW", () => {
 
 // ── With Service Worker ─────────────────────────────────────────────────
 
-test.describe("CacheResult body methods — with SW", () => {
+test.describe("CacheEntry body methods — with SW", () => {
   test.beforeEach(async ({ page }) => {
     await setupWithSW(page);
   });

@@ -112,7 +112,7 @@ await MediaCache.destroyVideo({ playerId });
 - `destroy(cacheId)`
 
 ### Cache Operations
-- `get(cacheId, url, options?)` → `CacheResult`
+- `get(cacheId, url, options?)` → `CacheEntry`
 - `has(cacheId, key)` → `{ value: boolean }`
 - `invalidate(cacheId, key)`
 - `invalidateByTag(cacheId, tag)` → `{ count }`

@@ -40,8 +40,8 @@ test.describe("Multi-instance SW routing (__mc)", () => {
 
       const url = `${location.origin}/cdn/mc-tag-${Date.now()}.bin`;
       const handle = cache.get(url, { strategy: "cache-first" });
-      // Read the live DownloadHandle.uri (not the awaited CacheResult)
-      const immediateUri = handle.uri;
+      // Read the live DownloadHandle.src (not the awaited CacheEntry)
+      const immediateUri = handle.src;
       await handle;
       return immediateUri;
     });
@@ -60,7 +60,7 @@ test.describe("Multi-instance SW routing (__mc)", () => {
 
       const url = `${location.origin}/cdn/mc-notag-${Date.now()}.bin`;
       const handle = await cache.get(url, { strategy: "cache-first" });
-      return handle.uri;
+      return handle.src;
     });
 
     expect(uri).not.toContain("__mc");
@@ -243,7 +243,7 @@ test.describe("Multi-instance SW routing (__mc)", () => {
 
       // Second get: cache hit → SW serves from mc-images (no origin hit)
       const h2 = cache.get(url, { strategy: "cache-first" });
-      const immediateUri = h2.uri;
+      const immediateUri = h2.src;
       const r2 = await h2;
 
       return {

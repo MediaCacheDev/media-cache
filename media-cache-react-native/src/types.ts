@@ -120,7 +120,7 @@ export type SignedUrlResolver = (
   | SignedUrlResult
   | string;
 
-export interface CacheResult {
+export interface CacheEntry {
   uri: string;
   fromCache: boolean;
   sizeBytes: number;
@@ -136,7 +136,15 @@ export interface CacheStats {
   queuedDownloads: number;
 }
 
-export interface CacheEntry {
+/**
+ * Metadata describing a cached entry on disk.
+ *
+ * Mirrors the cross-platform `CacheEntryMetadata` interface used by the
+ * web `media-cache` core, the Capacitor plugin, and the Flutter plugin.
+ * Surfaces from `listAll`, `getEntry`, `listChunks`, and the SWR
+ * revalidation events.
+ */
+export interface CacheEntryMetadata {
   key: string;
   url: string;
   totalSize: number;
@@ -372,7 +380,7 @@ export interface NativeMediaCache {
   create(config: NativeCreateConfig): Promise<number>;
   destroy(instanceId: number): Promise<void>;
 
-  get(instanceId: number, url: string, options: Record<string, unknown>): Promise<CacheResult>;
+  get(instanceId: number, url: string, options: Record<string, unknown>): Promise<CacheEntry>;
   has(instanceId: number, key: string): Promise<boolean>;
   invalidate(instanceId: number, key: string): Promise<void>;
   pin(instanceId: number, key: string): Promise<void>;
@@ -382,9 +390,9 @@ export interface NativeMediaCache {
   stats(instanceId: number): Promise<CacheStats>;
   metrics(instanceId: number): Promise<CacheMetrics>;
   resetMetrics(instanceId: number): Promise<void>;
-  listAll(instanceId: number): Promise<CacheEntry[]>;
-  getEntry(instanceId: number, key: string): Promise<CacheEntry | null>;
-  listChunks(instanceId: number, key: string): Promise<CacheEntry[]>;
+  listAll(instanceId: number): Promise<CacheEntryMetadata[]>;
+  getEntry(instanceId: number, key: string): Promise<CacheEntryMetadata | null>;
+  listChunks(instanceId: number, key: string): Promise<CacheEntryMetadata[]>;
   setEvictionGranularity(instanceId: number, key: string, granularity: string): Promise<void>;
   sync(instanceId: number, removeOrphans: boolean): Promise<SyncResult>;
   cancelDownload(instanceId: number, key: string): Promise<void>;

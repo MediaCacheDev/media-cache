@@ -9,10 +9,10 @@ import { createMediaCache } from "../media-cache.js";
 import type {
   MediaCacheBackend,
   BackendGetOptions,
-  BackendCacheResult,
+  BackendCacheEntry,
   BackendCacheStats,
   BackendCacheMetrics,
-  BackendCacheEntry,
+  BackendCacheEntryMetadata,
   BackendCacheEvent,
   BackendEventType,
   BackendVideoSource,
@@ -33,7 +33,7 @@ const EVENT_MAP: Record<BackendEventType, CacheEventType> = {
   error: "error",
 };
 
-function metadataToEntry(m: CacheEntryMetadata): BackendCacheEntry {
+function metadataToEntry(m: CacheEntryMetadata): BackendCacheEntryMetadata {
   return {
     key: m.key,
     url: m.url,
@@ -68,7 +68,7 @@ export class JsBackend implements MediaCacheBackend {
   get(
     url: string,
     options?: BackendGetOptions,
-  ): Promise<BackendCacheResult> & { cancel?: () => void } {
+  ): Promise<BackendCacheEntry> & { cancel?: () => void } {
     const handle = this._cache.get(url, {
       strategy: options?.strategy,
       priority: options?.priority,
@@ -88,13 +88,13 @@ export class JsBackend implements MediaCacheBackend {
     });
 
     const promise = handle.then(
-      (result): BackendCacheResult => ({
-        uri: result.uri,
+      (result): BackendCacheEntry => ({
+        uri: result.src,
         fromCache: result.fromCache,
         key: result.metadata.key,
         sizeBytes: result.metadata.size,
       }),
-    ) as Promise<BackendCacheResult> & { cancel?: () => void };
+    ) as Promise<BackendCacheEntry> & { cancel?: () => void };
 
     promise.cancel = () => handle.cancel();
     return promise;
@@ -146,12 +146,12 @@ export class JsBackend implements MediaCacheBackend {
     };
   }
 
-  async list(): Promise<BackendCacheEntry[]> {
+  async list(): Promise<BackendCacheEntryMetadata[]> {
     const entries = await this._cache.list();
     return entries.map(metadataToEntry);
   }
 
-  async getEntry(key: string): Promise<BackendCacheEntry | null> {
+  async getEntry(key: string): Promise<BackendCacheEntryMetadata | null> {
     const m = this._cache.getEntrySync(key);
     return m ? metadataToEntry(m) : null;
   }

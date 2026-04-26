@@ -141,11 +141,11 @@ class CacheDataSourceWindowTest {
         assertEquals(1700000000000L, result.expiresAt)
     }
 
-    // ─── CacheResult data class ─────────────────────────────────
+    // ─── CacheEntry data class ─────────────────────────────────
 
     @Test
-    fun `CacheResult holds all fields`() {
-        val result = CacheResult(
+    fun `CacheEntry holds all fields`() {
+        val result = CacheEntry(
             uri = "/cache/file.mp4",
             fromCache = true,
             sizeBytes = 5_000_000L,

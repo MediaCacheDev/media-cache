@@ -87,7 +87,7 @@ describe("useCachedMedia — extended", () => {
       { wrapper: wrapper(cache) }
     );
     expect(result.current.status).toBe("idle");
-    expect(result.current.uri).toBeNull();
+    expect(result.current.src).toBeNull();
     expect(result.current.loading).toBe(false);
   });
 
@@ -101,9 +101,9 @@ describe("useCachedMedia — extended", () => {
       expect(result.current.loading).toBe(false);
     });
 
-    expect(result.current.result).not.toBeNull();
-    expect(result.current.result?.metadata).toBeDefined();
-    expect(result.current.result?.metadata.key).toBeTruthy();
+    expect(result.current.entry).not.toBeNull();
+    expect(result.current.entry?.metadata).toBeDefined();
+    expect(result.current.entry?.metadata.key).toBeTruthy();
   });
 
   it("URL change triggers a new fetch", async () => {

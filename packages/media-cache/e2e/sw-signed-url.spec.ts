@@ -59,13 +59,13 @@ test.describe("resolveSignedUrl — per-request", () => {
         }),
       });
       return {
-        uri: r.uri,
+        src: r.src,
         fromCache: r.fromCache,
         status: r.status,
       };
     });
 
-    expect(result.uri).toBeTruthy();
+    expect(result.src).toBeTruthy();
     expect(result.fromCache).toBe(false);
 
     const log = await getLog(page);
@@ -139,12 +139,12 @@ test.describe("resolveSignedUrl — per-request", () => {
         resolveSignedUrl: resolver,
       });
       return {
-        uri: r.uri,
+        src: r.src,
         resolverCalls: callCount,
       };
     });
 
-    expect(result.uri).toBeTruthy();
+    expect(result.src).toBeTruthy();
     expect(result.resolverCalls).toBe(2);
 
     const log = await getLog(page);
@@ -179,8 +179,8 @@ test.describe("resolveSignedUrl — config-level", () => {
       const r1 = await cache.get("asset-a.bin", { cacheKey: "asset-a.bin" });
       const r2 = await cache.get("asset-b.bin", { cacheKey: "asset-b.bin" });
       return {
-        r1Ok: !!r1.uri,
-        r2Ok: !!r2.uri,
+        r1Ok: !!r1.src,
+        r2Ok: !!r2.src,
         resolverCalls: callCount,
       };
     });
@@ -223,7 +223,7 @@ test.describe("resolveSignedUrl — config-level", () => {
         },
       });
       return {
-        ok: !!r.uri,
+        ok: !!r.src,
         configCalls,
         perRequestCalls,
       };
@@ -259,7 +259,7 @@ test.describe("resolveSignedUrl — config-level", () => {
 
       const r = await cache.get("cfg-retry.bin", { cacheKey: "cfg-retry.bin" });
       return {
-        ok: !!r.uri,
+        ok: !!r.src,
         resolverCalls: callCount,
       };
     });

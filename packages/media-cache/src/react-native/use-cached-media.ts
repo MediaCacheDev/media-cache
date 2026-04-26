@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from "react";
 import type { CacheStore, ResolveOptions, StoreEntry } from "../state-store.js";
+import type { HandleStatus } from "../types.js";
 import { useCachedEntry } from "./use-cache-state.js";
 
 /**
@@ -38,6 +39,26 @@ export interface UseCachedMediaResult {
   version: string | null;
   /** True while the entry is being resolved or downloaded. */
   loading: boolean;
+  /**
+   * Lifecycle status — mirrors the cross-platform `HandleStatus` enum
+   * used by the web `useCachedMedia` hooks, the Capacitor watcher, and the
+   * Flutter `MediaCache.watch()` Stream.
+   *
+   * On React Native this maps from the underlying `entry.resolveStatus`:
+   *
+   * - `"idle"` — no URL bound (or URL bound but no resolution attempted yet).
+   * - `"downloading"` — `resolveStatus === "resolving"` or `"downloading"`.
+   * - `"cached"` — bytes are available on disk (`entry.uri` is set).
+   * - `"error"` — most recent resolution failed.
+   *
+   * `"revalidating"` and `"revalidated"` are part of the shared enum for
+   * cross-platform parity but the RN state-store does not currently emit
+   * a hook-level "fresh bytes just landed" signal. To detect SWR
+   * revalidation on RN, watch the `version` field (or use it as the React
+   * `key` on the consumer component) — it flips on every meaningful entry
+   * mutation, including 304 TTL refreshes and 200 byte swaps.
+   */
+  status: HandleStatus;
   /** Error message from the last failed resolution, or `null`. */
   error: string | null;
   /**
@@ -96,9 +117,11 @@ function stampUri(uri: string, version: string): string {
  *      with a `#v=<etag>` fragment so RN's `RCTImageLoader` invalidates its
  *      in-memory cache and re-decodes the new on-disk bytes.
  *   2. **Idiomatic shape.** `{ src, version, loading, error, entry, refresh }`
- *      mirrors the web `useCachedMedia(url) → { uri, loading, … }` API where
- *      possible, with one rename (`uri` → `src`) to make it unambiguous that
- *      this is "what you put in `<Image>`", not a raw cache identifier.
+ *      mirrors the web `useCachedMedia(url) → { src, loading, … }` API.
+ *      The `src` field name (renamed from `uri` in April 2026) makes it
+ *      unambiguous that this is "what you put in `<Image>`", not a raw
+ *      cache identifier — and matches the field name used by Capacitor and
+ *      Flutter for cross-platform parity.
  *
  * For consumers who want the raw `StoreEntry` (no URI stamping, no `version`
  * derivation), keep using {@link useCachedEntry} directly.
@@ -123,8 +146,33 @@ export function useCachedMedia(
     entry.resolveStatus === "downloading" ||
     (!!url && entry.resolveStatus === "idle" && !entry.uri);
 
+  const status = deriveStatus(url, entry);
+
   return useMemo(
-    () => ({ src, version, loading, error: entry.error, entry, refresh }),
-    [src, version, loading, entry, refresh],
+    () => ({ src, version, loading, status, error: entry.error, entry, refresh }),
+    [src, version, loading, status, entry, refresh],
   );
+}
+
+/**
+ * Map the keyed-store `resolveStatus` (`"idle" | "resolving" | "cached" |
+ * "downloading" | "error"`) onto the cross-platform {@link HandleStatus}
+ * vocabulary used by the web hooks, Capacitor, and Flutter.
+ *
+ * `"resolving"` collapses into `"downloading"` since both represent "we're
+ * working on producing bytes for the consumer". `"revalidating"` and
+ * `"revalidated"` are not currently surfaced on RN — see {@link
+ * UseCachedMediaResult.status} for the rationale.
+ */
+function deriveStatus(
+  url: string | null | undefined,
+  entry: StoreEntry,
+): HandleStatus {
+  if (entry.error || entry.resolveStatus === "error") return "error";
+  if (entry.resolveStatus === "resolving" || entry.resolveStatus === "downloading") {
+    return "downloading";
+  }
+  if (entry.uri) return "cached";
+  if (url && entry.resolveStatus === "idle") return "downloading";
+  return "idle";
 }

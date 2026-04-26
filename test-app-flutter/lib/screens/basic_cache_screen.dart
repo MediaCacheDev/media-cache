@@ -29,7 +29,7 @@ class _FetchResult {
 class _BasicCacheScreenState extends State<BasicCacheScreen> {
   final List<_FetchResult> _results = [];
   CacheStats? _stats;
-  List<CacheEntry> _entries = [];
+  List<CacheEntryMetadata> _entries = [];
   bool _fetching = false;
   Timer? _pollTimer;
 
