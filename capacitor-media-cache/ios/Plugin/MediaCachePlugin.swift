@@ -250,7 +250,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             maxSizeBytes: config["maxSizeBytes"] as? Int64 ?? 500_000_000,
             defaultStrategy: mapStrategy(config["defaultStrategy"] as? String),
             defaultTTL: config["defaultTTL"] as? Int64 ?? -1,
-            maxConcurrentDownloads: config["maxConcurrentDownloads"] as? Int ?? 6,
+            maxConcurrentDownloads: config["maxConcurrentDownloads"] as? Int ?? 0,
             cleanupIntervalMs: config["cleanupIntervalMs"] as? Int64 ?? 3_600_000,
             debug: config["debug"] as? Bool ?? false,
             retry: retry,

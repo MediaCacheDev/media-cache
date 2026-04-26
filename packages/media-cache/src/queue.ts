@@ -27,13 +27,25 @@ interface InFlightEntry {
  * Multiple seekers requesting the same resource share a single journey to the server.
  */
 export class DownloadQueue {
+  /**
+   * Internal safety ceiling applied when the caller passes a non-positive
+   * `maxConcurrent` (`0`, `-1`, or omitted as `undefined`/`null`). The browser
+   * fetch stack already throttles per-host (typically 6 connections under
+   * HTTP/1.1, multiplexed under HTTP/2), so 64 is well above what the network
+   * stack can usefully drive. Lower values impose a strict app-level cap.
+   */
+  static readonly UNLIMITED_CONCURRENCY_CAP = 64;
+
   private queue: QueueItem[] = [];
   private active = 0;
   private maxConcurrent: number;
   private inFlight = new Map<string, InFlightEntry>();
 
-  constructor(maxConcurrent: number = 6) {
-    this.maxConcurrent = maxConcurrent;
+  constructor(maxConcurrent?: number | null) {
+    this.maxConcurrent =
+      maxConcurrent != null && maxConcurrent > 0
+        ? maxConcurrent
+        : DownloadQueue.UNLIMITED_CONCURRENCY_CAP;
   }
 
   /**

@@ -417,9 +417,7 @@ const cache = createMediaCache({
 
   // ── Concurrency ─────────────────────────────────────────────────────
   concurrency: {
-    maxConcurrent: 6,                                  // global parallel downloads
-    maxConcurrentPerHost: undefined,                   // reserved — forwarded to native, not consumed by JS yet
-    maxBandwidth: undefined,                           // reserved — e.g. "5mbps" (no JS runtime effect today)
+    maxConcurrent: undefined,                          // undefined / null / 0 / -1 = unlimited (caps internally at 64); positive int = strict app-level cap
   },
 
   // ── Retry policy (two-lane: HTTP + transport) ───────────────────────
@@ -732,7 +730,7 @@ Each `createNativeBackend()` (or `MediaCache.create()`) call creates a separate 
 | `maxSizeBytes` | `number` | `500MB` | Maximum cache size in bytes |
 | `defaultStrategy` | `CacheStrategy` | `'cache-first'` | Default strategy for `get()` |
 | `defaultTTL` | `number \| undefined` | `undefined` | Default entry TTL in seconds. `undefined` = use server headers; `0` = expire immediately; `> 0` = explicit TTL (ignores headers). See [TTL & Cache Headers](docs/ttl-and-cache-headers.md). |
-| `maxConcurrentDownloads` | `number` | `6` | Max parallel downloads |
+| `maxConcurrentDownloads` | `number` | `0` | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
 | `debug` | `boolean` | `false` | Enable debug logging |
 
 The `location` maps to platform-specific directories:
@@ -768,7 +766,7 @@ const backend = createNativeBackend({
   defaultTTL: undefined,                               // seconds; undefined = use server headers; 0 = revalidate; >0 = explicit
   ignoreServerHeaders: false,                          // when true, server Cache-Control / Expires are ignored
   includeQueryString: true,                            // include ?query in derived cache keys
-  maxConcurrentDownloads: 6,                           // parallel downloads
+  maxConcurrentDownloads: 0,                           // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
   cleanupIntervalMs: 60 * 60 * 1000,                   // ms — TTL/eviction sweep cadence
   debug: false,                                        // verbose logging
 
@@ -910,7 +908,6 @@ final cache = MediaCache(
   config: CacheConfig(
     basePath: '${dir.path}/mediacache',
     maxSizeBytes: 500 * 1024 * 1024,
-    maxConcurrentDownloads: 6,
     debug: true,
   ),
 );
@@ -948,7 +945,7 @@ final cache = MediaCache(
     defaultTTL: null,                                 // seconds; null = server headers; 0 = revalidate; >0 = explicit
     ignoreServerHeaders: false,
     includeQueryString: true,
-    maxConcurrentDownloads: 6,
+    maxConcurrentDownloads: 0,                        // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs: 3600000,                       // 1 hour
     debug: false,
 
@@ -1106,7 +1103,7 @@ const { cacheId } = await MediaCache.create({
     defaultStrategy: 'cache-first',
     evictionPolicy: 'decay',
     decayHalfLifeMs: 604_800_000,  // 7 days
-    maxConcurrentDownloads: 6,
+    maxConcurrentDownloads: 0,                        // 0 = unlimited; override per-platform below to cap
 
     // ── Web overrides ────────────────────────────────────────
     web: {
@@ -1572,7 +1569,7 @@ const { cacheId } = await MediaCache.create({
     defaultTTL: undefined,                               // seconds; undefined = server headers; 0 = revalidate; >0 = explicit
     ignoreServerHeaders: false,
     includeQueryString: true,
-    maxConcurrentDownloads: 6,
+    maxConcurrentDownloads: 0,                           // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs: 60 * 60 * 1000,
     debug: false,
 
@@ -1661,7 +1658,7 @@ const result = await MediaCache.get({
 | `maxSizeBytes` | `number` | `500MB` | All | Maximum cache size |
 | `defaultStrategy` | `CacheStrategy` | `'cache-first'` | All | Default get() strategy |
 | `defaultTTL` | `number` | `0` | All | Default TTL in ms (0 = no expiry) |
-| `maxConcurrentDownloads` | `number` | `6` | All | Max parallel downloads |
+| `maxConcurrentDownloads` | `number` | `0` | All | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
 | `debug` | `boolean` | `false` | All | Enable debug logging |
 | `evictionPolicy` | `'lru' \| 'lfu' \| 'decay'` | `'decay'` | All | Eviction policy type |
 | `decayHalfLifeMs` | `number` | `604800000` | All | Decay half-life (7 days) |
@@ -1729,7 +1726,7 @@ let cache = MediaCache(config: CacheConfig(
     maxSizeBytes: 500_000_000,                          // bytes
     defaultStrategy: .cacheFirst,                       // .cacheFirst | .networkFirst | .staleWhileRevalidate | .cacheOnly | .networkOnly
     defaultTTL: -1,                                     // seconds; -1 = server headers; 0 = revalidate; >0 = explicit
-    maxConcurrentDownloads: 6,
+    maxConcurrentDownloads: 0,                          // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs: 3_600_000,
     debug: false,
 
@@ -1844,7 +1841,7 @@ val cache = MediaCache(CacheConfig(
     maxSizeBytes = 500L * 1024 * 1024,                  // bytes
     defaultStrategy = CacheStrategy.CACHE_FIRST,        // CACHE_FIRST | NETWORK_FIRST | STALE_WHILE_REVALIDATE | CACHE_ONLY | NETWORK_ONLY
     defaultTTL = -1L,                                   // seconds; -1 = server headers; 0 = revalidate; >0 = explicit
-    maxConcurrentDownloads = 6,
+    maxConcurrentDownloads = 0,                         // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs = 3_600_000L,
     debug = false,
     ignoreServerHeaders = false,

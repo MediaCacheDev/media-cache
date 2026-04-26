@@ -15,7 +15,7 @@ describe("serializeConfig", () => {
     expect(result.maxSizeBytes).toBe(500 * 1024 * 1024);
     expect(result.defaultStrategy).toBe(0);
     expect(result.defaultTTL).toBe(-1);
-    expect(result.maxConcurrentDownloads).toBe(6);
+    expect(result.maxConcurrentDownloads).toBe(0); // 0 == unlimited
     expect(result.debug).toBe(false);
     expect(result.retryConfigJson).toBeNull();
     expect(result.evictionPolicy).toBe("decay");

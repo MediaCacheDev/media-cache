@@ -58,7 +58,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
   const emitter = new CacheEventEmitter();
   const metadata = new MetadataStore(config.storage, config.indexStorage, cacheName);
   const plugins = new PluginRunner(config.plugins ?? []);
-  const queue = new DownloadQueue(config.concurrency?.maxConcurrent ?? 6);
+  const queue = new DownloadQueue(config.concurrency?.maxConcurrent);
 
   const evictionPolicy: EvictionPolicy =
     typeof config.evictionPolicy === "object" && config.evictionPolicy !== null && config.evictionPolicy !== undefined

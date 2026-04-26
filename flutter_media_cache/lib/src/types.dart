@@ -303,6 +303,14 @@ class CacheConfig {
   /// * `0` — expire immediately (forces revalidation every time).
   /// * `> 0` — explicit TTL in seconds. Server headers are completely ignored.
   final int? defaultTTL;
+  /// Cap on concurrent in-flight downloads.
+  ///
+  /// `0` / `-1` (the default) means "unlimited" — the underlying C++
+  /// `DownloadManager` applies an internal safety ceiling (currently 64) so
+  /// the worker pool stays bounded on memory-constrained devices. HTTP/2
+  /// multiplexes over one connection per host anyway, so the OS HTTP stack
+  /// throttles long before this cap is reached. Set a positive integer to
+  /// impose a strict app-level cap (e.g. `2` on metered connections).
   final int maxConcurrentDownloads;
   final int cleanupIntervalMs;
   final bool debug;
@@ -373,7 +381,7 @@ class CacheConfig {
     this.maxSizeBytes = 500 * 1024 * 1024,
     this.defaultStrategy = CacheStrategy.cacheFirst,
     this.defaultTTL,
-    this.maxConcurrentDownloads = 6,
+    this.maxConcurrentDownloads = 0,
     this.cleanupIntervalMs = 3600000,
     this.debug = false,
     this.retry,

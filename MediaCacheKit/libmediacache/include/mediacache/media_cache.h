@@ -52,7 +52,18 @@ struct MediaCacheConfig {
     int64_t maxCacheSize = 500 * 1024 * 1024;  // 500MB
     CacheStrategy defaultStrategy = CacheStrategy::CacheFirst;
     int64_t defaultTTL = -1;  // kTtlUnset: use server headers by default
-    int maxConcurrentDownloads = 6;
+    /**
+     * Cap on concurrent in-flight downloads.
+     *
+     * `<= 0` (the default) means "unlimited" — internally clamped by the
+     * `DownloadManager` to a generous safety ceiling so the worker pool stays
+     * bounded on memory-constrained devices (see
+     * `DownloadManager::kUnlimitedConcurrencyCap`). HTTP/2 multiplexes over
+     * one connection per host anyway, so in practice the OS HTTP stack
+     * throttles long before this cap is reached. Set a positive integer to
+     * impose a strict app-level cap (e.g. `2` on metered connections).
+     */
+    int maxConcurrentDownloads = 0;
     int64_t cleanupIntervalMs = 3600000;
     bool debug = false;
     bool ignoreServerHeaders = false;

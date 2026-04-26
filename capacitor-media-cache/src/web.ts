@@ -182,7 +182,8 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       defaultTtl: resolved.defaultTTL,
       ignoreServerHeaders: resolved.ignoreServerHeaders,
       concurrency: {
-        maxConcurrent: resolved.maxConcurrentDownloads ?? 6,
+        // 0 / -1 / undefined = unlimited (DownloadQueue caps internally at 64).
+        maxConcurrent: resolved.maxConcurrentDownloads,
       },
       cleanupInterval: resolved.cleanupIntervalMs,
       debug: resolved.debug,

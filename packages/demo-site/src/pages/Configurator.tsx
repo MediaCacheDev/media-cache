@@ -581,7 +581,7 @@ const TOGGLE_FEATURES: ToggleOption[] = [
 
 const NUMBER_OPTIONS: NumberOption[] = [
   { id: "maxSize", label: "Max Cache Size (MB)", icon: "\uD83D\uDCBE", value: 500, min: 10, max: 5000, step: 50, unit: "MB" },
-  { id: "maxConcurrent", label: "Max Concurrent Downloads", icon: "\u2B07\uFE0F", value: 6, min: 1, max: 20, step: 1 },
+  { id: "maxConcurrent", label: "Max Concurrent Downloads (0 = unlimited)", icon: "\u2B07\uFE0F", value: 0, min: 0, max: 20, step: 1 },
   { id: "defaultTtl", label: "Default TTL (days)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 365, step: 1, unit: "days" },
 ];
 
@@ -709,8 +709,9 @@ function generateJsCode(ctx: ConfigContext): GeneratedCode {
 
   const maxSize = ctx.numbers.maxSize ?? 500;
   configLines.push(`  maxCacheSize: ${maxSize} * 1024 * 1024,`);
-  const mc = ctx.numbers.maxConcurrent ?? 6;
-  if (mc !== 6) configLines.push(`  concurrency: { maxConcurrent: ${mc} },`);
+  const mc = ctx.numbers.maxConcurrent ?? 0;
+  // 0 (the new default) means "unlimited"; only emit the line when the user picks a real cap.
+  if (mc > 0) configLines.push(`  concurrency: { maxConcurrent: ${mc} },`);
   const ttlDays = ctx.numbers.defaultTtl ?? 0;
   if (ttlDays > 0) configLines.push(`  defaultTtl: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
   if (ctx.toggles.ignoreServerHeaders) configLines.push(`  ignoreServerHeaders: true,`);

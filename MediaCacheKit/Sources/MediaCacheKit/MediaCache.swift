@@ -219,6 +219,14 @@ public struct CacheConfig: @unchecked Sendable {
     /// - `0` — expire immediately (forces revalidation every time).
     /// - `> 0` — explicit TTL in seconds. Server headers are completely ignored.
     public let defaultTTL: Int64
+    /// Cap on concurrent in-flight downloads.
+    ///
+    /// `0` (the default) means "unlimited" — the underlying C++ `DownloadManager`
+    /// applies an internal safety ceiling (currently 64) so the worker pool stays
+    /// bounded. HTTP/2 multiplexes over one connection per host anyway, so the
+    /// OS HTTP stack throttles long before this cap is reached. Set a positive
+    /// integer to impose a strict app-level cap (e.g. `2` on metered connections).
+    /// Negative values are treated as `0`.
     public let maxConcurrentDownloads: Int
     public let cleanupIntervalMs: Int64
     public let debug: Bool
@@ -251,7 +259,7 @@ public struct CacheConfig: @unchecked Sendable {
         maxSizeBytes: Int64 = 500_000_000,
         defaultStrategy: CacheStrategy = .cacheFirst,
         defaultTTL: Int64 = -1,
-        maxConcurrentDownloads: Int = 6,
+        maxConcurrentDownloads: Int = 0,
         cleanupIntervalMs: Int64 = 3_600_000,
         debug: Bool = false,
         retry: RetryConfig? = nil,

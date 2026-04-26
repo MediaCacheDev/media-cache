@@ -338,8 +338,9 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         cfg.defaultTTL = (ttlVal && ttlVal != [NSNull null]) ? [ttlVal longLongValue] : -1;
     }
 
-    int mcd = intArg(args, @"maxConcurrentDownloads", 6);
-    if (mcd > 0) cfg.maxConcurrentDownloads = mcd;
+    // 0 / negative = unlimited (C++ default); positive = strict cap.
+    int mcd = intArg(args, @"maxConcurrentDownloads", 0);
+    cfg.maxConcurrentDownloads = mcd > 0 ? mcd : 0;
 
     int64_t cim = llArg(args, @"cleanupIntervalMs");
     if (cim > 0) cfg.cleanupIntervalMs = cim;

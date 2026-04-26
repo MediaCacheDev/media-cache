@@ -94,7 +94,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 } else CacheStrategy.CACHE_FIRST
                 val defaultTTL = if (config.hasKey("defaultTTL")) config.getDouble("defaultTTL").toLong() else -1L
                 val maxConcurrentDownloads = if (config.hasKey("maxConcurrentDownloads"))
-                    config.getInt("maxConcurrentDownloads") else 6
+                    config.getInt("maxConcurrentDownloads") else 0
                 val cleanupIntervalMs = if (config.hasKey("cleanupIntervalMs"))
                     config.getDouble("cleanupIntervalMs").toLong() else 3_600_000L
                 val debug = config.hasKey("debug") && config.getBoolean("debug")

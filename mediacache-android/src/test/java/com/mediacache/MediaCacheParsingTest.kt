@@ -240,7 +240,7 @@ class MediaCacheParsingTest {
         assertEquals(500L * 1024 * 1024, config.maxSizeBytes)
         assertEquals(CacheStrategy.CACHE_FIRST, config.defaultStrategy)
         assertEquals(-1L, config.defaultTTL)
-        assertEquals(6, config.maxConcurrentDownloads)
+        assertEquals(0, config.maxConcurrentDownloads) // 0 == unlimited
         assertNull(config.retry)
         assertFalse(config.ignoreServerHeaders)
     }

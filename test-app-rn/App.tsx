@@ -30,7 +30,6 @@ async function buildCache(): Promise<MediaCacheBackend> {
       name: 'mediacache',
       location: 'cache',
       maxSizeBytes: 100 * 1024 * 1024,
-      maxConcurrentDownloads: 6,
       debug: true,
     });
     console.log('[MediaCache] Native backend loaded, instanceId:', nativeBackend.cacheInstanceId);

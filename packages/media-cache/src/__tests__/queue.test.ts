@@ -155,5 +155,46 @@ describe("Download Queue", () => {
       expect(maxConcurrent).toBeLessThanOrEqual(3);
       expect(fetcher).toHaveBeenCalledTimes(6);
     });
+
+    it.each<[string, number | null | undefined]>([
+      ["undefined (default)", undefined],
+      ["null", null],
+      ["0", 0],
+      ["-1", -1],
+    ])(
+      "treats maxConcurrent=%s as unlimited (caps at the safety ceiling)",
+      async (_label, maxConcurrent) => {
+        let peak = 0;
+        let inflight = 0;
+
+        const fetcher = vi.fn(async () => {
+          inflight++;
+          peak = Math.max(peak, inflight);
+          await new Promise((r) => setTimeout(r, 10));
+          inflight--;
+          const body = new TextEncoder().encode("ok");
+          return new Response(body, {
+            status: 200,
+            headers: { "Content-Length": String(body.byteLength) },
+          });
+        });
+
+        const cache = createMediaCache({
+          storage: new MemoryStorageAdapter(),
+          request: fetcher,
+          concurrency:
+            maxConcurrent === undefined ? undefined : { maxConcurrent },
+        });
+
+        const requests = Array.from({ length: 20 }, (_, i) =>
+          cache.get(`https://cdn.example.com/${i}.jpg`),
+        );
+        await Promise.all(requests);
+
+        expect(peak).toBeGreaterThan(6);
+        expect(peak).toBeLessThanOrEqual(64);
+        expect(fetcher).toHaveBeenCalledTimes(20);
+      },
+    );
   });
 });

@@ -44,7 +44,7 @@ Genuinely open items surfaced in the same sweep (now tracked in the progress tra
 | C9 | RN Web `<CachedVideo>` + SW range-serving Playwright cases | ⏳ Open — folds into C5 harness. See §I + TEST_MATRIX §21c. |
 | C10 | RN Web + Capacitor Web eviction-under-config-shape tests (2 cases per target) | ⏳ Open — surfaced in 2026-04-25 sweep. See §I + TEST_MATRIX §21c. |
 | C11 | Decision: ship a tester `media-cache-sw.ts` for `test-app-rn` Web, or document BYO-SW + leave to consumers | ⏳ Open — surfaced in 2026-04-25 sweep. See §I + TEST_MATRIX §21c. |
-| E  | Dead/unwired config fields (`maxConcurrentPerHost`, `maxBandwidth`, JS `retryOnReconnect`) | ✅ Documented honestly in TSDoc (marked "Reserved" / "no runtime effect today"). No removal — would break forward-compatibility of hybrid SDKs that forward configs to native. `verifyIntegrity` removed entirely along with the rest of the integrity surface (§D). JS `retryOnReconnect` now fully wired end-to-end via the unified `RetryConfig` (see A7). |
+| E  | Dead/unwired config fields (`maxConcurrentPerHost`, `maxBandwidth`, JS `retryOnReconnect`) | ✅ Resolved (2026-04-26). `maxConcurrentPerHost` and `maxBandwidth` **removed entirely** from `ConcurrencyConfig` — the former is HTTP/2's job (one connection per host, multiplexed), the latter belongs at the HTTP-client layer (custom `PlatformHttp` / custom `request`), not in a cache. `verifyIntegrity` had already been removed alongside the integrity surface (§D). JS `retryOnReconnect` is fully wired end-to-end via the unified `RetryConfig` (see A7). Same sweep also dropped the dead-end `maxConcurrentDownloads = 6` default in favour of "0 / -1 = unlimited (caps internally at 64 worker threads); positive int = strict cap" — see §J. |
 | —  | Publish-path parity (Android AAR → `mavenLocal` / Maven Central; iOS XCFramework → local CocoaPods spec repo / CocoaPods trunk) | ✅ Done — `make build-aar` + `make build-xcframework` produce the exact artifacts that will be published, and every tester app now resolves them from the per-user local registry (no symlinks, no vendored source). Dev ↔ prod flow is 1:1. See README §Packaging & Distribution. |
 | —  | Tester-app e2e on all 5 apps × iOS + Android (plugin system) | ✅ Done — `make e2e-ios` (all 5) + `make e2e-android` (all 5) green. Ionic iOS needed a `MainViewController` subclass of `CAPBridgeViewController` to register the tester-only `DemoPluginCountersPlugin` programmatically (local Podfile pod → not in `packageClassList` → bridge doesn't auto-register). Pattern now documented in README §Installing Cache Plugins. |
 | —  | SW `precacheOnInstall` | ⏳ Open — keep as documented escape hatch or drop |
@@ -228,7 +228,7 @@ This preserves the option without making a false built-in security promise.
 
 | Surface | File:line | Status |
 |---|---|---|
-| `ConcurrencyConfig.maxConcurrentPerHost` / `maxBandwidth` | `types.ts:269–273` | ✅ TSDoc-annotated as "Reserved — no runtime effect today". |
+| ~~`ConcurrencyConfig.maxConcurrentPerHost` / `maxBandwidth`~~ | ~~`types.ts:269–273`~~ | ✅ Removed entirely (2026-04-26). Per-host throttling is HTTP/2's job; bandwidth shaping belongs at the HTTP-client layer (custom `PlatformHttp` / custom `request`), not the cache. See §J. |
 | `MediaCacheConfig.videoChunking` | `types.ts:247–253` | ✅ TSDoc-annotated (honoured by native, ignored by JS). |
 | `RetryConfig.retryOnReconnect` (JS) | `types.ts` | ✅ Fully wired end-to-end via the unified `RetryConfig` (2026-04). See A7. |
 | ~~`MediaCacheConfig.verifyIntegrity` / `CacheRequestOptions.verifyIntegrity`~~ | ~~`types.ts`~~ | ✅ Removed 2026-04 along with the rest of the integrity surface (§D). |
@@ -370,3 +370,34 @@ Mirroring TEST_MATRIX §21e — same numbering:
 - **Flutter Web** — by design (see above).
 - **React Native macOS / Windows** — `react-native-windows` and `react-native-macos` are theoretically callable through `createReactNativeCache`'s `macos` / `windows` backend slots, but neither is shipped or supported. Those slots exist for forward-compatibility only and stay unverified at v1.0.0.
 - **Web SW versioning / upgrade flows** — covered by the JS-core `sw-register` tests; the hybrid wrappers just call into it.
+
+---
+
+## J. Concurrency config cleanup (2026-04-26)
+
+**Removed (breaking change, but clean — these fields had zero runtime effect):**
+- `ConcurrencyConfig.maxConcurrentPerHost` — declared on the public type since the early design doc, never wired to the JS `DownloadQueue` or any native SDK. Per-host throttling is HTTP/2's responsibility (one connection per host, multiplexed) and the dual-spec problem of doing it in user-space (TCP socket pool ↔ TLS sessions ↔ keep-alive recycling) is not a cache concern. Removed from `packages/media-cache/src/types.ts`, design doc, and README.
+- `ConcurrencyConfig.maxBandwidth` — declared since the early design doc as a `"5mbps"` string field, never enforced by any runtime. Bandwidth shaping requires per-byte accounting across every active download, OS-level QoS hooks, and per-platform APIs that no two SDK targets agree on. Apps that need bandwidth caps should impose them at the HTTP-client layer (custom `PlatformHttp` on native, custom `request` on JS), where the responsibility actually lives. Removed from `packages/media-cache/src/types.ts`, design doc §10 ("Bandwidth Throttling — out of scope, removed"), and README.
+
+**Changed (default flip, conservative):**
+- `MediaCacheConfig.maxConcurrentDownloads` (and the JS `concurrency.maxConcurrent` equivalent) now defaults to `0`, which the underlying download queue treats as "unlimited" — i.e. **no app-imposed cap**. The previous default of `6` was a guess that pre-dated the HTTP/2 era and was forwarded to native unchanged; it artificially throttled apps that wanted to drive a product grid or a long prefetch. New semantics:
+  - `undefined` / `null` / `0` / `-1` → "unlimited" → the queue clamps internally at a generous safety ceiling (`DownloadQueue.UNLIMITED_CONCURRENCY_CAP` in JS = 64; `DownloadManager::kUnlimitedConcurrencyCap` in C++ = 64) so the worker pool stays bounded on memory-constrained devices, but the OS HTTP stack is in charge of deciding what's actually sensible.
+  - Positive integer → strict app-level cap (e.g. `2` on metered connections).
+  - The clamp is well above what TCP / HTTP can usefully drive on a mobile device (HTTP/2 multiplexes over one connection per host; HTTP/1.1 user agents typically cap at ~6 connections per host anyway), so in practice "unlimited" means "the network stack throttles, not us".
+
+**Why this is safe to ship:**
+- `maxConcurrentPerHost` and `maxBandwidth` were the textbook definition of dead code — every consumer that set them was getting **silently no behaviour change**. Removing them eliminates a user-facing lie. No SDK was branching on either field.
+- The `maxConcurrentDownloads` default flip is a behaviour change but a strictly more permissive one: every existing config that explicitly set `maxConcurrentDownloads: N` (positive `N`) keeps working unchanged. Configs that relied on the implicit `6` default now get "unlimited up to 64", which is what the field name implies. We considered the alternative ("keep `6` as a default, treat `0` as unlimited") but the dishonesty of an arbitrary cap that nobody asked for outweighed the surprise of "downloads now run at the speed the network allows".
+- The internal safety ceiling of 64 means the worst case ("user opts into unlimited and submits 1000 requests") is bounded — the queue holds the rest until slots free up, exactly like before.
+- Tests added: 4 new Vitest cases in `queue.test.ts` covering `maxConcurrent` of `undefined` / `null` / `0` / `-1` all routing to the safety-ceiling path. C++ `DownloadManager::start()` clamps `<= 0` defensively (would otherwise spawn 0 workers and deadlock the queue).
+
+**Files touched (one focused commit):**
+- C++: `libmediacache/include/mediacache/{media_cache,download_manager}.h` (default + `kUnlimitedConcurrencyCap`), `libmediacache/src/download_manager.cpp` (clamp in `start()`).
+- Android SDK: `mediacache-android/src/main/java/com/mediacache/MediaCache.kt` (default + KDoc).
+- iOS SDK: `MediaCacheKit/Sources/MediaCacheKit/MediaCache.swift` (default + Swift doc).
+- JS package: `packages/media-cache/src/{types,queue,media-cache}.ts` (remove dead fields, accept `null`, internal clamp).
+- React Native bridge: `media-cache-react-native/src/{types,MediaCache}.ts` + Android/iOS module defaults.
+- Flutter plugin: `flutter_media_cache/lib/src/types.dart` (default + dartdoc) + Android/iOS plugin defaults.
+- Capacitor plugin: `capacitor-media-cache/src/{definitions,web}.ts` (TSDoc + plumb-through) + Android/iOS plugin defaults.
+- Demo + tester apps: `packages/demo-site/src/pages/Configurator.tsx` (slider min `1` → `0` "unlimited"), all 5 tester apps drop the redundant `maxConcurrentDownloads: 6` overrides.
+- Docs: `README.md` (4 quickstarts × 2 sections each), `media-cache-design.md` §10 (rewritten), `capacitor-media-cache/README.md`.

@@ -717,13 +717,21 @@ When an app requests 200 images simultaneously (e.g., a product grid), the cache
 ```javascript
 createMediaCache({
   concurrency: {
-    maxConcurrent: 6,          // max simultaneous downloads
-    maxConcurrentPerHost: 4    // max per origin (respects HTTP/2 limits)
+    // 0 / -1 / null / undefined = unlimited (caps internally at 64 to keep the
+    // pre-spawned worker pool bounded on memory-constrained devices); positive
+    // int = strict app-level cap.
+    maxConcurrent: 0,
   }
 })
 ```
 
 Downloads beyond the limit are **queued** and processed as slots become available.
+
+> **Removed (2026-04-25):** `maxConcurrentPerHost` and `maxBandwidth` were
+> declared on `ConcurrencyConfig` but never wired to the JS or native runtimes.
+> Per-host concurrency is HTTP/2's responsibility (one connection per host,
+> multiplexed) and bandwidth shaping is out of scope for a cache. Both fields
+> were removed from the public type to keep the API honest.
 
 ## Priority Queue
 
@@ -803,19 +811,19 @@ const queueState = cache.getQueueState()
 // }
 ```
 
-## Bandwidth Throttling (Optional)
+## Bandwidth Throttling (out of scope — removed)
 
-Limit total bandwidth used by the cache:
-
-```javascript
-createMediaCache({
-  concurrency: {
-    maxBandwidth: "5mbps"      // total bandwidth budget
-  }
-})
-```
-
-This prevents the cache from saturating the network, leaving bandwidth for API calls and other app traffic. Particularly important on mobile networks.
+> Earlier drafts proposed a `concurrency.maxBandwidth: "5mbps"` field for
+> shaping total cache bandwidth. **Rejected and removed (2026-04-25).**
+> Bandwidth shaping is not a cache responsibility — it requires accurate
+> per-byte accounting across every active download, OS-level priority/QoS
+> hooks for fairness with the rest of the app's traffic, and per-platform
+> APIs (`URLSessionConfiguration.timeoutIntervalForResource` / Android
+> `OkHttpClient.Builder().bandwidthMeter()` / browser fetch + readable
+> streams with manual back-pressure) that no two SDK targets agree on.
+> Apps that need bandwidth caps should impose them at the HTTP-client layer
+> (e.g. inject a custom `PlatformHttp` on native, a custom `request` fetcher
+> on JS) where the responsibility actually lives.
 
 
 ---

@@ -273,7 +273,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val maxSizeBytes = call.long("maxSizeBytes")
         val defaultStrategy = call.argument<Int>("defaultStrategy") ?: 0
         val defaultTTL = call.argument<Number>("defaultTTL")?.toLong() ?: -1L
-        val maxConcurrentDownloads = call.argument<Int>("maxConcurrentDownloads") ?: 6
+        val maxConcurrentDownloads = call.argument<Int>("maxConcurrentDownloads") ?: 0
         val cleanupIntervalMs = call.long("cleanupIntervalMs")
         val debug = call.argument<Int>("debug") ?: 0
         val ignoreServerHeaders = call.argument<Int>("configIgnoreServerHeaders") ?: 0

@@ -28,7 +28,6 @@ const { cacheId } = await MediaCache.create({
     name: 'my-app-cache',
     maxSizeBytes: 500 * 1024 * 1024,
     defaultStrategy: 'cache-first',
-    maxConcurrentDownloads: 6,
     debug: false,
   },
 });

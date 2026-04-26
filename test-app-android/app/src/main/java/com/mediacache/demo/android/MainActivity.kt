@@ -68,7 +68,6 @@ class MainActivity : ComponentActivity() {
         cache = MediaCache(CacheConfig(
             basePath = cacheDir.resolve("mediacache").absolutePath,
             maxSizeBytes = 100L * 1024 * 1024,
-            maxConcurrentDownloads = 6,
             debug = true,
         ))
         val cacheInstance = cache!!

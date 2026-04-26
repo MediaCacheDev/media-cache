@@ -52,7 +52,6 @@ class _DemoHomeState extends State<DemoHome> {
       config: CacheConfig(
         basePath: basePath,
         maxSizeBytes: 100 * 1024 * 1024,
-        maxConcurrentDownloads: 6,
         debug: true,
       ),
     );

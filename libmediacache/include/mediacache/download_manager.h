@@ -79,8 +79,18 @@ using CompletionCallback = std::function<void(const DownloadResult&)>;
 
 class DownloadManager {
 public:
+    /**
+     * Internal safety ceiling applied when the caller passes `maxConcurrent <= 0`
+     * ("unlimited"). Worker threads are pre-spawned, so an unbounded value would
+     * either deadlock (0 → no workers) or exhaust system resources. 64 is well
+     * above what TCP/HTTP can usefully drive on a mobile device — HTTP/2
+     * multiplexes over one connection per host, and HTTP/1.1 user agents
+     * typically cap at 6 concurrent connections per host anyway.
+     */
+    static constexpr int kUnlimitedConcurrencyCap = 64;
+
     DownloadManager(RangeStore& store, TeeBuffer& teeBuffer,
-                    std::shared_ptr<PlatformHttp> http, int maxConcurrent = 6,
+                    std::shared_ptr<PlatformHttp> http, int maxConcurrent = 0,
                     RetryPolicy retryPolicy = {},
                     ConnectivityObserver* connectivity = nullptr);
     ~DownloadManager();

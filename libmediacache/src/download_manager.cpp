@@ -40,8 +40,12 @@ void DownloadManager::start() {
         if (running_) return;
         running_ = true;
     }
-    workers_.reserve(maxConcurrent_);
-    for (int i = 0; i < maxConcurrent_; i++) {
+    // Treat <= 0 as "unlimited" — clamp to the safety ceiling so the worker
+    // pool stays bounded (mobile-friendly) and a 0 value never deadlocks the
+    // queue with no workers spawned. See header doc for kUnlimitedConcurrencyCap.
+    int effective = maxConcurrent_ > 0 ? maxConcurrent_ : kUnlimitedConcurrencyCap;
+    workers_.reserve(effective);
+    for (int i = 0; i < effective; i++) {
         workers_.emplace_back(&DownloadManager::workerLoop, this);
     }
 }

@@ -65,7 +65,6 @@ function buildCacheConfig(): CacheConfig {
     name: 'mediacache_ionic',
     maxSizeBytes: 100 * 1024 * 1024,
     defaultStrategy: 'cache-first',
-    maxConcurrentDownloads: 6,
     debug: true,
 
     // Native (iOS/Android): string shorthand + serializable params → C++ core

@@ -211,7 +211,19 @@ data class CacheConfig(
      * - `> 0` — explicit TTL in seconds. Server headers are completely ignored.
      */
     val defaultTTL: Long = -1,
-    val maxConcurrentDownloads: Int = 6,
+    /**
+     * Cap on concurrent in-flight downloads.
+     *
+     * `0` (the default) means "unlimited" — the underlying C++ `DownloadManager`
+     * applies an internal safety ceiling (currently 64) so the worker pool stays
+     * bounded on memory-constrained devices. HTTP/2 multiplexes over one
+     * connection per host anyway, so the OS HTTP stack throttles long before
+     * this cap is reached. Set a positive integer to impose a strict app-level
+     * cap (e.g. `2` on metered connections).
+     *
+     * Negative values are treated as `0`.
+     */
+    val maxConcurrentDownloads: Int = 0,
     val cleanupIntervalMs: Long = 3_600_000,
     val debug: Boolean = false,
     val ignoreServerHeaders: Boolean = false,

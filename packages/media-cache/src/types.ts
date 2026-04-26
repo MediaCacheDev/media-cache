@@ -275,25 +275,18 @@ export interface MediaCacheConfig {
 
 /** Concurrency configuration. */
 export interface ConcurrencyConfig {
-  /** Maximum concurrent network requests across all hosts. Honoured by JS download queue. */
-  maxConcurrent?: number;
   /**
-   * Maximum concurrent network requests per host.
+   * Cap on concurrent in-flight downloads across all hosts.
    *
-   * **Implementation status:** Reserved — forwarded to native SDKs but currently
-   * not consumed by the pure-JS download queue (which caps only on the
-   * global `maxConcurrent`). Planned for the JS side; has no effect today on
-   * browser/JS-only deployments.
+   * `undefined` / `null` / `0` / `-1` (the default) means "unlimited" — the
+   * `DownloadQueue` applies an internal safety ceiling
+   * (`DownloadQueue.UNLIMITED_CONCURRENCY_CAP`, currently 64) so the queue
+   * stays bounded. The browser fetch stack already throttles per-host (~6
+   * connections under HTTP/1.1, multiplexed under HTTP/2), so the cap is
+   * almost never hit in practice. Set a positive integer to impose a strict
+   * app-level cap (e.g. `2` on metered connections).
    */
-  maxConcurrentPerHost?: number;
-  /**
-   * Global bandwidth cap (e.g. `"5mbps"`).
-   *
-   * **Implementation status:** Reserved — not consumed by the current JS or
-   * native implementations. Present on the type so consumers can write
-   * forward-compatible configs; no runtime effect today.
-   */
-  maxBandwidth?: string;
+  maxConcurrent?: number | null;
 }
 
 /** Per-status-code retry behaviour. */
