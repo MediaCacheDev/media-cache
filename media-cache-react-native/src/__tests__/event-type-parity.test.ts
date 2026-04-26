@@ -1,0 +1,71 @@
+import { describe, it, expect } from "vitest";
+import { EVENT_TYPE_MAP } from "../MediaCache";
+
+/**
+ * Parity test for `EVENT_TYPE_MAP` integer values.
+ *
+ * These integer values MUST match the C++ canonical enum at
+ * `libmediacache/include/mediacache/event_emitter.h` byte-for-byte. The
+ * native bridge serialises events using the integer value, and the JS
+ * side looks them up from this map. A drift on either side silently
+ * delivers the wrong event type to consumers.
+ *
+ * Lock the pairs down here so that:
+ *   1. Reordering the C++ enum (without updating the TS map) breaks CI.
+ *   2. Adding a new event without updating one side breaks CI.
+ *   3. Renumbering anything (e.g. inserting a new entry mid-sequence)
+ *      breaks CI.
+ *
+ * Mirror tests:
+ *   - `mediacache-android/src/test/java/com/mediacache/EventTypeMappingTest.kt`
+ *   - `MediaCacheKit/Tests/MediaCacheKitTests/EventTypeParityTests.swift`
+ *   - `flutter_media_cache/test/event_type_parity_test.dart`
+ */
+describe("EVENT_TYPE_MAP — C++ canonical-enum parity", () => {
+  // Source of truth: the C++ canonical enum order.
+  // If you add a new event in C++, append it here AND in every mirror test.
+  const expected: Array<readonly [string, number]> = [
+    ["mediaRequested", 0],
+    ["downloadStarted", 1],
+    ["downloadProgress", 2],
+    ["downloadCompleted", 3],
+    ["downloadFailed", 4],
+    ["downloadCancelled", 5],
+    ["cacheHit", 6],
+    ["cacheMiss", 7],
+    ["cacheStored", 8],
+    ["cacheEvicted", 9],
+    ["cacheExpired", 10],
+    ["cacheInvalidated", 11],
+    ["cacheCleared", 12],
+    ["cacheSyncOrphaned", 13],
+    ["cacheSyncCompleted", 14],
+    ["error", 15],
+    ["entryRevalidated", 16],
+  ] as const;
+
+  it("has exactly the canonical set of 17 keys", () => {
+    expect(Object.keys(EVENT_TYPE_MAP).sort()).toEqual(
+      expected.map(([name]) => name).sort(),
+    );
+  });
+
+  it.each(expected)("maps %s → %d (matches C++ canonical enum)", (name, value) => {
+    expect(EVENT_TYPE_MAP[name as keyof typeof EVENT_TYPE_MAP]).toBe(value);
+  });
+
+  it("has dense, contiguous integer values starting at 0", () => {
+    const values = expected.map(([, v]) => v);
+    expect(values[0]).toBe(0);
+    for (let i = 0; i < values.length - 1; i++) {
+      expect(values[i + 1] - values[i]).toBe(1);
+    }
+  });
+
+  it("the actual EVENT_TYPE_MAP integer values are dense and unique", () => {
+    const ints = Object.values(EVENT_TYPE_MAP).sort((a, b) => a - b);
+    expect(new Set(ints).size).toBe(ints.length); // unique
+    expect(ints[0]).toBe(0);
+    expect(ints[ints.length - 1]).toBe(ints.length - 1); // dense from 0
+  });
+});

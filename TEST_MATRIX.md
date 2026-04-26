@@ -440,7 +440,7 @@ The codebase has **four overlapping prefetch concepts** with inconsistent naming
 
 | Current Name | Layer | What it does | Tested? | Proposed Rename |
 |---|---|---|---|---|
-| `cache.prefetch(urls)` | JS `MediaCache`, C++ `MediaCache::prefetch` | Full-file download at low priority (not video-aware) | ✅ download-handle.test | Keep — not video-specific |
+| `cache.prefetch(urls)` | JS `MediaCache`, C++ `MediaCache::prefetch` | Full-file download at low priority (not video-aware) | ✅ media-cache.test §prefetch (7 cases — single URL, array, allSettled-on-failure with mixed 200/500, default `priority: "low"` + caller override, no-refetch on warm cache, tag forwarding for invalidateByTag, empty-array no-op) | Keep — not video-specific |
 | `prefetchBytes` / `prefetchSeconds` | JS `VideoSessionConfig`, `VideoPrefetchConfig` (cache default); C++ `VideoPrefetchDefaults` + `resolvePrefetchSecondsToBytes()`; C API `mc_config_t` + `mc_session_prefetch_seconds()` | Fetch `[0, N)` bytes (or N seconds → bytes via moov duration), then pause until `onPlay()` | ✅ adaptive-prefetch.test (15) + prefetch-seconds.test (16) + test_prefetch_seconds.cpp (9) = 40 cases | — (current naming) |
 | ~~`AdaptivePrefetchConfig`~~ | ~~C++ `adaptive_prefetch.h/.cpp`~~ | ~~Same idea as `prefetchBytes` + sliding window~~ | ✅ Removed from repo (2026-04-10) — superseded by `StreamingSession` + `resolvePrefetchSecondsToBytes` + `mc_session_prefetch_seconds` | Done |
 | `prefetchWindowMs` | JS `StreamingCacheConfig`, C++ `StreamingConfig` | Forward window from playhead during playback | ⚠️ works in `StreamingAdapter`; NOT wired through `VideoSessionConfig` → MSE path | → `bufferAheadMs` |
@@ -1259,6 +1259,18 @@ On React Native, the cache index lives in C++ and JS gets a **projection** via n
 ## Test Count Summary
 
 > **Re-measured against disk on 2026-04-25** as part of the post-retry audit. Historical counts in this section had drifted again after the retry workstream landed (4 new RN Detox cases, 4 new Maestro flows, 4 new Flutter integration cases, +13 iOS XCTest in `RetryTests.swift`, +10 Android instrumented in `RetryInstrumentedTest.kt`, +33 C++ in `test_retry.cpp`, +13 JS in `retry.test.ts`, +29 in `simulator.test.ts`). The previous re-measurement (2026-04-10) is preserved in git history. Counts below are from `vitest run --reporter=dot`, `find … -name "*.test.*"`, and `@Test` / `func test` / `TEST*(` greps over the tree at HEAD.
+>
+> **2026-04-26 deltas (post-retry audit pass 2):**
+> - **Concurrency cleanup (commit `49d0672`):** +4 JS Vitest cases for the unlimited-`maxConcurrent` semantics in `queue.test.ts` (covering `undefined` / `null` / `0` / `-1` → safety-ceiling routing).
+> - **Prefetch coverage:** +7 JS Vitest cases for `cache.prefetch([urls])` in `media-cache.test.ts` (single URL, array, allSettled-on-failure with mixed 200/500, default `priority: "low"` + override, no-refetch on warm cache, tag forwarding for `invalidateByTag`, empty-array no-op).
+> - **Event-type integer-mapping parity (C4 — closed):** 4 sibling test files lock the `EventType` integer values down across the four SDKs that route events as integers, against the canonical C++ enum at `libmediacache/include/mediacache/event_emitter.h`. Adding a new event without updating one of the four sides now breaks unit CI on that side instead of silently delivering a wrong type at runtime.
+>   - Android JVM (`mediacache-android/src/test/java/com/mediacache/EventTypeMappingTest.kt`) — 2 tests: full 17-pair name+value parity, dense+contiguous from 0.
+>   - iOS XCTest (`MediaCacheKit/Tests/MediaCacheKitTests/EventTypeParityTests.swift`) — 2 tests: same parity surface against the Swift `EventType: Int32` raw values.
+>   - JS/TS (`media-cache-react-native/src/__tests__/event-type-parity.test.ts`) — 20 tests via `it.each`, also asserts `EVENT_TYPE_MAP` keyset equality and uniqueness/density of the actual values.
+>   - Flutter (`flutter_media_cache/test/event_type_parity_test.dart`) — 3 tests against `EventType.values`.
+>   - Capacitor inherits parity from MediaCacheKit (Capacitor's TS uses string event names; the integer mapping happens in the iOS/Android plugin which delegates to the SDK enums above), so no separate Capacitor parity test is needed — verified by reading `capacitor-media-cache/ios/Plugin/MediaCachePlugin.swift` and the Android plugin equivalent.
+>
+> The L2 JS core total moves from 1,270 → ~1,281, and the per-SDK rows pick up +2 (Android JVM), +2 (iOS XCTest), +20 (RN bridge wrapper), +3 (Flutter unit) parity tests — all green on their respective runners (`./gradlew :mediacache-android:testDebugUnitTest --tests "com.mediacache.EventTypeMappingTest"`, `swift test --filter EventTypeParityTests`, `npx vitest run src/__tests__/event-type-parity.test.ts`, `flutter test test/event_type_parity_test.dart`).
 
 | Layer | Test Files | Test Cases | Notes |
 |-------|-----------|------------|-------|

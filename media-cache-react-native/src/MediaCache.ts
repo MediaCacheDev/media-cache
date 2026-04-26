@@ -27,7 +27,13 @@ const STRATEGY_MAP: Record<CacheStrategy, number> = {
   'network-only': 4,
 };
 
-const EVENT_TYPE_MAP: Record<EventType, number> = {
+/**
+ * Maps {@link EventType} string names to the integer values used by the
+ * native bridge. Exported for parity testing against the C++ canonical
+ * enum at `libmediacache/include/mediacache/event_emitter.h` — see
+ * `__tests__/event-type-parity.test.ts`. Do NOT renumber.
+ */
+export const EVENT_TYPE_MAP: Record<EventType, number> = {
   mediaRequested: 0,
   downloadStarted: 1,
   downloadProgress: 2,
