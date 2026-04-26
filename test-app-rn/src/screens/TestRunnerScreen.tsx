@@ -1420,6 +1420,121 @@ export function TestRunnerScreen() {
         }
       },
     },
+    // ── bind() parity for hybrid SDKs (C13 from PRE_RELEASE_AUDIT) ──
+    //
+    // Native SDKs (Android `MediaCache.bind`, iOS `MediaCache.bind(url:)`) ship
+    // a single-call SWR + auto-update primitive backed by an internal
+    // `entryRevalidated` listener. Hybrid SDKs (RN/Flutter/Capacitor) do *not*
+    // ship `bind()` — instead, the `entryRevalidated` event is exposed as a
+    // first-class native bridge event, and users compose the same workflow
+    // themselves: SWR get → wait for `entryRevalidated` → cache-only get.
+    //
+    // This test asserts that compose-it-yourself workflow actually works
+    // end-to-end through the RN bridge — i.e. the event fires for the right
+    // key, and the subsequent cache-only get returns the freshly revalidated
+    // bytes. It uses the lower-level `MediaCache` wrapper directly because
+    // `NativeBackend.on()` deliberately exposes only the 8 store-driving
+    // events; `entryRevalidated` is on the full native surface (event 16).
+    {
+      id: 'bind-equivalence-via-events',
+      label:
+        'bind() parity (RN): SWR get → entryRevalidated → cache-only get returns fresh bytes',
+      fn: async () => {
+        const mcCache = await MediaCache.create({ name: 'bind_parity_test' });
+        const url = `${TEST_SERVER}/swr/changed`;
+        const events: Array<{ key: string; sizeBytes?: number }> = [];
+
+        const unsubscribe = mcCache.on('entryRevalidated', (e) => {
+          events.push({ key: e.key, sizeBytes: e.sizeBytes });
+        });
+
+        try {
+          await mcCache.invalidate(url);
+
+          // 1. Cold SWR get → primes cache with v1 body + ETag "swr-v1".
+          const r1 = await mcCache.get(url, {
+            strategy: 'stale-while-revalidate',
+          });
+          if (!r1) {
+            return { ok: false, error: 'cold get returned null' };
+          }
+          if (r1.fromCache) {
+            return {
+              ok: false,
+              error: `cold get must not be from cache, got fromCache=${r1.fromCache}`,
+            };
+          }
+          const v1Size = r1.sizeBytes;
+
+          // 2. Stale-in-window SWR get → returns v1 from cache, fires
+          //    background revalidation. The server sees If-None-Match:
+          //    "swr-v1" and replies 200 with v2 body + ETag "swr-v2"
+          //    (see /swr/changed in test-server/index.js).
+          const r2 = await mcCache.get(url, {
+            strategy: 'stale-while-revalidate',
+          });
+          if (!r2 || !r2.fromCache) {
+            return {
+              ok: false,
+              error: `stale get must serve from cache, got fromCache=${r2?.fromCache}`,
+            };
+          }
+
+          // 3. Wait for the revalidation event to fire. Native backend
+          //    needs ~2s for the conditional GET to round-trip on the
+          //    emulator's slow loopback.
+          await new Promise((r) => setTimeout(r, 2500));
+
+          const matched = events.filter(
+            (e) => e.key === url || e.key === r1.key,
+          );
+          if (matched.length === 0) {
+            return {
+              ok: false,
+              error: `expected entryRevalidated for ${url}, got ${events.length} events: ${JSON.stringify(events.slice(0, 5))}`,
+            };
+          }
+
+          // 4. Cache-only get → returns the freshly revalidated v2 body.
+          //    This is the second half of the bind() recipe: receiving
+          //    the event tells the user the cache now holds new bytes,
+          //    and `cache-only` retrieves them without round-tripping
+          //    again.
+          const r3 = await mcCache.get(url, { strategy: 'cache-only' });
+          if (!r3) {
+            return {
+              ok: false,
+              error: 'post-revalidation cache-only get returned null',
+            };
+          }
+          if (!r3.fromCache) {
+            return {
+              ok: false,
+              error: `cache-only must serve from cache, got fromCache=${r3.fromCache}`,
+            };
+          }
+          if (r3.sizeBytes === v1Size) {
+            return {
+              ok: false,
+              error: `bytes did not change after revalidation: v1Size=${v1Size}, post=${r3.sizeBytes}`,
+            };
+          }
+
+          return {
+            ok: true,
+            data: {
+              eventCount: matched.length,
+              v1Size,
+              v2Size: r3.sizeBytes,
+              key: r1.key,
+            },
+          };
+        } finally {
+          unsubscribe();
+          await mcCache.destroy();
+        }
+      },
+    },
     // ── Multi-instance isolation (C3 from PRE_RELEASE_AUDIT) ──
     {
       id: 'multi-instance-isolation',

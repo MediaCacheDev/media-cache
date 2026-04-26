@@ -546,6 +546,37 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.allNativeKeysInJs, true, "every native-index key must be in JS snapshot");
   });
 
+  // Closes the C13 audit gap (PRE_RELEASE_AUDIT). Native SDKs ship a
+  // `bind(url)` convenience that wraps SWR + auto-update on top of the
+  // `entryRevalidated` event. Hybrid SDKs (RN/Flutter/Capacitor) deliberately
+  // *don't* ship `bind()` — they expose the underlying `entryRevalidated`
+  // event so the user can compose the same workflow themselves. This test
+  // proves the compose-it-yourself recipe works through the real RN bridge:
+  //
+  //   1. SWR get warms the cache,
+  //   2. a second SWR get returns the stale entry + triggers revalidation,
+  //   3. the `entryRevalidated` event fires for the cached key,
+  //   4. a follow-up `cache-only` get returns the freshly revalidated bytes.
+  //
+  // bind() parity for RN ≡ steps 1–4 succeeding without touching `bind()`.
+  it("bind() parity: SWR get → entryRevalidated → cache-only get returns fresh bytes", async () => {
+    const r = await tapAndWaitForResult("bind-equivalence-via-events", 15000);
+    assert.strictEqual(
+      r.ok,
+      true,
+      `expected ok, got: ${JSON.stringify(r.data)} err=${r.error}`,
+    );
+    assert.ok(
+      typeof r.data?.eventCount === "number" && r.data.eventCount >= 1,
+      `entryRevalidated must fire at least once, got ${r.data?.eventCount}`,
+    );
+    assert.notStrictEqual(
+      r.data?.v1Size,
+      r.data?.v2Size,
+      `bytes must change after revalidation, got v1=${r.data?.v1Size} v2=${r.data?.v2Size}`,
+    );
+  });
+
   // Closes the C3 audit gap (PRE_RELEASE_AUDIT). Two `createNativeBackend`
   // calls must produce fully isolated cache instances: distinct
   // `cacheInstanceId`, isolated storage, isolated event streams, and
