@@ -9,7 +9,7 @@ export type {
   StorageAdapter,
   MediaCacheConfig,
   CacheRequestOptions,
-  CacheEntry,
+  CachedMedia,
   MediaCache,
 } from "./types.js";
 

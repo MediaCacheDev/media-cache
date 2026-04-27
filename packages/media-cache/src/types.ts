@@ -50,7 +50,7 @@ export type Fetcher = (
  * Metadata stored alongside each cached entry.
  * This is the memory's memory — what it knows about what it holds.
  */
-export interface CacheEntryMetadata {
+export interface CacheEntry {
   key: string;
   url: string;
   filename: string;
@@ -373,7 +373,7 @@ export interface DownloadProgressEvent {
  * (React, Preact, Solid, Angular, Vue, Svelte, React Native, Capacitor,
  * Flutter). The shape is the same everywhere.
  */
-export interface CacheEntry {
+export interface CachedMedia {
   /**
    * Usable URL for the cached resource.
    *
@@ -384,7 +384,7 @@ export interface CacheEntry {
    */
   src: string;
   status: "cached" | "downloaded" | "revalidated" | "passthrough";
-  metadata: CacheEntryMetadata;
+  metadata: CacheEntry;
   fromCache: boolean;
 
   /** Read the cached body as raw bytes (like `Response.arrayBuffer()`). */
@@ -440,10 +440,10 @@ export interface HandleState {
    *
    * Renamed from `result` → `entry` (April 2026) to match the field name
    * exposed by the React Native, Capacitor, and Flutter `useCachedMedia`
-   * surfaces. Type {@link CacheEntry} is a public alias for the original
-   * {@link CacheEntry} — the shape is unchanged.
+   * surfaces. The type is {@link CachedMedia} — the same shape on every
+   * platform.
    */
-  entry: CacheEntry | null;
+  entry: CachedMedia | null;
 }
 
 /** Callback for handle state changes. */
@@ -459,7 +459,7 @@ export type HandleChangeListener = (state: HandleState) => void;
  * cache resolution. Without SW, `src` starts as null and is set to a
  * blob URL once the data is downloaded.
  */
-export interface DownloadHandle extends Promise<CacheEntry> {
+export interface DownloadHandle extends Promise<CachedMedia> {
   cancel(): void;
   setPriority(priority: Priority): void;
 
@@ -484,14 +484,14 @@ export interface DownloadHandle extends Promise<CacheEntry> {
   /** Error if the operation failed. */
   readonly error: Error | null;
   /**
-   * Resolved cache entry (available after resolution).
+   * Resolved cache entry (available after resolution). The type is
+   * {@link CachedMedia} — same shape on every platform.
    *
    * Renamed from `result` → `entry` (April 2026) to match the field name
    * exposed by the React Native, Capacitor, and Flutter `useCachedMedia`
-   * surfaces. Type {@link CacheEntry} is a public alias for the original
-   * {@link CacheEntry} — the shape is unchanged.
+   * surfaces.
    */
-  readonly entry: CacheEntry | null;
+  readonly entry: CachedMedia | null;
 
   /** Subscribe to state changes. Returns an unsubscribe function. */
   onChange(listener: HandleChangeListener): () => void;
@@ -558,7 +558,7 @@ export interface MediaCachePlugin {
   handlerDidError?(
     context: PluginContext,
     error: Error
-  ): Promise<CacheEntry | null> | CacheEntry | null;
+  ): Promise<CachedMedia | null> | CachedMedia | null;
 }
 
 /** Context object provided to plugin hooks. */
@@ -566,7 +566,7 @@ export interface PluginContext {
   url: string;
   key: string;
   options: CacheRequestOptions;
-  metadata: CacheEntryMetadata | null;
+  metadata: CacheEntry | null;
 }
 
 /** Cache event types — the signals emitted by the cache. */
@@ -717,9 +717,9 @@ export interface MediaCache {
   /** Set eviction granularity for a video entry ("video" or "chunk"). */
   setEvictionGranularity(key: string, granularity: string): Promise<void>;
   clear(): Promise<void>;
-  list(): Promise<CacheEntryMetadata[]>;
+  list(): Promise<CacheEntry[]>;
   /** Returns chunk detail entries for a specific video. */
-  listChunks(key: string): Promise<CacheEntryMetadata[]>;
+  listChunks(key: string): Promise<CacheEntry[]>;
   stats(): Promise<CacheStats>;
   getMetrics(): CacheMetrics;
   getQueueState(): QueueState;
@@ -751,8 +751,8 @@ export interface MediaCache {
    * Call after at least one async operation (which triggers initialization).
    */
   hasSync(url: string): boolean;
-  getMetadataSync(url: string): CacheEntryMetadata | null;
-  getEntrySync(key: string): CacheEntryMetadata | null;
+  getMetadataSync(url: string): CacheEntry | null;
+  getEntrySync(key: string): CacheEntry | null;
 
   /**
    * Synchronise the index with actual storage.

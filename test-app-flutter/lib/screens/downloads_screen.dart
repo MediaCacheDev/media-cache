@@ -31,7 +31,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   Timer? _pollTimer;
   CacheStats? _stats;
   CacheMetrics? _metrics;
-  List<CacheEntryMetadata> _entries = [];
+  List<CacheEntry> _entries = [];
 
   @override
   void initState() {
@@ -78,7 +78,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     });
   }
 
-  CacheEntryMetadata? _entryForKey(String key) {
+  CacheEntry? _entryForKey(String key) {
     for (final e in _entries) {
       if (e.key == key) return e;
     }

@@ -32,7 +32,7 @@ class _LogEntry {
 class _StrategiesScreenState extends State<StrategiesScreen> {
   CacheStrategy _selectedStrategy = CacheStrategy.cacheFirst;
   String _selectedUrl = DemoConfig.imageUrls.first;
-  CacheEntry? _lastResult;
+  CachedMedia? _lastResult;
   Duration? _lastElapsed;
   String? _lastError;
   final List<_LogEntry> _history = [];

@@ -1,6 +1,6 @@
 import type {
   MediaCache,
-  CacheEntry,
+  CachedMedia,
   CacheRequestOptions,
   DownloadHandle,
   HandleStatus,
@@ -31,9 +31,9 @@ export interface UseCachedMediaResult {
   /**
    * Resolved cache entry. `null` while loading or after an error. Mirrors
    * the `entry` field on the React Native, Capacitor, and Flutter
-   * `useCachedMedia` surfaces — same {@link CacheEntry} shape everywhere.
+   * `useCachedMedia` surfaces — same {@link CachedMedia} shape everywhere.
    */
-  entry: CacheEntry | null;
+  entry: CachedMedia | null;
 }
 
 /**
@@ -69,7 +69,7 @@ export function useCachedMedia(
     status: CachedMediaStatus;
     loading: boolean;
     error: Error | null;
-    entry: CacheEntry | null;
+    entry: CachedMedia | null;
   }>({
     src: null,
     version: null,

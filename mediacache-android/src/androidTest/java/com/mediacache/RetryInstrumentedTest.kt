@@ -346,7 +346,7 @@ class RetryInstrumentedTest {
 
             // `getBlocking` is synchronous — drive it off-thread so we
             // can flip online halfway.
-            val resultRef = AtomicReference<CacheEntry?>(null)
+            val resultRef = AtomicReference<CachedMedia?>(null)
             val done = CountDownLatch(1)
             val worker = thread(start = true) {
                 resultRef.set(cache.getBlocking(url("/reconnect.bin"),

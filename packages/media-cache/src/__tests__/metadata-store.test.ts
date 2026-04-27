@@ -12,7 +12,7 @@ import {
   MemoryIndexStorage,
   StorageBackedIndexStorage,
 } from "../index-storage.js";
-import type { CacheEntryMetadata } from "../types.js";
+import type { CacheEntry } from "../types.js";
 
 // ─── Helpers ─────────────────────────────────────────────────
 
@@ -26,7 +26,7 @@ function makeStore(opts: { name?: string; indexStorage?: InstanceType<typeof Mem
   };
 }
 
-function makeEntry(key: string, overrides: Partial<CacheEntryMetadata> = {}): CacheEntryMetadata {
+function makeEntry(key: string, overrides: Partial<CacheEntry> = {}): CacheEntry {
   return {
     key,
     url: `https://cdn.test/${key}`,
@@ -542,8 +542,8 @@ describe("MetadataStore — updateLastAccess", () => {
     store.set("a", entry);
 
     const mockPolicy = {
-      onAccess: vi.fn((e: CacheEntryMetadata, _now: number) => { e.score = 42; }),
-      getEvictionCandidates: vi.fn((all: CacheEntryMetadata[]) => all),
+      onAccess: vi.fn((e: CacheEntry, _now: number) => { e.score = 42; }),
+      getEvictionCandidates: vi.fn((all: CacheEntry[]) => all),
     };
     store.setEvictionPolicy(mockPolicy);
 
@@ -759,7 +759,7 @@ describe("MetadataStore — getEvictionCandidates", () => {
 
     const mockPolicy = {
       onAccess: vi.fn(),
-      getEvictionCandidates: vi.fn((all: CacheEntryMetadata[]) =>
+      getEvictionCandidates: vi.fn((all: CacheEntry[]) =>
         [...all].reverse(),
       ),
     };

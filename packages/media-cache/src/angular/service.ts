@@ -20,7 +20,7 @@
 import type {
   MediaCache,
   CacheRequestOptions,
-  CacheEntry,
+  CachedMedia,
   CacheEvent,
   CacheEventType,
   CacheStats,
@@ -39,7 +39,7 @@ export class MediaCacheService {
     this._store = createCacheStore(cache);
   }
 
-  get(url: string, options?: CacheRequestOptions): CacheObservable<CacheEntry> {
+  get(url: string, options?: CacheRequestOptions): CacheObservable<CachedMedia> {
     return new CacheObservable((observer) => {
       const handle = this.cache.get(url, options);
       handle

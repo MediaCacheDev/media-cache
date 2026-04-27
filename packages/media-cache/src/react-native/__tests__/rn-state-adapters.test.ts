@@ -26,9 +26,9 @@ import type {
   BackendCacheEvent,
   BackendCacheMetrics,
   BackendCacheStats,
-  BackendCacheEntry,
+  BackendCachedMedia,
   BackendEventType,
-  BackendCacheEntryMetadata,
+  BackendCacheEntry,
 } from "../backend.js";
 import type { CacheStore, CacheSnapshot } from "../../state-store.js";
 
@@ -66,11 +66,11 @@ function createMockBackend() {
     queuedDownloads: 0,
   };
 
-  const entries = new Map<string, BackendCacheEntryMetadata>();
+  const entries = new Map<string, BackendCacheEntry>();
 
   const backend: MediaCacheBackend & {
     _emit(event: BackendCacheEvent): void;
-    _setEntry(entry: BackendCacheEntryMetadata): void;
+    _setEntry(entry: BackendCacheEntry): void;
     _updateMetrics(patch: Partial<BackendCacheMetrics>): void;
   } = {
     get: vi.fn(async (url: string) => ({
@@ -78,7 +78,7 @@ function createMockBackend() {
       fromCache: false,
       key: url,
       sizeBytes: 100,
-    } as BackendCacheEntry)),
+    } as BackendCachedMedia)),
     has: vi.fn(async () => false),
     invalidate: vi.fn(async () => {}),
     clear: vi.fn(async () => {}),
@@ -97,7 +97,7 @@ function createMockBackend() {
       const cbs = listeners.get(event.type);
       if (cbs) for (const cb of cbs) cb(event);
     },
-    _setEntry(entry: BackendCacheEntryMetadata) {
+    _setEntry(entry: BackendCacheEntry) {
       entries.set(entry.key, entry);
     },
     _updateMetrics(patch: Partial<BackendCacheMetrics>) {
@@ -108,7 +108,7 @@ function createMockBackend() {
   return backend;
 }
 
-function makeEntry(key: string, size = 1024): BackendCacheEntryMetadata {
+function makeEntry(key: string, size = 1024): BackendCacheEntry {
   const now = Date.now();
   return {
     key,

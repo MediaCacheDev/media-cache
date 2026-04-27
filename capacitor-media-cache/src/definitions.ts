@@ -419,7 +419,7 @@ export interface GetOptions {
   resolveSignedUrl?: SignedUrlResolver;
 }
 
-export interface CacheEntry {
+export interface CachedMedia {
   uri: string;
   fromCache: boolean;
   sizeBytes: number;
@@ -455,11 +455,11 @@ export interface CacheMetrics {
 /**
  * Metadata describing a cached entry on disk.
  *
- * Mirrors the cross-platform `CacheEntryMetadata` interface used by the web
+ * Mirrors the cross-platform `CacheEntry` interface used by the web
  * `media-cache` core, the React Native package, and the Flutter plugin.
  * Surfaces from `listAll`, `getEntry`, and SWR revalidation events.
  */
-export interface CacheEntryMetadata {
+export interface CacheEntry {
   key: string;
   url: string;
   totalSize: number;
@@ -506,11 +506,11 @@ export interface MediaCachePlugin {
   destroy(options: { cacheId: string }): Promise<void>;
 
   // Get / Has
-  get(options: { cacheId: string; url: string; options?: GetOptions }): Promise<CacheEntry | null>;
+  get(options: { cacheId: string; url: string; options?: GetOptions }): Promise<CachedMedia | null>;
   has(options: { cacheId: string; key: string }): Promise<{ value: boolean }>;
 
   // Entry lookup
-  getEntry(options: { cacheId: string; key: string }): Promise<CacheEntryMetadata | null>;
+  getEntry(options: { cacheId: string; key: string }): Promise<CacheEntry | null>;
 
   // Invalidation
   invalidate(options: { cacheId: string; key: string }): Promise<void>;
@@ -527,8 +527,8 @@ export interface MediaCachePlugin {
   resetMetrics(options: { cacheId: string }): Promise<void>;
 
   // List / Sync / Chunks
-  listAll(options: { cacheId: string }): Promise<{ entries: CacheEntryMetadata[] }>;
-  listChunks(options: { cacheId: string; key: string }): Promise<{ entries: CacheEntryMetadata[] }>;
+  listAll(options: { cacheId: string }): Promise<{ entries: CacheEntry[] }>;
+  listChunks(options: { cacheId: string; key: string }): Promise<{ entries: CacheEntry[] }>;
   setEvictionGranularity(options: { cacheId: string; key: string; granularity: string }): Promise<void>;
   sync(options: { cacheId: string; removeOrphans?: boolean }): Promise<SyncResult>;
   getTotalSize(options: { cacheId: string; key: string }): Promise<{ size: number }>;

@@ -1,4 +1,4 @@
-import type { CacheEntryMetadata, EvictionPolicyType, DecayPolicyConfig } from "./types.js";
+import type { CacheEntry, EvictionPolicyType, DecayPolicyConfig } from "./types.js";
 
 /**
  * Eviction policy interface — determines eviction ordering and
@@ -9,8 +9,8 @@ import type { CacheEntryMetadata, EvictionPolicyType, DecayPolicyConfig } from "
  * ```ts
  * class FIFOEvictionPolicy implements EvictionPolicy {
  *   readonly type = "fifo";
- *   onAccess(entry: CacheEntryMetadata, now: number): void { entry.lastAccessedAt = now; }
- *   getEvictionCandidates(entries: CacheEntryMetadata[]): CacheEntryMetadata[] {
+ *   onAccess(entry: CacheEntry, now: number): void { entry.lastAccessedAt = now; }
+ *   getEvictionCandidates(entries: CacheEntry[]): CacheEntry[] {
  *     return entries.slice().sort((a, b) => a.createdAt - b.createdAt);
  *   }
  * }
@@ -23,13 +23,13 @@ export interface EvictionPolicy {
    * Called on every cache hit. Updates metadata fields
    * (score, accessCount, lastAccessedAt) in place.
    */
-  onAccess(entry: CacheEntryMetadata, now: number): void;
+  onAccess(entry: CacheEntry, now: number): void;
 
   /**
    * Returns all non-expired entries sorted in eviction order
    * (first element = first to evict).
    */
-  getEvictionCandidates(entries: CacheEntryMetadata[]): CacheEntryMetadata[];
+  getEvictionCandidates(entries: CacheEntry[]): CacheEntry[];
 }
 
 // ─── Constants ───────────────────────────────────────────────
@@ -42,14 +42,14 @@ const LN2_OVER_DEFAULT_HALF_LIFE = Math.LN2 / DEFAULT_HALF_LIFE_MS;
 export class LRUEvictionPolicy implements EvictionPolicy {
   readonly type = "lru" as const;
 
-  onAccess(entry: CacheEntryMetadata, now: number): void {
+  onAccess(entry: CacheEntry, now: number): void {
     const timeDelta = now - entry.lastAccessedAt;
     entry.score = entry.score * Math.exp(-LN2_OVER_DEFAULT_HALF_LIFE * timeDelta) + 1.0;
     entry.accessCount++;
     entry.lastAccessedAt = now;
   }
 
-  getEvictionCandidates(entries: CacheEntryMetadata[]): CacheEntryMetadata[] {
+  getEvictionCandidates(entries: CacheEntry[]): CacheEntry[] {
     return entries.slice().sort((a, b) => a.lastAccessedAt - b.lastAccessedAt);
   }
 }
@@ -59,14 +59,14 @@ export class LRUEvictionPolicy implements EvictionPolicy {
 export class LFUEvictionPolicy implements EvictionPolicy {
   readonly type = "lfu" as const;
 
-  onAccess(entry: CacheEntryMetadata, now: number): void {
+  onAccess(entry: CacheEntry, now: number): void {
     const timeDelta = now - entry.lastAccessedAt;
     entry.score = entry.score * Math.exp(-LN2_OVER_DEFAULT_HALF_LIFE * timeDelta) + 1.0;
     entry.accessCount++;
     entry.lastAccessedAt = now;
   }
 
-  getEvictionCandidates(entries: CacheEntryMetadata[]): CacheEntryMetadata[] {
+  getEvictionCandidates(entries: CacheEntry[]): CacheEntry[] {
     return entries.slice().sort((a, b) => a.accessCount - b.accessCount);
   }
 }
@@ -86,7 +86,7 @@ export class DecayEvictionPolicy implements EvictionPolicy {
     this.ageWeight = config.ageWeight ?? 0;
   }
 
-  onAccess(entry: CacheEntryMetadata, now: number): void {
+  onAccess(entry: CacheEntry, now: number): void {
     const timeDelta = now - entry.lastAccessedAt;
     const decayFactor = Math.exp(-this.lambda * timeDelta);
     entry.score = entry.score * decayFactor + 1.0;
@@ -94,14 +94,14 @@ export class DecayEvictionPolicy implements EvictionPolicy {
     entry.lastAccessedAt = now;
   }
 
-  getEvictionCandidates(entries: CacheEntryMetadata[]): CacheEntryMetadata[] {
+  getEvictionCandidates(entries: CacheEntry[]): CacheEntry[] {
     const now = Date.now();
     return entries.slice().sort(
       (a, b) => this.effectiveScore(a, now) - this.effectiveScore(b, now)
     );
   }
 
-  private effectiveScore(entry: CacheEntryMetadata, now: number): number {
+  private effectiveScore(entry: CacheEntry, now: number): number {
     const timeDelta = now - entry.lastAccessedAt;
     let score = entry.score * Math.exp(-this.lambda * timeDelta);
 

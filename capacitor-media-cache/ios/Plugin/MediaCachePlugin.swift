@@ -1076,7 +1076,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
     // MARK: - Helpers
 
-    private func serializeCacheEntry(_ e: MediaCacheKit.CacheEntry) -> [String: Any] {
+    private func serializeCacheEntry(_ e: MediaCacheKit.CachedMedia) -> [String: Any] {
         var obj: [String: Any] = [
             "key": e.key,
             "url": e.url,

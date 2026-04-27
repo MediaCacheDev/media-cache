@@ -40,8 +40,8 @@
  */
 
 import type {
+  CachedMedia,
   CacheEntry,
-  CacheEntryMetadata,
   GetOptions,
   MediaCacheEventPayload,
   MediaCachePlugin,
@@ -92,7 +92,7 @@ export interface CachedMediaState {
   /** Error message from the most recent failed resolution, or `null`. */
   error: string | null;
   /** Full entry metadata, or `null` if not yet resolved. */
-  entry: CacheEntryMetadata | null;
+  entry: CacheEntry | null;
   /** Convenience: total cached size in bytes. */
   sizeBytes: number;
 }
@@ -141,8 +141,8 @@ export function stampUri(uri: string, version: string): string {
 
 /** Derive a stable version stamp from cached entry metadata. */
 export function deriveVersion(
-  entry: CacheEntryMetadata | null,
-  result: CacheEntry | null,
+  entry: CacheEntry | null,
+  result: CachedMedia | null,
 ): string | null {
   if (entry) {
     // cachedBytes flips on a 200 byte swap; lastAccessedAt flips on every
@@ -197,7 +197,7 @@ export function watchMedia(
     if (emitting) return;
     emitting = true;
     try {
-      let result: CacheEntry | null = null;
+      let result: CachedMedia | null = null;
       try {
         result = await plugin.get({
           cacheId,
@@ -225,7 +225,7 @@ export function watchMedia(
       observedKey = result.key;
       observedUri = result.uri;
 
-      let entry: CacheEntryMetadata | null = null;
+      let entry: CacheEntry | null = null;
       try {
         entry = await plugin.getEntry({ cacheId, key: result.key });
       } catch {
@@ -277,7 +277,7 @@ export function watchMedia(
         status: 'revalidating',
       });
 
-      let entry: CacheEntryMetadata | null = null;
+      let entry: CacheEntry | null = null;
       try {
         entry = await plugin.getEntry({ cacheId, key: observedKey });
       } catch {

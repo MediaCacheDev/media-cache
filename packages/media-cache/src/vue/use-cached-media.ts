@@ -1,4 +1,4 @@
-import type { MediaCache, CacheRequestOptions, CacheEntry, HandleStatus } from "../types.js";
+import type { MediaCache, CacheRequestOptions, CachedMedia, HandleStatus } from "../types.js";
 import type { Ref, VueApi } from "./types.js";
 
 export interface UseCachedMediaResult {

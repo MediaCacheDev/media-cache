@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import type { CacheEntry, CacheRequestOptions, DownloadHandle, HandleStatus } from "../types.js";
+import type { CachedMedia, CacheRequestOptions, DownloadHandle, HandleStatus } from "../types.js";
 import { useMediaCacheContext } from "./context.js";
 import { isSSR } from "./ssr.js";
 
@@ -59,9 +59,9 @@ export interface UseCachedMediaResult {
    * Resolved cache entry (the value `cache.get()` resolves to). `null` while
    * loading, after an error, or when the request is cancelled. Mirrors the
    * `entry` field on the React Native, Capacitor, and Flutter
-   * `useCachedMedia` surfaces — same {@link CacheEntry} shape everywhere.
+   * `useCachedMedia` surfaces — same {@link CachedMedia} shape everywhere.
    */
-  entry: CacheEntry | null;
+  entry: CachedMedia | null;
 }
 
 /**
@@ -87,7 +87,7 @@ export function useCachedMedia(
     status: CachedMediaStatus;
     loading: boolean;
     error: Error | null;
-    entry: CacheEntry | null;
+    entry: CachedMedia | null;
   }>(() => {
     if (isSSR()) {
       return {

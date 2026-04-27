@@ -2,7 +2,7 @@ import type {
   MediaCacheBackend,
   BackendCacheEvent,
   BackendCacheMetrics,
-  BackendCacheEntryMetadata,
+  BackendCacheEntry,
   BackendEventType,
 } from "./backend.js";
 import type {
@@ -15,7 +15,7 @@ import type {
 import type {
   CacheMetrics,
   QueueState,
-  CacheEntryMetadata,
+  CacheEntry,
   CacheEvent,
   CacheEventType,
   Priority,
@@ -72,7 +72,7 @@ function backendMetricsToCacheMetrics(m: BackendCacheMetrics): CacheMetrics {
 // ─── Entry mapping ────────────────────────────────────────
 
 function backendEntryToStoreEntry(
-  e: BackendCacheEntryMetadata,
+  e: BackendCacheEntry,
   existing?: StoreEntry | null,
 ): StoreEntry {
   return {

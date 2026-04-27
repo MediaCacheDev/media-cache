@@ -28,8 +28,8 @@ import {
   type CachedMediaState,
 } from '../use-cached-media';
 import type {
+  CachedMedia,
   CacheEntry,
-  CacheEntryMetadata,
   MediaCacheEventPayload,
   MediaCachePlugin,
 } from '../definitions';
@@ -38,7 +38,7 @@ const URL_A = 'https://cdn.example.com/photo.jpg';
 const CACHE_ID = 'cache-1';
 const KEY = URL_A;
 
-function makeResult(overrides: Partial<CacheEntry> = {}): CacheEntry {
+function makeResult(overrides: Partial<CachedMedia> = {}): CachedMedia {
   return {
     uri: 'file:///cache/photo.jpg',
     fromCache: true,
@@ -48,7 +48,7 @@ function makeResult(overrides: Partial<CacheEntry> = {}): CacheEntry {
   };
 }
 
-function makeEntry(overrides: Partial<CacheEntryMetadata> = {}): CacheEntryMetadata {
+function makeEntry(overrides: Partial<CacheEntry> = {}): CacheEntry {
   return {
     key: KEY,
     url: URL_A,
@@ -70,8 +70,8 @@ interface Harness {
 }
 
 function makeHarness(opts: {
-  result?: CacheEntry | null | (() => CacheEntry | null);
-  entry?: CacheEntryMetadata | null | (() => CacheEntryMetadata | null);
+  result?: CachedMedia | null | (() => CachedMedia | null);
+  entry?: CacheEntry | null | (() => CacheEntry | null);
   getThrows?: Error;
   registerListenerThrows?: boolean;
 }): Harness {

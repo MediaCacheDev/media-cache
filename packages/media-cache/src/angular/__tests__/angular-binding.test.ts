@@ -25,7 +25,7 @@ describe("Angular binding", () => {
       expect(obs).toBeInstanceOf(CacheObservable);
     });
 
-    it("get() resolves with CacheEntry on subscribe", async () => {
+    it("get() resolves with CachedMedia on subscribe", async () => {
       const storage = new MemoryStorageAdapter();
       const c = createMediaCache({
         storage,

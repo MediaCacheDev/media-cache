@@ -167,9 +167,9 @@ describe("Content-Type preservation", () => {
     });
   });
 
-  // ─── CacheEntry body methods (.data/.text/.json) ──────────────────
+  // ─── CachedMedia body methods (.data/.text/.json) ──────────────────
 
-  describe("CacheEntry .data(), .text(), .json()", () => {
+  describe("CachedMedia .data(), .text(), .json()", () => {
     it(".data() returns raw ArrayBuffer", async () => {
       storage = new SpyStorageAdapter();
       const fetcher = createTypedFetcher(PNG_BODY, "image/png");

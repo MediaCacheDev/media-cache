@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMediaCache, MemoryStorageAdapter } from "../index.js";
-import type { MediaCache, CacheEntryMetadata } from "../types.js";
+import type { MediaCache, CacheEntry } from "../types.js";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -246,15 +246,15 @@ describe("Generic data caching", () => {
 
       const entries = await cache.list();
       expect(entries.length).toBe(2);
-      const urls = entries.map((e: CacheEntryMetadata) => e.url);
+      const urls = entries.map((e: CacheEntry) => e.url);
       expect(urls).toContain("https://api.example.com/a");
       expect(urls).toContain("https://api.example.com/b");
     });
   });
 
-  // ─── CacheEntry body methods (.data / .text / .json) ──────────────
+  // ─── CachedMedia body methods (.data / .text / .json) ──────────────
 
-  describe("CacheEntry body methods", () => {
+  describe("CachedMedia body methods", () => {
     it(".json() parses JSON response", async () => {
       const payload = { users: [{ id: 1 }], total: 1 };
       const fetcher = jsonFetcher(payload);

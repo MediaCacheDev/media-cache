@@ -1,4 +1,4 @@
-import type { MediaCache, CacheRequestOptions, CacheEntry } from "../types.js";
+import type { MediaCache, CacheRequestOptions, CachedMedia } from "../types.js";
 import type { Ref, VueApi } from "./types.js";
 
 export interface UseCachedVideoResult {
@@ -39,7 +39,7 @@ export function useCachedVideo(
     cancelFn = handle.cancel;
 
     handle
-      .then((result: CacheEntry) => {
+      .then((result: CachedMedia) => {
         streamUri.value = result.src;
         loading.value = false;
       })

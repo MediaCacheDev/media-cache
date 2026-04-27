@@ -6,7 +6,7 @@ import {
   TouchableOpacity,
   ScrollView,
 } from 'react-native';
-import { useCacheBackend, type BackendCacheEntry } from 'media-cache/react-native';
+import { useCacheBackend, type BackendCachedMedia } from 'media-cache/react-native';
 import type { CacheStrategy } from 'media-cache-react-native';
 import { DemoConfig } from '../cache-context';
 
@@ -22,7 +22,7 @@ interface HistoryEntry {
   id: number;
   strategy: CacheStrategy;
   url: string;
-  result?: BackendCacheEntry;
+  result?: BackendCachedMedia;
   error?: string;
   elapsedMs: number;
 }

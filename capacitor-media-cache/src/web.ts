@@ -8,10 +8,10 @@ import type {
   WebStorageType,
   ServiceWorkerConfig,
   GetOptions,
-  CacheEntry,
+  CachedMedia,
   CacheStats,
   CacheMetrics,
-  CacheEntryMetadata,
+  CacheEntry,
   SyncResult,
   StreamingSessionResult,
   ByteRange,
@@ -234,7 +234,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     cacheId: string;
     url: string;
     options?: GetOptions;
-  }): Promise<CacheEntry | null> {
+  }): Promise<CachedMedia | null> {
     const cache = this.getCache(options.cacheId);
     const opts = options.options || {};
     const handle = cache.get(options.url, {
@@ -355,17 +355,17 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
 
   // List / Sync / Chunks
 
-  async listAll(options: { cacheId: string }): Promise<{ entries: CacheEntryMetadata[] }> {
+  async listAll(options: { cacheId: string }): Promise<{ entries: CacheEntry[] }> {
     const cache = this.getCache(options.cacheId);
     const list = await cache.list();
-    const entries: CacheEntryMetadata[] = (list ?? []).map((e: any) => serializeJsEntry(e));
+    const entries: CacheEntry[] = (list ?? []).map((e: any) => serializeJsEntry(e));
     return { entries };
   }
 
   async listChunks(options: {
     cacheId: string;
     key: string;
-  }): Promise<{ entries: CacheEntryMetadata[] }> {
+  }): Promise<{ entries: CacheEntry[] }> {
     const cache = this.getCache(options.cacheId);
     if (cache.listChunks) {
       const chunks = await cache.listChunks(options.key);
@@ -720,7 +720,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   }
 }
 
-function serializeJsEntry(e: any): CacheEntryMetadata {
+function serializeJsEntry(e: any): CacheEntry {
   return {
     key: e.key ?? '',
     url: e.url ?? '',

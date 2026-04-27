@@ -466,7 +466,7 @@ final class RetryTransportLaneTests: XCTestCase {
         // `get()` is blocking so we have to run it off the test thread.
         let expect = expectation(description: "get resolves after reconnect")
         let resultBox = NSLock()
-        var fetched: CacheEntry?
+        var fetched: CachedMedia?
 
         DispatchQueue.global(qos: .userInitiated).async {
             let r = cache.get(self.server.url("/reconnect.bin"),

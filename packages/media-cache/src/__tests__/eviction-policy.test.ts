@@ -5,11 +5,11 @@ import {
   DecayEvictionPolicy,
   createEvictionPolicy,
 } from "../eviction-policy.js";
-import type { CacheEntryMetadata } from "../types.js";
+import type { CacheEntry } from "../types.js";
 
 function createEntry(
-  overrides: Partial<CacheEntryMetadata> = {}
-): CacheEntryMetadata {
+  overrides: Partial<CacheEntry> = {}
+): CacheEntry {
   return {
     key: "test",
     url: "https://example.com/test",

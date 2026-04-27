@@ -190,10 +190,10 @@ class MyStorageAdapter implements StorageAdapter {
         configEntry: "evictionPolicy: new MyEvictionPolicy()",
         interfaceCode: `interface EvictionPolicy {
   readonly name: string;
-  shouldEvict(entry: CacheEntryMetadata, now: number): boolean;
-  score(entry: CacheEntryMetadata, now: number): number;
-  onAccess(entry: CacheEntryMetadata): void;
-  onWrite(entry: CacheEntryMetadata): void;
+  shouldEvict(entry: CacheEntry, now: number): boolean;
+  score(entry: CacheEntry, now: number): number;
+  onAccess(entry: CacheEntry): void;
+  onWrite(entry: CacheEntry): void;
 }
 
 class MyEvictionPolicy implements EvictionPolicy {
@@ -305,10 +305,10 @@ const NATIVE_FEATURES: FeatureSection[] = [
 public:
   virtual ~IEvictionPolicy() = default;
   virtual std::string name() const = 0;
-  virtual double score(const CacheEntryMetadata& e, int64_t now) const = 0;
-  virtual void onAccess(CacheEntryMetadata& e) = 0;
-  virtual void onWrite(CacheEntryMetadata& e) = 0;
-  virtual bool shouldEvict(const CacheEntryMetadata& e, int64_t now) const = 0;
+  virtual double score(const CacheEntry& e, int64_t now) const = 0;
+  virtual void onAccess(CacheEntry& e) = 0;
+  virtual void onWrite(CacheEntry& e) = 0;
+  virtual bool shouldEvict(const CacheEntry& e, int64_t now) const = 0;
 };
 
 // Register: mc_set_eviction_policy(cache, myPolicyPtr);` },

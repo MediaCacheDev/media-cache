@@ -36,17 +36,17 @@ Once a key exists in the cache, `cache.get(key)` returns the cached data without
 
 ## What `cache.get()` Returns
 
-`cache.get()` returns a `DownloadHandle` — a `Promise` that resolves to a `CacheEntry`, with extra methods for control:
+`cache.get()` returns a `DownloadHandle` — a `Promise` that resolves to a `CachedMedia`, with extra methods for control:
 
 ```javascript
 const handle = cache.get("https://cdn.example.com/hero.jpg")
 
-// DownloadHandle extends Promise<CacheEntry>
+// DownloadHandle extends Promise<CachedMedia>
 handle.then(result => {
   console.log(result.src)        // cache key string (e.g. "https://cdn.example.com/hero.jpg")
   console.log(result.status)     // "cached" | "downloaded" | "revalidated" | "passthrough"
   console.log(result.fromCache)  // true if served from cache, false if fetched
-  console.log(result.metadata)   // full CacheEntryMetadata object
+  console.log(result.metadata)   // full CacheEntry object
 })
 
 // Control methods available immediately (before resolution)

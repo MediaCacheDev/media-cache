@@ -1,7 +1,7 @@
 import type {
   MediaCacheBackend,
   BackendGetOptions,
-  BackendCacheEntry,
+  BackendCachedMedia,
   BackendCacheStats,
   BackendCacheMetrics,
   BackendCacheEntry,
@@ -69,7 +69,7 @@ export class NativeBackend implements MediaCacheBackend {
   get(
     url: string,
     options?: BackendGetOptions,
-  ): Promise<BackendCacheEntry> & { cancel?: () => void } {
+  ): Promise<BackendCachedMedia> & { cancel?: () => void } {
     const promise = this._cache
       .get(url, {
         strategy: options?.strategy,
@@ -81,13 +81,13 @@ export class NativeBackend implements MediaCacheBackend {
         resolveSignedUrl: options?.resolveSignedUrl,
       })
       .then(
-        (r): BackendCacheEntry => ({
+        (r): BackendCachedMedia => ({
           uri: r!.uri,
           fromCache: r!.fromCache,
           key: r!.key,
           sizeBytes: r!.sizeBytes,
         }),
-      ) as Promise<BackendCacheEntry> & { cancel?: () => void };
+      ) as Promise<BackendCachedMedia> & { cancel?: () => void };
 
     return promise;
   }

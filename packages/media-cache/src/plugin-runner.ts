@@ -1,5 +1,5 @@
 import type {
-  CacheEntry,
+  CachedMedia,
   CacheRequestOptions,
   MediaCachePlugin,
   PluginContext,
@@ -131,7 +131,7 @@ export class PluginRunner {
 
   /**
    * Recovery hook — fired when a handler throws. The first plugin that
-   * returns a non-null `CacheEntry` short-circuits the error and that
+   * returns a non-null `CachedMedia` short-circuits the error and that
    * result is returned to the caller.
    */
   async runHandlerDidError(
@@ -139,7 +139,7 @@ export class PluginRunner {
     key: string,
     options: CacheRequestOptions,
     error: Error
-  ): Promise<CacheEntry | null> {
+  ): Promise<CachedMedia | null> {
     const ctx = this.createContext(url, key, options);
     for (const plugin of this.plugins) {
       if (plugin.handlerDidError) {

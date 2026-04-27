@@ -5,7 +5,7 @@ import { RangeStore } from "../range-store.js";
 import { CacheEventEmitter } from "../event-emitter.js";
 import { PluginRunner } from "../plugin-runner.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
-import type { CacheEntryMetadata } from "../types.js";
+import type { CacheEntry } from "../types.js";
 
 /**
  * Integration tests for the RangeStore ↔ MetadataStore bridge.
@@ -26,7 +26,7 @@ function createChunkEntry(
   start: number,
   end: number,
   chunkIndex: number
-): CacheEntryMetadata {
+): CacheEntry {
   const key = makeChunkKey(parentKey, start, end);
   const now = Date.now();
   return {
@@ -64,7 +64,7 @@ function createChunkEntry(
 function createParentEntry(
   key: string,
   totalSize: number | null
-): CacheEntryMetadata {
+): CacheEntry {
   const now = Date.now();
   return {
     key,

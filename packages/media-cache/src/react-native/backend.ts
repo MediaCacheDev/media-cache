@@ -21,7 +21,7 @@ export interface BackendProgressEvent {
 }
 
 /** Result of a successful get() call — common shape across backends. */
-export interface BackendCacheEntry {
+export interface BackendCachedMedia {
   uri: string;
   fromCache: boolean;
   key: string;
@@ -58,7 +58,7 @@ export interface BackendCacheMetrics {
 }
 
 /** Cache entry metadata. */
-export interface BackendCacheEntryMetadata {
+export interface BackendCacheEntry {
   key: string;
   url: string;
   totalSize: number;
@@ -110,7 +110,7 @@ export interface BackendVideoSource {
  */
 export interface MediaCacheBackend {
   /** Fetch a resource — from cache or network based on strategy. */
-  get(url: string, options?: BackendGetOptions): Promise<BackendCacheEntry> & { cancel?: () => void };
+  get(url: string, options?: BackendGetOptions): Promise<BackendCachedMedia> & { cancel?: () => void };
 
   /** Check whether a key exists in the cache. */
   has(key: string): Promise<boolean>;
@@ -128,10 +128,10 @@ export interface MediaCacheBackend {
   metrics(): Promise<BackendCacheMetrics>;
 
   /** List all cache entries. */
-  list(): Promise<BackendCacheEntryMetadata[]>;
+  list(): Promise<BackendCacheEntry[]>;
 
   /** Get a single cache entry by key. Returns null if not found. */
-  getEntry(key: string): Promise<BackendCacheEntryMetadata | null>;
+  getEntry(key: string): Promise<BackendCacheEntry | null>;
 
   /** Subscribe to cache events. Returns an unsubscribe function. */
   on(event: BackendEventType, cb: (e: BackendCacheEvent) => void): () => void;

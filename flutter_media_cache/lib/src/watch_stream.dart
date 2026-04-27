@@ -2,8 +2,8 @@
 //
 // Extracted from `MediaCache` so the Stream contract — initial loading
 // snapshot → resolved snapshot → re-emit on every `entryRevalidated` for
-// the matching key — can be unit-tested with fake [CacheEntry] /
-// [CacheEntryMetadata] / [CacheEvent] producers, no FFI or MethodChannel required.
+// the matching key — can be unit-tested with fake [CachedMedia] /
+// [CacheEntry] / [CacheEvent] producers, no FFI or MethodChannel required.
 
 import 'dart:async';
 
@@ -26,8 +26,8 @@ import 'types.dart';
 Stream<CachedMediaState> buildWatchStream({
   required String url,
   required GetOptions initialOpts,
-  required Future<CacheEntry?> Function(String url, GetOptions opts) getFn,
-  required Future<CacheEntryMetadata?> Function(String key) getEntryFn,
+  required Future<CachedMedia?> Function(String url, GetOptions opts) getFn,
+  required Future<CacheEntry?> Function(String key) getEntryFn,
   required Stream<CacheEvent> Function() eventStreamFn,
 }) {
   late StreamController<CachedMediaState> controller;
@@ -60,7 +60,7 @@ Stream<CachedMediaState> buildWatchStream({
       // Pull mutable metadata so the version reflects entry-level state.
       // Tolerated to throw/return null — we still emit a src-only snapshot
       // so consumers never get stuck loading.
-      CacheEntryMetadata? entry;
+      CacheEntry? entry;
       try {
         entry = await getEntryFn(result.key);
       } catch (_) {
@@ -117,7 +117,7 @@ Stream<CachedMediaState> buildWatchStream({
         sizeBytes: 0,
       ));
 
-      CacheEntryMetadata? entry;
+      CacheEntry? entry;
       try {
         entry = await getEntryFn(observedKey!);
       } catch (_) {

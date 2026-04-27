@@ -6,7 +6,7 @@ struct StrategiesView: View {
     @State private var selectedStrategy: CacheStrategy = .cacheFirst
     @State private var selectedURLIndex = 0
     @State private var isFetching = false
-    @State private var lastResult: CacheEntry?
+    @State private var lastResult: CachedMedia?
     @State private var lastElapsedMs: Double?
     @State private var lastError: String?
     @State private var history: [StrategyLogEntry] = []

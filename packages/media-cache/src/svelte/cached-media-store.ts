@@ -1,7 +1,7 @@
 import type {
   MediaCache,
   CacheRequestOptions,
-  CacheEntry,
+  CachedMedia,
   HandleStatus,
 } from "../types.js";
 import type { Readable } from "./types.js";

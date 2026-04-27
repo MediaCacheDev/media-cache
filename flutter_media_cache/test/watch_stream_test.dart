@@ -1,6 +1,6 @@
 // Unit tests for `buildWatchStream` — the core of `MediaCache.watch()`.
 //
-// Exercises the full Stream contract with fake CacheEntry/CacheEvent
+// Exercises the full Stream contract with fake CachedMedia/CacheEvent
 // producers, no FFI or platform channels involved:
 //   1. emits initial loading=true on listen
 //   2. emits resolved snapshot with version after first getFn
@@ -19,20 +19,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_media_cache/src/types.dart';
 import 'package:flutter_media_cache/src/watch_stream.dart';
 
-CacheEntry _result({
+CachedMedia _result({
   String src = '/cache/foo.bin',
   int sizeBytes = 100,
   String key = 'foo',
   bool fromCache = true,
 }) =>
-    CacheEntry(src: src, fromCache: fromCache, sizeBytes: sizeBytes, key: key);
+    CachedMedia(src: src, fromCache: fromCache, sizeBytes: sizeBytes, key: key);
 
-CacheEntryMetadata _entry({
+CacheEntry _entry({
   String key = 'foo',
   int cachedBytes = 100,
   int lastAccessedAt = 1000,
 }) =>
-    CacheEntryMetadata(
+    CacheEntry(
       key: key,
       url: 'https://example.com/foo',
       totalSize: cachedBytes,

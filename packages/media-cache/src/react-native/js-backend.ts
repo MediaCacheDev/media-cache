@@ -3,16 +3,16 @@ import type {
   MediaCacheConfig,
   CacheEventType,
   CacheEvent,
-  CacheEntryMetadata,
+  CacheEntry,
 } from "../types.js";
 import { createMediaCache } from "../media-cache.js";
 import type {
   MediaCacheBackend,
   BackendGetOptions,
-  BackendCacheEntry,
+  BackendCachedMedia,
   BackendCacheStats,
   BackendCacheMetrics,
-  BackendCacheEntryMetadata,
+  BackendCacheEntry,
   BackendCacheEvent,
   BackendEventType,
   BackendVideoSource,
@@ -33,7 +33,7 @@ const EVENT_MAP: Record<BackendEventType, CacheEventType> = {
   error: "error",
 };
 
-function metadataToEntry(m: CacheEntryMetadata): BackendCacheEntryMetadata {
+function metadataToEntry(m: CacheEntry): BackendCacheEntry {
   return {
     key: m.key,
     url: m.url,
@@ -68,7 +68,7 @@ export class JsBackend implements MediaCacheBackend {
   get(
     url: string,
     options?: BackendGetOptions,
-  ): Promise<BackendCacheEntry> & { cancel?: () => void } {
+  ): Promise<BackendCachedMedia> & { cancel?: () => void } {
     const handle = this._cache.get(url, {
       strategy: options?.strategy,
       priority: options?.priority,
@@ -88,13 +88,13 @@ export class JsBackend implements MediaCacheBackend {
     });
 
     const promise = handle.then(
-      (result): BackendCacheEntry => ({
+      (result): BackendCachedMedia => ({
         uri: result.src,
         fromCache: result.fromCache,
         key: result.metadata.key,
         sizeBytes: result.metadata.size,
       }),
-    ) as Promise<BackendCacheEntry> & { cancel?: () => void };
+    ) as Promise<BackendCachedMedia> & { cancel?: () => void };
 
     promise.cancel = () => handle.cancel();
     return promise;
@@ -146,12 +146,12 @@ export class JsBackend implements MediaCacheBackend {
     };
   }
 
-  async list(): Promise<BackendCacheEntryMetadata[]> {
+  async list(): Promise<BackendCacheEntry[]> {
     const entries = await this._cache.list();
     return entries.map(metadataToEntry);
   }
 
-  async getEntry(key: string): Promise<BackendCacheEntryMetadata | null> {
+  async getEntry(key: string): Promise<BackendCacheEntry | null> {
     const m = this._cache.getEntrySync(key);
     return m ? metadataToEntry(m) : null;
   }

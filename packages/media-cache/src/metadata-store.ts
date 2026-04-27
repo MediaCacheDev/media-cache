@@ -1,4 +1,4 @@
-import type { CacheEntryMetadata, CacheStrategy, StorageAdapter } from "./types.js";
+import type { CacheEntry, CacheStrategy, StorageAdapter } from "./types.js";
 import type { IndexStorageAdapter } from "./index-storage.js";
 import type { EvictionPolicy } from "./eviction-policy.js";
 import { StorageBackedIndexStorage } from "./index-storage.js";
@@ -14,7 +14,7 @@ const DEFAULT_INDEX_KEY = "__meta_index__";
  * By default falls back to the main StorageAdapter (wrapped).
  */
 export class MetadataStore {
-  private cache = new Map<string, CacheEntryMetadata>();
+  private cache = new Map<string, CacheEntry>();
   private dirty = false;
   private indexStorage: IndexStorageAdapter;
   private evictionPolicy: EvictionPolicy | null = null;
@@ -44,7 +44,7 @@ export class MetadataStore {
     if (!json) return;
 
     try {
-      const entries: CacheEntryMetadata[] = JSON.parse(json);
+      const entries: CacheEntry[] = JSON.parse(json);
       for (const entry of entries) {
         if (entry.score === undefined) entry.score = 0;
         if (entry.accessCount === undefined) entry.accessCount = 0;
@@ -67,11 +67,11 @@ export class MetadataStore {
     this.dirty = false;
   }
 
-  get(key: string): CacheEntryMetadata | null {
+  get(key: string): CacheEntry | null {
     return this.cache.get(key) ?? null;
   }
 
-  set(key: string, metadata: CacheEntryMetadata): void {
+  set(key: string, metadata: CacheEntry): void {
     this.cache.set(key, metadata);
     this.dirty = true;
   }
@@ -85,7 +85,7 @@ export class MetadataStore {
     return this.cache.has(key);
   }
 
-  getAll(): CacheEntryMetadata[] {
+  getAll(): CacheEntry[] {
     return Array.from(this.cache.values());
   }
 
@@ -153,11 +153,11 @@ export class MetadataStore {
     }
   }
 
-  getByTag(tag: string): CacheEntryMetadata[] {
+  getByTag(tag: string): CacheEntry[] {
     return this.getAll().filter((e) => e.tags.includes(tag));
   }
 
-  getByPattern(pattern: string | RegExp): CacheEntryMetadata[] {
+  getByPattern(pattern: string | RegExp): CacheEntry[] {
     const regex =
       pattern instanceof RegExp
         ? pattern
@@ -165,7 +165,7 @@ export class MetadataStore {
     return this.getAll().filter((e) => regex.test(e.key) || regex.test(e.url));
   }
 
-  getChunks(parentKey: string): CacheEntryMetadata[] {
+  getChunks(parentKey: string): CacheEntry[] {
     return this.getAll()
       .filter((e) => e.parentKey === parentKey)
       .sort((a, b) => (a.chunkIndex ?? 0) - (b.chunkIndex ?? 0));
@@ -180,7 +180,7 @@ export class MetadataStore {
     this.dirty = true;
   }
 
-  getAllTopLevel(): CacheEntryMetadata[] {
+  getAllTopLevel(): CacheEntry[] {
     return this.getAll().filter((e) => !e.parentKey);
   }
 
@@ -197,7 +197,7 @@ export class MetadataStore {
     return !!entry?.parentKey;
   }
 
-  aggregateParent(parentKey: string): CacheEntryMetadata | null {
+  aggregateParent(parentKey: string): CacheEntry | null {
     const parent = this.cache.get(parentKey);
     if (!parent) return null;
 
@@ -227,17 +227,17 @@ export class MetadataStore {
     };
   }
 
-  getExpired(now: number = Date.now()): CacheEntryMetadata[] {
+  getExpired(now: number = Date.now()): CacheEntry[] {
     return this.getAll().filter(
       (e) => e.expiresAt !== null && e.expiresAt <= now
     );
   }
 
-  getLruEntries(count: number): CacheEntryMetadata[] {
+  getLruEntries(count: number): CacheEntry[] {
     return this.getEvictionCandidates(count);
   }
 
-  getEvictionCandidates(count: number): CacheEntryMetadata[] {
+  getEvictionCandidates(count: number): CacheEntry[] {
     const all = this.getAll().filter((e) => {
       if (e.pinned) return false;
       // Check if parent is pinned (chunk inherits parent pinned status)
@@ -292,7 +292,7 @@ export class MetadataStore {
       headers?: Record<string, string>;
       signedUrlExpiresAt?: number | null;
     } = {}
-  ): CacheEntryMetadata {
+  ): CacheEntry {
     const now = Date.now();
     return {
       key,

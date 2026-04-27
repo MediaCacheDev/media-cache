@@ -40,7 +40,7 @@ test.describe("Multi-instance SW routing (__mc)", () => {
 
       const url = `${location.origin}/cdn/mc-tag-${Date.now()}.bin`;
       const handle = cache.get(url, { strategy: "cache-first" });
-      // Read the live DownloadHandle.src (not the awaited CacheEntry)
+      // Read the live DownloadHandle.src (not the awaited CachedMedia)
       const immediateUri = handle.src;
       await handle;
       return immediateUri;

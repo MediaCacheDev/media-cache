@@ -22,7 +22,7 @@ export type {
   MediaCache,
   MediaCacheConfig,
   CacheRequestOptions,
-  CacheEntry,
+  CachedMedia,
   CacheEvent,
   CacheEventType,
   CacheStats,

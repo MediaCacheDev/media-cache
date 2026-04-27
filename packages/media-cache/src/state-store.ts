@@ -1,7 +1,7 @@
 import type {
   MediaCache,
   CacheMetrics,
-  CacheEntryMetadata,
+  CacheEntry,
   QueueState,
   CacheEvent,
   CacheEventType,
@@ -25,7 +25,7 @@ export interface DownloadState {
 export type ResolveStatus = "idle" | "resolving" | "cached" | "downloading" | "error";
 
 /** Extended entry with resolution state, used in the keyed store. */
-export interface StoreEntry extends CacheEntryMetadata {
+export interface StoreEntry extends CacheEntry {
   uri: string | null;
   resolveStatus: ResolveStatus;
   progress: number | null;
@@ -124,7 +124,7 @@ const MUTATION_EVENTS = new Set<CacheEventType>([
  *
  * Zero overhead when not created — the cache works in silence.
  */
-function metadataToStoreEntry(m: CacheEntryMetadata): StoreEntry {
+function metadataToStoreEntry(m: CacheEntry): StoreEntry {
   return {
     ...m,
     uri: null,

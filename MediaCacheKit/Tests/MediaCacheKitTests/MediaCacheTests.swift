@@ -108,7 +108,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
         super.tearDown()
     }
 
-    private func fetchAssertOk(_ path: String, options: GetOptions = GetOptions()) -> CacheEntry {
+    private func fetchAssertOk(_ path: String, options: GetOptions = GetOptions()) -> CachedMedia {
         let result = cache.get(server.url(path), options: options)
         XCTAssertNotNil(result, "get(\(path)) returned nil — HTTP fetch likely failed")
         return result!
@@ -772,7 +772,7 @@ final class MediaCacheEvictionTests: XCTestCase {
         ))
     }
 
-    private func fetchOk(_ cache: MediaCache, _ path: String, options: GetOptions = GetOptions()) -> CacheEntry {
+    private func fetchOk(_ cache: MediaCache, _ path: String, options: GetOptions = GetOptions()) -> CachedMedia {
         let r = cache.get(server.url(path), options: options)
         XCTAssertNotNil(r, "get(\(path)) returned nil")
         return r!
@@ -1048,7 +1048,7 @@ final class MediaCacheConcurrentGetsTests: XCTestCase {
         defer { for c in cancellables { c() } }
 
         let group = DispatchGroup()
-        var results: [CacheEntry?] = Array(repeating: nil, count: k)
+        var results: [CachedMedia?] = Array(repeating: nil, count: k)
         let resultsLock = NSLock()
 
         // Fire K parallel synchronous gets. `DispatchQueue.concurrentPerform`

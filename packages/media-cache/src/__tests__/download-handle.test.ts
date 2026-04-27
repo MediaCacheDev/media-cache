@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createDownloadHandle } from "../download-handle.js";
-import type { CacheEntry, HandleState, StorageAdapter } from "../types.js";
+import type { CachedMedia, HandleState, StorageAdapter } from "../types.js";
 
-function makeCacheEntry(overrides: Partial<CacheEntry> = {}): CacheEntry {
+function makeCacheEntry(overrides: Partial<CachedMedia> = {}): CachedMedia {
   const buf = new ArrayBuffer(10);
   return {
     status: "downloaded",
@@ -195,7 +195,7 @@ describe("createDownloadHandle", () => {
       metadata: { ...makeCacheEntry().metadata, etag: '"new"', size: 20 },
     });
 
-    const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CacheEntry | null>();
+    const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CachedMedia | null>();
     const handle = createDownloadHandle({
       promise: Promise.resolve(stale),
       cancel: vi.fn(),
@@ -223,7 +223,7 @@ describe("createDownloadHandle", () => {
       immediateSrc: null,
     });
 
-    const fromThen = await new Promise<CacheEntry>((resolve) => {
+    const fromThen = await new Promise<CachedMedia>((resolve) => {
       handle.then(resolve);
     });
 
@@ -282,7 +282,7 @@ describe("createDownloadHandle", () => {
   });
 
   it("unsubscribe stops notifications", async () => {
-    let { promise, resolve } = makeDeferred<CacheEntry>();
+    let { promise, resolve } = makeDeferred<CachedMedia>();
     const listener = vi.fn();
 
     const handle = createDownloadHandle({
@@ -484,7 +484,7 @@ describe("createDownloadHandle", () => {
       metadata: { ...staleResult.metadata, size: 42 },
     });
 
-    const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CacheEntry | null>();
+    const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CachedMedia | null>();
     const revalidation = { promise: revalPromise };
 
     const states: HandleState[] = [];
@@ -523,7 +523,7 @@ describe("createDownloadHandle", () => {
     const staleResult = makeCacheEntry({ status: "cached", fromCache: true, src: "stale-key" });
     const sameResult = makeCacheEntry({ status: "revalidated", fromCache: true, src: "stale-key" });
 
-    const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CacheEntry | null>();
+    const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CachedMedia | null>();
     const revalidation = { promise: revalPromise };
 
     const states: HandleState[] = [];
@@ -551,7 +551,7 @@ describe("createDownloadHandle", () => {
   it("SWR handle: revalidation failure stays on cached state silently", async () => {
     const staleResult = makeCacheEntry({ status: "cached", fromCache: true, src: "stale-key" });
 
-    const { promise: revalPromise, reject: rejectReval } = makeDeferred<CacheEntry | null>();
+    const { promise: revalPromise, reject: rejectReval } = makeDeferred<CachedMedia | null>();
     const revalidation = { promise: revalPromise };
 
     const states: HandleState[] = [];
@@ -591,7 +591,7 @@ describe("createDownloadHandle", () => {
       metadata: { ...baseMeta, etag: '"fresh"' },
     });
 
-    const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CacheEntry | null>();
+    const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CachedMedia | null>();
     const revalidation = { promise: revalPromise };
 
     const handle = createDownloadHandle({
@@ -702,7 +702,7 @@ describe("createDownloadHandle", () => {
       metadata: { ...baseMeta, etag: '"fresh"' },
     });
 
-    const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CacheEntry | null>();
+    const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CachedMedia | null>();
     const revalidation = { promise: revalPromise };
 
     const handle = createDownloadHandle({
@@ -738,7 +738,7 @@ describe("createDownloadHandle", () => {
       metadata: { ...baseMeta, etag: '"fresh"' },
     });
 
-    const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CacheEntry | null>();
+    const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CachedMedia | null>();
     const revalidation = { promise: revalPromise };
 
     const handle = createDownloadHandle({

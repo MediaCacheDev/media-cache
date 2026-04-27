@@ -160,7 +160,7 @@ void main() {
   // ═══════════════════════════════════════════════════════════════
 
   group('Core API', () {
-    test('get serializes options and parses CacheEntry', () async {
+    test('get serializes options and parses CachedMedia', () async {
       await initWithDefaults();
       nextResult = jsonEncode({
         'uri': '/cached/video.mp4',
@@ -335,7 +335,7 @@ void main() {
       expect(await cache.runBackgroundSweep(), 0);
     });
 
-    test('listAll parses array of CacheEntryMetadata', () async {
+    test('listAll parses array of CacheEntry', () async {
       await initWithDefaults();
       nextResult = jsonEncode([
         {

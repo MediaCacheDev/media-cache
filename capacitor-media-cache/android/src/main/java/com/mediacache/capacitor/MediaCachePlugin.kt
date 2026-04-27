@@ -1020,7 +1020,7 @@ class MediaCachePlugin : Plugin() {
         caches.clear()
     }
 
-    private fun serializeCacheEntry(e: com.mediacache.CacheEntry): JSObject {
+    private fun serializeCacheEntry(e: com.mediacache.CachedMedia): JSObject {
         val obj = JSObject()
         obj.put("key", e.key)
         obj.put("url", e.url)

@@ -258,9 +258,9 @@ void main() {
       await cache.get(testUrlA);
       // A plain (non-video) entry is not chunked, so the list is empty — but
       // the call must still cross the bridge cleanly, decode the response,
-      // and return a typed List<CacheEntryMetadata>.
+      // and return a typed List<CacheEntry>.
       final chunks = await cache.listChunks(testUrlA);
-      expect(chunks, isA<List<CacheEntryMetadata>>());
+      expect(chunks, isA<List<CacheEntry>>());
       expect(chunks.length, greaterThanOrEqualTo(0));
     });
   });
@@ -1139,7 +1139,7 @@ void main() {
       try {
         final url =
             '$_testServerBase/retry/flaky?fail=1&id=$id&t=${DateTime.now().millisecondsSinceEpoch}';
-        CacheEntry? r;
+        CachedMedia? r;
         try {
           r = await mc.get(url);
         } catch (_) {
@@ -1208,7 +1208,7 @@ void main() {
       try {
         final url =
             '$_testServerBase/retry/always-fail?t=${DateTime.now().millisecondsSinceEpoch}';
-        CacheEntry? r;
+        CachedMedia? r;
         try {
           r = await mc.get(url);
         } catch (_) {

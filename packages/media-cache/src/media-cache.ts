@@ -2,10 +2,10 @@ import type {
   CacheEvent,
   CacheEventListener,
   CacheEventType,
-  CacheEntryMetadata,
+  CacheEntry,
   CacheMetrics,
   CacheRequestOptions,
-  CacheEntry,
+  CachedMedia,
   CacheStats,
   CacheStrategy,
   DownloadHandle,
@@ -199,7 +199,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     const priority = options.priority ?? "normal";
     const key = resolveCacheKey(url, options, config);
 
-    const revalidation: { promise?: Promise<import("./types.js").CacheEntry | null> } = {};
+    const revalidation: { promise?: Promise<import("./types.js").CachedMedia | null> } = {};
 
     // §P1.5g: `mediaRequested` is per-caller observability — emit here,
     // outside the in-flight-dedup path inside `fetchAndStore`. K concurrent
@@ -235,7 +235,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
       else options.signal.addEventListener("abort", onCallerAbort, { once: true });
     }
 
-    const promise: Promise<CacheEntry> = (async () => {
+    const promise: Promise<CachedMedia> = (async () => {
       await ensureInitialized();
       touchActivity();
 
@@ -514,12 +514,12 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     return metadata.has(key);
   }
 
-  function getMetadataSync(url: string): import("./types.js").CacheEntryMetadata | null {
+  function getMetadataSync(url: string): import("./types.js").CacheEntry | null {
     const key = resolveCacheKey(url, {}, config);
     return metadata.get(key);
   }
 
-  function getEntrySync(key: string): import("./types.js").CacheEntryMetadata | null {
+  function getEntrySync(key: string): import("./types.js").CacheEntry | null {
     return metadata.get(key);
   }
 

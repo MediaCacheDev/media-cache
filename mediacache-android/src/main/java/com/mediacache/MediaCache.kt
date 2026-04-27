@@ -248,7 +248,7 @@ data class CacheConfig(
     val plugins: List<NativeCustomCachePlugin> = emptyList(),
 )
 
-data class CacheEntry(
+data class CachedMedia(
     val uri: String,
     val fromCache: Boolean,
     val sizeBytes: Long,
@@ -305,12 +305,12 @@ data class CacheStats(
 /**
  * Metadata describing a cached entry on disk.
  *
- * Mirrors the cross-platform `CacheEntryMetadata` interface used by the
+ * Mirrors the cross-platform `CacheEntry` interface used by the
  * web `media-cache` core, the Capacitor plugin, the React Native package,
  * and the Flutter plugin. Surfaces from `listAll`, `getEntry`, and the
  * SWR revalidation events.
  */
-data class CacheEntryMetadata(
+data class CacheEntry(
     val key: String,
     val url: String,
     val totalSize: Long,
@@ -454,9 +454,9 @@ class MediaCache private constructor(nativePtr: Long) {
         url: String,
         strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
         ttl: Long = -1
-    ): CacheEntry? = get(url, GetOptions(strategy = strategy, ttl = ttl))
+    ): CachedMedia? = get(url, GetOptions(strategy = strategy, ttl = ttl))
 
-    suspend fun get(url: String, options: GetOptions): CacheEntry? = withContext(Dispatchers.IO) {
+    suspend fun get(url: String, options: GetOptions): CachedMedia? = withContext(Dispatchers.IO) {
         checkNotDestroyed()
         parseGetResult(NativeBridge.get(
             nativePtr, url,
@@ -477,10 +477,10 @@ class MediaCache private constructor(nativePtr: Long) {
         url: String,
         strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
         ttl: Long = -1
-    ): CacheEntry? = getBlocking(url, GetOptions(strategy = strategy, ttl = ttl))
+    ): CachedMedia? = getBlocking(url, GetOptions(strategy = strategy, ttl = ttl))
 
     /** Returns `null` when strategy is `CACHE_ONLY` and no cached entry exists. */
-    fun getBlocking(url: String, options: GetOptions): CacheEntry? {
+    fun getBlocking(url: String, options: GetOptions): CachedMedia? {
         checkNotDestroyed()
         return parseGetResult(NativeBridge.get(
             nativePtr, url,
@@ -581,7 +581,7 @@ class MediaCache private constructor(nativePtr: Long) {
         NativeBridge.resetMetrics(nativePtr)
     }
 
-    fun listAll(): List<CacheEntryMetadata> {
+    fun listAll(): List<CacheEntry> {
         checkNotDestroyed()
         val jsonStr = NativeBridge.getIndexJSON(nativePtr)
         val arr = JSONArray(jsonStr)
@@ -591,7 +591,7 @@ class MediaCache private constructor(nativePtr: Long) {
         }
     }
 
-    fun getEntry(key: String): CacheEntryMetadata? {
+    fun getEntry(key: String): CacheEntry? {
         checkNotDestroyed()
         val jsonStr = NativeBridge.getEntryJSON(nativePtr, key) ?: return null
         return parseCacheEntry(JSONObject(jsonStr))
@@ -681,7 +681,7 @@ class MediaCache private constructor(nativePtr: Long) {
         NativeBridge.setEvictionGranularity(nativePtr, key, granularity)
     }
 
-    fun listChunks(key: String): List<CacheEntryMetadata> {
+    fun listChunks(key: String): List<CacheEntry> {
         checkNotDestroyed()
         val jsonStr = NativeBridge.listChunksJSON(nativePtr, key)
         val arr = JSONArray(jsonStr)
@@ -775,14 +775,14 @@ class MediaCache private constructor(nativePtr: Long) {
     }
 
     /**
-     * Returns a [Flow] that emits [CacheEntry] values reactively.
+     * Returns a [Flow] that emits [CachedMedia] values reactively.
      * For SWR: emits the stale result immediately, then the fresh result
      * when background revalidation completes. For other strategies: emits once.
      */
     fun getFlow(
         url: String,
         options: GetOptions = GetOptions()
-    ): Flow<CacheEntry> = callbackFlow {
+    ): Flow<CachedMedia> = callbackFlow {
         val result = withContext(Dispatchers.IO) {
             getBlocking(url, options)
         }
@@ -815,10 +815,10 @@ class MediaCache private constructor(nativePtr: Long) {
         url: String,
         strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
         ttl: Long = -1
-    ): Flow<CacheEntry> = getFlow(url, GetOptions(strategy = strategy, ttl = ttl))
+    ): Flow<CachedMedia> = getFlow(url, GetOptions(strategy = strategy, ttl = ttl))
 
     /**
-     * Decodes a [android.graphics.Bitmap] from a [CacheEntry].
+     * Decodes a [android.graphics.Bitmap] from a [CachedMedia].
      *
      * Uses [BitmapFactory.decodeFile] which reads natively through Skia in chunks,
      * letting the OS page in data from the file cache on demand. On API 28+ uses
@@ -831,7 +831,7 @@ class MediaCache private constructor(nativePtr: Long) {
      *     .collect { bitmap -> imageView.setImageBitmap(bitmap) }
      * ```
      */
-    fun decodeBitmap(result: CacheEntry): android.graphics.Bitmap? =
+    fun decodeBitmap(result: CachedMedia): android.graphics.Bitmap? =
         BitmapFactory.decodeFile(result.uri)
 
     /**
@@ -857,7 +857,7 @@ class MediaCache private constructor(nativePtr: Long) {
     fun bind(
         url: String,
         options: GetOptions = GetOptions(strategy = CacheStrategy.STALE_WHILE_REVALIDATE),
-        onUpdate: (CacheEntry) -> Unit
+        onUpdate: (CachedMedia) -> Unit
     ): Closeable {
         val result = getBlocking(url, options)
         if (result != null) {
@@ -889,7 +889,7 @@ class MediaCache private constructor(nativePtr: Long) {
         url: String,
         strategy: CacheStrategy = CacheStrategy.STALE_WHILE_REVALIDATE,
         ttl: Long = -1,
-        onUpdate: (CacheEntry) -> Unit
+        onUpdate: (CachedMedia) -> Unit
     ): Closeable = bind(url, GetOptions(strategy = strategy, ttl = ttl), onUpdate)
 
     /**
@@ -915,7 +915,7 @@ class MediaCache private constructor(nativePtr: Long) {
         ttl: Long = -1
     ): Closeable = bind(imageView, url, GetOptions(strategy = strategy, ttl = ttl))
 
-    private fun parseGetResult(jsonStr: String): CacheEntry? {
+    private fun parseGetResult(jsonStr: String): CachedMedia? {
         val json = JSONObject(jsonStr)
         val uri = json.optString("uri", "")
         val fromCache = json.optBoolean("fromCache", false)
@@ -923,7 +923,7 @@ class MediaCache private constructor(nativePtr: Long) {
         if (uri.isEmpty() && !fromCache && sizeBytes == 0L) {
             return null
         }
-        return CacheEntry(
+        return CachedMedia(
             uri = uri,
             fromCache = fromCache,
             sizeBytes = sizeBytes,
@@ -931,14 +931,14 @@ class MediaCache private constructor(nativePtr: Long) {
         )
     }
 
-    private fun parseCacheEntry(obj: JSONObject): CacheEntryMetadata {
+    private fun parseCacheEntry(obj: JSONObject): CacheEntry {
         val tagsArr = obj.optJSONArray("tags")
         val tags = if (tagsArr != null) {
             (0 until tagsArr.length()).map { tagsArr.getString(it) }
         } else {
             emptyList()
         }
-        return CacheEntryMetadata(
+        return CacheEntry(
             key = obj.optString("key", ""),
             url = obj.optString("url", ""),
             totalSize = obj.optLong("totalSize", -1),

@@ -1,6 +1,6 @@
 import { createSignal, createEffect, onCleanup } from "solid-js";
 import { isServer } from "solid-js/web";
-import type { CacheEntry, CacheRequestOptions, HandleStatus } from "../types.js";
+import type { CachedMedia, CacheRequestOptions, HandleStatus } from "../types.js";
 import { useMediaCacheContext } from "./context.js";
 
 export type CachedMediaStatus = HandleStatus | "passthrough";
@@ -24,9 +24,9 @@ export interface CachedMediaState {
   /**
    * Resolved cache entry. `null` while loading or after an error. Mirrors
    * the `entry` field on the React Native, Capacitor, and Flutter
-   * `useCachedMedia` surfaces — same {@link CacheEntry} shape everywhere.
+   * `useCachedMedia` surfaces — same {@link CachedMedia} shape everywhere.
    */
-  entry: CacheEntry | null;
+  entry: CachedMedia | null;
 }
 
 /**

@@ -49,7 +49,7 @@ class MediaCacheInstrumentedTest {
 
     private fun url(path: String = "/data"): String = server.url(path).toString()
 
-    private fun fetchAssertOk(urlPath: String, options: GetOptions = GetOptions()): CacheEntry {
+    private fun fetchAssertOk(urlPath: String, options: GetOptions = GetOptions()): CachedMedia {
         val result = cache.getBlocking(url(urlPath), options)
         assertNotNull("getBlocking($urlPath) returned null — HTTP fetch likely failed", result)
         return result!!
@@ -749,7 +749,7 @@ class MediaCacheInstrumentedTest {
         try {
             val url = url("/cold-fanin.bin")
             val pool = java.util.concurrent.Executors.newFixedThreadPool(k)
-            val results = java.util.Collections.synchronizedList(mutableListOf<CacheEntry?>())
+            val results = java.util.Collections.synchronizedList(mutableListOf<CachedMedia?>())
             val futures = (0 until k).map {
                 pool.submit<Unit> {
                     results += cache.getBlocking(url, GetOptions())

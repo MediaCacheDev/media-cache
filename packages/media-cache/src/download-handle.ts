@@ -1,6 +1,6 @@
 import { deriveVersion, stampSrc } from "./derive-version.js";
 import type {
-  CacheEntry,
+  CachedMedia,
   DownloadHandle,
   HandleChangeListener,
   HandleState,
@@ -9,7 +9,7 @@ import type {
 } from "./types.js";
 
 interface HandleInit {
-  promise: Promise<CacheEntry>;
+  promise: Promise<CachedMedia>;
   cancel: () => void;
   setPriority: (priority: import("./types.js").Priority) => void;
   /** When SW is controlling, set to the original URL for immediate use. */
@@ -24,7 +24,7 @@ interface HandleInit {
    * The promise resolves when background revalidation completes.
    * Set before the main promise resolves, so it is safe to read in the .then() handler.
    */
-  revalidation?: { promise?: Promise<CacheEntry | null> };
+  revalidation?: { promise?: Promise<CachedMedia | null> };
 }
 
 /**
@@ -59,7 +59,7 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
     notify();
   }
 
-  async function resolveSrc(result: CacheEntry): Promise<string> {
+  async function resolveSrc(result: CachedMedia): Promise<string> {
     let resolvedSrc = state.src ?? result.src;
     if (!init.immediateSrc && init.storage) {
       try {
@@ -76,7 +76,7 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
     return resolvedSrc;
   }
 
-  async function monitorRevalidation(revalPromise: Promise<CacheEntry | null>): Promise<void> {
+  async function monitorRevalidation(revalPromise: Promise<CachedMedia | null>): Promise<void> {
     updateState({ status: "revalidating" });
     try {
       const freshResult = await revalPromise;

@@ -78,8 +78,8 @@ Both A3 (JS silent-skip) and A4 (native bridges drop the `error` field) have bee
 
 Summary of the delete:
 
-- **C++:** `libmediacache/src/integrity.cpp`, `include/mediacache/integrity.h`, `tests/test_integrity.cpp` deleted (13 GTests gone). `GetOptions::integrity`, `CacheEntry::integrity`, `StreamingConfig::integrity`, `mc_get_options_t.integrity` removed. Call-site in `strategy_engine.cpp:708` removed. CMake updated.
-- **JS:** `verifyIntegritySRI` removed from `strategies.ts`; `IntegrityMismatchError` removed from `errors.ts` + `index.ts`; `CacheEntryMetadata.integrity`, `MediaCacheConfig.verifyIntegrity`, `CacheRequestOptions.integrity` / `verifyIntegrity` removed from `types.ts`. 1270/1270 tests still pass.
+- **C++:** `libmediacache/src/integrity.cpp`, `include/mediacache/integrity.h`, `tests/test_integrity.cpp` deleted (13 GTests gone). `GetOptions::integrity`, `CachedMedia::integrity`, `StreamingConfig::integrity`, `mc_get_options_t.integrity` removed. Call-site in `strategy_engine.cpp:708` removed. CMake updated.
+- **JS:** `verifyIntegritySRI` removed from `strategies.ts`; `IntegrityMismatchError` removed from `errors.ts` + `index.ts`; `CacheEntry.integrity`, `MediaCacheConfig.verifyIntegrity`, `CacheRequestOptions.integrity` / `verifyIntegrity` removed from `types.ts`. 1270/1270 tests still pass.
 - **Native bindings:** `integrity` field stripped from all Swift/Kotlin/Dart/TypeScript option types, JNI signature, C API header (`CMediaCache.h`), FFI struct (`McGetOptions`), method-channel payloads, and all RN / Capacitor / Flutter plugin bridges.
 - **Vendored mirrors:** `MediaCacheKit/libmediacache/`, `media-cache-react-native/ios/vendor/` synced via `scripts/sync_libmediacache.sh`. Dead header copies deleted.
 
@@ -211,9 +211,9 @@ The README's "Proposed Unification" bullets at line 4607+ **describe what was al
 
 | Layer | Before | After |
 |---|---|---|
-| C++ core | `integrity.{h,cpp}`, `test_integrity.cpp` (13 GTests), SRI sha256, `GetOptions.integrity`, `CacheEntry.integrity`, `StreamingConfig.integrity`, call-site in `strategy_engine.cpp` | All deleted; CMake updated; 540 C++ tests (was 553) still pass |
+| C++ core | `integrity.{h,cpp}`, `test_integrity.cpp` (13 GTests), SRI sha256, `GetOptions.integrity`, `CachedMedia.integrity`, `StreamingConfig.integrity`, call-site in `strategy_engine.cpp` | All deleted; CMake updated; 540 C++ tests (was 553) still pass |
 | C API | `mc_get_options_t.integrity`, `MC_DOWNLOAD_MODE_*` unchanged | `integrity` field dropped from `CMediaCache.h` + `mediacache.h` |
-| JS | `verifyIntegritySRI` (`strategies.ts`), `IntegrityMismatchError`, `CacheEntryMetadata.integrity`, `MediaCacheConfig.verifyIntegrity`, `CacheRequestOptions.integrity` / `verifyIntegrity`, every test mock carrying `integrity: null` | All removed; 1270/1270 Vitest tests still pass |
+| JS | `verifyIntegritySRI` (`strategies.ts`), `IntegrityMismatchError`, `CacheEntry.integrity`, `MediaCacheConfig.verifyIntegrity`, `CacheRequestOptions.integrity` / `verifyIntegrity`, every test mock carrying `integrity: null` | All removed; 1270/1270 Vitest tests still pass |
 | Swift | `CacheConfig` / `GetOptions` `integrity` property in `MediaCache.swift`; Obj-C++ wiring in `MCNativeCache.mm` + `MCNativeCache.h` | Removed |
 | Kotlin | `GetOptions.integrity` in `MediaCache.kt`; JNI parameter in `NativeBridge.kt` + `jni_bridge.cpp` | Removed |
 | Dart | `GetOptions.integrity` + FFI `McGetOptions.integrity` + method-channel payload in `media_cache_channel.dart` + `media_cache_io.dart` + plugin iOS/Android | Removed |

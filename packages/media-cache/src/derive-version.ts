@@ -1,4 +1,4 @@
-import type { CacheEntryMetadata } from "./types.js";
+import type { CacheEntry } from "./types.js";
 
 /**
  * Append a `#v=<version>` cache-busting fragment to `src`.
@@ -58,7 +58,7 @@ export function stampSrc(
  * same stamp for the same cache entry.
  */
 export function deriveVersion(
-  metadata: CacheEntryMetadata | null | undefined,
+  metadata: CacheEntry | null | undefined,
 ): string | null {
   if (!metadata) return null;
   if (metadata.etag) return metadata.etag;

@@ -1,7 +1,7 @@
 import type {
   MediaCache,
   CacheRequestOptions,
-  CacheEntry,
+  CachedMedia,
 } from "../types.js";
 import type { Readable } from "./types.js";
 
@@ -46,7 +46,7 @@ export function createCachedVideoStore(
   cancelFn = handle.cancel;
 
   handle
-    .then((result: CacheEntry) => {
+    .then((result: CachedMedia) => {
       state = { streamUri: result.src, loading: false, error: null };
       notify();
     })

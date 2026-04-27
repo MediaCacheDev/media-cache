@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { EvictionPolicy } from "../eviction-policy.js";
-import type { CacheEntryMetadata } from "../types.js";
+import type { CacheEntry } from "../types.js";
 
 // ─── EvictionPolicyConfig shape (mirrors capacitor/RN native config) ─
 
@@ -247,11 +247,11 @@ describe("EvictionPolicy union (string | object | class)", () => {
 
 class FIFOEvictionPolicy implements EvictionPolicy {
   readonly type = "fifo";
-  onAccess(entry: CacheEntryMetadata, now: number): void {
+  onAccess(entry: CacheEntry, now: number): void {
     entry.accessCount++;
     entry.lastAccessedAt = now;
   }
-  getEvictionCandidates(entries: CacheEntryMetadata[]): CacheEntryMetadata[] {
+  getEvictionCandidates(entries: CacheEntry[]): CacheEntry[] {
     return entries.slice().sort((a, b) => a.createdAt - b.createdAt);
   }
 }
@@ -270,7 +270,7 @@ describe("Custom web EvictionPolicy (class-style)", () => {
   });
 
   it("updates entry metadata on access", () => {
-    const entry: CacheEntryMetadata = {
+    const entry: CacheEntry = {
       key: "test",
       url: "https://example.com/test",
       filename: "test",
@@ -302,7 +302,7 @@ describe("Custom web EvictionPolicy (class-style)", () => {
   });
 
   it("sorts by createdAt ascending (oldest first)", () => {
-    const mkEntry = (key: string, createdAt: number): CacheEntryMetadata => ({
+    const mkEntry = (key: string, createdAt: number): CacheEntry => ({
       key,
       url: `https://example.com/${key}`,
       filename: key,

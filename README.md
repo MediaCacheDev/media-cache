@@ -541,7 +541,7 @@ below for the full surface.
 
 ### Reading cached data directly
 
-`CacheEntry` exposes `.data()`, `.text()`, and `.json()` methods that mirror
+`CachedMedia` exposes `.data()`, `.text()`, and `.json()` methods that mirror
 the standard `fetch()` Response API. They let you read the cached body without
 creating a blob URL, which is useful for JSON configs, text files, or any
 non-media asset where you need the raw bytes.
@@ -570,7 +570,7 @@ media elements, while `.data()` / `.text()` / `.json()` read directly from
 the in-memory buffer (or storage adapter as fallback) on the main thread.
 
 **Framework hooks:** The React `useCachedMedia` hook and Angular
-`MediaCacheService.get()` both expose the full `CacheEntry`, so body methods
+`MediaCacheService.get()` both expose the full `CachedMedia`, so body methods
 are available via `result.data()` / `result.text()` / `result.json()`. The
 video-specific helpers in Vue, Preact, Solid, and Svelte only surface a URI
 for `<video src>` usage. For body access in those frameworks, call
@@ -2352,7 +2352,7 @@ const unsub = handle.onChange((state) => {
 const unbind = handle.bind(img);             // sets img.src, updates automatically
 const unbind2 = handle.bind(anchor, "href"); // works with any attribute
 
-// Still a full Promise — await or .then() for the CacheEntry
+// Still a full Promise — await or .then() for the CachedMedia
 const result = await handle;
 ```
 
@@ -3056,7 +3056,7 @@ val handle = cache.bind(imageView, "https://cdn.example.com/hero.jpg")
 
 **2. Reactive streams — for Compose / SwiftUI / custom views:**
 
-`getFlow()` / `getStream()` return `CacheEntry` (uri, key, size) — content-agnostic and suitable for any file type. Use `decodeBitmap()` / `decodeImage(from:)` as convenience helpers for image decoding.
+`getFlow()` / `getStream()` return `CachedMedia` (uri, key, size) — content-agnostic and suitable for any file type. Use `decodeBitmap()` / `decodeImage(from:)` as convenience helpers for image decoding.
 
 On iOS, `decodeImage(from:)` uses `mappedData(forKey:)` under the hood — Core Graphics decodes directly from mmap'd pages with no heap copy for the raw bytes. On Android, `decodeBitmap()` uses `BitmapFactory.decodeFile()` which reads natively through Skia in chunks, with the OS paging data from the file cache on demand.
 
@@ -3526,17 +3526,17 @@ The eviction policy is pluggable. Implement the interface on any platform to def
 **TypeScript**
 
 ```ts
-import type { EvictionPolicy, CacheEntryMetadata } from "media-cache"
+import type { EvictionPolicy, CacheEntry } from "media-cache"
 
 class FIFOEvictionPolicy implements EvictionPolicy {
   readonly type = "fifo"
 
-  onAccess(entry: CacheEntryMetadata, now: number): void {
+  onAccess(entry: CacheEntry, now: number): void {
     entry.accessCount++
     entry.lastAccessedAt = now
   }
 
-  getEvictionCandidates(entries: CacheEntryMetadata[]): CacheEntryMetadata[] {
+  getEvictionCandidates(entries: CacheEntry[]): CacheEntry[] {
     return entries.slice().sort((a, b) => a.createdAt - b.createdAt)
   }
 }
@@ -3556,16 +3556,16 @@ class FIFOEvictionPolicy : public mediacache::IEvictionPolicy {
 public:
     std::string type() const override { return "fifo"; }
 
-    void onAccess(mediacache::CacheEntry& entry, int64_t now) override {
+    void onAccess(mediacache::CachedMedia& entry, int64_t now) override {
         entry.accessCount++;
         entry.lastAccessedAt = now;
     }
 
     std::vector<std::string> getEvictionCandidates(
-        const std::unordered_map<std::string, mediacache::CacheEntry>& entries,
+        const std::unordered_map<std::string, mediacache::CachedMedia>& entries,
         int count) override
     {
-        std::vector<const mediacache::CacheEntry*> sorted;
+        std::vector<const mediacache::CachedMedia*> sorted;
         for (auto& [k, e] : entries) sorted.push_back(&e);
         std::sort(sorted.begin(), sorted.end(),
                   [](auto* a, auto* b) { return a->createdAt < b->createdAt; });
@@ -3651,16 +3651,16 @@ public:
         : threshold_(threshold), mode_(std::move(mode)) {}
     std::string type() const override { return "priority"; }
 
-    void onAccess(mediacache::CacheEntry& entry, int64_t now) override {
+    void onAccess(mediacache::CachedMedia& entry, int64_t now) override {
         entry.accessCount++;
         entry.lastAccessedAt = now;
     }
 
     std::vector<std::string> getEvictionCandidates(
-        const std::unordered_map<std::string, mediacache::CacheEntry>& entries,
+        const std::unordered_map<std::string, mediacache::CachedMedia>& entries,
         int count) override
     {
-        std::vector<const mediacache::CacheEntry*> sorted;
+        std::vector<const mediacache::CachedMedia*> sorted;
         for (auto& [k, e] : entries) sorted.push_back(&e);
         std::sort(sorted.begin(), sorted.end(),
                   [](auto* a, auto* b) { return a->createdAt < b->createdAt; });

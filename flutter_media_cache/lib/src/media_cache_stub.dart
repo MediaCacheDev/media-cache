@@ -36,9 +36,9 @@ class MediaCache {
   int get nativePointerAddress => throw UnsupportedError(_kUnsupported);
   bool get isServiceWorkerControlled => false;
 
-  Future<CacheEntry?> get(String url, {GetOptions? options}) async =>
+  Future<CachedMedia?> get(String url, {GetOptions? options}) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<CacheEntry?> getAsync(String url, {GetOptions? options}) =>
+  Future<CachedMedia?> getAsync(String url, {GetOptions? options}) =>
       get(url, options: options);
   DownloadHandle getLive(String url, {GetOptions? options}) =>
       throw UnsupportedError(_kUnsupported);
@@ -62,11 +62,11 @@ class MediaCache {
   Future<int> runIdleSweep() async => throw UnsupportedError(_kUnsupported);
   Future<int> runBackgroundSweep() async =>
       throw UnsupportedError(_kUnsupported);
-  Future<List<CacheEntryMetadata>> listAll() async =>
+  Future<List<CacheEntry>> listAll() async =>
       throw UnsupportedError(_kUnsupported);
-  Future<CacheEntryMetadata?> getEntry(String key) async =>
+  Future<CacheEntry?> getEntry(String key) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<List<CacheEntryMetadata>> listChunks(String key) async =>
+  Future<List<CacheEntry>> listChunks(String key) async =>
       throw UnsupportedError(_kUnsupported);
   Future<void> setEvictionGranularity(String key, String granularity) async =>
       throw UnsupportedError(_kUnsupported);
@@ -117,7 +117,7 @@ class DownloadHandle {
   bool get loading => throw UnsupportedError(_kUnsupported);
   HandleStatus get status => throw UnsupportedError(_kUnsupported);
   Stream<HandleState> get changes => throw UnsupportedError(_kUnsupported);
-  Future<CacheEntry> get asFuture => throw UnsupportedError(_kUnsupported);
+  Future<CachedMedia> get asFuture => throw UnsupportedError(_kUnsupported);
   void cancel() => throw UnsupportedError(_kUnsupported);
   void dispose() => throw UnsupportedError(_kUnsupported);
 }

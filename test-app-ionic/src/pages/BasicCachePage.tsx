@@ -9,13 +9,13 @@ import {
   IonSpinner,
 } from '@ionic/react';
 import { MediaCache } from 'capacitor-media-cache';
-import type { CacheEntry, CacheStats } from 'capacitor-media-cache';
+import type { CachedMedia, CacheStats } from 'capacitor-media-cache';
 import { useCacheId } from '../App';
 import { DemoConfig } from '../config';
 
 interface CacheItem {
   url: string;
-  result?: CacheEntry;
+  result?: CachedMedia;
   loading: boolean;
   elapsedMs?: number;
 }

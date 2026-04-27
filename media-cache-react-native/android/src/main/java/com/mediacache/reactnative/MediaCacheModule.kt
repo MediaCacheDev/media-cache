@@ -514,7 +514,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         }
     }
 
-    private fun entryToMap(entry: com.mediacache.CacheEntry): WritableMap {
+    private fun entryToMap(entry: com.mediacache.CachedMedia): WritableMap {
         val obj = Arguments.createMap()
         obj.putString("key", entry.key)
         obj.putString("url", entry.url)

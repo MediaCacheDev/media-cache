@@ -5,19 +5,19 @@ import { useCachedVideo, useBackendEvents, usePlayerAdapter } from "../hooks.js"
 import type {
   MediaCacheBackend,
   BackendCacheEvent,
-  BackendCacheEntry,
+  BackendCachedMedia,
   BackendEventType,
 } from "../backend.js";
 
 type EventCb = (e: BackendCacheEvent) => void;
 
 function createMockBackend(
-  getResult?: Partial<BackendCacheEntry>,
+  getResult?: Partial<BackendCachedMedia>,
   getError?: Error,
 ): { backend: MediaCacheBackend; emit: (e: BackendCacheEvent) => void } {
   const listeners = new Map<BackendEventType, Set<EventCb>>();
 
-  const result: BackendCacheEntry = {
+  const result: BackendCachedMedia = {
     uri: "/cached/video.mp4",
     fromCache: true,
     key: "video.mp4",
@@ -25,7 +25,7 @@ function createMockBackend(
     ...getResult,
   };
 
-  let getFn: Promise<BackendCacheEntry> & { cancel?: () => void };
+  let getFn: Promise<BackendCachedMedia> & { cancel?: () => void };
   if (getError) {
     const p = Promise.reject(getError) as any;
     p.catch(() => {}); // prevent unhandled rejection in test harness
