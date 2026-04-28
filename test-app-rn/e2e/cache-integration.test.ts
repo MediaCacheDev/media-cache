@@ -778,4 +778,122 @@ describe("MediaCache Integration", () => {
       "evict-none must never return a non-empty candidate list",
     );
   });
+
+  // ── CachedMedia body methods (Stage 6 / JSI fast path) ──────────────
+  //
+  // These are the only e2e cases that exercise the new body-reader API
+  // (`cached.data() / .text() / .json()`) through the real RN bridge.
+  // On new arch + Hermes the `globalThis.__mc_readBytes` JSI host fn
+  // services the read; on old arch / non-Hermes runtimes the JS layer
+  // transparently falls back to `fetch(src)` against the file:// URL.
+  // Both paths must produce identical results — that's exactly what
+  // these tests assert. The `body-jsi-installed` op additionally
+  // surfaces *which* path the device took in the test log.
+
+  it("body.data(): returns 20 KB ArrayBuffer of binary fixture bytes", async () => {
+    const r = await tapAndWaitForResult("body-data");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.isArrayBuffer, true, "data() must return an ArrayBuffer");
+    assert.strictEqual(r.data?.byteLength, 20 * 1024, `byteLength mismatch: ${r.data?.byteLength}`);
+    assert.strictEqual(r.data?.firstByte, 0xaa, `first byte should be 0xAA, got ${r.data?.firstByte}`);
+    assert.strictEqual(r.data?.lastByte, 0xaa, `last byte should be 0xAA, got ${r.data?.lastByte}`);
+  });
+
+  it("body.text(): decodes UTF-8 including multibyte chars", async () => {
+    const r = await tapAndWaitForResult("body-text");
+    assert.strictEqual(r.ok, true, `expected ok (bytes must round-trip): ${JSON.stringify(r)}`);
+    assert.ok(
+      typeof r.data?.sample === "string" && r.data.sample.includes("世界"),
+      `sample should contain multibyte chars, got ${JSON.stringify(r.data?.sample)}`,
+    );
+  });
+
+  it("body.json<T>(): parses JSON payload into typed object", async () => {
+    const r = await tapAndWaitForResult("body-json");
+    assert.strictEqual(r.ok, true, `expected parsed JSON to match fixture: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.ok, true);
+    assert.strictEqual(r.data?.n, 42);
+    assert.strictEqual(r.data?.msg, "hello, 世界");
+    assert.deepStrictEqual(r.data?.items, ["a", "b", "c"]);
+  });
+
+  it("body methods: bytes are byte-identical across cache miss + cache hit", async () => {
+    const r = await tapAndWaitForResult("body-cache-hit-bytes-match");
+    assert.strictEqual(r.ok, true, `expected ok: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.missFromCache, false, "first get must be a miss");
+    assert.strictEqual(r.data?.hitFromCache, true, "second get must be a hit");
+    assert.strictEqual(r.data?.len1, r.data?.len2, "miss and hit byte lengths must match");
+  });
+
+  it("body methods: JSI host fn is installed on globalThis", async () => {
+    // Test app runs Hermes + new arch on both Android and iOS — install
+    // MUST succeed. If this fails, the JSI fast path is broken on the
+    // device (native install threw, runtime ptr null, wrong thread, …).
+    const r = await tapAndWaitForResult("body-jsi-installed");
+    assert.strictEqual(
+      r.ok,
+      true,
+      `JSI install failed: ${JSON.stringify(r)} — expected globalThis.__mc_readBytes to be a function`,
+    );
+    assert.strictEqual(r.data?.jsiInstalled, true, "JSI host fn must be installed");
+  });
+
+  it("body methods: native bridge fallback path also returns correct bytes", async () => {
+    // Mirror of `body-jsi-proves-path`: yanks `globalThis.__mc_readBytes`
+    // out from under the JS dispatcher so `readCachedBytes()` is forced
+    // down tier 2 (the native bridge `nm.readBytes()` returning base64),
+    // and trips a fetch wire so any fall-through to tier 3 fails loudly.
+    //
+    // This is what RN consumers on JSC, future arch transitions, or any
+    // runtime where the JSI install fails will rely on — so we need
+    // positive proof it works, not just "JSI was nice when we tried it".
+    //
+    // RN's `fetch('file://…')` doesn't actually resolve on Android (it
+    // returns "Network request failed"), which is exactly *why* we
+    // added the bridge fallback in the first place. The fetch trip-wire
+    // ensures we'd notice if a future regression accidentally re-enabled
+    // that broken path on a device test.
+    const r = await tapAndWaitForResult("body-bridge-fallback-proves-path");
+    assert.strictEqual(r.ok, true, `bridge fallback proof failed: ${JSON.stringify(r)}`);
+    assert.strictEqual(
+      r.data?.fetchCalls,
+      0,
+      `fetch fallback was hit ${r.data?.fetchCalls} time(s) — bridge dispatch is broken`,
+    );
+    assert.strictEqual(
+      r.data?.jsiSeenMidTest,
+      false,
+      "JSI host fn must remain absent for the duration of the bridge-fallback test",
+    );
+    assert.strictEqual(r.data?.dataLen, 20 * 1024, "data() byte length mismatch via bridge");
+    assert.strictEqual(r.data?.textOk, true, "text() round-trip mismatch via bridge");
+    assert.strictEqual(r.data?.jsonOk, true, "json() round-trip mismatch via bridge");
+  });
+
+  it("body methods: actually dispatch through JSI (not fetch fallback)", async () => {
+    // The smoking-gun test: spies on `globalThis.__mc_readBytes` and
+    // replaces `globalThis.fetch` with a throwing stub, then runs all
+    // three body methods. If any method silently fell back to fetch
+    // (e.g. install regressed, or `readCachedBytes()` dispatch logic
+    // broke), every read would throw and this op would fail.
+    //
+    // Asserts the spy counter is exactly 3 and the fetch trip-wire
+    // never fired — this is the only test in the suite that proves
+    // the JSI path is the path being exercised end-to-end.
+    const r = await tapAndWaitForResult("body-jsi-proves-path");
+    assert.strictEqual(r.ok, true, `JSI dispatch proof failed: ${JSON.stringify(r)}`);
+    assert.strictEqual(
+      r.data?.jsiCalls,
+      3,
+      `expected 3 JSI host fn calls (one per data/text/json), got ${r.data?.jsiCalls}`,
+    );
+    assert.strictEqual(
+      r.data?.fetchCalls,
+      0,
+      `fetch fallback was hit ${r.data?.fetchCalls} time(s) — JSI dispatch is broken`,
+    );
+    assert.strictEqual(r.data?.dataLen, 20 * 1024, "data() byte length mismatch via JSI");
+    assert.strictEqual(r.data?.textOk, true, "text() round-trip mismatch via JSI");
+    assert.strictEqual(r.data?.jsonOk, true, "json() round-trip mismatch via JSI");
+  });
 });

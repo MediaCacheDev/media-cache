@@ -1,5 +1,5 @@
 import { NativeModules, NativeEventEmitter, TurboModuleRegistry } from 'react-native';
-import { readCachedBytes, tryInstallJSI } from './jsi-bridge';
+import { readCachedBytes, tryInstallJSI, type BridgeReader } from './jsi-bridge';
 import type {
   CachedMedia,
   CachedMediaWire,
@@ -26,21 +26,30 @@ import type {
  * bridge into a public {@link CachedMedia} with `data()`, `text()`, and
  * `json()` body-reader methods.
  *
- * Reads use the JSI fast path (`globalThis.__mc_readBytes`, installed once
- * by the native module on first access) when available, and fall back
- * transparently to `fetch(src)` on old arch, JSC, RN Web, or if the JSI
- * install fails.
+ * Body reads walk the three-tier dispatch chain in `readCachedBytes()`
+ * (jsi-bridge.ts):
+ *   1. JSI host fn — zero-copy on Hermes (both arches) and new arch + JSC.
+ *   2. Native bridge `nm.readBytes(instanceId, key)` — base64 fallback that
+ *      always works on RN regardless of engine/arch.
+ *   3. `fetch(src)` — last resort for non-RN environments (web/Capacitor).
  *
  * The first call to any body method opportunistically triggers
  * `installJSI()`; subsequent calls reuse the cached install state.
+ *
+ * @param wire          Slim native bridge payload (`{ src, key, fromCache, sizeBytes }`).
+ * @param bridgeReader  Bound base64 reader for the current cache instance.
+ *                      Required on RN; omit for unit tests / web mocks.
  */
-export function attachBodyMethods(wire: CachedMediaWire): CachedMedia {
+export function attachBodyMethods(
+  wire: CachedMediaWire,
+  bridgeReader?: BridgeReader,
+): CachedMedia {
   const ensureInstalled = (): void => {
     if (_cachedNm) tryInstallJSI(_cachedNm);
   };
   const readBytes = async (): Promise<ArrayBuffer> => {
     ensureInstalled();
-    return readCachedBytes(wire.src, wire.key);
+    return readCachedBytes(wire.src, wire.key, bridgeReader);
   };
   return {
     src: wire.src,
@@ -187,11 +196,26 @@ export class MediaCache {
   private _instanceId: number;
   private _destroyed = false;
   private _configResolver?: SignedUrlResolver;
+  /**
+   * Pre-bound base64 reader used by `attachBodyMethods()` as the bridge
+   * fallback when the JSI host fn isn't installed. We bind once per
+   * instance so every `CachedMedia` returned from this cache routes
+   * back to the same native cache by `instanceId`.
+   *
+   * Undefined when the native module doesn't implement `readBytes` —
+   * older builds, or non-RN test mocks. In that case body methods will
+   * fall through to `fetch(src)`, which is fine on web/Capacitor and
+   * exercised in the vitest unit tests.
+   */
+  private _bridgeReader?: BridgeReader;
 
   private constructor(nm: NativeMediaCache, instanceId: number, configResolver?: SignedUrlResolver) {
     this._nm = nm;
     this._instanceId = instanceId;
     this._configResolver = configResolver;
+    if (typeof nm.readBytes === 'function') {
+      this._bridgeReader = (key: string) => nm.readBytes!(instanceId, key);
+    }
   }
 
   static async create(config: MediaCacheConfig): Promise<MediaCache> {
@@ -256,7 +280,7 @@ export class MediaCache {
     const callNative = async (u: string): Promise<CachedMedia | null> => {
       try {
         const r = await this._nm.get(this._instanceId, u, nativeOpts);
-        return r ? attachBodyMethods(r) : null;
+        return r ? attachBodyMethods(r, this._bridgeReader) : null;
       } catch (e) {
         const msg = (e as Error)?.message ?? String(e);
         if (resolver && /\b403\b|forbidden/i.test(msg)) {

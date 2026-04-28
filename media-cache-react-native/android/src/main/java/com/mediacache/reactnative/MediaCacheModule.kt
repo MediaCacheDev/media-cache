@@ -386,6 +386,51 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
+    override fun readBytes(instanceId: Double, key: String, promise: Promise) {
+        // Bridge fallback for `CachedMedia.data()/.text()/.json()` when the
+        // JSI host fn isn't installed. Returns base64; JS decodes to
+        // ArrayBuffer.
+        //
+        // We mmap the complete cached file, then base64-encode straight
+        // from the ByteBuffer. The +33% string overhead is unavoidable on
+        // RN's old-arch JSON bridge — see jsi-bridge.ts for the priority
+        // chain.
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.reject("READ_BYTES_ERROR", "Invalid instance")
+                    return@execute
+                }
+                cache.mapFile(key).use { mapped ->
+                    if (mapped == null) {
+                        promise.reject(
+                            "READ_BYTES_NOT_FOUND",
+                            "No complete cached entry for key '$key'",
+                        )
+                        return@execute
+                    }
+                    val buf = mapped.buffer
+                    // Base64.encodeToString needs a contiguous byte[].
+                    // Direct ByteBuffers don't expose .array(), so copy
+                    // through a duplicate slice without disturbing the
+                    // source buffer's position.
+                    val view = buf.duplicate()
+                    val bytes = ByteArray(view.remaining())
+                    view.get(bytes)
+                    val b64 = android.util.Base64.encodeToString(
+                        bytes,
+                        android.util.Base64.NO_WRAP,
+                    )
+                    promise.resolve(b64)
+                }
+            } catch (e: Exception) {
+                promise.reject("READ_BYTES_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
     override fun invalidate(instanceId: Double, key: String, promise: Promise) {
         executor.execute {
             try {

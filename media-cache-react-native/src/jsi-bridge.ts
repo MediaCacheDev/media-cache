@@ -1,23 +1,41 @@
 /**
- * Optional JSI fast path for `CachedMedia.data() / .text() / .json()`.
+ * Body-reader dispatch for `CachedMedia.data() / .text() / .json()`.
  *
- * When the native module successfully installs a JSI host function on
- * `globalThis.__mc_readBytes(path: string): ArrayBuffer`, body methods
- * read straight from disk in a single zero-copy native call instead of
- * going through `fetch(src)` (which hops through RN's networking layer
- * and copies bytes twice).
+ * Three-tier priority chain — first available branch wins, re-checked
+ * on every call (so an async install completing after JS startup is
+ * picked up automatically):
  *
- * Availability matrix:
- *   - RN new arch (Bridgeless / TurboModules) + Hermes      → JSI fast path
- *   - RN old arch (Paper) + Hermes                          → JSI fast path
- *   - JSC (any arch)                                        → fetch fallback
- *   - RN Web                                                → fetch fallback
- *   - Native install threw                                  → fetch fallback
+ *   1. JSI fast path (`globalThis.__mc_readBytes`)
+ *      - Installed by the native module via two complementary paths:
+ *          a. Synchronous, on `tryInstallJSI()` — old arch (Paper) and
+ *             new arch with the legacy bridge present, where the
+ *             runtime is reachable via `RCTBridge.runtime`
+ *             (iOS) / `javaScriptContextHolder` (Android).
+ *          b. Eager, scheduled from `getTurboModule:` via the
+ *             TurboModule `CallInvoker` — covers **new arch
+ *             bridgeless** (iOS), where `RCTBridge` is nil and (a)
+ *             returns false. The lambda runs on the JS thread before
+ *             user code reaches its first awaited body read.
+ *      - Zero-copy: returns an `ArrayBuffer` backed by an mmap'd C++
+ *        buffer.
  *
- * The fallback is always correct; the JSI path is purely an optimisation.
+ *   2. Native bridge fallback (`nm.readBytes(instanceId, key)`)
+ *      - Standard async TurboModule / RCT_EXPORT_METHOD returning a
+ *        base64 string. JS decodes once on receipt.
+ *      - Always correct — works on every RN runtime that loads the
+ *        TurboModule, including the (rare) microsecond window between
+ *        module construction and the eager async JSI install landing.
+ *      - Slower than JSI (+33% transit, base64 decode in JS); strictly a
+ *        safety net.
+ *
+ *   3. `fetch(src)` last-resort
+ *      - Used when the native module isn't installed at all (vanilla web
+ *        unit tests, Capacitor-style WebViews where local schemes work).
+ *      - Does NOT work for `file://` on RN — the bridge fallback covers
+ *        RN comprehensively.
  *
  * Test seam: tests can directly assign / clear `globalThis.__mc_readBytes`
- * without touching the native module.
+ * and inject a mock `bridgeReader`.
  */
 
 type ReadBytesJSI = (path: string) => ArrayBuffer;
@@ -31,6 +49,9 @@ interface InstallableNativeModule {
   installJSI?: () => boolean;
 }
 
+/** A bound bridge reader: takes a cache key, returns base64-encoded bytes. */
+export type BridgeReader = (key: string) => Promise<string>;
+
 let installAttempted = false;
 let installResult = false;
 
@@ -38,12 +59,9 @@ let installResult = false;
  * Idempotently asks the native module to install the JSI host function.
  * Safe to call from anywhere — repeat calls return the cached result.
  *
- * Returns `true` if the JSI fast path is now active (i.e. subsequent
- * `attachBodyMethods()` reads will go through `globalThis.__mc_readBytes`).
- *
- * Returns `false` on old arch without JSI install support, on JSC, on web,
- * or if the native install threw — in any of which body methods will
- * silently fall back to `fetch(src)` (which is always correct).
+ * Returns `true` if the JSI fast path is now active. Returns `false` if
+ * the host fn couldn't be installed — body reads will go through the
+ * bridge fallback (`nm.readBytes`), which is always correct.
  */
 export function tryInstallJSI(nm: InstallableNativeModule): boolean {
   if (installAttempted) return installResult;
@@ -57,7 +75,7 @@ export function tryInstallJSI(nm: InstallableNativeModule): boolean {
   try {
     installResult = nm.installJSI() === true && typeof globalThis.__mc_readBytes === 'function';
   } catch {
-    // Native install threw — surface nothing, fall back to fetch transparently.
+    // Native install threw — surface nothing, fall back transparently.
     installResult = false;
   }
   return installResult;
@@ -78,19 +96,76 @@ export function __resetJSIInstallStateForTests(): void {
 }
 
 /**
- * Read the bytes of a cached entry into an `ArrayBuffer`, preferring the
- * JSI fast path when available and falling back to `fetch(src)` otherwise.
+ * Decode a base64 string into an `ArrayBuffer`. Uses the platform `atob`
+ * when available (Hermes + JSC + web all expose it); pure-JS fallback for
+ * exotic runtimes.
+ *
+ * Exported for unit tests. Hot path: lifted out of `readCachedBytes` so
+ * it can be unit-tested directly without round-tripping through a mock
+ * native module.
+ */
+export function base64ToArrayBuffer(b64: string): ArrayBuffer {
+  if (typeof atob === 'function') {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out.buffer;
+  }
+  // Pure-JS fallback. Slower but works without `atob`.
+  const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const lookup = new Int8Array(256).fill(-1);
+  for (let i = 0; i < ALPHABET.length; i++) lookup[ALPHABET.charCodeAt(i)] = i;
+  // Strip padding.
+  let len = b64.length;
+  while (len > 0 && b64.charCodeAt(len - 1) === 61 /* '=' */) len--;
+  const outLen = (len * 3) >> 2;
+  const out = new Uint8Array(outLen);
+  let o = 0;
+  for (let i = 0; i < len; i += 4) {
+    const a = lookup[b64.charCodeAt(i)] ?? 0;
+    const b = lookup[b64.charCodeAt(i + 1)] ?? 0;
+    const c = i + 2 < len ? lookup[b64.charCodeAt(i + 2)] : 0;
+    const d = i + 3 < len ? lookup[b64.charCodeAt(i + 3)] : 0;
+    out[o++] = (a << 2) | (b >> 4);
+    if (o < outLen) out[o++] = ((b & 0x0f) << 4) | (c >> 2);
+    if (o < outLen) out[o++] = ((c & 0x03) << 6) | d;
+  }
+  return out.buffer;
+}
+
+/**
+ * Read the bytes of a cached entry into an `ArrayBuffer`, walking the
+ * three-tier dispatch chain (JSI → native bridge → fetch).
  *
  * If the JSI path is installed but throws at call-time (e.g. file moved
  * out from under us between the native `get()` and the body read), we
- * deliberately do NOT silently fall back to `fetch` — the error reflects
- * a real corruption / lifecycle bug the caller needs to see.
+ * deliberately do NOT silently fall back to the bridge — the error
+ * reflects a real corruption / lifecycle bug the caller needs to see.
+ *
+ * @param src           The `file://`-or-http(s) URI the native get() returned.
+ * @param key           The canonical cache key — used for bridge reads.
+ * @param bridgeReader  Optional async base64 reader bound to the current
+ *                      cache instance. Pass `undefined` for environments
+ *                      with no native module (web unit tests, Capacitor).
  */
-export async function readCachedBytes(src: string, key: string): Promise<ArrayBuffer> {
+export async function readCachedBytes(
+  src: string,
+  key: string,
+  bridgeReader?: BridgeReader,
+): Promise<ArrayBuffer> {
+  // Tier 1: JSI fast path.
   if (typeof globalThis.__mc_readBytes === 'function') {
     const path = src.startsWith('file://') ? src.slice('file://'.length) : src;
     return globalThis.__mc_readBytes(path);
   }
+  // Tier 2: native bridge fallback (RN, both arches, all engines).
+  if (bridgeReader) {
+    const b64 = await bridgeReader(key);
+    return base64ToArrayBuffer(b64);
+  }
+  // Tier 3: fetch — last resort, web/Capacitor only. RN's fetch can't
+  // resolve `file://` on Android and is iffy on iOS, so this branch is
+  // intentionally unreachable on RN once a native module is wired up.
   const res = await fetch(src);
   if (!res.ok) {
     throw new Error(

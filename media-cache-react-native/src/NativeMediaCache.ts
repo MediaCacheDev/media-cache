@@ -24,6 +24,25 @@ export interface Spec extends TurboModule {
    */
   installJSI(): boolean;
 
+  /**
+   * Bridge fallback for `CachedMedia.data()/.text()/.json()` when the JSI
+   * host function (`globalThis.__mc_readBytes`) is unavailable — e.g. RN
+   * configurations where the JSI install threw, or runtimes that don't
+   * expose JSI to old-arch native modules.
+   *
+   * Returns the cached entry's bytes encoded as a base64 string. The JS
+   * layer decodes to an `ArrayBuffer` before handing back to the caller.
+   *
+   * Why base64 and not raw bytes? RN's old-arch bridge serialises every
+   * value as JSON, and JSON has no binary type. New arch could in theory
+   * codegen `ArrayBuffer`, but doing so reinvents the JSI fast path —
+   * keeping a single bridge-friendly base64 path for the fallback keeps
+   * the install matrix simple (any RN ≥ 0.70, both arches, both engines).
+   *
+   * Throws on unknown key or on read failure (file moved / permissions).
+   */
+  readBytes(instanceId: number, key: string): Promise<string>;
+
   // Main API
   get(instanceId: number, url: string, options: Object): Promise<Object>;
   has(instanceId: number, key: string): Promise<boolean>;

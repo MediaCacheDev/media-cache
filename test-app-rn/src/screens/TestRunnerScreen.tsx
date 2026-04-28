@@ -2138,6 +2138,379 @@ export function TestRunnerScreen() {
         };
       },
     },
+
+    // ── CachedMedia body methods (data() / text() / json()) ───────
+    //
+    // Drive the post-Stage-6 body-reader API end-to-end through the real
+    // RN bridge on both Android and iOS. We use the lower-level
+    // `MediaCache` class (the public hook returns `entry.media` with the
+    // same body methods, but routing through `MediaCache.create()` keeps
+    // this ops table independent of the React adapter and matches the
+    // pattern used by every other body-of-truth op in this file).
+    //
+    // Each test cleans up its instance with `destroy()` so the JNI/iOS
+    // bridge state stays test-isolated.
+
+    {
+      id: 'body-data',
+      label: 'CachedMedia.data(): returns binary bytes',
+      fn: async () => {
+        const mc = await MediaCache.create({ name: `body_data_${Date.now()}` });
+        try {
+          const r = await mc.get(`${TEST_SERVER}/image/a`);
+          if (!r) return { ok: false, error: 'cache.get returned null' };
+          const buf = await r.data();
+          // /image/a is 20 KB of 0xAA bytes (deterministic test fixture).
+          const view = new Uint8Array(buf);
+          const allAA = view.length > 0 && view.every((b) => b === 0xAA);
+          return {
+            ok: buf instanceof ArrayBuffer && view.length === 20 * 1024 && allAA,
+            data: {
+              isArrayBuffer: buf instanceof ArrayBuffer,
+              byteLength: view.length,
+              firstByte: view[0],
+              lastByte: view[view.length - 1],
+              fromCache: r.fromCache,
+            },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+
+    {
+      id: 'body-text',
+      label: 'CachedMedia.text(): decodes UTF-8 incl. multibyte',
+      fn: async () => {
+        const mc = await MediaCache.create({ name: `body_text_${Date.now()}` });
+        try {
+          const r = await mc.get(`${TEST_SERVER}/text/sample`);
+          if (!r) return { ok: false, error: 'cache.get returned null' };
+          const txt = await r.text();
+          const expected = 'hello, 世界 — résumé';
+          return {
+            ok: txt === expected,
+            data: { length: txt.length, expectedLength: expected.length, sample: txt.slice(0, 32) },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+
+    {
+      id: 'body-json',
+      label: 'CachedMedia.json<T>(): parses JSON payload',
+      fn: async () => {
+        type Sample = { ok: boolean; n: number; msg: string; items: string[] };
+        const mc = await MediaCache.create({ name: `body_json_${Date.now()}` });
+        try {
+          const r = await mc.get(`${TEST_SERVER}/json/sample`);
+          if (!r) return { ok: false, error: 'cache.get returned null' };
+          const parsed = await r.json<Sample>();
+          const ok =
+            parsed.ok === true &&
+            parsed.n === 42 &&
+            parsed.msg === 'hello, 世界' &&
+            Array.isArray(parsed.items) &&
+            parsed.items.length === 3 &&
+            parsed.items[0] === 'a';
+          return { ok, data: parsed };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+
+    {
+      id: 'body-cache-hit-bytes-match',
+      label: 'CachedMedia: bytes identical across miss + hit',
+      fn: async () => {
+        const mc = await MediaCache.create({ name: `body_consistency_${Date.now()}` });
+        try {
+          const url = `${TEST_SERVER}/image/b`;
+          const r1 = await mc.get(url);
+          if (!r1) return { ok: false, error: 'first get returned null' };
+          const buf1 = new Uint8Array(await r1.data());
+
+          const r2 = await mc.get(url);
+          if (!r2) return { ok: false, error: 'second get returned null' };
+          const buf2 = new Uint8Array(await r2.data());
+
+          // Identical length AND identical first/last/random-mid bytes.
+          // We avoid full-buffer comparison to keep the result payload
+          // small (Detox extracts via getAttributes()).
+          const sameLen = buf1.length === buf2.length;
+          const mid = (buf1.length / 2) | 0;
+          const sameContent =
+            sameLen &&
+            buf1[0] === buf2[0] &&
+            buf1[mid] === buf2[mid] &&
+            buf1[buf1.length - 1] === buf2[buf2.length - 1];
+
+          return {
+            ok: r1.fromCache === false && r2.fromCache === true && sameContent,
+            data: {
+              missFromCache: r1.fromCache,
+              hitFromCache: r2.fromCache,
+              len1: buf1.length,
+              len2: buf2.length,
+            },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+
+    {
+      id: 'body-jsi-installed',
+      label: 'JSI fast path is live (globalThis.__mc_readBytes)',
+      fn: async () => {
+        // Touch the cache so the TurboModule constructs and `installJSI()`
+        // gets a chance to run (lazy on first body read; eager on new arch
+        // via getTurboModule's runtimeExecutor). Then check whether the
+        // host fn made it onto the JS global.
+        //
+        // The test app runs Hermes + new arch on both Android and iOS
+        // (gradle.properties: newArchEnabled=true, hermesEnabled=true;
+        // Podfile.properties.json: "newArchEnabled": "true"), so the
+        // JSI path MUST install. A failure here is a real regression —
+        // either the native install threw, the runtime pointer was null,
+        // or installJSI() ran on the wrong thread.
+        const mc = await MediaCache.create({ name: `body_jsi_check_${Date.now()}` });
+        try {
+          const r = await mc.get(`${TEST_SERVER}/text/sample`);
+          if (!r) return { ok: false, error: 'cache.get returned null' };
+          // Trigger attachBodyMethods → tryInstallJSI(). Awaiting a body
+          // read also forces install attempt synchronously.
+          await r.text();
+          const installed =
+            typeof (globalThis as { __mc_readBytes?: unknown }).__mc_readBytes === 'function';
+          return {
+            ok: installed,
+            error: installed
+              ? undefined
+              : 'globalThis.__mc_readBytes was not installed — JSI fast path is broken on this device',
+            data: { jsiInstalled: installed },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+
+    {
+      id: 'body-bridge-fallback-proves-path',
+      label: 'CachedMedia body methods work via native bridge fallback (base64) when JSI is unavailable',
+      fn: async () => {
+        // Mirror image of `body-jsi-proves-path` — proves the *native
+        // bridge* branch in `readCachedBytes()` (jsi-bridge.ts) returns
+        // correct bytes/text/json too. This is what RN consumers on JSC,
+        // arch transitions, or anywhere the JSI install threw will end
+        // up exercising in production.
+        //
+        // We can't disable JSI install at the native level (it's already
+        // run by the time this op fires), but we don't need to — we just
+        // remove the JS-side dispatcher's view of the host fn:
+        //
+        //   1. Warm up so JSI is fully installed (lets us prove the test
+        //      itself isn't masking a broken install).
+        //   2. Stash + delete `globalThis.__mc_readBytes`. The next call
+        //      to `readCachedBytes()` will skip tier 1 and dispatch to
+        //      the bound `bridgeReader` we passed into `attachBodyMethods`.
+        //   3. Replace `globalThis.fetch` with a trip-wire that throws
+        //      on every call — proves we *aren't* falling all the way
+        //      through to tier 3.
+        //   4. Probe the native module once via the real public API to
+        //      capture the raw base64 payload (counter signal: bridge
+        //      route MUST hit the network module).
+        //   5. Run `.data() / .text() / .json()` on fresh entries.
+        //   6. Assert: fetch trip-wire never fired, JSI was never
+        //      reachable mid-test, AND the bytes are correct (proves
+        //      the bridge path isn't returning garbage).
+        //   7. Restore both globals so subsequent ops are unaffected.
+        type GlobalWithReadBytes = {
+          __mc_readBytes?: (path: string) => ArrayBuffer;
+          fetch: typeof fetch;
+        };
+        const g = globalThis as GlobalWithReadBytes;
+
+        const mc = await MediaCache.create({ name: `body_bridge_proof_${Date.now()}` });
+        try {
+          // 1. Warm up JSI install. If the device can install, we know
+          //    the bridge fallback will only fire because of step 2.
+          const warmup = await mc.get(`${TEST_SERVER}/text/sample`);
+          if (!warmup) return { ok: false, error: 'warmup get returned null' };
+          await warmup.text();
+          const jsiWasInstalled = typeof g.__mc_readBytes === 'function';
+          if (!jsiWasInstalled) {
+            return {
+              ok: false,
+              error:
+                'JSI was never installed — this op cannot prove the bridge fallback works because there is nothing to fall back from',
+            };
+          }
+
+          // 2. Yank JSI from the JS-side dispatcher.
+          const original = g.__mc_readBytes;
+          g.__mc_readBytes = undefined;
+
+          // 3. Trip-wire fetch — any fall-through to tier 3 is a bug.
+          const originalFetch = g.fetch;
+          let fetchCalls = 0;
+          g.fetch = (() => {
+            fetchCalls += 1;
+            throw new Error('fetch was called — bridge fallback failed to dispatch');
+          }) as unknown as typeof fetch;
+
+          let textOk = false;
+          let dataLen = 0;
+          let jsonOk = false;
+          let jsiSeenMidTest = false;
+          try {
+            // 4. Three body methods, three fresh `mc.get()` calls. Each
+            //    routes through `attachBodyMethods` → `readCachedBytes`
+            //    → `bridgeReader` (which is `nm.readBytes(instanceId, key)`
+            //    bound at MediaCache construction time).
+            const rData = await mc.get(`${TEST_SERVER}/image/a`);
+            if (!rData) throw new Error('image get returned null');
+            const buf = await rData.data();
+            dataLen = buf.byteLength;
+            if (typeof g.__mc_readBytes === 'function') jsiSeenMidTest = true;
+
+            const rText = await mc.get(`${TEST_SERVER}/text/sample`);
+            if (!rText) throw new Error('text get returned null');
+            const txt = await rText.text();
+            textOk = txt === 'hello, 世界 — résumé';
+            if (typeof g.__mc_readBytes === 'function') jsiSeenMidTest = true;
+
+            const rJson = await mc.get(`${TEST_SERVER}/json/sample`);
+            if (!rJson) throw new Error('json get returned null');
+            const parsed = await rJson.json<{ ok: boolean; n: number }>();
+            jsonOk = parsed.ok === true && parsed.n === 42;
+            if (typeof g.__mc_readBytes === 'function') jsiSeenMidTest = true;
+          } finally {
+            // 7. Restore globals.
+            g.fetch = originalFetch;
+            g.__mc_readBytes = original;
+          }
+
+          return {
+            ok:
+              fetchCalls === 0 &&
+              !jsiSeenMidTest &&
+              dataLen === 20 * 1024 &&
+              textOk &&
+              jsonOk,
+            data: { fetchCalls, jsiSeenMidTest, dataLen, textOk, jsonOk },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+
+    {
+      id: 'body-jsi-proves-path',
+      label: 'CachedMedia body methods actually USE the JSI host fn (not fetch)',
+      fn: async () => {
+        // Strongest guarantee that the JSI path — not the fetch fallback
+        // — is what the body methods are exercising on-device:
+        //   1. Run a throwaway body read so `tryInstallJSI()` fires.
+        //   2. Hard-assert `globalThis.__mc_readBytes` is now a function.
+        //   3. Wrap the host fn with a spy that counts calls.
+        //   4. Replace `globalThis.fetch` with one that throws on every
+        //      call.
+        //   5. Run `.data() / .text() / .json()` against fresh entries.
+        //      If the JSI dispatch in `readCachedBytes()` (jsi-bridge.ts)
+        //      ever falls through to fetch, every method will throw and
+        //      this op fails. If it stays on the JSI branch, the spy
+        //      counter is bumped 3× and the bytes round-trip cleanly.
+        //   6. Restore original fetch + host fn so subsequent ops are
+        //      unaffected.
+        type GlobalWithReadBytes = {
+          __mc_readBytes?: (path: string) => ArrayBuffer;
+          fetch: typeof fetch;
+        };
+        const g = globalThis as GlobalWithReadBytes;
+
+        const mc = await MediaCache.create({ name: `body_jsi_proof_${Date.now()}` });
+        try {
+          // 1. Force the JSI install attempt.
+          const warmup = await mc.get(`${TEST_SERVER}/text/sample`);
+          if (!warmup) return { ok: false, error: 'warmup get returned null' };
+          await warmup.text();
+
+          // 2. Hard-fail when the host fn isn't installed. The test app
+          //    runs new arch + Hermes on both platforms — anything else
+          //    is a regression.
+          const original = g.__mc_readBytes;
+          if (typeof original !== 'function') {
+            return {
+              ok: false,
+              error: 'globalThis.__mc_readBytes not installed — cannot prove JSI path is in use',
+            };
+          }
+
+          // 3. Spy wrapper.
+          let jsiCalls = 0;
+          g.__mc_readBytes = (path: string): ArrayBuffer => {
+            jsiCalls += 1;
+            return original(path);
+          };
+
+          // 4. Trip-wire fetch — any fall-through to the fetch path will
+          //    throw and bubble up as the op's error.
+          const originalFetch = g.fetch;
+          let fetchCalls = 0;
+          g.fetch = (() => {
+            fetchCalls += 1;
+            throw new Error('fetch was called — JSI fast path failed to dispatch');
+          }) as unknown as typeof fetch;
+
+          let textOk = false;
+          let dataLen = 0;
+          let jsonOk = false;
+          try {
+            // 5. Three body methods, three fresh `mc.get()` calls so each
+            //    `attachBodyMethods` invocation really does its own read.
+            const rData = await mc.get(`${TEST_SERVER}/image/a`);
+            if (!rData) throw new Error('image get returned null');
+            const buf = await rData.data();
+            dataLen = buf.byteLength;
+
+            const rText = await mc.get(`${TEST_SERVER}/text/sample`);
+            if (!rText) throw new Error('text get returned null');
+            const txt = await rText.text();
+            textOk = txt === 'hello, 世界 — résumé';
+
+            const rJson = await mc.get(`${TEST_SERVER}/json/sample`);
+            if (!rJson) throw new Error('json get returned null');
+            const parsed = await rJson.json<{ ok: boolean; n: number }>();
+            jsonOk = parsed.ok === true && parsed.n === 42;
+          } finally {
+            // 6. Restore globals — leaving a throwing fetch in place
+            //    would break every subsequent op in the test run.
+            g.fetch = originalFetch;
+            g.__mc_readBytes = original;
+          }
+
+          return {
+            ok:
+              jsiCalls === 3 &&
+              fetchCalls === 0 &&
+              dataLen === 20 * 1024 &&
+              textOk &&
+              jsonOk,
+            data: { jsiCalls, fetchCalls, dataLen, textOk, jsonOk },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
   ];
 
   // Deep-link dispatch: expose the current ops table + result writer so the

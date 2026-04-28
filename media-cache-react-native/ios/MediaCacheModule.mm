@@ -17,7 +17,7 @@
 
 #ifdef RCT_NEW_ARCH_ENABLED
 #import <MediaCacheNativeSpec/MediaCacheNativeSpec.h>
-#import <ReactCommon/RuntimeExecutor.h>
+#import <ReactCommon/CallInvoker.h>
 #endif
 
 // `RCTBridge.runtime` is exposed in `<React/RCTBridge+Private.h>`, but
@@ -235,18 +235,25 @@ RCT_EXPORT_MODULE(MediaCacheNative)
 
 // --- JSI fast-path install for CachedMedia.data()/.text()/.json() ---
 //
-// Synchronous so JS can observe `globalThis.__mc_readBytes` immediately.
-// On old arch (Paper) we grab the active `jsi::Runtime *` via
-// `RCTBridge.runtime` (see category above) and install on the JS thread
-// directly — `RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD` is invoked there.
-// On new arch the install already happened eagerly in
-// `getTurboModule:params:` via `runtimeExecutor`; this just confirms it
-// landed (returns YES because `_jsiInstalled` was set on construction).
+// Synchronous so JS can observe `globalThis.__mc_readBytes` immediately on
+// the very first body-method call. `RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD`
+// is invoked on the JS thread, so we can install JSI bindings directly.
+// We grab the active `jsi::Runtime *` via `self.bridge.runtime` (see the
+// category above for the version-portable shim). This works on:
+//   - Old arch (Paper).
+//   - New arch with the legacy bridge still present (the default for most
+//     apps using TurboModules).
+//
+// In bridgeless new arch, `self.bridge` is nil. The eager install
+// scheduled from `getTurboModule:` (see below) handles that case via the
+// CallInvoker — this method just returns @NO and JS re-checks
+// `globalThis.__mc_readBytes` at body-method call time, by which point
+// the async install has run.
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(installJSI) {
     if (_jsiInstalled) return @YES;
 
     @try {
-        RCTBridge *bridge = [RCTBridge currentBridge];
+        RCTBridge *bridge = self.bridge;
         if (bridge == nil) return @NO;
         void *rawRuntime = [bridge runtime];
         if (rawRuntime == nullptr) return @NO;
@@ -844,6 +851,45 @@ RCT_EXPORT_METHOD(listAll:(double)instanceId
     });
 }
 
+RCT_EXPORT_METHOD(readBytes:(double)instanceId
+                  key:(NSString *)key
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    // Bridge fallback for `CachedMedia.data()/.text()/.json()` when the JSI
+    // host fn isn't installed. Returns base64; JS decodes to ArrayBuffer.
+    //
+    // We mmap the complete cached file (zero-copy on the native side),
+    // wrap it in NSData without copying, then ask Foundation to produce
+    // the base64 string. The +33% string overhead is unavoidable on the
+    // JSON bridge — see jsi-bridge.ts for the priority chain.
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (!cache) {
+                reject(@"READ_BYTES_ERROR", @"Invalid instance", nil);
+                return;
+            }
+            auto mapped = cache->mapFile(std::string(key.UTF8String));
+            if (!mapped.has_value() || !mapped->valid()) {
+                reject(@"READ_BYTES_NOT_FOUND",
+                       [NSString stringWithFormat:@"No complete cached entry for key '%@'", key],
+                       nil);
+                return;
+            }
+            // NSData with `freeWhenDone:NO` — the MappedFile owns the
+            // mmap and tears it down at scope exit; NSData borrows the
+            // bytes for the duration of the base64 encode below.
+            NSData *bytes = [[NSData alloc] initWithBytesNoCopy:(void *)mapped->data()
+                                                         length:mapped->size()
+                                                   freeWhenDone:NO];
+            NSString *b64 = [bytes base64EncodedStringWithOptions:0];
+            resolve(b64);
+        } @catch (NSException *exception) {
+            reject(@"READ_BYTES_ERROR", exception.reason, nil);
+        }
+    });
+}
+
 RCT_EXPORT_METHOD(getEntry:(double)instanceId
                   key:(NSString *)key
                   resolve:(RCTPromiseResolveBlock)resolve
@@ -1195,17 +1241,35 @@ RCT_EXPORT_METHOD(sessionPlayerIdle:(double)instanceId sessionId:(double)session
 
 #ifdef RCT_NEW_ARCH_ENABLED
 - (std::shared_ptr<facebook::react::TurboModule>)getTurboModule:(const facebook::react::ObjCTurboModule::InitParams &)params {
-    // New arch: install the JSI host fn on the JS thread eagerly via the
-    // RuntimeExecutor that comes through TurboModule init params. By the
-    // time JS calls `installJSI()` synchronously, the binding is already
-    // live (or will land on the next JS tick — JS busy-loops on the sync
-    // method call which serialises against the queued install).
-    if (!_jsiInstalled) {
-        params.runtimeExecutor([self](facebook::jsi::Runtime& rt) {
+    // Eagerly install the JSI fast-path on the JS thread via the
+    // CallInvoker. This is the only mechanism that works in **bridgeless**
+    // new arch — `self.bridge` is nil there, so the blocking-sync
+    // `installJSI()` would return @NO, but `params.jsInvoker` is always
+    // present in TurboModules (`std::shared_ptr<CallInvoker>`), and its
+    // `invokeAsync(CallFunc&&)` overload (`CallFunc = void(jsi::Runtime&)`)
+    // delivers a live runtime reference on the JS thread.
+    //
+    // `getTurboModule:` is called the first time JS reads the module via
+    // `TurboModuleRegistry.get('MediaCache')`, well before any user code
+    // hits a body method. The lambda below is queued as a regular JS-thread
+    // task; it runs at the next JS yield (typically before the `await` on
+    // `cache.get(...)` resolves), so by the time `media.data()` reaches
+    // `readCachedBytes`, `globalThis.__mc_readBytes` is in place and the
+    // base64 bridge fallback (Tier 2) is bypassed. On new arch *with*
+    // bridge, this runs in addition to (and is idempotent with) the
+    // synchronous `installJSI()` path.
+    __weak MediaCacheModule *weakSelf = self;
+    params.jsInvoker->invokeAsync([weakSelf](facebook::jsi::Runtime& rt) {
+        MediaCacheModule *strongSelf = weakSelf;
+        if (!strongSelf || strongSelf->_jsiInstalled) return;
+        @try {
             mediacache::rn::installReadBytesBinding(rt);
-            self->_jsiInstalled = YES;
-        });
-    }
+            strongSelf->_jsiInstalled = YES;
+        } @catch (NSException *) {
+            // Swallow — JS will fall back to the Tier-2 native bridge
+            // (`readBytes` returning base64) on the next body-method call.
+        }
+    });
     return std::make_shared<facebook::react::NativeMediaCacheSpecJSI>(params);
 }
 #endif

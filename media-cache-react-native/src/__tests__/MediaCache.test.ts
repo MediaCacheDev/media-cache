@@ -254,4 +254,97 @@ describe("attachBodyMethods", () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });
+
+  describe("native bridge fallback (nm.readBytes)", () => {
+    // Tier 2 of the readCachedBytes() dispatch chain: when the JSI host
+    // fn isn't available, body methods route through a bound bridge
+    // reader that returns base64 over the standard RN bridge. JS decodes
+    // the base64 to an ArrayBuffer locally.
+
+    const b64 = (s: string): string =>
+      typeof Buffer !== "undefined"
+        ? Buffer.from(s, "utf-8").toString("base64")
+        : globalThis.btoa(unescape(encodeURIComponent(s)));
+
+    const b64Bytes = (bytes: Uint8Array): string => {
+      if (typeof Buffer !== "undefined") return Buffer.from(bytes).toString("base64");
+      let s = "";
+      for (const b of bytes) s += String.fromCharCode(b);
+      return globalThis.btoa(s);
+    };
+
+    it("data() routes through bridgeReader when JSI is absent", async () => {
+      const bytes = new Uint8Array([0xde, 0xad, 0xbe, 0xef]);
+      const reader = vi.fn(async (key: string) => {
+        expect(key).toBe(wire.key);
+        return b64Bytes(bytes);
+      });
+      const got = await attachBodyMethods(wire, reader).data();
+      expect(reader).toHaveBeenCalledTimes(1);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(new Uint8Array(got)).toEqual(bytes);
+    });
+
+    it("text() decodes base64 → UTF-8 (incl. multibyte)", async () => {
+      const reader = vi.fn(async () => b64("hello, 世界"));
+      const got = await attachBodyMethods(wire, reader).text();
+      expect(got).toBe("hello, 世界");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("json<T>() parses base64 payload", async () => {
+      const reader = vi.fn(async () => b64(JSON.stringify({ a: 1, b: "two" })));
+      const parsed = await attachBodyMethods(wire, reader).json<{ a: number; b: string }>();
+      expect(parsed).toEqual({ a: 1, b: "two" });
+    });
+
+    it("JSI takes priority over bridgeReader when both are available", async () => {
+      // Real-world ordering: install runs once on first body call. After
+      // that, JSI must always win — we should never pay the bridge cost
+      // when the host fn is present.
+      const bytes = new Uint8Array([1, 1, 1]).buffer;
+      (globalThis as { __mc_readBytes?: unknown }).__mc_readBytes = () => bytes;
+      const reader = vi.fn(async () => b64("never reached"));
+      const got = await attachBodyMethods(wire, reader).data();
+      expect(got).toBe(bytes);
+      expect(reader).not.toHaveBeenCalled();
+    });
+
+    it("propagates bridgeReader rejections (caller sees real failure)", async () => {
+      const reader = vi.fn(async () => {
+        throw new Error("READ_BYTES_NOT_FOUND: …");
+      });
+      await expect(attachBodyMethods(wire, reader).data()).rejects.toThrow(/READ_BYTES_NOT_FOUND/);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("base64ToArrayBuffer", () => {
+  // Direct unit tests for the decoder used by the bridge fallback. These
+  // run on the native `atob` path under vitest (Node provides atob).
+  it("decodes empty input", async () => {
+    const { base64ToArrayBuffer } = await import("../jsi-bridge");
+    expect(base64ToArrayBuffer("").byteLength).toBe(0);
+  });
+
+  it("decodes ASCII", async () => {
+    const { base64ToArrayBuffer } = await import("../jsi-bridge");
+    const buf = base64ToArrayBuffer("SGVsbG8="); // "Hello"
+    expect(new Uint8Array(buf)).toEqual(new Uint8Array([72, 101, 108, 108, 111]));
+  });
+
+  it("decodes binary fixture", async () => {
+    const { base64ToArrayBuffer } = await import("../jsi-bridge");
+    const expected = new Uint8Array([0xde, 0xad, 0xbe, 0xef, 0x00, 0xff, 0x10]);
+    const b64 = Buffer.from(expected).toString("base64");
+    expect(new Uint8Array(base64ToArrayBuffer(b64))).toEqual(expected);
+  });
+
+  it("round-trips multibyte UTF-8", async () => {
+    const { base64ToArrayBuffer } = await import("../jsi-bridge");
+    const utf8 = new TextEncoder().encode("hello, 世界");
+    const b64 = Buffer.from(utf8).toString("base64");
+    expect(new Uint8Array(base64ToArrayBuffer(b64))).toEqual(utf8);
+  });
 });

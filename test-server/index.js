@@ -12,6 +12,8 @@
  *   GET  /image/a             — 20 KB deterministic binary (general test asset)
  *   GET  /image/b             — 25 KB deterministic binary
  *   GET  /image/c             — 30 KB deterministic binary
+ *   GET  /json/sample         — small JSON payload (drives `cached.json()` in body-method tests)
+ *   GET  /text/sample         — UTF-8 text payload incl. multibyte chars (drives `cached.text()`)
  *   GET  /ttl/max-age         — Cache-Control: max-age=3600
  *   GET  /ttl/no-store        — Cache-Control: no-store
  *   GET  /ttl/immutable       — Cache-Control: immutable
@@ -199,6 +201,32 @@ function dispatch(req, res, parsed, path, ifNoneMatch) {
         'Cache-Control': 'max-age=3600',
       });
       return res.end(IMAGE_C);
+
+    // ── Body-method endpoints ─────────────────────────────
+    // Drive `cached.data()/.text()/.json()` round-trips on RN/Capacitor/
+    // web. Multibyte chars in the text fixture exercise the UTF-8
+    // decode path (TextDecoder on RN, fetch's text() on web).
+    case '/json/sample': {
+      const body = Buffer.from(
+        JSON.stringify({ ok: true, n: 42, msg: 'hello, 世界', items: ['a', 'b', 'c'] }),
+      );
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'Content-Length': String(body.length),
+        'Cache-Control': 'max-age=3600',
+      });
+      return res.end(body);
+    }
+
+    case '/text/sample': {
+      const body = Buffer.from('hello, 世界 — résumé', 'utf-8');
+      res.writeHead(200, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Length': String(body.length),
+        'Cache-Control': 'max-age=3600',
+      });
+      return res.end(body);
+    }
 
     // ── TTL endpoints ──────────────────────────────────────
 

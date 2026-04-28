@@ -582,6 +582,28 @@ const result = await cache.get("https://api.example.com/config.json")
 const config = await result.json()
 ```
 
+**React Native:** Body methods on the `media-cache-react-native` native backend
+walk a three-tier dispatch chain (re-checked on every call, so an asynchronous
+JSI install completing after JS startup is picked up automatically):
+
+1. **JSI fast path** (`globalThis.__mc_readBytes`) — zero-copy `ArrayBuffer`
+   backed by an mmap'd C++ buffer. Installed synchronously on old arch and new
+   arch with the legacy bridge (via `RCTBridge.runtime` /
+   `javaScriptContextHolder`), and asynchronously from `getTurboModule:` via
+   the TurboModule `CallInvoker` for bridgeless new arch.
+2. **Native bridge fallback** (`readBytes` returning base64) — always correct,
+   covers the rare microsecond window before the eager async install lands and
+   any future engine where JSI install fails. ~33% wire overhead versus JSI.
+3. **`fetch(src)` last-resort** — used only when no native module is
+   installed (vanilla web unit tests, Capacitor-style WebViews); RN's `fetch`
+   does not resolve `file://` so the bridge fallback covers RN comprehensively.
+
+```typescript
+// React Native — reading JSON through the cache (any of these work):
+const result = await cache.get("https://api.example.com/config.json")
+const config = await result.json<{ version: number }>()
+```
+
 ---
 
 ## Quick Start — React Native
@@ -597,10 +619,11 @@ The native backend wraps the same Android (`mediacache-android`) and iOS (`Media
 
 | Architecture | Bridge | How it works |
 |---|---|---|
-| **New Architecture** (Fabric + TurboModules) | JSI via codegen spec | Methods are dispatched via direct C++ function calls through JSI — no JSON serialization or async bridge hops. All methods return Promises and execute on background threads, so the JS thread is never blocked. The TypeScript spec (`NativeMediaCache.ts`) drives codegen for both iOS (Obj-C++) and Android (Kotlin). |
-| **Old Architecture** (Paper + Bridge) | Async JSON bridge | Falls back to `NativeModules.MediaCacheNative` automatically when TurboModules are unavailable. |
+| **New Architecture — bridge mode** (Fabric + TurboModules + legacy bridge) | JSI via codegen spec | Methods are dispatched via direct C++ function calls through JSI — no JSON serialization or async bridge hops. All methods return Promises and execute on background threads, so the JS thread is never blocked. The TypeScript spec (`NativeMediaCache.ts`) drives codegen for both iOS (Obj-C++) and Android (Kotlin). |
+| **New Architecture — bridgeless** (Fabric + TurboModules, no `RCTBridge`) | JSI via codegen spec + `CallInvoker`-installed body fast-path | Same TurboModule dispatch as bridge mode. `CachedMedia.data() / .text() / .json()` reads — which need a `jsi::Runtime *` to register a host function — install eagerly from `getTurboModule:` via `params.jsInvoker->invokeAsync` (the only bridgeless-safe path; `RCTBridge.runtime` and `javaScriptContextHolder` are unavailable). Falls back to a base64-encoded TurboModule call (`readBytes`) for the microsecond between module construction and async install landing. |
+| **Old Architecture** (Paper + Bridge) | Async JSON bridge | Falls back to `NativeModules.MediaCacheNative` automatically when TurboModules are unavailable. Body-method fast path uses the synchronous blocking `installJSI()` method to grab `RCTBridge.runtime`. |
 
-No configuration is needed — `media-cache-react-native` checks `TurboModuleRegistry` first and falls back to `NativeModules` transparently. All methods are fully async (Promise-based) on both architectures, so the JS thread is never blocked. Multiple independent cache instances are supported.
+No configuration is needed — `media-cache-react-native` checks `TurboModuleRegistry` first and falls back to `NativeModules` transparently. All methods are fully async (Promise-based) on both architectures, so the JS thread is never blocked. Multiple independent cache instances are supported. The body-method fast path is exercised end-to-end by the Detox cases `body methods: actually dispatch through JSI (not fetch fallback)` and `body methods: native bridge fallback path also returns correct bytes` in `test-app-rn/e2e/cache-integration.test.ts`.
 
 ### Installation
 

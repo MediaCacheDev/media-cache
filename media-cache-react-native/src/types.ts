@@ -423,6 +423,14 @@ export interface NativeMediaCache {
    */
   installJSI?: () => boolean;
 
+  /**
+   * Bridge fallback for body-method reads when JSI isn't available.
+   * Returns the cached entry's bytes as a base64 string. Optional because
+   * older native module builds (or non-RN test mocks) may not implement it.
+   * See {@link readCachedBytes} for the priority chain.
+   */
+  readBytes?: (instanceId: number, key: string) => Promise<string>;
+
   get(instanceId: number, url: string, options: Record<string, unknown>): Promise<CachedMediaWire | null>;
   has(instanceId: number, key: string): Promise<boolean>;
   invalidate(instanceId: number, key: string): Promise<void>;
