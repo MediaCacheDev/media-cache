@@ -144,14 +144,20 @@ describe("attachBodyMethods", () => {
   let originalFetch: typeof fetch;
   let fetchMock: ReturnType<typeof vi.fn>;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     originalFetch = globalThis.fetch;
     fetchMock = vi.fn();
     globalThis.fetch = fetchMock as unknown as typeof fetch;
+    // Make sure each test starts with a clean JSI install state and no
+    // host fn installed, so the fetch-fallback path is exercised by default.
+    delete (globalThis as { __mc_readBytes?: unknown }).__mc_readBytes;
+    const { __resetJSIInstallStateForTests } = await import("../jsi-bridge");
+    __resetJSIInstallStateForTests();
   });
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    delete (globalThis as { __mc_readBytes?: unknown }).__mc_readBytes;
   });
 
   const wire = {
@@ -161,6 +167,8 @@ describe("attachBodyMethods", () => {
     key: "https://cdn.example.com/photo.jpg",
   };
 
+  const utf8 = (s: string): ArrayBuffer => new TextEncoder().encode(s).buffer;
+
   it("preserves wire fields verbatim", () => {
     const result = attachBodyMethods(wire);
     expect(result.src).toBe(wire.src);
@@ -169,47 +177,81 @@ describe("attachBodyMethods", () => {
     expect(result.key).toBe(wire.key);
   });
 
-  it("data() reads bytes from src via fetch and returns ArrayBuffer", async () => {
-    const buffer = new Uint8Array([1, 2, 3, 4]).buffer;
-    fetchMock.mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      arrayBuffer: () => Promise.resolve(buffer),
+  describe("fetch fallback (no JSI binding installed)", () => {
+    it("data() reads bytes from src via fetch and returns ArrayBuffer", async () => {
+      const buffer = new Uint8Array([1, 2, 3, 4]).buffer;
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        arrayBuffer: () => Promise.resolve(buffer),
+      });
+      const got = await attachBodyMethods(wire).data();
+      expect(fetchMock).toHaveBeenCalledWith(wire.src);
+      expect(got).toBe(buffer);
     });
 
-    const result = attachBodyMethods(wire);
-    const got = await result.data();
-    expect(fetchMock).toHaveBeenCalledWith(wire.src);
-    expect(got).toBe(buffer);
-  });
-
-  it("text() reads string from src via fetch", async () => {
-    fetchMock.mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      text: () => Promise.resolve("hello world"),
+    it("text() decodes UTF-8 bytes locally (single fetch, no .text() round-trip)", async () => {
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        arrayBuffer: () => Promise.resolve(utf8("hello world")),
+      });
+      const result = attachBodyMethods(wire);
+      expect(await result.text()).toBe("hello world");
+      expect(fetchMock).toHaveBeenCalledWith(wire.src);
     });
 
-    const result = attachBodyMethods(wire);
-    expect(await result.text()).toBe("hello world");
-    expect(fetchMock).toHaveBeenCalledWith(wire.src);
-  });
-
-  it("json() parses JSON body and is generic over T", async () => {
-    fetchMock.mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      json: () => Promise.resolve({ a: 1, b: "two" }),
+    it("json() parses bytes locally and is generic over T", async () => {
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        arrayBuffer: () => Promise.resolve(utf8(JSON.stringify({ a: 1, b: "two" }))),
+      });
+      const parsed = await attachBodyMethods(wire).json<{ a: number; b: string }>();
+      expect(parsed).toEqual({ a: 1, b: "two" });
     });
 
-    const result = attachBodyMethods(wire);
-    const parsed = await result.json<{ a: number; b: string }>();
-    expect(parsed).toEqual({ a: 1, b: "two" });
+    it("body methods throw a descriptive error on non-2xx fetch", async () => {
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 500 });
+      const result = attachBodyMethods(wire);
+      await expect(result.data()).rejects.toThrow(/Failed to read cached body.*key.*photo\.jpg.*500/);
+    });
   });
 
-  it("body methods throw a descriptive error on non-2xx fetch", async () => {
-    fetchMock.mockResolvedValueOnce({ ok: false, status: 500 });
-    const result = attachBodyMethods(wire);
-    await expect(result.data()).rejects.toThrow(/Failed to read cached body.*key.*photo\.jpg.*500/);
+  describe("JSI fast path (globalThis.__mc_readBytes installed)", () => {
+    it("data() bypasses fetch and reads via the host function", async () => {
+      const bytes = new Uint8Array([9, 8, 7]).buffer;
+      const readBytes = vi.fn((path: string) => {
+        expect(path).toBe("/cache/photo.jpg"); // file:// stripped
+        return bytes;
+      });
+      (globalThis as { __mc_readBytes?: unknown }).__mc_readBytes = readBytes;
+
+      const got = await attachBodyMethods(wire).data();
+      expect(got).toBe(bytes);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(readBytes).toHaveBeenCalledTimes(1);
+    });
+
+    it("text() decodes JSI bytes via TextDecoder", async () => {
+      (globalThis as { __mc_readBytes?: unknown }).__mc_readBytes = () => utf8("résumé"); // multibyte
+      expect(await attachBodyMethods(wire).text()).toBe("résumé");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("json() parses JSI bytes", async () => {
+      (globalThis as { __mc_readBytes?: unknown }).__mc_readBytes = () =>
+        utf8('{"a":1,"b":"two"}');
+      const parsed = await attachBodyMethods(wire).json<{ a: number; b: string }>();
+      expect(parsed).toEqual({ a: 1, b: "two" });
+    });
+
+    it("does NOT swallow JSI host fn errors (caller sees real failure)", async () => {
+      (globalThis as { __mc_readBytes?: unknown }).__mc_readBytes = () => {
+        throw new Error("ENOENT: no such file");
+      };
+      await expect(attachBodyMethods(wire).data()).rejects.toThrow(/ENOENT/);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
   });
 });

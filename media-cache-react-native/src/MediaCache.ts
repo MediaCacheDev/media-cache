@@ -1,4 +1,5 @@
 import { NativeModules, NativeEventEmitter, TurboModuleRegistry } from 'react-native';
+import { readCachedBytes, tryInstallJSI } from './jsi-bridge';
 import type {
   CachedMedia,
   CachedMediaWire,
@@ -23,21 +24,23 @@ import type {
 /**
  * Wraps a slim wire-format {@link CachedMediaWire} returned by the native
  * bridge into a public {@link CachedMedia} with `data()`, `text()`, and
- * `json()` body-reader methods. Reads bytes via `fetch(src)`, which works
- * uniformly for `file://` URIs (RN iOS/Android) and `blob:` URIs (web).
+ * `json()` body-reader methods.
  *
- * Bytes only cross the native bridge once — straight from disk into JS via
- * RN's networking layer, no double-hop through the cache TurboModule.
+ * Reads use the JSI fast path (`globalThis.__mc_readBytes`, installed once
+ * by the native module on first access) when available, and fall back
+ * transparently to `fetch(src)` on old arch, JSC, RN Web, or if the JSI
+ * install fails.
+ *
+ * The first call to any body method opportunistically triggers
+ * `installJSI()`; subsequent calls reuse the cached install state.
  */
 export function attachBodyMethods(wire: CachedMediaWire): CachedMedia {
-  const readResponse = async (): Promise<Response> => {
-    const res = await fetch(wire.src);
-    if (!res.ok) {
-      throw new Error(
-        `[media-cache] Failed to read cached body for key "${wire.key}" (src=${wire.src}, status=${res.status})`,
-      );
-    }
-    return res;
+  const ensureInstalled = (): void => {
+    if (_cachedNm) tryInstallJSI(_cachedNm);
+  };
+  const readBytes = async (): Promise<ArrayBuffer> => {
+    ensureInstalled();
+    return readCachedBytes(wire.src, wire.key);
   };
   return {
     src: wire.src,
@@ -45,13 +48,24 @@ export function attachBodyMethods(wire: CachedMediaWire): CachedMedia {
     sizeBytes: wire.sizeBytes,
     key: wire.key,
     async data(): Promise<ArrayBuffer> {
-      return (await readResponse()).arrayBuffer();
+      return readBytes();
     },
     async text(): Promise<string> {
-      return (await readResponse()).text();
+      const buf = await readBytes();
+      // TextDecoder is available on Hermes + JSC + web. Falls through to
+      // a Response wrapper if absent (e.g. exotic JS engine).
+      if (typeof TextDecoder !== 'undefined') {
+        return new TextDecoder('utf-8').decode(buf);
+      }
+      return new Response(buf).text();
     },
     async json<T = unknown>(): Promise<T> {
-      return (await readResponse()).json() as Promise<T>;
+      const buf = await readBytes();
+      const txt =
+        typeof TextDecoder !== 'undefined'
+          ? new TextDecoder('utf-8').decode(buf)
+          : await new Response(buf).text();
+      return JSON.parse(txt) as T;
     },
   };
 }

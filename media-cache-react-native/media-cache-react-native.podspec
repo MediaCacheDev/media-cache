@@ -8,7 +8,12 @@ Pod::Spec.new do |s|
   s.source       = { :git => "https://github.com/danielkpl2/media-cache.git", :tag => s.version }
   s.platform     = :ios, "15.0"
 
-  s.source_files = "ios/**/*.{h,m,mm}"
+  s.source_files = "ios/**/*.{h,m,mm}", "cpp/**/*.{h,cpp}"
+  s.public_header_files = "ios/**/*.h"
+  s.pod_target_xcconfig = {
+    "CLANG_CXX_LANGUAGE_STANDARD" => "c++17",
+    "HEADER_SEARCH_PATHS" => "\"$(PODS_TARGET_SRCROOT)/cpp\"",
+  }
   s.dependency "React-Core"
   # MediaCacheKit transitively depends on CMediaCache (the C++/ObjC++
   # core). The RN bridge's .mm files include public C++ headers as
@@ -36,10 +41,6 @@ Pod::Spec.new do |s|
   # `static_framework = true`, which is sufficient to keep the
   # vendored-binary chain install-able under either `use_frameworks!`
   # linkage mode without pulling React-Core into the split.
-
-  s.pod_target_xcconfig = {
-    "CLANG_CXX_LANGUAGE_STANDARD" => "c++17",
-  }
 
   if ENV['RCT_NEW_ARCH_ENABLED'] == '1'
     install_modules_dependencies(s)

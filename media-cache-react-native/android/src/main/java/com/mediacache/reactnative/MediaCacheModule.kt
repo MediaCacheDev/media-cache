@@ -38,6 +38,31 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         private val sharedInstances = mutableMapOf<Int, MediaCache>()
 
         fun getCacheInstance(instanceId: Int): MediaCache? = sharedInstances[instanceId]
+
+        // The JNI library that hosts `nativeInstallJSI`. The library is built
+        // alongside (and packaged with) the codegen-generated TurboModule lib
+        // in `android/src/main/jni/CMakeLists.txt`. Loaded lazily on first
+        // `installJSI()` call so the rest of the module works even when
+        // android.os.Process is missing the symbol (extremely rare — would
+        // mean an incompatible RN version with no Hermes JSI).
+        @Volatile private var jniLoaded = false
+        private val jniLoadLock = Any()
+
+        @JvmStatic external fun nativeInstallJSI(jsiRuntimePtr: Long): Boolean
+
+        private fun ensureJniLoaded(): Boolean {
+            if (jniLoaded) return true
+            synchronized(jniLoadLock) {
+                if (jniLoaded) return true
+                return try {
+                    System.loadLibrary("react_codegen_mediacache")
+                    jniLoaded = true
+                    true
+                } catch (_: Throwable) {
+                    false
+                }
+            }
+        }
     }
 
     override fun getName() = NAME
@@ -72,6 +97,46 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     private fun getInstance(instanceId: Int): MediaCache {
         return instances[instanceId]
             ?: throw IllegalArgumentException("No cache instance with id $instanceId")
+    }
+
+    // --- JSI fast path for CachedMedia.data()/.text()/.json() ---
+    //
+    // Synchronous (mirrors the sync TurboModule method on iOS). Resolves the
+    // active `jsi::Runtime *` via `javaScriptContextHolder` and hands it to
+    // the JNI side, which installs `globalThis.__mc_readBytes`.
+    //
+    // Returns `false` (and JS falls back to `fetch(src)`) when:
+    //   - the JNI library failed to load (e.g. unbundled prebuilt mismatch),
+    //   - no JS context is available (catalyst instance not running),
+    //   - we're invoked off the JS thread (installing host fns off-thread is
+    //     undefined behaviour — better to fall back than crash later).
+    //
+    // Idempotent at the native layer: repeat installs replace the existing
+    // global with an equivalent host fn.
+    @Volatile private var jsiInstalled = false
+
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    override fun installJSI(): Boolean {
+        if (jsiInstalled) return true
+        if (!ensureJniLoaded()) return false
+
+        val ctx = reactApplicationContext ?: return false
+        val holder = ctx.javaScriptContextHolder ?: return false
+        val runtimePtr = holder.get()
+        if (runtimePtr == 0L) return false
+
+        // Sync TurboModule methods run on the JS thread on new arch; on old
+        // arch the React method queue is *not* the JS thread. We refuse to
+        // install off-thread to keep the JSI contract intact.
+        if (!ctx.isOnJSQueueThread) return false
+
+        return try {
+            val ok = nativeInstallJSI(runtimePtr)
+            if (ok) jsiInstalled = true
+            ok
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     // --- Lifecycle ---

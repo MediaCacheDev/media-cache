@@ -13,6 +13,17 @@ export interface Spec extends TurboModule {
   create(config: Object): Promise<number>;
   destroy(instanceId: number): Promise<void>;
 
+  /**
+   * Installs `globalThis.__mc_readBytes(path: string): ArrayBuffer` — a
+   * synchronous JSI host function used by `CachedMedia.data()/.text()/.json()`
+   * to skip RN's networking layer on body reads. Returns `true` iff the
+   * binding is now live; `false` means JS will fall back to `fetch(src)`.
+   *
+   * Idempotent. Synchronous (declared as a blocking sync TurboModule method)
+   * so JS can immediately observe the global on return.
+   */
+  installJSI(): boolean;
+
   // Main API
   get(instanceId: number, url: string, options: Object): Promise<Object>;
   has(instanceId: number, key: string): Promise<boolean>;

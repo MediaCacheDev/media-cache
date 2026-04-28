@@ -416,6 +416,13 @@ export interface NativeMediaCache {
   create(config: NativeCreateConfig): Promise<number>;
   destroy(instanceId: number): Promise<void>;
 
+  /**
+   * Installs the JSI fast path for `CachedMedia` body methods. Synchronous;
+   * may be absent on old-arch / pre-3.x builds, in which case JS body methods
+   * fall back to `fetch(src)`. See {@link tryInstallJSI}.
+   */
+  installJSI?: () => boolean;
+
   get(instanceId: number, url: string, options: Record<string, unknown>): Promise<CachedMediaWire | null>;
   has(instanceId: number, key: string): Promise<boolean>;
   invalidate(instanceId: number, key: string): Promise<void>;

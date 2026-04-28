@@ -11,17 +11,25 @@ set(LIB_ANDROID_GENERATED_COMPONENTS_DIR ${LIB_ANDROID_GENERATED_JNI_DIR}/react/
 file(GLOB LIB_CUSTOM_SRCS CONFIGURE_DEPENDS *.cpp)
 file(GLOB LIB_CODEGEN_SRCS CONFIGURE_DEPENDS ${LIB_ANDROID_GENERATED_JNI_DIR}/*.cpp ${LIB_ANDROID_GENERATED_COMPONENTS_DIR}/*.cpp)
 
+# Shared C++ JSI installer (used by both the Android JNI shim
+# `mediacache_jsi.cpp` here and iOS's `MediaCacheModule.mm` via the
+# podspec's `cpp/**` glob). One source of truth, two thin platform shims.
+set(LIB_SHARED_CPP_DIR ${LIB_ANDROID_DIR}/../cpp)
+file(GLOB LIB_SHARED_CPP_SRCS CONFIGURE_DEPENDS ${LIB_SHARED_CPP_DIR}/*.cpp)
+
 add_library(
   ${LIB_TARGET_NAME}
   SHARED
   ${LIB_CUSTOM_SRCS}
   ${LIB_CODEGEN_SRCS}
+  ${LIB_SHARED_CPP_SRCS}
 )
 
 target_include_directories(
   ${LIB_TARGET_NAME}
   PUBLIC
   .
+  ${LIB_SHARED_CPP_DIR}
   ${LIB_ANDROID_GENERATED_JNI_DIR}
   ${LIB_ANDROID_GENERATED_COMPONENTS_DIR}
 )

@@ -7,6 +7,7 @@
   "react-native": "src/index.ts",
   "files": [
     "src/",
+    "cpp/",
     "android/src/",
     "android/build.gradle",
     "ios/",

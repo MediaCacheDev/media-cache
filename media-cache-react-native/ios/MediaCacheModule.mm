@@ -6,6 +6,8 @@
 #include <CMediaCache/mediacache/connectivity_observer.h>
 #include <CMediaCache/mediacache/retry_policy_json.h>
 #include <CMediaCache/URLSessionPlatformHttp.h>
+#include <jsi/jsi.h>
+#include "JSIReadBytesInstaller.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -15,7 +17,17 @@
 
 #ifdef RCT_NEW_ARCH_ENABLED
 #import <MediaCacheNativeSpec/MediaCacheNativeSpec.h>
+#import <ReactCommon/RuntimeExecutor.h>
 #endif
+
+// `RCTBridge.runtime` is exposed in `<React/RCTBridge+Private.h>`, but
+// importing that header pulls in chunks of React-Core internals not
+// shipped by every RN version. The public type is just `void *` (it's
+// `jsi::Runtime *` under the hood) — declaring it via a category keeps
+// us version-portable and avoids a private-header dependency.
+@interface RCTBridge (MediaCachePrivateRuntime)
+- (void *)runtime;
+@end
 
 static dispatch_queue_t MCBackgroundQueue(void) {
     static dispatch_queue_t queue;
@@ -187,6 +199,7 @@ static NSMutableDictionary<NSNumber*, NSValue*> *sSharedInstances = nil;
     int _nextInstanceId;
     int _nextSessionId;
     BOOL _hasListeners;
+    BOOL _jsiInstalled;
 }
 
 RCT_EXPORT_MODULE(MediaCacheNative)
@@ -215,8 +228,36 @@ RCT_EXPORT_MODULE(MediaCacheNative)
         _nextInstanceId = 1;
         _nextSessionId = 1;
         _hasListeners = NO;
+        _jsiInstalled = NO;
     }
     return self;
+}
+
+// --- JSI fast-path install for CachedMedia.data()/.text()/.json() ---
+//
+// Synchronous so JS can observe `globalThis.__mc_readBytes` immediately.
+// On old arch (Paper) we grab the active `jsi::Runtime *` via
+// `RCTBridge.runtime` (see category above) and install on the JS thread
+// directly — `RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD` is invoked there.
+// On new arch the install already happened eagerly in
+// `getTurboModule:params:` via `runtimeExecutor`; this just confirms it
+// landed (returns YES because `_jsiInstalled` was set on construction).
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(installJSI) {
+    if (_jsiInstalled) return @YES;
+
+    @try {
+        RCTBridge *bridge = [RCTBridge currentBridge];
+        if (bridge == nil) return @NO;
+        void *rawRuntime = [bridge runtime];
+        if (rawRuntime == nullptr) return @NO;
+
+        auto& runtime = *(facebook::jsi::Runtime *)rawRuntime;
+        mediacache::rn::installReadBytesBinding(runtime);
+        _jsiInstalled = YES;
+        return @YES;
+    } @catch (NSException *exception) {
+        return @NO;
+    }
 }
 
 - (NSArray<NSString *> *)supportedEvents {
@@ -1154,6 +1195,17 @@ RCT_EXPORT_METHOD(sessionPlayerIdle:(double)instanceId sessionId:(double)session
 
 #ifdef RCT_NEW_ARCH_ENABLED
 - (std::shared_ptr<facebook::react::TurboModule>)getTurboModule:(const facebook::react::ObjCTurboModule::InitParams &)params {
+    // New arch: install the JSI host fn on the JS thread eagerly via the
+    // RuntimeExecutor that comes through TurboModule init params. By the
+    // time JS calls `installJSI()` synchronously, the binding is already
+    // live (or will land on the next JS tick — JS busy-loops on the sync
+    // method call which serialises against the queued install).
+    if (!_jsiInstalled) {
+        params.runtimeExecutor([self](facebook::jsi::Runtime& rt) {
+            mediacache::rn::installReadBytesBinding(rt);
+            self->_jsiInstalled = YES;
+        });
+    }
     return std::make_shared<facebook::react::NativeMediaCacheSpecJSI>(params);
 }
 #endif
