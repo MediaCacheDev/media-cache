@@ -138,12 +138,17 @@ describe("getTrackDurationMs", () => {
   it("computes duration from timescale and duration", () => {
     const tracks: Mp4TrackInfo[] = [
       {
+        trackId: 1,
+        handlerType: "vide",
         timescale: 48000,
         duration: 480000,
         sampleCount: 100,
         keyframes: [],
         sampleSizes: [],
         chunkOffsets: [],
+        stscEntries: [],
+        cttsEntries: [],
+        timeEntries: [],
       },
     ];
     expect(getTrackDurationMs(tracks)).toBeCloseTo(10000);
@@ -152,12 +157,17 @@ describe("getTrackDurationMs", () => {
   it("returns 0 for zero timescale", () => {
     const tracks: Mp4TrackInfo[] = [
       {
+        trackId: 1,
+        handlerType: "vide",
         timescale: 0,
         duration: 1000,
         sampleCount: 10,
         keyframes: [],
         sampleSizes: [],
         chunkOffsets: [],
+        stscEntries: [],
+        cttsEntries: [],
+        timeEntries: [],
       },
     ];
     expect(getTrackDurationMs(tracks)).toBe(0);

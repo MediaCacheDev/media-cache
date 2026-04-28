@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
-import type { MediaCache, CacheEvent } from "../types.js";
+import type { MediaCache, CacheEvent, CachedMedia } from "../types.js";
 
 function createMockFetcher(
   responseBody: string = "file-content",
@@ -441,9 +441,9 @@ describe("createMediaCache", () => {
         throw new Error("network down");
       });
 
-      const fallbackResult = {
+      const fallbackResult: CachedMedia = {
         src: "fallback://a.jpg",
-        status: "cached" as const,
+        status: "cached",
         metadata: {
           key: "fallback",
           url: "fallback://a.jpg",
@@ -456,9 +456,10 @@ describe("createMediaCache", () => {
           lastAccessedAt: Date.now(),
           expiresAt: null,
           ttl: null,
-          strategy: "cache-first" as const,
+          strategy: "cache-first",
           tags: [],
-          version: undefined,
+          version: null,
+          storedHash: null,
           totalBytes: null,
           bytesReceived: 0,
           complete: true,
@@ -473,7 +474,7 @@ describe("createMediaCache", () => {
         fromCache: true,
         data: async () => new ArrayBuffer(0),
         text: async () => "",
-        json: async () => ({}),
+        json: async <T = unknown>() => ({} as T),
       };
       const plugin = {
         name: "test-recover-plugin",

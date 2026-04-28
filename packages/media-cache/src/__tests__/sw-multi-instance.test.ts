@@ -21,7 +21,7 @@ const mockCaches = {
 Object.assign(globalThis, { caches: mockCaches });
 
 // Stub global fetch for network fallback
-const networkFetch = vi.fn(async () => new Response("network", { status: 200 }));
+const networkFetch = vi.fn<typeof fetch>(async () => new Response("network", { status: 200 }));
 vi.stubGlobal("fetch", networkFetch);
 
 // Import after mocking globals

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMediaCache, MemoryStorageAdapter } from "../index.js";
-import type { MediaCache, CacheEntry } from "../types.js";
+import type { MediaCache, CacheEntry, Fetcher } from "../types.js";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -9,7 +9,7 @@ const decoder = new TextDecoder();
 function jsonFetcher(data: unknown) {
   const body = JSON.stringify(data);
   const bytes = encoder.encode(body);
-  return vi.fn(async () =>
+  return vi.fn<Fetcher>(async () =>
     new Response(bytes, {
       status: 200,
       headers: {

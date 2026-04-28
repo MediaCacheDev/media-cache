@@ -203,7 +203,6 @@ describe("CachedImage", () => {
         React.createElement(CachedImage, {
           source: { uri: "https://cdn.example.com/hero.jpg" },
           alt: "Hero image",
-          "data-testid": "cached-img",
         })
       )
     );
@@ -251,7 +250,6 @@ describe("CachedVideo", () => {
         { value: cache },
         React.createElement(CachedVideo, {
           source: { uri: "https://cdn.example.com/clip.mp4" },
-          "data-testid": "cached-video",
         })
       )
     );

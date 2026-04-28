@@ -27,7 +27,36 @@ function makeMetadata(key: string, url: string): CacheEntry {
     complete: true,
     stale: false,
     signedUrlExpiresAt: null,
+    swrExpiresAt: null,
+    score: 0,
+    accessCount: 0,
+    pinned: false,
   };
+}
+
+function makeCachedMedia(src: string, key: string): CachedMedia {
+  return {
+    src,
+    status: "cached",
+    metadata: makeMetadata(key, src),
+    fromCache: true,
+    async data(): Promise<ArrayBuffer> {
+      return new ArrayBuffer(0);
+    },
+    async text(): Promise<string> {
+      return "";
+    },
+    async json<T = unknown>(): Promise<T> {
+      return null as T;
+    },
+  };
+}
+
+function makeMockHandle(value: CachedMedia | Promise<CachedMedia>): DownloadHandle {
+  const handle = (value instanceof Promise ? value : Promise.resolve(value)) as DownloadHandle;
+  handle.cancel = vi.fn();
+  handle.setPriority = vi.fn();
+  return handle;
 }
 
 function makeMockCache(storage: MemoryStorageAdapter): MediaCache {
@@ -86,14 +115,7 @@ describe("createHlsCacheLoader", () => {
 
     await storage.write(key, segmentData);
 
-    const handle = Promise.resolve({
-      uri: segmentUrl,
-      status: "cached" as const,
-      metadata: makeMetadata(key, segmentUrl),
-      fromCache: true,
-    }) as DownloadHandle;
-    handle.cancel = vi.fn();
-    handle.setPriority = vi.fn();
+    const handle = makeMockHandle(makeCachedMedia(segmentUrl, key));
     (cache.get as ReturnType<typeof vi.fn>).mockReturnValue(handle);
 
     const Loader = createHlsCacheLoader({ cache });
@@ -122,14 +144,7 @@ describe("createHlsCacheLoader", () => {
 
     await storage.write(key, manifestData);
 
-    const handle = Promise.resolve({
-      uri: manifestUrl,
-      status: "cached" as const,
-      metadata: makeMetadata(key, manifestUrl),
-      fromCache: true,
-    }) as DownloadHandle;
-    handle.cancel = vi.fn();
-    handle.setPriority = vi.fn();
+    const handle = makeMockHandle(makeCachedMedia(manifestUrl, key));
     (cache.get as ReturnType<typeof vi.fn>).mockReturnValue(handle);
 
     const Loader = createHlsCacheLoader({ cache });
@@ -151,9 +166,7 @@ describe("createHlsCacheLoader", () => {
   });
 
   it("calls onError when cache.get() rejects", async () => {
-    const handle = Promise.reject(new Error("Network failure")) as DownloadHandle;
-    handle.cancel = vi.fn();
-    handle.setPriority = vi.fn();
+    const handle = makeMockHandle(Promise.reject(new Error("Network failure")));
     handle.catch(() => {}); // prevent unhandled rejection
     (cache.get as ReturnType<typeof vi.fn>).mockReturnValue(handle);
 
@@ -181,14 +194,7 @@ describe("createHlsCacheLoader", () => {
 
     await storage.write(key, segmentData);
 
-    const handle = Promise.resolve({
-      uri: url,
-      status: "cached" as const,
-      metadata: makeMetadata(key, url),
-      fromCache: true,
-    }) as DownloadHandle;
-    handle.cancel = vi.fn();
-    handle.setPriority = vi.fn();
+    const handle = makeMockHandle(makeCachedMedia(url, key));
     (cache.get as ReturnType<typeof vi.fn>).mockReturnValue(handle);
 
     const Loader = createHlsCacheLoader({ cache });
@@ -214,17 +220,7 @@ describe("createHlsCacheLoader", () => {
     const data = new TextEncoder().encode("data").buffer as ArrayBuffer;
     await storage.write("u", data);
 
-    const makeHandle = () => {
-      const h = Promise.resolve({
-        uri: "u",
-        status: "cached" as const,
-        metadata: makeMetadata("u", "u"),
-        fromCache: true,
-      }) as DownloadHandle;
-      h.cancel = vi.fn();
-      h.setPriority = vi.fn();
-      return h;
-    };
+    const makeHandle = () => makeMockHandle(makeCachedMedia("u", "u"));
 
     (cache.get as ReturnType<typeof vi.fn>).mockReturnValue(makeHandle());
 
@@ -257,9 +253,7 @@ describe("createHlsCacheLoader", () => {
 
   it("abort prevents callbacks from firing", async () => {
     let resolve!: (val: CachedMedia) => void;
-    const handle = new Promise<CachedMedia>((r) => { resolve = r; }) as DownloadHandle;
-    handle.cancel = vi.fn();
-    handle.setPriority = vi.fn();
+    const handle = makeMockHandle(new Promise<CachedMedia>((r) => { resolve = r; }));
     (cache.get as ReturnType<typeof vi.fn>).mockReturnValue(handle);
 
     const Loader = createHlsCacheLoader({ cache });
@@ -277,12 +271,7 @@ describe("createHlsCacheLoader", () => {
     // Now resolve — callback should be suppressed
     const data = new TextEncoder().encode("data").buffer as ArrayBuffer;
     await storage.write("https://cdn.example.com/seg.ts", data);
-    resolve({
-      uri: "u",
-      status: "cached",
-      metadata: makeMetadata("https://cdn.example.com/seg.ts", "u"),
-      fromCache: true,
-    });
+    resolve(makeCachedMedia("u", "https://cdn.example.com/seg.ts"));
 
     await new Promise((r) => setTimeout(r, 50));
 
@@ -295,14 +284,7 @@ describe("createHlsCacheLoader", () => {
     const url = "https://cdn.example.com/seg.ts";
     await storage.write(url, data);
 
-    const handle = Promise.resolve({
-      uri: url,
-      status: "cached" as const,
-      metadata: makeMetadata(url, url),
-      fromCache: true,
-    }) as DownloadHandle;
-    handle.cancel = vi.fn();
-    handle.setPriority = vi.fn();
+    const handle = makeMockHandle(makeCachedMedia(url, url));
     (cache.get as ReturnType<typeof vi.fn>).mockReturnValue(handle);
 
     const Loader = createHlsCacheLoader({ cache });

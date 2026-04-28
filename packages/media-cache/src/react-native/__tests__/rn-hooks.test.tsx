@@ -59,6 +59,7 @@ function createMockBackend(
       set.add(cb);
       return () => set!.delete(cb);
     }),
+    once: vi.fn(async (): Promise<BackendCacheEvent> => new Promise(() => {})) as MediaCacheBackend["once"],
     destroy: vi.fn(),
   };
 

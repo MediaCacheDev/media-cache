@@ -13,7 +13,7 @@ function makeStoreEntry(overrides: Partial<StoreEntry> = {}): StoreEntry {
     expiresAt: null, ttl: null, strategy: "cache-first", tags: [],
     version: null, storedHash: null, headers: {},
     bytesReceived: 0, totalBytes: null, complete: false, stale: false,
-    signedUrlExpiresAt: null, score: 0, accessCount: 0, pinned: false,
+    signedUrlExpiresAt: null, swrExpiresAt: null, score: 0, accessCount: 0, pinned: false,
     uri: null, resolveStatus: "idle", progress: null, error: null,
     ...overrides,
   };

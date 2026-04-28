@@ -19,7 +19,7 @@ const URL_B = "https://cdn.test/factory-b.bin";
 
 function spyFetcher(body: Uint8Array = BODY) {
   return vi.fn(async () =>
-    new Response(body, {
+    new Response(body as BodyInit, {
       status: 200,
       headers: {
         "Content-Length": String(body.byteLength),

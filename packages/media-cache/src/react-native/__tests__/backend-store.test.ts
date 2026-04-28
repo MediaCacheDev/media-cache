@@ -79,6 +79,7 @@ function createMockBackend(overrides?: Partial<{
       listeners.get(event)!.add(cb);
       return () => { listeners.get(event)?.delete(cb); };
     }),
+    once: vi.fn(async (): Promise<BackendCacheEvent> => new Promise(() => {})) as MediaCacheBackend["once"],
     destroy: vi.fn(),
 
     _emit(event: BackendCacheEvent) {

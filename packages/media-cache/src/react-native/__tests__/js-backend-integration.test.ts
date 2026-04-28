@@ -14,7 +14,7 @@ const BODY_B = new TextEncoder().encode("second-file-content-longer");
 
 function spyFetcher(body: Uint8Array = BODY) {
   return vi.fn(async (url: string) =>
-    new Response(body, {
+    new Response(body as BodyInit, {
       status: 200,
       headers: {
         "Content-Length": String(body.byteLength),

@@ -32,6 +32,7 @@ function createEntry(
     complete: true,
     stale: false,
     signedUrlExpiresAt: null,
+    swrExpiresAt: null,
     score: 0,
     accessCount: 0,
     pinned: false,

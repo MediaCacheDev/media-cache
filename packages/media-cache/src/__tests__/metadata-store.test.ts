@@ -49,6 +49,7 @@ function makeEntry(key: string, overrides: Partial<CacheEntry> = {}): CacheEntry
     complete: true,
     stale: false,
     signedUrlExpiresAt: null,
+    swrExpiresAt: null,
     score: 1.0,
     accessCount: 1,
     pinned: false,
@@ -542,6 +543,7 @@ describe("MetadataStore — updateLastAccess", () => {
     store.set("a", entry);
 
     const mockPolicy = {
+      type: "lru" as const,
       onAccess: vi.fn((e: CacheEntry, _now: number) => { e.score = 42; }),
       getEvictionCandidates: vi.fn((all: CacheEntry[]) => all),
     };
@@ -758,6 +760,7 @@ describe("MetadataStore — getEvictionCandidates", () => {
     store.set("b", makeEntry("b"));
 
     const mockPolicy = {
+      type: "lru" as const,
       onAccess: vi.fn(),
       getEvictionCandidates: vi.fn((all: CacheEntry[]) =>
         [...all].reverse(),
