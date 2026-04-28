@@ -1076,7 +1076,12 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
     // MARK: - Helpers
 
-    private func serializeCacheEntry(_ e: MediaCacheKit.CachedMedia) -> [String: Any] {
+    // Marshals a [MediaCacheKit.CacheEntry] (the cache index/listing
+    // metadata record — `key`, `url`, `totalSize`, `cachedBytes`, …) into
+    // the JS-side wire format. NOT the resolved [MediaCacheKit.CachedMedia]
+    // returned by `cache.get()`, which only carries `{ src, fromCache,
+    // sizeBytes, key }`.
+    private func serializeCacheEntry(_ e: MediaCacheKit.CacheEntry) -> [String: Any] {
         var obj: [String: Any] = [
             "key": e.key,
             "url": e.url,

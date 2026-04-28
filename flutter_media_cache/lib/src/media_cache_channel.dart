@@ -209,11 +209,13 @@ class MediaCacheChannel {
       if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
     });
     final map = jsonDecode(json!) as Map<String, dynamic>;
-    // Native side serialises the local file path under the `uri` key (a
-    // historical name from the C++ `GetResult` struct). On the Dart side
-    // this surfaces as `CachedMedia.src` for parity with the cross-platform
-    // `useCachedMedia` API.
-    final src = map['uri'] as String? ?? '';
+    // Wire-format key is `src` (Android JNI: `jni_bridge.cpp` writes
+    // `obj["src"] = result.uri;`; iOS plugin: `FlutterMediaCachePlugin.mm`
+    // emits `@"src"` likewise) — the C++ struct field stays `uri`
+    // historically, but every cross-platform binding (JS, TS, Swift,
+    // Kotlin, Dart `CachedMedia.src`) now uses `src` for parity with the
+    // `useCachedMedia` hooks. Stage 5 (April 2026).
+    final src = map['src'] as String? ?? '';
     final fromCache = map['fromCache'] as bool? ?? false;
     final sizeBytes = (map['sizeBytes'] as num?)?.toInt() ?? 0;
 

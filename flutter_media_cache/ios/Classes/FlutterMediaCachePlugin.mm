@@ -577,7 +577,12 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         @try {
             auto r = cache->get(urlCxx, opts);
             NSDictionary *dict = @{
-                @"uri":       [NSString stringWithUTF8String:r.uri.c_str()],
+                // Wire-format key is `src` for cross-platform parity with
+                // the Android JNI bridge (`jni_bridge.cpp` writes `obj["src"]`)
+                // and the JS / TS / Swift / Kotlin `CachedMedia.src` field.
+                // The C++ struct field is still `uri` (historical) — we only
+                // rename it on the bridge boundary.
+                @"src":       [NSString stringWithUTF8String:r.uri.c_str()],
                 @"fromCache": @(r.fromCache),
                 @"sizeBytes": @(r.sizeBytes),
                 @"key":       [NSString stringWithUTF8String:r.key.c_str()],

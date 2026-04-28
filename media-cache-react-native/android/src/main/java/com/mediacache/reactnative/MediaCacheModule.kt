@@ -514,7 +514,12 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         }
     }
 
-    private fun entryToMap(entry: com.mediacache.CachedMedia): WritableMap {
+    // Marshals a [com.mediacache.CacheEntry] (the index/listing metadata
+    // record — `key`, `url`, `totalSize`, `cachedBytes`, `pinned`, etc.)
+    // into the JS-side wire format. NOT to be confused with
+    // [com.mediacache.CachedMedia] which is the *resolved* result of
+    // `cache.get()` and only carries `{ src, fromCache, sizeBytes, key }`.
+    private fun entryToMap(entry: com.mediacache.CacheEntry): WritableMap {
         val obj = Arguments.createMap()
         obj.putString("key", entry.key)
         obj.putString("url", entry.url)

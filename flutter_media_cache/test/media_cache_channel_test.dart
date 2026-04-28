@@ -163,7 +163,7 @@ void main() {
     test('get serializes options and parses CachedMedia', () async {
       await initWithDefaults();
       nextResult = jsonEncode({
-        'uri': '/cached/video.mp4',
+        'src': '/cached/video.mp4',
         'fromCache': true,
         'sizeBytes': 2048,
         'key': 'video.mp4',
@@ -186,7 +186,7 @@ void main() {
     test('get returns null on empty result', () async {
       await initWithDefaults();
       nextResult = jsonEncode({
-        'uri': '',
+        'src': '',
         'fromCache': false,
         'sizeBytes': 0,
       });
@@ -604,7 +604,7 @@ void main() {
     test('GetOptions.retry is serialised on per-request get', () async {
       await initWithDefaults();
       nextResult = jsonEncode({
-        'uri': '', 'fromCache': false, 'sizeBytes': 0,
+        'src': '', 'fromCache': false, 'sizeBytes': 0,
       });
       await cache.get('https://x', const GetOptions(
         retry: RetryConfig(maxRetries: 7, enabled: true),

@@ -1020,7 +1020,12 @@ class MediaCachePlugin : Plugin() {
         caches.clear()
     }
 
-    private fun serializeCacheEntry(e: com.mediacache.CachedMedia): JSObject {
+    // Marshals a [com.mediacache.CacheEntry] (the cache index/listing
+    // metadata record — `key`, `url`, `totalSize`, `cachedBytes`, …)
+    // into the JS-side wire format. NOT the resolved [com.mediacache.CachedMedia]
+    // returned by `cache.get()`, which only carries `{ src, fromCache,
+    // sizeBytes, key }`.
+    private fun serializeCacheEntry(e: com.mediacache.CacheEntry): JSObject {
         val obj = JSObject()
         obj.put("key", e.key)
         obj.put("url", e.url)
