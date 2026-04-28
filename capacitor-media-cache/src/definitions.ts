@@ -420,7 +420,15 @@ export interface GetOptions {
 }
 
 export interface CachedMedia {
-  uri: string;
+  /**
+   * Local file path (or web blob/object URL) for the cached entry.
+   *
+   * Renamed from `uri` → `src` (April 2026) to match the canonical field
+   * name used by the cross-platform `useCachedMedia` hooks (web React/Vue/
+   * Solid/Svelte/Preact/Angular, React Native, Flutter) and the Swift/
+   * Kotlin bindings. Bind straight to `<img src>` / `<video src>`.
+   */
+  src: string;
   fromCache: boolean;
   sizeBytes: number;
   key: string;

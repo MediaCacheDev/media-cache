@@ -17,7 +17,7 @@ class MediaCacheParsingTest {
     @Test
     fun `parseGetResult with valid JSON returns CachedMedia`() {
         val json = JSONObject().apply {
-            put("uri", "/cache/file.jpg")
+            put("src", "/cache/file.jpg")
             put("fromCache", true)
             put("sizeBytes", 12345L)
             put("key", "https://cdn.example.com/file.jpg")
@@ -26,7 +26,7 @@ class MediaCacheParsingTest {
         val result = parseGetResult(json.toString())
 
         assertNotNull(result)
-        assertEquals("/cache/file.jpg", result!!.uri)
+        assertEquals("/cache/file.jpg", result!!.src)
         assertTrue(result.fromCache)
         assertEquals(12345L, result.sizeBytes)
         assertEquals("https://cdn.example.com/file.jpg", result.key)
@@ -35,7 +35,7 @@ class MediaCacheParsingTest {
     @Test
     fun `parseGetResult returns null for empty result (CACHE_ONLY miss)`() {
         val json = JSONObject().apply {
-            put("uri", "")
+            put("src", "")
             put("fromCache", false)
             put("sizeBytes", 0)
             put("key", "")
@@ -52,7 +52,7 @@ class MediaCacheParsingTest {
 
         val result = parseGetResult(json.toString())
 
-        assertNull(result) // empty uri + !fromCache + 0 size → null
+        assertNull(result) // empty src + !fromCache + 0 size → null
     }
 
     // ─── CacheStats parsing ─────────────────────────────────────
@@ -346,11 +346,11 @@ class MediaCacheParsingTest {
 
     private fun parseGetResult(jsonStr: String): CachedMedia? {
         val json = JSONObject(jsonStr)
-        val uri = json.optString("uri", "")
+        val src = json.optString("src", "")
         val fromCache = json.optBoolean("fromCache", false)
         val sizeBytes = json.optLong("sizeBytes", 0)
-        if (uri.isEmpty() && !fromCache && sizeBytes == 0L) return null
-        return CachedMedia(uri, fromCache, sizeBytes, json.optString("key", ""))
+        if (src.isEmpty() && !fromCache && sizeBytes == 0L) return null
+        return CachedMedia(src, fromCache, sizeBytes, json.optString("key", ""))
     }
 
     private fun parseStats(json: JSONObject) = CacheStats(

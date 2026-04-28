@@ -89,7 +89,7 @@ export class JsBackend implements MediaCacheBackend {
 
     const promise = handle.then(
       (result): BackendCachedMedia => ({
-        uri: result.src,
+        src: result.src,
         fromCache: result.fromCache,
         key: result.metadata.key,
         sizeBytes: result.metadata.size,

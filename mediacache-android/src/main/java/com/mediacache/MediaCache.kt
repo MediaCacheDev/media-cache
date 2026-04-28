@@ -248,11 +248,19 @@ data class CacheConfig(
     val plugins: List<NativeCustomCachePlugin> = emptyList(),
 )
 
+/**
+ * Result of [MediaCache.get] — a resolved cached media entry.
+ *
+ * Renamed `uri` → `src` (April 2026) to match the canonical field name
+ * used by the cross-platform [CachedMedia] types (TS / Dart / Swift) and
+ * the `useCachedMedia` hooks. Pass [src] straight to
+ * `BitmapFactory.decodeFile` / `MediaItem.fromUri`.
+ */
 data class CachedMedia(
-    val uri: String,
+    val src: String,
     val fromCache: Boolean,
     val sizeBytes: Long,
-    val key: String
+    val key: String,
 )
 
 data class SignedUrlResult(
@@ -832,7 +840,7 @@ class MediaCache private constructor(nativePtr: Long) {
      * ```
      */
     fun decodeBitmap(result: CachedMedia): android.graphics.Bitmap? =
-        BitmapFactory.decodeFile(result.uri)
+        BitmapFactory.decodeFile(result.src)
 
     /**
      * Binds a cache entry to a callback. Calls [onUpdate] immediately with the
@@ -843,12 +851,12 @@ class MediaCache private constructor(nativePtr: Long) {
      * ```
      * // Image
      * val handle = cache.bind(url) { result ->
-     *     imageView.post { imageView.setImageBitmap(BitmapFactory.decodeFile(result.uri)) }
+     *     imageView.post { imageView.setImageBitmap(BitmapFactory.decodeFile(result.src)) }
      * }
      *
      * // Video
      * val handle = cache.bind(videoUrl) { result ->
-     *     player.setMediaItem(MediaItem.fromUri(result.uri))
+     *     player.setMediaItem(MediaItem.fromUri(result.src))
      * }
      *
      * handle.close() // stop listening
@@ -901,7 +909,7 @@ class MediaCache private constructor(nativePtr: Long) {
         url: String,
         options: GetOptions = GetOptions(strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
     ): Closeable = bind(url, options) { result ->
-        val bitmap = BitmapFactory.decodeFile(result.uri)
+        val bitmap = BitmapFactory.decodeFile(result.src)
         imageView.post { imageView.setImageBitmap(bitmap) }
     }
 
@@ -917,14 +925,14 @@ class MediaCache private constructor(nativePtr: Long) {
 
     private fun parseGetResult(jsonStr: String): CachedMedia? {
         val json = JSONObject(jsonStr)
-        val uri = json.optString("uri", "")
+        val src = json.optString("src", "")
         val fromCache = json.optBoolean("fromCache", false)
         val sizeBytes = json.optLong("sizeBytes", 0)
-        if (uri.isEmpty() && !fromCache && sizeBytes == 0L) {
+        if (src.isEmpty() && !fromCache && sizeBytes == 0L) {
             return null
         }
         return CachedMedia(
-            uri = uri,
+            src = src,
             fromCache = fromCache,
             sizeBytes = sizeBytes,
             key = json.optString("key", "")

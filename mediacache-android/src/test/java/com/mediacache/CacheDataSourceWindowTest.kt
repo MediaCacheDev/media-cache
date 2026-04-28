@@ -146,12 +146,12 @@ class CacheDataSourceWindowTest {
     @Test
     fun `CachedMedia holds all fields`() {
         val result = CachedMedia(
-            uri = "/cache/file.mp4",
+            src = "/cache/file.mp4",
             fromCache = true,
             sizeBytes = 5_000_000L,
             key = "https://cdn.example.com/file.mp4"
         )
-        assertEquals("/cache/file.mp4", result.uri)
+        assertEquals("/cache/file.mp4", result.src)
         assertTrue(result.fromCache)
         assertEquals(5_000_000L, result.sizeBytes)
     }

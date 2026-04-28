@@ -22,7 +22,13 @@ export interface BackendProgressEvent {
 
 /** Result of a successful get() call — common shape across backends. */
 export interface BackendCachedMedia {
-  uri: string;
+  /**
+   * Local file path for the cached entry. Renamed from `uri` → `src`
+   * (April 2026) for cross-platform parity with the public
+   * `media-cache-react-native` `CachedMedia` and the canonical field
+   * name used everywhere else.
+   */
+  src: string;
   fromCache: boolean;
   key: string;
   sizeBytes: number;

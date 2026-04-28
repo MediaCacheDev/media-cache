@@ -298,11 +298,24 @@ public struct CacheConfig: @unchecked Sendable {
 
 // MARK: - Result Types
 
+/// Result of `MediaCache.get(_:options:)` — a resolved cached media entry.
+///
+/// Renamed `uri` → `src` (April 2026) to match the canonical field name
+/// used by the cross-platform `CachedMedia` types (TS / Dart / Kotlin)
+/// and the `useCachedMedia` hooks. Pass `src` straight to
+/// `UIImage(contentsOfFile:)` / `AVPlayerItem(url: URL(fileURLWithPath:))`.
 public struct CachedMedia: Sendable {
-    public let uri: String
+    public let src: String
     public let fromCache: Bool
     public let sizeBytes: Int64
     public let key: String
+
+    public init(src: String, fromCache: Bool, sizeBytes: Int64, key: String) {
+        self.src = src
+        self.fromCache = fromCache
+        self.sizeBytes = sizeBytes
+        self.key = key
+    }
 }
 
 public struct SignedUrlResult: Sendable {
@@ -565,8 +578,11 @@ public final class MediaCache: @unchecked Sendable {
         if r.uri.isEmpty && !r.fromCache && r.sizeBytes == 0 {
             return nil
         }
+        // `MCGetResult.uri` is the lower-level ObjC bridge name (mirrors C++
+        // `mediacache::GetResult.uri`); the Swift-public `CachedMedia.src`
+        // uses the cross-platform field name.
         return CachedMedia(
-            uri: r.uri,
+            src: r.uri,
             fromCache: r.fromCache,
             sizeBytes: r.sizeBytes,
             key: r.key
@@ -790,7 +806,7 @@ public final class MediaCache: @unchecked Sendable {
     /// ```
     #if canImport(UIKit)
     public func decodeImage(from result: CachedMedia) -> UIImage? {
-        decodeImage(forKey: result.key, fileURI: result.uri)
+        decodeImage(forKey: result.key, fileURI: result.src)
     }
 
     private func decodeImage(forKey key: String, fileURI: String) -> UIImage? {
@@ -808,11 +824,11 @@ public final class MediaCache: @unchecked Sendable {
     /// Works with any content type — images, video, audio, arbitrary files:
     /// ```swift
     /// let cancel = cache.bind(url: avatarURL) { result in
-    ///     imageView.image = UIImage(contentsOfFile: result.uri)
+    ///     imageView.image = UIImage(contentsOfFile: result.src)
     /// }
     ///
     /// let cancel = cache.bind(url: videoURL, options: GetOptions(strategy: .staleWhileRevalidate, ttl: 3600)) { result in
-    ///     player.replaceCurrentItem(with: AVPlayerItem(url: URL(fileURLWithPath: result.uri)))
+    ///     player.replaceCurrentItem(with: AVPlayerItem(url: URL(fileURLWithPath: result.src)))
     /// }
     /// ```
     @discardableResult
@@ -862,7 +878,7 @@ public final class MediaCache: @unchecked Sendable {
     ) -> Cancellable {
         bind(url: url, options: options) { [weak self, weak imageView] result in
             guard let self, let imageView else { return }
-            if let image = self.decodeImage(forKey: result.key, fileURI: result.uri) {
+            if let image = self.decodeImage(forKey: result.key, fileURI: result.src) {
                 DispatchQueue.main.async { imageView.image = image }
             }
         }

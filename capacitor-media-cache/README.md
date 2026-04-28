@@ -42,7 +42,7 @@ const result = await MediaCache.get({
     tags: ['video', 'hero'],
   },
 });
-console.log(result.uri, result.fromCache, result.sizeBytes);
+console.log(result.src, result.fromCache, result.sizeBytes);
 
 // Check cache status
 const { value: isCached } = await MediaCache.has({

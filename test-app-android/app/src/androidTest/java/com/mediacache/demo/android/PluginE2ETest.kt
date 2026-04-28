@@ -88,7 +88,7 @@ class PluginE2ETest {
 
         val first = cache.get(url) ?: error("expected first get() to succeed")
         assertFalse(first.fromCache)
-        val afterWrite = File(first.uri).readBytes()
+        val afterWrite = File(first.src).readBytes()
         assertEquals(4, afterWrite.size)
         assertEquals(('A'.code xor 0x42).toByte(), afterWrite[0])
         assertEquals(('D'.code xor 0x42).toByte(), afterWrite[3])
@@ -97,7 +97,7 @@ class PluginE2ETest {
 
         val second = cache.get(url) ?: error("expected second get() to succeed")
         assertTrue(second.fromCache)
-        val afterRead = File(second.uri).readBytes()
+        val afterRead = File(second.src).readBytes()
         assertEquals("ABCD", String(afterRead, Charsets.UTF_8))
         assertEquals(1, DemoPluginCounters.get("cacheWillWrite"))
         assertEquals(1, DemoPluginCounters.get("cacheWillRead"))

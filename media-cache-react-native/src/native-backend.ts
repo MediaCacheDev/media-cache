@@ -82,7 +82,7 @@ export class NativeBackend implements MediaCacheBackend {
       })
       .then(
         (r): BackendCachedMedia => ({
-          uri: r!.uri,
+          src: r!.src,
           fromCache: r!.fromCache,
           key: r!.key,
           sizeBytes: r!.sizeBytes,

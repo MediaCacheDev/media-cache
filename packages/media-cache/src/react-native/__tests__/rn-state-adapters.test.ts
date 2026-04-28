@@ -74,7 +74,7 @@ function createMockBackend() {
     _updateMetrics(patch: Partial<BackendCacheMetrics>): void;
   } = {
     get: vi.fn(async (url: string) => ({
-      uri: `/cache/${url}`,
+      src: `/cache/${url}`,
       fromCache: false,
       key: url,
       sizeBytes: 100,

@@ -223,7 +223,7 @@ export function watchMedia(
       }
 
       observedKey = result.key;
-      observedUri = result.uri;
+      observedUri = result.src;
 
       let entry: CacheEntry | null = null;
       try {
@@ -234,7 +234,7 @@ export function watchMedia(
       if (destroyed) return;
 
       const version = deriveVersion(entry, result);
-      const src = version ? stampUri(result.uri, version) : result.uri;
+      const src = version ? stampUri(result.src, version) : result.src;
       lastVersion = version;
 
       emit({

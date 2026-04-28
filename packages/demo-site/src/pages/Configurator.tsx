@@ -820,7 +820,7 @@ export class HeroComponent {
     case "solid":
       return `function CachedImage(props) {
   const [resource] = createCachedResource(() => props.url);
-  return <Show when={resource()}>{(r) => <img src={r().uri} />}</Show>;
+  return <Show when={resource()}>{(r) => <img src={r().src} />}</Show>;
 }`;
     case "preact":
       return `function CachedImage({ url }) {
@@ -830,7 +830,7 @@ export class HeroComponent {
 }`;
     default:
       return `const result = await cache.get("https://cdn.example.com/hero.jpg");
-console.log(result.uri);       // local/blob URL
+console.log(result.src);       // local/blob URL
 console.log(result.fromCache); // true on subsequent calls`;
   }
 }
@@ -913,7 +913,7 @@ ${opts.join("\n")}
 });
 
 console.log(result.fromCache); // boolean
-console.log(result.uri);       // serveable URL${pinned ? "\n\n// Pin to protect from eviction and sweeps\nawait cache.pin(result.key);" : ""}`;
+console.log(result.src);       // serveable URL${pinned ? "\n\n// Pin to protect from eviction and sweeps\nawait cache.pin(result.key);" : ""}`;
 }
 
 function generateNativeCode(ctx: ConfigContext): GeneratedCode {
@@ -1110,7 +1110,7 @@ final cache = await MediaCache.create(
 );`,
       usage: `final result = await cache.get('https://cdn.example.com/image.jpg');
 print(result.fromCache);
-print(result.uri);`,
+print(result.src);`,
       perItem: generatePerItemCode(ctx),
     };
   }

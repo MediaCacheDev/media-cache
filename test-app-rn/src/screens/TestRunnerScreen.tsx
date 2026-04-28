@@ -1698,11 +1698,13 @@ export function TestRunnerScreen() {
 
         // The actual `useCachedMedia` hook drives the store via
         // `store.resolve(url)` (under the hood: `useCachedEntry` →
-        // `store.resolve` → `backend.get` → captures `result.uri`). That
-        // `result.uri` is what gets written into `entry.uri` in the snapshot,
-        // and is the *only* path that populates it. Calling `backend.get`
-        // directly bypasses this step and leaves `entry.uri = null`, which
-        // would prevent any URI stamping — so this op must use the same
+        // `store.resolve` → `backend.get` → captures `result.src`). That
+        // `result.src` is what gets written into `entry.uri` in the snapshot
+        // (the StoreEntry retains the field name `uri` internally even
+        // though `BackendCachedMedia.src` is the wire-format key) and is
+        // the *only* path that populates it. Calling `backend.get` directly
+        // bypasses this step and leaves `entry.uri = null`, which would
+        // prevent any URI stamping — so this op must use the same
         // `store.resolve` API the hook uses.
         async function waitForResolveCached(
           key: string,

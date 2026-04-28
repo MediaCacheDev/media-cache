@@ -263,7 +263,7 @@ function HeroImage() {
     default:
       return `cache.get("https://cdn.example.com/hero.jpg")
   .then(result => {
-    document.getElementById("hero").src = result.uri;
+    document.getElementById("hero").src = result.src;
     console.log(result.fromCache ? "From cache" : "Downloaded");
   });`;
   }

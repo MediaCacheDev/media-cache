@@ -60,7 +60,7 @@ function createMockBackend(overrides?: Partial<{
     _setStats(stats: Partial<BackendCacheStats>): void;
   } = {
     get: vi.fn(async (url: string) => ({
-      uri: `/cache/${url.split("/").pop()}`,
+      src: `/cache/${url.split("/").pop()}`,
       fromCache: false,
       key: url.split("/").pop() ?? url,
       sizeBytes: 100,
@@ -577,7 +577,7 @@ describe("createBackendCacheStore", () => {
 
   it("resolve() calls backend.get() and updates entry with uri", async () => {
     vi.mocked(backend.get).mockResolvedValueOnce({
-      uri: "/cache/photo.jpg",
+      src: "/cache/photo.jpg",
       fromCache: true,
       key: "photo.jpg",
       sizeBytes: 50000,
@@ -602,7 +602,7 @@ describe("createBackendCacheStore", () => {
   it("resolve() deduplicates concurrent calls for same key", async () => {
     vi.mocked(backend.get).mockClear();
     vi.mocked(backend.get).mockResolvedValue({
-      uri: "/cache/dup.jpg",
+      src: "/cache/dup.jpg",
       fromCache: false,
       key: "dup.jpg",
       sizeBytes: 100,
@@ -617,7 +617,7 @@ describe("createBackendCacheStore", () => {
 
   it("resolve() no-ops when entry already has uri and is cached", async () => {
     vi.mocked(backend.get).mockResolvedValueOnce({
-      uri: "/cache/already.jpg",
+      src: "/cache/already.jpg",
       fromCache: true,
       key: "already.jpg",
       sizeBytes: 100,
@@ -653,7 +653,7 @@ describe("createBackendCacheStore", () => {
     }));
 
     vi.mocked(backend.get).mockResolvedValueOnce({
-      uri: "/cache/signed.jpg",
+      src: "/cache/signed.jpg",
       fromCache: false,
       key: "signed.jpg",
       sizeBytes: 200,

@@ -477,7 +477,7 @@ export function createBackendCacheStore(
         if (freshEntry) {
           entriesMap[key] = {
             ...backendEntryToStoreEntry(freshEntry, current),
-            uri: result.uri,
+            uri: result.src,
             resolveStatus: "cached",
             progress: 1,
             error: null,
@@ -486,7 +486,7 @@ export function createBackendCacheStore(
         } else {
           entriesMap[key] = {
             ...(current ?? createPlaceholderEntry(key, urlOrKey)),
-            uri: result.uri,
+            uri: result.src,
             resolveStatus: "cached",
             progress: 1,
             error: null,
@@ -519,7 +519,7 @@ export function createBackendCacheStore(
             const current = entriesMap[key];
             entriesMap[key] = {
               ...(freshEntry ? backendEntryToStoreEntry(freshEntry, current) : (current ?? createPlaceholderEntry(key, urlOrKey))),
-              uri: retryResult.uri,
+              uri: retryResult.src,
               resolveStatus: "cached",
               progress: 1,
               error: null,

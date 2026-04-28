@@ -308,7 +308,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     promise.resolve(null)
                 } else {
                     val map = Arguments.createMap()
-                    map.putString("uri", result.uri)
+                    map.putString("src", result.src)
                     map.putBoolean("fromCache", result.fromCache)
                     map.putDouble("sizeBytes", result.sizeBytes.toDouble())
                     map.putString("key", result.key)
@@ -592,8 +592,11 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val result = getInstance(instanceId.toInt()).getBlocking(url)
                     ?: return@execute promise.reject("VIDEO_SOURCE_ERROR", "get() returned null for $url")
                 val map = Arguments.createMap()
-                map.putString("uri", result.uri)
-                val ext = result.uri.substringAfterLast('.', "")
+                // BackendVideoSource keeps `uri` as the wire-format key — RN's
+                // `<Video source={{ uri, type, headers }} />` prop literally
+                // expects `uri`, so this object is shaped for direct binding.
+                map.putString("uri", result.src)
+                val ext = result.src.substringAfterLast('.', "")
                 when (ext) {
                     "mp4", "m4v" -> map.putString("type", "video/mp4")
                     "webm" -> map.putString("type", "video/webm")

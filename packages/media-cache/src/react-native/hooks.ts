@@ -74,7 +74,7 @@ export function useCachedVideo(
         if (cancelled) return;
         setState((prev) => ({
           ...prev,
-          uri: result.uri,
+          uri: result.src,
           loading: false,
           bytesReceived: result.sizeBytes,
           totalBytes: result.sizeBytes,

@@ -46,7 +46,7 @@ describe("JsBackend — real integration", () => {
     it("createJSBackend returns a working JsBackend", async () => {
       const b = createJSBackend({ storage: new MemoryStorageAdapter(), request: fetcher });
       const result = await b.get(URL_A);
-      expect(result.uri).toBeTruthy();
+      expect(result.src).toBeTruthy();
       b.destroy();
     });
 
@@ -63,7 +63,7 @@ describe("JsBackend — real integration", () => {
       const result = await backend.get(URL_A);
       expect(result.fromCache).toBe(false);
       expect(result.sizeBytes).toBe(BODY.byteLength);
-      expect(result.uri).toBeTruthy();
+      expect(result.src).toBeTruthy();
       expect(fetcher).toHaveBeenCalledTimes(1);
     });
 
@@ -258,7 +258,7 @@ describe("JsBackend — real integration", () => {
       const result = await backend.get(URL_A, {
         onProgress: (e) => progress.push(e),
       });
-      expect(result.uri).toBeTruthy();
+      expect(result.src).toBeTruthy();
     });
   });
 

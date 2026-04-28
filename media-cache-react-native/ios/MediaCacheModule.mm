@@ -575,7 +575,7 @@ RCT_EXPORT_METHOD(get:(double)instanceId
                 resolve([NSNull null]);
             } else {
                 resolve(@{
-                    @"uri": [NSString stringWithUTF8String:r.uri.c_str()],
+                    @"src": [NSString stringWithUTF8String:r.uri.c_str()],
                     @"fromCache": @(r.fromCache),
                     @"sizeBytes": @(r.sizeBytes),
                     @"key": [NSString stringWithUTF8String:r.key.c_str()],

@@ -1269,7 +1269,7 @@ const result = await MediaCache.get({
   url: 'https://cdn.example.com/image.jpg',
   options: { strategy: 'cache-first', tags: ['hero'] },
 });
-console.log(result.uri, result.fromCache);
+console.log(result.src, result.fromCache);
 
 // Check existence
 const { value } = await MediaCache.has({ cacheId, key: 'image.jpg' });
@@ -1689,7 +1689,7 @@ let cache = MediaCache(config: CacheConfig(maxSizeBytes: 100_000_000))
 
 // Fetch through the cache
 let result = try cache.get("https://cdn.example.com/image.jpg")
-print(result.uri)       // local file path
+print(result.src)       // local file path
 print(result.fromCache) // true on subsequent calls
 
 // Stream video through AVPlayer
@@ -1800,7 +1800,7 @@ val cache = MediaCache(
 
 // Fetch through the cache
 val result = cache.get("https://cdn.example.com/image.jpg")
-println(result.uri)       // local file path
+println(result.src)       // local file path
 println(result.fromCache) // true on subsequent calls
 
 // Stream video through ExoPlayer
@@ -2073,7 +2073,7 @@ class MediaCacheFetcher(
     override fun loadData(priority: Priority, callback: DataFetcher.DataCallback<in InputStream>) {
         try {
             val result = cache.get(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
-            stream = File(result.uri).inputStream()
+            stream = File(result.src).inputStream()
             callback.onDataReady(stream)
         } catch (e: Exception) {
             callback.onLoadFailed(e)
@@ -2132,7 +2132,7 @@ Glide.with(context)
 lifecycleScope.launch {
     cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE).collect { result ->
         Glide.with(this@Activity)
-            .load(File(result.uri))
+            .load(File(result.src))
             .diskCacheStrategy(DiskCacheStrategy.NONE)
             .transition(DrawableTransitionOptions.withCrossFade())
             .into(imageView)
@@ -2153,7 +2153,7 @@ class MediaCacheCoilFetcher(
     override suspend fun fetch(): FetchResult {
         val result = cache.get(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
         return SourceFetchResult(
-            source = ImageSource(File(result.uri).source().buffer(), context.cacheDir.toOkioPath()),
+            source = ImageSource(File(result.src).source().buffer(), context.cacheDir.toOkioPath()),
             mimeType = null,
             dataSource = coil.decode.DataSource.DISK,
         )
@@ -2186,7 +2186,7 @@ fun SWRImage(url: String, cache: MediaCache, imageLoader: ImageLoader) {
         .collectAsState(initial = null)
     result?.let {
         AsyncImage(
-            model = File(it.uri),
+            model = File(it.src),
             contentDescription = null,
             imageLoader = imageLoader,
         )
@@ -2880,7 +2880,7 @@ cache.mapFile(key)?.use { mapped ->
 ### How it works internally
 
 ```
-get(url) → GetResult.uri (file path)
+get(url) → CachedMedia.src (file path)
                  ↓
 mapFile(key) → assembleFile(key, totalSize)
                  ↓
@@ -3015,13 +3015,13 @@ The generic `bind(url:onUpdate:)` calls your closure immediately with the curren
 ```swift
 // iOS — image (uses mmap internally for zero-copy)
 let cancel = cache.bind(url: avatarURL) { result in
-    let image = UIImage(contentsOfFile: result.uri)
+    let image = UIImage(contentsOfFile: result.src)
     DispatchQueue.main.async { imageView.image = image }
 }
 
 // iOS — video
 let cancel = cache.bind(url: videoURL) { result in
-    player.replaceCurrentItem(with: AVPlayerItem(url: URL(fileURLWithPath: result.uri)))
+    player.replaceCurrentItem(with: AVPlayerItem(url: URL(fileURLWithPath: result.src)))
 }
 
 cancel()  // stop listening
@@ -3030,13 +3030,13 @@ cancel()  // stop listening
 ```kotlin
 // Android — image
 val handle = cache.bind(url) { result ->
-    val bitmap = BitmapFactory.decodeFile(result.uri)
+    val bitmap = BitmapFactory.decodeFile(result.src)
     imageView.post { imageView.setImageBitmap(bitmap) }
 }
 
 // Android — video (ExoPlayer)
 val handle = cache.bind(videoUrl) { result ->
-    player.setMediaItem(MediaItem.fromUri(result.uri))
+    player.setMediaItem(MediaItem.fromUri(result.src))
 }
 
 handle.close()  // stop listening
@@ -3056,7 +3056,7 @@ val handle = cache.bind(imageView, "https://cdn.example.com/hero.jpg")
 
 **2. Reactive streams — for Compose / SwiftUI / custom views:**
 
-`getFlow()` / `getStream()` return `CachedMedia` (uri, key, size) — content-agnostic and suitable for any file type. Use `decodeBitmap()` / `decodeImage(from:)` as convenience helpers for image decoding.
+`getFlow()` / `getStream()` return `CachedMedia` (src, key, size) — content-agnostic and suitable for any file type. Use `decodeBitmap()` / `decodeImage(from:)` as convenience helpers for image decoding.
 
 On iOS, `decodeImage(from:)` uses `mappedData(forKey:)` under the hood — Core Graphics decodes directly from mmap'd pages with no heap copy for the raw bytes. On Android, `decodeBitmap()` uses `BitmapFactory.decodeFile()` which reads natively through Skia in chunks, with the OS paging data from the file cache on demand.
 
@@ -3102,7 +3102,7 @@ struct CachedImage: View {
 }
 ```
 
-> **Note:** For non-image content (video, audio, arbitrary files), use `result.uri` directly. On iOS, `mappedData(forKey: result.key)` gives zero-copy raw byte access. On Android, `mapFile(result.key)` returns a `DirectByteBuffer` over mmap'd memory — useful for custom JNI decoders or direct `ByteBuffer` consumers.
+> **Note:** For non-image content (video, audio, arbitrary files), use `result.src` directly. On iOS, `mappedData(forKey: result.key)` gives zero-copy raw byte access. On Android, `mapFile(result.key)` returns a `DirectByteBuffer` over mmap'd memory — useful for custom JNI decoders or direct `ByteBuffer` consumers.
 
 **3. Raw event — for maximum control:**
 
@@ -3130,7 +3130,7 @@ Kingfisher, Glide, and Coil all work with `getFlow()` / `getStream()` for reacti
 lifecycleScope.launch {
     cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE).collect { result ->
         Glide.with(this@Activity)
-            .load(File(result.uri))
+            .load(File(result.src))
             .diskCacheStrategy(DiskCacheStrategy.NONE)
             .transition(DrawableTransitionOptions.withCrossFade())
             .into(imageView)

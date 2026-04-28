@@ -510,7 +510,7 @@ class MediaCacheInstrumentedTest {
         assertEquals("Cached data should now be the new (longer) version", 22L, r3.sizeBytes)
         assertEquals("Only initial fetch + SWR revalidation", 2, server.requestCount)
 
-        val fileContent = java.io.File(r3.uri).readText()
+        val fileContent = java.io.File(r3.src).readText()
         assertEquals("File on disk should contain new data", "new-data-after-revalid", fileContent)
     }
 

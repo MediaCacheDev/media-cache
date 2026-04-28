@@ -61,7 +61,7 @@ final class DemoPluginsE2ETests: XCTestCase {
             return XCTFail("expected first get() to succeed")
         }
         XCTAssertFalse(first.fromCache)
-        let afterWrite = try Data(contentsOf: URL(fileURLWithPath: first.uri))
+        let afterWrite = try Data(contentsOf: URL(fileURLWithPath: first.src))
         XCTAssertEqual(afterWrite.count, 4)
         XCTAssertEqual(afterWrite[0], UInt8(ascii: "A") ^ 0x42)
         XCTAssertEqual(afterWrite[3], UInt8(ascii: "D") ^ 0x42)
@@ -74,7 +74,7 @@ final class DemoPluginsE2ETests: XCTestCase {
             return XCTFail("expected second get() to succeed")
         }
         XCTAssertTrue(second.fromCache)
-        let afterRead = try Data(contentsOf: URL(fileURLWithPath: second.uri))
+        let afterRead = try Data(contentsOf: URL(fileURLWithPath: second.src))
         XCTAssertEqual(String(data: afterRead, encoding: .utf8), "ABCD")
         XCTAssertEqual(mc_demo_get_counter("cacheWillWrite"), 1)
         XCTAssertEqual(mc_demo_get_counter("cacheWillRead"), 1)

@@ -251,10 +251,19 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     const result = await handle;
     if (result == null) return null;
     return {
-      uri: result.uri ?? '',
+      // The web `MediaCacheCore.get()` resolves to a JS-core `CachedMedia`
+      // whose path field is `src`; older drafts used `uri`. Read both and
+      // normalise so the wire format stays stable.
+      src: (result as { src?: string }).src ?? (result as { uri?: string }).uri ?? '',
       fromCache: result.fromCache ?? false,
-      sizeBytes: result.sizeBytes ?? 0,
-      key: result.key ?? '',
+      sizeBytes:
+        (result as { sizeBytes?: number }).sizeBytes ??
+        (result as { metadata?: { cachedBytes?: number } }).metadata?.cachedBytes ??
+        0,
+      key:
+        (result as { key?: string }).key ??
+        (result as { metadata?: { key?: string } }).metadata?.key ??
+        '',
     };
   }
 

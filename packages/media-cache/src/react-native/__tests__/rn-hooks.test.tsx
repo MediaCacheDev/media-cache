@@ -18,7 +18,7 @@ function createMockBackend(
   const listeners = new Map<BackendEventType, Set<EventCb>>();
 
   const result: BackendCachedMedia = {
-    uri: "/cached/video.mp4",
+    src: "/cached/video.mp4",
     fromCache: true,
     key: "video.mp4",
     sizeBytes: 1024,
@@ -80,7 +80,7 @@ describe("useCachedVideo", () => {
   });
 
   it("resolves with uri and sizeBytes after get() completes", async () => {
-    const { backend } = createMockBackend({ uri: "/local/video.mp4", sizeBytes: 2048 });
+    const { backend } = createMockBackend({ src: "/local/video.mp4", sizeBytes: 2048 });
     const { result } = renderHook(() => useCachedVideo(backend, "https://cdn.example.com/video.mp4"));
 
     await vi.waitFor(() => {
@@ -128,7 +128,7 @@ describe("useCachedVideo", () => {
   });
 
   it("re-fetches when URL changes", async () => {
-    const { backend } = createMockBackend({ uri: "/v1.mp4" });
+    const { backend } = createMockBackend({ src: "/v1.mp4" });
     const { result, rerender } = renderHook(
       ({ url }: { url: string }) => useCachedVideo(backend, url),
       { initialProps: { url: "https://cdn.example.com/v1.mp4" } },
@@ -216,7 +216,7 @@ describe("useBackendEvents", () => {
 describe("usePlayerAdapter", () => {
   function createMockCache() {
     const handle = Object.assign(
-      Promise.resolve({ uri: "/local/video.mp4", metadata: { totalBytes: 1024 } }),
+      Promise.resolve({ src: "/local/video.mp4", metadata: { totalBytes: 1024 } }),
       { cancel: vi.fn() },
     );
     return { get: vi.fn(() => handle) } as any;

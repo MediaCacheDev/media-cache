@@ -10,7 +10,7 @@ extension HlsProxyServer {
     func cachedSegmentRead(key: String) -> Data? {
         guard cache.has(key),
               let result = cache.get(key, strategy: .cacheOnly) else { return nil }
-        return try? Data(contentsOf: URL(fileURLWithPath: result.uri))
+        return try? Data(contentsOf: URL(fileURLWithPath: result.src))
     }
 
     /// Fetch a resource from the network through `MediaCache`, which automatically
@@ -19,7 +19,7 @@ extension HlsProxyServer {
         guard let result = cache.get(url, strategy: strategy) else {
             throw NSError(domain: "MediaCache", code: -1, userInfo: [NSLocalizedDescriptionKey: "Cache returned nil for \(url)"])
         }
-        let data = try Data(contentsOf: URL(fileURLWithPath: result.uri))
+        let data = try Data(contentsOf: URL(fileURLWithPath: result.src))
         return (data, result.fromCache)
     }
 

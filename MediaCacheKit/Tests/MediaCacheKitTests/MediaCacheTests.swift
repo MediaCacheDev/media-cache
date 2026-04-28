@@ -477,7 +477,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
         XCTAssertEqual(r3.sizeBytes, 22, "Cached data should now be the new (longer) version")
         XCTAssertEqual(server.requestCount, 2, "Only initial + SWR revalidation")
 
-        let fileContent = try? String(contentsOfFile: r3.uri, encoding: .utf8)
+        let fileContent = try? String(contentsOfFile: r3.src, encoding: .utf8)
         XCTAssertEqual(fileContent, "new-data-after-revalid", "File on disk should contain new data")
     }
 

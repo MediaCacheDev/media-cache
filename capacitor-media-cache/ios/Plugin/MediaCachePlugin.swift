@@ -322,7 +322,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     retry: retry
                 ))
                 call.resolve([
-                    "uri": result?.uri ?? "",
+                    "src": result?.src ?? "",
                     "fromCache": result?.fromCache ?? false,
                     "sizeBytes": result?.sizeBytes ?? 0,
                     "key": result?.key ?? "",

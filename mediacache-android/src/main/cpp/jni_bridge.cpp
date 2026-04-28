@@ -604,7 +604,10 @@ Java_com_mediacache_NativeBridge_resetMetrics(JNIEnv*, jobject, jlong ptr) {
 
 static jstring resultToJson(JNIEnv* env, const mediacache::GetResult& result) {
     json obj;
-    obj["uri"] = result.uri;
+    // Wire-format key is `src` to match the Kotlin/cross-platform
+    // `CachedMedia.src` field name. C++ keeps `mediacache::GetResult.uri`
+    // unchanged (canonical C++ name).
+    obj["src"] = result.uri;
     obj["fromCache"] = result.fromCache;
     obj["sizeBytes"] = result.sizeBytes;
     obj["key"] = result.key;

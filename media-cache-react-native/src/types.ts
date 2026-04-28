@@ -121,7 +121,17 @@ export type SignedUrlResolver = (
   | string;
 
 export interface CachedMedia {
-  uri: string;
+  /**
+   * Local file path (or web blob/object URL) for the cached entry.
+   *
+   * Renamed from `uri` → `src` (April 2026) to match the canonical field
+   * name used by the cross-platform `useCachedMedia` hooks (web React/Vue/
+   * Solid/Svelte/Preact/Angular, Capacitor, Flutter) and the Swift/Kotlin
+   * bindings. Pass straight to `<Image source={{ uri: src }} />` (RN's
+   * `Image` still calls the prop `uri`, but our field is `src` everywhere
+   * for cross-platform parity).
+   */
+  src: string;
   fromCache: boolean;
   sizeBytes: number;
   key: string;

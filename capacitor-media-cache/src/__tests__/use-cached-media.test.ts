@@ -40,7 +40,7 @@ const KEY = URL_A;
 
 function makeResult(overrides: Partial<CachedMedia> = {}): CachedMedia {
   return {
-    uri: 'file:///cache/photo.jpg',
+    src: 'file:///cache/photo.jpg',
     fromCache: true,
     sizeBytes: 1024,
     key: KEY,

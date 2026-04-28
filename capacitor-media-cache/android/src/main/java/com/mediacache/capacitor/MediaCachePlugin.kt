@@ -345,7 +345,7 @@ class MediaCachePlugin : Plugin() {
                     ),
                 )
                 val ret = JSObject()
-                ret.put("uri", result?.uri ?: "")
+                ret.put("src", result?.src ?: "")
                 ret.put("fromCache", result?.fromCache ?: false)
                 ret.put("sizeBytes", result?.sizeBytes ?: 0)
                 ret.put("key", result?.key ?: "")
