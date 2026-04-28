@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 import type { CacheStore, ResolveOptions, StoreEntry } from "../state-store.js";
-import type { HandleStatus } from "../types.js";
+import type { CachedMedia, HandleStatus } from "../types.js";
 import { useCachedEntry } from "./use-cache-state.js";
 
 /**
@@ -59,13 +59,34 @@ export interface UseCachedMediaResult {
    * mutation, including 304 TTL refreshes and 200 byte swaps.
    */
   status: HandleStatus;
-  /** Error message from the last failed resolution, or `null`. */
-  error: string | null;
   /**
-   * Escape hatch — the full {@link StoreEntry} (etag, size, expiresAt, tags,
-   * pinned, etc.) for advanced consumers. Stable by reference within a render.
+   * Most recent failed resolution, or `null`. Aligned with the
+   * cross-platform web hooks (React/Vue/Solid/Svelte/Preact/Angular)
+   * which surface `Error | null` rather than a stringified message —
+   * preserves the original `Error.name` / cause chain for richer client
+   * error handling.
    */
-  entry: StoreEntry;
+  error: Error | null;
+  /**
+   * Resolved cache entry — same shape as the JS-core {@link CachedMedia}
+   * (with `data()` / `text()` / `json()` body-reader methods). `null`
+   * while loading, after an unrecoverable error, or when no URL is
+   * bound.
+   *
+   * Cross-platform parity with the React / Solid / Preact / Vue /
+   * Svelte / Angular / Capacitor / Flutter hooks. Read
+   * `entry.metadata.size` / `.etag` / `.expiresAt` / `.tags` for the
+   * advanced fields previously exposed at the top-level `entry:
+   * StoreEntry` shape — the underlying {@link StoreEntry} extends
+   * {@link CacheEntry}, so all of those fields flow through unchanged
+   * onto `entry.metadata`.
+   *
+   * For consumers that need the live `resolveStatus` / `progress`
+   * fields off the keyed store row, drop down to {@link useCachedEntry}
+   * directly — those are RN-specific and don't have web counterparts,
+   * so they stay off this cross-platform shape.
+   */
+  entry: CachedMedia | null;
   /**
    * Imperatively re-issue the resolve. Useful after a "pull-to-refresh"
    * gesture or when the user explicitly asks for a fresh fetch.
@@ -99,6 +120,49 @@ function stampUri(uri: string, version: string): string {
   const hashIdx = uri.indexOf("#");
   const base = hashIdx >= 0 ? uri.slice(0, hashIdx) : uri;
   return `${base}#v=${encodeURIComponent(version)}`;
+}
+
+/**
+ * Build a JS-core {@link CachedMedia} from a {@link StoreEntry} so the RN
+ * hook can return the same `entry` shape as every other framework
+ * binding. Body methods read from the on-disk `entry.uri` via
+ * `fetch(uri)`, which on React Native supports both `file://` paths
+ * (iOS / Android) and `content://` (Android) URIs natively without
+ * additional bridging — bytes flow through the platform networking layer
+ * straight to JS, never re-crossing the TurboModule boundary.
+ *
+ * `StoreEntry extends CacheEntry`, so the metadata is just the same
+ * object widened — no field copying or shape reconciliation needed.
+ */
+function toCachedMedia(storeEntry: StoreEntry, src: string): CachedMedia {
+  const readResponse = async (): Promise<Response> => {
+    const res = await fetch(src);
+    if (!res.ok) {
+      throw new Error(
+        `[media-cache/react-native] Failed to read cached body for key "${storeEntry.key}" (src=${src}, status=${res.status})`,
+      );
+    }
+    return res;
+  };
+  return {
+    src,
+    // RN file-backed entry never goes through "downloaded" / "passthrough"
+    // — once `entry.uri` is set, we have on-disk bytes and the canonical
+    // status is "cached". Revalidation flips the version stamp without
+    // mutating this enum value (mirrors the Capacitor watcher).
+    status: "cached",
+    metadata: storeEntry,
+    fromCache: true,
+    async data(): Promise<ArrayBuffer> {
+      return (await readResponse()).arrayBuffer();
+    },
+    async text(): Promise<string> {
+      return (await readResponse()).text();
+    },
+    async json<T = unknown>(): Promise<T> {
+      return (await readResponse()).json() as Promise<T>;
+    },
+  };
 }
 
 /**
@@ -147,10 +211,25 @@ export function useCachedMedia(
     (!!url && entry.resolveStatus === "idle" && !entry.uri);
 
   const status = deriveStatus(url, entry);
+  const error = useMemo<Error | null>(
+    () => (entry.error ? new Error(entry.error) : null),
+    [entry.error],
+  );
+  // Only build a CachedMedia once on-disk bytes are available — before
+  // that `entry.uri` is null and there's nothing for body methods to
+  // read. We pass the *stamped* `src` (with `#v=...` fragment) rather
+  // than the raw `entry.uri` so `state.entry.src === state.src`,
+  // matching the JS-core / Capacitor / Flutter contract. The fragment
+  // is stripped by `fetch()` before opening the file, so body methods
+  // still read the correct bytes from disk.
+  const cachedMedia = useMemo<CachedMedia | null>(
+    () => (src && entry.uri ? toCachedMedia(entry, src) : null),
+    [entry, src],
+  );
 
   return useMemo(
-    () => ({ src, version, loading, status, error: entry.error, entry, refresh }),
-    [src, version, loading, status, entry, refresh],
+    () => ({ src, version, loading, status, error, entry: cachedMedia, refresh }),
+    [src, version, loading, status, error, cachedMedia, refresh],
   );
 }
 

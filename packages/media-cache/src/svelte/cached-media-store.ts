@@ -21,8 +21,16 @@ export interface CachedMediaState {
   version: string | null;
   loading: boolean;
   error: Error | null;
-  progress: number;
   status: HandleStatus | "idle";
+  /**
+   * Resolved cache entry — same shape as the JS-core {@link CachedMedia}
+   * (with `data()` / `text()` / `json()` body-reader methods). `null` while
+   * loading, after an error, or when the request was cancelled.
+   *
+   * Added April 2026 to mirror the React / Solid / Preact / Vue / Angular
+   * hooks and the React Native / Capacitor / Flutter `entry` field.
+   */
+  entry: CachedMedia | null;
 }
 
 /**
@@ -66,14 +74,15 @@ export function createCachedMediaStore(
     loading: boolean;
     error: Error | null;
     status: HandleStatus | "idle";
+    entry: CachedMedia | null;
   }) {
     state = {
       src: snapshot.src,
       version: snapshot.version,
       loading: snapshot.loading,
       error: snapshot.error,
-      progress: 0,
       status: snapshot.status,
+      entry: snapshot.entry,
     };
   }
 
@@ -84,6 +93,7 @@ export function createCachedMediaStore(
       loading: handle.loading,
       error: handle.error,
       status: handle.status,
+      entry: handle.entry,
     });
     unsubHandle = handle.onChange((s) => {
       applyState({
@@ -92,6 +102,7 @@ export function createCachedMediaStore(
         loading: s.loading,
         error: s.error,
         status: s.status,
+        entry: s.entry,
       });
       notify();
     });

@@ -17,8 +17,16 @@ export interface UseCachedMediaResult {
   version: Ref<string | null>;
   loading: Ref<boolean>;
   error: Ref<Error | null>;
-  progress: Ref<number>;
   status: Ref<HandleStatus | "idle">;
+  /**
+   * Resolved cache entry — same shape as the JS-core {@link CachedMedia}
+   * (with `data()` / `text()` / `json()` body-reader methods). `null` while
+   * loading, after an error, or when the request was cancelled.
+   *
+   * Added April 2026 to mirror the React / Solid / Preact / Angular hooks
+   * and the React Native / Capacitor / Flutter `entry` field.
+   */
+  entry: Ref<CachedMedia | null>;
   cancel: () => void;
   /** Re-issue `cache.get(url, options)` — for pull-to-refresh / retry. */
   refresh: () => void;
@@ -44,8 +52,8 @@ export function useCachedMedia(
   const version = defaultRef<string | null>(null);
   const loading = defaultRef(false);
   const error = defaultRef<Error | null>(null);
-  const progress = defaultRef(0);
   const status = defaultRef<HandleStatus | "idle">("idle");
+  const entry = defaultRef<CachedMedia | null>(null);
 
   let cancelFn: (() => void) | null = null;
   let unsubFn: (() => void) | null = null;
@@ -65,6 +73,7 @@ export function useCachedMedia(
     version.value = handle.version;
     loading.value = handle.loading;
     status.value = handle.status;
+    entry.value = handle.entry;
 
     unsubFn = handle.onChange((s) => {
       src.value = s.src;
@@ -72,6 +81,7 @@ export function useCachedMedia(
       loading.value = s.loading;
       status.value = s.status;
       error.value = s.error;
+      entry.value = s.entry;
     });
   }
 
@@ -87,8 +97,8 @@ export function useCachedMedia(
     version,
     loading,
     error,
-    progress,
     status,
+    entry,
     cancel: () => cancelFn?.(),
     refresh: () => { if (lastUrl) doFetch(lastUrl); },
   };

@@ -313,9 +313,52 @@ describe("useCachedMedia", () => {
       useCachedMedia(store, "https://cdn/err.jpg"),
     );
 
-    expect(result.current.error).toBe("network down");
+    expect(result.current.error).toBeInstanceOf(Error);
+    expect(result.current.error?.message).toBe("network down");
     expect(result.current.src).toBeNull();
     expect(result.current.loading).toBe(false);
+  });
+
+  it("entry is null until on-disk bytes are available, then a CachedMedia with body methods", () => {
+    // No on-disk URI yet — entry should be null.
+    store._setEntries({
+      "https://cdn/x.jpg": makeStoreEntry({
+        key: "https://cdn/x.jpg",
+        resolveStatus: "downloading",
+        uri: null,
+      }),
+    });
+    const { result, rerender } = renderHook(() =>
+      useCachedMedia(store, "https://cdn/x.jpg"),
+    );
+    expect(result.current.entry).toBeNull();
+
+    // Bytes land on disk — entry becomes a CachedMedia with body methods.
+    act(() => {
+      store._setEntries({
+        "https://cdn/x.jpg": makeStoreEntry({
+          key: "https://cdn/x.jpg",
+          resolveStatus: "cached",
+          uri: "file:///cache/x.bin",
+          etag: "v1",
+          size: 42,
+        }),
+      });
+      store._notify();
+    });
+    rerender();
+
+    const entry = result.current.entry;
+    expect(entry).not.toBeNull();
+    expect(entry?.src).toBe("file:///cache/x.bin#v=v1");
+    expect(entry?.fromCache).toBe(true);
+    expect(entry?.status).toBe("cached");
+    // metadata is the full StoreEntry/CacheEntry — exposes etag, size, etc.
+    expect(entry?.metadata.etag).toBe("v1");
+    expect(entry?.metadata.size).toBe(42);
+    expect(typeof entry?.data).toBe("function");
+    expect(typeof entry?.text).toBe("function");
+    expect(typeof entry?.json).toBe("function");
   });
 
   it("refresh() re-issues store.resolve() with the original options", () => {

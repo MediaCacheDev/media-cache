@@ -108,6 +108,102 @@ describe("Angular binding", () => {
     it("getDownload() returns null for unknown keys", () => {
       expect(service.getDownload("unknown")).toBeNull();
     });
+
+    describe("watchMedia()", () => {
+      it("returns a CacheObservable", () => {
+        const obs = service.watchMedia("https://cdn.example.com/test.jpg");
+        expect(obs).toBeInstanceOf(CacheObservable);
+      });
+
+      it("emits an initial HandleState snapshot synchronously", () => {
+        const states: any[] = [];
+        const sub = service
+          .watchMedia("https://cdn.example.com/test.jpg")
+          .subscribe({ next: (s) => states.push(s) });
+
+        expect(states.length).toBe(1);
+        expect(states[0]).toHaveProperty("src");
+        expect(states[0]).toHaveProperty("version");
+        expect(states[0]).toHaveProperty("status");
+        expect(states[0]).toHaveProperty("loading");
+        expect(states[0]).toHaveProperty("error");
+        expect(states[0]).toHaveProperty("entry");
+        sub.unsubscribe();
+      });
+
+      it("does NOT complete after first non-loading emission (long-lived)", async () => {
+        const c = createMediaCache({
+          storage: new MemoryStorageAdapter(),
+          request: async () =>
+            new Response(new ArrayBuffer(50), {
+              status: 200,
+              headers: { "content-type": "image/jpeg" },
+            }),
+        });
+        const svc = new MediaCacheService(c);
+
+        let completed = false;
+        const states: any[] = [];
+        const sub = svc.watchMedia("https://cdn.example.com/test.jpg").subscribe({
+          next: (s) => states.push(s),
+          complete: () => {
+            completed = true;
+          },
+        });
+
+        // Wait long enough for the cache resolution to land + a few
+        // microtasks. `getLive` would have completed by now; `watchMedia`
+        // must stay open.
+        await new Promise((r) => setTimeout(r, 50));
+
+        expect(completed).toBe(false);
+        expect(states.length).toBeGreaterThanOrEqual(1);
+        sub.unsubscribe();
+        svc.destroy();
+      });
+
+      it("unsubscribe stops emissions", async () => {
+        const c = createMediaCache({
+          storage: new MemoryStorageAdapter(),
+          request: async () =>
+            new Response(new ArrayBuffer(50), {
+              status: 200,
+              headers: { "content-type": "image/jpeg" },
+            }),
+        });
+        const svc = new MediaCacheService(c);
+
+        const beforeUnsub: any[] = [];
+        const afterUnsub: any[] = [];
+        const sub = svc
+          .watchMedia("https://cdn.example.com/test.jpg")
+          .subscribe({ next: (s) => beforeUnsub.push(s) });
+
+        // Wait for the initial sync emission to land in beforeUnsub.
+        expect(beforeUnsub.length).toBeGreaterThanOrEqual(1);
+
+        sub.unsubscribe();
+
+        // Re-subscribe with a fresh array to confirm the stream is dead
+        // for the *previous* subscriber. Allow microtasks to flush.
+        await new Promise((r) => setTimeout(r, 30));
+        const beforeCount = beforeUnsub.length;
+
+        // Explicit second subscribe just demonstrates the observable is
+        // re-subscribable; we expect afterUnsub to receive at least the
+        // initial snapshot, but beforeUnsub must NOT grow further.
+        const sub2 = svc
+          .watchMedia("https://cdn.example.com/test.jpg")
+          .subscribe({ next: (s) => afterUnsub.push(s) });
+        await new Promise((r) => setTimeout(r, 30));
+
+        expect(beforeUnsub.length).toBe(beforeCount);
+        expect(afterUnsub.length).toBeGreaterThanOrEqual(1);
+
+        sub2.unsubscribe();
+        svc.destroy();
+      });
+    });
   });
 
   describe("CacheObservable", () => {

@@ -40,12 +40,14 @@
  */
 
 import type {
+  CachedMedia,
   CachedMediaWire,
   CacheEntry,
   GetOptions,
   MediaCacheEventPayload,
   MediaCachePlugin,
 } from './definitions';
+import { attachBodyMethods } from './attach-body-methods';
 
 /**
  * Lifecycle status for a watched media entry — mirrors the cross-platform
@@ -89,12 +91,25 @@ export interface CachedMediaState {
    * previously resolved `src`.
    */
   status: CachedMediaStatus;
-  /** Error message from the most recent failed resolution, or `null`. */
-  error: string | null;
-  /** Full entry metadata, or `null` if not yet resolved. */
-  entry: CacheEntry | null;
-  /** Convenience: total cached size in bytes. */
-  sizeBytes: number;
+  /**
+   * The most recent failure, or `null`. Aligned with the cross-platform
+   * web hooks (React/Vue/Solid/Svelte/Preact/Angular) which surface
+   * `Error | null` rather than a stringified message — preserves the
+   * original `Error.name` / cause chain for richer client error
+   * handling.
+   */
+  error: Error | null;
+  /**
+   * Resolved cache entry — same shape as the JS-core {@link CachedMedia}
+   * (with `data()` / `text()` / `json()` body-reader methods that read
+   * straight from the on-disk file via `fetch(src)`). `null` while
+   * loading, after an unrecoverable error, or when no URL is bound.
+   *
+   * Read `entry.sizeBytes` / `entry.fromCache` from this entry rather
+   * than maintaining duplicate top-level fields — matches the React
+   * hook's `entry: CachedMedia | null` contract exactly.
+   */
+  entry: CachedMedia | null;
 }
 
 export interface MediaWatcher {
@@ -128,7 +143,6 @@ const INITIAL: Readonly<CachedMediaState> = Object.freeze({
   status: 'idle',
   error: null,
   entry: null,
-  sizeBytes: 0,
 });
 
 /** Append `#v=<version>` to a URI, replacing any existing fragment. */
@@ -210,7 +224,7 @@ export function watchMedia(
           ...state,
           loading: false,
           status: 'error',
-          error: (e as Error)?.message ?? String(e),
+          error: e instanceof Error ? e : new Error(String(e)),
         });
         return;
       }
@@ -243,8 +257,12 @@ export function watchMedia(
         loading: false,
         status: 'cached',
         error: null,
-        entry,
-        sizeBytes: result.sizeBytes,
+        // Wrap the wire result so consumers can call `.data()` / `.text()`
+        // / `.json()` directly off `state.entry`. We deliberately surface
+        // the *raw* `result.sizeBytes` here — `entry.cachedBytes` from the
+        // metadata read may already include in-flight bytes from a
+        // simultaneous SWR revalidation.
+        entry: attachBodyMethods(result),
       });
     } finally {
       emitting = false;
@@ -308,8 +326,17 @@ export function watchMedia(
         loading: false,
         status: fresh ? 'revalidated' : 'cached',
         error: null,
-        entry,
-        sizeBytes: entry.cachedBytes,
+        // Reconstruct a CachedMedia from the post-revalidation metadata
+        // so consumers reading `state.entry!.sizeBytes` see the fresh
+        // byte count. The on-disk path is stable across revalidation
+        // (same key → same file), so body methods read whatever bytes
+        // are currently on disk.
+        entry: attachBodyMethods({
+          src: observedUri,
+          fromCache: true,
+          sizeBytes: entry.cachedBytes,
+          key: observedKey,
+        }),
       });
     } finally {
       emitting = false;

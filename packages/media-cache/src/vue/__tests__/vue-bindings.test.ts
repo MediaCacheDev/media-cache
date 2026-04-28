@@ -52,6 +52,28 @@ describe("Vue bindings", () => {
       expect(result.version.value).toBeTruthy();
     });
 
+    it("exposes a CachedMedia entry with body methods after resolution", async () => {
+      const result = useCachedMedia(cache, "https://cdn.example.com/photo.jpg");
+
+      // Pre-resolution: entry is null and status is downloading.
+      expect(result.entry.value).toBeNull();
+
+      await vi.waitFor(() => {
+        expect(result.status.value).toBe("cached");
+      }, { timeout: 1000 });
+
+      const entry = result.entry.value;
+      expect(entry).not.toBeNull();
+      expect(entry?.src).toBeTruthy();
+      expect(typeof entry?.data).toBe("function");
+      expect(typeof entry?.text).toBe("function");
+      expect(typeof entry?.json).toBe("function");
+      // Body method round-trip — confirms `entry.text()` reads the
+      // actual cached bytes (not just a stub method placeholder).
+      const text = await entry!.text();
+      expect(text).toBe("photo-data");
+    });
+
     it("exposes a refresh() function", () => {
       const result = useCachedMedia(cache, "https://cdn.example.com/photo.jpg");
       expect(typeof result.refresh).toBe("function");

@@ -189,8 +189,11 @@ describe('watchMedia', () => {
     expect(s.error).toBeNull();
     expect(s.version).toBe('2048:5000');
     expect(s.src).toBe('file:///cache/photo.jpg#v=2048%3A5000');
-    expect(s.sizeBytes).toBe(2048);
     expect(s.entry).not.toBeNull();
+    expect(s.entry?.sizeBytes).toBe(2048);
+    expect(typeof s.entry?.data).toBe('function');
+    expect(typeof s.entry?.text).toBe('function');
+    expect(typeof s.entry?.json).toBe('function');
     expect(listener).toHaveBeenCalled();
     unsub();
     await w.destroy();
@@ -268,7 +271,8 @@ describe('watchMedia', () => {
     await flush();
     await flush();
     expect(w.getSnapshot().status).toBe('error');
-    expect(w.getSnapshot().error).toBe('network down');
+    expect(w.getSnapshot().error).toBeInstanceOf(Error);
+    expect(w.getSnapshot().error?.message).toBe('network down');
     await w.destroy();
   });
 
@@ -479,7 +483,8 @@ describe('watchMedia', () => {
     await flush();
     const s = w.getSnapshot();
     expect(s.loading).toBe(false);
-    expect(s.error).toBe('network down');
+    expect(s.error).toBeInstanceOf(Error);
+    expect(s.error?.message).toBe('network down');
     await w.destroy();
   });
 

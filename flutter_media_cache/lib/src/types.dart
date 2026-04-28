@@ -642,8 +642,16 @@ class CachedMediaState {
   /// Error message from the most recent failed resolution, or `null`.
   final String? error;
 
-  /// Convenience: total size in bytes of the cached entry.
-  final int sizeBytes;
+  /// Resolved cache entry — same shape as [CachedMedia] elsewhere in this
+  /// SDK (with `data()` / `text()` / `json()` body-reader methods on the
+  /// [CachedMediaBody] extension). `null` while loading, after an error,
+  /// or when no URL is bound.
+  ///
+  /// Added April 2026 to mirror the React / Vue / Solid / Svelte / Preact
+  /// / Angular hooks and the React Native / Capacitor `entry` field.
+  /// Read [CachedMedia.sizeBytes] / [CachedMedia.fromCache] from this entry
+  /// rather than maintaining duplicate top-level fields.
+  final CachedMedia? entry;
 
   const CachedMediaState({
     this.src,
@@ -651,8 +659,12 @@ class CachedMediaState {
     required this.loading,
     this.status = HandleStatus.idle,
     this.error,
-    this.sizeBytes = 0,
+    this.entry,
   });
+
+  /// Total size in bytes of the cached entry, or `0` when no entry is
+  /// resolved yet. Convenience getter that reads `entry!.sizeBytes`.
+  int get sizeBytes => entry?.sizeBytes ?? 0;
 }
 
 class ByteRange {

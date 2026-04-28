@@ -35,6 +35,7 @@ Stream<CachedMediaState> buildWatchStream({
   String? observedKey;
   String? lastSrc;
   String? lastVersion;
+  CachedMedia? lastEntry;
   var cancelled = false;
   var emitting = false;
 
@@ -72,12 +73,13 @@ Stream<CachedMediaState> buildWatchStream({
 
       if (cancelled || controller.isClosed) return;
       lastVersion = version;
+      lastEntry = result;
       controller.add(CachedMediaState(
         src: result.src,
         version: version,
         loading: false,
         status: HandleStatus.cached,
-        sizeBytes: result.sizeBytes,
+        entry: result,
       ));
     } catch (e) {
       if (cancelled || controller.isClosed) return;
@@ -108,13 +110,17 @@ Stream<CachedMediaState> buildWatchStream({
     try {
       // Surface the "in flight" phase so consumers can render a subtle
       // indicator (e.g. spinner overlay) without losing the previously
-      // resolved bytes. Mirrors the web `DownloadHandle` contract.
+      // resolved bytes. The previously resolved [entry] stays attached
+      // — its `src` is stable across revalidation (same key → same
+      // file), so `entry.data()` / `entry.text()` will read whatever
+      // bytes are currently on disk. Mirrors the web `DownloadHandle`
+      // contract.
       controller.add(CachedMediaState(
         src: lastSrc,
         version: lastVersion,
         loading: true,
         status: HandleStatus.revalidating,
-        sizeBytes: 0,
+        entry: lastEntry,
       ));
 
       CacheEntry? entry;
@@ -129,6 +135,7 @@ Stream<CachedMediaState> buildWatchStream({
       // snapshot rather than a stale `(src, version)` pair.
       if (entry == null) {
         lastVersion = null;
+        lastEntry = null;
         controller.add(const CachedMediaState(
           loading: false,
           status: HandleStatus.idle,
@@ -143,12 +150,23 @@ Stream<CachedMediaState> buildWatchStream({
       // back to `cached` so consumers can ignore no-op revalidations.
       final fresh = newVersion != lastVersion;
       lastVersion = newVersion;
+      // Reconstruct the `CachedMedia` snapshot with fresh sizeBytes from
+      // the metadata read so callers reading `state.entry!.sizeBytes`
+      // (or `state.sizeBytes`) see the post-revalidation byte count.
+      // `entry.data()` / `entry.text()` read straight from `lastSrc!` so
+      // body methods always see whatever bytes are currently on disk.
+      lastEntry = CachedMedia(
+        src: lastSrc!,
+        fromCache: true,
+        sizeBytes: entry.cachedBytes,
+        key: observedKey!,
+      );
       controller.add(CachedMediaState(
         src: lastSrc,
         version: newVersion,
         loading: false,
         status: fresh ? HandleStatus.revalidated : HandleStatus.cached,
-        sizeBytes: entry.cachedBytes,
+        entry: lastEntry,
       ));
     } finally {
       emitting = false;

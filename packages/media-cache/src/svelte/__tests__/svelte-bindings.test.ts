@@ -80,6 +80,30 @@ describe("Svelte bindings", () => {
       expect(() => store.refresh()).not.toThrow();
       expect(() => store.cancel()).not.toThrow();
     });
+
+    it("exposes a CachedMedia entry with body methods after resolution", async () => {
+      const store = createCachedMediaStore(cache, "https://cdn.example.com/photo.jpg");
+      const states: any[] = [];
+      const unsub = store.subscribe((s) => states.push(s));
+
+      // Initial sync emission must surface a null entry while loading.
+      expect(states[0].entry).toBeNull();
+
+      await vi.waitFor(() => {
+        expect(states.some((s) => s.status === "cached")).toBe(true);
+      }, { timeout: 1000 });
+
+      const cached = states.find((s) => s.status === "cached")!;
+      expect(cached.entry).not.toBeNull();
+      expect(cached.entry.src).toBeTruthy();
+      expect(typeof cached.entry.data).toBe("function");
+      expect(typeof cached.entry.text).toBe("function");
+      expect(typeof cached.entry.json).toBe("function");
+      // Round-trip read of cached bytes via the body method.
+      const text = await cached.entry.text();
+      expect(text).toBe("photo-data");
+      unsub();
+    });
   });
 
   describe("createCacheStateStore", () => {
