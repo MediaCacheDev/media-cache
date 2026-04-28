@@ -4,8 +4,8 @@
  * react-native is aliased to __mocks__/react-native.ts via vitest.config.ts
  * to avoid Flow syntax parsing issues.
  */
-import { describe, it, expect } from "vitest";
-import { serializeConfig } from "../MediaCache";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { serializeConfig, attachBodyMethods } from "../MediaCache";
 
 describe("serializeConfig", () => {
   it("applies all defaults from config", () => {
@@ -139,3 +139,77 @@ describe("serializeConfig", () => {
 // Mock-based MediaCache tests removed — these are covered by Detox device
 // integration tests which exercise the real native bridge.
 // Only serializeConfig tests (above) are kept as they test pure function logic.
+
+describe("attachBodyMethods", () => {
+  let originalFetch: typeof fetch;
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+    fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const wire = {
+    src: "file:///cache/photo.jpg",
+    fromCache: true,
+    sizeBytes: 1024,
+    key: "https://cdn.example.com/photo.jpg",
+  };
+
+  it("preserves wire fields verbatim", () => {
+    const result = attachBodyMethods(wire);
+    expect(result.src).toBe(wire.src);
+    expect(result.fromCache).toBe(wire.fromCache);
+    expect(result.sizeBytes).toBe(wire.sizeBytes);
+    expect(result.key).toBe(wire.key);
+  });
+
+  it("data() reads bytes from src via fetch and returns ArrayBuffer", async () => {
+    const buffer = new Uint8Array([1, 2, 3, 4]).buffer;
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      arrayBuffer: () => Promise.resolve(buffer),
+    });
+
+    const result = attachBodyMethods(wire);
+    const got = await result.data();
+    expect(fetchMock).toHaveBeenCalledWith(wire.src);
+    expect(got).toBe(buffer);
+  });
+
+  it("text() reads string from src via fetch", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      text: () => Promise.resolve("hello world"),
+    });
+
+    const result = attachBodyMethods(wire);
+    expect(await result.text()).toBe("hello world");
+    expect(fetchMock).toHaveBeenCalledWith(wire.src);
+  });
+
+  it("json() parses JSON body and is generic over T", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ a: 1, b: "two" }),
+    });
+
+    const result = attachBodyMethods(wire);
+    const parsed = await result.json<{ a: number; b: string }>();
+    expect(parsed).toEqual({ a: 1, b: "two" });
+  });
+
+  it("body methods throw a descriptive error on non-2xx fetch", async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 500 });
+    const result = attachBodyMethods(wire);
+    await expect(result.data()).rejects.toThrow(/Failed to read cached body.*key.*photo\.jpg.*500/);
+  });
+});

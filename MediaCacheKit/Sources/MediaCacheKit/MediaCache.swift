@@ -316,6 +316,47 @@ public struct CachedMedia: Sendable {
         self.sizeBytes = sizeBytes
         self.key = key
     }
+
+    /// Read the cached body as raw bytes (mirrors the JS `Response.arrayBuffer()`
+    /// API and the cross-platform `CachedMedia.data()` method on TS / Kotlin /
+    /// Dart). Reads directly from the on-disk cache file pointed to by `src`.
+    ///
+    /// Throws `CocoaError` when the file is missing, unreadable, or `src`
+    /// is a non-`file://` URI (e.g. an HLS proxy URL — those are streamed
+    /// through the local proxy server, not materialised on disk).
+    public func data() throws -> Data {
+        let url = URL(fileURLWithPath: src.hasPrefix("file://") ? String(src.dropFirst(7)) : src)
+        return try Data(contentsOf: url, options: [.mappedIfSafe])
+    }
+
+    /// Read the cached body as a UTF-8 string (mirrors `Response.text()`).
+    public func text() throws -> String {
+        let bytes = try data()
+        guard let str = String(data: bytes, encoding: .utf8) else {
+            throw NSError(
+                domain: "MediaCacheKit",
+                code: -1,
+                userInfo: [
+                    NSLocalizedDescriptionKey:
+                        "Cached body for key '\(key)' is not valid UTF-8"
+                ]
+            )
+        }
+        return str
+    }
+
+    /// Read and JSON-parse the cached body (mirrors `Response.json()`).
+    /// Returns the result of `JSONSerialization.jsonObject(with:)` — caller
+    /// is responsible for casting to the expected concrete type.
+    public func json(options: JSONSerialization.ReadingOptions = []) throws -> Any {
+        try JSONSerialization.jsonObject(with: try data(), options: options)
+    }
+
+    /// Read and JSON-decode the cached body into `T`. Convenience wrapper
+    /// around `JSONDecoder` for `Codable` types.
+    public func json<T: Decodable>(_ type: T.Type, decoder: JSONDecoder = JSONDecoder()) throws -> T {
+        try decoder.decode(type, from: try data())
+    }
 }
 
 public struct SignedUrlResult: Sendable {

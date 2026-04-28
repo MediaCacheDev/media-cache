@@ -254,7 +254,7 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
       });
 
       mockNative.get.mockResolvedValue({
-        uri: 'file:///x',
+        src: 'file:///x',
         key: 'https://cdn.test/a',
         sizeBytes: 1,
         fromCache: true,
@@ -282,7 +282,7 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
 
     it('passes through url + options unchanged', async () => {
       mockNative.get.mockResolvedValue({
-        uri: 'file:///x',
+        src: 'file:///x',
         key: 'https://cdn.test/a',
         sizeBytes: 5,
         fromCache: false,
@@ -302,9 +302,9 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
       });
     });
 
-    it('returns the native result unchanged on success', async () => {
+    it('returns the wire fields plus body-reader methods on success', async () => {
       const raw = {
-        uri: 'file:///hit',
+        src: 'file:///hit',
         key: 'https://cdn.test/a',
         sizeBytes: 123,
         fromCache: true,
@@ -316,15 +316,22 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
         url: 'https://cdn.test/a',
       });
 
-      expect(result).toEqual(raw);
+      expect(result).not.toBeNull();
+      expect(result!.src).toBe(raw.src);
+      expect(result!.key).toBe(raw.key);
+      expect(result!.sizeBytes).toBe(raw.sizeBytes);
+      expect(result!.fromCache).toBe(raw.fromCache);
+      expect(typeof result!.data).toBe('function');
+      expect(typeof result!.text).toBe('function');
+      expect(typeof result!.json).toBe('function');
     });
 
     it('normalises a native empty-placeholder result to null', async () => {
-      // Native plugins (Android/iOS) return `{ uri: '', key: '', sizeBytes: 0,
+      // Native plugins (Android/iOS) return `{ src: '', key: '', sizeBytes: 0,
       // fromCache: false }` when the underlying get returned null. The Proxy
       // must convert that to `null`.
       mockNative.get.mockResolvedValue({
-        uri: '',
+        src: '',
         key: '',
         sizeBytes: 0,
         fromCache: false,
@@ -351,7 +358,7 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
 
     it('forwards per-request RetryConfig override to native unchanged', async () => {
       mockNative.get.mockResolvedValue({
-        uri: 'file:///x',
+        src: 'file:///x',
         key: 'https://cdn.test/a',
         sizeBytes: 5,
         fromCache: false,
@@ -403,7 +410,7 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
         expiresAt: 0,
       });
       mockNative.get.mockResolvedValue({
-        uri: 'file:///x',
+        src: 'file:///x',
         key: 'https://cdn.test/a',
         sizeBytes: 5,
         fromCache: false,
@@ -434,7 +441,7 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
         .fn()
         .mockResolvedValue('https://signed.test/a?sig=raw');
       mockNative.get.mockResolvedValue({
-        uri: 'file:///x',
+        src: 'file:///x',
         key: 'k',
         sizeBytes: 1,
         fromCache: false,
@@ -453,7 +460,7 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
     it('falls back to the original URL if the resolver returns a nullish result', async () => {
       const resolver = vi.fn().mockResolvedValue(null);
       mockNative.get.mockResolvedValue({
-        uri: 'file:///x',
+        src: 'file:///x',
         key: 'k',
         sizeBytes: 1,
         fromCache: false,
@@ -475,7 +482,7 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
         expiresAt: 0,
       });
       mockNative.get.mockResolvedValue({
-        uri: 'file:///x',
+        src: 'file:///x',
         key: 'stable-key',
         sizeBytes: 1,
         fromCache: false,
@@ -510,7 +517,7 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
       await createCache('cache-cfg-resolver', {}, configResolver);
 
       mockNative.get.mockResolvedValue({
-        uri: 'file:///x',
+        src: 'file:///x',
         key: 'k',
         sizeBytes: 1,
         fromCache: false,
@@ -539,7 +546,7 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
       await createCache('cache-both-resolver', {}, configResolver);
 
       mockNative.get.mockResolvedValue({
-        uri: 'file:///x',
+        src: 'file:///x',
         key: 'k',
         sizeBytes: 1,
         fromCache: false,
@@ -584,13 +591,13 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
       // First native call returns null (empty placeholder), second succeeds.
       mockNative.get
         .mockResolvedValueOnce({
-          uri: '',
+          src: '',
           key: '',
           sizeBytes: 0,
           fromCache: false,
         })
         .mockResolvedValueOnce({
-          uri: 'file:///hit',
+          src: 'file:///hit',
           key: 'https://cdn.test/a',
           sizeBytes: 42,
           fromCache: false,
@@ -629,7 +636,7 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
       mockNative.get
         .mockRejectedValueOnce(new Error('HTTP 403 Forbidden'))
         .mockResolvedValueOnce({
-          uri: 'file:///hit',
+          src: 'file:///hit',
           key: 'https://cdn.test/a',
           sizeBytes: 9,
           fromCache: false,
@@ -653,7 +660,7 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
       await createCache('cache-retry', {}, resolver);
 
       mockNative.get.mockResolvedValue({
-        uri: '',
+        src: '',
         key: '',
         sizeBytes: 0,
         fromCache: false,
@@ -678,7 +685,7 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
       await createCache('cache-retry', {}, resolver);
 
       mockNative.get.mockResolvedValue({
-        uri: '',
+        src: '',
         key: '',
         sizeBytes: 0,
         fromCache: false,
@@ -754,5 +761,83 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
       expect(mockNative.clear).toHaveBeenCalledWith({ cacheId: 'x' });
       expect(mockNative.getStats).toHaveBeenCalledWith({ cacheId: 'x' });
     });
+  });
+});
+
+describe('attachBodyMethods (capacitor)', () => {
+  let originalFetch: typeof fetch;
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+    fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const wire = {
+    src: 'file:///cache/photo.jpg',
+    fromCache: true,
+    sizeBytes: 1024,
+    key: 'https://cdn.test/photo.jpg',
+  };
+
+  it('preserves wire fields verbatim', async () => {
+    const { attachBodyMethods } = await import('../index');
+    const result = attachBodyMethods(wire);
+    expect(result.src).toBe(wire.src);
+    expect(result.fromCache).toBe(wire.fromCache);
+    expect(result.sizeBytes).toBe(wire.sizeBytes);
+    expect(result.key).toBe(wire.key);
+  });
+
+  it('data() reads bytes from src via fetch and returns ArrayBuffer', async () => {
+    const buffer = new Uint8Array([1, 2, 3, 4]).buffer;
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      arrayBuffer: () => Promise.resolve(buffer),
+    });
+
+    const { attachBodyMethods } = await import('../index');
+    const result = attachBodyMethods(wire);
+    const got = await result.data();
+    expect(fetchMock).toHaveBeenCalledWith(wire.src);
+    expect(got).toBe(buffer);
+  });
+
+  it('text() reads string from src via fetch', async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      text: () => Promise.resolve('hello world'),
+    });
+
+    const { attachBodyMethods } = await import('../index');
+    const result = attachBodyMethods(wire);
+    expect(await result.text()).toBe('hello world');
+  });
+
+  it('json<T>() parses JSON body', async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ a: 1, b: 'two' }),
+    });
+
+    const { attachBodyMethods } = await import('../index');
+    const result = attachBodyMethods(wire);
+    const parsed = await result.json<{ a: number; b: string }>();
+    expect(parsed).toEqual({ a: 1, b: 'two' });
+  });
+
+  it('throws a descriptive error on non-2xx fetch', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 500 });
+    const { attachBodyMethods } = await import('../index');
+    const result = attachBodyMethods(wire);
+    await expect(result.data()).rejects.toThrow(/capacitor-media-cache.*Failed to read cached body.*photo\.jpg.*500/);
   });
 });

@@ -120,7 +120,19 @@ export type SignedUrlResolver = (
   | SignedUrlResult
   | string;
 
-export interface CachedMedia {
+/**
+ * Wire-format shape returned by the native module before the
+ * JS-side wrapper attaches body-reader methods. Internal type — call
+ * sites should consume {@link CachedMedia}.
+ */
+export interface CachedMediaWire {
+  src: string;
+  fromCache: boolean;
+  sizeBytes: number;
+  key: string;
+}
+
+export interface CachedMedia extends CachedMediaWire {
   /**
    * Local file path (or web blob/object URL) for the cached entry.
    *
@@ -135,6 +147,20 @@ export interface CachedMedia {
   fromCache: boolean;
   sizeBytes: number;
   key: string;
+
+  /**
+   * Read the cached body as raw bytes (like `Response.arrayBuffer()`).
+   *
+   * Implemented in JS via `fetch(src)`, which natively supports
+   * `file://` URIs on iOS and Android (April 2026). Avoids crossing the
+   * native bridge twice — bytes go straight from the file system to JS
+   * via React Native's networking layer.
+   */
+  data(): Promise<ArrayBuffer>;
+  /** Read the cached body as a UTF-8 string (like `Response.text()`). */
+  text(): Promise<string>;
+  /** Read and JSON-parse the cached body (like `Response.json()`). */
+  json<T = unknown>(): Promise<T>;
 }
 
 export interface CacheStats {
@@ -390,7 +416,7 @@ export interface NativeMediaCache {
   create(config: NativeCreateConfig): Promise<number>;
   destroy(instanceId: number): Promise<void>;
 
-  get(instanceId: number, url: string, options: Record<string, unknown>): Promise<CachedMedia>;
+  get(instanceId: number, url: string, options: Record<string, unknown>): Promise<CachedMediaWire | null>;
   has(instanceId: number, key: string): Promise<boolean>;
   invalidate(instanceId: number, key: string): Promise<void>;
   pin(instanceId: number, key: string): Promise<void>;

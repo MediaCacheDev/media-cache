@@ -17,6 +17,7 @@ import kotlin.coroutines.resumeWithException
 import org.json.JSONObject
 import org.json.JSONArray
 import java.io.Closeable
+import java.io.File
 
 /**
  * Structured cache event fired by the native engine. Matches the parameters
@@ -261,7 +262,41 @@ data class CachedMedia(
     val fromCache: Boolean,
     val sizeBytes: Long,
     val key: String,
-)
+) {
+    /**
+     * Strip `file://` prefix from [src] so the path is usable with [File].
+     * Crash-safe — non-`file://` schemes (HLS proxy URLs, etc.) are returned
+     * as-is and will fail at [File.readBytes] time with a meaningful error.
+     */
+    private fun srcAsFile(): File {
+        val path = if (src.startsWith("file://")) src.removePrefix("file://") else src
+        return File(path)
+    }
+
+    /**
+     * Read the cached body as a raw byte array.
+     *
+     * Mirrors `Response.arrayBuffer()` / the cross-platform
+     * `CachedMedia.data()` method on TS / Swift / Dart. Reads directly from
+     * the on-disk cache file pointed to by [src] — bytes never cross the
+     * JNI bridge. Throws [java.io.IOException] when the file is missing,
+     * unreadable, or [src] is a non-`file://` URI.
+     *
+     * Wrap in `withContext(Dispatchers.IO) { ... }` for use in coroutines —
+     * disk reads will block the calling thread.
+     */
+    fun data(): ByteArray = srcAsFile().readBytes()
+
+    /** Read the cached body as a UTF-8 string (mirrors `Response.text()`). */
+    fun text(charset: java.nio.charset.Charset = Charsets.UTF_8): String =
+        srcAsFile().readText(charset)
+
+    /** Read and JSON-parse the cached body as a [JSONObject]. */
+    fun json(): JSONObject = JSONObject(text())
+
+    /** Read and JSON-parse the cached body as a [JSONArray]. */
+    fun jsonArray(): JSONArray = JSONArray(text())
+}
 
 data class SignedUrlResult(
     val url: String,

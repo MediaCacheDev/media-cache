@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
-import 'dart:io' show Platform;
+import 'dart:io' show File, Platform;
 import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 
@@ -873,5 +873,47 @@ class DownloadHandle {
 
   void dispose() {
     _controller.close();
+  }
+}
+
+/// Body-reader extension on [CachedMedia] for `dart:io`-capable platforms
+/// (Android, iOS, macOS, Linux, Windows). Mirrors the cross-platform
+/// `data()` / `text()` / `json()` / `jsonList()` methods exposed on the
+/// TS / Swift / Kotlin `CachedMedia` types.
+///
+/// Reads bytes directly from the on-disk cache file pointed to by [CachedMedia.src]
+/// — bytes never round-trip through the FFI / MethodChannel boundary.
+/// On Flutter Web this extension is unavailable; consumers should use the
+/// `media-cache` JS-core directly from the web build (see `media_cache.dart`'s
+/// conditional export).
+extension CachedMediaBody on CachedMedia {
+  File _srcAsFile() {
+    final path = src.startsWith('file://') ? src.substring(7) : src;
+    return File(path);
+  }
+
+  /// Read the cached body as raw bytes.
+  ///
+  /// Throws [FileSystemException] when the file is missing, unreadable,
+  /// or [src] is a non-`file://` URI (e.g. an HLS proxy URL — those are
+  /// streamed through the local proxy server, not materialised on disk).
+  Future<Uint8List> data() => _srcAsFile().readAsBytes();
+
+  /// Read the cached body as a UTF-8 string (mirrors `Response.text()`).
+  Future<String> text({Encoding encoding = utf8}) =>
+      _srcAsFile().readAsString(encoding: encoding);
+
+  /// Read and JSON-parse the cached body as a [Map<String, dynamic>] —
+  /// the common shape for JSON object payloads.
+  Future<Map<String, dynamic>> json() async {
+    final raw = await text();
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// Read and JSON-parse the cached body as a [List<dynamic>] — for
+  /// JSON array payloads.
+  Future<List<dynamic>> jsonList() async {
+    final raw = await text();
+    return jsonDecode(raw) as List<dynamic>;
   }
 }

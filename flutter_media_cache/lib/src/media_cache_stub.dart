@@ -121,3 +121,14 @@ class DownloadHandle {
   void cancel() => throw UnsupportedError(_kUnsupported);
   void dispose() => throw UnsupportedError(_kUnsupported);
 }
+
+/// Body-reader extension stub for Flutter Web. Exists for static API
+/// surface parity with the `dart:io` build (see `media_cache_io.dart`)
+/// — every method throws [UnsupportedError] at runtime since web Dart
+/// cannot read on-disk cache files.
+extension CachedMediaBody on CachedMedia {
+  Future<Uint8List> data() => throw UnsupportedError(_kUnsupported);
+  Future<String> text() => throw UnsupportedError(_kUnsupported);
+  Future<Map<String, dynamic>> json() => throw UnsupportedError(_kUnsupported);
+  Future<List<dynamic>> jsonList() => throw UnsupportedError(_kUnsupported);
+}

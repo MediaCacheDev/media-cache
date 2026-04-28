@@ -40,7 +40,7 @@
  */
 
 import type {
-  CachedMedia,
+  CachedMediaWire,
   CacheEntry,
   GetOptions,
   MediaCacheEventPayload,
@@ -142,7 +142,7 @@ export function stampUri(uri: string, version: string): string {
 /** Derive a stable version stamp from cached entry metadata. */
 export function deriveVersion(
   entry: CacheEntry | null,
-  result: CachedMedia | null,
+  result: CachedMediaWire | null,
 ): string | null {
   if (entry) {
     // cachedBytes flips on a 200 byte swap; lastAccessedAt flips on every
@@ -197,7 +197,7 @@ export function watchMedia(
     if (emitting) return;
     emitting = true;
     try {
-      let result: CachedMedia | null = null;
+      let result: CachedMediaWire | null = null;
       try {
         result = await plugin.get({
           cacheId,

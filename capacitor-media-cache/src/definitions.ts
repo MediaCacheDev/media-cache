@@ -419,7 +419,19 @@ export interface GetOptions {
   resolveSignedUrl?: SignedUrlResolver;
 }
 
-export interface CachedMedia {
+/**
+ * Wire-format shape returned by the native plugin (or web shim) before
+ * the JS-side wrapper attaches body-reader methods. Internal type — call
+ * sites should consume {@link CachedMedia}.
+ */
+export interface CachedMediaWire {
+  src: string;
+  fromCache: boolean;
+  sizeBytes: number;
+  key: string;
+}
+
+export interface CachedMedia extends CachedMediaWire {
   /**
    * Local file path (or web blob/object URL) for the cached entry.
    *
@@ -432,6 +444,20 @@ export interface CachedMedia {
   fromCache: boolean;
   sizeBytes: number;
   key: string;
+
+  /**
+   * Read the cached body as raw bytes (like `Response.arrayBuffer()`).
+   *
+   * Implemented in JS via `fetch(src)`, which uniformly supports
+   * `file://` URIs (Capacitor iOS/Android) and `blob:` / object URLs
+   * (web). Bytes never re-cross the Capacitor bridge — they go straight
+   * from the file system to JS via the platform's networking layer.
+   */
+  data(): Promise<ArrayBuffer>;
+  /** Read the cached body as a UTF-8 string (like `Response.text()`). */
+  text(): Promise<string>;
+  /** Read and JSON-parse the cached body (like `Response.json()`). */
+  json<T = unknown>(): Promise<T>;
 }
 
 export interface CacheStats {
@@ -514,7 +540,7 @@ export interface MediaCachePlugin {
   destroy(options: { cacheId: string }): Promise<void>;
 
   // Get / Has
-  get(options: { cacheId: string; url: string; options?: GetOptions }): Promise<CachedMedia | null>;
+  get(options: { cacheId: string; url: string; options?: GetOptions }): Promise<CachedMediaWire | null>;
   has(options: { cacheId: string; key: string }): Promise<{ value: boolean }>;
 
   // Entry lookup

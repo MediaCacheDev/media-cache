@@ -1,6 +1,7 @@
 import { NativeModules, NativeEventEmitter, TurboModuleRegistry } from 'react-native';
 import type {
   CachedMedia,
+  CachedMediaWire,
   CacheStats,
   CacheEntry,
   CacheMetrics,
@@ -18,6 +19,42 @@ import type {
   StreamingSessionInfo,
   SignedUrlResolver,
 } from './types';
+
+/**
+ * Wraps a slim wire-format {@link CachedMediaWire} returned by the native
+ * bridge into a public {@link CachedMedia} with `data()`, `text()`, and
+ * `json()` body-reader methods. Reads bytes via `fetch(src)`, which works
+ * uniformly for `file://` URIs (RN iOS/Android) and `blob:` URIs (web).
+ *
+ * Bytes only cross the native bridge once — straight from disk into JS via
+ * RN's networking layer, no double-hop through the cache TurboModule.
+ */
+export function attachBodyMethods(wire: CachedMediaWire): CachedMedia {
+  const readResponse = async (): Promise<Response> => {
+    const res = await fetch(wire.src);
+    if (!res.ok) {
+      throw new Error(
+        `[media-cache] Failed to read cached body for key "${wire.key}" (src=${wire.src}, status=${res.status})`,
+      );
+    }
+    return res;
+  };
+  return {
+    src: wire.src,
+    fromCache: wire.fromCache,
+    sizeBytes: wire.sizeBytes,
+    key: wire.key,
+    async data(): Promise<ArrayBuffer> {
+      return (await readResponse()).arrayBuffer();
+    },
+    async text(): Promise<string> {
+      return (await readResponse()).text();
+    },
+    async json<T = unknown>(): Promise<T> {
+      return (await readResponse()).json() as Promise<T>;
+    },
+  };
+}
 
 const STRATEGY_MAP: Record<CacheStrategy, number> = {
   'cache-first': 0,
@@ -205,7 +242,7 @@ export class MediaCache {
     const callNative = async (u: string): Promise<CachedMedia | null> => {
       try {
         const r = await this._nm.get(this._instanceId, u, nativeOpts);
-        return r ?? null;
+        return r ? attachBodyMethods(r) : null;
       } catch (e) {
         const msg = (e as Error)?.message ?? String(e);
         if (resolver && /\b403\b|forbidden/i.test(msg)) {

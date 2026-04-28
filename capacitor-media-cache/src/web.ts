@@ -8,7 +8,7 @@ import type {
   WebStorageType,
   ServiceWorkerConfig,
   GetOptions,
-  CachedMedia,
+  CachedMediaWire,
   CacheStats,
   CacheMetrics,
   CacheEntry,
@@ -234,7 +234,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     cacheId: string;
     url: string;
     options?: GetOptions;
-  }): Promise<CachedMedia | null> {
+  }): Promise<CachedMediaWire | null> {
     const cache = this.getCache(options.cacheId);
     const opts = options.options || {};
     const handle = cache.get(options.url, {
