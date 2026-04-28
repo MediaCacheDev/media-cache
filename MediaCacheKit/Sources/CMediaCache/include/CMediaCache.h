@@ -12,6 +12,10 @@
 extern "C" {
 #endif
 
+#if defined(__clang__)
+#pragma clang assume_nonnull begin
+#endif
+
 /* Opaque handles */
 typedef void* mc_cache_t;
 typedef void* mc_session_t;
@@ -60,14 +64,14 @@ typedef struct {
     int max_concurrent_downloads; /* 0 = use default (6) */
     int64_t cleanup_interval_ms;  /* 0 = use default (3600000) */
     int debug;                    /* boolean */
-    void* http;                   /* shared_ptr<PlatformHttp>* or NULL */
-    const char* retry_config_json; /* RetryPolicy JSON; NULL = engine defaults */
-    void* connectivity;           /* ConnectivityObserver* or NULL */
+    void* _Nullable http;          /* shared_ptr<PlatformHttp>* or NULL */
+    const char* _Nullable retry_config_json; /* RetryPolicy JSON; NULL = engine defaults */
+    void* _Nullable connectivity;  /* ConnectivityObserver* or NULL */
     int eviction_policy;          /* MC_EVICTION_* (0=LRU, 1=LFU, 2=Decay); default Decay */
     int64_t decay_half_life_ms;   /* 0 = use default (604800000 = 7 days) */
     double size_weight;           /* decay policy size weight (default 0.0) */
     double age_weight;            /* decay policy age weight (default 0.0) */
-    void* custom_eviction_policy; /* Opaque handle from mc_create_custom_eviction_policy(), or NULL
+    void* _Nullable custom_eviction_policy; /* Opaque handle from mc_create_custom_eviction_policy(), or NULL
                                      to use the built-in eviction_policy int above. */
 
     /* Proactive sweep */
@@ -84,7 +88,7 @@ typedef struct {
     /* Video chunking */
     int video_chunking_enabled;                           /* boolean */
     int64_t video_chunk_size_bytes;                        /* 0 = use default (2MB), progressive only */
-    const char* video_chunk_default_eviction_granularity;  /* "video" or "chunk", NULL = "video" */
+    const char* _Nullable video_chunk_default_eviction_granularity; /* "video" or "chunk", NULL = "video" */
 
     /* Video prefetch defaults (used when mc_create_session gets MC_DOWNLOAD_MODE_DEFAULT) */
     int64_t prefetch_bytes;             /* 0 = no initial prefetch (explicit bytes win over seconds) */
@@ -95,17 +99,17 @@ typedef struct {
     /* Cache plugins (opaque handles from mc_create_cache_plugin_from_factory*).
        Ownership transfers to the cache; each handle is consumed by mc_create
        and deleted when the cache is destroyed. NULL / plugin_count=0 disables. */
-    void** plugins;
+    void* _Nonnull * _Nullable plugins;
     int plugin_count;
 } mc_config_t;
 
 /* Lifecycle */
-mc_cache_t mc_create(const mc_config_t* config);
-mc_cache_t mc_create_with_urlsession(const mc_config_t* config);
+mc_cache_t _Nullable mc_create(const mc_config_t* config);
+mc_cache_t _Nullable mc_create_with_urlsession(const mc_config_t* config);
 /* Returns a heap-allocated shared_ptr<PlatformHttp>* wrapping URLSession.
    Caller must cast to std::shared_ptr<mediacache::PlatformHttp>* and delete after use. */
-void* mc_create_urlsession_http(void);
-void mc_destroy(mc_cache_t cache);
+void* _Nullable mc_create_urlsession_http(void);
+void mc_destroy(mc_cache_t _Nullable cache);
 
 /* Get / Has */
 typedef struct {
@@ -113,26 +117,26 @@ typedef struct {
     int from_cache;
     int64_t size_bytes;
     const char* key;
-    const char* error;  /* NULL when no error; set on CacheOnly miss etc. */
+    const char* _Nullable error;  /* NULL when no error; set on CacheOnly miss etc. */
 } mc_get_result_t;
 
 /* Get options — set ttl to MC_TTL_UNSET (-1) for server-driven TTL. */
 typedef struct {
     int strategy;                 /* CacheStrategy int (0=CacheFirst) */
     int64_t ttl;                  /* seconds; MC_TTL_UNSET (-1) = use server headers, 0 = expire immediately */
-    const char* cache_key;        /* NULL = use url as key */
+    const char* _Nullable cache_key; /* NULL = use url as key */
     int ignore_server_headers;    /* boolean */
-    const char** tags;            /* array of tag strings, NULL = none */
+    const char* _Nonnull * _Nullable tags; /* array of tag strings, NULL = none */
     int tag_count;                /* number of tags */
-    const char** header_keys;     /* array of header key strings, NULL = none */
-    const char** header_values;   /* array of header value strings */
+    const char* _Nonnull * _Nullable header_keys;   /* array of header key strings, NULL = none */
+    const char* _Nonnull * _Nullable header_values; /* array of header value strings, NULL = none */
     int header_count;             /* number of header key-value pairs */
     /* Signed URL resolver callback: given a key, writes fresh signed URL to url_out.
        Returns expires_at epoch ms (0 = unknown), -1 on error. NULL = no signed URLs. */
-    int64_t (*resolve_signed_url)(const char* key, char* url_out, int url_out_size, void* ctx);
-    void* resolve_signed_url_ctx; /* opaque context for the callback */
+    int64_t (* _Nullable resolve_signed_url)(const char* key, char* url_out, int url_out_size, void* _Nullable ctx);
+    void* _Nullable resolve_signed_url_ctx; /* opaque context for the callback */
     int pinned;                   /* boolean: if 1, pin the entry after get */
-    const char* retry_config_json; /* RetryPolicy JSON override; NULL = cache policy */
+    const char* _Nullable retry_config_json; /* RetryPolicy JSON override; NULL = cache policy */
 } mc_get_options_t;
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);
@@ -149,9 +153,9 @@ void mc_clear(mc_cache_t cache);
 #define MC_DOWNLOAD_MODE_DEFAULT     -1  /* Use cache-level default_download_mode */
 
 /* Streaming */
-mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url,
-                               int download_mode, int cache_strategy);
-void mc_destroy_session(mc_session_t session);
+mc_session_t _Nullable mc_create_session(mc_cache_t cache, const char* key, const char* url,
+                                         int download_mode, int cache_strategy);
+void mc_destroy_session(mc_session_t _Nullable session);
 int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t end,
                      uint8_t* buffer, size_t buffer_size);
 void mc_request_range(mc_session_t session, int64_t start, int64_t end);
@@ -218,7 +222,7 @@ typedef struct {
     int64_t chunk_index;              /* -1 if not a chunk */
     int chunk_count;                  /* total expected chunks (on parent entries) */
     int cached_chunk_count;           /* currently cached chunks (on parent entries) */
-    const char* eviction_granularity; /* "video" or "chunk" (on parent entries) */
+    const char* _Nullable eviction_granularity; /* "video" or "chunk" (on parent entries) */
     const char* filename;             /* actual filename in storage */
 } mc_entry_t;
 
@@ -236,8 +240,8 @@ typedef struct {
 mc_sync_result_t mc_sync(mc_cache_t cache, int remove_orphans);
 
 /* Connectivity */
-void* mc_create_connectivity_observer(void);
-void mc_destroy_connectivity_observer(void* observer);
+void* _Nullable mc_create_connectivity_observer(void);
+void mc_destroy_connectivity_observer(void* _Nullable observer);
 void mc_set_online(void* observer, int online);
 
 /* Tee buffer — resize the in-memory sliding window for a cache key. */
@@ -263,17 +267,17 @@ int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int m
 /* Events */
 typedef void (*mc_event_callback_t)(int event_type, const char* key,
                                      int64_t size_bytes, double percent,
-                                     void* user_data);
+                                     void* _Nullable user_data);
 int mc_on_event(mc_cache_t cache, int event_type,
-                mc_event_callback_t callback, void* user_data);
+                mc_event_callback_t callback, void* _Nullable user_data);
 void mc_remove_event(mc_cache_t cache, int listener_id);
 
 /* Custom eviction policy — wrap an app-provided IEvictionPolicy* into an opaque handle.
    The raw_policy_ptr must point to a heap-allocated std::shared_ptr<IEvictionPolicy>.
    Ownership transfers to the handle; pass the handle via mc_config_t.custom_eviction_policy.
    Call mc_destroy_custom_eviction_policy only if the handle is never used in a cache. */
-void* mc_create_custom_eviction_policy(void* raw_shared_ptr);
-void  mc_destroy_custom_eviction_policy(void* handle);
+void* _Nullable mc_create_custom_eviction_policy(void* raw_shared_ptr);
+void  mc_destroy_custom_eviction_policy(void* _Nullable handle);
 
 /* Eviction policy factory registry — lets app code register a factory by type name
    so background workers can recreate the custom policy after a process restart.
@@ -284,11 +288,11 @@ void  mc_destroy_custom_eviction_policy(void* handle);
        mediacache::registerEvictionPolicyFactory("my_policy", createMyPolicy);
 
    The C wrappers below are thin delegates for pure-C consumers. */
-void* mc_create_eviction_policy_from_factory(const char* type_name);
+void* _Nullable mc_create_eviction_policy_from_factory(const char* type_name);
 /** Create a policy from the factory registry with a typed config dictionary.
     Pass an NSDictionary* (as opaque pointer) whose values are NSNumber or NSString.
     NULL config is equivalent to an empty map. */
-void* mc_create_eviction_policy_from_factory_with_dict(
+void* _Nullable mc_create_eviction_policy_from_factory_with_dict(
     const char* type_name, const void* _Nullable config_dict);
 int   mc_has_eviction_policy_factory(const char* type_name);
 
@@ -306,14 +310,18 @@ int   mc_has_eviction_policy_factory(const char* type_name);
    pass the type name + optional scalar config. The C wrappers below
    return an opaque handle that must be fed into mc_config_t.plugins[]
    (ownership transfers to the cache on mc_create). */
-void* mc_create_cache_plugin_from_factory(const char* type_name);
+void* _Nullable mc_create_cache_plugin_from_factory(const char* type_name);
 /** With typed config dictionary (NSDictionary* / Map<String, Any>). Values
     may be NSNumber (Int/Double/Bool) or NSString. NULL is empty-map. */
-void* mc_create_cache_plugin_from_factory_with_dict(
+void* _Nullable mc_create_cache_plugin_from_factory_with_dict(
     const char* type_name, const void* _Nullable config_dict);
 int   mc_has_cache_plugin_factory(const char* type_name);
 /** Dispose a handle that was never consumed by mc_create (leaks otherwise). */
-void  mc_destroy_cache_plugin_handle(void* handle);
+void  mc_destroy_cache_plugin_handle(void* _Nullable handle);
+
+#if defined(__clang__)
+#pragma clang assume_nonnull end
+#endif
 
 #ifdef __cplusplus
 }

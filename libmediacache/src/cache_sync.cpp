@@ -72,14 +72,8 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans) {
             // key-to-directory mapping; for now we remove directories
             // whose total size is zero (empty / abandoned).
             for (const auto& dir : allDirs) {
-                bool isEmpty = true;
-                for (const auto& child : fs::directory_iterator(dir, ec)) {
-                    (void)child;
-                    isEmpty = false;
-                    break;
-                }
-
-                if (isEmpty) {
+                std::error_code emptyEc;
+                if (fs::is_empty(dir, emptyEc) && !emptyEc) {
                     result.orphanedFiles.push_back(dir.string());
                     std::error_code rmEc;
                     fs::remove_all(dir, rmEc);

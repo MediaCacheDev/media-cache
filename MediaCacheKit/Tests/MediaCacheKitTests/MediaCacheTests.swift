@@ -80,6 +80,28 @@ private final class TestHTTPServer {
     }
 }
 
+// MARK: - Concurrency-safe test helpers
+
+/// Lock-protected counter used in `@Sendable` closures (e.g. signed-URL
+/// resolvers) where Swift 6 forbids capturing a mutable `var` from the
+/// enclosing scope.
+private final class AtomicCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _value = 0
+
+    @discardableResult
+    func increment() -> Int {
+        lock.lock(); defer { lock.unlock() }
+        _value += 1
+        return _value
+    }
+
+    var value: Int {
+        lock.lock(); defer { lock.unlock() }
+        return _value
+    }
+}
+
 // MARK: - MediaCache Lifecycle Tests
 
 final class MediaCacheLifecycleTests: XCTestCase {
@@ -108,6 +130,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
         super.tearDown()
     }
 
+    @discardableResult
     private func fetchAssertOk(_ path: String, options: GetOptions = GetOptions()) -> CachedMedia {
         let result = cache.get(server.url(path), options: options)
         XCTAssertNotNil(result, "get(\(path)) returned nil — HTTP fetch likely failed")
@@ -670,17 +693,21 @@ final class MediaCacheLifecycleTests: XCTestCase {
         server.enqueue("Forbidden", status: 403)
         server.enqueue("fresh-payload")
 
-        var callCount = 0
+        // `SignedUrlResolver` is `@Sendable`, so the closure may run on any
+        // thread. Capturing a plain `var callCount` from the test scope is
+        // a hard error under Swift 6. Use a lock-protected counter that the
+        // closure captures by reference instead.
+        let counter = AtomicCounter()
         let result = cache.get("logical-retry-ios", options: GetOptions(
             cacheKey: "logical-retry-ios",
             resolveSignedUrl: { _ in
-                callCount += 1
-                let token = callCount == 1 ? "expired" : "fresh"
+                let n = counter.increment()
+                let token = n == 1 ? "expired" : "fresh"
                 return SignedUrlResult(url: self.server.url("/signed/retry.bin?token=\(token)"))
             }
         ))
         XCTAssertNotNil(result, "Should succeed after re-resolution")
-        XCTAssertEqual(callCount, 2, "Resolver should be called twice")
+        XCTAssertEqual(counter.value, 2, "Resolver should be called twice")
         XCTAssertEqual(server.requestCount, 2)
     }
 
