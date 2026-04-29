@@ -768,22 +768,18 @@ Call `destroy()` to release native resources when a cache instance is no longer 
 
 ### Full configuration surface (React Native)
 
-The two backends accept **different config shapes**, by design — the JS backend
-is configured with the same fields as the web `createMediaCache(...)` call (see
-the §Web Full configuration surface above) and adds a required `storage`
-adapter. The native backend uses the renamed-for-native shape shown below
-(`MediaCacheConfig` from `media-cache-react-native`).
-
-Field-name differences to be aware of when switching between backends in the
-same app (`createReactNativeCache({ backends: { web, ios, android } })`):
-
-| Concept | Web / `createJSBackend` | Native / `createNativeBackend` |
-|---|---|---|
-| Cache size limit | `maxCacheSize` | `maxSizeBytes` |
-| Default TTL | `defaultTtl` (seconds) | `defaultTTL` (seconds) |
-| Sweep cadence | `cleanupInterval` (ms) | `cleanupIntervalMs` (ms) |
-| Concurrency cap | `concurrency: { maxConcurrent }` | `maxConcurrentDownloads` |
-| Cache identity | (storage-adapter-defined) | `name` + `location` (or `basePath`) |
+Both backends are intended to accept the **same** config shape — the JS backend
+takes the same fields as `createMediaCache(...)` plus a required `storage`
+adapter, and the native backend (`MediaCacheConfig` from
+`media-cache-react-native`) is meant to mirror it field-for-field. There are
+currently a handful of minor name discrepancies inherited from earlier
+iterations (e.g. `maxCacheSize` vs `maxSizeBytes`, `defaultTtl` vs
+`defaultTTL`, `cleanupInterval` vs `cleanupIntervalMs`,
+`concurrency: { maxConcurrent }` vs `maxConcurrentDownloads`) — these are
+queued to be aligned to a single canonical shape across both backends, see
+the cross-SDK alignment plan in `PRE_RELEASE_AUDIT.md` §L (stages B1 + B2).
+Once that lands, the same config object will drop into either backend
+unchanged (apart from the JS backend's `storage` requirement).
 
 Below is the **complete** native-backend config with every field at its
 default, annotated:
