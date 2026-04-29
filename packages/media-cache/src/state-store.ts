@@ -26,7 +26,20 @@ export type ResolveStatus = "idle" | "resolving" | "cached" | "downloading" | "e
 
 /** Extended entry with resolution state, used in the keyed store. */
 export interface StoreEntry extends CacheEntry {
-  uri: string | null;
+  /**
+   * Local file URI / data URI once the entry has been resolved (i.e. bytes
+   * are on disk). `null` while the entry is downloading or has only been
+   * registered as metadata (e.g. emitted by `entrySaved` before download
+   * completes for a chunked / streamed asset).
+   *
+   * Aligned with `CachedMedia.src` on every other binding (web `cache.get()`
+   * result, RN `useCachedMedia(...).src`, Capacitor watcher, Flutter
+   * `MediaCache.watch()` Stream, Swift / Kotlin `CachedMedia.src`). Renamed
+   * from `uri` to `src` in 2026-04-29 (Bucket B7) so the lower-level
+   * `useCachedEntry` hook returns the same field name as the higher-level
+   * `useCachedMedia`.
+   */
+  src: string | null;
   resolveStatus: ResolveStatus;
   progress: number | null;
   error: string | null;
@@ -127,7 +140,7 @@ const MUTATION_EVENTS = new Set<CacheEventType>([
 function metadataToStoreEntry(m: CacheEntry): StoreEntry {
   return {
     ...m,
-    uri: null,
+    src: null,
     resolveStatus: m.complete ? "cached" : "idle",
     progress: null,
     error: null,
@@ -159,7 +172,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
           const existing = (entries as Record<string, StoreEntry>)[m.key];
           record[m.key] = {
             ...metadataToStoreEntry(m),
-            uri: existing?.uri ?? null,
+            src: existing?.src ?? null,
             resolveStatus: existing?.resolveStatus ?? (m.complete ? "cached" : "idle"),
             progress: existing?.progress ?? null,
             error: existing?.error ?? null,
@@ -238,7 +251,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
     const key = options?.cacheKey ?? urlOrKey;
 
     const existing = (entries as Record<string, StoreEntry>)[key];
-    if (existing?.uri && existing.resolveStatus === "cached") return;
+    if (existing?.src && existing.resolveStatus === "cached") return;
     if (inFlightResolves.has(key)) return;
 
     // Mark as resolving
@@ -284,7 +297,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
         const updated = { ...(entries as Record<string, StoreEntry>) };
         updated[key] = {
           ...(freshMeta ? metadataToStoreEntry(freshMeta) : (current ?? mutable[key])),
-          uri: result.src,
+          src: result.src,
           resolveStatus: "cached" as const,
           progress: 1,
           error: null,

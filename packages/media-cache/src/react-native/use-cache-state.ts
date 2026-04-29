@@ -35,15 +35,17 @@ const EMPTY_ENTRY: StoreEntry = {
   version: null, storedHash: null, headers: {},
   bytesReceived: 0, totalBytes: null, complete: false, stale: false,
   signedUrlExpiresAt: null, score: 0, accessCount: 0, pinned: false,
-  uri: null, resolveStatus: "idle", progress: null, error: null,
+  src: null, resolveStatus: "idle", progress: null, error: null,
 };
 
 /**
  * Reactive hook that reads a cache entry from the store and
- * auto-triggers `resolve()` if the entry has no URI.
+ * auto-triggers `resolve()` if the entry has no on-disk bytes yet.
  *
  * Returns a `StoreEntry` with:
- * - `uri` — local file path when resolved
+ * - `src` — local file URI when resolved (cross-platform field name shared
+ *   with `useCachedMedia(...).src`, Capacitor watcher, Flutter
+ *   `MediaCache.watch()` Stream, etc.)
  * - `resolveStatus` — "idle" | "resolving" | "cached" | "downloading" | "error"
  * - `progress` — download progress (0-1) or null
  * - `error` — error message or null
@@ -69,10 +71,10 @@ export function useCachedEntry(
 
   useEffect(() => {
     if (!urlOrKey) return;
-    if (entry.uri && entry.resolveStatus === "cached") return;
+    if (entry.src && entry.resolveStatus === "cached") return;
     if (entry.resolveStatus === "resolving") return;
     store.resolve(urlOrKey, optionsRef.current);
-  }, [store, urlOrKey, entry.resolveStatus, entry.uri]);
+  }, [store, urlOrKey, entry.resolveStatus, entry.src]);
 
   return entry;
 }

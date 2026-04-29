@@ -48,7 +48,7 @@ export interface UseCachedMediaResult {
    *
    * - `"idle"` — no URL bound (or URL bound but no resolution attempted yet).
    * - `"downloading"` — `resolveStatus === "resolving"` or `"downloading"`.
-   * - `"cached"` — bytes are available on disk (`entry.uri` is set).
+   * - `"cached"` — bytes are available on disk (`entry.src` is set).
    * - `"error"` — most recent resolution failed.
    *
    * `"revalidating"` and `"revalidated"` are part of the shared enum for
@@ -105,7 +105,7 @@ export interface UseCachedMediaResult {
  * and consumers don't render against a placeholder URI).
  */
 function deriveVersion(entry: StoreEntry): string | null {
-  if (!entry.uri) return null;
+  if (!entry.src) return null;
   if (entry.etag) return entry.etag;
   if (entry.version) return entry.version;
   if (entry.size > 0 || entry.lastAccessedAt > 0) {
@@ -125,8 +125,8 @@ function stampUri(uri: string, version: string): string {
 /**
  * Build a JS-core {@link CachedMedia} from a {@link StoreEntry} so the RN
  * hook can return the same `entry` shape as every other framework
- * binding. Body methods read from the on-disk `entry.uri` via
- * `fetch(uri)`, which on React Native supports both `file://` paths
+ * binding. Body methods read from the on-disk `entry.src` via
+ * `fetch(src)`, which on React Native supports both `file://` paths
  * (iOS / Android) and `content://` (Android) URIs natively without
  * additional bridging — bytes flow through the platform networking layer
  * straight to JS, never re-crossing the TurboModule boundary.
@@ -147,7 +147,7 @@ function toCachedMedia(storeEntry: StoreEntry, src: string): CachedMedia {
   return {
     src,
     // RN file-backed entry never goes through "downloaded" / "passthrough"
-    // — once `entry.uri` is set, we have on-disk bytes and the canonical
+    // — once `entry.src` is set, we have on-disk bytes and the canonical
     // status is "cached". Revalidation flips the version stamp without
     // mutating this enum value (mirrors the Capacitor watcher).
     status: "cached",
@@ -198,7 +198,7 @@ export function useCachedMedia(
   const entry = useCachedEntry(store, url, options);
 
   const version = deriveVersion(entry);
-  const src = entry.uri && version ? stampUri(entry.uri, version) : entry.uri;
+  const src = entry.src && version ? stampUri(entry.src, version) : entry.src;
 
   const refresh = useCallback(() => {
     if (!url) return;
@@ -208,7 +208,7 @@ export function useCachedMedia(
   const loading =
     entry.resolveStatus === "resolving" ||
     entry.resolveStatus === "downloading" ||
-    (!!url && entry.resolveStatus === "idle" && !entry.uri);
+    (!!url && entry.resolveStatus === "idle" && !entry.src);
 
   const status = deriveStatus(url, entry);
   const error = useMemo<Error | null>(
@@ -216,14 +216,14 @@ export function useCachedMedia(
     [entry.error],
   );
   // Only build a CachedMedia once on-disk bytes are available — before
-  // that `entry.uri` is null and there's nothing for body methods to
+  // that `entry.src` is null and there's nothing for body methods to
   // read. We pass the *stamped* `src` (with `#v=...` fragment) rather
-  // than the raw `entry.uri` so `state.entry.src === state.src`,
+  // than the raw `entry.src` so `state.entry.src === state.src`,
   // matching the JS-core / Capacitor / Flutter contract. The fragment
   // is stripped by `fetch()` before opening the file, so body methods
   // still read the correct bytes from disk.
   const cachedMedia = useMemo<CachedMedia | null>(
-    () => (src && entry.uri ? toCachedMedia(entry, src) : null),
+    () => (src && entry.src ? toCachedMedia(entry, src) : null),
     [entry, src],
   );
 
@@ -251,7 +251,7 @@ function deriveStatus(
   if (entry.resolveStatus === "resolving" || entry.resolveStatus === "downloading") {
     return "downloading";
   }
-  if (entry.uri) return "cached";
+  if (entry.src) return "cached";
   if (url && entry.resolveStatus === "idle") return "downloading";
   return "idle";
 }

@@ -14,7 +14,7 @@ function makeStoreEntry(overrides: Partial<StoreEntry> = {}): StoreEntry {
     version: null, storedHash: null, headers: {},
     bytesReceived: 0, totalBytes: null, complete: false, stale: false,
     signedUrlExpiresAt: null, score: 0, accessCount: 0, pinned: false,
-    uri: null, resolveStatus: "idle", progress: null, error: null,
+    src: null, resolveStatus: "idle", progress: null, error: null,
     ...overrides,
   };
 }
@@ -129,7 +129,7 @@ describe("useCachedMedia", () => {
       store._setEntries({
         "https://cdn/s.jpg": makeStoreEntry({
           key: "https://cdn/s.jpg",
-          uri: "file:///cache/s.bin",
+          src: "file:///cache/s.bin",
           etag: "v1",
           resolveStatus: "cached",
         }),
@@ -158,7 +158,7 @@ describe("useCachedMedia", () => {
     store._setEntries({
       "https://cdn/etag.jpg": makeStoreEntry({
         key: "https://cdn/etag.jpg",
-        uri: "file:///cache/abc.bin",
+        src: "file:///cache/abc.bin",
         etag: "swr-v1",
         size: 1234,
         resolveStatus: "cached",
@@ -178,7 +178,7 @@ describe("useCachedMedia", () => {
     store._setEntries({
       "https://cdn/v.jpg": makeStoreEntry({
         key: "https://cdn/v.jpg",
-        uri: "file:///cache/v.bin",
+        src: "file:///cache/v.bin",
         etag: null,
         version: "plugin-stamp-7",
         size: 999,
@@ -198,7 +198,7 @@ describe("useCachedMedia", () => {
     store._setEntries({
       "https://cdn/fb.jpg": makeStoreEntry({
         key: "https://cdn/fb.jpg",
-        uri: "file:///cache/fb.bin",
+        src: "file:///cache/fb.bin",
         etag: null,
         version: null,
         size: 4096,
@@ -222,7 +222,7 @@ describe("useCachedMedia", () => {
     store._setEntries({
       "https://cdn/swr.jpg": makeStoreEntry({
         key: "https://cdn/swr.jpg",
-        uri: "file:///cache/swr.bin",
+        src: "file:///cache/swr.bin",
         etag: "swr-v1",
         size: 1024,
         resolveStatus: "cached",
@@ -241,7 +241,7 @@ describe("useCachedMedia", () => {
       store._setEntries({
         "https://cdn/swr.jpg": makeStoreEntry({
           key: "https://cdn/swr.jpg",
-          uri: "file:///cache/swr.bin",
+          src: "file:///cache/swr.bin",
           etag: "swr-v2",
           size: 2048,
           resolveStatus: "cached",
@@ -262,7 +262,7 @@ describe("useCachedMedia", () => {
     store._setEntries({
       "https://cdn/frag.jpg": makeStoreEntry({
         key: "https://cdn/frag.jpg",
-        uri: "file:///cache/frag.bin#stale-v=ignored",
+        src: "file:///cache/frag.bin#stale-v=ignored",
         etag: "real-v",
         resolveStatus: "cached",
       }),
@@ -282,7 +282,7 @@ describe("useCachedMedia", () => {
     store._setEntries({
       "https://cdn/blank.jpg": makeStoreEntry({
         key: "https://cdn/blank.jpg",
-        uri: "file:///cache/blank.bin",
+        src: "file:///cache/blank.bin",
         etag: null,
         version: null,
         size: 0,
@@ -325,7 +325,7 @@ describe("useCachedMedia", () => {
       "https://cdn/x.jpg": makeStoreEntry({
         key: "https://cdn/x.jpg",
         resolveStatus: "downloading",
-        uri: null,
+        src: null,
       }),
     });
     const { result, rerender } = renderHook(() =>
@@ -339,7 +339,7 @@ describe("useCachedMedia", () => {
         "https://cdn/x.jpg": makeStoreEntry({
           key: "https://cdn/x.jpg",
           resolveStatus: "cached",
-          uri: "file:///cache/x.bin",
+          src: "file:///cache/x.bin",
           etag: "v1",
           size: 42,
         }),
@@ -367,7 +367,7 @@ describe("useCachedMedia", () => {
     store._setEntries({
       "https://cdn/r.jpg": makeStoreEntry({
         key: "https://cdn/r.jpg",
-        uri: "file:///cache/r.bin",
+        src: "file:///cache/r.bin",
         etag: "v1",
         resolveStatus: "cached",
       }),

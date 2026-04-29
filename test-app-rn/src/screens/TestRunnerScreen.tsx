@@ -1680,16 +1680,16 @@ export function TestRunnerScreen() {
         function snapshotDerived(key: string) {
           const entry: StoreEntry | undefined =
             store.getSnapshot().entries[key];
-          if (!entry || !entry.uri) return { src: null, version: null };
+          if (!entry || !entry.src) return { src: null, version: null };
           let version: string | null = null;
           if (entry.etag) version = entry.etag;
           else if (entry.version) version = entry.version;
           else if (entry.size > 0 || entry.lastAccessedAt > 0) {
             version = `${entry.size}:${entry.lastAccessedAt}`;
           }
-          if (!version) return { src: entry.uri, version: null };
-          const hashIdx = entry.uri.indexOf('#');
-          const base = hashIdx >= 0 ? entry.uri.slice(0, hashIdx) : entry.uri;
+          if (!version) return { src: entry.src, version: null };
+          const hashIdx = entry.src.indexOf('#');
+          const base = hashIdx >= 0 ? entry.src.slice(0, hashIdx) : entry.src;
           return {
             src: `${base}#v=${encodeURIComponent(version)}`,
             version,
@@ -1699,12 +1699,10 @@ export function TestRunnerScreen() {
         // The actual `useCachedMedia` hook drives the store via
         // `store.resolve(url)` (under the hood: `useCachedEntry` →
         // `store.resolve` → `backend.get` → captures `result.src`). That
-        // `result.src` is what gets written into `entry.uri` in the snapshot
-        // (the StoreEntry retains the field name `uri` internally even
-        // though `BackendCachedMedia.src` is the wire-format key) and is
-        // the *only* path that populates it. Calling `backend.get` directly
-        // bypasses this step and leaves `entry.uri = null`, which would
-        // prevent any URI stamping — so this op must use the same
+        // `result.src` is what gets written into `entry.src` in the snapshot
+        // and is the *only* path that populates it. Calling `backend.get`
+        // directly bypasses this step and leaves `entry.src = null`, which
+        // would prevent any URI stamping — so this op must use the same
         // `store.resolve` API the hook uses.
         async function waitForResolveCached(
           key: string,
@@ -1713,7 +1711,7 @@ export function TestRunnerScreen() {
           const deadline = Date.now() + timeoutMs;
           while (Date.now() < deadline) {
             const e = store.getSnapshot().entries[key];
-            if (e?.uri && e.resolveStatus === 'cached') return e;
+            if (e?.src && e.resolveStatus === 'cached') return e;
             await new Promise((r) => setTimeout(r, 50));
           }
           return store.getSnapshot().entries[key] ?? null;
@@ -1725,7 +1723,7 @@ export function TestRunnerScreen() {
 
         try {
           // 1. Cold SWR resolve → primes cache with v1 + ETag "swr-v1" and
-          //    populates `entry.uri` via the resolve path.
+          //    populates `entry.src` via the resolve path.
           store.resolve(url, { strategy: 'stale-while-revalidate' });
           const e1 = await waitForResolveCached(key, 5000);
           if (!e1) {
@@ -1739,7 +1737,7 @@ export function TestRunnerScreen() {
           if (!v1.src || !v1.version) {
             return {
               ok: false,
-              error: `expected stamped src after cold resolve, got src=${v1.src} version=${v1.version} (uri=${e1.uri} etag=${e1.etag} size=${e1.size})`,
+              error: `expected stamped src after cold resolve, got src=${v1.src} version=${v1.version} (entry.src=${e1.src} etag=${e1.etag} size=${e1.size})`,
             };
           }
           if (!v1.src.includes('#v=')) {

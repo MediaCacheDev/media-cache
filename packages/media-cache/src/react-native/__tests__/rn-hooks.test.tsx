@@ -76,16 +76,16 @@ describe("useCachedVideo", () => {
     const { backend } = createMockBackend();
     const { result } = renderHook(() => useCachedVideo(backend, "https://cdn.example.com/video.mp4"));
     expect(result.current.loading).toBe(true);
-    expect(result.current.uri).toBeNull();
+    expect(result.current.src).toBeNull();
     expect(result.current.error).toBeNull();
   });
 
-  it("resolves with uri and sizeBytes after get() completes", async () => {
+  it("resolves with src and sizeBytes after get() completes", async () => {
     const { backend } = createMockBackend({ src: "/local/video.mp4", sizeBytes: 2048 });
     const { result } = renderHook(() => useCachedVideo(backend, "https://cdn.example.com/video.mp4"));
 
     await vi.waitFor(() => {
-      expect(result.current.uri).toBe("/local/video.mp4");
+      expect(result.current.src).toBe("/local/video.mp4");
     });
 
     expect(result.current.loading).toBe(false);
@@ -98,7 +98,7 @@ describe("useCachedVideo", () => {
     const { backend } = createMockBackend();
     const { result } = renderHook(() => useCachedVideo(backend, null));
     expect(result.current.loading).toBe(false);
-    expect(result.current.uri).toBeNull();
+    expect(result.current.src).toBeNull();
     expect(backend.get).not.toHaveBeenCalled();
   });
 
@@ -106,7 +106,7 @@ describe("useCachedVideo", () => {
     const { backend } = createMockBackend();
     const { result } = renderHook(() => useCachedVideo(backend, undefined));
     expect(result.current.loading).toBe(false);
-    expect(result.current.uri).toBeNull();
+    expect(result.current.src).toBeNull();
   });
 
   it("reports error on get() failure", async () => {
@@ -119,7 +119,7 @@ describe("useCachedVideo", () => {
 
     expect(result.current.error!.message).toBe("Network error");
     expect(result.current.loading).toBe(false);
-    expect(result.current.uri).toBeNull();
+    expect(result.current.src).toBeNull();
   });
 
   it("cancel() is callable", () => {
@@ -136,7 +136,7 @@ describe("useCachedVideo", () => {
     );
 
     await vi.waitFor(() => {
-      expect(result.current.uri).toBe("/v1.mp4");
+      expect(result.current.src).toBe("/v1.mp4");
     });
 
     rerender({ url: "https://cdn.example.com/v2.mp4" });

@@ -101,7 +101,7 @@ function backendEntryToStoreEntry(
     score: 0,
     accessCount: 0,
     pinned: e.pinned ?? false,
-    uri: existing?.uri ?? null,
+    src: existing?.src ?? null,
     resolveStatus: existing?.resolveStatus ?? (e.complete ? "cached" : "idle"),
     progress: existing?.progress ?? null,
     error: existing?.error ?? null,
@@ -429,7 +429,7 @@ export function createBackendCacheStore(
     const key = options?.cacheKey ?? urlOrKey;
 
     const existing = entriesMap[key];
-    if (existing?.uri && existing.resolveStatus === "cached") {
+    if (existing?.src && existing.resolveStatus === "cached") {
       // Check signed URL expiry — if still valid, no-op
       if (!existing.signedUrlExpiresAt || existing.signedUrlExpiresAt > Date.now() + SIGNED_URL_BUFFER_MS) {
         return;
@@ -477,7 +477,7 @@ export function createBackendCacheStore(
         if (freshEntry) {
           entriesMap[key] = {
             ...backendEntryToStoreEntry(freshEntry, current),
-            uri: result.src,
+            src: result.src,
             resolveStatus: "cached",
             progress: 1,
             error: null,
@@ -486,7 +486,7 @@ export function createBackendCacheStore(
         } else {
           entriesMap[key] = {
             ...(current ?? createPlaceholderEntry(key, urlOrKey)),
-            uri: result.src,
+            src: result.src,
             resolveStatus: "cached",
             progress: 1,
             error: null,
@@ -519,7 +519,7 @@ export function createBackendCacheStore(
             const current = entriesMap[key];
             entriesMap[key] = {
               ...(freshEntry ? backendEntryToStoreEntry(freshEntry, current) : (current ?? createPlaceholderEntry(key, urlOrKey))),
-              uri: retryResult.src,
+              src: retryResult.src,
               resolveStatus: "cached",
               progress: 1,
               error: null,
@@ -599,7 +599,7 @@ function createPlaceholderEntry(key: string, url: string): StoreEntry {
     storedHash: null, headers: {}, bytesReceived: 0, totalBytes: null,
     complete: false, stale: false, signedUrlExpiresAt: null,
     score: 0, accessCount: 0, pinned: false,
-    uri: null, resolveStatus: "idle", progress: null, error: null,
+    src: null, resolveStatus: "idle", progress: null, error: null,
   };
 }
 

@@ -258,7 +258,7 @@ describe("createCacheStore", () => {
 
     const entry = store.getSnapshot().entries[url];
     expect(entry).toBeDefined();
-    expect(entry.uri).toBeTruthy();
+    expect(entry.src).toBeTruthy();
     expect(entry.resolveStatus).toBe("cached");
     expect(entry.progress).toBe(1);
     expect(entry.error).toBeNull();

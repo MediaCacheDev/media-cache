@@ -8,7 +8,7 @@ export function useCachedVideo(
   options?: BackendGetOptions & { streaming?: boolean },
 ): UseCachedVideoResult {
   const [state, setState] = useState<{
-    uri: string | null;
+    src: string | null;
     loading: boolean;
     error: Error | null;
     bytesReceived: number;
@@ -16,7 +16,7 @@ export function useCachedVideo(
     percent: number | null;
     isComplete: boolean;
   }>({
-    uri: null,
+    src: null,
     loading: false,
     error: null,
     bytesReceived: 0,
@@ -38,7 +38,7 @@ export function useCachedVideo(
     let cancelled = false;
 
     setState({
-      uri: null,
+      src: null,
       loading: true,
       error: null,
       bytesReceived: 0,
@@ -74,7 +74,7 @@ export function useCachedVideo(
         if (cancelled) return;
         setState((prev) => ({
           ...prev,
-          uri: result.src,
+          src: result.src,
           loading: false,
           bytesReceived: result.sizeBytes,
           totalBytes: result.sizeBytes,
@@ -101,7 +101,7 @@ export function useCachedVideo(
   }, [url, backend]);
 
   return {
-    uri: state.uri,
+    src: state.src,
     loading: state.loading,
     error: state.error,
     bytesReceived: state.bytesReceived,
@@ -113,8 +113,14 @@ export function useCachedVideo(
 }
 
 export interface UseCachedVideoResult {
-  /** Local URI for the cached file. Null until ready. */
-  uri: string | null;
+  /**
+   * Local URI for the cached file. `null` until ready.
+   *
+   * Cross-platform field name shared with every other binding's
+   * `CachedMedia.src`, `useCachedMedia(...).src`, and `StoreEntry.src`.
+   * Drop directly onto `<Video source={{ uri: src }}>`.
+   */
+  src: string | null;
   loading: boolean;
   error: Error | null;
   bytesReceived: number;

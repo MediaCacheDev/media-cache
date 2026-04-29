@@ -4914,7 +4914,7 @@ function SecureImage({ assetKey }: { assetKey: string }) {
     },
   });
 
-  if (entry.uri) return <Image source={{ uri: entry.uri }} />;
+  if (entry.src) return <Image source={{ uri: entry.src }} />;
   return <ActivityIndicator />;
 }
 ```
@@ -5259,7 +5259,7 @@ Each `StoreEntry` in the snapshot tracks resolution state:
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `uri` | `string \| null` | Local file path once cached |
+| `src` | `string \| null` | Local file URI once cached (cross-platform field name shared with `useCachedMedia(...).src`, Capacitor watcher, Flutter `MediaCache.watch()` Stream, etc.) |
 | `resolveStatus` | `"idle" \| "resolving" \| "cached" \| "downloading" \| "error"` | Current state |
 | `progress` | `number \| null` | Download progress (0-1) |
 | `error` | `string \| null` | Error message on failure |

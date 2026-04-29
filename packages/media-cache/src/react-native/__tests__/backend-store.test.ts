@@ -371,7 +371,7 @@ describe("createBackendCacheStore", () => {
     await flush();
 
     const entry = store.getSnapshot().entries["shaped.mp4"];
-    expect(entry.uri).toBeNull();
+    expect(entry.src).toBeNull();
     expect(entry.resolveStatus).toBe("cached");
     expect(entry.progress).toBeNull();
     expect(entry.error).toBeNull();
@@ -590,7 +590,7 @@ describe("createBackendCacheStore", () => {
 
     const entry = store.getSnapshot().entries["photo.jpg"];
     expect(entry).toBeDefined();
-    expect(entry.uri).toBe("/cache/photo.jpg");
+    expect(entry.src).toBe("/cache/photo.jpg");
     expect(entry.resolveStatus).toBe("cached");
     expect(entry.progress).toBe(1);
     expect(entry.error).toBeNull();
@@ -673,7 +673,7 @@ describe("createBackendCacheStore", () => {
     );
 
     const entry = store.getSnapshot().entries["signed.jpg"];
-    expect(entry.uri).toBe("/cache/signed.jpg");
+    expect(entry.src).toBe("/cache/signed.jpg");
     expect(entry.signedUrlExpiresAt).toBeGreaterThan(Date.now());
   });
 

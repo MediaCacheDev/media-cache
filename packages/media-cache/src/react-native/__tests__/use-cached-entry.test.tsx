@@ -14,7 +14,7 @@ function makeStoreEntry(overrides: Partial<StoreEntry> = {}): StoreEntry {
     version: null, storedHash: null, headers: {},
     bytesReceived: 0, totalBytes: null, complete: false, stale: false,
     signedUrlExpiresAt: null, swrExpiresAt: null, score: 0, accessCount: 0, pinned: false,
-    uri: null, resolveStatus: "idle", progress: null, error: null,
+    src: null, resolveStatus: "idle", progress: null, error: null,
     ...overrides,
   };
 }
@@ -76,7 +76,7 @@ describe("useCachedEntry", () => {
 
     expect(result.current.key).toBe("");
     expect(result.current.resolveStatus).toBe("idle");
-    expect(result.current.uri).toBeNull();
+    expect(result.current.src).toBeNull();
     expect(store.resolve).not.toHaveBeenCalled();
   });
 
@@ -102,7 +102,7 @@ describe("useCachedEntry", () => {
       "photo.jpg": makeStoreEntry({
         key: "photo.jpg",
         url: "https://cdn/photo.jpg",
-        uri: "/cache/photo.jpg",
+        src: "/cache/photo.jpg",
         resolveStatus: "cached",
       }),
     });
@@ -139,7 +139,7 @@ describe("useCachedEntry", () => {
         "https://cdn/update.jpg": makeStoreEntry({
           key: "https://cdn/update.jpg",
           url: "https://cdn/update.jpg",
-          uri: "/cache/update.jpg",
+          src: "/cache/update.jpg",
           resolveStatus: "cached",
           progress: 1,
         }),
@@ -147,7 +147,7 @@ describe("useCachedEntry", () => {
       store._notify();
     });
 
-    expect(result.current.uri).toBe("/cache/update.jpg");
+    expect(result.current.src).toBe("/cache/update.jpg");
     expect(result.current.resolveStatus).toBe("cached");
     expect(result.current.progress).toBe(1);
   });
