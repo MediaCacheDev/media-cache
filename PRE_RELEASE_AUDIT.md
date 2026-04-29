@@ -48,6 +48,8 @@ Genuinely open items surfaced in the same sweep (now tracked in the progress tra
 | C14 | RN `useCachedEntry` does not subscribe to `entryRevalidated` — SWR background revalidation produces fresh bytes but the hook never re-renders | ✅ Closed (2026-04-26). `"entryRevalidated"` added to `CacheEventType` (`packages/media-cache/src/types.ts`), `ALL_EVENTS` + `MUTATION_EVENTS` (`packages/media-cache/src/state-store.ts`), `BackendEventType` (`packages/media-cache/src/react-native/backend.ts`), `BACKEND_TO_NATIVE_EVENT` (`media-cache-react-native/src/native-backend.ts`), `BACKEND_TO_CACHE_EVENT` (`packages/media-cache/src/react-native/backend-store.ts`, with handler that calls `refreshEntry(key)`), and `EVENT_MAP` (`packages/media-cache/src/react-native/js-backend.ts`). New high-level `useCachedMedia(store, url)` hook (`packages/media-cache/src/react-native/use-cached-media.ts`) stamps the URI with `#v=<stamp>` (etag → version → `size:lastAccessedAt` fallback) so `RCTImageLoader` busts its in-memory cache on every mutation. 10 Vitest cases in `__tests__/use-cached-media.test.tsx` + Detox `usecachedmedia-revalidation` case in `test-app-rn/e2e/cache-integration.test.ts` exercise the full C++ → native bridge → JS store → `src` flip path. |
 | C15 | Flutter `MediaCache.watch(url): Stream<CachedMediaState>` reactive SWR helper | ✅ Closed (2026-04-26). Public method on `MediaCache` (`flutter_media_cache/lib/src/media_cache_io.dart`) backed by testable core in `lib/src/watch_stream.dart` (`buildWatchStream` takes injected `getFn` / `getEntryFn` / `eventStreamFn`). Emits initial loading → resolved (path + `${cachedBytes}:${lastAccessedAt}` version) → re-emits on every `entryRevalidated` for the matching key with `cacheOnly` re-fetch. New `CachedMediaState` type exported from `lib/src/types.dart`. 11 unit tests in `test/watch_stream_test.dart` (no FFI/channel dependency) + 3 integration_test cases in `test-app-flutter/integration_test/media_cache_test.dart` (initial emit shape, SWR 200 → flipped version against `/etag/update`, cancel stops emissions). All 57 unit tests in `flutter_media_cache` pass. |
 | C16 | Capacitor `watchMedia(plugin, cacheId, url)` reactive SWR primitive (closes cross-framework parity with RN/Flutter) | ✅ Closed (2026-04-26). New `capacitor-media-cache/src/use-cached-media.ts` exports `watchMedia()` returning a framework-agnostic `MediaWatcher` (`subscribe` / `getSnapshot` / `refresh` / `destroy`) that works as a `useSyncExternalStore` source in React, a `customRef` in Vue, a `BehaviorSubject` in Angular, etc. — no framework peer-dep added. Stamps the resolved URI as `<file://…>#v=<version>` for `<img>` / `<video>` cache busting. Wires `plugin.on({eventType: 'entryRevalidated'})` (native filter) with `plugin.addListener('MediaCacheEvent', cb)` (broadcast); filters every event on `(cacheId, key, type)` to avoid cross-watcher fan-out. Revalidation re-fetches use `strategy: 'cache-only'` to read from disk without looping. `addListener('MediaCacheEvent', …)` overload added to `MediaCachePlugin` in `definitions.ts` along with new `MediaCacheEventPayload` type. 27 Vitest cases in `src/__tests__/use-cached-media.test.ts` cover initial state, version derivation (with + without entry), URI stamping (clean + with existing fragment + special chars), forwarding user options, version flip on revalidation, `cache-only` enforcement on re-fetch, ignored events (other cacheId / other key / non-revalidation type), `null` result handling, error surfacing, fallback version when `getEntry` returns null or throws, working unsubscribe, manual `refresh()`, idempotent `destroy()` detaching both the JS broadcast handler and the native filter, best-effort fallback when `plugin.on()` is unsupported, in-flight refresh coalescing, and snapshot identity stability. Maestro flow `test-app-ionic/.maestro/56-watchmedia-revalidation.yaml` drives the full path on a real iOS/Android device via the new `watchmedia-revalidation` test op in `TestRunnerPage.tsx` (primes cache → mounts watcher → triggers SWR via `/etag/update` → asserts version flipped + src flipped + `#v=` stamp present). All 97 Capacitor unit tests pass. |
+| C19 | README-only doc drift (Bucket A) after the Stage-5/6 + body-methods workstreams | ✅ Closed (2026-04-29). Eight concrete corrections landed in `README.md` (148 +, 19 −, code untouched): (1) **RN §Quick Start ~771-775** — replaced "JS backend accepts the same fields plus `storage`" claim with an explicit field-name diff table (`maxCacheSize` vs `maxSizeBytes`, `defaultTtl` vs `defaultTTL`, `cleanupInterval` vs `cleanupIntervalMs`, `concurrency: { maxConcurrent }` vs `maxConcurrentDownloads`, storage-adapter-derived identity vs `name`+`location`); (2) **RN `perStatusCode` example** — corrected the inline comment to the actual RN `StatusCodeRetryConfig` shape (`enabled` / `backoffDelay` / full lane fields) instead of the web 3-field shape; (3) **Flutter quick start** — added missing `await` to `cache.get(...)` calls (returns `Future<CachedMedia?>`) and `?.src` on the nullable result; (4) **Flutter retry comment + main RetryConfig example** — switched to the actual Dart class field names (`backoffDelayMs` / `maxBackoffDelayMs` with `Ms` suffix) + corrected the `StatusCodeRetryConfig` example to `enabled` / `backoffDelayMs` / `maxRetries`; (5) **Capacitor `resolveSignedUrl` signature** — replaced `(key) => string \| { url, expiresAt }` with the actual `SignedUrlResult \| Promise<SignedUrlResult>` (Capacitor doesn't accept a plain string); (6) **Capacitor §Configuration Reference `defaultTTL` row** — corrected the unit from "ms (0 = no expiry)" to "**seconds**, omitted = honour server headers, `0` = always revalidate, `>0` = explicit"; (7) **Body-method docs** — added new "Reading cached data directly (X)" subsections for **Flutter** (`data() / text() / json() / jsonList()`), **Ionic / Capacitor** (`data() / text() / json<T>()`), **iOS / Swift** (`data() / text() / json() / json<T: Decodable>()`), **Android / Kotlin** (`data() / text() / json() / jsonArray()`) with correct return types per binding; (8) **§Retry split** — broke "TypeScript (JS / Web / RN / Capacitor)" into separate **Web/Capacitor** and **React Native** examples (because RN's expanded `StatusCodeRetryConfig` differs from the web 3-field shape) + corrected the Dart retry example to `backoffDelayMs`. C++ `result.uri` left as-is (the C++ public surface deliberately kept `uri`; only the bindings renamed `uri → src`). All remaining cross-SDK shape differences (Bucket B) are intentional API differences logged in C20 below. |
+| C20 | Cross-SDK config + per-request **shape** alignment (Bucket B) | ⏳ Open. After C19 the README accurately documents what each SDK actually exposes, but six logical concepts still have *different shapes* on different bindings — user-facing parity gap. See **§K — Cross-SDK shape alignment plan** below for the staged proposal: (B1) field-name canonicalisation (`defaultTtl` ↔ `defaultTTL`; `maxCacheSize` ↔ `maxSizeBytes`; `cleanupInterval` ↔ `cleanupIntervalMs`; `concurrency.maxConcurrent` ↔ `maxConcurrentDownloads`); (B2) "use server headers" sentinel unification (`-1` vs `undefined`/`null`); (B3) `StatusCodeRetryConfig` shape unification (web 3-field vs RN expanded vs Flutter `Ms`-suffixed — three shapes today); (B4) `SignedUrlResolver` return-type unification (some accept plain `string`, some only `SignedUrlResult`, Swift is sync); (B5) `GetOptions` field-set parity (web has `body` / `method` / `signal` / `onCancel` / `filename` / `naming` / `version` / `priority`; native bridges expose tight, non-overlapping subsets); (B6) `CachedMedia.json()` return-type alignment (`Promise<T>` generic vs `JSONObject` vs `Map<String, dynamic>` vs `Any` / `Decodable`); plus (B7) `useCachedEntry` `StoreEntry.uri` retained the old name while `useCachedMedia` returns `{ src }` — minor RN-internal drift to resolve. Each is a breaking change on at least one SDK. Recommended sequencing: B1 + B2 (data-only renames, regenerate codegen, mass test-app updates) → B3 (retry surface widening, pre-release-only churn) → B4 + B6 (resolver / body-method shape) → B5 (per-request option parity, the largest cross-cutting change) → B7 (consolidate RN hook return types). |
 | C18 | RN `CachedMedia.data() / .text() / .json()` body methods — native fast path with bridgeless-new-arch parity | ✅ Closed (2026-04-28). Three-tier dispatch chain in `media-cache-react-native/src/jsi-bridge.ts` (`readCachedBytes`): (1) JSI fast path (`globalThis.__mc_readBytes`) — zero-copy `ArrayBuffer` backed by an mmap'd C++ buffer; (2) native bridge fallback (`readBytes` returning base64) — TurboModule `Spec` extended with `readBytes(instanceId, key): Promise<string>` (`NativeMediaCache.ts`), iOS impl uses `cache->mapFile` + `[NSData base64EncodedStringWithOptions:0]`, Android impl uses `cache.mapFile(key).buffer` + `android.util.Base64.NO_WRAP`, JS decodes via `base64ToArrayBuffer` (`atob` fast path + pure-JS fallback); (3) `fetch(src)` last-resort for non-RN runtimes only. JSI install on iOS now covers **bridgeless new arch** via `params.jsInvoker->invokeAsync(CallFunc&&)` scheduled from `getTurboModule:` (the only mechanism that works when `RCTBridge` is nil — `RuntimeExecutor` is Android-only on `ObjCTurboModule::InitParams`); old arch + new arch with bridge keep the synchronous `installJSI()` blocking-sync method for first-call latency. Android continues to use `javaScriptContextHolder.get()` from a sync TurboModule method (works in 0.76 bridgeless via the compat shim). 27 + 11 Vitest cases (`MediaCache.test.ts`, `jsi-bridge.test.ts`) cover all three tiers, JSI-over-bridge priority, base64 round-trip, and JSI-throws propagation. 7 Detox cases in `test-app-rn/e2e/cache-integration.test.ts` exercise `.data()` / `.text()` / `.json()` end-to-end on iOS + Android: byte-identical miss-vs-hit, JSI host fn installed on `globalThis`, the strict `body methods: actually dispatch through JSI (not fetch fallback)` case (spies on `globalThis.__mc_readBytes`, makes `fetch` throw), and a `body methods: native bridge fallback path also returns correct bytes` case that removes the JSI binding and asserts the base64 path returns identical bytes. All 69 RN iOS Detox + 69 RN Android Detox cases green (`make e2e-rn-ios` 2026-04-28). |
 | C17 | 17 Vitest failures across `packages/media-cache` from synthetic-fetch-error tests parking on the transport-lane retry loop (jsdom never fires `online`) | ✅ Closed (2026-04-26). Root cause: `classify(error)` in `packages/media-cache/src/retry.ts` treated *every* throw without an extractable status code as `lane: "transport"`, so `request: () => Promise.reject(new Error("Download failed"))`-style fixtures (the dominant pattern in network-failure tests) tripped the transport lane and either timed out at 5 s or asserted `resolveStatus: "resolving"` mid-loop. Fix: introduced exported `isTransportLike(error)` predicate that only classifies positively identifiable connectivity failures as transport — `NetworkTimeoutError` / `OfflineError`, `error.code` / `error.cause?.code` ∈ `{ECONNRESET, ECONNREFUSED, ECONNABORTED, ETIMEDOUT, ENOTFOUND, EAI_AGAIN, EAI_FAIL, EAI_NODATA, ENETUNREACH, ENETDOWN, EHOSTUNREACH, EHOSTDOWN, EPIPE, ECONNCLOSED, ESOCKETTIMEDOUT, EPROTO}`, `error.name === "NetworkError"` (DOMException), `TypeError` whose message matches `/failed to fetch|network ?error|load failed/i` (browser fetch transport markers), `Error` whose message matches `/network request failed/i` (RN polyfilled fetch), and any `Error.message` literally containing one of the TRANSPORT_ERRNO codes (covers `new Error("ECONNRESET")` test idioms). Anything else with no status code falls through to `lane: "http"` with `status: undefined`; under the default `maxRetries: 0` the loop exits on first attempt and the error propagates immediately (1 ms vs. ~7 s). Behaviour preserved for the Playwright transport-lane suite (`packages/media-cache/e2e/retry-reconnect.spec.ts`) and all C++ / Swift / Kotlin / Dart retry tests — those drive real `TypeError("Failed to fetch")` / `ECONNRESET` errors which still classify as transport. 20 new classifier-locking cases added to `packages/media-cache/src/__tests__/retry.test.ts` (positive: 11 transport shapes; negative: 7 application/HTTP shapes; behavioural: plain Error fails fast under default policy + transport-shaped error still parks on transport lane). Final count: 1317/1317 vitest pass (was 1280/1297) across `packages/media-cache`, `media-cache-react-native` (29/29), and `capacitor-media-cache` (97/97); suite duration 25s → 5s due to no more 7-second backoff hangs on synthetic errors. Zero new TS errors (56 pre-existing in unrelated test files preserved). |
 | C12 | `CacheSweepWorker` Robolectric scheduling test | ✅ Closed (2026-04-26). New `mediacache-android/src/test/java/com/mediacache/CacheSweepWorkerSchedulingTest.kt` (8 cases) drives `CacheSweepWorker.schedule(...)` / `cancel(...)` against `WorkManagerTestInitHelper`: no-op when both sweeps disabled, single periodic enqueue when proactive enabled, single periodic enqueue when only idle decay enabled, repeat-interval picks min of two enabled sweeps, WorkManager 15-min floor honoured (no `IllegalArgumentException`), `cancel(...)` removes the per-`basePath` unique work, two distinct `basePath`s produce independent unique-work entries (cancelling A leaves B), and `ExistingPeriodicWorkPolicy.UPDATE` keeps a single entry on re-`schedule(...)`. Run via `./gradlew :mediacache-android:testDebugUnitTest --tests "com.mediacache.CacheSweepWorkerSchedulingTest"`. |
@@ -443,4 +445,136 @@ Mirroring TEST_MATRIX §21e — same numbering:
 1. ✅ Done — C14 fix + RN `useCachedMedia` hook (2026-04-26).
 2. ✅ Done — Flutter `MediaCache.watch(url)` (2026-04-26).
 3. ✅ Done — Capacitor `watchMedia(plugin, cacheId, url)` (2026-04-26).
+
+---
+
+## L. Cross-SDK config + per-request shape alignment plan (2026-04-29)
+
+**Context.** After the C19 README sweep, the docs accurately describe what
+each binding actually exposes. But six logical concepts still have *different
+shapes* on different SDKs — every native binding is locally consistent, but a
+user moving between platforms (RN ↔ web ↔ Flutter ↔ Capacitor ↔ Swift ↔
+Kotlin) hits a different API for the same idea. This is the cross-SDK
+parity gap (Bucket B in the audit conversation). Each item below is a
+breaking change on at least one binding; we are pre-release with zero
+external users, so all of these are still cheap.
+
+### L0. Inventory of shape inconsistencies
+
+| # | Concept | Shape variations | Source-of-truth files |
+|---|---|---|---|
+| **B1** | Cache-init field names | Web: `defaultTtl` / `maxCacheSize` / `cleanupInterval` / `concurrency: { maxConcurrent }`. **Native (RN / Cap / Flutter / Swift / Kotlin):** `defaultTTL` / `maxSizeBytes` / `cleanupIntervalMs` / `maxConcurrentDownloads`. | `packages/media-cache/src/types.ts`; `media-cache-react-native/src/types.ts`; `capacitor-media-cache/src/definitions.ts`; `flutter_media_cache/lib/src/types.dart`; `MediaCacheKit/Sources/MediaCacheKit/MediaCache.swift`; `mediacache-android/.../MediaCache.kt`. |
+| **B2** | "Use server headers" sentinel for `defaultTTL` / per-request `ttl` | **JS / RN / Cap:** `undefined` / `null`. **Flutter:** `null`. **Swift / Kotlin:** **`-1`** sentinel. | Same as B1 — type / field comments. |
+| **B3** | `StatusCodeRetryConfig` shape | **Web / Capacitor / Swift / Kotlin (3 fields):** `retry` / `backoffMs` / `maxRetries`. **RN (full mirror):** `enabled` / `maxRetries` / `backoff` / `backoffDelay` / `maxBackoffDelay` / `backoffJitter` / `retryOnReconnect` / `reconnectWaitMs` / `maxReconnectRetries`. **Flutter (full mirror with `Ms` suffix):** `enabled` / `maxRetries` / `backoff` / `backoffDelayMs` / `maxBackoffDelayMs` / … . | `packages/media-cache/src/types.ts:293-297`; `capacitor-media-cache/src/definitions.ts:18-25`; `MediaCacheKit/.../MediaCache.swift:41-54`; `mediacache-android/.../MediaCache.kt:59-63`; `media-cache-react-native/src/types.ts:18-28`; `flutter_media_cache/lib/src/types.dart:60-97`. |
+| **B4** | `SignedUrlResolver` return type | **Web / RN:** `string \| SignedUrlResult \| Promise<string \| SignedUrlResult>`. **Capacitor:** `SignedUrlResult \| Promise<SignedUrlResult>` (no plain string). **Flutter:** `Future<SignedUrlResult>` only (sync return not allowed). **Swift:** synchronous `(String) -> SignedUrlResult` (closure, not async). **Kotlin:** `(String) -> SignedUrlResult`. | `packages/media-cache/src/types.ts:116-129`; `media-cache-react-native/src/types.ts:111-121`; `capacitor-media-cache/src/definitions.ts:51-56`; `flutter_media_cache/lib/src/types.dart`; `MediaCacheKit/.../MediaCache.swift:362-372`; `mediacache-android/.../MediaCache.kt:301-`. |
+| **B5** | `GetOptions` (per-request) field set | **Web `CacheRequestOptions`** is the superset: `body` / `method` / `signal` / `onCancel` / `onProgress` / `filename` / `naming` / `version` / `priority` / `strategy` / `ttl` / `tags` / `headers` / `cacheKey` / `pinned` / `includeQueryString` / `ignoreServerHeaders` / `resolveSignedUrl` / `retry`. **RN:** subset — no `signal` / `body` / `method` / `onCancel` / `filename` / `naming` / `version`. **Capacitor:** similar subset to RN. **Flutter:** subset *and* missing `pinned`. **Swift / Kotlin:** native subset (have `pinned`, no `priority` exposed even though C++ `GetOptions::priority` exists). | Same `types.ts` files for each binding. |
+| **B6** | `CachedMedia.json()` return type | **TS (web / RN / Cap):** `Promise<T>` generic. **Swift:** dual overload — `func json() throws -> Any` *and* `func json<T: Decodable>(_:) throws -> T`. **Kotlin:** `fun json(): JSONObject` + separate `fun jsonArray(): JSONArray`. **Dart:** `Future<Map<String, dynamic>>` + separate `Future<List<dynamic>> jsonList()`. | `packages/media-cache/src/types.ts`; `MediaCacheKit/.../MediaCache.swift:351-359`; `mediacache-android/.../MediaCache.kt:288-298`; `flutter_media_cache/lib/src/media_cache_io.dart:889-919`. |
+| **B7** | Lower-level RN snapshot `StoreEntry.uri` vs higher-level `CachedMedia.src` | `useCachedEntry` returns `StoreEntry` with `.uri` (legacy field, never renamed in Stage 5). `useCachedMedia` returns `{ src, … }`. Two fields on adjacent JS surface for the same concept. | `packages/media-cache/src/react-native/use-cache-state.ts:31-39`. |
+
+### L1. Staging order (recommended)
+
+The data-only renames (B1, B2, B7) land first because they're cheap and
+unblock everything downstream that has to refer to the new names. Surface
+shape changes (B3, B4, B5, B6) follow in dependency order.
+
+#### Stage B1 + B2 — Field-name canonicalisation + sentinel unification
+
+**Decision required up-front (chooses the one canonical name for every
+binding):**
+
+| Concept | Option α — **align native to web** | Option β — **align web to native** | Recommendation |
+|---|---|---|---|
+| Default TTL field | `defaultTtl` everywhere | `defaultTTL` everywhere | β — already 5/6 bindings |
+| Cache size | `maxCacheSize` | `maxSizeBytes` | β — explicit unit, 5/6 already |
+| Cleanup cadence | `cleanupInterval` (ms) | `cleanupIntervalMs` | β — explicit unit, 4/6 already |
+| Concurrency | `concurrency: { maxConcurrent }` | `maxConcurrentDownloads` (flat) | β — flat is friendlier in the bindings; web nesting was speculative |
+| "Use server headers" sentinel | `undefined` / `null` | `-1` | α — `undefined` is more idiomatic in TS/Dart and Swift/Kotlin Optional types support `nil`/`null` cleanly. Drop the `-1` magic number. |
+
+Rough scope (under recommendation):
+
+- **Web `MediaCacheConfig`** (`packages/media-cache/src/types.ts`): rename `defaultTtl → defaultTTL`, `maxCacheSize → maxSizeBytes`, `cleanupInterval → cleanupIntervalMs`, flatten `concurrency: { maxConcurrent } → maxConcurrentDownloads`. Update `media-cache.ts` consumers + `factory.ts`. ~25 sites in core.
+- **Swift / Kotlin** — switch the `-1`-as-sentinel TTL to `Optional<Int64>` (`Int64?`) / `Long?` and treat `nil` as "use headers". `0` continues to mean "always revalidate". Internal C++ wire still uses `-1`; the bindings' `toNative()` helpers translate. ~6 sites total.
+- **Codegen / wire compatibility:** the JSON sent to the C++ core uses the *unsuffixed* names today (`defaultTTL`, `maxSizeBytes`, `cleanupIntervalMs`, `maxConcurrentDownloads`). Aligning the **web JS binding** to native names means the JS wire payload is now consistent with every other binding — no special-casing in `MediaCacheConfigBridge`.
+- **Tests:** `packages/media-cache` Vitest suite (about 80 sites mention the four field names), demo site, all 5 tester apps' `TestRunnerScreen.tsx` / `TestRunnerPage.tsx`.
+- **README:** every "Full configuration surface" example + the §15c table; remove the C19 diff table introduced today (no longer applicable once the names match).
+- **Breaking changes called out in CHANGELOG:** 4 renames, 1 sentinel flip.
+- **Estimated effort:** 1 focused day.
+
+#### Stage B3 — `StatusCodeRetryConfig` shape unification
+
+**Decision required:**
+
+- **Option α (broad):** every binding adopts the **expanded** RN/Flutter shape (`enabled` / `maxRetries` / `backoff` / `backoffDelay` / `maxBackoffDelay` / `backoffJitter` / `retryOnReconnect` / `reconnectWaitMs` / `maxReconnectRetries`). Pros: any per-status override can override any RetryConfig field. Cons: 6 new fields the simple bindings (web/Cap/Swift/Kotlin) never had — most users will never use them.
+- **Option β (narrow):** every binding adopts the **3-field** web/Cap/Swift/Kotlin shape (`retry` / `backoffMs` / `maxRetries`); RN and Flutter drop their expanded fields. Pros: smallest surface, matches what the C++ core actually consumes. Cons: per-status overrides can't tune backoff curve / jitter / reconnect — but that's already silently true on 4/6 bindings, and we have no test or user request for that level of control.
+- **Recommendation:** **β** — narrow to the 3-field shape on all 6 bindings. Drop RN `StatusCodeRetryConfig` from `enabled`/`backoff`/etc. back to `retry`/`backoffMs`/`maxRetries`; same for Flutter. The C++ `RetryPolicy` already only honours `retry` / `backoffMs` / `maxRetries` per-status; the extra Flutter/RN fields were overkill that added a lie to the type signature.
+- **Files touched:** `media-cache-react-native/src/types.ts:18-28`; `flutter_media_cache/lib/src/types.dart:60-97` + JSON serialisation; tests + README. **Wire format unchanged.**
+- **Estimated effort:** half day.
+
+#### Stage B4 — `SignedUrlResolver` signature unification
+
+**Decision required:**
+
+- **Option α (everything async):** every binding requires the resolver to return a Promise/Future, even if the user has the result synchronously available. Pros: simplest signature. Cons: forces `Promise.resolve(…)` boilerplate in the synchronous case (very common — apps cache the signed URL in memory).
+- **Option β (allow sync or async, no plain string):** every binding accepts `SignedUrlResult | Promise<SignedUrlResult>` — Capacitor's current shape. Drop the plain-string overload from web + RN. Pros: cheap to convert. Cons: **breaking** for web/RN users who currently return a bare string.
+- **Option γ (allow sync or async, plain string still allowed):** every binding accepts `string | SignedUrlResult | Promise<string | SignedUrlResult>`. Pros: most permissive, no breakage to existing web/RN code. Cons: Swift/Kotlin/Flutter need to gain a string overload they don't currently support.
+- **Recommendation:** **β** — Capacitor's shape is the right minimum. Plain `string` is convenient but loses the `expiresAt` proactive-refresh hint, which is the whole point of the resolver. Drop it. Make Swift's resolver `async` to match (Swift `Sendable async` closure) so the runtime model is consistent everywhere.
+- **Files touched:** `packages/media-cache/src/types.ts:116-129` (drop string variant), `media-cache-react-native/src/types.ts:111-121` (drop string variant), `MediaCacheKit/.../MediaCache.swift:362-372` (`async` closure), all tests + README + tester-app callers, and the Stage 4 audit row C8 from §A7 if that ever called this surface.
+- **Estimated effort:** half day.
+
+#### Stage B5 — `GetOptions` field-set parity
+
+The biggest cross-cutting change. Two sub-decisions:
+
+1. **Which web-only fields graduate to native bindings?**
+   - `body` / `method` — only useful for non-GET requests; native cache pipelines only support GET (cf. retry section limitation). **Stay web-only.**
+   - `signal: AbortSignal` — already wired in JS core; native bindings could expose a `cancellationToken` equivalent. RN already supports cancellation via `DownloadHandle.cancel()` returned by the JS-level `MediaCache.get()`; the lower-level TurboModule doesn't take a signal. **Recommend: keep as-is — different abstraction (handle vs token), not a parity gap.**
+   - `onProgress` / `onCancel` — JS callbacks, not transferable across native bridges. **Stay web-only.**
+   - `filename` / `naming` / `version` — used by web's optional rename-on-store path; native cache key derivation handles these via `cacheKey`. **Stay web-only.**
+   - `priority` — exposed in C++ `GetOptions::priority`, surfaced on RN/web/Cap, **dropped on Swift / Kotlin / Flutter**. **Recommend: add to all native bindings.** ~2 fields × 3 bindings.
+2. **Which native-only quirks get cleaned up?**
+   - **Flutter `GetOptions` missing `pinned`** — already in C++ + every other binding. **Add to Flutter.**
+3. **Field-name canonicalisation already covered by B1.**
+
+- **Recommendation:** add `priority` to Swift + Kotlin + Flutter `GetOptions`; add `pinned` to Flutter `GetOptions`. Web-only fields stay web-only — they're inherently web-shaped (callbacks / signals / blob bodies). Document the line between "shared" and "web-only" in a §K-style appendix.
+- **Files touched:** `MediaCacheKit/.../MediaCache.swift` (`GetOptions`), `mediacache-android/.../MediaCache.kt`, `flutter_media_cache/lib/src/types.dart`, JSON serialisation in each, tests, README §Per-request options for those three SDKs.
+- **Estimated effort:** half day.
+
+#### Stage B6 — `CachedMedia.json()` return-type unification
+
+The TS bindings already have `Promise<T>` with a generic for typed JSON.
+Native bindings have ergonomic-but-divergent return types
+(`JSONObject`/`JSONArray` on Kotlin, `Map`/`List` on Dart, `Any`/`Decodable`
+on Swift). Two ways to converge:
+
+- **Option α — generic-typed JSON everywhere.** Add a generic to Kotlin (`fun <T> json(): T` parsing into a passed-in serializer or `Codable`-equivalent) and Flutter (`Future<T> json<T>(T Function(Map) fromJson)`). Aligns with `<T = unknown>()` on the TS side. Cons: Kotlin has no typed-JSON-decode primitive without bringing in Moshi/Kotlinx-Serialization (which would be a new public dep).
+- **Option β — keep platform-idiomatic shapes, document the split.** Each binding returns the most idiomatic type for the language. Pros: zero new deps, matches what users expect. Cons: cross-platform docs need to call out the difference (already done by the C19 README sweep).
+- **Recommendation:** **β.** This isn't drift, it's idiomatic API design. Align *naming* (every binding has `data() / text() / json() / jsonArray()|jsonList()`) — already done in C19. Don't try to force a generic JSON return on bindings whose host language doesn't have a free typed-decode primitive.
+- **Estimated effort:** zero — already aligned by name; just lock the inventory in a §15c-style table.
+
+#### Stage B7 — RN `StoreEntry.uri` → `src` rename
+
+Drop-in rename inside the JS core:
+
+- `packages/media-cache/src/react-native/use-cache-state.ts` (`StoreEntry.uri → src`).
+- `packages/media-cache/src/react-native/state-store.ts` (every projection that writes `uri`).
+- `packages/media-cache/src/react-native/__tests__/*` (~40 sites).
+- README §RN hooks examples (currently use `entry.uri` in the `useCachedEntry` example).
+- **Estimated effort:** 1 hour. Trivial mass-rename.
+
+### L2. Total cost & sequencing
+
+| Stage | Effort | Breaking | Pre-req |
+|---|---|---|---|
+| B1 | 1 day | yes (web) | — |
+| B2 | (folds into B1) | yes (Swift/Kotlin) | B1 |
+| B3 | half day | yes (RN/Flutter) | — |
+| B4 | half day | yes (web/RN) | — |
+| B5 | half day | yes (Swift/Kotlin/Flutter) | — |
+| B6 | zero | — | — |
+| B7 | 1 hour | yes (RN web/RN-native users of `useCachedEntry`) | — |
+
+**Total ≈ 2.5 days** focused work, all in the pre-release window. Each stage
+ships as one commit with regenerated codegen, full test runs across
+`pnpm test` + Vitest + tester-app E2E (`make e2e-ios e2e-android`), and a
+CHANGELOG entry under "Breaking changes — pre-release".
 

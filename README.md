@@ -768,11 +768,25 @@ Call `destroy()` to release native resources when a cache instance is no longer 
 
 ### Full configuration surface (React Native)
 
-Both backends accept the same shape. Below is the **complete** native-backend
-config (`MediaCacheConfig` from `media-cache-react-native`) with every field
-at its default, annotated. The JS backend (`createJSBackend`) accepts the
-same fields plus a `storage` adapter (see Web quick-start above for the JS
-config surface).
+The two backends accept **different config shapes**, by design — the JS backend
+is configured with the same fields as the web `createMediaCache(...)` call (see
+the §Web Full configuration surface above) and adds a required `storage`
+adapter. The native backend uses the renamed-for-native shape shown below
+(`MediaCacheConfig` from `media-cache-react-native`).
+
+Field-name differences to be aware of when switching between backends in the
+same app (`createReactNativeCache({ backends: { web, ios, android } })`):
+
+| Concept | Web / `createJSBackend` | Native / `createNativeBackend` |
+|---|---|---|
+| Cache size limit | `maxCacheSize` | `maxSizeBytes` |
+| Default TTL | `defaultTtl` (seconds) | `defaultTTL` (seconds) |
+| Sweep cadence | `cleanupInterval` (ms) | `cleanupIntervalMs` (ms) |
+| Concurrency cap | `concurrency: { maxConcurrent }` | `maxConcurrentDownloads` |
+| Cache identity | (storage-adapter-defined) | `name` + `location` (or `basePath`) |
+
+Below is the **complete** native-backend config with every field at its
+default, annotated:
 
 ```typescript
 import { createNativeBackend } from "media-cache-react-native"
@@ -805,7 +819,10 @@ const backend = createNativeBackend({
     reconnectWaitMs: -1,                               // -1 = unbounded
     maxReconnectRetries: 3,                            // -1 = unbounded
     perStatusCode: {
-      // 429: { retry: true, backoffMs: 5000, maxRetries: 10 },
+      // "429": { enabled: true, backoffDelay: 5000, maxRetries: 10 },
+      //         (StatusCodeRetryConfig in `media-cache-react-native` mirrors
+      //         the full RetryConfig field set so per-status overrides can
+      //         tune backoff curve, jitter, reconnect policy, etc.)
     },
   },
 
@@ -935,13 +952,13 @@ final cache = MediaCache(
   ),
 );
 
-// Fetch through the cache
-final result = cache.get('https://cdn.example.com/image.jpg');
-print(result.src);       // local file path
-print(result.fromCache); // true on subsequent calls
+// Fetch through the cache (`get` returns Future<CachedMedia?>)
+final result = await cache.get('https://cdn.example.com/image.jpg');
+print(result?.src);       // local file path
+print(result?.fromCache); // true on subsequent calls
 
 // With full options
-final result2 = cache.get(url, options: GetOptions(
+final result2 = await cache.get(url, options: GetOptions(
   strategy: CacheStrategy.networkFirst,
   ttl: 3600,
   tags: ['user-avatars'],
@@ -977,13 +994,13 @@ final cache = MediaCache(
       enabled: true,
       maxRetries: 0,                                  // HTTP lane — explicit opt-in
       backoff: RetryBackoff.exponential,              // fixed | exponential | linear
-      backoffDelay: 1000,
-      maxBackoffDelay: 60000,
+      backoffDelayMs: 1000,
+      maxBackoffDelayMs: 60000,
       backoffJitter: 0.2,
       retryOnReconnect: true,                         // wait for online before retrying transport failures
       reconnectWaitMs: -1,                            // -1 = unbounded
       maxReconnectRetries: 3,                         // -1 = unbounded
-      // perStatusCode: { 429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10) },
+      // perStatusCode: { 429: StatusCodeRetryConfig(enabled: true, backoffDelayMs: 5000, maxRetries: 10) },
     ),
 
     // ── Eviction ────────────────────────────────────────────────────
@@ -1026,7 +1043,7 @@ Every field optional. Item-level `retry` shallow-merges onto cache-level
 `retry`.
 
 ```dart
-final result = cache.get(url, options: GetOptions(
+final result = await cache.get(url, options: GetOptions(
   strategy: CacheStrategy.cacheFirst,                 // overrides defaultStrategy
   ttl: null,                                          // seconds; null = inherit
   cacheKey: null,                                     // override derived key
@@ -1038,6 +1055,28 @@ final result = cache.get(url, options: GetOptions(
   retry: null,                                        // RetryConfig — shallow-merge onto cache.retry
 ));
 ```
+
+### Reading cached data directly (Flutter)
+
+`CachedMedia` exposes body readers that mirror the web / RN API for non-media
+payloads (JSON configs, text, raw bytes). All four are async and decode the
+file at `result.src` exactly once — repeated calls on the same `CachedMedia`
+re-read the file each time, so cache the decoded value yourself if you call
+the same reader more than once on the same response.
+
+```dart
+final result = await cache.get('https://api.example.com/config.json');
+if (result != null) {
+  final Uint8List bytes = await result.data();
+  final String body  = await result.text();
+  final Map<String, dynamic> json = await result.json();
+  final List<dynamic>        list = await result.jsonList();
+}
+```
+
+`json()` returns `Future<Map<String, dynamic>>` and throws if the body is a
+top-level array; `jsonList()` is the array equivalent. Both throw
+`FormatException` on malformed JSON.
 
 ### Cache-Backed Video Player
 
@@ -1624,7 +1663,7 @@ const { cacheId } = await MediaCache.create({
     videoChunking: { enabled: false, chunkSizeBytes: 2 * 1024 * 1024, defaultEvictionGranularity: 'video' },
 
     // ── Signed URLs & plugins ─────────────────────────────────────────
-    resolveSignedUrl: undefined,                         // (key) => string | { url, expiresAt } — config-level; runs in JS
+    resolveSignedUrl: undefined,                         // (key) => SignedUrlResult | Promise<SignedUrlResult>; SignedUrlResult = { url: string; expiresAt: number } — runs in JS
     plugins: [],                                         // ['my-encrypt'] or [{ type: 'my-encrypt', key: 42 }] — references native C++ factories
 
     // ── Per-platform overrides (each shape mirrors the keys above) ────
@@ -1680,7 +1719,7 @@ const result = await MediaCache.get({
 | `basePath` | `string` | — | Native | Full path override (ignores `name`) |
 | `maxSizeBytes` | `number` | `500MB` | All | Maximum cache size |
 | `defaultStrategy` | `CacheStrategy` | `'cache-first'` | All | Default get() strategy |
-| `defaultTTL` | `number` | `0` | All | Default TTL in ms (0 = no expiry) |
+| `defaultTTL` | `number` | — | All | Default TTL in **seconds**. Omitted = honour server `Cache-Control` / `Expires` headers; `0` = always revalidate; `>0` = explicit per-cache default. Per-request `options.ttl` overrides this. |
 | `maxConcurrentDownloads` | `number` | `0` | All | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
 | `debug` | `boolean` | `false` | All | Enable debug logging |
 | `evictionPolicy` | `'lru' \| 'lfu' \| 'decay'` | `'decay'` | All | Eviction policy type |
@@ -1691,6 +1730,23 @@ const result = await MediaCache.get({
 | `includeQueryString` | `boolean` | `true` | All | Include URL query-string parameters in derived cache keys. Set to `false` if signed URL tokens are passed directly in the URL (without `resolveSignedUrl`) to prevent token churn from creating duplicate entries. Can be overridden per-request via `get()` options. |
 | `web.storage` | `WebStorageAdapter` | IndexedDB | Web | Pluggable web storage |
 | `web.evictionPolicy` | `string \| WebEvictionPolicy` | — | Web | Object-style eviction (web only) |
+
+### Reading cached data directly (Ionic / Capacitor)
+
+`CachedMedia` returned from `MediaCache.get(...)` exposes body readers that
+mirror the web / RN / Flutter API for non-media payloads.
+
+```typescript
+const result = await MediaCache.get({ cacheId, url: "https://api.example.com/config.json" });
+
+const buf:    ArrayBuffer = await result.data();
+const body:   string      = await result.text();
+const config: { version: number } = await result.json<{ version: number }>();
+```
+
+All three are async and read the cached file once per call. On Web the read
+goes through the configured `WebStorageAdapter`; on iOS / Android the bridge
+returns bytes from the native cache.
 
 ### Cleanup
 
@@ -1807,6 +1863,25 @@ let result = try cache.get(url, options: GetOptions(
 ))
 ```
 
+### Reading cached data directly (iOS / Swift)
+
+`CachedMedia` exposes body readers that mirror the web / RN / Flutter API
+for non-media payloads. All four read the file at `result.src` synchronously
+and throw on I/O / decode errors.
+
+```swift
+struct AppConfig: Decodable { let version: Int }
+
+let result = try cache.get("https://api.example.com/config.json")
+
+let bytes:  Data       = try result.data()                   // mmap-backed when safe
+let body:   String     = try result.text()                   // UTF-8
+let any:    Any        = try result.json()                   // JSONSerialization
+let typed:  AppConfig  = try result.json(AppConfig.self)     // JSONDecoder
+```
+
+The two `json()` overloads cover both untyped (`Any`) and `Decodable` cases.
+
 ---
 
 ## Quick Start — Android (Native)
@@ -1921,6 +1996,24 @@ val result = cache.get(url, GetOptions(
     retry = null,                                       // RetryConfig — shallow-merge onto cache.retry
 ))
 ```
+
+### Reading cached data directly (Android / Kotlin)
+
+`CachedMedia` exposes body readers that mirror the web / RN / Flutter API
+for non-media payloads. All four read the file at `result.src` synchronously
+on the calling thread — call them off the main thread.
+
+```kotlin
+val result = cache.get("https://api.example.com/config.json")
+
+val bytes: ByteArray = result.data()                       // raw bytes
+val body:  String    = result.text()                       // UTF-8 (override via charset arg)
+val obj:   JSONObject = result.json()                      // top-level object
+val arr:   JSONArray  = result.jsonArray()                 // top-level array
+```
+
+`json()` and `jsonArray()` throw `org.json.JSONException` on malformed input
+or shape mismatch (e.g. calling `json()` on an array body).
 
 ---
 
@@ -5048,7 +5141,7 @@ val cache = MediaCache(config)
 cache.get(url, GetOptions(retry = RetryConfig(maxRetries = 2)))
 ```
 
-**TypeScript (JS / Web / RN / Capacitor)**
+**TypeScript (JS / Web / Capacitor)**
 
 ```ts
 const cache = createMediaCache({
@@ -5070,7 +5163,39 @@ const cache = createMediaCache({
 await cache.get(url, { retry: { maxRetries: 2 } });
 ```
 
+**TypeScript (React Native — `media-cache-react-native`)**
+
+The outer `RetryConfig` matches the web shape; the inner `StatusCodeRetryConfig`
+in `media-cache-react-native` is an **expanded** mirror of `RetryConfig` so
+per-status overrides can tune backoff curve, jitter, and reconnect policy
+(unlike the 3-field web shape).
+
+```ts
+import { createNativeBackend } from "media-cache-react-native";
+
+createNativeBackend({
+  retry: {
+    maxRetries: 5,
+    backoff: 'exponential',
+    backoffDelay: 1000,
+    backoffJitter: 0.2,
+    retryOnReconnect: true,
+    reconnectWaitMs: -1,
+    perStatusCode: {
+      "429": { enabled: true, backoffDelay: 5000, maxRetries: 10, backoff: 'exponential' },
+      "403": { enabled: true },
+      "500": { enabled: false },
+    },
+  },
+});
+```
+
 **Dart (Flutter)**
+
+Flutter's retry-config field names use a `Ms` suffix for time fields
+(`backoffDelayMs`, `maxBackoffDelayMs`) so the unit is unambiguous; the JSON
+sent to the native core uses the unsuffixed names (`backoffDelay`, etc.) for
+parity with every other binding.
 
 ```dart
 final cache = await MediaCache.init(CacheConfig(
@@ -5078,10 +5203,14 @@ final cache = await MediaCache.init(CacheConfig(
   retry: RetryConfig(
     maxRetries: 5,
     backoff: RetryBackoff.exponential,
-    backoffDelay: 1000,
+    backoffDelayMs: 1000,
     backoffJitter: 0.2,
     retryOnReconnect: true,
     reconnectWaitMs: -1,
+    perStatusCode: const {
+      429: StatusCodeRetryConfig(enabled: true, backoffDelayMs: 5000, maxRetries: 10),
+      500: StatusCodeRetryConfig(enabled: false),
+    },
   ),
 ));
 ```
