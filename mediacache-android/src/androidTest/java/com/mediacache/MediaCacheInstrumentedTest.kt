@@ -804,4 +804,104 @@ class MediaCacheInstrumentedTest {
             for (id in listenerIds) cache.removeEventListener(id)
         }
     }
+
+    // ─── §C20-B5 GetOptions per-request shape — priority anchor ──
+    //
+    // Swift / Flutter / Capacitor / RN all have parallel `priority`
+    // tests in their respective harnesses. This is the Kotlin-side
+    // anchor closing the field-set parity gap from PRE_RELEASE_AUDIT.md
+    // §C20-B5. With `maxConcurrentDownloads = 1` the C++ download
+    // manager runs a single worker, so the priority queue's `top()`
+    // ordering is the only thing that decides which pending request
+    // runs next. We park the slot on a slow blocker, then enqueue
+    // three siblings at low → normal → high in inverse priority order
+    // so the assertion proves priority — not enqueue-order — drives
+    // completion. Pinned eviction-resistance is already covered by
+    // EvictionInstrumentedTest.pinnedEntrySurvivesEviction.
+    @Test
+    fun priorityOrderingDrivesQueueOrder() {
+        // Replace the default cache (maxConcurrentDownloads = 0 →
+        // unlimited) with one that has a single worker. The setUp/
+        // tearDown helpers will still clean basePath/server.
+        cache.destroy()
+        val priorityBasePath = File(
+            InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+            "test_mc_priority_${System.nanoTime()}"
+        ).absolutePath
+        val priorityCache = MediaCache(CacheConfig(
+            basePath = priorityBasePath,
+            maxSizeBytes = 10L * 1024 * 1024,
+            defaultStrategy = CacheStrategy.CACHE_FIRST,
+            maxConcurrentDownloads = 1,
+        ))
+
+        try {
+            // 4 server-side responses — blocker takes 1.0 s on the wire,
+            // others return immediately. The queue inside the C++ engine
+            // must therefore order them by `req.priority`.
+            server.enqueue(MockResponse()
+                .setBody("blocker")
+                .setResponseCode(200)
+                .setBodyDelay(1000, TimeUnit.MILLISECONDS))
+            server.enqueue(MockResponse().setBody("low").setResponseCode(200))
+            server.enqueue(MockResponse().setBody("normal").setResponseCode(200))
+            server.enqueue(MockResponse().setBody("high").setResponseCode(200))
+
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+            val order = java.util.Collections.synchronizedList(mutableListOf<String>())
+
+            // Park slot 0 on the blocker first so the queue actually has
+            // pending work for priority to act on. Use NORMAL so it
+            // doesn't accidentally get bumped if a later HIGH request
+            // beats it to the queue.
+            val blockerFuture = pool.submit {
+                priorityCache.getBlocking(
+                    server.url("/blocker.txt").toString(),
+                    GetOptions(priority = DownloadPriority.NORMAL),
+                )
+            }
+            // Tiny yield so the worker actually picks up the blocker
+            // before we enqueue the priority-ordered siblings.
+            Thread.sleep(50)
+
+            // Submit in inverse priority order on purpose: enqueue order
+            // is low → normal → high but completion order should reorder
+            // to high → normal → low because of the C++ priority queue.
+            val followUps = listOf(
+                Triple("/low.txt", DownloadPriority.LOW, "low"),
+                Triple("/normal.txt", DownloadPriority.NORMAL, "normal"),
+                Triple("/high.txt", DownloadPriority.HIGH, "high"),
+            ).map { (path, prio, tag) ->
+                pool.submit {
+                    priorityCache.getBlocking(
+                        server.url(path).toString(),
+                        GetOptions(priority = prio),
+                    )
+                    order.add(tag)
+                }
+            }
+
+            // Must be > 1.0 s blocker delay + 3 instant responses, with
+            // headroom for thread scheduling on slow CI hosts.
+            blockerFuture.get(10, TimeUnit.SECONDS)
+            for (f in followUps) f.get(10, TimeUnit.SECONDS)
+            pool.shutdown()
+
+            assertEquals(
+                "expected priority queue to reorder pending work to high → normal → low, got $order",
+                listOf("high", "normal", "low"),
+                order.toList(),
+            )
+        } finally {
+            priorityCache.destroy()
+            File(priorityBasePath).deleteRecursively()
+            // Re-create the default `cache` so tearDown's destroy() call
+            // is a no-op rather than NPE.
+            cache = MediaCache(CacheConfig(
+                basePath = basePath,
+                maxSizeBytes = 10L * 1024 * 1024,
+                defaultStrategy = CacheStrategy.CACHE_FIRST,
+            ))
+        }
+    }
 }

@@ -1,0 +1,21 @@
+# Dispatches op 'getoptions-pinned-survives-eviction'. Verifies that an
+# entry fetched with `GetOptions.pinned: true` survives forced eviction —
+# the C++ engine's eviction manager must read `pinned` from the per-request
+# options struct (mc_get_options_t.pinned) and skip pinned entries when
+# selecting candidates. Capacitor parity test for the equivalent native
+# cases in MediaCacheTests.swift / EvictionInstrumentedTest.kt and the RN
+# `getoptions-pinned-survives-eviction` op. Closed by Bucket B5 of the
+# cross-SDK config + per-request shape alignment (see PRE_RELEASE_AUDIT.md
+# §C20-B5).
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/getoptions-pinned-survives-eviction"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 25000
+- assertVisible: "RESULT OK"

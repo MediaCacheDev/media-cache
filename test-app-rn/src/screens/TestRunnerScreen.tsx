@@ -2137,6 +2137,122 @@ export function TestRunnerScreen() {
       },
     },
 
+    // ── GetOptions.pinned + GetOptions.priority — per-request fields ──
+    //
+    // B5 of the cross-SDK config + per-request shape alignment closed
+    // the parity gap on these two fields (priority added to Swift /
+    // Kotlin / Flutter / Capacitor; pinned added to Flutter — see
+    // PRE_RELEASE_AUDIT.md §C20-B5). These ops are the RN-side e2e
+    // anchors that the CLI runner asserts against in
+    // `e2e/cache-integration.test.ts`.
+    //
+    // Mirrors:
+    //   • Swift  — MediaCacheTests.testGetWithPinnedOption / testPriorityOrdering
+    //   • Kotlin — MediaCacheInstrumentedTest.getPinnedOptionPinsEntry / priorityOrdering
+    //   • Flutter — integration_test/get_options_test.dart
+    {
+      id: 'getoptions-pinned-survives-eviction',
+      label: 'GetOptions.pinned: pinned-at-fetch entry survives eviction',
+      fn: async () => {
+        // Budget sized so the pinned 20 KB asset + 1 unpinned 30 KB
+        // asset fits but a 4th get forces eviction. With pinned/a
+        // protected, only free/* should be evicted.
+        const mc = await MediaCache.create({
+          name: `getopts_pinned_${Date.now()}`,
+          maxSizeBytes: 60 * 1024,
+        });
+        try {
+          const urlFor = (path: string, tag: string) =>
+            `${TEST_SERVER}${path}?pinned=${tag}-${Date.now()}`;
+          // a is /image/a (20 KB) and pinned at fetch-time.
+          await mc.get(urlFor('/image/a', 'a'), {
+            pinned: true,
+            cacheKey: 'pinned/a',
+          });
+          // b/c/d are 30 KB each (/image/c) — three of those plus
+          // pinned/a is well over 60 KB so eviction is forced.
+          await mc.get(urlFor('/image/c', 'b'), { cacheKey: 'free/b' });
+          await mc.get(urlFor('/image/c', 'c'), { cacheKey: 'free/c' });
+          await mc.get(urlFor('/image/c', 'd'), { cacheKey: 'free/d' });
+
+          const hasPinnedA = await mc.has('pinned/a');
+          const hasFreeB = await mc.has('free/b');
+          const hasFreeC = await mc.has('free/c');
+          const hasFreeD = await mc.has('free/d');
+          const entryA = await mc.getEntry('pinned/a');
+          const pinnedFlag = entryA?.pinned === true;
+          // At least one free/* entry must have been evicted to prove
+          // the cache actually exceeded budget; pinned/a must survive.
+          const someFreeEvicted = !(hasFreeB && hasFreeC && hasFreeD);
+          return {
+            ok: hasPinnedA && pinnedFlag && someFreeEvicted,
+            data: {
+              hasPinnedA,
+              pinnedFlag,
+              hasFreeB,
+              hasFreeC,
+              hasFreeD,
+              someFreeEvicted,
+            },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    {
+      id: 'getoptions-priority-ordering',
+      label: 'GetOptions.priority: high finishes before normal before low',
+      fn: async () => {
+        // maxConcurrentDownloads=1 forces the C++ download manager to
+        // serialise — only one slot, so priorities determine queue
+        // order. We park the slot on a slow blocker first, then
+        // enqueue three siblings at low/normal/high so the queue must
+        // re-order them before the blocker finishes.
+        const mc = await MediaCache.create({
+          name: `getopts_prio_${Date.now()}`,
+          maxConcurrentDownloads: 1,
+        });
+        try {
+          const tag = `${Date.now()}`;
+          const blockerUrl =
+            `${TEST_SERVER}/image/a?prio=blocker-${tag}&__delay_ms=1500`;
+          const lowUrl = `${TEST_SERVER}/image/a?prio=low-${tag}`;
+          const normalUrl = `${TEST_SERVER}/image/a?prio=normal-${tag}`;
+          const highUrl = `${TEST_SERVER}/image/a?prio=high-${tag}`;
+
+          const order: string[] = [];
+          const blocker = mc.get(blockerUrl, { priority: 'normal' });
+          // Yield once so the blocker actually starts before we enqueue.
+          await new Promise((res) => setTimeout(res, 50));
+          // Enqueue in inverse priority order so the assertion proves
+          // priority — not enqueue-order — drives completion.
+          const lowP = mc.get(lowUrl, { priority: 'low' }).then(() => {
+            order.push('low');
+          });
+          const normalP = mc.get(normalUrl, { priority: 'normal' }).then(() => {
+            order.push('normal');
+          });
+          const highP = mc.get(highUrl, { priority: 'high' }).then(() => {
+            order.push('high');
+          });
+          await Promise.all([blocker, lowP, normalP, highP]);
+
+          const orderOk =
+            order.length === 3 &&
+            order[0] === 'high' &&
+            order[1] === 'normal' &&
+            order[2] === 'low';
+          return {
+            ok: orderOk,
+            data: { order },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+
     // ── CachedMedia body methods (data() / text() / json()) ───────
     //
     // Drive the post-Stage-6 body-reader API end-to-end through the real

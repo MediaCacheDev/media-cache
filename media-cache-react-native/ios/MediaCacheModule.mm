@@ -599,6 +599,19 @@ RCT_EXPORT_METHOD(get:(double)instanceId
 
             opts.pinned = options[@"pinned"] ? [options[@"pinned"] boolValue] : false;
 
+            // Per-request download priority (Bucket B5 — closes the gap where
+            // the JS layer was sending an int but the bridge wasn't reading it).
+            // JS maps 'high'/'normal'/'low'/'background' → 0/1/2/3 (see
+            // PRIORITY_MAP in MediaCache.ts), matching the C++ DownloadPriority
+            // enum order. Anything outside 0..3 falls through to the C++ default
+            // (Normal) — same range check the JNI bridge uses on Android.
+            if (options[@"priority"]) {
+                int p = [options[@"priority"] intValue];
+                if (p >= 0 && p <= 3) {
+                    opts.priority = static_cast<mediacache::DownloadPriority>(p);
+                }
+            }
+
             if (options[@"includeQueryString"]) {
                 opts.includeQueryString = [options[@"includeQueryString"] boolValue] ? 1 : 0;
             }

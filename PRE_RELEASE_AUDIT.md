@@ -755,6 +755,66 @@ on Swift). Two ways to converge:
 > `packages/media-cache` and `media-cache-react-native` (modulo pre-existing
 > `@types/react` and `CachedVideo` lints which are tracked separately).
 
+#### Stage B5 + B-pinned — cross-platform E2E coverage for `priority` / `pinned`
+
+> **Added 2026-04-29.** Once §B5 closed the `GetOptions` field-set parity
+> on Swift / Kotlin / Flutter / Capacitor (added `priority` everywhere;
+> added `pinned` to Flutter), four of the six bindings still had no
+> end-to-end test that *exercised* those fields against a real native
+> engine. Web had `queue.test.ts` "processes high priority before low
+> priority" for `priority`, and `pin-unpin.test.ts` + `eviction-policy.test.ts`
+> "Pinned entries" for `pinned`; Swift/Kotlin had `pinned` covered via
+> `MediaCacheEvictionTests.testPinnedEntrySurvivesEviction` /
+> `EvictionInstrumentedTest.pinnedEntrySurvivesEviction`. Everything else
+> was untested. Eight new E2E cases land here:
+>
+> **Priority queue ordering** — same shape on every binding: configure
+> a cache with `maxConcurrentDownloads = 1`, park slot 0 with a slow
+> blocker (server-side `__delay_ms=1500` for JS bindings, `setBodyDelay`
+> on `MockWebServer` for Kotlin, `enqueue(_, delay:)` on the SwiftPM
+> `TestHTTPServer` for Swift), then enqueue three siblings at low /
+> normal / high in inverse priority order and assert completion order
+> = `[high, normal, low]`. This proves the C++ `DownloadManager`'s
+> `priority_queue<QueueEntry>::top()` ordering is wired through every
+> binding's `mc_get_options_t.priority` mapping.
+>
+> | Binding | Test |
+> |---|---|
+> | Swift  | `MediaCacheKitTests/MediaCacheTests.swift::MediaCacheGetOptionsTests.testPriorityOrderingDrivesQueueOrder` |
+> | Kotlin | `mediacache-android/src/androidTest/java/com/mediacache/MediaCacheInstrumentedTest.kt::priorityOrderingDrivesQueueOrder` |
+> | RN     | `test-app-rn/src/screens/TestRunnerScreen.tsx::getoptions-priority-ordering` op + `test-app-rn/e2e/cache-integration.test.ts` "GetOptions.priority: high → normal → low …" |
+> | Capacitor | `test-app-ionic/src/pages/TestRunnerPage.tsx::getoptions-priority-ordering` op + `.maestro/58-getoptions-priority-ordering.yaml` flow |
+> | Flutter | `test-app-flutter/integration_test/get_options_test.dart` "GetOptions(priority): high → normal → low …" |
+>
+> **Pinned eviction-resistance via `GetOptions.pinned: true`** — same
+> shape on RN / Capacitor / Flutter (Swift + Kotlin already had
+> equivalent cases): cache sized so the pinned 20 KB asset + one
+> 30 KB sibling fits but the 4th `get()` forces eviction. Pin asset A
+> at fetch time via `GetOptions.pinned: true`, fetch B/C/D unpinned,
+> assert `has(pinned/a) === true` + `getEntry(pinned/a).pinned === true`
+> + at least one `free/*` entry was evicted. This is the canonical
+> regression guard for the pre-B5 Flutter bug where `mc_get_options_t.pinned`
+> was hardcoded to `0` at the C ↔ Dart FFI boundary.
+>
+> | Binding | Test |
+> |---|---|
+> | RN     | `test-app-rn/src/screens/TestRunnerScreen.tsx::getoptions-pinned-survives-eviction` op + matching e2e assertion |
+> | Capacitor | `test-app-ionic/src/pages/TestRunnerPage.tsx::getoptions-pinned-survives-eviction` op + `.maestro/57-getoptions-pinned-survives-eviction.yaml` flow |
+> | Flutter | `test-app-flutter/integration_test/get_options_test.dart` "GetOptions(pinned: true): fetch-time pinned entry survives forced eviction" |
+>
+> Verified: Swift `testPriorityOrderingDrivesQueueOrder` passes in
+> 1.08 s (priority queue reorders 3 pending requests behind 1 s blocker
+> as expected); `swift build` clean; Kotlin `compileDebugAndroidTestKotlin`
+> clean; `dart analyze test-app-flutter/integration_test/` clean (only
+> a pre-existing unused-variable warning in `media_cache_test.dart`
+> survives); test-app-rn `tsc --noEmit` clean (only pre-existing
+> `body-cache-hit-bytes-match` null-check noise survives); test-app-ionic
+> `tsc --noEmit` clean against the freshly-rebuilt
+> `capacitor-media-cache-1.0.0.tgz` (B5's `priority?: DownloadPriority`
+> on `GetOptions` is now visible to consumers via `make install-test-app-ionic`).
+> See TEST_MATRIX.md rows **get() with pinned option** and **Download queue / priority**
+> for the full per-binding inventory.
+
 ### L2. Total cost & sequencing
 
 | Stage | Effort | Breaking | Pre-req |

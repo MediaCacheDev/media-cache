@@ -10,6 +10,7 @@ import type {
   CacheEvent,
   GetOptions,
   CacheStrategy,
+  DownloadPriority,
   EventType,
   MediaCacheConfig,
   NativeCreateConfig,
@@ -85,6 +86,24 @@ const STRATEGY_MAP: Record<CacheStrategy, number> = {
   'stale-while-revalidate': 2,
   'cache-only': 3,
   'network-only': 4,
+};
+
+/**
+ * Maps {@link DownloadPriority} string names to the integer values used by the
+ * C++ engine's `DownloadPriority` enum (see
+ * `libmediacache/include/mediacache/download_manager.h`):
+ * `High = 0`, `Normal = 1`, `Low = 2`, `Background = 3`. The native priority
+ * queue (`std::priority_queue<QueueEntry, std::vector<QueueEntry>, std::greater<>>`)
+ * pops the smallest int first, so `high` requests preempt `normal` ones, etc.
+ * Sent via {@link nativeOpts.priority} only when the caller specified it —
+ * `undefined` falls through to the C++ default `Normal`. Added in Bucket B5
+ * (April 2026) to close the field-set parity gap on the RN binding.
+ */
+const PRIORITY_MAP: Record<DownloadPriority, number> = {
+  high: 0,
+  normal: 1,
+  low: 2,
+  background: 3,
 };
 
 /**
@@ -270,6 +289,13 @@ export class MediaCache {
     if (opts?.pinned) nativeOpts.pinned = true;
     if (opts?.includeQueryString !== undefined) nativeOpts.includeQueryString = opts.includeQueryString;
     if (opts?.retry) nativeOpts.retryConfigJson = JSON.stringify(opts.retry);
+    // Map the string-form `DownloadPriority` ('high'/'normal'/'low'/'background')
+    // to the int the C++ engine consumes (`0`/`1`/`2`/`3`). Only sent when the
+    // caller specified a value — `undefined` falls through to the C++ default
+    // `Normal`. Closes the B5 RN-binding parity gap surfaced by the Detox
+    // `getoptions-priority-ordering` e2e test (engine never saw priorities
+    // before this fix because the JS layer dropped the field).
+    if (opts?.priority) nativeOpts.priority = PRIORITY_MAP[opts.priority];
 
     const callNative = async (u: string): Promise<CachedMedia | null> => {
       try {

@@ -1124,3 +1124,96 @@ final class MediaCacheConcurrentGetsTests: XCTestCase {
                        "exactly 1 cacheStored (work is deduped)")
     }
 }
+
+// MARK: - GetOptions per-request shape — Bucket B5 parity anchors
+//
+// These tests are the Swift-side anchors for the cross-SDK config + per-request
+// shape alignment closed in §C20-B5 (PRE_RELEASE_AUDIT.md). The pinned-survives
+// case exists already as `MediaCacheEvictionTests.testPinnedEntrySurvivesEviction`
+// — what's covered here is the *priority* field which had no E2E coverage in
+// MediaCacheKit before B5 added `GetOptions.priority` to Swift. Mirrors the RN
+// `getoptions-priority-ordering` op + Kotlin `priorityOrderingDrivesQueueOrder`.
+final class MediaCacheGetOptionsTests: XCTestCase {
+
+    private var server: TestHTTPServer!
+    private var basePath: String!
+
+    override func setUp() {
+        super.setUp()
+        server = TestHTTPServer()
+        try! server.start()
+        basePath = NSTemporaryDirectory() + "test_getopts_\(ProcessInfo.processInfo.globallyUniqueString)"
+    }
+
+    override func tearDown() {
+        server.stop()
+        try? FileManager.default.removeItem(atPath: basePath)
+        super.tearDown()
+    }
+
+    /// With `maxConcurrentDownloads = 1` the C++ download manager runs a
+    /// single worker thread, so the priority queue's `top()` ordering is
+    /// the only thing that decides which pending request runs next. We
+    /// park the slot on a slow blocker, then enqueue three siblings at
+    /// low → normal → high in inverse priority order so the assertion
+    /// proves priority — not enqueue-order — drives completion.
+    func testPriorityOrderingDrivesQueueOrder() {
+        // 4 server-side responses: the blocker holds the wire for 1.0s,
+        // the other three return immediately. The queue inside the C++
+        // engine must therefore order them by `req.priority`.
+        server.enqueue("blocker", delay: 1.0)
+        server.enqueue("low")
+        server.enqueue("normal")
+        server.enqueue("high")
+
+        let cache = MediaCache(config: CacheConfig(
+            basePath: basePath,
+            maxSizeBytes: 10 * 1024 * 1024,
+            defaultStrategy: .cacheFirst,
+            maxConcurrentDownloads: 1
+        ))
+
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var order: [String] = []
+
+        // Park slot 0 on the blocker first so the queue actually has
+        // pending work for priority to act on. Use .normal so it doesn't
+        // accidentally get bumped if a later .high request beats it to
+        // the queue.
+        group.enter()
+        DispatchQueue.global().async {
+            _ = cache.get(self.server.url("/blocker.txt"), options: GetOptions(priority: .normal))
+            group.leave()
+        }
+        // Tiny yield so the worker actually picks up the blocker before
+        // we enqueue the priority-ordered siblings.
+        Thread.sleep(forTimeInterval: 0.05)
+
+        // Submit in inverse priority order on purpose: enqueue order is
+        // low → normal → high but completion order should reorder to
+        // high → normal → low because of the C++ priority queue.
+        for (path, prio, tag) in [
+            ("/low.txt", DownloadPriority.low, "low"),
+            ("/normal.txt", DownloadPriority.normal, "normal"),
+            ("/high.txt", DownloadPriority.high, "high"),
+        ] {
+            group.enter()
+            DispatchQueue.global().async {
+                _ = cache.get(self.server.url(path), options: GetOptions(priority: prio))
+                lock.lock()
+                order.append(tag)
+                lock.unlock()
+                group.leave()
+            }
+        }
+
+        // Must be > 1.0s blocker delay + 3 × instant responses, with
+        // headroom for thread scheduling on slow CI hosts.
+        let waitResult = group.wait(timeout: .now() + 10.0)
+        XCTAssertEqual(waitResult, .success, "all 4 gets should complete within 10s")
+
+        XCTAssertEqual(order, ["high", "normal", "low"],
+                       "expected priority queue to reorder pending work to high → normal → low, got \(order)")
+    }
+}

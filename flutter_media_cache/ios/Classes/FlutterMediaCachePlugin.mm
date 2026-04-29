@@ -554,6 +554,20 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     id pinnedVal = args[@"pinned"];
     if (pinnedVal && pinnedVal != [NSNull null]) opts.pinned = [pinnedVal boolValue];
 
+    // Per-request download priority — Bucket B5 channel-path gap fix.
+    // The Dart side now sends `priority: opts.priority.value` over the
+    // MethodChannel; we map it onto the C++ DownloadPriority enum
+    // (`0..3` map to High/Normal/Low/Background). Anything outside that
+    // range falls through to the engine's default (Normal), matching
+    // FlutterMediaCachePlugin.kt's `priority ?: -1` sentinel.
+    id priorityVal = args[@"priority"];
+    if (priorityVal && priorityVal != [NSNull null]) {
+        int p = [priorityVal intValue];
+        if (p >= 0 && p <= 3) {
+            opts.priority = static_cast<mediacache::DownloadPriority>(p);
+        }
+    }
+
     id iqsVal = args[@"includeQueryString"];
     if (iqsVal && iqsVal != [NSNull null]) opts.includeQueryString = [iqsVal boolValue] ? 1 : 0;
 

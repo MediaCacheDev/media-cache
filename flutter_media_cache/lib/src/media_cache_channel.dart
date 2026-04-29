@@ -205,6 +205,14 @@ class MediaCacheChannel {
       'tags': opts.tags,
       'headerKeys': opts.headers.keys.toList(),
       'headerValues': opts.headers.values.toList(),
+      // `pinned` + `priority` — closes the Bucket B5 channel-path gap
+      // where the FFI direct path (`media_cache_io.dart`) was already
+      // wiring these but the MethodChannel fallback (used on iOS today
+      // and Android-debug-without-prefab) silently dropped both fields.
+      // Maps to `mc_get_options_t.pinned` / `mc_get_options_t.priority`
+      // on the native side via the platform plugin's `handleGet`.
+      'pinned': opts.pinned,
+      'priority': opts.priority.value,
       if (opts.includeQueryString != null) 'includeQueryString': opts.includeQueryString,
       if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
     });

@@ -432,13 +432,22 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val includeQueryString = call.argument<Boolean>("includeQueryString")
         val includeQsInt = when (includeQueryString) { null -> -1; true -> 1; false -> 0 }
         val retryConfigJson = call.argument<String>("retryConfigJson")
+        // Bucket B5 added `priority: Int` as the trailing param on
+        // `NativeBridge.get` (matching the JNI signature in
+        // jni_bridge.cpp::Java_com_mediacache_NativeBridge_get). The
+        // value-domain is the C++ DownloadPriority enum (`0..3`); anything
+        // outside that range falls through to the engine's default (Normal),
+        // which is exactly what we want for callers on the channel path
+        // that don't pass `priority` (omit ⇒ -1 ⇒ default Normal). Mirrors
+        // FlutterMediaCachePlugin.mm::handleGet on iOS.
+        val priority = call.argument<Int>("priority") ?: -1
 
         runOffThread(result) {
             NativeBridge.get(
                 cachePtr, url, strategy, ttl,
                 cacheKey, ignoreServerHeaders,
                 tags, headerKeys, headerValues, null, pinned, includeQsInt,
-                retryConfigJson
+                retryConfigJson, priority
             )
         }
     }

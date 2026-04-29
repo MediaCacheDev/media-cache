@@ -757,6 +757,49 @@ describe("MediaCache Integration", () => {
     );
   });
 
+  // ── GetOptions.pinned + GetOptions.priority ─────────────────────────
+  // Cross-SDK parity check landed in Bucket B5 (priority added to all
+  // native bindings; pinned added to Flutter). These two cases are the
+  // RN-side anchor — Swift / Kotlin / Flutter / Capacitor have parallel
+  // tests in their respective harnesses.
+
+  it("GetOptions.pinned: fetch-time pinned entry survives forced eviction", async () => {
+    const r = await tapAndWaitForResult("getoptions-pinned-survives-eviction");
+    assert.strictEqual(
+      r.ok,
+      true,
+      `GetOptions.pinned eviction-resistance failed: ${JSON.stringify(r)}`,
+    );
+    assert.strictEqual(
+      r.data?.hasPinnedA,
+      true,
+      "pinned/a (fetched with pinned: true) must still be cached after eviction",
+    );
+    assert.strictEqual(
+      r.data?.pinnedFlag,
+      true,
+      "getEntry('pinned/a').pinned must round-trip true",
+    );
+    assert.ok(
+      r.data?.someFreeEvicted,
+      `at least one free/* must have been evicted to prove eviction ran, got hasFreeB=${r.data?.hasFreeB} hasFreeC=${r.data?.hasFreeC} hasFreeD=${r.data?.hasFreeD}`,
+    );
+  });
+
+  it("GetOptions.priority: high → normal → low completion order under maxConcurrentDownloads=1", async () => {
+    const r = await tapAndWaitForResult("getoptions-priority-ordering");
+    assert.strictEqual(
+      r.ok,
+      true,
+      `priority ordering failed: ${JSON.stringify(r)}`,
+    );
+    assert.deepStrictEqual(
+      r.data?.order,
+      ["high", "normal", "low"],
+      `expected completion order ['high','normal','low'], got ${JSON.stringify(r.data?.order)}`,
+    );
+  });
+
   it("policy: evict-none preserves every entry past cache budget", async () => {
     const r = await tapAndWaitForResult("policy-evict-none");
     assert.strictEqual(

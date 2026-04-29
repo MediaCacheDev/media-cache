@@ -13,6 +13,7 @@ import com.mediacache.CacheConfig
 import com.mediacache.CacheStrategy
 import com.mediacache.DecayEvictionConfig
 import com.mediacache.DecayEvictionPolicy
+import com.mediacache.DownloadPriority
 import com.mediacache.EvictionPolicy
 import com.mediacache.EventCallback
 import com.mediacache.GetOptions
@@ -367,6 +368,17 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     includeQueryString = if (options.hasKey("includeQueryString")) options.getBoolean("includeQueryString") else null,
                     retry = if (options.hasKey("retryConfigJson") && !options.isNull("retryConfigJson"))
                         RetryConfig.fromJsonString(options.getString("retryConfigJson")) else null,
+                    // Per-request download priority (Bucket B5 — closes the gap
+                    // where the JS layer was sending an int but the bridge
+                    // wasn't reading it). JS maps 'high'/'normal'/'low'/'background'
+                    // → 0/1/2/3 (see PRIORITY_MAP in MediaCache.ts), matching the
+                    // C++ DownloadPriority enum order. Anything outside 0..3 falls
+                    // through to NORMAL — matches the JNI bridge's range check.
+                    priority = if (options.hasKey("priority")) {
+                        DownloadPriority.entries.getOrElse(options.getInt("priority")) {
+                            DownloadPriority.NORMAL
+                        }
+                    } else DownloadPriority.NORMAL,
                 )
                 val result = getInstance(instanceId.toInt()).getBlocking(url, opts)
                 if (result == null) {
