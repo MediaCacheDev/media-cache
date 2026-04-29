@@ -762,11 +762,13 @@ on Swift). Two ways to converge:
 > added `pinned` to Flutter), four of the six bindings still had no
 > end-to-end test that *exercised* those fields against a real native
 > engine. Web had `queue.test.ts` "processes high priority before low
-> priority" for `priority`, and `pin-unpin.test.ts` + `eviction-policy.test.ts`
-> "Pinned entries" for `pinned`; Swift/Kotlin had `pinned` covered via
-> `MediaCacheEvictionTests.testPinnedEntrySurvivesEviction` /
+> priority" for `priority` (a length-only check that would pass even if
+> priority were ignored entirely), and `pin-unpin.test.ts` for the
+> metadata flag plus `eviction-policy.test.ts` "Pinned entries" at the
+> `MetadataStore` layer (no e2e through `cache.get(url, { pinned: true })`).
+> Swift/Kotlin had `pinned` covered via `testPinnedEntrySurvivesEviction` /
 > `EvictionInstrumentedTest.pinnedEntrySurvivesEviction`. Everything else
-> was untested. Eight new E2E cases land here:
+> was untested. Ten new E2E cases land here (8 native + 2 web/JS Playwright):
 >
 > **Priority queue ordering** — same shape on every binding: configure
 > a cache with `maxConcurrentDownloads = 1`, park slot 0 with a slow
@@ -785,6 +787,7 @@ on Swift). Two ways to converge:
 > | RN     | `test-app-rn/src/screens/TestRunnerScreen.tsx::getoptions-priority-ordering` op + `test-app-rn/e2e/cache-integration.test.ts` "GetOptions.priority: high → normal → low …" |
 > | Capacitor | `test-app-ionic/src/pages/TestRunnerPage.tsx::getoptions-priority-ordering` op + `.maestro/58-getoptions-priority-ordering.yaml` flow |
 > | Flutter | `test-app-flutter/integration_test/get_options_test.dart` "GetOptions(priority): high → normal → low …" |
+> | Web (Playwright) | `packages/media-cache/e2e/priority-pinned.spec.ts` "high → normal → low completion order under maxConcurrentDownloads=1" — uses a new `?delay=N` query param on the Vite `/cdn/bench/*` route to build a real slow blocker, so the JS `DownloadQueue.insertByPriority` is asserted on real-browser timing rather than vitest fake-fetch length checks |
 >
 > **Pinned eviction-resistance via `GetOptions.pinned: true`** — same
 > shape on RN / Capacitor / Flutter (Swift + Kotlin already had
@@ -801,6 +804,7 @@ on Swift). Two ways to converge:
 > | RN     | `test-app-rn/src/screens/TestRunnerScreen.tsx::getoptions-pinned-survives-eviction` op + matching e2e assertion |
 > | Capacitor | `test-app-ionic/src/pages/TestRunnerPage.tsx::getoptions-pinned-survives-eviction` op + `.maestro/57-getoptions-pinned-survives-eviction.yaml` flow |
 > | Flutter | `test-app-flutter/integration_test/get_options_test.dart` "GetOptions(pinned: true): fetch-time pinned entry survives forced eviction" |
+> | Web (Playwright) | `packages/media-cache/e2e/priority-pinned.spec.ts` "fetch-time pinned entry survives forced eviction" — overflows `maxSizeBytes: 8000` with 6 unpinned `/cdn/bench/*` entries (~2 KB each), asserts pinned URL still resolves via `cache.has` + `getMetadataSync().pinned === true` AND at least one unpinned entry was actually evicted (the second assertion makes the test non-vacuous if pinning ever silently becomes a no-op) |
 >
 > Verified: Swift `testPriorityOrderingDrivesQueueOrder` passes in
 > 1.08 s (priority queue reorders 3 pending requests behind 1 s blocker
@@ -811,7 +815,17 @@ on Swift). Two ways to converge:
 > `body-cache-hit-bytes-match` null-check noise survives); test-app-ionic
 > `tsc --noEmit` clean against the freshly-rebuilt
 > `capacitor-media-cache-1.0.0.tgz` (B5's `priority?: DownloadPriority`
-> on `GetOptions` is now visible to consumers via `make install-test-app-ionic`).
+> on `GetOptions` is now visible to consumers via `make install-test-app-ionic`);
+> full `make test-js-e2e` Playwright suite passes 206/206 in ~30 s
+> including both new web/JS specs (priority ordering: 1.6 s,
+> pinned-survives-eviction: 81 ms); full `make e2e-android` and
+> `make e2e-ios` suites green across native, RN, Flutter, and Capacitor
+> (the `e2e-rn-android` priority test surfaced and we fixed three
+> missed B5 bridge sites — see commit `2e4cd24` — the JS `nativeOpts`
+> was silently dropping `priority`, the RN `MediaCacheModule.{kt,mm}`
+> bridge wasn't reading it, and `FlutterMediaCachePlugin.kt::handleGet`
+> was calling `NativeBridge.get(...)` without the new trailing
+> `priority` arg, breaking `compileDebugKotlin`).
 > See TEST_MATRIX.md rows **get() with pinned option** and **Download queue / priority**
 > for the full per-binding inventory.
 

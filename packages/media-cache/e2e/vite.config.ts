@@ -226,17 +226,33 @@ function requestCounterPlugin(): Plugin {
             return;
           }
 
-          // ── Bench: configurable-size payload (/cdn/bench/*?size=N) ──
+          // ── Bench: configurable-size payload (/cdn/bench/*?size=N&delay=M) ──
+          // `?delay=M` (milliseconds, capped at 5000) holds the response open
+          // for `M` ms before flushing the body. This is what the priority-
+          // ordering e2e test uses to build a "blocker" download that stays in
+          // flight while subsequent low/normal/high gets queue up — proves the
+          // engine pops by priority rather than FIFO when a slot frees up.
+          // Mirrors `__delay_ms` in `test-server/server.ts` used by the native
+          // bridges' priority tests.
           if (parsed.pathname.startsWith("/cdn/bench/")) {
             const sizeParam = parseInt(parsed.searchParams.get("size") ?? "4096", 10);
             const size = Math.min(sizeParam, 4 * 1024 * 1024);
+            const delayParam = parseInt(parsed.searchParams.get("delay") ?? "0", 10);
+            const delayMs = Math.max(0, Math.min(delayParam, 5000));
             const body = Buffer.alloc(size, 0x42);
-            res.writeHead(200, {
-              "Content-Type": "application/octet-stream",
-              "Content-Length": String(size),
-              "Cache-Control": "max-age=3600",
-            });
-            res.end(body);
+            const send = () => {
+              res.writeHead(200, {
+                "Content-Type": "application/octet-stream",
+                "Content-Length": String(size),
+                "Cache-Control": "max-age=3600",
+              });
+              res.end(body);
+            };
+            if (delayMs > 0) {
+              setTimeout(send, delayMs);
+            } else {
+              send();
+            }
             return;
           }
 
