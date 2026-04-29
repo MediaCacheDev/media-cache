@@ -12,19 +12,33 @@ export type InvalidationMode = 'hard' | 'soft';
 export type RetryBackoff = 'fixed' | 'exponential' | 'linear';
 
 /**
- * Per-HTTP-status-code retry override. Set only the fields that should
- * diverge from the parent `RetryConfig`.
+ * Per-HTTP-status-code retry override (HTTP lane only).
+ *
+ * Sparse override that lets you change the **retry decision**, the
+ * **base backoff delay**, and the **retry cap** for a specific HTTP
+ * status code (e.g. opt `429` into the retry lane while keeping the
+ * cache-level `maxRetries: 0` default for everything else). Anything
+ * left `undefined` inherits from the parent `RetryConfig`.
+ *
+ * Only HTTP-lane fields exist here — the transport lane fires when
+ * `httpStatus == 0` (DNS, TCP reset, offline) so per-status-code
+ * overrides for `retryOnReconnect` etc. are conceptually meaningless
+ * and the C++ engine doesn't honour them.
+ *
+ * Aligned with `StatusCodeRetryConfig` on every binding (web,
+ * Capacitor, Swift, Kotlin, Flutter) and with the 3-field
+ * `StatusCodeRetryPolicy` in
+ * `libmediacache/include/mediacache/retry_policy.h`. The wire format
+ * is `{ retry, backoffMs, maxRetries }` and `retry_policy_json.cpp`
+ * silently drops every other key.
  */
 export interface StatusCodeRetryConfig {
-  enabled?: boolean;
+  /** Whether to retry on this status code. When `false`, fail immediately. */
+  retry?: boolean;
+  /** Override the base backoff delay for this status code (ms). */
+  backoffMs?: number;
+  /** Override the HTTP-lane `maxRetries` for this status code. */
   maxRetries?: number;
-  backoff?: RetryBackoff;
-  backoffDelay?: number;
-  maxBackoffDelay?: number;
-  backoffJitter?: number;
-  retryOnReconnect?: boolean;
-  reconnectWaitMs?: number;
-  maxReconnectRetries?: number;
 }
 
 /**

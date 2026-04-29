@@ -582,7 +582,11 @@ void main() {
           backoffJitter: 0.3,
           retryOnReconnect: false,
           perStatusCode: {
-            503: StatusCodeRetryConfig(maxRetries: 5, backoffDelayMs: 2000),
+            503: StatusCodeRetryConfig(
+              retry: true,
+              maxRetries: 5,
+              backoffMs: 2000,
+            ),
           },
         ),
       ));
@@ -596,8 +600,9 @@ void main() {
       expect(decoded['backoffJitter'], 0.3);
       expect(decoded['retryOnReconnect'], false);
       expect((decoded['perStatusCode'] as Map)['503'], {
+        'retry': true,
+        'backoffMs': 2000,
         'maxRetries': 5,
-        'backoffDelay': 2000,
       });
     });
 

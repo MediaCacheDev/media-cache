@@ -819,10 +819,10 @@ const backend = createNativeBackend({
     reconnectWaitMs: -1,                               // -1 = unbounded
     maxReconnectRetries: 3,                            // -1 = unbounded
     perStatusCode: {
-      // "429": { enabled: true, backoffDelay: 5000, maxRetries: 10 },
-      //         (StatusCodeRetryConfig in `media-cache-react-native` mirrors
-      //         the full RetryConfig field set so per-status overrides can
-      //         tune backoff curve, jitter, reconnect policy, etc.)
+      // "429": { retry: true, backoffMs: 5000, maxRetries: 10 },
+      //         (3-field `StatusCodeRetryConfig` shape, identical across every
+      //         binding — the C++ engine only consumes `retry`/`backoffMs`/
+      //         `maxRetries` per-status; transport-lane fields don't apply.)
     },
   },
 
@@ -1000,7 +1000,7 @@ final cache = MediaCache(
       retryOnReconnect: true,                         // wait for online before retrying transport failures
       reconnectWaitMs: -1,                            // -1 = unbounded
       maxReconnectRetries: 3,                         // -1 = unbounded
-      // perStatusCode: { 429: StatusCodeRetryConfig(enabled: true, backoffDelayMs: 5000, maxRetries: 10) },
+      // perStatusCode: { 429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10) },
     ),
 
     // ── Eviction ────────────────────────────────────────────────────
@@ -5165,10 +5165,11 @@ await cache.get(url, { retry: { maxRetries: 2 } });
 
 **TypeScript (React Native — `media-cache-react-native`)**
 
-The outer `RetryConfig` matches the web shape; the inner `StatusCodeRetryConfig`
-in `media-cache-react-native` is an **expanded** mirror of `RetryConfig` so
-per-status overrides can tune backoff curve, jitter, and reconnect policy
-(unlike the 3-field web shape).
+The outer `RetryConfig` matches the web shape and `StatusCodeRetryConfig` is
+the same 3-field override (`retry` / `backoffMs` / `maxRetries`) used by every
+other binding — the C++ core only consumes those three keys per-status, so
+fields like `backoff`, `backoffJitter`, or `retryOnReconnect` only make sense
+on the parent `RetryConfig`.
 
 ```ts
 import { createNativeBackend } from "media-cache-react-native";
@@ -5182,9 +5183,9 @@ createNativeBackend({
     retryOnReconnect: true,
     reconnectWaitMs: -1,
     perStatusCode: {
-      "429": { enabled: true, backoffDelay: 5000, maxRetries: 10, backoff: 'exponential' },
-      "403": { enabled: true },
-      "500": { enabled: false },
+      "429": { retry: true, backoffMs: 5000, maxRetries: 10 },
+      "403": { retry: true },
+      "500": { retry: false },
     },
   },
 });
@@ -5192,10 +5193,12 @@ createNativeBackend({
 
 **Dart (Flutter)**
 
-Flutter's retry-config field names use a `Ms` suffix for time fields
-(`backoffDelayMs`, `maxBackoffDelayMs`) so the unit is unambiguous; the JSON
-sent to the native core uses the unsuffixed names (`backoffDelay`, etc.) for
-parity with every other binding.
+Flutter's retry-config field names use a `Ms` suffix for time fields on the
+parent `RetryConfig` (`backoffDelayMs`, `maxBackoffDelayMs`) so the unit is
+unambiguous; the JSON sent to the native core uses the unsuffixed names
+(`backoffDelay`, etc.) for parity with every other binding.
+`StatusCodeRetryConfig` is the same 3-field override used by every other
+binding (`retry`, `backoffMs`, `maxRetries`).
 
 ```dart
 final cache = await MediaCache.init(CacheConfig(
@@ -5208,8 +5211,8 @@ final cache = await MediaCache.init(CacheConfig(
     retryOnReconnect: true,
     reconnectWaitMs: -1,
     perStatusCode: const {
-      429: StatusCodeRetryConfig(enabled: true, backoffDelayMs: 5000, maxRetries: 10),
-      500: StatusCodeRetryConfig(enabled: false),
+      429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10),
+      500: StatusCodeRetryConfig(retry: false),
     },
   ),
 ));

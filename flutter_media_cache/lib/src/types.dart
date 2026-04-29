@@ -56,43 +56,45 @@ enum RetryBackoff {
 /// Per-HTTP-status-code retry override (e.g. treat `503` differently from `500`).
 ///
 /// All fields are optional — only the ones you set override the parent
-/// [RetryConfig]. Used via [RetryConfig.perStatusCode].
+/// Per-HTTP-status-code retry override (HTTP lane only). Used via
+/// [RetryConfig.perStatusCode].
+///
+/// Sparse override that lets you change the **retry decision**, the
+/// **base backoff delay**, and the **retry cap** for a specific HTTP
+/// status code (e.g. opt `429` into the retry lane while keeping the
+/// cache-level `maxRetries: 0` default for everything else). Anything
+/// left `null` inherits from the parent [RetryConfig].
+///
+/// Only HTTP-lane fields exist here — the transport lane fires when
+/// `httpStatus == 0` so per-status-code overrides for transport
+/// fields are conceptually meaningless and the C++ engine doesn't
+/// honour them.
+///
+/// Aligned with `StatusCodeRetryConfig` on every binding and with the
+/// 3-field `StatusCodeRetryPolicy` in
+/// `libmediacache/include/mediacache/retry_policy.h`. Wire JSON keys
+/// are `{ retry, backoffMs, maxRetries }`.
 class StatusCodeRetryConfig {
-  final bool? enabled;
+  /// Whether to retry on this status code. When `false`, fail immediately.
+  final bool? retry;
+
+  /// Override the base backoff delay for this status code (ms).
+  final int? backoffMs;
+
+  /// Override the HTTP-lane `maxRetries` for this status code.
   final int? maxRetries;
-  final RetryBackoff? backoff;
-  final int? backoffDelayMs;
-  final int? maxBackoffDelayMs;
-  final double? backoffJitter;
-  final bool? retryOnReconnect;
-  final int? reconnectWaitMs;
-  final int? maxReconnectRetries;
 
   const StatusCodeRetryConfig({
-    this.enabled,
+    this.retry,
+    this.backoffMs,
     this.maxRetries,
-    this.backoff,
-    this.backoffDelayMs,
-    this.maxBackoffDelayMs,
-    this.backoffJitter,
-    this.retryOnReconnect,
-    this.reconnectWaitMs,
-    this.maxReconnectRetries,
   });
 
   Map<String, dynamic> toJson() {
     final m = <String, dynamic>{};
-    if (enabled != null) m['enabled'] = enabled;
+    if (retry != null) m['retry'] = retry;
+    if (backoffMs != null) m['backoffMs'] = backoffMs;
     if (maxRetries != null) m['maxRetries'] = maxRetries;
-    if (backoff != null) m['backoff'] = backoff!.jsonValue;
-    if (backoffDelayMs != null) m['backoffDelay'] = backoffDelayMs;
-    if (maxBackoffDelayMs != null) m['maxBackoffDelay'] = maxBackoffDelayMs;
-    if (backoffJitter != null) m['backoffJitter'] = backoffJitter;
-    if (retryOnReconnect != null) m['retryOnReconnect'] = retryOnReconnect;
-    if (reconnectWaitMs != null) m['reconnectWaitMs'] = reconnectWaitMs;
-    if (maxReconnectRetries != null) {
-      m['maxReconnectRetries'] = maxReconnectRetries;
-    }
     return m;
   }
 }
