@@ -114,7 +114,7 @@ export function SignedUrlsPage() {
   const cacheRef = useRef(
     createMediaCache({
       storage: storageRef.current,
-      maxCacheSize: 50 * 1024 * 1024,
+      maxSizeBytes: 50 * 1024 * 1024,
       defaultStrategy: "cache-first",
       resolveSignedUrl: (key: string) => {
         const asset = ASSETS.find((a) => a.key === key);
@@ -190,7 +190,7 @@ export function SignedUrlsPage() {
     storageRef.current = new MemoryStorageAdapter();
     cacheRef.current = createMediaCache({
       storage: storageRef.current,
-      maxCacheSize: 50 * 1024 * 1024,
+      maxSizeBytes: 50 * 1024 * 1024,
       defaultStrategy: "cache-first",
       resolveSignedUrl: (key: string) => {
         const asset = ASSETS.find((a) => a.key === key);

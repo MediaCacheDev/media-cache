@@ -182,7 +182,7 @@ describe("ETag Revalidation — Conditional Request Headers", () => {
 
   it("expired entry sends If-None-Match with stored ETag", async () => {
     const fetcher = etagFetcher('"v1"');
-    const cache = createMediaCache({ storage, request: fetcher, defaultTtl: 0 });
+    const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0 });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     await new Promise((r) => setTimeout(r, 15));
@@ -196,7 +196,7 @@ describe("ETag Revalidation — Conditional Request Headers", () => {
   it("expired entry sends If-Modified-Since (no ETag)", async () => {
     const lm = "Tue, 01 Jan 2025 00:00:00 GMT";
     const fetcher = lastModifiedFetcher(lm);
-    const cache = createMediaCache({ storage, request: fetcher, defaultTtl: 0 });
+    const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0 });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     await new Promise((r) => setTimeout(r, 15));
@@ -211,7 +211,7 @@ describe("ETag Revalidation — Conditional Request Headers", () => {
 
   it("expired entry sends both conditional headers when both are stored", async () => {
     const fetcher = bothValidatorsFetcher('"dual"', "Fri, 20 Jun 2025 10:00:00 GMT");
-    const cache = createMediaCache({ storage, request: fetcher, defaultTtl: 0 });
+    const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0 });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     await new Promise((r) => setTimeout(r, 15));
@@ -226,7 +226,7 @@ describe("ETag Revalidation — Conditional Request Headers", () => {
 
   it("non-expired entry does not make a network request", async () => {
     const fetcher = etagFetcher('"v1"');
-    const cache = createMediaCache({ storage, request: fetcher, defaultTtl: 3600 });
+    const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 3600 });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     fetcher.mockClear();
@@ -240,7 +240,7 @@ describe("ETag Revalidation — Conditional Request Headers", () => {
 
   it("expired entry without validators sends no conditional headers", async () => {
     const fetcher = noValidatorsFetcher();
-    const cache = createMediaCache({ storage, request: fetcher, defaultTtl: 0 });
+    const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0 });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     await new Promise((r) => setTimeout(r, 15));
@@ -263,7 +263,7 @@ describe("ETag Revalidation — 304 Handling", () => {
 
   it("304 response returns revalidated status", async () => {
     const fetcher = conditionalFetcher('"v1"');
-    const cache = createMediaCache({ storage, request: fetcher, defaultTtl: 0 });
+    const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0 });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     await new Promise((r) => setTimeout(r, 15));
@@ -274,9 +274,9 @@ describe("ETag Revalidation — 304 Handling", () => {
     cache.destroy();
   });
 
-  it("304 refreshes TTL when defaultTtl is set", async () => {
+  it("304 refreshes TTL when defaultTTL is set", async () => {
     const fetcher = conditionalFetcher('"v1"');
-    const cache = createMediaCache({ storage, request: fetcher, defaultTtl: 0.01 });
+    const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0.01 });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     await new Promise((r) => setTimeout(r, 15));
@@ -321,7 +321,7 @@ describe("ETag Revalidation — 304 Handling", () => {
         headers: { "Content-Length": String(BODY_V2.byteLength), "Content-Type": "application/octet-stream", ETag: '"new-etag"' },
       });
     });
-    const cache = createMediaCache({ storage, request: fetcher, defaultTtl: 0 });
+    const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0 });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     await new Promise((r) => setTimeout(r, 15));
@@ -561,7 +561,7 @@ describe("ETag Revalidation — If-Modified-Since only", () => {
   it("expired entry with Last-Modified gets 304 via If-Modified-Since", async () => {
     const lm = "Mon, 01 Dec 2025 00:00:00 GMT";
     const fetcher = conditionalLmFetcher(lm);
-    const cache = createMediaCache({ storage, request: fetcher, defaultTtl: 0 });
+    const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0 });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     await new Promise((r) => setTimeout(r, 15));

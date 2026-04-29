@@ -328,7 +328,7 @@ describe("createMediaCache", () => {
       const c = createMediaCache({
         storage,
         request: fetcher,
-        defaultTtl: 0, // expires immediately
+        defaultTTL: 0, // expires immediately
       });
 
       await c.get("https://cdn.example.com/a.jpg");
@@ -706,7 +706,7 @@ describe("createMediaCache", () => {
       const smallCache = createMediaCache({
         storage,
         request: fetcher,
-        maxCacheSize: 100,
+        maxSizeBytes: 100,
       });
 
       for (let i = 0; i < 50; i++) {
@@ -1021,9 +1021,9 @@ describe("createMediaCache", () => {
       c.destroy();
     });
 
-    it("respects maxCacheSize config", () => {
-      const c = createMediaCache({ storage, request: fetcher, maxCacheSize: 5000 });
-      expect(c._config.maxCacheSize).toBe(5000);
+    it("respects maxSizeBytes config", () => {
+      const c = createMediaCache({ storage, request: fetcher, maxSizeBytes: 5000 });
+      expect(c._config.maxSizeBytes).toBe(5000);
       c.destroy();
     });
 
@@ -1047,9 +1047,9 @@ describe("createMediaCache", () => {
       c.destroy();
     });
 
-    it("honors defaultTtl in config", () => {
-      const c = createMediaCache({ storage, request: fetcher, defaultTtl: 60 });
-      expect(c._config.defaultTtl).toBe(60);
+    it("honors defaultTTL in config", () => {
+      const c = createMediaCache({ storage, request: fetcher, defaultTTL: 60 });
+      expect(c._config.defaultTTL).toBe(60);
       c.destroy();
     });
 
@@ -1079,13 +1079,13 @@ describe("createMediaCache", () => {
       }
     });
 
-    it("accepts concurrency config", () => {
+    it("accepts maxConcurrentDownloads config", () => {
       const c = createMediaCache({
         storage,
         request: fetcher,
-        concurrency: { maxConcurrent: 2 },
+        maxConcurrentDownloads: 2,
       });
-      expect(c._config.concurrency?.maxConcurrent).toBe(2);
+      expect(c._config.maxConcurrentDownloads).toBe(2);
       c.destroy();
     });
 

@@ -196,7 +196,7 @@ import { CacheProvider, useCachedMedia, CachedImage, CachedVideo } from "media-c
 // Create the cache once at app startup
 const cache = createMediaCache({
   storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
-  maxCacheSize: 500 * 1024 * 1024,
+  maxSizeBytes: 500 * 1024 * 1024,
   defaultStrategy: "cache-first",
 })
 
@@ -250,7 +250,7 @@ import { IndexedDBStorageAdapter } from "media-cache/web"
 const app = createApp(App)
 app.use(createCachePlugin({
   storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
-  maxCacheSize: 500 * 1024 * 1024,
+  maxSizeBytes: 500 * 1024 * 1024,
 }))
 ```
 
@@ -271,7 +271,7 @@ export const appConfig = {
   providers: [
     provideMediaCache({
       storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
-      maxCacheSize: 500 * 1024 * 1024,
+      maxSizeBytes: 500 * 1024 * 1024,
     }),
   ],
 }
@@ -341,7 +341,7 @@ import { IndexedDBStorageAdapter } from "media-cache/web"
 
 const cache = createMediaCache({
   storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
-  maxCacheSize: 500 * 1024 * 1024,
+  maxSizeBytes: 500 * 1024 * 1024,
 })
 
 function App() {
@@ -367,7 +367,7 @@ import { IndexedDBStorageAdapter } from "media-cache/web"
 
 const cache = createMediaCache({
   storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
-  maxCacheSize: 500 * 1024 * 1024,
+  maxSizeBytes: 500 * 1024 * 1024,
   defaultStrategy: "cache-first",
 })
 
@@ -405,20 +405,18 @@ const cache = createMediaCache({
 
   // ── Strategy & TTL ──────────────────────────────────────────────────
   defaultStrategy: "cache-first",                      // "cache-first" | "network-first" | "stale-while-revalidate" | "cache-only" | "network-only"
-  defaultTtl: undefined,                               // seconds; undefined = use server headers; 0 = always revalidate; >0 = explicit
+  defaultTTL: undefined,                               // seconds; undefined = use server headers; 0 = always revalidate; >0 = explicit
   ignoreServerHeaders: false,                          // when true, server Cache-Control / Expires are ignored
   includeQueryString: true,                            // include ?query in derived cache keys (set false for token-in-URL signed URLs)
 
   // ── Limits & lifecycle ──────────────────────────────────────────────
-  maxCacheSize: 500 * 1024 * 1024,                     // bytes; soft cap — eviction kicks in when exceeded
-  cleanupInterval: 60 * 60 * 1000,                     // ms; how often to run TTL/eviction sweep
+  maxSizeBytes: 500 * 1024 * 1024,                     // bytes; soft cap — eviction kicks in when exceeded
+  cleanupIntervalMs: 60 * 60 * 1000,                   // ms; how often to run TTL/eviction sweep
   warnOnSlowStart: false,                              // log a warning if init takes too long (dev aid)
   debug: false,                                        // verbose console logging
 
   // ── Concurrency ─────────────────────────────────────────────────────
-  concurrency: {
-    maxConcurrent: undefined,                          // undefined / null / 0 / -1 = unlimited (caps internally at 64); positive int = strict app-level cap
-  },
+  maxConcurrentDownloads: undefined,                   // undefined / null / 0 / -1 = unlimited (caps internally at 64); positive int = strict app-level cap
 
   // ── Retry policy (two-lane: HTTP + transport) ───────────────────────
   retry: {
@@ -446,7 +444,7 @@ const cache = createMediaCache({
   // ── Sweeps ──────────────────────────────────────────────────────────
   proactiveSweep: {
     enabled: false,                                    // periodic trim regardless of pressure
-    targetPercent: 50,                                 // shrink to 50% of maxCacheSize
+    targetPercent: 50,                                 // shrink to 50% of maxSizeBytes
     intervalHours: 24,
   },
   idleCacheDecay: {
@@ -647,7 +645,7 @@ const cache = createReactNativeCache({
   backends: {
     web: createJSBackend({
       storage: new BlobUtilStorageAdapter({ fs: ReactNativeBlobUtil.fs }),
-      maxCacheSize: 500 * 1024 * 1024,
+      maxSizeBytes: 500 * 1024 * 1024,
     }),
     ios: createNativeBackend({
       name: "media",           // subdirectory name under the resolved location
@@ -768,18 +766,24 @@ Call `destroy()` to release native resources when a cache instance is no longer 
 
 ### Full configuration surface (React Native)
 
-Both backends are intended to accept the **same** config shape — the JS backend
-takes the same fields as `createMediaCache(...)` plus a required `storage`
-adapter, and the native backend (`MediaCacheConfig` from
-`media-cache-react-native`) is meant to mirror it field-for-field. There are
-currently a handful of minor name discrepancies inherited from earlier
-iterations (e.g. `maxCacheSize` vs `maxSizeBytes`, `defaultTtl` vs
-`defaultTTL`, `cleanupInterval` vs `cleanupIntervalMs`,
-`concurrency: { maxConcurrent }` vs `maxConcurrentDownloads`) — these are
-queued to be aligned to a single canonical shape across both backends, see
-the cross-SDK alignment plan in `PRE_RELEASE_AUDIT.md` §L (stages B1 + B2).
-Once that lands, the same config object will drop into either backend
-unchanged (apart from the JS backend's `storage` requirement).
+Both backends accept the **same** config shape — the JS backend takes the
+same fields as `createMediaCache(...)` plus a required `storage` adapter,
+and the native backend (`MediaCacheConfig` from `media-cache-react-native`)
+mirrors it field-for-field (`maxSizeBytes`, `defaultTTL`, `cleanupIntervalMs`,
+`maxConcurrentDownloads`, `retry`, `defaultStrategy`, …). The same config
+object drops into either backend unchanged, apart from:
+
+  - **JS backend** requires a `storage` adapter (where on-disk bytes live).
+  - **Native backend** uses the OS-derived `location` + `name` pair instead
+    of a `storage` adapter (the C++ engine owns the on-disk layout).
+
+The JS backend supports a few web-only knobs (`request`, `headers`,
+`credentials`, `serviceWorker`, eviction-policy *instances*) that have no
+direct native analogue; the native backend supports a few platform-only
+knobs (`location`, `basePath`, `cleanupOnInit`) that have no JS analogue.
+Everything in the overlap — limits, TTL, retry, concurrency, eviction
+policy by string shorthand, signed URLs, debug — uses identical field
+names on both sides.
 
 Below is the **complete** native-backend config with every field at its
 default, annotated:
@@ -2023,7 +2027,7 @@ Link against `libmediacache` and provide a `PlatformHttp` implementation (e.g. c
 
 mediacache::MediaCacheConfig config;
 config.basePath = "/tmp/mediacache";
-config.maxCacheSize = 100 * 1024 * 1024;
+config.maxSizeBytes = 100 * 1024 * 1024;
 config.maxConcurrentDownloads = 4;
 config.http = std::make_shared<CurlPlatformHttp>();
 
@@ -2060,7 +2064,7 @@ const cache = createMediaCache({
   storage: new FilesystemStorageAdapter({
     directory: join(app.getPath("userData"), "media-cache"),
   }),
-  maxCacheSize: 1024 * 1024 * 1024,
+  maxSizeBytes: 1024 * 1024 * 1024,
   defaultStrategy: "cache-first",
   serviceWorkerControlled: false,
 });
@@ -2677,7 +2681,7 @@ const mediaCache = createMediaCache({
   name: "media",
   storage: new CacheApiStorageAdapter({ cacheName: "media" }),
   defaultStrategy: "cache-first",
-  maxCacheSize: 500 * 1024 * 1024,
+  maxSizeBytes: 500 * 1024 * 1024,
   serviceWorkerControlled: true,
 });
 
@@ -3494,7 +3498,7 @@ MediaCache supports pluggable eviction policies. The eviction policy is an **obj
 All policies share the same two-phase eviction cycle:
 
 1. **Phase 1** -- Remove TTL-expired entries. Entries with revalidation tokens (`ETag` / `Last-Modified`) are kept so the next access can 304-revalidate cheaply; they still count toward the size budget and can be reclaimed by Phase 2 under pressure.
-2. **Phase 2** -- If still over `maxCacheSize`, evict by policy sort order until under budget.
+2. **Phase 2** -- If still over `maxSizeBytes`, evict by policy sort order until under budget.
 
 **When each phase runs:**
 
@@ -3527,7 +3531,7 @@ import { createMediaCache, DecayEvictionPolicy, LRUEvictionPolicy, LFUEvictionPo
 // Decay policy (default) with custom tuning
 const cache = createMediaCache({
   storage,
-  maxCacheSize: 500 * 1024 * 1024,
+  maxSizeBytes: 500 * 1024 * 1024,
   evictionPolicy: new DecayEvictionPolicy({
     decayHalfLifeMs: 86_400_000,   // 1 day — aggressive, unused items fade fast
     sizeWeight: -0.01,             // penalize large files (evict sooner)
@@ -3538,14 +3542,14 @@ const cache = createMediaCache({
 // Simple LRU
 const lruCache = createMediaCache({
   storage,
-  maxCacheSize: 200 * 1024 * 1024,
+  maxSizeBytes: 200 * 1024 * 1024,
   evictionPolicy: new LRUEvictionPolicy(),
 })
 
 // LFU — keep the most frequently accessed items
 const lfuCache = createMediaCache({
   storage,
-  maxCacheSize: 200 * 1024 * 1024,
+  maxSizeBytes: 200 * 1024 * 1024,
   evictionPolicy: new LFUEvictionPolicy(),
 })
 
@@ -4207,7 +4211,7 @@ Run `make verify-tester-plugins` from the repo root to confirm all 16 tester-plu
 
 ## Proactive Storage Sweep
 
-Standard eviction only triggers when the cache hits its `maxCacheSize` limit. Proactive sweep adds a **periodic cleanup** that trims the cache to a target percentage of `maxCacheSize`, even when the cache is well below its limit. This prevents gradual storage bloat — useful for social media apps, news readers, or any app that accumulates data over time.
+Standard eviction only triggers when the cache hits its `maxSizeBytes` limit. Proactive sweep adds a **periodic cleanup** that trims the cache to a target percentage of `maxSizeBytes`, even when the cache is well below its limit. This prevents gradual storage bloat — useful for social media apps, news readers, or any app that accumulates data over time.
 
 When enabled, the sweep runs on a configurable interval (default: every 24 hours). It removes expired entries first, then evicts low-priority items (per the configured eviction policy) until the total cache size is at or below the target.
 
@@ -4216,7 +4220,7 @@ When enabled, the sweep runs on a configurable interval (default: every 24 hours
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `enabled` | `boolean` | `false` | Enable proactive sweep |
-| `targetPercent` | `number` | `50` | Target cache size as a percentage of `maxCacheSize` (0–100) |
+| `targetPercent` | `number` | `50` | Target cache size as a percentage of `maxSizeBytes` (0–100) |
 | `intervalHours` | `number` | `24` | How often to run the sweep (in hours) |
 
 ### Examples
@@ -4226,7 +4230,7 @@ When enabled, the sweep runs on a configurable interval (default: every 24 hours
 ```ts
 const cache = createMediaCache({
   storage,
-  maxCacheSize: 1024 * 1024 * 1024, // 1 GB
+  maxSizeBytes: 1024 * 1024 * 1024, // 1 GB
   proactiveSweep: {
     enabled: true,
     targetPercent: 50,   // trim to ~500 MB
@@ -4266,7 +4270,7 @@ val cache = MediaCache(CacheConfig(
 
 ```cpp
 mediacache::MediaCacheConfig config;
-config.maxCacheSize = 1000000000;
+config.maxSizeBytes = 1000000000;
 config.proactiveSweep.enabled = true;
 config.proactiveSweep.targetPercent = 50.0;
 config.proactiveSweep.intervalHours = 24.0;
@@ -4295,7 +4299,7 @@ config.proactive_sweep_interval_hours = 24.0;
 
 Idle Cache Decay progressively reduces the cache's effective storage limit when the app isn't being used. A cache that is 800 MB today might shrink to 400 MB after a week of inactivity, and further to 200 MB after two weeks — freeing device storage for other apps. When the user returns, the full limit is restored immediately.
 
-The decay follows an **exponential half-life** curve: after one `halfLifeDays` of inactivity, the effective budget drops to 50% of `maxCacheSize`. After two half-lives, 25%. After three, 12.5%. A configurable `minBudgetBytes` floor prevents the cache from being emptied entirely.
+The decay follows an **exponential half-life** curve: after one `halfLifeDays` of inactivity, the effective budget drops to 50% of `maxSizeBytes`. After two half-lives, 25%. After three, 12.5%. A configurable `minBudgetBytes` floor prevents the cache from being emptied entirely.
 
 ### Configuration
 
@@ -4309,7 +4313,7 @@ The decay follows an **exponential half-life** curve: after one `halfLifeDays` o
 ### Budget Formula
 
 ```
-effectiveBudget = maxCacheSize × 2^(-idleDays / halfLifeDays)
+effectiveBudget = maxSizeBytes × 2^(-idleDays / halfLifeDays)
 effectiveBudget = max(effectiveBudget, minBudgetBytes)
 ```
 
@@ -4328,7 +4332,7 @@ effectiveBudget = max(effectiveBudget, minBudgetBytes)
 ```ts
 const cache = createMediaCache({
   storage,
-  maxCacheSize: 500 * 1024 * 1024, // 500 MB
+  maxSizeBytes: 500 * 1024 * 1024, // 500 MB
   idleCacheDecay: {
     enabled: true,
     halfLifeDays: 7,
@@ -4377,7 +4381,7 @@ CacheSweepWorker.schedule(context, cacheConfig)
 
 ```cpp
 mediacache::MediaCacheConfig config;
-config.maxCacheSize = 500000000;
+config.maxSizeBytes = 500000000;
 config.idleCacheDecay.enabled = true;
 config.idleCacheDecay.halfLifeDays = 7.0;
 config.idleCacheDecay.minBudgetBytes = 50000000;
@@ -4405,7 +4409,7 @@ Proactive sweep and idle cache decay work independently and can be enabled toget
 ```ts
 const cache = createMediaCache({
   storage,
-  maxCacheSize: 1024 * 1024 * 1024, // 1 GB limit
+  maxSizeBytes: 1024 * 1024 * 1024, // 1 GB limit
   proactiveSweep: {
     enabled: true,
     targetPercent: 60,    // daily trim to ~600 MB
@@ -4449,7 +4453,7 @@ Use pinning for critical assets that must remain cached regardless of storage pr
 **TypeScript (Web / Node)**
 
 ```ts
-const cache = createMediaCache({ storage, maxCacheSize: 500 * 1024 * 1024 });
+const cache = createMediaCache({ storage, maxSizeBytes: 500 * 1024 * 1024 });
 
 await cache.put("https://cdn.example.com/critical-asset.json", response);
 await cache.pin("https://cdn.example.com/critical-asset.json");
@@ -4508,7 +4512,7 @@ await cache.unpin("https://cdn.example.com/critical-asset.json");
 - **Proactive sweep**: pinned entries are never swept, even when the cache is over the target percentage
 - **Idle cache decay**: pinned entries survive budget reduction during inactivity
 - **TTL expiry**: pinned entries **are** removed when their TTL expires — pinning does not override TTL
-- **Cache size**: pinned entries count towards `maxCacheSize` / total cache size reporting
+- **Cache size**: pinned entries count towards `maxSizeBytes` / total cache size reporting
 - **Persistence**: the pinned flag is saved to the index and survives app restarts
 
 ---
@@ -4985,7 +4989,7 @@ const { backend, store } = createReactNativeCache({
   backends: {
     ios: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
     android: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
-    default: createJSBackend({ storage, maxCacheSize: 500 * 1024 * 1024 }),
+    default: createJSBackend({ storage, maxSizeBytes: 500 * 1024 * 1024 }),
   },
 });
 ```
@@ -5780,8 +5784,8 @@ The `DemoPluginCounters*` plugins in the test apps demonstrate this end-to-end a
 | `basePath` / `maxSizeBytes` | N/A (uses storage adapter) | Yes | Yes | Yes | Yes | Yes | Yes (all platforms) |
 | `defaultStrategy` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `defaultTTL` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| `maxConcurrentDownloads` | Yes (`concurrency.maxConcurrent`) | Yes | Yes | Yes | Yes | Yes | Yes |
-| `cleanupIntervalMs` | Yes (`cleanupInterval`) | Yes | Yes | Yes | Yes | Yes | Yes |
+| `maxConcurrentDownloads` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `cleanupIntervalMs` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `debug` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `evictionPolicy` | Yes (LRU/LFU/Decay) | Yes | Yes | Yes | Yes | Yes | Yes |
 | `proactiveSweep` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |

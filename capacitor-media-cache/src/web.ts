@@ -177,15 +177,13 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       name: resolved.name || 'mediacache',
       storage,
       resolveSignedUrl: options.config.resolveSignedUrl,
-      maxCacheSize: resolved.maxSizeBytes ?? 500 * 1024 * 1024,
+      maxSizeBytes: resolved.maxSizeBytes ?? 500 * 1024 * 1024,
       defaultStrategy: mapStrategy(resolved.defaultStrategy),
-      defaultTtl: resolved.defaultTTL,
+      defaultTTL: resolved.defaultTTL,
       ignoreServerHeaders: resolved.ignoreServerHeaders,
-      concurrency: {
-        // 0 / -1 / undefined = unlimited (DownloadQueue caps internally at 64).
-        maxConcurrent: resolved.maxConcurrentDownloads,
-      },
-      cleanupInterval: resolved.cleanupIntervalMs,
+      // 0 / -1 / undefined = unlimited (DownloadQueue caps internally at 64).
+      maxConcurrentDownloads: resolved.maxConcurrentDownloads,
+      cleanupIntervalMs: resolved.cleanupIntervalMs,
       debug: resolved.debug,
       retry: resolved.retry,
       evictionPolicy,

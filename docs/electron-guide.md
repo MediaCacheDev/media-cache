@@ -35,7 +35,7 @@ import { IndexedDBStorageAdapter } from "media-cache/web";
 
 const cache = createMediaCache({
   storage: new IndexedDBStorageAdapter({ dbName: "my-electron-cache" }),
-  maxCacheSize: 500 * 1024 * 1024,
+  maxSizeBytes: 500 * 1024 * 1024,
   defaultStrategy: "cache-first",
 });
 
@@ -71,7 +71,7 @@ const cache = createMediaCache({
   storage: new FilesystemStorageAdapter({
     directory: join(app.getPath("userData"), "media-cache"),
   }),
-  maxCacheSize: 1024 * 1024 * 1024, // 1 GB
+  maxSizeBytes: 1024 * 1024 * 1024, // 1 GB
   defaultStrategy: "cache-first",
   serviceWorkerControlled: false,
   debug: true,
@@ -97,7 +97,7 @@ console.log(result.fromCache);          // true on subsequent calls
 const stats = await cache.stats();
 console.log(`${stats.entryCount} entries, ${stats.totalSize} bytes`);
 
-// Eviction runs automatically when maxCacheSize is exceeded
+// Eviction runs automatically when maxSizeBytes is exceeded
 ```
 
 ### Exposing to renderer via IPC

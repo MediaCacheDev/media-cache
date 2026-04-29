@@ -15,7 +15,7 @@ export const storageBackend = "Cache API";
 
 export const cache = createMediaCache({
   storage,
-  maxCacheSize: 10 * 1024 * 1024,
+  maxSizeBytes: 10 * 1024 * 1024,
   defaultStrategy: "cache-first",
   debug: true,
 });

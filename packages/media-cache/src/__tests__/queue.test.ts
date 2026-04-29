@@ -74,7 +74,7 @@ describe("Download Queue", () => {
       const cache = createMediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
-        concurrency: { maxConcurrent: 1 }, // serialize to observe order
+        maxConcurrentDownloads: 1, // serialize to observe order
       });
 
       // Enqueue low first, then high
@@ -100,7 +100,7 @@ describe("Download Queue", () => {
       const cache = createMediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
-        concurrency: { maxConcurrent: 2 },
+        maxConcurrentDownloads: 2,
       });
 
       // Start 4 downloads (2 active, 2 queued)
@@ -140,7 +140,7 @@ describe("Download Queue", () => {
       const cache = createMediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
-        concurrency: { maxConcurrent: 3 },
+        maxConcurrentDownloads: 3,
       });
 
       await Promise.all([
@@ -182,8 +182,7 @@ describe("Download Queue", () => {
         const cache = createMediaCache({
           storage: new MemoryStorageAdapter(),
           request: fetcher,
-          concurrency:
-            maxConcurrent === undefined ? undefined : { maxConcurrent },
+          maxConcurrentDownloads: maxConcurrent,
         });
 
         const requests = Array.from({ length: 20 }, (_, i) =>

@@ -582,7 +582,7 @@ const TOGGLE_FEATURES: ToggleOption[] = [
 const NUMBER_OPTIONS: NumberOption[] = [
   { id: "maxSize", label: "Max Cache Size (MB)", icon: "\uD83D\uDCBE", value: 500, min: 10, max: 5000, step: 50, unit: "MB" },
   { id: "maxConcurrent", label: "Max Concurrent Downloads (0 = unlimited)", icon: "\u2B07\uFE0F", value: 0, min: 0, max: 20, step: 1 },
-  { id: "defaultTtl", label: "Default TTL (days)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 365, step: 1, unit: "days" },
+  { id: "defaultTTL", label: "Default TTL (days)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 365, step: 1, unit: "days" },
 ];
 
 // ─── TTL Mode ────────────────────────────────────────────────────────────────
@@ -591,7 +591,7 @@ type TtlMode = "server-driven" | "explicit" | "cache-everything";
 
 function deriveTtlMode(ctx: ConfigContext): TtlMode {
   if (ctx.toggles.ignoreServerHeaders) return "cache-everything";
-  if ((ctx.numbers.defaultTtl ?? 0) > 0) return "explicit";
+  if ((ctx.numbers.defaultTTL ?? 0) > 0) return "explicit";
   return "server-driven";
 }
 
@@ -708,12 +708,12 @@ function generateJsCode(ctx: ConfigContext): GeneratedCode {
   if (fw === "preact") pkgs.add("preact");
 
   const maxSize = ctx.numbers.maxSize ?? 500;
-  configLines.push(`  maxCacheSize: ${maxSize} * 1024 * 1024,`);
+  configLines.push(`  maxSizeBytes: ${maxSize} * 1024 * 1024,`);
   const mc = ctx.numbers.maxConcurrent ?? 0;
   // 0 (the new default) means "unlimited"; only emit the line when the user picks a real cap.
-  if (mc > 0) configLines.push(`  concurrency: { maxConcurrent: ${mc} },`);
-  const ttlDays = ctx.numbers.defaultTtl ?? 0;
-  if (ttlDays > 0) configLines.push(`  defaultTtl: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
+  if (mc > 0) configLines.push(`  maxConcurrentDownloads: ${mc},`);
+  const ttlDays = ctx.numbers.defaultTTL ?? 0;
+  if (ttlDays > 0) configLines.push(`  defaultTTL: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
   if (ctx.toggles.ignoreServerHeaders) configLines.push(`  ignoreServerHeaders: true,`);
 
   if (ctx.toggles.retry) {
@@ -1036,10 +1036,10 @@ function generateHybridCode(ctx: ConfigContext): GeneratedCode {
       coreImports.push('import { createNativeBackend } from "media-cache-react-native";');
     }
 
-    const ttlDays = ctx.numbers.defaultTtl ?? 0;
+    const ttlDays = ctx.numbers.defaultTTL ?? 0;
 
     const jsExtras: string[] = [];
-    if (ttlDays > 0) jsExtras.push(`      defaultTtl: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
+    if (ttlDays > 0) jsExtras.push(`      defaultTTL: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
     if (ctx.toggles.ignoreServerHeaders) jsExtras.push(`      ignoreServerHeaders: true,`);
     const jsExtraBlock = jsExtras.length > 0 ? "\n" + jsExtras.join("\n") : "";
 
@@ -1050,7 +1050,7 @@ function generateHybridCode(ctx: ConfigContext): GeneratedCode {
 
     function jsBackendBlock(platform: string): string {
       return `    ${platform}: createJSBackend({
-      maxCacheSize: ${maxSize} * 1024 * 1024,
+      maxSizeBytes: ${maxSize} * 1024 * 1024,
       defaultStrategy: "${strategy}",
       evictionPolicy: "${eviction}",${jsExtraBlock}
     }),`;
@@ -1122,7 +1122,7 @@ print(result.src);`,
       init: `import { MediaCachePlugin } from 'capacitor-media-cache';
 
 await MediaCachePlugin.initialize({
-  maxCacheSize: ${maxSize} * 1024 * 1024,
+  maxSizeBytes: ${maxSize} * 1024 * 1024,
   defaultStrategy: "${strategy}",
   evictionPolicy: "${eviction}",${ionicIgnore}
   web: {
@@ -1491,13 +1491,13 @@ export function ConfiguratorPage() {
 
   const setTtlMode = useCallback((mode: TtlMode) => {
     if (mode === "server-driven") {
-      setNumbers((prev) => ({ ...prev, defaultTtl: 0 }));
+      setNumbers((prev) => ({ ...prev, defaultTTL: 0 }));
       setToggles((prev) => ({ ...prev, ignoreServerHeaders: false }));
     } else if (mode === "explicit") {
-      setNumbers((prev) => ({ ...prev, defaultTtl: prev.defaultTtl > 0 ? prev.defaultTtl : 7 }));
+      setNumbers((prev) => ({ ...prev, defaultTTL: prev.defaultTTL > 0 ? prev.defaultTTL : 7 }));
       setToggles((prev) => ({ ...prev, ignoreServerHeaders: false }));
     } else {
-      setNumbers((prev) => ({ ...prev, defaultTtl: 0 }));
+      setNumbers((prev) => ({ ...prev, defaultTTL: 0 }));
       setToggles((prev) => ({ ...prev, ignoreServerHeaders: true }));
     }
   }, []);
@@ -1640,7 +1640,7 @@ export function ConfiguratorPage() {
                 />
               ))}
             </div>
-            {(numbers.defaultTtl ?? 0) === 0 && !toggles.ignoreServerHeaders && (
+            {(numbers.defaultTTL ?? 0) === 0 && !toggles.ignoreServerHeaders && (
               <div className="cfg-ttl-zero-hint">0 = use server headers (Cache-Control / Expires)</div>
             )}
 

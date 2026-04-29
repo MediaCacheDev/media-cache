@@ -135,7 +135,7 @@ describe("Strategy E2E — cache-first", () => {
     const c = createMediaCache({
       storage,
       request: fetcher,
-      defaultTtl: 0,
+      defaultTTL: 0,
     });
 
     await c.get(URL_A, { strategy: "cache-first" });

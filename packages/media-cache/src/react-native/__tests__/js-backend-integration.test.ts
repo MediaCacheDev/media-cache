@@ -226,7 +226,7 @@ describe("JsBackend — real integration", () => {
   // ── Eviction ───────────────────────────────────────────────
 
   describe("eviction", () => {
-    it("entries are evicted when cache exceeds maxCacheSize", async () => {
+    it("entries are evicted when cache exceeds maxSizeBytes", async () => {
       const bigBody = new Uint8Array(600);
       const bigFetcher = vi.fn(async () =>
         new Response(bigBody, {
@@ -237,7 +237,7 @@ describe("JsBackend — real integration", () => {
       const b = new JsBackend({
         storage: new MemoryStorageAdapter(),
         request: bigFetcher,
-        maxCacheSize: 1000,
+        maxSizeBytes: 1000,
       });
 
       await b.get("https://cdn.test/big1.bin");

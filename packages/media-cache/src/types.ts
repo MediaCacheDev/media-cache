@@ -146,7 +146,7 @@ export interface SyncConfig {
 export interface ProactiveSweepConfig {
   /** Enable proactive sweep. Default: false (opt-in). */
   enabled?: boolean;
-  /** Target cache size as a percentage of maxCacheSize (0-100). Default: 50. */
+  /** Target cache size as a percentage of maxSizeBytes (0-100). Default: 50. */
   targetPercent?: number;
   /** How often to run the sweep, in hours. Default: 24. */
   intervalHours?: number;
@@ -206,10 +206,43 @@ export interface MediaCacheConfig {
   /** Credentials mode for all fetch requests (e.g. "include" for cross-origin cookies). */
   credentials?: RequestCredentials;
   defaultStrategy?: CacheStrategy;
-  defaultTtl?: number;
-  maxCacheSize?: number;
-  cleanupInterval?: number;
-  concurrency?: ConcurrencyConfig;
+  /**
+   * Default TTL in seconds applied to every entry.
+   *
+   * `undefined` / `null` (default) means "fall through to server headers"
+   * (`Cache-Control: max-age`, `Expires`). Pass a positive number to override
+   * server hints with a fixed cache lifetime; pass `0` to disable caching.
+   * Aligned with `defaultTTL` on every native binding (Swift, Kotlin, RN
+   * native, Flutter, Capacitor).
+   */
+  defaultTTL?: number;
+  /**
+   * Soft cap on total cached bytes. Eviction sweeps at the next opportunity
+   * once usage exceeds this value. `undefined` means "no cap" (you're trusting
+   * the storage adapter / OPFS quota / OS to enforce limits). Aligned with
+   * `maxSizeBytes` on every native binding.
+   */
+  maxSizeBytes?: number;
+  /**
+   * How often the eviction manager wakes up and runs a maintenance pass
+   * (proactive sweep, idle decay, expired entries). Milliseconds. Default:
+   * `3_600_000` (1 hour). Aligned with `cleanupIntervalMs` on every native
+   * binding.
+   */
+  cleanupIntervalMs?: number;
+  /**
+   * Maximum concurrent in-flight downloads across all hosts.
+   *
+   * `undefined` / `null` / `0` / `-1` (the default) means "unlimited" — the
+   * `DownloadQueue` applies an internal safety ceiling
+   * (`DownloadQueue.UNLIMITED_CONCURRENCY_CAP`, currently 64) so the queue
+   * stays bounded. The browser fetch stack already throttles per-host (~6
+   * connections under HTTP/1.1, multiplexed under HTTP/2), so the cap is
+   * almost never hit in practice. Set a positive integer to impose a strict
+   * app-level cap (e.g. `2` on metered connections). Aligned with
+   * `maxConcurrentDownloads` on every native binding.
+   */
+  maxConcurrentDownloads?: number | null;
   retry?: RetryConfig;
   plugins?: MediaCachePlugin[];
   debug?: boolean;
@@ -222,7 +255,7 @@ export interface MediaCacheConfig {
   sync?: SyncConfig;
   /**
    * Eviction policy — controls which items are removed first when the cache
-   * exceeds `maxCacheSize`.  Pass a policy **object** for full control
+   * exceeds `maxSizeBytes`.  Pass a policy **object** for full control
    * (including custom implementations), or a shorthand string for built-ins.
    *
    * ```ts
@@ -271,22 +304,6 @@ export interface MediaCacheConfig {
    * Set explicitly to `true` or `false` to override detection.
    */
   serviceWorkerControlled?: boolean;
-}
-
-/** Concurrency configuration. */
-export interface ConcurrencyConfig {
-  /**
-   * Cap on concurrent in-flight downloads across all hosts.
-   *
-   * `undefined` / `null` / `0` / `-1` (the default) means "unlimited" — the
-   * `DownloadQueue` applies an internal safety ceiling
-   * (`DownloadQueue.UNLIMITED_CONCURRENCY_CAP`, currently 64) so the queue
-   * stays bounded. The browser fetch stack already throttles per-host (~6
-   * connections under HTTP/1.1, multiplexed under HTTP/2), so the cap is
-   * almost never hit in practice. Set a positive integer to impose a strict
-   * app-level cap (e.g. `2` on metered connections).
-   */
-  maxConcurrent?: number | null;
 }
 
 /** Per-status-code retry behaviour. */

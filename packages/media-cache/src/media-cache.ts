@@ -58,7 +58,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
   const emitter = new CacheEventEmitter();
   const metadata = new MetadataStore(config.storage, config.indexStorage, cacheName);
   const plugins = new PluginRunner(config.plugins ?? []);
-  const queue = new DownloadQueue(config.concurrency?.maxConcurrent);
+  const queue = new DownloadQueue(config.maxConcurrentDownloads);
 
   const evictionPolicy: EvictionPolicy =
     typeof config.evictionPolicy === "object" && config.evictionPolicy !== null && config.evictionPolicy !== undefined
@@ -72,8 +72,8 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     metadata,
     emitter,
     plugins,
-    config.maxCacheSize ?? null,
-    config.cleanupInterval ?? null,
+    config.maxSizeBytes ?? null,
+    config.cleanupIntervalMs ?? null,
     evictionPolicy.type,
     config.proactiveSweep,
     config.idleCacheDecay,
@@ -431,7 +431,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     return {
       totalFiles: metadata.getTopLevelCount(),
       totalSize: await config.storage.getTotalSize(),
-      maxSize: config.maxCacheSize ?? null,
+      maxSize: config.maxSizeBytes ?? null,
     };
   }
 

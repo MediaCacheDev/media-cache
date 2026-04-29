@@ -92,7 +92,6 @@ export type {
   Fetcher,
   CacheEntry,
   MediaCacheConfig,
-  ConcurrencyConfig,
   RetryConfig,
   StatusCodeRetryConfig,
   CacheRequestOptions,

@@ -232,7 +232,7 @@ export class JsBackend implements MediaCacheBackend {
  *
  * const cache = createReactNativeCache({
  *   backends: {
- *     web: createJSBackend({ storage, maxCacheSize: 500 * 1024 * 1024 }),
+ *     web: createJSBackend({ storage, maxSizeBytes: 500 * 1024 * 1024 }),
  *     ios: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
  *     android: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
  *   },

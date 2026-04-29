@@ -88,7 +88,7 @@ function resolveBackend(
  * // Without store:
  * const cache = createReactNativeCache({
  *   backends: {
- *     web: createJSBackend({ storage, maxCacheSize: 500 * 1024 * 1024 }),
+ *     web: createJSBackend({ storage, maxSizeBytes: 500 * 1024 * 1024 }),
  *     default: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
  *   },
  * });
@@ -97,7 +97,7 @@ function resolveBackend(
  * const { backend, store } = createReactNativeCache({
  *   createStore: true,
  *   backends: {
- *     web: createJSBackend({ storage, maxCacheSize: 500 * 1024 * 1024 }),
+ *     web: createJSBackend({ storage, maxSizeBytes: 500 * 1024 * 1024 }),
  *     ios: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
  *     android: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
  *   },

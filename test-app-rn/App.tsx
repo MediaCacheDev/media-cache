@@ -55,7 +55,7 @@ async function buildCache(): Promise<MediaCacheBackend> {
   const jsBackend = createJSBackend({
     name: 'mediacache-rn',
     storage: new CacheApiStorageAdapter(),
-    maxCacheSize: 100 * 1024 * 1024,
+    maxSizeBytes: 100 * 1024 * 1024,
   });
   return createReactNativeCache({
     backends: { web: jsBackend, default: jsBackend },

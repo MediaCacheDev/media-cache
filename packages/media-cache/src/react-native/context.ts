@@ -12,7 +12,7 @@ const CacheBackendContext = createContext<MediaCacheBackend | null>(null);
  *
  * const cache = createReactNativeCache({
  *   backends: {
- *     web: createJSBackend({ storage, maxCacheSize: 500 * 1024 * 1024 }),
+ *     web: createJSBackend({ storage, maxSizeBytes: 500 * 1024 * 1024 }),
  *     default: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
  *   },
  * });

@@ -30,8 +30,8 @@ export class EvictionManager {
     private metadata: MetadataStore,
     private emitter: CacheEventEmitter,
     private plugins: PluginRunner,
-    private maxCacheSize: number | null,
-    private cleanupInterval: number | null,
+    private maxSizeBytes: number | null,
+    private cleanupIntervalMs: number | null,
     policyType: string = "decay",
     proactiveSweep?: ProactiveSweepConfig,
     idleCacheDecay?: IdleCacheDecayConfig,
@@ -63,10 +63,10 @@ export class EvictionManager {
 
     this.markActive();
 
-    if (this.cleanupInterval && this.cleanupInterval > 0) {
+    if (this.cleanupIntervalMs && this.cleanupIntervalMs > 0) {
       this.cleanupTimer = setInterval(
         () => void this.runCleanup(),
-        this.cleanupInterval * 1000
+        this.cleanupIntervalMs,
       );
     }
 
@@ -151,11 +151,11 @@ export class EvictionManager {
    * Enforce the maximum cache size by evicting entries per the configured policy.
    */
   async enforceSizeLimit(): Promise<void> {
-    if (this.maxCacheSize === null) return;
+    if (this.maxSizeBytes === null) return;
 
     let totalSize = await this.storage.getTotalSize();
 
-    while (totalSize > this.maxCacheSize) {
+    while (totalSize > this.maxSizeBytes) {
       const candidates = this.metadata.getEvictionCandidates(1);
       if (candidates.length === 0) break;
 
@@ -248,12 +248,12 @@ export class EvictionManager {
   }
 
   /**
-   * Proactive sweep: trim to targetPercent of maxCacheSize, even when under limit.
+   * Proactive sweep: trim to targetPercent of maxSizeBytes, even when under limit.
    */
   async runProactiveSweep(): Promise<number> {
-    if (!this.proactiveSweepConfig.enabled || this.maxCacheSize === null) return 0;
+    if (!this.proactiveSweepConfig.enabled || this.maxSizeBytes === null) return 0;
 
-    const targetSize = this.maxCacheSize * this.proactiveSweepConfig.targetPercent / 100;
+    const targetSize = this.maxSizeBytes * this.proactiveSweepConfig.targetPercent / 100;
 
     let count = 0;
     await this.removeExpired();
@@ -277,7 +277,7 @@ export class EvictionManager {
    * Idle sweep: compute decaying budget based on inactivity, evict down to it.
    */
   async runIdleSweep(): Promise<number> {
-    if (!this.idleCacheDecayConfig.enabled || this.maxCacheSize === null) return 0;
+    if (!this.idleCacheDecayConfig.enabled || this.maxSizeBytes === null) return 0;
 
     const budget = this.computeIdleBudget();
 
@@ -311,27 +311,27 @@ export class EvictionManager {
 
   /**
    * Compute the effective cache budget based on idle time.
-   * budget = maxCacheSize * exp(-ln2 / halfLifeDays * idleDays)
+   * budget = maxSizeBytes * exp(-ln2 / halfLifeDays * idleDays)
    */
   computeIdleBudget(): number {
-    if (!this.idleCacheDecayConfig.enabled || this.maxCacheSize === null) {
-      return this.maxCacheSize ?? Infinity;
+    if (!this.idleCacheDecayConfig.enabled || this.maxSizeBytes === null) {
+      return this.maxSizeBytes ?? Infinity;
     }
 
     const idleMs = Date.now() - this.lastActiveAt;
     // Treat sub-second gaps as "just active" — otherwise floating-point
     // `Math.exp` of a near-zero exponent yields 0.99999… and `Math.floor`
     // silently eats one byte of budget right after `markActive()`.
-    if (idleMs < 1000) return this.maxCacheSize;
+    if (idleMs < 1000) return this.maxSizeBytes;
 
     const idleDays = idleMs / 86_400_000;
     const halfLifeDays = this.idleCacheDecayConfig.halfLifeDays || 7;
 
     const decayFactor = Math.exp(-Math.LN2 / halfLifeDays * idleDays);
-    let budget = Math.round(this.maxCacheSize * decayFactor);
+    let budget = Math.round(this.maxSizeBytes * decayFactor);
 
     budget = Math.max(budget, this.idleCacheDecayConfig.minBudgetBytes);
-    budget = Math.min(budget, this.maxCacheSize);
+    budget = Math.min(budget, this.maxSizeBytes);
 
     return budget;
   }

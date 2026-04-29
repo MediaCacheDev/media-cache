@@ -64,9 +64,9 @@ import { IndexedDBStorageAdapter } from "media-cache/web"
 
 const cache = createMediaCache({
   storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
-  maxCacheSize: 500 * 1024 * 1024, // 500MB
+  maxSizeBytes: 500 * 1024 * 1024, // 500MB
   defaultStrategy: "cache-first",
-  defaultTtl: 86400 * 1000,        // 24 hours in ms
+  defaultTTL: 86400 * 1000,        // 24 hours in ms
 })
 ```
 
@@ -444,7 +444,7 @@ For projects without a bundler, use the IIFE build via `<script>` tag:
 <script>
   var cache = MediaCache.createMediaCache({
     storage: new MediaCache.IndexedDBStorageAdapter({ dbName: "my-cache" }),
-    maxCacheSize: 500 * 1024 * 1024,
+    maxSizeBytes: 500 * 1024 * 1024,
   })
 
   cache.get("https://cdn.example.com/hero.jpg").then(function (result) {

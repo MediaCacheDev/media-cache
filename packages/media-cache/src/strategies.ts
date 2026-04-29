@@ -655,7 +655,7 @@ function resolveTtl(
 ): TtlResult {
   // User-first: explicit TTL short-circuits — headers are never consulted
   if (options.ttl !== undefined && options.ttl !== null) return { ttl: options.ttl };
-  if (config.defaultTtl !== undefined && config.defaultTtl !== null) return { ttl: config.defaultTtl };
+  if (config.defaultTTL !== undefined && config.defaultTTL !== null) return { ttl: config.defaultTTL };
 
   // No TTL set — check if headers are ignored (Cache-Everything Mode)
   if (options.ignoreServerHeaders || config.ignoreServerHeaders) return { ttl: null };

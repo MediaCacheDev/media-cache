@@ -376,7 +376,7 @@ function setupEvictionEnv(
     accessCount?: number;
     score?: number;
   }>,
-  maxCacheSize: number,
+  maxSizeBytes: number,
 ) {
   const sizes: Record<string, number> = {};
   for (const e of entries) sizes[e.key] = e.size;
@@ -397,11 +397,11 @@ function setupEvictionEnv(
     }));
   }
 
-  return { storage, metadata, emitter, plugins, maxCacheSize };
+  return { storage, metadata, emitter, plugins, maxSizeBytes };
 }
 
 describe("EvictionManager.computeIdleBudget", () => {
-  it("returns maxCacheSize when just marked active", () => {
+  it("returns maxSizeBytes when just marked active", () => {
     const { storage, metadata, emitter, plugins } = setupEvictionEnv([], 10000);
     const mgr = new EvictionManager(
       storage, metadata, emitter, plugins, 10000, null, "lru",

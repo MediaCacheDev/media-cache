@@ -33,7 +33,7 @@ describe("TTL Resolution — user-first cascade", () => {
 
   it("per-request TTL overrides everything (headers ignored)", async () => {
     const fetcher = headerFetcher({ "Cache-Control": "max-age=3600" });
-    cache = createMediaCache({ storage, request: fetcher, defaultTtl: 999 });
+    cache = createMediaCache({ storage, request: fetcher, defaultTTL: 999 });
 
     await cache.get(URL_A, { ttl: 60 });
     const entry = cache.getEntrySync(URL_A);
@@ -44,9 +44,9 @@ describe("TTL Resolution — user-first cascade", () => {
     expect(Math.abs(entry!.expiresAt! - expectedExpiry)).toBeLessThan(100);
   });
 
-  it("config defaultTtl overrides headers", async () => {
+  it("config defaultTTL overrides headers", async () => {
     const fetcher = headerFetcher({ "Cache-Control": "max-age=3600" });
-    cache = createMediaCache({ storage, request: fetcher, defaultTtl: 120 });
+    cache = createMediaCache({ storage, request: fetcher, defaultTTL: 120 });
 
     await cache.get(URL_A);
     const entry = cache.getEntrySync(URL_A);
@@ -75,7 +75,7 @@ describe("TTL Resolution — user-first cascade", () => {
     expect(entry!.expiresAt).toBeNull();
   });
 
-  it("ignoreServerHeaders + defaultTtl: user TTL wins over server max-age", async () => {
+  it("ignoreServerHeaders + defaultTTL: user TTL wins over server max-age", async () => {
     // Server says "expire in 10s". User says "ignore server, use my 3600s."
     // We must pick the user's 3600 — not the server's 10, and not "null/forever".
     const fetcher = headerFetcher({ "Cache-Control": "max-age=10" });
@@ -83,7 +83,7 @@ describe("TTL Resolution — user-first cascade", () => {
       storage,
       request: fetcher,
       ignoreServerHeaders: true,
-      defaultTtl: 3600,
+      defaultTTL: 3600,
     });
 
     await cache.get(URL_A);
@@ -129,7 +129,7 @@ describe("TTL Resolution — user-first cascade", () => {
 
   it("TTL 0 means expire immediately", async () => {
     const fetcher = headerFetcher({});
-    cache = createMediaCache({ storage, request: fetcher, defaultTtl: 0 });
+    cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0 });
 
     await cache.get(URL_A);
     const entry = cache.getEntrySync(URL_A);
@@ -381,9 +381,9 @@ describe("TTL Resolution — explicit TTL ignores all headers", () => {
     cache.destroy();
   });
 
-  it("defaultTtl overrides no-store (data IS cached)", async () => {
+  it("defaultTTL overrides no-store (data IS cached)", async () => {
     const fetcher = headerFetcher({ "Cache-Control": "no-store" });
-    const cache = createMediaCache({ storage, request: fetcher, defaultTtl: 600 });
+    const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 600 });
 
     await cache.get(URL_A);
     const entry = cache.getEntrySync(URL_A);
