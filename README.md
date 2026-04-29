@@ -1078,6 +1078,8 @@ final result = await cache.get(url, options: GetOptions(
   headers: const {},
   resolveSignedUrl: null,
   retry: null,                                        // RetryConfig — shallow-merge onto cache.retry
+  pinned: false,                                      // survive eviction
+  priority: DownloadPriority.normal,                  // high | normal | low | background
 ));
 ```
 
@@ -1884,7 +1886,8 @@ let result = try cache.get(url, options: GetOptions(
     resolveSignedUrl: nil,
     pinned: false,                                      // survive eviction
     includeQueryString: nil,
-    retry: nil                                          // RetryConfig — shallow-merge onto cache.retry
+    retry: nil,                                         // RetryConfig — shallow-merge onto cache.retry
+    priority: .normal                                   // .high | .normal | .low | .background
 ))
 ```
 
@@ -2019,6 +2022,7 @@ val result = cache.get(url, GetOptions(
     pinned = false,                                     // survive eviction
     includeQueryString = null,
     retry = null,                                       // RetryConfig — shallow-merge onto cache.retry
+    priority = DownloadPriority.NORMAL,                 // HIGH | NORMAL | LOW | BACKGROUND
 ))
 ```
 
@@ -5830,6 +5834,8 @@ The `DemoPluginCounters*` plugins in the test apps demonstrate this end-to-end a
 | `ignoreServerHeaders` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
 | `headers` / `tags` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
 | `includeQueryString` | Yes (config + per-request) | Yes (`mc_config_t` + `mc_get_options_t`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (config + get) | Yes (`GetOptions`) | Yes (config + get) |
+| `priority` (per-`get()`) | Yes (`CacheRequestOptions.priority`) | Yes (`mc_get_options_t.priority`, added 2026-04) | Yes (`GetOptions.priority`, added 2026-04) | Yes (`GetOptions.priority`, added 2026-04) | Yes (`BackendGetOptions.priority`) | Yes (`GetOptions.priority`, added 2026-04) | Yes (`GetOptions.priority`, added 2026-04) |
+| `pinned` (per-`get()`) | Yes (`CacheRequestOptions.pinned`) | Yes (`mc_get_options_t.pinned`) | Yes (`GetOptions.pinned`) | Yes (`GetOptions.pinned`) | Yes (`BackendGetOptions.pinned`) | Yes (`GetOptions.pinned`) | Yes (`GetOptions.pinned`, added 2026-04) |
 | **Server Headers** | | | | | | | |
 | `Cache-Control` / `Expires` parsing | Yes (`resolveTtl`) | `StrategyEngine` field | Via C++ | Via C++ | Via C++ | Via C++ (FFI) | Via SDK |
 | `ignoreServerHeaders` option | Yes | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |

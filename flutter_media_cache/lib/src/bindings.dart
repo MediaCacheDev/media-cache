@@ -113,6 +113,14 @@ final class McGetOptions extends Struct {
   @Int32()
   external int includeQueryString;
   external Pointer<Utf8> retryConfigJson;
+  /// DownloadPriority: 0=High, 1=Normal, 2=Low, 3=Background. Default
+  /// `0` from `calloc` would be **High** — `_getNative` always overwrites
+  /// this field explicitly with `opts.priority.value` (default `Normal`).
+  /// Added in Bucket B5 (April 2026); must stay last to keep ABI-additive
+  /// for older host code that hasn't been recompiled against the new
+  /// struct layout.
+  @Int32()
+  external int priority;
 }
 
 typedef McResolveSignedUrlNative = Int64 Function(

@@ -98,6 +98,10 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 /// JSON-encoded RetryPolicy override. See CMediaCache.h for schema.
 /// Nil = use cache-level policy. Partial objects shallow-merge over the cache policy.
 @property (nonatomic, copy, nullable) NSString *retryConfigJson;
+/// DownloadPriority for this request. Mirrors `mediacache::DownloadPriority`:
+/// 0=High, 1=Normal, 2=Low, 3=Background. Default: 1 (Normal). Any out-of-range
+/// value is interpreted by the C++ engine as "use default" (Normal).
+@property (nonatomic) int32_t priority;
 @end
 
 @interface MCStreamingSession : NSObject

@@ -245,6 +245,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       pinned: opts.pinned,
       retry: opts.retry,
       resolveSignedUrl: opts.resolveSignedUrl,
+      priority: opts.priority,
     });
     const result = await handle;
     if (result == null) return null;

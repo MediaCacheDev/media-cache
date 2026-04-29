@@ -96,7 +96,8 @@ object NativeBridge {
         resolver: Any?,
         pinned: Int,
         includeQueryString: Int,
-        retryConfigJson: String?
+        retryConfigJson: String?,
+        priority: Int
     ): String
     external fun has(ptr: Long, key: String): Boolean
     external fun invalidate(ptr: Long, key: String)

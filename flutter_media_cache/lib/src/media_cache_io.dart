@@ -277,7 +277,7 @@ class MediaCache {
 
       optsPtr.ref.resolveSignedUrl = nullptr;
       optsPtr.ref.resolveSignedUrlCtx = nullptr;
-      optsPtr.ref.pinned = 0;
+      optsPtr.ref.pinned = opts.pinned ? 1 : 0;
       optsPtr.ref.includeQueryString = opts.includeQueryString == null
           ? -1
           : (opts.includeQueryString! ? 1 : 0);
@@ -287,6 +287,7 @@ class MediaCache {
         retryJsonPtr = jsonEncode(opts.retry!.toJson()).toNativeUtf8();
       }
       optsPtr.ref.retryConfigJson = retryJsonPtr;
+      optsPtr.ref.priority = opts.priority.value;
 
       final result = b.get(_native, urlPtr, optsPtr);
 

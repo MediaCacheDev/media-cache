@@ -133,6 +133,9 @@ static bool parseRetryPolicyJsonNS(NSString *json, mediacache::RetryPolicy& out)
         _strategy = 0; _ttl = -1; _ignoreServerHeaders = NO; _pinned = NO;
         _includeQueryString = -1;
         _tags = @[]; _headers = @{};
+        // Default to Normal (1) — matches the C++ engine's default priority.
+        // Mirrors `mediacache::DownloadPriority::Normal`.
+        _priority = 1;
     }
     return self;
 }
@@ -319,6 +322,10 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
         }
         cOpts.pinned = opts.pinned;
         cOpts.includeQueryString = opts.includeQueryString;
+        if (opts.priority >= 0 && opts.priority <= 3) {
+            cOpts.priority = static_cast<mediacache::DownloadPriority>(opts.priority);
+        }
+        // else: leave cOpts.priority at its default (Normal).
         if (opts.retryConfigJson && opts.retryConfigJson.length > 0) {
             // Shallow-merge over cache-level defaults (same contract as the C API).
             mediacache::RetryPolicy merged = _cache->retryPolicy();

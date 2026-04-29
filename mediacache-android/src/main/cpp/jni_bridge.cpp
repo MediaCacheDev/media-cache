@@ -670,7 +670,7 @@ Java_com_mediacache_NativeBridge_get(
         jstring cacheKey, jint ignoreServerHeaders,
         jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
         jobject resolver, jint pinned, jint includeQueryString,
-        jstring retryConfigJson) {
+        jstring retryConfigJson, jint priority) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
@@ -718,6 +718,10 @@ Java_com_mediacache_NativeBridge_get(
             }
         }
     }
+    if (priority >= 0 && priority <= 3) {
+        opts.priority = static_cast<mediacache::DownloadPriority>(priority);
+    }
+    // else: leave opts.priority at its default (Normal).
     auto result = cache->get(jstringToString(env, url), opts);
 
     if (globalResolver) {

@@ -336,6 +336,19 @@ data class GetOptions(
     val pinned: Boolean = false,
     val includeQueryString: Boolean? = null,
     /**
+     * Download priority for this request. Mirrors the cross-platform
+     * [DownloadPriority] enum surfaced on every other binding's `GetOptions`
+     * (web `CacheRequestOptions.priority`, RN `BackendGetOptions.priority`,
+     * Capacitor `GetOptions.priority`, Flutter `GetOptions.priority`,
+     * Swift `GetOptions.priority`). The C++ engine schedules concurrent
+     * downloads using this value — high-priority requests preempt the
+     * queue ahead of normal/low/background ones.
+     *
+     * Default: [DownloadPriority.NORMAL]. Added in Bucket B5 (April 2026)
+     * to close the field-set parity gap.
+     */
+    val priority: DownloadPriority = DownloadPriority.NORMAL,
+    /**
      * Per-request retry override. `null` fields inherit from the cache-level
      * [CacheConfig.retry] via shallow-merge in the native layer.
      */
@@ -517,7 +530,8 @@ class MediaCache private constructor(nativePtr: Long) {
             options.resolveSignedUrl,
             if (options.pinned) 1 else 0,
             when (options.includeQueryString) { null -> -1; true -> 1; false -> 0 },
-            options.retry?.toJsonString()
+            options.retry?.toJsonString(),
+            options.priority.value
         ))
     }
 
@@ -541,7 +555,8 @@ class MediaCache private constructor(nativePtr: Long) {
             options.resolveSignedUrl,
             if (options.pinned) 1 else 0,
             when (options.includeQueryString) { null -> -1; true -> 1; false -> 0 },
-            options.retry?.toJsonString()
+            options.retry?.toJsonString(),
+            options.priority.value
         ))
     }
 

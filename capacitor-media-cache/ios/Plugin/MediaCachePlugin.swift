@@ -307,6 +307,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         let includeQueryString = opts["includeQueryString"] as? Bool
         let retry = parseRetryConfig(opts["retry"])
+        let priority = mapPriority(opts["priority"] as? String ?? "normal")
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
@@ -319,7 +320,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     headers: headers,
                     pinned: pinned,
                     includeQueryString: includeQueryString,
-                    retry: retry
+                    retry: retry,
+                    priority: priority
                 ))
                 call.resolve([
                     "src": result?.src ?? "",

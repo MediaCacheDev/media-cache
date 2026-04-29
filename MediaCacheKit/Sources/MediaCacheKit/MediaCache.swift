@@ -462,6 +462,15 @@ public struct GetOptions: Sendable {
     /// cache-level ``CacheConfig/retry`` (shallow merge performed in the native
     /// layer).
     public let retry: RetryConfig?
+    /// Download priority for this request. Mirrors the cross-platform
+    /// `DownloadPriority` enum used by every other binding's `GetOptions`
+    /// (web `CacheRequestOptions.priority`, RN `BackendGetOptions.priority`,
+    /// Capacitor `GetOptions.priority`, Flutter `GetOptions.priority`,
+    /// Kotlin `GetOptions.priority`). The C++ engine schedules concurrent
+    /// downloads using this value — high-priority requests preempt the
+    /// queue ahead of normal/low/background ones. Default: ``DownloadPriority/normal``.
+    /// Added in Bucket B5 (April 2026) to close the field-set parity gap.
+    public let priority: DownloadPriority
 
     public init(
         strategy: CacheStrategy = .cacheFirst,
@@ -473,7 +482,8 @@ public struct GetOptions: Sendable {
         resolveSignedUrl: SignedUrlResolver? = nil,
         pinned: Bool = false,
         includeQueryString: Bool? = nil,
-        retry: RetryConfig? = nil
+        retry: RetryConfig? = nil,
+        priority: DownloadPriority = .normal
     ) {
         self.strategy = strategy
         self.ttl = ttl
@@ -485,6 +495,7 @@ public struct GetOptions: Sendable {
         self.pinned = pinned
         self.includeQueryString = includeQueryString
         self.retry = retry
+        self.priority = priority
     }
 }
 
@@ -672,6 +683,7 @@ public final class MediaCache: @unchecked Sendable {
             mcOpts.includeQueryString = iq ? 1 : 0
         }
         mcOpts.retryConfigJson = options.retry?.toJsonString()
+        mcOpts.priority = Int32(options.priority.rawValue)
 
         if let resolver = options.resolveSignedUrl {
             mcOpts.resolveSignedUrl = { key in

@@ -245,6 +245,10 @@ static GetOptions optsFromC(const mc_get_options_t* c) {
     }
     opts.pinned = c->pinned != 0;
     opts.includeQueryString = c->include_query_string;
+    if (c->priority >= 0 && c->priority <= 3) {
+        opts.priority = intToPriority(c->priority);
+    }
+    // Otherwise opts.priority retains its default (DownloadPriority::Normal).
     return opts;
 }
 

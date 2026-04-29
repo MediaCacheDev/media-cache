@@ -136,6 +136,15 @@ typedef struct {
     int pinned;                   // boolean: if 1, pin the entry after get
     int include_query_string;     // -1 = use config default, 0 = false, 1 = true
     const char* retry_config_json; // RetryPolicy JSON override; NULL = use cache policy
+    // DownloadPriority for this request. Mirrors the enum in
+    // mediacache::download_manager.h: 0=High, 1=Normal, 2=Low, 3=Background.
+    // Any value outside that range (including the negative sentinel `-1`)
+    // is treated as "not set" → falls through to the C++ default (Normal).
+    // Note: `calloc(sizeof(mc_get_options_t))` zero-inits this field to 0
+    // which would be **High**, not Normal — host bindings that calloc this
+    // struct must overwrite the field explicitly (every binding in the tree
+    // does so as of Bucket B5).
+    int priority;
 } mc_get_options_t;
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);

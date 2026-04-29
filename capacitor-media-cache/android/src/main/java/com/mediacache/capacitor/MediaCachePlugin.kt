@@ -342,6 +342,7 @@ class MediaCachePlugin : Plugin() {
                         pinned = opts.optBoolean("pinned", false),
                         includeQueryString = includeQs,
                         retry = parseRetryConfig(opts.optJSONObject("retry")),
+                        priority = mapPriority(opts.optString("priority", "normal")),
                     ),
                 )
                 val ret = JSObject()

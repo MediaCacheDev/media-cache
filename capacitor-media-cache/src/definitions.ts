@@ -417,6 +417,17 @@ export interface GetOptions {
   retry?: RetryConfig;
   /** Resolve a fresh signed URL for the given cache key. Resolution runs in JS; the resolved URL is passed to native. */
   resolveSignedUrl?: SignedUrlResolver;
+  /**
+   * Download priority for this request. Mirrors the cross-platform
+   * [DownloadPriority] enum surfaced on every other binding's `GetOptions`
+   * (web `CacheRequestOptions.priority`, RN `BackendGetOptions.priority`,
+   * Swift `GetOptions.priority`, Kotlin `GetOptions.priority`, Flutter
+   * `GetOptions.priority`). The C++ engine schedules concurrent downloads
+   * using this value — high-priority requests preempt the queue ahead of
+   * normal/low/background ones. Default: `'normal'`. Added in Bucket B5
+   * (April 2026) to close the field-set parity gap.
+   */
+  priority?: DownloadPriority;
 }
 
 /**

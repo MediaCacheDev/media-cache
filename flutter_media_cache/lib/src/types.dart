@@ -422,6 +422,21 @@ class GetOptions {
   /// Per-request retry override. Shallow-merged into the cache-level
   /// [CacheConfig.retry] by the native core.
   final RetryConfig? retry;
+  /// When `true`, the entry is pinned on fetch — it survives eviction until
+  /// explicitly unpinned via [MediaCache.unpin]. Mirrors `pinned` on every
+  /// other binding's `GetOptions` (web, RN, Capacitor, Swift, Kotlin) and
+  /// the C-API's `mc_get_options_t.pinned`. Added in Bucket B5 (April 2026)
+  /// to close the field-set parity gap.
+  final bool pinned;
+  /// Download priority for this request. Mirrors the cross-platform
+  /// [DownloadPriority] enum surfaced on every other binding's `GetOptions`
+  /// (web `CacheRequestOptions.priority`, RN `BackendGetOptions.priority`,
+  /// Capacitor `GetOptions.priority`, Swift `GetOptions.priority`, Kotlin
+  /// `GetOptions.priority`). The C++ engine schedules concurrent downloads
+  /// using this value — high-priority requests preempt the queue ahead of
+  /// normal/low/background ones. Default: [DownloadPriority.normal].
+  /// Added in Bucket B5 (April 2026) to close the field-set parity gap.
+  final DownloadPriority priority;
 
   const GetOptions({
     this.strategy = CacheStrategy.cacheFirst,
@@ -433,6 +448,8 @@ class GetOptions {
     this.includeQueryString,
     this.resolveSignedUrl,
     this.retry,
+    this.pinned = false,
+    this.priority = DownloadPriority.normal,
   });
 }
 
