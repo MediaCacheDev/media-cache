@@ -282,7 +282,7 @@ class MediaCachePlugin : Plugin() {
             basePath = basePath,
             maxSizeBytes = config.optLong("maxSizeBytes", 500L * 1024 * 1024),
             defaultStrategy = mapStrategy(config.optString("defaultStrategy", "cache-first")),
-            defaultTTL = config.optLong("defaultTTL", -1),
+            defaultTTL = if (config.has("defaultTTL")) config.optLong("defaultTTL") else null,
             maxConcurrentDownloads = config.optInt("maxConcurrentDownloads", 0),
             cleanupIntervalMs = config.optLong("cleanupIntervalMs", 3_600_000),
             debug = config.optBoolean("debug", false),

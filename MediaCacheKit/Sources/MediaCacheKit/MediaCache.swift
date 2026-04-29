@@ -214,11 +214,14 @@ public struct CacheConfig: @unchecked Sendable {
     ///
     /// Your explicit settings always win — server headers are only consulted when no TTL is set.
     ///
-    /// - `-1` (default) — use server `Cache-Control` / `Expires` headers. If no headers,
+    /// - `nil` (default) — use server `Cache-Control` / `Expires` headers. If no headers,
     ///   content lives until evicted by size/policy.
     /// - `0` — expire immediately (forces revalidation every time).
     /// - `> 0` — explicit TTL in seconds. Server headers are completely ignored.
-    public let defaultTTL: Int64
+    ///
+    /// Translated to the C-API sentinel `MC_TTL_UNSET` (`-1`) at the
+    /// boundary; `nil` is the public-API representation.
+    public let defaultTTL: Int64?
     /// Cap on concurrent in-flight downloads.
     ///
     /// `0` (the default) means "unlimited" — the underlying C++ `DownloadManager`
@@ -258,7 +261,7 @@ public struct CacheConfig: @unchecked Sendable {
         basePath: String? = nil,
         maxSizeBytes: Int64 = 500_000_000,
         defaultStrategy: CacheStrategy = .cacheFirst,
-        defaultTTL: Int64 = -1,
+        defaultTTL: Int64? = nil,
         maxConcurrentDownloads: Int = 0,
         cleanupIntervalMs: Int64 = 3_600_000,
         debug: Bool = false,
@@ -377,10 +380,13 @@ public struct GetOptions: Sendable {
     ///
     /// Your explicit settings always win — server headers are only consulted when no TTL is set.
     ///
-    /// - `-1` (default) — fall through to ``CacheConfig/defaultTTL``, then server headers.
+    /// - `nil` (default) — fall through to ``CacheConfig/defaultTTL``, then server headers.
     /// - `0` — expire immediately (forces revalidation every time).
     /// - `> 0` — explicit TTL in seconds. Server headers are completely ignored.
-    public let ttl: Int64
+    ///
+    /// Translated to the C-API sentinel `MC_TTL_UNSET` (`-1`) at the
+    /// boundary; `nil` is the public-API representation.
+    public let ttl: Int64?
     public let cacheKey: String?
     /// When `true` and no explicit TTL is set, server `Cache-Control` / `Expires` headers are
     /// ignored and content is cached indefinitely (Cache-Everything Mode).
@@ -398,7 +404,7 @@ public struct GetOptions: Sendable {
 
     public init(
         strategy: CacheStrategy = .cacheFirst,
-        ttl: Int64 = -1,
+        ttl: Int64? = nil,
         cacheKey: String? = nil,
         ignoreServerHeaders: Bool = false,
         tags: [String] = [],
@@ -536,7 +542,7 @@ public final class MediaCache: @unchecked Sendable {
             basePath: config.basePath,
             maxSizeBytes: config.maxSizeBytes,
             defaultStrategy: config.defaultStrategy.rawValue,
-            defaultTTL: config.defaultTTL,
+            defaultTTL: config.defaultTTL ?? -1,
             maxConcurrentDownloads: Int32(config.maxConcurrentDownloads),
             cleanupIntervalMs: config.cleanupIntervalMs,
             debug: config.debug,
@@ -583,11 +589,11 @@ public final class MediaCache: @unchecked Sendable {
     /// Retrieve media through the cache using the given strategy.
     /// Returns immediately with a local URI when cached, otherwise downloads first.
     /// Returns `nil` when strategy is `.cacheOnly` and no cached entry exists.
-    public func get(_ url: String, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = -1) -> CachedMedia? {
+    public func get(_ url: String, strategy: CacheStrategy = .cacheFirst, ttl: Int64? = nil) -> CachedMedia? {
         get(url, options: GetOptions(strategy: strategy, ttl: ttl))
     }
 
-    public func get(_ url: URL, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = -1) -> CachedMedia? {
+    public func get(_ url: URL, strategy: CacheStrategy = .cacheFirst, ttl: Int64? = nil) -> CachedMedia? {
         get(url.absoluteString, strategy: strategy, ttl: ttl)
     }
 
@@ -596,7 +602,7 @@ public final class MediaCache: @unchecked Sendable {
     public func get(_ url: String, options: GetOptions) -> CachedMedia? {
         let mcOpts = MCGetOptions()
         mcOpts.strategy = options.strategy.rawValue
-        mcOpts.ttl = options.ttl
+        mcOpts.ttl = options.ttl ?? -1
         mcOpts.cacheKey = options.cacheKey
         mcOpts.ignoreServerHeaders = options.ignoreServerHeaders
         mcOpts.tags = options.tags
@@ -806,7 +812,7 @@ public final class MediaCache: @unchecked Sendable {
     /// Returns an `AsyncStream` that yields `CachedMedia` values reactively.
     /// For SWR: yields the stale result immediately, then the fresh result
     /// when background revalidation completes. For other strategies: yields once.
-    public func getStream(_ url: String, strategy: CacheStrategy = .cacheFirst, ttl: Int64 = -1) -> AsyncStream<CachedMedia> {
+    public func getStream(_ url: String, strategy: CacheStrategy = .cacheFirst, ttl: Int64? = nil) -> AsyncStream<CachedMedia> {
         getStream(url, options: GetOptions(strategy: strategy, ttl: ttl))
     }
 
@@ -902,7 +908,7 @@ public final class MediaCache: @unchecked Sendable {
     public func bind(
         url: String,
         strategy: CacheStrategy = .staleWhileRevalidate,
-        ttl: Int64 = -1,
+        ttl: Int64? = nil,
         onUpdate: @escaping @Sendable (CachedMedia) -> Void
     ) -> Cancellable {
         bind(url: url, options: GetOptions(strategy: strategy, ttl: ttl), onUpdate: onUpdate)
@@ -931,7 +937,7 @@ public final class MediaCache: @unchecked Sendable {
         _ imageView: UIImageView,
         url: String,
         strategy: CacheStrategy = .staleWhileRevalidate,
-        ttl: Int64 = -1
+        ttl: Int64? = nil
     ) -> Cancellable {
         bind(imageView, url: url, options: GetOptions(strategy: strategy, ttl: ttl))
     }

@@ -139,7 +139,7 @@ final class CachePluginTests: XCTestCase {
         let cfg = CacheConfig(
             basePath: basePath,
             maxSizeBytes: 10 * 1024 * 1024,
-            defaultTTL: -1,
+            defaultTTL: nil,
             plugins: plugins
         )
         return MediaCache(config: cfg)

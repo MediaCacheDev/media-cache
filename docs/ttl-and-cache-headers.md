@@ -145,8 +145,14 @@ to ignore header-driven expiry. It does not change the **fetching strategy**.
 
 ## SDK Mapping
 
-| Concept | JS / TS | Dart / Flutter | C++ | Kotlin | Swift |
-|---------|---------|----------------|-----|--------|-------|
-| "No TTL set" | `undefined` / `null` | `null` | `-1` (sentinel) | `-1` (sentinel) | `-1` (sentinel) |
-| Explicit TTL | `number` (seconds) | `int` (seconds) | `int64_t` (seconds) | `Long` (seconds) | `Int64` (seconds) |
-| Expire immediately | `0` | `0` | `0` | `0` | `0` |
+| Concept | JS / TS | Dart / Flutter | Kotlin | Swift | C++ (internal) |
+|---------|---------|----------------|--------|-------|----------------|
+| "No TTL set" | `undefined` / `null` | `null` | `null` | `nil` | `-1` (`MC_TTL_UNSET` / `kTtlUnset`) |
+| Explicit TTL | `number` (seconds) | `int` (seconds) | `Long` (seconds) | `Int64` (seconds) | `int64_t` (seconds) |
+| Expire immediately | `0` | `0` | `0L` | `0` | `0` |
+
+The C++ engine and its C-ABI (`include/mediacache/mediacache.h`) use the
+`-1` sentinel because plain `int64_t` has no natural absent state. Every
+public binding (Swift / Kotlin / Dart / JS) exposes the language-idiomatic
+absent value (`nil` / `null` / `undefined`); the translation `nil/null →
+-1` happens at the C-API call boundary and is never seen by users.

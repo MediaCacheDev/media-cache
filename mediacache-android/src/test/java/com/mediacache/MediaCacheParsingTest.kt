@@ -239,7 +239,7 @@ class MediaCacheParsingTest {
         val config = CacheConfig(basePath = "/tmp/test")
         assertEquals(500L * 1024 * 1024, config.maxSizeBytes)
         assertEquals(CacheStrategy.CACHE_FIRST, config.defaultStrategy)
-        assertEquals(-1L, config.defaultTTL)
+        assertNull(config.defaultTTL)
         assertEquals(0, config.maxConcurrentDownloads) // 0 == unlimited
         assertNull(config.retry)
         assertFalse(config.ignoreServerHeaders)
@@ -327,7 +327,7 @@ class MediaCacheParsingTest {
     fun `GetOptions defaults`() {
         val opts = GetOptions()
         assertEquals(CacheStrategy.CACHE_FIRST, opts.strategy)
-        assertEquals(-1L, opts.ttl)
+        assertNull(opts.ttl)
         assertNull(opts.cacheKey)
         assertFalse(opts.ignoreServerHeaders)
         assertTrue(opts.tags.isEmpty())

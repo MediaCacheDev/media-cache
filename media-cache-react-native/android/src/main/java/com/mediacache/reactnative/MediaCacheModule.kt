@@ -157,7 +157,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val defaultStrategy = if (config.hasKey("defaultStrategy")) {
                     CacheStrategy.entries.getOrElse(config.getInt("defaultStrategy")) { CacheStrategy.CACHE_FIRST }
                 } else CacheStrategy.CACHE_FIRST
-                val defaultTTL = if (config.hasKey("defaultTTL")) config.getDouble("defaultTTL").toLong() else -1L
+                val defaultTTL: Long? = if (config.hasKey("defaultTTL")) config.getDouble("defaultTTL").toLong() else null
                 val maxConcurrentDownloads = if (config.hasKey("maxConcurrentDownloads"))
                     config.getInt("maxConcurrentDownloads") else 0
                 val cleanupIntervalMs = if (config.hasKey("cleanupIntervalMs"))
@@ -346,7 +346,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 ) { CacheStrategy.CACHE_FIRST }
                 val opts = GetOptions(
                     strategy = strategyEnum,
-                    ttl = if (options.hasKey("ttl")) options.getDouble("ttl").toLong() else -1L,
+                    ttl = if (options.hasKey("ttl")) options.getDouble("ttl").toLong() else null,
                     cacheKey = if (options.hasKey("cacheKey")) options.getString("cacheKey") else null,
                     ignoreServerHeaders = options.hasKey("ignoreServerHeaders") && options.getBoolean("ignoreServerHeaders"),
                     tags = if (options.hasKey("tags")) {

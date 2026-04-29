@@ -165,7 +165,7 @@ class EvictionPolicyE2ETest {
             CacheConfig(
                 basePath = tmpDir.absolutePath,
                 maxSizeBytes = maxSizeBytes,
-                defaultTTL = -1,
+                defaultTTL = null,
                 evictionPolicy = evictionPolicy,
             )
         )

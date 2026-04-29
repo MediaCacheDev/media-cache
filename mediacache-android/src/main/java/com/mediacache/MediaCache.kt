@@ -206,12 +206,15 @@ data class CacheConfig(
      *
      * Your explicit settings always win — server headers are only consulted when no TTL is set.
      *
-     * - `-1` (default) — use server Cache-Control / Expires headers. If no headers, content
+     * - `null` (default) — use server Cache-Control / Expires headers. If no headers, content
      *   lives until evicted by size/policy.
      * - `0` — expire immediately (forces revalidation every time).
      * - `> 0` — explicit TTL in seconds. Server headers are completely ignored.
+     *
+     * Translated to the C-API sentinel `MC_TTL_UNSET` (`-1L`) at the JNI
+     * boundary; `null` is the public-API representation.
      */
-    val defaultTTL: Long = -1,
+    val defaultTTL: Long? = null,
     /**
      * Cap on concurrent in-flight downloads.
      *
@@ -312,11 +315,14 @@ data class GetOptions(
     /**
      * TTL in seconds for this request. Overrides config-level [CacheConfig.defaultTTL].
      *
-     * - `-1` (default) — fall through to [CacheConfig.defaultTTL], then server headers.
+     * - `null` (default) — fall through to [CacheConfig.defaultTTL], then server headers.
      * - `0` — expire immediately.
      * - `> 0` — explicit TTL. Server headers are completely ignored.
+     *
+     * Translated to the C-API sentinel `MC_TTL_UNSET` (`-1L`) at the JNI
+     * boundary; `null` is the public-API representation.
      */
-    val ttl: Long = -1,
+    val ttl: Long? = null,
     val cacheKey: String? = null,
     /**
      * When `true` and no explicit TTL is set, server Cache-Control / Expires headers are
@@ -496,14 +502,14 @@ class MediaCache private constructor(nativePtr: Long) {
     suspend fun get(
         url: String,
         strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
-        ttl: Long = -1
+        ttl: Long? = null
     ): CachedMedia? = get(url, GetOptions(strategy = strategy, ttl = ttl))
 
     suspend fun get(url: String, options: GetOptions): CachedMedia? = withContext(Dispatchers.IO) {
         checkNotDestroyed()
         parseGetResult(NativeBridge.get(
             nativePtr, url,
-            options.strategy.value, options.ttl,
+            options.strategy.value, options.ttl ?: -1L,
             options.cacheKey, if (options.ignoreServerHeaders) 1 else 0,
             options.tags.toTypedArray(),
             options.headers.keys.toTypedArray(),
@@ -519,7 +525,7 @@ class MediaCache private constructor(nativePtr: Long) {
     fun getBlocking(
         url: String,
         strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
-        ttl: Long = -1
+        ttl: Long? = null
     ): CachedMedia? = getBlocking(url, GetOptions(strategy = strategy, ttl = ttl))
 
     /** Returns `null` when strategy is `CACHE_ONLY` and no cached entry exists. */
@@ -527,7 +533,7 @@ class MediaCache private constructor(nativePtr: Long) {
         checkNotDestroyed()
         return parseGetResult(NativeBridge.get(
             nativePtr, url,
-            options.strategy.value, options.ttl,
+            options.strategy.value, options.ttl ?: -1L,
             options.cacheKey, if (options.ignoreServerHeaders) 1 else 0,
             options.tags.toTypedArray(),
             options.headers.keys.toTypedArray(),
@@ -857,7 +863,7 @@ class MediaCache private constructor(nativePtr: Long) {
     fun getFlow(
         url: String,
         strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
-        ttl: Long = -1
+        ttl: Long? = null
     ): Flow<CachedMedia> = getFlow(url, GetOptions(strategy = strategy, ttl = ttl))
 
     /**
@@ -931,7 +937,7 @@ class MediaCache private constructor(nativePtr: Long) {
     fun bind(
         url: String,
         strategy: CacheStrategy = CacheStrategy.STALE_WHILE_REVALIDATE,
-        ttl: Long = -1,
+        ttl: Long? = null,
         onUpdate: (CachedMedia) -> Unit
     ): Closeable = bind(url, GetOptions(strategy = strategy, ttl = ttl), onUpdate)
 
@@ -955,7 +961,7 @@ class MediaCache private constructor(nativePtr: Long) {
         imageView: ImageView,
         url: String,
         strategy: CacheStrategy = CacheStrategy.STALE_WHILE_REVALIDATE,
-        ttl: Long = -1
+        ttl: Long? = null
     ): Closeable = bind(imageView, url, GetOptions(strategy = strategy, ttl = ttl))
 
     private fun parseGetResult(jsonStr: String): CachedMedia? {
@@ -1027,7 +1033,7 @@ class MediaCache private constructor(nativePtr: Long) {
 
             val ptr = NativeBridge.createCacheWithHttp(
                 config.basePath, config.maxSizeBytes,
-                config.defaultStrategy.value, config.defaultTTL,
+                config.defaultStrategy.value, config.defaultTTL ?: -1L,
                 config.maxConcurrentDownloads, config.cleanupIntervalMs,
                 if (config.debug) 1 else 0,
                 if (config.ignoreServerHeaders) 1 else 0,

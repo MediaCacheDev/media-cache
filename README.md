@@ -1804,7 +1804,7 @@ let cache = MediaCache(config: CacheConfig(
     // ── Limits & strategy ───────────────────────────────────────────
     maxSizeBytes: 500_000_000,                          // bytes
     defaultStrategy: .cacheFirst,                       // .cacheFirst | .networkFirst | .staleWhileRevalidate | .cacheOnly | .networkOnly
-    defaultTTL: -1,                                     // seconds; -1 = server headers; 0 = revalidate; >0 = explicit
+    defaultTTL: nil,                                    // seconds; nil = server headers; 0 = revalidate; >0 = explicit
     maxConcurrentDownloads: 0,                          // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs: 3_600_000,
     debug: false,
@@ -1851,7 +1851,7 @@ cache-level `retry`.
 ```swift
 let result = try cache.get(url, options: GetOptions(
     strategy: .cacheFirst,                              // overrides CacheConfig.defaultStrategy
-    ttl: -1,                                            // seconds; -1 = inherit
+    ttl: nil,                                           // seconds; nil = inherit
     cacheKey: nil,                                      // override derived key
     ignoreServerHeaders: false,
     tags: [],
@@ -1938,7 +1938,7 @@ val cache = MediaCache(CacheConfig(
     // ── Limits & strategy ───────────────────────────────────────────
     maxSizeBytes = 500L * 1024 * 1024,                  // bytes
     defaultStrategy = CacheStrategy.CACHE_FIRST,        // CACHE_FIRST | NETWORK_FIRST | STALE_WHILE_REVALIDATE | CACHE_ONLY | NETWORK_ONLY
-    defaultTTL = -1L,                                   // seconds; -1 = server headers; 0 = revalidate; >0 = explicit
+    defaultTTL = null,                                  // seconds; null = server headers; 0 = revalidate; >0 = explicit
     maxConcurrentDownloads = 0,                         // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs = 3_600_000L,
     debug = false,
@@ -1985,7 +1985,7 @@ cache-level `retry`.
 ```kotlin
 val result = cache.get(url, GetOptions(
     strategy = CacheStrategy.CACHE_FIRST,               // overrides CacheConfig.defaultStrategy
-    ttl = -1L,                                          // seconds; -1 = inherit
+    ttl = null,                                         // seconds; null = inherit
     cacheKey = null,                                    // override derived key
     ignoreServerHeaders = false,
     tags = emptyList(),
