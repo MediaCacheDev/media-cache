@@ -602,6 +602,31 @@ const result = await cache.get("https://api.example.com/config.json")
 const config = await result.json<{ version: number }>()
 ```
 
+#### Body-method return types across bindings
+
+The `data()` / `text()` / `json()` method **names** are identical on every
+binding (this is the cross-platform contract — see C19 in
+`PRE_RELEASE_AUDIT.md`). The **return types**, however, are deliberately
+left platform-idiomatic so each language uses its native JSON primitive
+without dragging in a new dependency:
+
+| Binding | `data()` | `text()` | `json()` | Array-of-JSON helper | Notes |
+|---|---|---|---|---|---|
+| Web (`media-cache`) | `Promise<ArrayBuffer>` | `Promise<string>` | `Promise<T>` (generic, `T = unknown`) | — (use `json<T extends unknown[]>()`) | Mirrors `fetch()` `Response`. Generic typed JSON via TS structural types. |
+| React Native (`media-cache-react-native`) | `Promise<ArrayBuffer>` | `Promise<string>` | `Promise<T>` (generic, `T = unknown`) | — (same as web) | Same shape as web; bytes flow through the JSI fast path (zero-copy `ArrayBuffer`) or the base64 TurboModule fallback. |
+| Capacitor (`capacitor-media-cache`) | `Promise<ArrayBuffer>` | `Promise<string>` | `Promise<T>` (generic, `T = unknown`) | — (same as web) | Identical TypeScript surface; reads bytes via the platform plugin's `readBytes()` (web: blob URL `fetch`, iOS / Android: native plugin call). |
+| Swift (`MediaCacheKit`) | `func data() throws -> Data` | `func text() throws -> String` | `func json(options:) throws -> Any` **and** `func json<T: Decodable>(_ type: T.Type, decoder:) throws -> T` | — (use the `Decodable` overload with `[T]`) | Two `json()` overloads: untyped `Any` from `JSONSerialization.jsonObject(with:)` for ad-hoc reads, typed `Decodable` for `Codable` integration. |
+| Kotlin (`mediacache-android`) | `fun data(): ByteArray` | `fun text(): String` | `fun json(): JSONObject` | `fun jsonArray(): JSONArray` | Returns `org.json.JSONObject` / `JSONArray` — Android's built-in JSON primitive, no Moshi / Kotlinx-Serialization dep. Top-level array bodies use `jsonArray()`. |
+| Flutter (`flutter_media_cache`) | `Future<Uint8List> data()` | `Future<String> text()` | `Future<Map<String, dynamic>> json()` | `Future<List<dynamic>> jsonList()` | Returns Dart's standard `Map` / `List` of `dynamic` (Dart's idiomatic JSON shape, matches `dart:convert`'s `jsonDecode`). Top-level array bodies use `jsonList()`. |
+
+This is **idiomatic API design, not drift**: every binding offers the same
+four operations under the same names, but each one returns the language's
+native JSON primitive so callers don't have to learn a foreign type system.
+The only place the *names* differ is the array helper — Kotlin uses
+`jsonArray()` and Flutter uses `jsonList()` to match each language's
+native naming for the array primitive (`JSONArray` vs `List`); web / RN /
+Capacitor / Swift fold the array case into the typed `json<T>()` overload.
+
 ---
 
 ## Quick Start — React Native
