@@ -119,14 +119,22 @@ export interface SignedUrlResult {
 }
 
 /**
- * Callback to resolve a signed URL from a cache key.
- * Called before fetch when the actual download URL must be obtained dynamically
- * (e.g. S3/CloudFront signed URLs that expire).
+ * Callback to resolve a signed URL from a cache key. Called before fetch when
+ * the actual download URL must be obtained dynamically (e.g. S3/CloudFront
+ * signed URLs that expire).
  *
- * May return a plain string URL (no expiry tracking) or a `SignedUrlResult`
- * with an optional `expiresAt` for proactive refresh.
+ * Returns a {@link SignedUrlResult} either synchronously or as a `Promise`.
+ * If `expiresAt` is omitted, the cache auto-parses common signed-URL
+ * query-string formats (`X-Amz-Expires` / `X-Goog-Expires` / `se` / `exp`)
+ * to populate it.
+ *
+ * Aligned with the resolver signature on every other binding (Capacitor:
+ * `SignedUrlResult | Promise<SignedUrlResult>`; Flutter:
+ * `Future<SignedUrlResult>`; Swift: `@Sendable (String) async throws ->
+ * SignedUrlResult`). The plain-string overload was removed in 2026-04-29
+ * (Bucket B4) — wrap a bare URL with `{ url }`.
  */
-export type SignedUrlResolver = (key: string) => Promise<string | SignedUrlResult> | string | SignedUrlResult;
+export type SignedUrlResolver = (key: string) => Promise<SignedUrlResult> | SignedUrlResult;
 
 /** Cache synchronisation configuration. */
 export interface SyncConfig {

@@ -127,12 +127,22 @@ export interface SignedUrlResult {
   expiresAt?: number;
 }
 
+/**
+ * Resolver function for signed URLs (S3, CloudFront, GCS, …). Called by
+ * `MediaCache.get()` (per-request `resolveSignedUrl` first, then the cache-
+ * level config-level resolver) before each native fetch. Receives a logical
+ * key (typically the cacheKey) and returns a {@link SignedUrlResult} either
+ * synchronously or as a `Promise`.
+ *
+ * Aligned with the resolver signature on every other binding (web /
+ * Capacitor: `SignedUrlResult | Promise<SignedUrlResult>`; Flutter:
+ * `Future<SignedUrlResult>`; Swift: `@Sendable (String) async throws ->
+ * SignedUrlResult`). The plain-string overload was removed in 2026-04-29
+ * (Bucket B4) — wrap a bare URL with `{ url }`.
+ */
 export type SignedUrlResolver = (
   key: string,
-) =>
-  | Promise<SignedUrlResult | string>
-  | SignedUrlResult
-  | string;
+) => Promise<SignedUrlResult> | SignedUrlResult;
 
 /**
  * Wire-format shape returned by the native module before the

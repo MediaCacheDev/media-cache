@@ -6,14 +6,13 @@ const log = createNamespacedLogger("signed-url");
 const REFRESH_BUFFER_MS = 30_000;
 
 /**
- * Normalize the return value of a SignedUrlResolver to a consistent shape.
+ * Normalize the return value of a {@link SignedUrlResolver}: if the resolver
+ * omitted `expiresAt`, attempt to auto-parse it from common signed-URL
+ * query-string formats. Pass-through for fully-populated results.
  */
 export function normalizeResolverResult(
-  result: string | SignedUrlResult
+  result: SignedUrlResult
 ): SignedUrlResult {
-  if (typeof result === "string") {
-    return { url: result, expiresAt: parseSignedUrlExpiry(result) };
-  }
   return {
     url: result.url,
     expiresAt: result.expiresAt ?? parseSignedUrlExpiry(result.url),

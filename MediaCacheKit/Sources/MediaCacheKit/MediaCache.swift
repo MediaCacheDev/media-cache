@@ -372,7 +372,68 @@ public struct SignedUrlResult: Sendable {
     }
 }
 
-public typealias SignedUrlResolver = @Sendable (String) -> SignedUrlResult
+/// Resolver function for signed URLs (S3, CloudFront, GCS, …). Called by the
+/// underlying C++ download pipeline immediately before each fetch attempt.
+/// Receives a logical key (typically the cacheKey) and returns a
+/// ``SignedUrlResult`` asynchronously.
+///
+/// Aligned with the resolver signature on every other binding (web /
+/// Capacitor: `SignedUrlResult | Promise<SignedUrlResult>`; Flutter:
+/// `Future<SignedUrlResult>`). Resolution is bridged from Swift Concurrency
+/// to the synchronous C++ callback at the C-API boundary via a
+/// `DispatchSemaphore` — the C++ download thread blocks until the resolver
+/// completes, which is the same threading model every other binding uses.
+///
+/// The resolver may run on any thread (`@Sendable`); it must not assume the
+/// main actor. Synchronous closures still satisfy this typealias because
+/// Swift implicitly upgrades `(String) -> SignedUrlResult` to
+/// `(String) async throws -> SignedUrlResult`.
+///
+/// Errors thrown from the resolver are surfaced to the C++ engine as an
+/// empty URL, which fails the download with a transport error.
+public typealias SignedUrlResolver = @Sendable (String) async throws -> SignedUrlResult
+
+/// Bridges an async ``SignedUrlResolver`` to the synchronous
+/// `MCSignedUrlResolverBlock` shape the C-API expects.
+///
+/// The C++ download dispatcher invokes the bridge closure synchronously on
+/// one of its worker threads, expecting a result before the call returns.
+/// We spawn an unstructured `Task` that awaits the user's async resolver and
+/// signals a `DispatchSemaphore` when done; the worker thread blocks on the
+/// semaphore in the meantime. This matches the threading model every other
+/// binding uses (the JS bindings `await` the resolver in JS-land before
+/// passing the resolved URL to native; Flutter does the same in Dart).
+///
+/// Thrown errors are surfaced to the C++ engine as an empty URL — the same
+/// failure shape the engine already handles for resolver returning an empty
+/// `SignedUrlResult`.
+internal func bridgeAsyncResolver(
+    _ resolver: @escaping SignedUrlResolver,
+    key: String
+) -> MCSignedUrlResult {
+    let semaphore = DispatchSemaphore(value: 0)
+    // Mutated only inside the Task body; read after `semaphore.wait()`
+    // returns, by which time the Task has signalled and writes are
+    // visible. Use a class-wrapped box to satisfy `Sendable` capture
+    // rules under Swift 6 strict concurrency.
+    final class ResultBox: @unchecked Sendable {
+        var url: String = ""
+        var expiresAt: Int64 = 0
+    }
+    let box = ResultBox()
+    Task {
+        defer { semaphore.signal() }
+        do {
+            let r = try await resolver(key)
+            box.url = r.url
+            box.expiresAt = r.expiresAt
+        } catch {
+            // Empty URL → C++ engine treats as failed resolution.
+        }
+    }
+    semaphore.wait()
+    return MCSignedUrlResult(url: box.url, expiresAt: box.expiresAt)
+}
 
 public struct GetOptions: Sendable {
     public let strategy: CacheStrategy
@@ -566,8 +627,7 @@ public final class MediaCache: @unchecked Sendable {
             ignoreServerHeaders: config.ignoreServerHeaders,
             resolveSignedUrl: config.resolveSignedUrl.map { resolver in
                 { (key: String) -> MCSignedUrlResult in
-                    let result = resolver(key)
-                    return MCSignedUrlResult(url: result.url, expiresAt: result.expiresAt)
+                    bridgeAsyncResolver(resolver, key: key)
                 }
             },
             plugins: pluginHandles.isEmpty ? nil : pluginHandles
@@ -615,8 +675,7 @@ public final class MediaCache: @unchecked Sendable {
 
         if let resolver = options.resolveSignedUrl {
             mcOpts.resolveSignedUrl = { key in
-                let result = resolver(key)
-                return MCSignedUrlResult(url: result.url, expiresAt: result.expiresAt)
+                bridgeAsyncResolver(resolver, key: key)
             }
         }
 

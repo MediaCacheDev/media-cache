@@ -248,14 +248,8 @@ export class MediaCache {
     let fetchUrl = url;
     const cacheKey = opts?.cacheKey ?? url;
 
-    const normalize = (r: unknown): { url?: string } | null => {
-      if (!r) return null;
-      if (typeof r === 'string') return { url: r };
-      return r as { url?: string };
-    };
-
     if (resolver) {
-      const resolved = normalize(await resolver(cacheKey));
+      const resolved = await resolver(cacheKey);
       if (resolved?.url) {
         fetchUrl = resolved.url;
       }
@@ -293,7 +287,7 @@ export class MediaCache {
     let result = await callNative(fetchUrl);
     const canRetry = resolver && (opts?.strategy ?? 'cache-first') !== 'cache-only';
     if (result == null && canRetry) {
-      const retry = normalize(await resolver(cacheKey));
+      const retry = await resolver!(cacheKey);
       if (retry?.url && retry.url !== fetchUrl) {
         result = await callNative(retry.url);
       }

@@ -72,12 +72,6 @@ describe("isSignedUrlExpired", () => {
 });
 
 describe("normalizeResolverResult", () => {
-  it("wraps string result into SignedUrlResult", () => {
-    const result = normalizeResolverResult("https://cdn.example.com/file.jpg");
-    expect(result.url).toBe("https://cdn.example.com/file.jpg");
-    expect(result.expiresAt).toBeUndefined();
-  });
-
   it("preserves object result with expiresAt", () => {
     const result = normalizeResolverResult({
       url: "https://cdn.example.com/file.jpg",
@@ -87,12 +81,12 @@ describe("normalizeResolverResult", () => {
     expect(result.expiresAt).toBe(1702648800000);
   });
 
-  it("auto-parses expiry from AWS-style signed URL string", () => {
-    const url =
-      "https://bucket.s3.amazonaws.com/file.jpg?X-Amz-Date=20231215T120000Z&X-Amz-Expires=3600";
-    const result = normalizeResolverResult(url);
-    const expected = new Date("2023-12-15T12:00:00Z").getTime() + 3600 * 1000;
-    expect(result.expiresAt).toBe(expected);
+  it("preserves bare object without expiresAt (and no parseable signed-URL params)", () => {
+    const result = normalizeResolverResult({
+      url: "https://cdn.example.com/file.jpg",
+    });
+    expect(result.url).toBe("https://cdn.example.com/file.jpg");
+    expect(result.expiresAt).toBeUndefined();
   });
 
   it("auto-parses expiry from object result without explicit expiresAt", () => {

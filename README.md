@@ -481,7 +481,7 @@ const cache = createMediaCache({
   serviceWorkerControlled: undefined,                  // auto-detected via navigator.serviceWorker?.controller; set explicitly to override
 
   // ── Signed URLs & plugins ───────────────────────────────────────────
-  resolveSignedUrl: undefined,                         // (key) => string | { url, expiresAt } — config-level resolver
+  resolveSignedUrl: undefined,                         // (key) => SignedUrlResult | Promise<SignedUrlResult> — config-level resolver
   plugins: [],                                         // MediaCachePlugin[] — encrypt / sign / namespace / veto-evict
 
   // ── Strategies (already covered above) ──────────────────────────────
@@ -844,7 +844,7 @@ const backend = createNativeBackend({
   },
 
   // ── Signed URLs & plugins ─────────────────────────────────────────
-  resolveSignedUrl: undefined,                         // (key) => string | { url, expiresAt }
+  resolveSignedUrl: undefined,                         // (key) => SignedUrlResult | Promise<SignedUrlResult>
   plugins: [],                                         // string[] | { type, …scalars }[] — references C++-registered plugin factories
 })
 ```
@@ -1838,7 +1838,7 @@ let cache = MediaCache(config: CacheConfig(
     ignoreServerHeaders: false,
 
     // ── Signed URLs & plugins ───────────────────────────────────────
-    resolveSignedUrl: nil,                              // @Sendable (String) -> SignedUrlResult
+    resolveSignedUrl: nil,                              // @Sendable (String) async throws -> SignedUrlResult
     plugins: []                                         // [NativeCustomCachePlugin(name: "my-encrypt", config: ["key": 42])]
 ))
 ```

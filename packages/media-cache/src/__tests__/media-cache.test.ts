@@ -518,11 +518,10 @@ describe("createMediaCache", () => {
       const resolverCalls: string[] = [];
       const resolver = vi.fn(async (key: string) => {
         resolverCalls.push(key);
-        // First call returns an expired URL, second returns a fresh one
         if (resolverCalls.length === 1) {
-          return "https://cdn.example.com/video.mp4?token=expired-token";
+          return { url: "https://cdn.example.com/video.mp4?token=expired-token" };
         }
-        return "https://cdn.example.com/video.mp4?token=fresh-token";
+        return { url: "https://cdn.example.com/video.mp4?token=fresh-token" };
       });
 
       const c = createMediaCache({
