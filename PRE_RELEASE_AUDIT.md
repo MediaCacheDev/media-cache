@@ -12,11 +12,11 @@ Scope: release-readiness review of media-cache, cross-checking `README.md` + `TE
 - §Next Steps #24/#25 reordered (24 was below 25 in source).
 
 Genuinely open items surfaced in the same sweep (now tracked in the progress tracker below):
-- Multi-instance RN — no Detox test exercises two `NativeBackend`s with distinct C++ caches.
-- Cross-language `EventType` integer parity — no dedicated unit test pinning the C++ enum ↔ JS const map.
+- ~~Multi-instance RN — no Detox test exercises two `NativeBackend`s with distinct C++ caches.~~ ✅ **C3 closed 2026-04-26.** New op `multi-instance-isolation` in `test-app-rn/src/screens/TestRunnerScreen.tsx` + Detox case in `cache-integration.test.ts` asserts distinct `cacheInstanceId`s, storage isolation, event-stream isolation, and destroy isolation across two fresh `createNativeBackend` instances.
+- ~~Cross-language `EventType` integer parity — no dedicated unit test pinning the C++ enum ↔ JS const map.~~ ✅ **C4 closed 2026-04-26.** Four sibling test files lock the canonical `(name → integer)` pairs against `libmediacache/include/mediacache/event_emitter.h`: Android JVM (2), iOS XCTest (2), RN Vitest (20 via `it.each`), Flutter Dart (3). Capacitor inherits parity from MediaCacheKit.
 - SwiftPM public distribution (root `Package.swift`) — known gap, see §H.
 - SW `precacheOnInstall` — keep-or-drop decision still pending.
-- **Hybrid web targets — RN Web (`react-native-web`) and Capacitor / Ionic Web — never driven end-to-end in a real served browser.** Unit tests cover the platform-detection / factory / web-plugin code paths in jsdom, but the `expo export -p web` build of `test-app-rn` and the `vite preview` build of `test-app-ionic` have zero Playwright coverage. Flutter Web is **not** in scope (intentionally not shipped). Surfaced and scoped 2026-04-25 — see TEST_MATRIX §21 and §I below.
+- ~~**Hybrid web targets — RN Web (`react-native-web`) and Capacitor / Ionic Web — never driven end-to-end in a real served browser.**~~ ✅ **Closed 2026-04-30** (C5 + C6 + C9-partial + Bonus). Playwright suites at `test-app-rn/e2e/web-runtime.spec.ts` (14 / 14) and `test-app-ionic/e2e/web-runtime.spec.ts` (13 / 13) drive the same op-id tables that Detox / Maestro use on iOS / Android, against `expo export -p web` + `npx serve` and `vite preview` respectively, wired via `make e2e-rn-web` / `make e2e-ionic-web` / `make e2e-web`. Bonus: `createReactNativeCache` API was reshaped so apps can declare per-platform backends in a single non-conditional `{ ios, android, web }` config (see §I "Bonus" below). Flutter Web stays out of scope (intentionally not shipped). C9 (`<CachedVideo>` SW range serving) is the only remaining piece — scoped to v1.1. See TEST_MATRIX §21 and §I below.
 
 ## Progress tracker (live)
 
@@ -285,7 +285,7 @@ Ordered by fix/remove effort and release risk:
 
 ### Still to add
 
-- JS unit test for `cache.prefetch([urls])` (there is none).
+- ~~JS unit test for `cache.prefetch([urls])` (there is none).~~ ✅ **Closed 2026-04-26.** 7 new cases in `packages/media-cache/src/__tests__/media-cache.test.ts` covering single URL, array, allSettled-on-failure with mixed 200/500, default `priority: "low"` + caller override, no-refetch on warm cache, tag forwarding for `invalidateByTag`, empty-array no-op. Logged in TEST_MATRIX `Test Count Summary` 2026-04-26 deltas + `§Next Steps` row #5.
 - Capacitor iOS Maestro step covering `getEntry` specifically (would have caught A2).
 - ~~Plugin-system tests once Phase C-F lands~~ ✅ **Landed 2026-04** (all six phases A-F complete):
   - **Phase A (integrity removal):** see §D.
