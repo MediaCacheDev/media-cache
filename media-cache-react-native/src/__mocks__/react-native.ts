@@ -53,4 +53,21 @@ export const NativeEventEmitter = vi.fn().mockImplementation(() => ({
   addListener: vi.fn(() => ({ remove: vi.fn() })),
 }));
 
+// Minimal RN view surface so files that re-export CachedVideo (e.g.
+// `index.web.ts` for the web stub tests) don't crash at module-eval
+// time on `StyleSheet.create(...)` / `requireNativeComponent(...)`.
+export const StyleSheet = {
+  create: <T extends Record<string, unknown>>(styles: T): T => styles,
+  flatten: (s: unknown): unknown => s,
+  hairlineWidth: 1,
+};
+export const View = "View";
+export const requireNativeComponent = vi.fn(() => "MockNativeComponent");
+export const UIManager = {
+  getViewManagerConfig: vi.fn(() => ({ Commands: {} })),
+  dispatchViewManagerCommand: vi.fn(),
+};
+export const findNodeHandle = vi.fn(() => 1);
+export const Platform = { OS: "ios" as "ios" | "android" | "web", select: <T,>(opts: { ios?: T; android?: T; web?: T; default?: T }) => opts.ios ?? opts.default };
+
 export const __mockNm = mockNm;

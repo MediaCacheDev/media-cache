@@ -28,10 +28,10 @@ function createMockBackend(tag?: string): MediaCacheBackend {
   } as unknown as MediaCacheBackend;
 }
 
-function withGlobals(
+async function withGlobals(
   overrides: { window?: unknown; document?: unknown },
-  fn: () => void,
-): void {
+  fn: () => unknown | Promise<unknown>,
+): Promise<void> {
   const origWindow = (globalThis as any).window;
   const origDocument = (globalThis as any).document;
   const hadWindow = "window" in globalThis;
@@ -43,7 +43,7 @@ function withGlobals(
   else delete (globalThis as any).document;
 
   try {
-    fn();
+    await fn();
   } finally {
     if (hadWindow) (globalThis as any).window = origWindow;
     else delete (globalThis as any).window;
@@ -57,70 +57,186 @@ describe("createReactNativeCache", () => {
     vi.clearAllMocks();
   });
 
-  describe("backend resolution", () => {
-    it("returns web backend when platform is web", () => {
-      withGlobals({ window: {}, document: {} }, () => {
+  describe("backend resolution (resolved instances)", () => {
+    it("returns web backend when platform is web", async () => {
+      await withGlobals({ window: {}, document: {} }, async () => {
         const web = createMockBackend("web");
-        const result = createReactNativeCache({ backends: { web } });
+        const result = await createReactNativeCache({ backends: { web } });
         expect(result).toBe(web);
       });
     });
 
-    it("prefers web over default when platform is web", () => {
-      withGlobals({ window: {}, document: {} }, () => {
+    it("prefers web over default when platform is web", async () => {
+      await withGlobals({ window: {}, document: {} }, async () => {
         const web = createMockBackend("web");
         const fallback = createMockBackend("default");
-        const result = createReactNativeCache({ backends: { web, default: fallback } });
+        const result = await createReactNativeCache({
+          backends: { web, default: fallback },
+        });
         expect(result).toBe(web);
       });
     });
 
-    it("falls back to default when web backend not provided on web platform", () => {
-      withGlobals({ window: {}, document: {} }, () => {
+    it("falls back to default when web backend not provided on web platform", async () => {
+      await withGlobals({ window: {}, document: {} }, async () => {
         const fallback = createMockBackend("default");
-        const result = createReactNativeCache({ backends: { default: fallback } });
+        const result = await createReactNativeCache({
+          backends: { default: fallback },
+        });
         expect(result).toBe(fallback);
       });
     });
 
-    it("returns default backend when platform is unknown", () => {
-      withGlobals({}, () => {
+    it("returns default backend when platform is unknown", async () => {
+      await withGlobals({}, async () => {
         const fallback = createMockBackend("default");
-        const result = createReactNativeCache({ backends: { default: fallback } });
+        const result = await createReactNativeCache({
+          backends: { default: fallback },
+        });
         expect(result).toBe(fallback);
       });
     });
 
-    it("throws when no backend matches the platform", () => {
-      withGlobals({}, () => {
-        expect(() => createReactNativeCache({ backends: {} })).toThrow(
+    it("throws when no backend matches the platform", async () => {
+      await withGlobals({}, async () => {
+        await expect(createReactNativeCache({ backends: {} })).rejects.toThrow(
           /No backend configured/,
         );
       });
     });
 
-    it("throws when no backends provided at all", () => {
-      withGlobals({}, () => {
-        expect(() => createReactNativeCache({})).toThrow(/No backend configured/);
+    it("throws when no backends provided at all", async () => {
+      await withGlobals({}, async () => {
+        await expect(createReactNativeCache({})).rejects.toThrow(
+          /No backend configured/,
+        );
       });
     });
 
-    it("does not use native backends when platform is web", () => {
-      withGlobals({ window: {}, document: {} }, () => {
+    it("does not use native backends when platform is web", async () => {
+      await withGlobals({ window: {}, document: {} }, async () => {
         const ios = createMockBackend("ios");
         const android = createMockBackend("android");
-        expect(() =>
+        await expect(
           createReactNativeCache({ backends: { ios, android } }),
-        ).toThrow(/No backend configured/);
+        ).rejects.toThrow(/No backend configured/);
+      });
+    });
+  });
+
+  describe("backend resolution (factory functions)", () => {
+    it("invokes only the matching platform's factory", async () => {
+      await withGlobals({ window: {}, document: {} }, async () => {
+        const web = createMockBackend("web");
+        const ios = createMockBackend("ios");
+        const android = createMockBackend("android");
+        const webFactory = vi.fn(() => web);
+        const iosFactory = vi.fn(() => ios);
+        const androidFactory = vi.fn(() => android);
+
+        const result = await createReactNativeCache({
+          backends: {
+            ios: iosFactory,
+            android: androidFactory,
+            web: webFactory,
+          },
+        });
+
+        expect(result).toBe(web);
+        expect(webFactory).toHaveBeenCalledTimes(1);
+        expect(iosFactory).not.toHaveBeenCalled();
+        expect(androidFactory).not.toHaveBeenCalled();
+      });
+    });
+
+    it("supports async factories", async () => {
+      await withGlobals({ window: {}, document: {} }, async () => {
+        const web = createMockBackend("web");
+        const factory = vi.fn(async () => {
+          await new Promise((r) => setTimeout(r, 10));
+          return web;
+        });
+
+        const result = await createReactNativeCache({
+          backends: { web: factory },
+        });
+
+        expect(result).toBe(web);
+        expect(factory).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it("does not call non-matching factories even if they would throw", async () => {
+      await withGlobals({ window: {}, document: {} }, async () => {
+        const web = createMockBackend("web");
+        const native = vi.fn(() => {
+          throw new Error("native code path was reached on web!");
+        });
+
+        const result = await createReactNativeCache({
+          backends: {
+            ios: native,
+            android: native,
+            web: () => web,
+          },
+        });
+
+        expect(result).toBe(web);
+        expect(native).not.toHaveBeenCalled();
+      });
+    });
+
+    it("falls back to default factory when platform key is missing", async () => {
+      await withGlobals({ window: {}, document: {} }, async () => {
+        const fallback = createMockBackend("default");
+        const result = await createReactNativeCache({
+          backends: { default: () => fallback },
+        });
+        expect(result).toBe(fallback);
+      });
+    });
+
+    it("mixes resolved instances and factories", async () => {
+      await withGlobals({ window: {}, document: {} }, async () => {
+        const web = createMockBackend("web");
+        const fallback = createMockBackend("default");
+        const result = await createReactNativeCache({
+          backends: { web, default: () => fallback },
+        });
+        expect(result).toBe(web);
+      });
+    });
+
+    it("throws if a factory returns falsy", async () => {
+      await withGlobals({ window: {}, document: {} }, async () => {
+        await expect(
+          createReactNativeCache({
+            backends: { web: () => null as any },
+          }),
+        ).rejects.toThrow(/returned a falsy value/);
+      });
+    });
+
+    it("propagates errors from the factory", async () => {
+      await withGlobals({ window: {}, document: {} }, async () => {
+        await expect(
+          createReactNativeCache({
+            backends: {
+              web: () => {
+                throw new Error("backend init failed");
+              },
+            },
+          }),
+        ).rejects.toThrow(/backend init failed/);
       });
     });
   });
 
   describe("createStore option", () => {
-    it("returns { backend, store } when createStore is true", () => {
-      withGlobals({ window: {}, document: {} }, () => {
+    it("returns { backend, store } when createStore is true", async () => {
+      await withGlobals({ window: {}, document: {} }, async () => {
         const web = createMockBackend("web");
-        const result = createReactNativeCache({
+        const result = await createReactNativeCache({
           backends: { web },
           createStore: true,
         });
@@ -131,12 +247,24 @@ describe("createReactNativeCache", () => {
       });
     });
 
-    it("returns backend directly when createStore is false/undefined", () => {
-      withGlobals({ window: {}, document: {} }, () => {
+    it("returns backend directly when createStore is false/undefined", async () => {
+      await withGlobals({ window: {}, document: {} }, async () => {
         const web = createMockBackend("web");
-        const result = createReactNativeCache({ backends: { web } });
+        const result = await createReactNativeCache({ backends: { web } });
         expect(result).toBe(web);
         expect(createBackendCacheStore).not.toHaveBeenCalled();
+      });
+    });
+
+    it("works with factory + createStore", async () => {
+      await withGlobals({ window: {}, document: {} }, async () => {
+        const web = createMockBackend("web");
+        const result = await createReactNativeCache({
+          createStore: true,
+          backends: { web: () => web },
+        });
+        expect((result as any).backend).toBe(web);
+        expect(createBackendCacheStore).toHaveBeenCalledWith(web);
       });
     });
   });

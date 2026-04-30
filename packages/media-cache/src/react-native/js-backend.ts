@@ -227,14 +227,18 @@ export class JsBackend implements MediaCacheBackend {
  *
  * @example
  * ```ts
- * import { createJSBackend, createReactNativeCache } from "media-cache/react-native";
- * import { createNativeBackend } from "media-cache-react-native";
+ * import { createReactNativeCache } from "media-cache/react-native";
+ * import { createNativeBackend, createJSBackend } from "media-cache-react-native";
  *
- * const cache = createReactNativeCache({
+ * // Pass factory functions so each backend is only resolved on the
+ * // platform that needs it — the `ios` / `android` factories never
+ * // run on web (where `createNativeBackend` is a throwing stub), and
+ * // the `web` factory never runs on native.
+ * const cache = await createReactNativeCache({
  *   backends: {
- *     web: createJSBackend({ storage, maxSizeBytes: 500 * 1024 * 1024 }),
- *     ios: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
- *     android: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
+ *     web:     () => createJSBackend({ storage, maxSizeBytes: 500 * 1024 * 1024 }),
+ *     ios:     () => createNativeBackend({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
+ *     android: () => createNativeBackend({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
  *   },
  * });
  * ```

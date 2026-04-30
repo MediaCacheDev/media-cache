@@ -51,34 +51,56 @@ class TestRegistry {
   }
 
   async run(id: string): Promise<void> {
+    await this.runAndWait(id);
+  }
+
+  /**
+   * Run an op and resolve to the structured result.
+   *
+   * Behaves identically to {@link run} from the writer's perspective
+   * (still updates `data-testid="result"`), but additionally returns
+   * the parsed `{ ok, data?, error?, _opId, _seq }` object so callers
+   * driving the registry programmatically (e.g. Playwright via
+   * `window.__mctest.runAndWait`) don't have to scrape the DOM to
+   * read it back.
+   */
+  async runAndWait(
+    id: string,
+  ): Promise<TestOpResult & { _opId: string; _seq: number }> {
     const seq = ++this.lastSeq;
     const ops = this.opProvider?.() ?? [];
     const op = ops.find((o) => o.id === id);
     this.writer?.('');
     if (!op) {
-      this.writer?.(
-        JSON.stringify({
-          ok: false,
-          error: `unknown op: ${id}`,
-          _opId: id,
-          _seq: seq,
-        }),
-      );
-      return;
+      const out = {
+        ok: false,
+        error: `unknown op: ${id}`,
+        _opId: id,
+        _seq: seq,
+      };
+      this.writer?.(JSON.stringify(out));
+      return out;
     }
     try {
       const r = await op.fn();
-      this.writer?.(JSON.stringify({ ...r, _opId: id, _seq: seq }));
+      const out = { ...r, _opId: id, _seq: seq };
+      this.writer?.(JSON.stringify(out));
+      return out;
     } catch (err: any) {
-      this.writer?.(
-        JSON.stringify({
-          ok: false,
-          error: err?.message ?? String(err),
-          _opId: id,
-          _seq: seq,
-        }),
-      );
+      const out = {
+        ok: false,
+        error: err?.message ?? String(err),
+        _opId: id,
+        _seq: seq,
+      };
+      this.writer?.(JSON.stringify(out));
+      return out;
     }
+  }
+
+  /** List all registered op ids (for Playwright debug / listing). */
+  list(): string[] {
+    return (this.opProvider?.() ?? []).map((o) => o.id);
   }
 }
 

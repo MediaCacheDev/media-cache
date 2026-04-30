@@ -6,21 +6,39 @@ import { detectPlatform } from "./platform-storage.js";
 type Platform = "ios" | "android" | "web" | "macos" | "windows" | "unknown";
 
 /**
+ * A factory function that returns a `MediaCacheBackend` (sync or async).
+ *
+ * Factories are only invoked for the platform that matches the current
+ * runtime, so platform-specific imports inside the factory body (e.g.
+ * `createNativeBackend()` from `media-cache-react-native`) are never
+ * evaluated on the wrong platform. This is what makes
+ * `createReactNativeCache` safe to call from a single, non-conditional
+ * code path on iOS / Android / web.
+ */
+export type BackendFactory = () =>
+  | MediaCacheBackend
+  | Promise<MediaCacheBackend>;
+
+/**
  * Per-platform backend specification.
  *
- * Always a pre-built `MediaCacheBackend` — created via `createJSBackend()`,
- * `createNativeBackend()`, or any custom implementation.
+ * Either a pre-built `MediaCacheBackend` instance, or a factory function
+ * that returns one. Factories are recommended on RN because they let the
+ * web-only and native-only construction paths coexist in the same call to
+ * `createReactNativeCache` without `Platform.OS` branching at the call
+ * site — only the factory matching the current platform is invoked.
  */
-export type BackendSpec = MediaCacheBackend;
+export type BackendSpec = MediaCacheBackend | BackendFactory;
 
 /** Configuration for createReactNativeCache(). */
 export interface ReactNativeCacheConfig {
   /**
    * Backend to use on each platform.
    *
-   * Each value is a `MediaCacheBackend` instance — typically created via
-   * `createJSBackend()` (from `media-cache/react-native`) or
-   * `createNativeBackend()` (from `media-cache-react-native`).
+   * Each value is either a `MediaCacheBackend` instance or a `BackendFactory`
+   * that returns one (sync or async). Factories are only invoked for the
+   * platform that matches the current runtime, so platform-specific imports
+   * inside the factory body are never evaluated on the wrong platform.
    *
    * If a platform is not specified it falls through to `default`.
    */
@@ -47,10 +65,10 @@ export interface ReactNativeCacheEntry {
   store: CacheStore;
 }
 
-function resolveBackend(
+function pickSpec(
   config: ReactNativeCacheConfig,
   platform: Platform,
-): MediaCacheBackend | undefined {
+): BackendSpec | undefined {
   const map = config.backends ?? {};
 
   switch (platform) {
@@ -78,48 +96,75 @@ function resolveBackend(
  * Factory for creating a `MediaCacheBackend` in React Native with per-platform
  * backend selection.
  *
- * Pass `createStore: true` to also receive a `CacheStore` for state management.
+ * Always returns a `Promise` because backend factories may be async (e.g.
+ * `createNativeBackend()` is async on RN-native). Pass `createStore: true`
+ * to also receive a `CacheStore` for state management.
  *
- * @example
+ * @example Factory functions (recommended — no platform branching at call site):
  * ```ts
- * import { createReactNativeCache, createJSBackend } from "media-cache/react-native";
- * import { createNativeBackend } from "media-cache-react-native";
+ * import { createReactNativeCache } from "media-cache/react-native";
+ * import { createNativeBackend, createJSBackend } from "media-cache-react-native";
+ * import { CacheApiStorageAdapter } from "media-cache/web";
  *
- * // Without store:
- * const cache = createReactNativeCache({
+ * const cache = await createReactNativeCache({
  *   backends: {
- *     web: createJSBackend({ storage, maxSizeBytes: 500 * 1024 * 1024 }),
- *     default: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
+ *     ios:     () => createNativeBackend({ name: "media", maxSizeBytes: 500_000_000 }),
+ *     android: () => createNativeBackend({ name: "media", maxSizeBytes: 500_000_000 }),
+ *     web:     () => createJSBackend({
+ *       name: "media",
+ *       storage: new CacheApiStorageAdapter(),
+ *       maxSizeBytes: 500_000_000,
+ *     }),
  *   },
  * });
+ * ```
  *
- * // With store (for Redux / Zustand / useSyncExternalStore):
- * const { backend, store } = createReactNativeCache({
+ * @example Pre-built instances (when you already have a backend):
+ * ```ts
+ * const backend = await createNativeBackend({ ... });
+ * const cache = await createReactNativeCache({
+ *   backends: { ios: backend, android: backend, default: backend },
+ * });
+ * ```
+ *
+ * @example With a CacheStore for Redux / Zustand / useSyncExternalStore:
+ * ```ts
+ * const { backend, store } = await createReactNativeCache({
  *   createStore: true,
  *   backends: {
- *     web: createJSBackend({ storage, maxSizeBytes: 500 * 1024 * 1024 }),
- *     ios: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
- *     android: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
+ *     ios:     () => createNativeBackend({ ... }),
+ *     android: () => createNativeBackend({ ... }),
+ *     web:     () => createJSBackend({ ... }),
  *   },
  * });
  * ```
  */
-export function createReactNativeCache(
+export async function createReactNativeCache(
   config: ReactNativeCacheConfig & { createStore: true },
-): ReactNativeCacheEntry;
-export function createReactNativeCache(
+): Promise<ReactNativeCacheEntry>;
+export async function createReactNativeCache(
   config: ReactNativeCacheConfig,
-): MediaCacheBackend;
-export function createReactNativeCache(
+): Promise<MediaCacheBackend>;
+export async function createReactNativeCache(
   config: ReactNativeCacheConfig,
-): MediaCacheBackend | ReactNativeCacheEntry {
+): Promise<MediaCacheBackend | ReactNativeCacheEntry> {
   const platform = detectPlatform();
-  const backend = resolveBackend(config, platform);
+  const spec = pickSpec(config, platform);
 
-  if (!backend) {
+  if (spec === undefined) {
     throw new Error(
       `[MediaCache] No backend configured for platform "${platform}" and no "default" backend was provided. ` +
         `Use createJSBackend() or createNativeBackend() to create a backend for this platform.`,
+    );
+  }
+
+  const backend: MediaCacheBackend =
+    typeof spec === "function" ? await spec() : spec;
+
+  if (!backend) {
+    throw new Error(
+      `[MediaCache] Backend factory for platform "${platform}" returned a falsy value. ` +
+        `Factories must return a MediaCacheBackend (or a Promise resolving to one).`,
     );
   }
 

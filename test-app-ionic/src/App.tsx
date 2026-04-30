@@ -105,6 +105,12 @@ export default function App() {
   // Deep-link dispatch for Maestro e2e: mctest://run/<op-id>.
   // Bypasses UI scroll/tap so test ops run reliably regardless of
   // button position, label case/wrap, or WKWebView tap races.
+  //
+  // Web (Playwright): also expose `window.__mctest` so specs can drive
+  // the registry directly via `page.evaluate(() => window.__mctest.runAndWait(id))`,
+  // which is faster and more deterministic than scraping `data-testid="result"`
+  // (the `runAndWait` helper still updates the DOM as a side effect, so the
+  // existing UI assertions keep working in parallel).
   useEffect(() => {
     let cancelled = false;
     let sub: { remove: () => void } | null = null;
@@ -118,6 +124,7 @@ export default function App() {
       CapApp.addListener('appUrlOpen', (e: URLOpenListenerEvent) => dispatch(e.url))
         .then((handle) => { sub = handle; });
     } else if (typeof window !== 'undefined') {
+      (window as unknown as { __mctest: typeof testRegistry }).__mctest = testRegistry;
       dispatch(window.location.href);
     }
     return () => { cancelled = true; sub?.remove(); };

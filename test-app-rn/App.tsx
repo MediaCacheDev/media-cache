@@ -2,13 +2,25 @@ import React, { useEffect, useState } from 'react';
 import { Platform, Text, View, ActivityIndicator, StyleSheet } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { CacheProvider, createReactNativeCache, createJSBackend, type MediaCacheBackend } from 'media-cache/react-native';
+import { CacheProvider, createReactNativeCache, type MediaCacheBackend } from 'media-cache/react-native';
+import { createNativeBackend, createJSBackend } from 'media-cache-react-native';
 import { BasicCacheScreen } from './src/screens/BasicCacheScreen';
 import { StrategiesScreen } from './src/screens/StrategiesScreen';
 import { DownloadsScreen } from './src/screens/DownloadsScreen';
 import { EventsScreen } from './src/screens/EventsScreen';
 import { VideoStreamingScreen } from './src/screens/VideoStreamingScreen';
 import { TestRunnerScreen } from './src/screens/TestRunnerScreen';
+import { testRegistry } from './src/testRegistry';
+
+// On RN-Web (Expo Web), expose the test registry on `window` so the
+// Playwright suite can drive ops the same way Detox / Maestro drive
+// them on native: `window.__mctest.runAndWait('get-miss')`. The
+// `runAndWait` helper still updates the testID="result" Text element
+// as a side effect, so any DOM-scraping fallback also works. Native
+// builds skip this entirely (`Platform.OS` is 'ios' / 'android').
+if (Platform.OS === 'web' && typeof window !== 'undefined') {
+  (window as unknown as { __mctest: typeof testRegistry }).__mctest = testRegistry;
+}
 
 const Tab = createBottomTabNavigator();
 
@@ -21,44 +33,53 @@ const TAB_ICONS: Record<string, string> = {
   Test: '\u{1F9EA}',
 };
 
+// Single, non-conditional cache builder. The per-platform factory
+// functions are only invoked for the platform that matches the current
+// runtime (resolved by `createReactNativeCache` via `Platform.OS`), so:
+//   - on iOS / Android, the `web:` factory is never called → the
+//     web-only `media-cache/web` import inside it is never evaluated.
+//   - on web (`react-native-web`), the `ios:` / `android:` factories
+//     are never called → `createNativeBackend` is never invoked, even
+//     though it is imported. (The web build of `media-cache-react-native`
+//     resolves to a stub via the package's `"browser"` field, so the
+//     native bridge code is also never bundled.)
 async function buildCache(): Promise<MediaCacheBackend> {
-  const isNative = Platform.OS === 'android' || Platform.OS === 'ios';
-
-  if (isNative) {
-    const { createNativeBackend } = require('media-cache-react-native');
-    const nativeBackend = await createNativeBackend({
-      name: 'mediacache',
-      location: 'cache',
-      maxSizeBytes: 100 * 1024 * 1024,
-      debug: true,
-    });
-    console.log('[MediaCache] Native backend loaded, instanceId:', nativeBackend.cacheInstanceId);
-
-    const cache = createReactNativeCache({
-      backends: {
-        ios: nativeBackend,
-        android: nativeBackend,
-        default: nativeBackend,
-      },
-    });
-    console.log('[MediaCache] Resolved backend:', {
-      hasGetBufferedRanges: typeof cache.getBufferedRanges === 'function',
-      hasTotalSize: typeof cache.getTotalSize === 'function',
-      cacheInstanceId: cache.cacheInstanceId,
-      platform: Platform.OS,
-    });
-    return cache;
-  }
-
-  // Web: JS backend with Cache API storage
-  const { CacheApiStorageAdapter } = require('media-cache/web');
-  const jsBackend = createJSBackend({
-    name: 'mediacache-rn',
-    storage: new CacheApiStorageAdapter(),
-    maxSizeBytes: 100 * 1024 * 1024,
-  });
   return createReactNativeCache({
-    backends: { web: jsBackend, default: jsBackend },
+    backends: {
+      ios: () =>
+        createNativeBackend({
+          name: 'mediacache',
+          location: 'cache',
+          maxSizeBytes: 100 * 1024 * 1024,
+          debug: true,
+        }),
+      android: () =>
+        createNativeBackend({
+          name: 'mediacache',
+          location: 'cache',
+          maxSizeBytes: 100 * 1024 * 1024,
+          debug: true,
+        }),
+      web: () => {
+        // Use `require` rather than `await import` here. Metro's
+        // production web bundler (Expo SDK 52) splits dynamic
+        // `import()` into a separate chunk but the runtime module
+        // registry intermittently fails to resolve it ("Requiring
+        // unknown module N"); `require` is statically analysed and
+        // ends up in the same chunk as App.tsx, which is what we
+        // want — `media-cache/web` is small (~7 KB gzipped) and the
+        // code path here only runs on web anyway. Equivalent to the
+        // pattern Expo's own web tutorials use for platform-specific
+        // adapters.
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { CacheApiStorageAdapter } = require('media-cache/web');
+        return createJSBackend({
+          name: 'mediacache-rn',
+          storage: new CacheApiStorageAdapter(),
+          maxSizeBytes: 100 * 1024 * 1024,
+        });
+      },
+    },
   });
 }
 

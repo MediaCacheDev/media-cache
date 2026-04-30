@@ -660,33 +660,57 @@ npm install media-cache-react-native
 
 ### Creating the cache and wrapping your app
 
-Create a single cache instance at app startup and wrap your app with `<CacheProvider>`. All hooks and `<CachedVideo>` components consume this shared instance automatically:
+Create a single cache instance at app startup and wrap your app with `<CacheProvider>`. All hooks and `<CachedVideo>` components consume this shared instance automatically.
 
-```typescript
-import { CacheProvider, createReactNativeCache, createJSBackend, BlobUtilStorageAdapter } from "media-cache/react-native";
-import { createNativeBackend } from "media-cache-react-native";
+`createReactNativeCache` accepts **factory functions** per platform — only the factory matching the current runtime (resolved via `Platform.OS`) is invoked. This means you can write a single, non-conditional config that works on iOS / Android / Web without any `Platform.OS` branching at the call site, and platform-specific imports inside the factory body (e.g. `createNativeBackend`) are never evaluated on the wrong platform. On Web, `createNativeBackend` resolves to a throwing stub via the package's `"browser"` field, so the native bridge code is never bundled either.
 
-const cache = createReactNativeCache({
-  backends: {
-    web: createJSBackend({
-      storage: new BlobUtilStorageAdapter({ fs: ReactNativeBlobUtil.fs }),
-      maxSizeBytes: 500 * 1024 * 1024,
-    }),
-    ios: createNativeBackend({
-      name: "media",           // subdirectory name under the resolved location
-      location: "cache",       // "cache" | "files" | "documents" (default: "cache")
-      maxSizeBytes: 500 * 1024 * 1024,
-    }),
-    android: createNativeBackend({
-      name: "media",
-      location: "cache",
-      maxSizeBytes: 500 * 1024 * 1024,
-    }),
-  },
-});
+`createReactNativeCache` is **async** because backend factories may be async (e.g. `createNativeBackend()` opens the native cache before resolving):
 
-// Wrap your app:
+```tsx
+import { useEffect, useState } from "react";
+import { CacheProvider, createReactNativeCache, type MediaCacheBackend } from "media-cache/react-native";
+// `createNativeBackend` and `createJSBackend` are both re-exported from
+// `media-cache-react-native` so the import line is identical on every platform.
+// On web, `createNativeBackend` resolves to a throwing stub (via the package's
+// `"browser"` field) — it's never invoked unless you call it, and the factory
+// pattern below guarantees you only call the right one for the current runtime.
+import { createNativeBackend, createJSBackend } from "media-cache-react-native";
+
 export default function App() {
+  const [cache, setCache] = useState<MediaCacheBackend | null>(null);
+
+  useEffect(() => {
+    createReactNativeCache({
+      backends: {
+        ios: () => createNativeBackend({
+          name: "media",            // subdirectory under the resolved location
+          location: "cache",        // "cache" | "files" | "documents" (default: "cache")
+          maxSizeBytes: 500 * 1024 * 1024,
+        }),
+        android: () => createNativeBackend({
+          name: "media",
+          location: "cache",
+          maxSizeBytes: 500 * 1024 * 1024,
+        }),
+        web: () => {
+          // Lazy-load the web subpath so Metro / webpack / vite don't pull
+          // browser-only code into the native bundles. `require()` (rather
+          // than `await import()`) keeps Metro happy on Expo Web — both
+          // bundlers tree-shake unused subpaths cleanly when scoped to the
+          // factory body.
+          const { CacheApiStorageAdapter } = require("media-cache/web");
+          return createJSBackend({
+            name: "media",
+            storage: new CacheApiStorageAdapter(),  // browser Cache API → durable, range-friendly
+            maxSizeBytes: 500 * 1024 * 1024,
+          });
+        },
+      },
+    }).then(setCache);
+  }, []);
+
+  if (!cache) return null;            // or a splash screen
+
   return (
     <CacheProvider value={cache}>
       <YourApp />
@@ -694,6 +718,24 @@ export default function App() {
   );
 }
 ```
+
+> **Why lazy-load `media-cache/web` inside the `web` factory?** Static
+> top-level imports from `media-cache/web` are safe in the sense that the
+> classes themselves don't run browser-only code at import time, but
+> bundlers can't tree-shake imports that are referenced from a code path
+> that *might* execute. Putting the require inside the `web:` factory body
+> guarantees Metro / Hermes never attempt to evaluate browser modules on
+> iOS / Android, and that webpack / vite can split it cleanly on the web
+> side. If you'd rather use a static import, `import { CacheApiStorageAdapter } from "media-cache/web"` at the top of your file works on every
+> bundler we test against — see `test-app-rn` for the require-style
+> reference implementation.
+
+> **Storage adapter choice on web.** `CacheApiStorageAdapter` (browser
+> Cache API) is the recommended default — it's durable, supports HTTP
+> range responses out of the box, and integrates with the optional
+> Service Worker for streaming video. If you need predictable quotas use
+> `OPFSStorageAdapter`; for in-memory or test scenarios use
+> `MemoryStorageAdapter` from `"media-cache"` (root export).
 
 ### Streaming video with `<CachedVideo>`
 
@@ -2833,12 +2875,13 @@ The pattern is simple: **prefetch on launch** (or in the background), then let c
 ### React Native
 
 ```typescript
-import { createReactNativeCache, createNativeBackend } from "media-cache-react-native";
+import { createReactNativeCache } from "media-cache/react-native";
+import { createNativeBackend } from "media-cache-react-native";
 
-const cache = createReactNativeCache({
+const cache = await createReactNativeCache({
   backends: {
-    ios: createNativeBackend({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
-    android: createNativeBackend({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
+    ios:     () => createNativeBackend({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
+    android: () => createNativeBackend({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
   },
 });
 

@@ -16,8 +16,11 @@
 # E2E / integration tests:
 #   make e2e-android          # all Android e2e (native + RN + Flutter + Ionic)
 #   make e2e-ios              # all iOS e2e (native + RN + Flutter + Ionic)
-#   make e2e-all              # all e2e (Android + iOS)
+#   make e2e-web              # all Web e2e (Capacitor Web + RN Web via Playwright)
+#   make e2e-all              # all e2e (Android + iOS + Web)
 #   make e2e-rn-android       # just React Native on Android
+#   make e2e-rn-web           # just RN-Web (expo export → Playwright)
+#   make e2e-ionic-web        # just Capacitor Web (vite preview → Playwright)
 #   make e2e-native-ios       # just the native Swift/C++ SDK tests
 #
 # Everything:
@@ -116,11 +119,11 @@ QUIET := scripts/quiet-build.sh
 
 .PHONY: test-js test-js-e2e test-cpp test-unit test-all \
         coverage-js coverage-cpp coverage-swift coverage \
-        e2e-all e2e-android e2e-ios \
+        e2e-all e2e-android e2e-ios e2e-web \
         e2e-native-android e2e-native-ios \
-        e2e-rn-android e2e-rn-ios \
+        e2e-rn-android e2e-rn-ios e2e-rn-web \
         e2e-flutter-android e2e-flutter-ios \
-        e2e-ionic-android e2e-ionic-ios \
+        e2e-ionic-android e2e-ionic-ios e2e-ionic-web \
         ensure-android-emulator ensure-ios-simulator \
         start-test-server stop-test-server \
         sync-cpp verify-tester-plugins \
@@ -729,10 +732,63 @@ e2e-ionic-ios: build-xcframework install-test-app-ionic verify-tester-plugins en
 		bash -c "cd test-app-ionic && npm run e2e:build:ios"
 	cd test-app-ionic && npm run e2e:test:ios
 
+# ── Web e2e (Playwright) ──────────────────────────────────────
+#
+# Runs the Capacitor Web and RN Web tester apps in real Chromium. Both
+# specs drive the same op-id table that Maestro / Detox drive on
+# native, so the same fixtures and assertions exercise iOS / Android
+# WebViews **and** the pure-web runtime.
+#
+#   make e2e-ionic-web — Capacitor MediaCacheWeb plugin (vite preview)
+#   make e2e-rn-web    — RN-Web (`react-native-web`) + media-cache-react-native
+#                        web stub + JS createJSBackend (expo export → npx serve)
+#   make e2e-web       — both, continue-on-fail aggregator
+#
+# Each target rebuilds the static bundle from the just-packed tarballs
+# (so the JS core / RN SDK pinned in the tester app always matches HEAD)
+# and lets Playwright's `webServer` config bring up the test server,
+# CORS proxy, and static server itself — no manual orchestration.
+
+e2e-ionic-web: install-test-app-ionic
+	@echo "🌐 Building Capacitor web bundle..."
+	@cd test-app-ionic && npx vite build >/dev/null
+	@# Free the ports Playwright's webServer will bind so a stale dev
+	@# server from a previous run doesn't make `reuseExistingServer`
+	@# attach to the wrong process.
+	@lsof -ti:4173,4567 2>/dev/null | xargs kill -9 2>/dev/null || true
+	@echo "🎭 Running Playwright (Capacitor Web) ..."
+	cd test-app-ionic && npx playwright test --reporter=list
+
+e2e-rn-web: install-test-app-rn
+	@echo "🌐 Building RN-Web bundle (expo export -p web)..."
+	@cd test-app-rn && rm -rf dist && npx expo export --platform web --output-dir dist >/dev/null
+	@lsof -ti:4174,4567,3999 2>/dev/null | xargs kill -9 2>/dev/null || true
+	@echo "🎭 Running Playwright (RN Web) ..."
+	cd test-app-rn && npx playwright test --reporter=list
+
+e2e-web:
+	@failed=""; \
+	for suite in e2e-ionic-web e2e-rn-web; do \
+		echo ""; echo "━━━ $$suite ━━━"; echo ""; \
+		if $(MAKE) $$suite; then \
+			echo "✅ $$suite passed"; \
+		else \
+			echo "❌ $$suite FAILED"; \
+			failed="$$failed $$suite"; \
+		fi; \
+	done; \
+	echo ""; echo "━━━ Summary ━━━"; \
+	if [ -z "$$failed" ]; then \
+		echo "All Web suites passed."; \
+	else \
+		echo "FAILED:$$failed"; exit 1; \
+	fi
+
 # ── Platform aggregates (continue on failure, report at end) ──
 
 SUITES_ANDROID := e2e-native-android e2e-rn-android e2e-flutter-android e2e-ionic-android
 SUITES_IOS     := e2e-native-ios e2e-rn-ios e2e-flutter-ios e2e-ionic-ios
+SUITES_WEB     := e2e-ionic-web e2e-rn-web
 
 e2e-android:
 	@failed=""; \
@@ -772,7 +828,7 @@ e2e-ios:
 
 e2e-all:
 	@failed=""; \
-	for suite in $(SUITES_ANDROID) $(SUITES_IOS); do \
+	for suite in $(SUITES_ANDROID) $(SUITES_IOS) $(SUITES_WEB); do \
 		echo ""; echo "━━━ $$suite ━━━"; echo ""; \
 		if $(MAKE) $$suite; then \
 			echo "✅ $$suite passed"; \

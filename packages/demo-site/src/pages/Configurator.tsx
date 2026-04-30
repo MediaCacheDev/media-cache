@@ -1028,12 +1028,22 @@ function generateHybridCode(ctx: ConfigContext): GeneratedCode {
     const nativeBackendUsed = (iosActive && ctx.singleSelections.iosBackend !== "js") || (androidActive && ctx.singleSelections.androidBackend !== "js");
 
     const coreSymbols = ["createReactNativeCache", "CacheProvider"];
-    if (jsBackendUsed) coreSymbols.push("createJSBackend");
     coreImports.push(`import { ${coreSymbols.join(", ")} } from "media-cache/react-native";`);
 
-    if (nativeBackendUsed) {
+    // `createNativeBackend` and `createJSBackend` are both re-exported
+    // from `media-cache-react-native`. On web, `createNativeBackend`
+    // resolves to a stub via the package's `"browser"` field; on native
+    // it resolves to the C++-backed real implementation. One import,
+    // platform-aware.
+    if (nativeBackendUsed || jsBackendUsed) {
       pkgs.add("media-cache-react-native");
-      coreImports.push('import { createNativeBackend } from "media-cache-react-native";');
+      const rnSymbols = [
+        ...(nativeBackendUsed ? ["createNativeBackend"] : []),
+        ...(jsBackendUsed ? ["createJSBackend"] : []),
+      ];
+      coreImports.push(
+        `import { ${rnSymbols.join(", ")} } from "media-cache-react-native";`,
+      );
     }
 
     const ttlDays = ctx.numbers.defaultTTL ?? 0;
@@ -1049,7 +1059,7 @@ function generateHybridCode(ctx: ConfigContext): GeneratedCode {
     const nativeExtraBlock = nativeExtras.length > 0 ? "\n" + nativeExtras.join("\n") : "";
 
     function jsBackendBlock(platform: string): string {
-      return `    ${platform}: createJSBackend({
+      return `    ${platform}: () => createJSBackend({
       maxSizeBytes: ${maxSize} * 1024 * 1024,
       defaultStrategy: "${strategy}",
       evictionPolicy: "${eviction}",${jsExtraBlock}
@@ -1057,7 +1067,7 @@ function generateHybridCode(ctx: ConfigContext): GeneratedCode {
     }
 
     function nativeBackendBlock(platform: string): string {
-      return `    ${platform}: createNativeBackend({
+      return `    ${platform}: () => createNativeBackend({
       name: "media",
       maxSizeBytes: ${maxSize} * 1024 * 1024,
       defaultStrategy: "${strategy}",
@@ -1073,7 +1083,9 @@ function generateHybridCode(ctx: ConfigContext): GeneratedCode {
     const initCode = [
       ...coreImports,
       "",
-      "const cache = createReactNativeCache({",
+      "// Each per-platform factory only runs on the matching platform,",
+      "// so the native backend is never imported on web (and vice versa).",
+      "const cache = await createReactNativeCache({",
       "  backends: {",
       ...backendLines,
       "  },",

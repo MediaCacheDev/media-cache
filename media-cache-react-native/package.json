@@ -5,6 +5,7 @@
   "main": "src/index.ts",
   "types": "src/index.ts",
   "react-native": "src/index.ts",
+  "browser": "src/index.web.ts",
   "files": [
     "src/",
     "cpp/",

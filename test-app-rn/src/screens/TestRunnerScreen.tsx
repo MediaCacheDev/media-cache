@@ -30,6 +30,36 @@ import {
   type StoreEntry,
 } from 'media-cache/react-native';
 import { createNativeBackend, MediaCache } from 'media-cache-react-native';
+import { createJSBackend } from 'media-cache/react-native';
+import { MemoryStorageAdapter } from 'media-cache';
+
+// Platform-aware factory used by the GetOptions ops below. On native we
+// exercise the real bridge through `MediaCache.create()`; on web there is no
+// native bridge available so we fall through to `createJSBackend()` with an
+// ephemeral in-memory storage adapter. Both surfaces expose the same
+// `get / has / getEntry / destroy` methods these ops touch.
+type TestCache = {
+  get: (url: string, opts?: unknown) => Promise<unknown>;
+  has: (key: string) => Promise<boolean>;
+  getEntry: (key: string) => Promise<{ pinned?: boolean } | null>;
+  destroy: () => Promise<void>;
+};
+
+async function createTestCache(config: {
+  name: string;
+  maxSizeBytes?: number;
+  maxConcurrentDownloads?: number;
+}): Promise<TestCache> {
+  if (Platform.OS === 'web') {
+    return createJSBackend({
+      name: config.name,
+      storage: new MemoryStorageAdapter(),
+      maxSizeBytes: config.maxSizeBytes,
+      maxConcurrentDownloads: config.maxConcurrentDownloads,
+    }) as unknown as TestCache;
+  }
+  return (await MediaCache.create(config)) as unknown as TestCache;
+}
 
 // Wraps the native module that fronts both `tester-plugins/demo_plugins.cpp`
 // and `tester-plugins/demo_eviction_policies.cpp`. Available on both
@@ -2157,7 +2187,7 @@ export function TestRunnerScreen() {
         // Budget sized so the pinned 20 KB asset + 1 unpinned 30 KB
         // asset fits but a 4th get forces eviction. With pinned/a
         // protected, only free/* should be evicted.
-        const mc = await MediaCache.create({
+        const mc = await createTestCache({
           name: `getopts_pinned_${Date.now()}`,
           maxSizeBytes: 60 * 1024,
         });
@@ -2204,12 +2234,12 @@ export function TestRunnerScreen() {
       id: 'getoptions-priority-ordering',
       label: 'GetOptions.priority: high finishes before normal before low',
       fn: async () => {
-        // maxConcurrentDownloads=1 forces the C++ download manager to
+        // maxConcurrentDownloads=1 forces the download manager to
         // serialise — only one slot, so priorities determine queue
         // order. We park the slot on a slow blocker first, then
         // enqueue three siblings at low/normal/high so the queue must
         // re-order them before the blocker finishes.
-        const mc = await MediaCache.create({
+        const mc = await createTestCache({
           name: `getopts_prio_${Date.now()}`,
           maxConcurrentDownloads: 1,
         });
