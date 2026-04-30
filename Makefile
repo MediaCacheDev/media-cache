@@ -127,7 +127,7 @@ QUIET := scripts/quiet-build.sh
         ensure-android-emulator ensure-ios-simulator \
         start-test-server stop-test-server \
         sync-cpp verify-tester-plugins \
-        build-aar build-xcframework build-sdks \
+        build-aar build-xcframework build-sdks publish-spm \
         pack-core pack-rn pack-capacitor pack-all \
         install-test-app-rn install-test-app-ionic install-test-apps \
         reset-rn-metro clean
@@ -431,6 +431,31 @@ build-xcframework:
 
 # `build-sdks` is the umbrella target: Android AAR + iOS XCFrameworks.
 build-sdks: build-aar build-xcframework
+
+# ── Publish iOS SDK as a SwiftPM binary release ───────────────
+#
+# Wraps `scripts/publish_release.sh`. Running this target is the
+# SwiftPM analogue of `pod trunk push`: it re-builds the xcframeworks,
+# re-templates the root /Package.swift with fresh checksums, commits
+# the bump, tags `v$(VERSION)`, pushes the tag, creates the GitHub
+# Release with both xcframework zips attached, and finally smoke-tests
+# the public URL by resolving it from a throw-away consumer project.
+#
+# Usage:
+#   make publish-spm VERSION=1.0.0           # full publish
+#   make publish-spm VERSION=1.0.1 ARGS=--rebuild
+#   make publish-spm VERSION=1.0.0 ARGS=--dry-run    # no commit/tag/push
+#   make publish-spm VERSION=1.0.0 ARGS=--no-push    # local commit + tag only
+#
+# The script enforces its own pre-flight (clean tree, branch == main,
+# version not already tagged, gh authenticated, etc.) — no need to
+# duplicate that here.
+publish-spm:
+	@if [ -z "$(VERSION)" ]; then \
+		echo "❌  Usage: make publish-spm VERSION=<semver> [ARGS=--rebuild|--no-push|--dry-run]" >&2; \
+		exit 2; \
+	fi
+	./scripts/publish_release.sh $(VERSION) $(ARGS)
 
 # ── Pack JS packages as tarballs ──────────────────────────────
 #

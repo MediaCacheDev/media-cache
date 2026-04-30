@@ -5752,6 +5752,63 @@ At ship time, the same artifacts are pushed to public registries:
 
 **The npm package never bundles the native SDKs.** The iOS / Android SDKs are resolved by CocoaPods / Gradle from their respective registries at install time. This keeps the JS package small, honours Apple / Google's guidance against redistributing prebuilt third-party binaries inside app bundles, and makes version upgrades work like every other hybrid framework the community is used to.
 
+### SwiftPM consumer install
+
+Public SwiftPM consumers add `media-cache` like any other Swift package — pointing at the repo URL, not a subfolder:
+
+```swift
+// Package.swift
+dependencies: [
+    .package(url: "https://github.com/danielkpl2/media-cache", from: "1.0.0"),
+],
+targets: [
+    .target(
+        name: "YourApp",
+        dependencies: [
+            .product(name: "MediaCacheKit", package: "media-cache"),
+        ]
+    ),
+]
+```
+
+Or via Xcode → File → Add Package Dependencies → `https://github.com/danielkpl2/media-cache`.
+
+The root `/Package.swift` exposes both xcframeworks as `.binaryTarget(url:, checksum:)` entries hosted on the matching `v<X>` GitHub Release. `MediaCacheKit` is the default consumer entry and pulls `CMediaCache` transitively; the standalone `CMediaCache` library is exposed for plugin authors writing C++ `IEvictionPolicy` / `CachePlugin` subclasses against `<CMediaCache/mediacache/*.h>`.
+
+For in-repo development (and the `test-app-ios` tester) the source-form manifest at `MediaCacheKit/Package.swift` is still the source of truth — that's where contributors run `swift test` and where the Swift API itself is defined. Only the *root* manifest does the binaryTarget redirect.
+
+### Cutting a release
+
+`scripts/publish_release.sh` (wrapped by `make publish-spm`) drives the full SwiftPM publish pipeline end-to-end. It is the SwiftPM analogue of `pod trunk push CMediaCache.podspec && pod trunk push MediaCacheKit.podspec` — and on most releases you'll want to run both in sequence.
+
+```bash
+# Cut v1.0.0 — full publish (rebuild xcframeworks, commit, tag, push, GitHub Release, smoke-test)
+make publish-spm VERSION=1.0.0
+
+# Force a fresh xcframework build (skips the build-xcframework up-to-date check)
+make publish-spm VERSION=1.0.1 ARGS=--rebuild
+
+# Local-only dry run (writes the new checksums into Package.swift, validates, then stops)
+make publish-spm VERSION=1.0.0 ARGS=--dry-run
+
+# Local commit + tag, but don't push or create the Release (review-then-push flow)
+make publish-spm VERSION=1.0.0 ARGS=--no-push
+
+# Skip the post-release smoke test (offline / restricted-network environments)
+make publish-spm VERSION=1.0.0 ARGS=--no-verify
+```
+
+What the script does, in order:
+
+1. **Pre-flight** — working tree clean, on the release branch (default `main`), `swift` + `gh` CLIs present, `gh` authenticated, no `v$VERSION` tag exists locally or on origin.
+2. **Build** — `make build-xcframework` if `dist/{CMediaCache,MediaCacheKit}.xcframework.zip` are missing or `--rebuild` was passed.
+3. **Checksums** — `swift package compute-checksum <zip>` for each xcframework. **This is not the same as `shasum -a 256`** — SwiftPM hashes the *zip's payload*, not the zip envelope, so timestamp drift between rebuilds doesn't change the value. Anything else produces a checksum SwiftPM rejects with "checksum mismatch" at resolve time.
+4. **Template** — rewrite `private let mediaCacheVersion = …` and the two checksum constants in `/Package.swift` in-place.
+5. **Validate** — `swift package describe --type json` to confirm the manifest still parses.
+6. **Commit + tag** — `chore(release): v<X>` commit; annotated tag (signed if `git config user.signingkey` is set, unsigned otherwise).
+7. **Push + Release** — `git push origin <branch>` + `git push origin v<X>`, then `gh release create v<X> dist/CMediaCache.xcframework.zip dist/MediaCacheKit.xcframework.zip`. Release notes are auto-extracted from `CHANGELOG.md` (the `## v<X>` block) if present, else fall back to a one-line "media-cache v<X>" placeholder; `GH_RELEASE_NOTES=path/to/notes.md` overrides.
+8. **Smoke test** — generate a throw-away SwiftPM consumer in `/tmp`, depend on the freshly published `exact: "<X>"`, and run `swift package resolve`. This actually downloads the binary targets and verifies their checksums against the public Release zip — i.e. it catches checksum drift between the in-tree checksum and the uploaded artifact immediately, before any consumer hits it.
+
 ### Re-publishing locally
 
 ```bash
