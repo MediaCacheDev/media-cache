@@ -36,6 +36,18 @@
  * context.
  */
 
+// ── Platform marker for media-cache/react-native ──────────────────
+//
+// Mirrors `./index.ts` — see that file for the full rationale. tsup
+// ships `media-cache/react-native` with a wrapped `__require` for
+// `react-native`, which Metro can't statically analyse, so
+// `detectPlatform()` reads this global tag instead. On web there's
+// no `Platform` module to query; we hardcode `"web"` because the
+// `"browser"` package.json field is *only* picked by web bundlers
+// (Webpack/Vite/Metro-web), so reaching this file already implies
+// a web execution context.
+(globalThis as { __MEDIA_CACHE_PLATFORM__?: string }).__MEDIA_CACHE_PLATFORM__ = "web";
+
 export * from "./types";
 
 // Re-export web-safe helpers (these dynamic-import `media-cache/sw-register`

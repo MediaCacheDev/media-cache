@@ -1,11 +1,18 @@
 plugins {
     id 'com.android.library'
     id 'org.jetbrains.kotlin.android'
+    // `maven-publish` is needed alongside Vanniktech's plugin because we
+    // *also* publish to mavenLocal() for the in-repo dev flow (test apps
+    // resolve the AAR from `~/.m2/repository` — see README §Packaging &
+    // Distribution). Vanniktech extends this plugin rather than replacing
+    // it, so both publication targets share the same artifact set.
     id 'maven-publish'
+    id 'com.vanniktech.maven.publish'
+    id 'signing'
 }
 
 // Coordinate for downstream consumers. Published to the user's local Maven
-// repo via `./gradlew :mediacache-android:publishReleasePublicationToMavenLocal`
+// repo via `./gradlew :mediacache-android:publishToMavenLocal`
 // (invoked by `make build-aar`). Consumers then resolve the AAR as a normal
 // Maven dep — identical to how they'll pick up the package after it's
 // released publicly. Shipping a pre-built AAR also sidesteps the prefab /
@@ -83,61 +90,129 @@ android {
         }
     }
 
-    // Produce a single release AAR for publication. `withSourcesJar()` ships
-    // the Kotlin sources alongside the binary so IDE navigation works for
-    // downstream consumers; the prefab `.so` + headers are included
-    // automatically because `buildFeatures.prefabPublishing` is on.
-    publishing {
-        singleVariant('release') {
-            withSourcesJar()
+    // Single-variant release configuration is set up by the Vanniktech
+    // `mavenPublishing` block below via `configure(AndroidSingleVariantLibrary(
+    // "release", sourcesJar = true, publishJavadocJar = true))`. Declaring
+    // `publishing { singleVariant('release') { ... } }` here too is a hard
+    // error — AGP rejects two callers registering the same variant against
+    // the same component.
+    //
+    // `prefabPublishing` is on (above) so the .so + C++ headers ship inside
+    // the AAR automatically; sources/javadoc jars are produced by Vanniktech.
+}
+
+// ── Maven Central via Vanniktech's plugin ──────────────────────────────
+//
+// Reads credentials/signing material from one of (in priority order):
+//   1. ORG_GRADLE_PROJECT_mavenCentralUsername + …Password env vars
+//      (preferred for CI — no plaintext secrets on disk).
+//   2. mavenCentralUsername / mavenCentralPassword in ~/.gradle/gradle.properties
+//   3. mavenCentralUsername / mavenCentralPassword in ./gradle.properties
+//      (NEVER commit this file — it's in .gitignore).
+//
+// Signing uses an in-memory ASCII-armored GPG key set via:
+//   ORG_GRADLE_PROJECT_signingInMemoryKey  (the full ----BEGIN PGP… armor block)
+//   ORG_GRADLE_PROJECT_signingInMemoryKeyPassword  (passphrase)
+//   ORG_GRADLE_PROJECT_signingInMemoryKeyId        (optional — short key id, used when the keyring contains multiple keys)
+//
+// Generate the env vars from a local key with:
+//   gpg --armor --export-secret-keys <key-id> | base64 | pbcopy   # paste into env
+//   # ORG_GRADLE_PROJECT_signingInMemoryKey is base64-decoded by the plugin.
+//
+// See scripts/publish_maven.sh for the full env setup walkthrough.
+mavenPublishing {
+    // Configure a single-variant Android library publication for the
+    // `release` variant. `sourcesJar = true` + `publishJavadocJar = true`
+    // matches Maven Central's hard requirements — Sonatype hard-rejects
+    // any artifact submitted without `*-sources.jar` AND `*-javadoc.jar`.
+    // mavenLocal() doesn't care, but we always produce both so the dev
+    // artifact is byte-identical to what ships publicly. This is also
+    // the *only* place the `release` variant is registered against the
+    // `release` component; AGP errors out if a separate
+    // `publishing { singleVariant('release') { ... } }` block also
+    // declares it.
+    configure(new com.vanniktech.maven.publish.AndroidSingleVariantLibrary(
+        'release',  // variant name
+        true,       // sourcesJar
+        true        // publishJavadocJar
+    ))
+
+    // Two-phase publish: upload + auto-release once Sonatype's validation
+    // (POM/sources/javadoc/signature checks) passes. Falls back to manual
+    // release in the Central Portal UI if something fails server-side.
+    publishToMavenCentral(com.vanniktech.maven.publish.SonatypeHost.CENTRAL_PORTAL, true)
+
+    // Sign all publications. The actual signing tasks are *additionally*
+    // gated by the `tasks.withType(Sign)` block below to a no-op when no
+    // signing key is configured — that lets `publishToMavenLocal` work
+    // out of the box for local dev (the vast majority of contributors
+    // never set up a GPG key), while keeping signatures on for any
+    // `publishAndReleaseToMavenCentral` flow where the env vars *are*
+    // set. Sonatype rejects unsigned uploads server-side regardless.
+    signAllPublications()
+
+    coordinates('com.mediacache', 'mediacache-android', project.version)
+
+    pom {
+        name = 'mediacache-android'
+        description = 'Android SDK for libmediacache — cross-platform streaming media cache powered by a C++17 core'
+        // Same reasoning as the legacy POM block below: artifact page links
+        // to the Android subfolder of the monorepo so users land on the
+        // Android-specific README.
+        inceptionYear = '2026'
+        url = 'https://github.com/danielkpl2/media-cache/tree/main/mediacache-android'
+        licenses {
+            license {
+                name = 'MIT'
+                url = 'https://opensource.org/licenses/MIT'
+                distribution = 'https://opensource.org/licenses/MIT'
+            }
+        }
+        developers {
+            developer {
+                id = 'danielkpl2'
+                name = 'Daniel Kasprowicz'
+                email = '9932671+danielkpl2@users.noreply.github.com'
+                url = 'https://github.com/danielkpl2'
+            }
+        }
+        scm {
+            connection = 'scm:git:git://github.com/danielkpl2/media-cache.git'
+            developerConnection = 'scm:git:ssh://github.com:danielkpl2/media-cache.git'
+            url = 'https://github.com/danielkpl2/media-cache'
         }
     }
 }
 
-afterEvaluate {
-    publishing {
-        publications {
-            release(MavenPublication) {
-                from components.release
-                groupId = project.group
-                artifactId = 'mediacache-android'
-                version = project.version
+// The legacy hand-rolled `afterEvaluate { publishing { ... } }` block was
+// removed when the `com.vanniktech.maven.publish` plugin was introduced —
+// the plugin's `mavenPublishing { coordinates / pom / signAllPublications }`
+// DSL above writes a more complete POM (matching Maven Central's required
+// fields) AND auto-publishes to both `mavenLocal()` and Sonatype's Central
+// Portal in one go. Test apps consuming via `mavenLocal()` see no change.
 
-                // POM metadata for downstream consumers (Maven Central
-                // requires these fields; mavenLocal() does not — we set
-                // them anyway so the dev flow mirrors the publish flow).
-                pom {
-                    name = 'mediacache-android'
-                    description = 'Android SDK for libmediacache — cross-platform streaming media cache powered by a C++17 core'
-                    // Monorepo: artifact page on Maven Central links to this
-                    // package's subfolder on GitHub so users land on the
-                    // Android-specific README. The `scm.url` below stays at
-                    // the repo root because it's a clone URL.
-                    url = 'https://github.com/danielkpl2/media-cache/tree/main/mediacache-android'
-                    licenses {
-                        license {
-                            name = 'MIT'
-                            url = 'https://opensource.org/licenses/MIT'
-                        }
-                    }
-                    developers {
-                        developer {
-                            id = 'danielkpl2'
-                            name = 'Daniel Kasprowicz'
-                            email = '9932671+danielkpl2@users.noreply.github.com'
-                        }
-                    }
-                    scm {
-                        connection = 'scm:git:git://github.com/danielkpl2/media-cache.git'
-                        developerConnection = 'scm:git:ssh://github.com:danielkpl2/media-cache.git'
-                        url = 'https://github.com/danielkpl2/media-cache'
-                    }
-                }
-            }
-        }
-        repositories {
-            mavenLocal()
-        }
+// Skip signing tasks when no signing material is configured. Vanniktech's
+// `signAllPublications()` registers Sign tasks unconditionally, which
+// fail with "no configured signatory" the moment any publish task runs
+// — even `publishToMavenLocal`, where signatures aren't needed.
+//
+// In CI / when releasing to Maven Central, one of the following is set,
+// the predicate becomes true, and signing runs normally:
+//   • ORG_GRADLE_PROJECT_signingInMemoryKey   (Vanniktech in-memory PGP)
+//   • signing.keyId / signing.password / signing.secretKeyRingFile
+//                                              (gradle-signing legacy)
+//   • signing.gnupg.keyName                    (gradle-signing GnuPG)
+//
+// On a developer machine running `make publish-local` / `make build-aar`,
+// none of these are set and Sign tasks are silently skipped. Sonatype
+// hard-rejects unsigned uploads server-side, so this can't accidentally
+// ship an unsigned artifact to Maven Central.
+tasks.withType(Sign).configureEach {
+    onlyIf {
+        project.hasProperty('signingInMemoryKey') ||
+        System.getenv('ORG_GRADLE_PROJECT_signingInMemoryKey') != null ||
+        project.hasProperty('signing.keyId') ||
+        project.hasProperty('signing.gnupg.keyName')
     }
 }
 

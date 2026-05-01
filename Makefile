@@ -127,14 +127,21 @@ QUIET := scripts/quiet-build.sh
         ensure-android-emulator ensure-ios-simulator \
         start-test-server stop-test-server \
         sync-cpp verify-tester-plugins \
-        build-aar build-xcframework build-sdks publish-spm \
+        build-aar build-xcframework build-sdks \
+        publish publish-spm publish-pods publish-maven publish-npm publish-pub bump-versions \
+        publish-local publish-local-npm publish-local-pub \
+        publish-local-maven publish-local-pods publish-local-spm \
+        verdaccio-start verdaccio-stop verdaccio-status verdaccio-restart verdaccio-logs \
+        unpub-start unpub-stop unpub-status unpub-restart unpub-logs \
+        mongo-status \
+        clean-local-registries \
         pack-core pack-rn pack-capacitor pack-all \
-        install-test-app-rn install-test-app-ionic install-test-apps \
+        install-test-app-rn install-test-app-ionic install-test-app-flutter install-test-apps \
         reset-rn-metro clean
 
 # Tarball locations — derived from each package's "version" field. Bump these
 # (or query them dynamically) if you cut a new version of any of these packages.
-MEDIA_CACHE_VERSION := 0.1.0
+MEDIA_CACHE_VERSION := 1.0.0
 RN_SDK_VERSION      := 1.0.0
 CAPACITOR_VERSION   := 1.0.0
 MEDIA_CACHE_TGZ := packages/media-cache/media-cache-$(MEDIA_CACHE_VERSION).tgz
@@ -384,7 +391,7 @@ build-aar:
 		echo "✅ mediacache-android AAR up-to-date → $(AAR_PATH)"; \
 	else \
 		echo "📦 Building & publishing mediacache-android AAR → mavenLocal (com.mediacache:mediacache-android:1.0.0)..."; \
-		GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :mediacache-android:publishReleasePublicationToMavenLocal -q; \
+		GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :mediacache-android:publishToMavenLocal -q; \
 		echo "✅ $(AAR_PATH)"; \
 	fi
 
@@ -432,30 +439,193 @@ build-xcframework:
 # `build-sdks` is the umbrella target: Android AAR + iOS XCFrameworks.
 build-sdks: build-aar build-xcframework
 
-# ── Publish iOS SDK as a SwiftPM binary release ───────────────
+# ── Publish to public registries ──────────────────────────────
 #
-# Wraps `scripts/publish_release.sh`. Running this target is the
-# SwiftPM analogue of `pod trunk push`: it re-builds the xcframeworks,
-# re-templates the root /Package.swift with fresh checksums, commits
-# the bump, tags `v$(VERSION)`, pushes the tag, creates the GitHub
-# Release with both xcframework zips attached, and finally smoke-tests
-# the public URL by resolving it from a throw-away consumer project.
+# The full v<X> ship is a 4-step orchestration. Each registry can also
+# be driven independently if a single channel needs to be republished:
 #
-# Usage:
-#   make publish-spm VERSION=1.0.0           # full publish
-#   make publish-spm VERSION=1.0.1 ARGS=--rebuild
-#   make publish-spm VERSION=1.0.0 ARGS=--dry-run    # no commit/tag/push
-#   make publish-spm VERSION=1.0.0 ARGS=--no-push    # local commit + tag only
+#   make publish        VERSION=1.0.0    # all four (recommended path)
+#   make publish-spm    VERSION=1.0.0    # SwiftPM only — bumps versions, tags, GH Release
+#   make publish-pods   VERSION=1.0.0    # CocoaPods Trunk — 5 podspecs in dep order
+#   make publish-maven  VERSION=1.0.0    # Maven Central via Vanniktech plugin
+#   make publish-npm    VERSION=1.0.0    # npm — 3 packages in dep order
 #
-# The script enforces its own pre-flight (clean tree, branch == main,
-# version not already tagged, gh authenticated, etc.) — no need to
-# duplicate that here.
+# Each script reads $VERSION from the same source of truth
+# (`scripts/bump_versions.sh` writes it across ~10 files). Re-running
+# any sub-target is idempotent: existing-version conflicts are
+# treated as success, so partial-failure recovery is just "fix the
+# error, re-run the same `make publish-*` target".
+#
+# Pass extra script flags via ARGS:
+#   make publish-spm   VERSION=1.0.0 ARGS=--dry-run
+#   make publish-pods  VERSION=1.0.0 ARGS="--skip flutter_media_cache"
+#   make publish-maven VERSION=1.0.0 ARGS=--no-wait
+#   make publish-npm   VERSION=1.0.0 ARGS="--tag next"
+#
+# The full `make publish` target sequences these because:
+#   1. SwiftPM has to go FIRST — it tags the commit + pushes it +
+#      creates the GitHub Release. Both publish_pods.sh and
+#      publish_maven.sh assume the tag already exists on origin
+#      (CocoaPods Trunk fetches source-form pods via `:tag => s.version`,
+#      and Maven Central's "scm" POM links resolve to the tag).
+#   2. CocoaPods + Maven are next, in either order — they're independent.
+#   3. npm is last because the Capacitor / RN packages reference the
+#      native pods + AAR via runtime install hooks; if a user `npm
+#      install`s before the natives are live, `pod install` will
+#      404. Sequencing npm after natives keeps a clean install path
+#      from the moment npm is updated.
+# ── PUBLIC release umbrella ───────────────────────────────────
+#
+# Five registries (SwiftPM + CocoaPods + Maven Central + npm + pub.dev)
+# in a fixed sequence. Versions come from /versions.env — no positional
+# VERSION arg here. Edit versions.env first, run `make bump-versions`
+# to propagate, commit the diff, then `make publish`.
+publish:
+	@grep -q '^MEDIA_CACHE_NATIVE_VERSION=' versions.env || { \
+		echo "❌  versions.env not found or missing MEDIA_CACHE_NATIVE_VERSION" >&2; exit 2; }
+	@echo "📦  Full media-cache release → SwiftPM + CocoaPods + Maven Central + npm + pub.dev"
+	@echo "    Versions read from versions.env:"
+	@grep -E '^MEDIA_CACHE_[A-Z_]+_VERSION=' versions.env | sed 's/^/      /'
+	@echo "    This will tag, push, and publish to all five public registries."
+	@echo "    Press Ctrl-C in 5s to abort, or wait to continue..."
+	@sleep 5
+	./scripts/publish_release.sh $(ARGS)
+	./scripts/publish_pods.sh    $(ARGS)
+	./scripts/publish_maven.sh   $(ARGS)
+	./scripts/publish_npm.sh     $(ARGS)
+	./scripts/publish_pub.sh     $(ARGS)
+	@echo ""
+	@echo "🎉  Release live on SwiftPM, CocoaPods Trunk, Maven Central, npm, and pub.dev."
+
 publish-spm:
-	@if [ -z "$(VERSION)" ]; then \
-		echo "❌  Usage: make publish-spm VERSION=<semver> [ARGS=--rebuild|--no-push|--dry-run]" >&2; \
-		exit 2; \
+	./scripts/publish_release.sh $(ARGS)
+
+publish-pods:
+	./scripts/publish_pods.sh $(ARGS)
+
+publish-maven:
+	./scripts/publish_maven.sh $(ARGS)
+
+publish-npm:
+	./scripts/publish_npm.sh $(ARGS)
+
+publish-pub:
+	./scripts/publish_pub.sh $(ARGS)
+
+# ── LOCAL publish umbrella (mirrors `publish`) ────────────────
+#
+# Pushes every package to its local-registry equivalent. Use this in
+# the dev loop — test apps install by name from these registries (see
+# test-app-rn/.npmrc, test-app-ionic/.npmrc, and the unpub instructions
+# in test-app-flutter/pubspec.yaml). Local mirrors per ecosystem:
+#
+#   SwiftPM      ← path-based binaryTarget in MediaCacheKit/Package.swift
+#                  (in-repo dist/ — already populated by build-xcframework)
+#   CocoaPods    ← ~/.cocoapods/repos/media-cache-local/  (build-xcframework)
+#   Maven        ← ~/.m2/repository/                       (build-aar)
+#   npm          ← Verdaccio @ http://localhost:4873        (publish-local-npm)
+#   pub.dev      ← unpub @ http://localhost:4000            (publish-local-pub)
+publish-local: build-aar build-xcframework publish-local-npm publish-local-pub
+	@echo ""
+	@echo "🎉  All packages published locally:"
+	@echo "    npm     → http://localhost:4873  (Verdaccio)"
+	@echo "    pub.dev → http://localhost:4000  (unpub)"
+	@echo "    Maven   → ~/.m2/repository/"
+	@echo "    Pods    → ~/.cocoapods/repos/media-cache-local/"
+	@echo "    SwiftPM → MediaCacheKit/Package.swift (path-based binaryTarget)"
+
+publish-local-npm:
+	./scripts/publish_local_npm.sh $(ARGS)
+
+publish-local-pub:
+	./scripts/publish_local_pub.sh $(ARGS)
+
+# Maven + CocoaPods don't have separate local-publish scripts because
+# their existing build targets ALREADY push to the local mirror as a
+# side effect:
+publish-local-maven: build-aar      ## alias — `build-aar` writes to ~/.m2/repository
+publish-local-pods:  build-xcframework  ## alias — `build-xcframework` writes to ~/.cocoapods/repos/media-cache-local
+publish-local-spm:                  ## no-op — MediaCacheKit/Package.swift uses in-repo dist/ directly
+	@echo "ℹ️   SwiftPM local 'publish' is implicit: MediaCacheKit/Package.swift"
+	@echo "    references in-repo dist/{CMediaCache,MediaCacheKit}.xcframework"
+	@echo "    via path-based .binaryTarget. Run \`make build-xcframework\` to refresh."
+
+# ── Local registry daemon controls ────────────────────────────
+
+verdaccio-start:
+	./scripts/verdaccio_daemon.sh start
+
+verdaccio-stop:
+	./scripts/verdaccio_daemon.sh stop
+
+verdaccio-status:
+	@./scripts/verdaccio_daemon.sh status
+
+verdaccio-restart:
+	./scripts/verdaccio_daemon.sh restart
+
+verdaccio-logs:
+	./scripts/verdaccio_daemon.sh logs
+
+unpub-start:
+	./scripts/unpub_daemon.sh start
+
+unpub-stop:
+	./scripts/unpub_daemon.sh stop
+
+unpub-status:
+	@./scripts/unpub_daemon.sh status
+
+unpub-restart:
+	./scripts/unpub_daemon.sh restart
+
+unpub-logs:
+	./scripts/unpub_daemon.sh logs
+
+# Verify MongoDB (unpub's metadata store) is reachable.
+# unpub stores tarballs on the filesystem but metadata in MongoDB.
+# One-time setup: brew install mongodb-community && brew services start mongodb-community.
+mongo-status:
+	@./scripts/unpub_daemon.sh check-mongo
+
+# Stops both daemons, wipes their on-disk state, AND drops unpub's
+# MongoDB metadata collection. Useful when a test app's `npm install`
+# / `flutter pub get` resolved a stale package and you want to start
+# completely fresh.
+#
+# For most "republish at the same version" cases you do NOT need this
+# — `make publish-local-{npm,pub}` defaults to force mode which wipes
+# only the affected packages' state, not the whole registry. Reach
+# for clean-local-registries if force mode failed mid-run, or if you
+# want to scrub everything before a clean reproduction of an install
+# bug.
+clean-local-registries:
+	-./scripts/verdaccio_daemon.sh stop
+	-./scripts/unpub_daemon.sh stop
+	rm -rf .local-registries/verdaccio/storage .local-registries/verdaccio/htpasswd
+	rm -rf .local-registries/unpub
+	@if command -v mongosh >/dev/null 2>&1; then \
+		echo "🗄   Dropping unpub's MongoDB collection (dart_pub.packages)..."; \
+		mongosh mongodb://localhost:27017/dart_pub --quiet \
+			--eval "db.packages.drop()" 2>/dev/null || true; \
+	elif command -v mongo >/dev/null 2>&1; then \
+		echo "🗄   Dropping unpub's MongoDB collection (legacy mongo shell)..."; \
+		mongo mongodb://localhost:27017/dart_pub --quiet \
+			--eval "db.packages.drop()" 2>/dev/null || true; \
+	else \
+		echo "⚠️   Neither mongosh nor mongo found — MongoDB metadata not wiped."; \
+		echo "   Install:  brew install mongosh"; \
 	fi
-	./scripts/publish_release.sh $(VERSION) $(ARGS)
+	@echo "✅  Local registries reset."
+
+# ── Versioning ────────────────────────────────────────────────
+#
+# versions.env (committed, repo root) is the source of truth. Edit it,
+# then run `make bump-versions` to propagate to Package.swift, the 4
+# podspecs, mediacache-android/build.gradle, the 4 pubspec.yamls, and
+# the 3 package.jsons. CI guard: `make bump-versions ARGS=--check`.
+bump-versions:
+	./scripts/bump_versions.sh $(ARGS)
 
 # ── Pack JS packages as tarballs ──────────────────────────────
 #
@@ -494,17 +664,54 @@ pack-all: pack-core pack-rn pack-capacitor
 # npm to use the freshly built tarball every time, overriding anything in the
 # lockfile.
 
-install-test-app-rn: pack-core pack-rn
-	@echo "📥 Installing tarballs into test-app-rn..."
-	@cd test-app-rn && npm install \
-		../$(MEDIA_CACHE_TGZ) \
-		../$(RN_SDK_TGZ) \
-		--no-audit --no-fund >/dev/null
-	@echo "✅ test-app-rn installed:"
-	@echo "   • media-cache              ← ../$(MEDIA_CACHE_TGZ)"
-	@echo "   • media-cache-react-native ← ../$(RN_SDK_TGZ)"
-	@echo "   ℹ️  If you suspect stale Metro state, run \`make reset-rn-metro\` manually"
-	@echo "      and restart \`npm start\` — this target no longer touches Metro."
+install-test-app-rn: publish-local-npm
+	@echo "📥 Installing media-cache + media-cache-react-native into test-app-rn from Verdaccio..."
+	@# `npm install` inside test-app-rn reads test-app-rn/.npmrc, which
+	@# points at the local Verdaccio registry. No tarball paths here —
+	@# packages resolve by name + version range, just like a public
+	@# consumer would write.
+	@#
+	@# ── Why we ALWAYS scrub our packages from the lockfile ────────
+	@#
+	@# Local-dev workflow republishes the SAME version (1.0.0) over
+	@# and over with new content. npm validates `node_modules` against
+	@# `package-lock.json`'s pinned `integrity:` hash; if both still
+	@# match the previous publish, npm short-circuits and never
+	@# re-downloads from Verdaccio — the new code never reaches the
+	@# Metro bundle, the simulator runs the OLD JS, and the bug looks
+	@# like "my fix didn't work" when it just wasn't installed. The
+	@# legacy `file:` check below ALSO catches the older path-tarball
+	@# workflow for cleanups, but the unconditional scrub is the load-
+	@# bearing line for the by-name registry workflow. Cost: ~3 s of
+	@# extra `npm install` work per run (Verdaccio is local, no
+	@# network), which is worth it for "republish == reinstall"
+	@# semantics that actually work.
+	@if [ -f test-app-rn/package-lock.json ]; then \
+		if grep -q '"resolved":[[:space:]]*"file:.*\(media-cache\|media-cache-react-native\)' \
+			test-app-rn/package-lock.json 2>/dev/null; then \
+			echo "🧹 Legacy file: refs in test-app-rn/package-lock.json — wiping lockfile + node_modules..."; \
+			rm -f test-app-rn/package-lock.json; \
+			rm -rf test-app-rn/node_modules/media-cache test-app-rn/node_modules/media-cache-react-native; \
+		else \
+			echo "🧹 Invalidating Verdaccio-resolved entries (force re-fetch of republished tarballs)..."; \
+			rm -f test-app-rn/package-lock.json; \
+			rm -rf test-app-rn/node_modules/media-cache test-app-rn/node_modules/media-cache-react-native; \
+		fi; \
+	fi
+	@# Drop npm's content-addressed cache for our two packages so it
+	@# can't serve a stale tarball that matches the old integrity hash
+	@# even when the lockfile is gone.
+	@cd test-app-rn && npm cache clean --force media-cache media-cache-react-native >/dev/null 2>&1 || true
+	@cd test-app-rn && npm install --no-audit --no-fund >/dev/null
+	@# Metro caches transformer output keyed by `(absolute path, mtime,
+	@# transform options)`. When npm replaces node_modules/<pkg>/, mtime
+	@# updates so the cache is *usually* invalidated — but the
+	@# persistent metro-file-map and watchman state can lag. Cheaper to
+	@# just blow them away than to debug "old JS in fresh IPA" again.
+	@$(MAKE) -s reset-rn-metro
+	@echo "✅ test-app-rn installed (Verdaccio @ http://localhost:4873):"
+	@echo "   • media-cache              → $$(node -e "console.log(require('./test-app-rn/node_modules/media-cache/package.json').version)")"
+	@echo "   • media-cache-react-native → $$(node -e "console.log(require('./test-app-rn/node_modules/media-cache-react-native/package.json').version)")"
 
 # Clears Metro / watchman / metro-file-map disk caches.
 #
@@ -530,17 +737,60 @@ reset-rn-metro:
 	@echo "✅ Disk caches cleared. If Metro is currently running, stop it and"
 	@echo "   restart \`cd test-app-rn && npm start\` to rebuild the file map."
 
-install-test-app-ionic: pack-core pack-capacitor
-	@echo "📥 Installing tarballs into test-app-ionic..."
-	@cd test-app-ionic && npm install \
-		../$(MEDIA_CACHE_TGZ) \
-		../$(CAPACITOR_TGZ) \
-		--no-audit --no-fund >/dev/null
-	@echo "✅ test-app-ionic installed:"
-	@echo "   • media-cache           ← ../$(MEDIA_CACHE_TGZ)"
-	@echo "   • capacitor-media-cache ← ../$(CAPACITOR_TGZ)"
+install-test-app-ionic: publish-local-npm
+	@echo "📥 Installing media-cache + capacitor-media-cache into test-app-ionic from Verdaccio..."
+	@# See install-test-app-rn for the full rationale on why we always
+	@# scrub the lockfile + node_modules + npm content cache for our
+	@# packages: same-version republish doesn't update the integrity
+	@# hash, so npm short-circuits and never re-fetches.
+	@if [ -f test-app-ionic/package-lock.json ]; then \
+		echo "🧹 Invalidating Verdaccio-resolved entries (force re-fetch of republished tarballs)..."; \
+		rm -f test-app-ionic/package-lock.json; \
+		rm -rf test-app-ionic/node_modules/media-cache test-app-ionic/node_modules/capacitor-media-cache; \
+	fi
+	@cd test-app-ionic && npm cache clean --force media-cache capacitor-media-cache >/dev/null 2>&1 || true
+	@cd test-app-ionic && npm install --no-audit --no-fund >/dev/null
+	@echo "✅ test-app-ionic installed (Verdaccio @ http://localhost:4873):"
+	@echo "   • media-cache           → $$(node -e "console.log(require('./test-app-ionic/node_modules/media-cache/package.json').version)")"
+	@echo "   • capacitor-media-cache → $$(node -e "console.log(require('./test-app-ionic/node_modules/capacitor-media-cache/package.json').version)")"
 
-install-test-apps: install-test-app-rn install-test-app-ionic
+# Flutter test app: same model as RN/Ionic but with unpub instead of npm.
+# `flutter pub get` with PUB_HOSTED_URL set redirects every `hosted:`
+# resolution to localhost:4000 (which proxies pub.dev for upstream
+# packages it doesn't have). The pubspec is identical to a public
+# consumer's — by-name with version ranges.
+install-test-app-flutter: publish-local-pub
+	@echo "📥 Installing flutter_media_cache + flutter_cached_video_player into test-app-flutter from unpub..."
+	@# Flutter's `pubspec.lock` pins each dep's `source` (hosted/path/
+	@# sdk) AND a content hash. Same problem as npm: republishing the
+	@# same version with new content doesn't change the version pin,
+	@# so `flutter pub get` reuses the cached `.pub-cache/hosted/...`
+	@# tarball and never asks unpub for the new bytes. We unconditionally
+	@# wipe the lockfile + dart_tool resolution to force a fresh
+	@# resolve. The legacy `path:` refs check below stays for cleanups
+	@# of the older path-based workflow.
+	@if [ -f test-app-flutter/pubspec.lock ]; then \
+		if grep -E '^[[:space:]]*path:[[:space:]]*"\.\.\/(flutter_media_cache|flutter_cached_video_player|cached_video_player_(android|avfoundation))"' \
+			test-app-flutter/pubspec.lock >/dev/null 2>&1; then \
+			echo "🧹 Legacy path: refs in test-app-flutter/pubspec.lock — wiping lockfile..."; \
+		else \
+			echo "🧹 Invalidating unpub-resolved entries (force re-fetch of republished tarballs)..."; \
+		fi; \
+		rm -f test-app-flutter/pubspec.lock; \
+		rm -rf test-app-flutter/.dart_tool/package_config.json; \
+	fi
+	@# Drop pub's cached tarballs for our four packages so it can't
+	@# serve stale bytes (pub stores under
+	@# ~/.pub-cache/hosted/localhost%3A4000/<pkg>-<ver>/).
+	@for pkg in flutter_media_cache flutter_cached_video_player cached_video_player_android cached_video_player_avfoundation; do \
+		rm -rf "$$HOME/.pub-cache/hosted/localhost%3A4000/$${pkg}"-*; \
+	done
+	@cd test-app-flutter && PUB_HOSTED_URL=http://localhost:4000 flutter pub get
+	@echo "✅ test-app-flutter installed (unpub @ http://localhost:4000):"
+	@echo "   • flutter_media_cache         (see pubspec.lock for pinned version)"
+	@echo "   • flutter_cached_video_player (see pubspec.lock for pinned version)"
+
+install-test-apps: install-test-app-rn install-test-app-ionic install-test-app-flutter
 
 # ── Clean all build caches ────────────────────────────────────
 

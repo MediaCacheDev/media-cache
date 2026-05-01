@@ -1,6 +1,6 @@
 {
   "name": "media-cache",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Streaming media cache — images, video, audio. Cache-while-playing, range requests, resumable downloads.",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -123,7 +123,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "clean": "rm -rf dist"
+    "clean": "rm -rf dist",
+    "prepublishOnly": "npm run build"
   },
   "sideEffects": [
     "./src/angular/video.ts",

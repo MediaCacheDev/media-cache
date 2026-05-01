@@ -1,0 +1,37 @@
+name: unpub_local
+description: >
+  Tiny wrapper around `package:unpub` that bypasses its Google OAuth
+  uploader-email check by passing `overrideUploaderEmail` to the
+  `unpub.App` constructor.
+
+  unpub's bundled `bin/unpub.dart` doesn't expose this flag, and its
+  default behaviour is to call `oauth2.googleapis.com/tokeninfo` to
+  validate every upload's bearer token. That makes it impossible to
+  use unpub as a fully-offline local pub registry — exactly our use
+  case for `make publish-local`.
+
+  The fix is a 30-line custom main that constructs the same App with
+  `overrideUploaderEmail: 'local-dev@unpub-local'`. This short-circuits
+  the auth path (see app.dart:97 in unpub 2.1.0):
+
+      Future<String> _getUploaderEmail(shelf.Request req) async {
+        if (overrideUploaderEmail != null) return overrideUploaderEmail!;
+        // ...Google tokeninfo call...
+      }
+
+  No fork. No patch. No network. Bring your own MongoDB.
+
+# This package is intentionally not publishable.
+publish_to: none
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  unpub: ^2.1.0
+  # Pinned to match unpub 2.1.0's dependency constraint (^0.7.1). When
+  # bumping unpub here, run `dart pub get` once to re-resolve and copy
+  # the picked mongo_dart minor across.
+  mongo_dart: ^0.7.4
+  args: ^2.0.0
+  path: ^1.8.0

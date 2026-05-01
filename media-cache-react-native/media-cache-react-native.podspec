@@ -5,7 +5,12 @@ Pod::Spec.new do |s|
   s.homepage     = "https://github.com/danielkpl2/media-cache/tree/main/media-cache-react-native"
   s.license      = "MIT"
   s.author       = { 'Daniel Kasprowicz' => '9932671+danielkpl2@users.noreply.github.com' }
-  s.source       = { :git => "https://github.com/danielkpl2/media-cache.git", :tag => s.version }
+  # The repo's release tags are `v$MEDIA_CACHE_NATIVE_VERSION` (the SwiftPM
+  # / GitHub Release tag). Source-form podspecs check out that tag at install
+  # time, so per-package version drift is allowed as long as the `v<X>` tag
+  # exists in the repo. Hardcoded to "v" + s.version because that's the
+  # convention `scripts/publish_release.sh` follows for every release.
+  s.source       = { :git => "https://github.com/danielkpl2/media-cache.git", :tag => "v#{s.version}" }
   s.platform     = :ios, "15.0"
 
   s.source_files = "ios/**/*.{h,m,mm}", "cpp/**/*.{h,cpp}"

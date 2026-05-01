@@ -1,16 +1,75 @@
 // swift-tools-version: 5.9
 import PackageDescription
 
-// Binary-artifact layout. Mirrors how downstream users of a published
-// MediaCacheKit SDK would consume it via SwiftPM:
+// ────────────────────────────────────────────────────────────────────
+//  test-app-ios — local SwiftPM consumer (LOCAL DEV ONLY)
+// ────────────────────────────────────────────────────────────────────
 //
-//   .package(url: "https://github.com/danielkpl2/media-cache", from: "1.0.0")
+// This Package.swift exercises the SAME `.binaryTarget` ABI boundary
+// that downstream users hit (pre-compiled Swift + C++ linked into a
+// consumer binary), but uses `path:` refs into the in-repo `dist/`
+// directory instead of `url:`+`checksum:` against a GitHub Release.
 //
-// Local test-app-ios points those two .binaryTarget entries at the
-// xcframeworks produced under `dist/` by `make build-xcframework`.
-// This exercises the SAME ABI boundary that downstream users hit —
-// pre-compiled Swift + C++ linked into a consumer binary — which was
-// the whole point of the xcframework migration.
+// In other words: this is a path-based local mirror, equivalent in
+// spirit to `npm install file:../tarball.tgz` — fast dev loop, no
+// network, but does NOT exercise SwiftPM's binary-download or sha256
+// checksum-verification code paths. Real consumers' `.binaryTarget`
+// entries are `url:`+`checksum:`-based; ours are `path:`-based.
+//
+// Source rebuild: `make build-xcframework` (regenerates dist/*.xcframework).
+//
+// ── How public users actually install media-cache ──────────────────
+//
+// SwiftPM (Apple, no extra tool, ships with Xcode 11+):
+//
+//     // Package.swift
+//     dependencies: [
+//         .package(url: "https://github.com/danielkpl2/media-cache",
+//                  from: "1.0.0"),
+//     ],
+//     targets: [
+//         .target(
+//             name: "YourApp",
+//             dependencies: [
+//                 .product(name: "MediaCacheKit", package: "media-cache"),
+//             ]
+//         ),
+//     ]
+//
+//     // …or via Xcode → File → Add Package Dependencies → URL above.
+//
+// CocoaPods (third-party Ruby gem, popular in legacy/cross-platform apps):
+//
+//     # Podfile
+//     platform :ios, '15.0'
+//     target 'YourApp' do
+//       use_frameworks!
+//       pod 'MediaCacheKit', '~> 1.0'
+//     end
+//
+//     $ pod install && open YourApp.xcworkspace
+//
+// Both install paths resolve to the same xcframeworks hosted on the
+// matching GitHub Release — `make publish` pushes both indexes on
+// every tagged release. See README §"SwiftPM vs CocoaPods — which
+// should I use?" for the decision matrix; in short, new Swift-first
+// apps tend to prefer SwiftPM, existing Podfile-based apps stay on
+// CocoaPods, and React Native / Capacitor / Flutter consumers
+// always go through CocoaPods (their iOS dep layer is Pods-based).
+//
+// ── Why test-app-ios stays on path: refs ───────────────────────────
+//
+// The cross-platform test apps (test-app-{rn,ionic,flutter}) already
+// exercise the public CocoaPods install path 1:1 via their iOS
+// Podfiles, which `source` from `~/.cocoapods/repos/media-cache-local/`
+// — populated by `make publish-local-pods` on every release-build.
+// The path-based SwiftPM ref here is the cheapest possible way to
+// keep a pure-SwiftPM iOS test target alive without standing up a
+// local SwiftPM "registry" (bare git repo + HTTP server hosting
+// xcframework zips) — which is doable but ~300 lines of new daemon
+// infrastructure for one test app. See README §"How it will be
+// published" for the full local/public mapping across all 5
+// channels (SwiftPM, CocoaPods, Maven, npm, pub.dev).
 let package = Package(
     name: "MediaCacheDemo",
     platforms: [.iOS(.v16), .macOS(.v13)],

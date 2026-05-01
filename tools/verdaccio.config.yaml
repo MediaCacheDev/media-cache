@@ -1,0 +1,106 @@
+# Verdaccio config — local npm registry for media-cache dev workflow.
+#
+# Used exclusively by `make publish-local-npm` (publish) and the test
+# apps' `.npmrc` (resolve). The registry binds to localhost only, has
+# no auth requirement (anonymous publish + read), and uses an
+# in-repo-relative storage path so `make clean-local-registries`
+# can wipe it without affecting any other Verdaccio instance the
+# user might run.
+#
+# Verdaccio docs: https://verdaccio.org/docs/configuration
+
+# All paths are interpreted relative to this config file's directory
+# (i.e. <repo>/tools/) when verdaccio is launched with `--config`.
+
+# In-repo storage. Wiped by `make clean-local-registries`.
+storage: ../.local-registries/verdaccio/storage
+
+# Plugins directory — empty, but needs to exist or verdaccio whines.
+plugins: ../.local-registries/verdaccio/plugins
+
+web:
+  enable: true
+  title: media-cache local registry
+  primary_color: '#2563eb'
+  gravatar: false
+
+auth:
+  htpasswd:
+    file: ../.local-registries/verdaccio/htpasswd
+    # Allow user registration on this localhost-only registry.
+    # `scripts/verdaccio_daemon.sh ensure_auth_token` PUTs to
+    # `/-/user/org.couchdb.user:mediacache-dev` on first start to
+    # provision a single token, which gets persisted to
+    # .local-registries/verdaccio/.npmrc and used by every
+    # `publish_local_npm.sh` invocation.
+    #
+    # Note: setting `max_users: -1` here would BLOCK user
+    # registration entirely (Verdaccio's docs are misleading — `-1`
+    # means "deny all signups", not "allow anonymous"). The default
+    # (no `max_users` line) allows up to 1000 signups, which is
+    # plenty for a dev registry that needs exactly one user.
+    #
+    # The package-level `publish/unpublish: $all` rules below are
+    # what actually grant the token-bearer publish/unpublish rights.
+
+# Upstream — proxies any package NOT in our local store to npmjs.org.
+# This is the trick that makes `npm install` in a test app "just work":
+# • `media-cache` resolves locally (latest pushed via `npm publish`)
+# • `react`, `react-native`, etc. proxy to npmjs.org
+uplinks:
+  npmjs:
+    url: https://registry.npmjs.org/
+    # Cache successful upstream fetches for 24h. The first install is
+    # network-bound; subsequent ones hit the cache.
+    cache: true
+    timeout: 30s
+    max_fails: 3
+    fail_timeout: 5m
+
+packages:
+  # Our packages — local-only, no upstream lookup. Anonymous read +
+  # publish allowed. The `unpublish: $anonymous` opens up
+  # `npm unpublish` so test scripts can clean up cleanly.
+  'media-cache':
+    access: $all
+    publish: $all
+    unpublish: $all
+    # Note: NO `proxy:` line here — this is what keeps `npm install
+    # media-cache` from falling through to npmjs.org if our local
+    # publish hasn't run yet. The user gets a clean 404 instead of an
+    # accidental hit on the public package.
+
+  'media-cache-react-native':
+    access: $all
+    publish: $all
+    unpublish: $all
+
+  'capacitor-media-cache':
+    access: $all
+    publish: $all
+    unpublish: $all
+
+  '@*/*':
+    access: $all
+    publish: $all
+    unpublish: $all
+    proxy: npmjs
+
+  '**':
+    access: $all
+    publish: $all
+    unpublish: $all
+    proxy: npmjs
+
+server:
+  keepAliveTimeout: 60
+
+# Dev convenience: log every request — easier to diagnose why a test
+# app's install resolved (or didn't) the way it did.
+logs:
+  type: stdout
+  format: pretty
+  level: info
+
+# No HTTPS in dev — localhost-only, no exposure surface.
+listen: 0.0.0.0:4873

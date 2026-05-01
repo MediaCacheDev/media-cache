@@ -25,18 +25,23 @@ function createMockAdapter(tag?: string): StorageAdapter {
 }
 
 function withGlobals(
-  overrides: { window?: unknown; document?: unknown },
+  overrides: { window?: unknown; document?: unknown; mcPlatform?: unknown },
   fn: () => void,
 ): void {
   const origWindow = (globalThis as any).window;
   const origDocument = (globalThis as any).document;
+  const origMc = (globalThis as any).__MEDIA_CACHE_PLATFORM__;
   const hadWindow = "window" in globalThis;
   const hadDocument = "document" in globalThis;
+  const hadMc = "__MEDIA_CACHE_PLATFORM__" in globalThis;
 
   if ("window" in overrides) (globalThis as any).window = overrides.window;
   else delete (globalThis as any).window;
   if ("document" in overrides) (globalThis as any).document = overrides.document;
   else delete (globalThis as any).document;
+  if ("mcPlatform" in overrides)
+    (globalThis as any).__MEDIA_CACHE_PLATFORM__ = overrides.mcPlatform;
+  else delete (globalThis as any).__MEDIA_CACHE_PLATFORM__;
 
   try {
     fn();
@@ -45,6 +50,8 @@ function withGlobals(
     else delete (globalThis as any).window;
     if (hadDocument) (globalThis as any).document = origDocument;
     else delete (globalThis as any).document;
+    if (hadMc) (globalThis as any).__MEDIA_CACHE_PLATFORM__ = origMc;
+    else delete (globalThis as any).__MEDIA_CACHE_PLATFORM__;
   }
 }
 
@@ -68,6 +75,36 @@ describe("detectPlatform", () => {
   it('returns "web" even if only partial globals exist alongside document', () => {
     withGlobals({ window: {}, document: {} }, () => {
       expect(detectPlatform()).toBe("web");
+    });
+  });
+
+  // ── globalThis.__MEDIA_CACHE_PLATFORM__ override path ─────────────
+  // This is the primary detection path for RN consumers under Metro
+  // (set by `media-cache-react-native` at module init). Verify it
+  // wins over both the require-based detection and the DOM heuristic.
+  it("prefers __MEDIA_CACHE_PLATFORM__ over DOM heuristic", () => {
+    withGlobals({ window: {}, document: {}, mcPlatform: "ios" }, () => {
+      expect(detectPlatform()).toBe("ios");
+    });
+  });
+
+  it("returns android when __MEDIA_CACHE_PLATFORM__ is android", () => {
+    withGlobals({ mcPlatform: "android" }, () => {
+      expect(detectPlatform()).toBe("android");
+    });
+  });
+
+  it('returns "web" when __MEDIA_CACHE_PLATFORM__ is "web" (matches index.web.ts)', () => {
+    withGlobals({ mcPlatform: "web" }, () => {
+      expect(detectPlatform()).toBe("web");
+    });
+  });
+
+  it("ignores non-string values in __MEDIA_CACHE_PLATFORM__", () => {
+    withGlobals({ mcPlatform: 42 }, () => {
+      // 42 is not a string, so we fall through. No window/document
+      // either, so we end up at "unknown".
+      expect(detectPlatform()).toBe("unknown");
     });
   });
 });

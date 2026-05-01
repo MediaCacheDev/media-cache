@@ -7,13 +7,28 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  flutter_media_cache:
-    path: ../flutter_media_cache
+
+  # Plain version constraints — no `hosted:` URLs.
+  #
+  # Dev flow: `PUB_HOSTED_URL=http://localhost:4000 flutter pub get`
+  # redirects every `hosted:` resolution to the local unpub instance
+  # (see scripts/publish_local_pub.sh). unpub proxies to pub.dev for
+  # any package it doesn't have a local copy of, so dev installs
+  # resolve a mix of locally-published media-cache packages and
+  # public packages transparently.
+  #
+  # Public flow: no env var → `flutter pub get` resolves from
+  # pub.dev. The pubspec is identical in both cases — the registry
+  # selection is environmental.
+  #
+  # The federated plugin's two implementation packages are pulled in
+  # here; their `implements: flutter_cached_video_player` declarations
+  # in their own pubspecs (not here) is what wires them up at
+  # plugin-resolution time.
+  flutter_media_cache: ^1.0.0
   video_player_platform_interface: ^6.6.0
-  cached_video_player_android:
-    path: ../cached_video_player_android
-  cached_video_player_avfoundation:
-    path: ../cached_video_player_avfoundation
+  cached_video_player_android: ^0.1.0
+  cached_video_player_avfoundation: ^0.1.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

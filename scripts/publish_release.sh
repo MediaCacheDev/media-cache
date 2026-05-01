@@ -60,8 +60,12 @@ DIST_DIR="$REPO_ROOT/dist"
 PKG_SWIFT="$REPO_ROOT/Package.swift"
 
 # ── Args ──────────────────────────────────────────────────────────────
+#
+# Versions live in /versions.env (sourced below) — there is no
+# positional VERSION arg. The release tag is `v$MEDIA_CACHE_NATIVE_VERSION`
+# (matches Package.swift's mediaCacheVersion + the binary podspecs'
+# GitHub Release URLs).
 
-VERSION=""
 DO_REBUILD=0
 DO_PUSH=1
 DRY_RUN=0
@@ -79,26 +83,15 @@ while [ $# -gt 0 ]; do
       sed -n '2,/^set -euo pipefail$/p' "$0" | sed -E 's/^# ?//'
       exit 0
       ;;
-    -*)          echo "❌  Unknown flag: $1" >&2; exit 2 ;;
-    *)
-      if [ -z "$VERSION" ]; then VERSION="$1"
-      else echo "❌  Unexpected positional arg: $1" >&2; exit 2
-      fi
-      ;;
+    -*) echo "❌  Unknown flag: $1" >&2; exit 2 ;;
+    *)  echo "❌  Unexpected positional arg: $1 (versions live in versions.env)" >&2; exit 2 ;;
   esac
   shift
 done
 
-if [ -z "$VERSION" ]; then
-  echo "❌  Usage: $(basename "$0") <semver> [--rebuild] [--no-push] [--no-verify] [--dry-run]" >&2
-  exit 2
-fi
-
-# Permissive SemVer regex — covers 1.0.0, 1.2.3-rc.1, 1.0.0+build.42 etc.
-if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
-  echo "❌  Not a valid SemVer string: $VERSION" >&2
-  exit 2
-fi
+# shellcheck source=/dev/null
+. "$REPO_ROOT/versions.env"
+VERSION="${MEDIA_CACHE_NATIVE_VERSION:?versions.env did not set MEDIA_CACHE_NATIVE_VERSION}"
 
 GITHUB_REPO_URL="${GITHUB_REPO_URL:-https://github.com/danielkpl2/media-cache}"
 
@@ -184,42 +177,47 @@ MCK_SHA="$(swift package compute-checksum "$MCK_ZIP")"
 echo "    CMediaCache.xcframework.zip   sha256: ${CMC_SHA:0:12}…"
 echo "    MediaCacheKit.xcframework.zip sha256: ${MCK_SHA:0:12}…"
 
-# ── 3. Template Package.swift ────────────────────────────────────────
+# ── 3. Bump versions everywhere + template Package.swift checksums ──
+#
+# Version pins live in ~10 files across SwiftPM / CocoaPods / npm /
+# Gradle / Flutter — `scripts/bump_versions.sh` is the single source of
+# truth for those. We delegate the version write here, then this script
+# only owns the SwiftPM-specific checksums (which don't belong in the
+# generic version bumper).
 
 [ -f "$PKG_SWIFT" ] || {
   echo "❌  Missing $PKG_SWIFT" >&2
   exit 1
 }
 
-echo "✏️   Updating $PKG_SWIFT"
+echo "✏️   Propagating versions.env across the monorepo (scripts/bump_versions.sh)..."
+"$REPO_ROOT/scripts/bump_versions.sh"
 
-# We do all three substitutions in-place via `sed`. Each pattern is
-# anchored on the line prefix the manifest writes — keeps this
-# resilient to comment additions / blank-line shuffles.
+echo "✏️   Templating SwiftPM checksums into $PKG_SWIFT..."
+
+# Substitute the placeholder zero checksums (or any previous release's
+# checksums) with the freshly-computed ones. Each pattern is anchored
+# on the line *above* the checksum so we never accidentally rewrite
+# an unrelated 64-char string elsewhere in the file.
 #
-# `sed -i ''` form is the BSD/macOS variant; we don't try to be
-# GNU-portable because everything that builds xcframeworks needs macOS.
+# `awk` rather than `sed` because the value lives on the line *after*
+# the matched anchor, and BSD `sed`'s newline handling for that case
+# is finicky.
 
-# 3a. mediaCacheVersion line
-sed -i '' -E "s|^private let mediaCacheVersion = \".*\"$|private let mediaCacheVersion = \"$VERSION\"|" "$PKG_SWIFT"
-
-# 3b. CMediaCache checksum
-sed -i '' -E "s|^private let cmediacacheChecksum  =$|private let cmediacacheChecksum  =|" "$PKG_SWIFT"
-# Match the next-line zero-padded placeholder OR a previous real checksum.
 awk -v new="$CMC_SHA" '
   /^private let cmediacacheChecksum  =$/ { print; getline; print "    \"" new "\""; next }
   { print }
 ' "$PKG_SWIFT" > "$PKG_SWIFT.tmp" && mv "$PKG_SWIFT.tmp" "$PKG_SWIFT"
 
-# 3c. MediaCacheKit checksum
 awk -v new="$MCK_SHA" '
   /^private let mediacachekitChecksum =$/ { print; getline; print "    \"" new "\""; next }
   { print }
 ' "$PKG_SWIFT" > "$PKG_SWIFT.tmp" && mv "$PKG_SWIFT.tmp" "$PKG_SWIFT"
 
-# Sanity check — both checksums and the version landed.
+# Sanity check — both checksums + the bump_versions-driven version
+# pin landed.
 grep -q "mediaCacheVersion = \"$VERSION\"" "$PKG_SWIFT" || {
-  echo "❌  Failed to template version into $PKG_SWIFT" >&2
+  echo "❌  bump_versions.sh did not pin Package.swift mediaCacheVersion to $VERSION" >&2
   exit 1
 }
 grep -q "$CMC_SHA" "$PKG_SWIFT" || {
@@ -250,11 +248,40 @@ fi
 # ── 6. Commit + tag ──────────────────────────────────────────────────
 
 echo "📝  Committing release bump..."
-git add "$PKG_SWIFT"
+# bump_versions.sh wrote across ~13 files in §3 above; the SwiftPM
+# checksum templating wrote into Package.swift on top of that. Stage
+# everything that bump_versions could have touched (cheap; git only
+# adds files that actually changed). Anything *else* the user had
+# uncommitted would have tripped the pre-flight clean-tree check.
+git add \
+  versions.env \
+  "$PKG_SWIFT" \
+  MediaCacheKit/MediaCacheKit.podspec \
+  media-cache-react-native/media-cache-react-native.podspec \
+  flutter_media_cache/ios/flutter_media_cache.podspec \
+  flutter_media_cache/pubspec.yaml \
+  flutter_cached_video_player/pubspec.yaml \
+  cached_video_player_android/pubspec.yaml \
+  cached_video_player_avfoundation/pubspec.yaml \
+  mediacache-android/build.gradle \
+  packages/media-cache/package.json \
+  media-cache-react-native/package.json \
+  capacitor-media-cache/package.json \
+  Makefile
+
 git commit -m "chore(release): v$VERSION
 
-- CMediaCache.xcframework.zip   sha256: $CMC_SHA
-- MediaCacheKit.xcframework.zip sha256: $MCK_SHA
+- CMediaCache + MediaCacheKit + mediacache-android: $MEDIA_CACHE_NATIVE_VERSION
+- media-cache (JS):                                  $MEDIA_CACHE_JS_VERSION
+- media-cache-react-native:                          $MEDIA_CACHE_RN_VERSION
+- capacitor-media-cache:                             $MEDIA_CACHE_CAPACITOR_VERSION
+- flutter_media_cache:                               $MEDIA_CACHE_FLUTTER_VERSION
+- flutter_cached_video_player:                       $MEDIA_CACHE_VIDEO_PLAYER_VERSION
+- cached_video_player_android:                       $MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION
+- cached_video_player_avfoundation:                  $MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION
+
+CMediaCache.xcframework.zip   sha256: $CMC_SHA
+MediaCacheKit.xcframework.zip sha256: $MCK_SHA
 "
 
 echo "🏷️   Tagging v$VERSION..."

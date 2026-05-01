@@ -5698,15 +5698,19 @@ Running `make build-sdks` (or any `make e2e-*` which depends on it) produces fou
 
 The C++ headers that user-authored plugins / eviction policies need (`<mediacache/cache_plugin.h>`, `<mediacache/eviction_policy.h>`, `<mediacache/scalar_config.h>`, …) are **bundled inside the AAR (via `prefab`) and inside `CMediaCache.xcframework/Headers/`**, so consumer apps can `#include` them without a separate header-only package.
 
-### Dev workflow — local Maven + local CocoaPods spec repo
+### Dev workflow — local registries for every layer
 
-When building from this repo, the artifacts are published to the per-user local registries that Gradle and CocoaPods consume transparently:
+When building from this repo, every package is published to a per-user local registry that the matching ecosystem tool consumes transparently:
 
-| Layer | Registry | Where it lives on disk |
-|-------|----------|------------------------|
-| Android AAR | `mavenLocal()` | `~/.m2/repository/com/mediacache/mediacache-android/<version>/` |
-| iOS XCFrameworks | a local **CocoaPods spec repo** (analogous to `mavenLocal()` for CocoaPods) | `~/.cocoapods/repos/media-cache-local/` |
-| JS packages | packed tarballs | `packages/*/media-cache-*.tgz`, `capacitor-media-cache/*.tgz`, etc. |
+| Layer | Local registry | Where it lives on disk | Daemon? |
+|-------|----------------|------------------------|---------|
+| Android AAR | `mavenLocal()` | `~/.m2/repository/com/mediacache/mediacache-android/<v>/` | no (file-system) |
+| iOS XCFrameworks | local **CocoaPods spec repo** | `~/.cocoapods/repos/media-cache-local/` | no (file-system) |
+| SwiftPM | path-based binaryTarget | `dist/{CMediaCache,MediaCacheKit}.xcframework` | no (file-system) |
+| JS packages | **Verdaccio** local npm registry | `.local-registries/verdaccio/storage/` | yes — `make verdaccio-{start,stop,status}` |
+| Flutter packages | **unpub** local pub registry | `.local-registries/unpub/` | yes — `make unpub-{start,stop,status}` |
+
+The full local-publish flow is `make publish-local` (boots daemons + publishes everything). See [Local publish](#local-publish--the-dev-loop-equivalent-of-public-publish) below for the complete model.
 
 A tester-app Podfile in this repo therefore looks like this — no file paths, no relative references:
 
@@ -5744,11 +5748,12 @@ At ship time, the same artifacts are pushed to public registries:
 | SDK | Public registry | Consumer-facing install |
 |-----|-----------------|-------------------------|
 | `media-cache` (JS core) | npm | `npm install media-cache` |
-| `media-cache-react-native` | npm (metadata), CocoaPods trunk (iOS podspec references `CMediaCache` + `MediaCacheKit`), Maven Central (transitive `mediacache-android`) | `npm install media-cache-react-native` → `pod install` + Gradle sync pull native SDKs transitively |
-| `capacitor-media-cache` | npm (metadata), CocoaPods trunk, Maven Central | `npm install capacitor-media-cache && npx cap sync` |
-| `flutter_media_cache` | pub.dev (metadata), CocoaPods trunk, Maven Central | `flutter pub add flutter_media_cache` |
+| `media-cache-react-native` | npm + CocoaPods Trunk (iOS source-form podspec references `CMediaCache` + `MediaCacheKit`) + Maven Central (transitive `mediacache-android`) | `npm install media-cache-react-native` → `pod install` + Gradle sync pull native SDKs transitively |
+| `capacitor-media-cache` | npm + CocoaPods Trunk + Maven Central | `npm install capacitor-media-cache && npx cap sync` |
+| `flutter_media_cache` | pub.dev (metadata + iOS podspec embedded) + Maven Central (transitive) | `flutter pub add flutter_media_cache` |
+| `flutter_cached_video_player` (federated) | pub.dev — app-facing API + 2 implementation packages (`_android` + `_avfoundation`) | `flutter pub add flutter_cached_video_player` (impls pulled in transitively) |
 | `mediacache-android` | Maven Central (`com.mediacache:mediacache-android`) | `implementation 'com.mediacache:mediacache-android:<v>'` |
-| `CMediaCache` / `MediaCacheKit` | CocoaPods trunk + SwiftPM (binaryTarget to GitHub Release zip) | `pod 'MediaCacheKit'` / SPM URL |
+| `CMediaCache` / `MediaCacheKit` | CocoaPods Trunk + SwiftPM (binaryTarget to GitHub Release zip) | `pod 'MediaCacheKit'` / SPM URL |
 
 **The npm package never bundles the native SDKs.** The iOS / Android SDKs are resolved by CocoaPods / Gradle from their respective registries at install time. This keeps the JS package small, honours Apple / Google's guidance against redistributing prebuilt third-party binaries inside app bundles, and makes version upgrades work like every other hybrid framework the community is used to.
 
@@ -5777,39 +5782,285 @@ The root `/Package.swift` exposes both xcframeworks as `.binaryTarget(url:, chec
 
 For in-repo development (and the `test-app-ios` tester) the source-form manifest at `MediaCacheKit/Package.swift` is still the source of truth — that's where contributors run `swift test` and where the Swift API itself is defined. Only the *root* manifest does the binaryTarget redirect.
 
-### Cutting a release
+### CocoaPods consumer install
 
-`scripts/publish_release.sh` (wrapped by `make publish-spm`) drives the full SwiftPM publish pipeline end-to-end. It is the SwiftPM analogue of `pod trunk push CMediaCache.podspec && pod trunk push MediaCacheKit.podspec` — and on most releases you'll want to run both in sequence.
+Public CocoaPods consumers add the pod the standard way — no `:path =>` or `:podspec =>` overrides, no extra source line. Trunk's central index resolves the spec on `pod install`:
 
-```bash
-# Cut v1.0.0 — full publish (rebuild xcframeworks, commit, tag, push, GitHub Release, smoke-test)
-make publish-spm VERSION=1.0.0
-
-# Force a fresh xcframework build (skips the build-xcframework up-to-date check)
-make publish-spm VERSION=1.0.1 ARGS=--rebuild
-
-# Local-only dry run (writes the new checksums into Package.swift, validates, then stops)
-make publish-spm VERSION=1.0.0 ARGS=--dry-run
-
-# Local commit + tag, but don't push or create the Release (review-then-push flow)
-make publish-spm VERSION=1.0.0 ARGS=--no-push
-
-# Skip the post-release smoke test (offline / restricted-network environments)
-make publish-spm VERSION=1.0.0 ARGS=--no-verify
+```ruby
+# Podfile
+platform :ios, '15.0'
+target 'YourApp' do
+  use_frameworks!
+  pod 'MediaCacheKit', '~> 1.0'
+  # CMediaCache is a transitive dep of MediaCacheKit and pulled in
+  # automatically — only declare it directly if you're writing
+  # C++ `IEvictionPolicy` / `CachePlugin` subclasses against the
+  # `<CMediaCache/mediacache/*.h>` headers.
+end
 ```
 
-What the script does, in order:
+Then the usual:
+
+```bash
+pod install
+open YourApp.xcworkspace
+```
+
+Both `CMediaCache.podspec` and `MediaCacheKit.podspec` are pushed to CocoaPods Trunk by `make publish-pods` on every release. The trunk-shape podspecs (in `dist/podspecs/`) carry `s.vendored_frameworks` + `s.source = { :http => '…/v<X>/<artifact>.xcframework.zip', :sha256 => '…' }` — so consumers download the pre-built xcframework directly from the matching GitHub Release, identical artefact to what SwiftPM consumers receive. No source compilation, no Xcode workspace surgery.
+
+### SwiftPM vs CocoaPods — which should I use?
+
+Both install paths resolve to the **same xcframework binaries** hosted on GitHub Releases — pick whichever fits your project:
+
+| | **SwiftPM** | **CocoaPods** |
+|---|---|---|
+| **Tooling** | Built into Xcode 11+ — no extra install | `gem install cocoapods` (Ruby) |
+| **Manifest** | `Package.swift` (Swift code) | `Podfile` + `*.podspec` (Ruby DSL) |
+| **Discovery** | Git URL (`https://github.com/.../media-cache`) | Trunk index (`pod 'MediaCacheKit'`) |
+| **Workspace** | None — adds to your `.xcodeproj` directly | Generates `*.xcworkspace` (you open this, not the `.xcodeproj`) |
+| **Hooks / install scripts** | Not supported | `prepare_command`, `script_phases` |
+| **Best fit** | New apps, all-Swift codebases, Xcode-first workflows | Legacy/mixed apps already using Pods, RN/Flutter/Capacitor wrappers |
+
+Modern greenfield projects tend to prefer SwiftPM (no extra tool, native Xcode integration). Existing apps with a Podfile usually stay on CocoaPods to keep one tool. We publish to **both** every release so neither half of the ecosystem is locked out — there's no preferred channel from media-cache's side.
+
+Cross-platform consumers don't see this choice: React Native, Capacitor, and Flutter all route their iOS dependency layer through CocoaPods (it integrates better with their generated Xcode projects), so installing `media-cache-react-native` / `capacitor-media-cache` / `flutter_media_cache` automatically pulls in the CocoaPods variant of `MediaCacheKit` + `CMediaCache`. Consumers writing pure-Swift iOS apps pick whichever channel they prefer.
+
+### Versioning model — `versions.env`
+
+A media-cache release pushes to **five public registries** (SwiftPM, CocoaPods Trunk, Maven Central, npm, pub.dev). Each registry reads its version from a different file (`Package.swift`, `*.podspec`, `build.gradle`, `package.json`, `pubspec.yaml`). To make per-package version control sane, the repo has **one source-of-truth file** at `/versions.env`:
+
+```bash
+# versions.env
+MEDIA_CACHE_JS_VERSION=1.0.0                            # media-cache (npm)
+MEDIA_CACHE_RN_VERSION=1.0.0                            # media-cache-react-native (npm + CocoaPods)
+MEDIA_CACHE_CAPACITOR_VERSION=1.0.0                     # capacitor-media-cache (npm + CocoaPods)
+MEDIA_CACHE_NATIVE_VERSION=1.0.0                        # CMediaCache + MediaCacheKit + mediacache-android (lockstep)
+MEDIA_CACHE_FLUTTER_VERSION=1.0.0                       # flutter_media_cache (pub.dev)
+MEDIA_CACHE_VIDEO_PLAYER_VERSION=2.0.0                  # flutter_cached_video_player (pub.dev)
+MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION=0.1.0          # cached_video_player_android (pub.dev)
+MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION=0.1.0     # cached_video_player_avfoundation (pub.dev)
+```
+
+The dev decides which package moves and by how much — edit `versions.env`, then run:
+
+```bash
+make bump-versions                       # propagate versions.env → derived files
+make bump-versions ARGS=--check          # CI guard: exit non-zero if any derived file drifted
+make bump-versions ARGS=--dry-run        # show diffs without writing
+```
+
+`scripts/bump_versions.sh` is the **only** writer of the derived files (Package.swift, the 4 podspecs, mediacache-android/build.gradle, the 4 pubspec.yamls, the 3 package.jsons, Makefile). Hand-edits to those files get clobbered on the next bump — they are derived state, not authority.
+
+### Cutting a public release
+
+Three setup-once concerns govern who can publish:
+
+| Registry | One-time setup | Per-release auth |
+|----------|----------------|------------------|
+| **SwiftPM** | `gh auth login` (the GitHub CLI authenticates against your account; the SDK ships as a binary `.zip` attached to a tagged GitHub Release). | None — the `gh` session token covers the lifetime of the publish. |
+| **CocoaPods Trunk** | `pod trunk register your-email@example.com 'Your Name' --description=laptop` once; click the email confirmation link. Writes a session token to `~/.netrc`. | None — Trunk session is long-lived. Verify with `pod trunk me`. |
+| **Maven Central** | (1) Create a Sonatype Central Portal account at [central.sonatype.com](https://central.sonatype.com); (2) verify the `com.mediacache` namespace via DNS TXT record on `mediacache.com`; (3) generate a User Token (publisher username/password); (4) generate a GPG key, upload to `keys.openpgp.org`, set `ORG_GRADLE_PROJECT_signingInMemoryKey` + …`Password`. Full walkthrough at the top of `scripts/publish_maven.sh`. | Env vars `ORG_GRADLE_PROJECT_mavenCentralUsername` + `…Password` + signing key in scope. |
+| **npm** | `npm login` once on this machine (or set `NPM_TOKEN` env var with a granular automation token). Recommend enabling 2FA in `auth-only` mode so automation tokens skip OTP prompts. | None for `npm login`; for token, env var visible to the shell. |
+| **pub.dev** | `dart pub login` once — opens a browser, signs in via Google OAuth, writes a refresh token to `~/Library/Application Support/dart/pub-credentials.json`. The first publisher of a brand-new package becomes its owner. | None — refresh token is persistent. |
+
+Once those are set, edit `versions.env`, commit the diff, and the umbrella target runs the whole pipeline:
+
+```bash
+# 1. Edit versions.env in your editor.
+# 2. Apply + verify:
+make bump-versions
+git diff                  # sanity check the propagation
+git add . && git commit -m "release: bump versions"
+
+# 3. Publish to all five public registries.
+make publish              # SwiftPM → CocoaPods → Maven → npm → pub.dev
+```
+
+For partial republishes (a single registry failed, or you want to ship a JS-only patch), use the per-registry targets — each one is idempotent (re-running an already-published version is a no-op):
+
+```bash
+make publish-spm     # SwiftPM only — bumps + tags + GH Release
+make publish-pods    # CocoaPods Trunk — 4 podspecs in dep order
+make publish-maven   # Maven Central — Vanniktech plugin
+make publish-npm     # npm — 3 packages in dep order
+make publish-pub     # pub.dev — 4 Flutter packages in dep order
+```
+
+Pass extra flags via `ARGS=`:
+
+```bash
+make publish-spm   ARGS=--dry-run    # write checksums, don't tag/push
+make publish-spm   ARGS=--no-push    # local commit + tag only (review then push)
+make publish-spm   ARGS=--rebuild    # force fresh xcframework build
+make publish-pods  ARGS="--skip CapacitorMediaCache"
+make publish-maven ARGS=--no-wait    # don't poll Central index after publish
+make publish-npm   ARGS="--tag next"
+make publish-pub   ARGS=--dry-run    # validate every pubspec without uploading
+```
+
+#### What each script does, in order
+
+**`publish_release.sh` (SwiftPM)** — runs first because the others depend on the GitHub Release tag being live:
 
 1. **Pre-flight** — working tree clean, on the release branch (default `main`), `swift` + `gh` CLIs present, `gh` authenticated, no `v$VERSION` tag exists locally or on origin.
-2. **Build** — `make build-xcframework` if `dist/{CMediaCache,MediaCacheKit}.xcframework.zip` are missing or `--rebuild` was passed.
-3. **Checksums** — `swift package compute-checksum <zip>` for each xcframework. **This is not the same as `shasum -a 256`** — SwiftPM hashes the *zip's payload*, not the zip envelope, so timestamp drift between rebuilds doesn't change the value. Anything else produces a checksum SwiftPM rejects with "checksum mismatch" at resolve time.
-4. **Template** — rewrite `private let mediaCacheVersion = …` and the two checksum constants in `/Package.swift` in-place.
-5. **Validate** — `swift package describe --type json` to confirm the manifest still parses.
-6. **Commit + tag** — `chore(release): v<X>` commit; annotated tag (signed if `git config user.signingkey` is set, unsigned otherwise).
-7. **Push + Release** — `git push origin <branch>` + `git push origin v<X>`, then `gh release create v<X> dist/CMediaCache.xcframework.zip dist/MediaCacheKit.xcframework.zip`. Release notes are auto-extracted from `CHANGELOG.md` (the `## v<X>` block) if present, else fall back to a one-line "media-cache v<X>" placeholder; `GH_RELEASE_NOTES=path/to/notes.md` overrides.
-8. **Smoke test** — generate a throw-away SwiftPM consumer in `/tmp`, depend on the freshly published `exact: "<X>"`, and run `swift package resolve`. This actually downloads the binary targets and verifies their checksums against the public Release zip — i.e. it catches checksum drift between the in-tree checksum and the uploaded artifact immediately, before any consumer hits it.
+2. **Bump versions** — delegates to `scripts/bump_versions.sh` which writes the new SemVer into ~10 files across SwiftPM, CocoaPods, Gradle, Flutter, npm, and the Makefile (idempotent — re-runs cleanly).
+3. **Build** — `make build-xcframework` if `dist/{CMediaCache,MediaCacheKit}.xcframework.zip` are missing or `--rebuild` was passed.
+4. **Checksums** — `swift package compute-checksum <zip>` for each xcframework. **This is not the same as `shasum -a 256`** — SwiftPM hashes the *zip's payload*, not the zip envelope, so timestamp drift between rebuilds doesn't change the value. Anything else produces a checksum SwiftPM rejects with "checksum mismatch" at resolve time.
+5. **Template** — rewrite the two checksum constants in `/Package.swift` in-place (the version was bumped in step 2).
+6. **Validate** — `swift package describe --type json` to confirm the manifest still parses.
+7. **Commit + tag** — `chore(release): v<X>` commit covering all bumped files; annotated tag (signed if `git config user.signingkey` is set, unsigned otherwise).
+8. **Push + Release** — `git push origin <branch>` + `git push origin v<X>`, then `gh release create v<X> dist/CMediaCache.xcframework.zip dist/MediaCacheKit.xcframework.zip`. Release notes are auto-extracted from `CHANGELOG.md` (the `## v<X>` block) if present, else fall back to a one-line placeholder; `GH_RELEASE_NOTES=path/to/notes.md` overrides.
+9. **Smoke test** — generate a throw-away SwiftPM consumer in `/tmp`, depend on `exact: "<X>"`, and run `swift package resolve`. Catches checksum drift between the in-tree checksum and the uploaded zip immediately.
 
-### Re-publishing locally
+**`publish_pods.sh` (CocoaPods Trunk)** — pushes 4 podspecs:
+
+1. Verifies `pod trunk me` succeeds (one-time `pod trunk register` setup).
+2. Generates `dist/podspecs/{CMediaCache,MediaCacheKit}.podspec` from a template — these are the *trunk-shape* binary podspecs (`s.vendored_frameworks` + `s.source = { :http => 'https://github.com/.../v<X>/<artifact>.xcframework.zip', :sha256 => … }`). The source-form `MediaCacheKit/MediaCacheKit.podspec` is left untouched (still used by in-repo dev).
+3. `pod spec lint` against each podspec locally (best-effort — source-form pods that depend on `MediaCacheKit` will fail lint at this stage because Trunk doesn't have v$VERSION yet; that's expected).
+4. Pushes to Trunk in dep order with retry/backoff: `CMediaCache` → `MediaCacheKit` → `media-cache-react-native` / `CapacitorMediaCache`. Trunk's CDN takes 30–120 s to propagate; the script polls between dependent pushes for the "Unable to find a specification for `<dep>`" error and retries.
+
+`flutter_media_cache.podspec` is **not** pushed to Trunk — Flutter plugin podspecs ship inside the Dart package on pub.dev and are consumed by the Flutter plugin embedding mechanism (Flutter's `pub get` sets up a `:path` reference to the iOS bridge automatically when an iOS target builds). See `publish_pub.sh` for that path.
+
+**`publish_maven.sh` (Maven Central via Sonatype Central Portal)** — single-artifact publish:
+
+1. Verifies all four required env vars (`ORG_GRADLE_PROJECT_mavenCentralUsername` + `…Password` + `…signingInMemoryKey` + `…signingInMemoryKeyPassword`) are present.
+2. Verifies Java 17+ is available (required by AGP 8.x and Vanniktech's plugin).
+3. Runs `./gradlew :mediacache-android:publishAndReleaseToMavenCentral` — Vanniktech's all-in-one task that builds AAR + sources jar + javadoc jar, GPG-signs every artifact, creates a Sonatype deployment, uploads, waits for server-side validation (POM completeness, signatures, sources/javadoc presence — typical 30–120 s), and auto-promotes the deployment to Maven Central.
+4. Polls `https://repo.maven.apache.org/maven2/com/mediacache/mediacache-android/<v>/...` until the new version is visible on the Maven repo (typically <2 min after release). The Maven Central *search index* (`search.maven.org`) lags 15–60 min, but most consumers pull from the repo directly which is live immediately.
+
+**`publish_npm.sh` (npm)** — runs after the natives because the JS packages reference the iOS pods + Android AAR via runtime install hooks; if a user `npm install`s before the natives are live, `pod install` / Gradle sync will 404. Sequencing npm after natives keeps a clean install path from the moment npm is updated.
+
+1. Verifies `npm whoami` succeeds (skipped when targeting a custom registry like Verdaccio — local registries usually allow anonymous publishes).
+2. Runs `pnpm install --frozen-lockfile=false` to refresh the workspace, then `pnpm run build` in `packages/media-cache` and `capacitor-media-cache` (the RN package ships `src/` directly — no build step).
+3. Publishes in dep order: `media-cache` (no deps) first, then waits for it to be visible on the npm index, then publishes `media-cache-react-native` and `capacitor-media-cache` (both peerDep `media-cache`). Re-published versions are silently treated as success — partial-failure recovery is just "fix it and re-run".
+
+The `--registry <url>` flag redirects the entire publish to a custom registry — used by `publish_local_npm.sh` to target Verdaccio, but you can also point it at any private npm registry your org runs.
+
+**`publish_pub.sh` (pub.dev)** — publishes the four Flutter packages in federated-plugin dependency order:
+
+1. Verifies `dart` CLI is available.
+2. Re-aligns derived files with `versions.env` (idempotent re-bump).
+3. Publishes in dep order: `flutter_media_cache` first (no deps), then `cached_video_player_android` + `cached_video_player_avfoundation` (federated implementations), then `flutter_cached_video_player` (depends on all three). `wait_for_pub_index` polls the registry between dependent publishes — pub.dev typically takes a few seconds to make a freshly-published version visible to the validator.
+
+The `--hosted-url <url>` flag (or `PUB_HOSTED_URL` env var) redirects the publish to a custom registry — used by `publish_local_pub.sh` to target unpub.
+
+### Local publish — the dev-loop equivalent of public publish
+
+Every public registry has a local-mirror counterpart so the dev loop can install **by package name** (not by tarball path) — exactly like a public consumer would. Test apps ship configured for the local mirrors:
+
+| Public registry | Local mirror | Backing storage | Daemon |
+|-----------------|--------------|-----------------|--------|
+| **SwiftPM** | path-based `.binaryTarget` in `MediaCacheKit/Package.swift` | `dist/{CMediaCache,MediaCacheKit}.xcframework` | none (file-system) |
+| **CocoaPods Trunk** | local CocoaPods spec repo | `~/.cocoapods/repos/media-cache-local/` | none (file-system) |
+| **Maven Central** | `mavenLocal()` | `~/.m2/repository/` | none (file-system) |
+| **npm** | **Verdaccio** (local npm registry) | `.local-registries/verdaccio/storage/` | `make verdaccio-{start,stop,status,restart,logs}` |
+| **pub.dev** | **unpub** (local pub registry) | `.local-registries/unpub/` (tarballs) + MongoDB `dart_pub.packages` (metadata) | `make unpub-{start,stop,status,restart,logs}` + `make mongo-status` |
+
+Once-only setup:
+
+```bash
+# Verdaccio comes via npx — no install needed; first run downloads it.
+
+# unpub is started via a tiny in-repo wrapper (tools/unpub_local/) — no
+# `dart pub global activate` needed. The wrapper passes
+# `overrideUploaderEmail` to `unpub.App`, which short-circuits unpub's
+# default Google OAuth check and lets us run fully offline. The first
+# `make unpub-start` runs `dart pub get` + JIT-compiles a kernel
+# snapshot (one-time, ~20 s); subsequent boots are instant.
+
+# unpub still needs MongoDB for its metadata store:
+brew tap mongodb/brew
+brew install mongodb-community               # ~200 MB resident when running
+brew services start mongodb-community        # daemonised; survives reboot
+
+# Verify MongoDB is reachable (used by unpub):
+make mongo-status
+```
+
+> **Why MongoDB?** unpub follows pub.dev's protocol exactly — package metadata in MongoDB, tarballs on the filesystem. There is no built-in filesystem-only mode. Stop MongoDB when you don't need it (`brew services stop mongodb-community`) to free the resident process; restart for the next dev session.
+
+> **Why a wrapper around unpub?** unpub's bundled `bin/unpub.dart` validates every upload's bearer token by calling `oauth2.googleapis.com/tokeninfo` — making fully offline operation impossible and surfacing as a confusing `DetailedApiRequestError(status: 400)`. The fix is upstream-friendly: `unpub.App` exposes `overrideUploaderEmail`, but the bundled CLI doesn't. Our 30-line wrapper at `tools/unpub_local/bin/unpub_local.dart` re-uses the same App class with that flag set. No fork, no patched pub-cache.
+
+### Same-version republish — the dev-loop reality
+
+The whole point of local registries is **iterating without bumping versions**. `make publish-local{,-npm,-pub}` defaults to **force mode**: it wipes the existing version from the local registry before publishing fresh. Edit code, run, see the change in your test app — no version dance.
+
+| Registry | What "force" does | Triggered by |
+|----------|-------------------|--------------|
+| **Verdaccio (npm)** | `npm unpublish <pkg>@<ver> --force --registry=...` for each package, then publish | `make publish-local-npm` (default ON) |
+| **unpub (pub.dev)** | Stop unpub → drop MongoDB `dart_pub.packages` collection (via `mongosh`) → wipe tarball storage → restart unpub → publish | `make publish-local-pub` (default ON) |
+| **mavenLocal (Android AAR)** | `./gradlew publishToMavenLocal` overwrites by default — same-version semantics already correct | implicit (`make build-aar`) |
+| **CocoaPods local spec repo** | Filesystem overwrite — same-version semantics already correct | implicit (`make build-xcframework`) |
+| **SwiftPM** | In-repo `dist/*.xcframework` is rebuilt in-place — same-version semantics already correct | implicit (`make build-xcframework`) |
+
+Pass `--no-force` to opt out of the wipe (rare — useful for verifying that the same-version idempotent branch in `publish_npm.sh` / `publish_pub.sh` runs in the local mirror flow):
+
+```bash
+make publish-local-npm ARGS=--no-force
+make publish-local-pub ARGS=--no-force
+```
+
+Then the local-publish loop is a single command:
+
+```bash
+# Boot Verdaccio + unpub if not running, build everything, publish to all five local mirrors.
+make publish-local
+
+# Or individually:
+make publish-local-npm     # → Verdaccio (auto-starts daemon)
+make publish-local-pub     # → unpub     (auto-starts daemon)
+make publish-local-maven   # alias to `build-aar`        (writes to ~/.m2/repository)
+make publish-local-pods    # alias to `build-xcframework` (writes to ~/.cocoapods/repos/media-cache-local)
+make publish-local-spm     # no-op — Package.swift already references in-repo dist/
+```
+
+Test apps then install by name — **identical** to a public consumer's install:
+
+```bash
+# RN test app — picks up media-cache + media-cache-react-native from Verdaccio.
+make install-test-app-rn
+
+# Capacitor / Ionic test app — picks up media-cache + capacitor-media-cache from Verdaccio.
+make install-test-app-ionic
+
+# Flutter test app — picks up flutter_media_cache + flutter_cached_video_player from unpub.
+make install-test-app-flutter
+
+# All three at once:
+make install-test-apps
+```
+
+The test apps' `package.json` / `pubspec.yaml` look exactly like a public consumer's:
+
+```json
+// test-app-rn/package.json
+"dependencies": {
+  "media-cache": "^1.0.0",
+  "media-cache-react-native": "^1.0.0",
+  ...
+}
+```
+
+```yaml
+# test-app-flutter/pubspec.yaml
+dependencies:
+  flutter_media_cache: ^1.0.0
+  flutter_cached_video_player: ^2.0.0
+  ...
+```
+
+The redirect to local registries happens via standard ecosystem mechanisms:
+- **npm** — `test-app-{rn,ionic}/.npmrc` sets `registry=http://localhost:4873/` (Verdaccio proxies to npmjs.org for any package not in the local store, so public packages still resolve transparently).
+- **pub.dev** — `make install-test-app-flutter` runs `flutter pub get` with `PUB_HOSTED_URL=http://localhost:4000` (unpub proxies to pub.dev for upstream packages it doesn't have).
+
+**Resetting local registries** — `make publish-local` already handles same-version republishes via force mode (above). Reach for the deeper reset only if force mode failed mid-run, or before reproducing a clean-install bug:
+
+```bash
+make clean-local-registries    # stops both daemons + wipes on-disk state + drops MongoDB collection
+make publish-local             # republish everything fresh
+```
+
+### Re-publishing the C++ core only
 
 ```bash
 # One shot: rebuild C++ core + publish AAR to mavenLocal + publish

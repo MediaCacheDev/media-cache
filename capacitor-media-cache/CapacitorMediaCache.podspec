@@ -14,7 +14,9 @@ Pod::Spec.new do |s|
   s.author       = package['author'].is_a?(Hash) \
                      ? { package['author']['name'] => package['author']['email'] } \
                      : package['author']
-  s.source       = { :git => package['repository']['url'], :tag => s.version.to_s }
+  # `v` prefix matches every git release tag in the repo (see
+  # scripts/publish_release.sh) and the SwiftPM / GitHub Release URLs.
+  s.source       = { :git => package['repository']['url'], :tag => "v#{s.version}" }
   s.source_files = 'ios/Plugin/**/*.{swift,h,m,mm}'
 
   s.ios.deployment_target = '15.0'
