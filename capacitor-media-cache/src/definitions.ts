@@ -431,6 +431,46 @@ export interface GetOptions {
 }
 
 /**
+ * Options accepted by [MediaCachePlugin.put]. Strict superset of
+ * [GetOptions] — every persistable field is written onto the resulting
+ * entry as a "request default" and replayed on later refetches via the
+ * 3-tier resolver (call > entry > cache config). Mirrors `PutOptions`
+ * on every other SDK (Swift, Kotlin, Flutter, RN, web).
+ *
+ * URL-less puts (`url == null`) require `cacheKey`. The native plugin
+ * rejects with `PUT_INVALID` otherwise.
+ */
+export interface PutOptions extends GetOptions {
+  /** "include" | "omit" | "same-origin" — `undefined` = inherit cache config. */
+  credentials?: 'include' | 'omit' | 'same-origin';
+  /** "original" | "uuid" | "custom" — `undefined` = inherit cache config. */
+  naming?: 'original' | 'uuid' | 'custom';
+  /** Override the on-disk filename for this entry. */
+  filename?: string;
+  /** Optional version stamp persisted on the entry. */
+  version?: string;
+}
+
+/**
+ * Persistable subset of [GetOptions] / [PutOptions] surfaced on every
+ * [CacheEntry]. Last-write-wins by every successful `put()` and `get()`.
+ * Replayed on later refetches via the 3-tier resolver (call > entry >
+ * cache config). All fields optional — `undefined` means "unset, fall
+ * through to the next tier at resolve time".
+ */
+export interface RequestDefaults {
+  strategy?: CacheStrategy;
+  priority?: DownloadPriority;
+  ignoreServerHeaders?: boolean;
+  includeQueryString?: boolean;
+  credentials?: string;
+  naming?: string;
+  headers?: Record<string, string>;
+  /** True iff the entry stores a non-empty refetch URL. */
+  refetchable: boolean;
+}
+
+/**
  * Wire-format shape returned by the native plugin (or web shim) before
  * the JS-side wrapper attaches body-reader methods. Internal type — call
  * sites should consume {@link CachedMedia}.
@@ -519,6 +559,16 @@ export interface CacheEntry {
   cachedChunkCount?: number;
   evictionGranularity?: string;
   filename?: string;
+  /**
+   * Request defaults persisted on this entry — the last `put()` or
+   * `get()` call's persistable [PutOptions] / [GetOptions] subset.
+   * Surfaces strategy / priority / headers / credentials so a future
+   * refetch can replay the same request shape without the caller
+   * re-supplying it. Always present for entries written by SDKs that
+   * persist defaults (current native + JS engines); older entries may
+   * surface with `refetchable: false` and no other fields.
+   */
+  requestDefaults?: RequestDefaults;
 }
 
 export interface ByteRange {
@@ -553,6 +603,25 @@ export interface MediaCachePlugin {
   // Get / Has
   get(options: { cacheId: string; url: string; options?: GetOptions }): Promise<CachedMediaWire | null>;
   has(options: { cacheId: string; key: string }): Promise<{ value: boolean }>;
+
+  /**
+   * Insert or replace a cache entry from caller-provided bytes. Mirrors
+   * [MediaCache.put](packages/media-cache) — `url` may be `null` for
+   * "URL-less" entries, in which case `options.cacheKey` is REQUIRED
+   * and the entry is non-refetchable on TTL expiry.
+   *
+   * Binary `data` crosses the Capacitor bridge as a base64 string so it
+   * survives the JSON-only serialiser used by the iOS/Android plugin
+   * runtimes; the native side decodes it once and writes the raw bytes
+   * to the underlying C++ cache via `mc_put`.
+   */
+  put(options: {
+    cacheId: string;
+    url: string | null;
+    /** Base64-encoded payload bytes. */
+    data: string;
+    options?: PutOptions;
+  }): Promise<{ key: string }>;
 
   // Entry lookup
   getEntry(options: { cacheId: string; key: string }): Promise<CacheEntry | null>;

@@ -145,10 +145,45 @@ typedef struct {
     // struct must overwrite the field explicitly (every binding in the tree
     // does so as of Bucket B5).
     int priority;
+    // Persisted request defaults — these mirror the JS `CacheRequestOptions`
+    // bucket that gets stored on `entry.requestDefaults` and replayed on
+    // future refetches via the 3-tier resolver. Pass NULL/empty to leave a
+    // field unset (it falls through to the entry/cache layer at resolve
+    // time). Booleans are tristate ints: -1 = unset, 0 = false, 1 = true.
+    const char* credentials;      // "include" | "omit" | "same-origin"; NULL = unset
+    const char* naming;           // "original" | "uuid" | "custom"; NULL = unset
+    const char* filename;         // explicit storage filename override; NULL = unset
+    const char* version;          // version stamp persisted on entry; NULL = unset
+    int strategy_set;             // 1 = `strategy` is explicit (overrides entry-stored)
+    int priority_set;             // 1 = `priority` is explicit (overrides entry-stored)
 } mc_get_options_t;
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);
 int mc_has(mc_cache_t cache, const char* key);
+
+/*
+ * mc_put — insert a fully-formed blob without going through the fetch path.
+ * Mirrors `MediaCache::put` on the C++ side and `MediaCache.put` on every
+ * other binding.
+ *
+ * `url` may be NULL or empty for "URL-less" puts. In that case `opts->cache_key`
+ * is REQUIRED — the call writes 0 bytes to `key_out` and returns -1 otherwise.
+ *
+ * `data` / `size` are the bytes to store. May be NULL / 0 to create a metadata-
+ * only entry (rare; useful for marking known-empty resources).
+ *
+ * `opts` is the same `mc_get_options_t` accepted by `mc_get`. The persistable
+ * subset (strategy, priority, headers, credentials, retry, ignoreServerHeaders,
+ * cacheKey, includeQueryString, naming, tags, pinned, ttl) is stored on the
+ * entry as request defaults and replayed on every later refetch via the
+ * 3-tier resolver. Pass NULL for engine defaults.
+ *
+ * Writes the resolved cache key into `key_out` (NUL-terminated, truncated to
+ * `key_out_size - 1` bytes). Returns 0 on success, -1 on failure (URL-less
+ * put without cache_key, or out-of-memory).
+ */
+int mc_put(mc_cache_t cache, const char* url, const uint8_t* data, int64_t size,
+           const mc_get_options_t* opts, char* key_out, int key_out_size);
 
 // Invalidation
 void mc_invalidate(mc_cache_t cache, const char* key);
@@ -238,6 +273,22 @@ typedef struct {
     int cached_chunk_count;           // currently cached chunks (on parent entries)
     const char* eviction_granularity; // "video" or "chunk" (on parent entries)
     const char* filename;             // actual filename in storage
+
+    // Persisted request defaults (mirror of CacheEntry.requestDefaults). All
+    // optional — NULL / sentinel means "unset" and the field falls through
+    // to cache-level config at resolve time. These are populated by mc_put
+    // and by mc_get (last-wins).
+    int strategy;                     // CacheStrategy int; -1 = unset
+    int priority_default;             // 0..3; -1 = unset
+    int ignore_server_headers;        // -1 unset, 0 false, 1 true
+    int include_query_string;         // -1 unset, 0 false, 1 true
+    int refetchable;                  // 1 if entry has a stored refetch URL, 0 otherwise
+    const char* credentials;          // "include"/"omit"/"same-origin" or NULL
+    const char* naming;               // "original"/"uuid"/"custom" or NULL
+    const char* version;              // version stamp or NULL
+    const char* retry_config_json;    // serialized RetryPolicy; NULL = unset
+    const char* request_headers_json; // serialized {k:v} map; NULL = none
+    const char* tags_json;            // serialized array of strings; NULL = none
 } mc_entry_t;
 
 int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries);

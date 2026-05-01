@@ -29,8 +29,72 @@ static bool mkdirs_ci(const std::string& path) {
 
 namespace {
 
-nlohmann::json entryToJson(const CacheEntry& e) {
+static const char* backoffToString(BackoffStrategy b) {
+    switch (b) {
+        case BackoffStrategy::Fixed: return "fixed";
+        case BackoffStrategy::Linear: return "linear";
+        case BackoffStrategy::Exponential: return "exponential";
+    }
+    return "exponential";
+}
+
+static BackoffStrategy backoffFromString(const std::string& s) {
+    if (s == "fixed") return BackoffStrategy::Fixed;
+    if (s == "linear") return BackoffStrategy::Linear;
+    return BackoffStrategy::Exponential;
+}
+
+static nlohmann::json retryToJson(const RetryPolicy& r) {
+    nlohmann::json psc = nlohmann::json::object();
+    for (const auto& [code, sp] : r.perStatusCode) {
+        psc[std::to_string(code)] = {
+            {"retry", sp.retry},
+            {"backoffMs", sp.backoffMs},
+            {"maxRetries", sp.maxRetries},
+        };
+    }
     return {
+        {"enabled", r.enabled},
+        {"maxRetries", r.maxRetries},
+        {"backoff", backoffToString(r.backoff)},
+        {"backoffDelay", r.backoffDelayMs},
+        {"maxBackoffDelay", r.maxBackoffDelayMs},
+        {"backoffJitter", r.backoffJitter},
+        {"retryOnReconnect", r.retryOnReconnect},
+        {"reconnectWaitMs", r.reconnectWaitMs},
+        {"maxReconnectRetries", r.maxReconnectRetries},
+        {"perStatusCode", psc},
+    };
+}
+
+static RetryPolicy retryFromJson(const nlohmann::json& j) {
+    RetryPolicy r;
+    if (j.contains("enabled") && j["enabled"].is_boolean()) r.enabled = j["enabled"].get<bool>();
+    if (j.contains("maxRetries") && j["maxRetries"].is_number_integer()) r.maxRetries = j["maxRetries"].get<int>();
+    if (j.contains("backoff") && j["backoff"].is_string()) r.backoff = backoffFromString(j["backoff"].get<std::string>());
+    if (j.contains("backoffDelay") && j["backoffDelay"].is_number()) r.backoffDelayMs = j["backoffDelay"].get<int64_t>();
+    if (j.contains("maxBackoffDelay") && j["maxBackoffDelay"].is_number()) r.maxBackoffDelayMs = j["maxBackoffDelay"].get<int64_t>();
+    if (j.contains("backoffJitter") && j["backoffJitter"].is_number()) r.backoffJitter = j["backoffJitter"].get<double>();
+    if (j.contains("retryOnReconnect") && j["retryOnReconnect"].is_boolean()) r.retryOnReconnect = j["retryOnReconnect"].get<bool>();
+    if (j.contains("reconnectWaitMs") && j["reconnectWaitMs"].is_number()) r.reconnectWaitMs = j["reconnectWaitMs"].get<int64_t>();
+    if (j.contains("maxReconnectRetries") && j["maxReconnectRetries"].is_number_integer()) r.maxReconnectRetries = j["maxReconnectRetries"].get<int>();
+    if (j.contains("perStatusCode") && j["perStatusCode"].is_object()) {
+        for (auto it = j["perStatusCode"].begin(); it != j["perStatusCode"].end(); ++it) {
+            int code = 0;
+            try { code = std::stoi(it.key()); } catch (...) { continue; }
+            if (!it.value().is_object()) continue;
+            StatusCodeRetryPolicy sp;
+            if (it.value().contains("retry") && it.value()["retry"].is_boolean()) sp.retry = it.value()["retry"].get<bool>();
+            if (it.value().contains("backoffMs") && it.value()["backoffMs"].is_number()) sp.backoffMs = it.value()["backoffMs"].get<int64_t>();
+            if (it.value().contains("maxRetries") && it.value()["maxRetries"].is_number_integer()) sp.maxRetries = it.value()["maxRetries"].get<int>();
+            r.perStatusCode[code] = sp;
+        }
+    }
+    return r;
+}
+
+nlohmann::json entryToJson(const CacheEntry& e) {
+    nlohmann::json j = {
         {"key",            e.key},
         {"url",            e.url},
         {"totalSize",      e.totalSize},
@@ -56,6 +120,17 @@ nlohmann::json entryToJson(const CacheEntry& e) {
         {"stale",               e.stale},
         {"swrExpiresAt",        e.swrExpiresAt}
     };
+    // Persisted request defaults — only include non-default values to keep
+    // the index lean and stay backward-compatible with older readers.
+    if (e.strategy != kCacheStrategyUnset) j["strategy"] = e.strategy;
+    if (e.priority != -1) j["priority"] = e.priority;
+    if (!e.credentials.empty()) j["credentials"] = e.credentials;
+    if (e.ignoreServerHeaders != -1) j["ignoreServerHeaders"] = e.ignoreServerHeaders;
+    if (e.includeQueryString != -1) j["includeQueryString"] = e.includeQueryString;
+    if (!e.naming.empty()) j["naming"] = e.naming;
+    if (e.retry.has_value()) j["retry"] = retryToJson(*e.retry);
+    if (!e.requestHeaders.empty()) j["requestHeaders"] = e.requestHeaders;
+    return j;
 }
 
 CacheEntry jsonToEntry(const nlohmann::json& j) {
@@ -85,6 +160,18 @@ CacheEntry jsonToEntry(const nlohmann::json& j) {
     if (j.contains("lastModified")) e.lastModified = j["lastModified"].get<std::string>();
     if (j.contains("stale")) e.stale = j["stale"].get<bool>();
     if (j.contains("swrExpiresAt")) e.swrExpiresAt = j["swrExpiresAt"].get<int64_t>();
+    // Persisted request defaults (introduced with cross-SDK put). Older entries
+    // omit these — leave at the struct's default (sentinel "unset" values).
+    if (j.contains("strategy") && j["strategy"].is_number_integer()) e.strategy = j["strategy"].get<int>();
+    if (j.contains("priority") && j["priority"].is_number_integer()) e.priority = j["priority"].get<int>();
+    if (j.contains("credentials") && j["credentials"].is_string()) e.credentials = j["credentials"].get<std::string>();
+    if (j.contains("ignoreServerHeaders") && j["ignoreServerHeaders"].is_number_integer()) e.ignoreServerHeaders = j["ignoreServerHeaders"].get<int>();
+    if (j.contains("includeQueryString") && j["includeQueryString"].is_number_integer()) e.includeQueryString = j["includeQueryString"].get<int>();
+    if (j.contains("naming") && j["naming"].is_string()) e.naming = j["naming"].get<std::string>();
+    if (j.contains("retry") && j["retry"].is_object()) e.retry = retryFromJson(j["retry"]);
+    if (j.contains("requestHeaders") && j["requestHeaders"].is_object()) {
+        e.requestHeaders = j["requestHeaders"].get<std::unordered_map<std::string, std::string>>();
+    }
     return e;
 }
 

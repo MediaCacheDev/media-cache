@@ -238,6 +238,49 @@ class MediaCacheChannel {
     );
   }
 
+  /// Insert or replace a cache entry from caller-provided bytes via the
+  /// platform `MethodChannel`. Mirrors the cross-SDK `MediaCache.put`
+  /// contract — `url` may be null/empty for "key-only" entries (no
+  /// refetch on expiry); `cacheKey` is mandatory in that case (Dart-side
+  /// validation lives in [MediaCache.put] before we get here).
+  ///
+  /// Bytes cross the channel as a `Uint8List` (the standard Flutter
+  /// codec carries it as a typed-data binary payload, so no base64
+  /// round-trip is needed on the channel path — only the JS / RN bridge
+  /// has to base64 because RN's old-arch JSON bridge can't carry
+  /// binary data).
+  Future<String> put(String? url, Uint8List data, PutOptions opts) async {
+    _checkDisposed();
+    final result = await _channel.invokeMethod<String>('put', {
+      'cachePtr': _cachePtr,
+      'url': url,
+      'data': data,
+      'strategy': opts.strategy.value,
+      'strategySet': 1,
+      'ttl': opts.ttl ?? -1,
+      'cacheKey': opts.cacheKey,
+      'ignoreServerHeaders': opts.ignoreServerHeaders ? 1 : 0,
+      'tags': opts.tags,
+      'headerKeys': opts.headers.keys.toList(),
+      'headerValues': opts.headers.values.toList(),
+      'pinned': opts.pinned,
+      'priority': opts.priority.value,
+      'prioritySet': 1,
+      if (opts.includeQueryString != null)
+        'includeQueryString': opts.includeQueryString,
+      if (opts.retry != null)
+        'retryConfigJson': jsonEncode(opts.retry!.toJson()),
+      if (opts.credentials != null) 'credentials': opts.credentials,
+      if (opts.naming != null) 'naming': opts.naming,
+      if (opts.filename != null) 'filename': opts.filename,
+      if (opts.version != null) 'version': opts.version,
+    });
+    if (result == null || result.isEmpty) {
+      throw StateError('put: native plugin returned empty key');
+    }
+    return result;
+  }
+
   Future<bool> has(String key) async {
     _checkDisposed();
     return await _channel.invokeMethod<bool>('has', {
@@ -277,22 +320,35 @@ class MediaCacheChannel {
       'key': key,
     });
     final arr = (result is String ? jsonDecode(result) : result) as List;
-    return arr.map((e) {
-      final m = e as Map<String, dynamic>;
-      return CacheEntry(
-        key: m['key'] as String? ?? '',
-        url: m['url'] as String? ?? '',
-        totalSize: (m['totalSize'] as num?)?.toInt() ?? 0,
-        cachedBytes: (m['cachedBytes'] as num?)?.toInt() ?? 0,
-        complete: m['complete'] as bool? ?? false,
-        createdAt: (m['createdAt'] as num?)?.toInt() ?? 0,
-        lastAccessedAt: (m['lastAccessedAt'] as num?)?.toInt() ?? 0,
-        expiresAt: (m['expiresAt'] as num?)?.toInt() ?? 0,
-        pinned: m['pinned'] as bool? ?? false,
-        chunkIndex: (m['chunkIndex'] as num?)?.toInt() ?? -1,
-        filename: m['filename'] as String?,
-      );
-    }).toList();
+    return arr.map((e) => _entryFromMap(e as Map<String, dynamic>)).toList();
+  }
+
+  /// Shared deserialiser used by `listAll`, `listChunks`, and `getEntry`
+  /// so the `requestDefaults` parsing only lives in one place. Native
+  /// plugins emit the same JSON shape (see `entryToDict` /
+  /// `appendRequestDefaultsJson`) regardless of which call surfaced it.
+  CacheEntry _entryFromMap(Map<String, dynamic> m) {
+    final rawDefaults = m['requestDefaults'];
+    final defaults = rawDefaults is Map
+        ? RequestDefaults.fromMap(Map<String, dynamic>.from(rawDefaults))
+        : const RequestDefaults();
+    return CacheEntry(
+      key: m['key'] as String? ?? '',
+      url: m['url'] as String? ?? '',
+      totalSize: (m['totalSize'] as num?)?.toInt() ?? 0,
+      cachedBytes: (m['cachedBytes'] as num?)?.toInt() ?? 0,
+      complete: m['complete'] as bool? ?? false,
+      createdAt: (m['createdAt'] as num?)?.toInt() ?? 0,
+      lastAccessedAt: (m['lastAccessedAt'] as num?)?.toInt() ?? 0,
+      expiresAt: (m['expiresAt'] as num?)?.toInt() ?? 0,
+      pinned: m['pinned'] as bool? ?? false,
+      chunkIndex: (m['chunkIndex'] as num?)?.toInt() ?? -1,
+      chunkCount: (m['chunkCount'] as num?)?.toInt() ?? 0,
+      cachedChunkCount: (m['cachedChunkCount'] as num?)?.toInt() ?? 0,
+      evictionGranularity: m['evictionGranularity'] as String?,
+      filename: m['filename'] as String?,
+      requestDefaults: defaults,
+    );
   }
 
   Future<void> setEvictionGranularity(String key, String granularity) async {
@@ -402,25 +458,9 @@ class MediaCacheChannel {
       'cachePtr': _cachePtr,
     });
     final arr = jsonDecode(json!) as List<dynamic>;
-    return arr.map((e) {
-      final m = e as Map<String, dynamic>;
-      return CacheEntry(
-        key: m['key'] as String? ?? '',
-        url: m['url'] as String? ?? '',
-        totalSize: (m['totalSize'] as num?)?.toInt() ?? 0,
-        cachedBytes: (m['cachedBytes'] as num?)?.toInt() ?? 0,
-        complete: m['complete'] as bool? ?? false,
-        createdAt: (m['createdAt'] as num?)?.toInt() ?? 0,
-        lastAccessedAt: (m['lastAccessedAt'] as num?)?.toInt() ?? 0,
-        expiresAt: (m['expiresAt'] as num?)?.toInt() ?? 0,
-        pinned: m['pinned'] as bool? ?? false,
-        chunkIndex: (m['chunkIndex'] as num?)?.toInt() ?? -1,
-        chunkCount: (m['chunkCount'] as num?)?.toInt() ?? 0,
-        cachedChunkCount: (m['cachedChunkCount'] as num?)?.toInt() ?? 0,
-        evictionGranularity: m['evictionGranularity'] as String?,
-        filename: m['filename'] as String?,
-      );
-    }).toList();
+    return arr
+        .map((e) => _entryFromMap(Map<String, dynamic>.from(e as Map)))
+        .toList();
   }
 
   Future<CacheEntry?> getEntry(String key) async {
@@ -431,22 +471,7 @@ class MediaCacheChannel {
     });
     if (json == null) return null;
     final m = jsonDecode(json) as Map<String, dynamic>;
-    return CacheEntry(
-      key: m['key'] as String? ?? '',
-      url: m['url'] as String? ?? '',
-      totalSize: (m['totalSize'] as num?)?.toInt() ?? 0,
-      cachedBytes: (m['cachedBytes'] as num?)?.toInt() ?? 0,
-      complete: m['complete'] as bool? ?? false,
-      createdAt: (m['createdAt'] as num?)?.toInt() ?? 0,
-      lastAccessedAt: (m['lastAccessedAt'] as num?)?.toInt() ?? 0,
-      expiresAt: (m['expiresAt'] as num?)?.toInt() ?? 0,
-      pinned: m['pinned'] as bool? ?? false,
-      chunkIndex: (m['chunkIndex'] as num?)?.toInt() ?? -1,
-      chunkCount: (m['chunkCount'] as num?)?.toInt() ?? 0,
-      cachedChunkCount: (m['cachedChunkCount'] as num?)?.toInt() ?? 0,
-      evictionGranularity: m['evictionGranularity'] as String?,
-      filename: m['filename'] as String?,
-    );
+    return _entryFromMap(m);
   }
 
   Future<SyncResult> sync({bool removeOrphans = true}) async {

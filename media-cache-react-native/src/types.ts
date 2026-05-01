@@ -88,6 +88,25 @@ export type EventType =
   | 'error'
   | 'entryRevalidated';
 
+/**
+ * Options accepted by {@link MediaCache.put}. Strict superset of
+ * {@link GetOptions} — every persistable field is written onto the resulting
+ * entry as a "request default" and replayed on later refetches via the
+ * 3-tier resolver (call > entry > cache config).
+ *
+ * URL-less puts (`url == null` on `MediaCache.put`) require {@link cacheKey}.
+ */
+export interface PutOptions extends GetOptions {
+  /** "include" | "omit" | "same-origin" — undefined = inherit cache config. */
+  credentials?: 'include' | 'omit' | 'same-origin';
+  /** "original" | "uuid" | "custom" — undefined = inherit cache config. */
+  naming?: 'original' | 'uuid' | 'custom';
+  /** Override the on-disk filename for this entry. */
+  filename?: string;
+  /** Optional version stamp persisted on the entry. */
+  version?: string;
+}
+
 export interface GetOptions {
   strategy?: CacheStrategy;
   /**
@@ -204,6 +223,26 @@ export interface CacheStats {
  * Surfaces from `listAll`, `getEntry`, `listChunks`, and the SWR
  * revalidation events.
  */
+/**
+ * Persistable subset of {@link GetOptions} / {@link PutOptions} stored on a
+ * {@link CacheEntry} last-write-wins by every successful `put()` and
+ * `get()`. Replayed on later refetches by the 3-tier resolver. All fields
+ * are optional — `undefined` means "unset, fall through to cache config at
+ * resolve time".
+ */
+export interface RequestDefaults {
+  strategy?: CacheStrategy;
+  priority?: DownloadPriority;
+  ignoreServerHeaders?: boolean;
+  includeQueryString?: boolean;
+  credentials?: 'include' | 'omit' | 'same-origin';
+  naming?: 'original' | 'uuid' | 'custom';
+  headers?: Record<string, string>;
+  retry?: RetryConfig;
+  /** True iff the entry stores a non-empty refetch URL. */
+  refetchable?: boolean;
+}
+
 export interface CacheEntry {
   key: string;
   url: string;
@@ -219,6 +258,8 @@ export interface CacheEntry {
   cachedChunkCount?: number;
   evictionGranularity?: string;
   filename?: string;
+  /** Persisted request defaults populated by `put()`/`get()`. */
+  requestDefaults?: RequestDefaults;
 }
 
 export interface CacheMetrics {
@@ -456,6 +497,19 @@ export interface NativeMediaCache {
   readBytes?: (instanceId: number, key: string) => Promise<string>;
 
   get(instanceId: number, url: string, options: Record<string, unknown>): Promise<CachedMediaWire | null>;
+  /**
+   * Insert a fully-formed blob into the cache. `dataBase64` is the raw
+   * bytes encoded as base64 — keeping the bridge payload language-neutral
+   * across new arch (TurboModule) and old arch (legacy bridge). `url` may
+   * be null for URL-less puts (in which case `options.cacheKey` is
+   * required). Returns the canonical cache key on success.
+   */
+  put(
+    instanceId: number,
+    url: string | null,
+    dataBase64: string,
+    options: Record<string, unknown>,
+  ): Promise<string>;
   has(instanceId: number, key: string): Promise<boolean>;
   invalidate(instanceId: number, key: string): Promise<void>;
   pin(instanceId: number, key: string): Promise<void>;

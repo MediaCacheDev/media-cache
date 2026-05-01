@@ -321,6 +321,191 @@ class MediaCache {
     }
   }
 
+  // ── Put ──────────────────────────────────────────────────────────────
+
+  /// Insert or replace a cache entry from caller-provided bytes. Mirrors
+  /// the cross-platform `MediaCache.put` contract.
+  ///
+  /// `url` may be `null` for "URL-less" puts — in that case
+  /// `options.cacheKey` is REQUIRED (throws [ArgumentError] otherwise).
+  /// URL-less entries are evicted on TTL expiry instead of refetched.
+  ///
+  /// Returns the resolved cache key on success.
+  Future<String> put(
+    String? url,
+    Uint8List data, {
+    PutOptions? options,
+  }) async {
+    _checkDisposed();
+    final opts = options ?? const PutOptions();
+    final hasUrl = url != null && url.isNotEmpty;
+    if (!hasUrl && (opts.cacheKey == null || opts.cacheKey!.isEmpty)) {
+      throw ArgumentError(
+          'MediaCache.put: cacheKey is required when url is null');
+    }
+    if (_useChannel) {
+      return _channel!.put(url, data, opts);
+    }
+    return _putNative(url, data, opts);
+  }
+
+  String _putNative(String? url, Uint8List data, PutOptions opts) {
+    final b = _bindings!;
+    final fn = b.put;
+    if (fn == null) {
+      throw StateError(
+          'mc_put is not available in the loaded native library');
+    }
+    final hasUrl = url != null && url.isNotEmpty;
+    final urlPtr = hasUrl ? url.toNativeUtf8() : nullptr;
+    final optsPtr = calloc<McGetOptions>();
+
+    Pointer<Uint8> dataPtr = nullptr;
+    final keyOutBuf = calloc<Uint8>(512);
+
+    Pointer<Utf8>? cacheKeyPtr;
+    final tagPtrs = <Pointer<Utf8>>[];
+    Pointer<Pointer<Utf8>>? tagsArray;
+    final hkPtrs = <Pointer<Utf8>>[];
+    final hvPtrs = <Pointer<Utf8>>[];
+    Pointer<Pointer<Utf8>>? hkArray;
+    Pointer<Pointer<Utf8>>? hvArray;
+    Pointer<Utf8> retryJsonPtr = nullptr;
+    Pointer<Utf8>? credentialsPtr;
+    Pointer<Utf8>? namingPtr;
+    Pointer<Utf8>? filenamePtr;
+    Pointer<Utf8>? versionPtr;
+
+    try {
+      optsPtr.ref.strategy = opts.strategy.value;
+      // Always-set on `put` so the persisted defaults capture the explicit
+      // intent — last-write-wins.
+      optsPtr.ref.strategySet = 1;
+      optsPtr.ref.ttl = opts.ttl ?? -1;
+      optsPtr.ref.ignoreServerHeaders = opts.ignoreServerHeaders ? 1 : 0;
+      optsPtr.ref.priority = opts.priority.value;
+      optsPtr.ref.prioritySet = 1;
+      optsPtr.ref.pinned = opts.pinned ? 1 : 0;
+      optsPtr.ref.includeQueryString = opts.includeQueryString == null
+          ? -1
+          : (opts.includeQueryString! ? 1 : 0);
+
+      if (opts.cacheKey != null) {
+        cacheKeyPtr = opts.cacheKey!.toNativeUtf8();
+        optsPtr.ref.cacheKey = cacheKeyPtr;
+      } else {
+        optsPtr.ref.cacheKey = nullptr;
+      }
+
+      if (opts.tags.isNotEmpty) {
+        tagsArray = calloc<Pointer<Utf8>>(opts.tags.length);
+        for (int i = 0; i < opts.tags.length; i++) {
+          final p = opts.tags[i].toNativeUtf8();
+          tagPtrs.add(p);
+          tagsArray[i] = p;
+        }
+        optsPtr.ref.tags = tagsArray;
+        optsPtr.ref.tagCount = opts.tags.length;
+      } else {
+        optsPtr.ref.tags = nullptr;
+        optsPtr.ref.tagCount = 0;
+      }
+
+      if (opts.headers.isNotEmpty) {
+        final keys = opts.headers.keys.toList();
+        final values = opts.headers.values.toList();
+        hkArray = calloc<Pointer<Utf8>>(keys.length);
+        hvArray = calloc<Pointer<Utf8>>(values.length);
+        for (int i = 0; i < keys.length; i++) {
+          final kp = keys[i].toNativeUtf8();
+          final vp = values[i].toNativeUtf8();
+          hkPtrs.add(kp);
+          hvPtrs.add(vp);
+          hkArray[i] = kp;
+          hvArray[i] = vp;
+        }
+        optsPtr.ref.headerKeys = hkArray;
+        optsPtr.ref.headerValues = hvArray;
+        optsPtr.ref.headerCount = keys.length;
+      } else {
+        optsPtr.ref.headerKeys = nullptr;
+        optsPtr.ref.headerValues = nullptr;
+        optsPtr.ref.headerCount = 0;
+      }
+
+      optsPtr.ref.resolveSignedUrl = nullptr;
+      optsPtr.ref.resolveSignedUrlCtx = nullptr;
+
+      if (opts.retry != null) {
+        retryJsonPtr = jsonEncode(opts.retry!.toJson()).toNativeUtf8();
+      }
+      optsPtr.ref.retryConfigJson = retryJsonPtr;
+
+      if (opts.credentials != null) {
+        credentialsPtr = opts.credentials!.toNativeUtf8();
+        optsPtr.ref.credentials = credentialsPtr;
+      } else {
+        optsPtr.ref.credentials = nullptr;
+      }
+      if (opts.naming != null) {
+        namingPtr = opts.naming!.toNativeUtf8();
+        optsPtr.ref.naming = namingPtr;
+      } else {
+        optsPtr.ref.naming = nullptr;
+      }
+      if (opts.filename != null) {
+        filenamePtr = opts.filename!.toNativeUtf8();
+        optsPtr.ref.filename = filenamePtr;
+      } else {
+        optsPtr.ref.filename = nullptr;
+      }
+      if (opts.version != null) {
+        versionPtr = opts.version!.toNativeUtf8();
+        optsPtr.ref.version = versionPtr;
+      } else {
+        optsPtr.ref.version = nullptr;
+      }
+
+      if (data.isNotEmpty) {
+        dataPtr = calloc<Uint8>(data.length);
+        dataPtr.asTypedList(data.length).setAll(0, data);
+      }
+
+      final rc = fn(
+        _native,
+        urlPtr,
+        dataPtr,
+        data.length,
+        optsPtr,
+        keyOutBuf.cast<Utf8>(),
+        512,
+      );
+      if (rc != 0) {
+        throw StateError('mc_put failed (rc=$rc)');
+      }
+      // C returns a NUL-terminated string in `keyOutBuf`. `toDartString`
+      // honours the NUL so we don't need to manually trim.
+      return keyOutBuf.cast<Utf8>().toDartString();
+    } finally {
+      if (urlPtr != nullptr) calloc.free(urlPtr);
+      if (cacheKeyPtr != null) calloc.free(cacheKeyPtr);
+      for (final p in tagPtrs) calloc.free(p);
+      if (tagsArray != null) calloc.free(tagsArray);
+      for (final p in hkPtrs) calloc.free(p);
+      for (final p in hvPtrs) calloc.free(p);
+      if (hkArray != null) calloc.free(hkArray);
+      if (hvArray != null) calloc.free(hvArray);
+      if (retryJsonPtr != nullptr) calloc.free(retryJsonPtr);
+      if (credentialsPtr != null) calloc.free(credentialsPtr);
+      if (namingPtr != null) calloc.free(namingPtr);
+      if (filenamePtr != null) calloc.free(filenamePtr);
+      if (versionPtr != null) calloc.free(versionPtr);
+      if (dataPtr != nullptr) calloc.free(dataPtr);
+      calloc.free(keyOutBuf);
+      calloc.free(optsPtr);
+    }
+  }
+
   // ── Has / Invalidate / Clear ─────────────────────────────────────────
 
   Future<bool> has(String key) async {
@@ -498,7 +683,49 @@ class MediaCache {
             ? null
             : e.evictionGranularity.toDartString(),
         filename: e.filename == nullptr ? null : e.filename.toDartString(),
+        requestDefaults: _requestDefaultsFromStruct(e),
       );
+
+  /// Build a [RequestDefaults] from the persisted-defaults tail of the
+  /// `mc_entry_t` struct returned by the FFI binding. Defensive about
+  /// older native libraries: if the tail is uninitialised (`-1` /
+  /// `nullptr`) we return an empty bucket — matching the behaviour the
+  /// 3-tier resolver expects (fall through to cache config).
+  RequestDefaults _requestDefaultsFromStruct(McEntry e) {
+    Map<String, String>? headers;
+    if (e.requestHeadersJson != nullptr) {
+      try {
+        final raw = jsonDecode(e.requestHeadersJson.toDartString());
+        if (raw is Map) {
+          headers = <String, String>{};
+          raw.forEach((k, v) {
+            if (k is String && v is String) headers![k] = v;
+          });
+        }
+      } catch (_) {/* leave null */}
+    }
+    CacheStrategy? strategy;
+    if (e.strategy >= 0 && e.strategy < CacheStrategy.values.length) {
+      strategy = CacheStrategy.values[e.strategy];
+    }
+    DownloadPriority? priority;
+    if (e.priorityDefault >= 0 &&
+        e.priorityDefault < DownloadPriority.values.length) {
+      priority = DownloadPriority.values[e.priorityDefault];
+    }
+    bool? boolFromTri(int t) => t < 0 ? null : t == 1;
+    return RequestDefaults(
+      strategy: strategy,
+      priority: priority,
+      ignoreServerHeaders: boolFromTri(e.ignoreServerHeaders),
+      includeQueryString: boolFromTri(e.includeQueryString),
+      credentials:
+          e.credentials == nullptr ? null : e.credentials.toDartString(),
+      naming: e.naming == nullptr ? null : e.naming.toDartString(),
+      headers: headers,
+      refetchable: e.refetchable != 0,
+    );
+  }
 
   Future<CacheEntry?> getEntry(String key) async {
     _checkDisposed();

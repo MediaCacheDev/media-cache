@@ -114,7 +114,7 @@ packages:
     dependency: "direct main"
     description:
       name: flutter_media_cache
-      sha256: "18f7039a078cf0d96f3f35bfa93d025afcc17555682f5aa62a5da9aaa61d27db"
+      sha256: "4ca9be0fcffe37c6713e4c89f1e9572907904dc4b10c8229e6d2cc6898d6f9da"
       url: "http://localhost:4000"
     source: hosted
     version: "1.0.0"

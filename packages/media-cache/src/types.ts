@@ -93,6 +93,29 @@ export interface CacheEntry {
   evictionGranularity?: string;
   /** "progressive", "hls", or "dash" — set on parent entries only. */
   chunkType?: string;
+
+  // ── Persisted request defaults ─────────────────────────────────────
+  // These mirror the fetch-context fields on `CacheRequestOptions` and are
+  // populated last-write-wins by every successful `put()` and `get()` call.
+  // The strategy engine consumes them via the 3-tier `resolveFetchContext`
+  // helper (call > entry > cache config) so a refetch on TTL expiry replays
+  // the same fetch context that originally created the entry.
+
+  /** Persisted DownloadPriority for refetch queue ordering. */
+  priority?: Priority;
+  /** Persisted credentials mode for refetch fetch(). */
+  credentials?: RequestCredentials;
+  /**
+   * Persisted RetryConfig for refetch. Wire format on native bridges is JSON;
+   * round-tripped through `MetadataStore` persist/load.
+   */
+  retry?: RetryConfig;
+  /** Persisted ignoreServerHeaders for refetch response parsing. */
+  ignoreServerHeaders?: boolean;
+  /** Persisted includeQueryString — affects cacheKey re-derivation on refetch. */
+  includeQueryString?: boolean;
+  /** Persisted NamingStrategy for the storage adapter. */
+  naming?: NamingStrategy;
 }
 
 /** Eviction policy — controls which items are removed first when the cache is full. */
@@ -721,11 +744,31 @@ export interface MediaCache {
   /**
    * Store data directly into the cache with full metadata/eviction tracking.
    * Use for pre-fetched blobs (DASH/Shaka segments, etc.) that bypass `get()`.
+   *
+   * `url` may be `null` for "URL-less" puts where the blob has no canonical
+   * source. In that case `options.cacheKey` is REQUIRED — the call throws
+   * synchronously otherwise. URL-less entries with no usable URL at refetch
+   * time emit `cacheMiss` and never trigger a network request; pass
+   * `options.strategy: "cache-only"` if you want strict "never even try"
+   * semantics across all later get() shapes.
+   *
+   * `options` is the same `CacheRequestOptions` accepted by `get()`. The
+   * persistable subset (`strategy`, `priority`, `headers`, `credentials`,
+   * `retry`, `ignoreServerHeaders`, `cacheKey`, `includeQueryString`,
+   * `naming`, `filename`, `tags`, `pinned`, `version`, `ttl`) is stored on
+   * the entry as request defaults and replayed on every later refetch via
+   * the 3-tier resolver (call > entry > cache config). Fetch-time-only
+   * fields (`method`, `body`, `onCancel`, `resolveSignedUrl`) are silently
+   * ignored at put-time. Note: `resolveSignedUrl` is a function reference
+   * and never persists — set it once on `MediaCacheConfig.resolveSignedUrl`
+   * for refetches that need fresh signed URLs to survive app restarts.
+   *
+   * Returns the resolved cache key.
    */
   put(
-    url: string,
-    data: ArrayBuffer,
-    options?: { cacheKey?: string; ttl?: number; tags?: string[] }
+    url: string | null,
+    data: ArrayBuffer | Uint8Array,
+    options?: CacheRequestOptions
   ): Promise<string>;
   prefetch(
     urls: string | string[],

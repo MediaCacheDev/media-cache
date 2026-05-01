@@ -1,6 +1,7 @@
 import type {
   MediaCacheBackend,
   BackendGetOptions,
+  BackendPutOptions,
   BackendCachedMedia,
   BackendCacheStats,
   BackendCacheMetrics,
@@ -90,6 +91,17 @@ export class NativeBackend implements MediaCacheBackend {
       ) as Promise<BackendCachedMedia> & { cancel?: () => void };
 
     return promise;
+  }
+
+  put(
+    url: string | null,
+    data: ArrayBuffer | Uint8Array,
+    options?: BackendPutOptions,
+  ): Promise<string> {
+    // Forward to the native bridge wrapper. `MediaCache.put` handles the
+    // URL-less validation + base64 marshalling + request-defaults
+    // serialisation, so the backend only needs to widen the option set.
+    return this._cache.put(url, data, options);
   }
 
   async has(key: string): Promise<boolean> {

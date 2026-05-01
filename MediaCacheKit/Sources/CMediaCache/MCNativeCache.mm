@@ -89,6 +89,58 @@ static bool parseRetryPolicyJsonNS(NSString *json, mediacache::RetryPolicy& out)
         }
         if (!e.filename.empty())
             _filename = [NSString stringWithUTF8String:e.filename.c_str()];
+
+        // Persisted request defaults — surfaced 1:1 from the C++ side.
+        // -1 / nil means "unset"; the Swift facade maps these to optional
+        // properties on the public `CacheEntry` struct.
+        _defaultStrategy = e.strategy;
+        _defaultPriority = e.priority;
+        _defaultIgnoreServerHeaders = e.ignoreServerHeaders;
+        _defaultIncludeQueryString = e.includeQueryString;
+        _refetchable = !e.url.empty();
+        if (!e.credentials.empty()) {
+            _credentials = [NSString stringWithUTF8String:e.credentials.c_str()];
+        }
+        if (!e.naming.empty()) {
+            _naming = [NSString stringWithUTF8String:e.naming.c_str()];
+        }
+        if (e.retry.has_value()) {
+            // Re-use the JSON serializer that lives in cache_index.cpp by way
+            // of a minimal local emit — keeps this file independent of
+            // nlohmann/json (the C++ library publishes retryToJson as static).
+            // Schema must stay in sync with `mc_entry_t.retry_config_json`.
+            const auto& r = *e.retry;
+            NSMutableString *s = [NSMutableString stringWithString:@"{"];
+            [s appendFormat:@"\"enabled\":%@,", r.enabled ? @"true" : @"false"];
+            [s appendFormat:@"\"maxRetries\":%d,", r.maxRetries];
+            const char* backoff = "exponential";
+            if (r.backoff == mediacache::BackoffStrategy::Fixed) backoff = "fixed";
+            else if (r.backoff == mediacache::BackoffStrategy::Linear) backoff = "linear";
+            [s appendFormat:@"\"backoff\":\"%s\",", backoff];
+            [s appendFormat:@"\"backoffDelay\":%lld,", (long long)r.backoffDelayMs];
+            [s appendFormat:@"\"maxBackoffDelay\":%lld,", (long long)r.maxBackoffDelayMs];
+            [s appendFormat:@"\"backoffJitter\":%g,", r.backoffJitter];
+            [s appendFormat:@"\"retryOnReconnect\":%@,", r.retryOnReconnect ? @"true" : @"false"];
+            [s appendFormat:@"\"reconnectWaitMs\":%lld,", (long long)r.reconnectWaitMs];
+            [s appendFormat:@"\"maxReconnectRetries\":%d", r.maxReconnectRetries];
+            [s appendString:@"}"];
+            _retryConfigJson = [s copy];
+        }
+        if (!e.requestHeaders.empty()) {
+            NSMutableDictionary<NSString *, NSString *> *h = [NSMutableDictionary dictionary];
+            for (const auto& [k, v] : e.requestHeaders) {
+                NSString *nsK = [NSString stringWithUTF8String:k.c_str()];
+                NSString *nsV = [NSString stringWithUTF8String:v.c_str()];
+                if (nsK && nsV) h[nsK] = nsV;
+            }
+            _requestHeaders = [h copy];
+        }
+        NSMutableArray<NSString *> *tagArr = [NSMutableArray arrayWithCapacity:e.tags.size()];
+        for (const auto& t : e.tags) {
+            NSString *nsT = [NSString stringWithUTF8String:t.c_str()];
+            if (nsT) [tagArr addObject:nsT];
+        }
+        _tags = [tagArr copy];
     }
     return self;
 }
@@ -299,47 +351,78 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
     delete _cache;
 }
 
-- (MCGetResult *)get:(NSString *)url options:(MCGetOptions *)opts {
+// Shared converter so `get` and `put` populate the same C++ GetOptions
+// struct. Mirrors `optsFromC` in libmediacache/src/mediacache_capi.cpp —
+// the only divergence is the explicit `strategySet` / `prioritySet` flags
+// which are propagated straight through from the ObjC fields.
+static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::MediaCache* cache) {
     mediacache::GetOptions cOpts;
-    if (opts) {
-        cOpts.strategy = static_cast<mediacache::CacheStrategy>(opts.strategy);
-        cOpts.ttl = opts.ttl;
-        cOpts.ignoreServerHeaders = opts.ignoreServerHeaders;
-        if (opts.cacheKey) cOpts.cacheKey = opts.cacheKey.UTF8String;
-        for (NSString *tag in opts.tags) cOpts.tags.push_back(tag.UTF8String);
-        for (NSString *hKey in opts.headers) {
-            cOpts.headers[std::string(hKey.UTF8String)] = std::string(opts.headers[hKey].UTF8String);
-        }
-        if (opts.resolveSignedUrl) {
-            MCSignedUrlResolverBlock resolver = opts.resolveSignedUrl;
-            cOpts.resolveSignedUrl = [resolver](const std::string& key) -> mediacache::SignedUrlResult {
-                @autoreleasepool {
-                    NSString *nsKey = [NSString stringWithUTF8String:key.c_str()];
-                    MCSignedUrlResult *result = resolver(nsKey);
-                    return { std::string(result.url.UTF8String), result.expiresAt };
-                }
-            };
-        }
-        cOpts.pinned = opts.pinned;
-        cOpts.includeQueryString = opts.includeQueryString;
-        if (opts.priority >= 0 && opts.priority <= 3) {
-            cOpts.priority = static_cast<mediacache::DownloadPriority>(opts.priority);
-        }
-        // else: leave cOpts.priority at its default (Normal).
-        if (opts.retryConfigJson && opts.retryConfigJson.length > 0) {
-            // Shallow-merge over cache-level defaults (same contract as the C API).
-            mediacache::RetryPolicy merged = _cache->retryPolicy();
-            if (parseRetryPolicyJsonNS(opts.retryConfigJson, merged)) {
-                cOpts.retry = merged;
+    if (!opts) return cOpts;
+    cOpts.strategy = static_cast<mediacache::CacheStrategy>(opts.strategy);
+    cOpts.strategySet = (opts.strategySet != 0);
+    cOpts.ttl = opts.ttl;
+    cOpts.ignoreServerHeaders = opts.ignoreServerHeaders;
+    cOpts.ignoreServerHeadersTri = opts.ignoreServerHeaders ? 1 : -1;
+    if (opts.cacheKey) cOpts.cacheKey = opts.cacheKey.UTF8String;
+    for (NSString *tag in opts.tags) cOpts.tags.push_back(tag.UTF8String);
+    for (NSString *hKey in opts.headers) {
+        cOpts.headers[std::string(hKey.UTF8String)] = std::string(opts.headers[hKey].UTF8String);
+    }
+    if (opts.resolveSignedUrl) {
+        MCSignedUrlResolverBlock resolver = opts.resolveSignedUrl;
+        cOpts.resolveSignedUrl = [resolver](const std::string& key) -> mediacache::SignedUrlResult {
+            @autoreleasepool {
+                NSString *nsKey = [NSString stringWithUTF8String:key.c_str()];
+                MCSignedUrlResult *result = resolver(nsKey);
+                return { std::string(result.url.UTF8String), result.expiresAt };
             }
+        };
+    }
+    cOpts.pinned = opts.pinned;
+    cOpts.includeQueryString = opts.includeQueryString;
+    if (opts.priority >= 0 && opts.priority <= 3) {
+        cOpts.priority = static_cast<mediacache::DownloadPriority>(opts.priority);
+        cOpts.prioritySet = true;
+    } else {
+        cOpts.prioritySet = (opts.prioritySet != 0);
+    }
+    if (opts.retryConfigJson && opts.retryConfigJson.length > 0) {
+        mediacache::RetryPolicy merged = cache->retryPolicy();
+        if (parseRetryPolicyJsonNS(opts.retryConfigJson, merged)) {
+            cOpts.retry = merged;
         }
     }
+    if (opts.credentials) cOpts.credentials = opts.credentials.UTF8String;
+    if (opts.naming) cOpts.naming = opts.naming.UTF8String;
+    if (opts.filename) cOpts.filename = opts.filename.UTF8String;
+    if (opts.version) cOpts.version = opts.version.UTF8String;
+    return cOpts;
+}
+
+- (MCGetResult *)get:(NSString *)url options:(MCGetOptions *)opts {
+    mediacache::GetOptions cOpts = optsFromObjC(opts, _cache);
     auto r = _cache->get(std::string(url.UTF8String), cOpts);
     return [[MCGetResult alloc] initWithUri:[NSString stringWithUTF8String:r.uri.c_str()]
                                   fromCache:r.fromCache
                                   sizeBytes:r.sizeBytes
                                         key:[NSString stringWithUTF8String:r.key.c_str()]
                                       error:r.error.empty() ? nil : [NSString stringWithUTF8String:r.error.c_str()]];
+}
+
+- (NSString *)put:(NSString *)url data:(NSData *)data options:(MCGetOptions *)opts {
+    mediacache::GetOptions cOpts = optsFromObjC(opts, _cache);
+    // put() always carries an explicit strategy/priority — the Swift facade
+    // mirrors this. Without it, refetches would silently fall back to the
+    // cache-level default and surprise users who set per-put options.
+    cOpts.strategySet = true;
+    if (opts && opts.priority >= 0 && opts.priority <= 3) {
+        cOpts.prioritySet = true;
+    }
+    std::string urlStr = url ? std::string(url.UTF8String) : std::string{};
+    const uint8_t* bytes = static_cast<const uint8_t*>(data.bytes);
+    std::string key = _cache->put(urlStr, bytes, data.length, cOpts);
+    if (key.empty()) return nil;
+    return [NSString stringWithUTF8String:key.c_str()];
 }
 
 - (BOOL)has:(NSString *)key {

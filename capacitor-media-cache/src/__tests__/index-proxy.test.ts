@@ -42,6 +42,7 @@ const hoisted = vi.hoisted(() => {
     create: vi.fn(),
     destroy: vi.fn(),
     get: vi.fn(),
+    put: vi.fn(),
     has: vi.fn(),
     invalidate: vi.fn(),
     clear: vi.fn(),
@@ -718,6 +719,128 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
         }),
       ).rejects.toThrow('network unreachable');
       expect(mockNative.get).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // ── put — JS proxy: bytes → base64 + cacheKey guard ──────────────────────
+
+  describe('put', () => {
+    beforeEach(async () => {
+      await createCache('cache-put');
+    });
+    afterEach(async () => {
+      try {
+        await MediaCache.destroy({ cacheId: 'cache-put' });
+      } catch {}
+    });
+
+    it('forwards Uint8Array data to native as base64', async () => {
+      mockNative.put.mockResolvedValue({ key: 'native-key' });
+      const data = new Uint8Array([1, 2, 3, 4, 5]);
+      const result = await MediaCache.put({
+        cacheId: 'cache-put',
+        url: 'https://cdn.test/asset.bin',
+        data,
+      });
+
+      expect(result).toEqual({ key: 'native-key' });
+      expect(mockNative.put).toHaveBeenCalledTimes(1);
+      const passed = mockNative.put.mock.calls[0][0];
+      expect(passed.cacheId).toBe('cache-put');
+      expect(passed.url).toBe('https://cdn.test/asset.bin');
+      // Base64 encoding of [1,2,3,4,5] is "AQIDBAU=" — the wire format
+      // every native plugin (Android Base64.decode + iOS NSData
+      // base64Encoded) decodes back to the original bytes.
+      expect(typeof passed.data).toBe('string');
+      expect(passed.data).toBe('AQIDBAU=');
+    });
+
+    it('forwards ArrayBuffer data via the same base64 path', async () => {
+      mockNative.put.mockResolvedValue({ key: 'k' });
+      const buf = new Uint8Array([10, 20, 30]).buffer;
+      await MediaCache.put({
+        cacheId: 'cache-put',
+        url: 'https://cdn.test/x',
+        data: buf,
+      });
+      const passed = mockNative.put.mock.calls[0][0];
+      expect(passed.data).toBe('ChQe');
+    });
+
+    it('passes through pre-base64-encoded strings unchanged', async () => {
+      // Lets advanced callers skip the encode round-trip when they
+      // already have base64 (e.g. data fetched from a server-side
+      // signing endpoint).
+      mockNative.put.mockResolvedValue({ key: 'k' });
+      await MediaCache.put({
+        cacheId: 'cache-put',
+        url: 'https://cdn.test/y',
+        data: 'AQIDBAU=',
+      });
+      expect(mockNative.put.mock.calls[0][0].data).toBe('AQIDBAU=');
+    });
+
+    it('forwards url=null + cacheKey to native (key-only put)', async () => {
+      mockNative.put.mockResolvedValue({ key: 'put-keyless' });
+      const result = await MediaCache.put({
+        cacheId: 'cache-put',
+        url: null,
+        data: new Uint8Array([99]),
+        options: { cacheKey: 'put-keyless' },
+      });
+
+      expect(result.key).toBe('put-keyless');
+      const passed = mockNative.put.mock.calls[0][0];
+      expect(passed.url).toBeNull();
+      expect(passed.options.cacheKey).toBe('put-keyless');
+    });
+
+    it('throws synchronously when url is null and cacheKey is missing', async () => {
+      // Cross-SDK contract — every other binding (Swift/Kotlin/RN/
+      // Flutter) enforces this guard before doing any I/O. Surfacing
+      // it in the JS proxy means consumers fail-fast without paying
+      // for a bridge round-trip.
+      await expect(
+        MediaCache.put({
+          cacheId: 'cache-put',
+          url: null,
+          data: new Uint8Array([1]),
+        }),
+      ).rejects.toThrow(/cacheKey is required/);
+      expect(mockNative.put).not.toHaveBeenCalled();
+    });
+
+    it('forwards persistable PutOptions verbatim to native', async () => {
+      mockNative.put.mockResolvedValue({ key: 'k' });
+      await MediaCache.put({
+        cacheId: 'cache-put',
+        url: 'https://cdn.test/asset',
+        data: new Uint8Array([1]),
+        options: {
+          strategy: 'stale-while-revalidate',
+          priority: 'high',
+          ignoreServerHeaders: true,
+          headers: { 'X-Test': 'put' },
+          credentials: 'include',
+          naming: 'uuid',
+          filename: 'asset.bin',
+          version: 'v2',
+          tags: ['a', 'b'],
+          ttl: 3600,
+        },
+      });
+
+      const passed = mockNative.put.mock.calls[0][0];
+      expect(passed.options.strategy).toBe('stale-while-revalidate');
+      expect(passed.options.priority).toBe('high');
+      expect(passed.options.ignoreServerHeaders).toBe(true);
+      expect(passed.options.headers).toEqual({ 'X-Test': 'put' });
+      expect(passed.options.credentials).toBe('include');
+      expect(passed.options.naming).toBe('uuid');
+      expect(passed.options.filename).toBe('asset.bin');
+      expect(passed.options.version).toBe('v2');
+      expect(passed.options.tags).toEqual(['a', 'b']);
+      expect(passed.options.ttl).toBe(3600);
     });
   });
 

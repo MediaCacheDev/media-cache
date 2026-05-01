@@ -13,6 +13,26 @@ export interface BackendGetOptions {
   resolveSignedUrl?: SignedUrlResolver;
 }
 
+/**
+ * Options for a backend `put()` call. Mirrors the persistable subset of
+ * `CacheRequestOptions` from the JS core — fields here are written onto the
+ * resulting entry's request defaults and replayed on later refetches via
+ * the 3-tier resolver.
+ *
+ * Kept deliberately wider than `BackendGetOptions` because `put()` is the
+ * single entry point that seeds an entry with credentials / naming /
+ * version metadata that has no place on a per-`get()` call.
+ */
+export interface BackendPutOptions extends BackendGetOptions {
+  ignoreServerHeaders?: boolean;
+  includeQueryString?: boolean;
+  credentials?: 'include' | 'omit' | 'same-origin';
+  naming?: 'original' | 'uuid' | 'custom';
+  filename?: string;
+  version?: string;
+  headers?: Record<string, string>;
+}
+
 /** Progress event from the backend. */
 export interface BackendProgressEvent {
   bytesReceived: number;
@@ -117,6 +137,20 @@ export interface BackendVideoSource {
 export interface MediaCacheBackend {
   /** Fetch a resource — from cache or network based on strategy. */
   get(url: string, options?: BackendGetOptions): Promise<BackendCachedMedia> & { cancel?: () => void };
+
+  /**
+   * Insert or replace a cache entry from caller-provided bytes. Mirrors
+   * the cross-platform `MediaCache.put` contract — `url` may be `null`
+   * for key-only entries (which are evicted on TTL expiry rather than
+   * refetched), in which case `options.cacheKey` is required.
+   *
+   * Resolves with the stored entry's key.
+   */
+  put(
+    url: string | null,
+    data: ArrayBuffer | Uint8Array,
+    options?: BackendPutOptions,
+  ): Promise<string>;
 
   /** Check whether a key exists in the cache. */
   has(key: string): Promise<boolean>;

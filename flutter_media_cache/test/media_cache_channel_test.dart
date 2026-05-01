@@ -636,4 +636,143 @@ void main() {
       expect(() => cache.stats(), throwsStateError);
     });
   });
+
+  // ═══════════════════════════════════════════════════════════════
+  // put()
+  // ═══════════════════════════════════════════════════════════════
+  //
+  // Mirror the §put-* rows in TEST_MATRIX.md. Each test exercises
+  // one branch of the cross-SDK `MediaCache.put` contract through
+  // the Flutter MethodChannel. The native side (handlePut in the
+  // Kotlin / ObjC++ plugins) is mocked out via the binary messenger
+  // — we only assert the wire shape Dart sends and the parsing of
+  // the returned key string.
+
+  group('put()', () {
+    test('put with url forwards bytes and resolves to native key', () async {
+      await initWithDefaults();
+      nextResult = 'returned-key-from-native';
+
+      final data = Uint8List.fromList([1, 2, 3, 4, 5, 6, 7, 8]);
+      final key = await cache.put(
+        'https://cdn.example.com/asset.bin',
+        data,
+        const PutOptions(),
+      );
+
+      expect(key, 'returned-key-from-native');
+      final call = log.firstWhere((c) => c.method == 'put');
+      expect(call.arguments['url'], 'https://cdn.example.com/asset.bin');
+      // Uint8List crosses the platform channel as the standard codec's
+      // typed-data variant — the framework hands it back as a Uint8List
+      // on the receiving end (no base64). We only need to verify the
+      // bytes round-trip with the same length / contents here.
+      final sent = call.arguments['data'];
+      expect(sent, isA<Uint8List>());
+      expect((sent as Uint8List).length, 8);
+      expect(sent[0], 1);
+      expect(sent[7], 8);
+      expect(call.arguments['cachePtr'], 42);
+    });
+
+    test('put with url=null forwards cacheKey and key-only entry', () async {
+      await initWithDefaults();
+      nextResult = 'put-keyless';
+
+      final data = Uint8List.fromList([10, 20, 30]);
+      final key = await cache.put(
+        null,
+        data,
+        const PutOptions(cacheKey: 'put-keyless'),
+      );
+
+      expect(key, 'put-keyless');
+      final call = log.firstWhere((c) => c.method == 'put');
+      // `url` must be sent as null — Dart standard codec preserves this
+      // and the native plugins use the null/empty check to flag the
+      // entry as non-refetchable.
+      expect(call.arguments['url'], isNull);
+      expect(call.arguments['cacheKey'], 'put-keyless');
+    });
+
+    test('put serialises persistable defaults and headers', () async {
+      await initWithDefaults();
+      nextResult = 'k';
+
+      await cache.put(
+        'https://cdn.example.com/asset.bin',
+        Uint8List.fromList([1, 2, 3]),
+        const PutOptions(
+          strategy: CacheStrategy.staleWhileRevalidate,
+          priority: DownloadPriority.high,
+          ignoreServerHeaders: true,
+          headers: {'X-Test': 'put', 'Authorization': 'Bearer xyz'},
+          credentials: 'include',
+          naming: 'uuid',
+          filename: 'asset.bin',
+          version: 'v2',
+          tags: ['a', 'b'],
+          ttl: 3600,
+        ),
+      );
+
+      final call = log.firstWhere((c) => c.method == 'put');
+      expect(call.arguments['strategy'], CacheStrategy.staleWhileRevalidate.value);
+      expect(call.arguments['strategySet'], 1);
+      expect(call.arguments['priority'], DownloadPriority.high.value);
+      expect(call.arguments['prioritySet'], 1);
+      expect(call.arguments['ignoreServerHeaders'], 1);
+      expect(call.arguments['credentials'], 'include');
+      expect(call.arguments['naming'], 'uuid');
+      expect(call.arguments['filename'], 'asset.bin');
+      expect(call.arguments['version'], 'v2');
+      expect(call.arguments['ttl'], 3600);
+      expect(call.arguments['tags'], ['a', 'b']);
+      // Headers are split into parallel arrays so ordering is preserved
+      // on the receive side without needing a Map<dynamic,dynamic> dance.
+      expect(call.arguments['headerKeys'], ['X-Test', 'Authorization']);
+      expect(call.arguments['headerValues'], ['put', 'Bearer xyz']);
+    });
+
+    test('put forwards retry config as JSON when provided', () async {
+      await initWithDefaults();
+      nextResult = 'k';
+
+      await cache.put(
+        'https://cdn.example.com/x',
+        Uint8List.fromList([1]),
+        const PutOptions(
+          retry: RetryConfig(
+            maxRetries: 4,
+            backoff: RetryBackoff.exponential,
+            backoffDelayMs: 250,
+          ),
+        ),
+      );
+
+      final call = log.firstWhere((c) => c.method == 'put');
+      final json = call.arguments['retryConfigJson'] as String;
+      final decoded = jsonDecode(json) as Map<String, dynamic>;
+      expect(decoded['maxRetries'], 4);
+      expect(decoded['backoff'], 'exponential');
+      expect(decoded['backoffDelay'], 250);
+    });
+
+    test('put throws StateError when native returns null', () async {
+      await initWithDefaults();
+      nextResult = null;
+
+      // Dart facade contract: empty/null return = native plugin error.
+      // Surface as StateError so callers can distinguish "put returned
+      // a key but the entry vanished later" from "the put itself failed".
+      expect(
+        () => cache.put(
+          'https://cdn.example.com/asset.bin',
+          Uint8List.fromList([1]),
+          const PutOptions(),
+        ),
+        throwsStateError,
+      );
+    });
+  });
 }

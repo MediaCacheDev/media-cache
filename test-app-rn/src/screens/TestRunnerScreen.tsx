@@ -2655,6 +2655,123 @@ export function TestRunnerScreen() {
         }
       },
     },
+    // ── put() Detox ops ─────────────────────────────────────────────
+    // Mirror the §put-without-url / §put-persists-defaults rows in
+    // TEST_MATRIX.md. Each op exercises one branch of the cross-SDK
+    // `MediaCache.put` contract end-to-end through the RN bridge and
+    // back through the JS facade.
+    {
+      id: 'put-with-url',
+      label: 'put: stores entry against url',
+      fn: async () => {
+        await backend.clear();
+        // Fixed bytes so the assertion can verify the round-trip
+        // through the base64 bridge picked up the right payload size.
+        const data = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+        const url = `${TEST_SERVER}/put/a`;
+        const key = await backend.put(url, data);
+        const entry = await backend.getEntry(key);
+        return {
+          ok: entry != null && entry.complete && entry.totalSize === 8,
+          data: {
+            key,
+            totalSize: entry?.totalSize,
+            complete: entry?.complete,
+            url: entry?.url,
+          },
+        };
+      },
+    },
+    {
+      id: 'put-without-url',
+      label: 'put: cacheKey-only entry (no refetch URL)',
+      fn: async () => {
+        await backend.clear();
+        const data = new Uint8Array([10, 20, 30, 40]);
+        const key = await backend.put(null, data, { cacheKey: 'put-keyless' });
+        const entry = await backend.getEntry(key);
+        return {
+          // URL must be empty for keyless puts so the strategy engine
+          // skips refetch on expiry. `refetchable` is the JS-side flag
+          // surfaced via requestDefaults — should be false here.
+          ok:
+            entry != null &&
+            entry.complete &&
+            entry.totalSize === 4 &&
+            (entry as any).requestDefaults?.refetchable === false &&
+            (!entry.url || entry.url === ''),
+          data: {
+            key,
+            url: entry?.url,
+            refetchable: (entry as any)?.requestDefaults?.refetchable,
+          },
+        };
+      },
+    },
+    {
+      id: 'put-missing-cache-key-rejects',
+      label: 'put: throws when url=null and no cacheKey',
+      fn: async () => {
+        let threw = false;
+        try {
+          await backend.put(null, new Uint8Array([0]), {});
+        } catch (e) {
+          threw = true;
+        }
+        return { ok: threw, data: { threw } };
+      },
+    },
+    {
+      id: 'put-persists-defaults',
+      label: 'put: options are persisted as requestDefaults',
+      fn: async () => {
+        await backend.clear();
+        const data = new Uint8Array([1, 2, 3]);
+        const url = `${TEST_SERVER}/put/with-defaults`;
+        const key = await backend.put(url, data, {
+          strategy: 'stale-while-revalidate',
+          priority: 'high',
+          ignoreServerHeaders: true,
+          headers: { 'X-Test': 'put' },
+          credentials: 'include',
+        } as any);
+        const entry = await backend.getEntry(key);
+        const rd = (entry as any)?.requestDefaults ?? {};
+        return {
+          ok:
+            rd.strategy === 'stale-while-revalidate' &&
+            rd.priority === 'high' &&
+            rd.ignoreServerHeaders === true &&
+            rd.credentials === 'include' &&
+            rd.headers?.['X-Test'] === 'put' &&
+            rd.refetchable === true,
+          data: rd,
+        };
+      },
+    },
+    {
+      id: 'put-then-get-cache-only',
+      label: 'put + get(cache-only): returns stored bytes without fetch',
+      fn: async () => {
+        await backend.clear();
+        const data = new Uint8Array([99, 98, 97, 96, 95]);
+        const key = await backend.put(null, data, {
+          cacheKey: 'put-then-get',
+        });
+        const r = await backend.get('put-then-get', {
+          strategy: 'cache-only',
+          cacheKey: 'put-then-get',
+        });
+        return {
+          ok:
+            r != null &&
+            r.fromCache === true &&
+            r.sizeBytes === 5 &&
+            r.key === key,
+          data: { fromCache: r?.fromCache, sizeBytes: r?.sizeBytes, key: r?.key },
+        };
+      },
+    },
   ];
 
   // Deep-link dispatch: expose the current ops table + result writer so the

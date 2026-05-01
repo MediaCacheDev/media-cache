@@ -35,6 +35,7 @@ import com.mediacache.NativeBridge
 import com.mediacache.NativeCustomCachePlugin
 import com.mediacache.NativeCustomEvictionPolicy
 import com.mediacache.ProactiveSweepConfig
+import com.mediacache.PutOptions
 import com.mediacache.RetryConfig
 import com.mediacache.VideoChunkingConfig
 import com.mediacache.VideoDownloadMode
@@ -363,6 +364,69 @@ class MediaCachePlugin : Plugin() {
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
         val key = call.getString("key") ?: return call.reject("key required")
         call.resolve(JSObject().put("value", cache.has(key)))
+    }
+
+    @PluginMethod
+    fun put(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        // url MAY be null — that signals a key-only put. The JS proxy
+        // already pre-flights the cacheKey requirement, but we re-check
+        // here so any direct native call still gets the same error
+        // shape every other SDK enforces.
+        val url = call.getString("url")
+        val opts = call.getObject("options") ?: JSObject()
+        val cacheKey = if (opts.has("cacheKey")) opts.getString("cacheKey") else null
+        if (url.isNullOrEmpty() && cacheKey.isNullOrEmpty()) {
+            return call.reject("put: cacheKey is required when url is null")
+        }
+        val dataB64 = call.getString("data") ?: ""
+
+        scope.launch(Dispatchers.IO) {
+            try {
+                val bytes = if (dataB64.isEmpty()) {
+                    ByteArray(0)
+                } else {
+                    android.util.Base64.decode(dataB64, android.util.Base64.DEFAULT)
+                }
+                val tagsArray = mutableListOf<String>()
+                opts.optJSONArray("tags")?.let { arr ->
+                    for (i in 0 until arr.length()) tagsArray.add(arr.getString(i))
+                }
+                val headersMap = mutableMapOf<String, String>()
+                opts.optJSONObject("headers")?.let { obj ->
+                    obj.keys().forEach { k -> headersMap[k] = obj.getString(k) }
+                }
+                val includeQs: Boolean? = if (opts.has("includeQueryString")) opts.optBoolean("includeQueryString", true) else null
+                val key = cache.putBlocking(
+                    url,
+                    bytes,
+                    PutOptions(
+                        strategy = mapStrategy(opts.optString("strategy", "cache-first")),
+                        ttl = if (opts.has("ttl")) opts.optLong("ttl") else null,
+                        cacheKey = cacheKey,
+                        ignoreServerHeaders = opts.optBoolean("ignoreServerHeaders", false),
+                        tags = tagsArray,
+                        headers = headersMap,
+                        pinned = opts.optBoolean("pinned", false),
+                        includeQueryString = includeQs,
+                        priority = mapPriority(opts.optString("priority", "normal")),
+                        retry = parseRetryConfig(opts.optJSONObject("retry")),
+                        credentials = if (opts.has("credentials")) opts.getString("credentials") else null,
+                        naming = if (opts.has("naming")) opts.getString("naming") else null,
+                        filename = if (opts.has("filename")) opts.getString("filename") else null,
+                        version = if (opts.has("version")) opts.getString("version") else null,
+                    ),
+                )
+                if (key.isEmpty()) {
+                    call.reject("put: native returned empty key")
+                } else {
+                    call.resolve(JSObject().put("key", key))
+                }
+            } catch (e: Exception) {
+                call.reject(e.message ?: "put failed")
+            }
+        }
     }
 
     @PluginMethod
@@ -1042,7 +1106,42 @@ class MediaCachePlugin : Plugin() {
         obj.put("cachedChunkCount", e.cachedChunkCount)
         if (e.evictionGranularity != null) obj.put("evictionGranularity", e.evictionGranularity)
         if (e.filename != null) obj.put("filename", e.filename)
+        // ── requestDefaults envelope ──────────────────────────────────
+        // Mirrors the wire shape emitted by the React Native bridge
+        // (`MediaCacheModule.kt` → `entryToMap`) and the Flutter plugin.
+        // Surfaces persistable [PutOptions] / [GetOptions] so JS-side
+        // consumers can replay the same request shape on a refetch.
+        val rd = JSObject()
+        val rdSrc = e.requestDefaults
+        rdSrc.strategy?.let { rd.put("strategy", strategyToWireString(it)) }
+        rdSrc.priority?.let { rd.put("priority", priorityToWireString(it)) }
+        rdSrc.ignoreServerHeaders?.let { rd.put("ignoreServerHeaders", it) }
+        rdSrc.includeQueryString?.let { rd.put("includeQueryString", it) }
+        rdSrc.credentials?.let { rd.put("credentials", it) }
+        rdSrc.naming?.let { rd.put("naming", it) }
+        rdSrc.headers?.takeIf { it.isNotEmpty() }?.let { headers ->
+            val h = JSObject()
+            for ((k, v) in headers) h.put(k, v)
+            rd.put("headers", h)
+        }
+        rd.put("refetchable", rdSrc.refetchable)
+        obj.put("requestDefaults", rd)
         return obj
+    }
+
+    private fun strategyToWireString(s: CacheStrategy): String = when (s) {
+        CacheStrategy.CACHE_FIRST -> "cache-first"
+        CacheStrategy.NETWORK_FIRST -> "network-first"
+        CacheStrategy.STALE_WHILE_REVALIDATE -> "stale-while-revalidate"
+        CacheStrategy.CACHE_ONLY -> "cache-only"
+        CacheStrategy.NETWORK_ONLY -> "network-only"
+    }
+
+    private fun priorityToWireString(p: DownloadPriority): String = when (p) {
+        DownloadPriority.HIGH -> "high"
+        DownloadPriority.NORMAL -> "normal"
+        DownloadPriority.LOW -> "low"
+        DownloadPriority.BACKGROUND -> "background"
     }
 
     private fun cleanupListenersForCache(cacheId: String) {

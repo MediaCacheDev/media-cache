@@ -88,6 +88,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     result.success(null)
                 }
                 "get" -> handleGet(call, result)
+                "put" -> handlePut(call, result)
                 "has" -> {
                     result.success(NativeBridge.has(call.long("cachePtr"), call.string("key")))
                 }
@@ -449,6 +450,49 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 tags, headerKeys, headerValues, null, pinned, includeQsInt,
                 retryConfigJson, priority
             )
+        }
+    }
+
+    private fun handlePut(call: MethodCall, result: MethodChannel.Result) {
+        val cachePtr = call.long("cachePtr")
+        val url = call.argument<String?>("url")
+        // Flutter's standard codec carries `Uint8List` as `ByteArray` on
+        // the JVM side — no base64 round-trip needed (only RN's old-arch
+        // JSON bridge does that). May be empty for metadata-only entries.
+        val data = call.argument<ByteArray>("data") ?: ByteArray(0)
+        val cacheKey = call.argument<String>("cacheKey")
+        val ttl = call.argument<Number>("ttl")?.toLong() ?: -1L
+        val ignoreServerHeaders = call.argument<Int>("ignoreServerHeaders") ?: 0
+        val tags = call.argument<List<String>>("tags")?.toTypedArray() ?: emptyArray()
+        val headerKeys = call.argument<List<String>>("headerKeys")?.toTypedArray() ?: emptyArray()
+        val headerValues = call.argument<List<String>>("headerValues")?.toTypedArray() ?: emptyArray()
+        val pinned = if (call.argument<Boolean>("pinned") == true) 1 else 0
+        val includeQueryString = call.argument<Boolean>("includeQueryString")
+        val includeQsInt = when (includeQueryString) { null -> -1; true -> 1; false -> 0 }
+        val retryConfigJson = call.argument<String>("retryConfigJson")
+        val strategy = call.argument<Int>("strategy") ?: 0
+        val priority = call.argument<Int>("priority") ?: 1
+        val credentials = call.argument<String>("credentials")
+        val naming = call.argument<String>("naming")
+        val filename = call.argument<String>("filename")
+        val version = call.argument<String>("version")
+
+        // Dart-side guards `cacheKey` for URL-less puts; mirror it here in
+        // case a future caller bypasses the Dart facade.
+        if ((url == null || url.isEmpty()) && (cacheKey == null || cacheKey.isEmpty())) {
+            result.error("PUT_INVALID",
+                "put() requires either a url or options.cacheKey", null)
+            return
+        }
+
+        runOffThread(result) {
+            val key = NativeBridge.put(
+                cachePtr, url, data, ttl, cacheKey, ignoreServerHeaders,
+                tags, headerKeys, headerValues, pinned, includeQsInt,
+                retryConfigJson, strategy, priority,
+                credentials, naming, filename, version,
+            )
+            key ?: throw IllegalStateException("mc_put failed")
         }
     }
 

@@ -100,6 +100,24 @@ object NativeBridge {
         priority: Int
     ): String
     external fun has(ptr: Long, key: String): Boolean
+
+    /**
+     * Insert a fully-formed blob (no fetch). Mirrors `MediaCache::put` in
+     * libmediacache and `MediaCache.put` on every other binding. URL-less
+     * puts (`url == null`) require [cacheKey] — the JNI returns `null`
+     * otherwise. The persistable subset of options is stored on the entry
+     * as request defaults and replayed by the 3-tier resolver on later
+     * refetches.
+     */
+    external fun put(
+        ptr: Long, url: String?, data: ByteArray?, ttl: Long,
+        cacheKey: String?, ignoreServerHeaders: Int,
+        tags: Array<String>, headerKeys: Array<String>, headerValues: Array<String>,
+        pinned: Int, includeQueryString: Int,
+        retryConfigJson: String?,
+        strategy: Int, priority: Int,
+        credentials: String?, naming: String?, filename: String?, version: String?
+    ): String?
     external fun invalidate(ptr: Long, key: String)
     external fun invalidateByTag(ptr: Long, tag: String): Int
     external fun syncCache(ptr: Long, removeOrphans: Boolean): String

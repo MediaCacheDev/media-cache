@@ -100,6 +100,53 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         dict[@"cachedChunkCount"] = @(0);
     }
     if (!e.filename.empty()) dict[@"filename"] = [NSString stringWithUTF8String:e.filename.c_str()];
+
+    // ── Persisted request defaults ─────────────────────────────────
+    // Mirrors the wire shape emitted by the Android JNI bridge
+    // (`appendRequestDefaultsJson`) and the RN bridge so the Dart-side
+    // `RequestDefaults.fromMap` parser sees identical keys regardless
+    // of platform. `refetchable` is derived from the entry's stored URL
+    // — `false` for entries inserted via key-only `put(null, ...)`.
+    NSMutableDictionary *rd = [NSMutableDictionary dictionary];
+    auto strategyToString = ^NSString*(int s) {
+        switch (s) {
+            case 0: return @"cache-first";
+            case 1: return @"network-first";
+            case 2: return @"stale-while-revalidate";
+            case 3: return @"cache-only";
+            case 4: return @"network-only";
+            default: return nil;
+        }
+    };
+    auto priorityToString = ^NSString*(int p) {
+        switch (p) {
+            case 0: return @"high";
+            case 1: return @"normal";
+            case 2: return @"low";
+            case 3: return @"background";
+            default: return nil;
+        }
+    };
+    NSString *sStr = strategyToString(e.strategy);
+    if (sStr) rd[@"strategy"] = sStr;
+    NSString *pStr = priorityToString(e.priority);
+    if (pStr) rd[@"priority"] = pStr;
+    if (e.ignoreServerHeaders == 0) rd[@"ignoreServerHeaders"] = @NO;
+    else if (e.ignoreServerHeaders == 1) rd[@"ignoreServerHeaders"] = @YES;
+    if (e.includeQueryString == 0) rd[@"includeQueryString"] = @NO;
+    else if (e.includeQueryString == 1) rd[@"includeQueryString"] = @YES;
+    if (!e.credentials.empty()) rd[@"credentials"] = [NSString stringWithUTF8String:e.credentials.c_str()];
+    if (!e.naming.empty()) rd[@"naming"] = [NSString stringWithUTF8String:e.naming.c_str()];
+    if (!e.requestHeaders.empty()) {
+        NSMutableDictionary *headers = [NSMutableDictionary dictionary];
+        for (const auto& kv : e.requestHeaders) {
+            headers[[NSString stringWithUTF8String:kv.first.c_str()]] =
+                [NSString stringWithUTF8String:kv.second.c_str()];
+        }
+        rd[@"headers"] = [headers copy];
+    }
+    rd[@"refetchable"] = @(!e.url.empty());
+    dict[@"requestDefaults"] = [rd copy];
     return [dict copy];
 }
 
@@ -153,6 +200,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             result(nil);
         }
         else if ([m isEqualToString:@"get"])                     { [self handleGet:args result:result]; }
+        else if ([m isEqualToString:@"put"])                     { [self handlePut:args result:result]; }
         else if ([m isEqualToString:@"has"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
             result(@(cache->has(std::string([strArg(args, @"key") UTF8String]))));
@@ -609,6 +657,134 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         } @catch (NSException *ex) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 result([FlutterError errorWithCode:@"NATIVE_ERROR"
+                                           message:ex.reason
+                                           details:nil]);
+            });
+        }
+    });
+}
+
+#pragma mark - put
+
+- (void)handlePut:(NSDictionary *)args result:(FlutterResult)result {
+    auto* cache = toCache(llArg(args, @"cachePtr"));
+
+    // `url` may be NSNull / nil — that signals a key-only put. The Dart
+    // facade already enforces `cacheKey` in that case, but we re-check
+    // here so any future caller bypassing the Dart facade still gets a
+    // structured error rather than a silent empty-key result.
+    id urlObj = args[@"url"];
+    NSString *url = ([urlObj isKindOfClass:[NSString class]]) ? (NSString *)urlObj : nil;
+    NSString *cacheKey = nil;
+    if ([args[@"cacheKey"] isKindOfClass:[NSString class]]) {
+        cacheKey = (NSString *)args[@"cacheKey"];
+    }
+    if ((url == nil || url.length == 0) && (cacheKey == nil || cacheKey.length == 0)) {
+        result([FlutterError errorWithCode:@"PUT_INVALID"
+                                   message:@"put() requires either a url or options.cacheKey"
+                                   details:nil]);
+        return;
+    }
+
+    // Flutter's standard codec carries `Uint8List` as `FlutterStandardTypedData`
+    // on the iOS side, with the bytes living in `.data` (NSData). May be
+    // empty for metadata-only entries.
+    FlutterStandardTypedData *blob = nil;
+    if ([args[@"data"] isKindOfClass:[FlutterStandardTypedData class]]) {
+        blob = (FlutterStandardTypedData *)args[@"data"];
+    }
+    NSData *bytes = blob ? blob.data : [NSData data];
+
+    mediacache::GetOptions opts;
+    opts.strategy = static_cast<mediacache::CacheStrategy>(intArg(args, @"strategy", 0));
+    opts.strategySet = intArg(args, @"strategySet", 1) != 0;
+    {
+        id ttlVal = args[@"ttl"];
+        opts.ttl = (ttlVal && ttlVal != [NSNull null]) ? [ttlVal longLongValue] : -1;
+    }
+    opts.ignoreServerHeaders = intArg(args, @"ignoreServerHeaders", 0) != 0;
+    opts.ignoreServerHeadersTri = opts.ignoreServerHeaders ? 1 : 0;
+
+    if (cacheKey) opts.cacheKey = cacheKey.UTF8String;
+
+    NSArray *tags = args[@"tags"];
+    if ([tags isKindOfClass:[NSArray class]]) {
+        for (NSString *tag in tags) {
+            if ([tag isKindOfClass:[NSString class]]) opts.tags.push_back(tag.UTF8String);
+        }
+    }
+
+    NSArray *hk = args[@"headerKeys"];
+    NSArray *hv = args[@"headerValues"];
+    if ([hk isKindOfClass:[NSArray class]] && [hv isKindOfClass:[NSArray class]]
+            && hk.count == hv.count) {
+        for (NSUInteger i = 0; i < hk.count; i++) {
+            opts.headers[std::string([hk[i] UTF8String])] = std::string([hv[i] UTF8String]);
+        }
+    }
+
+    id pinnedVal = args[@"pinned"];
+    if (pinnedVal && pinnedVal != [NSNull null]) opts.pinned = [pinnedVal boolValue];
+
+    id priorityVal = args[@"priority"];
+    if (priorityVal && priorityVal != [NSNull null]) {
+        int p = [priorityVal intValue];
+        if (p >= 0 && p <= 3) {
+            opts.priority = static_cast<mediacache::DownloadPriority>(p);
+            opts.prioritySet = intArg(args, @"prioritySet", 1) != 0;
+        }
+    } else {
+        opts.prioritySet = false;
+    }
+
+    id iqsVal = args[@"includeQueryString"];
+    if (iqsVal && iqsVal != [NSNull null]) opts.includeQueryString = [iqsVal boolValue] ? 1 : 0;
+
+    {
+        NSString *retryJson = args[@"retryConfigJson"];
+        if ([retryJson isKindOfClass:[NSString class]] && retryJson.length > 0) {
+            mediacache::RetryPolicy merged = cache->retryPolicy();
+            if (mediacache::parseRetryPolicyJson(
+                    std::string_view([retryJson UTF8String], retryJson.length),
+                    merged)) {
+                opts.retry = merged;
+            }
+        }
+    }
+
+    if ([args[@"credentials"] isKindOfClass:[NSString class]])
+        opts.credentials = [(NSString *)args[@"credentials"] UTF8String];
+    if ([args[@"naming"] isKindOfClass:[NSString class]])
+        opts.naming = [(NSString *)args[@"naming"] UTF8String];
+    if ([args[@"filename"] isKindOfClass:[NSString class]])
+        opts.filename = [(NSString *)args[@"filename"] UTF8String];
+    if ([args[@"version"] isKindOfClass:[NSString class]])
+        opts.version = [(NSString *)args[@"version"] UTF8String];
+
+    std::string urlCxx = (url && url.length > 0) ? std::string(url.UTF8String) : std::string();
+
+    // Same `workQueue` rationale as `handleGet:` — `put()` shares the
+    // leader gate so let the C++ core race concurrent inserts on a
+    // background queue rather than serialising on Flutter's main thread.
+    dispatch_async(self.workQueue, ^{
+        @try {
+            std::string key = cache->put(
+                urlCxx,
+                static_cast<const uint8_t*>(bytes.bytes),
+                static_cast<size_t>(bytes.length),
+                opts);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (key.empty()) {
+                    result([FlutterError errorWithCode:@"PUT_FAILED"
+                                               message:@"put() returned empty key"
+                                               details:nil]);
+                } else {
+                    result([NSString stringWithUTF8String:key.c_str()]);
+                }
+            });
+        } @catch (NSException *ex) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                result([FlutterError errorWithCode:@"PUT_ERROR"
                                            message:ex.reason
                                            details:nil]);
             });

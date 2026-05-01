@@ -92,6 +92,59 @@ static NSDictionary* metricsToDict(const mediacache::CacheMetrics& m) {
     };
 }
 
+// Maps the C++ `CacheStrategy` enum (int) to the wire string the JS layer
+// expects on `entry.requestDefaults.strategy`. Mirrors the Android Kotlin
+// `strategyToString` helper to keep the JSON shape symmetric across SDKs.
+static NSString* strategyIntToString(int s) {
+    switch (s) {
+        case 0: return @"cache-first";
+        case 1: return @"network-first";
+        case 2: return @"stale-while-revalidate";
+        case 3: return @"cache-only";
+        case 4: return @"network-only";
+        default: return nil;
+    }
+}
+
+static NSString* priorityIntToString(int p) {
+    switch (p) {
+        case 0: return @"high";
+        case 1: return @"normal";
+        case 2: return @"low";
+        case 3: return @"background";
+        default: return nil;
+    }
+}
+
+// Build the JS-facing `requestDefaults` sub-dict from a C++ `CacheEntry`.
+// Mirrors the Android Kotlin `entryToMap` block and the Swift `_entryFromObj`
+// path — same keys, same omit-when-unset semantics. `refetchable` is
+// derived from the entry having a non-empty stored URL (chunk entries
+// inherit their parent's URL, so we surface it for them too).
+static NSDictionary* requestDefaultsDict(const mediacache::CacheEntry& e) {
+    NSMutableDictionary *rd = [NSMutableDictionary dictionary];
+    NSString *strategyStr = strategyIntToString(e.strategy);
+    if (strategyStr) rd[@"strategy"] = strategyStr;
+    NSString *priorityStr = priorityIntToString(e.priority);
+    if (priorityStr) rd[@"priority"] = priorityStr;
+    if (e.ignoreServerHeaders == 0) rd[@"ignoreServerHeaders"] = @NO;
+    else if (e.ignoreServerHeaders == 1) rd[@"ignoreServerHeaders"] = @YES;
+    if (e.includeQueryString == 0) rd[@"includeQueryString"] = @NO;
+    else if (e.includeQueryString == 1) rd[@"includeQueryString"] = @YES;
+    if (!e.credentials.empty()) rd[@"credentials"] = [NSString stringWithUTF8String:e.credentials.c_str()];
+    if (!e.naming.empty()) rd[@"naming"] = [NSString stringWithUTF8String:e.naming.c_str()];
+    if (!e.requestHeaders.empty()) {
+        NSMutableDictionary *headers = [NSMutableDictionary dictionary];
+        for (const auto& kv : e.requestHeaders) {
+            headers[[NSString stringWithUTF8String:kv.first.c_str()]] =
+                [NSString stringWithUTF8String:kv.second.c_str()];
+        }
+        rd[@"headers"] = [headers copy];
+    }
+    rd[@"refetchable"] = @(!e.url.empty());
+    return [rd copy];
+}
+
 static NSDictionary* entryToDict(const mediacache::CacheEntry& e) {
     NSMutableDictionary *dict = [NSMutableDictionary dictionaryWithDictionary:@{
         @"key": [NSString stringWithUTF8String:e.key.c_str()],
@@ -110,6 +163,7 @@ static NSDictionary* entryToDict(const mediacache::CacheEntry& e) {
         dict[@"evictionGranularity"] = [NSString stringWithUTF8String:e.evictionGranularity.c_str()];
     }
     if (!e.filename.empty()) dict[@"filename"] = [NSString stringWithUTF8String:e.filename.c_str()];
+    dict[@"requestDefaults"] = requestDefaultsDict(e);
     return [dict copy];
 }
 
@@ -141,7 +195,103 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         dict[@"cachedChunkCount"] = @(0);
     }
     if (!e.filename.empty()) dict[@"filename"] = [NSString stringWithUTF8String:e.filename.c_str()];
+    dict[@"requestDefaults"] = requestDefaultsDict(e);
     return [dict copy];
+}
+
+// Shared marshaller for `mediacache::GetOptions` from the JS bridge's
+// NSDictionary. Used by both `get()` (network/refetch path) and `put()`
+// (last-write-wins persistence into the entry's `requestDefaults`).
+//
+// Honours the same tristate / sentinel conventions the C-API uses:
+//   - `strategySet` / `prioritySet` flag on the C++ struct so the resolver
+//     can distinguish "JS did not set this" from "JS set it to default".
+//   - `ignoreServerHeadersTri` / `includeQueryString` map `undefined` to
+//     `-1` so the 3-tier merge falls through to entry/cache config.
+//
+// Per-request retry overrides are shallow-merged onto the cache-level
+// policy so any field the caller omits keeps the cache default — same
+// rule the C-API and Android JNI follow.
+static mediacache::GetOptions optsFromDict(NSDictionary *options, mediacache::MediaCache *cache) {
+    mediacache::GetOptions opts;
+    if (!options || (id)options == [NSNull null]) return opts;
+
+    if (options[@"strategy"]) {
+        opts.strategy = static_cast<mediacache::CacheStrategy>([options[@"strategy"] intValue]);
+        opts.strategySet = true;
+    }
+    opts.ttl = options[@"ttl"] ? [options[@"ttl"] longLongValue] : -1;
+
+    if (options[@"ignoreServerHeaders"]) {
+        BOOL b = [options[@"ignoreServerHeaders"] boolValue];
+        opts.ignoreServerHeaders = b;
+        opts.ignoreServerHeadersTri = b ? 1 : 0;
+    }
+
+    NSString *cacheKey = options[@"cacheKey"];
+    if ([cacheKey isKindOfClass:[NSString class]]) opts.cacheKey = cacheKey.UTF8String;
+
+    NSArray<NSString *> *tags = options[@"tags"];
+    if (tags.count > 0) {
+        for (NSString *tag in tags) {
+            if ([tag isKindOfClass:[NSString class]]) opts.tags.push_back(tag.UTF8String);
+        }
+    }
+
+    NSDictionary<NSString *, NSString *> *headers = options[@"headers"];
+    if (headers.count > 0) {
+        for (NSString *hKey in headers) {
+            id v = headers[hKey];
+            if ([v isKindOfClass:[NSString class]]) {
+                opts.headers[hKey.UTF8String] = ((NSString *)v).UTF8String;
+            }
+        }
+    }
+
+    opts.pinned = options[@"pinned"] ? [options[@"pinned"] boolValue] : false;
+
+    if (options[@"priority"]) {
+        int p = [options[@"priority"] intValue];
+        if (p >= 0 && p <= 3) {
+            opts.priority = static_cast<mediacache::DownloadPriority>(p);
+            opts.prioritySet = true;
+        }
+    }
+
+    if (options[@"includeQueryString"]) {
+        opts.includeQueryString = [options[@"includeQueryString"] boolValue] ? 1 : 0;
+    }
+
+    {
+        NSString *retryJson = options[@"retryConfigJson"];
+        if ([retryJson isKindOfClass:[NSString class]] && retryJson.length > 0) {
+            mediacache::RetryPolicy merged = cache ? cache->retryPolicy() : mediacache::RetryPolicy{};
+            if (mediacache::parseRetryPolicyJson(
+                    std::string_view([retryJson UTF8String], retryJson.length),
+                    merged)) {
+                opts.retry = merged;
+            }
+        }
+    }
+
+    NSString *credentials = options[@"credentials"];
+    if ([credentials isKindOfClass:[NSString class]] && credentials.length > 0) {
+        opts.credentials = credentials.UTF8String;
+    }
+    NSString *naming = options[@"naming"];
+    if ([naming isKindOfClass:[NSString class]] && naming.length > 0) {
+        opts.naming = naming.UTF8String;
+    }
+    NSString *filename = options[@"filename"];
+    if ([filename isKindOfClass:[NSString class]] && filename.length > 0) {
+        opts.filename = filename.UTF8String;
+    }
+    NSString *version = options[@"version"];
+    if ([version isKindOfClass:[NSString class]] && version.length > 0) {
+        opts.version = version.UTF8String;
+    }
+
+    return opts;
 }
 
 static NSString* resolveBasePath(NSString *name, NSString *location) {
@@ -573,63 +723,7 @@ RCT_EXPORT_METHOD(get:(double)instanceId
     // observe `cacheHit` instead of `cacheMiss`.
     dispatch_async(MCGetQueue(), ^{
         @try {
-            mediacache::GetOptions opts;
-            opts.strategy = static_cast<mediacache::CacheStrategy>(
-                options[@"strategy"] ? [options[@"strategy"] intValue] : 0);
-            opts.ttl = options[@"ttl"] ? [options[@"ttl"] longLongValue] : -1;
-            opts.ignoreServerHeaders = options[@"ignoreServerHeaders"]
-                ? [options[@"ignoreServerHeaders"] boolValue] : false;
-
-            NSString *cacheKey = options[@"cacheKey"];
-            if (cacheKey) opts.cacheKey = cacheKey.UTF8String;
-
-            NSArray<NSString *> *tags = options[@"tags"];
-            if (tags.count > 0) {
-                for (NSString *tag in tags) {
-                    opts.tags.push_back(tag.UTF8String);
-                }
-            }
-
-            NSDictionary<NSString *, NSString *> *headers = options[@"headers"];
-            if (headers.count > 0) {
-                for (NSString *hKey in headers) {
-                    opts.headers[hKey.UTF8String] = headers[hKey].UTF8String;
-                }
-            }
-
-            opts.pinned = options[@"pinned"] ? [options[@"pinned"] boolValue] : false;
-
-            // Per-request download priority (Bucket B5 — closes the gap where
-            // the JS layer was sending an int but the bridge wasn't reading it).
-            // JS maps 'high'/'normal'/'low'/'background' → 0/1/2/3 (see
-            // PRIORITY_MAP in MediaCache.ts), matching the C++ DownloadPriority
-            // enum order. Anything outside 0..3 falls through to the C++ default
-            // (Normal) — same range check the JNI bridge uses on Android.
-            if (options[@"priority"]) {
-                int p = [options[@"priority"] intValue];
-                if (p >= 0 && p <= 3) {
-                    opts.priority = static_cast<mediacache::DownloadPriority>(p);
-                }
-            }
-
-            if (options[@"includeQueryString"]) {
-                opts.includeQueryString = [options[@"includeQueryString"] boolValue] ? 1 : 0;
-            }
-
-            // Per-request retry override — shallow-merge cache-level policy
-            // with the caller-provided JSON so omitted fields keep defaults.
-            {
-                NSString *retryJson = options[@"retryConfigJson"];
-                if ([retryJson isKindOfClass:[NSString class]] && retryJson.length > 0) {
-                    mediacache::RetryPolicy merged = cache->retryPolicy();
-                    if (mediacache::parseRetryPolicyJson(
-                            std::string_view([retryJson UTF8String], retryJson.length),
-                            merged)) {
-                        opts.retry = merged;
-                    }
-                }
-            }
-
+            mediacache::GetOptions opts = optsFromDict(options, cache);
             auto r = cache->get(std::string(url.UTF8String), opts);
 
             if (r.uri.empty() && !r.fromCache && r.sizeBytes == 0) {
@@ -644,6 +738,61 @@ RCT_EXPORT_METHOD(get:(double)instanceId
             }
         } @catch (NSException *exception) {
             reject(@"CACHE_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+RCT_EXPORT_METHOD(put:(double)instanceId
+                  url:(NSString *)url
+                  dataBase64:(NSString *)dataBase64
+                  options:(NSDictionary *)options
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    auto* cache = [self cacheForInstance:(int)instanceId];
+    if (!cache) {
+        reject(@"PUT_ERROR", @"Invalid instance", nil);
+        return;
+    }
+    // Same `MCGetQueue` rationale as `get()` — `put()` shares the leader
+    // gate (a leader put can fan a single fetch out to multiple followers
+    // arriving via concurrent JS calls) and we want followers to actually
+    // race the leader at the C++ layer rather than serialise behind it.
+    dispatch_async(MCGetQueue(), ^{
+        @try {
+            // URL nullability matches the cross-SDK `put(url|null, ...)`
+            // contract: null/empty means "key-only entry" — no refetch URL
+            // is persisted, and `cacheKey` is mandatory in `options` (the
+            // C++ core enforces this and returns an empty key on failure).
+            BOOL hasUrl = [url isKindOfClass:[NSString class]] && url.length > 0;
+            NSString *cacheKey = options[@"cacheKey"];
+            BOOL hasCacheKey = [cacheKey isKindOfClass:[NSString class]] && cacheKey.length > 0;
+            if (!hasUrl && !hasCacheKey) {
+                reject(@"PUT_INVALID",
+                       @"put() requires either a url or options.cacheKey", nil);
+                return;
+            }
+
+            NSData *bytes = [[NSData alloc] initWithBase64EncodedString:dataBase64
+                                                                options:NSDataBase64DecodingIgnoreUnknownCharacters];
+            if (!bytes) {
+                reject(@"PUT_INVALID", @"data base64 decoding failed", nil);
+                return;
+            }
+
+            mediacache::GetOptions opts = optsFromDict(options, cache);
+            std::string urlStr = hasUrl ? std::string(url.UTF8String) : std::string();
+            std::string key = cache->put(
+                urlStr,
+                static_cast<const uint8_t*>(bytes.bytes),
+                static_cast<size_t>(bytes.length),
+                opts);
+            if (key.empty()) {
+                reject(@"PUT_FAILED", @"put() returned empty key", nil);
+                return;
+            }
+            resolve([NSString stringWithUTF8String:key.c_str()]);
+        } @catch (NSException *exception) {
+            reject(@"PUT_ERROR", exception.reason, nil);
         }
     });
 }

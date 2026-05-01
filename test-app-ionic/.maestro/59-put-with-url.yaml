@@ -1,0 +1,21 @@
+# Dispatches op 'put-with-url'. Verifies that `MediaCache.put(url, data)`
+# stores a complete entry against the given URL and that subsequent
+# `getEntry(key)` returns it with `complete=true`, `totalSize=8`, and
+# `requestDefaults.refetchable=true` (the URL was persisted so the
+# strategy engine can refetch on expiry). Capacitor parity test for
+# the cross-SDK `.put()` rollout — equivalent native cases live in
+# MediaCachePutTests.swift, MediaCachePutInstrumentedTest.kt, the
+# Flutter `put_test.dart` integration test, and the RN `put-with-url`
+# Detox op. Closed by the cross-sdk_put_method plan.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/put-with-url"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 25000
+- assertVisible: "RESULT OK"

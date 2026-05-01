@@ -23,7 +23,7 @@ import { DownloadQueue } from "./queue.js";
 import { EvictionManager } from "./eviction.js";
 import { RangeStore } from "./range-store.js";
 import { createEvictionPolicy, type EvictionPolicy } from "./eviction-policy.js";
-import { resolveWithStrategy } from "./strategies.js";
+import { resolveWithStrategy, applyRequestDefaultsToEntry } from "./strategies.js";
 import { resolveCacheKey } from "./cache-key.js";
 import { createLogger } from "./logger.js";
 import { ConfigError } from "./errors.js";
@@ -196,7 +196,12 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     maybeOptions?: CacheRequestOptions
   ): DownloadHandle {
     const { url, options } = resolveGetArgs(urlOrOptions, maybeOptions);
-    const priority = options.priority ?? "normal";
+    // Note: don't synthesize a default priority here — that would clobber a
+    // stored entry.priority via applyRequestDefaultsToEntry on a bare get().
+    // The strategy engine + queue resolve the effective priority via
+    // resolveFetchContext (call > entry > "normal"). Forwarding stays explicit
+    // when the caller passed one.
+    const priority = options.priority;
     const key = resolveCacheKey(url, options, config);
 
     const revalidation: { promise?: Promise<import("./types.js").CachedMedia | null> } = {};
@@ -242,8 +247,8 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
       const optionsWithSignal: CacheRequestOptions = {
         ...options,
         signal: outerAbort.signal,
-        priority,
       };
+      if (priority !== undefined) optionsWithSignal.priority = priority;
 
       // §Plugin-v2: fires once per get() call, before key-resolution /
       // cache lookup / network. Plugins wanting early-exit on a specific
@@ -304,21 +309,43 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
   }
 
   async function put(
-    url: string,
-    data: ArrayBuffer,
-    options?: { cacheKey?: string; ttl?: number; tags?: string[] }
+    url: string | null,
+    data: ArrayBuffer | Uint8Array,
+    options: CacheRequestOptions = {}
   ): Promise<string> {
+    if (url == null && !options.cacheKey) {
+      throw new Error("put: cacheKey required when url is null");
+    }
+
     await ensureInitialized();
     touchActivity();
-    const key = options?.cacheKey ?? resolveCacheKey(url, {}, config);
 
-    await config.storage.write(key, data);
+    const key =
+      options.cacheKey ?? resolveCacheKey(url as string, options, config);
+    const storedUrl = url ?? "";
+    const filename = options.filename ?? key;
 
-    const entry = metadata.createEntry(key, url, key, {
-      size: data.byteLength,
-      ttl: options?.ttl,
-      tags: options?.tags,
+    const buffer = data instanceof Uint8Array
+      ? (data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer)
+      : data;
+
+    const ct = (options.headers?.["Content-Type"] ?? options.headers?.["content-type"]) as string | undefined;
+    await config.storage.write(key, buffer, ct ? { contentType: ct } : undefined);
+
+    const entry = metadata.createEntry(key, storedUrl, filename, {
+      strategy: options.strategy,
+      ttl: options.ttl,
+      tags: options.tags,
+      version: options.version,
+      contentType: ct ?? null,
+      size: buffer.byteLength,
+      totalBytes: buffer.byteLength,
+      headers: options.headers,
     });
+
+    if (options.pinned) entry.pinned = true;
+    applyRequestDefaultsToEntry(entry, options);
+
     metadata.set(key, entry);
     await metadata.persist();
 
@@ -326,7 +353,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
       type: "cacheStored",
       timestamp: Date.now(),
       key,
-      url,
+      url: storedUrl,
     });
 
     await eviction.enforceSizeLimit();

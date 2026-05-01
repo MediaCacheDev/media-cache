@@ -1,0 +1,20 @@
+# Dispatches op 'put-without-url'. Verifies that `MediaCache.put(null,
+# data, { cacheKey })` stores a complete, key-only entry whose
+# `requestDefaults.refetchable` is false — the strategy engine MUST
+# NOT attempt a network refetch when this entry expires. Capacitor
+# parity test for the cross-SDK `.put()` rollout — equivalent native
+# cases live in MediaCachePutTests.swift, MediaCachePutInstrumentedTest.kt,
+# the Flutter `put_test.dart` integration test, and the RN
+# `put-without-url` Detox op. Closed by the cross-sdk_put_method plan.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/put-without-url"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 25000
+- assertVisible: "RESULT OK"

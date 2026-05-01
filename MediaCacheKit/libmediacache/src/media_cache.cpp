@@ -1,5 +1,7 @@
 #include <mediacache/media_cache.h>
+#include <mediacache/cache_key.h>
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <sys/stat.h>
 
@@ -213,6 +215,77 @@ void MediaCache::getAsync(const std::string& url, const GetOptions& opts,
             if (onComplete) onComplete(std::move(result));
         },
         std::move(onError));
+}
+
+std::string MediaCache::put(const std::string& urlOrEmpty,
+                            const uint8_t* data, size_t size,
+                            const GetOptions& opts) {
+    // URL-less puts require an explicit cacheKey.
+    if (urlOrEmpty.empty() && opts.cacheKey.empty()) {
+        return std::string{};
+    }
+
+    std::string key = opts.cacheKey;
+    if (key.empty()) {
+        bool includeQs = (opts.includeQueryString >= 0)
+            ? (opts.includeQueryString != 0)
+            : config_.includeQueryString;
+        key = normalizeUrl(urlOrEmpty, includeQs);
+    }
+
+    // Write the bytes as a single range starting at offset 0. Mark the file
+    // as a complete blob — no more ranges expected.
+    store_->writeRange(key, 0, data, size);
+
+    auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+
+    CacheEntry entry;
+    auto existing = index_->get(key);
+    if (existing.has_value()) {
+        // Preserve key fields users care about across a same-key put().
+        entry = *existing;
+    } else {
+        entry.createdAt = now;
+        entry.score = 1.0;
+        entry.accessCount = 1;
+    }
+    entry.key = key;
+    entry.url = urlOrEmpty;
+    entry.totalSize = static_cast<int64_t>(size);
+    entry.cachedBytes = static_cast<int64_t>(size);
+    entry.cachedPercent = 100.0;
+    entry.lastAccessedAt = now;
+    entry.complete = true;
+    if (!opts.filename.empty()) entry.filename = opts.filename;
+
+    // TTL: opts.ttl > -1 wins; opts.ttl == 0 means "expire immediately".
+    if (opts.ttl != kTtlUnset) {
+        entry.expiresAt = now + opts.ttl * 1000;
+    } else if (config_.defaultTTL != kTtlUnset) {
+        entry.expiresAt = now + config_.defaultTTL * 1000;
+    } else {
+        entry.expiresAt = 0;  // no expiry
+    }
+
+    if (!opts.tags.empty()) entry.tags = opts.tags;
+    if (opts.pinned) entry.pinned = true;
+
+    // Persist the full request-defaults bundle for replay on later refetches.
+    applyRequestDefaultsToEntry(entry, opts);
+
+    index_->put(entry);
+
+    if (events_) {
+        CacheEvent ev{};
+        ev.type = EventType::CacheStored;
+        ev.key = key;
+        ev.sizeBytes = static_cast<int64_t>(size);
+        events_->emit(ev);
+    }
+
+    eviction_->enforceSizeLimit();
+    return key;
 }
 
 bool MediaCache::has(const std::string& key) {

@@ -9,6 +9,7 @@ import { createMediaCache } from "../media-cache.js";
 import type {
   MediaCacheBackend,
   BackendGetOptions,
+  BackendPutOptions,
   BackendCachedMedia,
   BackendCacheStats,
   BackendCacheMetrics,
@@ -98,6 +99,19 @@ export class JsBackend implements MediaCacheBackend {
 
     promise.cancel = () => handle.cancel();
     return promise;
+  }
+
+  put(
+    url: string | null,
+    data: ArrayBuffer | Uint8Array,
+    options?: BackendPutOptions,
+  ): Promise<string> {
+    // Pass through to the JS engine — its `put()` already implements the
+    // URL-less branch + request-defaults persistence + 3-tier resolver,
+    // so this is a thin adapter that just widens `BackendPutOptions`
+    // back to the engine's `CacheRequestOptions`. Any backend-only field
+    // additions land here without touching the engine.
+    return this._cache.put(url, data, options);
   }
 
   has(key: string): Promise<boolean> {

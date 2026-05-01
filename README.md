@@ -3563,6 +3563,64 @@ On iOS, AVPlayer manages its own buffer window natively. The cache responds to A
 
 ---
 
+## Inserting Entries Manually — `put()`
+
+Most callers reach for `get(url)` and let the cache handle the fetch. `put(url, data, options)` is the escape hatch for the cases where you already have the bytes in hand and just want them on disk:
+
+- assets shipped inside your app bundle that you want addressable through the same `cache.get(...)` surface as remote assets,
+- responses you fetched yourself (e.g. behind a custom auth layer the cache can't see),
+- pre-warming a cache from a server-signed payload during boot.
+
+```ts
+// Bytes you already have. They cross the bridge once and live on disk
+// from then on — no fetch, no refetch unless the entry expires.
+const arrayBuffer = await someBundleLoader();
+await cache.put("https://cdn.example.com/asset.bin", arrayBuffer, {
+  strategy: "stale-while-revalidate",
+  headers: { Authorization: "Bearer xyz" },
+  ttl: 86_400, // seconds
+});
+```
+
+### URL is optional — pass `null` for key-only entries
+
+When you don't have a refetch URL (e.g. the bytes came from a one-shot signed-URL endpoint, or there simply is no canonical URL), pass `null` and supply `cacheKey` instead. Key-only entries are **never refetched** — once they expire, eviction simply removes them.
+
+```ts
+await cache.put(null, arrayBuffer, { cacheKey: "intro-video" });
+// later
+const cached = await cache.get("intro-video", { strategy: "cache-only" });
+```
+
+Passing `null` without `cacheKey` throws synchronously on every binding (web, RN, Flutter, Capacitor, Swift, Kotlin) — the cache has nothing to address the entry by.
+
+### Options persist on the entry — last-write-wins
+
+Whatever `CacheRequestOptions` you pass to `put()` (or `get()`) are stored on the resulting `CacheEntry` as **request defaults**. The next time the cache fetches that URL — for SWR revalidation, TTL refetch, or on-demand `get()` — those defaults are replayed via a 3-tier resolver:
+
+```
+call-level options  >  entry.requestDefaults  >  cache-level config
+```
+
+So a `put()` with `headers: { Authorization: "Bearer xyz" }` keeps that auth header on every later refetch — without the calling code having to remember to re-supply it. A subsequent `get(url, { headers: { ... } })` overrides the persisted defaults for that one call, then writes the merged result back as the new defaults (last-write-wins).
+
+`resolveSignedUrl` is the only request option that **isn't** persisted — it's a JS function, not serialisable. It stays a cache-level config (or per-call) only.
+
+### Cross-platform shape
+
+| Surface       | Signature                                                                 |
+|---------------|---------------------------------------------------------------------------|
+| TypeScript    | `cache.put(url \| null, ArrayBuffer \| Uint8Array, options?)`              |
+| React Native  | identical — bytes serialised as base64 over the bridge                     |
+| Flutter       | `cache.put(url, Uint8List, options: PutOptions(...))`                     |
+| Capacitor     | `MediaCache.put({ cacheId, url, data: Uint8Array \| ArrayBuffer, options })` |
+| Swift         | `try cache.put(url, data: Data, options: PutOptions(...))`                |
+| Kotlin        | `cache.put(url, byteArray, PutOptions(...))` (or `putBlocking(...)`)      |
+
+All bindings enforce the same `cacheKey-required-when-url-is-null` rule and surface the persisted defaults via `entry.requestDefaults` (or `RequestDefaults` on Swift/Kotlin/Flutter).
+
+---
+
 ## Eviction & Expiry
 
 MediaCache supports pluggable eviction policies. The eviction policy is an **object** that you pass at configuration time — just like `storage`. Three built-in policies are provided, and you can implement the `EvictionPolicy` interface to create your own.

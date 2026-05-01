@@ -45,6 +45,18 @@ export interface Spec extends TurboModule {
 
   // Main API
   get(instanceId: number, url: string, options: Object): Promise<Object>;
+  /**
+   * Insert or replace a cache entry from caller-provided bytes.
+   *
+   * The native side accepts either a `url` (used as the default refetch URL
+   * for SWR/expiry) or `null` for purely-key-addressed entries. Binary data
+   * crosses the bridge as a base64 string for the same reasons described on
+   * `readBytes` above — keep one bridge-friendly path that works on both
+   * arches and engines.
+   *
+   * Resolves with the entry's `key` so callers can immediately store/lookup.
+   */
+  put(instanceId: number, url: string | null, dataBase64: string, options: Object): Promise<string>;
   has(instanceId: number, key: string): Promise<boolean>;
   invalidate(instanceId: number, key: string): Promise<void>;
   pin(instanceId: number, key: string): Promise<void>;

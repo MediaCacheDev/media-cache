@@ -1678,6 +1678,121 @@ const TestRunnerPage: React.FC = () => {
         }
       },
     },
+    // ── put() Maestro ops ─────────────────────────────────────────────
+    //
+    // Mirror the §put-* rows in TEST_MATRIX.md. Each op exercises one
+    // branch of the cross-SDK `MediaCache.put` contract end-to-end
+    // through the Capacitor bridge (JS proxy → native plugin → C++
+    // engine on iOS/Android, JS engine on web). Matches the
+    // `put-with-url`, `put-without-url` and `put-persists-defaults`
+    // ops in test-app-rn for cross-binding parity.
+    {
+      id: 'put-with-url',
+      label: 'put: stores entry against url and key is round-trippable',
+      fn: async (): Promise<Result> => {
+        const { cacheId: sId } = await MediaCache.create({
+          config: { name: `put_url_${Date.now()}` },
+        });
+        try {
+          const data = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+          const { key } = await MediaCache.put({
+            cacheId: sId,
+            url: `${TEST_URL_A}?put=${Date.now()}`,
+            data,
+          });
+          const entry = await MediaCache.getEntry({ cacheId: sId, key });
+          return {
+            ok:
+              entry != null &&
+              entry.complete === true &&
+              entry.totalSize === 8 &&
+              entry.requestDefaults?.refetchable === true,
+            data: {
+              key,
+              totalSize: entry?.totalSize,
+              complete: entry?.complete,
+              refetchable: entry?.requestDefaults?.refetchable,
+            },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
+    {
+      id: 'put-without-url',
+      label: 'put: cacheKey-only entry (no refetch URL)',
+      fn: async (): Promise<Result> => {
+        const { cacheId: sId } = await MediaCache.create({
+          config: { name: `put_keyless_${Date.now()}` },
+        });
+        try {
+          const data = new Uint8Array([10, 20, 30, 40]);
+          const { key } = await MediaCache.put({
+            cacheId: sId,
+            url: null,
+            data,
+            options: { cacheKey: 'put-keyless' },
+          });
+          const entry = await MediaCache.getEntry({ cacheId: sId, key });
+          return {
+            // Empty URL is the cross-SDK signal that the strategy
+            // engine must NOT attempt a network refetch when this
+            // entry expires. `refetchable` should track the same.
+            ok:
+              entry != null &&
+              entry.complete === true &&
+              entry.totalSize === 4 &&
+              entry.requestDefaults?.refetchable === false &&
+              (!entry.url || entry.url === ''),
+            data: {
+              key,
+              url: entry?.url,
+              refetchable: entry?.requestDefaults?.refetchable,
+            },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
+    {
+      id: 'put-persists-defaults',
+      label: 'put: PutOptions persist as entry.requestDefaults',
+      fn: async (): Promise<Result> => {
+        const { cacheId: sId } = await MediaCache.create({
+          config: { name: `put_defaults_${Date.now()}` },
+        });
+        try {
+          const { key } = await MediaCache.put({
+            cacheId: sId,
+            url: `${TEST_URL_A}?put-defaults=${Date.now()}`,
+            data: new Uint8Array([1, 2, 3]),
+            options: {
+              strategy: 'stale-while-revalidate',
+              priority: 'high',
+              ignoreServerHeaders: true,
+              headers: { 'X-Test': 'put' },
+              credentials: 'include',
+            },
+          });
+          const entry = await MediaCache.getEntry({ cacheId: sId, key });
+          const rd = entry?.requestDefaults;
+          return {
+            ok:
+              rd?.strategy === 'stale-while-revalidate' &&
+              rd?.priority === 'high' &&
+              rd?.ignoreServerHeaders === true &&
+              rd?.credentials === 'include' &&
+              rd?.headers?.['X-Test'] === 'put' &&
+              rd?.refetchable === true,
+            data: rd,
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
   ];
 
   // Deep-link dispatch: expose the current ops table + result writer so the

@@ -16,6 +16,7 @@ abstract class MediaCacheModuleSpec(context: ReactApplicationContext) : ReactCon
     abstract fun installJSI(): Boolean
     abstract fun readBytes(instanceId: Double, key: String, promise: Promise)
     abstract fun get(instanceId: Double, url: String, options: ReadableMap, promise: Promise)
+    abstract fun put(instanceId: Double, url: String?, dataBase64: String, options: ReadableMap, promise: Promise)
     abstract fun has(instanceId: Double, key: String, promise: Promise)
     abstract fun invalidate(instanceId: Double, key: String, promise: Promise)
     abstract fun pin(instanceId: Double, key: String, promise: Promise)

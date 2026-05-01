@@ -118,6 +118,7 @@ if(MC_BUILD_TESTS)
         tests/test_video_chunk_eviction.cpp
         tests/test_prefetch_seconds.cpp
         tests/test_concurrent_gets.cpp
+        tests/test_put.cpp
     )
 
     add_executable(mediacache_tests ${MC_TEST_SOURCES})

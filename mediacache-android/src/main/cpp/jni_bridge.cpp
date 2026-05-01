@@ -432,6 +432,25 @@ Java_com_mediacache_NativeBridge_deleteAll(JNIEnv*, jobject, jlong ptr) {
     toCache(ptr)->clear();
 }
 
+// Inline-only helper: serialize the persistable request-defaults bucket
+// onto an existing JSON entry object. Mirrors the new mc_entry_t fields
+// in the C API and the JS `entry.requestDefaults` shape — Kotlin `CacheEntry`
+// builds a `RequestDefaults` from these keys.
+static void appendRequestDefaultsJson(json& obj, const mediacache::CacheEntry& e) {
+    if (e.strategy != mediacache::kCacheStrategyUnset) obj["strategy"] = e.strategy;
+    if (e.priority >= 0) obj["priority"] = e.priority;
+    if (e.ignoreServerHeaders >= 0) obj["ignoreServerHeaders"] = (e.ignoreServerHeaders != 0);
+    if (e.includeQueryString >= 0) obj["includeQueryString"] = (e.includeQueryString != 0);
+    if (!e.credentials.empty()) obj["credentials"] = e.credentials;
+    if (!e.naming.empty()) obj["naming"] = e.naming;
+    if (!e.requestHeaders.empty()) {
+        json h = json::object();
+        for (const auto& [k, v] : e.requestHeaders) h[k] = v;
+        obj["requestHeaders"] = h;
+    }
+    obj["refetchable"] = !e.url.empty();
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_mediacache_NativeBridge_getIndexJSON(JNIEnv* env, jobject, jlong ptr) {
     auto* cache = toCache(ptr);
@@ -468,6 +487,7 @@ Java_com_mediacache_NativeBridge_getIndexJSON(JNIEnv* env, jobject, jlong ptr) {
         json tags = json::array();
         for (const auto& t : e.tags) tags.push_back(t);
         obj["tags"] = tags;
+        appendRequestDefaultsJson(obj, e);
         arr.push_back(obj);
     }
     std::string s = arr.dump();
@@ -512,6 +532,7 @@ Java_com_mediacache_NativeBridge_getEntryJSON(JNIEnv* env, jobject, jlong ptr, j
     json tags = json::array();
     for (const auto& t : e.tags) tags.push_back(t);
     obj["tags"] = tags;
+    appendRequestDefaultsJson(obj, e);
     std::string s = obj.dump();
     return env->NewStringUTF(s.c_str());
 }
@@ -735,6 +756,87 @@ JNIEXPORT jboolean JNICALL
 Java_com_mediacache_NativeBridge_has(JNIEnv* env, jobject, jlong ptr, jstring key) {
     auto* cache = toCache(ptr);
     return static_cast<jboolean>(cache->has(jstringToString(env, key)));
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_mediacache_NativeBridge_put(
+        JNIEnv* env, jobject, jlong ptr, jstring url, jbyteArray data, jlong ttl,
+        jstring cacheKey, jint ignoreServerHeaders,
+        jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
+        jint pinned, jint includeQueryString,
+        jstring retryConfigJson, jint strategy, jint priority,
+        jstring credentials, jstring naming, jstring filename, jstring version) {
+    auto* cache = toCache(ptr);
+    mediacache::GetOptions opts;
+    // Strategy/priority are ALWAYS explicit on the put() path — anything
+    // routed through this JNI shim came from a Kotlin caller that picked a
+    // strategy/priority deliberately. The 3-tier resolver can then write
+    // them onto the entry as request defaults for later refetches.
+    opts.strategy = static_cast<mediacache::CacheStrategy>(strategy);
+    opts.strategySet = true;
+    opts.ttl = ttl;
+    if (cacheKey) opts.cacheKey = jstringToString(env, cacheKey);
+    opts.ignoreServerHeaders = ignoreServerHeaders != 0;
+    opts.ignoreServerHeadersTri = (ignoreServerHeaders != 0) ? 1 : -1;
+
+    if (tags) {
+        int tagCount = env->GetArrayLength(tags);
+        for (int i = 0; i < tagCount; ++i) {
+            auto jTag = (jstring)env->GetObjectArrayElement(tags, i);
+            if (jTag) opts.tags.push_back(jstringToString(env, jTag));
+        }
+    }
+    if (headerKeys && headerValues) {
+        int hCount = env->GetArrayLength(headerKeys);
+        for (int i = 0; i < hCount; ++i) {
+            auto jk = (jstring)env->GetObjectArrayElement(headerKeys, i);
+            auto jv = (jstring)env->GetObjectArrayElement(headerValues, i);
+            if (jk && jv) {
+                opts.headers[jstringToString(env, jk)] = jstringToString(env, jv);
+            }
+        }
+    }
+    opts.pinned = pinned != 0;
+    opts.includeQueryString = includeQueryString;
+    if (retryConfigJson) {
+        auto js = jstringToString(env, retryConfigJson);
+        if (!js.empty()) {
+            mediacache::RetryPolicy merged = cache->retryPolicy();
+            if (mediacache::parseRetryPolicyJson(std::string_view(js), merged)) {
+                opts.retry = merged;
+            }
+        }
+    }
+    if (priority >= 0 && priority <= 3) {
+        opts.priority = static_cast<mediacache::DownloadPriority>(priority);
+        opts.prioritySet = true;
+    }
+    if (credentials) opts.credentials = jstringToString(env, credentials);
+    if (naming) opts.naming = jstringToString(env, naming);
+    if (filename) opts.filename = jstringToString(env, filename);
+    if (version) opts.version = jstringToString(env, version);
+
+    std::string urlStr = url ? jstringToString(env, url) : std::string{};
+
+    jbyte* dataPtr = nullptr;
+    jsize dataLen = 0;
+    if (data) {
+        dataLen = env->GetArrayLength(data);
+        dataPtr = env->GetByteArrayElements(data, nullptr);
+    }
+
+    std::string key = cache->put(
+        urlStr,
+        reinterpret_cast<const uint8_t*>(dataPtr),
+        static_cast<size_t>(dataLen),
+        opts);
+
+    if (data && dataPtr) {
+        env->ReleaseByteArrayElements(data, dataPtr, JNI_ABORT);
+    }
+
+    if (key.empty()) return nullptr;
+    return env->NewStringUTF(key.c_str());
 }
 
 JNIEXPORT void JNICALL

@@ -51,6 +51,10 @@ export class MetadataStore {
         if (entry.pinned === undefined) entry.pinned = false;
         if (entry.parentKey === undefined) entry.parentKey = undefined;
         if ((entry as any).swrExpiresAt === undefined) entry.swrExpiresAt = null;
+        // Persisted request-defaults (added with cross-SDK put). Older
+        // on-disk entries lack these fields — leaving them undefined is the
+        // correct fallthrough into the cache-config layer of resolveFetchContext.
+        // No defaulting needed; these are intentionally nullable.
         this.cache.set(entry.key, entry);
       }
     } catch (err) {

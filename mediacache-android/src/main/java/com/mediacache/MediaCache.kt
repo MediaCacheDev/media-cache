@@ -310,6 +310,39 @@ fun interface SignedUrlResolver {
     fun resolve(key: String): SignedUrlResult
 }
 
+/**
+ * Options accepted by [MediaCache.put]. A strict superset of [GetOptions]
+ * (every field is persisted onto the entry as a "request default" — see the
+ * 3-tier resolution model in the README), with put-specific extras like
+ * [credentials], [naming], [filename], and [version].
+ *
+ * For URL-less puts (`url == null` on `MediaCache.put`), [cacheKey] is
+ * REQUIRED — the call will throw [IllegalArgumentException] otherwise.
+ *
+ * Defaults match [GetOptions] exactly so a `cache.put(url, bytes)` with no
+ * options behaves like a freshly-fetched entry.
+ */
+data class PutOptions(
+    val strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
+    val ttl: Long? = null,
+    val cacheKey: String? = null,
+    val ignoreServerHeaders: Boolean = false,
+    val tags: List<String> = emptyList(),
+    val headers: Map<String, String> = emptyMap(),
+    val pinned: Boolean = false,
+    val includeQueryString: Boolean? = null,
+    val priority: DownloadPriority = DownloadPriority.NORMAL,
+    val retry: RetryConfig? = null,
+    /** "include" | "omit" | "same-origin" — null = inherit cache config. */
+    val credentials: String? = null,
+    /** "original" | "uuid" | "custom" — null = inherit cache config. */
+    val naming: String? = null,
+    /** Override the on-disk filename for this entry. */
+    val filename: String? = null,
+    /** Optional version stamp persisted on the entry. */
+    val version: String? = null,
+)
+
 data class GetOptions(
     val strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
     /**
@@ -372,6 +405,27 @@ data class CacheStats(
  * and the Flutter plugin. Surfaces from `listAll`, `getEntry`, and the
  * SWR revalidation events.
  */
+/**
+ * Persisted request defaults exposed on [CacheEntry]. Mirror of the JS
+ * `entry.requestDefaults` and the C++ `CacheEntry.{strategy,priority,...}`
+ * fields populated last-write-wins by every successful `put()` and `get()`.
+ * Replayed on later refetches by the 3-tier resolver.
+ *
+ * All fields nullable — a `null` means "unset, fall through to cache
+ * config at resolve time".
+ */
+data class RequestDefaults(
+    val strategy: CacheStrategy? = null,
+    val priority: DownloadPriority? = null,
+    val ignoreServerHeaders: Boolean? = null,
+    val includeQueryString: Boolean? = null,
+    val credentials: String? = null,
+    val naming: String? = null,
+    val headers: Map<String, String>? = null,
+    /** True iff the entry stores a non-empty refetch URL. */
+    val refetchable: Boolean = false,
+)
+
 data class CacheEntry(
     val key: String,
     val url: String,
@@ -389,6 +443,7 @@ data class CacheEntry(
     val cachedChunkCount: Int = 0,
     val evictionGranularity: String? = null,
     val filename: String? = null,
+    val requestDefaults: RequestDefaults = RequestDefaults(),
 )
 
 data class CacheMetrics(
@@ -563,6 +618,60 @@ class MediaCache private constructor(nativePtr: Long) {
     fun has(key: String): Boolean {
         checkNotDestroyed()
         return NativeBridge.has(nativePtr, key)
+    }
+
+    /**
+     * Insert a fully-formed blob into the cache without going through the
+     * fetch path. Mirrors `MediaCache.put` on every other binding (web,
+     * Swift, Flutter, Capacitor, RN).
+     *
+     * **URL handling.** [url] may be `null` for "URL-less" puts — in that
+     * case [PutOptions.cacheKey] is REQUIRED (throws
+     * [IllegalArgumentException] otherwise). When provided, the URL is
+     * stored on the entry and used for refetches once the entry expires.
+     * URL-less entries are evicted on TTL expiry rather than refetched.
+     *
+     * **Option persistence.** Every persistable field on [options] is
+     * written onto the resulting entry as a "request default" and replayed
+     * on later refetches via the 3-tier resolver
+     * (call > entry > cache config). See the README's `## Request defaults`
+     * section.
+     *
+     * Returns the canonical cache key used to store the entry. Suspending
+     * because the I/O happens on [Dispatchers.IO].
+     */
+    suspend fun put(
+        url: String?,
+        data: ByteArray,
+        options: PutOptions = PutOptions(),
+    ): String = withContext(Dispatchers.IO) { putBlocking(url, data, options) }
+
+    /** Blocking variant of [put] for non-coroutine call sites. */
+    fun putBlocking(
+        url: String?,
+        data: ByteArray,
+        options: PutOptions = PutOptions(),
+    ): String {
+        checkNotDestroyed()
+        require(!(url.isNullOrEmpty() && options.cacheKey.isNullOrEmpty())) {
+            "MediaCache.put: cacheKey is required when url is null"
+        }
+        val key = NativeBridge.put(
+            nativePtr, url, data, options.ttl ?: -1L,
+            options.cacheKey, if (options.ignoreServerHeaders) 1 else 0,
+            options.tags.toTypedArray(),
+            options.headers.keys.toTypedArray(),
+            options.headers.values.toTypedArray(),
+            if (options.pinned) 1 else 0,
+            when (options.includeQueryString) { null -> -1; true -> 1; false -> 0 },
+            options.retry?.toJsonString(),
+            options.strategy.value,
+            options.priority.value,
+            options.credentials, options.naming, options.filename, options.version
+        )
+        return key ?: throw IllegalStateException(
+            "MediaCache.put: native put returned null (cache_key required for URL-less puts)"
+        )
     }
 
     /**
@@ -1018,7 +1127,46 @@ class MediaCache private constructor(nativePtr: Long) {
             chunkCount = obj.optInt("chunkCount", 0),
             cachedChunkCount = obj.optInt("cachedChunkCount", 0),
             evictionGranularity = obj.optString("evictionGranularity", "").let { if (it.isEmpty()) null else it },
-            filename = obj.optString("filename", "").let { if (it.isEmpty()) null else it }
+            filename = obj.optString("filename", "").let { if (it.isEmpty()) null else it },
+            requestDefaults = parseRequestDefaults(obj)
+        )
+    }
+
+    private fun parseRequestDefaults(obj: JSONObject): RequestDefaults {
+        val strategy: CacheStrategy? = if (obj.has("strategy") && !obj.isNull("strategy")) {
+            val v = obj.optInt("strategy", -1)
+            CacheStrategy.entries.firstOrNull { it.value == v }
+        } else null
+        val priority: DownloadPriority? = if (obj.has("priority") && !obj.isNull("priority")) {
+            val v = obj.optInt("priority", -1)
+            DownloadPriority.entries.firstOrNull { it.value == v }
+        } else null
+        val ignoreServerHeaders: Boolean? =
+            if (obj.has("ignoreServerHeaders") && !obj.isNull("ignoreServerHeaders"))
+                obj.optBoolean("ignoreServerHeaders") else null
+        val includeQueryString: Boolean? =
+            if (obj.has("includeQueryString") && !obj.isNull("includeQueryString"))
+                obj.optBoolean("includeQueryString") else null
+        val credentials = obj.optString("credentials", "").let { if (it.isEmpty()) null else it }
+        val naming = obj.optString("naming", "").let { if (it.isEmpty()) null else it }
+        val headers: Map<String, String>? = obj.optJSONObject("requestHeaders")?.let { hObj ->
+            val out = mutableMapOf<String, String>()
+            val keys = hObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                out[k] = hObj.optString(k, "")
+            }
+            out.takeIf { it.isNotEmpty() }
+        }
+        return RequestDefaults(
+            strategy = strategy,
+            priority = priority,
+            ignoreServerHeaders = ignoreServerHeaders,
+            includeQueryString = includeQueryString,
+            credentials = credentials,
+            naming = naming,
+            headers = headers,
+            refetchable = obj.optBoolean("refetchable", false),
         )
     }
 

@@ -345,6 +345,69 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve(["value": cache.has(key)])
     }
 
+    @objc func put(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId] else {
+            call.reject("cacheId required")
+            return
+        }
+        // url MAY be nil — that signals a key-only put. The JS proxy
+        // already guards `cacheKey` for url-less puts but we re-check
+        // here so any direct native invocation gets the same error
+        // shape every other SDK enforces.
+        let url = call.getString("url")
+        let opts = call.getObject("options") ?? [:]
+        let cacheKey = opts["cacheKey"] as? String
+        if (url?.isEmpty ?? true) && (cacheKey?.isEmpty ?? true) {
+            call.reject("put: cacheKey is required when url is null")
+            return
+        }
+        let dataB64 = call.getString("data") ?? ""
+        let data = Data(base64Encoded: dataB64) ?? Data()
+
+        let strategy = mapStrategy(opts["strategy"] as? String)
+        let ttl = opts["ttl"] as? Int64
+        let pinned = opts["pinned"] as? Bool ?? false
+        let ignoreServerHeaders = opts["ignoreServerHeaders"] as? Bool ?? false
+        let tags: [String] = (opts["tags"] as? [String]) ?? []
+        let headers: [String: String] = (opts["headers"] as? [String: String]) ?? [:]
+        let includeQueryString = opts["includeQueryString"] as? Bool
+        let retry = parseRetryConfig(opts["retry"])
+        let priority = mapPriority(opts["priority"] as? String ?? "normal")
+        let credentials = opts["credentials"] as? String
+        let naming = opts["naming"] as? String
+        let filename = opts["filename"] as? String
+        let version = opts["version"] as? String
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let key = try cache.put(url, data: data, options: PutOptions(
+                    strategy: strategy,
+                    ttl: ttl,
+                    cacheKey: cacheKey,
+                    ignoreServerHeaders: ignoreServerHeaders,
+                    tags: tags,
+                    headers: headers,
+                    pinned: pinned,
+                    includeQueryString: includeQueryString,
+                    priority: priority,
+                    retry: retry,
+                    credentials: credentials,
+                    naming: naming,
+                    filename: filename,
+                    version: version
+                ))
+                if key.isEmpty {
+                    call.reject("put: native returned empty key")
+                } else {
+                    call.resolve(["key": key])
+                }
+            } catch {
+                call.reject(error.localizedDescription)
+            }
+        }
+    }
+
     @objc func getEntry(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
@@ -1100,7 +1163,44 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         ]
         if let g = e.evictionGranularity { obj["evictionGranularity"] = g }
         if let f = e.filename { obj["filename"] = f }
+        // ── requestDefaults envelope ──────────────────────────────────
+        // Mirrors the wire shape emitted by the Android plugin and the
+        // RN/Flutter bridges. Surfaces persistable [PutOptions] /
+        // [GetOptions] so JS-side consumers can replay the same request
+        // shape on a refetch.
+        var rd: [String: Any] = ["refetchable": e.requestDefaults.refetchable]
+        if let s = e.requestDefaults.strategy {
+            rd["strategy"] = strategyToWireString(s)
+        }
+        if let p = e.requestDefaults.priority {
+            rd["priority"] = priorityToWireString(p)
+        }
+        if let b = e.requestDefaults.ignoreServerHeaders { rd["ignoreServerHeaders"] = b }
+        if let b = e.requestDefaults.includeQueryString { rd["includeQueryString"] = b }
+        if let s = e.requestDefaults.credentials { rd["credentials"] = s }
+        if let s = e.requestDefaults.naming { rd["naming"] = s }
+        if let h = e.requestDefaults.headers, !h.isEmpty { rd["headers"] = h }
+        obj["requestDefaults"] = rd
         return obj
+    }
+
+    private func strategyToWireString(_ s: MediaCacheKit.CacheStrategy) -> String {
+        switch s {
+        case .cacheFirst: return "cache-first"
+        case .networkFirst: return "network-first"
+        case .staleWhileRevalidate: return "stale-while-revalidate"
+        case .cacheOnly: return "cache-only"
+        case .networkOnly: return "network-only"
+        }
+    }
+
+    private func priorityToWireString(_ p: MediaCacheKit.DownloadPriority) -> String {
+        switch p {
+        case .high: return "high"
+        case .normal: return "normal"
+        case .low: return "low"
+        case .background: return "background"
+        }
     }
 
     private func cleanupListenersForCache(_ cacheId: String) {

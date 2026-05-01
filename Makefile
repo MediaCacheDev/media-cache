@@ -942,7 +942,7 @@ e2e-rn-ios: build-xcframework install-test-app-rn verify-tester-plugins ensure-i
 
 # ── Flutter (integration_test) ────────────────────────────────
 
-e2e-flutter-android: build-aar verify-tester-plugins ensure-android-emulator start-test-server
+e2e-flutter-android: build-aar install-test-app-flutter verify-tester-plugins ensure-android-emulator start-test-server
 	@device_id=$$(adb devices | grep -E 'emulator-[0-9]+\s+device' | head -1 | cut -f1) && \
 	if [ -z "$$device_id" ] || [ "$$(adb -s $$device_id shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; then \
 		echo "📱 Emulator unhealthy – restarting..."; \
@@ -960,7 +960,7 @@ e2e-flutter-android: build-aar verify-tester-plugins ensure-android-emulator sta
 		integration_test/eviction_policy_test.dart \
 		-d "$$device_id"
 
-e2e-flutter-ios: build-xcframework verify-tester-plugins ensure-ios-simulator start-test-server
+e2e-flutter-ios: build-xcframework install-test-app-flutter verify-tester-plugins ensure-ios-simulator start-test-server
 	@# `flutter test` triggers pod install only if Podfile.lock is stale,
 	@# so when we add or remove source files from the :path-based DemoPlugins
 	@# pod the pbxproj can drift silently — forcing `pod install` here

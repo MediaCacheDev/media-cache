@@ -530,6 +530,112 @@ public struct CacheEntry: Sendable, Identifiable {
     public let createdAt: Date
     public let lastAccessedAt: Date
     public let expiresAt: Date?
+    /// Request defaults persisted on this entry. See ``RequestDefaults``.
+    public let requestDefaults: RequestDefaults
+}
+
+/// Persistable subset of ``GetOptions`` / ``PutOptions`` stored on a
+/// ``CacheEntry`` last-write-wins by every successful `put()` and `get()`.
+/// Replayed on later refetches by the 3-tier resolver
+/// (call > entry > cache config). All fields optional — `nil` means
+/// "unset, fall through to cache config at resolve time".
+public struct RequestDefaults: Sendable {
+    public let strategy: CacheStrategy?
+    public let priority: DownloadPriority?
+    public let ignoreServerHeaders: Bool?
+    public let includeQueryString: Bool?
+    public let credentials: String?
+    public let naming: String?
+    public let headers: [String: String]?
+    public let retryConfigJson: String?
+    /// True iff the entry stores a non-empty refetch URL.
+    public let refetchable: Bool
+
+    public init(
+        strategy: CacheStrategy? = nil,
+        priority: DownloadPriority? = nil,
+        ignoreServerHeaders: Bool? = nil,
+        includeQueryString: Bool? = nil,
+        credentials: String? = nil,
+        naming: String? = nil,
+        headers: [String: String]? = nil,
+        retryConfigJson: String? = nil,
+        refetchable: Bool = false
+    ) {
+        self.strategy = strategy
+        self.priority = priority
+        self.ignoreServerHeaders = ignoreServerHeaders
+        self.includeQueryString = includeQueryString
+        self.credentials = credentials
+        self.naming = naming
+        self.headers = headers
+        self.retryConfigJson = retryConfigJson
+        self.refetchable = refetchable
+    }
+}
+
+/// Options accepted by ``MediaCache/put(_:data:options:)``. Strict superset
+/// of ``GetOptions`` — every persistable field is written onto the resulting
+/// entry as a request default and replayed on later refetches via the
+/// 3-tier resolver. URL-less puts (`url == nil`) require ``cacheKey``.
+public struct PutOptions: Sendable {
+    public let strategy: CacheStrategy
+    public let ttl: Int64?
+    public let cacheKey: String?
+    public let ignoreServerHeaders: Bool
+    public let tags: [String]
+    public let headers: [String: String]
+    public let pinned: Bool
+    public let includeQueryString: Bool?
+    public let priority: DownloadPriority
+    public let retry: RetryConfig?
+    /// "include" | "omit" | "same-origin" — `nil` = inherit cache config.
+    public let credentials: String?
+    /// "original" | "uuid" | "custom" — `nil` = inherit cache config.
+    public let naming: String?
+    /// Override the on-disk filename for this entry.
+    public let filename: String?
+    /// Optional version stamp persisted on the entry.
+    public let version: String?
+
+    public init(
+        strategy: CacheStrategy = .cacheFirst,
+        ttl: Int64? = nil,
+        cacheKey: String? = nil,
+        ignoreServerHeaders: Bool = false,
+        tags: [String] = [],
+        headers: [String: String] = [:],
+        pinned: Bool = false,
+        includeQueryString: Bool? = nil,
+        priority: DownloadPriority = .normal,
+        retry: RetryConfig? = nil,
+        credentials: String? = nil,
+        naming: String? = nil,
+        filename: String? = nil,
+        version: String? = nil
+    ) {
+        self.strategy = strategy
+        self.ttl = ttl
+        self.cacheKey = cacheKey
+        self.ignoreServerHeaders = ignoreServerHeaders
+        self.tags = tags
+        self.headers = headers
+        self.pinned = pinned
+        self.includeQueryString = includeQueryString
+        self.priority = priority
+        self.retry = retry
+        self.credentials = credentials
+        self.naming = naming
+        self.filename = filename
+        self.version = version
+    }
+}
+
+public enum MediaCachePutError: Error, Sendable {
+    /// `put` was called with `url == nil` but `options.cacheKey` was also nil.
+    case missingCacheKey
+    /// Native put returned nil unexpectedly.
+    case nativePutFailed
 }
 
 public struct CacheMetrics: Sendable {
@@ -713,6 +819,57 @@ public final class MediaCache: @unchecked Sendable {
 
     public func has(_ key: String) -> Bool {
         native.has(key)
+    }
+
+    // MARK: Put
+
+    /// Insert a fully-formed blob into the cache without going through the
+    /// fetch path. Mirrors `MediaCache.put` on every other binding (web,
+    /// Kotlin, Flutter, Capacitor, RN).
+    ///
+    /// - Parameters:
+    ///   - url: Source URL. May be `nil` for URL-less puts; in that case
+    ///     `options.cacheKey` is REQUIRED. URL-ful entries are refetched on
+    ///     TTL expiry; URL-less entries are evicted without refetch.
+    ///   - data: Bytes to store.
+    ///   - options: Persistable request defaults written onto the entry.
+    /// - Returns: Canonical cache key used to store the entry.
+    /// - Throws: ``MediaCachePutError/missingCacheKey`` for URL-less puts
+    ///   without a `cacheKey`.
+    @discardableResult
+    public func put(_ url: String?, data: Data, options: PutOptions = PutOptions()) throws -> String {
+        if (url == nil || url?.isEmpty == true) && (options.cacheKey == nil || options.cacheKey?.isEmpty == true) {
+            throw MediaCachePutError.missingCacheKey
+        }
+        let mcOpts = MCGetOptions()
+        mcOpts.strategy = options.strategy.rawValue
+        mcOpts.strategySet = 1
+        mcOpts.ttl = options.ttl ?? -1
+        mcOpts.cacheKey = options.cacheKey
+        mcOpts.ignoreServerHeaders = options.ignoreServerHeaders
+        mcOpts.tags = options.tags
+        mcOpts.headers = options.headers
+        mcOpts.pinned = options.pinned
+        if let iq = options.includeQueryString {
+            mcOpts.includeQueryString = iq ? 1 : 0
+        }
+        mcOpts.retryConfigJson = options.retry?.toJsonString()
+        mcOpts.priority = Int32(options.priority.rawValue)
+        mcOpts.prioritySet = 1
+        mcOpts.credentials = options.credentials
+        mcOpts.naming = options.naming
+        mcOpts.filename = options.filename
+        mcOpts.version = options.version
+        guard let key = native.put(url, data: data, options: mcOpts) else {
+            throw MediaCachePutError.nativePutFailed
+        }
+        return key
+    }
+
+    /// Convenience: put raw bytes from a contiguous buffer.
+    @discardableResult
+    public func put(_ url: String?, bytes: [UInt8], options: PutOptions = PutOptions()) throws -> String {
+        try put(url, data: Data(bytes), options: options)
     }
 
     /// Returns `Data` backed directly by the cache's memory-mapped file storage (zero-copy).
@@ -1185,7 +1342,26 @@ public final class StreamingSession: @unchecked Sendable {
 // MARK: - Private Helpers
 
 private func _entryFromObj(_ e: MCCacheEntryObj) -> CacheEntry {
-    CacheEntry(
+    let strategy: CacheStrategy? = (e.defaultStrategy >= 0)
+        ? CacheStrategy(rawValue: e.defaultStrategy) : nil
+    let priority: DownloadPriority? = (e.defaultPriority >= 0)
+        ? DownloadPriority(rawValue: e.defaultPriority) : nil
+    let ignoreServerHeaders: Bool? = (e.defaultIgnoreServerHeaders >= 0)
+        ? (e.defaultIgnoreServerHeaders != 0) : nil
+    let includeQueryString: Bool? = (e.defaultIncludeQueryString >= 0)
+        ? (e.defaultIncludeQueryString != 0) : nil
+    let defaults = RequestDefaults(
+        strategy: strategy,
+        priority: priority,
+        ignoreServerHeaders: ignoreServerHeaders,
+        includeQueryString: includeQueryString,
+        credentials: e.credentials,
+        naming: e.naming,
+        headers: e.requestHeaders,
+        retryConfigJson: e.retryConfigJson,
+        refetchable: e.refetchable
+    )
+    return CacheEntry(
         key: e.key,
         url: e.url,
         totalSize: e.totalSize,
@@ -1199,7 +1375,8 @@ private func _entryFromObj(_ e: MCCacheEntryObj) -> CacheEntry {
         filename: e.filename,
         createdAt: Date(timeIntervalSince1970: Double(e.createdAt) / 1000.0),
         lastAccessedAt: Date(timeIntervalSince1970: Double(e.lastAccessedAt) / 1000.0),
-        expiresAt: e.expiresAt > 0 ? Date(timeIntervalSince1970: Double(e.expiresAt) / 1000.0) : nil
+        expiresAt: e.expiresAt > 0 ? Date(timeIntervalSince1970: Double(e.expiresAt) / 1000.0) : nil,
+        requestDefaults: defaults
     )
 }
 

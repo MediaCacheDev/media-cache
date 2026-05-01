@@ -404,6 +404,135 @@ class CacheConfig {
   });
 }
 
+/// Persistable subset of [GetOptions] / [PutOptions] surfaced on a
+/// [CacheEntry] last-write-wins by every successful `put()` and `get()`.
+/// Replayed by the native 3-tier resolver on later refetches. Mirrors the
+/// `RequestDefaults` shape on every other binding (web TS, RN, Swift,
+/// Kotlin, Capacitor). All fields are nullable — `null` means "unset, fall
+/// through to cache config at resolve time".
+class RequestDefaults {
+  final CacheStrategy? strategy;
+  final DownloadPriority? priority;
+  final bool? ignoreServerHeaders;
+  final bool? includeQueryString;
+  final String? credentials;
+  final String? naming;
+  final Map<String, String>? headers;
+  final RetryConfig? retry;
+
+  /// True iff the entry stores a non-empty refetch URL — `false` means the
+  /// entry was inserted via key-only `put(null, ...)` and is evicted on
+  /// TTL expiry rather than refetched.
+  final bool refetchable;
+
+  const RequestDefaults({
+    this.strategy,
+    this.priority,
+    this.ignoreServerHeaders,
+    this.includeQueryString,
+    this.credentials,
+    this.naming,
+    this.headers,
+    this.retry,
+    this.refetchable = false,
+  });
+
+  static CacheStrategy? _strategyFromString(String? s) {
+    if (s == null) return null;
+    switch (s) {
+      case 'cache-first':
+        return CacheStrategy.cacheFirst;
+      case 'network-first':
+        return CacheStrategy.networkFirst;
+      case 'stale-while-revalidate':
+        return CacheStrategy.staleWhileRevalidate;
+      case 'cache-only':
+        return CacheStrategy.cacheOnly;
+      case 'network-only':
+        return CacheStrategy.networkOnly;
+      default:
+        return null;
+    }
+  }
+
+  static DownloadPriority? _priorityFromString(String? s) {
+    if (s == null) return null;
+    switch (s) {
+      case 'high':
+        return DownloadPriority.high;
+      case 'normal':
+        return DownloadPriority.normal;
+      case 'low':
+        return DownloadPriority.low;
+      case 'background':
+        return DownloadPriority.background;
+      default:
+        return null;
+    }
+  }
+
+  /// Build a `RequestDefaults` from the JSON map shape emitted by the
+  /// native MethodChannel layer (Android / iOS plugins).
+  factory RequestDefaults.fromMap(Map<String, dynamic>? m) {
+    if (m == null) return const RequestDefaults();
+    Map<String, String>? headers;
+    final rawHeaders = m['headers'];
+    if (rawHeaders is Map) {
+      headers = <String, String>{};
+      rawHeaders.forEach((k, v) {
+        if (k is String && v is String) headers![k] = v;
+      });
+    }
+    return RequestDefaults(
+      strategy: _strategyFromString(m['strategy'] as String?),
+      priority: _priorityFromString(m['priority'] as String?),
+      ignoreServerHeaders: m['ignoreServerHeaders'] as bool?,
+      includeQueryString: m['includeQueryString'] as bool?,
+      credentials: m['credentials'] as String?,
+      naming: m['naming'] as String?,
+      headers: headers,
+      refetchable: m['refetchable'] as bool? ?? false,
+    );
+  }
+}
+
+/// Caller-facing options for [MediaCache.put]. Wraps [GetOptions] plus the
+/// extra persistable fields (`credentials`, `naming`, `filename`, `version`)
+/// that only make sense at insertion time.
+class PutOptions {
+  final CacheStrategy strategy;
+  final int? ttl;
+  final String? cacheKey;
+  final bool ignoreServerHeaders;
+  final List<String> tags;
+  final Map<String, String> headers;
+  final bool? includeQueryString;
+  final RetryConfig? retry;
+  final bool pinned;
+  final DownloadPriority priority;
+  final String? credentials;
+  final String? naming;
+  final String? filename;
+  final String? version;
+
+  const PutOptions({
+    this.strategy = CacheStrategy.cacheFirst,
+    this.ttl,
+    this.cacheKey,
+    this.ignoreServerHeaders = false,
+    this.tags = const [],
+    this.headers = const {},
+    this.includeQueryString,
+    this.retry,
+    this.pinned = false,
+    this.priority = DownloadPriority.normal,
+    this.credentials,
+    this.naming,
+    this.filename,
+    this.version,
+  });
+}
+
 class GetOptions {
   final CacheStrategy strategy;
   /// TTL in seconds for this request.
@@ -516,6 +645,12 @@ class CacheEntry {
   final String? evictionGranularity;
   final String? filename;
 
+  /// Persisted request defaults populated by `put()` / `get()` and replayed
+  /// on later refetches via the 3-tier resolver. Mirrors the cross-platform
+  /// `RequestDefaults` shape. Defaults to an empty bucket so existing code
+  /// that constructs `CacheEntry` by hand keeps compiling.
+  final RequestDefaults requestDefaults;
+
   const CacheEntry({
     required this.key,
     required this.url,
@@ -531,6 +666,7 @@ class CacheEntry {
     this.cachedChunkCount = 0,
     this.evictionGranularity,
     this.filename,
+    this.requestDefaults = const RequestDefaults(),
   });
 
   double get cachedPercent =>

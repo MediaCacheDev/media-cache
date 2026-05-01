@@ -13,6 +13,7 @@
 #include <memory>
 #include <chrono>
 #include <algorithm>
+#include <cstring>
 
 using namespace mediacache;
 
@@ -65,6 +66,94 @@ DownloadPriority intToPriority(int p) {
         case 2:  return DownloadPriority::Low;
         case 3:  return DownloadPriority::Background;
         default: return DownloadPriority::Normal;
+    }
+}
+
+// Local mirror of cache_index.cpp's `retryToJson` — that one is `static` so
+// we can't pull it across translation units. Kept tiny on purpose: the C API
+// only needs to *emit* the JSON for read-back via `mc_entry_t`, not parse it.
+nlohmann::json retryToJsonLocal(const RetryPolicy& r) {
+    auto backoffStr = [](BackoffStrategy b) -> const char* {
+        switch (b) {
+            case BackoffStrategy::Fixed:       return "fixed";
+            case BackoffStrategy::Linear:      return "linear";
+            case BackoffStrategy::Exponential: return "exponential";
+        }
+        return "exponential";
+    };
+    nlohmann::json psc = nlohmann::json::object();
+    for (const auto& [code, sp] : r.perStatusCode) {
+        psc[std::to_string(code)] = {
+            {"retry", sp.retry},
+            {"backoffMs", sp.backoffMs},
+            {"maxRetries", sp.maxRetries},
+        };
+    }
+    return {
+        {"enabled", r.enabled},
+        {"maxRetries", r.maxRetries},
+        {"backoff", backoffStr(r.backoff)},
+        {"backoffDelay", r.backoffDelayMs},
+        {"maxBackoffDelay", r.maxBackoffDelayMs},
+        {"backoffJitter", r.backoffJitter},
+        {"retryOnReconnect", r.retryOnReconnect},
+        {"reconnectWaitMs", r.reconnectWaitMs},
+        {"maxReconnectRetries", r.maxReconnectRetries},
+        {"perStatusCode", psc},
+    };
+}
+
+// Populate the persistable subset of mc_entry_t from a CacheEntry. The
+// thread-local string buffers backing the const char* fields are owned by
+// the caller (see `mc_list_all` / `mc_get_entry`).
+struct EntryStrBuf {
+    std::string credentials;
+    std::string naming;
+    std::string version;
+    std::string retryJson;
+    std::string headersJson;
+    std::string tagsJson;
+};
+
+void fillEntryRequestDefaults(mc_entry_t& out, const CacheEntry& e, EntryStrBuf& buf) {
+    out.strategy = e.strategy;
+    out.priority_default = e.priority;
+    out.ignore_server_headers = e.ignoreServerHeaders;
+    out.include_query_string = e.includeQueryString;
+    out.refetchable = e.url.empty() ? 0 : 1;
+
+    buf.credentials = e.credentials;
+    out.credentials = buf.credentials.empty() ? nullptr : buf.credentials.c_str();
+    buf.naming = e.naming;
+    out.naming = buf.naming.empty() ? nullptr : buf.naming.c_str();
+    // CacheEntry doesn't store an explicit `version` field today — versioning
+    // rides on `etag` / `lastModified`. Surface NULL so hosts can fall back
+    // to those fields explicitly.
+    out.version = nullptr;
+    (void)buf.version;
+
+    if (e.retry.has_value()) {
+        buf.retryJson = retryToJsonLocal(*e.retry).dump();
+        out.retry_config_json = buf.retryJson.c_str();
+    } else {
+        buf.retryJson.clear();
+        out.retry_config_json = nullptr;
+    }
+
+    if (!e.requestHeaders.empty()) {
+        buf.headersJson = nlohmann::json(e.requestHeaders).dump();
+        out.request_headers_json = buf.headersJson.c_str();
+    } else {
+        buf.headersJson.clear();
+        out.request_headers_json = nullptr;
+    }
+
+    if (!e.tags.empty()) {
+        buf.tagsJson = nlohmann::json(e.tags).dump();
+        out.tags_json = buf.tagsJson.c_str();
+    } else {
+        buf.tagsJson.clear();
+        out.tags_json = nullptr;
     }
 }
 
@@ -222,9 +311,16 @@ static mc_get_result_t getResultFromCpp(const GetResult& r) {
 static GetOptions optsFromC(const mc_get_options_t* c) {
     GetOptions opts;
     opts.strategy = intToStrategy(c->strategy);
+    opts.strategySet = (c->strategy_set != 0);
     opts.ttl = c->ttl;
     if (c->cache_key) opts.cacheKey = c->cache_key;
     opts.ignoreServerHeaders = c->ignore_server_headers != 0;
+    // Tristate mirror so the resolver can distinguish "unset" from "false".
+    // Hosts that don't yet zero-init this field still get sane behavior
+    // because c->ignore_server_headers defaults to 0 (false), and the JS
+    // contract treats `undefined` and `false` identically when no entry
+    // override exists. Only matters when the entry has a stored true.
+    opts.ignoreServerHeadersTri = (c->ignore_server_headers != 0) ? 1 : -1;
     for (int i = 0; i < c->tag_count && c->tags; ++i) {
         if (c->tags[i]) opts.tags.emplace_back(c->tags[i]);
     }
@@ -245,10 +341,21 @@ static GetOptions optsFromC(const mc_get_options_t* c) {
     }
     opts.pinned = c->pinned != 0;
     opts.includeQueryString = c->include_query_string;
+    // Priority is a non-tristate enum on the C side (default 0=High due to
+    // calloc ergonomics, see header comment). Treat any in-range value OR
+    // an explicit `priority_set` flag as user intent. Bindings written
+    // before priority_set existed still get correct behavior because they
+    // explicitly initialize `priority` to a meaningful value (Bucket B5).
     if (c->priority >= 0 && c->priority <= 3) {
         opts.priority = intToPriority(c->priority);
+        opts.prioritySet = true;
+    } else {
+        opts.prioritySet = (c->priority_set != 0);
     }
-    // Otherwise opts.priority retains its default (DownloadPriority::Normal).
+    if (c->credentials && *c->credentials) opts.credentials = c->credentials;
+    if (c->naming && *c->naming) opts.naming = c->naming;
+    if (c->filename && *c->filename) opts.filename = c->filename;
+    if (c->version && *c->version) opts.version = c->version;
     return opts;
 }
 
@@ -272,6 +379,36 @@ mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t
 
 int mc_has(mc_cache_t cache, const char* key) {
     return cast(cache)->has(key) ? 1 : 0;
+}
+
+// --- Put ---
+
+int mc_put(mc_cache_t cache, const char* url, const uint8_t* data, int64_t size,
+           const mc_get_options_t* c, char* key_out, int key_out_size) {
+    if (!cache) return -1;
+    GetOptions opts;
+    if (c) {
+        opts = optsFromC(c);
+        if (c->retry_config_json && *c->retry_config_json) {
+            RetryPolicy merged = cast(cache)->retryPolicy();
+            if (parseRetryPolicyJsonC(c->retry_config_json, merged)) {
+                opts.retry = merged;
+            }
+        }
+    }
+    std::string urlStr = (url ? std::string(url) : std::string{});
+    std::string key = cast(cache)->put(
+        urlStr,
+        data,
+        (size > 0) ? static_cast<size_t>(size) : 0,
+        opts);
+    if (key.empty()) return -1;
+    if (key_out && key_out_size > 0) {
+        size_t n = std::min<size_t>(key.size(), static_cast<size_t>(key_out_size - 1));
+        std::memcpy(key_out, key.data(), n);
+        key_out[n] = '\0';
+    }
+    return 0;
 }
 
 // --- Invalidation ---
@@ -421,6 +558,7 @@ int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries) {
     thread_local std::vector<std::string> urlStrings;
     thread_local std::vector<std::string> evGranStrings;
     thread_local std::vector<std::string> filenameStrings;
+    thread_local std::vector<EntryStrBuf> defaultStrings;
 
     auto all = cast(cache)->listAll();
     int count = static_cast<int>(std::min(static_cast<size_t>(max_entries), all.size()));
@@ -429,6 +567,7 @@ int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries) {
     urlStrings.resize(count);
     evGranStrings.resize(count);
     filenameStrings.resize(count);
+    defaultStrings.assign(count, EntryStrBuf{});
 
     for (int i = 0; i < count; ++i) {
         keyStrings[i] = all[i].key;
@@ -462,6 +601,7 @@ int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries) {
         entries[i].eviction_granularity = evGranStrings[i].empty() ? nullptr : evGranStrings[i].c_str();
         filenameStrings[i] = all[i].filename;
         entries[i].filename = filenameStrings[i].empty() ? nullptr : filenameStrings[i].c_str();
+        fillEntryRequestDefaults(entries[i], all[i], defaultStrings[i]);
     }
     return count;
 }
@@ -475,6 +615,7 @@ int mc_get_entry(mc_cache_t cache, const char* key, mc_entry_t* entry) {
     thread_local std::string urlStr;
     thread_local std::string evGranStr;
     thread_local std::string filenameStr;
+    thread_local EntryStrBuf defaultStr;
 
     auto opt = cast(cache)->getMetadata(key);
     if (!opt.has_value()) return 0;
@@ -512,6 +653,9 @@ int mc_get_entry(mc_cache_t cache, const char* key, mc_entry_t* entry) {
     entry->eviction_granularity = evGranStr.empty() ? nullptr : evGranStr.c_str();
     filenameStr = e.filename;
     entry->filename = filenameStr.empty() ? nullptr : filenameStr.c_str();
+
+    defaultStr = EntryStrBuf{};
+    fillEntryRequestDefaults(*entry, e, defaultStr);
 
     return 1;
 }
@@ -594,6 +738,19 @@ int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int m
         entries[i].cached_chunk_count = 0;
         entries[i].eviction_granularity = nullptr;
         entries[i].filename = chunkFilenameStrings[i].empty() ? nullptr : chunkFilenameStrings[i].c_str();
+        // Chunks don't carry persisted request defaults — clear so callers
+        // see consistent NULL/-1 sentinels rather than uninitialized memory.
+        entries[i].strategy = -1;
+        entries[i].priority_default = -1;
+        entries[i].ignore_server_headers = -1;
+        entries[i].include_query_string = -1;
+        entries[i].refetchable = 0;
+        entries[i].credentials = nullptr;
+        entries[i].naming = nullptr;
+        entries[i].version = nullptr;
+        entries[i].retry_config_json = nullptr;
+        entries[i].request_headers_json = nullptr;
+        entries[i].tags_json = nullptr;
     }
     return count;
 }

@@ -720,6 +720,143 @@ describe("createMediaCache", () => {
 
       smallCache.destroy();
     });
+
+    // ─── put(null, ...) — URL-less puts ─────────────────────────
+
+    it("throws synchronously when url is null and no cacheKey provided", async () => {
+      const data = new Uint8Array([1]).buffer as ArrayBuffer;
+      await expect(
+        cache.put(null, data, {})
+      ).rejects.toThrow(/cacheKey required when url is null/);
+    });
+
+    it("stores with null URL when cacheKey is provided", async () => {
+      const data = new Uint8Array([7, 7, 7]).buffer as ArrayBuffer;
+      const key = await cache.put(null, data, { cacheKey: "https://urlless.test/k1" });
+      expect(key).toBe("https://urlless.test/k1");
+
+      const stored = await storage.read("https://urlless.test/k1");
+      expect(new Uint8Array(stored!)).toEqual(new Uint8Array(data));
+
+      const entry = cache.getEntrySync("https://urlless.test/k1");
+      expect(entry).not.toBeNull();
+      expect(entry!.url).toBe("");
+      expect(entry!.size).toBe(3);
+    });
+
+    it("URL-less entry survives and serves on get(cacheKey) before expiry", async () => {
+      const data = new Uint8Array([42]).buffer as ArrayBuffer;
+      const key = await cache.put(null, data, {
+        cacheKey: "https://urlless.test/k42",
+        ttl: 60,
+      });
+
+      const handle = await cache.get(key);
+      const buf = await handle.data();
+      expect(new Uint8Array(buf)).toEqual(new Uint8Array(data));
+    });
+
+    it("URL-less entry on TTL expire returns null with no fetch attempt (cache-only)", async () => {
+      let fetchCount = 0;
+      const localFetcher = vi.fn(async () => {
+        fetchCount++;
+        return new Response("never-fetched");
+      });
+      const localCache = createMediaCache({ storage, request: localFetcher });
+
+      const data = new Uint8Array([99]).buffer as ArrayBuffer;
+      const key = await localCache.put(null, data, {
+        cacheKey: "https://urlless.test/expires",
+        ttl: 0,
+        strategy: "cache-only",
+      });
+
+      await new Promise((r) => setTimeout(r, 5));
+
+      const handle = await localCache.get(key);
+      const result = await handle;
+      expect(result).toBeNull();
+      expect(fetchCount).toBe(0);
+      localCache.destroy();
+    });
+
+    // ─── put-options persisted on entry ─────────────────────────
+
+    it("persists strategy, headers, retry, credentials onto entry as request defaults", async () => {
+      const data = new Uint8Array([1, 2]).buffer as ArrayBuffer;
+      await cache.put("https://api.example.com/x.bin", data, {
+        strategy: "stale-while-revalidate",
+        headers: { Authorization: "Bearer secret" },
+        credentials: "include",
+        retry: { maxRetries: 3 },
+        ignoreServerHeaders: true,
+        priority: "high",
+        includeQueryString: false,
+        naming: "uuid",
+      });
+
+      const entry = cache.getEntrySync("https://api.example.com/x.bin");
+      expect(entry).not.toBeNull();
+      expect(entry!.strategy).toBe("stale-while-revalidate");
+      expect(entry!.headers["Authorization"]).toBe("Bearer secret");
+      expect(entry!.credentials).toBe("include");
+      expect(entry!.retry).toEqual({ maxRetries: 3 });
+      expect(entry!.ignoreServerHeaders).toBe(true);
+      expect(entry!.priority).toBe("high");
+      expect(entry!.includeQueryString).toBe(false);
+      expect(entry!.naming).toBe("uuid");
+    });
+
+    it("get() last-wins-merges call options onto entry request defaults", async () => {
+      const url = "https://api.example.com/y.bin";
+      const data = new Uint8Array([1]).buffer as ArrayBuffer;
+      await cache.put(url, data, { strategy: "cache-first", priority: "low" });
+
+      // Bare get — no overrides — entry should retain put-time defaults.
+      await cache.get(url);
+      const entry1 = cache.getEntrySync(url);
+      expect(entry1!.strategy).toBe("cache-first");
+      expect(entry1!.priority).toBe("low");
+
+      // get with overrides — last wins.
+      await cache.get(url, { strategy: "network-first", priority: "high" });
+      const entry2 = cache.getEntrySync(url);
+      expect(entry2!.strategy).toBe("network-first");
+      expect(entry2!.priority).toBe("high");
+    });
+
+    it("URL-full put refetches on TTL expiry using stored options (3-tier)", async () => {
+      let lastHeaders: Record<string, string> | undefined;
+      const url = "https://api.example.com/refetch.bin";
+      const fetched = new Uint8Array([88, 88]);
+      const localFetcher = vi.fn(async (_u: string, init?: RequestInit) => {
+        lastHeaders = init?.headers as Record<string, string> | undefined;
+        return new Response(fetched as unknown as BodyInit, {
+          status: 200,
+          headers: {
+            "Content-Length": String(fetched.byteLength),
+            "Content-Type": "application/octet-stream",
+          },
+        });
+      });
+      const localCache = createMediaCache({ storage, request: localFetcher });
+
+      const initialData = new Uint8Array([1]).buffer as ArrayBuffer;
+      await localCache.put(url, initialData, {
+        ttl: 0,
+        strategy: "cache-first",
+        headers: { Authorization: "Bearer cached-token" },
+      });
+      await new Promise((r) => setTimeout(r, 5));
+
+      // Bare get — should refetch (TTL expired) and use the stored auth header.
+      const handle = await localCache.get(url);
+      await handle;
+
+      expect(localFetcher).toHaveBeenCalledTimes(1);
+      expect(lastHeaders?.["Authorization"]).toBe("Bearer cached-token");
+      localCache.destroy();
+    });
   });
 
   // ─── prefetch ──────────────────────────────────────────

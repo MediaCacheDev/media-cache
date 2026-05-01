@@ -102,6 +102,26 @@ public:
     void getAsync(const std::string& url, const GetOptions& opts,
                   std::function<void(GetResult)> onComplete,
                   std::function<void(std::string)> onError = nullptr);
+
+    /**
+     * Insert a fully-formed blob into the cache without going through the
+     * fetch path. Mirrors `MediaCache.put` on every other binding.
+     *
+     * `urlOrEmpty` may be empty for "URL-less" puts. In that case `opts.cacheKey`
+     * is REQUIRED — the call returns an empty key with `result.error` set
+     * otherwise.
+     *
+     * `opts` is the same `GetOptions` used by `get()`. The persistable subset
+     * (strategy, priority, headers, credentials, retry, ignoreServerHeaders,
+     * cacheKey, includeQueryString, naming, tags, pinned, ttl) is stored on
+     * the entry as request defaults and replayed on every later refetch via
+     * the 3-tier resolver (call > entry > cache config).
+     *
+     * Returns the resolved cache key on success, or an empty string on failure.
+     */
+    std::string put(const std::string& urlOrEmpty,
+                    const uint8_t* data, size_t size,
+                    const GetOptions& opts = {});
     bool has(const std::string& key);
     void prefetch(const std::vector<std::string>& urls,
                   DownloadPriority priority = DownloadPriority::Low);

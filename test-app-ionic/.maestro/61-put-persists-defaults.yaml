@@ -1,0 +1,23 @@
+# Dispatches op 'put-persists-defaults'. Verifies that the persistable
+# `PutOptions` fields (strategy / priority / headers / credentials /
+# ignoreServerHeaders) are written onto the resulting entry as
+# `requestDefaults` and surfaced verbatim through `getEntry(key)`.
+# These defaults feed the 3-tier resolver
+# (call > entry.requestDefaults > cache config) on later refetches.
+# Capacitor parity test for the cross-SDK `.put()` rollout —
+# equivalent native cases live in MediaCachePutTests.swift,
+# MediaCachePutInstrumentedTest.kt, the Flutter `put_test.dart`
+# integration test, and the RN `put-persists-defaults` Detox op.
+# Closed by the cross-sdk_put_method plan.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/put-persists-defaults"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 25000
+- assertVisible: "RESULT OK"

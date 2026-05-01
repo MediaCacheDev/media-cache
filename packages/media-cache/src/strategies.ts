@@ -62,7 +62,12 @@ export async function resolveWithStrategy(
   options: CacheRequestOptions,
   ctx: StrategyContext
 ): Promise<StrategyOutcome> {
-  const strategy = options.strategy ?? ctx.config.defaultStrategy ?? "cache-first";
+  // 3-tier strategy resolution: peek the entry (if any) so a stored
+  // request-default strategy wins over the cache-level default.
+  const peekKey = await resolveKey(url, options, ctx);
+  const peekEntry = ctx.metadata.get(peekKey);
+  const strategy =
+    options.strategy ?? peekEntry?.strategy ?? ctx.config.defaultStrategy ?? "cache-first";
 
   switch (strategy) {
     case "cache-first":
@@ -98,6 +103,8 @@ async function cacheFirst(
     if (data) {
       const cacheLatency = performance.now() - t0;
       ctx.metadata.updateLastAccess(key);
+      applyRequestDefaultsToEntry(entry, options);
+      ctx.metadata.set(key, entry);
       emitHit(ctx, key, url, data.byteLength, cacheLatency);
       const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
       return buildResult(key, entry, "cached", true, ctx.storage, out);
@@ -128,6 +135,8 @@ async function networkFirst(
       if (data) {
         const cacheLatency = performance.now() - t0;
         ctx.metadata.updateLastAccess(key);
+        applyRequestDefaultsToEntry(entry, options);
+        ctx.metadata.set(key, entry);
         emitHit(ctx, key, url, data.byteLength, cacheLatency);
         const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
         return buildResult(key, entry, "cached", true, ctx.storage, out);
@@ -164,6 +173,8 @@ async function staleWhileRevalidate(
       if (!expired && !requiresRevalidation) {
         const cacheLatency = performance.now() - t0;
         ctx.metadata.updateLastAccess(key);
+        applyRequestDefaultsToEntry(entry, options);
+        ctx.metadata.set(key, entry);
         emitHit(ctx, key, url, data.byteLength, cacheLatency);
         const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
         return { result: buildResult(key, entry, "cached", true, ctx.storage, out) };
@@ -180,6 +191,8 @@ async function staleWhileRevalidate(
         // STATE 2: Stale but within SWR window — serve stale + bg revalidate
         const cacheLatency = performance.now() - t0;
         ctx.metadata.updateLastAccess(key);
+        applyRequestDefaultsToEntry(entry, options);
+        ctx.metadata.set(key, entry);
         emitHit(ctx, key, url, data.byteLength, cacheLatency);
 
         const revalidationPromise = fetchAndStore(url, key, options, ctx).catch((err) => {
@@ -219,6 +232,8 @@ async function cacheOnly(
     if (data) {
       const cacheLatency = performance.now() - t0;
       ctx.metadata.updateLastAccess(key);
+      applyRequestDefaultsToEntry(entry, options);
+      ctx.metadata.set(key, entry);
       emitHit(ctx, key, url, data.byteLength, cacheLatency);
       const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
       return buildResult(key, entry, "cached", true, ctx.storage, out);
@@ -239,18 +254,20 @@ async function networkOnly(
   ctx: StrategyContext
 ): Promise<CachedMedia> {
   const key = await resolveKey(url, options, ctx);
-  const headers = mergeHeaders(ctx.config.headers, options.headers);
+  const entry = ctx.metadata.get(key);
+  const fctx = resolveFetchContext(options, entry ?? null, ctx.config);
+  const headers = fctx.headers;
   const method = options.method ?? ctx.config.method ?? "GET";
 
   ctx.emitter.emit({ type: "downloadStarted", timestamp: Date.now(), key, url });
 
-  const retryOptions = resolveRetryOptions(options.retry, ctx.config.retry);
+  const retryOptions = resolveRetryOptions(fctx.retry, undefined);
 
   let response: Response;
   const fetchStart = performance.now();
   try {
     const doFetch = async (): Promise<Response> => {
-      const credentials = options.credentials ?? ctx.config.credentials;
+      const credentials = fctx.credentials;
       const resp = await ctx.fetcher(url, {
         method,
         headers,
@@ -351,7 +368,8 @@ async function fetchAndStore(
   // storage write, download-lifecycle events). K concurrent callers share
   // one execution of `doFetchAndStoreLeader`.
   if (ctx.queue) {
-    const priority = (options.priority ?? "normal") as Priority;
+    const peekEntry = ctx.metadata.get(key);
+    const priority = (options.priority ?? peekEntry?.priority ?? "normal") as Priority;
     const handle = ctx.queue.enqueue(key, priority, async (signal) => {
       return doFetchAndStoreLeader(url, key, { ...options, signal }, ctx);
     });
@@ -388,13 +406,14 @@ async function doFetchAndStoreLeader(
     currentFetchUrl = url;
   }
 
-  const headers = mergeHeaders(ctx.config.headers, options.headers);
+  const existingEntry = ctx.metadata.get(key);
+  const fctx = resolveFetchContext(options, existingEntry ?? null, ctx.config);
+  const headers = fctx.headers;
   const method = options.method ?? ctx.config.method ?? "GET";
 
   // Conditional request: use stored ETag/Last-Modified for revalidation.
   // Skip for network-only — that strategy always wants a full fresh response.
-  const effectiveStrategy = options.strategy ?? ctx.config.defaultStrategy ?? "cache-first";
-  const existingEntry = ctx.metadata.get(key);
+  const effectiveStrategy = fctx.strategy;
   if (effectiveStrategy !== "network-only") {
     if (existingEntry?.etag) {
       headers["If-None-Match"] = existingEntry.etag;
@@ -411,12 +430,12 @@ async function doFetchAndStoreLeader(
     url,
   });
 
-  const retryOptions = resolveRetryOptions(options.retry, ctx.config.retry);
+  const retryOptions = resolveRetryOptions(fctx.retry, undefined);
 
   let response: Response;
   const fetchStart = performance.now();
   try {
-    const credentials = options.credentials ?? ctx.config.credentials;
+    const credentials = fctx.credentials;
     const doFetch = async (): Promise<Response> => {
       const resp = await ctx.fetcher(currentFetchUrl, {
         method,
@@ -473,7 +492,8 @@ async function doFetchAndStoreLeader(
 
   // 304 Not Modified — revalidation successful
   if (response.status === 304 && existingEntry) {
-    const revalTtl = resolveTtl(response, options, ctx.config);
+    const ttlOpts = { ...options, ignoreServerHeaders: fctx.ignoreServerHeaders };
+    const revalTtl = resolveTtl(response, ttlOpts, ctx.config);
     if (revalTtl.ttl !== undefined && revalTtl.ttl !== null) {
       existingEntry.expiresAt = Date.now() + revalTtl.ttl * 1000;
       if (revalTtl.swrSeconds != null && revalTtl.swrSeconds >= 0) {
@@ -482,6 +502,7 @@ async function doFetchAndStoreLeader(
     }
     existingEntry.stale = revalTtl.stale === true;
     existingEntry.lastAccessedAt = Date.now();
+    applyRequestDefaultsToEntry(existingEntry, options);
     ctx.metadata.set(key, existingEntry);
     await ctx.metadata.persist();
 
@@ -514,7 +535,8 @@ async function doFetchAndStoreLeader(
 
   const storedUrl = resolver ? currentFetchUrl : url;
   const filename = resolveFilename(url || currentFetchUrl, options);
-  const ttlResult = resolveTtl(response, options, ctx.config);
+  const ttlOpts = { ...options, ignoreServerHeaders: fctx.ignoreServerHeaders };
+  const ttlResult = resolveTtl(response, ttlOpts, ctx.config);
 
   // no-store: skip storage entirely, return the fetched result without caching
   if (ttlResult.skipStore) {
@@ -536,6 +558,7 @@ async function doFetchAndStoreLeader(
       totalBytes,
       headers: extractCacheHeaders(response),
     });
+    applyRequestDefaultsToEntry(passEntry, options);
     return buildResult(key, passEntry, "downloaded", false, ctx.storage, finalData);
   }
 
@@ -568,6 +591,8 @@ async function doFetchAndStoreLeader(
   if (options.pinned) {
     entry.pinned = true;
   }
+
+  applyRequestDefaultsToEntry(entry, options);
 
   ctx.metadata.set(key, entry);
   await ctx.metadata.persist();
@@ -629,11 +654,189 @@ function isExpired(entry: CacheEntry): boolean {
   return Date.now() >= entry.expiresAt;
 }
 
+/**
+ * Last-write-wins copy of the persistable subset of {@link CacheRequestOptions}
+ * onto an entry. Called from every successful `put()` AND every successful
+ * `get()` so the entry always reflects the freshest fetch context — the
+ * 3-tier resolver replays it on the next refetch / revalidation.
+ *
+ * `headers` and `retry.perStatusCode` deep-merge per-key so partial overrides
+ * compose with previously stored defaults rather than replacing them
+ * wholesale. Pass `headers: { Foo: undefined }` on the call to clear an
+ * inherited key.
+ */
+export function applyRequestDefaultsToEntry(
+  entry: CacheEntry,
+  callOpts: CacheRequestOptions,
+): void {
+  if (callOpts.strategy !== undefined) entry.strategy = callOpts.strategy;
+  if (callOpts.priority !== undefined) entry.priority = callOpts.priority;
+  if (callOpts.credentials !== undefined) entry.credentials = callOpts.credentials;
+  if (callOpts.ignoreServerHeaders !== undefined) {
+    entry.ignoreServerHeaders = callOpts.ignoreServerHeaders;
+  }
+  if (callOpts.includeQueryString !== undefined) {
+    entry.includeQueryString = callOpts.includeQueryString;
+  }
+  if (callOpts.naming !== undefined) entry.naming = callOpts.naming;
+  if (callOpts.tags !== undefined) entry.tags = [...callOpts.tags];
+  if (callOpts.version !== undefined) entry.version = callOpts.version;
+  if (callOpts.pinned !== undefined) entry.pinned = callOpts.pinned;
+  if (callOpts.ttl !== undefined) entry.ttl = callOpts.ttl;
+
+  if (callOpts.headers !== undefined) {
+    entry.headers = mergeHeaders3(entry.headers, undefined, callOpts.headers);
+  }
+
+  if (callOpts.retry !== undefined) {
+    entry.retry = mergeRetryConfig3(entry.retry, undefined, callOpts.retry);
+  }
+}
+
 function mergeHeaders(
   global?: Record<string, string>,
   perRequest?: Record<string, string>
 ): Record<string, string> {
   return { ...global, ...perRequest };
+}
+
+/**
+ * 3-tier deep header merge: config → entry → call. Per-key, last-source-wins.
+ * Pass `undefined` (or `null`) on the call layer to clear an inherited key
+ * from the config or entry layers.
+ */
+function mergeHeaders3(
+  fromConfig?: Record<string, string>,
+  fromEntry?: Record<string, string>,
+  fromCall?: Record<string, string>,
+): Record<string, string> {
+  const merged: Record<string, string> = { ...fromConfig, ...fromEntry };
+  if (fromCall) {
+    for (const [k, v] of Object.entries(fromCall)) {
+      if (v === undefined || v === null) {
+        delete merged[k];
+      } else {
+        merged[k] = v;
+      }
+    }
+  }
+  return merged;
+}
+
+/**
+ * Fully-resolved fetch context: the result of merging per-call options on top
+ * of per-entry stored request defaults on top of cache-level config.
+ *
+ * Shape mirrors the persistable bucket of {@link CacheRequestOptions} (see
+ * `MediaCache.put` JSDoc for the contract). Used by the strategy engine on
+ * every refetch / revalidation branch so a stored entry replays the same
+ * fetch context that originally created it.
+ */
+export interface ResolvedFetchContext {
+  strategy: CacheStrategy;
+  priority: Priority;
+  headers: Record<string, string>;
+  credentials: RequestCredentials | undefined;
+  /** Raw RetryConfig — pass to {@link resolveRetryOptions} for the final RetryOptions. */
+  retry: import("./types.js").RetryConfig | undefined;
+  ignoreServerHeaders: boolean;
+  includeQueryString: boolean;
+}
+
+/**
+ * Resolve the fetch context for a request via 3-tier per-field merge:
+ *
+ *   callOpts.<field>     (per-call — wins if set)
+ *     ↓ fallback
+ *   entry.<field>        (persisted on the entry — set by put() / past get())
+ *     ↓ fallback
+ *   cacheConfig.<field>  (cache-level default)
+ *
+ * Scalars use first-non-undefined-wins. Object-valued fields (`headers`,
+ * `retry.perStatusCode`) deep-merge in the same order — per-key last-source-
+ * wins, with `undefined` on the call layer clearing an inherited key.
+ */
+export function resolveFetchContext(
+  callOpts: CacheRequestOptions,
+  entry: CacheEntry | null,
+  cacheConfig: MediaCacheConfig,
+): ResolvedFetchContext {
+  return {
+    strategy:
+      callOpts.strategy ??
+      entry?.strategy ??
+      cacheConfig.defaultStrategy ??
+      "cache-first",
+    priority: (callOpts.priority ?? entry?.priority ?? "normal") as Priority,
+    headers: mergeHeaders3(cacheConfig.headers, entry?.headers, callOpts.headers),
+    credentials:
+      callOpts.credentials ?? entry?.credentials ?? cacheConfig.credentials,
+    retry: mergeRetryConfig3(cacheConfig.retry, entry?.retry, callOpts.retry),
+    ignoreServerHeaders:
+      callOpts.ignoreServerHeaders ??
+      entry?.ignoreServerHeaders ??
+      cacheConfig.ignoreServerHeaders ??
+      false,
+    includeQueryString:
+      callOpts.includeQueryString ??
+      entry?.includeQueryString ??
+      cacheConfig.includeQueryString ??
+      true,
+  };
+}
+
+/**
+ * 3-tier deep RetryConfig merge: config → entry → call. Fields use first-
+ * non-undefined-wins from the call backwards; nested `perStatusCode` map
+ * deep-merges per-status entry-by-entry in the same order.
+ *
+ * Returns `undefined` only when all three layers are absent — this preserves
+ * the existing `resolveRetryOptions(undefined, undefined) → DEFAULT_RETRY`
+ * fast-path on the consuming side.
+ */
+function mergeRetryConfig3(
+  fromConfig?: import("./types.js").RetryConfig,
+  fromEntry?: import("./types.js").RetryConfig,
+  fromCall?: import("./types.js").RetryConfig,
+): import("./types.js").RetryConfig | undefined {
+  if (!fromConfig && !fromEntry && !fromCall) return undefined;
+
+  const layers = [fromConfig, fromEntry, fromCall];
+  const merged: import("./types.js").RetryConfig = {};
+
+  // Scalar fields — first-non-undefined-wins walking call backwards.
+  const scalarKeys = [
+    "enabled",
+    "maxRetries",
+    "backoff",
+    "backoffDelay",
+    "maxBackoffDelay",
+    "backoffJitter",
+    "retryOnReconnect",
+    "reconnectWaitMs",
+    "maxReconnectRetries",
+  ] as const;
+  for (const k of scalarKeys) {
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const layer = layers[i];
+      if (layer && layer[k] !== undefined) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (merged as any)[k] = layer[k];
+        break;
+      }
+    }
+  }
+
+  // perStatusCode — deep-merge config → entry → call.
+  let psc: Record<number, import("./types.js").StatusCodeRetryConfig> | undefined;
+  for (const layer of layers) {
+    if (layer?.perStatusCode) {
+      psc = { ...(psc ?? {}), ...layer.perStatusCode };
+    }
+  }
+  if (psc) merged.perStatusCode = psc;
+
+  return merged;
 }
 
 interface TtlResult {

@@ -611,24 +611,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
             try {
                 val entries = getInstance(instanceId.toInt()).listAll()
                 val arr = Arguments.createArray()
-                for (e in entries) {
-                    val obj = Arguments.createMap()
-                    obj.putString("key", e.key)
-                    obj.putString("url", e.url)
-                    obj.putDouble("totalSize", e.totalSize.toDouble())
-                    obj.putDouble("cachedBytes", e.cachedBytes.toDouble())
-                    obj.putBoolean("complete", e.complete)
-                    obj.putDouble("createdAt", e.createdAt.toDouble())
-                    obj.putDouble("lastAccessedAt", e.lastAccessedAt.toDouble())
-                    obj.putDouble("expiresAt", e.expiresAt.toDouble())
-                    obj.putBoolean("pinned", e.pinned)
-                    obj.putDouble("chunkIndex", e.chunkIndex.toDouble())
-                    obj.putInt("chunkCount", e.chunkCount)
-                    obj.putInt("cachedChunkCount", e.cachedChunkCount)
-                    e.evictionGranularity?.let { obj.putString("evictionGranularity", it) }
-                    e.filename?.let { obj.putString("filename", it) }
-                    arr.pushMap(obj)
-                }
+                for (e in entries) arr.pushMap(entryToMap(e))
                 promise.resolve(arr)
             } catch (e: Exception) {
                 promise.reject("LIST_ALL_ERROR", e.message, e)
@@ -657,7 +640,100 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         obj.putInt("cachedChunkCount", entry.cachedChunkCount)
         entry.evictionGranularity?.let { obj.putString("evictionGranularity", it) }
         entry.filename?.let { obj.putString("filename", it) }
+        // Surface persisted request defaults so JS callers can introspect
+        // `entry.requestDefaults.{strategy, priority, headers, ...}` —
+        // mirrors the Swift / Kotlin / web `RequestDefaults` shape.
+        val rd = entry.requestDefaults
+        val rdMap = Arguments.createMap()
+        rd.strategy?.let { rdMap.putString("strategy", strategyToString(it)) }
+        rd.priority?.let { rdMap.putString("priority", priorityToString(it)) }
+        rd.ignoreServerHeaders?.let { rdMap.putBoolean("ignoreServerHeaders", it) }
+        rd.includeQueryString?.let { rdMap.putBoolean("includeQueryString", it) }
+        rd.credentials?.let { rdMap.putString("credentials", it) }
+        rd.naming?.let { rdMap.putString("naming", it) }
+        rd.headers?.let { hMap ->
+            val w = Arguments.createMap()
+            for ((k, v) in hMap) w.putString(k, v)
+            rdMap.putMap("headers", w)
+        }
+        rdMap.putBoolean("refetchable", rd.refetchable)
+        obj.putMap("requestDefaults", rdMap)
         return obj
+    }
+
+    private fun strategyToString(s: CacheStrategy): String = when (s) {
+        CacheStrategy.CACHE_FIRST -> "cache-first"
+        CacheStrategy.NETWORK_FIRST -> "network-first"
+        CacheStrategy.STALE_WHILE_REVALIDATE -> "stale-while-revalidate"
+        CacheStrategy.CACHE_ONLY -> "cache-only"
+        CacheStrategy.NETWORK_ONLY -> "network-only"
+    }
+
+    private fun priorityToString(p: DownloadPriority): String = when (p) {
+        DownloadPriority.HIGH -> "high"
+        DownloadPriority.NORMAL -> "normal"
+        DownloadPriority.LOW -> "low"
+        DownloadPriority.BACKGROUND -> "background"
+    }
+
+    // Build a Kotlin [PutOptions] from the JS bridge's `ReadableMap`. Mirrors
+    // the field set marshalled by `serializeRequestOptions` in MediaCache.ts.
+    private fun putOptionsFromMap(options: ReadableMap?): com.mediacache.PutOptions {
+        if (options == null) return com.mediacache.PutOptions()
+        val strategy = if (options.hasKey("strategy")) {
+            CacheStrategy.entries.getOrElse(options.getInt("strategy")) { CacheStrategy.CACHE_FIRST }
+        } else CacheStrategy.CACHE_FIRST
+        val priority = if (options.hasKey("priority")) {
+            DownloadPriority.entries.getOrElse(options.getInt("priority")) { DownloadPriority.NORMAL }
+        } else DownloadPriority.NORMAL
+        val tags = if (options.hasKey("tags")) {
+            val arr = options.getArray("tags")
+            (0 until (arr?.size() ?: 0)).mapNotNull { arr?.getString(it) }
+        } else emptyList()
+        val headers = if (options.hasKey("headers")) {
+            val hMap = options.getMap("headers")
+            val iter = hMap?.keySetIterator()
+            val result = mutableMapOf<String, String>()
+            while (iter?.hasNextKey() == true) {
+                val k = iter.nextKey()
+                hMap?.getString(k)?.let { result[k] = it }
+            }
+            result
+        } else emptyMap()
+        return com.mediacache.PutOptions(
+            strategy = strategy,
+            ttl = if (options.hasKey("ttl")) options.getDouble("ttl").toLong() else null,
+            cacheKey = if (options.hasKey("cacheKey")) options.getString("cacheKey") else null,
+            ignoreServerHeaders = options.hasKey("ignoreServerHeaders") && options.getBoolean("ignoreServerHeaders"),
+            tags = tags,
+            headers = headers,
+            pinned = options.hasKey("pinned") && options.getBoolean("pinned"),
+            includeQueryString = if (options.hasKey("includeQueryString")) options.getBoolean("includeQueryString") else null,
+            priority = priority,
+            retry = if (options.hasKey("retryConfigJson") && !options.isNull("retryConfigJson"))
+                RetryConfig.fromJsonString(options.getString("retryConfigJson")) else null,
+            credentials = if (options.hasKey("credentials")) options.getString("credentials") else null,
+            naming = if (options.hasKey("naming")) options.getString("naming") else null,
+            filename = if (options.hasKey("filename")) options.getString("filename") else null,
+            version = if (options.hasKey("version")) options.getString("version") else null,
+        )
+    }
+
+    @ReactMethod
+    override fun put(instanceId: Double, url: String?, dataBase64: String, options: ReadableMap, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = getInstance(instanceId.toInt())
+                val opts = putOptionsFromMap(options)
+                val bytes = android.util.Base64.decode(dataBase64, android.util.Base64.NO_WRAP)
+                val key = cache.putBlocking(if (url.isNullOrEmpty()) null else url, bytes, opts)
+                promise.resolve(key)
+            } catch (e: IllegalArgumentException) {
+                promise.reject("PUT_INVALID", e.message, e)
+            } catch (e: Exception) {
+                promise.reject("PUT_ERROR", e.message, e)
+            }
+        }
     }
 
     @ReactMethod

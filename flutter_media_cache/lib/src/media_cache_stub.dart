@@ -42,6 +42,8 @@ class MediaCache {
       get(url, options: options);
   DownloadHandle getLive(String url, {GetOptions? options}) =>
       throw UnsupportedError(_kUnsupported);
+  Future<String> put(String? url, Uint8List data, {PutOptions? options}) async =>
+      throw UnsupportedError(_kUnsupported);
   Future<bool> has(String key) async => throw UnsupportedError(_kUnsupported);
   Future<void> invalidate(String key) async =>
       throw UnsupportedError(_kUnsupported);

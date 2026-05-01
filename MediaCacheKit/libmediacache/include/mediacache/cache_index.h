@@ -1,4 +1,5 @@
 #pragma once
+#include "retry_policy.h"
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -7,6 +8,12 @@
 #include <mutex>
 
 namespace mediacache {
+
+// Forward-declared in strategy_engine.h; mirror it here as an int so we can
+// persist on CacheEntry without pulling the header (avoids a circular include).
+// 0 = CacheFirst, 1 = NetworkFirst, 2 = SWR, 3 = CacheOnly, 4 = NetworkOnly,
+// -1 = unset (fall through to cache-config defaultStrategy).
+constexpr int kCacheStrategyUnset = -1;
 
 struct CacheEntry {
     std::string key;
@@ -36,6 +43,30 @@ struct CacheEntry {
     std::string evictionGranularity;    // "video" or "chunk" (set on parent entries only)
     std::string chunkType;              // "progressive", "hls", or "dash" (set on parent entries only)
     std::string filename;               // actual filename for storage (e.g., "video.mp4", "segment_003.ts")
+
+    // ── Persisted request defaults ─────────────────────────────────────
+    // Mirrors the persistable subset of `GetOptions`. Populated last-write-
+    // wins by every successful `put()` and `get()` and replayed on subsequent
+    // refetches by the strategy engine via `resolveFetchContext()` (call >
+    // entry > cache config). Older on-disk entries lack these fields — the
+    // resolver's "first non-default-wins" walk treats them as unset.
+
+    /** -1 = unset; otherwise an int cast of `enum class CacheStrategy`. */
+    int strategy = kCacheStrategyUnset;
+    /** -1 = unset; otherwise int cast of `enum class DownloadPriority`. */
+    int priority = -1;
+    /** Empty = unset; otherwise the credentials mode ("include" | "omit" | "same-origin"). */
+    std::string credentials;
+    /** -1 = unset, 0 = false, 1 = true. */
+    int ignoreServerHeaders = -1;
+    /** -1 = unset, 0 = false, 1 = true. */
+    int includeQueryString = -1;
+    /** Empty = unset; otherwise "original" | "uuid" | "custom". */
+    std::string naming;
+    /** Persisted retry policy. nullopt = unset (fall through to cache config). */
+    std::optional<RetryPolicy> retry;
+    /** Persisted request headers (3-tier merge with config + per-call). */
+    std::unordered_map<std::string, std::string> requestHeaders;
 };
 
 class CacheIndex {

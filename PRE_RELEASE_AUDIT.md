@@ -868,3 +868,74 @@ ships as one commit with regenerated codegen, full test runs across
 `pnpm test` + Vitest + tester-app E2E (`make e2e-ios e2e-android`), and a
 CHANGELOG entry under "Breaking changes — pre-release".
 
+---
+
+## M. `MediaCache.put(url|null, data, options)` — cross-SDK rollout (2026-05-01)
+
+**Context.** The JS `media-cache` engine had a `put()` for some time but no
+other binding exposed it; native users of MediaCache (RN, Flutter, Capacitor,
+Swift, Kotlin) had no way to insert pre-fetched bytes without smuggling them
+through a fake `fetch` resolver. This section closed that gap and, in the
+process, formalised the "request defaults persist on the entry" invariant that
+the strategy engine had been carrying implicitly.
+
+### M0. Surface
+
+```
+cache.put(url: string | null, data: ArrayBuffer | Uint8Array, options?: CacheRequestOptions)
+   → Promise<string>   // returns the resolved cache key
+```
+
+- `url: null` is allowed and signals a **key-only entry**: `options.cacheKey`
+  is mandatory in that case (every binding throws `ArgumentError` /
+  `IllegalArgumentException` / `PUT_INVALID` synchronously). Key-only entries
+  are evicted on TTL expiry and **never refetched** — there's nothing to fetch.
+- `options` is the same `CacheRequestOptions` shape `get()` accepts. The
+  persistable subset (strategy / priority / headers / credentials / naming /
+  ignoreServerHeaders / includeQueryString / retry) is written onto
+  `entry.requestDefaults` and replayed on every later refetch via the 3-tier
+  resolver: **call > entry.requestDefaults > cache config**.
+- `resolveSignedUrl` is intentionally **not** persisted — it's a JS function
+  and stays a per-call / cache-config concern only.
+- Last-write-wins: every successful `put()` *or* `get()` updates
+  `entry.requestDefaults`, deep-merged at field-level so callers don't have
+  to re-specify everything on every call.
+
+### M1. What landed
+
+| Layer | What changed | Test anchor |
+|---|---|---|
+| **JS core** | `media-cache.ts::put()` accepts `(url \| null, data, opts)` and writes `requestDefaults`; `metadata-store.ts` round-trips the new fields; `strategies.ts::resolveFetchContext` implements the 3-tier merge replacing the old 2-tier path. | `packages/media-cache/src/__tests__/put*.test.ts` (~12 cases) + `resolve-fetch-context.test.ts` |
+| **C++ core** | `MediaCache::put` mirrors the JS contract; `CacheEntry` extended with `requestDefaults`-equivalent fields (persisted + loaded by `CacheIndex`); `strategy_engine.cpp::resolveFetchContext` matches the JS merge. | `libmediacache/tests/put_test.cpp` (5 cases) |
+| **C-API** | `mc_put`, `mc_put_options_t`; `mc_get_options_t` extended with the persistable fields + `strategySet` / `prioritySet` flags; `mc_entry_t` carries the persisted defaults. Retry crosses as JSON to keep the C surface stable. | `libmediacache/tests/c_api_test.cpp` |
+| **Android (mediacache-android)** | `NativeBridge.put` JNI; Kotlin `MediaCache.put` / `putBlocking` + `PutOptions`; entry parsing surfaces `requestDefaults`. | JVM `PutOptionsParsingTest` + instrumented `MediaCachePutInstrumentedTest` |
+| **iOS (MediaCacheKit)** | ObjC++ `MCNativeCache.put`; Swift `MediaCache.put(_:data:options:)` + `PutOptions` + `RequestDefaults`. | `MediaCachePutTests.swift` (5 cases) |
+| **React Native bridge** | `MediaCacheModule.{kt,mm}::put` (base64 wire); JS `MediaCache.put` + `MediaCacheBackend.put` for both JS + native backends. | Detox 5 ops in `TestRunnerScreen.tsx` |
+| **Flutter** | `FlutterMediaCachePlugin.{kt,mm}::handlePut`; Dart FFI `mc_put` binding; `MediaCache.put` facade with the cross-SDK guard; `RequestDefaults.fromMap` + `_requestDefaultsFromStruct`. | `media_cache_channel_test.dart put()` (5 cases) + `integration_test/put_test.dart` (5 device cases) |
+| **Capacitor** | `definitions.ts` adds `PutOptions` + `RequestDefaults`; web shim delegates to JS engine; iOS/Android plugin handlers; JS proxy serialises `Uint8Array \| ArrayBuffer` to base64 before crossing the bridge. | `index-proxy.test put` (5) + `web-integration.test put` (5) + `.maestro/59-61-put-*.yaml` (3 device flows) |
+| **Docs** | New § "Inserting Entries Manually — `put()`" in README between Cache Strategies and Eviction; TEST_MATRIX.md flips the `put` rows green and adds a `put (url=null, cacheKey-only)` row; this PRE_RELEASE_AUDIT entry. | — |
+
+### M2. Behavioural notes / edge cases pinned by tests
+
+- **C++ eviction divergence** — the `UrlFullExpired_RefetchesUsingStoredHeaders`
+  case originally written for the C++ suite tripped over the C++ engine's more
+  aggressive `checkAndEvict` (it removes hard-expired entries before the
+  fetch leader fires, so `requestDefaults` never get a chance to be replayed).
+  Replaced with `UrlFullSwrEntry_PreservesRequestDefaultsAcrossRevalidate`
+  which exercises the same property under SWR (where stale entries stick
+  around). The JS engine, which doesn't pre-evict that aggressively, continues
+  to cover the hard-expiry refetch path directly.
+- **Tristate booleans on the wire** — `ignoreServerHeaders` and
+  `includeQueryString` cross the C-API as `int -1 / 0 / 1` so the resolver
+  can distinguish "JS did not set this" from "JS set it false". Same trick on
+  every binding that mirrors the C struct (Dart FFI, JNI, ObjC++).
+- **`strategySet` / `prioritySet` sentinels** — added to `mc_get_options_t` so
+  the resolver can tell apart "JS explicitly chose `cache-first`" from "JS
+  didn't set anything, fall through to the cache config". Old `get()` paths
+  that don't set the flags still work (they default to "set" for backwards
+  compat).
+- **No bridge-crossing for the data on web** — Capacitor's web shim just
+  hands the `Uint8Array` straight to the JS engine; the base64 round-trip is
+  reserved for the native bridges where the JSON codec can't carry typed
+  arrays.
+

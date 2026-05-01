@@ -5,6 +5,7 @@ import type {
   CacheConfig,
   CachedMedia,
   GetOptions,
+  PutOptions,
   SignedUrlResolver,
 } from './definitions';
 import { attachBodyMethods } from './attach-body-methods';
@@ -15,6 +16,35 @@ export { attachBodyMethods } from './attach-body-methods';
 const rawPlugin = registerPlugin<MediaCachePlugin>('MediaCache', {
   web: () => import('./web').then((m) => new m.MediaCacheWeb()),
 });
+
+/**
+ * Encode a `Uint8Array` as base64 without depending on `btoa` (which is
+ * undefined under Node test harnesses) or Buffer (which doesn't exist in
+ * the browser). Mirrors the helper used by the RN bridge / Flutter
+ * channel — same wire shape ends up at the native plugin in all three
+ * runtimes.
+ */
+function bytesToBase64(bytes: Uint8Array): string {
+  // Prefer Node's `Buffer` when present (test runners under jsdom +
+  // Vitest expose it on `globalThis`) — saves the chunked
+  // `String.fromCharCode` dance below. We dodge the typed-`Buffer`
+  // import to keep `@types/node` out of the public Capacitor surface.
+  const g = globalThis as { Buffer?: { from(b: Uint8Array): { toString(enc: string): string } } };
+  if (typeof g.Buffer !== 'undefined') {
+    return g.Buffer.from(bytes).toString('base64');
+  }
+  let binary = '';
+  // Chunked to dodge the "Maximum call stack size exceeded" trap that
+  // hits `String.fromCharCode(...largeArray)` on big payloads (~125 KB).
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(
+      null,
+      bytes.subarray(i, i + chunk) as unknown as number[],
+    );
+  }
+  return (globalThis as { btoa(s: string): string }).btoa(binary);
+}
 
 // Per-cache config-level signed URL resolvers. `resolveSignedUrl` is a JS function
 // and cannot be serialized across the Capacitor bridge, so we track it in JS and
@@ -51,6 +81,51 @@ const overrides = {
   async destroy(options: { cacheId: string }): Promise<void> {
     configResolvers.delete(options.cacheId);
     return rawPlugin.destroy(options);
+  },
+
+  // ── put() ───────────────────────────────────────────────────────────
+  //
+  // Accept the cross-SDK `ArrayBuffer | Uint8Array` shape at the JS
+  // surface but serialise to base64 before crossing the Capacitor bridge
+  // — Capacitor's JSON codec doesn't carry typed-array buffers, so every
+  // other plugin (RN's `MediaCacheModule`, Flutter's MethodChannel, the
+  // Swift / Kotlin facades) ends up doing the same encode-then-decode
+  // dance. Doing it in the JS proxy keeps the rest of the platform
+  // plugins identical to RN's iOS/Android handlers.
+  async put(options: {
+    cacheId: string;
+    url: string | null;
+    data: ArrayBuffer | Uint8Array | string;
+    options?: PutOptions;
+  }): Promise<{ key: string }> {
+    if (!options.cacheId) throw new Error('put: cacheId is required');
+    const opts = options.options ?? {};
+    const hasUrl = typeof options.url === 'string' && options.url.length > 0;
+    const hasCacheKey =
+      typeof opts.cacheKey === 'string' && opts.cacheKey.length > 0;
+    if (!hasUrl && !hasCacheKey) {
+      throw new Error(
+        'put: cacheKey is required when url is null',
+      );
+    }
+
+    let dataB64: string;
+    if (typeof options.data === 'string') {
+      dataB64 = options.data;
+    } else {
+      const bytes =
+        options.data instanceof Uint8Array
+          ? options.data
+          : new Uint8Array(options.data);
+      dataB64 = bytesToBase64(bytes);
+    }
+
+    return rawPlugin.put({
+      cacheId: options.cacheId,
+      url: options.url,
+      data: dataB64,
+      options: opts,
+    });
   },
 
   async get(options: {
@@ -108,6 +183,22 @@ const overrides = {
   },
 } as const;
 
+/**
+ * Public-facing surface of the JS proxy. Identical to [MediaCachePlugin]
+ * except `put.data` accepts the cross-SDK `ArrayBuffer | Uint8Array | string`
+ * shape (the proxy serialises it to base64 before crossing the bridge).
+ * Native plugin authors only ever see the base64 string; consumers get
+ * the same ergonomic surface as Swift/Kotlin/Flutter/RN's `MediaCache.put`.
+ */
+export type MediaCacheClient = Omit<MediaCachePlugin, 'put'> & {
+  put(options: {
+    cacheId: string;
+    url: string | null;
+    data: ArrayBuffer | Uint8Array | string;
+    options?: PutOptions;
+  }): Promise<{ key: string }>;
+};
+
 // Wrap the Capacitor plugin proxy so unknown methods pass through to the native
 // bridge while `create`/`destroy`/`get` are handled in JS for resolver support.
 // NOTE: `registerPlugin` returns a Proxy that doesn't support spread/enumeration,
@@ -119,9 +210,9 @@ const MediaCache = new Proxy(rawPlugin as unknown as Record<string, unknown>, {
     }
     return Reflect.get(target, prop, receiver);
   },
-}) as unknown as MediaCachePlugin;
+}) as unknown as MediaCacheClient;
 
-setPluginRef(MediaCache);
+setPluginRef(MediaCache as unknown as MediaCachePlugin);
 
 import './media-cache-player';
 

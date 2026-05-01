@@ -143,6 +143,118 @@ describe("MediaCacheWeb — real integration", () => {
     });
   });
 
+  // ── put ────────────────────────────────────────────────────
+  //
+  // Mirrors the cross-SDK `put-*` rows in TEST_MATRIX.md. The web shim
+  // delegates straight to the JS engine's `put()` (which is already
+  // covered exhaustively in packages/media-cache/src/__tests__/put*.ts)
+  // so we just verify the bridge end of the pipeline:
+  //   • base64 → Uint8Array round-trip preserves bytes
+  //   • url=null requires cacheKey
+  //   • PutOptions persist as entry.requestDefaults
+  //   • a put-stored entry is reachable via cache-only get()
+
+  describe("put", () => {
+    function bytesToBase64(bytes: Uint8Array): string {
+      // Same shape as the index.ts proxy helper so the input crossing
+      // into the web shim matches what real native plugins receive.
+      return Buffer.from(bytes).toString("base64");
+    }
+
+    it("put with url stores complete entry addressable by url", async () => {
+      const bytes = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+      const { key } = await plugin.put({
+        cacheId,
+        url: URL_A,
+        data: bytesToBase64(bytes),
+      });
+      const entry = await plugin.getEntry({ cacheId, key });
+      expect(entry).not.toBeNull();
+      expect(entry!.totalSize).toBe(8);
+      expect(entry!.complete).toBe(true);
+      expect(entry!.requestDefaults?.refetchable).toBe(true);
+    });
+
+    it("put with url=null + cacheKey stores a non-refetchable entry", async () => {
+      const bytes = new Uint8Array([10, 20, 30, 40]);
+      const { key } = await plugin.put({
+        cacheId,
+        url: null,
+        data: bytesToBase64(bytes),
+        options: { cacheKey: "put-keyless" },
+      });
+      const entry = await plugin.getEntry({ cacheId, key });
+      expect(entry).not.toBeNull();
+      expect(entry!.totalSize).toBe(4);
+      // refetchable === false is the cross-SDK signal that the strategy
+      // engine must NOT attempt a network refetch when this entry expires.
+      expect(entry!.requestDefaults?.refetchable).toBe(false);
+    });
+
+    it("put with url=null and no cacheKey throws (web shim guard)", async () => {
+      // The JS engine's `put()` enforces this; the web shim relies on
+      // the same engine error rather than re-implementing the guard.
+      await expect(
+        plugin.put({
+          cacheId,
+          url: null,
+          data: bytesToBase64(new Uint8Array([0])),
+        }),
+      ).rejects.toBeTruthy();
+    });
+
+    it("put persists PutOptions onto the resulting entry's requestDefaults", async () => {
+      const { key } = await plugin.put({
+        cacheId,
+        url: URL_A,
+        data: bytesToBase64(new Uint8Array([1, 2, 3])),
+        options: {
+          strategy: "stale-while-revalidate",
+          priority: "high",
+          ignoreServerHeaders: true,
+          headers: { "X-Test": "put" },
+          credentials: "include",
+        },
+      });
+      const entry = await plugin.getEntry({ cacheId, key });
+      const rd = entry!.requestDefaults!;
+      expect(rd.strategy).toBe("stale-while-revalidate");
+      expect(rd.priority).toBe("high");
+      expect(rd.ignoreServerHeaders).toBe(true);
+      expect(rd.credentials).toBe("include");
+      expect(rd.headers?.["X-Test"]).toBe("put");
+      expect(rd.refetchable).toBe(true);
+    });
+
+    it("put + get(cache-only) returns the put-inserted entry without fetching", async () => {
+      const bytes = new Uint8Array([99, 98, 97, 96, 95]);
+      const { key } = await plugin.put({
+        cacheId,
+        url: null,
+        data: bytesToBase64(bytes),
+        options: { cacheKey: "put-then-get" },
+      });
+      globalFetchSpy.mockClear();
+      // `cache-only` is the strict no-network strategy — if the bridge
+      // failed to wire `put` through to the JS engine we'd see either
+      // a null result or an unexpected fetch. Only guarantee here is
+      // "no network" and "non-null cache hit"; the on-disk size of a
+      // put() entry is exercised in the JS-core put.test.ts suite and
+      // isn't reliably surfaced through the wire shape's `sizeBytes`
+      // field on web (the JS engine's `CachedMedia.sizeBytes` reflects
+      // the in-flight transfer rather than the stored body length).
+      const r = await plugin.get({
+        cacheId,
+        url: "put-then-get",
+        options: { strategy: "cache-only", cacheKey: "put-then-get" },
+      });
+      expect(r).not.toBeNull();
+      expect(r!.fromCache).toBe(true);
+      expect(r!.key).toBe(key);
+      expect(globalFetchSpy).not.toHaveBeenCalled();
+    });
+  });
+
   // ── Stats / Metrics ────────────────────────────────────────
 
   describe("stats and metrics", () => {

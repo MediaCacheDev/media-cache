@@ -43,12 +43,23 @@ struct TtlResult {
 
 struct GetOptions {
     CacheStrategy strategy = CacheStrategy::CacheFirst;
+    /**
+     * True when the caller explicitly set `strategy`; false (default) means
+     * "fall through to entry/config in `resolveFetchContext`". Required because
+     * the enum has no sentinel value — the JS contract is `undefined` =
+     * "not set", which we encode as a parallel boolean here.
+     */
+    bool strategySet = false;
     int64_t ttl = kTtlUnset;  // -1 = use server headers, 0 = expire immediately, >0 = seconds
     std::vector<std::string> tags;
     DownloadPriority priority = DownloadPriority::Normal;
+    /** True when the caller explicitly set `priority`; see `strategySet`. */
+    bool prioritySet = false;
     std::string cacheKey;
     std::unordered_map<std::string, std::string> headers;
     bool ignoreServerHeaders = false;
+    /** Tristate marker for `ignoreServerHeaders`: -1 unset, 0 false, 1 true. */
+    int ignoreServerHeadersTri = -1;
     SignedUrlResolver resolveSignedUrl;
     bool pinned = false;
     int includeQueryString = -1;  // -1 = use config default, 0 = false, 1 = true
@@ -57,6 +68,14 @@ struct GetOptions {
      *  before populating this field, so the engine sees a fully-resolved
      *  policy (all defaults filled in). */
     std::optional<RetryPolicy> retry;
+    /** Credentials mode ("include" | "omit" | "same-origin"). Empty = unset. */
+    std::string credentials;
+    /** Naming strategy ("original" | "uuid" | "custom"). Empty = unset. */
+    std::string naming;
+    /** Optional filename override for the storage adapter. Empty = unset. */
+    std::string filename;
+    /** Optional version stamp persisted on the entry. Empty = unset. */
+    std::string version;
 };
 
 struct GetResult {
@@ -139,5 +158,65 @@ TtlResult resolveTtl(
     int64_t optsTtl,
     int64_t defaultTtl,
     bool ignoreServerHeaders);
+
+/**
+ * Cache-level defaults consumed by `resolveFetchContext`. Mirrors the subset of
+ * `MediaCacheConfig` the strategy engine needs at fetch time. Kept as a small
+ * POD so the resolver can be unit-tested without a full `MediaCache`.
+ */
+struct FetchContextDefaults {
+    CacheStrategy defaultStrategy = CacheStrategy::CacheFirst;
+    bool ignoreServerHeaders = false;
+    bool includeQueryString = true;
+    std::unordered_map<std::string, std::string> headers;
+    /** Cache-level default credentials. Empty = unset. */
+    std::string credentials;
+    /** Cache-level retry policy. */
+    RetryPolicy retry;
+};
+
+/**
+ * Fully-resolved fetch context — the per-field merge of per-call options
+ * (`opts`) on top of per-entry stored request defaults (`entry`) on top of
+ * cache-level config (`defaults`). Mirrors the JS `ResolvedFetchContext`.
+ */
+struct ResolvedFetchContext {
+    CacheStrategy strategy = CacheStrategy::CacheFirst;
+    DownloadPriority priority = DownloadPriority::Normal;
+    std::unordered_map<std::string, std::string> headers;
+    std::string credentials;
+    RetryPolicy retry;
+    bool ignoreServerHeaders = false;
+    bool includeQueryString = true;
+};
+
+/**
+ * 3-tier per-field merge for fetch context:
+ *
+ *   opts.<field>           (per-call — wins if set)
+ *     ↓ fallback
+ *   entry-><field>         (persisted on the entry — set by put() / past get())
+ *     ↓ fallback
+ *   defaults.<field>       (cache-level default)
+ *
+ * Scalars use first-non-default-wins. Object-valued fields (`headers`,
+ * `retry.perStatusCode`) deep-merge in the same order — per-key last-source-
+ * wins, with empty values on the call layer leaving inherited keys intact
+ * (use `mergeHeaderClear` from the engine code path to drop a key).
+ */
+ResolvedFetchContext resolveFetchContext(
+    const GetOptions& opts,
+    const CacheEntry* entry,
+    const FetchContextDefaults& defaults);
+
+/**
+ * Last-write-wins copy of the persistable subset of `GetOptions` onto an
+ * entry. Called from every successful `put()` and `get()` so the entry always
+ * reflects the freshest fetch context.
+ *
+ * Headers and `retry.perStatusCode` deep-merge per-key — partial overrides
+ * compose with previously stored defaults rather than replacing them wholesale.
+ */
+void applyRequestDefaultsToEntry(CacheEntry& entry, const GetOptions& opts);
 
 }  // namespace mediacache

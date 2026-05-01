@@ -158,8 +158,26 @@ GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
         events_->emit(ev);
     }
 
-    CacheStrategy strategy = (opts.strategy != CacheStrategy::CacheFirst)
-        ? opts.strategy : defaultStrategy_;
+    // 3-tier strategy resolution: opts (if explicit) > entry > config default.
+    // Mirrors the JS resolveWithStrategy peek so a stored entry.strategy
+    // (set by put() or a past get()) drives the dispatch.
+    //
+    // Legacy callers signal "use the cache-level default" by leaving
+    // `opts.strategy` at its struct-default value (`CacheFirst`); newer
+    // callers may set `opts.strategySet = true` to explicitly request
+    // CacheFirst even when the entry/config say otherwise.
+    bool optsHasStrategy = opts.strategySet || opts.strategy != CacheStrategy::CacheFirst;
+    CacheStrategy strategy;
+    if (optsHasStrategy) {
+        strategy = opts.strategy;
+    } else {
+        auto peekEntry = index_.get(key);
+        if (peekEntry.has_value() && peekEntry->strategy != kCacheStrategyUnset) {
+            strategy = static_cast<CacheStrategy>(peekEntry->strategy);
+        } else {
+            strategy = defaultStrategy_;
+        }
+    }
 
     // SWR needs stale entries to remain in the index so it can serve them
     // while background-revalidating; skip lazy eviction for that strategy.
@@ -227,6 +245,9 @@ GetResult StrategyEngine::executeCacheFirst(const std::string& key, const std::s
     auto entry = index_.get(key);
     if (entry.has_value() && !entry->stale && !isExpired(*entry) && store_.getCachedBytes(key) > 0) {
         eviction_.touch(key);
+        // Write call-time options into entry.requestDefaults (last-wins).
+        applyRequestDefaultsToEntry(*entry, opts);
+        index_.put(*entry);
         GetResult result;
         result.key = key;
         result.fromCache = true;
@@ -267,6 +288,8 @@ GetResult StrategyEngine::executeNetworkFirst(const std::string& key, const std:
     auto entry = index_.get(key);
     if (entry.has_value() && store_.getCachedBytes(key) > 0) {
         eviction_.touch(key);
+        applyRequestDefaultsToEntry(*entry, opts);
+        index_.put(*entry);
         GetResult cached;
         cached.key = key;
         cached.fromCache = true;
@@ -301,6 +324,8 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
         // STATE 1: Fresh and no revalidation flag — serve from cache, no network
         if (!expired && !requiresRevalidation) {
             eviction_.touch(key);
+            applyRequestDefaultsToEntry(*entry, opts);
+            index_.put(*entry);
             GetResult result;
             result.key = key;
             result.fromCache = true;
@@ -335,6 +360,8 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
         if (requiresRevalidation || inSwrWindow) {
             // STATE 2: Stale but within SWR window (or no-cache) — serve stale + bg revalidate
             eviction_.touch(key);
+            applyRequestDefaultsToEntry(*entry, opts);
+            index_.put(*entry);
             GetResult result;
             result.key = key;
             result.fromCache = true;
@@ -452,6 +479,8 @@ GetResult StrategyEngine::executeCacheOnly(const std::string& key, const std::st
     auto entry = index_.get(key);
     if (entry.has_value() && !isExpired(*entry) && store_.getCachedBytes(key) > 0) {
         eviction_.touch(key);
+        applyRequestDefaultsToEntry(*entry, opts);
+        index_.put(*entry);
         GetResult result;
         result.key = key;
         result.fromCache = true;
@@ -605,20 +634,32 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     std::promise<DownloadResult> promise;
     std::future<DownloadResult> future = promise.get_future();
 
+    // Build the outgoing request via the 3-tier resolver so a refetch
+    // replays the stored entry.requestDefaults (headers, credentials, retry,
+    // priority). Falls through to opts.headers when no entry is on disk.
+    auto existingEntry = index_.get(key);
+    FetchContextDefaults defaults;
+    defaults.defaultStrategy = defaultStrategy_;
+    defaults.ignoreServerHeaders = ignoreServerHeaders_;
+    defaults.includeQueryString = includeQueryString_;
+    ResolvedFetchContext rfc = resolveFetchContext(
+        opts, existingEntry.has_value() ? &*existingEntry : nullptr, defaults);
+
     DownloadRequest req;
     req.key = key;
     req.url = resolvedUrl;
     req.rangeStart = -1;
     req.rangeEnd = -1;
-    req.priority = opts.priority;
-    req.headers = opts.headers;
+    req.priority = rfc.priority;
+    req.headers = rfc.headers;
     if (opts.retry.has_value()) {
         req.retryOverride = opts.retry;
+    } else if (existingEntry.has_value() && existingEntry->retry.has_value()) {
+        req.retryOverride = *existingEntry->retry;
     }
 
     // Conditional request: send If-None-Match / If-Modified-Since for revalidation.
     // Skip for network-only — always wants a full fresh response.
-    auto existingEntry = index_.get(key);
     if (opts.strategy != CacheStrategy::NetworkOnly && existingEntry.has_value()) {
         if (!existingEntry->etag.empty()) {
             req.headers["If-None-Match"] = existingEntry->etag;
@@ -680,6 +721,7 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
                 updated.swrExpiresAt = updated.expiresAt + ttlResult.swrSeconds * 1000;
             }
         }
+        applyRequestDefaultsToEntry(updated, opts);
         index_.put(updated);
 
         eviction_.touch(key);
@@ -725,7 +767,20 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
         effectiveTotal = dr.bytesDownloaded;
     }
 
+    // Carry over the existing entry's persisted request defaults so a refetch
+    // doesn't lose the headers/credentials/retry/etc that drove the fetch in
+    // the first place. opts (applied below) takes last-wins precedence.
     CacheEntry entry;
+    if (existingEntry.has_value()) {
+        entry.strategy = existingEntry->strategy;
+        entry.priority = existingEntry->priority;
+        entry.credentials = existingEntry->credentials;
+        entry.ignoreServerHeaders = existingEntry->ignoreServerHeaders;
+        entry.includeQueryString = existingEntry->includeQueryString;
+        entry.naming = existingEntry->naming;
+        entry.retry = existingEntry->retry;
+        entry.requestHeaders = existingEntry->requestHeaders;
+    }
     entry.key = key;
     entry.url = resolver ? resolvedUrl : url;
     entry.totalSize = effectiveTotal;
@@ -751,6 +806,9 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     if (etagIt != dr.responseHeaders.end()) entry.etag = etagIt->second;
     auto lmIt = dr.responseHeaders.find("last-modified");
     if (lmIt != dr.responseHeaders.end()) entry.lastModified = lmIt->second;
+
+    // Persist call-time options as request defaults for replay on later refetches.
+    applyRequestDefaultsToEntry(entry, opts);
 
     index_.put(entry);
 
@@ -837,6 +895,148 @@ void StrategyEngine::setResolveSignedUrl(SignedUrlResolver resolver) {
 
 void StrategyEngine::setPluginRegistry(CachePluginRegistry* plugins) {
     plugins_ = plugins;
+}
+
+// ─── 3-tier resolveFetchContext + applyRequestDefaultsToEntry ──────────
+
+ResolvedFetchContext resolveFetchContext(
+    const GetOptions& opts,
+    const CacheEntry* entry,
+    const FetchContextDefaults& defaults) {
+    ResolvedFetchContext rfc;
+
+    // Strategy: opts (if explicit) > entry (if set) > defaults.
+    // Backward compat: legacy callers leave `opts.strategy` at `CacheFirst`
+    // (the struct default) to mean "fall through" — the explicit-flag
+    // `strategySet` is the new opt-in for callers who really do want the
+    // CacheFirst value to win against an entry/config override.
+    bool optsHasStrategy = opts.strategySet || opts.strategy != CacheStrategy::CacheFirst;
+    if (optsHasStrategy) {
+        rfc.strategy = opts.strategy;
+    } else if (entry && entry->strategy != kCacheStrategyUnset) {
+        rfc.strategy = static_cast<CacheStrategy>(entry->strategy);
+    } else {
+        rfc.strategy = defaults.defaultStrategy;
+    }
+
+    // Priority: opts (if explicit) > entry (if set) > Normal.
+    // Same backward-compat heuristic as strategy: `Normal` is the legacy
+    // "unset" sentinel. New callers can flip `prioritySet = true`.
+    bool optsHasPriority = opts.prioritySet || opts.priority != DownloadPriority::Normal;
+    if (optsHasPriority) {
+        rfc.priority = opts.priority;
+    } else if (entry && entry->priority != -1) {
+        rfc.priority = static_cast<DownloadPriority>(entry->priority);
+    } else {
+        rfc.priority = DownloadPriority::Normal;
+    }
+
+    // Credentials: opts > entry > defaults
+    if (!opts.credentials.empty()) {
+        rfc.credentials = opts.credentials;
+    } else if (entry && !entry->credentials.empty()) {
+        rfc.credentials = entry->credentials;
+    } else {
+        rfc.credentials = defaults.credentials;
+    }
+
+    // Headers: deep merge defaults → entry → opts (per-key last-source-wins).
+    rfc.headers = defaults.headers;
+    if (entry && !entry->requestHeaders.empty()) {
+        for (const auto& [k, v] : entry->requestHeaders) rfc.headers[k] = v;
+    }
+    for (const auto& [k, v] : opts.headers) rfc.headers[k] = v;
+
+    // ignoreServerHeaders: opts (tristate) > entry (-1=unset) > defaults
+    if (opts.ignoreServerHeadersTri != -1) {
+        rfc.ignoreServerHeaders = opts.ignoreServerHeadersTri != 0;
+    } else if (entry && entry->ignoreServerHeaders != -1) {
+        rfc.ignoreServerHeaders = entry->ignoreServerHeaders != 0;
+    } else {
+        rfc.ignoreServerHeaders = defaults.ignoreServerHeaders;
+    }
+
+    // includeQueryString: opts (tristate) > entry (-1=unset) > defaults
+    if (opts.includeQueryString != -1) {
+        rfc.includeQueryString = opts.includeQueryString != 0;
+    } else if (entry && entry->includeQueryString != -1) {
+        rfc.includeQueryString = entry->includeQueryString != 0;
+    } else {
+        rfc.includeQueryString = defaults.includeQueryString;
+    }
+
+    // Retry: deep merge defaults → entry → opts.
+    rfc.retry = defaults.retry;
+    auto applyRetryOverlay = [](RetryPolicy& base, const RetryPolicy& overlay) {
+        // We can't tell which scalar fields the overlay "explicitly set" since
+        // RetryPolicy has no per-field tristate. Match the JS behaviour: the
+        // overlay is fully-populated by the caller (host SDKs do shallow-merge
+        // before handing the engine an overlay). Treat the overlay as a full
+        // replacement of scalars; deep-merge perStatusCode key-by-key.
+        bool overlayIsDefault = (overlay.enabled == true
+            && overlay.maxRetries == 0
+            && overlay.backoff == BackoffStrategy::Exponential
+            && overlay.backoffDelayMs == 1000
+            && overlay.maxBackoffDelayMs == 60000
+            && overlay.backoffJitter == 0.2
+            && overlay.retryOnReconnect == true
+            && overlay.reconnectWaitMs == -1
+            && overlay.maxReconnectRetries == 3
+            && overlay.perStatusCode.empty());
+        if (overlayIsDefault) return;
+        base.enabled = overlay.enabled;
+        base.maxRetries = overlay.maxRetries;
+        base.backoff = overlay.backoff;
+        base.backoffDelayMs = overlay.backoffDelayMs;
+        base.maxBackoffDelayMs = overlay.maxBackoffDelayMs;
+        base.backoffJitter = overlay.backoffJitter;
+        base.retryOnReconnect = overlay.retryOnReconnect;
+        base.reconnectWaitMs = overlay.reconnectWaitMs;
+        base.maxReconnectRetries = overlay.maxReconnectRetries;
+        for (const auto& [code, sp] : overlay.perStatusCode) {
+            base.perStatusCode[code] = sp;
+        }
+    };
+    if (entry && entry->retry.has_value()) applyRetryOverlay(rfc.retry, *entry->retry);
+    if (opts.retry.has_value()) applyRetryOverlay(rfc.retry, *opts.retry);
+
+    return rfc;
+}
+
+void applyRequestDefaultsToEntry(CacheEntry& entry, const GetOptions& opts) {
+    bool optsHasStrategy = opts.strategySet || opts.strategy != CacheStrategy::CacheFirst;
+    bool optsHasPriority = opts.prioritySet || opts.priority != DownloadPriority::Normal;
+    if (optsHasStrategy) entry.strategy = static_cast<int>(opts.strategy);
+    if (optsHasPriority) entry.priority = static_cast<int>(opts.priority);
+    if (!opts.credentials.empty()) entry.credentials = opts.credentials;
+    if (opts.ignoreServerHeadersTri != -1) entry.ignoreServerHeaders = opts.ignoreServerHeadersTri;
+    if (opts.includeQueryString != -1) entry.includeQueryString = opts.includeQueryString;
+    if (!opts.naming.empty()) entry.naming = opts.naming;
+    if (!opts.tags.empty()) entry.tags = opts.tags;
+    if (!opts.filename.empty()) entry.filename = opts.filename;
+    if (opts.pinned) entry.pinned = true;
+    // Headers — deep merge per-key (last wins).
+    for (const auto& [k, v] : opts.headers) entry.requestHeaders[k] = v;
+    if (opts.retry.has_value()) {
+        if (!entry.retry.has_value()) {
+            entry.retry = *opts.retry;
+        } else {
+            // Same overlay rule as resolveFetchContext: opts replace base scalars,
+            // perStatusCode deep-merges key-by-key.
+            entry.retry->enabled = opts.retry->enabled;
+            entry.retry->maxRetries = opts.retry->maxRetries;
+            entry.retry->backoff = opts.retry->backoff;
+            entry.retry->backoffDelayMs = opts.retry->backoffDelayMs;
+            entry.retry->maxBackoffDelayMs = opts.retry->maxBackoffDelayMs;
+            entry.retry->backoffJitter = opts.retry->backoffJitter;
+            entry.retry->retryOnReconnect = opts.retry->retryOnReconnect;
+            entry.retry->reconnectWaitMs = opts.retry->reconnectWaitMs;
+            entry.retry->maxReconnectRetries = opts.retry->maxReconnectRetries;
+            for (const auto& [code, sp] : opts.retry->perStatusCode) {
+                entry.retry->perStatusCode[code] = sp;
+            }
+        }
+    }
 }
 
 }  // namespace mediacache

@@ -9,6 +9,7 @@ import type {
   SyncResult,
   CacheEvent,
   GetOptions,
+  PutOptions,
   CacheStrategy,
   DownloadPriority,
   EventType,
@@ -131,6 +132,75 @@ export const EVENT_TYPE_MAP: Record<EventType, number> = {
   error: 15,
   entryRevalidated: 16,
 };
+
+/**
+ * Serialize a {@link GetOptions} or {@link PutOptions} bundle to the
+ * record shape consumed by the native bridge. Shared between
+ * {@link MediaCache.get} and {@link MediaCache.put} so both paths emit
+ * identical key names — important because the native side persists every
+ * field on the entry's request defaults via `applyRequestDefaultsToEntry`.
+ */
+export function serializeRequestOptions(opts?: PutOptions): Record<string, unknown> {
+  const nativeOpts: Record<string, unknown> = {};
+  if (!opts) return nativeOpts;
+  if (opts.strategy) nativeOpts.strategy = STRATEGY_MAP[opts.strategy];
+  if (opts.ttl !== undefined) nativeOpts.ttl = opts.ttl;
+  if (opts.cacheKey) nativeOpts.cacheKey = opts.cacheKey;
+  if (opts.ignoreServerHeaders) nativeOpts.ignoreServerHeaders = true;
+  if (opts.tags && opts.tags.length > 0) nativeOpts.tags = opts.tags;
+  if (opts.headers && Object.keys(opts.headers).length > 0) nativeOpts.headers = opts.headers;
+  if (opts.pinned) nativeOpts.pinned = true;
+  if (opts.includeQueryString !== undefined) nativeOpts.includeQueryString = opts.includeQueryString;
+  if (opts.retry) nativeOpts.retryConfigJson = JSON.stringify(opts.retry);
+  if (opts.priority) nativeOpts.priority = PRIORITY_MAP[opts.priority];
+  // Put-only persistable fields. The native side ignores extras that don't
+  // map to a CacheEntry slot, so it's safe to forward them on the get path
+  // too — keeps the JS surface simple.
+  if (opts.credentials) nativeOpts.credentials = opts.credentials;
+  if (opts.naming) nativeOpts.naming = opts.naming;
+  if (opts.filename) nativeOpts.filename = opts.filename;
+  if (opts.version) nativeOpts.version = opts.version;
+  return nativeOpts;
+}
+
+const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+/**
+ * Encode a Uint8Array to a base64 string. Used by {@link MediaCache.put}
+ * to serialize blob bytes for the bridge — RN's `NativeModules`
+ * marshalling can't carry binary data directly, and we want the same code
+ * path on both new arch (TurboModule) and old arch.
+ *
+ * Stays dependency-free; ~the same shape every base64 polyfill ships.
+ * Hot path is synchronous because the bridge call is already
+ * Promise-wrapped on the native side.
+ */
+function arrayBufferToBase64(bytes: Uint8Array): string {
+  let result = '';
+  let i = 0;
+  for (; i + 2 < bytes.length; i += 3) {
+    const a = bytes[i] as number;
+    const b = bytes[i + 1] as number;
+    const c = bytes[i + 2] as number;
+    result += BASE64_CHARS[a >> 2];
+    result += BASE64_CHARS[((a & 0x03) << 4) | (b >> 4)];
+    result += BASE64_CHARS[((b & 0x0f) << 2) | (c >> 6)];
+    result += BASE64_CHARS[c & 0x3f];
+  }
+  if (i < bytes.length) {
+    const a = bytes[i] as number;
+    const b = i + 1 < bytes.length ? (bytes[i + 1] as number) : 0;
+    result += BASE64_CHARS[a >> 2];
+    result += BASE64_CHARS[((a & 0x03) << 4) | (b >> 4)];
+    if (i + 1 < bytes.length) {
+      result += BASE64_CHARS[(b & 0x0f) << 2];
+      result += '=';
+    } else {
+      result += '==';
+    }
+  }
+  return result;
+}
 
 export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
   return {
@@ -274,28 +344,21 @@ export class MediaCache {
       }
     }
 
-    const strategy = STRATEGY_MAP[opts?.strategy ?? 'cache-first'];
-    const ttl = opts?.ttl ?? -1;
-
-    const nativeOpts: Record<string, unknown> = { strategy, ttl };
+    const nativeOpts = serializeRequestOptions(opts);
+    // Strategy + ttl are intentionally NOT force-injected here: the native
+    // bridge interprets a present `strategy` key as "caller specified it"
+    // and flips `strategySet=true` on the C++ GetOptions, which short-
+    // circuits the 3-tier resolver (call > entry > cache.defaultStrategy).
+    // Letting `serializeRequestOptions` omit the field when the caller
+    // omitted it lets a cache created with `defaultStrategy: 'network-first'`
+    // actually drive bare `get()`s — see the
+    // `defaultStrategy: network-first at cache-creation applies to bare gets`
+    // e2e case in test-app-rn.
     if (resolver) {
       nativeOpts.cacheKey = cacheKey;
     } else if (opts?.cacheKey) {
       nativeOpts.cacheKey = opts.cacheKey;
     }
-    if (opts?.ignoreServerHeaders) nativeOpts.ignoreServerHeaders = true;
-    if (opts?.tags && opts.tags.length > 0) nativeOpts.tags = opts.tags;
-    if (opts?.headers && Object.keys(opts.headers).length > 0) nativeOpts.headers = opts.headers;
-    if (opts?.pinned) nativeOpts.pinned = true;
-    if (opts?.includeQueryString !== undefined) nativeOpts.includeQueryString = opts.includeQueryString;
-    if (opts?.retry) nativeOpts.retryConfigJson = JSON.stringify(opts.retry);
-    // Map the string-form `DownloadPriority` ('high'/'normal'/'low'/'background')
-    // to the int the C++ engine consumes (`0`/`1`/`2`/`3`). Only sent when the
-    // caller specified a value — `undefined` falls through to the C++ default
-    // `Normal`. Closes the B5 RN-binding parity gap surfaced by the Detox
-    // `getoptions-priority-ordering` e2e test (engine never saw priorities
-    // before this fix because the JS layer dropped the field).
-    if (opts?.priority) nativeOpts.priority = PRIORITY_MAP[opts.priority];
 
     const callNative = async (u: string): Promise<CachedMedia | null> => {
       try {
@@ -324,6 +387,39 @@ export class MediaCache {
   async has(key: string): Promise<boolean> {
     this.ensureAlive();
     return this._nm.has(this._instanceId, key);
+  }
+
+  /**
+   * Insert a fully-formed blob into the cache without going through the
+   * fetch path. Mirrors `MediaCache.put` on every other binding (web,
+   * Swift, Kotlin, Flutter, Capacitor).
+   *
+   * **URL handling.** `url` may be `null` for "URL-less" puts — in that
+   * case `options.cacheKey` is REQUIRED (throws otherwise). When a URL is
+   * provided, it is stored on the entry and used for refetches once the
+   * entry expires. URL-less entries are evicted on TTL expiry rather than
+   * refetched.
+   *
+   * **Option persistence.** Every persistable field on `options` is
+   * written onto the resulting entry as a "request default" and replayed
+   * on later refetches via the 3-tier resolver.
+   *
+   * Bytes cross the bridge as a base64 string — keeps the wire format
+   * neutral across new arch (TurboModule) and old arch (legacy bridge).
+   */
+  async put(
+    url: string | null,
+    data: ArrayBuffer | Uint8Array,
+    options?: PutOptions,
+  ): Promise<string> {
+    this.ensureAlive();
+    if ((url == null || url === '') && !options?.cacheKey) {
+      throw new Error('MediaCache.put: cacheKey is required when url is null');
+    }
+    const u8 = data instanceof Uint8Array ? data : new Uint8Array(data);
+    const b64 = arrayBufferToBase64(u8);
+    const nativeOpts = serializeRequestOptions(options);
+    return this._nm.put(this._instanceId, url, b64, nativeOpts);
   }
 
   async invalidate(key: string): Promise<void> {

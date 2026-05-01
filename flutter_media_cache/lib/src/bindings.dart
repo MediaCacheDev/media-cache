@@ -121,7 +121,42 @@ final class McGetOptions extends Struct {
   /// struct layout.
   @Int32()
   external int priority;
+  // ── Persisted request defaults (mirrors `mc_get_options_t` in
+  //    libmediacache/include/mediacache/mediacache.h). All optional —
+  //    NULL / -1 means "leave field unset, fall through to entry/cache
+  //    config at resolve time". Order matters: matches the C struct
+  //    layout exactly so reads of older host binaries that only see up
+  //    to `priority` keep working (the trailing fields are zero-init via
+  //    `calloc` and ignored by older cores).
+  external Pointer<Utf8> credentials;
+  external Pointer<Utf8> naming;
+  external Pointer<Utf8> filename;
+  external Pointer<Utf8> version;
+  /// 1 if the caller explicitly set `strategy`; 0 = leave at "unset".
+  @Int32()
+  external int strategySet;
+  /// 1 if the caller explicitly set `priority`; 0 = leave at "unset".
+  @Int32()
+  external int prioritySet;
 }
+
+// ── mc_put ────────────────────────────────────────────────────────────────
+typedef McPutNative = Int32 Function(
+    Pointer<Void> cache,
+    Pointer<Utf8> url,
+    Pointer<Uint8> data,
+    Int64 size,
+    Pointer<McGetOptions> opts,
+    Pointer<Utf8> keyOut,
+    Int32 keyOutSize);
+typedef McPutDart = int Function(
+    Pointer<Void> cache,
+    Pointer<Utf8> url,
+    Pointer<Uint8> data,
+    int size,
+    Pointer<McGetOptions> opts,
+    Pointer<Utf8> keyOut,
+    int keyOutSize);
 
 typedef McResolveSignedUrlNative = Int64 Function(
     Pointer<Utf8> key, Pointer<Utf8> urlOut, Int32 urlOutSize, Pointer<Void> ctx);
@@ -233,6 +268,31 @@ final class McEntry extends Struct {
   external int cachedChunkCount;
   external Pointer<Utf8> evictionGranularity;
   external Pointer<Utf8> filename;
+  // ── Persisted request defaults (mirror of `mc_entry_t` in
+  //    libmediacache/include/mediacache/mediacache.h). Populated last-
+  //    write-wins by `mc_put` and `mc_get`; surfaced to Dart through
+  //    `_entryFromStruct` → `RequestDefaults`.
+  /// CacheStrategy int (-1 = unset).
+  @Int32()
+  external int strategy;
+  /// DownloadPriority int (-1 = unset).
+  @Int32()
+  external int priorityDefault;
+  /// -1 = unset, 0 = false, 1 = true.
+  @Int32()
+  external int ignoreServerHeaders;
+  /// -1 = unset, 0 = false, 1 = true.
+  @Int32()
+  external int includeQueryString;
+  /// 1 if the entry has a stored refetch URL, 0 otherwise.
+  @Int32()
+  external int refetchable;
+  external Pointer<Utf8> credentials;
+  external Pointer<Utf8> naming;
+  external Pointer<Utf8> version;
+  external Pointer<Utf8> retryConfigJson;
+  external Pointer<Utf8> requestHeadersJson;
+  external Pointer<Utf8> tagsJson;
 }
 
 typedef McPinNative = Void Function(Pointer<Void> cache, Pointer<Utf8> key);
@@ -365,6 +425,12 @@ class MediaCacheBindings {
   late final McDestroyDart destroy;
   late final McGetDart get;
   late final McHasDart has;
+  /// Looked up lazily — older embedded `libmediacache` binaries shipped
+  /// before the `.put()` cross-SDK contract may be missing this symbol.
+  /// Surfaces a [StateError] from [MediaCache.put] when null on the FFI
+  /// path (channel path on Android/iOS uses the platform plugin handler
+  /// rather than this binding).
+  McPutDart? put;
   late final McInvalidateDart invalidate;
   late final McInvalidateByTagDart invalidateByTag;
   late final McClearDart clear;
@@ -419,6 +485,11 @@ class MediaCacheBindings {
         _lib.lookupFunction<McDestroyNative, McDestroyDart>('mc_destroy');
     get = _lib.lookupFunction<McGetNative, McGetDart>('mc_get');
     has = _lib.lookupFunction<McHasNative, McHasDart>('mc_has');
+    try {
+      put = _lib.lookupFunction<McPutNative, McPutDart>('mc_put');
+    } catch (_) {
+      put = null;
+    }
     invalidate = _lib
         .lookupFunction<McInvalidateNative, McInvalidateDart>('mc_invalidate');
     invalidateByTag =

@@ -53,6 +53,21 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) int64_t createdAt;
 @property (nonatomic, readonly) int64_t lastAccessedAt;
 @property (nonatomic, readonly) int64_t expiresAt;
+
+// ── Persisted request defaults ────────────────────────────────
+// Populated last-write-wins by every successful put()/get() and replayed by
+// the 3-tier resolver on later refetches. -1 / nil means "unset" (falls
+// through to cache-config at resolve time).
+@property (nonatomic, readonly) int32_t defaultStrategy;       // -1 = unset
+@property (nonatomic, readonly) int32_t defaultPriority;       // -1 = unset
+@property (nonatomic, readonly) int defaultIgnoreServerHeaders;// -1, 0, 1
+@property (nonatomic, readonly) int defaultIncludeQueryString; // -1, 0, 1
+@property (nonatomic, readonly) BOOL refetchable;
+@property (nonatomic, copy, readonly, nullable) NSString *credentials;
+@property (nonatomic, copy, readonly, nullable) NSString *naming;
+@property (nonatomic, copy, readonly, nullable) NSString *retryConfigJson;
+@property (nonatomic, copy, readonly, nullable) NSDictionary<NSString *, NSString *> *requestHeaders;
+@property (nonatomic, copy, readonly) NSArray<NSString *> *tags;
 @end
 
 @interface MCSyncResult : NSObject
@@ -102,6 +117,17 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 /// 0=High, 1=Normal, 2=Low, 3=Background. Default: 1 (Normal). Any out-of-range
 /// value is interpreted by the C++ engine as "use default" (Normal).
 @property (nonatomic) int32_t priority;
+
+// ── Persisted request defaults (mirror of CacheRequestOptions) ─────────
+// All optional. nil string / -1 int = "unset" (falls through to cache config).
+@property (nonatomic, copy, nullable) NSString *credentials;
+@property (nonatomic, copy, nullable) NSString *naming;
+@property (nonatomic, copy, nullable) NSString *filename;
+@property (nonatomic, copy, nullable) NSString *version;
+/// `1` = caller explicitly chose `strategy` (overrides entry-stored default).
+@property (nonatomic) int strategySet;
+/// `1` = caller explicitly chose `priority` (overrides entry-stored default).
+@property (nonatomic) int prioritySet;
 @end
 
 @interface MCStreamingSession : NSObject
@@ -142,6 +168,15 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
 
 - (MCGetResult *)get:(NSString *)url options:(nullable MCGetOptions *)opts;
 - (BOOL)has:(NSString *)key;
+
+/// Insert a fully-formed blob into the cache. `url` may be nil for URL-less
+/// puts — in that case `opts.cacheKey` is REQUIRED and the call returns nil
+/// otherwise. Persists every field on `opts` onto the entry as a request
+/// default that the 3-tier resolver replays on later refetches. Returns the
+/// canonical cache key on success.
+- (nullable NSString *)put:(nullable NSString *)url
+                      data:(NSData *)data
+                   options:(nullable MCGetOptions *)opts;
 
 - (void)invalidate:(NSString *)key;
 - (int)invalidateByTag:(NSString *)tag;

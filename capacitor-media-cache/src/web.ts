@@ -8,10 +8,12 @@ import type {
   WebStorageType,
   ServiceWorkerConfig,
   GetOptions,
+  PutOptions,
   CachedMediaWire,
   CacheStats,
   CacheMetrics,
   CacheEntry,
+  RequestDefaults,
   SyncResult,
   StreamingSessionResult,
   ByteRange,
@@ -272,21 +274,52 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     return { value };
   }
 
+  async put(options: {
+    cacheId: string;
+    url: string | null;
+    /** Base64-encoded payload — see definitions.ts for the wire-format
+     *  rationale. Empty / missing strings are treated as zero-length
+     *  payloads (matches the JS engine's "metadata-only" branch). */
+    data: string;
+    options?: PutOptions;
+  }): Promise<{ key: string }> {
+    const cache = this.getCache(options.cacheId);
+    const opts = options.options ?? {};
+    const bytes = base64ToBytes(options.data ?? '');
+
+    // Pass straight through to the JS engine's `put()` which already
+    // implements the cross-SDK contract (URL-less puts require
+    // `cacheKey`, persists `requestDefaults`, etc.). We deliberately
+    // forward ALL persistable PutOptions fields so the JS-engine
+    // resolver sees the same shape as the native SDKs do.
+    const key = await cache.put(options.url, bytes, {
+      strategy: mapStrategy(opts.strategy),
+      ttl: opts.ttl,
+      cacheKey: opts.cacheKey,
+      ignoreServerHeaders: opts.ignoreServerHeaders,
+      tags: opts.tags,
+      headers: opts.headers,
+      pinned: opts.pinned,
+      includeQueryString: opts.includeQueryString,
+      retry: opts.retry,
+      priority: opts.priority,
+      // PutOptions-only persistable fields. The JS engine ignores
+      // anything it doesn't recognise so passing them through is
+      // forward-compatible — older `media-cache` builds simply skip
+      // them.
+      credentials: (opts as { credentials?: string }).credentials,
+      naming: (opts as { naming?: string }).naming,
+      filename: (opts as { filename?: string }).filename,
+      version: (opts as { version?: string }).version,
+    } as Parameters<typeof cache.put>[2]);
+    return { key };
+  }
+
   async getEntry(options: { cacheId: string; key: string }): Promise<any> {
     const cache = this.getCache(options.cacheId);
     const entry = cache.getEntrySync ? cache.getEntrySync(options.key) : null;
     if (!entry) return null;
-    return {
-      key: entry.key,
-      url: entry.url,
-      totalSize: entry.totalBytes ?? entry.size ?? 0,
-      cachedBytes: entry.bytesReceived ?? entry.size ?? 0,
-      complete: entry.complete ?? true,
-      createdAt: entry.createdAt ?? 0,
-      lastAccessedAt: entry.lastAccessedAt ?? 0,
-      expiresAt: entry.expiresAt ?? 0,
-      pinned: entry.pinned ?? false,
-    };
+    return serializeJsEntry(entry);
   }
 
   async invalidate(options: { cacheId: string; key: string }): Promise<void> {
@@ -744,7 +777,55 @@ function serializeJsEntry(e: any): CacheEntry {
     cachedChunkCount: e.cachedChunkCount,
     evictionGranularity: e.evictionGranularity,
     filename: e.filename,
+    requestDefaults: extractRequestDefaults(e),
   };
+}
+
+/**
+ * Build the [RequestDefaults] envelope from a `media-cache` JS engine
+ * entry. The engine stores persistable defaults inline on the entry
+ * (last-write-wins by every successful `put()` and `get()`); we just
+ * re-shape them into the cross-SDK wire format that the React /
+ * Capacitor consumers know how to interpret. `refetchable` is derived
+ * from a non-empty stored URL, matching the JS / Swift / Kotlin /
+ * Flutter / RN SDK behaviour for URL-less puts.
+ */
+function extractRequestDefaults(e: any): RequestDefaults {
+  // Cast at the boundary — the JS engine's entry shape is declared as
+  // `any` here on purpose (we don't import its internal types) but the
+  // values it surfaces line up 1:1 with the `RequestDefaults` interface.
+  const rd: RequestDefaults = { refetchable: !!e.url };
+  if (e.strategy) rd.strategy = e.strategy as CacheStrategy;
+  if (e.priority) rd.priority = e.priority as DownloadPriority;
+  if (typeof e.ignoreServerHeaders === 'boolean')
+    rd.ignoreServerHeaders = e.ignoreServerHeaders;
+  if (typeof e.includeQueryString === 'boolean')
+    rd.includeQueryString = e.includeQueryString;
+  if (e.credentials) rd.credentials = e.credentials;
+  if (e.naming) rd.naming = e.naming;
+  if (e.headers && typeof e.headers === 'object') rd.headers = { ...e.headers };
+  return rd;
+}
+
+/**
+ * Decode a base64 string back to a `Uint8Array`. Counterpart to the
+ * `bytesToBase64` helper in `index.ts` — the JS proxy serialises bytes
+ * before crossing the bridge, the web shim decodes them back here.
+ *
+ * Tolerates the empty-string "metadata-only" payload some test fixtures
+ * pass through (returns a zero-length array).
+ */
+function base64ToBytes(b64: string): Uint8Array {
+  if (!b64) return new Uint8Array(0);
+  // See `bytesToBase64` in index.ts for the Node-vs-browser rationale.
+  const g = globalThis as { Buffer?: { from(s: string, enc: string): Uint8Array } };
+  if (typeof g.Buffer !== 'undefined') {
+    return new Uint8Array(g.Buffer.from(b64, 'base64'));
+  }
+  const binary = (globalThis as { atob(s: string): string }).atob(b64);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  return out;
 }
 
 function mapStrategy(

@@ -2,6 +2,7 @@
 export type {
   MediaCacheBackend,
   BackendGetOptions,
+  BackendPutOptions,
   BackendProgressEvent,
   BackendCachedMedia,
   BackendCacheStats,
