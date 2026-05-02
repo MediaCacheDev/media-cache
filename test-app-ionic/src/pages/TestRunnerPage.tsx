@@ -1793,6 +1793,128 @@ const TestRunnerPage: React.FC = () => {
         }
       },
     },
+    // ── put({ path }) — file-install (native-only; web throws) ─────────
+    //
+    // Uses @capacitor/filesystem to write a real on-disk source, then
+    // calls the JS proxy's `{ path, move }` dispatch. The native
+    // `putFromPath` PluginCall installs the file directly (rename or
+    // copy) without ferrying bytes through the WebView↔native bridge.
+    {
+      id: 'put-from-file-copy',
+      label: 'put({ path }): copy mode leaves source on disk',
+      fn: async (): Promise<Result> => {
+        const { Filesystem, Directory, Encoding } = await import(
+          '@capacitor/filesystem'
+        );
+        const { cacheId: sId } = await MediaCache.create({
+          config: { name: `put_file_copy_${Date.now()}` },
+        });
+        try {
+          const filename = `mc_put_src_${Date.now()}_c.bin`;
+          // base64 for "hello-file-copy" (15 bytes).
+          await Filesystem.writeFile({
+            path: filename,
+            data: 'aGVsbG8tZmlsZS1jb3B5',
+            directory: Directory.Cache,
+            recursive: true,
+          });
+          const { uri } = await Filesystem.getUri({
+            path: filename,
+            directory: Directory.Cache,
+          });
+          const srcPath = uri.replace(/^file:\/\//, '');
+
+          const url = `${TEST_URL_A}?put-file-copy=${Date.now()}`;
+          const { key } = await MediaCache.put({
+            cacheId: sId,
+            url,
+            data: { path: srcPath, move: false },
+          });
+
+          let srcStillThere = false;
+          try {
+            await Filesystem.stat({ path: filename, directory: Directory.Cache });
+            srcStillThere = true;
+          } catch {
+            srcStillThere = false;
+          }
+          const entry = await MediaCache.getEntry({ cacheId: sId, key });
+          // Best-effort cleanup.
+          try {
+            await Filesystem.deleteFile({
+              path: filename,
+              directory: Directory.Cache,
+            });
+          } catch {
+            /* ignore */
+          }
+          // Pull a stable type for the encoding check on web/native.
+          void Encoding;
+          return {
+            ok:
+              key === url &&
+              srcStillThere === true &&
+              entry?.totalSize === 15 &&
+              entry?.requestDefaults?.refetchable === true,
+            data: { key, srcStillThere, totalSize: entry?.totalSize },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
+    {
+      id: 'put-from-file-move',
+      label: 'put({ path, move }): unlinks source after install',
+      fn: async (): Promise<Result> => {
+        const { Filesystem, Directory } = await import(
+          '@capacitor/filesystem'
+        );
+        const { cacheId: sId } = await MediaCache.create({
+          config: { name: `put_file_move_${Date.now()}` },
+        });
+        try {
+          const filename = `mc_put_src_${Date.now()}_m.bin`;
+          // base64 for "move-me" (7 bytes).
+          await Filesystem.writeFile({
+            path: filename,
+            data: 'bW92ZS1tZQ==',
+            directory: Directory.Cache,
+            recursive: true,
+          });
+          const { uri } = await Filesystem.getUri({
+            path: filename,
+            directory: Directory.Cache,
+          });
+          const srcPath = uri.replace(/^file:\/\//, '');
+
+          const url = `${TEST_URL_A}?put-file-move=${Date.now()}`;
+          const { key } = await MediaCache.put({
+            cacheId: sId,
+            url,
+            data: { path: srcPath, move: true },
+          });
+
+          let srcStillThere = false;
+          try {
+            await Filesystem.stat({ path: filename, directory: Directory.Cache });
+            srcStillThere = true;
+          } catch {
+            srcStillThere = false;
+          }
+          const entry = await MediaCache.getEntry({ cacheId: sId, key });
+          return {
+            ok:
+              key === url &&
+              srcStillThere === false &&
+              entry?.totalSize === 7,
+            data: { key, srcStillThere, totalSize: entry?.totalSize },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
   ];
 
   // Deep-link dispatch: expose the current ops table + result writer so the

@@ -255,31 +255,61 @@ class MediaCacheChannel {
       'cachePtr': _cachePtr,
       'url': url,
       'data': data,
-      'strategy': opts.strategy.value,
-      'strategySet': 1,
-      'ttl': opts.ttl ?? -1,
-      'cacheKey': opts.cacheKey,
-      'ignoreServerHeaders': opts.ignoreServerHeaders ? 1 : 0,
-      'tags': opts.tags,
-      'headerKeys': opts.headers.keys.toList(),
-      'headerValues': opts.headers.values.toList(),
-      'pinned': opts.pinned,
-      'priority': opts.priority.value,
-      'prioritySet': 1,
-      if (opts.includeQueryString != null)
-        'includeQueryString': opts.includeQueryString,
-      if (opts.retry != null)
-        'retryConfigJson': jsonEncode(opts.retry!.toJson()),
-      if (opts.credentials != null) 'credentials': opts.credentials,
-      if (opts.naming != null) 'naming': opts.naming,
-      if (opts.filename != null) 'filename': opts.filename,
-      if (opts.version != null) 'version': opts.version,
+      ..._serialisePutOpts(opts),
     });
     if (result == null || result.isEmpty) {
       throw StateError('put: native plugin returned empty key');
     }
     return result;
   }
+
+  /// File-install variant of [put]. The native side either renames the
+  /// file at [srcPath] into the cache (`move = true`; `rename(2)`,
+  /// atomic on the same filesystem, copy + unlink across filesystems)
+  /// or copies it. Bytes never cross the channel.
+  Future<String> putFromPath(
+    String? url,
+    String srcPath,
+    bool move,
+    PutOptions opts,
+  ) async {
+    _checkDisposed();
+    final result = await _channel.invokeMethod<String>('putFromPath', {
+      'cachePtr': _cachePtr,
+      'url': url,
+      'srcPath': srcPath,
+      'move': move,
+      ..._serialisePutOpts(opts),
+    });
+    if (result == null || result.isEmpty) {
+      throw StateError('putFromPath: native plugin returned empty key');
+    }
+    return result;
+  }
+
+  /// Shared option marshaller for put + putFromPath — keeps the wire
+  /// format identical so the native handlers can reuse one decoder.
+  Map<String, dynamic> _serialisePutOpts(PutOptions opts) => {
+    'strategy': opts.strategy.value,
+    'strategySet': 1,
+    'ttl': opts.ttl ?? -1,
+    'cacheKey': opts.cacheKey,
+    'ignoreServerHeaders': opts.ignoreServerHeaders ? 1 : 0,
+    'tags': opts.tags,
+    'headerKeys': opts.headers.keys.toList(),
+    'headerValues': opts.headers.values.toList(),
+    'pinned': opts.pinned,
+    'priority': opts.priority.value,
+    'prioritySet': 1,
+    if (opts.includeQueryString != null)
+      'includeQueryString': opts.includeQueryString,
+    if (opts.retry != null)
+      'retryConfigJson': jsonEncode(opts.retry!.toJson()),
+    if (opts.credentials != null) 'credentials': opts.credentials,
+    if (opts.naming != null) 'naming': opts.naming,
+    if (opts.filename != null) 'filename': opts.filename,
+    if (opts.version != null) 'version': opts.version,
+  };
 
   Future<bool> has(String key) async {
     _checkDisposed();

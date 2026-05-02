@@ -315,6 +315,30 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     return { key };
   }
 
+  /**
+   * File-install variant of [put]. Browsers have no concept of an
+   * absolute on-disk file path that the cache could rename / copy from
+   * (the File System Access API still requires user-granted handles
+   * scoped to a single picker session — incompatible with the contract
+   * the native plugins offer), so the web shim explicitly throws
+   * instead of silently faking it. Callers should branch on platform
+   * (Capacitor `getPlatform() !== 'web'`) before reaching for the
+   * file-install dispatch — the binary / base64 `put` paths cover web.
+   */
+  async putFromPath(_options: {
+    cacheId: string;
+    url: string | null;
+    srcPath: string;
+    move: boolean;
+    options?: PutOptions;
+  }): Promise<{ key: string }> {
+    throw new Error(
+      "MediaCache.putFromPath is not available on web — pass the bytes " +
+      "directly via ArrayBuffer / Uint8Array / base64 instead. (Browsers " +
+      "have no real-FS path the cache can rename or copy from.)"
+    );
+  }
+
   async getEntry(options: { cacheId: string; key: string }): Promise<any> {
     const cache = this.getCache(options.cacheId);
     const entry = cache.getEntrySync ? cache.getEntrySync(options.key) : null;

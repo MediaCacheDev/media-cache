@@ -122,4 +122,7 @@ export type {
   DecayPolicyConfig,
   VideoPrefetchConfig,
   VideoChunkingConfig,
+  PutData,
+  PutFilePath,
 } from "./types.js";
+export { isPutFilePath } from "./types.js";

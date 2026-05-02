@@ -34,6 +34,28 @@ public:
     explicit RangeStore(std::filesystem::path baseDir);
 
     void writeRange(const std::string& key, int64_t start, const uint8_t* data, size_t length);
+
+    /**
+     * Install an existing on-disk file as the storage payload for `key` —
+     * either via `rename(2)` (zero-copy when same filesystem; falls back to
+     * copy + unlink across filesystem boundaries when the rename fails with
+     * EXDEV) or a plain `copy_file`. After a successful install, the entry's
+     * range index covers `[0, fileSize)` and `getCachedBytes` returns
+     * `fileSize`.
+     *
+     * Returns the byte size of the installed file on success, -1 on failure
+     * (source missing / unreadable / cannot create destination directory).
+     * On failure the source file is left untouched even with `move = true`.
+     *
+     * If `key` already has data on disk, the previous payload is overwritten
+     * (the new file replaces it). Caller is responsible for ensuring the
+     * source is NOT inside the cache's storage tree — passing a path under
+     * `getBaseDir()` returns -1 to avoid corrupting the index.
+     */
+    int64_t installFile(const std::string& key,
+                        const std::filesystem::path& srcPath,
+                        bool move);
+
     std::optional<std::vector<uint8_t>> readRange(const std::string& key, int64_t start, int64_t end);
 
     // Zero-copy read: copies from mmap directly into caller-provided buffer.

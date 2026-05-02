@@ -758,20 +758,17 @@ Java_com_mediacache_NativeBridge_has(JNIEnv* env, jobject, jlong ptr, jstring ke
     return static_cast<jboolean>(cache->has(jstringToString(env, key)));
 }
 
-JNIEXPORT jstring JNICALL
-Java_com_mediacache_NativeBridge_put(
-        JNIEnv* env, jobject, jlong ptr, jstring url, jbyteArray data, jlong ttl,
-        jstring cacheKey, jint ignoreServerHeaders,
+// Shared marshaller for put/putFromPath. Strategy is ALWAYS treated as
+// explicit on these paths because anything routed through the put bridge
+// came from a Kotlin caller that picked a strategy deliberately.
+static mediacache::GetOptions buildPutOptionsJni(
+        JNIEnv* env, mediacache::MediaCache* cache,
+        jlong ttl, jstring cacheKey, jint ignoreServerHeaders,
         jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
         jint pinned, jint includeQueryString,
         jstring retryConfigJson, jint strategy, jint priority,
         jstring credentials, jstring naming, jstring filename, jstring version) {
-    auto* cache = toCache(ptr);
     mediacache::GetOptions opts;
-    // Strategy/priority are ALWAYS explicit on the put() path — anything
-    // routed through this JNI shim came from a Kotlin caller that picked a
-    // strategy/priority deliberately. The 3-tier resolver can then write
-    // them onto the entry as request defaults for later refetches.
     opts.strategy = static_cast<mediacache::CacheStrategy>(strategy);
     opts.strategySet = true;
     opts.ttl = ttl;
@@ -815,6 +812,21 @@ Java_com_mediacache_NativeBridge_put(
     if (naming) opts.naming = jstringToString(env, naming);
     if (filename) opts.filename = jstringToString(env, filename);
     if (version) opts.version = jstringToString(env, version);
+    return opts;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_mediacache_NativeBridge_put(
+        JNIEnv* env, jobject, jlong ptr, jstring url, jbyteArray data, jlong ttl,
+        jstring cacheKey, jint ignoreServerHeaders,
+        jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
+        jint pinned, jint includeQueryString,
+        jstring retryConfigJson, jint strategy, jint priority,
+        jstring credentials, jstring naming, jstring filename, jstring version) {
+    auto* cache = toCache(ptr);
+    auto opts = buildPutOptionsJni(env, cache, ttl, cacheKey, ignoreServerHeaders,
+        tags, headerKeys, headerValues, pinned, includeQueryString,
+        retryConfigJson, strategy, priority, credentials, naming, filename, version);
 
     std::string urlStr = url ? jstringToString(env, url) : std::string{};
 
@@ -835,6 +847,28 @@ Java_com_mediacache_NativeBridge_put(
         env->ReleaseByteArrayElements(data, dataPtr, JNI_ABORT);
     }
 
+    if (key.empty()) return nullptr;
+    return env->NewStringUTF(key.c_str());
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_mediacache_NativeBridge_putFromPath(
+        JNIEnv* env, jobject, jlong ptr, jstring url, jstring srcPath, jboolean move,
+        jlong ttl, jstring cacheKey, jint ignoreServerHeaders,
+        jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
+        jint pinned, jint includeQueryString,
+        jstring retryConfigJson, jint strategy, jint priority,
+        jstring credentials, jstring naming, jstring filename, jstring version) {
+    auto* cache = toCache(ptr);
+    if (!srcPath) return nullptr;
+    auto opts = buildPutOptionsJni(env, cache, ttl, cacheKey, ignoreServerHeaders,
+        tags, headerKeys, headerValues, pinned, includeQueryString,
+        retryConfigJson, strategy, priority, credentials, naming, filename, version);
+
+    std::string urlStr = url ? jstringToString(env, url) : std::string{};
+    std::string srcStr = jstringToString(env, srcPath);
+
+    std::string key = cache->putFromPath(urlStr, srcStr, opts, move == JNI_TRUE);
     if (key.empty()) return nullptr;
     return env->NewStringUTF(key.c_str());
 }

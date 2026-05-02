@@ -46,6 +46,19 @@ function bytesToBase64(bytes: Uint8Array): string {
   return (globalThis as { btoa(s: string): string }).btoa(binary);
 }
 
+/**
+ * Strip the `file://` URI scheme from a path. Capacitor's
+ * `Filesystem.getUri()` returns `file:///absolute/path`, but the native
+ * side wants the plain absolute path (`std::filesystem` and `java.io.File`
+ * both reject the scheme). Idempotent for already-clean paths.
+ */
+function stripFileUriScheme(p: string): string {
+  if (p.startsWith('file:///')) return p.slice('file://'.length);
+  if (p.startsWith('file://')) return p.slice('file://'.length);
+  if (p.startsWith('file:/')) return p.slice('file:'.length);
+  return p;
+}
+
 // Per-cache config-level signed URL resolvers. `resolveSignedUrl` is a JS function
 // and cannot be serialized across the Capacitor bridge, so we track it in JS and
 // orchestrate resolution on the JS side before invoking the native plugin.
@@ -95,7 +108,7 @@ const overrides = {
   async put(options: {
     cacheId: string;
     url: string | null;
-    data: ArrayBuffer | Uint8Array | string;
+    data: ArrayBuffer | Uint8Array | string | { path: string; move?: boolean };
     options?: PutOptions;
   }): Promise<{ key: string }> {
     if (!options.cacheId) throw new Error('put: cacheId is required');
@@ -109,14 +122,53 @@ const overrides = {
       );
     }
 
+    // File-install dispatch: native side renames or copies the file
+    // directly. Bytes never cross the WebView↔native bridge — the whole
+    // point of the path-based variant. Web has no real-FS analogue;
+    // MediaCacheWeb.putFromPath throws a clear UnsupportedError instead
+    // of trying to fake it via OPFS / Origin Private FS.
+    const data = options.data;
+    if (
+      data !== null &&
+      typeof data === 'object' &&
+      !(data instanceof ArrayBuffer) &&
+      !ArrayBuffer.isView(data) &&
+      typeof (data as { path?: unknown }).path === 'string'
+    ) {
+      const filePut = data as { path: string; move?: boolean };
+      // Strip `file://` URI prefix — `Filesystem.getUri()` and
+      // `expo-file-system` both return `file:///...` URIs, but the native
+      // side wants a plain absolute path. Idempotent for already-clean
+      // paths so callers can pass either shape.
+      const srcPath = stripFileUriScheme(filePut.path);
+      return (rawPlugin as unknown as {
+        putFromPath: (opts: {
+          cacheId: string;
+          url: string | null;
+          srcPath: string;
+          move: boolean;
+          options: PutOptions;
+        }) => Promise<{ key: string }>;
+      }).putFromPath({
+        cacheId: options.cacheId,
+        url: options.url,
+        srcPath,
+        move: filePut.move === true,
+        options: opts,
+      });
+    }
+
     let dataB64: string;
-    if (typeof options.data === 'string') {
-      dataB64 = options.data;
+    if (typeof data === 'string') {
+      dataB64 = data;
     } else {
-      const bytes =
-        options.data instanceof Uint8Array
-          ? options.data
-          : new Uint8Array(options.data);
+      // Type narrowing: PutFilePath was already handled above, so `data`
+      // here must be ArrayBuffer | Uint8Array. The cast keeps tsc happy
+      // without a runtime check (the proxy's discriminator is the
+      // `typeof data === 'object' && typeof data.path === 'string'` test
+      // a few lines up).
+      const buf = data as ArrayBuffer | Uint8Array;
+      const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
       dataB64 = bytesToBase64(bytes);
     }
 
@@ -194,7 +246,18 @@ export type MediaCacheClient = Omit<MediaCachePlugin, 'put'> & {
   put(options: {
     cacheId: string;
     url: string | null;
-    data: ArrayBuffer | Uint8Array | string;
+    /**
+     * Discriminated payload accepted by the JS proxy:
+     *
+     * - `ArrayBuffer` / `Uint8Array` → binary (base64-encoded for the
+     *   bridge).
+     * - `string` → already-base64 payload.
+     * - `{ path, move? }` → file-install, native-only. Bytes never cross
+     *   the bridge; the native plugin renames (`move = true`; `rename(2)`,
+     *   atomic on same FS, copy + unlink across FS) or copies the file.
+     *   On web this branch throws — there's no real-FS equivalent.
+     */
+    data: ArrayBuffer | Uint8Array | string | { path: string; move?: boolean };
     options?: PutOptions;
   }): Promise<{ key: string }>;
 };

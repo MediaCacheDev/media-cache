@@ -349,6 +349,38 @@ class MediaCache {
     return _putNative(url, data, opts);
   }
 
+  /// File-install variant of [put] that adopts an existing on-disk file.
+  /// Native side either renames (`move = true`; `rename(2)`, atomic on
+  /// same FS, copy + unlink across FS) or copies. Bytes never enter
+  /// user-space buffers — useful when integrating with downloads /
+  /// share extensions / camera capture APIs that already write to disk.
+  ///
+  /// `srcPath` MUST be an absolute path to a regular file outside of the
+  /// cache's storage tree. Default storage filename is the basename of
+  /// `srcPath` unless [PutOptions.filename] overrides.
+  Future<String> putFromPath(
+    String? url,
+    String srcPath, {
+    bool move = false,
+    PutOptions? options,
+  }) async {
+    _checkDisposed();
+    final opts = options ?? const PutOptions();
+    final hasUrl = url != null && url.isNotEmpty;
+    if (!hasUrl && (opts.cacheKey == null || opts.cacheKey!.isEmpty)) {
+      throw ArgumentError(
+          'MediaCache.putFromPath: cacheKey is required when url is null');
+    }
+    if (srcPath.isEmpty) {
+      throw ArgumentError(
+          'MediaCache.putFromPath: srcPath must not be empty');
+    }
+    if (_useChannel) {
+      return _channel!.putFromPath(url, srcPath, move, opts);
+    }
+    return _putFromPathNative(url, srcPath, move, opts);
+  }
+
   String _putNative(String? url, Uint8List data, PutOptions opts) {
     final b = _bindings!;
     final fn = b.put;
@@ -501,6 +533,155 @@ class MediaCache {
       if (filenamePtr != null) calloc.free(filenamePtr);
       if (versionPtr != null) calloc.free(versionPtr);
       if (dataPtr != nullptr) calloc.free(dataPtr);
+      calloc.free(keyOutBuf);
+      calloc.free(optsPtr);
+    }
+  }
+
+  String _putFromPathNative(
+      String? url, String srcPath, bool move, PutOptions opts) {
+    final b = _bindings!;
+    final fn = b.putFromPath;
+    if (fn == null) {
+      throw StateError(
+          'mc_put_from_path is not available in the loaded native library; '
+          'rebuild libmediacache or fall through to the MethodChannel path.');
+    }
+    final hasUrl = url != null && url.isNotEmpty;
+    final urlPtr = hasUrl ? url.toNativeUtf8() : nullptr;
+    final srcPtr = srcPath.toNativeUtf8();
+    final optsPtr = calloc<McGetOptions>();
+    final keyOutBuf = calloc<Uint8>(512);
+
+    Pointer<Utf8>? cacheKeyPtr;
+    final tagPtrs = <Pointer<Utf8>>[];
+    Pointer<Pointer<Utf8>>? tagsArray;
+    final hkPtrs = <Pointer<Utf8>>[];
+    final hvPtrs = <Pointer<Utf8>>[];
+    Pointer<Pointer<Utf8>>? hkArray;
+    Pointer<Pointer<Utf8>>? hvArray;
+    Pointer<Utf8> retryJsonPtr = nullptr;
+    Pointer<Utf8>? credentialsPtr;
+    Pointer<Utf8>? namingPtr;
+    Pointer<Utf8>? filenamePtr;
+    Pointer<Utf8>? versionPtr;
+
+    try {
+      optsPtr.ref.strategy = opts.strategy.value;
+      optsPtr.ref.strategySet = 1;
+      optsPtr.ref.ttl = opts.ttl ?? -1;
+      optsPtr.ref.ignoreServerHeaders = opts.ignoreServerHeaders ? 1 : 0;
+      optsPtr.ref.priority = opts.priority.value;
+      optsPtr.ref.prioritySet = 1;
+      optsPtr.ref.pinned = opts.pinned ? 1 : 0;
+      optsPtr.ref.includeQueryString = opts.includeQueryString == null
+          ? -1
+          : (opts.includeQueryString! ? 1 : 0);
+
+      if (opts.cacheKey != null) {
+        cacheKeyPtr = opts.cacheKey!.toNativeUtf8();
+        optsPtr.ref.cacheKey = cacheKeyPtr;
+      } else {
+        optsPtr.ref.cacheKey = nullptr;
+      }
+
+      if (opts.tags.isNotEmpty) {
+        tagsArray = calloc<Pointer<Utf8>>(opts.tags.length);
+        for (int i = 0; i < opts.tags.length; i++) {
+          final p = opts.tags[i].toNativeUtf8();
+          tagPtrs.add(p);
+          tagsArray[i] = p;
+        }
+        optsPtr.ref.tags = tagsArray;
+        optsPtr.ref.tagCount = opts.tags.length;
+      } else {
+        optsPtr.ref.tags = nullptr;
+        optsPtr.ref.tagCount = 0;
+      }
+
+      if (opts.headers.isNotEmpty) {
+        final keys = opts.headers.keys.toList();
+        final values = opts.headers.values.toList();
+        hkArray = calloc<Pointer<Utf8>>(keys.length);
+        hvArray = calloc<Pointer<Utf8>>(values.length);
+        for (int i = 0; i < keys.length; i++) {
+          final kp = keys[i].toNativeUtf8();
+          final vp = values[i].toNativeUtf8();
+          hkPtrs.add(kp);
+          hvPtrs.add(vp);
+          hkArray[i] = kp;
+          hvArray[i] = vp;
+        }
+        optsPtr.ref.headerKeys = hkArray;
+        optsPtr.ref.headerValues = hvArray;
+        optsPtr.ref.headerCount = keys.length;
+      } else {
+        optsPtr.ref.headerKeys = nullptr;
+        optsPtr.ref.headerValues = nullptr;
+        optsPtr.ref.headerCount = 0;
+      }
+
+      optsPtr.ref.resolveSignedUrl = nullptr;
+      optsPtr.ref.resolveSignedUrlCtx = nullptr;
+
+      if (opts.retry != null) {
+        retryJsonPtr = jsonEncode(opts.retry!.toJson()).toNativeUtf8();
+      }
+      optsPtr.ref.retryConfigJson = retryJsonPtr;
+
+      if (opts.credentials != null) {
+        credentialsPtr = opts.credentials!.toNativeUtf8();
+        optsPtr.ref.credentials = credentialsPtr;
+      } else {
+        optsPtr.ref.credentials = nullptr;
+      }
+      if (opts.naming != null) {
+        namingPtr = opts.naming!.toNativeUtf8();
+        optsPtr.ref.naming = namingPtr;
+      } else {
+        optsPtr.ref.naming = nullptr;
+      }
+      if (opts.filename != null) {
+        filenamePtr = opts.filename!.toNativeUtf8();
+        optsPtr.ref.filename = filenamePtr;
+      } else {
+        optsPtr.ref.filename = nullptr;
+      }
+      if (opts.version != null) {
+        versionPtr = opts.version!.toNativeUtf8();
+        optsPtr.ref.version = versionPtr;
+      } else {
+        optsPtr.ref.version = nullptr;
+      }
+
+      final rc = fn(
+        _native,
+        urlPtr,
+        srcPtr,
+        move ? 1 : 0,
+        optsPtr,
+        keyOutBuf.cast<Utf8>(),
+        512,
+      );
+      if (rc != 0) {
+        throw StateError('mc_put_from_path failed (rc=$rc)');
+      }
+      return keyOutBuf.cast<Utf8>().toDartString();
+    } finally {
+      if (urlPtr != nullptr) calloc.free(urlPtr);
+      calloc.free(srcPtr);
+      if (cacheKeyPtr != null) calloc.free(cacheKeyPtr);
+      for (final p in tagPtrs) calloc.free(p);
+      if (tagsArray != null) calloc.free(tagsArray);
+      for (final p in hkPtrs) calloc.free(p);
+      for (final p in hvPtrs) calloc.free(p);
+      if (hkArray != null) calloc.free(hkArray);
+      if (hvArray != null) calloc.free(hvArray);
+      if (retryJsonPtr != nullptr) calloc.free(retryJsonPtr);
+      if (credentialsPtr != null) calloc.free(credentialsPtr);
+      if (namingPtr != null) calloc.free(namingPtr);
+      if (filenamePtr != null) calloc.free(filenamePtr);
+      if (versionPtr != null) calloc.free(versionPtr);
       calloc.free(keyOutBuf);
       calloc.free(optsPtr);
     }

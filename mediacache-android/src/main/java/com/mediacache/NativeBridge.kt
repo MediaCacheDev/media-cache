@@ -118,6 +118,27 @@ object NativeBridge {
         strategy: Int, priority: Int,
         credentials: String?, naming: String?, filename: String?, version: String?
     ): String?
+
+    /**
+     * Variant of [put] that adopts an existing on-disk file. The native side
+     * either renames the file into the cache (`move = true`, atomic when the
+     * source and cache live on the same filesystem; copy + unlink fallback
+     * across filesystems) or copies it (`move = false`, default).
+     *
+     * `srcPath` MUST be an absolute path to a regular file outside of the
+     * cache's storage tree. Default storage filename is the basename of
+     * `srcPath` unless [filename] is set.
+     */
+    external fun putFromPath(
+        ptr: Long, url: String?, srcPath: String, move: Boolean, ttl: Long,
+        cacheKey: String?, ignoreServerHeaders: Int,
+        tags: Array<String>, headerKeys: Array<String>, headerValues: Array<String>,
+        pinned: Int, includeQueryString: Int,
+        retryConfigJson: String?,
+        strategy: Int, priority: Int,
+        credentials: String?, naming: String?, filename: String?, version: String?
+    ): String?
+
     external fun invalidate(ptr: Long, key: String)
     external fun invalidateByTag(ptr: Long, tag: String): Int
     external fun syncCache(ptr: Long, removeOrphans: Boolean): String

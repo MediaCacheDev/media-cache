@@ -1,6 +1,15 @@
-import { mkdir, readFile, writeFile, unlink, stat, readdir } from "node:fs/promises";
-import { join, dirname } from "node:path";
-import type { StorageAdapter } from "../types.js";
+import {
+  mkdir,
+  readFile,
+  writeFile,
+  unlink,
+  stat,
+  readdir,
+  rename,
+  copyFile,
+} from "node:fs/promises";
+import { join, dirname, resolve, sep } from "node:path";
+import type { StorageAdapter, StorageWriteOptions } from "../types.js";
 
 export interface FilesystemStorageOptions {
   /** Base directory for the cache. Defaults to `os.tmpdir() + '/.media-cache'`. */
@@ -48,6 +57,55 @@ export class FilesystemStorageAdapter implements StorageAdapter {
     const path = this.resolve(key);
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, Buffer.from(data));
+  }
+
+  /**
+   * Adopt an existing on-disk file as the cache payload for `key`. Uses
+   * `rename(2)` (atomic when the source and the cache directory live on
+   * the same filesystem; falls back to `copyFile` + `unlink` across
+   * filesystems when rename fails with `EXDEV`). Rejects sources inside
+   * the cache tree to avoid corrupting the index.
+   */
+  async writeFromPath(
+    key: string,
+    srcPath: string,
+    options?: StorageWriteOptions & { move?: boolean },
+  ): Promise<number> {
+    await this.ensureDir();
+    const dest = this.resolve(key);
+
+    const absSrc = resolve(srcPath);
+    const absBase = resolve(this.dir);
+    if (absSrc === absBase || absSrc.startsWith(absBase + sep)) {
+      throw new Error(
+        `writeFromPath: source ${srcPath} is inside the cache storage tree`,
+      );
+    }
+
+    const s = await stat(absSrc);
+    if (!s.isFile()) {
+      throw new Error(`writeFromPath: ${srcPath} is not a regular file`);
+    }
+
+    await mkdir(dirname(dest), { recursive: true });
+
+    // Same-key replace — drop the previous payload first.
+    try { await unlink(dest); } catch { /* may not exist */ }
+
+    if (options?.move) {
+      try {
+        await rename(absSrc, dest);
+      } catch (err: unknown) {
+        if ((err as NodeJS.ErrnoException)?.code !== "EXDEV") throw err;
+        // Cross-filesystem: copy + unlink to preserve move semantics.
+        await copyFile(absSrc, dest);
+        try { await unlink(absSrc); } catch { /* non-fatal */ }
+      }
+    } else {
+      await copyFile(absSrc, dest);
+    }
+
+    return s.size;
   }
 
   async delete(key: string): Promise<void> {

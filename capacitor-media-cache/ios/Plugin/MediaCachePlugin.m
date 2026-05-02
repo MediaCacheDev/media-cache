@@ -7,6 +7,7 @@ CAP_PLUGIN(MediaCachePlugin, "MediaCache",
     CAP_PLUGIN_METHOD(get, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(has, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(put, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(putFromPath, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(getEntry, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(invalidate, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(invalidateByTag, CAPPluginReturnPromise);

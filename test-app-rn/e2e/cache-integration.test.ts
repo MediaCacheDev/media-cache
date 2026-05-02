@@ -939,4 +939,32 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.textOk, true, "text() round-trip mismatch via JSI");
     assert.strictEqual(r.data?.jsonOk, true, "json() round-trip mismatch via JSI");
   });
+
+  // ── put({ path }) — file-install (zero-copy on same FS) ─────────────────
+  // Each op writes a real on-disk source via expo-file-system, then asks the
+  // bridge to install it. We assert the source's post-state (preserved on
+  // copy, unlinked on move) and the resulting cache entry's size + filename
+  // — the same matrix exercised by the C++/Swift/Kotlin unit suites, but
+  // through the full JS → bridge → C++ pipeline on a real device.
+
+  it("put({ path }, copy): leaves source in place, registers entry", async () => {
+    const r = await tapAndWaitForResult("put-from-file-copy");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.srcExists, true, "copy must NOT unlink the source file");
+    assert.strictEqual(r.data?.totalSize, 15);
+  });
+
+  it("put({ path, move: true }): unlinks source after install", async () => {
+    const r = await tapAndWaitForResult("put-from-file-move");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.srcExists, false, "move must unlink the source file");
+    assert.strictEqual(r.data?.totalSize, 7);
+  });
+
+  it("put({ path }) + get(cache-only): serves the installed bytes", async () => {
+    const r = await tapAndWaitForResult("put-from-file-then-cache-only-get");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.fromCache, true);
+    assert.strictEqual(r.data?.sizeBytes, 11);
+  });
 });

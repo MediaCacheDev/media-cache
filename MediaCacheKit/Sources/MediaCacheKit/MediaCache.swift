@@ -872,6 +872,62 @@ public final class MediaCache: @unchecked Sendable {
         try put(url, data: Data(bytes), options: options)
     }
 
+    /// Variant of ``put(_:data:options:)`` that adopts an existing on-disk
+    /// file rather than accepting bytes in memory. Hot-path optimisation
+    /// for the "I just downloaded a video to disk and want to register it"
+    /// use case — the bytes never enter user-space buffers (no read +
+    /// re-write into the cache).
+    ///
+    /// - Parameters:
+    ///   - url: Source URL. May be `nil` for URL-less puts; in that case
+    ///     `options.cacheKey` is REQUIRED.
+    ///   - srcPath: Absolute path to the source file. MUST live outside
+    ///     the cache's storage tree.
+    ///   - move: When `true`, uses `rename(2)` semantics (atomic on the
+    ///     same filesystem; copy + unlink across filesystems). When
+    ///     `false` (default), leaves the source in place and copies.
+    ///   - options: Persistable request defaults. Default storage
+    ///     filename is the basename of `srcPath` unless `options.filename`
+    ///     is set.
+    /// - Returns: Canonical cache key used to store the entry.
+    /// - Throws: ``MediaCachePutError/missingCacheKey`` for URL-less puts
+    ///   without a `cacheKey`; ``MediaCachePutError/nativePutFailed`` for
+    ///   source missing/unreadable, source-inside-cache, or write errors.
+    @discardableResult
+    public func put(_ url: String?, filePath srcPath: String,
+                    move: Bool = false,
+                    options: PutOptions = PutOptions()) throws -> String {
+        if (url == nil || url?.isEmpty == true) && (options.cacheKey == nil || options.cacheKey?.isEmpty == true) {
+            throw MediaCachePutError.missingCacheKey
+        }
+        if srcPath.isEmpty {
+            throw MediaCachePutError.nativePutFailed
+        }
+        let mcOpts = MCGetOptions()
+        mcOpts.strategy = options.strategy.rawValue
+        mcOpts.strategySet = 1
+        mcOpts.ttl = options.ttl ?? -1
+        mcOpts.cacheKey = options.cacheKey
+        mcOpts.ignoreServerHeaders = options.ignoreServerHeaders
+        mcOpts.tags = options.tags
+        mcOpts.headers = options.headers
+        mcOpts.pinned = options.pinned
+        if let iq = options.includeQueryString {
+            mcOpts.includeQueryString = iq ? 1 : 0
+        }
+        mcOpts.retryConfigJson = options.retry?.toJsonString()
+        mcOpts.priority = Int32(options.priority.rawValue)
+        mcOpts.prioritySet = 1
+        mcOpts.credentials = options.credentials
+        mcOpts.naming = options.naming
+        mcOpts.filename = options.filename
+        mcOpts.version = options.version
+        guard let key = native.putFromPath(url, srcPath: srcPath, move: move, options: mcOpts) else {
+            throw MediaCachePutError.nativePutFailed
+        }
+        return key
+    }
+
     /// Returns `Data` backed directly by the cache's memory-mapped file storage (zero-copy).
     /// The mapping stays valid for the lifetime of the returned `Data`.
     /// Returns `nil` if the key is unknown, incomplete, or the file cannot be mapped.

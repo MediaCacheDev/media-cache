@@ -4,6 +4,8 @@ PODS:
   - CapacitorApp (6.0.3):
     - Capacitor
   - CapacitorCordova (6.2.1)
+  - CapacitorFilesystem (6.0.4):
+    - Capacitor
   - CapacitorMediaCache (1.0.0):
     - Capacitor
     - MediaCacheKit
@@ -19,6 +21,7 @@ DEPENDENCIES:
   - "Capacitor (from `../../node_modules/@capacitor/ios`)"
   - "CapacitorApp (from `../../node_modules/@capacitor/app`)"
   - "CapacitorCordova (from `../../node_modules/@capacitor/ios`)"
+  - "CapacitorFilesystem (from `../../node_modules/@capacitor/filesystem`)"
   - CapacitorMediaCache (from `../../node_modules/capacitor-media-cache`)
   - DemoPlugins (from `../..`)
 
@@ -34,6 +37,8 @@ EXTERNAL SOURCES:
     :path: "../../node_modules/@capacitor/app"
   CapacitorCordova:
     :path: "../../node_modules/@capacitor/ios"
+  CapacitorFilesystem:
+    :path: "../../node_modules/@capacitor/filesystem"
   CapacitorMediaCache:
     :path: "../../node_modules/capacitor-media-cache"
   DemoPlugins:
@@ -43,11 +48,12 @@ SPEC CHECKSUMS:
   Capacitor: c95400d761e376be9da6be5a05f226c0e865cebf
   CapacitorApp: a19ccb4f5f32d2534be5c6f524d5a9b614a1e8a7
   CapacitorCordova: 8d93e14982f440181be7304aa9559ca631d77fff
+  CapacitorFilesystem: 5b9aec35c0212bd0064e26d278c93e925864f212
   CapacitorMediaCache: c05ffa1e4839a3b54a2e7959d77065e9cd1b629b
-  CMediaCache: 56f602aad0d60e6bb5dd70ba62f26047d079b8a2
+  CMediaCache: c578a8e75bfd30366a5fe491528394c339d0ac40
   DemoPlugins: aa814c44ef0146cff856d6fd5d2bc574fb8fc740
-  MediaCacheKit: bb5385c75315378c852484ca73e8458f29a62952
+  MediaCacheKit: cbae4f0fa8e3ed4449f6b6ec7c2103a96ab6244b
 
-PODFILE CHECKSUM: e123f9b163581e8704ac63c258764d1f54c304be
+PODFILE CHECKSUM: cb45fd88cb226cfd571785326ede1089b805af1e
 
 COCOAPODS: 1.16.2

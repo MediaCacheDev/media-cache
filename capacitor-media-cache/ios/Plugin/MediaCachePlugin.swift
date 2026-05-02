@@ -408,6 +408,68 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    @objc func putFromPath(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId] else {
+            call.reject("cacheId required")
+            return
+        }
+        let url = call.getString("url")
+        let opts = call.getObject("options") ?? [:]
+        let cacheKey = opts["cacheKey"] as? String
+        if (url?.isEmpty ?? true) && (cacheKey?.isEmpty ?? true) {
+            call.reject("putFromPath: cacheKey is required when url is null")
+            return
+        }
+        guard let srcPath = call.getString("srcPath"), !srcPath.isEmpty else {
+            call.reject("putFromPath: srcPath is required")
+            return
+        }
+        let move = call.getBool("move") ?? false
+
+        let strategy = mapStrategy(opts["strategy"] as? String)
+        let ttl = opts["ttl"] as? Int64
+        let pinned = opts["pinned"] as? Bool ?? false
+        let ignoreServerHeaders = opts["ignoreServerHeaders"] as? Bool ?? false
+        let tags: [String] = (opts["tags"] as? [String]) ?? []
+        let headers: [String: String] = (opts["headers"] as? [String: String]) ?? [:]
+        let includeQueryString = opts["includeQueryString"] as? Bool
+        let retry = parseRetryConfig(opts["retry"])
+        let priority = mapPriority(opts["priority"] as? String ?? "normal")
+        let credentials = opts["credentials"] as? String
+        let naming = opts["naming"] as? String
+        let filename = opts["filename"] as? String
+        let version = opts["version"] as? String
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let key = try cache.put(url, filePath: srcPath, move: move, options: PutOptions(
+                    strategy: strategy,
+                    ttl: ttl,
+                    cacheKey: cacheKey,
+                    ignoreServerHeaders: ignoreServerHeaders,
+                    tags: tags,
+                    headers: headers,
+                    pinned: pinned,
+                    includeQueryString: includeQueryString,
+                    priority: priority,
+                    retry: retry,
+                    credentials: credentials,
+                    naming: naming,
+                    filename: filename,
+                    version: version
+                ))
+                if key.isEmpty {
+                    call.reject("putFromPath: native returned empty key")
+                } else {
+                    call.resolve(["key": key])
+                }
+            } catch {
+                call.reject(error.localizedDescription)
+            }
+        }
+    }
+
     @objc func getEntry(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],

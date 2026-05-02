@@ -158,6 +158,24 @@ typedef McPutDart = int Function(
     Pointer<Utf8> keyOut,
     int keyOutSize);
 
+// ── mc_put_from_path ──────────────────────────────────────────────────────
+typedef McPutFromPathNative = Int32 Function(
+    Pointer<Void> cache,
+    Pointer<Utf8> url,
+    Pointer<Utf8> srcPath,
+    Int32 move,
+    Pointer<McGetOptions> opts,
+    Pointer<Utf8> keyOut,
+    Int32 keyOutSize);
+typedef McPutFromPathDart = int Function(
+    Pointer<Void> cache,
+    Pointer<Utf8> url,
+    Pointer<Utf8> srcPath,
+    int move,
+    Pointer<McGetOptions> opts,
+    Pointer<Utf8> keyOut,
+    int keyOutSize);
+
 typedef McResolveSignedUrlNative = Int64 Function(
     Pointer<Utf8> key, Pointer<Utf8> urlOut, Int32 urlOutSize, Pointer<Void> ctx);
 
@@ -431,6 +449,10 @@ class MediaCacheBindings {
   /// path (channel path on Android/iOS uses the platform plugin handler
   /// rather than this binding).
   McPutDart? put;
+  /// Optional — only present in C-API builds (≥ April 2026); older
+  /// prebuilt libraries don't expose `mc_put_from_path` and the file-
+  /// install path falls through to the [MethodChannel] fallback.
+  McPutFromPathDart? putFromPath;
   late final McInvalidateDart invalidate;
   late final McInvalidateByTagDart invalidateByTag;
   late final McClearDart clear;
@@ -489,6 +511,12 @@ class MediaCacheBindings {
       put = _lib.lookupFunction<McPutNative, McPutDart>('mc_put');
     } catch (_) {
       put = null;
+    }
+    try {
+      putFromPath = _lib.lookupFunction<McPutFromPathNative, McPutFromPathDart>(
+          'mc_put_from_path');
+    } catch (_) {
+      putFromPath = null;
     }
     invalidate = _lib
         .lookupFunction<McInvalidateNative, McInvalidateDart>('mc_invalidate');

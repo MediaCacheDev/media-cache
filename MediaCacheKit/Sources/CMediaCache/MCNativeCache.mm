@@ -425,6 +425,23 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
     return [NSString stringWithUTF8String:key.c_str()];
 }
 
+- (NSString *)putFromPath:(NSString *)url
+                  srcPath:(NSString *)srcPath
+                     move:(BOOL)move
+                  options:(MCGetOptions *)opts {
+    if (srcPath.length == 0) return nil;
+    mediacache::GetOptions cOpts = optsFromObjC(opts, _cache);
+    cOpts.strategySet = true;
+    if (opts && opts.priority >= 0 && opts.priority <= 3) {
+        cOpts.prioritySet = true;
+    }
+    std::string urlStr = url ? std::string(url.UTF8String) : std::string{};
+    std::string srcStr(srcPath.UTF8String);
+    std::string key = _cache->putFromPath(urlStr, srcStr, cOpts, move ? true : false);
+    if (key.empty()) return nil;
+    return [NSString stringWithUTF8String:key.c_str()];
+}
+
 - (BOOL)has:(NSString *)key {
     return _cache->has(std::string(key.UTF8String));
 }

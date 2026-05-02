@@ -89,6 +89,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 }
                 "get" -> handleGet(call, result)
                 "put" -> handlePut(call, result)
+                "putFromPath" -> handlePutFromPath(call, result)
                 "has" -> {
                     result.success(NativeBridge.has(call.long("cachePtr"), call.string("key")))
                 }
@@ -493,6 +494,53 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 credentials, naming, filename, version,
             )
             key ?: throw IllegalStateException("mc_put failed")
+        }
+    }
+
+    private fun handlePutFromPath(call: MethodCall, result: MethodChannel.Result) {
+        val cachePtr = call.long("cachePtr")
+        val url = call.argument<String?>("url")
+        val srcPath = call.argument<String>("srcPath") ?: ""
+        val move = call.argument<Boolean>("move") == true
+        val cacheKey = call.argument<String>("cacheKey")
+        val ttl = call.argument<Number>("ttl")?.toLong() ?: -1L
+        val ignoreServerHeaders = call.argument<Int>("ignoreServerHeaders") ?: 0
+        val tags = call.argument<List<String>>("tags")?.toTypedArray() ?: emptyArray()
+        val headerKeys = call.argument<List<String>>("headerKeys")?.toTypedArray() ?: emptyArray()
+        val headerValues = call.argument<List<String>>("headerValues")?.toTypedArray() ?: emptyArray()
+        val pinned = if (call.argument<Boolean>("pinned") == true) 1 else 0
+        val includeQueryString = call.argument<Boolean>("includeQueryString")
+        val includeQsInt = when (includeQueryString) { null -> -1; true -> 1; false -> 0 }
+        val retryConfigJson = call.argument<String>("retryConfigJson")
+        val strategy = call.argument<Int>("strategy") ?: 0
+        val priority = call.argument<Int>("priority") ?: 1
+        val credentials = call.argument<String>("credentials")
+        val naming = call.argument<String>("naming")
+        val filename = call.argument<String>("filename")
+        val version = call.argument<String>("version")
+
+        if (srcPath.isEmpty()) {
+            result.error("PUT_INVALID",
+                "putFromPath() requires a non-empty srcPath", null)
+            return
+        }
+        if ((url == null || url.isEmpty()) && (cacheKey == null || cacheKey.isEmpty())) {
+            result.error("PUT_INVALID",
+                "putFromPath() requires either a url or options.cacheKey", null)
+            return
+        }
+
+        runOffThread(result) {
+            val key = NativeBridge.putFromPath(
+                cachePtr, url, srcPath, move, ttl, cacheKey, ignoreServerHeaders,
+                tags, headerKeys, headerValues, pinned, includeQsInt,
+                retryConfigJson, strategy, priority,
+                credentials, naming, filename, version,
+            )
+            key ?: throw IllegalStateException(
+                "mc_put_from_path failed (source missing/unreadable, " +
+                    "inside cache tree, or write error)"
+            )
         }
     }
 

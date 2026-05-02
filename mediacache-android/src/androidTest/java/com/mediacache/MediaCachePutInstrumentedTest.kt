@@ -140,4 +140,107 @@ class MediaCachePutInstrumentedTest {
         assertNotNull(r)
         assertTrue(r!!.fromCache)
     }
+
+    // ─── putFile (file-path put) ──────────────────────────────────────────
+    //
+    // Same option-persistence + key-resolution semantics as `put`, but the
+    // bytes never enter user space — the JNI shim either renames or copies
+    // the source file directly into the cache's storage tree.
+
+    private fun makeSourceFile(name: String, contents: String): File {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        // Sources live OUTSIDE the cache base path so the C++ guard
+        // (rejects sources inside the cache tree) doesn't trip.
+        val srcDir = File(ctx.cacheDir, "put_file_src")
+        srcDir.mkdirs()
+        val f = File(srcDir, "${System.nanoTime()}_$name")
+        f.writeText(contents)
+        return f
+    }
+
+    @Test
+    fun putFile_copyMode_storesAndLeavesSourceInPlace() {
+        val src = makeSourceFile("src.bin", "file-payload-bytes")
+        val url = server.url("/file-copy.bin").toString()
+
+        val key = cache.putFileBlocking(url, src.absolutePath, move = false)
+        assertEquals(url, key)
+        assertTrue("source must survive copy", src.exists())
+
+        val entry = cache.getEntry(key)
+        assertNotNull(entry)
+        assertEquals(18L, entry!!.totalSize)
+        assertEquals(src.name, entry.filename)
+        assertTrue(entry.requestDefaults.refetchable)
+        src.delete()
+    }
+
+    @Test
+    fun putFile_moveMode_unlinksSource() {
+        val src = makeSourceFile("src.bin", "move-me")
+        val url = server.url("/file-move.bin").toString()
+
+        val key = cache.putFileBlocking(url, src.absolutePath, move = true)
+        assertEquals(url, key)
+        assertFalse("source must be removed on move", src.exists())
+
+        val entry = cache.getEntry(key)
+        assertNotNull(entry)
+        assertEquals(7L, entry!!.totalSize)
+    }
+
+    @Test
+    fun putFile_filenameOverride_winsOverBasename() {
+        val src = makeSourceFile("from.bin", "xy")
+        val url = server.url("/named.bin").toString()
+
+        val key = cache.putFileBlocking(
+            url, src.absolutePath, move = false,
+            options = PutOptions(filename = "renamed.dat"),
+        )
+        assertEquals(url, key)
+        val entry = cache.getEntry(key)
+        assertEquals("renamed.dat", entry!!.filename)
+        src.delete()
+    }
+
+    @Test
+    fun putFile_missingSource_throws() {
+        try {
+            cache.putFileBlocking(
+                server.url("/missing.bin").toString(),
+                "/data/local/tmp/this-does-not-exist-xyz.bin",
+            )
+            fail("expected IllegalStateException")
+        } catch (e: IllegalStateException) {
+            // expected
+        }
+    }
+
+    @Test
+    fun putFile_urlLessRequiresCacheKey() {
+        val src = makeSourceFile("src.bin", "payload")
+        try {
+            cache.putFileBlocking(null, src.absolutePath)
+            fail("expected IllegalArgumentException")
+        } catch (e: IllegalArgumentException) {
+            // expected
+        }
+        src.delete()
+    }
+
+    @Test
+    fun putFile_urlLessWithCacheKey_servesFromCache() {
+        val src = makeSourceFile("src.bin", "local-asset-bytes")
+        val key = cache.putFileBlocking(
+            null, src.absolutePath, move = true,
+            options = PutOptions(cacheKey = "local:asset/42"),
+        )
+        assertEquals("local:asset/42", key)
+
+        val r = cache.getBlocking(key, GetOptions(strategy = CacheStrategy.CACHE_ONLY))
+        assertNotNull(r)
+        assertTrue(r!!.fromCache)
+        assertEquals(17L, r.sizeBytes)
+    }
 }

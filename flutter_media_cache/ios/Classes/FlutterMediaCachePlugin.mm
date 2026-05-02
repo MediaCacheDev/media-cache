@@ -201,6 +201,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         }
         else if ([m isEqualToString:@"get"])                     { [self handleGet:args result:result]; }
         else if ([m isEqualToString:@"put"])                     { [self handlePut:args result:result]; }
+        else if ([m isEqualToString:@"putFromPath"])             { [self handlePutFromPath:args result:result]; }
         else if ([m isEqualToString:@"has"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
             result(@(cache->has(std::string([strArg(args, @"key") UTF8String]))));
@@ -666,35 +667,14 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
 
 #pragma mark - put
 
-- (void)handlePut:(NSDictionary *)args result:(FlutterResult)result {
-    auto* cache = toCache(llArg(args, @"cachePtr"));
-
-    // `url` may be NSNull / nil — that signals a key-only put. The Dart
-    // facade already enforces `cacheKey` in that case, but we re-check
-    // here so any future caller bypassing the Dart facade still gets a
-    // structured error rather than a silent empty-key result.
-    id urlObj = args[@"url"];
-    NSString *url = ([urlObj isKindOfClass:[NSString class]]) ? (NSString *)urlObj : nil;
-    NSString *cacheKey = nil;
-    if ([args[@"cacheKey"] isKindOfClass:[NSString class]]) {
-        cacheKey = (NSString *)args[@"cacheKey"];
-    }
-    if ((url == nil || url.length == 0) && (cacheKey == nil || cacheKey.length == 0)) {
-        result([FlutterError errorWithCode:@"PUT_INVALID"
-                                   message:@"put() requires either a url or options.cacheKey"
-                                   details:nil]);
-        return;
-    }
-
-    // Flutter's standard codec carries `Uint8List` as `FlutterStandardTypedData`
-    // on the iOS side, with the bytes living in `.data` (NSData). May be
-    // empty for metadata-only entries.
-    FlutterStandardTypedData *blob = nil;
-    if ([args[@"data"] isKindOfClass:[FlutterStandardTypedData class]]) {
-        blob = (FlutterStandardTypedData *)args[@"data"];
-    }
-    NSData *bytes = blob ? blob.data : [NSData data];
-
+// Shared marshaller for put + putFromPath. Pulls every persistable
+// CacheRequestOptions field out of the MethodChannel `args` dict into a
+// C++ GetOptions, with the same "always treat strategy/priority as
+// explicit" semantics as the JS / Kotlin / Swift bridges (`put`-flavoured
+// calls always carry deliberate intent — without `strategySet=true` the
+// 3-tier resolver would silently override with the cache-level default).
+static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
+                                              mediacache::MediaCache* cache) {
     mediacache::GetOptions opts;
     opts.strategy = static_cast<mediacache::CacheStrategy>(intArg(args, @"strategy", 0));
     opts.strategySet = intArg(args, @"strategySet", 1) != 0;
@@ -705,7 +685,9 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     opts.ignoreServerHeaders = intArg(args, @"ignoreServerHeaders", 0) != 0;
     opts.ignoreServerHeadersTri = opts.ignoreServerHeaders ? 1 : 0;
 
-    if (cacheKey) opts.cacheKey = cacheKey.UTF8String;
+    if ([args[@"cacheKey"] isKindOfClass:[NSString class]]) {
+        opts.cacheKey = [(NSString *)args[@"cacheKey"] UTF8String];
+    }
 
     NSArray *tags = args[@"tags"];
     if ([tags isKindOfClass:[NSArray class]]) {
@@ -738,17 +720,17 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     }
 
     id iqsVal = args[@"includeQueryString"];
-    if (iqsVal && iqsVal != [NSNull null]) opts.includeQueryString = [iqsVal boolValue] ? 1 : 0;
+    if (iqsVal && iqsVal != [NSNull null]) {
+        opts.includeQueryString = [iqsVal boolValue] ? 1 : 0;
+    }
 
-    {
-        NSString *retryJson = args[@"retryConfigJson"];
-        if ([retryJson isKindOfClass:[NSString class]] && retryJson.length > 0) {
-            mediacache::RetryPolicy merged = cache->retryPolicy();
-            if (mediacache::parseRetryPolicyJson(
-                    std::string_view([retryJson UTF8String], retryJson.length),
-                    merged)) {
-                opts.retry = merged;
-            }
+    NSString *retryJson = args[@"retryConfigJson"];
+    if ([retryJson isKindOfClass:[NSString class]] && retryJson.length > 0) {
+        mediacache::RetryPolicy merged = cache->retryPolicy();
+        if (mediacache::parseRetryPolicyJson(
+                std::string_view([retryJson UTF8String], retryJson.length),
+                merged)) {
+            opts.retry = merged;
         }
     }
 
@@ -761,6 +743,39 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     if ([args[@"version"] isKindOfClass:[NSString class]])
         opts.version = [(NSString *)args[@"version"] UTF8String];
 
+    return opts;
+}
+
+- (void)handlePut:(NSDictionary *)args result:(FlutterResult)result {
+    auto* cache = toCache(llArg(args, @"cachePtr"));
+
+    // `url` may be NSNull / nil — that signals a key-only put. The Dart
+    // facade already enforces `cacheKey` in that case, but we re-check
+    // here so any future caller bypassing the Dart facade still gets a
+    // structured error rather than a silent empty-key result.
+    id urlObj = args[@"url"];
+    NSString *url = ([urlObj isKindOfClass:[NSString class]]) ? (NSString *)urlObj : nil;
+    NSString *cacheKey = nil;
+    if ([args[@"cacheKey"] isKindOfClass:[NSString class]]) {
+        cacheKey = (NSString *)args[@"cacheKey"];
+    }
+    if ((url == nil || url.length == 0) && (cacheKey == nil || cacheKey.length == 0)) {
+        result([FlutterError errorWithCode:@"PUT_INVALID"
+                                   message:@"put() requires either a url or options.cacheKey"
+                                   details:nil]);
+        return;
+    }
+
+    // Flutter's standard codec carries `Uint8List` as `FlutterStandardTypedData`
+    // on the iOS side, with the bytes living in `.data` (NSData). May be
+    // empty for metadata-only entries.
+    FlutterStandardTypedData *blob = nil;
+    if ([args[@"data"] isKindOfClass:[FlutterStandardTypedData class]]) {
+        blob = (FlutterStandardTypedData *)args[@"data"];
+    }
+    NSData *bytes = blob ? blob.data : [NSData data];
+
+    mediacache::GetOptions opts = optsFromPutDict(args, cache);
     std::string urlCxx = (url && url.length > 0) ? std::string(url.UTF8String) : std::string();
 
     // Same `workQueue` rationale as `handleGet:` — `put()` shares the
@@ -777,6 +792,61 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 if (key.empty()) {
                     result([FlutterError errorWithCode:@"PUT_FAILED"
                                                message:@"put() returned empty key"
+                                               details:nil]);
+                } else {
+                    result([NSString stringWithUTF8String:key.c_str()]);
+                }
+            });
+        } @catch (NSException *ex) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                result([FlutterError errorWithCode:@"PUT_ERROR"
+                                           message:ex.reason
+                                           details:nil]);
+            });
+        }
+    });
+}
+
+- (void)handlePutFromPath:(NSDictionary *)args result:(FlutterResult)result {
+    auto* cache = toCache(llArg(args, @"cachePtr"));
+
+    id urlObj = args[@"url"];
+    NSString *url = ([urlObj isKindOfClass:[NSString class]]) ? (NSString *)urlObj : nil;
+    NSString *cacheKey = nil;
+    if ([args[@"cacheKey"] isKindOfClass:[NSString class]]) {
+        cacheKey = (NSString *)args[@"cacheKey"];
+    }
+    if ((url == nil || url.length == 0) && (cacheKey == nil || cacheKey.length == 0)) {
+        result([FlutterError errorWithCode:@"PUT_INVALID"
+                                   message:@"putFromPath() requires either a url or options.cacheKey"
+                                   details:nil]);
+        return;
+    }
+
+    NSString *srcPath = ([args[@"srcPath"] isKindOfClass:[NSString class]])
+        ? (NSString *)args[@"srcPath"] : nil;
+    if (!srcPath || srcPath.length == 0) {
+        result([FlutterError errorWithCode:@"PUT_INVALID"
+                                   message:@"putFromPath() requires a non-empty srcPath"
+                                   details:nil]);
+        return;
+    }
+    BOOL move = NO;
+    id moveVal = args[@"move"];
+    if (moveVal && moveVal != [NSNull null]) move = [moveVal boolValue];
+
+    mediacache::GetOptions opts = optsFromPutDict(args, cache);
+    std::string urlCxx = (url && url.length > 0) ? std::string(url.UTF8String) : std::string();
+    std::string srcCxx(srcPath.UTF8String);
+
+    dispatch_async(self.workQueue, ^{
+        @try {
+            std::string key = cache->putFromPath(urlCxx, srcCxx, opts, move ? true : false);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (key.empty()) {
+                    result([FlutterError errorWithCode:@"PUT_FAILED"
+                                               message:@"putFromPath() failed (source missing/unreadable, "
+                                                       "inside cache tree, or write error)"
                                                details:nil]);
                 } else {
                     result([NSString stringWithUTF8String:key.c_str()]);

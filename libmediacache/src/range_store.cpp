@@ -170,6 +170,66 @@ void RangeStore::writeRange(const std::string& key, int64_t start,
     indices_[key].add(start, start + static_cast<int64_t>(length));
 }
 
+int64_t RangeStore::installFile(const std::string& key,
+                                const std::filesystem::path& srcPath,
+                                bool move) {
+    std::error_code ec;
+
+    // Reject sources that already live inside the cache tree — moving / copying
+    // a file onto itself (or a sibling under the same key dir) would leave the
+    // index pointing at a deleted/overwritten payload.
+    auto absSrc = std::filesystem::weakly_canonical(srcPath, ec);
+    if (ec) absSrc = srcPath;
+    auto absBase = std::filesystem::weakly_canonical(baseDir_, ec);
+    if (!ec) {
+        auto baseStr = absBase.string();
+        auto srcStr = absSrc.string();
+        if (!baseStr.empty() && srcStr.rfind(baseStr, 0) == 0) {
+            return -1;
+        }
+    }
+
+    if (!std::filesystem::is_regular_file(srcPath, ec) || ec) return -1;
+    auto fileSize = std::filesystem::file_size(srcPath, ec);
+    if (ec) return -1;
+
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    auto dir = keyDir(key);
+    if (!mkdirs(dir.string())) return -1;
+
+    auto destPath = dataPath(key);
+
+    // Same-key replace: drop any prior payload + range index. We do this
+    // unconditionally so a partial range from an earlier writeRange() can't
+    // mask the freshly installed file's range coverage.
+    std::filesystem::remove(destPath, ec);
+    indices_.erase(key);
+
+    if (move) {
+        std::filesystem::rename(srcPath, destPath, ec);
+        if (ec) {
+            // EXDEV (cross-filesystem) is the common failure for rename(2);
+            // fall back to copy + unlink so the caller still gets move semantics.
+            ec.clear();
+            std::filesystem::copy_file(srcPath, destPath,
+                std::filesystem::copy_options::overwrite_existing, ec);
+            if (ec) return -1;
+            std::filesystem::remove(srcPath, ec);
+            // Source-removal failure is non-fatal — the file is in the cache;
+            // the caller may need to clean up the source separately, but the
+            // put itself succeeded.
+        }
+    } else {
+        std::filesystem::copy_file(srcPath, destPath,
+            std::filesystem::copy_options::overwrite_existing, ec);
+        if (ec) return -1;
+    }
+
+    indices_[key].add(0, static_cast<int64_t>(fileSize));
+    return static_cast<int64_t>(fileSize);
+}
+
 std::optional<std::vector<uint8_t>> RangeStore::readRange(
     const std::string& key, int64_t start, int64_t end) {
     if (start >= end) return std::vector<uint8_t>{};

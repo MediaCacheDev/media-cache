@@ -430,6 +430,66 @@ class MediaCachePlugin : Plugin() {
     }
 
     @PluginMethod
+    fun putFromPath(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val url = call.getString("url")
+        val srcPath = call.getString("srcPath") ?: ""
+        val move = call.getBoolean("move", false) ?: false
+        val opts = call.getObject("options") ?: JSObject()
+        val cacheKey = if (opts.has("cacheKey")) opts.getString("cacheKey") else null
+
+        if (srcPath.isEmpty()) {
+            return call.reject("putFromPath: srcPath is required")
+        }
+        if (url.isNullOrEmpty() && cacheKey.isNullOrEmpty()) {
+            return call.reject("putFromPath: cacheKey is required when url is null")
+        }
+
+        scope.launch(Dispatchers.IO) {
+            try {
+                val tagsArray = mutableListOf<String>()
+                opts.optJSONArray("tags")?.let { arr ->
+                    for (i in 0 until arr.length()) tagsArray.add(arr.getString(i))
+                }
+                val headersMap = mutableMapOf<String, String>()
+                opts.optJSONObject("headers")?.let { obj ->
+                    obj.keys().forEach { k -> headersMap[k] = obj.getString(k) }
+                }
+                val includeQs: Boolean? = if (opts.has("includeQueryString")) opts.optBoolean("includeQueryString", true) else null
+                val key = cache.putFileBlocking(
+                    url,
+                    srcPath,
+                    move,
+                    PutOptions(
+                        strategy = mapStrategy(opts.optString("strategy", "cache-first")),
+                        ttl = if (opts.has("ttl")) opts.optLong("ttl") else null,
+                        cacheKey = cacheKey,
+                        ignoreServerHeaders = opts.optBoolean("ignoreServerHeaders", false),
+                        tags = tagsArray,
+                        headers = headersMap,
+                        pinned = opts.optBoolean("pinned", false),
+                        includeQueryString = includeQs,
+                        priority = mapPriority(opts.optString("priority", "normal")),
+                        retry = parseRetryConfig(opts.optJSONObject("retry")),
+                        credentials = if (opts.has("credentials")) opts.getString("credentials") else null,
+                        naming = if (opts.has("naming")) opts.getString("naming") else null,
+                        filename = if (opts.has("filename")) opts.getString("filename") else null,
+                        version = if (opts.has("version")) opts.getString("version") else null,
+                    ),
+                )
+                if (key.isEmpty()) {
+                    call.reject("putFromPath: native returned empty key")
+                } else {
+                    call.resolve(JSObject().put("key", key))
+                }
+            } catch (e: Exception) {
+                call.reject(e.message ?: "putFromPath failed")
+            }
+        }
+    }
+
+    @PluginMethod
     fun getEntry(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")

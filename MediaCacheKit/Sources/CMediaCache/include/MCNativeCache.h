@@ -178,6 +178,28 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
                       data:(NSData *)data
                    options:(nullable MCGetOptions *)opts;
 
+/// Variant of `put:data:options:` that adopts an existing on-disk file
+/// rather than accepting bytes in memory. Hot-path optimisation for
+/// callers who already have the bytes on disk (downloaded asset, exported
+/// file, temp file from a share extension) — the bytes never enter
+/// user-space buffers.
+///
+/// `srcPath` MUST be an absolute path to a regular file outside the
+/// cache's storage tree. `move = YES` uses `rename(2)` semantics
+/// (atomic when same filesystem; copy + unlink across filesystems);
+/// `move = NO` leaves the source in place and copies the bytes.
+///
+/// Default storage filename = basename of `srcPath` unless
+/// `opts.filename` overrides. Same option-persistence semantics as
+/// `put:data:options:`. Returns the canonical cache key on success,
+/// `nil` on failure (source missing/unreadable, source-inside-cache,
+/// URL-less without cacheKey, write error).
+- (nullable NSString *)putFromPath:(nullable NSString *)url
+                           srcPath:(NSString *)srcPath
+                              move:(BOOL)move
+                           options:(nullable MCGetOptions *)opts
+NS_SWIFT_NAME(putFromPath(_:srcPath:move:options:));
+
 - (void)invalidate:(NSString *)key;
 - (int)invalidateByTag:(NSString *)tag;
 - (void)clear;

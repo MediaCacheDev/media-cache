@@ -10,6 +10,7 @@ import type {
   CacheEvent,
   GetOptions,
   PutOptions,
+  PutData,
   CacheStrategy,
   DownloadPriority,
   EventType,
@@ -22,6 +23,7 @@ import type {
   StreamingSessionInfo,
   SignedUrlResolver,
 } from './types';
+import { isPutFilePath } from './types';
 
 /**
  * Wraps a slim wire-format {@link CachedMediaWire} returned by the native
@@ -200,6 +202,22 @@ function arrayBufferToBase64(bytes: Uint8Array): string {
     }
   }
   return result;
+}
+
+/**
+ * Strip the `file://` URI scheme from a path. `expo-file-system`,
+ * `react-native-fs`, and Capacitor's `Filesystem.getUri()` return
+ * `file:///absolute/path`, but the native side wants the plain absolute
+ * path (`std::filesystem` and `java.io.File` both reject the scheme).
+ *
+ * Idempotent — paths that already lack the scheme are returned unchanged.
+ * Handles both `file://` (browser-style) and `file:` (rare iOS shapes).
+ */
+function stripFileUriScheme(p: string): string {
+  if (p.startsWith('file:///')) return p.slice('file://'.length);
+  if (p.startsWith('file://')) return p.slice('file://'.length);
+  if (p.startsWith('file:/')) return p.slice('file:'.length);
+  return p;
 }
 
 export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
@@ -409,16 +427,41 @@ export class MediaCache {
    */
   async put(
     url: string | null,
-    data: ArrayBuffer | Uint8Array,
+    data: PutData,
     options?: PutOptions,
   ): Promise<string> {
     this.ensureAlive();
     if ((url == null || url === '') && !options?.cacheKey) {
       throw new Error('MediaCache.put: cacheKey is required when url is null');
     }
-    const u8 = data instanceof Uint8Array ? data : new Uint8Array(data);
-    const b64 = arrayBufferToBase64(u8);
     const nativeOpts = serializeRequestOptions(options);
+
+    // Filepath dispatch — bytes never cross the bridge. The native side
+    // either renames the file into the cache (move=true; rename(2),
+    // atomic on same FS, copy + unlink across FS) or copies it.
+    if (isPutFilePath(data)) {
+      if (!data.path || typeof data.path !== 'string') {
+        throw new Error('MediaCache.put: { path } must be a non-empty string');
+      }
+      // Normalise common URI prefixes — `expo-file-system`, `react-native-fs`
+      // and Capacitor's `Filesystem.getUri()` all return `file:///...` URIs,
+      // but `std::filesystem` (C++) and `java.io.File` (Android) want a
+      // plain absolute path. Stripping here means callers can pass either.
+      const srcPath = stripFileUriScheme(data.path);
+      return this._nm.putFromPath(
+        this._instanceId, url, srcPath, data.move === true, nativeOpts,
+      );
+    }
+
+    // Binary / base64 dispatch — bytes go base64 over the bridge today
+    // (see NativeMediaCache.put doc-comment for the wire-format rationale).
+    let b64: string;
+    if (typeof data === 'string') {
+      b64 = data;
+    } else {
+      const u8 = data instanceof Uint8Array ? data : new Uint8Array(data);
+      b64 = arrayBufferToBase64(u8);
+    }
     return this._nm.put(this._instanceId, url, b64, nativeOpts);
   }
 

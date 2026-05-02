@@ -774,5 +774,92 @@ void main() {
         throwsStateError,
       );
     });
+
+    // ── putFromPath: file-install wire-shape ─────────────────────────────
+    //
+    // Dart-side contract for `putFromPath` mirrors `put` except the bytes
+    // are replaced by a `srcPath` string + `move` boolean. The native
+    // handlers (handlePutFromPath in the Kotlin / ObjC++ plugins) are
+    // mocked via the binary messenger; we only assert the wire shape Dart
+    // sends so the parity matrix doesn't drift.
+
+    test('putFromPath sends srcPath + move + persistable defaults', () async {
+      await initWithDefaults();
+      nextResult = 'https://cdn.example.com/from-path.bin';
+
+      final key = await cache.putFromPath(
+        'https://cdn.example.com/from-path.bin',
+        '/tmp/source.bin',
+        true,
+        const PutOptions(
+          strategy: CacheStrategy.networkFirst,
+          headers: {'X-A': '1'},
+          filename: 'override.bin',
+          tags: ['t1'],
+        ),
+      );
+
+      expect(key, 'https://cdn.example.com/from-path.bin');
+      final call = log.firstWhere((c) => c.method == 'putFromPath');
+      expect(call.arguments['url'], 'https://cdn.example.com/from-path.bin');
+      expect(call.arguments['srcPath'], '/tmp/source.bin');
+      expect(call.arguments['move'], true);
+      expect(call.arguments['strategy'], CacheStrategy.networkFirst.value);
+      expect(call.arguments['filename'], 'override.bin');
+      expect(call.arguments['tags'], ['t1']);
+      expect(call.arguments['headerKeys'], ['X-A']);
+      expect(call.arguments['headerValues'], ['1']);
+      // Bytes MUST NOT cross the channel — the whole point of putFromPath
+      // is to skip the JS/Dart-buffer round trip.
+      expect(call.arguments.containsKey('data'), isFalse);
+    });
+
+    test('putFromPath copy-mode (move=false) preserves wire shape', () async {
+      await initWithDefaults();
+      nextResult = 'k';
+
+      await cache.putFromPath(
+        'https://cdn.example.com/from-path-copy.bin',
+        '/tmp/src.bin',
+        false,
+        const PutOptions(),
+      );
+
+      final call = log.firstWhere((c) => c.method == 'putFromPath');
+      expect(call.arguments['move'], false);
+      expect(call.arguments['srcPath'], '/tmp/src.bin');
+    });
+
+    test('putFromPath sends url=null for keyless puts', () async {
+      await initWithDefaults();
+      nextResult = 'local:asset/1';
+
+      final key = await cache.putFromPath(
+        null,
+        '/tmp/src.bin',
+        true,
+        const PutOptions(cacheKey: 'local:asset/1'),
+      );
+
+      expect(key, 'local:asset/1');
+      final call = log.firstWhere((c) => c.method == 'putFromPath');
+      expect(call.arguments['url'], isNull);
+      expect(call.arguments['cacheKey'], 'local:asset/1');
+      expect(call.arguments['move'], true);
+    });
+
+    test('putFromPath throws StateError when native returns null', () async {
+      await initWithDefaults();
+      nextResult = null;
+      expect(
+        () => cache.putFromPath(
+          'https://cdn.example.com/x.bin',
+          '/tmp/src.bin',
+          false,
+          const PutOptions(),
+        ),
+        throwsStateError,
+      );
+    });
   });
 }

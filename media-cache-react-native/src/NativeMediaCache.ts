@@ -57,6 +57,19 @@ export interface Spec extends TurboModule {
    * Resolves with the entry's `key` so callers can immediately store/lookup.
    */
   put(instanceId: number, url: string | null, dataBase64: string, options: Object): Promise<string>;
+
+  /**
+   * File-install variant of {@link put}. Adopts an existing on-disk file at
+   * `srcPath` rather than transferring bytes across the bridge. The native
+   * side either renames the file into the cache (`move = true`) or copies it
+   * (`move = false`). Default storage filename is the basename of `srcPath`
+   * unless `options.filename` overrides.
+   *
+   * `srcPath` MUST be an absolute path to a regular file outside the cache's
+   * storage tree. Same `url`/`cacheKey` contract as {@link put}.
+   */
+  putFromPath(instanceId: number, url: string | null, srcPath: string, move: boolean, options: Object): Promise<string>;
+
   has(instanceId: number, key: string): Promise<boolean>;
   invalidate(instanceId: number, key: string): Promise<void>;
   pin(instanceId: number, key: string): Promise<void>;

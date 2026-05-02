@@ -2772,6 +2772,92 @@ export function TestRunnerScreen() {
         };
       },
     },
+    {
+      id: 'put-from-file-copy',
+      label: 'put: { path } copy mode leaves source in place',
+      fn: async () => {
+        // Lazy-imported so the JS backend (web) can skip these ops cleanly —
+        // expo-file-system has no web shim that exposes a real on-disk path.
+        const FileSystem = await import('expo-file-system');
+        await backend.clear();
+        const srcPath =
+          (FileSystem.cacheDirectory ?? '') + `mc-put-src-${Date.now()}-c.bin`;
+        await FileSystem.writeAsStringAsync(srcPath, 'aGVsbG8tZmlsZS1jb3B5', {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+
+        const url = `${TEST_SERVER}/put-file/copy.bin`;
+        const key = await backend.put(url, { path: srcPath, move: false } as any, {});
+
+        const srcInfo = await FileSystem.getInfoAsync(srcPath);
+        const entry = await backend.getEntry(key);
+        // Cleanup source no matter what the assertions said.
+        if (srcInfo.exists) {
+          try { await FileSystem.deleteAsync(srcPath, { idempotent: true }); } catch {}
+        }
+        return {
+          ok:
+            key === url &&
+            srcInfo.exists === true &&
+            entry?.totalSize === 15 &&
+            (entry as any)?.requestDefaults?.refetchable === true,
+          data: { key, srcExists: srcInfo.exists, totalSize: entry?.totalSize },
+        };
+      },
+    },
+    {
+      id: 'put-from-file-move',
+      label: 'put: { path, move } unlinks source after install',
+      fn: async () => {
+        const FileSystem = await import('expo-file-system');
+        await backend.clear();
+        const srcPath =
+          (FileSystem.cacheDirectory ?? '') + `mc-put-src-${Date.now()}-m.bin`;
+        await FileSystem.writeAsStringAsync(srcPath, 'bW92ZS1tZQ==', {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+
+        const url = `${TEST_SERVER}/put-file/move.bin`;
+        const key = await backend.put(url, { path: srcPath, move: true } as any, {});
+
+        const srcInfo = await FileSystem.getInfoAsync(srcPath);
+        const entry = await backend.getEntry(key);
+        return {
+          ok:
+            key === url &&
+            srcInfo.exists === false &&
+            entry?.totalSize === 7,
+          data: { key, srcExists: srcInfo.exists, totalSize: entry?.totalSize },
+        };
+      },
+    },
+    {
+      id: 'put-from-file-then-cache-only-get',
+      label: 'put({path}) + get(cache-only): serves installed bytes',
+      fn: async () => {
+        const FileSystem = await import('expo-file-system');
+        await backend.clear();
+        const srcPath =
+          (FileSystem.cacheDirectory ?? '') + `mc-put-src-${Date.now()}-l.bin`;
+        await FileSystem.writeAsStringAsync(srcPath, 'bG9jYWwtYXNzZXQ=', {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+
+        const ck = 'put-from-file:asset/1';
+        const key = await backend.put(null, { path: srcPath, move: true } as any, {
+          cacheKey: ck,
+        });
+        const r = await backend.get(ck, { strategy: 'cache-only', cacheKey: ck });
+        return {
+          ok:
+            key === ck &&
+            r != null &&
+            r.fromCache === true &&
+            r.sizeBytes === 11,
+          data: { key, fromCache: r?.fromCache, sizeBytes: r?.sizeBytes },
+        };
+      },
+    },
   ];
 
   // Deep-link dispatch: expose the current ops table + result writer so the

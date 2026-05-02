@@ -122,6 +122,33 @@ public:
     std::string put(const std::string& urlOrEmpty,
                     const uint8_t* data, size_t size,
                     const GetOptions& opts = {});
+
+    /**
+     * Variant of `put()` that adopts an existing on-disk file rather than
+     * accepting bytes in memory. Hot-path optimisation for the
+     * "I just downloaded a video to disk and want to register it" use case
+     * — the bytes never enter user-space buffers (no read + re-write).
+     *
+     * `srcPath` MUST be an absolute path to a regular file outside of this
+     * cache's storage tree (`getBaseDir()`).
+     *
+     * `move = true` uses `rename(2)` (atomic when the source and the cache
+     * dir are on the same filesystem; falls back to copy + unlink across
+     * filesystems). `move = false` (default) leaves the source in place
+     * and copies the bytes.
+     *
+     * The default storage filename is the basename of `srcPath` unless
+     * `opts.filename` is set, in which case it overrides.
+     *
+     * Same options + entry-defaults semantics as the in-memory `put()`.
+     * Returns the resolved cache key on success, empty string on failure
+     * (source missing / unreadable / source-inside-cache / write error).
+     */
+    std::string putFromPath(const std::string& urlOrEmpty,
+                            const std::string& srcPath,
+                            const GetOptions& opts = {},
+                            bool move = false);
+
     bool has(const std::string& key);
     void prefetch(const std::vector<std::string>& urls,
                   DownloadPriority priority = DownloadPriority::Low);
@@ -205,6 +232,15 @@ public:
     const RetryPolicy& retryPolicy() const { return config_.retryPolicy; }
 
 private:
+    // Shared put helpers (used by both `put()` and `putFromPath()`).
+    std::string resolvePutKey(const std::string& urlOrEmpty,
+                              const GetOptions& opts);
+    void finaliseStoredEntry(const std::string& key,
+                             const std::string& urlOrEmpty,
+                             int64_t storedBytes,
+                             const GetOptions& opts,
+                             const std::string& resolvedFilename);
+
     MediaCacheConfig config_;
     std::unique_ptr<CachePluginRegistry> pluginRegistry_;
     std::unique_ptr<EventEmitter> events_;

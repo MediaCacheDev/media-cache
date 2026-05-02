@@ -797,6 +797,52 @@ RCT_EXPORT_METHOD(put:(double)instanceId
     });
 }
 
+RCT_EXPORT_METHOD(putFromPath:(double)instanceId
+                  url:(NSString *)url
+                  srcPath:(NSString *)srcPath
+                  move:(BOOL)move
+                  options:(NSDictionary *)options
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    auto* cache = [self cacheForInstance:(int)instanceId];
+    if (!cache) {
+        reject(@"PUT_ERROR", @"Invalid instance", nil);
+        return;
+    }
+    // Same `MCGetQueue` rationale as `put` — file install also wants to
+    // race against any in-flight leader fetch / put for the same key.
+    dispatch_async(MCGetQueue(), ^{
+        @try {
+            BOOL hasUrl = [url isKindOfClass:[NSString class]] && url.length > 0;
+            NSString *cacheKey = options[@"cacheKey"];
+            BOOL hasCacheKey = [cacheKey isKindOfClass:[NSString class]] && cacheKey.length > 0;
+            if (!hasUrl && !hasCacheKey) {
+                reject(@"PUT_INVALID",
+                       @"putFromPath() requires either a url or options.cacheKey", nil);
+                return;
+            }
+            if (![srcPath isKindOfClass:[NSString class]] || srcPath.length == 0) {
+                reject(@"PUT_INVALID", @"putFromPath() requires a non-empty srcPath", nil);
+                return;
+            }
+
+            mediacache::GetOptions opts = optsFromDict(options, cache);
+            std::string urlStr = hasUrl ? std::string(url.UTF8String) : std::string();
+            std::string srcStr(srcPath.UTF8String);
+            std::string key = cache->putFromPath(urlStr, srcStr, opts, move ? true : false);
+            if (key.empty()) {
+                reject(@"PUT_FAILED",
+                       @"putFromPath() failed (source missing/unreadable, "
+                        "inside cache tree, or write error)", nil);
+                return;
+            }
+            resolve([NSString stringWithUTF8String:key.c_str()]);
+        } @catch (NSException *exception) {
+            reject(@"PUT_ERROR", exception.reason, nil);
+        }
+    });
+}
+
 RCT_EXPORT_METHOD(invalidate:(double)instanceId
                   key:(NSString *)key
                   resolve:(RCTPromiseResolveBlock)resolve

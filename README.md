@@ -3565,10 +3565,11 @@ On iOS, AVPlayer manages its own buffer window natively. The cache responds to A
 
 ## Inserting Entries Manually — `put()`
 
-Most callers reach for `get(url)` and let the cache handle the fetch. `put(url, data, options)` is the escape hatch for the cases where you already have the bytes in hand and just want them on disk:
+Most callers reach for `get(url)` and let the cache handle the fetch. `put(url, data, options)` is the escape hatch for the cases where you already have the bytes in hand (or on disk) and just want them in the cache:
 
 - assets shipped inside your app bundle that you want addressable through the same `cache.get(...)` surface as remote assets,
 - responses you fetched yourself (e.g. behind a custom auth layer the cache can't see),
+- a downloader (Background Downloads, your own range-fetcher) that wrote to a temp file and now wants the cache to take ownership,
 - pre-warming a cache from a server-signed payload during boot.
 
 ```ts
@@ -3581,6 +3582,35 @@ await cache.put("https://cdn.example.com/asset.bin", arrayBuffer, {
   ttl: 86_400, // seconds
 });
 ```
+
+### Three input shapes — bytes, base64, or file-path
+
+`data` is a discriminated union (`PutData`) so the same `put()` covers every common "I have this thing — store it" shape without a verbose options soup:
+
+| Input | When to use | Behaviour |
+|---|---|---|
+| `ArrayBuffer` / `Uint8Array` | You already have the bytes in JS / Dart / Swift / Kotlin memory | Fastest in-memory path; on Flutter / Capacitor / Swift / Kotlin / RN-new-arch the bytes go straight to native, on RN-old-arch they're base64-wrapped over the JSON bridge |
+| `string` (base64) | Bytes already arrived base64-encoded (e.g. signed payload, JWT body) | Decoded once on the native side — no double-encode round-trip |
+| `{ path: string, move?: boolean }` | A downloader / `expo-file-system` / `react-native-fs` / Capacitor `Filesystem` / Background Downloads task wrote to a real on-disk file | **Zero-copy.** Native uses `rename(2)` (atomic when src + cache are on the same filesystem; falls back to `copyFile` + `unlink` across filesystems for `move = true`, plain `copyFile` for `move = false`). Bytes never enter user-space buffers. |
+
+```ts
+// 1. Binary
+await cache.put("https://cdn/x.bin", uint8Array);
+
+// 2. Base64 (never ambiguous with file paths — paths use the { path } shape)
+await cache.put("https://cdn/x.bin", "aGVsbG8tYmFzZTY0");
+
+// 3. File-path. `move: true` adopts the file (rename); `move: false` (default)
+//    leaves the source in place. `file://...` URIs from expo-file-system /
+//    Capacitor Filesystem.getUri() are accepted — the SDK strips the scheme.
+const tmp = `${FileSystem.cacheDirectory}downloaded.bin`;
+await downloadTo(tmp);
+await cache.put("https://cdn/x.bin", { path: tmp, move: true });
+```
+
+`options.filename` overrides the on-disk filename. For file-path puts it defaults to `basename(path)`; for binary / base64 it defaults to the cache key.
+
+**Web has no file-path equivalent.** `put({ path })` throws a clear "not available on this platform" error in the Capacitor web shim, the JS-core service-worker / browser environment, and the JS-core fallback path when no Node `fs` is reachable. Pass `ArrayBuffer` / `Uint8Array` / base64 there instead — the bytes go to the storage adapter (OPFS / IndexedDB / memory) the normal way.
 
 ### URL is optional — pass `null` for key-only entries
 
@@ -3608,16 +3638,16 @@ So a `put()` with `headers: { Authorization: "Bearer xyz" }` keeps that auth hea
 
 ### Cross-platform shape
 
-| Surface       | Signature                                                                 |
-|---------------|---------------------------------------------------------------------------|
-| TypeScript    | `cache.put(url \| null, ArrayBuffer \| Uint8Array, options?)`              |
-| React Native  | identical — bytes serialised as base64 over the bridge                     |
-| Flutter       | `cache.put(url, Uint8List, options: PutOptions(...))`                     |
-| Capacitor     | `MediaCache.put({ cacheId, url, data: Uint8Array \| ArrayBuffer, options })` |
-| Swift         | `try cache.put(url, data: Data, options: PutOptions(...))`                |
-| Kotlin        | `cache.put(url, byteArray, PutOptions(...))` (or `putBlocking(...)`)      |
+| Surface       | Bytes / base64 signature                                                                                  | File-path signature |
+|---------------|-----------------------------------------------------------------------------------------------------------|---------------------|
+| TypeScript    | `cache.put(url \| null, ArrayBuffer \| Uint8Array \| string, options?)`                                    | `cache.put(url, { path, move? }, options?)` (Node FS only — throws on web / SW) |
+| React Native  | identical — bytes go straight to native on new arch / iOS, base64-wrapped on old-arch JSON bridge          | `backend.put(url, { path, move? }, options?)` — JS layer strips `file://` URIs from `expo-file-system` / `react-native-fs` automatically |
+| Flutter       | `cache.put(url, Uint8List, options: PutOptions(...))`                                                     | `cache.putFromPath(url, srcPath, move: false, options: PutOptions(...))` |
+| Capacitor     | `MediaCache.put({ cacheId, url, data: Uint8Array \| ArrayBuffer \| string, options })`                     | `MediaCache.put({ cacheId, url, data: { path, move? }, options })` — proxy strips `file://` URIs from `Filesystem.getUri()` automatically; web shim throws |
+| Swift         | `try cache.put(url, data: Data, options: PutOptions(...))`                                                | `try cache.put(url, filePath: srcPath, move: false, options: PutOptions(...))` |
+| Kotlin        | `cache.put(url, byteArray, PutOptions(...))` (or `putBlocking(...)`)                                       | `cache.putFile(url, srcPath, move = false, options = PutOptions(...))` (or `putFileBlocking(...)`) |
 
-All bindings enforce the same `cacheKey-required-when-url-is-null` rule and surface the persisted defaults via `entry.requestDefaults` (or `RequestDefaults` on Swift/Kotlin/Flutter).
+All bindings enforce the same `cacheKey-required-when-url-is-null` rule and surface the persisted defaults via `entry.requestDefaults` (or `RequestDefaults` on Swift/Kotlin/Flutter). File-path puts that name a source inside the cache's storage tree are rejected to avoid corrupting the index.
 
 ---
 

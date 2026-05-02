@@ -10,11 +10,74 @@ export interface StorageWriteOptions {
 export interface StorageAdapter {
   read(key: string): Promise<ArrayBuffer | null>;
   write(key: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void>;
+  /**
+   * Optional zero-copy installer for an existing on-disk file. Storage
+   * adapters that can directly `rename(2)` / `copyFile` should implement
+   * this (Node `FilesystemStorageAdapter` does); the JS engine's
+   * `put({ path })` dispatcher falls back to `fs.readFile + write` when a
+   * backend leaves it unimplemented.
+   *
+   * `move = true` deletes the source on success; `move = false` leaves it
+   * in place. Returns the byte size that ended up persisted under `key`.
+   *
+   * Implementations MUST reject sources that live inside the storage tree
+   * (would otherwise corrupt the index).
+   */
+  writeFromPath?(
+    key: string,
+    srcPath: string,
+    options?: StorageWriteOptions & { move?: boolean }
+  ): Promise<number>;
   delete(key: string): Promise<void>;
   exists(key: string): Promise<boolean>;
   getSize(key: string): Promise<number | null>;
   listKeys(prefix?: string): Promise<string[]>;
   getTotalSize(): Promise<number>;
+}
+
+/**
+ * Tagged-object form of {@link PutData} that adopts an existing on-disk
+ * file rather than transferring bytes through the engine. On Node the
+ * filesystem storage either renames the file into the cache (`move = true`;
+ * `rename(2)`, atomic on the same filesystem, copy + unlink across
+ * filesystems) or copies it (`move = false`, default). On platforms with
+ * no filesystem (browser, service worker) the engine throws.
+ *
+ * `path` MUST be an absolute path to a regular file outside of the cache's
+ * storage tree.
+ */
+export interface PutFilePath {
+  path: string;
+  move?: boolean;
+}
+
+/**
+ * Discriminated input accepted by {@link MediaCache.put}:
+ *
+ * - `ArrayBuffer` / `Uint8Array` — binary payload (most efficient when the
+ *   bytes are already in JS memory).
+ * - `string` — base64-encoded payload. Plain string is always interpreted
+ *   as base64 in put-time (mirrors the native bridges that have to
+ *   serialise binary as base64 across the JSON bridge).
+ * - {@link PutFilePath} — adopt an existing file on disk (Node only).
+ *
+ * Optional filename / extension overrides live on
+ * {@link CacheRequestOptions.filename}.
+ */
+export type PutData = ArrayBuffer | Uint8Array | string | PutFilePath;
+
+/**
+ * Type guard — narrows {@link PutData} to its file-path variant. Exported
+ * so backend adapters and tests can share the same predicate.
+ */
+export function isPutFilePath(data: PutData): data is PutFilePath {
+  return (
+    typeof data === "object" &&
+    data !== null &&
+    !(data instanceof ArrayBuffer) &&
+    !ArrayBuffer.isView(data) &&
+    typeof (data as PutFilePath).path === "string"
+  );
 }
 
 /** Cache strategy names — the five paths of resolution. */
@@ -745,6 +808,13 @@ export interface MediaCache {
    * Store data directly into the cache with full metadata/eviction tracking.
    * Use for pre-fetched blobs (DASH/Shaka segments, etc.) that bypass `get()`.
    *
+   * `data` accepts three shapes (see {@link PutData}):
+   *   - `ArrayBuffer` / `Uint8Array` — raw bytes.
+   *   - `string` — base64-encoded bytes (plain strings are NOT treated as
+   *     filesystem paths to avoid the "is this base64 or a path?" ambiguity).
+   *   - `{ path, move? }` — adopt an existing on-disk file; Node only.
+   *     Throws on web / service-worker (no filesystem).
+   *
    * `url` may be `null` for "URL-less" puts where the blob has no canonical
    * source. In that case `options.cacheKey` is REQUIRED — the call throws
    * synchronously otherwise. URL-less entries with no usable URL at refetch
@@ -767,7 +837,7 @@ export interface MediaCache {
    */
   put(
     url: string | null,
-    data: ArrayBuffer | Uint8Array,
+    data: PutData,
     options?: CacheRequestOptions
   ): Promise<string>;
   prefetch(

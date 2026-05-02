@@ -383,25 +383,9 @@ int mc_has(mc_cache_t cache, const char* key) {
 
 // --- Put ---
 
-int mc_put(mc_cache_t cache, const char* url, const uint8_t* data, int64_t size,
-           const mc_get_options_t* c, char* key_out, int key_out_size) {
-    if (!cache) return -1;
-    GetOptions opts;
-    if (c) {
-        opts = optsFromC(c);
-        if (c->retry_config_json && *c->retry_config_json) {
-            RetryPolicy merged = cast(cache)->retryPolicy();
-            if (parseRetryPolicyJsonC(c->retry_config_json, merged)) {
-                opts.retry = merged;
-            }
-        }
-    }
-    std::string urlStr = (url ? std::string(url) : std::string{});
-    std::string key = cast(cache)->put(
-        urlStr,
-        data,
-        (size > 0) ? static_cast<size_t>(size) : 0,
-        opts);
+// Shared key-out copier — used by mc_put and mc_put_from_path so they
+// surface failures and truncations identically to the caller.
+static int writePutKeyOut(const std::string& key, char* key_out, int key_out_size) {
     if (key.empty()) return -1;
     if (key_out && key_out_size > 0) {
         size_t n = std::min<size_t>(key.size(), static_cast<size_t>(key_out_size - 1));
@@ -409,6 +393,44 @@ int mc_put(mc_cache_t cache, const char* url, const uint8_t* data, int64_t size,
         key_out[n] = '\0';
     }
     return 0;
+}
+
+// Shared opts marshaller — pulls the C struct into a C++ GetOptions and
+// applies the per-cache RetryPolicy overlay if a JSON override is present.
+static GetOptions optsFromCWithRetry(MediaCache* cache, const mc_get_options_t* c) {
+    GetOptions opts;
+    if (!c) return opts;
+    opts = optsFromC(c);
+    if (c->retry_config_json && *c->retry_config_json) {
+        RetryPolicy merged = cache->retryPolicy();
+        if (parseRetryPolicyJsonC(c->retry_config_json, merged)) {
+            opts.retry = merged;
+        }
+    }
+    return opts;
+}
+
+int mc_put(mc_cache_t cache, const char* url, const uint8_t* data, int64_t size,
+           const mc_get_options_t* c, char* key_out, int key_out_size) {
+    if (!cache) return -1;
+    auto opts = optsFromCWithRetry(cast(cache), c);
+    std::string urlStr = (url ? std::string(url) : std::string{});
+    std::string key = cast(cache)->put(
+        urlStr,
+        data,
+        (size > 0) ? static_cast<size_t>(size) : 0,
+        opts);
+    return writePutKeyOut(key, key_out, key_out_size);
+}
+
+int mc_put_from_path(mc_cache_t cache, const char* url, const char* src_path,
+                     int move, const mc_get_options_t* c,
+                     char* key_out, int key_out_size) {
+    if (!cache || !src_path || !*src_path) return -1;
+    auto opts = optsFromCWithRetry(cast(cache), c);
+    std::string urlStr = (url ? std::string(url) : std::string{});
+    std::string key = cast(cache)->putFromPath(urlStr, src_path, opts, move != 0);
+    return writePutKeyOut(key, key_out, key_out_size);
 }
 
 // --- Invalidation ---

@@ -623,6 +623,30 @@ export interface MediaCachePlugin {
     options?: PutOptions;
   }): Promise<{ key: string }>;
 
+  /**
+   * File-install variant of [put]. Adopts an existing on-disk file at
+   * `srcPath` rather than transferring bytes through the WebView↔native
+   * bridge. The native side either renames the file into the cache
+   * (`move = true`; `rename(2)`, atomic when same filesystem, copy +
+   * unlink across filesystems) or copies it (`move = false`).
+   *
+   * `srcPath` MUST be an absolute path to a regular file outside the
+   * cache's storage tree. Default storage filename is the basename of
+   * `srcPath` unless `options.filename` overrides.
+   *
+   * NOTE: native-only. The web shim throws `UnsupportedError` because
+   * browsers have no concept of an absolute on-disk file path that the
+   * cache can rename / copy from. JS callers normally hit this path via
+   * the `MediaCacheClient.put({ data: { path, move? } })` proxy.
+   */
+  putFromPath(options: {
+    cacheId: string;
+    url: string | null;
+    srcPath: string;
+    move: boolean;
+    options?: PutOptions;
+  }): Promise<{ key: string }>;
+
   // Entry lookup
   getEntry(options: { cacheId: string; key: string }): Promise<CacheEntry | null>;
 

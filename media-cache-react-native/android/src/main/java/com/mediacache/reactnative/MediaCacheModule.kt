@@ -737,6 +737,30 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
+    override fun putFromPath(instanceId: Double, url: String?, srcPath: String,
+                             move: Boolean, options: ReadableMap, promise: Promise) {
+        executor.execute {
+            try {
+                if (srcPath.isEmpty()) {
+                    promise.reject("PUT_INVALID", "putFromPath() requires a non-empty srcPath")
+                    return@execute
+                }
+                val cache = getInstance(instanceId.toInt())
+                val opts = putOptionsFromMap(options)
+                val key = cache.putFileBlocking(
+                    if (url.isNullOrEmpty()) null else url,
+                    srcPath, move, opts,
+                )
+                promise.resolve(key)
+            } catch (e: IllegalArgumentException) {
+                promise.reject("PUT_INVALID", e.message, e)
+            } catch (e: Exception) {
+                promise.reject("PUT_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
     override fun getEntry(instanceId: Double, key: String, promise: Promise) {
         executor.execute {
             try {

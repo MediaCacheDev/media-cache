@@ -4,6 +4,7 @@ import type {
   CacheEventType,
   CacheEvent,
   CacheEntry,
+  PutData,
 } from "../types.js";
 import { createMediaCache } from "../media-cache.js";
 import type {
@@ -103,7 +104,7 @@ export class JsBackend implements MediaCacheBackend {
 
   put(
     url: string | null,
-    data: ArrayBuffer | Uint8Array,
+    data: PutData,
     options?: BackendPutOptions,
   ): Promise<string> {
     // Pass through to the JS engine — its `put()` already implements the

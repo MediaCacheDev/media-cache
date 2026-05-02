@@ -675,6 +675,64 @@ class MediaCache private constructor(nativePtr: Long) {
     }
 
     /**
+     * Variant of [put] that adopts an existing on-disk file rather than
+     * accepting bytes in memory. Hot-path optimisation for callers who
+     * already have the bytes on disk (downloaded video, exported asset,
+     * temp file) — the bytes never enter user-space buffers.
+     *
+     * @param srcPath Absolute path to the source file. MUST live outside
+     *   the cache's storage tree.
+     * @param move `true` to use `rename(2)` semantics (atomic when same
+     *   filesystem; copy + unlink fallback across filesystems). `false`
+     *   (default) leaves the source in place and copies the bytes.
+     *
+     * Default storage filename is the basename of `srcPath` unless
+     * [options.filename] is set, mirroring the Swift / RN / Flutter
+     * facades. Same option-persistence semantics as [put].
+     *
+     * Returns the canonical cache key on success. Throws
+     * [IllegalStateException] on failure (source missing/unreadable,
+     * source-inside-cache, URL-less without cacheKey, write error).
+     */
+    suspend fun putFile(
+        url: String?,
+        srcPath: String,
+        move: Boolean = false,
+        options: PutOptions = PutOptions(),
+    ): String = withContext(Dispatchers.IO) { putFileBlocking(url, srcPath, move, options) }
+
+    /** Blocking variant of [putFile] for non-coroutine call sites. */
+    fun putFileBlocking(
+        url: String?,
+        srcPath: String,
+        move: Boolean = false,
+        options: PutOptions = PutOptions(),
+    ): String {
+        checkNotDestroyed()
+        require(srcPath.isNotEmpty()) { "MediaCache.putFile: srcPath must not be empty" }
+        require(!(url.isNullOrEmpty() && options.cacheKey.isNullOrEmpty())) {
+            "MediaCache.putFile: cacheKey is required when url is null"
+        }
+        val key = NativeBridge.putFromPath(
+            nativePtr, url, srcPath, move, options.ttl ?: -1L,
+            options.cacheKey, if (options.ignoreServerHeaders) 1 else 0,
+            options.tags.toTypedArray(),
+            options.headers.keys.toTypedArray(),
+            options.headers.values.toTypedArray(),
+            if (options.pinned) 1 else 0,
+            when (options.includeQueryString) { null -> -1; true -> 1; false -> 0 },
+            options.retry?.toJsonString(),
+            options.strategy.value,
+            options.priority.value,
+            options.credentials, options.naming, options.filename, options.version
+        )
+        return key ?: throw IllegalStateException(
+            "MediaCache.putFile: native install returned null " +
+                "(source missing/unreadable, inside cache tree, or write error)"
+        )
+    }
+
+    /**
      * Returns a zero-copy [MappedCacheData] backed by the cache's memory-mapped file.
      * The mapping stays valid until [MappedCacheData.close] is called.
      * Returns `null` if the key is unknown, incomplete, or the file cannot be mapped.

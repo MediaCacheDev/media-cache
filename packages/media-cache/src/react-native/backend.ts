@@ -1,4 +1,4 @@
-import type { CacheStrategy, Priority, SignedUrlResolver } from "../types.js";
+import type { CacheStrategy, Priority, PutData, SignedUrlResolver } from "../types.js";
 
 /** Options for a backend get() call. */
 export interface BackendGetOptions {
@@ -148,7 +148,7 @@ export interface MediaCacheBackend {
    */
   put(
     url: string | null,
-    data: ArrayBuffer | Uint8Array,
+    data: PutData,
     options?: BackendPutOptions,
   ): Promise<string>;
 

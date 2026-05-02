@@ -18,6 +18,7 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <thread>
 
 namespace fs = std::filesystem;
@@ -304,6 +305,138 @@ TEST_F(ResolveFetchContextTest, HeadersDeepMerge_ConfigEntryOptsLastWins) {
     EXPECT_EQ(rfc.headers["X-Entry"], "entry");
     EXPECT_EQ(rfc.headers["X-Call"], "call");
     EXPECT_EQ(rfc.headers["Auth"], "call");
+}
+
+// ─── putFromPath: file install (zero-copy on same FS) ────────────────────
+
+class PutFromPathTest : public PutTest {
+protected:
+    fs::path makeSourceFile(const std::string& contents) {
+        // Source files live OUTSIDE the cache base path so installFile()'s
+        // "src must not be inside cache tree" guard doesn't trip.
+        std::error_code ec;
+        auto src = fs::temp_directory_path() /
+            ("mc_src_" + std::to_string(static_cast<uint64_t>(fs::file_size(tmpDir, ec))) +
+             "_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) +
+             ".bin");
+        std::ofstream out(src, std::ios::binary);
+        out.write(contents.data(), static_cast<std::streamsize>(contents.size()));
+        out.close();
+        return src;
+    }
+};
+
+TEST_F(PutFromPathTest, CopyMode_LeavesSourceInPlace) {
+    auto src = makeSourceFile("payload-bytes-here");
+    std::string url = "https://cdn.example.com/from-path-copy.bin";
+
+    std::string key = cache->putFromPath(url, src.string(), {}, /*move=*/false);
+    EXPECT_EQ(key, url);
+    EXPECT_TRUE(fs::exists(src)) << "copy must not unlink the source";
+
+    auto entry = cache->getMetadata(key);
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->totalSize, 18);
+    EXPECT_EQ(entry->cachedBytes, 18);
+    EXPECT_TRUE(entry->complete);
+    // Default storage filename = source basename.
+    EXPECT_EQ(entry->filename, src.filename().string());
+
+    fs::remove(src);
+}
+
+TEST_F(PutFromPathTest, MoveMode_RemovesSource) {
+    auto src = makeSourceFile("move-me-into-cache");
+    std::string url = "https://cdn.example.com/from-path-move.bin";
+
+    std::string key = cache->putFromPath(url, src.string(), {}, /*move=*/true);
+    EXPECT_EQ(key, url);
+    EXPECT_FALSE(fs::exists(src)) << "move must unlink the source after install";
+
+    auto entry = cache->getMetadata(key);
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->totalSize, 18);
+}
+
+TEST_F(PutFromPathTest, FilenameOverride_BeatsBasename) {
+    auto src = makeSourceFile("xyz");
+    std::string url = "https://cdn.example.com/named.bin";
+
+    GetOptions opts;
+    opts.filename = "video.mp4";
+    std::string key = cache->putFromPath(url, src.string(), opts, false);
+    EXPECT_EQ(key, url);
+
+    auto entry = cache->getMetadata(key);
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->filename, "video.mp4");
+
+    fs::remove(src);
+}
+
+TEST_F(PutFromPathTest, MissingSource_ReturnsEmptyKey) {
+    std::string key = cache->putFromPath("https://cdn.example.com/missing.bin",
+                                         "/tmp/this-does-not-exist-abc123.bin",
+                                         {}, false);
+    EXPECT_EQ(key, "");
+    EXPECT_FALSE(cache->has("https://cdn.example.com/missing.bin"));
+}
+
+TEST_F(PutFromPathTest, UrlLessRequiresCacheKey) {
+    auto src = makeSourceFile("payload");
+    // Empty url + empty cacheKey → reject (same contract as in-memory put).
+    EXPECT_EQ(cache->putFromPath("", src.string(), {}, false), "");
+    fs::remove(src);
+}
+
+TEST_F(PutFromPathTest, UrlLessWithCacheKey_StoresAndIsServable) {
+    auto src = makeSourceFile("local-blob");
+    GetOptions opts;
+    opts.cacheKey = "local:asset/1";
+
+    std::string key = cache->putFromPath("", src.string(), opts, /*move=*/true);
+    EXPECT_EQ(key, "local:asset/1");
+    EXPECT_TRUE(cache->has(key));
+
+    GetOptions getOpts;
+    getOpts.strategy = CacheStrategy::CacheOnly;
+    getOpts.strategySet = true;
+    getOpts.cacheKey = "local:asset/1";
+    auto r = cache->get("", getOpts);
+    EXPECT_TRUE(r.fromCache);
+    EXPECT_EQ(r.sizeBytes, 10);
+}
+
+TEST_F(PutFromPathTest, SourceInsideCacheTree_Rejected) {
+    // Drop a "source" inside the cache's data dir (RangeStore's base) —
+    // installFile must refuse it rather than rename a file onto itself or
+    // a sibling under the same key dir.
+    auto dataDir = tmpDir / "data";
+    fs::create_directories(dataDir);
+    auto badSrc = dataDir / "intruder.bin";
+    {
+        std::ofstream out(badSrc, std::ios::binary);
+        out << "no";
+    }
+    std::string key = cache->putFromPath("https://cdn.example.com/x.bin",
+                                         badSrc.string(), {}, false);
+    EXPECT_EQ(key, "");
+}
+
+TEST_F(PutFromPathTest, ReplacePreviousPayload) {
+    auto src1 = makeSourceFile("first-1");
+    auto src2 = makeSourceFile("second-22");
+    std::string url = "https://cdn.example.com/replace.bin";
+
+    cache->putFromPath(url, src1.string(), {}, false);
+    cache->putFromPath(url, src2.string(), {}, false);
+
+    auto entry = cache->getMetadata(url);
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->totalSize, 9);  // "second-22" is 9 bytes
+
+    fs::remove(src1);
+    fs::remove(src2);
 }
 
 TEST_F(ResolveFetchContextTest, RetryPerStatusCodeMergeAcrossLayers) {

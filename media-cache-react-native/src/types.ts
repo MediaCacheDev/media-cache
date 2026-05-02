@@ -107,6 +107,49 @@ export interface PutOptions extends GetOptions {
   version?: string;
 }
 
+/**
+ * Tagged-object form of {@link PutData} that adopts an existing on-disk
+ * file rather than transferring bytes across the bridge. The native side
+ * either renames the file into the cache (`move = true`; `rename(2)`,
+ * atomic on the same filesystem, copy + unlink across filesystems) or
+ * copies it (`move = false`, default). The bytes never enter user space.
+ *
+ * `path` MUST be an absolute path to a regular file outside of the
+ * cache's storage tree.
+ */
+export interface PutFilePath {
+  path: string;
+  move?: boolean;
+}
+
+/**
+ * Discriminated input accepted by {@link MediaCache.put}:
+ *
+ * - `ArrayBuffer` / `Uint8Array` → binary payload (most efficient when
+ *   the bytes are already in JS memory).
+ * - `string` → base64-encoded payload. Plain string is always interpreted
+ *   as base64 — to put from a filesystem path use the `{ path }` form.
+ * - `{ path, move? }` → file-install (no bytes on the bridge). Native-only;
+ *   web throws.
+ *
+ * Optional filename / extension overrides live on {@link PutOptions.filename}.
+ */
+export type PutData = ArrayBuffer | Uint8Array | string | PutFilePath;
+
+/**
+ * Internal type guard — narrows {@link PutData} to its file-path variant.
+ * Exported so adapters and tests can share the same predicate.
+ */
+export function isPutFilePath(data: PutData): data is PutFilePath {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    !(data instanceof ArrayBuffer) &&
+    !ArrayBuffer.isView(data) &&
+    typeof (data as PutFilePath).path === 'string'
+  );
+}
+
 export interface GetOptions {
   strategy?: CacheStrategy;
   /**
@@ -508,6 +551,19 @@ export interface NativeMediaCache {
     instanceId: number,
     url: string | null,
     dataBase64: string,
+    options: Record<string, unknown>,
+  ): Promise<string>;
+  /**
+   * File-install variant of {@link put}. Adopts an existing on-disk file
+   * at `srcPath` rather than transferring bytes across the bridge. Native
+   * either renames the file into the cache (`move = true`; `rename(2)`,
+   * atomic on same FS, copy + unlink across FS) or copies it.
+   */
+  putFromPath(
+    instanceId: number,
+    url: string | null,
+    srcPath: string,
+    move: boolean,
     options: Record<string, unknown>,
   ): Promise<string>;
   has(instanceId: number, key: string): Promise<boolean>;

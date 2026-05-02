@@ -20,6 +20,7 @@
     "@react-navigation/bottom-tabs": "^7.3.3",
     "@react-navigation/native": "^7.0.19",
     "expo": "~52.0.7",
+    "expo-file-system": "~18.0.12",
     "media-cache": "^1.0.0",
     "media-cache-react-native": "^1.0.0",
     "react": "18.3.1",

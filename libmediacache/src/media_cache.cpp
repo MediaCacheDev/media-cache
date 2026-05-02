@@ -217,26 +217,19 @@ void MediaCache::getAsync(const std::string& url, const GetOptions& opts,
         std::move(onError));
 }
 
-std::string MediaCache::put(const std::string& urlOrEmpty,
-                            const uint8_t* data, size_t size,
-                            const GetOptions& opts) {
-    // URL-less puts require an explicit cacheKey.
-    if (urlOrEmpty.empty() && opts.cacheKey.empty()) {
-        return std::string{};
-    }
-
-    std::string key = opts.cacheKey;
-    if (key.empty()) {
-        bool includeQs = (opts.includeQueryString >= 0)
-            ? (opts.includeQueryString != 0)
-            : config_.includeQueryString;
-        key = normalizeUrl(urlOrEmpty, includeQs);
-    }
-
-    // Write the bytes as a single range starting at offset 0. Mark the file
-    // as a complete blob — no more ranges expected.
-    store_->writeRange(key, 0, data, size);
-
+// Build + persist the CacheEntry for a put-flavoured store. Shared between
+// `put()` (in-memory bytes) and `putFromPath()` (file install) so both code
+// paths produce identical entry shape, persisted defaults, and event payload.
+// Caller is responsible for getting the bytes into RangeStore before invoking.
+//
+// `resolvedFilename` carries the storage filename actually written under the
+// key (basename for path-installs, opts.filename when explicitly overridden,
+// or empty when the engine falls back to the default `data.bin` slot).
+void MediaCache::finaliseStoredEntry(const std::string& key,
+                                     const std::string& urlOrEmpty,
+                                     int64_t storedBytes,
+                                     const GetOptions& opts,
+                                     const std::string& resolvedFilename) {
     auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
 
@@ -252,12 +245,13 @@ std::string MediaCache::put(const std::string& urlOrEmpty,
     }
     entry.key = key;
     entry.url = urlOrEmpty;
-    entry.totalSize = static_cast<int64_t>(size);
-    entry.cachedBytes = static_cast<int64_t>(size);
+    entry.totalSize = storedBytes;
+    entry.cachedBytes = storedBytes;
     entry.cachedPercent = 100.0;
     entry.lastAccessedAt = now;
     entry.complete = true;
-    if (!opts.filename.empty()) entry.filename = opts.filename;
+    if (!resolvedFilename.empty()) entry.filename = resolvedFilename;
+    else if (!opts.filename.empty()) entry.filename = opts.filename;
 
     // TTL: opts.ttl > -1 wins; opts.ttl == 0 means "expire immediately".
     if (opts.ttl != kTtlUnset) {
@@ -280,11 +274,71 @@ std::string MediaCache::put(const std::string& urlOrEmpty,
         CacheEvent ev{};
         ev.type = EventType::CacheStored;
         ev.key = key;
-        ev.sizeBytes = static_cast<int64_t>(size);
+        ev.sizeBytes = storedBytes;
         events_->emit(ev);
     }
 
     eviction_->enforceSizeLimit();
+}
+
+// Resolve URL + cacheKey + per-put filename hint into a final cache key.
+// Returns empty on URL-less-without-cacheKey error path.
+std::string MediaCache::resolvePutKey(const std::string& urlOrEmpty,
+                                      const GetOptions& opts) {
+    if (urlOrEmpty.empty() && opts.cacheKey.empty()) {
+        return std::string{};
+    }
+    std::string key = opts.cacheKey;
+    if (key.empty()) {
+        bool includeQs = (opts.includeQueryString >= 0)
+            ? (opts.includeQueryString != 0)
+            : config_.includeQueryString;
+        key = normalizeUrl(urlOrEmpty, includeQs);
+    }
+    return key;
+}
+
+std::string MediaCache::put(const std::string& urlOrEmpty,
+                            const uint8_t* data, size_t size,
+                            const GetOptions& opts) {
+    auto key = resolvePutKey(urlOrEmpty, opts);
+    if (key.empty()) return std::string{};
+
+    // Filename override has to land on the RangeStore BEFORE the write so the
+    // file gets created at the right path (writeRange resolves dataPath via
+    // filenames_).
+    if (!opts.filename.empty()) store_->setFilename(key, opts.filename);
+
+    // Write the bytes as a single range starting at offset 0. Mark the file
+    // as a complete blob — no more ranges expected.
+    store_->writeRange(key, 0, data, size);
+
+    finaliseStoredEntry(key, urlOrEmpty, static_cast<int64_t>(size), opts,
+                        opts.filename);
+    return key;
+}
+
+std::string MediaCache::putFromPath(const std::string& urlOrEmpty,
+                                    const std::string& srcPath,
+                                    const GetOptions& opts,
+                                    bool move) {
+    auto key = resolvePutKey(urlOrEmpty, opts);
+    if (key.empty()) return std::string{};
+    if (srcPath.empty()) return std::string{};
+
+    // Default storage filename = basename of source unless caller overrode
+    // via opts.filename. This mirrors the "I downloaded foo.mp4" UX so the
+    // cached file keeps its original name on disk.
+    std::string filename = opts.filename;
+    if (filename.empty()) {
+        filename = std::filesystem::path(srcPath).filename().string();
+    }
+    if (!filename.empty()) store_->setFilename(key, filename);
+
+    int64_t storedBytes = store_->installFile(key, srcPath, move);
+    if (storedBytes < 0) return std::string{};
+
+    finaliseStoredEntry(key, urlOrEmpty, storedBytes, opts, filename);
     return key;
 }
 

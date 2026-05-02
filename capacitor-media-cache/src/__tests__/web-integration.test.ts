@@ -253,6 +253,24 @@ describe("MediaCacheWeb — real integration", () => {
       expect(r!.key).toBe(key);
       expect(globalFetchSpy).not.toHaveBeenCalled();
     });
+
+    it("putFromPath throws on web (no real-FS equivalent)", async () => {
+      // The native Capacitor plugin honours `{ path }` via its
+      // `putFromPath` PluginCall, but browsers have no absolute on-disk
+      // path the cache can rename / copy from. The web shim must throw
+      // a clear error rather than silently fall through to the binary
+      // path. Callers normally hit this via the JS proxy in index.ts —
+      // we test the shim directly here so the proxy can rely on the
+      // rejection contract.
+      await expect(
+        plugin.putFromPath({
+          cacheId,
+          url: URL_A,
+          srcPath: "/tmp/source.bin",
+          move: true,
+        }),
+      ).rejects.toThrow(/not available on web/i);
+    });
   });
 
   // ── Stats / Metrics ────────────────────────────────────────

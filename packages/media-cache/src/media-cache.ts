@@ -13,9 +13,12 @@ import type {
   MediaCache,
   MediaCacheConfig,
   Priority,
+  PutData,
+  PutFilePath,
   QueueState,
   SyncResult,
 } from "./types.js";
+import { isPutFilePath } from "./types.js";
 import { CacheEventEmitter } from "./event-emitter.js";
 import { MetadataStore } from "./metadata-store.js";
 import { PluginRunner } from "./plugin-runner.js";
@@ -310,7 +313,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
 
   async function put(
     url: string | null,
-    data: ArrayBuffer | Uint8Array,
+    data: PutData,
     options: CacheRequestOptions = {}
   ): Promise<string> {
     if (url == null && !options.cacheKey) {
@@ -323,23 +326,30 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     const key =
       options.cacheKey ?? resolveCacheKey(url as string, options, config);
     const storedUrl = url ?? "";
-    const filename = options.filename ?? key;
-
-    const buffer = data instanceof Uint8Array
-      ? (data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer)
-      : data;
-
     const ct = (options.headers?.["Content-Type"] ?? options.headers?.["content-type"]) as string | undefined;
-    await config.storage.write(key, buffer, ct ? { contentType: ct } : undefined);
 
-    const entry = metadata.createEntry(key, storedUrl, filename, {
+    let storedBytes: number;
+    let resolvedFilename: string;
+
+    if (isPutFilePath(data)) {
+      const installed = await installFromPath(key, data, ct);
+      storedBytes = installed.size;
+      resolvedFilename = options.filename ?? installed.basename ?? key;
+    } else {
+      const buffer = toArrayBuffer(data);
+      await config.storage.write(key, buffer, ct ? { contentType: ct } : undefined);
+      storedBytes = buffer.byteLength;
+      resolvedFilename = options.filename ?? key;
+    }
+
+    const entry = metadata.createEntry(key, storedUrl, resolvedFilename, {
       strategy: options.strategy,
       ttl: options.ttl,
       tags: options.tags,
       version: options.version,
       contentType: ct ?? null,
-      size: buffer.byteLength,
-      totalBytes: buffer.byteLength,
+      size: storedBytes,
+      totalBytes: storedBytes,
       headers: options.headers,
     });
 
@@ -358,6 +368,76 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
 
     await eviction.enforceSizeLimit();
     return key;
+  }
+
+  // --- put() helpers -------------------------------------------------------
+
+  /** Normalise binary / base64 input to a clean ArrayBuffer slice. */
+  function toArrayBuffer(data: Exclude<PutData, PutFilePath>): ArrayBuffer {
+    if (typeof data === "string") {
+      // Base64 — `string` is unambiguously base64 at put-time (file paths
+      // go through the `{ path }` shape).
+      return decodeBase64(data);
+    }
+    if (data instanceof Uint8Array) {
+      return data.buffer.slice(
+        data.byteOffset,
+        data.byteOffset + data.byteLength,
+      ) as ArrayBuffer;
+    }
+    return data;
+  }
+
+  /**
+   * Adopt a file from disk into storage. Uses the storage adapter's optional
+   * `writeFromPath` for zero-copy when available (Node FS), otherwise falls
+   * back to `fs.readFile` + `write`. Throws a clear error when no Node fs is
+   * reachable (browser / service worker) — the file-path variant has no
+   * web equivalent.
+   */
+  async function installFromPath(
+    key: string,
+    spec: PutFilePath,
+    contentType?: string,
+  ): Promise<{ size: number; basename: string }> {
+    if (!spec.path) {
+      throw new Error("put: PutFilePath.path must be a non-empty string");
+    }
+    // Normalise common URI prefixes (e.g. `file:///abs/path` from
+    // `expo-file-system` / Capacitor `Filesystem.getUri()`) so storage
+    // adapters and `fs.readFile` get a plain absolute path.
+    const srcPath = stripFileUriScheme(spec.path);
+    const basename = pathBasename(srcPath);
+    const writeOpts = contentType ? { contentType } : undefined;
+
+    if (typeof config.storage.writeFromPath === "function") {
+      const size = await config.storage.writeFromPath(key, srcPath, {
+        ...writeOpts,
+        move: spec.move === true,
+      });
+      return { size, basename };
+    }
+
+    // Fallback: best-effort `fs.readFile` + `write` (Node only).
+    const fs = await loadNodeFs();
+    if (!fs) {
+      throw new Error(
+        "put: file-path input ({ path }) is not supported on this " +
+          "platform — pass an ArrayBuffer / Uint8Array / base64 string " +
+          "instead. (Browsers and service workers have no real-FS path " +
+          "the cache can rename or copy from.)",
+      );
+    }
+    const buf = await fs.readFile(srcPath);
+    const ab = buf.buffer.slice(
+      buf.byteOffset,
+      buf.byteOffset + buf.byteLength,
+    ) as ArrayBuffer;
+    await config.storage.write(key, ab, writeOpts);
+    if (spec.move === true) {
+      try { await fs.unlink(srcPath); } catch { /* non-fatal */ }
+    }
+    return { size: ab.byteLength, basename };
   }
 
   async function prefetch(
@@ -705,6 +785,63 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
 }
 
 // ─── Internal Helpers ────────────────────────────────────────
+
+/** Decode a base64 string to a fresh ArrayBuffer (works in Node + browser). */
+function decodeBase64(b64: string): ArrayBuffer {
+  // Prefer Node Buffer when available (avoids the per-char loop in atob).
+  const G = globalThis as unknown as {
+    Buffer?: { from(s: string, enc: string): { buffer: ArrayBufferLike; byteOffset: number; byteLength: number } };
+    atob?: (s: string) => string;
+  };
+  if (typeof G.Buffer === "function" || (G.Buffer && typeof G.Buffer.from === "function")) {
+    const b = G.Buffer!.from(b64, "base64");
+    return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+  }
+  if (typeof G.atob !== "function") {
+    throw new Error("put: base64 decode unavailable on this platform");
+  }
+  const bin = G.atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out.buffer as ArrayBuffer;
+}
+
+/** Strip leading directories from a path, accepting `/` and `\` separators. */
+function pathBasename(p: string): string {
+  const norm = p.replace(/\\/g, "/");
+  const i = norm.lastIndexOf("/");
+  return i < 0 ? norm : norm.slice(i + 1);
+}
+
+/**
+ * Strip the `file://` URI scheme from a path so storage adapters and
+ * `fs.readFile` get a plain absolute path. Idempotent.
+ */
+function stripFileUriScheme(p: string): string {
+  if (p.startsWith("file:///")) return p.slice("file://".length);
+  if (p.startsWith("file://")) return p.slice("file://".length);
+  if (p.startsWith("file:/")) return p.slice("file:".length);
+  return p;
+}
+
+/**
+ * Best-effort dynamic import of `node:fs/promises`. Returns `null` outside
+ * of Node-like environments (browsers, service workers, RN JSC) so the
+ * caller can throw a clear "no FS here" error.
+ */
+async function loadNodeFs(): Promise<{
+  readFile(p: string): Promise<{ buffer: ArrayBufferLike; byteOffset: number; byteLength: number }>;
+  unlink(p: string): Promise<void>;
+} | null> {
+  const G = globalThis as unknown as { process?: { versions?: { node?: string } } };
+  if (!G.process?.versions?.node) return null;
+  try {
+    const mod = await import(/* @vite-ignore */ "node:fs/promises");
+    return { readFile: mod.readFile as never, unlink: mod.unlink as never };
+  } catch {
+    return null;
+  }
+}
 
 function globalFetch(): (url: string, init?: RequestInit) => Promise<Response> {
   if (typeof fetch !== "undefined") return fetch.bind(globalThis);

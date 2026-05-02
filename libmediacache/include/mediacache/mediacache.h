@@ -185,6 +185,29 @@ int mc_has(mc_cache_t cache, const char* key);
 int mc_put(mc_cache_t cache, const char* url, const uint8_t* data, int64_t size,
            const mc_get_options_t* opts, char* key_out, int key_out_size);
 
+/*
+ * mc_put_from_path — variant of mc_put that adopts an existing on-disk file
+ * rather than accepting bytes in memory. Hot-path optimisation for callers
+ * who already have the bytes on disk (downloaded video, exported asset,
+ * temp file) — the bytes never enter user-space buffers.
+ *
+ * `src_path` MUST be an absolute path to a regular file outside of the
+ * cache's storage tree.
+ *
+ * `move`: 1 = `rename(2)` semantics (atomic when same filesystem; falls
+ * back to copy + unlink on EXDEV). 0 = leave the source in place and copy.
+ *
+ * Default storage filename is the basename of `src_path` unless
+ * `opts->filename` is set.
+ *
+ * Same options + key-resolution semantics as `mc_put`. Returns 0 on
+ * success, -1 on failure (source missing/unreadable, source-inside-cache,
+ * URL-less without cache_key, or write error).
+ */
+int mc_put_from_path(mc_cache_t cache, const char* url, const char* src_path,
+                     int move, const mc_get_options_t* opts,
+                     char* key_out, int key_out_size);
+
 // Invalidation
 void mc_invalidate(mc_cache_t cache, const char* key);
 int mc_invalidate_by_tag(mc_cache_t cache, const char* tag);

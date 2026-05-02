@@ -1,0 +1,18 @@
+# Dispatches op 'put-from-file-move'. Same as 62-put-from-file-copy
+# but with `move: true` — the native side uses `rename(2)` semantics
+# (atomic when source + cache live on the same filesystem; copy +
+# unlink fallback across filesystems). After the install, the source
+# MUST be unlinked (`Filesystem.stat` throws) and the entry MUST hold
+# the 7 bytes of "move-me". Closed by the cross-sdk_put_method plan.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/put-from-file-move"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 25000
+- assertVisible: "RESULT OK"
