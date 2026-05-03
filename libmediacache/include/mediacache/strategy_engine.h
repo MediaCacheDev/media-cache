@@ -106,6 +106,14 @@ public:
     void setIgnoreServerHeaders(bool ignore);
     void setIncludeQueryString(bool include);
     void setResolveSignedUrl(SignedUrlResolver resolver);
+    /**
+     * Cache-level default {@link NamingStrategy} as a string —
+     * `"original"` (URL basename, default), `"uuid"`, or `"custom"`.
+     * Per-call `GetOptions::naming` always wins; this is the fallback.
+     * Drives the filename written to disk on the download-completion path
+     * so cached entries on `get()` follow the same naming as `put()`.
+     */
+    void setDefaultNaming(const std::string& naming);
     /** Non-owning pointer; the MediaCache owns the registry. Pass nullptr
         to detach (e.g. during teardown). */
     void setPluginRegistry(CachePluginRegistry* plugins);
@@ -121,7 +129,25 @@ private:
     int64_t defaultTTL_ = kTtlUnset;
     bool ignoreServerHeaders_ = false;
     bool includeQueryString_ = true;
+    std::string defaultNaming_ = "original";
     SignedUrlResolver resolveSignedUrl_;
+
+    /**
+     * Derive the on-disk filename for a fetched entry. Mirrors
+     * `resolveFilename()` in `packages/media-cache/src/cache-key.ts`:
+     * `opts.filename > opts.naming > config.defaultNaming > URL basename`.
+     */
+    std::string resolveDownloadFilename(const std::string& url,
+                                         const GetOptions& opts) const;
+
+    /**
+     * Set the storage filename for `key` before the first chunk lands so
+     * `RangeStore::dataPath` resolves to the correct file. Idempotent —
+     * skips if the store already has a non-default filename for `key`.
+     */
+    void ensureDownloadFilename(const std::string& key,
+                                 const std::string& url,
+                                 const GetOptions& opts);
 
     GetResult executeCacheFirst(const std::string& key, const std::string& url, const GetOptions& opts);
     GetResult executeNetworkFirst(const std::string& key, const std::string& url, const GetOptions& opts);

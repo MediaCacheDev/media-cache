@@ -349,6 +349,12 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val videoChunkDefaultEvictionGranularity =
             call.argument<String>("videoChunkDefaultEvictionGranularity") ?: "video"
         val includeQueryString = call.argument<Boolean>("includeQueryString") ?: true
+        val layout = when (call.argument<String>("layout")?.lowercase()) {
+            "flat" -> 1
+            "hashed" -> 2
+            else -> 0
+        }
+        val defaultNaming = call.argument<String>("defaultNaming") ?: "original"
 
         // Resolve cache plugins to raw C++ handles so the data never crosses
         // the method channel — only plugin factory names + scalar configs do.
@@ -400,6 +406,8 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             idEnabled, idHalfLife, idMinBudget, idSweepInterval,
             videoChunkingEnabled, videoChunkSizeBytes, videoChunkDefaultEvictionGranularity,
             includeQueryString,
+            layout,
+            defaultNaming,
             null,
             cachePluginPtrs
         )

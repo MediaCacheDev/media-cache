@@ -162,6 +162,8 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
            videoChunkSizeBytes:(int64_t)videoChunkSizeBytes
 videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
              includeQueryString:(BOOL)includeQueryString
+                         layout:(NSString *)layout
+                  defaultNaming:(NSString *)defaultNaming
             ignoreServerHeaders:(BOOL)ignoreServerHeaders
           resolveSignedUrl:(nullable MCSignedUrlResolverBlock)resolveSignedUrl
                         plugins:(nullable NSArray<NSValue *> *)plugins;

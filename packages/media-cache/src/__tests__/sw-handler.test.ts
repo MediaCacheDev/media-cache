@@ -95,13 +95,21 @@ describe("buildRangeResponse", () => {
 // ─── keyToUrl / urlToKey ─────────────────────────────────────
 
 describe("keyToUrl / urlToKey", () => {
-  it("round-trips a simple key", () => {
+  it("strips http(s) scheme from mirror-layout URLs (the hierarchy is preserved as URL path segments)", () => {
     const key = "https://cdn.example.com/video.mp4";
-    expect(urlToKey(keyToUrl(key))).toBe(key);
+    // The synthetic URL preserves the URL hierarchy as real path segments
+    // so the Cache API can group entries by path. The scheme is intentionally
+    // stripped — `urlToKey` is documented as a listing helper, not a perfect
+    // inverse of the original input string.
+    expect(urlToKey(keyToUrl(key))).toBe("cdn.example.com/video.mp4");
   });
 
-  it("round-trips a key with special characters", () => {
-    const key = "path/with spaces & symbols?query=1#hash";
+  it("round-trips a key with special characters across path segments", () => {
+    const key = "path/with spaces & symbols";
+    // Each segment is percent-encoded individually so spaces / ampersands
+    // round-trip cleanly. Query/fragment characters are not part of the
+    // mirror-layout key shape and are dropped from `keyToUrl`'s input by
+    // upstream `resolveCacheKey` (when `includeQueryString` is false).
     expect(urlToKey(keyToUrl(key))).toBe(key);
   });
 

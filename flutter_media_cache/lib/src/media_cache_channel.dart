@@ -64,6 +64,8 @@ class MediaCacheChannel {
       'videoChunkSizeBytes': config.videoChunking?.chunkSizeBytes ?? 2 * 1024 * 1024,
       'videoChunkDefaultEvictionGranularity': config.videoChunking?.defaultEvictionGranularity ?? 'video',
       'includeQueryString': config.includeQueryString,
+      'layout': config.layout,
+      'defaultNaming': config.defaultNaming,
       'configIgnoreServerHeaders': config.ignoreServerHeaders ? 1 : 0,
       'plugins': config.plugins.map((p) {
         if (p is CachePluginConfig) {

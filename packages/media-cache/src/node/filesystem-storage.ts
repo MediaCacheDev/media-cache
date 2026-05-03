@@ -9,23 +9,44 @@ import {
   copyFile,
 } from "node:fs/promises";
 import { join, dirname, resolve, sep } from "node:path";
-import type { StorageAdapter, StorageWriteOptions } from "../types.js";
+import type { StorageAdapter, StorageLayout, StorageWriteOptions } from "../types.js";
+import { mirrorPath, hashedPath, flatPath, flatPathSafe } from "../cache-key.js";
 
 export interface FilesystemStorageOptions {
   /** Base directory for the cache. Defaults to `os.tmpdir() + '/.media-cache'`. */
   directory: string;
+  /**
+   * On-disk layout for cached entries inside `directory`. Defaults to
+   * `"mirror"` so the Node adapter matches the libmediacache C++ engine
+   * byte-for-byte: a key like `https://cdn.com/team/img.png` lands at
+   * `<directory>/cdn.com/team/img.png`. See `StorageLayout` in the
+   * shared types for full semantics.
+   */
+  layout?: StorageLayout;
 }
 
 /**
  * Filesystem-backed storage adapter for Node.js.
  * Writes each cache entry as a file on disk, keyed by a sanitized path.
+ *
+ * The mapping `key -> on-disk path` is decided by the configured
+ * {@link StorageLayout} (default `"mirror"`):
+ *
+ *  - `"mirror"`: `<dir>/<sanitised(key-as-path)>` — URL hierarchy preserved
+ *    so sibling entries cluster naturally on disk. Matches libmediacache's
+ *    `Mirror` layout exactly.
+ *  - `"flat"`:   `<dir>/<basename>` (with `-<8-hex>` suffix on collision).
+ *  - `"hashed"`: `<dir>/<fnv1a64-hex(key)>/<basename>` — opaque per-entry
+ *    folder, matches libmediacache's `Hashed` layout (legacy default).
  */
 export class FilesystemStorageAdapter implements StorageAdapter {
   private dir: string;
+  private layout: StorageLayout;
   private initialized = false;
 
   constructor(options: FilesystemStorageOptions) {
     this.dir = options.directory;
+    this.layout = options.layout ?? "mirror";
   }
 
   private async ensureDir(): Promise<void> {
@@ -34,9 +55,46 @@ export class FilesystemStorageAdapter implements StorageAdapter {
     this.initialized = true;
   }
 
+  private relPath(key: string): string {
+    // Treat the cacheKey's last path segment as the implicit filename — it
+    // already encodes the URL basename in the typical `normalizeUrl(url)`
+    // case. The layout helpers do the layout-specific reshaping.
+    const stripped = key.replace(/^https?:\/\//i, "").replace(/^\/+/, "");
+    const segments = stripped.split("/").filter(Boolean);
+    const basename = segments.length > 0 ? segments[segments.length - 1] : "";
+
+    switch (this.layout) {
+      case "flat":
+        return flatPath(key, basename);
+      case "hashed":
+        return hashedPath(key, basename);
+      case "mirror":
+      default:
+        // Pass the basename so mirrorPath uses it as the filename (no-op
+        // when filename matches the URL last segment, which is always the
+        // case here).
+        return mirrorPath(key, basename);
+    }
+  }
+
   private resolve(key: string): string {
-    const safe = sanitizeKey(key);
-    return join(this.dir, safe);
+    return join(this.dir, this.relPath(key));
+  }
+
+  /**
+   * Flat-layout collision resolver: when a `read`/`write` for `key` would
+   * collide with an existing entry stored under a *different* key (same
+   * basename, different cacheKey), apply the deterministic
+   * `-<8-hex(key)>` suffix from `flatPathSafe` so both entries can coexist.
+   *
+   * No-op for `mirror`/`hashed` because their paths are already unique.
+   */
+  private resolveSafe(key: string): string {
+    if (this.layout !== "flat") return this.resolve(key);
+    const stripped = key.replace(/^https?:\/\//i, "").replace(/^\/+/, "");
+    const segments = stripped.split("/").filter(Boolean);
+    const basename = segments.length > 0 ? segments[segments.length - 1] : "data.bin";
+    return join(this.dir, flatPathSafe(key, basename));
   }
 
   async read(key: string): Promise<ArrayBuffer | null> {
@@ -158,17 +216,6 @@ export class FilesystemStorageAdapter implements StorageAdapter {
       return 0;
     }
   }
-}
-
-/**
- * Sanitizes a cache key into a safe filesystem path.
- * Replaces protocol and special characters with safe alternatives.
- */
-function sanitizeKey(key: string): string {
-  return key
-    .replace(/^https?:\/\//, "")
-    .replace(/[<>:"|?*\\]/g, "_")
-    .replace(/\/{2,}/g, "/");
 }
 
 function isNotFound(err: unknown): boolean {

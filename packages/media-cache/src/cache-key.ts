@@ -1,4 +1,10 @@
-import type { CacheRequestOptions, HttpMethod, MediaCacheConfig } from "./types.js";
+import type {
+  CacheRequestOptions,
+  HttpMethod,
+  MediaCacheConfig,
+  NamingStrategy,
+  StorageLayout,
+} from "./types.js";
 import { createNamespacedLogger } from "./log.js";
 
 const log = createNamespacedLogger("cache-key");
@@ -56,16 +62,29 @@ export function normalizeUrl(url: string, includeQueryString = false): string {
 
 /**
  * Derives a filename from a URL and options.
+ *
+ * Resolution order:
+ * 1. Explicit `options.filename` — wins regardless of `naming`.
+ * 2. Per-call `options.naming` — `"uuid"` mints a UUID with the URL's
+ *    extension; `"original"` and `"custom"` (without `filename`) fall
+ *    through to the URL basename.
+ * 3. `cacheConfig.defaultNaming` — same semantics as (2), used only
+ *    when the per-call `naming` is absent.
+ * 4. URL basename (default behaviour).
  */
 export function resolveFilename(
   url: string,
-  options?: CacheRequestOptions
+  options?: CacheRequestOptions,
+  cacheConfig?: { defaultNaming?: NamingStrategy }
 ): string {
   if (options?.filename) {
     return options.filename;
   }
 
-  if (options?.naming === "uuid") {
+  const effectiveNaming: NamingStrategy | undefined =
+    options?.naming ?? cacheConfig?.defaultNaming;
+
+  if (effectiveNaming === "uuid") {
     return `${generateUuid()}${getExtension(url)}`;
   }
 
@@ -99,4 +118,174 @@ function generateUuid(): string {
     const v = c === "x" ? r : (r & 0x3) | 0x8;
     return v.toString(16);
   });
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Storage layout helpers
+//
+// The cacheKey is the *logical* identity of an entry (what the index uses for
+// lookup). The functions below map that logical key + chosen filename into a
+// *physical* relative path beneath the resolved cache root.
+//
+// All return values are POSIX-style relative paths (`/` separator, no leading
+// `/`). Callers (Node FS adapter, libmediacache C++ engine, OPFS, IDB, web
+// Cache API) join these onto their own root or convert separators as needed.
+// ────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Sanitises a single path segment so it is safe on every platform's filesystem
+ * (Windows reserved chars, POSIX null bytes, leading dots that hide files).
+ * Slashes inside `seg` are *not* preserved — use {@link mirrorPath} to keep the
+ * hierarchy.
+ */
+export function sanitizeKeySegment(seg: string): string {
+  if (!seg) return "_";
+  let out = seg.replace(/[<>:"|?*\\\u0000-\u001f\x7f]/g, "_");
+  if (out === "." || out === "..") out = "_";
+  return out;
+}
+
+/**
+ * `"mirror"` layout — sanitised cacheKey path segments preserved as folder
+ * hierarchy.
+ *
+ * Behaviour:
+ *   - URL-shaped key: scheme stripped; each path segment becomes a folder.
+ *   - Empty `filename` -> URL's last segment is used as the file name, so
+ *     `cdn.com/team/img.png` lands at `<base>/cdn.com/team/img.png`.
+ *     Falls back to `data.bin` only when the key has no path segments at
+ *     all (e.g. URL-less custom key).
+ *   - Explicit `filename` matching the URL basename -> same as empty.
+ *   - Explicit `filename` that differs -> the URL basename is REPLACED
+ *     (not turned into a folder), so `cdn.com/team/img.png` + filename
+ *     `hero.png` lands at `<base>/cdn.com/team/hero.png`. This avoids
+ *     file-vs-folder collisions when a key is later renamed.
+ */
+export function mirrorPath(key: string, filename: string): string {
+  const stripped = key.replace(/^https?:\/\//i, "").replace(/^\/+/, "");
+  const segments = stripped
+    .split("/")
+    .filter(Boolean)
+    .map(sanitizeKeySegment);
+
+  if (segments.length === 0) {
+    return sanitizeKeySegment(filename || "data.bin");
+  }
+
+  const urlBasename = segments[segments.length - 1];
+  const safeFilename = filename ? sanitizeKeySegment(filename) : urlBasename;
+  const parent = segments.slice(0, -1);
+  return [...parent, safeFilename].join("/");
+}
+
+/**
+ * `"flat"` layout — single-directory layout, basename only.
+ *
+ * Returns just `<safeFilename>`. When the same `filename` would be shared by
+ * two distinct keys (collision), pass the key in via {@link flatPathSafe} to
+ * get a deterministic hash-suffixed variant. The plain `flatPath` is the raw
+ * lookup the storage adapter performs first.
+ */
+export function flatPath(_key: string, filename: string): string {
+  return sanitizeKeySegment(filename || "data.bin");
+}
+
+/**
+ * Collision-safe variant of {@link flatPath}: appends `-<8-hex-chars>` of the
+ * key's hash before the extension when callers detect a basename clash.
+ *
+ * Pure helper — adapters call it after observing that the plain `flatPath`
+ * would overwrite an entry stored under a different key.
+ */
+export function flatPathSafe(key: string, filename: string): string {
+  const base = sanitizeKeySegment(filename || "data.bin");
+  const dot = base.lastIndexOf(".");
+  const stem = dot > 0 ? base.slice(0, dot) : base;
+  const ext = dot > 0 ? base.slice(dot) : "";
+  return `${stem}-${shortHash(key)}${ext}`;
+}
+
+/**
+ * `"hashed"` layout — `<fnv1a64-hex(key)>/<filename>`. Mirrors the original
+ * libmediacache C++ on-disk layout, ported to JS so all bindings agree.
+ */
+export function hashedPath(key: string, filename: string): string {
+  return `${fnv1a64Hex(key)}/${sanitizeKeySegment(filename || "data.bin")}`;
+}
+
+/**
+ * Layout dispatcher — single entry point used by every storage adapter so
+ * the per-mode logic lives in one place.
+ */
+export function resolvePhysicalPath(
+  layout: StorageLayout,
+  key: string,
+  filename: string
+): string {
+  switch (layout) {
+    case "flat":
+      return flatPath(key, filename);
+    case "hashed":
+      return hashedPath(key, filename);
+    case "mirror":
+    default:
+      return mirrorPath(key, filename);
+  }
+}
+
+// ─── internal hashing ──────────────────────────────────────────────────────
+
+/**
+ * FNV-1a 64-bit, returned as 16 hex chars. Matches the libmediacache C++
+ * `RangeStore::hashKey` implementation so the JS-side `hashed` layout is
+ * byte-for-byte identical to the native engine's directory names.
+ *
+ * Uses BigInt arithmetic to stay portable across JS runtimes that lack
+ * 64-bit integer ops (everywhere bar Node ≥ 10.4 / modern browsers).
+ */
+function fnv1a64Hex(input: string): string {
+  const FNV_OFFSET = 0xcbf29ce484222325n;
+  const FNV_PRIME = 0x100000001b3n;
+  const MASK64 = 0xffffffffffffffffn;
+  // Hash the UTF-8 byte sequence (not UTF-16 code units) so the result is
+  // byte-for-byte identical to libmediacache's `fnv1a64(std::string)`, which
+  // walks `unsigned char` over a UTF-8 byte buffer.
+  const bytes =
+    typeof TextEncoder !== "undefined"
+      ? new TextEncoder().encode(input)
+      : utf8EncodeFallback(input);
+  let h = FNV_OFFSET;
+  for (let i = 0; i < bytes.length; i++) {
+    h ^= BigInt(bytes[i]);
+    h = (h * FNV_PRIME) & MASK64;
+  }
+  return h.toString(16).padStart(16, "0");
+}
+
+function utf8EncodeFallback(s: string): Uint8Array {
+  const out: number[] = [];
+  for (let i = 0; i < s.length; i++) {
+    let c = s.charCodeAt(i);
+    if (c < 0x80) {
+      out.push(c);
+    } else if (c < 0x800) {
+      out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+    } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+      const lo = s.charCodeAt(++i);
+      c = 0x10000 + (((c - 0xd800) << 10) | (lo - 0xdc00));
+      out.push(
+        0xf0 | (c >> 18),
+        0x80 | ((c >> 12) & 0x3f),
+        0x80 | ((c >> 6) & 0x3f),
+        0x80 | (c & 0x3f),
+      );
+    } else {
+      out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+    }
+  }
+  return new Uint8Array(out);
+}
+
+function shortHash(input: string): string {
+  return fnv1a64Hex(input).slice(0, 8);
 }

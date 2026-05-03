@@ -1146,14 +1146,28 @@ TEST_F(EvictionManagerTest, RangeStoreRealFilenames) {
 }
 
 TEST_F(EvictionManagerTest, RangeStoreFallbackToDataBin) {
-    // Without setFilename, should use data.bin
+    // `getFilename` keeps returning "data.bin" as the metadata default
+    // when nothing has been set explicitly — that contract is unchanged.
     EXPECT_EQ(store_->getFilename("unknown-key"), "data.bin");
 
     std::vector<uint8_t> data(512, 0xFF);
     store_->writeRange("unknown-key", 0, data.data(), data.size());
 
+    // Under the default Mirror layout the on-disk filename is derived from
+    // the cacheKey's last path segment ("unknown-key" here) rather than the
+    // legacy `data.bin` fallback. The legacy fallback now applies only
+    // when the key has no path segments at all (URL-less custom keys with
+    // empty content).
     auto filePath = store_->getFilePath("unknown-key");
-    EXPECT_TRUE(filePath.filename() == "data.bin");
+    EXPECT_EQ(filePath.filename().string(), "unknown-key");
+
+    // Hashed layout preserves the original `<hash>/data.bin` fallback for
+    // callers that opted into the legacy on-disk shape.
+    fs::path hashedDir = testDir_ / "hashed-data";
+    fs::remove_all(hashedDir);
+    RangeStore hashed(hashedDir, StorageLayout::Hashed);
+    hashed.writeRange("unknown-key", 0, data.data(), data.size());
+    EXPECT_EQ(hashed.getFilePath("unknown-key").filename().string(), "data.bin");
 }
 
 TEST_F(EvictionManagerTest, RemoveChunksDeletesAllChunks) {

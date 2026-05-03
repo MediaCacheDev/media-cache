@@ -61,6 +61,12 @@ final class McConfig extends Struct {
   external int defaultDownloadMode;
   @Int32()
   external int includeQueryString;
+  /// 0 = Mirror (default), 1 = Flat, 2 = Hashed. See StorageLayout in
+  /// `range_store.h` for the per-mode on-disk semantics.
+  @Int32()
+  external int layout;
+  /// `'original' | 'uuid' | 'custom'`. NULL / empty -> `'original'`.
+  external Pointer<Utf8> defaultNaming;
 }
 
 typedef McCreateNative = Pointer<Void> Function(Pointer<McConfig> config);

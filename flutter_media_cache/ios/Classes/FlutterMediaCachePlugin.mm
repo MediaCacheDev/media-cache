@@ -494,6 +494,15 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
 
     cfg.includeQueryString = boolArg(args, @"includeQueryString", YES);
 
+    NSString* layoutStr = args[@"layout"] ?: @"mirror";
+    if ([layoutStr isEqualToString:@"flat"]) cfg.layout = mediacache::StorageLayout::Flat;
+    else if ([layoutStr isEqualToString:@"hashed"]) cfg.layout = mediacache::StorageLayout::Hashed;
+    else cfg.layout = mediacache::StorageLayout::Mirror;
+    NSString* defaultNamingStr = args[@"defaultNaming"];
+    if (defaultNamingStr.length > 0) {
+        cfg.defaultNaming = std::string([defaultNamingStr UTF8String]);
+    }
+
     // Cache plugins (C++ factories registered via
     // mediacache::registerCachePluginFactory in app code). Only the factory
     // type name + scalar config cross the Flutter method channel; plugin

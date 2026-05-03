@@ -8,7 +8,10 @@
 #include <cctype>
 #include <chrono>
 #include <future>
+#include <iomanip>
+#include <random>
 #include <regex>
+#include <sstream>
 #include <thread>
 
 namespace mediacache {
@@ -110,6 +113,79 @@ StrategyEngine::StrategyEngine(CacheIndex& index, RangeStore& store,
                                DownloadManager& downloads, EvictionManager& eviction,
                                EventEmitter* events)
     : index_(index), store_(store), downloads_(downloads), eviction_(eviction), events_(events) {}
+
+// ──────────────────────────────────────────────────────────────────────────
+// Filename derivation (download path)
+//
+// Mirrors `resolveFilename` in `packages/media-cache/src/cache-key.ts` so
+// downloaded entries get the same on-disk name as the JS surface would
+// produce for the same URL/options. Set BEFORE the first chunk is written
+// so `RangeStore::dataPath` resolves to the correct file.
+// ──────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+std::string extractUrlFilenameSe(const std::string& url) {
+    if (url.empty()) return "unnamed";
+    auto qmark = url.find_first_of("?#");
+    std::string clean = qmark == std::string::npos ? url : url.substr(0, qmark);
+    auto slash = clean.find_last_of('/');
+    std::string last = slash == std::string::npos ? clean : clean.substr(slash + 1);
+    return last.empty() ? "unnamed" : last;
+}
+
+std::string urlExtensionSe(const std::string& url) {
+    std::string filename = extractUrlFilenameSe(url);
+    auto dot = filename.find_last_of('.');
+    if (dot == std::string::npos || dot == 0) return std::string{};
+    return filename.substr(dot);
+}
+
+std::string generateUuidV4Se() {
+    static thread_local std::mt19937_64 rng{std::random_device{}()};
+    std::uniform_int_distribution<uint64_t> dist;
+    uint64_t a = dist(rng);
+    uint64_t b = dist(rng);
+    a = (a & 0xffffffffffff0fffULL) | 0x0000000000004000ULL;
+    b = (b & 0x3fffffffffffffffULL) | 0x8000000000000000ULL;
+
+    std::ostringstream oss;
+    oss << std::hex << std::setfill('0');
+    oss << std::setw(8) << ((a >> 32) & 0xffffffff) << '-';
+    oss << std::setw(4) << ((a >> 16) & 0xffff) << '-';
+    oss << std::setw(4) << (a & 0xffff) << '-';
+    oss << std::setw(4) << ((b >> 48) & 0xffff) << '-';
+    oss << std::setw(12) << (b & 0xffffffffffffULL);
+    return oss.str();
+}
+
+}  // namespace
+
+std::string StrategyEngine::resolveDownloadFilename(const std::string& url,
+                                                     const GetOptions& opts) const {
+    if (!opts.filename.empty()) return opts.filename;
+    const std::string& naming = !opts.naming.empty() ? opts.naming : defaultNaming_;
+    if (naming == "uuid") {
+        return generateUuidV4Se() + urlExtensionSe(url);
+    }
+    return extractUrlFilenameSe(url);
+}
+
+void StrategyEngine::ensureDownloadFilename(const std::string& key,
+                                             const std::string& url,
+                                             const GetOptions& opts) {
+    // Skip if the store already has a filename for this key (e.g. a prior
+    // put() set one explicitly, or a previous get() resolved it). Avoids
+    // renaming a file that's about to be appended to with new ranges.
+    if (!store_.getFilename(key).empty() &&
+        store_.getFilename(key) != "data.bin") {
+        return;
+    }
+    auto filename = resolveDownloadFilename(url, opts);
+    if (!filename.empty()) {
+        store_.setFilename(key, filename);
+    }
+}
 
 std::string StrategyEngine::resolveKey(const std::string& url, const GetOptions& opts) const {
     if (!opts.cacheKey.empty()) return opts.cacheKey;
@@ -397,6 +473,11 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
             int64_t optsTtl = opts.ttl;
             int64_t defTtl = defaultTTL_;
             bool ignoreHdrs = opts.ignoreServerHeaders || ignoreServerHeaders_;
+            // Background revalidation only writes new bytes when the server
+            // returns 200 (not 304). Set the on-disk filename now so the
+            // first chunk in `RangeStore::writeRange` lands at the right
+            // path. Idempotent for keys that already have one.
+            ensureDownloadFilename(key, url, opts);
             downloads_.enqueue(req, nullptr, [this, key, url, tags, optsTtl, defTtl, ignoreHdrs](const DownloadResult& dr) {
                 if (dr.success) {
                     auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -669,6 +750,10 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
         }
     }
 
+    // Set the on-disk filename now so the streaming write lands at the right
+    // path. Honours `opts.filename > opts.naming > defaultNaming > URL basename`.
+    ensureDownloadFilename(key, resolvedUrl.empty() ? url : resolvedUrl, opts);
+
     downloads_.enqueue(req, nullptr,
         [&promise](const DownloadResult& result) {
             promise.set_value(result);
@@ -862,6 +947,7 @@ void StrategyEngine::getAsync(const std::string& url, const GetOptions& opts,
 }
 
 void StrategyEngine::prefetch(const std::vector<std::string>& urls, DownloadPriority priority) {
+    GetOptions emptyOpts;
     for (const auto& url : urls) {
         DownloadRequest req;
         req.key = url;
@@ -869,6 +955,9 @@ void StrategyEngine::prefetch(const std::vector<std::string>& urls, DownloadPrio
         req.rangeStart = -1;
         req.rangeEnd = -1;
         req.priority = priority;
+        // Set the on-disk filename now so prefetched bytes follow the same
+        // naming rules (`defaultNaming` -> URL basename) as a regular get().
+        ensureDownloadFilename(req.key, url, emptyOpts);
         downloads_.enqueue(req);
     }
 }
@@ -887,6 +976,11 @@ void StrategyEngine::setIgnoreServerHeaders(bool ignore) {
 
 void StrategyEngine::setIncludeQueryString(bool include) {
     includeQueryString_ = include;
+}
+
+void StrategyEngine::setDefaultNaming(const std::string& naming) {
+    if (naming.empty()) return;
+    defaultNaming_ = naming;
 }
 
 void StrategyEngine::setResolveSignedUrl(SignedUrlResolver resolver) {

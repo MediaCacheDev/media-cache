@@ -242,6 +242,22 @@ public struct CacheConfig: @unchecked Sendable {
     public let idleCacheDecay: IdleCacheDecayConfig
     public let videoChunking: VideoChunkingConfig
     public let includeQueryString: Bool
+    /// On-disk layout for cached entries inside the resolved cache directory.
+    ///
+    /// - `"mirror"` (default): cacheKey path segments preserved as folders
+    ///   (e.g. `<dir>/cdn.example.com/team/img.png`). Matches the JS Node /
+    ///   libmediacache C++ engines byte-for-byte.
+    /// - `"flat"`: every entry shares one directory; collisions resolved
+    ///   with an `-<8-hex(key)>` suffix on the basename.
+    /// - `"hashed"`: legacy opaque shape (`<dir>/<fnv1a64-hex>/<basename>`).
+    ///
+    /// `name`/`location`/`basePath` decide *where the cache root lives*;
+    /// `layout` decides *how each entry is laid out below it* — the two
+    /// layers are orthogonal.
+    public let layout: String
+    /// Cache-level default ``CacheRequestOptions/naming`` applied when no
+    /// per-call override is supplied. Defaults to `"original"` (URL basename).
+    public let defaultNaming: String
     /// When `true`, all server `Cache-Control` / `Expires` headers are ignored for every
     /// request against this cache; only explicit `defaultTTL` (cache-level) or
     /// `GetOptions.ttl` (per-request) decide how long entries live.
@@ -271,6 +287,8 @@ public struct CacheConfig: @unchecked Sendable {
         idleCacheDecay: IdleCacheDecayConfig = IdleCacheDecayConfig(),
         videoChunking: VideoChunkingConfig = VideoChunkingConfig(),
         includeQueryString: Bool = true,
+        layout: String = "mirror",
+        defaultNaming: String = "original",
         ignoreServerHeaders: Bool = false,
         resolveSignedUrl: SignedUrlResolver? = nil,
         plugins: [NativeCustomCachePlugin] = []
@@ -293,6 +311,8 @@ public struct CacheConfig: @unchecked Sendable {
         self.idleCacheDecay = idleCacheDecay
         self.videoChunking = videoChunking
         self.includeQueryString = includeQueryString
+        self.layout = layout
+        self.defaultNaming = defaultNaming
         self.ignoreServerHeaders = ignoreServerHeaders
         self.resolveSignedUrl = resolveSignedUrl
         self.plugins = plugins
@@ -741,6 +761,8 @@ public final class MediaCache: @unchecked Sendable {
             videoChunkSizeBytes: config.videoChunking.chunkSizeBytes,
             videoChunkDefaultEvictionGranularity: config.videoChunking.defaultEvictionGranularity,
             includeQueryString: config.includeQueryString,
+            layout: config.layout,
+            defaultNaming: config.defaultNaming,
             ignoreServerHeaders: config.ignoreServerHeaders,
             resolveSignedUrl: config.resolveSignedUrl.map { resolver in
                 { (key: String) -> MCSignedUrlResult in

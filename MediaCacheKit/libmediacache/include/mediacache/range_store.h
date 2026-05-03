@@ -9,6 +9,36 @@
 
 namespace mediacache {
 
+/**
+ * On-disk layout for cached entries inside the resolved cache root.
+ *
+ * Lives here (rather than `media_cache.h`) because `RangeStore` is the
+ * lowest-level consumer; `MediaCacheConfig` then references it via the
+ * normal include chain (`media_cache.h` -> `strategy_engine.h` ->
+ * `download_manager.h` -> `range_store.h`).
+ *
+ * Mirrors the JS `StorageLayout` type in
+ * `packages/media-cache/src/types.ts`:
+ *
+ * - `Mirror` (default) — sanitised cacheKey path segments become folders.
+ *   `https://example.com/company/team/img.png` ->
+ *   `<basePath>/example.com/company/team/img.png`. Inspectable; sibling
+ *   URLs cluster naturally on disk. Matches the JS Node
+ *   `FilesystemStorageAdapter` byte-for-byte.
+ * - `Flat` — single dir, basename only. Forces `naming = "uuid"` (or
+ *   triggers the deterministic hash-suffix collision-resolver) when two
+ *   distinct keys collide on basename.
+ * - `Hashed` — one opaque `<fnv1a64-hex(key)>` directory per entry.
+ *   Pre-`layout` libmediacache behaviour, kept as opt-in for callers
+ *   that need collision-free opaque storage (PII-bearing or very long
+ *   keys).
+ */
+enum class StorageLayout {
+    Mirror = 0,
+    Flat = 1,
+    Hashed = 2,
+};
+
 class MappedFile {
 public:
     explicit MappedFile(const std::filesystem::path& path);
@@ -31,6 +61,14 @@ private:
 
 class RangeStore {
 public:
+    /**
+     * Construct a RangeStore rooted at `baseDir` using `layout` for the
+     * cacheKey -> physical-path mapping. Defaults to `StorageLayout::Mirror`
+     * so behaviour matches the JS Node `FilesystemStorageAdapter`.
+     */
+    explicit RangeStore(std::filesystem::path baseDir,
+                        StorageLayout layout);
+    /** Back-compat overload — defaults to `Mirror` layout. */
     explicit RangeStore(std::filesystem::path baseDir);
 
     void writeRange(const std::string& key, int64_t start, const uint8_t* data, size_t length);
@@ -91,11 +129,16 @@ public:
 
 private:
     std::filesystem::path baseDir_;
+    StorageLayout layout_;
     mutable std::mutex mutex_;
     std::unordered_map<std::string, RangeMap> indices_;
     std::unordered_map<std::string, std::string> filenames_;  // key -> actual filename
 
     std::string hashKey(const std::string& key) const;
+    /** Returns the explicit filename set via setFilename(), or empty string
+     *  if none — never the synthetic `data.bin` default. Used by dataPath
+     *  to distinguish "user picked a name" from "no name yet". */
+    std::string lookupFilename(const std::string& key) const;
     std::filesystem::path keyDir(const std::string& key) const;
     std::filesystem::path dataPath(const std::string& key) const;
     std::filesystem::path indexPath(const std::string& key) const;

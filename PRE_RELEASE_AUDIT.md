@@ -1044,3 +1044,90 @@ podspec/CMake-conditional source list.
   shape would need to extend the `#if __has_include(...)` chain. Cheap to
   add when it shows up.
 
+## O. Unified storage layout & cache-level `defaultNaming` (2026-05-03)
+
+**Context.** Pre-this-section, the on-disk shape of every cached entry
+diverged across bindings: the JS Node `FilesystemStorageAdapter` mirrored
+the URL hierarchy as folders (`<dir>/cdn.com/team/img.png`),
+libmediacache C++ used opaque `<dir>/<fnv1a64-hex(key)>/data.bin` per-key
+folders, OPFS used a base64-url single-filename scheme (`<root>/<base64>`),
+and the Cache API encoded the entire key as one URL-encoded path segment.
+Filename overrides (`naming: 'original' | 'uuid' | 'custom'`) were a
+*per-request* concept only — there was no cache-level default so every
+caller had to repeat the choice on every `get()` / `put()`. The user
+called this out as "excessive" — every cached file landing in its own
+opaque folder, no way to opt into a structured layout matching the URL
+hierarchy, and no cache-wide naming policy.
+
+**Outcome.** Two new orthogonal config knobs land on every binding's
+cache config:
+
+- `layout: 'mirror' | 'flat' | 'hashed'` — decides how each entry is
+  laid out *under* the resolved cache root. **Default: `'mirror'`** —
+  cacheKey path segments preserved as folders. The legacy hashed shape
+  is opt-in via `'hashed'`. `'flat'` is the simplest single-folder
+  variant with deterministic `-<8-hex(key)>` collision suffixes.
+- `defaultNaming: 'original' | 'uuid' | 'custom'` — decides what the
+  *file* is called when no per-request `naming` override is set.
+  **Default: `'original'`** (URL basename).
+
+The two layers are explicitly orthogonal: `name` / `location` /
+`basePath` decide *where the cache root lives*; `layout` decides *how
+each entry is laid out below it*; `naming` / `defaultNaming` decide what
+each entry's file is called. Per-request overrides always win.
+
+**Wire-up details by binding.**
+
+| Layer | Where | Notes |
+| ----- | ----- | ----- |
+| Shared types | `packages/media-cache/src/types.ts` — `StorageLayout` union + `MediaCacheConfig.layout` + `MediaCacheConfig.defaultNaming`. | Single source of truth for every JS / TS surface. |
+| Shared helpers | `packages/media-cache/src/cache-key.ts` — `mirrorPath` / `flatPath` / `flatPathSafe` / `hashedPath` / `resolvePhysicalPath`; UTF-8-byte-hashed `fnv1a64Hex` matching libmediacache exactly. | Every adapter funnels through these so the Node adapter and libmediacache agree byte-for-byte on the `(layout, key, filename)` → physical path mapping. |
+| C++ engine | `libmediacache/include/mediacache/range_store.h` — `enum class StorageLayout`; `libmediacache/src/range_store.cpp` — layout-aware `keyDir` / `dataPath` / `indexPath` / `setFilename` / `deleteAll`; `libmediacache/include/mediacache/media_cache.h` — `MediaCacheConfig.layout` + `defaultNaming`; `libmediacache/src/media_cache.cpp` + `strategy_engine.cpp` — `resolveFilenameForPut` / `ensureDownloadFilename`. Index files for `Mirror` and `Flat` layouts live at `<base>/.index/<hashKey>.json` so `loadIndex` can find them without already knowing the filename (chicken-and-egg). | `Hashed` keeps the legacy `<base>/<hex>/index.json` shape for back-compat. |
+| C API | `libmediacache/include/mediacache/mediacache.h` — `mc_config_t.layout` + `default_naming`; `MC_LAYOUT_MIRROR / FLAT / HASHED` constants; `libmediacache/src/mediacache_capi.cpp` — `configFromC` translation. | ABI-stable; the int values match `StorageLayout`'s underlying enum exactly. |
+| Node FS adapter | `packages/media-cache/src/node/filesystem-storage.ts` — `FilesystemStorageOptions.layout`; `relPath` / `resolveSafe` (flat collision-resolver). | Replaces the legacy `sanitizeKey` helper. Old caches written under the previous shape become orphans on next sweep — see "Migrations" below. |
+| OPFS adapter | `packages/media-cache/src/web/storage/opfs-storage.ts` — `OPFSStorageConfig.layout`; new `pathSegments` / `resolveHandle` walking `getDirectoryHandle({ create: true })` chains. | Mirror layout uses *real* nested OPFS folders inspectable in Chrome DevTools. The legacy base64-url filename scheme is dropped — old OPFS entries become orphans. |
+| Cache API adapter | `packages/media-cache/src/web/storage/cache-api-storage.ts` + `packages/media-cache/src/sw/key-to-url.ts` — `CacheApiStorageConfig.layout`; `keyToUrl(key, layout)` synthesises URL with real path segments for mirror. | DevTools' Cache view groups entries by URL path. The same `keyToUrl` is imported by the SW fetch handler for round-trip lookup. |
+| IDB adapter | `packages/media-cache/src/web/storage/indexeddb-storage.ts` — `IndexedDBStorageConfig.layout`; `storageKey` transform. | Layout reshapes the IDB primary key string. Mirror enables `IDBKeyRange.bound(prefix, prefix + "\uffff")` prefix queries naturally. |
+| RN | `media-cache-react-native/src/types.ts` (`MediaCacheConfig.layout` + `defaultNaming`); `MediaCache.ts` (config translation); `ios/MediaCacheModule.mm` (`cfg.layout` + `cfg.defaultNaming`); `android/.../MediaCacheModule.kt` (passes through to mediacache-android `CacheConfig`). | Pass-through wiring only — actual on-disk shape comes from libmediacache. |
+| Android Kotlin | `mediacache-android/src/main/java/com/mediacache/MediaCache.kt` — `CacheConfig.layout` + `defaultNaming`; `NativeBridge.kt` declares the new int + string params; `cpp/jni_bridge.cpp` translates to `mediacache::StorageLayout`. | Layout is sent over JNI as an int (matching the C `MC_LAYOUT_*` constants) to keep the ABI tight. |
+| Swift / MediaCacheKit | `MediaCacheKit/Sources/MediaCacheKit/MediaCache.swift` — `CacheConfig.layout` + `defaultNaming`; `Sources/CMediaCache/include/MCNativeCache.h` + `MCNativeCache.mm` — extended `init(...)` that sets `cfg.layout` + `cfg.defaultNaming`. | Pass-through; on-disk shape decided by libmediacache. |
+| Flutter | `flutter_media_cache/lib/src/types.dart` — `MediaCacheConfig.layout` + `defaultNaming`; `lib/src/bindings.dart` — `McConfig.layout` (Int32) + `defaultNaming` (Pointer<Utf8>); `lib/src/media_cache_io.dart` — FFI translation; `lib/src/media_cache_channel.dart` — channel forwarding; iOS / Android plugins pass channel args through to `cfg.layout`. | FFI uses int for layout; channel uses string. Both translate at the native boundary. |
+| Capacitor | `capacitor-media-cache/src/definitions.ts` — `MediaCacheConfig.layout` + `defaultNaming`; `ios/Plugin/MediaCachePlugin.swift` + `android/.../MediaCachePlugin.kt` — read from `config["layout"]` / `config.optString("layout", "mirror")` and forward to MediaCacheKit / mediacache-android. | Pass-through. |
+
+**Tests.**
+
+- **Vitest:** new `packages/media-cache/src/__tests__/storage-layout.test.ts` (29 cases — `mirrorPath` / `flatPath` / `flatPathSafe` / `hashedPath` / dispatcher invariants + the full 3 × 3 layout × naming end-to-end matrix); new `packages/media-cache/src/node/__tests__/filesystem-storage-layout.test.ts` (7 on-disk integration cases per layout); `opfs-storage.test.ts` updated with a richer mock that supports nested directory handles, plus a special-chars test that asserts the new sanitised key shape; `sw-handler.test.ts` updated for the new `keyToUrl` URL-segment-preserving shape. Total: **1421 / 1421** vitest pass.
+- **C++:** new `libmediacache/tests/test_storage_layout.cpp` (10 cases). Total: **602 / 602** ctest pass when run sequentially. Existing failures (e.g. `RangeStoreFallbackToDataBin`) updated to reflect the new mirror-layout default and given a `Hashed`-explicit variant for the legacy expectation.
+- **Detox / per-binding e2e:** unchanged op set — every existing `put()` / `get()` / `clear()` path now flows through the new config fields, so the matrix already exercises them transitively. Adding a layout-asserting Detox op was deferred — the on-disk shape is exhaustively pinned by `test_storage_layout.cpp` and the Node FS integration suite.
+
+**Tradeoffs / things to know.**
+
+- **Default flip on native + OPFS.** Libmediacache, OPFS, and the iOS /
+  Android / Flutter / Capacitor / RN bindings that hand off to them all
+  flip from `Hashed` (or base64-url for OPFS) to `Mirror` by default.
+  The Node FS adapter already used a mirror-shaped path so its default
+  is unchanged in spirit, but the `flatPath` collision suffix is new
+  for callers that opt into `'flat'`.
+- **Mirror layout's filename rule.** When a per-request `filename`
+  *differs* from the URL basename, the basename is REPLACED in the
+  path rather than turned into a folder
+  (`cdn.com/team/img.png` + `filename: hero.png` → `cdn.com/team/hero.png`).
+  This avoids the file-vs-folder collision a later `setFilename` rename
+  would otherwise create.
+- **Index file location decoupled from data file.** For `Mirror` and
+  `Flat`, the index lives at `<base>/.index/<hashKey>.json` so
+  `loadIndex` is reachable without first knowing the filename
+  (chicken-and-egg). `Hashed` preserves the legacy
+  `<base>/<hash>/index.json`. This is invisible to callers but
+  essential for crash-recovery semantics.
+- **`fnv1a64Hex` operates on UTF-8 bytes.** The JS helper now uses
+  `TextEncoder` so non-ASCII keys hash byte-for-byte identically to
+  libmediacache's `RangeStore::hashKey`. Pre-flip, the JS side hashed
+  UTF-16 code units and silently diverged.
+- **Custom `layout` function deferred.** The plan reviewed with the
+  user described a future API where `layout` could be a function
+  (`(key, filename) => string`) for arbitrary path transforms. Not
+  shipped in this round — the three string layouts cover the
+  high-confidence use cases. Adding a function form later is purely
+  additive and won't disturb the pinned defaults.
+

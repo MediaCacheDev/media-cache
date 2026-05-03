@@ -252,6 +252,8 @@ static bool parseRetryPolicyJsonNS(NSString *json, mediacache::RetryPolicy& out)
            videoChunkSizeBytes:(int64_t)videoChunkSizeBytes
 videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
              includeQueryString:(BOOL)includeQueryString
+                         layout:(NSString *)layout
+                  defaultNaming:(NSString *)defaultNaming
             ignoreServerHeaders:(BOOL)ignoreServerHeaders
           resolveSignedUrl:(MCSignedUrlResolverBlock)resolveSignedUrl
                         plugins:(NSArray<NSValue *> *)plugins {
@@ -264,6 +266,10 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
     cfg.defaultStrategy = static_cast<mediacache::CacheStrategy>(strategy);
     cfg.defaultTTL = ttl;
     cfg.includeQueryString = includeQueryString;
+    if ([layout isEqualToString:@"flat"]) cfg.layout = mediacache::StorageLayout::Flat;
+    else if ([layout isEqualToString:@"hashed"]) cfg.layout = mediacache::StorageLayout::Hashed;
+    else cfg.layout = mediacache::StorageLayout::Mirror;
+    if (defaultNaming.length > 0) cfg.defaultNaming = std::string(defaultNaming.UTF8String);
     if (maxDownloads > 0) cfg.maxConcurrentDownloads = maxDownloads;
     if (cleanupMs > 0) cfg.cleanupIntervalMs = cleanupMs;
     cfg.debug = debug;

@@ -525,6 +525,20 @@ RCT_EXPORT_METHOD(create:(NSDictionary *)config
             cfg.debug = config[@"debug"] ? [config[@"debug"] boolValue] : false;
             cfg.ignoreServerHeaders = config[@"ignoreServerHeaders"] ? [config[@"ignoreServerHeaders"] boolValue] : false;
             cfg.includeQueryString = config[@"includeQueryString"] ? [config[@"includeQueryString"] boolValue] : true;
+
+            // Storage layout — string from JS maps to the C++ enum.
+            // Falls back to Mirror (the new default) when absent / unknown
+            // so older JS callers transparently pick up the new shape.
+            NSString* layoutStr = config[@"layout"] ?: @"mirror";
+            if ([layoutStr isEqualToString:@"flat"]) cfg.layout = mediacache::StorageLayout::Flat;
+            else if ([layoutStr isEqualToString:@"hashed"]) cfg.layout = mediacache::StorageLayout::Hashed;
+            else cfg.layout = mediacache::StorageLayout::Mirror;
+
+            NSString* defaultNamingStr = config[@"defaultNaming"];
+            if (defaultNamingStr.length > 0) {
+                cfg.defaultNaming = std::string([defaultNamingStr UTF8String]);
+            }
+
             cfg.http = mediacache::createURLSessionHttp();
 
             // Eviction policy

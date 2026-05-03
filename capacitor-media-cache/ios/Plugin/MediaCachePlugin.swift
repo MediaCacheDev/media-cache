@@ -259,6 +259,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             idleCacheDecay: idleCacheDecay,
             videoChunking: videoChunking,
             includeQueryString: config["includeQueryString"] as? Bool ?? true,
+            layout: config["layout"] as? String ?? "mirror",
+            defaultNaming: config["defaultNaming"] as? String ?? "original",
             ignoreServerHeaders: config["ignoreServerHeaders"] as? Bool ?? false,
             plugins: plugins
         )

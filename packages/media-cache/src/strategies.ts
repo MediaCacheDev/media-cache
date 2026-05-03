@@ -329,7 +329,7 @@ async function networkOnly(
     metadata: {
       key,
       url,
-      filename: resolveFilename(url, options),
+      filename: resolveFilename(url, options, ctx.config),
       contentType: response.headers.get("Content-Type"),
       size: size || null,
       totalBytes: null,
@@ -534,7 +534,7 @@ async function doFetchAndStoreLeader(
   const finalData = await ctx.plugins.runCacheWillWrite(url, key, options, data);
 
   const storedUrl = resolver ? currentFetchUrl : url;
-  const filename = resolveFilename(url || currentFetchUrl, options);
+  const filename = resolveFilename(url || currentFetchUrl, options, ctx.config);
   const ttlOpts = { ...options, ignoreServerHeaders: fctx.ignoreServerHeaders };
   const ttlResult = resolveTtl(response, ttlOpts, ctx.config);
 

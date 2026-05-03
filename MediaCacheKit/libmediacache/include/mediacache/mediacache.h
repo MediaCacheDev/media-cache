@@ -42,6 +42,12 @@ typedef void* mc_session_t;
 #define MC_EVICTION_LFU    1
 #define MC_EVICTION_DECAY  2
 
+// Storage layout constants (mc_config_t.layout). See StorageLayout in
+// range_store.h for the full per-mode semantics.
+#define MC_LAYOUT_MIRROR 0
+#define MC_LAYOUT_FLAT   1
+#define MC_LAYOUT_HASHED 2
+
 // TTL sentinel: -1 = not specified (use server headers / no expiry).
 // 0 = expire immediately, >0 = TTL in seconds.
 #define MC_TTL_UNSET (-1)
@@ -88,6 +94,17 @@ typedef struct {
     int default_download_mode;      // MC_DOWNLOAD_MODE_PROGRESSIVE (0) or MC_DOWNLOAD_MODE_FULL (1)
 
     int include_query_string;           // -1 = use default (true), 0 = false, 1 = true
+
+    // Storage layout for cached entries inside `base_path`. See StorageLayout
+    // in range_store.h for full semantics.
+    //   0 = MC_LAYOUT_MIRROR (default — sanitised cacheKey path becomes folders)
+    //   1 = MC_LAYOUT_FLAT   (single dir, basename only; needs unique filenames)
+    //   2 = MC_LAYOUT_HASHED (one opaque <fnv1a64-hex(key)>/ dir per entry)
+    int layout;
+    // Cache-level default NamingStrategy as a string ("original" | "uuid" |
+    // "custom"). Per-call `mc_get_options_t.naming` always wins. NULL or
+    // empty defaults to "original" (URL basename).
+    const char* default_naming;
 
     // Config-level signed URL resolver (optional). Same signature as per-request one.
     int64_t (*resolve_signed_url)(const char* key, char* url_out, int url_out_size, void* ctx);

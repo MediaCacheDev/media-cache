@@ -250,6 +250,19 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
         cfg.includeQueryString = (c->include_query_string != 0);
     }
 
+    // Storage layout — the C int values match StorageLayout's underlying
+    // enum values exactly, so the cast is safe. Anything outside the
+    // documented range falls back to Mirror (the new default).
+    switch (c->layout) {
+        case MC_LAYOUT_FLAT:   cfg.layout = StorageLayout::Flat; break;
+        case MC_LAYOUT_HASHED: cfg.layout = StorageLayout::Hashed; break;
+        case MC_LAYOUT_MIRROR:
+        default:               cfg.layout = StorageLayout::Mirror; break;
+    }
+    if (c->default_naming && *c->default_naming) {
+        cfg.defaultNaming = c->default_naming;
+    }
+
     if (c->resolve_signed_url) {
         auto cb = c->resolve_signed_url;
         auto ctx = c->resolve_signed_url_ctx;

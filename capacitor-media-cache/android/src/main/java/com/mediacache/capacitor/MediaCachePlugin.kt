@@ -293,6 +293,8 @@ class MediaCachePlugin : Plugin() {
             idleCacheDecay = idleCacheDecay,
             videoChunking = videoChunking,
             includeQueryString = config.optBoolean("includeQueryString", true),
+            layout = config.optString("layout", "mirror"),
+            defaultNaming = config.optString("defaultNaming", "original"),
             ignoreServerHeaders = config.optBoolean("ignoreServerHeaders", false),
             plugins = plugins,
         )

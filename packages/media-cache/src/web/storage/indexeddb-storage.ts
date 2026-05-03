@@ -1,4 +1,5 @@
-import type { StorageAdapter } from "../../types.js";
+import type { StorageAdapter, StorageLayout } from "../../types.js";
+import { mirrorPath, hashedPath, flatPath } from "../../cache-key.js";
 
 const DEFAULT_DB_NAME = "media-cache";
 const DEFAULT_STORE_NAME = "files";
@@ -7,6 +8,17 @@ const DB_VERSION = 1;
 export interface IndexedDBStorageConfig {
   dbName?: string;
   storeName?: string;
+  /**
+   * On-disk layout for IDB keys. Defaults to `"mirror"` so the IDB primary
+   * key mirrors the cacheKey's URL path (`example.com/team/img.png`) and
+   * `IDBKeyRange.bound(prefix, prefix + "\uffff")` queries can list every
+   * entry under a given URL prefix. `"flat"` collapses to the basename;
+   * `"hashed"` opaquefies via `<fnv1a64-hex(key)>/<basename>`.
+   *
+   * IDB itself is a flat KV at the storage layer — these layout values
+   * change the *shape* of the key string, not the storage hierarchy.
+   */
+  layout?: StorageLayout;
 }
 
 /**
@@ -16,11 +28,25 @@ export interface IndexedDBStorageConfig {
 export class IndexedDBStorageAdapter implements StorageAdapter {
   private dbName: string;
   private storeName: string;
+  private layout: StorageLayout;
   private dbPromise: Promise<IDBDatabase> | null = null;
 
   constructor(config: IndexedDBStorageConfig = {}) {
     this.dbName = config.dbName ?? DEFAULT_DB_NAME;
     this.storeName = config.storeName ?? DEFAULT_STORE_NAME;
+    this.layout = config.layout ?? "mirror";
+  }
+
+  private storageKey(key: string): string {
+    const stripped = key.replace(/^https?:\/\//i, "").replace(/^\/+/, "");
+    const segments = stripped.split("/").filter(Boolean);
+    const basename = segments.length > 0 ? segments[segments.length - 1] : "data.bin";
+    switch (this.layout) {
+      case "flat":   return flatPath(key, basename);
+      case "hashed": return hashedPath(key, basename);
+      case "mirror":
+      default:       return mirrorPath(key, basename);
+    }
   }
 
   private getDb(): Promise<IDBDatabase> {
@@ -59,7 +85,7 @@ export class IndexedDBStorageAdapter implements StorageAdapter {
 
   async read(key: string): Promise<ArrayBuffer | null> {
     const store = await this.tx("readonly");
-    const data = await this.wrap(store.get(key));
+    const data = await this.wrap(store.get(this.storageKey(key)));
     if (data == null) return null;
     if (data instanceof ArrayBuffer) return data;
     if (ArrayBuffer.isView(data)) {
@@ -79,17 +105,17 @@ export class IndexedDBStorageAdapter implements StorageAdapter {
 
   async write(key: string, data: ArrayBuffer): Promise<void> {
     const store = await this.tx("readwrite");
-    await this.wrap(store.put(data, key));
+    await this.wrap(store.put(data, this.storageKey(key)));
   }
 
   async delete(key: string): Promise<void> {
     const store = await this.tx("readwrite");
-    await this.wrap(store.delete(key));
+    await this.wrap(store.delete(this.storageKey(key)));
   }
 
   async exists(key: string): Promise<boolean> {
     const store = await this.tx("readonly");
-    const count = await this.wrap(store.count(key));
+    const count = await this.wrap(store.count(this.storageKey(key)));
     return count > 0;
   }
 

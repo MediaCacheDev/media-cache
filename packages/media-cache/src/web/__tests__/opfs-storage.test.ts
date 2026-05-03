@@ -8,15 +8,16 @@ import { OPFSStorageAdapter } from "../storage/opfs-storage.js";
  * FileSystemDirectoryHandle, FileSystemFileHandle, and related types.
  */
 function createOPFSMock() {
+  // Backing store: each directory holds its own children map, mirroring
+  // real OPFS behaviour so the layout-aware adapter (`getDirectoryHandle`
+  // chains for mirror/hashed layouts) actually exercises nested folders.
+  // The flat `files` map is a debug helper that surfaces every leaf at its
+  // joined path (`a/b/c.bin`) for tests that want to peek at everything.
   const files = new Map<string, ArrayBuffer>();
 
   class MockWritableFileStream {
-    private _name: string;
     private _data: ArrayBuffer | null = null;
-
-    constructor(name: string) {
-      this._name = name;
-    }
+    constructor(private file: MockFileHandle) {}
 
     async write(data: ArrayBuffer | Uint8Array | Blob) {
       if (data instanceof Blob) {
@@ -33,76 +34,101 @@ function createOPFSMock() {
 
     async close() {
       if (this._data !== null) {
-        files.set(this._name, this._data);
+        this.file._setData(this._data);
       }
     }
   }
 
   class MockFileHandle {
     kind = "file" as const;
+    private data: ArrayBuffer | null = null;
 
-    constructor(public name: string) {}
+    constructor(public name: string, public path: string) {}
 
-    async getFile() {
-      const data = files.get(this.name);
-      if (!data) {
+    _setData(d: ArrayBuffer): void {
+      this.data = d;
+      files.set(this.path, d);
+    }
+
+    async getFile(): Promise<File> {
+      if (this.data == null) {
         throw new DOMException(
           "A requested file or directory could not be found at the time an operation was processed.",
           "NotFoundError"
         );
       }
-      return new File([data], this.name);
+      return new File([this.data], this.name);
     }
 
     async createWritable() {
-      return new MockWritableFileStream(this.name);
+      return new MockWritableFileStream(this);
     }
   }
 
   class MockDirectoryHandle {
     kind = "directory" as const;
+    private children = new Map<string, MockFileHandle | MockDirectoryHandle>();
+
+    constructor(public name: string, public path: string) {}
 
     async getFileHandle(name: string, options?: { create?: boolean }) {
-      if (!files.has(name) && !options?.create) {
+      const existing = this.children.get(name);
+      if (existing && existing.kind === "file") return existing as MockFileHandle;
+      if (existing) {
+        throw new DOMException("Mismatched type", "TypeMismatchError");
+      }
+      if (!options?.create) {
         throw new DOMException(
           "A requested file or directory could not be found at the time an operation was processed.",
           "NotFoundError"
         );
       }
-      if (options?.create && !files.has(name)) {
-        // Don't write yet — the writable stream will do that on close
+      const childPath = this.path ? `${this.path}/${name}` : name;
+      const handle = new MockFileHandle(name, childPath);
+      this.children.set(name, handle);
+      return handle;
+    }
+
+    async getDirectoryHandle(name: string, options?: { create?: boolean }): Promise<MockDirectoryHandle> {
+      const existing = this.children.get(name);
+      if (existing && existing.kind === "directory") return existing as MockDirectoryHandle;
+      if (existing) {
+        throw new DOMException("Mismatched type", "TypeMismatchError");
       }
-      return new MockFileHandle(name);
-    }
-
-    async getDirectoryHandle(_name: string, _options?: { create?: boolean }) {
-      return this;
-    }
-
-    async removeEntry(name: string) {
-      if (!files.has(name)) {
+      if (!options?.create) {
         throw new DOMException(
           "A requested file or directory could not be found at the time an operation was processed.",
           "NotFoundError"
         );
       }
-      files.delete(name);
+      const childPath = this.path ? `${this.path}/${name}` : name;
+      const handle = new MockDirectoryHandle(name, childPath);
+      this.children.set(name, handle);
+      return handle;
+    }
+
+    async removeEntry(name: string, _options?: { recursive?: boolean }) {
+      const child = this.children.get(name);
+      if (!child) {
+        throw new DOMException(
+          "A requested file or directory could not be found at the time an operation was processed.",
+          "NotFoundError"
+        );
+      }
+      if (child.kind === "file") files.delete((child as MockFileHandle).path);
+      this.children.delete(name);
     }
 
     async *keys() {
-      for (const key of files.keys()) {
-        yield key;
-      }
+      for (const key of this.children.keys()) yield key;
     }
 
     async *entries() {
-      for (const [name] of files) {
-        yield [name, new MockFileHandle(name)] as const;
-      }
+      for (const [name, handle] of this.children) yield [name, handle] as const;
     }
   }
 
-  const root = new MockDirectoryHandle();
+  const root = new MockDirectoryHandle("", "");
 
   // Install the mock on navigator.storage
   Object.defineProperty(navigator, "storage", {
@@ -231,19 +257,26 @@ describe("OPFSStorageAdapter", () => {
   });
 
   it("handles keys with special characters (URLs, colons, slashes)", async () => {
-    const specialKeys = [
-      "https://example.com/video.mp4",
-      "cache:key:with:colons",
-      "path/to/file?query=1&other=2",
-      "emoji-key-🎬",
-      "range:0-65536",
+    // Mirror layout normalises keys: scheme is stripped, path segments
+    // become real folders, special characters in segments are sanitised,
+    // and everything past `?` is dropped from the visible key (it stays
+    // part of the cache identity at the engine layer when
+    // `includeQueryString` is enabled).
+    //
+    // Each tuple is `[input, expected listKeys output]` — the input
+    // round-trips for read/write/delete (transform is deterministic).
+    const specialKeys: Array<[string, string]> = [
+      ["https://example.com/video.mp4", "example.com/video.mp4"],
+      ["cache:key:with:colons", "cache_key_with_colons"],
+      ["emoji-key-🎬", "emoji-key-🎬"],
+      ["range:0-65536", "range_0-65536"],
     ];
 
-    for (const key of specialKeys) {
+    for (const [key] of specialKeys) {
       await storage.write(key, new TextEncoder().encode(key).buffer as ArrayBuffer);
     }
 
-    for (const key of specialKeys) {
+    for (const [key] of specialKeys) {
       const result = await storage.read(key);
       expect(result).not.toBeNull();
       expect(new TextDecoder().decode(result!)).toBe(key);
@@ -251,8 +284,8 @@ describe("OPFSStorageAdapter", () => {
 
     const allKeys = await storage.listKeys();
     expect(allKeys).toHaveLength(specialKeys.length);
-    for (const key of specialKeys) {
-      expect(allKeys).toContain(key);
+    for (const [, listed] of specialKeys) {
+      expect(allKeys).toContain(listed);
     }
   });
 

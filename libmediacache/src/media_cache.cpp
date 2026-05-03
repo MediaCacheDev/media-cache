@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <random>
+#include <sstream>
+#include <iomanip>
 #include <sys/stat.h>
 
 namespace mediacache {
@@ -38,6 +41,70 @@ static bool mkdirs_mc(const std::string& path) {
     return true;
 }
 
+// Generate a v4-style UUID using <random>. Deliberately avoids platform UUID
+// libraries so the libmediacache C++ core stays dependency-free across iOS,
+// Android, Linux. Format matches `crypto.randomUUID()` output on the JS side.
+static std::string generateUuidV4() {
+    static thread_local std::mt19937_64 rng{std::random_device{}()};
+    std::uniform_int_distribution<uint64_t> dist;
+    uint64_t a = dist(rng);
+    uint64_t b = dist(rng);
+    // Set version (4) and variant (RFC 4122) bits.
+    a = (a & 0xffffffffffff0fffULL) | 0x0000000000004000ULL;
+    b = (b & 0x3fffffffffffffffULL) | 0x8000000000000000ULL;
+
+    std::ostringstream oss;
+    oss << std::hex << std::setfill('0');
+    oss << std::setw(8) << ((a >> 32) & 0xffffffff) << '-';
+    oss << std::setw(4) << ((a >> 16) & 0xffff) << '-';
+    oss << std::setw(4) << (a & 0xffff) << '-';
+    oss << std::setw(4) << ((b >> 48) & 0xffff) << '-';
+    oss << std::setw(12) << (b & 0xffffffffffffULL);
+    return oss.str();
+}
+
+// Extract the URL basename + its extension. Mirrors the JS helpers
+// `extractFilename` / `getExtension` in `packages/media-cache/src/cache-key.ts`
+// so the C++ engine and the JS surface produce byte-for-byte identical
+// filenames when both walk the same URL.
+static std::string extractUrlFilename(const std::string& url) {
+    if (url.empty()) return "unnamed";
+    // Strip query/fragment first so they don't bleed into the extension.
+    auto qmark = url.find_first_of("?#");
+    std::string clean = qmark == std::string::npos ? url : url.substr(0, qmark);
+    auto slash = clean.find_last_of('/');
+    std::string last = slash == std::string::npos ? clean : clean.substr(slash + 1);
+    return last.empty() ? "unnamed" : last;
+}
+
+static std::string urlExtension(const std::string& url) {
+    std::string filename = extractUrlFilename(url);
+    auto dot = filename.find_last_of('.');
+    if (dot == std::string::npos || dot == 0) return std::string{};
+    return filename.substr(dot);
+}
+
+// Resolve filename for a cache entry given:
+//   1. Explicit `opts.filename` — wins.
+//   2. Per-call `opts.naming` — `"uuid"` mints a UUID with the URL's
+//      extension; `"original"` / `"custom"` (no filename) fall through.
+//   3. Cache-config `defaultNaming` — same semantics, fallback when
+//      per-call `naming` is empty.
+//   4. URL basename.
+//
+// Mirrors `resolveFilename()` in `packages/media-cache/src/cache-key.ts`.
+static std::string resolveFilenameForPut(const std::string& url,
+                                         const GetOptions& opts,
+                                         const std::string& defaultNaming) {
+    if (!opts.filename.empty()) return opts.filename;
+
+    const std::string& naming = !opts.naming.empty() ? opts.naming : defaultNaming;
+    if (naming == "uuid") {
+        return generateUuidV4() + urlExtension(url);
+    }
+    return extractUrlFilename(url);
+}
+
 MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     mkdirs_mc(config.basePath);
 
@@ -46,7 +113,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     index_ = std::make_unique<CacheIndex>(config.basePath + "/index.json");
     index_->load();
 
-    store_ = std::make_unique<RangeStore>(config.basePath + "/data");
+    store_ = std::make_unique<RangeStore>(config.basePath + "/data", config.layout);
     teeBuffer_ = std::make_unique<TeeBuffer>(TEE_DEFAULT_CAPACITY);
 
     downloads_ = std::make_unique<DownloadManager>(
@@ -77,6 +144,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     strategy_->setDefaultTTL(config.defaultTTL);
     strategy_->setIgnoreServerHeaders(config.ignoreServerHeaders);
     strategy_->setIncludeQueryString(config.includeQueryString);
+    strategy_->setDefaultNaming(config.defaultNaming);
     if (config.resolveSignedUrl) {
         strategy_->setResolveSignedUrl(config.resolveSignedUrl);
     }
@@ -304,17 +372,23 @@ std::string MediaCache::put(const std::string& urlOrEmpty,
     auto key = resolvePutKey(urlOrEmpty, opts);
     if (key.empty()) return std::string{};
 
-    // Filename override has to land on the RangeStore BEFORE the write so the
-    // file gets created at the right path (writeRange resolves dataPath via
+    // Resolve the on-disk filename via the same precedence the JS surface
+    // uses (`resolveFilename` in `cache-key.ts`):
+    //   opts.filename > opts.naming > config.defaultNaming > URL basename.
+    std::string filename = resolveFilenameForPut(urlOrEmpty, opts,
+                                                  config_.defaultNaming);
+
+    // Filename has to land on the RangeStore BEFORE the write so the file
+    // gets created at the right path (writeRange resolves dataPath via
     // filenames_).
-    if (!opts.filename.empty()) store_->setFilename(key, opts.filename);
+    if (!filename.empty()) store_->setFilename(key, filename);
 
     // Write the bytes as a single range starting at offset 0. Mark the file
     // as a complete blob — no more ranges expected.
     store_->writeRange(key, 0, data, size);
 
     finaliseStoredEntry(key, urlOrEmpty, static_cast<int64_t>(size), opts,
-                        opts.filename);
+                        filename);
     return key;
 }
 
@@ -326,12 +400,29 @@ std::string MediaCache::putFromPath(const std::string& urlOrEmpty,
     if (key.empty()) return std::string{};
     if (srcPath.empty()) return std::string{};
 
-    // Default storage filename = basename of source unless caller overrode
-    // via opts.filename. This mirrors the "I downloaded foo.mp4" UX so the
-    // cached file keeps its original name on disk.
-    std::string filename = opts.filename;
-    if (filename.empty()) {
-        filename = std::filesystem::path(srcPath).filename().string();
+    // Filename precedence for putFromPath:
+    //   opts.filename > naming-driven (uuid + url-extension) > srcPath basename.
+    // Note this differs from put(bytes) only in the final fallback: source
+    // basename rather than URL basename, preserving the "I downloaded
+    // foo.mp4 — keep that name" UX when neither URL nor explicit name is
+    // supplied.
+    std::string filename;
+    if (!opts.filename.empty()) {
+        filename = opts.filename;
+    } else {
+        const std::string& naming =
+            !opts.naming.empty() ? opts.naming : config_.defaultNaming;
+        if (naming == "uuid") {
+            // Prefer URL extension when available so the UUID file keeps the
+            // right type; fall back to the source's extension.
+            std::string ext = urlExtension(urlOrEmpty);
+            if (ext.empty()) {
+                ext = std::filesystem::path(srcPath).extension().string();
+            }
+            filename = generateUuidV4() + ext;
+        } else {
+            filename = std::filesystem::path(srcPath).filename().string();
+        }
     }
     if (!filename.empty()) store_->setFilename(key, filename);
 

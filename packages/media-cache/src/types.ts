@@ -97,6 +97,32 @@ export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "HEAD";
 /** Naming strategy for cached files. */
 export type NamingStrategy = "original" | "uuid" | "custom";
 
+/**
+ * On-disk layout for a cached entry inside the resolved cache root.
+ *
+ * Decides how the (already-resolved) `cacheKey` is mapped to a physical
+ * path / storage key. Orthogonal to:
+ * - Where the cache *root* lives (`location` + `name` + `basePath`).
+ * - The chosen *filename* within the path (`naming` + `filename`).
+ *
+ * - `"mirror"` — sanitised cacheKey path segments become folders.
+ *   `https://example.com/company/team/img.png` →
+ *   `<root>/example.com/company/team/img.png`. Default. Inspectable on
+ *   disk; sibling URLs cluster naturally. On web Cache API / IDB this is
+ *   virtual nesting (the path segments live in the key string); on OPFS
+ *   and Node FS it is real directory hierarchy.
+ *
+ * - `"flat"` — single directory, basename only. Concise on disk; forces
+ *   `naming: "uuid"` (or auto hash-suffix on collision) to avoid clashes
+ *   between two distinct keys whose URLs end with the same basename.
+ *
+ * - `"hashed"` — one opaque `<fnv1a64-hex(key)>` directory per entry,
+ *   with the chosen filename inside. Useful when keys contain PII or
+ *   are very long. This is what the libmediacache C++ engine shipped
+ *   pre-`layout`.
+ */
+export type StorageLayout = "mirror" | "flat" | "hashed";
+
 /** Invalidation mode — soft marks stale, hard deletes immediately. */
 export type InvalidationMode = "soft" | "hard";
 
@@ -345,6 +371,21 @@ export interface MediaCacheConfig {
   resolveSignedUrl?: SignedUrlResolver;
   /** Include query-string parameters in derived cache keys. Default: true. Per-request overrides take precedence. */
   includeQueryString?: boolean;
+  /**
+   * On-disk layout for cached entries inside the resolved cache root.
+   * See {@link StorageLayout} for the per-mode semantics. Default: `"mirror"`.
+   *
+   * `location` / `name` / `basePath` decide *where the cache root lives*;
+   * `layout` decides *how each entry is laid out below it*. The two layers
+   * are orthogonal.
+   */
+  layout?: StorageLayout;
+  /**
+   * Default {@link NamingStrategy} applied to entries when a per-call
+   * `naming` override is absent. Default: `"original"` (use the URL
+   * basename). Per-request `options.naming` always wins.
+   */
+  defaultNaming?: NamingStrategy;
   /** Cache synchronisation options. */
   sync?: SyncConfig;
   /**

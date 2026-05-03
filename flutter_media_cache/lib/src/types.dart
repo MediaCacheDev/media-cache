@@ -336,6 +336,19 @@ class CacheConfig {
   final IdleCacheDecayConfig idleCacheDecay;
   final VideoChunkingConfig? videoChunking;
   final bool includeQueryString;
+  /// On-disk layout for cached entries inside the resolved cache directory.
+  ///
+  /// - `'mirror'` (default): cacheKey path segments preserved as folders
+  ///   (e.g. `<dir>/cdn.example.com/team/img.png`). Matches the JS Node /
+  ///   libmediacache C++ engines byte-for-byte.
+  /// - `'flat'`: every entry shares one directory; collisions resolved
+  ///   with an `-<8-hex(key)>` suffix on the basename.
+  /// - `'hashed'`: legacy opaque shape (`<dir>/<fnv1a64-hex>/<basename>`).
+  final String layout;
+  /// Cache-level default naming strategy (`'original'` | `'uuid'` |
+  /// `'custom'`). Per-request `naming` always wins. Defaults to
+  /// `'original'` (URL basename).
+  final String defaultNaming;
   /// When `true`, server `Cache-Control` / `Expires` headers are ignored for
   /// every request against this cache; only explicit [defaultTTL] (cache-level)
   /// or per-request [GetOptions.ttl] decides entry lifetime.
@@ -395,6 +408,8 @@ class CacheConfig {
     this.idleCacheDecay = const IdleCacheDecayConfig(),
     this.videoChunking,
     this.includeQueryString = true,
+    this.layout = 'mirror',
+    this.defaultNaming = 'original',
     this.ignoreServerHeaders = false,
     this.resolveSignedUrl,
     this.plugins = const [],

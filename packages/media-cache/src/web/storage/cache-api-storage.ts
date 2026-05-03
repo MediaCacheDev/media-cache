@@ -1,9 +1,18 @@
-import type { StorageAdapter, StorageWriteOptions } from "../../types.js";
+import type { StorageAdapter, StorageLayout, StorageWriteOptions } from "../../types.js";
 import { keyToUrl } from "../../sw/key-to-url.js";
 
 export interface CacheApiStorageConfig {
   /** Name of the Cache storage bucket. Default: "media-cache" */
   cacheName?: string;
+  /**
+   * Layout for synthetic URLs in the Cache API bucket. Defaults to
+   * `"mirror"` so cacheKey path segments are preserved as URL path segments
+   * (`<origin>/example.com/team/img.png`). The Cache API itself is a flat
+   * KV at the storage layer — the URL hierarchy is a developer-experience
+   * affordance (DevTools cache view groups by path) and lets the Service
+   * Worker fetch handler reuse the same `keyToUrl` helper for lookup.
+   */
+  layout?: StorageLayout;
   /**
    * Eviction callback invoked when a write hits QuotaExceededError.
    * Should free space and resolve. If not provided, the error is rethrown.
@@ -22,11 +31,13 @@ export interface CacheApiStorageConfig {
  */
 export class CacheApiStorageAdapter implements StorageAdapter {
   private cacheName: string;
+  private layout: StorageLayout;
   private cachePromise: Promise<Cache> | null = null;
   private onQuotaExceeded?: () => Promise<void>;
 
   constructor(config: CacheApiStorageConfig = {}) {
     this.cacheName = config.cacheName ?? "media-cache";
+    this.layout = config.layout ?? "mirror";
     this.onQuotaExceeded = config.onQuotaExceeded;
   }
 
@@ -37,16 +48,20 @@ export class CacheApiStorageAdapter implements StorageAdapter {
     return this.cachePromise;
   }
 
+  private url(key: string): string {
+    return keyToUrl(key, this.layout);
+  }
+
   async read(key: string): Promise<ArrayBuffer | null> {
     const cache = await this.getCache();
-    const response = await cache.match(keyToUrl(key));
+    const response = await cache.match(this.url(key));
     if (!response) return null;
     return response.arrayBuffer();
   }
 
   async write(key: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void> {
     const cache = await this.getCache();
-    const url = keyToUrl(key);
+    const url = this.url(key);
     const ct = options?.contentType ?? "application/octet-stream";
     const response = new Response(data, {
       headers: {
@@ -81,18 +96,18 @@ export class CacheApiStorageAdapter implements StorageAdapter {
 
   async delete(key: string): Promise<void> {
     const cache = await this.getCache();
-    await cache.delete(keyToUrl(key));
+    await cache.delete(this.url(key));
   }
 
   async exists(key: string): Promise<boolean> {
     const cache = await this.getCache();
-    const response = await cache.match(keyToUrl(key));
+    const response = await cache.match(this.url(key));
     return response !== undefined;
   }
 
   async getSize(key: string): Promise<number | null> {
     const cache = await this.getCache();
-    const response = await cache.match(keyToUrl(key));
+    const response = await cache.match(this.url(key));
     if (!response) return null;
     const lengthHeader = response.headers.get("Content-Length");
     if (lengthHeader) return parseInt(lengthHeader, 10);
@@ -103,9 +118,16 @@ export class CacheApiStorageAdapter implements StorageAdapter {
   async listKeys(): Promise<string[]> {
     const cache = await this.getCache();
     const requests = await cache.keys();
+    // Reconstruct the key from the synthetic URL's path. Under mirror
+    // layout the URL preserves the key's path hierarchy as URL segments,
+    // so joining decoded segments with `/` produces the same string the
+    // adapter receives back through `read`/`write`/`delete`. The original
+    // scheme (`https://...`) is dropped — listKeys is documented as a
+    // listing helper, not a perfect inverse of the input key.
     return requests.map((req) => {
       const url = new URL(req.url);
-      return decodeURIComponent(url.pathname.slice(1));
+      const pathname = url.pathname.slice(1);
+      return pathname.split("/").map(decodeURIComponent).join("/");
     });
   }
 

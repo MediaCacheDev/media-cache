@@ -121,10 +121,95 @@ size_t MappedFile::size() const {
 
 // --- RangeStore ---
 
-RangeStore::RangeStore(std::filesystem::path baseDir)
-    : baseDir_(std::move(baseDir)) {
+// Sanitise a single path segment so it is safe on every platform's
+// filesystem. Mirrors the JS `sanitizeKeySegment` in
+// `packages/media-cache/src/cache-key.ts` so the on-disk layout is
+// byte-for-byte identical between the C++ engine and the JS Node adapter.
+static std::string sanitizeSegment(const std::string& seg) {
+    if (seg.empty()) return "_";
+    std::string out;
+    out.reserve(seg.size());
+    for (unsigned char ch : seg) {
+        // Windows reserved + POSIX null + DEL + control chars + path separators.
+        bool reserved = ch == '<' || ch == '>' || ch == ':' || ch == '"' ||
+                        ch == '|' || ch == '?' || ch == '*' || ch == '\\' ||
+                        ch < 0x20 || ch == 0x7f;
+        out.push_back(reserved ? '_' : static_cast<char>(ch));
+    }
+    if (out == "." || out == "..") out = "_";
+    return out;
+}
+
+// Tokenise a cacheKey into mirror-layout path segments. Strips `http(s)://`
+// and leading slashes, splits on `/`, sanitises each segment. Returned
+// segments never include the filename — that is appended by the caller.
+static std::vector<std::string> mirrorSegments(const std::string& key) {
+    std::string stripped = key;
+    auto eraseAfter = [&](const std::string& prefix) {
+        if (stripped.size() >= prefix.size() &&
+            stripped.compare(0, prefix.size(), prefix) == 0) {
+            stripped.erase(0, prefix.size());
+        }
+    };
+    eraseAfter("https://");
+    eraseAfter("http://");
+    while (!stripped.empty() && stripped.front() == '/') stripped.erase(0, 1);
+
+    std::vector<std::string> segments;
+    std::string buf;
+    for (char c : stripped) {
+        if (c == '/') {
+            if (!buf.empty()) { segments.push_back(sanitizeSegment(buf)); buf.clear(); }
+        } else {
+            buf.push_back(c);
+        }
+    }
+    if (!buf.empty()) segments.push_back(sanitizeSegment(buf));
+    return segments;
+}
+
+// Mirror-layout key + filename -> relative path under the base dir.
+//
+// Behaviour:
+//   - URL-shaped key: scheme stripped; each path segment becomes a folder.
+//   - The chosen `filename` is appended unless the key's last segment
+//     equals it (avoids `team1/img.png/img.png`).
+//   - When `filename` is empty the URL's last segment is used as the file
+//     name itself, so `cdn.com/team/img.png` lands at
+//     `<base>/cdn.com/team/img.png` — matching the JS Node
+//     `FilesystemStorageAdapter`. Falls back to `data.bin` only when the
+//     key has no path segments at all (e.g. URL-less custom key).
+static std::filesystem::path mirrorRelPath(const std::string& key,
+                                           const std::string& filename) {
+    auto segments = mirrorSegments(key);
+
+    if (segments.empty()) {
+        return std::filesystem::path(sanitizeSegment(
+            filename.empty() ? "data.bin" : filename));
+    }
+
+    // Build the parent path from all-but-last segments; the last segment
+    // is the URL basename which is REPLACED (not nested inside) when the
+    // caller picks a custom filename. This mirrors the JS helper exactly.
+    std::filesystem::path rel;
+    for (size_t i = 0; i + 1 < segments.size(); ++i) {
+        rel = rel.empty() ? std::filesystem::path(segments[i]) : rel / segments[i];
+    }
+    const std::string& urlBasename = segments.back();
+    std::string safeName = filename.empty()
+        ? urlBasename
+        : sanitizeSegment(filename);
+    rel = rel.empty() ? std::filesystem::path(safeName) : rel / safeName;
+    return rel;
+}
+
+RangeStore::RangeStore(std::filesystem::path baseDir, StorageLayout layout)
+    : baseDir_(std::move(baseDir)), layout_(layout) {
     mkdirs(baseDir_.string());
 }
+
+RangeStore::RangeStore(std::filesystem::path baseDir)
+    : RangeStore(std::move(baseDir), StorageLayout::Mirror) {}
 
 std::string RangeStore::hashKey(const std::string& key) const {
     uint64_t h = fnv1a64(key);
@@ -134,19 +219,68 @@ std::string RangeStore::hashKey(const std::string& key) const {
 }
 
 std::filesystem::path RangeStore::keyDir(const std::string& key) const {
-    return baseDir_ / hashKey(key);
+    switch (layout_) {
+        case StorageLayout::Flat:
+            // Flat layout shares one directory across every entry. The
+            // payload itself differentiates by filename; index.json gets a
+            // per-key sibling name (see indexPath).
+            return baseDir_;
+        case StorageLayout::Hashed:
+            return baseDir_ / hashKey(key);
+        case StorageLayout::Mirror:
+        default:
+            // Mirror layout's keyDir is the *parent* of the data file.
+            return (baseDir_ / mirrorRelPath(key, lookupFilename(key))).parent_path();
+    }
+}
+
+std::string RangeStore::lookupFilename(const std::string& key) const {
+    auto it = filenames_.find(key);
+    if (it != filenames_.end() && !it->second.empty()) return it->second;
+    return std::string{};
 }
 
 std::filesystem::path RangeStore::dataPath(const std::string& key) const {
-    auto it = filenames_.find(key);
-    if (it != filenames_.end() && !it->second.empty()) {
-        return keyDir(key) / it->second;
+    std::string filename = lookupFilename(key);
+
+    switch (layout_) {
+        case StorageLayout::Flat:
+            // Flat layout has no per-key isolation, so when no filename has
+            // been set we mint a deterministic per-key default (`<hash>.bin`)
+            // rather than letting every entry collide on `data.bin`.
+            return baseDir_ / sanitizeSegment(
+                filename.empty() ? hashKey(key) + ".bin" : filename);
+        case StorageLayout::Hashed:
+            return baseDir_ / hashKey(key) /
+                   sanitizeSegment(filename.empty() ? "data.bin" : filename);
+        case StorageLayout::Mirror:
+        default:
+            // Mirror layout uses the URL basename when filename is unset
+            // (handled inside mirrorRelPath). For URL-less keys with no
+            // path segments and no explicit filename, mirrorRelPath falls
+            // back to `data.bin`.
+            return baseDir_ / mirrorRelPath(key, filename);
     }
-    return keyDir(key) / "data.bin";
 }
 
 std::filesystem::path RangeStore::indexPath(const std::string& key) const {
-    return keyDir(key) / "index.json";
+    switch (layout_) {
+        case StorageLayout::Hashed:
+            // Hashed layout: keep `index.json` next to the data file inside
+            // the per-entry hashed dir (back-compat with pre-`layout` shape).
+            return baseDir_ / hashKey(key) / "index.json";
+        case StorageLayout::Flat:
+        case StorageLayout::Mirror:
+        default:
+            // For Flat and Mirror the data file's location depends on the
+            // filename — which is itself persisted in the index. Storing
+            // the index next to the data would mean loadIndex couldn't
+            // find it without knowing the filename first (chicken-and-egg).
+            // Instead, namespace every entry's index by its key hash under
+            // a dedicated `.index/` folder, so index lookup is
+            // deterministic from the key alone.
+            return baseDir_ / ".index" / (hashKey(key) + ".json");
+    }
 }
 
 void RangeStore::writeRange(const std::string& key, int64_t start,
@@ -343,10 +477,23 @@ std::optional<std::filesystem::path> RangeStore::assembleFile(
 
 void RangeStore::deleteAll(const std::string& key) {
     std::lock_guard<std::mutex> lock(mutex_);
+    auto data = dataPath(key);
+    auto idx = indexPath(key);
     indices_.erase(key);
     filenames_.erase(key);
-    auto dir = keyDir(key);
-    std::filesystem::remove_all(dir);
+
+    std::error_code ec;
+    std::filesystem::remove(data, ec);
+    std::filesystem::remove(idx, ec);
+
+    // For `Hashed` layout, each entry owns its own dir — clean it up so
+    // empty hashed dirs don't accumulate on disk. For `Mirror` and `Flat`
+    // we MUST NOT touch `keyDir` because it may contain siblings:
+    //   - Mirror:  `team1/img1.png` and `team1/img2.png` share `team1/`.
+    //   - Flat:    every entry shares `baseDir_`.
+    if (layout_ == StorageLayout::Hashed) {
+        std::filesystem::remove_all(keyDir(key), ec);
+    }
 }
 
 void RangeStore::deleteAllData() {
@@ -370,10 +517,30 @@ void RangeStore::setFilename(const std::string& key, const std::string& filename
     auto oldPath = dataPath(key);
     filenames_[key] = filename;
     auto newPath = dataPath(key);
-    // Rename existing file if it exists and paths differ
-    if (oldPath != newPath && std::filesystem::exists(oldPath)) {
-        std::filesystem::rename(oldPath, newPath);
+    if (oldPath == newPath) return;
+
+    std::error_code ec;
+    // Move existing payload to the new path. We tolerate every plausible
+    // failure mode without throwing because callers (including the
+    // download-completion path) treat `setFilename` as a best-effort
+    // metadata pump. A failed rename means the next read will reach for
+    // the new path and miss — which the cache layer recovers from by
+    // re-fetching, the standard "cache miss" code path. Cases handled:
+    //   - oldPath doesn't exist (typical: filename set before first write)
+    //   - newPath already exists (clobber it; same-key replace is fine)
+    //   - oldPath is a directory or newPath's parent doesn't exist
+    if (!std::filesystem::exists(oldPath, ec)) return;
+    if (std::filesystem::is_directory(oldPath, ec)) return;
+
+    auto parent = newPath.parent_path();
+    if (!parent.empty()) {
+        std::filesystem::create_directories(parent, ec);
+        ec.clear();
     }
+
+    std::filesystem::remove(newPath, ec);
+    ec.clear();
+    std::filesystem::rename(oldPath, newPath, ec);
 }
 
 std::string RangeStore::getFilename(const std::string& key) const {
@@ -391,7 +558,11 @@ std::filesystem::path RangeStore::getFilePath(const std::string& key) const {
 void RangeStore::persistIndex(const std::string& key) {
     std::lock_guard<std::mutex> lock(mutex_);
 
-    mkdirs(keyDir(key).string());
+    auto idx = indexPath(key);
+    // The index file lives next to the data file for Mirror/Hashed but in a
+    // dedicated `.index/` subdir for Flat, so always make the index's *own*
+    // parent rather than `keyDir`.
+    mkdirs(idx.parent_path().string());
 
     nlohmann::json j;
     j["key"] = key;
@@ -401,7 +572,7 @@ void RangeStore::persistIndex(const std::string& key) {
         j["filename"] = fit->second;
     }
 
-    std::ofstream file(indexPath(key));
+    std::ofstream file(idx);
     file << j.dump(2);
 }
 

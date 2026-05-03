@@ -242,6 +242,17 @@ data class CacheConfig(
     val idleCacheDecay: IdleCacheDecayConfig = IdleCacheDecayConfig(),
     val videoChunking: VideoChunkingConfig = VideoChunkingConfig(),
     val includeQueryString: Boolean = true,
+    /**
+     * On-disk layout for cached entries inside [basePath]. See the
+     * cross-platform `StorageLayout` docs for full semantics.
+     * Default: `"mirror"` — cacheKey path segments preserved as folders.
+     */
+    val layout: String = "mirror",
+    /**
+     * Cache-level default naming strategy applied when a per-call
+     * `naming` override is absent. Default: `"original"` (URL basename).
+     */
+    val defaultNaming: String = "original",
     val resolveSignedUrl: SignedUrlResolver? = null,
     /**
      * Native C++ cache plugins registered via `registerCachePluginFactory()` in C++.
@@ -1277,6 +1288,12 @@ class MediaCache private constructor(nativePtr: Long) {
                 config.videoChunking.chunkSizeBytes,
                 config.videoChunking.defaultEvictionGranularity,
                 config.includeQueryString,
+                when (config.layout.lowercase()) {
+                    "flat" -> 1
+                    "hashed" -> 2
+                    else -> 0
+                },
+                config.defaultNaming,
                 config.resolveSignedUrl,
                 pluginHandles
             )

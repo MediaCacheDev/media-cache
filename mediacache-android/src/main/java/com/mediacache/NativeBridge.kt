@@ -24,6 +24,11 @@ object NativeBridge {
         videoChunkingEnabled: Int, videoChunkSizeBytes: Long,
         videoChunkDefaultEvictionGranularity: String,
         includeQueryString: Boolean,
+        // 0=Mirror (default), 1=Flat, 2=Hashed — kept as Int rather than
+        // String to keep the JNI signature ABI-compatible with the C `mc_*`
+        // constants and avoid an extra string copy across the bridge.
+        layout: Int,
+        defaultNaming: String,
         resolver: Any?,
         // Cache plugin handles obtained via createCachePluginFromFactory(type)
         // or createCachePluginFromFactory(type, configJson). Empty/zero entries

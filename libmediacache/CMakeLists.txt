@@ -95,6 +95,7 @@ if(MC_BUILD_TESTS)
     set(MC_TEST_SOURCES
         tests/test_range_map.cpp
         tests/test_range_store.cpp
+        tests/test_storage_layout.cpp
         tests/test_cache_index.cpp
         tests/test_event_emitter.cpp
         tests/test_mp4_parser.cpp

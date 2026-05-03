@@ -60,6 +60,8 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
         jint videoChunkingEnabled, jlong videoChunkSizeBytes,
         jstring videoChunkDefaultEvictionGranularity,
         jboolean includeQueryString,
+        jint layout,
+        jstring defaultNaming,
         jobject configResolver,
         jlongArray cachePluginPtrs) {
     JavaVM* jvm = nullptr;
@@ -123,6 +125,16 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
         }
     }
     config.includeQueryString = includeQueryString;
+    switch (layout) {
+        case 1: config.layout = mediacache::StorageLayout::Flat; break;
+        case 2: config.layout = mediacache::StorageLayout::Hashed; break;
+        case 0:
+        default: config.layout = mediacache::StorageLayout::Mirror; break;
+    }
+    if (defaultNaming) {
+        auto s = jstringToString(env, defaultNaming);
+        if (!s.empty()) config.defaultNaming = std::move(s);
+    }
     if (configResolver) {
         jobject globalResolver = env->NewGlobalRef(configResolver);
         config.resolveSignedUrl = [jvm, globalResolver](const std::string& key) -> mediacache::SignedUrlResult {

@@ -223,6 +223,21 @@ export interface CacheConfigBase {
    */
   includeQueryString?: boolean;
   /**
+   * On-disk layout for cached entries inside the resolved cache directory.
+   *
+   * - `'mirror'` (default): cacheKey path segments preserved as folders
+   *    (e.g. `<dir>/cdn.example.com/team/img.png`).
+   * - `'flat'`: every entry shares one directory (collisions resolved
+   *    with an `-<8-hex(key)>` suffix on the basename).
+   * - `'hashed'`: legacy opaque shape (`<dir>/<fnv1a64-hex>/<basename>`).
+   */
+  layout?: 'mirror' | 'flat' | 'hashed';
+  /**
+   * Cache-level default naming strategy applied when no per-call
+   * `naming` override is supplied. Defaults to `'original'` (URL basename).
+   */
+  defaultNaming?: 'original' | 'uuid' | 'custom';
+  /**
    * When `true`, server `Cache-Control` / `Expires` headers are ignored for
    * every request against this cache; only explicit `defaultTTL` (cache-level)
    * or per-request `GetOptions.ttl` decides entry lifetime.

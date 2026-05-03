@@ -423,6 +423,24 @@ export interface MediaCacheConfig {
   /** Include query-string parameters in derived cache keys. Default: true. */
   includeQueryString?: boolean;
   /**
+   * On-disk layout for cached entries inside the resolved cache directory.
+   * - `"mirror"` (default): cacheKey path segments preserved as folders
+   *    (e.g. `<dir>/cdn.example.com/team/img.png`). Matches the JS Node
+   *    adapter byte-for-byte.
+   * - `"flat"`: every entry shares one directory; basename becomes the
+   *    file (collision-resolved with an `-<8-hex(key)>` suffix).
+   * - `"hashed"`: legacy opaque shape (`<dir>/<fnv1a64-hex(key)>/<file>`).
+   *
+   * The `name`/`location`/`basePath` config fields decide *where the cache
+   * root lives*; `layout` decides *how each entry is laid out below it*.
+   */
+  layout?: 'mirror' | 'flat' | 'hashed';
+  /**
+   * Default {@link CacheRequestOptions.naming} applied when no per-call
+   * override is supplied. Defaults to `"original"` (URL basename).
+   */
+  defaultNaming?: 'original' | 'uuid' | 'custom';
+  /**
    * When `true` and no explicit TTL is set, server Cache-Control / Expires
    * headers are ignored and content is cached indefinitely (Cache-Everything Mode).
    */
@@ -503,6 +521,10 @@ export interface NativeCreateConfig {
   idleDecayMinBudgetBytes: number;
   idleDecaySweepIntervalHours: number;
   includeQueryString: boolean;
+  /** Storage layout — string form of `MediaCacheConfig.layout`. */
+  layout: 'mirror' | 'flat' | 'hashed';
+  /** Cache-level default naming strategy. */
+  defaultNaming: 'original' | 'uuid' | 'custom';
   ignoreServerHeaders: boolean;
   videoChunkingEnabled: boolean;
   videoChunkSizeBytes: number;

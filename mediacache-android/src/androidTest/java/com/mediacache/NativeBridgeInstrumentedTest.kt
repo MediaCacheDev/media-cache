@@ -36,7 +36,9 @@ class NativeBridgeInstrumentedTest {
             0, 50.0, 24.0,
             0, 7.0, 0L, 12.0,
             0, 2L * 1024 * 1024, "video",
-            true, null,
+            true,
+            0, "original", // layout=Mirror, defaultNaming=original (cross-platform defaults)
+            null,
             LongArray(0)  // no cache plugins
         )
         assertTrue("createCacheWithHttp should return non-zero ptr", cachePtr != 0L)
@@ -247,7 +249,9 @@ class NativeBridgeInstrumentedTest {
                 0, 50.0, 24.0,
                 0, 7.0, 0L, 12.0,
                 0, 2L * 1024 * 1024, "video",
-                true, null,
+                true,
+                0, "original", // layout=Mirror, defaultNaming=original
+                null,
                 LongArray(0)
             )
             assertTrue(ptr != 0L)
@@ -297,7 +301,9 @@ class NativeBridgeInstrumentedTest {
             0, 50.0, 24.0,
             0, 7.0, 0L, 12.0,
             0, 2L * 1024 * 1024, "video",
-            true, null,
+            true,
+            0, "original", // layout=Mirror, defaultNaming=original
+            null,
             longArrayOf(0L, 0L, 0L)
         )
         assertTrue(ptr != 0L)

@@ -249,6 +249,8 @@ export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
     idleDecayMinBudgetBytes: config.idleCacheDecay?.minBudgetBytes ?? 0,
     idleDecaySweepIntervalHours: config.idleCacheDecay?.sweepIntervalHours ?? 12,
     includeQueryString: config.includeQueryString ?? true,
+    layout: config.layout ?? 'mirror',
+    defaultNaming: config.defaultNaming ?? 'original',
     ignoreServerHeaders: config.ignoreServerHeaders ?? false,
     videoChunkingEnabled: config.videoChunking?.enabled ?? false,
     videoChunkSizeBytes: config.videoChunking?.chunkSizeBytes ?? 2 * 1024 * 1024,

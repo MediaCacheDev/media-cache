@@ -90,6 +90,14 @@ class MediaCache {
     configPtr.ref.includeQueryString = config.includeQueryString ? 1 : 0;
     configPtr.ref.ignoreServerHeaders = config.ignoreServerHeaders ? 1 : 0;
 
+    configPtr.ref.layout = switch (config.layout) {
+      'flat' => 1,
+      'hashed' => 2,
+      _ => 0,
+    };
+    final defaultNamingPtr = config.defaultNaming.toNativeUtf8();
+    configPtr.ref.defaultNaming = defaultNamingPtr;
+
     if ((Platform.isIOS || Platform.isMacOS) && b.createWithUrlsession != null) {
       _native = b.createWithUrlsession!(configPtr);
     } else {
@@ -98,6 +106,7 @@ class MediaCache {
 
     calloc.free(pathPtr);
     if (retryJsonPtr != nullptr) calloc.free(retryJsonPtr);
+    calloc.free(defaultNamingPtr);
     calloc.free(configPtr);
 
     if (_native == nullptr) {

@@ -47,11 +47,29 @@ int64_t resolvePrefetchSecondsToBytes(int64_t prefetchSeconds,
                                       int64_t totalSize,
                                       const std::vector<Mp4TrackInfo>& tracks);
 
+// `StorageLayout` is declared in `range_store.h` (transitively included via
+// `strategy_engine.h` -> `download_manager.h`), so callers get it for free
+// from `<mediacache/media_cache.h>`.
+
 struct MediaCacheConfig {
     std::string basePath;
     int64_t maxCacheSize = 500 * 1024 * 1024;  // 500MB
     CacheStrategy defaultStrategy = CacheStrategy::CacheFirst;
     int64_t defaultTTL = -1;  // kTtlUnset: use server headers by default
+    /**
+     * On-disk layout for cached entries inside `basePath`. Defaults to
+     * `Mirror` so the libmediacache C++ engine matches the JS Node
+     * `FilesystemStorageAdapter` byte-for-byte. See {@link StorageLayout}.
+     */
+    StorageLayout layout = StorageLayout::Mirror;
+    /**
+     * Default {@link NamingStrategy} (as a string for ABI compatibility with
+     * the JS surface): `"original"` (default — URL basename), `"uuid"`,
+     * or `"custom"`. Per-call `GetOptions::naming` always wins; this is the
+     * fallback when the call-level value is empty. Mirrors
+     * `MediaCacheConfig.defaultNaming` on every other binding.
+     */
+    std::string defaultNaming = "original";
     /**
      * Cap on concurrent in-flight downloads.
      *
