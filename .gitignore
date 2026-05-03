@@ -56,6 +56,11 @@ flutter_media_cache/.flutter-plugins-dependencies
 flutter_media_cache/android/.cxx/
 flutter_media_cache/android/.gradle/
 flutter_media_cache/android/build/
+# Library packages (published to pub.dev) — per Dart guidance the
+# lockfile is for application packages only; consumers resolve their
+# own from `dependencies:` constraints, so tracking it just creates
+# sha256 churn on every local republish to the unpub registry.
+flutter_media_cache/pubspec.lock
 flutter_cached_video_player/.dart_tool/
 flutter_cached_video_player/build/
 flutter_cached_video_player/.flutter-plugins
@@ -63,6 +68,7 @@ flutter_cached_video_player/.flutter-plugins-dependencies
 flutter_cached_video_player/android/.cxx/
 flutter_cached_video_player/android/.gradle/
 flutter_cached_video_player/android/build/
+flutter_cached_video_player/pubspec.lock
 test-app-flutter/.dart_tool/
 test-app-flutter/build/
 test-app-flutter/.flutter-plugins
