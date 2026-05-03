@@ -1084,6 +1084,202 @@ body {
   font-family: var(--font-mono);
 }
 
+/* ── Sticky section headers ──────────────────────────────────────── */
+.cfg-sticky-bar {
+  position: sticky;
+  top: -1px; /* hide hairline gap when scrolled to top */
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  margin: 4px -8px 0;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 18px -8px rgba(0, 0, 0, 0.18), 0 1px 0 var(--border);
+  backdrop-filter: saturate(180%) blur(6px);
+}
+
+.cfg-sticky-cache {
+  border-left: 4px solid #6366f1;
+}
+
+.cfg-sticky-item {
+  border-left: 4px solid #f59e0b;
+  /* sit above the cache header so it covers it as we scroll past */
+  z-index: 6;
+}
+
+.cfg-sticky-icon {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.cfg-sticky-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cfg-sticky-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.cfg-sticky-subtitle {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 1px;
+}
+
+.cfg-sticky-tag {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 12px;
+  white-space: nowrap;
+}
+
+.cfg-sticky-tag.tag-cache {
+  background: rgba(99, 102, 241, 0.15);
+  color: #6366f1;
+}
+
+.cfg-sticky-tag.tag-item {
+  background: rgba(245, 158, 11, 0.15);
+  color: #f59e0b;
+}
+
+/* ── Retry & Reconnect (two-lane) ───────────────────────────────── */
+.cfg-retry-lanes {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 10px;
+}
+
+.cfg-retry-lane {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.cfg-retry-lane-shared {
+  background: var(--bg-surface);
+}
+
+.cfg-retry-lane-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.cfg-retry-lane-tag {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 3px 9px;
+  border-radius: 10px;
+  font-family: var(--font-mono);
+}
+
+.cfg-retry-lane-tag.tag-transport {
+  background: rgba(16, 185, 129, 0.15);
+  color: #10b981;
+}
+
+.cfg-retry-lane-tag.tag-http {
+  background: rgba(245, 158, 11, 0.15);
+  color: #f59e0b;
+}
+
+.cfg-retry-lane-tag.tag-shared {
+  background: rgba(99, 102, 241, 0.15);
+  color: #6366f1;
+}
+
+.cfg-retry-lane-default {
+  font-size: 11px;
+  font-style: italic;
+  color: var(--text-secondary);
+}
+
+.cfg-retry-lane-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin: 4px 0 10px;
+  line-height: 1.45;
+}
+
+.cfg-retry-lane .cfg-toggle-inline {
+  margin: 8px 0;
+}
+
+/* ── Text input fields ──────────────────────────────────────────── */
+.cfg-text-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+}
+
+.cfg-text-input {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cfg-text-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.cfg-text-icon {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.cfg-text-field {
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-family: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1.5px solid var(--border);
+  border-radius: 8px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  resize: vertical;
+}
+
+.cfg-text-field:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-subtle);
+}
+
+.cfg-text-field.mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.cfg-text-helper {
+  font-size: 11px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+  margin: 0;
+}
+
 /* ── Divider ─────────────────────────────────────────────────────── */
 .cfg-divider {
   display: flex;

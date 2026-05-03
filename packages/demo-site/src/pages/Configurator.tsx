@@ -55,6 +55,16 @@ interface ToggleOption {
   disabledWhen?: (ctx: ConfigContext) => boolean;
 }
 
+interface TextOption {
+  id: string;
+  label: string;
+  icon: string;
+  placeholder: string;
+  helper?: string;
+  monospace?: boolean;
+  showWhen?: (ctx: ConfigContext) => boolean;
+}
+
 interface ConfigContext {
   platform: string;
   targetPlatforms: string[];
@@ -62,6 +72,7 @@ interface ConfigContext {
   multiSelections: Record<string, string[]>;
   toggles: Record<string, boolean>;
   numbers: Record<string, number>;
+  texts: Record<string, string>;
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -69,7 +80,10 @@ interface ConfigContext {
 function isJsCore(ctx: ConfigContext): boolean {
   const p = ctx.platform;
   if (["react", "vue", "angular", "svelte", "solid", "preact", "vanilla"].includes(p)) return true;
-  if (["react-native", "flutter", "ionic"].includes(p) && ctx.targetPlatforms.includes("web")) return true;
+  // Flutter intentionally excluded from the web-target check below: it
+  // ships only to iOS + Android in this configurator (Flutter web exists
+  // upstream but the cache plugin doesn't support it).
+  if (["react-native", "ionic"].includes(p) && ctx.targetPlatforms.includes("web")) return true;
   if (p === "react-native") {
     if (ctx.targetPlatforms.includes("ios") && ctx.singleSelections.iosBackend === "js") return true;
     if (ctx.targetPlatforms.includes("android") && ctx.singleSelections.androidBackend === "js") return true;
@@ -98,8 +112,17 @@ function isHybrid(ctx: ConfigContext): boolean {
 function isWebOnly(ctx: ConfigContext): boolean {
   const p = ctx.platform;
   if (["react", "vue", "angular", "svelte", "solid", "preact", "vanilla"].includes(p)) return true;
+  // Flutter never collapses to web-only — its only targets are iOS + Android.
+  if (p === "flutter") return false;
   if (isHybrid(ctx) && ctx.targetPlatforms.length === 1 && ctx.targetPlatforms[0] === "web") return true;
   return false;
+}
+
+/** Hybrid targets that are valid for the current platform. */
+function allowedHybridTargets(platform: string): { id: string; label: string; icon: string }[] {
+  // Flutter only ships to iOS + Android in this cache (no Flutter Web).
+  if (platform === "flutter") return HYBRID_TARGETS.filter((t) => t.id !== "web");
+  return HYBRID_TARGETS;
 }
 
 // ─── Platform Data ──────────────────────────────────────────────────────────
@@ -113,7 +136,7 @@ const PLATFORMS: { id: string; label: string; icon: string; group: string; descr
   { id: "preact", label: "Preact", icon: "\uD83D\uDC9C", group: "Web", description: "Preact hooks (3KB)" },
   { id: "vanilla", label: "Vanilla JS", icon: "\uD83D\uDFE1", group: "Web", description: "No framework, plain JS/TS" },
   { id: "react-native", label: "React Native", icon: "\uD83D\uDCF1", group: "Hybrid", description: "JS core on web, C++ on native" },
-  { id: "flutter", label: "Flutter", icon: "\uD83E\uDC36", group: "Hybrid", description: "Dart \u2192 JS on web, C++ via channels" },
+  { id: "flutter", label: "Flutter", icon: "\uD83E\uDC36", group: "Hybrid", description: "Dart on iOS + Android via FFI/channels (no web target)" },
   { id: "ionic", label: "Ionic / Capacitor", icon: "\u26A1", group: "Hybrid", description: "Web + native bridge" },
   { id: "ios", label: "iOS (Swift)", icon: "\uD83C\uDF4F", group: "Native", description: "MediaCacheKit + AVPlayer" },
   { id: "android", label: "Android (Kotlin)", icon: "\uD83E\uDD16", group: "Native", description: "mediacache-android + ExoPlayer" },
@@ -529,17 +552,6 @@ function formatScore(score: number): string {
 
 const TOGGLE_FEATURES: ToggleOption[] = [
   {
-    id: "retry",
-    label: "Retry & Reconnect",
-    icon: "\uD83D\uDD01",
-    enabled: false,
-    description: "Automatic retry on failure with configurable backoff",
-    children: [
-      { id: "retryMax", label: "Max Retries", icon: "#", value: 3, min: 1, max: 10, step: 1 },
-      { id: "retryDelay", label: "Backoff Delay (ms)", icon: "\u23F1\uFE0F", value: 1000, min: 100, max: 30000, step: 100, unit: "ms" },
-    ],
-  },
-  {
     id: "proactiveSweep",
     label: "Proactive Sweep",
     icon: "\uD83E\uDDF9",
@@ -583,6 +595,7 @@ const NUMBER_OPTIONS: NumberOption[] = [
   { id: "maxSize", label: "Max Cache Size (MB)", icon: "\uD83D\uDCBE", value: 500, min: 10, max: 5000, step: 50, unit: "MB" },
   { id: "maxConcurrent", label: "Max Concurrent Downloads (0 = unlimited)", icon: "\u2B07\uFE0F", value: 0, min: 0, max: 20, step: 1 },
   { id: "defaultTTL", label: "Default TTL (days)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 365, step: 1, unit: "days" },
+  { id: "cleanupInterval", label: "Cleanup Sweep Interval (min, 0 = off)", icon: "\uD83E\uDDF9", value: 0, min: 0, max: 1440, step: 5, unit: "min" },
 ];
 
 // ─── TTL Mode ────────────────────────────────────────────────────────────────
@@ -595,20 +608,113 @@ function deriveTtlMode(ctx: ConfigContext): TtlMode {
   return "server-driven";
 }
 
-// ─── Retry Backoff Options ──────────────────────────────────────────────────
+// ─── Retry & Reconnect (two-lane) ───────────────────────────────────────────
+//
+// The cache exposes one `RetryConfig` that drives two independent lanes
+// (see packages/media-cache/src/retry.ts):
+//
+//   • Transport lane — failures with no HTTP status (offline, DNS, TCP reset).
+//     ENABLED by default. `retryOnReconnect: true`, `reconnectWaitMs: -1`
+//     (wait forever for the network), `maxReconnectRetries: 3`.
+//
+//   • HTTP lane — failures with a status code (4xx / 5xx).
+//     DISABLED by default (`maxRetries: 0`). Set `maxRetries > 0` to opt in.
+//
+// Both lanes share the same backoff curve (`backoff` / `backoffDelay`
+// / `maxBackoffDelay` / `backoffJitter`).
 
-const RETRY_BACKOFF: FeatureSection = {
-  id: "retryBackoff",
-  label: "Backoff Strategy",
-  icon: "\uD83D\uDCC8",
+const RETRY_BACKOFF_CHOICES: Choice[] = [
+  { id: "exponential", label: "Exponential", icon: "\uD83D\uDCC8", isDefault: true, description: "delay * 2^attempt — capped by maxBackoffDelay" },
+  { id: "linear", label: "Linear", icon: "\uD83D\uDCCA", description: "delay * (attempt + 1)" },
+  { id: "fixed", label: "Fixed", icon: "\uD83D\uDFF0", description: "always delay ms" },
+];
+
+const RETRY_DEFAULTS = {
+  enabled: true,
+  retryOnReconnect: true,
+  reconnectWaitSec: -1,        // -1 = forever
+  maxReconnectRetries: 3,      // -1 = unlimited
+  maxRetriesHttp: 0,           // 0 = HTTP lane disabled
+  backoff: "exponential" as const,
+  backoffDelayMs: 1000,
+  maxBackoffDelayMs: 60_000,
+  backoffJitter: 0.2,
+} as const;
+
+// ─── Storage Layout & Naming (cache-level) ──────────────────────────────────
+
+const STORAGE_LAYOUT: FeatureSection = {
+  id: "layout",
+  label: "Storage Layout",
+  icon: "\uD83D\uDDC3\uFE0F",
   mode: "one",
-  showWhen: (ctx) => ctx.toggles.retry === true,
+  description: "How cacheKey path segments map onto the on-disk / in-storage tree",
   choices: [
-    { id: "exponential", label: "Exponential", isDefault: true },
-    { id: "linear", label: "Linear" },
-    { id: "fixed", label: "Fixed" },
+    {
+      id: "mirror", label: "Mirror", icon: "\uD83C\uDF33", isDefault: true,
+      description: "Slashes in the URL or cacheKey become real folders. Best default \u2014 group items naturally.",
+    },
+    {
+      id: "flat", label: "Flat", icon: "\uD83D\uDCC4",
+      description: "Single directory \u2014 every entry is one file at the root. Use for small caches.",
+    },
+    {
+      id: "hashed", label: "Hashed", icon: "#",
+      description: "One opaque FNV-1a-64 directory per entry. Use when the key isn't filesystem-safe.",
+    },
   ],
 };
+
+const DEFAULT_NAMING: FeatureSection = {
+  id: "defaultNaming",
+  label: "Default Filename Naming",
+  icon: "\uD83C\uDFF7\uFE0F",
+  mode: "one",
+  description: "How cached files are named when the URL/cacheKey doesn't supply a filename",
+  choices: [
+    {
+      id: "original", label: "Original", isDefault: true,
+      description: "Use the URL or cacheKey basename verbatim (e.g. \u201chero.jpg\u201d).",
+    },
+    {
+      id: "uuid", label: "UUID",
+      description: "Generate a random UUIDv4 per entry. Good for deduplicated, opaque names.",
+    },
+    {
+      id: "custom", label: "Custom",
+      description: "Each call must supply its own \u201Cfilename\u201D in PutOptions.",
+    },
+  ],
+};
+
+const RN_LOCATION: FeatureSection = {
+  id: "rnLocation",
+  label: "Storage Location (RN)",
+  icon: "\uD83D\uDCC2",
+  mode: "one",
+  description: "Maps to a platform directory. iOS \u2192 NSCachesDirectory etc.; Android \u2192 cacheDir etc.",
+  choices: [
+    { id: "cache", label: "Cache", icon: "\uD83D\uDCBE", isDefault: true, description: "OS-evictable cache directory \u2014 recommended for media." },
+    { id: "files", label: "Files", icon: "\uD83D\uDCC1", description: "App data directory \u2014 survives OS cleanup, counts toward app storage." },
+    { id: "documents", label: "Documents", icon: "\uD83D\uDCDD", description: "User-visible documents directory (iCloud-backed on iOS by default)." },
+  ],
+};
+
+// ─── Cache-level text inputs ────────────────────────────────────────────────
+
+const CACHE_TEXT_OPTIONS: TextOption[] = [
+  {
+    id: "name", label: "Cache name", icon: "\uD83C\uDFF7\uFE0F",
+    placeholder: "media",
+    helper: "Namespace for index keys when sharing a storage backend across multiple caches.",
+  },
+  {
+    id: "basePath", label: "Base path / sub-directory", icon: "\uD83D\uDCC1",
+    placeholder: "mediacache",
+    monospace: true,
+    helper: "Sub-folder under the chosen storage location (or absolute path on desktop / Node).",
+  },
+];
 
 // ─── Per-Item Options ───────────────────────────────────────────────────────
 
@@ -627,7 +733,277 @@ const PER_ITEM_STRATEGIES: FeatureSection = {
   ],
 };
 
+const PER_ITEM_NAMING: FeatureSection = {
+  id: "perItemNaming",
+  label: "Per-Item Filename Naming",
+  icon: "\uD83C\uDFF7\uFE0F",
+  mode: "one",
+  choices: [
+    { id: "inherit", label: "Inherit Default", isDefault: true, description: "Use the cache-level defaultNaming" },
+    { id: "original", label: "Original", description: "URL/cacheKey basename" },
+    { id: "uuid", label: "UUID", description: "Random UUIDv4" },
+    { id: "custom", label: "Custom", description: "Caller supplies filename" },
+  ],
+};
+
+const PER_ITEM_PRIORITY: FeatureSection = {
+  id: "perItemPriority",
+  label: "Request Priority",
+  icon: "\uD83D\uDD3A",
+  mode: "one",
+  description: "Hint to the download scheduler when concurrency is capped",
+  choices: [
+    { id: "default", label: "Default", isDefault: true, description: "Don't set a priority \u2014 scheduler decides." },
+    { id: "high", label: "High", description: "Above-the-fold, user-visible content." },
+    { id: "normal", label: "Normal", description: "Standard download priority." },
+    { id: "low", label: "Low", description: "Background, deprioritised behind High/Normal work." },
+    { id: "background", label: "Background", description: "Wait until the queue is otherwise idle." },
+  ],
+};
+
+const PER_ITEM_CREDENTIALS: FeatureSection = {
+  id: "perItemCredentials",
+  label: "Credentials Mode",
+  icon: "\uD83D\uDD10",
+  mode: "one",
+  description: "How cookies / authorization travel with this request",
+  choices: [
+    { id: "default", label: "Default", isDefault: true, description: "Inherit the platform default." },
+    { id: "omit", label: "Omit", description: "Never send credentials (same as fetch \"omit\")." },
+    { id: "same-origin", label: "Same-Origin", description: "Send only on same-origin requests." },
+    { id: "include", label: "Include", description: "Always send credentials, even cross-origin." },
+  ],
+};
+
+// ─── Per-item text inputs ───────────────────────────────────────────────────
+
+const PER_ITEM_TEXT_OPTIONS: TextOption[] = [
+  {
+    id: "perItemCacheKey", label: "cacheKey override", icon: "\uD83D\uDD11",
+    placeholder: "assets/images/hero.jpg",
+    monospace: true,
+    helper: "Slashes shape the on-disk tree under \u201Cmirror\u201D layout.",
+  },
+  {
+    id: "perItemFilename", label: "filename override", icon: "\uD83D\uDCDD",
+    placeholder: "thumb.jpg",
+    monospace: true,
+    helper: "Replaces the leaf basename. Useful when the URL has no extension.",
+  },
+  {
+    id: "perItemVersion", label: "version (cache-buster)", icon: "\uD83D\uDD22",
+    placeholder: "v3",
+    monospace: true,
+    helper: "Bumping this invalidates the existing entry without changing the URL.",
+  },
+  {
+    id: "perItemTags", label: "tags (comma-separated)", icon: "\uD83C\uDFF7\uFE0F",
+    placeholder: "user-content, hero",
+    helper: "Free-form tags for cache.invalidateByTag() and analytics.",
+  },
+  {
+    id: "perItemHeaders", label: "headers (k:v per line)", icon: "\uD83D\uDCEC",
+    placeholder: "Authorization: Bearer xyz\nX-User: 42",
+    monospace: true,
+    helper: "Sent with the network request. Excluded from the cache key by default.",
+  },
+];
+
 // ─── Code Generation ────────────────────────────────────────────────────────
+
+/** Trim a text value; return undefined if blank. */
+function getText(ctx: ConfigContext, id: string): string | undefined {
+  const v = ctx.texts[id]?.trim();
+  return v ? v : undefined;
+}
+
+/** Parse comma-separated tags into a deduped array. */
+function parseTags(raw?: string): string[] {
+  if (!raw) return [];
+  return Array.from(
+    new Set(
+      raw
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  );
+}
+
+/** Parse `Key: value` lines into ordered pairs. */
+function parseHeaders(raw?: string): Array<[string, string]> {
+  if (!raw) return [];
+  return raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const idx = line.indexOf(":");
+      if (idx < 0) return [line, ""] as [string, string];
+      return [line.slice(0, idx).trim(), line.slice(idx + 1).trim()] as [string, string];
+    });
+}
+
+/** Render a JS/TS object literal of headers. */
+function renderJsHeaders(headers: Array<[string, string]>, indent = "    "): string {
+  if (headers.length === 0) return "{}";
+  return (
+    "{\n" +
+    headers.map(([k, v]) => `${indent}"${k}": ${JSON.stringify(v)},`).join("\n") +
+    "\n" +
+    indent.slice(0, -2) +
+    "}"
+  );
+}
+
+/** Resolve the user's retry inputs against `RETRY_DEFAULTS`. */
+interface RetryResolved {
+  enabled: boolean;
+  retryOnReconnect: boolean;
+  reconnectWaitSec: number;     // -1 = forever
+  maxReconnectRetries: number;  // -1 = unbounded
+  maxRetriesHttp: number;
+  backoff: "fixed" | "exponential" | "linear";
+  backoffDelayMs: number;
+  maxBackoffDelayMs: number;
+  backoffJitter: number;
+  /** True if every effective field equals the default. */
+  allDefault: boolean;
+  /** True if the user disabled the master switch. */
+  fullyDisabled: boolean;
+}
+
+function resolveRetry(ctx: ConfigContext): RetryResolved {
+  const enabled = ctx.toggles.retryEnabled ?? RETRY_DEFAULTS.enabled;
+  const retryOnReconnect = ctx.toggles.retryOnReconnect ?? RETRY_DEFAULTS.retryOnReconnect;
+  const reconnectWaitSec = ctx.numbers.reconnectWaitSec ?? RETRY_DEFAULTS.reconnectWaitSec;
+  const maxReconnectRetries = ctx.numbers.maxReconnectRetries ?? RETRY_DEFAULTS.maxReconnectRetries;
+  const maxRetriesHttp = ctx.numbers.maxRetriesHttp ?? RETRY_DEFAULTS.maxRetriesHttp;
+  const backoff = (ctx.singleSelections.backoff ?? RETRY_DEFAULTS.backoff) as RetryResolved["backoff"];
+  const backoffDelayMs = ctx.numbers.backoffDelayMs ?? RETRY_DEFAULTS.backoffDelayMs;
+  const maxBackoffDelayMs = ctx.numbers.maxBackoffDelayMs ?? RETRY_DEFAULTS.maxBackoffDelayMs;
+  const backoffJitter = ctx.numbers.backoffJitter ?? RETRY_DEFAULTS.backoffJitter;
+
+  const allDefault =
+    enabled === RETRY_DEFAULTS.enabled &&
+    retryOnReconnect === RETRY_DEFAULTS.retryOnReconnect &&
+    reconnectWaitSec === RETRY_DEFAULTS.reconnectWaitSec &&
+    maxReconnectRetries === RETRY_DEFAULTS.maxReconnectRetries &&
+    maxRetriesHttp === RETRY_DEFAULTS.maxRetriesHttp &&
+    backoff === RETRY_DEFAULTS.backoff &&
+    backoffDelayMs === RETRY_DEFAULTS.backoffDelayMs &&
+    maxBackoffDelayMs === RETRY_DEFAULTS.maxBackoffDelayMs &&
+    backoffJitter === RETRY_DEFAULTS.backoffJitter;
+
+  return {
+    enabled, retryOnReconnect, reconnectWaitSec, maxReconnectRetries,
+    maxRetriesHttp, backoff, backoffDelayMs, maxBackoffDelayMs, backoffJitter,
+    allDefault, fullyDisabled: !enabled,
+  };
+}
+
+/** Convert reconnectWaitSec → reconnectWaitMs, preserving -1 as "forever". */
+function reconnectMs(r: RetryResolved): number {
+  return r.reconnectWaitSec < 0 ? -1 : r.reconnectWaitSec * 1000;
+}
+
+/**
+ * Render a `retry: { ... }` config entry for the chosen target language,
+ * or `null` when every field equals its default (we omit the line entirely
+ * to keep generated code free of noise).
+ */
+function buildRetryEntry(
+  ctx: ConfigContext,
+  target: "js" | "swift" | "kotlin" | "cpp" | "dart",
+  indentSpaces = 2,
+): string | null {
+  const r = resolveRetry(ctx);
+  if (r.allDefault) return null;
+
+  const indent = " ".repeat(indentSpaces);
+  const inner = " ".repeat(indentSpaces + 2);
+
+  // For each target, only emit fields that differ from the canonical defaults.
+  if (target === "js") {
+    const lines: string[] = [];
+    if (!r.enabled) lines.push(`${inner}enabled: false,`);
+    if (r.maxRetriesHttp !== RETRY_DEFAULTS.maxRetriesHttp) lines.push(`${inner}maxRetries: ${r.maxRetriesHttp},`);
+    if (r.backoff !== RETRY_DEFAULTS.backoff) lines.push(`${inner}backoff: "${r.backoff}",`);
+    if (r.backoffDelayMs !== RETRY_DEFAULTS.backoffDelayMs) lines.push(`${inner}backoffDelay: ${r.backoffDelayMs},`);
+    if (r.maxBackoffDelayMs !== RETRY_DEFAULTS.maxBackoffDelayMs) lines.push(`${inner}maxBackoffDelay: ${r.maxBackoffDelayMs},`);
+    if (r.backoffJitter !== RETRY_DEFAULTS.backoffJitter) lines.push(`${inner}backoffJitter: ${r.backoffJitter},`);
+    if (r.retryOnReconnect !== RETRY_DEFAULTS.retryOnReconnect) lines.push(`${inner}retryOnReconnect: ${r.retryOnReconnect},`);
+    if (r.reconnectWaitSec !== RETRY_DEFAULTS.reconnectWaitSec) {
+      const ms = reconnectMs(r);
+      lines.push(`${inner}reconnectWaitMs: ${ms}, // ${ms < 0 ? "wait forever for the network" : `${r.reconnectWaitSec}s`}`);
+    }
+    if (r.maxReconnectRetries !== RETRY_DEFAULTS.maxReconnectRetries) {
+      lines.push(`${inner}maxReconnectRetries: ${r.maxReconnectRetries},${r.maxReconnectRetries < 0 ? " // unbounded" : ""}`);
+    }
+    return `${indent}retry: {\n${lines.join("\n")}\n${indent}},`;
+  }
+
+  if (target === "swift") {
+    const lines: string[] = [];
+    if (!r.enabled) lines.push(`${inner}enabled: false`);
+    if (r.maxRetriesHttp !== RETRY_DEFAULTS.maxRetriesHttp) lines.push(`${inner}maxRetries: ${r.maxRetriesHttp}`);
+    if (r.backoff !== RETRY_DEFAULTS.backoff) lines.push(`${inner}backoff: .${r.backoff}`);
+    if (r.backoffDelayMs !== RETRY_DEFAULTS.backoffDelayMs) lines.push(`${inner}backoffDelay: ${r.backoffDelayMs}`);
+    if (r.maxBackoffDelayMs !== RETRY_DEFAULTS.maxBackoffDelayMs) lines.push(`${inner}maxBackoffDelay: ${r.maxBackoffDelayMs}`);
+    if (r.backoffJitter !== RETRY_DEFAULTS.backoffJitter) lines.push(`${inner}backoffJitter: ${r.backoffJitter}`);
+    if (r.retryOnReconnect !== RETRY_DEFAULTS.retryOnReconnect) lines.push(`${inner}retryOnReconnect: ${r.retryOnReconnect}`);
+    if (r.reconnectWaitSec !== RETRY_DEFAULTS.reconnectWaitSec) lines.push(`${inner}reconnectWaitMs: ${reconnectMs(r)}`);
+    if (r.maxReconnectRetries !== RETRY_DEFAULTS.maxReconnectRetries) lines.push(`${inner}maxReconnectRetries: ${r.maxReconnectRetries}`);
+    return `${indent}retry: RetryConfig(\n${lines.join(",\n")}\n${indent})`;
+  }
+
+  if (target === "kotlin") {
+    const lines: string[] = [];
+    if (!r.enabled) lines.push(`${inner}enabled = false`);
+    if (r.maxRetriesHttp !== RETRY_DEFAULTS.maxRetriesHttp) lines.push(`${inner}maxRetries = ${r.maxRetriesHttp}`);
+    if (r.backoff !== RETRY_DEFAULTS.backoff) lines.push(`${inner}backoff = RetryBackoff.${r.backoff.toUpperCase()}`);
+    if (r.backoffDelayMs !== RETRY_DEFAULTS.backoffDelayMs) lines.push(`${inner}backoffDelay = ${r.backoffDelayMs}L`);
+    if (r.maxBackoffDelayMs !== RETRY_DEFAULTS.maxBackoffDelayMs) lines.push(`${inner}maxBackoffDelay = ${r.maxBackoffDelayMs}L`);
+    if (r.backoffJitter !== RETRY_DEFAULTS.backoffJitter) lines.push(`${inner}backoffJitter = ${r.backoffJitter}`);
+    if (r.retryOnReconnect !== RETRY_DEFAULTS.retryOnReconnect) lines.push(`${inner}retryOnReconnect = ${r.retryOnReconnect}`);
+    if (r.reconnectWaitSec !== RETRY_DEFAULTS.reconnectWaitSec) lines.push(`${inner}reconnectWaitMs = ${reconnectMs(r)}L`);
+    if (r.maxReconnectRetries !== RETRY_DEFAULTS.maxReconnectRetries) lines.push(`${inner}maxReconnectRetries = ${r.maxReconnectRetries}`);
+    return `${indent}retry = RetryConfig(\n${lines.join(",\n")}\n${indent})`;
+  }
+
+  if (target === "cpp") {
+    const lines: string[] = [];
+    if (!r.enabled) lines.push(`${inner}.enabled = false,`);
+    if (r.maxRetriesHttp !== RETRY_DEFAULTS.maxRetriesHttp) lines.push(`${inner}.max_retries = ${r.maxRetriesHttp},`);
+    if (r.backoff !== RETRY_DEFAULTS.backoff) {
+      const cppEnum = r.backoff.charAt(0).toUpperCase() + r.backoff.slice(1);
+      lines.push(`${inner}.backoff = mc::Backoff::${cppEnum},`);
+    }
+    if (r.backoffDelayMs !== RETRY_DEFAULTS.backoffDelayMs) lines.push(`${inner}.backoff_delay_ms = ${r.backoffDelayMs},`);
+    if (r.maxBackoffDelayMs !== RETRY_DEFAULTS.maxBackoffDelayMs) lines.push(`${inner}.max_backoff_delay_ms = ${r.maxBackoffDelayMs},`);
+    if (r.backoffJitter !== RETRY_DEFAULTS.backoffJitter) lines.push(`${inner}.backoff_jitter = ${r.backoffJitter},`);
+    if (r.retryOnReconnect !== RETRY_DEFAULTS.retryOnReconnect) lines.push(`${inner}.retry_on_reconnect = ${r.retryOnReconnect ? "true" : "false"},`);
+    if (r.reconnectWaitSec !== RETRY_DEFAULTS.reconnectWaitSec) lines.push(`${inner}.reconnect_wait_ms = ${reconnectMs(r)},`);
+    if (r.maxReconnectRetries !== RETRY_DEFAULTS.maxReconnectRetries) lines.push(`${inner}.max_reconnect_retries = ${r.maxReconnectRetries},`);
+    return `${indent}.retry = mc::RetryConfig{\n${lines.join("\n")}\n${indent}}`;
+  }
+
+  // dart
+  const lines: string[] = [];
+  if (!r.enabled) lines.push(`${inner}enabled: false`);
+  if (r.maxRetriesHttp !== RETRY_DEFAULTS.maxRetriesHttp) lines.push(`${inner}maxRetries: ${r.maxRetriesHttp}`);
+  if (r.backoff !== RETRY_DEFAULTS.backoff) lines.push(`${inner}backoff: RetryBackoff.${r.backoff}`);
+  if (r.backoffDelayMs !== RETRY_DEFAULTS.backoffDelayMs) lines.push(`${inner}backoffDelay: const Duration(milliseconds: ${r.backoffDelayMs})`);
+  if (r.maxBackoffDelayMs !== RETRY_DEFAULTS.maxBackoffDelayMs) lines.push(`${inner}maxBackoffDelay: const Duration(milliseconds: ${r.maxBackoffDelayMs})`);
+  if (r.backoffJitter !== RETRY_DEFAULTS.backoffJitter) lines.push(`${inner}backoffJitter: ${r.backoffJitter}`);
+  if (r.retryOnReconnect !== RETRY_DEFAULTS.retryOnReconnect) lines.push(`${inner}retryOnReconnect: ${r.retryOnReconnect}`);
+  if (r.reconnectWaitSec !== RETRY_DEFAULTS.reconnectWaitSec) {
+    const ms = reconnectMs(r);
+    lines.push(`${inner}reconnectWait: ${ms < 0 ? "null" : `const Duration(milliseconds: ${ms})`}`);
+  }
+  if (r.maxReconnectRetries !== RETRY_DEFAULTS.maxReconnectRetries) lines.push(`${inner}maxReconnectRetries: ${r.maxReconnectRetries}`);
+  return `${indent}retry: RetryConfig(\n${lines.join(",\n")}\n${indent})`;
+}
 
 function buildDecayConfigEntry(ctx: ConfigContext): string {
   const halfLifeDays = ctx.numbers.decayHalfLife ?? 7;
@@ -707,6 +1083,16 @@ function generateJsCode(ctx: ConfigContext): GeneratedCode {
   if (fwMap[fw]) imports.push(fwMap[fw]);
   if (fw === "preact") pkgs.add("preact");
 
+  const name = getText(ctx, "name");
+  if (name) configLines.unshift(`  name: ${JSON.stringify(name)},`);
+  const basePath = getText(ctx, "basePath");
+  if (basePath) configLines.push(`  basePath: ${JSON.stringify(basePath)},`);
+
+  const layout = ctx.singleSelections.layout ?? "mirror";
+  if (layout !== "mirror") configLines.push(`  layout: "${layout}",`);
+  const defaultNaming = ctx.singleSelections.defaultNaming ?? "original";
+  if (defaultNaming !== "original") configLines.push(`  defaultNaming: "${defaultNaming}",`);
+
   const maxSize = ctx.numbers.maxSize ?? 500;
   configLines.push(`  maxSizeBytes: ${maxSize} * 1024 * 1024,`);
   const mc = ctx.numbers.maxConcurrent ?? 0;
@@ -714,14 +1100,14 @@ function generateJsCode(ctx: ConfigContext): GeneratedCode {
   if (mc > 0) configLines.push(`  maxConcurrentDownloads: ${mc},`);
   const ttlDays = ctx.numbers.defaultTTL ?? 0;
   if (ttlDays > 0) configLines.push(`  defaultTTL: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
+  const cleanupMin = ctx.numbers.cleanupInterval ?? 0;
+  if (cleanupMin > 0) configLines.push(`  cleanupIntervalMs: ${cleanupMin} * 60_000, // ${cleanupMin} min`);
   if (ctx.toggles.ignoreServerHeaders) configLines.push(`  ignoreServerHeaders: true,`);
+  if (ctx.toggles.includeQueryString) configLines.push(`  includeQueryString: true,`);
+  if (ctx.toggles.debug) configLines.push(`  debug: true,`);
 
-  if (ctx.toggles.retry) {
-    const backoff = ctx.singleSelections.retryBackoff ?? "exponential";
-    const maxRetries = ctx.numbers.retryMax ?? 3;
-    const delay = ctx.numbers.retryDelay ?? 1000;
-    configLines.push(`  retry: { enabled: true, maxRetries: ${maxRetries}, backoff: "${backoff}", backoffDelay: ${delay} },`);
-  }
+  const retryEntry = buildRetryEntry(ctx, "js");
+  if (retryEntry) configLines.push(retryEntry);
 
   if (ctx.toggles.proactiveSweep && !isWebOnly(ctx)) {
     const target = ctx.numbers.sweepTarget ?? 50;
@@ -835,85 +1221,204 @@ console.log(result.fromCache); // true on subsequent calls`;
   }
 }
 
-function generatePerItemCode(ctx: ConfigContext): string {
+/** Per-item options resolved from `ctx`, in a platform-agnostic shape. */
+interface PerItemValues {
+  strategy?: string;       // e.g. "cache-first" or undefined when "inherit"
+  ttlDays?: number;        // > 0 only
+  cacheKey?: string;
+  filename?: string;
+  version?: string;
+  naming?: string;         // "original" | "uuid" | "custom"
+  priority?: string;       // "high" | "normal" | "low" | "background"
+  credentials?: string;    // "omit" | "same-origin" | "include"
+  ignoreHeaders: boolean;
+  includeQS: boolean;
+  pinned: boolean;
+  tags: string[];
+  headers: Array<[string, string]>;
+}
+
+function resolvePerItem(ctx: ConfigContext): PerItemValues {
   const strat = ctx.singleSelections.perItemStrategy;
+  const naming = ctx.singleSelections.perItemNaming;
+  const priority = ctx.singleSelections.perItemPriority;
+  const credentials = ctx.singleSelections.perItemCredentials;
   const ttlDays = ctx.numbers.perItemTtl ?? 0;
-  const ttlSeconds = ttlDays * 86_400;
-  const pinned = ctx.toggles.perItemPinned ?? false;
-  const ignoreHeaders = ctx.toggles.perItemIgnoreHeaders ?? false;
+  return {
+    strategy: strat && strat !== "inherit" ? strat : undefined,
+    ttlDays: ttlDays > 0 ? ttlDays : undefined,
+    cacheKey: getText(ctx, "perItemCacheKey"),
+    filename: getText(ctx, "perItemFilename"),
+    version: getText(ctx, "perItemVersion"),
+    naming: naming && naming !== "inherit" ? naming : undefined,
+    priority: priority && priority !== "default" ? priority : undefined,
+    credentials: credentials && credentials !== "default" ? credentials : undefined,
+    ignoreHeaders: ctx.toggles.perItemIgnoreHeaders ?? false,
+    includeQS: ctx.toggles.perItemIncludeQueryString ?? false,
+    pinned: ctx.toggles.perItemPinned ?? false,
+    tags: parseTags(getText(ctx, "perItemTags")),
+    headers: parseHeaders(getText(ctx, "perItemHeaders")),
+  };
+}
+
+function generatePerItemCode(ctx: ConfigContext): string {
+  const v = resolvePerItem(ctx);
   const p = ctx.platform;
 
   // iOS (Swift)
   if (p === "ios") {
     const opts: string[] = [];
-    if (strat && strat !== "inherit") {
-      const swiftStrategy = strat.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
+    if (v.strategy) {
+      const swiftStrategy = v.strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
       opts.push(`    strategy: .${swiftStrategy},`);
     }
-    if (ttlDays > 0) opts.push(`    ttl: ${ttlSeconds}, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""}`);
-    if (ignoreHeaders) opts.push(`    ignoreServerHeaders: true,`);
-    opts.push(`    tags: ["user-content", "images"],`);
-    opts.push(`    headers: ["Authorization": "Bearer ..."]`);
+    if (v.ttlDays) opts.push(`    ttl: ${v.ttlDays * 86_400}, // ${v.ttlDays} day${v.ttlDays !== 1 ? "s" : ""}`);
+    if (v.cacheKey) opts.push(`    cacheKey: ${JSON.stringify(v.cacheKey)},`);
+    if (v.filename) opts.push(`    filename: ${JSON.stringify(v.filename)},`);
+    if (v.version) opts.push(`    version: ${JSON.stringify(v.version)},`);
+    if (v.naming) opts.push(`    naming: .${v.naming},`);
+    if (v.priority) opts.push(`    priority: .${v.priority},`);
+    if (v.credentials) {
+      const swiftCred = v.credentials.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
+      opts.push(`    credentials: .${swiftCred},`);
+    }
+    if (v.ignoreHeaders) opts.push(`    ignoreServerHeaders: true,`);
+    if (v.includeQS) opts.push(`    includeQueryString: true,`);
+    if (v.pinned) opts.push(`    pinned: true,`);
+    if (v.tags.length > 0) opts.push(`    tags: [${v.tags.map((t) => JSON.stringify(t)).join(", ")}],`);
+    if (v.headers.length > 0) {
+      const items = v.headers.map(([k, val]) => `${JSON.stringify(k)}: ${JSON.stringify(val)}`).join(", ");
+      opts.push(`    headers: [${items}],`);
+    }
+    if (opts.length === 0) opts.push(`    // (defaults inherited from cache config)`);
+    if (opts.length > 0) opts[opts.length - 1] = opts[opts.length - 1].replace(/,$/, "");
     return `let options = GetOptions(
 ${opts.join("\n")}
 )
 let result = try cache.get("https://cdn.example.com/photo.jpg", options: options)
-print(result.fromCache)${pinned ? "\n\ncache.pin(result.key)" : ""}`;
+print(result.fromCache)`;
   }
 
   // Android (Kotlin)
   if (p === "android") {
     const opts: string[] = [];
-    if (strat && strat !== "inherit") {
-      const ktStrategy = strat.replace(/-/g, "_").toUpperCase();
+    if (v.strategy) {
+      const ktStrategy = v.strategy.replace(/-/g, "_").toUpperCase();
       opts.push(`    strategy = CacheStrategy.${ktStrategy},`);
     }
-    if (ttlDays > 0) opts.push(`    ttl = ${ttlSeconds}L, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""}`);
-    if (ignoreHeaders) opts.push(`    ignoreServerHeaders = true,`);
-    opts.push(`    tags = listOf("user-content", "images"),`);
-    opts.push(`    headers = mapOf("Authorization" to "Bearer ...")`);
+    if (v.ttlDays) opts.push(`    ttl = ${v.ttlDays * 86_400}L, // ${v.ttlDays} day${v.ttlDays !== 1 ? "s" : ""}`);
+    if (v.cacheKey) opts.push(`    cacheKey = ${JSON.stringify(v.cacheKey)},`);
+    if (v.filename) opts.push(`    filename = ${JSON.stringify(v.filename)},`);
+    if (v.version) opts.push(`    version = ${JSON.stringify(v.version)},`);
+    if (v.naming) opts.push(`    naming = NamingStrategy.${v.naming.toUpperCase()},`);
+    if (v.priority) opts.push(`    priority = RequestPriority.${v.priority.toUpperCase()},`);
+    if (v.credentials) opts.push(`    credentials = Credentials.${v.credentials.replace(/-/g, "_").toUpperCase()},`);
+    if (v.ignoreHeaders) opts.push(`    ignoreServerHeaders = true,`);
+    if (v.includeQS) opts.push(`    includeQueryString = true,`);
+    if (v.pinned) opts.push(`    pinned = true,`);
+    if (v.tags.length > 0) opts.push(`    tags = listOf(${v.tags.map((t) => JSON.stringify(t)).join(", ")}),`);
+    if (v.headers.length > 0) {
+      const items = v.headers.map(([k, val]) => `${JSON.stringify(k)} to ${JSON.stringify(val)}`).join(", ");
+      opts.push(`    headers = mapOf(${items}),`);
+    }
+    if (opts.length === 0) opts.push(`    // (defaults inherited from cache config)`);
+    if (opts.length > 0) opts[opts.length - 1] = opts[opts.length - 1].replace(/,$/, "");
     return `val options = GetOptions(
 ${opts.join("\n")}
 )
 val result = cache.get("https://cdn.example.com/photo.jpg", options)
-println(result.fromCache)${pinned ? "\n\ncache.pin(result.key)" : ""}`;
+println(result.fromCache)`;
   }
 
   // Desktop C++
   if (p === "desktop-cpp") {
+    const cppStratMap: Record<string, string> = {
+      "cache-first": "CacheFirst", "network-first": "NetworkFirst",
+      "stale-while-revalidate": "StaleWhileRevalidate",
+      "cache-only": "CacheOnly", "network-only": "NetworkOnly",
+    };
     const opts: string[] = [];
-    if (strat && strat !== "inherit") {
-      const cppMap: Record<string, string> = {
-        "cache-first": "CacheFirst", "network-first": "NetworkFirst",
-        "stale-while-revalidate": "StaleWhileRevalidate",
-        "cache-only": "CacheOnly", "network-only": "NetworkOnly",
-      };
-      opts.push(`  .strategy = mc::CacheStrategy::${cppMap[strat] ?? "CacheFirst"},`);
+    if (v.strategy) opts.push(`  .strategy = mc::CacheStrategy::${cppStratMap[v.strategy] ?? "CacheFirst"},`);
+    if (v.ttlDays) opts.push(`  .ttl = ${v.ttlDays * 86_400}, // ${v.ttlDays} day${v.ttlDays !== 1 ? "s" : ""}`);
+    if (v.cacheKey) opts.push(`  .cache_key = ${JSON.stringify(v.cacheKey)},`);
+    if (v.filename) opts.push(`  .filename = ${JSON.stringify(v.filename)},`);
+    if (v.version) opts.push(`  .version = ${JSON.stringify(v.version)},`);
+    if (v.naming) opts.push(`  .naming = mc::NamingStrategy::${v.naming.charAt(0).toUpperCase() + v.naming.slice(1)},`);
+    if (v.priority) opts.push(`  .priority = mc::RequestPriority::${v.priority.charAt(0).toUpperCase() + v.priority.slice(1)},`);
+    if (v.credentials) {
+      const cppCred = v.credentials.replace(/-(\w)/g, (_, c: string) => c.toUpperCase()).replace(/^./, (c) => c.toUpperCase());
+      opts.push(`  .credentials = mc::Credentials::${cppCred},`);
     }
-    if (ttlDays > 0) opts.push(`  .ttl = ${ttlSeconds}, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""}`);
-    if (ignoreHeaders) opts.push(`  .ignoreServerHeaders = true,`);
-    opts.push(`  .tags = {"user-content", "images"},`);
-    opts.push(`  .headers = {{"Authorization", "Bearer ..."}}`);
+    if (v.ignoreHeaders) opts.push(`  .ignore_server_headers = true,`);
+    if (v.includeQS) opts.push(`  .include_query_string = true,`);
+    if (v.pinned) opts.push(`  .pinned = true,`);
+    if (v.tags.length > 0) opts.push(`  .tags = {${v.tags.map((t) => JSON.stringify(t)).join(", ")}},`);
+    if (v.headers.length > 0) {
+      const items = v.headers.map(([k, val]) => `{${JSON.stringify(k)}, ${JSON.stringify(val)}}`).join(", ");
+      opts.push(`  .headers = {${items}},`);
+    }
+    if (opts.length === 0) opts.push(`  // (defaults inherited from cache config)`);
     return `auto result = cache.get("https://cdn.example.com/photo.jpg", mc::GetOptions{
 ${opts.join("\n")}
 });
-printf("from cache: %d\\n", result.fromCache);${pinned ? "\n\ncache.pin(result.key);" : ""}`;
+printf("from cache: %d\\n", result.fromCache);`;
   }
 
-  // JS / Hybrid (JS side)
+  // Flutter (Dart)
+  if (p === "flutter") {
+    const opts: string[] = [];
+    if (v.strategy) opts.push(`  strategy: CacheStrategy.${v.strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())},`);
+    if (v.ttlDays) opts.push(`  ttl: Duration(days: ${v.ttlDays}),`);
+    if (v.cacheKey) opts.push(`  cacheKey: ${JSON.stringify(v.cacheKey)},`);
+    if (v.filename) opts.push(`  filename: ${JSON.stringify(v.filename)},`);
+    if (v.version) opts.push(`  version: ${JSON.stringify(v.version)},`);
+    if (v.naming) opts.push(`  naming: NamingStrategy.${v.naming},`);
+    if (v.priority) opts.push(`  priority: RequestPriority.${v.priority},`);
+    if (v.credentials) opts.push(`  credentials: Credentials.${v.credentials.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())},`);
+    if (v.ignoreHeaders) opts.push(`  ignoreServerHeaders: true,`);
+    if (v.includeQS) opts.push(`  includeQueryString: true,`);
+    if (v.pinned) opts.push(`  pinned: true,`);
+    if (v.tags.length > 0) opts.push(`  tags: const [${v.tags.map((t) => `'${t}'`).join(", ")}],`);
+    if (v.headers.length > 0) {
+      const items = v.headers.map(([k, val]) => `'${k}': '${val}'`).join(", ");
+      opts.push(`  headers: const {${items}},`);
+    }
+    if (opts.length === 0) opts.push(`  // (defaults inherited from cache config)`);
+    return `final result = await cache.get(
+  'https://cdn.example.com/photo.jpg',
+  options: GetOptions(
+${opts.join("\n").replace(/^/gm, "  ")}
+  ),
+);
+print(result.fromCache);`;
+  }
+
+  // JS / Hybrid (JS side) — used for vanilla JS, React, RN web/JS path, Ionic, etc.
   const opts: string[] = [];
-  if (strat && strat !== "inherit") opts.push(`  strategy: "${strat}",`);
-  if (ttlDays > 0) opts.push(`  ttl: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
-  if (ignoreHeaders) opts.push(`  ignoreServerHeaders: true,`);
-  opts.push(`  tags: ["user-content", "images"],`);
-  opts.push(`  headers: { Authorization: "Bearer ..." },`);
+  if (v.strategy) opts.push(`  strategy: "${v.strategy}",`);
+  if (v.ttlDays) opts.push(`  ttl: ${v.ttlDays} * 86_400, // ${v.ttlDays} day${v.ttlDays !== 1 ? "s" : ""} in seconds`);
+  if (v.cacheKey) opts.push(`  cacheKey: ${JSON.stringify(v.cacheKey)},`);
+  if (v.filename) opts.push(`  filename: ${JSON.stringify(v.filename)},`);
+  if (v.version) opts.push(`  version: ${JSON.stringify(v.version)},`);
+  if (v.naming) opts.push(`  naming: "${v.naming}",`);
+  if (v.priority) opts.push(`  priority: "${v.priority}",`);
+  if (v.credentials) opts.push(`  credentials: "${v.credentials}",`);
+  if (v.ignoreHeaders) opts.push(`  ignoreServerHeaders: true,`);
+  if (v.includeQS) opts.push(`  includeQueryString: true,`);
+  if (v.pinned) opts.push(`  pinned: true, // protect from eviction & proactive sweeps`);
+  if (v.tags.length > 0) opts.push(`  tags: [${v.tags.map((t) => JSON.stringify(t)).join(", ")}],`);
+  if (v.headers.length > 0) {
+    const items = v.headers.map(([k, val]) => `${JSON.stringify(k)}: ${JSON.stringify(val)}`).join(", ");
+    opts.push(`  headers: { ${items} },`);
+  }
+  if (opts.length === 0) opts.push(`  // (defaults inherited from cache config)`);
 
   return `const result = await cache.get("https://cdn.example.com/photo.jpg", {
 ${opts.join("\n")}
 });
 
 console.log(result.fromCache); // boolean
-console.log(result.src);       // serveable URL${pinned ? "\n\n// Pin to protect from eviction and sweeps\nawait cache.pin(result.key);" : ""}`;
+console.log(result.src);       // serveable URL`;
 }
 
 function generateNativeCode(ctx: ConfigContext): GeneratedCode {
@@ -931,20 +1436,46 @@ function generateNativeCode(ctx: ConfigContext): GeneratedCode {
     "network-only": "MC_STRATEGY_NETWORK_ONLY",
   };
 
+  const layout = ctx.singleSelections.layout ?? "mirror";
+  const defaultNaming = ctx.singleSelections.defaultNaming ?? "original";
+  const includeQS = ctx.toggles.includeQueryString;
+  const debug = ctx.toggles.debug;
+  const cleanupMin = ctx.numbers.cleanupInterval ?? 0;
+  const cacheName = getText(ctx, "name");
+  const userBasePath = getText(ctx, "basePath");
+  const ttlDays = ctx.numbers.defaultTTL ?? 0;
+  const maxConcurrent = ctx.numbers.maxConcurrent ?? 0;
+
   if (p === "ios") {
     const swiftEviction: Record<string, string> = { lru: ".lru", lfu: ".lfu", decay: ".decay" };
     const swiftStrategy = strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
-    const swiftIgnore = ctx.toggles.ignoreServerHeaders ? ",\n    ignoreServerHeaders: true" : "";
+    const swiftLines: string[] = [];
+    if (cacheName) swiftLines.push(`    name: ${JSON.stringify(cacheName)},`);
+    swiftLines.push(`    basePath: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent(${JSON.stringify(userBasePath ?? "mediacache")}).path,`);
+    swiftLines.push(`    maxSizeBytes: ${maxSize} * 1024 * 1024,`);
+    if (maxConcurrent > 0) swiftLines.push(`    maxConcurrentDownloads: ${maxConcurrent},`);
+    if (ttlDays > 0) swiftLines.push(`    defaultTTL: ${ttlDays * 86_400}, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""}`);
+    if (layout !== "mirror") swiftLines.push(`    layout: .${layout},`);
+    if (defaultNaming !== "original") swiftLines.push(`    defaultNaming: .${defaultNaming},`);
+    swiftLines.push(`    evictionPolicy: ${eviction === "custom" ? "MyEvictionPolicy()" : `BuiltInEvictionPolicy(${swiftEviction[eviction] ?? ".decay"})`},`);
+    swiftLines.push(`    defaultStrategy: .${swiftStrategy},`);
+    if (ctx.toggles.ignoreServerHeaders) swiftLines.push(`    ignoreServerHeaders: true,`);
+    if (includeQS) swiftLines.push(`    includeQueryString: true,`);
+    if (cleanupMin > 0) swiftLines.push(`    cleanupIntervalMs: ${cleanupMin} * 60_000,`);
+    if (debug) swiftLines.push(`    debug: true,`);
+    const retryLine = buildRetryEntry(ctx, "swift", 4);
+    if (retryLine) swiftLines.push(retryLine + ",");
+    // Drop the trailing comma on the final entry for valid Swift.
+    if (swiftLines.length > 0) {
+      swiftLines[swiftLines.length - 1] = swiftLines[swiftLines.length - 1].replace(/,$/, "");
+    }
     return {
       install: "// Add MediaCacheKit via Swift Package Manager\n// .package(url: \"https://github.com/.../MediaCacheKit\", from: \"1.0.0\")",
       init: `import MediaCacheKit
 
 let config = CacheConfig(
-    basePath: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("mediacache").path,
-    maxSizeBytes: ${maxSize} * 1024 * 1024,
-    evictionPolicy: ${eviction === "custom" ? "MyEvictionPolicy()" : `BuiltInEvictionPolicy(${swiftEviction[eviction] ?? ".decay"})`},
-    defaultStrategy: .${swiftStrategy}${swiftIgnore}
+${swiftLines.join("\n")}
 )
 let cache = MediaCache(config: config)`,
       usage: `let result = try cache.get("https://cdn.example.com/image.jpg")
@@ -962,18 +1493,35 @@ let player = AVPlayer(playerItem: playerItem)`,
       lru: "LRUEvictionPolicy()", lfu: "LFUEvictionPolicy()",
       decay: "DecayEvictionPolicy()", custom: "MyEvictionPolicy()",
     };
-    const ktIgnore = ctx.toggles.ignoreServerHeaders ? ",\n    ignoreServerHeaders = true" : "";
+    const ktLines: string[] = [];
+    if (cacheName) ktLines.push(`    name = ${JSON.stringify(cacheName)},`);
+    ktLines.push(`    basePath = context.cacheDir.absolutePath + "/${userBasePath ?? "mediacache"}",`);
+    ktLines.push(`    maxSizeBytes = ${maxSize}L * 1024 * 1024,`);
+    if (maxConcurrent > 0) ktLines.push(`    maxConcurrentDownloads = ${maxConcurrent},`);
+    if (ttlDays > 0) ktLines.push(`    defaultTTL = ${ttlDays * 86_400}L, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""}`);
+    if (layout !== "mirror") ktLines.push(`    layout = StorageLayout.${layout.toUpperCase()},`);
+    if (defaultNaming !== "original") ktLines.push(`    defaultNaming = NamingStrategy.${defaultNaming.toUpperCase()},`);
+    ktLines.push(`    evictionPolicy = ${ktEviction[eviction] ?? "DecayEvictionPolicy()"},`);
+    ktLines.push(`    defaultStrategy = CacheStrategy.${strategy.replace(/-/g, "_").toUpperCase()},`);
+    if (ctx.toggles.ignoreServerHeaders) ktLines.push(`    ignoreServerHeaders = true,`);
+    if (includeQS) ktLines.push(`    includeQueryString = true,`);
+    if (cleanupMin > 0) ktLines.push(`    cleanupIntervalMs = ${cleanupMin}L * 60_000,`);
+    if (debug) ktLines.push(`    debug = true,`);
+    const ktRetry = buildRetryEntry(ctx, "kotlin", 4);
+    if (ktRetry) ktLines.push(ktRetry + ",");
+    if (ktLines.length > 0) {
+      ktLines[ktLines.length - 1] = ktLines[ktLines.length - 1].replace(/,$/, "");
+    }
     return {
       install: '// Add to build.gradle.kts:\nimplementation("com.mediacache:mediacache-android:1.0.0")',
       init: `import com.mediacache.MediaCache
 import com.mediacache.CacheConfig
 import com.mediacache.CacheStrategy
+import com.mediacache.StorageLayout
+import com.mediacache.NamingStrategy
 
 val config = CacheConfig(
-    basePath = context.cacheDir.absolutePath + "/mediacache",
-    maxSizeBytes = ${maxSize}L * 1024 * 1024,
-    evictionPolicy = ${ktEviction[eviction] ?? "DecayEvictionPolicy()"},
-    defaultStrategy = CacheStrategy.${strategy.replace(/-/g, "_").toUpperCase()}${ktIgnore}
+${ktLines.join("\n")}
 )
 val cache = MediaCache(config)`,
       usage: `val result = cache.get("https://cdn.example.com/image.jpg")
@@ -987,17 +1535,33 @@ player.setMediaItem(mediaItem)`,
     };
   }
 
-  const cppIgnore = ctx.toggles.ignoreServerHeaders ? "\nconfig.ignore_server_headers = true;" : "";
+  const cppExtras: string[] = [];
+  if (cacheName) cppExtras.push(`config.name = ${JSON.stringify(cacheName)};`);
+  if (maxConcurrent > 0) cppExtras.push(`config.max_concurrent_downloads = ${maxConcurrent};`);
+  if (ttlDays > 0) cppExtras.push(`config.default_ttl = ${ttlDays * 86_400}; // ${ttlDays} day${ttlDays !== 1 ? "s" : ""}`);
+  if (layout !== "mirror") cppExtras.push(`config.layout = MC_LAYOUT_${layout.toUpperCase()};`);
+  if (defaultNaming !== "original") cppExtras.push(`config.default_naming = MC_NAMING_${defaultNaming.toUpperCase()};`);
+  if (ctx.toggles.ignoreServerHeaders) cppExtras.push("config.ignore_server_headers = true;");
+  if (includeQS) cppExtras.push("config.include_query_string = true;");
+  if (cleanupMin > 0) cppExtras.push(`config.cleanup_interval_ms = ${cleanupMin}LL * 60000;`);
+  if (debug) cppExtras.push("config.debug = true;");
+  const cppRetry = buildRetryEntry(ctx, "cpp", 0);
+  if (cppRetry) {
+    // Strip the leading ".retry = " object-syntax for free-style assignment.
+    const retryBody = cppRetry.replace(/^\.retry = mc::RetryConfig\{\n/, "").replace(/\n\}$/, "").replace(/^  /gm, "    ");
+    cppExtras.push(`config.retry = mc::RetryConfig{\n${retryBody}\n};`);
+  }
+  const cppExtrasBlock = cppExtras.length > 0 ? "\n" + cppExtras.join("\n") : "";
   // Desktop C++
   return {
     install: "# Build libmediacache from source\ncmake -B build && cmake --build build",
     init: `#include "mediacache/mediacache.h"
 
 mc_config_t config{};
-config.base_path = "/tmp/mediacache";
+config.base_path = ${JSON.stringify(userBasePath ?? "/tmp/mediacache")};
 config.max_size_bytes = ${maxSize}LL * 1024 * 1024;
 config.default_strategy = ${cppStrategyMap[strategy] ?? "MC_STRATEGY_CACHE_FIRST"};
-config.eviction_policy = ${evictionMap[eviction] ?? "MC_EVICTION_DECAY"};${cppIgnore}
+config.eviction_policy = ${evictionMap[eviction] ?? "MC_EVICTION_DECAY"};${cppExtrasBlock}
 
 mc_cache_t cache = mc_create(&config);`,
     usage: `mc_get_options_t opts{};
@@ -1047,16 +1611,49 @@ function generateHybridCode(ctx: ConfigContext): GeneratedCode {
     }
 
     const ttlDays = ctx.numbers.defaultTTL ?? 0;
+    const layout = ctx.singleSelections.layout ?? "mirror";
+    const defaultNaming = ctx.singleSelections.defaultNaming ?? "original";
+    const includeQS = ctx.toggles.includeQueryString;
+    const debug = ctx.toggles.debug;
+    const cleanupMin = ctx.numbers.cleanupInterval ?? 0;
+    const cacheName = getText(ctx, "name");
+    const userBasePath = getText(ctx, "basePath");
+    const rnLocation = ctx.singleSelections.rnLocation ?? "cache";
 
-    const jsExtras: string[] = [];
-    if (ttlDays > 0) jsExtras.push(`      defaultTTL: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
-    if (ctx.toggles.ignoreServerHeaders) jsExtras.push(`      ignoreServerHeaders: true,`);
-    const jsExtraBlock = jsExtras.length > 0 ? "\n" + jsExtras.join("\n") : "";
+    const maxConcurrent = ctx.numbers.maxConcurrent ?? 0;
 
-    const nativeExtras: string[] = [];
-    if (ttlDays > 0) nativeExtras.push(`      defaultTTL: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
-    if (ctx.toggles.ignoreServerHeaders) nativeExtras.push(`      ignoreServerHeaders: true,`);
-    const nativeExtraBlock = nativeExtras.length > 0 ? "\n" + nativeExtras.join("\n") : "";
+    const sharedExtras = (indent: string): string[] => {
+      const lines: string[] = [];
+      if (cacheName) lines.push(`${indent}name: ${JSON.stringify(cacheName)},`);
+      if (userBasePath) lines.push(`${indent}basePath: ${JSON.stringify(userBasePath)},`);
+      if (layout !== "mirror") lines.push(`${indent}layout: "${layout}",`);
+      if (defaultNaming !== "original") lines.push(`${indent}defaultNaming: "${defaultNaming}",`);
+      if (ttlDays > 0) lines.push(`${indent}defaultTTL: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
+      if (maxConcurrent > 0) lines.push(`${indent}maxConcurrentDownloads: ${maxConcurrent},`);
+      if (cleanupMin > 0) lines.push(`${indent}cleanupIntervalMs: ${cleanupMin} * 60_000,`);
+      if (ctx.toggles.ignoreServerHeaders) lines.push(`${indent}ignoreServerHeaders: true,`);
+      if (includeQS) lines.push(`${indent}includeQueryString: true,`);
+      if (debug) lines.push(`${indent}debug: true,`);
+      const retryLine = buildRetryEntry(ctx, "js", indent.length);
+      if (retryLine) lines.push(retryLine);
+      return lines;
+    };
+
+    const nativeOnly = (indent: string): string[] => {
+      const lines: string[] = [];
+      lines.push(`${indent}location: "${rnLocation}", // cache | files | documents`);
+      return lines;
+    };
+
+    const jsExtraBlock = (() => {
+      const lines = sharedExtras("      ");
+      return lines.length > 0 ? "\n" + lines.join("\n") : "";
+    })();
+
+    const nativeExtraBlock = (() => {
+      const lines = [...nativeOnly("      "), ...sharedExtras("      ")];
+      return lines.length > 0 ? "\n" + lines.join("\n") : "";
+    })();
 
     function jsBackendBlock(platform: string): string {
       return `    ${platform}: () => createJSBackend({
@@ -1105,19 +1702,39 @@ console.log(result.fromCache);`,
   }
 
   if (p === "flutter") {
-    const flutterIgnore = ctx.toggles.ignoreServerHeaders ? "\n    ignoreServerHeaders: true," : "";
+    const cacheName = getText(ctx, "name");
+    const userBasePath = getText(ctx, "basePath");
+    const layout = ctx.singleSelections.layout ?? "mirror";
+    const defaultNaming = ctx.singleSelections.defaultNaming ?? "original";
+    const ttlDays = ctx.numbers.defaultTTL ?? 0;
+    const cleanupMin = ctx.numbers.cleanupInterval ?? 0;
+    const maxConcurrent = ctx.numbers.maxConcurrent ?? 0;
+    const flutterLines: string[] = [];
+    if (cacheName) flutterLines.push(`    name: ${JSON.stringify(cacheName)},`);
+    flutterLines.push(`    basePath: ${JSON.stringify(userBasePath ?? "mediacache")},`);
+    flutterLines.push(`    maxSizeBytes: ${maxSize} * 1024 * 1024,`);
+    if (maxConcurrent > 0) flutterLines.push(`    maxConcurrentDownloads: ${maxConcurrent},`);
+    if (layout !== "mirror") flutterLines.push(`    layout: StorageLayout.${layout},`);
+    if (defaultNaming !== "original") flutterLines.push(`    defaultNaming: NamingStrategy.${defaultNaming},`);
+    flutterLines.push(`    evictionPolicy: EvictionPolicyType.${eviction},`);
+    flutterLines.push(`    defaultStrategy: CacheStrategy.${strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())},`);
+    if (ttlDays > 0) flutterLines.push(`    defaultTTL: const Duration(days: ${ttlDays}),`);
+    if (cleanupMin > 0) flutterLines.push(`    cleanupInterval: const Duration(minutes: ${cleanupMin}),`);
+    if (ctx.toggles.ignoreServerHeaders) flutterLines.push(`    ignoreServerHeaders: true,`);
+    if (ctx.toggles.includeQueryString) flutterLines.push(`    includeQueryString: true,`);
+    if (ctx.toggles.debug) flutterLines.push(`    debug: true,`);
+    const dartRetry = buildRetryEntry(ctx, "dart", 4);
+    if (dartRetry) flutterLines.push(dartRetry + ",");
     return {
       install: `# pubspec.yaml
 dependencies:
   flutter_media_cache: ^1.0.0`,
       init: `import 'package:flutter_media_cache/flutter_media_cache.dart';
 
+// Flutter cache plugin targets iOS + Android only.
 final cache = await MediaCache.create(
   config: CacheConfig(
-    basePath: 'mediacache',
-    maxSizeBytes: ${maxSize} * 1024 * 1024,
-    evictionPolicy: EvictionPolicyType.${eviction},
-    defaultStrategy: CacheStrategy.${strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())},${flutterIgnore}
+${flutterLines.join("\n")}
   ),
 );`,
       usage: `final result = await cache.get('https://cdn.example.com/image.jpg');
@@ -1128,17 +1745,37 @@ print(result.src);`,
   }
 
   if (p === "ionic") {
-    const ionicIgnore = ctx.toggles.ignoreServerHeaders ? '\n  ignoreServerHeaders: true,' : "";
+    const cacheName = getText(ctx, "name");
+    const userBasePath = getText(ctx, "basePath");
+    const layout = ctx.singleSelections.layout ?? "mirror";
+    const defaultNaming = ctx.singleSelections.defaultNaming ?? "original";
+    const ttlDays = ctx.numbers.defaultTTL ?? 0;
+    const cleanupMin = ctx.numbers.cleanupInterval ?? 0;
+    const maxConcurrent = ctx.numbers.maxConcurrent ?? 0;
+    const ionicLines: string[] = [];
+    if (cacheName) ionicLines.push(`  name: ${JSON.stringify(cacheName)},`);
+    if (userBasePath) ionicLines.push(`  basePath: ${JSON.stringify(userBasePath)},`);
+    ionicLines.push(`  maxSizeBytes: ${maxSize} * 1024 * 1024,`);
+    if (maxConcurrent > 0) ionicLines.push(`  maxConcurrentDownloads: ${maxConcurrent},`);
+    if (layout !== "mirror") ionicLines.push(`  layout: "${layout}",`);
+    if (defaultNaming !== "original") ionicLines.push(`  defaultNaming: "${defaultNaming}",`);
+    ionicLines.push(`  defaultStrategy: "${strategy}",`);
+    ionicLines.push(`  evictionPolicy: "${eviction}",`);
+    if (ttlDays > 0) ionicLines.push(`  defaultTTL: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
+    if (cleanupMin > 0) ionicLines.push(`  cleanupIntervalMs: ${cleanupMin} * 60_000,`);
+    if (ctx.toggles.ignoreServerHeaders) ionicLines.push(`  ignoreServerHeaders: true,`);
+    if (ctx.toggles.includeQueryString) ionicLines.push(`  includeQueryString: true,`);
+    if (ctx.toggles.debug) ionicLines.push(`  debug: true,`);
+    const ionicRetry = buildRetryEntry(ctx, "js", 2);
+    if (ionicRetry) ionicLines.push(ionicRetry);
     return {
       install: "npm install capacitor-media-cache",
       init: `import { MediaCachePlugin } from 'capacitor-media-cache';
 
 await MediaCachePlugin.initialize({
-  maxSizeBytes: ${maxSize} * 1024 * 1024,
-  defaultStrategy: "${strategy}",
-  evictionPolicy: "${eviction}",${ionicIgnore}
+${ionicLines.join("\n")}
   web: {
-    storage: new IndexedDBStorageAdapter({ dbName: "ionic-cache" }),
+    storage: new IndexedDBStorageAdapter({ dbName: ${JSON.stringify(cacheName ?? "ionic-cache")} }),
   },
 });`,
       usage: `const result = await MediaCachePlugin.get({ url: "https://cdn.example.com/image.jpg" });
@@ -1298,6 +1935,229 @@ function ToggleSwitch({
   );
 }
 
+function TextInput({
+  opt,
+  value,
+  onChange,
+}: {
+  opt: TextOption;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const isMulti = opt.placeholder.includes("\n");
+  return (
+    <div className="cfg-text-input">
+      <label className="cfg-text-label">
+        <span className="cfg-text-icon">{opt.icon}</span>
+        <span>{opt.label}</span>
+      </label>
+      {isMulti ? (
+        <textarea
+          className={`cfg-text-field${opt.monospace ? " mono" : ""}`}
+          rows={3}
+          value={value}
+          placeholder={opt.placeholder}
+          onChange={(e) => onChange(e.target.value)}
+          spellCheck={false}
+        />
+      ) : (
+        <input
+          type="text"
+          className={`cfg-text-field${opt.monospace ? " mono" : ""}`}
+          value={value}
+          placeholder={opt.placeholder}
+          onChange={(e) => onChange(e.target.value)}
+          spellCheck={false}
+        />
+      )}
+      {opt.helper && <p className="cfg-text-helper">{opt.helper}</p>}
+    </div>
+  );
+}
+
+function RetrySection({
+  toggles,
+  numbers,
+  singleSelections,
+  onToggle,
+  onNumberChange,
+  onSelect,
+}: {
+  toggles: Record<string, boolean>;
+  numbers: Record<string, number>;
+  singleSelections: Record<string, string>;
+  onToggle: (id: string) => void;
+  onNumberChange: (id: string, v: number) => void;
+  onSelect: (sectionId: string, choiceId: string) => void;
+}) {
+  const enabled = toggles.retryEnabled ?? RETRY_DEFAULTS.enabled;
+  const onReconnect = toggles.retryOnReconnect ?? RETRY_DEFAULTS.retryOnReconnect;
+  const maxReconnect = numbers.maxReconnectRetries ?? RETRY_DEFAULTS.maxReconnectRetries;
+  const reconnectSec = numbers.reconnectWaitSec ?? RETRY_DEFAULTS.reconnectWaitSec;
+  const maxHttp = numbers.maxRetriesHttp ?? RETRY_DEFAULTS.maxRetriesHttp;
+  const backoff = singleSelections.backoff ?? RETRY_DEFAULTS.backoff;
+
+  return (
+    <div className="cfg-section cfg-retry">
+      <div className="cfg-section-header">
+        <span className="cfg-section-icon">{"\uD83D\uDD01"}</span>
+        <div>
+          <h3 className="cfg-section-title">Retry &amp; Reconnect</h3>
+          <p className="cfg-section-desc">
+            Two independent lanes share one config. <strong>Transport lane</strong> (offline / DNS / TCP reset) is
+            <em> on by default</em>; <strong>HTTP lane</strong> (4xx / 5xx) is <em>off by default</em>.
+          </p>
+        </div>
+      </div>
+
+      <div className="cfg-toggle-inline" onClick={() => onToggle("retryEnabled")}>
+        <div className={`cfg-switch small${enabled ? " on" : ""}`}>
+          <div className="cfg-switch-thumb" />
+        </div>
+        <div>
+          <span>Retry master switch</span>
+          <p className="cfg-toggle-desc">When off, the engine performs a single attempt and surfaces the original error.</p>
+        </div>
+      </div>
+
+      {enabled && (
+        <div className="cfg-retry-lanes">
+          {/* ── Transport lane ─────────────────────────── */}
+          <div className="cfg-retry-lane">
+            <div className="cfg-retry-lane-header">
+              <span className="cfg-retry-lane-tag tag-transport">Transport lane</span>
+              <span className="cfg-retry-lane-default">on by default</span>
+            </div>
+            <p className="cfg-retry-lane-desc">
+              Failures with no HTTP status (offline, DNS, TCP reset). On reconnect, the engine waits for the runtime to
+              come back online before each attempt.
+            </p>
+
+            <div className="cfg-toggle-inline" onClick={() => onToggle("retryOnReconnect")}>
+              <div className={`cfg-switch small${onReconnect ? " on" : ""}`}>
+                <div className="cfg-switch-thumb" />
+              </div>
+              <div>
+                <span>Wait for <code>online</code> event between attempts</span>
+                <p className="cfg-toggle-desc">When off, transport retries fire immediately (only respect the backoff curve).</p>
+              </div>
+            </div>
+
+            <div className="cfg-numbers-grid">
+              <NumberStepper
+                opt={{ id: "maxReconnectRetries", label: "Max reconnect retries (\u22121 = unlimited)", icon: "#", value: RETRY_DEFAULTS.maxReconnectRetries, min: -1, max: 20, step: 1 }}
+                value={maxReconnect}
+                onChange={(v) => onNumberChange("maxReconnectRetries", v)}
+              />
+              <NumberStepper
+                opt={{ id: "reconnectWaitSec", label: "Max wait per attempt (s, \u22121 = forever)", icon: "\u23F1\uFE0F", value: RETRY_DEFAULTS.reconnectWaitSec, min: -1, max: 600, step: 5, unit: "s" }}
+                value={reconnectSec}
+                onChange={(v) => onNumberChange("reconnectWaitSec", v)}
+              />
+            </div>
+            <p className="cfg-text-helper">
+              {maxReconnect < 0 ? "Unbounded retries" : `Up to ${maxReconnect} reconnect attempt${maxReconnect === 1 ? "" : "s"}`}
+              {" \u00B7 "}
+              {reconnectSec < 0 ? "wait forever for connectivity" : `wait at most ${reconnectSec}s per attempt`}.
+            </p>
+          </div>
+
+          {/* ── HTTP lane ──────────────────────────────── */}
+          <div className="cfg-retry-lane">
+            <div className="cfg-retry-lane-header">
+              <span className="cfg-retry-lane-tag tag-http">HTTP lane</span>
+              <span className="cfg-retry-lane-default">off by default</span>
+            </div>
+            <p className="cfg-retry-lane-desc">
+              Failures with an HTTP status. Default is <code>0</code> retries \u2014 4xx / 5xx surface immediately. Bump to opt
+              in. <code>408 / 429 / 5xx</code> are retried; other 4xx are not (use <code>perStatusCode</code> to override).
+            </p>
+
+            <div className="cfg-numbers-grid">
+              <NumberStepper
+                opt={{ id: "maxRetriesHttp", label: "Max HTTP retries (0 = disabled)", icon: "#", value: RETRY_DEFAULTS.maxRetriesHttp, min: 0, max: 10, step: 1 }}
+                value={maxHttp}
+                onChange={(v) => onNumberChange("maxRetriesHttp", v)}
+              />
+            </div>
+            <p className="cfg-text-helper">
+              {maxHttp === 0 ? "HTTP retries disabled \u2014 errors propagate on first attempt." : `Up to ${maxHttp} retry attempt${maxHttp === 1 ? "" : "s"} on retryable HTTP errors.`}
+            </p>
+          </div>
+
+          {/* ── Backoff (shared) ───────────────────────── */}
+          <div className="cfg-retry-lane cfg-retry-lane-shared">
+            <div className="cfg-retry-lane-header">
+              <span className="cfg-retry-lane-tag tag-shared">Backoff curve</span>
+              <span className="cfg-retry-lane-default">shared by both lanes</span>
+            </div>
+            <p className="cfg-retry-lane-desc">
+              Both lanes use the same backoff formula. <code>jitter</code> adds &plusmn;{Math.round((numbers.backoffJitter ?? RETRY_DEFAULTS.backoffJitter) * 100)}% randomness to avoid thundering herds.
+            </p>
+
+            <div className="cfg-pills">
+              {RETRY_BACKOFF_CHOICES.map((c) => (
+                <button
+                  key={c.id}
+                  className={`cfg-pill${backoff === c.id ? " selected" : ""}`}
+                  onClick={() => onSelect("backoff", c.id)}
+                  title={c.description}
+                >
+                  {c.icon && <span className="cfg-pill-icon">{c.icon}</span>}
+                  <span>{c.label}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="cfg-numbers-grid">
+              <NumberStepper
+                opt={{ id: "backoffDelayMs", label: "Base delay (ms)", icon: "\u23F1\uFE0F", value: RETRY_DEFAULTS.backoffDelayMs, min: 100, max: 30_000, step: 100, unit: "ms" }}
+                value={numbers.backoffDelayMs ?? RETRY_DEFAULTS.backoffDelayMs}
+                onChange={(v) => onNumberChange("backoffDelayMs", v)}
+              />
+              <NumberStepper
+                opt={{ id: "maxBackoffDelayMs", label: "Max delay (ms)", icon: "\uD83C\uDF21\uFE0F", value: RETRY_DEFAULTS.maxBackoffDelayMs, min: 1000, max: 600_000, step: 1000, unit: "ms" }}
+                value={numbers.maxBackoffDelayMs ?? RETRY_DEFAULTS.maxBackoffDelayMs}
+                onChange={(v) => onNumberChange("maxBackoffDelayMs", v)}
+              />
+              <NumberStepper
+                opt={{ id: "backoffJitter", label: "Jitter (0\u20131)", icon: "\uD83C\uDFB2", value: RETRY_DEFAULTS.backoffJitter, min: 0, max: 1, step: 0.05 }}
+                value={numbers.backoffJitter ?? RETRY_DEFAULTS.backoffJitter}
+                onChange={(v) => onNumberChange("backoffJitter", v)}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StickyHeader({
+  icon,
+  title,
+  subtitle,
+  variant,
+}: {
+  icon: string;
+  title: string;
+  subtitle?: string;
+  variant: "cache" | "item";
+}) {
+  return (
+    <div className={`cfg-sticky-bar cfg-sticky-${variant}`}>
+      <span className="cfg-sticky-icon">{icon}</span>
+      <div className="cfg-sticky-text">
+        <div className="cfg-sticky-title">{title}</div>
+        {subtitle && <div className="cfg-sticky-subtitle">{subtitle}</div>}
+      </div>
+      <span className={`cfg-sticky-tag tag-${variant}`}>
+        {variant === "cache" ? "MediaCacheConfig" : "GetOptions / PutOptions"}
+      </span>
+    </div>
+  );
+}
+
 function CodePanel({ code, label }: { code: string; label: string }) {
   const [copied, setCopied] = useState(false);
   const handleCopy = useCallback(() => {
@@ -1428,12 +2288,23 @@ export function ConfiguratorPage() {
 
   const [singleSelections, setSingleSelections] = useState<Record<string, string>>(() => {
     const defaults: Record<string, string> = {};
-    for (const s of [...JS_FEATURES, ...NATIVE_FEATURES, RETRY_BACKOFF, PER_ITEM_STRATEGIES]) {
+    for (const s of [
+      ...JS_FEATURES,
+      ...NATIVE_FEATURES,
+      PER_ITEM_STRATEGIES,
+      STORAGE_LAYOUT,
+      DEFAULT_NAMING,
+      RN_LOCATION,
+      PER_ITEM_NAMING,
+      PER_ITEM_PRIORITY,
+      PER_ITEM_CREDENTIALS,
+    ]) {
       const def = s.choices.find((c) => c.isDefault);
       defaults[s.id] = def?.id ?? s.choices[0]?.id ?? "";
     }
     defaults.iosBackend = "native";
     defaults.androidBackend = "native";
+    defaults.backoff = RETRY_DEFAULTS.backoff;
     return defaults;
   });
 
@@ -1446,10 +2317,17 @@ export function ConfiguratorPage() {
     for (const f of TOGGLE_FEATURES) t[f.id] = f.enabled;
     t.perItemPinned = false;
     t.perItemIgnoreHeaders = false;
+    t.perItemIncludeQueryString = false;
     t.ignoreServerHeaders = false;
+    t.includeQueryString = false;
+    t.debug = false;
     t.serviceWorker = false;
+    t.retryEnabled = RETRY_DEFAULTS.enabled;
+    t.retryOnReconnect = RETRY_DEFAULTS.retryOnReconnect;
     return t;
   });
+
+  const [texts, setTexts] = useState<Record<string, string>>({});
 
   const [numbers, setNumbers] = useState<Record<string, number>>(() => {
     const n: Record<string, number> = {};
@@ -1460,12 +2338,18 @@ export function ConfiguratorPage() {
     n[DECAY_HALFLIFE_OPTION.id] = DECAY_HALFLIFE_OPTION.value;
     for (const d of DECAY_WEIGHT_OPTIONS) n[d.id] = d.value;
     n.perItemTtl = 0;
+    n.maxRetriesHttp = RETRY_DEFAULTS.maxRetriesHttp;
+    n.maxReconnectRetries = RETRY_DEFAULTS.maxReconnectRetries;
+    n.reconnectWaitSec = RETRY_DEFAULTS.reconnectWaitSec;
+    n.backoffDelayMs = RETRY_DEFAULTS.backoffDelayMs;
+    n.maxBackoffDelayMs = RETRY_DEFAULTS.maxBackoffDelayMs;
+    n.backoffJitter = RETRY_DEFAULTS.backoffJitter;
     return n;
   });
 
   const ctx: ConfigContext = useMemo(
-    () => ({ platform, targetPlatforms, singleSelections, multiSelections, toggles, numbers }),
-    [platform, targetPlatforms, singleSelections, multiSelections, toggles, numbers],
+    () => ({ platform, targetPlatforms, singleSelections, multiSelections, toggles, numbers, texts }),
+    [platform, targetPlatforms, singleSelections, multiSelections, toggles, numbers, texts],
   );
 
   const jsActive = isJsCore(ctx);
@@ -1495,10 +2379,26 @@ export function ConfiguratorPage() {
     setNumbers((prev) => ({ ...prev, [id]: value }));
   }, []);
 
+  const handleTextChange = useCallback((id: string, value: string) => {
+    setTexts((prev) => ({ ...prev, [id]: value }));
+  }, []);
+
   const handleTargetToggle = useCallback((id: string) => {
     setTargetPlatforms((prev) =>
       prev.includes(id) ? prev.filter((t) => t !== id) : [...prev, id],
     );
+  }, []);
+
+  const handlePlatformSwitch = useCallback((id: string) => {
+    setPlatform(id);
+    // Flutter has no Web target — drop it from the active target set
+    // so the user never sees an invalid combination.
+    if (id === "flutter") {
+      setTargetPlatforms((prev) => {
+        const filtered = prev.filter((t) => t !== "web");
+        return filtered.length > 0 ? filtered : ["ios", "android"];
+      });
+    }
   }, []);
 
   const setTtlMode = useCallback((mode: TtlMode) => {
@@ -1549,7 +2449,7 @@ export function ConfiguratorPage() {
                     <button
                       key={p.id}
                       className={`cfg-pill cfg-pill-platform${platform === p.id ? " selected" : ""}`}
-                      onClick={() => setPlatform(p.id)}
+                      onClick={() => handlePlatformSwitch(p.id)}
                       title={p.description}
                     >
                       <span className="cfg-pill-icon">{p.icon}</span>
@@ -1573,7 +2473,7 @@ export function ConfiguratorPage() {
                 <span className="cfg-section-mode">pick many</span>
               </div>
               <div className="cfg-pills">
-                {HYBRID_TARGETS.map((t) => (
+                {allowedHybridTargets(platform).map((t) => (
                   <button
                     key={t.id}
                     className={`cfg-pill${targetPlatforms.includes(t.id) ? " selected" : ""}`}
@@ -1631,7 +2531,54 @@ export function ConfiguratorPage() {
             </div>
           </div>
 
-          <div className="cfg-divider"><span>Configuration</span></div>
+          <StickyHeader
+            icon={"\u2699\uFE0F"}
+            title="Cache Init Options"
+            subtitle="Set once when you create the cache \u2014 applies to every entry by default"
+            variant="cache"
+          />
+
+          {/* Identity & path (name, basePath, location) */}
+          <div className="cfg-section">
+            <div className="cfg-section-header">
+              <span className="cfg-section-icon">{"\uD83C\uDFF7\uFE0F"}</span>
+              <div>
+                <h3 className="cfg-section-title">Identity &amp; Path</h3>
+                <p className="cfg-section-desc">Cache name (used as a namespace) and where files live on disk.</p>
+              </div>
+            </div>
+            <div className="cfg-text-grid">
+              {CACHE_TEXT_OPTIONS.map((opt) => (
+                <TextInput
+                  key={opt.id}
+                  opt={opt}
+                  value={texts[opt.id] ?? ""}
+                  onChange={(v) => handleTextChange(opt.id, v)}
+                />
+              ))}
+            </div>
+            {ctx.platform === "react-native" && (
+              <div style={{ marginTop: 12 }}>
+                <PillPicker
+                  section={RN_LOCATION}
+                  selected={singleSelections.rnLocation ?? "cache"}
+                  onSelect={(id) => handleSingleSelect("rnLocation", id)}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Storage Layout & Default Naming */}
+          <PillPicker
+            section={STORAGE_LAYOUT}
+            selected={singleSelections.layout ?? "mirror"}
+            onSelect={(id) => handleSingleSelect("layout", id)}
+          />
+          <PillPicker
+            section={DEFAULT_NAMING}
+            selected={singleSelections.defaultNaming ?? "original"}
+            onSelect={(id) => handleSingleSelect("defaultNaming", id)}
+          />
 
           {/* Global number options */}
           <div className="cfg-section">
@@ -1639,7 +2586,7 @@ export function ConfiguratorPage() {
               <span className="cfg-section-icon">{"\u2699\uFE0F"}</span>
               <div>
                 <h3 className="cfg-section-title">General</h3>
-                <p className="cfg-section-desc">Cache size, concurrency, and TTL</p>
+                <p className="cfg-section-desc">Cache size, concurrency, TTL, and cleanup interval</p>
               </div>
             </div>
             <div className="cfg-numbers-grid">
@@ -1663,6 +2610,26 @@ export function ConfiguratorPage() {
               <div>
                 <span>Ignore Server Cache Headers</span>
                 <p className="cfg-toggle-desc">Bypass Cache-Control / Expires headers globally. Content is cached indefinitely unless you set an explicit TTL.</p>
+              </div>
+            </div>
+
+            <div className="cfg-toggle-inline" onClick={() => handleToggle("includeQueryString")}>
+              <div className={`cfg-switch small${toggles.includeQueryString ? " on" : ""}`}>
+                <div className="cfg-switch-thumb" />
+              </div>
+              <div>
+                <span>Include query string in cache key</span>
+                <p className="cfg-toggle-desc">When off, <code>?v=2</code> and <code>?t=cached</code> hit the same entry. Turn on for signed URLs or per-query variants.</p>
+              </div>
+            </div>
+
+            <div className="cfg-toggle-inline" onClick={() => handleToggle("debug")}>
+              <div className={`cfg-switch small${toggles.debug ? " on" : ""}`}>
+                <div className="cfg-switch-thumb" />
+              </div>
+              <div>
+                <span>Debug logging</span>
+                <p className="cfg-toggle-desc">Verbose log output from the cache engine. Native platforms route this through <code>os_log</code> / <code>android.util.Log</code>.</p>
               </div>
             </div>
 
@@ -1792,14 +2759,85 @@ export function ConfiguratorPage() {
 
           {/* Native features */}
           {nativeActive &&
-            NATIVE_FEATURES.map((section) => (
-              <PillPicker
-                key={section.id}
-                section={section}
-                selected={singleSelections[section.id] ?? ""}
-                onSelect={(id) => handleSingleSelect(section.id, id)}
-              />
-            ))}
+            NATIVE_FEATURES.map((section) => {
+              const isNativeEviction = section.id === "native-eviction";
+              const nativePolicy = singleSelections["native-eviction"] ?? "decay";
+              const isNativeDecay = isNativeEviction && nativePolicy === "decay";
+              return (
+                <div key={section.id}>
+                  <PillPicker
+                    section={section}
+                    selected={singleSelections[section.id] ?? ""}
+                    onSelect={(id) => handleSingleSelect(section.id, id)}
+                  />
+                  {isNativeEviction && (
+                    <div className="cfg-eviction-explainer">
+                      <div className="cfg-explainer-grid">
+                        <div className={`cfg-explainer-card${nativePolicy === "decay" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "decay")}>
+                          <strong>Decay</strong> <span className="cfg-explainer-default">default</span> \u2014 C++ core mirrors the JS algorithm: time-weighted decay with a configurable half-life. Each access boosts the score; size/age weights tune the trade-off.
+                        </div>
+                        <div className={`cfg-explainer-card${nativePolicy === "lru" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "lru")}>
+                          <strong>LRU</strong> \u2014 Evicts the entry that was <em>accessed longest ago</em>. Fast, predictable, no tuning needed.
+                        </div>
+                        <div className={`cfg-explainer-card${nativePolicy === "lfu" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "lfu")}>
+                          <strong>LFU</strong> \u2014 Evicts the entry with the <em>fewest total accesses</em>. Keeps permanently-popular items.
+                        </div>
+                        <div className={`cfg-explainer-card${nativePolicy === "custom" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "custom")}>
+                          <strong>Custom</strong> \u2014 Implement <code>IEvictionPolicy</code> in C++ and register via <code>mc_set_eviction_policy</code>.
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                  {isNativeDecay && (
+                    <div className="cfg-section cfg-decay-config">
+                      <div className="cfg-section-header">
+                        <span className="cfg-section-icon">{"\u2699\uFE0F"}</span>
+                        <div>
+                          <h3 className="cfg-section-title">Decay Settings (C++ core)</h3>
+                          <p className="cfg-section-desc">
+                            Same algorithm as the JS core \u2014 <code>score \u00D7 exp(weight \u00D7 value)</code>.
+                            Lowest score evicts first; weights multiply the score (positive protects, negative penalises).
+                          </p>
+                        </div>
+                      </div>
+                      <div className="cfg-numbers-grid">
+                        <NumberStepper
+                          opt={DECAY_HALFLIFE_OPTION}
+                          value={numbers.decayHalfLife ?? 7}
+                          onChange={(v) => handleNumberChange("decayHalfLife", v)}
+                        />
+                        <div className="cfg-decay-hint">
+                          After {numbers.decayHalfLife ?? 7} day{(numbers.decayHalfLife ?? 7) !== 1 ? "s" : ""} without access, an entry's base score drops to 50%.
+                        </div>
+                      </div>
+                      <div className="cfg-numbers-grid">
+                        {DECAY_WEIGHT_OPTIONS.map((opt) => (
+                          <div key={opt.id} className="cfg-decay-weight-row">
+                            <NumberStepper
+                              opt={opt}
+                              value={numbers[opt.id] ?? opt.value}
+                              onChange={(v) => handleNumberChange(opt.id, v)}
+                            />
+                            <div className="cfg-decay-hint">
+                              {describeDecayWeight(opt.id, numbers[opt.id] ?? 0)}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {isNativeEviction && (
+                    <EvictionSimulation
+                      policy={nativePolicy === "custom" ? "decay" : nativePolicy}
+                      halfLifeDays={numbers.decayHalfLife ?? 7}
+                      sizeWeight={numbers.decaySizeWeight ?? 0}
+                      ageWeight={numbers.decayAgeWeight ?? 0}
+                      maxSizeMB={numbers.maxSize ?? 500}
+                    />
+                  )}
+                </div>
+              );
+            })}
 
           <div className="cfg-divider"><span>Advanced Features</span></div>
 
@@ -1820,14 +2858,15 @@ export function ConfiguratorPage() {
             );
           })}
 
-          {/* Retry backoff */}
-          {toggles.retry && (
-            <PillPicker
-              section={RETRY_BACKOFF}
-              selected={singleSelections.retryBackoff ?? "exponential"}
-              onSelect={(id) => handleSingleSelect("retryBackoff", id)}
-            />
-          )}
+          {/* Retry & Reconnect — two-lane configuration */}
+          <RetrySection
+            toggles={toggles}
+            numbers={numbers}
+            singleSelections={singleSelections}
+            onToggle={handleToggle}
+            onNumberChange={handleNumberChange}
+            onSelect={handleSingleSelect}
+          />
 
           {jsActive && (
             <div className="cfg-section">
@@ -1857,7 +2896,12 @@ export function ConfiguratorPage() {
             </div>
           )}
 
-          <div className="cfg-divider"><span>Per-Item Options</span></div>
+          <StickyHeader
+            icon={"\uD83C\uDFAF"}
+            title="Per-Item Options"
+            subtitle="Override defaults for a single cache.get() / cache.put() call"
+            variant="item"
+          />
 
           <PillPicker
             section={PER_ITEM_STRATEGIES}
@@ -1865,16 +2909,57 @@ export function ConfiguratorPage() {
             onSelect={(id) => handleSingleSelect("perItemStrategy", id)}
           />
 
+          <PillPicker
+            section={PER_ITEM_NAMING}
+            selected={singleSelections.perItemNaming ?? "inherit"}
+            onSelect={(id) => handleSingleSelect("perItemNaming", id)}
+          />
+
+          <PillPicker
+            section={PER_ITEM_PRIORITY}
+            selected={singleSelections.perItemPriority ?? "default"}
+            onSelect={(id) => handleSingleSelect("perItemPriority", id)}
+          />
+
+          <PillPicker
+            section={PER_ITEM_CREDENTIALS}
+            selected={singleSelections.perItemCredentials ?? "default"}
+            onSelect={(id) => handleSingleSelect("perItemCredentials", id)}
+          />
+
+          {/* Per-item identity & overrides */}
+          <div className="cfg-section">
+            <div className="cfg-section-header">
+              <span className="cfg-section-icon">{"\uD83D\uDD11"}</span>
+              <div>
+                <h3 className="cfg-section-title">Identity Overrides &amp; Headers</h3>
+                <p className="cfg-section-desc">Custom cacheKey, filename, version cache-buster, tags and request headers \u2014 leave blank to skip.</p>
+              </div>
+            </div>
+            <div className="cfg-text-grid">
+              {PER_ITEM_TEXT_OPTIONS.map((opt) => (
+                <TextInput
+                  key={opt.id}
+                  opt={opt}
+                  value={texts[opt.id] ?? ""}
+                  onChange={(v) => handleTextChange(opt.id, v)}
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* Per-item numeric / toggle settings */}
           <div className="cfg-section">
             <div className="cfg-section-header">
               <span className="cfg-section-icon">{"\uD83D\uDD27"}</span>
               <div>
                 <h3 className="cfg-section-title">Per-Item Settings</h3>
+                <p className="cfg-section-desc">TTL, pin, and per-item header overrides.</p>
               </div>
             </div>
             <div className="cfg-numbers-grid">
               <NumberStepper
-                opt={{ id: "perItemTtl", label: "TTL (days)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 365, step: 1, unit: "days" }}
+                opt={{ id: "perItemTtl", label: "TTL (days, 0 = inherit)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 365, step: 1, unit: "days" }}
                 value={numbers.perItemTtl ?? 0}
                 onChange={(v) => handleNumberChange("perItemTtl", v)}
               />
@@ -1883,13 +2968,28 @@ export function ConfiguratorPage() {
               <div className={`cfg-switch small${toggles.perItemPinned ? " on" : ""}`}>
                 <div className="cfg-switch-thumb" />
               </div>
-              <span>Pin entry (exclude from eviction & sweeps)</span>
+              <div>
+                <span>Pin entry (exclude from eviction &amp; sweeps)</span>
+                <p className="cfg-toggle-desc">Pinned entries are kept regardless of size pressure.</p>
+              </div>
             </div>
             <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemIgnoreHeaders")}>
               <div className={`cfg-switch small${toggles.perItemIgnoreHeaders ? " on" : ""}`}>
                 <div className="cfg-switch-thumb" />
               </div>
-              <span>Ignore server cache headers</span>
+              <div>
+                <span>Ignore server cache headers (this entry only)</span>
+                <p className="cfg-toggle-desc">Overrides the cache-level <code>ignoreServerHeaders</code> for this single call.</p>
+              </div>
+            </div>
+            <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemIncludeQueryString")}>
+              <div className={`cfg-switch small${toggles.perItemIncludeQueryString ? " on" : ""}`}>
+                <div className="cfg-switch-thumb" />
+              </div>
+              <div>
+                <span>Include query string in this entry's key</span>
+                <p className="cfg-toggle-desc">Per-item override of the cache-level <code>includeQueryString</code> setting.</p>
+              </div>
             </div>
           </div>
         </div>
