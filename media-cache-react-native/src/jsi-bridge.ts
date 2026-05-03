@@ -1,5 +1,7 @@
 /**
- * Body-reader dispatch for `CachedMedia.data() / .text() / .json()`.
+ * JSI fast-path bridge for body reads AND blob writes.
+ *
+ * ## Read path — `CachedMedia.data() / .text() / .json()`
  *
  * Three-tier priority chain — first available branch wins, re-checked
  * on every call (so an async install completing after JS startup is
@@ -34,15 +36,57 @@
  *      - Does NOT work for `file://` on RN — the bridge fallback covers
  *        RN comprehensively.
  *
- * Test seam: tests can directly assign / clear `globalThis.__mc_readBytes`
- * and inject a mock `bridgeReader`.
+ * ## Write path — `MediaCache.put(url, bytes, options)`
+ *
+ * Two-tier dispatch — symmetric mirror of the read fast path:
+ *
+ *   1. JSI fast path (`globalThis.__mc_writeBytes`)
+ *      - Same two install vectors as `__mc_readBytes` (sync `installJSI`
+ *        for paper / bridge-ful new arch, eager via `CallInvoker` for
+ *        bridgeless new arch). Resolves the cache instance via the
+ *        process-wide `mediacache::rn::InstanceRegistry` (populated
+ *        from the platform module's `create()` / `destroy()` paths).
+ *      - Zero-copy: reads the JS-heap `ArrayBuffer` directly via
+ *        `jsi::ArrayBuffer::data(rt)`. No base64, no JSON marshalling.
+ *      - Synchronous on the JS thread — but always strictly faster
+ *        than the bridge fallback (which also blocks the JS thread on
+ *        the base64 encode before the bridge round-trip).
+ *
+ *   2. Native bridge fallback (`nm.put(instanceId, url, base64, opts)`)
+ *      - JS encodes bytes to base64, ships as a JSON string, native
+ *        decodes. Same wire shape on both arches and both engines.
+ *      - Used whenever the JSI install hasn't landed yet (rare: the
+ *        microsecond window between TurboModule construction and the
+ *        eager `CallInvoker` install on bridgeless), or in test
+ *        environments that never run the install.
+ *
+ * Test seam: tests can directly assign / clear
+ * `globalThis.__mc_readBytes` and `globalThis.__mc_writeBytes`, and
+ * inject a mock `bridgeReader`.
  */
 
 type ReadBytesJSI = (path: string) => ArrayBuffer;
+/**
+ * Synchronous JSI host fn installed by the native module to skip the
+ * base64-over-bridge `put` round-trip. Receives the JS heap
+ * `ArrayBuffer` zero-copy, persists into the cache via
+ * `mediacache::MediaCache::put`, and returns the resolved cache key.
+ *
+ * Throws a JS `Error` on validation failure (URL-less + missing
+ * cacheKey, unknown instanceId, empty key from native side).
+ */
+type WriteBytesJSI = (
+  instanceId: number,
+  urlOrNull: string | null,
+  data: ArrayBuffer,
+  options: Record<string, unknown>,
+) => string;
 
 declare global {
   // eslint-disable-next-line no-var
   var __mc_readBytes: ReadBytesJSI | undefined;
+  // eslint-disable-next-line no-var
+  var __mc_writeBytes: WriteBytesJSI | undefined;
 }
 
 interface InstallableNativeModule {
@@ -81,14 +125,20 @@ export function tryInstallJSI(nm: InstallableNativeModule): boolean {
   return installResult;
 }
 
-/** True iff the JSI host function is installed and ready to call. */
+/** True iff the JSI read host function is installed and ready to call. */
 export function isJSIBindingInstalled(): boolean {
   return typeof globalThis.__mc_readBytes === 'function';
 }
 
+/** True iff the JSI write host function is installed and ready to call. */
+export function isJSIWriteBindingInstalled(): boolean {
+  return typeof globalThis.__mc_writeBytes === 'function';
+}
+
 /**
  * Test-only: forget that we tried to install. Subsequent `tryInstallJSI`
- * calls will retry the native install. Does NOT clear `globalThis.__mc_readBytes`.
+ * calls will retry the native install. Does NOT clear
+ * `globalThis.__mc_readBytes` or `globalThis.__mc_writeBytes`.
  */
 export function __resetJSIInstallStateForTests(): void {
   installAttempted = false;

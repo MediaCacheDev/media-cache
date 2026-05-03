@@ -2858,6 +2858,92 @@ export function TestRunnerScreen() {
         };
       },
     },
+    // ── JSI binary-put fast path ───────────────────────────────────
+    // Mirror of the write-side fast path documented in
+    // `media-cache-react-native/src/jsi-bridge.ts`. Verifies on a real
+    // device that:
+    //   1. The native `installJSI()` call actually installed
+    //      `globalThis.__mc_writeBytes` (proves the JSI install
+    //      landed end-to-end through the TurboModule registration).
+    //   2. A multi-KB binary put round-trips byte-for-byte through
+    //      the JSI host fn (proves the C++ side reads the
+    //      `jsi::ArrayBuffer` zero-copy and writes the right bytes
+    //      to disk).
+    //
+    // First we trigger a put — that primes the install via
+    // `tryInstallJSI(this._nm)` — then read the global. If the host
+    // fn is missing, JS still falls back to the bridge `put` so
+    // correctness is preserved; this op is the canary that surfaces
+    // the install regression.
+    {
+      id: 'put-binary-jsi-fast-path',
+      label: 'put: __mc_writeBytes JSI fast path round-trips bytes',
+      fn: async () => {
+        // Use `MediaCache.create()` directly (not the `backend` wrapper)
+        // so the returned entries from `.get()` carry the body-method
+        // decorators (`.data()`/`.text()`/`.json()`). The
+        // `backend.get()` shape is the raw wire object — sufficient
+        // for the existing put ops that only assert on `fromCache` /
+        // `sizeBytes`, but we need `.data()` here to round-trip bytes.
+        const mc = await MediaCache.create({
+          name: `put_jsi_${Date.now()}`,
+        });
+        try {
+          // 4 KB fixture — large enough that base64 transit cost would
+          // be visible (~5.5 KB encoded, JSON-marshalled), small
+          // enough to keep the e2e quick. The per-byte pattern lets
+          // the assertion verify the C++ side reads the buffer at
+          // offset 0 with the right size (no off-by-one or stride
+          // bug).
+          const sizeBytes = 4096;
+          const bytes = new Uint8Array(sizeBytes);
+          for (let i = 0; i < sizeBytes; i++) bytes[i] = i & 0xff;
+
+          const url = `${TEST_SERVER}/put-binary-jsi/${Date.now()}.bin`;
+          const key = await mc.put(url, bytes);
+
+          // Snapshot the install state AFTER the first put so any
+          // platform-specific eager install in `getTurboModule:`
+          // (iOS bridgeless) has had a JS-thread tick to land.
+          const writeBytesInstalled =
+            typeof (globalThis as { __mc_writeBytes?: unknown }).__mc_writeBytes ===
+            'function';
+          const readBytesInstalled =
+            typeof (globalThis as { __mc_readBytes?: unknown }).__mc_readBytes ===
+            'function';
+
+          // Round-trip the bytes through `data()` (which itself
+          // prefers the JSI read path). Reading via the cache means
+          // we exercise both the write-fast-path and the
+          // read-fast-path together — the symmetric pair the SDK now
+          // offers.
+          const cached = await mc.get(url, { strategy: 'cache-only' });
+          const buf = cached ? await cached.data() : null;
+          const got = buf ? new Uint8Array(buf) : null;
+
+          let bytesMatch = false;
+          if (got && got.length === sizeBytes) {
+            bytesMatch = true;
+            for (let i = 0; i < sizeBytes; i++) {
+              if (got[i] !== bytes[i]) { bytesMatch = false; break; }
+            }
+          }
+
+          return {
+            ok: writeBytesInstalled && bytesMatch && key === url,
+            data: {
+              writeBytesInstalled,
+              readBytesInstalled,
+              sizeBytes: got?.length,
+              bytesMatch,
+              key,
+            },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
   ];
 
   // Deep-link dispatch: expose the current ops table + result writer so the

@@ -939,3 +939,108 @@ cache.put(url: string | null, data: ArrayBuffer | Uint8Array, options?: CacheReq
   reserved for the native bridges where the JSON codec can't carry typed
   arrays.
 
+## N. RN binary `put` — JSI write fast path (zero-copy `__mc_writeBytes`) (2026-05-03)
+
+**Context.** § M shipped `put(url|null, data, opts)` cross-SDK with a single
+wire format on React Native: bytes were always base64-encoded in JS,
+JSON-marshalled, shipped over the async bridge, decoded on native, then
+written into the cache. That path is correct on every RN runtime (old arch +
+JSC, new arch + Hermes, bridgeless), but it pays a ~33 % transit cost (base64
+expansion) plus two synchronous JS-thread CPU passes (encode in JS, decode in
+ObjC++/Kotlin). Multi-MB puts (offline-first asset pre-warming, signed-payload
+boot caches, downloader hand-off) compounded the overhead noticeably. The
+read side already had a JSI fast path (`globalThis.__mc_readBytes`, see § C18)
+delivering zero-copy `ArrayBuffer`s on every RN configuration; the write side
+was the missing symmetric mirror.
+
+**Design.** Mirror the read fast path exactly. A new synchronous JSI host fn
+`globalThis.__mc_writeBytes(instanceId, urlOrNull, ArrayBuffer, options) ->
+string` reads the JS-heap `ArrayBuffer` via `jsi::ArrayBuffer::data(rt)`
+(zero-copy, valid for the duration of the host fn), walks the options
+object field-by-field via JSI (no JSON intermediary, no `nlohmann_json`
+dependency on the consumer side), looks the cache instance up via a
+process-wide `mediacache::rn::InstanceRegistry`, and calls
+`cache->put(url, bytes, size, opts)` directly. The C++ `put` does its own
+memcpy into the `RangeStore` and returns the resolved cache key. Whole
+round-trip is one synchronous call on the JS thread — no JSON, no base64, no
+bridge hop.
+
+The bridge `put` is preserved as a fallback. The JS dispatcher in
+`MediaCache.put()` checks `typeof globalThis.__mc_writeBytes === 'function'`
+on every call (re-checked, never cached, so a late install lands
+automatically), and falls back to `nm.put(instanceId, url, base64, options)`
+when JSI isn't installed. The fallback path is unchanged from § M and exists
+purely as a safety net for the microsecond window between TurboModule
+construction and the eager `CallInvoker` JSI install on bridgeless new arch
+(where `RCTBridge` is nil, so the synchronous `installJSI()` returns false
+and the eager install runs from `getTurboModule:`), plus test environments
+that mock the native module without JSI.
+
+**Lifecycle.** `MediaCache` instances are registered with the C++
+`InstanceRegistry` from `create()` (RN module's TurboModule method) right
+after the C++ pointer is allocated, and unregistered from `destroy()`
+*before* the C++ pointer is freed. The registry holds its own mutex (the
+JSI host fn's `lookup` blocks just long enough to copy the pointer), so
+racing JSI puts on the JS thread can never resolve a freed pointer. The
+registry is process-wide (single static map) — multi-instance support comes
+for free since instance IDs are integer-keyed.
+
+**Cross-platform header lookup.** `JSIWriteBytesInstaller.cpp` and
+`MediaCacheInstanceRegistry.cpp` need `mediacache/media_cache.h` +
+`mediacache/strategy_engine.h` + `mediacache/retry_policy_json.h`, but the
+include path differs by platform: iOS exposes them as a CocoaPods framework
+(`<CMediaCache/mediacache/...>`), Android via the prefab (`<mediacache/...>`).
+Single source of truth via `__has_include`:
+
+```cpp
+#if __has_include(<CMediaCache/mediacache/media_cache.h>)
+#include <CMediaCache/mediacache/media_cache.h>
+#else
+#include <mediacache/media_cache.h>
+#endif
+```
+
+Avoids per-platform `#ifdef __APPLE__` / `#ifdef __ANDROID__` and a
+podspec/CMake-conditional source list.
+
+**Per-package landing.**
+
+| Surface | Implementation | Tests |
+|---|---|---|
+| **C++ shared installer** | `media-cache-react-native/cpp/JSIWriteBytesInstaller.{h,cpp}` (~243 LOC: host fn + per-field options walker mirroring iOS `optsFromDict` and Android `putOptionsFromMap`) + `MediaCacheInstanceRegistry.{h,cpp}` (~46 LOC: thread-safe `int → MediaCache*` map). One source compiled twice — once into the iOS `MediaCacheKit` consumer pod via `s.source_files` glob `cpp/**/*.{h,cpp}`, once into the Android prefab consumer's `react_codegen_mediacache.so` via the `LIB_SHARED_CPP_SRCS` glob in `android/src/main/jni/CMakeLists.txt`. | Vitest `put-dispatch.test.ts` (13 cases — see TEST_MATRIX entry) |
+| **iOS install** | `ios/MediaCacheModule.mm` — `installWriteBytesBinding(runtime)` called from both the synchronous `installJSI()` (paper / bridge-ful new arch) AND the eager install scheduled from `getTurboModule:` via the `CallInvoker` (bridgeless new arch). Registers `MediaCache*` from `create:` / unregisters from `destroyInstance:`. | XCTest coverage transitive — `MediaCachePutTests` exercises `cache->put` end-to-end |
+| **Android install** | `android/src/main/jni/mediacache_jsi.cpp` (~65 LOC) — JNI shim for `nativeInstallJSI` / `nativeRegisterInstance` / `nativeUnregisterInstance`. Kotlin `MediaCacheModule.kt` calls register from `create()` (after C++ pointer alloc) + unregister from `destroy()` (before `cache.destroy()` frees the pointer). Best-effort guards (`if (jniLoaded) try { ... } catch (_) {}`) so a stripped JNI build still works for everything except the JSI fast path. | Instrumented `MediaCachePutInstrumentedTest` exercises `cache.put` transitively |
+| **Android Gradle** | `prefab true` in `android/build.gradle` `buildFeatures` block (consumes `mediacache-android` AAR's published prefab metadata). `find_package(mediacache-android REQUIRED CONFIG)` + `target_link_libraries(... mediacache-android::mediacache_jni)` in `android/src/main/jni/CMakeLists.txt` — same pattern the tester apps already used for `tester_plugins`. | Verified: `:app:externalNativeBuildDebug` BUILD SUCCESSFUL |
+| **iOS pod** | `media-cache-react-native.podspec` already had `s.source_files = "ios/**/*.{h,m,mm}", "cpp/**/*.{h,cpp}"` — picks up the new `cpp/` files automatically. `MediaCacheKit` framework dep already in place; `__has_include` in the C++ files resolves to `<CMediaCache/mediacache/...>`. | Verified: `xcodebuild -workspace ... -scheme media-cache-react-native` BUILD SUCCEEDED |
+| **JS dispatch** | `media-cache-react-native/src/MediaCache.ts` — `put()` calls `tryInstallJSI(this._nm)` (primes the install if first call), then checks `globalThis.__mc_writeBytes`. JSI path: handles `ArrayBuffer` (forwarded as-is), `Uint8Array` with non-zero `byteOffset` (`.slice()` to a tightly-packed buffer), base64 `string` (decoded in JS once via `base64ToArrayBuffer`). Bridge fallback path unchanged from § M. | Vitest `put-dispatch.test.ts` |
+| **Spec doc** | `media-cache-react-native/src/NativeMediaCache.ts` — `put` doc-comment now describes the bridge as the **fallback** path; `installJSI()` doc-comment lists both bound globals. `media-cache-react-native/src/jsi-bridge.ts` — extended `WriteBytesJSI` type + `globalThis.__mc_writeBytes` declaration; `isJSIWriteBindingInstalled()` helper. Full two-tier dispatch chain documented in the file-level JSDoc. | — |
+| **Detox e2e** | `test-app-rn/src/screens/TestRunnerScreen.tsx` — new op `put-binary-jsi-fast-path` instantiates `MediaCache.create()` directly (so the returned entries from `.get()` carry the body-method decorators), puts a 4 KB pattern fixture, snapshots `typeof globalThis.__mc_writeBytes === 'function'` AFTER the first put (gives the eager bridgeless install a JS-thread tick to land), and round-trips the bytes through `data()` (which itself prefers the read fast path). Asserts byte-exact equality on a 4 KB buffer + JSI install confirmed. | `test-app-rn/e2e/cache-integration.test.ts` — `put binary: JSI fast path installed, bytes round-trip exactly` (run on Android emulator + iOS simulator: 75/75 pass) |
+
+**Verification.**
+
+- Vitest: 83/83 pass (13 new dispatch cases) — `cd media-cache-react-native && npx vitest run`.
+- Android: `:app:externalNativeBuildDebug` + `:app:assembleDebug` BUILD SUCCESSFUL — new C++ files compile, prefab linkage to `mediacache-android::mediacache_jni` resolves cleanly.
+- iOS: `xcodebuild -workspace MediaCacheDemo.xcworkspace -scheme media-cache-react-native -configuration Debug -sdk iphonesimulator` BUILD SUCCEEDED — `__has_include` correctly resolves the `<CMediaCache/mediacache/...>` framework prefix.
+- Detox: 75/75 pass on Android emulator (Pixel_9_Pro) + iOS simulator after the JS-side fix to use `MediaCache.get()` (decorated with `.data()`) instead of the raw `NativeBackend.get()` wire shape.
+
+**Tradeoffs / things to know.**
+
+- **Synchronous JSI on the JS thread.** `__mc_writeBytes` blocks the JS
+  thread for the duration of the C++ `put` (memcpy into `RangeStore` + index
+  update). This is strictly faster than the bridge fallback (which also
+  blocks the JS thread on the base64 encode before yielding to the bridge),
+  but multi-MB puts are still synchronous CPU work on the JS thread. Same
+  tradeoff as `__mc_readBytes`. If callers want non-blocking puts they
+  should chunk on the JS side or call `put` from a microtask wrapper.
+- **`InstanceRegistry` is process-wide static.** A second `MediaCacheModule`
+  instance (e.g. an embedded RN surface in a native app) would share the
+  registry. Instance IDs are still per-module (each module increments its
+  own `nextInstanceId`), but if two modules collide on an ID the registry
+  would resolve the first registered. In practice RN apps have a single
+  TurboModule instance per JS runtime so this isn't an observable issue;
+  flagged here only for the `react-native-brownfield` use case.
+- **`__has_include` covers iOS / Android.** A future binding (e.g. a
+  desktop-class RN shim) that exposes the C++ core under a third include
+  shape would need to extend the `#if __has_include(...)` chain. Cheap to
+  add when it shows up.
+

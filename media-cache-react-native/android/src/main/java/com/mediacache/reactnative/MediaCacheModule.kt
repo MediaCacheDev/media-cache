@@ -51,6 +51,18 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
         @JvmStatic external fun nativeInstallJSI(jsiRuntimePtr: Long): Boolean
 
+        // Pump the (instanceId → MediaCache*) registry that the JSI
+        // `__mc_writeBytes` host fn reads. Called from `create()` and
+        // `destroy()` below so the JS-thread fast path can resolve a
+        // cache pointer without re-entering JNI/Kotlin. Defined in
+        // `mediacache_jsi.cpp` next to the JSI installer.
+        //
+        // Tolerates the JNI library not being loaded (best-effort) so a
+        // build that skipped CMake (e.g. unit tests, mocked native
+        // module) still works for everything except the JSI fast path.
+        @JvmStatic external fun nativeRegisterInstance(instanceId: Int, nativePtr: Long)
+        @JvmStatic external fun nativeUnregisterInstance(instanceId: Int)
+
         private fun ensureJniLoaded(): Boolean {
             if (jniLoaded) return true
             synchronized(jniLoadLock) {
@@ -298,6 +310,19 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     instanceSessions[id] = mutableMapOf()
                     id
                 }
+                // Publish to the JSI fast-path registry so JS can call
+                // `cache.put(url, ArrayBuffer, opts)` and skip the
+                // base64-over-bridge round-trip. Best-effort — if the
+                // JNI library failed to load, the JSI write path stays
+                // disabled but the bridge fallback still works. Paired
+                // with `nativeUnregisterInstance` in `destroy()`.
+                if (ensureJniLoaded()) {
+                    try {
+                        nativeRegisterInstance(id, cache.getNativePtr())
+                    } catch (_: Throwable) {
+                        // Swallow — bridge fallback still functions.
+                    }
+                }
                 promise.resolve(id)
             } catch (e: Exception) {
                 promise.reject("CREATE_ERROR", e.message, e)
@@ -310,6 +335,14 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         executor.execute {
             try {
                 val id = instanceId.toInt()
+                // Pull the cache out of the JSI registry *before* the
+                // Kotlin `cache.destroy()` call frees the C++ pointer.
+                // The registry mutex serialises with any racing JSI put
+                // on the JS thread, so once unregister returns no host
+                // fn invocation can resolve a freed pointer.
+                if (jniLoaded) {
+                    try { nativeUnregisterInstance(id) } catch (_: Throwable) {}
+                }
                 instanceSessions.remove(id)?.values?.forEach { NativeBridge.destroySession(it) }
                 sharedInstances.remove(id)
                 instances.remove(id)?.let { cache ->

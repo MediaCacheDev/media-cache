@@ -8,6 +8,8 @@
 #include <CMediaCache/URLSessionPlatformHttp.h>
 #include <jsi/jsi.h>
 #include "JSIReadBytesInstaller.h"
+#include "JSIWriteBytesInstaller.h"
+#include "MediaCacheInstanceRegistry.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -410,6 +412,11 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(installJSI) {
 
         auto& runtime = *(facebook::jsi::Runtime *)rawRuntime;
         mediacache::rn::installReadBytesBinding(runtime);
+        // The write-bytes binding mirrors the read fast path: callers
+        // get zero-copy `cache.put(url, ArrayBuffer, ...)` without
+        // base64-over-bridge. Cache lookups go through
+        // `InstanceRegistry`, populated from `create:`/`destroyInstance:`.
+        mediacache::rn::installWriteBytesBinding(runtime);
         _jsiInstalled = YES;
         return @YES;
     } @catch (NSException *exception) {
@@ -468,6 +475,11 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(installJSI) {
 
     mediacache::MediaCache* cache = [self cacheForInstance:instanceId];
     if (cache) {
+        // Pull the cache out of the JSI registry *before* deleting so a
+        // racing JSI put can never observe a freed pointer. The lookup
+        // is mutex-guarded; once unregisterCache returns, no new JSI
+        // call can resolve this id.
+        mediacache::rn::InstanceRegistry::unregisterCache(instanceId);
         delete cache;
         [_instances removeObjectForKey:@(instanceId)];
         [sSharedInstances removeObjectForKey:@(instanceId)];
@@ -665,6 +677,13 @@ RCT_EXPORT_METHOD(create:(NSDictionary *)config
             sSharedInstances[@(instanceId)] = cacheVal;
             self->_listenerIds[@(instanceId)] = [NSMutableArray new];
             self->_sessions[@(instanceId)] = [NSMutableDictionary new];
+            // Publish the (id → cache*) mapping to the JSI fast-path
+            // registry. Must happen *before* `resolve(...)` returns so
+            // a JS caller invoking `cache.put(...)` immediately after
+            // `await MediaCache.create(...)` can hit the JSI host fn
+            // without racing against an unregistered id. Paired with
+            // `unregisterCache` in `destroyInstance:` below.
+            mediacache::rn::InstanceRegistry::registerCache(instanceId, cache);
             resolve(@(instanceId));
         } @catch (NSException *exception) {
             reject(@"CREATE_ERROR", exception.reason, nil);
@@ -1472,10 +1491,12 @@ RCT_EXPORT_METHOD(sessionPlayerIdle:(double)instanceId sessionId:(double)session
         if (!strongSelf || strongSelf->_jsiInstalled) return;
         @try {
             mediacache::rn::installReadBytesBinding(rt);
+            mediacache::rn::installWriteBytesBinding(rt);
             strongSelf->_jsiInstalled = YES;
         } @catch (NSException *) {
             // Swallow — JS will fall back to the Tier-2 native bridge
-            // (`readBytes` returning base64) on the next body-method call.
+            // (`readBytes` / `put` returning + accepting base64) on
+            // the next body-method or put call.
         }
     });
     return std::make_shared<facebook::react::NativeMediaCacheSpecJSI>(params);

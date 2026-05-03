@@ -26,6 +26,17 @@ const mockNm: Record<string, any> = {
   getEntry: vi.fn().mockResolvedValue({
     key: "k1", url: "https://cdn.test/1.mp4", totalSize: 1000, cachedBytes: 1000, complete: true, createdAt: 100, lastAccessedAt: 200, expiresAt: 0,
   }),
+  // Bridge fallback for `cache.put(url, bytes, opts)` — receives bytes
+  // as a base64 string. Resolves with the entry key the JS layer
+  // computed for the URL/cacheKey. Tests assert on the args passed.
+  put: vi.fn().mockResolvedValue("https://cdn.test/put.bin"),
+  putFromPath: vi.fn().mockResolvedValue("https://cdn.test/putfromfile.bin"),
+  // Synchronous blocking-sync TurboModule method on the real native
+  // side — vitest defaults it to `true` so the JSI-write dispatch
+  // tests below can prime the install state without needing a real
+  // C++ host fn registration. Per-test code can override this.
+  installJSI: vi.fn(() => true),
+  readBytes: vi.fn(),
   listChunks: vi.fn().mockResolvedValue([]),
   setEvictionGranularity: vi.fn().mockResolvedValue(undefined),
   sync: vi.fn().mockResolvedValue({ orphanedEntries: 1, orphanedFiles: 2, removedFiles: 2 }),

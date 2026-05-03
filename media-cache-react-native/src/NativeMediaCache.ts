@@ -14,13 +14,21 @@ export interface Spec extends TurboModule {
   destroy(instanceId: number): Promise<void>;
 
   /**
-   * Installs `globalThis.__mc_readBytes(path: string): ArrayBuffer` — a
-   * synchronous JSI host function used by `CachedMedia.data()/.text()/.json()`
-   * to skip RN's networking layer on body reads. Returns `true` iff the
-   * binding is now live; `false` means JS will fall back to `fetch(src)`.
+   * Installs the JSI fast-path host functions on the active runtime:
+   *   - `globalThis.__mc_readBytes(path: string): ArrayBuffer` — used
+   *     by `CachedMedia.data()/.text()/.json()` to skip RN's
+   *     networking layer on body reads.
+   *   - `globalThis.__mc_writeBytes(instanceId, urlOrNull, ArrayBuffer,
+   *     options): string` — used by `MediaCache.put(...)` to skip the
+   *     base64-over-bridge encode on blob writes.
    *
-   * Idempotent. Synchronous (declared as a blocking sync TurboModule method)
-   * so JS can immediately observe the global on return.
+   * Returns `true` iff at least one binding is live; `false` means JS
+   * will fall back to the async bridge methods (`readBytes` for body
+   * reads, `put` for writes), both of which are always correct but
+   * slower (base64 transit + JSON marshalling).
+   *
+   * Idempotent. Synchronous (declared as a blocking sync TurboModule
+   * method) so JS can immediately observe the globals on return.
    */
   installJSI(): boolean;
 
@@ -46,13 +54,21 @@ export interface Spec extends TurboModule {
   // Main API
   get(instanceId: number, url: string, options: Object): Promise<Object>;
   /**
-   * Insert or replace a cache entry from caller-provided bytes.
+   * Insert or replace a cache entry from caller-provided bytes —
+   * **bridge fallback path** for binary `put`. The hot path on both
+   * arches is the synchronous JSI host fn `globalThis.__mc_writeBytes`
+   * (installed by `installJSI()`), which lands bytes zero-copy in the
+   * C++ cache without crossing the JSON bridge. This async TurboModule
+   * method is the safety-net used when:
+   *   - JSI install failed (e.g. JS context unavailable at registration),
+   *   - the JS dispatcher hasn't yet primed the install (microsecond
+   *     window between TurboModule construction and `tryInstallJSI`),
+   *   - a non-RN test harness mocks the native module without JSI.
    *
    * The native side accepts either a `url` (used as the default refetch URL
-   * for SWR/expiry) or `null` for purely-key-addressed entries. Binary data
-   * crosses the bridge as a base64 string for the same reasons described on
-   * `readBytes` above — keep one bridge-friendly path that works on both
-   * arches and engines.
+   * for SWR/expiry) or `null` for purely-key-addressed entries. Binary
+   * data crosses the bridge as a base64 string here — same rationale as
+   * `readBytes` above — for engine-neutral wire shape.
    *
    * Resolves with the entry's `key` so callers can immediately store/lookup.
    */

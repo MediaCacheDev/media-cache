@@ -52,6 +52,8 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
   - [TeeBuffer — Zero-Copy Streaming](#teebuffer--zero-copy-streaming)
 - [HLS & DASH Streaming](#hls--dash-streaming)
 - [Video Prefetch Strategies](#video-prefetch-strategies)
+- [Inserting Entries Manually — `put()`](#inserting-entries-manually--put)
+  - [Wire format on React Native — JSI fast path + bridge fallback](#wire-format-on-react-native--jsi-fast-path--bridge-fallback)
 - [Eviction & Expiry](#eviction--expiry)
   - [Custom C++ Eviction Policies (iOS & Android)](#custom-c-eviction-policies-ios--android)
 - [Cache Plugins](#cache-plugins)
@@ -3589,8 +3591,8 @@ await cache.put("https://cdn.example.com/asset.bin", arrayBuffer, {
 
 | Input | When to use | Behaviour |
 |---|---|---|
-| `ArrayBuffer` / `Uint8Array` | You already have the bytes in JS / Dart / Swift / Kotlin memory | Fastest in-memory path; on Flutter / Capacitor / Swift / Kotlin / RN-new-arch the bytes go straight to native, on RN-old-arch they're base64-wrapped over the JSON bridge |
-| `string` (base64) | Bytes already arrived base64-encoded (e.g. signed payload, JWT body) | Decoded once on the native side — no double-encode round-trip |
+| `ArrayBuffer` / `Uint8Array` | You already have the bytes in JS / Dart / Swift / Kotlin memory | Fastest in-memory path; on Flutter / Capacitor / Swift / Kotlin / **React Native (both old and new arch)** the bytes go straight to native via a synchronous JSI host fn (zero-copy, no base64). The base64-over-JSON-bridge wire format is preserved as a fallback for the install-not-yet-landed window — see *Wire format on React Native* below |
+| `string` (base64) | Bytes already arrived base64-encoded (e.g. signed payload, JWT body) | Decoded once before reaching the cache |
 | `{ path: string, move?: boolean }` | A downloader / `expo-file-system` / `react-native-fs` / Capacitor `Filesystem` / Background Downloads task wrote to a real on-disk file | **Zero-copy.** Native uses `rename(2)` (atomic when src + cache are on the same filesystem; falls back to `copyFile` + `unlink` across filesystems for `move = true`, plain `copyFile` for `move = false`). Bytes never enter user-space buffers. |
 
 ```ts
@@ -3641,13 +3643,24 @@ So a `put()` with `headers: { Authorization: "Bearer xyz" }` keeps that auth hea
 | Surface       | Bytes / base64 signature                                                                                  | File-path signature |
 |---------------|-----------------------------------------------------------------------------------------------------------|---------------------|
 | TypeScript    | `cache.put(url \| null, ArrayBuffer \| Uint8Array \| string, options?)`                                    | `cache.put(url, { path, move? }, options?)` (Node FS only — throws on web / SW) |
-| React Native  | identical — bytes go straight to native on new arch / iOS, base64-wrapped on old-arch JSON bridge          | `backend.put(url, { path, move? }, options?)` — JS layer strips `file://` URIs from `expo-file-system` / `react-native-fs` automatically |
+| React Native  | identical — bytes go straight to native via JSI on both arches (synchronous host fn `__mc_writeBytes`, zero-copy `ArrayBuffer`); base64-over-bridge fallback covers the install-not-yet-landed window | `backend.put(url, { path, move? }, options?)` — JS layer strips `file://` URIs from `expo-file-system` / `react-native-fs` automatically |
 | Flutter       | `cache.put(url, Uint8List, options: PutOptions(...))`                                                     | `cache.putFromPath(url, srcPath, move: false, options: PutOptions(...))` |
 | Capacitor     | `MediaCache.put({ cacheId, url, data: Uint8Array \| ArrayBuffer \| string, options })`                     | `MediaCache.put({ cacheId, url, data: { path, move? }, options })` — proxy strips `file://` URIs from `Filesystem.getUri()` automatically; web shim throws |
 | Swift         | `try cache.put(url, data: Data, options: PutOptions(...))`                                                | `try cache.put(url, filePath: srcPath, move: false, options: PutOptions(...))` |
 | Kotlin        | `cache.put(url, byteArray, PutOptions(...))` (or `putBlocking(...)`)                                       | `cache.putFile(url, srcPath, move = false, options = PutOptions(...))` (or `putFileBlocking(...)`) |
 
 All bindings enforce the same `cacheKey-required-when-url-is-null` rule and surface the persisted defaults via `entry.requestDefaults` (or `RequestDefaults` on Swift/Kotlin/Flutter). File-path puts that name a source inside the cache's storage tree are rejected to avoid corrupting the index.
+
+### Wire format on React Native — JSI fast path + bridge fallback
+
+`MediaCache.put(url, bytes, options)` on RN dispatches through a two-tier chain that mirrors the body-read fast path (`__mc_readBytes`):
+
+1. **JSI fast path (`globalThis.__mc_writeBytes`).** A synchronous JSI host fn installed by the native module. Reads the JS-heap `ArrayBuffer` zero-copy via `jsi::ArrayBuffer::data(rt)`, walks the options object field-by-field via JSI, looks the cache instance up via a process-wide `mediacache::rn::InstanceRegistry`, and calls `mediacache::MediaCache::put(...)` directly — **no base64, no JSON marshalling, no async bridge round-trip**. Available on both old arch (Paper / JSC) and new arch (TurboModules / Hermes / bridgeless), iOS and Android. Installed eagerly from the platform module's `installJSI()` (synchronous) and from `getTurboModule:` via the JS-thread `CallInvoker` (covers iOS bridgeless, where `RCTBridge` is nil).
+2. **Bridge fallback (`nm.put(instanceId, url, base64, options)`).** Standard async TurboModule / `RCT_EXPORT_METHOD` returning the resolved key. Bytes are base64-encoded in JS, shipped as a JSON string, decoded native-side. Always correct on every RN runtime; strictly slower than JSI (+33% transit, base64 encode in JS, JSON marshal). Used only when the JSI install hasn't landed yet (typically a microsecond window between TurboModule construction and the eager `CallInvoker` install on bridgeless), or in test environments that mock the native module without JSI.
+
+Base64 string inputs (e.g. signed payloads) are decoded to an `ArrayBuffer` in JS once before entering the JSI host fn. `Uint8Array` views with non-zero `byteOffset` (from `subarray()` / `SharedArrayBuffer`) are repacked into a tightly-aligned `ArrayBuffer` so the C++ side reads `data(rt)` with no offset accounting.
+
+You can verify the fast path is live in JS via `typeof globalThis.__mc_writeBytes === 'function'` (the SDK's Detox e2e suite does exactly this on every device run). The cache instance lifetime in the registry is bounded by `MediaCacheModule.create()` / `destroy()` — `unregisterInstance` runs *before* the C++ pointer is freed, so racing JSI puts on the JS thread can never resolve a freed pointer.
 
 ---
 

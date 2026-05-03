@@ -967,4 +967,28 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.fromCache, true);
     assert.strictEqual(r.data?.sizeBytes, 11);
   });
+
+  // ── put binary fast path — JSI write host fn ───────────────────────────
+  // Verifies on a real device that the synchronous JSI host fn
+  // `globalThis.__mc_writeBytes` (installed by the native module's
+  // `installJSI()` and registered against `mediacache::rn::InstanceRegistry`
+  // from `create()`) is reachable from JS, AND that bytes round-trip
+  // byte-exact through it. If the install regresses, the dispatcher's
+  // bridge fallback keeps `put` working but `writeBytesInstalled` flips
+  // false and this test fires the canary.
+  it("put binary: JSI fast path installed, bytes round-trip exactly", async () => {
+    const r = await tapAndWaitForResult("put-binary-jsi-fast-path");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(
+      r.data?.writeBytesInstalled,
+      true,
+      "globalThis.__mc_writeBytes was not installed by installJSI()"
+    );
+    assert.strictEqual(
+      r.data?.bytesMatch,
+      true,
+      "JSI fast path round-trip mismatch: bytes read back differ from bytes put in"
+    );
+    assert.strictEqual(r.data?.sizeBytes, 4096);
+  });
 });

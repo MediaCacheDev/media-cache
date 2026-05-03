@@ -30,6 +30,16 @@ android {
 
     buildFeatures {
         buildConfig true
+        // The JSI write-bytes installer (`cpp/JSIWriteBytesInstaller.cpp`)
+        // calls `mediacache::MediaCache::put(...)` directly from the JS
+        // thread, so the JNI library needs to link against the C++ core
+        // shipped inside the `mediacache-android` AAR. Prefab is the
+        // AGP-blessed mechanism: AAR exposes `mediacache_jni` (see the
+        // `prefab { mediacache_jni { headers '../libmediacache/include' } }`
+        // block in `mediacache-android/build.gradle`), and we consume it
+        // here with `find_package(mediacache-android REQUIRED CONFIG)`
+        // inside `src/main/jni/CMakeLists.txt`.
+        prefab true
     }
 
     sourceSets {

@@ -1,5 +1,10 @@
 import { NativeModules, NativeEventEmitter, TurboModuleRegistry } from 'react-native';
-import { readCachedBytes, tryInstallJSI, type BridgeReader } from './jsi-bridge';
+import {
+  readCachedBytes,
+  tryInstallJSI,
+  base64ToArrayBuffer,
+  type BridgeReader,
+} from './jsi-bridge';
 import type {
   CachedMedia,
   CachedMediaWire,
@@ -422,8 +427,15 @@ export class MediaCache {
    * written onto the resulting entry as a "request default" and replayed
    * on later refetches via the 3-tier resolver.
    *
-   * Bytes cross the bridge as a base64 string — keeps the wire format
-   * neutral across new arch (TurboModule) and old arch (legacy bridge).
+   * **Wire format — two-tier dispatch.** When the JSI write fast path
+   * is installed (`globalThis.__mc_writeBytes`, mirrors the body-read
+   * fast path), bytes go zero-copy into the cache via a synchronous
+   * JSI host fn — no base64 encode, no JSON marshalling, no async
+   * bridge round-trip. When it isn't (e.g. install hasn't landed yet
+   * or this is a unit-test mock), JS falls back to the bridge `put`
+   * which serialises bytes as a base64 string. Both paths produce
+   * identical observable behaviour; the JSI path is strictly faster.
+   * See `jsi-bridge.ts` for the full dispatch chain.
    */
   async put(
     url: string | null,
@@ -453,8 +465,43 @@ export class MediaCache {
       );
     }
 
-    // Binary / base64 dispatch — bytes go base64 over the bridge today
-    // (see NativeMediaCache.put doc-comment for the wire-format rationale).
+    // Make sure the JSI install has been attempted. Both `__mc_readBytes`
+    // and `__mc_writeBytes` are installed atomically by the same native
+    // entry point, so this also primes the read fast path.
+    tryInstallJSI(this._nm);
+
+    // Binary / base64 dispatch.
+    //
+    // JSI fast path (when installed): bytes go zero-copy. For base64
+    // string input we decode in JS first — the native host fn deals
+    // with raw bytes only, keeping the C++ surface narrow.
+    //
+    // Bridge fallback: ship base64 over JSON. Same wire shape as
+    // before this change.
+    if (typeof globalThis.__mc_writeBytes === 'function') {
+      let buf: ArrayBuffer;
+      if (typeof data === 'string') {
+        buf = base64ToArrayBuffer(data);
+      } else if (data instanceof ArrayBuffer) {
+        buf = data;
+      } else {
+        // Uint8Array / TypedArray with a possibly-offset byteOffset.
+        // `slice()` materialises a fresh, tightly-packed ArrayBuffer
+        // so the C++ side gets `bytes[0..size)` with no offset to
+        // re-derive — matters for SharedArrayBuffer-backed views and
+        // for `Uint8Array` returned from `subarray()`.
+        const view = data;
+        buf = view.buffer.slice(
+          view.byteOffset,
+          view.byteOffset + view.byteLength,
+        ) as ArrayBuffer;
+      }
+      // Sync host fn — wrap the result in `Promise.resolve` so the
+      // public `put()` signature stays `async`. Throws surface as
+      // promise rejections, matching the bridge `put` error path.
+      return globalThis.__mc_writeBytes(this._instanceId, url, buf, nativeOpts);
+    }
+
     let b64: string;
     if (typeof data === 'string') {
       b64 = data;
