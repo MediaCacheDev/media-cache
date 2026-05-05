@@ -32,6 +32,20 @@ export interface SWRangeStorageConfig {
    */
   resolveKey?: (url: string) => string;
   /**
+   * On-disk layout for cached entries inside the OPFS root. **Must match
+   * the `layout` configured on the corresponding `OPFSStorageAdapter`** so
+   * the main thread can read what the SW writes (and vice versa).
+   *
+   * Default: `"mirror"` — same as `OPFSStorageAdapter`.
+   *
+   * - `"mirror"`: e.g. `<root>/cdn/video/test.mp4`. Real nested folders.
+   * - `"flat"`:   single OPFS folder with basename-only files.
+   * - `"hashed"`: `<root>/<fnv1a64-hex(key)>/<basename>`.
+   *
+   * See `OPFSStorageAdapter` for the canonical description of each layout.
+   */
+  layout?: import("../types.js").StorageLayout;
+  /**
    * When true, cache misses are fetched from the network and the response
    * is written to OPFS in the background (stream-while-cache). Subsequent
    * requests for the same byte range are served from OPFS.

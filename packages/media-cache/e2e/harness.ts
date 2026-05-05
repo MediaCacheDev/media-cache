@@ -3,7 +3,6 @@ import {
   registerMediaCacheSW,
   isServiceWorkerControlling,
 } from "media-cache/sw-register";
-import { keyToFilename } from "media-cache/sw";
 import { createMediaCache } from "media-cache/core";
 import { MemoryStorageAdapter } from "media-cache/memory";
 import {
@@ -68,7 +67,12 @@ window.isServiceWorkerControlling = isServiceWorkerControlling;
 
 /**
  * Write a video file + .meta sidecar to OPFS for Range serving tests.
- * The SW reads from the same directory and filename.
+ *
+ * Delegates to `OPFSStorageAdapter` (default `mirror` layout) so the
+ * SW handler — which now uses the unified layout from `cache-key.ts`
+ * via `resolvePhysicalPath()` — finds and serves what we wrote here.
+ * Pre-`fc7983d` this used a flat base64url filename; that scheme is
+ * gone now and would silently desync from `OPFSStorageAdapter.read*`.
  */
 window.writeOPFSVideoFile = async (
   key: string,
@@ -76,23 +80,9 @@ window.writeOPFSVideoFile = async (
   meta: { totalSize: number; contentType: string },
   dirName = "e2e-range-test",
 ) => {
-  const root = await navigator.storage.getDirectory();
-  const dir = await root.getDirectoryHandle(dirName, { create: true });
-  const filename = keyToFilename(key);
-
-  // Write the video data
-  const fileHandle = await dir.getFileHandle(filename, { create: true });
-  const writable = await fileHandle.createWritable();
-  await writable.write(data);
-  await writable.close();
-
-  // Write the .meta sidecar
-  const metaHandle = await dir.getFileHandle(filename + ".meta", {
-    create: true,
-  });
-  const metaWritable = await metaHandle.createWritable();
-  await metaWritable.write(JSON.stringify(meta));
-  await metaWritable.close();
+  const adapter = new OPFSStorageAdapter({ directoryName: dirName });
+  await adapter.write(key, data);
+  await adapter.writeMeta(key, meta);
 };
 
 /**
@@ -102,11 +92,8 @@ window.readOPFSFileSize = async (
   key: string,
   dirName = "e2e-range-test",
 ): Promise<number> => {
-  const root = await navigator.storage.getDirectory();
-  const dir = await root.getDirectoryHandle(dirName);
-  const handle = await dir.getFileHandle(keyToFilename(key));
-  const file = await handle.getFile();
-  return file.size;
+  const adapter = new OPFSStorageAdapter({ directoryName: dirName });
+  return (await adapter.getSize(key)) ?? 0;
 };
 
 window.createMediaCache = (config) => createMediaCache({

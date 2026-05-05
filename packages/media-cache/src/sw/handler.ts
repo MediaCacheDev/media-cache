@@ -1,11 +1,13 @@
 /// <reference lib="webworker" />
 import { keyToUrl } from "./key-to-url.js";
-import { keyToFilename } from "./opfs-filename.js";
+import { resolvePhysicalPath } from "../cache-key.js";
 import { parseRangeHeader, buildRangeResponse } from "./range-utils.js";
+import type { StorageLayout } from "../types.js";
 import type { SWHandlerConfig, SWInstanceConfig, SWRangeStorageConfig } from "./types.js";
 
 const DEFAULT_OPFS_DIR = "media-cache";
 const DEFAULT_CONTENT_TYPE = "application/octet-stream";
+const DEFAULT_LAYOUT: StorageLayout = "mirror";
 
 interface VideoMeta {
   totalSize: number;
@@ -88,6 +90,49 @@ async function getOPFSDir(
   return cachedDirHandle;
 }
 
+/**
+ * Resolve a cache key to a `(parent, filename)` pair using the configured
+ * storage layout. Mirrors `OPFSStorageAdapter.resolveHandle()` so the SW's
+ * write/read paths line up byte-for-byte with what the main thread uses.
+ *
+ * - `"mirror"`: walks subdirectories matching the URL pathname so e.g.
+ *   `/cdn/video/clip.mp4` becomes `<root>/cdn/video/clip.mp4` — readable
+ *   from the OPFSStorageAdapter and inspectable in DevTools.
+ * - `"flat"` / `"hashed"`: defer to `resolvePhysicalPath()` from
+ *   `cache-key.ts`, which returns the same string the adapter uses.
+ *
+ * Returns `null` (instead of throwing) when `createDirs` is false and an
+ * intermediate folder is missing — convenient for read-only paths.
+ */
+async function resolveOPFSHandle(
+  dir: FileSystemDirectoryHandle,
+  cacheKey: string,
+  layout: StorageLayout,
+  createDirs: boolean,
+): Promise<{ parent: FileSystemDirectoryHandle; filename: string } | null> {
+  const stripped = cacheKey.replace(/^https?:\/\//i, "").replace(/^\/+/, "");
+  const urlSegments = stripped.split("/").filter(Boolean);
+  const basename = urlSegments.length > 0
+    ? urlSegments[urlSegments.length - 1]
+    : "data.bin";
+
+  const physicalPath = resolvePhysicalPath(layout, cacheKey, basename);
+  const segments = physicalPath.split("/").filter(Boolean);
+  if (segments.length === 0) return null;
+
+  const filename = segments[segments.length - 1];
+  let parent = dir;
+  for (let i = 0; i < segments.length - 1; i++) {
+    try {
+      parent = await parent.getDirectoryHandle(segments[i], { create: createDirs });
+    } catch (err: any) {
+      if (!createDirs && err?.name === "NotFoundError") return null;
+      throw err;
+    }
+  }
+  return { parent, filename };
+}
+
 async function readMetaFromDir(
   dir: FileSystemDirectoryHandle,
   filename: string,
@@ -143,18 +188,27 @@ async function handleRangeRequest(
   rangeConfig: SWRangeStorageConfig,
   url?: string,
 ): Promise<Response | null> {
-  const { directoryName = DEFAULT_OPFS_DIR, resolveKey = (u: string) => u } =
-    rangeConfig;
+  const {
+    directoryName = DEFAULT_OPFS_DIR,
+    resolveKey = (u: string) => u,
+    layout = DEFAULT_LAYOUT,
+  } = rangeConfig;
 
   const cacheKey = resolveKey(url ?? event.request.url);
-  const filename = keyToFilename(cacheKey);
 
-  let dir: FileSystemDirectoryHandle;
+  let rootDir: FileSystemDirectoryHandle;
   try {
-    dir = await getOPFSDir(directoryName);
+    rootDir = await getOPFSDir(directoryName);
   } catch {
     return null;
   }
+
+  // Read paths must NOT create intermediate directories — bail to "no
+  // cached entry" if any segment is missing instead of polluting OPFS
+  // with empty folders for every uncached video URL.
+  const loc = await resolveOPFSHandle(rootDir, cacheKey, layout, false);
+  if (!loc) return null;
+  const { parent: dir, filename } = loc;
 
   let file: File | null = null;
   try {
@@ -205,15 +259,20 @@ async function writeRangeToOPFS(
   requestUrl: string,
   config: SWRangeStorageConfig,
 ): Promise<void> {
-  const { directoryName = DEFAULT_OPFS_DIR, resolveKey = (u: string) => u } =
-    config;
+  const {
+    directoryName = DEFAULT_OPFS_DIR,
+    resolveKey = (u: string) => u,
+    layout = DEFAULT_LAYOUT,
+  } = config;
   const cacheKey = resolveKey(requestUrl);
-  const filename = keyToFilename(cacheKey);
 
   const data = await response.arrayBuffer();
   if (data.byteLength === 0) return;
 
-  const dir = await getOPFSDir(directoryName, true);
+  const rootDir = await getOPFSDir(directoryName, true);
+  const loc = await resolveOPFSHandle(rootDir, cacheKey, layout, true);
+  if (!loc) return;
+  const { parent: dir, filename } = loc;
 
   let rangeStart = 0;
   let rangeEnd = data.byteLength - 1;
