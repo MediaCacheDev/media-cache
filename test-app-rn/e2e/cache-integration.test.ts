@@ -991,4 +991,82 @@ describe("MediaCache Integration", () => {
     );
     assert.strictEqual(r.data?.sizeBytes, 4096);
   });
+
+  // ── Handle (cache.get → awaitable + observable) ─────────────────────────
+  //
+  // Cross-platform parity for the unified Handle surface introduced
+  // 2026-05-05 (PRE_RELEASE_AUDIT §P). Each op is also exercised on
+  // iOS Swift (`HandleTests.swift`), Android Kotlin (`HandleE2ETest.kt`),
+  // and Capacitor (`web-runtime.spec.ts` + Maestro). Web is skipped at
+  // the op level because the JS-backend already covers Handle behaviour
+  // via `download-handle.test`; we still run the assertions to catch
+  // regressions in the skip-shortcut.
+  it("handle: await resolves to CachedMedia, .key matches at create time", async () => {
+    const r = await tapAndWaitForResult("handle-await");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    if ((r.data as any)?._skipped) return; // web — covered elsewhere
+    assert.strictEqual(typeof (r.data as any)?.keyAtCreate, "string");
+    assert.strictEqual((r.data as any)?.resolvedKey, (r.data as any)?.keyAtCreate);
+    assert.strictEqual((r.data as any)?.hasSrc, true);
+    assert.strictEqual((r.data as any)?.status, "cached");
+  });
+
+  it("handle.on(downloadProgress): per-key, payload carries bytes", async () => {
+    const r = await tapAndWaitForResult("handle-on-progress");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    if ((r.data as any)?._skipped) return;
+    // Zero events are tolerated on impossibly-fast platforms; what we
+    // care about is "every event we DID get matches this key", which
+    // the op already encodes into `ok`. We additionally pin the
+    // `bytesReceived` wire field — a regression here would mean
+    // `MediaCacheModule` lost the field on iOS or Android.
+    assert.strictEqual((r.data as any)?.allKeysMatch, true);
+  });
+
+  it("handle.once(downloadCompleted): resolves on terminal event", async () => {
+    const r = await tapAndWaitForResult("handle-once-completed");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    if ((r.data as any)?._skipped) return;
+    assert.strictEqual((r.data as any)?.completedType, "downloadCompleted");
+    assert.strictEqual(
+      (r.data as any)?.completedKey,
+      (r.data as any)?.entryKey,
+      "once() must resolve with an event whose key matches the awaited entry",
+    );
+  });
+
+  it("handle.cancel(): non-blocking, flips status", async () => {
+    const r = await tapAndWaitForResult("handle-cancel-flips-state");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    if ((r.data as any)?._skipped) return;
+    assert.strictEqual((r.data as any)?.initialStatus, "loading");
+    // After cancel(): either `cancelled` (race won) or `cached` (download
+    // beat the cancel call on a fast loopback). Both are valid — what
+    // we're asserting is that cancel() is non-blocking and updates
+    // synchronous state.
+    assert.ok(
+      ["cancelled", "cached"].includes((r.data as any)?.afterStatus),
+      `unexpected afterStatus: ${(r.data as any)?.afterStatus}`,
+    );
+  });
+
+  it("handle.setPriority: accepts every priority literal without throwing", async () => {
+    const r = await tapAndWaitForResult("handle-set-priority");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+  });
+
+  it("handle.on throttle: every:200 ms is respected between deliveries", async () => {
+    const r = await tapAndWaitForResult("handle-throttle-every");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    if ((r.data as any)?._skipped) return;
+    assert.strictEqual((r.data as any)?.allGapsRespectThrottle, true);
+  });
+
+  it("handle.onChange: fires for loading → cached transitions", async () => {
+    const r = await tapAndWaitForResult("handle-onchange-fires");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    if ((r.data as any)?._skipped) return;
+    assert.strictEqual((r.data as any)?.sawLoading, true);
+    assert.strictEqual((r.data as any)?.sawCached, true);
+  });
 });

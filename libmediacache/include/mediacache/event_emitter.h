@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include <vector>
 #include <mutex>
+#include <atomic>
 #include <cstdint>
 
 namespace mediacache {
@@ -36,23 +37,91 @@ struct CacheEvent {
     std::string reason;
     double percent = 0;
     int64_t freedBytes = 0;
+    int64_t bytesReceived = 0;
+    int64_t totalBytes = 0;  // 0 = unknown (server omitted Content-Length)
 };
 
 using EventListener = std::function<void(const CacheEvent&)>;
 
+/**
+ * Typed event emitter with two listener tiers, indexed differently:
+ *
+ *   • Cache-level   `on(type, fn)`            → `Map<type, vec<fn>>`
+ *   • Per-key       `onForKey(type, key, fn)` → `Map<type, Map<key, vec<fn>>>`
+ *
+ * On `emit()` we look up both tiers by hash — no key comparison or filter
+ * predicate runs anywhere on the hot path. `hasListenersFor(type, key)`
+ * is the gate producers use to skip event payload construction when nobody
+ * is listening (the common case for high-frequency progress emits).
+ *
+ * Empty per-key buckets (and per-type maps) are torn down when their last
+ * listener unsubscribes so a cache with millions of short-lived handles
+ * doesn't accumulate empty maps.
+ */
 class EventEmitter {
 public:
-    // Returns an unsubscribe function
+    /**
+     * Subscribe to all events of the given type, regardless of cache key.
+     * Returns an idempotent unsubscribe handle.
+     */
     std::function<void()> on(EventType type, EventListener listener);
+
+    /**
+     * Subscribe to events of the given type **scoped to a specific cache
+     * key**. Backed by an indexed `Map<type, Map<key, vec<fn>>>` — emit
+     * fan-out is O(1) by key, with no key comparison. Used by the C++
+     * `Handle::on()` per-request facade.
+     */
+    std::function<void()> onForKey(EventType type, const std::string& key, EventListener listener);
+
+    /**
+     * Fan an event out to both tiers — cache-level subscribers for the
+     * type and per-key subscribers for `(type, event.key)`. Listeners
+     * are snapshotted under the lock and invoked outside it; listener
+     * exceptions are caught so one bad listener cannot poison the rest.
+     */
     void emit(const CacheEvent& event);
+
+    /**
+     * Producer-side fast gate. Returns `true` if at least one listener is
+     * registered for `type` — either cache-level or, when `key` is
+     * supplied, for `(type, key)` specifically. Lets producers skip
+     * building event payloads for types nobody is observing.
+     *
+     *     if (events.hasListenersFor(EventType::DownloadProgress, &key)) {
+     *         events.emit({ EventType::DownloadProgress, key, ... });
+     *     }
+     */
+    bool hasListenersFor(EventType type) const;
+    bool hasListenersFor(EventType type, const std::string& key) const;
+
     void removeAllListeners(EventType type);
     void removeAllListeners();
+
+    /** Total listener count for `type` across both tiers. */
     int listenerCount(EventType type) const;
+    /** Listener count for `(type, key)` from the per-key tier only. */
+    int listenerCount(EventType type, const std::string& key) const;
 
 private:
+    using ListenerId = uint64_t;
+    struct Slot { ListenerId id; EventListener fn; };
+
+    struct EventTypeHash {
+        std::size_t operator()(EventType t) const noexcept {
+            return std::hash<int>{}(static_cast<int>(t));
+        }
+    };
+
     mutable std::mutex mutex_;
-    std::unordered_map<int, std::pair<EventType, EventListener>> listeners_;
-    int nextId_ = 0;
+    // Cache-level: type → ordered vector of {id, fn}.
+    std::unordered_map<EventType, std::vector<Slot>, EventTypeHash> cacheLevel_;
+    // Per-key: type → key → ordered vector of {id, fn}.
+    std::unordered_map<
+        EventType,
+        std::unordered_map<std::string, std::vector<Slot>>,
+        EventTypeHash> perKey_;
+    std::atomic<ListenerId> nextId_{0};
 };
 
 }  // namespace mediacache

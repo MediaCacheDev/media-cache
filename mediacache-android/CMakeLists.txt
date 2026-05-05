@@ -35,6 +35,7 @@ set(LIBMEDIACACHE_SOURCES
     ${LIBMEDIACACHE_DIR}/src/cache_key.cpp
     ${LIBMEDIACACHE_DIR}/src/signed_url.cpp
     ${LIBMEDIACACHE_DIR}/src/tee_buffer.cpp
+    ${LIBMEDIACACHE_DIR}/src/platform_http_common.cpp
     ${LIBMEDIACACHE_DIR}/src/platform_http_mock.cpp
     ${LIBMEDIACACHE_DIR}/src/cache_plugin.cpp
     ${LIBMEDIACACHE_DIR}/src/retry_policy_json.cpp

@@ -1192,6 +1192,62 @@ RCT_EXPORT_METHOD(cancelDownload:(double)instanceId
     });
 }
 
+// Reprioritise an in-flight download. Mirrors `MediaCache::setPriority`
+// on the C++ side — the engine clamps `priority` into its valid
+// `DownloadPriority` range so any out-of-range int is safe. Used by
+// `Handle.setPriority(...)` from the JS side; no-op when the key
+// has no in-flight download.
+RCT_EXPORT_METHOD(setPriority:(double)instanceId
+                  key:(NSString *)key
+                  priority:(double)priority
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (cache) {
+                cache->setPriority(std::string(key.UTF8String),
+                                   static_cast<mediacache::DownloadPriority>((int)priority));
+            }
+            resolve(nil);
+        } @catch (NSException *exception) {
+            reject(@"SET_PRIORITY_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+// Resolve the cache key for `(url, options)` *without* dispatching a
+// fetch. `options.cacheKey` (when set) wins; otherwise the URL is
+// normalised, honouring `options.includeQueryString` (with the
+// cache-level default as fallback). Lets the JS `Handle` install
+// per-key listeners *before* calling `get()` so a fast cache-hit
+// can't fire events between the two calls.
+RCT_EXPORT_METHOD(resolveCacheKey:(double)instanceId
+                  url:(NSString *)url
+                  options:(NSDictionary *)options
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (!cache) {
+                resolve(url ?: @"");
+                return;
+            }
+            // Reuse `optsFromDict` so the precedence rules (explicit
+            // `cacheKey` wins, then URL normalisation honouring
+            // `includeQueryString`, falling back to the cache-level
+            // default) match `cache->get(...)` exactly.
+            mediacache::GetOptions opts = optsFromDict(options, cache);
+            std::string resolved = cache->resolveCacheKey(
+                std::string(url.UTF8String), opts);
+            resolve([NSString stringWithUTF8String:resolved.c_str()]);
+        } @catch (NSException *exception) {
+            reject(@"RESOLVE_CACHE_KEY_ERROR", exception.reason, nil);
+        }
+    });
+}
+
 RCT_EXPORT_METHOD(cancelAllDownloads:(double)instanceId
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
@@ -1297,6 +1353,14 @@ RCT_EXPORT_METHOD(on:(double)instanceId
                         @"key": key,
                         @"sizeBytes": @((double)event.sizeBytes),
                         @"percent": @(event.percent),
+                        // `bytesReceived` and `totalBytes` are populated for
+                        // `downloadProgress` events; zero on every other type
+                        // (the C++ `CacheEvent` zero-initialises them, so it's
+                        // safe to forward unconditionally). Carries the raw
+                        // bytes so JS `Handle.on(...)` and the throttler can
+                        // do byte-delta gating without a second round-trip.
+                        @"bytesReceived": @((double)event.bytesReceived),
+                        @"totalBytes": @((double)event.totalBytes),
                     };
                     [strongSelf sendEventWithName:@"MediaCacheEvent" body:body];
                 });

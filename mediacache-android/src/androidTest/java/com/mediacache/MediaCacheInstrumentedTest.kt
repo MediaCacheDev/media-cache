@@ -81,12 +81,16 @@ class MediaCacheInstrumentedTest {
     }
 
     @Test
-    fun getSuspendFetchesAndCaches() = runTest {
+    fun getHandleAwaitFetchesAndCaches() = runTest {
         server.enqueue(MockResponse().setBody("async-data").setResponseCode(200))
 
-        val result = cache.get(url("/async.txt"))
+        // `cache.get(...)` returns a [Handle] eagerly — call
+        // [Handle.await] to block until the fetch resolves. Same shape
+        // as `try await cache.get(url).value` in Swift.
+        val handle = cache.get(url("/async.txt"))
+        val result = handle.await()
 
-        assertNotNull("suspend get() returned null", result)
+        assertNotNull("handle.await() returned null", result)
         assertTrue(cache.has(url("/async.txt")))
     }
 

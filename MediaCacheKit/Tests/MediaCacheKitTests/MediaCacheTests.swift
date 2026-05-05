@@ -131,27 +131,27 @@ final class MediaCacheLifecycleTests: XCTestCase {
     }
 
     @discardableResult
-    private func fetchAssertOk(_ path: String, options: GetOptions = GetOptions()) -> CachedMedia {
-        let result = cache.get(server.url(path), options: options)
+    private func fetchAssertOk(_ path: String, options: GetOptions = GetOptions()) async throws -> CachedMedia {
+        let result = try await cache.get(server.url(path), options: options).value
         XCTAssertNotNil(result, "get(\(path)) returned nil — HTTP fetch likely failed")
         return result!
     }
 
     // ─── Get / Has ───────────────────────────────────────────────
 
-    func testGetFetchesAndCaches() {
+    func testGetFetchesAndCaches() async throws{
         server.enqueue("hello-world")
-        let result = fetchAssertOk("/file.txt")
+        let result = try await fetchAssertOk("/file.txt")
         XCTAssertGreaterThan(result.sizeBytes, 0)
         XCTAssertTrue(cache.has(server.url("/file.txt")))
     }
 
-    func testGetServesFromCacheOnSecondCall() {
+    func testGetServesFromCacheOnSecondCall() async throws{
         server.enqueue("data-one")
-        let r1 = fetchAssertOk("/cached.txt")
+        let r1 = try await fetchAssertOk("/cached.txt")
         XCTAssertFalse(r1.fromCache)
 
-        let r2 = fetchAssertOk("/cached.txt")
+        let r2 = try await fetchAssertOk("/cached.txt")
         XCTAssertTrue(r2.fromCache)
         XCTAssertEqual(server.requestCount, 1)
     }
@@ -162,23 +162,23 @@ final class MediaCacheLifecycleTests: XCTestCase {
 
     // ─── Invalidate ──────────────────────────────────────────────
 
-    func testInvalidateRemovesEntry() {
+    func testInvalidateRemovesEntry() async throws{
         server.enqueue("to-delete")
-        fetchAssertOk("/deleteme.txt")
+        try await fetchAssertOk("/deleteme.txt")
         XCTAssertTrue(cache.has(server.url("/deleteme.txt")))
 
         cache.invalidate(server.url("/deleteme.txt"))
         XCTAssertFalse(cache.has(server.url("/deleteme.txt")))
     }
 
-    func testInvalidateByTagRemovesTaggedEntries() {
+    func testInvalidateByTagRemovesTaggedEntries() async throws{
         server.enqueue("tagged1")
         server.enqueue("tagged2")
         server.enqueue("untagged")
 
-        fetchAssertOk("/t1.txt", options: GetOptions(tags: ["campaign"]))
-        fetchAssertOk("/t2.txt", options: GetOptions(tags: ["campaign"]))
-        fetchAssertOk("/u1.txt", options: GetOptions(tags: ["other"]))
+        try await fetchAssertOk("/t1.txt", options: GetOptions(tags: ["campaign"]))
+        try await fetchAssertOk("/t2.txt", options: GetOptions(tags: ["campaign"]))
+        try await fetchAssertOk("/u1.txt", options: GetOptions(tags: ["other"]))
 
         let removed = cache.invalidateByTag("campaign")
         XCTAssertEqual(removed, 2)
@@ -189,11 +189,11 @@ final class MediaCacheLifecycleTests: XCTestCase {
 
     // ─── Clear ───────────────────────────────────────────────────
 
-    func testClearRemovesAllEntries() {
+    func testClearRemovesAllEntries() async throws{
         server.enqueue("a")
         server.enqueue("b")
-        fetchAssertOk("/a.txt")
-        fetchAssertOk("/b.txt")
+        try await fetchAssertOk("/a.txt")
+        try await fetchAssertOk("/b.txt")
         XCTAssertEqual(cache.entries.count, 2)
 
         cache.clear()
@@ -202,9 +202,9 @@ final class MediaCacheLifecycleTests: XCTestCase {
 
     // ─── Stats / Metrics ─────────────────────────────────────────
 
-    func testStatsReflectCachedData() {
+    func testStatsReflectCachedData() async throws{
         server.enqueue("stats-data")
-        fetchAssertOk("/stats.txt")
+        try await fetchAssertOk("/stats.txt")
 
         let stats = cache.stats
         XCTAssertEqual(stats.entryCount, 1)
@@ -212,38 +212,38 @@ final class MediaCacheLifecycleTests: XCTestCase {
         XCTAssertEqual(stats.maxSize, 10 * 1024 * 1024)
     }
 
-    func testMetricsTrackRequests() {
+    func testMetricsTrackRequests() async throws{
         server.enqueue("m1")
-        fetchAssertOk("/m1.txt")
-        _ = fetchAssertOk("/m1.txt") // cache hit
+        try await fetchAssertOk("/m1.txt")
+        _ = try await fetchAssertOk("/m1.txt") // cache hit
 
         let metrics = cache.metrics
         XCTAssertEqual(metrics.totalRequests, 2)
         XCTAssertGreaterThanOrEqual(metrics.cacheHits, 1)
     }
 
-    func testResetMetricsClearsCounters() {
+    func testResetMetricsClearsCounters() async throws{
         server.enqueue("rm")
-        fetchAssertOk("/rm.txt")
+        try await fetchAssertOk("/rm.txt")
         cache.resetMetrics()
         XCTAssertEqual(cache.metrics.totalRequests, 0)
     }
 
     // ─── Entries ─────────────────────────────────────────────────
 
-    func testEntriesReturnsAllEntries() {
+    func testEntriesReturnsAllEntries() async throws{
         server.enqueue("e1")
         server.enqueue("e2")
-        fetchAssertOk("/e1.txt")
-        fetchAssertOk("/e2.txt")
+        try await fetchAssertOk("/e1.txt")
+        try await fetchAssertOk("/e2.txt")
         XCTAssertEqual(cache.entries.count, 2)
     }
 
     // ─── Pin / Unpin ─────────────────────────────────────────────
 
-    func testPinAndUnpinRoundTrip() {
+    func testPinAndUnpinRoundTrip() async throws{
         server.enqueue("pinned")
-        fetchAssertOk("/pin.txt")
+        try await fetchAssertOk("/pin.txt")
 
         cache.pin(server.url("/pin.txt"))
         let entry = cache.entries.first { $0.key == server.url("/pin.txt") }
@@ -254,23 +254,23 @@ final class MediaCacheLifecycleTests: XCTestCase {
         XCTAssertFalse(entry2!.pinned)
     }
 
-    func testPinSurvivesSubsequentGet() {
+    func testPinSurvivesSubsequentGet() async throws{
         server.enqueue("pin-survive-1")
         server.enqueue("pin-survive-1")
-        fetchAssertOk("/pin-survive.txt")
+        try await fetchAssertOk("/pin-survive.txt")
 
         cache.pin(server.url("/pin-survive.txt"))
         let pinned = cache.entries.first { $0.key == server.url("/pin-survive.txt") }
         XCTAssertTrue(pinned!.pinned, "entry should be pinned after pin()")
 
-        fetchAssertOk("/pin-survive.txt")
+        try await fetchAssertOk("/pin-survive.txt")
         let afterGet = cache.entries.first { $0.key == server.url("/pin-survive.txt") }
         XCTAssertTrue(afterGet!.pinned, "pin must survive a subsequent get()")
     }
 
-    func testGetWithPinnedOption() {
+    func testGetWithPinnedOption() async throws{
         server.enqueue("pinopt")
-        fetchAssertOk("/pinopt.txt", options: GetOptions(pinned: true))
+        try await fetchAssertOk("/pinopt.txt", options: GetOptions(pinned: true))
 
         let entry = cache.entries.first { $0.key == server.url("/pinopt.txt") }
         XCTAssertTrue(entry!.pinned)
@@ -278,9 +278,9 @@ final class MediaCacheLifecycleTests: XCTestCase {
 
     // ─── Sync ────────────────────────────────────────────────────
 
-    func testSyncOnCleanCacheReturnsZeroes() {
+    func testSyncOnCleanCacheReturnsZeroes() async throws{
         server.enqueue("sync")
-        fetchAssertOk("/sync.txt")
+        try await fetchAssertOk("/sync.txt")
         let result = cache.sync()
         XCTAssertEqual(result.orphanedEntries, 0)
         XCTAssertEqual(result.orphanedFiles, 0)
@@ -288,78 +288,78 @@ final class MediaCacheLifecycleTests: XCTestCase {
 
     // ─── Strategies ──────────────────────────────────────────────
 
-    func testNetworkOnlyDoesNotCache() {
+    func testNetworkOnlyDoesNotCache() async throws{
         server.enqueue("netonly")
-        let result = fetchAssertOk("/netonly.txt", options: GetOptions(strategy: .networkOnly))
+        let result = try await fetchAssertOk("/netonly.txt", options: GetOptions(strategy: .networkOnly))
         XCTAssertFalse(result.fromCache)
         XCTAssertFalse(cache.has(server.url("/netonly.txt")))
     }
 
-    func testCacheOnlyReturnsNilOnMiss() {
-        let result = cache.get(server.url("/cacheonly.txt"), options: GetOptions(strategy: .cacheOnly))
+    func testCacheOnlyReturnsNilOnMiss() async throws{
+        let result = try await cache.get(server.url("/cacheonly.txt"), options: GetOptions(strategy: .cacheOnly)).value
         XCTAssertNil(result)
     }
 
-    func testNetworkFirstAlwaysHitsNetwork() {
+    func testNetworkFirstAlwaysHitsNetwork() async throws{
         server.enqueue("nf1")
         server.enqueue("nf2")
 
-        fetchAssertOk("/nf.txt", options: GetOptions(strategy: .networkFirst))
-        fetchAssertOk("/nf.txt", options: GetOptions(strategy: .networkFirst))
+        try await fetchAssertOk("/nf.txt", options: GetOptions(strategy: .networkFirst))
+        try await fetchAssertOk("/nf.txt", options: GetOptions(strategy: .networkFirst))
 
         XCTAssertEqual(server.requestCount, 2)
     }
 
     // ─── TTL ─────────────────────────────────────────────────────
 
-    func testTtlZeroExpiresImmediately() {
+    func testTtlZeroExpiresImmediately() async throws{
         server.enqueue("ttl0-1")
         server.enqueue("ttl0-2")
 
-        fetchAssertOk("/ttl0.txt", options: GetOptions(ttl: 0))
-        fetchAssertOk("/ttl0.txt")
+        try await fetchAssertOk("/ttl0.txt", options: GetOptions(ttl: 0))
+        try await fetchAssertOk("/ttl0.txt")
 
         XCTAssertEqual(server.requestCount, 2)
     }
 
-    func testMaxAgeCacheFirstRespectsIt() {
+    func testMaxAgeCacheFirstRespectsIt() async throws{
         server.enqueue("max-age-data", headers: ["Cache-Control": "max-age=3600"])
 
-        let r1 = fetchAssertOk("/maxage.txt")
+        let r1 = try await fetchAssertOk("/maxage.txt")
         XCTAssertFalse(r1.fromCache)
 
-        let r2 = fetchAssertOk("/maxage.txt")
+        let r2 = try await fetchAssertOk("/maxage.txt")
         XCTAssertTrue(r2.fromCache)
         XCTAssertEqual(server.requestCount, 1)
     }
 
-    func testNoStoreSkipsCache() {
+    func testNoStoreSkipsCache() async throws{
         server.enqueue("no-store-1", headers: ["Cache-Control": "no-store"])
         server.enqueue("no-store-2", headers: ["Cache-Control": "no-store"])
 
-        fetchAssertOk("/nostore.txt")
-        fetchAssertOk("/nostore.txt")
+        try await fetchAssertOk("/nostore.txt")
+        try await fetchAssertOk("/nostore.txt")
 
         XCTAssertEqual(server.requestCount, 2)
     }
 
-    func testExplicitTtlZeroOverridesServerMaxAge() {
+    func testExplicitTtlZeroOverridesServerMaxAge() async throws{
         server.enqueue("ttl0-override-1", headers: ["Cache-Control": "max-age=3600"])
         server.enqueue("ttl0-override-2", headers: ["Cache-Control": "max-age=3600"])
 
-        fetchAssertOk("/ttl0-override.txt", options: GetOptions(ttl: 0))
-        fetchAssertOk("/ttl0-override.txt")
+        try await fetchAssertOk("/ttl0-override.txt", options: GetOptions(ttl: 0))
+        try await fetchAssertOk("/ttl0-override.txt")
 
         XCTAssertEqual(server.requestCount, 2)
     }
 
-    func testImmutableCachesForever() {
+    func testImmutableCachesForever() async throws{
         server.enqueue("immutable-data", headers: ["Cache-Control": "immutable"])
 
-        let r1 = fetchAssertOk("/immutable.txt")
+        let r1 = try await fetchAssertOk("/immutable.txt")
         XCTAssertFalse(r1.fromCache)
 
-        let r2 = fetchAssertOk("/immutable.txt")
+        let r2 = try await fetchAssertOk("/immutable.txt")
         XCTAssertTrue(r2.fromCache)
         XCTAssertEqual(server.requestCount, 1)
     }
@@ -370,7 +370,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
     // (Swift) → `MCNativeCache` init → `mediacache::MediaCacheConfig`
     // → `StrategyEngine` (C++). Also covers per-request override.
 
-    func testCacheLevelIgnoreServerHeadersIgnoresNoStore() {
+    func testCacheLevelIgnoreServerHeadersIgnoresNoStore() async throws{
         let ishPath = NSTemporaryDirectory() + "test_mc_ish_\(ProcessInfo.processInfo.globallyUniqueString)"
         defer { try? FileManager.default.removeItem(atPath: ishPath) }
 
@@ -383,33 +383,33 @@ final class MediaCacheLifecycleTests: XCTestCase {
 
         server.enqueue("ish-global-1", headers: ["Cache-Control": "no-store"])
 
-        let r1 = ishCache.get(server.url("/ish-global.txt"))
+        let r1 = try await ishCache.get(server.url("/ish-global.txt")).value
         XCTAssertNotNil(r1)
         XCTAssertFalse(r1!.fromCache)
 
-        let r2 = ishCache.get(server.url("/ish-global.txt"))
+        let r2 = try await ishCache.get(server.url("/ish-global.txt")).value
         XCTAssertNotNil(r2)
         XCTAssertTrue(r2!.fromCache,
             "cache-level ignoreServerHeaders=true must cause no-store to be ignored")
         XCTAssertEqual(server.requestCount, 1)
     }
 
-    func testPerRequestIgnoreServerHeadersOverridesCacheLevelFalse() {
+    func testPerRequestIgnoreServerHeadersOverridesCacheLevelFalse() async throws{
         server.enqueue("ish-per-req-1", headers: ["Cache-Control": "no-store"])
 
         let opts = GetOptions(ignoreServerHeaders: true)
-        let r1 = cache.get(server.url("/ish-per-req.txt"), options: opts)
+        let r1 = try await cache.get(server.url("/ish-per-req.txt"), options: opts).value
         XCTAssertNotNil(r1)
         XCTAssertFalse(r1!.fromCache)
 
-        let r2 = cache.get(server.url("/ish-per-req.txt"), options: opts)
+        let r2 = try await cache.get(server.url("/ish-per-req.txt"), options: opts).value
         XCTAssertNotNil(r2)
         XCTAssertTrue(r2!.fromCache,
             "per-request ignoreServerHeaders=true must override cache-level false")
         XCTAssertEqual(server.requestCount, 1)
     }
 
-    func testCacheLevelIgnoreServerHeadersKeepsEntryPastMaxAge() {
+    func testCacheLevelIgnoreServerHeadersKeepsEntryPastMaxAge() async throws{
         let ishPath = NSTemporaryDirectory() + "test_mc_ish_maxage_\(ProcessInfo.processInfo.globallyUniqueString)"
         defer { try? FileManager.default.removeItem(atPath: ishPath) }
 
@@ -422,9 +422,9 @@ final class MediaCacheLifecycleTests: XCTestCase {
 
         server.enqueue("ish-maxage-data", headers: ["Cache-Control": "max-age=1"])
 
-        _ = ishCache.get(server.url("/ish-maxage.txt"))
+        _ = try await ishCache.get(server.url("/ish-maxage.txt")).value
         Thread.sleep(forTimeInterval: 1.2)
-        let r2 = ishCache.get(server.url("/ish-maxage.txt"))
+        let r2 = try await ishCache.get(server.url("/ish-maxage.txt")).value
 
         XCTAssertNotNil(r2)
         XCTAssertTrue(r2!.fromCache,
@@ -432,14 +432,14 @@ final class MediaCacheLifecycleTests: XCTestCase {
         XCTAssertEqual(server.requestCount, 1)
     }
 
-    func testCacheLevelFalseRespectsNoStore() {
+    func testCacheLevelFalseRespectsNoStore() async throws{
         // Companion: locks in that ignoreServerHeaders defaults to false
         // and the cache still honours no-store when the flag isn't set.
         server.enqueue("no-store-default-1", headers: ["Cache-Control": "no-store"])
         server.enqueue("no-store-default-2", headers: ["Cache-Control": "no-store"])
 
-        fetchAssertOk("/ns-default.txt")
-        fetchAssertOk("/ns-default.txt")
+        try await fetchAssertOk("/ns-default.txt")
+        try await fetchAssertOk("/ns-default.txt")
 
         XCTAssertEqual(server.requestCount, 2,
             "default ignoreServerHeaders=false must still honour no-store")
@@ -447,20 +447,20 @@ final class MediaCacheLifecycleTests: XCTestCase {
 
     // ─── Stale-While-Revalidate ─────────────────────────────────
 
-    func testSwrReturnsStaleAndRevalidates() {
+    func testSwrReturnsStaleAndRevalidates() async throws{
         server.enqueue("swr-v1")
         server.enqueue("swr-v2")
 
-        fetchAssertOk("/swr.txt", options: GetOptions(ttl: 0))
+        try await fetchAssertOk("/swr.txt", options: GetOptions(ttl: 0))
 
-        let r2 = fetchAssertOk("/swr.txt", options: GetOptions(strategy: .staleWhileRevalidate))
+        let r2 = try await fetchAssertOk("/swr.txt", options: GetOptions(strategy: .staleWhileRevalidate))
         XCTAssertTrue(r2.fromCache, "SWR should return stale data from cache")
 
         Thread.sleep(forTimeInterval: 1.0)
         XCTAssertEqual(server.requestCount, 2, "SWR should trigger background revalidation")
     }
 
-    func testSwrRevalidation304RefreshesTTL() {
+    func testSwrRevalidation304RefreshesTTL() async throws{
         server.enqueue("swr-304-data", headers: [
             "ETag": "\"v1\"",
             "Cache-Control": "max-age=0"
@@ -470,32 +470,32 @@ final class MediaCacheLifecycleTests: XCTestCase {
             "Cache-Control": "max-age=3600"
         ])
 
-        fetchAssertOk("/swr-304.txt")
+        try await fetchAssertOk("/swr-304.txt")
 
-        let r2 = fetchAssertOk("/swr-304.txt", options: GetOptions(strategy: .staleWhileRevalidate))
+        let r2 = try await fetchAssertOk("/swr-304.txt", options: GetOptions(strategy: .staleWhileRevalidate))
         XCTAssertTrue(r2.fromCache, "SWR should return stale data")
 
         Thread.sleep(forTimeInterval: 1.5)
 
-        let r3 = fetchAssertOk("/swr-304.txt")
+        let r3 = try await fetchAssertOk("/swr-304.txt")
         XCTAssertTrue(r3.fromCache, "Cache-first after SWR 304 should hit refreshed cache")
         XCTAssertEqual(server.requestCount, 2, "Only initial + SWR revalidation")
     }
 
-    func testSwrRevalidation200UpdatesCachedData() {
+    func testSwrRevalidation200UpdatesCachedData() async throws{
         server.enqueue("old-data", headers: ["Cache-Control": "max-age=0"])
         server.enqueue("new-data-after-revalid", headers: ["Cache-Control": "max-age=3600"])
 
-        let r1 = fetchAssertOk("/swr-200.txt")
+        let r1 = try await fetchAssertOk("/swr-200.txt")
         XCTAssertEqual(r1.sizeBytes, 8, "Initial fetch size")
 
-        let r2 = fetchAssertOk("/swr-200.txt", options: GetOptions(strategy: .staleWhileRevalidate))
+        let r2 = try await fetchAssertOk("/swr-200.txt", options: GetOptions(strategy: .staleWhileRevalidate))
         XCTAssertTrue(r2.fromCache, "SWR should return stale data")
         XCTAssertEqual(r2.sizeBytes, 8, "SWR returns stale (old) size")
 
         Thread.sleep(forTimeInterval: 1.5)
 
-        let r3 = fetchAssertOk("/swr-200.txt")
+        let r3 = try await fetchAssertOk("/swr-200.txt")
         XCTAssertTrue(r3.fromCache, "Cache-first after SWR 200 update should hit cache")
         XCTAssertEqual(r3.sizeBytes, 22, "Cached data should now be the new (longer) version")
         XCTAssertEqual(server.requestCount, 2, "Only initial + SWR revalidation")
@@ -506,10 +506,10 @@ final class MediaCacheLifecycleTests: XCTestCase {
 
     // ─── Custom cacheKey ──────────────────────────────────────
 
-    func testCustomCacheKeyStoresUnderDifferentKey() {
+    func testCustomCacheKeyStoresUnderDifferentKey() async throws{
         server.enqueue("custom-key-data")
 
-        fetchAssertOk("/custom.txt", options: GetOptions(cacheKey: "my-custom-key"))
+        try await fetchAssertOk("/custom.txt", options: GetOptions(cacheKey: "my-custom-key"))
 
         XCTAssertTrue(cache.has("my-custom-key"))
         XCTAssertFalse(cache.has(server.url("/custom.txt")))
@@ -517,19 +517,19 @@ final class MediaCacheLifecycleTests: XCTestCase {
 
     // ─── Per-request strategy ─────────────────────────────────
 
-    func testPerRequestStrategyOverridesDefault() {
+    func testPerRequestStrategyOverridesDefault() async throws{
         server.enqueue("data-1")
         server.enqueue("data-2")
 
-        fetchAssertOk("/per-req.txt")
-        fetchAssertOk("/per-req.txt", options: GetOptions(strategy: .networkFirst))
+        try await fetchAssertOk("/per-req.txt")
+        try await fetchAssertOk("/per-req.txt", options: GetOptions(strategy: .networkFirst))
 
         XCTAssertEqual(server.requestCount, 2)
     }
 
     // ─── defaultStrategy config ───────────────────────────────
 
-    func testDefaultStrategyNetworkFirst() {
+    func testDefaultStrategyNetworkFirst() async throws{
         let nfCache = MediaCache(config: CacheConfig(
             basePath: basePath + "_nf",
             defaultStrategy: .networkFirst
@@ -541,50 +541,50 @@ final class MediaCacheLifecycleTests: XCTestCase {
         server.enqueue("nf-1")
         server.enqueue("nf-2")
 
-        let _ = nfCache.get(server.url("/nf-default.txt"))
-        let _ = nfCache.get(server.url("/nf-default.txt"))
+        let _ = try await nfCache.get(server.url("/nf-default.txt")).value
+        let _ = try await nfCache.get(server.url("/nf-default.txt")).value
 
         XCTAssertEqual(server.requestCount, 2, "network-first default should always hit network")
     }
 
     // ─── ETag / Conditional Revalidation ────────────────────────
 
-    func testEtagStoredFromServerResponse() {
+    func testEtagStoredFromServerResponse() async throws{
         server.enqueue("etag-data", headers: ["ETag": "\"abc123\"", "Cache-Control": "max-age=3600"])
 
-        let r = fetchAssertOk("/etag.txt")
+        let r = try await fetchAssertOk("/etag.txt")
         XCTAssertFalse(r.fromCache)
 
         let entry = cache.getEntry(for: server.url("/etag.txt"))
         XCTAssertNotNil(entry)
     }
 
-    func testExpiredEtagEntryRefetches() {
+    func testExpiredEtagEntryRefetches() async throws{
         server.enqueue("etag-v1", headers: ["ETag": "\"v1\"", "Cache-Control": "max-age=0"])
         server.enqueue("etag-v2", headers: ["ETag": "\"v2\""])
 
-        fetchAssertOk("/etag-expire.txt")
-        fetchAssertOk("/etag-expire.txt")
+        try await fetchAssertOk("/etag-expire.txt")
+        try await fetchAssertOk("/etag-expire.txt")
 
         XCTAssertEqual(server.requestCount, 2)
     }
 
-    func testEtagWithLongMaxAgeCachesNormally() {
+    func testEtagWithLongMaxAgeCachesNormally() async throws{
         server.enqueue("etag-cached", headers: ["ETag": "\"cached\"", "Cache-Control": "max-age=3600"])
 
-        let r1 = fetchAssertOk("/etag-cached.txt")
+        let r1 = try await fetchAssertOk("/etag-cached.txt")
         XCTAssertFalse(r1.fromCache)
 
-        let r2 = fetchAssertOk("/etag-cached.txt")
+        let r2 = try await fetchAssertOk("/etag-cached.txt")
         XCTAssertTrue(r2.fromCache)
         XCTAssertEqual(server.requestCount, 1)
     }
 
     // ─── Buffered Ranges ─────────────────────────────────────────
 
-    func testBufferedRangesAndCachedBytes() {
+    func testBufferedRangesAndCachedBytes() async throws{
         server.enqueue("range-test-data")
-        fetchAssertOk("/range.txt")
+        try await fetchAssertOk("/range.txt")
 
         let ranges = cache.bufferedRanges(for: server.url("/range.txt"))
         XCTAssertFalse(ranges.isEmpty)
@@ -637,10 +637,10 @@ final class MediaCacheLifecycleTests: XCTestCase {
 
     // ─── mappedData (zero-copy mmap) ─────────────────────────────
 
-    func testMappedDataReturnsCorrectBytes() {
+    func testMappedDataReturnsCorrectBytes() async throws{
         let bodyStr = "hello-mmap-world-1234567890"
         server.enqueue(bodyStr)
-        let result = fetchAssertOk("/mmap.txt")
+        let result = try await fetchAssertOk("/mmap.txt")
 
         let data = cache.mappedData(forKey: result.key)
         XCTAssertNotNil(data, "mappedData should return non-nil for a cached entry")
@@ -655,41 +655,41 @@ final class MediaCacheLifecycleTests: XCTestCase {
 
     // ─── Signed URL resolver ──────────────────────────────────
 
-    func testSignedUrlResolverFetchesSuccessfully() {
+    func testSignedUrlResolverFetchesSuccessfully() async throws{
         server.enqueue("signed-payload")
 
-        let result = cache.get(server.url("/signed/asset.bin"), options: GetOptions(
+        let result = try await cache.get(server.url("/signed/asset.bin"), options: GetOptions(
             cacheKey: "signed-key-ios-1",
             resolveSignedUrl: { _ in
                 SignedUrlResult(url: self.server.url("/signed/asset.bin?token=valid"))
             }
-        ))
+        )).value
         XCTAssertNotNil(result, "signed URL fetch should succeed")
         XCTAssertFalse(result!.fromCache)
         XCTAssertGreaterThan(result!.sizeBytes, 0)
     }
 
-    func testSignedUrlCacheHitByLogicalKey() {
+    func testSignedUrlCacheHitByLogicalKey() async throws{
         server.enqueue("signed-hit-data")
 
-        _ = cache.get(server.url("/signed/hit.bin"), options: GetOptions(
+        _ = try await cache.get(server.url("/signed/hit.bin"), options: GetOptions(
             cacheKey: "signed-hit-ios",
             resolveSignedUrl: { _ in
                 SignedUrlResult(url: self.server.url("/signed/hit.bin?token=tok1"))
             }
-        ))
-        let r2 = cache.get(server.url("/signed/hit.bin"), options: GetOptions(
+        )).value
+        let r2 = try await cache.get(server.url("/signed/hit.bin"), options: GetOptions(
             cacheKey: "signed-hit-ios",
             resolveSignedUrl: { _ in
                 SignedUrlResult(url: self.server.url("/signed/hit.bin?token=tok2"))
             }
-        ))
+        )).value
         XCTAssertNotNil(r2)
         XCTAssertTrue(r2!.fromCache, "Second request should be cache hit")
         XCTAssertEqual(server.requestCount, 1)
     }
 
-    func testSignedUrl403TriggersReResolution() {
+    func testSignedUrl403TriggersReResolution() async throws{
         server.enqueue("Forbidden", status: 403)
         server.enqueue("fresh-payload")
 
@@ -698,14 +698,14 @@ final class MediaCacheLifecycleTests: XCTestCase {
         // a hard error under Swift 6. Use a lock-protected counter that the
         // closure captures by reference instead.
         let counter = AtomicCounter()
-        let result = cache.get("logical-retry-ios", options: GetOptions(
+        let result = try await cache.get("logical-retry-ios", options: GetOptions(
             cacheKey: "logical-retry-ios",
             resolveSignedUrl: { _ in
                 let n = counter.increment()
                 let token = n == 1 ? "expired" : "fresh"
                 return SignedUrlResult(url: self.server.url("/signed/retry.bin?token=\(token)"))
             }
-        ))
+        )).value
         XCTAssertNotNil(result, "Should succeed after re-resolution")
         XCTAssertEqual(counter.value, 2, "Resolver should be called twice")
         XCTAssertEqual(server.requestCount, 2)
@@ -718,14 +718,14 @@ final class MediaCacheLifecycleTests: XCTestCase {
 
         async let event = cache.once(.downloadCompleted, timeoutMs: 5_000)
         try await Task.sleep(nanoseconds: 50_000_000)
-        _ = cache.get(server.url("/once-ok.bin"), options: GetOptions())
+        _ = try await cache.get(server.url("/once-ok.bin"), options: GetOptions()).value
 
         let received = try await event
         XCTAssertEqual(received.type, .downloadCompleted)
         XCTAssertGreaterThan(received.sizeBytes, 0)
     }
 
-    func testOnceTimesOutWhenNoEventFires() async {
+    func testOnceTimesOutWhenNoEventFires() async throws {
         do {
             _ = try await cache.once(.downloadCompleted, timeoutMs: 100)
             XCTFail("once() should throw on timeout")
@@ -737,7 +737,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
         }
     }
 
-    func testOnceCancelsOnTaskCancellation() async {
+    func testOnceCancelsOnTaskCancellation() async throws {
         let task = Task { try await cache.once(.downloadCompleted, timeoutMs: 5_000) }
         try? await Task.sleep(nanoseconds: 50_000_000)
         task.cancel()
@@ -799,18 +799,22 @@ final class MediaCacheEvictionTests: XCTestCase {
         ))
     }
 
-    private func fetchOk(_ cache: MediaCache, _ path: String, options: GetOptions = GetOptions()) -> CachedMedia {
-        let r = cache.get(server.url(path), options: options)
+    /// Async helper used by every fetch-and-assert test in this suite.
+    /// `(try await cache.get(_:).value)` returns a ``Handle`` immediately; we await the
+    /// resolved entry and force-unwrap once for terseness — failures
+    /// surface as a direct test failure on the `XCTAssertNotNil` line.
+    private func fetchOk(_ cache: MediaCache, _ path: String, options: GetOptions = GetOptions()) async throws -> CachedMedia {
+        let r = try await cache.get(server.url(path), options: options).value
         XCTAssertNotNil(r, "get(\(path)) returned nil")
         return r!
     }
 
     // ─── Proactive sweep reduces cache size ──────────────────────
 
-    func testProactiveSweepReducesCacheSize() {
+    func testProactiveSweepReducesCacheSize() async throws{
         let cache = makeCache(maxSizeBytes: 8000, proactiveSweepTarget: 50.0)
         let b = body(2000)
-        for i in 0..<5 { server.enqueue(b); _ = fetchOk(cache, "/file\(i).txt") }
+        for i in 0..<5 { server.enqueue(b); _ = try await fetchOk(cache, "/file\(i).txt") }
 
         // Inline eviction caps at maxSize; proactive target is 50% = 4000
         XCTAssertGreaterThan(cache.stats.totalSize, 4000)
@@ -823,12 +827,12 @@ final class MediaCacheEvictionTests: XCTestCase {
 
     // ─── Pinned entry survives eviction ──────────────────────────
 
-    func testPinnedEntrySurvivesEviction() {
+    func testPinnedEntrySurvivesEviction() async throws{
         let cache = makeCache(maxSizeBytes: 8000, proactiveSweepTarget: 50.0)
         let b = body(2000)
         // Pin item 0 at fetch time so inline eviction skips it
-        server.enqueue(b); _ = fetchOk(cache, "/pf0.txt", options: GetOptions(pinned: true))
-        for i in 1..<5 { server.enqueue(b); _ = fetchOk(cache, "/pf\(i).txt") }
+        server.enqueue(b); _ = try await fetchOk(cache, "/pf0.txt", options: GetOptions(pinned: true))
+        for i in 1..<5 { server.enqueue(b); _ = try await fetchOk(cache, "/pf\(i).txt") }
 
         cache.runProactiveSweep()
 
@@ -840,13 +844,13 @@ final class MediaCacheEvictionTests: XCTestCase {
 
     // ─── Multiple pinned entries survive ─────────────────────────
 
-    func testMultiplePinnedEntriesSurvive() {
+    func testMultiplePinnedEntriesSurvive() async throws{
         let cache = makeCache(maxSizeBytes: 8000, proactiveSweepTarget: 50.0)
         let b = body(2000)
         // Pin items 0 and 1 at fetch time so inline eviction skips them
-        server.enqueue(b); _ = fetchOk(cache, "/mp0.txt", options: GetOptions(pinned: true))
-        server.enqueue(b); _ = fetchOk(cache, "/mp1.txt", options: GetOptions(pinned: true))
-        for i in 2..<5 { server.enqueue(b); _ = fetchOk(cache, "/mp\(i).txt") }
+        server.enqueue(b); _ = try await fetchOk(cache, "/mp0.txt", options: GetOptions(pinned: true))
+        server.enqueue(b); _ = try await fetchOk(cache, "/mp1.txt", options: GetOptions(pinned: true))
+        for i in 2..<5 { server.enqueue(b); _ = try await fetchOk(cache, "/mp\(i).txt") }
 
         cache.runProactiveSweep()
 
@@ -856,7 +860,7 @@ final class MediaCacheEvictionTests: XCTestCase {
 
     // ─── Idle sweep evicts when idle ─────────────────────────────
 
-    func testIdleSweepEvictsWhenIdle() {
+    func testIdleSweepEvictsWhenIdle() async throws{
         let cache = makeCache(
             maxSizeBytes: 8000,
             proactiveSweepEnabled: false,
@@ -864,7 +868,7 @@ final class MediaCacheEvictionTests: XCTestCase {
             idleDecayHalfLifeDays: 0.00000001
         )
         let b = body(2000)
-        for i in 0..<3 { server.enqueue(b); _ = fetchOk(cache, "/idle\(i).txt") }
+        for i in 0..<3 { server.enqueue(b); _ = try await fetchOk(cache, "/idle\(i).txt") }
 
         Thread.sleep(forTimeInterval: 0.05)
 
@@ -874,10 +878,10 @@ final class MediaCacheEvictionTests: XCTestCase {
 
     // ─── Background sweep combines both ──────────────────────────
 
-    func testBackgroundSweepEvicts() {
+    func testBackgroundSweepEvicts() async throws{
         let cache = makeCache(maxSizeBytes: 8000, proactiveSweepTarget: 50.0)
         let b = body(2000)
-        for i in 0..<5 { server.enqueue(b); _ = fetchOk(cache, "/bg\(i).txt") }
+        for i in 0..<5 { server.enqueue(b); _ = try await fetchOk(cache, "/bg\(i).txt") }
 
         let evicted = cache.runBackgroundSweep()
         XCTAssertGreaterThan(evicted, 0)
@@ -885,14 +889,14 @@ final class MediaCacheEvictionTests: XCTestCase {
 
     // ─── LRU evicts least recently accessed ──────────────────────
 
-    func testLruEvictsLeastRecentlyAccessed() {
+    func testLruEvictsLeastRecentlyAccessed() async throws{
         let cache = makeCache(maxSizeBytes: 8000, proactiveSweepTarget: 50.0)
         let b = body(2000)
-        for i in 0..<5 { server.enqueue(b); _ = fetchOk(cache, "/lru\(i).txt") }
+        for i in 0..<5 { server.enqueue(b); _ = try await fetchOk(cache, "/lru\(i).txt") }
 
         // Re-access entries 3 and 4
-        _ = fetchOk(cache, "/lru3.txt")
-        _ = fetchOk(cache, "/lru4.txt")
+        _ = try await fetchOk(cache, "/lru3.txt")
+        _ = try await fetchOk(cache, "/lru4.txt")
 
         cache.runProactiveSweep()
 
@@ -902,10 +906,10 @@ final class MediaCacheEvictionTests: XCTestCase {
 
     // ─── Eviction reduces totalSize below target ─────────────────
 
-    func testEvictionReducesTotalSizeBelowTarget() {
+    func testEvictionReducesTotalSizeBelowTarget() async throws{
         let cache = makeCache(maxSizeBytes: 8000, proactiveSweepTarget: 50.0)
         let b = body(2000)
-        for i in 0..<6 { server.enqueue(b); _ = fetchOk(cache, "/sz\(i).txt") }
+        for i in 0..<6 { server.enqueue(b); _ = try await fetchOk(cache, "/sz\(i).txt") }
 
         // Inline eviction caps at maxSize; still above proactive target of 4000
         let before = cache.stats.totalSize
@@ -920,10 +924,10 @@ final class MediaCacheEvictionTests: XCTestCase {
 
     // ─── Entry count decreases after eviction ────────────────────
 
-    func testEntryCountDecreasesAfterEviction() {
+    func testEntryCountDecreasesAfterEviction() async throws{
         let cache = makeCache(maxSizeBytes: 8000, proactiveSweepTarget: 50.0)
         let b = body(2000)
-        for i in 0..<5 { server.enqueue(b); _ = fetchOk(cache, "/ec\(i).txt") }
+        for i in 0..<5 { server.enqueue(b); _ = try await fetchOk(cache, "/ec\(i).txt") }
 
         // Inline eviction may have already removed 1 entry; at least 4 remain
         let countBefore = cache.stats.entryCount
@@ -936,10 +940,10 @@ final class MediaCacheEvictionTests: XCTestCase {
 
     // ─── Clear then sweep evicts nothing ─────────────────────────
 
-    func testClearFollowedBySweepEvictsNothing() {
+    func testClearFollowedBySweepEvictsNothing() async throws{
         let cache = makeCache(maxSizeBytes: 8000, proactiveSweepTarget: 50.0)
         let b = body(2000)
-        for i in 0..<3 { server.enqueue(b); _ = fetchOk(cache, "/clr\(i).txt") }
+        for i in 0..<3 { server.enqueue(b); _ = try await fetchOk(cache, "/clr\(i).txt") }
 
         cache.clear()
 
@@ -950,12 +954,12 @@ final class MediaCacheEvictionTests: XCTestCase {
 
     // ─── Unpin makes entry evictable ─────────────────────────────
 
-    func testUnpinnedEntryBecomesEvictable() {
+    func testUnpinnedEntryBecomesEvictable() async throws{
         let cache = makeCache(maxSizeBytes: 8000, proactiveSweepTarget: 50.0)
         let b = body(2000)
         // Pin item 0 at fetch time, then unpin after filling cache
-        server.enqueue(b); _ = fetchOk(cache, "/unp0.txt", options: GetOptions(pinned: true))
-        for i in 1..<5 { server.enqueue(b); _ = fetchOk(cache, "/unp\(i).txt") }
+        server.enqueue(b); _ = try await fetchOk(cache, "/unp0.txt", options: GetOptions(pinned: true))
+        for i in 1..<5 { server.enqueue(b); _ = try await fetchOk(cache, "/unp\(i).txt") }
 
         cache.unpin(server.url("/unp0.txt"))
 
@@ -966,14 +970,14 @@ final class MediaCacheEvictionTests: XCTestCase {
 
     // ─── Decay eviction policy works ─────────────────────────────
 
-    func testDecayEvictionPolicyEvicts() {
+    func testDecayEvictionPolicyEvicts() async throws{
         let cache = makeCache(
             maxSizeBytes: 8000,
             proactiveSweepTarget: 50.0,
             evictionPolicy: DecayEvictionPolicy()
         )
         let b = body(2000)
-        for i in 0..<5 { server.enqueue(b); _ = fetchOk(cache, "/decay\(i).txt") }
+        for i in 0..<5 { server.enqueue(b); _ = try await fetchOk(cache, "/decay\(i).txt") }
 
         let evicted = cache.runProactiveSweep()
         XCTAssertGreaterThan(evicted, 0)
@@ -982,14 +986,14 @@ final class MediaCacheEvictionTests: XCTestCase {
 
     // ─── LFU eviction policy works ───────────────────────────────
 
-    func testLfuEvictionPolicyEvicts() {
+    func testLfuEvictionPolicyEvicts() async throws{
         let cache = makeCache(
             maxSizeBytes: 8000,
             proactiveSweepTarget: 50.0,
             evictionPolicy: LFUEvictionPolicy()
         )
         let b = body(2000)
-        for i in 0..<5 { server.enqueue(b); _ = fetchOk(cache, "/lfu\(i).txt") }
+        for i in 0..<5 { server.enqueue(b); _ = try await fetchOk(cache, "/lfu\(i).txt") }
 
         let evicted = cache.runProactiveSweep()
         XCTAssertGreaterThan(evicted, 0)
@@ -997,11 +1001,11 @@ final class MediaCacheEvictionTests: XCTestCase {
 
     // ─── Inline eviction keeps cache within maxSize ──────────────
 
-    func testGetEvictsWhenOverBudget() {
+    func testGetEvictsWhenOverBudget() async throws{
         let maxSize: Int64 = 50 * 1024
         let cache = makeCache(maxSizeBytes: maxSize)
         let b = body(30 * 1024)
-        for i in 0..<3 { server.enqueue(b); _ = fetchOk(cache, "/evict\(i).bin") }
+        for i in 0..<3 { server.enqueue(b); _ = try await fetchOk(cache, "/evict\(i).bin") }
 
         XCTAssertLessThanOrEqual(
             cache.stats.totalSize, maxSize,
@@ -1045,7 +1049,7 @@ final class MediaCacheConcurrentGetsTests: XCTestCase {
         super.tearDown()
     }
 
-    func testKParallelGetsOnColdUrlShareOneFetchAndStore() {
+    func testKParallelGetsOnColdUrlShareOneFetchAndStore() async throws{
         let k = 5
         // 200 ms hold on the single response — long enough for the K-1
         // follower callers to reach `fetchAndStore` and subscribe to the
@@ -1057,7 +1061,9 @@ final class MediaCacheConcurrentGetsTests: XCTestCase {
         // callbacks can fire on arbitrary threads).
         let counterQueue = DispatchQueue(label: "cold-fanin-counters")
         var counts: [EventType: Int] = [:]
-        var cancellables: [Cancellable] = []
+        // Fully-qualified to disambiguate from `Combine.Cancellable`,
+        // which the Handle-surface tests below pull in for `sink`.
+        var cancellables: [MediaCacheKit.Cancellable] = []
         let types: [EventType] = [
             .mediaRequested,
             .downloadStarted,
@@ -1074,21 +1080,23 @@ final class MediaCacheConcurrentGetsTests: XCTestCase {
         }
         defer { for c in cancellables { c() } }
 
-        let group = DispatchGroup()
         var results: [CachedMedia?] = Array(repeating: nil, count: k)
-        let resultsLock = NSLock()
 
-        // Fire K parallel synchronous gets. `DispatchQueue.concurrentPerform`
-        // blocks until all iterations complete.
-        DispatchQueue.global().async(group: group) {
-            DispatchQueue.concurrentPerform(iterations: k) { i in
-                let r = self.cache.get(self.server.url("/cold-fanin.bin"))
-                resultsLock.lock()
+        // Fire K parallel async gets. `withTaskGroup` blocks the
+        // surrounding `async throws` test until every child task
+        // resolves — giving us the same "all K finished" semantics as
+        // the original `DispatchGroup` + `concurrentPerform` shape.
+        await withTaskGroup(of: (Int, CachedMedia?).self) { group in
+            for i in 0..<k {
+                group.addTask {
+                    let r = try? await self.cache.get(self.server.url("/cold-fanin.bin")).value
+                    return (i, r)
+                }
+            }
+            for await (i, r) in group {
                 results[i] = r
-                resultsLock.unlock()
             }
         }
-        group.wait()
 
         // Let the EventEmitter drain any in-flight callbacks queued after
         // the final get() returned.
@@ -1157,7 +1165,7 @@ final class MediaCacheGetOptionsTests: XCTestCase {
     /// park the slot on a slow blocker, then enqueue three siblings at
     /// low → normal → high in inverse priority order so the assertion
     /// proves priority — not enqueue-order — drives completion.
-    func testPriorityOrderingDrivesQueueOrder() {
+    func testPriorityOrderingDrivesQueueOrder() async throws{
         // 4 server-side responses: the blocker holds the wire for 1.0s,
         // the other three return immediately. The queue inside the C++
         // engine must therefore order them by `req.priority`.
@@ -1182,8 +1190,12 @@ final class MediaCacheGetOptionsTests: XCTestCase {
         // accidentally get bumped if a later .high request beats it to
         // the queue.
         group.enter()
-        DispatchQueue.global().async {
-            _ = cache.get(self.server.url("/blocker.txt"), options: GetOptions(priority: .normal))
+        // `cache` is a local — capture it (and the server) so the
+        // detached task isn't forced to reach back through `self`.
+        let blockerCache = cache
+        let blockerServer = server!
+        Task.detached {
+            _ = try? await blockerCache.get(blockerServer.url("/blocker.txt"), options: GetOptions(priority: .normal)).value
             group.leave()
         }
         // Tiny yield so the worker actually picks up the blocker before
@@ -1199,8 +1211,10 @@ final class MediaCacheGetOptionsTests: XCTestCase {
             ("/high.txt", DownloadPriority.high, "high"),
         ] {
             group.enter()
-            DispatchQueue.global().async {
-                _ = cache.get(self.server.url(path), options: GetOptions(priority: prio))
+            let prioCache = cache
+            let prioServer = server!
+            Task.detached {
+                _ = try? await prioCache.get(prioServer.url(path), options: GetOptions(priority: prio)).value
                 lock.lock()
                 order.append(tag)
                 lock.unlock()
@@ -1216,4 +1230,288 @@ final class MediaCacheGetOptionsTests: XCTestCase {
         XCTAssertEqual(order, ["high", "normal", "low"],
                        "expected priority queue to reorder pending work to high → normal → low, got \(order)")
     }
+}
+
+// MARK: - Handle Surface Tests
+//
+// New surface added by the unified `Handle` API: awaitable result,
+// observable `HandleState`, lifecycle control (`cancel` /
+// `setPriority`), `onChange`, and the `SubscribeOptions` throttler.
+//
+// Lives in MediaCacheTests.swift so we can re-use the file-private
+// `TestHTTPServer` helper without duplicating it.
+
+import Combine
+
+final class HandleSurfaceTests: XCTestCase {
+
+    private var server: TestHTTPServer!
+    private var cache: MediaCache!
+    private var basePath: String!
+    private var bag: Set<AnyCancellable> = []
+
+    override func setUp() {
+        super.setUp()
+        server = TestHTTPServer()
+        try! server.start()
+        basePath = NSTemporaryDirectory() + "test_mc_handle_surface_\(ProcessInfo.processInfo.globallyUniqueString)"
+        cache = MediaCache(config: CacheConfig(
+            basePath: basePath,
+            maxSizeBytes: 50_000_000,
+            defaultStrategy: .cacheFirst
+        ))
+    }
+
+    override func tearDown() {
+        bag.removeAll()
+        server.stop()
+        cache = nil
+        try? FileManager.default.removeItem(atPath: basePath)
+        super.tearDown()
+    }
+
+    // ─── Awaitable result ──────────────────────────────────────────
+
+    /// `try await handle.value` resolves to the same `CachedMedia` you
+    /// would have gotten from the legacy synchronous `cache.get`. This
+    /// is the single most-used entry point — the rest of the surface
+    /// builds on this contract.
+    func testValue_resolvesAfterFetch() async throws {
+        server.enqueue("hello-world")
+        let handle = cache.get(server.url("/value.txt"))
+        let media = try await handle.value
+        XCTAssertNotNil(media, "handle.value resolved to nil")
+        XCTAssertGreaterThan(media!.sizeBytes, 0)
+        XCTAssertFalse(media!.fromCache)
+        XCTAssertEqual(media!.key, handle.key,
+                       "CachedMedia.key must equal handle.key for the same fetch")
+    }
+
+    /// `handle.src` and `handle.entry` are async aliases over `value`.
+    /// They MUST resolve to the same data (no double-fetch, no stale
+    /// snapshot). Repeated awaits on the same handle re-use the cached
+    /// `Task` result.
+    func testSrcAndEntryAliasValue() async throws {
+        server.enqueue("aliased")
+        let handle = cache.get(server.url("/aliased.bin"))
+
+        // Three independent awaits across three accessors should all
+        // observe the same final entry — Swift `Task` memoises its
+        // result so the cost is one HTTP request.
+        let v = try await handle.value
+        let e = try await handle.entry
+        let s = try await handle.src
+
+        XCTAssertEqual(v?.src, s)
+        XCTAssertEqual(v?.src, e?.src)
+        XCTAssertEqual(server.requestCount, 1,
+                       "repeated awaits must NOT re-issue the HTTP request")
+    }
+
+    // ─── Live state — sync + Combine ───────────────────────────────
+
+    /// The handle starts in `.idle` (or `.downloading` if the engine
+    /// races us), then transitions to `.cached` once the fetch lands.
+    /// `state.entry` and `state.src` are populated synchronously the
+    /// moment the awaitable resolves.
+    func testState_transitionsToCached() async throws {
+        server.enqueue("statey", delay: 0.1)
+        let handle = cache.get(server.url("/state.bin"))
+
+        // Pre-await snapshot — must be in flight, not yet cached.
+        XCTAssertTrue(handle.loading,
+                      "handle should be loading immediately after get(...)")
+        XCTAssertNotEqual(handle.status, .cached)
+        XCTAssertNil(handle.error)
+
+        let media = try await handle.value
+        XCTAssertNotNil(media)
+
+        // Give Combine + the state-mirror Task one runloop to settle.
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        XCTAssertEqual(handle.status, .cached)
+        XCTAssertFalse(handle.loading)
+        XCTAssertEqual(handle.state.entry?.src, media?.src)
+        XCTAssertEqual(handle.state.src, media?.src)
+        XCTAssertNil(handle.error)
+    }
+
+    /// `statePublisher` emits the current value to new subscribers
+    /// AND every transition. We capture every snapshot, then assert
+    /// the sequence ends with a fully-resolved `.cached` state.
+    func testStatePublisher_emitsCurrentAndTransitions() async throws {
+        server.enqueue("publisher-data", delay: 0.05)
+        let handle = cache.get(server.url("/publisher.bin"))
+
+        let snapshots = SnapshotBox()
+        handle.statePublisher
+            .sink { state in snapshots.append(state) }
+            .store(in: &bag)
+
+        _ = try await handle.value
+        try await Task.sleep(nanoseconds: 100_000_000)
+
+        let captured = snapshots.values()
+        XCTAssertGreaterThanOrEqual(captured.count, 2,
+            "expected at least an initial + a terminal emission")
+        XCTAssertEqual(captured.last?.status, .cached)
+        XCTAssertNotNil(captured.last?.entry)
+    }
+
+    /// `onChange` is the lower-level callback shape (no Combine
+    /// dependency). It MUST fire immediately on registration with the
+    /// current state — matches the JS `onChange` semantics.
+    func testOnChange_firesOnRegistrationAndTransitions() async throws {
+        server.enqueue("onchange-data", delay: 0.05)
+        let handle = cache.get(server.url("/onchange.bin"))
+
+        let snapshots = SnapshotBox()
+        let off = handle.onChange { state in snapshots.append(state) }
+        defer { off() }
+
+        // Should have at least one snapshot already (the initial state).
+        XCTAssertFalse(snapshots.values().isEmpty,
+                       "onChange must fire once on registration")
+
+        _ = try await handle.value
+        try await Task.sleep(nanoseconds: 100_000_000)
+
+        let final = snapshots.values().last
+        XCTAssertEqual(final?.status, .cached)
+        XCTAssertFalse(final?.loading ?? true)
+    }
+
+    // ─── Lifecycle — cancel ────────────────────────────────────────
+
+    /// `cancel()` is a non-blocking operation that flips
+    /// `task.isCancelled` immediately. This test exercises only that
+    /// synchronous contract — the "await unwinds with a
+    /// CancellationError" guarantee can't be tested at the SDK layer
+    /// because the native `performBlockingGet` is a synchronous C++
+    /// call that doesn't honour Swift `Task.cancel()`. Interrupt-on-
+    /// cancel is a C++ engine concern (see the `download_manager.cpp`
+    /// tests in the libmediacache suite).
+    ///
+    /// We pre-populate the cache and use `.cacheOnly` so the fetch
+    /// resolves immediately — that way the test method doesn't leave
+    /// an in-flight `Task` blocking the test runner's tear-down.
+    func testCancel_isNonBlockingAndMarksTaskCancelled() async throws {
+        // Seed the cache with a URL-less entry so `.cacheOnly` can
+        // resolve it without ever touching the network.
+        let key = "https://example.com/cancel-key.bin"
+        _ = try cache.put(key, data: Data([1, 2, 3]))
+
+        let handle = cache.get(key, options: GetOptions(strategy: .cacheOnly))
+
+        let t0 = Date()
+        handle.cancel()
+        let elapsed = Date().timeIntervalSince(t0)
+
+        XCTAssertLessThan(elapsed, 0.1,
+                          "cancel() must return in <100 ms — actually took \(elapsed)s")
+        XCTAssertTrue(handle.task.isCancelled,
+                      "task.isCancelled must be true after cancel()")
+
+        // Cancel is idempotent — second call must be a no-op.
+        handle.cancel()
+        XCTAssertTrue(handle.task.isCancelled, "cancel() must remain idempotent")
+    }
+
+    // ─── Lifecycle — setPriority ───────────────────────────────────
+
+    /// `setPriority` is a convenience over `cache.setPriority(forKey:)`
+    /// — for a fast-cached fetch it's a no-op but MUST NOT crash. We
+    /// also assert that bumping a queued download does not break the
+    /// underlying fetch.
+    func testSetPriority_doesNotBreakFetch() async throws {
+        server.enqueue("priority-data", delay: 0.05)
+        let handle = cache.get(server.url("/prio.bin"),
+                               options: GetOptions(priority: .normal))
+
+        // Bump the priority while the fetch is still queued.
+        handle.setPriority(.high)
+
+        let media = try await handle.value
+        XCTAssertNotNil(media)
+        XCTAssertGreaterThan(media!.sizeBytes, 0)
+    }
+
+    // ─── Throttling — SubscribeOptions ─────────────────────────────
+
+    /// Smoke test for `everyMs` — driving the same key through five
+    /// rapid `cacheStored` puts with a 100 ms throttle MUST collapse
+    /// the deliveries. We don't pin to an exact count (timing is
+    /// platform-dependent), only that it's strictly fewer than the
+    /// number of puts.
+    func testEveryMsThrottle_coalescesRapidEvents() async throws {
+        let handle = cache.handle(for: "https://example.com/throttle.bin")
+
+        let countBox = ThreadSafeCounter()
+        let off = handle.on(.cacheStored, options: SubscribeOptions(everyMs: 100)) { _ in
+            countBox.increment()
+        }
+        defer { off() }
+
+        // Five rapid puts under the same key. Each fires a
+        // `cacheStored` event; the throttle should swallow most.
+        let url = "https://example.com/throttle.bin"
+        for i in 0..<5 {
+            _ = try? cache.put(url, data: Data([UInt8(i)]))
+            try await Task.sleep(nanoseconds: 5_000_000) // 5 ms between puts
+        }
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        let total = countBox.value()
+        XCTAssertGreaterThan(total, 0, "leading edge should fire at least once")
+        XCTAssertLessThan(total, 5,
+                          "everyMs=100 should swallow some of 5 rapid puts (got \(total))")
+    }
+
+    /// Terminal events (`downloadCompleted` / `downloadFailed` /
+    /// `downloadCancelled`) MUST bypass throttling — consumers
+    /// rendering a progress bar would otherwise miss the final tick.
+    func testTerminalEventsBypassThrottle() async throws {
+        server.enqueue("terminal-data")
+        let handle = cache.get(server.url("/terminal.bin"))
+
+        let completed = expectation(description: "downloadCompleted delivered")
+        let off = handle.on(
+            .downloadCompleted,
+            options: SubscribeOptions(everyMs: 60_000) // absurd throttle
+        ) { _ in
+            completed.fulfill()
+        }
+        defer { off() }
+
+        _ = try await handle.value
+        await fulfillment(of: [completed], timeout: 5.0)
+    }
+}
+
+// MARK: - Helpers
+
+/// Thread-safe `[HandleState]` box used by the `statePublisher` /
+/// `onChange` tests. Sink closures fire on arbitrary queues so we
+/// guard the array with a lock — matches the pattern used elsewhere
+/// in the suite.
+private final class SnapshotBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _values: [HandleState] = []
+
+    func append(_ state: HandleState) {
+        lock.lock(); defer { lock.unlock() }
+        _values.append(state)
+    }
+    func values() -> [HandleState] {
+        lock.lock(); defer { lock.unlock() }
+        return _values
+    }
+}
+
+private final class ThreadSafeCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var n = 0
+    func increment() { lock.lock(); n += 1; lock.unlock() }
+    func value() -> Int { lock.lock(); defer { lock.unlock() }; return n }
 }

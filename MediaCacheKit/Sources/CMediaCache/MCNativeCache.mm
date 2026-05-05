@@ -18,6 +18,22 @@ static bool parseRetryPolicyJsonNS(NSString *json, mediacache::RetryPolicy& out)
 }
 }  // namespace
 
+// MARK: - Private inits
+//
+// `MCCacheEvent` has its full init declared in a class extension so the
+// designated initialiser is visible to helper functions inside this
+// translation unit (the public header declares only the readonly
+// properties — internal callers that build events go through here).
+
+@interface MCCacheEvent ()
+- (instancetype)initWithType:(int)type
+                         key:(NSString *)key
+                   sizeBytes:(int64_t)sb
+                     percent:(double)p
+               bytesReceived:(int64_t)br
+                  totalBytes:(int64_t)tb;
+@end
+
 // MARK: - Data class implementations
 
 @implementation MCGetResult
@@ -164,8 +180,23 @@ static bool parseRetryPolicyJsonNS(NSString *json, mediacache::RetryPolicy& out)
 
 @implementation MCCacheEvent
 - (instancetype)initWithType:(int)type key:(NSString *)key sizeBytes:(int64_t)sb percent:(double)p {
+    return [self initWithType:type key:key sizeBytes:sb percent:p bytesReceived:0 totalBytes:0];
+}
+- (instancetype)initWithType:(int)type
+                         key:(NSString *)key
+                   sizeBytes:(int64_t)sb
+                     percent:(double)p
+               bytesReceived:(int64_t)br
+                  totalBytes:(int64_t)tb {
     self = [super init];
-    if (self) { _type = type; _key = [key copy]; _sizeBytes = sb; _percent = p; }
+    if (self) {
+        _type = type;
+        _key = [key copy];
+        _sizeBytes = sb;
+        _percent = p;
+        _bytesReceived = br;
+        _totalBytes = tb;
+    }
     return self;
 }
 @end
@@ -499,21 +530,61 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
                                         repairedEntries:r.repairedEntries];
 }
 
-- (MCCancellable)on:(int32_t)eventType handler:(MCEventHandler)handler {
-    auto unsub = _cache->on(static_cast<mediacache::EventType>(eventType),
-        [handler](const mediacache::CacheEvent& event) {
-            MCCacheEvent *evt = [[MCCacheEvent alloc]
-                initWithType:static_cast<int>(event.type)
-                         key:[NSString stringWithUTF8String:event.key.c_str()]
-                   sizeBytes:event.sizeBytes
-                     percent:event.percent];
-            handler(evt);
-        });
-
+namespace {
+// Wrap a C++ unsubscribe std::function into an Obj-C block that's safe
+// to invoke twice (second call is a no-op). Shared between cache-level
+// and per-key subscriptions.
+MCCancellable wrapUnsubscribe(std::function<void()> unsub) {
     __block auto captured = std::make_shared<std::function<void()>>(std::move(unsub));
     return ^{
         if (*captured) { (*captured)(); *captured = nullptr; }
     };
+}
+
+// Build a C++ listener that boxes each `CacheEvent` into an `MCCacheEvent`
+// and forwards to the user's Obj-C handler. Used for both `on:` and
+// `onForKey:`.
+std::function<void(const mediacache::CacheEvent&)>
+toNativeListener(MCEventHandler handler) {
+    return [handler](const mediacache::CacheEvent& event) {
+        MCCacheEvent *evt = [[MCCacheEvent alloc]
+            initWithType:static_cast<int>(event.type)
+                     key:[NSString stringWithUTF8String:event.key.c_str()]
+               sizeBytes:event.sizeBytes
+                 percent:event.percent
+           bytesReceived:event.bytesReceived
+              totalBytes:event.totalBytes];
+        handler(evt);
+    };
+}
+}  // namespace
+
+- (MCCancellable)on:(int32_t)eventType handler:(MCEventHandler)handler {
+    auto unsub = _cache->on(static_cast<mediacache::EventType>(eventType),
+                            toNativeListener(handler));
+    return wrapUnsubscribe(std::move(unsub));
+}
+
+- (MCCancellable)onForKey:(NSString *)key
+                eventType:(int32_t)eventType
+                  handler:(MCEventHandler)handler {
+    auto unsub = _cache->eventEmitter().onForKey(
+        static_cast<mediacache::EventType>(eventType),
+        std::string(key.UTF8String),
+        toNativeListener(handler));
+    return wrapUnsubscribe(std::move(unsub));
+}
+
+- (BOOL)hasListenersForKey:(NSString *)key eventType:(int32_t)eventType {
+    return _cache->eventEmitter().hasListenersFor(
+        static_cast<mediacache::EventType>(eventType),
+        std::string(key.UTF8String));
+}
+
+- (NSString *)cacheKeyForUrl:(NSString *)url options:(MCGetOptions *)opts {
+    mediacache::GetOptions cOpts = optsFromObjC(opts, _cache);
+    std::string key = _cache->resolveCacheKey(std::string(url.UTF8String), cOpts);
+    return [NSString stringWithUTF8String:key.c_str()];
 }
 
 - (NSArray<MCByteRange *> *)bufferedRangesForKey:(NSString *)key {
@@ -539,6 +610,11 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
 
 - (void)cancelDownload:(NSString *)key {
     _cache->cancelDownload(std::string(key.UTF8String));
+}
+
+- (void)setPriority:(NSString *)key priority:(int32_t)priority {
+    _cache->setPriority(std::string(key.UTF8String),
+                        static_cast<mediacache::DownloadPriority>(priority));
 }
 
 - (void)cancelAllDownloads {

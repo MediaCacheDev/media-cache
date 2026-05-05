@@ -22,12 +22,14 @@ import com.getcapacitor.annotation.CapacitorPlugin
 import com.mediacache.CacheConfig
 import com.mediacache.CacheDataSourceFactory
 import com.mediacache.CacheStrategy
+import com.mediacache.CachedMedia
 import com.mediacache.DecayEvictionConfig
 import com.mediacache.DecayEvictionPolicy
 import com.mediacache.DownloadPriority
 import com.mediacache.EventCallback
 import com.mediacache.GetOptions
 import com.mediacache.IdleCacheDecayConfig
+import com.mediacache.KeyedEventCallback
 import com.mediacache.LFUEvictionPolicy
 import com.mediacache.LRUEvictionPolicy
 import com.mediacache.MediaCache
@@ -333,7 +335,15 @@ class MediaCachePlugin : Plugin() {
                     obj.keys().forEach { k -> headersMap[k] = obj.getString(k) }
                 }
                 val includeQs: Boolean? = if (opts.has("includeQueryString")) opts.optBoolean("includeQueryString", true) else null
-                val result = cache.get(
+                // `cache.get(...)` now returns a `Handle` (awaitable +
+                // observable), not a `CachedMedia?`. The Capacitor plugin's
+                // contract is to resolve the JS-side `MediaCache.get` Promise
+                // with a `CachedMedia | null`, so we await the handle here.
+                // Per-key event subscription / cancel / setPriority are
+                // exposed separately through `getLive` on the JS side
+                // (`capacitor-media-cache/src/Handle.ts`) — see
+                // PRE_RELEASE_AUDIT §P for the cross-platform shape.
+                val handle = cache.get(
                     url,
                     GetOptions(
                         strategy = mapStrategy(opts.optString("strategy", "cache-first")),
@@ -348,6 +358,7 @@ class MediaCachePlugin : Plugin() {
                         priority = mapPriority(opts.optString("priority", "normal")),
                     ),
                 )
+                val result: CachedMedia? = handle.await()
                 val ret = JSObject()
                 ret.put("src", result?.src ?: "")
                 ret.put("fromCache", result?.fromCache ?: false)
@@ -694,6 +705,47 @@ class MediaCachePlugin : Plugin() {
         call.resolve()
     }
 
+    /**
+     * Reprioritise an in-flight download. Args: cacheId, key,
+     * priority (0=high, 1=normal, 2=low, 3=background — same int
+     * mapping the rest of the cross-platform bindings use).
+     * No-op when the key has no in-flight download (engine guard).
+     * Used by the JS proxy's `Handle.setPriority(...)`.
+     */
+    @PluginMethod
+    fun setPriority(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val key = call.getString("key") ?: return call.reject("key required")
+        val priority = call.getInt("priority") ?: 1
+        val prio = DownloadPriority.entries.getOrElse(priority) { DownloadPriority.NORMAL }
+        cache.setPriority(key, prio)
+        call.resolve()
+    }
+
+    /**
+     * Resolve the cache key for `(url, options)` *without* dispatching
+     * a fetch. Lets the JS `Handle` install per-key listeners *before*
+     * `get()` so a fast cache-hit can't fire events between the two
+     * calls. Honours the explicit-cacheKey precedence and the
+     * `includeQueryString` cache-default fallback exactly as
+     * `cache.get(...)` does.
+     */
+    @PluginMethod
+    fun resolveCacheKey(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val url = call.getString("url") ?: return call.reject("url required")
+        val opts = GetOptions(
+            cacheKey = call.getString("cacheKey"),
+            includeQueryString = if (call.hasOption("includeQueryString")) call.getBoolean("includeQueryString") else null,
+        )
+        val resolved = cache.cacheKey(url, opts)
+        val ret = JSObject()
+        ret.put("key", resolved)
+        call.resolve(ret)
+    }
+
     // ── Sweep / Activity ──────────────────────────────────────────────
 
     @PluginMethod
@@ -756,14 +808,28 @@ class MediaCachePlugin : Plugin() {
         }
 
         if (needsNativeRegistration) {
-            val nativeId = NativeBridge.onEvent(ptr, eventTypeInt, object : EventCallback {
-                override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
+            // Use the keyed callback variant even for cache-level
+            // subscriptions so the wire-format carries `bytesReceived` /
+            // `totalBytes`. Mirrors the React Native bridge's choice and
+            // lets the JS `Handle` byte-delta gate its throttler without
+            // a second round-trip.
+            val nativeId = NativeBridge.onEventKeyed(ptr, eventTypeInt, object : KeyedEventCallback {
+                override fun onEvent(
+                    type: Int,
+                    key: String,
+                    sizeBytes: Long,
+                    percent: Double,
+                    bytesReceived: Long,
+                    totalBytes: Long,
+                ) {
                     val data = JSObject()
                     data.put("cacheId", cacheId)
                     data.put("type", reverseEventType(type))
                     data.put("key", key)
                     data.put("sizeBytes", sizeBytes)
                     data.put("percent", percent)
+                    data.put("bytesReceived", bytesReceived)
+                    data.put("totalBytes", totalBytes)
                     notifyListeners("MediaCacheEvent", data)
                 }
             })

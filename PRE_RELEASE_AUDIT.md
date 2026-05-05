@@ -1131,3 +1131,120 @@ each entry's file is called. Per-request overrides always win.
   high-confidence use cases. Adding a function form later is purely
   additive and won't disturb the pinned defaults.
 
+## P. Unified Handle surface — `cache.get()` ↔ `cache.getLive()` (2026-05-05)
+
+### Why this section exists
+
+The `cache.get(...)` return shape is now unified across **JS core / React
+Native / Capacitor / iOS Swift / Android Kotlin** to return a **Handle**
+that is both *awaitable* (resolves to `CachedMedia`) and *observable*
+(per-item events, live state, cancel, setPriority, throttling).
+**Flutter** is the deliberate exception: `cache.get(...)` keeps its
+`Future<CachedMedia?>` shape and the Handle is exposed via
+`cache.getLive(...)` (alias `cache.getHandle(...)`).
+
+### The Flutter divergence — rationale
+
+Dart's `await` is not extensible (no `PromiseLike`-equivalent for
+arbitrary classes). Making `cache.get(...)` return a Handle would force
+every existing `await cache.get(url)` caller to migrate to
+`(await cache.get(url).asFuture)` — a real, library-wide break with no
+compensating ergonomic win, because Dart users already have `Stream`s,
+`Completer`s, and `Future` for the same patterns. Keeping
+`cache.get(...)` as a `Future` and adding `cache.getLive(...)` for the
+Handle preserves the ergonomic baseline ("just await it") on the
+single platform where doing otherwise would actively regress callers.
+
+Every other binding's `Handle` already implements that language's
+"awaitable" interface (`PromiseLike` in JS / TS, `await handle.value`
+on Swift, `await handle.await()` on Kotlin), so `await cache.get(url)`
+keeps producing a `CachedMedia` exactly as it did before — additive,
+not breaking.
+
+### What landed in this round
+
+- **JS core** (`packages/media-cache`): `cache.get(...)` returns
+  `DownloadHandle` (extends `Promise<CachedMedia>`), with `.on` /
+  `.once` / `.onChange` / `.cancel` / `.setPriority` / `.state` /
+  `.status` / `.loading` / `.error` / `.entry` / `.src`. Per-key event
+  index in `EventEmitter` for O(1) dispatch.
+- **React Native** (`media-cache-react-native`): same Handle class
+  (`Handle.ts`, 438 LOC), exported alongside `MediaCache`. Bridge
+  methods `setPriority` and `resolveCacheKey` added on iOS + Android
+  TurboModule. Native event payloads carry `bytesReceived` / `totalBytes`.
+- **Capacitor / Ionic** (`capacitor-media-cache`): JS-side `Handle`
+  class (`Handle.ts`, 423 LOC). `MediaCache.get(...)` keeps the
+  `Promise<CachedMedia | null>` shape (idiomatic Capacitor); the
+  Handle is exposed via `MediaCache.getLive(...)`. `setPriority` /
+  `resolveCacheKey` plumbed through iOS Swift plugin + Android Kotlin
+  plugin + web adapter (which now tracks in-flight `DownloadHandle`s
+  by key so `cancelDownload` / `setPriority` reach the JS core
+  correctly — they were no-ops before).
+- **iOS Swift** (`MediaCacheKit`): `Handle.swift` is a `final class`
+  exposing `.value` / `.entry` / `.src` (async props), `.state` /
+  `.status` / `.loading` / `.error` / `.statePublisher` (Combine sync
+  access), `.cancel()` / `.setPriority(...)` / `.on(...)` /
+  `.once(...)` / `.onChange(...)` / `.hasListeners`. `cache.get(...)`
+  on every overload returns `Handle`; the blocking native call is
+  spawned via `Task.detached`. Migrated 145 existing test cases via
+  Python helper in `scripts/migrate_swift_get_to_handle.py`.
+- **Android Kotlin** (`mediacache-android`): `Handle.kt` mirrors
+  Swift — `await()` / `src()` / `entry()`, `state: StateFlow<HandleState>`,
+  `cancel()` / `setPriority()` / `on(...)` / `once(...)` /
+  `onChange(...)` / `hasListeners`. `cache.get(...)` returns Handle on
+  every overload. `KeyedEventCallback` carries `bytesReceived` /
+  `totalBytes`.
+- **Flutter** (`flutter_media_cache`): `DownloadHandle` rewritten in
+  `media_cache_io.dart` — `asFuture`, `srcAsync()`, `entryAsync()`,
+  `state`/`status`/`loading`/`error`/`src`/`entry` getters,
+  `changes: Stream<HandleState>`, `onChange(cb)`, `cancel()` /
+  `setPriority(...)` / `on(...)` / `once()`. `cache.get(...)`
+  unchanged; `cache.getLive(url)` and `cache.getHandle(url)` alias to
+  the new Handle factory. `setPriority` plumbed through the iOS +
+  Android `MethodChannel`s; desktop FFI path is a documented no-op
+  pending ABI work.
+
+### Test additions in this round
+
+| Binding | Where | Coverage |
+|---|---|---|
+| **JS core** | `packages/media-cache/e2e/handle-events.spec.ts` (new, 12 Playwright cases) | Live state surface (`status` transitions, `onChange` snapshots), per-key `handle.on(...)` event routing, `downloadCompleted` payload, `unsubscribe`, throttling (`every: ms` coalescing, terminal-event bypass), `handle.once(...)` resolves + rejects on timeout, `cancel()` aborts + surfaces error and prevents `downloadCompleted` leak, `setPriority(p)` mid-flight, `bind(target, attribute)`. |
+| RN | `test-app-rn/src/screens/TestRunnerScreen.tsx` (ops) + `test-app-rn/e2e/cache-integration.test.ts` | `handle-await`, `handle-on-progress`, `handle-once-completed`, `handle-cancel-flips-state`, `handle-set-priority`, `handle-throttle-every`, `handle-onchange-fires` (run on iOS / Android / web via Detox + Playwright) |
+| Flutter | `test-app-flutter/integration_test/handle_test.dart` (new) | `getLive returns awaitable`, `on(downloadProgress) per-key`, `cancel flips state to cancelled`, `setPriority no-throw`, `onChange stream emits`, `once resolves on completion` (run on iOS + Android via integration_test) |
+| Ionic | `test-app-ionic/src/pages/TestRunnerPage.tsx` (ops) + `test-app-ionic/e2e/web-runtime.spec.ts` | Same op set as RN, executed on web (Playwright). Native iOS / Android coverage via the existing Maestro runner once the new ops table lands. |
+
+#### JS-engine semantics surfaced by the Playwright suite
+
+The new spec also pinned down a couple of **JS-engine-specific
+contracts** that are intentionally narrower than the cross-platform
+type union — codified in test comments so we don't regress them by
+accident:
+
+- **`onChange` is a transition listener**, not a snapshot delivery —
+  registration does NOT re-deliver the current state. Consumers read
+  it via the synchronous `handle.status` / `handle.entry` getters
+  before subscribing if they need the initial value.
+- **`AbortError` from `handle.cancel()` resets to `status: "idle"`,
+  `error: null`, `entry: null`** — abort is treated as a clean "no
+  result" rather than a failure. The rejection on the awaited promise
+  IS the canonical signal. Native engines (Swift Combine / Kotlin
+  StateFlow) may surface a `cancelled` status; the test accepts the
+  cross-platform set `["idle", "cancelled", "error"]`.
+- **`downloadCancelled` cache event is not emitted by the JS engine**
+  even though the type lives in the cross-platform `CacheEventType`
+  union. Native engines emit it; JS observes cancellation via the
+  rejected await + live state. (No production caller relies on the
+  event firing on JS today; if/when that changes we'll wire emission
+  through `state-store` and update this section.)
+
+### Open follow-ups
+
+- **Flutter desktop FFI `setPriority`**: documented no-op until the
+  native ABI is extended to expose `mediacache::DownloadPriority`
+  reordering. Mobile (channel) is fully wired.
+- **README ToC link** added; the "Handle — `cache.get(...)`
+  cross-platform surface" section between "Quick Start — Electron"
+  and "Quick Start — iOS (Native)" is the canonical caller-facing
+  description.
+
+---

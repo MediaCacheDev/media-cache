@@ -1,4 +1,19 @@
 import { useState, useCallback, useMemo } from "react";
+import type { IconType } from "react-icons";
+import {
+  SiReact,
+  SiVuedotjs,
+  SiAngular,
+  SiSvelte,
+  SiSolid,
+  SiPreact,
+  SiJavascript,
+  SiFlutter,
+  SiIonic,
+  SiApple,
+  SiAndroid,
+  SiCplusplus,
+} from "react-icons/si";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -123,6 +138,34 @@ function allowedHybridTargets(platform: string): { id: string; label: string; ic
   // Flutter only ships to iOS + Android in this cache (no Flutter Web).
   if (platform === "flutter") return HYBRID_TARGETS.filter((t) => t.id !== "web");
   return HYBRID_TARGETS;
+}
+
+// ─── Platform Logos ─────────────────────────────────────────────────────────
+//
+// Brand-coloured Simple Icons SVGs from `react-icons/si`. Keyed by platform
+// id. RN reuses the React mark (no official RN-specific Simple Icon).
+
+const PLATFORM_LOGOS: Record<string, { Icon: IconType; color: string }> = {
+  react: { Icon: SiReact, color: "#61DAFB" },
+  vue: { Icon: SiVuedotjs, color: "#4FC08D" },
+  angular: { Icon: SiAngular, color: "#DD0031" },
+  svelte: { Icon: SiSvelte, color: "#FF3E00" },
+  solid: { Icon: SiSolid, color: "#2C4F7C" },
+  preact: { Icon: SiPreact, color: "#673AB8" },
+  vanilla: { Icon: SiJavascript, color: "#F7DF1E" },
+  "react-native": { Icon: SiReact, color: "#61DAFB" },
+  flutter: { Icon: SiFlutter, color: "#02569B" },
+  ionic: { Icon: SiIonic, color: "#3880FF" },
+  ios: { Icon: SiApple, color: "#A2AAAD" },
+  android: { Icon: SiAndroid, color: "#3DDC84" },
+  "desktop-cpp": { Icon: SiCplusplus, color: "#00599C" },
+};
+
+function PlatformLogo({ id, size = 18 }: { id: string; size?: number }) {
+  const entry = PLATFORM_LOGOS[id];
+  if (!entry) return null;
+  const { Icon, color } = entry;
+  return <Icon size={size} color={color} aria-hidden="true" />;
 }
 
 // ─── Platform Data ──────────────────────────────────────────────────────────
@@ -1103,7 +1146,7 @@ function generateJsCode(ctx: ConfigContext): GeneratedCode {
   const cleanupMin = ctx.numbers.cleanupInterval ?? 0;
   if (cleanupMin > 0) configLines.push(`  cleanupIntervalMs: ${cleanupMin} * 60_000, // ${cleanupMin} min`);
   if (ctx.toggles.ignoreServerHeaders) configLines.push(`  ignoreServerHeaders: true,`);
-  if (ctx.toggles.includeQueryString) configLines.push(`  includeQueryString: true,`);
+  if (!ctx.toggles.includeQueryString) configLines.push(`  includeQueryString: false,`);
   if (ctx.toggles.debug) configLines.push(`  debug: true,`);
 
   const retryEntry = buildRetryEntry(ctx, "js");
@@ -1232,7 +1275,8 @@ interface PerItemValues {
   priority?: string;       // "high" | "normal" | "low" | "background"
   credentials?: string;    // "omit" | "same-origin" | "include"
   ignoreHeaders: boolean;
-  includeQS: boolean;
+  /** undefined = inherit; false = force-strip (per-item "strip query string" toggle). */
+  includeQS: boolean | undefined;
   pinned: boolean;
   tags: string[];
   headers: Array<[string, string]>;
@@ -1254,7 +1298,13 @@ function resolvePerItem(ctx: ConfigContext): PerItemValues {
     priority: priority && priority !== "default" ? priority : undefined,
     credentials: credentials && credentials !== "default" ? credentials : undefined,
     ignoreHeaders: ctx.toggles.perItemIgnoreHeaders ?? false,
-    includeQS: ctx.toggles.perItemIncludeQueryString ?? false,
+    // Per-item override mirrors the cache-level toggle (default on). We only
+    // emit when the per-item value diverges from the cache-level — otherwise
+    // the entry just inherits the global setting.
+    includeQS:
+      (ctx.toggles.perItemIncludeQueryString ?? true) === (ctx.toggles.includeQueryString ?? true)
+        ? undefined
+        : (ctx.toggles.perItemIncludeQueryString ?? true),
     pinned: ctx.toggles.perItemPinned ?? false,
     tags: parseTags(getText(ctx, "perItemTags")),
     headers: parseHeaders(getText(ctx, "perItemHeaders")),
@@ -1283,7 +1333,7 @@ function generatePerItemCode(ctx: ConfigContext): string {
       opts.push(`    credentials: .${swiftCred},`);
     }
     if (v.ignoreHeaders) opts.push(`    ignoreServerHeaders: true,`);
-    if (v.includeQS) opts.push(`    includeQueryString: true,`);
+    if (v.includeQS !== undefined) opts.push(`    includeQueryString: ${v.includeQS},`);
     if (v.pinned) opts.push(`    pinned: true,`);
     if (v.tags.length > 0) opts.push(`    tags: [${v.tags.map((t) => JSON.stringify(t)).join(", ")}],`);
     if (v.headers.length > 0) {
@@ -1295,8 +1345,17 @@ function generatePerItemCode(ctx: ConfigContext): string {
     return `let options = GetOptions(
 ${opts.join("\n")}
 )
-let result = try cache.get("https://cdn.example.com/photo.jpg", options: options)
-print(result.fromCache)`;
+
+// cache.get(...) returns a Handle: awaitable + observable (.on, .onChange,
+// .cancel, .setPriority, live .state). \`.value\` resolves to CachedMedia.
+let handle = cache.get("https://cdn.example.com/photo.jpg", options: options)
+let result = try await handle.value
+print(result.fromCache)
+
+// Per-item progress + cancel — no key comparison runs in your code:
+handle.on(.downloadProgress, options: SubscribeOptions(every: 100)) { event in
+    print("\\(event.percent)% — \\(event.bytesReceived)/\\(event.totalBytes) bytes")
+}`;
   }
 
   // Android (Kotlin)
@@ -1314,7 +1373,7 @@ print(result.fromCache)`;
     if (v.priority) opts.push(`    priority = RequestPriority.${v.priority.toUpperCase()},`);
     if (v.credentials) opts.push(`    credentials = Credentials.${v.credentials.replace(/-/g, "_").toUpperCase()},`);
     if (v.ignoreHeaders) opts.push(`    ignoreServerHeaders = true,`);
-    if (v.includeQS) opts.push(`    includeQueryString = true,`);
+    if (v.includeQS !== undefined) opts.push(`    includeQueryString = ${v.includeQS},`);
     if (v.pinned) opts.push(`    pinned = true,`);
     if (v.tags.length > 0) opts.push(`    tags = listOf(${v.tags.map((t) => JSON.stringify(t)).join(", ")}),`);
     if (v.headers.length > 0) {
@@ -1326,8 +1385,17 @@ print(result.fromCache)`;
     return `val options = GetOptions(
 ${opts.join("\n")}
 )
-val result = cache.get("https://cdn.example.com/photo.jpg", options)
-println(result.fromCache)`;
+
+// cache.get(...) returns a Handle: awaitable + observable (.on, .onChange,
+// .cancel, .setPriority, .state as StateFlow). .await() resolves to CachedMedia.
+val handle = cache.get("https://cdn.example.com/photo.jpg", options)
+val result = handle.await()
+println(result.fromCache)
+
+// Per-item progress + cancel — no key comparison runs in your code:
+handle.on(EventType.DOWNLOAD_PROGRESS, SubscribeOptions(every = 100)) { event ->
+    println("\${event.percent}% — \${event.bytesReceived}/\${event.totalBytes} bytes")
+}`;
   }
 
   // Desktop C++
@@ -1350,7 +1418,7 @@ println(result.fromCache)`;
       opts.push(`  .credentials = mc::Credentials::${cppCred},`);
     }
     if (v.ignoreHeaders) opts.push(`  .ignore_server_headers = true,`);
-    if (v.includeQS) opts.push(`  .include_query_string = true,`);
+    if (v.includeQS !== undefined) opts.push(`  .include_query_string = ${v.includeQS},`);
     if (v.pinned) opts.push(`  .pinned = true,`);
     if (v.tags.length > 0) opts.push(`  .tags = {${v.tags.map((t) => JSON.stringify(t)).join(", ")}},`);
     if (v.headers.length > 0) {
@@ -1376,7 +1444,7 @@ printf("from cache: %d\\n", result.fromCache);`;
     if (v.priority) opts.push(`  priority: RequestPriority.${v.priority},`);
     if (v.credentials) opts.push(`  credentials: Credentials.${v.credentials.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())},`);
     if (v.ignoreHeaders) opts.push(`  ignoreServerHeaders: true,`);
-    if (v.includeQS) opts.push(`  includeQueryString: true,`);
+    if (v.includeQS !== undefined) opts.push(`  includeQueryString: ${v.includeQS},`);
     if (v.pinned) opts.push(`  pinned: true,`);
     if (v.tags.length > 0) opts.push(`  tags: const [${v.tags.map((t) => `'${t}'`).join(", ")}],`);
     if (v.headers.length > 0) {
@@ -1384,13 +1452,23 @@ printf("from cache: %d\\n", result.fromCache);`;
       opts.push(`  headers: const {${items}},`);
     }
     if (opts.length === 0) opts.push(`  // (defaults inherited from cache config)`);
-    return `final result = await cache.get(
+    return `// cache.get(...) keeps the simple Future shape — perfect for one-shot reads:
+final result = await cache.get(
   'https://cdn.example.com/photo.jpg',
   options: GetOptions(
 ${opts.join("\n").replace(/^/gm, "  ")}
   ),
 );
-print(result.fromCache);`;
+print(result?.fromCache);
+
+// cache.getLive(...) returns a DownloadHandle with full live state +
+// per-item events (on / once / onChange / cancel / setPriority / state):
+final handle = cache.getLive('https://cdn.example.com/photo.jpg');
+handle.on(EventType.downloadProgress, (event) {
+  print('\${event.percent}% — \${event.bytesReceived}/\${event.totalBytes} bytes');
+}, options: const SubscribeOptions(every: 100));
+final entry = await handle.asFuture;
+print(entry?.src);`;
   }
 
   // JS / Hybrid (JS side) — used for vanilla JS, React, RN web/JS path, Ionic, etc.
@@ -1404,7 +1482,7 @@ print(result.fromCache);`;
   if (v.priority) opts.push(`  priority: "${v.priority}",`);
   if (v.credentials) opts.push(`  credentials: "${v.credentials}",`);
   if (v.ignoreHeaders) opts.push(`  ignoreServerHeaders: true,`);
-  if (v.includeQS) opts.push(`  includeQueryString: true,`);
+  if (v.includeQS !== undefined) opts.push(`  includeQueryString: ${v.includeQS},`);
   if (v.pinned) opts.push(`  pinned: true, // protect from eviction & proactive sweeps`);
   if (v.tags.length > 0) opts.push(`  tags: [${v.tags.map((t) => JSON.stringify(t)).join(", ")}],`);
   if (v.headers.length > 0) {
@@ -1413,12 +1491,62 @@ print(result.fromCache);`;
   }
   if (opts.length === 0) opts.push(`  // (defaults inherited from cache config)`);
 
-  return `const result = await cache.get("https://cdn.example.com/photo.jpg", {
+  // Ionic / Capacitor: the binding follows the plugin convention
+  // (every method returns a Promise) and routes calls by `cacheId`.
+  // `MediaCache.get(...)` keeps the simple Promise shape — perfect for
+  // one-shot reads. `MediaCache.getLive(...)` returns a Handle for
+  // live progress, cancel, setPriority, and per-item events. On
+  // iOS / Android this delegates to the native SDKs; on the web it
+  // delegates to the `media-cache` JS core.
+  if (p === "ionic") {
+    // Indent two extra spaces so the `options:` block is correctly
+    // nested inside the `MediaCache.get({...})` call.
+    const optsIndented = opts.map((l) => "  " + l).join("\n");
+    return `// One-shot: same Promise shape as every other Capacitor method.
+const result = await MediaCache.get({
+  cacheId,
+  url: "https://cdn.example.com/photo.jpg",
+  options: {
+${optsIndented}
+  },
+});
+console.log(result?.fromCache);
+
+// Live + observable: Handle is awaitable + exposes per-item events,
+// cancel, setPriority, and live state — same shape used on Swift /
+// Kotlin / RN / JS. Per-key event filtering is handled inside the
+// Handle, so no key comparison runs in your code:
+const handle = MediaCache.getLive({
+  cacheId,
+  url: "https://cdn.example.com/photo.jpg",
+  options: {
+${optsIndented}
+  },
+});
+
+const off = handle.on("downloadProgress", (event) => {
+  console.log(\`\${event.percent}% — \${event.bytesReceived}/\${event.totalBytes} bytes\`);
+}, { every: 100 });
+
+const entry = await handle;    // Handle is thenable
+console.log(entry?.src);
+off();`;
+  }
+
+  return `// cache.get(...) returns a Handle — awaitable + observable. Awaiting it
+// (or calling .then) resolves to the CachedMedia entry, just like before:
+const handle = cache.get("https://cdn.example.com/photo.jpg", {
 ${opts.join("\n")}
 });
 
-console.log(result.fromCache); // boolean
-console.log(result.src);       // serveable URL`;
+const result = await handle;             // ← still works, Handle is thenable
+console.log(result.fromCache);           // boolean
+console.log(result.src);                 // serveable URL
+
+// Per-item progress / cancel / setPriority — no listener-side key filtering:
+handle.on("downloadProgress", (event) => {
+  console.log(\`\${event.percent}% — \${event.bytesReceived}/\${event.totalBytes} bytes\`);
+}, { every: 100 });`;
 }
 
 function generateNativeCode(ctx: ConfigContext): GeneratedCode {
@@ -1461,7 +1589,7 @@ function generateNativeCode(ctx: ConfigContext): GeneratedCode {
     swiftLines.push(`    evictionPolicy: ${eviction === "custom" ? "MyEvictionPolicy()" : `BuiltInEvictionPolicy(${swiftEviction[eviction] ?? ".decay"})`},`);
     swiftLines.push(`    defaultStrategy: .${swiftStrategy},`);
     if (ctx.toggles.ignoreServerHeaders) swiftLines.push(`    ignoreServerHeaders: true,`);
-    if (includeQS) swiftLines.push(`    includeQueryString: true,`);
+    if (!includeQS) swiftLines.push(`    includeQueryString: false,`);
     if (cleanupMin > 0) swiftLines.push(`    cleanupIntervalMs: ${cleanupMin} * 60_000,`);
     if (debug) swiftLines.push(`    debug: true,`);
     const retryLine = buildRetryEntry(ctx, "swift", 4);
@@ -1478,8 +1606,10 @@ let config = CacheConfig(
 ${swiftLines.join("\n")}
 )
 let cache = MediaCache(config: config)`,
-      usage: `let result = try cache.get("https://cdn.example.com/image.jpg")
-print(result.localURL)  // file:///...
+      usage: `// cache.get returns a Handle: awaitable + observable.
+let handle = cache.get("https://cdn.example.com/image.jpg")
+let result = try await handle.value
+print(result.src)  // file:///...
 
 // AVPlayer integration
 let playerItem = cache.playerItem(for: "https://cdn.example.com/video.mp4")
@@ -1504,7 +1634,7 @@ let player = AVPlayer(playerItem: playerItem)`,
     ktLines.push(`    evictionPolicy = ${ktEviction[eviction] ?? "DecayEvictionPolicy()"},`);
     ktLines.push(`    defaultStrategy = CacheStrategy.${strategy.replace(/-/g, "_").toUpperCase()},`);
     if (ctx.toggles.ignoreServerHeaders) ktLines.push(`    ignoreServerHeaders = true,`);
-    if (includeQS) ktLines.push(`    includeQueryString = true,`);
+    if (!includeQS) ktLines.push(`    includeQueryString = false,`);
     if (cleanupMin > 0) ktLines.push(`    cleanupIntervalMs = ${cleanupMin}L * 60_000,`);
     if (debug) ktLines.push(`    debug = true,`);
     const ktRetry = buildRetryEntry(ctx, "kotlin", 4);
@@ -1524,8 +1654,10 @@ val config = CacheConfig(
 ${ktLines.join("\n")}
 )
 val cache = MediaCache(config)`,
-      usage: `val result = cache.get("https://cdn.example.com/image.jpg")
-println(result.localPath)
+      usage: `// cache.get returns a Handle: awaitable + observable.
+val handle = cache.get("https://cdn.example.com/image.jpg")
+val result = handle.await()
+println(result.src)
 
 // ExoPlayer integration
 val dataSourceFactory = cache.createCacheDataSourceFactory()
@@ -1542,7 +1674,7 @@ player.setMediaItem(mediaItem)`,
   if (layout !== "mirror") cppExtras.push(`config.layout = MC_LAYOUT_${layout.toUpperCase()};`);
   if (defaultNaming !== "original") cppExtras.push(`config.default_naming = MC_NAMING_${defaultNaming.toUpperCase()};`);
   if (ctx.toggles.ignoreServerHeaders) cppExtras.push("config.ignore_server_headers = true;");
-  if (includeQS) cppExtras.push("config.include_query_string = true;");
+  if (!includeQS) cppExtras.push("config.include_query_string = false;");
   if (cleanupMin > 0) cppExtras.push(`config.cleanup_interval_ms = ${cleanupMin}LL * 60000;`);
   if (debug) cppExtras.push("config.debug = true;");
   const cppRetry = buildRetryEntry(ctx, "cpp", 0);
@@ -1632,7 +1764,7 @@ function generateHybridCode(ctx: ConfigContext): GeneratedCode {
       if (maxConcurrent > 0) lines.push(`${indent}maxConcurrentDownloads: ${maxConcurrent},`);
       if (cleanupMin > 0) lines.push(`${indent}cleanupIntervalMs: ${cleanupMin} * 60_000,`);
       if (ctx.toggles.ignoreServerHeaders) lines.push(`${indent}ignoreServerHeaders: true,`);
-      if (includeQS) lines.push(`${indent}includeQueryString: true,`);
+      if (!includeQS) lines.push(`${indent}includeQueryString: false,`);
       if (debug) lines.push(`${indent}debug: true,`);
       const retryLine = buildRetryEntry(ctx, "js", indent.length);
       if (retryLine) lines.push(retryLine);
@@ -1721,7 +1853,7 @@ console.log(result.fromCache);`,
     if (ttlDays > 0) flutterLines.push(`    defaultTTL: const Duration(days: ${ttlDays}),`);
     if (cleanupMin > 0) flutterLines.push(`    cleanupInterval: const Duration(minutes: ${cleanupMin}),`);
     if (ctx.toggles.ignoreServerHeaders) flutterLines.push(`    ignoreServerHeaders: true,`);
-    if (ctx.toggles.includeQueryString) flutterLines.push(`    includeQueryString: true,`);
+    if (!ctx.toggles.includeQueryString) flutterLines.push(`    includeQueryString: false,`);
     if (ctx.toggles.debug) flutterLines.push(`    debug: true,`);
     const dartRetry = buildRetryEntry(ctx, "dart", 4);
     if (dartRetry) flutterLines.push(dartRetry + ",");
@@ -1764,22 +1896,53 @@ print(result.src);`,
     if (ttlDays > 0) ionicLines.push(`  defaultTTL: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
     if (cleanupMin > 0) ionicLines.push(`  cleanupIntervalMs: ${cleanupMin} * 60_000,`);
     if (ctx.toggles.ignoreServerHeaders) ionicLines.push(`  ignoreServerHeaders: true,`);
-    if (ctx.toggles.includeQueryString) ionicLines.push(`  includeQueryString: true,`);
+    if (!ctx.toggles.includeQueryString) ionicLines.push(`  includeQueryString: false,`);
     if (ctx.toggles.debug) ionicLines.push(`  debug: true,`);
     const ionicRetry = buildRetryEntry(ctx, "js", 2);
     if (ionicRetry) ionicLines.push(ionicRetry);
     return {
       install: "npm install capacitor-media-cache",
-      init: `import { MediaCachePlugin } from 'capacitor-media-cache';
+      // The Capacitor binding follows the plugin convention: every
+      // method returns a Promise. Cache instances are created via
+      // `MediaCache.create({ config })` and routed by `cacheId`. On
+      // iOS / Android this delegates to the native SDKs
+      // (MediaCacheKit / mediacache-android); on the web (PWA, Android
+      // WebView, browser preview) it delegates to the `media-cache`
+      // JS core via the bundled `MediaCacheWeb` adapter.
+      init: `import { MediaCache } from 'capacitor-media-cache';
 
-await MediaCachePlugin.initialize({
+const { cacheId } = await MediaCache.create({
+  config: {
 ${ionicLines.join("\n")}
-  web: {
-    storage: new IndexedDBStorageAdapter({ dbName: ${JSON.stringify(cacheName ?? "ionic-cache")} }),
+    // Web-only platform overrides — ignored on iOS / Android, which
+    // route through the native SDKs and pick storage from the
+    // CacheConfig basePath instead.
+    web: {
+      storageType: 'indexeddb',
+      cacheName: ${JSON.stringify(cacheName ?? "ionic-cache")},
+    },
   },
 });`,
-      usage: `const result = await MediaCachePlugin.get({ url: "https://cdn.example.com/image.jpg" });
-console.log(result.fromCache);`,
+      // Two flavours: plain `get()` (Promise — idiomatic Capacitor) for
+      // one-shot reads, and `getLive()` (returns a Handle) for live
+      // progress, cancel, setPriority, and per-item events.
+      usage: `// One-shot: same Promise shape every other Capacitor plugin uses.
+const result = await MediaCache.get({
+  cacheId,
+  url: 'https://cdn.example.com/image.jpg',
+});
+console.log(result?.fromCache);
+
+// Live + observable: same Handle shape exposed on Swift / Kotlin / RN / JS.
+const handle = MediaCache.getLive({
+  cacheId,
+  url: 'https://cdn.example.com/image.jpg',
+});
+const off = handle.on('downloadProgress', (e) => {
+  console.log(\`\${e.percent}% — \${e.bytesReceived}/\${e.totalBytes} bytes\`);
+}, { every: 100 });
+const entry = await handle;  // Handle is awaitable
+off();`,
       perItem: generatePerItemCode(ctx),
     };
   }
@@ -2069,7 +2232,7 @@ function RetrySection({
               <span className="cfg-retry-lane-default">off by default</span>
             </div>
             <p className="cfg-retry-lane-desc">
-              Failures with an HTTP status. Default is <code>0</code> retries \u2014 4xx / 5xx surface immediately. Bump to opt
+              Failures with an HTTP status. Default is <code>0</code> retries — 4xx / 5xx surface immediately. Bump to opt
               in. <code>408 / 429 / 5xx</code> are retried; other 4xx are not (use <code>perStatusCode</code> to override).
             </p>
 
@@ -2317,9 +2480,9 @@ export function ConfiguratorPage() {
     for (const f of TOGGLE_FEATURES) t[f.id] = f.enabled;
     t.perItemPinned = false;
     t.perItemIgnoreHeaders = false;
-    t.perItemIncludeQueryString = false;
+    t.perItemIncludeQueryString = true;
     t.ignoreServerHeaders = false;
-    t.includeQueryString = false;
+    t.includeQueryString = true;
     t.debug = false;
     t.serviceWorker = false;
     t.retryEnabled = RETRY_DEFAULTS.enabled;
@@ -2452,7 +2615,9 @@ export function ConfiguratorPage() {
                       onClick={() => handlePlatformSwitch(p.id)}
                       title={p.description}
                     >
-                      <span className="cfg-pill-icon">{p.icon}</span>
+                      <span className="cfg-pill-icon cfg-pill-logo">
+                        <PlatformLogo id={p.id} />
+                      </span>
                       <span>{p.label}</span>
                     </button>
                   ))}
@@ -2479,7 +2644,9 @@ export function ConfiguratorPage() {
                     className={`cfg-pill${targetPlatforms.includes(t.id) ? " selected" : ""}`}
                     onClick={() => handleTargetToggle(t.id)}
                   >
-                    <span className="cfg-pill-icon">{t.icon}</span>
+                    <span className="cfg-pill-icon cfg-pill-logo">
+                      {t.id === "ios" || t.id === "android" ? <PlatformLogo id={t.id} /> : t.icon}
+                    </span>
                     <span>{t.label}</span>
                   </button>
                 ))}
@@ -2534,7 +2701,7 @@ export function ConfiguratorPage() {
           <StickyHeader
             icon={"\u2699\uFE0F"}
             title="Cache Init Options"
-            subtitle="Set once when you create the cache \u2014 applies to every entry by default"
+            subtitle="Set once when you create the cache — applies to every entry by default"
             variant="cache"
           />
 
@@ -2618,8 +2785,8 @@ export function ConfiguratorPage() {
                 <div className="cfg-switch-thumb" />
               </div>
               <div>
-                <span>Include query string in cache key</span>
-                <p className="cfg-toggle-desc">When off, <code>?v=2</code> and <code>?t=cached</code> hit the same entry. Turn on for signed URLs or per-query variants.</p>
+                <span>Include query string in cache key <span className="cfg-explainer-default">default on</span></span>
+                <p className="cfg-toggle-desc">When off, <code>?v=2</code> and <code>?t=cached</code> hit the same cache entry — the query is stripped before hashing.</p>
               </div>
             </div>
 
@@ -2774,16 +2941,16 @@ export function ConfiguratorPage() {
                     <div className="cfg-eviction-explainer">
                       <div className="cfg-explainer-grid">
                         <div className={`cfg-explainer-card${nativePolicy === "decay" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "decay")}>
-                          <strong>Decay</strong> <span className="cfg-explainer-default">default</span> \u2014 C++ core mirrors the JS algorithm: time-weighted decay with a configurable half-life. Each access boosts the score; size/age weights tune the trade-off.
+                          <strong>Decay</strong> <span className="cfg-explainer-default">default</span> — C++ core mirrors the JS algorithm: time-weighted decay with a configurable half-life. Each access boosts the score; size/age weights tune the trade-off.
                         </div>
                         <div className={`cfg-explainer-card${nativePolicy === "lru" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "lru")}>
-                          <strong>LRU</strong> \u2014 Evicts the entry that was <em>accessed longest ago</em>. Fast, predictable, no tuning needed.
+                          <strong>LRU</strong> — Evicts the entry that was <em>accessed longest ago</em>. Fast, predictable, no tuning needed.
                         </div>
                         <div className={`cfg-explainer-card${nativePolicy === "lfu" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "lfu")}>
-                          <strong>LFU</strong> \u2014 Evicts the entry with the <em>fewest total accesses</em>. Keeps permanently-popular items.
+                          <strong>LFU</strong> — Evicts the entry with the <em>fewest total accesses</em>. Keeps permanently-popular items.
                         </div>
                         <div className={`cfg-explainer-card${nativePolicy === "custom" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "custom")}>
-                          <strong>Custom</strong> \u2014 Implement <code>IEvictionPolicy</code> in C++ and register via <code>mc_set_eviction_policy</code>.
+                          <strong>Custom</strong> — Implement <code>IEvictionPolicy</code> in C++ and register via <code>mc_set_eviction_policy</code>.
                         </div>
                       </div>
                     </div>
@@ -2795,7 +2962,7 @@ export function ConfiguratorPage() {
                         <div>
                           <h3 className="cfg-section-title">Decay Settings (C++ core)</h3>
                           <p className="cfg-section-desc">
-                            Same algorithm as the JS core \u2014 <code>score \u00D7 exp(weight \u00D7 value)</code>.
+                            Same algorithm as the JS core — <code>score × exp(weight × value)</code>.
                             Lowest score evicts first; weights multiply the score (positive protects, negative penalises).
                           </p>
                         </div>
@@ -2933,7 +3100,7 @@ export function ConfiguratorPage() {
               <span className="cfg-section-icon">{"\uD83D\uDD11"}</span>
               <div>
                 <h3 className="cfg-section-title">Identity Overrides &amp; Headers</h3>
-                <p className="cfg-section-desc">Custom cacheKey, filename, version cache-buster, tags and request headers \u2014 leave blank to skip.</p>
+                <p className="cfg-section-desc">Custom cacheKey, filename, version cache-buster, tags and request headers — leave blank to skip.</p>
               </div>
             </div>
             <div className="cfg-text-grid">
@@ -2950,13 +3117,6 @@ export function ConfiguratorPage() {
 
           {/* Per-item numeric / toggle settings */}
           <div className="cfg-section">
-            <div className="cfg-section-header">
-              <span className="cfg-section-icon">{"\uD83D\uDD27"}</span>
-              <div>
-                <h3 className="cfg-section-title">Per-Item Settings</h3>
-                <p className="cfg-section-desc">TTL, pin, and per-item header overrides.</p>
-              </div>
-            </div>
             <div className="cfg-numbers-grid">
               <NumberStepper
                 opt={{ id: "perItemTtl", label: "TTL (days, 0 = inherit)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 365, step: 1, unit: "days" }}
@@ -2987,8 +3147,8 @@ export function ConfiguratorPage() {
                 <div className="cfg-switch-thumb" />
               </div>
               <div>
-                <span>Include query string in this entry's key</span>
-                <p className="cfg-toggle-desc">Per-item override of the cache-level <code>includeQueryString</code> setting.</p>
+                <span>Include query string in cache key <span className="cfg-explainer-default">default on</span></span>
+                <p className="cfg-toggle-desc">When off, <code>?v=2</code> and <code>?t=cached</code> hit the same cache entry — the query is stripped before hashing. Per-item override of the cache-level setting.</p>
               </div>
             </div>
           </div>

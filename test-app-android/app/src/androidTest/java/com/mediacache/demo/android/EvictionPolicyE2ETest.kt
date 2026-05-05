@@ -91,10 +91,14 @@ class EvictionPolicyE2ETest {
             ),
         )
 
-        cache.get(server.url("/a").toString(), GetOptions(cacheKey = "pinned/a"))
-        cache.get(server.url("/b").toString(), GetOptions(cacheKey = "pinned/b"))
-        cache.get(server.url("/c").toString(), GetOptions(cacheKey = "free/c"))
-        cache.get(server.url("/d").toString(), GetOptions(cacheKey = "free/d"))
+        // `cache.get()` returns a [Handle] eagerly — call [Handle.await]
+        // to block until the underlying fetch lands so the eviction
+        // pass below sees a populated cache. Same shape as Swift's
+        // `try await cache.get(...).value`.
+        cache.get(server.url("/a").toString(), GetOptions(cacheKey = "pinned/a")).await()
+        cache.get(server.url("/b").toString(), GetOptions(cacheKey = "pinned/b")).await()
+        cache.get(server.url("/c").toString(), GetOptions(cacheKey = "free/c")).await()
+        cache.get(server.url("/d").toString(), GetOptions(cacheKey = "free/d")).await()
 
         assertTrue("pinned/a should survive eviction", cache.has("pinned/a"))
         assertTrue("pinned/b should survive eviction", cache.has("pinned/b"))
@@ -126,10 +130,10 @@ class EvictionPolicyE2ETest {
             evictionPolicy = NativeCustomEvictionPolicy("evict-none"),
         )
 
-        cache.get(server.url("/a").toString(), GetOptions(cacheKey = "a"))
-        cache.get(server.url("/b").toString(), GetOptions(cacheKey = "b"))
-        cache.get(server.url("/c").toString(), GetOptions(cacheKey = "c"))
-        cache.get(server.url("/d").toString(), GetOptions(cacheKey = "d"))
+        cache.get(server.url("/a").toString(), GetOptions(cacheKey = "a")).await()
+        cache.get(server.url("/b").toString(), GetOptions(cacheKey = "b")).await()
+        cache.get(server.url("/c").toString(), GetOptions(cacheKey = "c")).await()
+        cache.get(server.url("/d").toString(), GetOptions(cacheKey = "d")).await()
 
         // All four MUST remain — the policy refuses to surrender any
         // candidate, so the eviction pass has nothing to remove even

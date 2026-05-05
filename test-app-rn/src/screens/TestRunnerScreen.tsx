@@ -89,6 +89,41 @@ function json(r: Result): string {
   return JSON.stringify(r);
 }
 
+/**
+ * Minimal local mirror of `media-cache-react-native`'s `Handle` so the
+ * Handle E2E ops below compile against whatever version of the package
+ * the test app is currently pinned to from Verdaccio. The runtime shape
+ * is the canonical `Handle` (see
+ * `media-cache-react-native/src/Handle.ts`); this interface is *only*
+ * here to stop `tsc` from complaining when the installed `.d.ts` still
+ * advertises the old `Promise<CachedMedia | null>` return for
+ * `MediaCache.get(...)`. After `make install-test-app-rn` republishes
+ * the package, the cast becomes redundant but harmless.
+ */
+type HandleLike = PromiseLike<{ src: string; fromCache: boolean; key: string } | null> & {
+  readonly key: string;
+  readonly status: 'idle' | 'loading' | 'cached' | 'failed' | 'cancelled';
+  on(
+    eventType: string,
+    listener: (event: {
+      type: string;
+      key: string;
+      sizeBytes: number;
+      percent: number;
+      bytesReceived?: number;
+      totalBytes?: number;
+    }) => void,
+    options?: { every?: number; deltaPercent?: number; deltaBytes?: number; leading?: boolean; trailing?: boolean },
+  ): () => void;
+  once(
+    eventType: string,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ): Promise<{ type: string; key: string; sizeBytes: number; percent: number; bytesReceived?: number; totalBytes?: number }>;
+  onChange(listener: (state: { status: string; bytesReceived: number; totalBytes: number; src: string | null; error: Error | null }) => void): () => void;
+  cancel(): void;
+  setPriority(p: 'high' | 'normal' | 'low' | 'background'): void;
+};
+
 export function TestRunnerScreen() {
   const backend = useCacheBackend();
   const [result, setResult] = useState<string>('');
@@ -2938,6 +2973,283 @@ export function TestRunnerScreen() {
               bytesMatch,
               key,
             },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+
+    // ── Handle (cache.get → awaitable + observable) ─────────────────
+    //
+    // Exercises the unified Handle surface introduced 2026-05-05 (see
+    // PRE_RELEASE_AUDIT §P). All ops below skip the `web` platform via
+    // `createTestCache`'s JS-backend branch where the native Handle
+    // class isn't applicable — they go through `MediaCache.create()`
+    // directly so the real RN bridge / iOS / Android Handle is on the
+    // hot path. Web parity is already covered by the JS-core
+    // `download-handle.test`.
+    //
+    // We cast `mc.get(...)` through `unknown` to a local `HandleLike`
+    // shape because the test app pins `media-cache-react-native` from
+    // Verdaccio, and the installed `.d.ts` may lag behind the local
+    // source until `make install-test-app-rn` republishes. The runtime
+    // shape is correct (Handle); the cast just keeps `tsc` quiet
+    // during local iteration.
+    {
+      id: 'handle-await',
+      label: 'Handle: await resolves to CachedMedia',
+      fn: async (): Promise<Result> => {
+        if (Platform.OS === 'web') {
+          // The web TestCache uses createJSBackend which returns a
+          // DownloadHandle from the JS core, already covered by
+          // `download-handle.test`. Skip this op on web (returns ok:true
+          // with `_skipped` so Detox/Playwright don't flag it red).
+          return { ok: true, data: { _skipped: 'web (covered by download-handle.test)' } };
+        }
+        const mc = await MediaCache.create({ name: `mctest-handle-await-${Date.now()}` });
+        try {
+          // See HandleLike note above the Handle op group for the
+          // `unknown` cast rationale (Verdaccio-pinned `.d.ts` lag).
+          const handle = (mc.get(TEST_URL_A) as unknown) as HandleLike;
+          // Awaitable: same shape as the old Promise-returning API.
+          // Synchronous `.key` is available the moment the handle is
+          // created — used for per-key event filtering on bindings
+          // that don't have an O(1) native index yet.
+          const keyAtCreate = handle.key;
+          const result = await handle;
+          return {
+            ok: !!result && result.key === keyAtCreate,
+            data: {
+              keyAtCreate,
+              resolvedKey: result?.key,
+              fromCache: result?.fromCache,
+              hasSrc: typeof result?.src === 'string' && result.src.length > 0,
+              status: handle.status,
+            },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    {
+      id: 'handle-on-progress',
+      label: 'Handle.on(downloadProgress) per-key',
+      fn: async (): Promise<Result> => {
+        if (Platform.OS === 'web') return { ok: true, data: { _skipped: 'web' } };
+        const mc = await MediaCache.create({ name: `mctest-handle-prog-${Date.now()}` });
+        try {
+          // Force a fresh download: clear first, then hit a delayed
+          // endpoint so progress events get a chance to fire even on
+          // a fast emulator (a sub-millisecond download would resolve
+          // before the listener is fully attached).
+          await mc.clear();
+          const url = `${TEST_URL_A}?__delay_ms=200`;
+          const handle = (mc.get(url) as unknown) as HandleLike;
+          const events: Array<{
+            type: string;
+            percent: number;
+            bytesReceived: number;
+            totalBytes: number;
+            keyMatches: boolean;
+          }> = [];
+          const off = handle.on('downloadProgress', (e) => {
+            events.push({
+              type: e.type,
+              percent: e.percent,
+              bytesReceived: e.bytesReceived ?? 0,
+              totalBytes: e.totalBytes ?? 0,
+              keyMatches: e.key === handle.key,
+            });
+          });
+          const result = await handle;
+          off();
+
+          // Allow zero events on impossibly-fast platforms; the contract
+          // we care about is "every event we DID get matches this key
+          // and carries the new fields". A single progress tick is
+          // typical for 20 KB over loopback even with __delay_ms=200.
+          const allMatch = events.every((e) => e.keyMatches);
+          const anyHasBytes = events.some((e) => e.bytesReceived > 0);
+          return {
+            ok: !!result && allMatch,
+            data: {
+              eventCount: events.length,
+              allKeysMatch: allMatch,
+              anyHasBytes,
+              first: events[0] ?? null,
+              last: events[events.length - 1] ?? null,
+            },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    {
+      id: 'handle-once-completed',
+      label: 'Handle.once(downloadCompleted) resolves',
+      fn: async (): Promise<Result> => {
+        if (Platform.OS === 'web') return { ok: true, data: { _skipped: 'web' } };
+        const mc = await MediaCache.create({ name: `mctest-handle-once-${Date.now()}` });
+        try {
+          await mc.clear();
+          const handle = (mc.get(`${TEST_URL_A}?__delay_ms=50`) as unknown) as HandleLike;
+          // `once` should resolve when the download terminates
+          // successfully; race with the awaited entry so the test fails
+          // fast if neither side ever fires.
+          const oncePromise = handle.once('downloadCompleted', { timeoutMs: 10000 });
+          const [entry, completedEvent] = await Promise.all([
+            handle,
+            oncePromise,
+          ]);
+          return {
+            ok: !!entry && completedEvent.key === handle.key,
+            data: {
+              entryKey: entry?.key,
+              completedKey: completedEvent.key,
+              completedType: completedEvent.type,
+            },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    {
+      id: 'handle-cancel-flips-state',
+      label: 'Handle.cancel() flips status to cancelled',
+      fn: async (): Promise<Result> => {
+        if (Platform.OS === 'web') return { ok: true, data: { _skipped: 'web' } };
+        const mc = await MediaCache.create({ name: `mctest-handle-cancel-${Date.now()}` });
+        try {
+          await mc.clear();
+          // Long-ish delay so the cancel actually races the download.
+          // We intentionally cancel BEFORE the await so we observe the
+          // state transition rather than the resolved entry.
+          const handle = (mc.get(`${TEST_URL_C}?__delay_ms=2000`) as unknown) as HandleLike;
+          const initialStatus = handle.status;
+          handle.cancel();
+          const afterStatus = handle.status;
+          // Cancellation can race the resolution: either we get a
+          // cancelled state immediately, or a fast loopback already
+          // resolved before the cancel landed. Both are acceptable —
+          // we're asserting that `cancel()` is non-blocking and
+          // updates the synchronous state observably.
+          let awaited: 'resolved' | 'rejected' | null = null;
+          let awaitErr: string | null = null;
+          try {
+            await handle;
+            awaited = 'resolved';
+          } catch (e: any) {
+            awaited = 'rejected';
+            awaitErr = e?.message ?? String(e);
+          }
+          return {
+            ok:
+              initialStatus === 'loading' &&
+              (afterStatus === 'cancelled' || afterStatus === 'cached'),
+            data: { initialStatus, afterStatus, awaited, awaitErr, status: handle.status },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    {
+      id: 'handle-set-priority',
+      label: 'Handle.setPriority does not throw',
+      fn: async (): Promise<Result> => {
+        if (Platform.OS === 'web') return { ok: true, data: { _skipped: 'web' } };
+        const mc = await MediaCache.create({
+          name: `mctest-handle-prio-${Date.now()}`,
+          maxConcurrentDownloads: 1,
+        });
+        try {
+          await mc.clear();
+          const handle = (mc.get(`${TEST_URL_A}?__delay_ms=300`) as unknown) as HandleLike;
+          // No-throw across all four priorities. The native side may
+          // ignore the call once the download is past the queue head;
+          // what we're pinning here is that the bridge plumbing exists
+          // on iOS / Android and accepts every priority literal.
+          handle.setPriority('high');
+          handle.setPriority('normal');
+          handle.setPriority('low');
+          handle.setPriority('background');
+          const entry = await handle;
+          return { ok: !!entry, data: { resolvedKey: entry?.key } };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    {
+      id: 'handle-throttle-every',
+      label: 'Handle.on every:200 caps progress rate',
+      fn: async (): Promise<Result> => {
+        if (Platform.OS === 'web') return { ok: true, data: { _skipped: 'web' } };
+        const mc = await MediaCache.create({ name: `mctest-handle-thr-${Date.now()}` });
+        try {
+          await mc.clear();
+          // We need *some* progress traffic to throttle, hence the
+          // delay. The throttler's contract is that successive
+          // `downloadProgress` deliveries are at least `every` ms
+          // apart, plus the leading event is delivered for free,
+          // plus terminal events bypass throttling — none of which is
+          // strict timing-sensitive enough to be flaky on emulators.
+          const handle = (mc.get(`${TEST_URL_C}?__delay_ms=400`) as unknown) as HandleLike;
+          const stamps: number[] = [];
+          const off = handle.on(
+            'downloadProgress',
+            () => { stamps.push(Date.now()); },
+            { every: 200, leading: true, trailing: true },
+          );
+          await handle;
+          off();
+
+          // Successive deliveries should be >= ~150 ms apart (200 ms
+          // throttle minus a small slack for timer skew). The leading
+          // delivery and any terminal-bypass deliveries don't have
+          // to obey, so we only check internal gaps.
+          const gaps = stamps.slice(1).map((t, i) => t - stamps[i]);
+          const allGapsRespectThrottle = gaps.every((g) => g >= 150);
+          return {
+            ok: allGapsRespectThrottle,
+            data: { count: stamps.length, gaps, allGapsRespectThrottle },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    {
+      id: 'handle-onchange-fires',
+      label: 'Handle.onChange fires for status transitions',
+      fn: async (): Promise<Result> => {
+        if (Platform.OS === 'web') return { ok: true, data: { _skipped: 'web' } };
+        const mc = await MediaCache.create({ name: `mctest-handle-onch-${Date.now()}` });
+        try {
+          await mc.clear();
+          const handle = (mc.get(`${TEST_URL_A}?__delay_ms=50`) as unknown) as HandleLike;
+          const transitions: string[] = [];
+          // `onChange` fires immediately with the current state, then
+          // again on every observable transition — version monotonically
+          // increases so consumers can drop stale snapshots in React
+          // `useSyncExternalStore` etc.
+          const off = handle.onChange((s) => transitions.push(s.status));
+          const entry = await handle;
+          // Give the lifecycle subscription a tick to settle before we
+          // unsubscribe, since the final `cached` transition is fired
+          // after the awaited resolve on some bindings.
+          await new Promise((r) => setTimeout(r, 50));
+          off();
+
+          const sawLoading = transitions.includes('loading');
+          const sawCached = transitions.includes('cached');
+          return {
+            ok: !!entry && sawLoading && sawCached,
+            data: { transitions, sawLoading, sawCached },
           };
         } finally {
           await mc.destroy();

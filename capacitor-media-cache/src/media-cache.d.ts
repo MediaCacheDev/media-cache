@@ -3,6 +3,20 @@ declare module 'media-cache' {
   export class DecayEvictionPolicy {
     constructor(opts?: any);
   }
+  /**
+   * Resolve the cache key for `(url, options)` using the JS core's
+   * canonical resolver. Mirrors the public surface from
+   * `packages/media-cache/src/cache-key.ts` — explicit `cacheKey`
+   * wins, then `includeQueryString` precedence (per-call > config >
+   * `true`). Used by the Capacitor web adapter so its
+   * `resolveCacheKey` wire method matches the iOS / Android plugins
+   * byte-for-byte.
+   */
+  export function resolveCacheKey(
+    url: string,
+    options?: { cacheKey?: string; includeQueryString?: boolean; method?: string },
+    debugOrConfig?: boolean | { includeQueryString?: boolean },
+  ): string;
 }
 
 declare module 'media-cache/web' {

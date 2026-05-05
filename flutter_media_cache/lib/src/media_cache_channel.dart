@@ -110,6 +110,12 @@ class MediaCacheChannel {
         key: (raw['key'] as String?) ?? '',
         sizeBytes: (raw['sizeBytes'] as num?)?.toInt() ?? 0,
         percent: (raw['percent'] as num?)?.toDouble() ?? 0.0,
+        // `bytesReceived` / `totalBytes` come through on every native
+        // build now (added with the unified Handle API). Older native
+        // plugins omit them; default to zero in that case so the wire
+        // shape stays forward-compatible.
+        bytesReceived: (raw['bytesReceived'] as num?)?.toInt() ?? 0,
+        totalBytes: (raw['totalBytes'] as num?)?.toInt() ?? 0,
       ));
     });
 
@@ -539,6 +545,41 @@ class MediaCacheChannel {
       'cachePtr': _cachePtr,
       'key': key,
     });
+  }
+
+  /// Reprioritise an in-flight download. `priority` uses the same int
+  /// mapping as [DownloadPriority.value] (0=high, 1=normal, 2=low,
+  /// 3=background). No-op when the key has no in-flight download
+  /// (engine-side guard) so the channel call is always safe.
+  Future<void> setPriority(String key, DownloadPriority priority) async {
+    _checkDisposed();
+    await _channel.invokeMethod('setPriority', {
+      'cachePtr': _cachePtr,
+      'key': key,
+      'priority': priority.value,
+    });
+  }
+
+  /// Resolve the cache key for `(url, options)` *without* dispatching
+  /// a fetch. Honours the explicit-cacheKey precedence and the
+  /// `includeQueryString` cache-default fallback exactly as `get(...)`
+  /// does. Used by [DownloadHandle] to install per-key listeners
+  /// before the fetch dispatches so a fast cache-hit can't fire
+  /// events between the two calls.
+  Future<String> resolveCacheKey(String url, GetOptions opts) async {
+    _checkDisposed();
+    final resolved = await _channel.invokeMethod<String>('resolveCacheKey', {
+      'cachePtr': _cachePtr,
+      'url': url,
+      'cacheKey': opts.cacheKey,
+      // Tri-state: -1 = inherit cache default, 0 = false, 1 = true.
+      // Matches the C++ `GetOptions.includeQueryString` field directly
+      // so the channel call doesn't need to massage the value.
+      'includeQueryString': opts.includeQueryString == null
+          ? -1
+          : (opts.includeQueryString! ? 1 : 0),
+    });
+    return resolved ?? url;
   }
 
   Future<int> createSession(String key, String url, int downloadMode, int cacheStrategy) async {

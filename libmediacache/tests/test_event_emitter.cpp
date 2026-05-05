@@ -299,3 +299,96 @@ TEST(EventEmitter, UnsubscribeDuringEmitDoesNotCrash) {
     emitter.emit(event);
     EXPECT_EQ(callCount, 1);
 }
+
+// ─── Per-key index ─────────────────────────────────────────────────────────
+
+TEST(EventEmitter, OnForKey_OnlyDeliversForMatchingKey) {
+    EventEmitter emitter;
+    int aCount = 0;
+    int bCount = 0;
+
+    emitter.onForKey(EventType::DownloadProgress, "a.mp4", [&](const CacheEvent&) { aCount++; });
+    emitter.onForKey(EventType::DownloadProgress, "b.mp4", [&](const CacheEvent&) { bCount++; });
+
+    CacheEvent eventA{};
+    eventA.type = EventType::DownloadProgress;
+    eventA.key = "a.mp4";
+    emitter.emit(eventA);
+
+    CacheEvent eventB{};
+    eventB.type = EventType::DownloadProgress;
+    eventB.key = "b.mp4";
+    emitter.emit(eventB);
+
+    EXPECT_EQ(aCount, 1);
+    EXPECT_EQ(bCount, 1);
+
+    CacheEvent eventC{};
+    eventC.type = EventType::DownloadProgress;
+    eventC.key = "c.mp4";  // no listener → both stay unchanged
+    emitter.emit(eventC);
+
+    EXPECT_EQ(aCount, 1);
+    EXPECT_EQ(bCount, 1);
+}
+
+TEST(EventEmitter, OnForKey_DeliversToBothTiers) {
+    EventEmitter emitter;
+    int allCount = 0;
+    int justACount = 0;
+
+    emitter.on(EventType::DownloadProgress, [&](const CacheEvent&) { allCount++; });
+    emitter.onForKey(EventType::DownloadProgress, "a.mp4", [&](const CacheEvent&) { justACount++; });
+
+    CacheEvent ev{};
+    ev.type = EventType::DownloadProgress;
+    ev.key = "a.mp4";
+    emitter.emit(ev);
+
+    EXPECT_EQ(allCount, 1);
+    EXPECT_EQ(justACount, 1);
+}
+
+TEST(EventEmitter, OnForKey_UnsubscribeTearsDownEmptyBuckets) {
+    EventEmitter emitter;
+    auto off = emitter.onForKey(EventType::DownloadProgress, "a.mp4", [](const CacheEvent&) {});
+    EXPECT_EQ(emitter.listenerCount(EventType::DownloadProgress, "a.mp4"), 1);
+    off();
+    EXPECT_EQ(emitter.listenerCount(EventType::DownloadProgress, "a.mp4"), 0);
+    EXPECT_FALSE(emitter.hasListenersFor(EventType::DownloadProgress));
+}
+
+// ─── hasListenersFor() ────────────────────────────────────────────────────
+
+TEST(EventEmitter, HasListenersFor_FalseWhenEmpty) {
+    EventEmitter emitter;
+    EXPECT_FALSE(emitter.hasListenersFor(EventType::DownloadProgress));
+    EXPECT_FALSE(emitter.hasListenersFor(EventType::DownloadProgress, "a.mp4"));
+}
+
+TEST(EventEmitter, HasListenersFor_CacheLevelAlwaysWins) {
+    EventEmitter emitter;
+    emitter.on(EventType::DownloadProgress, [](const CacheEvent&) {});
+    EXPECT_TRUE(emitter.hasListenersFor(EventType::DownloadProgress));
+    EXPECT_TRUE(emitter.hasListenersFor(EventType::DownloadProgress, "a.mp4"));
+    EXPECT_TRUE(emitter.hasListenersFor(EventType::DownloadProgress, "anything"));
+}
+
+TEST(EventEmitter, HasListenersFor_PerKeyOnlyMatchingKey) {
+    EventEmitter emitter;
+    emitter.onForKey(EventType::DownloadProgress, "a.mp4", [](const CacheEvent&) {});
+    EXPECT_TRUE(emitter.hasListenersFor(EventType::DownloadProgress));
+    EXPECT_TRUE(emitter.hasListenersFor(EventType::DownloadProgress, "a.mp4"));
+    EXPECT_FALSE(emitter.hasListenersFor(EventType::DownloadProgress, "b.mp4"));
+}
+
+TEST(EventEmitter, RemoveAllListenersForType_ClearsBothTiers) {
+    EventEmitter emitter;
+    emitter.on(EventType::DownloadProgress, [](const CacheEvent&) {});
+    emitter.onForKey(EventType::DownloadProgress, "a.mp4", [](const CacheEvent&) {});
+
+    emitter.removeAllListeners(EventType::DownloadProgress);
+
+    EXPECT_FALSE(emitter.hasListenersFor(EventType::DownloadProgress));
+    EXPECT_FALSE(emitter.hasListenersFor(EventType::DownloadProgress, "a.mp4"));
+}

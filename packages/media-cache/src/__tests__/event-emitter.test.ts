@@ -140,4 +140,92 @@ describe("CacheEventEmitter", () => {
       ).rejects.toThrow(/aborted/);
     });
   });
+
+  describe("onForKey()", () => {
+    it("only delivers events for the subscribed key", () => {
+      const emitter = new CacheEventEmitter();
+      const a = vi.fn();
+      emitter.onForKey("downloadProgress", "a.mp4", a);
+
+      emitter.emit({ type: "downloadProgress", timestamp: 1, key: "a.mp4", bytesReceived: 10, totalBytes: 100, percent: 0.1 } as any);
+      emitter.emit({ type: "downloadProgress", timestamp: 1, key: "b.mp4", bytesReceived: 10, totalBytes: 100, percent: 0.1 } as any);
+
+      expect(a).toHaveBeenCalledOnce();
+      expect(a).toHaveBeenCalledWith(expect.objectContaining({ key: "a.mp4" }));
+    });
+
+    it("delivers to both cache-level and per-key subscribers", () => {
+      const emitter = new CacheEventEmitter();
+      const all = vi.fn();
+      const justA = vi.fn();
+      emitter.on("downloadProgress", all);
+      emitter.onForKey("downloadProgress", "a.mp4", justA);
+
+      emitter.emit({ type: "downloadProgress", timestamp: 1, key: "a.mp4", bytesReceived: 10, totalBytes: 100, percent: 0.1 } as any);
+
+      expect(all).toHaveBeenCalledOnce();
+      expect(justA).toHaveBeenCalledOnce();
+    });
+
+    it("unsubscribe removes only the targeted listener and tears down empty buckets", () => {
+      const emitter = new CacheEventEmitter();
+      const fn = vi.fn();
+      const off = emitter.onForKey("downloadProgress", "a.mp4", fn);
+
+      expect(emitter.listenerCount("downloadProgress", "a.mp4")).toBe(1);
+      off();
+      expect(emitter.listenerCount("downloadProgress", "a.mp4")).toBe(0);
+      expect(emitter.hasListenersFor("downloadProgress")).toBe(false);
+
+      emitter.emit({ type: "downloadProgress", timestamp: 1, key: "a.mp4" } as any);
+      expect(fn).not.toHaveBeenCalled();
+    });
+
+    it("once() with key only resolves on a matching key", async () => {
+      const emitter = new CacheEventEmitter();
+      const promise = emitter.once("downloadProgress", { key: "a.mp4", timeoutMs: 50 });
+
+      emitter.emit({ type: "downloadProgress", timestamp: 1, key: "b.mp4" } as any);
+      await expect(promise).rejects.toThrow(/timed out/);
+    });
+
+    it("once() with key resolves on the matching event", async () => {
+      const emitter = new CacheEventEmitter();
+      const promise = emitter.once("downloadProgress", { key: "a.mp4" });
+      emitter.emit({ type: "downloadProgress", timestamp: 1, key: "a.mp4", bytesReceived: 1 } as any);
+      const ev = await promise;
+      expect(ev).toMatchObject({ key: "a.mp4" });
+    });
+  });
+
+  describe("hasListenersFor()", () => {
+    it("returns false for an emitter with no listeners", () => {
+      const emitter = new CacheEventEmitter();
+      expect(emitter.hasListenersFor("downloadProgress")).toBe(false);
+      expect(emitter.hasListenersFor("downloadProgress", "a.mp4")).toBe(false);
+    });
+
+    it("returns true for cache-level listeners regardless of key", () => {
+      const emitter = new CacheEventEmitter();
+      emitter.on("downloadProgress", vi.fn());
+      expect(emitter.hasListenersFor("downloadProgress")).toBe(true);
+      expect(emitter.hasListenersFor("downloadProgress", "a.mp4")).toBe(true);
+      expect(emitter.hasListenersFor("downloadProgress", "anything")).toBe(true);
+    });
+
+    it("returns true only for the matching key when only per-key listeners exist", () => {
+      const emitter = new CacheEventEmitter();
+      emitter.onForKey("downloadProgress", "a.mp4", vi.fn());
+      expect(emitter.hasListenersFor("downloadProgress")).toBe(true);
+      expect(emitter.hasListenersFor("downloadProgress", "a.mp4")).toBe(true);
+      expect(emitter.hasListenersFor("downloadProgress", "b.mp4")).toBe(false);
+    });
+
+    it("flips back to false after unsubscribe", () => {
+      const emitter = new CacheEventEmitter();
+      const off = emitter.onForKey("downloadProgress", "a.mp4", vi.fn());
+      off();
+      expect(emitter.hasListenersFor("downloadProgress", "a.mp4")).toBe(false);
+    });
+  });
 });

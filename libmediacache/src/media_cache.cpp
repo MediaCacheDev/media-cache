@@ -119,6 +119,10 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     downloads_ = std::make_unique<DownloadManager>(
         *store_, *teeBuffer_, config.http, config.maxConcurrentDownloads,
         config.retryPolicy, config.connectivity.get());
+    // Lets the DownloadManager fan per-chunk progress out to the
+    // EventEmitter — gated on `hasListenersFor` so it's a single hash
+    // lookup when no SDK listener is attached (the common case).
+    downloads_->setEventEmitter(events_.get());
 
     {
         EvictionConfig ecfg;
@@ -259,6 +263,10 @@ MediaCache::~MediaCache() {
 }
 
 // --- Main API ---
+
+std::string MediaCache::resolveCacheKey(const std::string& url, const GetOptions& opts) const {
+    return strategy_->resolveCacheKey(url, opts);
+}
 
 GetResult MediaCache::get(const std::string& url, const GetOptions& opts) {
     auto result = strategy_->get(url, opts);

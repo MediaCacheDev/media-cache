@@ -164,7 +164,7 @@ fun EventsScreen(cache: MediaCache) {
                     scope.launch {
                         events.add(0, CacheEvent(type = EventType.FETCH, detail = "Fetching all images..."))
                         DemoConfig.IMAGE_URLS.forEach { url ->
-                            try { cache.get(url) } catch (_: Exception) {}
+                            try { cache.get(url).await() } catch (_: Exception) {}
                         }
                     }
                 }) {

@@ -42,7 +42,7 @@ final class DemoPluginsE2ETests: XCTestCase {
 
     // MARK: - XOR round-trip (cacheWillWrite + cacheWillRead)
 
-    func testXorEncryptWritesCiphertextOnMiss_andDecryptsOnHit() throws {
+    func testXorEncryptWritesCiphertextOnMiss_andDecryptsOnHit() async throws {
         // 4-byte payload keeps the assertion code trivial; the XOR key 0x42
         // matches the plugin default in demo_plugins.cpp.
         let server = try makeServer(body: "ABCD")
@@ -57,7 +57,7 @@ final class DemoPluginsE2ETests: XCTestCase {
 
         // First get: cold miss → cacheWillWrite fires → on-disk file is
         // ciphertext. (cacheWillRead does NOT fire on a miss by contract.)
-        guard let first = cache.get(url) else {
+        guard let first = (try await cache.get(url).value) else {
             return XCTFail("expected first get() to succeed")
         }
         XCTAssertFalse(first.fromCache)
@@ -70,7 +70,7 @@ final class DemoPluginsE2ETests: XCTestCase {
 
         // Second get: hit → cacheWillRead fires → XOR self-inverts back to
         // plaintext on disk.
-        guard let second = cache.get(url) else {
+        guard let second = (try await cache.get(url).value) else {
             return XCTFail("expected second get() to succeed")
         }
         XCTAssertTrue(second.fromCache)
@@ -84,7 +84,7 @@ final class DemoPluginsE2ETests: XCTestCase {
 
     // MARK: - Key-prefix (cacheKeyWillResolve)
 
-    func testKeyPrefixPluginRewritesCacheKey() throws {
+    func testKeyPrefixPluginRewritesCacheKey() async throws {
         let server = try makeServer(body: "prefix-body")
         defer { server.stop() }
 
@@ -93,7 +93,7 @@ final class DemoPluginsE2ETests: XCTestCase {
             NativeCustomCachePlugin(type: "hook-counter"),
         ])
 
-        guard let result = cache.get(server.url("/asset")) else {
+        guard let result = (try await cache.get(server.url("/asset")).value) else {
             return XCTFail("expected get() to succeed")
         }
         XCTAssertTrue(
@@ -106,7 +106,7 @@ final class DemoPluginsE2ETests: XCTestCase {
 
     // MARK: - Eviction veto (cacheWillEvict)
 
-    func testEvictionVetoProtectsConfiguredKeys() throws {
+    func testEvictionVetoProtectsConfiguredKeys() async throws {
         // 1 MiB per asset, cache capped at ~3.5 MiB → pinned/ entries must
         // survive eviction even when a fourth asset pushes the budget.
         let oneMiBBody = String(repeating: "x", count: 1 * 1024 * 1024)
@@ -124,12 +124,12 @@ final class DemoPluginsE2ETests: XCTestCase {
             ]
         )
 
-        _ = cache.get(server.url("/a"), options: GetOptions(cacheKey: "pinned/a"))
-        _ = cache.get(server.url("/b"), options: GetOptions(cacheKey: "pinned/b"))
-        _ = cache.get(server.url("/c"), options: GetOptions(cacheKey: "free/c"))
+        _ = try await cache.get(server.url("/a"), options: GetOptions(cacheKey: "pinned/a")).value
+        _ = try await cache.get(server.url("/b"), options: GetOptions(cacheKey: "pinned/b")).value
+        _ = try await cache.get(server.url("/c"), options: GetOptions(cacheKey: "free/c")).value
 
         // Fourth entry forces eviction.
-        _ = cache.get(server.url("/d"), options: GetOptions(cacheKey: "free/d"))
+        _ = try await cache.get(server.url("/d"), options: GetOptions(cacheKey: "free/d")).value
 
         XCTAssertTrue(cache.has("pinned/a"), "pinned/a should survive eviction")
         XCTAssertTrue(cache.has("pinned/b"), "pinned/b should survive eviction")

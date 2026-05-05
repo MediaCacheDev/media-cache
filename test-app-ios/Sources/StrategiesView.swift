@@ -151,7 +151,7 @@ struct StrategiesView: View {
         let start = CFAbsoluteTimeGetCurrent()
         Task.detached {
             do {
-                let result = try cache.get(url.absoluteString, strategy: strategy)
+                let result = try await cache.get(url.absoluteString, strategy: strategy).value
                 let elapsed = (CFAbsoluteTimeGetCurrent() - start) * 1000
                 await MainActor.run {
                     lastResult = result

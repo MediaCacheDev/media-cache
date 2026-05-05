@@ -18,7 +18,6 @@ enum class DownloadMode {
 struct StreamingConfig {
     int64_t probeSize = 32768;          // 32KB
     int64_t prefetchWindowMs = 10000;   // 10 seconds
-    bool warnOnSlowStart = false;
     DownloadMode downloadMode = DownloadMode::Progressive;
     /// Cache strategy for this streaming session. CacheOnly skips network fetches (offline mode).
     CacheStrategy cacheStrategy = CacheStrategy::CacheFirst;

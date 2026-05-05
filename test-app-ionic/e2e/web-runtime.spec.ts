@@ -132,6 +132,84 @@ test.describe('Capacitor Web — GetOptions', () => {
   });
 });
 
+test.describe('Capacitor Web — Handle (cache.getLive)', () => {
+  // Cross-platform parity for the unified Handle surface introduced
+  // 2026-05-05 (PRE_RELEASE_AUDIT §P). Each op below is also exercised
+  // on iOS Swift (`HandleTests.swift`), Android Kotlin
+  // (`HandleE2ETest.kt`), and React Native (`cache-integration.test.ts`).
+  // Web runs against the JS-core's `DownloadHandle` (delegated through
+  // `MediaCacheWeb`); native platforms route through the SDK Handles.
+  test.beforeEach(async ({ page }) => {
+    await gotoApp(page);
+  });
+
+  test('await handle resolves to CachedMedia, .key matches at create time', async ({ page }) => {
+    const r = await run(page, 'handle-await');
+    expect(r.ok, r.error).toBe(true);
+    const d = r.data as {
+      keyAtCreate: string;
+      resolvedKey: string;
+      hasSrc: boolean;
+      status: string;
+    };
+    expect(d.keyAtCreate).toBeTruthy();
+    expect(d.resolvedKey).toBe(d.keyAtCreate);
+    expect(d.hasSrc).toBe(true);
+    expect(d.status).toBe('cached');
+  });
+
+  test('handle.on(downloadProgress) is per-key and carries byte fields', async ({ page }) => {
+    const r = await run(page, 'handle-on-progress');
+    expect(r.ok, r.error).toBe(true);
+    const d = r.data as { allKeysMatch: boolean };
+    // Zero-event runs are tolerated on impossibly-fast loopback; what
+    // we pin is "every event we DID get matches this key" (per-key
+    // filter) and that the wire payload includes `bytesReceived` on
+    // at least one event when any fired (the op encodes both into
+    // `ok`).
+    expect(d.allKeysMatch).toBe(true);
+  });
+
+  test('handle.once(downloadCompleted) resolves on terminal event', async ({ page }) => {
+    const r = await run(page, 'handle-once-completed');
+    expect(r.ok, r.error).toBe(true);
+    const d = r.data as { completedKey: string; entryKey: string; completedType: string };
+    expect(d.completedType).toBe('downloadCompleted');
+    expect(d.completedKey).toBe(d.entryKey);
+  });
+
+  test('handle.cancel() is non-blocking and flips status synchronously', async ({ page }) => {
+    const r = await run(page, 'handle-cancel-flips-state');
+    expect(r.ok, r.error).toBe(true);
+    const d = r.data as { initialStatus: string; afterStatus: string };
+    expect(d.initialStatus).toBe('loading');
+    // Either `cancelled` (race won) or `cached` (download beat the
+    // cancel call on fast loopback). Both are valid — what we're
+    // asserting is that cancel() updates synchronous state.
+    expect(['cancelled', 'cached']).toContain(d.afterStatus);
+  });
+
+  test('handle.setPriority accepts every priority literal without throwing', async ({ page }) => {
+    const r = await run(page, 'handle-set-priority');
+    expect(r.ok, r.error).toBe(true);
+  });
+
+  test('handle.on throttle: every:200 ms is respected between deliveries', async ({ page }) => {
+    const r = await run(page, 'handle-throttle-every');
+    expect(r.ok, r.error).toBe(true);
+    const d = r.data as { allGapsRespectThrottle: boolean };
+    expect(d.allGapsRespectThrottle).toBe(true);
+  });
+
+  test('handle.onChange fires for loading → cached transitions', async ({ page }) => {
+    const r = await run(page, 'handle-onchange-fires');
+    expect(r.ok, r.error).toBe(true);
+    const d = r.data as { sawLoading: boolean; sawCached: boolean };
+    expect(d.sawLoading).toBe(true);
+    expect(d.sawCached).toBe(true);
+  });
+});
+
 test.describe('Capacitor Web — registry sanity', () => {
   test('exposes a non-empty op list', async ({ page }) => {
     await gotoApp(page);

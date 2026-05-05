@@ -18,6 +18,7 @@ import com.mediacache.EvictionPolicy
 import com.mediacache.EventCallback
 import com.mediacache.GetOptions
 import com.mediacache.IdleCacheDecayConfig
+import com.mediacache.KeyedEventCallback
 import com.mediacache.LFUEvictionPolicy
 import com.mediacache.LRUEvictionPolicy
 import com.mediacache.MediaCache
@@ -833,6 +834,53 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         }
     }
 
+    /**
+     * Reprioritise an in-flight download. JS maps the same
+     * `0=high / 1=normal / 2=low / 3=background` integers as the rest
+     * of the binding (`PRIORITY_MAP` in MediaCache.ts → C++
+     * `DownloadPriority`). Out-of-range integers fall through to
+     * `NORMAL` to mirror the bridge's existing `priority` parsing on
+     * the get path.
+     */
+    @ReactMethod
+    override fun setPriority(instanceId: Double, key: String, priority: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val prio = DownloadPriority.entries.getOrElse(priority.toInt()) {
+                    DownloadPriority.NORMAL
+                }
+                getInstance(instanceId.toInt()).setPriority(key, prio)
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("SET_PRIORITY_ERROR", e.message, e)
+            }
+        }
+    }
+
+    /**
+     * Resolve the cache key for `(url, options)` *without* dispatching
+     * a fetch. Lets the JS `Handle` install per-key listeners *before*
+     * calling `get()` so a fast cache-hit can't fire events between
+     * the two calls. Mirrors `MediaCache.cacheKey(url, opts)` exactly,
+     * including the explicit-cacheKey precedence and the
+     * `includeQueryString` cache-default fallback.
+     */
+    @ReactMethod
+    override fun resolveCacheKey(instanceId: Double, url: String, options: ReadableMap, promise: Promise) {
+        executor.execute {
+            try {
+                val opts = GetOptions(
+                    cacheKey = if (options.hasKey("cacheKey")) options.getString("cacheKey") else null,
+                    includeQueryString = if (options.hasKey("includeQueryString")) options.getBoolean("includeQueryString") else null,
+                )
+                val resolved = getInstance(instanceId.toInt()).cacheKey(url, opts)
+                promise.resolve(resolved)
+            } catch (e: Exception) {
+                promise.reject("RESOLVE_CACHE_KEY_ERROR", e.message, e)
+            }
+        }
+    }
+
     @ReactMethod
     override fun cancelAllDownloads(instanceId: Double, promise: Promise) {
         executor.execute {
@@ -991,14 +1039,28 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
             }
 
             if (needsNativeRegistration) {
-                val nativeId = NativeBridge.onEvent(ptr, typeInt, object : EventCallback {
-                    override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
+                // Use the keyed callback shape on every subscription — even
+                // cache-level ones — so the JS Handle gets `bytesReceived` and
+                // `totalBytes` for free without a second cache-level path.
+                // Same JNI cost as the legacy `EventCallback`; the C++ side
+                // populates the extra fields zero-cost.
+                val nativeId = NativeBridge.onEventKeyed(ptr, typeInt, object : KeyedEventCallback {
+                    override fun onEvent(
+                        type: Int,
+                        key: String,
+                        sizeBytes: Long,
+                        percent: Double,
+                        bytesReceived: Long,
+                        totalBytes: Long,
+                    ) {
                         val params = Arguments.createMap()
                         params.putInt("instanceId", instId)
                         params.putInt("type", type)
                         params.putString("key", key)
                         params.putDouble("sizeBytes", sizeBytes.toDouble())
                         params.putDouble("percent", percent)
+                        params.putDouble("bytesReceived", bytesReceived.toDouble())
+                        params.putDouble("totalBytes", totalBytes.toDouble())
                         try {
                             reactApplicationContext
                                 .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)

@@ -4,6 +4,27 @@ interface EventCallback {
     fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double)
 }
 
+/**
+ * Extended event callback used by per-key listeners (`onEventForKey`).
+ * Carries `bytesReceived` and `totalBytes` so subscribers built on top —
+ * notably the [Handle] facade — can render byte-level progress without
+ * a second native round-trip.
+ *
+ * `bytesReceived` is the running byte count for `DownloadProgress`
+ * events (and 0 on others). `totalBytes` is the resolved Content-Length;
+ * 0 means unknown (chunked transfer / server omitted Content-Length).
+ */
+interface KeyedEventCallback {
+    fun onEvent(
+        type: Int,
+        key: String,
+        sizeBytes: Long,
+        percent: Double,
+        bytesReceived: Long,
+        totalBytes: Long
+    )
+}
+
 object NativeBridge {
     init { System.loadLibrary("mediacache_jni") }
 
@@ -87,6 +108,14 @@ object NativeBridge {
     external fun cancelDownload(ptr: Long, key: String)
     external fun cancelAllDownloads(ptr: Long)
 
+    /**
+     * Reprioritize an in-flight download. Maps to
+     * `MediaCache::setPriority` on the C++ side — re-orders the request
+     * inside the priority queue so a higher-priority caller can jump
+     * ahead. No-op if the key has no in-flight download.
+     */
+    external fun setPriority(ptr: Long, key: String, priority: Int)
+
     // Stats / Metrics
     external fun getStatsJSON(ptr: Long): String
     external fun getMetricsJSON(ptr: Long): String
@@ -150,7 +179,52 @@ object NativeBridge {
 
     // Events
     external fun onEvent(ptr: Long, eventType: Int, callback: EventCallback): Int
+
+    /**
+     * Cache-level subscription that receives the *full* event shape —
+     * including `bytesReceived` / `totalBytes` for `downloadProgress`.
+     * Functionally equivalent to [onEvent] (single hash lookup; no
+     * per-key fan-out), but reuses the [KeyedEventCallback] payload so
+     * downstream code (notably the React Native bridge and [Handle]
+     * facade) doesn't need a parallel cache-level path.
+     */
+    external fun onEventKeyed(ptr: Long, eventType: Int, callback: KeyedEventCallback): Int
+
     external fun removeEvent(ptr: Long, listenerId: Int)
+
+    /**
+     * Per-key event subscription. Backed by the C++ `EventEmitter`'s
+     * `Map<type, Map<key, listeners>>` index — emit fan-out is a single
+     * hash lookup, no key comparison runs in the hot path. Returns a
+     * listener id that maps to the same `removeEvent` table as `onEvent`.
+     */
+    external fun onEventForKey(
+        ptr: Long,
+        key: String,
+        eventType: Int,
+        callback: KeyedEventCallback
+    ): Int
+
+    /**
+     * Producer-side gate: returns `true` when at least one cache-level
+     * OR per-key listener is registered for `(eventType, key)`. Lets host
+     * code skip building expensive event payloads when nobody is watching.
+     */
+    external fun hasListenersForKey(ptr: Long, key: String, eventType: Int): Boolean
+
+    /**
+     * Resolve the cache key for `(url, options)` *without* dispatching a
+     * fetch. `cacheKey` (when non-null) wins; otherwise the URL is
+     * normalised, honouring `includeQueryString` (`-1` = inherit cache
+     * default, `0` = false, `1` = true). Used by [Handle] to subscribe to
+     * per-key events before calling `get()`.
+     */
+    external fun resolveCacheKey(
+        ptr: Long,
+        url: String,
+        cacheKey: String?,
+        includeQueryString: Int
+    ): String
 
     // Tee buffer
     external fun computeTeeCapacity(totalSize: Long, durationMs: Double): Long

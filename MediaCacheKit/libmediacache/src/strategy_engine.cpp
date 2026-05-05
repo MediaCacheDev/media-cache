@@ -23,22 +23,9 @@ static std::string toLower(const std::string& s) {
     return out;
 }
 
-// Case-insensitive header lookup (HTTP header names are case-insensitive)
-static std::string getHeader(
-    const std::unordered_map<std::string, std::string>& headers,
-    const std::string& name) {
-    auto it = headers.find(name);
-    if (it != headers.end()) return it->second;
-    // Try lowercase
-    auto lower = toLower(name);
-    it = headers.find(lower);
-    if (it != headers.end()) return it->second;
-    // Brute force search
-    for (const auto& [k, v] : headers) {
-        if (toLower(k) == lower) return v;
-    }
-    return {};
-}
+// Case-insensitive header lookup is provided by the shared helper in
+// `platform_http.h` (`getHeader` / `findHeader` / `hasHeader`); the local
+// duplicate has been removed so all sites share one implementation.
 
 static int64_t parseSwrSeconds(const std::string& cc) {
     std::regex swrRe("stale-while-revalidate=(\\d+)");

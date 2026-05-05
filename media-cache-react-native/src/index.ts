@@ -19,6 +19,8 @@ import { Platform } from 'react-native';
 
 export * from './types';
 export { MediaCache, serializeConfig } from './MediaCache';
+export { Handle } from './Handle';
+export type { HandleState, HandleStatus, SubscribeOptions } from './Handle';
 export { NativeBackend, createNativeBackend } from './native-backend';
 export { CachedVideo } from './CachedVideo';
 export type { CachedVideoProps, CachedVideoSource, CachedVideoHandle } from './CachedVideo';

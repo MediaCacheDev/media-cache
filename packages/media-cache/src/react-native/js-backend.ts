@@ -79,15 +79,18 @@ export class JsBackend implements MediaCacheBackend {
       cacheKey: options?.cacheKey,
       pinned: options?.pinned,
       resolveSignedUrl: options?.resolveSignedUrl,
-      onProgress: options?.onProgress
-        ? (e) =>
-            options.onProgress!({
-              bytesReceived: e.bytesReceived,
-              totalBytes: e.totalBytes,
-              percent: e.percent,
-            })
-        : undefined,
     });
+
+    // Translate the per-handle progress stream onto the RN-style callback,
+    // scoped to this handle's key (no listener iteration on the emitter
+    // hot path). Auto-disposed when the handle settles.
+    if (options?.onProgress) {
+      const cb = options.onProgress;
+      handle.on<import("../types.js").CacheDownloadProgressEvent>(
+        "downloadProgress",
+        (e) => cb({ bytesReceived: e.bytesReceived, totalBytes: e.totalBytes, percent: e.percent }),
+      );
+    }
 
     const promise = handle.then(
       (result): BackendCachedMedia => ({

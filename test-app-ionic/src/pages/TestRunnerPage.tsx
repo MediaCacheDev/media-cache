@@ -33,6 +33,52 @@ const TEST_URL_C = `${TEST_SERVER}/image/c`;
 
 type Result = { ok: boolean; data?: unknown; error?: string };
 
+/**
+ * Minimal local mirror of `capacitor-media-cache`'s `Handle` so the
+ * Handle E2E ops below compile against whatever version of the package
+ * the test app is currently pinned to from Verdaccio. The runtime
+ * shape is the canonical `Handle` (see
+ * `capacitor-media-cache/src/Handle.ts`); this interface is *only*
+ * here to stop `tsc` from complaining when the installed `.d.ts` lags
+ * behind the local source. After `make install-test-app-ionic`
+ * republishes the package, the cast becomes redundant but harmless.
+ */
+type HandleLike = PromiseLike<{ src: string; fromCache: boolean; key: string } | null> & {
+  readonly key: string;
+  readonly status: 'idle' | 'loading' | 'cached' | 'failed' | 'cancelled';
+  on(
+    eventType: string,
+    listener: (event: {
+      type: string;
+      key: string;
+      sizeBytes: number;
+      percent: number;
+      bytesReceived?: number;
+      totalBytes?: number;
+    }) => void,
+    options?: { every?: number; deltaPercent?: number; deltaBytes?: number; leading?: boolean; trailing?: boolean },
+  ): () => void;
+  once(
+    eventType: string,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ): Promise<{ type: string; key: string; sizeBytes: number; percent: number; bytesReceived?: number; totalBytes?: number }>;
+  onChange(listener: (state: { status: string; bytesReceived: number; totalBytes: number; src: string | null; error: Error | null }) => void): () => void;
+  cancel(): void;
+  setPriority(p: 'high' | 'normal' | 'low' | 'background'): void;
+};
+
+/**
+ * Resolve the JS-side `MediaCache.getLive(...)` helper. Cast through
+ * `unknown` for the same Verdaccio-lag reason as [HandleLike] — the
+ * runtime function exists on the installed plugin proxy regardless
+ * of whether its `.d.ts` advertises it.
+ */
+function callGetLive(args: { cacheId: string; url: string; options?: unknown }): HandleLike {
+  return ((MediaCache as unknown as {
+    getLive: (a: typeof args) => HandleLike;
+  }).getLive)(args);
+}
+
 const TestRunnerPage: React.FC = () => {
   const cacheId = useCacheId();
   const [result, setResult] = useState('');
@@ -1913,6 +1959,227 @@ const TestRunnerPage: React.FC = () => {
         } finally {
           await MediaCache.destroy({ cacheId: sId });
         }
+      },
+    },
+
+    // ── Handle (cache.getLive → awaitable + observable) ─────────────
+    //
+    // Cross-platform parity for the unified Handle surface introduced
+    // 2026-05-05 (PRE_RELEASE_AUDIT §P). On Capacitor, `MediaCache.get`
+    // keeps its `Promise<CachedMedia | null>` shape (idiomatic
+    // Capacitor convention) and the Handle is exposed via
+    // `MediaCache.getLive(...)`. These ops exercise the JS-side Handle
+    // class (`capacitor-media-cache/src/Handle.ts`); on iOS / Android
+    // the Handle's `cancel` / `setPriority` / per-key event filtering
+    // is forwarded through the native plugin. On web (Playwright) it
+    // delegates to the JS-core's `DownloadHandle`.
+    {
+      id: 'handle-await',
+      label: 'Handle (getLive): await resolves to CachedMedia',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        const handle = callGetLive({ cacheId, url: TEST_URL_A });
+        // `key` is sync from creation — the Capacitor Handle resolves
+        // it on the JS side before kicking off the native fetch so
+        // listener attachment is race-free.
+        const keyAtCreate = handle.key;
+        const result = await handle;
+        return {
+          ok: !!result && result.key === keyAtCreate,
+          data: {
+            keyAtCreate,
+            resolvedKey: result?.key,
+            fromCache: result?.fromCache,
+            hasSrc: typeof result?.src === 'string' && result.src.length > 0,
+            status: handle.status,
+          },
+        };
+      },
+    },
+    {
+      id: 'handle-on-progress',
+      label: 'Handle.on(downloadProgress) per-key',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        // Force a fresh download: clear + delayed endpoint so progress
+        // events get a window to fire even on fast loopback. /image/c
+        // is 30 KB.
+        const url = `${TEST_URL_C}?__delay_ms=200`;
+        const handle = callGetLive({ cacheId, url });
+        const events: Array<{
+          type: string;
+          percent: number;
+          bytesReceived: number;
+          totalBytes: number;
+          keyMatches: boolean;
+        }> = [];
+        const off = handle.on('downloadProgress', (e) => {
+          events.push({
+            type: e.type,
+            percent: e.percent ?? 0,
+            bytesReceived: e.bytesReceived ?? 0,
+            totalBytes: e.totalBytes ?? 0,
+            keyMatches: e.key === handle.key,
+          });
+        });
+        const result = await handle;
+        // Drain the cache-level event channel — the JS-side Handle
+        // filters by key, so any straggler events for sibling keys
+        // landed before we unsubscribed are still captured here.
+        await new Promise((r) => setTimeout(r, 50));
+        off();
+
+        const allMatch = events.every((e) => e.keyMatches);
+        return {
+          ok: !!result && allMatch,
+          data: {
+            eventCount: events.length,
+            allKeysMatch: allMatch,
+            anyHasBytes: events.some((e) => e.bytesReceived > 0),
+            first: events[0] ?? null,
+            last: events[events.length - 1] ?? null,
+          },
+        };
+      },
+    },
+    {
+      id: 'handle-once-completed',
+      label: 'Handle.once(downloadCompleted) resolves',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        const handle = callGetLive({
+          cacheId,
+          url: `${TEST_URL_A}?__delay_ms=50`,
+        });
+        const oncePromise = handle.once('downloadCompleted', { timeoutMs: 10000 });
+        const [entry, completedEvent] = await Promise.all([
+          handle,
+          oncePromise,
+        ]);
+        return {
+          ok: !!entry && completedEvent.key === handle.key,
+          data: {
+            entryKey: entry?.key,
+            completedKey: completedEvent.key,
+            completedType: completedEvent.type,
+          },
+        };
+      },
+    },
+    {
+      id: 'handle-cancel-flips-state',
+      label: 'Handle.cancel() flips status to cancelled',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        // 2-second artificial delay so cancel actually races. The
+        // Capacitor JS-side Handle flips `status` synchronously even
+        // before the native cancellation lands.
+        const handle = callGetLive({
+          cacheId,
+          url: `${TEST_URL_C}?__delay_ms=2000`,
+        });
+        const initialStatus = handle.status;
+        handle.cancel();
+        const afterStatus = handle.status;
+        let awaited: 'resolved' | 'rejected' | null = null;
+        let awaitErr: string | null = null;
+        try {
+          await handle;
+          awaited = 'resolved';
+        } catch (e: any) {
+          awaited = 'rejected';
+          awaitErr = e?.message ?? String(e);
+        }
+        return {
+          ok:
+            initialStatus === 'loading' &&
+            (afterStatus === 'cancelled' || afterStatus === 'cached'),
+          data: { initialStatus, afterStatus, awaited, awaitErr, status: handle.status },
+        };
+      },
+    },
+    {
+      id: 'handle-set-priority',
+      label: 'Handle.setPriority does not throw',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        const handle = callGetLive({
+          cacheId,
+          url: `${TEST_URL_A}?__delay_ms=300`,
+        });
+        // No-throw across all four priorities. On web, this routes
+        // through the JS core's `DownloadHandle.setPriority` (in-flight
+        // index lookup, see `capacitor-media-cache/src/web.ts`); on
+        // iOS / Android it goes through the bridge `setPriority`
+        // method to the native SDK. What we pin here is non-throw
+        // across every Capacitor platform.
+        handle.setPriority('high');
+        handle.setPriority('normal');
+        handle.setPriority('low');
+        handle.setPriority('background');
+        const entry = await handle;
+        return { ok: !!entry, data: { resolvedKey: entry?.key } };
+      },
+    },
+    {
+      id: 'handle-throttle-every',
+      label: 'Handle.on every:200 caps progress rate',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        const handle = callGetLive({
+          cacheId,
+          url: `${TEST_URL_C}?__delay_ms=400`,
+        });
+        const stamps: number[] = [];
+        const off = handle.on(
+          'downloadProgress',
+          () => { stamps.push(Date.now()); },
+          { every: 200, leading: true, trailing: true },
+        );
+        await handle;
+        await new Promise((r) => setTimeout(r, 50));
+        off();
+
+        // Successive non-terminal deliveries must be ≥ 150 ms apart
+        // (200 ms throttle minus a small slack for timer skew).
+        // Leading + terminal-bypass deliveries don't have to obey, so
+        // we only check internal gaps.
+        const gaps = stamps.slice(1).map((t, i) => t - stamps[i]);
+        const allGapsRespectThrottle = gaps.every((g) => g >= 150);
+        return {
+          ok: allGapsRespectThrottle,
+          data: { count: stamps.length, gaps, allGapsRespectThrottle },
+        };
+      },
+    },
+    {
+      id: 'handle-onchange-fires',
+      label: 'Handle.onChange fires for status transitions',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        const handle = callGetLive({
+          cacheId,
+          url: `${TEST_URL_A}?__delay_ms=50`,
+        });
+        const transitions: string[] = [];
+        const off = handle.onChange((s) => transitions.push(s.status));
+        const entry = await handle;
+        // Final `cached` transition fires through the broadcast after
+        // the awaited resolve on some bindings — give it a tick.
+        await new Promise((r) => setTimeout(r, 50));
+        off();
+
+        return {
+          ok:
+            !!entry &&
+            transitions.includes('loading') &&
+            transitions.includes('cached'),
+          data: {
+            transitions,
+            sawLoading: transitions.includes('loading'),
+            sawCached: transitions.includes('cached'),
+          },
+        };
       },
     },
   ];

@@ -151,7 +151,7 @@ fun StrategiesScreen(cache: MediaCache) {
                         scope.launch {
                             val t0 = System.currentTimeMillis()
                             try {
-                                val result = cache.get(selectedUrl, strategy = selectedStrategy)
+                                val result = cache.get(selectedUrl, strategy = selectedStrategy).await()
                                 if (result != null) {
                                     history.add(
                                         0,

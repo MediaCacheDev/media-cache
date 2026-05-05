@@ -308,6 +308,8 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
         : null,
       storage: swControlled ? undefined : config.storage,
       revalidation,
+      key,
+      emitter,
     });
   }
 

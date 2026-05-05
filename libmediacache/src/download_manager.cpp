@@ -392,6 +392,9 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
     std::atomic<int64_t> totalReceived{0};
     std::atomic<bool> wasCancelled{false};
     std::atomic<bool> earlyTotalFired{false};
+    // Captured in `onHeaders` so per-chunk progress emits can carry totalBytes/percent.
+    // 0 means "unknown" (server omitted Content-Length / chunked transfer encoding).
+    std::atomic<int64_t> contentLength{0};
     DownloadResult finalResult;
     finalResult.key = entry.request.key;
 
@@ -434,6 +437,27 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                 progress.totalBytes = -1;
                 progress.percent = -1.0;
                 entry.onProgress(progress);
+            }
+
+            // EventEmitter fan-out — gated on `hasListenersFor` so the
+            // per-chunk `CacheEvent` allocation never happens when nobody is
+            // subscribed (the common case). The lookup is a single hash hit
+            // against the cache-level + per-key indexes.
+            EventEmitter* emitter;
+            {
+                std::lock_guard<std::mutex> lk(mutex_);
+                emitter = eventEmitter_;
+            }
+            if (emitter && emitter->hasListenersFor(EventType::DownloadProgress, entry.request.key)) {
+                const int64_t received = totalReceived.load();
+                const int64_t total = contentLength.load();
+                CacheEvent ev{};
+                ev.type = EventType::DownloadProgress;
+                ev.key = entry.request.key;
+                ev.bytesReceived = received;
+                ev.totalBytes = total;  // 0 = unknown (chunked / no Content-Length)
+                ev.percent = total > 0 ? static_cast<double>(received) / static_cast<double>(total) : 0;
+                emitter->emit(ev);
             }
         },
         [&](const HttpResponse& finalResponse) {
@@ -479,6 +503,9 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
             int64_t detectedTotal = parseTotalSizeFromHeaders(headers, statusCode);
             if (detectedTotal > 0) {
                 earlyTotalFired.store(true);
+                // Captured for the per-chunk DownloadProgress emit: lets us
+                // populate `totalBytes` + `percent` on every chunk event.
+                contentLength.store(detectedTotal);
                 TotalSizeCallback cb;
                 {
                     std::lock_guard<std::mutex> lk(mutex_);
@@ -741,24 +768,27 @@ void DownloadManager::setRetryEventCallback(RetryEventCallback cb) {
     retryEventCb_ = std::move(cb);
 }
 
+void DownloadManager::setEventEmitter(EventEmitter* emitter) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    eventEmitter_ = emitter;
+}
+
 int64_t DownloadManager::parseTotalSizeFromHeaders(
     const std::unordered_map<std::string, std::string>& headers, int statusCode) const {
     if (statusCode == 206) {
-        auto it = headers.find("content-range");
-        if (it != headers.end()) {
-            // Format: bytes 0-5242879/158008374
-            auto slash = it->second.rfind('/');
+        // Content-Range: bytes 0-5242879/158008374
+        if (auto cr = findHeader(headers, "content-range")) {
+            auto slash = cr->rfind('/');
             if (slash != std::string::npos) {
-                std::string totalStr = it->second.substr(slash + 1);
+                std::string totalStr = cr->substr(slash + 1);
                 if (totalStr != "*") {
                     try { return std::stoll(totalStr); } catch (...) {}
                 }
             }
         }
     } else if (statusCode == 200) {
-        auto it = headers.find("content-length");
-        if (it != headers.end()) {
-            try { return std::stoll(it->second); } catch (...) {}
+        if (auto cl = findHeader(headers, "content-length")) {
+            try { return std::stoll(*cl); } catch (...) {}
         }
     }
     return -1;

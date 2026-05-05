@@ -86,7 +86,7 @@ class PluginE2ETest {
 
         val url = server.url("/xor").toString()
 
-        val first = cache.get(url) ?: error("expected first get() to succeed")
+        val first = cache.get(url).await() ?: error("expected first get() to succeed")
         assertFalse(first.fromCache)
         val afterWrite = File(first.src).readBytes()
         assertEquals(4, afterWrite.size)
@@ -95,7 +95,7 @@ class PluginE2ETest {
         assertEquals(1, DemoPluginCounters.get("cacheWillWrite"))
         assertEquals(0, DemoPluginCounters.get("cacheWillRead"))
 
-        val second = cache.get(url) ?: error("expected second get() to succeed")
+        val second = cache.get(url).await() ?: error("expected second get() to succeed")
         assertTrue(second.fromCache)
         val afterRead = File(second.src).readBytes()
         assertEquals("ABCD", String(afterRead, Charsets.UTF_8))
@@ -116,7 +116,7 @@ class PluginE2ETest {
             )
         )
 
-        val result = cache.get(server.url("/asset").toString())
+        val result = cache.get(server.url("/asset").toString()).await()
             ?: error("expected get() to succeed")
 
         assertTrue(
@@ -147,10 +147,10 @@ class PluginE2ETest {
             )
         )
 
-        cache.get(server.url("/a").toString(), GetOptions(cacheKey = "pinned/a"))
-        cache.get(server.url("/b").toString(), GetOptions(cacheKey = "pinned/b"))
-        cache.get(server.url("/c").toString(), GetOptions(cacheKey = "free/c"))
-        cache.get(server.url("/d").toString(), GetOptions(cacheKey = "free/d"))
+        cache.get(server.url("/a").toString(), GetOptions(cacheKey = "pinned/a")).await()
+        cache.get(server.url("/b").toString(), GetOptions(cacheKey = "pinned/b")).await()
+        cache.get(server.url("/c").toString(), GetOptions(cacheKey = "free/c")).await()
+        cache.get(server.url("/d").toString(), GetOptions(cacheKey = "free/d")).await()
 
         assertTrue("pinned/a should survive eviction", cache.has("pinned/a"))
         assertTrue("pinned/b should survive eviction", cache.has("pinned/b"))

@@ -29,6 +29,9 @@ import type {
   SignedUrlResolver,
 } from './types';
 import { isPutFilePath } from './types';
+import { Handle, createHandle } from './Handle';
+export { Handle } from './Handle';
+export type { HandleState, HandleStatus, SubscribeOptions } from './Handle';
 
 /**
  * Wraps a slim wire-format {@link CachedMediaWire} returned by the native
@@ -322,11 +325,24 @@ export class MediaCache {
    * exercised in the vitest unit tests.
    */
   private _bridgeReader?: BridgeReader;
+  /**
+   * Cache-level `includeQueryString` default. Captured at construction
+   * so synchronous JS key resolution (in `Handle`) can match the
+   * native side without an async bridge round-trip per `get()` call.
+   * `true` matches the C++ default in `mediacache::Config`.
+   */
+  private _includeQueryString: boolean;
 
-  private constructor(nm: NativeMediaCache, instanceId: number, configResolver?: SignedUrlResolver) {
+  private constructor(
+    nm: NativeMediaCache,
+    instanceId: number,
+    includeQueryString: boolean,
+    configResolver?: SignedUrlResolver,
+  ) {
     this._nm = nm;
     this._instanceId = instanceId;
     this._configResolver = configResolver;
+    this._includeQueryString = includeQueryString;
     if (typeof nm.readBytes === 'function') {
       this._bridgeReader = (key: string) => nm.readBytes!(instanceId, key);
     }
@@ -335,7 +351,12 @@ export class MediaCache {
   static async create(config: MediaCacheConfig): Promise<MediaCache> {
     const nm = getNativeModule();
     const instanceId = await nm.create(serializeConfig(config));
-    return new MediaCache(nm, instanceId, config.resolveSignedUrl);
+    return new MediaCache(
+      nm,
+      instanceId,
+      config.includeQueryString ?? true,
+      config.resolveSignedUrl,
+    );
   }
 
   get instanceId(): number {
@@ -354,10 +375,72 @@ export class MediaCache {
     await this._nm.destroy(this._instanceId);
   }
 
-  /** Returns `null` when strategy is `cache-only` and no cached entry exists. */
-  async get(url: string, opts?: GetOptions): Promise<CachedMedia | null> {
+  /**
+   * Resolve the cache key for `(url, opts)` *without* dispatching a
+   * fetch. `opts.cacheKey` (when set) wins; otherwise the URL is
+   * normalised — query string stripped per `opts.includeQueryString`
+   * (with the cache-level default as fallback).
+   *
+   * Mirrors `MediaCache.cacheKey(...)` on Swift / Kotlin and
+   * `cache.events` key resolution in the canonical JS package — the
+   * three implementations MUST agree byte-for-byte for cross-platform
+   * tests to pass.
+   */
+  cacheKey(url: string, opts?: GetOptions): string {
+    if (opts?.cacheKey) return opts.cacheKey;
+    const includeQs = opts?.includeQueryString ?? this._includeQueryString;
+    if (includeQs) return url;
+    const qIdx = url.indexOf('?');
+    return qIdx === -1 ? url : url.slice(0, qIdx);
+  }
+
+  /**
+   * Fetch (or read from cache) and return a {@link Handle}. The handle
+   * is a `PromiseLike<CachedMedia | null>` so existing callers can
+   * `await cache.get(url)` unchanged; new callers get `.on(...)`,
+   * `.onChange(...)`, `.cancel()`, `.setPriority(...)`, `.state`, etc.
+   *
+   * Returns `null` when strategy is `cache-only` and no cached entry
+   * exists — the resolved value of the awaitable, NOT the Handle.
+   */
+  get(url: string, opts?: GetOptions): Handle {
     this.ensureAlive();
 
+    const key = this.cacheKey(url, opts);
+    const promise = this._performGet(url, opts);
+
+    return createHandle({
+      cache: {
+        instanceId: this._instanceId,
+        nm: this._nm,
+        subscribe: (type, cb) => this.on(type, cb),
+      },
+      url,
+      key,
+      options: opts ?? {},
+      promise,
+    });
+  }
+
+  /**
+   * Subscribe-only handle for a key already in flight (e.g. another
+   * call site initiated `cache.get(...)`). Skips the fetch dispatch
+   * but installs the same per-key listener machinery — the caller
+   * gets a handle that observes the in-flight download without
+   * starting a new one. The native engine's de-duplication ensures
+   * `cache.get(url)` and a parallel `cache.handle(url)` share a
+   * single underlying download.
+   */
+  handle(url: string, opts?: GetOptions): Handle {
+    return this.get(url, opts);
+  }
+
+  /**
+   * Internal: the original `get()` implementation, returns a Promise
+   * for the resolved {@link CachedMedia} (or `null` for cache-only
+   * misses). Wrapped by the public `get()` into a {@link Handle}.
+   */
+  private async _performGet(url: string, opts?: GetOptions): Promise<CachedMedia | null> {
     const resolver = opts?.resolveSignedUrl ?? this._configResolver;
     let fetchUrl = url;
     const cacheKey = opts?.cacheKey ?? url;
@@ -388,7 +471,7 @@ export class MediaCache {
     const callNative = async (u: string): Promise<CachedMedia | null> => {
       try {
         const r = await this._nm.get(this._instanceId, u, nativeOpts);
-        return r ? attachBodyMethods(r, this._bridgeReader) : null;
+        return r ? attachBodyMethods(r as CachedMediaWire, this._bridgeReader) : null;
       } catch (e) {
         const msg = (e as Error)?.message ?? String(e);
         if (resolver && /\b403\b|forbidden/i.test(msg)) {
@@ -645,6 +728,11 @@ export class MediaCache {
           key: data.key,
           sizeBytes: data.sizeBytes,
           percent: data.percent,
+          // `bytesReceived` / `totalBytes` only appear on bridges that
+          // emit them (iOS now, Android via `onEventKeyed`); zero-default
+          // for older builds keeps the event shape stable.
+          bytesReceived: data.bytesReceived ?? 0,
+          totalBytes: data.totalBytes ?? 0,
         });
       }
     });
@@ -693,6 +781,8 @@ export class MediaCache {
           key: data.key,
           sizeBytes: data.sizeBytes,
           percent: data.percent,
+          bytesReceived: data.bytesReceived ?? 0,
+          totalBytes: data.totalBytes ?? 0,
         });
       }
     });

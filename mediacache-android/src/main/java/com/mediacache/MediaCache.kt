@@ -5,7 +5,10 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import android.graphics.BitmapFactory
 import android.widget.ImageView
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -22,12 +25,19 @@ import java.io.File
 /**
  * Structured cache event fired by the native engine. Matches the parameters
  * passed to [EventCallback.onEvent].
+ *
+ * `bytesReceived` and `totalBytes` are populated only by the per-key
+ * subscription path (see [MediaCache.onForKey], [Handle.on]) — the
+ * legacy [EventCallback] interface only carries `sizeBytes`/`percent`,
+ * so those fields default to `0` for cache-level subscribers.
  */
 data class CacheEvent(
     val type: Int,
     val key: String,
     val sizeBytes: Long,
     val percent: Double,
+    val bytesReceived: Long = 0L,
+    val totalBytes: Long = 0L,
 )
 
 enum class CacheStrategy(val value: Int) {
@@ -577,16 +587,51 @@ class MediaCache private constructor(nativePtr: Long) {
         check(!destroyed) { "MediaCache has been destroyed" }
     }
 
-    // Main API
-    suspend fun get(
+    // ─── Main API ─────────────────────────────────────────────────────
+    //
+    // `get(...)` returns a [Handle] synchronously — the actual fetch is
+    // dispatched onto [Dispatchers.IO] via the cache's internal
+    // `getScope`. This matches the iOS / JS shape:
+    //
+    //     val handle = cache.get(url)         // non-blocking
+    //     val entry  = handle.await()          // suspending — resolves
+    //                                          //   CachedMedia? when ready
+    //     handle.on(EventType.DOWNLOAD_PROGRESS) { ev -> … }
+    //     handle.cancel()                      // abort in-flight fetch
+    //
+    // For callers that *must* block (legacy fetchers, ExoPlayer's
+    // synchronous data sources, …) [getBlocking] is preserved as an
+    // escape hatch — it runs the same native call, just without the
+    // Handle wrapper.
+
+    fun get(
         url: String,
         strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
         ttl: Long? = null
-    ): CachedMedia? = get(url, GetOptions(strategy = strategy, ttl = ttl))
+    ): Handle = get(url, GetOptions(strategy = strategy, ttl = ttl))
 
-    suspend fun get(url: String, options: GetOptions): CachedMedia? = withContext(Dispatchers.IO) {
+    fun get(url: String, options: GetOptions): Handle {
         checkNotDestroyed()
-        parseGetResult(NativeBridge.get(
+        val resolvedKey = cacheKey(url, options)
+        // Per-handle scope — cancelling the handle cancels exactly its
+        // own fetch coroutine without touching sibling handles. The
+        // [SupervisorJob] keeps state-mirror coroutines (in [Handle])
+        // independent so a single failure doesn't bring the whole
+        // handle scope down.
+        val handleScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val deferred = handleScope.async { performBlockingGet(url, options) }
+        return makeHandle(url, resolvedKey, deferred, handleScope)
+    }
+
+    /**
+     * Internal helper used by [get] and [getBlocking] to invoke the
+     * native fetch synchronously. Kept `internal` so the handle
+     * factory can call it from inside [Dispatchers.IO]; everything in
+     * the public API that needs an awaitable should use [get].
+     */
+    internal fun performBlockingGet(url: String, options: GetOptions): CachedMedia? {
+        checkNotDestroyed()
+        return parseGetResult(NativeBridge.get(
             nativePtr, url,
             options.strategy.value, options.ttl ?: -1L,
             options.cacheKey, if (options.ignoreServerHeaders) 1 else 0,
@@ -609,22 +654,8 @@ class MediaCache private constructor(nativePtr: Long) {
     ): CachedMedia? = getBlocking(url, GetOptions(strategy = strategy, ttl = ttl))
 
     /** Returns `null` when strategy is `CACHE_ONLY` and no cached entry exists. */
-    fun getBlocking(url: String, options: GetOptions): CachedMedia? {
-        checkNotDestroyed()
-        return parseGetResult(NativeBridge.get(
-            nativePtr, url,
-            options.strategy.value, options.ttl ?: -1L,
-            options.cacheKey, if (options.ignoreServerHeaders) 1 else 0,
-            options.tags.toTypedArray(),
-            options.headers.keys.toTypedArray(),
-            options.headers.values.toTypedArray(),
-            options.resolveSignedUrl,
-            if (options.pinned) 1 else 0,
-            when (options.includeQueryString) { null -> -1; true -> 1; false -> 0 },
-            options.retry?.toJsonString(),
-            options.priority.value
-        ))
-    }
+    fun getBlocking(url: String, options: GetOptions): CachedMedia? =
+        performBlockingGet(url, options)
 
     fun has(key: String): Boolean {
         checkNotDestroyed()
@@ -967,6 +998,88 @@ class MediaCache private constructor(nativePtr: Long) {
     fun removeEventListener(listenerId: Int) {
         checkNotDestroyed()
         NativeBridge.removeEvent(nativePtr, listenerId)
+    }
+
+    /**
+     * Per-key event subscription. Fires only for events whose `key` matches.
+     * Backed by the C++ `EventEmitter`'s `Map<type, Map<key, listeners>>`
+     * index — emit fan-out is a single hash lookup, no key comparison runs
+     * in the hot path. Returns a listener id that can be passed to
+     * [removeEventListener] (same id space as [on]).
+     */
+    fun onForKey(key: String, eventType: Int, callback: KeyedEventCallback): Int {
+        checkNotDestroyed()
+        return NativeBridge.onEventForKey(nativePtr, key, eventType, callback)
+    }
+
+    /**
+     * `true` when at least one cache-level OR per-key listener is
+     * registered for `(eventType, key)`. Producer-side gate — lets host
+     * code skip building expensive event payloads when nobody is watching.
+     */
+    fun hasListeners(key: String, eventType: Int): Boolean {
+        checkNotDestroyed()
+        return NativeBridge.hasListenersForKey(nativePtr, key, eventType)
+    }
+
+    /**
+     * Resolve the cache key for `(url, options)` *without* dispatching a
+     * fetch. `options.cacheKey` (when set) wins; otherwise the URL is
+     * normalised, honouring `options.includeQueryString` (with the
+     * cache-level default as fallback).
+     *
+     * Useful when you want to attach [onForKey] listeners *before* calling
+     * [get] so a fast cache-hit can't fire events between the two calls.
+     */
+    fun cacheKey(url: String, options: GetOptions = GetOptions()): String {
+        checkNotDestroyed()
+        // Match the iOS bridge convention: forward the `-1`/`0`/`1`
+        // sentinel verbatim. `null` on the Kotlin side maps to `-1`.
+        val incQs = when (options.includeQueryString) {
+            null -> -1
+            true -> 1
+            false -> 0
+        }
+        return NativeBridge.resolveCacheKey(nativePtr, url, options.cacheKey, incQs)
+    }
+
+    /**
+     * Build a [Handle] for `url` — bundles the resolved cache key with
+     * this cache so callers can subscribe to per-item events ergonomically:
+     *
+     * ```kotlin
+     * val handle = cache.handle(url)
+     * val id = handle.on(EventType.DOWNLOAD_PROGRESS) { event ->
+     *     println("${event.bytesReceived} / ${event.totalBytes}")
+     * }
+     * cache.get(url)
+     * // ...later...
+     * handle.off(id)
+     * ```
+     */
+    fun handle(url: String, options: GetOptions = GetOptions()): Handle {
+        // Subscribe-only mode — no fetch is dispatched. We hand the
+        // factory a pre-completed `null` deferred so callers can
+        // attach listeners *before* calling `get()` and then await on
+        // the handle returned from `get()` itself if they later want
+        // the entry.
+        val key = cacheKey(url, options)
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val deferred = scope.async { null as CachedMedia? }
+        return makeHandle(url, key, deferred, scope)
+    }
+
+    /**
+     * Reprioritise an in-flight download. Forwards verbatim to the C++
+     * `MediaCache::setPriority`; idempotent and a no-op if `key` has
+     * no active download. See also [Handle.setPriority] which is the
+     * preferred entry point — this raw method is exposed for callers
+     * that have a key but not a handle (e.g. when reprioritising
+     * URL-less entries inserted via `put(...)`).
+     */
+    fun setPriority(key: String, priority: DownloadPriority) {
+        checkNotDestroyed()
+        NativeBridge.setPriority(nativePtr, key, priority.value)
     }
 
     /**

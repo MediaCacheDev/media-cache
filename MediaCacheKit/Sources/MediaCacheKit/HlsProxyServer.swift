@@ -212,11 +212,11 @@ public final class HlsProxyServer {
         }
         let strategy = Self.parseStrategy(params["strategy"])
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        Task.detached(priority: .userInitiated) { [weak self] in
             guard let self = self else { return }
 
             do {
-                let data = try self.fetchSegmentData(url: urlString, strategy: strategy)
+                let data = try await self.fetchSegmentData(url: urlString, strategy: strategy)
                 let contentType = HlsContentType.from(urlString: urlString)
                 self.sendResponse(connection, status: 200, contentType: contentType, body: data)
             } catch {
@@ -235,11 +235,11 @@ public final class HlsProxyServer {
         }
         let strategy = Self.parseStrategy(params["strategy"])
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        Task.detached(priority: .userInitiated) { [weak self] in
             guard let self = self else { return }
 
             do {
-                let data = try self.fetchSegmentData(url: urlString, strategy: strategy)
+                let data = try await self.fetchSegmentData(url: urlString, strategy: strategy)
                 self.sendResponse(connection, status: 200, contentType: "application/octet-stream", body: data)
             } catch {
                 NSLog("[HlsProxy] Key fetch/cache error for %@: %@", urlString, error.localizedDescription)

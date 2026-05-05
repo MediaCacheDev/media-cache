@@ -4,6 +4,7 @@
 #include "platform_http.h"
 #include "retry_policy.h"
 #include "connectivity_observer.h"
+#include "event_emitter.h"
 #include <string>
 #include <functional>
 #include <memory>
@@ -140,6 +141,19 @@ public:
     using RetryEventCallback = std::function<void(const RetryEvent&)>;
     void setRetryEventCallback(RetryEventCallback cb);
 
+    /**
+     * Wire an `EventEmitter` so the streaming chunk path emits
+     * `EventType::DownloadProgress` events as bytes arrive. Each emit is
+     * gated on `emitter->hasListenersFor(DownloadProgress, key)` — when
+     * nobody is subscribed (cache-level or per-key), the per-chunk
+     * `CacheEvent` allocation is skipped entirely. SDK facades can hook
+     * `emitter.onForKey(DownloadProgress, key, fn)` to build per-handle
+     * progress without paying any cost when there are no observers.
+     *
+     * Pass `nullptr` to detach. Caller must outlive the DownloadManager.
+     */
+    void setEventEmitter(EventEmitter* emitter);
+
 private:
     struct QueueEntry {
         DownloadRequest request;
@@ -187,6 +201,8 @@ private:
     DataWrittenCallback dataWrittenCb_;
     std::function<void()> retryCb_;
     RetryEventCallback retryEventCb_;
+    // Optional, non-owning. Producer-side `hasListenersFor` gates per-chunk emits.
+    EventEmitter* eventEmitter_ = nullptr;
 
     void workerLoop();
     void executeDownload(QueueEntry entry);

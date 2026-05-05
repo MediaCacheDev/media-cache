@@ -606,6 +606,69 @@ export interface CacheEvent {
   key: string;
   sizeBytes: number;
   percent: number;
+  /**
+   * Bytes received so far for the in-flight download. Populated for
+   * `downloadProgress`; zero on every other event type. Carried so
+   * `Handle.on(...)` and its throttler can byte-delta gate without a
+   * second round-trip. Mirrors the field on every cross-platform
+   * `CacheEvent`.
+   */
+  bytesReceived?: number;
+  /**
+   * Total bytes expected (from `Content-Length`). Zero when the server
+   * didn't advertise a size — Handle consumers should treat zero as
+   * "unknown total". Same parity rationale as [bytesReceived].
+   */
+  totalBytes?: number;
+}
+
+// ─── Handle ────────────────────────────────────────────────────────────────
+//
+// Mirrors the canonical `DownloadHandle` shape on the rest of the SDK
+// (Swift / Kotlin / RN / JS / Flutter). Same field names, same
+// throttling semantics, same terminal-event teardown rules — so
+// cross-platform tests and Configurator snippets compare without
+// translation. The Capacitor binding chooses the "additive" rollout:
+// `cache.get(...)` keeps its `Promise<CachedMedia | null>` shape (the
+// idiomatic Capacitor API), and `cache.getLive(...)` returns a
+// {@link Handle} for callers who want live progress, cancel, or
+// per-item events.
+
+export type HandleStatus = 'idle' | 'loading' | 'cached' | 'failed' | 'cancelled';
+
+export interface HandleState {
+  status: HandleStatus;
+  /** Final entry once `status === 'cached'`; otherwise `null`. */
+  entry: CachedMediaWire | null;
+  /** Convenience alias for `entry?.src`. */
+  src: string | null;
+  bytesReceived: number;
+  /** Total bytes expected; zero means "unknown". */
+  totalBytes: number;
+  /** Last error if the request failed; cleared on retry. */
+  error: Error | null;
+  /**
+   * Monotonic counter incremented on every observable transition.
+   * Lets consumers (e.g. React `useSyncExternalStore`) skip stale
+   * snapshots without comparing field-by-field.
+   */
+  version: number;
+}
+
+/**
+ * Throttling rules for `Handle.on(...)`. ORed gates — any single rule
+ * advancing is enough to deliver. Terminal events
+ * (`downloadCompleted` / `downloadFailed` / `downloadCancelled`)
+ * bypass throttling so consumers never miss the final signal.
+ */
+export interface SubscribeOptions {
+  every?: number;
+  deltaPercent?: number;
+  deltaBytes?: number;
+  /** Deliver the first event for free (default `true`). */
+  leading?: boolean;
+  /** Always deliver the final terminal event (default `true`). */
+  trailing?: boolean;
 }
 
 // ── Plugin interface ──────────────────────────────────────────────────
@@ -697,6 +760,26 @@ export interface MediaCachePlugin {
   }): Promise<void>;
   cancelDownload(options: { cacheId: string; key: string }): Promise<void>;
   cancelAllDownloads(options: { cacheId: string }): Promise<void>;
+
+  /**
+   * Reprioritise an in-flight download. `priority` uses the same
+   * 0=high / 1=normal / 2=low / 3=background mapping as the rest of
+   * the cross-platform bindings. No-op when the key has no in-flight
+   * download (engine guard). Used by the JS `Handle.setPriority(...)`.
+   */
+  setPriority(options: { cacheId: string; key: string; priority: number }): Promise<void>;
+
+  /**
+   * Resolve the cache key for `(url, options)` *without* dispatching
+   * a fetch. Lets `Handle` install per-key listeners *before* `get()`
+   * so a fast cache-hit can't fire events between the two calls.
+   */
+  resolveCacheKey(options: {
+    cacheId: string;
+    url: string;
+    cacheKey?: string;
+    includeQueryString?: boolean;
+  }): Promise<{ key: string }>;
 
   // Sweep / Activity
   markActive(options: { cacheId: string }): Promise<void>;

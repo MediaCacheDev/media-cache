@@ -92,6 +92,18 @@ public:
                    DownloadManager& downloads, EvictionManager& eviction,
                    EventEmitter* events = nullptr);
 
+    /**
+     * Public, side-effect-free key resolver. Mirrors the JS
+     * `resolveCacheKey()` helper: explicit `opts.cacheKey` wins, otherwise
+     * the URL is normalised honouring `opts.includeQueryString` (with the
+     * cache-level default as fallback). Used by SDK Handle facades that
+     * need to know the cache key *before* dispatching a fetch — e.g. to
+     * register `onForKey` listeners without a race.
+     */
+    std::string resolveCacheKey(const std::string& url, const GetOptions& opts) const {
+        return resolveKey(url, opts);
+    }
+
     GetResult get(const std::string& url, const GetOptions& opts = {});
 
     void getAsync(const std::string& url, const GetOptions& opts,

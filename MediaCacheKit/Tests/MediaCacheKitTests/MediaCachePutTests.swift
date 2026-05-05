@@ -90,11 +90,11 @@ final class MediaCachePutTests: XCTestCase {
         XCTAssertTrue(entry!.pinned)
     }
 
-    func testPutThenCacheOnlyGetServesBlob() throws {
+    func testPutThenCacheOnlyGetServesBlob() async throws {
         let key = "https://urlless.test/cache-only"
         let bytes = Data("cached-only".utf8)
         try cache.put(nil, data: bytes, options: PutOptions(cacheKey: key))
-        let result = cache.get(key, options: GetOptions(strategy: .cacheOnly))
+        let result = try await cache.get(key, options: GetOptions(strategy: .cacheOnly)).value
         XCTAssertNotNil(result)
         XCTAssertTrue(result!.fromCache)
         XCTAssertEqual(result!.sizeBytes, Int64(bytes.count))
@@ -194,12 +194,12 @@ final class MediaCachePutTests: XCTestCase {
         }
     }
 
-    func testPutFromPathUrlLessWithCacheKeyServesFromCache() throws {
+    func testPutFromPathUrlLessWithCacheKeyServesFromCache() async throws {
         let src = try makeSourceFile(named: "src.bin", contents: "local-asset-bytes")
         let key = try cache.put(nil, filePath: src, move: true,
                                 options: PutOptions(cacheKey: "local:asset/42"))
         XCTAssertEqual(key, "local:asset/42")
-        let result = cache.get(key, options: GetOptions(strategy: .cacheOnly))
+        let result = try await cache.get(key, options: GetOptions(strategy: .cacheOnly)).value
         XCTAssertNotNil(result)
         XCTAssertTrue(result!.fromCache)
         XCTAssertEqual(result!.sizeBytes, 17)

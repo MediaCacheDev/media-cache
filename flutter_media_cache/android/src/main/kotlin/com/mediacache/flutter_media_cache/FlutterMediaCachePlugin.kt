@@ -10,6 +10,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import com.mediacache.EventCallback
+import com.mediacache.KeyedEventCallback
 import com.mediacache.NativeBridge
 import com.mediacache.OkHttpExecutor
 
@@ -189,6 +190,32 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     NativeBridge.cancelDownload(call.long("cachePtr"), call.string("key"))
                     result.success(null)
                 }
+                // Reprioritise an in-flight download. Args: cachePtr, key,
+                // priority (0=high, 1=normal, 2=low, 3=background — same
+                // mapping the rest of the cross-platform bindings use).
+                // No-op when the key has no in-flight download
+                // (engine-side guard).
+                "setPriority" -> {
+                    NativeBridge.setPriority(
+                        call.long("cachePtr"),
+                        call.string("key"),
+                        call.argument<Int>("priority") ?: 1
+                    )
+                    result.success(null)
+                }
+                // Resolve the cache key for `(url, options)` *without*
+                // dispatching a fetch. Lets `DownloadHandle` install per-
+                // key listeners *before* `get()` so a fast cache-hit
+                // can't fire events between the two calls.
+                "resolveCacheKey" -> {
+                    val resolved = NativeBridge.resolveCacheKey(
+                        call.long("cachePtr"),
+                        call.string("url"),
+                        call.argument<String>("cacheKey"),
+                        call.argument<Int>("includeQueryString") ?: -1
+                    )
+                    result.success(resolved)
+                }
                 "createSession" -> {
                     val sessionPtr = NativeBridge.createSession(
                         call.long("cachePtr"),
@@ -240,15 +267,30 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "onEvent" -> {
                     val cachePtr = call.long("cachePtr")
                     val eventType = call.argument<Int>("eventType") ?: 0
-                    val id = NativeBridge.onEvent(cachePtr, eventType, object : EventCallback {
-                        override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
+                    // Use the keyed-callback shape on every cache-level
+                    // subscription so we can carry `bytesReceived` /
+                    // `totalBytes` through to Dart without a parallel
+                    // native path. Same JNI cost as the legacy
+                    // `EventCallback`; the C++ side populates the extra
+                    // fields zero-cost.
+                    val id = NativeBridge.onEventKeyed(cachePtr, eventType, object : KeyedEventCallback {
+                        override fun onEvent(
+                            type: Int,
+                            key: String,
+                            sizeBytes: Long,
+                            percent: Double,
+                            bytesReceived: Long,
+                            totalBytes: Long,
+                        ) {
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
                                 eventSink?.success(mapOf(
                                     "cachePtr" to cachePtr,
                                     "type" to type,
                                     "key" to key,
                                     "sizeBytes" to sizeBytes,
-                                    "percent" to percent
+                                    "percent" to percent,
+                                    "bytesReceived" to bytesReceived,
+                                    "totalBytes" to totalBytes,
                                 ))
                             }
                         }

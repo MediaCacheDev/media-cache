@@ -1,6 +1,11 @@
 #include <mediacache/platform_http.h>
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
+
+// `findHeader` / `getHeader` / `hasHeader` live in `platform_http_common.cpp`
+// so they're available even when this mock TU is excluded from the build
+// (e.g. the iOS xcframework, which ships only the URLSession adapter).
 
 namespace mediacache {
 
@@ -52,15 +57,17 @@ HttpResponse MockPlatformHttp::execute(const HttpRequest& request) {
 
     auto cannedIt = responses_.find(request.url);
     if (cannedIt != responses_.end()) {
-        // ETag conditional: If-None-Match matches stored ETag → 304
-        auto etagIt = cannedIt->second.headers.find("etag");
-        if (etagIt != cannedIt->second.headers.end()) {
-            auto inmIt = request.headers.find("If-None-Match");
-            if (inmIt != request.headers.end() && inmIt->second == etagIt->second) {
-                HttpResponse notModified;
-                notModified.statusCode = 304;
-                notModified.headers = cannedIt->second.headers;
-                return notModified;
+        // ETag conditional: If-None-Match matches stored ETag → 304.
+        // Both lookups go through the case-insensitive helper so callers
+        // can use any casing for either header.
+        if (auto etag = findHeader(cannedIt->second.headers, "etag")) {
+            if (auto inm = findHeader(request.headers, "If-None-Match")) {
+                if (*inm == *etag) {
+                    HttpResponse notModified;
+                    notModified.statusCode = 304;
+                    notModified.headers = cannedIt->second.headers;
+                    return notModified;
+                }
             }
         }
         return cannedIt->second;
@@ -70,10 +77,9 @@ HttpResponse MockPlatformHttp::execute(const HttpRequest& request) {
     if (rangeIt != rangeData_.end()) {
         const auto& fullData = rangeIt->second;
 
-        auto headerIt = request.headers.find("Range");
-        if (headerIt != request.headers.end()) {
+        if (auto rangeVal = findHeader(request.headers, "Range")) {
             int64_t start = 0, end = 0;
-            if (parseRangeHeader(headerIt->second, static_cast<int64_t>(fullData.size()), start, end)) {
+            if (parseRangeHeader(*rangeVal, static_cast<int64_t>(fullData.size()), start, end)) {
                 HttpResponse resp;
                 resp.statusCode = 206;
                 resp.body.assign(fullData.begin() + start, fullData.begin() + end + 1);

@@ -30,6 +30,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "enqueueDownload", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancelDownload", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancelAllDownloads", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setPriority", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "resolveCacheKey", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "markActive", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "runProactiveSweep", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "runIdleSweep", returnType: CAPPluginReturnPromise),
@@ -298,7 +300,10 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
         let opts = call.getObject("options") ?? [:]
         let strategy = mapStrategy(opts["strategy"] as? String)
-        let ttl = opts["ttl"] as? Int64 ?? -1
+        // JSObject bridges JS numbers as `NSNumber`, not `Int64`. Casting
+        // `JSValue?` directly to `Int64?` always fails (compiler warns
+        // `cast … always fails`), so coerce via NSNumber instead.
+        let ttl = (opts["ttl"] as? NSNumber)?.int64Value ?? -1
         let pinned = opts["pinned"] as? Bool ?? false
         let cacheKey = opts["cacheKey"] as? String
         let ignoreServerHeaders = opts["ignoreServerHeaders"] as? Bool ?? false
@@ -311,9 +316,13 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let retry = parseRetryConfig(opts["retry"])
         let priority = mapPriority(opts["priority"] as? String ?? "normal")
 
-        DispatchQueue.global(qos: .userInitiated).async {
+        // `cache.get(...).value` is async, but `DispatchQueue.global().async`
+        // expects a synchronous closure. Use a detached `Task` so the
+        // structured-concurrency runtime hosts the await; pin to
+        // `.userInitiated` to mirror the original QoS intent.
+        Task.detached(priority: .userInitiated) {
             do {
-                let result = try cache.get(url, options: GetOptions(
+                let result = try await cache.get(url, options: GetOptions(
                     strategy: strategy,
                     ttl: ttl,
                     cacheKey: cacheKey,
@@ -324,7 +333,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     includeQueryString: includeQueryString,
                     retry: retry,
                     priority: priority
-                ))
+                )).value
                 call.resolve([
                     "src": result?.src ?? "",
                     "fromCache": result?.fromCache ?? false,
@@ -368,7 +377,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let data = Data(base64Encoded: dataB64) ?? Data()
 
         let strategy = mapStrategy(opts["strategy"] as? String)
-        let ttl = opts["ttl"] as? Int64
+        // See `get(...)` — JSObject bridges JS numbers as NSNumber, not Int64.
+        let ttl = (opts["ttl"] as? NSNumber)?.int64Value
         let pinned = opts["pinned"] as? Bool ?? false
         let ignoreServerHeaders = opts["ignoreServerHeaders"] as? Bool ?? false
         let tags: [String] = (opts["tags"] as? [String]) ?? []
@@ -430,7 +440,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let move = call.getBool("move") ?? false
 
         let strategy = mapStrategy(opts["strategy"] as? String)
-        let ttl = opts["ttl"] as? Int64
+        // See `get(...)` — JSObject bridges JS numbers as NSNumber, not Int64.
+        let ttl = (opts["ttl"] as? NSNumber)?.int64Value
         let pinned = opts["pinned"] as? Bool ?? false
         let ignoreServerHeaders = opts["ignoreServerHeaders"] as? Bool ?? false
         let tags: [String] = (opts["tags"] as? [String]) ?? []
@@ -701,6 +712,50 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve()
     }
 
+    /// Reprioritise an in-flight download. Args: `cacheId`, `key`,
+    /// `priority` (0=high, 1=normal, 2=low, 3=background — same int
+    /// mapping the rest of the cross-platform bindings use).
+    /// No-op when the key has no in-flight download (engine guard).
+    /// Used by `Handle.setPriority(...)` from the JS proxy.
+    @objc func setPriority(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId],
+              let key = call.getString("key") else {
+            call.reject("cacheId and key required")
+            return
+        }
+        let priority = call.getInt("priority") ?? 1
+        let prio = DownloadPriority(rawValue: Int32(priority)) ?? .normal
+        cache.setPriority(forKey: key, priority: prio)
+        call.resolve()
+    }
+
+    /// Resolve the cache key for `(url, options)` *without* dispatching
+    /// a fetch. Lets the JS `Handle` install per-key listeners *before*
+    /// calling `get()` so a fast cache-hit can't fire events between the
+    /// two calls. Honours the explicit-cacheKey precedence and the
+    /// `includeQueryString` cache-default fallback exactly as
+    /// `cache.get(...)` does.
+    @objc func resolveCacheKey(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId],
+              let url = call.getString("url") else {
+            call.reject("cacheId and url required")
+            return
+        }
+        // `GetOptions` exposes its fields as `let` properties (the type
+        // is `Sendable`), so build the value once with the call's args
+        // rather than mutating after construction.
+        let ckRaw = call.getString("cacheKey")
+        let cacheKey: String? = (ckRaw?.isEmpty == false) ? ckRaw : nil
+        let opts = GetOptions(
+            cacheKey: cacheKey,
+            includeQueryString: call.getBool("includeQueryString")
+        )
+        let resolved = cache.cacheKey(forUrl: url, options: opts)
+        call.resolve(["key": resolved])
+    }
+
     // MARK: - Sweep / Activity
 
     @objc func markActive(_ call: CAPPluginCall) {
@@ -781,6 +836,11 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     "key": event.key,
                     "sizeBytes": event.sizeBytes,
                     "percent": event.percent,
+                    // Carried so the JS-side `Handle` can byte-delta gate
+                    // its throttler without a second round-trip. Mirrors
+                    // the field on every cross-platform `CacheEvent`.
+                    "bytesReceived": event.bytesReceived,
+                    "totalBytes": event.totalBytes,
                 ])
             }
             var cancelToDrop: MediaCacheKit.Cancellable? = nil
@@ -1208,7 +1268,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     // Marshals a [MediaCacheKit.CacheEntry] (the cache index/listing
     // metadata record — `key`, `url`, `totalSize`, `cachedBytes`, …) into
     // the JS-side wire format. NOT the resolved [MediaCacheKit.CachedMedia]
-    // returned by `cache.get()`, which only carries `{ src, fromCache,
+    // returned by `(try await cache.get().value)`, which only carries `{ src, fromCache,
     // sizeBytes, key }`.
     private func serializeCacheEntry(_ e: MediaCacheKit.CacheEntry) -> [String: Any] {
         var obj: [String: Any] = [

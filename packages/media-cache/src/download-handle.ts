@@ -1,12 +1,18 @@
 import { deriveVersion, stampSrc } from "./derive-version.js";
 import type {
+  CacheEvent,
+  CacheEventListener,
+  CacheEventType,
   CachedMedia,
+  CacheDownloadProgressEvent,
   DownloadHandle,
   HandleChangeListener,
   HandleState,
   HandleStatus,
+  HandleSubscribeOptions,
   StorageAdapter,
 } from "./types.js";
+import type { CacheEventEmitter } from "./event-emitter.js";
 
 interface HandleInit {
   promise: Promise<CachedMedia>;
@@ -25,6 +31,109 @@ interface HandleInit {
    * Set before the main promise resolves, so it is safe to read in the .then() handler.
    */
   revalidation?: { promise?: Promise<CachedMedia | null> };
+  /**
+   * Cache key for this resource. Used to scope `handle.on()` subscriptions
+   * via the emitter's per-key index — no key comparison runs on the
+   * emit hot path. Optional only because internal tests construct handles
+   * without a backing cache; `createMediaCache` always supplies it.
+   */
+  key?: string;
+  /**
+   * Shared cache emitter; per-handle listeners register through `onForKey`.
+   * Optional for the same reason as `key` — when absent, `handle.on(...)`
+   * is a no-op that returns an inert unsubscribe.
+   */
+  emitter?: CacheEventEmitter;
+}
+
+// ─── Per-handle event subscription ──────────────────────────────────────────
+//
+// Terminal events conclude the handle's request lifecycle — listeners
+// registered through `handle.on(...)` are torn down after these fire so the
+// per-key bucket on the emitter never accumulates dead subscribers from
+// short-lived handles. Long-lived observation (e.g. waiting for a future
+// `cacheEvicted`) belongs on `cache.on()` / `cache.events.onForKey()`.
+const TERMINAL_EVENTS: ReadonlySet<CacheEventType> = new Set<CacheEventType>([
+  "downloadCompleted",
+  "downloadFailed",
+  "downloadCancelled",
+]);
+
+function isProgressEvent(e: CacheEvent): e is CacheDownloadProgressEvent {
+  return e.type === "downloadProgress";
+}
+
+/**
+ * Wrap a user listener with throttling rules. Returns a CacheEventListener
+ * that decides whether the underlying handler should fire based on time,
+ * percent, and byte deltas. Terminal events bypass throttling so consumers
+ * never miss the final completed/failed/cancelled signal.
+ *
+ * `leading: true` (default) delivers the first event for free; `trailing:
+ * true` (default) ensures the final terminal event is always delivered.
+ */
+function makeThrottled<T extends CacheEvent>(
+  listener: CacheEventListener<T>,
+  opts: HandleSubscribeOptions | undefined,
+): CacheEventListener<T> {
+  const every = opts?.every ?? 0;
+  const deltaPercent = opts?.deltaPercent ?? 0;
+  const deltaBytes = opts?.deltaBytes ?? 0;
+  const leading = opts?.leading !== false;
+  const trailing = opts?.trailing !== false;
+
+  // Fast path: no throttling configured.
+  if (every <= 0 && deltaPercent <= 0 && deltaBytes <= 0) return listener;
+
+  let lastAt = 0;
+  let lastPercent = -Infinity;
+  let lastBytes = -Infinity;
+  let firstSeen = false;
+
+  return (event: T) => {
+    if (trailing && TERMINAL_EVENTS.has(event.type)) {
+      listener(event);
+      return;
+    }
+
+    const now = Date.now();
+    if (!firstSeen) {
+      firstSeen = true;
+      if (leading) {
+        lastAt = now;
+        if (isProgressEvent(event)) {
+          lastPercent = event.percent ?? lastPercent;
+          lastBytes = event.bytesReceived ?? lastBytes;
+        }
+        listener(event);
+        return;
+      }
+    }
+
+    // The deltas are ORed with the time gate — any single rule advancing
+    // is enough to deliver. This matches what UI consumers want: smooth
+    // progress at the requested cadence, plus immediate updates when the
+    // download advances by more than `deltaPercent`/`deltaBytes`.
+    let allow = false;
+    if (every > 0 && now - lastAt >= every) allow = true;
+    if (!allow && isProgressEvent(event)) {
+      const pct = event.percent;
+      const by = event.bytesReceived;
+      // 1e-9 tolerance absorbs the IEEE-754 jitter in fractions like
+      // `0.7 - 0.4 → 0.2999999…` which would otherwise drop legitimate
+      // step boundaries on chunk-aligned downloads.
+      if (deltaPercent > 0 && pct !== null && pct - lastPercent >= deltaPercent / 100 - 1e-9) allow = true;
+      if (!allow && deltaBytes > 0 && by - lastBytes >= deltaBytes) allow = true;
+    }
+    if (!allow) return;
+
+    lastAt = now;
+    if (isProgressEvent(event)) {
+      lastPercent = event.percent ?? lastPercent;
+      lastBytes = event.bytesReceived ?? lastBytes;
+    }
+    listener(event);
+  };
 }
 
 /**
@@ -39,6 +148,19 @@ interface HandleInit {
  */
 export function createDownloadHandle(init: HandleInit): DownloadHandle {
   const listeners = new Set<HandleChangeListener>();
+  // Active per-handle event subscriptions — torn down on settle so we don't
+  // accumulate dead listeners on the emitter's per-key index.
+  const eventUnsubs = new Set<() => void>();
+  let disposed = false;
+
+  function disposeEventSubscriptions(): void {
+    if (disposed) return;
+    disposed = true;
+    for (const off of eventUnsubs) {
+      try { off(); } catch { /* swallow — best-effort cleanup */ }
+    }
+    eventUnsubs.clear();
+  }
 
   const state: HandleState = {
     src: init.immediateSrc,
@@ -129,6 +251,8 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
     async (result) => {
       if (result == null) {
         updateState({ src: null, version: null, status: "idle", loading: false, error: null, entry: null });
+        // No SWR revalidation possible on null result — safe to dispose now.
+        disposeEventSubscriptions();
         return null;
       }
 
@@ -149,9 +273,16 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
         entry: result,
       });
 
-      // SWR: monitor background revalidation and push updates to subscribers
+      // SWR: monitor background revalidation and push updates to subscribers.
+      // Subscriptions stay alive across revalidation so handlers see
+      // entryRevalidated; the chained .finally() below disposes once the
+      // SWR promise also settles.
       if (init.revalidation?.promise) {
-        monitorRevalidation(init.revalidation.promise).catch(() => {});
+        monitorRevalidation(init.revalidation.promise)
+          .catch(() => {})
+          .finally(disposeEventSubscriptions);
+      } else {
+        disposeEventSubscriptions();
       }
 
       return result;
@@ -163,6 +294,7 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
         const error = err instanceof Error ? err : new Error(String(err));
         updateState({ status: "error", loading: false, error });
       }
+      disposeEventSubscriptions();
       throw err;
     },
   );
@@ -184,10 +316,50 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
     entry:   { get() { return state.entry; },   configurable: true },
     cancel:  { value: init.cancel, writable: false, configurable: true },
     setPriority: { value: init.setPriority, writable: false, configurable: true },
+    key: { value: init.key ?? "", writable: false, configurable: true, enumerable: true },
     onChange: {
       value(listener: HandleChangeListener): () => void {
         listeners.add(listener);
         return () => { listeners.delete(listener); };
+      },
+      writable: false,
+      configurable: true,
+    },
+    on: {
+      value<T extends CacheEvent = CacheEvent>(
+        type: CacheEventType,
+        listener: CacheEventListener<T>,
+        opts?: HandleSubscribeOptions,
+      ): () => void {
+        // No emitter (test fixture) or settled handle → inert unsubscribe.
+        // Late subscriptions on a settled handle are no-ops — emit no
+        // longer reaches us, and we'd be leaving a permanent listener on
+        // the emitter otherwise.
+        if (disposed || !init.emitter || init.key === undefined) {
+          return () => {};
+        }
+
+        const wrapped = makeThrottled<T>(listener, opts) as CacheEventListener;
+        const off = init.emitter.onForKey(type, init.key, wrapped);
+        const cleanup = () => {
+          off();
+          eventUnsubs.delete(cleanup);
+        };
+        eventUnsubs.add(cleanup);
+        return cleanup;
+      },
+      writable: false,
+      configurable: true,
+    },
+    once: {
+      value<T extends CacheEvent = CacheEvent>(
+        type: CacheEventType,
+        opts?: { timeoutMs?: number; signal?: AbortSignal },
+      ): Promise<T> {
+        if (!init.emitter || init.key === undefined) {
+          return Promise.reject(new Error("handle.once() requires a cache-backed handle"));
+        }
+        return init.emitter.once<T>(type, { ...opts, key: init.key });
       },
       writable: false,
       configurable: true,

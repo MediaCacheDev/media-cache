@@ -407,7 +407,7 @@ final class CacheResourceLoaderDelegateTests: XCTestCase {
 
     // ─── Delegate with unknown length resolves via HEAD ──────────
 
-    func testDelegateContentLengthResolutionViaHEAD() {
+    func testDelegateContentLengthResolutionViaHEAD() async throws{
         let payload = Data(repeating: 0xAB, count: 5000)
         server.enqueueData(payload, headers: ["Content-Length": "5000"])
 
@@ -416,7 +416,7 @@ final class CacheResourceLoaderDelegateTests: XCTestCase {
         // Pre-cache the data so getTotalSize works, or we trigger HEAD resolution
         // First cache the entry so the native layer knows the total size
         server.enqueueData(payload)
-        let result = cache.get(server.url("/head-test.mp4"))
+        let result = try await cache.get(server.url("/head-test.mp4")).value
         XCTAssertNotNil(result)
 
         let delegate = CacheResourceLoaderDelegate(

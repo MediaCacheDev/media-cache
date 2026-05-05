@@ -340,6 +340,22 @@ export interface CacheEvent {
   key: string;
   sizeBytes: number;
   percent: number;
+  /**
+   * Bytes received so far for the in-flight download. Populated for
+   * `downloadProgress`; zero on every other event type. Mirrors the
+   * field on the canonical JS `CacheEvent` (`packages/media-cache`)
+   * and the C++ `mediacache::CacheEvent`. Carried over the bridge so
+   * `Handle.on(...)` and its throttler can byte-delta gate without a
+   * second round-trip.
+   */
+  bytesReceived?: number;
+  /**
+   * Total bytes expected for the download (from `Content-Length`).
+   * Zero when the server didn't advertise a size — Handle consumers
+   * should therefore treat zero as "unknown total". Same parity
+   * rationale as `bytesReceived`.
+   */
+  totalBytes?: number;
 }
 
 /** Where on the device the cache directory should live. */
@@ -604,6 +620,20 @@ export interface NativeMediaCache {
   sync(instanceId: number, removeOrphans: boolean): Promise<SyncResult>;
   cancelDownload(instanceId: number, key: string): Promise<void>;
   cancelAllDownloads(instanceId: number): Promise<void>;
+  /**
+   * Reprioritise an in-flight download (added with the unified
+   * `Handle` API). No-op if the key has no in-flight download.
+   * Optional in the runtime type so older native modules without
+   * the symbol don't trip a hard crash — the JS `Handle.setPriority`
+   * silently no-ops when this is missing.
+   */
+  setPriority?(instanceId: number, key: string, priority: number): Promise<void>;
+  /**
+   * Resolve the cache key for `(url, options)` *without* dispatching
+   * a fetch. Optional for the same reason as `setPriority` — JS falls
+   * back to URL-as-key when the bridge is older than the Handle API.
+   */
+  resolveCacheKey?(instanceId: number, url: string, options: Record<string, unknown>): Promise<string>;
   createVideoSource(instanceId: number, key: string, url: string): Promise<VideoSource>;
   on(instanceId: number, eventType: number): Promise<number>;
   removeListener(instanceId: number, id: number): void;

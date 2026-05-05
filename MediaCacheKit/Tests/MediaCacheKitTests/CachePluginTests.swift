@@ -39,7 +39,7 @@ final class CachePluginTests: XCTestCase {
 
     // MARK: - End-to-end plugin execution
 
-    func testPluginFiresOnEveryGet() throws {
+    func testPluginFiresOnEveryGet() async throws {
         let server = try makeServer(body: "plugin-body-1")
         defer { server.stop() }
 
@@ -54,16 +54,16 @@ final class CachePluginTests: XCTestCase {
         )
 
         let url = server.url("/alpha")
-        _ = cache.get(url)
+        _ = try await cache.get(url).value
         // Second call — plugin should fire again.
-        _ = cache.get(url)
-        _ = cache.get(url)
+        _ = try await cache.get(url).value
+        _ = try await cache.get(url).value
 
         XCTAssertGreaterThanOrEqual(mc_test_marker_get_request_count("e2e-basic"), 3)
         XCTAssertEqual(String(cString: mc_test_marker_last_url("e2e-basic")!), url)
     }
 
-    func testPluginScalarConfigCrossesBridge() throws {
+    func testPluginScalarConfigCrossesBridge() async throws {
         let server = try makeServer(body: "scalar-config-body")
         defer { server.stop() }
 
@@ -75,14 +75,14 @@ final class CachePluginTests: XCTestCase {
                 NativeCustomCachePlugin(type: "mc-test-marker", config: ["id": "marker-b"]),
             ]
         )
-        _ = cache.get(server.url("/a"))
+        _ = try await cache.get(server.url("/a")).value
 
         XCTAssertEqual(mc_test_marker_get_request_count("marker-a"), 1)
         XCTAssertEqual(mc_test_marker_get_request_count("marker-b"), 1)
         XCTAssertEqual(mc_test_marker_get_request_count("default"), 0)
     }
 
-    func testKeyRewriterPluginChangesCacheKey() throws {
+    func testKeyRewriterPluginChangesCacheKey() async throws {
         let server = try makeServer(body: "rewriter-body")
         defer { server.stop() }
 
@@ -96,7 +96,7 @@ final class CachePluginTests: XCTestCase {
             ]
         )
 
-        let result = cache.get(server.url("/foo"))
+        let result = try await cache.get(server.url("/foo")).value
         XCTAssertNotNil(result)
         // The key-rewriter plugin prepends "plug-" to whatever cacheKey the
         // native core resolved, so the final stored key must start with it.
@@ -106,7 +106,7 @@ final class CachePluginTests: XCTestCase {
         )
     }
 
-    func testUnregisteredPluginIsSkipped_cacheStillFunctional() throws {
+    func testUnregisteredPluginIsSkipped_cacheStillFunctional() async throws {
         let server = try makeServer(body: "skip-body")
         defer { server.stop() }
 
@@ -119,7 +119,7 @@ final class CachePluginTests: XCTestCase {
                 NativeCustomCachePlugin(type: "mc-test-marker", config: ["id": "tolerant"]),
             ]
         )
-        _ = cache.get(server.url("/tolerant"))
+        _ = try await cache.get(server.url("/tolerant")).value
 
         XCTAssertEqual(mc_test_marker_get_request_count("tolerant"), 1)
     }

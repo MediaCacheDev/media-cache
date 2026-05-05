@@ -688,9 +688,34 @@ public struct CacheEvent: Sendable {
     public let key: String
     public let sizeBytes: Int64
     public let percent: Double
+    /// Bytes received so far. Populated on `.downloadProgress` events
+    /// from the streaming chunk path; `0` on non-download events.
+    public let bytesReceived: Int64
+    /// Total bytes (Content-Length). `0` = unknown — chunked transfer
+    /// encoding or a server that omitted Content-Length.
+    public let totalBytes: Int64
+
+    public init(
+        type: EventType,
+        key: String,
+        sizeBytes: Int64,
+        percent: Double,
+        bytesReceived: Int64 = 0,
+        totalBytes: Int64 = 0
+    ) {
+        self.type = type
+        self.key = key
+        self.sizeBytes = sizeBytes
+        self.percent = percent
+        self.bytesReceived = bytesReceived
+        self.totalBytes = totalBytes
+    }
 }
 
 public typealias Cancellable = @Sendable () -> Void
+
+// `Handle` and its supporting types (`HandleState`, `HandleStatus`,
+// `SubscribeOptions`) live in `Handle.swift`.
 
 /// Errors thrown by async MediaCache APIs.
 public enum MediaCacheError: Error, Sendable {
@@ -786,19 +811,49 @@ public final class MediaCache: @unchecked Sendable {
     // MARK: Get / Has
 
     /// Retrieve media through the cache using the given strategy.
-    /// Returns immediately with a local URI when cached, otherwise downloads first.
-    /// Returns `nil` when strategy is `.cacheOnly` and no cached entry exists.
-    public func get(_ url: String, strategy: CacheStrategy = .cacheFirst, ttl: Int64? = nil) -> CachedMedia? {
+    ///
+    /// Returns immediately with a ``Handle`` — synchronous handle creation
+    /// is cheap; the actual fetch runs on a background queue and is
+    /// awaited via ``Handle/value``:
+    ///
+    /// ```swift
+    /// let handle = cache.get(url)
+    /// handle.on(.downloadProgress) { e in /* render progress */ }
+    /// let media = try await handle.value     // CachedMedia? — playable URL is media?.src
+    /// ```
+    ///
+    /// Mirrors the JS `cache.get()` shape — same return type role across
+    /// every SDK (`Promise<CachedMedia>` in JS, `Handle` here).
+    public func get(_ url: String, strategy: CacheStrategy = .cacheFirst, ttl: Int64? = nil) -> Handle {
         get(url, options: GetOptions(strategy: strategy, ttl: ttl))
     }
 
-    public func get(_ url: URL, strategy: CacheStrategy = .cacheFirst, ttl: Int64? = nil) -> CachedMedia? {
+    public func get(_ url: URL, strategy: CacheStrategy = .cacheFirst, ttl: Int64? = nil) -> Handle {
         get(url.absoluteString, strategy: strategy, ttl: ttl)
     }
 
-    /// Get with full options (cacheKey, ignoreServerHeaders, headers, tags, resolveSignedUrl).
-    /// Returns `nil` when strategy is `.cacheOnly` and no cached entry exists.
-    public func get(_ url: String, options: GetOptions) -> CachedMedia? {
+    /// Get with full options (cacheKey, ignoreServerHeaders, headers,
+    /// tags, resolveSignedUrl). Returns a ``Handle``; await
+    /// ``Handle/value`` to retrieve the resolved entry, or read
+    /// ``Handle/state`` synchronously to inspect lifecycle.
+    public func get(_ url: String, options: GetOptions) -> Handle {
+        return makeHandle(url: url, options: options)
+    }
+
+    public func get(_ url: URL, options: GetOptions) -> Handle {
+        get(url.absoluteString, options: options)
+    }
+
+    public func has(_ key: String) -> Bool {
+        native.has(key)
+    }
+
+    // MARK: Internal — blocking native fetch
+
+    /// Run the blocking `MCNativeCache.get(...)` and convert the result
+    /// to ``CachedMedia``. Called from ``Handle`` on a background
+    /// queue. Internal — the public surface is ``get(_:options:)``.
+    internal func performBlockingGet(url: String, options: GetOptions) -> CachedMedia? {
         let mcOpts = MCGetOptions()
         mcOpts.strategy = options.strategy.rawValue
         mcOpts.ttl = options.ttl ?? -1
@@ -824,23 +879,15 @@ public final class MediaCache: @unchecked Sendable {
         if r.uri.isEmpty && !r.fromCache && r.sizeBytes == 0 {
             return nil
         }
-        // `MCGetResult.uri` is the lower-level ObjC bridge name (mirrors C++
-        // `mediacache::GetResult.uri`); the Swift-public `CachedMedia.src`
-        // uses the cross-platform field name.
+        // `MCGetResult.uri` is the lower-level ObjC bridge name (mirrors
+        // C++ `mediacache::GetResult.uri`); the Swift-public
+        // `CachedMedia.src` uses the cross-platform field name.
         return CachedMedia(
             src: r.uri,
             fromCache: r.fromCache,
             sizeBytes: r.sizeBytes,
             key: r.key
         )
-    }
-
-    public func get(_ url: URL, options: GetOptions) -> CachedMedia? {
-        get(url.absoluteString, options: options)
-    }
-
-    public func has(_ key: String) -> Bool {
-        native.has(key)
     }
 
     // MARK: Put
@@ -1047,13 +1094,7 @@ public final class MediaCache: @unchecked Sendable {
     @discardableResult
     public func on(_ eventType: EventType, handler: @escaping @Sendable (CacheEvent) -> Void) -> Cancellable {
         let cancel: MCCancellable = native.on(eventType.rawValue) { mcEvent in
-            let event = CacheEvent(
-                type: EventType(rawValue: Int32(mcEvent.type)) ?? .error,
-                key: mcEvent.key,
-                sizeBytes: mcEvent.sizeBytes,
-                percent: mcEvent.percent
-            )
-            handler(event)
+            handler(MediaCache.bridge(mcEvent))
         }
 
         lock.lock()
@@ -1075,6 +1116,87 @@ public final class MediaCache: @unchecked Sendable {
         on(.entryRevalidated) { event in
             handler(event.key, event.sizeBytes)
         }
+    }
+
+    /// Per-key event subscription. Fires only for events whose `key` matches.
+    /// Backed by the C++ `EventEmitter`'s `Map<type, Map<key, listeners>>`
+    /// index — emit fan-out is a single hash lookup, no key comparison runs
+    /// in the hot path. Used by `Handle.on(_:handler:)`; can also be called
+    /// directly when the caller already knows the cache key.
+    @discardableResult
+    public func onForKey(
+        _ eventType: EventType,
+        key: String,
+        handler: @escaping @Sendable (CacheEvent) -> Void
+    ) -> Cancellable {
+        let cancel: MCCancellable = native.onForKey(key, eventType: eventType.rawValue) { mcEvent in
+            handler(MediaCache.bridge(mcEvent))
+        }
+        lock.lock()
+        let cancelId = nextCancelId
+        nextCancelId += 1
+        activeCancellables[cancelId] = cancel
+        lock.unlock()
+        return { [weak self] in
+            cancel()
+            guard let self else { return }
+            self.lock.lock()
+            self.activeCancellables.removeValue(forKey: cancelId)
+            self.lock.unlock()
+        }
+    }
+
+    /// Returns `true` when at least one cache-level OR per-key listener is
+    /// registered for `(eventType, key)`. Producer-side gate — lets host
+    /// code skip building expensive event payloads when nobody is watching.
+    public func hasListeners(forKey key: String, eventType: EventType) -> Bool {
+        return native.hasListenersForKey(key, eventType: eventType.rawValue)
+    }
+
+    /// Resolve the cache key for a `(url, options)` pair without dispatching
+    /// a fetch. Useful when you want to attach `onForKey` listeners *before*
+    /// calling `get()` so a fast cache-hit can't fire events between the
+    /// two calls.
+    public func cacheKey(forUrl url: String, options: GetOptions = GetOptions()) -> String {
+        // Only the fields that influence key resolution need to cross the
+        // bridge — everything else (strategy, retry, headers, etc.) is
+        // irrelevant to `resolveCacheKey()`.
+        let mcOpts = MCGetOptions()
+        mcOpts.cacheKey = options.cacheKey
+        if let iq = options.includeQueryString {
+            mcOpts.includeQueryString = iq ? 1 : 0
+        }
+        return native.cacheKey(forUrl: url, options: mcOpts)
+    }
+
+    /// Build a `Handle` without triggering a fetch. Useful when you want
+    /// to attach per-key event listeners *before* another part of the
+    /// app calls ``get(_:options:)`` for the same `(url, options)` —
+    /// guarantees the listeners are armed before any synchronous
+    /// `cacheHit` event fires.
+    ///
+    /// For most callers, the canonical entry point is
+    /// ``get(_:options:)`` — its return value is already a `Handle`.
+    /// Use this overload only when you explicitly want subscription
+    /// without a fetch.
+    public func handle(for url: String, options: GetOptions = GetOptions()) -> Handle {
+        // Build a Handle whose internal task is the same blocking native
+        // get — but for the "no fetch" case the caller can immediately
+        // call `cancel()`, OR simply attach listeners and rely on the
+        // cache's internal de-duplication (the in-flight download tracker
+        // collapses two get()s for the same key into a single download).
+        return makeHandle(url: url, options: options)
+    }
+
+    fileprivate static func bridge(_ mcEvent: MCCacheEvent) -> CacheEvent {
+        return CacheEvent(
+            type: EventType(rawValue: Int32(mcEvent.type)) ?? .error,
+            key: mcEvent.key,
+            sizeBytes: mcEvent.sizeBytes,
+            percent: mcEvent.percent,
+            bytesReceived: mcEvent.bytesReceived,
+            totalBytes: mcEvent.totalBytes
+        )
     }
 
     /// Async companion to `on()`. Suspends until the next event of the given
@@ -1125,25 +1247,43 @@ public final class MediaCache: @unchecked Sendable {
     /// Returns an `AsyncStream` with full options support.
     public func getStream(_ url: String, options: GetOptions) -> AsyncStream<CachedMedia> {
         AsyncStream { continuation in
-            let result = self.get(url, options: options)
-            guard let result else {
-                continuation.finish()
-                return
-            }
-            continuation.yield(result)
-
-            if options.strategy == .staleWhileRevalidate {
-                let key = result.key
-                let cancel = self.on(.entryRevalidated) { [weak self] event in
-                    guard event.key == key, let self else { return }
-                    let cacheOnlyOpts = GetOptions(strategy: .cacheOnly)
-                    if let fresh = self.get(url, options: cacheOnlyOpts) {
-                        continuation.yield(fresh)
-                    }
+            let handle = self.get(url, options: options)
+            // Await the handle's value on a detached task — the
+            // `AsyncStream` closure is synchronous, so we can't `await`
+            // here directly.
+            let urlCopy = url
+            let stratIsSWR = options.strategy == .staleWhileRevalidate
+            Task { [weak self] in
+                guard let self else {
+                    continuation.finish(); return
                 }
-                continuation.onTermination = { _ in cancel() }
-            } else {
-                continuation.finish()
+                let media: CachedMedia?
+                do {
+                    media = try await handle.value
+                } catch {
+                    continuation.finish(); return
+                }
+                guard let media else {
+                    continuation.finish(); return
+                }
+                continuation.yield(media)
+
+                if stratIsSWR {
+                    let key = media.key
+                    let cancel = self.on(.entryRevalidated) { [weak self] event in
+                        guard event.key == key, let self else { return }
+                        let cacheOnlyOpts = GetOptions(strategy: .cacheOnly)
+                        Task { [weak self] in
+                            guard let self else { return }
+                            if let fresh = try? await self.get(urlCopy, options: cacheOnlyOpts).value {
+                                continuation.yield(fresh)
+                            }
+                        }
+                    }
+                    continuation.onTermination = { _ in cancel() }
+                } else {
+                    continuation.finish()
+                }
             }
         }
     }
@@ -1190,20 +1330,32 @@ public final class MediaCache: @unchecked Sendable {
         options: GetOptions = GetOptions(strategy: .staleWhileRevalidate),
         onUpdate: @escaping @Sendable (CachedMedia) -> Void
     ) -> Cancellable {
-        let result = get(url, options: options)
-        if let result {
-            onUpdate(result)
+        let handle = get(url, options: options)
+        // Resolve the initial entry off the calling thread — `bind` is
+        // a fire-and-forget convenience; callers receive the first
+        // `onUpdate(...)` once the handle resolves.
+        Task {
+            if let media = try? await handle.value {
+                onUpdate(media)
+            }
         }
 
-        guard let key = result?.key, options.strategy == .staleWhileRevalidate else {
+        // SWR is the only strategy that produces follow-up updates via
+        // `entryRevalidated`. For everything else, we're done.
+        guard options.strategy == .staleWhileRevalidate else {
             return {}
         }
 
+        let key = handle.key
+        let urlCopy = url
         let cancel = on(.entryRevalidated) { [weak self] event in
             guard event.key == key, let self else { return }
-            let cacheOnlyOpts = GetOptions(strategy: .cacheOnly)
-            if let fresh = self.get(url, options: cacheOnlyOpts) {
-                onUpdate(fresh)
+            Task { [weak self] in
+                guard let self else { return }
+                let cacheOnlyOpts = GetOptions(strategy: .cacheOnly)
+                if let fresh = try? await self.get(urlCopy, options: cacheOnlyOpts).value {
+                    onUpdate(fresh)
+                }
             }
         }
         return cancel
@@ -1279,6 +1431,13 @@ public final class MediaCache: @unchecked Sendable {
 
     public func cancelAllDownloads() {
         native.cancelAllDownloads()
+    }
+
+    /// Re-prioritise an in-flight download. No-op when `key` has no
+    /// active download. Safe to call from any thread; the C++ download
+    /// queue serialises priority updates internally.
+    public func setPriority(forKey key: String, priority: DownloadPriority) {
+        native.setPriority(key, priority: priority.rawValue)
     }
 
     // MARK: Streaming

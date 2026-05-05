@@ -32,6 +32,7 @@ set(MC_SOURCES
     src/cache_plugin.cpp
     src/invalidation.cpp
     src/strategy_engine.cpp
+    src/platform_http_common.cpp
     src/platform_http_mock.cpp
     src/mp4_parser.cpp
     src/hls_manager.cpp
@@ -120,6 +121,7 @@ if(MC_BUILD_TESTS)
         tests/test_prefetch_seconds.cpp
         tests/test_concurrent_gets.cpp
         tests/test_put.cpp
+        tests/test_download_progress.cpp
     )
 
     add_executable(mediacache_tests ${MC_TEST_SOURCES})

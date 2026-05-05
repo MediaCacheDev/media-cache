@@ -102,6 +102,20 @@ export interface Spec extends TurboModule {
   sync(instanceId: number, removeOrphans: boolean): Promise<Object>;
   cancelDownload(instanceId: number, key: string): Promise<void>;
   cancelAllDownloads(instanceId: number): Promise<void>;
+  /**
+   * Reprioritise an in-flight download. Mirrors `MediaCache::setPriority`
+   * on the C++ side; the engine clamps `priority` to its valid
+   * `DownloadPriority` range. JS-side mapping uses the same int
+   * values as `PRIORITY_MAP` (high=0, normal=1, low=2, background=3).
+   * No-op when the key has no in-flight download.
+   */
+  setPriority(instanceId: number, key: string, priority: number): Promise<void>;
+  /**
+   * Resolve the cache key for `(url, options)` *without* dispatching a
+   * fetch. Lets `Handle` install per-key listeners *before* `get()` so
+   * a fast cache-hit can't fire events between the two calls.
+   */
+  resolveCacheKey(instanceId: number, url: string, options: Object): Promise<string>;
   createVideoSource(instanceId: number, key: string, url: string): Promise<Object>;
   on(instanceId: number, eventType: number): Promise<number>;
   removeListener(instanceId: number, id: number): void;

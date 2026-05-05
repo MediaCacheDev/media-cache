@@ -317,6 +317,37 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             toCache(llArg(args, @"cachePtr"))->cancelDownload(std::string([strArg(args, @"key") UTF8String]));
             result(nil);
         }
+        else if ([m isEqualToString:@"setPriority"]) {
+            // Reprioritise an in-flight download. Args:
+            //   cachePtr — Long
+            //   key      — String
+            //   priority — Int (high=0, normal=1, low=2, background=3)
+            // No-op when the key has no in-flight download (engine-side guard).
+            toCache(llArg(args, @"cachePtr"))->setPriority(
+                std::string([strArg(args, @"key") UTF8String]),
+                static_cast<mediacache::DownloadPriority>(intArg(args, @"priority", 1)));
+            result(nil);
+        }
+        else if ([m isEqualToString:@"resolveCacheKey"]) {
+            // Resolve the cache key for `(url, options)` *without* dispatching
+            // a fetch. Lets `DownloadHandle` install per-key listeners *before*
+            // calling `get()` so a fast cache-hit can't fire events between
+            // the two calls. Honours the explicit-cacheKey precedence and
+            // the `includeQueryString` cache-default fallback exactly as
+            // `cache->get(...)` does.
+            mediacache::GetOptions opts;
+            NSString *explicitKey = strArg(args, @"cacheKey");
+            if (explicitKey != nil && explicitKey.length > 0) {
+                opts.cacheKey = std::string([explicitKey UTF8String]);
+            }
+            // includeQueryString tri-state on the C++ side: -1 = inherit
+            // cache default, 0 = false, 1 = true. Dart sends the same
+            // values directly so we can forward without remapping.
+            opts.includeQueryString = intArg(args, @"includeQueryString", -1);
+            std::string resolved = toCache(llArg(args, @"cachePtr"))->resolveCacheKey(
+                std::string([strArg(args, @"url") UTF8String]), opts);
+            result([NSString stringWithUTF8String:resolved.c_str()]);
+        }
         else if ([m isEqualToString:@"createSession"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
             mediacache::StreamingConfig sc;
@@ -993,11 +1024,17 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
             if (!strongSelf) return;
             NSString *k = [NSString stringWithUTF8String:event.key.c_str()];
             NSDictionary *evt = @{
-                @"cachePtr":  @(capturedCachePtr),
-                @"type":      @(static_cast<int>(event.type)),
-                @"key":       k,
-                @"sizeBytes": @(event.sizeBytes),
-                @"percent":   @(event.percent),
+                @"cachePtr":      @(capturedCachePtr),
+                @"type":          @(static_cast<int>(event.type)),
+                @"key":           k,
+                @"sizeBytes":     @(event.sizeBytes),
+                @"percent":       @(event.percent),
+                // `bytesReceived` / `totalBytes` are populated for
+                // `downloadProgress`; zero on every other event type.
+                // Carried so Dart `DownloadHandle.on(...)` can do
+                // byte-delta gating without a second round-trip.
+                @"bytesReceived": @(event.bytesReceived),
+                @"totalBytes":    @(event.totalBytes),
             };
             dispatch_async(dispatch_get_main_queue(), ^{
                 FlutterEventSink sink = strongSelf.eventSink;

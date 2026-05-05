@@ -90,7 +90,7 @@ fun BasicCacheScreen(cache: MediaCache) {
                             DemoConfig.IMAGE_URLS.forEach { url ->
                                 val t0 = System.currentTimeMillis()
                                 try {
-                                    val r = cache.get(url)
+                                    val r = cache.get(url).await()
                                     if (r != null) {
                                         fetched.add(
                                             FetchResult(url, r.fromCache, r.sizeBytes, System.currentTimeMillis() - t0)

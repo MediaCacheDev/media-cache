@@ -130,9 +130,27 @@ export type InvalidationMode = "soft" | "hard";
 export type CancelBehaviour = "discard" | "keep";
 
 /** Network fetcher function signature — pluggable networking. */
+/**
+ * Init bag passed to a {@link Fetcher}. Extends the standard `RequestInit`
+ * with an optional `onProgress` callback the cache wires up when at least
+ * one listener has subscribed to `downloadProgress` for the request's key.
+ *
+ * Adapters that have native byte-progress (XHR `onprogress`, axios
+ * `onDownloadProgress`, RN bridge fetchers wrapping NSURLSession / OkHttp)
+ * SHOULD invoke `onProgress(...)` as bytes arrive. The cache uses that
+ * signal to skip its own response-body stream reader — saving a chunked
+ * read loop and (for RN bridges) a serialisation hop per chunk.
+ *
+ * Plain `fetch` adapters should ignore `onProgress`; the cache falls back
+ * to streaming `response.body.getReader()` for progress.
+ */
+export interface FetcherInit extends RequestInit {
+  onProgress?: (event: { bytesReceived: number; totalBytes: number | null }) => void;
+}
+
 export type Fetcher = (
   url: string,
-  init?: RequestInit
+  init?: FetcherInit
 ) => Promise<Response>;
 
 /**
@@ -366,7 +384,6 @@ export interface MediaCacheConfig {
   retry?: RetryConfig;
   plugins?: MediaCachePlugin[];
   debug?: boolean;
-  warnOnSlowStart?: boolean;
   ignoreServerHeaders?: boolean;
   resolveSignedUrl?: SignedUrlResolver;
   /** Include query-string parameters in derived cache keys. Default: true. Per-request overrides take precedence. */
@@ -503,20 +520,12 @@ export interface CacheRequestOptions {
   signal?: AbortSignal;
   ignoreServerHeaders?: boolean;
   onCancel?: CancelBehaviour;
-  onProgress?: (event: DownloadProgressEvent) => void;
   retry?: RetryConfig;
   resolveSignedUrl?: SignedUrlResolver;
   /** Include query-string parameters in the cache key for this request. Overrides global config. */
   includeQueryString?: boolean;
   /** Pin this entry — it will survive eviction policies and sweeps. */
   pinned?: boolean;
-}
-
-/** Download progress event. */
-export interface DownloadProgressEvent {
-  bytesReceived: number;
-  totalBytes: number | null;
-  percent: number | null;
 }
 
 /**
@@ -602,6 +611,43 @@ export interface HandleState {
 export type HandleChangeListener = (state: HandleState) => void;
 
 /**
+ * Tuning knobs for `handle.on(...)` to throttle high-frequency event streams
+ * (the canonical case is `downloadProgress`). Rules are OR-combined: an
+ * event is delivered when **any** rule advances. Terminal events
+ * (`downloadCompleted` / `downloadFailed` / `downloadCancelled`) bypass
+ * throttling so consumers never miss the final signal.
+ *
+ * Defaults: no throttling. Pass `{ every: 100 }` for a UI progress bar,
+ * `{ deltaPercent: 5 }` for a 5%-stepped reporter, or both for "smooth UI
+ * with a guaranteed update on every 5% jump".
+ */
+export interface HandleSubscribeOptions {
+  /**
+   * Minimum gap (in ms) between deliveries. `0` (default) disables.
+   * Independent from `deltaPercent` / `deltaBytes` — any rule firing
+   * delivers the event.
+   */
+  every?: number;
+  /**
+   * Deliver when `percent` advances by at least this much (in percentage
+   * points, 0–100). Only checked on `downloadProgress` events.
+   */
+  deltaPercent?: number;
+  /**
+   * Deliver when `bytesReceived` advances by at least this many bytes.
+   * Useful when total size is unknown (`percent` is null).
+   */
+  deltaBytes?: number;
+  /** Deliver the very first event for free. Default: `true`. */
+  leading?: boolean;
+  /**
+   * Always deliver terminal events (completed / failed / cancelled) even
+   * if their delta would otherwise be skipped. Default: `true`.
+   */
+  trailing?: boolean;
+}
+
+/**
  * A download handle returned by cache.get().
  *
  * The handle is a Promise (thenable / awaitable) for backward compatibility,
@@ -645,8 +691,52 @@ export interface DownloadHandle extends Promise<CachedMedia> {
    */
   readonly entry: CachedMedia | null;
 
+  /**
+   * Cache key for this resource. The same key reported by `entry.key` once
+   * resolved, available synchronously from the moment the handle is
+   * created. Use it to filter cache-level events, key React lists, or
+   * register additional listeners on `cache.events.onForKey(...)`.
+   */
+  readonly key: string;
+
   /** Subscribe to state changes. Returns an unsubscribe function. */
   onChange(listener: HandleChangeListener): () => void;
+
+  /**
+   * Subscribe to a cache event scoped to **this handle's key**. Backed by
+   * the emitter's per-key index — emit fan-out is O(1), no key
+   * comparison runs on the hot path. Listeners are auto-disposed when the
+   * handle settles (after terminal events fire); use `cache.on(...)` for
+   * long-lived observation that outlives a single request.
+   *
+   * Pass `opts` to throttle progress updates — see {@link HandleSubscribeOptions}.
+   *
+   * @example
+   * ```ts
+   * const handle = cache.get(url);
+   * const off = handle.on("downloadProgress", (e) => setPercent(e.percent), {
+   *   every: 100,        // smooth ~10 fps update
+   *   deltaPercent: 5,   // also fire on every 5% jump
+   * });
+   * await handle;
+   * off();
+   * ```
+   */
+  on<T extends CacheEvent = CacheEvent>(
+    type: CacheEventType,
+    listener: CacheEventListener<T>,
+    opts?: HandleSubscribeOptions,
+  ): () => void;
+
+  /**
+   * Promise-based companion to `on()`. Resolves with the next event of the
+   * given type **for this handle's key**, or rejects on
+   * timeout / abort signal.
+   */
+  once<T extends CacheEvent = CacheEvent>(
+    type: CacheEventType,
+    opts?: { timeoutMs?: number; signal?: AbortSignal },
+  ): Promise<T>;
 
   /**
    * Bind the handle's URI to a target object property.

@@ -265,7 +265,7 @@ final class RetryHttpLaneTests: XCTestCase {
     }
 
     // 503 × 2 then 200 → succeeds with maxRetries: 2, exactly 3 hits on wire.
-    func testSucceedsAfterRetriableHttpFailures() throws {
+    func testSucceedsAfterRetriableHttpFailures() async throws {
         server.enqueue("fail-1", status: 503)
         server.enqueue("fail-2", status: 503)
         server.enqueue("success", status: 200)
@@ -277,26 +277,26 @@ final class RetryHttpLaneTests: XCTestCase {
             backoffDelay: 20
         ))
 
-        let result = cache.get(server.url("/flaky.bin"),
-                               options: GetOptions(strategy: .networkFirst))
+        let result = try await cache.get(server.url("/flaky.bin"),
+                               options: GetOptions(strategy: .networkFirst)).value
         XCTAssertNotNil(result, "retry should have recovered on attempt 3")
         XCTAssertEqual(server.requestCount, 3)
     }
 
     // Default policy (`maxRetries: 0`) MUST NOT retry retriable HTTP errors.
-    func testDefaultPolicyDoesNotRetryHttpErrors() {
+    func testDefaultPolicyDoesNotRetryHttpErrors() async throws{
         server.enqueue("fail", status: 503)
 
         let cache = makeCache() // cache-level retry left nil → engine default
-        let result = cache.get(server.url("/default-fail.bin"),
-                               options: GetOptions(strategy: .networkFirst))
+        let result = try await cache.get(server.url("/default-fail.bin"),
+                               options: GetOptions(strategy: .networkFirst)).value
 
         XCTAssertNil(result, "default retry policy must not retry HTTP errors")
         XCTAssertEqual(server.requestCount, 1)
     }
 
     // maxRetries is exhausted → returns nil, exactly maxRetries + 1 hits.
-    func testExhaustedRetriesSurfaceAsFailure() {
+    func testExhaustedRetriesSurfaceAsFailure() async throws{
         for _ in 0..<10 { server.enqueue("fail", status: 503) }
 
         let cache = makeCache(retry: RetryConfig(
@@ -306,8 +306,8 @@ final class RetryHttpLaneTests: XCTestCase {
             backoffDelay: 5
         ))
 
-        let result = cache.get(server.url("/always-fail.bin"),
-                               options: GetOptions(strategy: .networkFirst))
+        let result = try await cache.get(server.url("/always-fail.bin"),
+                               options: GetOptions(strategy: .networkFirst)).value
 
         XCTAssertNil(result)
         XCTAssertEqual(server.requestCount, 3, "1 initial + 2 retries")
@@ -315,7 +315,7 @@ final class RetryHttpLaneTests: XCTestCase {
 
     // `perStatusCode` opens the retry lane for 429 only; other codes stay on
     // the stricter cache default.
-    func testPerStatusCodeOverrideOpensRetryLaneForSpecificCode() {
+    func testPerStatusCodeOverrideOpensRetryLaneForSpecificCode() async throws{
         server.enqueue("rate-limited", status: 429)
         server.enqueue("rate-limited", status: 429)
         server.enqueue("recovered", status: 200)
@@ -330,15 +330,15 @@ final class RetryHttpLaneTests: XCTestCase {
             ]
         ))
 
-        let result = cache.get(server.url("/rate-limited.bin"),
-                               options: GetOptions(strategy: .networkFirst))
+        let result = try await cache.get(server.url("/rate-limited.bin"),
+                               options: GetOptions(strategy: .networkFirst)).value
 
         XCTAssertNotNil(result)
         XCTAssertEqual(server.requestCount, 3)
     }
 
     // Per-request retry overrides cache-level retry (shallow merge).
-    func testPerRequestRetryOverridesCacheLevel() {
+    func testPerRequestRetryOverridesCacheLevel() async throws{
         server.enqueue("fail", status: 503)
         server.enqueue("recovered", status: 200)
 
@@ -355,10 +355,10 @@ final class RetryHttpLaneTests: XCTestCase {
             backoff: .fixed,
             backoffDelay: 5
         )
-        let result = cache.get(server.url("/override.bin"),
+        let result = try await cache.get(server.url("/override.bin"),
                                options: GetOptions(
                                 strategy: .networkFirst,
-                                retry: perRequest))
+                                retry: perRequest)).value
 
         XCTAssertNotNil(result, "per-request override must unlock retries")
         XCTAssertEqual(server.requestCount, 2)
@@ -366,7 +366,7 @@ final class RetryHttpLaneTests: XCTestCase {
 
     // `enabled: false` at the per-request level disables retries even if
     // the cache-level policy would allow them.
-    func testPerRequestEnabledFalseDisablesRetries() {
+    func testPerRequestEnabledFalseDisablesRetries() async throws{
         server.enqueue("fail", status: 503)
         server.enqueue("fail", status: 503)
 
@@ -378,17 +378,17 @@ final class RetryHttpLaneTests: XCTestCase {
         ))
 
         let perRequest = RetryConfig(enabled: false)
-        let result = cache.get(server.url("/no-retry.bin"),
+        let result = try await cache.get(server.url("/no-retry.bin"),
                                options: GetOptions(
                                 strategy: .networkFirst,
-                                retry: perRequest))
+                                retry: perRequest)).value
 
         XCTAssertNil(result)
         XCTAssertEqual(server.requestCount, 1, "enabled:false must short-circuit the HTTP lane")
     }
 
     // 4xx (non-408/429) status codes are NOT retriable by default.
-    func testNonRetriable4xxDoesNotRetry() {
+    func testNonRetriable4xxDoesNotRetry() async throws{
         server.enqueue("nope", status: 404)
 
         let cache = makeCache(retry: RetryConfig(
@@ -398,8 +398,8 @@ final class RetryHttpLaneTests: XCTestCase {
             backoffDelay: 5
         ))
 
-        let result = cache.get(server.url("/notfound.bin"),
-                               options: GetOptions(strategy: .networkFirst))
+        let result = try await cache.get(server.url("/notfound.bin"),
+                               options: GetOptions(strategy: .networkFirst)).value
 
         XCTAssertNil(result)
         XCTAssertEqual(server.requestCount, 1,
@@ -446,7 +446,7 @@ final class RetryTransportLaneTests: XCTestCase {
         ))
     }
 
-    func testWaitsWhileOfflineThenResumesOnReconnect() {
+    func testWaitsWhileOfflineThenResumesOnReconnect() async throws{
         // Drop the first connection (transport failure), serve 200 after
         // we flip back online.
         server.dropConnection = true
@@ -468,9 +468,11 @@ final class RetryTransportLaneTests: XCTestCase {
         let resultBox = NSLock()
         var fetched: CachedMedia?
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            let r = cache.get(self.server.url("/reconnect.bin"),
-                              options: GetOptions(strategy: .networkFirst))
+        let bgCache = cache
+        let bgServer = server!
+        Task.detached {
+            let r = try? await bgCache.get(bgServer.url("/reconnect.bin"),
+                              options: GetOptions(strategy: .networkFirst)).value
             resultBox.lock()
             fetched = r
             resultBox.unlock()
@@ -504,7 +506,7 @@ final class RetryTransportLaneTests: XCTestCase {
             "server should have seen >= 2 hits (dropped + recovered)")
     }
 
-    func testMaxReconnectRetriesZeroFailsFastOnTransportError() {
+    func testMaxReconnectRetriesZeroFailsFastOnTransportError() async throws{
         // `maxReconnectRetries: 0` is the explicit "no transport retries"
         // knob. Even with `retryOnReconnect: true` the engine must abort
         // after the initial attempt rather than parking on the network.
@@ -518,8 +520,8 @@ final class RetryTransportLaneTests: XCTestCase {
         ))
 
         let start = Date()
-        let result = cache.get(server.url("/no-reconnect.bin"),
-                               options: GetOptions(strategy: .networkFirst))
+        let result = try await cache.get(server.url("/no-reconnect.bin"),
+                               options: GetOptions(strategy: .networkFirst)).value
         let elapsed = Date().timeIntervalSince(start)
 
         XCTAssertNil(result,
@@ -538,7 +540,7 @@ final class RetryTransportLaneTests: XCTestCase {
             "fail-fast must not wait for online or retry the engine loop")
     }
 
-    func testRetryOnReconnectFalseSkipsOnlineWaitButStillRetries() {
+    func testRetryOnReconnectFalseSkipsOnlineWaitButStillRetries() async throws{
         // The new `retryOnReconnect: false` semantics: skip the
         // wait-for-online step but still retry transport errors with
         // backoff, bounded by `maxReconnectRetries`. The cache stays
@@ -557,8 +559,8 @@ final class RetryTransportLaneTests: XCTestCase {
         cache.setOnline(false)          // would normally park retryOnReconnect=true
 
         let start = Date()
-        let result = cache.get(server.url("/no-online-wait.bin"),
-                               options: GetOptions(strategy: .networkFirst))
+        let result = try await cache.get(server.url("/no-online-wait.bin"),
+                               options: GetOptions(strategy: .networkFirst)).value
         let elapsed = Date().timeIntervalSince(start)
 
         XCTAssertNil(result, "all attempts must fail with the connection drop")

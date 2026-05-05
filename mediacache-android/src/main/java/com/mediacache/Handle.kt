@@ -1,0 +1,467 @@
+package com.mediacache
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeout
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Lifecycle phase of a [Handle]. Mirrors the JS `HandleStatus` enum and
+ * the Swift `HandleStatus` so the cross-platform surface stays uniform.
+ *
+ * - [PENDING]    – constructed but no resolution work has started (rare;
+ *                  returns immediately to [LOADING] when [MediaCache.get]
+ *                  spawns the background fetch).
+ * - [LOADING]    – fetch in flight (network, queued, or revalidating).
+ * - [SUCCESS]    – terminal: a [CachedMedia] is on disk and `state.entry`
+ *                  is non-null.
+ * - [ERROR]      – terminal: fetch failed; `state.error` is non-null.
+ * - [CANCELLED]  – terminal: caller invoked [Handle.cancel] before
+ *                  resolution.
+ */
+enum class HandleStatus {
+    PENDING,
+    LOADING,
+    SUCCESS,
+    ERROR,
+    CANCELLED,
+}
+
+/**
+ * Live, observable snapshot of a [Handle]. Emitted by
+ * [Handle.state] (a [StateFlow]) every time the underlying fetch
+ * transitions phase. `version` is monotonically increasing — useful
+ * when binding the state into a UI that needs to know "is this the
+ * latest emission?". Equivalent to the Swift `HandleState` and JS
+ * `HandleState`.
+ *
+ * Field semantics match the JS `HandleState`:
+ * - [status]          : current phase (see [HandleStatus]).
+ * - [src]             : resolved disk URL of the cached file. Non-null
+ *                       only after the entry has been written.
+ * - [entry]           : full [CachedMedia] (URL, size, fromCache flag …)
+ *                       once the fetch resolves.
+ * - [error]           : terminal error if [status] == [HandleStatus.ERROR].
+ * - [bytesReceived]   : running progress byte count emitted from the
+ *                       download manager. Zero until the first
+ *                       `DOWNLOAD_PROGRESS` event fires.
+ * - [totalBytes]      : declared `Content-Length`, or 0 when the server
+ *                       sent a chunked response.
+ * - [version]         : strictly increasing emission counter.
+ */
+data class HandleState(
+    val status: HandleStatus = HandleStatus.PENDING,
+    val src: String? = null,
+    val entry: CachedMedia? = null,
+    val error: Throwable? = null,
+    val bytesReceived: Long = 0L,
+    val totalBytes: Long = 0L,
+    val version: Long = 0L,
+) {
+    val loading: Boolean get() = status == HandleStatus.LOADING
+}
+
+/**
+ * Throttle / coalesce options for [Handle.on]. Mirrors the JS
+ * `HandleSubscribeOptions` and the Swift `SubscribeOptions`.
+ *
+ * - [intervalMs]   : minimum gap between consecutive emissions to the
+ *                    listener. Useful for `DOWNLOAD_PROGRESS` callbacks
+ *                    that the engine fires per-chunk.
+ * - [percentDelta] : alternative throttle — only emit when `percent`
+ *                    has advanced by at least this delta. Mutually
+ *                    cooperative with [intervalMs] (whichever fires
+ *                    first wins).
+ */
+data class SubscribeOptions(
+    val intervalMs: Long? = null,
+    val percentDelta: Double? = null,
+)
+
+/**
+ * Per-item awaitable handle returned by [MediaCache.get]. Combines:
+ *
+ * 1. **Awaitable result** — [await], [src], [entry] suspend until the
+ *    fetch resolves (or throws if it fails). Mirrors the JS
+ *    `await handle` / Swift `try await handle.value` shape.
+ * 2. **Live state** — [state] is a [StateFlow]\<[HandleState]> that
+ *    emits whenever the fetch transitions phase, plus periodic
+ *    progress ticks while [HandleStatus.LOADING].
+ * 3. **Per-item subscriptions** — [on] / [once] subscribe to
+ *    [CacheEvent]s scoped to this handle's [key], routed through the
+ *    C++ `EventEmitter`'s per-key index (no key comparison runs in
+ *    the hot path).
+ * 4. **Lifecycle control** — [cancel], [setPriority] forward to the
+ *    C++ `DownloadManager` so the host can abandon or re-prioritise an
+ *    in-flight fetch.
+ *
+ * Cross-platform parity:
+ * | JS                        | Swift                       | Kotlin                  |
+ * |---------------------------|-----------------------------|-------------------------|
+ * | `await handle`            | `try await handle.value`    | `handle.await()`        |
+ * | `handle.src`              | `try await handle.src`      | `handle.src()`          |
+ * | `handle.entry`            | `try await handle.entry`    | `handle.entry()`        |
+ * | `handle.state` (snapshot) | `handle.state`              | `handle.currentState()` |
+ * | `handle.onChange(cb)`     | `handle.onChange { … }`     | `handle.onChange { … }` |
+ * | `handle.on(type, cb)`     | `handle.on(type) { … }`     | `handle.on(type) { … }` |
+ * | `handle.once(type)`       | `try await handle.once(…)`  | `handle.once(type)`     |
+ * | `handle.cancel()`         | `handle.cancel()`           | `handle.cancel()`       |
+ * | `handle.setPriority(…)`   | `handle.setPriority(…)`     | `handle.setPriority(…)` |
+ *
+ * `Handle` is a reference type (class, not a `data class`) — the
+ * underlying [Deferred] and [StateFlow] live for the duration of the
+ * fetch, so two callers with the same `(url, options)` pair will
+ * receive *different* `Handle` instances backed by the same
+ * deduplicated download (de-dup is enforced inside the C++ engine, not
+ * here).
+ */
+class Handle internal constructor(
+    private val cache: MediaCache,
+    /** Source URL the caller passed to [MediaCache.get] / [MediaCache.handle]. */
+    val url: String,
+    /**
+     * Resolved cache key — stable across retries, revalidations, and
+     * the explicit-`cacheKey` shortcut. Equals
+     * `cache.cacheKey(url, options)`.
+     */
+    val key: String,
+    /**
+     * Backing [Deferred] that resolves to the [CachedMedia] once the
+     * fetch finishes. The underlying coroutine is launched eagerly when
+     * the handle is constructed via [MediaCache.get]; [MediaCache.handle]
+     * (subscribe-only mode) supplies a pre-completed `null` deferred.
+     */
+    private val deferred: Deferred<CachedMedia?>,
+    /**
+     * Scope owning [deferred]. Cancelling [Handle.cancel] cancels this
+     * scope — which both aborts the awaiting coroutine and tells the
+     * C++ engine to drop the in-flight HTTP request.
+     */
+    private val scope: CoroutineScope,
+) {
+
+    private val versionCounter = AtomicLong(0L)
+    private val mutableState =
+        MutableStateFlow(HandleState(status = HandleStatus.PENDING, version = 0L))
+    private val perKeyListeners = mutableListOf<Int>()
+
+    init {
+        // Mirror download lifecycle into [state]. Subscriptions live as
+        // long as the handle does — they are explicitly removed when
+        // the deferred resolves (success or failure) so we don't keep
+        // dangling listeners around when the caller has already moved
+        // on.
+        attachStateBindings()
+        forwardDeferredToState()
+    }
+
+    // ─── Awaitable result ────────────────────────────────────────────
+
+    /**
+     * Suspend until the fetch resolves. Returns the resolved
+     * [CachedMedia], or `null` when the strategy was [CacheStrategy.CACHE_ONLY]
+     * and no entry was on disk. Throws if the fetch failed (e.g.
+     * [java.net.SocketTimeoutException], `MediaCacheError.timeout`).
+     *
+     * Repeated calls return the same value — the underlying [Deferred]
+     * is cached.
+     */
+    suspend fun await(): CachedMedia? = deferred.await()
+
+    /**
+     * Suspending equivalent of the JS `handle.src` getter. Returns the
+     * cached file's resolved disk URL once the fetch lands, or `null`
+     * if the entry is missing. Re-throws on error.
+     */
+    suspend fun src(): String? = deferred.await()?.src
+
+    /** Suspending equivalent of the JS `handle.entry` getter. */
+    suspend fun entry(): CachedMedia? = deferred.await()
+
+    // ─── Live state ──────────────────────────────────────────────────
+
+    /**
+     * Hot [StateFlow] tracking [HandleState] transitions. Collect from
+     * a UI scope to render progress bars / spinners without polling.
+     */
+    val state: StateFlow<HandleState> = mutableState.asStateFlow()
+
+    /** Synchronous snapshot of [state]. */
+    fun currentState(): HandleState = mutableState.value
+
+    /** `true` while the fetch is in flight. */
+    val loading: Boolean get() = mutableState.value.loading
+
+    /** Last terminal error, if any. */
+    val error: Throwable? get() = mutableState.value.error
+
+    /** Live `src` value — `null` until the fetch lands. */
+    val srcSnapshot: String? get() = mutableState.value.src
+
+    /** Live entry value — `null` until the fetch lands. */
+    val entrySnapshot: CachedMedia? get() = mutableState.value.entry
+
+    /**
+     * Subscribe to [HandleState] changes. Returns an `unsubscribe`
+     * lambda. The listener fires synchronously on every emission — if
+     * you need throttling, use [on] with a [SubscribeOptions].
+     */
+    fun onChange(listener: (HandleState) -> Unit): () -> Unit {
+        val job = scope.launch {
+            state.collect { listener(it) }
+        }
+        return { job.cancel() }
+    }
+
+    // ─── Lifecycle control ───────────────────────────────────────────
+
+    /**
+     * Cancel the in-flight fetch (if still running) and emit
+     * [HandleStatus.CANCELLED]. Subsequent `await()` calls throw a
+     * [kotlinx.coroutines.CancellationException]. Idempotent.
+     */
+    fun cancel() {
+        if (deferred.isCompleted) return
+        deferred.cancel()
+        cache.cancelDownload(key)
+        mutableState.update { current ->
+            current.copy(
+                status = HandleStatus.CANCELLED,
+                version = versionCounter.incrementAndGet(),
+            )
+        }
+        clearPerKeyListeners()
+        scope.cancel()
+    }
+
+    /**
+     * Reprioritise the in-flight fetch. No-op if the handle has
+     * already resolved — once an entry is on disk there's nothing left
+     * to reorder.
+     */
+    fun setPriority(priority: DownloadPriority) {
+        if (deferred.isCompleted) return
+        cache.setPriority(key, priority)
+    }
+
+    // ─── Subscriptions ───────────────────────────────────────────────
+
+    /**
+     * Subscribe to per-item [CacheEvent]s. Routed through the C++
+     * per-key index — no key comparison runs in the hot path. Returns
+     * an `unsubscribe` lambda; the listener is also auto-removed when
+     * the handle is [cancel]ed or the underlying scope is closed.
+     *
+     * @param eventType see [MediaCache.EventType] constants.
+     * @param options   throttle config (see [SubscribeOptions]).
+     */
+    fun on(
+        eventType: Int,
+        options: SubscribeOptions = SubscribeOptions(),
+        listener: (CacheEvent) -> Unit,
+    ): () -> Unit {
+        val gated = wrapWithThrottle(options, listener)
+        val id = cache.onForKey(key, eventType, object : KeyedEventCallback {
+            override fun onEvent(
+                type: Int, key: String, sizeBytes: Long, percent: Double,
+                bytesReceived: Long, totalBytes: Long
+            ) {
+                gated(CacheEvent(type, key, sizeBytes, percent, bytesReceived, totalBytes))
+            }
+        })
+        synchronized(perKeyListeners) { perKeyListeners.add(id) }
+        return {
+            synchronized(perKeyListeners) { perKeyListeners.remove(id) }
+            try { cache.removeEventListener(id) } catch (_: Throwable) { /* already destroyed */ }
+        }
+    }
+
+    /**
+     * Coroutine companion to [on]. Suspends until the next event of
+     * `eventType` scoped to this handle's [key] arrives, then returns
+     * it. Optional [timeoutMs] wraps the wait in
+     * [kotlinx.coroutines.withTimeout].
+     */
+    suspend fun once(eventType: Int, timeoutMs: Long? = null): CacheEvent {
+        val await: suspend () -> CacheEvent = {
+            suspendCancellableCoroutine { cont ->
+                var unsubscribe: (() -> Unit)? = null
+                unsubscribe = on(eventType) { event ->
+                    unsubscribe?.invoke()
+                    if (cont.isActive) cont.resumeWith(Result.success(event))
+                }
+                cont.invokeOnCancellation { unsubscribe?.invoke() }
+            }
+        }
+        return if (timeoutMs != null && timeoutMs > 0) {
+            withTimeout(timeoutMs) { await() }
+        } else {
+            await()
+        }
+    }
+
+    /**
+     * Producer-side gate — `true` when at least one cache-level OR
+     * per-key listener is registered for `eventType` on this handle's
+     * key. Mirrors the C++ `EventEmitter::hasListenersFor` check that
+     * the engine uses internally.
+     */
+    fun hasListeners(eventType: Int): Boolean = cache.hasListeners(key, eventType)
+
+    // ─── Internal — state plumbing ───────────────────────────────────
+
+    /**
+     * Subscribe to per-key download lifecycle events and mirror them
+     * into [mutableState]. Listeners auto-detach in
+     * [forwardDeferredToState] once the deferred terminates.
+     */
+    private fun attachStateBindings() {
+        val started = cache.onForKey(key, MediaCache.EventType.DOWNLOAD_STARTED, object : KeyedEventCallback {
+            override fun onEvent(
+                type: Int, key: String, sizeBytes: Long, percent: Double,
+                bytesReceived: Long, totalBytes: Long
+            ) {
+                mutableState.update {
+                    it.copy(
+                        status = HandleStatus.LOADING,
+                        totalBytes = totalBytes,
+                        version = versionCounter.incrementAndGet(),
+                    )
+                }
+            }
+        })
+        val progress = cache.onForKey(key, MediaCache.EventType.DOWNLOAD_PROGRESS, object : KeyedEventCallback {
+            override fun onEvent(
+                type: Int, key: String, sizeBytes: Long, percent: Double,
+                bytesReceived: Long, totalBytes: Long
+            ) {
+                mutableState.update {
+                    it.copy(
+                        status = HandleStatus.LOADING,
+                        bytesReceived = bytesReceived,
+                        totalBytes = totalBytes,
+                        version = versionCounter.incrementAndGet(),
+                    )
+                }
+            }
+        })
+        synchronized(perKeyListeners) {
+            perKeyListeners += started
+            perKeyListeners += progress
+        }
+    }
+
+    /**
+     * Mirror the [Deferred] terminal state into [mutableState] so
+     * subscribers can observe SUCCESS / ERROR / CANCELLED without
+     * awaiting the value themselves. Also detaches every per-key
+     * listener registered through [attachStateBindings] / [on] —
+     * keeping zombie listeners around after the fetch resolves would
+     * leak memory in callers that take many handles.
+     */
+    private fun forwardDeferredToState() {
+        scope.launch {
+            try {
+                val entry = deferred.await()
+                mutableState.update {
+                    it.copy(
+                        status = HandleStatus.SUCCESS,
+                        src = entry?.src,
+                        entry = entry,
+                        version = versionCounter.incrementAndGet(),
+                    )
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                mutableState.update {
+                    it.copy(
+                        status = HandleStatus.CANCELLED,
+                        error = ce,
+                        version = versionCounter.incrementAndGet(),
+                    )
+                }
+            } catch (t: Throwable) {
+                mutableState.update {
+                    it.copy(
+                        status = HandleStatus.ERROR,
+                        error = t,
+                        version = versionCounter.incrementAndGet(),
+                    )
+                }
+            } finally {
+                clearPerKeyListeners()
+            }
+        }
+    }
+
+    private fun clearPerKeyListeners() {
+        val ids = synchronized(perKeyListeners) {
+            val copy = perKeyListeners.toList()
+            perKeyListeners.clear()
+            copy
+        }
+        for (id in ids) {
+            try { cache.removeEventListener(id) } catch (_: Throwable) { /* already destroyed */ }
+        }
+    }
+
+    /**
+     * Wraps a listener with [SubscribeOptions]-driven throttling.
+     * `intervalMs` enforces a minimum wall-clock gap; `percentDelta`
+     * suppresses emissions whose `percent` hasn't advanced enough.
+     * Both gates cooperate — whichever permits the emission wins.
+     */
+    private fun wrapWithThrottle(
+        options: SubscribeOptions,
+        listener: (CacheEvent) -> Unit,
+    ): (CacheEvent) -> Unit {
+        if (options.intervalMs == null && options.percentDelta == null) return listener
+        var lastEmitMs = 0L
+        var lastPercent = -Double.MAX_VALUE
+        return inner@{ event ->
+            val now = System.currentTimeMillis()
+            val intervalGate =
+                options.intervalMs?.let { now - lastEmitMs >= it } ?: true
+            val percentGate =
+                options.percentDelta?.let { event.percent - lastPercent >= it } ?: true
+            // Always let terminal events through so subscribers don't
+            // miss the final SUCCESS / ERROR even if their throttle
+            // window swallows a progress tick that fires in the same
+            // millisecond.
+            val terminal = event.type == MediaCache.EventType.DOWNLOAD_COMPLETED ||
+                           event.type == MediaCache.EventType.DOWNLOAD_FAILED ||
+                           event.type == MediaCache.EventType.DOWNLOAD_CANCELLED ||
+                           event.type == MediaCache.EventType.CACHE_HIT ||
+                           event.type == MediaCache.EventType.CACHE_STORED
+            if (!terminal && (!intervalGate || !percentGate)) return@inner
+            lastEmitMs = now
+            lastPercent = event.percent
+            listener(event)
+        }
+    }
+}
+
+/**
+ * Internal factory used by [MediaCache.get] / [MediaCache.handle] to
+ * construct a [Handle] backed by the given [Deferred]. Exposed in
+ * `internal` visibility so the per-platform `MediaCache` class can
+ * spawn the deferred itself (eagerly for `get(...)`, eagerly-completed
+ * for `handle(...)`).
+ */
+internal fun MediaCache.makeHandle(
+    url: String,
+    key: String,
+    deferred: Deferred<CachedMedia?>,
+    scope: CoroutineScope,
+): Handle = Handle(this, url, key, deferred, scope)

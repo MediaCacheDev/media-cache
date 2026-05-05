@@ -40,7 +40,7 @@ final class DemoEvictionPoliciesE2ETests: XCTestCase {
 
     // MARK: - Priority-prefix: protected entries survive eviction
 
-    func testPriorityPrefixPolicyProtectsConfiguredPrefix() throws {
+    func testPriorityPrefixPolicyProtectsConfiguredPrefix() async throws {
         // 1 MiB per asset, cache capped at ~3.5 MiB → the fourth asset
         // MUST push the budget over and force eviction. `priority-prefix`
         // is configured to shield keys beginning with `pinned/`, so the
@@ -58,10 +58,10 @@ final class DemoEvictionPoliciesE2ETests: XCTestCase {
             )
         )
 
-        _ = cache.get(server.url("/a"), options: GetOptions(cacheKey: "pinned/a"))
-        _ = cache.get(server.url("/b"), options: GetOptions(cacheKey: "pinned/b"))
-        _ = cache.get(server.url("/c"), options: GetOptions(cacheKey: "free/c"))
-        _ = cache.get(server.url("/d"), options: GetOptions(cacheKey: "free/d"))
+        _ = try await cache.get(server.url("/a"), options: GetOptions(cacheKey: "pinned/a")).value
+        _ = try await cache.get(server.url("/b"), options: GetOptions(cacheKey: "pinned/b")).value
+        _ = try await cache.get(server.url("/c"), options: GetOptions(cacheKey: "free/c")).value
+        _ = try await cache.get(server.url("/d"), options: GetOptions(cacheKey: "free/d")).value
 
         XCTAssertTrue(cache.has("pinned/a"), "pinned/a should survive eviction")
         XCTAssertTrue(cache.has("pinned/b"), "pinned/b should survive eviction")
@@ -81,7 +81,7 @@ final class DemoEvictionPoliciesE2ETests: XCTestCase {
 
     // MARK: - Evict-none: engine honours empty candidate list
 
-    func testEvictNonePolicyPreventsAllEviction() throws {
+    func testEvictNonePolicyPreventsAllEviction() async throws {
         let oneMiBBody = String(repeating: "y", count: 1 * 1024 * 1024)
         let server = try makeServer(body: oneMiBBody)
         defer { server.stop() }
@@ -91,10 +91,10 @@ final class DemoEvictionPoliciesE2ETests: XCTestCase {
             evictionPolicy: NativeCustomEvictionPolicy(type: "evict-none")
         )
 
-        _ = cache.get(server.url("/a"), options: GetOptions(cacheKey: "a"))
-        _ = cache.get(server.url("/b"), options: GetOptions(cacheKey: "b"))
-        _ = cache.get(server.url("/c"), options: GetOptions(cacheKey: "c"))
-        _ = cache.get(server.url("/d"), options: GetOptions(cacheKey: "d"))
+        _ = try await cache.get(server.url("/a"), options: GetOptions(cacheKey: "a")).value
+        _ = try await cache.get(server.url("/b"), options: GetOptions(cacheKey: "b")).value
+        _ = try await cache.get(server.url("/c"), options: GetOptions(cacheKey: "c")).value
+        _ = try await cache.get(server.url("/d"), options: GetOptions(cacheKey: "d")).value
 
         // All four MUST remain — the policy refuses to surrender any
         // candidate, so the eviction pass has nothing to remove even

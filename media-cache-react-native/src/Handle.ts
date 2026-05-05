@@ -1,0 +1,462 @@
+import type {
+  CachedMedia,
+  CacheEntry,
+  CacheEvent,
+  DownloadPriority,
+  EventType,
+  GetOptions,
+  NativeMediaCache,
+} from './types';
+
+// ─── Public Handle types ───────────────────────────────────────────────────
+//
+// Mirrors the canonical `DownloadHandle` shape from
+// `packages/media-cache/src/types.ts` — RN gets the same JS surface
+// (awaitable + `on`/`once`/`onChange`/`cancel`/`setPriority` + live state)
+// on top of the existing native bridge. Native parity matrix lives in
+// `MediaCacheKit/Sources/MediaCacheKit/Handle.swift` (Swift) and
+// `mediacache-android/src/main/java/com/mediacache/Handle.kt` (Kotlin).
+
+/**
+ * Lifecycle status for a {@link Handle}. Mirrors `HandleStatus` on
+ * every other binding — same five states, same meaning, so Configurator
+ * snippets and cross-platform tests can compare without translation.
+ */
+export type HandleStatus =
+  | 'idle'
+  | 'loading'
+  | 'cached'
+  | 'failed'
+  | 'cancelled';
+
+/** Live, observable snapshot of a {@link Handle}. */
+export interface HandleState {
+  status: HandleStatus;
+  /** Final entry once `status === 'cached'`; otherwise `null`. */
+  entry: CachedMedia | null;
+  /** Convenience alias for `entry?.src`. */
+  src: string | null;
+  /** Bytes received so far during the active download. */
+  bytesReceived: number;
+  /** Total bytes expected; zero means "unknown". */
+  totalBytes: number;
+  /** Last error if the request failed; cleared on success / retry. */
+  error: Error | null;
+  /**
+   * Monotonic counter incremented on every observable transition.
+   * Lets consumers (e.g. React `useSyncExternalStore`) skip stale
+   * snapshots without comparing field-by-field.
+   */
+  version: number;
+}
+
+/**
+ * Throttling rules for `Handle.on(...)`. ORed gates — any single rule
+ * advancing is enough to deliver. Terminal events
+ * (`downloadCompleted` / `downloadFailed` / `downloadCancelled`)
+ * bypass throttling so consumers never miss the final signal.
+ */
+export interface SubscribeOptions {
+  /** Minimum milliseconds between deliveries. `0` = unthrottled. */
+  every?: number;
+  /** Minimum percent advance between deliveries. `0` = unthrottled. */
+  deltaPercent?: number;
+  /** Minimum byte advance between deliveries. `0` = unthrottled. */
+  deltaBytes?: number;
+  /** Deliver the first event for free (default `true`). */
+  leading?: boolean;
+  /** Always deliver the final terminal event (default `true`). */
+  trailing?: boolean;
+}
+
+const TERMINAL_EVENTS: ReadonlySet<EventType> = new Set<EventType>([
+  'downloadCompleted',
+  'downloadFailed',
+  'downloadCancelled',
+]);
+
+const PRIORITY_MAP: Record<DownloadPriority, number> = {
+  high: 0,
+  normal: 1,
+  low: 2,
+  background: 3,
+};
+
+/**
+ * Wrap a user listener with throttling rules. Mirrors the canonical
+ * implementation in `packages/media-cache/src/download-handle.ts` so
+ * RN's behaviour (leading/trailing semantics, byte/percent/time gates,
+ * terminal-event bypass) is identical bit-for-bit.
+ */
+function makeThrottled(
+  listener: (event: CacheEvent) => void,
+  opts: SubscribeOptions | undefined,
+): (event: CacheEvent) => void {
+  const every = opts?.every ?? 0;
+  const deltaPercent = opts?.deltaPercent ?? 0;
+  const deltaBytes = opts?.deltaBytes ?? 0;
+  const leading = opts?.leading !== false;
+  const trailing = opts?.trailing !== false;
+
+  if (every <= 0 && deltaPercent <= 0 && deltaBytes <= 0) return listener;
+
+  let lastAt = 0;
+  let lastPercent = -Infinity;
+  let lastBytes = -Infinity;
+  let firstSeen = false;
+
+  return (event: CacheEvent) => {
+    if (trailing && TERMINAL_EVENTS.has(event.type)) {
+      listener(event);
+      return;
+    }
+
+    const now = Date.now();
+    if (!firstSeen) {
+      firstSeen = true;
+      if (leading) {
+        lastAt = now;
+        if (event.type === 'downloadProgress') {
+          lastPercent = event.percent ?? lastPercent;
+          lastBytes = event.bytesReceived ?? lastBytes;
+        }
+        listener(event);
+        return;
+      }
+    }
+
+    let allow = false;
+    if (every > 0 && now - lastAt >= every) allow = true;
+    if (!allow && event.type === 'downloadProgress') {
+      const pct = event.percent;
+      const bytes = event.bytesReceived ?? 0;
+      if (deltaPercent > 0 && pct - lastPercent >= deltaPercent) allow = true;
+      if (deltaBytes > 0 && bytes - lastBytes >= deltaBytes) allow = true;
+    }
+    if (!allow) return;
+
+    lastAt = now;
+    if (event.type === 'downloadProgress') {
+      lastPercent = event.percent ?? lastPercent;
+      lastBytes = event.bytesReceived ?? lastBytes;
+    }
+    listener(event);
+  };
+}
+
+interface HandleInit {
+  cache: {
+    instanceId: number;
+    nm: NativeMediaCache;
+    /**
+     * Subscribe to a cache-level event stream. The callback is invoked
+     * for *every* event of the given type — the Handle filters by key.
+     * Returns an unsubscribe function. Implemented by `MediaCache.on`
+     * so we don't reach into the native module directly from here.
+     */
+    subscribe: (
+      type: EventType,
+      cb: (event: CacheEvent) => void,
+    ) => () => void;
+  };
+  url: string;
+  key: string;
+  options: GetOptions;
+  /** Resolves with the `CachedMedia` when the underlying `get()` finishes. */
+  promise: Promise<CachedMedia | null>;
+}
+
+/**
+ * Awaitable + observable handle returned by `MediaCache.get(url)` on
+ * React Native. Implements `PromiseLike<CachedMedia | null>` so callers
+ * can `await cache.get(url)` directly; richer consumers use `.on(...)`,
+ * `.onChange(...)`, `.cancel()`, `.setPriority(...)`, `.state` etc.
+ *
+ * Filtering is JS-side for now: handle-scoped listeners attach to a
+ * cache-level subscription and reject events whose `key !== this.key`.
+ * Once the C++ engine's per-key index is wired through the RN bridge
+ * (parity with `eventEmitter().onForKey` on Swift/Kotlin), this can
+ * upgrade to an O(1) native dispatch without changing the JS API.
+ */
+export class Handle implements PromiseLike<CachedMedia | null> {
+  readonly url: string;
+  readonly key: string;
+
+  private _cache: HandleInit['cache'];
+  private _options: GetOptions;
+  /**
+   * The promise actually exposed via {@link then} — a race between the
+   * native `cache.get()` promise and a cancellation deferred that is
+   * resolved by {@link cancel}. We need this wrapper because the
+   * native bridge's `cancelDownload` is best-effort: on Android the
+   * underlying socket may finish the download anyway, in which case
+   * the native promise still settles successfully, while iOS can take
+   * a few hundred ms to surface the URLSession cancellation. Without
+   * the race, `await handle` after `handle.cancel()` would block on
+   * whichever side is slower — sometimes indefinitely on a paused
+   * download. The deferred always wins on cancel and resolves to
+   * `null`, mirroring the cache-only-miss shape so callers branch on
+   * `handle.status === 'cancelled'` rather than the resolved value.
+   */
+  private _promise: Promise<CachedMedia | null>;
+  private _resolveCancelled: (() => void) | null = null;
+
+  // Live state. `_state` is the source of truth; `_listeners` get fresh
+  // copies on every transition so consumers don't see torn writes.
+  private _state: HandleState = {
+    status: 'idle',
+    entry: null,
+    src: null,
+    bytesReceived: 0,
+    totalBytes: 0,
+    error: null,
+    version: 0,
+  };
+  private _changeListeners = new Set<(state: HandleState) => void>();
+  private _cancelled = false;
+
+  constructor(init: HandleInit) {
+    this._cache = init.cache;
+    this.url = init.url;
+    this.key = init.key;
+    this._options = init.options;
+
+    const cancelDeferred = new Promise<CachedMedia | null>((resolve) => {
+      this._resolveCancelled = () => resolve(null);
+    });
+    this._promise = Promise.race([init.promise, cancelDeferred]);
+    // Swallow the native promise's unhandled-rejection if cancel() wins
+    // the race — consumers observe failures via handle.error / state.
+    init.promise.catch(() => {});
+
+    this._setState({ status: 'loading' });
+
+    // Internal cache-level subscription that mirrors download lifecycle
+    // events into the handle's `state` (so `onChange` / `loading` /
+    // `error` / `entry` work without the caller registering anything).
+    // Filters on `key` because the cache subscription is wide.
+    const unsubLifecycle = this._cache.subscribe('downloadProgress', (e) => {
+      if (e.key !== this.key) return;
+      this._setState({
+        bytesReceived: e.bytesReceived ?? this._state.bytesReceived,
+        totalBytes: e.totalBytes ?? this._state.totalBytes,
+      });
+    });
+
+    void init.promise.then(
+      (entry) => {
+        unsubLifecycle();
+        if (this._cancelled) return;
+        if (entry) {
+          this._setState({
+            status: 'cached',
+            entry,
+            src: entry.src,
+          });
+        } else {
+          // `null` from `cache.get` only happens for `cache-only`
+          // misses — treat as failed so Handle consumers can branch
+          // on `.error` rather than silently observing `idle` forever.
+          this._setState({
+            status: 'failed',
+            error: new Error('cache-only miss'),
+          });
+        }
+      },
+      (err: Error) => {
+        unsubLifecycle();
+        if (this._cancelled) return;
+        this._setState({ status: 'failed', error: err });
+      },
+    );
+  }
+
+  // ─── Awaitable ───────────────────────────────────────────────────────────
+
+  then<T1 = CachedMedia | null, T2 = never>(
+    onFulfilled?:
+      | ((value: CachedMedia | null) => T1 | PromiseLike<T1>)
+      | null,
+    onRejected?: ((reason: Error) => T2 | PromiseLike<T2>) | null,
+  ): PromiseLike<T1 | T2> {
+    return this._promise.then(onFulfilled, onRejected);
+  }
+
+  /** Convenience alias for `(await this).?.src ?? null`. */
+  async src(): Promise<string | null> {
+    const e = await this._promise;
+    return e?.src ?? null;
+  }
+
+  /** Convenience alias for the resolved entry; `null` on cache-only miss. */
+  async entry(): Promise<CachedMedia | null> {
+    return this._promise;
+  }
+
+  // ─── Live state ─────────────────────────────────────────────────────────
+
+  get state(): HandleState {
+    return this._state;
+  }
+
+  get status(): HandleStatus {
+    return this._state.status;
+  }
+
+  get loading(): boolean {
+    return this._state.status === 'loading';
+  }
+
+  get error(): Error | null {
+    return this._state.error;
+  }
+
+  /**
+   * Subscribe to state transitions. Fires *immediately* with the
+   * current state so consumers don't need to bootstrap separately,
+   * then again on every `version` bump. Returns an unsubscribe.
+   */
+  onChange(listener: (state: HandleState) => void): () => void {
+    this._changeListeners.add(listener);
+    listener(this._state);
+    return () => {
+      this._changeListeners.delete(listener);
+    };
+  }
+
+  // ─── Lifecycle control ──────────────────────────────────────────────────
+
+  cancel(): void {
+    if (this._cancelled) return;
+    this._cancelled = true;
+    void this._cache.nm.cancelDownload(this._cache.instanceId, this.key)
+      .catch(() => {
+        // The native side may have already finalised the download;
+        // there's no useful action to take from JS.
+      });
+    this._setState({
+      status: 'cancelled',
+      error: new Error('cancelled'),
+    });
+    // Unblock any `await handle` callers — see _promise comment.
+    this._resolveCancelled?.();
+    this._resolveCancelled = null;
+  }
+
+  /**
+   * Reprioritise an in-flight download. No-op when the bridge is too
+   * old to expose `setPriority` (older builds without the unified
+   * Handle API) — calls fall through silently to keep app code
+   * forward-compatible.
+   */
+  setPriority(priority: DownloadPriority): void {
+    const fn = this._cache.nm.setPriority;
+    if (typeof fn !== 'function') return;
+    void fn(this._cache.instanceId, this.key, PRIORITY_MAP[priority])
+      .catch(() => {});
+  }
+
+  // ─── Per-handle event subscription ──────────────────────────────────────
+
+  /**
+   * Per-key event subscription with throttling. Filters cache-level
+   * events down to this handle's `key`. Listeners registered for
+   * terminal events (`downloadCompleted` / `downloadFailed` /
+   * `downloadCancelled`) are torn down right after they fire so
+   * short-lived handles don't leak listeners.
+   */
+  on(
+    eventType: EventType,
+    listener: (event: CacheEvent) => void,
+    options?: SubscribeOptions,
+  ): () => void {
+    const throttled = makeThrottled(listener, options);
+
+    let off: (() => void) | null = null;
+    const wrapped = (event: CacheEvent) => {
+      if (event.key !== this.key) return;
+      throttled(event);
+      if (TERMINAL_EVENTS.has(event.type) && off) {
+        const f = off;
+        off = null;
+        f();
+      }
+    };
+
+    off = this._cache.subscribe(eventType, wrapped);
+    return () => {
+      const f = off;
+      off = null;
+      if (f) f();
+    };
+  }
+
+  /**
+   * Promise-based companion to `on(...)`. Resolves with the next event
+   * of the given type for this handle's key, or rejects if `signal`
+   * aborts or `timeoutMs` elapses.
+   */
+  once(
+    eventType: EventType,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ): Promise<CacheEvent> {
+    return new Promise<CacheEvent>((resolve, reject) => {
+      if (options?.signal?.aborted) {
+        reject(new Error('once() aborted'));
+        return;
+      }
+
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const off = this.on(eventType, (event) => {
+        cleanup();
+        resolve(event);
+      });
+
+      const onAbort = () => {
+        cleanup();
+        reject(new Error('once() aborted'));
+      };
+      const cleanup = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        options?.signal?.removeEventListener('abort', onAbort);
+        off();
+      };
+
+      options?.signal?.addEventListener('abort', onAbort, { once: true });
+      if (options?.timeoutMs && options.timeoutMs > 0) {
+        timer = setTimeout(() => {
+          cleanup();
+          reject(new Error(`once("${eventType}") timed out after ${options.timeoutMs}ms`));
+        }, options.timeoutMs);
+      }
+    });
+  }
+
+  // ─── Internal ───────────────────────────────────────────────────────────
+
+  private _setState(patch: Partial<HandleState>): void {
+    this._state = {
+      ...this._state,
+      ...patch,
+      version: this._state.version + 1,
+    };
+    if (this._changeListeners.size === 0) return;
+    // Snapshot listeners so a listener that mutates the set
+    // (e.g. unsubscribes itself) doesn't reorder the iteration.
+    for (const l of [...this._changeListeners]) {
+      try {
+        l(this._state);
+      } catch {
+        // Listener errors must not crash the cache event loop.
+      }
+    }
+  }
+}
+
+/** @internal Used by `MediaCache.get` to construct a Handle. */
+export function createHandle(init: HandleInit): Handle {
+  return new Handle(init);
+}
+
+/** @internal Re-exported for tests so we don't have to expose CacheEntry. */
+export type { CacheEntry };

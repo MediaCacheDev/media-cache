@@ -3,6 +3,7 @@ import type {
   CachedMedia,
   CacheStrategy,
   Fetcher,
+  FetcherInit,
   Priority,
   StorageAdapter,
   CacheRequestOptions,
@@ -24,6 +25,119 @@ import {
 } from "./errors.js";
 
 const log = createNamespacedLogger("strategy");
+
+/**
+ * Build the `init.onProgress` callback wired into the fetcher when at
+ * least one listener has subscribed for `downloadProgress` on this key.
+ *
+ * Adapters that have native byte-progress (XHR `onprogress`, axios
+ * `onDownloadProgress`, RN bridge fetchers) call this from inside the
+ * fetcher; the forwarder both records that the adapter took ownership of
+ * progress (`delivered()` flips to `true`) AND emits the cache event so
+ * `cache.on(...)` / `handle.on(...)` subscribers receive it.
+ *
+ * When `delivered()` is `true` after the fetcher resolves, the cache reads
+ * the body via `arrayBuffer()` instead of running its own chunked stream
+ * loop — saving a per-chunk read/await pair and (for RN/Capacitor bridge
+ * fetchers) the JS↔native serialisation hop on every chunk.
+ */
+function makeProgressForwarder(
+  emitter: CacheEventEmitter,
+  key: string,
+  url: string,
+): {
+  onProgress: NonNullable<FetcherInit["onProgress"]>;
+  delivered: () => boolean;
+} {
+  let delivered = false;
+  return {
+    onProgress: (e) => {
+      delivered = true;
+      emitter.emit({
+        type: "downloadProgress",
+        timestamp: Date.now(),
+        key,
+        url,
+        bytesReceived: e.bytesReceived,
+        totalBytes: e.totalBytes,
+        percent: e.totalBytes ? e.bytesReceived / e.totalBytes : null,
+      });
+    },
+    delivered: () => delivered,
+  };
+}
+
+/**
+ * Read a response body, optionally streaming progress as `downloadProgress`
+ * events to the emitter. Gated on `hasListenersFor("downloadProgress", key)`
+ * so callers pay zero overhead when nobody is listening — neither the
+ * streaming reader nor the per-chunk event allocation.
+ *
+ * Falls back to `response.arrayBuffer()` when:
+ *   • no listeners are subscribed for this key,
+ *   • the fetcher already drove progress via `init.onProgress`
+ *     (`fetcherDeliveredProgress === true`),
+ *   • the response has no readable body (HEAD / opaque / Node-fetch with
+ *     no `body` polyfill), or
+ *   • `getReader()` throws (locked, unsupported runtime).
+ *
+ * `Content-Length` drives `totalBytes` / `percent` on each event; when the
+ * server omits it (chunked transfer encoding), `totalBytes` is null and
+ * `percent` is null.
+ */
+async function readBodyWithProgress(
+  response: Response,
+  key: string,
+  url: string,
+  emitter: CacheEventEmitter,
+  fetcherDeliveredProgress: boolean,
+): Promise<ArrayBuffer> {
+  if (fetcherDeliveredProgress) return response.arrayBuffer();
+  if (!emitter.hasListenersFor("downloadProgress", key)) {
+    return response.arrayBuffer();
+  }
+  const body = response.body;
+  if (!body) return response.arrayBuffer();
+
+  let reader: ReadableStreamDefaultReader<Uint8Array>;
+  try {
+    reader = body.getReader();
+  } catch {
+    return response.arrayBuffer();
+  }
+
+  const cl = response.headers.get("Content-Length");
+  const totalBytes = cl ? parseInt(cl, 10) || null : null;
+
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      chunks.push(value);
+      received += value.byteLength;
+      emitter.emit({
+        type: "downloadProgress",
+        timestamp: Date.now(),
+        key,
+        url,
+        bytesReceived: received,
+        totalBytes,
+        percent: totalBytes ? received / totalBytes : null,
+      });
+    }
+  }
+
+  // Concatenate without an extra allocation by sizing the destination once.
+  const out = new Uint8Array(received);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.byteLength;
+  }
+  return out.buffer;
+}
 
 export interface StrategyContext {
   storage: StorageAdapter;
@@ -263,6 +377,13 @@ async function networkOnly(
 
   const retryOptions = resolveRetryOptions(fctx.retry, undefined);
 
+  // Wire `init.onProgress` only when at least one listener has subscribed
+  // for this key — saves the closure allocation when nobody cares. Adapters
+  // that natively expose progress (XHR, RN bridges) call it; otherwise we
+  // fall back to streaming `response.body` ourselves in `readBodyWithProgress`.
+  const wantProgress = ctx.emitter.hasListenersFor("downloadProgress", key);
+  const progress = wantProgress ? makeProgressForwarder(ctx.emitter, key, url) : null;
+
   let response: Response;
   const fetchStart = performance.now();
   try {
@@ -274,6 +395,7 @@ async function networkOnly(
         body: options.body as BodyInit | undefined,
         signal: options.signal,
         credentials,
+        onProgress: progress?.onProgress,
       });
       if (!resp.ok && isRetryableStatus(resp.status)) {
         throw new HttpError(resp.status, url);
@@ -319,7 +441,15 @@ async function networkOnly(
 
   let cachedRead: Promise<ArrayBuffer> | null = null;
   function readOnce(): Promise<ArrayBuffer> {
-    if (!cachedRead) cachedRead = response.arrayBuffer();
+    if (!cachedRead) {
+      cachedRead = readBodyWithProgress(
+        response,
+        key,
+        url,
+        ctx.emitter,
+        progress?.delivered() ?? false,
+      );
+    }
     return cachedRead;
   }
 
@@ -432,6 +562,11 @@ async function doFetchAndStoreLeader(
 
   const retryOptions = resolveRetryOptions(fctx.retry, undefined);
 
+  // See `networkOnly` for the rationale: only build the forwarder when
+  // someone is listening for `downloadProgress` on this key.
+  const wantProgress = ctx.emitter.hasListenersFor("downloadProgress", key);
+  const progress = wantProgress ? makeProgressForwarder(ctx.emitter, key, url) : null;
+
   let response: Response;
   const fetchStart = performance.now();
   try {
@@ -442,6 +577,7 @@ async function doFetchAndStoreLeader(
         headers,
         body: options.body as BodyInit | undefined,
         signal: options.signal,
+        onProgress: progress?.onProgress,
         credentials,
       });
 
@@ -522,7 +658,13 @@ async function doFetchAndStoreLeader(
 
   const contentLength = response.headers.get("Content-Length");
   const totalBytes = contentLength ? parseInt(contentLength, 10) : null;
-  const data = await response.arrayBuffer();
+  const data = await readBodyWithProgress(
+    response,
+    key,
+    url,
+    ctx.emitter,
+    progress?.delivered() ?? false,
+  );
 
   // Content-Length verification
   if (totalBytes !== null && data.byteLength !== totalBytes) {

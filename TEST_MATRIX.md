@@ -684,6 +684,30 @@ passes above are designed to catch.
 | **Download queue / priority** | ➖ (DownloadManager) | ✅ queue.test (5 cases) |
 | **DownloadHandle (thenable)** | ➖ | ✅ download-handle.test (18 cases) |
 
+### 15c. Unified Handle surface — cross-platform parity (2026-05-05)
+
+`cache.get(...)` returns a Handle (awaitable + observable) on every
+binding except Flutter, where `cache.get(...)` keeps the
+`Future<CachedMedia?>` shape and `cache.getLive(...)` returns the
+Handle. The split is deliberate: Dart's `await` is not extensible, so a
+Handle-returning `cache.get` would force every existing
+`await cache.get(url)` caller to migrate to
+`(await cache.get(url).asFuture)`. See README §"Handle —
+`cache.get(...)` cross-platform surface" for the full migration table.
+
+| Surface | JS core | RN | Capacitor / Ionic | iOS Swift | Android Kotlin | Flutter |
+|---|---|---|---|---|---|---|
+| `cache.get` returns Handle | ✅ extends `Promise<CachedMedia>` | ✅ PromiseLike | ✅ PromiseLike | ✅ class (`.value`) | ✅ class (`.await()`) | ➖ returns `Future<CachedMedia?>` |
+| `cache.getLive` returns Handle | ➖ (`get` already does) | ➖ | ➖ | ➖ | ➖ | ✅ `DownloadHandle` (also `getHandle()` alias) |
+| `handle.on(eventType, opts)` (per-key) | ✅ download-handle.test + `e2e/handle-events.spec.ts` (Playwright, 12 cases) | ✅ Handle.test (RN unit) + this round's E2E | ✅ this round's E2E (web) | ✅ HandleTests.swift | ✅ HandleE2ETest.kt | ✅ this round's integration_test |
+| `handle.once(eventType, opts)` | ✅ | ✅ | ✅ | ✅ AsyncStream-based | ✅ suspend | ➖ (use `.on` + `Completer`) |
+| `handle.onChange(state)` | ✅ | ✅ | ✅ | ✅ Combine `statePublisher` | ✅ `StateFlow<HandleState>` | ✅ `Stream<HandleState>` |
+| `handle.cancel()` | ✅ | ✅ | ✅ (web: tracks in-flight handle) | ✅ | ✅ | ✅ |
+| `handle.setPriority(p)` | ✅ | ✅ (RN bridge) | ✅ (web: forwards to `DownloadHandle.setPriority`) | ✅ (`MCNativeCache::setPriority`) | ✅ (JNI `setPriority`) | ✅ (channel; FFI desktop is documented no-op) |
+| Throttling (`every`/`deltaPercent`/`deltaBytes`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Terminal-event auto-teardown | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `bytesReceived` / `totalBytes` on `CacheEvent` | ✅ | ✅ wire | ✅ wire (iOS, Android, web) | ✅ | ✅ (`KeyedEventCallback`) | ✅ |
+
 ---
 
 ## 15b. Authentication, Cookies & Custom Headers

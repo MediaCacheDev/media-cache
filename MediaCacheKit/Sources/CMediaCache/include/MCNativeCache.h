@@ -87,6 +87,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, readonly) NSString *key;
 @property (nonatomic, readonly) int64_t sizeBytes;
 @property (nonatomic, readonly) double percent;
+/// Bytes received so far. Populated on `DownloadProgress` events.
+/// `0` on non-download events or when the source can't report bytes.
+@property (nonatomic, readonly) int64_t bytesReceived;
+/// Total bytes (Content-Length). `0` = unknown (chunked transfer
+/// encoding / server omitted Content-Length).
+@property (nonatomic, readonly) int64_t totalBytes;
 @end
 
 typedef void(^MCEventHandler)(MCCacheEvent *event);
@@ -217,6 +223,29 @@ NS_SWIFT_NAME(putFromPath(_:srcPath:move:options:));
 
 - (MCCancellable)on:(int32_t)eventType handler:(MCEventHandler)handler;
 
+/// Per-key event subscription — fires only when `event.key` equals `key`.
+/// Backed by the C++ EventEmitter's `Map<type, Map<key, listeners>>`
+/// index — emit fan-out is a single hash lookup, no key comparison runs
+/// in the hot path. Used by Swift `Handle.on(_:handler:)`.
+- (MCCancellable)onForKey:(NSString *)key
+                eventType:(int32_t)eventType
+                  handler:(MCEventHandler)handler
+NS_SWIFT_NAME(onForKey(_:eventType:handler:));
+
+/// Producer-side gate: returns YES when at least one cache-level OR
+/// per-key listener is registered for `(eventType, key)`. Lets host code
+/// skip building expensive event payloads when nobody is listening.
+- (BOOL)hasListenersForKey:(NSString *)key
+                 eventType:(int32_t)eventType
+NS_SWIFT_NAME(hasListenersForKey(_:eventType:));
+
+/// Resolve the cache key for `url + options` without dispatching a fetch.
+/// Used by `Handle` to attach per-key listeners *before* `get()` so a
+/// fast hit/miss can't fire events between the two calls.
+- (NSString *)cacheKeyForUrl:(NSString *)url
+                     options:(nullable MCGetOptions *)opts
+NS_SWIFT_NAME(cacheKey(forUrl:options:));
+
 - (NSArray<MCByteRange *> *)bufferedRangesForKey:(NSString *)key;
 
 - (void)enqueueDownloadWithKey:(NSString *)key url:(NSString *)url
@@ -224,6 +253,13 @@ NS_SWIFT_NAME(putFromPath(_:srcPath:move:options:));
                       priority:(int32_t)priority;
 - (void)cancelDownload:(NSString *)key;
 - (void)cancelAllDownloads;
+
+/**
+ * Re-prioritise an in-flight download. `priority` is the raw
+ * `mediacache::DownloadPriority` enum value (0=high, 1=normal, 2=low,
+ * 3=background). No-op when `key` has no active download.
+ */
+- (void)setPriority:(NSString *)key priority:(int32_t)priority;
 
 - (nullable NSData *)readBlockingKey:(NSString *)key start:(int64_t)start end:(int64_t)end;
 - (nullable NSData *)readBlockingKey:(NSString *)key start:(int64_t)start end:(int64_t)end timeoutMs:(int64_t)timeoutMs;

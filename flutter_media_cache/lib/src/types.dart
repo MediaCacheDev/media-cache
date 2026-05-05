@@ -740,11 +740,26 @@ class CacheEvent {
   final int sizeBytes;
   final double percent;
 
+  /// Bytes received so far for the in-flight download. Populated on
+  /// `downloadProgress`; zero on every other event type. Mirrors the
+  /// field on the canonical JS / Swift / Kotlin / RN `CacheEvent`.
+  /// Carried so [DownloadHandle.on] and its throttler can byte-delta
+  /// gate without a second round-trip.
+  final int bytesReceived;
+
+  /// Total bytes expected for the download (from `Content-Length`).
+  /// Zero when the server didn't advertise a size — handle consumers
+  /// should treat zero as "unknown total". Same parity rationale as
+  /// [bytesReceived].
+  final int totalBytes;
+
   const CacheEvent({
     required this.type,
     required this.key,
     required this.sizeBytes,
     required this.percent,
+    this.bytesReceived = 0,
+    this.totalBytes = 0,
   });
 }
 
@@ -870,6 +885,12 @@ enum HandleStatus {
   revalidating,
   revalidated,
   error,
+
+  /// Cancelled by an explicit `handle.cancel()` call. Distinct from
+  /// [error] so consumers can branch on user-driven aborts vs. network
+  /// failures. Mirrors the `cancelled` / `failed` split on Swift, Kotlin,
+  /// JS, and React Native.
+  cancelled,
 }
 
 HandleStatus parseHandleStatus(String s) {
@@ -903,12 +924,31 @@ class HandleState {
   /// (web React/Vue/Solid/Svelte/Angular, React Native, Capacitor).
   final CachedMedia? entry;
 
+  /// Bytes received so far during the active download. Populated from
+  /// `downloadProgress` events. Zero on the initial state and after a
+  /// successful cache-hit (no download fires).
+  final int bytesReceived;
+
+  /// Total bytes expected for the download (from `Content-Length`).
+  /// Zero when the server didn't advertise a size — UI consumers
+  /// should branch on `totalBytes > 0` before computing a ratio.
+  final int totalBytes;
+
+  /// Monotonic counter incremented on every observable transition.
+  /// Lets `onChange` consumers (e.g. a `StatefulWidget`) skip stale
+  /// snapshots without comparing field-by-field. Mirrors the
+  /// `version` field on the JS / Swift / Kotlin / RN handle states.
+  final int version;
+
   const HandleState({
     this.src,
     this.status = HandleStatus.idle,
     this.loading = false,
     this.error,
     this.entry,
+    this.bytesReceived = 0,
+    this.totalBytes = 0,
+    this.version = 0,
   });
 
   HandleState copyWith({
@@ -917,6 +957,9 @@ class HandleState {
     bool? loading,
     String? error,
     CachedMedia? entry,
+    int? bytesReceived,
+    int? totalBytes,
+    int? version,
   }) {
     return HandleState(
       src: src ?? this.src,
@@ -924,7 +967,44 @@ class HandleState {
       loading: loading ?? this.loading,
       error: error ?? this.error,
       entry: entry ?? this.entry,
+      bytesReceived: bytesReceived ?? this.bytesReceived,
+      totalBytes: totalBytes ?? this.totalBytes,
+      version: version ?? this.version,
     );
   }
+}
+
+/// Throttling rules for [DownloadHandle.on]. ORed gates — any single
+/// rule advancing is enough to deliver. Terminal events
+/// (`downloadCompleted` / `downloadFailed` / `downloadCancelled`)
+/// bypass throttling so consumers never miss the final signal.
+///
+/// Mirrors `SubscribeOptions` on Swift / Kotlin / RN and
+/// `HandleSubscribeOptions` in the canonical JS package — same field
+/// names, same defaults, same semantics. Cross-platform tests compare
+/// directly without translation.
+class SubscribeOptions {
+  /// Minimum milliseconds between deliveries. `0` = unthrottled.
+  final int every;
+
+  /// Minimum percent advance between deliveries. `0` = unthrottled.
+  final double deltaPercent;
+
+  /// Minimum byte advance between deliveries. `0` = unthrottled.
+  final int deltaBytes;
+
+  /// Deliver the first event for free (default `true`).
+  final bool leading;
+
+  /// Always deliver the final terminal event (default `true`).
+  final bool trailing;
+
+  const SubscribeOptions({
+    this.every = 0,
+    this.deltaPercent = 0,
+    this.deltaBytes = 0,
+    this.leading = true,
+    this.trailing = true,
+  });
 }
 

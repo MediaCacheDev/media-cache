@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 #include <functional>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 #include <cstdint>
@@ -24,6 +25,38 @@ struct HttpResponse {
 
 using HeadersCallback = std::function<void(int statusCode,
     const std::unordered_map<std::string, std::string>& headers)>;
+
+/**
+ * Case-insensitive header lookup. HTTP header names are case-insensitive
+ * by RFC 7230 §3.2, but our `headers` map is a plain
+ * `unordered_map<string, string>` (case-sensitive) so different platform
+ * adapters can — and do — emit headers with different casings:
+ *
+ *   • CFNetwork / NSURLSession typically lowercase ("content-length")
+ *   • OkHttp lowercases on HTTP/2, mixed-case on HTTP/1.1
+ *   • libcurl preserves the server's casing verbatim
+ *   • cURL via mock fixtures often uses the canonical "Content-Length"
+ *
+ * Use this helper anywhere we read a known header by name. It tries:
+ *   1. exact match  (free O(1) hit on the common path)
+ *   2. lowercased   (free O(1) hit on the second-most-common path)
+ *   3. brute-force scan with per-key tolower (covers anything else).
+ *
+ * `findHeader` returns the value or `nullopt` if the header is absent;
+ * `getHeader` returns the value or an empty string for ergonomic call
+ * sites that don't care about the absent-vs-empty distinction.
+ */
+std::optional<std::string> findHeader(
+    const std::unordered_map<std::string, std::string>& headers,
+    const std::string& name);
+
+std::string getHeader(
+    const std::unordered_map<std::string, std::string>& headers,
+    const std::string& name);
+
+bool hasHeader(
+    const std::unordered_map<std::string, std::string>& headers,
+    const std::string& name);
 
 class PlatformHttp {
 public:

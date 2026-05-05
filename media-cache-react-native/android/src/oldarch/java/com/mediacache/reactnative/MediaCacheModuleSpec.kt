@@ -34,6 +34,8 @@ abstract class MediaCacheModuleSpec(context: ReactApplicationContext) : ReactCon
     abstract fun sync(instanceId: Double, removeOrphans: Boolean, promise: Promise)
     abstract fun cancelDownload(instanceId: Double, key: String, promise: Promise)
     abstract fun cancelAllDownloads(instanceId: Double, promise: Promise)
+    abstract fun setPriority(instanceId: Double, key: String, priority: Double, promise: Promise)
+    abstract fun resolveCacheKey(instanceId: Double, url: String, options: ReadableMap, promise: Promise)
     abstract fun createVideoSource(instanceId: Double, key: String, url: String, promise: Promise)
     abstract fun on(instanceId: Double, eventType: Double, promise: Promise)
     abstract fun removeListener(instanceId: Double, id: Double)

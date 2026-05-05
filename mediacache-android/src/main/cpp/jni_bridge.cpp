@@ -590,6 +590,20 @@ Java_com_mediacache_NativeBridge_cancelAllDownloads(JNIEnv*, jobject, jlong ptr)
     toCache(ptr)->cancelAllDownloads();
 }
 
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_setPriority(
+    JNIEnv* env, jobject, jlong ptr, jstring key, jint priority) {
+    // Reprioritize an in-flight download. Mirrors
+    // `MCNativeCache.setPriority(_:priority:)` on iOS and the JS
+    // `Handle.setPriority(...)`. The C++ engine clamps `priority` into
+    // its valid `DownloadPriority` range, so any out-of-range value is
+    // safe — we just hand the int through verbatim.
+    auto* cache = toCache(ptr);
+    const char* keyStr = env->GetStringUTFChars(key, nullptr);
+    cache->setPriority(keyStr, static_cast<mediacache::DownloadPriority>(priority));
+    env->ReleaseStringUTFChars(key, keyStr);
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_mediacache_NativeBridge_getStatsJSON(JNIEnv* env, jobject, jlong ptr) {
     auto* cache = toCache(ptr);
@@ -981,6 +995,76 @@ Java_com_mediacache_NativeBridge_onEvent(JNIEnv* env, jobject, jlong ptr,
     return listenerId;
 }
 
+// Cache-level subscription that delivers the *full* event shape via the
+// `KeyedEventCallback` JVM interface (adds `bytesReceived` /
+// `totalBytes`). Functionally identical to `onEvent` apart from the
+// callback signature — exposed so the React Native bridge and the
+// `Handle` facade can subscribe through the richer marshalling without
+// a parallel native path.
+JNIEXPORT jint JNICALL
+Java_com_mediacache_NativeBridge_onEventKeyed(JNIEnv* env, jobject, jlong ptr,
+                                              jint eventType, jobject callback) {
+    if (!g_jvm) env->GetJavaVM(&g_jvm);
+
+    auto* cache = toCache(ptr);
+    jobject globalCallback = env->NewGlobalRef(callback);
+    jclass cls = env->GetObjectClass(callback);
+    // `KeyedEventCallback.onEvent(type, key, sizeBytes, percent, bytesReceived, totalBytes)`
+    jmethodID method = env->GetMethodID(cls, "onEvent", "(ILjava/lang/String;JDJJ)V");
+    env->DeleteLocalRef(cls);
+
+    int listenerId;
+    {
+        std::lock_guard<std::mutex> lock(g_listenerMutex);
+        listenerId = g_nextListenerId++;
+    }
+
+    auto unsub = cache->on(static_cast<mediacache::EventType>(eventType),
+        [globalCallback, method](const mediacache::CacheEvent& event) {
+            JNIEnv* env = nullptr;
+            bool attached = false;
+            int status = g_jvm->GetEnv((void**)&env, JNI_VERSION_1_6);
+            if (status == JNI_EDETACHED) {
+                g_jvm->AttachCurrentThread(&env, nullptr);
+                attached = true;
+            }
+            if (!env) return;
+
+            jstring key = env->NewStringUTF(event.key.c_str());
+            env->CallVoidMethod(globalCallback, method,
+                static_cast<jint>(event.type), key,
+                static_cast<jlong>(event.sizeBytes), event.percent,
+                static_cast<jlong>(event.bytesReceived),
+                static_cast<jlong>(event.totalBytes));
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            env->DeleteLocalRef(key);
+
+            if (attached) g_jvm->DetachCurrentThread();
+        });
+
+    {
+        std::lock_guard<std::mutex> lock(g_listenerMutex);
+        g_unsubscribers[listenerId] = [unsub = std::move(unsub), globalCallback]() {
+            unsub();
+            JNIEnv* env = nullptr;
+            if (g_jvm) {
+                bool attached = false;
+                int status = g_jvm->GetEnv((void**)&env, JNI_VERSION_1_6);
+                if (status == JNI_EDETACHED) {
+                    g_jvm->AttachCurrentThread(&env, nullptr);
+                    attached = true;
+                }
+                if (env) {
+                    env->DeleteGlobalRef(globalCallback);
+                    if (attached) g_jvm->DetachCurrentThread();
+                }
+            }
+        };
+    }
+
+    return listenerId;
+}
+
 JNIEXPORT void JNICALL
 Java_com_mediacache_NativeBridge_removeEvent(JNIEnv*, jobject, jlong, jint listenerId) {
     std::lock_guard<std::mutex> lock(g_listenerMutex);
@@ -989,6 +1073,119 @@ Java_com_mediacache_NativeBridge_removeEvent(JNIEnv*, jobject, jlong, jint liste
         it->second();
         g_unsubscribers.erase(it);
     }
+}
+
+// ─── Per-key event subscription ───────────────────────────────────────────
+//
+// Mirrors the iOS shim's `onForKey:` method. Backed by the C++
+// `EventEmitter::onForKey` indexed map so emit fan-out is O(1) by key.
+// The returned listener id reuses the same `g_unsubscribers` table as
+// `onEvent`, so `removeEvent` works for both subscription kinds.
+
+JNIEXPORT jint JNICALL
+Java_com_mediacache_NativeBridge_onEventForKey(
+        JNIEnv* env, jobject, jlong ptr,
+        jstring key, jint eventType, jobject callback) {
+    if (!g_jvm) env->GetJavaVM(&g_jvm);
+
+    auto* cache = toCache(ptr);
+    jobject globalCallback = env->NewGlobalRef(callback);
+    jclass cls = env->GetObjectClass(callback);
+    // `KeyedEventCallback.onEvent(type, key, sizeBytes, percent, bytesReceived, totalBytes)`
+    jmethodID method = env->GetMethodID(cls, "onEvent", "(ILjava/lang/String;JDJJ)V");
+    env->DeleteLocalRef(cls);
+
+    int listenerId;
+    {
+        std::lock_guard<std::mutex> lock(g_listenerMutex);
+        listenerId = g_nextListenerId++;
+    }
+
+    const char* keyChars = env->GetStringUTFChars(key, nullptr);
+    std::string keyStr(keyChars ? keyChars : "");
+    env->ReleaseStringUTFChars(key, keyChars);
+
+    auto unsub = cache->eventEmitter().onForKey(
+        static_cast<mediacache::EventType>(eventType),
+        keyStr,
+        [globalCallback, method](const mediacache::CacheEvent& event) {
+            JNIEnv* env = nullptr;
+            bool attached = false;
+            int status = g_jvm->GetEnv((void**)&env, JNI_VERSION_1_6);
+            if (status == JNI_EDETACHED) {
+                g_jvm->AttachCurrentThread(&env, nullptr);
+                attached = true;
+            }
+            if (!env) return;
+
+            jstring key = env->NewStringUTF(event.key.c_str());
+            env->CallVoidMethod(globalCallback, method,
+                static_cast<jint>(event.type), key,
+                static_cast<jlong>(event.sizeBytes), event.percent,
+                static_cast<jlong>(event.bytesReceived),
+                static_cast<jlong>(event.totalBytes));
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            env->DeleteLocalRef(key);
+
+            if (attached) g_jvm->DetachCurrentThread();
+        });
+
+    {
+        std::lock_guard<std::mutex> lock(g_listenerMutex);
+        g_unsubscribers[listenerId] = [unsub = std::move(unsub), globalCallback]() {
+            unsub();
+            JNIEnv* env = nullptr;
+            if (g_jvm) {
+                bool attached = false;
+                int status = g_jvm->GetEnv((void**)&env, JNI_VERSION_1_6);
+                if (status == JNI_EDETACHED) {
+                    g_jvm->AttachCurrentThread(&env, nullptr);
+                    attached = true;
+                }
+                if (env) {
+                    env->DeleteGlobalRef(globalCallback);
+                    if (attached) g_jvm->DetachCurrentThread();
+                }
+            }
+        };
+    }
+
+    return listenerId;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_mediacache_NativeBridge_hasListenersForKey(
+        JNIEnv* env, jobject, jlong ptr, jstring key, jint eventType) {
+    auto* cache = toCache(ptr);
+    const char* keyChars = env->GetStringUTFChars(key, nullptr);
+    std::string keyStr(keyChars ? keyChars : "");
+    env->ReleaseStringUTFChars(key, keyChars);
+    return cache->eventEmitter().hasListenersFor(
+        static_cast<mediacache::EventType>(eventType), keyStr) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_mediacache_NativeBridge_resolveCacheKey(
+        JNIEnv* env, jobject, jlong ptr, jstring url,
+        jstring cacheKey, jint includeQueryString) {
+    auto* cache = toCache(ptr);
+
+    const char* urlChars = env->GetStringUTFChars(url, nullptr);
+    std::string urlStr(urlChars ? urlChars : "");
+    env->ReleaseStringUTFChars(url, urlChars);
+
+    mediacache::GetOptions opts;
+    if (cacheKey) {
+        const char* ckChars = env->GetStringUTFChars(cacheKey, nullptr);
+        opts.cacheKey = ckChars ? ckChars : "";
+        env->ReleaseStringUTFChars(cacheKey, ckChars);
+    }
+    // C++ uses -1/0/1 sentinel (`-1` = inherit cache default). Forward
+    // verbatim — the Kotlin caller passes the same convention.
+    opts.includeQueryString = static_cast<int>(includeQueryString);
+
+    std::string resolved = cache->resolveCacheKey(urlStr, opts);
+    return env->NewStringUTF(resolved.c_str());
 }
 
 // --- Connectivity ---

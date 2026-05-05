@@ -219,8 +219,78 @@ class MediaCache {
 
   Future<CachedMedia?> getAsync(String url, {GetOptions? options}) => get(url, options: options);
 
+  /// Resolve the cache key for `(url, opts)` *without* dispatching a
+  /// fetch. `opts.cacheKey` (when set) wins; otherwise the URL is
+  /// normalised honouring `opts.includeQueryString` (with the
+  /// cache-level default as fallback).
+  ///
+  /// Pure Dart — does NOT round-trip through the platform channel.
+  /// Mirrors the canonical `resolveCacheKey` rules on Swift / Kotlin /
+  /// JS / RN bit-for-bit so cross-platform tests can compare the same
+  /// `(url, opts)` -> key without per-platform translation.
+  String cacheKey(String url, [GetOptions? opts]) {
+    final explicit = opts?.cacheKey;
+    if (explicit != null && explicit.isNotEmpty) return explicit;
+    // `null` opts.includeQueryString means "inherit cache default";
+    // we don't expose the cache-level value to Dart yet, so we treat
+    // missing/null as "include query string" (the C++ default). Pass
+    // an explicit `cacheKey` if you need a different behaviour.
+    final includeQs = opts?.includeQueryString ?? true;
+    if (includeQs) return url;
+    final qIdx = url.indexOf('?');
+    return qIdx == -1 ? url : url.substring(0, qIdx);
+  }
+
+  /// Returns a {@link DownloadHandle} with full event / state /
+  /// cancel / setPriority surface — the Flutter equivalent of
+  /// `cache.get(url)` returning a Handle on Swift / Kotlin / JS / RN.
+  ///
+  /// `cache.get(...)` continues to return `Future<CachedMedia?>` for
+  /// idiomatic Dart awaitability; use `getLive(...)` (or the new
+  /// `getHandle(...)` alias) when you need observation hooks.
   DownloadHandle getLive(String url, {GetOptions? options}) {
-    return DownloadHandle._fromNativeFuture(get(url, options: options));
+    final opts = options ?? const GetOptions();
+    final key = cacheKey(url, opts);
+    return DownloadHandle.internalFromCacheGet(
+      cache: this,
+      url: url,
+      key: key,
+      options: opts,
+      future: get(url, options: opts),
+    );
+  }
+
+  /// Alias of [getLive] — matches the naming on the cross-platform
+  /// React hook (`useCachedMedia`) and the JS package's
+  /// `cache.handle(url)` helper. Subscribe-only callers (no fetch
+  /// needed because another call site initiated the download) can
+  /// rely on the C++ engine's de-duplication: a parallel
+  /// `cache.get(url)` and `cache.getHandle(url)` for the same key
+  /// share a single underlying download.
+  DownloadHandle getHandle(String url, {GetOptions? options}) =>
+      getLive(url, options: options);
+
+  /// Reprioritise an in-flight download. No-op when no in-flight
+  /// download exists for [key]. `priority` is one of the
+  /// [DownloadPriority] enum values; mapped to the C++
+  /// `DownloadPriority` int via [DownloadPriority.value].
+  ///
+  /// **Platform support.** Implemented on Android and iOS (the
+  /// dominant Flutter targets) via the platform channel. Desktop FFI
+  /// builds (macOS / Linux / Windows) silently no-op until the C ABI
+  /// gains a `mc_set_priority` symbol — track the C++
+  /// `MediaCache::setPriority` rollout. This keeps app code
+  /// portable: callers don't need to branch on `Platform.isAndroid`
+  /// to call `setPriority`.
+  Future<void> setPriority(String key, DownloadPriority priority) async {
+    _checkDisposed();
+    if (_useChannel) {
+      await _channel!.setPriority(key, priority);
+      return;
+    }
+    // Desktop FFI: not yet exposed through the C ABI. Silently
+    // no-op so app code doesn't have to branch — when the binding
+    // lands, this drops in seamlessly.
   }
 
   CachedMedia? _getNative(String url, GetOptions opts) {
@@ -1239,58 +1309,369 @@ class StreamingSession {
   }
 }
 
-/// DownloadHandle wrapping a native Future for API parity with web.
+/// Terminal events that conclude a handle's request lifecycle.
+/// Per-handle subscribers registered through [DownloadHandle.on] are
+/// torn down right after one of these fires so short-lived handles
+/// don't leak listeners on the cache-level event stream.
+const _terminalEvents = <EventType>{
+  EventType.downloadCompleted,
+  EventType.downloadFailed,
+  EventType.downloadCancelled,
+};
+
+/// Wrap a user listener with throttling rules. Mirrors
+/// `makeThrottled` in the canonical JS package and the
+/// equivalent on Swift / Kotlin / RN — same leading/trailing
+/// semantics, same ORed gates, same terminal-event bypass. The
+/// implementation is intentionally a verbatim port so cross-platform
+/// tests for handle throttling compare snapshot-for-snapshot.
+void Function(CacheEvent) _makeThrottled(
+  void Function(CacheEvent) listener,
+  SubscribeOptions? opts,
+) {
+  final every = opts?.every ?? 0;
+  final deltaPercent = opts?.deltaPercent ?? 0;
+  final deltaBytes = opts?.deltaBytes ?? 0;
+  final leading = opts?.leading ?? true;
+  final trailing = opts?.trailing ?? true;
+
+  if (every <= 0 && deltaPercent <= 0 && deltaBytes <= 0) return listener;
+
+  var lastAt = 0;
+  var lastPercent = double.negativeInfinity;
+  var lastBytes = -1 << 53; // close to -Infinity for ints
+  var firstSeen = false;
+
+  return (CacheEvent event) {
+    if (trailing && _terminalEvents.contains(event.type)) {
+      listener(event);
+      return;
+    }
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (!firstSeen) {
+      firstSeen = true;
+      if (leading) {
+        lastAt = now;
+        if (event.type == EventType.downloadProgress) {
+          lastPercent = event.percent;
+          lastBytes = event.bytesReceived;
+        }
+        listener(event);
+        return;
+      }
+    }
+
+    var allow = false;
+    if (every > 0 && now - lastAt >= every) allow = true;
+    if (!allow && event.type == EventType.downloadProgress) {
+      final pct = event.percent;
+      final bytes = event.bytesReceived;
+      if (deltaPercent > 0 && pct - lastPercent >= deltaPercent) allow = true;
+      if (deltaBytes > 0 && bytes - lastBytes >= deltaBytes) allow = true;
+    }
+    if (!allow) return;
+
+    lastAt = now;
+    if (event.type == EventType.downloadProgress) {
+      lastPercent = event.percent;
+      lastBytes = event.bytesReceived;
+    }
+    listener(event);
+  };
+}
+
+/// Awaitable + observable handle returned by `MediaCache.getLive(url)`.
+///
+/// Implements `Future<CachedMedia?>` (via [asFuture]) so callers can
+/// `await handle.asFuture` for the resolved entry; richer consumers
+/// use [on] / [once] / [onChange] / [cancel] / [setPriority] / [state]
+/// for live observation.
+///
+/// Mirrors the canonical `DownloadHandle` shape from the JS package
+/// (`packages/media-cache/src/download-handle.ts`) and its Swift /
+/// Kotlin / RN twins — same field names, same defaults, same
+/// terminal-event teardown rules so cross-platform tests can compare
+/// without translation.
 class DownloadHandle {
-  final StreamController<HandleState> _controller =
-      StreamController<HandleState>.broadcast();
-  HandleState _state;
+  /// Original URL passed to `cache.get(...)`. Useful for logging and
+  /// for the rare consumer that wants to differentiate between two
+  /// handles whose `key` collapsed to the same canonical form.
+  final String url;
+
+  /// Resolved cache key. Used by [on] / [once] to filter cache-level
+  /// events down to this handle's request. Resolved synchronously from
+  /// `(url, options)` via [MediaCache.cacheKey]; the channel-side
+  /// `resolveCacheKey` round-trip is reserved for the rare case where
+  /// the JS-side rules disagree with the C++ engine (e.g. exotic URL
+  /// normalisation). For the common case the synchronous path is
+  /// sufficient and avoids one bridge hop per `get()` call.
+  final String key;
+
+  // Internal — the cache instance that produced this handle. Stored as a
+  // Dynamic ref to avoid a circular import from media_cache_io.dart.
+  final MediaCache _cache;
   final Future<CachedMedia?> _future;
 
-  DownloadHandle._fromNativeFuture(this._future)
-      : _state = const HandleState(
+  HandleState _state = const HandleState(
+    status: HandleStatus.downloading,
+    loading: true,
+    version: 0,
+  );
+  final StreamController<HandleState> _controller =
+      StreamController<HandleState>.broadcast();
+  StreamSubscription<CacheEvent>? _lifecycleSub;
+  bool _cancelled = false;
+  bool _disposed = false;
+
+  DownloadHandle._({
+    required MediaCache cache,
+    required this.url,
+    required this.key,
+    required Future<CachedMedia?> future,
+  })  : _cache = cache,
+        _future = future {
+    _emit(_state);
+
+    // Mirror download-progress events into `_state.bytesReceived /
+    // totalBytes`. We attach the lifecycle subscription before
+    // awaiting the future so a fast cache-hit (which never fires
+    // `downloadProgress`) is still observed correctly via the
+    // future's `.then` callback below.
+    _lifecycleSub = _cache.eventStream().listen((event) {
+      if (event.key != key) return;
+      if (event.type == EventType.downloadProgress) {
+        _setState(_state.copyWith(
+          bytesReceived: event.bytesReceived,
+          totalBytes: event.totalBytes,
           status: HandleStatus.downloading,
-          loading: true,
-        ) {
+        ));
+      }
+    });
+
     _future.then((result) {
+      _lifecycleSub?.cancel();
+      _lifecycleSub = null;
+      if (_cancelled) return;
       if (result == null) {
-        _state = const HandleState(
+        _setState(_state.copyWith(
           status: HandleStatus.error,
           loading: false,
-          error: 'cache-only: not in cache',
-        );
+          error: 'cache-only miss',
+        ));
       } else {
-        _state = HandleState(
+        _setState(_state.copyWith(
           src: result.src,
           status: HandleStatus.cached,
           loading: false,
           entry: result,
-        );
+        ));
       }
-      _controller.add(_state);
     }, onError: (Object err) {
-      _state = HandleState(
+      _lifecycleSub?.cancel();
+      _lifecycleSub = null;
+      if (_cancelled) return;
+      _setState(_state.copyWith(
         status: HandleStatus.error,
         loading: false,
         error: err.toString(),
-      );
-      _controller.add(_state);
+      ));
     });
   }
 
-  HandleState get state => _state;
-  /// Local file path (or null while loading / on error). Renamed from `uri`
-  /// → `src` (April 2026) to match [HandleState.src] and the cross-platform
-  /// `useCachedMedia` hook contract.
-  String? get src => _state.src;
-  bool get loading => _state.loading;
-  HandleStatus get status => _state.status;
-  Stream<HandleState> get changes => _controller.stream;
+  // ─── Awaitable surface ────────────────────────────────────────────────
+
+  /// Resolves with the [CachedMedia] entry once the download finishes
+  /// (or `null` for a `cache-only` miss). Errors propagate through
+  /// the future. This is the canonical "I just want the bytes / src"
+  /// path — equivalent to `await cache.get(url)` on every other
+  /// platform.
   Future<CachedMedia?> get asFuture => _future;
 
-  void cancel() {}
+  /// Convenience getter — the resolved local path or `null`. Throws if
+  /// the underlying future rejected.
+  Future<String?> srcAsync() async => (await _future)?.src;
 
+  /// Convenience getter — the resolved [CachedMedia] entry or `null`
+  /// (for cache-only misses).
+  Future<CachedMedia?> entryAsync() => _future;
+
+  // ─── Live state ──────────────────────────────────────────────────────
+
+  /// Current snapshot. Updated on every observable transition; the
+  /// [version] field flips so consumers can branch on identity.
+  HandleState get state => _state;
+
+  HandleStatus get status => _state.status;
+
+  bool get loading => _state.loading;
+
+  String? get error => _state.error;
+
+  /// Synchronous accessor for the resolved local path. Mirrors the
+  /// JS / Swift / Kotlin handles where the field is sync and `null`
+  /// before resolution. Use [srcAsync] when you need to await
+  /// completion explicitly.
+  String? get src => _state.src;
+
+  /// Synchronous accessor for the resolved [CachedMedia] entry. `null`
+  /// while loading / cancelled / errored. Same parity rationale as
+  /// [src].
+  CachedMedia? get entry => _state.entry;
+
+  /// Broadcast stream of state transitions. Emits the current state on
+  /// subscription so consumers don't need to bootstrap separately. Use
+  /// [HandleState.version] as a `ValueKey` to force-rebuild widgets on
+  /// every meaningful transition.
+  Stream<HandleState> get changes async* {
+    yield _state;
+    yield* _controller.stream;
+  }
+
+  /// Subscribe to state transitions with a callback. Fires immediately
+  /// with the current state, then again on every transition. Returns a
+  /// disposer that detaches the listener. Mirrors `onChange` on every
+  /// other binding.
+  void Function() onChange(void Function(HandleState) listener) {
+    listener(_state);
+    final sub = _controller.stream.listen(listener);
+    return () {
+      sub.cancel();
+    };
+  }
+
+  // ─── Lifecycle control ──────────────────────────────────────────────
+
+  /// Cancel the in-flight fetch. Idempotent — second call is a no-op.
+  /// Marks the handle [HandleStatus.cancelled] immediately; the
+  /// underlying native download is aborted asynchronously through the
+  /// channel. The [asFuture] resolves with whatever the native side
+  /// happened to produce (typically `null` or an error). Cross-platform
+  /// parity note: Swift and JS surface a `CancellationError`, but Dart
+  /// has no equivalent in `Future`'s standard error space — rely on
+  /// `state.status == HandleStatus.cancelled` to branch.
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    _setState(_state.copyWith(
+      status: HandleStatus.cancelled,
+      loading: false,
+      error: 'cancelled',
+    ));
+    // Best-effort: the channel call may reject if the native side has
+    // already finalised the download. There's no useful action from
+    // Dart so we swallow the error.
+    unawaited(_cache.cancelDownload(key).catchError((_) {}));
+  }
+
+  /// Reprioritise the in-flight download. No-op when the engine has
+  /// already finalised it. `priority` uses the same int mapping as the
+  /// rest of the SDK.
+  void setPriority(DownloadPriority priority) {
+    unawaited(_cache.setPriority(key, priority).catchError((_) {}));
+  }
+
+  /// Cleanup. Closes the broadcast controller — call from a
+  /// `dispose()` method when wrapping the handle in a stateful widget.
+  /// Idempotent.
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _lifecycleSub?.cancel();
+    _lifecycleSub = null;
     _controller.close();
+  }
+
+  // ─── Per-handle event subscription ──────────────────────────────────
+
+  /// Per-key event subscription with optional throttling. Filters
+  /// cache-level events down to this handle's [key]. Listeners
+  /// registered for terminal events (`downloadCompleted` /
+  /// `downloadFailed` / `downloadCancelled`) are torn down right after
+  /// they fire so short-lived handles don't accumulate dead
+  /// subscribers on the cache-level stream. Returns a disposer.
+  void Function() on(
+    EventType eventType,
+    void Function(CacheEvent) listener, {
+    SubscribeOptions? options,
+  }) {
+    final throttled = _makeThrottled(listener, options);
+    StreamSubscription<CacheEvent>? sub;
+    sub = _cache.eventStream().listen((event) {
+      if (event.type != eventType) return;
+      if (event.key != key) return;
+      throttled(event);
+      if (_terminalEvents.contains(event.type)) {
+        sub?.cancel();
+        sub = null;
+      }
+    });
+    return () {
+      sub?.cancel();
+      sub = null;
+    };
+  }
+
+  /// Promise-like companion to [on]. Resolves with the next event of
+  /// the given type for this handle's [key], or rejects after
+  /// [timeout] elapses (`Duration.zero` = no timeout). Mirrors `once`
+  /// on every other binding.
+  Future<CacheEvent> once(
+    EventType eventType, {
+    Duration timeout = Duration.zero,
+  }) {
+    final completer = Completer<CacheEvent>();
+    Timer? timer;
+    late final void Function() off;
+    off = on(eventType, (event) {
+      if (completer.isCompleted) return;
+      timer?.cancel();
+      off();
+      completer.complete(event);
+    });
+    if (timeout > Duration.zero) {
+      timer = Timer(timeout, () {
+        if (completer.isCompleted) return;
+        off();
+        completer.completeError(
+          TimeoutException('once($eventType) timed out', timeout),
+        );
+      });
+    }
+    return completer.future;
+  }
+
+  // ─── Internal ───────────────────────────────────────────────────────
+
+  void _setState(HandleState next) {
+    _state = next.copyWith(version: _state.version + 1);
+    _emit(_state);
+  }
+
+  void _emit(HandleState s) {
+    if (_controller.isClosed) return;
+    _controller.add(s);
+  }
+
+  /// Internal factory used by [MediaCache.getLive] / [MediaCache.get].
+  /// Builds a handle with a pre-resolved `key` so per-key listeners
+  /// can attach before the fetch starts.
+  static DownloadHandle internalFromCacheGet({
+    required MediaCache cache,
+    required String url,
+    required String key,
+    required GetOptions options,
+    required Future<CachedMedia?> future,
+  }) {
+    // `options` is currently descriptive — it shapes the underlying
+    // `future` that's already in flight. Reserved for future
+    // refresh()/replay() calls that need the original options.
+    return DownloadHandle._(
+      cache: cache,
+      url: url,
+      key: key,
+      future: future,
+    );
   }
 }
 

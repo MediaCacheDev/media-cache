@@ -17,7 +17,6 @@ const log = createNamespacedLogger("streaming");
 export interface StreamingCacheConfig {
   prefetchWindowMs?: number;
   probeSize?: number;
-  warnOnSlowStart?: boolean;
   /** Extra headers to send with every range/probe request (e.g. Authorization). */
   headers?: Record<string, string>;
   /** Credentials mode for range/probe requests (e.g. "include" for cookies). */
@@ -88,7 +87,6 @@ export function createStreamingSession(
   const {
     prefetchWindowMs = 10_000,
     probeSize = 32 * 1024,
-    warnOnSlowStart = false,
     headers: configHeaders,
     credentials: configCredentials,
     onMetadataUpdate,
@@ -170,13 +168,6 @@ export function createStreamingSession(
             `Inferred moov at offset ${mdatEnd} (${totalSize - mdatEnd} bytes) for "${url}"`
           );
         }
-      }
-
-      if (!fastStart && warnOnSlowStart) {
-        log.warn(
-          `moov atom is not at file start for "${url}".`,
-          "Consider re-encoding with -movflags +faststart for optimal streaming."
-        );
       }
 
       // For non-faststart, fetch moov eagerly so MSE can build its init

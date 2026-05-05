@@ -1,14 +1,18 @@
 import { registerPlugin } from '@capacitor/core';
+import type { PluginListenerHandle } from '@capacitor/core';
 
 import type {
   MediaCachePlugin,
   CacheConfig,
+  CacheEvent,
   CachedMedia,
+  EventType,
   GetOptions,
   PutOptions,
   SignedUrlResolver,
 } from './definitions';
 import { attachBodyMethods } from './attach-body-methods';
+import { Handle } from './Handle';
 import { setPluginRef } from './plugin-ref';
 
 export { attachBodyMethods } from './attach-body-methods';
@@ -233,6 +237,96 @@ const overrides = {
     }
     return result;
   },
+
+  /**
+   * Awaitable + observable {@link Handle} for an in-flight cache
+   * request. Mirrors `cache.get(...)` returning a Handle on Swift /
+   * Kotlin / RN / JS, but exposed under a different name so the
+   * Capacitor binding's existing `Promise<CachedMedia | null>`
+   * `cache.get(...)` shape doesn't break for callers.
+   *
+   * Per-key event filtering happens JS-side for now: Capacitor's
+   * `addListener` fans out cache-level events and the {@link Handle}
+   * filters by `key`. Once the C++ engine's `onForKey` index is wired
+   * through the Capacitor bridge (parity with Swift's
+   * `eventEmitter().onForKey`), this upgrades transparently.
+   *
+   * Returns synchronously — the underlying fetch and the per-key
+   * subscription are kicked off as background promises and observed
+   * through `handle.state` / `handle.on(...)` / `handle.onChange(...)`.
+   */
+  getLive(options: {
+    cacheId: string;
+    url: string;
+    options?: GetOptions;
+  }): Handle {
+    const subscribe = (
+      eventType: EventType,
+      cb: (event: CacheEvent) => void,
+    ): Promise<PluginListenerHandle> => {
+      // 1) Register a JS-side listener bound to this `cacheId`. Filter
+      //    out events from sibling caches that share the bridge channel
+      //    (e.g. mounted simultaneously) so the Handle's per-key
+      //    matcher only ever sees its own cache's events.
+      // 2) Tell the native side to start emitting this `eventType`. The
+      //    pair is undone in the returned `PluginListenerHandle.remove`
+      //    so unsubscribers don't leave dangling native registrations.
+      const onPromise = rawPlugin.on({ cacheId: options.cacheId, eventType });
+      const listenerHandlePromise = (rawPlugin as unknown as {
+        addListener: (
+          eventName: string,
+          listener: (event: CacheEvent & { cacheId?: string }) => void,
+        ) => Promise<PluginListenerHandle>;
+      }).addListener('mediaCacheEvent', (event) => {
+        if ((event as { cacheId?: string }).cacheId &&
+            (event as { cacheId?: string }).cacheId !== options.cacheId) {
+          return;
+        }
+        if (event.type !== eventType) return;
+        cb(event);
+      });
+
+      return Promise.all([listenerHandlePromise, onPromise]).then(
+        ([listenerHandle, onResult]) => ({
+          remove: async () => {
+            await listenerHandle.remove();
+            await rawPlugin.removeCacheListener({
+              cacheId: options.cacheId,
+              listenerId: onResult.listenerId,
+            });
+          },
+        }),
+      );
+    };
+
+    const opts = options.options ?? {};
+    // Resolve the cache key synchronously where we can — explicit
+    // `cacheKey` wins, otherwise the URL is used as-is. Query-string
+    // stripping still happens on the native side at fetch time, so a
+    // mismatch here only affects per-key event filtering for the rare
+    // `includeQueryString: false` case. Callers who need precise
+    // filtering should pass an explicit `cacheKey`.
+    const key = opts.cacheKey ?? options.url;
+    const fetchPromise = (overrides.get as (o: {
+      cacheId: string;
+      url: string;
+      options?: GetOptions;
+    }) => Promise<CachedMedia | null>)({
+      cacheId: options.cacheId,
+      url: options.url,
+      options: opts,
+    });
+
+    return new Handle({
+      plugin: rawPlugin,
+      cacheId: options.cacheId,
+      url: options.url,
+      key,
+      options: opts,
+      promise: fetchPromise,
+      subscribe,
+    });
+  },
 } as const;
 
 /**
@@ -260,6 +354,20 @@ export type MediaCacheClient = Omit<MediaCachePlugin, 'put'> & {
     data: ArrayBuffer | Uint8Array | string | { path: string; move?: boolean };
     options?: PutOptions;
   }): Promise<{ key: string }>;
+
+  /**
+   * Awaitable + observable {@link Handle} for an in-flight cache
+   * request. Returns synchronously; the fetch and per-key event
+   * subscription are observed via `handle.state` / `handle.on(...)`.
+   * Capacitor's idiomatic `cache.get(...)` keeps its
+   * `Promise<CachedMedia | null>` shape, so this is the additive
+   * opt-in for live progress and per-key events.
+   */
+  getLive(options: {
+    cacheId: string;
+    url: string;
+    options?: GetOptions;
+  }): Handle;
 };
 
 // Wrap the Capacitor plugin proxy so unknown methods pass through to the native
@@ -281,6 +389,7 @@ import './media-cache-player';
 
 export * from './definitions';
 export { MediaCache };
+export { Handle } from './Handle';
 export { MediaCachePlayerElement } from './media-cache-player';
 export {
   watchMedia,

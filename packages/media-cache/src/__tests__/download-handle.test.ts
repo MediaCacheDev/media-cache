@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createDownloadHandle } from "../download-handle.js";
+import { CacheEventEmitter } from "../event-emitter.js";
 import type { CachedMedia, HandleState, StorageAdapter } from "../types.js";
 
 function makeCacheEntry(overrides: Partial<CachedMedia> = {}): CachedMedia {
@@ -799,6 +800,212 @@ describe("createDownloadHandle", () => {
     });
 
     expect(handle).toBeInstanceOf(Promise);
+  });
+
+  // ─── handle.on / once / key ───────────────────────────────────
+
+  describe("per-handle event subscriptions", () => {
+    it("exposes the cache key supplied at construction", () => {
+      const emitter = new CacheEventEmitter();
+      const handle = createDownloadHandle({
+        promise: new Promise(() => {}),
+        cancel: vi.fn(),
+        setPriority: vi.fn(),
+        immediateSrc: null,
+        key: "hero.jpg",
+        emitter,
+      });
+      expect(handle.key).toBe("hero.jpg");
+    });
+
+    it("on() routes events scoped to the handle's key only", () => {
+      const emitter = new CacheEventEmitter();
+      const handle = createDownloadHandle({
+        promise: new Promise(() => {}),
+        cancel: vi.fn(),
+        setPriority: vi.fn(),
+        immediateSrc: null,
+        key: "a.mp4",
+        emitter,
+      });
+
+      const fn = vi.fn();
+      handle.on("downloadProgress", fn);
+
+      emitter.emit({ type: "downloadProgress", timestamp: 1, key: "a.mp4", bytesReceived: 10, totalBytes: 100, percent: 0.1 });
+      emitter.emit({ type: "downloadProgress", timestamp: 1, key: "b.mp4", bytesReceived: 10, totalBytes: 100, percent: 0.1 });
+
+      expect(fn).toHaveBeenCalledOnce();
+      expect(fn).toHaveBeenCalledWith(expect.objectContaining({ key: "a.mp4" }));
+    });
+
+    it("on() returned unsubscribe removes the listener", () => {
+      const emitter = new CacheEventEmitter();
+      const handle = createDownloadHandle({
+        promise: new Promise(() => {}),
+        cancel: vi.fn(),
+        setPriority: vi.fn(),
+        immediateSrc: null,
+        key: "a.mp4",
+        emitter,
+      });
+      const fn = vi.fn();
+      const off = handle.on("downloadProgress", fn);
+      off();
+      emitter.emit({ type: "downloadProgress", timestamp: 1, key: "a.mp4" } as any);
+      expect(fn).not.toHaveBeenCalled();
+    });
+
+    it("auto-disposes per-handle listeners when the promise resolves", async () => {
+      const emitter = new CacheEventEmitter();
+      const result = makeCacheEntry();
+      const handle = createDownloadHandle({
+        promise: Promise.resolve(result),
+        cancel: vi.fn(),
+        setPriority: vi.fn(),
+        immediateSrc: "https://cdn.example.com/hero.jpg",
+        key: "hero.jpg",
+        emitter,
+      });
+
+      const fn = vi.fn();
+      handle.on("downloadProgress", fn);
+      await handle;
+
+      // Allow the disposal microtask chain to run.
+      await new Promise((r) => setTimeout(r, 0));
+
+      emitter.emit({ type: "downloadProgress", timestamp: 1, key: "hero.jpg" } as any);
+      expect(fn).not.toHaveBeenCalled();
+      expect(emitter.listenerCount("downloadProgress", "hero.jpg")).toBe(0);
+    });
+
+    it("auto-disposes per-handle listeners when the promise rejects", async () => {
+      const emitter = new CacheEventEmitter();
+      const handle = createDownloadHandle({
+        promise: Promise.reject(new Error("boom")),
+        cancel: vi.fn(),
+        setPriority: vi.fn(),
+        immediateSrc: null,
+        key: "x",
+        emitter,
+      });
+      handle.on("downloadProgress", vi.fn());
+      await handle.catch(() => {});
+
+      expect(emitter.listenerCount("downloadProgress", "x")).toBe(0);
+    });
+
+    it("on() is a no-op (returns inert unsubscribe) when no emitter is provided", () => {
+      const handle = createDownloadHandle({
+        promise: new Promise(() => {}),
+        cancel: vi.fn(),
+        setPriority: vi.fn(),
+        immediateSrc: null,
+      });
+      const fn = vi.fn();
+      const off = handle.on("downloadProgress", fn);
+      expect(typeof off).toBe("function");
+      off();
+    });
+
+    it("once() resolves with a matching event for this handle's key", async () => {
+      const emitter = new CacheEventEmitter();
+      const handle = createDownloadHandle({
+        promise: new Promise(() => {}),
+        cancel: vi.fn(),
+        setPriority: vi.fn(),
+        immediateSrc: null,
+        key: "a.mp4",
+        emitter,
+      });
+
+      const promise = handle.once("downloadCompleted");
+      emitter.emit({ type: "downloadCompleted", timestamp: 1, key: "b.mp4", size: 1, latencyMs: 1 } as any);
+      emitter.emit({ type: "downloadCompleted", timestamp: 1, key: "a.mp4", size: 2, latencyMs: 2 } as any);
+
+      const ev = await promise;
+      expect(ev).toMatchObject({ key: "a.mp4", size: 2 });
+    });
+  });
+
+  // ─── Throttling on handle.on() ────────────────────────────────
+
+  describe("throttling", () => {
+    it("delivers all events when no throttle options are passed", () => {
+      const emitter = new CacheEventEmitter();
+      const handle = createDownloadHandle({
+        promise: new Promise(() => {}),
+        cancel: vi.fn(),
+        setPriority: vi.fn(),
+        immediateSrc: null,
+        key: "k",
+        emitter,
+      });
+      const fn = vi.fn();
+      handle.on("downloadProgress", fn);
+      for (let i = 0; i < 5; i++) {
+        emitter.emit({ type: "downloadProgress", timestamp: 1, key: "k", bytesReceived: i, totalBytes: 10, percent: i / 10 } as any);
+      }
+      expect(fn).toHaveBeenCalledTimes(5);
+    });
+
+    it("`every` rate-limits time-adjacent emits but always lets the leading event through", () => {
+      const emitter = new CacheEventEmitter();
+      const handle = createDownloadHandle({
+        promise: new Promise(() => {}),
+        cancel: vi.fn(),
+        setPriority: vi.fn(),
+        immediateSrc: null,
+        key: "k",
+        emitter,
+      });
+      const fn = vi.fn();
+      handle.on("downloadProgress", fn, { every: 9999, leading: true, trailing: false });
+      // Burst of 5 emits in the same tick — only the leading one should get through.
+      for (let i = 0; i < 5; i++) {
+        emitter.emit({ type: "downloadProgress", timestamp: 1, key: "k", bytesReceived: i, totalBytes: 10, percent: i / 10 } as any);
+      }
+      expect(fn).toHaveBeenCalledTimes(1);
+    });
+
+    it("`deltaPercent` lets bigger jumps through even when `every` blocks", () => {
+      const emitter = new CacheEventEmitter();
+      const handle = createDownloadHandle({
+        promise: new Promise(() => {}),
+        cancel: vi.fn(),
+        setPriority: vi.fn(),
+        immediateSrc: null,
+        key: "k",
+        emitter,
+      });
+      const fn = vi.fn();
+      // Effectively block on time, but deliver every 50% jump.
+      handle.on("downloadProgress", fn, { every: 9999, deltaPercent: 50, leading: true });
+      // 0% (leading) → 0.1 (skipped) → 0.6 (≥50% jump, allowed) → 0.7 (skipped) → 1.0 (terminal-like, but still progress so skipped)
+      const pcts = [0, 0.1, 0.6, 0.7, 1.0];
+      for (const pct of pcts) {
+        emitter.emit({ type: "downloadProgress", timestamp: 1, key: "k", bytesReceived: pct * 100, totalBytes: 100, percent: pct } as any);
+      }
+      // Leading + the 0.6 jump.
+      expect(fn).toHaveBeenCalledTimes(2);
+    });
+
+    it("terminal events bypass throttling when trailing=true (default)", () => {
+      const emitter = new CacheEventEmitter();
+      const handle = createDownloadHandle({
+        promise: new Promise(() => {}),
+        cancel: vi.fn(),
+        setPriority: vi.fn(),
+        immediateSrc: null,
+        key: "k",
+        emitter,
+      });
+      const fn = vi.fn();
+      handle.on("downloadCompleted", fn, { every: 9999 });
+      emitter.emit({ type: "downloadCompleted", timestamp: 1, key: "k", size: 1, latencyMs: 1 } as any);
+      expect(fn).toHaveBeenCalledOnce();
+    });
   });
 });
 

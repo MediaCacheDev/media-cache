@@ -130,7 +130,7 @@ struct BasicCacheView: View {
         let start = CFAbsoluteTimeGetCurrent()
         Task.detached {
             do {
-                let result = try cache.get(url.absoluteString)
+                let result = try await cache.get(url.absoluteString).value
                 let elapsed = (CFAbsoluteTimeGetCurrent() - start) * 1000
                 await MainActor.run {
                     if let idx = items.firstIndex(where: { $0.url == url }) {
@@ -162,7 +162,7 @@ struct BasicCacheView: View {
             for url in DemoConfig.imageURLs {
                 let start = CFAbsoluteTimeGetCurrent()
                 do {
-                    let result = try cache.get(url.absoluteString)
+                    let result = try await cache.get(url.absoluteString).value
                     let elapsed = (CFAbsoluteTimeGetCurrent() - start) * 1000
                     await MainActor.run {
                         if let idx = items.firstIndex(where: { $0.url == url }) {

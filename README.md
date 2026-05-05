@@ -35,6 +35,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
   - [Per-request options (Android / Kotlin)](#per-request-options-android--kotlin)
 - [Quick Start — C++ (Desktop)](#quick-start--c-desktop)
 - [Quick Start — Electron](#quick-start--electron)
+- [Handle — `cache.get(...)` cross-platform surface](#handle--cacheget-cross-platform-surface)
 - [Third-Party Image Library Integration](#third-party-image-library-integration)
 - [Service Worker](#service-worker)
   - [Setup](#setup-3-steps)
@@ -419,7 +420,6 @@ const cache = createMediaCache({
   // ── Limits & lifecycle ──────────────────────────────────────────────
   maxSizeBytes: 500 * 1024 * 1024,                     // bytes; soft cap — eviction kicks in when exceeded
   cleanupIntervalMs: 60 * 60 * 1000,                   // ms; how often to run TTL/eviction sweep
-  warnOnSlowStart: false,                              // log a warning if init takes too long (dev aid)
   debug: false,                                        // verbose console logging
 
   // ── Concurrency ─────────────────────────────────────────────────────
@@ -528,7 +528,10 @@ const result = await cache.get("https://cdn.example.com/hero.jpg", {
   priority: "normal",                                  // "high" | "normal" | "low" | "background"
   signal: undefined,                                   // AbortSignal — cancels download (and pending retries)
   onCancel: "discard",                                 // "discard" | "keep" partial bytes
-  onProgress: undefined,                               // ({ bytesReceived, totalBytes, percent }) => void
+
+  // Progress is observed via `handle.on("downloadProgress", ...)` — see
+  // "Per-handle events" below. This avoids paying for progress when nobody
+  // listens, and supports throttling (every / deltaPercent / deltaBytes).
 
   // ── Retry override (shallow-merged onto cache.retry) ──────────────
   retry: {
@@ -1846,6 +1849,106 @@ await MediaCache.destroy({ cacheId });
 
 ---
 
+## Handle — `cache.get(...)` cross-platform surface
+
+`cache.get(...)` returns a **Handle**: an awaitable + observable object that
+exposes per-item events (`on` / `once` / `onChange`), live state (`status` /
+`loading` / `error` / `entry` / `src`), throttling, and lifecycle control
+(`cancel` / `setPriority`). It replaces the old "await for a `CachedMedia`"
+shape on every binding except Flutter (see the divergence table below).
+
+### Why a Handle and not just a Promise / Future?
+
+Awaiting alone gets you the resolved entry, but loses access to:
+
+- **Per-item progress events** — `handle.on("downloadProgress", cb)` fires
+  only for *this* request, no key-comparison runs in your code, no
+  cache-level fan-out cost.
+- **Throttling** — pass `{ every: 100, deltaPercent: 5 }` to gate progress
+  updates. Terminal events (`downloadCompleted` / `downloadFailed` /
+  `downloadCancelled`) bypass throttling so you never miss the final signal.
+- **Live state** — `handle.status` / `handle.loading` / `handle.error` /
+  `handle.entry` / `handle.src`, all queryable synchronously from the
+  moment the handle is created.
+- **Cancellation + reprioritisation** — `handle.cancel()` tears down the
+  in-flight download (and emits `downloadCancelled`); `handle.setPriority(...)`
+  reorders the download queue.
+
+`await handle` (or `handle.value` / `handle.await()` / `handle.asFuture`,
+depending on the language) still resolves to `CachedMedia`, so the existing
+"one-shot read" code path is unchanged.
+
+### Cross-platform shape
+
+| Binding | `cache.get(url)` returns | Awaitable via | Per-item events | Cancel / SetPriority |
+|---|---|---|---|---|
+| JS core (`media-cache`) | `DownloadHandle` (extends `Promise<CachedMedia>`) | `await handle` | `handle.on(...)` / `handle.once(...)` | `handle.cancel()` / `handle.setPriority(...)` |
+| React Native | `Handle` (PromiseLike) | `await handle` | `handle.on(...)` / `handle.once(...)` | same |
+| Capacitor / Ionic | `Handle` (PromiseLike) | `await handle` | `handle.on(...)` / `handle.once(...)` | same |
+| Swift (`MediaCacheKit`) | `Handle` (class) | `try await handle.value` | `handle.on(.downloadProgress, ...)` | same |
+| Kotlin (`mediacache-android`) | `Handle` (class) | `handle.await()` | `handle.on(EventType.DOWNLOAD_PROGRESS, ...)` | same |
+| **Flutter** | `Future<CachedMedia?>` | `await cache.get(url)` | use `cache.getLive(url)` instead | `cache.getLive(url).cancel()` |
+
+#### Flutter is the deliberate exception
+
+Dart's `await` is not extensible — an arbitrary `DownloadHandle` class
+can't await directly to a `CachedMedia`. To preserve every existing
+`await cache.get(url)` caller without forcing them to write
+`(await cache.get(url).asFuture)`, the Flutter binding keeps `cache.get`
+returning `Future<CachedMedia?>` and exposes the live observable via:
+
+```dart
+// Cancellable, observable, with per-item events:
+final handle = cache.getLive('https://cdn.example.com/photo.jpg');
+final off = handle.on(EventType.downloadProgress, (e) {
+  print('${e.percent}% — ${e.bytesReceived}/${e.totalBytes} bytes');
+}, options: const SubscribeOptions(every: 100));
+final entry = await handle.asFuture;
+off();
+```
+
+`cache.getHandle(...)` is an alias for `cache.getLive(...)`. On every
+other platform, `cache.get(...)` already gives you the Handle directly —
+so there is no `getLive` outside Flutter.
+
+### Handle event payload — `bytesReceived` / `totalBytes`
+
+`downloadProgress` events carry both `percent` *and* the raw byte
+counters so the throttler's `deltaBytes` gate works when the server
+omits `Content-Length`. Same field names on every binding's
+`CacheEvent` shape.
+
+```typescript
+const handle = cache.get("https://cdn.example.com/photo.jpg");
+
+// Emit at most every 100 ms, OR on every 5% jump, OR every 256 KB:
+const off = handle.on(
+  "downloadProgress",
+  (e) => console.log(`${e.percent}% — ${e.bytesReceived}/${e.totalBytes}`),
+  { every: 100, deltaPercent: 5, deltaBytes: 256 * 1024 }
+);
+
+const entry = await handle;        // Handle is thenable
+console.log(entry.src);
+off();
+```
+
+### Migration notes
+
+- **JS / RN / Capacitor / iOS / Android**: zero-friction. `await cache.get(url)`
+  still returns the `CachedMedia`. New API is purely additive on the same
+  object.
+- **Flutter**: `cache.get(url)` returns `Future<CachedMedia?>` — unchanged.
+  Adopt `cache.getLive(url)` only when you need live state / events /
+  cancel / `setPriority`.
+- **Capacitor web**: `cancelDownload`, `cancelAllDownloads`, and
+  `setPriority` previously fell through as no-ops because the web
+  adapter didn't track in-flight handles by key. They now reach into
+  the JS core's `DownloadHandle.cancel()` / `.setPriority(...)` so
+  behaviour matches iOS / Android.
+
+---
+
 ## Quick Start — iOS (Native)
 
 Add `MediaCacheKit` as a local Swift Package dependency pointing to the `MediaCacheKit/` directory.
@@ -2566,6 +2669,20 @@ handle.status;   // "idle" | "downloading" | "cached" | "revalidating" | "revali
 const unsub = handle.onChange((state) => {
   console.log(state.src, state.loading, state.status);
 });
+
+// Per-handle events — scoped to *this* request's cache key, with throttling.
+// Backed by an indexed `Map<type, Map<key, Set<fn>>>` on the emitter, so
+// fan-out is O(1) by key and producers can skip building progress payloads
+// when nobody listens. Listeners auto-dispose when the handle settles.
+const offProgress = handle.on("downloadProgress", (e) => {
+  setPercent(e.percent);
+}, {
+  every: 100,        // ms — coalesce noisy progress to ~10 fps
+  deltaPercent: 5,   // also fire on every 5%-point jump
+});
+
+// Promise-form — resolves when the matching event fires for this handle's key.
+const completed = await handle.once("downloadCompleted", { timeoutMs: 5_000 });
 
 // Bind directly to a DOM element (auto-updates on SWR revalidation)
 const unbind = handle.bind(img);             // sets img.src, updates automatically

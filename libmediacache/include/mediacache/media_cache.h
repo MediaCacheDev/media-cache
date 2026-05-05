@@ -122,6 +122,23 @@ public:
                   std::function<void(std::string)> onError = nullptr);
 
     /**
+     * Resolve the cache key for a `(url, opts)` pair *without* dispatching
+     * a fetch. Used by SDK Handle facades (Swift, Kotlin, Dart, RN) to:
+     *
+     *   1. Subscribe to per-key events via
+     *      `cache.eventEmitter().onForKey(type, key, fn)` *before* calling
+     *      `get()` — avoids the race where a fast cache-hit fires events
+     *      between `get()` returning and the listener attaching.
+     *
+     *   2. Build a stable identifier for the request that survives across
+     *      retries / revalidations and matches the storage layout.
+     *
+     * Honours `opts.cacheKey` (explicit override wins) and
+     * `opts.includeQueryString` (per-call > cache config).
+     */
+    std::string resolveCacheKey(const std::string& url, const GetOptions& opts = {}) const;
+
+    /**
      * Insert a fully-formed blob into the cache without going through the
      * fetch path. Mirrors `MediaCache.put` on every other binding.
      *

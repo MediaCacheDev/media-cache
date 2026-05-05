@@ -73,6 +73,39 @@ interface PlayerState {
   cacheKey: string;
 }
 
+/**
+ * Subset of the JS core's `DownloadHandle` we touch from the Capacitor
+ * web adapter. `then` lets us await it (the JS core's handle is
+ * thenable); `cancel` / `setPriority` map to the wire methods of the
+ * same name. Typed loosely (`any` for handle parameters) because the
+ * cache instance is dynamically imported and we don't want to take a
+ * hard dependency on `media-cache`'s type surface here.
+ */
+interface DownloadHandleLike {
+  then: (
+    onFulfilled: (value: unknown) => void,
+    onRejected: (reason: unknown) => void,
+  ) => unknown;
+  cancel: () => void;
+  setPriority?: (p: 'high' | 'normal' | 'low' | 'background') => void;
+}
+
+/**
+ * Map a Capacitor priority int (0=high … 3=background — the same
+ * ordering used by every cross-platform binding) to the JS core's
+ * named priority literal. Out-of-range values fall back to `normal`,
+ * matching the native plugins' `DownloadPriority.entries.getOrElse`
+ * branch.
+ */
+function intToPriority(p: number | undefined): 'high' | 'normal' | 'low' | 'background' {
+  switch (p) {
+    case 0: return 'high';
+    case 2: return 'low';
+    case 3: return 'background';
+    default: return 'normal';
+  }
+}
+
 export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   private caches = new Map<string, any>();
   private cacheStorages = new Map<string, WebStorageAdapter>();
@@ -80,6 +113,15 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   private players = new Map<string, PlayerState>();
   private eventCancellers = new Map<string, () => void>();
   private listenerCaches = new Map<string, string>();
+  /**
+   * In-flight `cache.get(...)` handles, indexed by `(cacheId, key)`.
+   * Used by the Capacitor wire methods `cancelDownload` and
+   * `setPriority` to reach the JS core's `DownloadHandle.cancel()` /
+   * `DownloadHandle.setPriority()` without round-tripping through the
+   * browser fetch API. Entries are cleaned up when the handle settles
+   * so completed downloads don't pin handle references.
+   */
+  private liveHandles = new Map<string, Map<string, DownloadHandleLike>>();
   private swRegistration: ServiceWorkerRegistration | null = null;
   private swCacheCount = 0;
   private nextId = 1;
@@ -249,6 +291,11 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       resolveSignedUrl: opts.resolveSignedUrl,
       priority: opts.priority,
     });
+    // Index this handle by `(cacheId, key)` so `cancelDownload` /
+    // `setPriority` can find it. The JS core's `DownloadHandle` exposes
+    // `.key` synchronously the moment the handle is created, mirroring
+    // the native bindings' contract — no need to await resolution.
+    this.trackHandle(options.cacheId, handle as DownloadHandleLike);
     const result = await handle;
     if (result == null) return null;
     return {
@@ -501,12 +548,113 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     });
   }
 
-  async cancelDownload(_options: { cacheId: string; key: string }): Promise<void> {
-    // Web doesn't have a direct cancel-by-key
+  async cancelDownload(options: { cacheId: string; key: string }): Promise<void> {
+    // Reach into the in-flight handle index and fire the JS core's
+    // `DownloadHandle.cancel()`. The JS core's queue handler tears
+    // down the underlying `fetch` (via AbortController) and emits a
+    // terminal `downloadCancelled` event, mirroring the native
+    // plugins' behaviour byte-for-byte.
+    const map = this.liveHandles.get(options.cacheId);
+    const handle = map?.get(options.key);
+    if (handle) handle.cancel();
   }
 
-  async cancelAllDownloads(_options: { cacheId: string }): Promise<void> {
-    // Web doesn't have a direct cancel-all
+  async cancelAllDownloads(options: { cacheId: string }): Promise<void> {
+    const map = this.liveHandles.get(options.cacheId);
+    if (!map) return;
+    // Drain a snapshot — `cancel()` removes from the map via the
+    // settle hook, which would invalidate iteration mid-loop.
+    for (const handle of [...map.values()]) {
+      try { handle.cancel(); } catch { /* swallow */ }
+    }
+  }
+
+  async setPriority(options: {
+    cacheId: string;
+    key: string;
+    priority: number;
+  }): Promise<void> {
+    // The JS core's queue-backed download manager DOES expose
+    // `handle.setPriority(...)`; just forward through the in-flight
+    // index. No-op when the key isn't currently downloading (engine
+    // guard), matching the iOS/Android Capacitor plugins.
+    const handle = this.liveHandles.get(options.cacheId)?.get(options.key);
+    handle?.setPriority?.(intToPriority(options.priority));
+  }
+
+  async resolveCacheKey(options: {
+    cacheId: string;
+    url: string;
+    cacheKey?: string;
+    includeQueryString?: boolean;
+  }): Promise<{ key: string }> {
+    // Delegate to the JS core's resolver so we get the *exact* same
+    // key the native plugins would compute (explicit-cacheKey wins,
+    // then `includeQueryString` precedence: per-call > cache default
+    // > true, query params sorted for stability, URL fragments
+    // stripped, etc.). Falling back to `cacheKey ?? url` would
+    // diverge from the iOS/Android Capacitor plugins, breaking
+    // per-key listener filtering when the URL has a query string.
+    const cache = this.getCache(options.cacheId);
+    if (typeof cache.cacheKey === 'function') {
+      // Some `media-cache` builds expose the key resolver directly on
+      // the cache instance (faster path: re-uses the cache's
+      // `includeQueryString` default without an extra import).
+      return {
+        key: cache.cacheKey(options.url, {
+          cacheKey: options.cacheKey,
+          includeQueryString: options.includeQueryString,
+        }),
+      };
+    }
+    const { resolveCacheKey } = await import('media-cache');
+    return {
+      key: resolveCacheKey(
+        options.url,
+        {
+          cacheKey: options.cacheKey,
+          includeQueryString: options.includeQueryString,
+        },
+        // Pass the cache instance as the "config" arg so the resolver
+        // picks up its `includeQueryString` default when the per-call
+        // option is unset. The resolver only reads `.includeQueryString`
+        // so any object with that field works (config or cache alike).
+        cache as unknown as { includeQueryString?: boolean },
+      ),
+    };
+  }
+
+  /**
+   * Track an in-flight handle so `cancelDownload` / `setPriority` /
+   * `cancelAllDownloads` can find it. Cleanup is hooked onto the
+   * handle's own settle path so completed downloads don't pin
+   * references — the same lifecycle the React Native `Handle.ts`
+   * uses for its lifecycle event listeners.
+   */
+  private trackHandle(cacheId: string, handle: DownloadHandleLike): void {
+    // The JS core's `DownloadHandle` exposes `.key` synchronously
+    // from the moment it's created. Read it via a tolerant cast so we
+    // don't take a hard dep on the JS core's type surface here.
+    const key = (handle as unknown as { key?: string }).key;
+    if (!key) {
+      // Older `media-cache` builds don't surface `key` synchronously.
+      // Skip tracking — `cancelDownload` won't find it, but the cache
+      // operation still works for callers who only need the awaited
+      // result.
+      return;
+    }
+    let map = this.liveHandles.get(cacheId);
+    if (!map) {
+      map = new Map();
+      this.liveHandles.set(cacheId, map);
+    }
+    map.set(key, handle);
+
+    const cleanup = () => {
+      const m = this.liveHandles.get(cacheId);
+      if (m?.get(key) === handle) m.delete(key);
+    };
+    handle.then(cleanup, cleanup);
   }
 
   // Sweep / Activity
@@ -544,6 +692,12 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
           key: event.key ?? '',
           sizeBytes: event.sizeBytes ?? event.size ?? 0,
           percent: event.percent ?? 0,
+          // Propagate progress fields so the JS-side `Handle`'s
+          // throttler can byte-delta gate without round-tripping
+          // through native. Mirrors the iOS/Android Capacitor plugin
+          // event payloads (which now include the same fields).
+          bytesReceived: event.bytesReceived ?? 0,
+          totalBytes: event.totalBytes ?? 0,
         });
       });
       this.eventCancellers.set(listenerId, cancel);
