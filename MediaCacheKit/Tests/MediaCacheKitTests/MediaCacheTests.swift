@@ -5,9 +5,23 @@ import Network
 // MARK: - Lightweight HTTP Server for Tests
 
 private final class TestHTTPServer {
+    /// One queued reply. `chunkSize == 0` (default) means "send the whole
+    /// body in a single `conn.send`" — the legacy fast path. A positive
+    /// `chunkSize` switches to a paced delivery loop (used by the
+    /// `HandleSurfaceTests` throttle suite to emit deterministic
+    /// `DOWNLOAD_PROGRESS` ticks).
+    private struct Response {
+        let status: Int
+        let body: Data
+        let headers: [String: String]
+        let delay: TimeInterval
+        let chunkSize: Int
+        let interChunkDelay: TimeInterval
+    }
+
     private var listener: NWListener!
     private let queue = DispatchQueue(label: "test-http-server", attributes: .concurrent)
-    private var responses: [(status: Int, body: Data, headers: [String: String], delay: TimeInterval)] = []
+    private var responses: [Response] = []
     private let lock = NSLock()
     private(set) var requestCount = 0
     var port: UInt16 { listener.port!.rawValue }
@@ -19,7 +33,10 @@ private final class TestHTTPServer {
         delay: TimeInterval = 0
     ) {
         lock.lock(); defer { lock.unlock() }
-        responses.append((status, Data(body.utf8), headers, delay))
+        responses.append(Response(
+            status: status, body: Data(body.utf8), headers: headers,
+            delay: delay, chunkSize: 0, interChunkDelay: 0,
+        ))
     }
 
     /// Enqueue a response used for §P1.5g cold-fan-in: the first (and only)
@@ -28,6 +45,32 @@ private final class TestHTTPServer {
     /// shared in-flight promise before the leader finishes its fetch.
     func enqueueHeld(body: String, delay: TimeInterval = 0.2) {
         enqueue(body, delay: delay)
+    }
+
+    /// Enqueue a binary response that the server delivers in
+    /// `chunkSize`-byte slices with `interChunkDelay` seconds between
+    /// each one. Used by the `Handle.on(.downloadProgress)` throttle
+    /// tests — by spacing chunks well apart we get a deterministic
+    /// number of `DOWNLOAD_PROGRESS` events from the native engine, so
+    /// the test can assert "successive deliveries are ≥ everyMs apart"
+    /// without flakes.
+    ///
+    /// The body is `payload.count` bytes long; `Content-Length` is
+    /// emitted up-front so the engine populates `totalBytes` / `percent`
+    /// on every progress tick.
+    func enqueueChunked(
+        body payload: Data,
+        chunkSize: Int,
+        interChunkDelay: TimeInterval,
+        status: Int = 200,
+        headers: [String: String] = [:]
+    ) {
+        precondition(chunkSize > 0, "chunkSize must be positive")
+        lock.lock(); defer { lock.unlock() }
+        responses.append(Response(
+            status: status, body: payload, headers: headers,
+            delay: 0, chunkSize: chunkSize, interChunkDelay: interChunkDelay,
+        ))
     }
 
     func start() throws {
@@ -53,23 +96,65 @@ private final class TestHTTPServer {
             guard let self else { conn.cancel(); return }
             self.lock.lock()
             self.requestCount += 1
-            let r: (status: Int, body: Data, headers: [String: String], delay: TimeInterval)
+            let r: Response
             if !self.responses.isEmpty {
                 r = self.responses.removeFirst()
             } else {
-                r = (500, Data("No response queued".utf8), [:], 0)
+                r = Response(
+                    status: 500, body: Data("No response queued".utf8),
+                    headers: [:], delay: 0, chunkSize: 0, interChunkDelay: 0,
+                )
             }
             self.lock.unlock()
 
-            let send = {
+            // Always ship the headers first — even chunked bodies need
+            // the `Content-Length` up-front so the engine can populate
+            // `totalBytes` on every `DOWNLOAD_PROGRESS` tick.
+            let sendHeaders: () -> Void = {
                 var hdr = "HTTP/1.1 \(r.status) OK\r\nContent-Length: \(r.body.count)\r\nConnection: close\r\n"
                 for (k, v) in r.headers { hdr += "\(k): \(v)\r\n" }
                 hdr += "\r\n"
-
-                var data = Data(hdr.utf8)
-                data.append(r.body)
-                conn.send(content: data, completion: .contentProcessed { _ in conn.cancel() })
+                conn.send(content: Data(hdr.utf8), completion: .contentProcessed { _ in })
             }
+
+            let sendWhole: () -> Void = {
+                sendHeaders()
+                conn.send(content: r.body, completion: .contentProcessed { _ in conn.cancel() })
+            }
+
+            // Paced delivery: send the headers, then walk the body in
+            // `chunkSize` slices with `interChunkDelay` between each.
+            // Each `conn.send(...)` produces one TCP write, which the
+            // client-side `URLSession` typically surfaces as a separate
+            // `urlSession(_:dataTask:didReceive:)` callback — and
+            // therefore one `DOWNLOAD_PROGRESS` event from the native
+            // engine. That gives the throttle suite a predictable
+            // number of ticks to coalesce.
+            let sendChunked: () -> Void = {
+                sendHeaders()
+                var offset = 0
+                func sendNextChunk() {
+                    if offset >= r.body.count {
+                        conn.cancel()
+                        return
+                    }
+                    let end = min(offset + r.chunkSize, r.body.count)
+                    let slice = r.body.subdata(in: offset..<end)
+                    offset = end
+                    conn.send(content: slice, completion: .contentProcessed { _ in
+                        if r.interChunkDelay > 0 {
+                            self.queue.asyncAfter(deadline: .now() + r.interChunkDelay) {
+                                sendNextChunk()
+                            }
+                        } else {
+                            sendNextChunk()
+                        }
+                    })
+                }
+                sendNextChunk()
+            }
+
+            let send: () -> Void = (r.chunkSize > 0) ? sendChunked : sendWhole
 
             if r.delay > 0 {
                 self.queue.asyncAfter(deadline: .now() + r.delay) { send() }
@@ -423,7 +508,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
         server.enqueue("ish-maxage-data", headers: ["Cache-Control": "max-age=1"])
 
         _ = try await ishCache.get(server.url("/ish-maxage.txt")).value
-        Thread.sleep(forTimeInterval: 1.2)
+        try await Task.sleep(nanoseconds: 1_200_000_000)
         let r2 = try await ishCache.get(server.url("/ish-maxage.txt")).value
 
         XCTAssertNotNil(r2)
@@ -456,7 +541,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
         let r2 = try await fetchAssertOk("/swr.txt", options: GetOptions(strategy: .staleWhileRevalidate))
         XCTAssertTrue(r2.fromCache, "SWR should return stale data from cache")
 
-        Thread.sleep(forTimeInterval: 1.0)
+        try await Task.sleep(nanoseconds: 1_000_000_000)
         XCTAssertEqual(server.requestCount, 2, "SWR should trigger background revalidation")
     }
 
@@ -475,7 +560,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
         let r2 = try await fetchAssertOk("/swr-304.txt", options: GetOptions(strategy: .staleWhileRevalidate))
         XCTAssertTrue(r2.fromCache, "SWR should return stale data")
 
-        Thread.sleep(forTimeInterval: 1.5)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
 
         let r3 = try await fetchAssertOk("/swr-304.txt")
         XCTAssertTrue(r3.fromCache, "Cache-first after SWR 304 should hit refreshed cache")
@@ -493,7 +578,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
         XCTAssertTrue(r2.fromCache, "SWR should return stale data")
         XCTAssertEqual(r2.sizeBytes, 8, "SWR returns stale (old) size")
 
-        Thread.sleep(forTimeInterval: 1.5)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
 
         let r3 = try await fetchAssertOk("/swr-200.txt")
         XCTAssertTrue(r3.fromCache, "Cache-first after SWR 200 update should hit cache")
@@ -870,7 +955,7 @@ final class MediaCacheEvictionTests: XCTestCase {
         let b = body(2000)
         for i in 0..<3 { server.enqueue(b); _ = try await fetchOk(cache, "/idle\(i).txt") }
 
-        Thread.sleep(forTimeInterval: 0.05)
+        try await Task.sleep(nanoseconds: 50_000_000)
 
         let evicted = cache.runIdleSweep()
         XCTAssertGreaterThan(evicted, 0, "Idle sweep should evict entries")
@@ -1100,7 +1185,7 @@ final class MediaCacheConcurrentGetsTests: XCTestCase {
 
         // Let the EventEmitter drain any in-flight callbacks queued after
         // the final get() returned.
-        Thread.sleep(forTimeInterval: 0.3)
+        try await Task.sleep(nanoseconds: 300_000_000)
 
         let frozen = counterQueue.sync { counts }
 
@@ -1181,51 +1266,50 @@ final class MediaCacheGetOptionsTests: XCTestCase {
             maxConcurrentDownloads: 1
         ))
 
-        let group = DispatchGroup()
-        let lock = NSLock()
-        var order: [String] = []
-
-        // Park slot 0 on the blocker first so the queue actually has
-        // pending work for priority to act on. Use .normal so it doesn't
-        // accidentally get bumped if a later .high request beats it to
-        // the queue.
-        group.enter()
-        // `cache` is a local — capture it (and the server) so the
-        // detached task isn't forced to reach back through `self`.
-        let blockerCache = cache
-        let blockerServer = server!
-        Task.detached {
+        // We can't use `withTaskGroup` to await the blocker AND the priority
+        // siblings together: the siblings have to be enqueued *after* the
+        // blocker has parked on the only worker slot, which means the
+        // blocker is in flight while we still need to register more tasks.
+        // Two task groups (or async let + group) keep that ordering clean.
+        async let blocker: Void = {
+            // `cache` is a local — capture it (and the server) so the
+            // child task isn't forced to reach back through `self`.
+            let blockerCache = cache
+            let blockerServer = server!
             _ = try? await blockerCache.get(blockerServer.url("/blocker.txt"), options: GetOptions(priority: .normal)).value
-            group.leave()
-        }
+        }()
+
         // Tiny yield so the worker actually picks up the blocker before
         // we enqueue the priority-ordered siblings.
-        Thread.sleep(forTimeInterval: 0.05)
+        try await Task.sleep(nanoseconds: 50_000_000)
 
         // Submit in inverse priority order on purpose: enqueue order is
         // low → normal → high but completion order should reorder to
         // high → normal → low because of the C++ priority queue.
-        for (path, prio, tag) in [
-            ("/low.txt", DownloadPriority.low, "low"),
-            ("/normal.txt", DownloadPriority.normal, "normal"),
-            ("/high.txt", DownloadPriority.high, "high"),
-        ] {
-            group.enter()
-            let prioCache = cache
-            let prioServer = server!
-            Task.detached {
-                _ = try? await prioCache.get(prioServer.url(path), options: GetOptions(priority: prio)).value
-                lock.lock()
-                order.append(tag)
-                lock.unlock()
-                group.leave()
+        let order: [String] = await withTaskGroup(of: (Date, String).self) { group in
+            for (path, prio, tag) in [
+                ("/low.txt", DownloadPriority.low, "low"),
+                ("/normal.txt", DownloadPriority.normal, "normal"),
+                ("/high.txt", DownloadPriority.high, "high"),
+            ] {
+                let prioCache = cache
+                let prioServer = server!
+                group.addTask {
+                    _ = try? await prioCache.get(prioServer.url(path), options: GetOptions(priority: prio)).value
+                    return (Date(), tag)
+                }
             }
+            // Sort by completion timestamp so we observe the order in which
+            // the priority queue actually drained — independent of the
+            // (non-deterministic) order TaskGroup yields finished children.
+            var stamped: [(Date, String)] = []
+            for await pair in group { stamped.append(pair) }
+            return stamped.sorted { $0.0 < $1.0 }.map { $0.1 }
         }
 
-        // Must be > 1.0s blocker delay + 3 × instant responses, with
-        // headroom for thread scheduling on slow CI hosts.
-        let waitResult = group.wait(timeout: .now() + 10.0)
-        XCTAssertEqual(waitResult, .success, "all 4 gets should complete within 10s")
+        // Make sure the blocker has finished too so we don't tear down the
+        // cache mid-flight.
+        _ = await blocker
 
         XCTAssertEqual(order, ["high", "normal", "low"],
                        "expected priority queue to reorder pending work to high → normal → low, got \(order)")
@@ -1487,6 +1571,163 @@ final class HandleSurfaceTests: XCTestCase {
         _ = try await handle.value
         await fulfillment(of: [completed], timeout: 5.0)
     }
+
+    // ─── Throttling on real `downloadProgress` ─────────────────────
+    //
+    // The two cases above exercise the throttler on synthetic
+    // `cacheStored` events (rapid `put`s). The cases below drive a real
+    // network fetch through the chunked `TestHTTPServer` so we observe
+    // the same throttle wrapper applied to genuine `downloadProgress`
+    // events from the native `DownloadManager`. Mirrors the Kotlin
+    // `HandleE2ETest.handleOnThrottle_*` suite and the JS Playwright
+    // `e2e/handle-events.spec.ts` cases.
+
+    /// Successive `downloadProgress` deliveries MUST be ≥ `everyMs`
+    /// apart (modulo a small slack for the leading edge, which always
+    /// fires immediately). 64 KiB body sent in 4 KiB chunks every
+    /// 50 ms ≈ 800 ms total — gives ≳15 raw ticks for the throttler
+    /// to coalesce.
+    func testProgressThrottle_everyMs_capsDeliveryRate() async throws {
+        let payload = Data(count: 64 * 1024)
+        server.enqueueChunked(
+            body: payload, chunkSize: 4 * 1024, interChunkDelay: 0.05
+        )
+        let handle = cache.get(server.url("/throttle-every.bin"))
+
+        let timestamps = TimestampBox()
+        let off = handle.on(
+            .downloadProgress,
+            options: SubscribeOptions(everyMs: 200)
+        ) { _ in
+            timestamps.append(Int64(Date().timeIntervalSince1970 * 1000))
+        }
+        defer { off() }
+
+        _ = try await handle.value
+        // Drain any post-await ticks before snapshotting.
+        try await Task.sleep(nanoseconds: 100_000_000)
+
+        let ts = timestamps.values()
+        XCTAssertFalse(ts.isEmpty,
+            "expected at least one progress delivery (leading edge)")
+
+        // `everyMs = 200` → successive non-leading deliveries must be
+        // ≥ 200 ms apart. 5 ms slack absorbs scheduler jitter.
+        for i in 1..<ts.count {
+            let gap = ts[i] - ts[i - 1]
+            XCTAssertGreaterThanOrEqual(gap, 195,
+                "successive progress gap=\(gap)ms violates everyMs=200 (timestamps=\(ts))")
+        }
+    }
+
+    /// `deltaPercent` is the percent-jump gate. With `everyMs`
+    /// effectively disabled (60 s window over a sub-second download)
+    /// and `leading: false`, every non-terminal delivery MUST reflect
+    /// at least the configured percent jump.
+    func testProgressThrottle_deltaPercent_filtersSmallJumps() async throws {
+        let payload = Data(count: 64 * 1024)
+        server.enqueueChunked(
+            body: payload, chunkSize: 4 * 1024, interChunkDelay: 0.04
+        )
+        let handle = cache.get(server.url("/throttle-delta-pct.bin"))
+
+        let percents = PercentBox()
+        let off = handle.on(
+            .downloadProgress,
+            options: SubscribeOptions(
+                everyMs: 60_000,
+                deltaPercent: 50,
+                leading: false
+            )
+        ) { event in
+            percents.append(event.percent)
+        }
+        defer { off() }
+
+        _ = try await handle.value
+        try await Task.sleep(nanoseconds: 100_000_000)
+
+        let pcts = percents.values()
+        for i in 1..<pcts.count {
+            let jump = abs(pcts[i] - pcts[i - 1])
+            XCTAssertGreaterThanOrEqual(jump, 50.0 - 1e-9,
+                "successive percent delta=\(jump) violates deltaPercent=50 (percents=\(pcts))")
+        }
+    }
+
+    /// `deltaBytes` is the byte-jump gate. Same isolation pattern as
+    /// the percent test — we block time and percent gates so only
+    /// `deltaBytes` can let non-terminal events through.
+    func testProgressThrottle_deltaBytes_filtersSmallJumps() async throws {
+        let payload = Data(count: 128 * 1024)
+        server.enqueueChunked(
+            body: payload, chunkSize: 4 * 1024, interChunkDelay: 0.03
+        )
+        let handle = cache.get(server.url("/throttle-delta-bytes.bin"))
+
+        let bytes = BytesBox()
+        let off = handle.on(
+            .downloadProgress,
+            options: SubscribeOptions(
+                everyMs: 60_000,
+                deltaBytes: 32 * 1024,
+                leading: false
+            )
+        ) { event in
+            bytes.append(event.bytesReceived)
+        }
+        defer { off() }
+
+        _ = try await handle.value
+        try await Task.sleep(nanoseconds: 100_000_000)
+
+        let bs = bytes.values()
+        for i in 1..<bs.count {
+            let jump = abs(bs[i] - bs[i - 1])
+            XCTAssertGreaterThanOrEqual(jump, 32 * 1024,
+                "successive bytes delta=\(jump) violates deltaBytes=32768 (bytes=\(bs))")
+        }
+    }
+
+    /// `downloadCompleted` MUST bypass even an absurd `everyMs` set on
+    /// a `downloadProgress` subscription's sibling (they're independent
+    /// throttle states, but the test confirms the contract holds
+    /// regardless of which event-type carries the throttle).
+    func testProgressThrottle_terminalDownloadCompletedAlwaysFires() async throws {
+        let payload = Data(count: 16 * 1024)
+        server.enqueueChunked(
+            body: payload, chunkSize: 4 * 1024, interChunkDelay: 0.02
+        )
+        let handle = cache.get(server.url("/throttle-terminal.bin"))
+
+        let progressFired = AtomicCounter()
+        let completedFired = expectation(description: "downloadCompleted delivered")
+
+        let offProgress = handle.on(
+            .downloadProgress,
+            options: SubscribeOptions(everyMs: 60_000)
+        ) { _ in
+            progressFired.increment()
+        }
+        let offCompleted = handle.on(
+            .downloadCompleted,
+            options: SubscribeOptions(everyMs: 60_000)
+        ) { _ in
+            completedFired.fulfill()
+        }
+        defer { offProgress(); offCompleted() }
+
+        _ = try await handle.value
+        await fulfillment(of: [completedFired], timeout: 5.0)
+
+        // A 1-minute throttle on `progress` means at most the leading
+        // edge fires (≥1) — definitely not all the raw ticks.
+        let pCount = progressFired.value
+        XCTAssertGreaterThanOrEqual(pCount, 1,
+            "leading-edge progress delivery should fire at least once")
+        XCTAssertLessThan(pCount, 4,
+            "everyMs=60_000 should swallow all non-leading progress ticks (got \(pCount))")
+    }
 }
 
 // MARK: - Helpers
@@ -1514,4 +1755,47 @@ private final class ThreadSafeCounter: @unchecked Sendable {
     private var n = 0
     func increment() { lock.lock(); n += 1; lock.unlock() }
     func value() -> Int { lock.lock(); defer { lock.unlock() }; return n }
+}
+
+/// Lock-protected `[Int64]` collector used by the throttle suites that
+/// observe progress timestamps. Listeners fan out from arbitrary URL-
+/// session queues so we cannot use a plain `var` from a `@Sendable`
+/// closure. Same pattern as `SnapshotBox` / `ThreadSafeCounter`.
+private final class TimestampBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _values: [Int64] = []
+    func append(_ ms: Int64) {
+        lock.lock(); defer { lock.unlock() }
+        _values.append(ms)
+    }
+    func values() -> [Int64] {
+        lock.lock(); defer { lock.unlock() }
+        return _values
+    }
+}
+
+private final class PercentBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _values: [Double] = []
+    func append(_ p: Double) {
+        lock.lock(); defer { lock.unlock() }
+        _values.append(p)
+    }
+    func values() -> [Double] {
+        lock.lock(); defer { lock.unlock() }
+        return _values
+    }
+}
+
+private final class BytesBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _values: [Int64] = []
+    func append(_ b: Int64) {
+        lock.lock(); defer { lock.unlock() }
+        _values.append(b)
+    }
+    func values() -> [Int64] {
+        lock.lock(); defer { lock.unlock() }
+        return _values
+    }
 }

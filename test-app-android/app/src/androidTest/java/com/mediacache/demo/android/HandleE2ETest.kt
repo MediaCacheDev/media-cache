@@ -243,6 +243,18 @@ class HandleE2ETest {
         cache.removeEventListener(cacheLevelId)
     }
 
+    // ─── Throttling — SubscribeOptions ───────────────────────────────────
+    //
+    // The throttle / `SubscribeOptions` suite lives in the SDK's own
+    // instrumented tests
+    // (`mediacache-android/src/androidTest/java/com/mediacache/
+    //   HandleThrottleInstrumentedTest.kt`) so it runs via
+    // `make e2e-native-android` against the same `MockWebServer`-based
+    // harness as the rest of the SDK suite — keeps the demo-app
+    // androidTest target focused on prefab / plugin / Handle-routing
+    // contracts and avoids re-uploading the test APK just to exercise
+    // a pure-SDK feature.
+
     // ─── helpers ─────────────────────────────────────────────────────────
 
     private fun makeCache(): MediaCache {

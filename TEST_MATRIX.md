@@ -704,9 +704,18 @@ Handle-returning `cache.get` would force every existing
 | `handle.onChange(state)` | ✅ | ✅ | ✅ | ✅ Combine `statePublisher` | ✅ `StateFlow<HandleState>` | ✅ `Stream<HandleState>` |
 | `handle.cancel()` | ✅ | ✅ | ✅ (web: tracks in-flight handle) | ✅ | ✅ | ✅ |
 | `handle.setPriority(p)` | ✅ | ✅ (RN bridge) | ✅ (web: forwards to `DownloadHandle.setPriority`) | ✅ (`MCNativeCache::setPriority`) | ✅ (JNI `setPriority`) | ✅ (channel; FFI desktop is documented no-op) |
-| Throttling (`every`/`deltaPercent`/`deltaBytes`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Throttling (`everyMs`/`deltaPercent`/`deltaBytes`) | ✅ download-handle.test + `e2e/handle-events.spec.ts` (`every:200`, terminal-bypass) | ✅ Detox `handle.on throttle: every:200 ms is respected` | ✅ Playwright `handle.on throttle: every:200 ms is respected` | ✅ HandleSurfaceTests `testProgressThrottle_*` (real `downloadProgress`, all 3 gates + terminal-bypass) + `testEveryMsThrottle_coalescesRapidEvents` (synthetic) | ✅ HandleThrottleInstrumentedTest (real `downloadProgress`, all 3 gates + terminal-bypass + `cacheStored` regression) | ✅ integration `handle.on throttling group` (`every:200 caps the rate`) |
 | Terminal-event auto-teardown | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `bytesReceived` / `totalBytes` on `CacheEvent` | ✅ | ✅ wire | ✅ wire (iOS, Android, web) | ✅ | ✅ (`KeyedEventCallback`) | ✅ |
+
+> **Kotlin `SubscribeOptions` field names (2026-05-05)** — harmonised
+> with Swift / JS in this round. Old: `intervalMs` / `percentDelta`
+> only. New: `everyMs` / `deltaPercent` / `deltaBytes` / `leading` /
+> `trailing` (matches Swift `SubscribeOptions` and JS
+> `HandleSubscribeOptions`). The terminal-bypass list also dropped
+> `CACHE_HIT` / `CACHE_STORED` so cache-lifecycle events are
+> throttle-able like any other event — guarded by
+> `HandleThrottleInstrumentedTest.handleOnThrottle_cacheStoredIsThrottleable`.
 
 ---
 

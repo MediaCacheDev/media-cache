@@ -465,38 +465,35 @@ final class RetryTransportLaneTests: XCTestCase {
 
         // `get()` is blocking so we have to run it off the test thread.
         let expect = expectation(description: "get resolves after reconnect")
-        let resultBox = NSLock()
-        var fetched: CachedMedia?
+        let fetched = ResultBox<CachedMedia?>(nil)
 
         let bgCache = cache
         let bgServer = server!
         Task.detached {
             let r = try? await bgCache.get(bgServer.url("/reconnect.bin"),
                               options: GetOptions(strategy: .networkFirst)).value
-            resultBox.lock()
-            fetched = r
-            resultBox.unlock()
+            fetched.set(r)
             expect.fulfill()
         }
 
         // Give the engine a beat to issue the first fetch, hit the
         // connection reset, and park in `waitForOnline`.
-        Thread.sleep(forTimeInterval: 0.25)
+        try await Task.sleep(nanoseconds: 250_000_000)
 
         // Assert we're still waiting.
-        resultBox.lock()
-        XCTAssertNil(fetched, "download must still be pending while offline")
-        resultBox.unlock()
+        XCTAssertNil(fetched.get(),
+            "download must still be pending while offline")
 
         // Stop dropping connections + flip online → retry loop should
         // wake up, re-fetch, and succeed.
         server.dropConnection = false
         cache.setOnline(true)
 
-        wait(for: [expect], timeout: 5.0)
+        await fulfillment(of: [expect], timeout: 5.0)
 
-        XCTAssertNotNil(fetched, "retry must succeed after reconnect")
-        XCTAssertGreaterThan(fetched?.sizeBytes ?? 0, 0)
+        let final = fetched.get()
+        XCTAssertNotNil(final, "retry must succeed after reconnect")
+        XCTAssertGreaterThan(final?.sizeBytes ?? 0, 0)
         // Wire-level invariant: at least the initial dropped attempt + the
         // post-reconnect success touched the server. NSURLSession may
         // internally re-issue the dropped attempt a few times before
@@ -578,5 +575,28 @@ final class RetryTransportLaneTests: XCTestCase {
         // ran in tens of milliseconds, well under any unbounded wait.
         XCTAssertLessThan(elapsed, 2.0,
             "must not wait for online when retryOnReconnect:false")
+    }
+}
+
+// MARK: - Test helpers
+//
+// `Task.detached { ... }` closures are `@Sendable`, so we can't write to
+// a captured `var` from inside one even with an explicit `NSLock` — the
+// Swift 6 compiler flags the captured-var write directly. Wrapping the
+// scratch state in a `final class @unchecked Sendable` reference gives us
+// the same lock-protected mutation through method dispatch instead, which
+// the compiler accepts.
+
+private final class ResultBox<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _value: T
+    init(_ initial: T) { self._value = initial }
+    func set(_ v: T) {
+        lock.lock(); defer { lock.unlock() }
+        _value = v
+    }
+    func get() -> T {
+        lock.lock(); defer { lock.unlock() }
+        return _value
     }
 }

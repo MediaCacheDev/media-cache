@@ -1210,8 +1210,51 @@ not breaking.
 |---|---|---|
 | **JS core** | `packages/media-cache/e2e/handle-events.spec.ts` (new, 12 Playwright cases) | Live state surface (`status` transitions, `onChange` snapshots), per-key `handle.on(...)` event routing, `downloadCompleted` payload, `unsubscribe`, throttling (`every: ms` coalescing, terminal-event bypass), `handle.once(...)` resolves + rejects on timeout, `cancel()` aborts + surfaces error and prevents `downloadCompleted` leak, `setPriority(p)` mid-flight, `bind(target, attribute)`. |
 | RN | `test-app-rn/src/screens/TestRunnerScreen.tsx` (ops) + `test-app-rn/e2e/cache-integration.test.ts` | `handle-await`, `handle-on-progress`, `handle-once-completed`, `handle-cancel-flips-state`, `handle-set-priority`, `handle-throttle-every`, `handle-onchange-fires` (run on iOS / Android / web via Detox + Playwright) |
-| Flutter | `test-app-flutter/integration_test/handle_test.dart` (new) | `getLive returns awaitable`, `on(downloadProgress) per-key`, `cancel flips state to cancelled`, `setPriority no-throw`, `onChange stream emits`, `once resolves on completion` (run on iOS + Android via integration_test) |
+| Flutter | `test-app-flutter/integration_test/handle_test.dart` (new) | `getLive returns awaitable`, `on(downloadProgress) per-key`, `cancel flips state to cancelled`, `setPriority no-throw`, `onChange stream emits`, `once resolves on completion`, `every:200 caps the rate of progress deliveries` (run on iOS + Android via integration_test) |
 | Ionic | `test-app-ionic/src/pages/TestRunnerPage.tsx` (ops) + `test-app-ionic/e2e/web-runtime.spec.ts` | Same op set as RN, executed on web (Playwright). Native iOS / Android coverage via the existing Maestro runner once the new ops table lands. |
+| **iOS Swift (NEW)** | `MediaCacheKit/Tests/.../MediaCacheTests.swift` — `HandleSurfaceTests.testProgressThrottle_*` (4 cases) | `everyMs` caps progress delivery rate, `deltaPercent` filters small jumps, `deltaBytes` filters small jumps, `downloadCompleted` always fires through an absurd throttle. Driven by a new `enqueueChunked()` helper on `TestHTTPServer` that paces the body in N-byte slices with configurable inter-chunk delay → deterministic per-chunk `urlSession` callbacks → real `DOWNLOAD_PROGRESS` ticks (not synthetic `cacheStored` puts). Sibling to `testEveryMsThrottle_coalescesRapidEvents` / `testTerminalEventsBypassThrottle` which keep the synthetic-event coverage. |
+| **Android Kotlin (NEW)** | `mediacache-android/src/androidTest/java/com/mediacache/HandleThrottleInstrumentedTest.kt` (new, 5 cases) | `handleOnThrottle_everyMs_capsProgressRate`, `handleOnThrottle_deltaPercent_lets50PctJumpsThrough`, `handleOnThrottle_deltaBytes_lets64KbJumpsThrough`, `handleOnThrottle_terminalDownloadEventsBypassEveryMs`, `handleOnThrottle_cacheStoredIsThrottleable` (regression guard for the terminal-bypass list — see "SubscribeOptions harmonisation" below). All 5 drive `MockWebServer.throttleBody()` so the throttler runs on real `DOWNLOAD_PROGRESS` events from the C++ `DownloadManager`. Lives in `mediacache-android/src/androidTest` (not `test-app-android`) so it runs out of `make e2e-native-android` against the SDK directly. |
+
+### `SubscribeOptions` field harmonisation (Kotlin, 2026-05-05)
+
+The Kotlin `SubscribeOptions` (`mediacache-android/.../Handle.kt`) was
+the last binding still using `intervalMs` / `percentDelta` / no
+byte-delta / no leading|trailing flags. Renamed to match Swift /
+JS — public surface is now identical:
+
+| Field | Old (Kotlin) | New (Kotlin) | Swift | JS |
+|---|---|---|---|---|
+| Time gate | `intervalMs: Long?` | `everyMs: Long = 0L` | `everyMs: Int = 0` | `every: number` |
+| Percent gate | `percentDelta: Double?` | `deltaPercent: Double = 0.0` | `deltaPercent: Double = 0` | `deltaPercent: number` |
+| Byte gate | (none) | `deltaBytes: Long = 0L` | `deltaBytes: Int64 = 0` | `deltaBytes: number` |
+| Leading edge | (implicit) | `leading: Boolean = true` | `leading: Bool = true` | `leading: boolean` |
+| Terminal bypass | (always-on) | `trailing: Boolean = true` | `trailing: Bool = true` | `trailing: boolean` |
+
+Two semantic fixes shipped with the rename:
+
+1. **AND → OR rate-gate combination**. Old Kotlin: a non-terminal
+   event passed only when *both* `intervalMs` and `percentDelta` had
+   elapsed (the `&& intervalGate && percentGate` pair) — meaning a
+   subscriber that wanted "every 100 ms OR every 5%" got "every
+   100 ms AND every 5%", strictly more aggressive throttling than
+   advertised. Now matches Swift's `ThrottleState`: any one rule
+   passing lets the event through.
+
+2. **Terminal-bypass list**. Old Kotlin counted `CACHE_HIT` and
+   `CACHE_STORED` as terminal events, so they bypassed throttling
+   unconditionally — a subscriber to `cacheStored` could not throttle
+   it at all. Now only the three real-terminal download events
+   (`DOWNLOAD_COMPLETED` / `_FAILED` / `_CANCELLED`) bypass. Pinned by
+   `handleOnThrottle_cacheStoredIsThrottleable` so a future regression
+   to the old list flips this test red.
+
+No external Kotlin caller used the old field names (verified via
+`rg intervalMs|percentDelta` in all binding source trees and tests),
+so this is a clean rename with no deprecation aliases. The C++
+`EventEmitter` does not implement throttling — every binding wraps
+its listeners with its own throttle gate before forwarding to the
+producer-side `hasListenersFor` check, so harmonising the binding-
+side field names did not require a C++ change.
 
 #### JS-engine semantics surfaced by the Playwright suite
 

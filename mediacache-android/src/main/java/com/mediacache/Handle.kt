@@ -74,20 +74,36 @@ data class HandleState(
 }
 
 /**
- * Throttle / coalesce options for [Handle.on]. Mirrors the JS
- * `HandleSubscribeOptions` and the Swift `SubscribeOptions`.
+ * Throttle / coalesce options for [Handle.on]. Field names are aligned
+ * with the Swift `SubscribeOptions` and the JS `HandleSubscribeOptions`
+ * so the Configurator can emit identical snippets across stacks. The
+ * three rate-gates ([everyMs], [deltaPercent], [deltaBytes]) are OR-ed
+ * — a non-terminal event passes when **any** configured rule elapses.
  *
- * - [intervalMs]   : minimum gap between consecutive emissions to the
- *                    listener. Useful for `DOWNLOAD_PROGRESS` callbacks
- *                    that the engine fires per-chunk.
- * - [percentDelta] : alternative throttle — only emit when `percent`
- *                    has advanced by at least this delta. Mutually
- *                    cooperative with [intervalMs] (whichever fires
- *                    first wins).
+ * Terminal events ([MediaCache.EventType.DOWNLOAD_COMPLETED],
+ * [MediaCache.EventType.DOWNLOAD_FAILED],
+ * [MediaCache.EventType.DOWNLOAD_CANCELLED]) bypass throttling so a
+ * progress-bar consumer never misses the final tick.
+ *
+ * - [everyMs]      : minimum number of milliseconds between deliveries.
+ *                    `0` (default) disables time-based throttling.
+ * - [deltaPercent] : minimum absolute change in `percent` (0..100)
+ *                    between deliveries. `0` (default) disables.
+ * - [deltaBytes]   : minimum absolute change in `bytesReceived`
+ *                    between deliveries. `0` (default) disables.
+ * - [leading]      : deliver the first matching event immediately.
+ *                    Default `true` — set to `false` to wait for the
+ *                    first window to elapse before emitting.
+ * - [trailing]     : reserved for future trailing-edge support; today
+ *                    only the terminal-bypass rule consults it.
+ *                    Default `true`.
  */
 data class SubscribeOptions(
-    val intervalMs: Long? = null,
-    val percentDelta: Double? = null,
+    val everyMs: Long = 0L,
+    val deltaPercent: Double = 0.0,
+    val deltaBytes: Long = 0L,
+    val leading: Boolean = true,
+    val trailing: Boolean = true,
 )
 
 /**
@@ -155,7 +171,28 @@ class Handle internal constructor(
     private val versionCounter = AtomicLong(0L)
     private val mutableState =
         MutableStateFlow(HandleState(status = HandleStatus.PENDING, version = 0L))
-    private val perKeyListeners = mutableListOf<Int>()
+
+    /**
+     * Internal lifecycle-binding listener IDs (DOWNLOAD_STARTED /
+     * DOWNLOAD_PROGRESS subscriptions used to mirror the engine's
+     * download events into [mutableState]). Auto-detached when the
+     * handle reaches a terminal state via [forwardDeferredToState] —
+     * once the entry is on disk, mirroring more progress events into
+     * the state flow is meaningless.
+     */
+    private val stateBindingListenerIds = mutableListOf<Int>()
+
+    /**
+     * Caller-registered listener IDs from [on]. Persist for the
+     * lifetime of the handle (matching the Swift contract — listeners
+     * live until [cancel] or the caller's `off()` lambda is invoked).
+     * Tracked separately from [stateBindingListenerIds] so the
+     * terminal-teardown in [forwardDeferredToState] doesn't race with
+     * a caller registering an `on(...)` listener immediately after
+     * `cache.handle(url)` — which is the entire point of subscribe-
+     * only mode.
+     */
+    private val userListenerIds = mutableListOf<Int>()
 
     init {
         // Mirror download lifecycle into [state]. Subscriptions live as
@@ -242,7 +279,12 @@ class Handle internal constructor(
                 version = versionCounter.incrementAndGet(),
             )
         }
-        clearPerKeyListeners()
+        // Explicit cancel signals "I'm done with this handle" — nuke
+        // both tiers (state bindings + user listeners). Differs from
+        // the natural-terminal path in [forwardDeferredToState], which
+        // intentionally preserves user listeners.
+        clearStateBindingListeners()
+        clearUserListeners()
         scope.cancel()
     }
 
@@ -281,9 +323,9 @@ class Handle internal constructor(
                 gated(CacheEvent(type, key, sizeBytes, percent, bytesReceived, totalBytes))
             }
         })
-        synchronized(perKeyListeners) { perKeyListeners.add(id) }
+        synchronized(userListenerIds) { userListenerIds.add(id) }
         return {
-            synchronized(perKeyListeners) { perKeyListeners.remove(id) }
+            synchronized(userListenerIds) { userListenerIds.remove(id) }
             try { cache.removeEventListener(id) } catch (_: Throwable) { /* already destroyed */ }
         }
     }
@@ -357,19 +399,29 @@ class Handle internal constructor(
                 }
             }
         })
-        synchronized(perKeyListeners) {
-            perKeyListeners += started
-            perKeyListeners += progress
+        synchronized(stateBindingListenerIds) {
+            stateBindingListenerIds += started
+            stateBindingListenerIds += progress
         }
     }
 
     /**
      * Mirror the [Deferred] terminal state into [mutableState] so
      * subscribers can observe SUCCESS / ERROR / CANCELLED without
-     * awaiting the value themselves. Also detaches every per-key
-     * listener registered through [attachStateBindings] / [on] —
-     * keeping zombie listeners around after the fetch resolves would
-     * leak memory in callers that take many handles.
+     * awaiting the value themselves.
+     *
+     * On natural terminal we **only** detach the internal state-binding
+     * listeners ([stateBindingListenerIds]). User-registered listeners
+     * from [on] persist for the lifetime of the handle — the JS /
+     * Swift contract is that subscriptions live until the caller
+     * explicitly removes them (via the returned `off()` lambda) or
+     * calls [cancel]. Tearing down user listeners here would race
+     * against `cache.handle(url)` callers — the deferred there is
+     * pre-completed `null`, so this `finally` block runs almost
+     * immediately, often *before* the caller's next-line `handle.on
+     * (...)` registration. The resulting "no events ever delivered"
+     * looks like a throttle / event-bridge bug but is actually a
+     * lifecycle race.
      */
     private fun forwardDeferredToState() {
         scope.launch {
@@ -400,15 +452,26 @@ class Handle internal constructor(
                     )
                 }
             } finally {
-                clearPerKeyListeners()
+                clearStateBindingListeners()
             }
         }
     }
 
-    private fun clearPerKeyListeners() {
-        val ids = synchronized(perKeyListeners) {
-            val copy = perKeyListeners.toList()
-            perKeyListeners.clear()
+    private fun clearStateBindingListeners() {
+        val ids = synchronized(stateBindingListenerIds) {
+            val copy = stateBindingListenerIds.toList()
+            stateBindingListenerIds.clear()
+            copy
+        }
+        for (id in ids) {
+            try { cache.removeEventListener(id) } catch (_: Throwable) { /* already destroyed */ }
+        }
+    }
+
+    private fun clearUserListeners() {
+        val ids = synchronized(userListenerIds) {
+            val copy = userListenerIds.toList()
+            userListenerIds.clear()
             copy
         }
         for (id in ids) {
@@ -418,36 +481,104 @@ class Handle internal constructor(
 
     /**
      * Wraps a listener with [SubscribeOptions]-driven throttling.
-     * `intervalMs` enforces a minimum wall-clock gap; `percentDelta`
-     * suppresses emissions whose `percent` hasn't advanced enough.
-     * Both gates cooperate — whichever permits the emission wins.
+     * Mirrors `MediaCacheKit/Sources/.../Handle.swift#makeThrottled` —
+     * the three rate gates ([SubscribeOptions.everyMs],
+     * [SubscribeOptions.deltaPercent], [SubscribeOptions.deltaBytes])
+     * are OR-ed: a non-terminal event passes when **any** gate has
+     * elapsed since the previous delivery. Terminal download events
+     * bypass throttling entirely so consumers never miss the final
+     * signal (matches the JS / Swift contract — `CACHE_HIT` /
+     * `CACHE_STORED` are NOT in the bypass list, callers can throttle
+     * those like any other event).
      */
     private fun wrapWithThrottle(
         options: SubscribeOptions,
         listener: (CacheEvent) -> Unit,
     ): (CacheEvent) -> Unit {
-        if (options.intervalMs == null && options.percentDelta == null) return listener
-        var lastEmitMs = 0L
-        var lastPercent = -Double.MAX_VALUE
+        // Fast-path: nothing configured AND leading is on (the default).
+        // Skip the per-event allocation entirely so the Handle.on hot
+        // path stays a single virtual call. Matches Swift's fast path.
+        if (options.everyMs <= 0L && options.deltaPercent <= 0.0 &&
+            options.deltaBytes <= 0L && options.leading) {
+            return listener
+        }
+        val state = ThrottleState()
+        val leading = options.leading
         return inner@{ event ->
-            val now = System.currentTimeMillis()
-            val intervalGate =
-                options.intervalMs?.let { now - lastEmitMs >= it } ?: true
-            val percentGate =
-                options.percentDelta?.let { event.percent - lastPercent >= it } ?: true
-            // Always let terminal events through so subscribers don't
-            // miss the final SUCCESS / ERROR even if their throttle
-            // window swallows a progress tick that fires in the same
-            // millisecond.
-            val terminal = event.type == MediaCache.EventType.DOWNLOAD_COMPLETED ||
-                           event.type == MediaCache.EventType.DOWNLOAD_FAILED ||
-                           event.type == MediaCache.EventType.DOWNLOAD_CANCELLED ||
-                           event.type == MediaCache.EventType.CACHE_HIT ||
-                           event.type == MediaCache.EventType.CACHE_STORED
-            if (!terminal && (!intervalGate || !percentGate)) return@inner
-            lastEmitMs = now
+            if (isTerminalDownloadEvent(event.type)) {
+                listener(event)
+                return@inner
+            }
+            if (state.shouldDeliver(event, options, leading)) {
+                listener(event)
+            }
+        }
+    }
+
+    /**
+     * Terminal download events that bypass any configured throttle so
+     * a progress-bar consumer never misses the final tick. Matches
+     * Swift's `isTerminal(_:)` and the JS terminal-bypass list.
+     * `CACHE_HIT` / `CACHE_STORED` are NOT terminal — they're regular
+     * cache-lifecycle events that the caller can throttle if they want.
+     */
+    private fun isTerminalDownloadEvent(type: Int): Boolean {
+        return type == MediaCache.EventType.DOWNLOAD_COMPLETED ||
+               type == MediaCache.EventType.DOWNLOAD_FAILED ||
+               type == MediaCache.EventType.DOWNLOAD_CANCELLED
+    }
+
+    /**
+     * Per-subscription throttle state. Allocated once per `on(...)`
+     * call; the gating closure mutates the fields under its own lock
+     * (events can fan out from multiple JNI threads concurrently).
+     * Mirrors Swift's `ThrottleState`.
+     */
+    private class ThrottleState {
+        private val lock = Any()
+        private var lastDeliveryMs: Long = 0L
+        private var lastPercent: Double = -1.0
+        private var lastBytes: Long = -1L
+        private var anyDelivered = false
+
+        fun shouldDeliver(
+            event: CacheEvent,
+            options: SubscribeOptions,
+            leading: Boolean,
+        ): Boolean = synchronized(lock) {
+            val nowMs = System.currentTimeMillis()
+
+            // Always deliver the first matching event when `leading`.
+            // After that point the rate gates take over.
+            if (!anyDelivered && leading) {
+                stamp(event, nowMs)
+                return@synchronized true
+            }
+
+            var pass = false
+            if (options.everyMs > 0L &&
+                nowMs - lastDeliveryMs >= options.everyMs) {
+                pass = true
+            }
+            if (options.deltaPercent > 0.0 &&
+                kotlin.math.abs(event.percent - lastPercent) >=
+                    options.deltaPercent - 1e-9) {
+                pass = true
+            }
+            if (options.deltaBytes > 0L &&
+                kotlin.math.abs(event.bytesReceived - lastBytes) >=
+                    options.deltaBytes) {
+                pass = true
+            }
+            if (pass) stamp(event, nowMs)
+            pass
+        }
+
+        private fun stamp(event: CacheEvent, nowMs: Long) {
+            anyDelivered = true
+            lastDeliveryMs = nowMs
             lastPercent = event.percent
-            listener(event)
+            lastBytes = event.bytesReceived
         }
     }
 }

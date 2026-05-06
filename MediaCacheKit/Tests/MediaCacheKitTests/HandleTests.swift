@@ -67,15 +67,12 @@ final class HandleTests: XCTestCase {
         XCTAssertNotEqual(handleUrlDerived.key, "mykey",
                           "URL-derived key must differ from the explicit one")
 
-        let lock = NSLock()
-        var explicitEvents: [CacheEvent] = []
-        var urlEvents: [CacheEvent] = []
+        let explicitEvents = EventBox()
+        let urlEvents = EventBox()
         let off1 = handleExplicit.on(EventType.cacheStored) { event in
-            lock.lock(); defer { lock.unlock() }
             explicitEvents.append(event)
         }
         let off2 = handleUrlDerived.on(EventType.cacheStored) { event in
-            lock.lock(); defer { lock.unlock() }
             urlEvents.append(event)
         }
         defer { off1(); off2() }
@@ -86,10 +83,11 @@ final class HandleTests: XCTestCase {
                            options: PutOptions(cacheKey: "mykey"))
         Thread.sleep(forTimeInterval: 0.05)
 
-        lock.lock(); defer { lock.unlock() }
-        XCTAssertEqual(explicitEvents.count, 1)
-        XCTAssertEqual(explicitEvents.first?.key, "mykey")
-        XCTAssertEqual(urlEvents.count, 0,
+        let explicit = explicitEvents.snapshot()
+        let url0 = urlEvents.snapshot()
+        XCTAssertEqual(explicit.count, 1)
+        XCTAssertEqual(explicit.first?.key, "mykey")
+        XCTAssertEqual(url0.count, 0,
                        "URL-derived Handle wrongly received event for explicit cacheKey")
     }
 
@@ -101,10 +99,8 @@ final class HandleTests: XCTestCase {
         let handle = cache.handle(for: url)
 
         let stored = expectation(description: "cacheStored received")
-        let received = NSLock()
-        var events: [CacheEvent] = []
+        let events = EventBox()
         let cancel = handle.on(EventType.cacheStored) { event in
-            received.lock(); defer { received.unlock() }
             events.append(event)
             stored.fulfill()
         }
@@ -113,9 +109,9 @@ final class HandleTests: XCTestCase {
         _ = try? cache.put(url, data: Data(repeating: 0xAB, count: 1024))
         wait(for: [stored], timeout: 5.0)
 
-        received.lock(); defer { received.unlock() }
-        XCTAssertEqual(events.count, 1)
-        XCTAssertEqual(events.first?.key, handle.key)
+        let snap = events.snapshot()
+        XCTAssertEqual(snap.count, 1)
+        XCTAssertEqual(snap.first?.key, handle.key)
     }
 
     func testHandleOn_DoesNotReceiveEventsForOtherKeys() {
@@ -124,10 +120,8 @@ final class HandleTests: XCTestCase {
         let urlB = "https://example.com/b"
         let handleA = cache.handle(for: urlA)
 
-        let lock = NSLock()
-        var aEvents: [CacheEvent] = []
+        let aEvents = EventBox()
         let cancel = handleA.on(EventType.cacheStored) { event in
-            lock.lock(); defer { lock.unlock() }
             aEvents.append(event)
         }
         defer { cancel() }
@@ -139,9 +133,9 @@ final class HandleTests: XCTestCase {
         // Allow the C++ -> Obj-C++ -> Swift hop to drain.
         Thread.sleep(forTimeInterval: 0.05)
 
-        lock.lock(); defer { lock.unlock() }
-        XCTAssertEqual(aEvents.count, 1)
-        XCTAssertEqual(aEvents.first?.key, handleA.key)
+        let snap = aEvents.snapshot()
+        XCTAssertEqual(snap.count, 1)
+        XCTAssertEqual(snap.first?.key, handleA.key)
     }
 
     func testHandleOn_UnsubscribeStopsEvents() {
@@ -149,11 +143,9 @@ final class HandleTests: XCTestCase {
         let url = "https://example.com/unsub.bin"
         let handle = cache.handle(for: url)
 
-        let lock = NSLock()
-        var count = 0
+        let counter = CounterBox()
         let cancel = handle.on(EventType.cacheStored) { _ in
-            lock.lock(); defer { lock.unlock() }
-            count += 1
+            counter.increment()
         }
         _ = try? cache.put(url, data: Data([1]))
         Thread.sleep(forTimeInterval: 0.05)
@@ -162,8 +154,7 @@ final class HandleTests: XCTestCase {
         _ = try? cache.put(url, data: Data([2]))
         Thread.sleep(forTimeInterval: 0.05)
 
-        lock.lock(); defer { lock.unlock() }
-        XCTAssertEqual(count, 1, "Cancelled listener still fired")
+        XCTAssertEqual(counter.value, 1, "Cancelled listener still fired")
     }
 
     // ─── once() — async one-shot wait ────────────────────────────────────
@@ -202,5 +193,42 @@ final class HandleTests: XCTestCase {
         XCTAssertTrue(cache.hasListeners(forKey: key, eventType: EventType.downloadProgress))
         XCTAssertTrue(cache.hasListeners(forKey: "anything-else", eventType: EventType.downloadProgress))
         cancel2()
+    }
+}
+
+// MARK: - Test helpers
+//
+// `cache.on()` callbacks fire from the C++ event-emitter thread, so the
+// closures the listeners install are `@Sendable`. Mutating a captured `var`
+// from those closures is a hard error under Swift 6 — even if a manual
+// `NSLock` guards the mutation, the compiler can't see that. Wrapping the
+// state in a small `final class @unchecked Sendable` reference type with
+// a private lock makes the mutation a method call on a reference (no
+// captured-var write) and silences the warning while keeping the same
+// thread-safety guarantee.
+
+private final class EventBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _items: [CacheEvent] = []
+    func append(_ event: CacheEvent) {
+        lock.lock(); defer { lock.unlock() }
+        _items.append(event)
+    }
+    func snapshot() -> [CacheEvent] {
+        lock.lock(); defer { lock.unlock() }
+        return _items
+    }
+}
+
+private final class CounterBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _value: Int = 0
+    func increment() {
+        lock.lock(); defer { lock.unlock() }
+        _value += 1
+    }
+    var value: Int {
+        lock.lock(); defer { lock.unlock() }
+        return _value
     }
 }
