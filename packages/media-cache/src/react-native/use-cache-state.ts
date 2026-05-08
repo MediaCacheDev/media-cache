@@ -16,16 +16,25 @@ export function useCacheState(store: CacheStore): CacheSnapshot {
  * React Native hook that tracks a single download by cache key.
  *
  * Returns null if the key has no active or completed download.
+ *
+ * Subscribes via {@link CacheStore.subscribeKey} so the listener only
+ * fires for events that touch this specific key — events for other
+ * keys are ignored at the dispatch layer and don't even trigger a
+ * `getSnapshot()` call here.
  */
 export function useCacheDownload(
   store: CacheStore,
   key: string
 ): DownloadState | null {
+  const subscribe = useCallback(
+    (listener: () => void) => store.subscribeKey(key, listener),
+    [store, key],
+  );
   const getSnapshot = useCallback(
     () => store.getDownload(key),
     [store, key]
   );
-  return useSyncExternalStore(store.subscribe, getSnapshot);
+  return useSyncExternalStore(subscribe, getSnapshot);
 }
 
 /**
@@ -51,13 +60,24 @@ export function useCachedEntry(
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
+  // Snapshot read targets a single keyed row, so subscribe to that
+  // key only — the store skips listener fan-out for unrelated keys.
+  const explicitKey = options?.cacheKey ?? urlOrKey ?? null;
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      if (!explicitKey) return () => {};
+      return store.subscribeKey(explicitKey, listener);
+    },
+    [store, explicitKey],
+  );
+
   const getSnapshot = useCallback(() => {
     if (!urlOrKey) return null;
     const key = optionsRef.current?.cacheKey ?? urlOrKey;
     return store.getSnapshot().entries[key] ?? null;
   }, [store, urlOrKey]);
 
-  const entry = useSyncExternalStore(store.subscribe, getSnapshot);
+  const entry = useSyncExternalStore(subscribe, getSnapshot);
 
   useEffect(() => {
     if (!urlOrKey) return;

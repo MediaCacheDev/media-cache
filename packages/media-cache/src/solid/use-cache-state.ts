@@ -27,7 +27,10 @@ export function createCacheState(store: CacheStore): () => CacheSnapshot {
 /**
  * Solid reactive primitive that tracks a single download by cache key.
  *
- * Returns null if the key has no active or completed download.
+ * Returns null if the key has no active or completed download. Wired
+ * via {@link CacheStore.subscribeKey} so the effect only re-runs for
+ * events that touch this specific key — events for other keys never
+ * trigger a `getDownload()` call here.
  *
  * ```tsx
  * const dl = createCacheDownload(store, () => url);
@@ -48,7 +51,7 @@ export function createCacheDownload(
     const k = key();
     setDownload(() => store.getDownload(k));
 
-    const unsub = store.subscribe(() => {
+    const unsub = store.subscribeKey(k, () => {
       setDownload(() => store.getDownload(k));
     });
     onCleanup(unsub);

@@ -23,8 +23,10 @@ function createMockStore(entries: Record<string, StoreEntry> = {}): CacheStore &
   _setEntries(e: Record<string, StoreEntry>): void;
   _setDownload(key: string, dl: DownloadState | null): void;
   _notify(): void;
+  _notifyKey(key: string): void;
 } {
   const listeners = new Set<() => void>();
+  const keyedListeners = new Map<string, Set<() => void>>();
   let currentEntries = entries;
   const downloadsByKey = new Map<string, DownloadState>();
 
@@ -49,6 +51,20 @@ function createMockStore(entries: Record<string, StoreEntry> = {}): CacheStore &
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     }),
+    subscribeKey: vi.fn((key: string, listener: () => void) => {
+      let bucket = keyedListeners.get(key);
+      if (!bucket) {
+        bucket = new Set();
+        keyedListeners.set(key, bucket);
+      }
+      bucket.add(listener);
+      return () => {
+        const b = keyedListeners.get(key);
+        if (!b) return;
+        b.delete(listener);
+        if (b.size === 0) keyedListeners.delete(key);
+      };
+    }),
     getSnapshot: vi.fn(snapshot),
     getDownload: vi.fn((key: string) => downloadsByKey.get(key) ?? null),
     getLastEventType: vi.fn(() => null),
@@ -64,6 +80,15 @@ function createMockStore(entries: Record<string, StoreEntry> = {}): CacheStore &
     },
     _notify() {
       for (const l of listeners) l();
+      // Test convenience: notify every per-key bucket too.
+      for (const bucket of keyedListeners.values()) {
+        for (const l of bucket) l();
+      }
+    },
+    _notifyKey(key: string) {
+      for (const l of listeners) l();
+      const bucket = keyedListeners.get(key);
+      if (bucket) for (const l of bucket) l();
     },
   };
 }

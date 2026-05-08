@@ -84,6 +84,72 @@ describe("createCacheStore", () => {
     expect(b).toHaveBeenCalled();
   });
 
+  // ─── Per-key subscriptions ─────────────────────────────
+
+  it("subscribeKey only fires for events whose key matches", async () => {
+    const aListener = vi.fn();
+    const bListener = vi.fn();
+    store.subscribeKey("https://cdn.example.com/a.jpg", aListener);
+    store.subscribeKey("https://cdn.example.com/b.jpg", bListener);
+
+    await cache.get("https://cdn.example.com/a.jpg");
+
+    expect(aListener).toHaveBeenCalled();
+    expect(bListener).not.toHaveBeenCalled();
+  });
+
+  it("subscribeKey unsubscribe stops further notifications", async () => {
+    const listener = vi.fn();
+    const unsub = store.subscribeKey("https://cdn.example.com/a.jpg", listener);
+    unsub();
+
+    await cache.get("https://cdn.example.com/a.jpg");
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("subscribeKey supports multiple listeners on the same key", async () => {
+    const a = vi.fn();
+    const b = vi.fn();
+    store.subscribeKey("https://cdn.example.com/a.jpg", a);
+    store.subscribeKey("https://cdn.example.com/a.jpg", b);
+
+    await cache.get("https://cdn.example.com/a.jpg");
+
+    expect(a).toHaveBeenCalled();
+    expect(b).toHaveBeenCalled();
+  });
+
+  it("cacheCleared wakes every per-key listener", async () => {
+    const aListener = vi.fn();
+    const bListener = vi.fn();
+
+    // Hydrate a couple of entries first so the cache actually has
+    // something to clear.
+    await cache.get("https://cdn.example.com/a.jpg");
+    await cache.get("https://cdn.example.com/b.jpg");
+
+    store.subscribeKey("https://cdn.example.com/a.jpg", aListener);
+    store.subscribeKey("https://cdn.example.com/b.jpg", bListener);
+
+    await cache.clear();
+
+    expect(aListener).toHaveBeenCalled();
+    expect(bListener).toHaveBeenCalled();
+  });
+
+  it("global subscribers fire alongside per-key listeners", async () => {
+    const global = vi.fn();
+    const keyed = vi.fn();
+    store.subscribe(global);
+    store.subscribeKey("https://cdn.example.com/a.jpg", keyed);
+
+    await cache.get("https://cdn.example.com/a.jpg");
+
+    expect(global).toHaveBeenCalled();
+    expect(keyed).toHaveBeenCalled();
+  });
+
   // ─── Download tracking ─────────────────────────────────
 
   it("tracks downloads through the lifecycle", async () => {

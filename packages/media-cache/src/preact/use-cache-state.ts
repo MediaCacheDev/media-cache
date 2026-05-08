@@ -28,6 +28,9 @@ export function useCacheState(
 
 /**
  * Preact hook that tracks a single download by cache key.
+ *
+ * Subscribes via {@link CacheStore.subscribeKey} so the listener only
+ * fires for events that touch this specific key.
  */
 export function useCacheDownload(
   store: CacheStore,
@@ -40,7 +43,7 @@ export function useCacheDownload(
   const [state, setState] = useState<DownloadState | null>(store.getDownload(key));
 
   useEffect(() => {
-    return store.subscribe(() => {
+    return store.subscribeKey(key, () => {
       setState(store.getDownload(key));
     });
   }, [store, key]);

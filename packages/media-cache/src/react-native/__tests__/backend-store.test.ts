@@ -204,6 +204,65 @@ describe("createBackendCacheStore", () => {
     expect(b).toHaveBeenCalled();
   });
 
+  // ─── Per-key subscriptions ─────────────────────────────
+
+  it("subscribeKey only fires for events whose key matches", () => {
+    const aListener = vi.fn();
+    const bListener = vi.fn();
+    store.subscribeKey("a", aListener);
+    store.subscribeKey("b", bListener);
+
+    backend._emit({ type: "cacheHit", key: "a" });
+
+    expect(aListener).toHaveBeenCalled();
+    expect(bListener).not.toHaveBeenCalled();
+  });
+
+  it("subscribeKey unsubscribe stops further notifications", () => {
+    const listener = vi.fn();
+    const unsub = store.subscribeKey("a", listener);
+    unsub();
+
+    backend._emit({ type: "cacheHit", key: "a" });
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("subscribeKey supports multiple listeners on the same key", () => {
+    const a = vi.fn();
+    const b = vi.fn();
+    store.subscribeKey("k", a);
+    store.subscribeKey("k", b);
+
+    backend._emit({ type: "cacheHit", key: "k" });
+
+    expect(a).toHaveBeenCalled();
+    expect(b).toHaveBeenCalled();
+  });
+
+  it("cacheCleared wakes every per-key listener", () => {
+    const aListener = vi.fn();
+    const bListener = vi.fn();
+    store.subscribeKey("a", aListener);
+    store.subscribeKey("b", bListener);
+
+    backend._emit({ type: "cacheCleared", key: "" });
+
+    expect(aListener).toHaveBeenCalled();
+    expect(bListener).toHaveBeenCalled();
+  });
+
+  it("global subscribers fire alongside per-key listeners", () => {
+    const global = vi.fn();
+    const keyed = vi.fn();
+    store.subscribe(global);
+    store.subscribeKey("a", keyed);
+
+    backend._emit({ type: "cacheHit", key: "a" });
+
+    expect(global).toHaveBeenCalled();
+    expect(keyed).toHaveBeenCalled();
+  });
+
   // ─── Download tracking ────────────────────────────────
 
   it("tracks downloadStarted → downloading state", () => {

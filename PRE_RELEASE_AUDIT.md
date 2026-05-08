@@ -1429,51 +1429,107 @@ already eliminates the worst inefficiencies (no more full-`list()`
 rebuild on every event); Tier 3 is a tail-latency optimization rather
 than a correctness fix. Re-evaluate post-v1 if telemetry surfaces it.
 
-### Per-key listener fan-out — additive optimisation (parked)
+### Per-key listener fan-out — additive optimisation (landed 2026-05-08)
 
-Even after Tier 1 + 2, every `useCachedEntry` / `useCachedMedia`
-instance subscribes through `store.subscribe(...)`, which is *global*:
-on each cache event every subscriber's listener runs and invokes its
-`getSnapshot()`. React then short-circuits the actual re-render via
-`Object.is` on the returned slice, but the listener-call fan-out is
-still O(visible-hooks) per event.
+Before this change, every `useCachedEntry` / `useCachedMedia`
+instance subscribed through `store.subscribe(...)`, which is *global*:
+on each cache event every subscriber's listener ran and invoked its
+`getSnapshot()`. React would short-circuit the actual re-render via
+`Object.is` on the returned slice, but the listener-call fan-out was
+still O(visible-hooks) per event — measurable in image-grid /
+infinite-scroll scenarios with hundreds of visible cached items.
 
-At typical scales (≤ 200 entries, ≤ 50 active hooks) this is
-imperceptible and the current code is the right shape. If telemetry
-ever shows it mattering, the fix is small and additive:
+Now `CacheStore` exposes a second subscription primitive that
+dispatches per-key:
 
 ```ts
 interface CacheStore {
-  // existing surface unchanged
-  subscribeKey(key: string, listener: () => void): () => void;
+  subscribe(listener: () => void): () => void;            // every event
+  subscribeKey(
+    key: string,
+    listener: () => void,
+  ): () => void;                                          // events for `key`
 }
 ```
 
-Implementation sketch:
+#### How dispatch works
 
-- Internal `Map<string, Set<() => void>>` of per-key listeners.
-- `handleEvent(event)` walks the per-key set for `event.key` (plus
-  the existing global listeners) instead of fanning out everything to
-  every subscriber.
-- Hooks (`useCachedEntry`, `useCachedMedia`, `useCacheDownload`)
-  switch their `useSyncExternalStore(...)` subscribe argument from
-  `store.subscribe` to `(cb) => store.subscribeKey(key, cb)`. The
-  `getSnapshot` callback stays unchanged — entries / downloads are
-  still read off the same snapshot.
-- Drops per-event listener fan-out from O(total hooks) to O(hooks
-  bound to this key), which is normally 1.
+Both `createCacheStore` (JS-core) and `createBackendCacheStore` (RN)
+maintain two listener registries:
 
-Cost of *not* doing it now: zero for typical apps; non-zero only at
-"hundreds of visible cached items" scale. Cost of doing it: ~50 lines
-of bookkeeping in `state-store.ts` + `backend-store.ts` and a
-matching call-site swap in the four RN hooks. Defer until profiling
-points at it; revisit if a consumer reports lag in image-grid /
-infinite-scroll scenarios.
+- `listeners: Set<() => void>` — global subscribers (whole-snapshot
+  consumers: `useCacheState`, Redux / Zustand / MobX projections).
+- `keyedListeners: Map<string, Set<() => void>>` — per-key buckets,
+  populated lazily on first `subscribeKey(key, …)`.
+
+For each cache event:
+
+- *Globals always fire.* The snapshot's `metrics`, `queue`,
+  `lastEvent` slices may have shifted, so whole-snapshot consumers
+  must always re-check.
+- *Keyed events* (everything except `cacheCleared` /
+  `cacheSyncCompleted` / global `error`) walk only the bucket for
+  `event.key`. Listeners on other keys are not woken and never call
+  `getSnapshot()`.
+- *`cacheCleared`* walks every bucket — every key's row is gone, so
+  every keyed listener must re-check.
+- *Keyless events* (e.g. `cacheSyncCompleted`) wake globals only.
+
+Mutations performed by `store.resolve()` outside the event stream
+(clearing stale errors, patching `entries[key].src` after the cache
+promise resolves, recording resolve-side errors) call a dedicated
+`notifyForKey(key)` helper that hits globals + the matching bucket.
+When the cache promotes a request under a different stable key (e.g.
+signed-URL resolution), listeners on the *original* key are woken
+too — they're tracking the URL the caller asked for, not the
+canonical key.
+
+#### Hook migration
+
+The four hooks that read a single keyed slice were switched to
+`subscribeKey`:
+
+- `react-native/use-cache-state.ts` → `useCacheDownload`,
+  `useCachedEntry` (and `useCachedMedia` transitively, since it
+  composes the other two).
+- `react/use-cache-state.ts` → `useCacheDownload`.
+- `preact/use-cache-state.ts` → `useCacheDownload`.
+
+`useCacheState` (snapshot-wide) intentionally stays on
+`store.subscribe` — it returns the full snapshot and must wake on
+every event. Same for the Redux / Vuex / Pinia / MobX adapters.
+
+#### Initial-hydration edge case
+
+The first `cache.list()` on store creation populates entries
+asynchronously. If a hook subscribes to a key before hydration
+finishes, it should wake when its row appears — but if hydration
+returns *no* rows (fresh empty cache) we'd wake every keyed
+listener for nothing. The implementation only fires `notifyAll()`
+on hydration when `list()` actually produced rows; otherwise it
+fires globals only (or nothing, on the JS core).
+
+#### Performance characteristics
+
+- Per-event dispatch cost dropped from O(total hooks) to O(hooks
+  bound to this key) — typically 1.
+- Memory overhead is one `Set` per *distinct subscribed key*. Empty
+  buckets are deleted on last unsubscribe.
+- No change to the public API surface beyond the additive
+  `subscribeKey` method on `CacheStore`. Existing consumers that
+  call `store.subscribe(...)` keep working unchanged.
+
+Tests covering the dispatch matrix live in
+`packages/media-cache/src/__tests__/state-store.test.ts` and
+`packages/media-cache/src/react-native/__tests__/backend-store.test.ts`
+under the `Per-key subscriptions` heading: unrelated-key event
+doesn't fire, `cacheCleared` fires every bucket, multiple listeners
+on the same key all fire, unsubscribe drops further notifications,
+globals fire alongside keyed listeners.
 
 ### Open follow-ups (Q)
 
-- None for v1. Tier 1 + 2 are landed and tested. Tier 3 (JSI
-  HostObject) and the per-key listener optimisation are both parked
-  with concrete plans.
+- None for v1. Tier 1 + 2 + per-key fan-out are landed and tested.
+  Tier 3 (JSI HostObject) is parked with a concrete plan.
 
 ---

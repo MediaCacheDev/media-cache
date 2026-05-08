@@ -93,7 +93,38 @@ export type StoreResolveResult =
 
 /** Framework-agnostic observable store for cache state. */
 export interface CacheStore {
+  /**
+   * Subscribe to *every* state change. Suitable for whole-snapshot
+   * consumers (Redux / Zustand / MobX projections, `useCacheState`).
+   * For hooks that only care about a single keyed row, prefer
+   * {@link CacheStore.subscribeKey} — it skips the global fan-out.
+   */
   subscribe(listener: () => void): () => void;
+  /**
+   * Subscribe to changes that affect a single cache key.
+   *
+   * The listener fires when:
+   *  - any event with `event.key === key` is observed (download
+   *    started / progress / completed / failed / cancelled, cache
+   *    hit / miss / stored / evicted / expired / invalidated /
+   *    sync-orphaned / revalidated), or
+   *  - `cacheCleared` is observed (every key listener fires because
+   *    every keyed row is now gone), or
+   *  - `store.resolve(...)` patches `entries[key].src` /
+   *    `entries[key].error` directly.
+   *
+   * Listeners are *not* invoked for events that affect unrelated
+   * keys, nor for keyless events such as `cacheSyncCompleted`. This
+   * drops the per-event listener fan-out from O(total subscribed
+   * hooks) to O(hooks bound to this key) — typically 1 — making the
+   * store O(1) per event under heavy hook usage (e.g. infinite-scroll
+   * image grids).
+   *
+   * Returns an unsubscribe function. Pass the same function reference
+   * to remove the listener; calling unsubscribe multiple times is a
+   * no-op.
+   */
+  subscribeKey(key: string, listener: () => void): () => void;
   getSnapshot(): CacheSnapshot;
   getDownload(key: string): DownloadState | null;
   getLastEventType(): CacheEventType | null;
@@ -161,6 +192,10 @@ function entryToStoreEntry(
  */
 export function createCacheStore(cache: MediaCache): CacheStore {
   const listeners = new Set<() => void>();
+  // Per-key listener buckets — populated by `subscribeKey()`. Each event
+  // touches only the bucket(s) for the keys it actually affects, so hooks
+  // like `useCachedEntry(store, "foo")` aren't woken by events for "bar".
+  const keyedListeners = new Map<string, Set<() => void>>();
   const downloads = new Map<string, DownloadState>();
   const unsubscribers: Array<() => void> = [];
 
@@ -240,7 +275,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
     }
 
     rebuildSnapshot(event);
-    notify();
+    notifyForEvent(event);
   }
 
   for (const type of ALL_EVENTS) {
@@ -252,12 +287,15 @@ export function createCacheStore(cache: MediaCache): CacheStore {
   void (async () => {
     try {
       const fresh = await cache.list();
+      if (fresh.length === 0) return; // nothing to project
       const map: Record<string, StoreEntry> = {};
       for (const m of fresh) map[m.key] = entryToStoreEntry(m);
       entriesMap = map;
       freezeEntries();
       rebuildSnapshot(null);
-      notify();
+      // Initial hydration touched real entries — wake the per-key
+      // listeners that were registered before hydration finished.
+      notifyAll();
     } catch {
       // list() failure should not break the store
     }
@@ -266,6 +304,21 @@ export function createCacheStore(cache: MediaCache): CacheStore {
   function subscribe(listener: () => void): () => void {
     listeners.add(listener);
     return () => listeners.delete(listener);
+  }
+
+  function subscribeKey(key: string, listener: () => void): () => void {
+    let bucket = keyedListeners.get(key);
+    if (!bucket) {
+      bucket = new Set();
+      keyedListeners.set(key, bucket);
+    }
+    bucket.add(listener);
+    return () => {
+      const b = keyedListeners.get(key);
+      if (!b) return;
+      b.delete(listener);
+      if (b.size === 0) keyedListeners.delete(key);
+    };
   }
 
   function getSnapshot(): CacheSnapshot {
@@ -280,17 +333,70 @@ export function createCacheStore(cache: MediaCache): CacheStore {
     for (const unsub of unsubscribers) unsub();
     unsubscribers.length = 0;
     listeners.clear();
+    keyedListeners.clear();
     downloads.clear();
   }
 
-  function notify(): void {
-    for (const listener of listeners) {
-      try {
-        listener();
-      } catch {
-        // Listener errors must never break the store
-      }
+  function callListener(listener: () => void): void {
+    try {
+      listener();
+    } catch {
+      // Listener errors must never break the store
     }
+  }
+
+  /** Fire every global subscriber. */
+  function notifyGlobal(): void {
+    for (const listener of listeners) callListener(listener);
+  }
+
+  /** Fire per-key listeners for a single key (no globals). */
+  function notifyKeyed(key: string): void {
+    const bucket = keyedListeners.get(key);
+    if (!bucket) return;
+    for (const listener of bucket) callListener(listener);
+  }
+
+  /** Fire per-key listeners for *every* registered key. */
+  function notifyAllKeyed(): void {
+    for (const bucket of keyedListeners.values()) {
+      for (const listener of bucket) callListener(listener);
+    }
+  }
+
+  /**
+   * Fire global subscribers + every per-key listener. Used after
+   * mutations that affect the whole snapshot (e.g. initial list()
+   * hydration) where we don't have a single `event.key` to dispatch on.
+   */
+  function notifyAll(): void {
+    notifyGlobal();
+    notifyAllKeyed();
+  }
+
+  /**
+   * Fire global subscribers + the per-key listener bucket for `key`.
+   * Used by `resolve()` side effects that mutate `entries[key]` directly
+   * outside the cache event stream.
+   */
+  function notifyForKey(key: string): void {
+    notifyGlobal();
+    notifyKeyed(key);
+  }
+
+  /**
+   * Fire global subscribers + per-key listeners that match the event:
+   *  - `cacheCleared` → every key bucket (the snapshot is wiped);
+   *  - keyed events → just the bucket for `event.key`;
+   *  - keyless events (e.g. `cacheSyncCompleted`) → globals only.
+   */
+  function notifyForEvent(event: CacheEvent): void {
+    notifyGlobal();
+    if (event.type === "cacheCleared") {
+      notifyAllKeyed();
+      return;
+    }
+    if (event.key) notifyKeyed(event.key);
   }
 
   // Track in-flight resolves so back-to-back `resolve()` calls for the same
@@ -321,7 +427,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
       entriesMap[key] = { ...existing, error: null };
       freezeEntries();
       rebuildSnapshot(null);
-      notify();
+      notifyForKey(key);
     }
 
     // Delegate the actual fetch to `cache.get()` — same code path users
@@ -343,9 +449,10 @@ export function createCacheStore(cache: MediaCache): CacheStore {
 
     handle
       .then((result: CachedMedia) => {
-        const cur = entriesMap[result.metadata.key] ?? entriesMap[key];
+        const resolvedKey = result.metadata.key;
+        const cur = entriesMap[resolvedKey] ?? entriesMap[key];
         const target = cur ?? entryToStoreEntry(result.metadata);
-        entriesMap[result.metadata.key] = {
+        entriesMap[resolvedKey] = {
           ...target,
           ...result.metadata,
           src: result.src,
@@ -353,7 +460,12 @@ export function createCacheStore(cache: MediaCache): CacheStore {
         };
         freezeEntries();
         rebuildSnapshot(null);
-        notify();
+        notifyForKey(resolvedKey);
+        // If the cache promoted us under a different key (e.g. signed
+        // URL resolved to a different stable key), wake listeners on
+        // the *original* key too — they're tracking the URL the caller
+        // asked for, not the canonical key.
+        if (resolvedKey !== key) notifyKeyed(key);
       })
       .catch((err: unknown) => {
         const cur = entriesMap[key];
@@ -364,7 +476,11 @@ export function createCacheStore(cache: MediaCache): CacheStore {
           };
           freezeEntries();
           rebuildSnapshot(null);
-          notify();
+          notifyForKey(key);
+        } else {
+          // No entry to write to, but consumers tracking this key still
+          // want to know the resolve attempt finished.
+          notifyKeyed(key);
         }
       })
       .finally(() => {
@@ -378,7 +494,15 @@ export function createCacheStore(cache: MediaCache): CacheStore {
     return lastEventType;
   }
 
-  return { subscribe, getSnapshot, getDownload, getLastEventType, resolve, destroy };
+  return {
+    subscribe,
+    subscribeKey,
+    getSnapshot,
+    getDownload,
+    getLastEventType,
+    resolve,
+    destroy,
+  };
 }
 
 // ─── Internal Helpers ────────────────────────────────────

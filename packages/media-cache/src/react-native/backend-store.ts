@@ -243,6 +243,10 @@ export function createBackendCacheStore(
   backend: MediaCacheBackend,
 ): CacheStore {
   const listeners = new Set<() => void>();
+  // Per-key listener buckets — populated by `subscribeKey()`. Each event
+  // touches only the bucket(s) for the keys it actually affects, so hooks
+  // like `useCachedEntry(store, "foo")` aren't woken by events for "bar".
+  const keyedListeners = new Map<string, Set<() => void>>();
   const downloads = new Map<string, DownloadState>();
   const unsubscribers: Array<() => void> = [];
 
@@ -262,14 +266,55 @@ export function createBackendCacheStore(
     null,
   );
 
-  function notify(): void {
-    for (const listener of listeners) {
-      try {
-        listener();
-      } catch {
-        // Listener errors must never break the store
-      }
+  function callListener(listener: () => void): void {
+    try {
+      listener();
+    } catch {
+      // Listener errors must never break the store
     }
+  }
+
+  function notifyGlobal(): void {
+    for (const listener of listeners) callListener(listener);
+  }
+
+  function notifyKeyed(key: string): void {
+    const bucket = keyedListeners.get(key);
+    if (!bucket) return;
+    for (const listener of bucket) callListener(listener);
+  }
+
+  function notifyAllKeyed(): void {
+    for (const bucket of keyedListeners.values()) {
+      for (const listener of bucket) callListener(listener);
+    }
+  }
+
+  /** Globals + every per-key bucket. Use after whole-snapshot mutations. */
+  function notifyAll(): void {
+    notifyGlobal();
+    notifyAllKeyed();
+  }
+
+  /** Globals + just the per-key bucket for `key`. */
+  function notifyForKey(key: string): void {
+    notifyGlobal();
+    notifyKeyed(key);
+  }
+
+  /**
+   * Globals + per-key listeners that match the event:
+   *  - `cacheCleared` → every key bucket;
+   *  - keyed events → just the bucket for `event.key`;
+   *  - keyless events → globals only.
+   */
+  function notifyForEvent(eventType: CacheEventType, eventKey: string | null): void {
+    notifyGlobal();
+    if (eventType === "cacheCleared") {
+      notifyAllKeyed();
+      return;
+    }
+    if (eventKey) notifyKeyed(eventKey);
   }
 
   function freezeEntries(): void {
@@ -297,7 +342,9 @@ export function createBackendCacheStore(
           lastMetrics, queue, downloads,
           frozenEntries, snapshot.lastEvent, snapshot,
         );
-        notify();
+        // Metrics refresh affects the snapshot's `metrics` slice, not
+        // any keyed row — only wake whole-snapshot consumers.
+        notifyGlobal();
       } catch {
         // Bridge failure should not break the store
       }
@@ -318,7 +365,7 @@ export function createBackendCacheStore(
         { active: lastMetrics.activeDownloads, queued: lastMetrics.queuedDownloads, byPriority: EMPTY_BY_PRIORITY },
         downloads, frozenEntries, snapshot.lastEvent, snapshot,
       );
-      notify();
+      notifyForKey(key);
     } catch {
       // getEntry failure should not break the store
     }
@@ -381,7 +428,11 @@ export function createBackendCacheStore(
       byPriority: EMPTY_BY_PRIORITY,
     };
     snapshot = buildSnapshot(lastMetrics, queue, downloads, frozenEntries, cacheEvent, snapshot);
-    notify();
+    // Synchronous fan-out for the immediate snapshot update. Event
+    // types that schedule an async `refreshEntry()` above will fire a
+    // second `notifyForKey(key)` once fresh metadata lands — both
+    // wakes are intentional.
+    notifyForEvent(cacheEventType, backendEvent.key ?? null);
 
     // Schedule async refresh for metrics
     scheduleMetricsRefresh();
@@ -413,7 +464,15 @@ export function createBackendCacheStore(
           byPriority: EMPTY_BY_PRIORITY,
         };
         snapshot = buildSnapshot(lastMetrics, queue, downloads, frozenEntries, null, snapshot);
-        notify();
+        // Initial load populates entries (and metrics). Globals always
+        // wake; per-key listeners only wake if hydration actually
+        // produced rows — otherwise we'd spuriously fire every keyed
+        // listener (e.g. one registered for a yet-to-be-cached URL).
+        if (allEntries.length > 0) {
+          notifyAll();
+        } else {
+          notifyGlobal();
+        }
       } catch {
         // Initial load failure should not break the store
       }
@@ -463,7 +522,7 @@ export function createBackendCacheStore(
       entriesMap[key] = { ...existing, error: null };
       freezeEntries();
       rebuildSnapshotForResolveSideEffects();
-      notify();
+      notifyForKey(key);
     }
 
     // Delegate to the backend — same code path the user would call directly
@@ -498,7 +557,10 @@ export function createBackendCacheStore(
         };
         freezeEntries();
         rebuildSnapshotForResolveSideEffects();
-        notify();
+        notifyForKey(result.key);
+        // If the cache promoted us under a different key (signed-URL
+        // resolved path), wake listeners on the *original* key too.
+        if (result.key !== key) notifyKeyed(key);
         scheduleMetricsRefresh();
       })
       .catch((err: unknown) => {
@@ -510,7 +572,9 @@ export function createBackendCacheStore(
           };
           freezeEntries();
           rebuildSnapshotForResolveSideEffects();
-          notify();
+          notifyForKey(key);
+        } else {
+          notifyKeyed(key);
         }
       })
       .finally(() => {
@@ -524,6 +588,21 @@ export function createBackendCacheStore(
     subscribe(listener: () => void): () => void {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+
+    subscribeKey(key: string, listener: () => void): () => void {
+      let bucket = keyedListeners.get(key);
+      if (!bucket) {
+        bucket = new Set();
+        keyedListeners.set(key, bucket);
+      }
+      bucket.add(listener);
+      return () => {
+        const b = keyedListeners.get(key);
+        if (!b) return;
+        b.delete(listener);
+        if (b.size === 0) keyedListeners.delete(key);
+      };
     },
 
     getSnapshot(): CacheSnapshot {
@@ -544,6 +623,7 @@ export function createBackendCacheStore(
       for (const unsub of unsubscribers) unsub();
       unsubscribers.length = 0;
       listeners.clear();
+      keyedListeners.clear();
       downloads.clear();
     },
   };
