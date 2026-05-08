@@ -56,7 +56,7 @@ export { fetchRange, fetchRanges, probeRangeSupport } from "./range-fetch.js";
 export type { RangeFetchResult } from "./range-fetch.js";
 
 export { createCacheStore } from "./state-store.js";
-export type { CacheStore, CacheSnapshot, DownloadState, StoreEntry, ResolveStatus, ResolveOptions, SignedUrlResult, SignedUrlResolver } from "./state-store.js";
+export type { CacheStore, CacheSnapshot, DownloadState, StoreEntry, ResolveOptions, SignedUrlResult, SignedUrlResolver } from "./state-store.js";
 export {
   createReduxBinding,
   createZustandSlice,

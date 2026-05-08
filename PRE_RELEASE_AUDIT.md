@@ -1291,3 +1291,189 @@ accident:
   description.
 
 ---
+
+## Q. State-store cleanup — Tier 1 + Tier 2 (2026-05-08)
+
+### What landed
+
+Two related cleanups, scoped to the JavaScript state-store layer
+(`packages/media-cache/src/state-store.ts` +
+`packages/media-cache/src/react-native/backend-store.ts`), motivated by
+overlap between the per-request `DownloadHandle` and the keyed
+`StoreEntry` rows produced by `CacheStore`.
+
+**Tier 1 — incremental snapshot updates.** The JS-core `CacheStore`
+previously rebuilt its `entries` record from a full async
+`cache.list()` on every mutation event. It now matches the
+`BackendCacheStore` pattern: each event hits
+`cache.getEntrySync(key)` (an O(1) `Map` lookup against
+`MetadataStore`) and patches just that row. `cacheCleared` is the only
+event that touches the whole record; `cacheEvicted` deletes a single
+key. Initial hydration is one `cache.list()` at startup; every
+subsequent change is incremental.
+
+**Tier 2a — `StoreEntry` slimmed to durable + sticky fields only.**
+Dropped `resolveStatus` and `progress` from `StoreEntry` (they
+duplicated transient state already carried by the per-request
+`DownloadHandle` and by `CacheSnapshot.downloads[key]`). Kept `src`
+(stable per-entry on-disk path) and `error` (sticky last-known error,
+useful for "show error banner across renders" UX). `StoreEntry` is now
+exactly `CacheEntry` + `{ src, error }`.
+
+**Tier 2b — `store.resolve()` is a thin wrapper around
+`cache.get()` / `backend.get()`.** The previous implementation
+duplicated signed-URL pre-resolution and 403-retry on the JS side. It
+now forwards every option (including `resolveSignedUrl`) to the
+underlying cache and observes the resulting events. Signed-URL refresh
++ retry now live exclusively in the cache engine, which already had
+them. `store.resolve()` returns the underlying `DownloadHandle` (was
+`void`) so callers who want to `await` it or `cancel()` it can; legacy
+fire-and-forget callers ignore the return value.
+
+**RN hooks adjusted.** `useCachedEntry(store, key, options)` now
+returns `StoreEntry | null` (no more "EMPTY_ENTRY" sentinel; auto-fetch
+gate uses `entry.complete && entry.src` plus
+`store.getDownload(key)?.status` instead of the deprecated
+`resolveStatus`). `useCachedMedia(store, url, options)` derives
+`status` / `loading` from `(entry, snapshot.downloads[key])` — same
+return shape as before, no change for hook consumers.
+
+### Test impact
+
+All changes verified against the JS suite — **1451 / 1451 passing**.
+Tests touched:
+
+- `state-store.test.ts` — assertion swaps from `resolveStatus` →
+  `complete` + `src`; signed-URL test asserts the resolver gets
+  forwarded to `cache.get` rather than pre-resolved on the store side.
+- `backend-store.test.ts` — same swaps; new test pins the
+  `resolveSignedUrl` forwarding contract; mock backends gain a `put`
+  stub (pre-existing gap surfaced when `MediaCacheBackend` widened).
+- `factory-integration.test.ts` — assertion swap.
+- `use-cached-entry.test.tsx` — rewritten against the new
+  `StoreEntry | null` return shape and `getDownload(key)`-based
+  auto-fetch gate.
+- `use-cached-media.test.tsx` — rewritten against the new
+  `(entry, downloads[key])`-derived status path.
+
+### README update
+
+The "Smart Resolve & Signed URLs" section in `README.md` was rewritten
+to:
+
+- Name `cache.get()` as the unified cross-platform primitive (returns
+  `Handle`).
+- Demote `store.resolve()` to a JS-only convenience that internally
+  calls `cache.get()`.
+- Add an architecture diagram showing `MetadataStore` as the single
+  source of truth, with `Handle` (per-request) and `CacheStore`
+  (optional, JS-only reactive projection) as siblings sitting on top.
+- Add a "Where each piece of state lives" table mapping each field
+  (durable metadata, local file path, loading / status, errors,
+  in-flight progress) onto the right surface.
+- Correct the description of `cache.get()`'s first argument (cache
+  key, not necessarily a URL).
+
+### Tier 3 (deferred) — JSI HostObject for zero-copy index access on RN
+
+Currently the RN `BackendCacheStore` mirrors the C++ `MetadataStore`
+across the bridge (initial `list()` + per-event `getEntry(key)`
+serialization), so two copies of the index live in memory: the C++
+`Map` and a JS `Record<key, StoreEntry>`. At typical scales
+(50–500 entries) this is fine — under 100 KB of duplication, and the
+serialization cost is bounded by event frequency rather than index
+size. We've explicitly accepted the duplication for v1.
+
+The path to eliminate it (when warranted):
+
+- Add a `jsi::HostObject` subclass — call it `MetadataStoreHostObject`
+  — that holds `std::shared_ptr<mediacache::MetadataStore>` and
+  exposes index reads (`get(key)`, `entries`, `keys`, `size`) lazily
+  via `get(rt, propName)`. JSI HostObjects are pure C++; they can sit
+  next to (not on top of) the Kotlin / Swift SDK wrappers and reuse
+  the same underlying `MetadataStore` instance — there is no separate
+  Kotlin/Swift "index object" to consider, since both wrappers carry a
+  bare pointer (`Long nativeHandle` / `mc_cache_t`) into the same C++
+  object.
+- Install it from each platform's RN module
+  (`MediaCacheModule.installJSI`) under a stable global key
+  (`global.__mediacache_index_v1` or similar).
+- Add a JS adapter in `media-cache-react-native` that prefers the JSI
+  HostObject when present and falls back to the bridge-mirrored
+  `BackendCacheStore` otherwise.
+- Skip `BackendCacheStore`'s `list()` rehydration entirely on the
+  fast path — every read goes to the HostObject, which forwards to
+  the C++ `Map` directly.
+- Keep events on the bridge (events are inherently push-based and
+  small; the cost is per-listener-call, not per-entry-byte).
+
+Tradeoffs:
+
+- **Pro**: ~50 % memory reduction for index-heavy apps; eliminates
+  per-mutation serialization on the hot path.
+- **Pro**: Same code path for "give me one entry by key" reads as
+  C++ has internally — no JS-side `Map` to keep coherent.
+- **Con**: JSI HostObjects are platform-specific (RN-iOS / RN-Android
+  only) and Hermes-friendly but not zero-config — adds setup cost
+  to every RN consumer.
+- **Con**: Crosses the "JS reads C++ memory directly" Rubicon — needs
+  careful thread-affinity discipline (HostObject getters run on the
+  JS thread, but `MetadataStore`'s internal mutex must allow it).
+- **Con**: Doesn't help non-RN platforms (web JS, Flutter, native
+  Swift / Kotlin) — they don't have the duplication problem in the
+  first place.
+
+Conclusion: defer until a real-world consumer reports memory pressure
+or per-event latency from the bridge mirror. The Tier 1 / Tier 2 work
+already eliminates the worst inefficiencies (no more full-`list()`
+rebuild on every event); Tier 3 is a tail-latency optimization rather
+than a correctness fix. Re-evaluate post-v1 if telemetry surfaces it.
+
+### Per-key listener fan-out — additive optimisation (parked)
+
+Even after Tier 1 + 2, every `useCachedEntry` / `useCachedMedia`
+instance subscribes through `store.subscribe(...)`, which is *global*:
+on each cache event every subscriber's listener runs and invokes its
+`getSnapshot()`. React then short-circuits the actual re-render via
+`Object.is` on the returned slice, but the listener-call fan-out is
+still O(visible-hooks) per event.
+
+At typical scales (≤ 200 entries, ≤ 50 active hooks) this is
+imperceptible and the current code is the right shape. If telemetry
+ever shows it mattering, the fix is small and additive:
+
+```ts
+interface CacheStore {
+  // existing surface unchanged
+  subscribeKey(key: string, listener: () => void): () => void;
+}
+```
+
+Implementation sketch:
+
+- Internal `Map<string, Set<() => void>>` of per-key listeners.
+- `handleEvent(event)` walks the per-key set for `event.key` (plus
+  the existing global listeners) instead of fanning out everything to
+  every subscriber.
+- Hooks (`useCachedEntry`, `useCachedMedia`, `useCacheDownload`)
+  switch their `useSyncExternalStore(...)` subscribe argument from
+  `store.subscribe` to `(cb) => store.subscribeKey(key, cb)`. The
+  `getSnapshot` callback stays unchanged — entries / downloads are
+  still read off the same snapshot.
+- Drops per-event listener fan-out from O(total hooks) to O(hooks
+  bound to this key), which is normally 1.
+
+Cost of *not* doing it now: zero for typical apps; non-zero only at
+"hundreds of visible cached items" scale. Cost of doing it: ~50 lines
+of bookkeeping in `state-store.ts` + `backend-store.ts` and a
+matching call-site swap in the four RN hooks. Defer until profiling
+points at it; revisit if a consumer reports lag in image-grid /
+infinite-scroll scenarios.
+
+### Open follow-ups (Q)
+
+- None for v1. Tier 1 + 2 are landed and tested. Tier 3 (JSI
+  HostObject) and the per-key listener optimisation are both parked
+  with concrete plans.
+
+---

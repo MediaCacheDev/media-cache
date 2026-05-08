@@ -206,7 +206,7 @@ describe("Strategy lifecycle — storage side-effects", () => {
       tooStaleCache.destroy();
     });
 
-    it("no SWR header — backward compat: unlimited window, serves stale", async () => {
+    it("no SWR header — unlimited window default, serves stale", async () => {
       const noSwrFetcher = createMockFetcher(TEST_BODY, 200, {
         "Cache-Control": "max-age=0",
       });

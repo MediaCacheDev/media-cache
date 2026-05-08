@@ -249,7 +249,7 @@ export class TeeBuffer {
     return true;
   }
 
-  /** Legacy write — sliding window, accepts all writes (backwards-compatible). */
+  /** Sliding-window write — accepts all writes; used when the hot-zone optimisation isn't active. */
   private writeLegacy(kb: KeyBuffer, offset: number, src: Uint8Array): boolean {
     if (kb.bufLen === 0) {
       kb.bufStart = offset;

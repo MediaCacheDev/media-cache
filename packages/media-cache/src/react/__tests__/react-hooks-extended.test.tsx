@@ -5,7 +5,7 @@ import React from "react";
 import { createMediaCache, MemoryStorageAdapter } from "../../index.js";
 import type { MediaCache } from "../../types.js";
 import { CacheProvider } from "../context.js";
-import { useCachedMedia, useCachedUri } from "../use-cached-media.js";
+import { useCachedMedia, useCachedSrc } from "../use-cached-media.js";
 import { useCachedVideo } from "../use-cached-video.js";
 import { CachedImage, CachedVideo, CacheBufferBar } from "../components.js";
 
@@ -29,9 +29,9 @@ function wrapper(cache: MediaCache) {
   };
 }
 
-// ─── useCachedUri ──────────────────────────────────────────
+// ─── useCachedSrc ──────────────────────────────────────────
 
-describe("useCachedUri", () => {
+describe("useCachedSrc", () => {
   let cache: MediaCache;
 
   beforeEach(() => {
@@ -42,7 +42,7 @@ describe("useCachedUri", () => {
 
   it("returns null initially, then resolves to a URI string", async () => {
     const { result } = renderHook(
-      () => useCachedUri("https://cdn.example.com/img.jpg"),
+      () => useCachedSrc("https://cdn.example.com/img.jpg"),
       { wrapper: wrapper(cache) }
     );
 
@@ -54,14 +54,14 @@ describe("useCachedUri", () => {
   });
 
   it("returns null for null URL", () => {
-    const { result } = renderHook(() => useCachedUri(null), {
+    const { result } = renderHook(() => useCachedSrc(null), {
       wrapper: wrapper(cache),
     });
     expect(result.current).toBeNull();
   });
 
   it("returns null for undefined URL", () => {
-    const { result } = renderHook(() => useCachedUri(undefined), {
+    const { result } = renderHook(() => useCachedSrc(undefined), {
       wrapper: wrapper(cache),
     });
     expect(result.current).toBeNull();

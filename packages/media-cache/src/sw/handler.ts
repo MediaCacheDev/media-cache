@@ -434,8 +434,8 @@ export function createMediaCacheSWHandler(
     if (event.request.headers.get("X-MediaCache-MSE")) return;
 
     // Multi-instance routing: extract __mc tag, strip it from the URL,
-    // and resolve the per-instance config. Requests without __mc use the
-    // top-level config (single-instance / backwards compatible).
+    // and resolve the per-instance config. Requests without __mc fall
+    // back to the top-level (single-instance) config.
     const { instanceName, cleanUrl } = parseInstanceTag(event.request.url);
     const inst = resolveInstance(instanceName);
 

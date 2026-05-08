@@ -1,5 +1,5 @@
 export { CacheProvider, useMediaCacheContext, MediaCacheContext } from "./context.js";
-export { useCachedMedia, useCachedSrc, useCachedUri } from "./use-cached-media.js";
+export { useCachedMedia, useCachedSrc } from "./use-cached-media.js";
 export { useCachedVideo } from "./use-cached-video.js";
 export { useVideoStream } from "./use-video-stream.js";
 export { CachedImage, CachedVideo, CacheBufferBar } from "./components.js";

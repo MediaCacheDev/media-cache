@@ -4,7 +4,7 @@ import { test, expect, type Page } from "@playwright/test";
  * Playwright e2e tests for Solid.js bindings.
  *
  * These tests run actual Solid components in a real browser, verifying that
- * createCachedMedia, createCachedUri, createCachedVideo, createCacheState,
+ * createCachedMedia, createCachedSrc, createCachedVideo, createCacheState,
  * and the CachedImage component all work correctly with client-side reactivity
  * (not SSR passthrough mode).
  */
@@ -127,9 +127,9 @@ test.describe("Solid bindings — browser e2e", () => {
     });
   });
 
-  // ── createCachedUri ───────────────────────────────────────────────
+  // ── createCachedSrc ───────────────────────────────────────────────
 
-  test.describe("createCachedUri", () => {
+  test.describe("createCachedSrc", () => {
     test("returns empty for null URL", async ({ page }) => {
       const value = await page.textContent("#cu-value");
       expect(value).toBe("");

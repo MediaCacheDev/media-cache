@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useCachedEntry } from "../use-cache-state.js";
-import type { CacheStore, CacheSnapshot, StoreEntry } from "../../state-store.js";
+import type { CacheStore, CacheSnapshot, StoreEntry, DownloadState } from "../../state-store.js";
 
 // ─── Helpers ───────────────────────────────────────────────
 
@@ -14,17 +14,19 @@ function makeStoreEntry(overrides: Partial<StoreEntry> = {}): StoreEntry {
     version: null, storedHash: null, headers: {},
     bytesReceived: 0, totalBytes: null, complete: false, stale: false,
     signedUrlExpiresAt: null, swrExpiresAt: null, score: 0, accessCount: 0, pinned: false,
-    src: null, resolveStatus: "idle", progress: null, error: null,
+    src: null, error: null,
     ...overrides,
   };
 }
 
 function createMockStore(entries: Record<string, StoreEntry> = {}): CacheStore & {
   _setEntries(e: Record<string, StoreEntry>): void;
+  _setDownload(key: string, dl: DownloadState | null): void;
   _notify(): void;
 } {
   const listeners = new Set<() => void>();
   let currentEntries = entries;
+  const downloadsByKey = new Map<string, DownloadState>();
 
   const snapshot = (): CacheSnapshot => ({
     metrics: {
@@ -36,7 +38,7 @@ function createMockStore(entries: Record<string, StoreEntry> = {}): CacheStore &
       activeDownloads: 0, queuedDownloads: 0, completedDownloads: 0,
     },
     queue: { active: 0, queued: 0, byPriority: { high: 0, normal: 0, low: 0, background: 0 } },
-    downloads: {},
+    downloads: Object.fromEntries(downloadsByKey),
     entries: currentEntries,
     activeCount: 0,
     lastEvent: null,
@@ -48,13 +50,17 @@ function createMockStore(entries: Record<string, StoreEntry> = {}): CacheStore &
       return () => { listeners.delete(listener); };
     }),
     getSnapshot: vi.fn(snapshot),
-    getDownload: vi.fn(() => null),
+    getDownload: vi.fn((key: string) => downloadsByKey.get(key) ?? null),
     getLastEventType: vi.fn(() => null),
     resolve: vi.fn(),
     destroy: vi.fn(),
 
     _setEntries(e: Record<string, StoreEntry>) {
       currentEntries = e;
+    },
+    _setDownload(key: string, dl: DownloadState | null) {
+      if (dl) downloadsByKey.set(key, dl);
+      else downloadsByKey.delete(key);
     },
     _notify() {
       for (const l of listeners) l();
@@ -71,20 +77,17 @@ describe("useCachedEntry", () => {
     store = createMockStore();
   });
 
-  it("returns EMPTY_ENTRY when urlOrKey is null", () => {
+  it("returns null when urlOrKey is null", () => {
     const { result } = renderHook(() => useCachedEntry(store, null));
 
-    expect(result.current.key).toBe("");
-    expect(result.current.resolveStatus).toBe("idle");
-    expect(result.current.src).toBeNull();
+    expect(result.current).toBeNull();
     expect(store.resolve).not.toHaveBeenCalled();
   });
 
-  it("returns EMPTY_ENTRY when urlOrKey is undefined", () => {
+  it("returns null when urlOrKey is undefined", () => {
     const { result } = renderHook(() => useCachedEntry(store, undefined));
 
-    expect(result.current.key).toBe("");
-    expect(result.current.resolveStatus).toBe("idle");
+    expect(result.current).toBeNull();
     expect(store.resolve).not.toHaveBeenCalled();
   });
 
@@ -97,13 +100,13 @@ describe("useCachedEntry", () => {
     );
   });
 
-  it("does NOT re-trigger resolve when entry is already cached", () => {
+  it("does NOT re-trigger resolve when entry is already cached (complete + src)", () => {
     store._setEntries({
       "photo.jpg": makeStoreEntry({
         key: "photo.jpg",
         url: "https://cdn/photo.jpg",
         src: "/cache/photo.jpg",
-        resolveStatus: "cached",
+        complete: true,
       }),
     });
 
@@ -114,12 +117,15 @@ describe("useCachedEntry", () => {
     expect(store.resolve).not.toHaveBeenCalled();
   });
 
-  it("does NOT re-trigger resolve when entry is resolving", () => {
-    store._setEntries({
-      "https://cdn/resolving.jpg": makeStoreEntry({
-        key: "https://cdn/resolving.jpg",
-        resolveStatus: "resolving",
-      }),
+  it("does NOT re-trigger resolve when a download is in flight", () => {
+    store._setDownload("https://cdn/resolving.jpg", {
+      url: "https://cdn/resolving.jpg",
+      key: "https://cdn/resolving.jpg",
+      status: "downloading",
+      bytesReceived: 0,
+      totalBytes: null,
+      percent: null,
+      startedAt: Date.now(),
     });
 
     renderHook(() => useCachedEntry(store, "https://cdn/resolving.jpg"));
@@ -132,7 +138,7 @@ describe("useCachedEntry", () => {
       useCachedEntry(store, "https://cdn/update.jpg"),
     );
 
-    expect(result.current.resolveStatus).toBe("idle");
+    expect(result.current).toBeNull();
 
     act(() => {
       store._setEntries({
@@ -140,16 +146,16 @@ describe("useCachedEntry", () => {
           key: "https://cdn/update.jpg",
           url: "https://cdn/update.jpg",
           src: "/cache/update.jpg",
-          resolveStatus: "cached",
-          progress: 1,
+          complete: true,
+          size: 100,
         }),
       });
       store._notify();
     });
 
-    expect(result.current.src).toBe("/cache/update.jpg");
-    expect(result.current.resolveStatus).toBe("cached");
-    expect(result.current.progress).toBe(1);
+    expect(result.current?.src).toBe("/cache/update.jpg");
+    expect(result.current?.complete).toBe(true);
+    expect(result.current?.size).toBe(100);
   });
 
   it("passes options through to resolve()", () => {

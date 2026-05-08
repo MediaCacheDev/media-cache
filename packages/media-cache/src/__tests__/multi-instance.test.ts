@@ -132,8 +132,8 @@ describe("multi-instance createMediaCache", () => {
     const { cache: unnamed } = make(undefined, storage);
     const { cache: named } = make("named", storage);
 
-    // Initialize both before storing data so the named instance's migration
-    // path (MetadataStore backward compat) doesn't absorb the unnamed index.
+    // Initialize both before storing data so the named instance's
+    // unnamed-fallback path doesn't absorb the unnamed index.
     await unnamed.has("https://cdn.example.com/init");
     await named.has("https://cdn.example.com/init");
 

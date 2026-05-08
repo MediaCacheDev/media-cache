@@ -46,7 +46,6 @@ export type {
   CacheSnapshot,
   DownloadState,
   StoreEntry,
-  ResolveStatus,
   ResolveOptions,
   SignedUrlResult,
   SignedUrlResolver,

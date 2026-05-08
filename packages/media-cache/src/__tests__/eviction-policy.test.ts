@@ -1222,7 +1222,7 @@ describe("MetadataStore: namespace isolation", () => {
     expect(storeB2.has("img.jpg")).toBe(false);
   });
 
-  it("unnamed store uses default index key for backward compat", async () => {
+  it("unnamed store uses the default index key", async () => {
     const storage = makeStorage();
     const store = new MetadataStore(storage);
     expect(store.indexKey).toBe("__meta_index__");

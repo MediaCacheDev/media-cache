@@ -65,6 +65,7 @@ function createMockBackend(overrides?: Partial<{
       key: url.split("/").pop() ?? url,
       sizeBytes: 100,
     } as BackendCachedMedia)),
+    put: vi.fn(async (_url, _data, options) => options?.cacheKey ?? "key"),
     has: vi.fn(async () => false),
     invalidate: vi.fn(async () => {}),
     clear: vi.fn(async () => {}),
@@ -365,16 +366,22 @@ describe("createBackendCacheStore", () => {
     expect(entries["beta"].key).toBe("beta");
   });
 
-  it("entries have StoreEntry shape with resolve fields", async () => {
+  it("entries have StoreEntry shape with src + error decoration", async () => {
     backend._setEntries([makeEntry("shaped.mp4")]);
     store = createBackendCacheStore(backend);
     await flush();
 
     const entry = store.getSnapshot().entries["shaped.mp4"];
+    // CacheEntry fields flow through unchanged
+    expect(entry.key).toBe("shaped.mp4");
+    expect(entry.complete).toBe(true);
+    // Store-only decoration: src is set once `store.resolve()` lands a
+    // BackendCachedMedia. Pre-resolve it stays null.
     expect(entry.src).toBeNull();
-    expect(entry.resolveStatus).toBe("cached");
-    expect(entry.progress).toBeNull();
     expect(entry.error).toBeNull();
+    // Tier-2 fields are gone — assert by `in`-check rather than reading.
+    expect("resolveStatus" in entry).toBe(false);
+    expect("progress" in entry).toBe(false);
   });
 
   // ─── Snapshot identity / referential stability ────────
@@ -591,8 +598,7 @@ describe("createBackendCacheStore", () => {
     const entry = store.getSnapshot().entries["photo.jpg"];
     expect(entry).toBeDefined();
     expect(entry.src).toBe("/cache/photo.jpg");
-    expect(entry.resolveStatus).toBe("cached");
-    expect(entry.progress).toBe(1);
+    expect(entry.complete).toBe(true);
     expect(entry.error).toBeNull();
     expect(backend.get).toHaveBeenCalledWith(
       "https://cdn.example.com/photo.jpg",
@@ -635,7 +641,12 @@ describe("createBackendCacheStore", () => {
     expect(backend.get).not.toHaveBeenCalled();
   });
 
-  it("resolve() sets error on failure", async () => {
+  it("resolve() sets error on failure when an entry exists", async () => {
+    // Seed an entry first (so the store has a row to write `error` onto)
+    backend._setEntries([makeEntry("fail.jpg")]);
+    store = createBackendCacheStore(backend);
+    await flush();
+
     vi.mocked(backend.get).mockRejectedValueOnce(new Error("Network error"));
 
     store.resolve("https://cdn/fail.jpg", { cacheKey: "fail.jpg" });
@@ -643,11 +654,14 @@ describe("createBackendCacheStore", () => {
 
     const entry = store.getSnapshot().entries["fail.jpg"];
     expect(entry).toBeDefined();
-    expect(entry.resolveStatus).toBe("error");
     expect(entry.error).toBe("Network error");
   });
 
-  it("resolve() handles signed URL pre-resolution", async () => {
+  it("resolve() forwards resolveSignedUrl to backend.get unchanged", async () => {
+    // After Tier 2 the store no longer pre-resolves signed URLs itself —
+    // it forwards `resolveSignedUrl` to `backend.get` and trusts the
+    // backend (native impl or JS adapter) to invoke the resolver. Here
+    // we only assert that the option flows through.
     const mockResolver = vi.fn(async () => ({
       url: "https://s3.example.com/signed?token=abc",
       expiresAt: Date.now() + 3600_000,
@@ -662,26 +676,43 @@ describe("createBackendCacheStore", () => {
     backend._setEntries([makeEntry("signed.jpg")]);
 
     store.resolve("signed.jpg", {
+      cacheKey: "signed.jpg",
       resolveSignedUrl: mockResolver,
     });
     await flush();
 
-    expect(mockResolver).toHaveBeenCalledWith("signed.jpg");
     expect(backend.get).toHaveBeenCalledWith(
-      "https://s3.example.com/signed?token=abc",
-      expect.objectContaining({ cacheKey: "signed.jpg" }),
+      "signed.jpg",
+      expect.objectContaining({
+        cacheKey: "signed.jpg",
+        resolveSignedUrl: mockResolver,
+      }),
     );
 
     const entry = store.getSnapshot().entries["signed.jpg"];
     expect(entry.src).toBe("/cache/signed.jpg");
-    expect(entry.signedUrlExpiresAt).toBeGreaterThan(Date.now());
   });
 
-  it("resolve() marks entry as resolving immediately", () => {
-    store.resolve("https://cdn/pending.jpg", { cacheKey: "pending.jpg" });
+  it("resolve() returns a thenable handle that observers can await", async () => {
+    // After Tier 2 the store no longer paints a "resolving" placeholder
+    // on the entry. Transient resolve state lives on the returned handle
+    // and on `downloads[key]`. The store still surfaces metadata once
+    // the backend lands an entry.
+    vi.mocked(backend.get).mockResolvedValueOnce({
+      src: "/cache/pending.jpg",
+      fromCache: false,
+      key: "pending.jpg",
+      sizeBytes: 1,
+    });
+    backend._setEntries([makeEntry("pending.jpg", 1)]);
 
+    const handle = store.resolve("https://cdn/pending.jpg", { cacheKey: "pending.jpg" });
+    expect(handle).not.toBeNull();
+    expect(typeof (handle as PromiseLike<unknown>).then).toBe("function");
+
+    await flush();
     const entry = store.getSnapshot().entries["pending.jpg"];
     expect(entry).toBeDefined();
-    expect(entry.resolveStatus).toBe("resolving");
+    expect(entry.src).toBe("/cache/pending.jpg");
   });
 });

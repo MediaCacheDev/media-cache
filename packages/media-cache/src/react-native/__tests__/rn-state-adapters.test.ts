@@ -79,6 +79,7 @@ function createMockBackend() {
       key: url,
       sizeBytes: 100,
     } as BackendCachedMedia)),
+    put: vi.fn(async (_url, _data, options) => options?.cacheKey ?? "key"),
     has: vi.fn(async () => false),
     invalidate: vi.fn(async () => {}),
     clear: vi.fn(async () => {}),

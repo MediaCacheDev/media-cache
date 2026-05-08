@@ -244,7 +244,8 @@ describe("createReactNativeCache — real integration", () => {
       expect(fetcher).toHaveBeenCalledTimes(1);
       const snap = store.getSnapshot();
       expect(snap.entries[URL_A]).toBeDefined();
-      expect(snap.entries[URL_A].resolveStatus).toBe("cached");
+      expect(snap.entries[URL_A].complete).toBe(true);
+      expect(snap.entries[URL_A].src).toBeTruthy();
     });
 
     it("store.destroy() stops event subscriptions", async () => {

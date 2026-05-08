@@ -460,7 +460,7 @@ describe("RangeStore with TeeBuffer", () => {
     expect(store.getTeeBuffer()).toBeUndefined();
   });
 
-  it("works correctly without tee (backwards compat)", async () => {
+  it("works correctly without a tee buffer attached", async () => {
     const storage = new MemoryStorageAdapter();
     const store = new RangeStore(storage);
 

@@ -1,6 +1,8 @@
 /**
- * Legacy CacheLogger interface — preserved for backwards compatibility.
- * Internally delegates to the new namespaced logging system.
+ * Cache lifecycle logger. Wraps the underlying namespaced logger with
+ * cache-specific helpers (`hit`, `miss`, `evict`, `revalidate`, …) so
+ * call sites read like a sequence of cache events rather than free-form
+ * log messages.
  */
 import { createNamespacedLogger, formatBytes, shortKey, setDebugNamespaces } from "./log.js";
 

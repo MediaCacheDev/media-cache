@@ -131,9 +131,3 @@ export function createCachedSrc(
   const media = createCachedMedia(url, options);
   return () => media().src;
 }
-
-/**
- * @deprecated Renamed to {@link createCachedSrc} (April 2026) for
- * cross-platform field-name parity (`uri` → `src`).
- */
-export const createCachedUri = createCachedSrc;

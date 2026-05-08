@@ -28,53 +28,49 @@ export function useCacheDownload(
   return useSyncExternalStore(store.subscribe, getSnapshot);
 }
 
-const EMPTY_ENTRY: StoreEntry = {
-  key: "", url: "", filename: "", size: 0, contentType: null,
-  etag: null, lastModified: null, createdAt: 0, lastAccessedAt: 0,
-  expiresAt: null, swrExpiresAt: null, ttl: null, strategy: "cache-first", tags: [],
-  version: null, storedHash: null, headers: {},
-  bytesReceived: 0, totalBytes: null, complete: false, stale: false,
-  signedUrlExpiresAt: null, score: 0, accessCount: 0, pinned: false,
-  src: null, resolveStatus: "idle", progress: null, error: null,
-};
-
 /**
- * Reactive hook that reads a cache entry from the store and
- * auto-triggers `resolve()` if the entry has no on-disk bytes yet.
+ * Reactive hook that reads a {@link StoreEntry} for `urlOrKey` from the
+ * store and auto-triggers `store.resolve()` if it isn't cached yet.
  *
- * Returns a `StoreEntry` with:
- * - `src` — local file URI when resolved (cross-platform field name shared
- *   with `useCachedMedia(...).src`, Capacitor watcher, Flutter
- *   `MediaCache.watch()` Stream, etc.)
- * - `resolveStatus` — "idle" | "resolving" | "cached" | "downloading" | "error"
- * - `progress` — download progress (0-1) or null
- * - `error` — error message or null
+ * The returned shape is `CacheEntry` decorated with `src` (local file URI
+ * once resolved) and `error` (last-known error message, persists across
+ * renders until the next successful resolve).
  *
- * One `backend.get()` per URL. Subsequent renders with the same URL
- * return from store with 0 bridge crossings.
+ * Live transient state (loading/percent/status) is **not** carried on the
+ * entry — read it off `useCacheDownload(store, key)` for granular progress,
+ * or use {@link useCachedMedia} for the bundled UI-friendly shape.
+ *
+ * One `backend.get()` per URL; subsequent renders with the same URL hit the
+ * snapshot path with zero bridge crossings.
  */
 export function useCachedEntry(
   store: CacheStore,
   urlOrKey: string | null | undefined,
   options?: ResolveOptions,
-): StoreEntry {
+): StoreEntry | null {
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
   const getSnapshot = useCallback(() => {
-    if (!urlOrKey) return EMPTY_ENTRY;
+    if (!urlOrKey) return null;
     const key = optionsRef.current?.cacheKey ?? urlOrKey;
-    return store.getSnapshot().entries[key] ?? EMPTY_ENTRY;
+    return store.getSnapshot().entries[key] ?? null;
   }, [store, urlOrKey]);
 
   const entry = useSyncExternalStore(store.subscribe, getSnapshot);
 
   useEffect(() => {
     if (!urlOrKey) return;
-    if (entry.src && entry.resolveStatus === "cached") return;
-    if (entry.resolveStatus === "resolving") return;
+    const key = optionsRef.current?.cacheKey ?? urlOrKey;
+    // Already cached and complete → no work to do. Signed-URL refresh
+    // happens inside `store.resolve()` itself when needed.
+    if (entry?.complete && entry.src) return;
+    // In flight from a previous render → let it finish; the snapshot will
+    // re-trigger this effect when downloadCompleted lands.
+    const dl = store.getDownload(key);
+    if (dl?.status === "downloading" || dl?.status === "pending") return;
     store.resolve(urlOrKey, optionsRef.current);
-  }, [store, urlOrKey, entry.resolveStatus, entry.src]);
+  }, [store, urlOrKey, entry?.complete, entry?.src]);
 
   return entry;
 }

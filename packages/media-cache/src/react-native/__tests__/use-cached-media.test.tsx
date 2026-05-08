@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useCachedMedia } from "../use-cached-media.js";
-import type { CacheStore, CacheSnapshot, StoreEntry } from "../../state-store.js";
+import type { CacheStore, CacheSnapshot, StoreEntry, DownloadState } from "../../state-store.js";
 
 // ─── Helpers ───────────────────────────────────────────────
 
@@ -14,17 +14,32 @@ function makeStoreEntry(overrides: Partial<StoreEntry> = {}): StoreEntry {
     version: null, storedHash: null, headers: {},
     bytesReceived: 0, totalBytes: null, complete: false, stale: false,
     signedUrlExpiresAt: null, score: 0, accessCount: 0, pinned: false,
-    src: null, resolveStatus: "idle", progress: null, error: null,
+    src: null, error: null,
     ...overrides,
   };
 }
 
-function createMockStore(entries: Record<string, StoreEntry> = {}): CacheStore & {
+function makeDownload(overrides: Partial<DownloadState> = {}): DownloadState {
+  return {
+    url: "",
+    key: "",
+    status: "downloading",
+    bytesReceived: 0,
+    totalBytes: null,
+    percent: null,
+    startedAt: Date.now(),
+    ...overrides,
+  };
+}
+
+function createMockStore(): CacheStore & {
   _setEntries(e: Record<string, StoreEntry>): void;
+  _setDownload(key: string, dl: DownloadState | null): void;
   _notify(): void;
 } {
   const listeners = new Set<() => void>();
-  let currentEntries = entries;
+  let currentEntries: Record<string, StoreEntry> = {};
+  const downloadsByKey = new Map<string, DownloadState>();
 
   const snapshot = (): CacheSnapshot => ({
     metrics: {
@@ -36,7 +51,7 @@ function createMockStore(entries: Record<string, StoreEntry> = {}): CacheStore &
       activeDownloads: 0, queuedDownloads: 0, completedDownloads: 0,
     },
     queue: { active: 0, queued: 0, byPriority: { high: 0, normal: 0, low: 0, background: 0 } },
-    downloads: {},
+    downloads: Object.fromEntries(downloadsByKey),
     entries: currentEntries,
     activeCount: 0,
     lastEvent: null,
@@ -48,13 +63,17 @@ function createMockStore(entries: Record<string, StoreEntry> = {}): CacheStore &
       return () => { listeners.delete(listener); };
     }),
     getSnapshot: vi.fn(snapshot),
-    getDownload: vi.fn(() => null),
+    getDownload: vi.fn((key: string) => downloadsByKey.get(key) ?? null),
     getLastEventType: vi.fn(() => null),
     resolve: vi.fn(),
     destroy: vi.fn(),
 
     _setEntries(e: Record<string, StoreEntry>) {
       currentEntries = e;
+    },
+    _setDownload(key: string, dl: DownloadState | null) {
+      if (dl) downloadsByKey.set(key, dl);
+      else downloadsByKey.delete(key);
     },
     _notify() {
       for (const l of listeners) l();
@@ -71,7 +90,7 @@ describe("useCachedMedia", () => {
     store = createMockStore();
   });
 
-  it("returns null src/version with loading=false when url is null", () => {
+  it("returns null src/version with idle status when url is null", () => {
     const { result } = renderHook(() => useCachedMedia(store, null));
 
     expect(result.current.src).toBeNull();
@@ -97,41 +116,31 @@ describe("useCachedMedia", () => {
     );
   });
 
-  it("derives status from entry.resolveStatus across the lifecycle", () => {
-    // resolving → downloading
-    store._setEntries({
-      "https://cdn/s.jpg": makeStoreEntry({
-        key: "https://cdn/s.jpg",
-        resolveStatus: "resolving",
-      }),
-    });
-    const { result, rerender } = renderHook(() =>
-      useCachedMedia(store, "https://cdn/s.jpg"),
-    );
+  it("derives status from (entry, downloads[key]) across the lifecycle", () => {
+    const url = "https://cdn/s.jpg";
+
+    // Pending download → downloading
+    store._setDownload(url, makeDownload({ url, key: url, status: "pending" }));
+    const { result, rerender } = renderHook(() => useCachedMedia(store, url));
     expect(result.current.status).toBe("downloading");
 
-    // downloading (chunk progress) → downloading
+    // Active download with progress → downloading
     act(() => {
-      store._setEntries({
-        "https://cdn/s.jpg": makeStoreEntry({
-          key: "https://cdn/s.jpg",
-          resolveStatus: "downloading",
-          progress: 0.5,
-        }),
-      });
+      store._setDownload(url, makeDownload({ url, key: url, status: "downloading", percent: 0.5 }));
       store._notify();
     });
     rerender();
     expect(result.current.status).toBe("downloading");
 
-    // cached + uri set → cached
+    // Cached + src set → cached
     act(() => {
+      store._setDownload(url, null);
       store._setEntries({
-        "https://cdn/s.jpg": makeStoreEntry({
-          key: "https://cdn/s.jpg",
+        [url]: makeStoreEntry({
+          key: url,
           src: "file:///cache/s.bin",
           etag: "v1",
-          resolveStatus: "cached",
+          complete: true,
         }),
       });
       store._notify();
@@ -139,14 +148,11 @@ describe("useCachedMedia", () => {
     rerender();
     expect(result.current.status).toBe("cached");
 
-    // error → error
+    // Failed download → error
     act(() => {
+      store._setDownload(url, makeDownload({ url, key: url, status: "failed" }));
       store._setEntries({
-        "https://cdn/s.jpg": makeStoreEntry({
-          key: "https://cdn/s.jpg",
-          resolveStatus: "error",
-          error: "boom",
-        }),
+        [url]: makeStoreEntry({ key: url, error: "boom" }),
       });
       store._notify();
     });
@@ -161,7 +167,7 @@ describe("useCachedMedia", () => {
         src: "file:///cache/abc.bin",
         etag: "swr-v1",
         size: 1234,
-        resolveStatus: "cached",
+        complete: true,
       }),
     });
 
@@ -182,7 +188,7 @@ describe("useCachedMedia", () => {
         etag: null,
         version: "plugin-stamp-7",
         size: 999,
-        resolveStatus: "cached",
+        complete: true,
       }),
     });
 
@@ -203,7 +209,7 @@ describe("useCachedMedia", () => {
         version: null,
         size: 4096,
         lastAccessedAt: 1700000000000,
-        resolveStatus: "cached",
+        complete: true,
       }),
     });
 
@@ -218,14 +224,13 @@ describe("useCachedMedia", () => {
   });
 
   it("re-stamps src with new version when entry's etag flips (SWR revalidation)", () => {
-    // Initial state: v1 cached
     store._setEntries({
       "https://cdn/swr.jpg": makeStoreEntry({
         key: "https://cdn/swr.jpg",
         src: "file:///cache/swr.bin",
         etag: "swr-v1",
         size: 1024,
-        resolveStatus: "cached",
+        complete: true,
       }),
     });
 
@@ -236,7 +241,6 @@ describe("useCachedMedia", () => {
     expect(result.current.src).toBe("file:///cache/swr.bin#v=swr-v1");
     expect(result.current.version).toBe("swr-v1");
 
-    // SWR background revalidation: same on-disk path, new etag + size
     act(() => {
       store._setEntries({
         "https://cdn/swr.jpg": makeStoreEntry({
@@ -244,7 +248,7 @@ describe("useCachedMedia", () => {
           src: "file:///cache/swr.bin",
           etag: "swr-v2",
           size: 2048,
-          resolveStatus: "cached",
+          complete: true,
         }),
       });
       store._notify();
@@ -252,8 +256,6 @@ describe("useCachedMedia", () => {
 
     rerender();
 
-    // Critical: src must change so RN's RCTImageLoader invalidates its cache
-    // and re-decodes the new bytes off disk.
     expect(result.current.src).toBe("file:///cache/swr.bin#v=swr-v2");
     expect(result.current.version).toBe("swr-v2");
   });
@@ -264,7 +266,7 @@ describe("useCachedMedia", () => {
         key: "https://cdn/frag.jpg",
         src: "file:///cache/frag.bin#stale-v=ignored",
         etag: "real-v",
-        resolveStatus: "cached",
+        complete: true,
       }),
     });
 
@@ -275,10 +277,7 @@ describe("useCachedMedia", () => {
     expect(result.current.src).toBe("file:///cache/frag.bin#v=real-v");
   });
 
-  it("returns null src when the entry has a uri but no derivable version", () => {
-    // Edge case: entry exists with uri set but no etag/version/size/lastAccessedAt
-    // (e.g. mid-resolve write). We refuse to stamp (so users don't render against
-    // a never-busted URI) — fall back to the raw uri so they can still display.
+  it("returns raw src when the entry has a uri but no derivable version", () => {
     store._setEntries({
       "https://cdn/blank.jpg": makeStoreEntry({
         key: "https://cdn/blank.jpg",
@@ -287,7 +286,7 @@ describe("useCachedMedia", () => {
         version: null,
         size: 0,
         lastAccessedAt: 0,
-        resolveStatus: "cached",
+        complete: true,
       }),
     });
 
@@ -295,7 +294,6 @@ describe("useCachedMedia", () => {
       useCachedMedia(store, "https://cdn/blank.jpg"),
     );
 
-    // No version derivable → fall through to raw uri (no stamp).
     expect(result.current.src).toBe("file:///cache/blank.bin");
     expect(result.current.version).toBeNull();
   });
@@ -304,7 +302,6 @@ describe("useCachedMedia", () => {
     store._setEntries({
       "https://cdn/err.jpg": makeStoreEntry({
         key: "https://cdn/err.jpg",
-        resolveStatus: "error",
         error: "network down",
       }),
     });
@@ -317,31 +314,24 @@ describe("useCachedMedia", () => {
     expect(result.current.error?.message).toBe("network down");
     expect(result.current.src).toBeNull();
     expect(result.current.loading).toBe(false);
+    expect(result.current.status).toBe("error");
   });
 
   it("entry is null until on-disk bytes are available, then a CachedMedia with body methods", () => {
-    // No on-disk URI yet — entry should be null.
-    store._setEntries({
-      "https://cdn/x.jpg": makeStoreEntry({
-        key: "https://cdn/x.jpg",
-        resolveStatus: "downloading",
-        src: null,
-      }),
-    });
-    const { result, rerender } = renderHook(() =>
-      useCachedMedia(store, "https://cdn/x.jpg"),
-    );
+    const url = "https://cdn/x.jpg";
+    store._setDownload(url, makeDownload({ url, key: url, status: "downloading", percent: 0.3 }));
+    const { result, rerender } = renderHook(() => useCachedMedia(store, url));
     expect(result.current.entry).toBeNull();
 
-    // Bytes land on disk — entry becomes a CachedMedia with body methods.
     act(() => {
+      store._setDownload(url, null);
       store._setEntries({
-        "https://cdn/x.jpg": makeStoreEntry({
-          key: "https://cdn/x.jpg",
-          resolveStatus: "cached",
+        [url]: makeStoreEntry({
+          key: url,
           src: "file:///cache/x.bin",
           etag: "v1",
           size: 42,
+          complete: true,
         }),
       });
       store._notify();
@@ -353,7 +343,6 @@ describe("useCachedMedia", () => {
     expect(entry?.src).toBe("file:///cache/x.bin#v=v1");
     expect(entry?.fromCache).toBe(true);
     expect(entry?.status).toBe("cached");
-    // metadata is the full StoreEntry/CacheEntry — exposes etag, size, etc.
     expect(entry?.metadata.etag).toBe("v1");
     expect(entry?.metadata.size).toBe(42);
     expect(typeof entry?.data).toBe("function");
@@ -369,7 +358,7 @@ describe("useCachedMedia", () => {
         key: "https://cdn/r.jpg",
         src: "file:///cache/r.bin",
         etag: "v1",
-        resolveStatus: "cached",
+        complete: true,
       }),
     });
 
@@ -377,7 +366,6 @@ describe("useCachedMedia", () => {
       useCachedMedia(store, "https://cdn/r.jpg", opts),
     );
 
-    // Initial mount won't call resolve (cached + uri present).
     expect(store.resolve).not.toHaveBeenCalled();
 
     act(() => {

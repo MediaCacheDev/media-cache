@@ -265,8 +265,10 @@ async function networkFirst(
  *   1. Fresh (age < max-age) → serve cache, NO network
  *   2. Stale-in-window (max-age < age < max-age + swr) → serve stale + bg revalidate
  *   3. Too-stale (age > max-age + swr) → blocking fetch
- * When swrExpiresAt is null (server didn't send swr header), treat as unlimited window
- * for backward compat (user explicitly chose SWR strategy).
+ * When swrExpiresAt is null (server didn't send a swr header) we treat the
+ * window as unlimited — the caller explicitly picked the SWR strategy, so
+ * "always serve stale + revalidate" is the right default in the absence of
+ * server guidance.
  */
 async function staleWhileRevalidate(
   url: string,

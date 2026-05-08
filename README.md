@@ -5692,28 +5692,63 @@ round-trip the same schema.
 
 ## Smart Resolve & Signed URLs
 
-`CacheStore.resolve(urlOrKey, options?)` is the unified way to fetch a cached file URI across all platforms. It handles downloading, resolution state tracking, signed URL pre-resolution, and deduplication of in-flight requests.
-
-Each `StoreEntry` in the snapshot tracks resolution state:
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `src` | `string \| null` | Local file URI once cached (cross-platform field name shared with `useCachedMedia(...).src`, Capacitor watcher, Flutter `MediaCache.watch()` Stream, etc.) |
-| `resolveStatus` | `"idle" \| "resolving" \| "cached" \| "downloading" \| "error"` | Current state |
-| `progress` | `number \| null` | Download progress (0-1) |
-| `error` | `string \| null` | Error message on failure |
-| `signedUrlExpiresAt` | `number \| null` | Signed URL expiry timestamp |
-
-### Signed URL Flow
-
-For resources behind signed URLs (S3, CloudFront, GCS), pass a `resolveSignedUrl` callback. The cache key stays stable while the resolver produces short-lived fetch URLs on demand.
-
-#### Direct `cache.get()` (JS core)
-
-The first argument to `cache.get()` is the **cache key** — it can be any stable string that identifies the asset. It does not have to be a URL. The `resolveSignedUrl` callback hits your backend to obtain a short-lived S3/CloudFront/GCS download URL:
+The cross-platform primitive for fetching a cached file is **`cache.get()`**. It returns a `Handle` (`DownloadHandle` in TypeScript, `Handle` in Swift / Kotlin / Flutter) that is awaitable, observable, and cancellable — see [Handle — `cache.get(...)` cross-platform surface](#handle--cacheget-cross-platform-surface) for the full shape.
 
 ```typescript
-const result = await cache.get("user-avatars/alice", {
+const handle = cache.get("user-avatars/alice", { /* options */ });
+const media  = await handle;            // CachedMedia { src, metadata, … }
+const path   = handle.src;              // also live on the handle
+const off    = handle.on("downloadProgress", e => …);
+```
+
+The same call works on every platform, with the same options, and is the lowest-level primitive — everything below is built on top of it.
+
+### Architecture at a glance
+
+```
+                              ┌──────────────────────────────┐
+                              │   MetadataStore (C++ / JS)   │  source of truth
+                              │   Map<key, CacheEntry>       │  for what's cached
+                              └──────────────────────────────┘
+                                            │
+              ┌─────────────────────────────┼─────────────────────────────┐
+              │                             │                             │
+     cache.get(url, opts)            cache.list() / on(...)         cache.getEntrySync(key)
+              │                             │                             │
+              ▼                             ▼                             ▼
+       ┌─────────────┐             ┌──────────────────┐           ┌────────────────┐
+       │   Handle    │             │   CacheStore     │  optional │  framework     │
+       │ per-request │  observes   │   (JS only)      │ ────────► │  bindings      │
+       │ live state  │ ◄────────── │   reactive       │           │ (Redux, …)     │
+       └─────────────┘             │   projection     │           └────────────────┘
+                                   └──────────────────┘
+                                            │
+                                  store.resolve(url, opts)
+                                  (thin wrapper around cache.get)
+```
+
+- **`cache.get()`** is the universal fetch entry-point. The Handle it returns carries the live `src` / `status` / `loading` / `error` / `entry` for that one request.
+- **`CacheStore`** is an optional, JS-only reactive *projection* of the underlying index, intended for snapshot-style consumers (Redux, Zustand, MobX, `useSyncExternalStore`). Native platforms have a metadata index too but expose it through `cache.list()` / `cache.on(...)` / `cache.getEntry(...)` — there is no `CacheStore` equivalent on Swift / Kotlin / Flutter.
+- **`store.resolve()`** is a thin convenience over `cache.get()`. It calls `cache.get()`, returns the same handle, and lets the store observe events to keep its keyed `entries[key].src` populated. Use it from framework bindings; reach for `cache.get()` directly anywhere else.
+
+### Where each piece of state lives
+
+| State | Lives on | Why |
+|---|---|---|
+| Durable metadata (`url`, `key`, `etag`, `size`, `complete`, …) | `CacheEntry` (in `MetadataStore`, mirrored to `StoreEntry`) | The on-disk facts about a cached resource. |
+| Local file path | `Handle.src` (per-request) and `StoreEntry.src` (snapshot, JS only) | Same value, two reach paths — Handle is per-fetch, StoreEntry is keyed and survives renders. |
+| Loading / status / progress / cancel | `Handle` (`status`, `loading`, `on("downloadProgress")`, `cancel()`) | Transient and per-request — does not belong in a keyed snapshot. |
+| Last error for a key | `StoreEntry.error` (JS only) | Persists across renders so consumers can surface a sticky error banner. |
+| In-flight progress for a key | `CacheSnapshot.downloads[key]` (JS only) | Aggregated from `downloadStarted` / `downloadProgress` events. |
+
+`StoreEntry` is therefore `CacheEntry` decorated with two store-only fields: `src` and `error`. Live transient state (`loading`, `status`, `percent`, …) is **not** mirrored onto the entry — read it off the Handle, or off `snapshot.downloads[key]` if all you need is a percent.
+
+### Signed URLs
+
+For resources behind signed URLs (S3, CloudFront, GCS), pass a `resolveSignedUrl` callback. The cache key stays stable while the resolver produces short-lived fetch URLs on demand. The first argument to `cache.get()` is the **cache key** — any stable identifier; it does not have to be a URL.
+
+```typescript
+const handle = cache.get("user-avatars/alice", {
   resolveSignedUrl: async (key) => {
     // key === "user-avatars/alice" — call your backend to get a signed URL
     const res = await fetch(`/api/signed-url?key=${key}`);
@@ -5721,10 +5756,11 @@ const result = await cache.get("user-avatars/alice", {
     return { url, expiresAt };
   },
 });
-console.log(result.src); // local/cached path
+const media = await handle;
+console.log(media.src); // local/cached path
 ```
 
-Config-level resolver — defined once, handles all requests:
+Config-level resolver — defined once, handles every `cache.get()` call:
 
 ```typescript
 const cache = createMediaCache({
@@ -5736,40 +5772,19 @@ const cache = createMediaCache({
   },
 });
 
-// Each get() call uses the same resolver — the key tells it which asset to resolve
 await cache.get("user-avatars/alice");
 await cache.get("products/hero-banner");
 ```
 
-How it works:
+How the cache uses it:
 
-1. The first argument is the cache key (any stable identifier — a path, slug, UUID, etc.)
-2. `resolveSignedUrl` is called with that key; your backend returns a short-lived download URL
-3. The file is fetched from the signed URL and stored under the stable cache key
-4. On subsequent requests, the cache serves from storage without calling the resolver
-5. If the cached entry is stale or the signed URL returns 403, the resolver is called again
+1. The first argument is the cache key (path / slug / UUID / …).
+2. `resolveSignedUrl(key)` is called; your backend returns a short-lived download URL.
+3. The file is fetched from the signed URL and stored under the stable cache key.
+4. Subsequent requests serve from storage without calling the resolver.
+5. If `signedUrlExpiresAt` lapses or the signed URL returns 403, the resolver is called again automatically.
 
-#### `store.resolve()` (state store / hooks)
-
-The same flow works through the reactive state store, which is used by framework hooks like `useCachedEntry`:
-
-```typescript
-store.resolve("user-avatars/alice", {
-  resolveSignedUrl: async (key) => {
-    const res = await fetch(`/api/signed-url?key=${key}`);
-    const { url, expiresAt } = await res.json();
-    return { url, expiresAt };
-  },
-});
-```
-
-1. The first argument (`"user-avatars/alice"`) is the cache key
-2. `resolveSignedUrl` is called with that key; your backend returns a signed download URL
-3. The resolved URL is passed to `cache.get()` / `backend.get()` with `cacheKey` set automatically
-4. `signedUrlExpiresAt` is stored on the `StoreEntry`
-5. On 403 errors, the resolver is called again to obtain a fresh URL
-
-This pattern works identically on web (JS core), React Native (native backend), Flutter, and Capacitor.
+The same flow works through `store.resolve()` (which forwards `resolveSignedUrl` to `cache.get()` unchanged) and through every framework hook layered on top (`useCachedMedia`, `useCachedEntry`, the Capacitor / Flutter watchers, etc.). The resolver lives in JavaScript on every platform — on RN-native and Flutter the bridge invokes it from JS before crossing into the native cache.
 
 ---
 

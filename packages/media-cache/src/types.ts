@@ -419,8 +419,10 @@ export interface MediaCacheConfig {
    */
   evictionPolicy?: import("./eviction-policy.js").EvictionPolicy | EvictionPolicyType;
   /**
-   * @deprecated Pass decay params directly to `new DecayEvictionPolicy({ ... })` instead.
-   * Only used when `evictionPolicy` is the string `"decay"`.
+   * Decay-policy parameters used when `evictionPolicy` is the string
+   * `"decay"`. Pass an instantiated `new DecayEvictionPolicy({ ... })`
+   * directly to `evictionPolicy` for full control; this field is the
+   * shorthand path.
    */
   decayPolicy?: DecayPolicyConfig;
   /**
@@ -648,14 +650,17 @@ export interface HandleSubscribeOptions {
 }
 
 /**
- * A download handle returned by cache.get().
+ * A download handle returned by `cache.get()`.
  *
- * The handle is a Promise (thenable / awaitable) for backward compatibility,
- * AND exposes live synchronous properties that update as the operation
- * progresses. In SW mode, `src` is set to the original URL immediately
- * so the SW can serve the resource without waiting for the main-thread
- * cache resolution. Without SW, `src` starts as null and is set to a
- * blob URL once the data is downloaded.
+ * The handle is a Promise (thenable / awaitable) — `await handle` resolves
+ * to a {@link CachedMedia} once the resource is ready. Alongside that, the
+ * handle exposes live synchronous properties (`src`, `status`, `loading`,
+ * `error`, `entry`) that update as the operation progresses, plus
+ * imperative controls (`cancel()`, `setPriority()`) and event subscription
+ * (`on()`, `once()`, `onChange()`). In SW mode `src` is set to the original
+ * URL immediately so the SW can serve the resource without waiting for the
+ * main-thread cache resolution; without SW `src` starts as `null` and
+ * becomes a blob URL once the data is downloaded.
  */
 export interface DownloadHandle extends Promise<CachedMedia> {
   cancel(): void;

@@ -6,6 +6,11 @@ import type {
   CacheEvent,
   CacheEventType,
   CacheDownloadProgressEvent,
+  DownloadHandle,
+  CacheRequestOptions,
+  CachedMedia,
+  CacheStrategy,
+  Priority,
 } from "./types.js";
 
 // ─── Types ───────────────────────────────────────────────
@@ -21,27 +26,28 @@ export interface DownloadState {
   startedAt: number;
 }
 
-/** Resolution status for a store entry. */
-export type ResolveStatus = "idle" | "resolving" | "cached" | "downloading" | "error";
-
-/** Extended entry with resolution state, used in the keyed store. */
+/**
+ * A row in the keyed cache store.
+ *
+ * Equivalent to a {@link CacheEntry} (the on-disk metadata) decorated with two
+ * runtime-only fields the store maintains for hook consumers:
+ *
+ *  - `src` — the local file URI / data URI the entry can be served from. Set
+ *    once `cache.get()` resolves (or, for entries seeded by `cacheStored`
+ *    events, the next time the entry is resolved). `null` while the entry is
+ *    only known by metadata.
+ *  - `error` — last-known error message for this key. Survives across renders
+ *    so consumers can show a persistent error banner without re-running a
+ *    failed fetch. Cleared on the next successful resolve.
+ *
+ * Live, transient resolve state (loading flag, percent progress, status enum)
+ * is **not** carried here — those overlap with the per-request
+ * {@link DownloadHandle} and the per-key entry in `downloads`. Read them off
+ * the Handle returned by `cache.get()` / `store.resolve()`, or off
+ * `snapshot.downloads[key]` if you only need progress.
+ */
 export interface StoreEntry extends CacheEntry {
-  /**
-   * Local file URI / data URI once the entry has been resolved (i.e. bytes
-   * are on disk). `null` while the entry is downloading or has only been
-   * registered as metadata (e.g. emitted by `entrySaved` before download
-   * completes for a chunked / streamed asset).
-   *
-   * Aligned with `CachedMedia.src` on every other binding (web `cache.get()`
-   * result, RN `useCachedMedia(...).src`, Capacitor watcher, Flutter
-   * `MediaCache.watch()` Stream, Swift / Kotlin `CachedMedia.src`). Renamed
-   * from `uri` to `src` in 2026-04-29 (Bucket B7) so the lower-level
-   * `useCachedEntry` hook returns the same field name as the higher-level
-   * `useCachedMedia`.
-   */
   src: string | null;
-  resolveStatus: ResolveStatus;
-  progress: number | null;
   error: string | null;
 }
 
@@ -68,12 +74,22 @@ export type SignedUrlResolver = (key: string) => SignedUrlResult | Promise<Signe
 export interface ResolveOptions {
   cacheKey?: string;
   resolveSignedUrl?: SignedUrlResolver;
-  strategy?: import("./types.js").CacheStrategy;
-  priority?: import("./types.js").Priority;
+  strategy?: CacheStrategy;
+  priority?: Priority;
   ttl?: number;
   tags?: string[];
   pinned?: boolean;
 }
+
+/**
+ * Awaitable result returned by `store.resolve()`. On the JS core this is a
+ * full {@link DownloadHandle}; on the RN backend store it's the
+ * `Promise<BackendCachedMedia> & { cancel?(): void }` returned by
+ * `backend.get()`. Both shapes are thenable and optionally cancellable, so
+ * the shared interface widens to that lowest common denominator.
+ */
+export type StoreResolveResult =
+  PromiseLike<unknown> & { cancel?: () => void };
 
 /** Framework-agnostic observable store for cache state. */
 export interface CacheStore {
@@ -81,7 +97,20 @@ export interface CacheStore {
   getSnapshot(): CacheSnapshot;
   getDownload(key: string): DownloadState | null;
   getLastEventType(): CacheEventType | null;
-  resolve(urlOrKey: string, options?: ResolveOptions): void;
+  /**
+   * Kick off a fetch for `urlOrKey` and return the underlying download
+   * handle (a {@link DownloadHandle} on the JS core; a backend-specific
+   * cancellable promise on RN). The store passively observes cache events
+   * and keeps `entries[key]` / `downloads[key]` in sync — callers who only
+   * care about the snapshot can ignore the return value.
+   *
+   * Returns `null` only when:
+   *  - the entry is already cached and a fresh fetch isn't needed, or
+   *  - a request for the same key is already in flight (the in-flight
+   *    handle is owned by the earlier caller and isn't safe to surface a
+   *    second time).
+   */
+  resolve(urlOrKey: string, options?: ResolveOptions): StoreResolveResult | null;
   destroy(): void;
 }
 
@@ -107,113 +136,132 @@ const ALL_EVENTS: CacheEventType[] = [
   "error",
 ];
 
-/** Events that mutate the cache index and require an entries refresh. */
-const MUTATION_EVENTS = new Set<CacheEventType>([
-  "cacheStored",
-  "cacheEvicted",
-  "cacheExpired",
-  "cacheInvalidated",
-  "cacheCleared",
-  "cacheSyncOrphaned",
-  "cacheSyncCompleted",
-  "downloadCompleted",
-  // SWR background revalidation: 200 swaps the on-disk bytes (and metadata),
-  // 304 refreshes the TTL. Both must trigger a snapshot refresh so consumers
-  // (useCachedEntry, useCachedMedia, etc.) re-render with the new entry state.
-  "entryRevalidated",
-]);
-
 // ─── Implementation ──────────────────────────────────────
+
+function entryToStoreEntry(
+  m: CacheEntry,
+  existing?: StoreEntry | null,
+): StoreEntry {
+  return {
+    ...m,
+    src: existing?.src ?? null,
+    error: existing?.error ?? null,
+  };
+}
 
 /**
  * Creates a framework-agnostic observable store that tracks cache state.
  *
  * The store subscribes to all cache events and maintains an immutable
- * snapshot that updates on every event. Consumers subscribe via
- * `store.subscribe(listener)` and read via `store.getSnapshot()`.
+ * snapshot. Per-mutation updates are incremental (single `getEntrySync(key)`
+ * lookup) — there's no full `cache.list()` rebuild on the hot path.
  *
- * This contract is directly compatible with React's `useSyncExternalStore`,
- * and trivially adaptable to Redux, Zustand, MobX, or vanilla JS.
- *
- * Zero overhead when not created — the cache works in silence.
+ * Compatible with React's `useSyncExternalStore`, Redux, Zustand, and MobX.
+ * Zero overhead when not created — the cache works in silence without it.
  */
-function metadataToStoreEntry(m: CacheEntry): StoreEntry {
-  return {
-    ...m,
-    src: null,
-    resolveStatus: m.complete ? "cached" : "idle",
-    progress: null,
-    error: null,
-  };
-}
-
 export function createCacheStore(cache: MediaCache): CacheStore {
   const listeners = new Set<() => void>();
   const downloads = new Map<string, DownloadState>();
   const unsubscribers: Array<() => void> = [];
 
-  let entries: Readonly<Record<string, StoreEntry>> = {};
-  let entriesStale = true;
-  let refreshScheduled = false;
-
-  let snapshot = buildSnapshot(cache, downloads, entries, null, null);
+  let entriesMap: Record<string, StoreEntry> = {};
+  let frozenEntries: Readonly<Record<string, StoreEntry>> = Object.freeze({});
+  let snapshot = buildSnapshot(cache, downloads, frozenEntries, null, null);
   let lastEventType: CacheEventType | null = null;
 
-  function scheduleEntriesRefresh(): void {
-    if (refreshScheduled) return;
-    refreshScheduled = true;
-    Promise.resolve().then(async () => {
-      refreshScheduled = false;
-      if (!entriesStale) return;
-      try {
-        const fresh = await cache.list();
-        const record: Record<string, StoreEntry> = {};
-        for (const m of fresh) {
-          const existing = (entries as Record<string, StoreEntry>)[m.key];
-          record[m.key] = {
-            ...metadataToStoreEntry(m),
-            src: existing?.src ?? null,
-            resolveStatus: existing?.resolveStatus ?? (m.complete ? "cached" : "idle"),
-            progress: existing?.progress ?? null,
-            error: existing?.error ?? null,
-          };
-        }
-        for (const [k, v] of Object.entries(entries as Record<string, StoreEntry>)) {
-          if (!(k in record) && inFlightResolves.has(k)) {
-            record[k] = v;
-          }
-        }
-        entries = Object.freeze(record);
-        entriesStale = false;
-        snapshot = buildSnapshot(cache, downloads, entries, snapshot.lastEvent, snapshot);
-        notify();
-      } catch {
-        // list() failure should not break the store
-      }
-    });
+  function freezeEntries(): void {
+    frozenEntries = Object.freeze({ ...entriesMap });
+  }
+
+  function refreshEntry(key: string): void {
+    const fresh = cache.getEntrySync(key);
+    if (fresh) {
+      entriesMap[key] = entryToStoreEntry(fresh, entriesMap[key]);
+    } else if (key in entriesMap) {
+      delete entriesMap[key];
+    }
+    freezeEntries();
+  }
+
+  function rebuildSnapshot(event: CacheEvent | null): void {
+    snapshot = buildSnapshot(
+      cache,
+      downloads,
+      frozenEntries,
+      event ?? snapshot.lastEvent,
+      snapshot,
+    );
   }
 
   function handleEvent(event: CacheEvent): void {
     updateDownloads(event, downloads);
     lastEventType = event.type;
-    if (MUTATION_EVENTS.has(event.type)) {
-      entriesStale = true;
-      scheduleEntriesRefresh();
-    }
-    snapshot = buildSnapshot(cache, downloads, entries, event, snapshot);
-    notify();
-  }
 
-  function getLastEventType(): CacheEventType | null {
-    return lastEventType;
+    // Incremental, O(1) entry maintenance — no full list() rebuild on the hot
+    // path. `cache.getEntrySync` is a Map lookup against the in-memory
+    // metadata store.
+    switch (event.type) {
+      case "cacheStored":
+      case "cacheInvalidated":
+      case "cacheExpired":
+      case "downloadCompleted":
+      case "entryRevalidated":
+      case "cacheHit":
+      case "cacheMiss":
+      case "cacheSyncOrphaned":
+      case "cacheSyncCompleted":
+        if (event.key) refreshEntry(event.key);
+        break;
+
+      case "cacheEvicted":
+        if (event.key && entriesMap[event.key]) {
+          delete entriesMap[event.key];
+          freezeEntries();
+        }
+        break;
+
+      case "cacheCleared":
+        entriesMap = {};
+        freezeEntries();
+        break;
+
+      case "downloadFailed": {
+        if (event.key) {
+          const errMessage =
+            (event as CacheEvent & { error?: string }).error ?? "download failed";
+          const existing = entriesMap[event.key];
+          if (existing) {
+            entriesMap[event.key] = { ...existing, error: errMessage };
+            freezeEntries();
+          }
+        }
+        break;
+      }
+    }
+
+    rebuildSnapshot(event);
+    notify();
   }
 
   for (const type of ALL_EVENTS) {
     unsubscribers.push(cache.on(type, handleEvent));
   }
 
-  // Eagerly load entries on creation
-  scheduleEntriesRefresh();
+  // Initial entries hydration — single `cache.list()` at startup, then
+  // incremental from events.
+  void (async () => {
+    try {
+      const fresh = await cache.list();
+      const map: Record<string, StoreEntry> = {};
+      for (const m of fresh) map[m.key] = entryToStoreEntry(m);
+      entriesMap = map;
+      freezeEntries();
+      rebuildSnapshot(null);
+      notify();
+    } catch {
+      // list() failure should not break the store
+    }
+  })();
 
   function subscribe(listener: () => void): () => void {
     listeners.add(listener);
@@ -245,86 +293,89 @@ export function createCacheStore(cache: MediaCache): CacheStore {
     }
   }
 
-  const inFlightResolves = new Map<string, Promise<void>>();
+  // Track in-flight resolves so back-to-back `resolve()` calls for the same
+  // key dedupe at the store boundary too. We can't return the original handle
+  // (its consumer owns its lifecycle) — null signals "in flight elsewhere".
+  const inFlightResolves = new Map<string, DownloadHandle>();
 
-  function resolve(urlOrKey: string, options?: ResolveOptions): void {
+  function resolve(urlOrKey: string, options?: ResolveOptions): StoreResolveResult | null {
     const key = options?.cacheKey ?? urlOrKey;
 
-    const existing = (entries as Record<string, StoreEntry>)[key];
-    if (existing?.src && existing.resolveStatus === "cached") return;
-    if (inFlightResolves.has(key)) return;
+    // If already cached AND not chasing an expired signed URL, no work to do.
+    const existing = entriesMap[key];
+    const inflight = inFlightResolves.get(key);
+    if (inflight) return null;
+    if (existing?.complete && existing.src) {
+      // Mirror the signed-URL refresh logic that lives in `cache.get()` —
+      // if the URL is still valid we can serve from cache without going to
+      // the network.
+      const expiresAt = existing.signedUrlExpiresAt;
+      if (!expiresAt || expiresAt > Date.now() + 30_000) {
+        return null;
+      }
+    }
 
-    // Mark as resolving
-    const mutable = { ...(entries as Record<string, StoreEntry>) };
-    mutable[key] = {
-      ...(existing ?? metadataToStoreEntry({
-        key, url: urlOrKey, filename: key, size: 0, contentType: null,
-        etag: null, lastModified: null, createdAt: Date.now(),
-        lastAccessedAt: Date.now(), expiresAt: null, ttl: null,
-        strategy: "cache-first", tags: [], version: null,
-        storedHash: null, headers: {}, bytesReceived: 0, totalBytes: null,
-        complete: false, stale: false, signedUrlExpiresAt: null,
-        swrExpiresAt: null, score: 0, accessCount: 0, pinned: false,
-      })),
-      resolveStatus: "resolving",
-      error: null,
+    // Clear stale error before kicking off a new attempt so consumers don't
+    // see a phantom failed-state for a request that's about to start.
+    if (existing?.error) {
+      entriesMap[key] = { ...existing, error: null };
+      freezeEntries();
+      rebuildSnapshot(null);
+      notify();
+    }
+
+    // Delegate the actual fetch to `cache.get()` — same code path users
+    // would invoke directly. The cache handles dedup, signed-URL refresh,
+    // 403 retries, SWR, etc. The store just observes the events that fall
+    // out of it and keeps `entries[key].src` populated so the snapshot
+    // exposes a stable local file URL after resolution.
+    const requestOpts: CacheRequestOptions = {
+      strategy: options?.strategy,
+      priority: options?.priority,
+      ttl: options?.ttl,
+      tags: options?.tags,
+      pinned: options?.pinned,
+      cacheKey: options?.cacheKey,
+      resolveSignedUrl: options?.resolveSignedUrl,
     };
-    entries = Object.freeze(mutable);
-    snapshot = buildSnapshot(cache, downloads, entries, snapshot.lastEvent, snapshot);
-    notify();
+    const handle = cache.get(urlOrKey, requestOpts);
+    inFlightResolves.set(key, handle);
 
-    const p = (async () => {
-      try {
-        let fetchUrl = urlOrKey;
-        let signedExpiresAt: number | null = null;
-        if (options?.resolveSignedUrl) {
-          const signed = await options.resolveSignedUrl(key);
-          fetchUrl = signed.url;
-          signedExpiresAt = signed.expiresAt ?? null;
-        }
-
-        const result = await cache.get(fetchUrl, {
-          strategy: options?.strategy,
-          priority: options?.priority,
-          ttl: options?.ttl,
-          tags: options?.tags,
-          cacheKey: options?.resolveSignedUrl ? key : options?.cacheKey,
-          pinned: options?.pinned,
-        });
-
-        const freshMeta = cache.getEntrySync(key);
-        const current = (entries as Record<string, StoreEntry>)[key];
-        const updated = { ...(entries as Record<string, StoreEntry>) };
-        updated[key] = {
-          ...(freshMeta ? metadataToStoreEntry(freshMeta) : (current ?? mutable[key])),
+    handle
+      .then((result: CachedMedia) => {
+        const cur = entriesMap[result.metadata.key] ?? entriesMap[key];
+        const target = cur ?? entryToStoreEntry(result.metadata);
+        entriesMap[result.metadata.key] = {
+          ...target,
+          ...result.metadata,
           src: result.src,
-          resolveStatus: "cached" as const,
-          progress: 1,
           error: null,
-          signedUrlExpiresAt: signedExpiresAt ?? current?.signedUrlExpiresAt ?? null,
         };
-        entries = Object.freeze(updated);
-        snapshot = buildSnapshot(cache, downloads, entries, snapshot.lastEvent, snapshot);
+        freezeEntries();
+        rebuildSnapshot(null);
         notify();
-      } catch (err) {
-        const current = (entries as Record<string, StoreEntry>)[key];
-        if (current) {
-          const updated = { ...(entries as Record<string, StoreEntry>) };
-          updated[key] = {
-            ...current,
-            resolveStatus: "error" as const,
+      })
+      .catch((err: unknown) => {
+        const cur = entriesMap[key];
+        if (cur) {
+          entriesMap[key] = {
+            ...cur,
             error: err instanceof Error ? err.message : String(err),
           };
-          entries = Object.freeze(updated);
-          snapshot = buildSnapshot(cache, downloads, entries, snapshot.lastEvent, snapshot);
+          freezeEntries();
+          rebuildSnapshot(null);
           notify();
         }
-      } finally {
+      })
+      .finally(() => {
         inFlightResolves.delete(key);
-      }
-    })();
+      });
 
-    inFlightResolves.set(key, p);
+    return handle;
+  }
+
+  function getLastEventType(): CacheEventType | null {
+    return lastEventType;
   }
 
   return { subscribe, getSnapshot, getDownload, getLastEventType, resolve, destroy };

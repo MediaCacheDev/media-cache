@@ -7,7 +7,7 @@ import {
   useMediaCacheContext,
   CacheProvider,
   createCachedMedia,
-  createCachedUri,
+  createCachedSrc,
   createCachedVideo,
   createCacheState,
   createCacheDownload,
@@ -46,10 +46,10 @@ describe("Solid bindings", () => {
     });
   });
 
-  describe("createCachedUri (requires context)", () => {
+  describe("createCachedSrc (requires context)", () => {
     it("throws without context", () => {
       expect(() => {
-        createRoot(() => createCachedUri(() => "https://cdn.example.com/photo.jpg"));
+        createRoot(() => createCachedSrc(() => "https://cdn.example.com/photo.jpg"));
       }).toThrow(/No CacheProvider found/);
     });
   });
@@ -123,7 +123,7 @@ describe("Solid bindings", () => {
   describe("exports", () => {
     it("exports all expected public APIs", () => {
       expect(typeof createCachedMedia).toBe("function");
-      expect(typeof createCachedUri).toBe("function");
+      expect(typeof createCachedSrc).toBe("function");
       expect(typeof createCachedVideo).toBe("function");
       expect(typeof createCacheState).toBe("function");
       expect(typeof createCacheDownload).toBe("function");
@@ -135,7 +135,7 @@ describe("Solid bindings", () => {
       const mod = await import("../index.js");
       const exportNames = Object.keys(mod);
       expect(exportNames).toContain("createCachedMedia");
-      expect(exportNames).toContain("createCachedUri");
+      expect(exportNames).toContain("createCachedSrc");
       expect(exportNames).toContain("createCachedVideo");
       expect(exportNames).toContain("createVideoStream");
       expect(exportNames).toContain("CachedImage");

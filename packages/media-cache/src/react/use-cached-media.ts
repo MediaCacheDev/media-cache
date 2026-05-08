@@ -172,10 +172,3 @@ export function useCachedSrc(
   const { src } = useCachedMedia(url, options);
   return src;
 }
-
-/**
- * @deprecated Renamed to {@link useCachedSrc} (April 2026) for cross-platform
- * field-name parity (`uri` → `src`). The old name is preserved as an alias
- * during the transition; remove your usages and switch to `useCachedSrc`.
- */
-export const useCachedUri = useCachedSrc;

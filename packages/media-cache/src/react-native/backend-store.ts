@@ -102,8 +102,6 @@ function backendEntryToStoreEntry(
     accessCount: 0,
     pinned: e.pinned ?? false,
     src: existing?.src ?? null,
-    resolveStatus: existing?.resolveStatus ?? (e.complete ? "cached" : "idle"),
-    progress: existing?.progress ?? null,
     error: existing?.error ?? null,
   };
 }
@@ -422,143 +420,104 @@ export function createBackendCacheStore(
     });
   }
 
-  const inFlightResolves = new Map<string, Promise<void>>();
+  const inFlightResolves = new Map<string, ReturnType<MediaCacheBackend["get"]>>();
   const SIGNED_URL_BUFFER_MS = 30_000;
 
-  function resolve(urlOrKey: string, options?: ResolveOptions): void {
+  function rebuildSnapshotForResolveSideEffects(): void {
+    snapshot = buildSnapshot(
+      lastMetrics,
+      {
+        active: lastMetrics.activeDownloads,
+        queued: lastMetrics.queuedDownloads,
+        byPriority: EMPTY_BY_PRIORITY,
+      },
+      downloads,
+      frozenEntries,
+      snapshot.lastEvent,
+      snapshot,
+    );
+  }
+
+  function resolve(
+    urlOrKey: string,
+    options?: ResolveOptions,
+  ): ReturnType<MediaCacheBackend["get"]> | null {
     const key = options?.cacheKey ?? urlOrKey;
 
     const existing = entriesMap[key];
-    if (existing?.src && existing.resolveStatus === "cached") {
-      // Check signed URL expiry — if still valid, no-op
-      if (!existing.signedUrlExpiresAt || existing.signedUrlExpiresAt > Date.now() + SIGNED_URL_BUFFER_MS) {
-        return;
+    const inflight = inFlightResolves.get(key);
+    if (inflight) return null;
+    if (existing?.complete && existing.src) {
+      // Mirror the signed-URL refresh logic that lives in `backend.get` —
+      // serve from cache without going to the network if still valid.
+      if (
+        !existing.signedUrlExpiresAt ||
+        existing.signedUrlExpiresAt > Date.now() + SIGNED_URL_BUFFER_MS
+      ) {
+        return null;
       }
     }
-    if (inFlightResolves.has(key)) return;
 
-    // Mark as resolving immediately
-    entriesMap[key] = {
-      ...(existing ?? createPlaceholderEntry(key, urlOrKey)),
-      resolveStatus: "resolving",
-      error: null,
-    };
-    freezeEntries();
-    snapshot = buildSnapshot(
-      lastMetrics,
-      { active: lastMetrics.activeDownloads, queued: lastMetrics.queuedDownloads, byPriority: EMPTY_BY_PRIORITY },
-      downloads, frozenEntries, snapshot.lastEvent, snapshot,
-    );
-    notify();
+    // Clear any stale error before starting a new attempt.
+    if (existing?.error) {
+      entriesMap[key] = { ...existing, error: null };
+      freezeEntries();
+      rebuildSnapshotForResolveSideEffects();
+      notify();
+    }
 
-    const p = (async () => {
-      try {
-        let fetchUrl = urlOrKey;
-        let signedExpiresAt: number | null = null;
+    // Delegate to the backend — same code path the user would call directly
+    // via `backend.get()` / `cache.get()`. The store passively observes the
+    // stream of events that fall out (downloadStarted / downloadProgress /
+    // downloadCompleted / cacheStored / etc.) and updates `downloads[key]`
+    // and `entries[key]` accordingly. We only patch `entries[key].src` /
+    // `.error` here because the bridge result carries the concrete local
+    // file URI for this key — the event stream alone doesn't.
+    const handle = backend.get(urlOrKey, {
+      strategy: options?.strategy,
+      priority: options?.priority,
+      ttl: options?.ttl,
+      tags: options?.tags,
+      cacheKey: options?.cacheKey,
+      pinned: options?.pinned,
+      resolveSignedUrl: options?.resolveSignedUrl,
+    });
+    inFlightResolves.set(key, handle);
 
-        if (options?.resolveSignedUrl) {
-          const signed = await options.resolveSignedUrl(key);
-          fetchUrl = signed.url;
-          signedExpiresAt = signed.expiresAt ?? null;
-        }
-
-        const result = await backend.get(fetchUrl, {
-          strategy: options?.strategy,
-          priority: options?.priority,
-          ttl: options?.ttl,
-          tags: options?.tags,
-          cacheKey: options?.resolveSignedUrl ? key : options?.cacheKey,
-          pinned: options?.pinned,
-        });
-
-        // Fetch fresh metadata for the entry
+    handle
+      .then(async (result) => {
         const freshEntry = await backend.getEntry(result.key);
-        const current = entriesMap[key];
-        if (freshEntry) {
-          entriesMap[key] = {
-            ...backendEntryToStoreEntry(freshEntry, current),
-            src: result.src,
-            resolveStatus: "cached",
-            progress: 1,
-            error: null,
-            signedUrlExpiresAt: signedExpiresAt ?? current?.signedUrlExpiresAt ?? null,
-          };
-        } else {
-          entriesMap[key] = {
-            ...(current ?? createPlaceholderEntry(key, urlOrKey)),
-            src: result.src,
-            resolveStatus: "cached",
-            progress: 1,
-            error: null,
-            signedUrlExpiresAt: signedExpiresAt ?? current?.signedUrlExpiresAt ?? null,
-          };
-        }
+        const current = entriesMap[result.key] ?? entriesMap[key];
+        const merged = freshEntry
+          ? backendEntryToStoreEntry(freshEntry, current)
+          : (current ?? createPlaceholderEntry(result.key, urlOrKey));
+        entriesMap[result.key] = {
+          ...merged,
+          src: result.src,
+          error: null,
+        };
         freezeEntries();
-        snapshot = buildSnapshot(
-          lastMetrics,
-          { active: lastMetrics.activeDownloads, queued: lastMetrics.queuedDownloads, byPriority: EMPTY_BY_PRIORITY },
-          downloads, frozenEntries, snapshot.lastEvent, snapshot,
-        );
+        rebuildSnapshotForResolveSideEffects();
         notify();
-
-        // Refresh metrics asynchronously
         scheduleMetricsRefresh();
-      } catch (err: unknown) {
-        // On 403 with a resolver, retry once with a fresh signed URL
-        if (options?.resolveSignedUrl && is403Error(err)) {
-          try {
-            const freshSigned = await options.resolveSignedUrl(key);
-            const retryResult = await backend.get(freshSigned.url, {
-              strategy: options?.strategy,
-              priority: options?.priority,
-              ttl: options?.ttl,
-              tags: options?.tags,
-              cacheKey: options?.cacheKey,
-            });
-            const freshEntry = await backend.getEntry(retryResult.key);
-            const current = entriesMap[key];
-            entriesMap[key] = {
-              ...(freshEntry ? backendEntryToStoreEntry(freshEntry, current) : (current ?? createPlaceholderEntry(key, urlOrKey))),
-              src: retryResult.src,
-              resolveStatus: "cached",
-              progress: 1,
-              error: null,
-              signedUrlExpiresAt: freshSigned.expiresAt ?? null,
-            };
-            freezeEntries();
-            snapshot = buildSnapshot(
-              lastMetrics,
-              { active: lastMetrics.activeDownloads, queued: lastMetrics.queuedDownloads, byPriority: EMPTY_BY_PRIORITY },
-              downloads, frozenEntries, snapshot.lastEvent, snapshot,
-            );
-            notify();
-            return;
-          } catch {
-            // Retry failed — fall through to error handling
-          }
-        }
-
+      })
+      .catch((err: unknown) => {
         const current = entriesMap[key];
         if (current) {
           entriesMap[key] = {
             ...current,
-            resolveStatus: "error",
             error: err instanceof Error ? err.message : String(err),
           };
           freezeEntries();
-          snapshot = buildSnapshot(
-            lastMetrics,
-            { active: lastMetrics.activeDownloads, queued: lastMetrics.queuedDownloads, byPriority: EMPTY_BY_PRIORITY },
-            downloads, frozenEntries, snapshot.lastEvent, snapshot,
-          );
+          rebuildSnapshotForResolveSideEffects();
           notify();
         }
-      } finally {
+      })
+      .finally(() => {
         inFlightResolves.delete(key);
-      }
-    })();
+      });
 
-    inFlightResolves.set(key, p);
+    return handle;
   }
 
   return {
@@ -599,13 +558,6 @@ function createPlaceholderEntry(key: string, url: string): StoreEntry {
     storedHash: null, headers: {}, bytesReceived: 0, totalBytes: null,
     complete: false, stale: false, signedUrlExpiresAt: null,
     score: 0, accessCount: 0, pinned: false,
-    src: null, resolveStatus: "idle", progress: null, error: null,
+    src: null, error: null,
   };
-}
-
-function is403Error(err: unknown): boolean {
-  if (err instanceof Error) {
-    return err.message.includes("403") || err.message.includes("Forbidden");
-  }
-  return String(err).includes("403");
 }

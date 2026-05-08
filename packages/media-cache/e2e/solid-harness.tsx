@@ -7,7 +7,7 @@ import { createCacheStore } from "media-cache/state-store";
 import {
   CacheProvider,
   createCachedMedia,
-  createCachedUri,
+  createCachedSrc,
   createCachedVideo,
   createCacheState,
   createCacheDownload,
@@ -50,12 +50,12 @@ function TestCreateCachedMedia() {
   );
 }
 
-function TestCreateCachedUri() {
+function TestCreateCachedSrc() {
   const [url, setUrl] = createSignal<string | null>(null);
 
   (window as any).setUriTestUrl = (v: string | null) => setUrl(v);
 
-  const src = createCachedUri(url);
+  const src = createCachedSrc(url);
 
   return (
     <div id="cached-uri">
@@ -118,7 +118,7 @@ function App() {
   return (
     <CacheProvider value={cache}>
       <TestCreateCachedMedia />
-      <TestCreateCachedUri />
+      <TestCreateCachedSrc />
       <TestCreateCachedVideo />
       <TestCacheState />
       <TestCachedImageComponent />
