@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import type { IconType } from "react-icons";
 import {
   SiReact,
@@ -127,7 +127,7 @@ function isHybrid(ctx: ConfigContext): boolean {
 function isWebOnly(ctx: ConfigContext): boolean {
   const p = ctx.platform;
   if (["react", "vue", "angular", "svelte", "solid", "preact", "vanilla"].includes(p)) return true;
-  // Flutter never collapses to web-only — its only targets are iOS + Android.
+  // Flutter never collapses to web-only - its only targets are iOS + Android.
   if (p === "flutter") return false;
   if (isHybrid(ctx) && ctx.targetPlatforms.length === 1 && ctx.targetPlatforms[0] === "web") return true;
   return false;
@@ -204,9 +204,9 @@ const JS_FEATURES: FeatureSection[] = [
     mode: "one",
     description: "Where cached data is persisted",
     choices: [
-      { id: "indexeddb", label: "IndexedDB", icon: "\uD83D\uDDC4\uFE0F", isDefault: true, importLine: 'import { IndexedDBStorageAdapter } from "media-cache/web";', configEntry: 'storage: new IndexedDBStorageAdapter({ dbName: "my-cache" })', description: "Browser IndexedDB \u2014 large capacity, async" },
+      { id: "indexeddb", label: "IndexedDB", icon: "\uD83D\uDDC4\uFE0F", isDefault: true, importLine: 'import { IndexedDBStorageAdapter } from "media-cache/web";', configEntry: 'storage: new IndexedDBStorageAdapter({ dbName: "my-cache" })', description: "Browser IndexedDB - large capacity, async" },
       { id: "cache-api", label: "Cache API", icon: "\uD83D\uDCBE", importLine: 'import { CacheApiStorageAdapter } from "media-cache/web";', configEntry: "storage: new CacheApiStorageAdapter()", description: "Service Worker Cache API" },
-      { id: "memory", label: "Memory", icon: "\uD83E\uDDE0", importLine: 'import { MemoryStorageAdapter } from "media-cache";', configEntry: "storage: new MemoryStorageAdapter()", description: "In-memory only \u2014 fast, lost on refresh" },
+      { id: "memory", label: "Memory", icon: "\uD83E\uDDE0", importLine: 'import { MemoryStorageAdapter } from "media-cache";', configEntry: "storage: new MemoryStorageAdapter()", description: "In-memory only - fast, lost on refresh" },
       { id: "rnfs", label: "RNFS", icon: "\uD83D\uDCC1", packages: ["react-native-fs"], importLine: 'import { RNFSStorageAdapter } from "media-cache/react-native/adapters";', configEntry: 'storage: new RNFSStorageAdapter({ basePath: RNFS.CachesDirectoryPath + "/mediacache" })', description: "React Native FS" },
       { id: "expo-fs", label: "Expo FS", icon: "\uD83D\uDCC1", packages: ["expo-file-system"], importLine: 'import { ExpoFSStorageAdapter } from "media-cache/react-native/adapters";', configEntry: "storage: new ExpoFSStorageAdapter()", description: "Expo FileSystem" },
       { id: "node-fs", label: "Node FS", icon: "\uD83D\uDCC2", importLine: 'import { FileSystemStorageAdapter } from "media-cache/node";', configEntry: 'storage: new FileSystemStorageAdapter({ directory: "/tmp/cache" })', description: "Node.js filesystem" },
@@ -244,13 +244,13 @@ class MyStorageAdapter implements StorageAdapter {
     choices: [
       {
         id: "decay", label: "Decay", icon: "\uD83D\uDCC9", isDefault: true,
-        description: "Time-weighted decay \u2014 balances recency, frequency, and size",
+        description: "Time-weighted decay - balances recency, frequency, and size",
         importLine: 'import { DecayEvictionPolicy } from "media-cache";',
         dynamicConfig: true,
         configEntry: "evictionPolicy: new DecayEvictionPolicy({})",
       },
-      { id: "lru", label: "LRU", icon: "\uD83D\uDD04", description: "Least Recently Used \u2014 evicts oldest-accessed first", importLine: 'import { LRUEvictionPolicy } from "media-cache";', configEntry: "evictionPolicy: new LRUEvictionPolicy()" },
-      { id: "lfu", label: "LFU", icon: "\uD83D\uDCCA", description: "Least Frequently Used \u2014 evicts least-accessed first", importLine: 'import { LFUEvictionPolicy } from "media-cache";', configEntry: "evictionPolicy: new LFUEvictionPolicy()" },
+      { id: "lru", label: "LRU", icon: "\uD83D\uDD04", description: "Least Recently Used - evicts oldest-accessed first", importLine: 'import { LRUEvictionPolicy } from "media-cache";', configEntry: "evictionPolicy: new LRUEvictionPolicy()" },
+      { id: "lfu", label: "LFU", icon: "\uD83D\uDCCA", description: "Least Frequently Used - evicts least-accessed first", importLine: 'import { LFUEvictionPolicy } from "media-cache";', configEntry: "evictionPolicy: new LFUEvictionPolicy()" },
       {
         id: "custom-eviction", label: "Custom", icon: "\uD83D\uDD27", description: "Implement your own eviction strategy",
         configEntry: "evictionPolicy: new MyEvictionPolicy()",
@@ -293,7 +293,7 @@ class MyEvictionPolicy implements EvictionPolicy {
     mode: "one",
     description: "How network requests are made",
     choices: [
-      { id: "fetch", label: "fetch (default)", icon: "\uD83C\uDF10", isDefault: true, description: "Built-in Fetch API \u2014 zero dependencies" },
+      { id: "fetch", label: "fetch (default)", icon: "\uD83C\uDF10", isDefault: true, description: "Built-in Fetch API - zero dependencies" },
       { id: "axios", label: "Axios", icon: "\uD83D\uDCE8", packages: ["axios"], configEntry: "request: axiosFetcher", description: "Axios HTTP client" },
       { id: "ky", label: "ky", icon: "\uD83E\uDD8A", packages: ["ky"], configEntry: "request: kyFetcher", description: "Tiny HTTP client by Sindre Sorhus" },
       { id: "got", label: "got", icon: "\uD83D\uDE80", packages: ["got"], configEntry: "request: gotFetcher", description: "Node.js HTTP client" },
@@ -312,13 +312,16 @@ const myCustomFetcher: RequestFunction = async (url, init) => {
     label: "State Management",
     icon: "\uD83D\uDD04",
     mode: "one",
-    description: "Bind cache state to your app's state layer",
+    description: "Bind cache state to your app's state layer (gated by the section switch)",
+    // The "none" pill is deliberately gone - not picking a binding is
+    // the off state. The picker itself is hidden until the user flips
+    // the `stateEnabled` toggle on (handled in the render path).
+    showWhen: (ctx) => ctx.toggles.stateEnabled === true,
     choices: [
-      { id: "none", label: "None", icon: "\u2796", isDefault: true, description: "No external state binding" },
-      { id: "redux", label: "Redux", icon: "\uD83D\uDFE3", packages: ["redux"], importLine: 'import { createReduxBinding, mediaCacheReducer } from "media-cache";', setupCode: "// Add mediaCacheReducer to your Redux store\n// createReduxBinding(cache, store);", description: "Redux store binding" },
+      { id: "cache-store", label: "CacheStore", icon: "\uD83D\uDCCA", isDefault: true, importLine: 'import { createCacheStore } from "media-cache";', setupCode: "const store = createCacheStore(cache);\nstore.subscribe(() => console.log(store.getSnapshot()));", description: "Built-in observable store - reactive snapshot of the cache index, drives all the framework hooks" },
+      { id: "redux", label: "Redux", icon: "\uD83D\uDFE3", packages: ["redux"], importLine: 'import { createReduxBinding, mediaCacheReducer } from "media-cache";', setupCode: "// Add mediaCacheReducer to your Redux store\n// createReduxBinding(cache, store);", description: "Redux store binding - dispatches MEDIA_CACHE/* actions on every cache event" },
       { id: "zustand", label: "Zustand", icon: "\uD83D\uDC3B", packages: ["zustand"], importLine: 'import { createZustandSlice } from "media-cache";', setupCode: "const useCacheStore = createZustandSlice(cache);", description: "Zustand store slice" },
       { id: "mobx", label: "MobX", icon: "\uD83E\uDDEA", packages: ["mobx"], importLine: 'import { createMobxBinding } from "media-cache";', setupCode: "const cacheStore = createMobxBinding(cache);", description: "MobX observable binding" },
-      { id: "cache-store", label: "CacheStore", icon: "\uD83D\uDCCA", importLine: 'import { createCacheStore } from "media-cache";', setupCode: "const store = createCacheStore(cache);\nstore.subscribe(() => console.log(store.getSnapshot()));", description: "Built-in observable store" },
     ],
   },
   {
@@ -353,6 +356,296 @@ const myCustomFetcher: RequestFunction = async (url, init) => {
     ],
   },
 ];
+
+// ─── Hook Catalog (per framework) ───────────────────────────────────────────
+//
+// Drives the `Hooks` opt-in section + the generated Usage snippet. Each
+// entry maps a hook id (stable across the Configurator) to per-framework
+// metadata: the import line, the renderer that produces the usage code
+// block, and a description shown in the picker. Frameworks that aren't
+// listed here fall back to the default "no hooks" path - the Usage
+// snippet keeps showing the imperative `cache.get(...)` example.
+
+interface HookDef {
+  id: string;
+  label: string;
+  description: string;
+  importLine?: string;
+  /**
+   * Builds the Usage snippet body. `verbose=true` adds inline-default
+   * annotations to options like `everyMs` / `deltaPercent`.
+   */
+  render: (verbose: boolean) => string;
+}
+
+const REACT_HOOKS: HookDef[] = [
+  {
+    id: "useCachedMedia",
+    label: "useCachedMedia",
+    description: "Resolves to a render-ready { src, loading, error, status } - the everyday choice.",
+    importLine: 'import { CacheProvider, useCachedMedia } from "media-cache/react";',
+    render: () => `function CachedImage({ url }) {
+  const { src, loading, error } = useCachedMedia(url);
+  if (loading) return <div>Loading\u2026</div>;
+  if (error) return <div>Failed: {error.message}</div>;
+  return <img src={src} alt="" />;
+}
+
+// Wrap your tree once at the root:
+// <CacheProvider value={cache}><App /></CacheProvider>`,
+  },
+  {
+    id: "useCachedSrc",
+    label: "useCachedSrc",
+    description: "Just the resolved URL string - minimal re-renders, ideal when you don't need the loading state.",
+    importLine: 'import { useCachedSrc } from "media-cache/react";',
+    render: () => `function CachedImage({ url }) {
+  const src = useCachedSrc(url);
+  return src ? <img src={src} alt="" /> : null;
+}`,
+  },
+  {
+    id: "useCachedEntry",
+    label: "useCachedEntry",
+    description: "Returns the raw StoreEntry - access metadata (size, etag, expiresAt, tags, \u2026) directly.",
+    importLine: 'import { useCachedEntry } from "media-cache/react";',
+    render: () => `function PhotoMeta({ url }) {
+  const entry = useCachedEntry(url);
+  if (!entry) return null;
+  return (
+    <span>
+      {entry.size}\u00A0bytes \u00B7 cached {new Date(entry.createdAt).toLocaleString()}
+    </span>
+  );
+}`,
+  },
+  {
+    id: "useCacheDownload",
+    label: "useCacheDownload",
+    description: "Live progress for a single key - lazy emission + throttling.",
+    importLine: 'import { useCacheDownload } from "media-cache/react";',
+    render: (v) => `function ProgressBar({ url }) {
+  const dl = useCacheDownload(url${v ? `, { everyMs: 100 /* default */, deltaPercent: 0 /* default */ }` : `, { everyMs: 100 }`});
+  if (!dl || dl.status !== "downloading") return null;
+  return <progress value={dl.percent ?? 0} max={1} />;
+}`,
+  },
+  {
+    id: "useCacheState",
+    label: "useCacheState",
+    description: "Subscribes to the entire CacheSnapshot - use sparingly (whole-tree re-renders).",
+    importLine: 'import { useCacheState } from "media-cache/react";',
+    render: () => `function CacheStats() {
+  const s = useCacheState();
+  return (
+    <div>
+      {s.metrics.cacheHits}\u00A0hits /
+      {s.metrics.cacheMisses}\u00A0misses\u00A0\u00B7
+      {s.activeCount}\u00A0downloads
+    </div>
+  );
+}`,
+  },
+  {
+    id: "withCachedMedia",
+    label: "withCachedMedia (HOC)",
+    description: "Class-component wrapper that injects { cachedMedia } as a prop.",
+    importLine: 'import { withCachedMedia } from "media-cache/react";',
+    render: () => `class Photo extends Component {
+  render() {
+    const { cachedMedia } = this.props;
+    if (cachedMedia.loading) return <Spinner />;
+    return <img src={cachedMedia.src} alt="" />;
+  }
+}
+
+export default withCachedMedia((p) => p.url)(Photo);`,
+  },
+];
+
+const PREACT_HOOKS: HookDef[] = REACT_HOOKS.map((h) => ({
+  ...h,
+  importLine: h.importLine?.replace(/"media-cache\/react"/, '"media-cache/preact"'),
+}));
+
+const RN_HOOKS: HookDef[] = [
+  {
+    id: "useCachedMedia",
+    label: "useCachedMedia",
+    description: "Render-ready { src, loading, error, status } - takes the store as the first arg in RN.",
+    importLine: 'import { useCachedMedia } from "media-cache/react-native";',
+    render: () => `function CachedImage({ url }) {
+  const { src, loading } = useCachedMedia(store, url);
+  if (loading) return <ActivityIndicator />;
+  return <Image source={{ uri: src }} />;
+}`,
+  },
+  {
+    id: "useCachedSrc",
+    label: "useCachedSrc",
+    description: "Minimal-rerender variant - returns just the resolved URI.",
+    importLine: 'import { useCachedSrc } from "media-cache/react-native";',
+    render: () => `function CachedImage({ url }) {
+  const uri = useCachedSrc(store, url);
+  return uri ? <Image source={{ uri }} /> : null;
+}`,
+  },
+  {
+    id: "useCacheDownload",
+    label: "useCacheDownload",
+    description: "Live progress - lazy emission + throttling, identical to the web flavour.",
+    importLine: 'import { useCacheDownload } from "media-cache/react-native";',
+    render: (v) => `function ProgressBar({ url }) {
+  const dl = useCacheDownload(store, url${v ? `, { everyMs: 100 /* default */ }` : `, { everyMs: 100 }`});
+  if (!dl) return null;
+  return <Text>{Math.round((dl.percent ?? 0) * 100)}%</Text>;
+}`,
+  },
+  {
+    id: "useCachedEntry",
+    label: "useCachedEntry",
+    description: "Raw StoreEntry - metadata access without firing a render on every download tick.",
+    importLine: 'import { useCachedEntry } from "media-cache/react-native";',
+    render: () => `function PhotoMeta({ url }) {
+  const entry = useCachedEntry(store, url);
+  return entry ? <Text>{entry.size} bytes</Text> : null;
+}`,
+  },
+  {
+    id: "useCacheState",
+    label: "useCacheState",
+    description: "Whole CacheSnapshot - use for stats / debug surfaces.",
+    importLine: 'import { useCacheState } from "media-cache/react-native";',
+    render: () => `function CacheStats() {
+  const s = useCacheState(store);
+  return <Text>{s.metrics.cacheHits}\u00A0hits</Text>;
+}`,
+  },
+  {
+    id: "withCachedMedia",
+    label: "withCachedMedia (HOC)",
+    description: "Class-component wrapper for legacy RN screens.",
+    importLine: 'import { withCachedMedia, StoreProvider } from "media-cache/react-native";',
+    render: () => `class Photo extends Component {
+  render() {
+    const { cachedMedia } = this.props;
+    return <Image source={{ uri: cachedMedia.src }} />;
+  }
+}
+
+export default withCachedMedia((p) => p.url)(Photo);
+
+// At the root: <StoreProvider value={store}>\u2026</StoreProvider>`,
+  },
+];
+
+const VUE_HOOKS: HookDef[] = [
+  {
+    id: "useCachedMedia",
+    label: "useCachedMedia",
+    description: "Composable that returns reactive { uri, loading, error }.",
+    importLine: 'import { useCachedMedia } from "media-cache/vue";',
+    render: () => `<script setup>
+const { uri, loading } = useCachedMedia("https://cdn.example.com/hero.jpg");
+</script>
+<template>
+  <div v-if="loading">Loading\u2026</div>
+  <img v-else :src="uri" alt="Hero" />
+</template>`,
+  },
+  {
+    id: "useCachedSrc",
+    label: "useCachedSrc",
+    description: "Just the URL ref - cheaper re-renders.",
+    importLine: 'import { useCachedSrc } from "media-cache/vue";',
+    render: () => `<script setup>
+const src = useCachedSrc("https://cdn.example.com/hero.jpg");
+</script>
+<template>
+  <img v-if="src" :src="src" alt="" />
+</template>`,
+  },
+  {
+    id: "useCacheDownload",
+    label: "useCacheDownload",
+    description: "Live progress for a single key.",
+    importLine: 'import { useCacheDownload } from "media-cache/vue";',
+    render: (v) => `<script setup>
+const dl = useCacheDownload(key${v ? `, { everyMs: 100 /* default */ }` : `, { everyMs: 100 }`});
+</script>
+<template>
+  <progress v-if="dl?.status === 'downloading'" :value="dl.percent ?? 0" max="1" />
+</template>`,
+  },
+];
+
+const SOLID_HOOKS: HookDef[] = [
+  {
+    id: "createCachedResource",
+    label: "createCachedResource",
+    description: "Solid-style resource that streams the resolved URL.",
+    importLine: 'import { createCachedResource } from "media-cache/solid";',
+    render: () => `function CachedImage(props) {
+  const [resource] = createCachedResource(() => props.url);
+  return <Show when={resource()}>{(r) => <img src={r().src} />}</Show>;
+}`,
+  },
+  {
+    id: "createCachedSrc",
+    label: "createCachedSrc",
+    description: "Cheaper accessor - just the URL signal.",
+    importLine: 'import { createCachedSrc } from "media-cache/solid";',
+    render: () => `function CachedImage(props) {
+  const src = createCachedSrc(() => props.url);
+  return <Show when={src()}>{(s) => <img src={s()} />}</Show>;
+}`,
+  },
+];
+
+const SVELTE_HOOKS: HookDef[] = [
+  {
+    id: "createCachedMediaStore",
+    label: "createCachedMediaStore",
+    description: "Svelte store with { uri, loading, error }.",
+    importLine: 'import { createCachedMediaStore } from "media-cache/svelte";',
+    render: () => `<script>
+  const media = createCachedMediaStore(cache, "https://cdn.example.com/hero.jpg");
+</script>
+{#if $media.loading}
+  <div>Loading\u2026</div>
+{:else}
+  <img src={$media.uri} alt="Hero" />
+{/if}`,
+  },
+];
+
+const ANGULAR_HOOKS: HookDef[] = [
+  {
+    id: "service-get",
+    label: "MediaCacheService.get()",
+    description: "Service method returns an Observable<{ uri, loading, error }>.",
+    importLine: 'import { MediaCacheService } from "media-cache/angular";',
+    render: () => `@Component({
+  template: \`<img *ngIf="result$ | async as r" [src]="r.uri" />\`,
+})
+export class HeroComponent {
+  result$ = inject(MediaCacheService).get("https://cdn.example.com/hero.jpg");
+}`,
+  },
+];
+
+function hooksFor(platform: string): HookDef[] {
+  switch (platform) {
+    case "react":         return REACT_HOOKS;
+    case "preact":        return PREACT_HOOKS;
+    case "react-native":  return RN_HOOKS;
+    case "vue":           return VUE_HOOKS;
+    case "solid":         return SOLID_HOOKS;
+    case "svelte":        return SVELTE_HOOKS;
+    case "angular":       return ANGULAR_HOOKS;
+    default:              return [];
+  }
+}
 
 // ─── Feature Sections (C++ / Native Core) ───────────────────────────────────
 
@@ -442,7 +735,7 @@ const DECAY_WEIGHT_OPTIONS: NumberOption[] = [
 ];
 
 function describeDecayWeight(id: string, value: number): string {
-  if (value === 0) return "Neutral — no effect on eviction score";
+  if (value === 0) return "Neutral - no effect on eviction score";
 
   if (id === "decaySizeWeight") {
     if (value > 0) {
@@ -497,7 +790,7 @@ const SAMPLE_ENTRIES: SampleEntry[] = [
   { name: "old-catalog.pdf",     icon: "\uD83D\uDCC1",        sizeMB: 12,    lastAccessDaysAgo: 28,    accessCount: 1,    createdDaysAgo: 40 },
   { name: "archived-img.tiff",   icon: "\uD83D\uDDBC\uFE0F", sizeMB: 34,    lastAccessDaysAgo: 45,    accessCount: 1,    createdDaysAgo: 50 },
 ];
-// Total: ~562 MB — exceeds a typical 500 MB budget
+// Total: ~562 MB - exceeds a typical 500 MB budget
 
 /**
  * Simulate the decay score as it would be computed by the real engine.
@@ -601,7 +894,7 @@ const TOGGLE_FEATURES: ToggleOption[] = [
     enabled: false,
     description: "Periodically clean storage below a target percentage",
     disabledWhen: (ctx) => isWebOnly(ctx),
-    disabledMessage: "Native only \u2014 requires background workers (Android WorkManager / iOS BGTaskScheduler)",
+    disabledMessage: "Native only - requires background workers (Android WorkManager / iOS BGTaskScheduler)",
     children: [
       { id: "sweepTarget", label: "Target %", icon: "\uD83C\uDFAF", value: 50, min: 10, max: 90, step: 5, unit: "%" },
       { id: "sweepInterval", label: "Interval (hours)", icon: "\u23F0", value: 24, min: 1, max: 168, step: 1, unit: "h" },
@@ -614,7 +907,7 @@ const TOGGLE_FEATURES: ToggleOption[] = [
     enabled: false,
     description: "Reduce cache budget when the app is inactive",
     disabledWhen: (ctx) => isWebOnly(ctx),
-    disabledMessage: "Native only \u2014 requires background scheduling on iOS/Android",
+    disabledMessage: "Native only - requires background scheduling on iOS/Android",
     children: [
       { id: "idleHalfLife", label: "Half-Life (days)", icon: "\uD83D\uDCC9", value: 7, min: 1, max: 90, step: 1, unit: "days" },
       { id: "idleMinBudget", label: "Min Budget (MB)", icon: "\uD83D\uDCBE", value: 50, min: 0, max: 500, step: 10, unit: "MB" },
@@ -656,18 +949,18 @@ function deriveTtlMode(ctx: ConfigContext): TtlMode {
 // The cache exposes one `RetryConfig` that drives two independent lanes
 // (see packages/media-cache/src/retry.ts):
 //
-//   • Transport lane — failures with no HTTP status (offline, DNS, TCP reset).
+//   • Transport lane - failures with no HTTP status (offline, DNS, TCP reset).
 //     ENABLED by default. `retryOnReconnect: true`, `reconnectWaitMs: -1`
 //     (wait forever for the network), `maxReconnectRetries: 3`.
 //
-//   • HTTP lane — failures with a status code (4xx / 5xx).
+//   • HTTP lane - failures with a status code (4xx / 5xx).
 //     DISABLED by default (`maxRetries: 0`). Set `maxRetries > 0` to opt in.
 //
 // Both lanes share the same backoff curve (`backoff` / `backoffDelay`
 // / `maxBackoffDelay` / `backoffJitter`).
 
 const RETRY_BACKOFF_CHOICES: Choice[] = [
-  { id: "exponential", label: "Exponential", icon: "\uD83D\uDCC8", isDefault: true, description: "delay * 2^attempt — capped by maxBackoffDelay" },
+  { id: "exponential", label: "Exponential", icon: "\uD83D\uDCC8", isDefault: true, description: "delay * 2^attempt - capped by maxBackoffDelay" },
   { id: "linear", label: "Linear", icon: "\uD83D\uDCCA", description: "delay * (attempt + 1)" },
   { id: "fixed", label: "Fixed", icon: "\uD83D\uDFF0", description: "always delay ms" },
 ];
@@ -695,11 +988,11 @@ const STORAGE_LAYOUT: FeatureSection = {
   choices: [
     {
       id: "mirror", label: "Mirror", icon: "\uD83C\uDF33", isDefault: true,
-      description: "Slashes in the URL or cacheKey become real folders. Best default \u2014 group items naturally.",
+      description: "Slashes in the URL or cacheKey become real folders. Best default - group items naturally.",
     },
     {
       id: "flat", label: "Flat", icon: "\uD83D\uDCC4",
-      description: "Single directory \u2014 every entry is one file at the root. Use for small caches.",
+      description: "Single directory - every entry is one file at the root. Use for small caches.",
     },
     {
       id: "hashed", label: "Hashed", icon: "#",
@@ -737,8 +1030,8 @@ const RN_LOCATION: FeatureSection = {
   mode: "one",
   description: "Maps to a platform directory. iOS \u2192 NSCachesDirectory etc.; Android \u2192 cacheDir etc.",
   choices: [
-    { id: "cache", label: "Cache", icon: "\uD83D\uDCBE", isDefault: true, description: "OS-evictable cache directory \u2014 recommended for media." },
-    { id: "files", label: "Files", icon: "\uD83D\uDCC1", description: "App data directory \u2014 survives OS cleanup, counts toward app storage." },
+    { id: "cache", label: "Cache", icon: "\uD83D\uDCBE", isDefault: true, description: "OS-evictable cache directory - recommended for media." },
+    { id: "files", label: "Files", icon: "\uD83D\uDCC1", description: "App data directory - survives OS cleanup, counts toward app storage." },
     { id: "documents", label: "Documents", icon: "\uD83D\uDCDD", description: "User-visible documents directory (iCloud-backed on iOS by default)." },
   ],
 };
@@ -796,7 +1089,7 @@ const PER_ITEM_PRIORITY: FeatureSection = {
   mode: "one",
   description: "Hint to the download scheduler when concurrency is capped",
   choices: [
-    { id: "default", label: "Default", isDefault: true, description: "Don't set a priority \u2014 scheduler decides." },
+    { id: "default", label: "Default", isDefault: true, description: "Don't set a priority - scheduler decides." },
     { id: "high", label: "High", description: "Above-the-fold, user-visible content." },
     { id: "normal", label: "Normal", description: "Standard download priority." },
     { id: "low", label: "Low", description: "Background, deprioritised behind High/Normal work." },
@@ -959,29 +1252,48 @@ function buildRetryEntry(
   ctx: ConfigContext,
   target: "js" | "swift" | "kotlin" | "cpp" | "dart",
   indentSpaces = 2,
+  genOpts: GenOpts = DEFAULT_GEN_OPTS,
 ): string | null {
   const r = resolveRetry(ctx);
-  if (r.allDefault) return null;
+  // In minimal mode we collapse the entire entry when nothing diverges
+  // from the canonical defaults. In verbose mode we always render the
+  // full block so users can see the entire retry surface area, but
+  // only the JS target currently has per-line verbose support - native
+  // targets fall back to "all default \u2192 omit".
+  if (r.allDefault && !(genOpts.verbose && target === "js")) return null;
 
   const indent = " ".repeat(indentSpaces);
   const inner = " ".repeat(indentSpaces + 2);
+  const v = genOpts.verbose;
+  const tag = " // default";
 
   // For each target, only emit fields that differ from the canonical defaults.
   if (target === "js") {
     const lines: string[] = [];
     if (!r.enabled) lines.push(`${inner}enabled: false,`);
+    else if (v) lines.push(`${inner}enabled: true,${tag}`);
     if (r.maxRetriesHttp !== RETRY_DEFAULTS.maxRetriesHttp) lines.push(`${inner}maxRetries: ${r.maxRetriesHttp},`);
+    else if (v) lines.push(`${inner}maxRetries: ${RETRY_DEFAULTS.maxRetriesHttp},${tag} - HTTP-status retries off`);
     if (r.backoff !== RETRY_DEFAULTS.backoff) lines.push(`${inner}backoff: "${r.backoff}",`);
+    else if (v) lines.push(`${inner}backoff: "${RETRY_DEFAULTS.backoff}",${tag}`);
     if (r.backoffDelayMs !== RETRY_DEFAULTS.backoffDelayMs) lines.push(`${inner}backoffDelay: ${r.backoffDelayMs},`);
+    else if (v) lines.push(`${inner}backoffDelay: ${RETRY_DEFAULTS.backoffDelayMs},${tag}`);
     if (r.maxBackoffDelayMs !== RETRY_DEFAULTS.maxBackoffDelayMs) lines.push(`${inner}maxBackoffDelay: ${r.maxBackoffDelayMs},`);
+    else if (v) lines.push(`${inner}maxBackoffDelay: ${RETRY_DEFAULTS.maxBackoffDelayMs},${tag}`);
     if (r.backoffJitter !== RETRY_DEFAULTS.backoffJitter) lines.push(`${inner}backoffJitter: ${r.backoffJitter},`);
+    else if (v) lines.push(`${inner}backoffJitter: ${RETRY_DEFAULTS.backoffJitter},${tag}`);
     if (r.retryOnReconnect !== RETRY_DEFAULTS.retryOnReconnect) lines.push(`${inner}retryOnReconnect: ${r.retryOnReconnect},`);
+    else if (v) lines.push(`${inner}retryOnReconnect: ${RETRY_DEFAULTS.retryOnReconnect},${tag}`);
     if (r.reconnectWaitSec !== RETRY_DEFAULTS.reconnectWaitSec) {
       const ms = reconnectMs(r);
       lines.push(`${inner}reconnectWaitMs: ${ms}, // ${ms < 0 ? "wait forever for the network" : `${r.reconnectWaitSec}s`}`);
+    } else if (v) {
+      lines.push(`${inner}reconnectWaitMs: -1,${tag} - wait forever for the network`);
     }
     if (r.maxReconnectRetries !== RETRY_DEFAULTS.maxReconnectRetries) {
       lines.push(`${inner}maxReconnectRetries: ${r.maxReconnectRetries},${r.maxReconnectRetries < 0 ? " // unbounded" : ""}`);
+    } else if (v) {
+      lines.push(`${inner}maxReconnectRetries: ${RETRY_DEFAULTS.maxReconnectRetries},${tag}`);
     }
     return `${indent}retry: {\n${lines.join("\n")}\n${indent}},`;
   }
@@ -1068,19 +1380,64 @@ interface GeneratedCode {
   sw?: string;
 }
 
-function generateCode(ctx: ConfigContext): GeneratedCode {
+interface GenOpts {
+  /**
+   * When `true`, the generators emit *every* option - including ones at
+   * their default - with a trailing `// default` annotation. This is
+   * the "Full" mode in the code-panel switch and exists to surface the
+   * full surface area to first-time readers. When `false` (the default)
+   * we only emit options whose effective value diverges from the canonical
+   * default, keeping the generated snippet minimal and copy-pasteable.
+   */
+  verbose: boolean;
+}
+
+const DEFAULT_GEN_OPTS: GenOpts = { verbose: false };
+
+/**
+ * Emit a single config line obeying the verbose contract.
+ *
+ *   - Minimal mode: line is included only when `value !== def`.
+ *   - Full mode:    line is always included; default values are tagged
+ *                   with a trailing ` // default` comment so they stand
+ *                   out visually.
+ *
+ * `commentSuffix` decorates the trailing comment per language (`//`,
+ * `#`, `;` etc.). Empty suffix means "do not annotate" - useful for
+ * Dart / Kotlin where extra trailing-comma noise would break parsing.
+ */
+function emitOpt<T>(
+  out: string[],
+  opts: GenOpts,
+  value: T,
+  def: T,
+  line: string,
+  commentSuffix = " // default",
+): void {
+  const same = value === def;
+  if (!opts.verbose && same) return;
+  if (same && commentSuffix) {
+    // Append the marker after any existing trailing comma so the
+    // generated code stays valid (e.g. `foo: 1, // default`).
+    out.push(line + commentSuffix);
+  } else {
+    out.push(line);
+  }
+}
+
+function generateCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): GeneratedCode {
   const p = ctx.platform;
 
   if (["ios", "android", "desktop-cpp"].includes(p)) {
-    return generateNativeCode(ctx);
+    return generateNativeCode(ctx, opts);
   }
   if (isHybrid(ctx)) {
-    return generateHybridCode(ctx);
+    return generateHybridCode(ctx, opts);
   }
-  return generateJsCode(ctx);
+  return generateJsCode(ctx, opts);
 }
 
-function generateJsCode(ctx: ConfigContext): GeneratedCode {
+function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): GeneratedCode {
   const pkgs = new Set(["media-cache"]);
   const imports: string[] = ['import { createMediaCache } from "media-cache";'];
   const configLines: string[] = [];
@@ -1088,6 +1445,9 @@ function generateJsCode(ctx: ConfigContext): GeneratedCode {
   const interfaces: string[] = [];
 
   for (const section of JS_FEATURES) {
+    // Honour per-section visibility gates (e.g. State Management hides
+    // the picker when its opt-in switch is off).
+    if (section.showWhen && !section.showWhen(ctx)) continue;
     if (section.mode === "one") {
       const sel = ctx.singleSelections[section.id];
       const choice = section.choices.find((c) => c.id === sel);
@@ -1097,7 +1457,18 @@ function generateJsCode(ctx: ConfigContext): GeneratedCode {
       if (choice.dynamicConfig && choice.id === "decay") {
         configLines.push(`  ${buildDecayConfigEntry(ctx)},`);
       } else if (choice.configEntry) {
-        configLines.push(`  ${choice.configEntry},`);
+        const isDefault = !!choice.isDefault;
+        configLines.push(
+          `  ${choice.configEntry},${opts.verbose && isDefault ? " // default" : ""}`,
+        );
+      } else if (opts.verbose) {
+        // Surface defaults that have no `configEntry` (e.g. fetch / "off"
+        // logger) as commented-out hints so users can see the choice
+        // exists. Skipped for opt-in gated sections (state) since they're
+        // conceptually "off" rather than at a default.
+        configLines.push(
+          `  // ${section.id}: <${choice.id}> // default - no config entry emitted`,
+        );
       }
       if (choice.setupCode) setupLines.push(choice.setupCode);
       if (choice.interfaceCode) interfaces.push(choice.interfaceCode);
@@ -1115,41 +1486,92 @@ function generateJsCode(ctx: ConfigContext): GeneratedCode {
   }
 
   const fw = ctx.platform;
-  const fwMap: Record<string, string> = {
-    react: 'import { CacheProvider, useCachedMedia } from "media-cache/react";',
-    vue: 'import { createCachePlugin, useCachedMedia } from "media-cache/vue";',
-    angular: 'import { MediaCacheService } from "media-cache/angular";',
-    svelte: 'import { createCachedMediaStore } from "media-cache/svelte";',
-    solid: 'import { createCachedResource } from "media-cache/solid";',
-    preact: 'import { useCachedMedia } from "media-cache/preact";',
-  };
-  if (fwMap[fw]) imports.push(fwMap[fw]);
+  // The framework import mirrors the chosen hook from the (opt-in) Hooks
+  // section. When the user hasn't enabled hooks, fall back to a sensible
+  // default import per framework so the generated Init still compiles.
+  const hooksOn = ctx.toggles.hooksEnabled === true;
+  const hookList = hooksFor(fw);
+  const chosenHookId = ctx.singleSelections.hook;
+  const chosenHook = hookList.find((h) => h.id === chosenHookId) ?? hookList[0];
+  if (hooksOn && chosenHook?.importLine) {
+    imports.push(chosenHook.importLine);
+  } else {
+    const fwMap: Record<string, string> = {
+      react: 'import { CacheProvider } from "media-cache/react";',
+      vue: 'import { createCachePlugin } from "media-cache/vue";',
+      angular: 'import { MediaCacheService } from "media-cache/angular";',
+      svelte: 'import { MediaCache } from "media-cache";',
+      solid: 'import { MediaCache } from "media-cache";',
+      preact: 'import { CacheProvider } from "media-cache/preact";',
+    };
+    if (fwMap[fw]) imports.push(fwMap[fw]);
+  }
   if (fw === "preact") pkgs.add("preact");
 
   const name = getText(ctx, "name");
-  if (name) configLines.unshift(`  name: ${JSON.stringify(name)},`);
+  if (name) {
+    configLines.unshift(`  name: ${JSON.stringify(name)},`);
+  } else if (opts.verbose) {
+    configLines.unshift(`  name: "media", // default`);
+  }
   const basePath = getText(ctx, "basePath");
-  if (basePath) configLines.push(`  basePath: ${JSON.stringify(basePath)},`);
+  if (basePath) {
+    configLines.push(`  basePath: ${JSON.stringify(basePath)},`);
+  } else if (opts.verbose) {
+    configLines.push(`  basePath: "mediacache", // default`);
+  }
 
   const layout = ctx.singleSelections.layout ?? "mirror";
-  if (layout !== "mirror") configLines.push(`  layout: "${layout}",`);
+  emitOpt(configLines, opts, layout, "mirror", `  layout: "${layout}",`);
   const defaultNaming = ctx.singleSelections.defaultNaming ?? "original";
-  if (defaultNaming !== "original") configLines.push(`  defaultNaming: "${defaultNaming}",`);
+  emitOpt(configLines, opts, defaultNaming, "original", `  defaultNaming: "${defaultNaming}",`);
 
   const maxSize = ctx.numbers.maxSize ?? 500;
+  // maxSizeBytes has no canonical default - it's required - so always emit.
   configLines.push(`  maxSizeBytes: ${maxSize} * 1024 * 1024,`);
   const mc = ctx.numbers.maxConcurrent ?? 0;
-  // 0 (the new default) means "unlimited"; only emit the line when the user picks a real cap.
-  if (mc > 0) configLines.push(`  maxConcurrentDownloads: ${mc},`);
+  // 0 (the new default) means "unlimited"; only emit the line when the
+  // user picks a real cap (or when verbose is on).
+  if (mc > 0) {
+    configLines.push(`  maxConcurrentDownloads: ${mc},`);
+  } else if (opts.verbose) {
+    configLines.push(`  maxConcurrentDownloads: 0, // default - unlimited`);
+  }
   const ttlDays = ctx.numbers.defaultTTL ?? 0;
-  if (ttlDays > 0) configLines.push(`  defaultTTL: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
+  if (ttlDays > 0) {
+    configLines.push(`  defaultTTL: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
+  } else if (opts.verbose) {
+    configLines.push(`  defaultTTL: 0, // default - follow Cache-Control / Expires headers`);
+  }
   const cleanupMin = ctx.numbers.cleanupInterval ?? 0;
-  if (cleanupMin > 0) configLines.push(`  cleanupIntervalMs: ${cleanupMin} * 60_000, // ${cleanupMin} min`);
-  if (ctx.toggles.ignoreServerHeaders) configLines.push(`  ignoreServerHeaders: true,`);
-  if (!ctx.toggles.includeQueryString) configLines.push(`  includeQueryString: false,`);
-  if (ctx.toggles.debug) configLines.push(`  debug: true,`);
+  if (cleanupMin > 0) {
+    configLines.push(`  cleanupIntervalMs: ${cleanupMin} * 60_000, // ${cleanupMin} min`);
+  } else if (opts.verbose) {
+    configLines.push(`  cleanupIntervalMs: 0, // default - no periodic sweep`);
+  }
+  emitOpt(
+    configLines,
+    opts,
+    ctx.toggles.ignoreServerHeaders,
+    false,
+    `  ignoreServerHeaders: ${!!ctx.toggles.ignoreServerHeaders},`,
+  );
+  emitOpt(
+    configLines,
+    opts,
+    ctx.toggles.includeQueryString ?? true,
+    true,
+    `  includeQueryString: ${ctx.toggles.includeQueryString ?? true},`,
+  );
+  emitOpt(
+    configLines,
+    opts,
+    ctx.toggles.debug ?? false,
+    false,
+    `  debug: ${ctx.toggles.debug ?? false},`,
+  );
 
-  const retryEntry = buildRetryEntry(ctx, "js");
+  const retryEntry = buildRetryEntry(ctx, "js", 2, opts);
   if (retryEntry) configLines.push(retryEntry);
 
   if (ctx.toggles.proactiveSweep && !isWebOnly(ctx)) {
@@ -1204,64 +1626,30 @@ self.addEventListener("fetch", (e) => handler.handleFetch(e));`;
 
   const init = initLines.join("\n");
 
-  const usage = generateJsUsageCode(ctx);
-  const perItem = generatePerItemCode(ctx);
+  const usage = generateJsUsageCode(ctx, opts);
+  const perItem = generatePerItemCode(ctx, opts);
 
   return { install, init, usage, perItem, sw };
 }
 
-function generateJsUsageCode(ctx: ConfigContext): string {
-  switch (ctx.platform) {
-    case "react":
-      return `function CachedImage({ url }) {
-  const { uri, loading, error } = useCachedMedia(url);
-  if (loading) return <div>Loading...</div>;
-  if (error) return <div>Error: {error.message}</div>;
-  return <img src={uri} alt="" />;
-}
+function generateJsUsageCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): string {
+  // Hook-driven path: the user opted into the Hooks section and picked
+  // a specific reactive primitive. We render the example block defined
+  // by that hook so the snippet always matches the picker.
+  const hooksOn = ctx.toggles.hooksEnabled === true;
+  const list = hooksFor(ctx.platform);
+  const chosen = list.find((h) => h.id === ctx.singleSelections.hook);
 
-// Wrap your app:
-// <CacheProvider cache={cache}><App /></CacheProvider>`;
-    case "vue":
-      return `<script setup>
-const { uri, loading } = useCachedMedia("https://cdn.example.com/hero.jpg");
-</script>
-
-<template>
-  <div v-if="loading">Loading...</div>
-  <img v-else :src="uri" alt="Hero" />
-</template>`;
-    case "svelte":
-      return `<script>
-const media = createCachedMediaStore(cache, "https://cdn.example.com/hero.jpg");
-</script>
-
-{#if $media.loading}
-  <div>Loading...</div>
-{:else}
-  <img src={$media.uri} alt="Hero" />
-{/if}`;
-    case "angular":
-      return `@Component({ template: \`<img *ngIf="result$ | async as r" [src]="r.uri" />\` })
-export class HeroComponent {
-  result$ = inject(MediaCacheService).get("https://cdn.example.com/hero.jpg");
-}`;
-    case "solid":
-      return `function CachedImage(props) {
-  const [resource] = createCachedResource(() => props.url);
-  return <Show when={resource()}>{(r) => <img src={r().src} />}</Show>;
-}`;
-    case "preact":
-      return `function CachedImage({ url }) {
-  const { uri, loading } = useCachedMedia(url);
-  if (loading) return <div>Loading...</div>;
-  return <img src={uri} alt="" />;
-}`;
-    default:
-      return `const result = await cache.get("https://cdn.example.com/hero.jpg");
-console.log(result.src);       // local/blob URL
-console.log(result.fromCache); // true on subsequent calls`;
+  if (hooksOn && chosen) {
+    return chosen.render(opts.verbose);
   }
+
+  // No-hooks fallback: every framework collapses to the imperative
+  // `cache.get(url)` Handle API, which works in any environment.
+  return `const handle = cache.get("https://cdn.example.com/hero.jpg");
+const result = await handle;          // \u2190 Handle is thenable
+console.log(result.src);              // local / blob URL
+console.log(result.fromCache);        // true on subsequent calls`;
 }
 
 /** Per-item options resolved from `ctx`, in a platform-agnostic shape. */
@@ -1299,7 +1687,7 @@ function resolvePerItem(ctx: ConfigContext): PerItemValues {
     credentials: credentials && credentials !== "default" ? credentials : undefined,
     ignoreHeaders: ctx.toggles.perItemIgnoreHeaders ?? false,
     // Per-item override mirrors the cache-level toggle (default on). We only
-    // emit when the per-item value diverges from the cache-level — otherwise
+    // emit when the per-item value diverges from the cache-level - otherwise
     // the entry just inherits the global setting.
     includeQS:
       (ctx.toggles.perItemIncludeQueryString ?? true) === (ctx.toggles.includeQueryString ?? true)
@@ -1311,9 +1699,17 @@ function resolvePerItem(ctx: ConfigContext): PerItemValues {
   };
 }
 
-function generatePerItemCode(ctx: ConfigContext): string {
+function generatePerItemCode(ctx: ConfigContext, genOpts: GenOpts = DEFAULT_GEN_OPTS): string {
   const v = resolvePerItem(ctx);
   const p = ctx.platform;
+  const verbose = genOpts.verbose;
+
+  // In verbose mode we surface every per-item field, even those left at
+  // their default. Defaults are emitted as *commented-out hints* so the
+  // generated snippet stays valid: a hint line shows the field name plus
+  // its inheritance / behavioural default. When the user has actually set
+  // a value the live line is emitted instead and the hint is skipped.
+  const hint = (line: string): string => `    // ${line}`;
 
   // iOS (Swift)
   if (p === "ios") {
@@ -1340,6 +1736,22 @@ function generatePerItemCode(ctx: ConfigContext): string {
       const items = v.headers.map(([k, val]) => `${JSON.stringify(k)}: ${JSON.stringify(val)}`).join(", ");
       opts.push(`    headers: [${items}],`);
     }
+    if (verbose) {
+      // Append commented-out defaults for every field the user didn't set.
+      if (!v.strategy) opts.push(hint(`strategy: .cacheFirst,            // default - inherits cache.defaultStrategy`));
+      if (!v.ttlDays) opts.push(hint(`ttl: 0,                            // default - follow cache config / server headers`));
+      if (!v.cacheKey) opts.push(hint(`cacheKey: "assets/photo.jpg",     // default - the URL is the key`));
+      if (!v.filename) opts.push(hint(`filename: "photo.jpg",            // default - derived from URL basename`));
+      if (!v.version) opts.push(hint(`version: "v1",                    // default - no cache-buster`));
+      if (!v.naming) opts.push(hint(`naming: .original,                  // default - inherits cache.defaultNaming`));
+      if (!v.priority) opts.push(hint(`priority: .normal,                  // default - scheduler decides`));
+      if (!v.credentials) opts.push(hint(`credentials: .sameOrigin,           // default - platform default`));
+      if (!v.ignoreHeaders) opts.push(hint(`ignoreServerHeaders: false,         // default`));
+      if (v.includeQS === undefined) opts.push(hint(`includeQueryString: true,           // default`));
+      if (!v.pinned) opts.push(hint(`pinned: false,                      // default - evictable`));
+      if (v.tags.length === 0) opts.push(hint(`tags: ["hero", "user-content"],     // default - no tags`));
+      if (v.headers.length === 0) opts.push(hint(`headers: ["Authorization": "..."],  // default - no extra headers`));
+    }
     if (opts.length === 0) opts.push(`    // (defaults inherited from cache config)`);
     if (opts.length > 0) opts[opts.length - 1] = opts[opts.length - 1].replace(/,$/, "");
     return `let options = GetOptions(
@@ -1352,9 +1764,9 @@ let handle = cache.get("https://cdn.example.com/photo.jpg", options: options)
 let result = try await handle.value
 print(result.fromCache)
 
-// Per-item progress + cancel — no key comparison runs in your code:
+// Per-item progress + cancel - no key comparison runs in your code:
 handle.on(.downloadProgress, options: SubscribeOptions(every: 100)) { event in
-    print("\\(event.percent)% — \\(event.bytesReceived)/\\(event.totalBytes) bytes")
+    print("\\(event.percent)% - \\(event.bytesReceived)/\\(event.totalBytes) bytes")
 }`;
   }
 
@@ -1380,6 +1792,21 @@ handle.on(.downloadProgress, options: SubscribeOptions(every: 100)) { event in
       const items = v.headers.map(([k, val]) => `${JSON.stringify(k)} to ${JSON.stringify(val)}`).join(", ");
       opts.push(`    headers = mapOf(${items}),`);
     }
+    if (verbose) {
+      if (!v.strategy) opts.push(hint(`strategy = CacheStrategy.CACHE_FIRST,        // default - inherits cache.defaultStrategy`));
+      if (!v.ttlDays) opts.push(hint(`ttl = 0L,                                    // default - follow cache config / server headers`));
+      if (!v.cacheKey) opts.push(hint(`cacheKey = "assets/photo.jpg",               // default - the URL is the key`));
+      if (!v.filename) opts.push(hint(`filename = "photo.jpg",                      // default - derived from URL basename`));
+      if (!v.version) opts.push(hint(`version = "v1",                              // default - no cache-buster`));
+      if (!v.naming) opts.push(hint(`naming = NamingStrategy.ORIGINAL,            // default - inherits cache.defaultNaming`));
+      if (!v.priority) opts.push(hint(`priority = RequestPriority.NORMAL,           // default - scheduler decides`));
+      if (!v.credentials) opts.push(hint(`credentials = Credentials.SAME_ORIGIN,       // default - platform default`));
+      if (!v.ignoreHeaders) opts.push(hint(`ignoreServerHeaders = false,                 // default`));
+      if (v.includeQS === undefined) opts.push(hint(`includeQueryString = true,                   // default`));
+      if (!v.pinned) opts.push(hint(`pinned = false,                              // default - evictable`));
+      if (v.tags.length === 0) opts.push(hint(`tags = listOf("hero"),                       // default - no tags`));
+      if (v.headers.length === 0) opts.push(hint(`headers = mapOf("Authorization" to "..."),   // default - no extra headers`));
+    }
     if (opts.length === 0) opts.push(`    // (defaults inherited from cache config)`);
     if (opts.length > 0) opts[opts.length - 1] = opts[opts.length - 1].replace(/,$/, "");
     return `val options = GetOptions(
@@ -1392,9 +1819,9 @@ val handle = cache.get("https://cdn.example.com/photo.jpg", options)
 val result = handle.await()
 println(result.fromCache)
 
-// Per-item progress + cancel — no key comparison runs in your code:
+// Per-item progress + cancel - no key comparison runs in your code:
 handle.on(EventType.DOWNLOAD_PROGRESS, SubscribeOptions(every = 100)) { event ->
-    println("\${event.percent}% — \${event.bytesReceived}/\${event.totalBytes} bytes")
+    println("\${event.percent}% - \${event.bytesReceived}/\${event.totalBytes} bytes")
 }`;
   }
 
@@ -1425,6 +1852,22 @@ handle.on(EventType.DOWNLOAD_PROGRESS, SubscribeOptions(every = 100)) { event ->
       const items = v.headers.map(([k, val]) => `{${JSON.stringify(k)}, ${JSON.stringify(val)}}`).join(", ");
       opts.push(`  .headers = {${items}},`);
     }
+    if (verbose) {
+      const cppHint = (line: string): string => `  // ${line}`;
+      if (!v.strategy) opts.push(cppHint(`.strategy = mc::CacheStrategy::CacheFirst,    // default - inherits cache.default_strategy`));
+      if (!v.ttlDays) opts.push(cppHint(`.ttl = 0,                                    // default - follow cache config / server headers`));
+      if (!v.cacheKey) opts.push(cppHint(`.cache_key = "assets/photo.jpg",             // default - the URL is the key`));
+      if (!v.filename) opts.push(cppHint(`.filename = "photo.jpg",                     // default - derived from URL basename`));
+      if (!v.version) opts.push(cppHint(`.version = "v1",                             // default - no cache-buster`));
+      if (!v.naming) opts.push(cppHint(`.naming = mc::NamingStrategy::Original,       // default - inherits cache.default_naming`));
+      if (!v.priority) opts.push(cppHint(`.priority = mc::RequestPriority::Normal,      // default - scheduler decides`));
+      if (!v.credentials) opts.push(cppHint(`.credentials = mc::Credentials::SameOrigin,  // default - platform default`));
+      if (!v.ignoreHeaders) opts.push(cppHint(`.ignore_server_headers = false,              // default`));
+      if (v.includeQS === undefined) opts.push(cppHint(`.include_query_string = true,                // default`));
+      if (!v.pinned) opts.push(cppHint(`.pinned = false,                             // default - evictable`));
+      if (v.tags.length === 0) opts.push(cppHint(`.tags = {"hero"},                            // default - no tags`));
+      if (v.headers.length === 0) opts.push(cppHint(`.headers = {{"Authorization", "..."}},       // default - no extra headers`));
+    }
     if (opts.length === 0) opts.push(`  // (defaults inherited from cache config)`);
     return `auto result = cache.get("https://cdn.example.com/photo.jpg", mc::GetOptions{
 ${opts.join("\n")}
@@ -1451,8 +1894,24 @@ printf("from cache: %d\\n", result.fromCache);`;
       const items = v.headers.map(([k, val]) => `'${k}': '${val}'`).join(", ");
       opts.push(`  headers: const {${items}},`);
     }
+    if (verbose) {
+      const dartHint = (line: string): string => `  // ${line}`;
+      if (!v.strategy) opts.push(dartHint(`strategy: CacheStrategy.cacheFirst,        // default - inherits cache.defaultStrategy`));
+      if (!v.ttlDays) opts.push(dartHint(`ttl: Duration.zero,                        // default - follow cache config / server headers`));
+      if (!v.cacheKey) opts.push(dartHint(`cacheKey: 'assets/photo.jpg',              // default - the URL is the key`));
+      if (!v.filename) opts.push(dartHint(`filename: 'photo.jpg',                     // default - derived from URL basename`));
+      if (!v.version) opts.push(dartHint(`version: 'v1',                             // default - no cache-buster`));
+      if (!v.naming) opts.push(dartHint(`naming: NamingStrategy.original,           // default - inherits cache.defaultNaming`));
+      if (!v.priority) opts.push(dartHint(`priority: RequestPriority.normal,          // default - scheduler decides`));
+      if (!v.credentials) opts.push(dartHint(`credentials: Credentials.sameOrigin,       // default - platform default`));
+      if (!v.ignoreHeaders) opts.push(dartHint(`ignoreServerHeaders: false,                // default`));
+      if (v.includeQS === undefined) opts.push(dartHint(`includeQueryString: true,                  // default`));
+      if (!v.pinned) opts.push(dartHint(`pinned: false,                             // default - evictable`));
+      if (v.tags.length === 0) opts.push(dartHint(`tags: const ['hero'],                      // default - no tags`));
+      if (v.headers.length === 0) opts.push(dartHint(`headers: const {'Authorization': '...'},   // default - no extra headers`));
+    }
     if (opts.length === 0) opts.push(`  // (defaults inherited from cache config)`);
-    return `// cache.get(...) keeps the simple Future shape — perfect for one-shot reads:
+    return `// cache.get(...) keeps the simple Future shape - perfect for one-shot reads:
 final result = await cache.get(
   'https://cdn.example.com/photo.jpg',
   options: GetOptions(
@@ -1465,13 +1924,13 @@ print(result?.fromCache);
 // per-item events (on / once / onChange / cancel / setPriority / state):
 final handle = cache.getLive('https://cdn.example.com/photo.jpg');
 handle.on(EventType.downloadProgress, (event) {
-  print('\${event.percent}% — \${event.bytesReceived}/\${event.totalBytes} bytes');
+  print('\${event.percent}% - \${event.bytesReceived}/\${event.totalBytes} bytes');
 }, options: const SubscribeOptions(every: 100));
 final entry = await handle.asFuture;
 print(entry?.src);`;
   }
 
-  // JS / Hybrid (JS side) — used for vanilla JS, React, RN web/JS path, Ionic, etc.
+  // JS / Hybrid (JS side) - used for vanilla JS, React, RN web/JS path, Ionic, etc.
   const opts: string[] = [];
   if (v.strategy) opts.push(`  strategy: "${v.strategy}",`);
   if (v.ttlDays) opts.push(`  ttl: ${v.ttlDays} * 86_400, // ${v.ttlDays} day${v.ttlDays !== 1 ? "s" : ""} in seconds`);
@@ -1489,11 +1948,27 @@ print(entry?.src);`;
     const items = v.headers.map(([k, val]) => `${JSON.stringify(k)}: ${JSON.stringify(val)}`).join(", ");
     opts.push(`  headers: { ${items} },`);
   }
+  if (verbose) {
+    const jsHint = (line: string): string => `  // ${line}`;
+    if (!v.strategy) opts.push(jsHint(`strategy: "cache-first",            // default - inherits cache.defaultStrategy`));
+    if (!v.ttlDays) opts.push(jsHint(`ttl: 0,                             // default - follow cache config / server headers`));
+    if (!v.cacheKey) opts.push(jsHint(`cacheKey: "assets/photo.jpg",       // default - the URL is the key`));
+    if (!v.filename) opts.push(jsHint(`filename: "photo.jpg",              // default - derived from URL basename`));
+    if (!v.version) opts.push(jsHint(`version: "v1",                      // default - no cache-buster`));
+    if (!v.naming) opts.push(jsHint(`naming: "original",                 // default - inherits cache.defaultNaming`));
+    if (!v.priority) opts.push(jsHint(`priority: "normal",                 // default - scheduler decides`));
+    if (!v.credentials) opts.push(jsHint(`credentials: "same-origin",         // default - platform default`));
+    if (!v.ignoreHeaders) opts.push(jsHint(`ignoreServerHeaders: false,         // default`));
+    if (v.includeQS === undefined) opts.push(jsHint(`includeQueryString: true,           // default`));
+    if (!v.pinned) opts.push(jsHint(`pinned: false,                      // default - evictable`));
+    if (v.tags.length === 0) opts.push(jsHint(`tags: ["hero"],                     // default - no tags`));
+    if (v.headers.length === 0) opts.push(jsHint(`headers: { Authorization: "..." },  // default - no extra headers`));
+  }
   if (opts.length === 0) opts.push(`  // (defaults inherited from cache config)`);
 
   // Ionic / Capacitor: the binding follows the plugin convention
   // (every method returns a Promise) and routes calls by `cacheId`.
-  // `MediaCache.get(...)` keeps the simple Promise shape — perfect for
+  // `MediaCache.get(...)` keeps the simple Promise shape - perfect for
   // one-shot reads. `MediaCache.getLive(...)` returns a Handle for
   // live progress, cancel, setPriority, and per-item events. On
   // iOS / Android this delegates to the native SDKs; on the web it
@@ -1513,7 +1988,7 @@ ${optsIndented}
 console.log(result?.fromCache);
 
 // Live + observable: Handle is awaitable + exposes per-item events,
-// cancel, setPriority, and live state — same shape used on Swift /
+// cancel, setPriority, and live state - same shape used on Swift /
 // Kotlin / RN / JS. Per-key event filtering is handled inside the
 // Handle, so no key comparison runs in your code:
 const handle = MediaCache.getLive({
@@ -1525,7 +2000,7 @@ ${optsIndented}
 });
 
 const off = handle.on("downloadProgress", (event) => {
-  console.log(\`\${event.percent}% — \${event.bytesReceived}/\${event.totalBytes} bytes\`);
+  console.log(\`\${event.percent}% - \${event.bytesReceived}/\${event.totalBytes} bytes\`);
 }, { every: 100 });
 
 const entry = await handle;    // Handle is thenable
@@ -1533,23 +2008,21 @@ console.log(entry?.src);
 off();`;
   }
 
-  return `// cache.get(...) returns a Handle — awaitable + observable. Awaiting it
-// (or calling .then) resolves to the CachedMedia entry, just like before:
-const handle = cache.get("https://cdn.example.com/photo.jpg", {
+  return `const handle = cache.get("https://cdn.example.com/photo.jpg", {
 ${opts.join("\n")}
 });
 
-const result = await handle;             // ← still works, Handle is thenable
+const result = await handle;             // \u2190 Handle is thenable
 console.log(result.fromCache);           // boolean
 console.log(result.src);                 // serveable URL
 
-// Per-item progress / cancel / setPriority — no listener-side key filtering:
+// Per-item progress / cancel / setPriority - no listener-side key filtering:
 handle.on("downloadProgress", (event) => {
-  console.log(\`\${event.percent}% — \${event.bytesReceived}/\${event.totalBytes} bytes\`);
+  console.log(\`\${event.percent}% - \${event.bytesReceived}/\${event.totalBytes} bytes\`);
 }, { every: 100 });`;
 }
 
-function generateNativeCode(ctx: ConfigContext): GeneratedCode {
+function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): GeneratedCode {
   const p = ctx.platform;
   const eviction = ctx.singleSelections["native-eviction"] ?? "decay";
   const strategy = ctx.singleSelections["native-strategy"] ?? "cache-first";
@@ -1614,7 +2087,7 @@ print(result.src)  // file:///...
 // AVPlayer integration
 let playerItem = cache.playerItem(for: "https://cdn.example.com/video.mp4")
 let player = AVPlayer(playerItem: playerItem)`,
-      perItem: generatePerItemCode(ctx),
+      perItem: generatePerItemCode(ctx, opts),
     };
   }
 
@@ -1663,7 +2136,7 @@ println(result.src)
 val dataSourceFactory = cache.createCacheDataSourceFactory()
 val mediaItem = MediaItem.fromUri("https://cdn.example.com/video.mp4")
 player.setMediaItem(mediaItem)`,
-      perItem: generatePerItemCode(ctx),
+      perItem: generatePerItemCode(ctx, opts),
     };
   }
 
@@ -1703,11 +2176,11 @@ mc_get_result_t result = mc_get(cache, "https://cdn.example.com/image.jpg", &opt
 printf("URI: %s, from cache: %d\\n", result.uri, result.from_cache);
 
 mc_destroy(cache);`,
-    perItem: generatePerItemCode(ctx),
+    perItem: generatePerItemCode(ctx, opts),
   };
 }
 
-function generateHybridCode(ctx: ConfigContext): GeneratedCode {
+function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): GeneratedCode {
   const p = ctx.platform;
   const maxSize = ctx.numbers.maxSize ?? 500;
   const eviction = ctx.singleSelections.eviction ?? ctx.singleSelections["native-eviction"] ?? "decay";
@@ -1829,7 +2302,7 @@ function generateHybridCode(ctx: ConfigContext): GeneratedCode {
 
 const result = await cache.get("https://cdn.example.com/image.jpg");
 console.log(result.fromCache);`,
-      perItem: generatePerItemCode(ctx),
+      perItem: generatePerItemCode(ctx, opts),
     };
   }
 
@@ -1872,7 +2345,7 @@ ${flutterLines.join("\n")}
       usage: `final result = await cache.get('https://cdn.example.com/image.jpg');
 print(result.fromCache);
 print(result.src);`,
-      perItem: generatePerItemCode(ctx),
+      perItem: generatePerItemCode(ctx, opts),
     };
   }
 
@@ -1914,7 +2387,7 @@ print(result.src);`,
 const { cacheId } = await MediaCache.create({
   config: {
 ${ionicLines.join("\n")}
-    // Web-only platform overrides — ignored on iOS / Android, which
+    // Web-only platform overrides - ignored on iOS / Android, which
     // route through the native SDKs and pick storage from the
     // CacheConfig basePath instead.
     web: {
@@ -1923,7 +2396,7 @@ ${ionicLines.join("\n")}
     },
   },
 });`,
-      // Two flavours: plain `get()` (Promise — idiomatic Capacitor) for
+      // Two flavours: plain `get()` (Promise - idiomatic Capacitor) for
       // one-shot reads, and `getLive()` (returns a Handle) for live
       // progress, cancel, setPriority, and per-item events.
       usage: `// One-shot: same Promise shape every other Capacitor plugin uses.
@@ -1939,11 +2412,11 @@ const handle = MediaCache.getLive({
   url: 'https://cdn.example.com/image.jpg',
 });
 const off = handle.on('downloadProgress', (e) => {
-  console.log(\`\${e.percent}% — \${e.bytesReceived}/\${e.totalBytes} bytes\`);
+  console.log(\`\${e.percent}% - \${e.bytesReceived}/\${e.totalBytes} bytes\`);
 }, { every: 100 });
 const entry = await handle;  // Handle is awaitable
 off();`,
-      perItem: generatePerItemCode(ctx),
+      perItem: generatePerItemCode(ctx, opts),
     };
   }
 
@@ -2232,7 +2705,7 @@ function RetrySection({
               <span className="cfg-retry-lane-default">off by default</span>
             </div>
             <p className="cfg-retry-lane-desc">
-              Failures with an HTTP status. Default is <code>0</code> retries — 4xx / 5xx surface immediately. Bump to opt
+              Failures with an HTTP status. Default is <code>0</code> retries - 4xx / 5xx surface immediately. Bump to opt
               in. <code>408 / 429 / 5xx</code> are retried; other 4xx are not (use <code>perStatusCode</code> to override).
             </p>
 
@@ -2244,7 +2717,7 @@ function RetrySection({
               />
             </div>
             <p className="cfg-text-helper">
-              {maxHttp === 0 ? "HTTP retries disabled \u2014 errors propagate on first attempt." : `Up to ${maxHttp} retry attempt${maxHttp === 1 ? "" : "s"} on retryable HTTP errors.`}
+              {maxHttp === 0 ? "HTTP retries disabled - errors propagate on first attempt." : `Up to ${maxHttp} retry attempt${maxHttp === 1 ? "" : "s"} on retryable HTTP errors.`}
             </p>
           </div>
 
@@ -2321,24 +2794,131 @@ function StickyHeader({
   );
 }
 
-function CodePanel({ code, label }: { code: string; label: string }) {
+/**
+ * Identifies which generated code block a configuration change should
+ * draw the user's attention to. The Configurator emits one of these
+ * keys whenever a value changes; matching {@link CodePanel} instances
+ * scroll themselves into view + briefly flash so the user can connect
+ * the dot they just moved to the line in the snippet that updated.
+ */
+type CodePanelKey = "install" | "init" | "usage" | "perItem" | "sw";
+
+interface CodeChange {
+  /** Which panel block to scroll + flash. */
+  panel: CodePanelKey;
+  /**
+   * Optional regex (string source) used to find a specific line inside
+   * the panel - when present, the matching line is also flashed and
+   * scrolled into view (rather than just the panel container).
+   */
+  linePattern?: string;
+  /** Monotonic clock so the same field firing twice still re-triggers. */
+  ts: number;
+}
+
+function CodePanel({
+  code,
+  label,
+  panelKey,
+  change,
+}: {
+  code: string;
+  label: string;
+  panelKey: CodePanelKey;
+  change: CodeChange | null;
+}) {
   const [copied, setCopied] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const lineRefs = useRef<Array<HTMLDivElement | null>>([]);
+  // `flashCount` increments every time we receive a `change` targeted at
+  // this panel - we use it as the React key on the flash overlay so the
+  // CSS animation re-triggers cleanly even on repeated rapid changes.
+  const [flashCount, setFlashCount] = useState(0);
+  const [activeLineIdx, setActiveLineIdx] = useState<number | null>(null);
+
   const handleCopy = useCallback(() => {
     navigator.clipboard.writeText(code).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     });
   }, [code]);
+
+  const lines = useMemo(() => code.split("\n"), [code]);
+
+  // When the change targets this panel, find the matching line (if any),
+  // scroll it into view, and bump `flashCount` so the CSS pulse fires.
+  useEffect(() => {
+    if (!change || change.panel !== panelKey) {
+      setActiveLineIdx(null);
+      return;
+    }
+    setFlashCount((n) => n + 1);
+
+    let lineIdx: number | null = null;
+    if (change.linePattern) {
+      try {
+        const re = new RegExp(change.linePattern);
+        for (let i = 0; i < lines.length; i++) {
+          if (re.test(lines[i])) {
+            lineIdx = i;
+            break;
+          }
+        }
+      } catch {
+        // Bad regex source - fall back to whole-panel flash.
+      }
+    }
+    setActiveLineIdx(lineIdx);
+
+    // Defer the scroll so React commits the new line refs first; then
+    // prefer scrolling the matched line into view, falling back to the
+    // panel container.
+    const id = window.setTimeout(() => {
+      const target =
+        (lineIdx !== null && lineRefs.current[lineIdx]) || containerRef.current;
+      target?.scrollIntoView({
+        behavior: "smooth",
+        block: lineIdx !== null ? "center" : "nearest",
+      });
+    }, 16);
+    return () => window.clearTimeout(id);
+  }, [change, panelKey, lines]);
+
+  // Auto-clear the active-line highlight after the flash animation ends
+  // so subsequent unrelated re-renders don't keep the line highlighted.
+  useEffect(() => {
+    if (activeLineIdx === null) return;
+    const id = window.setTimeout(() => setActiveLineIdx(null), 1500);
+    return () => window.clearTimeout(id);
+  }, [activeLineIdx, flashCount]);
+
   if (!code) return null;
   return (
-    <div className="cfg-code-block">
+    <div
+      ref={containerRef}
+      className={`cfg-code-block${flashCount > 0 ? ` cfg-flash-${flashCount % 2}` : ""}`}
+    >
       <div className="cfg-code-header">
         <span className="cfg-code-label">{label}</span>
         <button className="cfg-copy-btn" onClick={handleCopy}>
           {copied ? "Copied!" : "Copy"}
         </button>
       </div>
-      <pre><code>{code}</code></pre>
+      <pre>
+        <code>
+          {lines.map((line, i) => (
+            <div
+              key={i}
+              ref={(el) => {
+                lineRefs.current[i] = el;
+              }}
+              className={`cfg-code-line${activeLineIdx === i ? " cfg-code-line-flash" : ""}`}
+            >
+              {line.length > 0 ? line : "\u200B"}
+            </div>
+          ))}
+        </code>
+      </pre>
     </div>
   );
 }
@@ -2385,7 +2965,7 @@ function EvictionSimulation({ policy, halfLifeDays, sizeWeight, ageWeight, maxSi
         <div>
           <h3 className="cfg-section-title">Live Eviction Preview</h3>
           <p className="cfg-section-desc">
-            {totalMB.toFixed(0)} MB cached, {maxSizeMB} MB budget{overBudget ? ` — ${evictedMB.toFixed(0)} MB across ${evictedCount} file${evictedCount !== 1 ? "s" : ""} would be evicted` : " — within budget, no eviction needed"}.
+            {totalMB.toFixed(0)} MB cached, {maxSizeMB} MB budget{overBudget ? ` - ${evictedMB.toFixed(0)} MB across ${evictedCount} file${evictedCount !== 1 ? "s" : ""} would be evicted` : " - within budget, no eviction needed"}.
             Sorted by {policyLabel}.
           </p>
         </div>
@@ -2426,7 +3006,7 @@ function EvictionSimulation({ policy, halfLifeDays, sizeWeight, ageWeight, maxSi
               {showCutoff && (
                 <div className="cfg-sim-cutoff">
                   <span className="cfg-sim-cutoff-line" />
-                  <span className="cfg-sim-cutoff-label">eviction cutoff — {maxSizeMB} MB budget</span>
+                  <span className="cfg-sim-cutoff-label">eviction cutoff - {maxSizeMB} MB budget</span>
                   <span className="cfg-sim-cutoff-line" />
                 </div>
               )}
@@ -2468,6 +3048,8 @@ export function ConfiguratorPage() {
     defaults.iosBackend = "native";
     defaults.androidBackend = "native";
     defaults.backoff = RETRY_DEFAULTS.backoff;
+    // Default hook - only visible once `hooksEnabled` is on.
+    defaults.hook = "useCachedMedia";
     return defaults;
   });
 
@@ -2487,6 +3069,11 @@ export function ConfiguratorPage() {
     t.serviceWorker = false;
     t.retryEnabled = RETRY_DEFAULTS.enabled;
     t.retryOnReconnect = RETRY_DEFAULTS.retryOnReconnect;
+    // Opt-in section gates - both off by default.
+    // - hooksEnabled drives the framework Hooks picker + the Usage snippet
+    // - stateEnabled drives the State Management picker
+    t.hooksEnabled = false;
+    t.stateEnabled = false;
     return t;
   });
 
@@ -2520,9 +3107,103 @@ export function ConfiguratorPage() {
   const hybridActive = isHybrid(ctx);
   const isDecaySelected = ctx.singleSelections.eviction === "decay";
 
+  // Tracks the most recently modified configuration value so we can scroll
+  // the relevant code block into view + flash the matching line. The
+  // CodePanel components subscribe to this and animate when their key
+  // matches; consumers only need to call `markChange(...)` from a handler.
+  const [lastChange, setLastChange] = useState<CodeChange | null>(null);
+  const markChange = useCallback(
+    (panel: CodePanelKey, linePattern?: string) => {
+      setLastChange({ panel, linePattern, ts: Date.now() });
+    },
+    [],
+  );
+
+  // Maps a configuration field id (the `id` on a section, toggle,
+  // number, or text input) to the code-panel + line pattern that
+  // change should pull the user's eye to. Patterns are intentionally
+  // generic - each generator emits enough surrounding context that
+  // a property-name lookahead is unambiguous.
+  const panelForField = useCallback(
+    (fieldId: string): { panel: CodePanelKey; linePattern?: string } => {
+      // Per-item options live in the Per-Item panel.
+      if (fieldId.startsWith("perItem")) {
+        const map: Record<string, string> = {
+          perItemStrategy: "(strategy[: =])",
+          perItemNaming: "(naming[: =])",
+          perItemPriority: "(priority[: =])",
+          perItemCredentials: "(credentials[: =])",
+          perItemCacheKey: "(cacheKey[: =]|cache_key)",
+          perItemFilename: "(filename[: =])",
+          perItemVersion: "(version[: =])",
+          perItemTags: "(tags[: =])",
+          perItemHeaders: "(headers[: =])",
+          perItemTtl: "(ttl[: =])",
+          perItemPinned: "(pinned[: =])",
+          perItemIgnoreHeaders: "(ignoreServerHeaders|ignore_server_headers)",
+          perItemIncludeQueryString: "(includeQueryString|include_query_string)",
+        };
+        return { panel: "perItem", linePattern: map[fieldId] };
+      }
+      // Hook selection drives the Usage panel.
+      if (fieldId === "hook" || fieldId === "hooksEnabled") {
+        return { panel: "usage" };
+      }
+      // Everything else lives in the Initialize block.
+      const initPatterns: Record<string, string> = {
+        layout: "^\\s*layout[: =]",
+        defaultNaming: "(defaultNaming|default_naming)",
+        eviction: "(EvictionPolicy|eviction_policy|MC_EVICTION_)",
+        "native-eviction": "(EvictionPolicy|eviction_policy|MC_EVICTION_)",
+        strategy: "(defaultStrategy|default_strategy|MC_STRATEGY_)",
+        "native-strategy": "(defaultStrategy|default_strategy|MC_STRATEGY_)",
+        storage: "(StorageAdapter|storage[: =])",
+        http: "(request[: =]|axios|ky|got)",
+        logger: "(debug|logger)",
+        state: "(createCacheStore|createReduxBinding|createZustandSlice|createMobxBinding|mediaCacheReducer)",
+        stateEnabled: "(createCacheStore|createReduxBinding|createZustandSlice|createMobxBinding|mediaCacheReducer)",
+        rnLocation: "(basePath|base_path|cacheDir|CachesDirectory)",
+        name: "^\\s*name[: =]",
+        basePath: "(basePath|base_path)",
+        maxSize: "(maxSizeBytes|max_size_bytes)",
+        maxConcurrent: "(maxConcurrentDownloads|max_concurrent_downloads)",
+        defaultTTL: "(defaultTTL|default_ttl)",
+        cleanupInterval: "(cleanupIntervalMs|cleanup_interval_ms)",
+        ignoreServerHeaders: "(ignoreServerHeaders|ignore_server_headers)",
+        includeQueryString: "(includeQueryString|include_query_string)",
+        debug: "(debug)",
+        decayHalfLife: "(decayHalfLifeMs|half_life)",
+        decaySizeWeight: "(sizeWeight|size_weight)",
+        decayAgeWeight: "(ageWeight|age_weight)",
+        proactiveSweep: "(proactiveSweep|proactive_sweep)",
+        sweepTarget: "(targetPercent|target_percent)",
+        sweepInterval: "(intervalHours|interval_hours)",
+        idleDecay: "(idleCacheDecay|idle_cache_decay)",
+        idleHalfLife: "(halfLifeDays|half_life_days)",
+        idleMinBudget: "(minBudgetBytes|min_budget_bytes)",
+        videoChunking: "(videoChunking|video_chunking)",
+        chunkSize: "(chunkSizeBytes|chunk_size_bytes)",
+        retryEnabled: "(retry[: =])",
+        retryOnReconnect: "(retryOnReconnect|retry_on_reconnect)",
+        reconnectWaitSec: "(reconnectWaitMs|reconnect_wait_ms)",
+        maxReconnectRetries: "(maxReconnectRetries|max_reconnect_retries)",
+        maxRetriesHttp: "(maxRetries[: =]|max_retries)",
+        backoff: "(backoff[: =])",
+        backoffDelayMs: "(backoffDelay|backoff_delay)",
+        maxBackoffDelayMs: "(maxBackoffDelay|max_backoff_delay)",
+        backoffJitter: "(backoffJitter|backoff_jitter)",
+        serviceWorker: "(registerServiceWorker)",
+      };
+      return { panel: "init", linePattern: initPatterns[fieldId] };
+    },
+    [],
+  );
+
   const handleSingleSelect = useCallback((sectionId: string, choiceId: string) => {
     setSingleSelections((prev) => ({ ...prev, [sectionId]: choiceId }));
-  }, []);
+    const { panel, linePattern } = panelForField(sectionId);
+    markChange(panel, linePattern);
+  }, [markChange, panelForField]);
 
   const handleMultiSelect = useCallback((sectionId: string, choiceId: string) => {
     setMultiSelections((prev) => {
@@ -2532,19 +3213,27 @@ export function ConfiguratorPage() {
         : [...current, choiceId];
       return { ...prev, [sectionId]: next };
     });
-  }, []);
+    const { panel, linePattern } = panelForField(sectionId);
+    markChange(panel, linePattern);
+  }, [markChange, panelForField]);
 
   const handleToggle = useCallback((id: string) => {
     setToggles((prev) => ({ ...prev, [id]: !prev[id] }));
-  }, []);
+    const { panel, linePattern } = panelForField(id);
+    markChange(panel, linePattern);
+  }, [markChange, panelForField]);
 
   const handleNumberChange = useCallback((id: string, value: number) => {
     setNumbers((prev) => ({ ...prev, [id]: value }));
-  }, []);
+    const { panel, linePattern } = panelForField(id);
+    markChange(panel, linePattern);
+  }, [markChange, panelForField]);
 
   const handleTextChange = useCallback((id: string, value: string) => {
     setTexts((prev) => ({ ...prev, [id]: value }));
-  }, []);
+    const { panel, linePattern } = panelForField(id);
+    markChange(panel, linePattern);
+  }, [markChange, panelForField]);
 
   const handleTargetToggle = useCallback((id: string) => {
     setTargetPlatforms((prev) =>
@@ -2554,7 +3243,7 @@ export function ConfiguratorPage() {
 
   const handlePlatformSwitch = useCallback((id: string) => {
     setPlatform(id);
-    // Flutter has no Web target — drop it from the active target set
+    // Flutter has no Web target - drop it from the active target set
     // so the user never sees an invalid combination.
     if (id === "flutter") {
       setTargetPlatforms((prev) => {
@@ -2579,18 +3268,19 @@ export function ConfiguratorPage() {
 
   const ttlMode = deriveTtlMode(ctx);
 
-  const code = useMemo(() => generateCode(ctx), [ctx]);
+  // Code-panel mode - "Minimal" (the default; only emit options that
+  // diverge from defaults) vs "Full" (emit every option, with default
+  // values annotated). Drives the `verbose` flag threaded through every
+  // code generator.
+  const [verboseCode, setVerboseCode] = useState(false);
+
+  const code = useMemo(
+    () => generateCode(ctx, { verbose: verboseCode }),
+    [ctx, verboseCode],
+  );
 
   return (
     <div className="cfg-page">
-      <div className="cfg-header">
-        <h1>Stack Configurator</h1>
-        <p className="cfg-subtitle">
-          Select your platform, pick your features, get production-ready code.
-          Every option is clickable. Every combination works.
-        </p>
-      </div>
-
       <div className="cfg-layout">
         {/* Left: Pickers */}
         <div className="cfg-pickers">
@@ -2701,7 +3391,7 @@ export function ConfiguratorPage() {
           <StickyHeader
             icon={"\u2699\uFE0F"}
             title="Cache Init Options"
-            subtitle="Set once when you create the cache — applies to every entry by default"
+            subtitle="Set once when you create the cache - applies to every entry by default"
             variant="cache"
           />
 
@@ -2786,7 +3476,7 @@ export function ConfiguratorPage() {
               </div>
               <div>
                 <span>Include query string in cache key <span className="cfg-explainer-default">default on</span></span>
-                <p className="cfg-toggle-desc">When off, <code>?v=2</code> and <code>?t=cached</code> hit the same cache entry — the query is stripped before hashing.</p>
+                <p className="cfg-toggle-desc">When off, <code>?v=2</code> and <code>?t=cached</code> hit the same cache entry - the query is stripped before hashing.</p>
               </div>
             </div>
 
@@ -2805,18 +3495,18 @@ export function ConfiguratorPage() {
                 <span className="cfg-section-icon">{"\u23F0"}</span>
                 <div>
                   <h3 className="cfg-section-title">TTL Resolution</h3>
-                  <p className="cfg-section-desc">How freshness is determined — click a mode to configure</p>
+                  <p className="cfg-section-desc">How freshness is determined - click a mode to configure</p>
                 </div>
               </div>
               <div className="cfg-explainer-grid">
                 <div className={`cfg-explainer-card${ttlMode === "server-driven" ? " active" : ""}`} onClick={() => setTtlMode("server-driven")}>
-                  <strong>Server-Driven</strong> <span className="cfg-explainer-default">default</span> — Leave TTL unset. <code>Cache-Control</code> / <code>Expires</code> headers drive freshness. If no headers are present, content is cached indefinitely.
+                  <strong>Server-Driven</strong> <span className="cfg-explainer-default">default</span> - Leave TTL unset. <code>Cache-Control</code> / <code>Expires</code> headers drive freshness. If no headers are present, content is cached indefinitely.
                 </div>
                 <div className={`cfg-explainer-card${ttlMode === "explicit" ? " active" : ""}`} onClick={() => setTtlMode("explicit")}>
-                  <strong>Explicit</strong> — Set <code>defaultTTL</code>. You control freshness. Server headers are completely ignored.
+                  <strong>Explicit</strong> - Set <code>defaultTTL</code>. You control freshness. Server headers are completely ignored.
                 </div>
                 <div className={`cfg-explainer-card${ttlMode === "cache-everything" ? " active" : ""}`} onClick={() => setTtlMode("cache-everything")}>
-                  <strong>Cache-Everything</strong> — Set <code>ignoreServerHeaders: true</code>. Content cached indefinitely. Only evicted by size/policy.
+                  <strong>Cache-Everything</strong> - Set <code>ignoreServerHeaders: true</code>. Content cached indefinitely. Only evicted by size/policy.
                 </div>
               </div>
               <div className="cfg-ttl-cascade">
@@ -2824,9 +3514,9 @@ export function ConfiguratorPage() {
                 <ol>
                   <li>Per-request <code>ttl</code> (if set, headers ignored)</li>
                   <li>Config <code>defaultTTL</code> (if set, headers ignored)</li>
-                  <li><code>ignoreServerHeaders: true</code> — cache indefinitely</li>
+                  <li><code>ignoreServerHeaders: true</code> - cache indefinitely</li>
                   <li>Server headers (<code>Cache-Control</code>, then <code>Expires</code>)</li>
-                  <li>No TTL, no headers — cache indefinitely</li>
+                  <li>No TTL, no headers - cache indefinitely</li>
                 </ol>
                 <p className="cfg-ttl-cascade-note">Your explicit settings always win. Server headers are a fallback, never a co-pilot.</p>
               </div>
@@ -2836,6 +3526,51 @@ export function ConfiguratorPage() {
           {/* JS Core features */}
           {jsActive &&
             JS_FEATURES.map((section) => {
+              // The State Management section is special: gated behind an
+              // opt-in switch (toggles.stateEnabled). The switch always
+              // renders; the picker only when on. We render the switch
+              // header here and short-circuit if `showWhen` would have
+              // hidden the picker, so the user still sees + can flip the
+              // toggle even when no binding has been chosen.
+              if (section.id === "state") {
+                const on = toggles.stateEnabled === true;
+                return (
+                  <div key={section.id} className="cfg-section cfg-optin-section">
+                    <div className="cfg-section-header">
+                      <span className="cfg-section-icon">{section.icon}</span>
+                      <div>
+                        <h3 className="cfg-section-title">{section.label}</h3>
+                        <p className="cfg-section-desc">{section.description}</p>
+                      </div>
+                    </div>
+                    <div
+                      className="cfg-toggle-inline"
+                      onClick={() => handleToggle("stateEnabled")}
+                    >
+                      <div className={`cfg-switch small${on ? " on" : ""}`}>
+                        <div className="cfg-switch-thumb" />
+                      </div>
+                      <div>
+                        <span>Bind cache to a state manager</span>
+                        <p className="cfg-toggle-desc">
+                          Off by default - the cache works without one. Pick a
+                          binding here only if your app already lives in Redux,
+                          Zustand, MobX, or you want the built-in observable
+                          <code> CacheStore</code>.
+                        </p>
+                      </div>
+                    </div>
+                    {on && (
+                      <PillPicker
+                        section={{ ...section, label: "Pick a binding" }}
+                        selected={singleSelections[section.id] ?? "cache-store"}
+                        onSelect={(id) => handleSingleSelect(section.id, id)}
+                      />
+                    )}
+                  </div>
+                );
+              }
+
               if (section.showWhen && !section.showWhen(ctx)) return null;
               const node = section.mode === "many" ? (
                 <PillPicker
@@ -2861,13 +3596,13 @@ export function ConfiguratorPage() {
                     <div className="cfg-eviction-explainer">
                       <div className="cfg-explainer-grid">
                         <div className={`cfg-explainer-card${ctx.singleSelections.eviction === "decay" ? " active" : ""}`} onClick={() => handleSingleSelect("eviction", "decay")}>
-                          <strong>Decay</strong> <span className="cfg-explainer-default">default</span> — Combines recency and frequency using exponential decay. Each access boosts the entry's score, but that score naturally fades over time (controlled by the half-life). Adapts to changing usage patterns — an item that was popular last week but unused this week will gracefully lose priority. Optional size and age weights let you further tune the trade-off.
+                          <strong>Decay</strong> <span className="cfg-explainer-default">default</span> - Combines recency and frequency using exponential decay. Each access boosts the entry's score, but that score naturally fades over time (controlled by the half-life). Adapts to changing usage patterns - an item that was popular last week but unused this week will gracefully lose priority. Optional size and age weights let you further tune the trade-off.
                         </div>
                         <div className={`cfg-explainer-card${ctx.singleSelections.eviction === "lru" ? " active" : ""}`} onClick={() => handleSingleSelect("eviction", "lru")}>
-                          <strong>LRU</strong> — Evicts the entry that was <em>accessed longest ago</em>. Simple and predictable. Works well when recent access is a good predictor of future access. No configuration needed.
+                          <strong>LRU</strong> - Evicts the entry that was <em>accessed longest ago</em>. Simple and predictable. Works well when recent access is a good predictor of future access. No configuration needed.
                         </div>
                         <div className={`cfg-explainer-card${ctx.singleSelections.eviction === "lfu" ? " active" : ""}`} onClick={() => handleSingleSelect("eviction", "lfu")}>
-                          <strong>LFU</strong> — Evicts the entry with the <em>fewest total accesses</em>. Keeps permanently popular items. Can be slow to adapt if access patterns change, since old popular items hold their counts.
+                          <strong>LFU</strong> - Evicts the entry with the <em>fewest total accesses</em>. Keeps permanently popular items. Can be slow to adapt if access patterns change, since old popular items hold their counts.
                         </div>
                       </div>
                     </div>
@@ -2924,6 +3659,69 @@ export function ConfiguratorPage() {
               );
             })}
 
+          {/* Hooks (opt-in) - framework-specific reactive primitives. The
+              switch always renders so users can see + flip it; the picker
+              + hook description appears only when on. */}
+          {jsActive && hooksFor(ctx.platform).length > 0 && (() => {
+            const list = hooksFor(ctx.platform);
+            const on = toggles.hooksEnabled === true;
+            const selectedId = singleSelections.hook ?? list[0]?.id ?? "";
+            const selected = list.find((h) => h.id === selectedId) ?? list[0];
+            return (
+              <div className="cfg-section cfg-optin-section">
+                <div className="cfg-section-header">
+                  <span className="cfg-section-icon">{"\uD83E\uDE9D"}</span>
+                  <div>
+                    <h3 className="cfg-section-title">Hooks</h3>
+                    <p className="cfg-section-desc">
+                      Reactive primitives for {ctx.platform} - these power the Usage
+                      snippet on the right. Lazy emission + per-key fan-out under the hood
+                      keep them efficient even with hundreds of consumers.
+                    </p>
+                  </div>
+                </div>
+                <div
+                  className="cfg-toggle-inline"
+                  onClick={() => handleToggle("hooksEnabled")}
+                >
+                  <div className={`cfg-switch small${on ? " on" : ""}`}>
+                    <div className="cfg-switch-thumb" />
+                  </div>
+                  <div>
+                    <span>Use a framework hook</span>
+                    <p className="cfg-toggle-desc">
+                      Off by default - the imperative <code>cache.get(url)</code> Handle
+                      API works in any environment. Flip on to render the chosen hook in the
+                      Usage snippet and pull in its import.
+                    </p>
+                  </div>
+                </div>
+                {on && (
+                  <>
+                    <div className="cfg-pills">
+                      {list.map((h) => (
+                        <button
+                          key={h.id}
+                          className={`cfg-pill${singleSelections.hook === h.id ? " selected" : ""}`}
+                          onClick={() => handleSingleSelect("hook", h.id)}
+                          title={h.description}
+                        >
+                          <span className="cfg-pill-icon">{"\u269B\uFE0F"}</span>
+                          <span>{h.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                    {selected?.description && (
+                      <p className="cfg-section-desc" style={{ marginTop: 8 }}>
+                        {selected.description}
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })()}
+
           {/* Native features */}
           {nativeActive &&
             NATIVE_FEATURES.map((section) => {
@@ -2941,16 +3739,16 @@ export function ConfiguratorPage() {
                     <div className="cfg-eviction-explainer">
                       <div className="cfg-explainer-grid">
                         <div className={`cfg-explainer-card${nativePolicy === "decay" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "decay")}>
-                          <strong>Decay</strong> <span className="cfg-explainer-default">default</span> — C++ core mirrors the JS algorithm: time-weighted decay with a configurable half-life. Each access boosts the score; size/age weights tune the trade-off.
+                          <strong>Decay</strong> <span className="cfg-explainer-default">default</span> - C++ core mirrors the JS algorithm: time-weighted decay with a configurable half-life. Each access boosts the score; size/age weights tune the trade-off.
                         </div>
                         <div className={`cfg-explainer-card${nativePolicy === "lru" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "lru")}>
-                          <strong>LRU</strong> — Evicts the entry that was <em>accessed longest ago</em>. Fast, predictable, no tuning needed.
+                          <strong>LRU</strong> - Evicts the entry that was <em>accessed longest ago</em>. Fast, predictable, no tuning needed.
                         </div>
                         <div className={`cfg-explainer-card${nativePolicy === "lfu" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "lfu")}>
-                          <strong>LFU</strong> — Evicts the entry with the <em>fewest total accesses</em>. Keeps permanently-popular items.
+                          <strong>LFU</strong> - Evicts the entry with the <em>fewest total accesses</em>. Keeps permanently-popular items.
                         </div>
                         <div className={`cfg-explainer-card${nativePolicy === "custom" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "custom")}>
-                          <strong>Custom</strong> — Implement <code>IEvictionPolicy</code> in C++ and register via <code>mc_set_eviction_policy</code>.
+                          <strong>Custom</strong> - Implement <code>IEvictionPolicy</code> in C++ and register via <code>mc_set_eviction_policy</code>.
                         </div>
                       </div>
                     </div>
@@ -2962,7 +3760,7 @@ export function ConfiguratorPage() {
                         <div>
                           <h3 className="cfg-section-title">Decay Settings (C++ core)</h3>
                           <p className="cfg-section-desc">
-                            Same algorithm as the JS core — <code>score × exp(weight × value)</code>.
+                            Same algorithm as the JS core - <code>score × exp(weight × value)</code>.
                             Lowest score evicts first; weights multiply the score (positive protects, negative penalises).
                           </p>
                         </div>
@@ -3025,7 +3823,7 @@ export function ConfiguratorPage() {
             );
           })}
 
-          {/* Retry & Reconnect — two-lane configuration */}
+          {/* Retry & Reconnect - two-lane configuration */}
           <RetrySection
             toggles={toggles}
             numbers={numbers}
@@ -3041,7 +3839,7 @@ export function ConfiguratorPage() {
                 <span className="cfg-section-icon">{"\uD83D\uDD27"}</span>
                 <div>
                   <h3 className="cfg-section-title">Service Worker</h3>
-                  <p className="cfg-section-desc">Optional — intercept fetch requests for true offline support and instant cache hits</p>
+                  <p className="cfg-section-desc">Optional - intercept fetch requests for true offline support and instant cache hits</p>
                 </div>
               </div>
               <div className="cfg-toggle-inline" onClick={() => handleToggle("serviceWorker")}>
@@ -3054,7 +3852,7 @@ export function ConfiguratorPage() {
                 <div className="cfg-sw-details">
                   <ul className="cfg-sw-explainer-list">
                     <li><strong>Scope</strong> controls which paths the SW intercepts</li>
-                    <li>The SW serves cached responses before network — instant loads</li>
+                    <li>The SW serves cached responses before network - instant loads</li>
                     <li><code>cache.get()</code> works the same with or without the SW</li>
                     <li>Without a SW, <code>cache.get()</code> returns blob URLs; with a SW, it returns the original URL (intercepted transparently)</li>
                   </ul>
@@ -3100,7 +3898,7 @@ export function ConfiguratorPage() {
               <span className="cfg-section-icon">{"\uD83D\uDD11"}</span>
               <div>
                 <h3 className="cfg-section-title">Identity Overrides &amp; Headers</h3>
-                <p className="cfg-section-desc">Custom cacheKey, filename, version cache-buster, tags and request headers — leave blank to skip.</p>
+                <p className="cfg-section-desc">Custom cacheKey, filename, version cache-buster, tags and request headers - leave blank to skip.</p>
               </div>
             </div>
             <div className="cfg-text-grid">
@@ -3148,7 +3946,7 @@ export function ConfiguratorPage() {
               </div>
               <div>
                 <span>Include query string in cache key <span className="cfg-explainer-default">default on</span></span>
-                <p className="cfg-toggle-desc">When off, <code>?v=2</code> and <code>?t=cached</code> hit the same cache entry — the query is stripped before hashing. Per-item override of the cache-level setting.</p>
+                <p className="cfg-toggle-desc">When off, <code>?v=2</code> and <code>?t=cached</code> hit the same cache entry - the query is stripped before hashing. Per-item override of the cache-level setting.</p>
               </div>
             </div>
           </div>
@@ -3157,12 +3955,40 @@ export function ConfiguratorPage() {
         {/* Right: Code Output */}
         <div className="cfg-code-panel">
           <div className="cfg-code-sticky">
-            <div className="cfg-code-title">Generated Code</div>
-            <CodePanel code={code.install} label="Install" />
-            <CodePanel code={code.init} label="Initialize" />
-            <CodePanel code={code.usage} label="Usage" />
-            <CodePanel code={code.perItem} label="Per-Item" />
-            {code.sw && <CodePanel code={code.sw} label="Service Worker (sw.js)" />}
+            <div className="cfg-code-title-row">
+              <div className="cfg-code-title">Generated Code</div>
+              <div
+                className="cfg-code-mode"
+                role="tablist"
+                aria-label="Code verbosity"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={!verboseCode}
+                  className={`cfg-code-mode-btn${!verboseCode ? " active" : ""}`}
+                  onClick={() => setVerboseCode(false)}
+                  title="Only emit options that differ from defaults"
+                >
+                  Minimal
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={verboseCode}
+                  className={`cfg-code-mode-btn${verboseCode ? " active" : ""}`}
+                  onClick={() => setVerboseCode(true)}
+                  title="Emit every option, with default values annotated"
+                >
+                  Full
+                </button>
+              </div>
+            </div>
+            <CodePanel code={code.install} label="Install" panelKey="install" change={lastChange} />
+            <CodePanel code={code.init} label="Initialize" panelKey="init" change={lastChange} />
+            <CodePanel code={code.usage} label="Usage" panelKey="usage" change={lastChange} />
+            <CodePanel code={code.perItem} label="Per-Item" panelKey="perItem" change={lastChange} />
+            {code.sw && <CodePanel code={code.sw} label="Service Worker (sw.js)" panelKey="sw" change={lastChange} />}
           </div>
         </div>
       </div>

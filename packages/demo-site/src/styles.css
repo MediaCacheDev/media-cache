@@ -818,6 +818,11 @@ body {
 .cfg-page {
   max-width: 1400px;
   margin: 0 auto;
+  /* Fills the remaining vertical space inside `.main-content` (whose
+     padding is 32px top + 32px bottom = 64px) so the two columns inside
+     `.cfg-layout` can own their own scrolling without the page itself
+     scrolling. */
+  height: calc(100vh - 64px);
 }
 
 .cfg-header {
@@ -842,7 +847,10 @@ body {
   display: grid;
   grid-template-columns: 1fr 420px;
   gap: 32px;
-  height: calc(100vh - 140px);
+  /* Grid fills the configurator page (which already accounts for the
+     `.main-content` padding). Each column gets its own internal scroll
+     container so no outer page scroll is needed. */
+  height: 100%;
   min-height: 400px;
 }
 
@@ -907,6 +915,105 @@ body {
   letter-spacing: 0.05em;
   color: var(--text-secondary);
   margin-bottom: 4px;
+}
+
+/* Sticks to the top of the right column while the code blocks below
+   scroll. Uses a solid background + bottom border so the snippet text
+   that scrolls underneath doesn't bleed through. The negative top + a
+   matching padding-top compensate for the parent's `gap: 12px` so the
+   sticky surface lines up flush with the code-panel edge. */
+.cfg-code-title-row {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -8px 0 0 0;
+  padding: 12px 4px 8px 0;
+  background: var(--bg, #ffffff);
+  border-bottom: 1px solid var(--border);
+  backdrop-filter: saturate(140%);
+}
+
+.cfg-code-title-row .cfg-code-title {
+  margin-bottom: 0;
+}
+
+.cfg-code-mode {
+  display: inline-flex;
+  background: var(--bg-soft, #f3f4f6);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.cfg-code-mode-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 4px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.cfg-code-mode-btn:hover {
+  color: var(--text);
+}
+
+.cfg-code-mode-btn.active {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+/* Opt-in sections (Hooks, State Management) \u2014 a subtle border accent
+   so the section reads as gated by the switch above the picker. */
+.cfg-optin-section {
+  border-left: 3px solid var(--accent-soft, #c4b5fd);
+}
+
+/* ---- Code panel flash + scroll feedback --------------------------------
+   When the user changes a config value, the matching CodePanel pulses
+   briefly and (when we know the field) the specific line flashes too,
+   so the connection between picker and snippet is unambiguous. The two
+   `cfg-flash-0` / `cfg-flash-1` classes alternate so successive rapid
+   changes still re-trigger the animation (CSS won't re-run the same
+   keyframe on the same class without a teardown).
+*/
+@keyframes cfg-pulse-block {
+  0%   { box-shadow: 0 0 0 2px var(--accent, #8b5cf6); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+.cfg-flash-0,
+.cfg-flash-1 {
+  animation: cfg-pulse-block 900ms ease-out;
+}
+
+@keyframes cfg-pulse-line {
+  0%   { background: rgba(139, 92, 246, 0.30); }
+  100% { background: rgba(139, 92, 246, 0.00); }
+}
+
+.cfg-code-line {
+  display: block;
+  padding: 0 4px;
+  margin: 0 -4px;
+  border-radius: 3px;
+  white-space: pre;
+}
+
+.cfg-code-line-flash {
+  animation: cfg-pulse-line 1300ms ease-out;
 }
 
 /* ── Section ────────────────────────────────────────────────────── */
@@ -1868,6 +1975,9 @@ body {
 
 /* ── Responsive ──────────────────────────────────────────────────── */
 @media (max-width: 1100px) {
+  .cfg-page {
+    height: auto;
+  }
   .cfg-layout {
     grid-template-columns: 1fr;
     height: auto;
