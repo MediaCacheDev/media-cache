@@ -1,21 +1,26 @@
 import {
   subscribeKeyThrottled,
-  type CacheStore,
   type CacheSnapshot,
   type DownloadState,
   type StoreEntry,
   type ResolveOptions,
   type SubscribeKeyOptions,
 } from "../state-store.js";
+import { getOrCreateDefaultStore } from "../cache-registry.js";
+import type { MediaCache } from "../types.js";
 import type { Ref, VueApi } from "./types.js";
 
 /**
- * Vue 3 composable that subscribes to the CacheStore.
+ * Vue 3 composable that subscribes to the cache's reactive store
+ * and re-renders when state changes. The store is resolved
+ * automatically from the supplied `cache` via the lazy default-store
+ * registry.
  */
 export function useCacheState(
-  store: CacheStore,
-  vue?: VueApi
+  cache: MediaCache,
+  vue?: VueApi,
 ): Ref<CacheSnapshot> {
+  const store = getOrCreateDefaultStore(cache);
   const defaultRef = <T>(v: T): Ref<T> =>
     vue ? vue.ref(v) : { value: v };
 
@@ -32,34 +37,37 @@ export function useCacheState(
 }
 
 /**
- * Vue composable that tracks a single download by cache key. Returns
- * a ref that updates whenever the store emits an event for this key.
+ * Vue composable that tracks a single download by cache key.
+ * Returns a ref that updates whenever the store emits an event for
+ * this key.
  *
  * Backed by {@link CacheStore.subscribeKey} — events for other keys
  * never wake this listener.
  *
  * ```vue
- * const dl = useCacheDownload(store, 'https://cdn/photo.jpg')
+ * const dl = useCacheDownload(cache, 'https://cdn/photo.jpg')
  * <progress :value="dl.value?.percent ?? 0" max="1" />
  * ```
- *
- * Cross-framework parity with `useCacheDownload` (React / Preact /
- * RN), `createCacheDownload` (Solid), `createCacheDownloadStore`
- * (Svelte), and `service.download()` (Angular).
  */
 export function useCacheDownload(
-  store: CacheStore,
+  cache: MediaCache,
   key: string,
   opts?: SubscribeKeyOptions,
   vue?: VueApi,
 ): Ref<DownloadState | null> {
+  const store = getOrCreateDefaultStore(cache);
   const defaultRef = <T>(v: T): Ref<T> =>
     vue ? vue.ref(v) : { value: v };
 
   const state = defaultRef<DownloadState | null>(store.getDownload(key));
-  const unsub = subscribeKeyThrottled(store, key, () => {
-    state.value = store.getDownload(key);
-  }, opts);
+  const unsub = subscribeKeyThrottled(
+    store,
+    key,
+    () => {
+      state.value = store.getDownload(key);
+    },
+    opts,
+  );
 
   if (vue) vue.onUnmounted(unsub);
 
@@ -68,22 +76,19 @@ export function useCacheDownload(
 
 /**
  * Vue composable that reactively reads a single {@link StoreEntry}
- * and auto-triggers `store.resolve()` if no entry exists yet. Returns
- * the *raw* store row — for render-ready output use
+ * and auto-triggers `store.resolve()` if no entry exists yet.
+ * Returns the *raw* store row — for render-ready output use
  * {@link useCachedMedia} instead.
  *
  * Backed by {@link CacheStore.subscribeKey}.
- *
- * Cross-framework parity with `useCachedEntry` (React / Preact / RN),
- * `createCachedEntry` (Solid), `createCachedEntryStore` (Svelte), and
- * `service.entry()` (Angular).
  */
 export function useCachedEntry(
-  store: CacheStore,
+  cache: MediaCache,
   urlOrKey: string | null | undefined,
   options?: ResolveOptions,
   vue?: VueApi,
 ): Ref<StoreEntry | null> {
+  const store = getOrCreateDefaultStore(cache);
   const defaultRef = <T>(v: T): Ref<T> =>
     vue ? vue.ref(v) : { value: v };
 
@@ -99,9 +104,6 @@ export function useCachedEntry(
 
   const unsub = store.subscribeKey(explicitKey, sync);
 
-  // Auto-fetch on mount (and on subsequent state changes that leave
-  // us without bytes). Re-runs cheaply since `store.resolve()` dedupes
-  // in-flight requests by key.
   const maybeResolve = (): void => {
     if (!urlOrKey) return;
     const e = state.value;

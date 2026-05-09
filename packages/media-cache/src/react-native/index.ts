@@ -17,7 +17,16 @@ export { createReactNativeCache } from "./factory.js";
 export type { ReactNativeCacheConfig, ReactNativeCacheEntry, BackendSpec } from "./factory.js";
 
 // Context — app-wide CacheProvider
-export { CacheProvider, useCacheBackend, CacheBackendContext } from "./context.js";
+export {
+  CacheProvider,
+  StoreProvider,
+  useCacheBackend,
+  useCacheStoreContext,
+  getOrCreateDefaultBackendStore,
+  CacheBackendContext,
+  CacheStoreContext,
+} from "./context.js";
+export type { CacheBackendProviderValue } from "./context.js";
 
 // Storage adapters (BlobUtil is recommended — uses binary I/O, no base64)
 export { BlobUtilStorageAdapter } from "./storage/blob-util-storage.js";
@@ -55,14 +64,24 @@ export type {
 // Hooks
 export { useCachedVideo, usePlayerAdapter, useBackendEvents } from "./hooks.js";
 export { useCacheState, useCacheDownload, useCachedEntry } from "./use-cache-state.js";
+export type {
+  UseCachedEntryOptions,
+  UseCacheDownloadOptions,
+} from "./use-cache-state.js";
 export { useCachedMedia, useCachedSrc } from "./use-cached-media.js";
-export type { UseCachedMediaResult } from "./use-cached-media.js";
+export type {
+  UseCachedMediaResult,
+  UseCachedMediaOptions,
+} from "./use-cached-media.js";
+export type {
+  CacheRegistry,
+  CacheName,
+  CacheBindingOptions,
+} from "../cache-registry.js";
 
 // Higher-order components — class-component wrappers around the
 // hook surface for legacy RN codebases that aren't migrating to FCs.
 export {
-  CacheStoreContext,
-  StoreProvider,
   withCacheBackend,
   withCacheStore,
   withCacheState,

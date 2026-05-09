@@ -67,6 +67,18 @@ export type {
   SubscribeKeyOptions,
 } from "./state-store.js";
 export {
+  DEFAULT_CACHE_KEY,
+  isCacheRegistry,
+  resolveCache,
+  getOrCreateDefaultStore,
+} from "./cache-registry.js";
+export type {
+  CacheRegistry,
+  CacheName,
+  CacheProviderValue,
+  CacheBindingOptions,
+} from "./cache-registry.js";
+export {
   createReduxBinding,
   createZustandSlice,
   createMobxBinding,

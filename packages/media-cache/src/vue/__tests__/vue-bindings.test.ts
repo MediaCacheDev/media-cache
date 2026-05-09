@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createTestCache, createMockNetwork } from "../../testing.js";
-import { createCacheStore } from "../../state-store.js";
 import {
   createCachePlugin,
   useCachedMedia,
@@ -102,8 +101,7 @@ describe("Vue bindings", () => {
 
   describe("useCacheState", () => {
     it("returns a reactive ref of CacheSnapshot", async () => {
-      const store = createCacheStore(cache);
-      const state = useCacheState(store);
+      const state = useCacheState(cache);
 
       expect(state.value).toBeDefined();
       expect(state.value.metrics).toBeDefined();
@@ -114,8 +112,6 @@ describe("Vue bindings", () => {
       await vi.waitFor(() => {
         expect(state.value.metrics.totalRequests).toBeGreaterThan(0);
       }, { timeout: 1000 });
-
-      store.destroy();
     });
   });
 });

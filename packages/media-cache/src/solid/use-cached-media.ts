@@ -1,7 +1,12 @@
 import { createSignal, createEffect, onCleanup } from "solid-js";
 import { isServer } from "solid-js/web";
 import type { CachedMedia, CacheRequestOptions, HandleStatus } from "../types.js";
-import { useMediaCacheContext } from "./context.js";
+import type { CacheBindingOptions } from "../cache-registry.js";
+import { useResolvedCache } from "./context.js";
+
+export interface CreateCachedMediaOptions
+  extends CacheRequestOptions,
+    CacheBindingOptions {}
 
 export type CachedMediaStatus = HandleStatus | "passthrough";
 
@@ -52,9 +57,9 @@ export interface CachedMediaAccessor {
  */
 export function createCachedMedia(
   url: () => string | null | undefined,
-  options?: CacheRequestOptions
+  options?: CreateCachedMediaOptions,
 ): CachedMediaAccessor {
-  const cache = useMediaCacheContext();
+  const cache = useResolvedCache(options);
 
   const initial: CachedMediaState = isServer
     ? { src: url() ?? null, version: null, status: "passthrough", loading: false, error: null, entry: null }
@@ -126,7 +131,7 @@ export function createCachedMedia(
  */
 export function createCachedSrc(
   url: () => string | null | undefined,
-  options?: CacheRequestOptions
+  options?: CreateCachedMediaOptions,
 ): () => string | null {
   const media = createCachedMedia(url, options);
   return () => media().src;

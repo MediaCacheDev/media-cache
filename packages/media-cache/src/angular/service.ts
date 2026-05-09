@@ -34,7 +34,8 @@ import type {
   ResolveOptions,
   SubscribeKeyOptions,
 } from "../state-store.js";
-import { createCacheStore, subscribeKeyThrottled } from "../state-store.js";
+import { subscribeKeyThrottled } from "../state-store.js";
+import { getOrCreateDefaultStore } from "../cache-registry.js";
 import { CacheObservable } from "./observable.js";
 
 export const MEDIA_CACHE_TOKEN = "MEDIA_CACHE";
@@ -43,7 +44,9 @@ export class MediaCacheService {
   private _store: CacheStore;
 
   constructor(private cache: MediaCache) {
-    this._store = createCacheStore(cache);
+    // Re-use the lazy per-cache default store so other framework
+    // bindings sharing the same cache see the same projection.
+    this._store = getOrCreateDefaultStore(cache);
   }
 
   get(url: string, options?: CacheRequestOptions): CacheObservable<CachedMedia> {

@@ -22,3 +22,9 @@ export type {
   ResolveOptions,
   SubscribeKeyOptions,
 } from "../state-store.js";
+export type {
+  CacheRegistry,
+  CacheName,
+  CacheProviderValue,
+  CacheBindingOptions,
+} from "../cache-registry.js";

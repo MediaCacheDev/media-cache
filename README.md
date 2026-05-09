@@ -39,6 +39,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
 - [Hook layering — picking the right reactive primitive](#hook-layering--picking-the-right-reactive-primitive)
   - [Class components — HOC wrappers (`with*`)](#class-components--hoc-wrappers-with)
   - [`handle.on(...)` vs `useCacheDownload(...)` — when to use which](#handleon-vs-usecachedownload--when-to-use-which)
+  - [Multi-cache — one app, several caches](#multi-cache--one-app-several-caches)
   - [Cross-platform parity](#cross-platform-parity)
 - [Third-Party Image Library Integration](#third-party-image-library-integration)
 - [Service Worker](#service-worker)
@@ -2127,6 +2128,63 @@ useEffect(() => {
 If you find yourself wrapping `useCacheDownload` in a `useEffect` that
 diffs `bytesReceived` to send a side effect, switch to `handle.on()` —
 that's exactly what it's for.
+
+### Multi-cache — one app, several caches
+
+Apps often need more than one cache: one for thumbnails (small,
+ephemeral, ~50 MB), another for videos (large, persistent, multi-GB).
+Every framework's `<CacheProvider>` accepts either a single cache
+*or* a name → cache registry, and every hook accepts an optional
+`cache` selector.
+
+```tsx
+// Top-level
+<CacheProvider value={{
+  default: appCache,
+  thumbs:  thumbCache,
+  videos:  videoCache,
+}}>
+  <App />
+</CacheProvider>
+
+// In a component
+const { src } = useCachedMedia(thumbnailUrl, { cache: "thumbs" });
+const dl       = useCacheDownload(videoUrl,    { cache: "videos" });
+const entry    = useCachedEntry(videoUrl,      { cache: videoCacheInstance }); // explicit instance escape hatch
+```
+
+Resolution order: explicit `MediaCache` instance → named lookup →
+`"default"` key → single-cache provider. Misses throw a clear,
+listing-the-known-names error at render time so misconfigurations
+fail fast.
+
+Per-cache reactive stores are auto-derived: the framework keeps a
+lazy `WeakMap<MediaCache, CacheStore>` so a cache and its
+`useCacheState() / useCacheDownload(...) / useCachedEntry(...)`
+hooks always see the same projection without anyone calling
+`createCacheStore()`. Wrap a subtree with `<StoreProvider value={mock}>`
+to override per-test or per-feature.
+
+#### TypeScript autocomplete (optional)
+
+Declare your cache names once and every `cache: "..."` lookup gets
+autocomplete + type-checking:
+
+```ts
+declare module "media-cache" {
+  interface CacheRegistry {
+    thumbs: MediaCache;
+    videos: MediaCache;
+  }
+}
+
+useCachedMedia(url, { cache: "thumbs" });  // ✅
+useCachedMedia(url, { cache: "typo"   });  // ❌ type error
+```
+
+The `CacheRegistry` interface is empty by default, so apps that
+don't use a registry pay no type ceremony — `cache: string` is
+always accepted as a fallback.
 
 ### Cross-platform parity
 

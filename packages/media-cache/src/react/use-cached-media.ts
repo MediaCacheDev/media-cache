@@ -1,7 +1,20 @@
 import { useState, useEffect, useCallback } from "react";
 import type { CachedMedia, CacheRequestOptions, DownloadHandle, HandleStatus } from "../types.js";
-import { useMediaCacheContext } from "./context.js";
+import type { CacheBindingOptions } from "../cache-registry.js";
+import { useResolvedCache } from "./context.js";
 import { isSSR } from "./ssr.js";
+
+/**
+ * Options for {@link useCachedMedia} / {@link useCachedSrc}.
+ *
+ * Extends the core {@link CacheRequestOptions} (`strategy`, `ttl`,
+ * `tags`, …) with the binding-layer {@link CacheBindingOptions}
+ * (`cache: "thumbs" | thumbCache | undefined`) so a single options
+ * argument carries everything the call needs.
+ */
+export interface UseCachedMediaOptions
+  extends CacheRequestOptions,
+    CacheBindingOptions {}
 
 export type CachedMediaStatus = HandleStatus | "passthrough";
 
@@ -78,9 +91,9 @@ export interface UseCachedMediaResult {
  */
 export function useCachedMedia(
   url: string | null | undefined,
-  options?: CacheRequestOptions
+  options?: UseCachedMediaOptions,
 ): UseCachedMediaResult {
-  const cache = useMediaCacheContext();
+  const cache = useResolvedCache(options);
   const [state, setState] = useState<{
     src: string | null;
     version: string | null;
@@ -167,7 +180,7 @@ export function useCachedMedia(
  */
 export function useCachedSrc(
   url: string | null | undefined,
-  options?: CacheRequestOptions
+  options?: UseCachedMediaOptions,
 ): string | null {
   const { src } = useCachedMedia(url, options);
   return src;

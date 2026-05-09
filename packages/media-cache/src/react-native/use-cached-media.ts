@@ -1,7 +1,13 @@
 import { useCallback, useMemo } from "react";
-import type { CacheStore, ResolveOptions, StoreEntry, DownloadState } from "../state-store.js";
+import type { ResolveOptions, StoreEntry, DownloadState } from "../state-store.js";
 import type { CachedMedia, HandleStatus } from "../types.js";
+import type { CacheBindingOptions } from "../cache-registry.js";
 import { useCachedEntry, useCacheDownload } from "./use-cache-state.js";
+import { useCacheStoreContext } from "./context.js";
+
+export interface UseCachedMediaOptions
+  extends ResolveOptions,
+    CacheBindingOptions {}
 
 /**
  * High-level result returned by {@link useCachedMedia}.
@@ -161,13 +167,13 @@ function deriveStatus(
  * `version` derivation), use {@link useCachedEntry} directly.
  */
 export function useCachedMedia(
-  store: CacheStore,
   url: string | null | undefined,
-  options?: ResolveOptions,
+  options?: UseCachedMediaOptions,
 ): UseCachedMediaResult {
-  const entry = useCachedEntry(store, url, options);
+  const store = useCacheStoreContext(options);
+  const entry = useCachedEntry(url, options);
   const key = options?.cacheKey ?? url ?? "";
-  const download = useCacheDownload(store, key);
+  const download = useCacheDownload(key, options);
 
   const version = deriveVersion(entry);
   const src = entry?.src && version ? stampUri(entry.src, version) : entry?.src ?? null;
@@ -211,9 +217,8 @@ export function useCachedMedia(
  * `createCachedSrc` (Solid), and `cachedSrc` (Svelte action).
  */
 export function useCachedSrc(
-  store: CacheStore,
   url: string | null | undefined,
-  options?: ResolveOptions,
+  options?: UseCachedMediaOptions,
 ): string | null {
-  return useCachedMedia(store, url, options).src;
+  return useCachedMedia(url, options).src;
 }

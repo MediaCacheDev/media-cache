@@ -41,15 +41,13 @@ import {
 } from "preact";
 import {
   useContext,
+  useMemo,
   useState as useStateHook,
   useEffect as useEffectHook,
   useCallback as useCallbackHook,
   useRef as useRefHook,
 } from "preact/hooks";
-import type {
-  MediaCache,
-  CacheRequestOptions,
-} from "../types.js";
+import type { MediaCache, CacheRequestOptions } from "../types.js";
 import type {
   CacheStore,
   CacheSnapshot,
@@ -58,6 +56,13 @@ import type {
   ResolveOptions,
   SubscribeKeyOptions,
 } from "../state-store.js";
+import {
+  type CacheBindingOptions,
+  type CacheName,
+  type CacheProviderValue,
+  getOrCreateDefaultStore,
+  resolveCache,
+} from "../cache-registry.js";
 import {
   useCachedMedia,
   useCachedSrc,
@@ -84,43 +89,65 @@ const HOOKS: PreactHooks = {
 // ─── Contexts ────────────────────────────────────────────────
 
 /**
- * Preact context that supplies a {@link MediaCache} instance to
- * descendants. The matching React entrypoint exports the same
- * concept as `MediaCacheContext` / `CacheProvider`.
+ * Preact context that supplies one or more {@link MediaCache}
+ * instances to descendants. Two valid `value` shapes:
  *
- * ```tsx
- * <MediaCacheProvider value={cache}>
- *   <App />
- * </MediaCacheProvider>
- * ```
+ *   - **Single cache** — `<MediaCacheProvider value={cache}>`. The
+ *     ambient cache is used by every hook with no extra ceremony.
+ *   - **Named registry** — `<MediaCacheProvider value={{ default,
+ *     thumbs, videos }}>`. HOCs (and hooks that accept a
+ *     `cache: name` binding option) pick by name; an unnamed lookup
+ *     falls back to the `"default"` key.
  */
-export const MediaCacheContext = createContext<MediaCache | null>(null);
+export const MediaCacheContext = createContext<CacheProviderValue | null>(null);
 export const MediaCacheProvider = MediaCacheContext.Provider;
 
-/** Preact context that supplies a {@link CacheStore} instance. */
+/**
+ * Optional override for the default per-cache {@link CacheStore}
+ * singleton. Most apps never use it — the bare hooks and HOCs fall
+ * back to a lazy default store derived from the cache. Wrap a
+ * subtree to inject a mock for tests, an SSR-pre-populated
+ * snapshot, or a derived projection.
+ */
 export const CacheStoreContext = createContext<CacheStore | null>(null);
 export const StoreProvider = CacheStoreContext.Provider;
 
-function useMediaCacheContext(): MediaCache {
-  const cache = useContext(MediaCacheContext);
-  if (!cache) {
+/**
+ * Returns the {@link MediaCache} from the nearest
+ * {@link MediaCacheProvider}. Pass a name (or an explicit
+ * `MediaCache` instance) to pick from a registry.
+ */
+export function useMediaCacheContext(
+  selector?: CacheName | string | MediaCache,
+): MediaCache {
+  const provider = useContext(MediaCacheContext);
+  if (!provider) {
     throw new Error(
       "[MediaCache] No MediaCacheProvider found. " +
         "Wrap your component tree with <MediaCacheProvider value={cache}>.",
     );
   }
-  return cache;
+  return resolveCache(provider, selector);
 }
 
-function useCacheStoreContext(): CacheStore {
-  const store = useContext(CacheStoreContext);
-  if (!store) {
-    throw new Error(
-      "[MediaCache] No StoreProvider found. " +
-        "Wrap your component tree with <StoreProvider value={store}>.",
-    );
-  }
-  return store;
+function useResolvedCache(options?: CacheBindingOptions): MediaCache {
+  return useMediaCacheContext(options?.cache);
+}
+
+/**
+ * Resolve the active {@link CacheStore} for a hook call. Lookup
+ * priority: explicit `<StoreProvider>` override → lazy per-cache
+ * default singleton.
+ */
+export function useCacheStoreContext(
+  options?: CacheBindingOptions,
+): CacheStore {
+  const explicit = useContext(CacheStoreContext);
+  const cache = useResolvedCache(options);
+  return useMemo(
+    () => explicit ?? getOrCreateDefaultStore(cache),
+    [explicit, cache],
+  );
 }
 
 // ─── Helpers ─────────────────────────────────────────────────
@@ -154,7 +181,12 @@ export function withMediaCache<P extends object>(
 
 // ─── withCacheStore ──────────────────────────────────────────
 
-/** Injects `store: CacheStore` from the nearest {@link StoreProvider}. */
+/**
+ * Injects `store: CacheStore` resolved from the ambient cache.
+ * Picks up an explicit `<StoreProvider>` override if mounted;
+ * otherwise falls back to the lazy default store for the cache
+ * provided by `<MediaCacheProvider>`.
+ */
 export function withCacheStore<P extends object>(
   Wrapped: ComponentType<P & { store: CacheStore }>,
 ): FunctionComponent<P> {
@@ -176,8 +208,8 @@ export function withCacheState<P extends object>(
   Wrapped: ComponentType<P & { cacheState: CacheSnapshot }>,
 ): FunctionComponent<P> {
   const C: FunctionComponent<P> = (props) => {
-    const store = useCacheStoreContext();
-    const cacheState = useCacheState(store, HOOKS);
+    const cache = useMediaCacheContext();
+    const cacheState = useCacheState(cache, HOOKS);
     return h(
       Wrapped as ComponentType<unknown>,
       { ...props, cacheState } as unknown as P & {
@@ -257,10 +289,10 @@ export function withCachedEntry<P extends object>(
     Wrapped: ComponentType<P & { cachedEntry: StoreEntry | null }>,
   ): FunctionComponent<P> {
     const C: FunctionComponent<P> = (props) => {
-      const store = useCacheStoreContext();
+      const cache = useMediaCacheContext();
       const key = resolve(urlOrKey, props);
       const opts = options !== undefined ? resolve(options, props) : undefined;
-      const cachedEntry = useCachedEntry(store, key, opts, HOOKS);
+      const cachedEntry = useCachedEntry(cache, key, opts, HOOKS);
       return h(
         Wrapped as ComponentType<unknown>,
         { ...props, cachedEntry } as unknown as P & {
@@ -288,10 +320,10 @@ export function withCacheDownload<P extends object>(
     Wrapped: ComponentType<P & { cacheDownload: DownloadState | null }>,
   ): FunctionComponent<P> {
     const C: FunctionComponent<P> = (props) => {
-      const store = useCacheStoreContext();
+      const cache = useMediaCacheContext();
       const k = resolve(key, props);
       const o = opts !== undefined ? resolve(opts, props) : undefined;
-      const cacheDownload = useCacheDownload(store, k, o, HOOKS);
+      const cacheDownload = useCacheDownload(cache, k, o, HOOKS);
       return h(
         Wrapped as ComponentType<unknown>,
         { ...props, cacheDownload } as unknown as P & {

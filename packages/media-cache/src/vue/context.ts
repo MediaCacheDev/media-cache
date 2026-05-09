@@ -1,30 +1,52 @@
 import type { MediaCache } from "../types.js";
 import type { Plugin, VueApi } from "./types.js";
+import {
+  type CacheName,
+  type CacheProviderValue,
+  resolveCache,
+} from "../cache-registry.js";
 
 export const CACHE_INJECT_KEY = Symbol("media-cache");
 
 /**
- * Vue 3 plugin that provides the MediaCache instance via inject/provide.
+ * Vue 3 plugin that provides a {@link MediaCache} instance — or a
+ * named registry of caches — via inject/provide.
  *
- * Usage: `app.use(createCachePlugin(cache))`
+ * ```ts
+ * // Single cache
+ * app.use(createCachePlugin(cache));
+ *
+ * // Named registry (multi-cache)
+ * app.use(createCachePlugin({
+ *   default: appCache,
+ *   thumbs: thumbCache,
+ *   videos: videoCache,
+ * }));
+ * ```
  */
-export function createCachePlugin(cache: MediaCache): Plugin {
+export function createCachePlugin(value: CacheProviderValue): Plugin {
   return {
     install(app: any) {
-      app.provide(CACHE_INJECT_KEY, cache);
+      app.provide(CACHE_INJECT_KEY, value);
     },
   };
 }
 
 /**
- * Composable to retrieve the MediaCache instance from the plugin.
+ * Composable to retrieve a {@link MediaCache} instance from the
+ * plugin. Pass a name (or an explicit `MediaCache`) to pick from a
+ * registry; omit it to use the single-cache provider's value or the
+ * registry's `"default"` entry.
  */
-export function useMediaCache(vue: VueApi): MediaCache {
-  const cache = vue.inject<MediaCache>(CACHE_INJECT_KEY);
-  if (!cache) {
+export function useMediaCache(
+  vue: VueApi,
+  selector?: CacheName | string | MediaCache,
+): MediaCache {
+  const provided = vue.inject<CacheProviderValue>(CACHE_INJECT_KEY);
+  if (!provided) {
     throw new Error(
-      "[MediaCache] No cache provided. Use app.use(createCachePlugin(cache)) first."
+      "[MediaCache] No cache provided. Use app.use(createCachePlugin(cache)) first.",
     );
   }
-  return cache;
+  return resolveCache(provided, selector);
 }

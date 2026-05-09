@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
+import React from "react";
 import { useCachedMedia } from "../use-cached-media.js";
+import { StoreProvider } from "../context.js";
 import type { CacheStore, CacheSnapshot, StoreEntry, DownloadState } from "../../state-store.js";
 
 // ─── Helpers ───────────────────────────────────────────────
@@ -108,8 +110,17 @@ describe("useCachedMedia", () => {
     store = createMockStore();
   });
 
+  /**
+   * Wrap children with a `<StoreProvider value={store}>` so the
+   * hook resolves the mock store from context. Each test recreates
+   * `store` in `beforeEach`, so we read it lazily through a
+   * closure.
+   */
+  const wrapper = (props: { children: React.ReactNode }): React.ReactElement =>
+    React.createElement(StoreProvider, { value: store }, props.children);
+
   it("returns null src/version with idle status when url is null", () => {
-    const { result } = renderHook(() => useCachedMedia(store, null));
+    const { result } = renderHook(() => useCachedMedia(null), { wrapper });
 
     expect(result.current.src).toBeNull();
     expect(result.current.version).toBeNull();
@@ -120,9 +131,7 @@ describe("useCachedMedia", () => {
   });
 
   it("returns loading=true while a resolve is in flight (no entry yet)", () => {
-    const { result } = renderHook(() =>
-      useCachedMedia(store, "https://cdn/loading.jpg"),
-    );
+    const { result } = renderHook(() => useCachedMedia("https://cdn/loading.jpg"), { wrapper });
 
     expect(result.current.src).toBeNull();
     expect(result.current.version).toBeNull();
@@ -139,7 +148,7 @@ describe("useCachedMedia", () => {
 
     // Pending download → downloading
     store._setDownload(url, makeDownload({ url, key: url, status: "pending" }));
-    const { result, rerender } = renderHook(() => useCachedMedia(store, url));
+    const { result, rerender } = renderHook(() => useCachedMedia(url), { wrapper });
     expect(result.current.status).toBe("downloading");
 
     // Active download with progress → downloading
@@ -189,9 +198,7 @@ describe("useCachedMedia", () => {
       }),
     });
 
-    const { result } = renderHook(() =>
-      useCachedMedia(store, "https://cdn/etag.jpg"),
-    );
+    const { result } = renderHook(() => useCachedMedia("https://cdn/etag.jpg"), { wrapper });
 
     expect(result.current.src).toBe("file:///cache/abc.bin#v=swr-v1");
     expect(result.current.version).toBe("swr-v1");
@@ -210,9 +217,7 @@ describe("useCachedMedia", () => {
       }),
     });
 
-    const { result } = renderHook(() =>
-      useCachedMedia(store, "https://cdn/v.jpg"),
-    );
+    const { result } = renderHook(() => useCachedMedia("https://cdn/v.jpg"), { wrapper });
 
     expect(result.current.src).toBe("file:///cache/v.bin#v=plugin-stamp-7");
     expect(result.current.version).toBe("plugin-stamp-7");
@@ -231,9 +236,7 @@ describe("useCachedMedia", () => {
       }),
     });
 
-    const { result } = renderHook(() =>
-      useCachedMedia(store, "https://cdn/fb.jpg"),
-    );
+    const { result } = renderHook(() => useCachedMedia("https://cdn/fb.jpg"), { wrapper });
 
     expect(result.current.version).toBe("4096:1700000000000");
     expect(result.current.src).toBe(
@@ -252,9 +255,7 @@ describe("useCachedMedia", () => {
       }),
     });
 
-    const { result, rerender } = renderHook(() =>
-      useCachedMedia(store, "https://cdn/swr.jpg"),
-    );
+    const { result, rerender } = renderHook(() => useCachedMedia("https://cdn/swr.jpg"), { wrapper });
 
     expect(result.current.src).toBe("file:///cache/swr.bin#v=swr-v1");
     expect(result.current.version).toBe("swr-v1");
@@ -288,9 +289,7 @@ describe("useCachedMedia", () => {
       }),
     });
 
-    const { result } = renderHook(() =>
-      useCachedMedia(store, "https://cdn/frag.jpg"),
-    );
+    const { result } = renderHook(() => useCachedMedia("https://cdn/frag.jpg"), { wrapper });
 
     expect(result.current.src).toBe("file:///cache/frag.bin#v=real-v");
   });
@@ -308,9 +307,7 @@ describe("useCachedMedia", () => {
       }),
     });
 
-    const { result } = renderHook(() =>
-      useCachedMedia(store, "https://cdn/blank.jpg"),
-    );
+    const { result } = renderHook(() => useCachedMedia("https://cdn/blank.jpg"), { wrapper });
 
     expect(result.current.src).toBe("file:///cache/blank.bin");
     expect(result.current.version).toBeNull();
@@ -324,9 +321,7 @@ describe("useCachedMedia", () => {
       }),
     });
 
-    const { result } = renderHook(() =>
-      useCachedMedia(store, "https://cdn/err.jpg"),
-    );
+    const { result } = renderHook(() => useCachedMedia("https://cdn/err.jpg"), { wrapper });
 
     expect(result.current.error).toBeInstanceOf(Error);
     expect(result.current.error?.message).toBe("network down");
@@ -338,7 +333,7 @@ describe("useCachedMedia", () => {
   it("entry is null until on-disk bytes are available, then a CachedMedia with body methods", () => {
     const url = "https://cdn/x.jpg";
     store._setDownload(url, makeDownload({ url, key: url, status: "downloading", percent: 0.3 }));
-    const { result, rerender } = renderHook(() => useCachedMedia(store, url));
+    const { result, rerender } = renderHook(() => useCachedMedia(url), { wrapper });
     expect(result.current.entry).toBeNull();
 
     act(() => {
@@ -380,9 +375,7 @@ describe("useCachedMedia", () => {
       }),
     });
 
-    const { result } = renderHook(() =>
-      useCachedMedia(store, "https://cdn/r.jpg", opts),
-    );
+    const { result } = renderHook(() => useCachedMedia("https://cdn/r.jpg", opts), { wrapper });
 
     expect(store.resolve).not.toHaveBeenCalled();
 

@@ -382,13 +382,13 @@ const REACT_HOOKS: HookDef[] = [
   {
     id: "useCachedMedia",
     label: "useCachedMedia",
-    description: "Resolves to a render-ready { src, loading, error, status } - the everyday choice.",
+    description: "Resolves to a render-ready { src, version, loading, error, status, entry } - the everyday choice.",
     importLine: 'import { CacheProvider, useCachedMedia } from "media-cache/react";',
     render: () => `function CachedImage({ url }) {
   const { src, loading, error } = useCachedMedia(url);
   if (loading) return <div>Loading\u2026</div>;
   if (error) return <div>Failed: {error.message}</div>;
-  return <img src={src} alt="" />;
+  return <img src={src ?? undefined} alt="" />;
 }
 
 // Wrap your tree once at the root:
@@ -407,7 +407,7 @@ const REACT_HOOKS: HookDef[] = [
   {
     id: "useCachedEntry",
     label: "useCachedEntry",
-    description: "Returns the raw StoreEntry - access metadata (size, etag, expiresAt, tags, \u2026) directly.",
+    description: "Returns the raw StoreEntry - access durable fields (size, etag, expiresAt, tags, \u2026) plus { src, error }.",
     importLine: 'import { useCachedEntry } from "media-cache/react";',
     render: () => `function PhotoMeta({ url }) {
   const entry = useCachedEntry(url);
@@ -422,7 +422,7 @@ const REACT_HOOKS: HookDef[] = [
   {
     id: "useCacheDownload",
     label: "useCacheDownload",
-    description: "Live progress for a single key - lazy emission + throttling.",
+    description: "Live progress for a single key - lazy emission + throttling. Returns DownloadState | null.",
     importLine: 'import { useCacheDownload } from "media-cache/react";',
     render: (v) => `function ProgressBar({ url }) {
   const dl = useCacheDownload(url${v ? `, { everyMs: 100 /* default */, deltaPercent: 0 /* default */ }` : `, { everyMs: 100 }`});
@@ -455,7 +455,7 @@ const REACT_HOOKS: HookDef[] = [
   render() {
     const { cachedMedia } = this.props;
     if (cachedMedia.loading) return <Spinner />;
-    return <img src={cachedMedia.src} alt="" />;
+    return <img src={cachedMedia.src ?? undefined} alt="" />;
   }
 }
 
@@ -463,19 +463,90 @@ export default withCachedMedia((p) => p.url)(Photo);`,
   },
 ];
 
-const PREACT_HOOKS: HookDef[] = REACT_HOOKS.map((h) => ({
-  ...h,
-  importLine: h.importLine?.replace(/"media-cache\/react"/, '"media-cache/preact"'),
-}));
+// Preact's bare hooks take `cache` explicitly (no React-style
+// context lookup) plus the runtime-hooks blob (`preact/hooks`) as
+// the trailing arg. The store/registry layer stays implicit — the
+// default per-cache CacheStore is used unless you wrap with
+// `<StoreProvider>` for advanced cases.
+const PREACT_HOOKS: HookDef[] = [
+  {
+    id: "useCachedMedia",
+    label: "useCachedMedia",
+    description: "Resolves to a render-ready { src, version, loading, error, status, entry }.",
+    importLine: 'import { useCachedMedia } from "media-cache/preact";\nimport * as hooks from "preact/hooks";',
+    render: () => `function CachedImage({ url }) {
+  const { src, loading, error } = useCachedMedia(cache, url, undefined, hooks);
+  if (loading) return <div>Loading\u2026</div>;
+  if (error) return <div>Failed: {error.message}</div>;
+  return <img src={src ?? undefined} alt="" />;
+}`,
+  },
+  {
+    id: "useCachedSrc",
+    label: "useCachedSrc",
+    description: "Just the resolved URL string - minimal re-renders.",
+    importLine: 'import { useCachedSrc } from "media-cache/preact";\nimport * as hooks from "preact/hooks";',
+    render: () => `function CachedImage({ url }) {
+  const src = useCachedSrc(cache, url, undefined, hooks);
+  return src ? <img src={src} alt="" /> : null;
+}`,
+  },
+  {
+    id: "useCachedEntry",
+    label: "useCachedEntry",
+    description: "Raw StoreEntry - durable fields plus { src, error }.",
+    importLine: 'import { useCachedEntry } from "media-cache/preact";\nimport * as hooks from "preact/hooks";',
+    render: () => `function PhotoMeta({ url }) {
+  const entry = useCachedEntry(cache, url, undefined, hooks);
+  if (!entry) return null;
+  return <span>{entry.size}\u00A0bytes</span>;
+}`,
+  },
+  {
+    id: "useCacheDownload",
+    label: "useCacheDownload",
+    description: "Live progress for a single key - lazy emission + throttling.",
+    importLine: 'import { useCacheDownload } from "media-cache/preact";\nimport * as hooks from "preact/hooks";',
+    render: (v) => `function ProgressBar({ url }) {
+  const dl = useCacheDownload(cache, url${v ? `, { everyMs: 100 /* default */, deltaPercent: 0 /* default */ }` : `, { everyMs: 100 }`}, hooks);
+  if (!dl || dl.status !== "downloading") return null;
+  return <progress value={dl.percent ?? 0} max={1} />;
+}`,
+  },
+  {
+    id: "useCacheState",
+    label: "useCacheState",
+    description: "Whole-CacheSnapshot subscription - use sparingly.",
+    importLine: 'import { useCacheState } from "media-cache/preact";\nimport * as hooks from "preact/hooks";',
+    render: () => `function CacheStats() {
+  const s = useCacheState(cache, hooks);
+  return <div>{s.metrics.cacheHits}\u00A0hits</div>;
+}`,
+  },
+  {
+    id: "withCachedMedia",
+    label: "withCachedMedia (HOC)",
+    description: "Class-component wrapper that injects { cachedMedia } as a prop.",
+    importLine: 'import { withCachedMedia } from "media-cache/preact";',
+    render: () => `class Photo extends Component {
+  render() {
+    const { cachedMedia } = this.props;
+    return <img src={cachedMedia.src ?? undefined} alt="" />;
+  }
+}
+
+export default withCachedMedia((p) => p.url)(Photo);`,
+  },
+];
 
 const RN_HOOKS: HookDef[] = [
   {
     id: "useCachedMedia",
     label: "useCachedMedia",
-    description: "Render-ready { src, loading, error, status } - takes the store as the first arg in RN.",
+    description: "Render-ready { src, loading, error, status } - resolves the backend from <CacheProvider>.",
     importLine: 'import { useCachedMedia } from "media-cache/react-native";',
     render: () => `function CachedImage({ url }) {
-  const { src, loading } = useCachedMedia(store, url);
+  const { src, loading } = useCachedMedia(url);
   if (loading) return <ActivityIndicator />;
   return <Image source={{ uri: src }} />;
 }`,
@@ -483,11 +554,11 @@ const RN_HOOKS: HookDef[] = [
   {
     id: "useCachedSrc",
     label: "useCachedSrc",
-    description: "Minimal-rerender variant - returns just the resolved URI.",
+    description: "Minimal-rerender variant - returns just the resolved URL string.",
     importLine: 'import { useCachedSrc } from "media-cache/react-native";',
     render: () => `function CachedImage({ url }) {
-  const uri = useCachedSrc(store, url);
-  return uri ? <Image source={{ uri }} /> : null;
+  const src = useCachedSrc(url);
+  return src ? <Image source={{ uri: src }} /> : null;
 }`,
   },
   {
@@ -496,7 +567,7 @@ const RN_HOOKS: HookDef[] = [
     description: "Live progress - lazy emission + throttling, identical to the web flavour.",
     importLine: 'import { useCacheDownload } from "media-cache/react-native";',
     render: (v) => `function ProgressBar({ url }) {
-  const dl = useCacheDownload(store, url${v ? `, { everyMs: 100 /* default */ }` : `, { everyMs: 100 }`});
+  const dl = useCacheDownload(url${v ? `, { everyMs: 100 /* default */ }` : `, { everyMs: 100 }`});
   if (!dl) return null;
   return <Text>{Math.round((dl.percent ?? 0) * 100)}%</Text>;
 }`,
@@ -507,7 +578,7 @@ const RN_HOOKS: HookDef[] = [
     description: "Raw StoreEntry - metadata access without firing a render on every download tick.",
     importLine: 'import { useCachedEntry } from "media-cache/react-native";',
     render: () => `function PhotoMeta({ url }) {
-  const entry = useCachedEntry(store, url);
+  const entry = useCachedEntry(url);
   return entry ? <Text>{entry.size} bytes</Text> : null;
 }`,
   },
@@ -517,7 +588,7 @@ const RN_HOOKS: HookDef[] = [
     description: "Whole CacheSnapshot - use for stats / debug surfaces.",
     importLine: 'import { useCacheState } from "media-cache/react-native";',
     render: () => `function CacheStats() {
-  const s = useCacheState(store);
+  const s = useCacheState();
   return <Text>{s.metrics.cacheHits}\u00A0hits</Text>;
 }`,
   },
@@ -525,7 +596,7 @@ const RN_HOOKS: HookDef[] = [
     id: "withCachedMedia",
     label: "withCachedMedia (HOC)",
     description: "Class-component wrapper for legacy RN screens.",
-    importLine: 'import { withCachedMedia, StoreProvider } from "media-cache/react-native";',
+    importLine: 'import { withCachedMedia, CacheProvider } from "media-cache/react-native";',
     render: () => `class Photo extends Component {
   render() {
     const { cachedMedia } = this.props;
@@ -535,7 +606,7 @@ const RN_HOOKS: HookDef[] = [
 
 export default withCachedMedia((p) => p.url)(Photo);
 
-// At the root: <StoreProvider value={store}>\u2026</StoreProvider>`,
+// At the root: <CacheProvider value={backend}>\u2026</CacheProvider>`,
   },
 ];
 
@@ -543,23 +614,23 @@ const VUE_HOOKS: HookDef[] = [
   {
     id: "useCachedMedia",
     label: "useCachedMedia",
-    description: "Composable that returns reactive { uri, loading, error }.",
-    importLine: 'import { useCachedMedia } from "media-cache/vue";',
+    description: "Composable that returns reactive refs { src, version, loading, error, status, entry }.",
+    importLine: 'import { useCachedMedia } from "media-cache/vue";\nimport * as vue from "vue";',
     render: () => `<script setup>
-const { uri, loading } = useCachedMedia("https://cdn.example.com/hero.jpg");
+const { src, loading } = useCachedMedia(cache, "https://cdn.example.com/hero.jpg", undefined, vue);
 </script>
 <template>
   <div v-if="loading">Loading\u2026</div>
-  <img v-else :src="uri" alt="Hero" />
+  <img v-else :src="src" alt="Hero" />
 </template>`,
   },
   {
     id: "useCachedSrc",
     label: "useCachedSrc",
     description: "Just the URL ref - cheaper re-renders.",
-    importLine: 'import { useCachedSrc } from "media-cache/vue";',
+    importLine: 'import { useCachedSrc } from "media-cache/vue";\nimport * as vue from "vue";',
     render: () => `<script setup>
-const src = useCachedSrc("https://cdn.example.com/hero.jpg");
+const src = useCachedSrc(cache, "https://cdn.example.com/hero.jpg", undefined, vue);
 </script>
 <template>
   <img v-if="src" :src="src" alt="" />
@@ -568,26 +639,38 @@ const src = useCachedSrc("https://cdn.example.com/hero.jpg");
   {
     id: "useCacheDownload",
     label: "useCacheDownload",
-    description: "Live progress for a single key.",
-    importLine: 'import { useCacheDownload } from "media-cache/vue";',
+    description: "Live progress for a single key. Returns Ref<DownloadState | null>.",
+    importLine: 'import { useCacheDownload } from "media-cache/vue";\nimport * as vue from "vue";',
     render: (v) => `<script setup>
-const dl = useCacheDownload(key${v ? `, { everyMs: 100 /* default */ }` : `, { everyMs: 100 }`});
+const dl = useCacheDownload(cache, key${v ? `, { everyMs: 100 /* default */ }` : `, { everyMs: 100 }`}, vue);
 </script>
 <template>
   <progress v-if="dl?.status === 'downloading'" :value="dl.percent ?? 0" max="1" />
+</template>`,
+  },
+  {
+    id: "useCachedEntry",
+    label: "useCachedEntry",
+    description: "Raw StoreEntry ref - durable fields plus { src, error }.",
+    importLine: 'import { useCachedEntry } from "media-cache/vue";\nimport * as vue from "vue";',
+    render: () => `<script setup>
+const entry = useCachedEntry(cache, key, undefined, vue);
+</script>
+<template>
+  <span v-if="entry">{{ entry.size }} bytes</span>
 </template>`,
   },
 ];
 
 const SOLID_HOOKS: HookDef[] = [
   {
-    id: "createCachedResource",
-    label: "createCachedResource",
-    description: "Solid-style resource that streams the resolved URL.",
-    importLine: 'import { createCachedResource } from "media-cache/solid";',
+    id: "createCachedMedia",
+    label: "createCachedMedia",
+    description: "Solid accessor returning { src, version, loading, error, status, entry }.",
+    importLine: 'import { createCachedMedia } from "media-cache/solid";',
     render: () => `function CachedImage(props) {
-  const [resource] = createCachedResource(() => props.url);
-  return <Show when={resource()}>{(r) => <img src={r().src} />}</Show>;
+  const media = createCachedMedia(() => props.url);
+  return <Show when={media().src}>{(src) => <img src={src()} />}</Show>;
 }`,
   },
   {
@@ -600,36 +683,136 @@ const SOLID_HOOKS: HookDef[] = [
   return <Show when={src()}>{(s) => <img src={s()} />}</Show>;
 }`,
   },
+  {
+    id: "createCacheDownload",
+    label: "createCacheDownload",
+    description: "Live progress - reactive accessor for a single key.",
+    importLine: 'import { createCacheDownload } from "media-cache/solid";',
+    render: (v) => `function ProgressBar(props) {
+  const dl = createCacheDownload(store, () => props.url${v ? `, () => ({ everyMs: 100 /* default */ })` : `, () => ({ everyMs: 100 })`});
+  return <Show when={dl()}>{(d) => <progress value={d().percent ?? 0} max={1} />}</Show>;
+}`,
+  },
+  {
+    id: "createCachedEntry",
+    label: "createCachedEntry",
+    description: "Raw StoreEntry accessor - durable fields plus { src, error }.",
+    importLine: 'import { createCachedEntry } from "media-cache/solid";',
+    render: () => `function PhotoMeta(props) {
+  const entry = createCachedEntry(store, () => props.url);
+  return <Show when={entry()}>{(e) => <span>{e().size} bytes</span>}</Show>;
+}`,
+  },
 ];
 
 const SVELTE_HOOKS: HookDef[] = [
   {
     id: "createCachedMediaStore",
     label: "createCachedMediaStore",
-    description: "Svelte store with { uri, loading, error }.",
+    description: "Svelte store with { src, version, loading, error, status, entry }.",
     importLine: 'import { createCachedMediaStore } from "media-cache/svelte";',
     render: () => `<script>
   const media = createCachedMediaStore(cache, "https://cdn.example.com/hero.jpg");
 </script>
 {#if $media.loading}
   <div>Loading\u2026</div>
-{:else}
-  <img src={$media.uri} alt="Hero" />
+{:else if $media.src}
+  <img src={$media.src} alt="Hero" />
 {/if}`,
+  },
+  {
+    id: "cachedSrc",
+    label: "cachedSrc (action)",
+    description: "Svelte action that wires the cache straight onto an <img> element.",
+    importLine: 'import { cachedSrc } from "media-cache/svelte";',
+    render: () => `<img use:cachedSrc={{ cache, url: "https://cdn.example.com/hero.jpg" }} alt="Hero" />`,
+  },
+  {
+    id: "createCacheDownloadStore",
+    label: "createCacheDownloadStore",
+    description: "Live progress store for a single key.",
+    importLine: 'import { createCacheDownloadStore } from "media-cache/svelte";',
+    render: (v) => `<script>
+  const dl = createCacheDownloadStore(store, key${v ? `, { everyMs: 100 /* default */ }` : `, { everyMs: 100 }`});
+</script>
+{#if $dl?.status === "downloading"}
+  <progress value={$dl.percent ?? 0} max="1" />
+{/if}`,
+  },
+  {
+    id: "createCachedEntryStore",
+    label: "createCachedEntryStore",
+    description: "Raw StoreEntry store - durable fields plus { src, error }.",
+    importLine: 'import { createCachedEntryStore } from "media-cache/svelte";',
+    render: () => `<script>
+  const entry = createCachedEntryStore(store, key);
+</script>
+{#if $entry}<span>{$entry.size} bytes</span>{/if}`,
   },
 ];
 
 const ANGULAR_HOOKS: HookDef[] = [
   {
-    id: "service-get",
-    label: "MediaCacheService.get()",
-    description: "Service method returns an Observable<{ uri, loading, error }>.",
+    id: "service-watchMedia",
+    label: "service.watchMedia()",
+    description: "Long-lived Observable<HandleState> with { src, version, loading, error, status, entry }.",
     importLine: 'import { MediaCacheService } from "media-cache/angular";',
     render: () => `@Component({
-  template: \`<img *ngIf="result$ | async as r" [src]="r.uri" />\`,
+  template: \`<img *ngIf="state$ | async as s" [src]="s.src" [attr.data-v]="s.version" />\`,
 })
 export class HeroComponent {
-  result$ = inject(MediaCacheService).get("https://cdn.example.com/hero.jpg");
+  state$ = inject(MediaCacheService).watchMedia("https://cdn.example.com/hero.jpg");
+}`,
+  },
+  {
+    id: "service-getLive",
+    label: "service.getLive()",
+    description: "One-shot Observable<HandleState> - completes on first non-loading emission.",
+    importLine: 'import { MediaCacheService } from "media-cache/angular";',
+    render: () => `@Component({
+  template: \`<img *ngIf="state$ | async as s" [src]="s.src" />\`,
+})
+export class HeroComponent {
+  state$ = inject(MediaCacheService).getLive("https://cdn.example.com/hero.jpg");
+}`,
+  },
+  {
+    id: "service-get",
+    label: "service.get()",
+    description: "Service method returns an Observable<CachedMedia> - one-shot resolve.",
+    importLine: 'import { MediaCacheService } from "media-cache/angular";',
+    render: () => `export class HeroComponent {
+  constructor(private svc: MediaCacheService) {
+    this.svc.get("https://cdn.example.com/hero.jpg").subscribe((media) => {
+      this.imgSrc = media.src;
+    });
+  }
+}`,
+  },
+  {
+    id: "service-download",
+    label: "service.download()",
+    description: "Live progress for a single key. Returns Observable<DownloadState | null>.",
+    importLine: 'import { MediaCacheService } from "media-cache/angular";',
+    render: (v) => `@Component({
+  template: \`<progress *ngIf="dl$ | async as d" [value]="d.percent ?? 0" max="1"></progress>\`,
+})
+export class ProgressBar {
+  dl$ = inject(MediaCacheService).download(this.url${v ? `, { everyMs: 100 /* default */ }` : `, { everyMs: 100 }`});
+  @Input() url!: string;
+}`,
+  },
+  {
+    id: "service-entry",
+    label: "service.entry()",
+    description: "Raw StoreEntry stream - durable fields plus { src, error }.",
+    importLine: 'import { MediaCacheService } from "media-cache/angular";',
+    render: () => `@Component({
+  template: \`<span *ngIf="entry$ | async as e">{{ e.size }} bytes</span>\`,
+})
+export class PhotoMeta {
+  entry$ = inject(MediaCacheService).entry(this.url);
+  @Input() url!: string;
 }`,
   },
 ];

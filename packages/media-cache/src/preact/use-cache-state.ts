@@ -1,21 +1,29 @@
 import {
   subscribeKeyThrottled,
-  type CacheStore,
   type CacheSnapshot,
   type DownloadState,
   type StoreEntry,
   type ResolveOptions,
   type SubscribeKeyOptions,
 } from "../state-store.js";
+import { getOrCreateDefaultStore } from "../cache-registry.js";
+import type { MediaCache } from "../types.js";
 import type { PreactHooks } from "./types.js";
 
 /**
- * Preact hook that subscribes to the CacheStore.
+ * Preact hook that subscribes to a cache's reactive store and
+ * re-renders when state changes. Resolves the store from `cache`
+ * via the lazy default-store registry — wrap a subtree with the HOC
+ * entrypoint's `<StoreProvider>` for advanced overrides.
+ *
+ * Without `hooks`, returns a static snapshot (SSR / non-hook
+ * contexts).
  */
 export function useCacheState(
-  store: CacheStore,
-  hooks?: PreactHooks
+  cache: MediaCache,
+  hooks?: PreactHooks,
 ): CacheSnapshot {
+  const store = getOrCreateDefaultStore(cache);
   if (!hooks) return store.getSnapshot();
 
   if (hooks.useSyncExternalStore) {
@@ -37,17 +45,18 @@ export function useCacheState(
 /**
  * Preact hook that tracks a single download by cache key.
  *
- * Subscribes via {@link CacheStore.subscribeKey} so the listener only
- * fires for events that touch this specific key. Pass `opts` to
- * coalesce re-renders ({@link SubscribeKeyOptions}); terminal state
- * transitions are passed through by default.
+ * Subscribes via {@link CacheStore.subscribeKey} so the listener
+ * only fires for events that touch this specific key. Pass `opts`
+ * to coalesce re-renders ({@link SubscribeKeyOptions}); terminal
+ * state transitions are passed through by default.
  */
 export function useCacheDownload(
-  store: CacheStore,
+  cache: MediaCache,
   key: string,
   opts?: SubscribeKeyOptions,
-  hooks?: PreactHooks
+  hooks?: PreactHooks,
 ): DownloadState | null {
+  const store = getOrCreateDefaultStore(cache);
   if (!hooks) return store.getDownload(key);
 
   const { useState, useEffect, useRef } = hooks;
@@ -66,19 +75,21 @@ export function useCacheDownload(
 
 /**
  * Reactive read of a single {@link StoreEntry}. Mirrors the React /
- * Vue / Solid / Svelte / Angular equivalents — see the React docstring
- * for the full contract.
+ * Vue / Solid / Svelte / Angular equivalents — see the React
+ * docstring for the full contract.
  *
- * Auto-triggers `store.resolve()` on mount if the entry isn't cached
- * and no download is in flight. Subscribes via
- * {@link CacheStore.subscribeKey} so other keys' events are skipped.
+ * Auto-triggers `store.resolve()` on mount if the entry isn't
+ * cached and no download is in flight. Subscribes via
+ * {@link CacheStore.subscribeKey} so other keys' events are
+ * skipped.
  */
 export function useCachedEntry(
-  store: CacheStore,
+  cache: MediaCache,
   urlOrKey: string | null | undefined,
   options?: ResolveOptions,
   hooks?: PreactHooks,
 ): StoreEntry | null {
+  const store = getOrCreateDefaultStore(cache);
   const explicitKey = options?.cacheKey ?? urlOrKey ?? null;
 
   if (!hooks) {

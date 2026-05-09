@@ -1,22 +1,36 @@
 import { useSyncExternalStore, useCallback, useEffect, useRef } from "react";
 import {
   subscribeKeyThrottled,
-  type CacheStore,
   type CacheSnapshot,
   type DownloadState,
   type StoreEntry,
   type ResolveOptions,
   type SubscribeKeyOptions,
 } from "../state-store.js";
+import type { CacheBindingOptions } from "../cache-registry.js";
+import { useCacheStoreContext } from "./context.js";
+
+export interface UseCachedEntryOptions
+  extends ResolveOptions,
+    CacheBindingOptions {}
+
+export interface UseCacheDownloadOptions
+  extends SubscribeKeyOptions,
+    CacheBindingOptions {}
 
 /**
- * React Native hook that subscribes to the CacheStore and re-renders
- * when cache state changes.
+ * React Native hook that subscribes to the backend's reactive
+ * store and re-renders when state changes.
  *
- * React Native ships React 18+ with useSyncExternalStore —
- * concurrent-mode safe, no tearing.
+ * The store is resolved automatically from the ambient
+ * `<CacheProvider>` (lazy per-backend singleton). Wrap a subtree
+ * with `<StoreProvider value={mock}>` to inject a custom store
+ * (rare; mostly useful in tests).
  */
-export function useCacheState(store: CacheStore): CacheSnapshot {
+export function useCacheState(
+  options?: CacheBindingOptions,
+): CacheSnapshot {
+  const store = useCacheStoreContext(options);
   return useSyncExternalStore(store.subscribe, store.getSnapshot);
 }
 
@@ -24,24 +38,21 @@ export function useCacheState(store: CacheStore): CacheSnapshot {
  * React Native hook that tracks a single download by cache key.
  *
  * Returns null if the key has no active or completed download.
+ * Subscribes via {@link CacheStore.subscribeKey} so the listener
+ * only fires for events that touch this specific key.
  *
- * Subscribes via {@link CacheStore.subscribeKey} so the listener only
- * fires for events that touch this specific key — events for other
- * keys are ignored at the dispatch layer and don't even trigger a
- * `getSnapshot()` call here.
- *
- * Pass `opts` to coalesce re-renders ({@link SubscribeKeyOptions}) —
- * useful for image grids where 60fps progress would otherwise rerender
- * the host on every chunk. Terminal state transitions are passed
- * through by default.
+ * Pass `options` (extends {@link SubscribeKeyOptions}) to coalesce
+ * re-renders — useful for image grids where 60fps progress would
+ * otherwise rerender the host on every chunk. Terminal state
+ * transitions are passed through by default.
  */
 export function useCacheDownload(
-  store: CacheStore,
   key: string,
-  opts?: SubscribeKeyOptions,
+  options?: UseCacheDownloadOptions,
 ): DownloadState | null {
-  const optsRef = useRef(opts);
-  optsRef.current = opts;
+  const store = useCacheStoreContext(options);
+  const optsRef = useRef(options);
+  optsRef.current = options;
 
   const subscribe = useCallback(
     (listener: () => void) =>
@@ -50,36 +61,34 @@ export function useCacheDownload(
   );
   const getSnapshot = useCallback(
     () => store.getDownload(key),
-    [store, key]
+    [store, key],
   );
   return useSyncExternalStore(subscribe, getSnapshot);
 }
 
 /**
- * Reactive hook that reads a {@link StoreEntry} for `urlOrKey` from the
- * store and auto-triggers `store.resolve()` if it isn't cached yet.
+ * Reactive hook that reads a {@link StoreEntry} for `urlOrKey`
+ * from the store and auto-triggers `store.resolve()` if it isn't
+ * cached yet.
  *
- * The returned shape is `CacheEntry` decorated with `src` (local file URI
- * once resolved) and `error` (last-known error message, persists across
- * renders until the next successful resolve).
+ * The returned shape is `CacheEntry` decorated with `src` (local
+ * file URI once resolved) and `error` (last-known error message).
+ * Live transient state (loading/percent/status) is **not** carried
+ * on the entry — read it off `useCacheDownload(key)` for granular
+ * progress, or use {@link useCachedMedia} for the bundled
+ * UI-friendly shape.
  *
- * Live transient state (loading/percent/status) is **not** carried on the
- * entry — read it off `useCacheDownload(store, key)` for granular progress,
- * or use {@link useCachedMedia} for the bundled UI-friendly shape.
- *
- * One `backend.get()` per URL; subsequent renders with the same URL hit the
- * snapshot path with zero bridge crossings.
+ * One `backend.get()` per URL; subsequent renders with the same
+ * URL hit the snapshot path with zero bridge crossings.
  */
 export function useCachedEntry(
-  store: CacheStore,
   urlOrKey: string | null | undefined,
-  options?: ResolveOptions,
+  options?: UseCachedEntryOptions,
 ): StoreEntry | null {
+  const store = useCacheStoreContext(options);
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
-  // Snapshot read targets a single keyed row, so subscribe to that
-  // key only — the store skips listener fan-out for unrelated keys.
   const explicitKey = options?.cacheKey ?? urlOrKey ?? null;
   const subscribe = useCallback(
     (listener: () => void) => {
@@ -100,11 +109,7 @@ export function useCachedEntry(
   useEffect(() => {
     if (!urlOrKey) return;
     const key = optionsRef.current?.cacheKey ?? urlOrKey;
-    // Already cached and complete → no work to do. Signed-URL refresh
-    // happens inside `store.resolve()` itself when needed.
     if (entry?.complete && entry.src) return;
-    // In flight from a previous render → let it finish; the snapshot will
-    // re-trigger this effect when downloadCompleted lands.
     const dl = store.getDownload(key);
     if (dl?.status === "downloading" || dl?.status === "pending") return;
     store.resolve(urlOrKey, optionsRef.current);

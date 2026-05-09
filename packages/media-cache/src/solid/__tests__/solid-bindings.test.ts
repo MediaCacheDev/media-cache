@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { createRoot } from "solid-js";
 import { createTestCache, createMockNetwork } from "../../testing.js";
-import { createCacheStore } from "../../state-store.js";
 import {
   MediaCacheContext,
   useMediaCacheContext,
@@ -12,6 +11,29 @@ import {
   createCacheState,
   createCacheDownload,
 } from "../index.js";
+import type { MediaCache } from "../../types.js";
+
+/**
+ * Run `fn` inside a `MediaCacheContext` Provider so that
+ * context-aware primitives resolve the cache. We invoke the
+ * Provider as a plain component function — Solid's Provider is a
+ * thin wrapper that pushes the value onto the owner's context map
+ * before rendering children.
+ */
+function withCache<T>(cache: MediaCache, fn: () => T): T {
+  let result!: T;
+  // `Provider` is a Component<{ value, children }> in Solid; calling
+  // it as a function inside the active owner pushes `cache` onto the
+  // owner's context map for the duration of `children` rendering.
+  CacheProvider({
+    value: cache,
+    children: (() => {
+      result = fn();
+      return null;
+    }) as unknown as never,
+  });
+  return result;
+}
 
 describe("Solid bindings", () => {
   let cache: ReturnType<typeof createTestCache>;
@@ -65,30 +87,26 @@ describe("Solid bindings", () => {
   describe("createCacheState", () => {
     it("subscribes to CacheStore and returns snapshot accessor", () => {
       createRoot((dispose) => {
-        const store = createCacheStore(cache);
-        const snapshot = createCacheState(store);
-
-        expect(snapshot()).toBeDefined();
-        expect(snapshot().metrics).toBeDefined();
-        expect(snapshot().downloads).toBeDefined();
-        expect(snapshot().entries).toBeDefined();
-
-        store.destroy();
+        withCache(cache, () => {
+          const snapshot = createCacheState();
+          expect(snapshot()).toBeDefined();
+          expect(snapshot().metrics).toBeDefined();
+          expect(snapshot().downloads).toBeDefined();
+          expect(snapshot().entries).toBeDefined();
+        });
         dispose();
       });
     });
 
     it("snapshot contains metrics with expected shape", () => {
       createRoot((dispose) => {
-        const store = createCacheStore(cache);
-        const snapshot = createCacheState(store);
-        const m = snapshot().metrics;
-
-        expect(typeof m.cacheHits).toBe("number");
-        expect(typeof m.cacheMisses).toBe("number");
-        expect(typeof m.totalRequests).toBe("number");
-
-        store.destroy();
+        withCache(cache, () => {
+          const snapshot = createCacheState();
+          const m = snapshot().metrics;
+          expect(typeof m.cacheHits).toBe("number");
+          expect(typeof m.cacheMisses).toBe("number");
+          expect(typeof m.totalRequests).toBe("number");
+        });
         dispose();
       });
     });
@@ -97,24 +115,20 @@ describe("Solid bindings", () => {
   describe("createCacheDownload", () => {
     it("returns null for unknown download key", () => {
       createRoot((dispose) => {
-        const store = createCacheStore(cache);
-        const dl = createCacheDownload(store, () => "nonexistent");
-
-        expect(dl()).toBeNull();
-
-        store.destroy();
+        withCache(cache, () => {
+          const dl = createCacheDownload(() => "nonexistent");
+          expect(dl()).toBeNull();
+        });
         dispose();
       });
     });
 
     it("returns null for empty key", () => {
       createRoot((dispose) => {
-        const store = createCacheStore(cache);
-        const dl = createCacheDownload(store, () => "");
-
-        expect(dl()).toBeNull();
-
-        store.destroy();
+        withCache(cache, () => {
+          const dl = createCacheDownload(() => "");
+          expect(dl()).toBeNull();
+        });
         dispose();
       });
     });

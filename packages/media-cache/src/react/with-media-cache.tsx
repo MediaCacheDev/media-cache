@@ -40,18 +40,13 @@
  */
 import {
   Component,
-  createContext,
   forwardRef,
-  useContext,
   type ComponentType,
   type ForwardRefExoticComponent,
   type PropsWithoutRef,
   type RefAttributes,
 } from "react";
-import type {
-  MediaCache,
-  CacheRequestOptions,
-} from "../types.js";
+import type { MediaCache } from "../types.js";
 import type {
   CacheStore,
   CacheSnapshot,
@@ -60,49 +55,28 @@ import type {
   ResolveOptions,
   SubscribeKeyOptions,
 } from "../state-store.js";
-import { useMediaCacheContext } from "./context.js";
+import {
+  useMediaCacheContext,
+  useCacheStoreContext,
+  CacheStoreContext,
+  StoreProvider,
+} from "./context.js";
 import {
   useCachedMedia,
   useCachedSrc,
   type UseCachedMediaResult,
+  type UseCachedMediaOptions,
 } from "./use-cached-media.js";
 import {
   useCacheState,
   useCacheDownload,
   useCachedEntry,
+  type UseCachedEntryOptions,
+  type UseCacheDownloadOptions,
 } from "./use-cache-state.js";
 
-// ─── CacheStore context ──────────────────────────────────────
-
-/**
- * React context that supplies a {@link CacheStore} instance to
- * descendants. Used by the store-shaped HOCs ({@link withCacheState},
- * {@link withCachedEntry}, {@link withCacheDownload}). Mirrors the
- * existing {@link MediaCacheContext} pattern for the cache itself.
- *
- * ```tsx
- * <MediaCacheProvider value={cache}>
- *   <StoreProvider value={store}>
- *     <App />
- *   </StoreProvider>
- * </MediaCacheProvider>
- * ```
- */
-export const CacheStoreContext = createContext<CacheStore | null>(null);
-
-/** Convenience alias matching the existing `CacheProvider` naming. */
-export const StoreProvider = CacheStoreContext.Provider;
-
-function useCacheStoreContext(): CacheStore {
-  const store = useContext(CacheStoreContext);
-  if (!store) {
-    throw new Error(
-      "[MediaCache] No StoreProvider found. " +
-        "Wrap your component tree with <StoreProvider value={store}>.",
-    );
-  }
-  return store;
-}
+// Re-export so the HOC entrypoint stays a one-stop import.
+export { CacheStoreContext, StoreProvider };
 
 // ─── Helpers ─────────────────────────────────────────────────
 
@@ -165,17 +139,16 @@ export function withCacheStore<P extends object>(
 // ─── withCacheState ──────────────────────────────────────────
 
 /**
- * Injects `cacheState: CacheSnapshot` from the nearest
- * {@link StoreProvider} and re-renders when it changes. Backed by
- * {@link useCacheState} — same global subscription semantics.
+ * Injects `cacheState: CacheSnapshot` and re-renders when it
+ * changes. Backed by {@link useCacheState} — resolves the store
+ * automatically from the ambient {@link CacheProvider}.
  */
 export function withCacheState<P extends object>(
   Wrapped: ComponentType<P & { cacheState: CacheSnapshot }>,
 ): ForwardRefExoticComponent<PropsWithoutRef<P> & RefAttributes<unknown>> {
   const C = forwardRef<unknown, P>((props, ref) => {
     const p = props as P;
-    const store = useCacheStoreContext();
-    const cacheState = useCacheState(store);
+    const cacheState = useCacheState();
     return (
       <Wrapped {...p} cacheState={cacheState} ref={ref} />
     );
@@ -201,7 +174,7 @@ export function withCacheState<P extends object>(
  */
 export function withCachedMedia<P extends object>(
   url: ValueOrSelector<P, string | null | undefined>,
-  options?: ValueOrSelector<P, CacheRequestOptions | undefined>,
+  options?: ValueOrSelector<P, UseCachedMediaOptions | undefined>,
 ) {
   return function wrap(
     Wrapped: ComponentType<P & { cachedMedia: UseCachedMediaResult }>,
@@ -229,7 +202,7 @@ export function withCachedMedia<P extends object>(
  */
 export function withCachedSrc<P extends object>(
   url: ValueOrSelector<P, string | null | undefined>,
-  options?: ValueOrSelector<P, CacheRequestOptions | undefined>,
+  options?: ValueOrSelector<P, UseCachedMediaOptions | undefined>,
 ) {
   return function wrap(
     Wrapped: ComponentType<P & { cachedSrc: string | null }>,
@@ -258,17 +231,16 @@ export function withCachedSrc<P extends object>(
  */
 export function withCachedEntry<P extends object>(
   urlOrKey: ValueOrSelector<P, string | null | undefined>,
-  options?: ValueOrSelector<P, ResolveOptions | undefined>,
+  options?: ValueOrSelector<P, UseCachedEntryOptions | undefined>,
 ) {
   return function wrap(
     Wrapped: ComponentType<P & { cachedEntry: StoreEntry | null }>,
   ): ForwardRefExoticComponent<PropsWithoutRef<P> & RefAttributes<unknown>> {
     const C = forwardRef<unknown, P>((props, ref) => {
       const p = props as P;
-      const store = useCacheStoreContext();
       const key = resolve(urlOrKey, p);
       const opts = options !== undefined ? resolve(options, p) : undefined;
-      const cachedEntry = useCachedEntry(store, key, opts);
+      const cachedEntry = useCachedEntry(key, opts);
       return (
         <Wrapped {...p} cachedEntry={cachedEntry} ref={ref} />
       );
@@ -283,8 +255,8 @@ export function withCachedEntry<P extends object>(
 /**
  * HOC factory that injects `cacheDownload: DownloadState | null` for
  * the key produced by the selector. Backed by
- * {@link useCacheDownload} — accepts the same
- * {@link SubscribeKeyOptions} for re-render coalescing.
+ * {@link useCacheDownload} — accepts the same throttle options
+ * as the underlying hook.
  *
  * ```tsx
  * const Wrapped = withCacheDownload<Props>(
@@ -295,17 +267,16 @@ export function withCachedEntry<P extends object>(
  */
 export function withCacheDownload<P extends object>(
   key: ValueOrSelector<P, string>,
-  opts?: ValueOrSelector<P, SubscribeKeyOptions | undefined>,
+  opts?: ValueOrSelector<P, UseCacheDownloadOptions | undefined>,
 ) {
   return function wrap(
     Wrapped: ComponentType<P & { cacheDownload: DownloadState | null }>,
   ): ForwardRefExoticComponent<PropsWithoutRef<P> & RefAttributes<unknown>> {
     const C = forwardRef<unknown, P>((props, ref) => {
       const p = props as P;
-      const store = useCacheStoreContext();
       const k = resolve(key, p);
       const o = opts !== undefined ? resolve(opts, p) : undefined;
-      const cacheDownload = useCacheDownload(store, k, o);
+      const cacheDownload = useCacheDownload(k, o);
       return (
         <Wrapped {...p} cacheDownload={cacheDownload} ref={ref} />
       );

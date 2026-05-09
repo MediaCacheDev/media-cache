@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createTestCache, createMockNetwork } from "../../testing.js";
-import { createCacheStore } from "../../state-store.js";
 import {
   createCachedMediaStore,
   createCacheStateStore,
@@ -108,8 +107,7 @@ describe("Svelte bindings", () => {
 
   describe("createCacheStateStore", () => {
     it("wraps CacheStore as a Svelte-compatible readable", async () => {
-      const cacheStore = createCacheStore(cache);
-      const store = createCacheStateStore(cacheStore);
+      const store = createCacheStateStore(cache);
       const snapshots: any[] = [];
 
       const unsub = store.subscribe((s) => snapshots.push(s));
@@ -123,7 +121,6 @@ describe("Svelte bindings", () => {
       }, { timeout: 1000 });
 
       unsub();
-      cacheStore.destroy();
     });
   });
 });

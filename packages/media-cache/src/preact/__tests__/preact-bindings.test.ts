@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createTestCache, createMockNetwork } from "../../testing.js";
-import { createCacheStore } from "../../state-store.js";
 import {
   useCachedMedia,
   useCacheState,
@@ -35,20 +34,16 @@ describe("Preact bindings", () => {
 
   describe("useCacheState (no hooks — snapshot mode)", () => {
     it("returns current snapshot without hooks", () => {
-      const store = createCacheStore(cache);
-      const snap = useCacheState(store);
+      const snap = useCacheState(cache);
       expect(snap.metrics).toBeDefined();
       expect(snap.downloads).toBeDefined();
-      store.destroy();
     });
   });
 
   describe("useCacheDownload (no hooks — snapshot mode)", () => {
     it("returns null for unknown download key", () => {
-      const store = createCacheStore(cache);
-      const dl = useCacheDownload(store, "nonexistent");
+      const dl = useCacheDownload(cache, "nonexistent");
       expect(dl).toBeNull();
-      store.destroy();
     });
   });
 

@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
+import React from "react";
 import { useCachedEntry } from "../use-cache-state.js";
+import { StoreProvider } from "../context.js";
 import type { CacheStore, CacheSnapshot, StoreEntry, DownloadState } from "../../state-store.js";
 
 // ─── Helpers ───────────────────────────────────────────────
@@ -102,22 +104,25 @@ describe("useCachedEntry", () => {
     store = createMockStore();
   });
 
+  const wrapper = (props: { children: React.ReactNode }): React.ReactElement =>
+    React.createElement(StoreProvider, { value: store }, props.children);
+
   it("returns null when urlOrKey is null", () => {
-    const { result } = renderHook(() => useCachedEntry(store, null));
+    const { result } = renderHook(() => useCachedEntry(null), { wrapper });
 
     expect(result.current).toBeNull();
     expect(store.resolve).not.toHaveBeenCalled();
   });
 
   it("returns null when urlOrKey is undefined", () => {
-    const { result } = renderHook(() => useCachedEntry(store, undefined));
+    const { result } = renderHook(() => useCachedEntry(undefined), { wrapper });
 
     expect(result.current).toBeNull();
     expect(store.resolve).not.toHaveBeenCalled();
   });
 
   it("triggers store.resolve() on mount for an uncached URL", () => {
-    renderHook(() => useCachedEntry(store, "https://cdn/photo.jpg"));
+    renderHook(() => useCachedEntry("https://cdn/photo.jpg"), { wrapper });
 
     expect(store.resolve).toHaveBeenCalledWith(
       "https://cdn/photo.jpg",
@@ -135,9 +140,7 @@ describe("useCachedEntry", () => {
       }),
     });
 
-    renderHook(() =>
-      useCachedEntry(store, "https://cdn/photo.jpg", { cacheKey: "photo.jpg" }),
-    );
+    renderHook(() => useCachedEntry("https://cdn/photo.jpg", { cacheKey: "photo.jpg" }), { wrapper });
 
     expect(store.resolve).not.toHaveBeenCalled();
   });
@@ -153,15 +156,13 @@ describe("useCachedEntry", () => {
       startedAt: Date.now(),
     });
 
-    renderHook(() => useCachedEntry(store, "https://cdn/resolving.jpg"));
+    renderHook(() => useCachedEntry("https://cdn/resolving.jpg"), { wrapper });
 
     expect(store.resolve).not.toHaveBeenCalled();
   });
 
   it("returns updated entry after store emits changes", () => {
-    const { result } = renderHook(() =>
-      useCachedEntry(store, "https://cdn/update.jpg"),
-    );
+    const { result } = renderHook(() => useCachedEntry("https://cdn/update.jpg"), { wrapper });
 
     expect(result.current).toBeNull();
 
@@ -193,9 +194,7 @@ describe("useCachedEntry", () => {
       tags: ["photos"],
     };
 
-    renderHook(() =>
-      useCachedEntry(store, "https://cdn/opts.jpg", options),
-    );
+    renderHook(() => useCachedEntry("https://cdn/opts.jpg", options), { wrapper });
 
     expect(store.resolve).toHaveBeenCalledWith(
       "https://cdn/opts.jpg",

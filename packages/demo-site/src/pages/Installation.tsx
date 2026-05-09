@@ -212,26 +212,30 @@ function generateUsageExample(selections: Record<string, number>): string {
       return `import { useCachedMedia } from "media-cache/react";
 
 function HeroImage() {
-  const { uri, loading, error } = useCachedMedia(
+  const { src, loading, error } = useCachedMedia(
     "https://cdn.example.com/hero.jpg"
   );
   if (loading) return <div>Loading...</div>;
   if (error) return <div>Error: {error.message}</div>;
-  return <img src={uri} alt="Hero" />;
+  return <img src={src ?? undefined} alt="Hero" />;
 }`;
 
     case "vue":
       return `<script setup>
 import { useCachedMedia } from "media-cache/vue";
+import * as vue from "vue";
 
-const { uri, loading } = useCachedMedia(
-  "https://cdn.example.com/hero.jpg"
+const { src, loading } = useCachedMedia(
+  cache,
+  "https://cdn.example.com/hero.jpg",
+  undefined,
+  vue
 );
 </script>
 
 <template>
   <div v-if="loading">Loading...</div>
-  <img v-else :src="uri" alt="Hero" />
+  <img v-else :src="src" alt="Hero" />
 </template>`;
 
     case "svelte":
@@ -245,19 +249,23 @@ const media = createCachedMediaStore(cache,
 
 {#if $media.loading}
   <div>Loading...</div>
-{:else}
-  <img src={$media.uri} alt="Hero" />
+{:else if $media.src}
+  <img src={$media.src} alt="Hero" />
 {/if}`;
 
     case "preact":
       return `import { useCachedMedia } from "media-cache/preact";
+import * as hooks from "preact/hooks";
 
 function HeroImage() {
-  const { uri, loading } = useCachedMedia(
-    "https://cdn.example.com/hero.jpg"
+  const { src, loading } = useCachedMedia(
+    cache,
+    "https://cdn.example.com/hero.jpg",
+    undefined,
+    hooks
   );
   if (loading) return <div>Loading...</div>;
-  return <img src={uri} alt="Hero" />;
+  return <img src={src ?? undefined} alt="Hero" />;
 }`;
 
     default:

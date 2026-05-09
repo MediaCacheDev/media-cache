@@ -1,20 +1,24 @@
 import {
   subscribeKeyThrottled,
-  type CacheStore,
   type CacheSnapshot,
   type DownloadState,
   type StoreEntry,
   type ResolveOptions,
   type SubscribeKeyOptions,
 } from "../state-store.js";
+import { getOrCreateDefaultStore } from "../cache-registry.js";
+import type { MediaCache } from "../types.js";
 import type { Readable } from "./types.js";
 
 /**
- * Svelte readable store for CacheSnapshot state.
+ * Svelte readable store for CacheSnapshot state. Resolves the
+ * underlying reactive store from `cache` via the lazy default-store
+ * registry — no need to instantiate one yourself.
  */
 export function createCacheStateStore(
-  store: CacheStore
+  cache: MediaCache,
 ): Readable<CacheSnapshot> {
+  const store = getOrCreateDefaultStore(cache);
   return {
     subscribe(run: (value: CacheSnapshot) => void): () => void {
       run(store.getSnapshot());
@@ -26,29 +30,27 @@ export function createCacheStateStore(
 }
 
 /**
- * Svelte readable store that tracks a single download by cache key.
+ * Svelte readable store that tracks a single download by cache
+ * key.
  *
  * Emits the latest {@link DownloadState} (or `null` if no download
- * exists for this key) every time the store fires an event for this
- * key. Backed by {@link CacheStore.subscribeKey} — events for other
- * keys are skipped at the dispatch layer.
+ * exists for this key) every time the store fires an event for
+ * this key. Backed by {@link CacheStore.subscribeKey} — events for
+ * other keys are skipped at the dispatch layer.
  *
  * ```svelte
  * <script>
- *   const dl = createCacheDownloadStore(store, url);
+ *   const dl = createCacheDownloadStore(cache, url);
  * </script>
  * <progress value={$dl?.percent ?? 0} max="1" />
  * ```
- *
- * Cross-framework parity with `useCacheDownload` (React / Preact / RN
- * / Vue), `createCacheDownload` (Solid), and `service.download()`
- * (Angular).
  */
 export function createCacheDownloadStore(
-  store: CacheStore,
+  cache: MediaCache,
   key: string,
   opts?: SubscribeKeyOptions,
 ): Readable<DownloadState | null> {
+  const store = getOrCreateDefaultStore(cache);
   return {
     subscribe(run: (value: DownloadState | null) => void): () => void {
       run(store.getDownload(key));
@@ -60,23 +62,18 @@ export function createCacheDownloadStore(
 }
 
 /**
- * Svelte readable store that emits the latest {@link StoreEntry} for
- * `urlOrKey`. Auto-triggers `store.resolve()` on first subscribe if
- * no entry exists yet and no download is in flight — same auto-fetch
- * contract as {@link createCachedMediaStore} but exposes the *raw*
- * store row instead of a render-ready shape.
- *
- * Backed by {@link CacheStore.subscribeKey}.
- *
- * Cross-framework parity with `useCachedEntry` (React / Preact / RN /
- * Vue), `createCachedEntry` (Solid), and `service.entry()`
- * (Angular).
+ * Svelte readable store that emits the latest {@link StoreEntry}
+ * for `urlOrKey`. Auto-triggers `store.resolve()` on first
+ * subscribe if no entry exists yet and no download is in flight —
+ * same auto-fetch contract as {@link createCachedMediaStore} but
+ * exposes the *raw* store row instead of a render-ready shape.
  */
 export function createCachedEntryStore(
-  store: CacheStore,
+  cache: MediaCache,
   urlOrKey: string,
   options?: ResolveOptions,
 ): Readable<StoreEntry | null> {
+  const store = getOrCreateDefaultStore(cache);
   const key = options?.cacheKey ?? urlOrKey;
 
   return {
@@ -86,8 +83,6 @@ export function createCachedEntryStore(
       const current = get();
       run(current);
 
-      // Auto-fetch on first subscribe — dedup'd by key inside
-      // `store.resolve()` so concurrent subscribers don't duplicate.
       if (!(current?.complete && current.src)) {
         const dl = store.getDownload(key);
         if (dl?.status !== "downloading" && dl?.status !== "pending") {

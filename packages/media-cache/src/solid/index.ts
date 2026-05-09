@@ -1,4 +1,12 @@
-export { CacheProvider, useMediaCacheContext, MediaCacheContext } from "./context.js";
+export {
+  CacheProvider,
+  StoreProvider,
+  useMediaCacheContext,
+  useResolvedCache,
+  useCacheStoreContext,
+  MediaCacheContext,
+  CacheStoreContext,
+} from "./context.js";
 export { createCachedMedia, createCachedSrc } from "./use-cached-media.js";
 export { createCachedVideo } from "./use-cached-video.js";
 export { createVideoStream } from "./use-video-stream.js";
@@ -9,7 +17,21 @@ export {
   createCachedEntry,
 } from "./use-cache-state.js";
 
-export type { CachedMediaState, CachedMediaStatus } from "./use-cached-media.js";
+export type {
+  CachedMediaState,
+  CachedMediaStatus,
+  CreateCachedMediaOptions,
+} from "./use-cached-media.js";
+export type {
+  CreateCachedEntryOptions,
+  CreateCacheDownloadOptions,
+} from "./use-cache-state.js";
+export type {
+  CacheRegistry,
+  CacheName,
+  CacheProviderValue,
+  CacheBindingOptions,
+} from "../cache-registry.js";
 export type { CachedVideoState } from "./use-cached-video.js";
 export type {
   VideoStreamOptions,
