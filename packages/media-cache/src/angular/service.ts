@@ -26,8 +26,15 @@ import type {
   CacheStats,
   HandleState,
 } from "../types.js";
-import type { CacheStore, CacheSnapshot, DownloadState } from "../state-store.js";
-import { createCacheStore } from "../state-store.js";
+import type {
+  CacheStore,
+  CacheSnapshot,
+  DownloadState,
+  StoreEntry,
+  ResolveOptions,
+  SubscribeKeyOptions,
+} from "../state-store.js";
+import { createCacheStore, subscribeKeyThrottled } from "../state-store.js";
 import { CacheObservable } from "./observable.js";
 
 export const MEDIA_CACHE_TOKEN = "MEDIA_CACHE";
@@ -168,6 +175,71 @@ export class MediaCacheService {
       observer.next?.(this._store.getSnapshot());
       const unsub = this._store.subscribe(() => {
         observer.next?.(this._store.getSnapshot());
+      });
+      return { unsubscribe: unsub };
+    });
+  }
+
+  /**
+   * Observable that emits the latest {@link DownloadState} for `key`
+   * (or `null` if no download exists for this key) every time the
+   * store fires an event for this key.
+   *
+   * Backed by {@link CacheStore.subscribeKey} — events for unrelated
+   * keys are skipped at the dispatch layer, so this observable stays
+   * quiet for everything except `key`.
+   *
+   * Cross-framework parity with `useCacheDownload` (React / Preact /
+   * RN / Vue), `createCacheDownload` (Solid), and
+   * `createCacheDownloadStore` (Svelte).
+   */
+  download(
+    key: string,
+    opts?: SubscribeKeyOptions,
+  ): CacheObservable<DownloadState | null> {
+    return new CacheObservable((observer) => {
+      observer.next?.(this._store.getDownload(key));
+      const unsub = subscribeKeyThrottled(this._store, key, () => {
+        observer.next?.(this._store.getDownload(key));
+      }, opts);
+      return { unsubscribe: unsub };
+    });
+  }
+
+  /**
+   * Observable that emits the latest {@link StoreEntry} for
+   * `urlOrKey`. Auto-triggers `store.resolve()` on first subscribe if
+   * no entry exists yet and no download is in flight — same auto-fetch
+   * contract as {@link watchMedia} but exposes the *raw* store row
+   * (size, etag, expiresAt, pinned, tags, score, …) instead of a
+   * render-ready shape.
+   *
+   * Backed by {@link CacheStore.subscribeKey}.
+   *
+   * Cross-framework parity with `useCachedEntry` (React / Preact / RN
+   * / Vue), `createCachedEntry` (Solid), and `createCachedEntryStore`
+   * (Svelte).
+   */
+  entry(urlOrKey: string, options?: ResolveOptions): CacheObservable<StoreEntry | null> {
+    const key = options?.cacheKey ?? urlOrKey;
+
+    return new CacheObservable((observer) => {
+      const get = (): StoreEntry | null =>
+        this._store.getSnapshot().entries[key] ?? null;
+      const current = get();
+      observer.next?.(current);
+
+      // Auto-fetch on first subscribe — `store.resolve()` dedupes
+      // concurrent in-flight requests by key.
+      if (!(current?.complete && current.src)) {
+        const dl = this._store.getDownload(key);
+        if (dl?.status !== "downloading" && dl?.status !== "pending") {
+          this._store.resolve(urlOrKey, options);
+        }
+      }
+
+      const unsub = this._store.subscribeKey(key, () => {
+        observer.next?.(get());
       });
       return { unsubscribe: unsub };
     });

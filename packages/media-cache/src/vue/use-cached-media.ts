@@ -103,3 +103,24 @@ export function useCachedMedia(
     refresh: () => { if (lastUrl) doFetch(lastUrl); },
   };
 }
+
+/**
+ * Convenience composable — same flow as {@link useCachedMedia} but
+ * returns just the resolved-URL ref (`null` while resolving). Drop
+ * straight into a template binding:
+ *
+ * ```vue
+ * <img :src="cachedSrc" />
+ * ```
+ *
+ * Cross-framework parity with `useCachedSrc` (React, Preact, RN),
+ * `createCachedSrc` (Solid), and `cachedSrc` (Svelte action).
+ */
+export function useCachedSrc(
+  cache: MediaCache,
+  url: string | Ref<string>,
+  options?: CacheRequestOptions,
+  vue?: VueApi,
+): Ref<string | null> {
+  return useCachedMedia(cache, url, options, vue).src;
+}

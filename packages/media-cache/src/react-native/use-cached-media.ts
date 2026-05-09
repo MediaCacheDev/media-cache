@@ -200,3 +200,20 @@ export function useCachedMedia(
     [src, version, loading, status, error, cachedMedia, refresh],
   );
 }
+
+/**
+ * Convenience hook — same flow as {@link useCachedMedia} but returns
+ * just the resolved URL (or `null` while resolving). Saves a destructure
+ * for the common `<Image source={{ uri: cachedSrc }} />` case where only
+ * the URL is needed.
+ *
+ * Cross-framework parity with `useCachedSrc` (React, Preact, Vue),
+ * `createCachedSrc` (Solid), and `cachedSrc` (Svelte action).
+ */
+export function useCachedSrc(
+  store: CacheStore,
+  url: string | null | undefined,
+  options?: ResolveOptions,
+): string | null {
+  return useCachedMedia(store, url, options).src;
+}

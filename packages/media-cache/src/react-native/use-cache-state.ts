@@ -1,5 +1,13 @@
 import { useSyncExternalStore, useCallback, useEffect, useRef } from "react";
-import type { CacheStore, CacheSnapshot, DownloadState, StoreEntry, ResolveOptions } from "../state-store.js";
+import {
+  subscribeKeyThrottled,
+  type CacheStore,
+  type CacheSnapshot,
+  type DownloadState,
+  type StoreEntry,
+  type ResolveOptions,
+  type SubscribeKeyOptions,
+} from "../state-store.js";
 
 /**
  * React Native hook that subscribes to the CacheStore and re-renders
@@ -21,13 +29,23 @@ export function useCacheState(store: CacheStore): CacheSnapshot {
  * fires for events that touch this specific key — events for other
  * keys are ignored at the dispatch layer and don't even trigger a
  * `getSnapshot()` call here.
+ *
+ * Pass `opts` to coalesce re-renders ({@link SubscribeKeyOptions}) —
+ * useful for image grids where 60fps progress would otherwise rerender
+ * the host on every chunk. Terminal state transitions are passed
+ * through by default.
  */
 export function useCacheDownload(
   store: CacheStore,
-  key: string
+  key: string,
+  opts?: SubscribeKeyOptions,
 ): DownloadState | null {
+  const optsRef = useRef(opts);
+  optsRef.current = opts;
+
   const subscribe = useCallback(
-    (listener: () => void) => store.subscribeKey(key, listener),
+    (listener: () => void) =>
+      subscribeKeyThrottled(store, key, listener, optsRef.current),
     [store, key],
   );
   const getSnapshot = useCallback(

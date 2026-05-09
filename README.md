@@ -36,6 +36,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
 - [Quick Start — C++ (Desktop)](#quick-start--c-desktop)
 - [Quick Start — Electron](#quick-start--electron)
 - [Handle — `cache.get(...)` cross-platform surface](#handle--cacheget-cross-platform-surface)
+- [Hook layering — picking the right reactive primitive](#hook-layering--picking-the-right-reactive-primitive)
 - [Third-Party Image Library Integration](#third-party-image-library-integration)
 - [Service Worker](#service-worker)
   - [Setup](#setup-3-steps)
@@ -1946,6 +1947,125 @@ off();
   adapter didn't track in-flight handles by key. They now reach into
   the JS core's `DownloadHandle.cancel()` / `.setPriority(...)` so
   behaviour matches iOS / Android.
+
+---
+
+## Hook layering — picking the right reactive primitive
+
+Every JS framework binding exposes the same five reactive primitives. They
+form a small layer cake — pick the one that matches the *shape of state
+you actually care about*, and the binding handles the rest:
+
+| Layer | Returns | Use when… |
+|---|---|---|
+| **Render-ready** | `{ src, version, loading, status, error, entry, refresh, cancel }` | The 95% case — you want to drop a URL straight into `<img>` / `<Image>` / `<video>` and re-render on cache mutations / SWR revalidation |
+| **URL only** | `string \| null` | You only need the resolved URL string and don't care about loading / error UI (e.g. background image, srcset entry) |
+| **Raw entry** | `StoreEntry \| null` | Cache-management UIs that need raw row metadata: `size`, `etag`, `expiresAt`, `pinned`, `tags`, `score`, `lastAccessedAt`, etc. |
+| **Live download** | `DownloadState \| null` | Live progress for one key (progress bars, ETAs, cancel buttons) without subscribing to the whole snapshot |
+| **Whole snapshot** | `CacheSnapshot` | Whole-snapshot consumers: Redux/Zustand/MobX projections, dashboards, debug panels |
+
+Per-framework names (same primitives, framework-idiomatic naming):
+
+| Layer | React / Preact / RN / Vue | Solid | Svelte | Angular |
+|---|---|---|---|---|
+| Render-ready | `useCachedMedia(url)` | `createCachedMedia(url)` | `createCachedMediaStore(cache, url)` | `service.watchMedia(url)` |
+| URL only | `useCachedSrc(url)` | `createCachedSrc(url)` | `cachedSrc` (action) | `service.getLive(url).pipe(map(s => s.src))` |
+| Raw entry | `useCachedEntry(store, key)` | `createCachedEntry(store, () => key)` | `createCachedEntryStore(store, key)` | `service.entry(key)` |
+| Live download | `useCacheDownload(store, key)` | `createCacheDownload(store, () => key)` | `createCacheDownloadStore(store, key)` | `service.download(key)` |
+| Whole snapshot | `useCacheState(store)` | `createCacheState(store)` | `createCacheStateStore(store)` | `service.state()` |
+
+A few notes:
+
+- **Render-ready vs URL only**: `useCachedSrc` is just `useCachedMedia(url).src`
+  — saves a destructure. Use whichever reads better.
+- **Render-ready vs raw entry**: `useCachedMedia` returns a UI-friendly
+  `{ src, version, status, ... }` derived from the underlying handle/store
+  state. `useCachedEntry` returns the *durable* `StoreEntry` row exactly as
+  the cache index holds it — same fields you'd see from `cache.list()`.
+  `useCachedMedia` is built on top of the same reactive store, so they
+  stay in sync.
+- **Live download vs render-ready**: `useCacheDownload` is download-state
+  only: `{ status: "downloading" | "complete" | "failed" | "cancelled",
+  bytesReceived, totalBytes, percent, eta }`. Use it next to a
+  `useCachedMedia` to drive a progress overlay without re-rendering on
+  cache-only events.
+- **Subscribe scope**: render-ready, URL-only, raw-entry, and live-download
+  hooks subscribe per-key (`store.subscribeKey(...)`) — events for unrelated
+  keys are skipped at the dispatch layer. Whole-snapshot hooks (`useCacheState`)
+  subscribe globally because they project the full snapshot. State-manager
+  bindings (Redux / Zustand / MobX / Vuex / Pinia) are whole-snapshot
+  consumers and use the global subscription path automatically.
+- **Naming differences across frameworks** (`use*` / `create*` / `service.*`)
+  follow the host framework's conventions:
+  - React, Preact, React Native, Vue use `use*` (React Hooks rules / Vue
+    Composition API).
+  - Solid uses `create*` because primitives are owner-bound, not
+    call-order-bound — Solid deliberately doesn't use `use*`.
+  - Svelte uses readable stores (`createXStore` factories), or actions for
+    DOM-bound primitives (`use:cachedSrc`).
+  - Angular uses DI-injected `MediaCacheService` methods returning
+    RxJS-compatible `CacheObservable<T>`.
+
+  These are not divergence — they're idiomatic for each ecosystem and
+  shouldn't be unified.
+
+### `handle.on(...)` vs `useCacheDownload(...)` — when to use which
+
+Both deliver progress updates for a single download — they're the
+event-driven and reactive-store sides of the same coin. The trade-offs:
+
+|  | `handle.on('progress', cb, opts?)` | `useCacheDownload(store, key, opts?)` |
+|---|---|---|
+| **Shape** | Event-driven callback (one call per delivered event) | Reactive snapshot (`DownloadState`) — re-renders on change |
+| **When to reach for it** | Imperative side effects (analytics ping, custom UI off the React tree, manual progress write into another store) | UI rendering — progress bars, badges, ETAs inside a component |
+| **Lazy emission** | Yes — cache only emits `downloadProgress` events when `hasListenersFor("downloadProgress", key)` is true (your handle counts) | Yes — the store attaches its own `downloadProgress` listener lazily, only while at least one `subscribe()` / `subscribeKey()` consumer is mounted |
+| **Throttling** | `{ everyMs, deltaPercent, deltaBytes, leading, trailing }` via `HandleSubscribeOptions` | Same vocabulary — `{ everyMs, deltaBytes, deltaPercent, passthroughTerminal }` via `SubscribeKeyOptions` |
+| **Per-key dispatch** | Yes — `onForKey` lookup is O(1), unrelated keys never wake your callback | Yes — `subscribeKey` lookup is O(1), unrelated keys never re-render your component |
+| **Lifetime** | Tied to the handle (auto-disposed when the handle settles, or call the returned `off()` early) | Tied to the component — automatic teardown on unmount |
+| **Best for** | Throttled side effects on the imperative path, libs that wrap the cache | Idiomatic framework UI |
+
+**Lazy emission** is the same property in both layers: if no consumer
+asks for progress, the cache doesn't allocate progress events, doesn't
+chunk-stream the response body, and doesn't bridge anything across the
+RN / Capacitor boundary. Mounting one `useCacheDownload` (or one
+`handle.on('progress')`) flips emission on for that key; unmounting
+the last consumer flips it back off.
+
+```tsx
+// Reactive UI — useCacheDownload re-renders the bar smoothly:
+const dl = useCacheDownload(store, key, { everyMs: 100, deltaPercent: 5 });
+return <progress value={dl?.percent ?? 0} max={1} />;
+
+// Imperative side effect — handle.on() pings analytics every 5%:
+useEffect(() => {
+  const handle = cache.get(url);
+  return handle.on("downloadProgress", (e) => analytics.track("dl", e), {
+    deltaPercent: 5,
+  });
+}, [url]);
+```
+
+If you find yourself wrapping `useCacheDownload` in a `useEffect` that
+diffs `bytesReceived` to send a side effect, switch to `handle.on()` —
+that's exactly what it's for.
+
+### Cross-platform parity
+
+The same five layers are the conceptual API on the native SDKs too, just
+with different surface idioms:
+
+| Layer | iOS (Combine) | Android (Flow) | Flutter |
+|---|---|---|---|
+| Render-ready | `cache.get(url)` returns `Handle`; `handle.state` is `AnyPublisher<HandleState, Never>` | `cache.get(url)` returns `Handle`; `handle.state` is `StateFlow<HandleState>` | `cache.getLive(url)` returns `DownloadHandle`; `handle.state` is `Stream<HandleState>` |
+| URL only | `handle.value` (awaitable `String`) | `handle.await()` (awaitable `String`) | `await handle.value` |
+| Raw entry | `cache.getEntry(key)` (one-shot) | `cache.getEntry(key)` (one-shot) | `cache.getEntry(key)` (one-shot) |
+| Live download | `handle.state` is the per-handle stream | same | same |
+| Whole snapshot | `cache.metricsPublisher` | `cache.metricsFlow` | `cache.metricsStream` |
+
+A native equivalent of `useCachedEntry` (per-key reactive *index* row,
+not per-handle state) is parked behind the same JSI / FFI work documented
+in `PRE_RELEASE_AUDIT.md` Tier 3 — until then, the JS-side `useCachedEntry`
+is the canonical way to read raw store rows reactively.
 
 ---
 

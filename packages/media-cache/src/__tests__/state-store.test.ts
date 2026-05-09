@@ -443,4 +443,95 @@ describe("createCacheStore", () => {
 
     getSpy.mockRestore();
   });
+
+  // ─── Lazy `downloadProgress` subscription ────────────────
+
+  describe("Lazy downloadProgress subscription", () => {
+    type EmitterShape = {
+      hasListenersFor(t: string, k?: string): boolean;
+    };
+    function emitterOf(c: MediaCache): EmitterShape {
+      return (c as unknown as { _emitter: EmitterShape })._emitter;
+    }
+
+    it("a fresh store does NOT register itself as a downloadProgress listener", () => {
+      const cache2 = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: createMockFetcher(),
+      });
+      const store2 = createCacheStore(cache2);
+      expect(emitterOf(cache2).hasListenersFor("downloadProgress")).toBe(false);
+      store2.destroy();
+    });
+
+    it("attaches the cache-level downloadProgress listener when the first subscriber arrives", () => {
+      const cache2 = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: createMockFetcher(),
+      });
+      const store2 = createCacheStore(cache2);
+      const emitter = emitterOf(cache2);
+
+      expect(emitter.hasListenersFor("downloadProgress")).toBe(false);
+      const off = store2.subscribe(() => {});
+      expect(emitter.hasListenersFor("downloadProgress")).toBe(true);
+      off();
+      expect(emitter.hasListenersFor("downloadProgress")).toBe(false);
+
+      store2.destroy();
+    });
+
+    it("subscribeKey also flips the cache listener on / off", () => {
+      const cache2 = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: createMockFetcher(),
+      });
+      const store2 = createCacheStore(cache2);
+      const emitter = emitterOf(cache2);
+
+      expect(emitter.hasListenersFor("downloadProgress")).toBe(false);
+      const off = store2.subscribeKey("https://x/y", () => {});
+      expect(emitter.hasListenersFor("downloadProgress")).toBe(true);
+      off();
+      expect(emitter.hasListenersFor("downloadProgress")).toBe(false);
+
+      store2.destroy();
+    });
+
+    it("keeps the listener attached while ANY consumer is interested", () => {
+      const cache2 = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: createMockFetcher(),
+      });
+      const store2 = createCacheStore(cache2);
+      const emitter = emitterOf(cache2);
+
+      const offA = store2.subscribe(() => {});
+      const offB = store2.subscribeKey("x", () => {});
+      const offC = store2.subscribeKey("y", () => {});
+      expect(emitter.hasListenersFor("downloadProgress")).toBe(true);
+      offA();
+      expect(emitter.hasListenersFor("downloadProgress")).toBe(true);
+      offB();
+      expect(emitter.hasListenersFor("downloadProgress")).toBe(true);
+      offC();
+      expect(emitter.hasListenersFor("downloadProgress")).toBe(false);
+
+      store2.destroy();
+    });
+
+    it("destroy() releases the lazy listener", () => {
+      const cache2 = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: createMockFetcher(),
+      });
+      const store2 = createCacheStore(cache2);
+      const emitter = emitterOf(cache2);
+
+      store2.subscribe(() => {});
+      expect(emitter.hasListenersFor("downloadProgress")).toBe(true);
+      store2.destroy();
+      expect(emitter.hasListenersFor("downloadProgress")).toBe(false);
+    });
+  });
 });

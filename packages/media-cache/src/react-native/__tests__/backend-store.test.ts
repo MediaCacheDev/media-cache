@@ -162,16 +162,26 @@ describe("createBackendCacheStore", () => {
 
   // ─── Subscription ─────────────────────────────────────
 
-  it("subscribes to all backend event types", () => {
+  it("subscribes to always-on backend event types eagerly", () => {
+    // `downloadProgress` is intentionally absent here — it's lazily
+    // attached only while at least one consumer (`subscribe()` /
+    // `subscribeKey()`) is interested. See the "Lazy
+    // downloadProgress subscription" suite below for that contract.
     const expectedEvents: BackendEventType[] = [
       "mediaRequested",
-      "downloadStarted", "downloadProgress", "downloadCompleted",
-      "downloadFailed", "cacheHit", "cacheMiss", "cacheStored",
-      "cacheEvicted", "cacheCleared", "error",
+      "downloadStarted", "downloadCompleted",
+      "downloadFailed", "downloadCancelled",
+      "cacheHit", "cacheMiss", "cacheStored",
+      "cacheEvicted", "cacheCleared", "entryRevalidated", "error",
     ];
     for (const evt of expectedEvents) {
       expect(backend.on).toHaveBeenCalledWith(evt, expect.any(Function));
     }
+    // And explicitly assert lazy event is NOT subscribed yet.
+    expect(backend.on).not.toHaveBeenCalledWith(
+      "downloadProgress",
+      expect.any(Function),
+    );
   });
 
   it("notifies subscribers when backend emits events", async () => {
@@ -275,6 +285,9 @@ describe("createBackendCacheStore", () => {
   });
 
   it("tracks downloadProgress → updates bytes and percent", () => {
+    // Lazy progress: subscribe first so the store actually attaches its
+    // `downloadProgress` listener on the backend.
+    store.subscribe(() => {});
     backend._emit({ type: "downloadStarted", key: "file.mp4" });
     backend._emit({ type: "downloadProgress", key: "file.mp4", sizeBytes: 500, percent: 0.5 });
 
@@ -773,5 +786,90 @@ describe("createBackendCacheStore", () => {
     const entry = store.getSnapshot().entries["pending.jpg"];
     expect(entry).toBeDefined();
     expect(entry.src).toBe("/cache/pending.jpg");
+  });
+
+  // ─── Lazy `downloadProgress` subscription ────────────────
+
+  describe("Lazy downloadProgress subscription", () => {
+    /**
+     * Behavioural probe: emit a `downloadProgress` event and check
+     * whether the store reacted (by mutating `downloads[key]`). If the
+     * store hasn't subscribed to `downloadProgress` on the backend
+     * yet, the mock backend's `_emit` won't reach `handleEvent` and
+     * `getDownload(key)` stays `null`.
+     */
+    function storeObservesProgress(
+      b: ReturnType<typeof createMockBackend>,
+      s: CacheStore,
+    ): boolean {
+      const probeKey = `__probe_${Math.random().toString(36).slice(2, 8)}__`;
+      // Seed the store with a started download so the
+      // `downloadProgress` branch in updateDownloads has something to
+      // mutate; otherwise the branch would still observe the event
+      // but produce a defaulted entry.
+      b._emit({ type: "downloadStarted", key: probeKey });
+      const before = s.getDownload(probeKey);
+      b._emit({ type: "downloadProgress", key: probeKey, sizeBytes: 42 });
+      const after = s.getDownload(probeKey);
+      return (
+        !!after &&
+        after.bytesReceived === 42 &&
+        (before?.bytesReceived ?? 0) !== after.bytesReceived
+      );
+    }
+
+    it("does NOT process downloadProgress events on a freshly-built store with no consumers", () => {
+      const backend2 = createMockBackend();
+      const store2 = createBackendCacheStore(backend2);
+
+      expect(storeObservesProgress(backend2, store2)).toBe(false);
+
+      store2.destroy();
+    });
+
+    it("subscribe() flips the lazy backend listener on; unsubscribe flips it off", () => {
+      const backend2 = createMockBackend();
+      const store2 = createBackendCacheStore(backend2);
+
+      expect(storeObservesProgress(backend2, store2)).toBe(false);
+
+      const off = store2.subscribe(() => {});
+      expect(storeObservesProgress(backend2, store2)).toBe(true);
+
+      off();
+      expect(storeObservesProgress(backend2, store2)).toBe(false);
+
+      store2.destroy();
+    });
+
+    it("subscribeKey() also flips the lazy backend listener", () => {
+      const backend2 = createMockBackend();
+      const store2 = createBackendCacheStore(backend2);
+
+      expect(storeObservesProgress(backend2, store2)).toBe(false);
+
+      const off = store2.subscribeKey("photo.jpg", () => {});
+      expect(storeObservesProgress(backend2, store2)).toBe(true);
+
+      off();
+      expect(storeObservesProgress(backend2, store2)).toBe(false);
+
+      store2.destroy();
+    });
+
+    it("destroy() releases the lazy listener", () => {
+      const backend2 = createMockBackend();
+      const store2 = createBackendCacheStore(backend2);
+
+      store2.subscribe(() => {});
+      expect(storeObservesProgress(backend2, store2)).toBe(true);
+
+      store2.destroy();
+
+      // After destroy, future emits don't blow up and listeners are gone.
+      const probeKey = "post-destroy";
+      backend2._emit({ type: "downloadProgress", key: probeKey, sizeBytes: 1 });
+      expect(store2.getDownload(probeKey)).toBeNull();
+    });
   });
 });

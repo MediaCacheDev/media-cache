@@ -27,6 +27,155 @@ export interface DownloadState {
 }
 
 /**
+ * Throttle / coalesce options for {@link subscribeKeyThrottled}.
+ *
+ * Mirrors the shape of {@link HandleSubscribeOptions} that controls
+ * `handle.on('progress', cb, opts)` so consumers see a consistent
+ * vocabulary across the per-handle and per-store subscription paths.
+ *
+ * Throttling is applied to *the listener call*, not to the underlying
+ * cache event — `downloads[key]` always reflects the latest event;
+ * the listener is just woken at most once every `everyMs`. Terminal
+ * status transitions (`complete` / `failed` / `cancelled`) bypass the
+ * throttle by default so consumers don't miss the moment a download
+ * settles.
+ */
+export interface SubscribeKeyOptions {
+  /**
+   * Minimum gap (in ms) between listener invocations. `0` (default)
+   * disables throttling. A trailing call is scheduled if events keep
+   * landing inside the window so the final state is never lost.
+   */
+  everyMs?: number;
+  /**
+   * Wake the listener immediately when `bytesReceived` advances by
+   * this many bytes since the last invocation, regardless of
+   * `everyMs`. Useful when total size is unknown (`percent` is
+   * `null`).
+   */
+  deltaBytes?: number;
+  /**
+   * Wake the listener immediately when `percent` advances by at
+   * least this many percentage points (0–100), regardless of
+   * `everyMs`. Ignored when `percent` is `null`.
+   */
+  deltaPercent?: number;
+  /**
+   * Always invoke the listener when `status` flips to a terminal
+   * value (`complete` / `failed` / `cancelled`). Default: `true`.
+   * Useful to keep on so a finished progress bar always settles to
+   * 100%.
+   */
+  passthroughTerminal?: boolean;
+}
+
+/**
+ * Wrap a {@link CacheStore.subscribeKey} subscription with
+ * throttle / coalesce semantics. Use this from a hook layer when you
+ * want to limit re-render rate without sacrificing the snapshot's
+ * accuracy:
+ *
+ * ```ts
+ * const unsub = subscribeKeyThrottled(store, key, () => {
+ *   const dl = store.getDownload(key);
+ *   render(dl);
+ * }, { everyMs: 100, deltaPercent: 5 });
+ * ```
+ *
+ * Returns the wrapping unsubscribe function — calling it both
+ * detaches from the store *and* clears any pending trailing call.
+ */
+export function subscribeKeyThrottled(
+  store: CacheStore,
+  key: string,
+  listener: () => void,
+  opts?: SubscribeKeyOptions,
+): () => void {
+  const everyMs = opts?.everyMs ?? 0;
+  const deltaBytes = opts?.deltaBytes ?? 0;
+  const deltaPercent = opts?.deltaPercent ?? 0;
+  const passthroughTerminal = opts?.passthroughTerminal ?? true;
+
+  if (everyMs <= 0 && deltaBytes <= 0 && deltaPercent <= 0) {
+    return store.subscribeKey(key, listener);
+  }
+
+  let lastFireMs = 0;
+  let lastBytes = 0;
+  let lastPercent = 0;
+  let trailingTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const fire = (): void => {
+    if (trailingTimer) {
+      clearTimeout(trailingTimer);
+      trailingTimer = null;
+    }
+    const dl = store.getDownload(key);
+    lastFireMs = Date.now();
+    lastBytes = dl?.bytesReceived ?? lastBytes;
+    lastPercent = dl?.percent ?? lastPercent;
+    listener();
+  };
+
+  const onEvent = (): void => {
+    const dl = store.getDownload(key);
+
+    // Always pass through terminal transitions so the final UI state
+    // is never lost behind a pending throttle window.
+    if (passthroughTerminal && dl) {
+      if (
+        dl.status === "complete" ||
+        dl.status === "failed" ||
+        dl.status === "cancelled"
+      ) {
+        fire();
+        return;
+      }
+    }
+
+    // Byte / percent delta gates fire immediately when met.
+    if (dl) {
+      if (deltaBytes > 0 && dl.bytesReceived - lastBytes >= deltaBytes) {
+        fire();
+        return;
+      }
+      if (
+        deltaPercent > 0 &&
+        dl.percent !== null &&
+        (dl.percent - lastPercent) * 100 >= deltaPercent
+      ) {
+        fire();
+        return;
+      }
+    }
+
+    // Time-based gate. If we're still inside the window, schedule a
+    // trailing call so the final state is delivered once the window
+    // elapses (matches `HandleSubscribeOptions.trailing: true`
+    // default).
+    if (everyMs > 0) {
+      const elapsed = Date.now() - lastFireMs;
+      if (elapsed >= everyMs) {
+        fire();
+      } else if (!trailingTimer) {
+        trailingTimer = setTimeout(fire, everyMs - elapsed);
+      }
+    } else {
+      // No time gate, but delta-only didn't fire either — drop event.
+    }
+  };
+
+  const unsub = store.subscribeKey(key, onEvent);
+  return () => {
+    if (trailingTimer) {
+      clearTimeout(trailingTimer);
+      trailingTimer = null;
+    }
+    unsub();
+  };
+}
+
+/**
  * A row in the keyed cache store.
  *
  * Equivalent to a {@link CacheEntry} (the on-disk metadata) decorated with two
@@ -147,10 +296,14 @@ export interface CacheStore {
 
 // ─── All event types we subscribe to ─────────────────────
 
-const ALL_EVENTS: CacheEventType[] = [
+/**
+ * Always-on events. Low frequency, cheap to observe — the store
+ * subscribes to these unconditionally so `entries` / `downloads` /
+ * `metrics` snapshot slices stay accurate even when no UI is mounted.
+ */
+const ALWAYS_ON_EVENTS: CacheEventType[] = [
   "mediaRequested",
   "downloadStarted",
-  "downloadProgress",
   "downloadCompleted",
   "downloadFailed",
   "downloadCancelled",
@@ -166,6 +319,16 @@ const ALL_EVENTS: CacheEventType[] = [
   "entryRevalidated",
   "error",
 ];
+
+/**
+ * High-frequency events that the store only subscribes to lazily —
+ * the cache emitter gates emission on `hasListenersFor(type)`, so as
+ * long as the store doesn't register a listener, the cache won't
+ * allocate progress event objects or stream the response body in
+ * chunks. The store attaches/detaches its listener as `subscribe()`
+ * / `subscribeKey()` consumers come and go.
+ */
+const LAZY_EVENTS: CacheEventType[] = ["downloadProgress"];
 
 // ─── Implementation ──────────────────────────────────────
 
@@ -278,8 +441,32 @@ export function createCacheStore(cache: MediaCache): CacheStore {
     notifyForEvent(event);
   }
 
-  for (const type of ALL_EVENTS) {
+  for (const type of ALWAYS_ON_EVENTS) {
     unsubscribers.push(cache.on(type, handleEvent));
+  }
+
+  // Lazy `downloadProgress` subscription. The cache emitter gates
+  // event emission on `hasListenersFor("downloadProgress", key)` —
+  // if neither the store nor any handle is listening, the cache
+  // skips chunked-body streaming and per-chunk allocation entirely.
+  // We track our own lazy attachment so progress flows only while at
+  // least one consumer (`subscribe` / `subscribeKey`) is interested.
+  let lazyUnsubscribers: Array<() => void> = [];
+  function attachLazyListeners(): void {
+    if (lazyUnsubscribers.length > 0) return;
+    for (const type of LAZY_EVENTS) {
+      lazyUnsubscribers.push(cache.on(type, handleEvent));
+    }
+  }
+  function detachLazyListeners(): void {
+    if (lazyUnsubscribers.length === 0) return;
+    for (const off of lazyUnsubscribers) off();
+    lazyUnsubscribers = [];
+  }
+  function syncLazyListeners(): void {
+    const wantsProgress = listeners.size > 0 || keyedListeners.size > 0;
+    if (wantsProgress) attachLazyListeners();
+    else detachLazyListeners();
   }
 
   // Initial entries hydration — single `cache.list()` at startup, then
@@ -303,7 +490,11 @@ export function createCacheStore(cache: MediaCache): CacheStore {
 
   function subscribe(listener: () => void): () => void {
     listeners.add(listener);
-    return () => listeners.delete(listener);
+    syncLazyListeners();
+    return () => {
+      listeners.delete(listener);
+      syncLazyListeners();
+    };
   }
 
   function subscribeKey(key: string, listener: () => void): () => void {
@@ -313,11 +504,13 @@ export function createCacheStore(cache: MediaCache): CacheStore {
       keyedListeners.set(key, bucket);
     }
     bucket.add(listener);
+    syncLazyListeners();
     return () => {
       const b = keyedListeners.get(key);
       if (!b) return;
       b.delete(listener);
       if (b.size === 0) keyedListeners.delete(key);
+      syncLazyListeners();
     };
   }
 
@@ -332,6 +525,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
   function destroy(): void {
     for (const unsub of unsubscribers) unsub();
     unsubscribers.length = 0;
+    detachLazyListeners();
     listeners.clear();
     keyedListeners.clear();
     downloads.clear();

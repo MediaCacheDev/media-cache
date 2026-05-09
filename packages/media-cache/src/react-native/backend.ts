@@ -103,6 +103,7 @@ export type BackendEventType =
   | "downloadProgress"
   | "downloadCompleted"
   | "downloadFailed"
+  | "downloadCancelled"
   | "cacheHit"
   | "cacheMiss"
   | "cacheStored"
@@ -111,11 +112,23 @@ export type BackendEventType =
   | "entryRevalidated"
   | "error";
 
-/** Event payload from the backend. */
+/**
+ * Event payload from the backend.
+ *
+ * `sizeBytes` carries `bytesReceived` on `downloadProgress` events and
+ * the final entry size on `downloadCompleted`. `totalBytes` is the
+ * advertised content length on `downloadProgress` (may be `null` for
+ * unknown-length streams). Native plugins (iOS / Android / Capacitor)
+ * are expected to populate `totalBytes` from the response's
+ * `Content-Length` header / equivalent — older plugin builds that
+ * don't send it will simply leave it `undefined`, in which case the
+ * store falls back to the previous value (or `null`).
+ */
 export interface BackendCacheEvent {
   type: BackendEventType;
   key: string;
   sizeBytes?: number;
+  totalBytes?: number | null;
   percent?: number;
   error?: string;
 }

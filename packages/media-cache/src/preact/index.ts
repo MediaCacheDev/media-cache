@@ -8,8 +8,8 @@
  * re-implements the bindings using the same patterns.
  */
 
-export { useCachedMedia } from "./use-cached-media.js";
-export { useCacheState, useCacheDownload } from "./use-cache-state.js";
+export { useCachedMedia, useCachedSrc } from "./use-cached-media.js";
+export { useCacheState, useCacheDownload, useCachedEntry } from "./use-cache-state.js";
 export { useCachedVideo } from "./use-cached-video.js";
 export { useVideoStream } from "./use-video-stream.js";
 export { createMediaCache } from "../media-cache.js";
@@ -19,4 +19,11 @@ export type { CachedMediaStatus, UseCachedMediaResult } from "./use-cached-media
 export type { UseCachedVideoResult } from "./use-cached-video.js";
 export type { VideoStreamOptions, VideoStreamState, UseVideoStreamResult } from "./use-video-stream.js";
 export type { MediaCache, CacheRequestOptions, CachedMedia } from "../types.js";
-export type { CacheSnapshot, DownloadState } from "../state-store.js";
+export type {
+  CacheStore,
+  CacheSnapshot,
+  DownloadState,
+  StoreEntry,
+  ResolveOptions,
+  SubscribeKeyOptions,
+} from "../state-store.js";

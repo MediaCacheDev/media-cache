@@ -3,7 +3,7 @@ export { useCachedMedia, useCachedSrc } from "./use-cached-media.js";
 export { useCachedVideo } from "./use-cached-video.js";
 export { useVideoStream } from "./use-video-stream.js";
 export { CachedImage, CachedVideo, CacheBufferBar } from "./components.js";
-export { useCacheState, useCacheDownload } from "./use-cache-state.js";
+export { useCacheState, useCacheDownload, useCachedEntry } from "./use-cache-state.js";
 export { isSSR } from "./ssr.js";
 
 export type { UseCachedMediaResult, CachedMediaStatus } from "./use-cached-media.js";
@@ -20,3 +20,11 @@ export type {
   CacheBufferBarProps,
   TimeRange,
 } from "./components.js";
+export type {
+  CacheStore,
+  CacheSnapshot,
+  DownloadState,
+  StoreEntry,
+  ResolveOptions,
+  SubscribeKeyOptions,
+} from "../state-store.js";

@@ -49,12 +49,13 @@ export type {
   ResolveOptions,
   SignedUrlResult,
   SignedUrlResolver,
+  SubscribeKeyOptions,
 } from "../state-store.js";
 
 // Hooks
 export { useCachedVideo, usePlayerAdapter, useBackendEvents } from "./hooks.js";
 export { useCacheState, useCacheDownload, useCachedEntry } from "./use-cache-state.js";
-export { useCachedMedia } from "./use-cached-media.js";
+export { useCachedMedia, useCachedSrc } from "./use-cached-media.js";
 export type { UseCachedMediaResult } from "./use-cached-media.js";
 
 // Platform-aware storage

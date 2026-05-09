@@ -28,5 +28,12 @@ export type {
   CacheStats,
   DownloadHandle,
 } from "../types.js";
-export type { CacheStore, CacheSnapshot, DownloadState } from "../state-store.js";
+export type {
+  CacheStore,
+  CacheSnapshot,
+  DownloadState,
+  StoreEntry,
+  ResolveOptions,
+  SubscribeKeyOptions,
+} from "../state-store.js";
 export type { VideoSessionPhase } from "../video/mse-session.js";

@@ -29,6 +29,7 @@ const BACKEND_TO_CACHE_EVENT: Record<BackendEventType, CacheEventType> = {
   downloadProgress: "downloadProgress",
   downloadCompleted: "downloadCompleted",
   downloadFailed: "downloadFailed",
+  downloadCancelled: "downloadCancelled",
   cacheHit: "cacheHit",
   cacheMiss: "cacheMiss",
   cacheStored: "cacheStored",
@@ -38,9 +39,25 @@ const BACKEND_TO_CACHE_EVENT: Record<BackendEventType, CacheEventType> = {
   error: "error",
 };
 
-const ALL_BACKEND_EVENTS: BackendEventType[] = Object.keys(
-  BACKEND_TO_CACHE_EVENT,
-) as BackendEventType[];
+/**
+ * Always-on backend events. The store subscribes to these
+ * unconditionally so `entries` / `downloads` / `metrics` snapshot
+ * slices stay accurate even when no UI is mounted.
+ */
+const ALWAYS_ON_BACKEND_EVENTS: BackendEventType[] = (
+  Object.keys(BACKEND_TO_CACHE_EVENT) as BackendEventType[]
+).filter((t) => t !== "downloadProgress");
+
+/**
+ * High-frequency backend events the store subscribes to lazily —
+ * only while at least one consumer (`subscribe()` / `subscribeKey()`)
+ * is interested. Saves the per-event Map mutation, snapshot rebuild,
+ * and React-tree fan-out when no UI is observing progress; some
+ * backend implementations (e.g. capacitor on web) may also gate
+ * native emission on listener count via their own
+ * `hasListenersFor`-style mechanism.
+ */
+const LAZY_BACKEND_EVENTS: BackendEventType[] = ["downloadProgress"];
 
 const EMPTY_BY_PRIORITY: Record<Priority, number> = {
   high: 0, normal: 0, low: 0, background: 0,
@@ -118,9 +135,27 @@ function updateDownloads(
   const now = Date.now();
 
   switch (event.type) {
+    case "mediaRequested":
+      // Initialise as `pending` before the bridge confirms the
+      // download has actually started. Some plugins emit
+      // `mediaRequested`; others go straight to `downloadStarted` —
+      // the next branch handles both paths idempotently.
+      if (!downloads.has(key)) {
+        downloads.set(key, {
+          url: key,
+          key,
+          status: "pending",
+          bytesReceived: 0,
+          totalBytes: null,
+          percent: null,
+          startedAt: now,
+        });
+      }
+      break;
+
     case "downloadStarted":
       downloads.set(key, {
-        url: key,
+        url: downloads.get(key)?.url ?? key,
         key,
         status: "downloading",
         bytesReceived: 0,
@@ -132,12 +167,20 @@ function updateDownloads(
 
     case "downloadProgress": {
       const existing = downloads.get(key);
+      // `totalBytes` is propagated from the native side via the
+      // event payload (added 2026-05-09). Older plugin builds that
+      // don't send it leave the field `undefined`, in which case we
+      // keep the previous value to avoid clobbering a known total.
+      const nextTotal =
+        event.totalBytes !== undefined
+          ? event.totalBytes
+          : existing?.totalBytes ?? null;
       downloads.set(key, {
         url: existing?.url ?? key,
         key,
         status: "downloading",
         bytesReceived: event.sizeBytes ?? existing?.bytesReceived ?? 0,
-        totalBytes: existing?.totalBytes ?? null,
+        totalBytes: nextTotal,
         percent: event.percent ?? existing?.percent ?? null,
         startedAt: existing?.startedAt ?? now,
       });
@@ -156,6 +199,14 @@ function updateDownloads(
       const existing = downloads.get(key);
       if (existing) {
         downloads.set(key, { ...existing, status: "failed" });
+      }
+      break;
+    }
+
+    case "downloadCancelled": {
+      const existing = downloads.get(key);
+      if (existing) {
+        downloads.set(key, { ...existing, status: "cancelled" });
       }
       break;
     }
@@ -438,8 +489,27 @@ export function createBackendCacheStore(
     scheduleMetricsRefresh();
   }
 
-  for (const eventType of ALL_BACKEND_EVENTS) {
+  for (const eventType of ALWAYS_ON_BACKEND_EVENTS) {
     unsubscribers.push(backend.on(eventType, handleEvent));
+  }
+
+  // Lazy progress subscription. See `LAZY_BACKEND_EVENTS` rationale.
+  let lazyUnsubscribers: Array<() => void> = [];
+  function attachLazyListeners(): void {
+    if (lazyUnsubscribers.length > 0) return;
+    for (const eventType of LAZY_BACKEND_EVENTS) {
+      lazyUnsubscribers.push(backend.on(eventType, handleEvent));
+    }
+  }
+  function detachLazyListeners(): void {
+    if (lazyUnsubscribers.length === 0) return;
+    for (const off of lazyUnsubscribers) off();
+    lazyUnsubscribers = [];
+  }
+  function syncLazyListeners(): void {
+    const wantsProgress = listeners.size > 0 || keyedListeners.size > 0;
+    if (wantsProgress) attachLazyListeners();
+    else detachLazyListeners();
   }
 
   // Initial full load — list() once at startup, then incremental
@@ -587,7 +657,11 @@ export function createBackendCacheStore(
   return {
     subscribe(listener: () => void): () => void {
       listeners.add(listener);
-      return () => listeners.delete(listener);
+      syncLazyListeners();
+      return () => {
+        listeners.delete(listener);
+        syncLazyListeners();
+      };
     },
 
     subscribeKey(key: string, listener: () => void): () => void {
@@ -597,11 +671,13 @@ export function createBackendCacheStore(
         keyedListeners.set(key, bucket);
       }
       bucket.add(listener);
+      syncLazyListeners();
       return () => {
         const b = keyedListeners.get(key);
         if (!b) return;
         b.delete(listener);
         if (b.size === 0) keyedListeners.delete(key);
+        syncLazyListeners();
       };
     },
 
@@ -622,6 +698,7 @@ export function createBackendCacheStore(
     destroy(): void {
       for (const unsub of unsubscribers) unsub();
       unsubscribers.length = 0;
+      detachLazyListeners();
       listeners.clear();
       keyedListeners.clear();
       downloads.clear();

@@ -26,6 +26,7 @@ const EVENT_MAP: Record<BackendEventType, CacheEventType> = {
   downloadProgress: "downloadProgress",
   downloadCompleted: "downloadCompleted",
   downloadFailed: "downloadFailed",
+  downloadCancelled: "downloadCancelled",
   cacheHit: "cacheHit",
   cacheMiss: "cacheMiss",
   cacheStored: "cacheStored",
@@ -179,12 +180,32 @@ export class JsBackend implements MediaCacheBackend {
     if (!cacheEventType) return () => {};
 
     return this._cache.on(cacheEventType, (e: CacheEvent) => {
+      // `bytesReceived` is the canonical field on `downloadProgress`
+      // events from the JS engine; older events use `size` /
+      // `freedBytes` (e.g. `cacheStored` / `cacheEvicted`). Keep
+      // both fallbacks so non-progress events still populate
+      // `sizeBytes` for backend consumers.
+      const evAny = e as unknown as Record<string, unknown>;
+      const sizeBytes =
+        (typeof evAny.bytesReceived === "number" ? evAny.bytesReceived : undefined) ??
+        (typeof evAny.size === "number" ? evAny.size : undefined) ??
+        (typeof evAny.freedBytes === "number" ? evAny.freedBytes : undefined);
+      const totalBytes =
+        typeof evAny.totalBytes === "number" || evAny.totalBytes === null
+          ? (evAny.totalBytes as number | null)
+          : undefined;
+      const percent = typeof evAny.percent === "number" ? evAny.percent : undefined;
+      const errorMsg =
+        ((evAny.error as { message?: unknown })?.message as string | undefined) ??
+        (typeof evAny.reason === "string" ? evAny.reason : undefined);
+
       cb({
         type: event,
         key: e.key,
-        sizeBytes: (e as any).size ?? (e as any).freedBytes,
-        percent: (e as any).percent,
-        error: (e as any).error?.message ?? (e as any).reason,
+        sizeBytes,
+        totalBytes,
+        percent,
+        error: errorMsg,
       });
     });
   }
