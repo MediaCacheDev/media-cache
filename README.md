@@ -2009,6 +2009,82 @@ A few notes:
   These are not divergence — they're idiomatic for each ecosystem and
   shouldn't be unified.
 
+### Class components — HOC wrappers (`with*`)
+
+Hooks only run inside function components. For React / Preact / React
+Native codebases that still ship class components (and don't want to
+refactor a leaf component into a function just to consume the cache),
+every hook on this layer cake has a matching higher-order-component
+(HOC) wrapper that injects the same value as a prop:
+
+| Hook | HOC | Injected prop |
+|---|---|---|
+| `useMediaCacheContext()` (web) / `useCacheBackend()` (RN) | `withMediaCache(Comp)` (web) / `withCacheBackend(Comp)` (RN) | `cache: MediaCache` (web) / `cache: MediaCacheBackend` (RN) |
+| `useCacheStoreContext()` | `withCacheStore(Comp)` | `store: CacheStore` |
+| `useCacheState(store)` | `withCacheState(Comp)` | `cacheState: CacheSnapshot` |
+| `useCachedMedia(url, opts?)` | `withCachedMedia(url, opts?)(Comp)` | `cachedMedia: UseCachedMediaResult` |
+| `useCachedSrc(url, opts?)` | `withCachedSrc(url, opts?)(Comp)` | `cachedSrc: string \| null` |
+| `useCachedEntry(store, key, opts?)` | `withCachedEntry(key, opts?)(Comp)` | `cachedEntry: StoreEntry \| null` |
+| `useCacheDownload(store, key, opts?)` | `withCacheDownload(key, opts?)(Comp)` | `cacheDownload: DownloadState \| null` |
+
+Per-item HOCs are *curried*: the outer call captures URL / key /
+options (static value or `(props) => value` selector), the inner
+call wraps the component. Cache + store are read from context
+(`<CacheProvider>` / `<StoreProvider>` for web React;
+`<CacheProvider>` (already exported) + `<StoreProvider>` for React
+Native) rather than threaded through every call site.
+
+```tsx
+import { Component } from "react";
+import {
+  CacheProvider, StoreProvider,
+  withCachedMedia, withCacheDownload,
+  type UseCachedMediaResult, type DownloadState,
+} from "media-cache/react";
+
+type Props = { url: string };
+
+class Avatar extends Component<Props & {
+  cachedMedia: UseCachedMediaResult;
+  cacheDownload: DownloadState | null;
+}> {
+  render() {
+    const { cachedMedia, cacheDownload } = this.props;
+    return (
+      <div>
+        <img src={cachedMedia.src ?? undefined} />
+        {cacheDownload?.status === "downloading" && (
+          <progress value={cacheDownload.percent ?? 0} max={1} />
+        )}
+      </div>
+    );
+  }
+}
+
+const Connected = withCachedMedia<Props>((p) => p.url)(
+  withCacheDownload<Props>((p) => p.url, { everyMs: 100 })(Avatar),
+);
+
+// At the root:
+<CacheProvider value={cache}>
+  <StoreProvider value={store}>
+    <Connected url="https://cdn/photo.jpg" />
+  </StoreProvider>
+</CacheProvider>
+```
+
+The Preact entrypoint (`media-cache/preact`) ships the same set with
+`MediaCacheProvider` / `StoreProvider` from `preact`. The React Native
+entrypoint (`media-cache/react-native`) exports `withCacheBackend`
+(instead of `withMediaCache` — the injected `cache` is a
+`MediaCacheBackend`, not the JS-engine `MediaCache`) plus the same
+`withCachedMedia` / `withCachedSrc` / `withCachedEntry` /
+`withCacheDownload` / `withCacheState` set, all reading the store
+from `<StoreProvider>`. Behaviour (lazy progress emission, per-key
+dispatch, throttling) is identical to the hooks — the HOCs are thin
+function-component shells that call the corresponding hook and
+forward the result.
+
 ### `handle.on(...)` vs `useCacheDownload(...)` — when to use which
 
 Both deliver progress updates for a single download — they're the

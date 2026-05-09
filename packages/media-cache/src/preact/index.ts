@@ -13,6 +13,19 @@ export { useCacheState, useCacheDownload, useCachedEntry } from "./use-cache-sta
 export { useCachedVideo } from "./use-cached-video.js";
 export { useVideoStream } from "./use-video-stream.js";
 export { createMediaCache } from "../media-cache.js";
+export {
+  MediaCacheContext,
+  MediaCacheProvider,
+  CacheStoreContext,
+  StoreProvider,
+  withMediaCache,
+  withCacheStore,
+  withCacheState,
+  withCachedMedia,
+  withCachedSrc,
+  withCachedEntry,
+  withCacheDownload,
+} from "./with-media-cache.js";
 
 export type { PreactHooks } from "./types.js";
 export type { CachedMediaStatus, UseCachedMediaResult } from "./use-cached-media.js";

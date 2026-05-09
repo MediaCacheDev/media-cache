@@ -58,6 +58,20 @@ export { useCacheState, useCacheDownload, useCachedEntry } from "./use-cache-sta
 export { useCachedMedia, useCachedSrc } from "./use-cached-media.js";
 export type { UseCachedMediaResult } from "./use-cached-media.js";
 
+// Higher-order components — class-component wrappers around the
+// hook surface for legacy RN codebases that aren't migrating to FCs.
+export {
+  CacheStoreContext,
+  StoreProvider,
+  withCacheBackend,
+  withCacheStore,
+  withCacheState,
+  withCachedMedia,
+  withCachedSrc,
+  withCachedEntry,
+  withCacheDownload,
+} from "./with-media-cache.js";
+
 // Platform-aware storage
 export { resolvePlatformStorage, detectPlatform } from "./platform-storage.js";
 export type { PlatformStorageConfig } from "./platform-storage.js";

@@ -5,6 +5,17 @@ export { useVideoStream } from "./use-video-stream.js";
 export { CachedImage, CachedVideo, CacheBufferBar } from "./components.js";
 export { useCacheState, useCacheDownload, useCachedEntry } from "./use-cache-state.js";
 export { isSSR } from "./ssr.js";
+export {
+  CacheStoreContext,
+  StoreProvider,
+  withMediaCache,
+  withCacheStore,
+  withCacheState,
+  withCachedMedia,
+  withCachedSrc,
+  withCachedEntry,
+  withCacheDownload,
+} from "./with-media-cache.js";
 
 export type { UseCachedMediaResult, CachedMediaStatus } from "./use-cached-media.js";
 export type { UseCachedVideoResult } from "./use-cached-video.js";
