@@ -2961,18 +2961,88 @@ function StickyHeader({
   icon: string;
   title: string;
   subtitle?: string;
-  variant: "cache" | "item";
+  variant: "platform" | "cache" | "item";
 }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  // Publish this wrapper's measured height to `--cfg-sticky-<variant>-h`
+  // on the scroll container so the next sticky header below stacks
+  // exactly under it regardless of font, zoom, or text wrapping.
+  useEffect(() => {
+    const wrap = ref.current;
+    if (!wrap) return;
+    let parent: HTMLElement | null = wrap.parentElement;
+    while (parent && !parent.classList.contains("cfg-pickers")) {
+      parent = parent.parentElement;
+    }
+    if (!parent) return;
+    const cssVar = `--cfg-sticky-${variant}-h`;
+    const update = () => {
+      // Ceil rather than round so the next wrapper below pins at-or-
+      // just-after the previous wrapper's bottom edge — never overlapping
+      // it due to sub-pixel rendering.
+      parent!.style.setProperty(
+        cssVar,
+        `${Math.ceil(wrap.getBoundingClientRect().height)}px`,
+      );
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(wrap);
+    return () => {
+      ro.disconnect();
+      parent!.style.removeProperty(cssVar);
+    };
+  }, [variant]);
+  const handleClick = () => {
+    const wrap = ref.current;
+    if (!wrap) return;
+    // Find the scroll container (the configurator's left column).
+    let parent: HTMLElement | null = wrap.parentElement;
+    while (parent && !parent.classList.contains("cfg-pickers")) {
+      parent = parent.parentElement;
+    }
+    if (!parent) {
+      wrap.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    // We need the wrapper's *natural* in-flow top within the scroll
+    // container, ignoring its current sticky offset. Temporarily turn
+    // off sticky positioning, measure, then restore.
+    const prevPos = wrap.style.position;
+    wrap.style.position = "static";
+    const headerTop = wrap.getBoundingClientRect().top;
+    const parentTop = parent.getBoundingClientRect().top;
+    const naturalOffset = parent.scrollTop + (headerTop - parentTop);
+    wrap.style.position = prevPos;
+    // After this scroll the wrapper will pin at its sticky `top` value
+    // (e.g. the per-item header sits below the cache header). Subtract
+    // that so the content below the header isn't hidden behind the
+    // pinned bar.
+    const stickyTop = parseFloat(getComputedStyle(wrap).top) || 0;
+    const target = Math.max(0, naturalOffset - stickyTop);
+    parent.scrollTo({ top: target, behavior: "smooth" });
+  };
   return (
-    <div className={`cfg-sticky-bar cfg-sticky-${variant}`}>
-      <span className="cfg-sticky-icon">{icon}</span>
-      <div className="cfg-sticky-text">
-        <div className="cfg-sticky-title">{title}</div>
-        {subtitle && <div className="cfg-sticky-subtitle">{subtitle}</div>}
-      </div>
-      <span className={`cfg-sticky-tag tag-${variant}`}>
-        {variant === "cache" ? "MediaCacheConfig" : "GetOptions / PutOptions"}
-      </span>
+    <div ref={ref} className={`cfg-sticky-wrap cfg-sticky-wrap-${variant}`}>
+      <button
+        type="button"
+        onClick={handleClick}
+        className={`cfg-sticky-bar cfg-sticky-${variant}`}
+        aria-label={`Scroll to ${title}`}
+      >
+        <span className="cfg-sticky-icon">{icon}</span>
+        <div className="cfg-sticky-text">
+          <div className="cfg-sticky-title">{title}</div>
+          {subtitle && <div className="cfg-sticky-subtitle">{subtitle}</div>}
+        </div>
+        <span className={`cfg-sticky-tag tag-${variant}`}>
+          {variant === "platform"
+            ? "Stack"
+            : variant === "cache"
+              ? "MediaCacheConfig"
+              : "GetOptions / PutOptions"}
+        </span>
+      </button>
     </div>
   );
 }
@@ -3468,15 +3538,15 @@ export function ConfiguratorPage() {
         {/* Left: Pickers */}
         <div className="cfg-pickers">
 
+          <StickyHeader
+            icon={"\uD83D\uDCE6"}
+            title="Platform & Framework"
+            subtitle="Choose where your app runs"
+            variant="platform"
+          />
+
           {/* Platform */}
           <div className="cfg-section cfg-platform-section">
-            <div className="cfg-section-header">
-              <span className="cfg-section-icon">{"\uD83D\uDCE6"}</span>
-              <div>
-                <h3 className="cfg-section-title">Platform & Framework</h3>
-                <p className="cfg-section-desc">Choose where your app runs</p>
-              </div>
-            </div>
             {PLATFORM_GROUPS.map((group) => (
               <div key={group} className="cfg-platform-group">
                 <div className="cfg-platform-group-label">{group}</div>

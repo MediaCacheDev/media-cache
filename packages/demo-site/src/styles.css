@@ -1169,8 +1169,13 @@ body {
 
 .cfg-engine.active {
   opacity: 1;
-  border-color: var(--accent);
-  background: var(--accent-subtle);
+  /* Tint to match the platform sticky header that owns these cards. */
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.1);
+}
+
+[data-theme="dark"] .cfg-engine.active {
+  background: rgba(16, 185, 129, 0.18);
 }
 
 .cfg-engine-dot {
@@ -1204,30 +1209,127 @@ body {
 }
 
 /* ── Sticky section headers ──────────────────────────────────────── */
-.cfg-sticky-bar {
+/* Approximate height of the cache-init header when stuck. Used to
+   stack the per-item header directly below it. Keep in sync with
+   `.cfg-sticky-bar` padding/content. */
+/* Each sticky wrapper publishes its measured height to one of these
+   custom properties via a ResizeObserver in `StickyHeader`, so the
+   next wrapper below can pin exactly under it regardless of font,
+   zoom, or text wrapping. Defaults are conservative no-op fallbacks
+   in case JS hasn't measured yet. */
+.cfg-pickers {
+  --cfg-sticky-platform-h: 0px;
+  --cfg-sticky-cache-h: 0px;
+  --cfg-sticky-item-h: 0px;
+}
+
+/* Sticky wrapper — opaque, square-edged backplate that fully covers
+   the bounding rect when stuck, so content scrolling underneath
+   cannot peek through the rounded corners of the bar inside. The
+   wrapper background matches the page background. The wrapper hugs
+   the bar tightly (no padding) so the bar's top/bottom edges are
+   flush with the wrapper edges. */
+.cfg-sticky-wrap {
   position: sticky;
-  top: -1px; /* hide hairline gap when scrolled to top */
+  background: var(--bg);
+  display: block;
+}
+
+/* Three-level stack — all three headers are always visible at all
+   scroll positions, either at the top or stacked at the bottom.
+
+   - Platform pins at the top.
+   - Cache is dual-sticky: when its content is in view it pins below
+     platform; when its content is far below the viewport it pins to
+     the bottom *just above* per-item (its `bottom` inset equals the
+     per-item height).
+   - Per-item is dual-sticky: pinned to the very bottom as a teaser,
+     then transitions up to pin below cache once you scroll into it.
+
+   The wrappers never visually overlap: cache's in-flow path moves
+   smoothly between its bottom-pinned position (just above per-item)
+   and its top-pinned position (just below platform). Same for
+   per-item between bottom-pin and below-cache. */
+.cfg-sticky-wrap-platform {
+  top: 0;
+  z-index: 7;
+}
+
+.cfg-sticky-wrap-cache {
+  top: var(--cfg-sticky-platform-h);
+  bottom: var(--cfg-sticky-item-h);
+  z-index: 6;
+}
+
+.cfg-sticky-wrap-item {
+  top: calc(var(--cfg-sticky-platform-h) + var(--cfg-sticky-cache-h));
+  bottom: 0;
   z-index: 5;
+}
+
+.cfg-sticky-bar {
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 12px 16px;
-  margin: 4px -8px 0;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: 0 6px 18px -8px rgba(0, 0, 0, 0.18), 0 1px 0 var(--border);
-  backdrop-filter: saturate(180%) blur(6px);
+  box-shadow: 0 6px 18px -8px rgba(0, 0, 0, 0.18);
+  /* Render as <button>: reset native styling, keep clickability. */
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: box-shadow 140ms ease;
+}
+
+.cfg-sticky-bar:hover {
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 10px 26px -10px rgba(0, 0, 0, 0.28);
+}
+
+.cfg-sticky-bar:focus-visible {
+  outline: 2px solid var(--accent, #6366f1);
+  outline-offset: 2px;
+}
+
+/* Each header's full border tinted to its accent. The thicker left
+   edge stays for emphasis. */
+.cfg-sticky-platform {
+  border-color: #10b981;
+  border-left: 4px solid #10b981;
 }
 
 .cfg-sticky-cache {
+  border-color: #6366f1;
   border-left: 4px solid #6366f1;
 }
 
 .cfg-sticky-item {
+  border-color: #f59e0b;
   border-left: 4px solid #f59e0b;
-  /* sit above the cache header so it covers it as we scroll past */
-  z-index: 6;
+}
+
+/* Tint cards (`.cfg-section`) and the JS / C++ engine indicators
+   (`.cfg-engine`) to match the sticky header they sit under. Same-
+   specificity rules in source order — later wins, so item beats
+   cache beats platform when an element follows multiple headers. */
+.cfg-sticky-wrap-platform ~ .cfg-section,
+.cfg-sticky-wrap-platform ~ .cfg-engines .cfg-engine {
+  border-color: #10b981;
+}
+
+.cfg-sticky-wrap-cache ~ .cfg-section,
+.cfg-sticky-wrap-cache ~ .cfg-engines .cfg-engine {
+  border-color: #6366f1;
+}
+
+.cfg-sticky-wrap-item ~ .cfg-section,
+.cfg-sticky-wrap-item ~ .cfg-engines .cfg-engine {
+  border-color: #f59e0b;
 }
 
 .cfg-sticky-icon {
@@ -1261,6 +1363,11 @@ body {
   padding: 4px 10px;
   border-radius: 12px;
   white-space: nowrap;
+}
+
+.cfg-sticky-tag.tag-platform {
+  background: rgba(16, 185, 129, 0.15);
+  color: #10b981;
 }
 
 .cfg-sticky-tag.tag-cache {
