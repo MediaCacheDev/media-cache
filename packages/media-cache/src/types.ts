@@ -335,7 +335,18 @@ export interface VideoPrefetchConfig {
 export interface MediaCacheConfig {
   /** Instance name — used to namespace internal keys when multiple caches share a StorageAdapter. */
   name?: string;
-  storage: StorageAdapter;
+  /**
+   * Where cached payloads are persisted. Optional — when omitted, the
+   * cache picks a sensible default for the runtime:
+   *
+   *   - Browser / Service Worker: {@link CacheApiStorageAdapter} (Cache API
+   *     bucket named `"media-cache"`).
+   *   - Anywhere else (Node, React Native, tests with no Cache API): an
+   *     in-memory adapter is used and a one-time warning is logged. Pass
+   *     an explicit adapter (`FileSystemStorageAdapter`,
+   *     `RNFSStorageAdapter`, etc.) for persistent caching off the web.
+   */
+  storage?: StorageAdapter;
   /** Optional separate storage for the metadata index (MMKV, AsyncStorage, etc.). Falls back to main storage if omitted. */
   indexStorage?: import("./index-storage.js").IndexStorageAdapter;
   request?: Fetcher;
@@ -356,9 +367,10 @@ export interface MediaCacheConfig {
   defaultTTL?: number;
   /**
    * Soft cap on total cached bytes. Eviction sweeps at the next opportunity
-   * once usage exceeds this value. `undefined` means "no cap" (you're trusting
-   * the storage adapter / OPFS quota / OS to enforce limits). Aligned with
-   * `maxSizeBytes` on every native binding.
+   * once usage exceeds this value. Defaults to **500 MiB** (524_288_000),
+   * matching every native binding (Swift / Kotlin / Capacitor / Flutter /
+   * React Native). Pass `Infinity` (or a very large number) to effectively
+   * disable the cap and rely on the storage adapter / OPFS quota / OS.
    */
   maxSizeBytes?: number;
   /**

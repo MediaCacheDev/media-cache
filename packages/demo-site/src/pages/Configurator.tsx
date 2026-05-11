@@ -204,8 +204,8 @@ const JS_FEATURES: FeatureSection[] = [
     mode: "one",
     description: "Where cached data is persisted",
     choices: [
-      { id: "indexeddb", label: "IndexedDB", icon: "\uD83D\uDDC4\uFE0F", isDefault: true, importLine: 'import { IndexedDBStorageAdapter } from "media-cache/web";', configEntry: 'storage: new IndexedDBStorageAdapter({ dbName: "my-cache" })', description: "Browser IndexedDB - large capacity, async" },
-      { id: "cache-api", label: "Cache API", icon: "\uD83D\uDCBE", importLine: 'import { CacheApiStorageAdapter } from "media-cache/web";', configEntry: "storage: new CacheApiStorageAdapter()", description: "Service Worker Cache API" },
+      { id: "cache-api", label: "Cache API", icon: "\uD83D\uDCBE", isDefault: true, importLine: 'import { CacheApiStorageAdapter } from "media-cache/web";', configEntry: "storage: new CacheApiStorageAdapter()", description: "Default on the web - HTTP-style cache, SW-friendly" },
+      { id: "indexeddb", label: "IndexedDB", icon: "\uD83D\uDDC4\uFE0F", importLine: 'import { IndexedDBStorageAdapter } from "media-cache/web";', configEntry: 'storage: new IndexedDBStorageAdapter({ dbName: "my-cache" })', description: "Browser IndexedDB - large capacity, async" },
       { id: "memory", label: "Memory", icon: "\uD83E\uDDE0", importLine: 'import { MemoryStorageAdapter } from "media-cache";', configEntry: "storage: new MemoryStorageAdapter()", description: "In-memory only - fast, lost on refresh" },
       { id: "rnfs", label: "RNFS", icon: "\uD83D\uDCC1", packages: ["react-native-fs"], importLine: 'import { RNFSStorageAdapter } from "media-cache/react-native/adapters";', configEntry: 'storage: new RNFSStorageAdapter({ basePath: RNFS.CachesDirectoryPath + "/mediacache" })', description: "React Native FS" },
       { id: "expo-fs", label: "Expo FS", icon: "\uD83D\uDCC1", packages: ["expo-file-system"], importLine: 'import { ExpoFSStorageAdapter } from "media-cache/react-native/adapters";', configEntry: "storage: new ExpoFSStorageAdapter()", description: "Expo FileSystem" },
@@ -1110,11 +1110,21 @@ const TOGGLE_FEATURES: ToggleOption[] = [
 
 // ─── Number Config ──────────────────────────────────────────────────────────
 
+/**
+ * Picker defaults aligned with the runtime defaults across every binding
+ * (JS core, Swift, Kotlin, Capacitor, Flutter, React Native). When a
+ * picker sits at its canonical default the corresponding line is omitted
+ * from the "minimal" generated code.
+ */
+const DEFAULT_MAX_CACHE_SIZE_MB = 500;
+/** 1 hour in minutes — matches `cleanupIntervalMs: 3_600_000`. */
+const DEFAULT_CLEANUP_INTERVAL_MIN = 60;
+
 const NUMBER_OPTIONS: NumberOption[] = [
-  { id: "maxSize", label: "Max Cache Size (MB)", icon: "\uD83D\uDCBE", value: 500, min: 10, max: 5000, step: 50, unit: "MB" },
+  { id: "maxSize", label: "Max Cache Size (MB)", icon: "\uD83D\uDCBE", value: DEFAULT_MAX_CACHE_SIZE_MB, min: 50, max: 5000, step: 50, unit: "MB" },
   { id: "maxConcurrent", label: "Max Concurrent Downloads (0 = unlimited)", icon: "\u2B07\uFE0F", value: 0, min: 0, max: 20, step: 1 },
-  { id: "defaultTTL", label: "Default TTL (days)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 365, step: 1, unit: "days" },
-  { id: "cleanupInterval", label: "Cleanup Sweep Interval (min, 0 = off)", icon: "\uD83E\uDDF9", value: 0, min: 0, max: 1440, step: 5, unit: "min" },
+  { id: "defaultTTL", label: "Default TTL (days, 0 = follow server headers)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 365, step: 1, unit: "days" },
+  { id: "cleanupInterval", label: "Cleanup Sweep Interval (min)", icon: "\uD83E\uDDF9", value: DEFAULT_CLEANUP_INTERVAL_MIN, min: 5, max: 1440, step: 5, unit: "min" },
 ];
 
 // ─── TTL Mode ────────────────────────────────────────────────────────────────
@@ -1206,16 +1216,32 @@ const DEFAULT_NAMING: FeatureSection = {
   ],
 };
 
-const RN_LOCATION: FeatureSection = {
-  id: "rnLocation",
-  label: "Storage Location (RN)",
+const MOBILE_LOCATION: FeatureSection = {
+  id: "mobileLocation",
+  label: "Storage Location",
   icon: "\uD83D\uDCC2",
   mode: "one",
-  description: "Maps to a platform directory. iOS \u2192 NSCachesDirectory etc.; Android \u2192 cacheDir etc.",
+  description: "Where the cache root lives on the device. The runtime default everywhere is \"cache\" - safe, OS-evictable.",
   choices: [
-    { id: "cache", label: "Cache", icon: "\uD83D\uDCBE", isDefault: true, description: "OS-evictable cache directory - recommended for media." },
-    { id: "files", label: "Files", icon: "\uD83D\uDCC1", description: "App data directory - survives OS cleanup, counts toward app storage." },
-    { id: "documents", label: "Documents", icon: "\uD83D\uDCDD", description: "User-visible documents directory (iCloud-backed on iOS by default)." },
+    {
+      id: "cache",
+      label: "Cache",
+      icon: "\uD83D\uDCBE",
+      isDefault: true,
+      description: "iOS NSCachesDirectory / Android cacheDir / Flutter getTemporaryDirectory(). The OS may evict files here under storage pressure - perfect for media that can be re-downloaded. (Default everywhere.)",
+    },
+    {
+      id: "files",
+      label: "Files",
+      icon: "\uD83D\uDCC1",
+      description: "iOS Application Support / Android filesDir / Flutter getApplicationSupportDirectory(). Persists across OS clean-up, counts toward app storage. Use for caches that are expensive to rebuild.",
+    },
+    {
+      id: "documents",
+      label: "Documents",
+      icon: "\uD83D\uDCDD",
+      description: "iOS NSDocumentDirectory / Android filesDir / Flutter getApplicationDocumentsDirectory(). User-visible on iOS (iCloud-backed by default), survives uninstall on Android only via backup. Use sparingly.",
+    },
   ],
 };
 
@@ -1543,11 +1569,29 @@ function buildRetryEntry(
   return `${indent}retry: RetryConfig(\n${lines.join(",\n")}\n${indent})`;
 }
 
+/**
+ * Canonical defaults for {@link DecayEvictionPolicy}, mirrored from
+ * `packages/media-cache/src/eviction-policy.ts`. When all three values
+ * are at the canonical default the decay block is "silent" in minimal
+ * mode — the runtime would have picked the same policy anyway.
+ */
+const DECAY_DEFAULT_HALFLIFE_DAYS = 7;
+const DECAY_DEFAULT_SIZE_WEIGHT = 0;
+const DECAY_DEFAULT_AGE_WEIGHT = 0;
+
+function isDecayAtDefault(ctx: ConfigContext): boolean {
+  return (
+    (ctx.numbers.decayHalfLife ?? DECAY_DEFAULT_HALFLIFE_DAYS) === DECAY_DEFAULT_HALFLIFE_DAYS &&
+    (ctx.numbers.decaySizeWeight ?? DECAY_DEFAULT_SIZE_WEIGHT) === DECAY_DEFAULT_SIZE_WEIGHT &&
+    (ctx.numbers.decayAgeWeight ?? DECAY_DEFAULT_AGE_WEIGHT) === DECAY_DEFAULT_AGE_WEIGHT
+  );
+}
+
 function buildDecayConfigEntry(ctx: ConfigContext): string {
-  const halfLifeDays = ctx.numbers.decayHalfLife ?? 7;
+  const halfLifeDays = ctx.numbers.decayHalfLife ?? DECAY_DEFAULT_HALFLIFE_DAYS;
   const halfLifeMs = halfLifeDays * 24 * 60 * 60 * 1000;
-  const sizeWeight = ctx.numbers.decaySizeWeight ?? 0;
-  const ageWeight = ctx.numbers.decayAgeWeight ?? 0;
+  const sizeWeight = ctx.numbers.decaySizeWeight ?? DECAY_DEFAULT_SIZE_WEIGHT;
+  const ageWeight = ctx.numbers.decayAgeWeight ?? DECAY_DEFAULT_AGE_WEIGHT;
   return `evictionPolicy: new DecayEvictionPolicy({
     decayHalfLifeMs: ${halfLifeMs.toLocaleString("en-US").replace(/,/g, "_")},
     sizeWeight: ${sizeWeight},
@@ -1635,16 +1679,36 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
       const sel = ctx.singleSelections[section.id];
       const choice = section.choices.find((c) => c.id === sel);
       if (!choice) continue;
-      choice.packages?.forEach((p) => pkgs.add(p));
-      if (choice.importLine) imports.push(choice.importLine);
+      const isDefault = !!choice.isDefault;
+      const isDynamicDecayAtDefault = choice.dynamicConfig && choice.id === "decay" && isDecayAtDefault(ctx);
+      // In minimal mode the default choice is silent: the runtime picks
+      // the same adapter under the hood (e.g. CacheApiStorageAdapter on
+      // the web), so emitting an import + config entry would be noise.
+      // The decay variant is special: its `isDefault` flag only matches
+      // the runtime when its tunables also match (`isDynamicDecayAtDefault`).
+      const skipForMinimal = !opts.verbose && (
+        choice.dynamicConfig && choice.id === "decay"
+          ? !!isDynamicDecayAtDefault
+          : isDefault && !!choice.configEntry
+      );
+      if (!skipForMinimal) {
+        choice.packages?.forEach((p) => pkgs.add(p));
+        if (choice.importLine) imports.push(choice.importLine);
+      }
       if (choice.dynamicConfig && choice.id === "decay") {
-        configLines.push(`  ${buildDecayConfigEntry(ctx)},`);
-      } else if (choice.configEntry) {
-        const isDefault = !!choice.isDefault;
+        // Decay is the runtime default. Skip emission entirely when the
+        // user hasn't tweaked any of its tunables (half-life / weights);
+        // verbose mode still surfaces the configured-default form.
+        if (!isDynamicDecayAtDefault) {
+          configLines.push(`  ${buildDecayConfigEntry(ctx)},`);
+        } else if (opts.verbose) {
+          configLines.push(`  ${buildDecayConfigEntry(ctx)}, // default`);
+        }
+      } else if (choice.configEntry && !skipForMinimal) {
         configLines.push(
           `  ${choice.configEntry},${opts.verbose && isDefault ? " // default" : ""}`,
         );
-      } else if (opts.verbose) {
+      } else if (!choice.configEntry && opts.verbose) {
         // Surface defaults that have no `configEntry` (e.g. fetch / "off"
         // logger) as commented-out hints so users can see the choice
         // exists. Skipped for opt-in gated sections (state) since they're
@@ -1695,13 +1759,13 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
   if (name) {
     configLines.unshift(`  name: ${JSON.stringify(name)},`);
   } else if (opts.verbose) {
-    configLines.unshift(`  name: "media", // default`);
+    // `name` is only needed when several caches share a single
+    // StorageAdapter and need to namespace their keys. Default: omitted.
+    configLines.unshift(`  // name: undefined, // default - only required when sharing a StorageAdapter across instances`);
   }
   const basePath = getText(ctx, "basePath");
   if (basePath) {
     configLines.push(`  basePath: ${JSON.stringify(basePath)},`);
-  } else if (opts.verbose) {
-    configLines.push(`  basePath: "mediacache", // default`);
   }
 
   const layout = ctx.singleSelections.layout ?? "mirror";
@@ -1709,9 +1773,14 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
   const defaultNaming = ctx.singleSelections.defaultNaming ?? "original";
   emitOpt(configLines, opts, defaultNaming, "original", `  defaultNaming: "${defaultNaming}",`);
 
-  const maxSize = ctx.numbers.maxSize ?? 500;
-  // maxSizeBytes has no canonical default - it's required - so always emit.
-  configLines.push(`  maxSizeBytes: ${maxSize} * 1024 * 1024,`);
+  // `maxSizeBytes` defaults to 500 MiB (aligned with every native binding).
+  // Only emit when the user picks a different cap.
+  const maxSize = ctx.numbers.maxSize ?? DEFAULT_MAX_CACHE_SIZE_MB;
+  if (maxSize !== DEFAULT_MAX_CACHE_SIZE_MB) {
+    configLines.push(`  maxSizeBytes: ${maxSize} * 1024 * 1024,`);
+  } else if (opts.verbose) {
+    configLines.push(`  maxSizeBytes: ${DEFAULT_MAX_CACHE_SIZE_MB} * 1024 * 1024, // default - 500 MiB`);
+  }
   const mc = ctx.numbers.maxConcurrent ?? 0;
   // 0 (the new default) means "unlimited"; only emit the line when the
   // user picks a real cap (or when verbose is on).
@@ -1724,13 +1793,15 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
   if (ttlDays > 0) {
     configLines.push(`  defaultTTL: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
   } else if (opts.verbose) {
-    configLines.push(`  defaultTTL: 0, // default - follow Cache-Control / Expires headers`);
+    configLines.push(`  // defaultTTL: undefined, // default - follow Cache-Control / Expires headers`);
   }
-  const cleanupMin = ctx.numbers.cleanupInterval ?? 0;
-  if (cleanupMin > 0) {
+  // `cleanupIntervalMs` defaults to 60 min (3_600_000 ms) — aligned with
+  // every native binding. Only emit when the user picks a different cadence.
+  const cleanupMin = ctx.numbers.cleanupInterval ?? DEFAULT_CLEANUP_INTERVAL_MIN;
+  if (cleanupMin !== DEFAULT_CLEANUP_INTERVAL_MIN) {
     configLines.push(`  cleanupIntervalMs: ${cleanupMin} * 60_000, // ${cleanupMin} min`);
   } else if (opts.verbose) {
-    configLines.push(`  cleanupIntervalMs: 0, // default - no periodic sweep`);
+    configLines.push(`  cleanupIntervalMs: 60 * 60_000, // default - 1 hour`);
   }
   emitOpt(
     configLines,
@@ -1776,13 +1847,11 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
 
   const install = `npm install ${[...pkgs].join(" ")}`;
 
-  const initLines = [
-    ...imports,
-    "",
-    "const cache = createMediaCache({",
-    ...configLines,
-    "});",
-  ];
+  // When every option is at its default, collapse to the bare call —
+  // matches what users actually write at the top of a fresh project.
+  const initLines = configLines.length === 0
+    ? [...imports, "", "const cache = createMediaCache();"]
+    : [...imports, "", "const cache = createMediaCache({", ...configLines, "});"];
   if (setupLines.length > 0) {
     initLines.push("", ...setupLines);
   }
@@ -2209,7 +2278,12 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
   const p = ctx.platform;
   const eviction = ctx.singleSelections["native-eviction"] ?? "decay";
   const strategy = ctx.singleSelections["native-strategy"] ?? "cache-first";
-  const maxSize = ctx.numbers.maxSize ?? 500;
+  const maxSize = ctx.numbers.maxSize ?? DEFAULT_MAX_CACHE_SIZE_MB;
+  const maxSizeAtDefault = maxSize === DEFAULT_MAX_CACHE_SIZE_MB;
+  const evictionAtDefault = eviction === "decay";
+  const strategyAtDefault = strategy === "cache-first";
+  const mobileLocation = ctx.singleSelections.mobileLocation ?? "cache";
+  const mobileLocationAtDefault = mobileLocation === "cache";
 
   const evictionMap: Record<string, string> = {
     lru: "MC_EVICTION_LRU", lfu: "MC_EVICTION_LFU", decay: "MC_EVICTION_DECAY",
@@ -2224,7 +2298,8 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
   const defaultNaming = ctx.singleSelections.defaultNaming ?? "original";
   const includeQS = ctx.toggles.includeQueryString;
   const debug = ctx.toggles.debug;
-  const cleanupMin = ctx.numbers.cleanupInterval ?? 0;
+  const cleanupMin = ctx.numbers.cleanupInterval ?? DEFAULT_CLEANUP_INTERVAL_MIN;
+  const cleanupAtDefault = cleanupMin === DEFAULT_CLEANUP_INTERVAL_MIN;
   const cacheName = getText(ctx, "name");
   const userBasePath = getText(ctx, "basePath");
   const ttlDays = ctx.numbers.defaultTTL ?? 0;
@@ -2235,18 +2310,40 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     const swiftStrategy = strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
     const swiftLines: string[] = [];
     if (cacheName) swiftLines.push(`    name: ${JSON.stringify(cacheName)},`);
-    swiftLines.push(`    basePath: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent(${JSON.stringify(userBasePath ?? "mediacache")}).path,`);
-    swiftLines.push(`    maxSizeBytes: ${maxSize} * 1024 * 1024,`);
+    const swiftDirEnum: Record<string, string> = {
+      cache: ".cachesDirectory",
+      files: ".applicationSupportDirectory",
+      documents: ".documentDirectory",
+    };
+    const swiftDir = swiftDirEnum[mobileLocation] ?? ".cachesDirectory";
+    swiftLines.push(`    basePath: FileManager.default.urls(for: ${swiftDir}, in: .userDomainMask)[0]
+        .appendingPathComponent(${JSON.stringify(userBasePath ?? "mediacache")}).path,${mobileLocationAtDefault && opts.verbose ? " // default location - .cachesDirectory" : ""}`);
+    if (!maxSizeAtDefault) {
+      swiftLines.push(`    maxSizeBytes: ${maxSize} * 1024 * 1024,`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    maxSizeBytes: ${DEFAULT_MAX_CACHE_SIZE_MB} * 1024 * 1024, // default - 500 MiB`);
+    }
     if (maxConcurrent > 0) swiftLines.push(`    maxConcurrentDownloads: ${maxConcurrent},`);
     if (ttlDays > 0) swiftLines.push(`    defaultTTL: ${ttlDays * 86_400}, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""}`);
     if (layout !== "mirror") swiftLines.push(`    layout: .${layout},`);
     if (defaultNaming !== "original") swiftLines.push(`    defaultNaming: .${defaultNaming},`);
-    swiftLines.push(`    evictionPolicy: ${eviction === "custom" ? "MyEvictionPolicy()" : `BuiltInEvictionPolicy(${swiftEviction[eviction] ?? ".decay"})`},`);
-    swiftLines.push(`    defaultStrategy: .${swiftStrategy},`);
+    if (!evictionAtDefault) {
+      swiftLines.push(`    evictionPolicy: ${eviction === "custom" ? "MyEvictionPolicy()" : `BuiltInEvictionPolicy(${swiftEviction[eviction] ?? ".decay"})`},`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    evictionPolicy: BuiltInEvictionPolicy(.decay), // default`);
+    }
+    if (!strategyAtDefault) {
+      swiftLines.push(`    defaultStrategy: .${swiftStrategy},`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    defaultStrategy: .cacheFirst, // default`);
+    }
     if (ctx.toggles.ignoreServerHeaders) swiftLines.push(`    ignoreServerHeaders: true,`);
     if (!includeQS) swiftLines.push(`    includeQueryString: false,`);
-    if (cleanupMin > 0) swiftLines.push(`    cleanupIntervalMs: ${cleanupMin} * 60_000,`);
+    if (!cleanupAtDefault) {
+      swiftLines.push(`    cleanupIntervalMs: ${cleanupMin} * 60_000,`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    cleanupIntervalMs: 60 * 60_000, // default - 1 hour`);
+    }
     if (debug) swiftLines.push(`    debug: true,`);
     const retryLine = buildRetryEntry(ctx, "swift", 4);
     if (retryLine) swiftLines.push(retryLine + ",");
@@ -2281,17 +2378,42 @@ let player = AVPlayer(playerItem: playerItem)`,
     };
     const ktLines: string[] = [];
     if (cacheName) ktLines.push(`    name = ${JSON.stringify(cacheName)},`);
-    ktLines.push(`    basePath = context.cacheDir.absolutePath + "/${userBasePath ?? "mediacache"}",`);
-    ktLines.push(`    maxSizeBytes = ${maxSize}L * 1024 * 1024,`);
+    // Android exposes only `cacheDir` and `filesDir` natively; we map
+    // "documents" to `filesDir` (no user-visible Documents on Android,
+    // so this matches the React Native module's behaviour).
+    const ktDir: Record<string, string> = {
+      cache: "context.cacheDir",
+      files: "context.filesDir",
+      documents: "context.filesDir",
+    };
+    const ktDirExpr = ktDir[mobileLocation] ?? "context.cacheDir";
+    ktLines.push(`    basePath = ${ktDirExpr}.absolutePath + "/${userBasePath ?? "mediacache"}",${mobileLocationAtDefault && opts.verbose ? " // default location - context.cacheDir" : ""}`);
+    if (!maxSizeAtDefault) {
+      ktLines.push(`    maxSizeBytes = ${maxSize}L * 1024 * 1024,`);
+    } else if (opts.verbose) {
+      ktLines.push(`    maxSizeBytes = ${DEFAULT_MAX_CACHE_SIZE_MB}L * 1024 * 1024, // default - 500 MiB`);
+    }
     if (maxConcurrent > 0) ktLines.push(`    maxConcurrentDownloads = ${maxConcurrent},`);
     if (ttlDays > 0) ktLines.push(`    defaultTTL = ${ttlDays * 86_400}L, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""}`);
     if (layout !== "mirror") ktLines.push(`    layout = StorageLayout.${layout.toUpperCase()},`);
     if (defaultNaming !== "original") ktLines.push(`    defaultNaming = NamingStrategy.${defaultNaming.toUpperCase()},`);
-    ktLines.push(`    evictionPolicy = ${ktEviction[eviction] ?? "DecayEvictionPolicy()"},`);
-    ktLines.push(`    defaultStrategy = CacheStrategy.${strategy.replace(/-/g, "_").toUpperCase()},`);
+    if (!evictionAtDefault) {
+      ktLines.push(`    evictionPolicy = ${ktEviction[eviction] ?? "DecayEvictionPolicy()"},`);
+    } else if (opts.verbose) {
+      ktLines.push(`    evictionPolicy = DecayEvictionPolicy(), // default`);
+    }
+    if (!strategyAtDefault) {
+      ktLines.push(`    defaultStrategy = CacheStrategy.${strategy.replace(/-/g, "_").toUpperCase()},`);
+    } else if (opts.verbose) {
+      ktLines.push(`    defaultStrategy = CacheStrategy.CACHE_FIRST, // default`);
+    }
     if (ctx.toggles.ignoreServerHeaders) ktLines.push(`    ignoreServerHeaders = true,`);
     if (!includeQS) ktLines.push(`    includeQueryString = false,`);
-    if (cleanupMin > 0) ktLines.push(`    cleanupIntervalMs = ${cleanupMin}L * 60_000,`);
+    if (!cleanupAtDefault) {
+      ktLines.push(`    cleanupIntervalMs = ${cleanupMin}L * 60_000,`);
+    } else if (opts.verbose) {
+      ktLines.push(`    cleanupIntervalMs = 60L * 60_000, // default - 1 hour`);
+    }
     if (debug) ktLines.push(`    debug = true,`);
     const ktRetry = buildRetryEntry(ctx, "kotlin", 4);
     if (ktRetry) ktLines.push(ktRetry + ",");
@@ -2331,7 +2453,11 @@ player.setMediaItem(mediaItem)`,
   if (defaultNaming !== "original") cppExtras.push(`config.default_naming = MC_NAMING_${defaultNaming.toUpperCase()};`);
   if (ctx.toggles.ignoreServerHeaders) cppExtras.push("config.ignore_server_headers = true;");
   if (!includeQS) cppExtras.push("config.include_query_string = false;");
-  if (cleanupMin > 0) cppExtras.push(`config.cleanup_interval_ms = ${cleanupMin}LL * 60000;`);
+  if (!cleanupAtDefault) {
+    cppExtras.push(`config.cleanup_interval_ms = ${cleanupMin}LL * 60000;`);
+  } else if (opts.verbose) {
+    cppExtras.push(`config.cleanup_interval_ms = 60LL * 60000; // default - 1 hour`);
+  }
   if (debug) cppExtras.push("config.debug = true;");
   const cppRetry = buildRetryEntry(ctx, "cpp", 0);
   if (cppRetry) {
@@ -2339,6 +2465,25 @@ player.setMediaItem(mediaItem)`,
     const retryBody = cppRetry.replace(/^\.retry = mc::RetryConfig\{\n/, "").replace(/\n\}$/, "").replace(/^  /gm, "    ");
     cppExtras.push(`config.retry = mc::RetryConfig{\n${retryBody}\n};`);
   }
+  const cppCore: string[] = [
+    `config.base_path = ${JSON.stringify(userBasePath ?? "/tmp/mediacache")};`,
+  ];
+  if (!maxSizeAtDefault) {
+    cppCore.push(`config.max_size_bytes = ${maxSize}LL * 1024 * 1024;`);
+  } else if (opts.verbose) {
+    cppCore.push(`config.max_size_bytes = ${DEFAULT_MAX_CACHE_SIZE_MB}LL * 1024 * 1024; // default - 500 MiB`);
+  }
+  if (!strategyAtDefault) {
+    cppCore.push(`config.default_strategy = ${cppStrategyMap[strategy] ?? "MC_STRATEGY_CACHE_FIRST"};`);
+  } else if (opts.verbose) {
+    cppCore.push(`config.default_strategy = MC_STRATEGY_CACHE_FIRST; // default`);
+  }
+  if (!evictionAtDefault) {
+    cppCore.push(`config.eviction_policy = ${evictionMap[eviction] ?? "MC_EVICTION_DECAY"};`);
+  } else if (opts.verbose) {
+    cppCore.push(`config.eviction_policy = MC_EVICTION_DECAY; // default`);
+  }
+  const cppCoreBlock = cppCore.join("\n");
   const cppExtrasBlock = cppExtras.length > 0 ? "\n" + cppExtras.join("\n") : "";
   // Desktop C++
   return {
@@ -2346,10 +2491,7 @@ player.setMediaItem(mediaItem)`,
     init: `#include "mediacache/mediacache.h"
 
 mc_config_t config{};
-config.base_path = ${JSON.stringify(userBasePath ?? "/tmp/mediacache")};
-config.max_size_bytes = ${maxSize}LL * 1024 * 1024;
-config.default_strategy = ${cppStrategyMap[strategy] ?? "MC_STRATEGY_CACHE_FIRST"};
-config.eviction_policy = ${evictionMap[eviction] ?? "MC_EVICTION_DECAY"};${cppExtrasBlock}
+${cppCoreBlock}${cppExtrasBlock}
 
 mc_cache_t cache = mc_create(&config);`,
     usage: `mc_get_options_t opts{};
@@ -2365,9 +2507,14 @@ mc_destroy(cache);`,
 
 function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): GeneratedCode {
   const p = ctx.platform;
-  const maxSize = ctx.numbers.maxSize ?? 500;
+  const maxSize = ctx.numbers.maxSize ?? DEFAULT_MAX_CACHE_SIZE_MB;
+  const mobileLocation = ctx.singleSelections.mobileLocation ?? "cache";
+  const mobileLocationAtDefault = mobileLocation === "cache";
   const eviction = ctx.singleSelections.eviction ?? ctx.singleSelections["native-eviction"] ?? "decay";
   const strategy = ctx.singleSelections.strategy ?? ctx.singleSelections["native-strategy"] ?? "cache-first";
+  const maxSizeAtDefault = maxSize === DEFAULT_MAX_CACHE_SIZE_MB;
+  const evictionAtDefault = eviction === "decay";
+  const strategyAtDefault = strategy === "cache-first";
 
   if (p === "react-native") {
     const pkgs = new Set(["media-cache"]);
@@ -2403,10 +2550,12 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     const defaultNaming = ctx.singleSelections.defaultNaming ?? "original";
     const includeQS = ctx.toggles.includeQueryString;
     const debug = ctx.toggles.debug;
-    const cleanupMin = ctx.numbers.cleanupInterval ?? 0;
+    const cleanupMin = ctx.numbers.cleanupInterval ?? DEFAULT_CLEANUP_INTERVAL_MIN;
+    const cleanupAtDefault = cleanupMin === DEFAULT_CLEANUP_INTERVAL_MIN;
     const cacheName = getText(ctx, "name");
     const userBasePath = getText(ctx, "basePath");
-    const rnLocation = ctx.singleSelections.rnLocation ?? "cache";
+    const rnLocation = ctx.singleSelections.mobileLocation ?? "cache";
+    const rnLocationAtDefault = rnLocation === "cache";
 
     const maxConcurrent = ctx.numbers.maxConcurrent ?? 0;
 
@@ -2418,7 +2567,11 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       if (defaultNaming !== "original") lines.push(`${indent}defaultNaming: "${defaultNaming}",`);
       if (ttlDays > 0) lines.push(`${indent}defaultTTL: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
       if (maxConcurrent > 0) lines.push(`${indent}maxConcurrentDownloads: ${maxConcurrent},`);
-      if (cleanupMin > 0) lines.push(`${indent}cleanupIntervalMs: ${cleanupMin} * 60_000,`);
+      if (!cleanupAtDefault) {
+        lines.push(`${indent}cleanupIntervalMs: ${cleanupMin} * 60_000,`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}cleanupIntervalMs: 60 * 60_000, // default - 1 hour`);
+      }
       if (ctx.toggles.ignoreServerHeaders) lines.push(`${indent}ignoreServerHeaders: true,`);
       if (!includeQS) lines.push(`${indent}includeQueryString: false,`);
       if (debug) lines.push(`${indent}debug: true,`);
@@ -2429,35 +2582,43 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
 
     const nativeOnly = (indent: string): string[] => {
       const lines: string[] = [];
-      lines.push(`${indent}location: "${rnLocation}", // cache | files | documents`);
+      if (!rnLocationAtDefault) {
+        lines.push(`${indent}location: "${rnLocation}", // files | documents`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}location: "cache", // default - OS-evictable cache directory`);
+      }
       return lines;
     };
 
-    const jsExtraBlock = (() => {
-      const lines = sharedExtras("      ");
-      return lines.length > 0 ? "\n" + lines.join("\n") : "";
-    })();
-
-    const nativeExtraBlock = (() => {
-      const lines = [...nativeOnly("      "), ...sharedExtras("      ")];
-      return lines.length > 0 ? "\n" + lines.join("\n") : "";
-    })();
+    const coreInner = (indent: string): string[] => {
+      const lines: string[] = [];
+      if (!maxSizeAtDefault) {
+        lines.push(`${indent}maxSizeBytes: ${maxSize} * 1024 * 1024,`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}maxSizeBytes: ${DEFAULT_MAX_CACHE_SIZE_MB} * 1024 * 1024, // default - 500 MiB`);
+      }
+      if (!strategyAtDefault) {
+        lines.push(`${indent}defaultStrategy: "${strategy}",`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}defaultStrategy: "cache-first", // default`);
+      }
+      if (!evictionAtDefault) {
+        lines.push(`${indent}evictionPolicy: "${eviction}",`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}evictionPolicy: "decay", // default`);
+      }
+      return lines;
+    };
 
     function jsBackendBlock(platform: string): string {
-      return `    ${platform}: () => createJSBackend({
-      maxSizeBytes: ${maxSize} * 1024 * 1024,
-      defaultStrategy: "${strategy}",
-      evictionPolicy: "${eviction}",${jsExtraBlock}
-    }),`;
+      const inner = [...coreInner("      "), ...sharedExtras("      ")];
+      const innerBlock = inner.length > 0 ? "\n" + inner.join("\n") : "";
+      return `    ${platform}: () => createJSBackend({${innerBlock}\n    }),`;
     }
 
     function nativeBackendBlock(platform: string): string {
-      return `    ${platform}: () => createNativeBackend({
-      name: "media",
-      maxSizeBytes: ${maxSize} * 1024 * 1024,
-      defaultStrategy: "${strategy}",
-      evictionPolicy: "${eviction}",${nativeExtraBlock}
-    }),`;
+      const inner = [`      name: "media",`, ...coreInner("      "), ...nativeOnly("      "), ...sharedExtras("      ")];
+      return `    ${platform}: () => createNativeBackend({\n${inner.join("\n")}\n    }),`;
     }
 
     const backendLines: string[] = [];
@@ -2495,29 +2656,63 @@ console.log(result.fromCache);`,
     const layout = ctx.singleSelections.layout ?? "mirror";
     const defaultNaming = ctx.singleSelections.defaultNaming ?? "original";
     const ttlDays = ctx.numbers.defaultTTL ?? 0;
-    const cleanupMin = ctx.numbers.cleanupInterval ?? 0;
+    const cleanupMin = ctx.numbers.cleanupInterval ?? DEFAULT_CLEANUP_INTERVAL_MIN;
+    const cleanupAtDefault = cleanupMin === DEFAULT_CLEANUP_INTERVAL_MIN;
     const maxConcurrent = ctx.numbers.maxConcurrent ?? 0;
     const flutterLines: string[] = [];
     if (cacheName) flutterLines.push(`    name: ${JSON.stringify(cacheName)},`);
-    flutterLines.push(`    basePath: ${JSON.stringify(userBasePath ?? "mediacache")},`);
-    flutterLines.push(`    maxSizeBytes: ${maxSize} * 1024 * 1024,`);
+    if (mobileLocationAtDefault) {
+      flutterLines.push(`    basePath: ${JSON.stringify(userBasePath ?? "mediacache")},${opts.verbose ? " // default location - getTemporaryDirectory()" : ""}`);
+    } else {
+      // Non-default location requires path_provider on the user side; we
+      // emit the resolved absolute path inline so the snippet is copy-paste
+      // ready (the surrounding `await` block below imports path_provider).
+      const dartDirCall: Record<string, string> = {
+        files: "getApplicationSupportDirectory()",
+        documents: "getApplicationDocumentsDirectory()",
+      };
+      flutterLines.push(`    basePath: '\${(await ${dartDirCall[mobileLocation]}).path}/${userBasePath ?? "mediacache"}',`);
+    }
+    if (!maxSizeAtDefault) {
+      flutterLines.push(`    maxSizeBytes: ${maxSize} * 1024 * 1024,`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    maxSizeBytes: ${DEFAULT_MAX_CACHE_SIZE_MB} * 1024 * 1024, // default - 500 MiB`);
+    }
     if (maxConcurrent > 0) flutterLines.push(`    maxConcurrentDownloads: ${maxConcurrent},`);
     if (layout !== "mirror") flutterLines.push(`    layout: StorageLayout.${layout},`);
     if (defaultNaming !== "original") flutterLines.push(`    defaultNaming: NamingStrategy.${defaultNaming},`);
-    flutterLines.push(`    evictionPolicy: EvictionPolicyType.${eviction},`);
-    flutterLines.push(`    defaultStrategy: CacheStrategy.${strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())},`);
+    if (!evictionAtDefault) {
+      flutterLines.push(`    evictionPolicy: EvictionPolicyType.${eviction},`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    evictionPolicy: EvictionPolicyType.decay, // default`);
+    }
+    if (!strategyAtDefault) {
+      flutterLines.push(`    defaultStrategy: CacheStrategy.${strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())},`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    defaultStrategy: CacheStrategy.cacheFirst, // default`);
+    }
     if (ttlDays > 0) flutterLines.push(`    defaultTTL: const Duration(days: ${ttlDays}),`);
-    if (cleanupMin > 0) flutterLines.push(`    cleanupInterval: const Duration(minutes: ${cleanupMin}),`);
+    if (!cleanupAtDefault) {
+      flutterLines.push(`    cleanupInterval: const Duration(minutes: ${cleanupMin}),`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    cleanupInterval: const Duration(hours: 1), // default`);
+    }
     if (ctx.toggles.ignoreServerHeaders) flutterLines.push(`    ignoreServerHeaders: true,`);
     if (!ctx.toggles.includeQueryString) flutterLines.push(`    includeQueryString: false,`);
     if (ctx.toggles.debug) flutterLines.push(`    debug: true,`);
     const dartRetry = buildRetryEntry(ctx, "dart", 4);
     if (dartRetry) flutterLines.push(dartRetry + ",");
+    const flutterImports = ["import 'package:flutter_media_cache/flutter_media_cache.dart';"];
+    if (!mobileLocationAtDefault) {
+      flutterImports.push("import 'package:path_provider/path_provider.dart';");
+    }
+    const flutterDeps = ["  flutter_media_cache: ^1.0.0"];
+    if (!mobileLocationAtDefault) flutterDeps.push("  path_provider: ^2.1.0");
     return {
       install: `# pubspec.yaml
 dependencies:
-  flutter_media_cache: ^1.0.0`,
-      init: `import 'package:flutter_media_cache/flutter_media_cache.dart';
+${flutterDeps.join("\n")}`,
+      init: `${flutterImports.join("\n")}
 
 // Flutter cache plugin targets iOS + Android only.
 final cache = await MediaCache.create(
@@ -2538,19 +2733,36 @@ print(result.src);`,
     const layout = ctx.singleSelections.layout ?? "mirror";
     const defaultNaming = ctx.singleSelections.defaultNaming ?? "original";
     const ttlDays = ctx.numbers.defaultTTL ?? 0;
-    const cleanupMin = ctx.numbers.cleanupInterval ?? 0;
+    const cleanupMin = ctx.numbers.cleanupInterval ?? DEFAULT_CLEANUP_INTERVAL_MIN;
+    const cleanupAtDefault = cleanupMin === DEFAULT_CLEANUP_INTERVAL_MIN;
     const maxConcurrent = ctx.numbers.maxConcurrent ?? 0;
     const ionicLines: string[] = [];
     if (cacheName) ionicLines.push(`  name: ${JSON.stringify(cacheName)},`);
     if (userBasePath) ionicLines.push(`  basePath: ${JSON.stringify(userBasePath)},`);
-    ionicLines.push(`  maxSizeBytes: ${maxSize} * 1024 * 1024,`);
+    if (!maxSizeAtDefault) {
+      ionicLines.push(`  maxSizeBytes: ${maxSize} * 1024 * 1024,`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  maxSizeBytes: ${DEFAULT_MAX_CACHE_SIZE_MB} * 1024 * 1024, // default - 500 MiB`);
+    }
     if (maxConcurrent > 0) ionicLines.push(`  maxConcurrentDownloads: ${maxConcurrent},`);
     if (layout !== "mirror") ionicLines.push(`  layout: "${layout}",`);
     if (defaultNaming !== "original") ionicLines.push(`  defaultNaming: "${defaultNaming}",`);
-    ionicLines.push(`  defaultStrategy: "${strategy}",`);
-    ionicLines.push(`  evictionPolicy: "${eviction}",`);
+    if (!strategyAtDefault) {
+      ionicLines.push(`  defaultStrategy: "${strategy}",`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  defaultStrategy: "cache-first", // default`);
+    }
+    if (!evictionAtDefault) {
+      ionicLines.push(`  evictionPolicy: "${eviction}",`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  evictionPolicy: "decay", // default`);
+    }
     if (ttlDays > 0) ionicLines.push(`  defaultTTL: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
-    if (cleanupMin > 0) ionicLines.push(`  cleanupIntervalMs: ${cleanupMin} * 60_000,`);
+    if (!cleanupAtDefault) {
+      ionicLines.push(`  cleanupIntervalMs: ${cleanupMin} * 60_000,`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  cleanupIntervalMs: 60 * 60_000, // default - 1 hour`);
+    }
     if (ctx.toggles.ignoreServerHeaders) ionicLines.push(`  ignoreServerHeaders: true,`);
     if (!ctx.toggles.includeQueryString) ionicLines.push(`  includeQueryString: false,`);
     if (ctx.toggles.debug) ionicLines.push(`  debug: true,`);
@@ -3290,7 +3502,7 @@ export function ConfiguratorPage() {
       PER_ITEM_STRATEGIES,
       STORAGE_LAYOUT,
       DEFAULT_NAMING,
-      RN_LOCATION,
+      MOBILE_LOCATION,
       PER_ITEM_NAMING,
       PER_ITEM_PRIORITY,
       PER_ITEM_CREDENTIALS,
@@ -3415,7 +3627,7 @@ export function ConfiguratorPage() {
         logger: "(debug|logger)",
         state: "(createCacheStore|createReduxBinding|createZustandSlice|createMobxBinding|mediaCacheReducer)",
         stateEnabled: "(createCacheStore|createReduxBinding|createZustandSlice|createMobxBinding|mediaCacheReducer)",
-        rnLocation: "(basePath|base_path|cacheDir|CachesDirectory)",
+        mobileLocation: "(basePath|base_path|cacheDir|CachesDirectory|filesDir|TemporaryDirectory|DocumentsDirectory|ApplicationSupportDirectory)",
         name: "^\\s*name[: =]",
         basePath: "(basePath|base_path)",
         maxSize: "(maxSizeBytes|max_size_bytes)",
@@ -3667,12 +3879,12 @@ export function ConfiguratorPage() {
                 />
               ))}
             </div>
-            {ctx.platform === "react-native" && (
+            {["ios", "android", "react-native", "flutter"].includes(ctx.platform) && (
               <div style={{ marginTop: 12 }}>
                 <PillPicker
-                  section={RN_LOCATION}
-                  selected={singleSelections.rnLocation ?? "cache"}
-                  onSelect={(id) => handleSingleSelect("rnLocation", id)}
+                  section={MOBILE_LOCATION}
+                  selected={singleSelections.mobileLocation ?? "cache"}
+                  onSelect={(id) => handleSingleSelect("mobileLocation", id)}
                 />
               </div>
             )}

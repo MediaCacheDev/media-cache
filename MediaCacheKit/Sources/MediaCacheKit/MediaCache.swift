@@ -275,7 +275,7 @@ public struct CacheConfig: @unchecked Sendable {
 
     public init(
         basePath: String? = nil,
-        maxSizeBytes: Int64 = 500_000_000,
+        maxSizeBytes: Int64 = 500 * 1024 * 1024,
         defaultStrategy: CacheStrategy = .cacheFirst,
         defaultTTL: Int64? = nil,
         maxConcurrentDownloads: Int = 0,

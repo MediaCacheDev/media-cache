@@ -51,7 +51,7 @@ class MediaCache {
     return mc;
   }
 
-  factory MediaCache.simple({required String basePath, int maxSizeBytes = 500000000}) {
+  factory MediaCache.simple({required String basePath, int maxSizeBytes = 500 * 1024 * 1024}) {
     return MediaCache(config: CacheConfig(basePath: basePath, maxSizeBytes: maxSizeBytes));
   }
 

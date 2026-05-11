@@ -1221,18 +1221,24 @@ body {
   --cfg-sticky-platform-h: 0px;
   --cfg-sticky-cache-h: 0px;
   --cfg-sticky-item-h: 0px;
+  /* Visual gap between stacked sticky headers (top *and* bottom).
+     The wrapper's own padding paints in `var(--bg)`, so the gap is
+     opaque page background — no content can peek through. */
+  --cfg-sticky-gap: 6px;
 }
 
 /* Sticky wrapper — opaque, square-edged backplate that fully covers
    the bounding rect when stuck, so content scrolling underneath
    cannot peek through the rounded corners of the bar inside. The
-   wrapper background matches the page background. The wrapper hugs
-   the bar tightly (no padding) so the bar's top/bottom edges are
-   flush with the wrapper edges. */
+   wrapper background matches the page background. Vertical padding
+   creates a small breathing strip on each side of the bar; when two
+   wrappers stack, the combined padding renders as a clean opaque
+   gap between the rounded buttons. */
 .cfg-sticky-wrap {
   position: sticky;
   background: var(--bg);
   display: block;
+  padding: calc(var(--cfg-sticky-gap) / 2) 0;
 }
 
 /* Three-level stack — all three headers are always visible at all

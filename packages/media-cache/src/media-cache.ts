@@ -16,6 +16,7 @@ import type {
   PutData,
   PutFilePath,
   QueueState,
+  StorageAdapter,
   SyncResult,
 } from "./types.js";
 import { isPutFilePath } from "./types.js";
@@ -32,6 +33,49 @@ import { createLogger } from "./logger.js";
 import { ConfigError } from "./errors.js";
 import { SegmentTee, createTeeStorageAdapter } from "./segment-tee.js";
 import { createDownloadHandle } from "./download-handle.js";
+import { MemoryStorageAdapter } from "./storage/memory-storage.js";
+import { CacheApiStorageAdapter } from "./web/storage/cache-api-storage.js";
+
+/**
+ * Pick a sensible default `StorageAdapter` for the current runtime.
+ *
+ *   - Browser / Service Worker → {@link CacheApiStorageAdapter}.
+ *   - Anywhere else            → {@link MemoryStorageAdapter} (volatile).
+ *
+ * The fallback is intentionally noisy: in-memory caching off the web is
+ * almost always a footgun, so we log a one-time warning so users notice
+ * and pass a persistent adapter explicitly.
+ */
+let warnedNoStorage = false;
+function resolveDefaultStorage(): StorageAdapter {
+  const c = (globalThis as { caches?: { open?: unknown } }).caches;
+  if (c && typeof c.open === "function") {
+    return new CacheApiStorageAdapter();
+  }
+  if (!warnedNoStorage) {
+    warnedNoStorage = true;
+    // eslint-disable-next-line no-console
+    console.warn(
+      "[MediaCache] No `storage` adapter passed and the Cache API is not available in this runtime. Falling back to in-memory storage (volatile). Pass an explicit adapter for persistent caching.",
+    );
+  }
+  return new MemoryStorageAdapter();
+}
+
+/**
+ * Default soft cap on total cached bytes when the user does not pass one.
+ *
+ * Aligned with every native binding (Swift / Kotlin / Capacitor /
+ * Flutter / React Native), which all default to 500 MiB.
+ */
+export const DEFAULT_MAX_CACHE_SIZE_BYTES = 500 * 1024 * 1024;
+
+/**
+ * Default cadence for the eviction manager's maintenance pass — one hour.
+ * Aligned with every native binding (Swift / Kotlin / Capacitor / Flutter
+ * / React Native).
+ */
+export const DEFAULT_CLEANUP_INTERVAL_MS = 3_600_000;
 
 const MC_QS_PARAM = "__mc";
 
@@ -49,8 +93,17 @@ export function appendInstanceTag(url: string, name: string): string {
 
 /**
  * Creates a MediaCache instance — the one cache engine to serve them all.
+ *
+ * Calling with no arguments is supported and picks runtime-appropriate
+ * defaults:
+ *
+ * ```ts
+ * const cache = createMediaCache(); // Cache API on the web, memory elsewhere
+ * ```
  */
-export function createMediaCache(config: MediaCacheConfig): MediaCache {
+export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
+  const storageInitial: StorageAdapter = configIn.storage ?? resolveDefaultStorage();
+  let config: MediaCacheConfig & { storage: StorageAdapter } = { ...configIn, storage: storageInitial };
   if (config.segmentTee) {
     const teeConfig = config.segmentTee === true ? {} : config.segmentTee;
     const segTee = new SegmentTee(teeConfig);
@@ -75,8 +128,8 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     metadata,
     emitter,
     plugins,
-    config.maxSizeBytes ?? null,
-    config.cleanupIntervalMs ?? null,
+    config.maxSizeBytes ?? DEFAULT_MAX_CACHE_SIZE_BYTES,
+    config.cleanupIntervalMs ?? DEFAULT_CLEANUP_INTERVAL_MS,
     evictionPolicy.type,
     config.proactiveSweep,
     config.idleCacheDecay,
@@ -540,7 +593,7 @@ export function createMediaCache(config: MediaCacheConfig): MediaCache {
     return {
       totalFiles: metadata.getTopLevelCount(),
       totalSize: await config.storage.getTotalSize(),
-      maxSize: config.maxSizeBytes ?? null,
+      maxSize: config.maxSizeBytes ?? DEFAULT_MAX_CACHE_SIZE_BYTES,
     };
   }
 

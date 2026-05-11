@@ -249,7 +249,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
         let cacheConfig = MediaCacheKit.CacheConfig(
             basePath: basePath,
-            maxSizeBytes: config["maxSizeBytes"] as? Int64 ?? 500_000_000,
+            maxSizeBytes: config["maxSizeBytes"] as? Int64 ?? 500 * 1024 * 1024,
             defaultStrategy: mapStrategy(config["defaultStrategy"] as? String),
             defaultTTL: config["defaultTTL"] as? Int64,
             maxConcurrentDownloads: config["maxConcurrentDownloads"] as? Int ?? 0,
