@@ -136,10 +136,15 @@ export function createMsePlayer(config: MsePlayerConfig): MsePlayer {
   const typedListeners = new Map<string, Set<MsePlayerListener>>();
   let destroyed = false;
 
-  // Create video element
+  // Create video element. Use `height: auto` so the element collapses to
+  // its intrinsic aspect ratio inside any container — otherwise containers
+  // that only constrain `max-height` end up with a 0-px tall element and
+  // the native controls render off-screen.
   const video = document.createElement("video");
   video.style.width = "100%";
-  video.style.height = "100%";
+  video.style.height = "auto";
+  video.style.maxHeight = "100%";
+  video.style.display = "block";
   video.style.objectFit = "contain";
   video.style.backgroundColor = "#000";
   video.setAttribute("playsinline", "");

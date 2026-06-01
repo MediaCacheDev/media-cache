@@ -1,4 +1,4 @@
-import { defineConfig, build as viteBuild, type Plugin } from "vite";
+import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import type { IncomingMessage, ServerResponse } from "http";
 import { readFileSync } from "fs";
@@ -19,11 +19,13 @@ const SYNTHETIC_ASSETS: SyntheticAsset[] = [
   { path: "/api/media/stream-5mb.bin", size: 5_242_880, contentType: "application/octet-stream" },
 ];
 
-const MANTA_PATH = resolve(__dirname, "../../../alpha-video-test/src/assets/manta_1080p_yuva.webm");
+const MANTA_MP4 = resolve(__dirname, "src/assets/video/manta.mp4");
+const MANTA_WEBM = resolve(__dirname, "src/assets/video/manta.webm");
 const NIETZSCHE_DIR = resolve(__dirname, "src/assets/nietzsche");
 
 const DISK_ASSETS: DiskAsset[] = [
-  { path: "/api/media/manta.webm", diskPath: MANTA_PATH, contentType: "video/webm" },
+  { path: "/api/media/manta.mp4", diskPath: MANTA_MP4, contentType: "video/mp4" },
+  { path: "/api/media/manta.webm", diskPath: MANTA_WEBM, contentType: "video/webm" },
   ...Array.from({ length: 10 }, (_, i) => ({
     path: `/api/media/nietzsche${i + 1}.jpg`,
     diskPath: resolve(NIETZSCHE_DIR, `nietzsche${i + 1}.jpg`),
@@ -147,57 +149,11 @@ function apiMiddleware(req: IncomingMessage, res: ServerResponse, next: () => vo
   res.end(fullBody);
 }
 
-const swEntry = resolve(__dirname, "src/sw-entry.ts");
-const mediaCacheDist = resolve(__dirname, "../media-cache/dist");
-
-const swAliases: Record<string, string> = {
-  "media-cache/sw": resolve(mediaCacheDist, "sw.js"),
-  "media-cache/sw-register": resolve(mediaCacheDist, "sw-register.js"),
-  "media-cache": resolve(mediaCacheDist, "index.js"),
-};
-
-function serviceWorkerDevPlugin(): Plugin {
-  let swBundle: string | null = null;
-
-  return {
-    name: "demo-sw-dev",
-    apply: "serve",
-    configureServer(server) {
-      server.middlewares.use(async (req, res, next) => {
-        if (req.url !== "/sw-simulator.js") return next();
-
-        if (!swBundle) {
-          const result = await viteBuild({
-            configFile: false,
-            logLevel: "silent",
-            build: {
-              write: false,
-              lib: { entry: swEntry, formats: ["iife"], name: "sw" },
-              rollupOptions: { output: { inlineDynamicImports: true } },
-            },
-            resolve: { alias: swAliases },
-          });
-          const output = Array.isArray(result) ? result[0] : result;
-          swBundle = (output as any).output[0].code;
-        }
-
-        res.setHeader("Content-Type", "application/javascript");
-        res.end(swBundle);
-      });
-
-      server.watcher.on("change", (file) => {
-        if (file === swEntry) swBundle = null;
-      });
-    },
-  };
-}
-
 export default defineConfig({
   plugins: [
     react(),
-    serviceWorkerDevPlugin(),
     {
-      name: "media-cache-api-simulator",
+      name: "media-cache-api-server",
       configureServer(server) {
         server.middlewares.use(apiMiddleware);
       },
@@ -206,17 +162,5 @@ export default defineConfig({
   build: {
     outDir: "dist",
     sourcemap: true,
-    rollupOptions: {
-      input: {
-        main: resolve(__dirname, "index.html"),
-        "sw-simulator": swEntry,
-      },
-      output: {
-        entryFileNames: (chunkInfo) => {
-          if (chunkInfo.name === "sw-simulator") return "sw-simulator.js";
-          return "assets/[name]-[hash].js";
-        },
-      },
-    },
   },
 });

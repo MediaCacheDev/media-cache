@@ -1,7 +1,8 @@
 // JNI shim that lets the Kotlin TurboModule install our shared JSI host
-// functions (`globalThis.__mc_readBytes` and `__mc_writeBytes`) on the
-// active Hermes runtime, and pump the (instanceId → MediaCache*)
-// registry that the JSI write fast path depends on.
+// functions (`globalThis.__mc_readBytes`, `__mc_writeBytes`, and the
+// `__mc_index` host object) on the active Hermes runtime, and pump the
+// (instanceId → MediaCache*) registry that the JSI write + index fast
+// paths depend on.
 //
 // We resolve the runtime pointer from `ReactApplicationContext.
 // javaScriptContextHolder.get()` (a `long`-encoded `jsi::Runtime *`) on
@@ -14,6 +15,7 @@
 
 #include "../../../../cpp/JSIReadBytesInstaller.h"
 #include "../../../../cpp/JSIWriteBytesInstaller.h"
+#include "../../../../cpp/JSIIndexInstaller.h"
 #include "../../../../cpp/MediaCacheInstanceRegistry.h"
 
 namespace mc { class MediaCache; }
@@ -29,6 +31,9 @@ Java_com_mediacache_reactnative_MediaCacheModule_nativeInstallJSI(
   try {
     mediacache::rn::installReadBytesBinding(*runtime);
     mediacache::rn::installWriteBytesBinding(*runtime);
+    // Zero-copy index access (`globalThis.__mc_index`) — same registry
+    // the write fast path uses; lets the JS store skip the bridge mirror.
+    mediacache::rn::installIndexBinding(*runtime);
     return JNI_TRUE;
   } catch (...) {
     return JNI_FALSE;

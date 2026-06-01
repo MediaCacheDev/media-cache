@@ -315,6 +315,14 @@ export function createVideoSession(
   let prefetchFired = false;
   let attachedVideo: HTMLVideoElement | null = null;
 
+  // ── Container-format detection ──────────────────────────────
+  // WebM / Matroska is a streamable container: Chrome's MSE WebM byte-
+  // stream parser accepts contiguous bytes from offset 0 onwards, so we
+  // skip the whole fMP4 transmuxing pipeline for WebM inputs. Only MP4
+  // needs the (ftyp + moov) → init-segment + (moof + mdat) transformation.
+  const isPassthroughContainer =
+    mimeType.startsWith("video/webm") || mimeType.startsWith("audio/webm");
+
   // fMP4 transmuxing state
   let initSegmentFed = false;
   let nonFastStart = false;
@@ -469,12 +477,59 @@ export function createVideoSession(
     return accTime / videoTrack.timescale;
   }
 
+  /**
+   * Streamable-container passthrough feed (WebM / Matroska).
+   *
+   * Chrome's MSE WebM byte-stream parser is happy to consume the file
+   * one contiguous chunk at a time starting from byte 0 — the EBML
+   * header + Segment header + Tracks acts as the init segment and each
+   * subsequent Cluster acts as a media segment. No transmuxing, no
+   * fragment planning. We just append cached bytes in order until the
+   * file is fully fed.
+   */
+  async function feedPassthroughTick(
+    sb: SourceBuffer,
+    ms: MediaSource,
+    total: number,
+  ): Promise<void> {
+    if (total === 0) return;
+    if (appendedUpTo >= total) {
+      try { if (ms.readyState === "open") ms.endOfStream(); } catch { /* */ }
+      stopFeedLoop();
+      emit({ type: "complete", totalSize: total });
+      return;
+    }
+    const wantEnd = Math.min(appendedUpTo + chunkSize, total);
+    if (!(await session.hasRange(appendedUpTo, wantEnd))) return;
+
+    const data = await session.readRange(appendedUpTo, wantEnd);
+    if (!data) return;
+
+    try {
+      sb.appendBuffer(data);
+      appendedUpTo = wantEnd;
+      rangeStore.setReadCursor(cacheKey, appendedUpTo);
+      emit({ type: "feedProgress", appendedUpTo, totalSize: total });
+    } catch (err) {
+      emit({
+        type: "error",
+        error: err instanceof Error ? err : new Error(String(err)),
+        phase: "feed",
+      });
+    }
+  }
+
   async function feedTick(sb: SourceBuffer, ms: MediaSource): Promise<void> {
     if (destroyed) return;
 
     const total = session.totalSize ?? 0;
-    const layout = session.layout;
 
+    // WebM / Matroska — streamable container, passthrough mode.
+    if (isPassthroughContainer) {
+      return feedPassthroughTick(sb, ms, total);
+    }
+
+    const layout = session.layout;
     if (!layout || total === 0) return;
 
     // Detect faststart vs non-faststart once
@@ -508,11 +563,7 @@ export function createVideoSession(
       const moovData = await session.readRange(moov.offset, moov.offset + moov.size);
       if (!ftypData || !moovData) return;
 
-      const trackIds: number[] = [];
-      if (videoTrack) trackIds.push(videoTrack.trackId);
-      if (audioTrack) trackIds.push(audioTrack.trackId);
-
-      const initSegment = buildFmp4Init(ftypData, moovData, trackIds);
+      const initSegment = buildFmp4Init(ftypData, moovData);
 
       try {
         sb.appendBuffer(initSegment);
@@ -520,7 +571,7 @@ export function createVideoSession(
         emit({ type: "feedProgress", appendedUpTo: 0, totalSize: total });
         console.info(
           `[MediaCache:MSE] fMP4 init segment appended (${initSegment.byteLength}B). ` +
-            `Tracks: ${trackIds.join(",")}. Fragments planned: ${fragmentPlans.length}.`,
+            `Fragments planned: ${fragmentPlans.length}.`,
         );
       } catch (err) {
         console.error("[MediaCache:MSE] fMP4 init appendBuffer failed:", err);

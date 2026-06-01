@@ -36,6 +36,12 @@ export { ExpoStorageAdapter } from "./storage/expo-storage.js";
 // Backend store (event-driven CacheStore for NativeBackend)
 export { createBackendCacheStore } from "./backend-store.js";
 
+// JSI zero-copy index fast path (Tier 3). Exposed so apps can verify the
+// fast path is active (`isJSIIndexInstalled()`) or read the native index
+// directly (`getBoundIndex(cacheInstanceId)`).
+export { getBoundIndex, isJSIIndexInstalled } from "./jsi-index.js";
+export type { BoundIndex, IndexHostObject } from "./jsi-index.js";
+
 // State adapters — Redux / Zustand / MobX bindings for the CacheStore
 // returned by createBackendCacheStore. These are identical to the web
 // adapters (they operate on the generic CacheStore interface) and are

@@ -9,6 +9,7 @@
 #include <jsi/jsi.h>
 #include "JSIReadBytesInstaller.h"
 #include "JSIWriteBytesInstaller.h"
+#include "JSIIndexInstaller.h"
 #include "MediaCacheInstanceRegistry.h"
 #include <memory>
 #include <string>
@@ -417,6 +418,10 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(installJSI) {
         // base64-over-bridge. Cache lookups go through
         // `InstanceRegistry`, populated from `create:`/`destroyInstance:`.
         mediacache::rn::installWriteBytesBinding(runtime);
+        // Zero-copy index access (`globalThis.__mc_index`). Reads the
+        // same C++ metadata index the SDK holds, via the registry —
+        // lets `createBackendCacheStore` skip the JS-side mirror.
+        mediacache::rn::installIndexBinding(runtime);
         _jsiInstalled = YES;
         return @YES;
     } @catch (NSException *exception) {
@@ -1570,6 +1575,7 @@ RCT_EXPORT_METHOD(sessionPlayerIdle:(double)instanceId sessionId:(double)session
         @try {
             mediacache::rn::installReadBytesBinding(rt);
             mediacache::rn::installWriteBytesBinding(rt);
+            mediacache::rn::installIndexBinding(rt);
             strongSelf->_jsiInstalled = YES;
         } @catch (NSException *) {
             // Swallow — JS will fall back to the Tier-2 native bridge

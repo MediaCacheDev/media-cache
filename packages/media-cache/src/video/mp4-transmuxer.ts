@@ -175,50 +175,150 @@ export function planFragments(
 // ─── fMP4 Init Segment ────────────────────────────────────────
 
 /**
- * Build an fMP4 init segment by appending an mvex box (with trex
- * entries) to the original moov. Chrome treats the presence of
- * mvex as the signal that media segments follow as moof+mdat pairs.
+ * Build an fMP4 init segment from a non-fragmented MP4's `ftyp` and `moov`.
  *
- * The W3C MSE ISO BMFF spec requires stbl sample tables to be present
- * but with zero entry counts when mvex is used. We zero out the entry
- * counts for stts, stsc, stsz, stco, co64, stss, and ctts to satisfy
- * strict parsers.
+ * The MSE ISO BMFF byte-stream format requires:
+ *   - one `trex` box inside `mvex` for **every** `trak` in `moov`
+ *     (ISO/IEC 14496-12 §8.8.3 — "exactly one TrackExtendsBox shall be
+ *     present in MovieExtendsBox for each track in the MovieBox").
+ *   - sample-table boxes (`stts`, `stsc`, `stsz`, `stco`/`co64`, `stss`,
+ *     `ctts`) inside each `stbl` with `entry_count = 0`, since all sample
+ *     metadata now arrives in `moof` boxes instead.
+ *
+ * The `mvex` is inserted **immediately after `mvhd`** (before any `trak`).
+ * Spec ordering is unconstrained but most parsers — Chrome's included —
+ * are happiest when `mvex` arrives first.
+ *
+ * The `trackIds` argument is no longer needed: every `trak` in the moov
+ * is enumerated and gets its own `trex`. (Earlier versions emitted a
+ * `trex` only for tracks we planned to feed, which produced an invalid
+ * init segment for files with metadata / disabled tracks added by
+ * encoders like ffmpeg.)
  */
 export function buildFmp4Init(
   ftypData: ArrayBuffer,
   moovData: ArrayBuffer,
-  trackIds: number[],
 ): ArrayBuffer {
-  // Build mvex: container wrapping N trex boxes
-  const trexParts: Uint8Array[] = trackIds.map((id) => buildTrex(id));
-  const mvexContent = concat(trexParts);
-  const mvex = wrapBox("mvex", mvexContent);
-
-  // Copy moov and append mvex, update moov size
-  const newMoovSize = moovData.byteLength + mvex.byteLength;
-  const newMoov = new Uint8Array(newMoovSize);
-  newMoov.set(new Uint8Array(moovData));
-  newMoov.set(mvex, moovData.byteLength);
-
-  // Zero out sample table entry counts so MSE treats the moov as
-  // fragmented (all sample info comes from moof boxes instead).
-  zeroSampleTables(newMoov, moovData.byteLength);
-
-  // Patch the moov box size (first 4 bytes)
-  const moovView = new DataView(newMoov.buffer);
-  if (moovView.getUint32(0) === 1) {
-    const bigSize = BigInt(newMoovSize);
-    moovView.setUint32(8, Number(bigSize >> 32n));
-    moovView.setUint32(12, Number(bigSize & 0xffffffffn));
-  } else {
-    moovView.setUint32(0, newMoovSize);
+  const trakIds = collectTrakIds(moovData);
+  if (trakIds.length === 0) {
+    throw new Error("buildFmp4Init: moov contains no trak boxes");
   }
 
-  // ftyp + modified moov
+  const trexParts: Uint8Array[] = trakIds.map((id) => buildTrex(id));
+  const mvex = wrapBox("mvex", concat(trexParts));
+
+  const newMoov = insertMvexAfterMvhd(new Uint8Array(moovData), mvex);
+
+  zeroSampleTables(newMoov, newMoov.byteLength);
+
+  patchBoxSize(newMoov, 0);
+
   const result = new Uint8Array(ftypData.byteLength + newMoov.byteLength);
   result.set(new Uint8Array(ftypData));
   result.set(newMoov, ftypData.byteLength);
   return result.buffer;
+}
+
+/**
+ * Insert `mvex` immediately after the `mvhd` child of `moov`. Returns a
+ * fresh buffer holding the rewritten moov; the caller is responsible for
+ * patching the moov size header afterwards.
+ */
+function insertMvexAfterMvhd(moov: Uint8Array, mvex: Uint8Array): Uint8Array {
+  const view = new DataView(moov.buffer, moov.byteOffset, moov.byteLength);
+  const moovHeader = view.getUint32(0) === 1 ? 16 : 8;
+
+  // Find mvhd (or insert at start of moov children if not present)
+  let insertAt = moovHeader;
+  let pos = moovHeader;
+  while (pos + 8 <= moov.byteLength) {
+    let boxSize = view.getUint32(pos);
+    if (boxSize === 1) {
+      boxSize = Number(
+        (BigInt(view.getUint32(pos + 8)) << 32n) | BigInt(view.getUint32(pos + 12)),
+      );
+    }
+    if (boxSize === 0 || boxSize < 8) break;
+    const type = String.fromCharCode(
+      view.getUint8(pos + 4), view.getUint8(pos + 5),
+      view.getUint8(pos + 6), view.getUint8(pos + 7),
+    );
+    if (type === "mvhd") {
+      insertAt = pos + boxSize;
+      break;
+    }
+    pos += boxSize;
+  }
+
+  const out = new Uint8Array(moov.byteLength + mvex.byteLength);
+  out.set(moov.subarray(0, insertAt), 0);
+  out.set(mvex, insertAt);
+  out.set(moov.subarray(insertAt), insertAt + mvex.byteLength);
+  return out;
+}
+
+/** Patch the 32-bit size field of the box starting at `offset`. */
+function patchBoxSize(data: Uint8Array, offset: number): void {
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const size = data.byteLength - offset;
+  if (view.getUint32(offset) === 1) {
+    const big = BigInt(size);
+    view.setUint32(offset + 8, Number(big >> 32n));
+    view.setUint32(offset + 12, Number(big & 0xffffffffn));
+  } else {
+    view.setUint32(offset, size);
+  }
+}
+
+/** Walk moov's children and collect every trak's track_id from its tkhd. */
+function collectTrakIds(moovData: ArrayBuffer): number[] {
+  const view = new DataView(moovData);
+  const moovHeader = view.getUint32(0) === 1 ? 16 : 8;
+  const ids: number[] = [];
+  let pos = moovHeader;
+  while (pos + 8 <= moovData.byteLength) {
+    let boxSize = view.getUint32(pos);
+    let header = 8;
+    if (boxSize === 1) {
+      boxSize = Number(
+        (BigInt(view.getUint32(pos + 8)) << 32n) | BigInt(view.getUint32(pos + 12)),
+      );
+      header = 16;
+    }
+    if (boxSize === 0 || boxSize < header) break;
+    const type = String.fromCharCode(
+      view.getUint8(pos + 4), view.getUint8(pos + 5),
+      view.getUint8(pos + 6), view.getUint8(pos + 7),
+    );
+    if (type === "trak") {
+      const id = readTkhdTrackId(view, pos + header, pos + boxSize);
+      if (id != null) ids.push(id);
+    }
+    pos += boxSize;
+  }
+  return ids;
+}
+
+function readTkhdTrackId(view: DataView, start: number, end: number): number | null {
+  let pos = start;
+  while (pos + 8 <= end) {
+    const boxSize = view.getUint32(pos);
+    const type = String.fromCharCode(
+      view.getUint8(pos + 4), view.getUint8(pos + 5),
+      view.getUint8(pos + 6), view.getUint8(pos + 7),
+    );
+    if (boxSize === 0 || boxSize < 8) return null;
+    if (type === "tkhd") {
+      const version = view.getUint8(pos + 8);
+      // tkhd v0: version(1) + flags(3) + ctime(4) + mtime(4) + track_id(4) ...
+      // tkhd v1: version(1) + flags(3) + ctime(8) + mtime(8) + track_id(4) ...
+      const idOffset = version === 1 ? pos + 8 + 4 + 8 + 8 : pos + 8 + 4 + 4 + 4;
+      if (idOffset + 4 <= pos + boxSize) return view.getUint32(idOffset);
+      return null;
+    }
+    pos += boxSize;
+  }
+  return null;
 }
 
 /**

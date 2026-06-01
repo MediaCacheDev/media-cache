@@ -234,6 +234,113 @@ export function TestRunnerScreen() {
       },
     },
     {
+      // Tier 3 — zero-copy index sharing via the `globalThis.__mc_index`
+      // JSI host object. Verifies (a) the host object is installed on
+      // native, and (b) an entry read synchronously through it matches
+      // what `backend.getEntry()` returns over the bridge.
+      id: 'tier3-jsi-index',
+      label: 'tier3 jsi index',
+      fn: async () => {
+        // JSI host installation is LAZY — it only fires on the first body
+        // read / put (via `tryInstallJSI`). The ops before this one only
+        // hit `get`/`has`/etc., which never trigger install, so we force
+        // it here with one throwaway body read. JSI globals (including
+        // `__mc_index`) are process-wide, so this also lights up the path
+        // for the main `backend` queried below.
+        const warmupCache = await MediaCache.create({ name: `tier3_warmup_${Date.now()}` });
+        try {
+          const w = await warmupCache.get(`${TEST_SERVER}/text/sample`);
+          if (w) await w.text();
+        } catch {
+          // Warmup failure shouldn't mask the real assertion below.
+        }
+
+        try {
+          const idx = (globalThis as { __mc_index?: {
+            size(id: number): number;
+            keys(id: number): string[];
+            get(id: number, key: string): { key: string; cachedBytes: number; complete: boolean } | null;
+            entries(id: number): Array<[string, unknown]>;
+            stats(id: number): { entryCount: number; activeDownloads: number; queuedDownloads: number } | null;
+            metrics(id: number): { totalRequests: number; cacheHits: number } | null;
+          } }).__mc_index;
+          const instanceId = (backend as { cacheInstanceId?: number }).cacheInstanceId;
+          const hasGetFn = !!idx && typeof idx.get === 'function';
+          const installed = hasGetFn && instanceId != null;
+
+          // On web (and any runtime without the JSI host object) the store
+          // transparently uses the bridge mirror — report not-installed and
+          // pass. The native Detox spec asserts `installed === true`.
+          if (!installed) {
+            return {
+              ok: true,
+              data: {
+                installed: false,
+                platform: Platform.OS,
+                // Granular diagnostics to disambiguate a missing host object
+                // from a missing instanceId.
+                indexType: typeof idx,
+                hasGetFn,
+                instanceId: instanceId ?? null,
+              },
+            };
+          }
+
+          await backend.clear();
+          const media = await backend.get(TEST_URL_A);
+          const key = media.key;
+
+          const fromIndex = idx!.get(instanceId!, key);
+          const fromBridge = await backend.getEntry(key);
+          const keys = idx!.keys(instanceId!);
+          const size = idx!.size(instanceId!);
+
+          const matches =
+            !!fromIndex &&
+            !!fromBridge &&
+            fromIndex.key === fromBridge.key &&
+            fromIndex.cachedBytes === fromBridge.cachedBytes &&
+            fromIndex.complete === fromBridge.complete;
+
+          // Aggregated stats/metrics parity: the JSI host fns must agree
+          // with the bridge `stats()` / `metrics()` snapshots.
+          const idxStats = idx!.stats(instanceId!);
+          const idxMetrics = idx!.metrics(instanceId!);
+          const bridgeStats = await backend.stats();
+          const bridgeMetrics = await backend.metrics();
+          const statsMatch =
+            !!idxStats &&
+            idxStats.entryCount === bridgeStats.entryCount;
+          const metricsMatch =
+            !!idxMetrics &&
+            idxMetrics.totalRequests === bridgeMetrics.totalRequests &&
+            idxMetrics.cacheHits === bridgeMetrics.cacheHits;
+
+          return {
+            ok:
+              installed && matches && keys.includes(key) && size >= 1 &&
+              statsMatch && metricsMatch,
+            data: {
+              installed: true,
+              key,
+              size,
+              keyPresent: keys.includes(key),
+              indexBytes: fromIndex?.cachedBytes,
+              bridgeBytes: fromBridge?.cachedBytes,
+              statsMatch,
+              metricsMatch,
+              indexEntryCount: idxStats?.entryCount,
+              bridgeEntryCount: bridgeStats.entryCount,
+              indexTotalRequests: idxMetrics?.totalRequests,
+              bridgeTotalRequests: bridgeMetrics.totalRequests,
+            },
+          };
+        } finally {
+          await warmupCache.destroy().catch(() => {});
+        }
+      },
+    },
+    {
       id: 'events',
       label: 'events',
       fn: async () => {

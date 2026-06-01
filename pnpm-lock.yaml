@@ -50,9 +50,6 @@ importers:
       media-cache:
         specifier: workspace:*
         version: link:../media-cache
-      media-cache-server-simulator:
-        specifier: workspace:*
-        version: link:../server-simulator
       react:
         specifier: ^19.0.0
         version: 19.2.4

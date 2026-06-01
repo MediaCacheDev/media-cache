@@ -1374,7 +1374,19 @@ to:
 - Correct the description of `cache.get()`'s first argument (cache
   key, not necessarily a URL).
 
-### Tier 3 (deferred) — JSI HostObject for zero-copy index access on RN
+### Tier 3 (LANDED 2026-06-01) — JSI zero-copy index access on RN
+
+> **Done.** Shipped as `globalThis.__mc_index` (plain JSI object with six
+> host-function properties — `get` / `keys` / `size` / `entries` / `stats` /
+> `metrics` — resolving the live `MediaCache*` via the C++
+> `InstanceRegistry`). The store reads entries **and** aggregated
+> stats/metrics synchronously when installed (the per-event metrics refresh
+> makes zero bridge round-trips), and falls back to the bridge otherwise —
+> resolved **lazily per read** to handle Android's lazy JSI install.
+> Verified by Detox `tier3 jsi index` (Android + iOS 83/83; asserts entry +
+> stats + metrics parity) + vitest (`jsi-index`, `backend-store`, 63). See
+> `rn-jsi-index-sharing-plan.md` for the full write-up. Historical
+> deferral notes retained below.
 
 Currently the RN `BackendCacheStore` mirrors the C++ `MetadataStore`
 across the bridge (initial `list()` + per-event `getEntry(key)`

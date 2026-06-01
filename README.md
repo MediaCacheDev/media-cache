@@ -60,6 +60,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
 - [Video Prefetch Strategies](#video-prefetch-strategies)
 - [Inserting Entries Manually — `put()`](#inserting-entries-manually--put)
   - [Wire format on React Native — JSI fast path + bridge fallback](#wire-format-on-react-native--jsi-fast-path--bridge-fallback)
+  - [Index & state sharing on React Native — JSI fast path + bridge fallback](#index--state-sharing-on-react-native--jsi-fast-path--bridge-fallback)
 - [Storage Layout & Filenaming](#storage-layout--filenaming)
 - [Eviction & Expiry](#eviction--expiry)
   - [Custom C++ Eviction Policies (iOS & Android)](#custom-c-eviction-policies-ios--android)
@@ -4065,6 +4066,42 @@ All bindings enforce the same `cacheKey-required-when-url-is-null` rule and surf
 Base64 string inputs (e.g. signed payloads) are decoded to an `ArrayBuffer` in JS once before entering the JSI host fn. `Uint8Array` views with non-zero `byteOffset` (from `subarray()` / `SharedArrayBuffer`) are repacked into a tightly-aligned `ArrayBuffer` so the C++ side reads `data(rt)` with no offset accounting.
 
 You can verify the fast path is live in JS via `typeof globalThis.__mc_writeBytes === 'function'` (the SDK's Detox e2e suite does exactly this on every device run). The cache instance lifetime in the registry is bounded by `MediaCacheModule.create()` / `destroy()` — `unregisterInstance` runs *before* the C++ pointer is freed, so racing JSI puts on the JS thread can never resolve a freed pointer.
+
+### Index & state sharing on React Native — JSI fast path + bridge fallback
+
+The same JSI machinery powers the **reactive state layer** (`useCachedEntry`, `useCacheStats`, and the Redux / MobX / Zustand bindings). All of those read from a single `BackendCacheStore`, whose job is to keep an immutable JS snapshot of the cache index + aggregated counters in sync with the C++ source of truth. There are two transports for that sync:
+
+1. **JSI fast path (`globalThis.__mc_index`).** A plain JS object carrying six synchronous host functions, installed by the native module alongside `__mc_readBytes` / `__mc_writeBytes`. Each takes the JS-visible `instanceId` and resolves the live `mediacache::MediaCache*` through the process-wide `InstanceRegistry`, reading the canonical C++ `CacheIndex` (an `unordered_map<key, CacheEntry>`) directly — **no JSON serialization, no async bridge hop**:
+
+   | Host fn | Reads | C++ call |
+   | ------- | ----- | -------- |
+   | `__mc_index.get(id, key)` | one entry by key (O(1)) | `getMetadata(key)` |
+   | `__mc_index.keys(id)` | top-level keys | `listAll()` → filter |
+   | `__mc_index.size(id)` | top-level entry count | `listAll()` → filter |
+   | `__mc_index.entries(id)` | all `[key, entry]` pairs | `listAll()` → filter |
+   | `__mc_index.stats(id)` | 5-field `BackendCacheStats` | `stats()` |
+   | `__mc_index.metrics(id)` | 16-field `BackendCacheMetrics` | `getMetrics()` |
+
+   With this path the store hydrates (`entries()`), patches per-event (`get(key)`), and refreshes its `metrics`/`queue` snapshot slices (`stats()` / `metrics()`) **synchronously** — the per-event metrics refresh that previously made two `await` bridge calls now makes zero.
+
+2. **Bridge fallback (`backend.list()` / `getEntry()` / `stats()` / `metrics()`).** Standard async TurboModule calls returning JSON. Always correct on every RN runtime; used on web, on old paper arch without JSI, in mocked-native test environments, and on **any host object predating the `stats`/`metrics` fns** (each is probed independently and degrades on its own).
+
+**Layering — what actually holds the data:**
+
+```
+C++ unordered_map<key, CacheEntry>            ← single source of truth
+  └─ globalThis.__mc_index (sync host fns)    ← zero-bridge reads, callable from plain JS
+       └─ BackendCacheStore (immutable snapshot)
+            └─ Redux / MobX / Zustand / hooks  ← wrap the store's snapshots
+```
+
+The store still materializes an immutable `Record<key, StoreEntry>` snapshot — that copy is **required** by React's `useSyncExternalStore` contract (and the state-manager bindings built on it); you can't hand a consumer a live, mutating C++ map. So the JSI work doesn't remove the JS snapshot — it removes the *independently-maintained async bridge mirror*: reads are now synchronous straight from C++, so the JS snapshot is a cheap derived projection rather than a serialized copy kept in step over the bridge.
+
+**Install timing.** Like the body fast path, install is **eager on iOS** (synchronous `installJSI()` + `CallInvoker` from `getTurboModule:`) but **lazy on Android** (it lands on the first body read / put). To stay correct regardless, the store **re-probes `globalThis.__mc_index` on every read** rather than binding once at construction — so a store created before the first trigger transparently adopts the fast path the moment JSI lands, instead of being pinned to the bridge fallback. `getBoundIndex(instanceId)` is the helper that wraps the raw host object into an `instanceId`-bound view; it returns `null` (→ bridge fallback) when the object is absent or the `instanceId` is unknown.
+
+You can verify the fast path is live in JS via `typeof globalThis.__mc_index?.get === 'function'`. It's exercised end-to-end by the Detox case `tier3 jsi index: zero-copy index is installed and matches the bridge` in `test-app-rn/e2e/cache-integration.test.ts`, which asserts that entries, `keys()`/`size()`, **and** `stats()` / `metrics()` read through `__mc_index` match the bridge byte-for-byte.
+
+> `__mc_index` is an internal transport, not application API. App code should use `cache.get()` / the hooks / your state manager — those pick the fast path automatically.
 
 ---
 

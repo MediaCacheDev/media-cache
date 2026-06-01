@@ -143,6 +143,23 @@ describe("MediaCache Integration", () => {
     assert.ok(r.data?.totalSize > 0, `totalSize should be > 0, got ${r.data?.totalSize}`);
   });
 
+  it("tier3 jsi index: zero-copy index is installed and matches the bridge", async () => {
+    const r = await tapAndWaitForResult("tier3-jsi-index");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    // Native (Hermes) must have the JSI host object installed.
+    assert.strictEqual(r.data?.installed, true, `__mc_index should be installed on native, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.keyPresent, true, `key should be present in idx.keys(), got: ${JSON.stringify(r)}`);
+    assert.ok(r.data?.size >= 1, `idx.size() should be >= 1, got ${r.data?.size}`);
+    assert.strictEqual(
+      r.data?.indexBytes,
+      r.data?.bridgeBytes,
+      `index cachedBytes (${r.data?.indexBytes}) should match bridge (${r.data?.bridgeBytes})`,
+    );
+    // Aggregated stats/metrics also served zero-copy and must match the bridge.
+    assert.strictEqual(r.data?.statsMatch, true, `index stats should match bridge, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.metricsMatch, true, `index metrics should match bridge, got: ${JSON.stringify(r)}`);
+  });
+
   it("eviction: cache size stays within maxSize after exceeding budget", async () => {
     const r = await tapAndWaitForResult("eviction", 30000);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);

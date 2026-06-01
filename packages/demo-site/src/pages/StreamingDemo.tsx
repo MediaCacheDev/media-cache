@@ -5,8 +5,8 @@ import { createVideoSession, createMsePlayer } from "media-cache/video";
 import type { VideoSession, MsePlayer } from "media-cache/video";
 import type { ByteRange } from "media-cache";
 
-const VIDEO_URL = "/api/media/manta.webm";
-const MSE_MIME = 'video/webm; codecs="vp9"';
+const VIDEO_URL = "/api/media/manta.mp4";
+const MSE_MIME = 'video/mp4; codecs="avc1.4D4028"';
 const CHUNK_SIZE = 131_072; // 128 KB per tick
 
 // ─── Types ──────────────────────────────────────────────────
@@ -236,6 +236,7 @@ export function StreamingDemoPage() {
       containerRef.current.innerHTML = "";
       containerRef.current.appendChild(player.video);
     }
+    player.video.controls = true;
 
     return player;
   }, [destroyPlayer, destroyManualSession, addLog]);
@@ -244,7 +245,7 @@ export function StreamingDemoPage() {
 
   const handleCacheAndPlay = useCallback(async () => {
     if (!MSE_SUPPORTED) {
-      addLog("abort", "Browser does not support MSE for WebM/VP9");
+      addLog("abort", "Browser does not support MSE for H.264 MP4");
       return;
     }
 
@@ -275,7 +276,7 @@ export function StreamingDemoPage() {
 
   const handlePlay = useCallback(async () => {
     if (!MSE_SUPPORTED) {
-      addLog("abort", "Browser does not support MSE for WebM/VP9");
+      addLog("abort", "Browser does not support MSE for H.264 MP4");
       return;
     }
 
@@ -303,7 +304,8 @@ export function StreamingDemoPage() {
     video.controls = true;
     video.autoplay = true;
     video.style.width = "100%";
-    video.style.maxHeight = "480px";
+    video.style.height = "auto";
+    video.style.display = "block";
     video.style.borderRadius = "var(--radius)";
     video.style.backgroundColor = "#000";
     container.appendChild(video);
@@ -414,7 +416,7 @@ export function StreamingDemoPage() {
       <div className="page-header">
         <h1>Streaming Range Cache</h1>
         <p>
-          Real video file (VP9 WebM, 1080p). Cache it progressively via range
+          Real video file (H.264 MP4, 720p). Cache it progressively via range
           requests, then play — even while caching is still running. Built
           on <code>createMsePlayer</code> — one call handles MSE, fMP4 transmuxing,
           buffer-window feeding, seek recovery, and stall detection automatically.
@@ -454,11 +456,10 @@ export function StreamingDemoPage() {
           ref={containerRef}
           style={{
             width: "100%",
-            maxHeight: 480,
+            maxWidth: 854,
             borderRadius: "var(--radius)",
             background: "#000",
             display: videoActive ? "block" : "none",
-            overflow: "hidden",
           }}
         />
         {!videoActive && (
@@ -481,8 +482,7 @@ export function StreamingDemoPage() {
             <span>Press "Cache &amp; Play" — one button, download and playback at once</span>
             {!MSE_SUPPORTED && (
               <span style={{ color: "var(--danger)", fontSize: 12 }}>
-                MSE for WebM/VP9 is not supported in this browser. Use Chrome or
-                Firefox.
+                MSE for H.264 MP4 is not supported in this browser.
               </span>
             )}
           </div>

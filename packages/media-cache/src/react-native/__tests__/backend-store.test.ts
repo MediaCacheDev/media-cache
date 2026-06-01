@@ -873,3 +873,207 @@ describe("createBackendCacheStore", () => {
     });
   });
 });
+
+// ─── JSI zero-copy index fast path (Tier 3) ──────────────────
+
+/**
+ * A mock `globalThis.__mc_index` host object backed by an in-memory map
+ * keyed by `instanceId`. Mirrors the C++ `IndexHostObject` surface:
+ * synchronous `size` / `keys` / `get` / `entries`, each taking the
+ * instanceId as the first arg.
+ */
+function installMockIndex(
+  byInstance: Map<number, BackendCacheEntry[]>,
+  aggregates?: { stats?: BackendCacheStats; metrics?: BackendCacheMetrics },
+): () => void {
+  const prev = (globalThis as { __mc_index?: unknown }).__mc_index;
+  (globalThis as { __mc_index?: unknown }).__mc_index = {
+    size: (id: number) => (byInstance.get(id) ?? []).length,
+    keys: (id: number) => (byInstance.get(id) ?? []).map((e) => e.key),
+    get: (id: number, key: string) =>
+      (byInstance.get(id) ?? []).find((e) => e.key === key) ?? null,
+    entries: (id: number) =>
+      (byInstance.get(id) ?? []).map((e) => [e.key, e] as [string, BackendCacheEntry]),
+    // Only present when the test opts in — mirrors older natives that ship
+    // the index binding without stats/metrics.
+    ...(aggregates?.stats ? { stats: () => aggregates.stats! } : {}),
+    ...(aggregates?.metrics ? { metrics: () => aggregates.metrics! } : {}),
+  };
+  return () => {
+    if (prev === undefined) delete (globalThis as { __mc_index?: unknown }).__mc_index;
+    else (globalThis as { __mc_index?: unknown }).__mc_index = prev;
+  };
+}
+
+describe("createBackendCacheStore — JSI index fast path", () => {
+  let restore: (() => void) | null = null;
+
+  afterEach(() => {
+    restore?.();
+    restore = null;
+  });
+
+  function mockBackendWithInstance(id: number) {
+    const backend = createMockBackend();
+    (backend as { cacheInstanceId?: number }).cacheInstanceId = id;
+    return backend;
+  }
+
+  it("hydrates entries from the index without calling backend.list()", async () => {
+    const id = 7;
+    const indexEntries = [makeEntry("a.jpg"), makeEntry("b.jpg")];
+    restore = installMockIndex(new Map([[id, indexEntries]]));
+
+    const backend = mockBackendWithInstance(id);
+    const store = createBackendCacheStore(backend);
+    await flush();
+
+    const snap = store.getSnapshot();
+    expect(entryCount(snap)).toBe(2);
+    expect(snap.entries["a.jpg"]).toBeTruthy();
+    expect(snap.entries["b.jpg"]).toBeTruthy();
+    // The whole point: no bridge rehydration round-trip.
+    expect(backend.list).not.toHaveBeenCalled();
+
+    store.destroy();
+  });
+
+  it("refreshes a completed entry from the index, not backend.getEntry()", async () => {
+    const id = 9;
+    const byInstance = new Map<number, BackendCacheEntry[]>([[id, []]]);
+    restore = installMockIndex(byInstance);
+
+    const backend = mockBackendWithInstance(id);
+    const store = createBackendCacheStore(backend);
+    await flush();
+    (backend.getEntry as ReturnType<typeof vi.fn>).mockClear();
+
+    // Simulate native completing a download: the entry now exists in the
+    // (mock) native index, and the bridge emits downloadCompleted.
+    byInstance.set(id, [makeEntry("new.jpg", 2048)]);
+    backend._emit({ type: "downloadCompleted", key: "new.jpg", sizeBytes: 2048 });
+    await flush();
+
+    const snap = store.getSnapshot();
+    expect(snap.entries["new.jpg"]?.size).toBe(2048);
+    expect(backend.getEntry).not.toHaveBeenCalled();
+
+    store.destroy();
+  });
+
+  it("falls back to backend.list() when no index is installed", async () => {
+    // No installMockIndex() call → globalThis.__mc_index is absent.
+    const backend = mockBackendWithInstance(11);
+    backend._setEntries([makeEntry("c.jpg")]);
+    const store = createBackendCacheStore(backend);
+    await flush();
+
+    expect(backend.list).toHaveBeenCalled();
+    expect(entryCount(store.getSnapshot())).toBe(1);
+
+    store.destroy();
+  });
+
+  it("falls back to backend.list() when the backend has no cacheInstanceId", async () => {
+    restore = installMockIndex(new Map([[0, [makeEntry("ignored.jpg")]]]));
+    // Plain backend — cacheInstanceId is undefined, so no index binding.
+    const backend = createMockBackend();
+    backend._setEntries([makeEntry("d.jpg")]);
+    const store = createBackendCacheStore(backend);
+    await flush();
+
+    expect(backend.list).toHaveBeenCalled();
+    expect(store.getSnapshot().entries["d.jpg"]).toBeTruthy();
+
+    store.destroy();
+  });
+
+  it("reads stats/metrics from the index on initial load, not the bridge", async () => {
+    const id = 21;
+    const stats: BackendCacheStats = {
+      totalSize: 4096, maxSize: 500 * 1024 * 1024, entryCount: 1,
+      activeDownloads: 2, queuedDownloads: 5,
+    };
+    const metrics: BackendCacheMetrics = {
+      totalRequests: 33, cacheHits: 30, cacheMisses: 3, hitRate: 0.9,
+      totalBytesDownloaded: 1, totalBytesServedFromCache: 2,
+      bandwidthSaved: 3, bandwidthSavedPercent: 4,
+      avgCacheLatencyMs: 5, avgNetworkLatencyMs: 6,
+      totalErrors: 0, totalRetries: 0, failedDownloads: 0,
+      activeDownloads: 2, queuedDownloads: 5, completedDownloads: 7,
+    };
+    restore = installMockIndex(new Map([[id, [makeEntry("a.jpg")]]]), { stats, metrics });
+
+    const backend = mockBackendWithInstance(id);
+    const store = createBackendCacheStore(backend);
+    await flush();
+
+    const snap = store.getSnapshot();
+    expect(snap.metrics.totalRequests).toBe(33);
+    expect(snap.metrics.cacheHits).toBe(30);
+    expect(snap.queue.active).toBe(2);
+    expect(snap.queue.queued).toBe(5);
+    // The whole point: no bridge round-trips for aggregates.
+    expect(backend.metrics).not.toHaveBeenCalled();
+    expect(backend.stats).not.toHaveBeenCalled();
+
+    store.destroy();
+  });
+
+  it("refreshes stats/metrics from the index on events, not the bridge", async () => {
+    const id = 22;
+    const stats: BackendCacheStats = {
+      totalSize: 0, maxSize: 500 * 1024 * 1024, entryCount: 0,
+      activeDownloads: 0, queuedDownloads: 0,
+    };
+    const metrics: BackendCacheMetrics = {
+      totalRequests: 0, cacheHits: 0, cacheMisses: 0, hitRate: 0,
+      totalBytesDownloaded: 0, totalBytesServedFromCache: 0,
+      bandwidthSaved: 0, bandwidthSavedPercent: 0,
+      avgCacheLatencyMs: 0, avgNetworkLatencyMs: 0,
+      totalErrors: 0, totalRetries: 0, failedDownloads: 0,
+      activeDownloads: 0, queuedDownloads: 0, completedDownloads: 0,
+    };
+    restore = installMockIndex(new Map([[id, []]]), { stats, metrics });
+
+    const backend = mockBackendWithInstance(id);
+    const store = createBackendCacheStore(backend);
+    await flush();
+    (backend.metrics as ReturnType<typeof vi.fn>).mockClear();
+    (backend.stats as ReturnType<typeof vi.fn>).mockClear();
+
+    // Native counters advance; an event triggers the metrics refresh.
+    metrics.totalRequests = 5;
+    metrics.cacheHits = 4;
+    stats.activeDownloads = 1;
+    backend._emit({ type: "cacheHit", key: "a.jpg" });
+    await flush();
+
+    const snap = store.getSnapshot();
+    expect(snap.metrics.totalRequests).toBe(5);
+    expect(snap.metrics.cacheHits).toBe(4);
+    expect(snap.queue.active).toBe(1);
+    expect(backend.metrics).not.toHaveBeenCalled();
+    expect(backend.stats).not.toHaveBeenCalled();
+
+    store.destroy();
+  });
+
+  it("falls back to bridge stats/metrics when host object lacks those fns", async () => {
+    const id = 23;
+    // Index entries present, but NO stats/metrics fns (older native).
+    restore = installMockIndex(new Map([[id, [makeEntry("a.jpg")]]]));
+
+    const backend = mockBackendWithInstance(id);
+    backend._setMetrics({ totalRequests: 99 });
+    backend._setStats({ activeDownloads: 4 });
+    const store = createBackendCacheStore(backend);
+    await flush();
+
+    expect(backend.metrics).toHaveBeenCalled();
+    expect(backend.stats).toHaveBeenCalled();
+    expect(store.getSnapshot().metrics.totalRequests).toBe(99);
+
+    store.destroy();
+  });
+});

@@ -9,6 +9,7 @@ import { EventSystemPage } from "./pages/EventSystem.tsx";
 import { EvictionPage } from "./pages/Eviction.tsx";
 import { OverviewPage } from "./pages/Overview.tsx";
 import { StreamingDemoPage } from "./pages/StreamingDemo.tsx";
+import { VideoPlayerPage } from "./pages/VideoPlayer.tsx";
 import { InstallationPage } from "./pages/Installation.tsx";
 import { ImageGalleryPage } from "./pages/ImageGallery.tsx";
 import { SignedUrlsPage } from "./pages/SignedUrls.tsx";
@@ -26,6 +27,7 @@ const NAV_ITEMS = [
   { path: "/events", label: "Event System" },
   { path: "/gallery", label: "Image Gallery" },
   { path: "/signed-urls", label: "Signed URLs" },
+  { path: "/video", label: "Video Player" },
   { path: "/streaming", label: "Streaming" },
 ];
 
@@ -74,6 +76,7 @@ export function App() {
             <Route path="/events" element={<EventSystemPage />} />
             <Route path="/gallery" element={<ImageGalleryPage />} />
             <Route path="/signed-urls" element={<SignedUrlsPage />} />
+            <Route path="/video" element={<VideoPlayerPage />} />
             <Route path="/streaming" element={<StreamingDemoPage />} />
           </Routes>
         </main>

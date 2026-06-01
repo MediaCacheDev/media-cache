@@ -20,6 +20,7 @@ import type {
   CacheEventType,
   Priority,
 } from "../types.js";
+import { getBoundIndex, type BoundIndex } from "./jsi-index.js";
 
 // ─── Backend → CacheStore event type mapping ─────────────
 
@@ -278,11 +279,21 @@ const EMPTY_METRICS: CacheMetrics = {
  * `NativeBackend` wrapping the C++ core).
  *
  * The store subscribes to all backend events for reactivity. On mutation
- * events, it uses `getEntry(key)` for incremental O(1) updates instead
- * of pulling the full `list()`. The initial `list()` is called once at
- * startup to populate the store, then individual entries are updated
- * via `getEntry()` as events arrive. Metrics come directly from the
- * C++ MetricsCollector.
+ * events, it reads one entry at a time for incremental O(1) updates
+ * instead of pulling the full list.
+ *
+ * Entry reads take one of two transports, chosen once at construction:
+ *  - **JSI fast path** (`globalThis.__mc_index` installed): the whole
+ *    index, per-event entry refreshes, and the aggregated stats/metrics
+ *    counters are read **synchronously** from the canonical C++ core — zero
+ *    bridge round-trips, including on the per-event metrics refresh. This is
+ *    the Tier 3 zero-copy sharing path (`rn-jsi-index-sharing-plan.md`).
+ *  - **Bridge fallback** (default): an initial async `list()` hydrates the
+ *    store, then `getEntry(key)` patches individual entries as events
+ *    arrive.
+ *
+ * Metrics come directly from the C++ MetricsCollector over the bridge in
+ * both cases.
  *
  * The returned `CacheStore` is directly compatible with:
  * - `useSyncExternalStore` (React 18+)
@@ -293,6 +304,21 @@ const EMPTY_METRICS: CacheMetrics = {
 export function createBackendCacheStore(
   backend: MediaCacheBackend,
 ): CacheStore {
+  // Tier 3 JSI fast path: when the native module installed
+  // `globalThis.__mc_index`, entry metadata is read **synchronously** from
+  // the canonical C++ index (zero bridge round-trips) for both the initial
+  // hydration and per-event refreshes. Falls back to the async bridge
+  // (`list()` / `getEntry()`) transparently when the host object is absent
+  // (web, paper arch without JSI, mocked native module in tests).
+  // See `rn-jsi-index-sharing-plan.md`.
+  //
+  // Resolved lazily per read rather than once at construction: JSI install
+  // is eager on iOS but LAZY on Android (it only fires on the first body
+  // read / put). A store created before that first trigger must still pick
+  // the fast path up once it lands — so we re-probe `globalThis.__mc_index`
+  // on every access. `getBoundIndex` is a cheap global lookup.
+  const resolveIndex = (): BoundIndex | null => getBoundIndex(backend.cacheInstanceId);
+
   const listeners = new Set<() => void>();
   // Per-key listener buckets — populated by `subscribeKey()`. Each event
   // touches only the bucket(s) for the keys it actually affects, so hooks
@@ -378,10 +404,16 @@ export function createBackendCacheStore(
     Promise.resolve().then(async () => {
       metricsRefreshScheduled = false;
       try {
-        const [freshMetrics, freshStats] = await Promise.all([
-          backend.metrics(),
-          backend.stats(),
-        ]);
+        // JSI fast path: read aggregated counters synchronously from the
+        // native `MediaCache` (no bridge round-trip). The microtask
+        // coalescing is preserved either way so we rebuild the snapshot at
+        // most once per event burst. Falls back to the bridge per-call when
+        // the host object (or its stats/metrics fns) is absent.
+        const idx = resolveIndex();
+        const jsiMetrics = idx?.metrics() ?? null;
+        const jsiStats = idx?.stats() ?? null;
+        const freshMetrics = jsiMetrics ?? (await backend.metrics());
+        const freshStats = jsiStats ?? (await backend.stats());
 
         lastMetrics = backendMetricsToCacheMetrics(freshMetrics);
         const queue: QueueState = {
@@ -404,7 +436,10 @@ export function createBackendCacheStore(
 
   async function refreshEntry(key: string): Promise<void> {
     try {
-      const entry = await backend.getEntry(key);
+      // JSI fast path: synchronous, zero-copy read straight from the
+      // native index. No bridge round-trip, no await.
+      const idx = resolveIndex();
+      const entry = idx ? idx.get(key) : await backend.getEntry(key);
       if (entry) {
         entriesMap[key] = backendEntryToStoreEntry(entry, entriesMap[key]);
       } else {
@@ -512,15 +547,23 @@ export function createBackendCacheStore(
     else detachLazyListeners();
   }
 
-  // Initial full load — list() once at startup, then incremental
+  // Initial full load. JSI fast path reads the whole index plus the
+  // aggregated stats/metrics synchronously from native (no `list()` /
+  // `metrics()` / `stats()` round-trips); otherwise each falls back to the
+  // bridge.
   if (!initialLoadScheduled) {
     initialLoadScheduled = true;
     Promise.resolve().then(async () => {
       try {
+        const initialIdx = resolveIndex();
+        const jsiMetrics = initialIdx?.metrics() ?? null;
+        const jsiStats = initialIdx?.stats() ?? null;
         const [allEntries, freshMetrics, freshStats] = await Promise.all([
-          backend.list(),
-          backend.metrics(),
-          backend.stats(),
+          initialIdx
+            ? Promise.resolve(initialIdx.entries().map(([, e]) => e))
+            : backend.list(),
+          jsiMetrics ?? backend.metrics(),
+          jsiStats ?? backend.stats(),
         ]);
 
         for (const e of allEntries) {
@@ -615,7 +658,10 @@ export function createBackendCacheStore(
 
     handle
       .then(async (result) => {
-        const freshEntry = await backend.getEntry(result.key);
+        const resolveIdx = resolveIndex();
+        const freshEntry = resolveIdx
+          ? resolveIdx.get(result.key)
+          : await backend.getEntry(result.key);
         const current = entriesMap[result.key] ?? entriesMap[key];
         const merged = freshEntry
           ? backendEntryToStoreEntry(freshEntry, current)

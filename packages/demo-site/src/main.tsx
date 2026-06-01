@@ -3,26 +3,6 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
 import { cache } from "./cache.ts";
 
-// Register SW (simulator + media-cache fetch handler).
-// In production the SW is the only /api/* handler. In dev, Vite middleware
-// also handles /api/* so the simulator is redundant, but we register anyway
-// so the media-cache SW-serving path is exercised during development.
-//
-// Original dev-mode logic (uncomment to disable SW in dev):
-// if (import.meta.env.PROD) {
-//   import("./sw-register.ts").then(({ registerSimulatorSW }) => {
-//     registerSimulatorSW().catch(console.error);
-//   });
-// }
-// if ("serviceWorker" in navigator && import.meta.env.DEV) {
-//   navigator.serviceWorker.getRegistrations().then((regs) => {
-//     for (const reg of regs) reg.unregister();
-//   });
-// }
-import("./sw-register.ts").then(({ registerSimulatorSW }) => {
-  registerSimulatorSW().catch(console.error);
-});
-
 // Request persistent storage to reduce silent eviction risk
 if (navigator.storage?.persist) {
   navigator.storage.persist().then((granted) => {
