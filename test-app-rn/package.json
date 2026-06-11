@@ -16,6 +16,7 @@
     "e2e:test:ios": "detox test -c ios.sim.debug"
   },
   "dependencies": {
+    "@dr.pogodin/react-native-fs": "2.29.1",
     "@expo/metro-runtime": "~4.0.0",
     "@react-navigation/bottom-tabs": "^7.3.3",
     "@react-navigation/native": "^7.0.19",
@@ -26,6 +27,7 @@
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "react-native": "0.76.7",
+    "react-native-blob-util": "^0.24.9",
     "react-native-safe-area-context": "4.12.0",
     "react-native-screens": "~4.4.0",
     "react-native-web": "~0.19.6"

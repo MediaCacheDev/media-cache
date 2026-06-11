@@ -30,7 +30,12 @@ import {
   type StoreEntry,
 } from 'media-cache/react-native';
 import { createNativeBackend, MediaCache } from 'media-cache-react-native';
-import { createJSBackend, ExpoStorageAdapter } from 'media-cache/react-native';
+import {
+  createJSBackend,
+  ExpoStorageAdapter,
+  BlobUtilStorageAdapter,
+  RNFSStorageAdapter,
+} from 'media-cache/react-native';
 import { MemoryStorageAdapter } from 'media-cache';
 import * as ExpoFileSystem from 'expo-file-system';
 import type { ExpoFS } from 'media-cache/react-native';
@@ -632,6 +637,117 @@ export function TestRunnerScreen() {
               fileSize: (info as { size?: number }).size ?? 0,
               sizeBytes: media.sizeBytes,
               readBytes: buf?.byteLength ?? 0,
+            },
+          };
+        } finally {
+          await cache.destroy().catch(() => {});
+        }
+      },
+    },
+    {
+      // Real-adapter coverage: drives the JS core through the actual
+      // `BlobUtilStorageAdapter` + `react-native-blob-util`, so the response
+      // body streams to disk via native `config({ path }).fetch()` — no
+      // in-memory test double. Native libs are lazy-required so the web bundle
+      // (which has no native module) never evaluates them.
+      id: 'blobutil-native-download',
+      label: 'blob-util native download: real fetch-to-disk streams bytes',
+      fn: async () => {
+        if (Platform.OS === 'web') {
+          return { ok: true, data: { skipped: true, platform: 'web' } };
+        }
+        const ReactNativeBlobUtil = require('react-native-blob-util').default;
+        const adapter = new BlobUtilStorageAdapter({
+          blobUtil: ReactNativeBlobUtil,
+          subdir: `bu_dl_${Date.now()}`,
+        });
+        const cache = createJSBackend({
+          name: `bu_dl_${Date.now()}`,
+          storage: adapter,
+        });
+        try {
+          // Progress is recorded but not asserted: a 20 KB file over localhost
+          // may complete in a single chunk with no intermediate progress tick.
+          let progressEvents = 0;
+          const media = await cache.get(TEST_URL_A, {
+            onProgress: () => {
+              progressEvents++;
+            },
+          });
+          const filePath = adapter.getFilePath(media.key);
+          const exists = await ReactNativeBlobUtil.fs.exists(filePath);
+          const stat = exists ? await ReactNativeBlobUtil.fs.stat(filePath) : null;
+          const fileSize = stat ? Number(stat.size) : 0;
+          const buf = await adapter.read(media.key);
+          const ok =
+            exists === true &&
+            fileSize === media.sizeBytes &&
+            media.sizeBytes > 0 &&
+            !!buf &&
+            buf.byteLength === media.sizeBytes;
+          return {
+            ok,
+            data: {
+              platform: Platform.OS,
+              exists,
+              fileSize,
+              sizeBytes: media.sizeBytes,
+              readBytes: buf?.byteLength ?? 0,
+              progressEvents,
+            },
+          };
+        } finally {
+          await cache.destroy().catch(() => {});
+        }
+      },
+    },
+    {
+      // Real-adapter coverage: drives the JS core through the actual
+      // `RNFSStorageAdapter` + `@dr.pogodin/react-native-fs` (the new-arch
+      // compatible RNFS fork; same classic API the adapter expects). The body
+      // streams to disk via native `downloadFile`.
+      id: 'rnfs-native-download',
+      label: 'rnfs native download: real downloadFile streams bytes',
+      fn: async () => {
+        if (Platform.OS === 'web') {
+          return { ok: true, data: { skipped: true, platform: 'web' } };
+        }
+        const RNFS = require('@dr.pogodin/react-native-fs');
+        const adapter = new RNFSStorageAdapter({
+          fs: RNFS,
+          subdir: `rnfs_dl_${Date.now()}`,
+        });
+        const cache = createJSBackend({
+          name: `rnfs_dl_${Date.now()}`,
+          storage: adapter,
+        });
+        try {
+          let progressEvents = 0;
+          const media = await cache.get(TEST_URL_A, {
+            onProgress: () => {
+              progressEvents++;
+            },
+          });
+          const filePath = adapter.getFilePath(media.key);
+          const exists = await RNFS.exists(filePath);
+          const stat = exists ? await RNFS.stat(filePath) : null;
+          const fileSize = stat ? Number(stat.size) : 0;
+          const buf = await adapter.read(media.key);
+          const ok =
+            exists === true &&
+            fileSize === media.sizeBytes &&
+            media.sizeBytes > 0 &&
+            !!buf &&
+            buf.byteLength === media.sizeBytes;
+          return {
+            ok,
+            data: {
+              platform: Platform.OS,
+              exists,
+              fileSize,
+              sizeBytes: media.sizeBytes,
+              readBytes: buf?.byteLength ?? 0,
+              progressEvents,
             },
           };
         } finally {
@@ -2041,14 +2157,30 @@ export function TestRunnerScreen() {
           notifyCount++;
         });
 
+        // Deadline-based poll — avoids fixed sleeps that race the bridge on a
+        // cold first run (app warmup + JIT + bridge latency make event
+        // propagation time highly variable; a fixed sleep flakes).
+        const waitFor = async (
+          predicate: () => boolean,
+          timeoutMs: number,
+        ): Promise<boolean> => {
+          const start = Date.now();
+          while (Date.now() - start < timeoutMs) {
+            if (predicate()) return true;
+            await new Promise((r) => setTimeout(r, 50));
+          }
+          return predicate();
+        };
+
         try {
           // 1. Cold SWR get → primes the cache with v1 bytes + ETag "swr-v1".
           const r1 = await backend.get(url, {
             strategy: 'stale-while-revalidate',
           });
           const v1Size = r1.sizeBytes;
-          // Let the store catch up via cacheStored / downloadCompleted.
-          await new Promise((r) => setTimeout(r, 500));
+          // Wait for the store to catch up via cacheStored / downloadCompleted
+          // (rather than guessing a fixed delay).
+          await waitFor(() => store.getSnapshot().entries[r1.key] != null, 5000);
           const beforeRevalidate =
             store.getSnapshot().entries[r1.key] ?? null;
           const beforeNotify = notifyCount;
@@ -2066,8 +2198,12 @@ export function TestRunnerScreen() {
             };
           }
 
-          // 3. Wait for the conditional GET + entryRevalidated event.
-          await new Promise((r) => setTimeout(r, 2500));
+          // 3. Wait for the conditional GET + entryRevalidated event to flow
+          //    through to the store (size bumps to v2 and subscribers re-notify).
+          await waitFor(() => {
+            const e = store.getSnapshot().entries[r1.key];
+            return !!e && e.size !== v1Size && notifyCount > beforeNotify;
+          }, 8000);
 
           const afterSnap = store.getSnapshot();
           const afterEntry = afterSnap.entries[r1.key] ?? null;
@@ -2220,9 +2356,14 @@ export function TestRunnerScreen() {
 
           // 2. Stale-in-window SWR get → returns v1, fires revalidation
           //    that the store observes via `entryRevalidated` (see C14 fix
-          //    in backend-store.ts).
+          //    in backend-store.ts). Poll until the derived stamp flips rather
+          //    than guessing a fixed delay (avoids a cold-run race).
           await backend.get(url, { strategy: 'stale-while-revalidate' });
-          await new Promise((r) => setTimeout(r, 2500));
+          const revalDeadline = Date.now() + 8000;
+          while (Date.now() < revalDeadline) {
+            if (snapshotDerived(key).src !== v1.src) break;
+            await new Promise((r) => setTimeout(r, 50));
+          }
           const v2 = snapshotDerived(key);
 
           if (!v2.src || !v2.version) {

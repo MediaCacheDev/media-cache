@@ -214,6 +214,40 @@ describe("MediaCache Integration", () => {
     );
   });
 
+  it("blob-util native download: real fetch-to-disk streams bytes", async () => {
+    const r = await tapAndWaitForResult("blobutil-native-download");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.exists, true, `downloaded file should exist on disk, got: ${JSON.stringify(r)}`);
+    assert.ok(r.data?.fileSize > 0, `on-disk file should be non-empty, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(
+      r.data?.fileSize,
+      r.data?.sizeBytes,
+      `on-disk size (${r.data?.fileSize}) should equal entry size (${r.data?.sizeBytes})`,
+    );
+    assert.strictEqual(
+      r.data?.readBytes,
+      r.data?.sizeBytes,
+      `bytes read back (${r.data?.readBytes}) should equal entry size (${r.data?.sizeBytes})`,
+    );
+  });
+
+  it("rnfs native download: real downloadFile streams bytes", async () => {
+    const r = await tapAndWaitForResult("rnfs-native-download");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.exists, true, `downloaded file should exist on disk, got: ${JSON.stringify(r)}`);
+    assert.ok(r.data?.fileSize > 0, `on-disk file should be non-empty, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(
+      r.data?.fileSize,
+      r.data?.sizeBytes,
+      `on-disk size (${r.data?.fileSize}) should equal entry size (${r.data?.sizeBytes})`,
+    );
+    assert.strictEqual(
+      r.data?.readBytes,
+      r.data?.sizeBytes,
+      `bytes read back (${r.data?.readBytes}) should equal entry size (${r.data?.sizeBytes})`,
+    );
+  });
+
   it("eviction: cache size stays within maxSize after exceeding budget", async () => {
     const r = await tapAndWaitForResult("eviction", 30000);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
@@ -657,7 +691,9 @@ describe("MediaCache Integration", () => {
   // entryRevalidated, snapshot kept showing v1's size forever. Post-fix:
   // store calls refreshEntry on the event, snapshot reflects v2.
   it("Reactive SWR (C14): backend store snapshot updates after entryRevalidated", async () => {
-    const r = await tapAndWaitForResult("swr-store-revalidation", 15000);
+    // Generous cap: the op polls (no fixed sleeps) so it normally returns in
+    // ~2-3s; the larger budget only matters on a cold first run.
+    const r = await tapAndWaitForResult("swr-store-revalidation", 20000);
     assert.strictEqual(
       r.ok,
       true,
@@ -683,7 +719,7 @@ describe("MediaCache Integration", () => {
   // (10 cases); this Detox case asserts the C++ → bridge → store → derived
   // stamp integration path.
   it("useCachedMedia (C14): src + version flip after SWR background revalidation", async () => {
-    const r = await tapAndWaitForResult("usecachedmedia-revalidation", 15000);
+    const r = await tapAndWaitForResult("usecachedmedia-revalidation", 20000);
     assert.strictEqual(
       r.ok,
       true,
