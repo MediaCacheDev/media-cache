@@ -63,6 +63,13 @@ export interface VideoSessionConfig {
   teeBuffer?: TeeBuffer;
   /** Cache strategy. When "cache-only", network fetches are skipped (offline mode). */
   strategy?: CacheStrategy;
+  /**
+   * Seconds of already-played data to retain in the MSE SourceBuffer behind
+   * the playhead. Older data is evicted (via `SourceBuffer.remove`) to bound
+   * memory growth on long videos. Set to `0` or a non-finite value to disable
+   * back-buffer eviction (keep everything). Default: 30.
+   */
+  backBufferSec?: number;
 }
 
 export type VideoSessionEventType =
@@ -335,9 +342,19 @@ export function createVideoSession(
   let fedFragments = new Set<number>();
   let seekBusy = false;
   let pendingSeekMs: number | null = null;
+  // Last position for which we emitted a no-op (already-buffered) seek event.
+  // Used to suppress duplicate seek events from repeated onSeek calls.
+  // Sentinel is -Infinity so the first seek (even at t≈0) is never suppressed.
+  let lastNoopSeekMs = Number.NEGATIVE_INFINITY;
 
   // Buffer-window config: keep this many seconds of data ahead of playhead
   const BUFFER_AHEAD_SEC = 15;
+
+  // Back-buffer eviction: retain this many seconds behind the playhead, then
+  // drop older data from the SourceBuffer to bound memory. 0/non-finite = off.
+  const backBufferSec = config.backBufferSec ?? 30;
+  let lastEvictMs = 0;
+  const EVICT_INTERVAL_MS = 1000;
 
   function setPhase(newPhase: VideoSessionPhase): void {
     if (phase === newPhase) return;
@@ -393,6 +410,11 @@ export function createVideoSession(
     const ms = mediaSource;
     if (!sb || !ms || sb.updating) return;
     if (ms.readyState !== "open") return;
+
+    // Bound memory first: drop already-played data behind the playhead. If a
+    // remove was started the SourceBuffer is now updating — skip feeding this
+    // tick; the remove's 'updateend' reschedules us.
+    if (evictBackBuffer(sb)) return;
 
     feedBusy = true;
     feedTick(sb, ms)
@@ -499,6 +521,18 @@ export function createVideoSession(
       emit({ type: "complete", totalSize: total });
       return;
     }
+
+    // Forward bound: don't append more than BUFFER_AHEAD_SEC ahead of the
+    // playhead, so the SourceBuffer doesn't accumulate the whole file ahead
+    // of playback. Byte→time is estimated from the element's duration (the
+    // only timing signal available for WebM, which has no MP4 sample table).
+    const dur = attachedVideo?.duration;
+    if (dur && isFinite(dur) && dur > 0) {
+      const cur = attachedVideo?.currentTime ?? 0;
+      const appendedTimeSec = (appendedUpTo / total) * dur;
+      if (appendedTimeSec > cur + BUFFER_AHEAD_SEC) return; // enough ahead
+    }
+
     const wantEnd = Math.min(appendedUpTo + chunkSize, total);
     if (!(await session.hasRange(appendedUpTo, wantEnd))) return;
 
@@ -665,10 +699,16 @@ export function createVideoSession(
     }
 
     // Also back-fill earlier unfed fragments when we have idle capacity
-    // (low priority — only if the buffer ahead is satisfied)
+    // (low priority — only if the buffer ahead is satisfied). Stay within the
+    // back-buffer window so we don't re-feed fragments eviction just dropped.
     if (!fed) {
+      const minKeepSec =
+        isFinite(backBufferSec) && backBufferSec > 0
+          ? (attachedVideo?.currentTime ?? 0) - backBufferSec
+          : -Infinity;
       for (let fi = 0; fi < currentFrag; fi++) {
         if (fedFragments.has(fi)) continue;
+        if (fragmentEndTimeSec(fi) < minKeepSec) continue; // inside evicted zone
         const plan = fragmentPlans[fi];
         const neededRanges = collectSampleRanges(plan);
         let allCached = true;
@@ -812,11 +852,20 @@ export function createVideoSession(
 
   function getWindowBytes(): number {
     const total = session.totalSize ?? 0;
+    if (total <= 0) return chunkSize * 4;
+    // MP4 path: derive bytes/ms from the sample table.
     const track = session.tracks?.[0];
-    if (!track?.duration || !track?.timescale || total <= 0) return chunkSize * 4;
-    const durationMs = (track.duration / track.timescale) * 1000;
-    if (durationMs <= 0) return chunkSize * 4;
-    return Math.floor((total / durationMs) * bufferAheadMs);
+    if (track?.duration && track?.timescale) {
+      const durationMs = (track.duration / track.timescale) * 1000;
+      if (durationMs > 0) return Math.floor((total / durationMs) * bufferAheadMs);
+    }
+    // Passthrough (WebM/Matroska) has no MP4 sample table — fall back to the
+    // <video> element's reported duration once metadata has loaded.
+    const vidDur = attachedVideo?.duration;
+    if (vidDur && isFinite(vidDur) && vidDur > 0) {
+      return Math.floor((total / (vidDur * 1000)) * bufferAheadMs);
+    }
+    return chunkSize * 4;
   }
 
   function startCacheLoop(): void {
@@ -846,8 +895,12 @@ export function createVideoSession(
         }
 
         if (downloadMode === "progressive") {
-          // Progressive: only fetch within bufferAheadMs window around playhead
-          const playheadBytes = getPlayheadBytes();
+          // Progressive: only fetch within bufferAheadMs window around playhead.
+          // Passthrough containers (WebM/Matroska) have no MP4 sample table, so
+          // a time→byte playhead can't be computed. They're also fed strictly
+          // sequentially, so the contiguous feed frontier (appendedUpTo) is the
+          // correct byte-space playhead — keep caching a window ahead of it.
+          const playheadBytes = isPassthroughContainer ? appendedUpTo : getPlayheadBytes();
           const windowBytes = getWindowBytes();
           const windowEnd = Math.min(playheadBytes + windowBytes, total);
 
@@ -1095,6 +1148,53 @@ export function createVideoSession(
     }
   }
 
+  /**
+   * Drop already-played data behind the playhead from the SourceBuffer so it
+   * doesn't grow to the full file size during long playback. Returns `true`
+   * if a remove was started (the SourceBuffer is now `updating` — the caller
+   * should skip appending this tick; the resulting 'updateend' reschedules
+   * the feed loop).
+   *
+   * For fMP4 we also forget any fragments that fell entirely within the
+   * evicted window so a backward seek re-feeds them. Passthrough (WebM) has
+   * no fragment table — backward seeks into evicted data are handled by
+   * rewinding the sequential feeder in `onSeek()`.
+   */
+  function evictBackBuffer(sb: SourceBuffer): boolean {
+    if (!isFinite(backBufferSec) || backBufferSec <= 0) return false;
+    if (sb.updating) return false;
+    const now = performance.now();
+    if (now - lastEvictMs < EVICT_INTERVAL_MS) return false;
+
+    const cur = attachedVideo?.currentTime ?? 0;
+    const removeEnd = cur - backBufferSec;
+    if (removeEnd <= 0) return false;
+
+    let bufStart: number;
+    try {
+      if (sb.buffered.length === 0) return false;
+      bufStart = sb.buffered.start(0);
+    } catch {
+      return false;
+    }
+    if (removeEnd <= bufStart + 0.1) return false; // nothing meaningful to drop
+
+    lastEvictMs = now;
+    try {
+      sb.remove(bufStart, removeEnd);
+    } catch {
+      return false;
+    }
+
+    if (!isPassthroughContainer && fmp4Configured) {
+      const cutoffFrag = findFragmentForTime(Math.round(removeEnd * 1000));
+      for (const fi of Array.from(fedFragments)) {
+        if (fi < cutoffFrag) fedFragments.delete(fi);
+      }
+    }
+    return true;
+  }
+
   async function flushSourceBuffer(): Promise<void> {
     const sb = sourceBuffer;
     if (!sb) return;
@@ -1252,10 +1352,55 @@ export function createVideoSession(
   function onSeek(timeMs: number): void {
     if (destroyed) return;
 
-    // If the SourceBuffer already has enough data ahead, nothing to do
+    // If the SourceBuffer already has enough data ahead, this is a no-op.
+    // The stall detector and the <video> 'waiting' handler both call onSeek
+    // repeatedly at the same stuck position (e.g. when Chrome throttles an
+    // offscreen video), so only surface the no-op event once per position to
+    // avoid flooding listeners with duplicate seekStart/seekComplete events.
     if (isTimeBuffered(timeMs / 1000)) {
-      emit({ type: "seekStart", timeMs, byteOffset: 0 });
-      emit({ type: "seekComplete", timeMs, byteOffset: 0, fromCache: true });
+      if (Math.abs(timeMs - lastNoopSeekMs) >= 250) {
+        lastNoopSeekMs = timeMs;
+        emit({ type: "seekStart", timeMs, byteOffset: 0 });
+        emit({ type: "seekComplete", timeMs, byteOffset: 0, fromCache: true });
+      }
+      return;
+    }
+    lastNoopSeekMs = Number.NEGATIVE_INFINITY;
+
+    // Passthrough (WebM) has no fragment table / cluster index, so we can't
+    // jump to an arbitrary byte. The feeder is strictly sequential:
+    //   - target ahead of the buffer → the forward feed loop streams up to it
+    //   - target behind the buffered window (evicted by back-buffer eviction)
+    //     → rewind the sequential feeder so it re-streams from the top.
+    // No events are emitted here (the feed loop drives playback) which also
+    // avoids spam from the stall detector / 'waiting' hammering onSeek.
+    if (isPassthroughContainer) {
+      const targetSec = timeMs / 1000;
+      let bufStart = 0;
+      try {
+        if (sourceBuffer && sourceBuffer.buffered.length > 0) {
+          bufStart = sourceBuffer.buffered.start(0);
+        }
+      } catch { /* buffered access can throw */ }
+      if (targetSec < bufStart && appendedUpTo !== 0) {
+        appendedUpTo = 0;
+        cachePosition = 0;
+        rangeStore.setReadCursor(cacheKey, 0);
+        if (isCaching && !destroyed && !cacheTimer) {
+          consecutiveCacheErrors = 0;
+          startCacheLoop();
+        }
+        if (isAttached && sourceBuffer && mediaSource?.readyState === "open" && !feedTimer) {
+          startFeedLoop();
+        }
+      }
+      // Emit (deduped) so consumers still get seek feedback, without the
+      // spam from stall/'waiting' hammering onSeek at the same position.
+      if (Math.abs(timeMs - lastNoopSeekMs) >= 250) {
+        lastNoopSeekMs = timeMs;
+        emit({ type: "seekStart", timeMs, byteOffset: 0 });
+        emit({ type: "seekComplete", timeMs, byteOffset: 0, fromCache: true });
+      }
       return;
     }
 

@@ -241,6 +241,27 @@ export function createMsePlayer(config: MsePlayerConfig): MsePlayer {
   // still stuck (not playing) after data should be available, nudge it.
   let seekRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
 
+  /**
+   * Whether the <video> already has `marginSec` of contiguous buffered data
+   * ahead of the playhead. When true, a stall is NOT a missing-data problem
+   * (it's usually Chrome throttling an offscreen/occluded video, or a brief
+   * decode hiccup) — so we must NOT hammer onSeek/nudges, which only create
+   * event noise and fight the browser. Playback resumes on its own when the
+   * element becomes visible again.
+   */
+  function hasBufferedAhead(marginSec = 0.5): boolean {
+    try {
+      const t = video.currentTime;
+      const b = video.buffered;
+      for (let i = 0; i < b.length; i++) {
+        if (t >= b.start(i) - 0.15 && t < b.end(i)) {
+          return b.end(i) - t >= marginSec;
+        }
+      }
+    } catch { /* buffered access can throw */ }
+    return false;
+  }
+
   function clearSeekRecovery(): void {
     if (seekRecoveryTimer) {
       clearTimeout(seekRecoveryTimer);
@@ -301,6 +322,10 @@ export function createMsePlayer(config: MsePlayerConfig): MsePlayer {
   // Trigger onSeek so the session feeds the needed fragment.
   video.addEventListener("waiting", () => {
     if (!videoSession || destroyed) return;
+    // If the data is already buffered ahead, 'waiting' is a visibility/decode
+    // stall (e.g. offscreen throttling) — feeding more won't help and only
+    // produces seek noise. Let the browser resume on its own.
+    if (hasBufferedAhead()) return;
     const timeMs = Math.round(video.currentTime * 1000);
     videoSession.onSeek(timeMs);
     scheduleSeekRecovery();
@@ -338,6 +363,15 @@ export function createMsePlayer(config: MsePlayerConfig): MsePlayer {
         const stalledMs = now - stallSince;
 
         if (stalledMs >= STALL_THRESHOLD_MS) {
+          // If data is already buffered ahead, the playhead is frozen for a
+          // non-data reason (Chrome throttles offscreen videos with no audio).
+          // Don't seek/nudge — it can't help and just spams events. Reset the
+          // stall window so we re-evaluate cleanly once the element resumes.
+          if (hasBufferedAhead()) {
+            stallSince = now;
+            return;
+          }
+
           // Ensure the session is feeding data at this position
           videoSession!.onSeek(Math.round(pos * 1000));
 
