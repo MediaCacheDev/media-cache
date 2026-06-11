@@ -2,6 +2,34 @@
  * Minimal interface for react-native-fs.
  * We accept only what we use, so consumers are not locked to a specific version.
  */
+export interface RNFSDownloadBeginCallbackResult {
+  jobId: number;
+  statusCode: number;
+  contentLength: number;
+  headers: Record<string, string>;
+}
+
+export interface RNFSDownloadProgressCallbackResult {
+  jobId: number;
+  contentLength: number;
+  bytesWritten: number;
+}
+
+export interface RNFSDownloadOptions {
+  fromUrl: string;
+  toFile: string;
+  headers?: Record<string, string>;
+  begin?: (res: RNFSDownloadBeginCallbackResult) => void;
+  progress?: (res: RNFSDownloadProgressCallbackResult) => void;
+  progressInterval?: number;
+}
+
+export interface RNFSDownloadResult {
+  jobId: number;
+  statusCode: number;
+  bytesWritten: number;
+}
+
 export interface RNFS {
   CachesDirectoryPath: string;
   DocumentDirectoryPath: string;
@@ -12,6 +40,10 @@ export interface RNFS {
   stat(path: string): Promise<{ size: number; isDirectory(): boolean }>;
   readDir(path: string): Promise<Array<{ path: string; name: string; isDirectory(): boolean; size: number }>>;
   mkdir(path: string, options?: { NSURLIsExcludedFromBackupKey?: boolean }): Promise<void>;
+  /** Native download straight to `toFile`. Returns a cancelable job + promise. */
+  downloadFile(options: RNFSDownloadOptions): { jobId: number; promise: Promise<RNFSDownloadResult> };
+  /** Cancel an in-flight `downloadFile` job. */
+  stopDownload?(jobId: number): void;
 }
 
 /**
@@ -26,6 +58,12 @@ export interface ExpoFS {
   getInfoAsync(uri: string): Promise<{ exists: boolean; size?: number; isDirectory?: boolean; uri: string }>;
   makeDirectoryAsync(uri: string, options?: { intermediates?: boolean }): Promise<void>;
   readDirectoryAsync(uri: string): Promise<string[]>;
+  /** Native download straight to `fileUri`. Resolves with status + headers. */
+  downloadAsync(
+    uri: string,
+    fileUri: string,
+    options?: { headers?: Record<string, string> }
+  ): Promise<{ status: number; headers: Record<string, string>; uri: string; md5?: string }>;
 }
 
 /** Storage location preference for React Native. */

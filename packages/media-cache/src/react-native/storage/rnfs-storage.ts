@@ -1,4 +1,8 @@
-import type { StorageAdapter } from "../../types.js";
+import type {
+  StorageAdapter,
+  DownloadToStorageInit,
+  DownloadToStorageResult,
+} from "../../types.js";
 import type { RNFS, RNStorageConfig } from "../types.js";
 
 /**
@@ -114,6 +118,65 @@ export class RNFSStorageAdapter implements StorageAdapter {
   getFilePath(key: string): string {
     return this.resolve(key);
   }
+
+  /**
+   * Native fetch-to-disk via `RNFS.downloadFile` — the response body streams
+   * straight to the cache file, never entering the JS heap or crossing the
+   * bridge. Response status + headers are captured from the `begin` callback
+   * (the `downloadFile` result only carries `statusCode` + `bytesWritten`).
+   */
+  async downloadToStorage(
+    key: string,
+    url: string,
+    init: DownloadToStorageInit
+  ): Promise<DownloadToStorageResult> {
+    await this.ensureDir();
+    const path = this.resolve(key);
+
+    // Mirror layout: ensure the parent directory exists.
+    const dir = path.substring(0, path.lastIndexOf("/"));
+    if (dir && dir !== this.baseDir) {
+      const dirExists = await this.fs.exists(dir);
+      if (!dirExists) await this.fs.mkdir(dir);
+    }
+
+    let headers: Record<string, string> = {};
+
+    const { jobId, promise } = this.fs.downloadFile({
+      fromUrl: url,
+      toFile: path,
+      headers: init.headers,
+      begin: (res) => {
+        headers = normalizeHeaders(res.headers);
+      },
+      progress: init.onProgress
+        ? (res) =>
+            init.onProgress!(
+              res.bytesWritten,
+              res.contentLength > 0 ? res.contentLength : null
+            )
+        : undefined,
+      progressInterval: init.onProgress ? 250 : undefined,
+    });
+
+    const onAbort = () => { try { this.fs.stopDownload?.(jobId); } catch { /* */ } };
+    init.signal?.addEventListener("abort", onAbort, { once: true });
+
+    try {
+      const res = await promise;
+      const size = (await this.getSize(key)) ?? res.bytesWritten ?? 0;
+      return { size, status: res.statusCode, headers };
+    } finally {
+      init.signal?.removeEventListener("abort", onAbort);
+    }
+  }
+}
+
+/** Lower-case header names so the engine's case-insensitive lookups work. */
+function normalizeHeaders(headers: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const k in headers) out[k.toLowerCase()] = headers[k];
+  return out;
 }
 
 function sanitizeKey(key: string): string {

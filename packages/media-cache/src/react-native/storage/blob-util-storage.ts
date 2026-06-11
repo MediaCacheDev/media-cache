@@ -1,4 +1,21 @@
-import type { StorageAdapter } from "../../types.js";
+import type {
+  StorageAdapter,
+  DownloadToStorageInit,
+  DownloadToStorageResult,
+} from "../../types.js";
+
+/** Task returned by `ReactNativeBlobUtil.config({...}).fetch(...)`. */
+export interface BlobUtilFetchTask extends Promise<BlobUtilFetchResponse> {
+  /** Subscribe to download byte-progress. */
+  progress(handler: (received: string | number, total: string | number) => void): BlobUtilFetchTask;
+  /** Abort the in-flight download. */
+  cancel(): void;
+}
+
+export interface BlobUtilFetchResponse {
+  /** Response metadata: `{ status, headers, ... }`. */
+  info(): { status: number; headers: Record<string, string> };
+}
 
 /**
  * Minimal interface for react-native-blob-util.
@@ -19,6 +36,10 @@ export interface BlobUtil {
     ls(path: string): Promise<string[]>;
     mkdir(path: string): Promise<void>;
     isDir(path: string): Promise<boolean>;
+  };
+  /** Configure a fetch that streams the response body straight to `path`. */
+  config(options: { path: string }): {
+    fetch(method: string, url: string, headers?: Record<string, string>): BlobUtilFetchTask;
   };
 }
 
@@ -41,10 +62,12 @@ export interface BlobUtilStorageConfig {
  */
 export class BlobUtilStorageAdapter implements StorageAdapter {
   private fs: BlobUtil["fs"];
+  private blobUtil: BlobUtil;
   private baseDir: string;
   private initialized = false;
 
   constructor(config: BlobUtilStorageConfig) {
+    this.blobUtil = config.blobUtil;
     this.fs = config.blobUtil.fs;
     const root = config.location === "documents"
       ? this.fs.dirs.DocumentDir
@@ -159,10 +182,59 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
       return 0;
     }
   }
+
+  getFilePath(key: string): string {
+    return this.path(key);
+  }
+
+  /**
+   * Native fetch-to-disk — streams the response body straight to the cache
+   * file via `ReactNativeBlobUtil.config({ path }).fetch`, so the payload
+   * never enters the JS heap or crosses the bridge. The flat key layout means
+   * no parent directories beyond `baseDir` need creating.
+   */
+  async downloadToStorage(
+    key: string,
+    url: string,
+    init: DownloadToStorageInit
+  ): Promise<DownloadToStorageResult> {
+    await this.ensureDir();
+    const dest = this.path(key);
+
+    const task = this.blobUtil.config({ path: dest }).fetch("GET", url, init.headers);
+
+    if (init.onProgress) {
+      task.progress((received, total) => {
+        const r = typeof received === "string" ? parseInt(received, 10) : received;
+        const t = typeof total === "string" ? parseInt(total, 10) : total;
+        init.onProgress!(r, t > 0 ? t : null);
+      });
+    }
+
+    // Wire abort → task.cancel().
+    const onAbort = () => { try { task.cancel(); } catch { /* */ } };
+    init.signal?.addEventListener("abort", onAbort, { once: true });
+
+    try {
+      const res = await task;
+      const info = res.info();
+      const size = (await this.getSize(key)) ?? 0;
+      return { size, status: info.status, headers: normalizeHeaders(info.headers) };
+    } finally {
+      init.signal?.removeEventListener("abort", onAbort);
+    }
+  }
 }
 
 /** 64 KB — keeps each bridge call's payload manageable */
 const CHUNK_SIZE = 65_536;
+
+/** Lower-case header names so the engine's case-insensitive lookups work. */
+function normalizeHeaders(headers: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const k in headers) out[k.toLowerCase()] = headers[k];
+  return out;
+}
 
 function numberArrayToArrayBuffer(nums: number[]): ArrayBuffer {
   const bytes = new Uint8Array(nums.length);

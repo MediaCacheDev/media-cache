@@ -1,0 +1,253 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { createMediaCache } from "../media-cache.js";
+import type {
+  MediaCache,
+  StorageAdapter,
+  DownloadToStorageInit,
+  DownloadToStorageResult,
+  MediaCachePlugin,
+} from "../types.js";
+
+const BODY = new TextEncoder().encode("native-direct-to-disk-bytes");
+const URL_A = "https://cdn.test/a.bin";
+
+/**
+ * Mock adapter that implements the optional `downloadToStorage` native
+ * fetch-to-disk capability. Records whether the native path or the JS
+ * `write()` path was exercised, and lets each test script the "server"
+ * response (status / headers / body) the native downloader would persist.
+ */
+class MockNativeStorage implements StorageAdapter {
+  store = new Map<string, ArrayBuffer>();
+  writeKeys: string[] = [];
+  downloadCalls: Array<{ key: string; url: string; headers?: Record<string, string> }> = [];
+  progressTicks: Array<{ received: number; total: number | null }> = [];
+
+  /** Count of payload writes for a specific key (excludes index persistence). */
+  writeCountFor(key: string): number {
+    return this.writeKeys.filter((k) => k === key).length;
+  }
+
+  // Scriptable "server" response for the native download.
+  serverBody: Uint8Array = BODY;
+  serverStatus = 200;
+  serverHeaders: Record<string, string> = {};
+
+  async read(key: string): Promise<ArrayBuffer | null> {
+    return this.store.get(key) ?? null;
+  }
+  async write(key: string, data: ArrayBuffer): Promise<void> {
+    this.writeKeys.push(key);
+    this.store.set(key, data);
+  }
+  async delete(key: string): Promise<void> {
+    this.store.delete(key);
+  }
+  async exists(key: string): Promise<boolean> {
+    return this.store.has(key);
+  }
+  async getSize(key: string): Promise<number | null> {
+    const v = this.store.get(key);
+    return v ? v.byteLength : null;
+  }
+  async listKeys(): Promise<string[]> {
+    return [...this.store.keys()];
+  }
+  async getTotalSize(): Promise<number> {
+    let t = 0;
+    for (const v of this.store.values()) t += v.byteLength;
+    return t;
+  }
+
+  async downloadToStorage(
+    key: string,
+    url: string,
+    init: DownloadToStorageInit,
+  ): Promise<DownloadToStorageResult> {
+    this.downloadCalls.push({ key, url, headers: init.headers });
+    if (init.onProgress) {
+      init.onProgress(this.serverBody.byteLength, this.serverBody.byteLength);
+      this.progressTicks.push({
+        received: this.serverBody.byteLength,
+        total: this.serverBody.byteLength,
+      });
+    }
+    // Emulate the native downloader writing WHATEVER the server returned
+    // straight to disk (including error bodies on non-2xx).
+    this.store.set(key, this.serverBody.slice().buffer);
+    return {
+      size: this.serverBody.byteLength,
+      status: this.serverStatus,
+      headers: this.serverHeaders,
+    };
+  }
+}
+
+describe("Native direct-to-disk download (downloadToStorage)", () => {
+  let storage: MockNativeStorage;
+
+  beforeEach(() => {
+    storage = new MockNativeStorage();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("takes the native path: downloadToStorage called, write() never called, body lazily readable", async () => {
+    // No custom fetcher, no write-transform plugin → eligible.
+    // Stub fetch to throw so any accidental JS-path fetch fails loudly.
+    vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
+    const cache = createMediaCache({ storage });
+
+    const result = await cache.get(URL_A);
+
+    expect(storage.downloadCalls).toHaveLength(1);
+    expect(storage.downloadCalls[0].url).toBe(URL_A);
+    expect(storage.writeCountFor(URL_A)).toBe(0); // bytes never transited the JS heap via write()
+    expect(result.status).toBe("downloaded");
+    expect(result.metadata.size).toBe(BODY.byteLength);
+
+    // Body only enters JS on explicit demand.
+    const buf = await result.data();
+    expect(new Uint8Array(buf)).toEqual(BODY);
+
+    await cache.destroy();
+  });
+
+  it("forwards request headers and native byte-progress", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
+    const cache = createMediaCache({ storage });
+
+    const progress: number[] = [];
+    cache.on("downloadProgress", (e) =>
+      progress.push((e as unknown as { bytesReceived: number }).bytesReceived),
+    );
+    await cache.get(URL_A, { headers: { Authorization: "Bearer xyz" } });
+
+    expect(storage.downloadCalls[0].headers).toMatchObject({ Authorization: "Bearer xyz" });
+    expect(progress).toContain(BODY.byteLength);
+
+    await cache.destroy();
+  });
+
+  it("parses TTL + ETag from the returned headers (second get is a cache hit, no re-download)", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
+    storage.serverHeaders = {
+      "cache-control": "max-age=3600",
+      etag: '"v1"',
+      "content-type": "image/png",
+    };
+    const cache = createMediaCache({ storage });
+
+    const first = await cache.get(URL_A);
+    expect(first.metadata.contentType).toBe("image/png");
+
+    const second = await cache.get(URL_A);
+    expect(second.fromCache).toBe(true);
+    expect(storage.downloadCalls).toHaveLength(1); // served from cache, not re-downloaded
+
+    await cache.destroy();
+  });
+
+  it("non-2xx: deletes the partial/error file and rejects (no orphan in storage)", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
+    storage.serverStatus = 404;
+    storage.serverBody = new TextEncoder().encode("Not Found");
+    const cache = createMediaCache({ storage });
+
+    await expect(cache.get(URL_A)).rejects.toThrow();
+    expect(storage.store.has(URL_A)).toBe(false); // cleaned up
+    expect(storage.writeCountFor(URL_A)).toBe(0);
+
+    await cache.destroy();
+  });
+
+  it("Content-Length mismatch: deletes the file and rejects", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
+    storage.serverHeaders = { "content-length": String(BODY.byteLength + 999) };
+    const cache = createMediaCache({ storage });
+
+    await expect(cache.get(URL_A)).rejects.toThrow();
+    expect(storage.store.has(URL_A)).toBe(false);
+
+    await cache.destroy();
+  });
+
+  it("falls back to the JS write path when a custom fetcher is configured", async () => {
+    const body = new TextEncoder().encode("via-js-fetcher");
+    const fetcher = vi.fn(async () =>
+      new Response(body as unknown as BodyInit, {
+        status: 200,
+        headers: { "Content-Length": String(body.byteLength) },
+      }),
+    );
+    const cache = createMediaCache({ storage, request: fetcher });
+
+    const result = await cache.get(URL_A);
+
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(storage.downloadCalls).toHaveLength(0); // native path skipped
+    expect(storage.writeCountFor(URL_A)).toBe(1);
+    expect(result.metadata.size).toBe(body.byteLength);
+
+    await cache.destroy();
+  });
+
+  it("falls back to the JS write path when a cacheWillWrite plugin is registered", async () => {
+    const fetched = new TextEncoder().encode("plain");
+    const transformed = new TextEncoder().encode("TRANSFORMED");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(fetched as unknown as BodyInit, {
+          status: 200,
+          headers: { "Content-Length": String(fetched.byteLength) },
+        }),
+      ),
+    );
+    const plugin: MediaCachePlugin = {
+      name: "rewriter",
+      cacheWillWrite: async () => transformed.slice().buffer,
+    };
+    const cache = createMediaCache({ storage, plugins: [plugin] });
+
+    await cache.get(URL_A);
+
+    expect(storage.downloadCalls).toHaveLength(0); // native path skipped (bytes must enter JS)
+    expect(storage.writeCountFor(URL_A)).toBe(1);
+    const stored = new Uint8Array(storage.store.get(URL_A)!);
+    expect(stored).toEqual(transformed);
+
+    await cache.destroy();
+  });
+
+  it("network-only revalidation of an existing entry uses the JS path (no clobber-by-304 risk)", async () => {
+    // First: native download caches with an ETag.
+    vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
+    storage.serverHeaders = { etag: '"v1"' };
+    const cache = createMediaCache({ storage });
+    await cache.get(URL_A);
+    expect(storage.downloadCalls).toHaveLength(1);
+
+    // Force revalidation with a conditional request: must NOT use the native
+    // downloader (which would overwrite the cached file with a 304 body).
+    const conditional = vi.fn(async (_url: string, init?: RequestInit) => {
+      const h = init?.headers as Record<string, string> | undefined;
+      expect(h?.["If-None-Match"]).toBe('"v1"');
+      return new Response(null, { status: 304 });
+    });
+    vi.stubGlobal("fetch", conditional);
+    // Recreate cache so the default fetcher binds the new stub, reusing storage.
+    const cache2 = createMediaCache({ storage });
+    const res = await cache2.get(URL_A, { strategy: "network-first" });
+
+    expect(conditional).toHaveBeenCalledTimes(1);
+    // Still exactly one native download total (revalidation went via JS).
+    expect(storage.downloadCalls).toHaveLength(1);
+    expect(new Uint8Array(await res.data())).toEqual(BODY);
+
+    await cache.destroy();
+    await cache2.destroy();
+  });
+});

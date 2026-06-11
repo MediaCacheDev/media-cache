@@ -160,6 +160,60 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.metricsMatch, true, `index metrics should match bridge, got: ${JSON.stringify(r)}`);
   });
 
+  it("js native download: routes through downloadToStorage (no payload write)", async () => {
+    const r = await tapAndWaitForResult("js-native-download");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.downloadCount, 1, `native download should run once, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.payloadWrites, 0, `payload must not cross write(), got: ${JSON.stringify(r)}`);
+    assert.ok(r.data?.progressSeen >= 1, `expected native progress, got: ${JSON.stringify(r)}`);
+    assert.ok(r.data?.storedBytes > 0, `expected bytes on disk, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(
+      r.data?.storedBytes,
+      r.data?.sizeBytes,
+      `stored bytes (${r.data?.storedBytes}) should equal entry size (${r.data?.sizeBytes})`,
+    );
+  });
+
+  it("js native download: falls back to write() when a custom fetcher is set", async () => {
+    const r = await tapAndWaitForResult("js-native-download-fallback-fetcher");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.downloadCount, 0, `native path must be skipped, got: ${JSON.stringify(r)}`);
+    assert.ok(r.data?.fetcherCalls >= 1, `custom fetcher should be used, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.payloadWrites, 1, `payload should go via write(), got: ${JSON.stringify(r)}`);
+  });
+
+  it("js native download: falls back to write() when a cacheWillWrite plugin is set", async () => {
+    const r = await tapAndWaitForResult("js-native-download-fallback-plugin");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.downloadCount, 0, `native path must be skipped, got: ${JSON.stringify(r)}`);
+    assert.ok(r.data?.transformCalls >= 1, `plugin transform should run, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.payloadWrites, 1, `payload should go via write(), got: ${JSON.stringify(r)}`);
+  });
+
+  it("js native download: non-2xx cleans up the file and rejects", async () => {
+    const r = await tapAndWaitForResult("js-native-download-non2xx");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.threw, true, `get() should reject on 404, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.orphan, false, `partial file must be deleted, got: ${JSON.stringify(r)}`);
+  });
+
+  it("expo native download: real downloadAsync streams bytes to disk", async () => {
+    const r = await tapAndWaitForResult("expo-native-download");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.exists, true, `downloaded file should exist on disk, got: ${JSON.stringify(r)}`);
+    assert.ok(r.data?.fileSize > 0, `on-disk file should be non-empty, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(
+      r.data?.fileSize,
+      r.data?.sizeBytes,
+      `on-disk size (${r.data?.fileSize}) should equal entry size (${r.data?.sizeBytes})`,
+    );
+    assert.strictEqual(
+      r.data?.readBytes,
+      r.data?.sizeBytes,
+      `bytes read back (${r.data?.readBytes}) should equal entry size (${r.data?.sizeBytes})`,
+    );
+  });
+
   it("eviction: cache size stays within maxSize after exceeding budget", async () => {
     const r = await tapAndWaitForResult("eviction", 30000);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);

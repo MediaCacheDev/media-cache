@@ -22,6 +22,16 @@ import type {
 export class PluginRunner {
   constructor(private plugins: MediaCachePlugin[]) {}
 
+  /**
+   * Whether any registered plugin transforms bytes on the write path
+   * (`cacheWillWrite`). Used by the engine to decide whether a download may
+   * bypass the JS heap (native direct-to-disk): when a write-transform is
+   * present the bytes MUST land in JS so the plugin can rewrite them.
+   */
+  hasWriteTransform(): boolean {
+    return this.plugins.some((p) => typeof p.cacheWillWrite === "function");
+  }
+
   private createContext(
     url: string,
     key: string,

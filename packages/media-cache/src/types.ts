@@ -7,6 +7,27 @@ export interface StorageWriteOptions {
   contentType?: string;
 }
 
+/** Options handed to {@link StorageAdapter.downloadToStorage}. */
+export interface DownloadToStorageInit {
+  /** Request headers (auth, etc.). Conditional headers are NOT sent here —
+   *  the engine only takes the native path on a clean (non-revalidating) fetch. */
+  headers?: Record<string, string>;
+  /** Abort signal wired to the caller's cancel(). */
+  signal?: AbortSignal;
+  /** Native byte-progress callback (`total` is null when unknown). */
+  onProgress?: (received: number, total: number | null) => void;
+}
+
+/** Result of a {@link StorageAdapter.downloadToStorage} call. */
+export interface DownloadToStorageResult {
+  /** Bytes persisted to disk under `key`. */
+  size: number;
+  /** HTTP status code (drives non-2xx cleanup / retry). */
+  status: number;
+  /** Response headers (drives TTL / ETag / Last-Modified parsing). */
+  headers: Record<string, string>;
+}
+
 export interface StorageAdapter {
   read(key: string): Promise<ArrayBuffer | null>;
   write(key: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void>;
@@ -28,6 +49,29 @@ export interface StorageAdapter {
     srcPath: string,
     options?: StorageWriteOptions & { move?: boolean }
   ): Promise<number>;
+  /**
+   * Optional native fetch-to-disk capability. Adapters backed by a library
+   * with a direct download API (react-native-blob-util's
+   * `.config({ path }).fetch`, react-native-fs `downloadFile`,
+   * expo-file-system `downloadAsync`) implement this so the engine can
+   * persist a network response **without the bytes ever entering the JS
+   * heap or crossing the bridge** — they stream straight to disk natively.
+   *
+   * The engine only routes through this when nothing in JS needs the bytes
+   * (no `cacheWillWrite` plugin, default fetcher, no conditional revalidation
+   * in flight); otherwise it falls back to the standard `Fetcher → write`
+   * path. See {@link DownloadToStorageResult} for the metadata the engine
+   * needs to drive TTL / ETag / Last-Modified without the body.
+   *
+   * Implementations download straight to the destination for `key` (creating
+   * parent directories as needed) and must surface the response status +
+   * headers so the engine can detect non-2xx and clean up.
+   */
+  downloadToStorage?(
+    key: string,
+    url: string,
+    init: DownloadToStorageInit
+  ): Promise<DownloadToStorageResult>;
   delete(key: string): Promise<void>;
   exists(key: string): Promise<boolean>;
   getSize(key: string): Promise<number | null>;

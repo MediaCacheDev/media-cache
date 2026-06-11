@@ -1,0 +1,98 @@
+import { describe, it, expect } from "vitest";
+import { ExpoStorageAdapter } from "../expo-storage.js";
+import type { ExpoFS } from "../../types.js";
+import type { DownloadToStorageInit } from "../../../types.js";
+
+/**
+ * Unit tests for `ExpoStorageAdapter.downloadToStorage` — the glue that maps
+ * the adapter contract onto `FileSystem.downloadAsync(url, fileUri, ...)`.
+ * Mocks the library surface so the wiring (args, parent-dir creation, result
+ * mapping) is verified without a device. `downloadAsync` exposes no byte
+ * progress, so the adapter intentionally ignores `init.onProgress`.
+ */
+
+interface FakeOptions {
+  status?: number;
+  headers?: Record<string, string>;
+  bodyLen?: number;
+}
+
+function makeFakeExpoFS(opts: FakeOptions = {}) {
+  const files = new Map<string, number>();
+  const dirs = new Set<string>();
+  const calls: {
+    download: Array<{ url: string; fileUri: string; headers?: Record<string, string> }>;
+    mkdir: string[];
+  } = { download: [], mkdir: [] };
+
+  const status = opts.status ?? 200;
+  const headers = opts.headers ?? {};
+  const bodyLen = opts.bodyLen ?? 64;
+
+  const fs: ExpoFS = {
+    cacheDirectory: "file:///cache/",
+    documentDirectory: "file:///docs/",
+    readAsStringAsync: async () => "",
+    writeAsStringAsync: async () => {},
+    deleteAsync: async (uri) => {
+      files.delete(uri);
+    },
+    getInfoAsync: async (uri) => ({
+      exists: files.has(uri) || dirs.has(uri),
+      size: files.get(uri),
+      isDirectory: dirs.has(uri),
+      uri,
+    }),
+    makeDirectoryAsync: async (uri) => {
+      calls.mkdir.push(uri);
+      dirs.add(uri);
+    },
+    readDirectoryAsync: async () => [],
+    downloadAsync: async (url, fileUri, options) => {
+      calls.download.push({ url, fileUri, headers: options?.headers });
+      files.set(fileUri, bodyLen);
+      return { status, headers, uri: fileUri };
+    },
+  };
+
+  return { fs, files, dirs, calls };
+}
+
+describe("ExpoStorageAdapter.downloadToStorage", () => {
+  it("downloads to the resolved uri, creates parent dirs, and maps the result", async () => {
+    const { fs, files, calls } = makeFakeExpoFS({
+      status: 200,
+      headers: { ETag: '"e1"', "Cache-Control": "max-age=30" },
+      bodyLen: 999,
+    });
+    const adapter = new ExpoStorageAdapter({ fs });
+
+    const init: DownloadToStorageInit = { headers: { Authorization: "Bearer z" } };
+    const res = await adapter.downloadToStorage("https://cdn.test/a.bin", "https://cdn.test/a.bin", init);
+
+    const uri = adapter.getFilePath("https://cdn.test/a.bin");
+    expect(calls.download).toEqual([
+      { url: "https://cdn.test/a.bin", fileUri: uri, headers: { Authorization: "Bearer z" } },
+    ]);
+    // Mirror layout: the nested parent directory was created.
+    expect(calls.mkdir).toContain(uri.substring(0, uri.lastIndexOf("/")));
+
+    expect(res.status).toBe(200);
+    expect(res.size).toBe(999);
+    expect(files.get(uri)).toBe(999);
+    expect(res.headers).toEqual({ etag: '"e1"', "cache-control": "max-age=30" });
+  });
+
+  it("ignores onProgress (downloadAsync has no byte-progress callback)", async () => {
+    const ticks: number[] = [];
+    const { fs } = makeFakeExpoFS({ bodyLen: 10 });
+    const adapter = new ExpoStorageAdapter({ fs });
+
+    const res = await adapter.downloadToStorage("k", "https://cdn.test/k", {
+      onProgress: (received) => ticks.push(received),
+    });
+
+    expect(ticks).toEqual([]);
+    expect(res.size).toBe(10);
+  });
+});

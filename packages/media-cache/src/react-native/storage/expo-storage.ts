@@ -1,4 +1,8 @@
-import type { StorageAdapter } from "../../types.js";
+import type {
+  StorageAdapter,
+  DownloadToStorageInit,
+  DownloadToStorageResult,
+} from "../../types.js";
 import { StorageError } from "../../errors.js";
 import type { ExpoFS, ExpoStorageConfig } from "../types.js";
 
@@ -104,6 +108,44 @@ export class ExpoStorageAdapter implements StorageAdapter {
   getFilePath(key: string): string {
     return this.resolve(key);
   }
+
+  /**
+   * Native fetch-to-disk via `FileSystem.downloadAsync` — the response body
+   * streams straight to the cache file, never entering the JS heap or crossing
+   * the bridge.
+   *
+   * Note: `downloadAsync` exposes no byte-progress callback (only the
+   * `createDownloadResumable` API does), so `init.onProgress` is ignored here.
+   * Progress events still fire on the standard fetch path.
+   */
+  async downloadToStorage(
+    key: string,
+    url: string,
+    init: DownloadToStorageInit
+  ): Promise<DownloadToStorageResult> {
+    await this.ensureDir();
+    const uri = this.resolve(key);
+
+    // Mirror layout: ensure the parent directory exists.
+    const dir = uri.substring(0, uri.lastIndexOf("/"));
+    if (dir && dir !== this.baseDir) {
+      const dirInfo = await this.fs.getInfoAsync(dir);
+      if (!dirInfo.exists) {
+        await this.fs.makeDirectoryAsync(dir, { intermediates: true });
+      }
+    }
+
+    const res = await this.fs.downloadAsync(url, uri, { headers: init.headers });
+    const size = (await this.getSize(key)) ?? 0;
+    return { size, status: res.status, headers: normalizeHeaders(res.headers) };
+  }
+}
+
+/** Lower-case header names so the engine's case-insensitive lookups work. */
+function normalizeHeaders(headers: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const k in headers) out[k.toLowerCase()] = headers[k];
+  return out;
 }
 
 function sanitizeKey(key: string): string {

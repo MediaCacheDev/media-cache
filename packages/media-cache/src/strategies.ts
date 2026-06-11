@@ -68,6 +68,29 @@ function makeProgressForwarder(
 }
 
 /**
+ * Whether a download may bypass the JS heap entirely via the storage
+ * adapter's native `downloadToStorage` (network → disk, no bridge round-trip).
+ *
+ * Eligible only when ALL hold:
+ *   1. the storage adapter implements `downloadToStorage`,
+ *   2. no custom `Fetcher` is configured — native download bypasses
+ *      `config.request`, so honouring it would silently ignore the user's
+ *      transport seam,
+ *   3. no `cacheWillWrite` plugin is registered — those rewrite the bytes in
+ *      JS (encryption, recompression), so the bytes must land in the heap.
+ *
+ * When false, behaviour is byte-identical to the standard fetch path. SWR is
+ * NOT a blocker (revalidation uses ETag/304, not byte diffing).
+ */
+function isEligibleForNativeDownload(ctx: StrategyContext): boolean {
+  return (
+    typeof ctx.storage.downloadToStorage === "function" &&
+    ctx.config.request == null &&
+    !ctx.plugins.hasWriteTransform()
+  );
+}
+
+/**
  * Read a response body, optionally streaming progress as `downloadProgress`
  * events to the emitter. Gated on `hasListenersFor("downloadProgress", key)`
  * so callers pay zero overhead when nobody is listening — neither the
@@ -546,14 +569,27 @@ async function doFetchAndStoreLeader(
   // Conditional request: use stored ETag/Last-Modified for revalidation.
   // Skip for network-only — that strategy always wants a full fresh response.
   const effectiveStrategy = fctx.strategy;
+  let willSendConditional = false;
   if (effectiveStrategy !== "network-only") {
     if (existingEntry?.etag) {
       headers["If-None-Match"] = existingEntry.etag;
+      willSendConditional = true;
     }
     if (existingEntry?.lastModified) {
       headers["If-Modified-Since"] = existingEntry.lastModified;
+      willSendConditional = true;
     }
   }
+
+  // Native direct-to-disk download eligibility. We additionally exclude
+  // conditional requests: a native downloader writes the response body to the
+  // destination path, so a 304 (empty body) would clobber the existing cached
+  // file. Revalidation responses are tiny, so keeping them on the JS path is
+  // cheap and correct.
+  const useNativeDownload =
+    isEligibleForNativeDownload(ctx) && !willSendConditional;
+  // Set by the native branch once bytes are persisted straight to disk.
+  let nativePersistedSize: number | null = null;
 
   ctx.emitter.emit({
     type: "downloadStarted",
@@ -574,6 +610,42 @@ async function doFetchAndStoreLeader(
   try {
     const credentials = fctx.credentials;
     const doFetch = async (): Promise<Response> => {
+      // ── Native direct-to-disk transport (no JS-heap transit) ──
+      if (useNativeDownload) {
+        const dl = await ctx.storage.downloadToStorage!(key, currentFetchUrl, {
+          headers,
+          signal: options.signal,
+          onProgress: progress
+            ? (received, total) =>
+                progress.onProgress({ bytesReceived: received, totalBytes: total })
+            : undefined,
+        });
+        nativePersistedSize = dl.size;
+        const resp = new Response(null, { status: dl.status, headers: dl.headers });
+
+        // 403 + signed-URL resolver: signature likely expired. Drop the bad
+        // file, re-resolve, and let the retry loop re-download.
+        if (resp.status === 403 && resolver) {
+          await safeDelete(ctx, key);
+          nativePersistedSize = null;
+          const resolved = normalizeResolverResult(await resolver(key));
+          currentFetchUrl = resolved.url;
+          signedUrlExpiresAt = resolved.expiresAt;
+          throw new SignedUrlExpiredError(key);
+        }
+
+        // Non-2xx: the native downloader wrote the error body to disk. Clean
+        // up before deciding to retry or throw (mirrors the fetch path).
+        if (!resp.ok && resp.status !== 304) {
+          await safeDelete(ctx, key);
+          nativePersistedSize = null;
+          if (isRetryableStatus(resp.status)) {
+            throw new HttpError(resp.status, currentFetchUrl);
+          }
+        }
+        return resp;
+      }
+
       const resp = await ctx.fetcher(currentFetchUrl, {
         method,
         headers,
@@ -660,22 +732,40 @@ async function doFetchAndStoreLeader(
 
   const contentLength = response.headers.get("Content-Length");
   const totalBytes = contentLength ? parseInt(contentLength, 10) : null;
-  const data = await readBodyWithProgress(
-    response,
-    key,
-    url,
-    ctx.emitter,
-    progress?.delivered() ?? false,
-  );
 
-  // Content-Length verification
-  if (totalBytes !== null && data.byteLength !== totalBytes) {
-    const err = new ContentLengthMismatchError(url, totalBytes, data.byteLength);
-    throw err;
+  // `finalData` holds the body in JS only on the standard path. On the native
+  // direct-to-disk path the bytes are already on disk and never enter the heap
+  // (`finalData` stays null; `buildResult` lazily reads from disk on demand).
+  let finalData: ArrayBuffer | null;
+  let storedSize: number;
+
+  if (useNativeDownload) {
+    storedSize = nativePersistedSize ?? 0;
+    // Content-Length verification against the on-disk size.
+    if (totalBytes !== null && storedSize !== totalBytes) {
+      await safeDelete(ctx, key);
+      throw new ContentLengthMismatchError(url, totalBytes, storedSize);
+    }
+    finalData = null;
+  } else {
+    const data = await readBodyWithProgress(
+      response,
+      key,
+      url,
+      ctx.emitter,
+      progress?.delivered() ?? false,
+    );
+
+    // Content-Length verification
+    if (totalBytes !== null && data.byteLength !== totalBytes) {
+      const err = new ContentLengthMismatchError(url, totalBytes, data.byteLength);
+      throw err;
+    }
+
+    // Let plugins transform data before writing
+    finalData = await ctx.plugins.runCacheWillWrite(url, key, options, data);
+    storedSize = finalData.byteLength;
   }
-
-  // Let plugins transform data before writing
-  const finalData = await ctx.plugins.runCacheWillWrite(url, key, options, data);
 
   const storedUrl = resolver ? currentFetchUrl : url;
   const filename = resolveFilename(url || currentFetchUrl, options, ctx.config);
@@ -684,13 +774,19 @@ async function doFetchAndStoreLeader(
 
   // no-store: skip storage entirely, return the fetched result without caching
   if (ttlResult.skipStore) {
+    // Native path already wrote to disk before TTL was known — read the bytes
+    // back so the caller can still consume the body, then drop the file.
+    if (useNativeDownload) {
+      finalData = (await ctx.storage.read(key)) ?? new ArrayBuffer(0);
+      await safeDelete(ctx, key);
+    }
     const fetchLatency = performance.now() - fetchStart;
     ctx.emitter.emit({
       type: "downloadCompleted",
       timestamp: Date.now(),
       key,
       url,
-      size: finalData.byteLength,
+      size: storedSize,
       latencyMs: fetchLatency,
     });
 
@@ -698,16 +794,19 @@ async function doFetchAndStoreLeader(
       strategy: options.strategy ?? ctx.config.defaultStrategy,
       ttl: null,
       contentType: response.headers.get("Content-Type"),
-      size: finalData.byteLength,
+      size: storedSize,
       totalBytes,
       headers: extractCacheHeaders(response),
     });
     applyRequestDefaultsToEntry(passEntry, options);
-    return buildResult(key, passEntry, "downloaded", false, ctx.storage, finalData);
+    return buildResult(key, passEntry, "downloaded", false, ctx.storage, finalData ?? undefined);
   }
 
   const ct = response.headers.get("Content-Type") ?? undefined;
-  await ctx.storage.write(key, finalData, ct ? { contentType: ct } : undefined);
+  // Native path: bytes already persisted to disk; skip the JS write.
+  if (!useNativeDownload) {
+    await ctx.storage.write(key, finalData!, ct ? { contentType: ct } : undefined);
+  }
 
   const entry = ctx.metadata.createEntry(key, storedUrl, filename, {
     strategy: options.strategy ?? ctx.config.defaultStrategy,
@@ -715,7 +814,7 @@ async function doFetchAndStoreLeader(
     tags: options.tags,
     version: options.version,
     contentType: response.headers.get("Content-Type"),
-    size: finalData.byteLength,
+    size: storedSize,
     totalBytes,
     headers: extractCacheHeaders(response),
     signedUrlExpiresAt: signedUrlExpiresAt ?? null,
@@ -747,7 +846,7 @@ async function doFetchAndStoreLeader(
     timestamp: Date.now(),
     key,
     url,
-    size: finalData.byteLength,
+    size: storedSize,
     latencyMs: fetchLatency,
   });
 
@@ -758,7 +857,7 @@ async function doFetchAndStoreLeader(
     url,
   });
 
-  return buildResult(key, entry, "downloaded", false, ctx.storage, finalData);
+  return buildResult(key, entry, "downloaded", false, ctx.storage, finalData ?? undefined);
 }
 
 function buildResult(
@@ -1074,6 +1173,16 @@ function emitHit(
     size,
     latencyMs,
   });
+}
+
+/** Best-effort delete used to clean up a partial/error file from the native
+ *  download path before retrying or throwing. Never throws. */
+async function safeDelete(ctx: StrategyContext, key: string): Promise<void> {
+  try {
+    await ctx.storage.delete(key);
+  } catch {
+    /* non-fatal — the file may not exist or the FS rejected the unlink */
+  }
 }
 
 function emitMiss(ctx: StrategyContext, key: string, url: string): void {

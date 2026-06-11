@@ -61,6 +61,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
 - [Inserting Entries Manually — `put()`](#inserting-entries-manually--put)
   - [Wire format on React Native — JSI fast path + bridge fallback](#wire-format-on-react-native--jsi-fast-path--bridge-fallback)
   - [Index & state sharing on React Native — JSI fast path + bridge fallback](#index--state-sharing-on-react-native--jsi-fast-path--bridge-fallback)
+  - [Bridge-free downloads on React Native (JS core) — `downloadToStorage`](#bridge-free-downloads-on-react-native-js-core--downloadtostorage)
 - [Storage Layout & Filenaming](#storage-layout--filenaming)
 - [Eviction & Expiry](#eviction--expiry)
   - [Custom C++ Eviction Policies (iOS & Android)](#custom-c-eviction-policies-ios--android)
@@ -4102,6 +4103,49 @@ The store still materializes an immutable `Record<key, StoreEntry>` snapshot —
 You can verify the fast path is live in JS via `typeof globalThis.__mc_index?.get === 'function'`. It's exercised end-to-end by the Detox case `tier3 jsi index: zero-copy index is installed and matches the bridge` in `test-app-rn/e2e/cache-integration.test.ts`, which asserts that entries, `keys()`/`size()`, **and** `stats()` / `metrics()` read through `__mc_index` match the bridge byte-for-byte.
 
 > `__mc_index` is an internal transport, not application API. App code should use `cache.get()` / the hooks / your state manager — those pick the fast path automatically.
+
+### Bridge-free downloads on React Native (JS core) — `downloadToStorage`
+
+> **Applies only to the JS core on RN native** (e.g. Expo-managed apps that can't ship the C++ module). If you use the native C++ core, downloads are already bridge-free and stream-while-caching — this section doesn't apply.
+
+On RN, the JS core's **download path** normally crosses the bridge twice: the network response is delivered into the JS heap (`fetch` → `ArrayBuffer`), then shipped *back* over the bridge to disk (`StorageAdapter.write`, base64 / ascii array). The read-for-render path is already bridge-free — the JS core returns `src` = the on-disk file path, so `<Image source={{ uri: src }}>` reads natively; bytes only re-enter JS if you explicitly call `body.data()/text()/json()`.
+
+The three bundled RN storage adapters each implement an **optional** `downloadToStorage(key, url, init)` that routes the download through their library's native fetch-to-disk API, so **payload bytes go network → disk natively and never enter the JS heap or cross the bridge**:
+
+| Adapter | Native download API used |
+| ------- | ------------------------ |
+| `BlobUtilStorageAdapter` | `ReactNativeBlobUtil.config({ path }).fetch('GET', url, headers)` (native byte-progress) |
+| `RNFSStorageAdapter` | `RNFS.downloadFile({ fromUrl, toFile, headers, begin, progress })` (native byte-progress) |
+| `ExpoStorageAdapter` | `FileSystem.downloadAsync(url, fileUri, { headers })` (no progress callback) |
+
+No app code changes — just construct the cache with one of these adapters. The engine picks the native path automatically when **all** of the following hold; otherwise it falls back to the standard `fetch → write` path, byte-for-byte identical to before:
+
+1. the storage adapter implements `downloadToStorage`,
+2. **no custom `Fetcher`** (`request`) is configured — a native download bypasses your transport seam entirely, so honoring it would silently ignore your fetcher (axios, instrumented/proxied transport),
+3. **no `cacheWillWrite` plugin** is registered — those rewrite the bytes in JS (encryption, recompression), which requires them in the heap,
+4. the request is **not a conditional revalidation** — a native downloader writes the response body to the destination, so a `304` (empty body) would clobber the cached file. Revalidations (tiny) stay on the JS path; the expensive *initial* download takes the native path.
+
+What still works unchanged on the native path: **TTL / `ETag` / `Last-Modified`** (parsed from the response status + headers the adapter returns — no body needed), **download progress** (native byte callbacks, where the lib exposes them), and **retry / strategy / signed-URL resolution** (all stay in JS — only the transport changed; signed URLs are resolved in JS, then handed to the native downloader as a plain URL). Non-2xx responses are cleaned up (`delete(key)`) before being thrown into the existing retry/strategy logic.
+
+#### Trade-offs
+
+**What it buys** (for the common case — plain `fetch`, no byte transforms): no JS-heap transit of payload bytes on download, native I/O + native progress, and bounded JS memory regardless of file size.
+
+**What it does *not* buy** (still C++-core-only): **stream-while-caching** (the JS path can't read a file while it's being written — the original reason the C++ core exists), zero-copy `mmap` reads, and a native download queue / priority manager.
+
+**Costs:** it introduces a *second* transport the `Fetcher` never sees — the one part that genuinely cuts against the library's "single pluggable networking seam" design, which is why it's gated off whenever a custom fetcher is present. It's **additive and low-risk** (an optional adapter method with graceful fallback), but it optimizes a path most native users shouldn't be on: a nice-to-have for JS-core-on-native, not a replacement for the C++ core.
+
+```ts
+import { createMediaCache } from 'media-cache/react-native';
+import { BlobUtilStorageAdapter } from 'media-cache/react-native';
+import ReactNativeBlobUtil from 'react-native-blob-util';
+
+// Downloads now stream straight to disk — no bytes through the JS bridge.
+const cache = createMediaCache({
+  storage: new BlobUtilStorageAdapter({ blobUtil: ReactNativeBlobUtil }),
+});
+await cache.get('https://cdn.example.com/large.mp4'); // network → disk, natively
+```
 
 ---
 

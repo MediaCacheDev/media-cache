@@ -104,6 +104,8 @@ export type {
 export type {
   StorageAdapter,
   StorageWriteOptions,
+  DownloadToStorageInit,
+  DownloadToStorageResult,
   CacheStrategy,
   Priority,
   HttpMethod,
