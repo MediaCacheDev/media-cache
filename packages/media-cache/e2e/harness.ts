@@ -4,6 +4,7 @@ import {
   isServiceWorkerControlling,
 } from "media-cache/sw-register";
 import { createMediaCache } from "media-cache/core";
+import { RangeStore } from "../src/range-store.js";
 import { MemoryStorageAdapter } from "media-cache/memory";
 import {
   parseHlsManifest,
@@ -66,13 +67,13 @@ window.registerSW = (scriptUrl: string) =>
 window.isServiceWorkerControlling = isServiceWorkerControlling;
 
 /**
- * Write a video file + .meta sidecar to OPFS for Range serving tests.
+ * Seed a streaming video into OPFS for SW Range serving tests.
  *
- * Delegates to `OPFSStorageAdapter` (default `mirror` layout) so the
- * SW handler — which now uses the unified layout from `cache-key.ts`
- * via `resolvePhysicalPath()` — finds and serves what we wrote here.
- * Pre-`fc7983d` this used a flat base64url filename; that scheme is
- * gone now and would silently desync from `OPFSStorageAdapter.read*`.
+ * Writes the bytes through a `RangeStore` over the same `OPFSStorageAdapter`
+ * the SW uses, so it lands in the unified range manifest (`key:rangemap`) the
+ * SW now reads — `totalSize`/`contentType` via `setMeta`, coverage + fragments
+ * via `writeRange`. This is exactly what `cache.stream()` registers, so the
+ * SW's manifest-driven serving treats the seeded key as a streamed entry.
  */
 window.writeOPFSVideoFile = async (
   key: string,
@@ -81,8 +82,12 @@ window.writeOPFSVideoFile = async (
   dirName = "e2e-range-test",
 ) => {
   const adapter = new OPFSStorageAdapter({ directoryName: dirName });
-  await adapter.write(key, data);
-  await adapter.writeMeta(key, meta);
+  const store = new RangeStore(adapter);
+  await store.writeRange(key, 0, data);
+  await store.setMeta(key, {
+    totalSize: meta.totalSize,
+    contentType: meta.contentType,
+  });
 };
 
 /**

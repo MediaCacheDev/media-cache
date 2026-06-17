@@ -149,12 +149,24 @@ function apiMiddleware(req: IncomingMessage, res: ServerResponse, next: () => vo
   res.end(fullBody);
 }
 
+// Path of the SW source served in dev. Registering a worker from a sub-path
+// only gets that sub-path's scope unless the response carries a broader
+// `Service-Worker-Allowed` header — so we set it for this exact URL.
+const DEV_SW_PATH = "/src/media-cache-sw.ts";
+
 export default defineConfig({
   plugins: [
     react(),
     {
       name: "media-cache-api-server",
       configureServer(server) {
+        // Allow the dev (sub-path) module SW to claim root scope.
+        server.middlewares.use((req, res, next) => {
+          if (req.url && req.url.split("?")[0] === DEV_SW_PATH) {
+            res.setHeader("Service-Worker-Allowed", "/");
+          }
+          next();
+        });
         server.middlewares.use(apiMiddleware);
       },
     },
@@ -162,5 +174,20 @@ export default defineConfig({
   build: {
     outDir: "dist",
     sourcemap: true,
+    rollupOptions: {
+      // Emit the Service Worker as a root-scoped `/media-cache-sw.js` alongside
+      // the app bundle. At the site root it gets root scope natively (no
+      // Service-Worker-Allowed header needed).
+      input: {
+        index: resolve(__dirname, "index.html"),
+        "media-cache-sw": resolve(__dirname, "src/media-cache-sw.ts"),
+      },
+      output: {
+        entryFileNames: (chunk) =>
+          chunk.name === "media-cache-sw"
+            ? "media-cache-sw.js"
+            : "assets/[name]-[hash].js",
+      },
+    },
   },
 });

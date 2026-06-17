@@ -11,19 +11,51 @@ export interface SWStorageAdapter {
 }
 
 /**
- * OPFS-backed Range serving configuration for video files.
+ * Range serving configuration for streamed video, backed by a `RangeStore`
+ * over any worker-visible {@link import("../types.js").StorageAdapter}.
  *
- * When set on `SWHandlerConfig.rangeStorage`, the SW will intercept matching
- * requests, read the file from OPFS, and return 206 Partial Content responses
- * using zero-copy `File.slice()`.
+ * When set on `SWHandlerConfig.rangeStorage`, the SW intercepts matching
+ * requests and serves `206 Partial Content` from the cache, transparently
+ * **filling** missing byte ranges from the network as the player seeks
+ * (serve-and-fill).
+ *
+ * Serving is **manifest-driven**: the SW only range-serves a key once the main
+ * thread has registered a streaming manifest for it via `cache.stream()`. A
+ * bare `<video src>` that was never streamed falls straight through to the
+ * network (uncached) — there is no implicit auto-caching.
  */
 export interface SWRangeStorageConfig {
-  /** OPFS directory name. Must match `OPFSStorageAdapter`'s `directoryName`. Default: "media-cache" */
-  directoryName?: string;
-  /** URL patterns eligible for Range serving. Required — only matching URLs are handled. */
-  urlPatterns: (string | RegExp)[];
   /**
-   * Map request URL to the OPFS cache key. Default: identity.
+   * Worker-side storage adapter factory. The SW calls this once and wraps the
+   * result in a `RangeStore`. It MUST point at the same backing store the main
+   * thread writes to (same OPFS directory / IndexedDB database / Cache bucket).
+   *
+   * Any persistent adapter works — OPFS, IndexedDB, Cache API, or a custom
+   * implementation of `StorageAdapter`. `MemoryStorageAdapter` does **not**
+   * work: each thread has its own memory, so the SW would never see the main
+   * thread's writes.
+   *
+   * A factory (not an instance) keeps construction lazy and inside the worker,
+   * where `navigator.storage` / `indexedDB` are available.
+   *
+   * ```ts
+   * adapter: () => new OPFSStorageAdapter({ directoryName: "mc-video" })
+   * ```
+   */
+  adapter: () => import("../types.js").StorageAdapter;
+  /**
+   * Optional pre-filter. When provided, only requests whose URL matches are
+   * inspected for a streaming manifest; everything else passes straight
+   * through (a cheap fast-path that avoids a storage read per request).
+   * Routing stays manifest-driven regardless — a matching URL is served from
+   * cache only when `cache.stream()` registered a manifest for it.
+   *
+   * Omit to inspect every request (one extra storage read per uncached URL).
+   */
+  urlPatterns?: (string | RegExp)[];
+  /**
+   * Map request URL to the cache key. **Must** produce the same key the main
+   * thread used with `cache.stream()`. Default: identity.
    *
    * Common override:
    * ```ts
@@ -31,34 +63,6 @@ export interface SWRangeStorageConfig {
    * ```
    */
   resolveKey?: (url: string) => string;
-  /**
-   * On-disk layout for cached entries inside the OPFS root. **Must match
-   * the `layout` configured on the corresponding `OPFSStorageAdapter`** so
-   * the main thread can read what the SW writes (and vice versa).
-   *
-   * Default: `"mirror"` — same as `OPFSStorageAdapter`.
-   *
-   * - `"mirror"`: e.g. `<root>/cdn/video/test.mp4`. Real nested folders.
-   * - `"flat"`:   single OPFS folder with basename-only files.
-   * - `"hashed"`: `<root>/<fnv1a64-hex(key)>/<basename>`.
-   *
-   * See `OPFSStorageAdapter` for the canonical description of each layout.
-   */
-  layout?: import("../types.js").StorageLayout;
-  /**
-   * When true, cache misses are fetched from the network and the response
-   * is written to OPFS in the background (stream-while-cache). Subsequent
-   * requests for the same byte range are served from OPFS.
-   *
-   * The `.meta` sidecar is updated with `totalSize`, `contentType`, and a
-   * `ranges` array tracking which byte ranges are cached. This enables
-   * sparse caching — seeks to uncached positions trigger a network fetch
-   * that is also cached for later.
-   *
-   * Default: false (legacy behavior — cache miss falls through to network
-   * without caching).
-   */
-  enableStreamCache?: boolean;
 }
 
 /**

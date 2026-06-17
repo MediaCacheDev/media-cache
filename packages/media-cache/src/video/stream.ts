@@ -1,0 +1,263 @@
+/**
+ * `cache.stream()` — the unified video-streaming verb.
+ *
+ * Registers a range manifest for the key, warms the head into the cache
+ * (prefetch-only — it does NOT pull the whole file), and returns a
+ * {@link StreamHandle}. SW-vs-MSE is just what you do with the handle:
+ *
+ *   - SW controls the page → bind `handle.src` to a plain `<video src>`; the
+ *     Service Worker serves `Range` requests from the cache (serve-and-fill).
+ *   - no SW → `handle.attach(videoEl)` feeds MSE from the same cache.
+ *
+ * This module's warm path is DOM-free (RangeStore + fetcher + mp4 parsing), so
+ * it lives in core; `attach()` lazily imports the MSE session to keep the core
+ * bundle free of DOM/MediaSource code.
+ */
+
+import type {
+  ByteRange,
+  MediaCache,
+  StreamEventMap,
+  StreamHandle,
+  StreamOptions,
+  VideoStorageMode,
+} from "../types.js";
+import { CacheEventEmitter } from "../event-emitter.js";
+import { RangeStore, resolveEvictionGranularity } from "../range-store.js";
+import { TeeBuffer } from "../tee-buffer.js";
+import { resolveCacheKey } from "../cache-key.js";
+import { createStreamingSession } from "./streaming-cache.js";
+import type { VideoSession } from "./mse-session.js";
+import type { PlaybackController } from "./playback-controller.js";
+import { createNamespacedLogger } from "../log.js";
+
+const log = createNamespacedLogger("stream");
+
+/**
+ * Build a {@link StreamHandle} for `url`. Used to back `cache.stream()`.
+ */
+export function createStream(
+  cache: MediaCache,
+  url: string,
+  options: StreamOptions = {},
+): StreamHandle {
+  const key = resolveCacheKey(url, options, cache._config);
+
+  const mode: VideoStorageMode =
+    options.videoStorageMode ?? cache._config?.videoStorageMode ?? "chunked";
+  const granularity = resolveEvictionGranularity(mode, options.evictionGranularity);
+
+  const fetcher = options.fetcher ?? cache._fetcher;
+  const strategy = options.strategy ?? cache.defaultStrategy;
+
+  // Register the streamed resource as a first-class parent cache entry so it
+  // obeys the same TTL / tags / pinned / eviction rules as a get() entry.
+  cache._registerStream(key, url, { ...options, evictionGranularity: granularity });
+
+  const tee = new TeeBuffer({ defaultCapacity: 2 * 1024 * 1024 });
+  const rangeStore = new RangeStore(cache._storage, tee, {
+    mode,
+    segmentSize: options.segmentSize,
+  });
+
+  // ── Handle-level event surface (like the old MsePlayer.on) ──
+  type Listener = (event: StreamEventMap[keyof StreamEventMap]) => void;
+  const listeners = new Map<keyof StreamEventMap, Set<Listener>>();
+  function on<K extends keyof StreamEventMap>(
+    type: K,
+    listener: (event: StreamEventMap[K]) => void,
+  ): () => void {
+    let set = listeners.get(type);
+    if (!set) {
+      set = new Set();
+      listeners.set(type, set);
+    }
+    set.add(listener as Listener);
+    return () => {
+      listeners.get(type)?.delete(listener as Listener);
+    };
+  }
+  function emit<K extends keyof StreamEventMap>(
+    type: K,
+    event: StreamEventMap[K],
+  ): void {
+    const set = listeners.get(type);
+    if (!set) return;
+    for (const l of set) {
+      try {
+        (l as (e: StreamEventMap[K]) => void)(event);
+      } catch (err) {
+        log.warn(`stream listener error on "${String(type)}":`, String(err));
+      }
+    }
+  }
+  async function emitProgress(): Promise<void> {
+    if (!listeners.get("cacheProgress")?.size) return;
+    const ranges = await session.getBufferedRanges();
+    const total = session.totalSize ?? 0;
+    const cachedBytes = ranges.reduce((a, r) => a + (r.end - r.start), 0);
+    const percent = total > 0 ? (cachedBytes / total) * 100 : 0;
+    emit("cacheProgress", { type: "cacheProgress", cachedBytes, totalSize: total, percent, ranges });
+  }
+
+  const emitter = new CacheEventEmitter();
+  let chunkCounter = 0;
+  const session = createStreamingSession(key, url, rangeStore, fetcher, emitter, {
+    probeSize: options.probeSize,
+    prefetchWindowMs: options.prefetchWindowMs,
+    headers: options.headers ?? cache._config?.headers,
+    credentials: options.credentials ?? cache._config?.credentials,
+    strategy,
+    onRangeWritten(parentKey, start, end) {
+      cache._registerVideoChunk(parentKey, url, start, end, chunkCounter++);
+      void emitProgress();
+    },
+  });
+
+  // ── ready: probe only ──
+  // requestRange(0,1) triggers probe(), which fetches the first chunk (+ eager
+  // moov for non-faststart) and writes the manifest. After this the key is
+  // serveable: the SW finds a manifest (serve-and-fill) and totalSize is known.
+  // Cheap — it does NOT wait for the prefetch window.
+  async function probeHead(): Promise<void> {
+    try {
+      await session.requestRange(0, 1);
+    } catch (err) {
+      log.warn(`head probe failed for "${url}":`, String(err));
+      emit("error", { type: "error", error: err as Error, phase: "cache" });
+      throw err;
+    }
+  }
+
+  // ── prefetched: optional background head warm ──
+  // Fills ahead by bytes/seconds AFTER the probe. The full fetch otherwise
+  // begins only on attach()/play (MSE) or the first Range: request (SW).
+  // prefetchBytes wins over prefetchSeconds; with neither set this is a no-op
+  // beyond the probe.
+  async function prefetchHead(): Promise<void> {
+    await ready;
+    try {
+      if (options.prefetchBytes != null && options.prefetchBytes > 0) {
+        await session.requestRange(0, options.prefetchBytes);
+      } else if (options.prefetchSeconds != null && options.prefetchSeconds > 0) {
+        await session.requestForTime(0, options.prefetchSeconds * 1000);
+      }
+    } catch (err) {
+      log.warn(`head prefetch failed for "${url}":`, String(err));
+      emit("error", { type: "error", error: err as Error, phase: "cache" });
+      throw err;
+    }
+  }
+
+  const ready = probeHead();
+  const prefetched = prefetchHead();
+  // Avoid unhandled rejections when the caller doesn't await these.
+  ready.catch(() => {});
+  prefetched.catch(() => {});
+
+  let attached = false;
+  let controller: PlaybackController | null = null;
+
+  async function attach(
+    video: HTMLVideoElement,
+  ): Promise<VideoSession | null> {
+    // Stop the head warm so warm + feed don't double-fetch the same ranges.
+    session.abort();
+    controller?.destroy();
+
+    const { createPlaybackController } = await import("./playback-controller.js");
+
+    if (!options.mimeType) {
+      // No codec → can't drive MSE. Native/SW path: bind the element and let
+      // the browser (or the controlling SW) serve `<video src>`. We still wire
+      // a native controller so handle.play()/pause()/seek() work.
+      attached = true;
+      video.src = url;
+      controller = createPlaybackController(video, {});
+      return null;
+    }
+
+    attached = true;
+    const { createVideoSession } = await import("./mse-session.js");
+    const vs = createVideoSession(url, {
+      cache,
+      fetcher: options.fetcher,
+      mimeType: options.mimeType,
+      cacheKey: key,
+      strategy,
+      headers: options.headers,
+      credentials: options.credentials,
+      chunkSize: options.chunkSize,
+      prefetchBytes: options.prefetchBytes,
+      prefetchSeconds: options.prefetchSeconds,
+      bufferAheadMs: options.prefetchWindowMs,
+      downloadMode: options.downloadMode,
+      pauseOnPause: options.pauseOnPause,
+      videoStorageMode: mode,
+      segmentSize: options.segmentSize,
+    });
+    // Forward MSE session events onto the handle so `stream.on(...)` keeps
+    // working through playback (the payloads are structurally identical).
+    vs.on("cacheProgress", (e) => emit("cacheProgress", e));
+    vs.on("complete", (e) => emit("complete", e));
+    vs.on("error", (e) => emit("error", e));
+
+    await vs.attachTo(video);
+    vs.startCaching();
+    // Feed-aware seeking + stall recovery (the createMsePlayer robustness).
+    controller = createPlaybackController(video, {
+      session: vs,
+      onError: (error, phase) =>
+        emit("error", { type: "error", error, phase: phase as "cache" | "mse" | "feed" }),
+    });
+    return vs;
+  }
+
+  function cancel(): void {
+    if (!attached) session.abort();
+    controller?.destroy();
+    controller = null;
+  }
+
+  async function play(): Promise<void> {
+    await controller?.play();
+  }
+  function pause(): void {
+    controller?.pause();
+  }
+  function seek(timeMs: number): void {
+    controller?.seek(timeMs);
+  }
+
+  return {
+    key,
+    src: url,
+    serviceWorker: cache.isServiceWorkerControlled,
+    storageMode: rangeStore.effectiveMode,
+    get totalSize() {
+      return session.totalSize;
+    },
+    session,
+    ready,
+    prefetched,
+    getBufferedRanges(): Promise<ByteRange[]> {
+      return session.getBufferedRanges();
+    },
+    on,
+    attach,
+    play,
+    pause,
+    seek,
+    get playing() {
+      return controller?.playing ?? false;
+    },
+    get currentTime() {
+      return controller?.currentTime ?? 0;
+    },
+    get duration() {
+      return controller?.duration ?? 0;
+    },
+    cancel,
+    abort: cancel,
+  };
+}

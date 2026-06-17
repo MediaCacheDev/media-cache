@@ -15,6 +15,29 @@ export class MemoryStorageAdapter implements StorageAdapter {
     this.store.set(key, data);
   }
 
+  async writeAt(key: string, offset: number, data: ArrayBuffer): Promise<void> {
+    const incoming = new Uint8Array(data);
+    const existing = this.store.get(key);
+    const existingLen = existing ? existing.byteLength : 0;
+    const out = new Uint8Array(Math.max(existingLen, offset + incoming.byteLength));
+    if (existing) out.set(new Uint8Array(existing), 0);
+    out.set(incoming, offset);
+    this.store.set(key, out.buffer);
+  }
+
+  async readAt(
+    key: string,
+    offset: number,
+    length: number
+  ): Promise<ArrayBuffer | null> {
+    const existing = this.store.get(key);
+    if (!existing) return null;
+    const view = new Uint8Array(existing);
+    if (offset >= view.byteLength) return new ArrayBuffer(0);
+    const end = Math.min(offset + length, view.byteLength);
+    return view.slice(offset, end).buffer;
+  }
+
   async delete(key: string): Promise<void> {
     this.store.delete(key);
   }

@@ -16,6 +16,7 @@ export type {
 
 export { createStreamingSession } from "./streaming-cache.js";
 export { createStreamingAdapter } from "./streaming-adapter.js";
+export { createStream } from "./stream.js";
 
 export type {
   StreamingCacheConfig,

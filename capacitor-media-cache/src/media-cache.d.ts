@@ -76,8 +76,8 @@ declare module 'media-cache/sw-register' {
 
 declare module 'media-cache/sw' {
   export interface SWRangeStorageConfig {
-    directoryName?: string;
-    urlPatterns: (string | RegExp)[];
+    adapter: () => any;
+    urlPatterns?: (string | RegExp)[];
     resolveKey?: (url: string) => string;
   }
   export interface SWHandlerConfig {

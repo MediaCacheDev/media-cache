@@ -1,32 +1,177 @@
 import { test, expect, type Page } from "@playwright/test";
 
 /**
- * End-to-end tests for the SW video streaming (stream-while-cache) feature.
+ * End-to-end tests for video streaming — the **manifest-driven** serve-and-fill
+ * model (Phase 2.4/2.5) — exercised across every storage adapter, mirroring the
+ * demo site's adapter dropdown.
  *
- * Uses /cdn/video/* routes which support HTTP Range requests with
- * deterministic content ((byteIndex & 0xff) per byte).
+ * Two playback paths:
+ *  - **SW pull**: a Service Worker intercepts `<video>`/`fetch` Range requests
+ *    and serves `206 Partial Content` from a `RangeStore`, filling misses from
+ *    the network (serve-and-fill). Requires a *shared persistent* store (OPFS /
+ *    IndexedDB / Cache API) — page and worker live in different threads.
+ *  - **MSE feed**: no SW; the page warms/caches byte ranges into the adapter and
+ *    feeds them to MediaSource. Works with every adapter including in-memory.
  *
- * The SW is configured with `enableStreamCache: true` so cache misses
- * are fetched from the network AND written to OPFS for future requests.
+ * Serving is manifest-driven: the SW only range-serves a key once the main
+ * thread registered a manifest via `cache.stream()`. A bare `<video src>` that
+ * was never streamed falls straight through to the network (uncached).
+ *
+ * Multi-adapter SW routing uses the `?__mc=<id>` tag → the SW routes to the
+ * matching instance, each backed by its own store (`e2e-vs-<id>`), exactly as
+ * the demo's multi-instance SW does.
+ *
+ * `/cdn/video/*?size=N` serves deterministic Range-aware content
+ * (`byte[i] === i & 0xff`) and logs origin hits at `/__test-request-log`.
+ *
+ * The user reported transient OPFS "directory is not readable" / access errors
+ * in the demo. Every test here asserts a clean console + no uncaught errors via
+ * the global afterEach, so any adapter-level instability fails the suite.
  */
 
 const VIDEO_SIZE = 131072; // 128 KB
+const NS = "vidstream";
 
-async function setupPage(page: Page) {
+/** Adapters that can back the SW pull path (must be shareable across threads). */
+const SW_ADAPTERS = ["opfs", "idb", "cacheapi"] as const;
+/** Adapters that can back the MSE feed path (memory is page-local but valid). */
+const MSE_ADAPTERS = ["opfs", "idb", "cacheapi", "memory"] as const;
+
+// ---------------------------------------------------------------------------
+// Error capture — fail any test that logs a console error or throws uncaught.
+// This is what surfaces OPFS/IndexedDB access errors that previously only
+// "appeared and eventually disappeared" in the demo.
+// ---------------------------------------------------------------------------
+const pageErrors = new WeakMap<Page, string[]>();
+
+test.beforeEach(({ page }) => {
+  const errs: string[] = [];
+  pageErrors.set(page, errs);
+  page.on("pageerror", (e) => errs.push(`pageerror: ${e.message}`));
+  page.on("console", (m) => {
+    if (m.type() === "error") errs.push(`console.error: ${m.text()}`);
+  });
+});
+
+test.afterEach(({ page }) => {
+  const errs = pageErrors.get(page) ?? [];
+  expect(errs, `unexpected page errors:\n${errs.join("\n")}`).toEqual([]);
+});
+
+async function setupPage(page: Page, { withSW = true }: { withSW?: boolean } = {}) {
   await page.goto("/");
   await page.waitForFunction(() => (window as any).HARNESS_READY === true);
-  await page.evaluate(async () => {
-    await (window as any).registerSW("/test-sw-video-stream.ts");
-  });
-  expect(
-    await page.evaluate(() => (window as any).isServiceWorkerControlling()),
-  ).toBe(true);
+  if (withSW) {
+    await page.evaluate(async () => {
+      await (window as any).registerSW("/test-sw-video-stream.ts");
+    });
+    expect(
+      await page.evaluate(() => (window as any).isServiceWorkerControlling()),
+    ).toBe(true);
+  }
 }
 
 /**
- * Fetch a URL with an optional Range header inside the page context.
- * Returns status, headers, and body as a Uint8Array.
+ * Create a page-side MediaCache backed by `adapterId` (store named
+ * `e2e-<scope>-<adapterId>`, matching the SW for scope "vs"), register a
+ * streaming manifest for `url`, and warm `prefetchBytes` of the head. The cache
+ * + handle are stashed on `window.__vid` for later assertions.
  */
+async function streamInPage(
+  page: Page,
+  url: string,
+  opts: {
+    adapterId: string;
+    scope: string;
+    prefetchBytes?: number;
+    videoStorageMode?: string;
+    segmentSize?: number;
+  },
+): Promise<{ serviceWorker: boolean; totalSize: number | null; storageMode: string }> {
+  return page.evaluate(
+    async ({ url, adapterId, scope, prefetchBytes, videoStorageMode, segmentSize }) => {
+      const w = window as any;
+      const makeAdapter = (id: string, sc: string) => {
+        const name = `e2e-${sc}-${id}`;
+        switch (id) {
+          case "idb":
+            return new w.IndexedDBStorageAdapter({ dbName: name, storeName: "media" });
+          case "cacheapi":
+            return new w.CacheApiStorageAdapter({ cacheName: name });
+          case "memory":
+            return new w.MemoryStorageAdapter();
+          case "opfs":
+          default:
+            return new w.OPFSStorageAdapter({ directoryName: name });
+        }
+      };
+      const key = new URL(url).pathname; // must match the SW's resolveKey
+      const adapter = makeAdapter(adapterId, scope);
+      const cache = w.createMediaCache({
+        name: `e2e-${scope}-${adapterId}-page`,
+        storage: adapter,
+      });
+      const streamOpts: Record<string, unknown> = { cacheKey: key, prefetchBytes };
+      if (videoStorageMode) streamOpts.videoStorageMode = videoStorageMode;
+      if (segmentSize) streamOpts.segmentSize = segmentSize;
+      const handle = cache.stream(url, streamOpts);
+      await handle.ready;
+      await handle.prefetched;
+      w.__vid = { cache, handle, key, adapter };
+      return {
+        serviceWorker: handle.serviceWorker,
+        totalSize: handle.totalSize,
+        storageMode: handle.storageMode,
+      };
+    },
+    {
+      url,
+      adapterId: opts.adapterId,
+      scope: opts.scope,
+      prefetchBytes: opts.prefetchBytes ?? 0,
+      videoStorageMode: opts.videoStorageMode ?? null,
+      segmentSize: opts.segmentSize ?? null,
+    },
+  );
+}
+
+/** Read the persisted RangeStore manifest mode via the stashed adapter. */
+async function manifestMode(page: Page): Promise<string | undefined> {
+  return page.evaluate(async () => {
+    const w = window as any;
+    const buf: ArrayBuffer | null = await w.__vid.adapter.read(`${w.__vid.key}:rangemap`);
+    if (!buf) return undefined;
+    return JSON.parse(new TextDecoder().decode(buf)).mode;
+  });
+}
+
+/** Buffered ranges as seen by the page handle. */
+async function bufferedRanges(page: Page): Promise<Array<{ start: number; end: number }>> {
+  return page.evaluate(async () => (window as any).__vid.handle.getBufferedRanges());
+}
+
+/** Read bytes [start, end) back through the streaming session (page-side). */
+async function readBack(page: Page, start: number, end: number): Promise<number[] | null> {
+  return page.evaluate(
+    async ({ start, end }) => {
+      const buf = await (window as any).__vid.handle.session.readRange(start, end);
+      return buf ? Array.from(new Uint8Array(buf as ArrayBuffer)) : null;
+    },
+    { start, end },
+  );
+}
+
+/** Force the streaming session to cache [start, end) (MSE feed path). */
+async function requestRangeInPage(page: Page, start: number, end: number): Promise<void> {
+  await page.evaluate(
+    async ({ start, end }) => {
+      await (window as any).__vid.handle.session.requestRange(start, end);
+    },
+    { start, end },
+  );
+}
+
+/** Fetch a URL (optionally with a Range header) from the page context. */
 async function fetchInPage(
   page: Page,
   url: string,
@@ -35,315 +180,326 @@ async function fetchInPage(
   return page.evaluate(
     async ({ url, rangeHeader }) => {
       const init: RequestInit = {};
-      if (rangeHeader) {
-        init.headers = { Range: rangeHeader };
-      }
+      if (rangeHeader) init.headers = { Range: rangeHeader };
       const resp = await fetch(url, init);
       const buf = await resp.arrayBuffer();
       const headers: Record<string, string> = {};
-      resp.headers.forEach((v, k) => (headers[k] = v));
-      return {
-        status: resp.status,
-        headers,
-        body: Array.from(new Uint8Array(buf)),
-      };
+      resp.headers.forEach((v: string, k: string) => (headers[k] = v));
+      return { status: resp.status, headers, body: Array.from(new Uint8Array(buf)) };
     },
     { url, rangeHeader },
   );
 }
 
-/**
- * Read the OPFS .meta sidecar for a given key in the SW's video-stream directory.
- */
-async function readOPFSMeta(
-  page: Page,
-  key: string,
-): Promise<{ totalSize: number; contentType: string; ranges?: [number, number][] } | null> {
-  return page.evaluate(async (key) => {
-    const w = window as any;
-    const adapter = new w.OPFSStorageAdapter({ directoryName: "e2e-video-stream" });
-    return adapter.readMeta(key);
-  }, key);
+async function resetLog(page: Page): Promise<void> {
+  await page.evaluate(
+    (ns) => fetch(`/__test-request-log?ns=${ns}`, { method: "DELETE" }),
+    NS,
+  );
 }
 
-/**
- * Read the OPFS file size for a given key.
- */
-async function readOPFSFileSize(
-  page: Page,
-  key: string,
-): Promise<number> {
-  return page.evaluate(async (key) => {
-    const w = window as any;
-    const adapter = new w.OPFSStorageAdapter({ directoryName: "e2e-video-stream" });
-    const size = await adapter.getSize(key);
-    return size ?? 0;
-  }, key);
+async function originHits(page: Page, urlPart: string): Promise<number> {
+  const log = await page.evaluate(
+    (ns) => fetch(`/__test-request-log?ns=${ns}`).then((r) => r.json()),
+    NS,
+  );
+  return (log as Array<{ url: string }>).filter((e) => e.url.includes(urlPart)).length;
 }
 
-test.describe("SW Video Streaming (stream-while-cache)", () => {
-  test("uncached full request fetches from network and caches to OPFS", async ({ page }) => {
-    await setupPage(page);
+function videoUrl(origin: string, name: string): string {
+  return `${origin}/cdn/video/${name}.mp4?size=${VIDEO_SIZE}`;
+}
 
-    const url = `${await page.evaluate(() => location.origin)}/cdn/video/test1.mp4?size=${VIDEO_SIZE}`;
-    const result = await fetchInPage(page, url);
+/** Append the multi-instance routing tag so the SW serves from `id`'s store. */
+function withMc(url: string, id: string): string {
+  return url + (url.includes("?") ? "&" : "?") + `__mc=${id}`;
+}
 
-    expect(result.status).toBe(200);
-    expect(result.body.length).toBe(VIDEO_SIZE);
-    // Verify deterministic content
-    expect(result.body[0]).toBe(0);
-    expect(result.body[255]).toBe(255);
-    expect(result.body[256]).toBe(0);
+// ===========================================================================
+// SW pull path — one matrix per shareable storage adapter
+// ===========================================================================
+for (const adapterId of SW_ADAPTERS) {
+  test.describe(`SW serve-and-fill — ${adapterId}`, () => {
+    test(`[${adapterId}] warmed range is served from cache with correct headers, zero network`, async ({ page }) => {
+      await setupPage(page);
+      const origin = await page.evaluate(() => location.origin);
+      const url = videoUrl(origin, `${adapterId}-warmserve`);
 
-    // Wait for background OPFS write to complete
-    await page.waitForTimeout(500);
+      const { serviceWorker, totalSize } = await streamInPage(page, url, {
+        adapterId,
+        scope: "vs",
+        prefetchBytes: 4096,
+      });
+      expect(serviceWorker).toBe(true);
+      expect(totalSize).toBe(VIDEO_SIZE);
 
-    const meta = await readOPFSMeta(page, "/cdn/video/test1.mp4");
-    expect(meta).not.toBeNull();
-    expect(meta!.totalSize).toBe(VIDEO_SIZE);
-    expect(meta!.contentType).toBe("video/mp4");
-    expect(meta!.ranges).toEqual([[0, VIDEO_SIZE - 1]]);
+      await resetLog(page);
+      const result = await fetchInPage(page, withMc(url, adapterId), "bytes=1000-2999");
+
+      expect(result.status).toBe(206);
+      expect(result.body.length).toBe(2000);
+      expect(result.body[0]).toBe(1000 & 0xff);
+      expect(result.headers["content-range"]).toBe(`bytes 1000-2999/${VIDEO_SIZE}`);
+      expect(result.headers["content-length"]).toBe("2000");
+      expect(result.headers["content-type"]).toBe("video/mp4");
+      expect(result.headers["accept-ranges"]).toBe("bytes");
+      expect(await originHits(page, `/cdn/video/${adapterId}-warmserve.mp4`)).toBe(0);
+    });
+
+    test(`[${adapterId}] serve-and-fill: an uncached range hits the network once, then is cached`, async ({ page }) => {
+      await setupPage(page);
+      const origin = await page.evaluate(() => location.origin);
+      const url = videoUrl(origin, `${adapterId}-fill`);
+
+      await streamInPage(page, url, { adapterId, scope: "vs", prefetchBytes: 0 });
+
+      await resetLog(page);
+      const miss = await fetchInPage(page, withMc(url, adapterId), "bytes=50000-50999");
+      expect(miss.status).toBe(206);
+      expect(miss.body.length).toBe(1000);
+      expect(miss.body[0]).toBe(50000 & 0xff);
+      expect(await originHits(page, `/cdn/video/${adapterId}-fill.mp4`)).toBe(1);
+
+      await resetLog(page);
+      const hit = await fetchInPage(page, withMc(url, adapterId), "bytes=50000-50999");
+      expect(hit.status).toBe(206);
+      expect(hit.body.length).toBe(1000);
+      expect(await originHits(page, `/cdn/video/${adapterId}-fill.mp4`)).toBe(0);
+    });
+
+    test(`[${adapterId}] handle.getBufferedRanges reflects SW-filled ranges`, async ({ page }) => {
+      await setupPage(page);
+      const origin = await page.evaluate(() => location.origin);
+      const url = videoUrl(origin, `${adapterId}-buffered`);
+
+      await streamInPage(page, url, { adapterId, scope: "vs", prefetchBytes: 0 });
+
+      await fetchInPage(page, withMc(url, adapterId), "bytes=0-999");
+      await fetchInPage(page, withMc(url, adapterId), "bytes=5000-5999");
+      await page.waitForTimeout(200);
+
+      const ranges = await bufferedRanges(page);
+      const covers = (start: number, end: number) =>
+        ranges.some((r) => r.start <= start && r.end >= end);
+      expect(covers(0, 1000)).toBe(true);
+      expect(covers(5000, 6000)).toBe(true);
+    });
+
+    test(`[${adapterId}] warmed range survives reload with zero network`, async ({ page }) => {
+      await setupPage(page);
+      const origin = await page.evaluate(() => location.origin);
+      const url = videoUrl(origin, `${adapterId}-persist`);
+
+      await streamInPage(page, url, { adapterId, scope: "vs", prefetchBytes: 4096 });
+
+      await page.reload();
+      await page.waitForFunction(() => (window as any).HARNESS_READY === true);
+      expect(
+        await page.evaluate(() => (window as any).isServiceWorkerControlling()),
+      ).toBe(true);
+
+      await resetLog(page);
+      const result = await fetchInPage(page, withMc(url, adapterId), "bytes=0-1023");
+      expect(result.status).toBe(206);
+      expect(result.body.length).toBe(1024);
+      expect(await originHits(page, `/cdn/video/${adapterId}-persist.mp4`)).toBe(0);
+    });
   });
+}
 
-  test("cached full request is served from OPFS without network", async ({ page }) => {
-    await setupPage(page);
+// ===========================================================================
+// MSE feed path — one matrix per storage adapter (incl. in-memory)
+// ===========================================================================
+for (const adapterId of MSE_ADAPTERS) {
+  test.describe(`MSE warm & cache — ${adapterId}`, () => {
+    test(`[${adapterId}] no SW → MSE path; warm caches the head with correct bytes`, async ({ page }) => {
+      // No SW registered: cache.stream auto-selects the MSE feed path.
+      await setupPage(page, { withSW: false });
+      const origin = await page.evaluate(() => location.origin);
+      const url = videoUrl(origin, `${adapterId}-mse-head`);
 
-    const url = `${await page.evaluate(() => location.origin)}/cdn/video/test2.mp4?size=${VIDEO_SIZE}`;
+      const { serviceWorker, totalSize } = await streamInPage(page, url, {
+        adapterId,
+        scope: "mse",
+        prefetchBytes: 4096,
+      });
+      expect(serviceWorker).toBe(false);
+      expect(totalSize).toBe(VIDEO_SIZE);
 
-    // First fetch — populates cache
-    await fetchInPage(page, url);
-    await page.waitForTimeout(500);
+      const ranges = await bufferedRanges(page);
+      expect(ranges.some((r) => r.start <= 0 && r.end >= 4096)).toBe(true);
 
-    // Clear request log
-    await page.evaluate(() => fetch("/__test-request-log?ns=vidstream", { method: "DELETE" }));
+      const bytes = await readBack(page, 0, 256);
+      expect(bytes).not.toBeNull();
+      expect(bytes!.length).toBe(256);
+      expect(bytes![0]).toBe(0);
+      expect(bytes![255]).toBe(255);
+    });
 
-    // Second fetch — should come from OPFS
-    const result = await fetchInPage(page, url);
-    expect(result.status).toBe(200);
-    expect(result.body.length).toBe(VIDEO_SIZE);
+    test(`[${adapterId}] requestRange caches an arbitrary region (data integrity)`, async ({ page }) => {
+      await setupPage(page, { withSW: false });
+      const origin = await page.evaluate(() => location.origin);
+      const url = videoUrl(origin, `${adapterId}-mse-seek`);
 
-    // Verify no network request was made to the origin
-    const logText = await page.evaluate(() =>
-      fetch("/__test-request-log?ns=vidstream").then((r) => r.json()),
-    );
-    const videoRequests = logText.filter((e: any) =>
-      e.url.includes("/cdn/video/test2.mp4"),
-    );
-    expect(videoRequests.length).toBe(0);
+      await streamInPage(page, url, { adapterId, scope: "mse", prefetchBytes: 0 });
+
+      // Simulate a seek into the middle of the file.
+      await requestRangeInPage(page, 60000, 61000);
+
+      const ranges = await bufferedRanges(page);
+      expect(ranges.some((r) => r.start <= 60000 && r.end >= 61000)).toBe(true);
+
+      const bytes = await readBack(page, 60000, 60010);
+      expect(bytes).not.toBeNull();
+      expect(bytes!.length).toBe(10);
+      expect(bytes![0]).toBe(60000 & 0xff);
+      expect(bytes![9]).toBe(60009 & 0xff);
+    });
   });
+}
 
-  test("uncached range request fetches from network and caches the range", async ({ page }) => {
-    await setupPage(page);
+// ===========================================================================
+// Storage-mode matrix — chunked / segmented / sparse across adapters
+//
+// `chunked` + `segmented` work on every adapter (segmented read-modify-writes
+// when the adapter lacks random access). `sparse` needs a random-access
+// `writeAt()` adapter (OPFS, Memory); on IndexedDB / Cache API it gracefully
+// degrades to `chunked` (no throw). We assert the *effective* mode + the
+// persisted manifest mode + byte-level data integrity for each combination.
+// ===========================================================================
+const STORAGE_MODES = ["chunked", "segmented", "sparse"] as const;
+/** Adapters with random-access writeAt() — sparse stays sparse on these. */
+const RANDOM_ACCESS = new Set(["opfs", "memory"]);
 
-    const url = `${await page.evaluate(() => location.origin)}/cdn/video/test3.mp4?size=${VIDEO_SIZE}`;
+for (const adapterId of MSE_ADAPTERS) {
+  for (const requested of STORAGE_MODES) {
+    const expected =
+      requested === "sparse" && !RANDOM_ACCESS.has(adapterId) ? "chunked" : requested;
+    const fellBack = expected !== requested;
 
-    // Request bytes 0-1023
-    const result = await fetchInPage(page, url, "bytes=0-1023");
-    expect(result.status).toBe(206);
-    expect(result.body.length).toBe(1024);
-    expect(result.body[0]).toBe(0);
-    expect(result.body[255]).toBe(255);
-    expect(result.body[256]).toBe(0);
+    test.describe(`storage mode ${requested} — ${adapterId}`, () => {
+      test(`[${adapterId}] ${requested} → effective ${expected}${
+        fellBack ? " (fallback)" : ""
+      }, data integrity holds`, async ({ page }) => {
+        await setupPage(page, { withSW: false });
+        const origin = await page.evaluate(() => location.origin);
+        const url = videoUrl(origin, `${adapterId}-${requested}`);
 
-    // Wait for OPFS write
-    await page.waitForTimeout(500);
+        const { storageMode, totalSize } = await streamInPage(page, url, {
+          adapterId,
+          scope: `mode-${requested}`,
+          videoStorageMode: requested,
+          // Small segments so a 128 KB file spans several segmented blobs.
+          segmentSize: 16 * 1024,
+          prefetchBytes: 40 * 1024,
+        });
 
-    const meta = await readOPFSMeta(page, "/cdn/video/test3.mp4");
-    expect(meta).not.toBeNull();
-    expect(meta!.totalSize).toBe(VIDEO_SIZE);
-    expect(meta!.ranges).toEqual([[0, 1023]]);
-  });
+        // The handle reports the *resolved* write mode.
+        expect(storageMode).toBe(expected);
+        expect(totalSize).toBe(VIDEO_SIZE);
+        // The persisted manifest is self-describing and matches.
+        expect(await manifestMode(page)).toBe(expected);
 
-  test("cached range is served from OPFS, uncached range hits network", async ({ page }) => {
-    await setupPage(page);
+        // Bytes round-trip regardless of physical shape.
+        const head = await readBack(page, 0, 256);
+        expect(head).not.toBeNull();
+        expect(head![0]).toBe(0);
+        expect(head![255]).toBe(255);
 
-    const url = `${await page.evaluate(() => location.origin)}/cdn/video/test4.mp4?size=${VIDEO_SIZE}`;
+        // A range straddling a segment boundary (16 KB units) reads correctly.
+        await requestRangeInPage(page, 16000, 16500);
+        const cross = await readBack(page, 16380, 16390);
+        expect(cross).not.toBeNull();
+        expect(cross![0]).toBe(16380 & 0xff);
+        expect(cross![9]).toBe(16389 & 0xff);
+      });
+    });
+  }
+}
 
-    // Populate first 1024 bytes
-    await fetchInPage(page, url, "bytes=0-1023");
-    await page.waitForTimeout(500);
-
-    // Clear log
-    await page.evaluate(() => fetch("/__test-request-log?ns=vidstream", { method: "DELETE" }));
-
-    // Request cached range — should serve from OPFS (no network)
-    const cached = await fetchInPage(page, url, "bytes=0-1023");
-    expect(cached.status).toBe(206);
-    expect(cached.body.length).toBe(1024);
-
-    const log1 = await page.evaluate(() =>
-      fetch("/__test-request-log?ns=vidstream").then((r) => r.json()),
-    );
-    const cachedNetworkHits = log1.filter((e: any) =>
-      e.url.includes("/cdn/video/test4.mp4"),
-    );
-    expect(cachedNetworkHits.length).toBe(0);
-
-    // Request uncached range — should hit network
-    await page.evaluate(() => fetch("/__test-request-log?ns=vidstream", { method: "DELETE" }));
-    const uncached = await fetchInPage(page, url, "bytes=2000-3023");
-    expect(uncached.status).toBe(206);
-    expect(uncached.body.length).toBe(1024);
-    // Verify deterministic content for this range
-    expect(uncached.body[0]).toBe(2000 & 0xff);
-
-    const log2 = await page.evaluate(() =>
-      fetch("/__test-request-log?ns=vidstream").then((r) => r.json()),
-    );
-    const uncachedNetworkHits = log2.filter((e: any) =>
-      e.url.includes("/cdn/video/test4.mp4"),
-    );
-    expect(uncachedNetworkHits.length).toBe(1);
-  });
-
-  test("multiple range fetches accumulate in .meta ranges", async ({ page }) => {
-    await setupPage(page);
-
-    const url = `${await page.evaluate(() => location.origin)}/cdn/video/test5.mp4?size=${VIDEO_SIZE}`;
-
-    // Fetch two non-overlapping ranges
-    await fetchInPage(page, url, "bytes=0-999");
-    await page.waitForTimeout(300);
-    await fetchInPage(page, url, "bytes=5000-5999");
-    await page.waitForTimeout(500);
-
-    const meta = await readOPFSMeta(page, "/cdn/video/test5.mp4");
-    expect(meta).not.toBeNull();
-    expect(meta!.ranges!.length).toBe(2);
-    expect(meta!.ranges![0]).toEqual([0, 999]);
-    expect(meta!.ranges![1]).toEqual([5000, 5999]);
-  });
-
-  test("adjacent ranges are merged in .meta", async ({ page }) => {
-    await setupPage(page);
-
-    const url = `${await page.evaluate(() => location.origin)}/cdn/video/test6.mp4?size=${VIDEO_SIZE}`;
-
-    // Fetch two adjacent ranges
-    await fetchInPage(page, url, "bytes=0-999");
-    await page.waitForTimeout(300);
-    await fetchInPage(page, url, "bytes=1000-1999");
-    await page.waitForTimeout(500);
-
-    const meta = await readOPFSMeta(page, "/cdn/video/test6.mp4");
-    expect(meta).not.toBeNull();
-    // Should be merged into a single range
-    expect(meta!.ranges!.length).toBe(1);
-    expect(meta!.ranges![0]).toEqual([0, 1999]);
-  });
-
-  test("seek to uncached position fetches and caches that range", async ({ page }) => {
-    await setupPage(page);
-
-    const url = `${await page.evaluate(() => location.origin)}/cdn/video/test7.mp4?size=${VIDEO_SIZE}`;
-
-    // Sequential: cache first 2KB
-    await fetchInPage(page, url, "bytes=0-2047");
-    await page.waitForTimeout(300);
-
-    // Seek to 100KB (simulating a user seek)
-    await fetchInPage(page, url, "bytes=102400-104447");
-    await page.waitForTimeout(500);
-
-    const meta = await readOPFSMeta(page, "/cdn/video/test7.mp4");
-    expect(meta).not.toBeNull();
-    expect(meta!.ranges!.length).toBe(2);
-    expect(meta!.ranges![0]).toEqual([0, 2047]);
-    expect(meta!.ranges![1]).toEqual([102400, 104447]);
-
-    // Now re-fetch the seeked range — should be from OPFS
-    await page.evaluate(() => fetch("/__test-request-log?ns=vidstream", { method: "DELETE" }));
-    const cached = await fetchInPage(page, url, "bytes=102400-104447");
-    expect(cached.status).toBe(206);
-    expect(cached.body.length).toBe(2048);
-    expect(cached.body[0]).toBe(102400 & 0xff);
-
-    const log = await page.evaluate(() =>
-      fetch("/__test-request-log?ns=vidstream").then((r) => r.json()),
-    );
-    const hits = log.filter((e: any) => e.url.includes("/cdn/video/test7.mp4"));
-    expect(hits.length).toBe(0);
-  });
-
-  test("Content-Range headers are correct on cached range response", async ({ page }) => {
-    await setupPage(page);
-
-    const url = `${await page.evaluate(() => location.origin)}/cdn/video/test8.mp4?size=${VIDEO_SIZE}`;
-
-    // Populate
-    await fetchInPage(page, url, "bytes=1000-2999");
-    await page.waitForTimeout(500);
-
-    // Re-fetch from cache
-    const result = await fetchInPage(page, url, "bytes=1000-2999");
-    expect(result.status).toBe(206);
-    expect(result.headers["content-range"]).toBe(`bytes 1000-2999/${VIDEO_SIZE}`);
-    expect(result.headers["content-length"]).toBe("2000");
-    expect(result.headers["content-type"]).toBe("video/mp4");
-    expect(result.headers["accept-ranges"]).toBe("bytes");
-  });
-
-  test("non-200/206 network responses are not cached", async ({ page }) => {
-    await setupPage(page);
-
-    // Request a video URL that will 404 (doesn't match video route pattern properly)
-    // Actually the route always returns data, so let's test with a malformed range
-    const url = `${await page.evaluate(() => location.origin)}/cdn/video/test9.mp4?size=${VIDEO_SIZE}`;
-
-    // This range is valid, so it will work. Instead, verify that error responses
-    // from a different handler are not cached.
-    const result = await fetchInPage(page, url, "bytes=0-99");
-    expect(result.status).toBe(206);
-    expect(result.body.length).toBe(100);
-  });
-
-  test("multiple videos do not interfere with each other", async ({ page }) => {
+// ===========================================================================
+// Shared behaviors (top-level OPFS, no __mc routing)
+// ===========================================================================
+test.describe("Video streaming — shared behaviors", () => {
+  test("cold <video src> with no manifest falls through to network and is NOT cached", async ({ page }) => {
     await setupPage(page);
     const origin = await page.evaluate(() => location.origin);
+    // Note: cache.stream() is intentionally NOT called for this key.
+    const url = videoUrl(origin, "uncached-cold");
 
+    await resetLog(page);
+    const first = await fetchInPage(page, url, "bytes=0-1023");
+    expect(first.status).toBe(206);
+    expect(first.body.length).toBe(1024);
+    expect(await originHits(page, "/cdn/video/uncached-cold.mp4")).toBe(1);
+
+    await resetLog(page);
+    const second = await fetchInPage(page, url, "bytes=0-1023");
+    expect(second.status).toBe(206);
+    expect(await originHits(page, "/cdn/video/uncached-cold.mp4")).toBe(1);
+  });
+
+  test("two streamed videos (different adapters) do not interfere", async ({ page }) => {
+    await setupPage(page);
+    const origin = await page.evaluate(() => location.origin);
     const url1 = `${origin}/cdn/video/multi1.mp4?size=8192`;
     const url2 = `${origin}/cdn/video/multi2.mp4?size=4096`;
 
-    // Fetch both concurrently
-    await page.evaluate(async ({ url1, url2 }) => {
-      await Promise.all([
-        fetch(url1, { headers: { Range: "bytes=0-1023" } }),
-        fetch(url2, { headers: { Range: "bytes=0-511" } }),
-      ]);
-    }, { url1, url2 });
+    await page.evaluate(
+      async ({ url1, url2 }) => {
+        const w = window as any;
+        const c1 = w.createMediaCache({
+          name: "e2e-vs-opfs-multi1",
+          storage: new w.OPFSStorageAdapter({ directoryName: "e2e-vs-opfs" }),
+        });
+        const c2 = w.createMediaCache({
+          name: "e2e-vs-idb-multi2",
+          storage: new w.IndexedDBStorageAdapter({ dbName: "e2e-vs-idb", storeName: "media" }),
+        });
+        const h1 = c1.stream(url1, { cacheKey: new URL(url1).pathname, prefetchBytes: 2048 });
+        const h2 = c2.stream(url2, { cacheKey: new URL(url2).pathname, prefetchBytes: 2048 });
+        await Promise.all([h1.ready, h2.ready, h1.prefetched, h2.prefetched]);
+      },
+      { url1, url2 },
+    );
 
-    await page.waitForTimeout(500);
+    await resetLog(page);
+    const r1 = await fetchInPage(page, withMc(url1, "opfs"), "bytes=0-1023");
+    const r2 = await fetchInPage(page, withMc(url2, "idb"), "bytes=0-511");
+    expect(r1.status).toBe(206);
+    expect(r1.body[0]).toBe(0);
+    expect(r2.status).toBe(206);
+    expect(r2.body[0]).toBe(0);
+    expect(await originHits(page, "/cdn/video/multi1.mp4")).toBe(0);
+    expect(await originHits(page, "/cdn/video/multi2.mp4")).toBe(0);
+  });
+});
 
-    const meta1 = await readOPFSMeta(page, "/cdn/video/multi1.mp4");
-    const meta2 = await readOPFSMeta(page, "/cdn/video/multi2.mp4");
+// ===========================================================================
+// MSE vs SW auto-select
+// ===========================================================================
+test.describe("Video streaming — MSE vs SW auto-select", () => {
+  test("with no SW, cache.stream auto-selects the MSE path (serviceWorker=false)", async ({ page }) => {
+    await setupPage(page, { withSW: false });
+    expect(
+      await page.evaluate(() => (window as any).isServiceWorkerControlling()),
+    ).toBe(false);
 
-    expect(meta1).not.toBeNull();
-    expect(meta1!.totalSize).toBe(8192);
-    expect(meta1!.ranges).toEqual([[0, 1023]]);
-
-    expect(meta2).not.toBeNull();
-    expect(meta2!.totalSize).toBe(4096);
-    expect(meta2!.ranges).toEqual([[0, 511]]);
+    const origin = await page.evaluate(() => location.origin);
+    const { serviceWorker } = await streamInPage(page, videoUrl(origin, "noSW"), {
+      adapterId: "opfs",
+      scope: "vs",
+    });
+    expect(serviceWorker).toBe(false);
   });
 
-  test("OPFS file grows with sparse writes at different offsets", async ({ page }) => {
+  test("with a SW, the same call auto-selects the SW pull path (serviceWorker=true)", async ({ page }) => {
     await setupPage(page);
-
-    const url = `${await page.evaluate(() => location.origin)}/cdn/video/sparse.mp4?size=${VIDEO_SIZE}`;
-
-    // Write at offset 0
-    await fetchInPage(page, url, "bytes=0-511");
-    await page.waitForTimeout(300);
-
-    // Write at offset 50000 (sparse)
-    await fetchInPage(page, url, "bytes=50000-50511");
-    await page.waitForTimeout(500);
-
-    // File should be at least 50512 bytes (50000 + 512)
-    const fileSize = await readOPFSFileSize(page, "/cdn/video/sparse.mp4");
-    expect(fileSize).toBeGreaterThanOrEqual(50512);
-
-    const meta = await readOPFSMeta(page, "/cdn/video/sparse.mp4");
-    expect(meta!.ranges).toEqual([[0, 511], [50000, 50511]]);
+    const origin = await page.evaluate(() => location.origin);
+    const { serviceWorker } = await streamInPage(page, videoUrl(origin, "withSW"), {
+      adapterId: "opfs",
+      scope: "vs",
+    });
+    expect(serviceWorker).toBe(true);
   });
 });

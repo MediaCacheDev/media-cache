@@ -17,9 +17,12 @@ import type {
   PutFilePath,
   QueueState,
   StorageAdapter,
+  StreamHandle,
+  StreamOptions,
   SyncResult,
 } from "./types.js";
 import { isPutFilePath } from "./types.js";
+import { createStream } from "./video/stream.js";
 import { CacheEventEmitter } from "./event-emitter.js";
 import { MetadataStore } from "./metadata-store.js";
 import { PluginRunner } from "./plugin-runner.js";
@@ -827,6 +830,42 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       chunkEntry.createdAt = now;
       chunkEntry.lastAccessedAt = now;
       metadata.set(chunkKey, chunkEntry);
+    },
+    stream(url: string, options?: StreamOptions): StreamHandle {
+      return createStream(cache, url, options);
+    },
+    _registerStream(
+      key: string,
+      url: string,
+      options: StreamOptions & { evictionGranularity: "chunk" | "video" },
+    ): void {
+      metadata.upsertStreamingEntry(key, url, null, {
+        evictionGranularity: options.evictionGranularity,
+        chunkType: "progressive",
+      });
+      const entry = metadata.get(key);
+      if (!entry) return;
+
+      // Apply the full per-request option set so a streamed entry obeys the
+      // same TTL / tags / pinned / strategy rules as a get() entry.
+      if (options.strategy) entry.strategy = options.strategy;
+      if (options.tags) entry.tags = options.tags;
+      if (options.version != null) entry.version = options.version;
+      if (options.priority) entry.priority = options.priority;
+      if (options.pinned != null) entry.pinned = options.pinned;
+      if (options.credentials) entry.credentials = options.credentials;
+      if (options.retry) entry.retry = options.retry;
+      if (options.headers) entry.headers = { ...entry.headers, ...options.headers };
+      // Always reflect the resolved granularity (upsert only sets it when empty).
+      entry.evictionGranularity = options.evictionGranularity;
+
+      const ttlSec = options.ttl ?? config.defaultTTL;
+      if (ttlSec != null) {
+        entry.ttl = ttlSec;
+        entry.expiresAt = ttlSec > 0 ? Date.now() + ttlSec * 1000 : null;
+      }
+
+      metadata.set(key, entry);
     },
   } satisfies MediaCache;
 

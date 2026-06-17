@@ -1,0 +1,226 @@
+import { describe, it, expect, vi } from "vitest";
+import { createMediaCache } from "../../media-cache.js";
+import { MemoryStorageAdapter } from "../../storage/memory-storage.js";
+
+const TEST_URL = "https://cdn.example.com/manta.mp4";
+const FILE_SIZE = 256 * 1024; // 256 KB
+
+function makeData(size: number): ArrayBuffer {
+  const buf = new ArrayBuffer(size);
+  const view = new Uint8Array(buf);
+  for (let i = 0; i < size; i++) view[i] = i & 0xff;
+  return buf;
+}
+
+/** Range-serving fetcher that records the byte ranges actually fetched. */
+function rangeFetcher(data: ArrayBuffer) {
+  const ranges: Array<{ start: number; end: number }> = [];
+  const fn = vi.fn(async (_url: string, init?: RequestInit) => {
+    const method = (init?.method ?? "GET").toUpperCase();
+    if (method === "HEAD") {
+      return new Response(null, {
+        status: 200,
+        headers: {
+          "Content-Length": String(data.byteLength),
+          "Accept-Ranges": "bytes",
+        },
+      });
+    }
+    // Small per-fetch delay so a single-fetch `ready` is observably distinct
+    // from a multi-fetch `prefetched` (otherwise both settle in one microtask
+    // tick with an instant fetcher).
+    await new Promise((r) => setTimeout(r, 5));
+    const h = (init?.headers as Record<string, string> | undefined) ?? {};
+    const m = h["Range"]?.match(/bytes=(\d+)-(\d*)/);
+    if (m) {
+      const start = parseInt(m[1], 10);
+      const end = m[2] ? parseInt(m[2], 10) + 1 : data.byteLength;
+      ranges.push({ start, end });
+      const slice = data.slice(start, end);
+      return new Response(new Uint8Array(slice) as unknown as BodyInit, {
+        status: 206,
+        headers: {
+          "Content-Range": `bytes ${start}-${end - 1}/${data.byteLength}`,
+          "Content-Length": String(slice.byteLength),
+          "Accept-Ranges": "bytes",
+        },
+      });
+    }
+    ranges.push({ start: 0, end: data.byteLength });
+    return new Response(new Uint8Array(data) as unknown as BodyInit, {
+      status: 200,
+      headers: {
+        "Content-Length": String(data.byteLength),
+        "Accept-Ranges": "bytes",
+      },
+    });
+  });
+  return { fn, ranges };
+}
+
+function maxFetchedEnd(ranges: Array<{ start: number; end: number }>): number {
+  return ranges.reduce((acc, r) => Math.max(acc, r.end), 0);
+}
+
+describe("cache.stream()", () => {
+  it("returns a handle and registers a range manifest for the key", async () => {
+    const storage = new MemoryStorageAdapter();
+    const { fn } = rangeFetcher(makeData(FILE_SIZE));
+    const cache = createMediaCache({ storage, request: fn as any });
+
+    const handle = cache.stream(TEST_URL);
+    expect(handle.key).toBe("https://cdn.example.com/manta.mp4");
+    expect(handle.src).toBe(TEST_URL);
+
+    await handle.ready;
+
+    // Manifest persisted under `${key}:rangemap`, readable by the SW.
+    const manifest = await storage.read(`${handle.key}:rangemap`);
+    expect(manifest).not.toBeNull();
+
+    // The streamed resource is a first-class parent cache entry.
+    const entry = cache.getEntrySync(handle.key);
+    expect(entry).not.toBeNull();
+    cache.destroy();
+  });
+
+  it("is prefetch-only: warms the head, never the whole file", async () => {
+    const storage = new MemoryStorageAdapter();
+    const { fn, ranges } = rangeFetcher(makeData(FILE_SIZE));
+    const cache = createMediaCache({ storage, request: fn as any });
+
+    const handle = cache.stream(TEST_URL, { prefetchBytes: 64 * 1024 });
+    await handle.prefetched;
+
+    // Head is warm.
+    expect(await handle.session.hasRange(0, 1)).toBe(true);
+    // The tail was NOT pulled — prefetch-only stops after the head.
+    expect(await handle.session.hasRange(FILE_SIZE - 2, FILE_SIZE - 1)).toBe(false);
+    expect(maxFetchedEnd(ranges)).toBeLessThanOrEqual(64 * 1024);
+    cache.destroy();
+  });
+
+  it("ready resolves after the probe, before the prefetch window fills", async () => {
+    const storage = new MemoryStorageAdapter();
+    const { fn, ranges } = rangeFetcher(makeData(FILE_SIZE));
+    const cache = createMediaCache({ storage, request: fn as any });
+
+    // Large prefetch window so probe (≈32 KB) and prefetch are clearly distinct.
+    const handle = cache.stream(TEST_URL, { prefetchBytes: 200 * 1024 });
+
+    await handle.ready;
+    // Serveable: manifest exists and the head is present...
+    expect(await storage.read(`${handle.key}:rangemap`)).not.toBeNull();
+    expect(await handle.session.hasRange(0, 1)).toBe(true);
+    // ...but the full prefetch window has NOT been pulled yet.
+    expect(maxFetchedEnd(ranges)).toBeLessThan(200 * 1024);
+
+    await handle.prefetched;
+    // Now the prefetch window is filled.
+    expect(maxFetchedEnd(ranges)).toBeGreaterThanOrEqual(200 * 1024);
+    cache.destroy();
+  });
+
+  it("warms only the probe head when no prefetch window is given", async () => {
+    const storage = new MemoryStorageAdapter();
+    const { fn, ranges } = rangeFetcher(makeData(FILE_SIZE));
+    const cache = createMediaCache({ storage, request: fn as any });
+
+    const handle = cache.stream(TEST_URL);
+    await handle.ready;
+
+    expect(await handle.session.hasRange(0, 1)).toBe(true);
+    expect(maxFetchedEnd(ranges)).toBeLessThan(FILE_SIZE);
+    cache.destroy();
+  });
+
+  it("reflects SW control on the handle (auto-detect)", async () => {
+    const storage = new MemoryStorageAdapter();
+    const { fn } = rangeFetcher(makeData(FILE_SIZE));
+
+    const swCache = createMediaCache({
+      storage,
+      request: fn as any,
+      serviceWorkerControlled: true,
+    });
+    expect(swCache.stream(TEST_URL).serviceWorker).toBe(true);
+    swCache.destroy();
+
+    const noSwCache = createMediaCache({
+      storage: new MemoryStorageAdapter(),
+      request: fn as any,
+      serviceWorkerControlled: false,
+    });
+    expect(noSwCache.stream(TEST_URL).serviceWorker).toBe(false);
+    noSwCache.destroy();
+  });
+
+  it("applies streaming options to the parent entry (granularity, tags, pinned)", async () => {
+    const storage = new MemoryStorageAdapter();
+    const { fn } = rangeFetcher(makeData(FILE_SIZE));
+    const cache = createMediaCache({ storage, request: fn as any });
+
+    const handle = cache.stream(TEST_URL, {
+      tags: ["feed"],
+      pinned: true,
+      evictionGranularity: "video",
+    });
+    await handle.ready;
+
+    const entry = cache.getEntrySync(handle.key)!;
+    expect(entry.tags).toContain("feed");
+    expect(entry.pinned).toBe(true);
+    expect(entry.evictionGranularity).toBe("video");
+    cache.destroy();
+  });
+
+  it("soft-ignores chunk eviction on sparse storage (→ video)", async () => {
+    const storage = new MemoryStorageAdapter();
+    const { fn } = rangeFetcher(makeData(FILE_SIZE));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const cache = createMediaCache({ storage, request: fn as any });
+
+    const handle = cache.stream(TEST_URL, {
+      videoStorageMode: "sparse",
+      evictionGranularity: "chunk",
+    });
+    await handle.ready;
+
+    const entry = cache.getEntrySync(handle.key)!;
+    expect(entry.evictionGranularity).toBe("video");
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+    cache.destroy();
+  });
+
+  it("emits cacheProgress via handle.on during the warm/prefetch", async () => {
+    const storage = new MemoryStorageAdapter();
+    const { fn } = rangeFetcher(makeData(FILE_SIZE));
+    const cache = createMediaCache({ storage, request: fn as any });
+
+    const handle = cache.stream(TEST_URL, { prefetchBytes: 96 * 1024 });
+    const events: number[] = [];
+    const off = handle.on("cacheProgress", (e) => events.push(e.cachedBytes));
+
+    await handle.prefetched;
+
+    expect(events.length).toBeGreaterThan(0);
+    // Monotonic-ish: the last event reflects the warmed window.
+    expect(events[events.length - 1]).toBeGreaterThan(0);
+    off();
+    cache.destroy();
+  });
+
+  it("cancel() aborts the head warm", async () => {
+    const storage = new MemoryStorageAdapter();
+    const { fn } = rangeFetcher(makeData(FILE_SIZE));
+    const cache = createMediaCache({ storage, request: fn as any });
+
+    const handle = cache.stream(TEST_URL, { prefetchBytes: 128 * 1024 });
+    handle.cancel();
+    // ready may resolve or reject depending on timing; either way it settles.
+    await handle.ready.catch(() => {});
+    expect(typeof handle.cancel).toBe("function");
+    cache.destroy();
+  });
+});

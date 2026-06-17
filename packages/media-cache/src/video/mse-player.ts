@@ -16,6 +16,8 @@
 import type { CacheStrategy, ByteRange, MediaCache } from "../types.js";
 import { createVideoSession } from "./mse-session.js";
 import type { VideoSession, VideoSessionConfig } from "./mse-session.js";
+import { createPlaybackController } from "./playback-controller.js";
+import type { PlaybackController } from "./playback-controller.js";
 
 // ─── Public Types ──────────────────────────────────────────────
 
@@ -151,6 +153,7 @@ export function createMsePlayer(config: MsePlayerConfig): MsePlayer {
   video.controls = true;
 
   let videoSession: VideoSession | null = null;
+  let controller: PlaybackController | null = null;
   let useMse = false;
 
   function emit(event: MsePlayerEvent): void {
@@ -209,11 +212,17 @@ export function createMsePlayer(config: MsePlayerConfig): MsePlayer {
 
         videoSession = vs;
         useMse = true;
+        controller = createPlaybackController(video, {
+          session: vs,
+          onError: (error, phase) => emit({ type: "error", error, phase }),
+        });
       } catch {
         video.src = url;
+        controller = createPlaybackController(video, {});
       }
     } else {
       video.src = url;
+      controller = createPlaybackController(video, {});
     }
   })();
 
@@ -235,238 +244,36 @@ export function createMsePlayer(config: MsePlayerConfig): MsePlayer {
   video.addEventListener("ended", () => emitTimeEvent("ended"));
   video.addEventListener("loadedmetadata", () => emitTimeEvent("timeupdate"));
 
-  // Track whether video was playing before a seek so we can auto-resume.
-  let wasPlayingBeforeSeek = false;
-  // Recovery timer: after we tell the session to seek, if the video is
-  // still stuck (not playing) after data should be available, nudge it.
-  let seekRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
-
-  /**
-   * Whether the <video> already has `marginSec` of contiguous buffered data
-   * ahead of the playhead. When true, a stall is NOT a missing-data problem
-   * (it's usually Chrome throttling an offscreen/occluded video, or a brief
-   * decode hiccup) — so we must NOT hammer onSeek/nudges, which only create
-   * event noise and fight the browser. Playback resumes on its own when the
-   * element becomes visible again.
-   */
-  function hasBufferedAhead(marginSec = 0.5): boolean {
-    try {
-      const t = video.currentTime;
-      const b = video.buffered;
-      for (let i = 0; i < b.length; i++) {
-        if (t >= b.start(i) - 0.15 && t < b.end(i)) {
-          return b.end(i) - t >= marginSec;
-        }
-      }
-    } catch { /* buffered access can throw */ }
-    return false;
-  }
-
-  function clearSeekRecovery(): void {
-    if (seekRecoveryTimer) {
-      clearTimeout(seekRecoveryTimer);
-      seekRecoveryTimer = null;
-    }
-  }
-
-  function scheduleSeekRecovery(): void {
-    clearSeekRecovery();
-    seekRecoveryTimer = setTimeout(() => {
-      seekRecoveryTimer = null;
-      if (destroyed || !videoSession) return;
-      // If the video should be playing but is stuck, nudge it
-      if (wasPlayingBeforeSeek && (video.paused || video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA)) {
-        video.play().catch(() => { /* ignore */ });
-      }
-    }, 1500);
-  }
-
-  // Forward seeks to the session. For rapid scrubbing (dragging), we
-  // coalesce events. For single clicks we want to respond immediately.
-  // Strategy: call onSeek on EVERY seeking event (it's cheap when the
-  // target is already buffered), but track the last position to avoid
-  // duplicate work for the exact same timestamp.
-  let lastSeekTimeMs = -1;
-  video.addEventListener("seeking", () => {
-    if (!videoSession || destroyed) return;
-    const timeMs = Math.round(video.currentTime * 1000);
-    if (!wasPlayingBeforeSeek && lastSeekTimeMs === -1) {
-      wasPlayingBeforeSeek = !video.paused;
-    }
-    // Avoid duplicate calls for the same position
-    if (timeMs === lastSeekTimeMs) return;
-    lastSeekTimeMs = timeMs;
-    videoSession.onSeek(timeMs);
-    scheduleSeekRecovery();
-  });
-
-  // Chrome fires 'seeked' when data is available at the new position.
-  video.addEventListener("seeked", () => {
-    if (destroyed || !videoSession) return;
-    clearSeekRecovery();
-    if (wasPlayingBeforeSeek && video.paused) {
-      video.play().catch(() => { /* ignore AbortError */ });
-    }
-    wasPlayingBeforeSeek = false;
-    lastSeekTimeMs = -1;
-  });
-
-  // 'playing' also signals successful recovery from a seek/stall
-  video.addEventListener("playing", () => {
-    clearSeekRecovery();
-    wasPlayingBeforeSeek = false;
-    lastSeekTimeMs = -1;
-  });
-
-  // When Chrome can't find data at currentTime it fires 'waiting'.
-  // Trigger onSeek so the session feeds the needed fragment.
-  video.addEventListener("waiting", () => {
-    if (!videoSession || destroyed) return;
-    // If the data is already buffered ahead, 'waiting' is a visibility/decode
-    // stall (e.g. offscreen throttling) — feeding more won't help and only
-    // produces seek noise. Let the browser resume on its own.
-    if (hasBufferedAhead()) return;
-    const timeMs = Math.round(video.currentTime * 1000);
-    videoSession.onSeek(timeMs);
-    scheduleSeekRecovery();
-  });
-
-  // ── Playhead-stuck detector (hls.js GapController / dash.js pattern) ──
-  // If currentTime hasn't moved for STALL_THRESHOLD_MS and the video
-  // isn't paused/ended/seeking, the decoder is stuck. Recovery:
-  //   1. Trigger onSeek to ensure data is being fed
-  //   2. play/pause toggle (dash.js stallSeek=0 pattern)
-  //   3. Micro-nudge currentTime (hls.js nudgeBuffer pattern)
-  const STALL_CHECK_MS = 250;
-  const STALL_THRESHOLD_MS = 1000;
-  let lastStallCheckTime = 0;
-  let lastStallCheckPos = -1;
-  let stallSince = 0;
-  let stallNudgeCount = 0;
-  let stallTimer: ReturnType<typeof setInterval> | null = null;
-
-  function startStallDetector(): void {
-    if (stallTimer) return;
-    stallTimer = setInterval(() => {
-      if (destroyed || !videoSession) return;
-      if (video.paused || video.ended || video.seeking) {
-        stallSince = 0;
-        return;
-      }
-
-      const now = performance.now();
-      const pos = video.currentTime;
-
-      if (pos === lastStallCheckPos && lastStallCheckPos >= 0) {
-        // Playhead hasn't moved
-        if (stallSince === 0) stallSince = now;
-        const stalledMs = now - stallSince;
-
-        if (stalledMs >= STALL_THRESHOLD_MS) {
-          // If data is already buffered ahead, the playhead is frozen for a
-          // non-data reason (Chrome throttles offscreen videos with no audio).
-          // Don't seek/nudge — it can't help and just spams events. Reset the
-          // stall window so we re-evaluate cleanly once the element resumes.
-          if (hasBufferedAhead()) {
-            stallSince = now;
-            return;
-          }
-
-          // Ensure the session is feeding data at this position
-          videoSession!.onSeek(Math.round(pos * 1000));
-
-          if (stallNudgeCount === 0) {
-            // First attempt: play/pause toggle (dash.js pattern)
-            video.pause();
-            video.play().catch(() => {});
-          } else {
-            // Progressive nudge (hls.js pattern)
-            video.currentTime += 0.1 * stallNudgeCount;
-          }
-          stallNudgeCount++;
-          stallSince = now; // reset timer for next escalation
-
-          if (stallNudgeCount > 5) {
-            emit({ type: "error", error: new Error("Playback stall — unable to recover after multiple attempts"), phase: "playback" });
-            stallNudgeCount = 0;
-            stallSince = 0;
-          }
-        }
-      } else {
-        // Playhead is moving — reset stall state
-        stallSince = 0;
-        stallNudgeCount = 0;
-      }
-
-      lastStallCheckTime = now;
-      lastStallCheckPos = pos;
-    }, STALL_CHECK_MS);
-  }
-
-  function stopStallDetector(): void {
-    if (stallTimer) {
-      clearInterval(stallTimer);
-      stallTimer = null;
-    }
-  }
-
-  video.addEventListener("playing", () => startStallDetector());
-  video.addEventListener("pause", () => { stallSince = 0; stallNudgeCount = 0; });
-  video.addEventListener("seeked", () => { stallSince = 0; stallNudgeCount = 0; });
+  // Feed-aware seeking + playhead-stuck recovery live in the shared
+  // PlaybackController (created in setupPromise above). Transport methods
+  // below delegate to it.
 
   // ── Public API ──
 
   async function play(): Promise<void> {
     await setupPromise;
     if (destroyed) return;
-
-    if (videoSession) {
-      if (video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) {
-        await new Promise<void>((resolve, reject) => {
-          const timeout = setTimeout(() => { cleanup(); resolve(); }, 10_000);
-          const onReady = () => { cleanup(); resolve(); };
-          const onError = () => {
-            cleanup();
-            reject(video.error ?? new Error("Video element error"));
-          };
-          function cleanup() {
-            clearTimeout(timeout);
-            video.removeEventListener("canplay", onReady);
-            video.removeEventListener("canplaythrough", onReady);
-            video.removeEventListener("error", onError);
-          }
-          video.addEventListener("canplay", onReady);
-          video.addEventListener("canplaythrough", onReady);
-          video.addEventListener("error", onError);
-        });
-      }
-
-      try {
-        await video.play();
-      } catch (e: any) {
-        if (e?.name !== "AbortError") throw e;
-      }
-      videoSession.onPlay();
+    if (controller) {
+      await controller.play();
     } else {
       await video.play();
     }
   }
 
   function pause(): void {
-    video.pause();
-    videoSession?.onPause();
+    if (controller) controller.pause();
+    else video.pause();
   }
 
   function seek(timeMs: number): void {
-    video.currentTime = timeMs / 1000;
-    // The 'seeking' event listener above handles forwarding to
-    // videoSession.onSeek() with debouncing.
+    if (controller) controller.seek(timeMs);
+    else video.currentTime = timeMs / 1000;
   }
 
   function destroy(): void {
     destroyed = true;
-    clearSeekRecovery();
-    stopStallDetector();
+    controller?.destroy();
+    controller = null;
     videoSession?.destroy();
     videoSession = null;
     video.pause();

@@ -38,10 +38,37 @@ export class OPFSStorageAdapter implements StorageAdapter {
   private directoryName: string;
   private layout: StorageLayout;
   private dirPromise: Promise<FileSystemDirectoryHandle> | null = null;
+  /**
+   * Per-file write serialization. OPFS `createWritable()` does not guard
+   * against concurrent writers to the same file: overlapping streams race the
+   * temp-swap-on-close and surface transient `InvalidStateError` /
+   * `NotReadableError` (or silently drop updates). In chunked mode every
+   * `writeRange` also rewrites the shared `key:rangemap` manifest, so this is a
+   * real hot path. We chain all mutations of a given path through one promise.
+   */
+  private writeLocks = new Map<string, Promise<unknown>>();
 
   constructor(config: OPFSStorageConfig = {}) {
     this.directoryName = config.directoryName ?? DEFAULT_DIR_NAME;
     this.layout = config.layout ?? "mirror";
+  }
+
+  /** Serialize `fn` against other writes to the same logical key. */
+  private withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.writeLocks.get(key) ?? Promise.resolve();
+    // Run after the previous op settles (success OR failure) so one rejection
+    // doesn't wedge the queue.
+    const result = prev.then(fn, fn) as Promise<T>;
+    const tail = result.then(
+      () => {},
+      () => {},
+    );
+    this.writeLocks.set(key, tail);
+    // Drop the entry once it's the idle tail, to bound the map.
+    void tail.then(() => {
+      if (this.writeLocks.get(key) === tail) this.writeLocks.delete(key);
+    });
+    return result;
   }
 
   private getDir(): Promise<FileSystemDirectoryHandle> {
@@ -115,21 +142,61 @@ export class OPFSStorageAdapter implements StorageAdapter {
     }
   }
 
-  async write(key: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void> {
-    const loc = await this.resolveHandle(key, true);
-    if (!loc) throw new Error(`OPFS: cannot resolve write path for key "${key}"`);
-    const handle = await loc.parent.getFileHandle(loc.filename, { create: true });
-    const writable = await handle.createWritable();
-    await writable.write(data);
-    await writable.close();
+  write(key: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void> {
+    return this.withLock(key, async () => {
+      const loc = await this.resolveHandle(key, true);
+      if (!loc) throw new Error(`OPFS: cannot resolve write path for key "${key}"`);
+      const handle = await loc.parent.getFileHandle(loc.filename, { create: true });
+      const writable = await handle.createWritable();
+      await writable.write(data);
+      await writable.close();
 
-    if (options?.contentType) {
-      const existing = await this.readMeta(key);
-      await this.writeMeta(key, {
-        totalSize: existing?.totalSize ?? data.byteLength,
-        contentType: options.contentType,
-        ranges: existing?.ranges,
+      if (options?.contentType) {
+        const existing = await this.readMeta(key);
+        await this._writeMeta(key, {
+          totalSize: existing?.totalSize ?? data.byteLength,
+          contentType: options.contentType,
+          ranges: existing?.ranges,
+        });
+      }
+    });
+  }
+
+  writeAt(key: string, offset: number, data: ArrayBuffer): Promise<void> {
+    return this.withLock(key, async () => {
+      const loc = await this.resolveHandle(key, true);
+      if (!loc) throw new Error(`OPFS: cannot resolve writeAt path for key "${key}"`);
+      const handle = await loc.parent.getFileHandle(loc.filename, { create: true });
+      const writable = await handle.createWritable({ keepExistingData: true });
+      if (offset > 0) await writable.seek(offset);
+      await writable.write(data);
+      await writable.close();
+    });
+  }
+
+  async readAt(
+    key: string,
+    offset: number,
+    length: number
+  ): Promise<ArrayBuffer | null> {
+    try {
+      const loc = await this.resolveHandle(key, false);
+      if (!loc) return null;
+      const handle = await loc.parent.getFileHandle(loc.filename);
+      const file = await handle.getFile();
+      const slice = file.slice(offset, offset + length);
+      if (typeof slice.arrayBuffer === "function") {
+        return slice.arrayBuffer();
+      }
+      return new Promise<ArrayBuffer>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as ArrayBuffer);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsArrayBuffer(slice);
       });
+    } catch (err: any) {
+      if (err?.name === "NotFoundError") return null;
+      throw err;
     }
   }
 
@@ -138,7 +205,15 @@ export class OPFSStorageAdapter implements StorageAdapter {
    * to learn `totalSize` and `contentType` when serving `206 Partial Content`.
    * Call after writing the data file (or progressively updating it).
    */
-  async writeMeta(
+  writeMeta(
+    key: string,
+    meta: { totalSize: number; contentType: string; ranges?: [number, number][] },
+  ): Promise<void> {
+    return this.withLock(key, () => this._writeMeta(key, meta));
+  }
+
+  /** Unlocked meta write — callers must already hold the per-key lock. */
+  private async _writeMeta(
     key: string,
     meta: { totalSize: number; contentType: string; ranges?: [number, number][] },
   ): Promise<void> {
@@ -173,19 +248,21 @@ export class OPFSStorageAdapter implements StorageAdapter {
     return meta?.contentType ?? null;
   }
 
-  async delete(key: string): Promise<void> {
-    const loc = await this.resolveHandle(key, false);
-    if (!loc) return;
-    try {
-      await loc.parent.removeEntry(loc.filename);
-    } catch (err: any) {
-      if (err?.name !== "NotFoundError") throw err;
-    }
-    try {
-      await loc.parent.removeEntry(loc.filename + ".meta");
-    } catch {
-      // .meta may not exist — that's fine.
-    }
+  delete(key: string): Promise<void> {
+    return this.withLock(key, async () => {
+      const loc = await this.resolveHandle(key, false);
+      if (!loc) return;
+      try {
+        await loc.parent.removeEntry(loc.filename);
+      } catch (err: any) {
+        if (err?.name !== "NotFoundError") throw err;
+      }
+      try {
+        await loc.parent.removeEntry(loc.filename + ".meta");
+      } catch {
+        // .meta may not exist — that's fine.
+      }
+    });
   }
 
   async exists(key: string): Promise<boolean> {

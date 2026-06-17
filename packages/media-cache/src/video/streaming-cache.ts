@@ -143,6 +143,16 @@ export function createStreamingSession(
     onChunkReceived?.(0, probeResult.data);
     onRangeWritten?.(key, 0, probeResult.data.byteLength);
 
+    // Persist totalSize + contentType into the range manifest so a controlling
+    // SW can serve correct headers and skip its own `discoverTotalSize` probe
+    // (the manifest is the cross-thread source of truth — see sw/handler.ts).
+    if (totalSize != null || probeResult.contentType) {
+      await rangeStore.setMeta(key, {
+        totalSize: totalSize ?? undefined,
+        contentType: probeResult.contentType ?? undefined,
+      });
+    }
+
     if (supportsRanges && totalSize) {
       layout = detectLayout(probeResult.data);
       fastStart = layout.moovFirst;

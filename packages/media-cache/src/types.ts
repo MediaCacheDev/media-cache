@@ -32,6 +32,26 @@ export interface StorageAdapter {
   read(key: string): Promise<ArrayBuffer | null>;
   write(key: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void>;
   /**
+   * Optional random-access write: write `data` at absolute byte `offset`
+   * within the single file stored at `key`, growing the file (sparsely) as
+   * needed and preserving existing bytes outside the written window.
+   *
+   * Adapters backed by a real seekable file implement this (OPFS via
+   * `createWritable({ keepExistingData: true })` + `seek`; Node FS via
+   * `pwrite`). It unlocks `videoStorageMode: "sparse"` (single file) and lets
+   * `"segmented"` fill partial segments without a read-modify-write cycle.
+   * Adapters that omit it fall back to RMW for segments and cannot serve
+   * `"sparse"`.
+   */
+  writeAt?(key: string, offset: number, data: ArrayBuffer): Promise<void>;
+  /**
+   * Optional random-access read: read up to `length` bytes starting at
+   * absolute byte `offset` from the single file at `key`. Returns `null` when
+   * the file is missing and may return fewer bytes than requested when the
+   * file is shorter than `offset + length`.
+   */
+  readAt?(key: string, offset: number, length: number): Promise<ArrayBuffer | null>;
+  /**
    * Optional zero-copy installer for an existing on-disk file. Storage
    * adapters that can directly `rename(2)` / `copyFile` should implement
    * this (Node `FilesystemStorageAdapter` does); the JS engine's
@@ -166,6 +186,21 @@ export type NamingStrategy = "original" | "uuid" | "custom";
  *   pre-`layout`.
  */
 export type StorageLayout = "mirror" | "flat" | "hashed";
+
+/**
+ * Physical on-disk shape for a streamed / range-cached resource. Write-side
+ * only — the reader (including the Service Worker) discovers the shape from
+ * the self-describing range manifest, so it never needs to be told.
+ *
+ * - `"chunked"` — one blob per written range (`key:range:start-end`). Works on
+ *   any key/value adapter; max eviction granularity. The default.
+ * - `"segmented"` — fixed-size segment files (`key:seg:N`). Random-access
+ *   friendly; evict whole segments to reclaim disk. Needs `writeAt`/`readAt`
+ *   for cheap partial fills (falls back to read-modify-write otherwise).
+ * - `"sparse"` — a single file written at byte offsets (`writeAt`). Simplest
+ *   shape; whole-file eviction only. Requires a random-access adapter.
+ */
+export type VideoStorageMode = "chunked" | "segmented" | "sparse";
 
 /** Invalidation mode — soft marks stale, hard deletes immediately. */
 export type InvalidationMode = "soft" | "hard";
@@ -400,6 +435,12 @@ export interface MediaCacheConfig {
   credentials?: RequestCredentials;
   defaultStrategy?: CacheStrategy;
   /**
+   * Default physical on-disk shape for videos streamed via `cache.stream()`
+   * ("all videos in this instance"). Per-call `StreamOptions.videoStorageMode`
+   * wins. Web-only; defaults to `"chunked"`. See {@link VideoStorageMode}.
+   */
+  videoStorageMode?: VideoStorageMode;
+  /**
    * Default TTL in seconds applied to every entry.
    *
    * `undefined` / `null` (default) means "fall through to server headers"
@@ -584,6 +625,63 @@ export interface CacheRequestOptions {
   includeQueryString?: boolean;
   /** Pin this entry — it will survive eviction policies and sweeps. */
   pinned?: boolean;
+}
+
+/**
+ * Options for {@link MediaCache.stream} — the unified video-streaming verb.
+ *
+ * A streamed video is a first-class cache entry, so `StreamOptions` extends
+ * the full {@link CacheRequestOptions} (`strategy`, `ttl`, `priority`, `tags`,
+ * `version`, `cacheKey`, `headers`, `credentials`, `pinned`, `retry`,
+ * `resolveSignedUrl`, `includeQueryString`, `signal`, …) and layers the
+ * streaming-specific knobs on top.
+ *
+ * `strategy` is the full string — `"stale-while-revalidate"`, not `"swr"`.
+ */
+export interface StreamOptions extends CacheRequestOptions {
+  // ── MSE-only (ignored under SW; the browser demuxes `<video src>`) ──
+  /**
+   * Full MIME type with codecs, e.g.
+   * `'video/mp4; codecs="avc1.42E01E,mp4a.40.2"'`. Required for the MSE feed
+   * path (`handle.attach()`); ignored under a controlling Service Worker,
+   * where the browser sniffs the container itself.
+   */
+  mimeType?: string;
+
+  // ── Prefetch / warm-ahead (both paths) ──
+  /** Warm the head (moov/init + first N **seconds**) into the cache. */
+  prefetchSeconds?: number;
+  /** Warm the first N **bytes** into the cache. Wins over `prefetchSeconds`. */
+  prefetchBytes?: number;
+  /** Sliding prefetch window AHEAD of the playhead, in ms (MSE feed). */
+  prefetchWindowMs?: number;
+  /** Sequential head-first (`"progressive"`) vs whole-file (`"full"`). */
+  downloadMode?: "progressive" | "full";
+  /** Stop fetching while the player is paused (MSE feed). */
+  pauseOnPause?: boolean;
+
+  // ── Storage shape (write-side; per-video override of the cache default) ──
+  /**
+   * Physical on-disk shape — capability-gated. Web-only for now (native
+   * fixes the shape by source type). See {@link VideoStorageMode}.
+   */
+  videoStorageMode?: VideoStorageMode;
+  /**
+   * Eviction unit. `"chunk"` evicts individual chunks/segments; `"video"`
+   * evicts the whole video. Gated by `videoStorageMode`: `sparse` ignores
+   * `"chunk"` (→ `"video"`, with a warn). Default follows the mode
+   * (`chunked`/`segmented` → `"chunk"`; `sparse` → `"video"`).
+   */
+  evictionGranularity?: "chunk" | "video";
+  /** Stored segment-file size for `videoStorageMode: "segmented"` (bytes). */
+  segmentSize?: number;
+  /** Network range-request size in bytes (distinct from `segmentSize`). */
+  chunkSize?: number;
+  /** Initial probe size in bytes. */
+  probeSize?: number;
+
+  /** Override the cache's fetcher for this video only. */
+  fetcher?: Fetcher;
 }
 
 /**
@@ -809,10 +907,159 @@ export interface DownloadHandle extends Promise<CachedMedia> {
   bind(target: Record<string, any>, attribute?: string): () => void;
 }
 
+/**
+ * Handle returned by {@link MediaCache.stream} — the unified streaming verb.
+ *
+ * `cache.stream()` registers a range manifest for the key, warms the head into
+ * the cache (prefetch-only — it does **not** pull the whole file), and returns
+ * this handle. What you do with it picks the playback path:
+ *
+ * - **SW pull** (a Service Worker controls the page): bind `handle.src` to a
+ *   plain `<video src>`; the SW serves `Range` requests from the cache,
+ *   filling misses from the network.
+ * - **MSE feed** (no SW): call `handle.attach(videoEl)` to feed a MediaSource
+ *   from the same cache.
+ *
+ * `handle.serviceWorker` tells you which path is active so you can branch.
+ *
+ * **Prefetch-only contract:** on its own the handle warms the head and stops.
+ * The full fetch begins only on `attach()`/play (MSE) or the first `Range:`
+ * request (SW). Call `cancel()` to drop an unwatched warm (e.g. scroll-away).
+ */
+export interface StreamHandle {
+  /** Cache key for this resource. */
+  readonly key: string;
+  /**
+   * URL to bind to a plain `<video src>` on the SW pull path. Equal to the
+   * stream URL; the controlling Service Worker intercepts and serves it.
+   */
+  readonly src: string;
+  /**
+   * True when a Service Worker controls the page (SW pull path). When false,
+   * use {@link attach} to feed MSE.
+   */
+  readonly serviceWorker: boolean;
+  /**
+   * The effective physical on-disk shape for writes after capability
+   * resolution. May differ from the requested `videoStorageMode` — e.g.
+   * `"sparse"` degrades to `"chunked"` on adapters without random-access
+   * `writeAt()` (IndexedDB, Cache API, Memory). Only OPFS keeps `"sparse"`.
+   */
+  readonly storageMode: VideoStorageMode;
+  /** Total file size once discovered (`null` until probed). */
+  readonly totalSize: number | null;
+  /** The underlying RangeStore-backed warm/streaming session. */
+  readonly session: import("./video/streaming-cache.js").StreamingSession;
+  /**
+   * Resolves once the stream is **registered and serveable**: the head has been
+   * probed, so the range manifest exists and `totalSize`/`contentType` are
+   * known. This is the point at which it is safe to bind `handle.src` to a
+   * `<video src>` (SW pull) or call {@link attach} (MSE) — the SW will find a
+   * manifest and serve-and-fill from byte 0.
+   *
+   * It does **not** wait for the prefetch window to finish downloading; that
+   * runs in the background. Await {@link prefetched} if you specifically need
+   * the warmed bytes on disk.
+   */
+  readonly ready: Promise<void>;
+  /**
+   * Resolves when the optional head-warm prefetch (`prefetchSeconds` /
+   * `prefetchBytes`) has finished filling ahead. Runs in the background after
+   * {@link ready}; you don't need to await it before starting playback. When no
+   * prefetch window was requested this settles together with {@link ready}.
+   */
+  readonly prefetched: Promise<void>;
+  /** Cached byte ranges for this resource. */
+  getBufferedRanges(): Promise<ByteRange[]>;
+  /**
+   * Subscribe to streaming events (like the old `MsePlayer.on`). Returns an
+   * unsubscribe function.
+   *
+   * - `cacheProgress` fires during the head warm/prefetch and, after
+   *   {@link attach}, throughout MSE playback.
+   * - `complete` / `error` fire from the MSE session once attached.
+   *
+   * **SW pull path:** serve-and-fill happens inside the Service Worker, so the
+   * page-side handle only pushes `cacheProgress` for the warm/prefetch. Poll
+   * {@link getBufferedRanges} to observe ongoing SW fills.
+   */
+  on<K extends keyof StreamEventMap>(
+    type: K,
+    listener: (event: StreamEventMap[K]) => void,
+  ): () => void;
+  /**
+   * Feed an MSE MediaSource into `video` from the same cache (non-SW path).
+   * Lazily loads the MSE video session so the core stays DOM-free, aborts the
+   * head-warm session first so the two don't double-fetch, attaches to `video`
+   * and starts caching. Returns the {@link import("./video/mse-session.js").VideoSession}.
+   *
+   * Requires `mimeType` in the stream options (MSE needs the codec). Without
+   * it, falls back to native `video.src = url` and returns `null` — note the
+   * cache is then bypassed unless a Service Worker is serving the URL.
+   */
+  attach(
+    video: HTMLVideoElement,
+  ): Promise<import("./video/mse-session.js").VideoSession | null>;
+  /**
+   * Start/resume playback of the bound element. Works on **both** paths: under
+   * MSE it waits for `canplay` and resumes the feed; under SW/native it just
+   * plays the element. No-op until {@link attach} has bound a `<video>`.
+   */
+  play(): Promise<void>;
+  /** Pause the bound element (and the MSE download loop). */
+  pause(): void;
+  /** Seek the bound element to `timeMs` (drives MSE re-feed when applicable). */
+  seek(timeMs: number): void;
+  /** Whether the bound element is currently playing. */
+  readonly playing: boolean;
+  /** Current playhead position in seconds. */
+  readonly currentTime: number;
+  /** Media duration in seconds (0 until known). */
+  readonly duration: number;
+  /** Stop the head warm / abort in-flight fetches. Alias: {@link abort}. */
+  cancel(): void;
+  /** Stop the head warm / abort in-flight fetches. Alias of {@link cancel}. */
+  abort(): void;
+}
+
 /** Byte range descriptor for range caching. */
 export interface ByteRange {
   start: number;
   end: number;
+}
+
+/** `cacheProgress` event from {@link StreamHandle.on}. */
+export interface StreamCacheProgressEvent {
+  type: "cacheProgress";
+  /** Bytes cached so far across all ranges. */
+  cachedBytes: number;
+  /** Total file size (0 until probed). */
+  totalSize: number;
+  /** Cached percentage (0–100). */
+  percent: number;
+  /** Current cached byte ranges. */
+  ranges: ByteRange[];
+}
+
+/** `complete` event from {@link StreamHandle.on} — whole file cached. */
+export interface StreamCompleteEvent {
+  type: "complete";
+  totalSize: number;
+}
+
+/** `error` event from {@link StreamHandle.on}. */
+export interface StreamErrorEvent {
+  type: "error";
+  error: Error;
+  /** Where the failure occurred. */
+  phase: "cache" | "mse" | "feed";
+}
+
+/** Event payloads observable via {@link StreamHandle.on}. */
+export interface StreamEventMap {
+  cacheProgress: StreamCacheProgressEvent;
+  complete: StreamCompleteEvent;
+  error: StreamErrorEvent;
 }
 
 /**
@@ -1036,6 +1283,23 @@ export interface MediaCache {
     urls: string | string[],
     options?: CacheRequestOptions
   ): Promise<void>;
+  /**
+   * Stream a video — the unified streaming verb. Registers a range manifest
+   * for the key, warms the head (probe + moov/init + the requested
+   * prefetch window) into the cache, and returns a {@link StreamHandle}.
+   *
+   * SW-vs-MSE is just what you do with the handle: bind `handle.src` to a
+   * plain `<video src>` when a Service Worker controls the page (it serves
+   * `Range` requests from the cache), or call `handle.attach(videoEl)` to feed
+   * MSE without one. `handle.serviceWorker` reports which path is active.
+   *
+   * Unlike `get`/`prefetch` (blob caching — whole file → one entry), `stream`
+   * is range-aware and **prefetch-only on its own**: it warms the head and
+   * stops. The full fetch starts on `attach()`/play or the first `Range:`
+   * request. Use it for feeds — warm many heads cheaply, `cancel()` the ones
+   * the user scrolls past.
+   */
+  stream(url: string, options?: StreamOptions): StreamHandle;
   invalidate(url: string, options?: { mode?: InvalidationMode }): Promise<void>;
   invalidateByPattern(pattern: string | RegExp): Promise<void>;
   /** Invalidate all entries matching a tag. Returns the number of entries invalidated. */
@@ -1108,6 +1372,19 @@ export interface MediaCache {
    * @internal
    */
   _registerVideoChunk(parentKey: string, url: string, start: number, end: number, chunkIndex: number): void;
+
+  /**
+   * Register (or refresh) a streamed video as a first-class parent cache
+   * entry, applying the full per-request option set (strategy, ttl→expiresAt,
+   * tags, version, pinned, headers, priority, evictionGranularity) so a
+   * streamed entry obeys the same eviction/TTL rules as a `get()` entry.
+   * Called by `cache.stream()`. @internal
+   */
+  _registerStream(
+    key: string,
+    url: string,
+    options: StreamOptions & { evictionGranularity: "chunk" | "video" }
+  ): void;
 }
 
 /** Result of a cache synchronisation run. */

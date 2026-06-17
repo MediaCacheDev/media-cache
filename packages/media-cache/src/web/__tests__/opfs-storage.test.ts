@@ -16,26 +16,40 @@ function createOPFSMock() {
   const files = new Map<string, ArrayBuffer>();
 
   class MockWritableFileStream {
-    private _data: ArrayBuffer | null = null;
-    constructor(private file: MockFileHandle) {}
+    private buf: Uint8Array;
+    private pos = 0;
+    constructor(private file: MockFileHandle, keepExistingData: boolean) {
+      const existing = keepExistingData ? file._getData() : null;
+      this.buf = existing ? new Uint8Array(existing.slice(0)) : new Uint8Array(0);
+    }
+
+    async seek(offset: number) {
+      this.pos = offset;
+    }
 
     async write(data: ArrayBuffer | Uint8Array | Blob) {
+      let incoming: Uint8Array;
       if (data instanceof Blob) {
-        this._data = await data.arrayBuffer();
+        incoming = new Uint8Array(await data.arrayBuffer());
       } else if (ArrayBuffer.isView(data)) {
-        this._data = data.buffer.slice(
-          data.byteOffset,
-          data.byteOffset + data.byteLength
-        ) as ArrayBuffer;
+        incoming = new Uint8Array(
+          data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
+        );
       } else {
-        this._data = data;
+        incoming = new Uint8Array(data);
       }
+      const end = this.pos + incoming.byteLength;
+      if (end > this.buf.byteLength) {
+        const grown = new Uint8Array(end);
+        grown.set(this.buf, 0);
+        this.buf = grown;
+      }
+      this.buf.set(incoming, this.pos);
+      this.pos = end;
     }
 
     async close() {
-      if (this._data !== null) {
-        this.file._setData(this._data);
-      }
+      this.file._setData(this.buf.buffer as ArrayBuffer);
     }
   }
 
@@ -50,6 +64,10 @@ function createOPFSMock() {
       files.set(this.path, d);
     }
 
+    _getData(): ArrayBuffer | null {
+      return this.data;
+    }
+
     async getFile(): Promise<File> {
       if (this.data == null) {
         throw new DOMException(
@@ -60,8 +78,8 @@ function createOPFSMock() {
       return new File([this.data], this.name);
     }
 
-    async createWritable() {
-      return new MockWritableFileStream(this);
+    async createWritable(options?: { keepExistingData?: boolean }) {
+      return new MockWritableFileStream(this, options?.keepExistingData ?? false);
     }
   }
 
@@ -295,6 +313,29 @@ describe("OPFSStorageAdapter", () => {
     const result = await storage.read("empty");
     expect(result).not.toBeNull();
     expect(result!.byteLength).toBe(0);
+  });
+
+  it("writeAt fills at an offset and preserves existing bytes", async () => {
+    await storage.write("sparse", new Uint8Array([1, 2, 3, 4]).buffer as ArrayBuffer);
+    await storage.writeAt("sparse", 6, new Uint8Array([9, 9]).buffer as ArrayBuffer);
+
+    const full = new Uint8Array((await storage.read("sparse"))!);
+    expect(full.byteLength).toBe(8);
+    expect(Array.from(full)).toEqual([1, 2, 3, 4, 0, 0, 9, 9]);
+  });
+
+  it("writeAt grows a fresh file (sparse start)", async () => {
+    await storage.writeAt("fresh", 4, new Uint8Array([7, 7, 7]).buffer as ArrayBuffer);
+    const full = new Uint8Array((await storage.read("fresh"))!);
+    expect(full.byteLength).toBe(7);
+    expect(Array.from(full.subarray(4))).toEqual([7, 7, 7]);
+  });
+
+  it("readAt returns a slice and null for missing keys", async () => {
+    await storage.write("data", new Uint8Array([10, 11, 12, 13, 14, 15]).buffer as ArrayBuffer);
+    const slice = await storage.readAt("data", 2, 3);
+    expect(Array.from(new Uint8Array(slice!))).toEqual([12, 13, 14]);
+    expect(await storage.readAt("missing", 0, 4)).toBeNull();
   });
 
   it("handles large data", async () => {

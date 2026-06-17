@@ -16,6 +16,8 @@ export interface RangeFetchResult {
   end: number;
   totalSize: number | null;
   supportsRanges: boolean;
+  /** The response `Content-Type`, if the server provided one. */
+  contentType: string | null;
 }
 
 /**
@@ -108,6 +110,7 @@ export async function fetchRange(
       end: start + data.byteLength,
       totalSize,
       supportsRanges: true,
+      contentType: response.headers.get("Content-Type"),
     };
   }
 
@@ -122,6 +125,7 @@ export async function fetchRange(
       end: data.byteLength,
       totalSize: contentLength ? parseInt(contentLength, 10) : data.byteLength,
       supportsRanges: false,
+      contentType: response.headers.get("Content-Type"),
     };
   }
 

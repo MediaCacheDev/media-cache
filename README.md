@@ -2981,11 +2981,15 @@ The close-and-reopen pattern makes progressive writes visible to the SW: after w
 ```typescript
 import { createMediaCacheSWHandler } from "media-cache/sw";
 
+import { OPFSStorageAdapter } from "media-cache/web";
+
 const handler = createMediaCacheSWHandler({
   cacheName: "media-cache",
   rangeStorage: {
-    directoryName: "media-cache",       // must match OPFSStorageAdapter config
-    urlPatterns: [/\.mp4$/, /\.webm$/], // which URLs to serve as Range
+    // Worker-side adapter factory — any persistent adapter (OPFS, IndexedDB,
+    // Cache API, custom). Must point at the same store the page writes to.
+    adapter: () => new OPFSStorageAdapter({ directoryName: "media-cache" }),
+    urlPatterns: [/\.mp4$/, /\.webm$/], // optional pre-filter; routing is manifest-driven
     resolveKey: (url) => new URL(url).pathname,
   },
 });
@@ -3087,8 +3091,8 @@ const handler = createMediaCacheSWHandler({
     video: {
       cacheName: "video",
       resolveKey: (url) => new URL(url).pathname,
-      rangeStorage: {         // optional: OPFS range serving for this instance
-        directoryName: "video-cache",
+      rangeStorage: {         // range serving for this instance
+        adapter: () => new OPFSStorageAdapter({ directoryName: "video-cache" }),
         urlPatterns: [/\.mp4$/, /\.webm$/],
       },
     },
@@ -3212,7 +3216,7 @@ self.addEventListener("fetch", createFetchHandler({
       media: {
         cacheName: "media",
         rangeStorage: {
-          directoryName: "media-cache",
+          adapter: () => new OPFSStorageAdapter({ directoryName: "media-cache" }),
           urlPatterns: [/\.mp4$/, /\.webm$/],
         },
       },

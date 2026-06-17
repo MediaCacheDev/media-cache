@@ -1,19 +1,10 @@
 /// <reference lib="webworker" />
 import { keyToUrl } from "./key-to-url.js";
-import { resolvePhysicalPath } from "../cache-key.js";
 import { parseRangeHeader, buildRangeResponse } from "./range-utils.js";
-import type { StorageLayout } from "../types.js";
+import { RangeStore } from "../range-store.js";
 import type { SWHandlerConfig, SWInstanceConfig, SWRangeStorageConfig } from "./types.js";
 
-const DEFAULT_OPFS_DIR = "media-cache";
 const DEFAULT_CONTENT_TYPE = "application/octet-stream";
-const DEFAULT_LAYOUT: StorageLayout = "mirror";
-
-interface VideoMeta {
-  totalSize: number;
-  contentType: string;
-  ranges?: [number, number][];
-}
 
 function matchesPatterns(
   url: string,
@@ -74,249 +65,183 @@ interface ResolvedInstanceConfig {
   rangeStorage?: SWRangeStorageConfig;
 }
 
-// ── OPFS Range serving helpers ──────────────────────────────────────────
+// ── RangeStore-backed range serving (serve-and-fill) ────────────────────
 
-let cachedDirHandle: FileSystemDirectoryHandle | null = null;
-let cachedDirName: string | null = null;
+// One RangeStore per rangeStorage config (the adapter factory runs once).
+const rangeStoreCache = new WeakMap<SWRangeStorageConfig, RangeStore>();
 
-async function getOPFSDir(
-  dirName: string,
-  create = false,
-): Promise<FileSystemDirectoryHandle> {
-  if (cachedDirHandle && cachedDirName === dirName) return cachedDirHandle;
-  const root = await navigator.storage.getDirectory();
-  cachedDirHandle = await root.getDirectoryHandle(dirName, { create });
-  cachedDirName = dirName;
-  return cachedDirHandle;
+function getRangeStore(config: SWRangeStorageConfig): RangeStore {
+  let store = rangeStoreCache.get(config);
+  if (!store) {
+    store = new RangeStore(config.adapter());
+    rangeStoreCache.set(config, store);
+  }
+  return store;
 }
 
 /**
- * Resolve a cache key to a `(parent, filename)` pair using the configured
- * storage layout. Mirrors `OPFSStorageAdapter.resolveHandle()` so the SW's
- * write/read paths line up byte-for-byte with what the main thread uses.
+ * Manifest-driven range serving over a `RangeStore`.
  *
- * - `"mirror"`: walks subdirectories matching the URL pathname so e.g.
- *   `/cdn/video/clip.mp4` becomes `<root>/cdn/video/clip.mp4` — readable
- *   from the OPFSStorageAdapter and inspectable in DevTools.
- * - `"flat"` / `"hashed"`: defer to `resolvePhysicalPath()` from
- *   `cache-key.ts`, which returns the same string the adapter uses.
+ * Returns a `206`/`200` response when the key has a streaming manifest
+ * (registered by the main thread's `cache.stream()`), serving cached bytes and
+ * **filling** any missing ranges from the network as the player seeks.
  *
- * Returns `null` (instead of throwing) when `createDirs` is false and an
- * intermediate folder is missing — convenient for read-only paths.
+ * Returns `null` when no manifest exists for the key, so the caller can fall
+ * through to the generic/cache/network paths — a bare `<video src>` that was
+ * never streamed is never implicitly cached.
  */
-async function resolveOPFSHandle(
-  dir: FileSystemDirectoryHandle,
-  cacheKey: string,
-  layout: StorageLayout,
-  createDirs: boolean,
-): Promise<{ parent: FileSystemDirectoryHandle; filename: string } | null> {
-  const stripped = cacheKey.replace(/^https?:\/\//i, "").replace(/^\/+/, "");
-  const urlSegments = stripped.split("/").filter(Boolean);
-  const basename = urlSegments.length > 0
-    ? urlSegments[urlSegments.length - 1]
-    : "data.bin";
-
-  const physicalPath = resolvePhysicalPath(layout, cacheKey, basename);
-  const segments = physicalPath.split("/").filter(Boolean);
-  if (segments.length === 0) return null;
-
-  const filename = segments[segments.length - 1];
-  let parent = dir;
-  for (let i = 0; i < segments.length - 1; i++) {
-    try {
-      parent = await parent.getDirectoryHandle(segments[i], { create: createDirs });
-    } catch (err: any) {
-      if (!createDirs && err?.name === "NotFoundError") return null;
-      throw err;
-    }
-  }
-  return { parent, filename };
-}
-
-async function readMetaFromDir(
-  dir: FileSystemDirectoryHandle,
-  filename: string,
-): Promise<VideoMeta | null> {
-  try {
-    const metaHandle = await dir.getFileHandle(filename + ".meta");
-    const metaFile = await metaHandle.getFile();
-    const text = await metaFile.text();
-    return JSON.parse(text) as VideoMeta;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Check whether [start, end] is fully contained within one of the cached
- * ranges recorded in the `.meta` sidecar. Falls back to the contiguous
- * heuristic (0..file.size) when no ranges are recorded.
- */
-function isRangeFullyCached(
-  start: number,
-  end: number,
-  meta: VideoMeta | null,
-  fileSize: number,
-): boolean {
-  const ranges = meta?.ranges;
-  if (!ranges || ranges.length === 0) {
-    return start < fileSize && end < fileSize;
-  }
-  return ranges.some(([cs, ce]) => start >= cs && end <= ce);
-}
-
-/**
- * Merge overlapping/adjacent byte ranges into a minimal sorted set.
- */
-function mergeRanges(ranges: [number, number][]): [number, number][] {
-  if (ranges.length === 0) return [];
-  const sorted = [...ranges].sort((a, b) => a[0] - b[0]);
-  const merged: [number, number][] = [sorted[0]];
-  for (let i = 1; i < sorted.length; i++) {
-    const last = merged[merged.length - 1];
-    if (sorted[i][0] <= last[1] + 1) {
-      last[1] = Math.max(last[1], sorted[i][1]);
-    } else {
-      merged.push(sorted[i]);
-    }
-  }
-  return merged;
-}
-
-async function handleRangeRequest(
+async function serveRangeIfManifest(
   event: FetchEvent,
-  rangeConfig: SWRangeStorageConfig,
-  url?: string,
+  config: SWRangeStorageConfig,
+  url: string,
 ): Promise<Response | null> {
-  const {
-    directoryName = DEFAULT_OPFS_DIR,
-    resolveKey = (u: string) => u,
-    layout = DEFAULT_LAYOUT,
-  } = rangeConfig;
+  const resolveKey = config.resolveKey ?? ((u: string) => u);
+  const key = resolveKey(url);
+  const store = getRangeStore(config);
 
-  const cacheKey = resolveKey(url ?? event.request.url);
-
-  let rootDir: FileSystemDirectoryHandle;
+  let manifest;
   try {
-    rootDir = await getOPFSDir(directoryName);
+    manifest = await store.getManifest(key);
   } catch {
     return null;
   }
 
-  // Read paths must NOT create intermediate directories — bail to "no
-  // cached entry" if any segment is missing instead of polluting OPFS
-  // with empty folders for every uncached video URL.
-  const loc = await resolveOPFSHandle(rootDir, cacheKey, layout, false);
-  if (!loc) return null;
-  const { parent: dir, filename } = loc;
+  const hasManifest =
+    manifest.totalSize != null ||
+    manifest.ranges.length > 0 ||
+    manifest.fragments.length > 0 ||
+    (manifest.segments?.length ?? 0) > 0;
+  if (!hasManifest) return null;
 
-  let file: File | null = null;
-  try {
-    const fileHandle = await dir.getFileHandle(filename);
-    file = await fileHandle.getFile();
-    if (file.size === 0) file = null;
-  } catch {
-    file = null;
-  }
-
-  if (!file) return null;
-
-  const meta = await readMetaFromDir(dir, filename);
-  const totalSize = meta?.totalSize ?? file.size;
-  const contentType = meta?.contentType ?? DEFAULT_CONTENT_TYPE;
-
+  const contentType = manifest.contentType ?? DEFAULT_CONTENT_TYPE;
+  let totalSize = manifest.totalSize ?? null;
   const rangeHeader = event.request.headers.get("Range");
+
+  // No Range header → serve the whole file when we know its size.
   if (!rangeHeader) {
-    if (file.size >= totalSize) {
-      return new Response(file, {
-        status: 200,
-        headers: {
-          "Content-Type": contentType,
-          "Content-Length": String(file.size),
-          "Accept-Ranges": "bytes",
-        },
-      });
-    }
-    return null;
+    if (totalSize == null) return null;
+    const data = await fillAndRead(store, key, url, 0, totalSize, totalSize);
+    if (!data) return null;
+    return new Response(data, {
+      status: 200,
+      headers: {
+        "Content-Type": contentType,
+        "Content-Length": String(data.byteLength),
+        "Accept-Ranges": "bytes",
+      },
+    });
+  }
+
+  // A concrete totalSize is needed to resolve suffix/open ranges and to build
+  // the Content-Range header. Discover it once if the manifest didn't carry it.
+  if (totalSize == null) {
+    totalSize = await discoverTotalSize(url);
+    if (totalSize == null) return null;
+    await store.setMeta(key, { totalSize });
   }
 
   const range = parseRangeHeader(rangeHeader, totalSize);
   if (!range) return null;
 
-  if (isRangeFullyCached(range.start, range.end, meta, file.size)) {
-    const actualEnd = Math.min(range.end, file.size - 1);
-    const slice = file.slice(range.start, actualEnd + 1);
-    return buildRangeResponse(slice, range.start, actualEnd, totalSize, contentType);
-  }
-
-  return null;
+  const data = await fillAndRead(store, key, url, range.start, range.end + 1, totalSize);
+  if (!data) return null;
+  return buildRangeResponse(
+    new Blob([data], { type: contentType }),
+    range.start,
+    range.end,
+    totalSize,
+    contentType,
+  );
 }
 
-// ── Stream-while-cache: fetch from network and write to OPFS ────────────
+/**
+ * Read [start, end) from the store, fetching and persisting any missing gaps
+ * from the network first (serve-and-fill). Returns null on a network failure.
+ */
+async function fillAndRead(
+  store: RangeStore,
+  key: string,
+  url: string,
+  start: number,
+  end: number,
+  totalSize: number,
+): Promise<ArrayBuffer | null> {
+  const clampedEnd = Math.min(end, totalSize);
+  if (clampedEnd <= start) return new ArrayBuffer(0);
 
-async function writeRangeToOPFS(
-  response: Response,
-  requestUrl: string,
-  config: SWRangeStorageConfig,
-): Promise<void> {
-  const {
-    directoryName = DEFAULT_OPFS_DIR,
-    resolveKey = (u: string) => u,
-    layout = DEFAULT_LAYOUT,
-  } = config;
-  const cacheKey = resolveKey(requestUrl);
+  const missing = await store.getMissing(key, start, clampedEnd);
+  for (const gap of missing) {
+    const ok = await fetchAndStoreRange(store, key, url, gap.start, gap.end);
+    if (!ok) return null;
+  }
+  return store.readRange(key, start, clampedEnd);
+}
 
-  const data = await response.arrayBuffer();
-  if (data.byteLength === 0) return;
+/**
+ * Fetch bytes [start, end) from the network and write them into the store.
+ *
+ * The SW's own `fetch()` does not re-enter the fetch handler, so there is no
+ * recursion. A single `bytes=` range is CORS-safelisted; reading the body
+ * still requires the origin to be CORS-enabled (same constraint as before).
+ */
+async function fetchAndStoreRange(
+  store: RangeStore,
+  key: string,
+  url: string,
+  start: number,
+  end: number,
+): Promise<boolean> {
+  let resp: Response;
+  try {
+    resp = await fetch(url, { headers: { Range: `bytes=${start}-${end - 1}` } });
+  } catch {
+    return false;
+  }
+  if (!resp.ok && resp.status !== 206) return false;
 
-  const rootDir = await getOPFSDir(directoryName, true);
-  const loc = await resolveOPFSHandle(rootDir, cacheKey, layout, true);
-  if (!loc) return;
-  const { parent: dir, filename } = loc;
+  const buf = await resp.arrayBuffer();
+  if (buf.byteLength === 0) return false;
 
-  let rangeStart = 0;
-  let rangeEnd = data.byteLength - 1;
-  let totalSize = 0;
+  const ct = resp.headers.get("Content-Type");
 
-  const contentRange = response.headers.get("Content-Range");
-  if (contentRange) {
-    const m = contentRange.match(/bytes (\d+)-(\d+)\/(\d+|\*)/);
-    if (m) {
-      rangeStart = parseInt(m[1], 10);
-      rangeEnd = parseInt(m[2], 10);
-      if (m[3] !== "*") totalSize = parseInt(m[3], 10);
-    }
+  if (resp.status === 200) {
+    // Server ignored the Range — body is the whole file from offset 0.
+    await store.writeRange(key, 0, buf);
+    await store.setMeta(key, {
+      totalSize: buf.byteLength,
+      contentType: ct ?? undefined,
+    });
+    return true;
   }
 
-  if (totalSize === 0 && response.status === 200) {
-    totalSize = data.byteLength;
+  let writeStart = start;
+  const contentRange = resp.headers.get("Content-Range");
+  const m = contentRange?.match(/bytes (\d+)-(\d+)\/(\d+|\*)/);
+  if (m) {
+    writeStart = parseInt(m[1], 10);
+    if (m[3] !== "*") await store.setMeta(key, { totalSize: parseInt(m[3], 10) });
   }
+  await store.writeRange(key, writeStart, buf);
+  if (ct) await store.setMeta(key, { contentType: ct });
+  return true;
+}
 
-  const handle = await dir.getFileHandle(filename, { create: true });
-  const writable = await handle.createWritable({ keepExistingData: true });
-  if (rangeStart > 0) await writable.seek(rangeStart);
-  await writable.write(data);
-  await writable.close();
-
-  const existingMeta = await readMetaFromDir(dir, filename);
-  const existingRanges: [number, number][] = existingMeta?.ranges ?? [];
-  existingRanges.push([rangeStart, rangeEnd]);
-  const merged = mergeRanges(existingRanges);
-
-  const ct =
-    response.headers.get("Content-Type") ??
-    existingMeta?.contentType ??
-    DEFAULT_CONTENT_TYPE;
-  const ts = Math.max(totalSize, existingMeta?.totalSize ?? 0);
-
-  const metaHandle = await dir.getFileHandle(filename + ".meta", {
-    create: true,
-  });
-  const metaWritable = await metaHandle.createWritable();
-  await metaWritable.write(
-    JSON.stringify({ totalSize: ts, contentType: ct, ranges: merged }),
-  );
-  await metaWritable.close();
+/** Discover the resource's total size via a `bytes=0-0` probe. */
+async function discoverTotalSize(url: string): Promise<number | null> {
+  let resp: Response;
+  try {
+    resp = await fetch(url, { headers: { Range: "bytes=0-0" } });
+  } catch {
+    return null;
+  }
+  const contentRange = resp.headers.get("Content-Range");
+  const m = contentRange?.match(/\/(\d+)\s*$/);
+  if (m) return parseInt(m[1], 10);
+  if (resp.status === 200) {
+    const cl = resp.headers.get("Content-Length");
+    if (cl) return parseInt(cl, 10);
+  }
+  return null;
 }
 
 // ── Generic storage serving ─────────────────────────────────────────────
@@ -343,25 +268,32 @@ async function serveFromGenericStorage(
 
 /**
  * Create a `fetch` event handler for a Service Worker that serves responses
- * from the cache. The SW is a **read-only serving layer** — all write/strategy
- * decisions are made by the main-thread `MediaCache` instance.
+ * from the cache.
  *
- * Supports multiple storage backends:
+ * Two serving paths, in priority order:
  *
- * - **Cache API** (default): Uses native `caches.match()` for zero-copy serving.
- * - **Generic storage**: Any `SWStorageAdapter` — reads via `.read()`, wraps in Response.
- * - **OPFS Range**: Serves video byte ranges via `File.slice()`.
+ * - **Range serving** (`rangeStorage`): manifest-driven `206 Partial Content`
+ *   over a `RangeStore` on any worker-visible adapter (OPFS, IndexedDB, Cache
+ *   API, custom). Serves cached bytes and **fills** missing ranges from the
+ *   network as the player seeks (serve-and-fill). Only keys registered by the
+ *   main thread's `cache.stream()` are served; a bare `<video src>` that was
+ *   never streamed passes through to the network uncached.
+ * - **Blob serving** (`storage` / `cacheName`): images and small files served
+ *   read-only via the generic adapter (`.read()`) or the native Cache API
+ *   (`caches.match()`); writes/strategy stay on the main-thread `MediaCache`.
  *
- * On cache miss the handler falls through to the network. The main thread's
- * strategy engine (`cache.get()`, `cache.prefetch()`) handles writing to
- * storage with full metadata, TTL, eviction, and plugin support.
+ * On a miss the handler falls through to the network.
  *
  * ```ts
  * import { createMediaCacheSWHandler } from "media-cache/sw";
+ * import { OPFSStorageAdapter } from "media-cache/web";
  *
  * const handler = createMediaCacheSWHandler({
  *   cacheName: "media-cache",
- *   urlPatterns: [/^https:\/\/cdn\.example\.com/],
+ *   rangeStorage: {
+ *     adapter: () => new OPFSStorageAdapter({ directoryName: "mc-video" }),
+ *     resolveKey: (url) => new URL(url).pathname,
+ *   },
  * });
  *
  * self.addEventListener("fetch", handler);
@@ -447,69 +379,40 @@ export function createMediaCacheSWHandler(
     // Deny-list: if the URL matches an exclude pattern, let it through to the network
     if (excludePatterns && excludePatterns.length > 0 && matchesPatterns(cleanUrl, excludePatterns)) return;
 
-    // Path 1: OPFS Range serving for video (with optional stream-while-cache)
-    if (
-      inst.rangeStorage &&
-      matchesPatterns(cleanUrl, inst.rangeStorage.urlPatterns)
-    ) {
-      if (inst.rangeStorage.enableStreamCache) {
-        const currentRangeStorage = inst.rangeStorage;
-        let bgResolve!: () => void;
-        const bgDone = new Promise<void>((r) => (bgResolve = r));
+    const rangeEligible =
+      !!inst.rangeStorage &&
+      matchesPatterns(cleanUrl, inst.rangeStorage.urlPatterns);
 
-        event.respondWith(
-          handleRangeRequest(event, currentRangeStorage, cleanUrl).then(async (cached) => {
-            if (cached) {
-              bgResolve();
-              return cached;
-            }
-            const networkResp = await fetch(cleanRequest);
-            if (networkResp.ok || networkResp.status === 206) {
-              writeRangeToOPFS(
-                networkResp.clone(),
-                cleanUrl,
-                currentRangeStorage,
-              )
-                .catch(() => {})
-                .finally(bgResolve);
-            } else {
-              bgResolve();
-            }
-            return networkResp;
-          }),
-        );
-        event.waitUntil(bgDone);
-      } else {
-        event.respondWith(
-          handleRangeRequest(event, inst.rangeStorage, cleanUrl).then((response) => {
-            if (response) return response;
-            return fetch(cleanRequest);
-          }),
-        );
-      }
-      return;
-    }
+    // Routing filter for the generic/Cache-API path. When __mc was present we
+    // already resolved the instance — skip urlPatterns. When __mc is absent,
+    // apply urlPatterns. Range-eligible requests are always handled (the range
+    // serving falls back to this same generic/cache/network logic on a miss).
+    const genericEligible =
+      !!instanceName || matchesPatterns(cleanUrl, urlPatterns);
 
-    // Path 2: Generic storage or Cache API serving (images, small files)
-    // When __mc was present we already resolved the instance — skip urlPatterns.
-    // When __mc is absent, apply urlPatterns as the routing filter.
-    if (!instanceName && !matchesPatterns(cleanUrl, urlPatterns)) return;
+    if (!rangeEligible && !genericEligible) return;
 
     const cacheKey = inst.resolveKey(cleanUrl);
+    const rangeStorage = inst.rangeStorage;
 
-    if (inst.storage) {
-      event.respondWith(
-        serveFromGenericStorage(inst.storage, cacheKey).then(
-          (response) => response ?? fetch(cleanRequest),
-        ),
-      );
-    } else {
-      event.respondWith(
-        caches.open(inst.cacheName).then(async (cacheStore) => {
-          const cached = await cacheStore.match(keyToUrl(cacheKey));
-          return cached ?? fetch(cleanRequest);
-        }),
-      );
-    }
+    event.respondWith(
+      (async (): Promise<Response> => {
+        // Path 1: manifest-driven Range serving (serve-and-fill). Returns null
+        // when the key has no streaming manifest — fall through, never auto-cache.
+        if (rangeEligible && rangeStorage) {
+          const ranged = await serveRangeIfManifest(event, rangeStorage, cleanUrl);
+          if (ranged) return ranged;
+        }
+
+        // Path 2: generic storage / Cache API serving (images, small files).
+        if (inst.storage) {
+          const response = await serveFromGenericStorage(inst.storage, cacheKey);
+          return response ?? fetch(cleanRequest);
+        }
+        const cacheStore = await caches.open(inst.cacheName);
+        const cached = await cacheStore.match(keyToUrl(cacheKey));
+        return cached ?? fetch(cleanRequest);
+      })(),
+    );
   };
 }

@@ -1,6 +1,25 @@
-import { describe, it, expect, beforeEach } from "vitest";
-import { RangeStore } from "../range-store.js";
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import {
+  RangeStore,
+  resolveEvictionGranularity,
+} from "../range-store.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
+
+/** A KV adapter with no writeAt/readAt — exercises the RMW segment path. */
+class KvOnlyAdapter extends MemoryStorageAdapter {
+  writeAt = undefined as any;
+  readAt = undefined as any;
+}
+
+function bytes(...vals: number[]): ArrayBuffer {
+  return new Uint8Array(vals).buffer as ArrayBuffer;
+}
+
+function ramp(len: number, base = 0): ArrayBuffer {
+  const a = new Uint8Array(len);
+  for (let i = 0; i < len; i++) a[i] = (base + i) & 0xff;
+  return a.buffer as ArrayBuffer;
+}
 
 describe("RangeStore", () => {
   let storage: MemoryStorageAdapter;
@@ -103,5 +122,210 @@ describe("RangeStore", () => {
     await store.writeRange("file", 0, new ArrayBuffer(50));
     const result = await store.assembleFile("file", 100);
     expect(result).toBeNull();
+  });
+
+  it("reads a sub-range spanning two adjacent fragments", async () => {
+    await store.writeRange("file", 0, new Uint8Array([0, 1, 2, 3, 4]).buffer as ArrayBuffer);
+    await store.writeRange("file", 5, new Uint8Array([5, 6, 7, 8, 9]).buffer as ArrayBuffer);
+
+    // 3..7 crosses the 0-5 / 5-10 fragment boundary
+    const sub = await store.readRange("file", 3, 7);
+    expect(sub).not.toBeNull();
+    expect(new Uint8Array(sub!)).toEqual(new Uint8Array([3, 4, 5, 6]));
+  });
+
+  it("records fragments in the manifest", async () => {
+    await store.writeRange("file", 0, new ArrayBuffer(100));
+    await store.writeRange("file", 200, new ArrayBuffer(50));
+
+    const manifest = await store.getManifest("file");
+    expect(manifest.fragments).toEqual([
+      { start: 0, end: 100 },
+      { start: 200, end: 250 },
+    ]);
+    expect(manifest.ranges).toEqual([
+      { start: 0, end: 100 },
+      { start: 200, end: 250 },
+    ]);
+  });
+
+  it("setMeta / getMeta fold totalSize + contentType into the manifest", async () => {
+    await store.writeRange("file", 0, new ArrayBuffer(100));
+    await store.setMeta("file", { totalSize: 5000, contentType: "video/mp4" });
+
+    expect(await store.getMeta("file")).toEqual({
+      totalSize: 5000,
+      contentType: "video/mp4",
+    });
+
+    // A subsequent range write must preserve the meta.
+    await store.writeRange("file", 100, new ArrayBuffer(100));
+    const manifest = await store.getManifest("file");
+    expect(manifest.totalSize).toBe(5000);
+    expect(manifest.contentType).toBe("video/mp4");
+    expect(manifest.fragments.length).toBe(2);
+  });
+
+  it("deleteRange drops the matching fragment from the manifest", async () => {
+    await store.writeRange("file", 0, new ArrayBuffer(100));
+    await store.writeRange("file", 100, new ArrayBuffer(100));
+
+    await store.deleteRange("file", 0, 100);
+
+    const manifest = await store.getManifest("file");
+    expect(manifest.fragments).toEqual([{ start: 100, end: 200 }]);
+    expect(manifest.ranges).toEqual([{ start: 100, end: 200 }]);
+  });
+
+  it("records mode=chunked in the manifest by default", async () => {
+    await store.writeRange("file", 0, new ArrayBuffer(10));
+    const manifest = await store.getManifest("file");
+    expect(manifest.mode).toBe("chunked");
+  });
+});
+
+describe("RangeStore — segmented mode", () => {
+  let storage: MemoryStorageAdapter;
+  let store: RangeStore;
+  const SEG = 16;
+
+  beforeEach(() => {
+    storage = new MemoryStorageAdapter();
+    store = new RangeStore(storage, undefined, {
+      mode: "segmented",
+      segmentSize: SEG,
+    });
+  });
+
+  it("round-trips a write that spans multiple segments", async () => {
+    // 40 bytes over 16-byte segments → segments 0,1,2
+    await store.writeRange("v", 0, ramp(40));
+    const out = await store.readRange("v", 0, 40);
+    expect(out).not.toBeNull();
+    expect(new Uint8Array(out!)).toEqual(new Uint8Array(ramp(40)));
+
+    const manifest = await store.getManifest("v");
+    expect(manifest.mode).toBe("segmented");
+    expect(manifest.segments).toEqual([0, 1, 2]);
+    expect(manifest.segmentSize).toBe(SEG);
+    // The physical blobs are per-segment, not per-range.
+    expect(await storage.read("v:seg:0")).not.toBeNull();
+    expect(await storage.read("v:seg:2")).not.toBeNull();
+  });
+
+  it("reads a sub-range crossing a segment boundary", async () => {
+    await store.writeRange("v", 0, ramp(40));
+    const sub = await store.readRange("v", 10, 22);
+    expect(new Uint8Array(sub!)).toEqual(new Uint8Array(ramp(12, 10)));
+  });
+
+  it("fills partial segments across two separate writes", async () => {
+    await store.writeRange("v", 0, ramp(8)); // first half of seg 0
+    await store.writeRange("v", 8, ramp(8, 8)); // second half of seg 0
+    const out = await store.readRange("v", 0, 16);
+    expect(new Uint8Array(out!)).toEqual(new Uint8Array(ramp(16)));
+    expect((await store.getManifest("v")).segments).toEqual([0]);
+  });
+
+  it("works on a KV-only adapter via read-modify-write", async () => {
+    const kv = new KvOnlyAdapter();
+    const s = new RangeStore(kv, undefined, { mode: "segmented", segmentSize: SEG });
+    await s.writeRange("v", 4, ramp(8, 4)); // partial fill of seg 0 at offset 4
+    const out = await s.readRange("v", 4, 12);
+    expect(new Uint8Array(out!)).toEqual(new Uint8Array(ramp(8, 4)));
+  });
+
+  it("deleteRange evicts whole segments inside the range", async () => {
+    await store.writeRange("v", 0, ramp(48)); // segments 0,1,2
+    await store.deleteRange("v", 0, 16); // drop segment 0
+
+    expect(await storage.read("v:seg:0")).toBeNull();
+    expect(await storage.read("v:seg:1")).not.toBeNull();
+
+    const manifest = await store.getManifest("v");
+    expect(manifest.segments).toEqual([1, 2]);
+    const map = await store.getRangeMap("v");
+    expect(map.contains(0, 16)).toBe(false);
+    expect(map.contains(16, 48)).toBe(true);
+  });
+
+  it("deleteAll removes every segment blob and the manifest", async () => {
+    await store.writeRange("v", 0, ramp(48));
+    await store.deleteAll("v");
+    expect(await storage.read("v:seg:0")).toBeNull();
+    expect(await storage.read("v:seg:2")).toBeNull();
+    expect((await store.getRangeMap("v")).isEmpty()).toBe(true);
+  });
+});
+
+describe("RangeStore — sparse mode", () => {
+  let storage: MemoryStorageAdapter;
+  let store: RangeStore;
+
+  beforeEach(() => {
+    storage = new MemoryStorageAdapter();
+    store = new RangeStore(storage, undefined, { mode: "sparse" });
+  });
+
+  it("writes to a single file and reads back a sub-range", async () => {
+    await store.writeRange("v", 0, ramp(20));
+    await store.writeRange("v", 20, ramp(20, 20));
+
+    const out = await store.readRange("v", 15, 25);
+    expect(new Uint8Array(out!)).toEqual(new Uint8Array(ramp(10, 15)));
+
+    const manifest = await store.getManifest("v");
+    expect(manifest.mode).toBe("sparse");
+    // Single physical file at the bare key, no :range:/:seg: blobs.
+    expect(await storage.read("v")).not.toBeNull();
+    expect(await storage.read("v:seg:0")).toBeNull();
+  });
+
+  it("returns null for an uncached gap", async () => {
+    await store.writeRange("v", 0, ramp(10));
+    expect(await store.readRange("v", 20, 30)).toBeNull();
+  });
+
+  it("deleteAll removes the single file and manifest", async () => {
+    await store.writeRange("v", 0, ramp(10));
+    await store.deleteAll("v");
+    expect(await storage.read("v")).toBeNull();
+    expect((await store.getRangeMap("v")).isEmpty()).toBe(true);
+  });
+
+  it("falls back to chunked on writeAt-less adapters", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const kv = new KvOnlyAdapter();
+    const s = new RangeStore(kv, undefined, { mode: "sparse" });
+
+    // No throw: the requested sparse mode degrades to chunked.
+    expect(s.effectiveMode).toBe("chunked");
+    await s.writeRange("v", 0, ramp(10));
+
+    const manifest = await s.getManifest("v");
+    expect(manifest.mode).toBe("chunked");
+    // Chunked stores fragment blobs, not a single sparse file.
+    expect(manifest.fragments.length).toBeGreaterThan(0);
+    const out = await s.readRange("v", 0, 10);
+    expect(new Uint8Array(out!)).toEqual(new Uint8Array(ramp(10)));
+    warn.mockRestore();
+  });
+});
+
+describe("resolveEvictionGranularity", () => {
+  it("chunked/segmented default to chunk and honour video", () => {
+    expect(resolveEvictionGranularity("chunked")).toBe("chunk");
+    expect(resolveEvictionGranularity("segmented")).toBe("chunk");
+    expect(resolveEvictionGranularity("chunked", "video")).toBe("video");
+    expect(resolveEvictionGranularity("segmented", "chunk")).toBe("chunk");
+  });
+
+  it("sparse forces video and warns when chunk is requested", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(resolveEvictionGranularity("sparse")).toBe("video");
+    expect(warn).not.toHaveBeenCalled();
+    expect(resolveEvictionGranularity("sparse", "chunk")).toBe("video");
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
   });
 });

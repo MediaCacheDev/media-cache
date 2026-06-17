@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import { createMediaCacheSWHandler } from "media-cache/sw";
+import { OPFSStorageAdapter } from "media-cache/web";
 
 declare const self: ServiceWorkerGlobalScope;
 
@@ -7,7 +8,7 @@ const handler = createMediaCacheSWHandler({
   cacheName: "e2e-sw-test",
   resolveKey: (url: string) => new URL(url).pathname,
   rangeStorage: {
-    directoryName: "e2e-range-test",
+    adapter: () => new OPFSStorageAdapter({ directoryName: "e2e-range-test" }),
     urlPatterns: [/\/range-video\//],
     resolveKey: (url: string) => new URL(url).pathname,
   },

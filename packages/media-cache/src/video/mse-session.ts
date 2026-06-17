@@ -45,6 +45,12 @@ export interface VideoSessionConfig {
    * Falls back to `cache.videoPrefetch.prefetchSeconds`.
    */
   prefetchSeconds?: number;
+  /**
+   * Sliding buffer-ahead window in ms during streaming — how far ahead of the
+   * playhead to keep cached. Falls back to `cache.videoPrefetch.bufferAheadMs`,
+   * then 10000 (10s).
+   */
+  bufferAheadMs?: number;
   /** Download mode: 'progressive' streams sequentially, 'full' downloads entire file. Falls back to cache config. */
   downloadMode?: "progressive" | "full";
   /** Stop downloading when user pauses (default: false — continues in background). */
@@ -61,6 +67,14 @@ export interface VideoSessionConfig {
   teeSeconds?: number;
   /** Pass a pre-created TeeBuffer instead of creating a new one internally. */
   teeBuffer?: TeeBuffer;
+  /**
+   * Physical on-disk shape for stored ranges. Falls back to the cache-level
+   * `videoStorageMode` default, then `"chunked"`. Keep this in sync with the
+   * mode used by `cache.stream()` so warm + feed write the same shape.
+   */
+  videoStorageMode?: import("../types.js").VideoStorageMode;
+  /** Stored segment-file size for `videoStorageMode: "segmented"` (bytes). */
+  segmentSize?: number;
   /** Cache strategy. When "cache-only", network fetches are skipped (offline mode). */
   strategy?: CacheStrategy;
   /**
@@ -250,7 +264,7 @@ export function createVideoSession(
   const prefetchBytes = sessionBytes ?? cacheBytes;
   const prefetchSeconds =
     prefetchBytes != null ? undefined : (sessionSeconds ?? cacheSeconds);
-  const bufferAheadMs = vpDefaults?.bufferAheadMs ?? 10_000;
+  const bufferAheadMs = config.bufferAheadMs ?? vpDefaults?.bufferAheadMs ?? 10_000;
   const downloadMode = config.downloadMode ?? vpDefaults?.downloadMode ?? "progressive";
 
   if (typeof MediaSource === "undefined") {
@@ -263,7 +277,10 @@ export function createVideoSession(
   const tee = config.teeBuffer ?? new TeeBuffer({
     defaultCapacity: teeCapacity ?? 2 * 1024 * 1024,
   });
-  const rangeStore = new RangeStore(storage, tee);
+  const rangeStore = new RangeStore(storage, tee, {
+    mode: config.videoStorageMode ?? cacheInstance._config?.videoStorageMode,
+    segmentSize: config.segmentSize,
+  });
   const emitter = new CacheEventEmitter();
   let teeResized = false;
   let chunkCounter = 0;
