@@ -57,12 +57,49 @@ export interface SWRangeStorageConfig {
    * Map request URL to the cache key. **Must** produce the same key the main
    * thread used with `cache.stream()`. Default: identity.
    *
+   * Note: when `handle.src` carries a `?__mck=<key>` tag (custom cache key or a
+   * URL-less signed stream), that key wins over `resolveKey` — the SW routes by
+   * the page-supplied key directly.
+   *
    * Common override:
    * ```ts
    * resolveKey: (url) => new URL(url).pathname
    * ```
    */
   resolveKey?: (url: string) => string;
+  /**
+   * Cache-level signed-URL resolver. Used to (re)mint the real fetch URL for a
+   * key whose `src` is decoupled from the origin (signed/URL-less streams) when
+   * the SW must fill a missing range and the manifest-persisted URL is absent or
+   * expired/`403`. Receives the cache key, so it covers **dynamic keys** without
+   * init-time enumeration.
+   *
+   * Optional: when the whole file is pre-warmed by the page (no SW network
+   * fetches) or the page-persisted manifest URL is still valid, no SW resolver
+   * is needed. Same `SignedUrlResolver` shape as the page's `cache.stream()`.
+   */
+  resolveSignedUrl?: import("../types.js").SignedUrlResolver;
+  /**
+   * Per-key signed-URL resolvers — checked **before** {@link resolveSignedUrl}.
+   * For statically-known keys whose refresh *logic* differs (e.g. a different
+   * backend). Dynamic keys belong on `resolveSignedUrl` (it receives the key).
+   */
+  resolveSignedUrlByKey?: Record<
+    string,
+    import("../types.js").SignedUrlResolver
+  >;
+  /**
+   * Opt-in **client round-trip** fallback (last resort). When `true` and no
+   * SW-side resolver can refresh an expired/`403` URL, the SW asks the owning
+   * page to run its resolver via `postMessage` — covering (a) item-scoped
+   * resolvers passed to `cache.stream({ resolveSignedUrl })` and (b) the
+   * cache-level `resolveSignedUrl` when you'd rather define it only on the page.
+   *
+   * Requires a live controlling client (impossible for clientless
+   * background/push fetches — those still need an SW-side resolver) and the page
+   * to have called `connectSignedUrlBridge(cache)`. Default: `false`.
+   */
+  clientResolveFallback?: boolean;
 }
 
 /**

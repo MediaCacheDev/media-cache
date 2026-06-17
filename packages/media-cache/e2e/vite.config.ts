@@ -183,6 +183,61 @@ function requestCounterPlugin(): Plugin {
             return;
           }
 
+          // ── Signed VIDEO: range-aware + token-gated (/cdn/svideo/*?size=N&token=X) ──
+          // 403 when the token is missing/`expired`/`bad`; otherwise serves
+          // deterministic range-aware bytes (byte[i] === i & 0xff), exactly like
+          // /cdn/video/ but behind a signature. Used to exercise signed-URL
+          // resolvers on the streaming (RangeManifest) path — page (MSE) and SW.
+          // The full request URL (incl. ?token=) is recorded in the request log
+          // so tests can assert *which* resolver tier minted the URL.
+          if (parsed.pathname.startsWith("/cdn/svideo/")) {
+            const token = parsed.searchParams.get("token");
+            if (!token || token === "expired" || token === "bad") {
+              const body = JSON.stringify({ error: "signature invalid" });
+              res.writeHead(403, {
+                "Content-Type": "application/json",
+                "Content-Length": String(Buffer.byteLength(body)),
+              });
+              res.end(body);
+              return;
+            }
+            const totalSize = Math.min(
+              parseInt(parsed.searchParams.get("size") ?? "131072", 10),
+              4 * 1024 * 1024,
+            );
+            const ct = parsed.searchParams.get("ct") ?? "video/mp4";
+            const rangeHeader = req.headers.range;
+            if (rangeHeader) {
+              const m = rangeHeader.match(/^bytes=(\d*)-(\d*)$/);
+              if (m) {
+                let start = m[1] !== "" ? parseInt(m[1], 10) : 0;
+                let end = m[2] !== "" ? parseInt(m[2], 10) : totalSize - 1;
+                start = Math.max(0, Math.min(start, totalSize - 1));
+                end = Math.max(start, Math.min(end, totalSize - 1));
+                const len = end - start + 1;
+                const chunk = Buffer.alloc(len);
+                for (let i = 0; i < len; i++) chunk[i] = (start + i) & 0xff;
+                res.writeHead(206, {
+                  "Content-Type": ct,
+                  "Content-Length": String(len),
+                  "Content-Range": `bytes ${start}-${end}/${totalSize}`,
+                  "Accept-Ranges": "bytes",
+                });
+                res.end(chunk);
+                return;
+              }
+            }
+            const body = Buffer.alloc(totalSize);
+            for (let i = 0; i < totalSize; i++) body[i] = i & 0xff;
+            res.writeHead(200, {
+              "Content-Type": ct,
+              "Content-Length": String(totalSize),
+              "Accept-Ranges": "bytes",
+            });
+            res.end(body);
+            return;
+          }
+
           const cc = parsed.searchParams.get("cc") ?? "max-age=3600";
           const etag = parsed.searchParams.get("etag");
 

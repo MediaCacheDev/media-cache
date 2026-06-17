@@ -26,6 +26,7 @@ import { CacheEventEmitter } from "../event-emitter.js";
 import { RangeStore, resolveEvictionGranularity } from "../range-store.js";
 import { TeeBuffer } from "../tee-buffer.js";
 import { resolveCacheKey } from "../cache-key.js";
+import { buildStreamSrc } from "../stream-tags.js";
 import { createStreamingSession } from "./streaming-cache.js";
 import type { VideoSession } from "./mse-session.js";
 import type { PlaybackController } from "./playback-controller.js";
@@ -34,14 +35,47 @@ import { createNamespacedLogger } from "../log.js";
 const log = createNamespacedLogger("stream");
 
 /**
- * Build a {@link StreamHandle} for `url`. Used to back `cache.stream()`.
+ * Build a {@link StreamHandle} for a video.
+ *
+ * `url` is the real (logical) stream URL for a regular video, or `null` for a
+ * **URL-less** signed stream — in which case `options.cacheKey` +
+ * `options.resolveSignedUrl` (or `cache._config.resolveSignedUrl`) drive
+ * fetching and `handle.src` is synthesized. Used to back `cache.stream()`.
  */
 export function createStream(
   cache: MediaCache,
-  url: string,
+  url: string | null,
   options: StreamOptions = {},
 ): StreamHandle {
-  const key = resolveCacheKey(url, options, cache._config);
+  const key = resolveCacheKey(url ?? "", options, cache._config);
+
+  // Signed-URL resolver: per-call (`item` scope) wins over the cache-level
+  // default (`cache` scope). Persisted scope lets a controlling SW route a
+  // refresh to the matching tier.
+  const resolveSignedUrl = options.resolveSignedUrl ?? cache._config?.resolveSignedUrl;
+  const resolverScope: "item" | "cache" | undefined = options.resolveSignedUrl
+    ? "item"
+    : cache._config?.resolveSignedUrl
+      ? "cache"
+      : undefined;
+
+  // Register a per-call (item-scoped) resolver so a controlling SW can refresh
+  // it via the client round-trip bridge when it can't mint the URL itself.
+  if (options.resolveSignedUrl) {
+    cache._registerSignedUrlResolver(key, options.resolveSignedUrl);
+  }
+
+  // `handle.src` is the value bound to a plain `<video src>` on the SW path.
+  // - regular video, URL-keyed → the URL itself (unchanged);
+  // - regular video, custom cacheKey → URL + `?__mck=<key>` so the SW routes by
+  //   key, not by URL;
+  // - URL-less signed video → a synthetic same-origin `/__mc-stream?__mck=<key>`.
+  // The real (volatile) signed URL never enters the DOM.
+  const tagKey = options.cacheKey != null;
+  const handleSrc = buildStreamSrc(url, key, tagKey);
+  // Logical URL used for metadata/registration and the non-SW native fallback.
+  // For URL-less streams there is no real URL; fall back to the synthetic src.
+  const logicalUrl = url ?? handleSrc;
 
   const mode: VideoStorageMode =
     options.videoStorageMode ?? cache._config?.videoStorageMode ?? "chunked";
@@ -52,7 +86,7 @@ export function createStream(
 
   // Register the streamed resource as a first-class parent cache entry so it
   // obeys the same TTL / tags / pinned / eviction rules as a get() entry.
-  cache._registerStream(key, url, { ...options, evictionGranularity: granularity });
+  cache._registerStream(key, logicalUrl, { ...options, evictionGranularity: granularity });
 
   const tee = new TeeBuffer({ defaultCapacity: 2 * 1024 * 1024 });
   const rangeStore = new RangeStore(cache._storage, tee, {
@@ -102,14 +136,16 @@ export function createStream(
 
   const emitter = new CacheEventEmitter();
   let chunkCounter = 0;
-  const session = createStreamingSession(key, url, rangeStore, fetcher, emitter, {
+  const session = createStreamingSession(key, logicalUrl, rangeStore, fetcher, emitter, {
     probeSize: options.probeSize,
     prefetchWindowMs: options.prefetchWindowMs,
     headers: options.headers ?? cache._config?.headers,
     credentials: options.credentials ?? cache._config?.credentials,
     strategy,
+    resolveSignedUrl,
+    resolverScope,
     onRangeWritten(parentKey, start, end) {
-      cache._registerVideoChunk(parentKey, url, start, end, chunkCounter++);
+      cache._registerVideoChunk(parentKey, logicalUrl, start, end, chunkCounter++);
       void emitProgress();
     },
   });
@@ -123,7 +159,7 @@ export function createStream(
     try {
       await session.requestRange(0, 1);
     } catch (err) {
-      log.warn(`head probe failed for "${url}":`, String(err));
+      log.warn(`head probe failed for "${logicalUrl}":`, String(err));
       emit("error", { type: "error", error: err as Error, phase: "cache" });
       throw err;
     }
@@ -143,7 +179,7 @@ export function createStream(
         await session.requestForTime(0, options.prefetchSeconds * 1000);
       }
     } catch (err) {
-      log.warn(`head prefetch failed for "${url}":`, String(err));
+      log.warn(`head prefetch failed for "${logicalUrl}":`, String(err));
       emit("error", { type: "error", error: err as Error, phase: "cache" });
       throw err;
     }
@@ -172,14 +208,14 @@ export function createStream(
       // the browser (or the controlling SW) serve `<video src>`. We still wire
       // a native controller so handle.play()/pause()/seek() work.
       attached = true;
-      video.src = url;
+      video.src = handleSrc;
       controller = createPlaybackController(video, {});
       return null;
     }
 
     attached = true;
     const { createVideoSession } = await import("./mse-session.js");
-    const vs = createVideoSession(url, {
+    const vs = createVideoSession(logicalUrl, {
       cache,
       fetcher: options.fetcher,
       mimeType: options.mimeType,
@@ -187,6 +223,8 @@ export function createStream(
       strategy,
       headers: options.headers,
       credentials: options.credentials,
+      resolveSignedUrl,
+      resolverScope,
       chunkSize: options.chunkSize,
       prefetchBytes: options.prefetchBytes,
       prefetchSeconds: options.prefetchSeconds,
@@ -231,7 +269,7 @@ export function createStream(
 
   return {
     key,
-    src: url,
+    src: handleSrc,
     serviceWorker: cache.isServiceWorkerControlled,
     storageMode: rangeStore.effectiveMode,
     get totalSize() {

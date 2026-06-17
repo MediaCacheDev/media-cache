@@ -2,6 +2,7 @@ import { OPFSStorageAdapter, CacheApiStorageAdapter, IndexedDBStorageAdapter } f
 import {
   registerMediaCacheSW,
   isServiceWorkerControlling,
+  connectSignedUrlBridge,
 } from "media-cache/sw-register";
 import { createMediaCache } from "media-cache/core";
 import { RangeStore } from "../src/range-store.js";
@@ -25,6 +26,18 @@ declare global {
     registerTestSW: () => Promise<ServiceWorkerRegistration>;
     registerSW: (scriptUrl: string) => Promise<ServiceWorkerRegistration>;
     isServiceWorkerControlling: () => boolean;
+    connectSignedUrlBridge: typeof connectSignedUrlBridge;
+    seedRangeManifest: (
+      dirName: string,
+      key: string,
+      meta: {
+        totalSize?: number;
+        contentType?: string;
+        signedUrl?: string;
+        signedUrlExpiresAt?: number;
+        resolverScope?: "item" | "cache";
+      },
+    ) => Promise<void>;
     writeOPFSVideoFile: (
       key: string,
       data: ArrayBuffer,
@@ -65,6 +78,26 @@ window.registerSW = (scriptUrl: string) =>
   });
 
 window.isServiceWorkerControlling = isServiceWorkerControlling;
+window.connectSignedUrlBridge = connectSignedUrlBridge;
+
+/**
+ * Seed a streaming `RangeStore` manifest (no body bytes) directly into an OPFS
+ * directory the SW reads from. Lets SW-side signed-URL resolver tiers be tested
+ * in isolation: the manifest carries `totalSize` (+ optional `resolverScope` /
+ * persisted signed URL) but no cached ranges, so every range the SW serves is a
+ * miss that forces a network fill through its resolver chain.
+ */
+window.seedRangeManifest = async (dirName, key, meta) => {
+  const adapter = new OPFSStorageAdapter({ directoryName: dirName });
+  const store = new RangeStore(adapter);
+  await store.setMeta(key, {
+    totalSize: meta.totalSize,
+    contentType: meta.contentType ?? "video/mp4",
+    signedUrl: meta.signedUrl,
+    signedUrlExpiresAt: meta.signedUrlExpiresAt,
+    resolverScope: meta.resolverScope,
+  });
+};
 
 /**
  * Seed a streaming video into OPFS for SW Range serving tests.

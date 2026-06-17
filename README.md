@@ -45,7 +45,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
 - [Service Worker](#service-worker)
   - [Setup](#setup-3-steps)
   - [Enriched DownloadHandle (SW-aware)](#enriched-downloadhandle-sw-aware)
-  - [SW Range Video Serving (OPFS)](#sw-range-video-serving-opfs)
+  - [SW Range Video Serving (serve-and-fill)](#sw-range-video-serving-serve-and-fill)
   - [Multiple Cache Instances (SW Routing)](#multiple-cache-instances-sw-routing)
   - [Building an Offline PWA](#building-an-offline-pwa)
 - [Offline Mobile Apps](#offline-mobile-apps)
@@ -55,6 +55,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
 - [TTL & Cache Headers](#ttl--cache-headers)
 - [Inline Video Player (Capacitor / Ionic)](#inline-video-player-capacitor--ionic)
 - [Video Streaming](#video-streaming)
+  - [Web — `cache.stream()` (MSE + Service Worker)](#web--cachestream-mse--service-worker-auto-selected)
   - [TeeBuffer — Zero-Copy Streaming](#teebuffer--zero-copy-streaming)
 - [HLS & DASH Streaming](#hls--dash-streaming)
 - [Video Prefetch Strategies](#video-prefetch-strategies)
@@ -75,6 +76,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
 - [Metrics & Observability](#metrics--observability)
 - [Retry & Network Reconnect](#retry--network-reconnect)
 - [Smart Resolve & Signed URLs](#smart-resolve--signed-urls)
+- [Custom Cache Keys & Signed URLs for Streamed Video](#custom-cache-keys--signed-urls-for-streamed-video)
 - [C API Reference](#c-api-reference)
 - [Repository Structure](#repository-structure)
 - [Building](#building)
@@ -2968,28 +2970,27 @@ When `storage` is provided, the handler reads via `storage.read(key)` and wraps 
 
 The SW is a **read-only serving layer** — on cache miss it falls through to the network. All caching decisions (strategy, TTL, eviction, metadata) are made by the main-thread `MediaCache` instance via `cache.get()` or `cache.prefetch()`. This keeps one source of truth for cache state and avoids orphan entries.
 
-### SW Range Video Serving (OPFS)
+### SW Range Video Serving (serve-and-fill)
 
-For progressive video files (MP4, WebM), the SW can serve Range requests directly from a single OPFS file using zero-copy `File.slice()`. This eliminates the need for MSE boilerplate — just set `<video src={url}>` and the browser handles buffering naturally.
+The Service Worker can serve `206 Partial Content` for streamed video straight from a `RangeStore` (over any persistent adapter — OPFS, IndexedDB, Cache API), filling any uncached byte ranges from the network as the player seeks (**serve-and-fill**). The page plays a plain `<video src>` — no MSE boilerplate, the browser buffers naturally.
 
-**How it works**: the main thread downloads video data into a single growing OPFS file. A `.meta` sidecar file stores `totalSize` and `contentType`. The SW intercepts Range requests, reads the OPFS file, and returns 206 Partial Content responses. If the requested range exceeds what has been cached so far, the SW falls through to the network. This enables stream-while-caching: playback can start immediately while the download continues in the background.
+**How it works**: the page registers a streaming manifest with [`cache.stream()`](#web--cachestream-mse--service-worker-auto-selected), which writes a single self-describing manifest into the `RangeStore` (cached-range map + `totalSize` + `contentType`, no `.meta` sidecar) and warms the head. The SW intercepts Range requests, reads the manifest, serves cached bytes, and fetches+persists any missing range from the network on demand. Warmed ranges survive reloads and replay offline.
 
-The close-and-reopen pattern makes progressive writes visible to the SW: after writing each chunk, the writable stream is closed (releasing the OPFS lock) so the SW can see the updated file. Overhead is negligible for typical chunk sizes (256KB-1MB).
+Serving is **manifest-driven**: the SW only range-serves a key once the page has registered a manifest for it. A bare `<video src>` that was never streamed falls straight through to the network and is never implicitly cached.
 
-**Add `rangeStorage` to your SW entry file:**
+**1. Configure `rangeStorage` in your SW entry file:**
 
 ```typescript
 import { createMediaCacheSWHandler } from "media-cache/sw";
-
 import { OPFSStorageAdapter } from "media-cache/web";
 
 const handler = createMediaCacheSWHandler({
   cacheName: "media-cache",
   rangeStorage: {
     // Worker-side adapter factory — any persistent adapter (OPFS, IndexedDB,
-    // Cache API, custom). Must point at the same store the page writes to.
+    // Cache API, custom). MUST point at the same store the page writes to.
     adapter: () => new OPFSStorageAdapter({ directoryName: "media-cache" }),
-    urlPatterns: [/\.mp4$/, /\.webm$/], // optional pre-filter; routing is manifest-driven
+    urlPatterns: [/\.mp4$/, /\.webm$/], // optional pre-filter; routing stays manifest-driven
     resolveKey: (url) => new URL(url).pathname,
   },
 });
@@ -3001,50 +3002,32 @@ self.addEventListener("activate", (e: any) =>
 );
 ```
 
-**Write the video file + metadata from the main thread:**
+**2. Stream from the main thread, then bind the handle to a plain `<video>`:**
 
 ```typescript
-import { OPFSStorageAdapter } from "media-cache/web";
-import { keyToFilename } from "media-cache/sw";
-
-const adapter = new OPFSStorageAdapter({ directoryName: "media-cache" });
-
-// Write video data (can be done progressively, chunk by chunk)
-await adapter.write(cacheKey, videoData);
-
-// Write .meta sidecar so the SW knows totalSize and contentType
-const root = await navigator.storage.getDirectory();
-const dir = await root.getDirectoryHandle("media-cache");
-const metaHandle = await dir.getFileHandle(keyToFilename(cacheKey) + ".meta", { create: true });
-const w = await metaHandle.createWritable();
-await w.write(JSON.stringify({ totalSize: 12345678, contentType: "video/mp4" }));
-await w.close();
+const handle = cache.stream("/videos/example.mp4", { prefetchSeconds: 3 });
+await handle.ready;          // manifest registered → the SW can serve this key
+video.src = handle.src;      // a same-origin URL the SW intercepts (no MSE)
 ```
 
-**Play with a plain `<video>` tag:**
+`cache.stream()` writes the manifest + warmed bytes into the same adapter the SW reads from, so the SW serves Range requests from cache and fills misses transparently. There is no longer any need to hand-write video files or `.meta` sidecars. (Without a controlling SW the *same* call auto-selects the MSE feed path instead — see [Web — `cache.stream()`](#web--cachestream-mse--service-worker-auto-selected).)
 
-```html
-<video src="/videos/example.mp4" controls></video>
-<!-- SW intercepts Range requests and serves from OPFS cache -->
-```
+### SW pull vs MSE feed
 
-### When to use SW Range vs MSE
+`cache.stream()` auto-selects between two consumers of the same `RangeStore` substrate. You rarely choose explicitly — register a SW and let it pick — but the trade-offs are:
 
-| Feature | SW Range + OPFS | MSE + RangeStore |
+| Aspect | SW pull (serve-and-fill) | MSE feed |
 |---|---|---|
-| Progressive playback | Yes (SW falls through for uncached ranges) | Yes (appendBuffer as chunks arrive) |
-| Chunk-level eviction | No (single file, all or nothing) | Yes (delete individual range fragments) |
-| Seeking during download | Limited to cached portion + network | Full (MSE handles it) |
-| Zero-copy serving | Yes (`File.slice()`) | No (read ArrayBuffer + appendBuffer) |
-| Code complexity | Minimal (`<video src>`) | Higher (createVideoSession, mimeType) |
-| Codec restrictions | Any format the browser supports | MSE codec limitations |
-| HLS/DASH support | No | Yes (via hls.js/dash.js segment caching) |
-| Offline replay | Yes | Yes |
+| Player wiring | plain `<video src>` | `MediaSource` object URL |
+| Needs a controlling Service Worker | Yes | No |
+| Storage adapters | persistent only (OPFS / IndexedDB / Cache API) | any, incl. in-memory |
+| Seeking during download | SW fills the gap from the network | MSE handles it |
+| Codec restrictions | any format the browser plays | MSE codec limits |
+| HLS / DASH | progressive only | yes (via hls.js / dash.js segment caching) |
+| Chunk-level eviction | yes (`chunked` / `segmented` modes) | yes |
+| Offline replay | yes | yes |
 
-**Recommendations:**
-- Use **SW Range** for product videos, hero backgrounds, tutorials, and any progressive MP4/WebM where simplicity and zero-copy performance matter.
-- Use **MSE + RangeStore** for large files needing chunk-level eviction, HLS/DASH adaptive streaming, or fine-grained seek during progressive download.
-- Both paths can coexist: configure `rangeStorage.urlPatterns` to match video URLs, and Cache API `urlPatterns` for images and other static resources.
+Both paths share one cache, so warmed bytes are reused across paths and reloads; you can mix them (e.g. SW pull for plain MP4/WebM, MSE for HLS/DASH).
 
 ### Multiple Cache Instances (SW Routing)
 
@@ -3832,6 +3815,46 @@ This optimization is implemented in the shared C++ core, so all platforms (iOS, 
 | **React Native** | `<CachedVideo>` | ExoPlayer / AVPlayer | Native views wrapping the above platform integrations |
 | **Flutter** | `CachedVideoPlayer` widget | ExoPlayer / AVPlayer (forked video_player) | `CacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS) → BlockingReader → TeeBuffer / RangeStore |
 | **Web** | `createVideoSession()` | MSE `<video>` | JS streaming cache → in-memory tee buffer / RangeStore → SourceBuffer |
+
+### Web — `cache.stream()` (MSE + Service Worker, auto-selected)
+
+`cache.stream()` is the single web entry point for stream-while-caching. One
+call returns a `StreamHandle` and **auto-selects the playback path**: when a
+Service Worker is controlling the page it uses the **SW serve-and-fill** path (a
+plain `<video src>` whose Range requests the SW serves `206` from a
+`RangeStore`, filling misses from the network); otherwise it uses the **MSE
+feed** path (the page feeds byte ranges into `MediaSource`). Both paths share one
+storage substrate — a `RangeStore` over any `StorageAdapter` (OPFS, IndexedDB,
+Cache API; MSE also supports in-memory) — and one set of transport controls and
+events, so the calling code is identical regardless of which path runs.
+
+```ts
+const handle = cache.stream("/api/media/manta.mp4", {
+  downloadMode: "progressive",   // or "full"
+  prefetchSeconds: 3,            // warm a few seconds of the head
+});
+
+await handle.ready;             // probed + manifest registered → serveable
+video.src = handle.src;         // MSE object URL, or SW synthetic/real src
+
+handle.on("cacheProgress", (e) => updateBar(e));
+handle.play();                  // play / pause / seek work on BOTH paths
+await handle.prefetched;        // initial head-warm finished (runs in background)
+```
+
+- **`handle.ready`** resolves once the stream is probed and its manifest is
+  registered (serveable); **`handle.prefetched`** resolves when the initial
+  head-warm completes — you do **not** wait for it before setting `video.src`.
+- **Transport + robustness** — `play()` / `pause()` / `seek()` plus stall
+  detection and seek recovery are available on the handle for both MSE and SW
+  paths (robustness logic only engages where MSE needs it).
+- **Storage modes** — `chunked`, `segmented`, or `sparse` (`sparse` requires a
+  random-access adapter such as OPFS; it degrades to `chunked` elsewhere).
+- **Custom cache keys + signed URLs** — stream by a stable key that is decoupled
+  from a volatile/signed URL on **both** paths (`cache.stream({ cacheKey,
+  resolveSignedUrl })`), including SW-side resolver tiers and an opt-in
+  `postMessage` client round-trip. See
+  [Custom Cache Keys & Signed URLs for Streamed Video](#custom-cache-keys--signed-urls-for-streamed-video).
 
 ---
 
@@ -6127,6 +6150,183 @@ How the cache uses it:
 5. If `signedUrlExpiresAt` lapses or the signed URL returns 403, the resolver is called again automatically.
 
 The same flow works through `store.resolve()` (which forwards `resolveSignedUrl` to `cache.get()` unchanged) and through every framework hook layered on top (`useCachedMedia`, `useCachedEntry`, the Capacitor / Flutter watchers, etc.). The resolver lives in JavaScript on every platform — on RN-native and Flutter the bridge invokes it from JS before crossing into the native cache.
+
+### Signed URLs for streamed video (`cache.stream()`)
+
+The same `resolveSignedUrl` shape works for **streamed** video too, but the
+plumbing differs (the SW does its own cross-thread serve-and-fill, so signed-URL
+state lives in the `RangeStore` manifest and is refreshed through a tiered
+resolver chain). See the dedicated section:
+[Custom Cache Keys & Signed URLs for Streamed Video](#custom-cache-keys--signed-urls-for-streamed-video).
+
+---
+
+## Custom Cache Keys & Signed URLs for Streamed Video
+
+`cache.stream()` lets a streamed video's **cache key** be fully decoupled from its
+**URL** — essential when the URL is volatile, e.g. a signed S3/CloudFront URL whose
+signature (and possibly the whole URL) changes every request. You stream by a stable
+key; the library resolves the real fetch URL via a `resolveSignedUrl` callback,
+**resolves it once per key, caches it, and re-resolves only on expiry or `403`** —
+never once per byte range.
+
+This works on both playback paths, but the mechanics differ, so they're covered
+separately below.
+
+### Custom cache keys
+
+```typescript
+// Regular video with a custom key (URL known, but you want your own key):
+const h1 = cache.stream("https://cdn.example.com/v.mp4", { cacheKey: "video:abc" });
+
+// URL-less signed video — just a key + resolver (mirrors cache.get() overload 2):
+const h2 = cache.stream({
+  cacheKey: "video:abc",
+  resolveSignedUrl: async (key) => {
+    const { url, expiresAt } = await api.getSignedUrl(key); // your backend
+    return { url, expiresAt };
+  },
+});
+
+video.src = h2.src; // library-synthesized — the signed URL never appears in the DOM
+```
+
+`handle.src` is always generated by the library and stays **constant** as the
+signature rotates:
+
+- **MSE path** → a `MediaSource` object URL (no network URL in the DOM at all).
+- **SW path** → a stable, same-origin URL carrying the key in a `__mck` tag — a real
+  base when a `url` was given (`…/v.mp4?__mck=video%3Aabc`), or a synthetic
+  `/__mc-stream?__mck=video%3Aabc` when URL-less. The SW routes by `__mck`, so the
+  cache key works regardless of what the URL looks like.
+
+Resolver precedence mirrors `cache.get()`: a per-call `resolveSignedUrl` overrides a
+cache-level one set on `createMediaCache({ resolveSignedUrl })`. Define it once on the
+cache for the common case; override per item only when needed.
+
+### Without a Service Worker (MSE path)
+
+Everything runs on the main thread. `cache.stream()`'s probe, head-warm, and the MSE
+feed all call the resolver, reuse the cached signed URL, and re-resolve on
+expiry/`403`. No SW-side configuration exists or is needed.
+
+```typescript
+const cache = createMediaCache({
+  name: "mc",
+  storage,
+  // One resolver for every signed item (get() and stream() alike):
+  resolveSignedUrl: async (key) => {
+    const { url, expiresAt } = await api.getSignedUrl(key);
+    return { url, expiresAt };
+  },
+});
+
+const handle = cache.stream({ cacheKey: "video:abc", mimeType: "video/mp4" });
+video.src = handle.src; // MediaSource object URL
+```
+
+### With a Service Worker (serve-and-fill)
+
+The SW fetches missing ranges in its **own context**, where the page's resolver
+function isn't reachable (functions can't cross the page↔SW boundary) and the
+synthetic `/__mc-stream` src isn't fetchable. So:
+
+- The page resolves first (probe/warm) and **persists** the resolved `url` +
+  `expiresAt` + resolver *scope* into the shared `RangeStore` manifest.
+- On a serve-and-fill miss the SW **reuses that persisted URL** for every range while
+  it's valid — zero resolver calls.
+- Only when the persisted URL is missing/expired or returns `401`/`403` does the SW
+  **refresh**, walking a tiered resolver chain (most-specific → generic):
+
+  1. **SW per-key static map** — `resolveSignedUrlByKey[key]`. Explicit, SW-side,
+     works with no live client. For statically-known keys whose refresh *logic*
+     differs.
+  2. **Per-item page resolver, via client round-trip** — for an `item`-scoped key
+     (one that used a per-call `resolveSignedUrl`), the SW `postMessage`s the owning
+     page to re-run *that item's* resolver. Out-ranks cache-level so an item key never
+     gets the wrong URL.
+  3. **Cache-level**, two ways:
+     - **3a. SW-side `resolveSignedUrl(key)`** (preferred) — redefined in the SW
+       script; receives the key so it covers **dynamic keys** and refreshes with **no
+       client**.
+     - **3b. Page cache-level, via client round-trip** — if no SW-side resolver is
+       configured, the SW `postMessage`s the page to run its
+       `MediaCacheConfig.resolveSignedUrl`. Lets you define the resolver **once on the
+       page** at the cost of needing a live client.
+
+  If none can refresh, the SW falls through to the network.
+
+**SW entry file** — declare the resolvers you want to handle SW-side:
+
+```typescript
+import { createMediaCacheSWHandler } from "media-cache/sw";
+import { OPFSStorageAdapter } from "media-cache/web";
+
+createMediaCacheSWHandler({
+  cacheName: "mc",
+  rangeStorage: {
+    adapter: () => new OPFSStorageAdapter({ directoryName: "mc-video" }),
+    urlPatterns: [/\/__mc-stream/, /\.mp4$/], // match synthetic + real srcs
+
+    // Tier 3a — cache-level, dynamic keys. Same SignedUrlResolver shape as the page;
+    // point it at the same backend. Covers the common case with no live client.
+    resolveSignedUrl: async (key) => {
+      const { url, expiresAt } = await api.getSignedUrl(key);
+      return { url, expiresAt };
+    },
+
+    // Tier 1 — per-key static overrides (OPTIONAL, static keys only).
+    resolveSignedUrlByKey: {
+      "video:special": async (key) => signFromOtherBackend(key),
+    },
+
+    // Tiers 2 / 3b — OPT-IN: let the SW ask the page to resolve via postMessage
+    // instead of redefining resolvers here. Needs a live controlling client.
+    clientResolveFallback: true,
+  },
+});
+```
+
+**Page** — only needed if you use `clientResolveFallback` (tiers 2 / 3b):
+
+```typescript
+import { registerMediaCacheSW, connectSignedUrlBridge } from "media-cache/sw-register";
+
+await registerMediaCacheSW("/media-cache-sw.js");
+connectSignedUrlBridge(cache); // answers the SW's postMessage refresh requests
+```
+
+### Resolver tiers & trade-offs
+
+| Tier | Defined in | Needs a live client | Dynamic keys | Use when |
+|---|---|---|---|---|
+| Page-persisted URL (reuse) | written by the page | No | Yes | Always — the default fast path; no resolver call while valid |
+| 1. `resolveSignedUrlByKey` | SW script | No | No (static keys) | A few known keys whose refresh *logic* differs (different backend) |
+| 2. Per-item page resolver | page (`stream({ resolveSignedUrl })`) + bridge | **Yes** | Yes | Item-specific resolvers you don't want to duplicate in the SW |
+| 3a. `resolveSignedUrl` | SW script | No | Yes | The common case — one resolver, autonomous refresh, even for background/push fetches |
+| 3b. Cache-level page resolver | page (`config.resolveSignedUrl`) + bridge | **Yes** | Yes | You'd rather define the resolver only once, on the page |
+
+**Trade-offs:**
+
+- **SW-side resolvers (1, 3a)** refresh autonomously with **no client** — the only
+  option for clientless background/push fetches — but must be (re)declared in the SW
+  script (a function reference can't be `postMessage`d across the boundary).
+- **Client round-trip (2, 3b)** lets you define resolvers **only on the page**, but
+  needs a **live controlling client** (fine for `<video>` playback, impossible for
+  background/push), targets `event.clientId`, dedupes concurrent refreshes per key,
+  and times out after 5 s. The latency cost lands only on the rare refresh — never per
+  range — so throughput is unaffected; the real constraint is the live-client
+  requirement.
+- **Dynamic keys** are served from the page-persisted URL and refreshed by a
+  *cache-level* resolver (3a/3b, which receive the key) — **not** the static
+  `resolveSignedUrlByKey` map. With no cache-level SW resolver, a dynamic key is
+  served until its persisted URL expires, then falls through to the network.
+
+> **Streamed assets only.** This resolver machinery applies to assets registered via
+> `cache.stream()` (which have a `RangeStore` manifest the SW re-fetches from). Plain
+> `cache.get()` / `put()` files are downloaded whole by the page and served read-only
+> by the SW — their signed-URL state lives on the `CacheEntry` and the SW never
+> re-mints it (see [Smart Resolve & Signed URLs](#smart-resolve--signed-urls)).
 
 ---
 

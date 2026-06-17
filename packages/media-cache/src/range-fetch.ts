@@ -10,6 +10,24 @@ const log = createNamespacedLogger("range-fetch");
  */
 export const MSE_BYPASS_HEADER = "X-MediaCache-MSE";
 
+/**
+ * Thrown by {@link fetchRange} / {@link probeRangeSupport} on a non-2xx range
+ * response. Carries the HTTP `status` so callers can branch — e.g. re-resolve a
+ * signed URL on `401`/`403` rather than retrying the dead one.
+ */
+export class RangeHttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly url: string,
+    message?: string,
+  ) {
+    super(
+      message ?? `[MediaCache] Range fetch failed: HTTP ${status} for "${url}"`,
+    );
+    this.name = "RangeHttpError";
+  }
+}
+
 export interface RangeFetchResult {
   data: ArrayBuffer;
   start: number;
@@ -129,8 +147,10 @@ export async function fetchRange(
     };
   }
 
-  throw new Error(
-    `[MediaCache] Range fetch failed: HTTP ${response.status} for "${url}" Range: bytes=${start}-${end - 1}`
+  throw new RangeHttpError(
+    response.status,
+    url,
+    `[MediaCache] Range fetch failed: HTTP ${response.status} for "${url}" Range: bytes=${start}-${end - 1}`,
   );
 }
 

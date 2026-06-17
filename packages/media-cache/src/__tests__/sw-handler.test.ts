@@ -222,6 +222,32 @@ describe("parseInstanceTag", () => {
     expect(result.instanceName).toBe("");
     expect(result.cleanUrl).toBe("https://cdn.example.com/img.jpg");
   });
+
+  it("returns null cacheKey when no __mck param", () => {
+    const result = parseInstanceTag("https://cdn.example.com/v.mp4?__mc=video");
+    expect(result.cacheKey).toBeNull();
+  });
+
+  it("extracts __mck custom cache key and strips it", () => {
+    const result = parseInstanceTag("https://cdn.example.com/v.mp4?__mck=video%3Aabc");
+    expect(result.cacheKey).toBe("video:abc");
+    expect(result.cleanUrl).toBe("https://cdn.example.com/v.mp4");
+  });
+
+  it("extracts both __mc and __mck and preserves other params", () => {
+    const result = parseInstanceTag(
+      "https://cdn.example.com/v.mp4?w=1&__mc=video&__mck=k%3A1&h=2",
+    );
+    expect(result.instanceName).toBe("video");
+    expect(result.cacheKey).toBe("k:1");
+    expect(result.cleanUrl).toBe("https://cdn.example.com/v.mp4?w=1&h=2");
+  });
+
+  it("parses __mck on the synthetic URL-less sentinel path", () => {
+    const result = parseInstanceTag("/__mc-stream?__mck=video%3Aabc");
+    expect(result.cacheKey).toBe("video:abc");
+    expect(result.cleanUrl).toBe("/__mc-stream");
+  });
 });
 
 // ─── appendInstanceTag ───────────────────────────────────────

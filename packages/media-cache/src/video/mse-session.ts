@@ -1,4 +1,4 @@
-import type { Fetcher, ByteRange, CacheStrategy, MediaCache } from "../types.js";
+import type { Fetcher, ByteRange, CacheStrategy, MediaCache, SignedUrlResolver } from "../types.js";
 import { CacheEventEmitter } from "../event-emitter.js";
 import { RangeStore } from "../range-store.js";
 import { TeeBuffer, computeTeeCapacity } from "../tee-buffer.js";
@@ -77,6 +77,15 @@ export interface VideoSessionConfig {
   segmentSize?: number;
   /** Cache strategy. When "cache-only", network fetches are skipped (offline mode). */
   strategy?: CacheStrategy;
+  /**
+   * Resolve the real fetch URL for this key (signed/URL-less streams). When set,
+   * the `url` argument is a logical identifier only; the MSE feed fetches the
+   * resolved URL, sharing the manifest-persisted signed URL with `cache.stream()`
+   * and the SW. See {@link StreamingCacheConfig.resolveSignedUrl}.
+   */
+  resolveSignedUrl?: SignedUrlResolver;
+  /** How `resolveSignedUrl` was supplied (`item` per-call, `cache` config-level). */
+  resolverScope?: "item" | "cache";
   /**
    * Seconds of already-played data to retain in the MSE SourceBuffer behind
    * the playhead. Older data is evicted (via `SourceBuffer.remove`) to bound
@@ -296,6 +305,8 @@ export function createVideoSession(
       strategy: config.strategy ?? cacheInstance.defaultStrategy,
       headers: config.headers ?? cacheInstance._config?.headers,
       credentials: config.credentials ?? cacheInstance._config?.credentials,
+      resolveSignedUrl: config.resolveSignedUrl,
+      resolverScope: config.resolverScope,
       onMetadataUpdate(key, sessionUrl, totalSize) {
         config.onMetadataUpdate?.(key, sessionUrl, totalSize);
       },

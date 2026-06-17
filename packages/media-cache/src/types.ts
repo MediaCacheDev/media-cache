@@ -930,8 +930,13 @@ export interface StreamHandle {
   /** Cache key for this resource. */
   readonly key: string;
   /**
-   * URL to bind to a plain `<video src>` on the SW pull path. Equal to the
-   * stream URL; the controlling Service Worker intercepts and serves it.
+   * URL to bind to a plain `<video src>` on the SW pull path; the controlling
+   * Service Worker intercepts and serves it. Usually the stream URL, but:
+   * - with a custom `cacheKey`, the URL plus a `?__mck=<key>` tag so the SW
+   *   routes by cache key rather than by URL;
+   * - for a URL-less (signed) stream, a synthetic same-origin
+   *   `/__mc-stream?__mck=<key>` — the real (volatile) signed URL never appears
+   *   in the DOM.
    */
   readonly src: string;
   /**
@@ -1298,8 +1303,24 @@ export interface MediaCache {
    * stops. The full fetch starts on `attach()`/play or the first `Range:`
    * request. Use it for feeds — warm many heads cheaply, `cancel()` the ones
    * the user scrolls past.
+   *
+   * Two call shapes, mirroring {@link MediaCache.get}:
+   * - **Overload 1 — regular video:** `stream(url, options?)`. The cache key
+   *   derives from the URL (or `options.cacheKey`).
+   * - **Overload 2 — URL-less (signed) video:** `stream({ cacheKey,
+   *   resolveSignedUrl })`. No stable URL is needed — the real (signed) fetch
+   *   URL is resolved on demand and never enters the DOM; `handle.src` is a
+   *   synthetic, key-bearing, same-origin URL the controlling Service Worker
+   *   routes by cache key. `resolveSignedUrl` may instead come from
+   *   `MediaCacheConfig.resolveSignedUrl`.
    */
   stream(url: string, options?: StreamOptions): StreamHandle;
+  stream(
+    options: StreamOptions & {
+      cacheKey: string;
+      resolveSignedUrl?: SignedUrlResolver;
+    },
+  ): StreamHandle;
   invalidate(url: string, options?: { mode?: InvalidationMode }): Promise<void>;
   invalidateByPattern(pattern: string | RegExp): Promise<void>;
   /** Invalidate all entries matching a tag. Returns the number of entries invalidated. */
@@ -1385,6 +1406,25 @@ export interface MediaCache {
     url: string,
     options: StreamOptions & { evictionGranularity: "chunk" | "video" }
   ): void;
+
+  /**
+   * Register a per-key (item-scoped) signed-URL resolver so the SW→page client
+   * round-trip bridge can refresh it on demand. Called by `cache.stream()` when
+   * a per-call `resolveSignedUrl` is supplied. @internal
+   */
+  _registerSignedUrlResolver(key: string, resolver: SignedUrlResolver): void;
+
+  /**
+   * Resolve a signed URL for `key` on behalf of a controlling Service Worker
+   * (the client round-trip). `scope: "item"` uses only the per-key resolver
+   * registered via `cache.stream()`; otherwise falls back to the cache-level
+   * `resolveSignedUrl`. Returns `null` when no applicable resolver exists.
+   * Wired to the SW by {@link connectSignedUrlBridge}. @internal
+   */
+  _resolveSignedUrlForKey(
+    key: string,
+    scope?: "item" | "cache"
+  ): Promise<SignedUrlResult | null>;
 }
 
 /** Result of a cache synchronisation run. */

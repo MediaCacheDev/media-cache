@@ -2,9 +2,14 @@
 import { keyToUrl } from "./key-to-url.js";
 import { parseRangeHeader, buildRangeResponse } from "./range-utils.js";
 import { RangeStore } from "../range-store.js";
+import { MCK_QS_PARAM, isSyntheticStreamUrl } from "../stream-tags.js";
+import { isSignedUrlExpired, normalizeResolverResult } from "../signed-url.js";
 import type { SWHandlerConfig, SWInstanceConfig, SWRangeStorageConfig } from "./types.js";
 
 const DEFAULT_CONTENT_TYPE = "application/octet-stream";
+
+/** Resolve the real fetch URL for the current key (refresh re-resolves). */
+type FetchUrlResolver = (refresh?: boolean) => Promise<string | null>;
 
 function matchesPatterns(
   url: string,
@@ -21,15 +26,21 @@ function matchesPatterns(
 const MC_QS_PARAM = "__mc";
 
 /**
- * Extract the `__mc` instance tag from a URL and return the clean URL
- * (with `__mc` stripped) plus the instance name.
+ * Extract the MediaCache routing tags from a URL: the `__mc` instance tag and
+ * the `__mck` custom cache key (set by `cache.stream()` on `handle.src`). Both
+ * are stripped from the returned `cleanUrl`.
+ *
+ * When `cacheKey` is present it overrides the instance's `resolveKey(cleanUrl)`
+ * — the SW routes by the page-supplied key, so a custom key or a URL-less
+ * (signed) stream works regardless of what the URL looks like.
  */
 export function parseInstanceTag(url: string): {
   instanceName: string | null;
+  cacheKey: string | null;
   cleanUrl: string;
 } {
   const qIdx = url.indexOf("?");
-  if (qIdx < 0) return { instanceName: null, cleanUrl: url };
+  if (qIdx < 0) return { instanceName: null, cacheKey: null, cleanUrl: url };
 
   const hashIdx = url.indexOf("#", qIdx);
   const fragment = hashIdx >= 0 ? url.slice(hashIdx) : "";
@@ -38,6 +49,7 @@ export function parseInstanceTag(url: string): {
 
   const params = queryStr.split("&");
   let instanceName: string | null = null;
+  let cacheKey: string | null = null;
   const kept: string[] = [];
 
   for (const p of params) {
@@ -45,13 +57,15 @@ export function parseInstanceTag(url: string): {
     const key = eqIdx >= 0 ? p.slice(0, eqIdx) : p;
     if (key === MC_QS_PARAM) {
       instanceName = eqIdx >= 0 ? decodeURIComponent(p.slice(eqIdx + 1)) : "";
+    } else if (key === MCK_QS_PARAM) {
+      cacheKey = eqIdx >= 0 ? decodeURIComponent(p.slice(eqIdx + 1)) : "";
     } else {
       kept.push(p);
     }
   }
 
   const cleanQuery = kept.length > 0 ? `?${kept.join("&")}` : "";
-  return { instanceName, cleanUrl: `${base}${cleanQuery}${fragment}` };
+  return { instanceName, cacheKey, cleanUrl: `${base}${cleanQuery}${fragment}` };
 }
 
 /**
@@ -93,10 +107,9 @@ function getRangeStore(config: SWRangeStorageConfig): RangeStore {
 async function serveRangeIfManifest(
   event: FetchEvent,
   config: SWRangeStorageConfig,
-  url: string,
+  key: string,
+  cleanUrl: string,
 ): Promise<Response | null> {
-  const resolveKey = config.resolveKey ?? ((u: string) => u);
-  const key = resolveKey(url);
   const store = getRangeStore(config);
 
   let manifest;
@@ -113,6 +126,13 @@ async function serveRangeIfManifest(
     (manifest.segments?.length ?? 0) > 0;
   if (!hasManifest) return null;
 
+  // Resolve the real (signed) fetch URL for network fills: reuse the manifest-
+  // persisted URL while valid → per-key resolver → (item) client round-trip →
+  // cache-level resolver (SW-side, else client round-trip) → the request URL
+  // (regular video). Synthetic URL-less srcs have no fetchable origin, so
+  // without a resolver/persisted URL fills are impossible.
+  const urlFor = makeFetchUrlResolver(store, key, cleanUrl, config, event.clientId);
+
   const contentType = manifest.contentType ?? DEFAULT_CONTENT_TYPE;
   let totalSize = manifest.totalSize ?? null;
   const rangeHeader = event.request.headers.get("Range");
@@ -120,7 +140,7 @@ async function serveRangeIfManifest(
   // No Range header → serve the whole file when we know its size.
   if (!rangeHeader) {
     if (totalSize == null) return null;
-    const data = await fillAndRead(store, key, url, 0, totalSize, totalSize);
+    const data = await fillAndRead(store, key, urlFor, 0, totalSize, totalSize);
     if (!data) return null;
     return new Response(data, {
       status: 200,
@@ -135,7 +155,7 @@ async function serveRangeIfManifest(
   // A concrete totalSize is needed to resolve suffix/open ranges and to build
   // the Content-Range header. Discover it once if the manifest didn't carry it.
   if (totalSize == null) {
-    totalSize = await discoverTotalSize(url);
+    totalSize = await discoverTotalSize(urlFor);
     if (totalSize == null) return null;
     await store.setMeta(key, { totalSize });
   }
@@ -143,7 +163,7 @@ async function serveRangeIfManifest(
   const range = parseRangeHeader(rangeHeader, totalSize);
   if (!range) return null;
 
-  const data = await fillAndRead(store, key, url, range.start, range.end + 1, totalSize);
+  const data = await fillAndRead(store, key, urlFor, range.start, range.end + 1, totalSize);
   if (!data) return null;
   return buildRangeResponse(
     new Blob([data], { type: contentType }),
@@ -155,13 +175,187 @@ async function serveRangeIfManifest(
 }
 
 /**
+ * Build the per-request signed-URL resolver. Resolves once and caches in the
+ * manifest (so subsequent fills/sessions reuse it); re-resolves only when asked
+ * (after a `401`/`403`) or when the persisted URL is expired/absent.
+ *
+ * Refresh precedence (most-specific → generic):
+ *   1. SW per-key static map (`resolveSignedUrlByKey[key]`);
+ *   2. per-item page resolver via the client round-trip (when the manifest marks
+ *      the key `item`-scoped) — out-ranks cache-level so an item key never gets
+ *      the wrong URL; if it can't refresh, we do NOT fall to cache-level;
+ *   3a. SW-side cache-level `resolveSignedUrl(key)`, else
+ *   3b. page cache-level resolver via the client round-trip;
+ *   4. the request URL (regular video) / persisted URL (synthetic).
+ */
+function makeFetchUrlResolver(
+  store: RangeStore,
+  key: string,
+  cleanUrl: string,
+  config: SWRangeStorageConfig,
+  clientId: string,
+): FetchUrlResolver {
+  let cached: { url: string; expiresAt?: number } | null = null;
+  let scope: "item" | "cache" | undefined;
+  let metaLoaded = false;
+
+  async function loadMeta(): Promise<void> {
+    if (metaLoaded) return;
+    try {
+      const meta = await store.getMeta(key);
+      if (meta.signedUrl) {
+        cached = { url: meta.signedUrl, expiresAt: meta.signedUrlExpiresAt };
+      }
+      scope = meta.resolverScope;
+    } catch {
+      /* manifest unreadable — resolve fresh below */
+    }
+    metaLoaded = true;
+  }
+
+  async function persist(result: {
+    url: string;
+    expiresAt?: number;
+  }): Promise<string> {
+    cached = { url: result.url, expiresAt: result.expiresAt };
+    await store.setMeta(key, {
+      signedUrl: result.url,
+      signedUrlExpiresAt: result.expiresAt,
+    });
+    return result.url;
+  }
+
+  function lastResort(): string | null {
+    if (isSyntheticStreamUrl(cleanUrl)) return cached?.url ?? null;
+    return cleanUrl;
+  }
+
+  return async (refresh = false): Promise<string | null> => {
+    await loadMeta();
+    if (!refresh && cached && !isSignedUrlExpired(cached.expiresAt)) {
+      return cached.url;
+    }
+
+    // 1. SW per-key static map.
+    const perKey = config.resolveSignedUrlByKey?.[key];
+    if (perKey) return persist(normalizeResolverResult(await perKey(key)));
+
+    // 2. item-scoped page resolver via client round-trip.
+    if (scope === "item") {
+      if (config.clientResolveFallback) {
+        const r = await requestUrlFromClient(clientId, key, "item");
+        if (r) return persist(r);
+      }
+      return lastResort();
+    }
+
+    // 3a. SW-side cache-level resolver.
+    if (config.resolveSignedUrl) {
+      return persist(normalizeResolverResult(await config.resolveSignedUrl(key)));
+    }
+
+    // 3b. cache-level resolver via client round-trip.
+    if (config.clientResolveFallback) {
+      const r = await requestUrlFromClient(clientId, key, "cache");
+      if (r) return persist(r);
+    }
+
+    return lastResort();
+  };
+}
+
+// SW→page client round-trip: ask the owning page to run its signed-URL resolver
+// (the opt-in last-resort tier). Concurrent refreshes for the same key+scope
+// share one in-flight request.
+const inflightClientResolves = new Map<
+  string,
+  Promise<{ url: string; expiresAt?: number } | null>
+>();
+
+const RESOLVE_SIGNED_URL_MSG = "media-cache:resolve-signed-url";
+const CLIENT_RESOLVE_TIMEOUT_MS = 5_000;
+
+async function requestUrlFromClient(
+  clientId: string,
+  key: string,
+  scope: "item" | "cache",
+): Promise<{ url: string; expiresAt?: number } | null> {
+  const dedupKey = `${key}::${scope}`;
+  const existing = inflightClientResolves.get(dedupKey);
+  if (existing) return existing;
+
+  const work = (async () => {
+    const sw = self as unknown as ServiceWorkerGlobalScope;
+    let client: Client | null = null;
+    if (clientId) {
+      try {
+        client = (await sw.clients.get(clientId)) ?? null;
+      } catch {
+        client = null;
+      }
+    }
+    if (!client) {
+      // The originating client may be gone (navigation); fall back to any
+      // controlled window that can answer.
+      try {
+        const all = await sw.clients.matchAll({ type: "window" });
+        client = all[0] ?? null;
+      } catch {
+        client = null;
+      }
+    }
+    if (!client) return null;
+
+    return new Promise<{ url: string; expiresAt?: number } | null>((resolve) => {
+      const channel = new MessageChannel();
+      let settled = false;
+      const finish = (v: { url: string; expiresAt?: number } | null): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try {
+          channel.port1.close();
+        } catch {
+          /* already closed */
+        }
+        resolve(v);
+      };
+      const timer = setTimeout(() => finish(null), CLIENT_RESOLVE_TIMEOUT_MS);
+      channel.port1.onmessage = (ev: MessageEvent) => {
+        const d = ev.data as { url?: string; expiresAt?: number } | undefined;
+        finish(
+          d && typeof d.url === "string"
+            ? { url: d.url, expiresAt: typeof d.expiresAt === "number" ? d.expiresAt : undefined }
+            : null,
+        );
+      };
+      try {
+        (client as Client).postMessage(
+          { type: RESOLVE_SIGNED_URL_MSG, key, scope },
+          [channel.port2],
+        );
+      } catch {
+        finish(null);
+      }
+    });
+  })();
+
+  inflightClientResolves.set(dedupKey, work);
+  try {
+    return await work;
+  } finally {
+    inflightClientResolves.delete(dedupKey);
+  }
+}
+
+/**
  * Read [start, end) from the store, fetching and persisting any missing gaps
  * from the network first (serve-and-fill). Returns null on a network failure.
  */
 async function fillAndRead(
   store: RangeStore,
   key: string,
-  url: string,
+  urlFor: FetchUrlResolver,
   start: number,
   end: number,
   totalSize: number,
@@ -171,10 +365,40 @@ async function fillAndRead(
 
   const missing = await store.getMissing(key, start, clampedEnd);
   for (const gap of missing) {
-    const ok = await fetchAndStoreRange(store, key, url, gap.start, gap.end);
+    const ok = await fetchAndStoreRange(store, key, urlFor, gap.start, gap.end);
     if (!ok) return null;
   }
   return store.readRange(key, start, clampedEnd);
+}
+
+/**
+ * Fetch a Range from the resolved URL, re-resolving once on a `401`/`403` (the
+ * signed URL likely expired). Returns null on a network error or no URL.
+ */
+async function fetchRangeWithResolve(
+  urlFor: FetchUrlResolver,
+  headers: Record<string, string>,
+): Promise<Response | null> {
+  let url = await urlFor();
+  if (!url) return null;
+  let resp: Response | null = await safeFetch(url, headers);
+  if (resp && (resp.status === 401 || resp.status === 403)) {
+    url = await urlFor(true);
+    if (!url) return resp;
+    resp = await safeFetch(url, headers);
+  }
+  return resp;
+}
+
+async function safeFetch(
+  url: string,
+  headers: Record<string, string>,
+): Promise<Response | null> {
+  try {
+    return await fetch(url, { headers });
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -187,16 +411,14 @@ async function fillAndRead(
 async function fetchAndStoreRange(
   store: RangeStore,
   key: string,
-  url: string,
+  urlFor: FetchUrlResolver,
   start: number,
   end: number,
 ): Promise<boolean> {
-  let resp: Response;
-  try {
-    resp = await fetch(url, { headers: { Range: `bytes=${start}-${end - 1}` } });
-  } catch {
-    return false;
-  }
+  const resp = await fetchRangeWithResolve(urlFor, {
+    Range: `bytes=${start}-${end - 1}`,
+  });
+  if (!resp) return false;
   if (!resp.ok && resp.status !== 206) return false;
 
   const buf = await resp.arrayBuffer();
@@ -227,13 +449,9 @@ async function fetchAndStoreRange(
 }
 
 /** Discover the resource's total size via a `bytes=0-0` probe. */
-async function discoverTotalSize(url: string): Promise<number | null> {
-  let resp: Response;
-  try {
-    resp = await fetch(url, { headers: { Range: "bytes=0-0" } });
-  } catch {
-    return null;
-  }
+async function discoverTotalSize(urlFor: FetchUrlResolver): Promise<number | null> {
+  const resp = await fetchRangeWithResolve(urlFor, { Range: "bytes=0-0" });
+  if (!resp) return null;
   const contentRange = resp.headers.get("Content-Range");
   const m = contentRange?.match(/\/(\d+)\s*$/);
   if (m) return parseInt(m[1], 10);
@@ -365,10 +583,14 @@ export function createMediaCacheSWHandler(
     // MSE sessions manage their own caching — let them through to the network
     if (event.request.headers.get("X-MediaCache-MSE")) return;
 
-    // Multi-instance routing: extract __mc tag, strip it from the URL,
-    // and resolve the per-instance config. Requests without __mc fall
-    // back to the top-level (single-instance) config.
-    const { instanceName, cleanUrl } = parseInstanceTag(event.request.url);
+    // Multi-instance routing: extract __mc / __mck tags, strip them from the
+    // URL, and resolve the per-instance config. Requests without __mc fall back
+    // to the top-level (single-instance) config. A `__mck` custom cache key (set
+    // by cache.stream() for custom keys / URL-less signed streams) overrides the
+    // instance's resolveKey.
+    const { instanceName, cacheKey: tagCacheKey, cleanUrl } = parseInstanceTag(
+      event.request.url,
+    );
     const inst = resolveInstance(instanceName);
 
     // Build a clean request (without __mc QS) for network fallback
@@ -379,20 +601,24 @@ export function createMediaCacheSWHandler(
     // Deny-list: if the URL matches an exclude pattern, let it through to the network
     if (excludePatterns && excludePatterns.length > 0 && matchesPatterns(cleanUrl, excludePatterns)) return;
 
+    // A `__mck`-tagged request is an explicit stream key from the page, so it's
+    // always inspected for a manifest (no need to list the synthetic
+    // `/__mc-stream` path in urlPatterns).
     const rangeEligible =
       !!inst.rangeStorage &&
-      matchesPatterns(cleanUrl, inst.rangeStorage.urlPatterns);
+      (!!tagCacheKey || matchesPatterns(cleanUrl, inst.rangeStorage.urlPatterns));
 
-    // Routing filter for the generic/Cache-API path. When __mc was present we
-    // already resolved the instance — skip urlPatterns. When __mc is absent,
-    // apply urlPatterns. Range-eligible requests are always handled (the range
-    // serving falls back to this same generic/cache/network logic on a miss).
+    // Routing filter for the generic/Cache-API path. When __mc / __mck was
+    // present we already resolved the instance/key — skip urlPatterns. When
+    // absent, apply urlPatterns. Range-eligible requests are always handled (the
+    // range serving falls back to this same generic/cache/network logic on a miss).
     const genericEligible =
-      !!instanceName || matchesPatterns(cleanUrl, urlPatterns);
+      !!instanceName || !!tagCacheKey || matchesPatterns(cleanUrl, urlPatterns);
 
     if (!rangeEligible && !genericEligible) return;
 
-    const cacheKey = inst.resolveKey(cleanUrl);
+    // A `__mck` tag wins over resolveKey — the page routes by its own cache key.
+    const cacheKey = tagCacheKey ?? inst.resolveKey(cleanUrl);
     const rangeStorage = inst.rangeStorage;
 
     event.respondWith(
@@ -400,7 +626,7 @@ export function createMediaCacheSWHandler(
         // Path 1: manifest-driven Range serving (serve-and-fill). Returns null
         // when the key has no streaming manifest — fall through, never auto-cache.
         if (rangeEligible && rangeStorage) {
-          const ranged = await serveRangeIfManifest(event, rangeStorage, cleanUrl);
+          const ranged = await serveRangeIfManifest(event, rangeStorage, cacheKey, cleanUrl);
           if (ranged) return ranged;
         }
 

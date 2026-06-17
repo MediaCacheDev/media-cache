@@ -1,4 +1,8 @@
 import type { SWRegisterConfig } from "./sw/types.js";
+import type { MediaCache } from "./types.js";
+
+/** Message type for the SW→page signed-URL refresh round-trip. */
+const RESOLVE_SIGNED_URL_MSG = "media-cache:resolve-signed-url";
 
 /**
  * Register a media-cache Service Worker and optionally wait until it controls
@@ -101,6 +105,62 @@ export async function getStorageEstimate(): Promise<StorageEstimate | null> {
     return navigator.storage.estimate();
   }
   return null;
+}
+
+/**
+ * Wire the page side of the SW→page signed-URL **client round-trip** (the
+ * opt-in last-resort refresh tier; enable `clientResolveFallback` on the SW's
+ * `rangeStorage`). A controlling Service Worker doing serve-and-fill calls this
+ * to refresh a signed URL it cannot mint itself — e.g. an item-scoped resolver
+ * passed to `cache.stream({ resolveSignedUrl })`, or the cache-level
+ * `resolveSignedUrl` you'd rather define only on the page.
+ *
+ * On each request the SW posts `{ key, scope }` over a `MessageChannel`; this
+ * handler runs `cache._resolveSignedUrlForKey(key, scope)` and replies with the
+ * fresh `{ url, expiresAt }` (the SW then persists it to the manifest and
+ * fetches). Returns an unsubscribe function.
+ *
+ * Call once per controlling page (typically right after `registerMediaCacheSW`)
+ * for each cache whose signed videos may be served by the SW. No-op when
+ * Service Workers are unavailable.
+ *
+ * ```ts
+ * const cache = createMediaCache({ name: "mc", resolveSignedUrl });
+ * await registerMediaCacheSW("/media-cache-sw.js");
+ * connectSignedUrlBridge(cache);
+ * ```
+ */
+export function connectSignedUrlBridge(cache: MediaCache): () => void {
+  if (typeof navigator === "undefined" || !navigator.serviceWorker) {
+    return () => {};
+  }
+
+  const handler = (event: MessageEvent): void => {
+    const data = event.data as
+      | { type?: string; key?: string; scope?: "item" | "cache" }
+      | undefined;
+    if (!data || data.type !== RESOLVE_SIGNED_URL_MSG || !data.key) return;
+
+    const port = event.ports?.[0];
+    if (!port) return;
+
+    const { key, scope } = data;
+    void (async () => {
+      try {
+        const result = await cache._resolveSignedUrlForKey(key, scope);
+        port.postMessage(
+          result
+            ? { url: result.url, expiresAt: result.expiresAt }
+            : { error: "no-resolver" },
+        );
+      } catch (err) {
+        port.postMessage({ error: String(err) });
+      }
+    })();
+  };
+
+  navigator.serviceWorker.addEventListener("message", handler);
+  return () => navigator.serviceWorker.removeEventListener("message", handler);
 }
 
 export type { SWRegisterConfig } from "./sw/types.js";

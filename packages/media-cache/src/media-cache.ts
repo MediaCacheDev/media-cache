@@ -19,10 +19,13 @@ import type {
   StorageAdapter,
   StreamHandle,
   StreamOptions,
+  SignedUrlResolver,
+  SignedUrlResult,
   SyncResult,
 } from "./types.js";
 import { isPutFilePath } from "./types.js";
 import { createStream } from "./video/stream.js";
+import { normalizeResolverResult } from "./signed-url.js";
 import { CacheEventEmitter } from "./event-emitter.js";
 import { MetadataStore } from "./metadata-store.js";
 import { PluginRunner } from "./plugin-runner.js";
@@ -118,6 +121,11 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   const metadata = new MetadataStore(config.storage, config.indexStorage, cacheName);
   const plugins = new PluginRunner(config.plugins ?? []);
   const queue = new DownloadQueue(config.maxConcurrentDownloads);
+
+  // Per-key signed-URL resolvers registered by `cache.stream({ resolveSignedUrl })`
+  // (item scope). Used by the SW→page client round-trip bridge to refresh an
+  // item-scoped signed URL the SW can't mint itself. See `connectSignedUrlBridge`.
+  const signedUrlResolvers = new Map<string, SignedUrlResolver>();
 
   const evictionPolicy: EvictionPolicy =
     typeof config.evictionPolicy === "object" && config.evictionPolicy !== null && config.evictionPolicy !== undefined
@@ -831,8 +839,29 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       chunkEntry.lastAccessedAt = now;
       metadata.set(chunkKey, chunkEntry);
     },
-    stream(url: string, options?: StreamOptions): StreamHandle {
-      return createStream(cache, url, options);
+    stream(
+      urlOrOptions: string | StreamOptions,
+      options?: StreamOptions,
+    ): StreamHandle {
+      // Overload 1 — regular video: stream(url, options?).
+      if (typeof urlOrOptions === "string") {
+        return createStream(cache, urlOrOptions, options);
+      }
+      // Overload 2 — URL-less (signed) video: stream({ cacheKey, resolveSignedUrl }).
+      // Mirrors get()'s overload 2; the real URL is obtained from the resolver.
+      const opts = urlOrOptions;
+      if (!opts.cacheKey) {
+        throw new ConfigError(
+          "cache.stream() without a URL requires options.cacheKey.",
+        );
+      }
+      if (!opts.resolveSignedUrl && !config.resolveSignedUrl) {
+        throw new ConfigError(
+          "cache.stream() without a URL requires a resolveSignedUrl resolver " +
+            "(per-call, or MediaCacheConfig.resolveSignedUrl).",
+        );
+      }
+      return createStream(cache, null, opts);
     },
     _registerStream(
       key: string,
@@ -866,6 +895,23 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       }
 
       metadata.set(key, entry);
+    },
+    _registerSignedUrlResolver(key: string, resolver: SignedUrlResolver): void {
+      signedUrlResolvers.set(key, resolver);
+    },
+    async _resolveSignedUrlForKey(
+      key: string,
+      scope?: "item" | "cache",
+    ): Promise<SignedUrlResult | null> {
+      // `item` scope must use the per-key resolver only — falling back to the
+      // cache-level one would mint the wrong URL for that item. `cache` scope
+      // (or unspecified) uses the per-key resolver if present, else config.
+      const resolver =
+        scope === "item"
+          ? signedUrlResolvers.get(key)
+          : signedUrlResolvers.get(key) ?? config.resolveSignedUrl;
+      if (!resolver) return null;
+      return normalizeResolverResult(await resolver(key));
     },
   } satisfies MediaCache;
 

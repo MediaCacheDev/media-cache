@@ -1,8 +1,10 @@
-import type { Fetcher, ByteRange, CacheStrategy } from "../types.js";
+import type { Fetcher, ByteRange, CacheStrategy, SignedUrlResolver } from "../types.js";
 import type { CacheEventEmitter } from "../event-emitter.js";
 import { RangeStore } from "../range-store.js";
 import { RangeMap } from "../range-map.js";
-import { fetchRange, probeRangeSupport } from "../range-fetch.js";
+import { fetchRange, probeRangeSupport, RangeHttpError } from "../range-fetch.js";
+import type { RangeFetchResult } from "../range-fetch.js";
+import { isSignedUrlExpired, normalizeResolverResult } from "../signed-url.js";
 import {
   detectLayout,
   parseMoov,
@@ -32,6 +34,21 @@ export interface StreamingCacheConfig {
   onRangeWritten?: (parentKey: string, start: number, end: number) => void;
   /** Cache strategy. When "cache-only", network fetches for missing ranges are skipped (offline mode). */
   strategy?: CacheStrategy;
+  /**
+   * Resolve the real fetch URL for this key (signed/URL-less streams). When set,
+   * the `url` argument is treated as a logical identifier only — every network
+   * fetch goes to the resolved URL instead. Resolved **once** and cached (in the
+   * RangeStore manifest, so a controlling SW can reuse it), re-resolving only on
+   * expiry or a `401`/`403`.
+   */
+  resolveSignedUrl?: SignedUrlResolver;
+  /**
+   * How `resolveSignedUrl` was supplied — persisted alongside the resolved URL
+   * so a controlling SW can route a refresh to the matching resolver tier.
+   * `"item"` = per-call `cache.stream({ resolveSignedUrl })`; `"cache"` =
+   * `MediaCacheConfig.resolveSignedUrl`.
+   */
+  resolverScope?: "item" | "cache";
 }
 
 export interface StreamingSession {
@@ -93,9 +110,76 @@ export function createStreamingSession(
     onChunkReceived,
     onRangeWritten,
     strategy,
+    resolveSignedUrl,
+    resolverScope,
   } = config;
   const fetchOpts = { headers: configHeaders, credentials: configCredentials };
   const cacheOnly = strategy === "cache-only";
+
+  // ── Signed-URL resolution (resolve-once-and-cache) ──
+  // When a resolver is configured the logical `url` is never fetched directly;
+  // we resolve the real (signed) URL once, persist it to the manifest (so a
+  // controlling SW can reuse it), and re-resolve only on expiry/403.
+  let signedUrl: string | null = null;
+  let signedExpiresAt: number | null = null;
+  let signedLoaded = false;
+
+  async function resolveFetchUrl(forceRefresh = false): Promise<string> {
+    if (!resolveSignedUrl) return url;
+    if (!signedLoaded) {
+      try {
+        const meta = await rangeStore.getMeta(key);
+        signedUrl = meta.signedUrl ?? null;
+        signedExpiresAt = meta.signedUrlExpiresAt ?? null;
+      } catch {
+        /* manifest not yet written — resolve fresh below */
+      }
+      signedLoaded = true;
+    }
+    if (!forceRefresh && signedUrl && !isSignedUrlExpired(signedExpiresAt)) {
+      return signedUrl;
+    }
+    const resolved = normalizeResolverResult(await resolveSignedUrl(key));
+    signedUrl = resolved.url;
+    signedExpiresAt = resolved.expiresAt ?? null;
+    await rangeStore.setMeta(key, {
+      signedUrl: resolved.url,
+      signedUrlExpiresAt: resolved.expiresAt,
+      resolverScope,
+    });
+    return signedUrl;
+  }
+
+  /**
+   * {@link fetchRange} against the resolved fetch URL. On a `401`/`403` with a
+   * resolver configured, re-resolve once and retry (the signature likely
+   * expired between resolve and fetch).
+   */
+  async function fetchRangeResolved(
+    start: number,
+    end: number,
+  ): Promise<RangeFetchResult> {
+    const fetchUrl = await resolveFetchUrl();
+    try {
+      return await fetchRange(fetchUrl, start, end, fetcher, {
+        signal: controller.signal,
+        ...fetchOpts,
+      });
+    } catch (err) {
+      if (
+        resolveSignedUrl &&
+        err instanceof RangeHttpError &&
+        (err.status === 403 || err.status === 401)
+      ) {
+        const fresh = await resolveFetchUrl(true);
+        return fetchRange(fresh, start, end, fetcher, {
+          signal: controller.signal,
+          ...fetchOpts,
+        });
+      }
+      throw err;
+    }
+  }
 
   // Register the entry immediately (totalSize unknown at this point)
   onMetadataUpdate?.(key, url, null);
@@ -118,8 +202,9 @@ export function createStreamingSession(
       return;
     }
 
-    // Try HEAD first for a quick check
-    const headResult = await probeRangeSupport(url, fetcher, controller.signal, fetchOpts);
+    // Try HEAD first for a quick check (against the resolved/signed URL).
+    const probeUrl = await resolveFetchUrl();
+    const headResult = await probeRangeSupport(probeUrl, fetcher, controller.signal, fetchOpts);
     totalSize = headResult.totalSize;
     supportsRanges = headResult.supportsRanges;
 
@@ -129,10 +214,7 @@ export function createStreamingSession(
       ? Math.min(probeSize, totalSize)
       : probeSize;
 
-    const probeResult = await fetchRange(
-      url, 0, rangeEnd, fetcher,
-      { signal: controller.signal, ...fetchOpts }
-    );
+    const probeResult = await fetchRangeResolved(0, rangeEnd);
 
     supportsRanges = probeResult.supportsRanges;
     if (probeResult.totalSize) {
@@ -185,9 +267,8 @@ export function createStreamingSession(
       if (!fastStart && layout.moov && supportsRanges && !moovParsed) {
         const moovBox = layout.moov;
         try {
-          const moovResult = await fetchRange(
-            url, moovBox.offset, moovBox.offset + moovBox.size, fetcher,
-            { signal: controller.signal, ...fetchOpts }
+          const moovResult = await fetchRangeResolved(
+            moovBox.offset, moovBox.offset + moovBox.size,
           );
           await rangeStore.writeRange(key, moovBox.offset, moovResult.data);
           onChunkReceived?.(moovBox.offset, moovResult.data);
@@ -220,10 +301,7 @@ export function createStreamingSession(
 
     const rangeMap = await rangeStore.getRangeMap(key);
     if (!rangeMap.contains(moovStart, moovEnd)) {
-      const moovResult = await fetchRange(
-        url, moovStart, moovEnd, fetcher,
-        { signal: controller.signal, ...fetchOpts }
-      );
+      const moovResult = await fetchRangeResolved(moovStart, moovEnd);
 
       await rangeStore.writeRange(key, moovBox.offset, moovResult.data);
       onChunkReceived?.(moovBox.offset, moovResult.data);
@@ -304,11 +382,16 @@ export function createStreamingSession(
         throw new Error(`[MediaCache] Server at "${url}" does not support range requests and full fetch already attempted`);
       }
       fullFetchAttempted = true;
-      const response = await fetcher(url, {
-        headers: { ...configHeaders, "X-MediaCache-MSE": "1" },
-        signal: controller.signal,
-        credentials: configCredentials,
-      });
+      const fullFetch = async (fetchUrl: string): Promise<Response> =>
+        fetcher(fetchUrl, {
+          headers: { ...configHeaders, "X-MediaCache-MSE": "1" },
+          signal: controller.signal,
+          credentials: configCredentials,
+        });
+      let response = await fullFetch(await resolveFetchUrl());
+      if ((response.status === 403 || response.status === 401) && resolveSignedUrl) {
+        response = await fullFetch(await resolveFetchUrl(true));
+      }
       if (!response.ok) {
         throw new Error(`[MediaCache] Full fetch failed: HTTP ${response.status} for "${url}"`);
       }
@@ -331,10 +414,7 @@ export function createStreamingSession(
       if (controller.signal.aborted) return;
 
       try {
-        const result = await fetchRange(url, gap.start, gap.end, fetcher, {
-          signal: controller.signal,
-          ...fetchOpts,
-        });
+        const result = await fetchRangeResolved(gap.start, gap.end);
         await rangeStore.writeRange(key, result.start, result.data);
         onChunkReceived?.(result.start, result.data);
         onRangeWritten?.(key, result.start, result.start + result.data.byteLength);

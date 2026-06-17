@@ -33,6 +33,14 @@ export const DEFAULT_SEGMENT_SIZE = 4 * 1024 * 1024;
  *   (blobs live at `${key}:seg:${n}`). `segmentSize` records the unit.
  * - `totalSize` / `contentType` — folded in from the old `.meta` sidecar so
  *   an off-thread reader serves `206 Partial Content` from one manifest read.
+ * - `signedUrl` / `signedUrlExpiresAt` — the last-resolved real fetch URL for a
+ *   key whose `src` is decoupled from the origin (signed/URL-less streams). The
+ *   page resolves it once (warm/probe) and persists it here so a controlling
+ *   Service Worker can reuse it for serve-and-fill without its own resolver,
+ *   re-resolving only on expiry/403. Absent for plain (URL-keyed) streams.
+ * - `resolverScope` — how that URL was resolved (`item` = a per-call
+ *   `resolveSignedUrl`; `cache` = the cache-level resolver). Lets the SW route a
+ *   refresh to the matching resolver tier.
  */
 export interface RangeManifest {
   ranges: ByteRange[];
@@ -42,6 +50,18 @@ export interface RangeManifest {
   segmentSize?: number;
   totalSize?: number;
   contentType?: string;
+  signedUrl?: string;
+  signedUrlExpiresAt?: number;
+  resolverScope?: "item" | "cache";
+}
+
+/** Persistable manifest meta — folded into the manifest by {@link RangeStore.setMeta}. */
+export interface RangeManifestMeta {
+  totalSize?: number;
+  contentType?: string;
+  signedUrl?: string;
+  signedUrlExpiresAt?: number;
+  resolverScope?: "item" | "cache";
 }
 
 /** Construction options for {@link RangeStore}. */
@@ -201,22 +221,32 @@ export class RangeStore {
    */
   async setMeta(
     key: string,
-    meta: { totalSize?: number; contentType?: string }
+    meta: RangeManifestMeta
   ): Promise<void> {
     const manifest = await this.loadManifest(key);
     if (meta.totalSize != null) manifest.totalSize = meta.totalSize;
     if (meta.contentType != null) manifest.contentType = meta.contentType;
+    if (meta.signedUrl != null) manifest.signedUrl = meta.signedUrl;
+    if (meta.signedUrlExpiresAt != null) {
+      manifest.signedUrlExpiresAt = meta.signedUrlExpiresAt;
+    }
+    if (meta.resolverScope != null) manifest.resolverScope = meta.resolverScope;
     await this.saveManifest(key, manifest);
   }
 
   /**
-   * Read the stream metadata (`totalSize` / `contentType`) from the manifest.
+   * Read the stream metadata (`totalSize` / `contentType` / signed-URL state)
+   * from the manifest.
    */
-  async getMeta(
-    key: string
-  ): Promise<{ totalSize?: number; contentType?: string }> {
+  async getMeta(key: string): Promise<RangeManifestMeta> {
     const manifest = await this.loadManifest(key);
-    return { totalSize: manifest.totalSize, contentType: manifest.contentType };
+    return {
+      totalSize: manifest.totalSize,
+      contentType: manifest.contentType,
+      signedUrl: manifest.signedUrl,
+      signedUrlExpiresAt: manifest.signedUrlExpiresAt,
+      resolverScope: manifest.resolverScope,
+    };
   }
 
   /**
@@ -529,6 +559,9 @@ export class RangeStore {
         segmentSize: parsed.segmentSize,
         totalSize: parsed.totalSize,
         contentType: parsed.contentType,
+        signedUrl: parsed.signedUrl,
+        signedUrlExpiresAt: parsed.signedUrlExpiresAt,
+        resolverScope: parsed.resolverScope,
       };
     } catch (err) {
       log.warn("Corrupt range manifest for", key, "— starting fresh:", String(err));
