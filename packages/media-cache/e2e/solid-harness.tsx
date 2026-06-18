@@ -73,7 +73,7 @@ function TestCreateCachedVideo() {
 
   return (
     <div id="cached-video">
-      <span id="cv-stream-uri">{video().streamUri ?? ""}</span>
+      <span id="cv-stream-uri">{video().src ?? ""}</span>
       <span id="cv-loading">{String(video().loading)}</span>
       <span id="cv-error">{video().error?.message ?? ""}</span>
     </div>

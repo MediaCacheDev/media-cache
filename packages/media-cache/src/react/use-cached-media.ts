@@ -27,8 +27,8 @@ export interface UseCachedMediaResult {
    * on SWR revalidation — fragments are stripped client-side before any
    * HTTP request, so this is transparent to the network and to the service
    * worker. For `<video>` / `<audio>` prefer {@link useCachedVideo} which
-   * exposes the un-stamped `streamUri` (a stable URL avoids restarting
-   * playback on revalidation).
+   * exposes an un-stamped `src` (a stable URL avoids restarting playback on
+   * revalidation).
    *
    * Renamed from `uri` → `src` (April 2026) for cross-platform parity with
    * the React Native and Capacitor `useCachedMedia` hooks. Stamping made

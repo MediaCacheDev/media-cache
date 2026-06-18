@@ -1,6 +1,16 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import type { MediaCacheBackend, BackendGetOptions, BackendCacheEvent } from "./backend.js";
+import type {
+  MediaCacheBackend,
+  BackendGetOptions,
+  BackendCacheEvent,
+  BackendCachedMedia,
+} from "./backend.js";
 import type { PlayerAdapter, PlayerAdapterConfig } from "./types.js";
+
+/** The get handle returned by a backend — a cancellable promise. */
+export type BackendGetHandle = Promise<BackendCachedMedia> & {
+  cancel?: () => void;
+};
 
 export function useCachedVideo(
   backend: MediaCacheBackend,
@@ -11,19 +21,20 @@ export function useCachedVideo(
     src: string | null;
     loading: boolean;
     error: Error | null;
-    bytesReceived: number;
-    totalBytes: number | null;
-    percent: number | null;
     isComplete: boolean;
   }>({
     src: null,
     loading: false,
     error: null,
-    bytesReceived: 0,
-    totalBytes: null,
-    percent: null,
     isComplete: false,
   });
+  const [handle, setHandle] = useState<BackendGetHandle | null>(null);
+
+  // Opt-in progress: subscribed only when the consumer passes onProgress, kept
+  // in a ref so the latest callback is used without re-running the effect.
+  const onProgress = options?.onProgress;
+  const onProgressRef = useRef(onProgress);
+  onProgressRef.current = onProgress;
 
   const cancelRef = useRef<(() => void) | null>(null);
 
@@ -41,9 +52,6 @@ export function useCachedVideo(
       src: null,
       loading: true,
       error: null,
-      bytesReceived: 0,
-      totalBytes: null,
-      percent: null,
       isComplete: false,
     });
 
@@ -53,49 +61,44 @@ export function useCachedVideo(
       ttl: options?.ttl,
       tags: options?.tags,
       cacheKey: options?.cacheKey,
-      onProgress: (e) => {
-        if (cancelled) return;
-        setState((prev) => ({
-          ...prev,
-          bytesReceived: e.bytesReceived,
-          totalBytes: e.totalBytes,
-          percent: e.percent,
-        }));
-      },
+      // Lazy: only forward progress when the consumer opted in. Otherwise the
+      // backend skips computing/emitting it (no per-tick re-renders).
+      onProgress: onProgressRef.current
+        ? (e) => {
+            if (!cancelled) onProgressRef.current?.(e);
+          }
+        : undefined,
     };
 
-    const handle = backend.get(url, getOptions);
-    if (handle.cancel) {
-      cancelRef.current = handle.cancel;
+    const h = backend.get(url, getOptions);
+    if (h.cancel) {
+      cancelRef.current = h.cancel;
     }
+    setHandle(h);
 
-    handle
-      .then((result) => {
-        if (cancelled) return;
-        setState((prev) => ({
-          ...prev,
-          src: result.src,
-          loading: false,
-          bytesReceived: result.sizeBytes,
-          totalBytes: result.sizeBytes,
-          percent: 1,
-          isComplete: true,
-        }));
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        if (err instanceof DOMException && err.name === "AbortError") return;
-        setState((prev) => ({
-          ...prev,
-          loading: false,
-          error: err instanceof Error ? err : new Error(String(err)),
-        }));
+    h.then((result) => {
+      if (cancelled) return;
+      setState({
+        src: result.src,
+        loading: false,
+        error: null,
+        isComplete: true,
       });
+    }).catch((err: unknown) => {
+      if (cancelled) return;
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setState((prev) => ({
+        ...prev,
+        loading: false,
+        error: err instanceof Error ? err : new Error(String(err)),
+      }));
+    });
 
     return () => {
       cancelled = true;
       cancelRef.current?.();
       cancelRef.current = null;
+      setHandle(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, backend]);
@@ -104,11 +107,9 @@ export function useCachedVideo(
     src: state.src,
     loading: state.loading,
     error: state.error,
-    bytesReceived: state.bytesReceived,
-    totalBytes: state.totalBytes,
-    percent: state.percent,
     isComplete: state.isComplete,
     cancel,
+    handle,
   };
 }
 
@@ -123,12 +124,15 @@ export interface UseCachedVideoResult {
   src: string | null;
   loading: boolean;
   error: Error | null;
-  bytesReceived: number;
-  totalBytes: number | null;
-  /** 0 to 1, or null if total is unknown. */
-  percent: number | null;
+  /** True once the full file is cached (one-shot lifecycle flag). */
   isComplete: boolean;
   cancel: () => void;
+  /**
+   * Underlying backend get handle (a cancellable promise) for imperative use.
+   * Progress is opt-in via the `onProgress` option — it is intentionally not
+   * returned as reactive state to avoid per-tick re-renders.
+   */
+  handle: BackendGetHandle | null;
 }
 
 /**

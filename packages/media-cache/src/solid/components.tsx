@@ -1,9 +1,10 @@
 /** @jsxImportSource solid-js */
-import { Show, For, splitProps } from "solid-js";
+import { Show, For, splitProps, onMount } from "solid-js";
 import type { JSX } from "solid-js";
 import type { CacheRequestOptions } from "../types.js";
 import { createCachedMedia } from "./use-cached-media.js";
 import { createCachedVideo } from "./use-cached-video.js";
+import { createVideoStream, type VideoStreamOptions } from "./use-video-stream.js";
 
 // ─── CachedImage ────────────────────────────────────────────
 
@@ -54,8 +55,54 @@ export function CachedVideo(props: CachedVideoProps) {
   const video = createCachedVideo(() => local.source.uri, local.cache);
 
   return (
-    <Show when={!video().loading && !video().error && video().streamUri} fallback={local.fallback}>
-      <video src={video().streamUri!} {...videoProps} />
+    <Show when={!video().loading && !video().error && video().src} fallback={local.fallback}>
+      <video src={video().src!} {...videoProps} />
+    </Show>
+  );
+}
+
+// ─── StreamingVideo ─────────────────────────────────────────
+
+export interface StreamingVideoProps
+  extends Omit<JSX.VideoHTMLAttributes<HTMLVideoElement>, "src"> {
+  source: { uri: string };
+  /** Streaming options. `mimeType` is required for MSE. */
+  options: VideoStreamOptions;
+  fallback?: JSX.Element;
+}
+
+/**
+ * Drop-in `<video>` for the streaming tier (stream-while-cache). Backed by
+ * `createVideoStream` / `cache.stream()`. Use `<CachedVideo>` for
+ * download-then-play.
+ *
+ * ```tsx
+ * <StreamingVideo
+ *   source={{ uri: "/api/media/clip.webm" }}
+ *   options={{ mimeType: 'video/webm; codecs="vp9"' }}
+ *   controls
+ * />
+ * ```
+ */
+export function StreamingVideo(props: StreamingVideoProps) {
+  const [local, videoProps] = splitProps(props, [
+    "source",
+    "options",
+    "fallback",
+  ]);
+  const stream = createVideoStream(() => local.source.uri, local.options);
+  let videoEl: HTMLVideoElement | undefined;
+
+  onMount(() => {
+    if (videoEl) stream.attachTo(videoEl);
+  });
+
+  return (
+    <Show
+      when={!stream.state().error || !local.fallback}
+      fallback={local.fallback}
+    >
+      <video ref={videoEl} {...videoProps} />
     </Show>
   );
 }

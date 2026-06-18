@@ -1,6 +1,12 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import type { VideoSession, VideoSessionPhase } from "../video/mse-session.js";
-import type { Fetcher, RetryConfig, StreamHandle, StreamOptions } from "../types.js";
+import type {
+  Fetcher,
+  RetryConfig,
+  StreamHandle,
+  StreamOptions,
+  StreamCacheProgressEvent,
+} from "../types.js";
 import { useMediaCacheContext } from "./context.js";
 
 export interface VideoStreamOptions {
@@ -30,6 +36,14 @@ export interface VideoStreamOptions {
   signal?: AbortSignal;
   /** Automatically start caching + attach when the URL changes. Defaults to true. */
   autoStart?: boolean;
+  /**
+   * Opt-in cache-progress callback. The hook subscribes to `cacheProgress`
+   * **only** when this is provided — progress is otherwise never computed or
+   * returned as reactive state (avoids per-tick re-renders). For reactive
+   * progress, subscribe via the returned `handle` (`handle.on('cacheProgress',
+   * …)`) or drive your own state from this callback.
+   */
+  onProgress?: (e: StreamCacheProgressEvent) => void;
 }
 
 export interface ByteRange {
@@ -41,10 +55,6 @@ export interface VideoStreamState {
   phase: VideoSessionPhase;
   attached: boolean;
   caching: boolean;
-  cachedBytes: number;
-  totalSize: number | null;
-  cachedPercent: number;
-  ranges: ByteRange[];
   loading: boolean;
   error: Error | null;
 }
@@ -52,21 +62,25 @@ export interface VideoStreamState {
 export interface UseVideoStreamResult extends VideoStreamState {
   /** Ref callback — pass to your <video> element. */
   videoRef: (el: HTMLVideoElement | null) => void;
+  /** Imperative attach — alias of `videoRef`, for cross-framework symmetry. */
+  attachTo: (el: HTMLVideoElement | null) => void;
   startCaching: () => void;
   stopCaching: () => void;
   destroy: () => void;
   /** The underlying VideoSession for advanced use. */
   session: VideoSession | null;
+  /**
+   * The underlying `StreamHandle` for imperative ops and opt-in subscriptions
+   * (`handle.on('cacheProgress' | 'phaseChange' | …)`, `handle.play()`,
+   * `handle.getBufferedRanges()`, …). `null` until the stream is created.
+   */
+  handle: StreamHandle | null;
 }
 
 const INITIAL_STATE: VideoStreamState = {
   phase: "idle",
   attached: false,
   caching: false,
-  cachedBytes: 0,
-  totalSize: null,
-  cachedPercent: 0,
-  ranges: [],
   loading: false,
   error: null,
 };
@@ -82,16 +96,23 @@ const INITIAL_STATE: VideoStreamState = {
  * CacheProvider context. Only `mimeType` is required; everything else inherits
  * from the cache and can be overridden per-item.
  *
+ * Progress is **opt-in**: pass `onProgress` to receive `cacheProgress` events
+ * (or subscribe via the returned `handle`). The reactive return carries only
+ * low-frequency lifecycle state (`phase`/`loading`/`error`/`attached`).
+ *
  * ```tsx
  * function Player({ url }) {
+ *   const [pct, setPct] = useState(0);
  *   const stream = useVideoStream(url, {
  *     mimeType: 'video/webm; codecs="vp9"',
+ *     onProgress: (e) =>
+ *       setPct(e.totalSize > 0 ? e.cachedBytes / e.totalSize : 0),
  *   });
  *
  *   return (
  *     <>
  *       <video ref={stream.videoRef} controls />
- *       <div>{stream.phase} — {(stream.cachedPercent * 100).toFixed(0)}%</div>
+ *       <div>{stream.phase} — {(pct * 100).toFixed(0)}%</div>
  *     </>
  *   );
  * }
@@ -103,11 +124,15 @@ export function useVideoStream(
 ): UseVideoStreamResult {
   const cache = useMediaCacheContext();
   const [state, setState] = useState<VideoStreamState>(INITIAL_STATE);
+  const [handle, setHandle] = useState<StreamHandle | null>(null);
   const sessionRef = useRef<VideoSession | null>(null);
   const handleRef = useRef<StreamHandle | null>(null);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
   const autoStart = options.autoStart !== false;
+  const onProgress = options.onProgress;
+  const onProgressRef = useRef(onProgress);
+  onProgressRef.current = onProgress;
 
   const videoRef = useCallback((el: HTMLVideoElement | null) => {
     videoElRef.current = el;
@@ -146,23 +171,17 @@ export function useVideoStream(
     }
 
     handleRef.current = handle;
+    setHandle(handle);
     const unsubs: (() => void)[] = [];
 
-    // Percent is normalised to 0–1 here (the handle reports 0–100 during the
-    // head warm but the VideoSession reports 0–1 once attached); deriving it
-    // from bytes keeps the field consistent across both phases.
-    unsubs.push(
-      handle.on("cacheProgress", (e) => {
-        setState((prev) => ({
-          ...prev,
-          cachedBytes: e.cachedBytes,
-          totalSize: e.totalSize,
-          cachedPercent: e.totalSize > 0 ? e.cachedBytes / e.totalSize : 0,
-          ranges: e.ranges,
-          caching: sessionRef.current?.caching ?? prev.caching,
-        }));
-      })
-    );
+    // Opt-in only: subscribe to high-frequency cacheProgress solely when the
+    // consumer provides onProgress. Otherwise it is never wired (no per-tick
+    // work / re-renders) — reactive progress is available via handle.on(...).
+    if (onProgress) {
+      unsubs.push(
+        handle.on("cacheProgress", (e) => onProgressRef.current?.(e))
+      );
+    }
 
     unsubs.push(
       handle.on("phaseChange", (e) => {
@@ -175,13 +194,10 @@ export function useVideoStream(
     );
 
     unsubs.push(
-      handle.on("complete", (e) => {
+      handle.on("complete", () => {
         setState((prev) => ({
           ...prev,
           phase: "complete",
-          cachedBytes: e.totalSize,
-          totalSize: e.totalSize,
-          cachedPercent: 1,
           caching: false,
           loading: false,
         }));
@@ -232,6 +248,7 @@ export function useVideoStream(
       handle.cancel();
       handleRef.current = null;
       sessionRef.current = null;
+      setHandle(null);
     };
 
     const raf = requestAnimationFrame(() => attach());
@@ -264,9 +281,11 @@ export function useVideoStream(
   return {
     ...state,
     videoRef,
+    attachTo: videoRef,
     startCaching,
     stopCaching,
     destroy,
     session: sessionRef.current,
+    handle,
   };
 }

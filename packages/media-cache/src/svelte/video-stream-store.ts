@@ -5,6 +5,7 @@ import type {
   RetryConfig,
   StreamHandle,
   StreamOptions,
+  StreamCacheProgressEvent,
 } from "../types.js";
 import type { Readable } from "./types.js";
 
@@ -27,15 +28,18 @@ export interface VideoStreamOptions {
   /** External abort signal — cancels in-flight fetches + retry backoff. */
   signal?: AbortSignal;
   autoStart?: boolean;
+  /**
+   * Opt-in cache-progress callback. Subscribed **only** when provided — progress
+   * is otherwise never computed/returned (avoids per-tick store churn). For
+   * reactive progress, subscribe via the store's `getHandle()`.
+   */
+  onProgress?: (e: StreamCacheProgressEvent) => void;
 }
 
 export interface VideoStreamState {
   phase: VideoSessionPhase;
   attached: boolean;
   caching: boolean;
-  cachedBytes: number;
-  totalSize: number | null;
-  cachedPercent: number;
   loading: boolean;
   error: Error | null;
 }
@@ -46,6 +50,8 @@ export interface VideoStreamStore extends Readable<VideoStreamState> {
   stopCaching(): void;
   destroy(): void;
   getSession(): VideoSession | null;
+  /** Underlying `StreamHandle` for imperative ops / opt-in subscriptions. */
+  getHandle(): StreamHandle | null;
 }
 
 /**
@@ -64,8 +70,10 @@ export interface VideoStreamStore extends Readable<VideoStreamState> {
  *   onMount(() => stream.attachTo(videoEl))
  * </script>
  * <video bind:this={videoEl} controls />
- * <div>{$stream.phase} — {($stream.cachedPercent * 100).toFixed(0)}%</div>
+ * <div>{$stream.phase}</div>
  * ```
+ *
+ * Progress is **opt-in** via `onProgress` (or subscribe through `getHandle()`).
  */
 export function createVideoStreamStore(
   cache: MediaCache,
@@ -74,14 +82,12 @@ export function createVideoStreamStore(
 ): VideoStreamStore {
   const subscribers = new Set<(value: VideoStreamState) => void>();
   const autoStart = options.autoStart !== false;
+  const onProgress = options.onProgress;
 
   let state: VideoStreamState = {
     phase: "idle",
     attached: false,
     caching: false,
-    cachedBytes: 0,
-    totalSize: null,
-    cachedPercent: 0,
     loading: false,
     error: null,
   };
@@ -118,21 +124,15 @@ export function createVideoStreamStore(
 
   if (handle) {
     const h = handle;
-    // Percent normalised to 0–1 (handle reports 0–100 during warm, the
-    // VideoSession 0–1 once attached) — derive from bytes for consistency.
-    eventUnsubs.push(h.on("cacheProgress", (e) => {
-      update({
-        cachedBytes: e.cachedBytes,
-        totalSize: e.totalSize,
-        cachedPercent: e.totalSize > 0 ? e.cachedBytes / e.totalSize : 0,
-        caching: vs?.caching ?? state.caching,
-      });
-    }));
+    // Opt-in only: subscribe to cacheProgress solely when onProgress is given.
+    if (onProgress) {
+      eventUnsubs.push(h.on("cacheProgress", (e) => onProgress(e)));
+    }
     eventUnsubs.push(h.on("phaseChange", (e) => {
       update({ phase: e.to, loading: e.to === "prefetching" });
     }));
-    eventUnsubs.push(h.on("complete", (e) => {
-      update({ phase: "complete", cachedBytes: e.totalSize, totalSize: e.totalSize, cachedPercent: 1, caching: false, loading: false });
+    eventUnsubs.push(h.on("complete", () => {
+      update({ phase: "complete", caching: false, loading: false });
     }));
     eventUnsubs.push(h.on("error", (e) => {
       update({ error: e.error, loading: false });
@@ -181,5 +181,6 @@ export function createVideoStreamStore(
     stopCaching() { vs?.stopCaching(); update({ caching: false }); },
     destroy: teardown,
     getSession() { return vs; },
+    getHandle() { return handle; },
   };
 }

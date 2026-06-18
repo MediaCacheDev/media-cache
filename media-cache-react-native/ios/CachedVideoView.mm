@@ -32,6 +32,8 @@
 @property (nonatomic, assign) BOOL cacheInstanceIdSet;
 @property (nonatomic, assign) BOOL isPaused;
 @property (nonatomic, assign) BOOL showControls;
+@property (nonatomic, copy) NSString *playbackMode;
+@property (nonatomic, assign) BOOL setupScheduled;
 - (void)trySetupIfReady;
 @end
 
@@ -47,20 +49,35 @@
         _pendingSource = nil;
         _isPaused = YES;
         _showControls = YES;
+        _playbackMode = @"stream";
+        _setupScheduled = NO;
     }
     return self;
 }
 
 - (void)trySetupIfReady {
     if (!_cacheInstanceIdSet || !_pendingSource) return;
-    NSString *key = _pendingSource[@"key"];
-    NSString *url = _pendingSource[@"url"];
-    NSString *strategy = _pendingSource[@"downloadMode"] ?: @"progressive";
-    NSString *cacheStrategy = _pendingSource[@"cacheStrategy"] ?: @"cache-first";
-    _pendingSource = nil;
-    if (key && url) {
-        [self setSourceWithKey:key url:url strategy:strategy cacheStrategy:cacheStrategy];
-    }
+    // Defer to the next runloop tick so every prop in the current React update
+    // (source, cacheInstanceId, playbackMode …) is applied before we build the
+    // player — prop-set order is not deterministic.
+    if (_setupScheduled) return;
+    _setupScheduled = YES;
+    __weak CachedVideoView *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        CachedVideoView *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf.setupScheduled = NO;
+        if (!strongSelf.cacheInstanceIdSet || !strongSelf.pendingSource) return;
+        NSDictionary *src = strongSelf.pendingSource;
+        NSString *key = src[@"key"];
+        NSString *url = src[@"url"];
+        NSString *strategy = src[@"downloadMode"] ?: @"progressive";
+        NSString *cacheStrategy = src[@"cacheStrategy"] ?: @"cache-first";
+        strongSelf.pendingSource = nil;
+        if (key && url) {
+            [strongSelf setSourceWithKey:key url:url strategy:strategy cacheStrategy:cacheStrategy];
+        }
+    });
 }
 
 - (void)layoutSubviews {
@@ -72,53 +89,63 @@
 - (void)setSourceWithKey:(NSString *)key url:(NSString *)url strategy:(NSString *)strategy cacheStrategy:(NSString *)cacheStrategyStr {
     [self tearDown];
 
-    mediacache::MediaCache* cache = nullptr;
-    if (_cacheInstanceId > 0) {
-        cache = [MediaCacheModule sharedCacheForInstanceId:_cacheInstanceId];
+    AVURLAsset *asset;
+    if ([_playbackMode isEqualToString:@"file"]) {
+        // Download-then-play: `url` is an already-cached local file. Play it
+        // directly — no resource-loader delegate / mediacache scheme.
+        NSURL *fileURL = [url hasPrefix:@"file:"]
+            ? [NSURL URLWithString:url]
+            : [NSURL fileURLWithPath:url];
+        asset = [AVURLAsset URLAssetWithURL:fileURL options:nil];
+    } else {
+        mediacache::MediaCache* cache = nullptr;
+        if (_cacheInstanceId > 0) {
+            cache = [MediaCacheModule sharedCacheForInstanceId:_cacheInstanceId];
+        }
+
+        if (!cache) {
+            NSString *basePath = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES)
+                                  firstObject];
+            basePath = [basePath stringByAppendingPathComponent:@"mediacache_video"];
+            [[NSFileManager defaultManager] createDirectoryAtPath:basePath
+                                      withIntermediateDirectories:YES
+                                                       attributes:nil
+                                                            error:nil];
+
+            mediacache::MediaCacheConfig cfg;
+            cfg.basePath = basePath.UTF8String;
+            cfg.maxCacheSize = 500 * 1024 * 1024;
+            cfg.http = mediacache::createURLSessionHttp();
+            cache = new mediacache::MediaCache(cfg);
+            _ownedCache = cache;
+        }
+
+        int prefetch = [strategy isEqualToString:@"full"]
+            ? static_cast<int>(mediacache::DownloadMode::Full)
+            : static_cast<int>(mediacache::DownloadMode::Progressive);
+
+        int cacheStrat = 0;
+        if ([cacheStrategyStr isEqualToString:@"network-first"]) cacheStrat = 1;
+        else if ([cacheStrategyStr isEqualToString:@"stale-while-revalidate"]) cacheStrat = 2;
+        else if ([cacheStrategyStr isEqualToString:@"cache-only"]) cacheStrat = 3;
+        else if ([cacheStrategyStr isEqualToString:@"network-only"]) cacheStrat = 4;
+
+        NSURL *originalURL = [NSURL URLWithString:url];
+
+        NSURLComponents *components = [NSURLComponents componentsWithURL:originalURL resolvingAgainstBaseURL:NO];
+        components.scheme = @"mediacache";
+        NSURL *customURL = components.URL;
+
+        _resourceLoader = [[CachedVideoResourceLoader alloc] initWithCache:cache
+                                                                       key:key
+                                                               originalURL:originalURL
+                                                          downloadMode:prefetch
+                                                             cacheStrategy:cacheStrat];
+
+        asset = [AVURLAsset URLAssetWithURL:customURL options:nil];
+        dispatch_queue_t loaderQueue = dispatch_queue_create("com.mediacache.rn.videoloader", DISPATCH_QUEUE_SERIAL);
+        [asset.resourceLoader setDelegate:_resourceLoader queue:loaderQueue];
     }
-
-    if (!cache) {
-        NSString *basePath = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES)
-                              firstObject];
-        basePath = [basePath stringByAppendingPathComponent:@"mediacache_video"];
-        [[NSFileManager defaultManager] createDirectoryAtPath:basePath
-                                  withIntermediateDirectories:YES
-                                                   attributes:nil
-                                                        error:nil];
-
-        mediacache::MediaCacheConfig cfg;
-        cfg.basePath = basePath.UTF8String;
-        cfg.maxCacheSize = 500 * 1024 * 1024;
-        cfg.http = mediacache::createURLSessionHttp();
-        cache = new mediacache::MediaCache(cfg);
-        _ownedCache = cache;
-    }
-
-    int prefetch = [strategy isEqualToString:@"full"]
-        ? static_cast<int>(mediacache::DownloadMode::Full)
-        : static_cast<int>(mediacache::DownloadMode::Progressive);
-
-    int cacheStrat = 0;
-    if ([cacheStrategyStr isEqualToString:@"network-first"]) cacheStrat = 1;
-    else if ([cacheStrategyStr isEqualToString:@"stale-while-revalidate"]) cacheStrat = 2;
-    else if ([cacheStrategyStr isEqualToString:@"cache-only"]) cacheStrat = 3;
-    else if ([cacheStrategyStr isEqualToString:@"network-only"]) cacheStrat = 4;
-
-    NSURL *originalURL = [NSURL URLWithString:url];
-
-    NSURLComponents *components = [NSURLComponents componentsWithURL:originalURL resolvingAgainstBaseURL:NO];
-    components.scheme = @"mediacache";
-    NSURL *customURL = components.URL;
-
-    _resourceLoader = [[CachedVideoResourceLoader alloc] initWithCache:cache
-                                                                   key:key
-                                                           originalURL:originalURL
-                                                      downloadMode:prefetch
-                                                         cacheStrategy:cacheStrat];
-
-    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:customURL options:nil];
-    dispatch_queue_t loaderQueue = dispatch_queue_create("com.mediacache.rn.videoloader", DISPATCH_QUEUE_SERIAL);
-    [asset.resourceLoader setDelegate:_resourceLoader queue:loaderQueue];
 
     AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:asset];
     _player = [AVPlayer playerWithPlayerItem:item];
@@ -255,6 +282,10 @@ RCT_CUSTOM_VIEW_PROPERTY(cacheInstanceId, int, CachedVideoView) {
     view.cacheInstanceId = [RCTConvert int:json];
     view.cacheInstanceIdSet = YES;
     [view trySetupIfReady];
+}
+
+RCT_CUSTOM_VIEW_PROPERTY(playbackMode, NSString, CachedVideoView) {
+    view.playbackMode = json ? [RCTConvert NSString:json] : @"stream";
 }
 
 RCT_CUSTOM_VIEW_PROPERTY(source, NSDictionary, CachedVideoView) {

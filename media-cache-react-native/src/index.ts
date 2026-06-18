@@ -24,6 +24,8 @@ export type { HandleState, HandleStatus, SubscribeOptions } from './Handle';
 export { NativeBackend, createNativeBackend } from './native-backend';
 export { CachedVideo } from './CachedVideo';
 export type { CachedVideoProps, CachedVideoSource, CachedVideoHandle } from './CachedVideo';
+export { StreamingVideo } from './StreamingVideo';
+export type { StreamingVideoProps, StreamingVideoSource, StreamingVideoHandle } from './StreamingVideo';
 export { setupWebServiceWorker, isWebServiceWorkerActive } from './web-helpers';
 export type { WebServiceWorkerOptions } from './web-helpers';
 

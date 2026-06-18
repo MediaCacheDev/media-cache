@@ -1,0 +1,226 @@
+/**
+ * Preact components for MediaCache.
+ *
+ * Mirrors `media-cache/react`'s component surface — `<CachedImage>`,
+ * `<CachedVideo>` (download-then-play), `<StreamingVideo>` (stream-while-cache),
+ * and `<CacheBufferBar>`. These import `preact` / `preact/hooks` directly (like
+ * the `with-*` HOCs) and resolve the cache from the nearest
+ * `<MediaCacheProvider>`. Authored with `h(...)` (no JSX) so this file is
+ * agnostic to the consumer's JSX pragma.
+ */
+import { h, type VNode as PreactVNode } from "preact";
+
+type VNode = PreactVNode<any>;
+import {
+  useState as useStateHook,
+  useEffect as useEffectHook,
+  useRef as useRefHook,
+  useCallback as useCallbackHook,
+} from "preact/hooks";
+import type { CacheRequestOptions } from "../types.js";
+import type { PreactHooks } from "./types.js";
+import { useMediaCacheContext } from "./with-media-cache.js";
+import { useCachedMedia } from "./use-cached-media.js";
+import { useCachedVideo } from "./use-cached-video.js";
+import { useVideoStream, type VideoStreamOptions } from "./use-video-stream.js";
+
+// Bind the runtime hooks once — components always run inside a function
+// component, so the injectable-`PreactHooks` indirection is satisfied eagerly.
+const HOOKS: PreactHooks = {
+  useState: useStateHook,
+  useEffect: useEffectHook,
+  useRef: useRefHook,
+  useCallback: useCallbackHook,
+};
+
+// ─── CachedImage ────────────────────────────────────────────
+
+export interface CachedImageProps {
+  source: { uri: string };
+  cache?: CacheRequestOptions;
+  fallback?: VNode | null;
+  [prop: string]: unknown;
+}
+
+/**
+ * Drop-in `<img>` replacement that serves images through MediaCache.
+ *
+ * ```tsx
+ * <CachedImage source={{ uri: "https://..." }} alt="photo" />
+ * ```
+ */
+export function CachedImage(props: CachedImageProps): VNode | null {
+  const { source, cache: cacheOptions, fallback, ...imgProps } = props;
+  const cache = useMediaCacheContext();
+  const { src, loading, error } = useCachedMedia(
+    cache,
+    source.uri,
+    cacheOptions,
+    HOOKS,
+  );
+
+  if (loading || error || !src) {
+    return (fallback ?? null) as VNode | null;
+  }
+  return h("img", { src, ...imgProps });
+}
+
+// ─── CachedVideo (download-then-play) ───────────────────────
+
+export interface CachedVideoProps {
+  source: { uri: string };
+  cache?: CacheRequestOptions;
+  fallback?: VNode | null;
+  [prop: string]: unknown;
+}
+
+/**
+ * Drop-in `<video>` for the simple tier (download-then-play). Backed by
+ * `useCachedVideo` / `cache.get()`. For stream-while-cache, use
+ * `<StreamingVideo>`.
+ *
+ * ```tsx
+ * <CachedVideo source={{ uri: "https://..." }} controls />
+ * ```
+ */
+export function CachedVideo(props: CachedVideoProps): VNode | null {
+  const { source, cache: cacheOptions, fallback, ...videoProps } = props;
+  const cache = useMediaCacheContext();
+  const { src, loading, error } = useCachedVideo(
+    cache,
+    source.uri,
+    cacheOptions,
+    HOOKS,
+  );
+
+  if (loading || error || !src) {
+    return (fallback ?? null) as VNode | null;
+  }
+  return h("video", { src, ...videoProps });
+}
+
+// ─── StreamingVideo (stream-while-cache) ────────────────────
+
+export interface StreamingVideoProps {
+  source: { uri: string };
+  /** Streaming options. `mimeType` is required for MSE. */
+  options: VideoStreamOptions;
+  fallback?: VNode | null;
+  [prop: string]: unknown;
+}
+
+/**
+ * Drop-in `<video>` for the streaming tier (stream-while-cache). Backed by
+ * `useVideoStream` / `cache.stream()`. For download-then-play, use
+ * `<CachedVideo>`.
+ *
+ * ```tsx
+ * <StreamingVideo
+ *   source={{ uri: "/api/media/clip.webm" }}
+ *   options={{ mimeType: 'video/webm; codecs="vp9"' }}
+ *   controls
+ * />
+ * ```
+ */
+export function StreamingVideo(props: StreamingVideoProps): VNode | null {
+  const { source, options, fallback, ...videoProps } = props;
+  const cache = useMediaCacheContext();
+  const stream = useVideoStream(cache, source.uri, options, HOOKS);
+
+  if (stream.error && fallback != null) {
+    return fallback as VNode | null;
+  }
+  return h("video", { ref: stream.videoRef, ...videoProps });
+}
+
+// ─── CacheBufferBar ─────────────────────────────────────────
+
+export interface TimeRange {
+  startMs: number;
+  endMs: number;
+  percent: number;
+  complete: boolean;
+}
+
+export interface CacheBufferBarProps {
+  timeline: TimeRange[];
+  durationMs: number;
+  currentTimeMs?: number;
+  height?: number;
+  trackColor?: string;
+  bufferedColor?: string;
+  completeColor?: string;
+  playheadColor?: string;
+  class?: string;
+  style?: Record<string, string | number>;
+}
+
+/**
+ * Renders a YouTube-style buffer bar showing cached byte ranges mapped to
+ * video timeline positions.
+ */
+export function CacheBufferBar(props: CacheBufferBarProps): VNode | null {
+  const {
+    timeline,
+    durationMs,
+    currentTimeMs,
+    height = 4,
+    trackColor = "#333",
+    bufferedColor = "#aaa",
+    completeColor,
+    playheadColor = "#fff",
+    class: className,
+    style,
+  } = props;
+
+  if (durationMs <= 0) return null;
+  const resolvedCompleteColor = completeColor ?? bufferedColor;
+
+  const children: VNode[] = timeline.map((range, i) => {
+    const left = (range.startMs / durationMs) * 100;
+    const width = ((range.endMs - range.startMs) / durationMs) * 100;
+    return h("div", {
+      key: i,
+      style: {
+        position: "absolute",
+        left: `${left}%`,
+        width: `${width}%`,
+        height: "100%",
+        backgroundColor: range.complete ? resolvedCompleteColor : bufferedColor,
+      },
+    });
+  });
+
+  if (currentTimeMs != null && currentTimeMs >= 0) {
+    children.push(
+      h("div", {
+        style: {
+          position: "absolute",
+          left: `${(currentTimeMs / durationMs) * 100}%`,
+          top: 0,
+          width: 2,
+          height: "100%",
+          backgroundColor: playheadColor,
+          transform: "translateX(-1px)",
+          zIndex: 1,
+        },
+      }),
+    );
+  }
+
+  return h(
+    "div",
+    {
+      class: className,
+      style: {
+        position: "relative",
+        height,
+        backgroundColor: trackColor,
+        borderRadius: height / 2,
+        overflow: "hidden",
+        ...style,
+      },
+    },
+    children,
+  );
+}

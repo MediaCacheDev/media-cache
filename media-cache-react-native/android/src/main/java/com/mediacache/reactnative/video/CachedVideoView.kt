@@ -30,6 +30,10 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     private var currentUrl: String? = null
     private var downloadMode = VideoDownloadMode.PROGRESSIVE
     private var cacheStrategy = CacheStrategy.CACHE_FIRST
+    // "stream" = cache-backed progressive streaming (CacheDataSource).
+    // "file"   = plain playback of an already-downloaded local file (no cache
+    //            data source in the playback path — used by download-then-play).
+    private var playbackMode = "stream"
     private var isPaused = false
     private var showControls = true
     private var cacheInstanceId: Int = 0
@@ -71,6 +75,14 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     fun setCacheInstanceId(id: Int) {
         if (cacheInstanceId == id) return
         cacheInstanceId = id
+        scheduleSetupIfReady()
+    }
+
+    fun setPlaybackMode(mode: String) {
+        if (playbackMode == mode) return
+        playbackMode = mode
+        // Force a rebuild on the next frame so a mode switch re-wires the player.
+        activeUrl = null
         scheduleSetupIfReady()
     }
 
@@ -145,23 +157,30 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
 
         val url = currentUrl ?: return
 
-        val mc: MediaCache
-        val sharedCache = MediaCacheModule.getCacheInstance(cacheInstanceId)
-        if (sharedCache != null) {
-            mc = sharedCache
-        } else {
-            val cacheDir = context.cacheDir.resolve("mediacache_video").absolutePath
-            mc = MediaCache(CacheConfig(basePath = cacheDir))
-            ownedCache = mc
-        }
-
         activeUrl = url
         activeInstanceId = cacheInstanceId
 
-        val dsFactory = CacheDataSourceFactory(mc.getNativePtr(), downloadMode, cacheStrategy)
-        val exo = ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dsFactory))
-            .build()
+        val exo: ExoPlayer
+        if (playbackMode == "file") {
+            // Download-then-play: `url` is an already-cached local file. Play it
+            // with the default data source — no CacheDataSource in the path.
+            exo = ExoPlayer.Builder(context).build()
+        } else {
+            val mc: MediaCache
+            val sharedCache = MediaCacheModule.getCacheInstance(cacheInstanceId)
+            if (sharedCache != null) {
+                mc = sharedCache
+            } else {
+                val cacheDir = context.cacheDir.resolve("mediacache_video").absolutePath
+                mc = MediaCache(CacheConfig(basePath = cacheDir))
+                ownedCache = mc
+            }
+
+            val dsFactory = CacheDataSourceFactory(mc.getNativePtr(), downloadMode, cacheStrategy)
+            exo = ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(dsFactory))
+                .build()
+        }
 
         exo.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {

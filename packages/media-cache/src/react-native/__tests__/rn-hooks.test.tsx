@@ -91,8 +91,34 @@ describe("useCachedVideo", () => {
 
     expect(result.current.loading).toBe(false);
     expect(result.current.isComplete).toBe(true);
-    expect(result.current.percent).toBe(1);
     expect(result.current.error).toBeNull();
+  });
+
+  it("forwards progress only when onProgress is provided (opt-in)", async () => {
+    const { backend } = createMockBackend({ src: "/local/video.mp4", sizeBytes: 2048 });
+    const onProgress = vi.fn();
+    renderHook(() =>
+      useCachedVideo(backend, "https://cdn.example.com/video.mp4", { onProgress }),
+    );
+    // The hook must pass an onProgress through to backend.get when (and only
+    // when) the consumer supplies one.
+    await vi.waitFor(() => {
+      expect(backend.get).toHaveBeenCalledWith(
+        "https://cdn.example.com/video.mp4",
+        expect.objectContaining({ onProgress: expect.any(Function) }),
+      );
+    });
+  });
+
+  it("does not wire progress when onProgress is omitted", async () => {
+    const { backend } = createMockBackend({ src: "/local/video.mp4", sizeBytes: 2048 });
+    renderHook(() => useCachedVideo(backend, "https://cdn.example.com/video.mp4"));
+    await vi.waitFor(() => {
+      expect(backend.get).toHaveBeenCalledWith(
+        "https://cdn.example.com/video.mp4",
+        expect.objectContaining({ onProgress: undefined }),
+      );
+    });
   });
 
   it("returns idle state when url is null", () => {

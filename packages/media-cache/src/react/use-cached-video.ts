@@ -1,17 +1,29 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import type { CacheRequestOptions, MediaCache } from "../types.js";
+import type {
+  CacheRequestOptions,
+  MediaCache,
+  DownloadHandle,
+} from "../types.js";
 import { useMediaCacheContext } from "./context.js";
 import { isSSR } from "./ssr.js";
 
 export interface UseCachedVideoResult {
   /** Local URI for the video player to consume. */
-  streamUri: string | null;
+  src: string | null;
   /** True while the initial download/cache check is in progress. */
   loading: boolean;
   /** Error if the fetch failed. */
   error: Error | null;
   /** Cancel the download. */
   cancel: () => void;
+  /**
+   * Underlying `DownloadHandle` for imperative ops and opt-in subscriptions
+   * (e.g. `handle.onChange(...)`, `handle.setPriority(...)`, or
+   * `cache.events.onForKey(handle.key, 'downloadProgress', …)`). `null` until a
+   * download is started. Render with `src`/`loading`/`error`; use `handle` only
+   * for actions/subscriptions.
+   */
+  handle: DownloadHandle | null;
 }
 
 /**
@@ -29,15 +41,16 @@ export function useCachedVideo(
 ): UseCachedVideoResult {
   const cache = useMediaCacheContext();
   const [state, setState] = useState<{
-    streamUri: string | null;
+    src: string | null;
     loading: boolean;
     error: Error | null;
   }>(() => {
     if (isSSR()) {
-      return { streamUri: url ?? null, loading: false, error: null };
+      return { src: url ?? null, loading: false, error: null };
     }
-    return { streamUri: null, loading: false, error: null };
+    return { src: null, loading: false, error: null };
   });
+  const [handle, setHandle] = useState<DownloadHandle | null>(null);
 
   const cancelRef = useRef<(() => void) | null>(null);
 
@@ -49,30 +62,29 @@ export function useCachedVideo(
   useEffect(() => {
     if (!url || isSSR()) return;
 
-    setState({ streamUri: null, loading: true, error: null });
+    setState({ src: null, loading: true, error: null });
 
-    const handle = cache.get(url, options);
-    cancelRef.current = handle.cancel;
+    const h = cache.get(url, options);
+    cancelRef.current = h.cancel;
+    setHandle(h);
 
-    handle
-      .then((result) => {
-        setState({ streamUri: result.src, loading: false, error: null });
-      })
-      .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === "AbortError") return;
-        setState({
-          streamUri: null,
-          loading: false,
-          error: err instanceof Error ? err : new Error(String(err)),
-        });
+    h.then((result) => {
+      setState({ src: result.src, loading: false, error: null });
+    }).catch((err: unknown) => {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setState({
+        src: null,
+        loading: false,
+        error: err instanceof Error ? err : new Error(String(err)),
       });
+    });
 
     return () => {
-      handle.cancel();
+      h.cancel();
       cancelRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, cache]);
 
-  return { ...state, cancel };
+  return { ...state, cancel, handle };
 }

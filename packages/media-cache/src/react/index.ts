@@ -8,7 +8,7 @@ export {
 export { useCachedMedia, useCachedSrc } from "./use-cached-media.js";
 export { useCachedVideo } from "./use-cached-video.js";
 export { useVideoStream } from "./use-video-stream.js";
-export { CachedImage, CachedVideo, CacheBufferBar } from "./components.js";
+export { CachedImage, CachedVideo, CacheBufferBar, StreamingVideo } from "./components.js";
 export { useCacheState, useCacheDownload, useCachedEntry } from "./use-cache-state.js";
 export { isSSR } from "./ssr.js";
 export {
@@ -49,6 +49,7 @@ export type {
   CachedImageProps,
   CachedVideoProps,
   CacheBufferBarProps,
+  StreamingVideoProps,
   TimeRange,
 } from "./components.js";
 export type {

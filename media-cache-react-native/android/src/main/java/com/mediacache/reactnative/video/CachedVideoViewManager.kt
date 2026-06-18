@@ -22,6 +22,11 @@ class CachedVideoViewManager : SimpleViewManager<CachedVideoView>() {
         view.setCacheInstanceId(id)
     }
 
+    @ReactProp(name = "playbackMode")
+    fun setPlaybackMode(view: CachedVideoView, mode: String?) {
+        view.setPlaybackMode(mode ?: "stream")
+    }
+
     @ReactProp(name = "source")
     fun setSource(view: CachedVideoView, source: ReadableMap?) {
         source ?: return

@@ -1,19 +1,45 @@
-import React, { useCallback, useRef, forwardRef, useImperativeHandle } from 'react';
+/**
+ * Native implementation of CachedVideo — the simple tier (download-then-play).
+ *
+ * Approach 1: the whole file is downloaded on the JS side via the native cache's
+ * `backend.get()` (a first-class cache entry — TTL / tags / pinned / eviction
+ * parity), which returns a complete local `file://` URI. That URI is then handed
+ * to the native `CachedVideoView` in `playbackMode="file"`, where it plays
+ * through a plain ExoPlayer / AVPlayer with NO cache data source / resource
+ * loader in the playback path (instant/exact seek, fully decoupled from the
+ * cache).
+ *
+ * For progressive stream-while-cache, use `<StreamingVideo>` instead.
+ */
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  forwardRef,
+  useImperativeHandle,
+} from 'react';
 import {
   requireNativeComponent,
   StyleSheet,
   UIManager,
+  View,
   findNodeHandle,
   type ViewStyle,
   type NativeSyntheticEvent,
 } from 'react-native';
-import type { DownloadMode, CacheStrategy } from './types';
+import type { DownloadMode, CacheStrategy, GetOptions } from './types';
 
 export interface CachedVideoSource {
   key: string;
   url: string;
+  /** Retained for API symmetry with `<StreamingVideo>`; ignored here — the
+   * simple tier always downloads the full file before playback. */
   downloadMode?: DownloadMode;
   cacheStrategy?: CacheStrategy;
+  /** Ignored on the simple tier (no MSE). Kept for source-shape symmetry. */
   mimeType?: string;
 }
 
@@ -25,6 +51,14 @@ export interface CachedVideoHandle {
 
 export interface CachedVideoProps {
   source: CachedVideoSource;
+  /**
+   * Full passthrough of `get()` options for the underlying download —
+   * `retry`, `strategy`, `ttl`, `tags`, `priority`, `pinned`, `headers`,
+   * `resolveSignedUrl`, `ignoreServerHeaders`, `includeQueryString`, …
+   * Merged over the convenience fields on `source` (an explicit
+   * `options.strategy` / `options.cacheKey` wins).
+   */
+  options?: GetOptions;
   cacheInstanceId?: number;
   paused?: boolean;
   controls?: boolean;
@@ -47,6 +81,7 @@ interface NativeProps {
     cacheStrategy: string;
   };
   cacheInstanceId: number;
+  playbackMode: string;
   paused: boolean;
   controls: boolean;
   resizeMode: string;
@@ -67,10 +102,26 @@ interface NativeProps {
 const NativeCachedVideoView =
   requireNativeComponent<NativeProps>('CachedVideoView');
 
+let BackendContext: React.Context<any>;
+try {
+  const rnPkg = require('media-cache/react-native');
+  BackendContext = rnPkg.CacheBackendContext;
+} catch {
+  BackendContext = createContext(null);
+}
+
+function resolveBackend(provider: any): any {
+  if (!provider) return null;
+  // Single backend has a `get` function; a registry is a plain object.
+  if (typeof provider.get === 'function') return provider;
+  return provider.default ?? null;
+}
+
 export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
   function CachedVideo(
     {
       source,
+      options,
       cacheInstanceId = 0,
       paused = false,
       controls = true,
@@ -83,14 +134,9 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
     },
     ref,
   ) {
+    const provider = useContext(BackendContext);
     const nativeRef = useRef<any>(null);
-
-    const nativeSource = useRef({
-      key: source.key,
-      url: source.url,
-      downloadMode: source.downloadMode ?? 'progressive',
-      cacheStrategy: source.cacheStrategy ?? 'cache-first',
-    }).current;
+    const [localSrc, setLocalSrc] = useState<string | null>(null);
 
     useImperativeHandle(ref, () => ({
       seekTo(seconds: number) {
@@ -106,6 +152,49 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
         return 0;
       },
     }));
+
+    // Download-then-play: fully cache the file on the JS side, then feed the
+    // resulting local file URI to the native plain-file player.
+    useEffect(() => {
+      let cancelled = false;
+      let cancelGet: (() => void) | null = null;
+      setLocalSrc(null);
+
+      const backend = resolveBackend(provider);
+      if (!backend) {
+        console.error(
+          'CachedVideo (native): No backend available. Wrap your app with ' +
+            '<CacheProvider value={backend}> from media-cache/react-native.',
+        );
+        return;
+      }
+
+      const handle = backend.get(source.url, {
+        cacheKey: source.key,
+        strategy: source.cacheStrategy,
+        ...options,
+      });
+      if (handle && typeof handle.cancel === 'function') {
+        cancelGet = handle.cancel;
+      }
+
+      Promise.resolve(handle)
+        .then((result: any) => {
+          if (cancelled) return;
+          setLocalSrc(result?.src ?? source.url);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          // Fall back to direct playback from the origin URL.
+          setLocalSrc(source.url);
+        });
+
+      return () => {
+        cancelled = true;
+        cancelGet?.();
+        cancelGet = null;
+      };
+    }, [source.key, source.url, source.cacheStrategy, options, provider]);
 
     const handleLoad = useCallback(
       (e: NativeSyntheticEvent<{ duration: number }>) => {
@@ -127,7 +216,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
     );
 
     const handleEnd = useCallback(
-      (e: NativeSyntheticEvent<{}>) => {
+      (_e: NativeSyntheticEvent<{}>) => {
         onEnd?.();
       },
       [onEnd],
@@ -140,11 +229,22 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
       [onPlaybackStateChanged],
     );
 
+    // Until the file is cached, render a black placeholder.
+    if (!localSrc) {
+      return <View style={[styles.default, style]} />;
+    }
+
     return (
       <NativeCachedVideoView
         ref={nativeRef}
-        source={nativeSource}
+        source={{
+          key: source.key,
+          url: localSrc,
+          downloadMode: 'full',
+          cacheStrategy: source.cacheStrategy ?? 'cache-first',
+        }}
         cacheInstanceId={cacheInstanceId}
+        playbackMode="file"
         paused={paused}
         controls={controls}
         resizeMode={resizeMode}

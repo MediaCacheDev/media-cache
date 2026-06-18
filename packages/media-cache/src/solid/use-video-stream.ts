@@ -1,6 +1,12 @@
 import { createSignal, createEffect, onCleanup } from "solid-js";
 import type { VideoSession, VideoSessionPhase } from "../video/mse-session.js";
-import type { Fetcher, RetryConfig, StreamHandle, StreamOptions } from "../types.js";
+import type {
+  Fetcher,
+  RetryConfig,
+  StreamHandle,
+  StreamOptions,
+  StreamCacheProgressEvent,
+} from "../types.js";
 import { useMediaCacheContext } from "./context.js";
 
 export interface VideoStreamOptions {
@@ -30,6 +36,12 @@ export interface VideoStreamOptions {
   signal?: AbortSignal;
   /** Automatically start caching + attach when the URL changes. Defaults to true. */
   autoStart?: boolean;
+  /**
+   * Opt-in cache-progress callback. Subscribed **only** when provided — progress
+   * is otherwise never computed/returned (avoids per-tick reactivity). For
+   * reactive progress, subscribe via the returned `handle()`.
+   */
+  onProgress?: (e: StreamCacheProgressEvent) => void;
 }
 
 export interface ByteRange {
@@ -41,10 +53,6 @@ export interface VideoStreamState {
   phase: VideoSessionPhase;
   attached: boolean;
   caching: boolean;
-  cachedBytes: number;
-  totalSize: number | null;
-  cachedPercent: number;
-  ranges: ByteRange[];
   loading: boolean;
   error: Error | null;
 }
@@ -57,16 +65,14 @@ export interface VideoStreamResult {
   stopCaching: () => void;
   destroy: () => void;
   session: () => VideoSession | null;
+  /** Underlying `StreamHandle` for imperative ops / opt-in subscriptions. */
+  handle: () => StreamHandle | null;
 }
 
 const INITIAL_STATE: VideoStreamState = {
   phase: "idle",
   attached: false,
   caching: false,
-  cachedBytes: 0,
-  totalSize: null,
-  cachedPercent: 0,
-  ranges: [],
   loading: false,
   error: null,
 };
@@ -92,11 +98,13 @@ const INITIAL_STATE: VideoStreamState = {
  *   return (
  *     <>
  *       <video ref={videoEl} controls />
- *       <div>{stream.state().phase} — {(stream.state().cachedPercent * 100).toFixed(0)}%</div>
+ *       <div>{stream.state().phase}</div>
  *     </>
  *   );
  * }
  * ```
+ *
+ * Progress is **opt-in** via `onProgress` (or subscribe through `handle()`).
  */
 export function createVideoStream(
   url: () => string | null | undefined,
@@ -105,7 +113,9 @@ export function createVideoStream(
   const cache = useMediaCacheContext();
   const [state, setState] = createSignal<VideoStreamState>(INITIAL_STATE);
   const [currentSession, setCurrentSession] = createSignal<VideoSession | null>(null);
+  const [currentHandleSig, setCurrentHandleSig] = createSignal<StreamHandle | null>(null);
   const autoStart = options.autoStart !== false;
+  const onProgress = options.onProgress;
 
   let videoEl: HTMLVideoElement | null = null;
   let currentHandle: StreamHandle | null = null;
@@ -116,25 +126,16 @@ export function createVideoStream(
     unsubs = [];
     currentHandle?.cancel();
     currentHandle = null;
+    setCurrentHandleSig(null);
     setCurrentSession(null);
     setState(INITIAL_STATE);
   }
 
   function wireHandle(handle: StreamHandle) {
-    // Percent normalised to 0–1 (handle reports 0–100 during warm, the
-    // VideoSession 0–1 once attached) — derive from bytes for consistency.
-    unsubs.push(
-      handle.on("cacheProgress", (e) => {
-        setState((prev) => ({
-          ...prev,
-          cachedBytes: e.cachedBytes,
-          totalSize: e.totalSize,
-          cachedPercent: e.totalSize > 0 ? e.cachedBytes / e.totalSize : 0,
-          ranges: e.ranges,
-          caching: currentSession()?.caching ?? prev.caching,
-        }));
-      })
-    );
+    // Opt-in only: subscribe to cacheProgress solely when onProgress is given.
+    if (onProgress) {
+      unsubs.push(handle.on("cacheProgress", (e) => onProgress(e)));
+    }
 
     unsubs.push(
       handle.on("phaseChange", (e) => {
@@ -147,13 +148,10 @@ export function createVideoStream(
     );
 
     unsubs.push(
-      handle.on("complete", (e) => {
+      handle.on("complete", () => {
         setState((prev) => ({
           ...prev,
           phase: "complete",
-          cachedBytes: e.totalSize,
-          totalSize: e.totalSize,
-          cachedPercent: 1,
           caching: false,
           loading: false,
         }));
@@ -229,6 +227,7 @@ export function createVideoStream(
     }
 
     currentHandle = handle;
+    setCurrentHandleSig(handle);
     wireHandle(handle);
 
     if (videoEl) {
@@ -254,5 +253,6 @@ export function createVideoStream(
     },
     destroy: teardown,
     session: currentSession,
+    handle: currentHandleSig,
   };
 }

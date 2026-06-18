@@ -1,5 +1,12 @@
 import type { VideoSession, VideoSessionPhase } from "../video/mse-session.js";
-import type { MediaCache, Fetcher, RetryConfig, StreamHandle, StreamOptions } from "../types.js";
+import type {
+  MediaCache,
+  Fetcher,
+  RetryConfig,
+  StreamHandle,
+  StreamOptions,
+  StreamCacheProgressEvent,
+} from "../types.js";
 import type { Ref, VueApi } from "./types.js";
 
 export interface VideoStreamOptions {
@@ -21,18 +28,23 @@ export interface VideoStreamOptions {
   /** External abort signal — cancels in-flight fetches + retry backoff. */
   signal?: AbortSignal;
   autoStart?: boolean;
+  /**
+   * Opt-in cache-progress callback. Subscribed **only** when provided — progress
+   * is otherwise never computed/returned (avoids per-tick reactivity). For
+   * reactive progress, subscribe via the returned `handle`.
+   */
+  onProgress?: (e: StreamCacheProgressEvent) => void;
 }
 
 export interface UseVideoStreamResult {
   phase: Ref<VideoSessionPhase>;
   attached: Ref<boolean>;
   caching: Ref<boolean>;
-  cachedBytes: Ref<number>;
-  totalSize: Ref<number | null>;
-  cachedPercent: Ref<number>;
   loading: Ref<boolean>;
   error: Ref<Error | null>;
   session: Ref<VideoSession | null>;
+  /** Underlying `StreamHandle` for imperative ops / opt-in subscriptions. */
+  handle: Ref<StreamHandle | null>;
   attachTo: (el: HTMLVideoElement) => void;
   startCaching: () => void;
   stopCaching: () => void;
@@ -66,16 +78,15 @@ export function useVideoStream(
   const defaultRef = <T>(v: T): Ref<T> =>
     vue ? vue.ref(v) : { value: v };
   const autoStart = options.autoStart !== false;
+  const onProgress = options.onProgress;
 
   const phase = defaultRef<VideoSessionPhase>("idle");
   const attached = defaultRef(false);
   const caching = defaultRef(false);
-  const cachedBytes = defaultRef(0);
-  const totalSize = defaultRef<number | null>(null);
-  const cachedPercent = defaultRef(0);
   const loading = defaultRef(false);
   const error = defaultRef<Error | null>(null);
   const sessionRef = defaultRef<VideoSession | null>(null);
+  const handleRef = defaultRef<StreamHandle | null>(null);
 
   let videoEl: HTMLVideoElement | null = null;
   let currentHandle: StreamHandle | null = null;
@@ -87,6 +98,7 @@ export function useVideoStream(
     currentHandle?.cancel();
     currentHandle = null;
     sessionRef.value = null;
+    handleRef.value = null;
     phase.value = "idle";
     attached.value = false;
     caching.value = false;
@@ -121,17 +133,12 @@ export function useVideoStream(
     }
 
     currentHandle = handle;
+    handleRef.value = handle;
 
-    // Percent normalised to 0–1 (handle reports 0–100 during warm, the
-    // VideoSession 0–1 once attached) — derive from bytes for consistency.
-    unsubs.push(
-      handle.on("cacheProgress", (e) => {
-        cachedBytes.value = e.cachedBytes;
-        totalSize.value = e.totalSize;
-        cachedPercent.value = e.totalSize > 0 ? e.cachedBytes / e.totalSize : 0;
-        caching.value = sessionRef.value?.caching ?? caching.value;
-      })
-    );
+    // Opt-in only: subscribe to cacheProgress solely when onProgress is given.
+    if (onProgress) {
+      unsubs.push(handle.on("cacheProgress", (e) => onProgress(e)));
+    }
     unsubs.push(
       handle.on("phaseChange", (e) => {
         phase.value = e.to;
@@ -139,11 +146,8 @@ export function useVideoStream(
       })
     );
     unsubs.push(
-      handle.on("complete", (e) => {
+      handle.on("complete", () => {
         phase.value = "complete";
-        cachedBytes.value = e.totalSize;
-        totalSize.value = e.totalSize;
-        cachedPercent.value = 1;
         caching.value = false;
         loading.value = false;
       })
@@ -194,12 +198,10 @@ export function useVideoStream(
     phase,
     attached,
     caching,
-    cachedBytes,
-    totalSize,
-    cachedPercent,
     loading,
     error,
     session: sessionRef,
+    handle: handleRef,
     attachTo(el: HTMLVideoElement) {
       videoEl = el;
       if (currentHandle) doAttach(currentHandle, el);

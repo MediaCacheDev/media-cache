@@ -2,14 +2,17 @@ import type {
   MediaCache,
   CacheRequestOptions,
   CachedMedia,
+  DownloadHandle,
 } from "../types.js";
 import type { PreactHooks } from "./types.js";
 
 export interface UseCachedVideoResult {
-  streamUri: string | null;
+  src: string | null;
   loading: boolean;
   error: Error | null;
   cancel: () => void;
+  /** Underlying `DownloadHandle` for imperative ops / opt-in subscriptions. */
+  handle: DownloadHandle | null;
 }
 
 /**
@@ -25,42 +28,42 @@ export function useCachedVideo(
   hooks?: PreactHooks
 ): UseCachedVideoResult {
   if (!hooks) {
-    return { streamUri: url ?? null, loading: false, error: null, cancel: () => {} };
+    return { src: url ?? null, loading: false, error: null, cancel: () => {}, handle: null };
   }
 
   const { useState, useEffect, useRef, useCallback } = hooks;
 
   const [state, setState] = useState<{
-    streamUri: string | null;
+    src: string | null;
     loading: boolean;
     error: Error | null;
-  }>({ streamUri: null, loading: false, error: null });
+  }>({ src: null, loading: false, error: null });
+  const [handle, setHandle] = useState<DownloadHandle | null>(null);
 
   const cancelRef = useRef<(() => void) | null>(null);
   const cancel = useCallback(() => { cancelRef.current?.(); cancelRef.current = null; }, []);
 
   useEffect(() => {
     if (!url) return;
-    setState({ streamUri: null, loading: true, error: null });
+    setState({ src: null, loading: true, error: null });
 
-    const handle = cache.get(url, options);
-    cancelRef.current = handle.cancel;
+    const h = cache.get(url, options);
+    cancelRef.current = h.cancel;
+    setHandle(h);
 
-    handle
-      .then((result: CachedMedia) => {
-        setState({ streamUri: result.src, loading: false, error: null });
-      })
-      .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === "AbortError") return;
-        setState({
-          streamUri: null,
-          loading: false,
-          error: err instanceof Error ? err : new Error(String(err)),
-        });
+    h.then((result: CachedMedia) => {
+      setState({ src: result.src, loading: false, error: null });
+    }).catch((err: unknown) => {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setState({
+        src: null,
+        loading: false,
+        error: err instanceof Error ? err : new Error(String(err)),
       });
+    });
 
-    return () => { handle.cancel(); cancelRef.current = null; };
+    return () => { h.cancel(); cancelRef.current = null; };
   }, [url, cache]);
 
-  return { ...state, cancel };
+  return { ...state, cancel, handle };
 }

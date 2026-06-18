@@ -10,7 +10,7 @@ export {
 export { createCachedMedia, createCachedSrc } from "./use-cached-media.js";
 export { createCachedVideo } from "./use-cached-video.js";
 export { createVideoStream } from "./use-video-stream.js";
-export { CachedImage, CachedVideo, CacheBufferBar } from "./components.js";
+export { CachedImage, CachedVideo, CacheBufferBar, StreamingVideo } from "./components.js";
 export {
   createCacheState,
   createCacheDownload,
@@ -43,6 +43,7 @@ export type {
   CachedImageProps,
   CachedVideoProps,
   CacheBufferBarProps,
+  StreamingVideoProps,
   TimeRange,
 } from "./components.js";
 export type {

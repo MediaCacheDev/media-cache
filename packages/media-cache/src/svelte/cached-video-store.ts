@@ -2,14 +2,20 @@ import type {
   MediaCache,
   CacheRequestOptions,
   CachedMedia,
+  DownloadHandle,
 } from "../types.js";
 import type { Readable } from "./types.js";
 
 export interface CachedVideoState {
-  streamUri: string | null;
+  src: string | null;
   loading: boolean;
   error: Error | null;
 }
+
+export type CachedVideoStore = Readable<CachedVideoState> & {
+  /** Underlying `DownloadHandle` for imperative ops / opt-in subscriptions. */
+  handle: DownloadHandle;
+};
 
 /**
  * Svelte readable store for simple cached video playback (download-then-play).
@@ -22,17 +28,17 @@ export interface CachedVideoState {
  *   import { createCachedVideoStore } from "media-cache/svelte"
  *   const video = createCachedVideoStore(cache, videoUrl)
  * </script>
- * <video src={$video.streamUri} controls />
+ * <video src={$video.src} controls />
  * ```
  */
 export function createCachedVideoStore(
   cache: MediaCache,
   url: string,
   options?: CacheRequestOptions
-): Readable<CachedVideoState> {
+): CachedVideoStore {
   const subscribers = new Set<(value: CachedVideoState) => void>();
   let state: CachedVideoState = {
-    streamUri: null,
+    src: null,
     loading: true,
     error: null,
   };
@@ -47,13 +53,13 @@ export function createCachedVideoStore(
 
   handle
     .then((result: CachedMedia) => {
-      state = { streamUri: result.src, loading: false, error: null };
+      state = { src: result.src, loading: false, error: null };
       notify();
     })
     .catch((err: unknown) => {
       if (err instanceof DOMException && err.name === "AbortError") return;
       state = {
-        streamUri: null,
+        src: null,
         loading: false,
         error: err instanceof Error ? err : new Error(String(err)),
       };
@@ -61,6 +67,7 @@ export function createCachedVideoStore(
     });
 
   return {
+    handle,
     subscribe(run: (value: CachedVideoState) => void): () => void {
       subscribers.add(run);
       run(state);

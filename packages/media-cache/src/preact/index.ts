@@ -12,6 +12,12 @@ export { useCachedMedia, useCachedSrc } from "./use-cached-media.js";
 export { useCacheState, useCacheDownload, useCachedEntry } from "./use-cache-state.js";
 export { useCachedVideo } from "./use-cached-video.js";
 export { useVideoStream } from "./use-video-stream.js";
+export {
+  CachedImage,
+  CachedVideo,
+  StreamingVideo,
+  CacheBufferBar,
+} from "./components.js";
 export { createMediaCache } from "../media-cache.js";
 export {
   MediaCacheContext,
@@ -37,6 +43,13 @@ export type {
 } from "../cache-registry.js";
 export type { UseCachedVideoResult } from "./use-cached-video.js";
 export type { VideoStreamOptions, VideoStreamState, UseVideoStreamResult } from "./use-video-stream.js";
+export type {
+  CachedImageProps,
+  CachedVideoProps,
+  StreamingVideoProps,
+  CacheBufferBarProps,
+  TimeRange,
+} from "./components.js";
 export type { MediaCache, CacheRequestOptions, CachedMedia } from "../types.js";
 export type {
   CacheStore,

@@ -171,7 +171,7 @@ describe("useCachedVideo", () => {
     cache = createMediaCache({ storage, request: fetcher });
   });
 
-  it("resolves a streamUri for the player", async () => {
+  it("resolves a src for the player", async () => {
     const { result } = renderHook(
       () => useCachedVideo("https://cdn.example.com/video.mp4"),
       { wrapper: wrapper(cache) }
@@ -181,7 +181,7 @@ describe("useCachedVideo", () => {
       expect(result.current.loading).toBe(false);
     });
 
-    expect(result.current.streamUri).toBeTruthy();
+    expect(result.current.src).toBeTruthy();
     expect(result.current.error).toBeNull();
   });
 
@@ -191,7 +191,7 @@ describe("useCachedVideo", () => {
       { wrapper: wrapper(cache) }
     );
 
-    expect(result.current.streamUri).toBeNull();
+    expect(result.current.src).toBeNull();
     expect(result.current.loading).toBe(false);
   });
 });

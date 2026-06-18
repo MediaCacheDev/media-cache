@@ -1,11 +1,18 @@
-import type { MediaCache, CacheRequestOptions, CachedMedia } from "../types.js";
+import type {
+  MediaCache,
+  CacheRequestOptions,
+  CachedMedia,
+  DownloadHandle,
+} from "../types.js";
 import type { Ref, VueApi } from "./types.js";
 
 export interface UseCachedVideoResult {
-  streamUri: Ref<string | null>;
+  src: Ref<string | null>;
   loading: Ref<boolean>;
   error: Ref<Error | null>;
   cancel: () => void;
+  /** Underlying `DownloadHandle` for imperative ops / opt-in subscriptions. */
+  handle: Ref<DownloadHandle | null>;
 }
 
 /**
@@ -24,9 +31,10 @@ export function useCachedVideo(
   const defaultRef = <T>(v: T): Ref<T> =>
     vue ? vue.ref(v) : { value: v };
 
-  const streamUri = defaultRef<string | null>(null);
+  const src = defaultRef<string | null>(null);
   const loading = defaultRef(false);
   const error = defaultRef<Error | null>(null);
+  const handle = defaultRef<DownloadHandle | null>(null);
 
   let cancelFn: (() => void) | null = null;
 
@@ -35,19 +43,18 @@ export function useCachedVideo(
     loading.value = true;
     error.value = null;
 
-    const handle = cache.get(targetUrl, options);
-    cancelFn = handle.cancel;
+    const h = cache.get(targetUrl, options);
+    cancelFn = h.cancel;
+    handle.value = h;
 
-    handle
-      .then((result: CachedMedia) => {
-        streamUri.value = result.src;
-        loading.value = false;
-      })
-      .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === "AbortError") return;
-        error.value = err instanceof Error ? err : new Error(String(err));
-        loading.value = false;
-      });
+    h.then((result: CachedMedia) => {
+      src.value = result.src;
+      loading.value = false;
+    }).catch((err: unknown) => {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      error.value = err instanceof Error ? err : new Error(String(err));
+      loading.value = false;
+    });
   }
 
   doFetch(resolvedUrl);
@@ -57,5 +64,5 @@ export function useCachedVideo(
     vue.onUnmounted(() => cancelFn?.());
   }
 
-  return { streamUri, loading, error, cancel: () => cancelFn?.() };
+  return { src, loading, error, cancel: () => cancelFn?.(), handle };
 }

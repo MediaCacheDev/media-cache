@@ -56,6 +56,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
 - [Inline Video Player (Capacitor / Ionic)](#inline-video-player-capacitor--ionic)
 - [Video Streaming](#video-streaming)
   - [Web — `cache.stream()` (MSE + Service Worker)](#web--cachestream-mse--service-worker-auto-selected)
+  - [Framework video bindings (simple vs streaming)](#framework-video-bindings-simple-vs-streaming)
   - [TeeBuffer — Zero-Copy Streaming](#teebuffer--zero-copy-streaming)
 - [HLS & DASH Streaming](#hls--dash-streaming)
 - [Video Prefetch Strategies](#video-prefetch-strategies)
@@ -162,13 +163,13 @@ MediaCache is built on **two parallel core engines** — a JavaScript engine for
 
 | Framework | Import | Key Exports |
 |-----------|--------|-------------|
-| **React** | `media-cache/react` | `<CacheProvider>`, `useCachedMedia()`, `useCachedVideo()`, `<CachedImage>`, `<CachedVideo>` |
-| **Vue** | `media-cache/vue` | `createCachePlugin()`, `useCachedMedia()`, `useCachedVideo()`, Vuex/Pinia adapters |
+| **React** | `media-cache/react` | `<CacheProvider>`, `useCachedMedia()`, `useCachedVideo()`, `useVideoStream()`, `<CachedImage>`, `<CachedVideo>`, `<StreamingVideo>`, `<CacheBufferBar>` |
+| **Vue** | `media-cache/vue` | `createCachePlugin()`, `useCachedMedia()`, `useCachedVideo()`, `useVideoStream()`, `<CachedImage>`, `<CachedVideo>`, `<StreamingVideo>`, `<CacheBufferBar>`, Vuex/Pinia adapters |
 | **Angular** | `media-cache/angular` | `MediaCacheService`, `provideMediaCache()`, `MEDIA_CACHE_TOKEN` |
-| **Svelte** | `media-cache/svelte` | `createCachedMediaStore()`, `createCachedVideoStore()`, `cachedSrc` action |
-| **Solid** | `media-cache/solid` | `createCachedMedia()`, `createCachedVideo()`, `<CachedImage>`, `<CachedVideo>` |
-| **Preact** | `media-cache/preact` | Preact-compatible hooks (same API as React) |
-| **Vanilla JS** | `media-cache` | `createMediaCache()`, `createVideoSession()` |
+| **Svelte** | `media-cache/svelte` | `createCachedMediaStore()`, `createCachedVideoStore()`, `createVideoStreamStore()`, `cachedSrc` action |
+| **Solid** | `media-cache/solid` | `createCachedMedia()`, `createCachedVideo()`, `createVideoStream()`, `<CachedImage>`, `<CachedVideo>`, `<StreamingVideo>`, `<CacheBufferBar>` |
+| **Preact** | `media-cache/preact` | Preact-compatible hooks (same API as React) + `<CachedImage>`, `<CachedVideo>`, `<StreamingVideo>`, `<CacheBufferBar>` |
+| **Vanilla JS** | `media-cache` | `createMediaCache()`, `cache.stream()`, `cache.get()` |
 
 ### Hybrid Frameworks (JS Core on web, C++ Core on native)
 
@@ -655,7 +656,7 @@ React Native supports two backends behind a unified `MediaCacheBackend` interfac
 | Backend | Package | Bridge | Video Streaming | When to use |
 |---------|---------|--------|-----------------|-------------|
 | **JS Backend** | `media-cache/react-native` | — | MSE (web only) | Web / React Native Web, or when native compilation isn't needed |
-| **Native Backend** | `media-cache-react-native` | TurboModules / NativeModules | `<CachedVideo>` (ExoPlayer / AVPlayer) | iOS / Android — C++ core with streaming video |
+| **Native Backend** | `media-cache-react-native` | TurboModules / NativeModules | `<CachedVideo>` / `<StreamingVideo>` (ExoPlayer / AVPlayer) | iOS / Android — C++ core with streaming video |
 
 The native backend wraps the same Android (`mediacache-android`) and iOS (`MediaCacheKit`) SDKs used by the native demo apps. Both React Native architectures are supported and **auto-detected at runtime**:
 
@@ -756,51 +757,61 @@ export default function App() {
 > `OPFSStorageAdapter`; for in-memory or test scenarios use
 > `MemoryStorageAdapter` from `"media-cache"` (root export).
 
-### Streaming video with `<CachedVideo>`
+### Video components: `<CachedVideo>` (simple) vs `<StreamingVideo>` (streaming)
 
-`<CachedVideo>` auto-selects the right player per platform:
+React Native mirrors the web naming — two components, two tiers:
 
-| Platform | Player | Data Path |
-|----------|--------|-----------|
-| **iOS** | AVPlayer + `libmediacache` session | `AVAssetResourceLoaderDelegate` → BlockingReader |
-| **Android** | ExoPlayer + `CacheDataSource` | JNI → BlockingReader → RangeStore |
-| **Web** | `cache.stream()` (MSE feed, or SW serve-and-fill) | `media-cache` JS cache → MediaSource SourceBuffer / Service Worker |
+| Component | Tier | iOS / Android | Web |
+|-----------|------|---------------|-----|
+| **`<CachedVideo>`** | **Download-then-play** | JS `backend.get()` fully caches the file → local `file://` URI → plain ExoPlayer / AVPlayer (`playbackMode="file"`, no cache data source in the playback path) | `cache.get()` → blob URL in a plain `<video>` |
+| **`<StreamingVideo>`** | **Stream-while-cache** | AVPlayer (`AVAssetResourceLoaderDelegate`) / ExoPlayer (`CacheDataSource`) range-streaming via the C++ session | `cache.stream()` (MSE feed, or SW serve-and-fill) |
 
-```typescript
+```tsx
 import { useRef } from "react";
-import { CachedVideo, MediaCache } from "media-cache-react-native";
-import type { CachedVideoHandle } from "media-cache-react-native";
+import { CachedVideo, StreamingVideo } from "media-cache-react-native";
+import type { StreamingVideoHandle } from "media-cache-react-native";
 
-function VideoPlayer({ cache }: { cache: MediaCache }) {
-  const videoRef = useRef<CachedVideoHandle>(null);
-
+// Simple — download the whole file, then play it locally.
+function Clip({ cache }) {
   return (
-    <>
-      <CachedVideo
-        ref={videoRef}
-        source={{
-          key: "my-video",
-          url: "https://cdn.example.com/video.mp4",
-          downloadMode: "progressive", // or "full"
-          mimeType: 'video/mp4; codecs="avc1.42E01E"', // required for web MSE
-        }}
-        cacheInstanceId={cache.instanceId}
-        controls
-        resizeMode="contain"
-        onProgress={({ currentTime, playableDuration }) => {
-          console.log(`${currentTime}s / buffered to ${playableDuration}s`);
-        }}
-        onLoad={({ duration }) => console.log(`Duration: ${duration}s`)}
-      />
-      <Button title="Seek 50%" onPress={() => videoRef.current?.seekTo(duration * 0.5)} />
-    </>
+    <CachedVideo
+      source={{ key: "my-clip", url: "https://cdn.example.com/clip.mp4" }}
+      cacheInstanceId={cache.instanceId}
+      // Full get() passthrough: retry / strategy / ttl / tags / priority /
+      // pinned / headers / resolveSignedUrl / …
+      options={{ strategy: "cache-first", retry: { maxRetries: 3 } }}
+      controls
+    />
+  );
+}
+
+// Streaming — MSE / native range-streaming with seek + stall robustness.
+function VideoPlayer({ cache }) {
+  const videoRef = useRef<StreamingVideoHandle>(null);
+  return (
+    <StreamingVideo
+      ref={videoRef}
+      source={{
+        key: "my-video",
+        url: "https://cdn.example.com/video.mp4",
+        downloadMode: "progressive", // or "full"
+        mimeType: 'video/mp4; codecs="avc1.42E01E"', // required for web MSE
+      }}
+      cacheInstanceId={cache.instanceId}
+      controls
+      resizeMode="contain"
+      onProgress={({ currentTime, playableDuration }) =>
+        console.log(`${currentTime}s / buffered to ${playableDuration}s`)
+      }
+      onLoad={({ duration }) => console.log(`Duration: ${duration}s`)}
+    />
   );
 }
 ```
 
 The `cacheInstanceId` prop connects the native video view to the same `libmediacache` C++ instance created by the JS `MediaCache`, enabling cache stats and buffered ranges to be queried from JS. The `ref` exposes a `seekTo(seconds)` method for programmatic seeking.
 
-On web, `<CachedVideo>` renders a standard `<video>` element driven by `cache.stream()` — MSE feed by default, or Service-Worker serve-and-fill when a worker controls the page. On native, the component is split into platform-specific files (`CachedVideo.native.tsx` for iOS/Android, `CachedVideo.tsx` for web) so Metro never bundles web-only imports on native builds.
+Both components are split into platform-specific files (`*.native.tsx` for iOS/Android, `*.tsx` for web) so Metro never bundles web-only imports on native builds. On native, `<CachedVideo>` adds a `playbackMode` prop to the native view: `"stream"` keeps the cache data source / resource loader in the path; `"file"` plays an already-downloaded local file directly with no cache in the playback path.
 
 ### Streaming session API
 
@@ -1012,12 +1023,20 @@ import { useCachedVideo, useCacheBackend } from "media-cache/react-native";
 
 function VideoPlayer({ url }: { url: string }) {
   const cache = useCacheBackend(); // from nearest CacheProvider
-  const { uri, loading, percent, error } = useCachedVideo(cache, url);
+  // Returns a reactive snapshot { src, loading, error, isComplete } plus the
+  // underlying `handle`. Progress is opt-in (see below) — not returned by default.
+  const { src, loading, error } = useCachedVideo(cache, url);
 
-  if (loading) return <Progress value={percent} />;
+  if (loading) return <Progress />;
   if (error) return <Text>{error.message}</Text>;
-  return <Video source={{ uri: uri! }} />;
+  return <Video source={{ uri: src! }} />;
 }
+
+// Opt-in progress — pass `onProgress` (a callback, not reactive state) so the
+// hook only re-renders on lifecycle changes, never per byte:
+const { src } = useCachedVideo(cache, url, {
+  onProgress: ({ bytesReceived, totalBytes }) => { /* … */ },
+});
 ```
 
 The `MediaCacheBackend` interface ensures hooks and components work identically regardless of which backend is active. The factory resolves the correct backend at runtime based on `Platform.OS`.
@@ -3812,7 +3831,7 @@ This optimization is implemented in the shared C++ core, so all platforms (iOS, 
 |----------|-----------|--------|-----------|
 | **iOS** | `cache.playerItem(for:)` | AVPlayer | `AVAssetResourceLoaderDelegate` → BlockingReader → TeeBuffer / RangeStore |
 | **Android** | `cache.dataSourceFactory()` | ExoPlayer | `CacheDataSource` → BlockingReader → TeeBuffer / RangeStore |
-| **React Native** | `<CachedVideo>` | ExoPlayer / AVPlayer | Native views wrapping the above platform integrations |
+| **React Native** | `<StreamingVideo>` | ExoPlayer / AVPlayer | Native views wrapping the above platform integrations |
 | **Flutter** | `CachedVideoPlayer` widget | ExoPlayer / AVPlayer (forked video_player) | `CacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS) → BlockingReader → TeeBuffer / RangeStore |
 | **Web** | `createVideoSession()` | MSE `<video>` | JS streaming cache → in-memory tee buffer / RangeStore → SourceBuffer |
 
@@ -3855,6 +3874,65 @@ await handle.prefetched;        // initial head-warm finished (runs in backgroun
   resolveSignedUrl })`), including SW-side resolver tiers and an opt-in
   `postMessage` client round-trip. See
   [Custom Cache Keys & Signed URLs for Streamed Video](#custom-cache-keys--signed-urls-for-streamed-video).
+
+### Framework video bindings (simple vs streaming)
+
+Every web framework wraps the two verbs above in reactive bindings. Pick by
+intent:
+
+| Tier | Hook | Component | Underlying verb | When |
+|------|------|-----------|-----------------|------|
+| **Simple** | `useCachedVideo()` | `<CachedVideo>` | `cache.get()` | Short clips / when you want the whole file cached as a first-class entry, then plain playback. |
+| **Streaming** | `useVideoStream()` | `<StreamingVideo>` | `cache.stream()` | Large / long videos — stream-while-cache with seek + stall robustness. `cache.stream()` auto-selects the **MSE feed** or, when a Service Worker controls the page, **SW serve-and-fill**. |
+
+Both hooks return a **reactive snapshot** *and* expose the underlying imperative
+`handle` as an escape hatch:
+
+```tsx
+import { useCachedVideo, useVideoStream } from "media-cache/react"
+
+// Simple: downloads the file, returns a local blob `src`.
+function Clip({ url }) {
+  const { src, loading, error, handle } = useCachedVideo(url)
+  if (loading) return <Spinner />
+  return <video src={src ?? undefined} controls />
+}
+
+// Streaming: cache.stream() drives it (MSE feed, or SW serve-and-fill if a
+// Service Worker controls the page). Bind the <video> via videoRef / attachTo.
+function Stream({ url }) {
+  const stream = useVideoStream(url, { mimeType: 'video/webm; codecs="vp9"' })
+  return <video ref={stream.videoRef} controls />
+}
+```
+
+> **`src`, not `streamUri`.** The simple hooks return their local URL as `src`
+> (matching `CachedMedia.src` and the `useCachedMedia()` hook). The old
+> `streamUri` field was renamed.
+
+**Progress is opt-in.** High-frequency progress is *never* computed or returned
+as reactive state unless you ask for it — so a hook only re-renders on
+low-frequency lifecycle changes (`loading`, `phase`, `error`, …). To observe
+progress, pass `onProgress` (a callback, not reactive state) or subscribe via
+the `handle`:
+
+```tsx
+const stream = useVideoStream(url, {
+  mimeType: 'video/webm; codecs="vp9"',
+  retry: { maxRetries: 3 },            // full CacheRequestOptions passthrough
+  onProgress: (e) =>
+    setPct(e.totalSize > 0 ? e.cachedBytes / e.totalSize : 0),
+})
+
+// …or imperatively, off the handle:
+stream.handle?.on("cacheProgress", (e) => { /* … */ })
+```
+
+The component forms (`<CachedVideo>` / `<StreamingVideo>`) wrap the hooks and
+exist for React, Solid, Preact, and Vue. Svelte ships the equivalent stores
+(`createCachedVideoStore` / `createVideoStreamStore`) and Angular the service
+methods. `<CacheBufferBar>` renders a YouTube-style cached-range bar from a
+timeline.
 
 ---
 
@@ -3982,8 +4060,8 @@ cache.dataSourceFactory(VideoDownloadMode.PROGRESSIVE)
 ```
 
 ```typescript
-// React Native — via CachedVideo component
-<CachedVideo source={{ key: "k", url, downloadMode: "progressive" }} />
+// React Native — via the streaming component (downloadMode is a streaming concept)
+<StreamingVideo source={{ key: "k", url, downloadMode: "progressive" }} />
 ```
 
 ### Progressive Window Sizing
@@ -5673,8 +5751,8 @@ The JS event system integrates with popular state management libraries via `Cach
 | **Vue / Pinia** | `media-cache/vue` | `createPiniaCacheStore()` with computed getters |
 | **Svelte** | `media-cache/svelte` | `createCachedMediaStore()` readable store, `cachedSrc` action |
 | **Angular** | `media-cache/angular` | `MediaCacheService` with `CacheObservable<T>`, injection token |
-| **Solid** | `media-cache/solid` | `createCachedMedia()`, `createCachedVideo()`, `createCacheState()` reactive primitives, `CachedImage`, `CachedVideo`, `CacheBufferBar` components |
-| **Preact** | `media-cache/preact` | Preact-compatible hooks |
+| **Solid** | `media-cache/solid` | `createCachedMedia()`, `createCachedVideo()`, `createVideoStream()`, `createCacheState()` reactive primitives, `CachedImage`, `CachedVideo`, `StreamingVideo`, `CacheBufferBar` components |
+| **Preact** | `media-cache/preact` | Preact-compatible hooks + `CachedImage`, `CachedVideo`, `StreamingVideo`, `CacheBufferBar` components |
 
 **Not yet bundled, but trivial to wire up via the generic `CacheStore` interface:** Jotai, Valtio, Recoil, Effector, XState, nano-stores. The pattern is the same as Redux/Zustand/MobX — subscribe to `cacheStore.subscribe(...)`, read from `cacheStore.getSnapshot()`, and mirror the snapshot (or a selected slice of it) into your target store. The adapters in `state-adapters.ts` are ~20–40 lines each and serve as reference implementations.
 
@@ -6463,11 +6541,13 @@ media-cache/
 │   │   ├── index.ts              MediaCache class (NativeModules)
 │   │   ├── types.ts              NativeMediaCache interface + streaming types
 │   │   ├── native-backend.ts     NativeBackend implementing MediaCacheBackend
-│   │   ├── CachedVideo.native.tsx  Native (iOS/Android) video component
-│   │   └── CachedVideo.tsx       Web-only video component (MSE)
+│   │   ├── CachedVideo.native.tsx    Native simple tier (download-then-play, get→file)
+│   │   ├── CachedVideo.tsx           Web simple tier (download-then-play, get→<video>)
+│   │   ├── StreamingVideo.native.tsx Native streaming tier (range-stream via native view)
+│   │   └── StreamingVideo.tsx        Web streaming tier (cache.stream() MSE/SW)
 │   ├── ios/
 │   │   ├── MediaCacheModule.mm       NativeModule bridge (RCTEventEmitter)
-│   │   ├── CachedVideoView.mm       AVPlayer + mediacache native video view
+│   │   ├── CachedVideoView.mm       AVPlayer view (stream + plain-file playbackMode)
 │   │   ├── CachedVideoResourceLoader.h   AVAssetResourceLoaderDelegate header
 │   │   └── CachedVideoResourceLoader.mm  AVAssetResourceLoaderDelegate impl
 │   └── android/
@@ -6475,8 +6555,8 @@ media-cache/
 │           ├── MediaCacheModule.kt   NativeModule bridge + shared instance registry
 │           ├── MediaCachePackage.kt  RN package registration
 │           └── video/
-│               ├── CachedVideoView.kt         ExoPlayer + CacheDataSource
-│               └── CachedVideoViewManager.kt  RN ViewManager + seekTo command
+│               ├── CachedVideoView.kt         ExoPlayer (stream + plain-file playbackMode)
+│               └── CachedVideoViewManager.kt  RN ViewManager + seekTo + playbackMode
 │
 ├── flutter_media_cache/        Flutter plugin (cache engine, delegates to native SDKs)
 │   ├── lib/src/
@@ -7117,7 +7197,7 @@ The `DemoPluginCounters*` plugins in the test apps demonstrate this end-to-end a
 | `Cache-Control` / `Expires` parsing | Yes (`resolveTtl`) | `StrategyEngine` field | Via C++ | Via C++ | Via C++ | Via C++ (FFI) | Via SDK |
 | `ignoreServerHeaders` option | Yes | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
 | **Signed URLs** | Yes (`resolveSignedUrl`) | Yes (callback + 403 retry) | Yes (`GetOptions.resolveSignedUrl`) | Yes (`GetOptions.resolveSignedUrl`) | Via JS layer | Via C++ (callback) | Via SDK |
-| **Native Video Overlay** | N/A | N/A | AVPlayer | ExoPlayer | `<CachedVideo>` (with seekTo + shared cache) | `CachedVideoPlayer` (forked video_player) | ExoPlayer / AVPlayer overlay |
+| **Native Video Overlay** | N/A | N/A | AVPlayer | ExoPlayer | `<StreamingVideo>` (with seekTo + shared cache) | `CachedVideoPlayer` (forked video_player) | ExoPlayer / AVPlayer overlay |
 
 ### Tracked Gaps (Future Work)
 

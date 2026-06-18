@@ -1,12 +1,14 @@
 import { createSignal, createEffect, onCleanup } from "solid-js";
 import { isServer } from "solid-js/web";
-import type { CacheRequestOptions } from "../types.js";
+import type { CacheRequestOptions, DownloadHandle } from "../types.js";
 import { useMediaCacheContext } from "./context.js";
 
 export interface CachedVideoState {
-  streamUri: string | null;
+  src: string | null;
   loading: boolean;
   error: Error | null;
+  /** Underlying `DownloadHandle` for imperative ops / opt-in subscriptions. */
+  handle: DownloadHandle | null;
 }
 
 /**
@@ -21,7 +23,7 @@ export interface CachedVideoState {
  * ```tsx
  * const video = createCachedVideo(() => videoUrl());
  * <Show when={!video().loading}>
- *   <video src={video().streamUri!} controls />
+ *   <video src={video().src!} controls />
  * </Show>
  * ```
  */
@@ -32,8 +34,8 @@ export function createCachedVideo(
   const cache = useMediaCacheContext();
 
   const initial: CachedVideoState = isServer
-    ? { streamUri: url() ?? null, loading: false, error: null }
-    : { streamUri: null, loading: false, error: null };
+    ? { src: url() ?? null, loading: false, error: null, handle: null }
+    : { src: null, loading: false, error: null, handle: null };
 
   const [state, setState] = createSignal<CachedVideoState>(initial);
 
@@ -46,25 +48,27 @@ export function createCachedVideo(
     cancelFn = null;
 
     if (!currentUrl || isServer) {
-      setState({ streamUri: currentUrl ?? null, loading: false, error: null });
+      setState({ src: currentUrl ?? null, loading: false, error: null, handle: null });
       return;
     }
 
-    setState({ streamUri: null, loading: true, error: null });
+    setState({ src: null, loading: true, error: null, handle: null });
 
     const handle = cache.get(currentUrl, options);
     cancelFn = handle.cancel;
+    setState((s) => ({ ...s, handle }));
 
     handle
       .then((result) => {
-        setState({ streamUri: result.src, loading: false, error: null });
+        setState({ src: result.src, loading: false, error: null, handle });
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === "AbortError") return;
         setState({
-          streamUri: null,
+          src: null,
           loading: false,
           error: err instanceof Error ? err : new Error(String(err)),
+          handle,
         });
       });
   });

@@ -76,6 +76,16 @@ export type {
   CachedVideoHandle,
 } from "./CachedVideo";
 
+// StreamingVideo: the streaming tier (stream-while-cache). Web drives a
+// `<video>` via `cache.stream()`; native (Metro picks `.native.tsx`) uses the
+// native CachedVideoView's range/progressive path.
+export { StreamingVideo } from "./StreamingVideo";
+export type {
+  StreamingVideoProps,
+  StreamingVideoSource,
+  StreamingVideoHandle,
+} from "./StreamingVideo";
+
 const NATIVE_ON_WEB =
   "[media-cache-react-native] createNativeBackend / NativeBackend / MediaCache " +
   "are not available on web. Use createJSBackend (re-exported from this package) " +

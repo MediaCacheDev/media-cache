@@ -7,10 +7,10 @@ import {
   ScrollView,
   Platform,
 } from 'react-native';
-import { CachedVideo } from 'media-cache-react-native';
+import { StreamingVideo } from 'media-cache-react-native';
 import type {
-  CachedVideoSource,
-  CachedVideoHandle,
+  StreamingVideoSource,
+  StreamingVideoHandle,
   DownloadMode,
 } from 'media-cache-react-native';
 import { useCacheBackend, type BackendCacheStats } from 'media-cache/react-native';
@@ -44,9 +44,9 @@ export function VideoStreamingScreen() {
   const [bufferedRanges, setBufferedRanges] = useState<ByteRange[]>([]);
   const [totalSize, setTotalSize] = useState(0);
   const [cachedBytes, setCachedBytes] = useState(0);
-  const videoRef = useRef<CachedVideoHandle>(null);
+  const videoRef = useRef<StreamingVideoHandle>(null);
 
-  const source: CachedVideoSource = {
+  const source: StreamingVideoSource = {
     key: CACHE_KEY,
     url: DemoConfig.VIDEO_URL,
     mimeType: DemoConfig.VIDEO_MIME_TYPE,
@@ -64,7 +64,7 @@ export function VideoStreamingScreen() {
       let total = 0;
 
       if (Platform.OS === 'web') {
-        // On web, get ranges from the CachedVideo handle via the video ref
+        // On web, get ranges from the StreamingVideo handle via the video ref
         const handle = videoRef.current;
         if (handle) {
           try { ranges = await handle.getBufferedRanges(); } catch {}
@@ -205,7 +205,7 @@ export function VideoStreamingScreen() {
 
       {isActive ? (
         <View {...videoTouchProps}>
-          <CachedVideo
+          <StreamingVideo
             ref={videoRef}
             source={source}
             cacheInstanceId={cache.cacheInstanceId ?? 0}
