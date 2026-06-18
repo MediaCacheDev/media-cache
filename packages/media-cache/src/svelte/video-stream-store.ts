@@ -1,12 +1,10 @@
-import type {
-  VideoSession,
-  VideoSessionConfig,
-  VideoSessionPhase,
-} from "../video/mse-session.js";
-import { createVideoSession } from "../video/mse-session.js";
+import type { VideoSession, VideoSessionPhase } from "../video/mse-session.js";
 import type {
   Fetcher,
   MediaCache,
+  RetryConfig,
+  StreamHandle,
+  StreamOptions,
 } from "../types.js";
 import type { Readable } from "./types.js";
 
@@ -24,6 +22,10 @@ export interface VideoStreamOptions {
   /** Download mode: 'progressive' streams sequentially, 'full' downloads entire file. */
   downloadMode?: "progressive" | "full";
   pauseOnPause?: boolean;
+  /** Per-request retry policy for range/probe fetches (merged over the cache default). */
+  retry?: RetryConfig;
+  /** External abort signal — cancels in-flight fetches + retry backoff. */
+  signal?: AbortSignal;
   autoStart?: boolean;
 }
 
@@ -49,8 +51,10 @@ export interface VideoStreamStore extends Readable<VideoStreamState> {
 /**
  * Svelte readable store for MSE-based stream-while-caching video playback.
  *
- * Pulls storage and fetcher from the cache instance.
- * Only `mimeType` is required; everything else inherits from the cache.
+ * Backed by `cache.stream()`: registers the video as a first-class cache entry,
+ * warms the head, then `handle.attach()`es the MSE feed (with the shared
+ * stall/seek robustness layer). Pulls storage and fetcher from the cache
+ * instance. Only `mimeType` is required; everything else inherits from the cache.
  *
  * ```svelte
  * <script>
@@ -83,19 +87,15 @@ export function createVideoStreamStore(
   };
 
   let vs: VideoSession | null = null;
-  let videoEl: HTMLVideoElement | null = null;
+  let handle: StreamHandle | null = null;
   const eventUnsubs: (() => void)[] = [];
-  let onSeeked: (() => void) | null = null;
-  let onPlayHandler: (() => void) | null = null;
-  let onPauseHandler: (() => void) | null = null;
 
   function update(patch: Partial<VideoStreamState>) {
     state = { ...state, ...patch };
     for (const fn of subscribers) fn(state);
   }
 
-  const cfg: VideoSessionConfig = {
-    cache,
+  const streamOptions: StreamOptions = {
     mimeType: options.mimeType,
     fetcher: options.fetcher,
     cacheKey: options.cacheKey,
@@ -106,57 +106,62 @@ export function createVideoStreamStore(
     prefetchSeconds: options.prefetchSeconds,
     downloadMode: options.downloadMode,
     pauseOnPause: options.pauseOnPause,
+    retry: options.retry,
+    signal: options.signal,
   };
 
   try {
-    vs = createVideoSession(url, cfg);
+    handle = cache.stream(url, streamOptions);
   } catch (err) {
     update({ error: err instanceof Error ? err : new Error(String(err)) });
   }
 
-  if (vs) {
-    const session = vs;
-    eventUnsubs.push(session.on("cacheProgress", (e) => {
-      update({ cachedBytes: e.cachedBytes, totalSize: e.totalSize, cachedPercent: e.percent, caching: session.caching });
+  if (handle) {
+    const h = handle;
+    // Percent normalised to 0–1 (handle reports 0–100 during warm, the
+    // VideoSession 0–1 once attached) — derive from bytes for consistency.
+    eventUnsubs.push(h.on("cacheProgress", (e) => {
+      update({
+        cachedBytes: e.cachedBytes,
+        totalSize: e.totalSize,
+        cachedPercent: e.totalSize > 0 ? e.cachedBytes / e.totalSize : 0,
+        caching: vs?.caching ?? state.caching,
+      });
     }));
-    eventUnsubs.push(session.on("phaseChange", (e) => {
+    eventUnsubs.push(h.on("phaseChange", (e) => {
       update({ phase: e.to, loading: e.to === "prefetching" });
     }));
-    eventUnsubs.push(session.on("complete", (e) => {
+    eventUnsubs.push(h.on("complete", (e) => {
       update({ phase: "complete", cachedBytes: e.totalSize, totalSize: e.totalSize, cachedPercent: 1, caching: false, loading: false });
     }));
-    eventUnsubs.push(session.on("error", (e) => {
+    eventUnsubs.push(h.on("error", (e) => {
       update({ error: e.error, loading: false });
     }));
-    eventUnsubs.push(session.on("prefetchReady", () => { update({ loading: false }); }));
+    eventUnsubs.push(h.on("prefetchReady", () => { update({ loading: false }); }));
   }
 
-  async function doAttach(session: VideoSession, el: HTMLVideoElement) {
+  async function doAttach(h: StreamHandle, el: HTMLVideoElement) {
     update({ loading: true });
-    onSeeked = () => session.onSeek(el.currentTime * 1000);
-    onPlayHandler = () => session.onPlay();
-    onPauseHandler = () => session.onPause();
-    el.addEventListener("seeked", onSeeked);
-    el.addEventListener("play", onPlayHandler);
-    el.addEventListener("pause", onPauseHandler);
-
     try {
-      await session.attachTo(el);
+      // attach() wires the playback robustness layer (seek/play/pause +
+      // stall recovery) itself, and auto-starts caching.
+      vs = await h.attach(el);
       update({ attached: true });
-      if (autoStart) { session.startCaching(); update({ caching: true }); }
+      if (autoStart) {
+        update({ caching: true });
+      } else {
+        vs?.stopCaching();
+        update({ caching: false });
+      }
     } catch (err) {
       update({ loading: false, error: err instanceof Error ? err : new Error(String(err)) });
     }
   }
 
   function teardown() {
-    if (videoEl && onSeeked) {
-      videoEl.removeEventListener("seeked", onSeeked);
-      videoEl.removeEventListener("play", onPlayHandler!);
-      videoEl.removeEventListener("pause", onPauseHandler!);
-    }
     eventUnsubs.forEach((u) => u());
-    vs?.destroy();
+    handle?.cancel();
+    handle = null;
     vs = null;
   }
 
@@ -170,8 +175,7 @@ export function createVideoStreamStore(
       };
     },
     attachTo(el: HTMLVideoElement) {
-      videoEl = el;
-      if (vs) doAttach(vs, el);
+      if (handle) doAttach(handle, el);
     },
     startCaching() { vs?.startCaching(); update({ caching: true }); },
     stopCaching() { vs?.stopCaching(); update({ caching: false }); },

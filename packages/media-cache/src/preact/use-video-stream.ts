@@ -1,10 +1,5 @@
-import type {
-  VideoSession,
-  VideoSessionConfig,
-  VideoSessionPhase,
-} from "../video/mse-session.js";
-import { createVideoSession } from "../video/mse-session.js";
-import type { Fetcher, MediaCache } from "../types.js";
+import type { VideoSession, VideoSessionPhase } from "../video/mse-session.js";
+import type { Fetcher, MediaCache, RetryConfig, StreamHandle, StreamOptions } from "../types.js";
 import type { PreactHooks } from "./types.js";
 
 export interface VideoStreamOptions {
@@ -21,6 +16,10 @@ export interface VideoStreamOptions {
   /** Download mode: 'progressive' streams sequentially, 'full' downloads entire file. */
   downloadMode?: "progressive" | "full";
   pauseOnPause?: boolean;
+  /** Per-request retry policy for range/probe fetches (merged over the cache default). */
+  retry?: RetryConfig;
+  /** External abort signal — cancels in-flight fetches + retry backoff. */
+  signal?: AbortSignal;
   autoStart?: boolean;
 }
 
@@ -57,8 +56,10 @@ const VS_INITIAL: VideoStreamState = {
 /**
  * Preact hook for MSE-based stream-while-caching video playback.
  *
- * Pulls storage and fetcher from the cache instance.
- * Only `mimeType` is required; everything else inherits from the cache.
+ * Backed by `cache.stream()`: registers the video as a first-class cache entry,
+ * warms the head, then `handle.attach()`es the MSE feed (with the shared
+ * stall/seek robustness layer). Pulls storage and fetcher from the cache
+ * instance. Only `mimeType` is required; everything else inherits from the cache.
  */
 export function useVideoStream(
   cache: MediaCache,
@@ -80,6 +81,7 @@ export function useVideoStream(
   const { useState, useEffect, useRef, useCallback } = hooks;
   const [state, setState] = useState<VideoStreamState>(VS_INITIAL);
   const sessionRef = useRef<VideoSession | null>(null);
+  const handleRef = useRef<StreamHandle | null>(null);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
   const autoStart = options.autoStart !== false;
@@ -91,8 +93,7 @@ export function useVideoStream(
   useEffect(() => {
     if (!url) { setState(VS_INITIAL); return; }
 
-    const cfg: VideoSessionConfig = {
-      cache,
+    const streamOptions: StreamOptions = {
       mimeType: options.mimeType,
       fetcher: options.fetcher,
       cacheKey: options.cacheKey,
@@ -103,11 +104,13 @@ export function useVideoStream(
       prefetchSeconds: options.prefetchSeconds,
       downloadMode: options.downloadMode,
       pauseOnPause: options.pauseOnPause,
+      retry: options.retry,
+      signal: options.signal,
     };
 
-    let vs: VideoSession;
+    let handle: StreamHandle;
     try {
-      vs = createVideoSession(url, cfg);
+      handle = cache.stream(url, streamOptions);
     } catch (err) {
       setState((prev: VideoStreamState) => ({
         ...prev,
@@ -116,51 +119,50 @@ export function useVideoStream(
       return;
     }
 
-    sessionRef.current = vs;
+    handleRef.current = handle;
     const unsubs: (() => void)[] = [];
 
-    unsubs.push(vs.on("cacheProgress", (e) => {
+    // Percent normalised to 0–1 (handle reports 0–100 during warm, the
+    // VideoSession 0–1 once attached) — derive from bytes for consistency.
+    unsubs.push(handle.on("cacheProgress", (e) => {
       setState((prev: VideoStreamState) => ({
         ...prev,
         cachedBytes: e.cachedBytes, totalSize: e.totalSize,
-        cachedPercent: e.percent, caching: vs.caching,
+        cachedPercent: e.totalSize > 0 ? e.cachedBytes / e.totalSize : 0,
+        caching: sessionRef.current?.caching ?? prev.caching,
       }));
     }));
-    unsubs.push(vs.on("phaseChange", (e) => {
+    unsubs.push(handle.on("phaseChange", (e) => {
       setState((prev: VideoStreamState) => ({ ...prev, phase: e.to, loading: e.to === "prefetching" }));
     }));
-    unsubs.push(vs.on("complete", (e) => {
+    unsubs.push(handle.on("complete", (e) => {
       setState((prev: VideoStreamState) => ({
         ...prev, phase: "complete" as VideoSessionPhase,
         cachedBytes: e.totalSize, totalSize: e.totalSize,
         cachedPercent: 1, caching: false, loading: false,
       }));
     }));
-    unsubs.push(vs.on("error", (e) => {
+    unsubs.push(handle.on("error", (e) => {
       setState((prev: VideoStreamState) => ({ ...prev, error: e.error, loading: false }));
     }));
-    unsubs.push(vs.on("prefetchReady", () => {
+    unsubs.push(handle.on("prefetchReady", () => {
       setState((prev: VideoStreamState) => ({ ...prev, loading: false }));
     }));
-
-    function onSeeked() {
-      if (!videoElRef.current) return;
-      vs.onSeek(videoElRef.current.currentTime * 1000);
-    }
-    function onPlay() { vs.onPlay(); }
-    function onPause() { vs.onPause(); }
 
     async function attach() {
       const video = videoElRef.current;
       if (!video) return;
       setState((prev: VideoStreamState) => ({ ...prev, loading: true }));
-      video.addEventListener("seeked", onSeeked);
-      video.addEventListener("play", onPlay);
-      video.addEventListener("pause", onPause);
       try {
-        await vs.attachTo(video);
+        const vs = await handle.attach(video);
+        sessionRef.current = vs;
         setState((prev: VideoStreamState) => ({ ...prev, attached: true }));
-        if (autoStart) { vs.startCaching(); setState((prev: VideoStreamState) => ({ ...prev, caching: true })); }
+        if (autoStart) {
+          setState((prev: VideoStreamState) => ({ ...prev, caching: true }));
+        } else {
+          vs?.stopCaching();
+          setState((prev: VideoStreamState) => ({ ...prev, caching: false }));
+        }
       } catch (err) {
         setState((prev: VideoStreamState) => ({
           ...prev, loading: false,
@@ -170,14 +172,9 @@ export function useVideoStream(
     }
 
     cleanupRef.current = () => {
-      const video = videoElRef.current;
-      if (video) {
-        video.removeEventListener("seeked", onSeeked);
-        video.removeEventListener("play", onPlay);
-        video.removeEventListener("pause", onPause);
-      }
       unsubs.forEach((u) => u());
-      vs.destroy();
+      handle.cancel();
+      handleRef.current = null;
       sessionRef.current = null;
     };
 

@@ -3,13 +3,14 @@ import type {
   CacheRequestOptions,
   CachedMedia,
   Fetcher,
+  RetryConfig,
+  StreamHandle,
+  StreamOptions,
 } from "../types.js";
 import type {
   VideoSession,
-  VideoSessionConfig,
   VideoSessionPhase,
 } from "../video/mse-session.js";
-import { createVideoSession } from "../video/mse-session.js";
 import { CacheObservable, type Observer } from "./observable.js";
 import { MediaCacheService } from "./service.js";
 
@@ -45,6 +46,10 @@ export interface VideoStreamOptions {
   /** Download mode: 'progressive' streams sequentially, 'full' downloads entire file. */
   downloadMode?: "progressive" | "full";
   pauseOnPause?: boolean;
+  /** Per-request retry policy for range/probe fetches (merged over the cache default). */
+  retry?: RetryConfig;
+  /** External abort signal — cancels in-flight fetches + retry backoff. */
+  signal?: AbortSignal;
   autoStart?: boolean;
 }
 
@@ -71,8 +76,10 @@ export interface VideoStreamHandle {
 /**
  * Creates an MSE-based stream-while-caching video session.
  *
- * Pulls storage and fetcher from the cache instance.
- * Only `mimeType` is required; everything else inherits from the cache.
+ * Backed by `cache.stream()`: registers the video as a first-class cache entry,
+ * warms the head, then `handle.attach()`es the MSE feed (with the shared
+ * stall/seek robustness layer). Pulls storage and fetcher from the cache
+ * instance. Only `mimeType` is required; everything else inherits from the cache.
  *
  * ```typescript
  * const handle = this.cacheService.videoStream(videoUrl, { mimeType: 'video/webm; codecs="vp9"' });
@@ -91,8 +98,7 @@ MediaCacheService.prototype.videoStream = function (
   const cache = (this as any).cache as MediaCache;
   const autoStart = options.autoStart !== false;
 
-  const cfg: VideoSessionConfig = {
-    cache,
+  const streamOptions: StreamOptions = {
     mimeType: options.mimeType,
     fetcher: options.fetcher,
     cacheKey: options.cacheKey,
@@ -103,9 +109,12 @@ MediaCacheService.prototype.videoStream = function (
     prefetchSeconds: options.prefetchSeconds,
     downloadMode: options.downloadMode,
     pauseOnPause: options.pauseOnPause,
+    retry: options.retry,
+    signal: options.signal,
   };
 
   let vs: VideoSession | null = null;
+  let handle: StreamHandle | null = null;
   let currentState: VideoStreamState = {
     phase: "idle",
     attached: false,
@@ -117,40 +126,42 @@ MediaCacheService.prototype.videoStream = function (
     error: null,
   };
 
-  try {
-    vs = createVideoSession(url, cfg);
-  } catch (err) {
-    currentState = { ...currentState, error: err instanceof Error ? err : new Error(String(err)) };
-  }
-
   const stateListeners = new Set<Observer<VideoStreamState>>();
   function emit(patch: Partial<VideoStreamState>) {
     currentState = { ...currentState, ...patch };
     for (const obs of stateListeners) obs.next?.(currentState);
   }
 
-  const eventUnsubs: (() => void)[] = [];
-  if (vs) {
-    const session = vs;
-    eventUnsubs.push(session.on("cacheProgress", (e) => {
-      emit({ cachedBytes: e.cachedBytes, totalSize: e.totalSize, cachedPercent: e.percent, caching: session.caching });
-    }));
-    eventUnsubs.push(session.on("phaseChange", (e) => {
-      emit({ phase: e.to, loading: e.to === "prefetching" });
-    }));
-    eventUnsubs.push(session.on("complete", (e) => {
-      emit({ phase: "complete", cachedBytes: e.totalSize, totalSize: e.totalSize, cachedPercent: 1, caching: false, loading: false });
-    }));
-    eventUnsubs.push(session.on("error", (e) => {
-      emit({ error: e.error, loading: false });
-    }));
-    eventUnsubs.push(session.on("prefetchReady", () => { emit({ loading: false }); }));
+  try {
+    handle = cache.stream(url, streamOptions);
+  } catch (err) {
+    currentState = { ...currentState, error: err instanceof Error ? err : new Error(String(err)) };
   }
 
-  let onSeeked: (() => void) | null = null;
-  let onPlayHandler: (() => void) | null = null;
-  let onPauseHandler: (() => void) | null = null;
-  let videoEl: HTMLVideoElement | null = null;
+  const eventUnsubs: (() => void)[] = [];
+  if (handle) {
+    const h = handle;
+    // Percent normalised to 0–1 (handle reports 0–100 during warm, the
+    // VideoSession 0–1 once attached) — derive from bytes for consistency.
+    eventUnsubs.push(h.on("cacheProgress", (e) => {
+      emit({
+        cachedBytes: e.cachedBytes,
+        totalSize: e.totalSize,
+        cachedPercent: e.totalSize > 0 ? e.cachedBytes / e.totalSize : 0,
+        caching: vs?.caching ?? currentState.caching,
+      });
+    }));
+    eventUnsubs.push(h.on("phaseChange", (e) => {
+      emit({ phase: e.to, loading: e.to === "prefetching" });
+    }));
+    eventUnsubs.push(h.on("complete", (e) => {
+      emit({ phase: "complete", cachedBytes: e.totalSize, totalSize: e.totalSize, cachedPercent: 1, caching: false, loading: false });
+    }));
+    eventUnsubs.push(h.on("error", (e) => {
+      emit({ error: e.error, loading: false });
+    }));
+    eventUnsubs.push(h.on("prefetchReady", () => { emit({ loading: false }); }));
+  }
 
   return {
     state$: new CacheObservable<VideoStreamState>((observer) => {
@@ -160,33 +171,27 @@ MediaCacheService.prototype.videoStream = function (
     }),
 
     async attachTo(el: HTMLVideoElement) {
-      if (!vs) throw new Error("VideoSession creation failed");
-      videoEl = el;
+      if (!handle) throw new Error("Video stream creation failed");
       emit({ loading: true });
-
-      onSeeked = () => vs!.onSeek(el.currentTime * 1000);
-      onPlayHandler = () => vs!.onPlay();
-      onPauseHandler = () => vs!.onPause();
-      el.addEventListener("seeked", onSeeked);
-      el.addEventListener("play", onPlayHandler);
-      el.addEventListener("pause", onPauseHandler);
-
-      await vs.attachTo(el);
+      // attach() wires the playback robustness layer (seek/play/pause +
+      // stall recovery) itself, and auto-starts caching.
+      vs = await handle.attach(el);
       emit({ attached: true });
-      if (autoStart) { vs.startCaching(); emit({ caching: true }); }
+      if (autoStart) {
+        emit({ caching: true });
+      } else {
+        vs?.stopCaching();
+        emit({ caching: false });
+      }
     },
 
     startCaching() { vs?.startCaching(); emit({ caching: true }); },
     stopCaching() { vs?.stopCaching(); emit({ caching: false }); },
 
     destroy() {
-      if (videoEl && onSeeked) {
-        videoEl.removeEventListener("seeked", onSeeked);
-        videoEl.removeEventListener("play", onPlayHandler!);
-        videoEl.removeEventListener("pause", onPauseHandler!);
-      }
       eventUnsubs.forEach((u) => u());
-      vs?.destroy();
+      handle?.cancel();
+      handle = null;
       vs = null;
     },
 

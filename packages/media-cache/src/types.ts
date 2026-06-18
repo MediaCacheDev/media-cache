@@ -659,6 +659,10 @@ export interface StreamOptions extends CacheRequestOptions {
   downloadMode?: "progressive" | "full";
   /** Stop fetching while the player is paused (MSE feed). */
   pauseOnPause?: boolean;
+  /** How often the MSE feed appends to the SourceBuffer, in ms (MSE feed). */
+  feedInterval?: number;
+  /** How often the MSE feed issues range requests, in ms (MSE feed). */
+  cacheInterval?: number;
 
   // ── Storage shape (write-side; per-video override of the cache default) ──
   /**
@@ -1095,6 +1099,28 @@ export interface StreamSeekEvent {
   timeMs: number;
 }
 
+/**
+ * MSE-feed lifecycle phase transition from {@link StreamHandle.on}. Emitted
+ * only after {@link StreamHandle.attach} (the MSE feed path); the SW pull path
+ * has no feed phases. Mirrors the underlying `VideoSession` phase machine.
+ */
+export interface StreamPhaseChangeEvent {
+  type: "phaseChange";
+  from: import("./video/mse-session.js").VideoSessionPhase;
+  to: import("./video/mse-session.js").VideoSessionPhase;
+}
+
+/**
+ * Fires once the fast-start head warm (`prefetchBytes`/`prefetchSeconds`) has
+ * enough buffered to begin playback, from {@link StreamHandle.on}. MSE feed
+ * path only (post-`attach`).
+ */
+export interface StreamPrefetchReadyEvent {
+  type: "prefetchReady";
+  cachedBytes: number;
+  totalSize: number;
+}
+
 /** Event payloads observable via {@link StreamHandle.on}. */
 export interface StreamEventMap {
   cacheProgress: StreamCacheProgressEvent;
@@ -1112,6 +1138,10 @@ export interface StreamEventMap {
   seekStart: StreamSeekEvent;
   /** Fires when an MSE seek settles. */
   seekComplete: StreamSeekEvent;
+  /** Fires on each MSE-feed phase transition (post-`attach`). */
+  phaseChange: StreamPhaseChangeEvent;
+  /** Fires when the fast-start prefetch is playable (post-`attach`). */
+  prefetchReady: StreamPrefetchReadyEvent;
 }
 
 /**

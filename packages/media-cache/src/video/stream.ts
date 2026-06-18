@@ -271,6 +271,8 @@ export function createStream(
       resolveSignedUrl,
       resolverScope,
       chunkSize: options.chunkSize,
+      feedInterval: options.feedInterval,
+      cacheInterval: options.cacheInterval,
       prefetchBytes: options.prefetchBytes,
       prefetchSeconds: options.prefetchSeconds,
       bufferAheadMs: options.prefetchWindowMs,
@@ -281,11 +283,17 @@ export function createStream(
     });
     // Forward MSE session events onto the handle so `stream.on(...)` keeps
     // working through playback (the payloads are structurally identical).
+    // Registered before attachTo()/startCaching() so no phase transition is
+    // missed by a handle subscriber.
     vs.on("cacheProgress", (e) => emit("cacheProgress", e));
     vs.on("complete", (e) => emit("complete", e));
     vs.on("error", (e) => emit("error", e));
     vs.on("seekStart", (e) => emit("seekStart", { type: "seekStart", timeMs: e.timeMs }));
     vs.on("seekComplete", (e) => emit("seekComplete", { type: "seekComplete", timeMs: e.timeMs }));
+    vs.on("phaseChange", (e) => emit("phaseChange", { type: "phaseChange", from: e.from, to: e.to }));
+    vs.on("prefetchReady", (e) =>
+      emit("prefetchReady", { type: "prefetchReady", cachedBytes: e.cachedBytes, totalSize: e.totalSize }),
+    );
 
     await vs.attachTo(video);
     vs.startCaching();

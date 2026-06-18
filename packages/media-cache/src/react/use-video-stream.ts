@@ -1,11 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import type {
-  VideoSession,
-  VideoSessionConfig,
-  VideoSessionPhase,
-} from "../video/mse-session.js";
-import { createVideoSession } from "../video/mse-session.js";
-import type { Fetcher } from "../types.js";
+import type { VideoSession, VideoSessionPhase } from "../video/mse-session.js";
+import type { Fetcher, RetryConfig, StreamHandle, StreamOptions } from "../types.js";
 import { useMediaCacheContext } from "./context.js";
 
 export interface VideoStreamOptions {
@@ -29,6 +24,10 @@ export interface VideoStreamOptions {
   downloadMode?: "progressive" | "full";
   /** Stop downloading when the user pauses. */
   pauseOnPause?: boolean;
+  /** Per-request retry policy for range/probe fetches (merged over the cache default). */
+  retry?: RetryConfig;
+  /** External abort signal — cancels in-flight fetches + retry backoff. */
+  signal?: AbortSignal;
   /** Automatically start caching + attach when the URL changes. Defaults to true. */
   autoStart?: boolean;
 }
@@ -75,9 +74,13 @@ const INITIAL_STATE: VideoStreamState = {
 /**
  * React hook for MSE-based stream-while-caching video playback.
  *
- * Pulls storage and fetcher from the nearest CacheProvider context.
- * Only `mimeType` is required; everything else inherits from the cache
- * and can be overridden per-item.
+ * Backed by the unified `cache.stream()` verb: it registers the video as a
+ * first-class cache entry (TTL / tags / pinned / eviction parity with
+ * `cache.get`), warms the head, then `handle.attach()`es the MSE feed to your
+ * `<video>` element — gaining the shared playback robustness layer (stall
+ * detection + seek recovery). Pulls storage and fetcher from the nearest
+ * CacheProvider context. Only `mimeType` is required; everything else inherits
+ * from the cache and can be overridden per-item.
  *
  * ```tsx
  * function Player({ url }) {
@@ -101,6 +104,7 @@ export function useVideoStream(
   const cache = useMediaCacheContext();
   const [state, setState] = useState<VideoStreamState>(INITIAL_STATE);
   const sessionRef = useRef<VideoSession | null>(null);
+  const handleRef = useRef<StreamHandle | null>(null);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
   const autoStart = options.autoStart !== false;
@@ -115,8 +119,7 @@ export function useVideoStream(
       return;
     }
 
-    const sessionConfig: VideoSessionConfig = {
-      cache,
+    const streamOptions: StreamOptions = {
       mimeType: options.mimeType,
       fetcher: options.fetcher,
       cacheKey: options.cacheKey,
@@ -127,11 +130,13 @@ export function useVideoStream(
       prefetchSeconds: options.prefetchSeconds,
       downloadMode: options.downloadMode,
       pauseOnPause: options.pauseOnPause,
+      retry: options.retry,
+      signal: options.signal,
     };
 
-    let vs: VideoSession;
+    let handle: StreamHandle;
     try {
-      vs = createVideoSession(url, sessionConfig);
+      handle = cache.stream(url, streamOptions);
     } catch (err) {
       setState((prev) => ({
         ...prev,
@@ -140,24 +145,27 @@ export function useVideoStream(
       return;
     }
 
-    sessionRef.current = vs;
+    handleRef.current = handle;
     const unsubs: (() => void)[] = [];
 
+    // Percent is normalised to 0–1 here (the handle reports 0–100 during the
+    // head warm but the VideoSession reports 0–1 once attached); deriving it
+    // from bytes keeps the field consistent across both phases.
     unsubs.push(
-      vs.on("cacheProgress", (e) => {
+      handle.on("cacheProgress", (e) => {
         setState((prev) => ({
           ...prev,
           cachedBytes: e.cachedBytes,
           totalSize: e.totalSize,
-          cachedPercent: e.percent,
+          cachedPercent: e.totalSize > 0 ? e.cachedBytes / e.totalSize : 0,
           ranges: e.ranges,
-          caching: vs.caching,
+          caching: sessionRef.current?.caching ?? prev.caching,
         }));
       })
     );
 
     unsubs.push(
-      vs.on("phaseChange", (e) => {
+      handle.on("phaseChange", (e) => {
         setState((prev) => ({
           ...prev,
           phase: e.to,
@@ -167,7 +175,7 @@ export function useVideoStream(
     );
 
     unsubs.push(
-      vs.on("complete", (e) => {
+      handle.on("complete", (e) => {
         setState((prev) => ({
           ...prev,
           phase: "complete",
@@ -181,39 +189,34 @@ export function useVideoStream(
     );
 
     unsubs.push(
-      vs.on("error", (e) => {
+      handle.on("error", (e) => {
         setState((prev) => ({ ...prev, error: e.error, loading: false }));
       })
     );
 
     unsubs.push(
-      vs.on("prefetchReady", () => {
+      handle.on("prefetchReady", () => {
         setState((prev) => ({ ...prev, loading: false }));
       })
     );
-
-    function onSeeked() {
-      if (!videoElRef.current) return;
-      vs.onSeek(videoElRef.current.currentTime * 1000);
-    }
-    function onPlay() { vs.onPlay(); }
-    function onPause() { vs.onPause(); }
 
     async function attach() {
       const video = videoElRef.current;
       if (!video) return;
 
       setState((prev) => ({ ...prev, loading: true }));
-      video.addEventListener("seeked", onSeeked);
-      video.addEventListener("play", onPlay);
-      video.addEventListener("pause", onPause);
 
       try {
-        await vs.attachTo(video);
+        // attach() wires the playback robustness layer (seek/play/pause +
+        // stall recovery) itself, and auto-starts caching.
+        const vs = await handle.attach(video);
+        sessionRef.current = vs;
         setState((prev) => ({ ...prev, attached: true }));
         if (autoStart) {
-          vs.startCaching();
           setState((prev) => ({ ...prev, caching: true }));
+        } else {
+          vs?.stopCaching();
+          setState((prev) => ({ ...prev, caching: false }));
         }
       } catch (err) {
         setState((prev) => ({
@@ -225,14 +228,9 @@ export function useVideoStream(
     }
 
     cleanupRef.current = () => {
-      const video = videoElRef.current;
-      if (video) {
-        video.removeEventListener("seeked", onSeeked);
-        video.removeEventListener("play", onPlay);
-        video.removeEventListener("pause", onPause);
-      }
       unsubs.forEach((u) => u());
-      vs.destroy();
+      handle.cancel();
+      handleRef.current = null;
       sessionRef.current = null;
     };
 
