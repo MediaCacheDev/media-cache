@@ -362,6 +362,12 @@ export function createVideoSession(
   let initSegmentFed = false;
   let nonFastStart = false;
   let fmp4Configured = false;
+  // Already-fragmented MP4 (fMP4): set once the moov is parsed and found to
+  // contain `mvex`. Such files are fed to MSE verbatim (ftyp+moov as init,
+  // moof+mdat pairs as media) via the sequential passthrough feeder — no
+  // transmuxing — exactly like WebM. Detected at runtime (unlike WebM, which
+  // is known from the MIME type up front).
+  let fragmentedMp4 = false;
   let videoSamples: SampleInfo[] = [];
   let audioSamples: SampleInfo[] = [];
   let videoTrack: Mp4TrackInfo | null = null;
@@ -528,14 +534,17 @@ export function createVideoSession(
   }
 
   /**
-   * Streamable-container passthrough feed (WebM / Matroska).
+   * Sequential passthrough feed — for containers that are already a valid MSE
+   * byte stream and need no transmuxing:
    *
-   * Chrome's MSE WebM byte-stream parser is happy to consume the file
-   * one contiguous chunk at a time starting from byte 0 — the EBML
-   * header + Segment header + Tracks acts as the init segment and each
-   * subsequent Cluster acts as a media segment. No transmuxing, no
-   * fragment planning. We just append cached bytes in order until the
-   * file is fully fed.
+   *   - **WebM / Matroska:** the EBML+Segment+Tracks header acts as the init
+   *     segment and each Cluster as a media segment.
+   *   - **Fragmented MP4 (fMP4):** `ftyp+moov` is the init segment and each
+   *     `moof+mdat` pair is a media segment.
+   *
+   * In both cases the browser's own demuxer consumes the file one contiguous
+   * chunk at a time starting from byte 0. No fragment planning, no init
+   * rebuild — we just append cached bytes in order until the file is fully fed.
    */
   async function feedPassthroughTick(
     sb: SourceBuffer,
@@ -586,8 +595,9 @@ export function createVideoSession(
 
     const total = session.totalSize ?? 0;
 
-    // WebM / Matroska — streamable container, passthrough mode.
-    if (isPassthroughContainer) {
+    // Streamable containers (WebM, or already-fragmented MP4 once detected) —
+    // sequential passthrough, no transmuxing.
+    if (isPassthroughContainer || fragmentedMp4) {
       return feedPassthroughTick(sb, ms, total);
     }
 
@@ -606,6 +616,15 @@ export function createVideoSession(
     }
 
     if (session.tracks.length === 0) return;
+
+    // Already-fragmented MP4 → feed ftyp+moov + (moof+mdat)… verbatim via the
+    // sequential feeder instead of transmuxing. Known once the moov is parsed
+    // (it carries `mvex`); subsequent ticks short-circuit at the top.
+    if (session.fragmented) {
+      fragmentedMp4 = true;
+      return feedPassthroughTick(sb, ms, total);
+    }
+
     configureFmp4();
     if (!fmp4Configured) return;
 
@@ -928,7 +947,8 @@ export function createVideoSession(
           // a time→byte playhead can't be computed. They're also fed strictly
           // sequentially, so the contiguous feed frontier (appendedUpTo) is the
           // correct byte-space playhead — keep caching a window ahead of it.
-          const playheadBytes = isPassthroughContainer ? appendedUpTo : getPlayheadBytes();
+          const playheadBytes =
+            isPassthroughContainer || fragmentedMp4 ? appendedUpTo : getPlayheadBytes();
           const windowBytes = getWindowBytes();
           const windowEnd = Math.min(playheadBytes + windowBytes, total);
 
@@ -1022,6 +1042,7 @@ export function createVideoSession(
     initSegmentFed = false;
     nonFastStart = false;
     fmp4Configured = false;
+    fragmentedMp4 = false;
     videoSamples = [];
     audioSamples = [];
     videoTrack = null;
@@ -1395,14 +1416,15 @@ export function createVideoSession(
     }
     lastNoopSeekMs = Number.NEGATIVE_INFINITY;
 
-    // Passthrough (WebM) has no fragment table / cluster index, so we can't
-    // jump to an arbitrary byte. The feeder is strictly sequential:
+    // Sequential passthrough (WebM, or already-fragmented MP4) has no
+    // random-access fragment/cluster index we parse, so we can't jump to an
+    // arbitrary byte. The feeder is strictly sequential:
     //   - target ahead of the buffer → the forward feed loop streams up to it
     //   - target behind the buffered window (evicted by back-buffer eviction)
     //     → rewind the sequential feeder so it re-streams from the top.
     // No events are emitted here (the feed loop drives playback) which also
     // avoids spam from the stall detector / 'waiting' hammering onSeek.
-    if (isPassthroughContainer) {
+    if (isPassthroughContainer || fragmentedMp4) {
       const targetSec = timeMs / 1000;
       let bufStart = 0;
       try {

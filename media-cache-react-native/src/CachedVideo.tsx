@@ -1,7 +1,8 @@
 /**
- * Web implementation of CachedVideo — uses the centralized MsePlayer
- * from media-cache/video which handles fMP4 transmuxing, buffer-window
- * feeding, seek recovery, and stall detection automatically.
+ * Web implementation of CachedVideo — drives a `<video>` element via
+ * `cache.stream()`, which handles fMP4 transmuxing, buffer-window feeding,
+ * seek recovery, stall detection, and (when a Service Worker is active) the
+ * serve-and-fill pull path automatically.
  *
  * On native (iOS/Android), Metro picks CachedVideo.native.tsx instead,
  * so this file (and its media-cache imports) are never bundled on native.
@@ -84,18 +85,17 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(funct
 
   useImperativeHandle(ref, () => ({
     seekTo(seconds: number) {
-      const player = playerRef.current;
-      if (player?.video) {
-        player.video.currentTime = seconds;
-      }
+      const p = playerRef.current;
+      if (p?.handle) p.handle.seek(seconds * 1000);
+      else if (p?.video) p.video.currentTime = seconds;
     },
     async getBufferedRanges() {
-      const player = playerRef.current;
-      if (player?.getBufferedRanges) return player.getBufferedRanges();
+      const p = playerRef.current;
+      if (p?.handle?.getBufferedRanges) return p.handle.getBufferedRanges();
       return [];
     },
     get totalSize() {
-      return playerRef.current?.totalSize ?? 0;
+      return playerRef.current?.handle?.totalSize ?? 0;
     },
   }), []);
 
@@ -119,9 +119,6 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(funct
 
     (async () => {
       try {
-        const videoMod = await import('media-cache/video');
-        const { createMsePlayer } = videoMod;
-
         // Resolve the MediaCache instance: prop > context backend's inner cache
         const resolvedCache: any =
           cacheProp ??
@@ -151,53 +148,53 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(funct
         const mimeType =
           sourceRef.current.mimeType ?? 'video/mp4; codecs="avc1.42E01E"';
 
-        const player = createMsePlayer({
-          url: sourceRef.current.url,
-          cache: resolvedCache,
-          mimeType,
-          cacheKey: sourceRef.current.key,
-        });
-
-        playerRef.current = player;
-
+        // Create + style the element; cache.stream() drives it (MSE or SW).
         const objectFit = RESIZE_MODE_TO_OBJECT_FIT[resizeMode] ?? 'contain';
-        player.video.controls = controls;
-        player.video.autoplay = !paused;
-        player.video.style.objectFit = objectFit;
+        const video = document.createElement('video');
+        video.controls = controls;
+        video.autoplay = !paused;
+        video.playsInline = true;
+        video.setAttribute('playsinline', '');
+        video.style.width = '100%';
+        video.style.height = '100%';
+        video.style.objectFit = objectFit;
+        video.style.backgroundColor = '#000';
 
-        player.on((evt: any) => {
-          switch (evt.type) {
-            case 'timeupdate':
-              onProgressRef.current?.({
-                currentTime: evt.currentTime,
-                playableDuration: evt.duration,
-              });
-              if (evt.duration > 0 && !onLoadRef.current) break;
-              break;
-            case 'playing':
-              onPlaybackStateRef.current?.({ isPlaying: true });
-              break;
-            case 'pause':
-              onPlaybackStateRef.current?.({ isPlaying: false });
-              break;
-            case 'ended':
-              onEndRef.current?.();
-              break;
-            case 'complete':
-              onEndRef.current?.();
-              break;
-          }
+        const handle = resolvedCache.stream(sourceRef.current.url, {
+          cacheKey: sourceRef.current.key,
+          mimeType,
+          downloadMode: sourceRef.current.downloadMode,
+          strategy: sourceRef.current.cacheStrategy,
         });
+
+        playerRef.current = { handle, video };
+
+        handle.on('timeupdate', (evt: any) => {
+          onProgressRef.current?.({
+            currentTime: evt.currentTime,
+            playableDuration: evt.duration,
+          });
+        });
+        handle.on('playing', () => onPlaybackStateRef.current?.({ isPlaying: true }));
+        handle.on('pause', () => onPlaybackStateRef.current?.({ isPlaying: false }));
+        handle.on('ended', () => onEndRef.current?.());
+        handle.on('complete', () => onEndRef.current?.());
 
         // Fire onLoad when metadata is available
-        player.video.addEventListener('loadedmetadata', () => {
-          onLoadRef.current?.({ duration: player.video.duration });
+        video.addEventListener('loadedmetadata', () => {
+          onLoadRef.current?.({ duration: video.duration });
         });
 
-        container.appendChild(player.video);
+        container.appendChild(video);
+
+        await handle.attach(video);
+        if (destroyed) {
+          handle.cancel();
+          return;
+        }
 
         if (!paused) {
-          player.play().catch(() => {});
+          handle.play().catch(() => {});
         }
       } catch {
         if (!destroyed && containerRef.current) {
@@ -216,19 +213,19 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(funct
 
     return () => {
       destroyed = true;
-      playerRef.current?.destroy?.();
+      playerRef.current?.handle?.cancel?.();
       playerRef.current = null;
       if (container) container.innerHTML = '';
     };
   }, [source.key, source.url, backend, cacheProp, controls, resizeMode, paused]);
 
   useEffect(() => {
-    const player = playerRef.current;
-    if (!player) return;
+    const p = playerRef.current;
+    if (!p?.handle) return;
     if (paused) {
-      player.pause();
+      p.handle.pause();
     } else {
-      player.play().catch(() => {});
+      p.handle.play().catch(() => {});
     }
   }, [paused]);
 

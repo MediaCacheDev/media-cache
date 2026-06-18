@@ -164,6 +164,27 @@ export function parseMoov(
   return tracks;
 }
 
+/**
+ * Detect whether a `moov` atom declares movie fragments — i.e. contains an
+ * `mvex` (movie extends) box. A fragmented MP4 (fMP4) carries its media as a
+ * sequence of `moof + mdat` pairs after `moov`, with an empty `stbl` sample
+ * table in `moov`, so it must NOT go through the (non-fragmented) transmuxer:
+ * `ftyp + moov` is already a valid MSE init segment and the `moof+mdat` pairs
+ * are already valid media segments. The presence of `mvex` is the definitive,
+ * early signal (it sits in `moov`, before any fragment).
+ *
+ * Expects the full `moov` atom data (starting from the `moov` box header), the
+ * same buffer shape `parseMoov` receives.
+ */
+export function moovHasMvex(moovData: ArrayBuffer): boolean {
+  if (moovData.byteLength < 8) return false;
+  let headerSize = 8;
+  const view = new DataView(moovData);
+  if (moovData.byteLength >= 4 && view.getUint32(0) === 1) headerSize = 16;
+  const children = parseContainerBox(moovData, headerSize);
+  return children.some((c) => c.type === "mvex");
+}
+
 function parseTrak(
   data: ArrayBuffer,
   trakBox: Mp4Box,

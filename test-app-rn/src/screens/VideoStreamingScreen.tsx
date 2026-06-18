@@ -64,7 +64,7 @@ export function VideoStreamingScreen() {
       let total = 0;
 
       if (Platform.OS === 'web') {
-        // On web, get ranges from the MsePlayer via the video ref
+        // On web, get ranges from the CachedVideo handle via the video ref
         const handle = videoRef.current;
         if (handle) {
           try { ranges = await handle.getBufferedRanges(); } catch {}

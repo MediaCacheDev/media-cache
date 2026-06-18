@@ -1,7 +1,7 @@
 /**
  * Playback controller — the MSE robustness + transport layer, decoupled from
- * element creation so it can be reused by both `createMsePlayer` and
- * `cache.stream().attach()`.
+ * element creation so it backs `cache.stream().attach()` (and the SW/native
+ * path, where `session` is null).
  *
  * Given an existing `<video>` element and (optionally) the `VideoSession`
  * feeding it via MSE, this:

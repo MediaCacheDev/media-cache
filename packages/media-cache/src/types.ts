@@ -977,16 +977,21 @@ export interface StreamHandle {
   /** Cached byte ranges for this resource. */
   getBufferedRanges(): Promise<ByteRange[]>;
   /**
-   * Subscribe to streaming events (like the old `MsePlayer.on`). Returns an
-   * unsubscribe function.
+   * Subscribe to streaming + playback events. Returns an unsubscribe function.
+   * This is the single event surface — a superset of the old `MsePlayer.on`.
    *
    * - `cacheProgress` fires during the head warm/prefetch and, after
    *   {@link attach}, throughout MSE playback.
    * - `complete` / `error` fire from the MSE session once attached.
+   * - `timeupdate` / `playing` / `pause` / `ended` mirror the bound element's
+   *   DOM events (both the MSE and SW/native paths) — emitted only after
+   *   {@link attach}.
+   * - `seekStart` / `seekComplete` fire from the MSE feed during seeks.
    *
    * **SW pull path:** serve-and-fill happens inside the Service Worker, so the
-   * page-side handle only pushes `cacheProgress` for the warm/prefetch. Poll
-   * {@link getBufferedRanges} to observe ongoing SW fills.
+   * page-side handle only pushes `cacheProgress` for the warm/prefetch (poll
+   * {@link getBufferedRanges} to observe ongoing SW fills) — but the playback
+   * events still fire because they come from the bound `<video>` element.
    */
   on<K extends keyof StreamEventMap>(
     type: K,
@@ -1021,9 +1026,14 @@ export interface StreamHandle {
   readonly currentTime: number;
   /** Media duration in seconds (0 until known). */
   readonly duration: number;
-  /** Stop the head warm / abort in-flight fetches. Alias: {@link abort}. */
+  /**
+   * Tear down the handle: abort in-flight fetches/head-warm, destroy the
+   * attached MSE {@link VideoSession} (if any), and detach/reset the bound
+   * `<video>` element. Safe to call whether or not {@link attach} ran.
+   * Alias: {@link abort}.
+   */
   cancel(): void;
-  /** Stop the head warm / abort in-flight fetches. Alias of {@link cancel}. */
+  /** Tear down the handle. Alias of {@link cancel}. */
   abort(): void;
 }
 
@@ -1060,11 +1070,48 @@ export interface StreamErrorEvent {
   phase: "cache" | "mse" | "feed";
 }
 
+/**
+ * Playback (transport) event from {@link StreamHandle.on}. These mirror the
+ * bound `<video>` element's own `timeupdate` / `playing` / `pause` / `ended`
+ * events, surfaced through the handle so callers don't have to wire the DOM
+ * element themselves. Emitted only after {@link StreamHandle.attach}.
+ */
+export interface StreamPlaybackEvent {
+  type: "timeupdate" | "playing" | "pause" | "ended";
+  /** Current playhead position in seconds. */
+  currentTime: number;
+  /** Media duration in seconds (0 until known). */
+  duration: number;
+  /** Whether the element is currently playing. */
+  isPlaying: boolean;
+}
+
+/**
+ * Seek lifecycle event from {@link StreamHandle.on}. Emitted on the MSE path
+ * as the feed re-seeks; `timeMs` is the seek target in milliseconds.
+ */
+export interface StreamSeekEvent {
+  type: "seekStart" | "seekComplete";
+  timeMs: number;
+}
+
 /** Event payloads observable via {@link StreamHandle.on}. */
 export interface StreamEventMap {
   cacheProgress: StreamCacheProgressEvent;
   complete: StreamCompleteEvent;
   error: StreamErrorEvent;
+  /** Fires on every `timeupdate` of the bound element (post-`attach`). */
+  timeupdate: StreamPlaybackEvent;
+  /** Fires when the bound element starts/resumes playing. */
+  playing: StreamPlaybackEvent;
+  /** Fires when the bound element pauses. */
+  pause: StreamPlaybackEvent;
+  /** Fires when the bound element reaches the end. */
+  ended: StreamPlaybackEvent;
+  /** Fires when an MSE seek begins. */
+  seekStart: StreamSeekEvent;
+  /** Fires when an MSE seek settles. */
+  seekComplete: StreamSeekEvent;
 }
 
 /**

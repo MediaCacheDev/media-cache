@@ -764,7 +764,7 @@ export default function App() {
 |----------|--------|-----------|
 | **iOS** | AVPlayer + `libmediacache` session | `AVAssetResourceLoaderDelegate` → BlockingReader |
 | **Android** | ExoPlayer + `CacheDataSource` | JNI → BlockingReader → RangeStore |
-| **Web** | MSE via `createVideoSession` | `media-cache` JS cache → MediaSource SourceBuffer |
+| **Web** | `cache.stream()` (MSE feed, or SW serve-and-fill) | `media-cache` JS cache → MediaSource SourceBuffer / Service Worker |
 
 ```typescript
 import { useRef } from "react";
@@ -800,7 +800,7 @@ function VideoPlayer({ cache }: { cache: MediaCache }) {
 
 The `cacheInstanceId` prop connects the native video view to the same `libmediacache` C++ instance created by the JS `MediaCache`, enabling cache stats and buffered ranges to be queried from JS. The `ref` exposes a `seekTo(seconds)` method for programmatic seeking.
 
-On web, `<CachedVideo>` renders a standard `<video>` element powered by `createVideoSession` from `media-cache/video`. On native, the component is split into platform-specific files (`CachedVideo.native.tsx` for iOS/Android, `CachedVideo.tsx` for web) so Metro never bundles web-only imports on native builds.
+On web, `<CachedVideo>` renders a standard `<video>` element driven by `cache.stream()` — MSE feed by default, or Service-Worker serve-and-fill when a worker controls the page. On native, the component is split into platform-specific files (`CachedVideo.native.tsx` for iOS/Android, `CachedVideo.tsx` for web) so Metro never bundles web-only imports on native builds.
 
 ### Streaming session API
 

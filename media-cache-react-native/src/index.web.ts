@@ -67,7 +67,7 @@ export { createJSBackend, JsBackend } from "media-cache/react-native";
 
 // CachedVideo on web is shipped from `./CachedVideo.tsx` (Metro picks
 // `.native.tsx` on native, the bare `.tsx` on web). The web component
-// uses MediaSource + MsePlayer from `media-cache/video` and works under
+// drives a `<video>` element via `cache.stream()` and works under
 // `react-native-web` with no native module dependency.
 export { CachedVideo } from "./CachedVideo";
 export type {

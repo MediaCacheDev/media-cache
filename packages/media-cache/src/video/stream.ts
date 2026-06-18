@@ -193,6 +193,38 @@ export function createStream(
 
   let attached = false;
   let controller: PlaybackController | null = null;
+  let attachedSession: VideoSession | null = null;
+  let attachedVideo: HTMLVideoElement | null = null;
+  const playbackCleanups: Array<() => void> = [];
+
+  // Mirror the bound element's transport events onto the handle so a single
+  // `handle.on(...)` is a superset of the old `MsePlayer.on` — works on both
+  // the MSE and SW/native paths since both end up with a real `<video>`.
+  function wirePlaybackEvents(video: HTMLVideoElement): void {
+    const emitTime = (type: StreamEventMap["timeupdate"]["type"]) => {
+      const dur = video.duration;
+      emit(type, {
+        type,
+        currentTime: video.currentTime || 0,
+        duration: dur && !isNaN(dur) ? dur : 0,
+        isPlaying: !video.paused && !video.ended,
+      });
+    };
+    const wire = <K extends keyof HTMLMediaElementEventMap>(
+      domType: K,
+      handler: (ev: HTMLMediaElementEventMap[K]) => void,
+    ) => {
+      video.addEventListener(domType, handler as EventListener);
+      playbackCleanups.push(() =>
+        video.removeEventListener(domType, handler as EventListener),
+      );
+    };
+    wire("timeupdate", () => emitTime("timeupdate"));
+    wire("playing", () => emitTime("playing"));
+    wire("pause", () => emitTime("pause"));
+    wire("ended", () => emitTime("ended"));
+    wire("loadedmetadata", () => emitTime("timeupdate"));
+  }
 
   async function attach(
     video: HTMLVideoElement,
@@ -200,8 +232,13 @@ export function createStream(
     // Stop the head warm so warm + feed don't double-fetch the same ranges.
     session.abort();
     controller?.destroy();
+    for (const c of playbackCleanups) c();
+    playbackCleanups.length = 0;
 
     const { createPlaybackController } = await import("./playback-controller.js");
+
+    attachedVideo = video;
+    wirePlaybackEvents(video);
 
     if (!options.mimeType) {
       // No codec → can't drive MSE. Native/SW path: bind the element and let
@@ -239,9 +276,12 @@ export function createStream(
     vs.on("cacheProgress", (e) => emit("cacheProgress", e));
     vs.on("complete", (e) => emit("complete", e));
     vs.on("error", (e) => emit("error", e));
+    vs.on("seekStart", (e) => emit("seekStart", { type: "seekStart", timeMs: e.timeMs }));
+    vs.on("seekComplete", (e) => emit("seekComplete", { type: "seekComplete", timeMs: e.timeMs }));
 
     await vs.attachTo(video);
     vs.startCaching();
+    attachedSession = vs;
     // Feed-aware seeking + stall recovery (the createMsePlayer robustness).
     controller = createPlaybackController(video, {
       session: vs,
@@ -251,10 +291,27 @@ export function createStream(
     return vs;
   }
 
+  // Full teardown: abort fetches, destroy the attached MSE session, detach
+  // playback listeners, and reset the bound element so it stops hitting the
+  // network. Replaces the old `MsePlayer.destroy()`.
   function cancel(): void {
     if (!attached) session.abort();
     controller?.destroy();
     controller = null;
+    for (const c of playbackCleanups) c();
+    playbackCleanups.length = 0;
+    attachedSession?.destroy();
+    attachedSession = null;
+    if (attachedVideo) {
+      try {
+        attachedVideo.pause();
+        attachedVideo.removeAttribute("src");
+        attachedVideo.load();
+      } catch {
+        /* element teardown best-effort */
+      }
+      attachedVideo = null;
+    }
   }
 
   async function play(): Promise<void> {

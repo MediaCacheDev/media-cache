@@ -8,6 +8,7 @@ import { isSignedUrlExpired, normalizeResolverResult } from "../signed-url.js";
 import {
   detectLayout,
   parseMoov,
+  moovHasMvex,
   findNearestKeyframe,
   computeSeekRange,
 } from "./mp4-parser.js";
@@ -64,6 +65,13 @@ export interface StreamingSession {
   tracks: Mp4TrackInfo[];
   /** Whether moov is at the start (fast-start). */
   fastStart: boolean;
+  /**
+   * Whether the MP4 is already fragmented (fMP4 — `moov` contains `mvex`,
+   * media is `moof+mdat` pairs). Known only after the moov is parsed; `false`
+   * until then and for non-MP4 containers. Fragmented files are fed to MSE as
+   * a sequential passthrough (no transmuxing).
+   */
+  fragmented: boolean;
   /** Get current buffered ranges. */
   getBufferedRanges(): Promise<ByteRange[]>;
   /** Get buffered percentage. */
@@ -189,9 +197,21 @@ export function createStreamingSession(
   let layout: Mp4Layout | null = null;
   let tracks: Mp4TrackInfo[] = [];
   let fastStart = true;
+  let fragmented = false;
   let probed = false;
   let moovParsed = false;
   let controller = new AbortController();
+
+  /**
+   * Parse a fetched/cached `moov` atom into `tracks` and record whether the
+   * file is a fragmented MP4 (so the MSE feed can choose passthrough vs
+   * transmux). Single source of truth for the three moov-read sites below.
+   */
+  function applyMoov(moovData: ArrayBuffer, moovOffset: number): void {
+    tracks = parseMoov(moovData, moovOffset);
+    fragmented = moovHasMvex(moovData);
+    moovParsed = true;
+  }
 
   async function probe(): Promise<void> {
     if (probed) return;
@@ -273,8 +293,7 @@ export function createStreamingSession(
           await rangeStore.writeRange(key, moovBox.offset, moovResult.data);
           onChunkReceived?.(moovBox.offset, moovResult.data);
           onRangeWritten?.(key, moovBox.offset, moovBox.offset + moovResult.data.byteLength);
-          tracks = parseMoov(moovResult.data, moovBox.offset);
-          moovParsed = true;
+          applyMoov(moovResult.data, moovBox.offset);
           log.debug(
             `Fetched and parsed moov (${moovResult.data.byteLength} bytes) for "${url}"`
           );
@@ -308,8 +327,7 @@ export function createStreamingSession(
       onRangeWritten?.(key, moovBox.offset, moovBox.offset + moovResult.data.byteLength);
 
       // Use the data we already have in hand — no storage round-trip
-      tracks = parseMoov(moovResult.data, moovStart);
-      moovParsed = true;
+      applyMoov(moovResult.data, moovStart);
       return;
     }
 
@@ -317,8 +335,7 @@ export function createStreamingSession(
     // readRange will hit the tee buffer if available.
     const moovData = await rangeStore.readRange(key, moovStart, moovEnd);
     if (moovData) {
-      tracks = parseMoov(moovData, moovStart);
-      moovParsed = true;
+      applyMoov(moovData, moovStart);
     }
   }
 
@@ -498,6 +515,7 @@ export function createStreamingSession(
     get layout() { return layout; },
     get tracks() { return tracks; },
     get fastStart() { return fastStart; },
+    get fragmented() { return fragmented; },
     getBufferedRanges,
     getBufferedPercent,
     requestForTime,

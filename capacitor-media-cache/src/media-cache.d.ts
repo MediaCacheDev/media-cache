@@ -94,44 +94,6 @@ declare module 'media-cache/sw' {
 }
 
 declare module 'media-cache/video' {
-  export interface MsePlayerEvent {
-    type: string;
-    currentTime?: number;
-    duration?: number;
-    isPlaying?: boolean;
-    error?: Error;
-    phase?: string;
-    cachedBytes?: number;
-    totalSize?: number;
-    percent?: number;
-    ranges?: Array<{ start: number; end: number }>;
-    timeMs?: number;
-  }
-
-  export interface MsePlayer {
-    readonly video: HTMLVideoElement;
-    readonly videoSession: any;
-    readonly isMse: boolean;
-    readonly playing: boolean;
-    readonly totalSize: number;
-    getBufferedRanges(): Promise<Array<{ start: number; end: number }>>;
-    play(): Promise<void>;
-    pause(): void;
-    seek(timeMs: number): void;
-    destroy(): void;
-    on(listener: (event: MsePlayerEvent) => void): () => void;
-    on(type: string, listener: (event: MsePlayerEvent) => void): () => void;
-  }
-
-  export function createMsePlayer(config: {
-    url: string;
-    cache: any;
-    mimeType?: string;
-    cacheKey?: string;
-    strategy?: string;
-    sessionConfig?: Record<string, any>;
-  }): MsePlayer;
-
   export function createVideoSession(url: string, config: {
     cache: any;
     fetcher?: any;

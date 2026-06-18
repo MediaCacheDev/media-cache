@@ -1,9 +1,16 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import { MemoryStorageAdapter, createMediaCache } from "media-cache";
 import type { MediaCache } from "media-cache";
-import { createVideoSession, createMsePlayer } from "media-cache/video";
-import type { VideoSession, MsePlayer } from "media-cache/video";
-import type { ByteRange } from "media-cache";
+import { createVideoSession } from "media-cache/video";
+import type { VideoSession } from "media-cache/video";
+import type { ByteRange, StreamHandle } from "media-cache";
+
+interface DemoPlayer {
+  handle: StreamHandle;
+  video: HTMLVideoElement;
+  /** MSE session backing the handle, captured from attach() (for stopCaching). */
+  vs: VideoSession | null;
+}
 
 const VIDEO_URL = "/api/media/manta.mp4";
 const MSE_MIME = 'video/mp4; codecs="avc1.4D4028"';
@@ -65,7 +72,7 @@ export function StreamingDemoPage() {
 
   const containerRef = useRef<HTMLDivElement>(null);
   const vsRef = useRef<VideoSession | null>(null);
-  const playerRef = useRef<MsePlayer | null>(null);
+  const playerRef = useRef<DemoPlayer | null>(null);
   const networkCountRef = useRef(0);
   const cacheHitCountRef = useRef(0);
   const logIdRef = useRef(0);
@@ -165,14 +172,14 @@ export function StreamingDemoPage() {
       cleanupFnsRef.current.forEach((fn) => fn());
       vsRef.current?.destroy();
       playerCleanupRef.current.forEach((fn) => fn());
-      playerRef.current?.destroy();
+      playerRef.current?.handle.cancel();
     };
   }, []);
 
   const destroyPlayer = useCallback(() => {
     playerCleanupRef.current.forEach((fn) => fn());
     playerCleanupRef.current = [];
-    playerRef.current?.destroy();
+    playerRef.current?.handle.cancel();
     playerRef.current = null;
     if (containerRef.current) containerRef.current.innerHTML = "";
   }, []);
@@ -184,21 +191,27 @@ export function StreamingDemoPage() {
     vsRef.current = null;
   }, []);
 
-  const createAndMountPlayer = useCallback(() => {
+  const createAndMountPlayer = useCallback(async (): Promise<StreamHandle> => {
     destroyPlayer();
     destroyManualSession();
 
-    const player = createMsePlayer({
-      url: VIDEO_URL,
-      cache: cacheRef.current,
+    const video = document.createElement("video");
+    video.controls = true;
+    video.style.width = "100%";
+    video.style.height = "auto";
+    video.style.display = "block";
+    video.style.borderRadius = "var(--radius)";
+    video.style.backgroundColor = "#000";
+    video.setAttribute("playsinline", "");
+
+    const handle = cacheRef.current.stream(VIDEO_URL, {
       mimeType: MSE_MIME,
-      sessionConfig: { chunkSize: CHUNK_SIZE },
+      chunkSize: CHUNK_SIZE,
     });
 
     const cleanups: (() => void)[] = [];
 
-    cleanups.push(player.on("cacheProgress", (e) => {
-      if (e.type !== "cacheProgress") return;
+    cleanups.push(handle.on("cacheProgress", (e) => {
       const maxEnd = e.ranges.length > 0
         ? Math.max(...e.ranges.map((r) => r.end))
         : 0;
@@ -213,32 +226,30 @@ export function StreamingDemoPage() {
       });
     }));
 
-    cleanups.push(player.on("complete", (e) => {
-      if (e.type !== "complete") return;
+    cleanups.push(handle.on("complete", (e) => {
       setCaching(false);
       addLog("complete", `Full video cached (${fmtBytes(e.totalSize)})`);
     }));
 
-    cleanups.push(player.on("error", (e) => {
-      if (e.type !== "error") return;
+    cleanups.push(handle.on("error", (e) => {
       addLog("abort", `[${e.phase ?? "unknown"}] ${e.error.message}`);
     }));
 
-    cleanups.push(player.on("seekComplete", (e) => {
-      if (e.type !== "seekComplete") return;
+    cleanups.push(handle.on("seekComplete", (e) => {
       addLog("seek", `Seek → ${(e.timeMs / 1000).toFixed(1)}s`);
     }));
 
     playerCleanupRef.current = cleanups;
-    playerRef.current = player;
 
     if (containerRef.current) {
       containerRef.current.innerHTML = "";
-      containerRef.current.appendChild(player.video);
+      containerRef.current.appendChild(video);
     }
-    player.video.controls = true;
 
-    return player;
+    const vs = await handle.attach(video);
+    playerRef.current = { handle, video, vs };
+
+    return handle;
   }, [destroyPlayer, destroyManualSession, addLog]);
 
   // ─── Actions ──────────────────────────────────────────────
@@ -250,11 +261,11 @@ export function StreamingDemoPage() {
     }
 
     try {
-      const player = createAndMountPlayer();
+      const handle = await createAndMountPlayer();
       setCaching(true);
       setVideoMode("cache");
       addLog("play", "Cache & Play — downloading and streaming simultaneously");
-      await player.play();
+      await handle.play();
     } catch (err) {
       addLog("abort", `MSE setup failed: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -269,7 +280,7 @@ export function StreamingDemoPage() {
 
   const handlePauseCache = useCallback(() => {
     vsRef.current?.stopCaching();
-    playerRef.current?.videoSession?.stopCaching();
+    playerRef.current?.vs?.stopCaching();
     setCaching(false);
     addLog("abort", "Caching paused");
   }, [addLog]);
@@ -281,14 +292,14 @@ export function StreamingDemoPage() {
     }
 
     try {
-      const player = createAndMountPlayer();
+      const handle = await createAndMountPlayer();
       setCaching(true);
       setVideoMode("cache");
       addLog(
         "play",
-        `Playing from cache — MsePlayer handles caching & playback`,
+        `Playing from cache — cache.stream() handles caching & playback`,
       );
-      await player.play();
+      await handle.play();
     } catch (err) {
       addLog("abort", `MSE setup failed: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -361,9 +372,9 @@ export function StreamingDemoPage() {
   const handleAbort = useCallback(() => {
     vsRef.current?.stopCaching();
     vsRef.current?.session.abort();
-    if (playerRef.current?.videoSession) {
-      playerRef.current.videoSession.stopCaching();
-      playerRef.current.videoSession.session.abort();
+    if (playerRef.current?.vs) {
+      playerRef.current.vs.stopCaching();
+      playerRef.current.vs.session.abort();
     }
     setCaching(false);
     addLog("abort", "Aborted all in-flight requests");
@@ -418,7 +429,7 @@ export function StreamingDemoPage() {
         <p>
           Real video file (H.264 MP4, 720p). Cache it progressively via range
           requests, then play — even while caching is still running. Built
-          on <code>createMsePlayer</code> — one call handles MSE, fMP4 transmuxing,
+          on <code>cache.stream()</code> — one call handles MSE, fMP4 transmuxing,
           buffer-window feeding, seek recovery, and stall detection automatically.
         </p>
       </div>
