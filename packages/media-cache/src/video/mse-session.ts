@@ -1,6 +1,7 @@
-import type { Fetcher, ByteRange, CacheStrategy, MediaCache, SignedUrlResolver } from "../types.js";
+import type { Fetcher, ByteRange, CacheStrategy, MediaCache, SignedUrlResolver, RetryConfig } from "../types.js";
 import { CacheEventEmitter } from "../event-emitter.js";
 import { RangeStore } from "../range-store.js";
+import { resolveRetryOptions } from "../retry.js";
 import { TeeBuffer, computeTeeCapacity } from "../tee-buffer.js";
 import { createStreamingSession } from "./streaming-cache.js";
 import type { StreamingSession, StreamingCacheConfig } from "./streaming-cache.js";
@@ -86,6 +87,14 @@ export interface VideoSessionConfig {
   resolveSignedUrl?: SignedUrlResolver;
   /** How `resolveSignedUrl` was supplied (`item` per-call, `cache` config-level). */
   resolverScope?: "item" | "cache";
+  /**
+   * Per-request retry policy for range/probe/moov fetches. Merged over the
+   * cache-level `retry` default (same as `cache.get`). When omitted, fetches
+   * run as a single attempt (plus the default transport/reconnect lane).
+   */
+  retry?: RetryConfig;
+  /** External abort signal — cancels in-flight fetches + retry backoff. */
+  signal?: AbortSignal;
   /**
    * Seconds of already-played data to retain in the MSE SourceBuffer behind
    * the playhead. Older data is evicted (via `SourceBuffer.remove`) to bound
@@ -307,6 +316,8 @@ export function createVideoSession(
       credentials: config.credentials ?? cacheInstance._config?.credentials,
       resolveSignedUrl: config.resolveSignedUrl,
       resolverScope: config.resolverScope,
+      retryOptions: resolveRetryOptions(config.retry, cacheInstance._config?.retry) ?? undefined,
+      signal: config.signal,
       onMetadataUpdate(key, sessionUrl, totalSize) {
         config.onMetadataUpdate?.(key, sessionUrl, totalSize);
       },

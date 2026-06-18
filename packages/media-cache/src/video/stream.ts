@@ -24,6 +24,7 @@ import type {
 } from "../types.js";
 import { CacheEventEmitter } from "../event-emitter.js";
 import { RangeStore, resolveEvictionGranularity } from "../range-store.js";
+import { resolveRetryOptions } from "../retry.js";
 import { TeeBuffer } from "../tee-buffer.js";
 import { resolveCacheKey } from "../cache-key.js";
 import { buildStreamSrc } from "../stream-tags.js";
@@ -83,6 +84,9 @@ export function createStream(
 
   const fetcher = options.fetcher ?? cache._fetcher;
   const strategy = options.strategy ?? cache.defaultStrategy;
+  // Per-request `retry` merged over the cache-level default — same resolution
+  // as the `get()` pipeline, so streamed fetches honor the same policy.
+  const retryOptions = resolveRetryOptions(options.retry, cache._config?.retry) ?? undefined;
 
   // Register the streamed resource as a first-class parent cache entry so it
   // obeys the same TTL / tags / pinned / eviction rules as a get() entry.
@@ -144,6 +148,8 @@ export function createStream(
     strategy,
     resolveSignedUrl,
     resolverScope,
+    retryOptions,
+    signal: options.signal,
     onRangeWritten(parentKey, start, end) {
       cache._registerVideoChunk(parentKey, logicalUrl, start, end, chunkCounter++);
       void emitProgress();
@@ -260,6 +266,8 @@ export function createStream(
       strategy,
       headers: options.headers,
       credentials: options.credentials,
+      retry: options.retry,
+      signal: options.signal,
       resolveSignedUrl,
       resolverScope,
       chunkSize: options.chunkSize,

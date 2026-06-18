@@ -4,6 +4,8 @@ import { RangeStore } from "../range-store.js";
 import { RangeMap } from "../range-map.js";
 import { fetchRange, probeRangeSupport, RangeHttpError } from "../range-fetch.js";
 import type { RangeFetchResult } from "../range-fetch.js";
+import { withRetry } from "../retry.js";
+import type { RetryOptions } from "../retry.js";
 import { isSignedUrlExpired, normalizeResolverResult } from "../signed-url.js";
 import {
   detectLayout,
@@ -50,6 +52,20 @@ export interface StreamingCacheConfig {
    * `MediaCacheConfig.resolveSignedUrl`.
    */
   resolverScope?: "item" | "cache";
+  /**
+   * Resolved retry policy applied to **every** network fetch (probe, eager
+   * moov, range gaps, and the non-range full-file fallback). Mirrors the
+   * `get()` pipeline (`resolveRetryOptions(options.retry, config.retry)`) so a
+   * streamed video honors the same per-request/cache-level `retry` config.
+   * When omitted, each fetch runs as a single attempt.
+   */
+  retryOptions?: RetryOptions;
+  /**
+   * External abort signal (e.g. `cache.stream({ signal })`). Aborting it
+   * cancels in-flight fetches and any retry/backoff waits, on top of the
+   * session's own {@link StreamingSession.abort}.
+   */
+  signal?: AbortSignal;
 }
 
 export interface StreamingSession {
@@ -120,6 +136,8 @@ export function createStreamingSession(
     strategy,
     resolveSignedUrl,
     resolverScope,
+    retryOptions,
+    signal: externalSignal,
   } = config;
   const fetchOpts = { headers: configHeaders, credentials: configCredentials };
   const cacheOnly = strategy === "cache-only";
@@ -161,9 +179,10 @@ export function createStreamingSession(
   /**
    * {@link fetchRange} against the resolved fetch URL. On a `401`/`403` with a
    * resolver configured, re-resolve once and retry (the signature likely
-   * expired between resolve and fetch).
+   * expired between resolve and fetch). Single network attempt — transient
+   * retry/backoff is layered on by {@link fetchRangeResolved}.
    */
-  async function fetchRangeResolved(
+  async function fetchRangeOnce(
     start: number,
     end: number,
   ): Promise<RangeFetchResult> {
@@ -189,6 +208,36 @@ export function createStreamingSession(
     }
   }
 
+  /**
+   * {@link fetchRangeOnce} wrapped in the configured retry policy — retries
+   * transient HTTP (5xx/429/408, per `retryOptions`) and transport/reconnect
+   * failures with backoff, aborting on `controller.signal`. Without a retry
+   * policy it's a single attempt. The `401`/`403` signed-URL re-resolve lives
+   * in `fetchRangeOnce` and is intentionally **not** retried here (4xx is not
+   * retryable), so a dead signature re-resolves exactly once.
+   */
+  async function fetchRangeResolved(
+    start: number,
+    end: number,
+  ): Promise<RangeFetchResult> {
+    if (!retryOptions) return fetchRangeOnce(start, end);
+    return withRetry(
+      () => fetchRangeOnce(start, end),
+      retryOptions,
+      controller.signal,
+      {
+        onEvent: (ev) => {
+          if (ev.kind === "scheduled") {
+            log.debug(
+              `range retry ${start}-${end} attempt ${ev.attempt + 1} in ${ev.delayMs}ms` +
+                (ev.error ? ` (${ev.error.message})` : ""),
+            );
+          }
+        },
+      },
+    );
+  }
+
   // Register the entry immediately (totalSize unknown at this point)
   onMetadataUpdate?.(key, url, null);
 
@@ -201,6 +250,15 @@ export function createStreamingSession(
   let probed = false;
   let moovParsed = false;
   let controller = new AbortController();
+
+  // Bridge an external abort (e.g. `cache.stream({ signal })`) into the
+  // session's internal controller so it cancels in-flight fetches and any
+  // retry/backoff sleeps. Unlike `abort()`, this does not re-arm a fresh
+  // controller — an external cancel is terminal for the session.
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort();
+    else externalSignal.addEventListener("abort", () => controller.abort(), { once: true });
+  }
 
   /**
    * Parse a fetched/cached `moov` atom into `tracks` and record whether the
@@ -405,13 +463,26 @@ export function createStreamingSession(
           signal: controller.signal,
           credentials: configCredentials,
         });
-      let response = await fullFetch(await resolveFetchUrl());
-      if ((response.status === 403 || response.status === 401) && resolveSignedUrl) {
-        response = await fullFetch(await resolveFetchUrl(true));
-      }
-      if (!response.ok) {
-        throw new Error(`[MediaCache] Full fetch failed: HTTP ${response.status} for "${url}"`);
-      }
+      // One attempt: resolve URL, re-resolve once on 401/403, throw a
+      // status-carrying error on any other non-2xx so the retry policy can
+      // classify it (5xx/429/408 retry; 4xx fail fast).
+      const doFullFetch = async (): Promise<Response> => {
+        let response = await fullFetch(await resolveFetchUrl());
+        if ((response.status === 403 || response.status === 401) && resolveSignedUrl) {
+          response = await fullFetch(await resolveFetchUrl(true));
+        }
+        if (!response.ok) {
+          throw new RangeHttpError(
+            response.status,
+            url,
+            `[MediaCache] Full fetch failed: HTTP ${response.status} for "${url}"`,
+          );
+        }
+        return response;
+      };
+      const response = retryOptions
+        ? await withRetry(doFullFetch, retryOptions, controller.signal)
+        : await doFullFetch();
       const data = await response.arrayBuffer();
       totalSize = data.byteLength;
       await rangeStore.writeRange(key, 0, data);
@@ -424,29 +495,15 @@ export function createStreamingSession(
     const missing = await rangeStore.getMissing(key, start, end);
     if (missing.length === 0) return;
 
-    let consecutiveErrors = 0;
-    const MAX_RANGE_RETRIES = 3;
-
+    // Each gap fetch already retries internally per `retryOptions` (transient
+    // HTTP + transport/reconnect). A gap that still fails after its retry
+    // budget throws and propagates — the caller decides how to surface it.
     for (const gap of missing) {
       if (controller.signal.aborted) return;
-
-      try {
-        const result = await fetchRangeResolved(gap.start, gap.end);
-        await rangeStore.writeRange(key, result.start, result.data);
-        onChunkReceived?.(result.start, result.data);
-        onRangeWritten?.(key, result.start, result.start + result.data.byteLength);
-        consecutiveErrors = 0;
-      } catch (err) {
-        consecutiveErrors++;
-        log.warn(
-          `Range fetch failed for gap ${gap.start}-${gap.end}:`,
-          String(err),
-          `(attempt ${consecutiveErrors}/${MAX_RANGE_RETRIES})`
-        );
-        if (consecutiveErrors >= MAX_RANGE_RETRIES) {
-          throw err;
-        }
-      }
+      const result = await fetchRangeResolved(gap.start, gap.end);
+      await rangeStore.writeRange(key, result.start, result.data);
+      onChunkReceived?.(result.start, result.data);
+      onRangeWritten?.(key, result.start, result.start + result.data.byteLength);
     }
   }
 
