@@ -1,6 +1,7 @@
 package com.mediacache.capacitor
 
 import android.graphics.Color
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
@@ -41,6 +42,7 @@ import com.mediacache.PutOptions
 import com.mediacache.RetryConfig
 import com.mediacache.VideoChunkingConfig
 import com.mediacache.VideoDownloadMode
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -960,16 +962,35 @@ class MediaCachePlugin : Plugin() {
             call.getString("downloadMode", "progressive") ?: "progressive"
         )
         val isBehind = call.getString("playerPosition") == "behind"
+        // Download-then-play (simple tier): caller already ran get(); `localSrc`
+        // is the finished local file. Play it with a plain ExoPlayer (default
+        // data source) — no CacheDataSourceFactory — while reusing the same
+        // overlay (hole-punch) stacking as streaming.
+        val isDownload = call.getString("playbackMode") == "download"
+        val localSrc = call.getString("localSrc")
 
         activity.runOnUiThread {
-            val factory = CacheDataSourceFactory(cache.getNativePtr(), strategy)
-            val exoPlayer = ExoPlayer.Builder(context)
-                .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
-                .build()
-                .apply {
-                    setMediaItem(MediaItem.fromUri(url))
-                    prepare()
-                }
+            val exoPlayer = if (isDownload) {
+                val fileSrc = localSrc ?: url
+                val mediaUri =
+                    if (fileSrc.contains("://")) Uri.parse(fileSrc)
+                    else Uri.fromFile(File(fileSrc))
+                ExoPlayer.Builder(context)
+                    .build()
+                    .apply {
+                        setMediaItem(MediaItem.fromUri(mediaUri))
+                        prepare()
+                    }
+            } else {
+                val factory = CacheDataSourceFactory(cache.getNativePtr(), strategy)
+                ExoPlayer.Builder(context)
+                    .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
+                    .build()
+                    .apply {
+                        setMediaItem(MediaItem.fromUri(url))
+                        prepare()
+                    }
+            }
 
             val playerView = PlayerView(context).apply {
                 player = exoPlayer

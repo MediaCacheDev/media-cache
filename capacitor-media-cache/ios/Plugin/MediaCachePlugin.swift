@@ -978,6 +978,12 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let cacheStrategy = mapStrategy(cacheStrategyStr)
         let rawPosition = call.getString("playerPosition")
         let isBehind = rawPosition == "behind"
+        // Download-then-play (simple tier): caller already ran get(); `localSrc`
+        // is the finished local file. Play it with a plain AVPlayerItem — no
+        // resource loader / cache data source — but reuse the same overlay
+        // (hole-punch) stacking as streaming.
+        let isDownload = call.getString("playbackMode") == "download"
+        let localSrc = call.getString("localSrc")
         NSLog("[MediaCache] createPlayer playerPosition=%@ isBehind=%@",
               rawPosition ?? "nil", isBehind ? "true" : "false")
 
@@ -991,12 +997,24 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
             let cacheKey = url.absoluteString
             let isHLS = url.pathExtension.lowercased() == "m3u8"
-            let playerItem = cache.playerItem(
-                for: url,
-                downloadMode: prefetch,
-                strategy: cacheStrategy,
-                isHLS: isHLS
-            )
+            let playerItem: AVPlayerItem
+            if isDownload {
+                let fileSrc = localSrc ?? urlString
+                let fileURL: URL
+                if fileSrc.contains("://") {
+                    fileURL = URL(string: fileSrc) ?? URL(fileURLWithPath: fileSrc)
+                } else {
+                    fileURL = URL(fileURLWithPath: fileSrc)
+                }
+                playerItem = AVPlayerItem(url: fileURL)
+            } else {
+                playerItem = cache.playerItem(
+                    for: url,
+                    downloadMode: prefetch,
+                    strategy: cacheStrategy,
+                    isHLS: isHLS
+                )
+            }
             let player = AVPlayer(playerItem: playerItem)
             let playerLayer = AVPlayerLayer(player: player)
             playerLayer.videoGravity = .resizeAspect

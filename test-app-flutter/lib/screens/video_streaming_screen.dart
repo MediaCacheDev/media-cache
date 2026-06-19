@@ -20,6 +20,7 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
   int _totalFileSize = 0;
   bool _initialized = false;
   bool _loading = false;
+  bool _simpleTier = false;
   VideoDownloadMode _downloadMode = VideoDownloadMode.progressive;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
@@ -77,11 +78,16 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
     _tearDown();
     await widget.cache.clear();
 
-    final controller = CachedVideoPlayerController(
-      cache: widget.cache,
-      url: DemoConfig.videoUrl,
-      downloadMode: _downloadMode,
-    );
+    final controller = _simpleTier
+        ? CachedVideoPlayerController.download(
+            cache: widget.cache,
+            url: DemoConfig.videoUrl,
+          )
+        : CachedVideoPlayerController(
+            cache: widget.cache,
+            url: DemoConfig.videoUrl,
+            downloadMode: _downloadMode,
+          );
 
     controller.addListener(() {
       if (!mounted) return;
@@ -140,6 +146,18 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
     });
   }
 
+  Future<void> _changeTier(bool simple) async {
+    if (simple == _simpleTier) return;
+    _tearDown();
+    await widget.cache.clear();
+    setState(() {
+      _simpleTier = simple;
+      _cachedRanges = [];
+      _cachedBytes = 0;
+      _totalFileSize = 0;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
@@ -183,29 +201,54 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
 
             Row(
               children: [
-                FilterChip(
-                  selected:
-                      _downloadMode == VideoDownloadMode.progressive,
-                  onSelected: (_) =>
-                      _changeStrategy(VideoDownloadMode.progressive),
-                  label: const Text('Progressive'),
+                ChoiceChip(
+                  selected: !_simpleTier,
+                  onSelected: (_) => _changeTier(false),
+                  label: const Text('Stream while caching'),
                 ),
                 const SizedBox(width: 8),
-                FilterChip(
-                  selected: _downloadMode == VideoDownloadMode.full,
-                  onSelected: (_) =>
-                      _changeStrategy(VideoDownloadMode.full),
-                  label: const Text('Full'),
+                ChoiceChip(
+                  selected: _simpleTier,
+                  onSelected: (_) => _changeTier(true),
+                  label: const Text('Download then play'),
                 ),
               ],
             ),
-            const SizedBox(height: 4),
-            Text(
-              _downloadMode == VideoDownloadMode.full
-                  ? 'Downloads entire file from byte 0 — caches for offline.'
-                  : 'Downloads ~30s ahead of playback. Pauses when player pauses.',
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-            ),
+            const SizedBox(height: 8),
+
+            if (!_simpleTier) ...[
+              Row(
+                children: [
+                  FilterChip(
+                    selected:
+                        _downloadMode == VideoDownloadMode.progressive,
+                    onSelected: (_) =>
+                        _changeStrategy(VideoDownloadMode.progressive),
+                    label: const Text('Progressive'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilterChip(
+                    selected: _downloadMode == VideoDownloadMode.full,
+                    onSelected: (_) =>
+                        _changeStrategy(VideoDownloadMode.full),
+                    label: const Text('Full'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _downloadMode == VideoDownloadMode.full
+                    ? 'Downloads entire file from byte 0 — caches for offline.'
+                    : 'Downloads ~30s ahead of playback. Pauses when player pauses.',
+                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              ),
+            ] else
+              Text(
+                'Downloads the whole file via cache.get(), then plays the '
+                'finished local file with the stock player — no cache data '
+                'source in the playback path.',
+                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              ),
 
             const SizedBox(height: 12),
 

@@ -792,6 +792,8 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     downloadMode?: VideoDownloadMode;
     cacheStrategy?: CacheStrategy;
     mimeType?: string;
+    playbackMode?: 'stream' | 'download';
+    localSrc?: string;
   }): Promise<{ playerId: string; cacheKey: string }> {
     const cacheInstance = this.caches.get(options.cacheId);
     const cacheKey = options.url;
@@ -809,6 +811,44 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     video.style.backgroundColor = '#000';
     video.setAttribute('playsinline', '');
     video.controls = true;
+
+    // Download-then-play (simple tier): the caller already ran get() and passes
+    // the finished local blob/object URL. There is no native overlay on web, so
+    // play it directly off the element with no cache stream handle.
+    if (options.playbackMode === 'download') {
+      const src = options.localSrc ?? options.url;
+      const emit = () => {
+        this.notifyListeners('videoPlaybackEvent', {
+          playerId,
+          currentTime: video.currentTime || 0,
+          duration: isFinite(video.duration) ? video.duration : 0,
+          isPlaying: !video.paused && !video.ended,
+          cacheKey,
+        });
+      };
+      video.addEventListener('loadedmetadata', emit);
+      video.addEventListener('timeupdate', emit);
+      video.addEventListener('play', emit);
+      video.addEventListener('pause', emit);
+      video.addEventListener('ended', emit);
+      video.addEventListener('error', () => {
+        this.notifyListeners('videoPlaybackEvent', {
+          playerId,
+          error: 'Video playback error',
+          cacheKey,
+        });
+      });
+      video.src = src;
+
+      this.players.set(playerId, { video, handle: undefined, cacheKey });
+
+      const dlEl =
+        document.querySelector(`media-cache-player[cache-id="${options.cacheId}"]`) ??
+        document.querySelector('media-cache-player');
+      if (dlEl) dlEl.appendChild(video);
+
+      return { playerId, cacheKey };
+    }
 
     const handle = cacheInstance.stream(options.url, {
       cacheKey,

@@ -1195,17 +1195,30 @@ top-level array; `jsonList()` is the array equivalent. Both throw
 
 ### Cache-Backed Video Player
 
-Add `flutter_cached_video_player` for single-stream, cache-backed video playback. All video bytes flow through `libmediacache`.
+Add `flutter_cached_video_player` for cache-backed video playback. All video bytes flow through `libmediacache`. Like React Native and Capacitor, it has **two tiers**:
 
 ```dart
 import 'package:flutter_cached_video_player/flutter_cached_video_player.dart';
 
-// Create a controller backed by your MediaCache instance
+// ── Streaming tier (stream-while-cache) — the default ──
+// The native player reads through the cache, downloading ranges while playing.
 final controller = CachedVideoPlayerController(
   cache: cache,
   url: 'https://cdn.example.com/video.mp4',
   downloadMode: VideoDownloadMode.progressive,
 );
+
+// ── Simple tier (download-then-play) ──
+// cache.get() the whole file first, then play the finished local file with the
+// stock player — no cache data source in the playback path (instant/exact seek).
+final controller = CachedVideoPlayerController.download(
+  cache: cache,
+  url: 'https://cdn.example.com/video.mp4',
+  getOptions: const GetOptions(strategy: CacheStrategy.cacheFirst),
+);
+
+// ── Or play an already-resolved local file directly ──
+final controller = CachedVideoPlayerController.file(cachedMedia.src);
 
 await controller.initialize();
 controller.play();

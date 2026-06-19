@@ -828,6 +828,24 @@ export interface MediaCachePlugin {
      *   of the `<media-cache-player>` element.
      */
     playerPosition?: 'overlay' | 'behind';
+    /**
+     * Which playback tier the native player runs:
+     * - `'stream'` (default) — stream-while-cache. The player is fed from the
+     *   cache `CacheDataSource` / resource loader and plays progressively while
+     *   downloading.
+     * - `'download'` — download-then-play. The caller has already run
+     *   `MediaCache.get()` to fully download the file and passes its local path
+     *   via `localSrc`. The native player plays that finished local file with a
+     *   plain data source — no cache data source / resource loader in the
+     *   playback path — while still using the overlay / hole-punch stacking.
+     */
+    playbackMode?: 'stream' | 'download';
+    /**
+     * Local file path (native) or blob/object URL (web) of the fully-downloaded
+     * media, as returned by `MediaCache.get().src`. Required when
+     * `playbackMode === 'download'`; ignored otherwise.
+     */
+    localSrc?: string;
   }): Promise<{ playerId: string; cacheKey: string }>;
 
   updatePlayerBounds(options: {

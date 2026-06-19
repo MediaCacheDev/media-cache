@@ -37,6 +37,7 @@ describe("MediaCachePlayerElement", () => {
 
     mockPlugin = {
       createPlayer: vi.fn().mockResolvedValue({ playerId: "p1", cacheKey: "k1" }),
+      get: vi.fn().mockResolvedValue({ src: "blob:downloaded", key: "k1", fromCache: true, sizeBytes: 123 }),
       playerPlay: vi.fn().mockResolvedValue(undefined),
       playerPause: vi.fn().mockResolvedValue(undefined),
       playerSeek: vi.fn().mockResolvedValue(undefined),
@@ -252,6 +253,97 @@ describe("MediaCachePlayerElement", () => {
       // disconnectedCallback calls this.destroy() which is async
       await new Promise((r) => setTimeout(r, 10));
       expect(mockPlugin.destroyPlayer).toHaveBeenCalled();
+    });
+  });
+
+  describe('playback-mode="download" (simple tier)', () => {
+    it("runs get() first, then createPlayer with the native player in download mode", async () => {
+      const el = createPlayer({
+        "cache-id": "my-cache",
+        url: "https://cdn.test/v.mp4",
+        "playback-mode": "download",
+      });
+      document.body.appendChild(el);
+      await el.create();
+
+      expect(mockPlugin.get).toHaveBeenCalledWith(
+        expect.objectContaining({ cacheId: "my-cache", url: "https://cdn.test/v.mp4" }),
+      );
+      // Download tier still uses the SAME native overlay player — just with the
+      // resolved local file and no cache data source in the playback path.
+      expect(mockPlugin.createPlayer).toHaveBeenCalledWith(
+        expect.objectContaining({
+          cacheId: "my-cache",
+          url: "https://cdn.test/v.mp4",
+          playbackMode: "download",
+          localSrc: "blob:downloaded",
+        }),
+      );
+      // get() must precede createPlayer.
+      expect(mockPlugin.get.mock.invocationCallOrder[0]).toBeLessThan(
+        mockPlugin.createPlayer.mock.invocationCallOrder[0],
+      );
+      expect(el.playerId).toBe("p1");
+      // No in-WebView <video> is created by the component for the native tier.
+      expect(el.querySelector("video")).toBeNull();
+      document.body.removeChild(el);
+    });
+
+    it("forwards cache-strategy to get()", async () => {
+      const el = createPlayer({
+        "cache-id": "c",
+        url: "u",
+        "playback-mode": "download",
+        "cache-strategy": "cache-first",
+      });
+      document.body.appendChild(el);
+      await el.create();
+      expect(mockPlugin.get).toHaveBeenCalledWith(
+        expect.objectContaining({ options: { strategy: "cache-first" } }),
+      );
+      document.body.removeChild(el);
+    });
+
+    it("seek goes through the native player bridge", async () => {
+      const el = createPlayer({ "cache-id": "c", url: "u", "playback-mode": "download" });
+      document.body.appendChild(el);
+      await el.create();
+      await el.seek(5000);
+      expect(mockPlugin.playerSeek).toHaveBeenCalledWith({ playerId: "p1", positionMs: 5000 });
+      document.body.removeChild(el);
+    });
+
+    it("destroy tears down the native player and resets state", async () => {
+      const el = createPlayer({ "cache-id": "c", url: "u", "playback-mode": "download" });
+      document.body.appendChild(el);
+      await el.create();
+      await el.destroy();
+      expect(mockPlugin.destroyPlayer).toHaveBeenCalledWith({ playerId: "p1" });
+      expect(el.playerId).toBeNull();
+      expect(el.cacheKey).toBeNull();
+      document.body.removeChild(el);
+    });
+
+    it("dispatches player-error and skips createPlayer when get() resolves null", async () => {
+      mockPlugin.get.mockResolvedValueOnce(null);
+      const el = createPlayer({ "cache-id": "c", url: "u", "playback-mode": "download" });
+      document.body.appendChild(el);
+      const errors: CustomEvent[] = [];
+      el.addEventListener("player-error", (e) => errors.push(e as CustomEvent));
+      await el.create();
+      expect(errors.length).toBe(1);
+      expect(mockPlugin.createPlayer).not.toHaveBeenCalled();
+      expect(el.playerId).toBeNull();
+      document.body.removeChild(el);
+    });
+
+    it("is idempotent — second create is a no-op", async () => {
+      const el = createPlayer({ "cache-id": "c", url: "u", "playback-mode": "download" });
+      document.body.appendChild(el);
+      await el.create();
+      await el.create();
+      expect(mockPlugin.get).toHaveBeenCalledTimes(1);
+      document.body.removeChild(el);
     });
   });
 

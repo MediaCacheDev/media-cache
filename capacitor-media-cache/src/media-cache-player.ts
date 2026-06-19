@@ -5,17 +5,42 @@ import type { MediaCachePlugin, VideoPlaybackEvent } from './definitions';
 const PLAYER_TAG = 'media-cache-player';
 
 /**
- * `<media-cache-player>` — inline native video player web component.
+ * `<media-cache-player>` — inline video player web component with two tiers.
  *
- * On native (iOS/Android) the component positions a native AVPlayer / ExoPlayer
- * overlay at the exact screen coordinates of this element and keeps it in sync
- * with scrolling and resizing.  On web, an HTML `<video>` is embedded directly.
+ * Two playback tiers, selected via the `playback-mode` attribute (mirrors React
+ * Native's `<CachedVideo>` / `<StreamingVideo>` split and Flutter's
+ * `CachedVideoPlayerController` tiers):
+ *
+ * - `playback-mode="stream"` (default) — **stream-while-cache**. On native
+ *   (iOS/Android) the component positions a native AVPlayer / ExoPlayer overlay
+ *   at the exact screen coordinates of this element and keeps it in sync with
+ *   scrolling and resizing, feeding it from the cache `CacheDataSource` /
+ *   resource loader. On web, `cache.stream()` drives an embedded `<video>`
+ *   (MSE feed or Service-Worker serve-and-fill).
+ * - `playback-mode="download"` — **download-then-play** (simple tier). Runs
+ *   `cache.get()` to fully download the file first, then plays the finished
+ *   local file through the **same native overlay player** (reusing the
+ *   hole-punch stacking) — just with no cache data source / resource loader in
+ *   the playback path. The player is native (not a WebView `<video>`) for
+ *   performance and correct z-stacking on both tiers. On web there is no native
+ *   layer, so the embedded `<video>` plays the local blob directly. Consumers
+ *   who specifically want a plain WebView `<video>` can call `MediaCache.get()`
+ *   and wire up their own `<video src>`.
  *
  * Usage:
  * ```html
+ * <!-- streaming (default) -->
  * <media-cache-player
  *   url="https://cdn.example.com/video.mp4"
  *   cache-id="my-cache"
+ *   style="width: 100%; aspect-ratio: 16/9;"
+ * ></media-cache-player>
+ *
+ * <!-- download-then-play -->
+ * <media-cache-player
+ *   url="https://cdn.example.com/video.mp4"
+ *   cache-id="my-cache"
+ *   playback-mode="download"
  *   style="width: 100%; aspect-ratio: 16/9;"
  * ></media-cache-player>
  * ```
@@ -116,6 +141,37 @@ export class MediaCachePlayerElement extends HTMLElement {
     const mimeType = this.getAttribute('mime-type') ?? undefined;
     const playerPosition =
       (this.getAttribute('player-position') as 'overlay' | 'behind') || undefined;
+    const isDownload = this.getAttribute('playback-mode') === 'download';
+
+    // Download-then-play (simple tier): fully download the file via get()
+    // first, then hand the resolved local file to the SAME native overlay
+    // player (reusing the hole-punch stacking) — but with no cache data source
+    // / resource loader in the playback path. The native player (not a WebView
+    // <video>) plays it for performance + correct z-stacking. Consumers who
+    // want a plain WebView <video> can do `MediaCache.get()` + their own
+    // `<video src>` instead.
+    let localSrc: string | undefined;
+    if (isDownload) {
+      let media: { src?: string; key?: string } | null = null;
+      try {
+        media = await plugin.get({
+          cacheId,
+          url,
+          options: cacheStrategy ? { strategy: cacheStrategy } : undefined,
+        });
+      } catch (e) {
+        this.error = (e as Error)?.message ?? 'Download failed';
+        this.dispatchEvent(new CustomEvent('player-error', { detail: { error: this.error } }));
+        return;
+      }
+      if (this._destroyed) return;
+      if (!media || !media.src) {
+        this.error = 'Download produced no local file';
+        this.dispatchEvent(new CustomEvent('player-error', { detail: { error: this.error } }));
+        return;
+      }
+      localSrc = media.src;
+    }
 
     const result = await plugin.createPlayer({
       cacheId,
@@ -124,6 +180,8 @@ export class MediaCachePlayerElement extends HTMLElement {
       cacheStrategy: cacheStrategy || undefined,
       mimeType,
       playerPosition,
+      playbackMode: isDownload ? 'download' : 'stream',
+      localSrc,
     });
 
     this._playerId = result.playerId;

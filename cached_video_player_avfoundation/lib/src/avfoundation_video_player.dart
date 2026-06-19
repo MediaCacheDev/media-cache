@@ -43,6 +43,21 @@ class CachedAVFoundationVideoPlayer extends VideoPlayerPlatform {
     _pendingCacheStrategy = cacheStrategy;
   }
 
+  /// Clears any pending cache configuration so the next player creation uses
+  /// the stock (uncached) AVPlayer path.
+  ///
+  /// The cache config is held in static "pending" fields consumed by the very
+  /// next [create] / [createWithOptions]. Because they persist between players,
+  /// a download-then-play controller (simple tier) MUST clear them before
+  /// creating — otherwise a previously-configured `cachePtr` would leak in and
+  /// the stock branch (`cachePtr == nil || 0` → plain `URLAssetWithURL:`) would
+  /// never be taken.
+  static void clearCacheConfig() {
+    _pendingCachePtr = null;
+    _pendingDownloadMode = null;
+    _pendingCacheStrategy = null;
+  }
+
   /// Registers this class as the default instance of [VideoPlayerPlatform].
   static void registerWith() {
     VideoPlayerPlatform.instance = CachedAVFoundationVideoPlayer();

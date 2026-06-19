@@ -22,6 +22,7 @@ declare global {
           url?: string;
           'cache-id'?: string;
           'prefetch-strategy'?: string;
+          'playback-mode'?: 'stream' | 'download';
           'player-id'?: string;
           'player-position'?: 'overlay' | 'behind';
         },
@@ -45,6 +46,7 @@ function formatTime(s: number): string {
 
 const VideoPage: React.FC = () => {
   const cacheId = useCacheId();
+  const [tier, setTier] = useState<'stream' | 'download'>('stream');
   const [strategy, setStrategy] = useState<VideoDownloadMode>('progressive');
   const [playerPosition, setPlayerPosition] = useState<'overlay' | 'behind'>('overlay');
   const [playing, setPlaying] = useState(false);
@@ -119,12 +121,29 @@ const VideoPage: React.FC = () => {
 
     try {
       setError(null);
+
+      // Both tiers use the native overlay player (same hole-punch stacking).
+      // Download-then-play just runs get() first to fully fetch the file, then
+      // hands the resolved local path to the player with playbackMode:'download'
+      // (no cache data source in the playback path).
+      let localSrc: string | undefined;
+      if (tier === 'download') {
+        const media = await MediaCache.get({ cacheId, url: DemoConfig.VIDEO_URL });
+        if (!media?.src) {
+          setError('Download produced no local file');
+          return;
+        }
+        localSrc = media.src;
+      }
+
       const result = await MediaCache.createPlayer({
         cacheId,
         url: DemoConfig.VIDEO_URL,
         downloadMode: strategy,
         playerPosition,
         mimeType: DemoConfig.VIDEO_MIME_TYPE,
+        playbackMode: tier,
+        localSrc,
       });
       setPlayerId(result.playerId);
       setCacheKey(result.cacheKey);
@@ -140,7 +159,7 @@ const VideoPage: React.FC = () => {
       console.error('Failed to start video:', e);
       setError(e?.message || 'Failed to start');
     }
-  }, [cacheId, playerId, strategy, playerPosition]);
+  }, [cacheId, playerId, strategy, playerPosition, tier]);
 
   const handlePause = useCallback(async () => {
     if (playerId) {
@@ -179,6 +198,15 @@ const VideoPage: React.FC = () => {
     [strategy, handleClear],
   );
 
+  const handleChangeTier = useCallback(
+    async (t: 'stream' | 'download') => {
+      if (t === tier) return;
+      await handleClear();
+      setTier(t);
+    },
+    [tier, handleClear],
+  );
+
   const cachedBytes = bufferedRanges.reduce((acc, r) => acc + (r.end - r.start), 0);
   const cachedPercent = totalSize > 0 ? (cachedBytes / totalSize) * 100 : 0;
 
@@ -202,25 +230,47 @@ const VideoPage: React.FC = () => {
           Cache-backed video via native AVPlayer / ExoPlayer
         </p>
 
-        {/* Strategy selector */}
+        {/* Tier selector */}
         <div style={{ display: 'flex', gap: 8, marginBottom: 4 }}>
-          {(['progressive', 'full'] as VideoDownloadMode[]).map((s) => (
+          {(['stream', 'download'] as const).map((t) => (
             <IonChip
-              key={s}
-              color={strategy === s ? 'danger' : 'medium'}
-              onClick={() => handleChangeStrategy(s)}
+              key={t}
+              color={tier === t ? 'success' : 'medium'}
+              onClick={() => handleChangeTier(t)}
             >
-              {s.charAt(0).toUpperCase() + s.slice(1)}
+              {t === 'stream' ? 'Stream while caching' : 'Download then play'}
             </IonChip>
           ))}
         </div>
         <p className="text-xs" style={{ color: '#666', marginBottom: 12 }}>
-          {strategy === 'full'
-            ? 'Downloads entire file from byte 0 \u2014 caches for offline.'
-            : 'Downloads ~5 MB ahead of playback position.'}
+          {tier === 'download'
+            ? 'cache.get() the whole file, then play the finished local file in the native overlay player (same hole-punch stacking) \u2014 no cache data source in the playback path.'
+            : 'Native overlay player streams ranges from the cache while playing.'}
         </p>
 
-        {/* Player position selector */}
+        {/* Strategy selector (streaming tier only) */}
+        {tier === 'stream' && (
+          <>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 4 }}>
+              {(['progressive', 'full'] as VideoDownloadMode[]).map((s) => (
+                <IonChip
+                  key={s}
+                  color={strategy === s ? 'danger' : 'medium'}
+                  onClick={() => handleChangeStrategy(s)}
+                >
+                  {s.charAt(0).toUpperCase() + s.slice(1)}
+                </IonChip>
+              ))}
+            </div>
+            <p className="text-xs" style={{ color: '#666', marginBottom: 12 }}>
+              {strategy === 'full'
+                ? 'Downloads entire file from byte 0 \u2014 caches for offline.'
+                : 'Downloads ~5 MB ahead of playback position.'}
+            </p>
+          </>
+        )}
+
+        {/* Player position selector (both tiers use the native overlay) */}
         <div style={{ display: 'flex', gap: 8, marginBottom: 4 }}>
           {(['overlay', 'behind'] as const).map((pos) => (
             <IonChip
@@ -245,6 +295,7 @@ const VideoPage: React.FC = () => {
           url={DemoConfig.VIDEO_URL}
           cache-id={cacheId}
           prefetch-strategy={strategy}
+          playback-mode={tier}
           player-position={playerPosition}
           style={{
             width: '100%',

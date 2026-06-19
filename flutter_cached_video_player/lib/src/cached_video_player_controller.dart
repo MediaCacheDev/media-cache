@@ -9,6 +9,21 @@ import 'package:cached_video_player_avfoundation/cached_video_player_avfoundatio
 
 enum CachedVideoPlayerState { idle, initializing, ready, playing, paused, ended, error }
 
+/// Which playback tier a [CachedVideoPlayerController] drives.
+///
+/// Mirrors the cross-platform two-tier split (React Native `<CachedVideo>` vs
+/// `<StreamingVideo>`; Capacitor `<media-cache-player playback-mode>`):
+///
+/// * [streaming] — stream-while-cache. The native player reads through the
+///   cache `CacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS),
+///   downloading ranges on demand while playing. This is the existing default.
+/// * [download] — download-then-play (simple tier). `cache.get()` fully
+///   downloads the file first, then the **stock** player plays the finished
+///   local file with no cache data source / resource loader in the playback
+///   path. Truest decoupling → instant/exact seek, no streaming machinery.
+/// * [file] — play an already-resolved local file directly (no cache fetch).
+enum CachedVideoPlaybackTier { streaming, download, file }
+
 class CachedVideoPlayerValue {
   final Duration position;
   final Duration duration;
@@ -51,10 +66,24 @@ class CachedVideoPlayerValue {
 }
 
 class CachedVideoPlayerController extends ChangeNotifier {
-  final MediaCache cache;
+  /// The cache instance. Required for the [CachedVideoPlaybackTier.streaming]
+  /// and [CachedVideoPlaybackTier.download] tiers; `null` for the pure
+  /// [CachedVideoPlaybackTier.file] tier (which never touches the cache).
+  final MediaCache? cache;
+
+  /// Remote media URL for the streaming/download tiers, or a local file path /
+  /// `file://` URI for the [CachedVideoPlaybackTier.file] tier.
   final String url;
   final VideoDownloadMode downloadMode;
   final CacheStrategy? cacheStrategy;
+
+  /// Per-request options forwarded to `cache.get()` in the
+  /// [CachedVideoPlaybackTier.download] tier (strategy / ttl / tags / priority
+  /// / pinned / headers / retry / …). Ignored by the other tiers.
+  final GetOptions? getOptions;
+
+  /// Which playback tier this controller drives. See [CachedVideoPlaybackTier].
+  final CachedVideoPlaybackTier tier;
 
   CachedVideoPlayerValue _value = const CachedVideoPlayerValue();
   CachedVideoPlayerValue get value => _value;
@@ -68,12 +97,69 @@ class CachedVideoPlayerController extends ChangeNotifier {
 
   VideoPlayerPlatform get _platform => VideoPlayerPlatform.instance;
 
+  /// Streaming tier (stream-while-cache) — the default, backwards-compatible
+  /// behaviour. The native player reads through the cache data source /
+  /// resource loader, downloading ranges on demand while playing.
   CachedVideoPlayerController({
-    required this.cache,
+    required MediaCache this.cache,
     required this.url,
     this.downloadMode = VideoDownloadMode.progressive,
     this.cacheStrategy,
-  });
+  })  : getOptions = null,
+        tier = CachedVideoPlaybackTier.streaming;
+
+  /// Download-then-play (simple tier). Fully downloads [url] into the cache via
+  /// `cache.get()`, then plays the finished local file with the **stock**
+  /// player — no `CacheDataSource` / resource-loader in the playback path.
+  ///
+  /// Mirrors React Native's `<CachedVideo>` and Capacitor's
+  /// `<media-cache-player playback-mode="download">`. Routing the download
+  /// through `cache.get()` inherits full [GetOptions] parity for free.
+  CachedVideoPlayerController.download({
+    required MediaCache this.cache,
+    required this.url,
+    this.getOptions,
+  })  : downloadMode = VideoDownloadMode.full,
+        cacheStrategy = null,
+        tier = CachedVideoPlaybackTier.download;
+
+  /// Play an already-resolved local file directly — no cache fetch, no cache
+  /// data source. Pass a filesystem path or `file://` URI (e.g. a previously
+  /// resolved `CachedMedia.src`). Useful when you've already run `cache.get()`
+  /// yourself and just want the decoupled plain-file player.
+  CachedVideoPlayerController.file(
+    String path, {
+    this.cache,
+  })  : url = path,
+        downloadMode = VideoDownloadMode.full,
+        cacheStrategy = null,
+        getOptions = null,
+        tier = CachedVideoPlaybackTier.file;
+
+  /// Normalise a cache `src` (filesystem path or URI) into a player-ready URI.
+  /// Already-schemed values (`file://`, `content://`, …) pass through; bare
+  /// absolute paths are encoded via `Uri.file` so spaces/special chars survive.
+  static String _toPlayableUri(String src) {
+    if (src.contains('://')) return src;
+    return Uri.file(src).toString();
+  }
+
+  void _clearPendingCacheConfig() {
+    if (Platform.isAndroid) {
+      CachedAndroidVideoPlayer.clearCacheConfig();
+    } else if (Platform.isIOS) {
+      CachedAVFoundationVideoPlayer.clearCacheConfig();
+    }
+  }
+
+  void _failInitialize(String message) {
+    if (_disposed) return;
+    _value = _value.copyWith(
+      state: CachedVideoPlayerState.error,
+      errorMessage: message,
+    );
+    notifyListeners();
+  }
 
   Future<void> initialize() async {
     if (_disposed) return;
@@ -81,29 +167,67 @@ class CachedVideoPlayerController extends ChangeNotifier {
     notifyListeners();
 
     await _platform.init();
+    if (_disposed) return;
 
-    final int strategyInt = downloadMode == VideoDownloadMode.full ? 1 : 0;
+    final String playUri;
+    final DataSourceType sourceType;
 
-    final int cacheStrategyInt = cacheStrategy?.value ?? 0;
+    switch (tier) {
+      case CachedVideoPlaybackTier.streaming:
+        final mc = cache!;
+        final int strategyInt =
+            downloadMode == VideoDownloadMode.full ? 1 : 0;
+        final int cacheStrategyInt = cacheStrategy?.value ?? 0;
+        if (Platform.isAndroid) {
+          CachedAndroidVideoPlayer.setCacheConfig(
+            cachePtr: mc.nativePointerAddress,
+            downloadMode: strategyInt,
+            cacheStrategy: cacheStrategyInt,
+          );
+        } else if (Platform.isIOS) {
+          CachedAVFoundationVideoPlayer.setCacheConfig(
+            cachePtr: mc.nativePointerAddress,
+            downloadMode: strategyInt,
+            cacheStrategy: cacheStrategyInt,
+          );
+        }
+        playUri = url;
+        sourceType = DataSourceType.network;
+        break;
 
-    if (Platform.isAndroid) {
-      CachedAndroidVideoPlayer.setCacheConfig(
-        cachePtr: cache.nativePointerAddress,
-        downloadMode: strategyInt,
-        cacheStrategy: cacheStrategyInt,
-      );
-    } else if (Platform.isIOS) {
-      CachedAVFoundationVideoPlayer.setCacheConfig(
-        cachePtr: cache.nativePointerAddress,
-        downloadMode: strategyInt,
-        cacheStrategy: cacheStrategyInt,
-      );
+      case CachedVideoPlaybackTier.download:
+        CachedMedia? media;
+        try {
+          media = await cache!.get(url, options: getOptions);
+        } catch (e) {
+          _failInitialize('Download failed: $e');
+          return;
+        }
+        if (_disposed) return;
+        final src = media?.src;
+        if (src == null || src.isEmpty) {
+          _failInitialize('Download produced no local file for $url');
+          return;
+        }
+        // Drop any cache config left pending by a previous (streaming) player
+        // so we hit the stock plain-file branch (cachePtr null) — decoupled
+        // from the cache during playback.
+        _clearPendingCacheConfig();
+        playUri = _toPlayableUri(src);
+        sourceType = DataSourceType.file;
+        break;
+
+      case CachedVideoPlaybackTier.file:
+        _clearPendingCacheConfig();
+        playUri = _toPlayableUri(url);
+        sourceType = DataSourceType.file;
+        break;
     }
 
     _playerId = await _platform.create(
       DataSource(
-        sourceType: DataSourceType.network,
-        uri: url,
+        sourceType: sourceType,
+        uri: playUri,
       ),
     );
 

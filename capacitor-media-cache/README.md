@@ -84,25 +84,82 @@ const { ranges } = await MediaCache.getBufferedRanges({
 await MediaCache.destroyStreamingSession({ cacheId, sessionId });
 ```
 
-### Native Video Overlay
+### Video: `<media-cache-player>` (two tiers)
 
-On Android (ExoPlayer) and iOS (AVPlayer), the plugin can render a native video player view on top of the WebView, backed by the cache:
+The packaged player is the `<media-cache-player>` web component. It has two
+tiers, selected via the `playback-mode` attribute — mirroring React Native's
+`<CachedVideo>` / `<StreamingVideo>` and Flutter's `CachedVideoPlayerController`:
+
+**Both tiers play through the native overlay player** (ExoPlayer / AVPlayer)
+hole-punched behind/above the WebView — not an in-WebView `<video>` — for
+performance and correct z-stacking. The only difference is what feeds the
+native player:
+
+| `playback-mode` | Tier | What happens |
+|---|---|---|
+| `"stream"` (default) | stream-while-cache | Native overlay player fed by the cache `CacheDataSource` / resource loader — plays progressively while downloading. On web (no native layer), `cache.stream()` drives an embedded `<video>` (MSE or Service-Worker serve-and-fill). |
+| `"download"` | download-then-play | Runs `cache.get()` to fully download the file first, then hands the finished local file to the **same native overlay player** with no cache data source / resource loader in the playback path. Decoupled → instant/exact seek. On web (no native layer), the embedded `<video>` plays the local blob directly. |
+
+> Prefer a plain WebView `<video>` instead? Call `MediaCache.get(...)` yourself
+> and bind your own `<video src>` to `media.src` (blob URL on web;
+> `Capacitor.convertFileSrc(file://…)` on native). The packaged
+> `<media-cache-player>` is always native.
+
+```html
+<!-- streaming (default) -->
+<media-cache-player
+  url="https://cdn.example.com/hero.mp4"
+  cache-id="my-cache"
+  prefetch-strategy="progressive"
+  style="width: 100%; aspect-ratio: 16/9;"
+></media-cache-player>
+
+<!-- download-then-play (simple tier) -->
+<media-cache-player
+  url="https://cdn.example.com/hero.mp4"
+  cache-id="my-cache"
+  playback-mode="download"
+  style="width: 100%; aspect-ratio: 16/9;"
+></media-cache-player>
+```
+
+Both tiers expose the same imperative surface and events:
 
 ```typescript
-const { playerId } = await MediaCache.playVideo({
+const el = document.querySelector('media-cache-player');
+await el.play();
+await el.pause();
+await el.seek(5000);           // ms
+await el.setFullscreen(true);
+el.addEventListener('player-update', (e) => console.log(e.detail)); // {currentTime, duration, isPlaying}
+el.addEventListener('player-error', (e) => console.error(e.detail.error));
+```
+
+#### Low-level player API
+
+For direct control (the component wraps these for both tiers):
+
+```typescript
+// Streaming tier — cache feeds the native player.
+const { playerId } = await MediaCache.createPlayer({
   cacheId,
   url: 'https://cdn.example.com/hero.mp4',
   downloadMode: 'progressive',
-  x: 0,
-  y: 100,
-  width: 360,
-  height: 200,
 });
 
-await MediaCache.seekVideo({ playerId, positionMs: 5000 });
-await MediaCache.pauseVideo({ playerId });
-await MediaCache.resumeVideo({ playerId });
-await MediaCache.destroyVideo({ playerId });
+// Download tier — fully fetch first, then play the local file natively.
+const media = await MediaCache.get({ cacheId, url: 'https://cdn.example.com/hero.mp4' });
+const { playerId: dlPlayerId } = await MediaCache.createPlayer({
+  cacheId,
+  url: 'https://cdn.example.com/hero.mp4', // stays the cache key
+  playbackMode: 'download',
+  localSrc: media.src,                     // resolved local file path
+});
+
+await MediaCache.playerSeek({ playerId, positionMs: 5000 });
+await MediaCache.playerPause({ playerId });
+await MediaCache.playerPlay({ playerId });
+await MediaCache.destroyPlayer({ playerId });
 ```
 
 ## API Reference
@@ -134,12 +191,13 @@ await MediaCache.destroyVideo({ playerId });
 - `sessionPlayerIdle(cacheId, sessionId)`
 - `getBufferedRanges(cacheId, key)` → `{ ranges: ByteRange[] }`
 
-### Native Video
-- `playVideo(cacheId, url, options?)` → `{ playerId }`
-- `pauseVideo(playerId)`
-- `resumeVideo(playerId)`
-- `seekVideo(playerId, positionMs)`
-- `destroyVideo(playerId)`
+### Video player
+- `<media-cache-player>` web component — `playback-mode="stream"` (default) | `"download"`; both tiers play through the native overlay player; methods `play()`, `pause()`, `seek(ms)`, `setFullscreen(bool)`; events `player-update`, `player-error`.
+- Low-level: `createPlayer(cacheId, url, options?)` → `{ playerId, cacheKey }` — options include `playbackMode: 'stream' | 'download'` and `localSrc` (the `get()`-resolved local file, required for `'download'`).
+- `playerPlay(playerId)` / `playerPause(playerId)`
+- `playerSeek(playerId, positionMs)`
+- `playerSetFullscreen(playerId, fullscreen)`
+- `destroyPlayer(playerId)`
 
 ## Architecture
 

@@ -60,6 +60,22 @@ class CachedAndroidVideoPlayer extends VideoPlayerPlatform {
     _pendingCacheStrategy = cacheStrategy;
   }
 
+  /// Clears any pending cache configuration so the next player creation uses
+  /// the stock (uncached) ExoPlayer path.
+  ///
+  /// The cache config is held in static "pending" fields consumed by the very
+  /// next [create] / [createWithOptions]. Because they persist between players,
+  /// a download-then-play controller (simple tier) MUST clear them before
+  /// creating — otherwise a previously-configured `cachePtr` would leak in and
+  /// the stock branch (`cachePtr == null` → `VideoAsset.fromRemoteUrl`/file)
+  /// would never be taken. Passing `0` is **not** enough on Android: the native
+  /// guard is `options.getCachePtr() != null`, so the pointer must be `null`.
+  static void clearCacheConfig() {
+    _pendingCachePtr = null;
+    _pendingDownloadMode = null;
+    _pendingCacheStrategy = null;
+  }
+
   /// Registers this class as the default instance of [PathProviderPlatform].
   static void registerWith() {
     VideoPlayerPlatform.instance = CachedAndroidVideoPlayer();
