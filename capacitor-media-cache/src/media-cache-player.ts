@@ -142,6 +142,21 @@ export class MediaCachePlayerElement extends HTMLElement {
     const playerPosition =
       (this.getAttribute('player-position') as 'overlay' | 'behind') || undefined;
     const isDownload = this.getAttribute('playback-mode') === 'download';
+    // Optional full per-request option bundle (`stream-options` JSON attribute)
+    // + eviction granularity for the streaming tier, making the streamed video a
+    // first-class cache entry. Parse defensively so a malformed attribute doesn't
+    // break player creation.
+    let requestOptions: Record<string, unknown> | undefined;
+    const rawStreamOptions = this.getAttribute('stream-options');
+    if (rawStreamOptions) {
+      try {
+        requestOptions = JSON.parse(rawStreamOptions);
+      } catch {
+        console.warn(`<${PLAYER_TAG}>: ignoring malformed stream-options attribute`);
+      }
+    }
+    const evictionGranularity =
+      (this.getAttribute('eviction-granularity') as 'chunk' | 'video') || undefined;
 
     // Download-then-play (simple tier): fully download the file via get()
     // first, then hand the resolved local file to the SAME native overlay
@@ -182,6 +197,8 @@ export class MediaCachePlayerElement extends HTMLElement {
       playerPosition,
       playbackMode: isDownload ? 'download' : 'stream',
       localSrc,
+      ...(requestOptions && !isDownload ? { requestOptions: requestOptions as any } : {}),
+      ...(evictionGranularity && !isDownload ? { evictionGranularity } : {}),
     });
 
     this._playerId = result.playerId;

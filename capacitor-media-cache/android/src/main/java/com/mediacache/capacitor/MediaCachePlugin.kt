@@ -893,12 +893,49 @@ class MediaCachePlugin : Plugin() {
         val cacheStrategy = mapStrategy(
             call.getString("cacheStrategy", "cache-first") ?: "cache-first"
         )
+        val downloadModeInt = if (strategy == VideoDownloadMode.FULL) 1 else 0
 
-        val ptr = NativeBridge.createSession(
-            cache.getNativePtr(), key, url,
-            if (strategy == VideoDownloadMode.FULL) 1 else 0,
-            cacheStrategy.value
-        )
+        val reqOpts = call.getObject("requestOptions")
+        val ptr = if (reqOpts == null) {
+            NativeBridge.createSession(
+                cache.getNativePtr(), key, url, downloadModeInt, cacheStrategy.value
+            )
+        } else {
+            // Full per-request option bundle → first-class cache entry. Signed-URL
+            // resolvers can't cross the Capacitor bridge, so streaming threads the
+            // serializable subset (mirrors `get()`); callers needing signed
+            // streaming resolve the URL in JS and pass the resolved `url`.
+            val tags = mutableListOf<String>()
+            reqOpts.optJSONArray("tags")?.let { arr ->
+                for (i in 0 until arr.length()) tags.add(arr.getString(i))
+            }
+            val headerKeys = mutableListOf<String>()
+            val headerValues = mutableListOf<String>()
+            reqOpts.optJSONObject("headers")?.let { obj ->
+                obj.keys().forEach { k -> headerKeys.add(k); headerValues.add(obj.getString(k)) }
+            }
+            val includeQs = if (reqOpts.has("includeQueryString"))
+                (if (reqOpts.optBoolean("includeQueryString", true)) 1 else 0) else -1
+            val strategyInt = mapStrategy(reqOpts.optString("strategy", call.getString("cacheStrategy", "cache-first") ?: "cache-first")).value
+            NativeBridge.createSessionOpts(
+                cache.getNativePtr(), key, url, downloadModeInt,
+                strategyInt,
+                reqOpts.optLong("ttl", -1),
+                if (reqOpts.has("cacheKey")) reqOpts.getString("cacheKey") else null,
+                if (reqOpts.optBoolean("ignoreServerHeaders", false)) 1 else 0,
+                tags.toTypedArray(),
+                headerKeys.toTypedArray(),
+                headerValues.toTypedArray(),
+                /* resolver */ null,
+                if (reqOpts.optBoolean("pinned", false)) 1 else 0,
+                includeQs,
+                reqOpts.optJSONObject("retry")?.toString(),
+                mapPriority(reqOpts.optString("priority", "normal")).value,
+                /* credentials */ null,
+                /* version */ null,
+                call.getString("evictionGranularity")
+            )
+        }
         val sessionId = genId("session")
         sessions[sessionId] = ptr
         sessionCaches[sessionId] = cacheId
@@ -968,6 +1005,18 @@ class MediaCachePlugin : Plugin() {
         // overlay (hole-punch) stacking as streaming.
         val isDownload = call.getString("playbackMode") == "download"
         val localSrc = call.getString("localSrc")
+        // Streaming tier only: full per-request option bundle (ttl/tags/headers/
+        // priority/retry/pinned/…) + eviction granularity make the streamed video
+        // a first-class cache entry. `cacheStrategy` is the shorthand fallback for
+        // `requestOptions.strategy`. Signed-URL resolvers can't cross the bridge —
+        // resolve in JS and pass the resolved `url`.
+        val fallbackCacheStrategy = call.getString("cacheStrategy", "cache-first") ?: "cache-first"
+        val reqOpts = if (isDownload) null else call.getObject("requestOptions")
+        val streamOptions = reqOpts?.let { buildGetOptions(it, fallbackCacheStrategy) }
+        val evictionGranularity = if (isDownload) null else call.getString("evictionGranularity")
+        val cacheStrategy = mapStrategy(
+            reqOpts?.optString("strategy", fallbackCacheStrategy) ?: fallbackCacheStrategy
+        )
 
         activity.runOnUiThread {
             val exoPlayer = if (isDownload) {
@@ -982,7 +1031,8 @@ class MediaCachePlugin : Plugin() {
                         prepare()
                     }
             } else {
-                val factory = CacheDataSourceFactory(cache.getNativePtr(), strategy)
+                val factory = CacheDataSourceFactory(
+                    cache.getNativePtr(), strategy, cacheStrategy, streamOptions, evictionGranularity)
                 ExoPlayer.Builder(context)
                     .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
                     .build()
@@ -1332,6 +1382,38 @@ class MediaCachePlugin : Plugin() {
         "low" -> DownloadPriority.LOW
         "background" -> DownloadPriority.BACKGROUND
         else -> DownloadPriority.NORMAL
+    }
+
+    /**
+     * Build a cache `GetOptions` from a JS-facing `requestOptions` JSObject
+     * (strategy/priority as strings, headers as an object, retry as an object —
+     * the same shape `get()` accepts). `fallbackStrategy` supplies the strategy
+     * when the bundle omits it (e.g. the `cacheStrategy` shorthand). Mirrors the
+     * inline parsing in `get()`; reused by the `<media-cache-player>` streaming tier.
+     */
+    private fun buildGetOptions(opts: JSObject, fallbackStrategy: String): GetOptions {
+        val tags = mutableListOf<String>()
+        opts.optJSONArray("tags")?.let { arr ->
+            for (i in 0 until arr.length()) tags.add(arr.getString(i))
+        }
+        val headers = mutableMapOf<String, String>()
+        opts.optJSONObject("headers")?.let { obj ->
+            obj.keys().forEach { k -> headers[k] = obj.getString(k) }
+        }
+        val includeQs: Boolean? =
+            if (opts.has("includeQueryString")) opts.optBoolean("includeQueryString", true) else null
+        return GetOptions(
+            strategy = mapStrategy(opts.optString("strategy", fallbackStrategy)),
+            ttl = opts.optLong("ttl", -1),
+            cacheKey = if (opts.has("cacheKey")) opts.getString("cacheKey") else null,
+            ignoreServerHeaders = opts.optBoolean("ignoreServerHeaders", false),
+            tags = tags,
+            headers = headers,
+            pinned = opts.optBoolean("pinned", false),
+            includeQueryString = includeQs,
+            retry = parseRetryConfig(opts.optJSONObject("retry")),
+            priority = mapPriority(opts.optString("priority", "normal")),
+        )
     }
 
     private fun mapDownloadMode(s: String): VideoDownloadMode = when (s) {

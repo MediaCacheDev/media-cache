@@ -1457,6 +1457,48 @@ public final class MediaCache: @unchecked Sendable {
                                 downloadMode: ps, cacheStrategy: resolvedStrategy)
     }
 
+    /// Create a streaming session with the full per-request option bundle —
+    /// making the streamed video a first-class cache entry that honours the
+    /// same `ttl`/`tags`/`headers`/`priority`/`retry`/`resolveSignedUrl`/
+    /// `pinned` options as ``get(_:options:)``, plus an optional per-call
+    /// `evictionGranularity` ("chunk" | "video") override. The session's cache
+    /// strategy is taken from `options.strategy`.
+    public func createSession(key: String, url: String,
+                              downloadMode: VideoDownloadMode = .progressive,
+                              options: GetOptions,
+                              evictionGranularity: String? = nil) -> StreamingSession {
+        let ps: Int32 = downloadMode == .full ? 1 : 0
+        return StreamingSession(native: native, key: key, url: url,
+                                downloadMode: ps,
+                                options: makeMCGetOptions(options, strategySet: true),
+                                evictionGranularity: evictionGranularity)
+    }
+
+    /// Build the ObjC bridge options struct from the Swift `GetOptions`.
+    /// Shared by the streaming path (and mirrors `performBlockingGet`).
+    internal func makeMCGetOptions(_ options: GetOptions, strategySet: Bool) -> MCGetOptions {
+        let mcOpts = MCGetOptions()
+        mcOpts.strategy = options.strategy.rawValue
+        mcOpts.strategySet = strategySet ? 1 : 0
+        mcOpts.ttl = options.ttl ?? -1
+        mcOpts.cacheKey = options.cacheKey
+        mcOpts.ignoreServerHeaders = options.ignoreServerHeaders
+        mcOpts.tags = options.tags
+        mcOpts.headers = options.headers
+        mcOpts.pinned = options.pinned
+        if let iq = options.includeQueryString {
+            mcOpts.includeQueryString = iq ? 1 : 0
+        }
+        mcOpts.retryConfigJson = options.retry?.toJsonString()
+        mcOpts.priority = Int32(options.priority.rawValue)
+        if let resolver = options.resolveSignedUrl {
+            mcOpts.resolveSignedUrl = { key in
+                bridgeAsyncResolver(resolver, key: key)
+            }
+        }
+        return mcOpts
+    }
+
     // MARK: Sweep & Activity
 
     /// Reset the idle decay timer. Called automatically on cache operations.
@@ -1561,6 +1603,20 @@ public final class StreamingSession: @unchecked Sendable {
         self.session = native.createSession(withKey: key, url: url,
                                             downloadMode: downloadMode,
                                             cacheStrategy: cacheStrategy.rawValue)
+    }
+
+    /// Options-aware initializer — threads the full per-request bundle and an
+    /// optional eviction-granularity override into the native session. The
+    /// cache strategy is carried inside `options`.
+    init(native: MCNativeCache, key: String, url: String,
+         downloadMode: Int32, options: MCGetOptions, evictionGranularity: String?) {
+        self.nativeCache = native
+        self.key = key
+        self.session = native.createSession(withKey: key, url: url,
+                                            downloadMode: downloadMode,
+                                            cacheStrategy: options.strategy,
+                                            options: options,
+                                            evictionGranularity: evictionGranularity)
     }
 
     public func requestRange(start: Int64, end: Int64) {

@@ -238,6 +238,18 @@ void mc_clear(mc_cache_t cache);
 // Streaming
 mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url,
                                int download_mode, int cache_strategy);
+
+// Streaming with the full per-request option bundle — makes a streamed video a
+// first-class cache entry with the same options as mc_get (ttl/tags/headers/
+// credentials/priority/retry/resolve_signed_url/etc), plus an optional per-call
+// eviction granularity ("chunk" | "video" | NULL = inherit cache default).
+// `options` may be NULL (equivalent to mc_create_session). `cache_strategy` is
+// taken from `options->strategy` when `options` is non-NULL; otherwise from the
+// explicit `cache_strategy` arg.
+mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const char* url,
+                                    int download_mode, int cache_strategy,
+                                    const mc_get_options_t* options,
+                                    const char* eviction_granularity);
 void mc_destroy_session(mc_session_t session);
 int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t end,
                      uint8_t* buffer, size_t buffer_size);

@@ -34,7 +34,13 @@ class CachedVideoViewManager : SimpleViewManager<CachedVideoView>() {
         val url = source.getString("url") ?: return
         val strategy = source.getString("downloadMode") ?: "progressive"
         val cacheStrategy = source.getString("cacheStrategy") ?: "cache-first"
-        view.setSource(key, url, strategy, cacheStrategy)
+        // Optional full per-request option bundle (JSON) + eviction granularity,
+        // threaded through to the streamed entry's cache session.
+        val streamOptionsJson = if (source.hasKey("streamOptionsJson"))
+            source.getString("streamOptionsJson") else null
+        val evictionGranularity = if (source.hasKey("evictionGranularity"))
+            source.getString("evictionGranularity") else null
+        view.setSource(key, url, strategy, cacheStrategy, streamOptionsJson, evictionGranularity)
     }
 
     @ReactProp(name = "paused")

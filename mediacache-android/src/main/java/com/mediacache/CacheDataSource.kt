@@ -12,11 +12,51 @@ import kotlin.math.min
 
 private const val TAG = "CacheDataSource"
 
+/**
+ * Create a native streaming session, threading the full per-request option
+ * bundle when one is supplied. Makes the streamed video a first-class cache
+ * entry (ttl/tags/headers/priority/retry/resolveSignedUrl/pinned) and applies
+ * an optional per-call eviction granularity. Falls back to the narrow
+ * `createSession` (downloadMode + strategy only) when no options are given.
+ *
+ * Shared by [CacheDataSourceFactory] (background FULL session) and
+ * [CacheDataSource] (read / seek / progressive sessions).
+ */
+internal fun createStreamingSessionNative(
+    nativeCachePtr: Long, key: String, url: String, downloadMode: Int,
+    cacheStrategy: CacheStrategy, options: GetOptions?, evictionGranularity: String?
+): Long {
+    if (options == null && evictionGranularity == null) {
+        return NativeBridge.createSession(nativeCachePtr, key, url, downloadMode, cacheStrategy.value)
+    }
+    val o = options ?: GetOptions(strategy = cacheStrategy)
+    return NativeBridge.createSessionOpts(
+        nativeCachePtr, key, url, downloadMode,
+        o.strategy.value, o.ttl ?: -1L,
+        o.cacheKey, if (o.ignoreServerHeaders) 1 else 0,
+        o.tags.toTypedArray(),
+        o.headers.keys.toTypedArray(),
+        o.headers.values.toTypedArray(),
+        o.resolveSignedUrl,
+        if (o.pinned) 1 else 0,
+        when (o.includeQueryString) { null -> -1; true -> 1; false -> 0 },
+        o.retry?.toJsonString(),
+        o.priority.value,
+        /* credentials */ null,
+        /* version */ null,
+        evictionGranularity
+    )
+}
+
 @UnstableApi
-class CacheDataSourceFactory(
+class CacheDataSourceFactory @JvmOverloads constructor(
     private val nativeCachePtr: Long,
     private val downloadMode: VideoDownloadMode = VideoDownloadMode.FULL,
-    private val cacheStrategy: CacheStrategy = CacheStrategy.CACHE_FIRST
+    private val cacheStrategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
+    /** Optional per-request option bundle applied to the streamed entry. */
+    private val streamOptions: GetOptions? = null,
+    /** Optional per-call eviction granularity ("chunk" | "video"). */
+    private val evictionGranularity: String? = null
 ) : DataSource.Factory {
     @Volatile var activeDataSource: CacheDataSource? = null
         private set
@@ -30,7 +70,8 @@ class CacheDataSourceFactory(
         private set
 
     override fun createDataSource(): DataSource {
-        val ds = CacheDataSource(nativeCachePtr, downloadMode, cacheStrategy, this)
+        val ds = CacheDataSource(nativeCachePtr, downloadMode, cacheStrategy, this,
+                                 streamOptions, evictionGranularity)
         activeDataSource = ds
         return ds
     }
@@ -40,7 +81,8 @@ class CacheDataSourceFactory(
         destroyBackgroundSession()
         bgKey = key
         bgTotalSize = totalSize
-        bgSessionPtr = NativeBridge.createSession(nativeCachePtr, key, url, 1, cacheStrategy.value)
+        bgSessionPtr = createStreamingSessionNative(
+            nativeCachePtr, key, url, 1, cacheStrategy, streamOptions, evictionGranularity)
         val rangeEnd = if (totalSize > 0) totalSize else -1L
         NativeBridge.sessionRequestRange(bgSessionPtr, 0, rangeEnd)
         Log.d(TAG, "background FULL session started for $key [0, $rangeEnd)")
@@ -63,7 +105,11 @@ class CacheDataSource(
     private val nativeCachePtr: Long,
     private val downloadMode: VideoDownloadMode = VideoDownloadMode.FULL,
     private val cacheStrategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
-    private val factory: CacheDataSourceFactory? = null
+    private val factory: CacheDataSourceFactory? = null,
+    /** Optional per-request option bundle applied to the streamed entry. */
+    private val streamOptions: GetOptions? = null,
+    /** Optional per-call eviction granularity ("chunk" | "video"). */
+    private val evictionGranularity: String? = null
 ) : BaseDataSource(/* isNetwork= */ true) {
 
     private var currentKey = ""
@@ -134,7 +180,9 @@ class CacheDataSource(
                 factory?.ensureBackgroundSession(currentKey, currentUrl, totalSize)
 
                 // Create a lightweight read session
-                sessionPtr = NativeBridge.createSession(nativeCachePtr, currentKey, currentUrl, strategyInt, cacheStrategy.value)
+                sessionPtr = createStreamingSessionNative(
+                    nativeCachePtr, currentKey, currentUrl, strategyInt, cacheStrategy,
+                    streamOptions, evictionGranularity)
 
                 // If seeking ahead of what's cached, start a second download from seek position
                 if (currentOffset > 0 && totalSize > 0) {
@@ -143,7 +191,9 @@ class CacheDataSource(
                         min(currentOffset + SEEK_LOOKAHEAD_BYTES, totalSize)
                     )
                     if (!seekAlreadyCached) {
-                        seekSessionPtr = NativeBridge.createSession(nativeCachePtr, currentKey, currentUrl, strategyInt, cacheStrategy.value)
+                        seekSessionPtr = createStreamingSessionNative(
+                            nativeCachePtr, currentKey, currentUrl, strategyInt, cacheStrategy,
+                            streamOptions, evictionGranularity)
                         val seekEnd = totalSize
                         NativeBridge.sessionRequestRange(seekSessionPtr, currentOffset, seekEnd)
                         Log.d(TAG, "open FULL seek-ahead session [$currentOffset, $seekEnd) " +
@@ -155,7 +205,9 @@ class CacheDataSource(
                 Log.d(TAG, "open FULL pos=$currentOffset totalSize=$totalSize")
             }
             VideoDownloadMode.PROGRESSIVE -> {
-                sessionPtr = NativeBridge.createSession(nativeCachePtr, currentKey, currentUrl, strategyInt, cacheStrategy.value)
+                sessionPtr = createStreamingSessionNative(
+                    nativeCachePtr, currentKey, currentUrl, strategyInt, cacheStrategy,
+                    streamOptions, evictionGranularity)
                 val windowEnd = if (totalSize > 0) {
                     min(currentOffset + effectiveWindowBytes, totalSize)
                 } else {

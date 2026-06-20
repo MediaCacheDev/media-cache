@@ -382,6 +382,16 @@ typedef McCreateSessionNative = Pointer<Void> Function(
 typedef McCreateSessionDart = Pointer<Void> Function(
     Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, int downloadMode, int cacheStrategy);
 
+// Streaming with the full per-request option bundle (mc_get_options_t) plus an
+// optional eviction granularity — makes the streamed video a first-class cache
+// entry honouring ttl/tags/headers/priority/retry/pinned/signed-URL/version.
+typedef McCreateSessionOptsNative = Pointer<Void> Function(
+    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, Int32 downloadMode,
+    Int32 cacheStrategy, Pointer<McGetOptions> options, Pointer<Utf8> evictionGranularity);
+typedef McCreateSessionOptsDart = Pointer<Void> Function(
+    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, int downloadMode,
+    int cacheStrategy, Pointer<McGetOptions> options, Pointer<Utf8> evictionGranularity);
+
 typedef McDestroySessionNative = Void Function(Pointer<Void> session);
 typedef McDestroySessionDart = void Function(Pointer<Void> session);
 
@@ -474,6 +484,7 @@ class MediaCacheBindings {
   late final McEnqueueDownloadDart enqueueDownload;
   late final McCancelDownloadDart cancelDownload;
   late final McCreateSessionDart createSession;
+  late final McCreateSessionOptsDart createSessionOpts;
   late final McDestroySessionDart destroySession;
   late final McReadBlockingDart readBlocking;
   late final McRequestRangeDart requestRange;
@@ -555,6 +566,9 @@ class MediaCacheBindings {
     createSession =
         _lib.lookupFunction<McCreateSessionNative, McCreateSessionDart>(
             'mc_create_session');
+    createSessionOpts =
+        _lib.lookupFunction<McCreateSessionOptsNative, McCreateSessionOptsDart>(
+            'mc_create_session_opts');
     destroySession =
         _lib.lookupFunction<McDestroySessionNative, McDestroySessionDart>(
             'mc_destroy_session');

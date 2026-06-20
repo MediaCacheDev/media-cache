@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -79,8 +80,18 @@ class CachedVideoPlayerController extends ChangeNotifier {
 
   /// Per-request options forwarded to `cache.get()` in the
   /// [CachedVideoPlaybackTier.download] tier (strategy / ttl / tags / priority
-  /// / pinned / headers / retry / …). Ignored by the other tiers.
+  /// / pinned / headers / retry / …). In the [CachedVideoPlaybackTier.streaming]
+  /// tier these are threaded through `setCacheConfig` to the native cache
+  /// session so the streamed video becomes a first-class cache entry (honouring
+  /// TTL / tags / authed headers / priority / … on its range fetches). Ignored
+  /// by the [CachedVideoPlaybackTier.file] tier.
   final GetOptions? getOptions;
+
+  /// Per-call eviction granularity for the [CachedVideoPlaybackTier.streaming]
+  /// tier: `'chunk'` (reclaim individual chunks under disk pressure) or
+  /// `'video'` (evict the whole video as one unit). `null` inherits the
+  /// cache-level `videoChunking` default. Ignored by the other tiers.
+  final String? evictionGranularity;
 
   /// Which playback tier this controller drives. See [CachedVideoPlaybackTier].
   final CachedVideoPlaybackTier tier;
@@ -105,8 +116,9 @@ class CachedVideoPlayerController extends ChangeNotifier {
     required this.url,
     this.downloadMode = VideoDownloadMode.progressive,
     this.cacheStrategy,
-  })  : getOptions = null,
-        tier = CachedVideoPlaybackTier.streaming;
+    this.getOptions,
+    this.evictionGranularity,
+  }) : tier = CachedVideoPlaybackTier.streaming;
 
   /// Download-then-play (simple tier). Fully downloads [url] into the cache via
   /// `cache.get()`, then plays the finished local file with the **stock**
@@ -121,6 +133,7 @@ class CachedVideoPlayerController extends ChangeNotifier {
     this.getOptions,
   })  : downloadMode = VideoDownloadMode.full,
         cacheStrategy = null,
+        evictionGranularity = null,
         tier = CachedVideoPlaybackTier.download;
 
   /// Play an already-resolved local file directly — no cache fetch, no cache
@@ -134,6 +147,7 @@ class CachedVideoPlayerController extends ChangeNotifier {
         downloadMode = VideoDownloadMode.full,
         cacheStrategy = null,
         getOptions = null,
+        evictionGranularity = null,
         tier = CachedVideoPlaybackTier.file;
 
   /// Normalise a cache `src` (filesystem path or URI) into a player-ready URI.
@@ -142,6 +156,32 @@ class CachedVideoPlayerController extends ChangeNotifier {
   static String _toPlayableUri(String src) {
     if (src.contains('://')) return src;
     return Uri.file(src).toString();
+  }
+
+  /// Serialize [GetOptions] to the JSON bundle the native plugins parse into a
+  /// cache `GetOptions` / `mc_get_options_t`. Returns `null` when there are no
+  /// options, so the native side takes the narrow (downloadMode + strategy)
+  /// path. Wire keys mirror the `flutter_media_cache` MethodChannel `get()`
+  /// payload so the same field semantics apply. `resolveSignedUrl` is omitted
+  /// (a callback can't cross the player boundary — resolve the URL in Dart and
+  /// pass the resolved `url` for signed streaming).
+  static String? _serializeStreamOptions(GetOptions? opts) {
+    if (opts == null) return null;
+    final map = <String, dynamic>{
+      'strategy': opts.strategy.value,
+      'ttl': opts.ttl ?? -1,
+      if (opts.cacheKey != null) 'cacheKey': opts.cacheKey,
+      'ignoreServerHeaders': opts.ignoreServerHeaders ? 1 : 0,
+      if (opts.tags.isNotEmpty) 'tags': opts.tags,
+      if (opts.headers.isNotEmpty) 'headerKeys': opts.headers.keys.toList(),
+      if (opts.headers.isNotEmpty) 'headerValues': opts.headers.values.toList(),
+      'pinned': opts.pinned,
+      'priority': opts.priority.value,
+      if (opts.includeQueryString != null)
+        'includeQueryString': opts.includeQueryString,
+      if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
+    };
+    return jsonEncode(map);
   }
 
   void _clearPendingCacheConfig() {
@@ -178,17 +218,26 @@ class CachedVideoPlayerController extends ChangeNotifier {
         final int strategyInt =
             downloadMode == VideoDownloadMode.full ? 1 : 0;
         final int cacheStrategyInt = cacheStrategy?.value ?? 0;
+        // Serialize the full per-request option bundle so the native cache
+        // session honours TTL / tags / authed headers / priority / retry /
+        // pinned on its range fetches — making the streamed video a first-class
+        // cache entry, matching the imperative `createStreamingSession` path.
+        final String? streamOptionsJson = _serializeStreamOptions(getOptions);
         if (Platform.isAndroid) {
           CachedAndroidVideoPlayer.setCacheConfig(
             cachePtr: mc.nativePointerAddress,
             downloadMode: strategyInt,
             cacheStrategy: cacheStrategyInt,
+            streamOptionsJson: streamOptionsJson,
+            evictionGranularity: evictionGranularity,
           );
         } else if (Platform.isIOS) {
           CachedAVFoundationVideoPlayer.setCacheConfig(
             cachePtr: mc.nativePointerAddress,
             downloadMode: strategyInt,
             cacheStrategy: cacheStrategyInt,
+            streamOptionsJson: streamOptionsJson,
+            evictionGranularity: evictionGranularity,
           );
         }
         playUri = url;

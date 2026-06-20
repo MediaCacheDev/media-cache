@@ -29,7 +29,9 @@ static os_log_t mcLog(void) {
                    contentLength:(int64_t)contentLength
                      contentType:(NSString *)contentType
                 downloadMode:(int)downloadMode
-                   cacheStrategy:(int)cacheStrategy {
+                   cacheStrategy:(int)cacheStrategy
+               streamOptionsJson:(nullable NSString *)streamOptionsJson
+             evictionGranularity:(nullable NSString *)evictionGranularity {
     self = [super init];
     if (self) {
         _cachePtr = (mc_cache_t)cachePtr;
@@ -41,11 +43,127 @@ static os_log_t mcLog(void) {
         _contentLengthResolved = NO;
         _fullDownloadStarted = NO;
 
-        _session = mc_create_session(_cachePtr, key.UTF8String,
-                                     originalURL.absoluteString.UTF8String,
-                                     downloadMode, cacheStrategy);
+        const char *keyC = key.UTF8String;
+        const char *urlC = originalURL.absoluteString.UTF8String;
+
+        BOOL hasOpts = (streamOptionsJson.length > 0) || (evictionGranularity.length > 0);
+        if (!hasOpts) {
+            _session = mc_create_session(_cachePtr, keyC, urlC, downloadMode, cacheStrategy);
+        } else {
+            _session = [self createSessionWithOptionsJson:streamOptionsJson
+                                      evictionGranularity:evictionGranularity
+                                             downloadMode:downloadMode
+                                            cacheStrategy:cacheStrategy
+                                                    keyC:keyC
+                                                    urlC:urlC];
+        }
     }
     return self;
+}
+
+/// Build the full per-request `mc_get_options_t` from the JSON bundle the Dart
+/// controller serialized (mirrors the MethodChannel `get()` wire keys) and open
+/// the streaming session via `mc_create_session_opts` so the streamed video is
+/// a first-class cache entry. The C++ side copies all fields synchronously, so
+/// the temporary C strings/arrays are freed right after the call. A callback
+/// (`resolveSignedUrl`) can't be serialized — resolve signed URLs in Dart and
+/// pass the resolved `url`.
+- (mc_session_t)createSessionWithOptionsJson:(nullable NSString *)json
+                         evictionGranularity:(nullable NSString *)eg
+                                downloadMode:(int)downloadMode
+                               cacheStrategy:(int)cacheStrategy
+                                        keyC:(const char *)keyC
+                                        urlC:(const char *)urlC {
+    mc_get_options_t opts;
+    memset(&opts, 0, sizeof(opts));
+    opts.ttl = MC_TTL_UNSET;
+    opts.include_query_string = -1;
+    opts.priority = 1;            // Normal (memset leaves 0 = High)
+    opts.strategy = cacheStrategy;
+    opts.strategy_set = 1;
+    opts.priority_set = 1;
+
+    NSDictionary *dict = nil;
+    if (json.length > 0) {
+        NSData *data = [json dataUsingEncoding:NSUTF8StringEncoding];
+        id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if ([obj isKindOfClass:[NSDictionary class]]) {
+            dict = obj;
+        }
+    }
+
+    // Keep NSStrings alive so their UTF8String buffers stay valid for the call.
+    NSMutableArray<NSString *> *hold = [NSMutableArray array];
+    const char **tags = NULL;
+    const char **headerKeys = NULL;
+    const char **headerValues = NULL;
+
+    if (dict) {
+        NSNumber *strategy = dict[@"strategy"];
+        if ([strategy isKindOfClass:[NSNumber class]]) opts.strategy = strategy.intValue;
+        NSNumber *ttl = dict[@"ttl"];
+        if ([ttl isKindOfClass:[NSNumber class]]) opts.ttl = ttl.longLongValue;
+        NSString *cacheKey = dict[@"cacheKey"];
+        if ([cacheKey isKindOfClass:[NSString class]]) {
+            [hold addObject:cacheKey];
+            opts.cache_key = cacheKey.UTF8String;
+        }
+        NSNumber *ish = dict[@"ignoreServerHeaders"];
+        if ([ish isKindOfClass:[NSNumber class]]) opts.ignore_server_headers = ish.intValue != 0 ? 1 : 0;
+        NSNumber *pinned = dict[@"pinned"];
+        if ([pinned isKindOfClass:[NSNumber class]]) opts.pinned = pinned.boolValue ? 1 : 0;
+        NSNumber *iqs = dict[@"includeQueryString"];
+        if ([iqs isKindOfClass:[NSNumber class]]) opts.include_query_string = iqs.boolValue ? 1 : 0;
+        NSNumber *priority = dict[@"priority"];
+        if ([priority isKindOfClass:[NSNumber class]]) opts.priority = priority.intValue;
+        NSString *retry = dict[@"retryConfigJson"];
+        if ([retry isKindOfClass:[NSString class]] && retry.length > 0) {
+            [hold addObject:retry];
+            opts.retry_config_json = retry.UTF8String;
+        }
+
+        NSArray *tagArr = dict[@"tags"];
+        if ([tagArr isKindOfClass:[NSArray class]] && tagArr.count > 0) {
+            int n = (int)tagArr.count;
+            tags = (const char **)malloc(sizeof(char *) * n);
+            for (int i = 0; i < n; i++) {
+                NSString *t = tagArr[i];
+                [hold addObject:t];
+                tags[i] = t.UTF8String;
+            }
+            opts.tags = tags;
+            opts.tag_count = n;
+        }
+
+        NSArray *hk = dict[@"headerKeys"];
+        NSArray *hv = dict[@"headerValues"];
+        if ([hk isKindOfClass:[NSArray class]] && [hv isKindOfClass:[NSArray class]] && hk.count > 0) {
+            int n = (int)MIN(hk.count, hv.count);
+            headerKeys = (const char **)malloc(sizeof(char *) * n);
+            headerValues = (const char **)malloc(sizeof(char *) * n);
+            for (int i = 0; i < n; i++) {
+                NSString *k = hk[i];
+                NSString *v = hv[i];
+                [hold addObject:k];
+                [hold addObject:v];
+                headerKeys[i] = k.UTF8String;
+                headerValues[i] = v.UTF8String;
+            }
+            opts.header_keys = headerKeys;
+            opts.header_values = headerValues;
+            opts.header_count = n;
+        }
+    }
+
+    const char *egC = (eg.length > 0) ? eg.UTF8String : NULL;
+    mc_session_t session = mc_create_session_opts(_cachePtr, keyC, urlC,
+                                                  downloadMode, cacheStrategy, &opts, egC);
+
+    if (tags) free(tags);
+    if (headerKeys) free(headerKeys);
+    if (headerValues) free(headerValues);
+    (void)hold; // referenced through the call above
+    return session;
 }
 
 - (void)dealloc {

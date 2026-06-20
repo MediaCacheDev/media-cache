@@ -1099,18 +1099,166 @@ class MediaCache {
     String url, {
     VideoDownloadMode downloadMode = VideoDownloadMode.progressive,
     CacheStrategy cacheStrategy = CacheStrategy.cacheFirst,
+    GetOptions? options,
+    String? evictionGranularity,
   }) async {
     _checkDisposed();
+
+    // No extra options → narrow legacy path (downloadMode + strategy only).
+    if (options == null && (evictionGranularity == null || evictionGranularity.isEmpty)) {
+      if (_useChannel) {
+        final sessionHandle = await _channel!.createSession(key, url, downloadMode.value, cacheStrategy.value);
+        return StreamingSession._channel(this, sessionHandle, key);
+      }
+      final keyPtr = key.toNativeUtf8();
+      final urlPtr = url.toNativeUtf8();
+      final session = _bindings!.createSession(_native, keyPtr, urlPtr, downloadMode.value, cacheStrategy.value);
+      calloc.free(keyPtr);
+      calloc.free(urlPtr);
+      return StreamingSession._native(this, session, key);
+    }
+
+    // Full per-request option bundle → first-class cache entry. Signed-URL
+    // resolution runs in Dart (mirrors `get()`); the resolved URL is passed to
+    // native. `options.strategy` wins over the positional `cacheStrategy`.
+    final opts = options ?? const GetOptions();
+    final resolver = opts.resolveSignedUrl ?? _configResolver;
+    var fetchUrl = url;
+    final cacheKey = opts.cacheKey ?? key;
+    if (resolver != null) {
+      final resolved = await resolver(cacheKey);
+      if (resolved.url.isNotEmpty) fetchUrl = resolved.url;
+    }
+    final effectiveOpts = resolver != null
+        ? GetOptions(
+            strategy: opts.strategy,
+            ttl: opts.ttl,
+            cacheKey: cacheKey,
+            ignoreServerHeaders: opts.ignoreServerHeaders,
+            tags: opts.tags,
+            headers: opts.headers,
+            pinned: opts.pinned,
+            includeQueryString: opts.includeQueryString,
+            retry: opts.retry,
+            priority: opts.priority,
+          )
+        : opts;
+
     if (_useChannel) {
-      final sessionHandle = await _channel!.createSession(key, url, downloadMode.value, cacheStrategy.value);
+      final sessionHandle = await _channel!.createSessionWithOptions(
+        key, fetchUrl, downloadMode.value, cacheStrategy.value,
+        effectiveOpts, evictionGranularity);
       return StreamingSession._channel(this, sessionHandle, key);
     }
+    final session = _createSessionNative(
+        key, fetchUrl, downloadMode.value, cacheStrategy.value,
+        effectiveOpts, evictionGranularity);
+    return StreamingSession._native(this, session, key);
+  }
+
+  Pointer<Void> _createSessionNative(
+      String key, String url, int downloadMode, int cacheStrategy,
+      GetOptions opts, String? evictionGranularity) {
+    final b = _bindings!;
     final keyPtr = key.toNativeUtf8();
     final urlPtr = url.toNativeUtf8();
-    final session = _bindings!.createSession(_native, keyPtr, urlPtr, downloadMode.value, cacheStrategy.value);
-    calloc.free(keyPtr);
-    calloc.free(urlPtr);
-    return StreamingSession._native(this, session, key);
+    final optsPtr = calloc<McGetOptions>();
+
+    // `strategy` is always present here, so the C++ side flips strategySet and
+    // the session uses it; the positional `cacheStrategy` is the fallback.
+    optsPtr.ref.strategy = opts.strategy.value;
+    optsPtr.ref.ttl = opts.ttl ?? -1;
+    optsPtr.ref.ignoreServerHeaders = opts.ignoreServerHeaders ? 1 : 0;
+
+    Pointer<Utf8>? cacheKeyPtr;
+    final tagPtrs = <Pointer<Utf8>>[];
+    Pointer<Pointer<Utf8>>? tagsArray;
+    final hkPtrs = <Pointer<Utf8>>[];
+    final hvPtrs = <Pointer<Utf8>>[];
+    Pointer<Pointer<Utf8>>? hkArray;
+    Pointer<Pointer<Utf8>>? hvArray;
+    Pointer<Utf8> egPtr = nullptr;
+
+    try {
+      if (opts.cacheKey != null) {
+        cacheKeyPtr = opts.cacheKey!.toNativeUtf8();
+        optsPtr.ref.cacheKey = cacheKeyPtr;
+      } else {
+        optsPtr.ref.cacheKey = nullptr;
+      }
+
+      if (opts.tags.isNotEmpty) {
+        tagsArray = calloc<Pointer<Utf8>>(opts.tags.length);
+        for (int i = 0; i < opts.tags.length; i++) {
+          final p = opts.tags[i].toNativeUtf8();
+          tagPtrs.add(p);
+          tagsArray[i] = p;
+        }
+        optsPtr.ref.tags = tagsArray;
+        optsPtr.ref.tagCount = opts.tags.length;
+      } else {
+        optsPtr.ref.tags = nullptr;
+        optsPtr.ref.tagCount = 0;
+      }
+
+      if (opts.headers.isNotEmpty) {
+        final keys = opts.headers.keys.toList();
+        final values = opts.headers.values.toList();
+        hkArray = calloc<Pointer<Utf8>>(keys.length);
+        hvArray = calloc<Pointer<Utf8>>(values.length);
+        for (int i = 0; i < keys.length; i++) {
+          final kp = keys[i].toNativeUtf8();
+          final vp = values[i].toNativeUtf8();
+          hkPtrs.add(kp);
+          hvPtrs.add(vp);
+          hkArray[i] = kp;
+          hvArray[i] = vp;
+        }
+        optsPtr.ref.headerKeys = hkArray;
+        optsPtr.ref.headerValues = hvArray;
+        optsPtr.ref.headerCount = keys.length;
+      } else {
+        optsPtr.ref.headerKeys = nullptr;
+        optsPtr.ref.headerValues = nullptr;
+        optsPtr.ref.headerCount = 0;
+      }
+
+      optsPtr.ref.resolveSignedUrl = nullptr;
+      optsPtr.ref.resolveSignedUrlCtx = nullptr;
+      optsPtr.ref.pinned = opts.pinned ? 1 : 0;
+      optsPtr.ref.includeQueryString = opts.includeQueryString == null
+          ? -1
+          : (opts.includeQueryString! ? 1 : 0);
+
+      Pointer<Utf8> retryJsonPtr = nullptr;
+      if (opts.retry != null) {
+        retryJsonPtr = jsonEncode(opts.retry!.toJson()).toNativeUtf8();
+      }
+      optsPtr.ref.retryConfigJson = retryJsonPtr;
+      optsPtr.ref.priority = opts.priority.value;
+
+      if (evictionGranularity != null && evictionGranularity.isNotEmpty) {
+        egPtr = evictionGranularity.toNativeUtf8();
+      }
+
+      return b.createSessionOpts(
+          _native, keyPtr, urlPtr, downloadMode, cacheStrategy, optsPtr, egPtr);
+    } finally {
+      calloc.free(keyPtr);
+      calloc.free(urlPtr);
+      if (cacheKeyPtr != null) calloc.free(cacheKeyPtr);
+      for (final p in tagPtrs) calloc.free(p);
+      if (tagsArray != null) calloc.free(tagsArray);
+      for (final p in hkPtrs) calloc.free(p);
+      for (final p in hvPtrs) calloc.free(p);
+      if (hkArray != null) calloc.free(hkArray);
+      if (hvArray != null) calloc.free(hvArray);
+      if (optsPtr.ref.retryConfigJson != nullptr) {
+        calloc.free(optsPtr.ref.retryConfigJson);
+      }
+      if (egPtr != nullptr) calloc.free(egPtr);
+      calloc.free(optsPtr);
+    }
   }
 
   Future<Uint8List> readBlocking(String key, int start, int end) async {

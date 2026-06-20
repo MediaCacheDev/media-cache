@@ -122,6 +122,12 @@ export interface Spec extends TurboModule {
 
   // Streaming
   createStreamingSession(instanceId: number, key: string, url: string, downloadMode: number, cacheStrategy: number): Promise<number>;
+  /**
+   * Streaming with the full per-request option bundle (serialized `options`
+   * dict carrying strategy/ttl/tags/headers/credentials/priority/retry plus
+   * `evictionGranularity`). Makes the streamed video a first-class cache entry.
+   */
+  createStreamingSessionWithOptions(instanceId: number, key: string, url: string, downloadMode: number, options: Object): Promise<number>;
   destroyStreamingSession(instanceId: number, sessionId: number): Promise<void>;
   getBufferedRanges(instanceId: number, key: string): Promise<Object[]>;
   getTotalSize(instanceId: number, key: string): Promise<number>;

@@ -89,6 +89,25 @@ object NativeBridge {
 
     // Streaming sessions (strategy-aware)
     external fun createSession(ptr: Long, key: String, url: String, downloadMode: Int, cacheStrategy: Int = 0): Long
+
+    /**
+     * Streaming session with the full per-request option bundle — makes the
+     * streamed video a first-class cache entry honouring the same options as
+     * [get] (ttl/tags/headers/credentials/priority/retry/resolveSignedUrl),
+     * plus an optional per-call [evictionGranularity] ("chunk" | "video" |
+     * null = inherit the cache-level video-chunking default).
+     */
+    external fun createSessionOpts(
+        ptr: Long, key: String, url: String, downloadMode: Int,
+        strategy: Int, ttl: Long,
+        cacheKey: String?, ignoreServerHeaders: Int,
+        tags: Array<String>, headerKeys: Array<String>, headerValues: Array<String>,
+        resolver: Any?,
+        pinned: Int, includeQueryString: Int,
+        retryConfigJson: String?, priority: Int,
+        credentials: String?, version: String?,
+        evictionGranularity: String?
+    ): Long
     external fun destroySession(sessionPtr: Long)
     external fun sessionRequestRange(sessionPtr: Long, start: Long, end: Long)
     external fun sessionPlayerIdle(sessionPtr: Long)

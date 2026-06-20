@@ -30,6 +30,10 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     private var currentUrl: String? = null
     private var downloadMode = VideoDownloadMode.PROGRESSIVE
     private var cacheStrategy = CacheStrategy.CACHE_FIRST
+    // Full per-request option bundle for the streamed entry (null = narrow path)
+    // and an optional per-call eviction granularity ("chunk" | "video").
+    private var streamOptions: com.mediacache.GetOptions? = null
+    private var evictionGranularity: String? = null
     // "stream" = cache-backed progressive streaming (CacheDataSource).
     // "file"   = plain playback of an already-downloaded local file (no cache
     //            data source in the playback path — used by download-then-play).
@@ -86,7 +90,10 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         scheduleSetupIfReady()
     }
 
-    fun setSource(key: String, url: String, strategy: String, cacheSt: String) {
+    fun setSource(
+        key: String, url: String, strategy: String, cacheSt: String,
+        streamOptionsJson: String? = null, evictionGranularity: String? = null
+    ) {
         val newPrefetch = when (strategy) {
             "full" -> VideoDownloadMode.FULL
             else -> VideoDownloadMode.PROGRESSIVE
@@ -94,11 +101,21 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         val newCacheSt = CacheStrategy.entries.getOrElse(
             CACHE_STRATEGY_MAP[cacheSt] ?: 0
         ) { CacheStrategy.CACHE_FIRST }
-        if (currentKey == key && currentUrl == url && downloadMode == newPrefetch && cacheStrategy == newCacheSt) return
+        // Full per-request option bundle (ttl/tags/headers/priority/retry/…) makes
+        // the streamed video a first-class cache entry; parsed from the JSON the
+        // JS view serialized. Signed-URL resolution runs in JS (resolved url
+        // passed as `url`), matching the imperative createStreamingSession path.
+        val newStreamOptions = com.mediacache.GetOptions.fromJsonString(streamOptionsJson)
+        if (currentKey == key && currentUrl == url && downloadMode == newPrefetch &&
+            cacheStrategy == newCacheSt && this.evictionGranularity == evictionGranularity &&
+            streamOptions == newStreamOptions
+        ) return
         currentKey = key
         currentUrl = url
         downloadMode = newPrefetch
         cacheStrategy = newCacheSt
+        streamOptions = newStreamOptions
+        this.evictionGranularity = evictionGranularity
         scheduleSetupIfReady()
     }
 
@@ -176,7 +193,8 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
                 ownedCache = mc
             }
 
-            val dsFactory = CacheDataSourceFactory(mc.getNativePtr(), downloadMode, cacheStrategy)
+            val dsFactory = CacheDataSourceFactory(
+                mc.getNativePtr(), downloadMode, cacheStrategy, streamOptions, evictionGranularity)
             exo = ExoPlayer.Builder(context)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(dsFactory))
                 .build()

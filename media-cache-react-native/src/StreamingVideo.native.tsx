@@ -15,7 +15,8 @@ import {
   type ViewStyle,
   type NativeSyntheticEvent,
 } from 'react-native';
-import type { DownloadMode, CacheStrategy } from './types';
+import type { DownloadMode, CacheStrategy, StreamingSessionOptions } from './types';
+import { serializeStreamOptions } from './MediaCache';
 
 export interface StreamingVideoSource {
   key: string;
@@ -23,6 +24,20 @@ export interface StreamingVideoSource {
   downloadMode?: DownloadMode;
   cacheStrategy?: CacheStrategy;
   mimeType?: string;
+  /**
+   * Full per-request cache options (ttl / tags / headers / priority / retry /
+   * pinned / …) — the same `GetOptions` set used by the imperative
+   * `createStreamingSession`. Makes the streamed video a first-class cache
+   * entry. `resolveSignedUrl` can't cross the view boundary; resolve the URL in
+   * JS and pass the resolved `url`.
+   */
+  options?: StreamingSessionOptions;
+  /**
+   * Per-call eviction granularity: `'chunk'` (reclaim individual chunks) or
+   * `'video'` (evict the whole video). Empty/undefined inherits the cache-level
+   * `videoChunking` default.
+   */
+  evictionGranularity?: 'chunk' | 'video';
 }
 
 export interface StreamingVideoHandle {
@@ -53,6 +68,8 @@ interface NativeProps {
     url: string;
     downloadMode: string;
     cacheStrategy: string;
+    streamOptionsJson?: string;
+    evictionGranularity?: string;
   };
   cacheInstanceId: number;
   playbackMode: string;
@@ -94,12 +111,28 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
   ) {
     const nativeRef = useRef<any>(null);
 
-    const nativeSource = useRef({
-      key: source.key,
-      url: source.url,
-      downloadMode: source.downloadMode ?? 'progressive',
-      cacheStrategy: source.cacheStrategy ?? 'cache-first',
-    }).current;
+    const nativeSource = useRef(
+      (() => {
+        const cacheStrategy = source.cacheStrategy ?? 'cache-first';
+        const { streamOptionsJson, evictionGranularity } = serializeStreamOptions(
+          source.options,
+          cacheStrategy,
+        );
+        return {
+          key: source.key,
+          url: source.url,
+          downloadMode: source.downloadMode ?? 'progressive',
+          cacheStrategy,
+          ...(streamOptionsJson ? { streamOptionsJson } : {}),
+          ...(evictionGranularity ?? source.evictionGranularity
+            ? {
+                evictionGranularity:
+                  evictionGranularity ?? source.evictionGranularity,
+              }
+            : {}),
+        };
+      })(),
+    ).current;
 
     useImperativeHandle(ref, () => ({
       seekTo(seconds: number) {

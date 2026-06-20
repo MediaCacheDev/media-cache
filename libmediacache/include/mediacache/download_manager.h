@@ -122,7 +122,9 @@ public:
                          int64_t start, int64_t end,
                          DownloadPriority priority = DownloadPriority::Normal,
                          ProgressCallback onProgress = nullptr,
-                         CompletionCallback onComplete = nullptr);
+                         CompletionCallback onComplete = nullptr,
+                         const std::unordered_map<std::string, std::string>& headers = {},
+                         std::optional<RetryPolicy> retryOverride = std::nullopt);
 
     void start();
     void stop();

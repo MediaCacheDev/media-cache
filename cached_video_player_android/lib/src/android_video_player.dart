@@ -52,12 +52,28 @@ class CachedAndroidVideoPlayer extends VideoPlayerPlatform {
   static int? _pendingCachePtr;
   static int? _pendingDownloadMode;
   static int? _pendingCacheStrategy;
+  static String? _pendingStreamOptionsJson;
+  static String? _pendingEvictionGranularity;
 
   /// Sets cache configuration for the next player creation.
-  static void setCacheConfig({required int cachePtr, int downloadMode = 0, int cacheStrategy = 0}) {
+  ///
+  /// [streamOptionsJson] is an optional JSON bundle of the full per-request
+  /// cache options (ttl/tags/headers/priority/retry/pinned/…) so the streamed
+  /// video becomes a first-class cache entry; [evictionGranularity] is an
+  /// optional per-call `"chunk"`/`"video"` override. Both default to `null`,
+  /// preserving the narrow (downloadMode + strategy) behaviour.
+  static void setCacheConfig({
+    required int cachePtr,
+    int downloadMode = 0,
+    int cacheStrategy = 0,
+    String? streamOptionsJson,
+    String? evictionGranularity,
+  }) {
     _pendingCachePtr = cachePtr;
     _pendingDownloadMode = downloadMode;
     _pendingCacheStrategy = cacheStrategy;
+    _pendingStreamOptionsJson = streamOptionsJson;
+    _pendingEvictionGranularity = evictionGranularity;
   }
 
   /// Clears any pending cache configuration so the next player creation uses
@@ -74,6 +90,8 @@ class CachedAndroidVideoPlayer extends VideoPlayerPlatform {
     _pendingCachePtr = null;
     _pendingDownloadMode = null;
     _pendingCacheStrategy = null;
+    _pendingStreamOptionsJson = null;
+    _pendingEvictionGranularity = null;
   }
 
   /// Registers this class as the default instance of [PathProviderPlatform].
@@ -144,6 +162,8 @@ class CachedAndroidVideoPlayer extends VideoPlayerPlatform {
       cachePtr: _pendingCachePtr,
       downloadMode: _pendingDownloadMode,
       cacheStrategy: _pendingCacheStrategy,
+      streamOptionsJson: _pendingStreamOptionsJson,
+      evictionGranularity: _pendingEvictionGranularity,
     );
 
     final int playerId;

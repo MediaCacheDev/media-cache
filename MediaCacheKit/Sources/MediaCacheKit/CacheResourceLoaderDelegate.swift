@@ -39,7 +39,9 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
                 contentLength: Int64 = -1,
                 contentType: String = "public.mpeg-4",
                 downloadMode: VideoDownloadMode = .progressive,
-                cacheStrategy: CacheStrategy = .cacheFirst) {
+                cacheStrategy: CacheStrategy = .cacheFirst,
+                options: GetOptions? = nil,
+                evictionGranularity: String? = nil) {
         self.nativeCache = cache.nativeWrapper
         self.key = key
         self.originalURL = originalURL
@@ -48,9 +50,21 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
         self.downloadMode = downloadMode
         self.cacheStrategy = cacheStrategy
         let cPrefetch: Int32 = (downloadMode == .full) ? 1 : 0
-        self.session = cache.nativeWrapper.createSession(
-            withKey: key, url: originalURL.absoluteString,
-            downloadMode: cPrefetch, cacheStrategy: cacheStrategy.rawValue)
+        if let options {
+            // Full per-request option bundle: makes the streamed video a
+            // first-class cache entry (ttl/tags/headers/priority/retry/
+            // resolveSignedUrl/pinned) and applies a per-call eviction
+            // granularity. Cache strategy is carried inside the bundle.
+            let mcOpts = cache.makeMCGetOptions(options, strategySet: true)
+            self.session = cache.nativeWrapper.createSession(
+                withKey: key, url: originalURL.absoluteString,
+                downloadMode: cPrefetch, cacheStrategy: mcOpts.strategy,
+                options: mcOpts, evictionGranularity: evictionGranularity)
+        } else {
+            self.session = cache.nativeWrapper.createSession(
+                withKey: key, url: originalURL.absoluteString,
+                downloadMode: cPrefetch, cacheStrategy: cacheStrategy.rawValue)
+        }
         super.init()
         os_log(.info, log: log, "init prefetch=%{public}@ strategy=%{public}@ contentLength=%lld key=%{public}@",
                downloadMode == .full ? "full" : "progressive",

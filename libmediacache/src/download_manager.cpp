@@ -690,7 +690,9 @@ void DownloadManager::downloadMissing(const std::string& key, const std::string&
                                        int64_t start, int64_t end,
                                        DownloadPriority priority,
                                        ProgressCallback onProgress,
-                                       CompletionCallback onComplete) {
+                                       CompletionCallback onComplete,
+                                       const std::unordered_map<std::string, std::string>& headers,
+                                       std::optional<RetryPolicy> retryOverride) {
     auto missing = store_.getMissing(key, start, end);
 
     if (missing.empty()) {
@@ -716,6 +718,8 @@ void DownloadManager::downloadMissing(const std::string& key, const std::string&
         req.rangeStart = range.start;
         req.rangeEnd = range.end;
         req.priority = priority;
+        req.headers = headers;
+        req.retryOverride = retryOverride;
 
         auto subComplete = [=](const DownloadResult& sub) {
             totalBytes->fetch_add(sub.bytesDownloaded);

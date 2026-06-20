@@ -509,6 +509,22 @@ export interface StreamingSessionInfo {
   key: string;
 }
 
+/**
+ * Per-request options for {@link MediaCache.createStreamingSession} — the same
+ * `GetOptions` set used by `get()` (strategy/ttl/tags/headers/priority/retry/
+ * pinned/resolveSignedUrl/...), making the streamed video a first-class cache
+ * entry, plus an optional per-call eviction granularity.
+ */
+export interface StreamingSessionOptions extends GetOptions {
+  /**
+   * Per-call eviction granularity override:
+   * - `'chunk'` — reclaim individual chunks under disk pressure.
+   * - `'video'` — evict the whole video as one unit.
+   * Empty/undefined inherits the cache-level `videoChunking` default.
+   */
+  evictionGranularity?: 'chunk' | 'video';
+}
+
 /** Serialized config passed to the native create() call. */
 export interface NativeCreateConfig {
   name: string;
@@ -639,6 +655,7 @@ export interface NativeMediaCache {
   removeListener(instanceId: number, id: number): void;
 
   createStreamingSession(instanceId: number, key: string, url: string, downloadMode: number, cacheStrategy: number): Promise<number>;
+  createStreamingSessionWithOptions(instanceId: number, key: string, url: string, downloadMode: number, options: Record<string, unknown>): Promise<number>;
   destroyStreamingSession(instanceId: number, sessionId: number): Promise<void>;
   getBufferedRanges(instanceId: number, key: string): Promise<ByteRange[]>;
   getTotalSize(instanceId: number, key: string): Promise<number>;

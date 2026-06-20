@@ -27,11 +27,15 @@ extension MediaCache {
         contentType: String = "public.mpeg-4",
         downloadMode: VideoDownloadMode = .progressive,
         strategy: CacheStrategy? = nil,
-        isHLS: Bool? = nil
+        isHLS: Bool? = nil,
+        options: GetOptions? = nil,
+        evictionGranularity: String? = nil
     ) -> AVURLAsset {
         let useHLS = isHLS ?? (url.pathExtension.lowercased() == "m3u8")
 
-        let resolvedStrategy = strategy ?? defaultStrategy
+        // When an option bundle carries an explicit strategy, it wins; else the
+        // positional `strategy` arg, else the cache default.
+        let resolvedStrategy = options?.strategy ?? strategy ?? defaultStrategy
 
         if useHLS {
             return hlsAsset(for: url, strategy: resolvedStrategy)
@@ -54,7 +58,9 @@ extension MediaCache {
             contentLength: contentLength,
             contentType: contentType,
             downloadMode: downloadMode,
-            cacheStrategy: resolvedStrategy
+            cacheStrategy: resolvedStrategy,
+            options: options,
+            evictionGranularity: evictionGranularity
         )
 
         objc_setAssociatedObject(asset, &_AssociatedKeys.delegate, delegate, .OBJC_ASSOCIATION_RETAIN)
@@ -73,14 +79,18 @@ extension MediaCache {
         contentType: String = "public.mpeg-4",
         downloadMode: VideoDownloadMode = .progressive,
         strategy: CacheStrategy? = nil,
-        isHLS: Bool? = nil
+        isHLS: Bool? = nil,
+        options: GetOptions? = nil,
+        evictionGranularity: String? = nil
     ) -> AVPlayerItem {
         let asset = streamingAsset(for: url, key: key,
                                    contentLength: contentLength,
                                    contentType: contentType,
                                    downloadMode: downloadMode,
                                    strategy: strategy,
-                                   isHLS: isHLS)
+                                   isHLS: isHLS,
+                                   options: options,
+                                   evictionGranularity: evictionGranularity)
         return AVPlayerItem(asset: asset)
     }
 

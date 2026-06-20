@@ -40,6 +40,7 @@ abstract class MediaCacheModuleSpec(context: ReactApplicationContext) : ReactCon
     abstract fun on(instanceId: Double, eventType: Double, promise: Promise)
     abstract fun removeListener(instanceId: Double, id: Double)
     abstract fun createStreamingSession(instanceId: Double, key: String, url: String, downloadMode: Double, cacheStrategy: Double, promise: Promise)
+    abstract fun createStreamingSessionWithOptions(instanceId: Double, key: String, url: String, downloadMode: Double, options: ReadableMap, promise: Promise)
     abstract fun destroyStreamingSession(instanceId: Double, sessionId: Double, promise: Promise)
     abstract fun getBufferedRanges(instanceId: Double, key: String, promise: Promise)
     abstract fun getTotalSize(instanceId: Double, key: String, promise: Promise)

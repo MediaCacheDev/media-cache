@@ -11,7 +11,9 @@ typedef void *mc_session_ptr;
                    contentLength:(int64_t)contentLength
                      contentType:(NSString *)contentType
                 downloadMode:(int)downloadMode
-                   cacheStrategy:(int)cacheStrategy;
+                   cacheStrategy:(int)cacheStrategy
+               streamOptionsJson:(nullable NSString *)streamOptionsJson
+             evictionGranularity:(nullable NSString *)evictionGranularity;
 
 @property (nonatomic, assign) int64_t contentLength;
 @property (nonatomic, copy) NSString *contentType;

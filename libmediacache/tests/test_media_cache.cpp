@@ -188,6 +188,98 @@ TEST_F(MediaCacheTest, StreamingSessionCacheOnlySkipsDownloads) {
     EXPECT_EQ(qs.queued, 0);
 }
 
+TEST_F(MediaCacheTest, StreamingSessionAppliesRequestOptionsToEntry) {
+    auto before = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+
+    StreamingConfig config;
+    config.requestOptions.ttl = 3600;  // 1 hour
+    config.requestOptions.tags = {"feed", "promo"};
+    config.requestOptions.pinned = true;
+    config.requestOptions.priority = DownloadPriority::High;
+    config.requestOptions.prioritySet = true;
+    config.requestOptions.headers = {{"Authorization", "Bearer xyz"}};
+
+    auto session = cache->createStreamingSession(
+        "opt-stream-key", "https://example.com/opt.mp4", config);
+    ASSERT_NE(session, nullptr);
+
+    auto entry = cache->getMetadata("opt-stream-key");
+    ASSERT_TRUE(entry.has_value());
+    // TTL → expiresAt roughly now + 3600s.
+    EXPECT_GE(entry->expiresAt, before + 3600 * 1000);
+    EXPECT_TRUE(entry->pinned);
+    EXPECT_EQ(entry->priority, static_cast<int>(DownloadPriority::High));
+    ASSERT_EQ(entry->tags.size(), 2u);
+    EXPECT_EQ(entry->tags[0], "feed");
+    EXPECT_EQ(entry->requestHeaders.at("Authorization"), "Bearer xyz");
+}
+
+TEST_F(MediaCacheTest, StreamingSessionPerCallEvictionGranularity) {
+    StreamingConfig config;
+    config.evictionGranularity = "chunk";
+
+    auto session = cache->createStreamingSession(
+        "gran-stream-key", "https://example.com/gran.mp4", config);
+    ASSERT_NE(session, nullptr);
+
+    auto entry = cache->getMetadata("gran-stream-key");
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->evictionGranularity, "chunk");
+}
+
+TEST_F(MediaCacheTest, StreamingSessionResolvesSignedUrl) {
+    StreamingConfig config;
+    int calls = 0;
+    config.requestOptions.resolveSignedUrl = [&](const std::string& key) {
+        ++calls;
+        SignedUrlResult r;
+        r.url = "https://cdn.example.com/signed.mp4?token=abc";
+        r.expiresAt = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count() + 600 * 1000;
+        return r;
+    };
+
+    auto session = cache->createStreamingSession(
+        "signed-stream-key", "https://example.com/origin.mp4", config);
+    ASSERT_NE(session, nullptr);
+    EXPECT_EQ(calls, 1);
+
+    auto entry = cache->getMetadata("signed-stream-key");
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->url, "https://cdn.example.com/signed.mp4?token=abc");
+    EXPECT_GT(entry->signedUrlExpiresAt, 0);
+}
+
+TEST_F(MediaCacheTest, StreamingSessionReusesValidStoredSignedUrl) {
+    auto soon = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count() + 600 * 1000;
+
+    StreamingConfig config;
+    int calls = 0;
+    config.requestOptions.resolveSignedUrl = [&](const std::string& key) {
+        ++calls;
+        SignedUrlResult r;
+        r.url = "https://cdn.example.com/fresh.mp4?token=" + std::to_string(calls);
+        r.expiresAt = soon;
+        return r;
+    };
+
+    // First creation resolves once and stores the signed URL.
+    cache->createStreamingSession(
+        "reuse-stream-key", "https://example.com/origin.mp4", config);
+    EXPECT_EQ(calls, 1);
+
+    // Second creation should reuse the still-valid stored URL — no new resolve.
+    cache->createStreamingSession(
+        "reuse-stream-key", "https://example.com/origin.mp4", config);
+    EXPECT_EQ(calls, 1);
+
+    auto entry = cache->getMetadata("reuse-stream-key");
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->url, "https://cdn.example.com/fresh.mp4?token=1");
+}
+
 TEST_F(MediaCacheTest, Sync) {
     setMockResponse("https://example.com/sync.mp4", {1, 2, 3});
     cache->get("https://example.com/sync.mp4");

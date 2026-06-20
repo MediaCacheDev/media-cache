@@ -1,5 +1,6 @@
 #include <mediacache/media_cache.h>
 #include <mediacache/cache_key.h>
+#include <mediacache/signed_url.h>
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
@@ -475,28 +476,94 @@ void MediaCache::clear() {
 
 std::shared_ptr<StreamingSession> MediaCache::createStreamingSession(
     const std::string& key, const std::string& url, StreamingConfig config) {
+    auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+
+    const GetOptions& opts = config.requestOptions;
+
+    // Signed-URL resolve, mirroring the `cache.get()` leader path: per-request
+    // resolver wins over the cache-level default. If a previously-stored signed
+    // URL for this key is still valid, reuse it; otherwise resolve a fresh one
+    // and remember its expiry. The session then streams its range fetches from
+    // the resolved URL so authed/signed video works out of the box.
+    //
+    // NOTE: this is a resolve-once-at-creation step. Mid-stream re-signing on a
+    // 403 (for streams that outlive the signature) is not yet wired through the
+    // per-range download path — tracked as a follow-up; the web path likewise
+    // does a single re-resolve.
+    std::string resolvedUrl = url;
+    int64_t signedUrlExpiresAt = 0;
+    const auto& resolver = opts.resolveSignedUrl ? opts.resolveSignedUrl
+                                                 : config_.resolveSignedUrl;
+    if (resolver) {
+        auto existing = index_->get(key);
+        if (existing.has_value() && !existing->url.empty()
+            && existing->signedUrlExpiresAt > 0
+            && !isSignedUrlExpired(existing->signedUrlExpiresAt)) {
+            resolvedUrl = existing->url;
+            signedUrlExpiresAt = existing->signedUrlExpiresAt;
+        } else {
+            auto resolved = normalizeSignedUrlResult(resolver(key));
+            if (!resolved.url.empty()) {
+                resolvedUrl = resolved.url;
+                signedUrlExpiresAt = resolved.expiresAt;
+            }
+        }
+    }
+
     // Ensure an index entry exists so getTotalSize / setTotalSizeCallback work.
     if (!index_->has(key)) {
         CacheEntry entry;
         entry.key = key;
-        entry.url = url;
-        auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::system_clock::now().time_since_epoch()).count();
+        entry.url = resolvedUrl;
         entry.createdAt = now;
         entry.lastAccessedAt = now;
         index_->put(entry);
     }
 
-    if (config_.videoChunking.enabled) {
+    // Make the streamed video a first-class cache entry: apply the same
+    // per-request option bundle `cache.get()`/`put()` apply, so streamed video
+    // honours TTL expiry, `invalidateByTag`, authed range fetches, pinning,
+    // per-session priority, etc. — not just key/url. (Strategy is carried
+    // separately on StreamingConfig and consumed by the session itself.)
+    {
         auto entry = index_->get(key);
-        if (entry.has_value() && entry->evictionGranularity.empty()) {
-            entry->evictionGranularity = config_.videoChunking.defaultEvictionGranularity;
-            entry->chunkType = "progressive";
+        if (entry.has_value()) {
+            // TTL: opts.ttl > -1 wins; 0 = expire immediately; else fall back to
+            // the cache default only when no expiry is set yet.
+            if (opts.ttl != kTtlUnset) {
+                entry->expiresAt = now + opts.ttl * 1000;
+            } else if (config_.defaultTTL != kTtlUnset && entry->expiresAt == 0) {
+                entry->expiresAt = now + config_.defaultTTL * 1000;
+            }
+
+            // tags / pinned / priority / credentials / requestHeaders / retry /
+            // strategy — shared with the get()/put() replay bundle.
+            applyRequestDefaultsToEntry(*entry, opts);
+
+            // Persist the resolved signed URL + its expiry so a later get()/
+            // stream() for the same key can reuse it before it lapses.
+            if (resolver && !resolvedUrl.empty()) {
+                entry->url = resolvedUrl;
+                if (signedUrlExpiresAt > 0) entry->signedUrlExpiresAt = signedUrlExpiresAt;
+            }
+
+            // Eviction granularity: per-session override wins; otherwise inherit
+            // the cache-level videoChunking default (only if not already set).
+            if (!config.evictionGranularity.empty()) {
+                entry->evictionGranularity = config.evictionGranularity;
+                entry->chunkType = "progressive";
+            } else if (config_.videoChunking.enabled && entry->evictionGranularity.empty()) {
+                entry->evictionGranularity = config_.videoChunking.defaultEvictionGranularity;
+                entry->chunkType = "progressive";
+            }
+
             index_->put(*entry);
         }
     }
+
     return std::make_shared<StreamingSession>(
-        key, url, *store_, *downloads_, *events_, config);
+        key, resolvedUrl, *store_, *downloads_, *events_, config);
 }
 
 std::optional<std::vector<uint8_t>> MediaCache::readBlocking(

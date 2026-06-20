@@ -462,9 +462,10 @@ void mc_clear(mc_cache_t cache) {
 
 // --- Streaming ---
 
-mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url,
-                               int download_mode, int cache_strategy) {
-    ensureIndexEntry(cast(cache), key, url);
+mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const char* url,
+                                    int download_mode, int cache_strategy,
+                                    const mc_get_options_t* options,
+                                    const char* eviction_granularity) {
     StreamingConfig config;
     if (download_mode == MC_DOWNLOAD_MODE_DEFAULT) {
         config.downloadMode = cast(cache)->videoPrefetchDefaults().downloadMode;
@@ -473,10 +474,36 @@ mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* ur
             ? DownloadMode::Full
             : DownloadMode::Progressive;
     }
-    config.cacheStrategy = intToStrategy(cache_strategy);
+
+    if (options) {
+        // Reuse the same marshaller (+ retry JSON overlay) as mc_get so a
+        // streamed video honours the full per-request option set.
+        config.requestOptions = optsFromCWithRetry(cast(cache), options);
+        // Strategy: prefer the explicit one on the options bundle (so callers
+        // that build a single mc_get_options_t don't have to also pass it
+        // positionally); fall back to the positional arg otherwise.
+        config.cacheStrategy = config.requestOptions.strategySet
+            ? config.requestOptions.strategy
+            : intToStrategy(cache_strategy);
+    } else {
+        config.cacheStrategy = intToStrategy(cache_strategy);
+    }
+
+    if (eviction_granularity && *eviction_granularity) {
+        config.evictionGranularity = eviction_granularity;
+    }
+
+    // NOTE: no ensureIndexEntry() here — createStreamingSession() now owns
+    // entry creation + option application (TTL/tags/headers/signed-URL/etc).
     auto session = cast(cache)->createStreamingSession(key, url, config);
     auto* wrapper = new SessionWrapper{std::move(session)};
     return static_cast<mc_session_t>(wrapper);
+}
+
+mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url,
+                               int download_mode, int cache_strategy) {
+    return mc_create_session_opts(cache, key, url, download_mode, cache_strategy,
+                                  nullptr, nullptr);
 }
 
 void mc_destroy_session(mc_session_t session) {

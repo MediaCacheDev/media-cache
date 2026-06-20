@@ -794,6 +794,8 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     mimeType?: string;
     playbackMode?: 'stream' | 'download';
     localSrc?: string;
+    requestOptions?: Record<string, unknown>;
+    evictionGranularity?: 'chunk' | 'video';
   }): Promise<{ playerId: string; cacheKey: string }> {
     const cacheInstance = this.caches.get(options.cacheId);
     const cacheKey = options.url;
@@ -850,10 +852,19 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       return { playerId, cacheKey };
     }
 
+    // Spread the full per-request option bundle (ttl/tags/headers/priority/
+    // retry/pinned/…) first so the streamed entry is a first-class cache entry;
+    // the explicit fields below take precedence. `evictionGranularity` graduates
+    // the entry's reclaim granularity. The web core's `stream()` already honours
+    // the full GetOptions surface.
     const handle = cacheInstance.stream(options.url, {
+      ...(options.requestOptions ?? {}),
+      ...(options.evictionGranularity
+        ? { evictionGranularity: options.evictionGranularity }
+        : {}),
       cacheKey,
       mimeType: options.mimeType,
-      strategy: options.cacheStrategy,
+      strategy: options.cacheStrategy ?? (options.requestOptions?.strategy as any),
       downloadMode: options.downloadMode,
     });
 

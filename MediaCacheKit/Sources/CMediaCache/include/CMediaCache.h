@@ -120,7 +120,12 @@ typedef struct {
     const char* _Nullable error;  /* NULL when no error; set on CacheOnly miss etc. */
 } mc_get_result_t;
 
-/* Get options — set ttl to MC_TTL_UNSET (-1) for server-driven TTL. */
+/* Get options — set ttl to MC_TTL_UNSET (-1) for server-driven TTL.
+   IMPORTANT: this struct layout MUST stay byte-for-byte identical to the
+   canonical `mediacache::mc_get_options_t` in
+   `mediacache/mediacache.h` (same field order/types) — the C++ side
+   (`mediacache_capi.cpp`) reads it back through that header, so any divergence
+   is an ABI mismatch. Keep the two in sync. */
 typedef struct {
     int strategy;                 /* CacheStrategy int (0=CacheFirst) */
     int64_t ttl;                  /* seconds; MC_TTL_UNSET (-1) = use server headers, 0 = expire immediately */
@@ -136,7 +141,21 @@ typedef struct {
     int64_t (* _Nullable resolve_signed_url)(const char* key, char* url_out, int url_out_size, void* _Nullable ctx);
     void* _Nullable resolve_signed_url_ctx; /* opaque context for the callback */
     int pinned;                   /* boolean: if 1, pin the entry after get */
+    int include_query_string;     /* -1 = use config default, 0 = false, 1 = true */
     const char* _Nullable retry_config_json; /* RetryPolicy JSON override; NULL = cache policy */
+    /* DownloadPriority: 0=High, 1=Normal, 2=Low, 3=Background. Anything outside
+       0..3 (incl. -1) is treated as "not set" → C++ default (Normal). NOTE: a
+       calloc/memset-zeroed struct leaves this 0 (=High); set `priority_set` and
+       this field explicitly, or leave both 0 and rely on the resolver default. */
+    int priority;
+    /* Persisted request defaults (mirror JS `CacheRequestOptions`). NULL/empty
+       leaves a field unset (falls through to entry/cache layer). */
+    const char* _Nullable credentials; /* "include" | "omit" | "same-origin"; NULL = unset */
+    const char* _Nullable naming;       /* "original" | "uuid" | "custom"; NULL = unset */
+    const char* _Nullable filename;     /* explicit storage filename override; NULL = unset */
+    const char* _Nullable version;      /* version stamp persisted on entry; NULL = unset */
+    int strategy_set;             /* 1 = `strategy` is explicit (overrides entry-stored) */
+    int priority_set;             /* 1 = `priority` is explicit (overrides entry-stored) */
 } mc_get_options_t;
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);
@@ -155,6 +174,15 @@ void mc_clear(mc_cache_t cache);
 /* Streaming */
 mc_session_t _Nullable mc_create_session(mc_cache_t cache, const char* key, const char* url,
                                          int download_mode, int cache_strategy);
+/* Streaming with the full per-request option bundle (mc_get_options_t) plus an
+   optional eviction granularity ("chunk" | "video", NULL = cache default) —
+   makes the streamed video a first-class cache entry honouring
+   ttl/tags/headers/priority/retry/pinned/signed-URL/version on its range
+   fetches. `options` may be NULL (equivalent to mc_create_session). */
+mc_session_t _Nullable mc_create_session_opts(mc_cache_t cache, const char* key, const char* url,
+                                              int download_mode, int cache_strategy,
+                                              const mc_get_options_t* _Nullable options,
+                                              const char* _Nullable eviction_granularity);
 void mc_destroy_session(mc_session_t _Nullable session);
 int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t end,
                      uint8_t* buffer, size_t buffer_size);

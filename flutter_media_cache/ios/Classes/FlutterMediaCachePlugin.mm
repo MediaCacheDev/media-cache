@@ -359,6 +359,69 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             auto* ptr = new std::shared_ptr<mediacache::StreamingSession>(session);
             result(@((long long)(intptr_t)ptr));
         }
+        else if ([m isEqualToString:@"createSessionWithOptions"]) {
+            // Full per-request option bundle, serialized like get() — makes the
+            // streamed video a first-class cache entry. Signed-URL resolution
+            // ran in Dart; the resolved url is passed here. The wire `strategy`
+            // (from options) is used so strategySet flips on the C++ GetOptions.
+            auto* cache = toCache(llArg(args, @"cachePtr"));
+            mediacache::StreamingConfig sc;
+            sc.downloadMode = static_cast<mediacache::DownloadMode>(intArg(args, @"downloadMode", 0));
+
+            mediacache::GetOptions opts;
+            opts.strategy = static_cast<mediacache::CacheStrategy>(
+                intArg(args, @"strategy", intArg(args, @"cacheStrategy", 0)));
+            opts.strategySet = true;
+            {
+                id ttlVal = args[@"ttl"];
+                opts.ttl = (ttlVal && ttlVal != [NSNull null]) ? [ttlVal longLongValue] : -1;
+            }
+            opts.ignoreServerHeaders = intArg(args, @"ignoreServerHeaders", 0) != 0;
+            id ckVal = args[@"cacheKey"];
+            if (ckVal && ckVal != [NSNull null]) opts.cacheKey = [ckVal UTF8String];
+            NSArray *tags = args[@"tags"];
+            if ([tags isKindOfClass:[NSArray class]]) {
+                for (NSString *tag in tags) opts.tags.push_back(tag.UTF8String);
+            }
+            NSArray *hk = args[@"headerKeys"];
+            NSArray *hv = args[@"headerValues"];
+            if ([hk isKindOfClass:[NSArray class]] && hk.count > 0) {
+                for (NSUInteger i = 0; i < hk.count; i++) {
+                    opts.headers[std::string([hk[i] UTF8String])] = std::string([hv[i] UTF8String]);
+                }
+            }
+            id pinnedVal = args[@"pinned"];
+            if (pinnedVal && pinnedVal != [NSNull null]) opts.pinned = [pinnedVal boolValue];
+            id priorityVal = args[@"priority"];
+            if (priorityVal && priorityVal != [NSNull null]) {
+                int p = [priorityVal intValue];
+                if (p >= 0 && p <= 3) opts.priority = static_cast<mediacache::DownloadPriority>(p);
+            }
+            id iqsVal = args[@"includeQueryString"];
+            if (iqsVal && iqsVal != [NSNull null]) opts.includeQueryString = [iqsVal boolValue] ? 1 : 0;
+            {
+                NSString *retryJson = args[@"retryConfigJson"];
+                if ([retryJson isKindOfClass:[NSString class]] && retryJson.length > 0) {
+                    mediacache::RetryPolicy merged = cache->retryPolicy();
+                    if (mediacache::parseRetryPolicyJson(
+                            std::string_view([retryJson UTF8String], retryJson.length), merged)) {
+                        opts.retry = merged;
+                    }
+                }
+            }
+            sc.requestOptions = opts;
+            sc.cacheStrategy = opts.strategy;
+            id egVal = args[@"evictionGranularity"];
+            if ([egVal isKindOfClass:[NSString class]] && [egVal length] > 0) {
+                sc.evictionGranularity = [egVal UTF8String];
+            }
+
+            auto session = cache->createStreamingSession(
+                std::string([strArg(args, @"key") UTF8String]),
+                std::string([strArg(args, @"url") UTF8String]), sc);
+            auto* ptr = new std::shared_ptr<mediacache::StreamingSession>(session);
+            result(@((long long)(intptr_t)ptr));
+        }
         else if ([m isEqualToString:@"destroySession"]) {
             auto* ptr = reinterpret_cast<std::shared_ptr<mediacache::StreamingSession>*>(
                 static_cast<intptr_t>(llArg(args, @"sessionPtr")));

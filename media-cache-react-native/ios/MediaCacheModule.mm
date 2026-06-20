@@ -1465,6 +1465,53 @@ RCT_EXPORT_METHOD(createStreamingSession:(double)instanceId
     });
 }
 
+// Streaming with the full per-request option bundle. `options` carries the same
+// serialized fields as `get()` (strategy/ttl/tags/headers/credentials/priority/
+// retry/...) plus an optional `evictionGranularity` ("chunk" | "video"). Makes
+// the streamed video a first-class cache entry. Signed-URL resolution runs in
+// JS (the resolved URL is passed as `url`), matching the `get()` path.
+RCT_EXPORT_METHOD(createStreamingSessionWithOptions:(double)instanceId
+                  key:(NSString *)key
+                  url:(NSString *)url
+                  downloadMode:(double)downloadMode
+                  options:(NSDictionary *)options
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            int instId = (int)instanceId;
+            auto* cache = [self cacheForInstance:instId];
+            if (!cache) {
+                reject(@"SESSION_ERROR", @"Invalid instance", nil);
+                return;
+            }
+
+            mediacache::StreamingConfig sc;
+            sc.downloadMode = static_cast<mediacache::DownloadMode>((int)downloadMode);
+            sc.requestOptions = optsFromDict(options, cache);
+            // TS always serializes a resolved `strategy` for streaming, so
+            // `strategySet` is normally true; fall back to CacheFirst otherwise.
+            sc.cacheStrategy = sc.requestOptions.strategySet
+                ? sc.requestOptions.strategy
+                : mediacache::CacheStrategy::CacheFirst;
+
+            NSString *eg = options[@"evictionGranularity"];
+            if ([eg isKindOfClass:[NSString class]] && eg.length > 0) {
+                sc.evictionGranularity = eg.UTF8String;
+            }
+
+            auto session = cache->createStreamingSession(
+                std::string(key.UTF8String), std::string(url.UTF8String), sc);
+
+            int sessionId = self->_nextSessionId++;
+            self->_sessions[@(instId)][@(sessionId)] = [NSValue valueWithPointer:new std::shared_ptr<mediacache::StreamingSession>(session)];
+            resolve(@(sessionId));
+        } @catch (NSException *exception) {
+            reject(@"SESSION_ERROR", exception.reason, nil);
+        }
+    });
+}
+
 RCT_EXPORT_METHOD(destroyStreamingSession:(double)instanceId
                   sessionId:(double)sessionId
                   resolve:(RCTPromiseResolveBlock)resolve

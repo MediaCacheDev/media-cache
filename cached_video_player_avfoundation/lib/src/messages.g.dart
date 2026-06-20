@@ -74,7 +74,7 @@ class PlatformVideoViewCreationParams {
 }
 
 class CreationOptions {
-  CreationOptions({required this.uri, required this.httpHeaders, this.cachePtr, this.downloadMode, this.cacheStrategy});
+  CreationOptions({required this.uri, required this.httpHeaders, this.cachePtr, this.downloadMode, this.cacheStrategy, this.streamOptionsJson, this.evictionGranularity});
 
   String uri;
 
@@ -86,8 +86,14 @@ class CreationOptions {
 
   int? cacheStrategy;
 
+  /// JSON bundle of the full per-request cache options for the streaming tier.
+  String? streamOptionsJson;
+
+  /// Per-call eviction granularity ("chunk" | "video") for the streaming tier.
+  String? evictionGranularity;
+
   List<Object?> _toList() {
-    return <Object?>[uri, httpHeaders, cachePtr, downloadMode, cacheStrategy];
+    return <Object?>[uri, httpHeaders, cachePtr, downloadMode, cacheStrategy, streamOptionsJson, evictionGranularity];
   }
 
   Object encode() {
@@ -103,6 +109,8 @@ class CreationOptions {
       cachePtr: result[2] as int?,
       downloadMode: result[3] as int?,
       cacheStrategy: result[4] as int?,
+      streamOptionsJson: result[5] as String?,
+      evictionGranularity: result[6] as String?,
     );
   }
 

@@ -264,6 +264,8 @@ class CreationOptions {
     this.cachePtr,
     this.downloadMode,
     this.cacheStrategy,
+    this.streamOptionsJson,
+    this.evictionGranularity,
   });
 
   String uri;
@@ -280,8 +282,14 @@ class CreationOptions {
 
   int? cacheStrategy;
 
+  /// JSON bundle of the full per-request cache options for the streaming tier.
+  String? streamOptionsJson;
+
+  /// Per-call eviction granularity ("chunk" | "video") for the streaming tier.
+  String? evictionGranularity;
+
   List<Object?> _toList() {
-    return <Object?>[uri, formatHint, httpHeaders, userAgent, cachePtr, downloadMode, cacheStrategy];
+    return <Object?>[uri, formatHint, httpHeaders, userAgent, cachePtr, downloadMode, cacheStrategy, streamOptionsJson, evictionGranularity];
   }
 
   Object encode() {
@@ -299,6 +307,8 @@ class CreationOptions {
       cachePtr: result[4] as int?,
       downloadMode: result[5] as int?,
       cacheStrategy: result[6] as int?,
+      streamOptionsJson: result[7] as String?,
+      evictionGranularity: result[8] as String?,
     );
   }
 

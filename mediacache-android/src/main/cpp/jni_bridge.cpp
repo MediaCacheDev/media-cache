@@ -899,6 +899,63 @@ Java_com_mediacache_NativeBridge_putFromPath(
     return env->NewStringUTF(key.c_str());
 }
 
+// Streaming with the full per-request option bundle — makes the streamed video
+// a first-class cache entry (ttl/tags/headers/credentials/priority/retry/
+// resolveSignedUrl), plus an optional per-call eviction granularity. Reuses the
+// shared `buildPutOptionsJni` marshaller for the persisted-defaults subset and
+// wires the signed-URL resolver inline like the `get` bridge. Defined here
+// (after buildPutOptionsJni / callJavaResolver) so both helpers are in scope.
+JNIEXPORT jlong JNICALL
+Java_com_mediacache_NativeBridge_createSessionOpts(
+        JNIEnv* env, jobject, jlong ptr, jstring key, jstring url,
+        jint downloadMode, jint strategy, jlong ttl,
+        jstring cacheKey, jint ignoreServerHeaders,
+        jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
+        jobject resolver, jint pinned, jint includeQueryString,
+        jstring retryConfigJson, jint priority,
+        jstring credentials, jstring version, jstring evictionGranularity) {
+    if (!g_jvm) env->GetJavaVM(&g_jvm);
+
+    auto* cache = toCache(ptr);
+    std::string k = jstringToString(env, key);
+    std::string u = jstringToString(env, url);
+
+    mediacache::StreamingConfig config;
+    config.downloadMode = (downloadMode == 1)
+        ? mediacache::DownloadMode::Full
+        : mediacache::DownloadMode::Progressive;
+
+    config.requestOptions = buildPutOptionsJni(
+        env, cache, ttl, cacheKey, ignoreServerHeaders,
+        tags, headerKeys, headerValues, pinned, includeQueryString,
+        retryConfigJson, strategy, priority, credentials,
+        /*naming*/ nullptr, /*filename*/ nullptr, version);
+    config.cacheStrategy = config.requestOptions.strategy;
+
+    jobject globalResolver = nullptr;
+    if (resolver) {
+        globalResolver = env->NewGlobalRef(resolver);
+        JavaVM* jvm = g_jvm;
+        config.requestOptions.resolveSignedUrl =
+            [jvm, globalResolver](const std::string& rk) -> mediacache::SignedUrlResult {
+                return callJavaResolver(jvm, globalResolver, rk);
+            };
+    }
+
+    if (evictionGranularity) {
+        config.evictionGranularity = jstringToString(env, evictionGranularity);
+    }
+
+    auto session = cache->createStreamingSession(k, u, config);
+
+    if (globalResolver) {
+        env->DeleteGlobalRef(globalResolver);
+    }
+
+    auto* handle = new SessionHandle{std::move(session)};
+    return reinterpret_cast<jlong>(handle);
+}
+
 JNIEXPORT void JNICALL
 Java_com_mediacache_NativeBridge_invalidate(JNIEnv* env, jobject, jlong ptr, jstring key) {
     auto* cache = toCache(ptr);

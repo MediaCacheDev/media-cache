@@ -54,7 +54,10 @@ void StreamingSession::requestRange(int64_t start, int64_t end) {
     if (config_.cacheStrategy == CacheStrategy::CacheOnly) return;
     downloads_.clearCancel(key_);
     if (end > start) {
-        downloads_.downloadMissing(key_, url_, start, end);
+        downloads_.downloadMissing(key_, url_, start, end,
+                                   DownloadPriority::Normal, nullptr, nullptr,
+                                   config_.requestOptions.headers,
+                                   config_.requestOptions.retry);
     } else {
         DownloadRequest req;
         req.key = key_;
@@ -62,6 +65,8 @@ void StreamingSession::requestRange(int64_t start, int64_t end) {
         req.rangeStart = (start > 0) ? start : -1;
         req.rangeEnd = -1;
         req.priority = DownloadPriority::High;
+        req.headers = config_.requestOptions.headers;
+        req.retryOverride = config_.requestOptions.retry;
         downloads_.enqueue(req);
     }
 }
@@ -98,7 +103,10 @@ void StreamingSession::requestForTime(double timeMs, double prefetchMs) {
             endOffset = std::min(endOffset, totalSize_);
         }
 
-        downloads_.downloadMissing(key_, url_, startOffset, endOffset);
+        downloads_.downloadMissing(key_, url_, startOffset, endOffset,
+                                   DownloadPriority::Normal, nullptr, nullptr,
+                                   config_.requestOptions.headers,
+                                   config_.requestOptions.retry);
     } else if (totalSize_ > 0) {
         // No track info available; estimate byte offset proportionally.
         // Without duration metadata we request a window scaled by file size.
@@ -114,7 +122,10 @@ void StreamingSession::requestForTime(double timeMs, double prefetchMs) {
         int64_t endOffset = startOffset + static_cast<int64_t>(bytesPerMs * windowMs);
         endOffset = std::min(endOffset, totalSize_);
 
-        downloads_.downloadMissing(key_, url_, startOffset, endOffset);
+        downloads_.downloadMissing(key_, url_, startOffset, endOffset,
+                                   DownloadPriority::Normal, nullptr, nullptr,
+                                   config_.requestOptions.headers,
+                                   config_.requestOptions.retry);
     }
 }
 

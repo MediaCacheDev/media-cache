@@ -798,6 +798,19 @@ export interface MediaCachePlugin {
     url: string;
     downloadMode?: VideoDownloadMode;
     cacheStrategy?: CacheStrategy;
+    /**
+     * Full per-request option bundle (ttl/tags/headers/priority/retry/pinned/
+     * resolveSignedUrl/...), making the streamed video a first-class cache
+     * entry — the same options as `get()`. `cacheStrategy` above is a shorthand
+     * for `requestOptions.strategy`; when both are set, `requestOptions.strategy`
+     * wins. Signed-URL resolution runs in JS (resolved URL passed to native).
+     */
+    requestOptions?: GetOptions;
+    /**
+     * Per-call eviction granularity ("chunk" | "video"). Empty/undefined
+     * inherits the cache-level `videoChunking` default.
+     */
+    evictionGranularity?: 'chunk' | 'video';
   }): Promise<StreamingSessionResult>;
   destroyStreamingSession(options: { cacheId: string; sessionId: string }): Promise<void>;
   requestRange(options: { cacheId: string; sessionId: string; start: number; end: number }): Promise<void>;
@@ -846,6 +859,21 @@ export interface MediaCachePlugin {
      * `playbackMode === 'download'`; ignored otherwise.
      */
     localSrc?: string;
+    /**
+     * Full per-request option bundle (ttl/tags/headers/priority/retry/pinned/…)
+     * applied to the streamed entry in the `'stream'` tier — the same options as
+     * `get()`, making the streamed video a first-class cache entry. `cacheStrategy`
+     * above is a shorthand for `requestOptions.strategy`; when both are set,
+     * `requestOptions.strategy` wins. Signed-URL resolution runs in JS (resolve
+     * and pass the resolved `url`). Ignored in the `'download'` tier (use `get()`
+     * options there).
+     */
+    requestOptions?: GetOptions;
+    /**
+     * Per-call eviction granularity (`'chunk'` | `'video'`) for the streamed
+     * entry. Empty/undefined inherits the cache-level `videoChunking` default.
+     */
+    evictionGranularity?: 'chunk' | 'video';
   }): Promise<{ playerId: string; cacheKey: string }>;
 
   updatePlayerBounds(options: {

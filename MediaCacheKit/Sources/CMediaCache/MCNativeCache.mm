@@ -659,9 +659,34 @@ toNativeListener(MCEventHandler handler) {
                                          url:(NSString *)url
                             downloadMode:(int32_t)downloadMode
                                cacheStrategy:(int32_t)cacheStrategy {
+    return [self createSessionWithKey:key url:url downloadMode:downloadMode
+                        cacheStrategy:cacheStrategy options:nil
+                  evictionGranularity:nil];
+}
+
+- (MCStreamingSession *)createSessionWithKey:(NSString *)key
+                                         url:(NSString *)url
+                                downloadMode:(int32_t)downloadMode
+                               cacheStrategy:(int32_t)cacheStrategy
+                                     options:(MCGetOptions *)options
+                         evictionGranularity:(NSString *)evictionGranularity {
     mediacache::StreamingConfig sc;
     sc.downloadMode = static_cast<mediacache::DownloadMode>(downloadMode);
-    sc.cacheStrategy = static_cast<mediacache::CacheStrategy>(cacheStrategy);
+    if (options) {
+        // Reuse the shared get/put marshaller so a streamed video honours the
+        // full per-request option set (ttl/tags/headers/credentials/priority/
+        // retry/resolveSignedUrl). Strategy comes from the bundle when the
+        // caller marked it explicit; otherwise from the positional arg.
+        sc.requestOptions = optsFromObjC(options, _cache);
+        sc.cacheStrategy = sc.requestOptions.strategySet
+            ? sc.requestOptions.strategy
+            : static_cast<mediacache::CacheStrategy>(cacheStrategy);
+    } else {
+        sc.cacheStrategy = static_cast<mediacache::CacheStrategy>(cacheStrategy);
+    }
+    if (evictionGranularity && evictionGranularity.length > 0) {
+        sc.evictionGranularity = std::string(evictionGranularity.UTF8String);
+    }
     auto session = _cache->createStreamingSession(
         std::string(key.UTF8String), std::string(url.UTF8String), sc);
     return [[MCStreamingSession alloc] initWithSession:session];

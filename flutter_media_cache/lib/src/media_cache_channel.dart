@@ -593,6 +593,38 @@ class MediaCacheChannel {
     }) ?? 0;
   }
 
+  /// Streaming with the full per-request option bundle, serialized the same
+  /// way as [get] so the native plugin can reuse its option marshalling and
+  /// the streamed video becomes a first-class cache entry. `evictionGranularity`
+  /// is an optional per-call "chunk"/"video" override.
+  Future<int> createSessionWithOptions(
+      String key, String url, int downloadMode, int cacheStrategy,
+      GetOptions opts, String? evictionGranularity) async {
+    _checkDisposed();
+    return await _channel.invokeMethod<int>('createSessionWithOptions', {
+      'cachePtr': _cachePtr,
+      'key': key,
+      'url': url,
+      'downloadMode': downloadMode,
+      // `strategy` mirrors the get() wire key; the plugin prefers it over the
+      // positional `cacheStrategy` when present.
+      'strategy': opts.strategy.value,
+      'cacheStrategy': cacheStrategy,
+      'ttl': opts.ttl ?? -1,
+      'cacheKey': opts.cacheKey,
+      'ignoreServerHeaders': opts.ignoreServerHeaders ? 1 : 0,
+      'tags': opts.tags,
+      'headerKeys': opts.headers.keys.toList(),
+      'headerValues': opts.headers.values.toList(),
+      'pinned': opts.pinned,
+      'priority': opts.priority.value,
+      if (opts.includeQueryString != null) 'includeQueryString': opts.includeQueryString,
+      if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
+      if (evictionGranularity != null && evictionGranularity.isNotEmpty)
+        'evictionGranularity': evictionGranularity,
+    }) ?? 0;
+  }
+
   Future<void> destroySession(int sessionPtr) async {
     await _channel.invokeMethod('destroySession', {
       'sessionPtr': sessionPtr,

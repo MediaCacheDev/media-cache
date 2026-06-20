@@ -13,6 +13,7 @@ import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 import com.mediacache.CacheDataSourceFactory;
 import com.mediacache.CacheStrategy;
+import com.mediacache.GetOptions;
 import com.mediacache.VideoDownloadMode;
 
 @UnstableApi
@@ -20,13 +21,20 @@ final class CacheVideoAsset extends VideoAsset {
     private final long cachePtr;
     private final int downloadMode;
     private final int cacheStrategy;
+    // Full per-request option bundle for the streamed entry (null = narrow path).
+    @Nullable private final GetOptions streamOptions;
+    // Per-call eviction granularity ("chunk" | "video"); null inherits default.
+    @Nullable private final String evictionGranularity;
     @Nullable private CacheDataSourceFactory dsFactory;
 
-    CacheVideoAsset(@NonNull String uri, long cachePtr, int downloadMode, int cacheStrategy) {
+    CacheVideoAsset(@NonNull String uri, long cachePtr, int downloadMode, int cacheStrategy,
+                    @Nullable GetOptions streamOptions, @Nullable String evictionGranularity) {
         super(uri);
         this.cachePtr = cachePtr;
         this.downloadMode = downloadMode;
         this.cacheStrategy = cacheStrategy;
+        this.streamOptions = streamOptions;
+        this.evictionGranularity = evictionGranularity;
     }
 
     @NonNull
@@ -45,7 +53,8 @@ final class CacheVideoAsset extends VideoAsset {
         CacheStrategy cs = (cacheStrategy >= 0 && cacheStrategy < strategies.length)
             ? strategies[cacheStrategy]
             : CacheStrategy.CACHE_FIRST;
-        dsFactory = new CacheDataSourceFactory(cachePtr, strategy, cs);
+        dsFactory = new CacheDataSourceFactory(
+            cachePtr, strategy, cs, streamOptions, evictionGranularity);
         return new ProgressiveMediaSource.Factory(dsFactory);
     }
 

@@ -407,7 +407,59 @@ data class GetOptions(
      * [CacheConfig.retry] via shallow-merge in the native layer.
      */
     val retry: RetryConfig? = null,
-)
+) {
+    companion object {
+        /**
+         * Parse the JSON option bundle the forked video player serializes into
+         * `CreationOptions.streamOptionsJson` into a [GetOptions]. Wire keys
+         * mirror the MethodChannel `get()` payload (strategy/ttl/cacheKey/
+         * ignoreServerHeaders/tags/headerKeys+headerValues/pinned/priority/
+         * includeQueryString/retryConfigJson). Returns `null` for null/blank
+         * input so callers can fall back to the narrow streaming path.
+         * `resolveSignedUrl` is intentionally unrepresented (a callback can't
+         * be serialized; resolve the URL in Dart and pass the resolved `url`).
+         */
+        @JvmStatic
+        fun fromJsonString(json: String?): GetOptions? {
+            if (json.isNullOrBlank()) return null
+            return try {
+                val o = org.json.JSONObject(json)
+                val strategy = if (o.has("strategy"))
+                    CacheStrategy.entries.getOrElse(o.getInt("strategy")) { CacheStrategy.CACHE_FIRST }
+                else CacheStrategy.CACHE_FIRST
+                val priority = if (o.has("priority"))
+                    DownloadPriority.entries.getOrElse(o.getInt("priority")) { DownloadPriority.NORMAL }
+                else DownloadPriority.NORMAL
+                val ttl = if (o.has("ttl")) o.getLong("ttl").let { if (it < 0) null else it } else null
+                val tags = o.optJSONArray("tags")?.let { arr ->
+                    (0 until arr.length()).map { arr.getString(it) }
+                } ?: emptyList()
+                val headers = mutableMapOf<String, String>()
+                val hk = o.optJSONArray("headerKeys")
+                val hv = o.optJSONArray("headerValues")
+                if (hk != null && hv != null) {
+                    val n = minOf(hk.length(), hv.length())
+                    for (i in 0 until n) headers[hk.getString(i)] = hv.getString(i)
+                }
+                val includeQs = if (o.has("includeQueryString")) o.getBoolean("includeQueryString") else null
+                GetOptions(
+                    strategy = strategy,
+                    ttl = ttl,
+                    cacheKey = if (o.has("cacheKey")) o.getString("cacheKey") else null,
+                    ignoreServerHeaders = o.optInt("ignoreServerHeaders", 0) != 0,
+                    tags = tags,
+                    headers = headers,
+                    pinned = o.optBoolean("pinned", false),
+                    includeQueryString = includeQs,
+                    priority = priority,
+                    retry = if (o.has("retryConfigJson")) RetryConfig.fromJsonString(o.getString("retryConfigJson")) else null,
+                )
+            } catch (e: Exception) {
+                null
+            }
+        }
+    }
+}
 
 data class CacheStats(
     val totalSize: Long,

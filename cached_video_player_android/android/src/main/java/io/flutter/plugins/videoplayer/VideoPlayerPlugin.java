@@ -127,7 +127,14 @@ public class VideoPlayerPlugin implements FlutterPlugin, AndroidVideoPlayerApi {
           ? options.getDownloadMode().intValue() : 0;
       int cacheStrategy = options.getCacheStrategy() != null
           ? options.getCacheStrategy().intValue() : 0;
-      return new CacheVideoAsset(uri, cachePtr, downloadMode, cacheStrategy);
+      // Full per-request option bundle (ttl/tags/headers/priority/retry/…)
+      // makes the streamed video a first-class cache entry; parsed from the
+      // JSON the Dart controller serialized in setCacheConfig.
+      com.mediacache.GetOptions streamOptions =
+          com.mediacache.GetOptions.fromJsonString(options.getStreamOptionsJson());
+      return new CacheVideoAsset(
+          uri, cachePtr, downloadMode, cacheStrategy,
+          streamOptions, options.getEvictionGranularity());
     }
 
     if (uri.startsWith("asset:")) {

@@ -355,7 +355,9 @@ static void upgradeAudioSessionCategory(NSObject<FVPAVAudioSession> *session,
                                               contentLength:0
                                                 contentType:@"video/mp4"
                                            downloadMode:downloadMode
-                                              cacheStrategy:cacheStrategy];
+                                              cacheStrategy:cacheStrategy
+                                          streamOptionsJson:options.streamOptionsJson
+                                        evictionGranularity:options.evictionGranularity];
 
   self.pendingCacheDelegate = loaderDelegate;
 

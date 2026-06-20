@@ -121,6 +121,17 @@ native player:
   playback-mode="download"
   style="width: 100%; aspect-ratio: 16/9;"
 ></media-cache-player>
+
+<!-- streaming with full per-request cache options (ttl/tags/headers/priority/
+     retry/pinned) — makes the streamed video a first-class cache entry.
+     stream-options is a JSON string; resolve signed URLs in JS. -->
+<media-cache-player
+  url="https://cdn.example.com/hero.mp4"
+  cache-id="my-cache"
+  stream-options='{"ttl":3600,"tags":["feed"],"headers":{"Authorization":"Bearer …"}}'
+  eviction-granularity="chunk"
+  style="width: 100%; aspect-ratio: 16/9;"
+></media-cache-player>
 ```
 
 Both tiers expose the same imperative surface and events:
@@ -185,15 +196,15 @@ await MediaCache.destroyPlayer({ playerId });
 - `cancelDownload(cacheId, key)`
 
 ### Streaming
-- `createStreamingSession(cacheId, key, url, downloadMode?)` → `{ sessionId }`
+- `createStreamingSession(cacheId, key, url, downloadMode?, { requestOptions?, evictionGranularity? })` → `{ sessionId }` — `requestOptions` is the full `get()` option bundle (ttl/tags/headers/priority/retry/pinned/strategy), making the streamed entry first-class. Signed-URL resolution runs in JS (pass the resolved url).
 - `destroyStreamingSession(cacheId, sessionId)`
 - `requestRange(cacheId, sessionId, start, end)`
 - `sessionPlayerIdle(cacheId, sessionId)`
 - `getBufferedRanges(cacheId, key)` → `{ ranges: ByteRange[] }`
 
 ### Video player
-- `<media-cache-player>` web component — `playback-mode="stream"` (default) | `"download"`; both tiers play through the native overlay player; methods `play()`, `pause()`, `seek(ms)`, `setFullscreen(bool)`; events `player-update`, `player-error`.
-- Low-level: `createPlayer(cacheId, url, options?)` → `{ playerId, cacheKey }` — options include `playbackMode: 'stream' | 'download'` and `localSrc` (the `get()`-resolved local file, required for `'download'`).
+- `<media-cache-player>` web component — `playback-mode="stream"` (default) | `"download"`; both tiers play through the native overlay player; methods `play()`, `pause()`, `seek(ms)`, `setFullscreen(bool)`; events `player-update`, `player-error`. Streaming tier also accepts `stream-options` (JSON option bundle) + `eviction-granularity` (`"chunk"` | `"video"`) attributes.
+- Low-level: `createPlayer(cacheId, url, options?)` → `{ playerId, cacheKey }` — options include `playbackMode: 'stream' | 'download'`, `localSrc` (the `get()`-resolved local file, required for `'download'`), and (streaming tier) `requestOptions` + `evictionGranularity`.
 - `playerPlay(playerId)` / `playerPause(playerId)`
 - `playerSeek(playerId, positionMs)`
 - `playerSetFullscreen(playerId, fullscreen)`

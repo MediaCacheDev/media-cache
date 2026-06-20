@@ -901,9 +901,35 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let cacheStrategyStr = call.getString("cacheStrategy") ?? "cache-first"
         let cacheStrategy = mapStrategy(cacheStrategyStr)
 
-        let session = cache.createSession(key: key, url: url,
+        let session: StreamingSession
+        // Full per-request option bundle → first-class cache entry. Signed-URL
+        // resolvers can't cross the Capacitor bridge, so streaming threads the
+        // serializable subset; callers needing signed streaming resolve the URL
+        // in JS and pass the resolved `url`.
+        if let opts = call.getObject("requestOptions") {
+            let evictionGranularity = call.getString("evictionGranularity")
+            session = cache.createSession(
+                key: key, url: url,
+                downloadMode: prefetch,
+                options: GetOptions(
+                    strategy: mapStrategy(opts["strategy"] as? String ?? cacheStrategyStr),
+                    ttl: (opts["ttl"] as? NSNumber)?.int64Value ?? -1,
+                    cacheKey: opts["cacheKey"] as? String,
+                    ignoreServerHeaders: opts["ignoreServerHeaders"] as? Bool ?? false,
+                    tags: (opts["tags"] as? [String]) ?? [],
+                    headers: (opts["headers"] as? [String: String]) ?? [:],
+                    pinned: opts["pinned"] as? Bool ?? false,
+                    includeQueryString: opts["includeQueryString"] as? Bool,
+                    retry: parseRetryConfig(opts["retry"]),
+                    priority: mapPriority(opts["priority"] as? String ?? "normal")
+                ),
+                evictionGranularity: evictionGranularity
+            )
+        } else {
+            session = cache.createSession(key: key, url: url,
                                           downloadMode: prefetch,
                                           strategy: cacheStrategy)
+        }
         let sessionId = genId("session")
         sessions[sessionId] = session
         sessionCaches[sessionId] = cacheId
@@ -984,6 +1010,28 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         // (hole-punch) stacking as streaming.
         let isDownload = call.getString("playbackMode") == "download"
         let localSrc = call.getString("localSrc")
+        // Streaming tier only: full per-request option bundle (ttl/tags/headers/
+        // priority/retry/pinned/…) + eviction granularity make the streamed video
+        // a first-class cache entry. `cacheStrategy` is the shorthand fallback for
+        // `requestOptions.strategy`. Signed-URL resolvers can't cross the bridge —
+        // resolve in JS and pass the resolved `url`.
+        var streamOptions: GetOptions?
+        var evictionGranularity: String?
+        if !isDownload, let opts = call.getObject("requestOptions") {
+            evictionGranularity = call.getString("evictionGranularity")
+            streamOptions = GetOptions(
+                strategy: mapStrategy(opts["strategy"] as? String ?? cacheStrategyStr),
+                ttl: (opts["ttl"] as? NSNumber)?.int64Value ?? -1,
+                cacheKey: opts["cacheKey"] as? String,
+                ignoreServerHeaders: opts["ignoreServerHeaders"] as? Bool ?? false,
+                tags: (opts["tags"] as? [String]) ?? [],
+                headers: (opts["headers"] as? [String: String]) ?? [:],
+                pinned: opts["pinned"] as? Bool ?? false,
+                includeQueryString: opts["includeQueryString"] as? Bool,
+                retry: parseRetryConfig(opts["retry"]),
+                priority: mapPriority(opts["priority"] as? String ?? "normal")
+            )
+        }
         NSLog("[MediaCache] createPlayer playerPosition=%@ isBehind=%@",
               rawPosition ?? "nil", isBehind ? "true" : "false")
 
@@ -1012,7 +1060,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     for: url,
                     downloadMode: prefetch,
                     strategy: cacheStrategy,
-                    isHLS: isHLS
+                    isHLS: isHLS,
+                    options: streamOptions,
+                    evictionGranularity: evictionGranularity
                 )
             }
             let player = AVPlayer(playerItem: playerItem)

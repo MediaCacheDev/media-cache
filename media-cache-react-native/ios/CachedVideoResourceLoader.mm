@@ -1,6 +1,68 @@
 #import "CachedVideoResourceLoader.h"
+#include <CMediaCache/mediacache/retry_policy_json.h>
 
 static const int64_t kChunkSize = 256 * 1024;
+
+/// Build a `mediacache::GetOptions` from the JSON bundle the JS view serialized
+/// (wire keys mirror the imperative streaming path). `resolveSignedUrl` is
+/// intentionally unrepresented — resolve signed URLs in JS and pass the
+/// resolved `url`.
+static mediacache::GetOptions MCGetOptionsFromJson(NSString *json,
+                                                   int cacheStrategy,
+                                                   const mediacache::RetryPolicy &cacheRetry) {
+    mediacache::GetOptions opts;
+    opts.strategy = static_cast<mediacache::CacheStrategy>(cacheStrategy);
+    opts.strategySet = true;
+    if (json.length == 0) return opts;
+
+    NSData *data = [json dataUsingEncoding:NSUTF8StringEncoding];
+    id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (![obj isKindOfClass:[NSDictionary class]]) return opts;
+    NSDictionary *d = obj;
+
+    id v;
+    if ((v = d[@"strategy"]) && [v isKindOfClass:[NSNumber class]]) {
+        opts.strategy = static_cast<mediacache::CacheStrategy>([v intValue]);
+    }
+    if ((v = d[@"ttl"]) && [v isKindOfClass:[NSNumber class]]) opts.ttl = [v longLongValue];
+    if ((v = d[@"cacheKey"]) && [v isKindOfClass:[NSString class]]) opts.cacheKey = [v UTF8String];
+    if ((v = d[@"ignoreServerHeaders"]) && [v isKindOfClass:[NSNumber class]]) {
+        opts.ignoreServerHeaders = [v intValue] != 0;
+        opts.ignoreServerHeadersTri = [v intValue] != 0 ? 1 : 0;
+    }
+    if ((v = d[@"pinned"]) && [v isKindOfClass:[NSNumber class]]) opts.pinned = [v boolValue];
+    if ((v = d[@"includeQueryString"]) && [v isKindOfClass:[NSNumber class]]) {
+        opts.includeQueryString = [v boolValue] ? 1 : 0;
+    }
+    if ((v = d[@"priority"]) && [v isKindOfClass:[NSNumber class]]) {
+        int p = [v intValue];
+        if (p >= 0 && p <= 3) {
+            opts.priority = static_cast<mediacache::DownloadPriority>(p);
+            opts.prioritySet = true;
+        }
+    }
+    if ((v = d[@"tags"]) && [v isKindOfClass:[NSArray class]]) {
+        for (id t in (NSArray *)v) {
+            if ([t isKindOfClass:[NSString class]]) opts.tags.push_back([t UTF8String]);
+        }
+    }
+    id hk = d[@"headerKeys"];
+    id hv = d[@"headerValues"];
+    if ([hk isKindOfClass:[NSArray class]] && [hv isKindOfClass:[NSArray class]]) {
+        NSUInteger n = MIN([(NSArray *)hk count], [(NSArray *)hv count]);
+        for (NSUInteger i = 0; i < n; i++) {
+            opts.headers[std::string([hk[i] UTF8String])] = std::string([hv[i] UTF8String]);
+        }
+    }
+    if ((v = d[@"retryConfigJson"]) && [v isKindOfClass:[NSString class]] && [v length] > 0) {
+        mediacache::RetryPolicy merged = cacheRetry;
+        if (mediacache::parseRetryPolicyJson(
+                std::string_view([v UTF8String], [(NSString *)v length]), merged)) {
+            opts.retry = merged;
+        }
+    }
+    return opts;
+}
 
 @implementation CachedVideoResourceLoader {
     mediacache::MediaCache* _cache;
@@ -19,6 +81,18 @@ static const int64_t kChunkSize = 256 * 1024;
                   originalURL:(NSURL *)originalURL
              downloadMode:(int)downloadMode
                 cacheStrategy:(int)cacheStrategy {
+    return [self initWithCache:cache key:key originalURL:originalURL
+                  downloadMode:downloadMode cacheStrategy:cacheStrategy
+             streamOptionsJson:nil evictionGranularity:nil];
+}
+
+- (instancetype)initWithCache:(mediacache::MediaCache*)cache
+                          key:(NSString *)key
+                  originalURL:(NSURL *)originalURL
+             downloadMode:(int)downloadMode
+                cacheStrategy:(int)cacheStrategy
+            streamOptionsJson:(nullable NSString *)streamOptionsJson
+          evictionGranularity:(nullable NSString *)evictionGranularity {
     self = [super init];
     if (self) {
         _cache = cache;
@@ -33,6 +107,16 @@ static const int64_t kChunkSize = 256 * 1024;
         mediacache::StreamingConfig sc;
         sc.downloadMode = static_cast<mediacache::DownloadMode>(downloadMode);
         sc.cacheStrategy = static_cast<mediacache::CacheStrategy>(cacheStrategy);
+        // Full per-request option bundle → first-class cache entry. The bundle
+        // carries an explicit strategy, so it also drives `sc.cacheStrategy`.
+        if (streamOptionsJson.length > 0 || evictionGranularity.length > 0) {
+            sc.requestOptions = MCGetOptionsFromJson(streamOptionsJson, cacheStrategy,
+                                                     cache->retryPolicy());
+            sc.cacheStrategy = sc.requestOptions.strategy;
+            if (evictionGranularity.length > 0) {
+                sc.evictionGranularity = std::string(evictionGranularity.UTF8String);
+            }
+        }
         _session = cache->createStreamingSession(
             std::string(key.UTF8String), std::string(originalURL.absoluteString.UTF8String), sc);
     }

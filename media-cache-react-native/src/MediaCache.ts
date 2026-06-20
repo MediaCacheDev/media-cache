@@ -26,6 +26,7 @@ import type {
   DownloadMode,
   ByteRange,
   StreamingSessionInfo,
+  StreamingSessionOptions,
   SignedUrlResolver,
 } from './types';
 import { isPutFilePath } from './types';
@@ -171,6 +172,43 @@ export function serializeRequestOptions(opts?: PutOptions): Record<string, unkno
   if (opts.filename) nativeOpts.filename = opts.filename;
   if (opts.version) nativeOpts.version = opts.version;
   return nativeOpts;
+}
+
+/**
+ * Serialize {@link StreamingSessionOptions} to the JSON bundle the native
+ * streaming view managers parse into a cache `GetOptions` (Android
+ * `GetOptions.fromJsonString`) / `mc_get_options_t` (iOS). Used by the
+ * `<StreamingVideo>` view-prop path so the streamed video becomes a first-class
+ * cache entry honouring ttl/tags/headers/priority/retry/pinned on its range
+ * fetches. Wire keys mirror the imperative streaming path (int strategy/priority,
+ * `headerKeys`/`headerValues` arrays, int `ignoreServerHeaders`); `resolveSignedUrl`
+ * is omitted (a callback can't cross the view boundary — resolve the URL in JS).
+ * Returns `undefined` when there are no options so the native side keeps the
+ * narrow (downloadMode + strategy) path.
+ */
+export function serializeStreamOptions(
+  opts: StreamingSessionOptions | undefined,
+  fallbackStrategy: CacheStrategy,
+): { streamOptionsJson?: string; evictionGranularity?: string } {
+  if (!opts) return {};
+  const { evictionGranularity, resolveSignedUrl: _resolve, ...getOpts } = opts;
+  const bundle: Record<string, unknown> = {};
+  bundle.strategy = STRATEGY_MAP[getOpts.strategy ?? fallbackStrategy];
+  bundle.ttl = getOpts.ttl ?? -1;
+  if (getOpts.cacheKey) bundle.cacheKey = getOpts.cacheKey;
+  bundle.ignoreServerHeaders = getOpts.ignoreServerHeaders ? 1 : 0;
+  if (getOpts.tags && getOpts.tags.length > 0) bundle.tags = getOpts.tags;
+  if (getOpts.headers && Object.keys(getOpts.headers).length > 0) {
+    bundle.headerKeys = Object.keys(getOpts.headers);
+    bundle.headerValues = Object.values(getOpts.headers);
+  }
+  bundle.pinned = !!getOpts.pinned;
+  bundle.priority = PRIORITY_MAP[getOpts.priority ?? 'normal'];
+  if (getOpts.includeQueryString !== undefined) {
+    bundle.includeQueryString = getOpts.includeQueryString;
+  }
+  if (getOpts.retry) bundle.retryConfigJson = JSON.stringify(getOpts.retry);
+  return { streamOptionsJson: JSON.stringify(bundle), evictionGranularity };
 }
 
 const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -682,11 +720,40 @@ export class MediaCache {
     url: string,
     downloadMode: DownloadMode = 'progressive',
     cacheStrategy: CacheStrategy = 'cache-first',
+    options?: StreamingSessionOptions,
   ): Promise<StreamingSessionInfo> {
     this.ensureAlive();
-    const strategyNum = downloadMode === 'full' ? 1 : 0;
-    const cacheStrategyNum = STRATEGY_MAP[cacheStrategy];
-    const sessionId = await this._nm.createStreamingSession(this._instanceId, key, url, strategyNum, cacheStrategyNum);
+    const downloadModeNum = downloadMode === 'full' ? 1 : 0;
+
+    // No extra options → narrow legacy path (downloadMode + strategy only).
+    if (!options || Object.keys(options).length === 0) {
+      const sessionId = await this._nm.createStreamingSession(
+        this._instanceId, key, url, downloadModeNum, STRATEGY_MAP[cacheStrategy],
+      );
+      return { sessionId, key };
+    }
+
+    // Full per-request option bundle → makes the streamed video a first-class
+    // cache entry. Signed-URL resolution runs in JS (mirrors `get()`); the
+    // resolved URL is passed to native.
+    const { evictionGranularity, resolveSignedUrl, ...getOpts } = options;
+    let fetchUrl = url;
+    const resolver = resolveSignedUrl ?? this._configResolver;
+    if (resolver) {
+      const resolved = await resolver(options.cacheKey ?? key);
+      if (resolved?.url) fetchUrl = resolved.url;
+    }
+
+    const nativeOpts = serializeRequestOptions(getOpts as PutOptions);
+    // Streaming carries its strategy inside the options bundle. Always set it
+    // (defaulting to the positional `cacheStrategy`) so the native side flips
+    // `strategySet` and the session uses the intended strategy.
+    nativeOpts.strategy = STRATEGY_MAP[getOpts.strategy ?? cacheStrategy];
+    if (evictionGranularity) nativeOpts.evictionGranularity = evictionGranularity;
+
+    const sessionId = await this._nm.createStreamingSessionWithOptions(
+      this._instanceId, key, fetchUrl, downloadModeNum, nativeOpts,
+    );
     return { sessionId, key };
   }
 

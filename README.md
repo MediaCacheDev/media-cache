@@ -796,6 +796,12 @@ function VideoPlayer({ cache }) {
         url: "https://cdn.example.com/video.mp4",
         downloadMode: "progressive", // or "full"
         mimeType: 'video/mp4; codecs="avc1.42E01E"', // required for web MSE
+        // Streaming tier now takes the same get()-style options as <CachedVideo>:
+        // ttl / tags / headers / priority / retry / pinned / strategy make the
+        // streamed video a first-class cache entry (signed-URL resolution runs in
+        // JS — pass the resolved url). evictionGranularity: "chunk" | "video".
+        options: { ttl: 3600, tags: ["feed"], headers: { Authorization: "Bearer …" } },
+        evictionGranularity: "chunk",
       }}
       cacheInstanceId={cache.instanceId}
       controls
@@ -822,6 +828,16 @@ import { MediaCache } from "media-cache-react-native";
 
 const cache = await MediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 });
 const session = await cache.createStreamingSession("video-key", videoUrl, "progressive");
+
+// …or with the full get()-style option bundle (the streamed entry then honours
+// ttl/tags/headers/priority/retry/pinned + a per-call evictionGranularity):
+const authed = await cache.createStreamingSession("video-key", videoUrl, "progressive", {
+  ttl: 3600,
+  tags: ["feed"],
+  headers: { Authorization: "Bearer …" },
+  priority: "high",
+  evictionGranularity: "chunk",
+});
 
 // Query buffer state (all async — never blocks the JS thread)
 const ranges = await cache.getBufferedRanges("video-key"); // [{start, end}, ...]

@@ -21,6 +21,26 @@ struct StreamingConfig {
     DownloadMode downloadMode = DownloadMode::Progressive;
     /// Cache strategy for this streaming session. CacheOnly skips network fetches (offline mode).
     CacheStrategy cacheStrategy = CacheStrategy::CacheFirst;
+    /**
+     * Full per-request option bundle applied to the stream's cache entry and
+     * threaded into its range fetches — mirroring `cache.get()`'s `GetOptions`
+     * so a streamed video is a first-class entry. From it we apply:
+     *   - entry policy: `ttl`→`expiresAt`, `tags`, `pinned`, `priority`,
+     *     `credentials`, `requestHeaders`, `retry` (via
+     *     `applyRequestDefaultsToEntry`);
+     *   - fetch threading: `headers` + `retry` on every range request.
+     * `strategy` is taken from `cacheStrategy` above (not from here); the rest
+     * comes from this bundle. Default-constructed = no extra options (legacy
+     * behaviour, no entry policy beyond key/url).
+     */
+    GetOptions requestOptions;
+    /**
+     * Optional per-session eviction-granularity override ("chunk" | "video").
+     * Empty (default) = inherit the cache-level `videoChunking` default. Lets a
+     * caller pick per-video chunk-vs-whole eviction, matching the web
+     * `StreamOptions.evictionGranularity`.
+     */
+    std::string evictionGranularity;
 };
 
 class StreamingSession {

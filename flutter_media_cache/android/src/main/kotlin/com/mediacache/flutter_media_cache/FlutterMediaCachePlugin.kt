@@ -226,6 +226,36 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     )
                     result.success(sessionPtr)
                 }
+                "createSessionWithOptions" -> {
+                    // Full per-request option bundle, serialized like get(). The
+                    // wire `strategy` (from options) wins over `cacheStrategy`.
+                    // Signed-URL resolution ran in Dart; resolved url passed here.
+                    val includeQs = when (call.argument<Boolean>("includeQueryString")) {
+                        null -> -1; true -> 1; false -> 0
+                    }
+                    val sessionPtr = NativeBridge.createSessionOpts(
+                        call.long("cachePtr"),
+                        call.string("key"),
+                        call.string("url"),
+                        call.argument<Int>("downloadMode") ?: 0,
+                        call.argument<Int>("strategy") ?: (call.argument<Int>("cacheStrategy") ?: 0),
+                        call.argument<Number>("ttl")?.toLong() ?: -1L,
+                        call.argument<String>("cacheKey"),
+                        call.argument<Int>("ignoreServerHeaders") ?: 0,
+                        call.argument<List<String>>("tags")?.toTypedArray() ?: emptyArray(),
+                        call.argument<List<String>>("headerKeys")?.toTypedArray() ?: emptyArray(),
+                        call.argument<List<String>>("headerValues")?.toTypedArray() ?: emptyArray(),
+                        null,
+                        if (call.argument<Boolean>("pinned") == true) 1 else 0,
+                        includeQs,
+                        call.argument<String>("retryConfigJson"),
+                        call.argument<Int>("priority") ?: -1,
+                        null,
+                        null,
+                        call.argument<String>("evictionGranularity")
+                    )
+                    result.success(sessionPtr)
+                }
                 "destroySession" -> {
                     NativeBridge.destroySession(call.long("sessionPtr"))
                     result.success(null)

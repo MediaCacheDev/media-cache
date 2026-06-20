@@ -73,9 +73,14 @@
         NSString *url = src[@"url"];
         NSString *strategy = src[@"downloadMode"] ?: @"progressive";
         NSString *cacheStrategy = src[@"cacheStrategy"] ?: @"cache-first";
+        NSString *streamOptionsJson = [src[@"streamOptionsJson"] isKindOfClass:[NSString class]]
+            ? src[@"streamOptionsJson"] : nil;
+        NSString *evictionGranularity = [src[@"evictionGranularity"] isKindOfClass:[NSString class]]
+            ? src[@"evictionGranularity"] : nil;
         strongSelf.pendingSource = nil;
         if (key && url) {
-            [strongSelf setSourceWithKey:key url:url strategy:strategy cacheStrategy:cacheStrategy];
+            [strongSelf setSourceWithKey:key url:url strategy:strategy cacheStrategy:cacheStrategy
+                       streamOptionsJson:streamOptionsJson evictionGranularity:evictionGranularity];
         }
     });
 }
@@ -87,6 +92,12 @@
 }
 
 - (void)setSourceWithKey:(NSString *)key url:(NSString *)url strategy:(NSString *)strategy cacheStrategy:(NSString *)cacheStrategyStr {
+    [self setSourceWithKey:key url:url strategy:strategy cacheStrategy:cacheStrategyStr
+         streamOptionsJson:nil evictionGranularity:nil];
+}
+
+- (void)setSourceWithKey:(NSString *)key url:(NSString *)url strategy:(NSString *)strategy cacheStrategy:(NSString *)cacheStrategyStr
+       streamOptionsJson:(NSString *)streamOptionsJson evictionGranularity:(NSString *)evictionGranularity {
     [self tearDown];
 
     AVURLAsset *asset;
@@ -140,7 +151,9 @@
                                                                        key:key
                                                                originalURL:originalURL
                                                           downloadMode:prefetch
-                                                             cacheStrategy:cacheStrat];
+                                                             cacheStrategy:cacheStrat
+                                                         streamOptionsJson:streamOptionsJson
+                                                       evictionGranularity:evictionGranularity];
 
         asset = [AVURLAsset URLAssetWithURL:customURL options:nil];
         dispatch_queue_t loaderQueue = dispatch_queue_create("com.mediacache.rn.videoloader", DISPATCH_QUEUE_SERIAL);

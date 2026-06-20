@@ -30,6 +30,14 @@ class CreationOptions {
 
   String uri;
   Map<String, String> httpHeaders;
+  // media-cache streaming fields (hand-maintained in the generated codecs).
+  int? cachePtr;
+  int? downloadMode;
+  int? cacheStrategy;
+  // JSON bundle of the full per-request cache options for the streaming tier.
+  String? streamOptionsJson;
+  // Per-call eviction granularity ("chunk" | "video") for the streaming tier.
+  String? evictionGranularity;
 }
 
 class TexturePlayerIds {

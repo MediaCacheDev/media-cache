@@ -275,6 +275,18 @@ NS_SWIFT_NAME(cacheKey(forUrl:options:));
                             downloadMode:(int32_t)downloadMode
                                cacheStrategy:(int32_t)cacheStrategy;
 
+/// Streaming session with the full per-request option bundle. `options` may be
+/// nil (equivalent to the 4-arg variant). When `options` is non-nil its
+/// `strategy`/`strategySet` decide the cache strategy; the positional
+/// `cacheStrategy` is then ignored. `evictionGranularity` ("chunk" | "video" |
+/// nil) overrides the cache-level video-chunking default for this stream.
+- (MCStreamingSession *)createSessionWithKey:(NSString *)key
+                                         url:(NSString *)url
+                                downloadMode:(int32_t)downloadMode
+                               cacheStrategy:(int32_t)cacheStrategy
+                                     options:(nullable MCGetOptions *)options
+                         evictionGranularity:(nullable NSString *)evictionGranularity;
+
 - (void)markActive;
 - (int)runProactiveSweep;
 - (int)runIdleSweep;
