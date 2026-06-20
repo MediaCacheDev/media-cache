@@ -50,9 +50,9 @@ SPEC CHECKSUMS:
   CapacitorCordova: 8d93e14982f440181be7304aa9559ca631d77fff
   CapacitorFilesystem: 5b9aec35c0212bd0064e26d278c93e925864f212
   CapacitorMediaCache: c05ffa1e4839a3b54a2e7959d77065e9cd1b629b
-  CMediaCache: ad2c74e673edbc10a436a998b495a89feee907f9
+  CMediaCache: f1b6896e8236c1c78717c217746dd3c65815bf0c
   DemoPlugins: aa814c44ef0146cff856d6fd5d2bc574fb8fc740
-  MediaCacheKit: b55520993550c084b1e2495ef700bd2ff853b19a
+  MediaCacheKit: 3a153316ac7c92c4a4f1c3645ad9a8472c1f604a
 
 PODFILE CHECKSUM: cb45fd88cb226cfd571785326ede1089b805af1e
 

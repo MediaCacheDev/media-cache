@@ -129,6 +129,113 @@ void StreamingSession::requestForTime(double timeMs, double prefetchMs) {
     }
 }
 
+void StreamingSession::startPrefetch(int64_t prefetchBytes, int64_t prefetchSeconds) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (aborted_) return;
+        // CacheOnly = offline; never reach out to warm.
+        if (config_.cacheStrategy == CacheStrategy::CacheOnly) return;
+    }
+    // Explicit bytes win over seconds (mirrors the web `prefetchHead()` +
+    // `VideoPrefetchDefaults` precedence). Bytes need no metadata, so warm now.
+    if (prefetchBytes > 0) {
+        requestRange(0, prefetchBytes);
+        return;
+    }
+    if (prefetchSeconds <= 0) return;
+
+    // Seconds path: the core has no duration/moov yet, so probe the head, parse
+    // moov (fetching the trailing region for non-faststart files), then warm the
+    // N-second window via requestForTime — the same probe→prefetch sequence the
+    // web `cache.stream()` runs (just async, since createStreamingSession is sync).
+    const int64_t probeEnd = std::max<int64_t>(config_.probeSize, 64 * 1024);
+    std::weak_ptr<StreamingSession> weak = weak_from_this();
+    downloads_.downloadMissing(
+        key_, url_, 0, probeEnd, DownloadPriority::High, nullptr,
+        [weak, prefetchSeconds](const DownloadResult& res) {
+            auto self = weak.lock();
+            if (!self || !res.success) return;
+            self->onHeadProbed(prefetchSeconds, res.totalSize);
+        },
+        config_.requestOptions.headers, config_.requestOptions.retry);
+}
+
+void StreamingSession::onHeadProbed(int64_t prefetchSeconds, int64_t totalSize) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (aborted_) return;
+        if (totalSize > 0) totalSize_ = totalSize;
+    }
+    const int64_t probeEnd = std::max<int64_t>(config_.probeSize, 64 * 1024);
+    auto head = store_.readRange(key_, 0, probeEnd);
+    if (!head || head->size() < 8) return;
+
+    Mp4Layout layout = detectLayout(head->data(), head->size());
+
+    if (layout.moov.has_value()) {
+        const int64_t mOff = layout.moov->offset;
+        const int64_t mSize = layout.moov->size;
+        if (mSize > 0 && mOff + mSize <= static_cast<int64_t>(head->size())) {
+            // Faststart with a small moov: it's already in the head buffer.
+            applyTracksAndWarm(prefetchSeconds,
+                               parseMoov(head->data() + mOff, static_cast<size_t>(mSize)));
+        } else if (mSize > 0) {
+            // moov location known but past the head — fetch it precisely.
+            fetchMoovRange(prefetchSeconds, mOff, mSize);
+        }
+        return;
+    }
+
+    // No moov in the head → likely non-faststart (moov trails mdat). Fetch the
+    // region after mdat (which holds moov + minor trailing boxes) and locate it.
+    int64_t total;
+    { std::lock_guard<std::mutex> lock(mutex_); total = totalSize_; }
+    if (layout.mdat.has_value() && total > 0) {
+        const int64_t mdatEnd = layout.mdat->offset + layout.mdat->size;
+        if (mdatEnd > 0 && mdatEnd < total) {
+            fetchMoovRange(prefetchSeconds, mdatEnd, total - mdatEnd);
+        }
+    }
+}
+
+void StreamingSession::fetchMoovRange(int64_t prefetchSeconds, int64_t start, int64_t len) {
+    if (len <= 0) return;
+    std::weak_ptr<StreamingSession> weak = weak_from_this();
+    downloads_.downloadMissing(
+        key_, url_, start, start + len, DownloadPriority::High, nullptr,
+        [weak, prefetchSeconds, start, len](const DownloadResult& res) {
+            auto self = weak.lock();
+            if (!self || !res.success) return;
+            auto buf = self->store_.readRange(self->key_, start, start + len);
+            if (!buf || buf->size() < 8) return;
+            // The fetched range starts on a box boundary, so detectLayout finds
+            // moov within it (offset relative to the buffer).
+            Mp4Layout layout = detectLayout(buf->data(), buf->size());
+            if (!layout.moov.has_value()) return;
+            const int64_t mOff = layout.moov->offset;
+            const int64_t mSize = layout.moov->size;
+            if (mSize <= 0 || mOff + mSize > static_cast<int64_t>(buf->size())) return;
+            self->applyTracksAndWarm(
+                prefetchSeconds,
+                parseMoov(buf->data() + mOff, static_cast<size_t>(mSize)));
+        },
+        config_.requestOptions.headers, config_.requestOptions.retry);
+}
+
+void StreamingSession::applyTracksAndWarm(int64_t prefetchSeconds,
+                                          std::vector<Mp4TrackInfo> tracks) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (aborted_) return;
+        if (!tracks.empty()) {
+            tracks_ = std::move(tracks);
+            probed_ = true;
+        }
+    }
+    // Keyframe-aware warm of the first N seconds, reusing the seek path.
+    requestForTime(0, static_cast<double>(prefetchSeconds) * 1000.0);
+}
+
 bool StreamingSession::hasRange(int64_t start, int64_t end) const {
     std::lock_guard<std::mutex> lock(mutex_);
     RangeMap rm = store_.getRangeMap(key_);

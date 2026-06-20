@@ -485,6 +485,9 @@ mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const cha
         config.cacheStrategy = config.requestOptions.strategySet
             ? config.requestOptions.strategy
             : intToStrategy(cache_strategy);
+        // Per-session head-prefetch override (0 = unset → cache-level default).
+        config.prefetchBytes = options->prefetch_bytes;
+        config.prefetchSeconds = options->prefetch_seconds;
     } else {
         config.cacheStrategy = intToStrategy(cache_strategy);
     }

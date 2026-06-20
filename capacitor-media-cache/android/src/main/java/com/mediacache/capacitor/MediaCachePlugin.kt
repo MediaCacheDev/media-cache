@@ -933,7 +933,9 @@ class MediaCachePlugin : Plugin() {
                 mapPriority(reqOpts.optString("priority", "normal")).value,
                 /* credentials */ null,
                 /* version */ null,
-                call.getString("evictionGranularity")
+                call.getString("evictionGranularity"),
+                reqOpts.optLong("prefetchBytes", 0L),
+                reqOpts.optLong("prefetchSeconds", 0L)
             )
         }
         val sessionId = genId("session")
@@ -1413,6 +1415,8 @@ class MediaCachePlugin : Plugin() {
             includeQueryString = includeQs,
             retry = parseRetryConfig(opts.optJSONObject("retry")),
             priority = mapPriority(opts.optString("priority", "normal")),
+            prefetchBytes = opts.optLong("prefetchBytes", 0L),
+            prefetchSeconds = opts.optLong("prefetchSeconds", 0L),
         )
     }
 

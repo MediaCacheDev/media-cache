@@ -106,7 +106,8 @@ object NativeBridge {
         pinned: Int, includeQueryString: Int,
         retryConfigJson: String?, priority: Int,
         credentials: String?, version: String?,
-        evictionGranularity: String?
+        evictionGranularity: String?,
+        prefetchBytes: Long, prefetchSeconds: Long
     ): Long
     external fun destroySession(sessionPtr: Long)
     external fun sessionRequestRange(sessionPtr: Long, start: Long, end: Long)

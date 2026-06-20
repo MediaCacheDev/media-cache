@@ -116,6 +116,18 @@ static mediacache::GetOptions MCGetOptionsFromJson(NSString *json,
             if (evictionGranularity.length > 0) {
                 sc.evictionGranularity = std::string(evictionGranularity.UTF8String);
             }
+            // Per-session head-prefetch (mirrors web cache.stream()'s prefetchBytes/
+            // prefetchSeconds). Parsed off the same bundle and set on StreamingConfig.
+            if (streamOptionsJson.length > 0) {
+                NSData *d = [streamOptionsJson dataUsingEncoding:NSUTF8StringEncoding];
+                id obj = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+                if ([obj isKindOfClass:[NSDictionary class]]) {
+                    NSNumber *pb = obj[@"prefetchBytes"];
+                    if ([pb isKindOfClass:[NSNumber class]]) sc.prefetchBytes = pb.longLongValue;
+                    NSNumber *ps = obj[@"prefetchSeconds"];
+                    if ([ps isKindOfClass:[NSNumber class]]) sc.prefetchSeconds = ps.longLongValue;
+                }
+            }
         }
         _session = cache->createStreamingSession(
             std::string(key.UTF8String), std::string(originalURL.absoluteString.UTF8String), sc);

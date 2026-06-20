@@ -134,6 +134,11 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 @property (nonatomic) int strategySet;
 /// `1` = caller explicitly chose `priority` (overrides entry-stored default).
 @property (nonatomic) int prioritySet;
+/// Per-session head-prefetch for streaming (mirrors web cache.stream()'s
+/// prefetchBytes/prefetchSeconds). 0 = no per-session prefetch → fall back to
+/// the cache-level VideoPrefetchDefaults. Explicit bytes win over seconds.
+@property (nonatomic) int64_t prefetchBytes;
+@property (nonatomic) int64_t prefetchSeconds;
 @end
 
 @interface MCStreamingSession : NSObject

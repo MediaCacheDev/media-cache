@@ -622,6 +622,8 @@ class MediaCacheChannel {
       if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
       if (evictionGranularity != null && evictionGranularity.isNotEmpty)
         'evictionGranularity': evictionGranularity,
+      if (opts.prefetchBytes != 0) 'prefetchBytes': opts.prefetchBytes,
+      if (opts.prefetchSeconds != 0) 'prefetchSeconds': opts.prefetchSeconds,
     }) ?? 0;
   }
 

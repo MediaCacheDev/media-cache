@@ -252,7 +252,9 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.argument<Int>("priority") ?: -1,
                         null,
                         null,
-                        call.argument<String>("evictionGranularity")
+                        call.argument<String>("evictionGranularity"),
+                        call.argument<Number>("prefetchBytes")?.toLong() ?: 0L,
+                        call.argument<Number>("prefetchSeconds")?.toLong() ?: 0L
                     )
                     result.success(sessionPtr)
                 }

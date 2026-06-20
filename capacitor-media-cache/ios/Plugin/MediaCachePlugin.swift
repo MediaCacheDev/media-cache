@@ -921,7 +921,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     pinned: opts["pinned"] as? Bool ?? false,
                     includeQueryString: opts["includeQueryString"] as? Bool,
                     retry: parseRetryConfig(opts["retry"]),
-                    priority: mapPriority(opts["priority"] as? String ?? "normal")
+                    priority: mapPriority(opts["priority"] as? String ?? "normal"),
+                    prefetchBytes: (opts["prefetchBytes"] as? NSNumber)?.int64Value ?? 0,
+                    prefetchSeconds: (opts["prefetchSeconds"] as? NSNumber)?.int64Value ?? 0
                 ),
                 evictionGranularity: evictionGranularity
             )
@@ -1029,7 +1031,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                 pinned: opts["pinned"] as? Bool ?? false,
                 includeQueryString: opts["includeQueryString"] as? Bool,
                 retry: parseRetryConfig(opts["retry"]),
-                priority: mapPriority(opts["priority"] as? String ?? "normal")
+                priority: mapPriority(opts["priority"] as? String ?? "normal"),
+                prefetchBytes: (opts["prefetchBytes"] as? NSNumber)?.int64Value ?? 0,
+                prefetchSeconds: (opts["prefetchSeconds"] as? NSNumber)?.int64Value ?? 0
             )
         }
         NSLog("[MediaCache] createPlayer playerPosition=%@ isBehind=%@",

@@ -1500,6 +1500,11 @@ RCT_EXPORT_METHOD(createStreamingSessionWithOptions:(double)instanceId
                 sc.evictionGranularity = eg.UTF8String;
             }
 
+            NSNumber *pb = options[@"prefetchBytes"];
+            if ([pb isKindOfClass:[NSNumber class]]) sc.prefetchBytes = pb.longLongValue;
+            NSNumber *ps = options[@"prefetchSeconds"];
+            if ([ps isKindOfClass:[NSNumber class]]) sc.prefetchSeconds = ps.longLongValue;
+
             auto session = cache->createStreamingSession(
                 std::string(key.UTF8String), std::string(url.UTF8String), sc);
 

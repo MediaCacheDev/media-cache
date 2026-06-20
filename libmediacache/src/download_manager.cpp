@@ -707,6 +707,7 @@ void DownloadManager::downloadMissing(const std::string& key, const std::string&
 
     auto remaining = std::make_shared<std::atomic<int>>(static_cast<int>(missing.size()));
     auto totalBytes = std::make_shared<std::atomic<int64_t>>(0);
+    auto resourceSize = std::make_shared<std::atomic<int64_t>>(-1);
     auto anyFailed = std::make_shared<std::atomic<bool>>(false);
     auto lastError = std::make_shared<std::string>();
     auto errorMtx = std::make_shared<std::mutex>();
@@ -723,6 +724,10 @@ void DownloadManager::downloadMissing(const std::string& key, const std::string&
 
         auto subComplete = [=](const DownloadResult& sub) {
             totalBytes->fetch_add(sub.bytesDownloaded);
+            // Surface the resource's full size (parsed from Content-Range on a
+            // 206) up to the aggregate result so callers that probe a head can
+            // learn the total without a separate HEAD request.
+            if (sub.totalSize > 0) resourceSize->store(sub.totalSize);
             if (!sub.success) {
                 anyFailed->store(true);
                 std::lock_guard<std::mutex> lk(*errorMtx);
@@ -734,6 +739,7 @@ void DownloadManager::downloadMissing(const std::string& key, const std::string&
                     result.key = key;
                     result.success = !anyFailed->load();
                     result.bytesDownloaded = totalBytes->load();
+                    result.totalSize = resourceSize->load();
                     if (!result.success) {
                         std::lock_guard<std::mutex> lk(*errorMtx);
                         result.errorMessage = *lastError;

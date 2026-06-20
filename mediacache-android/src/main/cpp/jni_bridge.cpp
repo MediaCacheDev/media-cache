@@ -913,7 +913,8 @@ Java_com_mediacache_NativeBridge_createSessionOpts(
         jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
         jobject resolver, jint pinned, jint includeQueryString,
         jstring retryConfigJson, jint priority,
-        jstring credentials, jstring version, jstring evictionGranularity) {
+        jstring credentials, jstring version, jstring evictionGranularity,
+        jlong prefetchBytes, jlong prefetchSeconds) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
@@ -945,6 +946,9 @@ Java_com_mediacache_NativeBridge_createSessionOpts(
     if (evictionGranularity) {
         config.evictionGranularity = jstringToString(env, evictionGranularity);
     }
+
+    config.prefetchBytes = prefetchBytes;
+    config.prefetchSeconds = prefetchSeconds;
 
     auto session = cache->createStreamingSession(k, u, config);
 

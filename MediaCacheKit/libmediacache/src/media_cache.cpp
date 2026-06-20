@@ -562,8 +562,22 @@ std::shared_ptr<StreamingSession> MediaCache::createStreamingSession(
         }
     }
 
-    return std::make_shared<StreamingSession>(
+    auto session = std::make_shared<StreamingSession>(
         key, resolvedUrl, *store_, *downloads_, *events_, config);
+
+    // Auto-warm the head, mirroring web `cache.stream()`: a per-session prefetch
+    // overrides the cache-level `VideoPrefetchDefaults`; explicit bytes win over
+    // seconds. The session resolves seconds→bytes itself (probe + parse moov)
+    // since duration metadata isn't known at creation time.
+    int64_t effBytes = config.prefetchBytes > 0
+        ? config.prefetchBytes
+        : config_.videoPrefetch.prefetchBytes;
+    int64_t effSeconds = config.prefetchSeconds > 0
+        ? config.prefetchSeconds
+        : config_.videoPrefetch.prefetchSeconds;
+    session->startPrefetch(effBytes, effSeconds);
+
+    return session;
 }
 
 std::optional<std::vector<uint8_t>> MediaCache::readBlocking(

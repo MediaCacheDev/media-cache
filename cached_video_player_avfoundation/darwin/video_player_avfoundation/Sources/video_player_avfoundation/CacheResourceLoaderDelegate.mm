@@ -153,6 +153,10 @@ static os_log_t mcLog(void) {
             opts.header_values = headerValues;
             opts.header_count = n;
         }
+        NSNumber *pfBytes = dict[@"prefetchBytes"];
+        if ([pfBytes isKindOfClass:[NSNumber class]]) opts.prefetch_bytes = pfBytes.longLongValue;
+        NSNumber *pfSeconds = dict[@"prefetchSeconds"];
+        if ([pfSeconds isKindOfClass:[NSNumber class]]) opts.prefetch_seconds = pfSeconds.longLongValue;
     }
 
     const char *egC = (eg.length > 0) ? eg.UTF8String : NULL;

@@ -523,6 +523,15 @@ export interface StreamingSessionOptions extends GetOptions {
    * Empty/undefined inherits the cache-level `videoChunking` default.
    */
   evictionGranularity?: 'chunk' | 'video';
+  /**
+   * Initial head-prefetch warmed at session creation, mirroring web
+   * `cache.stream()`'s `prefetchBytes`/`prefetchSeconds`. Omitted/0 = no
+   * per-session prefetch → fall back to the cache-level video prefetch
+   * defaults. Explicit `prefetchBytes` wins over `prefetchSeconds`; seconds
+   * are resolved natively (probe + moov) so they work even on a cold cache.
+   */
+  prefetchBytes?: number;
+  prefetchSeconds?: number;
 }
 
 /** Serialized config passed to the native create() call. */

@@ -44,7 +44,9 @@ internal fun createStreamingSessionNative(
         o.priority.value,
         /* credentials */ null,
         /* version */ null,
-        evictionGranularity
+        evictionGranularity,
+        o.prefetchBytes,
+        o.prefetchSeconds
     )
 }
 

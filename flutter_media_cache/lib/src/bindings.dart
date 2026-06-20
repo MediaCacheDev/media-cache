@@ -144,6 +144,14 @@ final class McGetOptions extends Struct {
   /// 1 if the caller explicitly set `priority`; 0 = leave at "unset".
   @Int32()
   external int prioritySet;
+  /// Per-session streaming head-prefetch (mirrors web `cache.stream()`'s
+  /// prefetchBytes/prefetchSeconds). Consumed only by `mc_create_session_opts`.
+  /// `0` = no per-session prefetch → cache-level `VideoPrefetchDefaults`.
+  /// Must stay last to keep the struct layout matching the C header exactly.
+  @Int64()
+  external int prefetchBytes;
+  @Int64()
+  external int prefetchSeconds;
 }
 
 // ── mc_put ────────────────────────────────────────────────────────────────

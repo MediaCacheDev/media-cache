@@ -41,9 +41,18 @@ struct StreamingConfig {
      * `StreamOptions.evictionGranularity`.
      */
     std::string evictionGranularity;
+    /**
+     * Per-session initial head-prefetch, mirroring web `cache.stream()`'s
+     * `prefetchHead()`: warmed automatically at session creation. `0` = unset →
+     * fall back to the cache-level `VideoPrefetchDefaults`. Explicit bytes win
+     * over seconds. Bytes warm immediately; seconds trigger a probe→parse-moov→
+     * resolve→warm continuation (the core has no duration metadata up front).
+     */
+    int64_t prefetchBytes = 0;
+    int64_t prefetchSeconds = 0;
 };
 
-class StreamingSession {
+class StreamingSession : public std::enable_shared_from_this<StreamingSession> {
 public:
     StreamingSession(const std::string& key, const std::string& url,
                      RangeStore& store, DownloadManager& downloads,
@@ -59,6 +68,15 @@ public:
     double getBufferedPercent() const;
     void requestForTime(double timeMs, double prefetchMs = 0);
     void requestRange(int64_t start, int64_t end);
+
+    /**
+     * Auto-warm the head at session creation, mirroring web `cache.stream()`.
+     * `prefetchBytes` warms `[0, prefetchBytes)` immediately; otherwise
+     * `prefetchSeconds` kicks an async probe→parse-moov→resolve→warm
+     * continuation. Both `0` (or CacheOnly strategy / aborted) = no-op.
+     * Safe to call once, right after construction (uses shared_from_this).
+     */
+    void startPrefetch(int64_t prefetchBytes, int64_t prefetchSeconds);
     bool hasRange(int64_t start, int64_t end) const;
     std::optional<std::vector<uint8_t>> readRange(int64_t start, int64_t end);
     bool isComplete() const;
@@ -76,6 +94,11 @@ public:
     void setSupportsRanges(bool supports);
 
 private:
+    // Seconds-prefetch continuation steps (run on download-worker threads).
+    void onHeadProbed(int64_t prefetchSeconds, int64_t totalSize);
+    void fetchMoovRange(int64_t prefetchSeconds, int64_t start, int64_t len);
+    void applyTracksAndWarm(int64_t prefetchSeconds, std::vector<Mp4TrackInfo> tracks);
+
     std::string key_;
     std::string url_;
     RangeStore& store_;

@@ -581,6 +581,13 @@ class GetOptions {
   /// normal/low/background ones. Default: [DownloadPriority.normal].
   /// Added in Bucket B5 (April 2026) to close the field-set parity gap.
   final DownloadPriority priority;
+  /// Per-session streaming head-prefetch, mirroring web `cache.stream()`'s
+  /// `prefetchBytes`/`prefetchSeconds`. Applied only when creating a streaming
+  /// session (ignored by `get`/`put`). `0` = no per-session prefetch → fall
+  /// back to the cache-level video prefetch defaults. Explicit bytes win over
+  /// seconds; seconds are resolved natively (probe + moov) on a cold cache.
+  final int prefetchBytes;
+  final int prefetchSeconds;
 
   const GetOptions({
     this.strategy = CacheStrategy.cacheFirst,
@@ -594,6 +601,8 @@ class GetOptions {
     this.retry,
     this.pinned = false,
     this.priority = DownloadPriority.normal,
+    this.prefetchBytes = 0,
+    this.prefetchSeconds = 0,
   });
 }
 

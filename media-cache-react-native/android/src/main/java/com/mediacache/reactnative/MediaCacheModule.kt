@@ -983,6 +983,10 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val version = if (options.hasKey("version")) options.getString("version") else null
                 val evictionGranularity =
                     if (options.hasKey("evictionGranularity")) options.getString("evictionGranularity") else null
+                val prefetchBytes =
+                    if (options.hasKey("prefetchBytes")) options.getDouble("prefetchBytes").toLong() else 0L
+                val prefetchSeconds =
+                    if (options.hasKey("prefetchSeconds")) options.getDouble("prefetchSeconds").toLong() else 0L
 
                 // Signed-URL resolution runs in JS (resolved URL passed as `url`),
                 // matching the get() path — so no resolver is sent across the bridge.
@@ -991,7 +995,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     strategy, ttl, cacheKey, ignoreServerHeaders,
                     tags, headerKeys.toTypedArray(), headerValues.toTypedArray(),
                     /* resolver */ null, pinned, includeQueryString,
-                    retryConfigJson, priority, credentials, version, evictionGranularity
+                    retryConfigJson, priority, credentials, version, evictionGranularity,
+                    prefetchBytes, prefetchSeconds
                 )
                 val id = synchronized(this) {
                     val id = nextSessionId++

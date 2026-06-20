@@ -1236,6 +1236,8 @@ class MediaCache {
       }
       optsPtr.ref.retryConfigJson = retryJsonPtr;
       optsPtr.ref.priority = opts.priority.value;
+      optsPtr.ref.prefetchBytes = opts.prefetchBytes;
+      optsPtr.ref.prefetchSeconds = opts.prefetchSeconds;
 
       if (evictionGranularity != null && evictionGranularity.isNotEmpty) {
         egPtr = evictionGranularity.toNativeUtf8();

@@ -407,6 +407,14 @@ data class GetOptions(
      * [CacheConfig.retry] via shallow-merge in the native layer.
      */
     val retry: RetryConfig? = null,
+    /**
+     * Per-session head-prefetch for streaming, mirroring web `cache.stream()`'s
+     * `prefetchBytes`/`prefetchSeconds`. Applied only when creating a streaming
+     * session; `0`/`null` = no per-session prefetch → fall back to the
+     * cache-level `VideoPrefetchDefaults`. Explicit bytes win over seconds.
+     */
+    val prefetchBytes: Long = 0L,
+    val prefetchSeconds: Long = 0L,
 ) {
     companion object {
         /**
@@ -453,6 +461,8 @@ data class GetOptions(
                     includeQueryString = includeQs,
                     priority = priority,
                     retry = if (o.has("retryConfigJson")) RetryConfig.fromJsonString(o.getString("retryConfigJson")) else null,
+                    prefetchBytes = o.optLong("prefetchBytes", 0L),
+                    prefetchSeconds = o.optLong("prefetchSeconds", 0L),
                 )
             } catch (e: Exception) {
                 null

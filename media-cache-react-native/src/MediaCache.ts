@@ -208,6 +208,8 @@ export function serializeStreamOptions(
     bundle.includeQueryString = getOpts.includeQueryString;
   }
   if (getOpts.retry) bundle.retryConfigJson = JSON.stringify(getOpts.retry);
+  if (getOpts.prefetchBytes) bundle.prefetchBytes = getOpts.prefetchBytes;
+  if (getOpts.prefetchSeconds) bundle.prefetchSeconds = getOpts.prefetchSeconds;
   return { streamOptionsJson: JSON.stringify(bundle), evictionGranularity };
 }
 
@@ -750,6 +752,8 @@ export class MediaCache {
     // `strategySet` and the session uses the intended strategy.
     nativeOpts.strategy = STRATEGY_MAP[getOpts.strategy ?? cacheStrategy];
     if (evictionGranularity) nativeOpts.evictionGranularity = evictionGranularity;
+    if (getOpts.prefetchBytes) nativeOpts.prefetchBytes = getOpts.prefetchBytes;
+    if (getOpts.prefetchSeconds) nativeOpts.prefetchSeconds = getOpts.prefetchSeconds;
 
     const sessionId = await this._nm.createStreamingSessionWithOptions(
       this._instanceId, key, fetchUrl, downloadModeNum, nativeOpts,

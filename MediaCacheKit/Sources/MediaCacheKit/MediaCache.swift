@@ -491,6 +491,13 @@ public struct GetOptions: Sendable {
     /// queue ahead of normal/low/background ones. Default: ``DownloadPriority/normal``.
     /// Added in Bucket B5 (April 2026) to close the field-set parity gap.
     public let priority: DownloadPriority
+    /// Per-session head-prefetch for streaming sessions, mirroring web
+    /// `cache.stream()`'s `prefetchBytes`/`prefetchSeconds`. Applied only when
+    /// creating a streaming session (ignored by `get`/`put`). `0` = no
+    /// per-session prefetch → fall back to the cache-level `VideoPrefetchDefaults`.
+    /// Explicit bytes win over seconds.
+    public let prefetchBytes: Int64
+    public let prefetchSeconds: Int64
 
     public init(
         strategy: CacheStrategy = .cacheFirst,
@@ -503,7 +510,9 @@ public struct GetOptions: Sendable {
         pinned: Bool = false,
         includeQueryString: Bool? = nil,
         retry: RetryConfig? = nil,
-        priority: DownloadPriority = .normal
+        priority: DownloadPriority = .normal,
+        prefetchBytes: Int64 = 0,
+        prefetchSeconds: Int64 = 0
     ) {
         self.strategy = strategy
         self.ttl = ttl
@@ -516,6 +525,8 @@ public struct GetOptions: Sendable {
         self.includeQueryString = includeQueryString
         self.retry = retry
         self.priority = priority
+        self.prefetchBytes = prefetchBytes
+        self.prefetchSeconds = prefetchSeconds
     }
 }
 
@@ -1491,6 +1502,8 @@ public final class MediaCache: @unchecked Sendable {
         }
         mcOpts.retryConfigJson = options.retry?.toJsonString()
         mcOpts.priority = Int32(options.priority.rawValue)
+        mcOpts.prefetchBytes = options.prefetchBytes
+        mcOpts.prefetchSeconds = options.prefetchSeconds
         if let resolver = options.resolveSignedUrl {
             mcOpts.resolveSignedUrl = { key in
                 bridgeAsyncResolver(resolver, key: key)

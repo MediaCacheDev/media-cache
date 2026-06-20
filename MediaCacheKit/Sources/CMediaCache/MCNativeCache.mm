@@ -687,6 +687,10 @@ toNativeListener(MCEventHandler handler) {
     if (evictionGranularity && evictionGranularity.length > 0) {
         sc.evictionGranularity = std::string(evictionGranularity.UTF8String);
     }
+    if (options) {
+        sc.prefetchBytes = options.prefetchBytes;
+        sc.prefetchSeconds = options.prefetchSeconds;
+    }
     auto session = _cache->createStreamingSession(
         std::string(key.UTF8String), std::string(url.UTF8String), sc);
     return [[MCStreamingSession alloc] initWithSession:session];

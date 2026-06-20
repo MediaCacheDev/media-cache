@@ -156,6 +156,13 @@ typedef struct {
     const char* _Nullable version;      /* version stamp persisted on entry; NULL = unset */
     int strategy_set;             /* 1 = `strategy` is explicit (overrides entry-stored) */
     int priority_set;             /* 1 = `priority` is explicit (overrides entry-stored) */
+    /* Per-session head-prefetch override for streaming. Consumed only by
+       `mc_create_session_opts` (ignored by mc_get/mc_put). 0 = unset → fall
+       back to the cache-level VideoPrefetchDefaults (mc_config_t.prefetch_*).
+       Explicit bytes win over seconds; both mirror web `cache.stream()`'s
+       prefetchHead. Seconds resolve lazily inside the session (probe + moov). */
+    int64_t prefetch_bytes;
+    int64_t prefetch_seconds;
 } mc_get_options_t;
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);

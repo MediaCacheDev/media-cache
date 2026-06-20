@@ -443,6 +443,15 @@ export interface GetOptions {
    * (April 2026) to close the field-set parity gap.
    */
   priority?: DownloadPriority;
+  /**
+   * Streaming-only: initial head-prefetch warmed at session creation, mirroring
+   * web `cache.stream()`'s `prefetchBytes`/`prefetchSeconds`. Ignored by
+   * `get`/`put`. Omitted/0 = fall back to the cache-level video prefetch
+   * defaults. Explicit `prefetchBytes` wins over `prefetchSeconds`; seconds are
+   * resolved natively (probe + moov) so they work even on a cold cache.
+   */
+  prefetchBytes?: number;
+  prefetchSeconds?: number;
 }
 
 /**

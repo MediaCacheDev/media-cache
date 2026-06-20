@@ -180,6 +180,8 @@ class CachedVideoPlayerController extends ChangeNotifier {
       if (opts.includeQueryString != null)
         'includeQueryString': opts.includeQueryString,
       if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
+      if (opts.prefetchBytes != 0) 'prefetchBytes': opts.prefetchBytes,
+      if (opts.prefetchSeconds != 0) 'prefetchSeconds': opts.prefetchSeconds,
     };
     return jsonEncode(map);
   }
