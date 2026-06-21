@@ -28,6 +28,8 @@ import com.mediacache.NativeCustomEvictionPolicy
 import com.mediacache.ProactiveSweepConfig
 import com.mediacache.RetryConfig
 import com.mediacache.VideoChunkingConfig
+import com.mediacache.VideoDownloadMode
+import com.mediacache.VideoPrefetchConfig
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -300,6 +302,13 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                         defaultEvictionGranularity = config.getString("videoChunkDefaultEvictionGranularity") ?: "video",
                         defaultStorageMode = if (config.hasKey("videoDefaultStorageMode")) config.getString("videoDefaultStorageMode") ?: "sparse" else "sparse",
                         segmentSizeBytes = if (config.hasKey("videoSegmentSizeBytes")) config.getDouble("videoSegmentSizeBytes").toLong() else 0L,
+                    ),
+                    videoPrefetch = VideoPrefetchConfig(
+                        downloadMode = if (config.getString("videoDefaultDownloadMode") == "full")
+                            VideoDownloadMode.FULL else VideoDownloadMode.PROGRESSIVE,
+                        prefetchBytes = if (config.hasKey("videoPrefetchBytes")) config.getDouble("videoPrefetchBytes").toLong() else 0L,
+                        prefetchSeconds = if (config.hasKey("videoPrefetchSeconds")) config.getDouble("videoPrefetchSeconds").toLong() else 0L,
+                        fetchAheadSeconds = if (config.hasKey("videoFetchAheadSeconds")) config.getDouble("videoFetchAheadSeconds").toLong() else 0L,
                     ),
                     includeQueryString = includeQueryString,
                     plugins = plugins,
@@ -991,6 +1000,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     if (options.hasKey("prefetchSeconds")) options.getDouble("prefetchSeconds").toLong() else 0L
                 val videoStorageMode =
                     if (options.hasKey("videoStorageMode")) options.getString("videoStorageMode") else null
+                val fetchAheadSeconds =
+                    if (options.hasKey("fetchAheadSeconds")) options.getDouble("fetchAheadSeconds").toLong() else 0L
 
                 // Signed-URL resolution runs in JS (resolved URL passed as `url`),
                 // matching the get() path — so no resolver is sent across the bridge.
@@ -1000,7 +1011,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     tags, headerKeys.toTypedArray(), headerValues.toTypedArray(),
                     /* resolver */ null, pinned, includeQueryString,
                     retryConfigJson, priority, credentials, version, evictionGranularity,
-                    prefetchBytes, prefetchSeconds, videoStorageMode
+                    prefetchBytes, prefetchSeconds, videoStorageMode, fetchAheadSeconds
                 )
                 val id = synchronized(this) {
                     val id = nextSessionId++
@@ -1067,6 +1078,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     if (options.hasKey("prefetchSeconds")) options.getDouble("prefetchSeconds").toLong() else 0L
                 val videoStorageMode =
                     if (options.hasKey("videoStorageMode")) options.getString("videoStorageMode") else null
+                val fetchAheadSeconds =
+                    if (options.hasKey("fetchAheadSeconds")) options.getDouble("fetchAheadSeconds").toLong() else 0L
 
                 NativeBridge.prefetchStream(
                     ptr, key, url,
@@ -1076,7 +1089,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     retryConfigJson, priority, credentials, version, evictionGranularity,
                     if (bytes > 0.0) bytes.toLong() else optBytes,
                     if (seconds > 0.0) seconds.toLong() else optSeconds,
-                    videoStorageMode
+                    videoStorageMode, fetchAheadSeconds
                 )
                 promise.resolve(null)
             } catch (e: Exception) {

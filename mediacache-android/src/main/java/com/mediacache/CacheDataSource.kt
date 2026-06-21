@@ -24,12 +24,13 @@ private const val TAG = "CacheDataSource"
  */
 internal fun createStreamingSessionNative(
     nativeCachePtr: Long, key: String, url: String, downloadMode: Int,
-    cacheStrategy: CacheStrategy, options: GetOptions?, evictionGranularity: String?
+    cacheStrategy: CacheStrategy, options: StreamingSessionOptions?, evictionGranularity: String?
 ): Long {
     if (options == null && evictionGranularity == null) {
         return NativeBridge.createSession(nativeCachePtr, key, url, downloadMode, cacheStrategy.value)
     }
-    val o = options ?: GetOptions(strategy = cacheStrategy)
+    val opts = options ?: StreamingSessionOptions(request = GetOptions(strategy = cacheStrategy))
+    val o = opts.request
     return NativeBridge.createSessionOpts(
         nativeCachePtr, key, url, downloadMode,
         o.strategy.value, o.ttl ?: -1L,
@@ -44,10 +45,11 @@ internal fun createStreamingSessionNative(
         o.priority.value,
         /* credentials */ null,
         /* version */ null,
-        evictionGranularity,
-        o.prefetchBytes,
-        o.prefetchSeconds,
-        o.videoStorageMode
+        evictionGranularity ?: opts.evictionGranularity,
+        opts.prefetchBytes,
+        opts.prefetchSeconds,
+        opts.videoStorageMode,
+        opts.fetchAheadSeconds
     )
 }
 
@@ -56,8 +58,8 @@ class CacheDataSourceFactory @JvmOverloads constructor(
     private val nativeCachePtr: Long,
     private val downloadMode: VideoDownloadMode = VideoDownloadMode.FULL,
     private val cacheStrategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
-    /** Optional per-request option bundle applied to the streamed entry. */
-    private val streamOptions: GetOptions? = null,
+    /** Optional per-session streaming option bundle applied to the streamed entry. */
+    private val streamOptions: StreamingSessionOptions? = null,
     /** Optional per-call eviction granularity ("chunk" | "video"). */
     private val evictionGranularity: String? = null
 ) : DataSource.Factory {
@@ -109,8 +111,8 @@ class CacheDataSource(
     private val downloadMode: VideoDownloadMode = VideoDownloadMode.FULL,
     private val cacheStrategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
     private val factory: CacheDataSourceFactory? = null,
-    /** Optional per-request option bundle applied to the streamed entry. */
-    private val streamOptions: GetOptions? = null,
+    /** Optional per-session streaming option bundle applied to the streamed entry. */
+    private val streamOptions: StreamingSessionOptions? = null,
     /** Optional per-call eviction granularity ("chunk" | "video"). */
     private val evictionGranularity: String? = null
 ) : BaseDataSource(/* isNetwork= */ true) {
@@ -127,6 +129,11 @@ class CacheDataSource(
     private var requestedUpTo = 0L
     private var effectiveWindowBytes = DEFAULT_WINDOW_BYTES
 
+    // Sliding fetch-ahead window in ms. Per-session `fetchAheadSeconds` overrides
+    // the unified 10s default. Drives `effectiveWindowBytes` (× bitrate/bytesPerMs).
+    private val windowDurationMs: Long =
+        (streamOptions?.fetchAheadSeconds ?: 0L).let { if (it > 0L) it * 1000L else WINDOW_DURATION_MS }
+
     // Seek session for FULL mode: downloads from seek position when ahead of background progress
     private var seekSessionPtr = 0L
 
@@ -141,19 +148,19 @@ class CacheDataSource(
     fun updateWindowFromDuration(durationMs: Long, fileTotalSize: Long) {
         if (durationMs <= 0 || fileTotalSize <= 0) return
         val bytesPerMs = fileTotalSize.toDouble() / durationMs
-        val computed = (bytesPerMs * WINDOW_DURATION_MS).toLong()
+        val computed = (bytesPerMs * windowDurationMs).toLong()
         effectiveWindowBytes = computed.coerceIn(MIN_WINDOW_BYTES, MAX_WINDOW_BYTES)
         Log.d(TAG, "window updated: ${effectiveWindowBytes / 1024}KB " +
-              "(${WINDOW_DURATION_MS / 1000}s of ${durationMs / 1000}s video, " +
+              "(${windowDurationMs / 1000}s of ${durationMs / 1000}s video, " +
               "${fileTotalSize / 1024 / 1024}MB total)")
     }
 
     fun updateWindowFromBitrate(bytesPerMs: Double) {
         if (bytesPerMs <= 0) return
-        val computed = (bytesPerMs * WINDOW_DURATION_MS).toLong()
+        val computed = (bytesPerMs * windowDurationMs).toLong()
         effectiveWindowBytes = computed.coerceIn(MIN_WINDOW_BYTES, MAX_WINDOW_BYTES)
         Log.d(TAG, "window updated from bitrate: ${effectiveWindowBytes / 1024}KB " +
-              "(${WINDOW_DURATION_MS / 1000}s @ ${(bytesPerMs * 8000 / 1000).toLong()}kbps)")
+              "(${windowDurationMs / 1000}s @ ${(bytesPerMs * 8000 / 1000).toLong()}kbps)")
     }
 
     override fun open(dataSpec: DataSpec): Long {
@@ -367,7 +374,9 @@ class CacheDataSource(
     }
 
     companion object {
-        const val WINDOW_DURATION_MS = 30_000L
+        // Default sliding fetch-ahead window when no per-session fetchAheadSeconds
+        // is set. Unified to 10s across all platforms (web/C++/iOS).
+        const val WINDOW_DURATION_MS = 10_000L
         const val DEFAULT_WINDOW_BYTES = 5L * 1024 * 1024
         const val MIN_WINDOW_BYTES = 2L * 1024 * 1024
         const val MAX_WINDOW_BYTES = 50L * 1024 * 1024

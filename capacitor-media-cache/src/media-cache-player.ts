@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { getPluginRef } from './plugin-ref';
-import type { MediaCachePlugin, VideoPlaybackEvent } from './definitions';
+import type { MediaCachePlugin, StreamingSessionOptions, VideoPlaybackEvent } from './definitions';
 
 const PLAYER_TAG = 'media-cache-player';
 
@@ -142,15 +142,15 @@ export class MediaCachePlayerElement extends HTMLElement {
     const playerPosition =
       (this.getAttribute('player-position') as 'overlay' | 'behind') || undefined;
     const isDownload = this.getAttribute('playback-mode') === 'download';
-    // Optional full per-request option bundle (`stream-options` JSON attribute)
-    // + eviction granularity for the streaming tier, making the streamed video a
-    // first-class cache entry. Parse defensively so a malformed attribute doesn't
-    // break player creation.
-    let requestOptions: Record<string, unknown> | undefined;
+    // Optional full streaming option bundle (`stream-options` JSON attribute)
+    // for the streaming tier, making the streamed video a first-class cache
+    // entry. Parse defensively so a malformed attribute doesn't break player
+    // creation.
+    let streamOptionsAttr: Partial<StreamingSessionOptions> | undefined;
     const rawStreamOptions = this.getAttribute('stream-options');
     if (rawStreamOptions) {
       try {
-        requestOptions = JSON.parse(rawStreamOptions);
+        streamOptionsAttr = JSON.parse(rawStreamOptions);
       } catch {
         console.warn(`<${PLAYER_TAG}>: ignoring malformed stream-options attribute`);
       }
@@ -188,17 +188,27 @@ export class MediaCachePlayerElement extends HTMLElement {
       localSrc = media.src;
     }
 
+    // Fold the streaming-tier knobs into a single `StreamingSessionOptions`
+    // bundle. `downloadMode` and the `cache-strategy` shorthand seed it; the
+    // parsed `stream-options` attribute wins (so `strategy` from there overrides
+    // the shorthand), and the dedicated `eviction-granularity` attribute wins
+    // last. Only attached for the streaming tier — the download tier plays the
+    // already-resolved local file.
+    const streamOptions: StreamingSessionOptions = {
+      downloadMode,
+      ...(cacheStrategy ? { strategy: cacheStrategy } : {}),
+      ...(streamOptionsAttr ?? {}),
+      ...(evictionGranularity ? { evictionGranularity } : {}),
+    };
+
     const result = await plugin.createPlayer({
       cacheId,
       url,
-      downloadMode,
-      cacheStrategy: cacheStrategy || undefined,
       mimeType,
       playerPosition,
       playbackMode: isDownload ? 'download' : 'stream',
       localSrc,
-      ...(requestOptions && !isDownload ? { requestOptions: requestOptions as any } : {}),
-      ...(evictionGranularity && !isDownload ? { evictionGranularity } : {}),
+      ...(isDownload ? {} : { options: streamOptions }),
     });
 
     this._playerId = result.playerId;

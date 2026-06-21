@@ -48,8 +48,8 @@ export interface VideoSessionConfig {
   prefetchSeconds?: number;
   /**
    * Sliding buffer-ahead window in ms during streaming — how far ahead of the
-   * playhead to keep cached. Falls back to `cache.videoPrefetch.bufferAheadMs`,
-   * then 10000 (10s).
+   * playhead to keep cached (internal ms unit). Falls back to
+   * `cache.videoPrefetch.fetchAheadSeconds` (seconds × 1000), then 10000 (10s).
    */
   bufferAheadMs?: number;
   /** Download mode: 'progressive' streams sequentially, 'full' downloads entire file. Falls back to cache config. */
@@ -282,7 +282,10 @@ export function createVideoSession(
   const prefetchBytes = sessionBytes ?? cacheBytes;
   const prefetchSeconds =
     prefetchBytes != null ? undefined : (sessionSeconds ?? cacheSeconds);
-  const bufferAheadMs = config.bufferAheadMs ?? vpDefaults?.bufferAheadMs ?? 10_000;
+  const bufferAheadMs =
+    config.bufferAheadMs ??
+    (vpDefaults?.fetchAheadSeconds != null ? vpDefaults.fetchAheadSeconds * 1000 : undefined) ??
+    10_000;
   const downloadMode = config.downloadMode ?? vpDefaults?.downloadMode ?? "progressive";
 
   if (typeof MediaSource === "undefined") {

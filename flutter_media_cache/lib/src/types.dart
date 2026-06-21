@@ -279,7 +279,7 @@ class VideoChunkingConfig {
   /// Cache-level default physical storage shape for single-source video:
   /// `'sparse'` (default — one file, chunk eviction is index-only) or
   /// `'segmented'` (fixed-size segment files, chunk eviction reclaims real disk
-  /// per segment). Per-session [GetOptions.videoStorageMode] wins.
+  /// per segment). Per-session [StreamingSessionOptions.videoStorageMode] wins.
   final String defaultStorageMode;
 
   /// Segment-file size in bytes for `'segmented'`; `0` = use [chunkSizeBytes].
@@ -291,6 +291,32 @@ class VideoChunkingConfig {
     this.defaultEvictionGranularity = 'video',
     this.defaultStorageMode = 'sparse',
     this.segmentSizeBytes = 0,
+  });
+}
+
+/// Cache-level default streaming behaviour for video sessions, applied when the
+/// matching [StreamingSessionOptions] field is left unset. Mirrors the web
+/// `MediaCacheConfig.videoPrefetch` and the native `mc_config_t` prefetch fields.
+class VideoPrefetchConfig {
+  /// Default sequential head-first ([VideoDownloadMode.progressive]) vs
+  /// whole-file ([VideoDownloadMode.full]).
+  final VideoDownloadMode downloadMode;
+
+  /// One-shot head warm in bytes. `0` = none. Wins over [prefetchSeconds].
+  final int prefetchBytes;
+
+  /// One-shot head warm in seconds. `0` = none. Ignored when [prefetchBytes] > 0.
+  final int prefetchSeconds;
+
+  /// Sliding window kept buffered AHEAD of the playhead, in SECONDS.
+  /// `0` = native default (10s).
+  final int fetchAheadSeconds;
+
+  const VideoPrefetchConfig({
+    this.downloadMode = VideoDownloadMode.progressive,
+    this.prefetchBytes = 0,
+    this.prefetchSeconds = 0,
+    this.fetchAheadSeconds = 0,
   });
 }
 
@@ -346,6 +372,9 @@ class CacheConfig {
   final ProactiveSweepConfig proactiveSweep;
   final IdleCacheDecayConfig idleCacheDecay;
   final VideoChunkingConfig? videoChunking;
+  /// Cache-level default streaming behaviour for video sessions. A per-session
+  /// [StreamingSessionOptions] field always wins; these apply when it is unset.
+  final VideoPrefetchConfig? videoPrefetch;
   final bool includeQueryString;
   /// On-disk layout for cached entries inside the resolved cache directory.
   ///
@@ -418,6 +447,7 @@ class CacheConfig {
     this.proactiveSweep = const ProactiveSweepConfig(),
     this.idleCacheDecay = const IdleCacheDecayConfig(),
     this.videoChunking,
+    this.videoPrefetch,
     this.includeQueryString = true,
     this.layout = 'mirror',
     this.defaultNaming = 'original',
@@ -592,19 +622,6 @@ class GetOptions {
   /// normal/low/background ones. Default: [DownloadPriority.normal].
   /// Added in Bucket B5 (April 2026) to close the field-set parity gap.
   final DownloadPriority priority;
-  /// Per-session streaming head-prefetch, mirroring web `cache.stream()`'s
-  /// `prefetchBytes`/`prefetchSeconds`. Applied only when creating a streaming
-  /// session (ignored by `get`/`put`). `0` = no per-session prefetch → fall
-  /// back to the cache-level video prefetch defaults. Explicit bytes win over
-  /// seconds; seconds are resolved natively (probe + moov) on a cold cache.
-  final int prefetchBytes;
-  final int prefetchSeconds;
-
-  /// Per-session physical storage shape override (`'sparse'` | `'segmented'`).
-  /// `null` = inherit the cache-level `videoChunking.defaultStorageMode`.
-  /// `'segmented'` reclaims real disk per segment on chunk eviction. Mirrors
-  /// the web `StreamOptions.videoStorageMode`.
-  final String? videoStorageMode;
 
   const GetOptions({
     this.strategy = CacheStrategy.cacheFirst,
@@ -618,9 +635,64 @@ class GetOptions {
     this.retry,
     this.pinned = false,
     this.priority = DownloadPriority.normal,
+  });
+}
+
+/// Options for the streaming verbs ([MediaCache.createStreamingSession],
+/// [MediaCache.stream], [MediaCache.prefetchStream]). Extends [GetOptions]
+/// with the streaming-only knobs that don't make sense on `get()`/`put()`,
+/// mirroring the web `StreamOptions` bundle.
+class StreamingSessionOptions extends GetOptions {
+  /// Progressive (range-on-demand) vs. full (download the whole file)
+  /// streaming. Default [VideoDownloadMode.progressive].
+  final VideoDownloadMode downloadMode;
+
+  /// Per-session one-shot head warm in BYTES, mirroring web `cache.stream()`'s
+  /// `prefetchBytes`. `0` = no per-session prefetch → fall back to the
+  /// cache-level video prefetch defaults. Explicit bytes win over seconds.
+  final int prefetchBytes;
+
+  /// Per-session one-shot head warm in SECONDS, mirroring web
+  /// `cache.stream()`'s `prefetchSeconds`. Resolved natively (probe + moov) on
+  /// a cold cache. `0` = unset.
+  final int prefetchSeconds;
+
+  /// Per-session sliding fetch-ahead window buffered AHEAD of the playhead, in
+  /// SECONDS. Distinct from the one-shot head warm ([prefetchBytes] /
+  /// [prefetchSeconds]): this keeps a rolling window of video buffered ahead of
+  /// the current playback position. `0` = unset → native default (10s).
+  /// Passed across the wire as seconds; the C++ core converts to ms internally.
+  final int fetchAheadSeconds;
+
+  /// Per-session physical storage shape override (`'sparse'` | `'segmented'`).
+  /// `null` = inherit the cache-level `videoChunking.defaultStorageMode`.
+  /// `'segmented'` reclaims real disk per segment on chunk eviction. Mirrors
+  /// the web `StreamOptions.videoStorageMode`.
+  final String? videoStorageMode;
+
+  /// Per-session eviction-granularity override (`'video'` | `'chunk'`).
+  /// `null` = inherit the cache-level `videoChunking` default. Mirrors the web
+  /// `StreamOptions.evictionGranularity`.
+  final String? evictionGranularity;
+
+  const StreamingSessionOptions({
+    super.strategy = CacheStrategy.cacheFirst,
+    super.ttl,
+    super.cacheKey,
+    super.ignoreServerHeaders = false,
+    super.tags = const [],
+    super.headers = const {},
+    super.includeQueryString,
+    super.resolveSignedUrl,
+    super.retry,
+    super.pinned = false,
+    super.priority = DownloadPriority.normal,
+    this.downloadMode = VideoDownloadMode.progressive,
     this.prefetchBytes = 0,
     this.prefetchSeconds = 0,
+    this.fetchAheadSeconds = 0,
     this.videoStorageMode,
+    this.evictionGranularity,
   });
 }
 

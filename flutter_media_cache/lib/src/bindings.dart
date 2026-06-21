@@ -60,8 +60,10 @@ final class McConfig extends Struct {
   external int prefetchBytes;
   @Int64()
   external int prefetchSeconds;
+  /// Sliding fetch-ahead window in SECONDS. Order matches the C `mc_config_t`
+  /// exactly (`fetch_ahead_seconds`). `0` = native default (10s).
   @Int64()
-  external int bufferAheadMs;
+  external int fetchAheadSeconds;
   @Int32()
   external int defaultDownloadMode;
   @Int32()
@@ -159,8 +161,15 @@ final class McGetOptions extends Struct {
   external int prefetchSeconds;
   /// Per-session storage shape override (`'sparse'` | `'segmented'`); NULL =
   /// inherit the cache-level default. Consumed only by
-  /// `mc_create_session_opts`. Must stay last to match the C header layout.
+  /// `mc_create_session_opts`.
   external Pointer<Utf8> videoStorageMode;
+  /// Per-session sliding fetch-ahead window in SECONDS — video kept buffered
+  /// AHEAD of the playhead (distinct from the one-shot head warm
+  /// `prefetchBytes`/`prefetchSeconds`). `0` = unset → native default (10s).
+  /// Consumed only by `mc_create_session_opts`. Must stay last to match the C
+  /// `mc_get_options_t` layout exactly (trailing field).
+  @Int64()
+  external int fetchAheadSeconds;
 }
 
 // ── mc_put ────────────────────────────────────────────────────────────────

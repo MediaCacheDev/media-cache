@@ -161,6 +161,21 @@
     }
 
     AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:asset];
+
+    // Sliding fetch-ahead window: map `fetchAheadSeconds` (seconds) from the
+    // stream-options bundle onto AVPlayer's forward buffer. 0/unset leaves
+    // AVPlayer's automatic default.
+    if (streamOptionsJson.length > 0) {
+        NSData *d = [streamOptionsJson dataUsingEncoding:NSUTF8StringEncoding];
+        id obj = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+        if ([obj isKindOfClass:[NSDictionary class]]) {
+            NSNumber *fas = ((NSDictionary *)obj)[@"fetchAheadSeconds"];
+            if ([fas isKindOfClass:[NSNumber class]] && fas.doubleValue > 0) {
+                item.preferredForwardBufferDuration = (NSTimeInterval)fas.doubleValue;
+            }
+        }
+    }
+
     _player = [AVPlayer playerWithPlayerItem:item];
 
     if (_showControls) {

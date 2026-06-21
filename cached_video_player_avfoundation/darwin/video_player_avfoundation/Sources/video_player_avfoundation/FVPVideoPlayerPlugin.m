@@ -365,6 +365,21 @@ static void upgradeAudioSessionCategory(NSObject<FVPAVAudioSession> *session,
   [urlAsset.resourceLoader setDelegate:loaderDelegate queue:loaderQueue];
 
   AVPlayerItem *playerItem = [AVPlayerItem playerItemWithAsset:urlAsset];
+
+  // Sliding fetch-ahead window: map `fetchAheadSeconds` (seconds) off the
+  // stream-options bundle onto AVPlayer's forward buffer. 0/unset leaves
+  // AVPlayer's automatic default.
+  if (options.streamOptionsJson.length > 0) {
+    NSData *d = [options.streamOptionsJson dataUsingEncoding:NSUTF8StringEncoding];
+    id obj = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+    if ([obj isKindOfClass:[NSDictionary class]]) {
+      NSNumber *fas = ((NSDictionary *)obj)[@"fetchAheadSeconds"];
+      if ([fas isKindOfClass:[NSNumber class]] && fas.doubleValue > 0) {
+        playerItem.preferredForwardBufferDuration = (NSTimeInterval)fas.doubleValue;
+      }
+    }
+  }
+
   FVPDefaultAVPlayerItem *wrappedItem = [[FVPDefaultAVPlayerItem alloc] initWithPlayerItem:playerItem];
   return wrappedItem;
 }

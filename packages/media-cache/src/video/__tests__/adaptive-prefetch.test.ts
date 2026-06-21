@@ -456,10 +456,10 @@ describe("Adaptive prefetch", () => {
     vsFull.destroy();
   });
 
-  it("cache-level videoPrefetch.bufferAheadMs is passed to streaming session", async () => {
+  it("cache-level videoPrefetch.fetchAheadSeconds is passed to streaming session", async () => {
     const { fn: fetcher } = createRangeFetcher(data);
     const cache = mockCache(storage, fetcher, {
-      videoPrefetch: { bufferAheadMs: 5_000 },
+      videoPrefetch: { fetchAheadSeconds: 5 },
     });
     const vs = createVideoSession(TEST_URL, {
       cache,

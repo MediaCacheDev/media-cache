@@ -42,6 +42,7 @@ import com.mediacache.PutOptions
 import com.mediacache.RetryConfig
 import com.mediacache.VideoChunkingConfig
 import com.mediacache.VideoDownloadMode
+import com.mediacache.VideoPrefetchConfig
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -251,6 +252,15 @@ class MediaCachePlugin : Plugin() {
             segmentSizeBytes = chunkingObj?.optLong("segmentSizeBytes", 0L) ?: 0L,
         )
 
+        val prefetchObj = config.optJSONObject("videoPrefetch")
+        val videoPrefetch = VideoPrefetchConfig(
+            downloadMode = if (prefetchObj?.optString("downloadMode", "progressive") == "full")
+                VideoDownloadMode.FULL else VideoDownloadMode.PROGRESSIVE,
+            prefetchBytes = prefetchObj?.optLong("prefetchBytes", 0L) ?: 0L,
+            prefetchSeconds = prefetchObj?.optLong("prefetchSeconds", 0L) ?: 0L,
+            fetchAheadSeconds = prefetchObj?.optLong("fetchAheadSeconds", 0L) ?: 0L,
+        )
+
         val plugins = mutableListOf<NativeCustomCachePlugin>()
         val pluginsRaw = config.optJSONArray("plugins")
         if (pluginsRaw != null) {
@@ -298,6 +308,7 @@ class MediaCachePlugin : Plugin() {
             proactiveSweep = proactiveSweep,
             idleCacheDecay = idleCacheDecay,
             videoChunking = videoChunking,
+            videoPrefetch = videoPrefetch,
             includeQueryString = config.optBoolean("includeQueryString", true),
             layout = config.optString("layout", "mirror"),
             defaultNaming = config.optString("defaultNaming", "original"),
@@ -889,56 +900,59 @@ class MediaCachePlugin : Plugin() {
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
         val key = call.getString("key") ?: return call.reject("key required")
         val url = call.getString("url") ?: return call.reject("url required")
-        val strategy = mapDownloadMode(
-            call.getString("downloadMode", "progressive") ?: "progressive"
-        )
-        val cacheStrategy = mapStrategy(
-            call.getString("cacheStrategy", "cache-first") ?: "cache-first"
-        )
-        val downloadModeInt = if (strategy == VideoDownloadMode.FULL) 1 else 0
 
-        val reqOpts = call.getObject("requestOptions")
-        val ptr = if (reqOpts == null) {
+        // Single streaming option bundle (StreamingSessionOptions): the `get()`
+        // request shape plus the streaming-only fields (downloadMode,
+        // prefetchBytes/prefetchSeconds, fetchAheadSeconds, videoStorageMode,
+        // evictionGranularity).
+        val opts = call.getObject("options")
+        val downloadMode = mapDownloadMode(
+            opts?.optString("downloadMode", "progressive")?.ifEmpty { "progressive" } ?: "progressive"
+        )
+        val downloadModeInt = if (downloadMode == VideoDownloadMode.FULL) 1 else 0
+
+        val ptr = if (opts == null) {
             NativeBridge.createSession(
-                cache.getNativePtr(), key, url, downloadModeInt, cacheStrategy.value
+                cache.getNativePtr(), key, url, downloadModeInt, CacheStrategy.CACHE_FIRST.value
             )
         } else {
-            // Full per-request option bundle → first-class cache entry. Signed-URL
+            // Full streaming option bundle → first-class cache entry. Signed-URL
             // resolvers can't cross the Capacitor bridge, so streaming threads the
             // serializable subset (mirrors `get()`); callers needing signed
             // streaming resolve the URL in JS and pass the resolved `url`.
             val tags = mutableListOf<String>()
-            reqOpts.optJSONArray("tags")?.let { arr ->
+            opts.optJSONArray("tags")?.let { arr ->
                 for (i in 0 until arr.length()) tags.add(arr.getString(i))
             }
             val headerKeys = mutableListOf<String>()
             val headerValues = mutableListOf<String>()
-            reqOpts.optJSONObject("headers")?.let { obj ->
+            opts.optJSONObject("headers")?.let { obj ->
                 obj.keys().forEach { k -> headerKeys.add(k); headerValues.add(obj.getString(k)) }
             }
-            val includeQs = if (reqOpts.has("includeQueryString"))
-                (if (reqOpts.optBoolean("includeQueryString", true)) 1 else 0) else -1
-            val strategyInt = mapStrategy(reqOpts.optString("strategy", call.getString("cacheStrategy", "cache-first") ?: "cache-first")).value
+            val includeQs = if (opts.has("includeQueryString"))
+                (if (opts.optBoolean("includeQueryString", true)) 1 else 0) else -1
+            val strategyInt = mapStrategy(opts.optString("strategy", "cache-first")).value
             NativeBridge.createSessionOpts(
                 cache.getNativePtr(), key, url, downloadModeInt,
                 strategyInt,
-                reqOpts.optLong("ttl", -1),
-                if (reqOpts.has("cacheKey")) reqOpts.getString("cacheKey") else null,
-                if (reqOpts.optBoolean("ignoreServerHeaders", false)) 1 else 0,
+                opts.optLong("ttl", -1),
+                if (opts.has("cacheKey")) opts.getString("cacheKey") else null,
+                if (opts.optBoolean("ignoreServerHeaders", false)) 1 else 0,
                 tags.toTypedArray(),
                 headerKeys.toTypedArray(),
                 headerValues.toTypedArray(),
                 /* resolver */ null,
-                if (reqOpts.optBoolean("pinned", false)) 1 else 0,
+                if (opts.optBoolean("pinned", false)) 1 else 0,
                 includeQs,
-                reqOpts.optJSONObject("retry")?.toString(),
-                mapPriority(reqOpts.optString("priority", "normal")).value,
+                opts.optJSONObject("retry")?.toString(),
+                mapPriority(opts.optString("priority", "normal")).value,
                 /* credentials */ null,
                 /* version */ null,
-                call.getString("evictionGranularity"),
-                reqOpts.optLong("prefetchBytes", 0L),
-                reqOpts.optLong("prefetchSeconds", 0L),
-                if (reqOpts.has("videoStorageMode")) reqOpts.optString("videoStorageMode", "").ifEmpty { null } else null
+                opts.optString("evictionGranularity", "").ifEmpty { null },
+                opts.optLong("prefetchBytes", 0L),
+                opts.optLong("prefetchSeconds", 0L),
+                if (opts.has("videoStorageMode")) opts.optString("videoStorageMode", "").ifEmpty { null } else null,
+                opts.optLong("fetchAheadSeconds", 0L)
             )
         }
         val sessionId = genId("session")
@@ -953,43 +967,44 @@ class MediaCachePlugin : Plugin() {
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
         val key = call.getString("key") ?: return call.reject("key required")
         val url = call.getString("url") ?: return call.reject("url required")
-        val bytes = call.getLong("bytes")?.toLong() ?: 0L
-        val seconds = call.getLong("seconds")?.toLong() ?: 0L
 
-        val reqOpts = call.getObject("requestOptions") ?: JSObject()
+        // Single streaming option bundle (StreamingSessionOptions). Head warm is
+        // driven by `prefetchBytes` (preferred) / `prefetchSeconds`.
+        val opts = call.getObject("options") ?: JSObject()
         val tags = mutableListOf<String>()
-        reqOpts.optJSONArray("tags")?.let { arr ->
+        opts.optJSONArray("tags")?.let { arr ->
             for (i in 0 until arr.length()) tags.add(arr.getString(i))
         }
         val headerKeys = mutableListOf<String>()
         val headerValues = mutableListOf<String>()
-        reqOpts.optJSONObject("headers")?.let { obj ->
+        opts.optJSONObject("headers")?.let { obj ->
             obj.keys().forEach { k -> headerKeys.add(k); headerValues.add(obj.getString(k)) }
         }
-        val includeQs = if (reqOpts.has("includeQueryString"))
-            (if (reqOpts.optBoolean("includeQueryString", true)) 1 else 0) else -1
-        val strategyInt = mapStrategy(reqOpts.optString("strategy", "cache-first")).value
+        val includeQs = if (opts.has("includeQueryString"))
+            (if (opts.optBoolean("includeQueryString", true)) 1 else 0) else -1
+        val strategyInt = mapStrategy(opts.optString("strategy", "cache-first")).value
 
         NativeBridge.prefetchStream(
             cache.getNativePtr(), key, url,
             strategyInt,
-            reqOpts.optLong("ttl", -1),
-            if (reqOpts.has("cacheKey")) reqOpts.getString("cacheKey") else null,
-            if (reqOpts.optBoolean("ignoreServerHeaders", false)) 1 else 0,
+            opts.optLong("ttl", -1),
+            if (opts.has("cacheKey")) opts.getString("cacheKey") else null,
+            if (opts.optBoolean("ignoreServerHeaders", false)) 1 else 0,
             tags.toTypedArray(),
             headerKeys.toTypedArray(),
             headerValues.toTypedArray(),
             /* resolver */ null,
-            if (reqOpts.optBoolean("pinned", false)) 1 else 0,
+            if (opts.optBoolean("pinned", false)) 1 else 0,
             includeQs,
-            reqOpts.optJSONObject("retry")?.toString(),
-            mapPriority(reqOpts.optString("priority", "normal")).value,
+            opts.optJSONObject("retry")?.toString(),
+            mapPriority(opts.optString("priority", "normal")).value,
             /* credentials */ null,
             /* version */ null,
-            call.getString("evictionGranularity"),
-            if (bytes > 0L) bytes else reqOpts.optLong("prefetchBytes", 0L),
-            if (seconds > 0L) seconds else reqOpts.optLong("prefetchSeconds", 0L),
-            if (reqOpts.has("videoStorageMode")) reqOpts.optString("videoStorageMode", "").ifEmpty { null } else null
+            opts.optString("evictionGranularity", "").ifEmpty { null },
+            opts.optLong("prefetchBytes", 0L),
+            opts.optLong("prefetchSeconds", 0L),
+            if (opts.has("videoStorageMode")) opts.optString("videoStorageMode", "").ifEmpty { null } else null,
+            opts.optLong("fetchAheadSeconds", 0L)
         )
         call.resolve()
     }
@@ -1047,9 +1062,6 @@ class MediaCachePlugin : Plugin() {
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
         val url = call.getString("url") ?: return call.reject("url required")
         val cacheKey = url
-        val strategy = mapDownloadMode(
-            call.getString("downloadMode", "progressive") ?: "progressive"
-        )
         val isBehind = call.getString("playerPosition") == "behind"
         // Download-then-play (simple tier): caller already ran get(); `localSrc`
         // is the finished local file. Play it with a plain ExoPlayer (default
@@ -1057,18 +1069,27 @@ class MediaCachePlugin : Plugin() {
         // overlay (hole-punch) stacking as streaming.
         val isDownload = call.getString("playbackMode") == "download"
         val localSrc = call.getString("localSrc")
-        // Streaming tier only: full per-request option bundle (ttl/tags/headers/
-        // priority/retry/pinned/…) + eviction granularity make the streamed video
-        // a first-class cache entry. `cacheStrategy` is the shorthand fallback for
-        // `requestOptions.strategy`. Signed-URL resolvers can't cross the bridge —
-        // resolve in JS and pass the resolved `url`.
-        val fallbackCacheStrategy = call.getString("cacheStrategy", "cache-first") ?: "cache-first"
-        val reqOpts = if (isDownload) null else call.getObject("requestOptions")
-        val streamOptions = reqOpts?.let { buildGetOptions(it, fallbackCacheStrategy) }
-        val evictionGranularity = if (isDownload) null else call.getString("evictionGranularity")
-        val cacheStrategy = mapStrategy(
-            reqOpts?.optString("strategy", fallbackCacheStrategy) ?: fallbackCacheStrategy
+        // Streaming tier only: the single StreamingSessionOptions bundle carries
+        // the `get()` request shape plus the streaming-only fields (downloadMode,
+        // prefetch*, fetchAheadSeconds, videoStorageMode, evictionGranularity) and
+        // makes the streamed video a first-class cache entry. Signed-URL resolvers
+        // can't cross the bridge — resolve in JS and pass the resolved `url`.
+        val opts = if (isDownload) null else call.getObject("options")
+        val strategy = mapDownloadMode(
+            opts?.optString("downloadMode", "progressive")?.ifEmpty { "progressive" } ?: "progressive"
         )
+        val streamOptions = opts?.let {
+            com.mediacache.StreamingSessionOptions(
+                request = buildGetOptions(it, "cache-first"),
+                prefetchBytes = it.optLong("prefetchBytes", 0L),
+                prefetchSeconds = it.optLong("prefetchSeconds", 0L),
+                fetchAheadSeconds = it.optLong("fetchAheadSeconds", 0L),
+                videoStorageMode = if (it.has("videoStorageMode")) it.optString("videoStorageMode", "").ifEmpty { null } else null,
+                evictionGranularity = it.optString("evictionGranularity", "").ifEmpty { null }
+            )
+        }
+        val evictionGranularity = opts?.optString("evictionGranularity", "")?.ifEmpty { null }
+        val cacheStrategy = mapStrategy(opts?.optString("strategy", "cache-first") ?: "cache-first")
 
         activity.runOnUiThread {
             val exoPlayer = if (isDownload) {
@@ -1465,8 +1486,6 @@ class MediaCachePlugin : Plugin() {
             includeQueryString = includeQs,
             retry = parseRetryConfig(opts.optJSONObject("retry")),
             priority = mapPriority(opts.optString("priority", "normal")),
-            prefetchBytes = opts.optLong("prefetchBytes", 0L),
-            prefetchSeconds = opts.optLong("prefetchSeconds", 0L),
         )
     }
 

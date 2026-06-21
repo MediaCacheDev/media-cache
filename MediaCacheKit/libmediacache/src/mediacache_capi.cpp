@@ -245,8 +245,9 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
 
     cfg.videoPrefetch.prefetchBytes = c->prefetch_bytes;
     cfg.videoPrefetch.prefetchSeconds = c->prefetch_seconds;
-    if (c->buffer_ahead_ms > 0) {
-        cfg.videoPrefetch.bufferAheadMs = c->buffer_ahead_ms;
+    // Public unit is seconds; the C++ core works in ms internally.
+    if (c->fetch_ahead_seconds > 0) {
+        cfg.videoPrefetch.bufferAheadMs = c->fetch_ahead_seconds * 1000;
     }
     cfg.videoPrefetch.downloadMode = (c->default_download_mode == MC_DOWNLOAD_MODE_FULL)
         ? DownloadMode::Full
@@ -497,6 +498,10 @@ mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const cha
         // Per-session storage shape override (empty → cache-level default).
         if (options->video_storage_mode && *options->video_storage_mode) {
             config.videoStorageMode = options->video_storage_mode;
+        }
+        // Per-session fetch-ahead window (seconds → ms). 0 = unset → default.
+        if (options->fetch_ahead_seconds > 0) {
+            config.prefetchWindowMs = options->fetch_ahead_seconds * 1000;
         }
     } else {
         config.cacheStrategy = intToStrategy(cache_strategy);

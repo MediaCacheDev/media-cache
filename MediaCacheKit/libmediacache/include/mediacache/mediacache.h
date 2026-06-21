@@ -98,7 +98,7 @@ typedef struct {
     // Video prefetch defaults (used when mc_create_session gets MC_DOWNLOAD_MODE_DEFAULT)
     int64_t prefetch_bytes;             // 0 = no initial prefetch (explicit bytes win over seconds)
     int64_t prefetch_seconds;           // 0 = no seconds-based prefetch; ignored when prefetch_bytes > 0
-    int64_t buffer_ahead_ms;            // 0 = use default (10000ms)
+    int64_t fetch_ahead_seconds;        // sliding fetch-ahead window. 0 = use default (10s)
     int default_download_mode;      // MC_DOWNLOAD_MODE_PROGRESSIVE (0) or MC_DOWNLOAD_MODE_FULL (1)
 
     int include_query_string;           // -1 = use default (true), 0 = false, 1 = true
@@ -192,6 +192,12 @@ typedef struct {
     // "segmented"). Consumed only by `mc_create_session_opts`. NULL/empty =
     // inherit the cache-level default (mc_config_t.video_default_storage_mode).
     const char* video_storage_mode;
+    // Per-session sliding fetch-ahead window for streaming, in SECONDS. The
+    // amount of video kept buffered AHEAD of the playhead (distinct from the
+    // one-shot head warm `prefetch_bytes`/`prefetch_seconds`). Consumed only by
+    // `mc_create_session_opts` (ignored by mc_get/mc_put). 0 = unset → default
+    // (10s). Converted to ms internally (StreamingConfig.prefetchWindowMs).
+    int64_t fetch_ahead_seconds;
 } mc_get_options_t;
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);

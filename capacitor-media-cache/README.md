@@ -63,7 +63,7 @@ const { sessionId } = await MediaCache.createStreamingSession({
   cacheId,
   key: 'hero-video',
   url: 'https://cdn.example.com/hero.mp4',
-  downloadMode: 'progressive',
+  options: { downloadMode: 'progressive', fetchAheadSeconds: 10 },
 });
 
 // Request a byte range
@@ -89,8 +89,11 @@ await MediaCache.prefetchStream({
   cacheId,
   key: 'feed-item-1',
   url: 'https://cdn.example.com/feed-1.mp4',
-  bytes: 1024 * 1024,                // ~1 MB head (or `seconds: 3`)
-  requestOptions: { strategy: 'stale-while-revalidate', tags: ['feed'] },
+  options: {
+    prefetchBytes: 1024 * 1024,      // ~1 MB head (or `prefetchSeconds: 3`)
+    strategy: 'stale-while-revalidate',
+    tags: ['feed'],
+  },
 });
 ```
 
@@ -165,7 +168,7 @@ For direct control (the component wraps these for both tiers):
 const { playerId } = await MediaCache.createPlayer({
   cacheId,
   url: 'https://cdn.example.com/hero.mp4',
-  downloadMode: 'progressive',
+  options: { downloadMode: 'progressive', fetchAheadSeconds: 10 },
 });
 
 // Download tier — fully fetch first, then play the local file natively.
@@ -206,16 +209,16 @@ await MediaCache.destroyPlayer({ playerId });
 - `cancelDownload(cacheId, key)`
 
 ### Streaming
-- `createStreamingSession(cacheId, key, url, downloadMode?, { requestOptions?, evictionGranularity? })` → `{ sessionId }` — `requestOptions` is the full `get()` option bundle (ttl/tags/headers/priority/retry/pinned/strategy), making the streamed entry first-class. Signed-URL resolution runs in JS (pass the resolved url).
+- `createStreamingSession(cacheId, key, url, options?: StreamingSessionOptions)` → `{ sessionId }` — `options` is a single `StreamingSessionOptions` bundle that extends `GetOptions` (ttl/tags/headers/priority/retry/pinned/strategy → first-class streamed entry) and adds the streaming-only knobs `downloadMode`, `prefetchBytes`, `prefetchSeconds`, `fetchAheadSeconds`, `videoStorageMode`, `evictionGranularity`. Signed-URL resolution runs in JS (pass the resolved url).
 - `destroyStreamingSession(cacheId, sessionId)`
 - `requestRange(cacheId, sessionId, start, end)`
 - `sessionPlayerIdle(cacheId, sessionId)`
 - `getBufferedRanges(cacheId, key)` → `{ ranges: ByteRange[] }`
-- `prefetchStream(cacheId, key, url, { bytes?, seconds?, downloadMode?, requestOptions?, evictionGranularity? })` — registers a first-class cache entry and warms just the head, then releases the session (web maps to `cache.stream()` without `attach()`). `bytes` wins over `seconds`; both also resolve from `requestOptions.prefetchBytes`/`prefetchSeconds`.
+- `prefetchStream(cacheId, key, url, options?: StreamingSessionOptions)` — registers a first-class cache entry and warms just the head, then releases the session (web maps to `cache.stream()` without `attach()`). Head size comes from `options.prefetchBytes` (preferred) / `options.prefetchSeconds`.
 
 ### Video player
 - `<media-cache-player>` web component — `playback-mode="stream"` (default) | `"download"`; both tiers play through the native overlay player; methods `play()`, `pause()`, `seek(ms)`, `setFullscreen(bool)`; events `player-update`, `player-error`. Streaming tier also accepts `stream-options` (JSON option bundle) + `eviction-granularity` (`"chunk"` | `"video"`) attributes.
-- Low-level: `createPlayer(cacheId, url, options?)` → `{ playerId, cacheKey }` — options include `playbackMode: 'stream' | 'download'`, `localSrc` (the `get()`-resolved local file, required for `'download'`), and (streaming tier) `requestOptions` + `evictionGranularity`.
+- Low-level: `createPlayer(cacheId, url, { playbackMode?, localSrc?, mimeType?, playerPosition?, options? })` → `{ playerId, cacheKey }` — `playbackMode: 'stream' | 'download'`, `localSrc` (the `get()`-resolved local file, required for `'download'`), and (streaming tier) a single `options: StreamingSessionOptions` bundle.
 - `playerPlay(playerId)` / `playerPause(playerId)`
 - `playerSeek(playerId, positionMs)`
 - `playerSetFullscreen(playerId, fullscreen)`

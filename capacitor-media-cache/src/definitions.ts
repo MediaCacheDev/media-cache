@@ -114,6 +114,28 @@ export interface VideoChunkingConfig {
   segmentSizeBytes?: number;
 }
 
+/**
+ * Video prefetch configuration — cache-level defaults for video sessions.
+ * Per-session `StreamingSessionOptions` values always win over these.
+ * Mirrors the web `MediaCacheConfig.videoPrefetch`.
+ */
+export interface VideoPrefetchConfig {
+  /**
+   * Default download mode for video sessions: `'progressive'` (head-first,
+   * default) or `'full'` (whole-file).
+   */
+  downloadMode?: 'progressive' | 'full';
+  /** One-shot head warm in bytes. `0` = none (default). Wins over `prefetchSeconds`. */
+  prefetchBytes?: number;
+  /** One-shot head warm in seconds. `0` = none (default). Ignored when `prefetchBytes` > 0. */
+  prefetchSeconds?: number;
+  /**
+   * Sliding window kept buffered AHEAD of the playhead, in SECONDS.
+   * `0` = native default (10s).
+   */
+  fetchAheadSeconds?: number;
+}
+
 // ── Web-only pluggable interfaces ─────────────────────────────────────
 
 /**
@@ -226,6 +248,8 @@ export interface CacheConfigBase {
   };
   /** Video chunking: split cached videos into evictable chunks. */
   videoChunking?: VideoChunkingConfig;
+  /** Video prefetch defaults — applied to all video sessions unless overridden per-session. */
+  videoPrefetch?: VideoPrefetchConfig;
   /**
    * Whether to include query strings in cache key derivation.
    * Default: `true`.
@@ -452,22 +476,54 @@ export interface GetOptions {
    * (April 2026) to close the field-set parity gap.
    */
   priority?: DownloadPriority;
+}
+
+/**
+ * Options for the streaming verbs ([MediaCachePlugin.createStreamingSession],
+ * [MediaCachePlugin.prefetchStream], and [MediaCachePlugin.createPlayer]'s
+ * streaming tier). A strict superset of [GetOptions] — the streamed video is a
+ * first-class cache entry that honours the same `ttl`/`tags`/`headers`/
+ * `priority`/`retry`/`pinned`/`strategy` request shape as `get()` — plus the
+ * streaming-only fields below. Mirrors the canonical `StreamingSessionOptions`
+ * on the React Native SDK and the Swift `MediaCacheKit.StreamingSessionOptions`.
+ */
+export interface StreamingSessionOptions extends GetOptions {
   /**
-   * Streaming-only: initial head-prefetch warmed at session creation, mirroring
-   * web `cache.stream()`'s `prefetchBytes`/`prefetchSeconds`. Ignored by
-   * `get`/`put`. Omitted/0 = fall back to the cache-level video prefetch
-   * defaults. Explicit `prefetchBytes` wins over `prefetchSeconds`; seconds are
-   * resolved natively (probe + moov) so they work even on a cold cache.
+   * Download tier for the session: `'progressive'` (default) streams while
+   * caching; `'full'` downloads the whole asset up front.
+   */
+  downloadMode?: VideoDownloadMode;
+  /**
+   * One-shot head warm at session creation, in bytes. Mirrors web
+   * `cache.stream()`'s `prefetchBytes`. Omitted/0 = fall back to the
+   * cache-level video prefetch defaults. Explicit `prefetchBytes` wins over
+   * `prefetchSeconds`.
    */
   prefetchBytes?: number;
+  /**
+   * One-shot head warm at session creation, in seconds. Resolved natively
+   * (probe + moov) so it works even on a cold cache.
+   */
   prefetchSeconds?: number;
   /**
-   * Streaming-only: per-session physical storage shape override (`'sparse'` |
-   * `'segmented'`). Omitted = inherit the cache-level
-   * `videoChunking.videoStorageMode`. `'segmented'` reclaims real disk per
-   * segment on chunk eviction. Mirrors the web `StreamOptions.videoStorageMode`.
+   * Sliding fetch-ahead window kept buffered AHEAD of the playhead, in
+   * SECONDS. Distinct from the one-shot head warm (`prefetchBytes`/
+   * `prefetchSeconds`): this is the continuously-maintained read-ahead the
+   * session targets as playback advances. Omitted/0 = native default (10s).
+   */
+  fetchAheadSeconds?: number;
+  /**
+   * Per-session physical storage shape override (`'sparse'` | `'segmented'`).
+   * Omitted = inherit the cache-level `videoChunking.videoStorageMode`.
+   * `'segmented'` reclaims real disk per segment on chunk eviction. Mirrors the
+   * web `StreamOptions.videoStorageMode`.
    */
   videoStorageMode?: 'sparse' | 'segmented';
+  /**
+   * Per-call eviction granularity (`'chunk'` | `'video'`). Empty/undefined
+   * inherits the cache-level `videoChunking` default.
+   */
+  evictionGranularity?: 'chunk' | 'video';
 }
 
 /**
@@ -821,40 +877,32 @@ export interface MediaCachePlugin {
     cacheId: string;
     key: string;
     url: string;
-    downloadMode?: VideoDownloadMode;
-    cacheStrategy?: CacheStrategy;
     /**
-     * Full per-request option bundle (ttl/tags/headers/priority/retry/pinned/
-     * resolveSignedUrl/...), making the streamed video a first-class cache
-     * entry — the same options as `get()`. `cacheStrategy` above is a shorthand
-     * for `requestOptions.strategy`; when both are set, `requestOptions.strategy`
-     * wins. Signed-URL resolution runs in JS (resolved URL passed to native).
+     * Full streaming option bundle ([StreamingSessionOptions]) — the same
+     * `ttl`/`tags`/`headers`/`priority`/`retry`/`pinned`/`strategy` request
+     * shape as `get()`, plus streaming-only fields (`downloadMode`,
+     * `prefetchBytes`/`prefetchSeconds`, `fetchAheadSeconds`,
+     * `videoStorageMode`, `evictionGranularity`). Makes the streamed video a
+     * first-class cache entry. Signed-URL resolution runs in JS (resolved URL
+     * passed to native).
      */
-    requestOptions?: GetOptions;
-    /**
-     * Per-call eviction granularity ("chunk" | "video"). Empty/undefined
-     * inherits the cache-level `videoChunking` default.
-     */
-    evictionGranularity?: 'chunk' | 'video';
+    options?: StreamingSessionOptions;
   }): Promise<StreamingSessionResult>;
   /**
    * Feed-style stream prefetch — the native analogue of web `cache.stream()`
    * called without attaching a player. Registers `key` as a first-class cache
    * entry (so the warmed bytes obey TTL/tags/eviction and the manifest is
-   * written) and warms just its head — `bytes` (preferred) or `seconds`, also
-   * resolvable from `requestOptions.prefetchBytes`/`prefetchSeconds` — then
-   * forgets it. No session is created/kept; a later `createStreamingSession`/
-   * `createPlayer` for the same key resumes from the cached head. Ideal for
-   * warming many near-viewport feed items cheaply.
+   * written) and warms just its head — `options.prefetchBytes` (preferred) or
+   * `options.prefetchSeconds` — then forgets it. No session is created/kept; a
+   * later `createStreamingSession`/`createPlayer` for the same key resumes from
+   * the cached head. Ideal for warming many near-viewport feed items cheaply.
    */
   prefetchStream(options: {
     cacheId: string;
     key: string;
     url: string;
-    bytes?: number;
-    seconds?: number;
-    requestOptions?: GetOptions;
-    evictionGranularity?: 'chunk' | 'video';
+    /** Full streaming option bundle. See [StreamingSessionOptions]. */
+    options?: StreamingSessionOptions;
   }): Promise<void>;
   destroyStreamingSession(options: { cacheId: string; sessionId: string }): Promise<void>;
   requestRange(options: { cacheId: string; sessionId: string; start: number; end: number }): Promise<void>;
@@ -871,8 +919,6 @@ export interface MediaCachePlugin {
   createPlayer(options: {
     cacheId: string;
     url: string;
-    downloadMode?: VideoDownloadMode;
-    cacheStrategy?: CacheStrategy;
     /** MIME type with codecs for MSE (web only). */
     mimeType?: string;
     /**
@@ -904,20 +950,15 @@ export interface MediaCachePlugin {
      */
     localSrc?: string;
     /**
-     * Full per-request option bundle (ttl/tags/headers/priority/retry/pinned/…)
-     * applied to the streamed entry in the `'stream'` tier — the same options as
-     * `get()`, making the streamed video a first-class cache entry. `cacheStrategy`
-     * above is a shorthand for `requestOptions.strategy`; when both are set,
-     * `requestOptions.strategy` wins. Signed-URL resolution runs in JS (resolve
-     * and pass the resolved `url`). Ignored in the `'download'` tier (use `get()`
-     * options there).
+     * Full streaming option bundle ([StreamingSessionOptions]) applied to the
+     * streamed entry in the `'stream'` tier — the same `get()` request shape
+     * plus the streaming-only fields (`downloadMode`, `prefetchBytes`/
+     * `prefetchSeconds`, `fetchAheadSeconds`, `videoStorageMode`,
+     * `evictionGranularity`). Makes the streamed video a first-class cache
+     * entry. Signed-URL resolution runs in JS (resolve and pass the resolved
+     * `url`). Ignored in the `'download'` tier (use `get()` options there).
      */
-    requestOptions?: GetOptions;
-    /**
-     * Per-call eviction granularity (`'chunk'` | `'video'`) for the streamed
-     * entry. Empty/undefined inherits the cache-level `videoChunking` default.
-     */
-    evictionGranularity?: 'chunk' | 'video';
+    options?: StreamingSessionOptions;
   }): Promise<{ playerId: string; cacheKey: string }>;
 
   updatePlayerBounds(options: {

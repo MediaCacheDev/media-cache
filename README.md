@@ -489,7 +489,7 @@ const cache = createMediaCache({
   videoPrefetch: {
     prefetchBytes: undefined,                          // bytes to prefetch before playback starts
     prefetchSeconds: undefined,                        // alt — resolved to bytes once size+duration are known
-    bufferAheadMs: 10_000,                             // streaming window
+    fetchAheadSeconds: 10,                             // streaming window kept ahead of the playhead (seconds)
     downloadMode: "progressive",                       // "progressive" | "full"
   },
   segmentTee: false,                                   // true | { capacity? } — in-memory LRU for whole-blob segments
@@ -827,15 +827,19 @@ For advanced control, the streaming session API provides direct access to downlo
 import { MediaCache } from "media-cache-react-native";
 
 const cache = await MediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 });
-const session = await cache.createStreamingSession("video-key", videoUrl, "progressive");
+const session = await cache.createStreamingSession("video-key", videoUrl);
 
-// …or with the full get()-style option bundle (the streamed entry then honours
-// ttl/tags/headers/priority/retry/pinned + a per-call evictionGranularity):
-const authed = await cache.createStreamingSession("video-key", videoUrl, "progressive", {
+// …or with the full StreamingSessionOptions bundle. It extends GetOptions, so the
+// streamed entry honours ttl/tags/headers/priority/retry/pinned, plus the
+// streaming-only knobs (downloadMode/prefetchBytes/prefetchSeconds/
+// fetchAheadSeconds/videoStorageMode/evictionGranularity):
+const authed = await cache.createStreamingSession("video-key", videoUrl, {
+  downloadMode: "progressive",
   ttl: 3600,
   tags: ["feed"],
   headers: { Authorization: "Bearer …" },
   priority: "high",
+  fetchAheadSeconds: 10,   // sliding window kept buffered AHEAD of the playhead
   evictionGranularity: "chunk",
 });
 
@@ -1309,9 +1313,15 @@ The Flutter video player is built on forked versions of the official `video_play
 For advanced use cases, the streaming session API provides direct control over download coordination:
 
 ```dart
+// All streaming verbs take a single StreamingSessionOptions bundle (extends
+// GetOptions + the streaming-only fields downloadMode/prefetchBytes/
+// prefetchSeconds/fetchAheadSeconds/videoStorageMode/evictionGranularity):
 final session = cache.createStreamingSession(
   videoUrl, videoUrl,
-  downloadMode: VideoDownloadMode.progressive,
+  options: StreamingSessionOptions(
+    downloadMode: VideoDownloadMode.progressive,
+    fetchAheadSeconds: 10,   // sliding window kept buffered AHEAD of the playhead
+  ),
 );
 
 session.requestRange(0, 2 * 1024 * 1024);
@@ -1323,7 +1333,7 @@ session.destroy();
 cache.dispose();
 ```
 
-`cache.stream(key, url, ...)` is a web-symmetric alias for
+`cache.stream(key, url, options: ...)` is a web-symmetric alias for
 `createStreamingSession` that returns the same `StreamingSession` handle.
 
 For feed warming — register the entry + warm just the head, then forget the
@@ -1333,11 +1343,13 @@ warmed bytes obey TTL/tags/eviction); a later `createStreamingSession`/player fo
 the same key resumes from the cached head:
 
 ```dart
-// Explicit head-size args, plus the same GetOptions bundle as a session:
-await cache.prefetchStream(key, url, bytes: 1000000, options: GetOptions(tags: ['feed']));
-await cache.prefetchStream(key, url, seconds: 3);
-// `bytes`/`seconds` also resolve from options.prefetchBytes/prefetchSeconds;
-// explicit args win, and bytes wins over seconds.
+// Same StreamingSessionOptions bundle as a session; head size comes from
+// prefetchBytes (preferred) / prefetchSeconds:
+await cache.prefetchStream(key, url,
+    options: StreamingSessionOptions(prefetchBytes: 1000000, tags: ['feed']));
+await cache.prefetchStream(key, url,
+    options: StreamingSessionOptions(prefetchSeconds: 3));
+// prefetchBytes wins over prefetchSeconds.
 ```
 
 The Flutter plugin delegates to the native Android (`mediacache-android`) and iOS (`MediaCacheKit`) SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `com.mediacache.NativeBridge`. On iOS, `FlutterMediaCachePlugin` wraps `MediaCacheKit` via its C API. This approach avoids duplicating native SDK logic and ensures the same battle-tested code paths are used across Flutter, React Native, and the native demo apps.
@@ -1796,8 +1808,12 @@ const { sessionId } = await MediaCache.createStreamingSession({
   cacheId,
   key: 'hero-video',
   url: 'https://cdn.example.com/video.mp4',
-  downloadMode: 'progressive',
-  cacheStrategy: 'cache-first',
+  // Single StreamingSessionOptions bundle (extends GetOptions + streaming knobs):
+  options: {
+    downloadMode: 'progressive',
+    strategy: 'cache-first',
+    fetchAheadSeconds: 10,   // sliding window kept buffered AHEAD of the playhead
+  },
 });
 
 await MediaCache.requestRange({ cacheId, sessionId, start: 0, end: 5_000_000 });
@@ -1816,14 +1832,18 @@ await MediaCache.prefetchStream({
   cacheId,
   key: 'feed-item-1',
   url: 'https://cdn.example.com/video.mp4',
-  bytes: 1_000_000,                 // ~1 MB head (or `seconds: 3`)
-  requestOptions: { strategy: 'stale-while-revalidate', tags: ['feed'] },
+  // Same StreamingSessionOptions bundle; head size from prefetchBytes/prefetchSeconds:
+  options: {
+    prefetchBytes: 1_000_000,       // ~1 MB head (or `prefetchSeconds: 3`)
+    strategy: 'stale-while-revalidate',
+    tags: ['feed'],
+  },
 });
 ```
 
 On web this maps to `cache.stream()` without `attach()` (prefetch-only); on
-native it warms the head and auto-releases the session. `bytes` wins over
-`seconds`; both also resolve from `requestOptions.prefetchBytes`/`prefetchSeconds`.
+native it warms the head and auto-releases the session. `prefetchBytes` wins over
+`prefetchSeconds`.
 
 ### Events
 
@@ -7374,13 +7394,17 @@ The `DemoPluginCounters*` plugins in the test apps demonstrate this end-to-end a
 | **Precache arbitrary files** | Background-download full files at low priority. Not video-specific — goes through the strategy engine, so TTL/eviction/plugins all apply. | `cache.prefetch([url])` | C++ `MediaCache::prefetch()` |
 | **Prefetch first N of a video before playback** | Fetch the first N bytes (or seconds resolved via moov duration) before driving `"prefetching"` → `"prefetchReady"`. | `VideoSessionConfig.prefetchSeconds` / `prefetchBytes` (per-session) with fallback to `MediaCacheConfig.videoPrefetch.{prefetchSeconds,prefetchBytes}` (cache-wide default). Precedence: session bytes → session seconds → cache bytes → cache seconds. | `MediaCacheConfig.videoPrefetch.{prefetchSeconds,prefetchBytes}` (cache-wide default). Per-session prefetch is a post-create call: `mc_session_prefetch_seconds(session, seconds)` — resolves via moov, calls `requestRange(0, bytes)` internally. |
 | **Download mode during/after prefetch** | `"progressive"` (default): fetch chunks within `bufferAheadMs` of the playhead, idle when buffer is sufficient, resume when playhead advances. `"full"`: start streaming immediately AND continue downloading the entire file in the background; does **not** block playback. | `VideoSessionConfig.downloadMode` (per-session) / `MediaCacheConfig.videoPrefetch.downloadMode` (cache default). | C API session-creation `download_mode: MC_DOWNLOAD_MODE_PROGRESSIVE \| MC_DOWNLOAD_MODE_FULL \| MC_DOWNLOAD_MODE_DEFAULT`, plus cache-level `mc_config_t.default_download_mode`. |
-| **Playback buffer size** | How far ahead of the playhead to keep cached during active streaming. | `MediaCacheConfig.videoPrefetch.bufferAheadMs` — wired through to MSE's `StreamingCacheConfig.prefetchWindowMs` (`mse-session.ts:246-271`). **Per-session override on `VideoSessionConfig` is not yet exposed** — track as a small follow-up if needed. | `MediaCacheConfig.videoPrefetch.bufferAheadMs` → C++ `StreamingConfig.prefetchWindowMs`. Android `CacheDataSource` still hardcodes `WINDOW_DURATION_MS = 30_000` independently — a known inconsistency. |
+| **Playback buffer size (fetch-ahead window)** | How far ahead of the playhead to keep cached during active streaming. | Per-session `StreamingSessionOptions.fetchAheadSeconds` (seconds; web `StreamOptions.fetchAheadSeconds`), falling back to `MediaCacheConfig.videoPrefetch.fetchAheadSeconds` (seconds). Wired to MSE's `StreamingCacheConfig.prefetchWindowMs` (converted seconds→ms at the entry point). | Per-session `fetchAheadSeconds` (seconds) → C-API `mc_get_options_t.fetch_ahead_seconds` → C++ `StreamingConfig.prefetchWindowMs` (×1000), falling back to the cache-level `mc_config_t.fetch_ahead_seconds`. Android `CacheDataSource` window derives from `fetchAheadSeconds`; iOS maps it to `AVPlayerItem.preferredForwardBufferDuration`. **Default unified to 10s** across web/C++/Android. |
+
+**Resolved (Jun 2026):**
+
+- **Per-session fetch-ahead window is now exposed everywhere** as `StreamingSessionOptions.fetchAheadSeconds` (seconds), plumbed web → C-API (`mc_get_options_t.fetch_ahead_seconds`) → C++ `StreamingConfig.prefetchWindowMs`, with Android `CacheDataSource` deriving its window from it and iOS mapping it to `AVPlayerItem.preferredForwardBufferDuration`. It replaces the old web `prefetchWindowMs` (ms) — renamed + switched to seconds to avoid confusion with the one-shot head warm `prefetchSeconds`.
+- **Default playback-buffer size unified to 10s** across web/C++/Android (Android's old hard-coded `WINDOW_DURATION_MS = 30_000` is now `10_000` and overridable per session).
+- **Cache-level `videoPrefetch` defaults now configurable in every SDK.** `downloadMode`, `prefetchBytes`, `prefetchSeconds`, and `fetchAheadSeconds` can be set on the cache at creation (web `MediaCacheConfig.videoPrefetch`, RN/Capacitor config `videoPrefetch`, Flutter `CacheConfig.videoPrefetch`, Swift/Kotlin `videoPrefetch`/`VideoPrefetchConfig`) — previously only the web SDK exposed them. A per-session `StreamingSessionOptions` field always wins; when unset, the C++ core (`makeStreamingSession`) and the web SW/MSE paths fall back to the cache-level default, then to the 10s floor. The cache-level fetch-ahead field was renamed `bufferAheadMs` (ms) → `fetchAheadSeconds` (seconds) to match the per-session option.
 
 **Known remaining inconsistencies** (tracked; not release-blocking):
 
-- Default playback-buffer size differs per layer: JS MSE `BUFFER_AHEAD_SEC = 15`, Android `CacheDataSource.WINDOW_DURATION_MS = 30_000`, C++ `StreamingConfig` default 10s. Consider aligning on one value (likely 10s for JS+C++, bumping Android to match) in a follow-up.
-- `VideoSessionConfig.bufferAheadMs` (per-session) on JS is not currently exposed — the cache-level default is honoured, but there's no way to override on a single session.
-- The test file `adaptive-prefetch.test.ts` actually tests `prefetchBytes` + `downloadMode` + `bufferAheadMs` — it's not a separate adaptive algorithm. Consider renaming to `video-prefetch.test.ts` in a follow-up.
+- The test file `adaptive-prefetch.test.ts` actually tests `prefetchBytes` + `downloadMode` + `fetchAheadSeconds` — it's not a separate adaptive algorithm. Consider renaming to `video-prefetch.test.ts` in a follow-up.
 
 **Mental model for consumers:**
 
@@ -7389,7 +7413,7 @@ const cache = createMediaCache({
   // Cache-wide defaults for ALL video sessions created from this cache
   videoPrefetch: {
     prefetchSeconds: 5,           // preload first 5s of every video
-    bufferAheadMs: 10_000,        // keep 10s of buffer during playback
+    fetchAheadSeconds: 10,        // keep 10s of buffer ahead of the playhead
     downloadMode: "progressive",  // stop downloading when buffer is full
   },
 });

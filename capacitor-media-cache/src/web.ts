@@ -16,9 +16,9 @@ import type {
   RequestDefaults,
   SyncResult,
   StreamingSessionResult,
+  StreamingSessionOptions,
   ByteRange,
   DownloadPriority,
-  VideoDownloadMode,
   CacheStrategy,
   EventType,
   EvictionPolicyType,
@@ -254,6 +254,14 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
             chunkSizeBytes: resolved.videoChunking.chunkSizeBytes ?? 2 * 1024 * 1024,
             defaultEvictionGranularity:
               resolved.videoChunking.defaultEvictionGranularity ?? 'video',
+          }
+        : undefined,
+      videoPrefetch: resolved.videoPrefetch
+        ? {
+            downloadMode: resolved.videoPrefetch.downloadMode ?? 'progressive',
+            prefetchBytes: resolved.videoPrefetch.prefetchBytes ?? 0,
+            prefetchSeconds: resolved.videoPrefetch.prefetchSeconds ?? 0,
+            fetchAheadSeconds: resolved.videoPrefetch.fetchAheadSeconds ?? 0,
           }
         : undefined,
     });
@@ -724,14 +732,14 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     cacheId: string;
     key: string;
     url: string;
-    downloadMode?: VideoDownloadMode;
-    cacheStrategy?: CacheStrategy;
+    options?: StreamingSessionOptions;
   }): Promise<StreamingSessionResult> {
     const cache = this.getCache(options.cacheId);
+    const opts = options.options ?? {};
     const session = cache.createStreamingSession?.(
       options.key,
       options.url,
-      options.downloadMode ?? 'progressive',
+      opts.downloadMode ?? 'progressive',
     );
     const sessionId = this.genId('session');
     this.sessions.set(sessionId, session);
@@ -742,22 +750,20 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     cacheId: string;
     key: string;
     url: string;
-    bytes?: number;
-    seconds?: number;
-    requestOptions?: GetOptions;
-    evictionGranularity?: 'chunk' | 'video';
+    options?: StreamingSessionOptions;
   }): Promise<void> {
     const cache = this.getCache(options.cacheId);
     // On web, `cache.stream()` without `attach()` *is* prefetch-only: it
     // registers the entry + warms the head, then stops. Mirror that here and
     // discard the handle (the warm continues; the full fetch needs an attach).
-    const opts = options.requestOptions ?? {};
+    // The streaming option bundle maps straight through — `prefetchBytes`/
+    // `prefetchSeconds`/`fetchAheadSeconds`/`downloadMode`/`videoStorageMode`/
+    // `evictionGranularity` plus the GetOptions request fields share the same
+    // names/units as the web core's `StreamOptions`.
+    const opts = options.options ?? {};
     cache.stream?.(options.url, {
       ...opts,
-      ...(options.evictionGranularity ? { evictionGranularity: options.evictionGranularity } : {}),
       cacheKey: options.key,
-      ...(options.bytes ? { prefetchBytes: options.bytes } : {}),
-      ...(options.seconds ? { prefetchSeconds: options.seconds } : {}),
     });
   }
 
@@ -812,13 +818,10 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   async createPlayer(options: {
     cacheId: string;
     url: string;
-    downloadMode?: VideoDownloadMode;
-    cacheStrategy?: CacheStrategy;
     mimeType?: string;
     playbackMode?: 'stream' | 'download';
     localSrc?: string;
-    requestOptions?: Record<string, unknown>;
-    evictionGranularity?: 'chunk' | 'video';
+    options?: StreamingSessionOptions;
   }): Promise<{ playerId: string; cacheKey: string }> {
     const cacheInstance = this.caches.get(options.cacheId);
     const cacheKey = options.url;
@@ -875,20 +878,16 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       return { playerId, cacheKey };
     }
 
-    // Spread the full per-request option bundle (ttl/tags/headers/priority/
-    // retry/pinned/…) first so the streamed entry is a first-class cache entry;
-    // the explicit fields below take precedence. `evictionGranularity` graduates
-    // the entry's reclaim granularity. The web core's `stream()` already honours
-    // the full GetOptions surface.
+    // Spread the full streaming option bundle (ttl/tags/headers/priority/
+    // retry/pinned/strategy/downloadMode/prefetchBytes/prefetchSeconds/
+    // fetchAheadSeconds/videoStorageMode/evictionGranularity) so the streamed
+    // entry is a first-class cache entry; the explicit fields below take
+    // precedence. The web core's `stream()` honours the full surface with the
+    // same field names/units.
     const handle = cacheInstance.stream(options.url, {
-      ...(options.requestOptions ?? {}),
-      ...(options.evictionGranularity
-        ? { evictionGranularity: options.evictionGranularity }
-        : {}),
+      ...(options.options ?? {}),
       cacheKey,
       mimeType: options.mimeType,
-      strategy: options.cacheStrategy ?? (options.requestOptions?.strategy as any),
-      downloadMode: options.downloadMode,
     });
 
     // Bridge stream-handle events → Capacitor event bus.

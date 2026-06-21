@@ -60,6 +60,8 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
         jint videoChunkingEnabled, jlong videoChunkSizeBytes,
         jstring videoChunkDefaultEvictionGranularity,
         jstring videoDefaultStorageMode, jlong videoSegmentSizeBytes,
+        jlong videoPrefetchBytes, jlong videoPrefetchSeconds,
+        jlong videoFetchAheadSeconds, jint videoDefaultDownloadMode,
         jboolean includeQueryString,
         jint layout,
         jstring defaultNaming,
@@ -132,6 +134,17 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
     if (videoSegmentSizeBytes > 0) {
         config.videoChunking.segmentSizeBytes = videoSegmentSizeBytes;
     }
+    // Cache-level video prefetch defaults. Per-session StreamingSessionOptions
+    // override these; makeStreamingSession() resolves the fallback. The public
+    // fetch-ahead unit is seconds; the C++ core works in ms.
+    config.videoPrefetch.prefetchBytes = videoPrefetchBytes;
+    config.videoPrefetch.prefetchSeconds = videoPrefetchSeconds;
+    if (videoFetchAheadSeconds > 0) {
+        config.videoPrefetch.bufferAheadMs = videoFetchAheadSeconds * 1000;
+    }
+    config.videoPrefetch.downloadMode = (videoDefaultDownloadMode == 1)
+        ? mediacache::DownloadMode::Full
+        : mediacache::DownloadMode::Progressive;
     config.includeQueryString = includeQueryString;
     switch (layout) {
         case 1: config.layout = mediacache::StorageLayout::Flat; break;
@@ -922,7 +935,8 @@ Java_com_mediacache_NativeBridge_createSessionOpts(
         jobject resolver, jint pinned, jint includeQueryString,
         jstring retryConfigJson, jint priority,
         jstring credentials, jstring version, jstring evictionGranularity,
-        jlong prefetchBytes, jlong prefetchSeconds, jstring videoStorageMode) {
+        jlong prefetchBytes, jlong prefetchSeconds, jstring videoStorageMode,
+        jlong fetchAheadSeconds) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
@@ -961,6 +975,7 @@ Java_com_mediacache_NativeBridge_createSessionOpts(
         auto m = jstringToString(env, videoStorageMode);
         if (!m.empty()) config.videoStorageMode = m;
     }
+    if (fetchAheadSeconds > 0) config.prefetchWindowMs = fetchAheadSeconds * 1000;
 
     auto session = cache->createStreamingSession(k, u, config);
 
@@ -985,7 +1000,8 @@ Java_com_mediacache_NativeBridge_prefetchStream(
         jobject resolver, jint pinned, jint includeQueryString,
         jstring retryConfigJson, jint priority,
         jstring credentials, jstring version, jstring evictionGranularity,
-        jlong prefetchBytes, jlong prefetchSeconds, jstring videoStorageMode) {
+        jlong prefetchBytes, jlong prefetchSeconds, jstring videoStorageMode,
+        jlong fetchAheadSeconds) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
@@ -1019,6 +1035,7 @@ Java_com_mediacache_NativeBridge_prefetchStream(
         auto m = jstringToString(env, videoStorageMode);
         if (!m.empty()) config.videoStorageMode = m;
     }
+    if (fetchAheadSeconds > 0) config.prefetchWindowMs = fetchAheadSeconds * 1000;
 
     cache->prefetchStream(k, u, prefetchBytes, prefetchSeconds, config);
 

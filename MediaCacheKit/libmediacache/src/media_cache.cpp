@@ -582,6 +582,18 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
         }
     }
 
+    // Fetch-ahead window: per-session override (positive prefetchWindowMs) wins;
+    // otherwise inherit the cache-level VideoPrefetchDefaults.bufferAheadMs
+    // (itself defaulting to 10000ms). Mirrors the prefetchBytes/Seconds and
+    // storage/eviction fallbacks — without this the cache-level default is
+    // silently ignored. Resolved before construction so the session stores the
+    // effective value (StreamingSession reads config_.prefetchWindowMs directly).
+    if (config.prefetchWindowMs <= 0) {
+        config.prefetchWindowMs = config_.videoPrefetch.bufferAheadMs > 0
+            ? config_.videoPrefetch.bufferAheadMs
+            : 10000;
+    }
+
     auto session = std::make_shared<StreamingSession>(
         key, resolvedUrl, *store_, *downloads_, *events_, config);
 

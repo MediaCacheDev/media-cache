@@ -41,7 +41,7 @@ const VIDEO_CHOICES: VideoChoice[] = [
 const STREAM_OPTS = {
   downloadMode: "progressive" as const,
   prefetchSeconds: 3,
-  prefetchWindowMs: 10_000,
+  fetchAheadSeconds: 10,
 };
 
 function fmtBytes(n: number): string {
@@ -199,7 +199,7 @@ export function VideoPlayerPage() {
           <code>cache.stream(url, opts)</code> then{" "}
           <code>handle.attach(video)</code>, with{" "}
           <code>downloadMode: "progressive"</code>,{" "}
-          <code>prefetchSeconds: 3</code>, <code>prefetchWindowMs: 10000</code>.
+          <code>prefetchSeconds: 3</code>, <code>fetchAheadSeconds: 10</code>.
           Pick a storage adapter to swap the backing store.
         </p>
       </div>
@@ -298,7 +298,7 @@ const handle = cache.stream(${JSON.stringify(choice.url)}, {
   mimeType: ${JSON.stringify(choice.mime)},
   downloadMode: "progressive",
   prefetchSeconds: 3,
-  prefetchWindowMs: 10000,
+  fetchAheadSeconds: 10,
 });
 
 await handle.attach(videoEl);   // feeds MSE from the cache

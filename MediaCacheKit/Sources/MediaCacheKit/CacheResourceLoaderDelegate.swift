@@ -40,35 +40,39 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
                 contentType: String = "public.mpeg-4",
                 downloadMode: VideoDownloadMode = .progressive,
                 cacheStrategy: CacheStrategy = .cacheFirst,
-                options: GetOptions? = nil,
-                evictionGranularity: String? = nil) {
+                options: StreamingSessionOptions? = nil) {
         self.nativeCache = cache.nativeWrapper
         self.key = key
         self.originalURL = originalURL
         self.contentLength = contentLength
         self.contentType = contentType
-        self.downloadMode = downloadMode
-        self.cacheStrategy = cacheStrategy
-        let cPrefetch: Int32 = (downloadMode == .full) ? 1 : 0
         if let options {
-            // Full per-request option bundle: makes the streamed video a
+            // Full streaming option bundle: makes the streamed video a
             // first-class cache entry (ttl/tags/headers/priority/retry/
-            // resolveSignedUrl/pinned) and applies a per-call eviction
-            // granularity. Cache strategy is carried inside the bundle.
-            let mcOpts = cache.makeMCGetOptions(options, strategySet: true)
+            // resolveSignedUrl/pinned via `request`) and applies the
+            // streaming-only knobs (downloadMode/prefetch/fetchAhead/
+            // videoStorageMode/evictionGranularity). The bundle's downloadMode
+            // and request.strategy win over the positional args.
+            self.downloadMode = options.downloadMode
+            self.cacheStrategy = options.request.strategy
+            let cPrefetch: Int32 = (options.downloadMode == .full) ? 1 : 0
+            let mcOpts = cache.makeMCStreamingOptions(options)
             self.session = cache.nativeWrapper.createSession(
                 withKey: key, url: originalURL.absoluteString,
                 downloadMode: cPrefetch, cacheStrategy: mcOpts.strategy,
-                options: mcOpts, evictionGranularity: evictionGranularity)
+                options: mcOpts, evictionGranularity: options.evictionGranularity)
         } else {
+            self.downloadMode = downloadMode
+            self.cacheStrategy = cacheStrategy
+            let cPrefetch: Int32 = (downloadMode == .full) ? 1 : 0
             self.session = cache.nativeWrapper.createSession(
                 withKey: key, url: originalURL.absoluteString,
                 downloadMode: cPrefetch, cacheStrategy: cacheStrategy.rawValue)
         }
         super.init()
         os_log(.info, log: log, "init prefetch=%{public}@ strategy=%{public}@ contentLength=%lld key=%{public}@",
-               downloadMode == .full ? "full" : "progressive",
-               String(describing: cacheStrategy),
+               self.downloadMode == .full ? "full" : "progressive",
+               String(describing: self.cacheStrategy),
                contentLength, key)
     }
 

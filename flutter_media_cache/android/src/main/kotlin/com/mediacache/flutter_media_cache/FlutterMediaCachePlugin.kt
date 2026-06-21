@@ -255,7 +255,9 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.argument<String>("evictionGranularity"),
                         call.argument<Number>("prefetchBytes")?.toLong() ?: 0L,
                         call.argument<Number>("prefetchSeconds")?.toLong() ?: 0L,
-                        call.argument<String>("videoStorageMode")
+                        call.argument<String>("videoStorageMode"),
+                        // Seconds — the C++ core converts to ms internally.
+                        call.argument<Number>("fetchAheadSeconds")?.toLong() ?: 0L
                     )
                     result.success(sessionPtr)
                 }
@@ -289,7 +291,9 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                             ?: call.argument<Number>("prefetchBytes")?.toLong() ?: 0L,
                         call.argument<Number>("seconds")?.toLong()
                             ?: call.argument<Number>("prefetchSeconds")?.toLong() ?: 0L,
-                        call.argument<String>("videoStorageMode")
+                        call.argument<String>("videoStorageMode"),
+                        // Seconds — the C++ core converts to ms internally.
+                        call.argument<Number>("fetchAheadSeconds")?.toLong() ?: 0L
                     )
                     result.success(null)
                 }
@@ -461,6 +465,12 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             call.argument<String>("videoDefaultStorageMode") ?: "sparse"
         val videoSegmentSizeBytes =
             call.argument<Number>("videoSegmentSizeBytes")?.toLong() ?: 0L
+        // Cache-level video prefetch defaults. fetchAheadSeconds is in SECONDS;
+        // the JNI layer converts to ms. downloadMode: 0=progressive, 1=full.
+        val videoPrefetchBytes = call.argument<Number>("videoPrefetchBytes")?.toLong() ?: 0L
+        val videoPrefetchSeconds = call.argument<Number>("videoPrefetchSeconds")?.toLong() ?: 0L
+        val videoFetchAheadSeconds = call.argument<Number>("videoFetchAheadSeconds")?.toLong() ?: 0L
+        val videoDefaultDownloadMode = call.argument<Int>("videoDefaultDownloadMode") ?: 0
         val includeQueryString = call.argument<Boolean>("includeQueryString") ?: true
         val layout = when (call.argument<String>("layout")?.lowercase()) {
             "flat" -> 1
@@ -519,6 +529,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             idEnabled, idHalfLife, idMinBudget, idSweepInterval,
             videoChunkingEnabled, videoChunkSizeBytes, videoChunkDefaultEvictionGranularity,
             videoDefaultStorageMode, videoSegmentSizeBytes,
+            videoPrefetchBytes, videoPrefetchSeconds, videoFetchAheadSeconds, videoDefaultDownloadMode,
             includeQueryString,
             layout,
             defaultNaming,

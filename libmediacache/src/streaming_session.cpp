@@ -87,7 +87,12 @@ void StreamingSession::requestForTime(double timeMs, double prefetchMs) {
     if (aborted_) return;
     if (config_.cacheStrategy == CacheStrategy::CacheOnly) return;
 
-    double windowMs = (prefetchMs > 0) ? prefetchMs : static_cast<double>(config_.prefetchWindowMs);
+    // prefetchMs (explicit per-call) > config_.prefetchWindowMs (resolved by
+    // makeStreamingSession to the per-session or cache-level value) > 10s floor
+    // for any session constructed directly with an unresolved (0) config.
+    double windowMs = (prefetchMs > 0)
+        ? prefetchMs
+        : (config_.prefetchWindowMs > 0 ? static_cast<double>(config_.prefetchWindowMs) : 10000.0);
 
     if (!tracks_.empty()) {
         auto kf = findNearestKeyframe(tracks_, timeMs);

@@ -142,7 +142,12 @@ export function createStream(
   let chunkCounter = 0;
   const session = createStreamingSession(key, logicalUrl, rangeStore, fetcher, emitter, {
     probeSize: options.probeSize,
-    prefetchWindowMs: options.prefetchWindowMs,
+    prefetchWindowMs:
+      options.fetchAheadSeconds != null
+        ? options.fetchAheadSeconds * 1000
+        : cache._config?.videoPrefetch?.fetchAheadSeconds != null
+          ? cache._config.videoPrefetch.fetchAheadSeconds * 1000
+          : undefined,
     headers: options.headers ?? cache._config?.headers,
     credentials: options.credentials ?? cache._config?.credentials,
     strategy,
@@ -275,7 +280,8 @@ export function createStream(
       cacheInterval: options.cacheInterval,
       prefetchBytes: options.prefetchBytes,
       prefetchSeconds: options.prefetchSeconds,
-      bufferAheadMs: options.prefetchWindowMs,
+      bufferAheadMs:
+        options.fetchAheadSeconds != null ? options.fetchAheadSeconds * 1000 : undefined,
       downloadMode: options.downloadMode,
       pauseOnPause: options.pauseOnPause,
       videoStorageMode: mode,

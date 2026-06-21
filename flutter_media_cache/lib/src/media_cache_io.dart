@@ -1097,15 +1097,14 @@ class MediaCache {
   Future<StreamingSession> createStreamingSession(
     String key,
     String url, {
-    VideoDownloadMode downloadMode = VideoDownloadMode.progressive,
-    CacheStrategy cacheStrategy = CacheStrategy.cacheFirst,
-    GetOptions? options,
-    String? evictionGranularity,
+    StreamingSessionOptions? options,
   }) async {
     _checkDisposed();
 
-    // No extra options → narrow legacy path (downloadMode + strategy only).
-    if (options == null && (evictionGranularity == null || evictionGranularity.isEmpty)) {
+    // No options bundle → narrow legacy path (default downloadMode + strategy).
+    if (options == null) {
+      const downloadMode = VideoDownloadMode.progressive;
+      const cacheStrategy = CacheStrategy.cacheFirst;
       if (_useChannel) {
         final sessionHandle = await _channel!.createSession(key, url, downloadMode.value, cacheStrategy.value);
         return StreamingSession._channel(this, sessionHandle, key);
@@ -1120,8 +1119,10 @@ class MediaCache {
 
     // Full per-request option bundle → first-class cache entry. Signed-URL
     // resolution runs in Dart (mirrors `get()`); the resolved URL is passed to
-    // native. `options.strategy` wins over the positional `cacheStrategy`.
-    final opts = options ?? const GetOptions();
+    // native.
+    final opts = options;
+    final downloadMode = opts.downloadMode;
+    final cacheStrategy = opts.strategy;
     final resolver = opts.resolveSignedUrl ?? _configResolver;
     var fetchUrl = url;
     final cacheKey = opts.cacheKey ?? key;
@@ -1130,7 +1131,7 @@ class MediaCache {
       if (resolved.url.isNotEmpty) fetchUrl = resolved.url;
     }
     final effectiveOpts = resolver != null
-        ? GetOptions(
+        ? StreamingSessionOptions(
             strategy: opts.strategy,
             ttl: opts.ttl,
             cacheKey: cacheKey,
@@ -1141,18 +1142,22 @@ class MediaCache {
             includeQueryString: opts.includeQueryString,
             retry: opts.retry,
             priority: opts.priority,
+            downloadMode: opts.downloadMode,
+            prefetchBytes: opts.prefetchBytes,
+            prefetchSeconds: opts.prefetchSeconds,
+            fetchAheadSeconds: opts.fetchAheadSeconds,
+            videoStorageMode: opts.videoStorageMode,
+            evictionGranularity: opts.evictionGranularity,
           )
         : opts;
 
     if (_useChannel) {
       final sessionHandle = await _channel!.createSessionWithOptions(
-        key, fetchUrl, downloadMode.value, cacheStrategy.value,
-        effectiveOpts, evictionGranularity);
+        key, fetchUrl, downloadMode.value, cacheStrategy.value, effectiveOpts);
       return StreamingSession._channel(this, sessionHandle, key);
     }
     final session = _createSessionNative(
-        key, fetchUrl, downloadMode.value, cacheStrategy.value,
-        effectiveOpts, evictionGranularity);
+        key, fetchUrl, downloadMode.value, cacheStrategy.value, effectiveOpts);
     return StreamingSession._native(this, session, key);
   }
 
@@ -1165,28 +1170,18 @@ class MediaCache {
   Future<StreamingSession> stream(
     String key,
     String url, {
-    VideoDownloadMode downloadMode = VideoDownloadMode.progressive,
-    CacheStrategy cacheStrategy = CacheStrategy.cacheFirst,
-    GetOptions? options,
-    String? evictionGranularity,
+    StreamingSessionOptions? options,
   }) =>
-      createStreamingSession(key, url,
-          downloadMode: downloadMode,
-          cacheStrategy: cacheStrategy,
-          options: options,
-          evictionGranularity: evictionGranularity);
+      createStreamingSession(key, url, options: options);
 
   Future<void> prefetchStream(
     String key,
     String url, {
-    int bytes = 0,
-    int seconds = 0,
-    GetOptions? options,
-    String? evictionGranularity,
+    StreamingSessionOptions? options,
   }) async {
     _checkDisposed();
 
-    final opts = options ?? const GetOptions();
+    final opts = options ?? const StreamingSessionOptions();
     final resolver = opts.resolveSignedUrl ?? _configResolver;
     var fetchUrl = url;
     final cacheKey = opts.cacheKey ?? key;
@@ -1195,7 +1190,7 @@ class MediaCache {
       if (resolved.url.isNotEmpty) fetchUrl = resolved.url;
     }
     final effectiveOpts = resolver != null
-        ? GetOptions(
+        ? StreamingSessionOptions(
             strategy: opts.strategy,
             ttl: opts.ttl,
             cacheKey: cacheKey,
@@ -1206,29 +1201,30 @@ class MediaCache {
             includeQueryString: opts.includeQueryString,
             retry: opts.retry,
             priority: opts.priority,
+            downloadMode: opts.downloadMode,
             prefetchBytes: opts.prefetchBytes,
             prefetchSeconds: opts.prefetchSeconds,
+            fetchAheadSeconds: opts.fetchAheadSeconds,
             videoStorageMode: opts.videoStorageMode,
+            evictionGranularity: opts.evictionGranularity,
           )
         : opts;
 
     if (_useChannel) {
-      await _channel!.prefetchStream(
-          key, fetchUrl, bytes, seconds, effectiveOpts, evictionGranularity);
+      await _channel!.prefetchStream(key, fetchUrl, effectiveOpts);
       return;
     }
-    _prefetchStreamNative(
-        key, fetchUrl, bytes, seconds, effectiveOpts, evictionGranularity);
+    _prefetchStreamNative(key, fetchUrl, effectiveOpts);
   }
 
   Pointer<Void> _createSessionNative(
       String key, String url, int downloadMode, int cacheStrategy,
-      GetOptions opts, String? evictionGranularity) {
+      StreamingSessionOptions opts) {
     final b = _bindings!;
     final keyPtr = key.toNativeUtf8();
     final urlPtr = url.toNativeUtf8();
     try {
-      return _withMarshalledOpts(opts, evictionGranularity, (optsPtr, egPtr) =>
+      return _withMarshalledOpts(opts, (optsPtr, egPtr) =>
           b.createSessionOpts(_native, keyPtr, urlPtr, downloadMode,
               cacheStrategy, optsPtr, egPtr));
     } finally {
@@ -1237,18 +1233,19 @@ class MediaCache {
     }
   }
 
-  /// Detached feed-warm: registers the entry + warms the head (bytes/seconds),
-  /// then forgets it. Mirrors `_createSessionNative`'s option marshalling but
-  /// calls `mc_prefetch_stream` and returns nothing.
+  /// Detached feed-warm: registers the entry + warms the head
+  /// (`options.prefetchBytes`/`prefetchSeconds`), then forgets it. Mirrors
+  /// `_createSessionNative`'s option marshalling but calls `mc_prefetch_stream`
+  /// and returns nothing.
   void _prefetchStreamNative(
-      String key, String url, int bytes, int seconds,
-      GetOptions opts, String? evictionGranularity) {
+      String key, String url, StreamingSessionOptions opts) {
     final b = _bindings!;
     final keyPtr = key.toNativeUtf8();
     final urlPtr = url.toNativeUtf8();
     try {
-      _withMarshalledOpts(opts, evictionGranularity, (optsPtr, egPtr) {
-        b.prefetchStream(_native, keyPtr, urlPtr, bytes, seconds, optsPtr, egPtr);
+      _withMarshalledOpts(opts, (optsPtr, egPtr) {
+        b.prefetchStream(_native, keyPtr, urlPtr, opts.prefetchBytes,
+            opts.prefetchSeconds, optsPtr, egPtr);
         return null;
       });
     } finally {
@@ -1258,10 +1255,11 @@ class MediaCache {
   }
 
   /// Build a native `McGetOptions` (+ optional eviction-granularity string) from
-  /// a Dart [GetOptions], invoke [body], and free every allocation afterwards.
-  /// Shared by the streaming-session and prefetch-stream FFI paths.
-  T _withMarshalledOpts<T>(GetOptions opts, String? evictionGranularity,
+  /// a Dart [StreamingSessionOptions], invoke [body], and free every allocation
+  /// afterwards. Shared by the streaming-session and prefetch-stream FFI paths.
+  T _withMarshalledOpts<T>(StreamingSessionOptions opts,
       T Function(Pointer<McGetOptions> optsPtr, Pointer<Utf8> egPtr) body) {
+    final evictionGranularity = opts.evictionGranularity;
     final optsPtr = calloc<McGetOptions>();
 
     // `strategy` is always present here, so the C++ side flips strategySet and
@@ -1339,6 +1337,8 @@ class MediaCache {
       optsPtr.ref.priority = opts.priority.value;
       optsPtr.ref.prefetchBytes = opts.prefetchBytes;
       optsPtr.ref.prefetchSeconds = opts.prefetchSeconds;
+      // Seconds — the C++ core converts to ms internally. Do NOT scale here.
+      optsPtr.ref.fetchAheadSeconds = opts.fetchAheadSeconds;
 
       if (opts.videoStorageMode != null && opts.videoStorageMode!.isNotEmpty) {
         vsmPtr = opts.videoStorageMode!.toNativeUtf8();

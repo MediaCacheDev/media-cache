@@ -23,7 +23,6 @@ import type {
   NativeCreateConfig,
   VideoSource,
   NativeMediaCache,
-  DownloadMode,
   ByteRange,
   StreamHandle,
   StreamingSessionInfo,
@@ -211,6 +210,7 @@ export function serializeStreamOptions(
   if (getOpts.retry) bundle.retryConfigJson = JSON.stringify(getOpts.retry);
   if (getOpts.prefetchBytes) bundle.prefetchBytes = getOpts.prefetchBytes;
   if (getOpts.prefetchSeconds) bundle.prefetchSeconds = getOpts.prefetchSeconds;
+  if (getOpts.fetchAheadSeconds) bundle.fetchAheadSeconds = getOpts.fetchAheadSeconds;
   if (getOpts.videoStorageMode) bundle.videoStorageMode = getOpts.videoStorageMode;
   return { streamOptionsJson: JSON.stringify(bundle), evictionGranularity };
 }
@@ -302,6 +302,10 @@ export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
     videoChunkDefaultEvictionGranularity: config.videoChunking?.defaultEvictionGranularity ?? 'video',
     videoDefaultStorageMode: config.videoChunking?.defaultStorageMode ?? 'sparse',
     videoSegmentSizeBytes: config.videoChunking?.segmentSizeBytes ?? 0,
+    videoPrefetchBytes: config.videoPrefetch?.prefetchBytes ?? 0,
+    videoPrefetchSeconds: config.videoPrefetch?.prefetchSeconds ?? 0,
+    videoFetchAheadSeconds: config.videoPrefetch?.fetchAheadSeconds ?? 0,
+    videoDefaultDownloadMode: config.videoPrefetch?.downloadMode ?? 'progressive',
     plugins: (config.plugins ?? []).map((p) => {
       if (typeof p === 'string') return { type: p };
       const out: { type: string; [k: string]: number | string | boolean } = {
@@ -724,15 +728,18 @@ export class MediaCache {
   async createStreamingSession(
     key: string,
     url: string,
-    downloadMode: DownloadMode = 'progressive',
-    cacheStrategy: CacheStrategy = 'cache-first',
     options?: StreamingSessionOptions,
   ): Promise<StreamingSessionInfo> {
     this.ensureAlive();
+    const downloadMode = options?.downloadMode ?? 'progressive';
+    const cacheStrategy = options?.strategy ?? 'cache-first';
     const downloadModeNum = downloadMode === 'full' ? 1 : 0;
 
-    // No extra options → narrow legacy path (downloadMode + strategy only).
-    if (!options || Object.keys(options).length === 0) {
+    // No extra options beyond downloadMode/strategy → narrow legacy path.
+    const hasRichOpts =
+      !!options &&
+      Object.keys(options).some((k) => k !== 'downloadMode' && k !== 'strategy');
+    if (!hasRichOpts) {
       const sessionId = await this._nm.createStreamingSession(
         this._instanceId, key, url, downloadModeNum, STRATEGY_MAP[cacheStrategy],
       );
@@ -742,22 +749,23 @@ export class MediaCache {
     // Full per-request option bundle → makes the streamed video a first-class
     // cache entry. Signed-URL resolution runs in JS (mirrors `get()`); the
     // resolved URL is passed to native.
-    const { evictionGranularity, resolveSignedUrl, ...getOpts } = options;
+    const { evictionGranularity, resolveSignedUrl, downloadMode: _dm, ...getOpts } = options!;
     let fetchUrl = url;
     const resolver = resolveSignedUrl ?? this._configResolver;
     if (resolver) {
-      const resolved = await resolver(options.cacheKey ?? key);
+      const resolved = await resolver(options!.cacheKey ?? key);
       if (resolved?.url) fetchUrl = resolved.url;
     }
 
     const nativeOpts = serializeRequestOptions(getOpts as PutOptions);
     // Streaming carries its strategy inside the options bundle. Always set it
-    // (defaulting to the positional `cacheStrategy`) so the native side flips
-    // `strategySet` and the session uses the intended strategy.
+    // so the native side flips `strategySet` and the session uses the intended
+    // strategy.
     nativeOpts.strategy = STRATEGY_MAP[getOpts.strategy ?? cacheStrategy];
     if (evictionGranularity) nativeOpts.evictionGranularity = evictionGranularity;
     if (getOpts.prefetchBytes) nativeOpts.prefetchBytes = getOpts.prefetchBytes;
     if (getOpts.prefetchSeconds) nativeOpts.prefetchSeconds = getOpts.prefetchSeconds;
+    if (getOpts.fetchAheadSeconds) nativeOpts.fetchAheadSeconds = getOpts.fetchAheadSeconds;
     if (getOpts.videoStorageMode) nativeOpts.videoStorageMode = getOpts.videoStorageMode;
 
     const sessionId = await this._nm.createStreamingSessionWithOptions(
@@ -778,17 +786,9 @@ export class MediaCache {
   async stream(
     key: string,
     url: string,
-    options?: StreamingSessionOptions & { downloadMode?: DownloadMode; cacheStrategy?: CacheStrategy },
+    options?: StreamingSessionOptions,
   ): Promise<StreamHandle> {
-    const downloadMode = options?.downloadMode ?? 'progressive';
-    const cacheStrategy = options?.cacheStrategy ?? 'cache-first';
-    const { sessionId } = await this.createStreamingSession(
-      key,
-      url,
-      downloadMode,
-      cacheStrategy,
-      options,
-    );
+    const { sessionId } = await this.createStreamingSession(key, url, options);
     return {
       sessionId,
       key,
@@ -829,6 +829,7 @@ export class MediaCache {
     if (evictionGranularity) nativeOpts.evictionGranularity = evictionGranularity;
     if (getOpts.prefetchBytes) nativeOpts.prefetchBytes = getOpts.prefetchBytes;
     if (getOpts.prefetchSeconds) nativeOpts.prefetchSeconds = getOpts.prefetchSeconds;
+    if (getOpts.fetchAheadSeconds) nativeOpts.fetchAheadSeconds = getOpts.fetchAheadSeconds;
     if (getOpts.videoStorageMode) nativeOpts.videoStorageMode = getOpts.videoStorageMode;
 
     if (!this._nm.prefetchStream) {

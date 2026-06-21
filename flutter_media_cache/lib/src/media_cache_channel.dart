@@ -65,6 +65,11 @@ class MediaCacheChannel {
       'videoChunkDefaultEvictionGranularity': config.videoChunking?.defaultEvictionGranularity ?? 'video',
       'videoDefaultStorageMode': config.videoChunking?.defaultStorageMode ?? 'sparse',
       'videoSegmentSizeBytes': config.videoChunking?.segmentSizeBytes ?? 0,
+      'videoPrefetchBytes': config.videoPrefetch?.prefetchBytes ?? 0,
+      'videoPrefetchSeconds': config.videoPrefetch?.prefetchSeconds ?? 0,
+      'videoFetchAheadSeconds': config.videoPrefetch?.fetchAheadSeconds ?? 0,
+      'videoDefaultDownloadMode':
+          (config.videoPrefetch?.downloadMode ?? VideoDownloadMode.progressive).value,
       'includeQueryString': config.includeQueryString,
       'layout': config.layout,
       'defaultNaming': config.defaultNaming,
@@ -597,12 +602,14 @@ class MediaCacheChannel {
 
   /// Streaming with the full per-request option bundle, serialized the same
   /// way as [get] so the native plugin can reuse its option marshalling and
-  /// the streamed video becomes a first-class cache entry. `evictionGranularity`
-  /// is an optional per-call "chunk"/"video" override.
+  /// the streamed video becomes a first-class cache entry. Streaming-only
+  /// knobs (`evictionGranularity`, prefetch, `fetchAheadSeconds`,
+  /// `videoStorageMode`) all live on [StreamingSessionOptions].
   Future<int> createSessionWithOptions(
       String key, String url, int downloadMode, int cacheStrategy,
-      GetOptions opts, String? evictionGranularity) async {
+      StreamingSessionOptions opts) async {
     _checkDisposed();
+    final eg = opts.evictionGranularity;
     return await _channel.invokeMethod<int>('createSessionWithOptions', {
       'cachePtr': _cachePtr,
       'key': key,
@@ -622,28 +629,30 @@ class MediaCacheChannel {
       'priority': opts.priority.value,
       if (opts.includeQueryString != null) 'includeQueryString': opts.includeQueryString,
       if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
-      if (evictionGranularity != null && evictionGranularity.isNotEmpty)
-        'evictionGranularity': evictionGranularity,
+      if (eg != null && eg.isNotEmpty) 'evictionGranularity': eg,
       if (opts.prefetchBytes != 0) 'prefetchBytes': opts.prefetchBytes,
       if (opts.prefetchSeconds != 0) 'prefetchSeconds': opts.prefetchSeconds,
+      // Seconds — the C++ core converts to ms internally. Do NOT scale here.
+      if (opts.fetchAheadSeconds != 0) 'fetchAheadSeconds': opts.fetchAheadSeconds,
       if (opts.videoStorageMode != null && opts.videoStorageMode!.isNotEmpty)
         'videoStorageMode': opts.videoStorageMode,
     }) ?? 0;
   }
 
-  /// Detached feed-warm — registers the entry + warms the head (bytes/seconds),
-  /// then forgets it. Serialized like [createSessionWithOptions] minus the
-  /// download mode (always progressive for a feed warm); returns nothing.
+  /// Detached feed-warm — registers the entry + warms the head
+  /// (`opts.prefetchBytes`/`prefetchSeconds`), then forgets it. Serialized like
+  /// [createSessionWithOptions] minus the download mode (always progressive for
+  /// a feed warm); returns nothing.
   Future<void> prefetchStream(
-      String key, String url, int bytes, int seconds,
-      GetOptions opts, String? evictionGranularity) async {
+      String key, String url, StreamingSessionOptions opts) async {
     _checkDisposed();
+    final eg = opts.evictionGranularity;
     await _channel.invokeMethod('prefetchStream', {
       'cachePtr': _cachePtr,
       'key': key,
       'url': url,
-      'bytes': bytes,
-      'seconds': seconds,
+      'bytes': opts.prefetchBytes,
+      'seconds': opts.prefetchSeconds,
       'strategy': opts.strategy.value,
       'ttl': opts.ttl ?? -1,
       'cacheKey': opts.cacheKey,
@@ -655,10 +664,11 @@ class MediaCacheChannel {
       'priority': opts.priority.value,
       if (opts.includeQueryString != null) 'includeQueryString': opts.includeQueryString,
       if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
-      if (evictionGranularity != null && evictionGranularity.isNotEmpty)
-        'evictionGranularity': evictionGranularity,
+      if (eg != null && eg.isNotEmpty) 'evictionGranularity': eg,
       if (opts.prefetchBytes != 0) 'prefetchBytes': opts.prefetchBytes,
       if (opts.prefetchSeconds != 0) 'prefetchSeconds': opts.prefetchSeconds,
+      // Seconds — the C++ core converts to ms internally. Do NOT scale here.
+      if (opts.fetchAheadSeconds != 0) 'fetchAheadSeconds': opts.fetchAheadSeconds,
       if (opts.videoStorageMode != null && opts.videoStorageMode!.isNotEmpty)
         'videoStorageMode': opts.videoStorageMode,
     });

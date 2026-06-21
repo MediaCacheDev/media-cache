@@ -19,7 +19,10 @@ enum class DownloadMode {
 
 struct StreamingConfig {
     int64_t probeSize = 32768;          // 32KB
-    int64_t prefetchWindowMs = 10000;   // 10 seconds
+    // Sliding fetch-ahead window. 0 = unset → makeStreamingSession() inherits
+    // the cache-level VideoPrefetchDefaults.bufferAheadMs (which itself
+    // defaults to 10000ms). A positive value is an explicit per-session override.
+    int64_t prefetchWindowMs = 0;
     DownloadMode downloadMode = DownloadMode::Progressive;
     /// Cache strategy for this streaming session. CacheOnly skips network fetches (offline mode).
     CacheStrategy cacheStrategy = CacheStrategy::CacheFirst;

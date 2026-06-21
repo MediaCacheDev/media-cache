@@ -140,7 +140,9 @@ export function createPlayerAdapter(
     import("../../video/index.js").then(({ createStreamingAdapter }) => {
       if (destroyed) return;
 
-      const bufferAheadMs = cache._config?.videoPrefetch?.bufferAheadMs;
+      const fetchAheadSeconds = cache._config?.videoPrefetch?.fetchAheadSeconds;
+      const bufferAheadMs =
+        fetchAheadSeconds != null ? fetchAheadSeconds * 1000 : undefined;
       const adapter = createStreamingAdapter(
         url,
         url,

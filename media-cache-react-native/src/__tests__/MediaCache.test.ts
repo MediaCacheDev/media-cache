@@ -98,6 +98,29 @@ describe("serializeConfig", () => {
     expect(result.videoChunkDefaultEvictionGranularity).toBe("chunk");
   });
 
+  it("serializes cache-level videoPrefetch defaults", () => {
+    const result = serializeConfig({
+      name: "t",
+      videoPrefetch: {
+        downloadMode: "full",
+        prefetchBytes: 1024,
+        prefetchSeconds: 3,
+        fetchAheadSeconds: 8,
+      },
+    });
+    expect(result.videoDefaultDownloadMode).toBe("full");
+    expect(result.videoPrefetchBytes).toBe(1024);
+    expect(result.videoPrefetchSeconds).toBe(3);
+    expect(result.videoFetchAheadSeconds).toBe(8);
+  });
+
+  it("defaults videoPrefetch fields when omitted", () => {
+    const result = serializeConfig({ name: "t" });
+    expect(result.videoDefaultDownloadMode).toBe("progressive");
+    expect(result.videoPrefetchBytes).toBe(0);
+    expect(result.videoFetchAheadSeconds).toBe(0);
+  });
+
   it("serializes all boolean/string options", () => {
     const result = serializeConfig({
       name: "t",

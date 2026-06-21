@@ -46,6 +46,12 @@ object NativeBridge {
         videoChunkDefaultEvictionGranularity: String,
         videoDefaultStorageMode: String,
         videoSegmentSizeBytes: Long,
+        // Cache-level video prefetch defaults (mc_config_t prefetch fields).
+        // fetchAheadSeconds is in SECONDS; the JNI layer converts to ms.
+        videoPrefetchBytes: Long,
+        videoPrefetchSeconds: Long,
+        videoFetchAheadSeconds: Long,
+        videoDefaultDownloadMode: Int,
         includeQueryString: Boolean,
         // 0=Mirror (default), 1=Flat, 2=Hashed — kept as Int rather than
         // String to keep the JNI signature ABI-compatible with the C `mc_*`
@@ -110,7 +116,8 @@ object NativeBridge {
         credentials: String?, version: String?,
         evictionGranularity: String?,
         prefetchBytes: Long, prefetchSeconds: Long,
-        videoStorageMode: String?
+        videoStorageMode: String?,
+        fetchAheadSeconds: Long
     ): Long
     // Detached feed-warm — registers the entry + warms the head, no handle.
     external fun prefetchStream(
@@ -124,7 +131,8 @@ object NativeBridge {
         credentials: String?, version: String?,
         evictionGranularity: String?,
         prefetchBytes: Long, prefetchSeconds: Long,
-        videoStorageMode: String?
+        videoStorageMode: String?,
+        fetchAheadSeconds: Long
     )
     external fun destroySession(sessionPtr: Long)
     external fun sessionRequestRange(sessionPtr: Long, start: Long, end: Long)

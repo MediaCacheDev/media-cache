@@ -696,6 +696,21 @@ RCT_EXPORT_METHOD(create:(NSDictionary *)config
                 if (segSz > 0) cfg.videoChunking.segmentSizeBytes = segSz;
             }
 
+            // Cache-level video prefetch defaults. Per-session options override
+            // these (resolved in makeStreamingSession). fetchAheadSeconds is in
+            // SECONDS; the C++ core works in ms.
+            {
+                cfg.videoPrefetch.prefetchBytes = [config[@"videoPrefetchBytes"] longLongValue];
+                cfg.videoPrefetch.prefetchSeconds = [config[@"videoPrefetchSeconds"] longLongValue];
+                int64_t fas = [config[@"videoFetchAheadSeconds"] longLongValue];
+                if (fas > 0) cfg.videoPrefetch.bufferAheadMs = fas * 1000;
+                NSString *dm = config[@"videoDefaultDownloadMode"];
+                cfg.videoPrefetch.downloadMode =
+                    ([dm isKindOfClass:[NSString class]] && [dm isEqualToString:@"full"])
+                        ? mediacache::DownloadMode::Full
+                        : mediacache::DownloadMode::Progressive;
+            }
+
             auto* cache = new mediacache::MediaCache(cfg);
             int instanceId = self->_nextInstanceId++;
             NSValue *cacheVal = [NSValue valueWithPointer:cache];
@@ -1514,6 +1529,9 @@ RCT_EXPORT_METHOD(createStreamingSessionWithOptions:(double)instanceId
             NSString *vsm = options[@"videoStorageMode"];
             if ([vsm isKindOfClass:[NSString class]] && vsm.length > 0)
                 sc.videoStorageMode = vsm.UTF8String;
+            NSNumber *fas = options[@"fetchAheadSeconds"];
+            if ([fas isKindOfClass:[NSNumber class]] && fas.longLongValue > 0)
+                sc.prefetchWindowMs = fas.longLongValue * 1000;
 
             auto session = cache->createStreamingSession(
                 std::string(key.UTF8String), std::string(url.UTF8String), sc);
@@ -1562,6 +1580,9 @@ RCT_EXPORT_METHOD(prefetchStream:(double)instanceId
             NSString *vsm = options[@"videoStorageMode"];
             if ([vsm isKindOfClass:[NSString class]] && vsm.length > 0)
                 sc.videoStorageMode = vsm.UTF8String;
+            NSNumber *fas = options[@"fetchAheadSeconds"];
+            if ([fas isKindOfClass:[NSNumber class]] && fas.longLongValue > 0)
+                sc.prefetchWindowMs = fas.longLongValue * 1000;
 
             cache->prefetchStream(std::string(key.UTF8String), std::string(url.UTF8String),
                                   (int64_t)bytes, (int64_t)seconds, sc);

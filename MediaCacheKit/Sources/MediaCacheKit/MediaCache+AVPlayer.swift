@@ -19,6 +19,9 @@ extension MediaCache {
     ///                       offline caching while also streaming to the player.
     ///   - strategy:         Cache strategy. `.cacheOnly` serves only cached data (offline).
     ///   - isHLS:            Force HLS proxy path. Auto-detected from `.m3u8` extension if `nil`.
+    ///   - options:          Full ``StreamingSessionOptions`` bundle. When supplied,
+    ///                       its `downloadMode`/`request.strategy` win over the
+    ///                       positional `downloadMode`/`strategy` args.
     /// - Returns: A configured asset ready for `AVPlayer` / `AVPlayerItem`.
     public func streamingAsset(
         for url: URL,
@@ -28,14 +31,13 @@ extension MediaCache {
         downloadMode: VideoDownloadMode = .progressive,
         strategy: CacheStrategy? = nil,
         isHLS: Bool? = nil,
-        options: GetOptions? = nil,
-        evictionGranularity: String? = nil
+        options: StreamingSessionOptions? = nil
     ) -> AVURLAsset {
         let useHLS = isHLS ?? (url.pathExtension.lowercased() == "m3u8")
 
         // When an option bundle carries an explicit strategy, it wins; else the
         // positional `strategy` arg, else the cache default.
-        let resolvedStrategy = options?.strategy ?? strategy ?? defaultStrategy
+        let resolvedStrategy = options?.request.strategy ?? strategy ?? defaultStrategy
 
         if useHLS {
             return hlsAsset(for: url, strategy: resolvedStrategy)
@@ -59,8 +61,7 @@ extension MediaCache {
             contentType: contentType,
             downloadMode: downloadMode,
             cacheStrategy: resolvedStrategy,
-            options: options,
-            evictionGranularity: evictionGranularity
+            options: options
         )
 
         objc_setAssociatedObject(asset, &_AssociatedKeys.delegate, delegate, .OBJC_ASSOCIATION_RETAIN)
@@ -72,6 +73,10 @@ extension MediaCache {
     }
 
     /// Convenience: create an `AVPlayerItem` backed by the cache.
+    ///
+    /// When `options.fetchAheadSeconds > 0`, the sliding fetch-ahead window is
+    /// mapped to `AVPlayerItem.preferredForwardBufferDuration` (seconds). When
+    /// `0`/unset, AVPlayer's automatic default is left untouched.
     public func playerItem(
         for url: URL,
         key: String? = nil,
@@ -80,8 +85,7 @@ extension MediaCache {
         downloadMode: VideoDownloadMode = .progressive,
         strategy: CacheStrategy? = nil,
         isHLS: Bool? = nil,
-        options: GetOptions? = nil,
-        evictionGranularity: String? = nil
+        options: StreamingSessionOptions? = nil
     ) -> AVPlayerItem {
         let asset = streamingAsset(for: url, key: key,
                                    contentLength: contentLength,
@@ -89,9 +93,12 @@ extension MediaCache {
                                    downloadMode: downloadMode,
                                    strategy: strategy,
                                    isHLS: isHLS,
-                                   options: options,
-                                   evictionGranularity: evictionGranularity)
-        return AVPlayerItem(asset: asset)
+                                   options: options)
+        let item = AVPlayerItem(asset: asset)
+        if let fetchAheadSeconds = options?.fetchAheadSeconds, fetchAheadSeconds > 0 {
+            item.preferredForwardBufferDuration = TimeInterval(fetchAheadSeconds)
+        }
+        return item
     }
 
     // MARK: - HLS proxy path

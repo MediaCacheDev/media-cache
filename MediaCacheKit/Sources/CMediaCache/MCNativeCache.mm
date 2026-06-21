@@ -219,6 +219,8 @@ static bool parseRetryPolicyJsonNS(NSString *json, mediacache::RetryPolicy& out)
         // Default to Normal (1) — matches the C++ engine's default priority.
         // Mirrors `mediacache::DownloadPriority::Normal`.
         _priority = 1;
+        // 0 = unset → C++ StreamingConfig default (10s).
+        _fetchAheadSeconds = 0;
     }
     return self;
 }
@@ -284,6 +286,10 @@ static bool parseRetryPolicyJsonNS(NSString *json, mediacache::RetryPolicy& out)
 videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
        videoDefaultStorageMode:(NSString *)videoDefaultStorageMode
           videoSegmentSizeBytes:(int64_t)videoSegmentSizeBytes
+              videoPrefetchBytes:(int64_t)videoPrefetchBytes
+            videoPrefetchSeconds:(int64_t)videoPrefetchSeconds
+          videoFetchAheadSeconds:(int64_t)videoFetchAheadSeconds
+        videoDefaultDownloadMode:(int)videoDefaultDownloadMode
              includeQueryString:(BOOL)includeQueryString
                          layout:(NSString *)layout
                   defaultNaming:(NSString *)defaultNaming
@@ -362,6 +368,17 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
         cfg.videoChunking.defaultStorageMode = videoDefaultStorageMode.UTF8String;
     if (videoSegmentSizeBytes > 0)
         cfg.videoChunking.segmentSizeBytes = videoSegmentSizeBytes;
+
+    // Cache-level video prefetch defaults. Per-session StreamingSessionOptions
+    // override these (resolved in makeStreamingSession). fetchAheadSeconds is in
+    // SECONDS; the C++ core works in ms.
+    cfg.videoPrefetch.prefetchBytes = videoPrefetchBytes;
+    cfg.videoPrefetch.prefetchSeconds = videoPrefetchSeconds;
+    if (videoFetchAheadSeconds > 0)
+        cfg.videoPrefetch.bufferAheadMs = videoFetchAheadSeconds * 1000;
+    cfg.videoPrefetch.downloadMode = (videoDefaultDownloadMode == 1)
+        ? mediacache::DownloadMode::Full
+        : mediacache::DownloadMode::Progressive;
 
     if (resolveSignedUrl) {
         MCSignedUrlResolverBlock block = [resolveSignedUrl copy];
@@ -698,6 +715,12 @@ toNativeListener(MCEventHandler handler) {
         sc.prefetchSeconds = options.prefetchSeconds;
         if (options.videoStorageMode.length > 0)
             sc.videoStorageMode = options.videoStorageMode.UTF8String;
+        // Sliding fetch-ahead window. Public unit is SECONDS; the C++
+        // StreamingConfig knob is `prefetchWindowMs` (milliseconds), so the
+        // seconds→ms conversion happens here at the C++ boundary. 0 = unset →
+        // leave the StreamingConfig default (10s).
+        if (options.fetchAheadSeconds > 0)
+            sc.prefetchWindowMs = options.fetchAheadSeconds * 1000;
     }
     auto session = _cache->createStreamingSession(
         std::string(key.UTF8String), std::string(url.UTF8String), sc);
@@ -721,6 +744,9 @@ toNativeListener(MCEventHandler handler) {
         sc.prefetchSeconds = options.prefetchSeconds;
         if (options.videoStorageMode.length > 0)
             sc.videoStorageMode = options.videoStorageMode.UTF8String;
+        // Seconds → ms at the C++ boundary; 0 = unset → keep default.
+        if (options.fetchAheadSeconds > 0)
+            sc.prefetchWindowMs = options.fetchAheadSeconds * 1000;
     }
     if (evictionGranularity && evictionGranularity.length > 0) {
         sc.evictionGranularity = std::string(evictionGranularity.UTF8String);

@@ -423,6 +423,15 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             if ([vsmVal isKindOfClass:[NSString class]] && [vsmVal length] > 0) {
                 sc.videoStorageMode = [vsmVal UTF8String];
             }
+            // `fetchAheadSeconds` arrives in SECONDS over the wire. This plugin
+            // builds a C++ StreamingConfig directly (ms-native) instead of going
+            // through the C-API, so we replicate the C-API's seconds→ms
+            // conversion (mediacache_capi.cpp) onto prefetchWindowMs. 0 = unset →
+            // leave the StreamingConfig default (10s).
+            id faVal = args[@"fetchAheadSeconds"];
+            if ([faVal isKindOfClass:[NSNumber class]] && [faVal longLongValue] > 0) {
+                sc.prefetchWindowMs = [faVal longLongValue] * 1000;
+            }
 
             auto session = cache->createStreamingSession(
                 std::string([strArg(args, @"key") UTF8String]),
@@ -490,6 +499,15 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             id vsmVal = args[@"videoStorageMode"];
             if ([vsmVal isKindOfClass:[NSString class]] && [vsmVal length] > 0) {
                 sc.videoStorageMode = [vsmVal UTF8String];
+            }
+            // `fetchAheadSeconds` arrives in SECONDS over the wire. This plugin
+            // builds a C++ StreamingConfig directly (ms-native) instead of going
+            // through the C-API, so we replicate the C-API's seconds→ms
+            // conversion (mediacache_capi.cpp) onto prefetchWindowMs. 0 = unset →
+            // leave the StreamingConfig default (10s).
+            id faVal = args[@"fetchAheadSeconds"];
+            if ([faVal isKindOfClass:[NSNumber class]] && [faVal longLongValue] > 0) {
+                sc.prefetchWindowMs = [faVal longLongValue] * 1000;
             }
 
             int64_t bytes = 0, seconds = 0;
@@ -676,6 +694,19 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         int64_t s = [args[@"videoSegmentSizeBytes"] longLongValue];
         if (s > 0) cfg.videoChunking.segmentSizeBytes = s;
     }
+
+    // Cache-level video prefetch defaults. Per-session StreamingSessionOptions
+    // override these (resolved in makeStreamingSession). fetchAheadSeconds is in
+    // SECONDS; the C++ core works in ms. downloadMode: 0=progressive, 1=full.
+    cfg.videoPrefetch.prefetchBytes = [args[@"videoPrefetchBytes"] longLongValue];
+    cfg.videoPrefetch.prefetchSeconds = [args[@"videoPrefetchSeconds"] longLongValue];
+    {
+        int64_t fas = [args[@"videoFetchAheadSeconds"] longLongValue];
+        if (fas > 0) cfg.videoPrefetch.bufferAheadMs = fas * 1000;
+    }
+    cfg.videoPrefetch.downloadMode = ([args[@"videoDefaultDownloadMode"] intValue] == 1)
+        ? mediacache::DownloadMode::Full
+        : mediacache::DownloadMode::Progressive;
 
     cfg.includeQueryString = boolArg(args, @"includeQueryString", YES);
 

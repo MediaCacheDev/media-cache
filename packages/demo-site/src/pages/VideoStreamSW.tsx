@@ -31,7 +31,7 @@ const VIDEO_CHOICES: VideoChoice[] = [
 const STREAM_OPTS = {
   downloadMode: "progressive" as const,
   prefetchSeconds: 3,
-  prefetchWindowMs: 10_000,
+  fetchAheadSeconds: 10,
 };
 
 // Dev registers the module SW from source (Vite transforms on the fly); a
@@ -354,7 +354,7 @@ createMediaCacheSWHandler({
 // page
 const cache = createMediaCache({ storage: ${JSON.stringify(getAdapter(adapterId).label)} adapter });
 const handle = cache.stream(${JSON.stringify(choice.url)}, {
-  downloadMode: "progressive", prefetchSeconds: 3, prefetchWindowMs: 10000,
+  downloadMode: "progressive", prefetchSeconds: 3, fetchAheadSeconds: 10,
 });
 await handle.ready;                       // probe only, NOT the prefetch
 video.src = "${choice.url}?__mc=${adapterId}";  // SW serves from this adapter`}</pre>

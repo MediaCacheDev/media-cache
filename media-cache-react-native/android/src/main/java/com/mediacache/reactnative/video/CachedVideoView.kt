@@ -32,7 +32,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     private var cacheStrategy = CacheStrategy.CACHE_FIRST
     // Full per-request option bundle for the streamed entry (null = narrow path)
     // and an optional per-call eviction granularity ("chunk" | "video").
-    private var streamOptions: com.mediacache.GetOptions? = null
+    private var streamOptions: com.mediacache.StreamingSessionOptions? = null
     private var evictionGranularity: String? = null
     // "stream" = cache-backed progressive streaming (CacheDataSource).
     // "file"   = plain playback of an already-downloaded local file (no cache
@@ -105,7 +105,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         // the streamed video a first-class cache entry; parsed from the JSON the
         // JS view serialized. Signed-URL resolution runs in JS (resolved url
         // passed as `url`), matching the imperative createStreamingSession path.
-        val newStreamOptions = com.mediacache.GetOptions.fromJsonString(streamOptionsJson)
+        val newStreamOptions = com.mediacache.StreamingSessionOptions.fromJsonString(streamOptionsJson)
         if (currentKey == key && currentUrl == url && downloadMode == newPrefetch &&
             cacheStrategy == newCacheSt && this.evictionGranularity == evictionGranularity &&
             streamOptions == newStreamOptions

@@ -466,6 +466,12 @@ export interface MediaCacheConfig {
   /** Video chunking: split cached videos into evictable chunks. */
   videoChunking?: VideoChunkingConfig;
   /**
+   * Cache-level default streaming behaviour for video sessions. A per-session
+   * `StreamingSessionOptions` field always wins; these apply when it is unset.
+   * Mirrors the web `MediaCacheConfig.videoPrefetch`.
+   */
+  videoPrefetch?: VideoPrefetchConfig;
+  /**
    * Native C++ cache plugins registered via `registerCachePluginFactory()`
    * in your app's native code.
    *
@@ -508,6 +514,22 @@ export interface VideoChunkingConfig {
   segmentSizeBytes?: number;
 }
 
+/**
+ * Cache-level default streaming behaviour, applied when the matching
+ * `StreamingSessionOptions` field is left unset. Mirrors the web
+ * `MediaCacheConfig.videoPrefetch`.
+ */
+export interface VideoPrefetchConfig {
+  /** Default sequential head-first (`'progressive'`) vs whole-file (`'full'`). Default: `'progressive'`. */
+  downloadMode?: 'progressive' | 'full';
+  /** One-shot head warm in bytes. `0` = none. Wins over `prefetchSeconds`. */
+  prefetchBytes?: number;
+  /** One-shot head warm in seconds. `0` = none. Ignored when `prefetchBytes` > 0. */
+  prefetchSeconds?: number;
+  /** Sliding window kept buffered AHEAD of the playhead, in SECONDS. `0` = native default (10s). */
+  fetchAheadSeconds?: number;
+}
+
 export interface VideoSource {
   uri: string;
   type?: string;
@@ -548,6 +570,18 @@ export interface StreamHandle {
  * entry, plus an optional per-call eviction granularity.
  */
 export interface StreamingSessionOptions extends GetOptions {
+  /**
+   * Sequential head-first (`'progressive'`) vs whole-file (`'full'`) download.
+   * Defaults to `'progressive'`. Mirrors web `StreamOptions.downloadMode`.
+   */
+  downloadMode?: DownloadMode;
+  /**
+   * Sliding fetch-ahead window kept buffered AHEAD of the playhead, in
+   * **seconds**. Distinct from the one-shot head warm
+   * `prefetchBytes`/`prefetchSeconds`. Omitted = platform default (10s).
+   * Mirrors web `StreamOptions.fetchAheadSeconds`.
+   */
+  fetchAheadSeconds?: number;
   /**
    * Per-call eviction granularity override:
    * - `'chunk'` — reclaim individual chunks under disk pressure.
@@ -612,6 +646,10 @@ export interface NativeCreateConfig {
   videoChunkDefaultEvictionGranularity: string;
   videoDefaultStorageMode: string;
   videoSegmentSizeBytes: number;
+  videoPrefetchBytes: number;
+  videoPrefetchSeconds: number;
+  videoFetchAheadSeconds: number;
+  videoDefaultDownloadMode: string;
   /** Plugins, serialized as an array of `{ type, ...scalarParams }` objects.
    *  Only string factory names + scalar config values cross the bridge. */
   plugins: Array<{ type: string; [param: string]: number | string | boolean }>;

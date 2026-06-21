@@ -93,7 +93,7 @@ typedef struct {
     /* Video prefetch defaults (used when mc_create_session gets MC_DOWNLOAD_MODE_DEFAULT) */
     int64_t prefetch_bytes;             /* 0 = no initial prefetch (explicit bytes win over seconds) */
     int64_t prefetch_seconds;           /* 0 = no seconds-based prefetch; ignored when prefetch_bytes > 0 */
-    int64_t buffer_ahead_ms;            /* 0 = use default (10000ms) */
+    int64_t fetch_ahead_seconds;        /* sliding fetch-ahead window. 0 = use default (10s) */
     int default_download_mode;      /* MC_DOWNLOAD_MODE_PROGRESSIVE (0) or MC_DOWNLOAD_MODE_FULL (1) */
 
     /* Cache plugins (opaque handles from mc_create_cache_plugin_from_factory*).

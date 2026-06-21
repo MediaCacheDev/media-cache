@@ -404,8 +404,12 @@ export interface VideoPrefetchConfig {
    * > `prefetchBytes` (cache) > `prefetchSeconds` (cache).
    */
   prefetchSeconds?: number;
-  /** Buffer-ahead window in milliseconds during streaming. Default: 10000 (10s). */
-  bufferAheadMs?: number;
+  /**
+   * Sliding fetch-ahead window in SECONDS kept buffered ahead of the playhead
+   * during streaming. Per-session `StreamOptions.fetchAheadSeconds` wins.
+   * Default: 10 (10s). Converted to ms internally.
+   */
+  fetchAheadSeconds?: number;
   /** Download mode: 'progressive' streams sequentially, 'full' downloads entire file. Default: 'progressive'. */
   downloadMode?: "progressive" | "full";
 }
@@ -653,8 +657,13 @@ export interface StreamOptions extends CacheRequestOptions {
   prefetchSeconds?: number;
   /** Warm the first N **bytes** into the cache. Wins over `prefetchSeconds`. */
   prefetchBytes?: number;
-  /** Sliding prefetch window AHEAD of the playhead, in ms (MSE feed). */
-  prefetchWindowMs?: number;
+  /**
+   * Sliding fetch-ahead window kept buffered AHEAD of the playhead, in
+   * **seconds** (MSE feed). Distinct from the one-shot head warm
+   * `prefetchBytes`/`prefetchSeconds`. Default 10s. Same name/unit on every
+   * native binding (`StreamingSessionOptions.fetchAheadSeconds`).
+   */
+  fetchAheadSeconds?: number;
   /** Sequential head-first (`"progressive"`) vs whole-file (`"full"`). */
   downloadMode?: "progressive" | "full";
   /** Stop fetching while the player is paused (MSE feed). */

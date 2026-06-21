@@ -143,6 +143,11 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 /// inherit the cache-level videoChunking default. "segmented" reclaims real
 /// disk per segment on chunk eviction. Mirrors web StreamOptions.videoStorageMode.
 @property (nonatomic, copy, nullable) NSString *videoStorageMode;
+/// Per-session sliding fetch-ahead window for streaming, in SECONDS — the amount
+/// of video kept buffered AHEAD of the playhead (distinct from the one-shot head
+/// warm prefetchBytes/prefetchSeconds). 0 = unset → C++ default (10s). Mapped to
+/// StreamingConfig.prefetchWindowMs (seconds → ms) at the C++ boundary.
+@property (nonatomic) int64_t fetchAheadSeconds;
 @end
 
 @interface MCStreamingSession : NSObject
@@ -178,6 +183,10 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
        videoDefaultStorageMode:(nullable NSString *)videoDefaultStorageMode
           videoSegmentSizeBytes:(int64_t)videoSegmentSizeBytes
+              videoPrefetchBytes:(int64_t)videoPrefetchBytes
+            videoPrefetchSeconds:(int64_t)videoPrefetchSeconds
+          videoFetchAheadSeconds:(int64_t)videoFetchAheadSeconds
+        videoDefaultDownloadMode:(int)videoDefaultDownloadMode
              includeQueryString:(BOOL)includeQueryString
                          layout:(NSString *)layout
                   defaultNaming:(NSString *)defaultNaming

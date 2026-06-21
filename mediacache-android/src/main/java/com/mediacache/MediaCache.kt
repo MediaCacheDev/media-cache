@@ -188,6 +188,22 @@ enum class VideoDownloadMode {
     PROGRESSIVE
 }
 
+/**
+ * Cache-level default streaming behaviour for video sessions, applied when the
+ * matching [StreamingSessionOptions] field is left unset. Mirrors the web
+ * `MediaCacheConfig.videoPrefetch` and the native `mc_config_t` prefetch fields.
+ */
+data class VideoPrefetchConfig(
+    /** Default sequential head-first ([VideoDownloadMode.PROGRESSIVE]) vs whole-file ([VideoDownloadMode.FULL]). */
+    val downloadMode: VideoDownloadMode = VideoDownloadMode.PROGRESSIVE,
+    /** One-shot head warm in bytes. `0` = none. Wins over [prefetchSeconds]. */
+    val prefetchBytes: Long = 0L,
+    /** One-shot head warm in seconds. `0` = none. Ignored when [prefetchBytes] > 0. */
+    val prefetchSeconds: Long = 0L,
+    /** Sliding window kept buffered AHEAD of the playhead, in SECONDS. `0` = native default (10s). */
+    val fetchAheadSeconds: Long = 0L,
+)
+
 data class ProactiveSweepConfig(
     val enabled: Boolean = false,
     val targetPercent: Double = 50.0,
@@ -209,7 +225,7 @@ data class VideoChunkingConfig(
      * Cache-level default physical storage shape for single-source video:
      * `"sparse"` (default — one file, chunk eviction is index-only) or
      * `"segmented"` (fixed-size segment files, chunk eviction reclaims real
-     * disk per segment). Per-session [GetOptions.videoStorageMode] wins.
+     * disk per segment). Per-session [StreamingSessionOptions.videoStorageMode] wins.
      */
     val defaultStorageMode: String = "sparse",
     /**
@@ -263,6 +279,13 @@ data class CacheConfig(
     val proactiveSweep: ProactiveSweepConfig = ProactiveSweepConfig(),
     val idleCacheDecay: IdleCacheDecayConfig = IdleCacheDecayConfig(),
     val videoChunking: VideoChunkingConfig = VideoChunkingConfig(),
+    /**
+     * Cache-level default streaming behaviour for video sessions. A per-session
+     * [StreamingSessionOptions] override always wins; these apply when the
+     * corresponding field is left unset at the session level. Mirrors the web
+     * `MediaCacheConfig.videoPrefetch`.
+     */
+    val videoPrefetch: VideoPrefetchConfig = VideoPrefetchConfig(),
     val includeQueryString: Boolean = true,
     /**
      * On-disk layout for cached entries inside [basePath]. See the
@@ -419,19 +442,6 @@ data class GetOptions(
      * [CacheConfig.retry] via shallow-merge in the native layer.
      */
     val retry: RetryConfig? = null,
-    /**
-     * Per-session head-prefetch for streaming, mirroring web `cache.stream()`'s
-     * `prefetchBytes`/`prefetchSeconds`. Applied only when creating a streaming
-     * session; `0`/`null` = no per-session prefetch → fall back to the
-     * cache-level `VideoPrefetchDefaults`. Explicit bytes win over seconds.
-     */
-    val prefetchBytes: Long = 0L,
-    val prefetchSeconds: Long = 0L,
-    /**
-     * Per-session physical storage shape override ("sparse" | "segmented").
-     * `null` = inherit the cache-level `videoChunking.defaultStorageMode`.
-     */
-    val videoStorageMode: String? = null,
 ) {
     companion object {
         /**
@@ -478,12 +488,66 @@ data class GetOptions(
                     includeQueryString = includeQs,
                     priority = priority,
                     retry = if (o.has("retryConfigJson")) RetryConfig.fromJsonString(o.getString("retryConfigJson")) else null,
-                    prefetchBytes = o.optLong("prefetchBytes", 0L),
-                    prefetchSeconds = o.optLong("prefetchSeconds", 0L),
-                    videoStorageMode = if (o.has("videoStorageMode")) o.optString("videoStorageMode", "").ifEmpty { null } else null,
                 )
             } catch (e: Exception) {
                 null
+            }
+        }
+    }
+}
+
+/**
+ * Per-session options for the streaming verbs (`prefetchStream`,
+ * `dataSourceFactory`). Composes the per-request [GetOptions] bundle (Kotlin
+ * `data class` can't inherit another, so we embed it as [request]) and layers
+ * the streaming-only knobs on top — mirroring web `StreamOptions` and the RN
+ * `StreamingSessionOptions`. Keeps `get()`/`put()`'s [GetOptions] clean of
+ * streaming-only fields.
+ */
+data class StreamingSessionOptions(
+    /** The per-request bundle applied to the streamed entry (ttl/tags/headers/…). */
+    val request: GetOptions = GetOptions(),
+    /** Sequential head-first (`PROGRESSIVE`) vs whole-file (`FULL`). */
+    val downloadMode: VideoDownloadMode = VideoDownloadMode.PROGRESSIVE,
+    /** One-shot head warm (bytes). `0` = unset → cache-level default. Wins over [prefetchSeconds]. */
+    val prefetchBytes: Long = 0L,
+    /** One-shot head warm (seconds). `0` = unset. Resolved natively (probe + moov). */
+    val prefetchSeconds: Long = 0L,
+    /**
+     * Sliding fetch-ahead window kept buffered AHEAD of the playhead, in
+     * SECONDS. Distinct from the one-shot head warm above. `0` = unset →
+     * default (10s). Mirrors web `StreamOptions.fetchAheadSeconds`.
+     */
+    val fetchAheadSeconds: Long = 0L,
+    /** Physical storage shape override ("sparse" | "segmented"). `null` = inherit. */
+    val videoStorageMode: String? = null,
+    /** Per-call eviction granularity ("chunk" | "video"). `null` = inherit. */
+    val evictionGranularity: String? = null,
+) {
+    companion object {
+        /**
+         * Parse the JSON option bundle the forked video player / RN view manager
+         * serializes into a [StreamingSessionOptions]. The per-request subset is
+         * delegated to [GetOptions.fromJsonString]; streaming-only keys
+         * (prefetchBytes/prefetchSeconds/fetchAheadSeconds/videoStorageMode/
+         * evictionGranularity) are read here.
+         */
+        @JvmStatic
+        fun fromJsonString(json: String?): StreamingSessionOptions? {
+            if (json.isNullOrBlank()) return null
+            val req = GetOptions.fromJsonString(json) ?: GetOptions()
+            return try {
+                val o = org.json.JSONObject(json)
+                StreamingSessionOptions(
+                    request = req,
+                    prefetchBytes = o.optLong("prefetchBytes", 0L),
+                    prefetchSeconds = o.optLong("prefetchSeconds", 0L),
+                    fetchAheadSeconds = o.optLong("fetchAheadSeconds", 0L),
+                    videoStorageMode = if (o.has("videoStorageMode")) o.optString("videoStorageMode", "").ifEmpty { null } else null,
+                    evictionGranularity = if (o.has("evictionGranularity")) o.optString("evictionGranularity", "").ifEmpty { null } else null,
+                )
+            } catch (e: Exception) {
+                StreamingSessionOptions(request = req)
             }
         }
     }
@@ -886,10 +950,14 @@ class MediaCache private constructor(nativePtr: Long) {
     @UnstableApi
     fun dataSourceFactory(
         downloadMode: VideoDownloadMode = VideoDownloadMode.FULL,
-        strategy: CacheStrategy = defaultStrategy
+        strategy: CacheStrategy = defaultStrategy,
+        options: StreamingSessionOptions? = null
     ): DataSource.Factory {
         checkNotDestroyed()
-        return CacheDataSourceFactory(nativePtr, downloadMode, strategy)
+        return CacheDataSourceFactory(
+            nativePtr, downloadMode, strategy,
+            options, options?.evictionGranularity
+        )
     }
 
     // Query
@@ -981,39 +1049,38 @@ class MediaCache private constructor(nativePtr: Long) {
      * Feed-style stream prefetch — the native analogue of web `cache.stream()`
      * called without attaching a player. Registers `url` as a first-class cache
      * entry (so the warmed bytes obey TTL/tags/eviction and the manifest is
-     * written) and warms just its head — [GetOptions.prefetchBytes] (preferred)
-     * or [GetOptions.prefetchSeconds], optionally overridden by the explicit
-     * [bytes]/[seconds] args — then forgets it. No session is kept open; a later
-     * [createDataSourceFactory]/player for the same key resumes from the cached
+     * written) and warms just its head — [StreamingSessionOptions.prefetchBytes]
+     * (preferred) or [StreamingSessionOptions.prefetchSeconds] — then forgets it.
+     * No session is kept open; a later
+     * [dataSourceFactory]/player for the same key resumes from the cached
      * head. Ideal for warming many near-viewport feed items cheaply.
      */
     fun prefetchStream(
         url: String,
-        options: GetOptions = GetOptions(),
-        bytes: Long = 0L,
-        seconds: Long = 0L,
-        evictionGranularity: String? = null
+        options: StreamingSessionOptions = StreamingSessionOptions()
     ) {
         checkNotDestroyed()
-        val key = cacheKey(url, options)
+        val req = options.request
+        val key = cacheKey(url, req)
         NativeBridge.prefetchStream(
             nativePtr, key, url,
-            options.strategy.value, options.ttl ?: -1L,
-            options.cacheKey, if (options.ignoreServerHeaders) 1 else 0,
-            options.tags.toTypedArray(),
-            options.headers.keys.toTypedArray(),
-            options.headers.values.toTypedArray(),
-            options.resolveSignedUrl,
-            if (options.pinned) 1 else 0,
-            when (options.includeQueryString) { null -> -1; true -> 1; false -> 0 },
-            options.retry?.toJsonString(),
-            options.priority.value,
+            req.strategy.value, req.ttl ?: -1L,
+            req.cacheKey, if (req.ignoreServerHeaders) 1 else 0,
+            req.tags.toTypedArray(),
+            req.headers.keys.toTypedArray(),
+            req.headers.values.toTypedArray(),
+            req.resolveSignedUrl,
+            if (req.pinned) 1 else 0,
+            when (req.includeQueryString) { null -> -1; true -> 1; false -> 0 },
+            req.retry?.toJsonString(),
+            req.priority.value,
             /* credentials */ null,
             /* version */ null,
-            evictionGranularity,
-            if (bytes > 0L) bytes else options.prefetchBytes,
-            if (seconds > 0L) seconds else options.prefetchSeconds,
-            options.videoStorageMode
+            options.evictionGranularity,
+            options.prefetchBytes,
+            options.prefetchSeconds,
+            options.videoStorageMode,
+            options.fetchAheadSeconds
         )
     }
 
@@ -1522,6 +1589,13 @@ class MediaCache private constructor(nativePtr: Long) {
                 config.videoChunking.defaultEvictionGranularity,
                 config.videoChunking.defaultStorageMode,
                 config.videoChunking.segmentSizeBytes,
+                config.videoPrefetch.prefetchBytes,
+                config.videoPrefetch.prefetchSeconds,
+                config.videoPrefetch.fetchAheadSeconds,
+                when (config.videoPrefetch.downloadMode) {
+                    VideoDownloadMode.FULL -> 1
+                    VideoDownloadMode.PROGRESSIVE -> 0
+                },
                 config.includeQueryString,
                 when (config.layout.lowercase()) {
                     "flat" -> 1

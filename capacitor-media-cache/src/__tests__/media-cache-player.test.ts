@@ -85,7 +85,7 @@ describe("MediaCachePlayerElement", () => {
         expect.objectContaining({
           cacheId: "my-cache",
           url: "https://cdn.test/v.mp4",
-          downloadMode: "progressive",
+          options: expect.objectContaining({ downloadMode: "progressive" }),
         }),
       );
       expect(el.playerId).toBe("p1");

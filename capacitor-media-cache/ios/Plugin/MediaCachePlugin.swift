@@ -229,6 +229,14 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             segmentSizeBytes: chunkingObj?["segmentSizeBytes"] as? Int64 ?? 0
         )
 
+        let prefetchObj = config["videoPrefetch"] as? [String: Any]
+        let videoPrefetch = VideoPrefetchConfig(
+            downloadMode: (prefetchObj?["downloadMode"] as? String) == "full" ? .full : .progressive,
+            prefetchBytes: (prefetchObj?["prefetchBytes"] as? NSNumber)?.int64Value ?? 0,
+            prefetchSeconds: (prefetchObj?["prefetchSeconds"] as? NSNumber)?.int64Value ?? 0,
+            fetchAheadSeconds: (prefetchObj?["fetchAheadSeconds"] as? NSNumber)?.int64Value ?? 0
+        )
+
         var plugins: [NativeCustomCachePlugin] = []
         if let pluginsArr = config["plugins"] as? [Any] {
             for entry in pluginsArr {
@@ -262,6 +270,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             proactiveSweep: proactiveSweep,
             idleCacheDecay: idleCacheDecay,
             videoChunking: videoChunking,
+            videoPrefetch: videoPrefetch,
             includeQueryString: config["includeQueryString"] as? Bool ?? true,
             layout: config["layout"] as? String ?? "mirror",
             defaultNaming: config["defaultNaming"] as? String ?? "original",
@@ -898,43 +907,13 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("cacheId, key, and url required")
             return
         }
-        let strategyStr = call.getString("downloadMode") ?? "progressive"
-        let prefetch: MediaCacheKit.VideoDownloadMode = strategyStr == "full" ? .full : .progressive
-        let cacheStrategyStr = call.getString("cacheStrategy") ?? "cache-first"
-        let cacheStrategy = mapStrategy(cacheStrategyStr)
-
-        let session: StreamingSession
-        // Full per-request option bundle → first-class cache entry. Signed-URL
-        // resolvers can't cross the Capacitor bridge, so streaming threads the
-        // serializable subset; callers needing signed streaming resolve the URL
-        // in JS and pass the resolved `url`.
-        if let opts = call.getObject("requestOptions") {
-            let evictionGranularity = call.getString("evictionGranularity")
-            session = cache.createSession(
-                key: key, url: url,
-                downloadMode: prefetch,
-                options: GetOptions(
-                    strategy: mapStrategy(opts["strategy"] as? String ?? cacheStrategyStr),
-                    ttl: (opts["ttl"] as? NSNumber)?.int64Value ?? -1,
-                    cacheKey: opts["cacheKey"] as? String,
-                    ignoreServerHeaders: opts["ignoreServerHeaders"] as? Bool ?? false,
-                    tags: (opts["tags"] as? [String]) ?? [],
-                    headers: (opts["headers"] as? [String: String]) ?? [:],
-                    pinned: opts["pinned"] as? Bool ?? false,
-                    includeQueryString: opts["includeQueryString"] as? Bool,
-                    retry: parseRetryConfig(opts["retry"]),
-                    priority: mapPriority(opts["priority"] as? String ?? "normal"),
-                    prefetchBytes: (opts["prefetchBytes"] as? NSNumber)?.int64Value ?? 0,
-                    prefetchSeconds: (opts["prefetchSeconds"] as? NSNumber)?.int64Value ?? 0,
-                    videoStorageMode: opts["videoStorageMode"] as? String
-                ),
-                evictionGranularity: evictionGranularity
-            )
-        } else {
-            session = cache.createSession(key: key, url: url,
-                                          downloadMode: prefetch,
-                                          strategy: cacheStrategy)
-        }
+        // Single streaming option bundle (StreamingSessionOptions) → first-class
+        // cache entry. Signed-URL resolvers can't cross the Capacitor bridge, so
+        // streaming threads the serializable subset; callers needing signed
+        // streaming resolve the URL in JS and pass the resolved `url`.
+        let opts = call.getObject("options") ?? [:]
+        let session = cache.createSession(key: key, url: url,
+                                          options: buildStreamingOptions(opts))
         let sessionId = genId("session")
         sessions[sessionId] = session
         sessionCaches[sessionId] = cacheId
@@ -950,31 +929,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("cacheId, key, and url required")
             return
         }
-        let bytes = (call.getInt("bytes")).map { Int64($0) } ?? 0
-        let seconds = (call.getInt("seconds")).map { Int64($0) } ?? 0
-        let evictionGranularity = call.getString("evictionGranularity")
-
-        var options: GetOptions? = nil
-        if let opts = call.getObject("requestOptions") {
-            options = GetOptions(
-                strategy: mapStrategy(opts["strategy"] as? String ?? "cache-first"),
-                ttl: (opts["ttl"] as? NSNumber)?.int64Value ?? -1,
-                cacheKey: opts["cacheKey"] as? String,
-                ignoreServerHeaders: opts["ignoreServerHeaders"] as? Bool ?? false,
-                tags: (opts["tags"] as? [String]) ?? [],
-                headers: (opts["headers"] as? [String: String]) ?? [:],
-                pinned: opts["pinned"] as? Bool ?? false,
-                includeQueryString: opts["includeQueryString"] as? Bool,
-                retry: parseRetryConfig(opts["retry"]),
-                priority: mapPriority(opts["priority"] as? String ?? "normal"),
-                prefetchBytes: (opts["prefetchBytes"] as? NSNumber)?.int64Value ?? 0,
-                prefetchSeconds: (opts["prefetchSeconds"] as? NSNumber)?.int64Value ?? 0,
-                videoStorageMode: opts["videoStorageMode"] as? String
-            )
-        }
-
-        cache.prefetchStream(key: key, url: url, bytes: bytes, seconds: seconds,
-                             options: options, evictionGranularity: evictionGranularity)
+        let opts = call.getObject("options") ?? [:]
+        cache.prefetchStream(key: key, url: url, options: buildStreamingOptions(opts))
         call.resolve()
     }
 
@@ -1039,10 +995,6 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
 
-        let prefetchStr = call.getString("downloadMode") ?? "progressive"
-        let prefetch: MediaCacheKit.VideoDownloadMode = prefetchStr == "full" ? .full : .progressive
-        let cacheStrategyStr = call.getString("cacheStrategy") ?? "cache-first"
-        let cacheStrategy = mapStrategy(cacheStrategyStr)
         let rawPosition = call.getString("playerPosition")
         let isBehind = rawPosition == "behind"
         // Download-then-play (simple tier): caller already ran get(); `localSrc`
@@ -1051,30 +1003,14 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         // (hole-punch) stacking as streaming.
         let isDownload = call.getString("playbackMode") == "download"
         let localSrc = call.getString("localSrc")
-        // Streaming tier only: full per-request option bundle (ttl/tags/headers/
-        // priority/retry/pinned/…) + eviction granularity make the streamed video
-        // a first-class cache entry. `cacheStrategy` is the shorthand fallback for
-        // `requestOptions.strategy`. Signed-URL resolvers can't cross the bridge —
-        // resolve in JS and pass the resolved `url`.
-        var streamOptions: GetOptions?
-        var evictionGranularity: String?
-        if !isDownload, let opts = call.getObject("requestOptions") {
-            evictionGranularity = call.getString("evictionGranularity")
-            streamOptions = GetOptions(
-                strategy: mapStrategy(opts["strategy"] as? String ?? cacheStrategyStr),
-                ttl: (opts["ttl"] as? NSNumber)?.int64Value ?? -1,
-                cacheKey: opts["cacheKey"] as? String,
-                ignoreServerHeaders: opts["ignoreServerHeaders"] as? Bool ?? false,
-                tags: (opts["tags"] as? [String]) ?? [],
-                headers: (opts["headers"] as? [String: String]) ?? [:],
-                pinned: opts["pinned"] as? Bool ?? false,
-                includeQueryString: opts["includeQueryString"] as? Bool,
-                retry: parseRetryConfig(opts["retry"]),
-                priority: mapPriority(opts["priority"] as? String ?? "normal"),
-                prefetchBytes: (opts["prefetchBytes"] as? NSNumber)?.int64Value ?? 0,
-                prefetchSeconds: (opts["prefetchSeconds"] as? NSNumber)?.int64Value ?? 0,
-                videoStorageMode: opts["videoStorageMode"] as? String
-            )
+        // Streaming tier only: the single StreamingSessionOptions bundle carries
+        // the `get()` request shape plus the streaming-only fields (downloadMode,
+        // prefetch*, fetchAheadSeconds, videoStorageMode, evictionGranularity) and
+        // makes the streamed video a first-class cache entry. Signed-URL resolvers
+        // can't cross the bridge — resolve in JS and pass the resolved `url`.
+        var streamOptions: StreamingSessionOptions?
+        if !isDownload {
+            streamOptions = buildStreamingOptions(call.getObject("options") ?? [:])
         }
         NSLog("[MediaCache] createPlayer playerPosition=%@ isBehind=%@",
               rawPosition ?? "nil", isBehind ? "true" : "false")
@@ -1102,11 +1038,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             } else {
                 playerItem = cache.playerItem(
                     for: url,
-                    downloadMode: prefetch,
-                    strategy: cacheStrategy,
                     isHLS: isHLS,
-                    options: streamOptions,
-                    evictionGranularity: evictionGranularity
+                    options: streamOptions ?? StreamingSessionOptions()
                 )
             }
             let player = AVPlayer(playerItem: playerItem)
@@ -1463,6 +1396,41 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         case "network-only": return .networkOnly
         default: return .cacheFirst
         }
+    }
+
+    /// Build a ``StreamingSessionOptions`` from a JS-facing streaming option
+    /// bundle (the `get()` request shape — strategy/priority as strings, headers
+    /// as an object, retry as an object — plus the streaming-only fields
+    /// `downloadMode`/`prefetchBytes`/`prefetchSeconds`/`fetchAheadSeconds`/
+    /// `videoStorageMode`/`evictionGranularity`). Shared by
+    /// `createStreamingSession`, `prefetchStream`, and the `createPlayer`
+    /// streaming tier. `fallbackStrategy` seeds `request.strategy` when the
+    /// bundle omits it.
+    private func buildStreamingOptions(_ opts: [String: Any],
+                                       fallbackStrategy: String = "cache-first") -> StreamingSessionOptions {
+        let downloadModeStr = opts["downloadMode"] as? String ?? "progressive"
+        let downloadMode: MediaCacheKit.VideoDownloadMode = downloadModeStr == "full" ? .full : .progressive
+        let request = GetOptions(
+            strategy: mapStrategy(opts["strategy"] as? String ?? fallbackStrategy),
+            ttl: (opts["ttl"] as? NSNumber)?.int64Value ?? -1,
+            cacheKey: opts["cacheKey"] as? String,
+            ignoreServerHeaders: opts["ignoreServerHeaders"] as? Bool ?? false,
+            tags: (opts["tags"] as? [String]) ?? [],
+            headers: (opts["headers"] as? [String: String]) ?? [:],
+            pinned: opts["pinned"] as? Bool ?? false,
+            includeQueryString: opts["includeQueryString"] as? Bool,
+            retry: parseRetryConfig(opts["retry"]),
+            priority: mapPriority(opts["priority"] as? String ?? "normal")
+        )
+        return StreamingSessionOptions(
+            request: request,
+            downloadMode: downloadMode,
+            prefetchBytes: (opts["prefetchBytes"] as? NSNumber)?.int64Value ?? 0,
+            prefetchSeconds: (opts["prefetchSeconds"] as? NSNumber)?.int64Value ?? 0,
+            fetchAheadSeconds: (opts["fetchAheadSeconds"] as? NSNumber)?.int64Value ?? 0,
+            videoStorageMode: opts["videoStorageMode"] as? String,
+            evictionGranularity: opts["evictionGranularity"] as? String
+        )
     }
 
     /// Parse a Capacitor-serialised retry dict (mirrors `RetryConfig` in the JS
