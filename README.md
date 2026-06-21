@@ -772,11 +772,12 @@ import { CachedVideo, StreamingVideo } from "media-cache-react-native";
 import type { StreamingVideoHandle } from "media-cache-react-native";
 
 // Simple — download the whole file, then play it locally.
-function Clip({ cache }) {
+// Both components resolve the cache from the nearest <CacheProvider>, so no
+// `cacheInstanceId` is needed (see the provider note below).
+function Clip() {
   return (
     <CachedVideo
       source={{ key: "my-clip", url: "https://cdn.example.com/clip.mp4" }}
-      cacheInstanceId={cache.instanceId}
       // Full get() passthrough: retry / strategy / ttl / tags / priority /
       // pinned / headers / resolveSignedUrl / …
       options={{ strategy: "cache-first", retry: { maxRetries: 3 } }}
@@ -786,7 +787,7 @@ function Clip({ cache }) {
 }
 
 // Streaming — MSE / native range-streaming with seek + stall robustness.
-function VideoPlayer({ cache }) {
+function VideoPlayer() {
   const videoRef = useRef<StreamingVideoHandle>(null);
   return (
     <StreamingVideo
@@ -803,7 +804,6 @@ function VideoPlayer({ cache }) {
         options: { ttl: 3600, tags: ["feed"], headers: { Authorization: "Bearer …" } },
         evictionGranularity: "chunk",
       }}
-      cacheInstanceId={cache.instanceId}
       controls
       resizeMode="contain"
       onProgress={({ currentTime, playableDuration }) =>
@@ -815,7 +815,7 @@ function VideoPlayer({ cache }) {
 }
 ```
 
-The `cacheInstanceId` prop connects the native video view to the same `libmediacache` C++ instance created by the JS `MediaCache`, enabling cache stats and buffered ranges to be queried from JS. The `ref` exposes a `seekTo(seconds)` method for programmatic seeking.
+Both components connect the native video view to the same `libmediacache` C++ instance created by the JS `MediaCache` (enabling cache stats and buffered ranges to be queried from JS). That instance is resolved automatically from the nearest `<CacheProvider value={cache}>` — wrap your tree once and the components pick it up, so neither `cache` nor `cacheInstanceId` needs to be threaded through props. Pass `cacheInstanceId` explicitly only to override the provider (e.g. multiple cache instances). The `ref` exposes a `seekTo(seconds)` method for programmatic seeking.
 
 Both components are split into platform-specific files (`*.native.tsx` for iOS/Android, `*.tsx` for web) so Metro never bundles web-only imports on native builds. On native, `<CachedVideo>` adds a `playbackMode` prop to the native view: `"stream"` keeps the cache data source / resource loader in the path; `"file"` plays an already-downloaded local file directly with no cache in the playback path.
 
@@ -2253,6 +2253,16 @@ from `<StoreProvider>`. Behaviour (lazy progress emission, per-key
 dispatch, throttling) is identical to the hooks — the HOCs are thin
 function-component shells that call the corresponding hook and
 forward the result.
+
+> **Video streaming has no `with*` HOC — and deliberately so.** The
+> video-stream primitive (`useVideoStream` / `createVideoStream` /
+> `useCachedVideo`) is bound to a `<video>` / native view element via a
+> ref, which doesn't map cleanly onto a prop-injecting HOC. The
+> class-component path for video is the **`<CachedVideo>` /
+> `<StreamingVideo>` components** themselves — a class component renders
+> them directly, and both resolve the cache from the nearest
+> `<CacheProvider>` (no `cache` / `cacheInstanceId` prop needed). There is
+> no `withVideoStream` / `withCachedVideo`.
 
 ### `handle.on(...)` vs `useCacheDownload(...)` — when to use which
 

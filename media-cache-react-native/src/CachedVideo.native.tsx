@@ -60,6 +60,11 @@ export interface CachedVideoProps {
    * `options.strategy` / `options.cacheKey` wins).
    */
   options?: GetOptions;
+  /**
+   * Native cache instance for buffered-range / total-size queries. When
+   * omitted, it is resolved from the nearest `<CacheProvider>`
+   * (`backend.cacheInstanceId`).
+   */
   cacheInstanceId?: number;
   paused?: boolean;
   controls?: boolean;
@@ -123,7 +128,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
     {
       source,
       options,
-      cacheInstanceId = 0,
+      cacheInstanceId: cacheInstanceIdProp,
       paused = false,
       controls = true,
       resizeMode = 'contain',
@@ -136,6 +141,9 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
     ref,
   ) {
     const provider = useContext(BackendContext);
+    // Explicit prop wins; otherwise resolve from the nearest <CacheProvider>.
+    const cacheInstanceId =
+      cacheInstanceIdProp ?? resolveBackend(provider)?.cacheInstanceId ?? 0;
     const nativeRef = useRef<any>(null);
     const [localSrc, setLocalSrc] = useState<string | null>(null);
     // `totalSize` is a synchronous getter; the native lookup is async — cache

@@ -6,7 +6,14 @@
  *
  * For simple download-then-play, use `<CachedVideo>` instead.
  */
-import React, { useCallback, useRef, forwardRef, useImperativeHandle } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useRef,
+  forwardRef,
+  useImperativeHandle,
+} from 'react';
 import {
   requireNativeComponent,
   StyleSheet,
@@ -49,6 +56,10 @@ export interface StreamingVideoHandle {
 
 export interface StreamingVideoProps {
   source: StreamingVideoSource;
+  /**
+   * Native cache instance to stream from. When omitted, it is resolved from the
+   * nearest `<CacheProvider>` (`backend.cacheInstanceId`).
+   */
   cacheInstanceId?: number;
   paused?: boolean;
   controls?: boolean;
@@ -94,11 +105,26 @@ interface NativeProps {
 const NativeCachedVideoView =
   requireNativeComponent<NativeProps>('CachedVideoView');
 
+let BackendContext: React.Context<any>;
+try {
+  const rnPkg = require('media-cache/react-native');
+  BackendContext = rnPkg.CacheBackendContext;
+} catch {
+  BackendContext = createContext(null);
+}
+
+function resolveBackend(provider: any): any {
+  if (!provider) return null;
+  // Single backend has a `get` function; a registry is a plain object.
+  if (typeof provider.get === 'function') return provider;
+  return provider.default ?? null;
+}
+
 export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoProps>(
   function StreamingVideo(
     {
       source,
-      cacheInstanceId = 0,
+      cacheInstanceId: cacheInstanceIdProp,
       paused = false,
       controls = true,
       resizeMode = 'contain',
@@ -110,6 +136,10 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
     },
     ref,
   ) {
+    // Explicit prop wins; otherwise resolve from the nearest <CacheProvider>.
+    const provider = useContext(BackendContext);
+    const cacheInstanceId =
+      cacheInstanceIdProp ?? resolveBackend(provider)?.cacheInstanceId ?? 0;
     const nativeRef = useRef<any>(null);
     // `totalSize` is exposed as a synchronous getter on the handle, but the
     // native lookup is async — cache the last known value here and refresh it
