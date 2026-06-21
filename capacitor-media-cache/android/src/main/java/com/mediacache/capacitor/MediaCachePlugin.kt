@@ -247,6 +247,8 @@ class MediaCachePlugin : Plugin() {
             enabled = chunkingObj?.optBoolean("enabled", false) ?: false,
             chunkSizeBytes = chunkingObj?.optLong("chunkSizeBytes", 2L * 1024 * 1024) ?: (2L * 1024 * 1024),
             defaultEvictionGranularity = chunkingObj?.optString("defaultEvictionGranularity", "video") ?: "video",
+            defaultStorageMode = chunkingObj?.optString("videoStorageMode", "sparse")?.ifEmpty { "sparse" } ?: "sparse",
+            segmentSizeBytes = chunkingObj?.optLong("segmentSizeBytes", 0L) ?: 0L,
         )
 
         val plugins = mutableListOf<NativeCustomCachePlugin>()
@@ -935,13 +937,61 @@ class MediaCachePlugin : Plugin() {
                 /* version */ null,
                 call.getString("evictionGranularity"),
                 reqOpts.optLong("prefetchBytes", 0L),
-                reqOpts.optLong("prefetchSeconds", 0L)
+                reqOpts.optLong("prefetchSeconds", 0L),
+                if (reqOpts.has("videoStorageMode")) reqOpts.optString("videoStorageMode", "").ifEmpty { null } else null
             )
         }
         val sessionId = genId("session")
         sessions[sessionId] = ptr
         sessionCaches[sessionId] = cacheId
         call.resolve(JSObject().put("sessionId", sessionId))
+    }
+
+    @PluginMethod
+    fun prefetchStream(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val key = call.getString("key") ?: return call.reject("key required")
+        val url = call.getString("url") ?: return call.reject("url required")
+        val bytes = call.getLong("bytes")?.toLong() ?: 0L
+        val seconds = call.getLong("seconds")?.toLong() ?: 0L
+
+        val reqOpts = call.getObject("requestOptions") ?: JSObject()
+        val tags = mutableListOf<String>()
+        reqOpts.optJSONArray("tags")?.let { arr ->
+            for (i in 0 until arr.length()) tags.add(arr.getString(i))
+        }
+        val headerKeys = mutableListOf<String>()
+        val headerValues = mutableListOf<String>()
+        reqOpts.optJSONObject("headers")?.let { obj ->
+            obj.keys().forEach { k -> headerKeys.add(k); headerValues.add(obj.getString(k)) }
+        }
+        val includeQs = if (reqOpts.has("includeQueryString"))
+            (if (reqOpts.optBoolean("includeQueryString", true)) 1 else 0) else -1
+        val strategyInt = mapStrategy(reqOpts.optString("strategy", "cache-first")).value
+
+        NativeBridge.prefetchStream(
+            cache.getNativePtr(), key, url,
+            strategyInt,
+            reqOpts.optLong("ttl", -1),
+            if (reqOpts.has("cacheKey")) reqOpts.getString("cacheKey") else null,
+            if (reqOpts.optBoolean("ignoreServerHeaders", false)) 1 else 0,
+            tags.toTypedArray(),
+            headerKeys.toTypedArray(),
+            headerValues.toTypedArray(),
+            /* resolver */ null,
+            if (reqOpts.optBoolean("pinned", false)) 1 else 0,
+            includeQs,
+            reqOpts.optJSONObject("retry")?.toString(),
+            mapPriority(reqOpts.optString("priority", "normal")).value,
+            /* credentials */ null,
+            /* version */ null,
+            call.getString("evictionGranularity"),
+            if (bytes > 0L) bytes else reqOpts.optLong("prefetchBytes", 0L),
+            if (seconds > 0L) seconds else reqOpts.optLong("prefetchSeconds", 0L),
+            if (reqOpts.has("videoStorageMode")) reqOpts.optString("videoStorageMode", "").ifEmpty { null } else null
+        )
+        call.resolve()
     }
 
     @PluginMethod

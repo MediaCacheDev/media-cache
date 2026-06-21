@@ -46,7 +46,8 @@ internal fun createStreamingSessionNative(
         /* version */ null,
         evictionGranularity,
         o.prefetchBytes,
-        o.prefetchSeconds
+        o.prefetchSeconds,
+        o.videoStorageMode
     )
 }
 

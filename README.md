@@ -852,6 +852,62 @@ cache.destroyStreamingSession(session.sessionId);
 cache.destroy(); // releases the native C++ instance
 ```
 
+#### `stream()` — web-symmetric handle
+
+`cache.stream()` is the native counterpart of web `cache.stream()`: it creates a
+streaming session (registering the key as a first-class entry and auto-warming
+the head from `prefetchBytes`/`prefetchSeconds`) and returns a `StreamHandle`
+with the same query/control surface as the web handle. Use it when you want a
+single handle object rather than the raw `{ sessionId, key }`:
+
+```typescript
+const handle = await cache.stream("video-key", videoUrl, {
+  prefetchBytes: 1_000_000,        // warm ~1 MB head, then stop
+  strategy: "stale-while-revalidate",
+});
+
+await handle.getBufferedRanges();  // [{start, end}, ...]
+await handle.getTotalSize();       // bytes or -1
+handle.requestRange(0, 5_000_000); // extend the warm
+handle.cancel();                   // player has enough → cancel active downloads
+await handle.destroy();
+```
+
+(Unlike web there is no `attach(video)` — the native `<StreamingVideo>` /
+`<CachedVideo>` components own playback and resume from this session's cached
+bytes.)
+
+#### `prefetchStream()` — feed warm (no session kept open)
+
+For social-feed warming — "warm the head of many near-viewport items, never pull
+the whole file" — use `cache.prefetchStream()`. It is the native analogue of
+web `cache.stream()` *without* `attach()`: it **registers the cache entry**
+(first-class: TTL/tags/eviction/manifest — never orphaned bytes) and warms just
+the head, then **forgets the session**. A later `createStreamingSession`/player
+for the same key resumes from the cached head instantly.
+
+```typescript
+// As feed items scroll near-viewport — warm heads cheaply, fire-and-forget:
+for (const item of visibleItems) {
+  await cache.prefetchStream(item.key, item.url, {
+    prefetchBytes: 1_000_000,      // ~1 MB head (preferred for feeds)
+    strategy: "stale-while-revalidate",
+    tags: ["feed"],
+  });
+}
+// or by seconds (resolved natively via probe + moov):
+await cache.prefetchStream(key, url, { prefetchSeconds: 3 });
+```
+
+`prefetchStream(key, url, options?)` takes the **same options bundle** as
+`stream()`/`createStreamingSession` (strategy/ttl/tags/headers/priority/retry/
+pinned/`videoStorageMode`/`evictionGranularity`); the head size is the
+`prefetchBytes`/`prefetchSeconds` part of it. The only difference from
+`createStreamingSession` is lifecycle: no handle is returned and the session is
+auto-released once the warm is in flight. Precedence: `prefetchBytes` wins over
+`prefetchSeconds`; with neither set the entry is registered and only a cheap
+head probe runs.
+
 ### Native cache configuration
 
 Each `createNativeBackend()` (or `MediaCache.create()`) call creates a separate C++ `libmediacache` instance via the native SDK. The `name` field is required and becomes a subdirectory under the resolved location:
@@ -1265,6 +1321,23 @@ session.playerIdle();
 
 session.destroy();
 cache.dispose();
+```
+
+`cache.stream(key, url, ...)` is a web-symmetric alias for
+`createStreamingSession` that returns the same `StreamingSession` handle.
+
+For feed warming — register the entry + warm just the head, then forget the
+session — use `cache.prefetchStream` (the native analogue of web `cache.stream()`
+without attaching a player). It always creates a first-class cache entry (so the
+warmed bytes obey TTL/tags/eviction); a later `createStreamingSession`/player for
+the same key resumes from the cached head:
+
+```dart
+// Explicit head-size args, plus the same GetOptions bundle as a session:
+await cache.prefetchStream(key, url, bytes: 1000000, options: GetOptions(tags: ['feed']));
+await cache.prefetchStream(key, url, seconds: 3);
+// `bytes`/`seconds` also resolve from options.prefetchBytes/prefetchSeconds;
+// explicit args win, and bytes wins over seconds.
 ```
 
 The Flutter plugin delegates to the native Android (`mediacache-android`) and iOS (`MediaCacheKit`) SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `com.mediacache.NativeBridge`. On iOS, `FlutterMediaCachePlugin` wraps `MediaCacheKit` via its C API. This approach avoids duplicating native SDK logic and ensures the same battle-tested code paths are used across Flutter, React Native, and the native demo apps.
@@ -1731,6 +1804,26 @@ await MediaCache.requestRange({ cacheId, sessionId, start: 0, end: 5_000_000 });
 const { ranges } = await MediaCache.getBufferedRanges({ cacheId, key: 'hero-video' });
 await MediaCache.destroyStreamingSession({ cacheId, sessionId });
 ```
+
+For social-feed warming — register the entry + warm just the head, then forget
+the session — use `prefetchStream` (the native analogue of web `cache.stream()`
+without attaching a player). It always creates a first-class cache entry (so the
+warmed bytes obey TTL/tags/eviction); a later `createStreamingSession`/
+`createPlayer` for the same key resumes from the cached head:
+
+```typescript
+await MediaCache.prefetchStream({
+  cacheId,
+  key: 'feed-item-1',
+  url: 'https://cdn.example.com/video.mp4',
+  bytes: 1_000_000,                 // ~1 MB head (or `seconds: 3`)
+  requestOptions: { strategy: 'stale-while-revalidate', tags: ['feed'] },
+});
+```
+
+On web this maps to `cache.stream()` without `attach()` (prefetch-only); on
+native it warms the head and auto-releases the session. `bytes` wins over
+`seconds`; both also resolve from `requestOptions.prefetchBytes`/`prefetchSeconds`.
 
 ### Events
 
@@ -4102,6 +4195,42 @@ On Android, the progressive window size is duration-based rather than a fixed by
 3. **Fallback** — Default 10 MB, clamped between 2 MB and 50 MB
 
 On iOS, AVPlayer manages its own buffer window natively. The cache responds to AVPlayer's range requests and cancel events — progressive mode simply stops downloading when the player signals it has enough data.
+
+### Head warming — auto-prefetch & `prefetchStream` (feed parity)
+
+Beyond the download mode, every streaming entry can be **head-warmed** so the
+first frames are already on disk before playback starts. This is the native
+parity for web `cache.stream()` and brings the same social-feed warming model to
+React Native, Flutter, Capacitor, and the native SDKs.
+
+- **Auto-warm on session create** — pass `prefetchBytes` (preferred) or
+  `prefetchSeconds` to `createStreamingSession` / `stream()` and the head is
+  fetched automatically when the session is created. `prefetchSeconds` is
+  resolved to bytes natively via a cheap probe + `moov` parse. `prefetchBytes`
+  wins if both are set.
+- **`prefetchStream(key, url, …)`** — fire-and-forget feed warming. It
+  **registers a first-class cache entry** (TTL / tags / eviction / manifest —
+  never orphaned bytes), warms just the head, then **releases the session**. A
+  later `createStreamingSession` / player for the same key resumes from the
+  cached head instantly. On web this is `cache.stream()` *without* `attach()`.
+
+```typescript
+// React Native — options bundle carries the head size:
+await cache.prefetchStream(key, url, { prefetchBytes: 1_000_000, tags: ["feed"] });
+
+// Capacitor — explicit bytes/seconds + requestOptions:
+await MediaCache.prefetchStream({ cacheId, key, url, bytes: 1_000_000 });
+```
+
+```dart
+// Flutter — explicit args plus the same GetOptions as a session:
+await cache.prefetchStream(key, url, bytes: 1000000, options: GetOptions(tags: ['feed']));
+```
+
+Precedence is uniform across platforms: explicit `bytes`/`seconds` args (where
+the API exposes them) override the options-bundle values; `prefetchBytes` wins
+over `prefetchSeconds`; with neither set the entry is still registered and only
+a cheap head probe runs.
 
 ---
 

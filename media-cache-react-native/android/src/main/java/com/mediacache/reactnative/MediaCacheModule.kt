@@ -298,6 +298,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                         enabled = config.getBoolean("videoChunkingEnabled"),
                         chunkSizeBytes = config.getDouble("videoChunkSizeBytes").toLong(),
                         defaultEvictionGranularity = config.getString("videoChunkDefaultEvictionGranularity") ?: "video",
+                        defaultStorageMode = if (config.hasKey("videoDefaultStorageMode")) config.getString("videoDefaultStorageMode") ?: "sparse" else "sparse",
+                        segmentSizeBytes = if (config.hasKey("videoSegmentSizeBytes")) config.getDouble("videoSegmentSizeBytes").toLong() else 0L,
                     ),
                     includeQueryString = includeQueryString,
                     plugins = plugins,
@@ -987,6 +989,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     if (options.hasKey("prefetchBytes")) options.getDouble("prefetchBytes").toLong() else 0L
                 val prefetchSeconds =
                     if (options.hasKey("prefetchSeconds")) options.getDouble("prefetchSeconds").toLong() else 0L
+                val videoStorageMode =
+                    if (options.hasKey("videoStorageMode")) options.getString("videoStorageMode") else null
 
                 // Signed-URL resolution runs in JS (resolved URL passed as `url`),
                 // matching the get() path — so no resolver is sent across the bridge.
@@ -996,7 +1000,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     tags, headerKeys.toTypedArray(), headerValues.toTypedArray(),
                     /* resolver */ null, pinned, includeQueryString,
                     retryConfigJson, priority, credentials, version, evictionGranularity,
-                    prefetchBytes, prefetchSeconds
+                    prefetchBytes, prefetchSeconds, videoStorageMode
                 )
                 val id = synchronized(this) {
                     val id = nextSessionId++
@@ -1006,6 +1010,77 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 promise.resolve(id)
             } catch (e: Exception) {
                 promise.reject("SESSION_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun prefetchStream(
+        instanceId: Double, key: String, url: String,
+        bytes: Double, seconds: Double, options: ReadableMap, promise: Promise
+    ) {
+        executor.execute {
+            try {
+                val ptr = getInstance(instanceId.toInt()).getNativePtr()
+
+                val strategy = if (options.hasKey("strategy")) options.getInt("strategy")
+                               else CacheStrategy.CACHE_FIRST.value
+                val ttl = if (options.hasKey("ttl")) options.getDouble("ttl").toLong() else -1L
+                val cacheKey = if (options.hasKey("cacheKey")) options.getString("cacheKey") else null
+                val ignoreServerHeaders =
+                    if (options.hasKey("ignoreServerHeaders") && options.getBoolean("ignoreServerHeaders")) 1 else 0
+
+                val tags = if (options.hasKey("tags")) {
+                    val arr = options.getArray("tags")
+                    Array((arr?.size() ?: 0)) { arr?.getString(it) ?: "" }
+                } else emptyArray()
+
+                val headerKeys = mutableListOf<String>()
+                val headerValues = mutableListOf<String>()
+                if (options.hasKey("headers")) {
+                    val hMap = options.getMap("headers")
+                    val iter = hMap?.keySetIterator()
+                    while (iter?.hasNextKey() == true) {
+                        val k = iter.nextKey()
+                        hMap.getString(k)?.let { headerKeys.add(k); headerValues.add(it) }
+                    }
+                }
+
+                val pinned = if (options.hasKey("pinned") && options.getBoolean("pinned")) 1 else 0
+                val includeQueryString = when {
+                    !options.hasKey("includeQueryString") -> -1
+                    options.getBoolean("includeQueryString") -> 1
+                    else -> 0
+                }
+                val retryConfigJson =
+                    if (options.hasKey("retryConfigJson") && !options.isNull("retryConfigJson"))
+                        options.getString("retryConfigJson") else null
+                val priority = if (options.hasKey("priority")) options.getInt("priority")
+                               else DownloadPriority.NORMAL.value
+                val credentials = if (options.hasKey("credentials")) options.getString("credentials") else null
+                val version = if (options.hasKey("version")) options.getString("version") else null
+                val evictionGranularity =
+                    if (options.hasKey("evictionGranularity")) options.getString("evictionGranularity") else null
+                val optBytes =
+                    if (options.hasKey("prefetchBytes")) options.getDouble("prefetchBytes").toLong() else 0L
+                val optSeconds =
+                    if (options.hasKey("prefetchSeconds")) options.getDouble("prefetchSeconds").toLong() else 0L
+                val videoStorageMode =
+                    if (options.hasKey("videoStorageMode")) options.getString("videoStorageMode") else null
+
+                NativeBridge.prefetchStream(
+                    ptr, key, url,
+                    strategy, ttl, cacheKey, ignoreServerHeaders,
+                    tags, headerKeys.toTypedArray(), headerValues.toTypedArray(),
+                    /* resolver */ null, pinned, includeQueryString,
+                    retryConfigJson, priority, credentials, version, evictionGranularity,
+                    if (bytes > 0.0) bytes.toLong() else optBytes,
+                    if (seconds > 0.0) seconds.toLong() else optSeconds,
+                    videoStorageMode
+                )
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("PREFETCH_STREAM_ERROR", e.message, e)
             }
         }
     }

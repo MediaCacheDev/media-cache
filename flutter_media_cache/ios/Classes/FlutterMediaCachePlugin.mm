@@ -415,12 +415,94 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             if ([egVal isKindOfClass:[NSString class]] && [egVal length] > 0) {
                 sc.evictionGranularity = [egVal UTF8String];
             }
+            id pbVal = args[@"prefetchBytes"];
+            if ([pbVal isKindOfClass:[NSNumber class]]) sc.prefetchBytes = [pbVal longLongValue];
+            id psVal = args[@"prefetchSeconds"];
+            if ([psVal isKindOfClass:[NSNumber class]]) sc.prefetchSeconds = [psVal longLongValue];
+            id vsmVal = args[@"videoStorageMode"];
+            if ([vsmVal isKindOfClass:[NSString class]] && [vsmVal length] > 0) {
+                sc.videoStorageMode = [vsmVal UTF8String];
+            }
 
             auto session = cache->createStreamingSession(
                 std::string([strArg(args, @"key") UTF8String]),
                 std::string([strArg(args, @"url") UTF8String]), sc);
             auto* ptr = new std::shared_ptr<mediacache::StreamingSession>(session);
             result(@((long long)(intptr_t)ptr));
+        }
+        else if ([m isEqualToString:@"prefetchStream"]) {
+            // Detached feed-warm: registers the entry + warms the head, no
+            // handle. Same option marshalling as createSessionWithOptions.
+            auto* cache = toCache(llArg(args, @"cachePtr"));
+            mediacache::StreamingConfig sc;
+            sc.downloadMode = mediacache::DownloadMode::Progressive;  // feed warm
+
+            mediacache::GetOptions opts;
+            opts.strategy = static_cast<mediacache::CacheStrategy>(intArg(args, @"strategy", 0));
+            opts.strategySet = true;
+            {
+                id ttlVal = args[@"ttl"];
+                opts.ttl = (ttlVal && ttlVal != [NSNull null]) ? [ttlVal longLongValue] : -1;
+            }
+            opts.ignoreServerHeaders = intArg(args, @"ignoreServerHeaders", 0) != 0;
+            id ckVal = args[@"cacheKey"];
+            if (ckVal && ckVal != [NSNull null]) opts.cacheKey = [ckVal UTF8String];
+            NSArray *tags = args[@"tags"];
+            if ([tags isKindOfClass:[NSArray class]]) {
+                for (NSString *tag in tags) opts.tags.push_back(tag.UTF8String);
+            }
+            NSArray *hk = args[@"headerKeys"];
+            NSArray *hv = args[@"headerValues"];
+            if ([hk isKindOfClass:[NSArray class]] && hk.count > 0) {
+                for (NSUInteger i = 0; i < hk.count; i++) {
+                    opts.headers[std::string([hk[i] UTF8String])] = std::string([hv[i] UTF8String]);
+                }
+            }
+            id pinnedVal = args[@"pinned"];
+            if (pinnedVal && pinnedVal != [NSNull null]) opts.pinned = [pinnedVal boolValue];
+            id priorityVal = args[@"priority"];
+            if (priorityVal && priorityVal != [NSNull null]) {
+                int p = [priorityVal intValue];
+                if (p >= 0 && p <= 3) opts.priority = static_cast<mediacache::DownloadPriority>(p);
+            }
+            id iqsVal = args[@"includeQueryString"];
+            if (iqsVal && iqsVal != [NSNull null]) opts.includeQueryString = [iqsVal boolValue] ? 1 : 0;
+            {
+                NSString *retryJson = args[@"retryConfigJson"];
+                if ([retryJson isKindOfClass:[NSString class]] && retryJson.length > 0) {
+                    mediacache::RetryPolicy merged = cache->retryPolicy();
+                    if (mediacache::parseRetryPolicyJson(
+                            std::string_view([retryJson UTF8String], retryJson.length), merged)) {
+                        opts.retry = merged;
+                    }
+                }
+            }
+            sc.requestOptions = opts;
+            sc.cacheStrategy = opts.strategy;
+            id egVal = args[@"evictionGranularity"];
+            if ([egVal isKindOfClass:[NSString class]] && [egVal length] > 0) {
+                sc.evictionGranularity = [egVal UTF8String];
+            }
+            id pbVal = args[@"prefetchBytes"];
+            if ([pbVal isKindOfClass:[NSNumber class]]) sc.prefetchBytes = [pbVal longLongValue];
+            id psVal = args[@"prefetchSeconds"];
+            if ([psVal isKindOfClass:[NSNumber class]]) sc.prefetchSeconds = [psVal longLongValue];
+            id vsmVal = args[@"videoStorageMode"];
+            if ([vsmVal isKindOfClass:[NSString class]] && [vsmVal length] > 0) {
+                sc.videoStorageMode = [vsmVal UTF8String];
+            }
+
+            int64_t bytes = 0, seconds = 0;
+            id bVal = args[@"bytes"];
+            if ([bVal isKindOfClass:[NSNumber class]]) bytes = [bVal longLongValue];
+            id sVal = args[@"seconds"];
+            if ([sVal isKindOfClass:[NSNumber class]]) seconds = [sVal longLongValue];
+
+            cache->prefetchStream(
+                std::string([strArg(args, @"key") UTF8String]),
+                std::string([strArg(args, @"url") UTF8String]),
+                bytes, seconds, sc);
+            result(nil);
         }
         else if ([m isEqualToString:@"destroySession"]) {
             auto* ptr = reinterpret_cast<std::shared_ptr<mediacache::StreamingSession>*>(
@@ -584,6 +666,15 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         if (cs > 0) cfg.videoChunking.chunkSizeBytes = cs;
         if (args[@"videoChunkDefaultEvictionGranularity"])
             cfg.videoChunking.defaultEvictionGranularity = [args[@"videoChunkDefaultEvictionGranularity"] UTF8String];
+    }
+    if (args[@"videoDefaultStorageMode"]) {
+        NSString *m = args[@"videoDefaultStorageMode"];
+        if ([m isKindOfClass:[NSString class]] && m.length > 0)
+            cfg.videoChunking.defaultStorageMode = [m UTF8String];
+    }
+    if (args[@"videoSegmentSizeBytes"]) {
+        int64_t s = [args[@"videoSegmentSizeBytes"] longLongValue];
+        if (s > 0) cfg.videoChunking.segmentSizeBytes = s;
     }
 
     cfg.includeQueryString = boolArg(args, @"includeQueryString", YES);

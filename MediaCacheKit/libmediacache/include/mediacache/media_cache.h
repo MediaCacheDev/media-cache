@@ -16,6 +16,8 @@
 #include "connectivity_observer.h"
 #include <memory>
 #include <chrono>
+#include <mutex>
+#include <unordered_map>
 
 namespace mediacache {
 
@@ -202,6 +204,28 @@ public:
         const std::string& key, const std::string& url,
         StreamingConfig config = {});
 
+    /**
+     * Feed-style prefetch: register `key` as a first-class cache entry (same
+     * entry policy/storage shape as `createStreamingSession`) and warm just its
+     * head — `bytes` (preferred) or `seconds` of the start — then forget it. No
+     * live session is returned; the warm continues in the DownloadManager and a
+     * later `createStreamingSession`/player for the same key resumes from the
+     * cached head instantly.
+     *
+     * This is the native analogue of web `cache.stream()` called *without*
+     * `attach()`: it always creates the cache entry (so the bytes are tracked
+     * by eviction/TTL and the manifest/totalSize are written) — it never leaves
+     * orphaned bytes. The difference from `createStreamingSession` is purely the
+     * session lifecycle: this auto-releases its session once the head-warm is in
+     * flight, rather than handing back a handle to keep open for playback.
+     *
+     * `bytes`/`seconds` override `config.prefetchBytes`/`prefetchSeconds`; if
+     * all are 0 the entry is registered and only the cheap head probe runs.
+     */
+    void prefetchStream(const std::string& key, const std::string& url,
+                        int64_t bytes = 0, int64_t seconds = 0,
+                        StreamingConfig config = {});
+
     std::optional<std::vector<uint8_t>> readBlocking(
         const std::string& key, int64_t start, int64_t end,
         std::chrono::milliseconds timeout = std::chrono::milliseconds(10000));
@@ -267,6 +291,17 @@ public:
     const RetryPolicy& retryPolicy() const { return config_.retryPolicy; }
 
 private:
+    // Builds the streaming session for `key`/`url`: signed-URL resolve, entry
+    // registration (TTL/tags/pinned/priority/granularity/storage-mode) and
+    // construction — everything `createStreamingSession` does *except* kicking
+    // the head-warm. Shared by `createStreamingSession` and `prefetchStream`,
+    // which differ only in how they drive/own the prefetch afterwards.
+    // Resolves the effective prefetch bytes/seconds (session override over the
+    // cache-level `VideoPrefetchDefaults`) into the out-params.
+    std::shared_ptr<StreamingSession> makeStreamingSession(
+        const std::string& key, const std::string& url, StreamingConfig config,
+        int64_t& outPrefetchBytes, int64_t& outPrefetchSeconds);
+
     // Shared put helpers (used by both `put()` and `putFromPath()`).
     std::string resolvePutKey(const std::string& urlOrEmpty,
                               const GetOptions& opts);
@@ -277,6 +312,17 @@ private:
                              const std::string& resolvedFilename);
 
     MediaCacheConfig config_;
+
+    // Detached `prefetchStream` sessions, kept alive only until their head-warm
+    // chain finishes enqueuing (the session's `startPrefetch` onComplete erases
+    // itself here). Keyed by raw pointer so the same key can warm concurrently.
+    // Declared before `downloads_` so it outlives the DownloadManager during
+    // teardown: a completion guard firing while pending callbacks are destroyed
+    // still finds this map/mutex alive.
+    std::mutex detachedPrefetchMutex_;
+    std::unordered_map<StreamingSession*, std::shared_ptr<StreamingSession>>
+        detachedPrefetches_;
+
     std::unique_ptr<CachePluginRegistry> pluginRegistry_;
     std::unique_ptr<EventEmitter> events_;
     std::unique_ptr<CacheIndex> index_;

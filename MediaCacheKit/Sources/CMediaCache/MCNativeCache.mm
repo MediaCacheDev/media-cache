@@ -282,6 +282,8 @@ static bool parseRetryPolicyJsonNS(NSString *json, mediacache::RetryPolicy& out)
            videoChunkingEnabled:(BOOL)videoChunkingEnabled
            videoChunkSizeBytes:(int64_t)videoChunkSizeBytes
 videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
+       videoDefaultStorageMode:(NSString *)videoDefaultStorageMode
+          videoSegmentSizeBytes:(int64_t)videoSegmentSizeBytes
              includeQueryString:(BOOL)includeQueryString
                          layout:(NSString *)layout
                   defaultNaming:(NSString *)defaultNaming
@@ -356,6 +358,10 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
         if (videoChunkGranularity.length > 0)
             cfg.videoChunking.defaultEvictionGranularity = videoChunkGranularity.UTF8String;
     }
+    if (videoDefaultStorageMode.length > 0)
+        cfg.videoChunking.defaultStorageMode = videoDefaultStorageMode.UTF8String;
+    if (videoSegmentSizeBytes > 0)
+        cfg.videoChunking.segmentSizeBytes = videoSegmentSizeBytes;
 
     if (resolveSignedUrl) {
         MCSignedUrlResolverBlock block = [resolveSignedUrl copy];
@@ -690,10 +696,37 @@ toNativeListener(MCEventHandler handler) {
     if (options) {
         sc.prefetchBytes = options.prefetchBytes;
         sc.prefetchSeconds = options.prefetchSeconds;
+        if (options.videoStorageMode.length > 0)
+            sc.videoStorageMode = options.videoStorageMode.UTF8String;
     }
     auto session = _cache->createStreamingSession(
         std::string(key.UTF8String), std::string(url.UTF8String), sc);
     return [[MCStreamingSession alloc] initWithSession:session];
+}
+
+- (void)prefetchStreamWithKey:(NSString *)key
+                          url:(NSString *)url
+                        bytes:(int64_t)bytes
+                      seconds:(int64_t)seconds
+                      options:(MCGetOptions *)options
+          evictionGranularity:(NSString *)evictionGranularity {
+    mediacache::StreamingConfig sc;
+    sc.downloadMode = mediacache::DownloadMode::Progressive;  // feed warm
+    if (options) {
+        sc.requestOptions = optsFromObjC(options, _cache);
+        sc.cacheStrategy = sc.requestOptions.strategySet
+            ? sc.requestOptions.strategy
+            : mediacache::CacheStrategy::CacheFirst;
+        sc.prefetchBytes = options.prefetchBytes;
+        sc.prefetchSeconds = options.prefetchSeconds;
+        if (options.videoStorageMode.length > 0)
+            sc.videoStorageMode = options.videoStorageMode.UTF8String;
+    }
+    if (evictionGranularity && evictionGranularity.length > 0) {
+        sc.evictionGranularity = std::string(evictionGranularity.UTF8String);
+    }
+    _cache->prefetchStream(std::string(key.UTF8String), std::string(url.UTF8String),
+                           bytes, seconds, std::move(sc));
 }
 
 - (void)markActive { _cache->markActive(); }

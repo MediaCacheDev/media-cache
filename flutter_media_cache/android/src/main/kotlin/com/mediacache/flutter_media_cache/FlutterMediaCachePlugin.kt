@@ -254,9 +254,44 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         null,
                         call.argument<String>("evictionGranularity"),
                         call.argument<Number>("prefetchBytes")?.toLong() ?: 0L,
-                        call.argument<Number>("prefetchSeconds")?.toLong() ?: 0L
+                        call.argument<Number>("prefetchSeconds")?.toLong() ?: 0L,
+                        call.argument<String>("videoStorageMode")
                     )
                     result.success(sessionPtr)
+                }
+                "prefetchStream" -> {
+                    // Detached feed-warm: registers the entry + warms the head,
+                    // no session handle. Same option marshalling as
+                    // createSessionWithOptions (minus the download mode).
+                    val includeQs = when (call.argument<Boolean>("includeQueryString")) {
+                        null -> -1; true -> 1; false -> 0
+                    }
+                    NativeBridge.prefetchStream(
+                        call.long("cachePtr"),
+                        call.string("key"),
+                        call.string("url"),
+                        call.argument<Int>("strategy") ?: 0,
+                        call.argument<Number>("ttl")?.toLong() ?: -1L,
+                        call.argument<String>("cacheKey"),
+                        call.argument<Int>("ignoreServerHeaders") ?: 0,
+                        call.argument<List<String>>("tags")?.toTypedArray() ?: emptyArray(),
+                        call.argument<List<String>>("headerKeys")?.toTypedArray() ?: emptyArray(),
+                        call.argument<List<String>>("headerValues")?.toTypedArray() ?: emptyArray(),
+                        null,
+                        if (call.argument<Boolean>("pinned") == true) 1 else 0,
+                        includeQs,
+                        call.argument<String>("retryConfigJson"),
+                        call.argument<Int>("priority") ?: -1,
+                        null,
+                        null,
+                        call.argument<String>("evictionGranularity"),
+                        call.argument<Number>("bytes")?.toLong()
+                            ?: call.argument<Number>("prefetchBytes")?.toLong() ?: 0L,
+                        call.argument<Number>("seconds")?.toLong()
+                            ?: call.argument<Number>("prefetchSeconds")?.toLong() ?: 0L,
+                        call.argument<String>("videoStorageMode")
+                    )
+                    result.success(null)
                 }
                 "destroySession" -> {
                     NativeBridge.destroySession(call.long("sessionPtr"))
@@ -422,6 +457,10 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             ?: (2L * 1024 * 1024)
         val videoChunkDefaultEvictionGranularity =
             call.argument<String>("videoChunkDefaultEvictionGranularity") ?: "video"
+        val videoDefaultStorageMode =
+            call.argument<String>("videoDefaultStorageMode") ?: "sparse"
+        val videoSegmentSizeBytes =
+            call.argument<Number>("videoSegmentSizeBytes")?.toLong() ?: 0L
         val includeQueryString = call.argument<Boolean>("includeQueryString") ?: true
         val layout = when (call.argument<String>("layout")?.lowercase()) {
             "flat" -> 1
@@ -479,6 +518,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             pSweepEnabled, pSweepTarget, pSweepInterval,
             idEnabled, idHalfLife, idMinBudget, idSweepInterval,
             videoChunkingEnabled, videoChunkSizeBytes, videoChunkDefaultEvictionGranularity,
+            videoDefaultStorageMode, videoSegmentSizeBytes,
             includeQueryString,
             layout,
             defaultNaming,

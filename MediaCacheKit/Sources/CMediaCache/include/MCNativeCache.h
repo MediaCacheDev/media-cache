@@ -139,6 +139,10 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 /// the cache-level VideoPrefetchDefaults. Explicit bytes win over seconds.
 @property (nonatomic) int64_t prefetchBytes;
 @property (nonatomic) int64_t prefetchSeconds;
+/// Per-session physical storage shape override ("sparse" | "segmented"). nil =
+/// inherit the cache-level videoChunking default. "segmented" reclaims real
+/// disk per segment on chunk eviction. Mirrors web StreamOptions.videoStorageMode.
+@property (nonatomic, copy, nullable) NSString *videoStorageMode;
 @end
 
 @interface MCStreamingSession : NSObject
@@ -172,6 +176,8 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
            videoChunkingEnabled:(BOOL)videoChunkingEnabled
            videoChunkSizeBytes:(int64_t)videoChunkSizeBytes
 videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
+       videoDefaultStorageMode:(nullable NSString *)videoDefaultStorageMode
+          videoSegmentSizeBytes:(int64_t)videoSegmentSizeBytes
              includeQueryString:(BOOL)includeQueryString
                          layout:(NSString *)layout
                   defaultNaming:(NSString *)defaultNaming
@@ -291,6 +297,19 @@ NS_SWIFT_NAME(cacheKey(forUrl:options:));
                                cacheStrategy:(int32_t)cacheStrategy
                                      options:(nullable MCGetOptions *)options
                          evictionGranularity:(nullable NSString *)evictionGranularity;
+
+/// Feed-style stream prefetch (native analogue of web `cache.stream()` without
+/// `attach()`): registers `key` as a first-class cache entry and warms just its
+/// head — `bytes` (preferred) or `seconds` of the start, also resolvable from
+/// `options.prefetchBytes`/`prefetchSeconds` — then forgets it. No session is
+/// returned; a later `createSessionWithKey:` for the same key resumes from the
+/// cached head. `options`/`evictionGranularity` apply as in the session variant.
+- (void)prefetchStreamWithKey:(NSString *)key
+                          url:(NSString *)url
+                        bytes:(int64_t)bytes
+                      seconds:(int64_t)seconds
+                      options:(nullable MCGetOptions *)options
+          evictionGranularity:(nullable NSString *)evictionGranularity;
 
 - (void)markActive;
 - (int)runProactiveSweep;

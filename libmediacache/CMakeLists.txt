@@ -120,6 +120,8 @@ if(MC_BUILD_TESTS)
         tests/test_video_chunk_eviction.cpp
         tests/test_prefetch_seconds.cpp
         tests/test_auto_prefetch.cpp
+        tests/test_prefetch_stream.cpp
+        tests/test_segmented_storage.cpp
         tests/test_concurrent_gets.cpp
         tests/test_put.cpp
         tests/test_download_progress.cpp

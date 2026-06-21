@@ -86,6 +86,14 @@ typedef struct {
     int video_chunking_enabled;                           // boolean
     int64_t video_chunk_size_bytes;                        // 0 = use default (2MB), progressive only
     const char* video_chunk_default_eviction_granularity;  // "video" or "chunk", NULL = "video"
+    // Cache-level default physical storage shape for single-source video:
+    // "sparse" (default — one file, chunk eviction is index-only) or
+    // "segmented" (fixed-size segment files, chunk eviction reclaims disk).
+    // NULL/empty = "sparse". Per-session option (mc_get_options_t) wins.
+    const char* video_default_storage_mode;
+    // Segment-file size for "segmented" storage. 0 = use video_chunk_size_bytes
+    // (aligns one segment file per eviction chunk).
+    int64_t video_segment_size_bytes;
 
     // Video prefetch defaults (used when mc_create_session gets MC_DOWNLOAD_MODE_DEFAULT)
     int64_t prefetch_bytes;             // 0 = no initial prefetch (explicit bytes win over seconds)
@@ -180,6 +188,10 @@ typedef struct {
     // prefetchHead. Seconds resolve lazily inside the session (probe + moov).
     int64_t prefetch_bytes;
     int64_t prefetch_seconds;
+    // Per-session physical storage shape override for streaming ("sparse" |
+    // "segmented"). Consumed only by `mc_create_session_opts`. NULL/empty =
+    // inherit the cache-level default (mc_config_t.video_default_storage_mode).
+    const char* video_storage_mode;
 } mc_get_options_t;
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);
@@ -269,6 +281,24 @@ void mc_session_player_idle(mc_session_t session);
 // count actually requested, or 0 if metadata isn't yet known (caller should
 // retry after a probe or fall back to prefetch_bytes).
 int64_t mc_session_prefetch_seconds(mc_session_t session, int64_t seconds);
+
+// Feed-style prefetch (native analogue of web `cache.stream()` without
+// `attach()`): registers `key` as a first-class cache entry and warms just its
+// head — `prefetch_bytes` (preferred) or `prefetch_seconds` of the start — then
+// forgets it. No session handle is returned; the warm continues in the
+// background and a later `mc_create_session*`/player for the same key resumes
+// from the cached head. Always creates the cache entry (never orphaned bytes);
+// it differs from `mc_create_session_opts` only in that it auto-releases the
+// session once the head-warm is in flight.
+//
+// `options` may be NULL. `prefetch_bytes`/`prefetch_seconds` override anything
+// on `options`; 0/0 with no cache-level default = register + cheap probe only.
+// `eviction_granularity` / `options->video_storage_mode` apply as in
+// `mc_create_session_opts`.
+void mc_prefetch_stream(mc_cache_t cache, const char* key, const char* url,
+                        int64_t prefetch_bytes, int64_t prefetch_seconds,
+                        const mc_get_options_t* options,
+                        const char* eviction_granularity);
 
 // Returns the total file size for a given key, or -1 if unknown/not found.
 int64_t mc_get_total_size(mc_cache_t cache, const char* key);

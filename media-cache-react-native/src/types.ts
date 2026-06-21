@@ -494,6 +494,18 @@ export interface VideoChunkingConfig {
   enabled?: boolean;
   chunkSizeBytes?: number;
   defaultEvictionGranularity?: string;
+  /**
+   * Cache-level default physical storage shape for single-source video:
+   * `'sparse'` (default — one file, chunk eviction is index-only) or
+   * `'segmented'` (fixed-size segment files, chunk eviction reclaims real disk
+   * per segment). Per-session `StreamingSessionOptions.videoStorageMode` wins.
+   */
+  defaultStorageMode?: 'sparse' | 'segmented';
+  /**
+   * Segment-file size in bytes for `'segmented'` storage; omitted/0 = use
+   * `chunkSizeBytes` (one segment file per eviction chunk).
+   */
+  segmentSizeBytes?: number;
 }
 
 export interface VideoSource {
@@ -507,6 +519,26 @@ export type DownloadMode = 'progressive' | 'full';
 export interface StreamingSessionInfo {
   sessionId: number;
   key: string;
+}
+
+/**
+ * Handle returned by {@link MediaCache.stream} — the native counterpart of the
+ * web `cache.stream()` `StreamHandle`. Wraps a live streaming session and
+ * exposes the same query/control surface: inspect what's cached
+ * ({@link getBufferedRanges}/{@link getTotalSize}), extend the warm
+ * ({@link requestRange}), back off ({@link cancel}, progressive mode), and tear
+ * down ({@link destroy}). Unlike web there is no `attach(video)` — the native
+ * video components own playback and resume from this session's cached bytes.
+ */
+export interface StreamHandle {
+  readonly sessionId: number;
+  readonly key: string;
+  getBufferedRanges(): Promise<ByteRange[]>;
+  getTotalSize(): Promise<number>;
+  requestRange(start: number, end: number): void;
+  /** Signal the player has enough buffered; cancels active downloads (progressive). */
+  cancel(): void;
+  destroy(): Promise<void>;
 }
 
 /**
@@ -532,6 +564,14 @@ export interface StreamingSessionOptions extends GetOptions {
    */
   prefetchBytes?: number;
   prefetchSeconds?: number;
+  /**
+   * Per-session physical storage shape override (`'sparse'` | `'segmented'`).
+   * Omitted = inherit the cache-level `videoChunking.defaultStorageMode`.
+   * `'segmented'` stores the video as fixed-size segment files so chunk
+   * eviction reclaims real disk per segment. Mirrors the web
+   * `StreamOptions.videoStorageMode`.
+   */
+  videoStorageMode?: 'sparse' | 'segmented';
 }
 
 /** Serialized config passed to the native create() call. */
@@ -570,6 +610,8 @@ export interface NativeCreateConfig {
   videoChunkingEnabled: boolean;
   videoChunkSizeBytes: number;
   videoChunkDefaultEvictionGranularity: string;
+  videoDefaultStorageMode: string;
+  videoSegmentSizeBytes: number;
   /** Plugins, serialized as an array of `{ type, ...scalarParams }` objects.
    *  Only string factory names + scalar config values cross the bridge. */
   plugins: Array<{ type: string; [param: string]: number | string | boolean }>;
@@ -665,6 +707,13 @@ export interface NativeMediaCache {
 
   createStreamingSession(instanceId: number, key: string, url: string, downloadMode: number, cacheStrategy: number): Promise<number>;
   createStreamingSessionWithOptions(instanceId: number, key: string, url: string, downloadMode: number, options: Record<string, unknown>): Promise<number>;
+  /**
+   * Feed-style stream prefetch (native analogue of web `cache.stream()` without
+   * `attach()`): registers `key` as a first-class entry and warms just its head,
+   * then forgets it — no session handle is returned. Optional so older native
+   * modules without the symbol degrade gracefully.
+   */
+  prefetchStream?(instanceId: number, key: string, url: string, bytes: number, seconds: number, options: Record<string, unknown>): Promise<void>;
   destroyStreamingSession(instanceId: number, sessionId: number): Promise<void>;
   getBufferedRanges(instanceId: number, key: string): Promise<ByteRange[]>;
   getTotalSize(instanceId: number, key: string): Promise<number>;

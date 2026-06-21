@@ -1156,12 +1156,112 @@ class MediaCache {
     return StreamingSession._native(this, session, key);
   }
 
+  /// `stream()` — the native counterpart of web `cache.stream()`. A thin,
+  /// web-symmetric alias for [createStreamingSession]: creates a session
+  /// (registering [key] as a first-class cache entry and auto-warming the head
+  /// from `options.prefetchBytes`/`prefetchSeconds`) and returns its
+  /// [StreamingSession] handle. For feed warming without keeping a session open,
+  /// prefer [prefetchStream].
+  Future<StreamingSession> stream(
+    String key,
+    String url, {
+    VideoDownloadMode downloadMode = VideoDownloadMode.progressive,
+    CacheStrategy cacheStrategy = CacheStrategy.cacheFirst,
+    GetOptions? options,
+    String? evictionGranularity,
+  }) =>
+      createStreamingSession(key, url,
+          downloadMode: downloadMode,
+          cacheStrategy: cacheStrategy,
+          options: options,
+          evictionGranularity: evictionGranularity);
+
+  Future<void> prefetchStream(
+    String key,
+    String url, {
+    int bytes = 0,
+    int seconds = 0,
+    GetOptions? options,
+    String? evictionGranularity,
+  }) async {
+    _checkDisposed();
+
+    final opts = options ?? const GetOptions();
+    final resolver = opts.resolveSignedUrl ?? _configResolver;
+    var fetchUrl = url;
+    final cacheKey = opts.cacheKey ?? key;
+    if (resolver != null) {
+      final resolved = await resolver(cacheKey);
+      if (resolved.url.isNotEmpty) fetchUrl = resolved.url;
+    }
+    final effectiveOpts = resolver != null
+        ? GetOptions(
+            strategy: opts.strategy,
+            ttl: opts.ttl,
+            cacheKey: cacheKey,
+            ignoreServerHeaders: opts.ignoreServerHeaders,
+            tags: opts.tags,
+            headers: opts.headers,
+            pinned: opts.pinned,
+            includeQueryString: opts.includeQueryString,
+            retry: opts.retry,
+            priority: opts.priority,
+            prefetchBytes: opts.prefetchBytes,
+            prefetchSeconds: opts.prefetchSeconds,
+            videoStorageMode: opts.videoStorageMode,
+          )
+        : opts;
+
+    if (_useChannel) {
+      await _channel!.prefetchStream(
+          key, fetchUrl, bytes, seconds, effectiveOpts, evictionGranularity);
+      return;
+    }
+    _prefetchStreamNative(
+        key, fetchUrl, bytes, seconds, effectiveOpts, evictionGranularity);
+  }
+
   Pointer<Void> _createSessionNative(
       String key, String url, int downloadMode, int cacheStrategy,
       GetOptions opts, String? evictionGranularity) {
     final b = _bindings!;
     final keyPtr = key.toNativeUtf8();
     final urlPtr = url.toNativeUtf8();
+    try {
+      return _withMarshalledOpts(opts, evictionGranularity, (optsPtr, egPtr) =>
+          b.createSessionOpts(_native, keyPtr, urlPtr, downloadMode,
+              cacheStrategy, optsPtr, egPtr));
+    } finally {
+      calloc.free(keyPtr);
+      calloc.free(urlPtr);
+    }
+  }
+
+  /// Detached feed-warm: registers the entry + warms the head (bytes/seconds),
+  /// then forgets it. Mirrors `_createSessionNative`'s option marshalling but
+  /// calls `mc_prefetch_stream` and returns nothing.
+  void _prefetchStreamNative(
+      String key, String url, int bytes, int seconds,
+      GetOptions opts, String? evictionGranularity) {
+    final b = _bindings!;
+    final keyPtr = key.toNativeUtf8();
+    final urlPtr = url.toNativeUtf8();
+    try {
+      _withMarshalledOpts(opts, evictionGranularity, (optsPtr, egPtr) {
+        b.prefetchStream(_native, keyPtr, urlPtr, bytes, seconds, optsPtr, egPtr);
+        return null;
+      });
+    } finally {
+      calloc.free(keyPtr);
+      calloc.free(urlPtr);
+    }
+  }
+
+  /// Build a native `McGetOptions` (+ optional eviction-granularity string) from
+  /// a Dart [GetOptions], invoke [body], and free every allocation afterwards.
+  /// Shared by the streaming-session and prefetch-stream FFI paths.
+  T _withMarshalledOpts<T>(GetOptions opts, String? evictionGranularity,
+      T Function(Pointer<McGetOptions> optsPtr, Pointer<Utf8> egPtr) body) {
     final optsPtr = calloc<McGetOptions>();
 
     // `strategy` is always present here, so the C++ side flips strategySet and
@@ -1178,6 +1278,7 @@ class MediaCache {
     Pointer<Pointer<Utf8>>? hkArray;
     Pointer<Pointer<Utf8>>? hvArray;
     Pointer<Utf8> egPtr = nullptr;
+    Pointer<Utf8> vsmPtr = nullptr;
 
     try {
       if (opts.cacheKey != null) {
@@ -1239,15 +1340,19 @@ class MediaCache {
       optsPtr.ref.prefetchBytes = opts.prefetchBytes;
       optsPtr.ref.prefetchSeconds = opts.prefetchSeconds;
 
+      if (opts.videoStorageMode != null && opts.videoStorageMode!.isNotEmpty) {
+        vsmPtr = opts.videoStorageMode!.toNativeUtf8();
+        optsPtr.ref.videoStorageMode = vsmPtr;
+      } else {
+        optsPtr.ref.videoStorageMode = nullptr;
+      }
+
       if (evictionGranularity != null && evictionGranularity.isNotEmpty) {
         egPtr = evictionGranularity.toNativeUtf8();
       }
 
-      return b.createSessionOpts(
-          _native, keyPtr, urlPtr, downloadMode, cacheStrategy, optsPtr, egPtr);
+      return body(optsPtr, egPtr);
     } finally {
-      calloc.free(keyPtr);
-      calloc.free(urlPtr);
       if (cacheKeyPtr != null) calloc.free(cacheKeyPtr);
       for (final p in tagPtrs) calloc.free(p);
       if (tagsArray != null) calloc.free(tagsArray);
@@ -1259,6 +1364,7 @@ class MediaCache {
         calloc.free(optsPtr.ref.retryConfigJson);
       }
       if (egPtr != nullptr) calloc.free(egPtr);
+      if (vsmPtr != nullptr) calloc.free(vsmPtr);
       calloc.free(optsPtr);
     }
   }

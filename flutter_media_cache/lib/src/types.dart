@@ -276,10 +276,21 @@ class VideoChunkingConfig {
   final int chunkSizeBytes;
   final String defaultEvictionGranularity;
 
+  /// Cache-level default physical storage shape for single-source video:
+  /// `'sparse'` (default — one file, chunk eviction is index-only) or
+  /// `'segmented'` (fixed-size segment files, chunk eviction reclaims real disk
+  /// per segment). Per-session [GetOptions.videoStorageMode] wins.
+  final String defaultStorageMode;
+
+  /// Segment-file size in bytes for `'segmented'`; `0` = use [chunkSizeBytes].
+  final int segmentSizeBytes;
+
   const VideoChunkingConfig({
     this.enabled = false,
     this.chunkSizeBytes = 2 * 1024 * 1024,
     this.defaultEvictionGranularity = 'video',
+    this.defaultStorageMode = 'sparse',
+    this.segmentSizeBytes = 0,
   });
 }
 
@@ -589,6 +600,12 @@ class GetOptions {
   final int prefetchBytes;
   final int prefetchSeconds;
 
+  /// Per-session physical storage shape override (`'sparse'` | `'segmented'`).
+  /// `null` = inherit the cache-level `videoChunking.defaultStorageMode`.
+  /// `'segmented'` reclaims real disk per segment on chunk eviction. Mirrors
+  /// the web `StreamOptions.videoStorageMode`.
+  final String? videoStorageMode;
+
   const GetOptions({
     this.strategy = CacheStrategy.cacheFirst,
     this.ttl,
@@ -603,6 +620,7 @@ class GetOptions {
     this.priority = DownloadPriority.normal,
     this.prefetchBytes = 0,
     this.prefetchSeconds = 0,
+    this.videoStorageMode,
   });
 }
 

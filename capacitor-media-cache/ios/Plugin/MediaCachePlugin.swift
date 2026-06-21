@@ -224,7 +224,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let videoChunking = VideoChunkingConfig(
             enabled: chunkingObj?["enabled"] as? Bool ?? false,
             chunkSizeBytes: chunkingObj?["chunkSizeBytes"] as? Int64 ?? (2 * 1024 * 1024),
-            defaultEvictionGranularity: chunkingObj?["defaultEvictionGranularity"] as? String ?? "video"
+            defaultEvictionGranularity: chunkingObj?["defaultEvictionGranularity"] as? String ?? "video",
+            defaultStorageMode: chunkingObj?["videoStorageMode"] as? String ?? "sparse",
+            segmentSizeBytes: chunkingObj?["segmentSizeBytes"] as? Int64 ?? 0
         )
 
         var plugins: [NativeCustomCachePlugin] = []
@@ -923,7 +925,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     retry: parseRetryConfig(opts["retry"]),
                     priority: mapPriority(opts["priority"] as? String ?? "normal"),
                     prefetchBytes: (opts["prefetchBytes"] as? NSNumber)?.int64Value ?? 0,
-                    prefetchSeconds: (opts["prefetchSeconds"] as? NSNumber)?.int64Value ?? 0
+                    prefetchSeconds: (opts["prefetchSeconds"] as? NSNumber)?.int64Value ?? 0,
+                    videoStorageMode: opts["videoStorageMode"] as? String
                 ),
                 evictionGranularity: evictionGranularity
             )
@@ -937,6 +940,42 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         sessionCaches[sessionId] = cacheId
 
         call.resolve(["sessionId": sessionId])
+    }
+
+    @objc func prefetchStream(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId],
+              let key = call.getString("key"),
+              let url = call.getString("url") else {
+            call.reject("cacheId, key, and url required")
+            return
+        }
+        let bytes = (call.getInt("bytes")).map { Int64($0) } ?? 0
+        let seconds = (call.getInt("seconds")).map { Int64($0) } ?? 0
+        let evictionGranularity = call.getString("evictionGranularity")
+
+        var options: GetOptions? = nil
+        if let opts = call.getObject("requestOptions") {
+            options = GetOptions(
+                strategy: mapStrategy(opts["strategy"] as? String ?? "cache-first"),
+                ttl: (opts["ttl"] as? NSNumber)?.int64Value ?? -1,
+                cacheKey: opts["cacheKey"] as? String,
+                ignoreServerHeaders: opts["ignoreServerHeaders"] as? Bool ?? false,
+                tags: (opts["tags"] as? [String]) ?? [],
+                headers: (opts["headers"] as? [String: String]) ?? [:],
+                pinned: opts["pinned"] as? Bool ?? false,
+                includeQueryString: opts["includeQueryString"] as? Bool,
+                retry: parseRetryConfig(opts["retry"]),
+                priority: mapPriority(opts["priority"] as? String ?? "normal"),
+                prefetchBytes: (opts["prefetchBytes"] as? NSNumber)?.int64Value ?? 0,
+                prefetchSeconds: (opts["prefetchSeconds"] as? NSNumber)?.int64Value ?? 0,
+                videoStorageMode: opts["videoStorageMode"] as? String
+            )
+        }
+
+        cache.prefetchStream(key: key, url: url, bytes: bytes, seconds: seconds,
+                             options: options, evictionGranularity: evictionGranularity)
+        call.resolve()
     }
 
     @objc func destroyStreamingSession(_ call: CAPPluginCall) {
@@ -1033,7 +1072,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                 retry: parseRetryConfig(opts["retry"]),
                 priority: mapPriority(opts["priority"] as? String ?? "normal"),
                 prefetchBytes: (opts["prefetchBytes"] as? NSNumber)?.int64Value ?? 0,
-                prefetchSeconds: (opts["prefetchSeconds"] as? NSNumber)?.int64Value ?? 0
+                prefetchSeconds: (opts["prefetchSeconds"] as? NSNumber)?.int64Value ?? 0,
+                videoStorageMode: opts["videoStorageMode"] as? String
             )
         }
         NSLog("[MediaCache] createPlayer playerPosition=%@ isBehind=%@",

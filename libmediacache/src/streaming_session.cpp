@@ -4,6 +4,17 @@
 
 namespace mediacache {
 
+namespace {
+// Fires its callback once, when the last copy is destroyed. Captured (by value)
+// through every async prefetch continuation so the callback runs exactly once
+// when the whole chain has unwound — on success, failure, or abort alike.
+struct CompletionGuard {
+    std::function<void()> fn;
+    explicit CompletionGuard(std::function<void()> f) : fn(std::move(f)) {}
+    ~CompletionGuard() { if (fn) fn(); }
+};
+}  // namespace
+
 StreamingSession::StreamingSession(const std::string& key, const std::string& url,
                                    RangeStore& store, DownloadManager& downloads,
                                    EventEmitter& events, StreamingConfig config)
@@ -129,7 +140,13 @@ void StreamingSession::requestForTime(double timeMs, double prefetchMs) {
     }
 }
 
-void StreamingSession::startPrefetch(int64_t prefetchBytes, int64_t prefetchSeconds) {
+void StreamingSession::startPrefetch(int64_t prefetchBytes, int64_t prefetchSeconds,
+                                     std::function<void()> onComplete) {
+    // The guard fires `onComplete` once when it (and every async continuation
+    // that captured it) is destroyed. Held across the whole function so the
+    // synchronous bytes / no-op paths also fire it on return.
+    std::shared_ptr<void> guard =
+        onComplete ? std::make_shared<CompletionGuard>(std::move(onComplete)) : nullptr;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (aborted_) return;
@@ -152,15 +169,16 @@ void StreamingSession::startPrefetch(int64_t prefetchBytes, int64_t prefetchSeco
     std::weak_ptr<StreamingSession> weak = weak_from_this();
     downloads_.downloadMissing(
         key_, url_, 0, probeEnd, DownloadPriority::High, nullptr,
-        [weak, prefetchSeconds](const DownloadResult& res) {
+        [weak, prefetchSeconds, guard](const DownloadResult& res) {
             auto self = weak.lock();
             if (!self || !res.success) return;
-            self->onHeadProbed(prefetchSeconds, res.totalSize);
+            self->onHeadProbed(prefetchSeconds, res.totalSize, guard);
         },
         config_.requestOptions.headers, config_.requestOptions.retry);
 }
 
-void StreamingSession::onHeadProbed(int64_t prefetchSeconds, int64_t totalSize) {
+void StreamingSession::onHeadProbed(int64_t prefetchSeconds, int64_t totalSize,
+                                    std::shared_ptr<void> keepAlive) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (aborted_) return;
@@ -181,7 +199,7 @@ void StreamingSession::onHeadProbed(int64_t prefetchSeconds, int64_t totalSize) 
                                parseMoov(head->data() + mOff, static_cast<size_t>(mSize)));
         } else if (mSize > 0) {
             // moov location known but past the head — fetch it precisely.
-            fetchMoovRange(prefetchSeconds, mOff, mSize);
+            fetchMoovRange(prefetchSeconds, mOff, mSize, std::move(keepAlive));
         }
         return;
     }
@@ -193,17 +211,18 @@ void StreamingSession::onHeadProbed(int64_t prefetchSeconds, int64_t totalSize) 
     if (layout.mdat.has_value() && total > 0) {
         const int64_t mdatEnd = layout.mdat->offset + layout.mdat->size;
         if (mdatEnd > 0 && mdatEnd < total) {
-            fetchMoovRange(prefetchSeconds, mdatEnd, total - mdatEnd);
+            fetchMoovRange(prefetchSeconds, mdatEnd, total - mdatEnd, std::move(keepAlive));
         }
     }
 }
 
-void StreamingSession::fetchMoovRange(int64_t prefetchSeconds, int64_t start, int64_t len) {
+void StreamingSession::fetchMoovRange(int64_t prefetchSeconds, int64_t start, int64_t len,
+                                      std::shared_ptr<void> keepAlive) {
     if (len <= 0) return;
     std::weak_ptr<StreamingSession> weak = weak_from_this();
     downloads_.downloadMissing(
         key_, url_, start, start + len, DownloadPriority::High, nullptr,
-        [weak, prefetchSeconds, start, len](const DownloadResult& res) {
+        [weak, prefetchSeconds, start, len, keepAlive](const DownloadResult& res) {
             auto self = weak.lock();
             if (!self || !res.success) return;
             auto buf = self->store_.readRange(self->key_, start, start + len);

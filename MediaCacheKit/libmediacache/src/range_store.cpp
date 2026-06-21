@@ -283,6 +283,59 @@ std::filesystem::path RangeStore::indexPath(const std::string& key) const {
     }
 }
 
+// --- Segmented-storage helpers ---
+
+int64_t RangeStore::segmentSizeFor(const std::string& key) const {
+    auto it = segmentSizes_.find(key);
+    if (it != segmentSizes_.end() && it->second > 0) return it->second;
+    return 0;
+}
+
+std::filesystem::path RangeStore::segmentPath(const std::string& key,
+                                              int64_t segIndex) const {
+    // Segment files are siblings of the (unused-in-segmented-mode) sparse data
+    // path, namespaced by the data basename: `<data>.seg.<N>`. This keeps them
+    // co-located with the entry under every layout and unambiguous to clean up.
+    std::filesystem::path p = dataPath(key);
+    p += (".seg." + std::to_string(segIndex));
+    return p;
+}
+
+int64_t RangeStore::readSegmented(const std::string& key, int64_t segSize,
+                                  int64_t start, int64_t end,
+                                  uint8_t* dest) const {
+    int64_t off = start;
+    int64_t done = 0;
+    const int64_t want = end - start;
+    while (done < want) {
+        int64_t segIdx = off / segSize;
+        int64_t segBase = segIdx * segSize;
+        int64_t take = std::min(segBase + segSize - off, want - done);
+        auto sp = segmentPath(key, segIdx);
+        int fd = ::open(sp.c_str(), O_RDONLY);
+        if (fd < 0) return -1;
+        auto n = ::pread(fd, dest + done, static_cast<size_t>(take), off - segBase);
+        ::close(fd);
+        if (n < 0 || static_cast<int64_t>(n) != take) return -1;
+        off += take;
+        done += take;
+    }
+    return done;
+}
+
+void RangeStore::setStorageMode(const std::string& key, VideoStorageMode mode,
+                                int64_t segmentSize) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (mode != VideoStorageMode::Segmented) {
+        segmentSizes_.erase(key);
+        return;
+    }
+    // A non-positive size falls back to the 2 MiB default; otherwise honour the
+    // caller's size (it comes from `videoChunking.segmentSizeBytes` /
+    // `chunkSizeBytes`, so the file count is bounded by config, not here).
+    segmentSizes_[key] = segmentSize > 0 ? segmentSize : (2 * 1024 * 1024);
+}
+
 void RangeStore::writeRange(const std::string& key, int64_t start,
                             const uint8_t* data, size_t length) {
     if (!data || length == 0) return;
@@ -291,6 +344,32 @@ void RangeStore::writeRange(const std::string& key, int64_t start,
 
     auto dir = keyDir(key);
     if (!mkdirs(dir.string())) return;
+
+    int64_t segSize = segmentSizeFor(key);
+    if (segSize > 0) {
+        // Segmented: fan the write across the segment files it spans, writing
+        // at the segment-local offset in each.
+        int64_t off = start;
+        const uint8_t* p = data;
+        size_t remaining = length;
+        while (remaining > 0) {
+            int64_t segIdx = off / segSize;
+            int64_t segBase = segIdx * segSize;
+            int64_t take = std::min(segBase + segSize - off,
+                                    static_cast<int64_t>(remaining));
+            auto sp = segmentPath(key, segIdx);
+            int fd = ::open(sp.c_str(), O_WRONLY | O_CREAT, 0644);
+            if (fd < 0) return;
+            auto written = ::pwrite(fd, p, static_cast<size_t>(take), off - segBase);
+            ::close(fd);
+            if (written < 0 || static_cast<int64_t>(written) != take) return;
+            off += take;
+            p += take;
+            remaining -= static_cast<size_t>(take);
+        }
+        indices_[key].add(start, start + static_cast<int64_t>(length));
+        return;
+    }
 
     auto path = dataPath(key);
 
@@ -374,11 +453,20 @@ std::optional<std::vector<uint8_t>> RangeStore::readRange(
     if (it == indices_.end() || !it->second.contains(start, end))
         return std::nullopt;
 
+    int64_t len = end - start;
+
+    int64_t segSize = segmentSizeFor(key);
+    if (segSize > 0) {
+        std::vector<uint8_t> out(static_cast<size_t>(len));
+        if (readSegmented(key, segSize, start, end, out.data()) != len)
+            return std::nullopt;
+        return out;
+    }
+
     auto path = dataPath(key);
     MappedFile mf(path);
     if (!mf.valid()) return std::nullopt;
 
-    int64_t len = end - start;
     if (static_cast<size_t>(start + len) > mf.size()) return std::nullopt;
 
     return std::vector<uint8_t>(mf.data() + start, mf.data() + start + len);
@@ -394,14 +482,24 @@ int RangeStore::readRangeInto(const std::string& key, int64_t start, int64_t end
     if (it == indices_.end() || !it->second.contains(start, end))
         return -1;
 
+    int64_t len = end - start;
+    size_t copyLen = std::min(static_cast<size_t>(len), destSize);
+
+    int64_t segSize = segmentSizeFor(key);
+    if (segSize > 0) {
+        if (readSegmented(key, segSize, start,
+                          start + static_cast<int64_t>(copyLen), dest)
+            != static_cast<int64_t>(copyLen))
+            return -1;
+        return static_cast<int>(copyLen);
+    }
+
     auto path = dataPath(key);
     MappedFile mf(path);
     if (!mf.valid()) return -1;
 
-    int64_t len = end - start;
     if (static_cast<size_t>(start + len) > mf.size()) return -1;
 
-    size_t copyLen = std::min(static_cast<size_t>(len), destSize);
     std::memcpy(dest, mf.data() + start, copyLen);
     return static_cast<int>(copyLen);
 }
@@ -417,6 +515,26 @@ RangeStore::PartialRead RangeStore::readAvailable(
     if (it == indices_.end()) return result;
 
     auto allRanges = it->second.getAll();
+
+    int64_t segSize = segmentSizeFor(key);
+    if (segSize > 0) {
+        for (const auto& r : allRanges) {
+            if (r.end <= start || r.start >= end) continue;
+            int64_t overlapStart = std::max(r.start, start);
+            int64_t overlapEnd = std::min(r.end, end);
+            size_t prev = result.data.size();
+            result.data.resize(prev + static_cast<size_t>(overlapEnd - overlapStart));
+            if (readSegmented(key, segSize, overlapStart, overlapEnd,
+                              result.data.data() + prev)
+                != overlapEnd - overlapStart) {
+                result.data.resize(prev);  // drop the partial read
+                continue;
+            }
+            result.coveredRanges.push_back(ByteRange{overlapStart, overlapEnd});
+        }
+        return result;
+    }
+
     auto path = dataPath(key);
     MappedFile mf(path);
     if (!mf.valid()) return result;
@@ -469,6 +587,46 @@ std::optional<std::filesystem::path> RangeStore::assembleFile(
     if (it == indices_.end() || !it->second.contains(0, totalSize))
         return std::nullopt;
 
+    int64_t segSize = segmentSizeFor(key);
+    if (segSize > 0) {
+        // Segmented entries have no single backing file. Stitch the segments
+        // into a sibling `<data>.assembled` once and hand that back — the
+        // download-tier (`assembleFile`) caller wants one playable file.
+        auto path = dataPath(key);
+        auto assembled = path;
+        assembled += ".assembled";
+        std::error_code ec;
+        bool fresh = !std::filesystem::exists(assembled, ec) ||
+                     std::filesystem::file_size(assembled, ec) !=
+                         static_cast<uintmax_t>(totalSize);
+        if (fresh) {
+            mkdirs(assembled.parent_path().string());
+            int out = ::open(assembled.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+            if (out < 0) return std::nullopt;
+            std::vector<uint8_t> buf(static_cast<size_t>(std::min<int64_t>(segSize, totalSize)));
+            int64_t off = 0;
+            bool ok = true;
+            while (off < totalSize) {
+                int64_t take = std::min<int64_t>(static_cast<int64_t>(buf.size()), totalSize - off);
+                if (readSegmented(key, segSize, off, off + take, buf.data()) != take) {
+                    ok = false;
+                    break;
+                }
+                if (::pwrite(out, buf.data(), static_cast<size_t>(take), off) != take) {
+                    ok = false;
+                    break;
+                }
+                off += take;
+            }
+            ::close(out);
+            if (!ok) {
+                std::filesystem::remove(assembled, ec);
+                return std::nullopt;
+            }
+        }
+        return assembled;
+    }
+
     auto path = dataPath(key);
     if (!std::filesystem::exists(path)) return std::nullopt;
 
@@ -479,10 +637,32 @@ void RangeStore::deleteAll(const std::string& key) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto data = dataPath(key);
     auto idx = indexPath(key);
+
+    std::error_code ec;
+
+    // Segmented: remove every segment file backing the key. Derive the segment
+    // indices from the present ranges (covers exactly the files we created).
+    int64_t segSize = segmentSizeFor(key);
+    if (segSize > 0) {
+        auto rit = indices_.find(key);
+        if (rit != indices_.end()) {
+            int64_t lastEnd = 0;
+            for (const auto& r : rit->second.getAll()) lastEnd = std::max(lastEnd, r.end);
+            int64_t maxSeg = lastEnd > 0 ? (lastEnd - 1) / segSize : -1;
+            for (int64_t s = 0; s <= maxSeg; ++s) {
+                std::filesystem::remove(segmentPath(key, s), ec);
+            }
+        }
+        // Also drop a stitched assembly artefact if one was ever produced.
+        auto assembled = data;
+        assembled += ".assembled";
+        std::filesystem::remove(assembled, ec);
+    }
+    segmentSizes_.erase(key);
+
     indices_.erase(key);
     filenames_.erase(key);
 
-    std::error_code ec;
     std::filesystem::remove(data, ec);
     std::filesystem::remove(idx, ec);
 
@@ -508,7 +688,30 @@ void RangeStore::deleteAllData() {
 void RangeStore::deleteRange(const std::string& key, int64_t start, int64_t end) {
     if (start >= end) return;
     std::lock_guard<std::mutex> lock(mutex_);
-    indices_[key].remove(start, end);
+    auto& rm = indices_[key];
+    rm.remove(start, end);
+
+    int64_t segSize = segmentSizeFor(key);
+    if (segSize <= 0) return;  // Sparse: index-only (legacy behaviour).
+
+    // Segmented: unlink any segment file that no longer holds *any* present
+    // bytes after the removal — that's real disk reclaim. A segment that still
+    // overlaps a surviving range is kept (partial-eviction case). Using
+    // "no present bytes left" rather than "fully covered by [start,end)"
+    // correctly handles the trailing partial segment and unaligned ranges.
+    int64_t firstSeg = start / segSize;
+    int64_t lastSeg = (end - 1) / segSize;
+    for (int64_t s = firstSeg; s <= lastSeg; ++s) {
+        int64_t segStart = s * segSize;
+        int64_t segEnd = segStart + segSize;
+        auto gaps = rm.getMissing(segStart, segEnd);
+        int64_t gapBytes = 0;
+        for (const auto& g : gaps) gapBytes += g.end - g.start;
+        if (gapBytes == segEnd - segStart) {
+            std::error_code ec;
+            std::filesystem::remove(segmentPath(key, s), ec);
+        }
+    }
 }
 
 void RangeStore::setFilename(const std::string& key, const std::string& filename) {
@@ -571,6 +774,12 @@ void RangeStore::persistIndex(const std::string& key) {
     if (fit != filenames_.end() && !fit->second.empty()) {
         j["filename"] = fit->second;
     }
+    // Persist the segment size so the segmented physical shape (and thus the
+    // per-segment read/write/reclaim paths) survives a reload.
+    int64_t segSize = segmentSizeFor(key);
+    if (segSize > 0) {
+        j["segmentSize"] = segSize;
+    }
 
     std::ofstream file(idx);
     file << j.dump(2);
@@ -594,6 +803,10 @@ void RangeStore::loadIndex(const std::string& key) {
     }
     if (j.contains("filename")) {
         filenames_[key] = j["filename"].get<std::string>();
+    }
+    if (j.contains("segmentSize") && j["segmentSize"].is_number_integer()) {
+        int64_t seg = j["segmentSize"].get<int64_t>();
+        if (seg > 0) segmentSizes_[key] = seg;
     }
 }
 

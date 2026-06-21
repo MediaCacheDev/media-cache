@@ -474,8 +474,9 @@ void MediaCache::clear() {
 
 // --- Streaming ---
 
-std::shared_ptr<StreamingSession> MediaCache::createStreamingSession(
-    const std::string& key, const std::string& url, StreamingConfig config) {
+std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
+    const std::string& key, const std::string& url, StreamingConfig config,
+    int64_t& outPrefetchBytes, int64_t& outPrefetchSeconds) {
     auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
 
@@ -558,6 +559,25 @@ std::shared_ptr<StreamingSession> MediaCache::createStreamingSession(
                 entry->chunkType = "progressive";
             }
 
+            // Physical storage shape: per-session override wins, else the
+            // cache-level default. `"segmented"` stores the video as fixed-size
+            // segment files so a chunk eviction reclaims real disk; otherwise
+            // the legacy single sparse file is used. Must be set before the
+            // first range write (no existing-byte migration).
+            {
+                const std::string& mode = !config.videoStorageMode.empty()
+                    ? config.videoStorageMode
+                    : config_.videoChunking.defaultStorageMode;
+                if (mode == "segmented") {
+                    int64_t segSize = config_.videoChunking.segmentSizeBytes > 0
+                        ? config_.videoChunking.segmentSizeBytes
+                        : config_.videoChunking.chunkSizeBytes;
+                    store_->setStorageMode(key, VideoStorageMode::Segmented, segSize);
+                } else {
+                    store_->setStorageMode(key, VideoStorageMode::Sparse, 0);
+                }
+            }
+
             index_->put(*entry);
         }
     }
@@ -565,19 +585,57 @@ std::shared_ptr<StreamingSession> MediaCache::createStreamingSession(
     auto session = std::make_shared<StreamingSession>(
         key, resolvedUrl, *store_, *downloads_, *events_, config);
 
-    // Auto-warm the head, mirroring web `cache.stream()`: a per-session prefetch
-    // overrides the cache-level `VideoPrefetchDefaults`; explicit bytes win over
-    // seconds. The session resolves seconds→bytes itself (probe + parse moov)
-    // since duration metadata isn't known at creation time.
-    int64_t effBytes = config.prefetchBytes > 0
+    // Resolve the effective head-prefetch, mirroring web `cache.stream()`: a
+    // per-session prefetch overrides the cache-level `VideoPrefetchDefaults`;
+    // explicit bytes win over seconds. The session resolves seconds→bytes itself
+    // (probe + parse moov), since duration metadata isn't known at creation. The
+    // caller decides how/when to drive the warm — see callers below.
+    outPrefetchBytes = config.prefetchBytes > 0
         ? config.prefetchBytes
         : config_.videoPrefetch.prefetchBytes;
-    int64_t effSeconds = config.prefetchSeconds > 0
+    outPrefetchSeconds = config.prefetchSeconds > 0
         ? config.prefetchSeconds
         : config_.videoPrefetch.prefetchSeconds;
-    session->startPrefetch(effBytes, effSeconds);
 
     return session;
+}
+
+std::shared_ptr<StreamingSession> MediaCache::createStreamingSession(
+    const std::string& key, const std::string& url, StreamingConfig config) {
+    int64_t effBytes = 0, effSeconds = 0;
+    auto session = makeStreamingSession(key, url, std::move(config),
+                                        effBytes, effSeconds);
+    // Interactive session: auto-warm the head and hand the live handle back for
+    // playback. The caller owns the session lifetime.
+    session->startPrefetch(effBytes, effSeconds);
+    return session;
+}
+
+void MediaCache::prefetchStream(const std::string& key, const std::string& url,
+                                int64_t bytes, int64_t seconds,
+                                StreamingConfig config) {
+    // Explicit verb args win over anything carried on the config bundle.
+    if (bytes > 0) config.prefetchBytes = bytes;
+    if (seconds > 0) config.prefetchSeconds = seconds;
+
+    int64_t effBytes = 0, effSeconds = 0;
+    auto session = makeStreamingSession(key, url, std::move(config),
+                                        effBytes, effSeconds);
+
+    // Detached: nobody holds the handle, so retain it here until the warm chain
+    // finishes enqueuing, then drop it. The bytes path completes synchronously
+    // (download already handed to the DownloadManager); the seconds path keeps
+    // the session alive across its async probe/parse hops via the completion
+    // guard, which fires `onComplete` once the chain unwinds.
+    StreamingSession* raw = session.get();
+    {
+        std::lock_guard<std::mutex> lock(detachedPrefetchMutex_);
+        detachedPrefetches_[raw] = session;
+    }
+    session->startPrefetch(effBytes, effSeconds, [this, raw]() {
+        std::lock_guard<std::mutex> lock(detachedPrefetchMutex_);
+        detachedPrefetches_.erase(raw);
+    });
 }
 
 std::optional<std::vector<uint8_t>> MediaCache::readBlocking(

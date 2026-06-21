@@ -59,6 +59,7 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
         jlong idleDecayMinBudgetBytes, jdouble idleDecaySweepIntervalHours,
         jint videoChunkingEnabled, jlong videoChunkSizeBytes,
         jstring videoChunkDefaultEvictionGranularity,
+        jstring videoDefaultStorageMode, jlong videoSegmentSizeBytes,
         jboolean includeQueryString,
         jint layout,
         jstring defaultNaming,
@@ -123,6 +124,13 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
             config.videoChunking.defaultEvictionGranularity =
                 jstringToString(env, videoChunkDefaultEvictionGranularity);
         }
+    }
+    if (videoDefaultStorageMode) {
+        auto m = jstringToString(env, videoDefaultStorageMode);
+        if (!m.empty()) config.videoChunking.defaultStorageMode = m;
+    }
+    if (videoSegmentSizeBytes > 0) {
+        config.videoChunking.segmentSizeBytes = videoSegmentSizeBytes;
     }
     config.includeQueryString = includeQueryString;
     switch (layout) {
@@ -914,7 +922,7 @@ Java_com_mediacache_NativeBridge_createSessionOpts(
         jobject resolver, jint pinned, jint includeQueryString,
         jstring retryConfigJson, jint priority,
         jstring credentials, jstring version, jstring evictionGranularity,
-        jlong prefetchBytes, jlong prefetchSeconds) {
+        jlong prefetchBytes, jlong prefetchSeconds, jstring videoStorageMode) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
@@ -949,6 +957,10 @@ Java_com_mediacache_NativeBridge_createSessionOpts(
 
     config.prefetchBytes = prefetchBytes;
     config.prefetchSeconds = prefetchSeconds;
+    if (videoStorageMode) {
+        auto m = jstringToString(env, videoStorageMode);
+        if (!m.empty()) config.videoStorageMode = m;
+    }
 
     auto session = cache->createStreamingSession(k, u, config);
 
@@ -958,6 +970,61 @@ Java_com_mediacache_NativeBridge_createSessionOpts(
 
     auto* handle = new SessionHandle{std::move(session)};
     return reinterpret_cast<jlong>(handle);
+}
+
+// Detached feed-warm: same option marshalling as createSessionOpts, but drives
+// the head-warm via MediaCache::prefetchStream and returns no handle (the core
+// auto-releases the session once the warm is in flight). prefetchBytes/
+// prefetchSeconds carry the head size; the entry is always registered.
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_prefetchStream(
+        JNIEnv* env, jobject, jlong ptr, jstring key, jstring url,
+        jint strategy, jlong ttl,
+        jstring cacheKey, jint ignoreServerHeaders,
+        jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
+        jobject resolver, jint pinned, jint includeQueryString,
+        jstring retryConfigJson, jint priority,
+        jstring credentials, jstring version, jstring evictionGranularity,
+        jlong prefetchBytes, jlong prefetchSeconds, jstring videoStorageMode) {
+    if (!g_jvm) env->GetJavaVM(&g_jvm);
+
+    auto* cache = toCache(ptr);
+    std::string k = jstringToString(env, key);
+    std::string u = jstringToString(env, url);
+
+    mediacache::StreamingConfig config;
+    config.downloadMode = mediacache::DownloadMode::Progressive;  // feed warm
+
+    config.requestOptions = buildPutOptionsJni(
+        env, cache, ttl, cacheKey, ignoreServerHeaders,
+        tags, headerKeys, headerValues, pinned, includeQueryString,
+        retryConfigJson, strategy, priority, credentials,
+        /*naming*/ nullptr, /*filename*/ nullptr, version);
+    config.cacheStrategy = config.requestOptions.strategy;
+
+    jobject globalResolver = nullptr;
+    if (resolver) {
+        globalResolver = env->NewGlobalRef(resolver);
+        JavaVM* jvm = g_jvm;
+        config.requestOptions.resolveSignedUrl =
+            [jvm, globalResolver](const std::string& rk) -> mediacache::SignedUrlResult {
+                return callJavaResolver(jvm, globalResolver, rk);
+            };
+    }
+
+    if (evictionGranularity) {
+        config.evictionGranularity = jstringToString(env, evictionGranularity);
+    }
+    if (videoStorageMode) {
+        auto m = jstringToString(env, videoStorageMode);
+        if (!m.empty()) config.videoStorageMode = m;
+    }
+
+    cache->prefetchStream(k, u, prefetchBytes, prefetchSeconds, config);
+
+    if (globalResolver) {
+        env->DeleteGlobalRef(globalResolver);
+    }
 }
 
 JNIEXPORT void JNICALL

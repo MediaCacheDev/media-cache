@@ -688,6 +688,13 @@ RCT_EXPORT_METHOD(create:(NSDictionary *)config
                         [config[@"videoChunkDefaultEvictionGranularity"] UTF8String];
                 }
             }
+            {
+                NSString *vsm = config[@"videoDefaultStorageMode"];
+                if ([vsm isKindOfClass:[NSString class]] && vsm.length > 0)
+                    cfg.videoChunking.defaultStorageMode = [vsm UTF8String];
+                int64_t segSz = [config[@"videoSegmentSizeBytes"] longLongValue];
+                if (segSz > 0) cfg.videoChunking.segmentSizeBytes = segSz;
+            }
 
             auto* cache = new mediacache::MediaCache(cfg);
             int instanceId = self->_nextInstanceId++;
@@ -1504,6 +1511,9 @@ RCT_EXPORT_METHOD(createStreamingSessionWithOptions:(double)instanceId
             if ([pb isKindOfClass:[NSNumber class]]) sc.prefetchBytes = pb.longLongValue;
             NSNumber *ps = options[@"prefetchSeconds"];
             if ([ps isKindOfClass:[NSNumber class]]) sc.prefetchSeconds = ps.longLongValue;
+            NSString *vsm = options[@"videoStorageMode"];
+            if ([vsm isKindOfClass:[NSString class]] && vsm.length > 0)
+                sc.videoStorageMode = vsm.UTF8String;
 
             auto session = cache->createStreamingSession(
                 std::string(key.UTF8String), std::string(url.UTF8String), sc);
@@ -1513,6 +1523,51 @@ RCT_EXPORT_METHOD(createStreamingSessionWithOptions:(double)instanceId
             resolve(@(sessionId));
         } @catch (NSException *exception) {
             reject(@"SESSION_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+RCT_EXPORT_METHOD(prefetchStream:(double)instanceId
+                  key:(NSString *)key
+                  url:(NSString *)url
+                  bytes:(double)bytes
+                  seconds:(double)seconds
+                  options:(NSDictionary *)options
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            int instId = (int)instanceId;
+            auto* cache = [self cacheForInstance:instId];
+            if (!cache) {
+                reject(@"PREFETCH_STREAM_ERROR", @"Invalid instance", nil);
+                return;
+            }
+
+            mediacache::StreamingConfig sc;
+            sc.downloadMode = mediacache::DownloadMode::Progressive;  // feed warm
+            sc.requestOptions = optsFromDict(options, cache);
+            sc.cacheStrategy = sc.requestOptions.strategySet
+                ? sc.requestOptions.strategy
+                : mediacache::CacheStrategy::CacheFirst;
+
+            NSString *eg = options[@"evictionGranularity"];
+            if ([eg isKindOfClass:[NSString class]] && eg.length > 0) {
+                sc.evictionGranularity = eg.UTF8String;
+            }
+            NSNumber *pb = options[@"prefetchBytes"];
+            if ([pb isKindOfClass:[NSNumber class]]) sc.prefetchBytes = pb.longLongValue;
+            NSNumber *ps = options[@"prefetchSeconds"];
+            if ([ps isKindOfClass:[NSNumber class]]) sc.prefetchSeconds = ps.longLongValue;
+            NSString *vsm = options[@"videoStorageMode"];
+            if ([vsm isKindOfClass:[NSString class]] && vsm.length > 0)
+                sc.videoStorageMode = vsm.UTF8String;
+
+            cache->prefetchStream(std::string(key.UTF8String), std::string(url.UTF8String),
+                                  (int64_t)bytes, (int64_t)seconds, sc);
+            resolve(nil);
+        } @catch (NSException *exception) {
+            reject(@"PREFETCH_STREAM_ERROR", exception.reason, nil);
         }
     });
 }

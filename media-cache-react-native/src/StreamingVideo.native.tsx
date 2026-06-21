@@ -17,6 +17,7 @@ import {
 } from 'react-native';
 import type { DownloadMode, CacheStrategy, StreamingSessionOptions } from './types';
 import { serializeStreamOptions } from './MediaCache';
+import NativeMediaCache from './NativeMediaCache';
 
 export interface StreamingVideoSource {
   key: string;
@@ -110,6 +111,10 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
     ref,
   ) {
     const nativeRef = useRef<any>(null);
+    // `totalSize` is exposed as a synchronous getter on the handle, but the
+    // native lookup is async — cache the last known value here and refresh it
+    // on load / when buffered ranges are polled.
+    const totalSizeRef = useRef(0);
 
     const nativeSource = useRef(
       (() => {
@@ -134,26 +139,58 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
       })(),
     ).current;
 
-    useImperativeHandle(ref, () => ({
-      seekTo(seconds: number) {
-        const handle = findNodeHandle(nativeRef.current);
-        if (handle != null) {
-          UIManager.dispatchViewManagerCommand(handle, 'seekTo', [seconds]);
+    const refreshTotalSize = useCallback(async () => {
+      try {
+        const ts = await NativeMediaCache.getTotalSize(
+          cacheInstanceId,
+          source.key,
+        );
+        if (typeof ts === 'number' && ts > 0) {
+          totalSizeRef.current = ts;
         }
-      },
-      async getBufferedRanges() {
-        return [];
-      },
-      get totalSize() {
-        return 0;
-      },
-    }));
+      } catch {
+        // leave the last known value in place
+      }
+    }, [cacheInstanceId, source.key]);
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        seekTo(seconds: number) {
+          const handle = findNodeHandle(nativeRef.current);
+          if (handle != null) {
+            UIManager.dispatchViewManagerCommand(handle, 'seekTo', [seconds]);
+          }
+        },
+        async getBufferedRanges() {
+          try {
+            const ranges = (await NativeMediaCache.getBufferedRanges(
+              cacheInstanceId,
+              source.key,
+            )) as Array<{ start: number; end: number }>;
+            // Opportunistically learn the resource size while we're here so the
+            // synchronous `totalSize` getter has a value once playback starts.
+            if (totalSizeRef.current <= 0) {
+              void refreshTotalSize();
+            }
+            return ranges ?? [];
+          } catch {
+            return [];
+          }
+        },
+        get totalSize() {
+          return totalSizeRef.current;
+        },
+      }),
+      [cacheInstanceId, source.key, refreshTotalSize],
+    );
 
     const handleLoad = useCallback(
       (e: NativeSyntheticEvent<{ duration: number }>) => {
+        void refreshTotalSize();
         onLoad?.(e.nativeEvent);
       },
-      [onLoad],
+      [onLoad, refreshTotalSize],
     );
 
     const handleProgress = useCallback(

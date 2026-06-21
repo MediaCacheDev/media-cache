@@ -31,6 +31,7 @@ import {
   type NativeSyntheticEvent,
 } from 'react-native';
 import type { DownloadMode, CacheStrategy, GetOptions } from './types';
+import NativeMediaCache from './NativeMediaCache';
 
 export interface CachedVideoSource {
   key: string;
@@ -137,21 +138,53 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
     const provider = useContext(BackendContext);
     const nativeRef = useRef<any>(null);
     const [localSrc, setLocalSrc] = useState<string | null>(null);
+    // `totalSize` is a synchronous getter; the native lookup is async — cache
+    // the last known value and refresh it on load / on demand.
+    const totalSizeRef = useRef(0);
 
-    useImperativeHandle(ref, () => ({
-      seekTo(seconds: number) {
-        const handle = findNodeHandle(nativeRef.current);
-        if (handle != null) {
-          UIManager.dispatchViewManagerCommand(handle, 'seekTo', [seconds]);
+    const refreshTotalSize = useCallback(async () => {
+      try {
+        const ts = await NativeMediaCache.getTotalSize(
+          cacheInstanceId,
+          source.key,
+        );
+        if (typeof ts === 'number' && ts > 0) {
+          totalSizeRef.current = ts;
         }
-      },
-      async getBufferedRanges() {
-        return [];
-      },
-      get totalSize() {
-        return 0;
-      },
-    }));
+      } catch {
+        // keep the last known value
+      }
+    }, [cacheInstanceId, source.key]);
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        seekTo(seconds: number) {
+          const handle = findNodeHandle(nativeRef.current);
+          if (handle != null) {
+            UIManager.dispatchViewManagerCommand(handle, 'seekTo', [seconds]);
+          }
+        },
+        async getBufferedRanges() {
+          try {
+            const ranges = (await NativeMediaCache.getBufferedRanges(
+              cacheInstanceId,
+              source.key,
+            )) as Array<{ start: number; end: number }>;
+            if (totalSizeRef.current <= 0) {
+              void refreshTotalSize();
+            }
+            return ranges ?? [];
+          } catch {
+            return [];
+          }
+        },
+        get totalSize() {
+          return totalSizeRef.current;
+        },
+      }),
+      [cacheInstanceId, source.key, refreshTotalSize],
+    );
 
     // Download-then-play: fully cache the file on the JS side, then feed the
     // resulting local file URI to the native plain-file player.
@@ -198,9 +231,10 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
 
     const handleLoad = useCallback(
       (e: NativeSyntheticEvent<{ duration: number }>) => {
+        void refreshTotalSize();
         onLoad?.(e.nativeEvent);
       },
-      [onLoad],
+      [onLoad, refreshTotalSize],
     );
 
     const handleProgress = useCallback(

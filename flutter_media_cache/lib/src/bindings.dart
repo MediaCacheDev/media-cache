@@ -51,6 +51,11 @@ final class McConfig extends Struct {
   @Int64()
   external int videoChunkSizeBytes;
   external Pointer<Utf8> videoChunkDefaultEvictionGranularity;
+  /// Cache-level default video storage shape: `'sparse'` | `'segmented'`.
+  /// NULL/empty -> `'sparse'`. Order matches the C `mc_config_t` exactly.
+  external Pointer<Utf8> videoDefaultStorageMode;
+  @Int64()
+  external int videoSegmentSizeBytes;
   @Int64()
   external int prefetchBytes;
   @Int64()
@@ -152,6 +157,10 @@ final class McGetOptions extends Struct {
   external int prefetchBytes;
   @Int64()
   external int prefetchSeconds;
+  /// Per-session storage shape override (`'sparse'` | `'segmented'`); NULL =
+  /// inherit the cache-level default. Consumed only by
+  /// `mc_create_session_opts`. Must stay last to match the C header layout.
+  external Pointer<Utf8> videoStorageMode;
 }
 
 // ── mc_put ────────────────────────────────────────────────────────────────
@@ -400,6 +409,17 @@ typedef McCreateSessionOptsDart = Pointer<Void> Function(
     Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, int downloadMode,
     int cacheStrategy, Pointer<McGetOptions> options, Pointer<Utf8> evictionGranularity);
 
+// Detached feed-warm: registers the entry + warms the head (bytes/seconds),
+// then forgets it — no session handle returned.
+typedef McPrefetchStreamNative = Void Function(
+    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url,
+    Int64 prefetchBytes, Int64 prefetchSeconds,
+    Pointer<McGetOptions> options, Pointer<Utf8> evictionGranularity);
+typedef McPrefetchStreamDart = void Function(
+    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url,
+    int prefetchBytes, int prefetchSeconds,
+    Pointer<McGetOptions> options, Pointer<Utf8> evictionGranularity);
+
 typedef McDestroySessionNative = Void Function(Pointer<Void> session);
 typedef McDestroySessionDart = void Function(Pointer<Void> session);
 
@@ -493,6 +513,7 @@ class MediaCacheBindings {
   late final McCancelDownloadDart cancelDownload;
   late final McCreateSessionDart createSession;
   late final McCreateSessionOptsDart createSessionOpts;
+  late final McPrefetchStreamDart prefetchStream;
   late final McDestroySessionDart destroySession;
   late final McReadBlockingDart readBlocking;
   late final McRequestRangeDart requestRange;
@@ -577,6 +598,9 @@ class MediaCacheBindings {
     createSessionOpts =
         _lib.lookupFunction<McCreateSessionOptsNative, McCreateSessionOptsDart>(
             'mc_create_session_opts');
+    prefetchStream =
+        _lib.lookupFunction<McPrefetchStreamNative, McPrefetchStreamDart>(
+            'mc_prefetch_stream');
     destroySession =
         _lib.lookupFunction<McDestroySessionNative, McDestroySessionDart>(
             'mc_destroy_session');

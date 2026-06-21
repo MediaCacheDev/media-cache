@@ -157,6 +157,11 @@ static os_log_t mcLog(void) {
         if ([pfBytes isKindOfClass:[NSNumber class]]) opts.prefetch_bytes = pfBytes.longLongValue;
         NSNumber *pfSeconds = dict[@"prefetchSeconds"];
         if ([pfSeconds isKindOfClass:[NSNumber class]]) opts.prefetch_seconds = pfSeconds.longLongValue;
+        NSString *vsm = dict[@"videoStorageMode"];
+        if ([vsm isKindOfClass:[NSString class]] && vsm.length > 0) {
+            [hold addObject:vsm];
+            opts.video_storage_mode = vsm.UTF8String;
+        }
     }
 
     const char *egC = (eg.length > 0) ? eg.UTF8String : NULL;

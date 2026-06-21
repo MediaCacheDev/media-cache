@@ -236,6 +236,12 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
             cfg.videoChunking.defaultEvictionGranularity = c->video_chunk_default_eviction_granularity;
         }
     }
+    if (c->video_default_storage_mode && *c->video_default_storage_mode) {
+        cfg.videoChunking.defaultStorageMode = c->video_default_storage_mode;
+    }
+    if (c->video_segment_size_bytes > 0) {
+        cfg.videoChunking.segmentSizeBytes = c->video_segment_size_bytes;
+    }
 
     cfg.videoPrefetch.prefetchBytes = c->prefetch_bytes;
     cfg.videoPrefetch.prefetchSeconds = c->prefetch_seconds;
@@ -488,6 +494,10 @@ mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const cha
         // Per-session head-prefetch override (0 = unset → cache-level default).
         config.prefetchBytes = options->prefetch_bytes;
         config.prefetchSeconds = options->prefetch_seconds;
+        // Per-session storage shape override (empty → cache-level default).
+        if (options->video_storage_mode && *options->video_storage_mode) {
+            config.videoStorageMode = options->video_storage_mode;
+        }
     } else {
         config.cacheStrategy = intToStrategy(cache_strategy);
     }
@@ -507,6 +517,35 @@ mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* ur
                                int download_mode, int cache_strategy) {
     return mc_create_session_opts(cache, key, url, download_mode, cache_strategy,
                                   nullptr, nullptr);
+}
+
+void mc_prefetch_stream(mc_cache_t cache, const char* key, const char* url,
+                        int64_t prefetch_bytes, int64_t prefetch_seconds,
+                        const mc_get_options_t* options,
+                        const char* eviction_granularity) {
+    if (!cache || !key || !url) return;
+
+    // Build the same StreamingConfig as mc_create_session_opts (entry policy,
+    // storage shape, strategy) — prefetchStream just drives the warm detached.
+    StreamingConfig config;
+    config.downloadMode = DownloadMode::Progressive;  // feed warm is always progressive
+    if (options) {
+        config.requestOptions = optsFromCWithRetry(cast(cache), options);
+        config.cacheStrategy = config.requestOptions.strategySet
+            ? config.requestOptions.strategy
+            : CacheStrategy::CacheFirst;
+        config.prefetchBytes = options->prefetch_bytes;
+        config.prefetchSeconds = options->prefetch_seconds;
+        if (options->video_storage_mode && *options->video_storage_mode) {
+            config.videoStorageMode = options->video_storage_mode;
+        }
+    }
+    if (eviction_granularity && *eviction_granularity) {
+        config.evictionGranularity = eviction_granularity;
+    }
+
+    cast(cache)->prefetchStream(key, url, prefetch_bytes, prefetch_seconds,
+                                std::move(config));
 }
 
 void mc_destroy_session(mc_session_t session) {

@@ -738,6 +738,29 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     return { sessionId };
   }
 
+  async prefetchStream(options: {
+    cacheId: string;
+    key: string;
+    url: string;
+    bytes?: number;
+    seconds?: number;
+    requestOptions?: GetOptions;
+    evictionGranularity?: 'chunk' | 'video';
+  }): Promise<void> {
+    const cache = this.getCache(options.cacheId);
+    // On web, `cache.stream()` without `attach()` *is* prefetch-only: it
+    // registers the entry + warms the head, then stops. Mirror that here and
+    // discard the handle (the warm continues; the full fetch needs an attach).
+    const opts = options.requestOptions ?? {};
+    cache.stream?.(options.url, {
+      ...opts,
+      ...(options.evictionGranularity ? { evictionGranularity: options.evictionGranularity } : {}),
+      cacheKey: options.key,
+      ...(options.bytes ? { prefetchBytes: options.bytes } : {}),
+      ...(options.seconds ? { prefetchSeconds: options.seconds } : {}),
+    });
+  }
+
   async destroyStreamingSession(options: {
     cacheId: string;
     sessionId: string;

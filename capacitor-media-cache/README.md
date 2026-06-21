@@ -82,6 +82,16 @@ const { ranges } = await MediaCache.getBufferedRanges({
 
 // Clean up
 await MediaCache.destroyStreamingSession({ cacheId, sessionId });
+
+// Feed warming — register the entry + warm just the head, then forget the
+// session. A later session/player for the same key resumes from the cached head.
+await MediaCache.prefetchStream({
+  cacheId,
+  key: 'feed-item-1',
+  url: 'https://cdn.example.com/feed-1.mp4',
+  bytes: 1024 * 1024,                // ~1 MB head (or `seconds: 3`)
+  requestOptions: { strategy: 'stale-while-revalidate', tags: ['feed'] },
+});
 ```
 
 ### Video: `<media-cache-player>` (two tiers)
@@ -201,6 +211,7 @@ await MediaCache.destroyPlayer({ playerId });
 - `requestRange(cacheId, sessionId, start, end)`
 - `sessionPlayerIdle(cacheId, sessionId)`
 - `getBufferedRanges(cacheId, key)` → `{ ranges: ByteRange[] }`
+- `prefetchStream(cacheId, key, url, { bytes?, seconds?, downloadMode?, requestOptions?, evictionGranularity? })` — registers a first-class cache entry and warms just the head, then releases the session (web maps to `cache.stream()` without `attach()`). `bytes` wins over `seconds`; both also resolve from `requestOptions.prefetchBytes`/`prefetchSeconds`.
 
 ### Video player
 - `<media-cache-player>` web component — `playback-mode="stream"` (default) | `"download"`; both tiers play through the native overlay player; methods `play()`, `pause()`, `seek(ms)`, `setFullscreen(bool)`; events `player-update`, `player-error`. Streaming tier also accepts `stream-options` (JSON option bundle) + `eviction-granularity` (`"chunk"` | `"video"`) attributes.

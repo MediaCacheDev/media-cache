@@ -44,6 +44,8 @@ object NativeBridge {
         idleDecayMinBudgetBytes: Long, idleDecaySweepIntervalHours: Double,
         videoChunkingEnabled: Int, videoChunkSizeBytes: Long,
         videoChunkDefaultEvictionGranularity: String,
+        videoDefaultStorageMode: String,
+        videoSegmentSizeBytes: Long,
         includeQueryString: Boolean,
         // 0=Mirror (default), 1=Flat, 2=Hashed — kept as Int rather than
         // String to keep the JNI signature ABI-compatible with the C `mc_*`
@@ -107,8 +109,23 @@ object NativeBridge {
         retryConfigJson: String?, priority: Int,
         credentials: String?, version: String?,
         evictionGranularity: String?,
-        prefetchBytes: Long, prefetchSeconds: Long
+        prefetchBytes: Long, prefetchSeconds: Long,
+        videoStorageMode: String?
     ): Long
+    // Detached feed-warm — registers the entry + warms the head, no handle.
+    external fun prefetchStream(
+        ptr: Long, key: String, url: String,
+        strategy: Int, ttl: Long,
+        cacheKey: String?, ignoreServerHeaders: Int,
+        tags: Array<String>, headerKeys: Array<String>, headerValues: Array<String>,
+        resolver: Any?,
+        pinned: Int, includeQueryString: Int,
+        retryConfigJson: String?, priority: Int,
+        credentials: String?, version: String?,
+        evictionGranularity: String?,
+        prefetchBytes: Long, prefetchSeconds: Long,
+        videoStorageMode: String?
+    )
     external fun destroySession(sessionPtr: Long)
     external fun sessionRequestRange(sessionPtr: Long, start: Long, end: Long)
     external fun sessionPlayerIdle(sessionPtr: Long)

@@ -39,6 +39,30 @@ enum class StorageLayout {
     Hashed = 2,
 };
 
+/**
+ * Physical on-disk shape for a single-source (non-HLS/DASH) video's bytes.
+ * Mirrors the JS `videoStorageMode` (`packages/media-cache/src/types.ts`).
+ *
+ * - `Sparse` (default, legacy) — one file per key; `writeRange` pwrites at the
+ *   true byte offset, gaps are filesystem sparse holes. `deleteRange` is
+ *   **index-only** (no disk reclaim of a middle range); a chunk eviction frees
+ *   real disk only when the whole video is evicted.
+ * - `Segmented` — the key's bytes are split into fixed-size segment files
+ *   (`<data>.seg.<N>`), each independently deletable. A chunk eviction
+ *   (`deleteRange` of a segment-aligned span) `unlink`s the now-empty segment
+ *   file → **real per-segment disk reclaim**, while serving stays a cheap read
+ *   touching 1–2 segment files. This is the native equivalent of the web
+ *   `segmented` mode and how the HLS path already behaves (one file per
+ *   segment).
+ *
+ * KV/blob-style `chunked` (web) has no native analogue — native always has a
+ * random-access filesystem — so the native surface is just Sparse vs Segmented.
+ */
+enum class VideoStorageMode {
+    Sparse = 0,
+    Segmented = 1,
+};
+
 class MappedFile {
 public:
     explicit MappedFile(const std::filesystem::path& path);
@@ -70,6 +94,18 @@ public:
                         StorageLayout layout);
     /** Back-compat overload — defaults to `Mirror` layout. */
     explicit RangeStore(std::filesystem::path baseDir);
+
+    /**
+     * Opt `key` into a physical storage shape. `Segmented` must be set BEFORE
+     * the first `writeRange` for the key (so bytes land in segment files);
+     * calling it on a key that already has sparse data on disk does not migrate
+     * existing bytes. `segmentSize` is the fixed segment-file size in bytes
+     * (clamped to a sane floor); ignored for `Sparse`. The mode is persisted in
+     * the key's index sidecar so it survives reload. No-op (stays Sparse) when
+     * `mode == Sparse`.
+     */
+    void setStorageMode(const std::string& key, VideoStorageMode mode,
+                        int64_t segmentSize);
 
     void writeRange(const std::string& key, int64_t start, const uint8_t* data, size_t length);
 
@@ -133,8 +169,23 @@ private:
     mutable std::mutex mutex_;
     std::unordered_map<std::string, RangeMap> indices_;
     std::unordered_map<std::string, std::string> filenames_;  // key -> actual filename
+    // key -> segment-file size in bytes. Presence (value > 0) means the key is
+    // stored in `Segmented` mode; absent / 0 means `Sparse` (single file).
+    std::unordered_map<std::string, int64_t> segmentSizes_;
 
     std::string hashKey(const std::string& key) const;
+    /** Segment-file size for `key`, or 0 when the key is stored sparse.
+     *  Caller must hold `mutex_`. */
+    int64_t segmentSizeFor(const std::string& key) const;
+    /** Physical path of segment `segIndex` for a segmented key (`<data>.seg.N`).
+     *  Caller must hold `mutex_`. */
+    std::filesystem::path segmentPath(const std::string& key,
+                                      int64_t segIndex) const;
+    /** pread `[start,end)` of a segmented key into `dest` (spanning ≤N segment
+     *  files). Returns bytes read, or -1 on any IO miss. Caller must hold
+     *  `mutex_` and have verified coverage via the RangeMap. */
+    int64_t readSegmented(const std::string& key, int64_t segSize,
+                          int64_t start, int64_t end, uint8_t* dest) const;
     /** Returns the explicit filename set via setFilename(), or empty string
      *  if none — never the synthetic `data.bin` default. Used by dataPath
      *  to distinguish "user picked a name" from "no name yet". */

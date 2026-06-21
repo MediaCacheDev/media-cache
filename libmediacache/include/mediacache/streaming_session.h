@@ -7,6 +7,8 @@
 #include <string>
 #include <optional>
 #include <mutex>
+#include <memory>
+#include <functional>
 
 namespace mediacache {
 
@@ -42,6 +44,15 @@ struct StreamingConfig {
      */
     std::string evictionGranularity;
     /**
+     * Optional per-session physical storage shape override ("sparse" |
+     * "segmented"). Empty (default) = inherit the cache-level
+     * `videoChunking.defaultStorageMode`. `"segmented"` stores the video as
+     * fixed-size segment files so chunk eviction reclaims real disk; `"sparse"`
+     * keeps the single-file shape (chunk eviction is index-only). Mirrors the
+     * web `StreamOptions.videoStorageMode`.
+     */
+    std::string videoStorageMode;
+    /**
      * Per-session initial head-prefetch, mirroring web `cache.stream()`'s
      * `prefetchHead()`: warmed automatically at session creation. `0` = unset →
      * fall back to the cache-level `VideoPrefetchDefaults`. Explicit bytes win
@@ -75,8 +86,17 @@ public:
      * `prefetchSeconds` kicks an async probe→parse-moov→resolve→warm
      * continuation. Both `0` (or CacheOnly strategy / aborted) = no-op.
      * Safe to call once, right after construction (uses shared_from_this).
+     *
+     * `onComplete`, if set, fires exactly once when the warm has finished
+     * *enqueuing* its downloads (synchronously for the bytes path; after the
+     * async probe/parse chain unwinds for the seconds path — including failure
+     * / abort paths, via a shared completion guard). Used by the detached
+     * `MediaCache::prefetchStream` to release the otherwise-unreferenced session
+     * once its head-warm is in flight (the DownloadManager owns the actual
+     * byte transfers independently of the session).
      */
-    void startPrefetch(int64_t prefetchBytes, int64_t prefetchSeconds);
+    void startPrefetch(int64_t prefetchBytes, int64_t prefetchSeconds,
+                       std::function<void()> onComplete = nullptr);
     bool hasRange(int64_t start, int64_t end) const;
     std::optional<std::vector<uint8_t>> readRange(int64_t start, int64_t end);
     bool isComplete() const;
@@ -95,8 +115,14 @@ public:
 
 private:
     // Seconds-prefetch continuation steps (run on download-worker threads).
-    void onHeadProbed(int64_t prefetchSeconds, int64_t totalSize);
-    void fetchMoovRange(int64_t prefetchSeconds, int64_t start, int64_t len);
+    // `keepAlive` is an opaque completion guard captured through every async
+    // hop so it (and any detached-session strong ref it releases) survives
+    // until the chain ends; null on the interactive `createStreamingSession`
+    // path. See `startPrefetch`.
+    void onHeadProbed(int64_t prefetchSeconds, int64_t totalSize,
+                      std::shared_ptr<void> keepAlive);
+    void fetchMoovRange(int64_t prefetchSeconds, int64_t start, int64_t len,
+                        std::shared_ptr<void> keepAlive);
     void applyTracksAndWarm(int64_t prefetchSeconds, std::vector<Mp4TrackInfo> tracks);
 
     std::string key_;

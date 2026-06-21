@@ -205,6 +205,18 @@ data class VideoChunkingConfig(
     val enabled: Boolean = false,
     val chunkSizeBytes: Long = 2L * 1024 * 1024,
     val defaultEvictionGranularity: String = "video",
+    /**
+     * Cache-level default physical storage shape for single-source video:
+     * `"sparse"` (default — one file, chunk eviction is index-only) or
+     * `"segmented"` (fixed-size segment files, chunk eviction reclaims real
+     * disk per segment). Per-session [GetOptions.videoStorageMode] wins.
+     */
+    val defaultStorageMode: String = "sparse",
+    /**
+     * Segment-file size for `"segmented"` storage; `0` = use [chunkSizeBytes]
+     * (one segment file per eviction chunk).
+     */
+    val segmentSizeBytes: Long = 0L,
 )
 
 data class CacheConfig(
@@ -415,6 +427,11 @@ data class GetOptions(
      */
     val prefetchBytes: Long = 0L,
     val prefetchSeconds: Long = 0L,
+    /**
+     * Per-session physical storage shape override ("sparse" | "segmented").
+     * `null` = inherit the cache-level `videoChunking.defaultStorageMode`.
+     */
+    val videoStorageMode: String? = null,
 ) {
     companion object {
         /**
@@ -463,6 +480,7 @@ data class GetOptions(
                     retry = if (o.has("retryConfigJson")) RetryConfig.fromJsonString(o.getString("retryConfigJson")) else null,
                     prefetchBytes = o.optLong("prefetchBytes", 0L),
                     prefetchSeconds = o.optLong("prefetchSeconds", 0L),
+                    videoStorageMode = if (o.has("videoStorageMode")) o.optString("videoStorageMode", "").ifEmpty { null } else null,
                 )
             } catch (e: Exception) {
                 null
@@ -956,6 +974,46 @@ class MediaCache private constructor(nativePtr: Long) {
             orphanedFiles = json.optInt("orphanedFiles", 0),
             removedFiles = json.optInt("removedFiles", 0),
             repairedEntries = json.optInt("repairedEntries", 0)
+        )
+    }
+
+    /**
+     * Feed-style stream prefetch — the native analogue of web `cache.stream()`
+     * called without attaching a player. Registers `url` as a first-class cache
+     * entry (so the warmed bytes obey TTL/tags/eviction and the manifest is
+     * written) and warms just its head — [GetOptions.prefetchBytes] (preferred)
+     * or [GetOptions.prefetchSeconds], optionally overridden by the explicit
+     * [bytes]/[seconds] args — then forgets it. No session is kept open; a later
+     * [createDataSourceFactory]/player for the same key resumes from the cached
+     * head. Ideal for warming many near-viewport feed items cheaply.
+     */
+    fun prefetchStream(
+        url: String,
+        options: GetOptions = GetOptions(),
+        bytes: Long = 0L,
+        seconds: Long = 0L,
+        evictionGranularity: String? = null
+    ) {
+        checkNotDestroyed()
+        val key = cacheKey(url, options)
+        NativeBridge.prefetchStream(
+            nativePtr, key, url,
+            options.strategy.value, options.ttl ?: -1L,
+            options.cacheKey, if (options.ignoreServerHeaders) 1 else 0,
+            options.tags.toTypedArray(),
+            options.headers.keys.toTypedArray(),
+            options.headers.values.toTypedArray(),
+            options.resolveSignedUrl,
+            if (options.pinned) 1 else 0,
+            when (options.includeQueryString) { null -> -1; true -> 1; false -> 0 },
+            options.retry?.toJsonString(),
+            options.priority.value,
+            /* credentials */ null,
+            /* version */ null,
+            evictionGranularity,
+            if (bytes > 0L) bytes else options.prefetchBytes,
+            if (seconds > 0L) seconds else options.prefetchSeconds,
+            options.videoStorageMode
         )
     }
 
@@ -1462,6 +1520,8 @@ class MediaCache private constructor(nativePtr: Long) {
                 if (config.videoChunking.enabled) 1 else 0,
                 config.videoChunking.chunkSizeBytes,
                 config.videoChunking.defaultEvictionGranularity,
+                config.videoChunking.defaultStorageMode,
+                config.videoChunking.segmentSizeBytes,
                 config.includeQueryString,
                 when (config.layout.lowercase()) {
                     "flat" -> 1

@@ -103,6 +103,15 @@ export interface VideoChunkingConfig {
   enabled?: boolean;
   chunkSizeBytes?: number;
   defaultEvictionGranularity?: string;
+  /**
+   * Cache-level default physical storage shape for single-source video:
+   * `'sparse'` (default — one file, chunk eviction is index-only) or
+   * `'segmented'` (fixed-size segment files, chunk eviction reclaims real disk
+   * per segment). Per-session `videoStorageMode` wins.
+   */
+  videoStorageMode?: 'sparse' | 'segmented';
+  /** Segment-file size in bytes for `'segmented'`; omitted/0 = use `chunkSizeBytes`. */
+  segmentSizeBytes?: number;
 }
 
 // ── Web-only pluggable interfaces ─────────────────────────────────────
@@ -452,6 +461,13 @@ export interface GetOptions {
    */
   prefetchBytes?: number;
   prefetchSeconds?: number;
+  /**
+   * Streaming-only: per-session physical storage shape override (`'sparse'` |
+   * `'segmented'`). Omitted = inherit the cache-level
+   * `videoChunking.videoStorageMode`. `'segmented'` reclaims real disk per
+   * segment on chunk eviction. Mirrors the web `StreamOptions.videoStorageMode`.
+   */
+  videoStorageMode?: 'sparse' | 'segmented';
 }
 
 /**
@@ -821,6 +837,25 @@ export interface MediaCachePlugin {
      */
     evictionGranularity?: 'chunk' | 'video';
   }): Promise<StreamingSessionResult>;
+  /**
+   * Feed-style stream prefetch — the native analogue of web `cache.stream()`
+   * called without attaching a player. Registers `key` as a first-class cache
+   * entry (so the warmed bytes obey TTL/tags/eviction and the manifest is
+   * written) and warms just its head — `bytes` (preferred) or `seconds`, also
+   * resolvable from `requestOptions.prefetchBytes`/`prefetchSeconds` — then
+   * forgets it. No session is created/kept; a later `createStreamingSession`/
+   * `createPlayer` for the same key resumes from the cached head. Ideal for
+   * warming many near-viewport feed items cheaply.
+   */
+  prefetchStream(options: {
+    cacheId: string;
+    key: string;
+    url: string;
+    bytes?: number;
+    seconds?: number;
+    requestOptions?: GetOptions;
+    evictionGranularity?: 'chunk' | 'video';
+  }): Promise<void>;
   destroyStreamingSession(options: { cacheId: string; sessionId: string }): Promise<void>;
   requestRange(options: { cacheId: string; sessionId: string; start: number; end: number }): Promise<void>;
   sessionPlayerIdle(options: { cacheId: string; sessionId: string }): Promise<void>;

@@ -25,6 +25,7 @@ import type {
   NativeMediaCache,
   DownloadMode,
   ByteRange,
+  StreamHandle,
   StreamingSessionInfo,
   StreamingSessionOptions,
   SignedUrlResolver,
@@ -210,6 +211,7 @@ export function serializeStreamOptions(
   if (getOpts.retry) bundle.retryConfigJson = JSON.stringify(getOpts.retry);
   if (getOpts.prefetchBytes) bundle.prefetchBytes = getOpts.prefetchBytes;
   if (getOpts.prefetchSeconds) bundle.prefetchSeconds = getOpts.prefetchSeconds;
+  if (getOpts.videoStorageMode) bundle.videoStorageMode = getOpts.videoStorageMode;
   return { streamOptionsJson: JSON.stringify(bundle), evictionGranularity };
 }
 
@@ -298,6 +300,8 @@ export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
     videoChunkingEnabled: config.videoChunking?.enabled ?? false,
     videoChunkSizeBytes: config.videoChunking?.chunkSizeBytes ?? 2 * 1024 * 1024,
     videoChunkDefaultEvictionGranularity: config.videoChunking?.defaultEvictionGranularity ?? 'video',
+    videoDefaultStorageMode: config.videoChunking?.defaultStorageMode ?? 'sparse',
+    videoSegmentSizeBytes: config.videoChunking?.segmentSizeBytes ?? 0,
     plugins: (config.plugins ?? []).map((p) => {
       if (typeof p === 'string') return { type: p };
       const out: { type: string; [k: string]: number | string | boolean } = {
@@ -754,11 +758,92 @@ export class MediaCache {
     if (evictionGranularity) nativeOpts.evictionGranularity = evictionGranularity;
     if (getOpts.prefetchBytes) nativeOpts.prefetchBytes = getOpts.prefetchBytes;
     if (getOpts.prefetchSeconds) nativeOpts.prefetchSeconds = getOpts.prefetchSeconds;
+    if (getOpts.videoStorageMode) nativeOpts.videoStorageMode = getOpts.videoStorageMode;
 
     const sessionId = await this._nm.createStreamingSessionWithOptions(
       this._instanceId, key, fetchUrl, downloadModeNum, nativeOpts,
     );
     return { sessionId, key };
+  }
+
+  /**
+   * `stream()` — the native counterpart of web `cache.stream()`. Creates a
+   * streaming session (registering `key` as a first-class cache entry and
+   * auto-warming the head from `options.prefetchBytes`/`prefetchSeconds`) and
+   * returns a {@link StreamHandle} with the same query/control surface as the
+   * web handle. Equivalent to {@link createStreamingSession} but returns the
+   * richer handle rather than a raw `{ sessionId, key }`. For feed warming
+   * without keeping a session open, prefer {@link prefetchStream}.
+   */
+  async stream(
+    key: string,
+    url: string,
+    options?: StreamingSessionOptions & { downloadMode?: DownloadMode; cacheStrategy?: CacheStrategy },
+  ): Promise<StreamHandle> {
+    const downloadMode = options?.downloadMode ?? 'progressive';
+    const cacheStrategy = options?.cacheStrategy ?? 'cache-first';
+    const { sessionId } = await this.createStreamingSession(
+      key,
+      url,
+      downloadMode,
+      cacheStrategy,
+      options,
+    );
+    return {
+      sessionId,
+      key,
+      getBufferedRanges: () => this.getBufferedRanges(key),
+      getTotalSize: () => this.getTotalSize(key),
+      requestRange: (start: number, end: number) => this.requestRange(sessionId, start, end),
+      cancel: () => this.sessionPlayerIdle(sessionId),
+      destroy: () => this.destroyStreamingSession(sessionId),
+    };
+  }
+
+  /**
+   * Feed-style stream prefetch — the native analogue of web `cache.stream()`
+   * called without attaching a player. Registers `key` as a first-class cache
+   * entry (so the warmed bytes obey TTL/tags/eviction and the manifest is
+   * written) and warms just its head — `options.prefetchBytes` (preferred) or
+   * `options.prefetchSeconds` — then forgets it. No session is created/kept; a
+   * later `createStreamingSession` for the same key resumes from the cached
+   * head. Ideal for warming many near-viewport feed items cheaply.
+   */
+  async prefetchStream(
+    key: string,
+    url: string,
+    options?: StreamingSessionOptions,
+  ): Promise<void> {
+    this.ensureAlive();
+
+    const { evictionGranularity, resolveSignedUrl, ...getOpts } = options ?? {};
+    let fetchUrl = url;
+    const resolver = resolveSignedUrl ?? this._configResolver;
+    if (resolver) {
+      const resolved = await resolver(options?.cacheKey ?? key);
+      if (resolved?.url) fetchUrl = resolved.url;
+    }
+
+    const nativeOpts = serializeRequestOptions(getOpts as PutOptions);
+    if (getOpts.strategy) nativeOpts.strategy = STRATEGY_MAP[getOpts.strategy];
+    if (evictionGranularity) nativeOpts.evictionGranularity = evictionGranularity;
+    if (getOpts.prefetchBytes) nativeOpts.prefetchBytes = getOpts.prefetchBytes;
+    if (getOpts.prefetchSeconds) nativeOpts.prefetchSeconds = getOpts.prefetchSeconds;
+    if (getOpts.videoStorageMode) nativeOpts.videoStorageMode = getOpts.videoStorageMode;
+
+    if (!this._nm.prefetchStream) {
+      throw new Error(
+        'prefetchStream is not available in this native module build; rebuild the app with the latest media-cache native module.',
+      );
+    }
+    await this._nm.prefetchStream(
+      this._instanceId,
+      key,
+      fetchUrl,
+      getOpts.prefetchBytes ?? 0,
+      getOpts.prefetchSeconds ?? 0,
+      nativeOpts,
+    );
   }
 
   async destroyStreamingSession(sessionId: number): Promise<void> {

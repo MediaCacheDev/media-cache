@@ -128,6 +128,14 @@ export interface Spec extends TurboModule {
    * `evictionGranularity`). Makes the streamed video a first-class cache entry.
    */
   createStreamingSessionWithOptions(instanceId: number, key: string, url: string, downloadMode: number, options: Object): Promise<number>;
+  /**
+   * Feed-style stream prefetch (native analogue of web `cache.stream()` without
+   * `attach()`): registers `key` as a first-class entry and warms just its head
+   * (`bytes` preferred over `seconds`, both also resolvable from `options`),
+   * then forgets it — no session handle is returned. A later
+   * `createStreamingSession*` for the same key resumes from the cached head.
+   */
+  prefetchStream(instanceId: number, key: string, url: string, bytes: number, seconds: number, options: Object): Promise<void>;
   destroyStreamingSession(instanceId: number, sessionId: number): Promise<void>;
   getBufferedRanges(instanceId: number, key: string): Promise<Object[]>;
   getTotalSize(instanceId: number, key: string): Promise<number>;

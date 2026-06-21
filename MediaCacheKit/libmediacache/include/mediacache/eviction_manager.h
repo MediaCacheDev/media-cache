@@ -31,6 +31,20 @@ struct VideoChunkingConfig {
     bool enabled = true;
     int64_t chunkSizeBytes = 2 * 1024 * 1024;  // 2MB default (progressive only)
     std::string defaultEvictionGranularity = "chunk";  // "video" or "chunk"
+    /**
+     * Cache-level default physical storage shape for single-source video:
+     * `"sparse"` (default — one file per key, chunk eviction is index-only) or
+     * `"segmented"` (fixed-size segment files, chunk eviction reclaims real
+     * disk per segment). Per-session `StreamingConfig::videoStorageMode` wins.
+     * Mirrors the web `MediaCacheConfig.videoStorageMode` default.
+     */
+    std::string defaultStorageMode = "sparse";
+    /**
+     * Segment-file size in bytes for `"segmented"` storage. `0` (default) means
+     * "use `chunkSizeBytes`", which aligns each segment file 1:1 with an
+     * eviction chunk so a chunk eviction reclaims exactly one segment file.
+     */
+    int64_t segmentSizeBytes = 0;
 };
 
 struct EvictionConfig {

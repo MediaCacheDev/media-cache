@@ -126,6 +126,9 @@ static mediacache::GetOptions MCGetOptionsFromJson(NSString *json,
                     if ([pb isKindOfClass:[NSNumber class]]) sc.prefetchBytes = pb.longLongValue;
                     NSNumber *ps = obj[@"prefetchSeconds"];
                     if ([ps isKindOfClass:[NSNumber class]]) sc.prefetchSeconds = ps.longLongValue;
+                    NSString *vsm = obj[@"videoStorageMode"];
+                    if ([vsm isKindOfClass:[NSString class]] && vsm.length > 0)
+                        sc.videoStorageMode = std::string(vsm.UTF8String);
                 }
             }
         }

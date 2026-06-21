@@ -197,12 +197,23 @@ public struct VideoChunkingConfig: Sendable {
     public let enabled: Bool
     public let chunkSizeBytes: Int64
     public let defaultEvictionGranularity: String
+    /// Cache-level default physical storage shape for single-source video:
+    /// `"sparse"` (default — one file, chunk eviction is index-only) or
+    /// `"segmented"` (fixed-size segment files, chunk eviction reclaims real
+    /// disk per segment). Per-session `GetOptions.videoStorageMode` wins.
+    public let defaultStorageMode: String
+    /// Segment-file size in bytes for `"segmented"`; `0` = use `chunkSizeBytes`.
+    public let segmentSizeBytes: Int64
 
     public init(enabled: Bool = false, chunkSizeBytes: Int64 = 2 * 1024 * 1024,
-                defaultEvictionGranularity: String = "video") {
+                defaultEvictionGranularity: String = "video",
+                defaultStorageMode: String = "sparse",
+                segmentSizeBytes: Int64 = 0) {
         self.enabled = enabled
         self.chunkSizeBytes = chunkSizeBytes
         self.defaultEvictionGranularity = defaultEvictionGranularity
+        self.defaultStorageMode = defaultStorageMode
+        self.segmentSizeBytes = segmentSizeBytes
     }
 }
 
@@ -498,6 +509,11 @@ public struct GetOptions: Sendable {
     /// Explicit bytes win over seconds.
     public let prefetchBytes: Int64
     public let prefetchSeconds: Int64
+    /// Per-session physical storage shape override (`"sparse"` | `"segmented"`).
+    /// `nil` = inherit the cache-level `videoChunking.defaultStorageMode`.
+    /// `"segmented"` reclaims real disk per segment on chunk eviction. Mirrors
+    /// the web `StreamOptions.videoStorageMode`.
+    public let videoStorageMode: String?
 
     public init(
         strategy: CacheStrategy = .cacheFirst,
@@ -512,7 +528,8 @@ public struct GetOptions: Sendable {
         retry: RetryConfig? = nil,
         priority: DownloadPriority = .normal,
         prefetchBytes: Int64 = 0,
-        prefetchSeconds: Int64 = 0
+        prefetchSeconds: Int64 = 0,
+        videoStorageMode: String? = nil
     ) {
         self.strategy = strategy
         self.ttl = ttl
@@ -527,6 +544,7 @@ public struct GetOptions: Sendable {
         self.priority = priority
         self.prefetchBytes = prefetchBytes
         self.prefetchSeconds = prefetchSeconds
+        self.videoStorageMode = videoStorageMode
     }
 }
 
@@ -796,6 +814,8 @@ public final class MediaCache: @unchecked Sendable {
             videoChunkingEnabled: config.videoChunking.enabled,
             videoChunkSizeBytes: config.videoChunking.chunkSizeBytes,
             videoChunkDefaultEvictionGranularity: config.videoChunking.defaultEvictionGranularity,
+            videoDefaultStorageMode: config.videoChunking.defaultStorageMode,
+            videoSegmentSizeBytes: config.videoChunking.segmentSizeBytes,
             includeQueryString: config.includeQueryString,
             layout: config.layout,
             defaultNaming: config.defaultNaming,
@@ -1485,6 +1505,40 @@ public final class MediaCache: @unchecked Sendable {
                                 evictionGranularity: evictionGranularity)
     }
 
+    /// `stream()` — the native counterpart of web `cache.stream()`. Creates a
+    /// streaming session (registering `key` as a first-class cache entry and
+    /// auto-warming the head from `options.prefetchBytes`/`prefetchSeconds`) and
+    /// returns the ``StreamingSession`` handle. A thin, web-symmetric alias for
+    /// ``createSession(key:url:downloadMode:options:evictionGranularity:)``. For
+    /// feed warming without keeping a session open, prefer ``prefetchStream``.
+    public func stream(key: String, url: String,
+                       downloadMode: VideoDownloadMode = .progressive,
+                       options: GetOptions? = nil,
+                       evictionGranularity: String? = nil) -> StreamingSession {
+        if let options = options {
+            return createSession(key: key, url: url, downloadMode: downloadMode,
+                                 options: options, evictionGranularity: evictionGranularity)
+        }
+        return createSession(key: key, url: url, downloadMode: downloadMode)
+    }
+
+    /// Feed-style stream prefetch — the native analogue of web `cache.stream()`
+    /// called without attaching a player. Registers `key` as a first-class cache
+    /// entry (so the warmed bytes obey TTL/tags/eviction and the manifest is
+    /// written) and warms just its head — `bytes` (preferred) or `seconds` of
+    /// the start, also resolvable from `options.prefetchBytes`/`prefetchSeconds`
+    /// — then forgets it. No session is kept open; a later ``createSession`` for
+    /// the same key resumes from the cached head. Ideal for warming many
+    /// near-viewport feed items cheaply.
+    public func prefetchStream(key: String, url: String,
+                               bytes: Int64 = 0, seconds: Int64 = 0,
+                               options: GetOptions? = nil,
+                               evictionGranularity: String? = nil) {
+        let mcOpts = options.map { makeMCGetOptions($0, strategySet: true) }
+        native.prefetchStream(withKey: key, url: url, bytes: bytes, seconds: seconds,
+                              options: mcOpts, evictionGranularity: evictionGranularity)
+    }
+
     /// Build the ObjC bridge options struct from the Swift `GetOptions`.
     /// Shared by the streaming path (and mirrors `performBlockingGet`).
     internal func makeMCGetOptions(_ options: GetOptions, strategySet: Bool) -> MCGetOptions {
@@ -1504,6 +1558,7 @@ public final class MediaCache: @unchecked Sendable {
         mcOpts.priority = Int32(options.priority.rawValue)
         mcOpts.prefetchBytes = options.prefetchBytes
         mcOpts.prefetchSeconds = options.prefetchSeconds
+        mcOpts.videoStorageMode = options.videoStorageMode
         if let resolver = options.resolveSignedUrl {
             mcOpts.resolveSignedUrl = { key in
                 bridgeAsyncResolver(resolver, key: key)
