@@ -819,6 +819,65 @@ Both components connect the native video view to the same `libmediacache` C++ in
 
 Both components are split into platform-specific files (`*.native.tsx` for iOS/Android, `*.tsx` for web) so Metro never bundles web-only imports on native builds. On native, `<CachedVideo>` adds a `playbackMode` prop to the native view: `"stream"` keeps the cache data source / resource loader in the path; `"file"` plays an already-downloaded local file directly with no cache in the playback path.
 
+### Controlling *when* a stream caches — prefetch, fetch-ahead, and `autoStart`
+
+A streaming session has **two distinct download phases**, and they are
+independent of whether the video is *playing*:
+
+1. **Prefetch (one-shot head warm)** — `prefetchBytes` / `prefetchSeconds`.
+   Downloads `[0 … N]` once, up front, so the first frames are ready. Fires
+   `prefetchReady`. `prefetchBytes` wins over `prefetchSeconds`; with neither
+   set, nothing is warmed up front.
+2. **Fetch-ahead (sliding window)** — `fetchAheadSeconds`. While the session is
+   "streaming", a background loop keeps roughly this many seconds cached *ahead
+   of the playhead* (progressive mode). Defaults to 10s.
+
+> **`autoStart` is not `autoplay`.** `autoStart` (a `useVideoStream` hook
+> option, default `true`) controls whether the **fetch-ahead loop** runs
+> proactively after attach, or waits until the user plays. Whether the video
+> *plays on load* is a separate, pure-playback concern — the `paused` prop on
+> the components, or the `muted`/`autoPlay` attributes on your own `<video>`
+> with the hook. They compose freely.
+
+Three common modes (web, via the `useVideoStream` hook — full control):
+
+```tsx
+// 1. Lazy — no prefetch, no proactive caching. Network only starts when the
+//    user presses play (the element's 'play' event resumes the cache loop).
+const s = useVideoStream({ mimeType, autoStart: false });
+
+// 2. Warm head, then idle — prefetch N seconds up front and stop; the
+//    fetch-ahead loop begins on play. (The prefetch still completes.)
+const s = useVideoStream({ mimeType, autoStart: false, prefetchSeconds: 5 });
+
+// 3. Ready to go — prefetch N seconds AND keep the fetch-ahead window full so
+//    playback can start instantly, immediately or on a button press (default).
+const s = useVideoStream({ mimeType, prefetchSeconds: 5, fetchAheadSeconds: 15 });
+
+// Imperatively flip the fetch-ahead loop at any time:
+s.startCaching();
+s.stopCaching();
+```
+
+`pauseOnPause: true` is the complementary knob — stop downloading while the
+user has the video paused (default `false` keeps filling the window in the
+background).
+
+**Native (ExoPlayer / AVPlayer) caveat.** Native caching is *pull-driven by the
+platform player*, so it works a little differently:
+
+- Set prefetch + window on the component's `source.options`
+  (`prefetchSeconds` / `prefetchBytes` / `fetchAheadSeconds` / `downloadMode`).
+  On iOS `fetchAheadSeconds` maps to `AVPlayerItem.preferredForwardBufferDuration`.
+- **Mode 3 is the native default** — the player warms the head and buffers ahead.
+- **Modes 1 & 2 are only approximated** on native: `prepare()` makes
+  ExoPlayer / AVPlayer pre-buffer per their own load-control *even while
+  paused*, so there is no native `autoStart` that guarantees "zero caching
+  until play". `downloadMode`/`fetchAheadSeconds` bound how much the cache
+  pulls, and the player signals `playerIdle()` to cancel downloads once its
+  buffer is full — but strict deferral would need player-buffer config / lazy
+  `prepare()`, which isn't exposed today.
+
 ### Streaming session API
 
 For advanced control, the streaming session API provides direct access to download coordination:
@@ -2143,6 +2202,25 @@ Per-framework names (same primitives, framework-idiomatic naming):
 | Live download | `useCacheDownload(store, key)` | `createCacheDownload(store, () => key)` | `createCacheDownloadStore(store, key)` | `service.download(key)` |
 | Whole snapshot | `useCacheState(store)` | `createCacheState(store)` | `createCacheStateStore(store)` | `service.state()` |
 
+> **Video sits outside this cake — and returns a `handle`.** The five
+> primitives above project *cache-index state*. Video playback is a separate
+> tier because each primitive owns a player / MSE feed, so it returns a
+> reactive snapshot for rendering **and** the underlying `handle`
+> (`DownloadHandle` / `StreamHandle`) for imperative ops and opt-in
+> subscriptions:
+>
+> | Tier | React / Preact / RN / Vue | Solid | Svelte | Angular | Returns |
+> |---|---|---|---|---|---|
+> | Cached video (download-then-play) | `useCachedVideo(url)` | `createCachedVideo(url)` | `createCachedVideoStore(cache, url)` | `service.getVideo(url)` | `{ src, loading, error, cancel, handle }` (`handle: DownloadHandle \| null`) |
+> | Streaming video (stream-while-cache) | `useVideoStream(opts)` *(RN: `<StreamingVideo>` component)* | `createVideoStream(url, opts)` | `createVideoStreamStore(cache, url)` | `service.videoStream(url, opts)` | `{ phase, attached, caching, loading, error, videoRef, attachTo, startCaching, stopCaching, destroy, session, handle }` (`handle: StreamHandle \| null`) |
+>
+> Render with the snapshot fields; reach for `handle` only for actions
+> (`handle.play()`, `handle.setPriority(...)`) or opt-in subscriptions
+> (`handle.on('cacheProgress', …)`) — see the [`handle.on(...)` vs
+> `useCacheDownload(...)`](#handleon-vs-usecachedownload--when-to-use-which)
+> note below. The five media primitives deliberately *don't* expose a handle:
+> use `refresh()` / `cancel()` for their imperative needs.
+
 A few notes:
 
 - **Render-ready vs URL only**: `useCachedSrc` is just `useCachedMedia(url).src`
@@ -2303,6 +2381,25 @@ useEffect(() => {
 If you find yourself wrapping `useCacheDownload` in a `useEffect` that
 diffs `bytesReceived` to send a side effect, switch to `handle.on()` —
 that's exactly what it's for.
+
+**Subscribing to events for a non-streamed asset — pick the surface, not a
+hook-owned handle.** The render-ready media primitives (`useCachedMedia` &
+co.) deliberately *don't* return a handle, because a render-owned handle is
+a lifetime footgun: `refresh()` swaps in a new one, and a handle
+auto-disposes its listeners once it settles. Use the surface that matches
+the lifetime you need:
+
+| Need | Use | Lifetime |
+|---|---|---|
+| Reactive UI (bars, badges, status) | `useCacheDownload(key)` | tied to the component (unmount = teardown) |
+| Imperative side effect for one request (analytics, throttled writes) | `cache.get(url).on('downloadProgress', cb, opts?)` | tied to the handle (auto-disposed when it settles) |
+| Durable / arbitrary keyed events that outlive a request | `cache.events.onForKey(key, type, cb)` (or `cache.events.on(type, cb)`) | until you call the returned `off()` |
+
+`cache.get(url)` already *returns* the `DownloadHandle`, so you never need
+the hook to hand one back — subscribe in an effect and return the handle's
+`off()` for cleanup. (The video hooks expose a handle because the player
+needs imperative control bound to the same resolution; the media tier gets
+that from the three surfaces above.)
 
 ### Multi-cache — one app, several caches
 

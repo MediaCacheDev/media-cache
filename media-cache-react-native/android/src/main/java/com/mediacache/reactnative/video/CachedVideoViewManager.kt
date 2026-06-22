@@ -58,6 +58,26 @@ class CachedVideoViewManager : SimpleViewManager<CachedVideoView>() {
         view.setResizeMode(mode ?: "contain")
     }
 
+    @ReactProp(name = "muted")
+    fun setMuted(view: CachedVideoView, muted: Boolean) {
+        view.setMuted(muted)
+    }
+
+    @ReactProp(name = "loop")
+    fun setLoop(view: CachedVideoView, loop: Boolean) {
+        view.setLoopMode(loop)
+    }
+
+    @ReactProp(name = "volume", defaultFloat = 1.0f)
+    fun setVolume(view: CachedVideoView, volume: Float) {
+        view.setVideoVolume(volume)
+    }
+
+    @ReactProp(name = "rate", defaultFloat = 1.0f)
+    fun setRate(view: CachedVideoView, rate: Float) {
+        view.setPlaybackRate(rate)
+    }
+
     override fun getCommandsMap(): Map<String, Int> = mapOf("seekTo" to 1)
 
     override fun receiveCommand(view: CachedVideoView, commandId: String, args: ReadableArray?) {

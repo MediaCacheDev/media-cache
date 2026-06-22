@@ -959,6 +959,14 @@ export interface MediaCachePlugin {
      * `url`). Ignored in the `'download'` tier (use `get()` options there).
      */
     options?: StreamingSessionOptions;
+    /** Mute audio. Required for autoplay-with-sound policies on web. */
+    muted?: boolean;
+    /** Loop playback when it reaches the end. */
+    loop?: boolean;
+    /** Audio volume, 0..1. Defaults to 1. */
+    volume?: number;
+    /** Playback speed multiplier (1 = normal). */
+    rate?: number;
   }): Promise<{ playerId: string; cacheKey: string }>;
 
   updatePlayerBounds(options: {
@@ -983,6 +991,16 @@ export interface MediaCachePlugin {
   playerPause(options: { playerId: string }): Promise<void>;
   playerSeek(options: { playerId: string; positionMs: number }): Promise<void>;
   playerSetFullscreen(options: { playerId: string; fullscreen: boolean }): Promise<void>;
+
+  /** Mute/unmute the player's audio. */
+  playerSetMuted(options: { playerId: string; muted: boolean }): Promise<void>;
+  /** Set audio volume (0..1). */
+  playerSetVolume(options: { playerId: string; volume: number }): Promise<void>;
+  /** Set playback speed (1 = normal). */
+  playerSetRate(options: { playerId: string; rate: number }): Promise<void>;
+  /** Enable/disable looping. */
+  playerSetLoop(options: { playerId: string; loop: boolean }): Promise<void>;
+
   destroyPlayer(options: { playerId: string }): Promise<void>;
 
   /** Enable/disable touch pass-through for a player region on native. */

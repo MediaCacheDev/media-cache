@@ -822,6 +822,10 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     playbackMode?: 'stream' | 'download';
     localSrc?: string;
     options?: StreamingSessionOptions;
+    muted?: boolean;
+    loop?: boolean;
+    volume?: number;
+    rate?: number;
   }): Promise<{ playerId: string; cacheKey: string }> {
     const cacheInstance = this.caches.get(options.cacheId);
     const cacheKey = options.url;
@@ -839,6 +843,13 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     video.style.backgroundColor = '#000';
     video.setAttribute('playsinline', '');
     video.controls = true;
+
+    // Apply playback props before any play() so `muted` is in place for
+    // autoplay policies. Unset fields keep the element defaults.
+    if (options.muted != null) video.muted = options.muted;
+    if (options.loop != null) video.loop = options.loop;
+    if (options.volume != null) video.volume = Math.max(0, Math.min(1, options.volume));
+    if (options.rate != null) video.playbackRate = options.rate;
 
     // Download-then-play (simple tier): the caller already ran get() and passes
     // the finished local blob/object URL. There is no native overlay on web, so
@@ -981,6 +992,26 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     } else {
       document.exitFullscreen?.().catch(() => {});
     }
+  }
+
+  async playerSetMuted(options: { playerId: string; muted: boolean }): Promise<void> {
+    const state = this.players.get(options.playerId);
+    if (state) state.video.muted = options.muted;
+  }
+
+  async playerSetVolume(options: { playerId: string; volume: number }): Promise<void> {
+    const state = this.players.get(options.playerId);
+    if (state) state.video.volume = Math.max(0, Math.min(1, options.volume));
+  }
+
+  async playerSetRate(options: { playerId: string; rate: number }): Promise<void> {
+    const state = this.players.get(options.playerId);
+    if (state) state.video.playbackRate = options.rate > 0 ? options.rate : 1;
+  }
+
+  async playerSetLoop(options: { playerId: string; loop: boolean }): Promise<void> {
+    const state = this.players.get(options.playerId);
+    if (state) state.video.loop = options.loop;
   }
 
   async destroyPlayer(options: { playerId: string }): Promise<void> {

@@ -25,6 +25,7 @@ import {
 import type { DownloadMode, CacheStrategy, StreamingSessionOptions } from './types';
 import { serializeStreamOptions } from './MediaCache';
 import NativeMediaCache from './NativeMediaCache';
+import type { VideoPlaybackProps } from './video-playback';
 
 export interface StreamingVideoSource {
   key: string;
@@ -54,7 +55,7 @@ export interface StreamingVideoHandle {
   readonly totalSize: number;
 }
 
-export interface StreamingVideoProps {
+export interface StreamingVideoProps extends VideoPlaybackProps {
   source: StreamingVideoSource;
   /**
    * Native cache instance to stream from. When omitted, it is resolved from the
@@ -88,6 +89,10 @@ interface NativeProps {
   paused: boolean;
   controls: boolean;
   resizeMode: string;
+  muted?: boolean;
+  loop?: boolean;
+  volume?: number;
+  rate?: number;
   style?: ViewStyle;
   onLoad?: (e: NativeSyntheticEvent<{ duration: number }>) => void;
   onProgress?: (
@@ -133,6 +138,10 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
       onProgress,
       onEnd,
       onPlaybackStateChanged,
+      muted,
+      loop,
+      volume,
+      rate,
     },
     ref,
   ) {
@@ -258,6 +267,10 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
         paused={paused}
         controls={controls}
         resizeMode={resizeMode}
+        muted={muted}
+        loop={loop}
+        volume={volume}
+        rate={rate}
         style={[styles.default, style]}
         onLoad={handleLoad}
         onProgress={handleProgress}

@@ -17,6 +17,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import type { DownloadMode, CacheStrategy } from './types';
+import { applyWebPlaybackProps, type VideoPlaybackProps } from './video-playback';
 
 export interface StreamingVideoSource {
   key: string;
@@ -33,7 +34,7 @@ export interface StreamingVideoHandle {
   readonly totalSize: number;
 }
 
-export interface StreamingVideoProps {
+export interface StreamingVideoProps extends VideoPlaybackProps {
   source: StreamingVideoSource;
   cacheInstanceId?: number;
   /**
@@ -81,10 +82,23 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
   onProgress,
   onEnd,
   onPlaybackStateChanged,
+  muted,
+  loop,
+  volume,
+  rate,
+  poster,
+  playsInline,
+  preload,
+  videoProps,
 }, ref) {
   const backend: any = useContext(BackendContext);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<any>(null);
+
+  // Latest playback props, read by the setup effect without forcing a rebuild.
+  const playback: VideoPlaybackProps = { muted, loop, volume, rate, poster, playsInline, preload, videoProps };
+  const playbackRef = useRef(playback);
+  playbackRef.current = playback;
 
   useImperativeHandle(ref, () => ({
     seekTo(seconds: number) {
@@ -139,6 +153,7 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
           fallback.controls = controls;
           fallback.autoplay = !paused;
           fallback.playsInline = true;
+          applyWebPlaybackProps(fallback, playbackRef.current);
           fallback.style.width = '100%';
           fallback.style.height = '100%';
           fallback.style.backgroundColor = '#000';
@@ -158,6 +173,7 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
         video.autoplay = !paused;
         video.playsInline = true;
         video.setAttribute('playsinline', '');
+        applyWebPlaybackProps(video, playbackRef.current);
         video.style.width = '100%';
         video.style.height = '100%';
         video.style.objectFit = objectFit;
@@ -206,6 +222,7 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
           fallback.controls = controls;
           fallback.autoplay = !paused;
           fallback.playsInline = true;
+          applyWebPlaybackProps(fallback, playbackRef.current);
           fallback.style.width = '100%';
           fallback.style.height = '100%';
           fallback.style.backgroundColor = '#000';
@@ -231,6 +248,13 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
       p.handle.play().catch(() => {});
     }
   }, [paused]);
+
+  // Live-update playback props on the bound element without rebuilding it.
+  useEffect(() => {
+    const v = playerRef.current?.video;
+    if (v) applyWebPlaybackProps(v, playbackRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [muted, loop, volume, rate, poster, playsInline, preload]);
 
   const containerElement = React.createElement('div', {
     ref: containerRef,

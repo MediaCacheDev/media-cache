@@ -85,6 +85,10 @@ class MediaCachePlugin : Plugin() {
         var savedY: Float = 0f,
         var savedWidth: Int = 0,
         var savedHeight: Int = 0,
+        // Intended (unmuted) volume so muting can restore it. `muted` mutes by
+        // setting the ExoPlayer volume to 0 without losing the desired level.
+        var volume: Float = 1f,
+        var muted: Boolean = false,
     )
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -1091,6 +1095,11 @@ class MediaCachePlugin : Plugin() {
         val evictionGranularity = opts?.optString("evictionGranularity", "")?.ifEmpty { null }
         val cacheStrategy = mapStrategy(opts?.optString("strategy", "cache-first") ?: "cache-first")
 
+        val muted = call.getBoolean("muted") ?: false
+        val loop = call.getBoolean("loop") ?: false
+        val volume = call.getFloat("volume") ?: 1f
+        val rate = call.getFloat("rate") ?: 1f
+
         activity.runOnUiThread {
             val exoPlayer = if (isDownload) {
                 val fileSrc = localSrc ?: url
@@ -1114,6 +1123,12 @@ class MediaCachePlugin : Plugin() {
                         prepare()
                     }
             }
+
+            exoPlayer.volume = if (muted) 0f else volume
+            exoPlayer.repeatMode =
+                if (loop) androidx.media3.common.Player.REPEAT_MODE_ONE
+                else androidx.media3.common.Player.REPEAT_MODE_OFF
+            exoPlayer.setPlaybackSpeed(if (rate > 0f) rate else 1f)
 
             val playerView = PlayerView(context).apply {
                 player = exoPlayer
@@ -1162,7 +1177,9 @@ class MediaCachePlugin : Plugin() {
             }
             mainHandler.postDelayed(pollRunnable, 250)
 
-            players[playerId] = PlayerHolder(exoPlayer, playerView, container, cacheKey, isBehind, pollRunnable)
+            players[playerId] = PlayerHolder(
+                exoPlayer, playerView, container, cacheKey, isBehind, pollRunnable,
+                volume = volume, muted = muted)
             val ret = JSObject()
             ret.put("playerId", playerId)
             ret.put("cacheKey", cacheKey)
@@ -1254,6 +1271,48 @@ class MediaCachePlugin : Plugin() {
         val holder = players[playerId] ?: return call.reject("Player not found")
         val positionMs = call.getLong("positionMs")?.toLong() ?: 0
         activity.runOnUiThread { holder.exoPlayer.seekTo(positionMs) }
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun playerSetMuted(call: PluginCall) {
+        val playerId = call.getString("playerId") ?: return call.reject("playerId required")
+        val holder = players[playerId] ?: return call.reject("Player not found")
+        val muted = call.getBoolean("muted") ?: false
+        holder.muted = muted
+        activity.runOnUiThread { holder.exoPlayer.volume = if (muted) 0f else holder.volume }
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun playerSetVolume(call: PluginCall) {
+        val playerId = call.getString("playerId") ?: return call.reject("playerId required")
+        val holder = players[playerId] ?: return call.reject("Player not found")
+        val volume = call.getFloat("volume") ?: 1f
+        holder.volume = volume
+        activity.runOnUiThread { if (!holder.muted) holder.exoPlayer.volume = volume }
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun playerSetRate(call: PluginCall) {
+        val playerId = call.getString("playerId") ?: return call.reject("playerId required")
+        val holder = players[playerId] ?: return call.reject("Player not found")
+        val rate = call.getFloat("rate") ?: 1f
+        activity.runOnUiThread { holder.exoPlayer.setPlaybackSpeed(if (rate > 0f) rate else 1f) }
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun playerSetLoop(call: PluginCall) {
+        val playerId = call.getString("playerId") ?: return call.reject("playerId required")
+        val holder = players[playerId] ?: return call.reject("Player not found")
+        val loop = call.getBoolean("loop") ?: false
+        activity.runOnUiThread {
+            holder.exoPlayer.repeatMode =
+                if (loop) androidx.media3.common.Player.REPEAT_MODE_ONE
+                else androidx.media3.common.Player.REPEAT_MODE_OFF
+        }
         call.resolve()
     }
 

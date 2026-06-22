@@ -34,7 +34,15 @@
 @property (nonatomic, assign) BOOL showControls;
 @property (nonatomic, copy) NSString *playbackMode;
 @property (nonatomic, assign) BOOL setupScheduled;
+@property (nonatomic, assign) BOOL isMuted;
+@property (nonatomic, assign) BOOL loopMode;
+@property (nonatomic, assign) float videoVolume;
+@property (nonatomic, assign) float playbackRate;
 - (void)trySetupIfReady;
+- (void)setMuted:(BOOL)muted;
+- (void)setLoopMode:(BOOL)loop;
+- (void)setVideoVolume:(float)volume;
+- (void)setPlaybackRate:(float)rate;
 @end
 
 @implementation CachedVideoView
@@ -51,6 +59,10 @@
         _showControls = YES;
         _playbackMode = @"stream";
         _setupScheduled = NO;
+        _isMuted = NO;
+        _loopMode = NO;
+        _videoVolume = 1.0f;
+        _playbackRate = 1.0f;
     }
     return self;
 }
@@ -218,8 +230,15 @@
 
     [item addObserver:self forKeyPath:@"status" options:NSKeyValueObservingOptionNew context:nil];
 
+    _player.muted = _isMuted;
+    _player.volume = _videoVolume;
+
     if (!_isPaused) {
-        [_player play];
+        if (_playbackRate > 0) {
+            _player.rate = _playbackRate;
+        } else {
+            [_player play];
+        }
     }
 }
 
@@ -235,6 +254,15 @@
 }
 
 - (void)playerDidFinish:(NSNotification *)notif {
+    if (_loopMode) {
+        [_player seekToTime:kCMTimeZero];
+        if (_playbackRate > 0) {
+            _player.rate = _playbackRate;
+        } else {
+            [_player play];
+        }
+        return;
+    }
     if (self.onEnd) self.onEnd(@{});
 }
 
@@ -248,8 +276,31 @@
     if (!_player) return;
     if (paused) {
         [_player pause];
+    } else if (_playbackRate > 0) {
+        _player.rate = _playbackRate;
     } else {
         [_player play];
+    }
+}
+
+- (void)setMuted:(BOOL)muted {
+    _isMuted = muted;
+    _player.muted = muted;
+}
+
+- (void)setLoopMode:(BOOL)loop {
+    _loopMode = loop;
+}
+
+- (void)setVideoVolume:(float)volume {
+    _videoVolume = volume;
+    _player.volume = volume;
+}
+
+- (void)setPlaybackRate:(float)rate {
+    _playbackRate = rate > 0 ? rate : 1.0f;
+    if (_player && !_isPaused) {
+        _player.rate = _playbackRate;
     }
 }
 
@@ -331,6 +382,22 @@ RCT_CUSTOM_VIEW_PROPERTY(controls, BOOL, CachedVideoView) {
 
 RCT_CUSTOM_VIEW_PROPERTY(resizeMode, NSString, CachedVideoView) {
     [view setResizeMode:[RCTConvert NSString:json]];
+}
+
+RCT_CUSTOM_VIEW_PROPERTY(muted, BOOL, CachedVideoView) {
+    [view setMuted:[RCTConvert BOOL:json]];
+}
+
+RCT_CUSTOM_VIEW_PROPERTY(loop, BOOL, CachedVideoView) {
+    [view setLoopMode:[RCTConvert BOOL:json]];
+}
+
+RCT_CUSTOM_VIEW_PROPERTY(volume, float, CachedVideoView) {
+    [view setVideoVolume:json ? [RCTConvert float:json] : 1.0f];
+}
+
+RCT_CUSTOM_VIEW_PROPERTY(rate, float, CachedVideoView) {
+    [view setPlaybackRate:json ? [RCTConvert float:json] : 1.0f];
 }
 
 RCT_EXPORT_VIEW_PROPERTY(onLoad, RCTDirectEventBlock)

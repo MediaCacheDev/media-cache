@@ -93,6 +93,11 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         var statusObservation: NSKeyValueObservation?
         var isFullscreen = false
         var savedFrame: CGRect = .zero
+        // Desired playback speed, applied on play() (AVPlayer.play() forces 1.0).
+        var playbackRate: Double = 1.0
+        // Looping is implemented via an end-of-item observer that re-seeks.
+        var loop = false
+        var loopObserver: NSObjectProtocol?
     }
 
     private func genId(_ prefix: String) -> String {
@@ -1012,6 +1017,10 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         if !isDownload {
             streamOptions = buildStreamingOptions(call.getObject("options") ?? [:])
         }
+        let muted = call.getBool("muted") ?? false
+        let loop = call.getBool("loop") ?? false
+        let volume = call.getDouble("volume") ?? 1.0
+        let rate = call.getDouble("rate") ?? 1.0
         NSLog("[MediaCache] createPlayer playerPosition=%@ isBehind=%@",
               rawPosition ?? "nil", isBehind ? "true" : "false")
 
@@ -1043,6 +1052,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                 )
             }
             let player = AVPlayer(playerItem: playerItem)
+            player.isMuted = muted
+            player.volume = Float(volume)
             let playerLayer = AVPlayerLayer(player: player)
             playerLayer.videoGravity = .resizeAspect
 
@@ -1115,8 +1126,10 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                 isBehind: isBehind,
                 isHLS: isHLS,
                 timeObserverToken: timeToken,
-                statusObservation: statusObs
+                statusObservation: statusObs,
+                playbackRate: rate
             )
+            if loop { self.setPlayerLoop(playerId: playerId, enabled: true) }
 
             call.resolve(["playerId": playerId, "cacheKey": cacheKey])
         }
@@ -1189,13 +1202,88 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve()
     }
 
+    /// Wire (or tear down) the end-of-item loop observer for a player. Looping
+    /// re-seeks to zero and resumes at the configured rate.
+    private func setPlayerLoop(playerId: String, enabled: Bool) {
+        guard var holder = playerHolders[playerId] else { return }
+        if enabled {
+            if holder.loopObserver == nil {
+                holder.loopObserver = NotificationCenter.default.addObserver(
+                    forName: .AVPlayerItemDidPlayToEndTime,
+                    object: holder.player.currentItem,
+                    queue: .main
+                ) { [weak self] _ in
+                    guard let self = self, let h = self.playerHolders[playerId] else { return }
+                    h.player.seek(to: .zero)
+                    if h.playbackRate > 0 { h.player.rate = Float(h.playbackRate) } else { h.player.play() }
+                }
+            }
+        } else if let obs = holder.loopObserver {
+            NotificationCenter.default.removeObserver(obs)
+            holder.loopObserver = nil
+        }
+        holder.loop = enabled
+        playerHolders[playerId] = holder
+    }
+
     @objc func playerPlay(_ call: CAPPluginCall) {
         guard let playerId = call.getString("playerId"),
               let holder = playerHolders[playerId] else {
             call.reject("playerId required")
             return
         }
-        holder.player.play()
+        if holder.playbackRate > 0 {
+            holder.player.rate = Float(holder.playbackRate)
+        } else {
+            holder.player.play()
+        }
+        call.resolve()
+    }
+
+    @objc func playerSetMuted(_ call: CAPPluginCall) {
+        guard let playerId = call.getString("playerId"),
+              let holder = playerHolders[playerId] else {
+            call.reject("playerId required")
+            return
+        }
+        holder.player.isMuted = call.getBool("muted") ?? false
+        call.resolve()
+    }
+
+    @objc func playerSetVolume(_ call: CAPPluginCall) {
+        guard let playerId = call.getString("playerId"),
+              let holder = playerHolders[playerId] else {
+            call.reject("playerId required")
+            return
+        }
+        let volume = call.getDouble("volume") ?? 1.0
+        holder.player.volume = Float(max(0.0, min(1.0, volume)))
+        call.resolve()
+    }
+
+    @objc func playerSetRate(_ call: CAPPluginCall) {
+        guard let playerId = call.getString("playerId"),
+              var holder = playerHolders[playerId] else {
+            call.reject("playerId required")
+            return
+        }
+        let rate = call.getDouble("rate") ?? 1.0
+        holder.playbackRate = rate > 0 ? rate : 1.0
+        playerHolders[playerId] = holder
+        // Only change the live rate if currently playing (avoid forcing playback).
+        if holder.player.rate > 0 {
+            holder.player.rate = Float(holder.playbackRate)
+        }
+        call.resolve()
+    }
+
+    @objc func playerSetLoop(_ call: CAPPluginCall) {
+        guard let playerId = call.getString("playerId"),
+              playerHolders[playerId] != nil else {
+            call.reject("playerId required")
+            return
+        }
+        setPlayerLoop(playerId: playerId, enabled: call.getBool("loop") ?? false)
         call.resolve()
     }
 
@@ -1271,6 +1359,10 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         holder.statusObservation?.invalidate()
         holder.statusObservation = nil
+        if let obs = holder.loopObserver {
+            NotificationCenter.default.removeObserver(obs)
+            holder.loopObserver = nil
+        }
 
         let wasHLS = holder.isHLS
         let cacheId = call.getString("cacheId")

@@ -40,6 +40,10 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     private var playbackMode = "stream"
     private var isPaused = false
     private var showControls = true
+    private var isMuted = false
+    private var isLooping = false
+    private var videoVolume = 1.0f
+    private var playbackRate = 1.0f
     private var cacheInstanceId: Int = 0
     private var pendingSetup: Runnable? = null
     private var activeUrl: String? = null
@@ -157,6 +161,26 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         if (show && player != null) playerView.showController()
     }
 
+    fun setMuted(muted: Boolean) {
+        isMuted = muted
+        player?.volume = if (muted) 0f else videoVolume
+    }
+
+    fun setLoopMode(loop: Boolean) {
+        isLooping = loop
+        player?.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+    }
+
+    fun setVideoVolume(volume: Float) {
+        videoVolume = volume
+        if (!isMuted) player?.volume = volume
+    }
+
+    fun setPlaybackRate(rate: Float) {
+        playbackRate = if (rate > 0f) rate else 1.0f
+        player?.setPlaybackSpeed(playbackRate)
+    }
+
     fun seekTo(positionMs: Long) {
         player?.seekTo(positionMs)
     }
@@ -220,6 +244,9 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
 
         exo.setMediaItem(MediaItem.fromUri(url))
         exo.playWhenReady = !isPaused
+        exo.volume = if (isMuted) 0f else videoVolume
+        exo.repeatMode = if (isLooping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        exo.setPlaybackSpeed(playbackRate)
         exo.prepare()
 
         playerView.player = exo

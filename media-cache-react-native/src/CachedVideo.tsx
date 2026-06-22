@@ -16,6 +16,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import type { DownloadMode, CacheStrategy, GetOptions } from './types';
+import { applyWebPlaybackProps, type VideoPlaybackProps } from './video-playback';
 
 export interface CachedVideoSource {
   key: string;
@@ -34,7 +35,7 @@ export interface CachedVideoHandle {
   readonly totalSize: number;
 }
 
-export interface CachedVideoProps {
+export interface CachedVideoProps extends VideoPlaybackProps {
   source: CachedVideoSource;
   /**
    * Full passthrough of `get()` options for the underlying download —
@@ -89,11 +90,24 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(funct
   onProgress,
   onEnd,
   onPlaybackStateChanged,
+  muted,
+  loop,
+  volume,
+  rate,
+  poster,
+  playsInline,
+  preload,
+  videoProps,
 }, ref) {
   const backend: any = useContext(BackendContext);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [, setReady] = useState(false);
+
+  // Latest playback props, read by the setup effect without forcing a rebuild.
+  const playback: VideoPlaybackProps = { muted, loop, volume, rate, poster, playsInline, preload, videoProps };
+  const playbackRef = useRef(playback);
+  playbackRef.current = playback;
 
   useImperativeHandle(ref, () => ({
     seekTo(seconds: number) {
@@ -172,6 +186,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(funct
       video.autoplay = !paused;
       video.playsInline = true;
       video.setAttribute('playsinline', '');
+      applyWebPlaybackProps(video, playbackRef.current);
       video.style.width = '100%';
       video.style.height = '100%';
       video.style.objectFit = objectFit;
@@ -220,6 +235,13 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(funct
     if (paused) v.pause();
     else v.play().catch(() => {});
   }, [paused]);
+
+  // Live-update playback props on the bound element without rebuilding it.
+  useEffect(() => {
+    const v = videoRef.current;
+    if (v) applyWebPlaybackProps(v, playbackRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [muted, loop, volume, rate, poster, playsInline, preload]);
 
   const containerElement = React.createElement('div', {
     ref: containerRef,

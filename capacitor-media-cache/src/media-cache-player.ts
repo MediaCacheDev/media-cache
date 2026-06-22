@@ -47,7 +47,7 @@ const PLAYER_TAG = 'media-cache-player';
  */
 export class MediaCachePlayerElement extends HTMLElement {
   static get observedAttributes(): string[] {
-    return ['player-id', 'player-position'];
+    return ['player-id', 'player-position', 'muted', 'loop', 'volume', 'rate'];
   }
 
   private _playerId: string | null = null;
@@ -88,7 +88,37 @@ export class MediaCachePlayerElement extends HTMLElement {
       } else if (this._isNative) {
         this._removeBehindTransparency();
       }
+    } else if (name === 'muted') {
+      void this.setMuted(value !== null);
+    } else if (name === 'loop') {
+      void this.setLoop(value !== null);
+    } else if (name === 'volume') {
+      const v = value !== null ? parseFloat(value) : NaN;
+      if (!Number.isNaN(v)) void this.setVolume(v);
+    } else if (name === 'rate') {
+      const r = value !== null ? parseFloat(value) : NaN;
+      if (!Number.isNaN(r)) void this.setRate(r);
     }
+  }
+
+  /**
+   * Read the current playback attributes. `muted`/`loop` are boolean
+   * attributes (present = true); `volume`/`rate` are numeric.
+   */
+  private _readPlaybackAttrs(): {
+    muted?: boolean;
+    loop?: boolean;
+    volume?: number;
+    rate?: number;
+  } {
+    const out: { muted?: boolean; loop?: boolean; volume?: number; rate?: number } = {};
+    if (this.hasAttribute('muted')) out.muted = true;
+    if (this.hasAttribute('loop')) out.loop = true;
+    const vol = this.getAttribute('volume');
+    if (vol !== null && !Number.isNaN(parseFloat(vol))) out.volume = parseFloat(vol);
+    const rate = this.getAttribute('rate');
+    if (rate !== null && !Number.isNaN(parseFloat(rate))) out.rate = parseFloat(rate);
+    return out;
   }
 
   connectedCallback(): void {
@@ -209,6 +239,7 @@ export class MediaCachePlayerElement extends HTMLElement {
       playbackMode: isDownload ? 'download' : 'stream',
       localSrc,
       ...(isDownload ? {} : { options: streamOptions }),
+      ...this._readPlaybackAttrs(),
     });
 
     this._playerId = result.playerId;
@@ -255,6 +286,30 @@ export class MediaCachePlayerElement extends HTMLElement {
     if (!this._playerId) return;
     const plugin = this._getPlugin();
     if (plugin) await plugin.playerSetFullscreen({ playerId: this._playerId, fullscreen });
+  }
+
+  async setMuted(muted: boolean): Promise<void> {
+    if (!this._playerId) return;
+    const plugin = this._getPlugin();
+    if (plugin) await plugin.playerSetMuted({ playerId: this._playerId, muted });
+  }
+
+  async setVolume(volume: number): Promise<void> {
+    if (!this._playerId) return;
+    const plugin = this._getPlugin();
+    if (plugin) await plugin.playerSetVolume({ playerId: this._playerId, volume });
+  }
+
+  async setRate(rate: number): Promise<void> {
+    if (!this._playerId) return;
+    const plugin = this._getPlugin();
+    if (plugin) await plugin.playerSetRate({ playerId: this._playerId, rate });
+  }
+
+  async setLoop(loop: boolean): Promise<void> {
+    if (!this._playerId) return;
+    const plugin = this._getPlugin();
+    if (plugin) await plugin.playerSetLoop({ playerId: this._playerId, loop });
   }
 
   async destroy(): Promise<void> {

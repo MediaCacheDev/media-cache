@@ -43,6 +43,10 @@ CAP_PLUGIN(MediaCachePlugin, "MediaCache",
     CAP_PLUGIN_METHOD(playerPause, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(playerSeek, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(playerSetFullscreen, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(playerSetMuted, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(playerSetVolume, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(playerSetRate, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(playerSetLoop, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(destroyPlayer, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(setPlayerTouchEnabled, CAPPluginReturnPromise);
 )

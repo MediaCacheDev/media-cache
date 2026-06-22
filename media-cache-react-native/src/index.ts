@@ -26,6 +26,7 @@ export { CachedVideo } from './CachedVideo';
 export type { CachedVideoProps, CachedVideoSource, CachedVideoHandle } from './CachedVideo';
 export { StreamingVideo } from './StreamingVideo';
 export type { StreamingVideoProps, StreamingVideoSource, StreamingVideoHandle } from './StreamingVideo';
+export type { VideoPlaybackProps } from './video-playback';
 export { setupWebServiceWorker, isWebServiceWorkerActive } from './web-helpers';
 export type { WebServiceWorkerOptions } from './web-helpers';
 

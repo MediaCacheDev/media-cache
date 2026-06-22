@@ -32,6 +32,7 @@ import {
 } from 'react-native';
 import type { DownloadMode, CacheStrategy, GetOptions } from './types';
 import NativeMediaCache from './NativeMediaCache';
+import type { VideoPlaybackProps } from './video-playback';
 
 export interface CachedVideoSource {
   key: string;
@@ -50,7 +51,7 @@ export interface CachedVideoHandle {
   readonly totalSize: number;
 }
 
-export interface CachedVideoProps {
+export interface CachedVideoProps extends VideoPlaybackProps {
   source: CachedVideoSource;
   /**
    * Full passthrough of `get()` options for the underlying download —
@@ -91,6 +92,10 @@ interface NativeProps {
   paused: boolean;
   controls: boolean;
   resizeMode: string;
+  muted?: boolean;
+  loop?: boolean;
+  volume?: number;
+  rate?: number;
   style?: ViewStyle;
   onLoad?: (e: NativeSyntheticEvent<{ duration: number }>) => void;
   onProgress?: (
@@ -137,6 +142,10 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
       onProgress,
       onEnd,
       onPlaybackStateChanged,
+      muted,
+      loop,
+      volume,
+      rate,
     },
     ref,
   ) {
@@ -290,6 +299,10 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
         paused={paused}
         controls={controls}
         resizeMode={resizeMode}
+        muted={muted}
+        loop={loop}
+        volume={volume}
+        rate={rate}
         style={[styles.default, style]}
         onLoad={handleLoad}
         onProgress={handleProgress}
