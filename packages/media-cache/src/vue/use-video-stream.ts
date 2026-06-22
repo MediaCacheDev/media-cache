@@ -20,6 +20,8 @@ export interface VideoStreamOptions {
   prefetchBytes?: number;
   /** Seconds of video to prefetch before playback starts. Ignored when prefetchBytes is set. */
   prefetchSeconds?: number;
+  /** Seconds of video to keep buffered ahead of the playhead (sliding fetch-ahead window). Falls back to cache.videoPrefetch.fetchAheadSeconds. */
+  fetchAheadSeconds?: number;
   /** Download mode: 'progressive' streams sequentially, 'full' downloads entire file. */
   downloadMode?: "progressive" | "full";
   pauseOnPause?: boolean;
@@ -118,6 +120,7 @@ export function useVideoStream(
       cacheInterval: options.cacheInterval,
       prefetchBytes: options.prefetchBytes,
       prefetchSeconds: options.prefetchSeconds,
+      fetchAheadSeconds: options.fetchAheadSeconds,
       downloadMode: options.downloadMode,
       pauseOnPause: options.pauseOnPause,
       retry: options.retry,

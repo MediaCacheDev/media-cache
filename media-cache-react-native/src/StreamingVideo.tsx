@@ -16,7 +16,7 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
-import type { DownloadMode, CacheStrategy } from './types';
+import type { DownloadMode, CacheStrategy, StreamingSessionOptions } from './types';
 import { applyWebPlaybackProps, type VideoPlaybackProps } from './video-playback';
 
 export interface StreamingVideoSource {
@@ -26,6 +26,20 @@ export interface StreamingVideoSource {
   cacheStrategy?: CacheStrategy;
   /** MIME type for MSE on web (e.g. 'video/mp4; codecs="avc1.42E01E"'). Ignored on native. */
   mimeType?: string;
+  /**
+   * Full streaming option bundle forwarded to `cache.stream()` — the streaming
+   * knobs (`prefetchBytes`/`prefetchSeconds`/`fetchAheadSeconds`/`downloadMode`)
+   * plus the `GetOptions` set (ttl/tags/headers/priority/retry/pinned/strategy)
+   * that makes the streamed video a first-class cache entry. Mirrors the native
+   * `<StreamingVideo>` `source.options`. The convenience fields above
+   * (`downloadMode`/`cacheStrategy`) win when set.
+   */
+  options?: StreamingSessionOptions;
+  /**
+   * Per-call eviction granularity: `'chunk'` or `'video'`. Empty/undefined
+   * inherits the cache-level `videoChunking` default.
+   */
+  evictionGranularity?: 'chunk' | 'video';
 }
 
 export interface StreamingVideoHandle {
@@ -46,6 +60,14 @@ export interface StreamingVideoProps extends VideoPlaybackProps {
   cache?: any;
   paused?: boolean;
   controls?: boolean;
+  /**
+   * When `false`, attach the stream but don't proactively run the fetch-ahead
+   * loop until the user plays (the element's `play` event resumes it). Combine
+   * with `source.options.prefetchSeconds` for "warm head, then idle". Defaults
+   * to `true`. **Web only** — native players pre-buffer per their own load
+   * control, so this is a no-op there.
+   */
+  autoStart?: boolean;
   resizeMode?: 'contain' | 'cover' | 'stretch';
   style?: ViewStyle;
   onLoad?: (data: { duration: number }) => void;
@@ -76,6 +98,7 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
   cache: cacheProp,
   paused = false,
   controls = true,
+  autoStart = true,
   resizeMode = 'contain',
   style,
   onLoad,
@@ -118,6 +141,9 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
 
   const sourceRef = useRef(source);
   sourceRef.current = source;
+
+  const autoStartRef = useRef(autoStart);
+  autoStartRef.current = autoStart;
 
   const onLoadRef = useRef(onLoad);
   onLoadRef.current = onLoad;
@@ -179,11 +205,21 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
         video.style.objectFit = objectFit;
         video.style.backgroundColor = '#000';
 
+        const opts = sourceRef.current.options ?? {};
         const handle = resolvedCache.stream(sourceRef.current.url, {
+          ...opts,
           cacheKey: sourceRef.current.key,
           mimeType,
-          downloadMode: sourceRef.current.downloadMode,
-          strategy: sourceRef.current.cacheStrategy,
+          // Convenience fields win over the bundle when set (mirrors native).
+          ...(sourceRef.current.downloadMode
+            ? { downloadMode: sourceRef.current.downloadMode }
+            : {}),
+          ...(sourceRef.current.cacheStrategy
+            ? { strategy: sourceRef.current.cacheStrategy }
+            : {}),
+          ...(sourceRef.current.evictionGranularity
+            ? { evictionGranularity: sourceRef.current.evictionGranularity }
+            : {}),
         });
 
         playerRef.current = { handle, video };
@@ -206,10 +242,17 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
 
         container.appendChild(video);
 
-        await handle.attach(video);
+        const session = await handle.attach(video);
         if (destroyed) {
           handle.cancel();
           return;
+        }
+
+        // autoStart=false: attached + (optional) prefetch only, no fetch-ahead
+        // loop until the user plays. stopCaching() halts the proactive loop;
+        // the element's `play` event resumes it.
+        if (autoStartRef.current === false) {
+          session?.stopCaching?.();
         }
 
         if (!paused) {

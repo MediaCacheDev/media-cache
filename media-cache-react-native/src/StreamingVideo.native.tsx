@@ -64,6 +64,14 @@ export interface StreamingVideoProps extends VideoPlaybackProps {
   cacheInstanceId?: number;
   paused?: boolean;
   controls?: boolean;
+  /**
+   * Accepted for cross-platform API symmetry with the web `<StreamingVideo>`.
+   * **No-op on native** — ExoPlayer/AVPlayer pre-buffer per their own load
+   * control, so the fetch-ahead window can't be deferred independently of
+   * playback. Use `source.options.prefetchSeconds`/`fetchAheadSeconds` to size
+   * the buffer instead.
+   */
+  autoStart?: boolean;
   resizeMode?: 'contain' | 'cover' | 'stretch';
   style?: ViewStyle;
   onLoad?: (data: { duration: number }) => void;

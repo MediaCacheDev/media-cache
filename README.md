@@ -57,6 +57,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
 - [Video Streaming](#video-streaming)
   - [Web — `cache.stream()` (MSE + Service Worker)](#web--cachestream-mse--service-worker-auto-selected)
   - [Framework video bindings (simple vs streaming)](#framework-video-bindings-simple-vs-streaming)
+  - [Component vs hook — do I need both?](#component-vs-hook--do-i-need-both)
   - [TeeBuffer — Zero-Copy Streaming](#teebuffer--zero-copy-streaming)
 - [HLS & DASH Streaming](#hls--dash-streaming)
 - [Video Prefetch Strategies](#video-prefetch-strategies)
@@ -4182,6 +4183,98 @@ exist for React, Solid, Preact, and Vue. Svelte ships the equivalent stores
 (`createCachedVideoStore` / `createVideoStreamStore`) and Angular the service
 methods. `<CacheBufferBar>` renders a YouTube-style cached-range bar from a
 timeline.
+
+### Component vs hook — do I need both?
+
+**No — they're complementary layers, and you pick *one* per video.** The
+component is built **on top of** the hook (`<StreamingVideo>` literally calls
+`useVideoStream` internally), so:
+
+- **Component only** — the 95% case. Drop it in, pass options as props, done.
+  You never have to touch the hook.
+- **Hook only** — reach for it when you want to render your *own* player UI:
+  custom controls, a `<CacheBufferBar>`, a progress overlay, a non-standard
+  layout, or to call imperative methods on the returned `handle`.
+- **Both at once on the same element** — don't. The component already owns the
+  `<video>` and runs the hook for you; running the hook beside it would fight
+  over the same element.
+
+Same streaming video, two equivalent ways on web:
+
+```tsx
+import { StreamingVideo, useVideoStream } from "media-cache/react";
+
+// (a) Component — batteries included. All streaming knobs are props.
+function Player({ url }) {
+  return (
+    <StreamingVideo
+      source={{ uri: url }}
+      options={{
+        mimeType: 'video/webm; codecs="vp9"',
+        prefetchSeconds: 3,      // warm the head
+        fetchAheadSeconds: 12,   // sliding window ahead of the playhead
+        autoStart: false,        // don't run fetch-ahead until the user plays
+      }}
+      controls
+    />
+  );
+}
+
+// (b) Hook — same engine, but you own the markup (custom UI, controls, …).
+function CustomPlayer({ url }) {
+  const stream = useVideoStream(url, {
+    mimeType: 'video/webm; codecs="vp9"',
+    prefetchSeconds: 3,
+    fetchAheadSeconds: 12,
+    autoStart: false,
+  });
+  return (
+    <div>
+      <video ref={stream.videoRef} />
+      {stream.loading && <Spinner />}
+      <button onClick={() => stream.handle?.play()}>Play</button>
+      <span>phase: {stream.phase}</span>
+    </div>
+  );
+}
+```
+
+> **Per-item vs cache-wide.** `prefetchSeconds` / `prefetchBytes` /
+> `fetchAheadSeconds` / `downloadMode` can all be set per-stream (shown above)
+> *or* defaulted once on the cache via
+> [`videoPrefetch`](#video-prefetch-strategies) — the per-item value wins, and
+> when omitted the stream inherits the cache-level default.
+
+> **React Native has no video hook — use the component.** The RN package
+> (`media-cache-react-native`) exports `<CachedVideo>` / `<StreamingVideo>` but
+> *no* `useVideoStream` / `useCachedVideo`. That's because the RN component owns
+> the player itself (an ExoPlayer / AVPlayer native view, or a `<video>` on
+> react-native-web) — there's no neutral element a hook could hand back. The
+> RN `<StreamingVideo>` accepts the **full** streaming bundle, so you rarely
+> need to go lower:
+>
+> ```tsx
+> import { StreamingVideo } from "media-cache-react-native";
+>
+> <StreamingVideo
+>   source={{
+>     key: "clip-1",
+>     url,
+>     options: { prefetchSeconds: 3, fetchAheadSeconds: 12 },
+>   }}
+>   autoStart={false}   // web only; native players pre-buffer per their load control
+>   controls
+> />
+> ```
+>
+> If you're driving your **own** player on RN (your own ExoPlayer / AVPlayer
+> integration) and just want the cache layer, drop to the raw verbs —
+> `cache.stream(url, opts)` / `cache.get(url, opts)` and the `MediaCache` /
+> `Handle` API — instead of the component.
+
+**Bottom line:** the component alone is always sufficient; the hook is never
+*required* — it exists (web only) for custom-UI cases, and on RN it doesn't
+exist at all.
 
 ---
 
