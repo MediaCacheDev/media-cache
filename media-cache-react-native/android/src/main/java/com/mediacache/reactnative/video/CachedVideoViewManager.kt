@@ -78,6 +78,11 @@ class CachedVideoViewManager : SimpleViewManager<CachedVideoView>() {
         view.setPlaybackRate(rate)
     }
 
+    @ReactProp(name = "reportCacheProgress")
+    fun setReportCacheProgress(view: CachedVideoView, report: Boolean) {
+        view.setReportCacheProgress(report)
+    }
+
     override fun getCommandsMap(): Map<String, Int> = mapOf("seekTo" to 1)
 
     override fun receiveCommand(view: CachedVideoView, commandId: String, args: ReadableArray?) {
@@ -93,6 +98,7 @@ class CachedVideoViewManager : SimpleViewManager<CachedVideoView>() {
         return MapBuilder.builder<String, Any>()
             .put("onLoad", MapBuilder.of("registrationName", "onLoad"))
             .put("onProgress", MapBuilder.of("registrationName", "onProgress"))
+            .put("onCacheProgress", MapBuilder.of("registrationName", "onCacheProgress"))
             .put("onEnd", MapBuilder.of("registrationName", "onEnd"))
             .put("onPlaybackStateChanged", MapBuilder.of("registrationName", "onPlaybackStateChanged"))
             .build()

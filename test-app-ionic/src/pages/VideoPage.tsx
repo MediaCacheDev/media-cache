@@ -9,7 +9,13 @@ import {
   IonChip,
 } from '@ionic/react';
 import { MediaCache } from 'capacitor-media-cache';
-import type { CacheStats, ByteRange, VideoDownloadMode, VideoPlaybackEvent } from 'capacitor-media-cache';
+import type {
+  CacheStats,
+  ByteRange,
+  VideoDownloadMode,
+  VideoPlaybackEvent,
+  VideoCacheProgressEvent,
+} from 'capacitor-media-cache';
 import { useCacheId } from '../App';
 import { DemoConfig } from '../config';
 
@@ -60,57 +66,59 @@ const VideoPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const playerRef = useRef<any>(null);
 
-  // Listen for playback events
+  // Listen for playback + cache-progress events
   useEffect(() => {
     let removed = false;
-    let removeFn: (() => Promise<void>) | null = null;
+    const removeFns: Array<() => Promise<void>> = [];
+    const track = (p: Promise<{ remove: () => Promise<void> }>) => {
+      p.then((handle) => {
+        if (removed) handle.remove();
+        else removeFns.push(handle.remove);
+      });
+    };
 
-    MediaCache.addListener('videoPlaybackEvent', (event: VideoPlaybackEvent) => {
-      if (event.error) {
-        setError(event.error);
-        setPlaying(false);
-        return;
-      }
-      if (event.currentTime !== undefined) setCurrentTime(event.currentTime);
-      if (event.duration !== undefined && event.duration > 0) setDuration(event.duration);
-      if (event.isPlaying !== undefined) setPlaying(event.isPlaying);
-    }).then((handle) => {
-      if (removed) {
-        handle.remove();
-      } else {
-        removeFn = handle.remove;
-      }
-    });
+    track(
+      MediaCache.addListener('videoPlaybackEvent', (event: VideoPlaybackEvent) => {
+        if (event.error) {
+          setError(event.error);
+          setPlaying(false);
+          return;
+        }
+        if (event.currentTime !== undefined) setCurrentTime(event.currentTime);
+        if (event.duration !== undefined && event.duration > 0) setDuration(event.duration);
+        if (event.isPlaying !== undefined) setPlaying(event.isPlaying);
+      }),
+    );
+
+    // Push-driven cache progress (cached bytes / percent / byte ranges) for the
+    // buffer bar — replaces the old getBufferedRanges()/getTotalSize() polling.
+    track(
+      MediaCache.addListener('videoCacheProgress', (event: VideoCacheProgressEvent) => {
+        let total = event.totalSize;
+        if (total <= 0 && event.ranges.length > 0) {
+          total = Math.max(...event.ranges.map((r: ByteRange) => r.end));
+        }
+        if (total > 0) setTotalSize(total);
+        setBufferedRanges(event.ranges);
+      }),
+    );
 
     return () => {
       removed = true;
-      removeFn?.();
+      removeFns.forEach((fn) => fn());
     };
   }, []);
 
-  // Poll cache stats — use the actual URL as the cache key (matches native player)
+  // Poll cache-wide stats only (cheap) — per-video ranges come from the push event.
   useEffect(() => {
-    const key = cacheKey || DemoConfig.VIDEO_URL;
     const refresh = async () => {
       try {
-        const [s, sz, br] = await Promise.all([
-          MediaCache.getStats({ cacheId }),
-          MediaCache.getTotalSize({ cacheId, key }),
-          MediaCache.getBufferedRanges({ cacheId, key }),
-        ]);
-        setStats(s);
-        // Fall back to max cached range end when totalSize is unknown
-        let total = sz.size;
-        if (total <= 0 && br.ranges.length > 0) {
-          total = Math.max(...br.ranges.map((r: ByteRange) => r.end));
-        }
-        setTotalSize(total);
-        setBufferedRanges(br.ranges);
+        setStats(await MediaCache.getStats({ cacheId }));
       } catch {}
     };
     const interval = setInterval(refresh, 500);
     return () => clearInterval(interval);
-  }, [cacheId, cacheKey]);
+  }, [cacheId]);
 
   const handlePlay = useCallback(async () => {
     if (playerId) {

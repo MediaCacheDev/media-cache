@@ -1012,6 +1012,18 @@ export interface MediaCachePlugin {
   ): Promise<{ remove: () => Promise<void> }>;
 
   /**
+   * Listen for **cache** progress on a streaming player — cached bytes /
+   * percent / byte `ranges`, distinct from `videoPlaybackEvent` (which reports
+   * playback position). Use the `ranges` with `mapBytesToTimeline()` to draw a
+   * cached-range buffer bar. Emitted on web, Android, and iOS for streaming
+   * players (`mode: 'stream'`).
+   */
+  addListener(
+    eventName: 'videoCacheProgress',
+    listenerFunc: (event: VideoCacheProgressEvent) => void,
+  ): Promise<{ remove: () => Promise<void> }>;
+
+  /**
    * Listen for cache lifecycle events. Pair with [on] to register the
    * specific [EventType]s you care about — `on()` installs the native-side
    * filter (one C++ callback per type, refcounted across JS subscribers),
@@ -1047,4 +1059,22 @@ export interface VideoPlaybackEvent {
   isPlaying?: boolean;
   cacheKey?: string;
   error?: string;
+}
+
+/**
+ * **Cache** progress for a streaming player (mirrors the web `cacheProgress`
+ * event). Use `ranges` + `totalSize` with `mapBytesToTimeline()` to render a
+ * cached-range buffer bar.
+ */
+export interface VideoCacheProgressEvent {
+  playerId: string;
+  /** Total bytes cached so far across all ranges. */
+  cachedBytes: number;
+  /** Resource size in bytes (0 if not yet known). */
+  totalSize: number;
+  /** Cached percentage (0–100). */
+  percent: number;
+  /** Cached byte ranges `[{ start, end }]` (end exclusive). */
+  ranges: ByteRange[];
+  cacheKey?: string;
 }

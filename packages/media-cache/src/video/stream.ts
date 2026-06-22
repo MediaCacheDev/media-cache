@@ -111,8 +111,10 @@ export function createStream(
       listeners.set(type, set);
     }
     set.add(listener as Listener);
+    if (type === "cacheProgress") syncCacheProgressForwarder();
     return () => {
       listeners.get(type)?.delete(listener as Listener);
+      if (type === "cacheProgress") syncCacheProgressForwarder();
     };
   }
   function emit<K extends keyof StreamEventMap>(
@@ -208,6 +210,25 @@ export function createStream(
   let attachedVideo: HTMLVideoElement | null = null;
   const playbackCleanups: Array<() => void> = [];
 
+  // Lazily forward the attached MSE session's `cacheProgress` onto the handle
+  // only while a handle subscriber actually wants it. Without this, the
+  // internal forwarder would keep the session computing buffered ranges every
+  // cache-loop tick even when no consumer is listening. Other (low-frequency)
+  // events are forwarded unconditionally in `attach()`.
+  let vsCacheProgressUnsub: (() => void) | null = null;
+  function syncCacheProgressForwarder(): void {
+    const wanted =
+      (listeners.get("cacheProgress")?.size ?? 0) > 0 && attachedSession != null;
+    if (wanted && !vsCacheProgressUnsub) {
+      vsCacheProgressUnsub = attachedSession!.on("cacheProgress", (e) =>
+        emit("cacheProgress", e),
+      );
+    } else if (!wanted && vsCacheProgressUnsub) {
+      vsCacheProgressUnsub();
+      vsCacheProgressUnsub = null;
+    }
+  }
+
   // Mirror the bound element's transport events onto the handle so a single
   // `handle.on(...)` is a superset of the old `MsePlayer.on` — works on both
   // the MSE and SW/native paths since both end up with a real `<video>`.
@@ -290,8 +311,9 @@ export function createStream(
     // Forward MSE session events onto the handle so `stream.on(...)` keeps
     // working through playback (the payloads are structurally identical).
     // Registered before attachTo()/startCaching() so no phase transition is
-    // missed by a handle subscriber.
-    vs.on("cacheProgress", (e) => emit("cacheProgress", e));
+    // missed by a handle subscriber. `cacheProgress` is forwarded lazily (only
+    // while a subscriber exists) via syncCacheProgressForwarder().
+    attachedSession = vs;
     vs.on("complete", (e) => emit("complete", e));
     vs.on("error", (e) => emit("error", e));
     vs.on("seekStart", (e) => emit("seekStart", { type: "seekStart", timeMs: e.timeMs }));
@@ -300,10 +322,10 @@ export function createStream(
     vs.on("prefetchReady", (e) =>
       emit("prefetchReady", { type: "prefetchReady", cachedBytes: e.cachedBytes, totalSize: e.totalSize }),
     );
+    syncCacheProgressForwarder();
 
     await vs.attachTo(video);
     vs.startCaching();
-    attachedSession = vs;
     // Feed-aware seeking + stall recovery (the createMsePlayer robustness).
     controller = createPlaybackController(video, {
       session: vs,
@@ -322,6 +344,8 @@ export function createStream(
     controller = null;
     for (const c of playbackCleanups) c();
     playbackCleanups.length = 0;
+    vsCacheProgressUnsub?.();
+    vsCacheProgressUnsub = null;
     attachedSession?.destroy();
     attachedSession = null;
     if (attachedVideo) {

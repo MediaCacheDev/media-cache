@@ -16,7 +16,12 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
-import type { DownloadMode, CacheStrategy, StreamingSessionOptions } from './types';
+import type {
+  DownloadMode,
+  CacheStrategy,
+  StreamingSessionOptions,
+  VideoCacheProgressEvent,
+} from './types';
 import { applyWebPlaybackProps, type VideoPlaybackProps } from './video-playback';
 
 export interface StreamingVideoSource {
@@ -71,10 +76,18 @@ export interface StreamingVideoProps extends VideoPlaybackProps {
   resizeMode?: 'contain' | 'cover' | 'stretch';
   style?: ViewStyle;
   onLoad?: (data: { duration: number }) => void;
+  /** **Playback** progress (playhead + buffered duration). For **cache**
+   * progress (byte ranges) use {@link onCacheProgress}. */
   onProgress?: (data: {
     currentTime: number;
     playableDuration: number;
   }) => void;
+  /**
+   * **Cache** progress push event — cached bytes / percent / byte `ranges`.
+   * Forwarded from the web `cacheProgress` event. Use with
+   * `mapBytesToTimeline()` + `<CacheBufferBar>` for a cached-range bar.
+   */
+  onCacheProgress?: (data: VideoCacheProgressEvent) => void;
   onEnd?: () => void;
   onPlaybackStateChanged?: (data: { isPlaying: boolean }) => void;
 }
@@ -103,6 +116,7 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
   style,
   onLoad,
   onProgress,
+  onCacheProgress,
   onEnd,
   onPlaybackStateChanged,
   muted,
@@ -149,6 +163,8 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
   onLoadRef.current = onLoad;
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
+  const onCacheProgressRef = useRef(onCacheProgress);
+  onCacheProgressRef.current = onCacheProgress;
   const onEndRef = useRef(onEnd);
   onEndRef.current = onEnd;
   const onPlaybackStateRef = useRef(onPlaybackStateChanged);
@@ -234,6 +250,19 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
         handle.on('pause', () => onPlaybackStateRef.current?.({ isPlaying: false }));
         handle.on('ended', () => onEndRef.current?.());
         handle.on('complete', () => onEndRef.current?.());
+
+        // Cache progress (byte ranges) — only subscribe when a consumer wants
+        // it, so the underlying session doesn't compute ranges needlessly.
+        if (onCacheProgressRef.current) {
+          handle.on('cacheProgress', (evt: any) => {
+            onCacheProgressRef.current?.({
+              cachedBytes: evt.cachedBytes,
+              totalSize: evt.totalSize,
+              percent: evt.percent,
+              ranges: evt.ranges ?? [],
+            });
+          });
+        }
 
         // Fire onLoad when metadata is available
         video.addEventListener('loadedmetadata', () => {

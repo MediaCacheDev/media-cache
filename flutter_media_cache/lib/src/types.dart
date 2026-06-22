@@ -960,6 +960,27 @@ class ByteRange {
   int get length => end - start;
 }
 
+/// Cache-progress snapshot delivered by [MediaCache.cacheProgressStream] — the
+/// cached byte [ranges] plus totals, mirroring the web `cacheProgress` event so
+/// a buffer bar can be driven identically across platforms.
+class CacheProgress {
+  final String key;
+  final int cachedBytes;
+  final int totalSize;
+
+  /// 0–100.
+  final double percent;
+  final List<ByteRange> ranges;
+
+  const CacheProgress({
+    required this.key,
+    required this.cachedBytes,
+    required this.totalSize,
+    required this.percent,
+    required this.ranges,
+  });
+}
+
 
 // ── DownloadHandle & live state ─────────────────────────────────────────
 

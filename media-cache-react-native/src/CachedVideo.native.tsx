@@ -30,7 +30,12 @@ import {
   type ViewStyle,
   type NativeSyntheticEvent,
 } from 'react-native';
-import type { DownloadMode, CacheStrategy, GetOptions } from './types';
+import type {
+  DownloadMode,
+  CacheStrategy,
+  GetOptions,
+  VideoCacheProgressEvent,
+} from './types';
 import NativeMediaCache from './NativeMediaCache';
 import type { VideoPlaybackProps } from './video-playback';
 
@@ -72,10 +77,19 @@ export interface CachedVideoProps extends VideoPlaybackProps {
   resizeMode?: 'contain' | 'cover' | 'stretch';
   style?: ViewStyle;
   onLoad?: (data: { duration: number }) => void;
+  /** **Playback** progress (playhead + buffered duration). For **cache**
+   * progress use {@link onCacheProgress}. */
   onProgress?: (data: {
     currentTime: number;
     playableDuration: number;
   }) => void;
+  /**
+   * **Cache** (download) progress push event. Since the simple tier downloads
+   * the whole file before playback, `ranges` is a single contiguous
+   * `[{ start: 0, end: cachedBytes }]` that grows to `totalSize`. Mirrors the
+   * web `cacheProgress` shape for a consistent buffer-bar API.
+   */
+  onCacheProgress?: (data: VideoCacheProgressEvent) => void;
   onEnd?: () => void;
   onPlaybackStateChanged?: (data: { isPlaying: boolean }) => void;
 }
@@ -140,6 +154,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
       style,
       onLoad,
       onProgress,
+      onCacheProgress,
       onEnd,
       onPlaybackStateChanged,
       muted,
@@ -245,6 +260,41 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
         cancelGet = null;
       };
     }, [source.key, source.url, source.cacheStrategy, options, provider]);
+
+    // Cache (download) progress: the simple tier caches on the JS side via
+    // `backend.get()`, so there's no native cache-write stream to listen to —
+    // forward per-key `downloadProgress` instead, synthesizing the single
+    // contiguous byte range that download-then-play produces.
+    useEffect(() => {
+      if (!onCacheProgress) return;
+      const backend = resolveBackend(provider);
+      if (!backend || typeof backend.on !== 'function') return;
+      const unsub = backend.on('downloadProgress', (e: any) => {
+        if (e?.key !== source.key) return;
+        const totalSize =
+          totalSizeRef.current > 0
+            ? totalSizeRef.current
+            : typeof e.sizeBytes === 'number'
+              ? e.sizeBytes
+              : 0;
+        const percent = typeof e.percent === 'number' ? e.percent : 0;
+        const cachedBytes =
+          totalSize > 0 ? Math.round((percent / 100) * totalSize) : 0;
+        onCacheProgress({
+          cachedBytes,
+          totalSize,
+          percent,
+          ranges: cachedBytes > 0 ? [{ start: 0, end: cachedBytes }] : [],
+        });
+      });
+      return () => {
+        try {
+          unsub?.();
+        } catch {
+          /* ignore */
+        }
+      };
+    }, [onCacheProgress, provider, source.key]);
 
     const handleLoad = useCallback(
       (e: NativeSyntheticEvent<{ duration: number }>) => {

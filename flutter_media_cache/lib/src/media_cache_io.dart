@@ -1450,6 +1450,41 @@ class MediaCache {
     return controller.stream;
   }
 
+  /// Push subscription for **cache** progress on a streamed/cached [key],
+  /// enriched with the cached byte [ranges]. Turns the pull
+  /// `bufferedRanges`/`getEntry` API into a stream so a "bring-your-own player"
+  /// app can drive a buffer bar without polling. Built on [eventStream] filtered
+  /// to per-key download progress; each event pulls the current ranges + total
+  /// size and is de-duped on cached bytes. Mirrors the web `cacheProgress`
+  /// event shape.
+  Stream<CacheProgress> cacheProgressStream(
+    String key, {
+    Duration interval = const Duration(milliseconds: 250),
+  }) {
+    _checkDisposed();
+    int lastCached = -1;
+    return eventStream(interval: interval)
+        .where((e) => e.type == EventType.downloadProgress && e.key == key)
+        .asyncMap<CacheProgress?>((e) async {
+          final entry = await getEntry(key);
+          final cached = entry?.cachedBytes ?? e.bytesReceived;
+          if (cached == lastCached) return null;
+          lastCached = cached;
+          final total = (entry != null && entry.totalSize > 0)
+              ? entry.totalSize
+              : await getTotalSize(key);
+          return CacheProgress(
+            key: key,
+            cachedBytes: cached,
+            totalSize: total,
+            percent: total > 0 ? (cached / total) * 100.0 : 0.0,
+            ranges: await bufferedRanges(key),
+          );
+        })
+        .where((p) => p != null)
+        .cast<CacheProgress>();
+  }
+
   /// Watch a URL as a reactive [Stream] of [CachedMediaState].
   ///
   /// Emits an initial loading snapshot, then a resolved snapshot once the

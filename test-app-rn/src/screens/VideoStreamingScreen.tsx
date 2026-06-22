@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -7,11 +7,16 @@ import {
   ScrollView,
   Platform,
 } from 'react-native';
-import { StreamingVideo } from 'media-cache-react-native';
+import {
+  StreamingVideo,
+  CacheBufferBar,
+  mapBytesToTimeline,
+} from 'media-cache-react-native';
 import type {
   StreamingVideoSource,
   StreamingVideoHandle,
   DownloadMode,
+  VideoCacheProgressEvent,
 } from 'media-cache-react-native';
 import { useCacheBackend, type BackendCacheStats } from 'media-cache/react-native';
 import { DemoConfig } from '../cache-context';
@@ -53,55 +58,19 @@ export function VideoStreamingScreen() {
     downloadMode: strategy,
   };
 
-  // Poll cache stats + buffered ranges
+  // Poll cache-wide stats only (cheap). Per-video cache progress now arrives via
+  // the <StreamingVideo onCacheProgress> push event below — no polling, no
+  // platform-branched getBufferedRanges()/getTotalSize() calls.
   useEffect(() => {
     const refresh = async () => {
       try {
         setStats(await cache.stats());
       } catch {}
-
-      let ranges: ByteRange[] = [];
-      let total = 0;
-
-      if (Platform.OS === 'web') {
-        // On web, get ranges from the StreamingVideo handle via the video ref
-        const handle = videoRef.current;
-        if (handle) {
-          try { ranges = await handle.getBufferedRanges(); } catch {}
-          try { total = handle.totalSize; } catch {}
-        }
-      } else {
-        // On native, query the native SDK directly.
-        // Android CacheDataSource stores under the URL; iOS CachedVideoResourceLoader
-        // creates a StreamingSession keyed by source.key.
-        const nativeKey = Platform.OS === 'android' ? DemoConfig.VIDEO_URL : CACHE_KEY;
-        try {
-          if (cache.getBufferedRanges) {
-            ranges = await cache.getBufferedRanges(nativeKey);
-            if (isActive) console.log('[VideoDebug] ranges:', JSON.stringify(ranges).slice(0, 200), 'len:', ranges?.length);
-          }
-        } catch (e: any) {
-          console.error('[VideoDebug] getBufferedRanges error:', e?.message);
-        }
-        try {
-          if (cache.getTotalSize) {
-            total = await cache.getTotalSize(nativeKey);
-            if (isActive) console.log('[VideoDebug] totalSize:', total);
-          }
-        } catch (e: any) {
-          console.error('[VideoDebug] getTotalSize error:', e?.message);
-        }
-      }
-
-      setBufferedRanges(ranges);
-      if (total > 0) setTotalSize(total);
-      const cb = ranges.reduce((acc, r) => acc + (r.end - r.start), 0);
-      setCachedBytes(cb);
     };
     refresh();
     const interval = setInterval(refresh, 500);
     return () => clearInterval(interval);
-  }, [cache, isActive]);
+  }, [cache]);
 
   const onLoad = useCallback((data: { duration: number }) => {
     setDuration(data.duration);
@@ -113,6 +82,25 @@ export function VideoStreamingScreen() {
       setCurrentTime(data.currentTime);
     },
     [],
+  );
+
+  // Cache progress (cached bytes / percent / byte ranges) — pushed from native
+  // (Android/iOS) or forwarded from the web stream handle. This is the same
+  // event a real app would drive a buffer bar from.
+  const onCacheProgress = useCallback((data: VideoCacheProgressEvent) => {
+    setBufferedRanges(data.ranges);
+    if (data.totalSize > 0) setTotalSize(data.totalSize);
+    setCachedBytes(data.cachedBytes);
+  }, []);
+
+  // Map cached byte ranges → video-timeline ranges for the shared <CacheBufferBar>.
+  const durationMs = duration * 1000;
+  const timeline = useMemo(
+    () =>
+      totalSize > 0 && durationMs > 0
+        ? mapBytesToTimeline(bufferedRanges, totalSize, durationMs)
+        : [],
+    [bufferedRanges, totalSize, durationMs],
   );
 
   const onPlaybackStateChanged = useCallback(
@@ -215,6 +203,7 @@ export function VideoStreamingScreen() {
             style={styles.video}
             onLoad={onLoad}
             onProgress={onProgress}
+            onCacheProgress={onCacheProgress}
             onPlaybackStateChanged={onPlaybackStateChanged}
           />
         </View>
@@ -225,36 +214,18 @@ export function VideoStreamingScreen() {
         </TouchableOpacity>
       )}
 
-      {/* Cache Buffer Bar */}
+      {/* Cache Buffer Bar — shared <CacheBufferBar> from media-cache-react-native */}
       <View style={styles.bufferBarContainer}>
         <Text style={styles.bufferBarLabel}>Cache Buffer</Text>
-        <View style={styles.bufferBar}>
-          {totalSize > 0 &&
-            bufferedRanges.map((r, i) => {
-              const left = (r.start / totalSize) * 100;
-              const width = ((r.end - r.start) / totalSize) * 100;
-              return (
-                <View
-                  key={i}
-                  style={[
-                    styles.bufferSegment,
-                    {
-                      left: `${left}%` as any,
-                      width: `${Math.min(width, 100 - left)}%` as any,
-                    },
-                  ]}
-                />
-              );
-            })}
-          {duration > 0 && (
-            <View
-              style={[
-                styles.playheadMarker,
-                { left: `${(currentTime / duration) * 100}%` as any },
-              ]}
-            />
-          )}
-        </View>
+        <CacheBufferBar
+          timeline={timeline}
+          durationMs={durationMs}
+          currentTimeMs={currentTime * 1000}
+          height={24}
+          trackColor="#333"
+          bufferedColor="rgba(76,175,80,0.7)"
+          playheadColor="#fff"
+        />
         <View style={styles.bufferBarFooter}>
           <Text style={styles.bufferBarStat}>{formatBytes(cachedBytes)} cached</Text>
           <Text style={styles.bufferBarStat}>{cachedPercent.toFixed(1)}%</Text>
@@ -452,27 +423,6 @@ const styles = StyleSheet.create({
   // Buffer bar
   bufferBarContainer: { marginBottom: 12 },
   bufferBarLabel: { fontSize: 12, color: '#aaa', marginBottom: 4 },
-  bufferBar: {
-    height: 24,
-    backgroundColor: '#333',
-    borderRadius: 4,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  bufferSegment: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(76,175,80,0.7)',
-    borderRadius: 4,
-  },
-  playheadMarker: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: 2,
-    backgroundColor: '#fff',
-  },
   bufferBarFooter: {
     flexDirection: 'row',
     justifyContent: 'space-between',

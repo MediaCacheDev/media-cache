@@ -22,7 +22,12 @@ import {
   type ViewStyle,
   type NativeSyntheticEvent,
 } from 'react-native';
-import type { DownloadMode, CacheStrategy, StreamingSessionOptions } from './types';
+import type {
+  DownloadMode,
+  CacheStrategy,
+  StreamingSessionOptions,
+  VideoCacheProgressEvent,
+} from './types';
 import { serializeStreamOptions } from './MediaCache';
 import NativeMediaCache from './NativeMediaCache';
 import type { VideoPlaybackProps } from './video-playback';
@@ -75,10 +80,18 @@ export interface StreamingVideoProps extends VideoPlaybackProps {
   resizeMode?: 'contain' | 'cover' | 'stretch';
   style?: ViewStyle;
   onLoad?: (data: { duration: number }) => void;
+  /** **Playback** progress (playhead + buffered duration). For **cache**
+   * progress (cached bytes / byte ranges) use {@link onCacheProgress}. */
   onProgress?: (data: {
     currentTime: number;
     playableDuration: number;
   }) => void;
+  /**
+   * **Cache** progress push event — cached bytes / percent / byte `ranges`,
+   * mirroring the web `cacheProgress`. Use with `mapBytesToTimeline()` +
+   * `<CacheBufferBar>` to render a cached-range bar without polling.
+   */
+  onCacheProgress?: (data: VideoCacheProgressEvent) => void;
   onEnd?: () => void;
   onPlaybackStateChanged?: (data: { isPlaying: boolean }) => void;
 }
@@ -101,6 +114,8 @@ interface NativeProps {
   loop?: boolean;
   volume?: number;
   rate?: number;
+  /** Gate native cache-progress polling/emission to when JS is listening. */
+  reportCacheProgress?: boolean;
   style?: ViewStyle;
   onLoad?: (e: NativeSyntheticEvent<{ duration: number }>) => void;
   onProgress?: (
@@ -108,6 +123,9 @@ interface NativeProps {
       currentTime: number;
       playableDuration: number;
     }>,
+  ) => void;
+  onCacheProgress?: (
+    e: NativeSyntheticEvent<VideoCacheProgressEvent>,
   ) => void;
   onEnd?: (e: NativeSyntheticEvent<{}>) => void;
   onPlaybackStateChanged?: (
@@ -144,6 +162,7 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
       style,
       onLoad,
       onProgress,
+      onCacheProgress,
       onEnd,
       onPlaybackStateChanged,
       muted,
@@ -252,6 +271,17 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
       [onProgress],
     );
 
+    const handleCacheProgress = useCallback(
+      (e: NativeSyntheticEvent<VideoCacheProgressEvent>) => {
+        const ev = e.nativeEvent;
+        if (typeof ev.totalSize === 'number' && ev.totalSize > 0) {
+          totalSizeRef.current = ev.totalSize;
+        }
+        onCacheProgress?.(ev);
+      },
+      [onCacheProgress],
+    );
+
     const handleEnd = useCallback(
       (_e: NativeSyntheticEvent<{}>) => {
         onEnd?.();
@@ -279,9 +309,11 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
         loop={loop}
         volume={volume}
         rate={rate}
+        reportCacheProgress={!!onCacheProgress}
         style={[styles.default, style]}
         onLoad={handleLoad}
         onProgress={handleProgress}
+        onCacheProgress={onCacheProgress ? handleCacheProgress : undefined}
         onEnd={handleEnd}
         onPlaybackStateChanged={handlePlaybackState}
       />

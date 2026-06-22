@@ -1081,10 +1081,13 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             let playerId = self.genId("player")
             self.playerTouchEnabled[playerId] = true
 
+            // Track cached bytes across ticks so cache-progress is only emitted
+            // when it actually advances (mirrors the web subscriber-gating).
+            var lastCachedBytes: Int64 = -1
             let timeToken = player.addPeriodicTimeObserver(
                 forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
                 queue: .main
-            ) { [weak self, weak player] time in
+            ) { [weak self, weak player, weak cache] time in
                 guard let self = self, let player = player else { return }
                 let ct = time.seconds.isNaN ? 0 : time.seconds
                 let dur = player.currentItem?.duration.seconds ?? 0
@@ -1096,6 +1099,28 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     "isPlaying": player.rate > 0,
                     "cacheKey": cacheKey,
                 ])
+
+                // Cache progress (byte ranges) — streaming tier only; the
+                // download tier plays a finished local file with no live cache.
+                if !isDownload, let cache = cache,
+                   let entry = cache.getEntry(for: cacheKey) {
+                    let cached = entry.cachedBytes
+                    if cached != lastCachedBytes {
+                        lastCachedBytes = cached
+                        let total = entry.totalSize
+                        let ranges = cache.bufferedRanges(for: cacheKey).map {
+                            ["start": $0.start, "end": $0.end]
+                        }
+                        self.notifyListeners("videoCacheProgress", data: [
+                            "playerId": playerId,
+                            "cachedBytes": cached,
+                            "totalSize": total,
+                            "percent": total > 0 ? (Double(cached) / Double(total)) * 100.0 : 0.0,
+                            "ranges": ranges,
+                            "cacheKey": cacheKey,
+                        ])
+                    }
+                }
             }
 
             let statusObs = playerItem.observe(\.status, options: [.new]) { [weak self, weak player] item, _ in

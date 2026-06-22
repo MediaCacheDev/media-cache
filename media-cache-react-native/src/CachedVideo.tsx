@@ -15,7 +15,12 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
-import type { DownloadMode, CacheStrategy, GetOptions } from './types';
+import type {
+  DownloadMode,
+  CacheStrategy,
+  GetOptions,
+  VideoCacheProgressEvent,
+} from './types';
 import { applyWebPlaybackProps, type VideoPlaybackProps } from './video-playback';
 
 export interface CachedVideoSource {
@@ -56,10 +61,18 @@ export interface CachedVideoProps extends VideoPlaybackProps {
   resizeMode?: 'contain' | 'cover' | 'stretch';
   style?: ViewStyle;
   onLoad?: (data: { duration: number }) => void;
+  /** **Playback** progress (playhead + buffered duration). For **cache**
+   * progress use {@link onCacheProgress}. */
   onProgress?: (data: {
     currentTime: number;
     playableDuration: number;
   }) => void;
+  /**
+   * **Cache** (download) progress push event. Forwarded from the `get()`
+   * handle; `ranges` is the single contiguous `[{ start: 0, end: cachedBytes }]`
+   * that download-then-play produces. Mirrors the web `cacheProgress` shape.
+   */
+  onCacheProgress?: (data: VideoCacheProgressEvent) => void;
   onEnd?: () => void;
   onPlaybackStateChanged?: (data: { isPlaying: boolean }) => void;
 }
@@ -88,6 +101,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(funct
   style,
   onLoad,
   onProgress,
+  onCacheProgress,
   onEnd,
   onPlaybackStateChanged,
   muted,
@@ -137,6 +151,8 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(funct
   onLoadRef.current = onLoad;
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
+  const onCacheProgressRef = useRef(onCacheProgress);
+  onCacheProgressRef.current = onCacheProgress;
   const onEndRef = useRef(onEnd);
   onEndRef.current = onEnd;
   const onPlaybackStateRef = useRef(onPlaybackStateChanged);
@@ -170,6 +186,19 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(funct
         });
         if (handle && typeof handle.cancel === 'function') {
           cancelGet = handle.cancel;
+        }
+        // Forward download progress as cache progress (single contiguous range).
+        if (onCacheProgressRef.current && handle && typeof handle.onChange === 'function') {
+          handle.onChange((st: any) => {
+            const totalSize = st?.totalBytes ?? 0;
+            const cachedBytes = st?.bytesReceived ?? 0;
+            onCacheProgressRef.current?.({
+              cachedBytes,
+              totalSize,
+              percent: totalSize > 0 ? (cachedBytes / totalSize) * 100 : 0,
+              ranges: cachedBytes > 0 ? [{ start: 0, end: cachedBytes }] : [],
+            });
+          });
         }
         const result = await handle;
         if (destroyed) return;

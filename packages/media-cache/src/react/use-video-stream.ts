@@ -39,12 +39,19 @@ export interface VideoStreamOptions {
   /** Automatically start caching + attach when the URL changes. Defaults to true. */
   autoStart?: boolean;
   /**
-   * Opt-in cache-progress callback. The hook subscribes to `cacheProgress`
-   * **only** when this is provided — progress is otherwise never computed or
+   * Opt-in **cache**-progress callback (cached bytes / percent / byte `ranges`).
+   * The hook subscribes to `cacheProgress` **only** when this (or the
+   * `onProgress` alias) is provided — progress is otherwise never computed or
    * returned as reactive state (avoids per-tick re-renders). For reactive
    * progress, subscribe via the returned `handle` (`handle.on('cacheProgress',
    * …)`) or drive your own state from this callback.
+   *
+   * Prefer `onCacheProgress` for cross-platform clarity: on React Native the
+   * `<StreamingVideo onProgress>` prop reports **playback** position, whereas on
+   * web it reports cache progress. `onCacheProgress` always means cache.
    */
+  onCacheProgress?: (e: StreamCacheProgressEvent) => void;
+  /** Alias of {@link onCacheProgress}. */
   onProgress?: (e: StreamCacheProgressEvent) => void;
 }
 
@@ -132,7 +139,7 @@ export function useVideoStream(
   const videoElRef = useRef<HTMLVideoElement | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
   const autoStart = options.autoStart !== false;
-  const onProgress = options.onProgress;
+  const onProgress = options.onCacheProgress ?? options.onProgress;
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
 

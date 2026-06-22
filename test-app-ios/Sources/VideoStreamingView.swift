@@ -16,6 +16,7 @@ struct VideoStreamingView: View {
     @State private var cachedBytes: Int64 = 0
     @State private var resolvedContentLength: Int64 = -1
     @State private var downloadMode: VideoDownloadMode = .progressive
+    @State private var progressCancellable: Cancellable?
 
     private let ticker = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
 
@@ -35,7 +36,12 @@ struct VideoStreamingView: View {
             }
             .navigationTitle("Video")
         }
-        .onDisappear { tearDown() }
+        .onAppear { subscribeCacheProgress() }
+        .onDisappear {
+            tearDown()
+            progressCancellable?()
+            progressCancellable = nil
+        }
         .onReceive(ticker) { _ in updateState() }
         .onChange(of: downloadMode) { _ in
             tearDown()
@@ -281,14 +287,21 @@ struct VideoStreamingView: View {
 
         cacheStats = cache.stats
         cachedEntries = cache.entries
+        // Cached ranges / bytes / total size now arrive via the push
+        // subscription in subscribeCacheProgress() — no per-tick polling.
+    }
 
+    private func subscribeCacheProgress() {
+        guard progressCancellable == nil else { return }
         let key = DemoConfig.videoURL.absoluteString
-        cachedRanges = cache.bufferedRanges(for: key)
-        cachedBytes = cachedRanges.reduce(0) { $0 + $1.length }
-
-        if let asset = player.currentItem?.asset as? AVURLAsset,
-           let delegate = MediaCache.resourceLoaderDelegate(for: asset) {
-            resolvedContentLength = delegate.contentLength
+        // Push-driven cache progress (cached bytes / percent / byte ranges) for
+        // the buffer bar — mirrors the web `cacheProgress` event.
+        progressCancellable = cache.onCacheProgress(for: key) { progress in
+            DispatchQueue.main.async {
+                cachedRanges = progress.ranges
+                cachedBytes = progress.cachedBytes
+                if progress.totalSize > 0 { resolvedContentLength = progress.totalSize }
+            }
         }
     }
 }

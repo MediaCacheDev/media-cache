@@ -130,15 +130,29 @@ export interface CacheBufferBarProps {
 }
 
 /**
- * Renders a YouTube-style buffer bar showing cached byte ranges
- * mapped to video timeline positions.
+ * Renders a YouTube-style buffer bar showing cached byte ranges mapped to
+ * video timeline positions. Pure presentational — it subscribes to nothing;
+ * you build `timeline` from the stream's cached byte ranges.
+ *
+ * Get the ranges from `createVideoStream`'s `onProgress` (`cacheProgress`)
+ * callback (or `stream.handle()?.getBufferedRanges()`), then map them with
+ * `mapBytesToTimeline()` from `media-cache/video`:
  *
  * ```tsx
- * <CacheBufferBar
- *   timeline={bufferedTimeline()}
- *   durationMs={duration()}
- *   currentTimeMs={currentTime() * 1000}
- * />
+ * import { createVideoStream, CacheBufferBar, type TimeRange } from "media-cache/solid";
+ * import { mapBytesToTimeline } from "media-cache/video";
+ *
+ * const [timeline, setTimeline] = createSignal<TimeRange[]>([]);
+ * let videoEl!: HTMLVideoElement;
+ * const stream = createVideoStream(() => url, {
+ *   mimeType: 'video/mp4; codecs="avc1.42E01E"',
+ *   onProgress: (e) => {
+ *     const dur = (videoEl?.duration ?? 0) * 1000;
+ *     if (dur > 0 && e.totalSize > 0) setTimeline(mapBytesToTimeline(e.ranges, e.totalSize, dur));
+ *   },
+ * });
+ *
+ * <CacheBufferBar timeline={timeline()} durationMs={(videoEl?.duration ?? 0) * 1000} />
  * ```
  */
 export function CacheBufferBar(props: CacheBufferBarProps) {

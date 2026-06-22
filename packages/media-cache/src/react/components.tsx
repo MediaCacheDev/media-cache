@@ -129,7 +129,11 @@ export interface TimeRange {
 }
 
 export interface CacheBufferBarProps {
-  /** Timeline ranges from useCachedVideo().bufferedTimeline or adapter events. */
+  /**
+   * Timeline ranges to render. Derive these from the stream's cached byte
+   * ranges via `mapBytesToTimeline()` (`media-cache/video`) — see the usage
+   * example below. `CacheBufferBar` itself subscribes to nothing.
+   */
   timeline: TimeRange[];
   /** Total video duration in milliseconds. Required for positioning. */
   durationMs: number;
@@ -152,18 +156,48 @@ export interface CacheBufferBarProps {
 }
 
 /**
- * Renders a YouTube-style buffer bar showing cached byte ranges
- * mapped to video timeline positions.
+ * Renders a YouTube-style buffer bar showing cached byte ranges mapped to
+ * video timeline positions. This is a **pure presentational** component — it
+ * subscribes to nothing. You feed it a `timeline`, which you build from the
+ * stream's cached byte ranges.
  *
- * Usage:
+ * The byte ranges come from `useVideoStream`'s `onProgress` (`cacheProgress`)
+ * callback (or `handle.getBufferedRanges()`); map them to timeline positions
+ * with `mapBytesToTimeline()` from `media-cache/video`:
+ *
  * ```tsx
- * const { bufferedTimeline } = useCachedVideo(cache, url, { streaming: true });
+ * import { useVideoStream, CacheBufferBar, type TimeRange } from "media-cache/react";
+ * import { mapBytesToTimeline } from "media-cache/video";
  *
- * <CacheBufferBar
- *   timeline={bufferedTimeline}
- *   durationMs={videoDurationMs}
- *   currentTimeMs={currentTime * 1000}
- * />
+ * function Player({ url }: { url: string }) {
+ *   const videoEl = useRef<HTMLVideoElement | null>(null);
+ *   const [timeline, setTimeline] = useState<TimeRange[]>([]);
+ *   const [durationMs, setDurationMs] = useState(0);
+ *   const [currentMs, setCurrentMs] = useState(0);
+ *
+ *   const stream = useVideoStream(url, {
+ *     mimeType: 'video/mp4; codecs="avc1.42E01E"',
+ *     // Opt-in: this is the only way to receive cached byte ranges.
+ *     onProgress: (e) => {
+ *       const dur = (videoEl.current?.duration ?? 0) * 1000;
+ *       if (dur > 0 && e.totalSize > 0) {
+ *         setTimeline(mapBytesToTimeline(e.ranges, e.totalSize, dur));
+ *       }
+ *     },
+ *   });
+ *
+ *   return (
+ *     <>
+ *       <video
+ *         ref={(el) => { videoEl.current = el; stream.videoRef(el); }}
+ *         controls
+ *         onLoadedMetadata={(ev) => setDurationMs(ev.currentTarget.duration * 1000)}
+ *         onTimeUpdate={(ev) => setCurrentMs(ev.currentTarget.currentTime * 1000)}
+ *       />
+ *       <CacheBufferBar timeline={timeline} durationMs={durationMs} currentTimeMs={currentMs} />
+ *     </>
+ *   );
+ * }
  * ```
  */
 export function CacheBufferBar({

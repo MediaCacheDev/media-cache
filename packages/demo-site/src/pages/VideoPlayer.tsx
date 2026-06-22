@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createMediaCache } from "media-cache";
 import type { ByteRange, MediaCache, StreamHandle } from "media-cache";
 import type { VideoSession } from "media-cache/video";
+import { CacheBufferBar } from "media-cache/react";
+import { mapBytesToTimeline } from "media-cache/video";
 import { STORAGE_ADAPTERS, getAdapter } from "../storage-adapters.ts";
 
 /**
@@ -251,6 +253,32 @@ export function VideoPlayerPage() {
             {error}
           </div>
         )}
+      </div>
+
+      <div className="card">
+        <h2>Buffer</h2>
+        <CacheBufferBar
+          timeline={mapBytesToTimeline(
+            stats.ranges,
+            stats.totalSize,
+            stats.duration * 1000,
+          )}
+          durationMs={stats.duration * 1000}
+          currentTimeMs={stats.currentTime * 1000}
+          height={14}
+        />
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            fontSize: 12,
+            color: "var(--text-secondary)",
+            marginTop: 4,
+          }}
+        >
+          <span>0</span>
+          <span>{stats.totalSize ? fmtBytes(stats.totalSize) : "—"}</span>
+        </div>
       </div>
 
       <div className="card">

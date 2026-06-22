@@ -14,6 +14,7 @@ class VideoStreamingScreen extends StatefulWidget {
 class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
   CachedVideoPlayerController? _controller;
   Timer? _pollTimer;
+  StreamSubscription<CacheProgress>? _progressSub;
   CacheStats? _stats;
   List<ByteRange> _cachedRanges = [];
   int _cachedBytes = 0;
@@ -29,15 +30,29 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
   @override
   void initState() {
     super.initState();
+    // Cache-wide stats + player position still come from a light timer; the
+    // per-video cached ranges/bytes/total now arrive via the push stream below.
     _pollTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
       if (!mounted) return;
       _refreshCacheState();
+    });
+    // Push-driven cache progress (cached bytes / percent / byte ranges) for the
+    // buffer bar — replaces the old bufferedRanges()/getTotalSize() polling.
+    _progressSub =
+        widget.cache.cacheProgressStream(DemoConfig.videoUrl).listen((p) {
+      if (!mounted) return;
+      setState(() {
+        _cachedRanges = p.ranges;
+        _cachedBytes = p.cachedBytes;
+        if (p.totalSize > 0) _totalFileSize = p.totalSize;
+      });
     });
   }
 
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _progressSub?.cancel();
     _tearDown();
     super.dispose();
   }
@@ -45,21 +60,9 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
   Future<void> _refreshCacheState() async {
     try {
       final stats = await widget.cache.stats();
-      final ranges = await widget.cache.bufferedRanges(DemoConfig.videoUrl);
-      final bytes = ranges.fold<int>(0, (sum, r) => sum + r.length);
-
-      int resolvedTotal = _totalFileSize;
-      try {
-        final ts = await widget.cache.getTotalSize(DemoConfig.videoUrl);
-        if (ts > 0) resolvedTotal = ts;
-      } catch (_) {}
-
       if (!mounted) return;
       setState(() {
         _stats = stats;
-        _cachedRanges = ranges;
-        _cachedBytes = bytes;
-        if (resolvedTotal > 0) _totalFileSize = resolvedTotal;
       });
     } catch (_) {}
 

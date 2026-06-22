@@ -60,7 +60,6 @@ import com.mediacache.ByteRange
 import com.mediacache.CacheDataSourceFactory
 import com.mediacache.CacheStats
 import com.mediacache.MediaCache
-import com.mediacache.NativeBridge
 import com.mediacache.ProgressiveBufferController
 import com.mediacache.VideoDownloadMode
 import com.mediacache.demo.android.DemoConfig
@@ -131,8 +130,17 @@ fun VideoStreamingScreen(cache: MediaCache) {
         try { cacheStats = cache.stats() } catch (_: Exception) {}
     }
 
+    // Push-driven cache progress (cached bytes / percent / byte ranges) for the
+    // buffer bar — replaces the old per-tick polling. The key is constant for
+    // this screen, so we subscribe once for its whole lifetime.
     DisposableEffect(Unit) {
+        val unsubscribe = cache.onCacheProgress(DemoConfig.VIDEO_URL) { progress ->
+            cachedRanges = progress.ranges
+            cachedBytes = progress.cachedBytes
+            if (progress.totalSize > 0) resolvedTotalSize = progress.totalSize
+        }
         onDispose {
+            unsubscribe()
             bufferController?.stop()
             player?.release()
         }
@@ -155,14 +163,8 @@ fun VideoStreamingScreen(cache: MediaCache) {
                 }
             }
             try { cacheStats = cache.stats() } catch (_: Exception) {}
-            try { cachedRanges = cache.bufferedRanges(DemoConfig.VIDEO_URL) } catch (_: Exception) {}
-            try {
-                cachedBytes = cachedRanges.sumOf { it.end - it.start }
-            } catch (_: Exception) {}
-            try {
-                val ts = NativeBridge.getTotalSize(cache.getNativePtr(), DemoConfig.VIDEO_URL)
-                if (ts > 0) resolvedTotalSize = ts
-            } catch (_: Exception) {}
+            // Cached ranges / bytes / total size now arrive via cache.onCacheProgress
+            // (push) below — no per-tick bufferedRanges()/getTotalSize() polling.
             downloadsPaused = bufferController?.isPaused ?: false
             delay(250)
         }

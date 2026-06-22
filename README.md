@@ -4181,8 +4181,184 @@ stream.handle?.on("cacheProgress", (e) => { /* … */ })
 The component forms (`<CachedVideo>` / `<StreamingVideo>`) wrap the hooks and
 exist for React, Solid, Preact, and Vue. Svelte ships the equivalent stores
 (`createCachedVideoStore` / `createVideoStreamStore`) and Angular the service
-methods. `<CacheBufferBar>` renders a YouTube-style cached-range bar from a
-timeline.
+methods.
+
+#### `<CacheBufferBar>` — rendering the cached-range bar
+
+`<CacheBufferBar>` is **purely presentational**: it takes a `timeline`
+(`TimeRange[]`), a `durationMs`, and an optional `currentTimeMs`, and renders a
+YouTube-style bar. It **subscribes to nothing** — you build the `timeline`
+yourself from the stream's cached byte ranges.
+
+Buffered ranges are **not** reactive hook state. You get them either by polling
+`handle.getBufferedRanges()` or — more commonly — via the opt-in
+`onCacheProgress` callback (alias: `onProgress`), which carries the raw byte
+`ranges` and `totalSize`. Map those to timeline positions with
+`mapBytesToTimeline()` from `media-cache/video` (keyframe-accurate when the MP4
+`moov` is parsed, linear fallback otherwise — `durationMs` comes from the
+`<video>` element):
+
+> **Naming:** on web, `onCacheProgress`/`onProgress` both mean **cache**
+> progress (byte ranges). On React Native and Capacitor the component
+> `onProgress` prop means **playback** position — use `onCacheProgress` there for
+> cache progress. `onCacheProgress` always means cache, everywhere.
+
+```tsx
+import { useVideoStream, CacheBufferBar, type TimeRange } from "media-cache/react";
+import { mapBytesToTimeline } from "media-cache/video";
+
+function Player({ url }: { url: string }) {
+  const videoEl = useRef<HTMLVideoElement | null>(null);
+  const [timeline, setTimeline] = useState<TimeRange[]>([]);
+  const [durationMs, setDurationMs] = useState(0);
+  const [currentMs, setCurrentMs] = useState(0);
+
+  const stream = useVideoStream(url, {
+    mimeType: 'video/mp4; codecs="avc1.42E01E"',
+    // Opt-in: this is the ONLY way to receive cached byte ranges. Without
+    // onCacheProgress (or its onProgress alias), nothing is computed or emitted.
+    onCacheProgress: (e) => {
+      const dur = (videoEl.current?.duration ?? 0) * 1000;
+      if (dur > 0 && e.totalSize > 0) {
+        setTimeline(mapBytesToTimeline(e.ranges, e.totalSize, dur));
+      }
+    },
+  });
+
+  return (
+    <>
+      <video
+        ref={(el) => { videoEl.current = el; stream.videoRef(el); }}
+        controls
+        onLoadedMetadata={(ev) => setDurationMs(ev.currentTarget.duration * 1000)}
+        onTimeUpdate={(ev) => setCurrentMs(ev.currentTarget.currentTime * 1000)}
+      />
+      <CacheBufferBar timeline={timeline} durationMs={durationMs} currentTimeMs={currentMs} />
+    </>
+  );
+}
+```
+
+`e.ranges` are byte ranges; `cacheProgress` fires per range written during the
+warm phase and, after attach, at the cache-loop cadence (≈120 ms) **only while
+actively downloading** — it idles when the buffer window is full. (The
+lower-level streaming-adapter API, `createStreamingAdapter`, also emits a
+`bufferProgress` event carrying a precomputed `bufferedTimeline` for advanced
+integrations, but the hook path above is what most apps use.)
+
+##### Other web frameworks (Vue / Solid / Preact / Svelte / Angular)
+
+Same shape — get byte ranges from the stream primitive's `onCacheProgress`
+callback (alias: `onProgress`), `mapBytesToTimeline()` them, and pass to
+`<CacheBufferBar>`. **Preact** is identical to React. **Vue**:
+
+```vue
+<script setup lang="ts">
+import * as vue from "vue";
+import { ref } from "vue";
+import { useMediaCache, useVideoStream, CacheBufferBar, type TimeRange } from "media-cache/vue";
+import { mapBytesToTimeline } from "media-cache/video";
+
+const props = defineProps<{ url: string }>();
+const videoEl = ref<HTMLVideoElement>();
+const timeline = ref<TimeRange[]>([]);
+const durationMs = ref(0);
+
+// The bare composables stay vue-free, so pass the runtime as the 4th arg.
+const stream = useVideoStream(useMediaCache(), props.url, {
+  mimeType: 'video/mp4; codecs="avc1.42E01E"',
+  onCacheProgress: (e) => {
+    const dur = (videoEl.value?.duration ?? 0) * 1000;
+    if (dur > 0 && e.totalSize > 0) timeline.value = mapBytesToTimeline(e.ranges, e.totalSize, dur);
+  },
+}, vue);
+</script>
+
+<template>
+  <video ref="videoEl" controls @loadedmetadata="durationMs = ($event.target as HTMLVideoElement).duration * 1000" />
+  <CacheBufferBar :timeline="timeline" :durationMs="durationMs" />
+</template>
+```
+
+**Solid** is the same with `createVideoStream(() => url, { onCacheProgress })`
+and signals (see the `createVideoStream` / `CacheBufferBar` JSDoc). **Svelte**
+and **Angular** don't ship a `<CacheBufferBar>` component — subscribe to the
+stream store / `service.videoStream(...)` handle's `cacheProgress`,
+`mapBytesToTimeline`, and render your own bar markup.
+
+##### React Native (native players)
+
+React Native now ships its **own** `<CacheBufferBar>` — a `<View>`-based bar (the
+web one renders `<div>`s and can't be used in RN) — plus `mapBytesToTimeline()`
+(pure JS, re-exported from `media-cache-react-native`). And `<StreamingVideo>`
+exposes an **`onCacheProgress`** push event carrying `{ cachedBytes, totalSize,
+percent, ranges }` (the native parallel of web's `cacheProgress`), so you no
+longer have to poll:
+
+```tsx
+import { useState } from "react";
+import { View } from "react-native";
+import {
+  StreamingVideo,
+  CacheBufferBar,
+  mapBytesToTimeline,
+  type TimeRange,
+} from "media-cache-react-native";
+
+function Player({ url }: { url: string }) {
+  const [timeline, setTimeline] = useState<TimeRange[]>([]);
+  const [durationMs, setDurationMs] = useState(0);
+  const [currentMs, setCurrentMs] = useState(0);
+
+  return (
+    <View>
+      <StreamingVideo
+        source={{ key: "clip", url }}
+        style={{ width: "100%", aspectRatio: 16 / 9 }}
+        controls
+        onLoad={(d) => setDurationMs(d.duration * 1000)}
+        // Playback position (playhead).
+        onProgress={(p) => setCurrentMs(p.currentTime * 1000)}
+        // Cache progress (byte ranges) — only emitted when this prop is set.
+        onCacheProgress={(e) => {
+          if (e.totalSize > 0 && durationMs > 0) {
+            setTimeline(mapBytesToTimeline(e.ranges, e.totalSize, durationMs));
+          }
+        }}
+      />
+      <CacheBufferBar timeline={timeline} durationMs={durationMs} currentTimeMs={currentMs} />
+    </View>
+  );
+}
+```
+
+> Note the two distinct callbacks: **`onProgress`** = playback position
+> (`{ currentTime, playableDuration }`, matching the `react-native-video`
+> convention); **`onCacheProgress`** = cache byte ranges. `<CachedVideo>`
+> (download-then-play tier) also fires `onCacheProgress`, but its `ranges` is a
+> single contiguous `[{ start: 0, end: cachedBytes }]` that grows to `totalSize`.
+> You can still poll `ref.getBufferedRanges()` / `ref.totalSize` if you prefer a
+> pull model.
+
+##### Native SDKs without a bundled player (pure Android / iOS / Flutter / Capacitor)
+
+These SDKs are "bring-your-own player", so they ship **no** buffer-bar
+component — but each exposes the cached byte `ranges` as both a **pull** API and
+a **push** event with the same `{ cachedBytes, totalSize, percent, ranges }`
+shape, so you can drive your own bar:
+
+| SDK | Pull | Push (cache progress + ranges) |
+|-----|------|--------------------------------|
+| **Android (Kotlin)** | `cache.bufferedRanges(key)` | `cache.onCacheProgress(key) { p -> … }` → returns an unsubscribe lambda |
+| **iOS (Swift)** | `cache.bufferedRanges(for: key)` | `cache.onCacheProgress(for: key) { p in … }` → returns a `Cancellable` |
+| **Flutter (Dart)** | `await cache.bufferedRanges(key)` | `cache.cacheProgressStream(key).listen((p) { … })` |
+| **Capacitor/Ionic** | `getBufferedRanges({ cacheId, key })` | `addListener('videoCacheProgress', (e) => …)` (web + native) |
+
+All push helpers are built on the per-key download-progress event, enrich it
+with the current ranges + total size, and de-dupe on cached bytes (so they only
+fire when caching actually advances). Capacitor also keeps its separate
+`videoPlaybackEvent` (playback position) — same `onProgress` vs `onCacheProgress`
+split as React Native.
 
 ### Component vs hook — do I need both?
 

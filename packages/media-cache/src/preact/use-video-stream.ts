@@ -31,10 +31,14 @@ export interface VideoStreamOptions {
   signal?: AbortSignal;
   autoStart?: boolean;
   /**
-   * Opt-in cache-progress callback. Subscribed **only** when provided — progress
-   * is otherwise never computed/returned (avoids per-tick re-renders). For
-   * reactive progress, subscribe via the returned `handle`.
+   * Opt-in **cache**-progress callback (cached bytes / percent / byte `ranges`).
+   * Subscribed **only** when this (or the `onProgress` alias) is provided —
+   * progress is otherwise never computed/returned (avoids per-tick re-renders).
+   * Prefer `onCacheProgress` for cross-platform clarity (RN's component
+   * `onProgress` reports playback, not cache).
    */
+  onCacheProgress?: (e: StreamCacheProgressEvent) => void;
+  /** Alias of {@link onCacheProgress}. */
   onProgress?: (e: StreamCacheProgressEvent) => void;
 }
 
@@ -101,7 +105,7 @@ export function useVideoStream(
   const videoElRef = useRef<HTMLVideoElement | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
   const autoStart = options.autoStart !== false;
-  const onProgress = options.onProgress;
+  const onProgress = options.onCacheProgress ?? options.onProgress;
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
 

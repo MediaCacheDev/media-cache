@@ -632,6 +632,20 @@ data class CacheMetrics(
 
 data class ByteRange(val start: Long, val end: Long)
 
+/**
+ * Cache-progress snapshot delivered to [MediaCache.onCacheProgress] — the
+ * cached byte `ranges` plus totals, mirroring the web `cacheProgress` event so
+ * a buffer bar can be driven identically across platforms.
+ */
+data class CacheProgress(
+    val key: String,
+    val cachedBytes: Long,
+    val totalSize: Long,
+    /** 0–100. */
+    val percent: Double,
+    val ranges: List<ByteRange>,
+)
+
 data class SyncResult(
     val orphanedEntries: Int,
     val orphanedFiles: Int,
@@ -1027,6 +1041,41 @@ class MediaCache private constructor(nativePtr: Long) {
     fun cachedBytes(key: String): Long {
         checkNotDestroyed()
         return NativeBridge.getCachedBytes(nativePtr, key)
+    }
+
+    /**
+     * Push subscription for **cache** progress on a streamed/cached `key`,
+     * enriched with the cached byte `ranges`. Turns the pull
+     * `bufferedRanges`/`cachedBytes` API into an event so a "bring-your-own
+     * player" app can drive a buffer bar without polling. Built on the per-key
+     * `DOWNLOAD_PROGRESS` event; each tick pulls the current ranges + total
+     * size and is de-duped on `cachedBytes`. Returns an unsubscribe lambda.
+     */
+    fun onCacheProgress(key: String, listener: (CacheProgress) -> Unit): () -> Unit {
+        checkNotDestroyed()
+        var lastCached = -1L
+        val id = onForKey(key, EventType.DOWNLOAD_PROGRESS, object : KeyedEventCallback {
+            override fun onEvent(
+                type: Int, eventKey: String, sizeBytes: Long, percent: Double,
+                bytesReceived: Long, totalBytes: Long
+            ) {
+                val cached = cachedBytes(eventKey)
+                if (cached == lastCached) return
+                lastCached = cached
+                val total = if (totalBytes > 0) totalBytes
+                    else NativeBridge.getTotalSize(nativePtr, eventKey)
+                listener(
+                    CacheProgress(
+                        key = eventKey,
+                        cachedBytes = cached,
+                        totalSize = total,
+                        percent = if (total > 0) (cached.toDouble() / total) * 100.0 else 0.0,
+                        ranges = bufferedRanges(eventKey),
+                    )
+                )
+            }
+        })
+        return { try { removeEventListener(id) } catch (_: Throwable) {} }
     }
 
     fun isComplete(key: String, totalSize: Long): Boolean {

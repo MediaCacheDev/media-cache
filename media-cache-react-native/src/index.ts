@@ -27,6 +27,13 @@ export type { CachedVideoProps, CachedVideoSource, CachedVideoHandle } from './C
 export { StreamingVideo } from './StreamingVideo';
 export type { StreamingVideoProps, StreamingVideoSource, StreamingVideoHandle } from './StreamingVideo';
 export type { VideoPlaybackProps } from './video-playback';
+export { CacheBufferBar } from './CacheBufferBar';
+export type { CacheBufferBarProps } from './CacheBufferBar';
+export {
+  mapBytesToTimeline,
+  computeBufferedDurationPercent,
+} from './buffer-timeline';
+export type { TimeRange, KeyframeEntry } from './buffer-timeline';
 export { setupWebServiceWorker, isWebServiceWorkerActive } from './web-helpers';
 export type { WebServiceWorkerOptions } from './web-helpers';
 

@@ -1025,6 +1025,11 @@ export function createVideoSession(
   }
 
   async function emitCacheProgress(): Promise<void> {
+    // Skip the buffered-range computation entirely when nobody is listening —
+    // the cache loop calls this every tick, so gating avoids per-tick
+    // getBufferedRanges()/getBufferedPercent() work for the common
+    // no-subscriber case. (The handle attaches a forwarder only on demand.)
+    if (!listeners.get("cacheProgress")?.size) return;
     const total = session.totalSize ?? 0;
     if (total <= 0) return;
     const ranges = await session.getBufferedRanges();

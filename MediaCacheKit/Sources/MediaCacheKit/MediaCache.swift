@@ -1512,6 +1512,60 @@ public final class MediaCache: @unchecked Sendable {
         }
     }
 
+    /// Cache-progress snapshot delivered to ``onCacheProgress(for:handler:)`` —
+    /// cached byte `ranges` plus totals, mirroring the web `cacheProgress`
+    /// event so a buffer bar can be driven identically across platforms.
+    public struct CacheProgress: Sendable {
+        public let key: String
+        public let cachedBytes: Int64
+        public let totalSize: Int64
+        /// 0–100.
+        public let percent: Double
+        public let ranges: [ByteRange]
+    }
+
+    /// Thread-safe last-value gate so the `@Sendable` progress closure can
+    /// de-dupe on cached bytes without capturing a mutable `var`.
+    private final class CacheProgressDedup: @unchecked Sendable {
+        private let lock = NSLock()
+        private var last: Int64 = -1
+        /// Returns `true` (and stores) iff `value` differs from the last value.
+        func setIfChanged(_ value: Int64) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            if value == last { return false }
+            last = value
+            return true
+        }
+    }
+
+    /// Push subscription for **cache** progress on a streamed/cached `key`,
+    /// enriched with the cached byte `ranges`. Turns the pull
+    /// `bufferedRanges`/`getEntry` API into an event so a "bring-your-own
+    /// player" app can drive a buffer bar without polling. Built on the per-key
+    /// `.downloadProgress` event; each tick pulls the current ranges + total
+    /// size and is de-duped on cached bytes. Returns a cancellation closure.
+    @discardableResult
+    public func onCacheProgress(
+        for key: String,
+        handler: @escaping @Sendable (CacheProgress) -> Void
+    ) -> Cancellable {
+        let dedup = CacheProgressDedup()
+        return onForKey(.downloadProgress, key: key) { [weak self] event in
+            guard let self else { return }
+            let entry = self.getEntry(for: key)
+            let cached = entry?.cachedBytes ?? event.bytesReceived
+            if !dedup.setIfChanged(cached) { return }
+            let total = entry?.totalSize ?? event.totalBytes
+            handler(CacheProgress(
+                key: key,
+                cachedBytes: cached,
+                totalSize: total,
+                percent: total > 0 ? (Double(cached) / Double(total)) * 100.0 : 0.0,
+                ranges: self.bufferedRanges(for: key)
+            ))
+        }
+    }
+
     // MARK: Downloads
 
     public func enqueueDownload(key: String, url: String,

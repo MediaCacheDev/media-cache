@@ -329,6 +329,21 @@ export interface ByteRange {
   end: number;
 }
 
+/**
+ * Payload for the `<StreamingVideo>` / `<CachedVideo>` `onCacheProgress` push
+ * event — **cache** progress (cached bytes / percent / byte ranges), distinct
+ * from the `onProgress` prop which reports **playback** position. Mirrors the
+ * web `cacheProgress` event so a cross-platform buffer bar can be driven the
+ * same way on both web and native.
+ */
+export interface VideoCacheProgressEvent {
+  cachedBytes: number;
+  totalSize: number;
+  /** Cached percentage (0–100). */
+  percent: number;
+  ranges: ByteRange[];
+}
+
 export interface SyncResult {
   orphanedEntries: number;
   orphanedFiles: number;

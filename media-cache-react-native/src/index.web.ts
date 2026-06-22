@@ -86,6 +86,19 @@ export type {
   StreamingVideoHandle,
 } from "./StreamingVideo";
 
+export type { VideoPlaybackProps } from "./video-playback";
+
+// Cached-range bar + byte→timeline mapping. The bar renders react-native-web
+// `<View>`s (→ `<div>`s) and the mapping helper is pure JS, so both work
+// identically under react-native-web.
+export { CacheBufferBar } from "./CacheBufferBar";
+export type { CacheBufferBarProps } from "./CacheBufferBar";
+export {
+  mapBytesToTimeline,
+  computeBufferedDurationPercent,
+} from "./buffer-timeline";
+export type { TimeRange, KeyframeEntry } from "./buffer-timeline";
+
 const NATIVE_ON_WEB =
   "[media-cache-react-native] createNativeBackend / NativeBackend / MediaCache " +
   "are not available on web. Use createJSBackend (re-exported from this package) " +

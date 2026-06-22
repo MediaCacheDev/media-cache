@@ -23,9 +23,16 @@
 @property (nonatomic, strong) id timeObserver;
 @property (nonatomic, copy) RCTDirectEventBlock onLoad;
 @property (nonatomic, copy) RCTDirectEventBlock onProgress;
+@property (nonatomic, copy) RCTDirectEventBlock onCacheProgress;
 @property (nonatomic, copy) RCTDirectEventBlock onEnd;
 @property (nonatomic, copy) RCTDirectEventBlock onPlaybackStateChanged;
 @property (nonatomic, assign) mediacache::MediaCache* ownedCache;
+// Cache backing the active stream session (null in "file" mode) + its key,
+// used to poll buffered byte ranges for the cache-progress push event.
+@property (nonatomic, assign) mediacache::MediaCache* streamCache;
+@property (nonatomic, copy) NSString *streamKey;
+@property (nonatomic, assign) BOOL reportCacheProgress;
+@property (nonatomic, assign) long long lastCachedBytes;
 @property (nonatomic, strong) CachedVideoResourceLoader *resourceLoader;
 @property (nonatomic, assign) int cacheInstanceId;
 @property (nonatomic, strong) NSDictionary *pendingSource;
@@ -63,6 +70,10 @@
         _loopMode = NO;
         _videoVolume = 1.0f;
         _playbackRate = 1.0f;
+        _streamCache = nullptr;
+        _streamKey = nil;
+        _reportCacheProgress = NO;
+        _lastCachedBytes = -1;
     }
     return self;
 }
@@ -120,6 +131,8 @@
             ? [NSURL URLWithString:url]
             : [NSURL fileURLWithPath:url];
         asset = [AVURLAsset URLAssetWithURL:fileURL options:nil];
+        _streamCache = nullptr;
+        _streamKey = nil;
     } else {
         mediacache::MediaCache* cache = nullptr;
         if (_cacheInstanceId > 0) {
@@ -170,6 +183,11 @@
         asset = [AVURLAsset URLAssetWithURL:customURL options:nil];
         dispatch_queue_t loaderQueue = dispatch_queue_create("com.mediacache.rn.videoloader", DISPATCH_QUEUE_SERIAL);
         [asset.resourceLoader setDelegate:_resourceLoader queue:loaderQueue];
+        // Retain so the time observer can poll buffered byte ranges for the
+        // cache-progress push event.
+        _streamCache = cache;
+        _streamKey = key;
+        _lastCachedBytes = -1;
     }
 
     AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:asset];
@@ -209,18 +227,21 @@
                                                           queue:dispatch_get_main_queue()
                                                      usingBlock:^(CMTime time) {
         CachedVideoView *strongSelf = weakSelf;
-        if (!strongSelf || !strongSelf.onProgress) return;
-        double current = CMTimeGetSeconds(time);
-        double buffered = 0;
-        NSArray *ranges = strongSelf.player.currentItem.loadedTimeRanges;
-        if (ranges.count > 0) {
-            CMTimeRange r = [ranges.firstObject CMTimeRangeValue];
-            buffered = CMTimeGetSeconds(CMTimeAdd(r.start, r.duration));
+        if (!strongSelf) return;
+        if (strongSelf.onProgress) {
+            double current = CMTimeGetSeconds(time);
+            double buffered = 0;
+            NSArray *ranges = strongSelf.player.currentItem.loadedTimeRanges;
+            if (ranges.count > 0) {
+                CMTimeRange r = [ranges.firstObject CMTimeRangeValue];
+                buffered = CMTimeGetSeconds(CMTimeAdd(r.start, r.duration));
+            }
+            strongSelf.onProgress(@{
+                @"currentTime": @(current),
+                @"playableDuration": @(buffered),
+            });
         }
-        strongSelf.onProgress(@{
-            @"currentTime": @(current),
-            @"playableDuration": @(buffered),
-        });
+        [strongSelf maybeEmitCacheProgress];
     }];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -239,6 +260,40 @@
         } else {
             [_player play];
         }
+    }
+}
+
+/**
+ * Poll the cache for buffered byte ranges + total size and push an
+ * `onCacheProgress` event (the native parallel to the web `cacheProgress`).
+ * Gated on `reportCacheProgress` so it only runs when JS is listening, and
+ * skipped when the cached-byte count hasn't advanced since the last tick.
+ */
+- (void)maybeEmitCacheProgress {
+    if (!_reportCacheProgress || !_onCacheProgress) return;
+    mediacache::MediaCache *cache = _streamCache;
+    NSString *key = _streamKey;
+    if (cache == nullptr || key == nil) return;
+    try {
+        std::string k = key.UTF8String;
+        auto meta = cache->getMetadata(k);
+        int64_t total = meta ? meta->totalSize : 0;
+        int64_t cached = meta ? meta->cachedBytes : 0;
+        if (cached == _lastCachedBytes) return;
+        _lastCachedBytes = cached;
+        std::vector<mediacache::ByteRange> ranges = cache->getBufferedRanges(k);
+        NSMutableArray *rangesArray = [NSMutableArray arrayWithCapacity:ranges.size()];
+        for (const auto &r : ranges) {
+            [rangesArray addObject:@{ @"start": @(r.start), @"end": @(r.end) }];
+        }
+        _onCacheProgress(@{
+            @"cachedBytes": @(cached),
+            @"totalSize": @(total),
+            @"percent": @(total > 0 ? ((double)cached / (double)total) * 100.0 : 0.0),
+            @"ranges": rangesArray,
+        });
+    } catch (...) {
+        // best-effort: a missing entry / destroyed cache just skips this tick
     }
 }
 
@@ -336,6 +391,9 @@
     _playerLayer = nil;
     _player = nil;
     _resourceLoader = nil;
+    _streamCache = nullptr;
+    _streamKey = nil;
+    _lastCachedBytes = -1;
     if (_ownedCache) { delete _ownedCache; _ownedCache = nullptr; }
 }
 
@@ -400,8 +458,13 @@ RCT_CUSTOM_VIEW_PROPERTY(rate, float, CachedVideoView) {
     [view setPlaybackRate:json ? [RCTConvert float:json] : 1.0f];
 }
 
+RCT_CUSTOM_VIEW_PROPERTY(reportCacheProgress, BOOL, CachedVideoView) {
+    view.reportCacheProgress = [RCTConvert BOOL:json];
+}
+
 RCT_EXPORT_VIEW_PROPERTY(onLoad, RCTDirectEventBlock)
 RCT_EXPORT_VIEW_PROPERTY(onProgress, RCTDirectEventBlock)
+RCT_EXPORT_VIEW_PROPERTY(onCacheProgress, RCTDirectEventBlock)
 RCT_EXPORT_VIEW_PROPERTY(onEnd, RCTDirectEventBlock)
 RCT_EXPORT_VIEW_PROPERTY(onPlaybackStateChanged, RCTDirectEventBlock)
 

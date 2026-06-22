@@ -5,6 +5,8 @@ import {
   isServiceWorkerControlling,
 } from "media-cache/sw-register";
 import type { ByteRange, MediaCache, StreamHandle } from "media-cache";
+import { CacheBufferBar } from "media-cache/react";
+import { mapBytesToTimeline } from "media-cache/video";
 import { SW_ADAPTERS, getAdapter, resolveVideoKey } from "../storage-adapters.ts";
 
 /**
@@ -55,6 +57,8 @@ export function VideoStreamSWPage() {
   const [choice, setChoice] = useState<VideoChoice>(VIDEO_CHOICES[0]);
   const [ranges, setRanges] = useState<ByteRange[]>([]);
   const [totalSize, setTotalSize] = useState(0);
+  const [durationMs, setDurationMs] = useState(0);
+  const [currentMs, setCurrentMs] = useState(0);
   const [log, setLog] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -119,9 +123,10 @@ export function VideoStreamSWPage() {
     if (swStatus !== "controlling") return;
 
     let cancelled = false;
-    let poll: ReturnType<typeof setInterval> | null = null;
     setRanges([]);
     setTotalSize(0);
+    setDurationMs(0);
+    setCurrentMs(0);
     setError(null);
 
     const cache = getCache(adapterId);
@@ -132,23 +137,29 @@ export function VideoStreamSWPage() {
     handleRef.current = handle;
     addLog(`cache.stream("${choice.url}") via ${getAdapter(adapterId).label} — warming head…`);
 
+    // Push-driven cache progress (cached bytes / percent / byte ranges) — no
+    // polling. Same `cacheProgress` event that drives the shared <CacheBufferBar>.
     let lastEnd = -1;
-    poll = setInterval(async () => {
+    const offProgress = handle.on("cacheProgress", (e) => {
       if (cancelled) return;
-      try {
-        const rs = await handle.getBufferedRanges();
-        setRanges(rs);
-        if (handle.totalSize) setTotalSize(handle.totalSize);
-        const end = rs.length ? Math.max(...rs.map((r) => r.end)) : -1;
-        if (end > lastEnd) {
-          lastEnd = end;
-          const cached = rs.reduce((a, r) => a + (r.end - r.start), 0);
-          addLog(`cached ${fmtBytes(cached)} across ${rs.length} range(s)`);
-        }
-      } catch {
-        /* ignore poll errors */
+      setRanges(e.ranges);
+      if (e.totalSize) setTotalSize(e.totalSize);
+      const end = e.ranges.length ? Math.max(...e.ranges.map((r) => r.end)) : -1;
+      if (end > lastEnd) {
+        lastEnd = end;
+        addLog(`cached ${fmtBytes(e.cachedBytes)} across ${e.ranges.length} range(s)`);
       }
-    }, 400);
+    });
+
+    // Track the <video> timeline so the time-based bar can position ranges + playhead.
+    const video = videoRef.current;
+    const onMeta = () => {
+      if (video && Number.isFinite(video.duration)) setDurationMs(video.duration * 1000);
+    };
+    const onTime = () => video && setCurrentMs(video.currentTime * 1000);
+    video?.addEventListener("loadedmetadata", onMeta);
+    video?.addEventListener("durationchange", onMeta);
+    video?.addEventListener("timeupdate", onTime);
 
     // `ready` resolves after the cheap probe (manifest registered, size known)
     // — NOT the full prefetch. That's all the SW needs to serve-and-fill from
@@ -169,7 +180,10 @@ export function VideoStreamSWPage() {
 
     return () => {
       cancelled = true;
-      if (poll) clearInterval(poll);
+      offProgress();
+      video?.removeEventListener("loadedmetadata", onMeta);
+      video?.removeEventListener("durationchange", onMeta);
+      video?.removeEventListener("timeupdate", onTime);
       handle.cancel();
       handleRef.current = null;
       if (videoRef.current) videoRef.current.removeAttribute("src");
@@ -181,6 +195,8 @@ export function VideoStreamSWPage() {
       await getCache(adapterId).clear();
       setRanges([]);
       setTotalSize(0);
+      setDurationMs(0);
+      setCurrentMs(0);
       addLog(`Cleared ${getAdapter(adapterId).label} cache.`);
     } catch (e) {
       setError(String((e as Error)?.message ?? e));
@@ -274,32 +290,17 @@ export function VideoStreamSWPage() {
           <Metric label="Ranges" value={String(ranges.length)} />
         </div>
 
-        {/* Buffer bar */}
-        <div
-          style={{
-            position: "relative",
-            height: 14,
-            marginTop: 12,
-            background: "var(--bg)",
-            border: "1px solid var(--border)",
-            borderRadius: 7,
-            overflow: "hidden",
-          }}
-        >
-          {totalSize > 0 &&
-            ranges.map((r, i) => (
-              <div
-                key={i}
-                style={{
-                  position: "absolute",
-                  top: 0,
-                  bottom: 0,
-                  left: `${(r.start / totalSize) * 100}%`,
-                  width: `${((r.end - r.start) / totalSize) * 100}%`,
-                  background: "var(--accent, #4f46e5)",
-                }}
-              />
-            ))}
+        {/* Buffer bar — shared <CacheBufferBar> from media-cache/react, fed by
+            the cacheProgress event mapped to the video timeline. */}
+        <div style={{ marginTop: 12 }}>
+          <CacheBufferBar
+            timeline={mapBytesToTimeline(ranges, totalSize, durationMs)}
+            durationMs={durationMs}
+            currentTimeMs={currentMs}
+            height={14}
+            trackColor="var(--bg)"
+            bufferedColor="var(--accent, #4f46e5)"
+          />
         </div>
       </div>
 

@@ -1160,6 +1160,9 @@ class MediaCachePlugin : Plugin() {
             val playerId = genId("player")
             playerTouchEnabled[playerId] = true
 
+            // Track cached bytes across ticks so cache-progress is only emitted
+            // when it actually advances (mirrors the web subscriber-gating).
+            var lastCachedBytes = -1L
             val pollRunnable = object : Runnable {
                 override fun run() {
                     if (!players.containsKey(playerId)) return
@@ -1172,6 +1175,36 @@ class MediaCachePlugin : Plugin() {
                     data.put("isPlaying", exoPlayer.isPlaying)
                     data.put("cacheKey", cacheKey)
                     notifyListeners("videoPlaybackEvent", data)
+
+                    // Cache progress (byte ranges) — streaming tier only; the
+                    // download tier plays a finished local file with no live cache.
+                    if (!isDownload) {
+                        try {
+                            val cached = cache.cachedBytes(cacheKey)
+                            if (cached != lastCachedBytes) {
+                                lastCachedBytes = cached
+                                val total = com.mediacache.NativeBridge.getTotalSize(
+                                    cache.getNativePtr(), cacheKey)
+                                val rangesArr = com.getcapacitor.JSArray()
+                                for (r in cache.bufferedRanges(cacheKey)) {
+                                    rangesArr.put(JSObject().apply {
+                                        put("start", r.start)
+                                        put("end", r.end)
+                                    })
+                                }
+                                val cp = JSObject()
+                                cp.put("playerId", playerId)
+                                cp.put("cachedBytes", cached)
+                                cp.put("totalSize", total)
+                                cp.put("percent", if (total > 0) (cached.toDouble() / total) * 100.0 else 0.0)
+                                cp.put("ranges", rangesArr)
+                                cp.put("cacheKey", cacheKey)
+                                notifyListeners("videoCacheProgress", cp)
+                            }
+                        } catch (_: Throwable) {
+                            // best-effort: skip this tick on any cache lookup error
+                        }
+                    }
                     mainHandler.postDelayed(this, 250)
                 }
             }

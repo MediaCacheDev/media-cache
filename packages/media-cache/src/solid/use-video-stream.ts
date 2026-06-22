@@ -39,10 +39,14 @@ export interface VideoStreamOptions {
   /** Automatically start caching + attach when the URL changes. Defaults to true. */
   autoStart?: boolean;
   /**
-   * Opt-in cache-progress callback. Subscribed **only** when provided — progress
-   * is otherwise never computed/returned (avoids per-tick reactivity). For
-   * reactive progress, subscribe via the returned `handle()`.
+   * Opt-in **cache**-progress callback (cached bytes / percent / byte `ranges`).
+   * Subscribed **only** when this (or the `onProgress` alias) is provided —
+   * progress is otherwise never computed/returned (avoids per-tick reactivity).
+   * Prefer `onCacheProgress` for cross-platform clarity (RN's component
+   * `onProgress` reports playback, not cache).
    */
+  onCacheProgress?: (e: StreamCacheProgressEvent) => void;
+  /** Alias of {@link onCacheProgress}. */
   onProgress?: (e: StreamCacheProgressEvent) => void;
 }
 
@@ -117,7 +121,7 @@ export function createVideoStream(
   const [currentSession, setCurrentSession] = createSignal<VideoSession | null>(null);
   const [currentHandleSig, setCurrentHandleSig] = createSignal<StreamHandle | null>(null);
   const autoStart = options.autoStart !== false;
-  const onProgress = options.onProgress;
+  const onProgress = options.onCacheProgress ?? options.onProgress;
 
   let videoEl: HTMLVideoElement | null = null;
   let currentHandle: StreamHandle | null = null;

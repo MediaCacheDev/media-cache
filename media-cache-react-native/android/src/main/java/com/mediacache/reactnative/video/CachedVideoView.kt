@@ -38,6 +38,13 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     // "file"   = plain playback of an already-downloaded local file (no cache
     //            data source in the playback path — used by download-then-play).
     private var playbackMode = "stream"
+    // The cache backing the active stream session (null in "file" mode). Used to
+    // poll buffered byte ranges for the cache-progress push event.
+    private var streamCache: MediaCache? = null
+    // Only poll/emit cache progress when JS has an onCacheProgress listener
+    // (mirrors the web cacheProgress subscriber-gating). Avoids per-tick JNI.
+    private var reportCacheProgress = false
+    private var lastCachedBytes = -1L
     private var isPaused = false
     private var showControls = true
     private var isMuted = false
@@ -185,6 +192,10 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         player?.seekTo(positionMs)
     }
 
+    fun setReportCacheProgress(report: Boolean) {
+        reportCacheProgress = report
+    }
+
     fun setResizeMode(mode: String) {
         playerView.resizeMode = when (mode) {
             "cover" -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
@@ -206,6 +217,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
             // Download-then-play: `url` is an already-cached local file. Play it
             // with the default data source — no CacheDataSource in the path.
             exo = ExoPlayer.Builder(context).build()
+            streamCache = null
         } else {
             val mc: MediaCache
             val sharedCache = MediaCacheModule.getCacheInstance(cacheInstanceId)
@@ -216,6 +228,10 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
                 mc = MediaCache(CacheConfig(basePath = cacheDir))
                 ownedCache = mc
             }
+            // Retained so the progress loop can poll buffered byte ranges for the
+            // cache-progress push event.
+            streamCache = mc
+            lastCachedBytes = -1L
 
             val dsFactory = CacheDataSourceFactory(
                 mc.getNativePtr(), downloadMode, cacheStrategy, streamOptions, evictionGranularity)
@@ -270,10 +286,45 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
                         })
                     }
                 }
+                maybeEmitCacheProgress()
                 postDelayed(this, 250)
             }
         }
         post(progressRunnable!!)
+    }
+
+    /**
+     * Poll the cache for buffered byte ranges + total size and push an
+     * `onCacheProgress` event (the native parallel to the web `cacheProgress`).
+     * Gated on `reportCacheProgress` so it only runs when JS is listening, and
+     * skipped when the cached-byte count hasn't advanced since the last tick.
+     */
+    private fun maybeEmitCacheProgress() {
+        if (!reportCacheProgress) return
+        val mc = streamCache ?: return
+        val key = currentKey ?: return
+        try {
+            val cached = mc.cachedBytes(key)
+            if (cached == lastCachedBytes) return
+            lastCachedBytes = cached
+            val total = com.mediacache.NativeBridge.getTotalSize(mc.getNativePtr(), key)
+            val ranges = mc.bufferedRanges(key)
+            val rangesArray = Arguments.createArray()
+            for (r in ranges) {
+                rangesArray.pushMap(Arguments.createMap().apply {
+                    putDouble("start", r.start.toDouble())
+                    putDouble("end", r.end.toDouble())
+                })
+            }
+            emitEvent("onCacheProgress", Arguments.createMap().apply {
+                putDouble("cachedBytes", cached.toDouble())
+                putDouble("totalSize", total.toDouble())
+                putDouble("percent", if (total > 0) (cached.toDouble() / total.toDouble()) * 100.0 else 0.0)
+                putArray("ranges", rangesArray)
+            })
+        } catch (_: Throwable) {
+            // best-effort: a missing entry / destroyed cache just skips this tick
+        }
     }
 
     private fun emitEvent(eventName: String, params: com.facebook.react.bridge.WritableMap) {
@@ -289,6 +340,8 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         playerView.player = null
         player?.release()
         player = null
+        streamCache = null
+        lastCachedBytes = -1L
         ownedCache?.destroy()
         ownedCache = null
         activeUrl = null
