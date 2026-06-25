@@ -280,6 +280,181 @@ TEST_F(MediaCacheTest, StreamingSessionReusesValidStoredSignedUrl) {
     EXPECT_EQ(entry->url, "https://cdn.example.com/fresh.mp4?token=1");
 }
 
+// ── cache.get() leader: signed-URL 403 recovery model ────────────────
+//
+// Mirrors the JS `cache.get()` two-layer model:
+//   Layer 1 — a 403 on a *reused* signed URL earns ONE free re-resolve (does
+//             not consume the retry budget; the stale URL is hit exactly once).
+//   Layer 2 — a 403 on a *freshly* signed URL is a real status: no free
+//             re-resolve, governed by `perStatusCode`/defaults, and retries
+//             reuse that same fresh URL (never re-resolve per attempt).
+
+static int64_t farFutureMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count() + 600 * 1000;
+}
+
+TEST_F(MediaCacheTest, GetReusedSignedUrl403FreeReResolveSucceeds) {
+    const std::string logical = "https://example.com/asset.mp4";
+    const std::string urlA = "https://cdn.example.com/asset.mp4?sig=A";
+    const std::string urlB = "https://cdn.example.com/asset.mp4?sig=B";
+
+    int calls = 0;
+    GetOptions opts;
+    opts.strategy = CacheStrategy::NetworkFirst;
+    opts.strategySet = true;
+    opts.resolveSignedUrl = [&](const std::string&) {
+        ++calls;
+        SignedUrlResult r;
+        r.url = (calls == 1) ? urlA : urlB;
+        r.expiresAt = farFutureMs();
+        return r;
+    };
+
+    // Seed: first fetch resolves urlA (200) and stores it as the entry URL.
+    setMockResponse(urlA, {1, 2, 3, 4});
+    GetResult first = cache->get(logical, opts);
+    EXPECT_EQ(first.sizeBytes, 4);
+    EXPECT_EQ(calls, 1);
+
+    // The urlA signature is now server-side invalid (403), but its stored
+    // expiry still looks valid → the leader reuses urlA, gets a 403, then does
+    // exactly one free re-resolve to urlB (200).
+    HttpResponse forbidden;
+    forbidden.statusCode = 403;
+    forbidden.error = "Forbidden";
+    mockHttp->setResponse(urlA, forbidden);
+    setMockResponse(urlB, {5, 6, 7, 8, 9});
+
+    GetResult second = cache->get(logical, opts);
+    EXPECT_FALSE(second.fromCache);
+    EXPECT_EQ(second.sizeBytes, 5);
+    EXPECT_EQ(calls, 2);                              // one free re-resolve
+    EXPECT_EQ(mockHttp->getRequestCount(urlA), 2);   // seed + one stale hit
+    EXPECT_EQ(mockHttp->getRequestCount(urlB), 1);
+
+    auto entry = cache->getMetadata(logical);
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->url, urlB);
+}
+
+TEST_F(MediaCacheTest, GetReusedSignedUrl403FailsFastEvenWhenPolicyRetries403) {
+    const std::string logical = "https://example.com/asset2.mp4";
+    const std::string urlA = "https://cdn.example.com/asset2.mp4?sig=A";
+    const std::string urlB = "https://cdn.example.com/asset2.mp4?sig=B";
+
+    RetryPolicy policy;
+    policy.enabled = true;
+    policy.maxRetries = 3;
+    policy.backoff = BackoffStrategy::Fixed;
+    policy.backoffDelayMs = 1;
+    policy.backoffJitter = 0.0;
+    StatusCodeRetryPolicy p403;
+    p403.retry = true;  // app explicitly opts 403 into the retry budget
+    policy.perStatusCode[403] = p403;
+
+    int calls = 0;
+    GetOptions opts;
+    opts.strategy = CacheStrategy::NetworkFirst;
+    opts.strategySet = true;
+    opts.retry = policy;
+    opts.resolveSignedUrl = [&](const std::string&) {
+        ++calls;
+        SignedUrlResult r;
+        r.url = (calls == 1) ? urlA : urlB;
+        r.expiresAt = farFutureMs();
+        return r;
+    };
+
+    setMockResponse(urlA, {1, 2, 3});
+    cache->get(logical, opts);  // seed: stores urlA
+    EXPECT_EQ(calls, 1);
+
+    HttpResponse forbidden;
+    forbidden.statusCode = 403;
+    forbidden.error = "Forbidden";
+    mockHttp->setResponse(urlA, forbidden);
+    setMockResponse(urlB, {4, 5, 6});
+
+    GetResult second = cache->get(logical, opts);
+    EXPECT_EQ(second.sizeBytes, 3);
+    EXPECT_EQ(calls, 2);
+    // The reused (stale) URL must NOT consume the retry budget — exactly one
+    // stale hit on top of the seed, never `1 + maxRetries`.
+    EXPECT_EQ(mockHttp->getRequestCount(urlA), 2);
+    EXPECT_EQ(mockHttp->getRequestCount(urlB), 1);
+}
+
+TEST_F(MediaCacheTest, GetFreshSignedUrl403IsRealNoFreeReResolve) {
+    const std::string logical = "https://example.com/asset3.mp4";
+    const std::string urlA = "https://cdn.example.com/asset3.mp4?sig=A";
+
+    int calls = 0;
+    GetOptions opts;
+    opts.strategy = CacheStrategy::NetworkFirst;
+    opts.strategySet = true;
+    opts.resolveSignedUrl = [&](const std::string&) {
+        ++calls;
+        SignedUrlResult r;
+        r.url = urlA;
+        r.expiresAt = farFutureMs();
+        return r;
+    };
+
+    // First get is a miss → the URL is freshly resolved this call. A 403 on a
+    // just-minted URL is a genuine auth failure: no free re-resolve, and under
+    // the default policy a 403 is not retried.
+    HttpResponse forbidden;
+    forbidden.statusCode = 403;
+    forbidden.error = "Forbidden";
+    mockHttp->setResponse(urlA, forbidden);
+
+    GetResult r = cache->get(logical, opts);
+    EXPECT_EQ(r.sizeBytes, 0);
+    EXPECT_EQ(calls, 1);                              // resolved once, no re-resolve
+    EXPECT_EQ(mockHttp->getRequestCount(urlA), 1);   // not retried (403 default)
+}
+
+TEST_F(MediaCacheTest, GetFreshSignedUrl403ObeysPerStatusRetryReusingFreshUrl) {
+    const std::string logical = "https://example.com/asset4.mp4";
+    const std::string urlA = "https://cdn.example.com/asset4.mp4?sig=A";
+
+    RetryPolicy policy;
+    policy.enabled = true;
+    policy.maxRetries = 2;
+    policy.backoff = BackoffStrategy::Fixed;
+    policy.backoffDelayMs = 1;
+    policy.backoffJitter = 0.0;
+    StatusCodeRetryPolicy p403;
+    p403.retry = true;
+    policy.perStatusCode[403] = p403;
+
+    int calls = 0;
+    GetOptions opts;
+    opts.strategy = CacheStrategy::NetworkFirst;
+    opts.strategySet = true;
+    opts.retry = policy;
+    opts.resolveSignedUrl = [&](const std::string&) {
+        ++calls;
+        SignedUrlResult r;
+        r.url = urlA;
+        r.expiresAt = farFutureMs();
+        return r;
+    };
+
+    HttpResponse forbidden;
+    forbidden.statusCode = 403;
+    forbidden.error = "Forbidden";
+    mockHttp->setResponse(urlA, forbidden);
+
+    GetResult r = cache->get(logical, opts);
+    EXPECT_EQ(r.sizeBytes, 0);
+    // Fresh URL: resolved exactly once (never re-resolved per attempt), and the
+    // 403 obeys the opted-in budget — 1 initial + 2 retries against the SAME URL.
+    EXPECT_EQ(calls, 1);
+    EXPECT_EQ(mockHttp->getRequestCount(urlA), 3);
+}
+
 TEST_F(MediaCacheTest, Sync) {
     setMockResponse("https://example.com/sync.mp4", {1, 2, 3});
     cache->get("https://example.com/sync.mp4");

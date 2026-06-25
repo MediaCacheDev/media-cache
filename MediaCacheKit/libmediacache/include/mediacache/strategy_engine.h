@@ -119,6 +119,14 @@ public:
     void setIncludeQueryString(bool include);
     void setResolveSignedUrl(SignedUrlResolver resolver);
     /**
+     * Cache-level retry policy. Mirrors the policy handed to the
+     * {@link DownloadManager} so the leader can reason about the *effective*
+     * policy for a request — specifically, to fail a reused signed URL fast on
+     * a 403 (so the single free re-resolve fires) without spending the retry
+     * budget on the dead signature. Per-request / per-entry overrides still win.
+     */
+    void setRetryPolicy(const RetryPolicy& policy);
+    /**
      * Cache-level default {@link NamingStrategy} as a string —
      * `"original"` (URL basename, default), `"uuid"`, or `"custom"`.
      * Per-call `GetOptions::naming` always wins; this is the fallback.
@@ -143,6 +151,7 @@ private:
     bool includeQueryString_ = true;
     std::string defaultNaming_ = "original";
     SignedUrlResolver resolveSignedUrl_;
+    RetryPolicy retryPolicy_;
 
     /**
      * Derive the on-disk filename for a fetched entry. Mirrors

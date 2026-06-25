@@ -14,11 +14,10 @@ import type { CacheEventEmitter } from "./event-emitter.js";
 import type { DownloadQueue } from "./queue.js";
 import { resolveCacheKey, resolveFilename } from "./cache-key.js";
 import type { PluginRunner } from "./plugin-runner.js";
-import { resolveRetryOptions, withRetry } from "./retry.js";
+import { resolveRetryOptions, withRetry, type RetryOptions } from "./retry.js";
 import { createNamespacedLogger } from "./log.js";
 import { normalizeResolverResult, isSignedUrlExpired } from "./signed-url.js";
 import {
-  SignedUrlExpiredError,
   HttpError,
   ContentLengthMismatchError,
   MediaCacheError,
@@ -422,7 +421,7 @@ async function networkOnly(
         credentials,
         onProgress: progress?.onProgress,
       });
-      if (!resp.ok && isRetryableStatus(resp.status)) {
+      if (!resp.ok && isRetryableStatus(resp.status, retryOptions)) {
         throw new HttpError(resp.status, url);
       }
       return resp;
@@ -546,6 +545,14 @@ async function doFetchAndStoreLeader(
   const resolver = options.resolveSignedUrl ?? ctx.config.resolveSignedUrl;
   let currentFetchUrl: string;
   let signedUrlExpiresAt: number | undefined;
+  // Tracks whether the single, free signed-URL re-resolution has been spent.
+  // Initialised to `true` when we had to mint a *fresh* URL at the start of
+  // this get() — a 403 on a just-signed URL is a genuine authorization
+  // failure, not a staleness symptom, so it gets no free re-resolve and is
+  // governed directly by the retry policy. When we *reused* a cached signed
+  // URL (or there's no resolver) it starts `false`, so the first 403 buys one
+  // free re-resolution before the policy takes over.
+  let signedUrlReresolved = false;
 
   if (resolver) {
     const existing = ctx.metadata.get(key);
@@ -556,6 +563,7 @@ async function doFetchAndStoreLeader(
       const resolved = normalizeResolverResult(await resolver(key));
       currentFetchUrl = resolved.url;
       signedUrlExpiresAt = resolved.expiresAt;
+      signedUrlReresolved = true;
     }
   } else {
     currentFetchUrl = url;
@@ -582,12 +590,16 @@ async function doFetchAndStoreLeader(
   }
 
   // Native direct-to-disk download eligibility. We additionally exclude
-  // conditional requests: a native downloader writes the response body to the
-  // destination path, so a 304 (empty body) would clobber the existing cached
-  // file. Revalidation responses are tiny, so keeping them on the JS path is
-  // cheap and correct.
+  // conditional requests: a 304 (empty body) would leave the staged file empty
+  // with nothing to commit. Revalidation responses are tiny, so keeping them on
+  // the JS path is cheap and correct.
   const useNativeDownload =
     isEligibleForNativeDownload(ctx) && !willSendConditional;
+  // Staging key for the native path: the download streams straight to disk
+  // under `<key>.part` and is only committed (moved) onto `key` after the
+  // response is verified 2xx. A 403/4xx/5xx discards the staging file and
+  // leaves any pre-existing cached file at `key` completely untouched.
+  const stagingKey = `${key}.part`;
   // Set by the native branch once bytes are persisted straight to disk.
   let nativePersistedSize: number | null = null;
 
@@ -609,10 +621,12 @@ async function doFetchAndStoreLeader(
   const fetchStart = performance.now();
   try {
     const credentials = fctx.credentials;
-    const doFetch = async (): Promise<Response> => {
-      // ── Native direct-to-disk transport (no JS-heap transit) ──
+    // Single network round-trip against `currentFetchUrl`. The native branch
+    // streams straight to the `.part` staging file; the JS branch buffers via
+    // the fetcher. No status interpretation here — `doFetch` owns that.
+    const transport = async (): Promise<Response> => {
       if (useNativeDownload) {
-        const dl = await ctx.storage.downloadToStorage!(key, currentFetchUrl, {
+        const dl = await ctx.storage.downloadToStorage!(stagingKey, currentFetchUrl, {
           headers,
           signal: options.signal,
           onProgress: progress
@@ -621,32 +635,9 @@ async function doFetchAndStoreLeader(
             : undefined,
         });
         nativePersistedSize = dl.size;
-        const resp = new Response(null, { status: dl.status, headers: dl.headers });
-
-        // 403 + signed-URL resolver: signature likely expired. Drop the bad
-        // file, re-resolve, and let the retry loop re-download.
-        if (resp.status === 403 && resolver) {
-          await safeDelete(ctx, key);
-          nativePersistedSize = null;
-          const resolved = normalizeResolverResult(await resolver(key));
-          currentFetchUrl = resolved.url;
-          signedUrlExpiresAt = resolved.expiresAt;
-          throw new SignedUrlExpiredError(key);
-        }
-
-        // Non-2xx: the native downloader wrote the error body to disk. Clean
-        // up before deciding to retry or throw (mirrors the fetch path).
-        if (!resp.ok && resp.status !== 304) {
-          await safeDelete(ctx, key);
-          nativePersistedSize = null;
-          if (isRetryableStatus(resp.status)) {
-            throw new HttpError(resp.status, currentFetchUrl);
-          }
-        }
-        return resp;
+        return new Response(null, { status: dl.status, headers: dl.headers });
       }
-
-      const resp = await ctx.fetcher(currentFetchUrl, {
+      return ctx.fetcher(currentFetchUrl, {
         method,
         headers,
         body: options.body as BodyInit | undefined,
@@ -654,18 +645,44 @@ async function doFetchAndStoreLeader(
         onProgress: progress?.onProgress,
         credentials,
       });
+    };
 
-      // 403 with a signed URL resolver means the signature likely expired —
-      // re-resolve before the retry loop fires again
-      if (resp.status === 403 && resolver) {
+    // Discard a staged native download (error body or stale bytes). The live
+    // cache file at `key` is never touched — only the `.part` sibling.
+    const discardStaging = async (): Promise<void> => {
+      if (!useNativeDownload) return;
+      await safeDelete(ctx, stagingKey);
+      nativePersistedSize = null;
+    };
+
+    const doFetch = async (): Promise<Response> => {
+      let resp = await transport();
+
+      // ── Layer 1: one free signed-URL recovery ──
+      // A 403 on a *reused* signed URL almost always means the signature went
+      // stale. Mint a fresh URL and refetch exactly once — free of charge: it
+      // is not counted against the retry budget and runs even when retries are
+      // disabled. `signedUrlReresolved` makes this single-shot, so a freshly
+      // signed URL that *still* 403s falls through to Layer 2 as a real error.
+      if (resp.status === 403 && resolver && !signedUrlReresolved) {
+        signedUrlReresolved = true;
+        await discardStaging();
         const resolved = normalizeResolverResult(await resolver(key));
         currentFetchUrl = resolved.url;
         signedUrlExpiresAt = resolved.expiresAt;
-        throw new SignedUrlExpiredError(key);
+        resp = await transport();
       }
 
-      if (!resp.ok && resp.status !== 304 && isRetryableStatus(resp.status)) {
-        throw new HttpError(resp.status, currentFetchUrl);
+      // ── Layer 2: real status → obey the retry policy ──
+      // Any non-2xx that survived Layer 1 is genuine. Discard the staged error
+      // body, then defer to `perStatusCode`/defaults: a retryable status throws
+      // `HttpError` (the loop reuses `currentFetchUrl` — no re-resolve), a
+      // non-retryable one returns so the post-loop code rejects with the status.
+      if (!resp.ok && resp.status !== 304) {
+        await discardStaging();
+        if (isRetryableStatus(resp.status, retryOptions)) {
+          throw new HttpError(resp.status, currentFetchUrl);
+        }
       }
       return resp;
     };
@@ -741,9 +758,10 @@ async function doFetchAndStoreLeader(
 
   if (useNativeDownload) {
     storedSize = nativePersistedSize ?? 0;
-    // Content-Length verification against the on-disk size.
+    // Content-Length verification against the on-disk (staged) size. On a
+    // mismatch we discard the staging file; the live key stays intact.
     if (totalBytes !== null && storedSize !== totalBytes) {
-      await safeDelete(ctx, key);
+      await safeDelete(ctx, stagingKey);
       throw new ContentLengthMismatchError(url, totalBytes, storedSize);
     }
     finalData = null;
@@ -774,11 +792,12 @@ async function doFetchAndStoreLeader(
 
   // no-store: skip storage entirely, return the fetched result without caching
   if (ttlResult.skipStore) {
-    // Native path already wrote to disk before TTL was known — read the bytes
-    // back so the caller can still consume the body, then drop the file.
+    // Native path already streamed to the staging file before TTL was known —
+    // read the bytes back so the caller can still consume the body, then drop
+    // the staging file (nothing is committed to `key`).
     if (useNativeDownload) {
-      finalData = (await ctx.storage.read(key)) ?? new ArrayBuffer(0);
-      await safeDelete(ctx, key);
+      finalData = (await ctx.storage.read(stagingKey)) ?? new ArrayBuffer(0);
+      await safeDelete(ctx, stagingKey);
     }
     const fetchLatency = performance.now() - fetchStart;
     ctx.emitter.emit({
@@ -803,9 +822,13 @@ async function doFetchAndStoreLeader(
   }
 
   const ct = response.headers.get("Content-Type") ?? undefined;
-  // Native path: bytes already persisted to disk; skip the JS write.
   if (!useNativeDownload) {
     await ctx.storage.write(key, finalData!, ct ? { contentType: ct } : undefined);
+  } else {
+    // Commit the staged download onto its final key now that the response is
+    // verified 2xx + length-checked. Until this point any pre-existing file at
+    // `key` was untouched, so a failed/aborted download never corrupts it.
+    await commitStaging(ctx, stagingKey, key);
   }
 
   const entry = ctx.metadata.createEntry(key, storedUrl, filename, {
@@ -1175,6 +1198,26 @@ function emitHit(
   });
 }
 
+/**
+ * Commit a staged native download (`srcKey`, e.g. `<key>.part`) onto its final
+ * `destKey`, replacing any existing payload. Prefers the adapter's atomic
+ * `move` (native `rename(2)`); falls back to read + write + delete when the
+ * adapter doesn't implement it (correct, but transits the JS heap).
+ */
+async function commitStaging(
+  ctx: StrategyContext,
+  srcKey: string,
+  destKey: string,
+): Promise<void> {
+  if (typeof ctx.storage.move === "function") {
+    await ctx.storage.move(srcKey, destKey);
+    return;
+  }
+  const buf = await ctx.storage.read(srcKey);
+  if (buf) await ctx.storage.write(destKey, buf);
+  await safeDelete(ctx, srcKey);
+}
+
 /** Best-effort delete used to clean up a partial/error file from the native
  *  download path before retrying or throwing. Never throws. */
 async function safeDelete(ctx: StrategyContext, key: string): Promise<void> {
@@ -1194,6 +1237,21 @@ function emitMiss(ctx: StrategyContext, key: string, url: string): void {
   });
 }
 
-function isRetryableStatus(status: number): boolean {
+/**
+ * Decide whether a non-2xx HTTP status should be thrown to the retry loop.
+ * Mirrors `retry.ts`'s own `isRetryableStatus` so the *gate* (this function,
+ * which decides whether to throw at all) and the *loop* (which decides whether
+ * to retry the thrown error) agree on per-status policy:
+ *   - 408 / 429 / 5xx        → retryable by default
+ *   - other 4xx (incl. 403)  → not retryable by default
+ *   - `perStatusCode[code].retry` overrides either way
+ *
+ * Passing `retry == null` (retries disabled) falls back to the built-in
+ * defaults — a disabled retry budget still shouldn't change which statuses are
+ * considered transient.
+ */
+function isRetryableStatus(status: number, retry?: RetryOptions | null): boolean {
+  const perStatus = retry?.perStatusCode?.[status];
+  if (perStatus?.retry !== undefined) return perStatus.retry;
   return status === 408 || status === 429 || status >= 500;
 }

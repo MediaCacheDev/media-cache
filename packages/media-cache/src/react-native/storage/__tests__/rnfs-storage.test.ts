@@ -39,6 +39,13 @@ function makeFakeRNFS(opts: FakeOptions = {}) {
     unlink: async (p) => {
       files.delete(p);
     },
+    moveFile: async (from, to) => {
+      const size = files.get(from);
+      if (size !== undefined) {
+        files.set(to, size);
+        files.delete(from);
+      }
+    },
     exists: async (p) => files.has(p) || dirs.has(p),
     stat: async (p) => ({ size: files.get(p) ?? 0, isDirectory: () => dirs.has(p) }),
     readDir: async () => [],
@@ -134,5 +141,24 @@ describe("RNFSStorageAdapter.downloadToStorage", () => {
 
     await expect(p).rejects.toThrow(/aborted/);
     expect(calls.stopped).toEqual([1]);
+  });
+
+  it("move() renames a staged file onto its final key, replacing any prior payload", async () => {
+    const { fs, files } = makeFakeRNFS();
+    const adapter = new RNFSStorageAdapter({ fs });
+
+    const stagingKey = "k.part";
+    const finalKey = "k";
+    const staging = adapter.getFilePath(stagingKey);
+    const dest = adapter.getFilePath(finalKey);
+
+    // Seed a staged file and a stale pre-existing destination.
+    files.set(staging, 100);
+    files.set(dest, 7);
+
+    await adapter.move(stagingKey, finalKey);
+
+    expect(files.get(dest)).toBe(100); // replaced
+    expect(files.has(staging)).toBe(false); // staging consumed
   });
 });

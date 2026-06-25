@@ -259,8 +259,10 @@ void OkHttpPlatformHttp::executeStreaming(const HttpRequest& request,
         return;
     }
 
-    // Fire early header notification so callers can resolve total size immediately
-    if (onHeaders && (response.statusCode == 200 || response.statusCode == 206)) {
+    // Report the real status up-front for every response so the
+    // DownloadManager's write gate can reject a non-2xx error body. (Body
+    // chunks below are already only read for 2xx, so this is belt-and-braces.)
+    if (onHeaders) {
         onHeaders(response.statusCode, response.headers);
     }
 

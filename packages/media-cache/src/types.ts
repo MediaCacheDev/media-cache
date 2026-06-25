@@ -92,6 +92,18 @@ export interface StorageAdapter {
     url: string,
     init: DownloadToStorageInit
   ): Promise<DownloadToStorageResult>;
+  /**
+   * Optional in-storage move/rename of one key's payload onto another key,
+   * replacing any existing destination. Used by the native download path to
+   * commit a staged download (`<key>.part`) onto its final key only after the
+   * response is verified 2xx — so a 403/4xx/5xx never clobbers the live file.
+   *
+   * Implementations should prefer an atomic `rename(2)` (both keys live in the
+   * same storage tree). When an adapter leaves this unimplemented the engine
+   * falls back to `read(src) + write(dest) + delete(src)` (correct, but pulls
+   * the bytes through the JS heap).
+   */
+  move?(srcKey: string, destKey: string): Promise<void>;
   delete(key: string): Promise<void>;
   exists(key: string): Promise<boolean>;
   getSize(key: string): Promise<number | null>;

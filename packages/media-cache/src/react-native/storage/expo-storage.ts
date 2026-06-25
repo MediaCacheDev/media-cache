@@ -74,6 +74,25 @@ export class ExpoStorageAdapter implements StorageAdapter {
     await this.fs.deleteAsync(uri, { idempotent: true });
   }
 
+  async move(srcKey: string, destKey: string): Promise<void> {
+    await this.ensureDir();
+    const from = this.resolve(srcKey);
+    const to = this.resolve(destKey);
+
+    const dir = to.substring(0, to.lastIndexOf("/"));
+    if (dir && dir !== this.baseDir) {
+      const dirInfo = await this.fs.getInfoAsync(dir);
+      if (!dirInfo.exists) {
+        await this.fs.makeDirectoryAsync(dir, { intermediates: true });
+      }
+    }
+
+    // `moveAsync` won't overwrite an existing destination — clear it first so
+    // the commit atomically replaces any prior cached file.
+    await this.fs.deleteAsync(to, { idempotent: true });
+    await this.fs.moveAsync({ from, to });
+  }
+
   async exists(key: string): Promise<boolean> {
     const info = await this.fs.getInfoAsync(this.resolve(key));
     return info.exists;

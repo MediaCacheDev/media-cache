@@ -185,6 +185,7 @@ export function createStreamingSession(
   async function fetchRangeOnce(
     start: number,
     end: number,
+    reresolve: { used: boolean },
   ): Promise<RangeFetchResult> {
     const fetchUrl = await resolveFetchUrl();
     try {
@@ -195,9 +196,11 @@ export function createStreamingSession(
     } catch (err) {
       if (
         resolveSignedUrl &&
+        !reresolve.used &&
         err instanceof RangeHttpError &&
         (err.status === 403 || err.status === 401)
       ) {
+        reresolve.used = true;
         const fresh = await resolveFetchUrl(true);
         return fetchRange(fresh, start, end, fetcher, {
           signal: controller.signal,
@@ -211,18 +214,23 @@ export function createStreamingSession(
   /**
    * {@link fetchRangeOnce} wrapped in the configured retry policy — retries
    * transient HTTP (5xx/429/408, per `retryOptions`) and transport/reconnect
-   * failures with backoff, aborting on `controller.signal`. Without a retry
-   * policy it's a single attempt. The `401`/`403` signed-URL re-resolve lives
-   * in `fetchRangeOnce` and is intentionally **not** retried here (4xx is not
-   * retryable), so a dead signature re-resolves exactly once.
+   * failures with backoff, aborting on `controller.signal`.
+   *
+   * The `401`/`403` signed-URL re-resolve is **single-shot per logical range
+   * request**: the `reresolve` flag is shared across retry attempts, so the
+   * signature is minted fresh at most once and every subsequent attempt reuses
+   * that fresh URL. A signature that *still* 403s after re-resolution is then a
+   * "real" status — not retried by default, retried only when the app opts in
+   * via `perStatusCode[403]` (matching `cache.get()`).
    */
   async function fetchRangeResolved(
     start: number,
     end: number,
   ): Promise<RangeFetchResult> {
-    if (!retryOptions) return fetchRangeOnce(start, end);
+    const reresolve = { used: false };
+    if (!retryOptions) return fetchRangeOnce(start, end, reresolve);
     return withRetry(
-      () => fetchRangeOnce(start, end),
+      () => fetchRangeOnce(start, end, reresolve),
       retryOptions,
       controller.signal,
       {
@@ -465,10 +473,19 @@ export function createStreamingSession(
         });
       // One attempt: resolve URL, re-resolve once on 401/403, throw a
       // status-carrying error on any other non-2xx so the retry policy can
-      // classify it (5xx/429/408 retry; 4xx fail fast).
+      // classify it (5xx/429/408 retry; 4xx fail fast). The re-resolve is
+      // single-shot across retries (`fullReresolve`) so a persistent 403 reuses
+      // the freshly-signed URL and obeys `perStatusCode` rather than minting a
+      // new signature on every attempt.
+      const fullReresolve = { used: false };
       const doFullFetch = async (): Promise<Response> => {
         let response = await fullFetch(await resolveFetchUrl());
-        if ((response.status === 403 || response.status === 401) && resolveSignedUrl) {
+        if (
+          (response.status === 403 || response.status === 401) &&
+          resolveSignedUrl &&
+          !fullReresolve.used
+        ) {
+          fullReresolve.used = true;
           response = await fullFetch(await resolveFetchUrl(true));
         }
         if (!response.ok) {

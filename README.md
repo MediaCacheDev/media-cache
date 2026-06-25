@@ -4911,9 +4911,11 @@ No app code changes — just construct the cache with one of these adapters. The
 1. the storage adapter implements `downloadToStorage`,
 2. **no custom `Fetcher`** (`request`) is configured — a native download bypasses your transport seam entirely, so honoring it would silently ignore your fetcher (axios, instrumented/proxied transport),
 3. **no `cacheWillWrite` plugin** is registered — those rewrite the bytes in JS (encryption, recompression), which requires them in the heap,
-4. the request is **not a conditional revalidation** — a native downloader writes the response body to the destination, so a `304` (empty body) would clobber the cached file. Revalidations (tiny) stay on the JS path; the expensive *initial* download takes the native path.
+4. the request is **not a conditional revalidation** — a native downloader streams the response body to disk, so a `304` (empty body) would leave the staged file empty with nothing to commit. Revalidations (tiny) stay on the JS path; the expensive *initial* download takes the native path.
 
-What still works unchanged on the native path: **TTL / `ETag` / `Last-Modified`** (parsed from the response status + headers the adapter returns — no body needed), **download progress** (native byte callbacks, where the lib exposes them), and **retry / strategy / signed-URL resolution** (all stay in JS — only the transport changed; signed URLs are resolved in JS, then handed to the native downloader as a plain URL). Non-2xx responses are cleaned up (`delete(key)`) before being thrown into the existing retry/strategy logic.
+What still works unchanged on the native path: **TTL / `ETag` / `Last-Modified`** (parsed from the response status + headers the adapter returns — no body needed), **download progress** (native byte callbacks, where the lib exposes them), and **retry / strategy / signed-URL resolution** (all stay in JS — only the transport changed; signed URLs are resolved in JS, then handed to the native downloader as a plain URL).
+
+**Staging & commit (crash- and 403-safe).** The native download streams to a `<key>.part` **staging file** and is only **committed** (atomically moved onto the final `key` via the adapter's optional `move()`, or read+write+delete fallback) **after** the response is verified `2xx` and length-checked. A `403` / `4xx` / `5xx` (or a transient/aborted download) discards the staging file and leaves any **pre-existing cached file at `key` completely untouched** — so a stale signed-URL `403` never corrupts or deletes good cached bytes; the engine just re-resolves and retries. (The C++ core achieves the same guarantee differently — it status-gates `writeRange` so an error body never enters the range index.)
 
 #### Trade-offs
 

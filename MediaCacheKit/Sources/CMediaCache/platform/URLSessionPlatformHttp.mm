@@ -27,7 +27,10 @@ didReceiveResponse:(NSURLResponse *)response
     if (auto* httpResp = (NSHTTPURLResponse*)response) {
         self.statusCode = (int)httpResp.statusCode;
         self.responseHeaders = httpResp.allHeaderFields;
-        if (self.headersHandler && (self.statusCode == 200 || self.statusCode == 206)) {
+        // Report the real status up-front (before any body chunk) for every
+        // response so the DownloadManager's write gate can reject a non-2xx
+        // error body before it lands in the cached range.
+        if (self.headersHandler) {
             self.headersHandler(self.statusCode, self.responseHeaders);
         }
     }

@@ -45,6 +45,13 @@ function makeFakeBlobUtil(opts: FakeOptions = {}) {
       unlink: async (p) => {
         files.delete(p);
       },
+      mv: async (from, to) => {
+        const size = files.get(from);
+        if (size !== undefined) {
+          files.set(to, size);
+          files.delete(from);
+        }
+      },
       exists: async (p) => files.has(p) || dirs.has(p),
       stat: async (p) => ({ size: files.get(p) ?? 0, type: "file" }),
       ls: async () => [],
@@ -141,5 +148,20 @@ describe("BlobUtilStorageAdapter.downloadToStorage", () => {
 
     await expect(p).rejects.toThrow(/aborted/);
     expect(calls.cancelled).toBe(true);
+  });
+
+  it("move() renames a staged file onto its final key, replacing any prior payload", async () => {
+    const { blobUtil, files } = makeFakeBlobUtil();
+    const adapter = new BlobUtilStorageAdapter({ blobUtil });
+
+    const staging = adapter.getFilePath("k.part");
+    const dest = adapter.getFilePath("k");
+    files.set(staging, 100);
+    files.set(dest, 7);
+
+    await adapter.move("k.part", "k");
+
+    expect(files.get(dest)).toBe(100);
+    expect(files.has(staging)).toBe(false);
   });
 });

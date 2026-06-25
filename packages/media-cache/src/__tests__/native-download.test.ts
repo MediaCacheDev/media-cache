@@ -43,6 +43,13 @@ class MockNativeStorage implements StorageAdapter {
   async delete(key: string): Promise<void> {
     this.store.delete(key);
   }
+  async move(srcKey: string, destKey: string): Promise<void> {
+    const buf = this.store.get(srcKey);
+    if (buf !== undefined) {
+      this.store.set(destKey, buf);
+      this.store.delete(srcKey);
+    }
+  }
   async exists(key: string): Promise<boolean> {
     return this.store.has(key);
   }
@@ -163,13 +170,78 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
     await cache.destroy();
   });
 
-  it("Content-Length mismatch: deletes the file and rejects", async () => {
+  it("Content-Length mismatch: discards the staged file and rejects (live key untouched)", async () => {
     vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
     storage.serverHeaders = { "content-length": String(BODY.byteLength + 999) };
     const cache = createMediaCache({ storage });
 
     await expect(cache.get(URL_A)).rejects.toThrow();
     expect(storage.store.has(URL_A)).toBe(false);
+    expect(storage.store.has(`${URL_A}.part`)).toBe(false); // staging cleaned up
+
+    await cache.destroy();
+  });
+
+  it("commits via move() — never write() — and the staging file is gone afterwards", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
+    const cache = createMediaCache({ storage });
+
+    await cache.get(URL_A);
+
+    expect(new Uint8Array(storage.store.get(URL_A)!)).toEqual(BODY);
+    expect(storage.store.has(`${URL_A}.part`)).toBe(false); // staging committed, not orphaned
+    expect(storage.writeCountFor(URL_A)).toBe(0); // committed via move, bytes never crossed the heap
+
+    await cache.destroy();
+  });
+
+  it("signed-URL 403 on refetch leaves the previously cached file intact (re-resolves, no delete)", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
+    let sig = 0;
+    const resolveSignedUrl = vi.fn(async (k: string) => ({ url: `${k}?sig=${++sig}` }));
+    const cache = createMediaCache({ storage, resolveSignedUrl });
+
+    // First fetch succeeds and caches the real bytes.
+    await cache.get(URL_A);
+    expect(new Uint8Array(storage.store.get(URL_A)!)).toEqual(BODY);
+    const callsAfterFirst = resolveSignedUrl.mock.calls.length;
+
+    // Signature "expires": the origin now returns a 403 + error body.
+    storage.serverStatus = 403;
+    storage.serverBody = new TextEncoder().encode("<Error>AccessDenied</Error>");
+
+    // Force a network refetch (retry disabled so the signed-URL re-resolve
+    // lane fires exactly once). Whether the strategy rejects or falls back to
+    // cache, the invariant is the same: the cached file must NOT be deleted or
+    // clobbered by the 403 body.
+    await cache
+      .get(URL_A, { strategy: "network-first", retry: { enabled: false } })
+      .catch(() => {});
+
+    expect(storage.store.has(URL_A)).toBe(true);
+    expect(new Uint8Array(storage.store.get(URL_A)!)).toEqual(BODY); // original bytes survive
+    expect(storage.store.has(`${URL_A}.part`)).toBe(false); // staged 403 body discarded
+    // A fresh signed URL was resolved in response to the 403.
+    expect(resolveSignedUrl.mock.calls.length).toBeGreaterThan(callsAfterFirst);
+
+    await cache.destroy();
+  });
+
+  it("transient 500 on refetch leaves the previously cached file intact", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
+    const cache = createMediaCache({ storage });
+
+    await cache.get(URL_A);
+    expect(new Uint8Array(storage.store.get(URL_A)!)).toEqual(BODY);
+
+    storage.serverStatus = 500;
+    storage.serverBody = new TextEncoder().encode("Internal Server Error");
+
+    await cache.get(URL_A, { strategy: "network-first" }).catch(() => {});
+
+    expect(storage.store.has(URL_A)).toBe(true);
+    expect(new Uint8Array(storage.store.get(URL_A)!)).toEqual(BODY);
+    expect(storage.store.has(`${URL_A}.part`)).toBe(false);
 
     await cache.destroy();
   });

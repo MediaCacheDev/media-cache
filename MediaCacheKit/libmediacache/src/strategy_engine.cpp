@@ -674,6 +674,11 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
                                               const GetOptions& opts) {
     std::string resolvedUrl = url;
     int64_t signedUrlExpiresAt = 0;
+    // Whether we reused a previously-cached signed URL (vs minting a fresh one
+    // this call). A 403 on a *reused* URL means the signature went stale and
+    // earns one free re-resolve below; a 403 on a *fresh* URL is a genuine
+    // authorization failure and is governed directly by the retry policy.
+    bool urlWasReused = false;
     const auto& resolver = opts.resolveSignedUrl ? opts.resolveSignedUrl : resolveSignedUrl_;
     if (resolver) {
         // Check if we have a cached signed URL that's still valid
@@ -683,6 +688,7 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
             && !isSignedUrlExpired(existing->signedUrlExpiresAt)) {
             resolvedUrl = existing->url;
             signedUrlExpiresAt = existing->signedUrlExpiresAt;
+            urlWasReused = true;
         } else {
             auto resolved = normalizeSignedUrlResult(resolver(key));
             if (!resolved.url.empty()) {
@@ -720,10 +726,29 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     req.rangeEnd = -1;
     req.priority = rfc.priority;
     req.headers = rfc.headers;
-    if (opts.retry.has_value()) {
-        req.retryOverride = opts.retry;
-    } else if (existingEntry.has_value() && existingEntry->retry.has_value()) {
-        req.retryOverride = *existingEntry->retry;
+
+    // Effective retry policy for this request: per-call > per-entry > cache
+    // default. We materialise it (rather than leaving `retryOverride` empty to
+    // let the DownloadManager fall back to its own copy) so we can derive the
+    // 403-fail-fast variant below from the *same* effective policy.
+    RetryPolicy effectivePolicy = opts.retry.has_value()
+        ? *opts.retry
+        : (existingEntry.has_value() && existingEntry->retry.has_value()
+               ? *existingEntry->retry
+               : retryPolicy_);
+    req.retryOverride = effectivePolicy;
+
+    // Reused signed URL: a 403 almost certainly means the signature lapsed, so
+    // fail the dead URL fast (don't spend the retry budget on it) and let the
+    // single free re-resolve below mint a fresh one. We only force 403 fast-fail
+    // for *this* first attempt; the post-re-resolve request uses the unmodified
+    // effective policy so a fresh-URL 403 obeys `perStatusCode`.
+    if (resolver && urlWasReused) {
+        RetryPolicy firstAttempt = effectivePolicy;
+        StatusCodeRetryPolicy noRetry403;
+        noRetry403.retry = false;
+        firstAttempt.perStatusCode[403] = noRetry403;
+        req.retryOverride = firstAttempt;
     }
 
     // Conditional request: send If-None-Match / If-Modified-Since for revalidation.
@@ -748,8 +773,13 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
 
     DownloadResult dr = future.get();
 
-    // On 403 with signed URL, try resolving a fresh URL and retrying once
-    if (!dr.success && resolver && dr.httpStatus == 403) {
+    // One free signed-URL re-resolve on a 403 — but only for a *reused* URL
+    // (a fresh URL's 403 is real and already obeyed the retry policy above).
+    // The re-download uses the unmodified effective policy, so if the freshly
+    // signed URL *still* 403s it's governed by `perStatusCode` (and retries
+    // reuse that fresh URL — no re-resolve per attempt). Matches the JS
+    // `cache.get()` two-layer model.
+    if (!dr.success && resolver && urlWasReused && dr.httpStatus == 403) {
         auto refreshed = normalizeSignedUrlResult(resolver(key));
         if (!refreshed.url.empty() && refreshed.url != resolvedUrl) {
             resolvedUrl = refreshed.url;
@@ -758,6 +788,7 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
             std::future<DownloadResult> retryFuture = retryPromise.get_future();
             DownloadRequest retryReq = req;
             retryReq.url = resolvedUrl;
+            retryReq.retryOverride = effectivePolicy;
             downloads_.enqueue(retryReq, nullptr,
                 [&retryPromise](const DownloadResult& result) {
                     retryPromise.set_value(result);
@@ -972,6 +1003,10 @@ void StrategyEngine::setDefaultNaming(const std::string& naming) {
 
 void StrategyEngine::setResolveSignedUrl(SignedUrlResolver resolver) {
     resolveSignedUrl_ = std::move(resolver);
+}
+
+void StrategyEngine::setRetryPolicy(const RetryPolicy& policy) {
+    retryPolicy_ = policy;
 }
 
 void StrategyEngine::setPluginRegistry(CachePluginRegistry* plugins) {

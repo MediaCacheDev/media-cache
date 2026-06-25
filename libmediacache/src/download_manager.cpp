@@ -392,6 +392,12 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
     std::atomic<int64_t> totalReceived{0};
     std::atomic<bool> wasCancelled{false};
     std::atomic<bool> earlyTotalFired{false};
+    // Status gate: only commit body bytes to the store/index once we know the
+    // response is a 2xx/206. Defaults to `true` so platform HTTP impls that
+    // never invoke the headers callback behave as before; `onHeaders` flips it
+    // to false on a non-2xx (e.g. a 403 error body or a 304), so an error
+    // payload never corrupts the cached range — leaving any prior bytes intact.
+    std::atomic<bool> writable{true};
     // Captured in `onHeaders` so per-chunk progress emits can carry totalBytes/percent.
     // 0 means "unknown" (server omitted Content-Length / chunked transfer encoding).
     std::atomic<int64_t> contentLength{0};
@@ -409,6 +415,10 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                 }
             }
             if (wasCancelled.load()) return;
+
+            // Non-2xx (error body / 304): do not write it to the store, index,
+            // or tee. The existing cached bytes + range index stay untouched.
+            if (!writable.load()) return;
 
             int64_t chunkOffset = writeOffset + totalReceived.load();
             store_.writeRange(entry.request.key, chunkOffset, data, length);
@@ -500,6 +510,13 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
             }
         },
         [&](int statusCode, const std::unordered_map<std::string, std::string>& headers) {
+            // Gate body writes on a successful status known up-front (headers
+            // arrive before the body). A 403/4xx/5xx error body or a 304 must
+            // never be written into the cached range. Platform HTTP impls now
+            // invoke this callback for every status (not just 2xx) so the gate
+            // engages; the early-total notification below stays 2xx-only.
+            writable.store(statusCode == 200 || statusCode == 206);
+            if (!writable.load()) return;
             int64_t detectedTotal = parseTotalSizeFromHeaders(headers, statusCode);
             if (detectedTotal > 0) {
                 earlyTotalFired.store(true);

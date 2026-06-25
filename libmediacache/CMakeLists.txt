@@ -125,6 +125,7 @@ if(MC_BUILD_TESTS)
         tests/test_concurrent_gets.cpp
         tests/test_put.cpp
         tests/test_download_progress.cpp
+        tests/test_download_status_gate.cpp
     )
 
     add_executable(mediacache_tests ${MC_TEST_SOURCES})

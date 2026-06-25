@@ -4,7 +4,6 @@ import {
   NetworkTimeoutError,
   OfflineError,
   AbortedError,
-  SignedUrlExpiredError,
   HttpError,
 } from "./errors.js";
 
@@ -266,10 +265,13 @@ function isRetryableStatus(code: number, options: RetryOptions): boolean {
 }
 
 /** Classifies an error into "http-lane" vs "transport-lane". */
-type Lane = "http" | "transport" | "abort" | "signed-url";
+type Lane = "http" | "transport" | "abort";
 function classify(error: unknown): { lane: Lane; status?: number } {
   if (isAbortLike(error)) return { lane: "abort" };
-  if (error instanceof SignedUrlExpiredError) return { lane: "signed-url" };
+  // NOTE: signed-URL 403 recovery is handled *inline* at the call site (a
+  // single, free re-resolution before the retry loop sees anything). By the
+  // time an error reaches here it's already a "real" status, so it flows
+  // through the normal HTTP lane and obeys `perStatusCode`/defaults.
   const status = extractStatusCode(error);
   if (status) return { lane: "http", status };
   // No status — only park on the transport lane if we can positively
@@ -413,20 +415,6 @@ export async function withRetry<T>(
       const { lane, status } = classify(error);
 
       if (lane === "abort") throw lastError;
-
-      if (lane === "signed-url") {
-        // Always allow a single re-resolution retry for signed-URL expiry,
-        // independent of the HTTP lane's maxRetries.
-        if (httpAttempt >= (options.maxRetries > 0 ? options.maxRetries : 3)) {
-          extras.onEvent?.({ kind: "exhausted", attempt: httpAttempt, delayMs: 0, error: lastError });
-          throw lastError;
-        }
-        const delayMs = computeDelay(httpAttempt, options);
-        extras.onEvent?.({ kind: "scheduled", attempt: httpAttempt, delayMs, error: lastError });
-        httpAttempt++;
-        await sleep(delayMs, combinedSignal);
-        continue;
-      }
 
       if (lane === "http") {
         if (!options.enabled) throw lastError;

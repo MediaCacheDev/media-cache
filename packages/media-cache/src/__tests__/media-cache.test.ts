@@ -495,49 +495,188 @@ describe("createMediaCache", () => {
 
   // ─── Signed URL Re-resolution ────────────────────────────
 
+  // Signed-URL 403 recovery model (mirrors the C++ leader + JS stream):
+  //   • a 403 on a *reused/cached* signed URL earns ONE free re-resolve
+  //     (not counted against the retry budget, fires even with retries off);
+  //   • a 403 on a *freshly-minted* URL is real — no free re-resolve, governed
+  //     by `perStatusCode`/defaults, and retries reuse that same fresh URL.
   describe("signed URL re-resolution on 403", () => {
-    it("re-resolves signed URL after 403 and succeeds on retry", async () => {
-      const encoder = new TextEncoder();
-      const body = encoder.encode("signed-content");
+    const okBody = () => {
+      const body = new TextEncoder().encode("signed-content");
+      return new Response(body, {
+        status: 200,
+        headers: {
+          "Content-Length": String(body.byteLength),
+          "Content-Type": "video/mp4",
+        },
+      });
+    };
 
-      let callCount = 0;
-      const signedFetcher = vi.fn(async (url: string) => {
-        callCount++;
-        if (url.includes("expired-token")) {
+    it("free re-resolves a reused (cached) signed URL on 403, then succeeds (scenario C)", async () => {
+      const far = Date.now() + 600_000;
+      let token1Forbidden = false;
+      const fetcher = vi.fn(async (url: string) => {
+        if (url.includes("token=1") && token1Forbidden) {
           return new Response("Forbidden", { status: 403 });
         }
-        return new Response(body, {
-          status: 200,
-          headers: {
-            "Content-Length": String(body.byteLength),
-            "Content-Type": "video/mp4",
-          },
-        });
+        return okBody();
       });
 
-      const resolverCalls: string[] = [];
-      const resolver = vi.fn(async (key: string) => {
-        resolverCalls.push(key);
-        if (resolverCalls.length === 1) {
-          return { url: "https://cdn.example.com/video.mp4?token=expired-token" };
-        }
-        return { url: "https://cdn.example.com/video.mp4?token=fresh-token" };
-      });
+      let resolveN = 0;
+      const resolver = vi.fn(async () => ({
+        url: `https://cdn.example.com/video.mp4?token=${++resolveN}`,
+        expiresAt: far,
+      }));
 
       const c = createMediaCache({
         storage: new MemoryStorageAdapter(),
-        request: signedFetcher,
+        request: fetcher,
         resolveSignedUrl: resolver,
-        retry: { maxRetries: 3, backoff: "fixed", backoffDelay: 10 },
       });
 
-      const result = await c.get("https://cdn.example.com/video.mp4");
+      // Seed: resolves token=1 (200) and stores it with a far-future expiry.
+      await c.get("https://cdn.example.com/video.mp4");
+      expect(resolver).toHaveBeenCalledTimes(1);
+
+      // token=1 is now forbidden. A network-first get reuses the stored,
+      // still-"valid"-by-expiry token=1 URL, gets a 403, then does ONE free
+      // re-resolve to token=2 (200).
+      token1Forbidden = true;
+      const result = await c.get("https://cdn.example.com/video.mp4", {
+        strategy: "network-first",
+      });
 
       expect(result.src).toBeDefined();
+      expect(result.fromCache).toBe(false);
       expect(resolver).toHaveBeenCalledTimes(2);
-      expect(signedFetcher).toHaveBeenCalledTimes(2);
-      expect(signedFetcher.mock.calls[0][0]).toContain("expired-token");
-      expect(signedFetcher.mock.calls[1][0]).toContain("fresh-token");
+      const urls = fetcher.mock.calls.map((args) => args[0] as string);
+      expect(urls.at(-2)).toContain("token=1");
+      expect(urls.at(-1)).toContain("token=2");
+
+      c.destroy();
+    });
+
+    it("free re-resolves once, then retries the FRESH URL per perStatusCode (scenario E)", async () => {
+      const far = Date.now() + 600_000;
+      let token1Forbidden = false;
+      const fetcher = vi.fn(async (url: string) => {
+        // Fresh URL (token=2) is *also* 403 — a real auth failure now.
+        if (url.includes("token=2")) return new Response("Forbidden", { status: 403 });
+        if (url.includes("token=1") && token1Forbidden) {
+          return new Response("Forbidden", { status: 403 });
+        }
+        return okBody();
+      });
+
+      let resolveN = 0;
+      const resolver = vi.fn(async () => ({
+        url: `https://cdn.example.com/clip.mp4?token=${++resolveN}`,
+        expiresAt: far,
+      }));
+
+      const c = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: fetcher,
+        resolveSignedUrl: resolver,
+        retry: {
+          maxRetries: 2,
+          backoff: "fixed",
+          backoffDelay: 1,
+          perStatusCode: { 403: { retry: true } },
+        },
+      });
+
+      await c.get("https://cdn.example.com/clip.mp4"); // seed token=1 (200)
+      expect(resolver).toHaveBeenCalledTimes(1);
+
+      token1Forbidden = true;
+      // network-first falls back to the seeded cache body when the network path
+      // ultimately fails, so the call resolves rather than rejects.
+      await c.get("https://cdn.example.com/clip.mp4", { strategy: "network-first" });
+
+      // Exactly one free re-resolve (seed + 1), never re-resolved per retry.
+      expect(resolver).toHaveBeenCalledTimes(2);
+      const token2Hits = fetcher.mock.calls.filter((a) =>
+        (a[0] as string).includes("token=2"),
+      ).length;
+      // Fresh URL retried per budget: 1 initial + 2 retries, all on token=2.
+      expect(token2Hits).toBe(3);
+
+      c.destroy();
+    });
+
+    it("does NOT re-resolve a freshly-minted signed URL on 403 (scenario G)", async () => {
+      const fetcher = vi.fn(async () => new Response("Forbidden", { status: 403 }));
+      const resolver = vi.fn(async () => ({
+        url: "https://cdn.example.com/fresh.mp4?token=fresh",
+      }));
+
+      const c = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: fetcher,
+        resolveSignedUrl: resolver,
+      });
+
+      // Cold cache → URL is freshly resolved this call. Its 403 is real: no
+      // free re-resolve, and not retried under the default policy.
+      await expect(c.get("https://cdn.example.com/fresh.mp4")).rejects.toThrow(/403/);
+      expect(resolver).toHaveBeenCalledTimes(1);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+
+      c.destroy();
+    });
+
+    it("recovery fires even with retries disabled (scenario H)", async () => {
+      const far = Date.now() + 600_000;
+      let token1Forbidden = false;
+      const fetcher = vi.fn(async (url: string) => {
+        if (url.includes("token=1") && token1Forbidden) {
+          return new Response("Forbidden", { status: 403 });
+        }
+        return okBody();
+      });
+      let resolveN = 0;
+      const resolver = vi.fn(async () => ({
+        url: `https://cdn.example.com/h.mp4?token=${++resolveN}`,
+        expiresAt: far,
+      }));
+
+      const c = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: fetcher,
+        resolveSignedUrl: resolver,
+        retry: { enabled: false },
+      });
+
+      await c.get("https://cdn.example.com/h.mp4"); // seed token=1
+      token1Forbidden = true;
+
+      const result = await c.get("https://cdn.example.com/h.mp4", {
+        strategy: "network-first",
+      });
+      expect(result.fromCache).toBe(false);
+      expect(resolver).toHaveBeenCalledTimes(2);
+
+      c.destroy();
+    });
+
+    it("honors perStatusCode[403].retry on get() without a resolver (scenario B)", async () => {
+      const fetcher = vi.fn(async () => new Response("Forbidden", { status: 403 }));
+      const c = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: fetcher,
+        retry: {
+          maxRetries: 2,
+          backoff: "fixed",
+          backoffDelay: 1,
+          perStatusCode: { 403: { retry: true } },
+        },
+      });
+
+      await expect(c.get("https://cdn.example.com/b.mp4")).rejects.toThrow(/403/);
+      // The fix: the get() throw-gate now consults perStatusCode, so a 403 is
+      // retried per maxRetries (1 initial + 2 retries) instead of failing fast.
+      expect(fetcher).toHaveBeenCalledTimes(3);
 
       c.destroy();
     });

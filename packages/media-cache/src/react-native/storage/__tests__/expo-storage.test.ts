@@ -37,6 +37,13 @@ function makeFakeExpoFS(opts: FakeOptions = {}) {
     deleteAsync: async (uri) => {
       files.delete(uri);
     },
+    moveAsync: async ({ from, to }) => {
+      const size = files.get(from);
+      if (size !== undefined) {
+        files.set(to, size);
+        files.delete(from);
+      }
+    },
     getInfoAsync: async (uri) => ({
       exists: files.has(uri) || dirs.has(uri),
       size: files.get(uri),
@@ -94,5 +101,20 @@ describe("ExpoStorageAdapter.downloadToStorage", () => {
 
     expect(ticks).toEqual([]);
     expect(res.size).toBe(10);
+  });
+
+  it("move() renames a staged file onto its final key, replacing any prior payload", async () => {
+    const { fs, files } = makeFakeExpoFS();
+    const adapter = new ExpoStorageAdapter({ fs });
+
+    const staging = adapter.getFilePath("k.part");
+    const dest = adapter.getFilePath("k");
+    files.set(staging, 100);
+    files.set(dest, 7);
+
+    await adapter.move("k.part", "k");
+
+    expect(files.get(dest)).toBe(100);
+    expect(files.has(staging)).toBe(false);
   });
 });

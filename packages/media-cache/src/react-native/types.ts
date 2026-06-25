@@ -36,6 +36,8 @@ export interface RNFS {
   readFile(path: string, encoding: "base64"): Promise<string>;
   writeFile(path: string, content: string, encoding: "base64"): Promise<void>;
   unlink(path: string): Promise<void>;
+  /** Move/rename a file (used to commit a staged download onto its final key). */
+  moveFile(filepath: string, destPath: string): Promise<void>;
   exists(path: string): Promise<boolean>;
   stat(path: string): Promise<{ size: number; isDirectory(): boolean }>;
   readDir(path: string): Promise<Array<{ path: string; name: string; isDirectory(): boolean; size: number }>>;
@@ -55,6 +57,8 @@ export interface ExpoFS {
   readAsStringAsync(uri: string, options?: { encoding: string }): Promise<string>;
   writeAsStringAsync(uri: string, content: string, options?: { encoding: string }): Promise<void>;
   deleteAsync(uri: string, options?: { idempotent?: boolean }): Promise<void>;
+  /** Move/rename a file (used to commit a staged download onto its final key). */
+  moveAsync(options: { from: string; to: string }): Promise<void>;
   getInfoAsync(uri: string): Promise<{ exists: boolean; size?: number; isDirectory?: boolean; uri: string }>;
   makeDirectoryAsync(uri: string, options?: { intermediates?: boolean }): Promise<void>;
   readDirectoryAsync(uri: string): Promise<string[]>;

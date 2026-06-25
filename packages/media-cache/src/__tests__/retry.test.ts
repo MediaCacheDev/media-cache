@@ -252,21 +252,36 @@ describe("withRetry (HTTP lane)", () => {
     expect(fn).toHaveBeenCalledTimes(1);
   });
 
-  it("retries SignedUrlExpiredError for a re-resolve cycle", async () => {
+  it("does NOT auto-retry SignedUrlExpiredError — recovery is inline at the call site", async () => {
+    // Signed-URL 403 recovery moved to a single, free inline re-resolution in
+    // the fetch strategies. By the time the retry loop sees anything the URL is
+    // already fresh, so a `SignedUrlExpiredError` (HTTP 403) flows through the
+    // normal HTTP lane and is NOT retried under the default policy.
+    const fn = vi.fn().mockRejectedValue(new SignedUrlExpiredError("key"));
+    await expect(
+      withRetry(fn, opts({ backoff: "fixed", backoffDelay: 5 }))
+    ).rejects.toBeInstanceOf(SignedUrlExpiredError);
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it("honors perStatusCode[403].retry for a persistent signed-URL 403", async () => {
+    // If the app explicitly opts a 403 into the retry budget, the loop treats a
+    // SignedUrlExpiredError (status 403) like any other retryable HTTP status.
     const fn = vi
       .fn()
       .mockRejectedValueOnce(new SignedUrlExpiredError("key"))
       .mockResolvedValue("fresh");
-    const events = vi.fn();
     const result = await withRetry(
       fn,
-      opts({ backoff: "fixed", backoffDelay: 5 }),
-      undefined,
-      { onEvent: events }
+      opts({
+        backoff: "fixed",
+        backoffDelay: 1,
+        maxRetries: 2,
+        perStatusCode: { 403: { retry: true } },
+      })
     );
     expect(result).toBe("fresh");
     expect(fn).toHaveBeenCalledTimes(2);
-    expect(events).toHaveBeenCalledTimes(1);
   });
 });
 

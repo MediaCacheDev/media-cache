@@ -72,6 +72,25 @@ export class RNFSStorageAdapter implements StorageAdapter {
     }
   }
 
+  async move(srcKey: string, destKey: string): Promise<void> {
+    await this.ensureDir();
+    const src = this.resolve(srcKey);
+    const dest = this.resolve(destKey);
+
+    const dir = dest.substring(0, dest.lastIndexOf("/"));
+    if (dir && dir !== this.baseDir) {
+      const dirExists = await this.fs.exists(dir);
+      if (!dirExists) await this.fs.mkdir(dir);
+    }
+
+    // `moveFile` won't overwrite an existing destination on all platforms —
+    // clear it first so the commit atomically replaces any prior cached file.
+    if (await this.fs.exists(dest)) {
+      await this.fs.unlink(dest);
+    }
+    await this.fs.moveFile(src, dest);
+  }
+
   async exists(key: string): Promise<boolean> {
     return this.fs.exists(this.resolve(key));
   }

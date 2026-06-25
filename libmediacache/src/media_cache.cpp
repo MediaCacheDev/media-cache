@@ -150,6 +150,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     strategy_->setIgnoreServerHeaders(config.ignoreServerHeaders);
     strategy_->setIncludeQueryString(config.includeQueryString);
     strategy_->setDefaultNaming(config.defaultNaming);
+    strategy_->setRetryPolicy(config.retryPolicy);
     if (config.resolveSignedUrl) {
         strategy_->setResolveSignedUrl(config.resolveSignedUrl);
     }

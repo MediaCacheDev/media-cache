@@ -31,6 +31,8 @@ export interface BlobUtil {
     readFile(path: string, encoding: "ascii"): Promise<number[]>;
     appendFile(path: string, data: number[], encoding: "ascii"): Promise<number>;
     unlink(path: string): Promise<void>;
+    /** Move/rename a file (used to commit a staged download onto its final key). */
+    mv(from: string, to: string): Promise<void>;
     exists(path: string): Promise<boolean>;
     stat(path: string): Promise<{ size: number; type: "file" | "directory" }>;
     ls(path: string): Promise<string[]>;
@@ -135,6 +137,21 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
     } catch {
       // File may not exist
     }
+  }
+
+  async move(srcKey: string, destKey: string): Promise<void> {
+    await this.ensureDir();
+    const from = this.path(srcKey);
+    const to = this.path(destKey);
+
+    // `mv` won't overwrite an existing destination — clear it first so the
+    // commit atomically replaces any prior cached file.
+    try {
+      if (await this.fs.exists(to)) await this.fs.unlink(to);
+    } catch {
+      // best-effort
+    }
+    await this.fs.mv(from, to);
   }
 
   async exists(key: string): Promise<boolean> {

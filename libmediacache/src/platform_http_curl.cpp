@@ -52,9 +52,10 @@ size_t streaming_write_callback(char* ptr, size_t size, size_t nmemb, void* user
         ctx->headersFired = true;
         long code = 0;
         curl_easy_getinfo(ctx->curlHandle, CURLINFO_RESPONSE_CODE, &code);
-        if (code == 200 || code == 206) {
-            ctx->onHeaders(static_cast<int>(code), *ctx->responseHeaders);
-        }
+        // Report the real status up-front for every response so the
+        // DownloadManager's write gate can reject a non-2xx error body before
+        // it lands in the cached range.
+        ctx->onHeaders(static_cast<int>(code), *ctx->responseHeaders);
     }
 
     if (ctx->onChunk) {

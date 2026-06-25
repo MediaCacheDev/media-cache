@@ -122,7 +122,9 @@ void MockPlatformHttp::executeStreaming(
 
     const auto& body = full.body;
 
-    if (onHeaders && (full.statusCode == 200 || full.statusCode == 206)) {
+    // Report the real status up-front (before the body) for every response so
+    // the DownloadManager's write gate can reject a non-2xx error body.
+    if (onHeaders) {
         onHeaders(full.statusCode, full.headers);
     }
 
