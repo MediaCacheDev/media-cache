@@ -4,6 +4,7 @@
 #include <mediacache/cache_key.h>
 #include <mediacache/cache_plugin.h>
 #include <mediacache/signed_url.h>
+#include <mediacache/signed_url_session.h>
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -251,6 +252,12 @@ GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
     // Dispatch wrapped in try/catch so plugin-throwing hooks further down
     // (cacheWillRead / cacheWillWrite) can still be recovered from.
     auto dispatch = [&]() -> GetResult {
+        // Byte-range slice get → composite offset path (design §4j). Routed here
+        // (after key/strategy resolution) so it honours the resolved strategy
+        // but bypasses the whole-file execute*/leader completeness logic.
+        if (opts.rangeStart >= 0 && opts.rangeEnd > opts.rangeStart) {
+            return getRange(key, url, opts, strategy);
+        }
         switch (strategy) {
             case CacheStrategy::CacheFirst:
                 return executeCacheFirst(key, url, opts);
@@ -674,29 +681,38 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
                                               const GetOptions& opts) {
     std::string resolvedUrl = url;
     int64_t signedUrlExpiresAt = 0;
+    const auto& resolver = opts.resolveSignedUrl ? opts.resolveSignedUrl : resolveSignedUrl_;
+
+    // Signed-URL lifecycle (resolve-once / reuse-until-expiry / re-resolve-once)
+    // delegated to the shared SignedUrlSession so `get`, `stream` and members
+    // share one tested implementation. The leader keys records by cache key on
+    // the CacheIndex entry; reuse strictness (only reuse a recorded **known**
+    // expiry, `signedUrlExpiresAt > 0`) lives in this store's `load()` to
+    // preserve the leader's exact behaviour. `save`/`erase` are no-ops here —
+    // the leader persists `url` + `signedUrlExpiresAt` on the final CacheEntry
+    // only on success (see below), never speculatively.
+    CallbackSignedUrlStore urlStore(
+        [this](const std::string& k) -> std::optional<SignedUrlResult> {
+            auto e = index_.get(k);
+            if (e.has_value() && !e->url.empty() && e->signedUrlExpiresAt > 0) {
+                return SignedUrlResult{e->url, e->signedUrlExpiresAt};
+            }
+            return std::nullopt;
+        },
+        /*save*/ [](const std::string&, const SignedUrlResult&) {},
+        /*erase*/ nullptr);
+    SignedUrlSession urlSession(resolver, urlStore);
+
     // Whether we reused a previously-cached signed URL (vs minting a fresh one
     // this call). A 403 on a *reused* URL means the signature went stale and
     // earns one free re-resolve below; a 403 on a *fresh* URL is a genuine
     // authorization failure and is governed directly by the retry policy.
-    bool urlWasReused = false;
-    const auto& resolver = opts.resolveSignedUrl ? opts.resolveSignedUrl : resolveSignedUrl_;
-    if (resolver) {
-        // Check if we have a cached signed URL that's still valid
-        auto existing = index_.get(key);
-        if (existing.has_value() && !existing->url.empty()
-            && existing->signedUrlExpiresAt > 0
-            && !isSignedUrlExpired(existing->signedUrlExpiresAt)) {
-            resolvedUrl = existing->url;
-            signedUrlExpiresAt = existing->signedUrlExpiresAt;
-            urlWasReused = true;
-        } else {
-            auto resolved = normalizeSignedUrlResult(resolver(key));
-            if (!resolved.url.empty()) {
-                resolvedUrl = resolved.url;
-                signedUrlExpiresAt = resolved.expiresAt;
-            }
-        }
+    ResolvedSignedUrl signedUrl = urlSession.resolve(key);
+    if (!signedUrl.url.empty()) {
+        resolvedUrl = signedUrl.url;
+        signedUrlExpiresAt = signedUrl.expiresAt;
     }
+    const bool urlWasReused = signedUrl.wasReused;
 
     if (events_) {
         CacheEvent ev{};
@@ -779,8 +795,8 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     // signed URL *still* 403s it's governed by `perStatusCode` (and retries
     // reuse that fresh URL — no re-resolve per attempt). Matches the JS
     // `cache.get()` two-layer model.
-    if (!dr.success && resolver && urlWasReused && dr.httpStatus == 403) {
-        auto refreshed = normalizeSignedUrlResult(resolver(key));
+    if (!dr.success && urlSession.shouldFreeReResolve(signedUrl, dr.httpStatus == 403)) {
+        ResolvedSignedUrl refreshed = urlSession.resolve(key, /*forceRefresh=*/true);
         if (!refreshed.url.empty() && refreshed.url != resolvedUrl) {
             resolvedUrl = refreshed.url;
             signedUrlExpiresAt = refreshed.expiresAt;
@@ -940,6 +956,223 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     // file in place (encrypt / sign / rewrite).
     applyCacheWillWrite(plugins_, url, key, &opts, result.uri);
 
+    return result;
+}
+
+GetResult StrategyEngine::getRange(const std::string& key, const std::string& url,
+                                   const GetOptions& opts, CacheStrategy strategy) {
+    const int64_t start = opts.rangeStart;
+    const int64_t end = opts.rangeEnd;  // exclusive
+    const int64_t length = end - start;
+
+    const bool preferCache = (strategy != CacheStrategy::NetworkFirst &&
+                              strategy != CacheStrategy::NetworkOnly);
+    const bool allowNetwork = (strategy != CacheStrategy::CacheOnly);
+
+    auto nowMs = []() {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::system_clock::now().time_since_epoch())
+            .count();
+    };
+
+    // The window's `uri` is only meaningful for SPARSE storage, where the bytes
+    // sit at [start,end) in the single backing file. For SEGMENTED keys the
+    // bytes are spread across `<data>.seg.N` (no contiguous file — and a range
+    // get must not assembleFile the whole resource), so we leave `uri` empty and
+    // the caller reads the window via `readRangeInto`/`mc_read_blocking` (which
+    // spans segments). Mirrors the web, which returns bytes from composite
+    // fragments with `storage: undefined` rather than a whole-asset path.
+    auto windowUri = [&]() -> std::string {
+        return store_.getStorageMode(key) == VideoStorageMode::Sparse
+                   ? store_.getFilePath(key).string()
+                   : std::string{};
+    };
+
+    // Serve the window only when *fully* covered (end-exclusive, like getMissing).
+    auto serveFromCache = [&]() -> std::optional<GetResult> {
+        if (!store_.getRangeMap(key).contains(start, end)) return std::nullopt;
+        eviction_.touch(key);
+        GetResult r;
+        r.key = key;
+        r.fromCache = true;
+        r.sizeBytes = length;
+        r.uri = windowUri();
+        return r;
+    };
+
+    if (preferCache) {
+        if (auto hit = serveFromCache()) {
+            if (events_) {
+                CacheEvent ev{}; ev.type = EventType::CacheHit; ev.key = key;
+                events_->emit(ev);
+            }
+            return *hit;
+        }
+        if (!allowNetwork) {  // CacheOnly miss
+            if (events_) {
+                CacheEvent ev{}; ev.type = EventType::CacheMiss; ev.key = key;
+                events_->emit(ev);
+            }
+            GetResult r; r.key = key;
+            r.error = "cache-only: range [" + std::to_string(start) + "," +
+                      std::to_string(end) + ") not cached";
+            return r;
+        }
+    }
+
+    // ── Signed-URL resolution — shared SignedUrlSession, index-backed store ──
+    // Same policy/strictness as the whole-file leader: reuse a recorded
+    // non-expired (>0) signature, mint fresh otherwise, one free re-resolve on a
+    // reused-URL 403. Persistence stays on the final CacheEntry (save = no-op).
+    const auto& resolver =
+        opts.resolveSignedUrl ? opts.resolveSignedUrl : resolveSignedUrl_;
+    CallbackSignedUrlStore urlStore(
+        [this](const std::string& k) -> std::optional<SignedUrlResult> {
+            auto e = index_.get(k);
+            if (e.has_value() && !e->url.empty() && e->signedUrlExpiresAt > 0) {
+                return SignedUrlResult{e->url, e->signedUrlExpiresAt};
+            }
+            return std::nullopt;
+        },
+        /*save*/ [](const std::string&, const SignedUrlResult&) {},
+        /*erase*/ nullptr);
+    SignedUrlSession urlSession(resolver, urlStore);
+
+    std::string resolvedUrl = url;
+    int64_t signedUrlExpiresAt = 0;
+    ResolvedSignedUrl signedUrl = urlSession.resolve(key);
+    if (!signedUrl.url.empty()) {
+        resolvedUrl = signedUrl.url;
+        signedUrlExpiresAt = signedUrl.expiresAt;
+    }
+
+    // Fetch context (headers/priority) + effective retry policy, mirroring the
+    // leader's 3-tier resolution so a ranged refetch replays stored defaults.
+    auto existingEntry = index_.get(key);
+    FetchContextDefaults defaults;
+    defaults.defaultStrategy = defaultStrategy_;
+    defaults.ignoreServerHeaders = ignoreServerHeaders_;
+    defaults.includeQueryString = includeQueryString_;
+    ResolvedFetchContext rfc = resolveFetchContext(
+        opts, existingEntry.has_value() ? &*existingEntry : nullptr, defaults);
+
+    RetryPolicy effectivePolicy = opts.retry.has_value()
+        ? *opts.retry
+        : (existingEntry.has_value() && existingEntry->retry.has_value()
+               ? *existingEntry->retry
+               : retryPolicy_);
+
+    ensureDownloadFilename(key, resolvedUrl.empty() ? url : resolvedUrl, opts);
+
+    if (events_) {
+        CacheEvent ev{}; ev.type = EventType::DownloadStarted; ev.key = key;
+        events_->emit(ev);
+    }
+
+    // Gap-fill only the missing sub-ranges over a ranged request. downloadMissing
+    // computes the gaps (getMissing), status-gates writes (no error body lands),
+    // and writes each gap at its true offset under `key`.
+    auto fill = [&](const std::string& fetchUrl,
+                    std::optional<RetryPolicy> retry) -> DownloadResult {
+        std::promise<DownloadResult> p;
+        std::future<DownloadResult> f = p.get_future();
+        downloads_.downloadMissing(key, fetchUrl, start, end, rfc.priority,
+                                   /*onProgress*/ nullptr,
+                                   [&p](const DownloadResult& r) { p.set_value(r); },
+                                   rfc.headers, retry);
+        return f.get();
+    };
+
+    // Reused signed URL: fail a 403 fast so the single free re-resolve fires,
+    // rather than spending the retry budget on a dead signature (leader parity).
+    RetryPolicy firstPolicy = effectivePolicy;
+    if (signedUrl.wasReused) {
+        StatusCodeRetryPolicy noRetry403; noRetry403.retry = false;
+        firstPolicy.perStatusCode[403] = noRetry403;
+    }
+    DownloadResult dr = fill(resolvedUrl, firstPolicy);
+
+    if (!dr.success &&
+        urlSession.shouldFreeReResolve(signedUrl, dr.httpStatus == 403)) {
+        ResolvedSignedUrl refreshed = urlSession.resolve(key, /*forceRefresh=*/true);
+        if (!refreshed.url.empty() && refreshed.url != resolvedUrl) {
+            resolvedUrl = refreshed.url;
+            signedUrlExpiresAt = refreshed.expiresAt;
+            dr = fill(resolvedUrl, effectivePolicy);
+        }
+    }
+
+    if (!dr.success) {
+        // network-first: fall back to cached coverage of the window if present.
+        if (strategy == CacheStrategy::NetworkFirst) {
+            if (auto hit = serveFromCache()) return *hit;
+        }
+        if (events_) {
+            CacheEvent ev{}; ev.type = EventType::DownloadFailed; ev.key = key;
+            ev.reason = dr.errorMessage; events_->emit(ev);
+        }
+        GetResult r; r.key = key;
+        r.error = dr.errorMessage.empty() ? "range fetch failed" : dr.errorMessage;
+        return r;
+    }
+
+    // DownloadManager does not persist the index — do it now so the warmed
+    // window survives a restart (reload-safe).
+    store_.persistIndex(key);
+
+    if (!store_.getRangeMap(key).contains(start, end)) {
+        GetResult r; r.key = key;
+        r.error = "range incomplete after fetch (origin may not honour Range)";
+        return r;
+    }
+
+    // Register / refresh the parent entry for eviction + reuse. A range get
+    // never asserts whole-file completeness, so `complete` only flips when the
+    // origin reported a total size (Content-Range) and we happen to hold it all.
+    TtlResult ttlResult = resolveTtl(dr.responseHeaders, opts.ttl, defaultTTL_,
+                                     opts.ignoreServerHeaders || ignoreServerHeaders_);
+    if (!ttlResult.skipStore) {
+        auto now = nowMs();
+        CacheEntry entry = existingEntry.has_value() ? *existingEntry : CacheEntry{};
+        entry.key = key;
+        entry.url = resolver ? resolvedUrl : url;
+        if (dr.totalSize > 0) entry.totalSize = dr.totalSize;
+        entry.cachedBytes = store_.getCachedBytes(key);
+        if (entry.createdAt == 0) entry.createdAt = now;
+        entry.lastAccessedAt = now;
+        if (!opts.tags.empty()) entry.tags = opts.tags;
+        if (signedUrlExpiresAt > 0) entry.signedUrlExpiresAt = signedUrlExpiresAt;
+        if (ttlResult.ttl >= 0) {
+            entry.expiresAt = now + ttlResult.ttl * 1000;
+            if (ttlResult.swrSeconds >= 0) {
+                entry.swrExpiresAt = entry.expiresAt + ttlResult.swrSeconds * 1000;
+            }
+        }
+        entry.stale = ttlResult.stale;
+        entry.pinned = opts.pinned;
+        entry.complete = (entry.totalSize > 0 && entry.cachedBytes >= entry.totalSize);
+        if (entry.totalSize > 0) {
+            entry.cachedPercent =
+                static_cast<double>(entry.cachedBytes) / entry.totalSize * 100.0;
+        }
+        auto etagIt = dr.responseHeaders.find("etag");
+        if (etagIt != dr.responseHeaders.end()) entry.etag = etagIt->second;
+        auto lmIt = dr.responseHeaders.find("last-modified");
+        if (lmIt != dr.responseHeaders.end()) entry.lastModified = lmIt->second;
+        applyRequestDefaultsToEntry(entry, opts);
+        index_.put(entry);
+    }
+
+    if (events_) {
+        CacheEvent ev{}; ev.type = EventType::DownloadCompleted; ev.key = key;
+        ev.sizeBytes = dr.bytesDownloaded; events_->emit(ev);
+    }
+
+    GetResult result;
+    result.key = key;
+    result.fromCache = false;
+    result.sizeBytes = length;
+    result.uri = windowUri();
     return result;
 }
 

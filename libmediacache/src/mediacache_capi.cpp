@@ -376,6 +376,12 @@ static GetOptions optsFromC(const mc_get_options_t* c) {
     if (c->naming && *c->naming) opts.naming = c->naming;
     if (c->filename && *c->filename) opts.filename = c->filename;
     if (c->version && *c->version) opts.version = c->version;
+    // Byte range (offset path) — only when a valid window is requested, so the
+    // calloc-zeroed default (0/0) and unset (-1/-1) both mean "whole resource".
+    if (c->range_start >= 0 && c->range_end > c->range_start) {
+        opts.rangeStart = c->range_start;
+        opts.rangeEnd = c->range_end;
+    }
     return opts;
 }
 
@@ -862,6 +868,72 @@ int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int m
         entries[i].tags_json = nullptr;
     }
     return count;
+}
+
+// --- Composite / members ---
+
+void mc_composite_write_member(mc_cache_t cache, const char* parent_key,
+                               const char* member_id, const uint8_t* data,
+                               int64_t size, int64_t ttl_sec) {
+    if (!cache || !parent_key || !member_id) return;
+    cast(cache)->compositeStore().writeMember(
+        parent_key, member_id, data, data ? static_cast<size_t>(size) : 0,
+        ttl_sec);
+}
+
+int mc_composite_read_member(mc_cache_t cache, const char* parent_key,
+                             const char* member_id, uint8_t* buffer,
+                             size_t buffer_size) {
+    if (!cache || !parent_key || !member_id || !buffer) return -1;
+    auto bytes = cast(cache)->compositeStore().readMember(parent_key, member_id);
+    if (!bytes) return -1;
+    size_t n = std::min(bytes->size(), buffer_size);
+    if (n > 0) std::memcpy(buffer, bytes->data(), n);
+    return static_cast<int>(n);
+}
+
+int mc_composite_has_member(mc_cache_t cache, const char* parent_key,
+                            const char* member_id) {
+    if (!cache || !parent_key || !member_id) return 0;
+    return cast(cache)->compositeStore().hasMember(parent_key, member_id) ? 1 : 0;
+}
+
+int mc_composite_list_members(mc_cache_t cache, const char* parent_key,
+                              mc_member_t* out, int max) {
+    if (!cache || !parent_key || !out || max <= 0) return 0;
+    thread_local std::vector<std::string> idStrings;
+
+    auto members = cast(cache)->compositeStore().listMembers(parent_key);
+    int count = static_cast<int>(
+        std::min(static_cast<size_t>(max), members.size()));
+
+    idStrings.resize(count);
+    for (int i = 0; i < count; ++i) {
+        idStrings[i] = members[i].id;
+        out[i].id = idStrings[i].c_str();
+        out[i].offset = members[i].offset;
+        out[i].len = members[i].len;
+        out[i].present = members[i].present ? 1 : 0;
+    }
+    return count;
+}
+
+void mc_composite_evict_member(mc_cache_t cache, const char* parent_key,
+                               const char* member_id) {
+    if (!cache || !parent_key || !member_id) return;
+    cast(cache)->compositeStore().evictMember(parent_key, member_id);
+}
+
+int mc_composite_byte_range_member_id(const char* url, int64_t start,
+                                      int64_t end, char* buffer,
+                                      size_t buffer_size) {
+    std::string id = CompositeStore::byteRangeMemberId(url ? url : "", start, end);
+    if (buffer && buffer_size > 0) {
+        size_t n = std::min(id.size(), buffer_size - 1);
+        std::memcpy(buffer, id.data(), n);
+        buffer[n] = '\0';
+    }
+    return static_cast<int>(id.size());
 }
 
 // --- Events ---

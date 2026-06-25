@@ -727,6 +727,7 @@ void DownloadManager::downloadMissing(const std::string& key, const std::string&
     auto resourceSize = std::make_shared<std::atomic<int64_t>>(-1);
     auto anyFailed = std::make_shared<std::atomic<bool>>(false);
     auto lastError = std::make_shared<std::string>();
+    auto lastStatus = std::make_shared<std::atomic<int>>(0);
     auto errorMtx = std::make_shared<std::mutex>();
 
     for (const auto& range : missing) {
@@ -747,6 +748,10 @@ void DownloadManager::downloadMissing(const std::string& key, const std::string&
             if (sub.totalSize > 0) resourceSize->store(sub.totalSize);
             if (!sub.success) {
                 anyFailed->store(true);
+                // Surface the failing HTTP status so callers (e.g. the range
+                // get's signed-URL two-step) can distinguish a 403 stale
+                // signature from other failures. Last failure wins.
+                if (sub.httpStatus != 0) lastStatus->store(sub.httpStatus);
                 std::lock_guard<std::mutex> lk(*errorMtx);
                 *lastError = sub.errorMessage;
             }
@@ -757,6 +762,7 @@ void DownloadManager::downloadMissing(const std::string& key, const std::string&
                     result.success = !anyFailed->load();
                     result.bytesDownloaded = totalBytes->load();
                     result.totalSize = resourceSize->load();
+                    result.httpStatus = lastStatus->load();
                     if (!result.success) {
                         std::lock_guard<std::mutex> lk(*errorMtx);
                         result.errorMessage = *lastError;

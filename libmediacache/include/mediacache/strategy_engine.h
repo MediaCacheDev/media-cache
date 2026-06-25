@@ -76,6 +76,19 @@ struct GetOptions {
     std::string filename;
     /** Optional version stamp persisted on the entry. Empty = unset. */
     std::string version;
+    /**
+     * Optional **byte** range for a slice `get()` (design §4j/§5c "easy half").
+     * Both `-1` (default) = whole-resource get. When set
+     * (`rangeEnd > rangeStart >= 0`), `get()` routes into the composite **offset
+     * path** instead of the whole-file strategy methods: it serves the slice
+     * from cached bytes, gap-fills only the missing sub-ranges over a ranged
+     * HTTP request, persists them under the same parent key (so a warmed section
+     * is replayable / offline), and resolves to just the requested bytes. End is
+     * exclusive. Seconds→segments stays gated on native manifest parsing
+     * (Phase 3-4), so only byte ranges are honoured here.
+     */
+    int64_t rangeStart = -1;
+    int64_t rangeEnd = -1;
 };
 
 struct GetResult {
@@ -178,6 +191,17 @@ private:
 
     GetResult fetchAndStore(const std::string& key, const std::string& url, const GetOptions& opts);
     GetResult fetchAndStoreLeader(const std::string& key, const std::string& url, const GetOptions& opts);
+    /**
+     * Byte-range slice get — the composite offset path (design §4j). Serves the
+     * window from cached bytes, gap-fills missing sub-ranges via a ranged fetch
+     * (signed-URL aware, reusing {@link SignedUrlSession}), persists them under
+     * `key`, and returns only the requested bytes. Bypasses the whole-file
+     * `execute*`/leader completeness logic. `opts.rangeStart/rangeEnd` must be
+     * a valid byte window (`rangeEnd > rangeStart >= 0`). `strategy` is the
+     * already-resolved (3-tier) strategy for this call.
+     */
+    GetResult getRange(const std::string& key, const std::string& url,
+                       const GetOptions& opts, CacheStrategy strategy);
     bool isExpired(const CacheEntry& entry) const;
     std::string resolveKey(const std::string& url, const GetOptions& opts) const;
 

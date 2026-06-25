@@ -23,6 +23,7 @@ FetchContent_MakeAvailable(nlohmann_json)
 set(MC_SOURCES
     src/range_map.cpp
     src/range_store.cpp
+    src/composite_store.cpp
     src/cache_index.cpp
     src/event_emitter.cpp
     src/blocking_reader.cpp
@@ -42,6 +43,8 @@ set(MC_SOURCES
     src/cache_sync.cpp
     src/cache_key.cpp
     src/signed_url.cpp
+    src/signed_url_session.cpp
+    src/video_member_store.cpp
     src/tee_buffer.cpp
     src/media_cache.cpp
     src/mediacache_capi.cpp
@@ -96,6 +99,8 @@ if(MC_BUILD_TESTS)
     set(MC_TEST_SOURCES
         tests/test_range_map.cpp
         tests/test_range_store.cpp
+        tests/test_composite_store.cpp
+        tests/test_composite_capi.cpp
         tests/test_storage_layout.cpp
         tests/test_cache_index.cpp
         tests/test_event_emitter.cpp
@@ -106,6 +111,9 @@ if(MC_BUILD_TESTS)
         tests/test_media_cache.cpp
         tests/test_cache_key.cpp
         tests/test_signed_url.cpp
+        tests/test_signed_url_session.cpp
+        tests/test_video_member_store.cpp
+        tests/test_get_range.cpp
         tests/test_tee_buffer.cpp
         tests/test_download_dedup.cpp
         tests/test_strategy_events.cpp
@@ -129,7 +137,8 @@ if(MC_BUILD_TESTS)
     )
 
     add_executable(mediacache_tests ${MC_TEST_SOURCES})
-    target_link_libraries(mediacache_tests PRIVATE mediacache GTest::gtest_main)
+    target_link_libraries(mediacache_tests PRIVATE mediacache GTest::gtest_main
+        nlohmann_json::nlohmann_json)
     target_include_directories(mediacache_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
     )

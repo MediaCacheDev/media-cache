@@ -115,6 +115,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     index_->load();
 
     store_ = std::make_unique<RangeStore>(config.basePath + "/data", config.layout);
+    composite_ = std::make_unique<CompositeStore>(*store_);
     teeBuffer_ = std::make_unique<TeeBuffer>(TEE_DEFAULT_CAPACITY);
 
     downloads_ = std::make_unique<DownloadManager>(
@@ -775,6 +776,7 @@ void MediaCache::setPriority(const std::string& key, DownloadPriority priority) 
 // --- Subsystem access ---
 
 RangeStore& MediaCache::rangeStore() { return *store_; }
+CompositeStore& MediaCache::compositeStore() { return *composite_; }
 CacheIndex& MediaCache::index() { return *index_; }
 DownloadManager& MediaCache::downloadManager() { return *downloads_; }
 BlockingReader& MediaCache::blockingReader() { return *reader_; }

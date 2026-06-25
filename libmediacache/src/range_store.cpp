@@ -336,6 +336,12 @@ void RangeStore::setStorageMode(const std::string& key, VideoStorageMode mode,
     segmentSizes_[key] = segmentSize > 0 ? segmentSize : (2 * 1024 * 1024);
 }
 
+VideoStorageMode RangeStore::getStorageMode(const std::string& key) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return segmentSizeFor(key) > 0 ? VideoStorageMode::Segmented
+                                   : VideoStorageMode::Sparse;
+}
+
 void RangeStore::writeRange(const std::string& key, int64_t start,
                             const uint8_t* data, size_t length) {
     if (!data || length == 0) return;
@@ -756,6 +762,23 @@ std::string RangeStore::getFilename(const std::string& key) const {
 std::filesystem::path RangeStore::getFilePath(const std::string& key) const {
     std::lock_guard<std::mutex> lock(mutex_);
     return dataPath(key);
+}
+
+std::filesystem::path RangeStore::metadataPath(const std::string& key,
+                                               const std::string& name) const {
+    switch (layout_) {
+        case StorageLayout::Hashed:
+            // Mirrors indexPath: keep the sidecar inside the per-entry hashed
+            // dir alongside `index.json` and the data file.
+            return baseDir_ / hashKey(key) / (name + ".json");
+        case StorageLayout::Flat:
+        case StorageLayout::Mirror:
+        default:
+            // Same rationale as indexPath: namespace by key hash under `.index/`
+            // so the lookup is deterministic from the key alone (the data
+            // file's location depends on the filename, which the index owns).
+            return baseDir_ / ".index" / (hashKey(key) + "." + name + ".json");
+    }
 }
 
 void RangeStore::persistIndex(const std::string& key) {

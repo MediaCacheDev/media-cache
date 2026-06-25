@@ -1,5 +1,6 @@
 #pragma once
 #include "strategy_engine.h"
+#include "composite_store.h"
 #include "eviction_manager.h"
 #include "cache_plugin.h"
 #include "invalidation.h"
@@ -282,6 +283,11 @@ public:
 
     // Subsystem access (for platform bindings)
     RangeStore& rangeStore();
+    /**
+     * Layer-2 composite/member store (HLS/DASH + byte-range `get`). Built on the
+     * same {@link RangeStore}; see {@link CompositeStore}. One per cache.
+     */
+    CompositeStore& compositeStore();
     CacheIndex& index();
     DownloadManager& downloadManager();
     BlockingReader& blockingReader();
@@ -327,6 +333,7 @@ private:
     std::unique_ptr<EventEmitter> events_;
     std::unique_ptr<CacheIndex> index_;
     std::unique_ptr<RangeStore> store_;
+    std::unique_ptr<CompositeStore> composite_;
     std::unique_ptr<TeeBuffer> teeBuffer_;
     std::unique_ptr<DownloadManager> downloads_;
     std::unique_ptr<EvictionManager> eviction_;

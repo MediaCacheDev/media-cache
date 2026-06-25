@@ -107,6 +107,16 @@ public:
     void setStorageMode(const std::string& key, VideoStorageMode mode,
                         int64_t segmentSize);
 
+    /**
+     * Current physical storage shape for `key`: `Segmented` when a segment size
+     * is recorded (set via setStorageMode / restored on reload), else `Sparse`.
+     * Used by the byte-range `get()` path to decide whether a single contiguous
+     * file path (`getFilePath`) is meaningful — it only is for `Sparse`; a
+     * `Segmented` key's bytes are spread across `<data>.seg.N`, so callers must
+     * read ranges via `readRangeInto` (which spans segments) instead.
+     */
+    VideoStorageMode getStorageMode(const std::string& key) const;
+
     void writeRange(const std::string& key, int64_t start, const uint8_t* data, size_t length);
 
     /**
@@ -156,6 +166,19 @@ public:
 
     void persistIndex(const std::string& key);
     void loadIndex(const std::string& key);
+
+    /**
+     * Deterministic path for an auxiliary per-key metadata sidecar, resolved
+     * from the key alone (like `indexPath`) and namespaced by `name`. Used for
+     * the Layer-2 composite sidecars — the member map (`name = "members"`) and
+     * the signed-URL cache (`name = "signed-urls"`) — mirroring the web
+     * `${key}:<name>` storage entries. The JSON *schema* is identical across
+     * stacks; only the physical path differs per layout (web adapters vs. the
+     * native `.index/` namespace), which is fine since RN-web and RN-native
+     * never share a cache directory.
+     */
+    std::filesystem::path metadataPath(const std::string& key,
+                                       const std::string& name) const;
 
     std::filesystem::path getBaseDir() const { return baseDir_; }
 

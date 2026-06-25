@@ -198,6 +198,22 @@ typedef struct {
     // `mc_create_session_opts` (ignored by mc_get/mc_put). 0 = unset → default
     // (10s). Converted to ms internally (StreamingConfig.prefetchWindowMs).
     int64_t fetch_ahead_seconds;
+    // Optional BYTE range for a slice get(). Both -1 (default) = whole-resource
+    // get. When set (range_end > range_start >= 0), mc_get routes into the
+    // composite offset path: it serves the slice from cached bytes, gap-fills
+    // missing sub-ranges over a ranged HTTP request, and persists them under the
+    // same key (replayable / offline). End is exclusive.
+    //
+    // Reading the bytes back: call mc_read_blocking(key, range_start, range_end,
+    // ...) — the storage-mode-agnostic offset read (spans segments). The result
+    // `uri` is set to the backing data file ONLY for SPARSE storage (bytes sit
+    // at [range_start, range_end) in that file); for SEGMENTED storage it is
+    // EMPTY because the bytes live across <data>.seg.N with no contiguous file.
+    //
+    // Seconds→segment ranges stay gated on native manifest parsing (Phase 3-4);
+    // only byte ranges are honoured here.
+    int64_t range_start;
+    int64_t range_end;
 } mc_get_options_t;
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);
@@ -427,6 +443,60 @@ void mc_unpin(mc_cache_t cache, const char* key);
 // Video chunking
 void mc_set_video_eviction_granularity(mc_cache_t cache, const char* key, const char* granularity);
 int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int max_entries);
+
+// ───────────────────────── Composite / members ───────────────────────
+//
+// Layer-2 "one cache entry, many parts" primitive — the native mirror of the
+// web `cache.composite(parentKey).members()` surface (see composite_store.h and
+// the JS `composite.ts`). Members are id-addressed sub-resources of a single
+// parent key; presence is derived from the parent's byte coverage, so evicting
+// a member's bytes simply flips it to `present:false`. Bytes cross the boundary
+// exactly like `mc_put`/`mc_get` (the "no buffers across the bridge" rule
+// applies only to plugins, not the data path).
+
+typedef struct {
+    const char* id;   // valid until the next mc_composite_list_members call
+    int64_t offset;   // byte offset of the member's slot within the parent
+    int64_t len;      // member byte length
+    int present;      // 1 if the parent's RangeMap fully covers the slot
+} mc_member_t;
+
+// Append or re-write a member's bytes. First write of `member_id` (or a size
+// change) allocates a fresh appended slot; same-size re-writes reuse it. The
+// allocate→persist→write is serialised per parent so concurrent writes can't
+// collide on the append cursor. `ttl_sec`: per-member TTL in seconds; -1 =
+// unset (matches MC_TTL_UNSET).
+void mc_composite_write_member(mc_cache_t cache, const char* parent_key,
+                               const char* member_id, const uint8_t* data,
+                               int64_t size, int64_t ttl_sec);
+
+// Copy a member's bytes into `buffer` (up to `buffer_size`). Returns bytes
+// copied, or -1 if the member is unknown or its bytes aren't fully present.
+int mc_composite_read_member(mc_cache_t cache, const char* parent_key,
+                             const char* member_id, uint8_t* buffer,
+                             size_t buffer_size);
+
+// 1 if the member is known AND fully present (RangeMap covers its slot), else 0.
+int mc_composite_has_member(mc_cache_t cache, const char* parent_key,
+                            const char* member_id);
+
+// List all known members (with derived presence). Returns the count written
+// (<= max). `out[i].id` points into a thread-local buffer valid until the next
+// call on this thread.
+int mc_composite_list_members(mc_cache_t cache, const char* parent_key,
+                              mc_member_t* out, int max);
+
+// Drop a member's bytes (keeps the slot; member becomes present:false). In
+// Segmented storage this reclaims real disk for the now-empty segments.
+void mc_composite_evict_member(mc_cache_t cache, const char* parent_key,
+                               const char* member_id);
+
+// Build the shared byte-range member-id convention (`"<url>#<start>-<end>"`)
+// into `buffer`. Returns the full length that would be written (excluding the
+// NUL), like snprintf — so callers can detect truncation.
+int mc_composite_byte_range_member_id(const char* url, int64_t start,
+                                      int64_t end, char* buffer,
+                                      size_t buffer_size);
 
 // Events
 typedef void (*mc_event_callback_t)(int event_type, const char* key,

@@ -1,0 +1,261 @@
+#include <gtest/gtest.h>
+#include <mediacache/strategy_engine.h>
+#include <mediacache/cache_index.h>
+#include <mediacache/range_store.h>
+#include <mediacache/tee_buffer.h>
+#include <mediacache/download_manager.h>
+#include <mediacache/eviction_manager.h>
+#include <mediacache/platform_http.h>
+#include <filesystem>
+#include <fstream>
+#include <numeric>
+#include <thread>
+#include <chrono>
+
+namespace fs = std::filesystem;
+using namespace mediacache;
+
+namespace {
+std::vector<uint8_t> seqData(size_t n, uint8_t start = 0) {
+    std::vector<uint8_t> v(n);
+    std::iota(v.begin(), v.end(), start);
+    return v;
+}
+int64_t nowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+}  // namespace
+
+class GetRangeTest : public ::testing::Test {
+protected:
+    fs::path tmpDir;
+    std::unique_ptr<CacheIndex> index;
+    std::unique_ptr<RangeStore> store;
+    std::unique_ptr<TeeBuffer> teeBuffer;
+    std::shared_ptr<MockPlatformHttp> mockHttp;
+    std::unique_ptr<DownloadManager> downloads;
+    std::unique_ptr<EvictionManager> eviction;
+    std::unique_ptr<StrategyEngine> engine;
+
+    void SetUp() override {
+        tmpDir = fs::temp_directory_path() /
+                 ("mc_getrange_test_" +
+                  std::to_string(std::hash<std::thread::id>{}(
+                      std::this_thread::get_id())));
+        fs::remove_all(tmpDir);
+        fs::create_directories(tmpDir);
+        index = std::make_unique<CacheIndex>((tmpDir / "index.json").string());
+        store = std::make_unique<RangeStore>(tmpDir / "data");
+        teeBuffer = std::make_unique<TeeBuffer>();
+        mockHttp = std::make_shared<MockPlatformHttp>();
+        downloads = std::make_unique<DownloadManager>(*store, *teeBuffer, mockHttp, 2);
+        eviction = std::make_unique<EvictionManager>(*index, *store);
+        engine = std::make_unique<StrategyEngine>(*index, *store, *downloads, *eviction);
+        downloads->start();
+    }
+    void TearDown() override {
+        downloads->stop();
+        engine.reset();
+        downloads.reset();
+        store.reset();
+        fs::remove_all(tmpDir);
+    }
+
+    GetOptions rangeOpts(int64_t start, int64_t end) {
+        GetOptions o;
+        o.rangeStart = start;
+        o.rangeEnd = end;
+        return o;
+    }
+
+    // Read [start, start+len) from the backing data file at `uri`.
+    std::vector<uint8_t> readUri(const std::string& uri, int64_t start, int64_t len) {
+        std::ifstream f(uri, std::ios::binary);
+        std::vector<uint8_t> out(len);
+        f.seekg(start);
+        f.read(reinterpret_cast<char*>(out.data()), len);
+        return out;
+    }
+};
+
+TEST_F(GetRangeTest, FetchesMissingRangeAndReturnsBytes) {
+    const std::string url = "https://cdn.example.com/video.mp4";
+    auto full = seqData(1000, 0);
+    mockHttp->setRangeResponse(url, full);
+
+    auto r = engine->get(url, rangeOpts(100, 200));
+    ASSERT_TRUE(r.error.empty()) << r.error;
+    EXPECT_FALSE(r.fromCache);
+    EXPECT_EQ(r.sizeBytes, 100);
+
+    auto bytes = readUri(r.uri, 100, 100);
+    EXPECT_EQ(bytes, std::vector<uint8_t>(full.begin() + 100, full.begin() + 200));
+}
+
+TEST_F(GetRangeTest, SecondGetServesFromCache) {
+    const std::string url = "https://cdn.example.com/video.mp4";
+    mockHttp->setRangeResponse(url, seqData(1000));
+
+    engine->get(url, rangeOpts(0, 256));
+    int before = mockHttp->getRequestCount(url);
+
+    auto r = engine->get(url, rangeOpts(0, 256));
+    ASSERT_TRUE(r.error.empty());
+    EXPECT_TRUE(r.fromCache);
+    EXPECT_EQ(mockHttp->getRequestCount(url), before);  // no new fetch
+}
+
+TEST_F(GetRangeTest, OnlyGapsAreFetched) {
+    const std::string url = "https://cdn.example.com/video.mp4";
+    mockHttp->setRangeResponse(url, seqData(1000));
+
+    engine->get(url, rangeOpts(0, 100));
+    int afterFirst = mockHttp->getRequestCount(url);
+
+    // Overlaps [0,100) + new [100,300). Only the gap should be fetched.
+    auto r = engine->get(url, rangeOpts(0, 300));
+    ASSERT_TRUE(r.error.empty());
+    EXPECT_FALSE(r.fromCache);
+    EXPECT_EQ(mockHttp->getRequestCount(url), afterFirst + 1);
+
+    auto full = seqData(1000);
+    auto bytes = readUri(r.uri, 0, 300);
+    EXPECT_EQ(bytes, std::vector<uint8_t>(full.begin(), full.begin() + 300));
+}
+
+TEST_F(GetRangeTest, CacheOnlyMissReturnsError) {
+    const std::string url = "https://cdn.example.com/video.mp4";
+    GetOptions o = rangeOpts(0, 100);
+    o.strategy = CacheStrategy::CacheOnly;
+    o.strategySet = true;
+    auto r = engine->get(url, o);
+    EXPECT_FALSE(r.error.empty());
+    EXPECT_TRUE(r.uri.empty());
+}
+
+TEST_F(GetRangeTest, CacheOnlyHitServesPresentWindow) {
+    const std::string url = "https://cdn.example.com/video.mp4";
+    auto full = seqData(500, 7);
+    std::string key = engine->resolveCacheKey(url, {});
+    store->writeRange(key, 0, full.data(), full.size());
+
+    GetOptions o = rangeOpts(50, 150);
+    o.strategy = CacheStrategy::CacheOnly;
+    o.strategySet = true;
+    auto r = engine->get(url, o);
+    ASSERT_TRUE(r.error.empty()) << r.error;
+    EXPECT_TRUE(r.fromCache);
+    EXPECT_EQ(readUri(r.uri, 50, 100),
+              std::vector<uint8_t>(full.begin() + 50, full.begin() + 150));
+}
+
+TEST_F(GetRangeTest, RangePersistsAcrossReload) {
+    const std::string url = "https://cdn.example.com/video.mp4";
+    auto full = seqData(1000);
+    mockHttp->setRangeResponse(url, full);
+    auto first = engine->get(url, rangeOpts(200, 400));
+    ASSERT_TRUE(first.error.empty());
+
+    // Rebuild the store over the same dir → range index must reload from disk.
+    std::string key = engine->resolveCacheKey(url, {});
+    auto store2 = std::make_unique<RangeStore>(tmpDir / "data");
+    store2->loadIndex(key);
+    EXPECT_TRUE(store2->getRangeMap(key).contains(200, 400));
+    auto back = store2->readRange(key, 200, 400);
+    ASSERT_TRUE(back.has_value());
+    EXPECT_EQ(*back, std::vector<uint8_t>(full.begin() + 200, full.begin() + 400));
+}
+
+TEST_F(GetRangeTest, SignedUrlResolvedForRange) {
+    const std::string url = "https://cdn.example.com/video.mp4";
+    const std::string signed_ = url + "?sig=1";
+    auto full = seqData(1000);
+    mockHttp->setRangeResponse(signed_, full);
+
+    int calls = 0;
+    GetOptions o = rangeOpts(0, 128);
+    o.resolveSignedUrl = [&](const std::string&) {
+        ++calls;
+        return SignedUrlResult{signed_, nowMs() + 600'000};
+    };
+    auto r = engine->get(url, o);
+    ASSERT_TRUE(r.error.empty()) << r.error;
+    EXPECT_EQ(calls, 1);
+    EXPECT_GT(mockHttp->getRequestCount(signed_), 0);
+    EXPECT_EQ(mockHttp->getRequestCount(url), 0);  // raw url never fetched
+}
+
+TEST_F(GetRangeTest, SignedUrl403ReResolvesOnceForRange) {
+    const std::string url = "https://cdn.example.com/video.mp4";
+    auto full = seqData(1000);
+
+    // Pre-seed a stale (but unexpired) signed URL on the entry so the next get
+    // reuses it, gets a 403, and earns one free re-resolve.
+    std::string key = engine->resolveCacheKey(url, {});
+    CacheEntry seed;
+    seed.key = key;
+    seed.url = url + "?sig=stale";
+    seed.signedUrlExpiresAt = nowMs() + 600'000;
+    seed.createdAt = nowMs();
+    index->put(seed);
+
+    HttpResponse forbidden;
+    forbidden.statusCode = 403;
+    mockHttp->setResponse(url + "?sig=stale", forbidden);
+    mockHttp->setRangeResponse(url + "?sig=fresh", full);
+
+    int calls = 0;
+    GetOptions o = rangeOpts(0, 64);
+    o.resolveSignedUrl = [&](const std::string&) {
+        ++calls;
+        return SignedUrlResult{url + "?sig=fresh", nowMs() + 600'000};
+    };
+    auto r = engine->get(url, o);
+    ASSERT_TRUE(r.error.empty()) << r.error;
+    EXPECT_EQ(calls, 1);  // one free re-resolve after the reused 403
+    auto bytes = readUri(r.uri, 0, 64);
+    EXPECT_EQ(bytes, std::vector<uint8_t>(full.begin(), full.begin() + 64));
+}
+
+TEST_F(GetRangeTest, SegmentedRangeStoresAndReadsButOmitsUri) {
+    const std::string url = "https://cdn.example.com/video.mp4";
+    auto full = seqData(1000, 0);
+    mockHttp->setRangeResponse(url, full);
+
+    // Parent key in segmented mode (e.g. the video's storage shape): bytes fan
+    // across .seg.N files, so there's no contiguous file to return as a uri.
+    std::string key = engine->resolveCacheKey(url, {});
+    store->setStorageMode(key, VideoStorageMode::Segmented, /*segmentSize=*/256);
+
+    auto r = engine->get(url, rangeOpts(100, 400));
+    ASSERT_TRUE(r.error.empty()) << r.error;
+    EXPECT_EQ(r.sizeBytes, 300);
+    EXPECT_TRUE(r.uri.empty());  // segmented → no whole-asset path
+
+    // Bytes are correctly stored + readable across segment files via the
+    // offset read (the canonical cross-mode path).
+    std::vector<uint8_t> buf(300);
+    int n = store->readRangeInto(key, 100, 400, buf.data(), buf.size());
+    ASSERT_EQ(n, 300);
+    EXPECT_EQ(buf, std::vector<uint8_t>(full.begin() + 100, full.begin() + 400));
+
+    // A cache-first re-get also serves (and still omits the uri).
+    auto r2 = engine->get(url, rangeOpts(100, 400));
+    EXPECT_TRUE(r2.fromCache);
+    EXPECT_TRUE(r2.uri.empty());
+}
+
+TEST_F(GetRangeTest, EntryRegisteredNotCompleteForPartialRange) {
+    const std::string url = "https://cdn.example.com/video.mp4";
+    mockHttp->setRangeResponse(url, seqData(1000));
+    engine->get(url, rangeOpts(0, 100));
+
+    std::string key = engine->resolveCacheKey(url, {});
+    auto e = index->get(key);
+    ASSERT_TRUE(e.has_value());
+    EXPECT_FALSE(e->complete);            // never whole-file complete on a range
+    EXPECT_GE(e->totalSize, 1000);        // learned from Content-Range
+    EXPECT_EQ(e->cachedBytes, 100);
+}
