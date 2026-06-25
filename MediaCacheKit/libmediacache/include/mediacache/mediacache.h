@@ -498,6 +498,112 @@ int mc_composite_byte_range_member_id(const char* url, int64_t start,
                                       int64_t end, char* buffer,
                                       size_t buffer_size);
 
+// ─────────────────── Layer-2 VideoMemberStore (per video) ──────────────────
+//
+// Stateful per-video helper over the composite primitives — the native mirror of
+// the web `VideoMemberStore` (packages/media-cache/src/video/video-member-store.ts).
+// ONE handle per video (per manifest parent key): it captures the parent key from
+// the first manifest/segment request and serves / writes every other request as a
+// member under that single composite entry, so a section warmed by `get({range})`
+// and a section played by the player share storage and replay offline. Wraps the
+// signed-URL lifecycle (resolve-once / reuse-until-expiry / one re-resolve on a
+// stale-signature 401/403), persisted to a `:signed-urls` sidecar. Bytes cross the
+// boundary like mc_put/mc_get.
+//
+// The handle borrows the cache's composite/range storage + HTTP client, so it MUST
+// be destroyed (mc_video_member_destroy) before its mc_cache_t.
+
+typedef void* mc_video_member_t;
+
+// Member class — drives per-class TTL. Matches mediacache::MemberKind.
+typedef enum {
+    MC_MEMBER_MANIFEST = 0,
+    MC_MEMBER_SEGMENT  = 1,
+    MC_MEMBER_KEY      = 2,
+} mc_member_kind_t;
+
+typedef struct {
+    // CacheStrategy int (same mapping as mc_get_options_t.strategy):
+    // 0=CacheFirst 1=NetworkFirst 2=StaleWhileRevalidate 3=NetworkOnly 4=CacheOnly.
+    int strategy;
+    int64_t manifest_ttl_sec;   // per-class TTL in seconds; -1 = unset
+    int64_t segment_ttl_sec;
+    int64_t key_ttl_sec;
+    const char** header_keys;   // headers sent with every member fetch
+    const char** header_values; // parallel to header_keys
+    int header_count;
+    int include_query_string;   // 0/1
+    const char* storage_mode;   // "sparse" | "segmented" | NULL (default sparse)
+    int64_t segment_size;       // segment size when storage_mode == "segmented"
+    const char* format;         // "hls" | "dash" | NULL (informational)
+    // Per-item signed-URL resolver. If NULL, the cache-level resolver
+    // (mc_config_t.resolve_signed_url) is inherited (per-call > member-store >
+    // cache config). Same callback ABI as mc_get_options_t.resolve_signed_url:
+    // write the signed URL into url_out and return its expiry (epoch seconds),
+    // or a negative value to signal "no signed URL".
+    int64_t (*resolve_signed_url)(const char* key, char* url_out, int url_out_size, void* ctx);
+    void* resolve_signed_url_ctx;
+} mc_video_member_config_t;
+
+// Create / destroy a per-video member store bound to `cache`. Returns NULL on
+// bad args. Destroy before the owning mc_cache_t.
+mc_video_member_t mc_video_member_create(mc_cache_t cache,
+                                         const mc_video_member_config_t* config);
+void mc_video_member_destroy(mc_video_member_t vms);
+
+// Note a request so the parent key / master manifest can be established. The
+// first manifest seen becomes the master (its bytes map to "manifest"); the
+// parent key is taken from the first request of any kind.
+void mc_video_member_note(mc_video_member_t vms, const char* url, int is_manifest);
+
+// Resolved parent key (empty until the first note/fetch). Returns the full length
+// excluding the NUL, like snprintf — detect truncation when the return > buffer_size.
+int mc_video_member_parent_key(mc_video_member_t vms, char* buffer, size_t buffer_size);
+
+// Member id for `url` (+ optional byte range). Pass range_start < 0 for "no
+// range"; range_end < 0 with range_start >= 0 means an open-ended range
+// ("#start-"). Master manifest → "manifest". Returns full length excl. NUL,
+// snprintf-style.
+int mc_video_member_id(mc_video_member_t vms, const char* url,
+                       int64_t range_start, int64_t range_end,
+                       char* buffer, size_t buffer_size);
+
+// Read a member from cache honouring strategy (network-first/-only never read).
+// range_start < 0 = whole member. Copies up to buffer_size bytes; returns the
+// member's FULL byte length (so the caller can size the buffer and re-read), or
+// -1 on a miss / strategy gate.
+int mc_video_member_read(mc_video_member_t vms, const char* url,
+                         int64_t range_start, int64_t range_end,
+                         uint8_t* buffer, size_t buffer_size);
+
+// Persist `data` as a member (no-op for cache-only strategy). range_start < 0 =
+// whole member (otherwise a `#start-end` / `#start-` sub-range slot).
+void mc_video_member_write(mc_video_member_t vms, const char* url,
+                           const uint8_t* data, int64_t size, mc_member_kind_t kind,
+                           int64_t range_start, int64_t range_end);
+
+// Read-or-fetch a member honouring strategy: cache-first serves a present member;
+// cache-only fails (-1) on a miss; network-first/-only fetch first (network-first
+// falls back to cache on a network error). Re-signs + retries once on a 401/403;
+// fetched bytes are written back as a member. Copies up to buffer_size bytes;
+// returns the member's FULL length — if it exceeds buffer_size the bytes are
+// already cached, so re-read with mc_video_member_read (no second fetch). Returns
+// -1 on error / cache-only miss / no HTTP client configured.
+int mc_video_member_fetch_through(mc_video_member_t vms, const char* url,
+                                  mc_member_kind_t kind,
+                                  int64_t range_start, int64_t range_end,
+                                  uint8_t* buffer, size_t buffer_size);
+
+// Mint the network fetch URL via the resolver (reuse-until-expiry). force_refresh
+// re-resolves after an auth failure. Returns `url` unchanged when no resolver is
+// configured. Writes the signed URL into `buffer`; returns its full length excl.
+// the NUL, snprintf-style.
+int mc_video_member_sign_url(mc_video_member_t vms, const char* url,
+                             int force_refresh, char* buffer, size_t buffer_size);
+
+// Drop any cached signed URL for `url` so the next sign re-resolves.
+void mc_video_member_invalidate_signed_url(mc_video_member_t vms, const char* url);
+
 // Events
 typedef void (*mc_event_callback_t)(int event_type, const char* key,
                                      int64_t size_bytes, double percent, void* user_data);

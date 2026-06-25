@@ -95,6 +95,13 @@ void VideoMemberStore::note(const std::string& url, bool isManifest) {
     if (isManifest && masterManifestUrl_.empty()) masterManifestUrl_ = url;
     if (parentKey_.empty()) {
         parentKey_ = normalizeUrl(url, config_.includeQueryString);
+        // Load any range coverage persisted for this parent in a previous session
+        // BEFORE asserting storage mode. Member presence is derived from the
+        // RangeStore coverage, which a fresh RangeStore only populates lazily per
+        // key (the parent key is not a CacheIndex entry, so nothing loads it
+        // otherwise) — without this, members written before a restart read back as
+        // missing. Safe no-op when no index file exists yet.
+        store_.loadIndex(parentKey_);
         ensureParentStorageMode();
     }
 }
@@ -190,6 +197,13 @@ std::vector<uint8_t> VideoMemberStore::networkFetch(
 std::vector<uint8_t> VideoMemberStore::fetchOnce(const std::string& url,
                                                  const MemberFetchOptions& opts,
                                                  bool forceRefresh) {
+    // No HTTP client configured: a network fetch is impossible. Surface it as a
+    // member error (status 0) so callers — and the C-API boundary — translate it
+    // to a graceful miss instead of dereferencing a null pointer.
+    if (!http_) {
+        throw MemberHttpError(0, "no HTTP client configured for \"" + url + "\"");
+    }
+
     // Member id / parent key stay the stable (unsigned) URL; only the network
     // fetch URL is signed, so cache identity survives re-signing.
     const std::string fetchUrl = signUrl(url, forceRefresh);

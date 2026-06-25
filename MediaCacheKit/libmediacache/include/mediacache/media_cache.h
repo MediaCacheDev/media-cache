@@ -1,6 +1,7 @@
 #pragma once
 #include "strategy_engine.h"
 #include "composite_store.h"
+#include "video_member_store.h"
 #include "eviction_manager.h"
 #include "cache_plugin.h"
 #include "invalidation.h"
@@ -288,6 +289,23 @@ public:
      * same {@link RangeStore}; see {@link CompositeStore}. One per cache.
      */
     CompositeStore& compositeStore();
+
+    /**
+     * Build a per-video {@link VideoMemberStore} bound to this cache's
+     * composite/range storage, HTTP client and signed-URL policy. One instance
+     * per video (per manifest parent key) — the HLS/DASH adapters and the iOS
+     * `HlsProxyServer` create one to read/write/fetch segments as members.
+     *
+     * The returned store references cache-owned subsystems (`compositeStore()`,
+     * `rangeStore()`, the platform HTTP client), so it MUST NOT outlive this
+     * `MediaCache`.
+     *
+     * Signed-URL fallback: if `config.resolveSignedUrl` is unset, the cache-level
+     * resolver (`MediaCacheConfig::resolveSignedUrl`) is inherited — same 3-tier
+     * inheritance as `get()`/`stream()` (per-call > member-store > cache config).
+     */
+    std::unique_ptr<VideoMemberStore> createVideoMemberStore(
+        VideoMemberStoreConfig config);
     CacheIndex& index();
     DownloadManager& downloadManager();
     BlockingReader& blockingReader();

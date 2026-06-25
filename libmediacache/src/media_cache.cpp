@@ -777,6 +777,18 @@ void MediaCache::setPriority(const std::string& key, DownloadPriority priority) 
 
 RangeStore& MediaCache::rangeStore() { return *store_; }
 CompositeStore& MediaCache::compositeStore() { return *composite_; }
+
+std::unique_ptr<VideoMemberStore> MediaCache::createVideoMemberStore(
+    VideoMemberStoreConfig config) {
+    // Inherit the cache-level signed-URL resolver when the member store does not
+    // specify its own (per-call > member-store > cache config), mirroring the
+    // 3-tier inheritance used by get()/stream().
+    if (!config.resolveSignedUrl) {
+        config.resolveSignedUrl = config_.resolveSignedUrl;
+    }
+    return std::make_unique<VideoMemberStore>(*composite_, *store_, config_.http,
+                                              std::move(config));
+}
 CacheIndex& MediaCache::index() { return *index_; }
 DownloadManager& MediaCache::downloadManager() { return *downloads_; }
 BlockingReader& MediaCache::blockingReader() { return *reader_; }

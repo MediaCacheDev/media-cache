@@ -936,6 +936,172 @@ int mc_composite_byte_range_member_id(const char* url, int64_t start,
     return static_cast<int>(id.size());
 }
 
+// --- VideoMemberStore (per-video Layer 2) ---
+
+namespace {
+
+struct VideoMemberWrapper {
+    std::unique_ptr<VideoMemberStore> store;
+};
+
+VideoMemberStore* castVms(mc_video_member_t v) {
+    return v ? static_cast<VideoMemberWrapper*>(v)->store.get() : nullptr;
+}
+
+// (range_start < 0) → no range. (range_end > range_start) → closed [start,end);
+// otherwise open-ended ("#start-").
+std::optional<MemberByteRange> vmsRangeFromC(int64_t start, int64_t end) {
+    if (start < 0) return std::nullopt;
+    MemberByteRange r;
+    r.start = start;
+    if (end > start) {
+        r.end = end;
+        r.hasEnd = true;
+    }
+    return r;
+}
+
+// snprintf-style string copy: NUL-terminates, returns the full length.
+int vmsWriteStr(const std::string& s, char* buffer, size_t buffer_size) {
+    if (buffer && buffer_size > 0) {
+        size_t n = std::min(s.size(), buffer_size - 1);
+        std::memcpy(buffer, s.data(), n);
+        buffer[n] = '\0';
+    }
+    return static_cast<int>(s.size());
+}
+
+// Copy bytes (up to buffer_size, no NUL); returns the full byte length.
+int vmsWriteBytes(const std::vector<uint8_t>& bytes, uint8_t* buffer,
+                  size_t buffer_size) {
+    if (buffer && buffer_size > 0) {
+        size_t n = std::min(bytes.size(), buffer_size);
+        if (n > 0) std::memcpy(buffer, bytes.data(), n);
+    }
+    return static_cast<int>(bytes.size());
+}
+
+}  // namespace
+
+mc_video_member_t mc_video_member_create(mc_cache_t cache,
+                                         const mc_video_member_config_t* config) {
+    if (!cache || !config) return nullptr;
+
+    VideoMemberStoreConfig cfg;
+    cfg.strategy = intToStrategy(config->strategy);
+    cfg.manifestTtl = config->manifest_ttl_sec;
+    cfg.segmentTtl = config->segment_ttl_sec;
+    cfg.keyTtl = config->key_ttl_sec;
+    if (config->header_count > 0 && config->header_keys && config->header_values) {
+        for (int i = 0; i < config->header_count; ++i) {
+            if (config->header_keys[i] && config->header_values[i]) {
+                cfg.headers[config->header_keys[i]] = config->header_values[i];
+            }
+        }
+    }
+    cfg.includeQueryString = config->include_query_string != 0;
+    if (config->storage_mode &&
+        std::string(config->storage_mode) == "segmented") {
+        cfg.storageMode = VideoStorageMode::Segmented;
+    }
+    cfg.segmentSize = config->segment_size;
+    if (config->format) cfg.format = config->format;
+    if (config->resolve_signed_url) {
+        auto cb = config->resolve_signed_url;
+        auto ctx = config->resolve_signed_url_ctx;
+        cfg.resolveSignedUrl = [cb, ctx](const std::string& key) -> SignedUrlResult {
+            char buf[4096];
+            int64_t expiresAt = cb(key.c_str(), buf, sizeof(buf), ctx);
+            if (expiresAt < 0) return {};
+            return { std::string(buf), expiresAt };
+        };
+    }
+    // else: cfg.resolveSignedUrl left empty — MediaCache::createVideoMemberStore
+    // inherits the cache-level resolver.
+
+    auto* wrapper = new VideoMemberWrapper{
+        cast(cache)->createVideoMemberStore(std::move(cfg))};
+    return static_cast<mc_video_member_t>(wrapper);
+}
+
+void mc_video_member_destroy(mc_video_member_t vms) {
+    delete static_cast<VideoMemberWrapper*>(vms);
+}
+
+void mc_video_member_note(mc_video_member_t vms, const char* url, int is_manifest) {
+    auto* v = castVms(vms);
+    if (!v || !url) return;
+    v->note(url, is_manifest != 0);
+}
+
+int mc_video_member_parent_key(mc_video_member_t vms, char* buffer,
+                               size_t buffer_size) {
+    auto* v = castVms(vms);
+    if (!v) return 0;
+    return vmsWriteStr(v->parentKey(), buffer, buffer_size);
+}
+
+int mc_video_member_id(mc_video_member_t vms, const char* url,
+                       int64_t range_start, int64_t range_end, char* buffer,
+                       size_t buffer_size) {
+    auto* v = castVms(vms);
+    if (!v || !url) return 0;
+    return vmsWriteStr(v->memberId(url, vmsRangeFromC(range_start, range_end)),
+                       buffer, buffer_size);
+}
+
+int mc_video_member_read(mc_video_member_t vms, const char* url,
+                         int64_t range_start, int64_t range_end, uint8_t* buffer,
+                         size_t buffer_size) {
+    auto* v = castVms(vms);
+    if (!v || !url) return -1;
+    auto bytes = v->read(url, vmsRangeFromC(range_start, range_end));
+    if (!bytes) return -1;
+    return vmsWriteBytes(*bytes, buffer, buffer_size);
+}
+
+void mc_video_member_write(mc_video_member_t vms, const char* url,
+                           const uint8_t* data, int64_t size,
+                           mc_member_kind_t kind, int64_t range_start,
+                           int64_t range_end) {
+    auto* v = castVms(vms);
+    if (!v || !url) return;
+    v->write(url, data, data ? static_cast<size_t>(size) : 0,
+             static_cast<MemberKind>(kind),
+             vmsRangeFromC(range_start, range_end));
+}
+
+int mc_video_member_fetch_through(mc_video_member_t vms, const char* url,
+                                  mc_member_kind_t kind, int64_t range_start,
+                                  int64_t range_end, uint8_t* buffer,
+                                  size_t buffer_size) {
+    auto* v = castVms(vms);
+    if (!v || !url) return -1;
+    MemberFetchOptions opts;
+    opts.range = vmsRangeFromC(range_start, range_end);
+    try {
+        auto bytes = v->fetchThrough(url, static_cast<MemberKind>(kind), opts);
+        return vmsWriteBytes(bytes, buffer, buffer_size);
+    } catch (...) {
+        // MemberHttpError / cache-only miss / no HTTP client — never let an
+        // exception cross the C boundary; report a graceful failure.
+        return -1;
+    }
+}
+
+int mc_video_member_sign_url(mc_video_member_t vms, const char* url,
+                             int force_refresh, char* buffer, size_t buffer_size) {
+    auto* v = castVms(vms);
+    if (!v || !url) return 0;
+    return vmsWriteStr(v->signUrl(url, force_refresh != 0), buffer, buffer_size);
+}
+
+void mc_video_member_invalidate_signed_url(mc_video_member_t vms, const char* url) {
+    auto* v = castVms(vms);
+    if (!v || !url) return;
+    v->invalidateSignedUrl(url);
+}
+
 // --- Events ---
 
 int mc_on_event(mc_cache_t cache, int event_type, mc_event_callback_t callback,
