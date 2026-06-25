@@ -450,9 +450,9 @@ test.describe("DASH integration", () => {
       };
       await respFn(fakeResponse);
 
-      const storage = cache._storage;
-      const key = `dash:${url}`;
-      const stored = await storage.read(key);
+      // The segment is now a member under the stream's composite parent (the
+      // single-query-param URL normalises to itself, so parent === url here).
+      const stored = await cache.composite(url).members().read(url);
 
       detach();
 

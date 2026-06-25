@@ -605,6 +605,170 @@ export interface RetryConfig {
   perStatusCode?: Record<number, StatusCodeRetryConfig>;
 }
 
+// ─── Range + composite request types (byte-range get, HLS/DASH) ──────────
+
+/**
+ * Byte window for a ranged fetch — the generic, asset-agnostic request form.
+ *
+ * Distinct from the internal {@link ByteRange} (`{ start, end }`) used by the
+ * RangeStore coverage map: this is the *user-facing request* shape, expressed
+ * as `fromByte`/`toByte` to read naturally alongside {@link TimeRange}.
+ * `toByte` is exclusive. Valid for any asset the server serves with
+ * `206`/`Content-Range`.
+ */
+export interface ByteRangeRequest {
+  fromByte: number;
+  toByte: number;
+}
+
+/**
+ * Time window for a ranged fetch. Only resolvable for **time-addressable**
+ * assets (video/audio/HLS/DASH/indexed-progressive). On a non-time-addressable
+ * asset a seconds range is a **soft reject** (`warn` + `handle.error`, no
+ * network/partial write) — never a throw and never a silent full download.
+ * `toSec` is exclusive.
+ */
+export interface TimeRange {
+  fromSec: number;
+  toSec: number;
+}
+
+/**
+ * Generic fetch window accepted by `range` on {@link CacheRequestOptions}.
+ * Accepts BOTH units everywhere; the engine resolves them against the asset.
+ */
+export type RangeRequest = ByteRangeRequest | TimeRange;
+
+/**
+ * Minimal variant descriptor passed to a {@link VariantSelector} predicate —
+ * unifies an HLS variant and a DASH representation.
+ */
+export interface VariantInfo {
+  /** Declared bitrate in bits/sec (HLS `BANDWIDTH` / DASH `@bandwidth`). */
+  bandwidth: number;
+  width: number | null;
+  height: number | null;
+  codecs: string | null;
+  /** The variant/representation playlist or base URL, when known. */
+  uri?: string;
+}
+
+/**
+ * Which rendition of an adaptive (HLS/DASH) manifest to materialise when
+ * `variant`/`range` triggers segment fetching.
+ *
+ * - `"highest"` — highest-bitrate variant. **The default** when `range` is given
+ *   without `variant` (quality-first, bounded to one variant — never "all").
+ * - `"lowest"` — lowest-bitrate variant (smallest offline footprint).
+ * - `"auto"` — let the engine choose (currently highest).
+ * - `number` — target bitrate (bits/sec); the nearest variant at or below it.
+ * - predicate — choose by inspecting each {@link VariantInfo}.
+ */
+export type VariantSelector =
+  | "highest"
+  | "lowest"
+  | "auto"
+  | number
+  | ((variant: VariantInfo, all: VariantInfo[]) => boolean);
+
+/**
+ * Opt-in HLS/DASH / composite-specific knobs, nested under
+ * {@link CacheRequestOptions.composite} so they never pollute the top-level
+ * autocomplete of a normal image/json/file `get`. Absent for non-adaptive gets.
+ */
+export interface CompositeRequestOptions {
+  /** Which rendition to materialise. Default highest-bitrate when `range` given. */
+  variant?: VariantSelector;
+  /** TTL (s) for the manifest/playlist member — short for live, long/omit for VOD. */
+  manifestTtl?: number;
+  /** TTL (s) for media-segment members — usually long. */
+  segmentTtl?: number;
+  /** TTL (s) for the HLS AES key member (optional). */
+  keyTtl?: number;
+  /**
+   * Physical on-disk shape for members. Mirrors the top-level
+   * {@link CacheRequestOptions.storageMode}; when both are set the nested value
+   * wins for this composite.
+   */
+  storageMode?: VideoStorageMode;
+  /** Per-parent eviction unit. Default `"chunk"` for HLS/DASH. */
+  evictionGranularity?: "chunk" | "video";
+  /** Stored segment-file size for `storageMode: "segmented"` (bytes). */
+  segmentSize?: number;
+  /** Explicit manifest-format override when content-type/extension are ambiguous. */
+  format?: "hls" | "dash";
+}
+
+/**
+ * Flat option bag accepted by `cache.composite(parentKey, opts?)` — base request
+ * options plus the composite knobs merged (no nesting, because the composite
+ * context is inherently streaming), plus an optional `totalSize` construction
+ * hint for the parent range map.
+ */
+export type CompositeOptions = CacheRequestOptions &
+  CompositeRequestOptions & {
+    /** Known total byte size for the parent range map, if available up front. */
+    totalSize?: number;
+  };
+
+/** One member's accounting, returned by {@link CompositeMembers.list}. */
+export interface CompositeMemberInfo {
+  /** Member id (HLS/DASH = the segment URL; byte-range form `url#start-end`). */
+  id: string;
+  /** Stored byte length of the member. */
+  size: number;
+  /** True iff the member's whole byte span is currently present (not evicted). */
+  present: boolean;
+}
+
+/** Per-member write options. */
+export interface MemberWriteOptions {
+  /** Per-member TTL (s); overrides the parent/class TTL for this member. */
+  ttl?: number;
+}
+
+/**
+ * Layer 2 — id-addressed members on top of a {@link CompositeEntry}. A thin
+ * allocator + member map (`id → {offset,len,ttl?}`) over the offset-addressed
+ * Layer 1. Member presence is **derived from Layer-1 coverage** (no second
+ * source of truth): evicting the backing chunk simply makes the member
+ * `present:false`.
+ */
+export interface CompositeMembers {
+  /** Allocate an offset (append) and write `data` under `memberId`. */
+  write(
+    memberId: string,
+    data: ArrayBuffer,
+    options?: MemberWriteOptions,
+  ): Promise<void>;
+  /** Read a member's bytes; `null` if absent or evicted. */
+  read(memberId: string): Promise<ArrayBuffer | null>;
+  /** Whether the member is recorded and currently fully present. */
+  has(memberId: string): Promise<boolean>;
+  /** List all recorded members with size + presence. */
+  list(): Promise<CompositeMemberInfo[]>;
+}
+
+/**
+ * Layer 1 — a composite cache entry: one parent key whose bytes are written and
+ * read by **offset** (over the existing {@link RangeStore} machinery), with
+ * chunk-level eviction. The general "one entry, many parts" primitive (HLS/DASH
+ * segments, model-weight shards, tiled assets, sprite atlases, any grouped
+ * multi-part resource). Returned by {@link MediaCache.composite}.
+ */
+export interface CompositeEntry {
+  /** Write `data` at byte `offset` (RangeStore chunk + child eviction entry). */
+  writeChunk(offset: number, data: ArrayBuffer): Promise<void>;
+  /** Read `length` bytes at `offset`; `null` if not fully present. */
+  readChunk(offset: number, length: number): Promise<ArrayBuffer | null>;
+  /** Current byte coverage of the parent entry. */
+  ranges(): Promise<ByteRange[]>;
+  /** Evict `[offset, offset+length)` (RangeStore `deleteRange`). */
+  evictChunk(offset: number, length: number): Promise<void>;
+  /** The id-addressed member view (Layer 2) over this entry. */
+  members(): CompositeMembers;
+}
+
 /** Per-request options passed to cache.get(). */
 export interface CacheRequestOptions {
   strategy?: CacheStrategy;
@@ -629,6 +793,28 @@ export interface CacheRequestOptions {
   includeQueryString?: boolean;
   /** Pin this entry — it will survive eviction policies and sweeps. */
   pinned?: boolean;
+  /**
+   * Generic fetch window — `{ fromByte, toByte }` or `{ fromSec, toSec }`.
+   * **Fetch-time-only** (NOT persisted on the entry, like `method`/`body`/
+   * `signal`): it says *which bytes/segments to fetch now*. Honored by
+   * `get`/`stream`; ignored by `put`. Primarily a single-asset concept — pair
+   * with single-URL calls (one `range` across a `prefetch` batch is ambiguous).
+   */
+  range?: RangeRequest;
+  /**
+   * Physical on-disk shape for a range/composite-backed entry. Canonical neutral
+   * name (applies to a ranged `get` of any asset). Alias of the video-surface
+   * {@link StreamOptions.videoStorageMode} / `MediaCacheConfig.videoStorageMode`;
+   * precedence: `storageMode` (call) > `videoStorageMode`.
+   */
+  storageMode?: VideoStorageMode;
+  /**
+   * Opt-in HLS/DASH / composite knobs. **Absent** for normal image/json/file
+   * gets. Presence (or a `range` / detected manifest URL) is what routes `get`
+   * into the composite/member path; `get(manifestUrl, { composite })` forwards
+   * to {@link MediaCache.composite}.
+   */
+  composite?: CompositeRequestOptions;
 }
 
 /**
@@ -1407,6 +1593,19 @@ export interface MediaCache {
       resolveSignedUrl?: SignedUrlResolver;
     },
   ): StreamHandle;
+  /**
+   * Open a composite cache entry — one parent key whose bytes are addressed by
+   * **offset** (Layer 1: `writeChunk`/`readChunk`/`ranges`/`evictChunk`) and,
+   * via `.members()`, by **id** (Layer 2). The general "one entry, many parts"
+   * primitive underpinning HLS/DASH (segments as members) and byte-range `get`.
+   * Built on the existing RangeStore, so any `StorageAdapter` works (only the
+   * physical mode availability differs).
+   *
+   * `options` is the flat {@link CompositeOptions} (base request options +
+   * composite knobs) — in this context the streaming knobs are first-class, so
+   * no nesting. `get(manifestUrl, { composite })` is sugar that forwards here.
+   */
+  composite(parentKey: string, options?: CompositeOptions): CompositeEntry;
   invalidate(url: string, options?: { mode?: InvalidationMode }): Promise<void>;
   invalidateByPattern(pattern: string | RegExp): Promise<void>;
   /** Invalidate all entries matching a tag. Returns the number of entries invalidated. */
@@ -1465,6 +1664,12 @@ export interface MediaCache {
   readonly defaultStrategy: CacheStrategy;
   /** The storage adapter this cache was created with. Used by video streaming hooks. */
   readonly _storage: StorageAdapter;
+  /**
+   * The resolved metadata index-storage adapter (the explicit `indexStorage`,
+   * or the main storage wrapped). Used to persist index-adjacent metadata such
+   * as per-video signed-URL sidecars to the same place as the index.
+   */
+  readonly _indexStorage: import("./index-storage.js").IndexStorageAdapter;
   /** The fetcher this cache uses for HTTP requests. Used by video streaming hooks. */
   readonly _fetcher: Fetcher;
   /** The cache configuration (headers, credentials, etc.). Used by video streaming hooks. */

@@ -32,6 +32,15 @@ interface HandleInit {
    */
   revalidation?: { promise?: Promise<CachedMedia | null> };
   /**
+   * Soft-reject error. When the promise resolves to `null` AND this is set,
+   * the handle settles in an **error state** (`status: "error"`, `error` set,
+   * `loading: false`) without the promise rejecting — so `await handle` returns
+   * `null` rather than throwing. Used by the ranged `get()` path for
+   * non-resolvable requests (e.g. a `{ fromSec, toSec }` window on a
+   * non-time-addressable asset): warn + `handle.error`, no network, no throw.
+   */
+  softError?: Error;
+  /**
    * Cache key for this resource. Used to scope `handle.on()` subscriptions
    * via the emitter's per-key index — no key comparison runs on the
    * emit hot path. Optional only because internal tests construct handles
@@ -250,7 +259,13 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
   const settled = init.promise.then(
     async (result) => {
       if (result == null) {
-        updateState({ src: null, version: null, status: "idle", loading: false, error: null, entry: null });
+        if (init.softError) {
+          // Soft reject: settle in an error state without rejecting the promise
+          // (await resolves to null; handle.error carries the reason).
+          updateState({ src: null, version: null, status: "error", loading: false, error: init.softError, entry: null });
+        } else {
+          updateState({ src: null, version: null, status: "idle", loading: false, error: null, entry: null });
+        }
         // No SWR revalidation possible on null result — safe to dispose now.
         disposeEventSubscriptions();
         return null;

@@ -1,4 +1,5 @@
 import type {
+  ByteRange,
   CacheEvent,
   CacheEventListener,
   CacheEventType,
@@ -8,6 +9,7 @@ import type {
   CachedMedia,
   CacheStats,
   CacheStrategy,
+  CompositeEntry,
   DownloadHandle,
   InvalidationMode,
   MediaCache,
@@ -16,6 +18,8 @@ import type {
   PutData,
   PutFilePath,
   QueueState,
+  RangeRequest,
+  TimeRange,
   StorageAdapter,
   StreamHandle,
   StreamOptions,
@@ -31,14 +35,29 @@ import { MetadataStore } from "./metadata-store.js";
 import { PluginRunner } from "./plugin-runner.js";
 import { DownloadQueue } from "./queue.js";
 import { EvictionManager } from "./eviction.js";
-import { RangeStore } from "./range-store.js";
+import { RangeStore, resolveEvictionGranularity } from "./range-store.js";
+import { createCompositeManager } from "./composite.js";
 import { createEvictionPolicy, type EvictionPolicy } from "./eviction-policy.js";
 import { resolveWithStrategy, applyRequestDefaultsToEntry } from "./strategies.js";
 import { resolveCacheKey } from "./cache-key.js";
 import { createLogger } from "./logger.js";
 import { ConfigError } from "./errors.js";
 import { SegmentTee, createTeeStorageAdapter } from "./segment-tee.js";
+import { fetchRange } from "./range-fetch.js";
 import { createDownloadHandle } from "./download-handle.js";
+import { parseHlsManifest } from "./hls/manifest-parser.js";
+import { parseDashMpd } from "./dash/mpd-parser.js";
+import {
+  detectManifestKind,
+  hlsVariantInfos,
+  selectVariantIndex,
+  planHlsMediaMembers,
+  collectDashVideoReps,
+  dashVariantInfo,
+  planDashMembers,
+  type ManifestKind,
+  type MemberPlan,
+} from "./video/manifest-plan.js";
 import { MemoryStorageAdapter } from "./storage/memory-storage.js";
 import { CacheApiStorageAdapter } from "./web/storage/cache-api-storage.js";
 
@@ -97,6 +116,57 @@ export function appendInstanceTag(url: string, name: string): string {
   return `${base}${sep}${MC_QS_PARAM}=${encodeURIComponent(name)}${fragment}`;
 }
 
+/** Discriminate a {@link RangeRequest} as a time window. */
+function isTimeRange(range: RangeRequest): range is TimeRange {
+  return (range as TimeRange).fromSec !== undefined;
+}
+
+/**
+ * Sub-ranges of `[start, end)` not covered by `coverage`. When `ignore` is
+ * true (e.g. `network-only`) the whole window is returned so cached bytes get
+ * refetched. `coverage` need not be sorted.
+ */
+function computeGaps(
+  coverage: ByteRange[],
+  start: number,
+  end: number,
+  ignore = false,
+): ByteRange[] {
+  if (ignore) return start < end ? [{ start, end }] : [];
+  const overlapping = coverage
+    .filter((r) => r.end > start && r.start < end)
+    .sort((a, b) => a.start - b.start);
+  const gaps: ByteRange[] = [];
+  let cursor = start;
+  for (const r of overlapping) {
+    if (r.start > cursor) gaps.push({ start: cursor, end: Math.min(r.start, end) });
+    cursor = Math.max(cursor, r.end);
+    if (cursor >= end) break;
+  }
+  if (cursor < end) gaps.push({ start: cursor, end });
+  return gaps;
+}
+
+/**
+ * End of the contiguous coverage that starts at-or-before `start`, clamped so
+ * a window beyond EOF resolves to what the server could actually serve.
+ * Returns `start` when nothing covers it.
+ */
+function contiguousFrom(coverage: ByteRange[], start: number): number {
+  let reach = start;
+  let advanced = true;
+  while (advanced) {
+    advanced = false;
+    for (const r of coverage) {
+      if (r.start <= reach && r.end > reach) {
+        reach = r.end;
+        advanced = true;
+      }
+    }
+  }
+  return reach;
+}
+
 /**
  * Creates a MediaCache instance — the one cache engine to serve them all.
  *
@@ -149,6 +219,82 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       await evictionRangeStore.deleteRange(parentKey, chunkStart, chunkEnd);
     },
   );
+
+  // Composite/member primitive (cache.composite). Reuses the same storage,
+  // RangeStore machinery, and metadata-backed parent/chunk eviction as
+  // streaming entries — members are just id-addressed chunks under one parent.
+  const RANGE_PREFIX = ":range:";
+  const compositeManager = createCompositeManager({
+    storage: config.storage,
+    defaultStorageMode: config.videoStorageMode,
+    onParent(parentKey, options) {
+      const mode =
+        options.composite?.storageMode ??
+        options.storageMode ??
+        config.videoStorageMode ??
+        "chunked";
+      const granularity = resolveEvictionGranularity(
+        mode,
+        options.composite?.evictionGranularity ?? options.evictionGranularity,
+      );
+      const chunkType = options.composite?.format ?? options.format ?? "composite";
+      metadata.upsertStreamingEntry(
+        parentKey,
+        parentKey,
+        options.totalSize ?? null,
+        { evictionGranularity: granularity, chunkType },
+      );
+      const entry = metadata.get(parentKey);
+      if (!entry) return;
+      // Apply the full per-request option set so the parent obeys the same
+      // TTL / tags / pinned / strategy rules as a get()/stream() entry, while
+      // inheriting cache-level config defaults when a field is omitted
+      // (per-call value overrides; otherwise fall back to the cache default).
+      entry.strategy =
+        options.strategy ??
+        (config.defaultStrategy as CacheStrategy) ??
+        entry.strategy;
+      if (options.tags) entry.tags = options.tags;
+      if (options.version != null) entry.version = options.version;
+      if (options.priority) entry.priority = options.priority;
+      if (options.pinned != null) entry.pinned = options.pinned;
+      const credentials = options.credentials ?? config.credentials;
+      if (credentials) entry.credentials = credentials;
+      if (options.retry) entry.retry = options.retry;
+      const headers = { ...config.headers, ...entry.headers, ...options.headers };
+      if (Object.keys(headers).length > 0) entry.headers = headers;
+      entry.evictionGranularity = granularity;
+      const ttlSec = options.ttl ?? config.defaultTTL;
+      if (ttlSec != null) {
+        entry.ttl = ttlSec;
+        entry.expiresAt = ttlSec > 0 ? Date.now() + ttlSec * 1000 : null;
+      }
+      metadata.set(parentKey, entry);
+    },
+    onChunkWritten(parentKey, start, end, ttlSec) {
+      const chunkKey = `${parentKey}${RANGE_PREFIX}${start}-${end}`;
+      const now = Date.now();
+      const existing = metadata.get(chunkKey);
+      if (existing) {
+        existing.lastAccessedAt = now;
+        metadata.set(chunkKey, existing);
+        return;
+      }
+      const chunkEntry = metadata.createEntry(chunkKey, parentKey, chunkKey, {
+        size: end - start,
+        ...(ttlSec != null ? { ttl: ttlSec } : {}),
+      });
+      chunkEntry.parentKey = parentKey;
+      chunkEntry.chunkStart = start;
+      chunkEntry.chunkEnd = end;
+      chunkEntry.createdAt = now;
+      chunkEntry.lastAccessedAt = now;
+      metadata.set(chunkKey, chunkEntry);
+    },
+    onChunkEvicted(parentKey, start, end) {
+      metadata.delete(`${parentKey}${RANGE_PREFIX}${start}-${end}`);
+    },
+  });
 
   const baseFetcher = config.request ?? globalFetch();
   const logger = createLogger(config.debug ?? false);
@@ -283,6 +429,23 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       url,
     });
 
+    // §Manifest: an HLS/DASH manifest URL (by extension/format override, or an
+    // explicit `composite` block) routes into the member path — bare manifest =
+    // text-only; `variant`/`range` warm the covering segments. Branches above
+    // the generic byte-range path because here `range` means *seconds → segments*.
+    const manifestKind: ManifestKind | null =
+      options.composite?.format ?? detectManifestKind(url);
+    if (manifestKind && url) {
+      return getManifest(url, key, manifestKind, options);
+    }
+
+    // §Range: a `range` window routes `get()` into the composite offset path —
+    // resolve to exactly the requested bytes (cache-first, gap-fill from the
+    // network) instead of the whole-asset strategy engine.
+    if (options.range) {
+      return getRange(url, key, options);
+    }
+
     // Outer cancel/priority controller — forwarded to the queue handle when
     // the strategy path decides to do a coalesced fetch. Every caller gets
     // its own outer AbortController so caller-level `cancel()` stays
@@ -375,6 +538,453 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       key,
       emitter,
     });
+  }
+
+  /**
+   * Ranged `get()` — resolve a single asset to exactly the requested byte
+   * window, served from (and persisted into) the composite offset store under
+   * the same parent `key` a whole-asset `get()`/`stream()` would use.
+   *
+   * - **`{ fromByte, toByte }`** — exact. Cache-first: serve cached coverage,
+   *   gap-fill the missing sub-ranges with `Range` requests, write them back,
+   *   then resolve the contiguous window from `fromByte` (clamped to what the
+   *   server could serve, so a window past EOF degrades gracefully).
+   * - **`{ fromSec, toSec }`** — a generic asset is not time-addressable here
+   *   (HLS/DASH seconds land in the manifest path, Phase 1.5), so this is a
+   *   **soft reject**: `warn` + `handle.error`, no network, no throw.
+   *
+   * Strategy gating mirrors the engine: `cache-only` never hits the network;
+   * `network-only` ignores cached coverage and refetches the window;
+   * `network-first`/SWR fetch only the missing sub-ranges (revalidating
+   * arbitrary byte windows isn't meaningful).
+   */
+  function getRange(
+    url: string,
+    key: string,
+    options: CacheRequestOptions,
+  ): DownloadHandle {
+    const range = options.range!;
+    const outerAbort = new AbortController();
+    const onCallerAbort = () => outerAbort.abort();
+    if (options.signal) {
+      if (options.signal.aborted) onCallerAbort();
+      else options.signal.addEventListener("abort", onCallerAbort, { once: true });
+    }
+
+    // Seconds window on a generic (non-time-addressable) asset → soft reject.
+    if (isTimeRange(range)) {
+      logger.warn(
+        `range { fromSec: ${range.fromSec}, toSec: ${range.toSec} } ` +
+          `is not resolvable for "${url || key}" — seconds ranges require a ` +
+          `time-addressable asset (HLS/DASH manifest or indexed video). No bytes fetched.`,
+      );
+      const softError = new Error(
+        `Time range not resolvable for non-time-addressable asset "${url || key}"`,
+      );
+      return createDownloadHandle({
+        promise: Promise.resolve(null as unknown as CachedMedia),
+        softError,
+        cancel: onCallerAbort,
+        setPriority: () => {},
+        immediateSrc: null,
+        storage: undefined,
+        key,
+        emitter,
+      });
+    }
+
+    const fromByte = range.fromByte;
+    const toByte = range.toByte;
+    const strategy: CacheStrategy =
+      options.strategy ?? (config.defaultStrategy as CacheStrategy) ?? "cache-first";
+    const preferCache = strategy !== "network-first" && strategy !== "network-only";
+    const allowNetwork = strategy !== "cache-only";
+    const ignoreCache = strategy === "network-only";
+
+    const promise: Promise<CachedMedia> = (async () => {
+      await ensureInitialized();
+      touchActivity();
+
+      if (toByte <= fromByte) {
+        throw new ConfigError(
+          `range { fromByte: ${fromByte}, toByte: ${toByte} } is empty — toByte must exceed fromByte`,
+        );
+      }
+
+      const requested = toByte - fromByte;
+      const entryHandle = compositeManager.composite(key, options);
+      const startedAt = Date.now();
+
+      // 1. Cache-first read of the exact window.
+      let fromCacheHit = false;
+      let data: ArrayBuffer | null =
+        preferCache && !ignoreCache
+          ? await entryHandle.readChunk(fromByte, requested)
+          : null;
+      if (data) fromCacheHit = true;
+
+      // 2. Miss → gap-fill from the network (unless cache-only).
+      if (!data) {
+        if (!allowNetwork) {
+          emitter.emit({ type: "cacheMiss", timestamp: Date.now(), key, url });
+          return null as unknown as CachedMedia;
+        }
+
+        let fetchUrl = url;
+        const resolver = options.resolveSignedUrl ?? config.resolveSignedUrl;
+        if ((!fetchUrl || resolver) && resolver) {
+          const resolved = normalizeResolverResult(await resolver(key));
+          fetchUrl = resolved.url;
+        }
+        if (!fetchUrl) {
+          throw new ConfigError(
+            `get({ range }) for "${key}" needs a URL or a resolveSignedUrl resolver`,
+          );
+        }
+
+        const coverage = await entryHandle.ranges();
+        const gaps = computeGaps(coverage, fromByte, toByte, ignoreCache);
+        for (const gap of gaps) {
+          if (outerAbort.signal.aborted) throw new DOMException("Aborted", "AbortError");
+          const result = await fetchRange(fetchUrl, gap.start, gap.end, fetcher, {
+            headers: options.headers,
+            credentials: options.credentials,
+            signal: outerAbort.signal,
+          });
+          // Server ignored Range (200) → it returned the whole file from 0.
+          await entryHandle.writeChunk(result.start, result.data);
+          if (!result.supportsRanges) break;
+        }
+
+        // Resolve the contiguous window from `fromByte`, clamped to what the
+        // server could actually serve (handles a window that runs past EOF).
+        const cov = await entryHandle.ranges();
+        const effEnd = Math.min(toByte, contiguousFrom(cov, fromByte));
+        if (effEnd <= fromByte) {
+          emitter.emit({ type: "cacheMiss", timestamp: Date.now(), key, url });
+          return null as unknown as CachedMedia;
+        }
+        data = await entryHandle.readChunk(fromByte, effEnd - fromByte);
+        if (!data) {
+          emitter.emit({ type: "cacheMiss", timestamp: Date.now(), key, url });
+          return null as unknown as CachedMedia;
+        }
+        emitter.emit({
+          type: "downloadCompleted",
+          timestamp: Date.now(),
+          key,
+          url,
+          size: data.byteLength,
+          latencyMs: Date.now() - startedAt,
+        });
+      } else {
+        emitter.emit({
+          type: "cacheHit",
+          timestamp: Date.now(),
+          key,
+          url,
+          size: data.byteLength,
+          latencyMs: Date.now() - startedAt,
+        });
+      }
+
+      await eviction.enforceSizeLimit();
+
+      const bytes = data;
+      const entry =
+        metadata.get(key) ??
+        metadata.createEntry(key, url || key, key, { size: bytes.byteLength });
+      const contentType = entry.contentType ?? "application/octet-stream";
+
+      // Without a SW the consumer-visible `src` is a blob over the requested
+      // window (a fixed byte slice); with a SW it's the original URL (the SW
+      // serves the 206 from the same composite store).
+      let src: string;
+      if (swControlled && url) {
+        src = instanceTag ? appendInstanceTag(url, instanceTag) : url;
+      } else {
+        src = URL.createObjectURL(new Blob([bytes], { type: contentType }));
+      }
+
+      const media: CachedMedia = {
+        src,
+        status: fromCacheHit ? "cached" : "downloaded",
+        metadata: entry,
+        fromCache: fromCacheHit,
+        async data() {
+          return bytes;
+        },
+        async text() {
+          return new TextDecoder().decode(bytes);
+        },
+        async json<T = unknown>() {
+          return JSON.parse(new TextDecoder().decode(bytes)) as T;
+        },
+      };
+      return media;
+    })();
+
+    return createDownloadHandle({
+      promise,
+      cancel: onCallerAbort,
+      setPriority: () => {},
+      immediateSrc: swControlled && url
+        ? (instanceTag ? appendInstanceTag(url, instanceTag) : url)
+        : null,
+      // Bytes come from the CachedMedia's pre-built blob/url, not a whole-asset
+      // storage read keyed by `key` (range bytes live as composite fragments).
+      storage: undefined,
+      key,
+      emitter,
+    });
+  }
+
+  /**
+   * Fetch a single member into the composite, honouring strategy + per-class
+   * TTL, and return its bytes. Cache-first reads a present member; `cache-only`
+   * never hits the network (throws on a miss so the caller can surface it).
+   */
+  async function warmMember(
+    entry: CompositeEntry,
+    plan: { id: string; url: string; kind: MemberPlan["kind"]; byteRange?: { offset: number; length: number } },
+    ctx: {
+      strategy: CacheStrategy;
+      ttl?: number;
+      headers?: Record<string, string>;
+      credentials?: RequestCredentials;
+      signal: AbortSignal;
+    },
+  ): Promise<{ data: ArrayBuffer; fetched: boolean }> {
+    const members = entry.members();
+    const preferCache = ctx.strategy !== "network-first" && ctx.strategy !== "network-only";
+
+    if (preferCache && (await members.has(plan.id))) {
+      const cached = await members.read(plan.id);
+      if (cached) return { data: cached, fetched: false };
+    }
+    if (ctx.strategy === "cache-only") {
+      const cached = await members.read(plan.id);
+      if (cached) return { data: cached, fetched: false };
+      throw new Error(`cache-only: member "${plan.id}" not cached`);
+    }
+
+    if (ctx.signal.aborted) throw new DOMException("Aborted", "AbortError");
+
+    let data: ArrayBuffer;
+    if (plan.byteRange) {
+      const r = await fetchRange(
+        plan.url,
+        plan.byteRange.offset,
+        plan.byteRange.offset + plan.byteRange.length,
+        fetcher,
+        { headers: ctx.headers, credentials: ctx.credentials, signal: ctx.signal },
+      );
+      data = r.data;
+    } else {
+      const resp = await fetcher(plan.url, {
+        headers: ctx.headers,
+        credentials: ctx.credentials,
+        signal: ctx.signal,
+      });
+      if (!resp.ok) {
+        throw new Error(`Failed to fetch member "${plan.id}" — HTTP ${resp.status}`);
+      }
+      data = await resp.arrayBuffer();
+    }
+
+    await members.write(plan.id, data, ctx.ttl != null ? { ttl: ctx.ttl } : undefined);
+    return { data, fetched: true };
+  }
+
+  /**
+   * Manifest-aware `get()` — HLS/DASH. A **bare** manifest get caches just the
+   * manifest text (one member, classified `manifest`) and never downloads video.
+   * When `variant` and/or `range` is given it parses the manifest, selects a
+   * variant (highest-bitrate default), windows the covering segments, and warms
+   * them — plus init/map + (HLS) AES keys — into the member store of the parent
+   * `key`. Resolves to a {@link CachedMedia} over the manifest text; the parent
+   * key is what the player/adapter reads from.
+   */
+  function getManifest(
+    url: string,
+    key: string,
+    kind: ManifestKind,
+    options: CacheRequestOptions,
+  ): DownloadHandle {
+    const outerAbort = new AbortController();
+    const onCallerAbort = () => outerAbort.abort();
+    if (options.signal) {
+      if (options.signal.aborted) onCallerAbort();
+      else options.signal.addEventListener("abort", onCallerAbort, { once: true });
+    }
+
+    const strategy: CacheStrategy =
+      options.strategy ?? (config.defaultStrategy as CacheStrategy) ?? "cache-first";
+    const co = options.composite;
+    const wantsSegments = options.range !== undefined || co?.variant !== undefined;
+    const manifestTtl = co?.manifestTtl;
+    const segmentTtl = co?.segmentTtl;
+    const keyTtl = co?.keyTtl;
+
+    const promise: Promise<CachedMedia> = (async () => {
+      await ensureInitialized();
+      touchActivity();
+
+      let manifestUrl = url;
+      const resolver = options.resolveSignedUrl ?? config.resolveSignedUrl;
+      if (resolver) {
+        const resolved = normalizeResolverResult(await resolver(key));
+        if (resolved.url) manifestUrl = resolved.url;
+      }
+
+      const entry = compositeManager.composite(key, {
+        ...options,
+        composite: { ...co, format: kind },
+      });
+      const startedAt = Date.now();
+      const baseCtx = {
+        strategy,
+        headers: options.headers,
+        credentials: options.credentials,
+        signal: outerAbort.signal,
+      };
+
+      // 1. Manifest text member (always) — classified for a short TTL.
+      const manifest = await warmMember(
+        entry,
+        { id: "manifest", url: manifestUrl, kind: "manifest" },
+        { ...baseCtx, ttl: manifestTtl },
+      );
+      const manifestBytes = manifest.data;
+      const manifestText = new TextDecoder().decode(manifestBytes);
+      let downloaded = manifest.fetched;
+
+      // 2. Warm segments only when variant/range asks for them.
+      if (wantsSegments) {
+        const plans = await planManifestMembers(
+          kind,
+          manifestText,
+          manifestUrl,
+          entry,
+          options,
+          baseCtx,
+        );
+        for (const p of plans) {
+          const res = await warmMember(entry, p, {
+            ...baseCtx,
+            ttl: p.kind === "key" ? keyTtl : p.kind === "manifest" || p.kind === "playlist" ? manifestTtl : segmentTtl,
+          });
+          if (res.fetched) downloaded = true;
+        }
+      }
+
+      await eviction.enforceSizeLimit();
+
+      const parentEntry =
+        metadata.get(key) ??
+        metadata.createEntry(key, url, key, { size: manifestBytes.byteLength });
+      const contentType =
+        kind === "hls" ? "application/vnd.apple.mpegurl" : "application/dash+xml";
+
+      // Player/adapter reads from the parent (manifest) URL; without a SW the
+      // consumer can still read the manifest text off the blob.
+      let src: string;
+      if (swControlled && url) {
+        src = instanceTag ? appendInstanceTag(url, instanceTag) : url;
+      } else {
+        src = URL.createObjectURL(new Blob([manifestBytes], { type: contentType }));
+      }
+
+      emitter.emit({
+        type: downloaded ? "downloadCompleted" : "cacheHit",
+        timestamp: Date.now(),
+        key,
+        url,
+        size: manifestBytes.byteLength,
+        latencyMs: Date.now() - startedAt,
+      } as CacheEvent);
+
+      const media: CachedMedia = {
+        src,
+        status: downloaded ? "downloaded" : "cached",
+        metadata: parentEntry,
+        fromCache: !downloaded,
+        async data() {
+          return manifestBytes;
+        },
+        async text() {
+          return manifestText;
+        },
+        async json<T = unknown>() {
+          return JSON.parse(manifestText) as T;
+        },
+      };
+      return media;
+    })();
+
+    return createDownloadHandle({
+      promise,
+      cancel: onCallerAbort,
+      setPriority: () => {},
+      immediateSrc: swControlled && url
+        ? (instanceTag ? appendInstanceTag(url, instanceTag) : url)
+        : null,
+      storage: undefined,
+      key,
+      emitter,
+    });
+  }
+
+  /**
+   * Parse a manifest + select a variant + window segments into a member fetch
+   * plan. HLS masters need a second fetch (the chosen media playlist, itself
+   * cached as a `playlist` member) before segments are known; DASH resolves
+   * from the single MPD.
+   */
+  async function planManifestMembers(
+    kind: ManifestKind,
+    manifestText: string,
+    manifestUrl: string,
+    entry: CompositeEntry,
+    options: CacheRequestOptions,
+    baseCtx: {
+      strategy: CacheStrategy;
+      headers?: Record<string, string>;
+      credentials?: RequestCredentials;
+      signal: AbortSignal;
+    },
+  ): Promise<MemberPlan[]> {
+    const variant = options.composite?.variant;
+    const range =
+      options.range && "fromSec" in options.range ? options.range : undefined;
+
+    if (kind === "hls") {
+      const playlist = parseHlsManifest(manifestText, manifestUrl);
+      if (playlist.type === "media") {
+        return planHlsMediaMembers(playlist, range);
+      }
+      // Master: pick a variant, fetch + cache its media playlist, then window it.
+      const infos = hlsVariantInfos(playlist);
+      const idx = selectVariantIndex(infos, variant);
+      if (idx < 0) return [];
+      const variantUrl = playlist.variants[idx].uri;
+      const playlist2 = await warmMember(
+        entry,
+        { id: variantUrl, url: variantUrl, kind: "playlist" },
+        { ...baseCtx, ttl: options.composite?.manifestTtl },
+      );
+      const media = parseHlsManifest(new TextDecoder().decode(playlist2.data), variantUrl);
+      if (media.type !== "media") return [];
+      return planHlsMediaMembers(media, range);
+    }
+
+    // DASH — single MPD carries everything.
+    const mpd = parseDashMpd(manifestText, manifestUrl);
+    const reps = collectDashVideoReps(mpd);
+    if (reps.length === 0) return [];
+    const idx = selectVariantIndex(reps.map(dashVariantInfo), variant);
+    const rep = reps[idx < 0 ? 0 : idx];
+    return planDashMembers(rep, range);
   }
 
   async function put(
@@ -817,6 +1427,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     sync,
     defaultStrategy: (config.defaultStrategy ?? "cache-first") as CacheStrategy,
     _storage: config.storage,
+    _indexStorage: metadata.index,
     _fetcher: fetcher,
     _config: config,
     isServiceWorkerControlled: swControlled,
@@ -862,6 +1473,9 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
         );
       }
       return createStream(cache, null, opts);
+    },
+    composite(parentKey, options) {
+      return compositeManager.composite(parentKey, options ?? {});
     },
     _registerStream(
       key: string,

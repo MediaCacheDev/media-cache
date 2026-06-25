@@ -1,0 +1,272 @@
+/**
+ * Composite entries + members — the reusable "one cache entry, many parts"
+ * primitive that underpins HLS/DASH caching and byte-range `get()`.
+ *
+ * Two layers, both built on the existing {@link RangeStore} (so every
+ * StorageAdapter works unchanged — only the physical mode availability differs):
+ *
+ * - **Layer 1 — composite entry (offset-addressed):** one parent key whose
+ *   bytes are written/read by byte offset, with chunk-level eviction
+ *   (`writeChunk` / `readChunk` / `ranges` / `evictChunk`). The general
+ *   primitive — useful well beyond HLS/DASH (model shards, tiled assets,
+ *   sprite atlases, any grouped multi-part resource).
+ *
+ * - **Layer 2 — members (id-addressed):** a thin allocator + member map
+ *   (`id → {offset,len,ttl?}`) on top of Layer 1. A member's first write
+ *   appends at the parent's `nextOffset`; presence is **derived from Layer-1
+ *   coverage** (no second source of truth) so evicting a chunk simply makes the
+ *   member `present:false`. The member map is the *only* new persisted
+ *   structure; eviction / SW serving / metrics all reuse the RangeStore.
+ *
+ * The member-map mutation (read → allocate → persist) is serialised per parent
+ * by an in-process async mutex so concurrent/seeked fetches can't collide on
+ * the append cursor. Byte writes themselves run outside the lock (distinct
+ * offsets never conflict).
+ */
+
+import { RangeStore } from "./range-store.js";
+import type {
+  StorageAdapter,
+  VideoStorageMode,
+  ByteRange,
+  CompositeEntry,
+  CompositeMembers,
+  CompositeMemberInfo,
+  CompositeOptions,
+  MemberWriteOptions,
+} from "./types.js";
+import { createNamespacedLogger } from "./log.js";
+
+const log = createNamespacedLogger("composite");
+
+/** Persisted member map lives alongside the RangeStore manifest. */
+const MEMBERS_SUFFIX = ":members";
+
+/** One member's slot within the parent's synthetic offset space. */
+interface MemberRecord {
+  offset: number;
+  len: number;
+  ttl?: number;
+}
+
+/**
+ * Per-parent member map, persisted at `${parentKey}:members`.
+ * `nextOffset` is the atomic append cursor (reload-safe).
+ */
+interface MemberMap {
+  nextOffset: number;
+  members: Record<string, MemberRecord>;
+}
+
+/** Dependencies the composite manager needs from the owning cache. */
+export interface CompositeManagerDeps {
+  storage: StorageAdapter;
+  /** Default physical mode when an option doesn't specify one. */
+  defaultStorageMode?: VideoStorageMode;
+  /**
+   * Register/refresh the parent (video) entry so it obeys the same TTL / tags /
+   * pinned / eviction rules as a `get()` entry. Optional — omitted in isolation
+   * unit tests that exercise only the storage primitive.
+   */
+  onParent?(parentKey: string, options: CompositeOptions): void;
+  /**
+   * Register a written chunk as a child entry so eviction can drop it
+   * individually. `ttlSec` is the per-member TTL when the write came through a
+   * member (Layer 2).
+   */
+  onChunkWritten?(
+    parentKey: string,
+    start: number,
+    end: number,
+    ttlSec?: number,
+  ): void;
+  /** Drop a child chunk entry when it is explicitly evicted. */
+  onChunkEvicted?(parentKey: string, start: number, end: number): void;
+}
+
+/** The composite factory surface exposed on the cache. */
+export interface CompositeManager {
+  composite(parentKey: string, options?: CompositeOptions): CompositeEntry;
+}
+
+/**
+ * Resolve the physical storage mode for a composite, honouring nested
+ * `composite.storageMode` over the flat top-level `storageMode` over the cache
+ * default.
+ */
+function resolveMode(
+  options: CompositeOptions,
+  fallback?: VideoStorageMode,
+): VideoStorageMode | undefined {
+  return options.composite?.storageMode ?? options.storageMode ?? fallback;
+}
+
+/** Resolve the segment-file size for `"segmented"` mode, if any. */
+function resolveSegmentSize(options: CompositeOptions): number | undefined {
+  return options.composite?.segmentSize ?? options.segmentSize;
+}
+
+/**
+ * Create the per-cache composite manager. Holds the per-parent mutex registry
+ * shared across every `composite()` handle for the same parent key, so the
+ * offset allocator stays atomic regardless of how many handles are open.
+ */
+export function createCompositeManager(
+  deps: CompositeManagerDeps,
+): CompositeManager {
+  const locks = new Map<string, Promise<unknown>>();
+
+  /** Serialise async work per key (a minimal promise-chain mutex). */
+  function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const prev = locks.get(key) ?? Promise.resolve();
+    const run = prev.then(() => fn());
+    const tail = run.then(
+      () => {},
+      () => {},
+    );
+    locks.set(key, tail);
+    void tail.then(() => {
+      if (locks.get(key) === tail) locks.delete(key);
+    });
+    return run;
+  }
+
+  async function loadMemberMap(parentKey: string): Promise<MemberMap> {
+    const data = await deps.storage.read(`${parentKey}${MEMBERS_SUFFIX}`);
+    if (!data) return { nextOffset: 0, members: {} };
+    try {
+      const parsed = JSON.parse(new TextDecoder().decode(data));
+      return {
+        nextOffset: parsed.nextOffset ?? 0,
+        members: parsed.members ?? {},
+      };
+    } catch (err) {
+      log.warn(
+        "Corrupt member map for",
+        parentKey,
+        "— starting fresh:",
+        String(err),
+      );
+      return { nextOffset: 0, members: {} };
+    }
+  }
+
+  async function saveMemberMap(
+    parentKey: string,
+    map: MemberMap,
+  ): Promise<void> {
+    const data = new TextEncoder().encode(JSON.stringify(map))
+      .buffer as ArrayBuffer;
+    await deps.storage.write(`${parentKey}${MEMBERS_SUFFIX}`, data);
+  }
+
+  function composite(
+    parentKey: string,
+    options: CompositeOptions = {},
+  ): CompositeEntry {
+    const mode = resolveMode(options, deps.defaultStorageMode);
+    const segmentSize = resolveSegmentSize(options);
+    const rangeStore = new RangeStore(deps.storage, undefined, {
+      ...(mode != null ? { mode } : {}),
+      ...(segmentSize != null ? { segmentSize } : {}),
+    });
+
+    let parentRegistered = false;
+    function ensureParent(): void {
+      if (parentRegistered) return;
+      parentRegistered = true;
+      deps.onParent?.(parentKey, options);
+    }
+
+    const members: CompositeMembers = {
+      async write(
+        memberId: string,
+        data: ArrayBuffer,
+        opts?: MemberWriteOptions,
+      ): Promise<void> {
+        ensureParent();
+        const len = data.byteLength;
+        // Allocate the offset AND persist the bytes inside one critical section:
+        // the member-map cursor and the RangeStore manifest are both
+        // read-modify-write, so concurrent/seeked member writes to the same
+        // parent must serialise to avoid a lost update on either.
+        const rec = await withLock(parentKey, async () => {
+          const map = await loadMemberMap(parentKey);
+          let r = map.members[memberId];
+          // First write (or a size change) allocates a fresh appended slot.
+          if (!r || r.len !== len) {
+            r = { offset: map.nextOffset, len };
+            map.nextOffset += len;
+            map.members[memberId] = r;
+          }
+          if (opts?.ttl !== undefined) r.ttl = opts.ttl;
+          await saveMemberMap(parentKey, map);
+          await rangeStore.writeRange(parentKey, r.offset, data);
+          return r;
+        });
+        deps.onChunkWritten?.(parentKey, rec.offset, rec.offset + len, rec.ttl);
+      },
+
+      async read(memberId: string): Promise<ArrayBuffer | null> {
+        const map = await loadMemberMap(parentKey);
+        const rec = map.members[memberId];
+        if (!rec) return null;
+        return rangeStore.readRange(parentKey, rec.offset, rec.offset + rec.len);
+      },
+
+      async has(memberId: string): Promise<boolean> {
+        const map = await loadMemberMap(parentKey);
+        const rec = map.members[memberId];
+        if (!rec) return false;
+        const coverage = await rangeStore.getRangeMap(parentKey);
+        return coverage.contains(rec.offset, rec.offset + rec.len);
+      },
+
+      async list(): Promise<CompositeMemberInfo[]> {
+        const map = await loadMemberMap(parentKey);
+        const coverage = await rangeStore.getRangeMap(parentKey);
+        return Object.entries(map.members).map(([id, rec]) => ({
+          id,
+          size: rec.len,
+          present: coverage.contains(rec.offset, rec.offset + rec.len),
+        }));
+      },
+    };
+
+    return {
+      async writeChunk(offset: number, data: ArrayBuffer): Promise<void> {
+        ensureParent();
+        // Serialise the manifest read-modify-write per parent (see members.write).
+        await withLock(parentKey, () =>
+          rangeStore.writeRange(parentKey, offset, data),
+        );
+        deps.onChunkWritten?.(parentKey, offset, offset + data.byteLength);
+      },
+
+      async readChunk(
+        offset: number,
+        length: number,
+      ): Promise<ArrayBuffer | null> {
+        return rangeStore.readRange(parentKey, offset, offset + length);
+      },
+
+      async ranges(): Promise<ByteRange[]> {
+        const coverage = await rangeStore.getRangeMap(parentKey);
+        return coverage.toJSON();
+      },
+
+      async evictChunk(offset: number, length: number): Promise<void> {
+        await withLock(parentKey, () =>
+          rangeStore.deleteRange(parentKey, offset, offset + length),
+        );
+        deps.onChunkEvicted?.(parentKey, offset, offset + length);
+      },
+
+      members(): CompositeMembers {
+        return members;
+      },
+    };
+  }
+
+  return { composite };
+}

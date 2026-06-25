@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { attachDashCacheInterceptor } from "../dash/dash-cache-interceptor.js";
 import type { DashMediaPlayer, DashRequest, DashResponse } from "../dash/dash-cache-interceptor.js";
+import { createMediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
+import { normalizeUrl } from "../cache-key.js";
 import type { MediaCache } from "../types.js";
 
 function makeMockPlayer(): DashMediaPlayer & {
@@ -39,30 +41,29 @@ function makeMockPlayer(): DashMediaPlayer & {
   };
 }
 
-function makeMockCache(storage: MemoryStorageAdapter): MediaCache & { putCalls: Array<{ url: string; key: string; ttl?: number; tags?: string[] }> } {
-  const putCalls: Array<{ url: string; key: string; ttl?: number; tags?: string[] }> = [];
-  return {
-    get: vi.fn(),
-    put: vi.fn(async (url: string, data: ArrayBuffer, opts?: { cacheKey?: string; ttl?: number; tags?: string[] }) => {
-      const key = opts?.cacheKey ?? url;
-      await storage.write(key, data);
-      putCalls.push({ url, key, ttl: opts?.ttl, tags: opts?.tags });
-      return key;
-    }),
-    _storage: storage,
-    _fetcher: vi.fn(),
-    putCalls,
-  } as unknown as MediaCache & { putCalls: Array<{ url: string; key: string; ttl?: number; tags?: string[] }> };
+const MPD_URL = "https://cdn.example.com/stream.mpd";
+const PARENT = normalizeUrl(MPD_URL, true);
+
+function members(cache: MediaCache) {
+  return cache.composite(PARENT).members();
 }
 
-describe("attachDashCacheInterceptor", () => {
+/** Register the MPD (master) so a parent key exists, like a real play start. */
+async function startStream(
+  player: ReturnType<typeof makeMockPlayer>,
+  body = "<MPD></MPD>",
+): Promise<void> {
+  await player.fireResponse({ url: MPD_URL, status: 200, data: body });
+}
+
+describe("attachDashCacheInterceptor (member-backed)", () => {
   let storage: MemoryStorageAdapter;
   let cache: MediaCache;
   let player: ReturnType<typeof makeMockPlayer>;
 
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
-    cache = makeMockCache(storage);
+    cache = createMediaCache({ storage, request: vi.fn() });
     player = makeMockPlayer();
   });
 
@@ -74,248 +75,166 @@ describe("attachDashCacheInterceptor", () => {
 
   it("detach removes interceptors", () => {
     const detach = attachDashCacheInterceptor(player, cache);
-    expect(player.requestInterceptors).toHaveLength(1);
     detach();
     expect(player.requestInterceptors).toHaveLength(0);
     expect(player.responseInterceptors).toHaveLength(0);
   });
 
-  it("caches response data in storage on cache miss", async () => {
+  it("stores the MPD as the 'manifest' member and segments under one parent", async () => {
     attachDashCacheInterceptor(player, cache);
+    await startStream(player);
 
-    const segmentUrl = "https://cdn.example.com/segment_1.m4s";
-    const segmentData = new Uint8Array([1, 2, 3, 4, 5]).buffer as ArrayBuffer;
+    const segUrl = "https://cdn.example.com/segment_1.m4s";
+    const segData = new Uint8Array([1, 2, 3, 4, 5]).buffer as ArrayBuffer;
+    await player.fireResponse({ url: segUrl, status: 200, data: segData });
 
-    // Request interceptor — no cached data, URL should pass through unchanged
-    const req = await player.fireRequest({ url: segmentUrl });
-    expect(req.url).toBe(segmentUrl);
+    const ids = (await members(cache).list()).map((m) => m.id);
+    expect(ids).toContain("manifest");
+    expect(ids).toContain(segUrl);
 
-    // Response interceptor — should cache the data
-    const res = await player.fireResponse({
-      url: segmentUrl,
-      status: 200,
-      data: segmentData,
-    });
-    expect(res.url).toBe(segmentUrl);
-
-    // Verify data was written to storage
-    const key = `dash:${segmentUrl}`;
-    const stored = await storage.read(key);
-    expect(stored).not.toBeNull();
-    expect(new Uint8Array(stored!)).toEqual(new Uint8Array(segmentData));
+    const stored = await members(cache).read(segUrl);
+    expect(new Uint8Array(stored!)).toEqual(new Uint8Array(segData));
+    // No separate top-level entry for the segment URL.
+    expect(cache.getEntrySync(segUrl)).toBeNull();
   });
 
-  it("serves from cache on subsequent requests via blob URL", async () => {
+  it("serves a cached segment via a blob URL on a later request", async () => {
     attachDashCacheInterceptor(player, cache);
+    await startStream(player);
 
-    const segmentUrl = "https://cdn.example.com/segment_2.m4s";
-    const key = `dash:${segmentUrl}`;
-    const data = new Uint8Array([10, 20, 30]).buffer as ArrayBuffer;
+    const segUrl = "https://cdn.example.com/segment_2.m4s";
+    await player.fireResponse({ url: segUrl, status: 200, data: new Uint8Array([10, 20, 30]).buffer as ArrayBuffer });
 
-    // Pre-populate cache
-    await storage.write(key, data);
-
-    // Request interceptor should rewrite URL to a blob URL
-    const req = await player.fireRequest({ url: segmentUrl });
-    expect(req.url).not.toBe(segmentUrl);
+    const req = await player.fireRequest({ url: segUrl });
     expect(req.url.startsWith("blob:")).toBe(true);
   });
 
-  it("response interceptor restores original URL for blob responses", async () => {
+  it("response interceptor restores the original URL for blob responses", async () => {
     attachDashCacheInterceptor(player, cache);
+    await startStream(player);
 
-    const segmentUrl = "https://cdn.example.com/segment_3.m4s";
-    const key = `dash:${segmentUrl}`;
-    const data = new Uint8Array([1]).buffer as ArrayBuffer;
-    await storage.write(key, data);
+    const segUrl = "https://cdn.example.com/segment_3.m4s";
+    await player.fireResponse({ url: segUrl, status: 200, data: new Uint8Array([1]).buffer as ArrayBuffer });
 
-    const req = await player.fireRequest({ url: segmentUrl });
+    const req = await player.fireRequest({ url: segUrl });
     const blobUrl = req.url;
     expect(blobUrl.startsWith("blob:")).toBe(true);
 
-    const res = await player.fireResponse({
-      url: blobUrl,
-      status: 200,
-      data,
-    });
-
-    // URL should be restored to original
-    expect(res.url).toBe(segmentUrl);
+    const res = await player.fireResponse({ url: blobUrl, status: 200, data: new Uint8Array([1]).buffer as ArrayBuffer });
+    expect(res.url).toBe(segUrl);
   });
 
-  it("caches text responses as ArrayBuffer", async () => {
+  it("caches text (MPD) responses as the manifest member", async () => {
     attachDashCacheInterceptor(player, cache);
+    await startStream(player, "<MPD>hello</MPD>");
 
-    const mpdUrl = "https://cdn.example.com/stream.mpd";
-    const mpdText = "<MPD></MPD>";
-
-    await player.fireResponse({
-      url: mpdUrl,
-      status: 200,
-      data: mpdText,
-    });
-
-    const key = `dash:${mpdUrl}`;
-    const stored = await storage.read(key);
-    expect(stored).not.toBeNull();
-    expect(new TextDecoder().decode(stored!)).toBe(mpdText);
+    const stored = await members(cache).read("manifest");
+    expect(new TextDecoder().decode(stored!)).toBe("<MPD>hello</MPD>");
   });
 
   it("respects shouldCache filter", async () => {
-    attachDashCacheInterceptor(player, cache, {
-      shouldCache: (url) => !url.endsWith(".mpd"),
-    });
-
-    const mpdUrl = "https://cdn.example.com/stream.mpd";
-    await player.fireResponse({
-      url: mpdUrl,
-      status: 200,
-      data: new Uint8Array([1]).buffer as ArrayBuffer,
-    });
-
-    const key = `dash:${mpdUrl}`;
-    const stored = await storage.read(key);
-    expect(stored).toBeNull();
+    attachDashCacheInterceptor(player, cache, { shouldCache: (url) => !url.endsWith(".mpd") });
+    // MPD is filtered out → no parent established, nothing cached.
+    await startStream(player);
+    expect(cache.getEntrySync(PARENT)).toBeNull();
   });
 
-  it("skips caching when response has no data", async () => {
+  it("skips caching when a response has no data", async () => {
     attachDashCacheInterceptor(player, cache);
-
-    const url = "https://cdn.example.com/empty";
-    await player.fireResponse({
-      url,
-      status: 200,
-    });
-
-    const key = `dash:${url}`;
-    const stored = await storage.read(key);
-    expect(stored).toBeNull();
+    await startStream(player);
+    await player.fireResponse({ url: "https://cdn.example.com/empty", status: 200 });
+    const ids = (await members(cache).list()).map((m) => m.id);
+    expect(ids).not.toContain("https://cdn.example.com/empty");
   });
 
-  it("stores segments via cache.put with segment tags", async () => {
-    attachDashCacheInterceptor(player, cache);
-
-    const segmentUrl = "https://cdn.example.com/segment_5.m4s";
-    const segmentData = new Uint8Array([1, 2, 3]).buffer as ArrayBuffer;
-
-    await player.fireResponse({
-      url: segmentUrl,
-      status: 200,
-      data: segmentData,
+  it("honours a custom classifyRequest for parent detection", async () => {
+    const p = makeMockPlayer();
+    attachDashCacheInterceptor(p, cache, {
+      classifyRequest: (url) => (url.includes("playlist") ? "manifest" : "segment"),
     });
+    const playlistUrl = "https://cdn.example.com/playlist";
+    await p.fireResponse({ url: playlistUrl, status: 200, data: "<MPD/>" });
 
-    const mockCache = cache as ReturnType<typeof makeMockCache>;
-    expect(mockCache.putCalls).toHaveLength(1);
-    expect(mockCache.putCalls[0].tags).toEqual(["dash-segment"]);
-    expect(mockCache.putCalls[0].ttl).toBeUndefined();
+    const pk = normalizeUrl(playlistUrl, true);
+    const ids = (await cache.composite(pk).members().list()).map((m) => m.id);
+    expect(ids).toContain("manifest");
   });
 
-  it("stores manifests via cache.put with manifest tags and TTL", async () => {
-    attachDashCacheInterceptor(player, cache, { manifestTtl: 120 });
+  // ─── Strategy ───────────────────────────────────────────────
 
-    const mpdUrl = "https://cdn.example.com/stream.mpd";
-    const mpdData = new TextEncoder().encode("<MPD></MPD>").buffer as ArrayBuffer;
-
-    await player.fireResponse({
-      url: mpdUrl,
-      status: 200,
-      data: mpdData,
-    });
-
-    const mockCache = cache as ReturnType<typeof makeMockCache>;
-    expect(mockCache.putCalls).toHaveLength(1);
-    expect(mockCache.putCalls[0].tags).toEqual(["dash-manifest"]);
-    expect(mockCache.putCalls[0].ttl).toBe(120);
-  });
-
-  it("respects custom classifyRequest", async () => {
-    attachDashCacheInterceptor(player, cache, {
-      classifyRequest: (url) => url.includes("init") ? "manifest" : "segment",
-      manifestTtl: 30,
-      segmentTtl: 300,
-    });
-
-    const initUrl = "https://cdn.example.com/init.mp4";
-    const segUrl = "https://cdn.example.com/chunk_1.m4s";
-
-    await player.fireResponse({
-      url: initUrl,
-      status: 200,
-      data: new Uint8Array([1]).buffer as ArrayBuffer,
-    });
-    await player.fireResponse({
-      url: segUrl,
-      status: 200,
-      data: new Uint8Array([2]).buffer as ArrayBuffer,
-    });
-
-    const mockCache = cache as ReturnType<typeof makeMockCache>;
-    expect(mockCache.putCalls[0].ttl).toBe(30);
-    expect(mockCache.putCalls[0].tags).toEqual(["dash-manifest"]);
-    expect(mockCache.putCalls[1].ttl).toBe(300);
-    expect(mockCache.putCalls[1].tags).toEqual(["dash-segment"]);
-  });
-
-  // ─── Strategy tests ─────────────────────────────────────────
-
-  it("network-only strategy skips cache reads but still writes", async () => {
-    const segmentUrl = "https://cdn.example.com/seg_no.m4s";
-    const key = `dash:${segmentUrl}`;
-    const data = new Uint8Array([1, 2, 3]).buffer as ArrayBuffer;
-    await storage.write(key, data);
-
+  it("network-only skips cache reads but still writes members", async () => {
     attachDashCacheInterceptor(player, cache, { strategy: "network-only" });
+    await startStream(player);
 
-    const req = await player.fireRequest({ url: segmentUrl });
-    expect(req.url).toBe(segmentUrl);
+    const segUrl = "https://cdn.example.com/seg_no.m4s";
+    await player.fireResponse({ url: segUrl, status: 200, data: new Uint8Array([4, 5, 6]).buffer as ArrayBuffer });
+    expect(await members(cache).has(segUrl)).toBe(true);
 
-    const newData = new Uint8Array([4, 5, 6]).buffer as ArrayBuffer;
-    await player.fireResponse({ url: segmentUrl, status: 200, data: newData });
-    const mockCache = cache as ReturnType<typeof makeMockCache>;
-    expect(mockCache.putCalls).toHaveLength(1);
+    // ...but the request filter never rewrites to a blob.
+    const req = await player.fireRequest({ url: segUrl });
+    expect(req.url).toBe(segUrl);
   });
 
-  it("network-first strategy skips cache reads but still writes", async () => {
-    const segmentUrl = "https://cdn.example.com/seg_nf.m4s";
-    const key = `dash:${segmentUrl}`;
-    await storage.write(key, new Uint8Array([1]).buffer as ArrayBuffer);
-
-    attachDashCacheInterceptor(player, cache, { strategy: "network-first" });
-
-    const req = await player.fireRequest({ url: segmentUrl });
-    expect(req.url).toBe(segmentUrl);
-  });
-
-  it("cache-only strategy serves from cache but skips writes", async () => {
-    const segmentUrl = "https://cdn.example.com/seg_co.m4s";
-    const key = `dash:${segmentUrl}`;
-    const data = new Uint8Array([10, 20]).buffer as ArrayBuffer;
-    await storage.write(key, data);
+  it("cache-only serves from cache but skips writes", async () => {
+    // Pre-populate members directly (cache-only never writes).
+    await members(cache).write("manifest", new TextEncoder().encode("<MPD/>").buffer as ArrayBuffer);
+    const segUrl = "https://cdn.example.com/seg_co.m4s";
+    await members(cache).write(segUrl, new Uint8Array([10, 20]).buffer as ArrayBuffer);
 
     attachDashCacheInterceptor(player, cache, { strategy: "cache-only" });
+    await player.fireRequest({ url: MPD_URL }); // note the manifest → set parent
 
-    const req = await player.fireRequest({ url: segmentUrl });
+    const req = await player.fireRequest({ url: segUrl });
     expect(req.url.startsWith("blob:")).toBe(true);
 
     await player.fireResponse({ url: "https://cdn.example.com/other.m4s", status: 200, data: new Uint8Array([1]).buffer as ArrayBuffer });
-    const mockCache = cache as ReturnType<typeof makeMockCache>;
-    expect(mockCache.putCalls).toHaveLength(0);
+    expect(await members(cache).has("https://cdn.example.com/other.m4s")).toBe(false);
   });
 
-  it("inherits defaultStrategy from cache when no per-video strategy is set", async () => {
-    const cacheWithDefault = {
-      ...cache,
-      defaultStrategy: "network-only" as const,
-    } as MediaCache;
-
+  it("inherits defaultStrategy from the cache", async () => {
+    const c2 = createMediaCache({ storage: new MemoryStorageAdapter(), request: vi.fn(), defaultStrategy: "network-only" });
     const p2 = makeMockPlayer();
-    attachDashCacheInterceptor(p2, cacheWithDefault);
+    attachDashCacheInterceptor(p2, c2);
+    await p2.fireResponse({ url: MPD_URL, status: 200, data: "<MPD/>" });
 
-    const segmentUrl = "https://cdn.example.com/seg_ds.m4s";
-    const key = `dash:${segmentUrl}`;
-    await storage.write(key, new Uint8Array([1]).buffer as ArrayBuffer);
+    const segUrl = "https://cdn.example.com/seg_ds.m4s";
+    await c2.composite(PARENT).members().write(segUrl, new Uint8Array([1]).buffer as ArrayBuffer);
+    const req = await p2.fireRequest({ url: segUrl });
+    expect(req.url).toBe(segUrl); // network-only → no blob rewrite
+  });
 
-    const req = await p2.fireRequest({ url: segmentUrl });
-    expect(req.url).toBe(segmentUrl);
+  // ─── Signed URLs ────────────────────────────────────────────
+
+  it("signs the outgoing request URL on a miss and caches under the stable URL", async () => {
+    const resolver = vi.fn(async (u: string) => ({ url: `${u}?sig=ITEM` }));
+    attachDashCacheInterceptor(player, cache, { cacheOptions: { resolveSignedUrl: resolver } });
+    await startStream(player);
+
+    const segUrl = "https://cdn.example.com/seg_signed.m4s";
+    const req = await player.fireRequest({ url: segUrl });
+    expect(resolver).toHaveBeenCalledWith(segUrl);
+    expect(req.url).toBe(`${segUrl}?sig=ITEM`);
+
+    // Player fetches & reports the signed URL; we restore + cache the stable id.
+    const res = await player.fireResponse({
+      url: `${segUrl}?sig=ITEM`,
+      status: 200,
+      data: new Uint8Array([7, 8, 9]).buffer as ArrayBuffer,
+    });
+    expect(res.url).toBe(segUrl);
+    expect(await members(cache).has(segUrl)).toBe(true);
+  });
+
+  it("inherits the cache-level resolver for signing", async () => {
+    const resolver = vi.fn(async (u: string) => ({ url: `${u}?sig=CACHE` }));
+    const c2 = createMediaCache({ storage: new MemoryStorageAdapter(), request: vi.fn(), resolveSignedUrl: resolver });
+    const p2 = makeMockPlayer();
+    attachDashCacheInterceptor(p2, c2);
+    await p2.fireResponse({ url: MPD_URL, status: 200, data: "<MPD/>" });
+
+    const segUrl = "https://cdn.example.com/seg_cache_sig.m4s";
+    const req = await p2.fireRequest({ url: segUrl });
+    expect(resolver).toHaveBeenCalledWith(segUrl);
+    expect(req.url).toBe(`${segUrl}?sig=CACHE`);
   });
 });

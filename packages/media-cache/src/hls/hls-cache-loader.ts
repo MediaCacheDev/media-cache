@@ -15,8 +15,8 @@
  *   hls.attachMedia(videoElement);
  */
 
-import type { MediaCache, StorageAdapter, Fetcher, CacheRequestOptions, CacheStrategy } from "../types.js";
-import { normalizeUrl } from "../cache-key.js";
+import type { MediaCache, CacheRequestOptions, CacheStrategy } from "../types.js";
+import { VideoMemberStore } from "../video/video-member-store.js";
 import { createNamespacedLogger } from "../log.js";
 
 const log = createNamespacedLogger("hls-cache-loader");
@@ -126,12 +126,22 @@ export function createHlsCacheLoader(config: HlsCacheLoaderConfig) {
     strategy,
   } = config;
 
-  const cacheOptions: CacheRequestOptions | undefined = strategy
-    ? { ...config.cacheOptions, strategy }
-    : config.cacheOptions;
-
-  const storage: StorageAdapter = cache._storage;
-  const fetcher: Fetcher = cache._fetcher;
+  // One composite entry per video — every manifest/playlist/segment/key request
+  // is a member under the master-manifest parent key (shared with the warm path).
+  // The full `cacheOptions` set is forwarded to `cache.composite`; the loader's
+  // own knobs (strategy / TTLs / stripQuery) override matching fields.
+  const store = new VideoMemberStore({
+    cache,
+    format: "hls",
+    options: {
+      ...config.cacheOptions,
+      strategy: strategy ?? config.cacheOptions?.strategy,
+      includeQueryString: config.cacheOptions?.includeQueryString ?? !stripQuery,
+      manifestTtl,
+      segmentTtl,
+      keyTtl,
+    },
+  });
 
   return class CacheLoader {
     context: HlsLoaderContext | null = null;
@@ -153,38 +163,23 @@ export function createHlsCacheLoader(config: HlsCacheLoaderConfig) {
       this._abortController = new AbortController();
 
       const kind = classifyRequest(context.type);
-      const tag = `hls-${kind}`;
-      const ttl =
-        kind === "manifest" ? manifestTtl :
-        kind === "key" ? keyTtl :
-        segmentTtl;
+      // The master manifest defines the video's parent key; media playlists,
+      // segments and keys become members under it. A lone playlist/segment/key
+      // load (no master) still establishes a single-entry parent of its own.
+      store.note(context.url, context.type === "manifest");
 
-      const headers: Record<string, string> = {};
-      if (context.rangeStart !== undefined) {
-        const end = context.rangeEnd !== undefined ? String(context.rangeEnd) : "";
-        headers["Range"] = `bytes=${context.rangeStart}-${end}`;
-      }
+      const range =
+        context.rangeStart !== undefined
+          ? { start: context.rangeStart, end: context.rangeEnd }
+          : undefined;
 
-      const handle = cache.get(context.url, {
-        ttl,
-        tags: [tag],
-        headers: Object.keys(headers).length > 0 ? headers : undefined,
-        signal: this._abortController.signal,
-        ...cacheOptions,
-      });
-
-      handle
-        .then(async (result) => {
+      store
+        .fetchThrough(context.url, kind, {
+          signal: this._abortController.signal,
+          range,
+        })
+        .then((data) => {
           if (this._destroyed || this.stats.aborted) return;
-
-          const data = await storage.read(result.metadata.key);
-          if (!data) {
-            callbacks.onError(
-              { code: 0, text: "Cache storage returned null after successful get" },
-              context, null, this.stats,
-            );
-            return;
-          }
 
           const now = performance.now();
           this.stats.loading.first ||= now;

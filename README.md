@@ -4454,9 +4454,105 @@ exist at all.
 
 ---
 
+## Composite Entries & Byte-Range Caching
+
+A **composite entry** is "one cache entry, many parts": a single parent key whose
+content is many sub-resources (segments, byte ranges, shards) sharing one TTL,
+one tag set, one footprint, and one eviction unit. It's the primitive that powers
+HLS/DASH caching (one entry per video) and byte-range `get()`, but it's
+**general-purpose** — use it for any grouped multi-part asset (model-weight
+shards, tiled images, sprite atlases, document page images).
+
+It's built on the existing `RangeStore`, so every storage adapter works
+unchanged; only the physical mode availability differs (`sparse` needs
+random-access `writeAt`, `chunked`/`segmented` work everywhere).
+
+### `cache.composite(key)` — two layers
+
+```typescript
+// Layer 1 — offset-addressed (the general primitive):
+const c = cache.composite(parentKey, { ttl, tags, pinned, strategy });
+await c.writeChunk(offset, data);            // write bytes at an offset
+const buf = await c.readChunk(offset, len);  // null if not fully present
+const ranges = await c.ranges();             // ByteRange[] coverage
+await c.evictChunk(offset, len);             // drop one chunk
+
+// Layer 2 — id-addressed members (named sub-resources, built on Layer 1):
+const m = cache.composite(parentKey).members();
+await m.write(memberId, data, { ttl });      // append + record id→{offset,len}
+const seg = await m.read(memberId);          // null if absent/evicted
+await m.has(memberId);                        // present (derived from coverage)
+await m.list();                               // { id, size, present }[]
+```
+
+`cache.composite()` takes the **flat** option set
+(`CompositeOptions = CacheRequestOptions & CompositeRequestOptions`) — base
+request options (`strategy`, `tags`, `pinned`, `version`, `headers`,
+`credentials`, `retry`, `resolveSignedUrl`, …) **plus** composite knobs
+(`manifestTtl`/`segmentTtl`/`keyTtl`, `storageMode`, `evictionGranularity`,
+`segmentSize`, `format`, `variant`). Options follow the same **3-tier
+inheritance** as `get()`/`stream()`: per-call value → cache-level config default
+→ built-in default.
+
+Member presence is **derived from `RangeStore` coverage** (no second source of
+truth), so evicting a chunk simply makes its member `present: false` and the
+player/consumer refetches.
+
+### `range` option — partial fetch for any asset
+
+`range` is a top-level, fetch-time-only option on `get`/`prefetch`/`stream`
+(ignored by `put`, never persisted). It accepts **bytes or seconds**:
+
+```typescript
+// Arbitrary file — byte range (any server that supports 206/Content-Range):
+await cache.get(pdfUrl,  { range: { fromByte: 0, toByte: 65_536 } });   // PDF header
+await cache.get(zipUrl,  { range: { fromByte: size - 22, toByte: size } }); // ZIP EOCD
+
+// Progressive video — byte or (approx) seconds window:
+await cache.get(mp4Url,  { range: { fromByte: 0, toByte: 5_000_000 } });
+
+// HLS/DASH manifest — seconds window warms only the covering segments:
+await cache.get(masterUrl, { range: { fromSec: 30, toSec: 90 }, composite: { variant: "highest" } });
+```
+
+Ranges fill the **same** entry under one key (no per-range keys); a present range
+is a hit, an absent range follows `strategy`. Seconds on a non-time-addressable
+asset is a **soft reject** (warn + `handle.error`, no network). See the manifest
+rules below for HLS/DASH.
+
+### Manifest-aware warm (no new verb)
+
+`get`/`prefetch` recognise an HLS/DASH manifest (content-type + extension +
+`composite.format`) and warm segments into the **member store** of the parent
+entry — storage warm-ahead, **not** a playback engine (the player still plays):
+
+```typescript
+await cache.get(masterUrl);                                  // manifest TEXT only — never the video
+await cache.get(masterUrl, { composite: { variant: "highest" } });  // full variant
+await cache.prefetch(masterUrl, { composite: { variant: "lowest" }, range: { fromSec: 0, toSec: 30 } });
+```
+
+A bare `get(manifestUrl)` caches only the manifest text — segments are fetched
+**only** when `variant` and/or `range` is given (no surprise multi-GB pulls).
+`range` without `variant` defaults to the **highest-bitrate** variant.
+
+---
+
 ## HLS & DASH Streaming
 
 MediaCache supports adaptive streaming formats (HLS, DASH) on all platforms through dedicated player adapters. Each adapter intercepts the player's network requests and routes them through the cache — no double-caching, no forking player repos.
+
+**One entry per video.** The web adapters store a whole video as a **single
+[composite entry](#composite-entries--byte-range-caching)** keyed by its
+master-manifest URL: the manifest, media playlists, encryption keys, and every
+segment of every variant are **members** under that one parent key. So you can
+`invalidate()` / `invalidateByTag()` / measure / pin / evict a video as one unit,
+and a section warmed via `get({ range })` is the same data the player reads back
+(warm ↔ play interop, offline-after-watch). All three adapters share one internal
+helper, `VideoMemberStore`, which captures the parent key from the first request,
+applies the member-id scheme (`"manifest"` for the master, the raw URL — plus
+`#start-end` for byte-range segments — otherwise), and enforces strategy + per-class
+TTLs.
 
 ### Web: Player Adapters
 
@@ -4493,6 +4589,39 @@ const player = new shaka.Player(videoElement);
 const detach = attachShakaCacheFilter(player, cache);
 await player.load(manifestUrl);
 ```
+
+**Adapter options.** All three accept per-class TTLs (`manifestTtl`,
+`segmentTtl`, `keyTtl`), a per-video `strategy`, and a `cacheOptions` bag that is
+forwarded **in full** to the underlying composite entry (`tags`, `headers`,
+`credentials`, `version`, `priority`, `pinned`, `retry`, `includeQueryString`,
+`resolveSignedUrl`, …) — so a video can carry tags, auth headers, or a signed-URL
+resolver. Use `includeQueryString: false` (hls.js `stripQuery: true`) when
+segment URLs carry volatile signing params, so member ids stay stable.
+
+```typescript
+const hls = new Hls({
+  loader: createHlsCacheLoader({
+    cache,
+    manifestTtl: 10,            // short — the lib refreshes live playlists
+    segmentTtl: 7 * 24 * 3600,
+    strategy: "cache-first",
+    stripQuery: true,           // signed segment URLs → stable member ids
+    cacheOptions: {
+      tags: ["hls", `video:${videoId}`],
+      resolveSignedUrl: (url) => signFromBackend(url),  // per-video resolver
+    },
+  }),
+});
+```
+
+**Signed URLs (private S3/CDN).** A `resolveSignedUrl` resolver (per-video via
+`cacheOptions`, or cache-level via `MediaCacheConfig.resolveSignedUrl`) signs each
+fetch while members stay keyed by the stable URL. Resolved URLs are reused until
+they near expiry (auto-parsed from S3/GCS/Azure/CF params or the resolver's
+`expiresAt`), and a `401`/`403` triggers a re-resolve + retry (hls.js) or a
+re-sign on the player's retry (dash.js/Shaka). Signatures persist via the **index
+storage** under `${parentKey}:signed-urls`, so non-expired ones survive an app
+restart — same lifecycle as the standard `get()` download path.
 
 ### Mobile: Native Support
 

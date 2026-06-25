@@ -43,12 +43,23 @@ export interface HlsMasterPlaylist {
   raw: string;
 }
 
+/**
+ * Initialization segment declared by `EXT-X-MAP` (fMP4 / CMAF). Players need it
+ * before any media segment, so a ranged/variant warm always includes it.
+ */
+export interface HlsInitSegment {
+  uri: string;
+  byteRange: { offset: number; length: number } | null;
+}
+
 export interface HlsMediaPlaylist {
   type: "media";
   streamType: HlsStreamType;
   targetDuration: number;
   mediaSequence: number;
   segments: HlsSegment[];
+  /** `EXT-X-MAP` init segment (fMP4), or `null` for TS playlists. */
+  initSegment: HlsInitSegment | null;
   totalDuration: number;
   endList: boolean;
   raw: string;
@@ -124,11 +135,25 @@ function parseMediaPlaylist(
   let nextDiscontinuity = false;
   let streamType: HlsStreamType = "vod";
   let byteRangeOffset = 0;
+  let initSegment: HlsInitSegment | null = null;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
 
-    if (line.startsWith("#EXT-X-TARGETDURATION:")) {
+    if (line.startsWith("#EXT-X-MAP:")) {
+      const attrs = parseAttributes(line.slice("#EXT-X-MAP:".length));
+      let byteRange: { offset: number; length: number } | null = null;
+      if (attrs.BYTERANGE) {
+        const [lengthStr, offsetStr] = stripQuotes(attrs.BYTERANGE).split("@");
+        const length = parseInt(lengthStr, 10);
+        const offset = offsetStr !== undefined ? parseInt(offsetStr, 10) : 0;
+        byteRange = { offset, length };
+      }
+      initSegment = {
+        uri: attrs.URI ? resolveUrl(stripQuotes(attrs.URI), baseUrl) : "",
+        byteRange,
+      };
+    } else if (line.startsWith("#EXT-X-TARGETDURATION:")) {
       targetDuration = parseFloat(line.slice("#EXT-X-TARGETDURATION:".length));
     } else if (line.startsWith("#EXT-X-MEDIA-SEQUENCE:")) {
       mediaSequence = parseInt(line.slice("#EXT-X-MEDIA-SEQUENCE:".length), 10);
@@ -186,6 +211,7 @@ function parseMediaPlaylist(
     targetDuration,
     mediaSequence,
     segments,
+    initSegment,
     totalDuration,
     endList,
     raw,

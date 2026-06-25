@@ -25,6 +25,15 @@ export class MetadataStore {
     this.indexKey = name ? `${name}::${DEFAULT_INDEX_KEY}` : DEFAULT_INDEX_KEY;
   }
 
+  /**
+   * The resolved index-storage adapter (the explicit `indexStorage`, or the
+   * main StorageAdapter wrapped). Exposed so sibling metadata (e.g. per-video
+   * signed-URL sidecars) persists to the same place as the index.
+   */
+  get index(): IndexStorageAdapter {
+    return this.indexStorage;
+  }
+
   setEvictionPolicy(policy: EvictionPolicy): void {
     this.evictionPolicy = policy;
   }
