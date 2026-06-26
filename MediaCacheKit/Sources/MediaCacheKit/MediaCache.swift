@@ -540,6 +540,15 @@ public struct GetOptions: Sendable {
     /// bytes back with ``MediaCache/readRange(key:start:end:)`` (spans segments).
     /// `nil` (default) = whole-resource get.
     public let range: Range<Int64>?
+    /// Optional SECONDS window for a slice get() of a progressive (single-file)
+    /// MP4, half-open `from..<to`, mirroring the cross-platform `range:
+    /// { fromSec, toSec }`. Honoured only when ``range`` (bytes) is `nil`: the
+    /// get probes the head, locates+parses the moov, converts the window to
+    /// bytes proportionally (mirroring the web/JS core), then runs the byte
+    /// path. Unresolvable (non-MP4 / no reachable moov / cache-only miss) →
+    /// soft miss (`nil` result, no throw). For HLS/DASH seconds, warm via
+    /// ``MediaCache/warmVideoSection(_:url:fromSec:toSec:)`` instead.
+    public let rangeSeconds: Range<Double>?
 
     public init(
         strategy: CacheStrategy = .cacheFirst,
@@ -553,7 +562,8 @@ public struct GetOptions: Sendable {
         includeQueryString: Bool? = nil,
         retry: RetryConfig? = nil,
         priority: DownloadPriority = .normal,
-        range: Range<Int64>? = nil
+        range: Range<Int64>? = nil,
+        rangeSeconds: Range<Double>? = nil
     ) {
         self.strategy = strategy
         self.ttl = ttl
@@ -567,6 +577,7 @@ public struct GetOptions: Sendable {
         self.retry = retry
         self.priority = priority
         self.range = range
+        self.rangeSeconds = rangeSeconds
     }
 }
 
@@ -996,6 +1007,10 @@ public final class MediaCache: @unchecked Sendable {
         if let range = options.range {
             mcOpts.rangeStart = range.lowerBound
             mcOpts.rangeEnd = range.upperBound
+        }
+        if let secs = options.rangeSeconds {
+            mcOpts.rangeFromSec = secs.lowerBound
+            mcOpts.rangeToSec = secs.upperBound
         }
 
         let r = native.get(url, options: mcOpts)
@@ -1718,6 +1733,10 @@ public final class MediaCache: @unchecked Sendable {
         if let range = options.range {
             mcOpts.rangeStart = range.lowerBound
             mcOpts.rangeEnd = range.upperBound
+        }
+        if let secs = options.rangeSeconds {
+            mcOpts.rangeFromSec = secs.lowerBound
+            mcOpts.rangeToSec = secs.upperBound
         }
         return mcOpts
     }

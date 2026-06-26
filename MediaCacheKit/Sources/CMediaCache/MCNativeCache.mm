@@ -226,6 +226,9 @@ static bool parseRetryPolicyJsonNS(NSString *json, mediacache::RetryPolicy& out)
         // -1/-1 = whole-resource get (no byte-range slice).
         _rangeStart = -1;
         _rangeEnd = -1;
+        // -1/-1 = no seconds window (progressive-MP4 slice get only).
+        _rangeFromSec = -1;
+        _rangeToSec = -1;
     }
     return self;
 }
@@ -623,6 +626,10 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
     // window is set (end exclusive, > start >= 0). Default -1/-1 = whole resource.
     cOpts.rangeStart = opts.rangeStart;
     cOpts.rangeEnd = opts.rangeEnd;
+    // Seconds window (progressive-MP4 slice get); honoured only when no byte
+    // range is given. C++ resolves it against the moov.
+    cOpts.rangeFromSec = opts.rangeFromSec;
+    cOpts.rangeToSec = opts.rangeToSec;
     return cOpts;
 }
 

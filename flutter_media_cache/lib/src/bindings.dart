@@ -179,6 +179,15 @@ final class McGetOptions extends Struct {
   external int rangeStart;
   @Int64()
   external int rangeEnd;
+  /// Optional SECONDS window for a slice `mc_get` of a progressive (single-file)
+  /// MP4 — half-open `[rangeFromSec, rangeToSec)`. Both `-1` (the `_getNative`
+  /// default) = unset; honoured only when no byte range is given. Mirrors the C
+  /// `mc_get_options_t.range_from_sec`/`range_to_sec` trailing fields — keep
+  /// these last so the layout matches the header exactly.
+  @Double()
+  external double rangeFromSec;
+  @Double()
+  external double rangeToSec;
 }
 
 // ── mc_put ────────────────────────────────────────────────────────────────

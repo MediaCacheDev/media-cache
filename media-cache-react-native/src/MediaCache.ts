@@ -27,6 +27,7 @@ import type {
   VideoSource,
   NativeMediaCache,
   ByteRange,
+  SecondsRange,
   CompositeCache,
   CompositeMemberInfo,
   MemberKind,
@@ -183,12 +184,22 @@ export function serializeRequestOptions(opts?: PutOptions): Record<string, unkno
   if (opts.includeQueryString !== undefined) nativeOpts.includeQueryString = opts.includeQueryString;
   if (opts.retry) nativeOpts.retryConfigJson = JSON.stringify(opts.retry);
   if (opts.priority) nativeOpts.priority = PRIORITY_MAP[opts.priority];
-  // Byte-range slice get → native rangeStart/rangeEnd (end EXCLUSIVE; `-1`
-  // sentinel = unset, matching the Android/iOS `GetOptions.range` mapping).
-  if ((opts as GetOptions).range) {
-    const r = (opts as GetOptions).range as ByteRange;
-    nativeOpts.rangeStart = r.start;
-    nativeOpts.rangeEnd = r.end;
+  // Slice get → native sentinels (`-1` = unset, matching the Android/iOS
+  // `GetOptions.range`/`rangeSeconds` mapping). A byte `{start, end}` maps to
+  // rangeStart/rangeEnd (end EXCLUSIVE); a seconds `{fromSec, toSec}` maps to
+  // rangeFromSec/rangeToSec (progressive-MP4 window — native resolves it via
+  // the moov). Mutually exclusive.
+  const sliceRange = (opts as GetOptions).range;
+  if (sliceRange) {
+    if ('start' in sliceRange || 'end' in sliceRange) {
+      const r = sliceRange as ByteRange;
+      nativeOpts.rangeStart = r.start;
+      nativeOpts.rangeEnd = r.end;
+    } else {
+      const r = sliceRange as SecondsRange;
+      nativeOpts.rangeFromSec = r.fromSec;
+      nativeOpts.rangeToSec = r.toSec;
+    }
   }
   // Put-only persistable fields. The native side ignores extras that don't
   // map to a CacheEntry slot, so it's safe to forward them on the get path

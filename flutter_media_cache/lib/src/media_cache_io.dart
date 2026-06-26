@@ -188,6 +188,10 @@ class MediaCache {
             headers: opts.headers,
             includeQueryString: opts.includeQueryString,
             retry: opts.retry,
+            pinned: opts.pinned,
+            priority: opts.priority,
+            range: opts.range,
+            rangeSeconds: opts.rangeSeconds,
           )
         : opts;
 
@@ -372,6 +376,10 @@ class MediaCache {
       // offset path when rangeEnd > rangeStart >= 0.
       optsPtr.ref.rangeStart = opts.range?.start ?? -1;
       optsPtr.ref.rangeEnd = opts.range?.end ?? -1;
+      // Seconds window (progressive-MP4 slice get): -1/-1 = unset. Honoured only
+      // when no byte range is given — `mc_get` resolves it via the moov.
+      optsPtr.ref.rangeFromSec = opts.rangeSeconds?.fromSec ?? -1.0;
+      optsPtr.ref.rangeToSec = opts.rangeSeconds?.toSec ?? -1.0;
 
       final result = b.get(_native, urlPtr, optsPtr);
 

@@ -190,8 +190,14 @@ export interface GetOptions {
    * persists them under the same key — enabling offline / partial playback and
    * section warming. Read the bytes back with {@link MediaCache.readRange}
    * (spans segments). Omitted = whole-resource get.
+   *
+   * A {@link SecondsRange} (`{ fromSec, toSec }`) is also accepted for a
+   * progressive (single-file) MP4: native probes the head, parses the moov and
+   * converts the window to bytes proportionally before running the byte path
+   * (soft-misses to `null` for non-MP4 / unreachable moov). For HLS/DASH
+   * seconds, warm via {@link VideoMemberStore.warmSection} instead.
    */
-  range?: ByteRange;
+  range?: ByteRange | SecondsRange;
 }
 
 export interface SignedUrlResult {
@@ -337,6 +343,16 @@ export interface CacheMetrics {
 export interface ByteRange {
   start: number;
   end: number;
+}
+
+/**
+ * Half-open SECONDS window `[fromSec, toSec)` for a slice `get()` of a
+ * progressive (single-file) MP4. Mirrors the cross-platform
+ * `range: { fromSec, toSec }`. Native resolves it against the asset's moov.
+ */
+export interface SecondsRange {
+  fromSec: number;
+  toSec: number;
 }
 
 /**

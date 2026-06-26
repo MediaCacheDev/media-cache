@@ -719,13 +719,19 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         // the trailing JNI params; mirrors media_cache_io.dart's FFI path.
         val rangeStart = call.argument<Number>("rangeStart")?.toLong() ?: -1L
         val rangeEnd = call.argument<Number>("rangeEnd")?.toLong() ?: -1L
+        // Seconds window (progressive-MP4 slice get) — half-open [fromSec, toSec).
+        // Omitted ⇒ -1/-1 (unset). Honoured only when no byte range is given; the
+        // C++ core resolves it against the moov. Maps to range_from_sec/to_sec.
+        val rangeFromSec = call.argument<Number>("rangeFromSec")?.toDouble() ?: -1.0
+        val rangeToSec = call.argument<Number>("rangeToSec")?.toDouble() ?: -1.0
 
         runOffThread(result) {
             NativeBridge.get(
                 cachePtr, url, strategy, ttl,
                 cacheKey, ignoreServerHeaders,
                 tags, headerKeys, headerValues, null, pinned, includeQsInt,
-                retryConfigJson, priority, rangeStart, rangeEnd
+                retryConfigJson, priority, rangeStart, rangeEnd,
+                rangeFromSec, rangeToSec
             )
         }
     }

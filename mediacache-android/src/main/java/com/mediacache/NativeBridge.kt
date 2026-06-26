@@ -178,7 +178,9 @@ object NativeBridge {
         retryConfigJson: String?,
         priority: Int,
         rangeStart: Long,
-        rangeEnd: Long
+        rangeEnd: Long,
+        rangeFromSec: Double,
+        rangeToSec: Double
     ): String
     external fun has(ptr: Long, key: String): Boolean
 

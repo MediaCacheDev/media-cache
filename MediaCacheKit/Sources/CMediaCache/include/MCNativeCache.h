@@ -156,6 +156,12 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 /// `uri` is populated only for SPARSE storage; for SEGMENTED keys it is empty.
 @property (nonatomic) int64_t rangeStart;
 @property (nonatomic) int64_t rangeEnd;
+/// Optional SECONDS window for a slice get() of a progressive (single-file) MP4.
+/// Both -1 (default) → unset. Honoured only when no byte range is given
+/// (rangeToSec > rangeFromSec >= 0): the get probes the head, locates+parses the
+/// moov, converts the window to bytes proportionally, then runs the byte path.
+@property (nonatomic) double rangeFromSec;
+@property (nonatomic) double rangeToSec;
 @end
 
 /// One member of a composite entry (mirror of C++ `mediacache::MemberInfo`).

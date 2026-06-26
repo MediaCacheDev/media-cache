@@ -1120,6 +1120,17 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             opts.rangeEnd = [reVal longLongValue];
         }
     }
+    // Seconds window (progressive-MP4 slice get) — half-open [fromSec, toSec).
+    // Omitted ⇒ -1/-1 (unset). Honoured only when no byte range is given; the
+    // C++ core resolves it against the moov, proportional to track duration.
+    {
+        id fsVal = args[@"rangeFromSec"];
+        id tsVal = args[@"rangeToSec"];
+        if (fsVal && fsVal != [NSNull null] && tsVal && tsVal != [NSNull null]) {
+            opts.rangeFromSec = [fsVal doubleValue];
+            opts.rangeToSec = [tsVal doubleValue];
+        }
+    }
 
     // Per-request retry override — shallow-merge cache-level policy with the
     // caller's JSON so missing fields fall through to the cache default.

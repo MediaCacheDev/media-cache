@@ -630,8 +630,16 @@ class GetOptions {
   /// and persisted under the same key (no bytes cross the bridge — read them
   /// back with [MediaCache.readBlocking]). Mirrors the cross-platform top-level
   /// `range` option (web `RangeRequest`, RN `ByteRange`, Kotlin/Swift `range`).
-  /// Seconds-based ranges are not yet honoured on the native `get()` path.
   final ByteRange? range;
+
+  /// Optional **seconds window** for a slice `get()` of a progressive
+  /// (single-file) MP4 (half-open `[fromSec, toSec)`), mirroring the
+  /// cross-platform `range: { fromSec, toSec }`. Honoured only when [range]
+  /// (bytes) is `null`: native probes the head, parses the moov and converts the
+  /// window to bytes proportionally before running the byte path. Unresolvable
+  /// (non-MP4 / no reachable moov / cache-only miss) → soft miss (`null`). For
+  /// HLS/DASH seconds, warm via [MediaCache.warmVideoSection] instead.
+  final SecondsRange? rangeSeconds;
 
   const GetOptions({
     this.strategy = CacheStrategy.cacheFirst,
@@ -646,6 +654,7 @@ class GetOptions {
     this.pinned = false,
     this.priority = DownloadPriority.normal,
     this.range,
+    this.rangeSeconds,
   });
 }
 
@@ -969,6 +978,18 @@ class ByteRange {
   const ByteRange({required this.start, required this.end});
 
   int get length => end - start;
+}
+
+/// Half-open **seconds** window `[fromSec, toSec)` for a slice `get()` of a
+/// progressive (single-file) MP4. Mirrors the cross-platform
+/// `range: { fromSec, toSec }`.
+class SecondsRange {
+  final double fromSec;
+  final double toSec;
+
+  const SecondsRange({required this.fromSec, required this.toSec});
+
+  double get duration => toSec - fromSec;
 }
 
 // ── Composite / VideoMemberStore ────────────────────────────────────────

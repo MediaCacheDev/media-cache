@@ -281,6 +281,14 @@ static mediacache::GetOptions optsFromDict(NSDictionary *options, mediacache::Me
         opts.rangeEnd = [options[@"rangeEnd"] longLongValue];
     }
 
+    // Seconds window (progressive-MP4 slice get) → C++ GetOptions.rangeFromSec/
+    // rangeToSec. Honoured only when no byte range is given; the C++ core
+    // resolves it against the moov. Both must be present to take effect.
+    if (options[@"rangeFromSec"] && options[@"rangeToSec"]) {
+        opts.rangeFromSec = [options[@"rangeFromSec"] doubleValue];
+        opts.rangeToSec = [options[@"rangeToSec"] doubleValue];
+    }
+
     {
         NSString *retryJson = options[@"retryConfigJson"];
         if ([retryJson isKindOfClass:[NSString class]] && retryJson.length > 0) {

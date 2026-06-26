@@ -42,6 +42,7 @@ import com.mediacache.NativeCustomEvictionPolicy
 import com.mediacache.ProactiveSweepConfig
 import com.mediacache.PutOptions
 import com.mediacache.RetryConfig
+import com.mediacache.SecondsRange
 import com.mediacache.VideoChunkingConfig
 import com.mediacache.VideoDownloadMode
 import com.mediacache.VideoMemberDataSourceFactory
@@ -372,7 +373,12 @@ class MediaCachePlugin : Plugin() {
                 // null ⇒ whole-resource get. Routed into the C++ composite offset
                 // path natively (bytes stay native-side; read back with a ranged read).
                 val rangeObj = opts.optJSONObject("range")
-                val byteRange = rangeObj?.let { ByteRange(it.optLong("start", 0L), it.optLong("end", 0L)) }
+                // `{start, end}` → byte range; `{fromSec, toSec}` → progressive-MP4
+                // seconds window (native resolves it via the moov). Mutually exclusive.
+                val byteRange = rangeObj?.takeIf { it.has("start") || it.has("end") }
+                    ?.let { ByteRange(it.optLong("start", 0L), it.optLong("end", 0L)) }
+                val secondsRange = rangeObj?.takeIf { it.has("fromSec") || it.has("toSec") }
+                    ?.let { SecondsRange(it.optDouble("fromSec", -1.0), it.optDouble("toSec", -1.0)) }
                 // `cache.get(...)` now returns a `Handle` (awaitable +
                 // observable), not a `CachedMedia?`. The Capacitor plugin's
                 // contract is to resolve the JS-side `MediaCache.get` Promise
@@ -395,6 +401,7 @@ class MediaCachePlugin : Plugin() {
                         retry = parseRetryConfig(opts.optJSONObject("retry")),
                         priority = mapPriority(opts.optString("priority", "normal")),
                         range = byteRange,
+                        rangeSeconds = secondsRange,
                     ),
                 )
                 val result: CachedMedia? = handle.await()

@@ -452,6 +452,16 @@ data class GetOptions(
      * `null` (default) = whole-resource get.
      */
     val range: ByteRange? = null,
+    /**
+     * Optional SECONDS window for a slice get() of a progressive (single-file)
+     * MP4, mirroring the cross-platform `range: { fromSec, toSec }`. Honoured
+     * only when [range] (bytes) is `null`: the native engine probes the head,
+     * parses the moov, converts the window to bytes proportionally, then runs
+     * the byte path. Unresolvable (non-MP4 / no reachable moov / cache-only
+     * miss) → soft miss (`null`, no throw). For HLS/DASH seconds, warm via
+     * [MediaCache.warmVideoSection] instead. `null` (default) = whole resource.
+     */
+    val rangeSeconds: SecondsRange? = null,
 ) {
     companion object {
         /**
@@ -643,6 +653,12 @@ data class CacheMetrics(
 data class ByteRange(val start: Long, val end: Long)
 
 /**
+ * Half-open SECONDS window `[fromSec, toSec)` for a slice get() of a progressive
+ * (single-file) MP4. Mirrors the cross-platform `range: { fromSec, toSec }`.
+ */
+data class SecondsRange(val fromSec: Double, val toSec: Double)
+
+/**
  * Cache-progress snapshot delivered to [MediaCache.onCacheProgress] — the
  * cached byte `ranges` plus totals, mirroring the web `cacheProgress` event so
  * a buffer bar can be driven identically across platforms.
@@ -812,7 +828,9 @@ class MediaCache private constructor(nativePtr: Long) {
             options.retry?.toJsonString(),
             options.priority.value,
             options.range?.start ?: -1L,
-            options.range?.end ?: -1L
+            options.range?.end ?: -1L,
+            options.rangeSeconds?.fromSec ?: -1.0,
+            options.rangeSeconds?.toSec ?: -1.0
         ))
     }
 

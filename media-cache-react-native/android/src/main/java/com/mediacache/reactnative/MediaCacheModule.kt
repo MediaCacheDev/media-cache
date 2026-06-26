@@ -28,6 +28,7 @@ import com.mediacache.NativeCustomCachePlugin
 import com.mediacache.NativeCustomEvictionPolicy
 import com.mediacache.ProactiveSweepConfig
 import com.mediacache.RetryConfig
+import com.mediacache.SecondsRange
 import com.mediacache.VideoChunkingConfig
 import com.mediacache.VideoDownloadMode
 import com.mediacache.VideoPrefetchConfig
@@ -451,6 +452,15 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                         ByteRange(
                             options.getDouble("rangeStart").toLong(),
                             options.getDouble("rangeEnd").toLong(),
+                        )
+                    } else null,
+                    // Seconds window (progressive-MP4 slice get). Honoured only
+                    // when no byte range is given; native resolves it via the
+                    // moov. Mirrors the iOS/JS `range: { fromSec, toSec }`.
+                    rangeSeconds = if (options.hasKey("rangeFromSec") && options.hasKey("rangeToSec")) {
+                        SecondsRange(
+                            options.getDouble("rangeFromSec"),
+                            options.getDouble("rangeToSec"),
                         )
                     } else null,
                 )

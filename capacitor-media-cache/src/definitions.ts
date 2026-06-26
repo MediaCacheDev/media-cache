@@ -485,10 +485,15 @@ export interface GetOptions {
    * native (Android/iOS) the bytes stay native-side (control-plane); read
    * them back with a ranged read. On web it maps to the JS-core `range`
    * (`{ fromByte, toByte }`). Mirrors the cross-platform top-level `range`
-   * option (web `RangeRequest`, RN/Flutter/Swift/Kotlin `range`). Seconds-based
-   * ranges are not yet honoured on the native `get()` path.
+   * option (web `RangeRequest`, RN/Flutter/Swift/Kotlin `range`).
+   *
+   * A {@link SecondsRange} (`{ fromSec, toSec }`) is also accepted for a
+   * progressive (single-file) MP4: native probes the head, parses the moov and
+   * converts the window to bytes proportionally before running the byte path
+   * (soft-misses to `null` for non-MP4 / unreachable moov). For HLS/DASH
+   * seconds, warm via `warmVideoSection` instead.
    */
-  range?: ByteRange;
+  range?: ByteRange | SecondsRange;
 }
 
 /**
@@ -683,6 +688,17 @@ export interface CacheEntry {
 export interface ByteRange {
   start: number;
   end: number;
+}
+
+/**
+ * Half-open **seconds** window `[fromSec, toSec)` for a slice `get()` of a
+ * progressive (single-file) MP4. Mirrors the cross-platform `range:
+ * { fromSec, toSec }`. Native resolves it against the asset's moov (proportional
+ * to track duration); web maps it straight to the JS-core `range`.
+ */
+export interface SecondsRange {
+  fromSec: number;
+  toSec: number;
 }
 
 /**

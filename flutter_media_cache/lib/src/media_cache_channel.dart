@@ -234,6 +234,11 @@ class MediaCacheChannel {
       // handleGet maps these to mc_get_options_t.range_start/range_end.
       if (opts.range != null) 'rangeStart': opts.range!.start,
       if (opts.range != null) 'rangeEnd': opts.range!.end,
+      // Seconds window (progressive-MP4 slice get) — half-open [fromSec, toSec).
+      // Maps to mc_get_options_t.range_from_sec/range_to_sec; native resolves it
+      // against the moov. Honoured only when no byte range is given.
+      if (opts.rangeSeconds != null) 'rangeFromSec': opts.rangeSeconds!.fromSec,
+      if (opts.rangeSeconds != null) 'rangeToSec': opts.rangeSeconds!.toSec,
     });
     final map = jsonDecode(json!) as Map<String, dynamic>;
     // Wire-format key is `src` (Android JNI: `jni_bridge.cpp` writes

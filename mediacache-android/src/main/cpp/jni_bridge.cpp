@@ -740,7 +740,8 @@ Java_com_mediacache_NativeBridge_get(
         jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
         jobject resolver, jint pinned, jint includeQueryString,
         jstring retryConfigJson, jint priority,
-        jlong rangeStart, jlong rangeEnd) {
+        jlong rangeStart, jlong rangeEnd,
+        jdouble rangeFromSec, jdouble rangeToSec) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
@@ -796,6 +797,10 @@ Java_com_mediacache_NativeBridge_get(
     // window is set (end exclusive, > start >= 0). Default -1/-1 = whole resource.
     opts.rangeStart = rangeStart;
     opts.rangeEnd = rangeEnd;
+    // Seconds window (progressive-MP4 slice get); honoured only when no byte
+    // range is given. C++ resolves it against the moov, proportional to bytes.
+    opts.rangeFromSec = rangeFromSec;
+    opts.rangeToSec = rangeToSec;
     auto result = cache->get(jstringToString(env, url), opts);
 
     if (globalResolver) {

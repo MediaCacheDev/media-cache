@@ -107,6 +107,20 @@ function intToPriority(p: number | undefined): 'high' | 'normal' | 'low' | 'back
   }
 }
 
+/**
+ * Map the Capacitor `range` option onto the JS-core `RangeRequest`. A byte
+ * `{start, end}` becomes `{fromByte, toByte}` (half-open, end exclusive); a
+ * seconds `{fromSec, toSec}` is passed through unchanged (the JS core resolves
+ * it against the moov, mirroring native). Absent ⇒ `undefined` (whole resource).
+ */
+function mapWebRange(range: any): any {
+  if (!range) return undefined;
+  if (range.fromSec != null || range.toSec != null) {
+    return { fromSec: range.fromSec, toSec: range.toSec };
+  }
+  return { fromByte: range.start, toByte: range.end };
+}
+
 export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   private caches = new Map<string, any>();
   private cacheStorages = new Map<string, WebStorageAdapter>();
@@ -304,9 +318,11 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       retry: opts.retry,
       resolveSignedUrl: opts.resolveSignedUrl,
       priority: opts.priority,
-      // Byte-range slice get(): map Capacitor's {start, end} onto the JS-core
-      // RangeRequest {fromByte, toByte} (both half-open, end exclusive).
-      range: opts.range ? { fromByte: opts.range.start, toByte: opts.range.end } : undefined,
+      // Slice get(): map Capacitor's byte `{start, end}` onto the JS-core
+      // RangeRequest `{fromByte, toByte}` (both half-open, end exclusive), or
+      // pass a `{fromSec, toSec}` seconds window straight through (the JS core
+      // resolves it against the moov, same as native).
+      range: mapWebRange(opts.range),
     });
     // Index this handle by `(cacheId, key)` so `cancelDownload` /
     // `setPriority` can find it. The JS core's `DownloadHandle` exposes

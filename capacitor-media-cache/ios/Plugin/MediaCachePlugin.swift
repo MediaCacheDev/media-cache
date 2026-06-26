@@ -356,11 +356,18 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         // whole-resource get. Routed into the C++ composite offset path
         // natively (bytes stay native-side; read back with readRange).
         var range: Range<Int64>?
-        if let r = opts["range"] as? [String: Any],
-           let start = (r["start"] as? NSNumber)?.int64Value,
-           let end = (r["end"] as? NSNumber)?.int64Value,
-           end > start {
-            range = start..<end
+        var rangeSeconds: Range<Double>?
+        if let r = opts["range"] as? [String: Any] {
+            if let start = (r["start"] as? NSNumber)?.int64Value,
+               let end = (r["end"] as? NSNumber)?.int64Value,
+               end > start {
+                range = start..<end
+            } else if let from = (r["fromSec"] as? NSNumber)?.doubleValue,
+                      let to = (r["toSec"] as? NSNumber)?.doubleValue,
+                      to > from {
+                // Progressive-MP4 seconds window — native resolves it via the moov.
+                rangeSeconds = from..<to
+            }
         }
 
         // `cache.get(...).value` is async, but `DispatchQueue.global().async`
@@ -380,7 +387,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     includeQueryString: includeQueryString,
                     retry: retry,
                     priority: priority,
-                    range: range
+                    range: range,
+                    rangeSeconds: rangeSeconds
                 )).value
                 call.resolve([
                     "src": result?.src ?? "",
