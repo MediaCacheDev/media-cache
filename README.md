@@ -4515,10 +4515,16 @@ evict / list — the native layer owns the bytes and the network), so payloads d
 JSI fast path on the new architecture and a base64 bridge on the old; Flutter
 uses FFI + a base64 MethodChannel fallback; Capacitor uses a base64 bridge).
 **Member granularity** is `Layer-2` (id-addressed members: manifest / segment /
-key) plus the full `VideoMemberStore` on every framework; the lower-level
-`Layer-1` offset-addressed chunk API (`writeChunk`/`readChunk`/`getRanges`/
-`evictChunk`) is available in the **JS core**, the **C-API**, and **Flutter (FFI)**,
-and remains a documented follow-up for the RN/Capacitor/Swift/Kotlin facades.
+key) plus the full `VideoMemberStore` on every framework, and the lower-level
+`Layer-1` offset-addressed chunk API (`writeChunk`/`readChunk`/`ranges`/
+`evictChunk`) is now exposed on **every** binding too — the **JS core**, the
+**C-API**, the **Swift** and **Kotlin** SDKs, and all three hybrid frameworks
+(**React Native, Flutter, Ionic/Capacitor**). Offsets are caller-chosen (unlike
+id-addressed members), which makes it a general "one entry, many offset-addressed
+chunks" primitive — useful well beyond HLS/DASH (tiled assets, model shards,
+sprite atlases). On the frameworks the chunk bytes cross the bridge on the
+explicit read/write verbs (RN/Capacitor base64; Flutter FFI); for adaptive video
+prefer the members / `VideoMemberStore` control-plane so bytes stay native-side.
 
 ### `range` option — partial fetch for any asset
 
@@ -4530,17 +4536,26 @@ and remains a documented follow-up for the RN/Capacitor/Swift/Kotlin facades.
 await cache.get(pdfUrl,  { range: { fromByte: 0, toByte: 65_536 } });   // PDF header
 await cache.get(zipUrl,  { range: { fromByte: size - 22, toByte: size } }); // ZIP EOCD
 
-// Progressive video — byte or (approx) seconds window:
+// Progressive (single-file) MP4 — byte range, or a seconds window:
 await cache.get(mp4Url,  { range: { fromByte: 0, toByte: 5_000_000 } });
+await cache.get(mp4Url,  { range: { fromSec: 30, toSec: 90 } });
 
 // HLS/DASH manifest — seconds window warms only the covering segments:
 await cache.get(masterUrl, { range: { fromSec: 30, toSec: 90 }, composite: { variant: "highest" } });
 ```
 
 Ranges fill the **same** entry under one key (no per-range keys); a present range
-is a hit, an absent range follows `strategy`. Seconds on a non-time-addressable
-asset is a **soft reject** (warn + `handle.error`, no network). See the manifest
-rules below for HLS/DASH.
+is a hit, an absent range follows `strategy`.
+
+**Seconds → bytes for progressive MP4 resolves everywhere** — the JS core (web)
+and the native engine (C++, behind the iOS/Android SDKs and every framework's
+`get({ range: { fromSec, toSec } })`) probe the head, locate + parse the `moov`,
+and convert the window to bytes proportionally to track duration before running
+the byte path. A non-MP4 / non-time-addressable asset with no reachable `moov`
+is a **soft miss** (warn + `null` result, no network). HLS/DASH seconds are not a
+single byte range — pass `composite`/`variant` so the **manifest-aware warm**
+(below) windows the covering segments instead; native code can also call
+`warmVideoSection(store, url, fromSec, toSec)` directly.
 
 ### Manifest-aware warm (no new verb)
 
@@ -7928,6 +7943,9 @@ The `DemoPluginCounters*` plugins in the test apps demonstrate this end-to-end a
 | **DASH** | Yes (dash.js / Shaka adapters) | Yes (`VideoMemberStore`) | No (AVPlayer has no DASH) | Yes (`VideoMemberDataSource`) | Native Android only; web via JS adapters | Native Android only | Native Android only; web via JS adapters |
 | One entry per video (`VideoMemberStore`) | Yes (composite entry) | Yes | Yes | Yes | Native (via SDK) | Native (via SDK) | Native (via SDK) |
 | Video byte-range `get({ range })` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| Progressive-MP4 seconds `get({ range: { fromSec, toSec } })` | Yes (moov-resolved) | Yes (`range_from_sec`/`to_sec`) | Yes (`GetOptions.rangeSeconds`) | Yes (`GetOptions.rangeSeconds`) | Yes (`range: { fromSec, toSec }`) | Yes (`GetOptions.rangeSeconds`) | Yes (`range: { fromSec, toSec }`) |
+| Manifest seconds warm (`warmVideoSection`) | Yes (`get({ range, composite })`) | Yes (`mc_warm_video_section`) | Yes (`warmVideoSection`) | Yes (`warmVideoSection`) | Yes (`store.warmSection`) | Yes (`store.warmSection`) | Yes (`warmVideoSection`) |
+| Composite Layer-1 chunks (`writeChunk`/`readChunk`/`ranges`/`evictChunk`) | Yes | Yes (`mc_composite_*_chunk`) | Yes (`CompositeEntry`) | Yes (`CompositeEntry`) | Yes (base64 bridge) | Yes (FFI) | Yes (base64 bridge) |
 | Videos indexed in cache | Via `onMetadataUpdate` callback | `ensureIndexEntry` in C API | Via C API | Via C API | Via C API (NM) | Via native SDKs | Via SDK |
 | **`get()` Options** | | | | | | | |
 | `strategy` + `ttl` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
