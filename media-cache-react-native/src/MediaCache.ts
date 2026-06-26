@@ -1,6 +1,9 @@
 import { NativeModules, NativeEventEmitter, TurboModuleRegistry } from 'react-native';
 import {
   readCachedBytes,
+  readRangeBytes,
+  compositeReadBytes,
+  compositeWriteBytes,
   tryInstallJSI,
   base64ToArrayBuffer,
   type BridgeReader,
@@ -24,6 +27,11 @@ import type {
   VideoSource,
   NativeMediaCache,
   ByteRange,
+  CompositeCache,
+  CompositeMemberInfo,
+  MemberKind,
+  VideoMemberStore,
+  VideoMemberStoreConfig,
   StreamHandle,
   StreamingSessionInfo,
   StreamingSessionOptions,
@@ -119,6 +127,17 @@ const PRIORITY_MAP: Record<DownloadPriority, number> = {
 };
 
 /**
+ * Maps {@link MemberKind} names to the integer values used by the native
+ * `mediacache::MemberKind` enum (`Manifest = 0`, `Segment = 1`, `Key = 2`).
+ * Drives per-class TTL selection on {@link VideoMemberStore}. Do NOT renumber.
+ */
+const MEMBER_KIND_MAP: Record<MemberKind, number> = {
+  manifest: 0,
+  segment: 1,
+  key: 2,
+};
+
+/**
  * Maps {@link EventType} string names to the integer values used by the
  * native bridge. Exported for parity testing against the C++ canonical
  * enum at `libmediacache/include/mediacache/event_emitter.h` — see
@@ -164,6 +183,13 @@ export function serializeRequestOptions(opts?: PutOptions): Record<string, unkno
   if (opts.includeQueryString !== undefined) nativeOpts.includeQueryString = opts.includeQueryString;
   if (opts.retry) nativeOpts.retryConfigJson = JSON.stringify(opts.retry);
   if (opts.priority) nativeOpts.priority = PRIORITY_MAP[opts.priority];
+  // Byte-range slice get → native rangeStart/rangeEnd (end EXCLUSIVE; `-1`
+  // sentinel = unset, matching the Android/iOS `GetOptions.range` mapping).
+  if ((opts as GetOptions).range) {
+    const r = (opts as GetOptions).range as ByteRange;
+    nativeOpts.rangeStart = r.start;
+    nativeOpts.rangeEnd = r.end;
+  }
   // Put-only persistable fields. The native side ignores extras that don't
   // map to a CacheEntry slot, so it's safe to forward them on the get path
   // too — keeps the JS surface simple.
@@ -213,6 +239,36 @@ export function serializeStreamOptions(
   if (getOpts.fetchAheadSeconds) bundle.fetchAheadSeconds = getOpts.fetchAheadSeconds;
   if (getOpts.videoStorageMode) bundle.videoStorageMode = getOpts.videoStorageMode;
   return { streamOptionsJson: JSON.stringify(bundle), evictionGranularity };
+}
+
+/**
+ * Serialize a {@link VideoMemberStoreConfig} to the wire dict the native
+ * `createVideoMemberStore` parses (mirrors the Swift/Kotlin config marshalling:
+ * int strategy, `-1` for unset TTLs, header arrays). `hasResolver` arms the
+ * native→JS signed-URL resolver round-trip; the resolver function itself never
+ * crosses the bridge.
+ */
+export function serializeVideoMemberStoreConfig(
+  config: VideoMemberStoreConfig | undefined,
+  hasResolver: boolean,
+): Record<string, unknown> {
+  const c = config ?? {};
+  const bundle: Record<string, unknown> = {
+    strategy: STRATEGY_MAP[c.strategy ?? 'cache-first'],
+    manifestTtl: c.manifestTtl ?? -1,
+    segmentTtl: c.segmentTtl ?? -1,
+    keyTtl: c.keyTtl ?? -1,
+    includeQueryString: c.includeQueryString ?? true,
+    segmentSize: c.segmentSize ?? 0,
+    hasResolver,
+  };
+  if (c.headers && Object.keys(c.headers).length > 0) {
+    bundle.headerKeys = Object.keys(c.headers);
+    bundle.headerValues = Object.values(c.headers);
+  }
+  if (c.storageMode) bundle.storageMode = c.storageMode;
+  if (c.format) bundle.format = c.format;
+  return bundle;
 }
 
 const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -645,6 +701,157 @@ export class MediaCache {
     return this._nm.put(this._instanceId, url, b64, nativeOpts);
   }
 
+  /**
+   * Read a byte range `[start, end)` (`end` EXCLUSIVE) from a cached entry as
+   * an `ArrayBuffer`, spanning segment boundaries in `segmented` storage mode.
+   * The cross-binding read-back companion to `get({ range })` — use it after a
+   * slice get to pull the warmed bytes without re-fetching.
+   *
+   * **Two-tier dispatch** (identical to `get`/`put`): the new-arch JSI host
+   * fn `__mc_readRange` returns the bytes zero-copy; old arch falls back to the
+   * base64 `nm.readRange` bridge. Returns `null` when the range isn't fully
+   * present in the cache (no implicit network fetch — call `get({range})` to
+   * gap-fill first).
+   */
+  async readRange(
+    key: string,
+    start: number,
+    end: number,
+  ): Promise<ArrayBuffer | null> {
+    this.ensureAlive();
+    if (start < 0 || !(end > start)) {
+      throw new Error(
+        `MediaCache.readRange: invalid range [${start}, ${end}) — need 0 <= start < end`,
+      );
+    }
+    tryInstallJSI(this._nm);
+    const nm = this._nm;
+    const instanceId = this._instanceId;
+    const bridge = nm.readRange
+      ? (k: string, s: number, e: number) => nm.readRange!(instanceId, k, s, e)
+      : undefined;
+    return readRangeBytes(instanceId, key, start, end, bridge);
+  }
+
+  /**
+   * Open a fluent handle for the members of one composite entry ("one cache
+   * entry per video"). Mirrors the web `cache.composite(parentKey)` low-level
+   * primitive and the Swift/Kotlin `composite(parentKey:)` facades — segments,
+   * manifests and keys are id-addressed sub-resources under a single parent
+   * key. Binary `read`/`write` use the JSI zero-copy fast path on new arch with
+   * a base64 bridge fallback on old arch.
+   */
+  composite(parentKey: string): CompositeCache {
+    this.ensureAlive();
+    tryInstallJSI(this._nm);
+    const nm = this._nm;
+    const instanceId = this._instanceId;
+    return {
+      parentKey,
+      write: async (
+        memberId: string,
+        data: ArrayBuffer | Uint8Array,
+        ttlSec: number = -1,
+      ): Promise<void> => {
+        const buf =
+          data instanceof ArrayBuffer
+            ? data
+            : (data.buffer.slice(
+                data.byteOffset,
+                data.byteOffset + data.byteLength,
+              ) as ArrayBuffer);
+        const bridge = nm.compositeWriteMember
+          ? (pk: string, id: string, b64: string, ttl: number) =>
+              nm.compositeWriteMember!(instanceId, pk, id, b64, ttl)
+          : undefined;
+        await compositeWriteBytes(
+          instanceId,
+          parentKey,
+          memberId,
+          buf,
+          ttlSec,
+          (bytes) => arrayBufferToBase64(bytes),
+          bridge,
+        );
+      },
+      read: async (memberId: string): Promise<ArrayBuffer | null> => {
+        const bridge = nm.compositeReadMember
+          ? (pk: string, id: string) =>
+              nm.compositeReadMember!(instanceId, pk, id)
+          : undefined;
+        return compositeReadBytes(instanceId, parentKey, memberId, bridge);
+      },
+      has: async (memberId: string): Promise<boolean> => {
+        if (!nm.compositeHasMember) return false;
+        return nm.compositeHasMember(instanceId, parentKey, memberId);
+      },
+      list: async (): Promise<CompositeMemberInfo[]> => {
+        if (!nm.compositeListMembers) return [];
+        return (await nm.compositeListMembers(
+          instanceId,
+          parentKey,
+        )) as CompositeMemberInfo[];
+      },
+      evict: async (memberId: string): Promise<void> => {
+        if (nm.compositeEvictMember) {
+          await nm.compositeEvictMember(instanceId, parentKey, memberId);
+        }
+      },
+    };
+  }
+
+  /**
+   * The shared byte-range member-id convention used across every binding:
+   * `"<url>#<start>-<end>"` (C++ `CompositeStore::byteRangeMemberId`). Pure,
+   * deterministic JS — no native round-trip needed — so the id can be computed
+   * before a member is written.
+   */
+  static byteRangeMemberId(url: string, start: number, end: number): string {
+    return `${url}#${start}-${end}`;
+  }
+
+  /**
+   * Build a stateful per-video member store ("one cache entry per video"),
+   * the RN mirror of the C++/Swift/Kotlin `createVideoMemberStore`. One per
+   * video: it captures the parent key from the first manifest/segment request
+   * and serves / writes every other request as a member under a single
+   * composite entry, so a section warmed by `get({range})` and a section
+   * played by the player share storage and replay offline.
+   *
+   * **Signed URLs.** The native store owns the full signed-URL lifecycle
+   * (reuse-until-expiry, sidecar persistence, one re-sign on a 401/403) and
+   * calls back into JS for a fresh signature only when needed, via a bridge
+   * round-trip. A `resolveSignedUrl` on `config` wins over the cache-level
+   * resolver passed to `create`. Resolution is fully async on the JS side; the
+   * native fetch thread parks until JS replies.
+   *
+   * **Release.** Call {@link VideoMemberStore.close} before disposing the
+   * cache — the store borrows the cache's storage + HTTP client and holds a
+   * native handle + a JS event subscription.
+   */
+  async createVideoMemberStore(
+    config?: VideoMemberStoreConfig,
+  ): Promise<VideoMemberStore> {
+    this.ensureAlive();
+    if (!this._nm.createVideoMemberStore) {
+      throw new Error(
+        'MediaCache.createVideoMemberStore: native module is too old (missing video member store support)',
+      );
+    }
+    const resolver = config?.resolveSignedUrl ?? this._configResolver;
+    const nativeConfig = serializeVideoMemberStoreConfig(config, !!resolver);
+    const storeId = await this._nm.createVideoMemberStore(
+      this._instanceId,
+      nativeConfig,
+    );
+    return new VideoMemberStoreImpl(
+      this._nm,
+      this._instanceId,
+      storeId,
+      resolver,
+    );
+  }
+
   async invalidate(key: string): Promise<void> {
     this.ensureAlive();
     await this._nm.invalidate(this._instanceId, key);
@@ -978,5 +1185,205 @@ export class MediaCache {
     } finally {
       cleanup();
     }
+  }
+}
+
+/** `[start,end)` → native `(rangeStart, rangeEnd)`; absent → `(-1, -1)`. */
+function rangeArgs(range?: ByteRange): [number, number] {
+  if (!range) return [-1, -1];
+  return [range.start, range.end];
+}
+
+/**
+ * Concrete {@link VideoMemberStore} over the native handle + base64 bridge.
+ *
+ * The novel piece is the **native→JS signed-URL resolver round-trip**: when the
+ * native store needs a fresh signature mid-fetch it emits a
+ * `MediaCacheSignedUrlRequest` event (`{instanceId, storeId, requestId, key}`)
+ * and parks its (background) fetch thread; this class runs the JS resolver and
+ * replies via `resolveSignedUrlReply` / `resolveSignedUrlReplyError`, which
+ * unparks native. The JS thread is never blocked, so there's no deadlock.
+ */
+class VideoMemberStoreImpl implements VideoMemberStore {
+  private _nm: NativeMediaCache;
+  private _instanceId: number;
+  private _storeId: number;
+  private _closed = false;
+  private _resolverSub?: { remove: () => void };
+
+  constructor(
+    nm: NativeMediaCache,
+    instanceId: number,
+    storeId: number,
+    resolver?: SignedUrlResolver,
+  ) {
+    this._nm = nm;
+    this._instanceId = instanceId;
+    this._storeId = storeId;
+    if (resolver && nm.resolveSignedUrlReply) {
+      this._installResolverBridge(resolver);
+    }
+  }
+
+  private _installResolverBridge(resolver: SignedUrlResolver): void {
+    const nm = this._nm;
+    const instanceId = this._instanceId;
+    const storeId = this._storeId;
+    const emitter = new NativeEventEmitter(nm as any);
+    this._resolverSub = emitter.addListener(
+      'MediaCacheSignedUrlRequest',
+      (data: any) => {
+        if (data?.instanceId !== instanceId || data?.storeId !== storeId) {
+          return;
+        }
+        const requestId: number = data.requestId;
+        // Run the (possibly async) JS resolver, then unpark the native fetch
+        // thread with the fresh signature — or an error so it can fail fast.
+        Promise.resolve()
+          .then(() => resolver(data.key))
+          .then((result) => {
+            nm.resolveSignedUrlReply?.(
+              instanceId,
+              requestId,
+              result?.url ?? '',
+              result?.expiresAt ?? -1,
+            );
+          })
+          .catch((err) => {
+            nm.resolveSignedUrlReplyError?.(
+              instanceId,
+              requestId,
+              (err as Error)?.message ?? String(err),
+            );
+          });
+      },
+    );
+  }
+
+  private ensureAlive(): void {
+    if (this._closed) {
+      throw new Error('VideoMemberStore has been closed');
+    }
+  }
+
+  async note(url: string, isManifest = false): Promise<void> {
+    this.ensureAlive();
+    await this._nm.videoMemberNote?.(
+      this._instanceId,
+      this._storeId,
+      url,
+      isManifest,
+    );
+  }
+
+  async getParentKey(): Promise<string> {
+    this.ensureAlive();
+    return (
+      (await this._nm.videoMemberParentKey?.(this._instanceId, this._storeId)) ??
+      ''
+    );
+  }
+
+  async memberId(url: string, range?: ByteRange): Promise<string> {
+    this.ensureAlive();
+    const [s, e] = rangeArgs(range);
+    return (
+      (await this._nm.videoMemberMemberId?.(
+        this._instanceId,
+        this._storeId,
+        url,
+        s,
+        e,
+      )) ?? ''
+    );
+  }
+
+  async read(url: string, range?: ByteRange): Promise<ArrayBuffer | null> {
+    this.ensureAlive();
+    if (!this._nm.videoMemberRead) return null;
+    const [s, e] = rangeArgs(range);
+    const b64 = await this._nm.videoMemberRead(
+      this._instanceId,
+      this._storeId,
+      url,
+      s,
+      e,
+    );
+    if (!b64) return null;
+    return base64ToArrayBuffer(b64);
+  }
+
+  async write(
+    url: string,
+    data: ArrayBuffer | Uint8Array,
+    kind: MemberKind = 'segment',
+    range?: ByteRange,
+  ): Promise<void> {
+    this.ensureAlive();
+    if (!this._nm.videoMemberWrite) return;
+    const u8 =
+      data instanceof Uint8Array ? data : new Uint8Array(data as ArrayBuffer);
+    const [s, e] = rangeArgs(range);
+    await this._nm.videoMemberWrite(
+      this._instanceId,
+      this._storeId,
+      url,
+      arrayBufferToBase64(u8),
+      MEMBER_KIND_MAP[kind],
+      s,
+      e,
+    );
+  }
+
+  async fetchThrough(
+    url: string,
+    kind: MemberKind = 'segment',
+    range?: ByteRange,
+  ): Promise<ArrayBuffer> {
+    this.ensureAlive();
+    if (!this._nm.videoMemberFetchThrough) {
+      throw new Error(
+        'VideoMemberStore.fetchThrough: native module is too old (missing video member store support)',
+      );
+    }
+    const [s, e] = rangeArgs(range);
+    const b64 = await this._nm.videoMemberFetchThrough(
+      this._instanceId,
+      this._storeId,
+      url,
+      MEMBER_KIND_MAP[kind],
+      s,
+      e,
+    );
+    return base64ToArrayBuffer(b64 ?? '');
+  }
+
+  async signUrl(url: string, forceRefresh = false): Promise<string> {
+    this.ensureAlive();
+    return (
+      (await this._nm.videoMemberSignUrl?.(
+        this._instanceId,
+        this._storeId,
+        url,
+        forceRefresh,
+      )) ?? url
+    );
+  }
+
+  async invalidateSignedUrl(url: string): Promise<void> {
+    this.ensureAlive();
+    await this._nm.videoMemberInvalidateSignedUrl?.(
+      this._instanceId,
+      this._storeId,
+      url,
+    );
+  }
+
+  async close(): Promise<void> {
+    if (this._closed) return;
+    this._closed = true;
+    this._resolverSub?.remove();
+    this._resolverSub = undefined;
+    await this._nm.destroyVideoMemberStore?.(this._instanceId, this._storeId);
   }
 }

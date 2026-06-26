@@ -231,6 +231,23 @@ export function createCompositeManager(
           present: coverage.contains(rec.offset, rec.offset + rec.len),
         }));
       },
+
+      async evict(memberId: string): Promise<void> {
+        // Drop the member's bytes but RETAIN its slot record, so it simply
+        // becomes `present:false` (mirrors the native C++ `evictMember` and
+        // the web "presence is derived from Layer-1 coverage" model). A
+        // no-op when the member was never recorded.
+        const rec = await withLock(parentKey, async () => {
+          const map = await loadMemberMap(parentKey);
+          const r = map.members[memberId];
+          if (!r) return null;
+          await rangeStore.deleteRange(parentKey, r.offset, r.offset + r.len);
+          return r;
+        });
+        if (rec) {
+          deps.onChunkEvicted?.(parentKey, rec.offset, rec.offset + rec.len);
+        }
+      },
     };
 
     return {

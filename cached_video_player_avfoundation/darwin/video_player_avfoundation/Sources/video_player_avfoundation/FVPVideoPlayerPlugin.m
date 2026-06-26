@@ -18,7 +18,11 @@
 // Relative path is needed for messages.g.h. See
 // https://github.com/flutter/packages/pull/6675/#discussion_r1591210702
 #import "./include/video_player_avfoundation/messages.g.h"
-#import "CacheResourceLoaderDelegate.h"
+// MediaCacheKit's @objc facade (MCKitCache). Cached playback (progressive + HLS)
+// now flows through the SDK instead of a hand-rolled resource loader, matching
+// the converged RN/Capacitor iOS players. The cache itself is owned by the
+// flutter_media_cache plugin (cachePtr); we borrow it here (non-owning).
+#import <MediaCacheKit/MediaCacheKit-Swift.h>
 
 @interface FVPDefaultAVPlayerItem : NSObject <FVPAVPlayerItem>
 - (instancetype)initWithPlayerItem:(AVPlayerItem *)playerItem;
@@ -83,8 +87,12 @@
 @property(nonatomic, strong) NSObject<FVPViewProvider> *viewProvider;
 @property(nonatomic, strong) NSObject<FVPAssetProvider> *assetProvider;
 @property(nonatomic, assign) int64_t nextPlayerIdentifier;
-@property(nonatomic, strong) NSMutableDictionary<NSNumber *, CacheResourceLoaderDelegate *> *cacheLoaderDelegates;
-@property(nonatomic, strong) CacheResourceLoaderDelegate *pendingCacheDelegate;
+// Per-player MediaCacheKit facade (borrowed, non-owning) backing cached playback,
+// plus whether that player is HLS so dispose can balance the HLS proxy refcount.
+@property(nonatomic, strong) NSMutableDictionary<NSNumber *, MCKitCache *> *cacheKitsByPlayer;
+@property(nonatomic, strong) NSMutableDictionary<NSNumber *, NSNumber *> *cacheKitHLSByPlayer;
+@property(nonatomic, strong) MCKitCache *pendingCacheKit;
+@property(nonatomic, assign) BOOL pendingCacheKitIsHLS;
 @end
 
 @implementation FVPVideoPlayerPlugin
@@ -125,7 +133,8 @@
   _displayLinkFactory = displayLinkFactory ?: [[FVPDefaultDisplayLinkFactory alloc] init];
   _avFactory = avFactory ?: [[FVPDefaultAVFactory alloc] init];
   _playersByIdentifier = [NSMutableDictionary dictionaryWithCapacity:1];
-  _cacheLoaderDelegates = [NSMutableDictionary dictionaryWithCapacity:1];
+  _cacheKitsByPlayer = [NSMutableDictionary dictionaryWithCapacity:1];
+  _cacheKitHLSByPlayer = [NSMutableDictionary dictionaryWithCapacity:1];
   _nextPlayerIdentifier = 1;
   return self;
 }
@@ -139,6 +148,14 @@
     player.eventListener = nil;
     [player disposeWithError:&error];
   }
+  // onDisposed was nil'd above, so balance any outstanding HLS proxy refcounts here.
+  for (NSNumber *pid in self.cacheKitHLSByPlayer.allKeys) {
+    if (self.cacheKitHLSByPlayer[pid].boolValue) {
+      [self.cacheKitsByPlayer[pid] releaseHlsProxy];
+    }
+  }
+  [self.cacheKitsByPlayer removeAllObjects];
+  [self.cacheKitHLSByPlayer removeAllObjects];
   [self.playersByIdentifier removeAllObjects];
   SetUpFVPAVFoundationVideoPlayerApi(registrar.messenger, nil);
 }
@@ -148,9 +165,11 @@
   int64_t playerIdentifier = self.nextPlayerIdentifier++;
   self.playersByIdentifier[@(playerIdentifier)] = player;
 
-  if (self.pendingCacheDelegate) {
-    self.cacheLoaderDelegates[@(playerIdentifier)] = self.pendingCacheDelegate;
-    self.pendingCacheDelegate = nil;
+  if (self.pendingCacheKit) {
+    self.cacheKitsByPlayer[@(playerIdentifier)] = self.pendingCacheKit;
+    self.cacheKitHLSByPlayer[@(playerIdentifier)] = @(self.pendingCacheKitIsHLS);
+    self.pendingCacheKit = nil;
+    self.pendingCacheKitIsHLS = NO;
   }
 
   NSObject<FlutterBinaryMessenger> *messenger = self.binaryMessenger;
@@ -164,7 +183,12 @@
       extraDisposeHandler();
     }
     [weakSelf.playersByIdentifier removeObjectForKey:@(playerIdentifier)];
-    [weakSelf.cacheLoaderDelegates removeObjectForKey:@(playerIdentifier)];
+    // Balance the refcounted HLS proxy acquire from makePlayerItem (HLS only).
+    if (weakSelf.cacheKitHLSByPlayer[@(playerIdentifier)].boolValue) {
+      [weakSelf.cacheKitsByPlayer[@(playerIdentifier)] releaseHlsProxy];
+    }
+    [weakSelf.cacheKitsByPlayer removeObjectForKey:@(playerIdentifier)];
+    [weakSelf.cacheKitHLSByPlayer removeObjectForKey:@(playerIdentifier)];
   };
   // Set up the event channel.
   FVPEventBridge *eventBridge = [[FVPEventBridge alloc]
@@ -338,50 +362,58 @@ static void upgradeAudioSessionCategory(NSObject<FVPAVAudioSession> *session,
   NSURL *originalURL = [NSURL URLWithString:options.uri];
   NSString *key = originalURL.absoluteString;
 
-  NSURLComponents *components = [NSURLComponents componentsWithURL:originalURL
-                                          resolvingAgainstBaseURL:NO];
-  components.scheme = @"mediacache";
-  NSURL *customURL = components.URL;
-
-  AVURLAsset *urlAsset = [AVURLAsset URLAssetWithURL:customURL options:nil];
-
   int downloadMode = options.downloadMode ? options.downloadMode.intValue : 0;
   int cacheStrategy = options.cacheStrategy ? options.cacheStrategy.intValue : 0;
 
-  CacheResourceLoaderDelegate *loaderDelegate =
-      [[CacheResourceLoaderDelegate alloc] initWithCachePtr:(void *)options.cachePtr.longLongValue
-                                                        key:key
-                                                originalURL:originalURL
-                                              contentLength:0
-                                                contentType:@"video/mp4"
-                                           downloadMode:downloadMode
-                                              cacheStrategy:cacheStrategy
-                                          streamOptionsJson:options.streamOptionsJson
-                                        evictionGranularity:options.evictionGranularity];
+  // Borrow the cache owned by the flutter_media_cache plugin (it owns the
+  // cachePtr lifetime). Non-owning facade: it must not free the C++ cache.
+  MCKitCache *kit =
+      [[MCKitCache alloc] initWithBorrowingHandle:(void *)options.cachePtr.longLongValue
+                                  defaultStrategy:(int32_t)cacheStrategy];
 
-  self.pendingCacheDelegate = loaderDelegate;
-
-  dispatch_queue_t loaderQueue = dispatch_queue_create("com.mediacache.resourceLoader", DISPATCH_QUEUE_SERIAL);
-  [urlAsset.resourceLoader setDelegate:loaderDelegate queue:loaderQueue];
-
-  AVPlayerItem *playerItem = [AVPlayerItem playerItemWithAsset:urlAsset];
-
-  // Sliding fetch-ahead window: map `fetchAheadSeconds` (seconds) off the
-  // stream-options bundle onto AVPlayer's forward buffer. 0/unset leaves
-  // AVPlayer's automatic default.
-  if (options.streamOptionsJson.length > 0) {
-    NSData *d = [options.streamOptionsJson dataUsingEncoding:NSUTF8StringEncoding];
-    id obj = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
-    if ([obj isKindOfClass:[NSDictionary class]]) {
-      NSNumber *fas = ((NSDictionary *)obj)[@"fetchAheadSeconds"];
-      if ([fas isKindOfClass:[NSNumber class]] && fas.doubleValue > 0) {
-        playerItem.preferredForwardBufferDuration = (NSTimeInterval)fas.doubleValue;
-      }
-    }
+  // HLS detection: an explicit `format` in the stream-options bundle wins
+  // (handles signed manifest URLs with no extension); otherwise sniff the path
+  // extension. DASH isn't supported on iOS.
+  BOOL isHLS = NO;
+  NSString *fmt = [self formatHintFromStreamOptions:options.streamOptionsJson];
+  if (fmt.length > 0) {
+    isHLS = [fmt isEqualToString:@"hls"];
+  } else {
+    NSString *ext = originalURL.pathExtension.lowercaseString;
+    isHLS = [ext isEqualToString:@"m3u8"] || [ext isEqualToString:@"m3u"];
   }
+
+  NSString *downloadModeStr = (downloadMode == 1) ? @"full" : @"progressive";
+
+  AVPlayerItem *playerItem = [kit makePlayerItemForURL:originalURL
+                                                   key:key
+                                                 isHLS:isHLS
+                                              strategy:(int32_t)cacheStrategy
+                                          downloadMode:downloadModeStr
+                                   evictionGranularity:options.evictionGranularity
+                                           optionsJSON:options.streamOptionsJson];
+
+  // Defer until configurePlayer maps it to the player id, so dispose can
+  // releaseHlsProxy (HLS only). fetchAheadSeconds is applied by the SDK.
+  self.pendingCacheKit = kit;
+  self.pendingCacheKitIsHLS = isHLS;
 
   FVPDefaultAVPlayerItem *wrappedItem = [[FVPDefaultAVPlayerItem alloc] initWithPlayerItem:playerItem];
   return wrappedItem;
+}
+
+/// Extract a lowercased `format` hint (`"hls"` / `"dash"` / `"progressive"`) from
+/// the serialized stream-options bundle, or nil if absent. Lets the Dart layer
+/// override extension sniffing for signed manifest URLs that carry no extension.
+- (nullable NSString *)formatHintFromStreamOptions:(nullable NSString *)json {
+  if (json.length == 0) return nil;
+  NSData *d = [json dataUsingEncoding:NSUTF8StringEncoding];
+  id obj = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+  if ([obj isKindOfClass:[NSDictionary class]]) {
+    id f = ((NSDictionary *)obj)[@"format"];
+    if ([f isKindOfClass:[NSString class]]) return [(NSString *)f lowercaseString];
+  }
+  return nil;
 }
 
 @end

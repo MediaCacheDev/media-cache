@@ -148,6 +148,90 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 /// warm prefetchBytes/prefetchSeconds). 0 = unset → C++ default (10s). Mapped to
 /// StreamingConfig.prefetchWindowMs (seconds → ms) at the C++ boundary.
 @property (nonatomic) int64_t fetchAheadSeconds;
+/// Optional BYTE range for a slice get(). Both -1 (default) → whole-resource get.
+/// When set (rangeEnd > rangeStart >= 0) the get routes into the composite offset
+/// path: serve the slice from cached bytes, gap-fill missing sub-ranges over a
+/// ranged HTTP request, persist them under the same key. End is EXCLUSIVE. Read
+/// the bytes back with `readBlockingKey:start:end:` (spans segments). The result
+/// `uri` is populated only for SPARSE storage; for SEGMENTED keys it is empty.
+@property (nonatomic) int64_t rangeStart;
+@property (nonatomic) int64_t rangeEnd;
+@end
+
+/// One member of a composite entry (mirror of C++ `mediacache::MemberInfo`).
+@interface MCCompositeMemberInfo : NSObject
+@property (nonatomic, copy, readonly) NSString *memberId;
+@property (nonatomic, readonly) int64_t offset;
+@property (nonatomic, readonly) int64_t len;
+/// YES when the parent's byte coverage fully spans this member's slot.
+@property (nonatomic, readonly) BOOL present;
+@end
+
+/// Config for a per-video member store (mirror of C++ `VideoMemberStoreConfig`).
+@interface MCVideoMemberStoreConfig : NSObject
+/// CacheStrategy raw value (0=CacheFirst 1=NetworkFirst 2=StaleWhileRevalidate
+/// 3=NetworkOnly 4=CacheOnly).
+@property (nonatomic) int32_t strategy;
+/// Per-class TTLs in seconds; -1 = unset.
+@property (nonatomic) int64_t manifestTtl;
+@property (nonatomic) int64_t segmentTtl;
+@property (nonatomic) int64_t keyTtl;
+/// Headers sent with every member fetch.
+@property (nonatomic, copy, nullable) NSDictionary<NSString *, NSString *> *headers;
+@property (nonatomic) BOOL includeQueryString;
+/// "sparse" (default) | "segmented".
+@property (nonatomic, copy, nullable) NSString *storageMode;
+@property (nonatomic) int64_t segmentSize;
+/// "hls" | "dash" | nil (informational).
+@property (nonatomic, copy, nullable) NSString *format;
+/// Per-store signed-URL resolver. Nil → inherit the cache-level resolver.
+@property (nonatomic, copy, nullable) MCSignedUrlResolverBlock resolveSignedUrl;
+@end
+
+/// Member kinds — drive per-class TTL. Match C++ `mediacache::MemberKind`.
+typedef NS_ENUM(int32_t, MCMemberKind) {
+    MCMemberKindManifest = 0,
+    MCMemberKindSegment = 1,
+    MCMemberKindKey = 2,
+};
+
+/// Stateful per-video member store (mirror of C++ `VideoMemberStore`). One per
+/// video; borrows the cache's composite/range storage + HTTP client, so it MUST
+/// be released before its owning MCNativeCache.
+@interface MCVideoMemberStore : NSObject
+/// Note a request so the parent key / master manifest can be established.
+- (void)note:(NSString *)url isManifest:(BOOL)isManifest;
+/// Resolved parent key (empty until the first note/fetch).
+- (NSString *)parentKey;
+/// Member id for `url` (+ optional byte range). Pass rangeStart < 0 for "no
+/// range"; rangeEnd < 0 with rangeStart >= 0 means open-ended. Master → "manifest".
+- (NSString *)memberIdForUrl:(NSString *)url
+                  rangeStart:(int64_t)rangeStart
+                    rangeEnd:(int64_t)rangeEnd;
+/// Cache read honouring strategy; nil on miss / network-first|only gate.
+/// rangeStart < 0 = whole member.
+- (nullable NSData *)read:(NSString *)url
+               rangeStart:(int64_t)rangeStart
+                 rangeEnd:(int64_t)rangeEnd;
+/// Persist a member (no-op for cache-only). rangeStart < 0 = whole member.
+- (void)write:(NSString *)url
+         data:(NSData *)data
+         kind:(MCMemberKind)kind
+   rangeStart:(int64_t)rangeStart
+     rangeEnd:(int64_t)rangeEnd;
+/// Read-or-fetch a member honouring strategy (network fetch on a miss; re-signs +
+/// retries once on 401/403; fetched bytes are written back). Returns nil and sets
+/// `error` on a cache-only miss / network error.
+- (nullable NSData *)fetchThrough:(NSString *)url
+                             kind:(MCMemberKind)kind
+                       rangeStart:(int64_t)rangeStart
+                         rangeEnd:(int64_t)rangeEnd
+                            error:(NSError * _Nullable * _Nullable)error;
+/// Mint the network fetch URL via the resolver (reuse-until-expiry). Returns
+/// `url` unchanged when no resolver is configured.
+- (NSString *)signUrl:(NSString *)url forceRefresh:(BOOL)forceRefresh;
+/// Drop any cached signed URL for `url` so the next sign re-resolves.
+- (void)invalidateSignedUrl:(NSString *)url;
 @end
 
 @interface MCStreamingSession : NSObject
@@ -193,6 +277,27 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
             ignoreServerHeaders:(BOOL)ignoreServerHeaders
           resolveSignedUrl:(nullable MCSignedUrlResolverBlock)resolveSignedUrl
                         plugins:(nullable NSArray<NSValue *> *)plugins;
+
+/// Adopt an already-constructed C++ `mediacache::MediaCache*` handle, **taking
+/// ownership**: this `MCNativeCache` frees it on `dealloc`. Used by framework
+/// bridges (e.g. the RN module) that build the C++ cache themselves — keeping
+/// their rich config logic in ObjC++ — but want MediaCacheKit to own it so every
+/// consumer (JSI fast path, imperative API, player) borrows one shared handle.
+/// `handle` must be a non-null `mediacache::MediaCache*` cast to `void *`.
+- (instancetype)initAdoptingHandle:(void * _Nonnull)handle;
+
+/// **Borrow** an already-constructed C++ `mediacache::MediaCache*` handle WITHOUT
+/// taking ownership: this `MCNativeCache` does **not** free it on `dealloc`. Used
+/// when the native cache is owned elsewhere (e.g. Flutter's separate cache plugin
+/// owns the `cachePtr`; its player plugin only borrows it to build cached
+/// `AVPlayerItem`s). The caller must keep the handle alive for this wrapper's
+/// lifetime. `handle` must be a non-null `mediacache::MediaCache*` cast to `void *`.
+- (instancetype)initBorrowingHandle:(void * _Nonnull)handle;
+
+/// The underlying `mediacache::MediaCache*` (cast to `void *`), for hot paths
+/// that call the C++ core directly (JSI host functions, the player view).
+/// **Borrowed** — owned by this `MCNativeCache`; do not free.
+- (void * _Nonnull)cppHandle;
 
 - (MCGetResult *)get:(NSString *)url options:(nullable MCGetOptions *)opts;
 - (BOOL)has:(NSString *)key;
@@ -336,6 +441,45 @@ NS_SWIFT_NAME(cacheKey(forUrl:options:));
 
 - (void)setOnline:(BOOL)online;
 - (BOOL)hasConnectivityObserver;
+
+// ── Composite members (Layer 2: one entry, many parts) ─────────────────
+// id-addressed sub-resources of a single `parentKey`; presence is derived from
+// the parent's byte coverage. Mirror of C++ `CompositeStore`.
+
+- (void)compositeWriteMember:(NSString *)parentKey
+                    memberId:(NSString *)memberId
+                        data:(NSData *)data
+                      ttlSec:(int64_t)ttlSec
+NS_SWIFT_NAME(compositeWriteMember(_:memberId:data:ttlSec:));
+
+/// Member bytes, or nil if unknown / not fully present.
+- (nullable NSData *)compositeReadMember:(NSString *)parentKey
+                                memberId:(NSString *)memberId
+NS_SWIFT_NAME(compositeReadMember(_:memberId:));
+
+- (BOOL)compositeHasMember:(NSString *)parentKey
+                  memberId:(NSString *)memberId
+NS_SWIFT_NAME(compositeHasMember(_:memberId:));
+
+- (NSArray<MCCompositeMemberInfo *> *)compositeListMembers:(NSString *)parentKey
+NS_SWIFT_NAME(compositeListMembers(_:));
+
+- (void)compositeEvictMember:(NSString *)parentKey
+                    memberId:(NSString *)memberId
+NS_SWIFT_NAME(compositeEvictMember(_:memberId:));
+
+/// The shared byte-range member-id convention ("<url>#<start>-<end>").
++ (NSString *)compositeByteRangeMemberIdForUrl:(NSString *)url
+                                         start:(int64_t)start
+                                           end:(int64_t)end
+NS_SWIFT_NAME(compositeByteRangeMemberId(forUrl:start:end:));
+
+// ── VideoMemberStore (per-video) ───────────────────────────────────────
+
+/// Build a per-video member store bound to this cache. Release it before this
+/// MCNativeCache. A nil resolver on `config` inherits the cache-level resolver.
+- (MCVideoMemberStore *)createVideoMemberStore:(MCVideoMemberStoreConfig *)config
+NS_SWIFT_NAME(createVideoMemberStore(_:));
 
 @end
 

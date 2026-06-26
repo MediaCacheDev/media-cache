@@ -1,20 +1,28 @@
 #import <React/RCTBridgeModule.h>
 #import <React/RCTEventEmitter.h>
 #include <CMediaCache/mediacache/media_cache.h>
+#include <CMediaCache/mediacache/video_member_store.h>
 #include <CMediaCache/mediacache/eviction_policy.h>
 #include <CMediaCache/mediacache/cache_plugin.h>
 #include <CMediaCache/mediacache/connectivity_observer.h>
 #include <CMediaCache/mediacache/retry_policy_json.h>
 #include <CMediaCache/URLSessionPlatformHttp.h>
+// MediaCacheKit's @objc facade (MCKitCache). The SDK owns each native cache; the
+// module stores the facade and borrows its `cppHandle` for the JSI fast path,
+// imperative C++ calls, and the player view. Generated ObjC header for the Swift
+// SDK (the podspec already depends on MediaCacheKit).
+#import <MediaCacheKit/MediaCacheKit-Swift.h>
 #include <jsi/jsi.h>
 #include "JSIReadBytesInstaller.h"
 #include "JSIWriteBytesInstaller.h"
 #include "JSIIndexInstaller.h"
+#include "JSICompositeInstaller.h"
 #include "MediaCacheInstanceRegistry.h"
 #include <memory>
 #include <string>
 #include <vector>
 #include <mutex>
+#include <condition_variable>
 #include <unordered_map>
 #include <functional>
 
@@ -265,6 +273,14 @@ static mediacache::GetOptions optsFromDict(NSDictionary *options, mediacache::Me
         opts.includeQueryString = [options[@"includeQueryString"] boolValue] ? 1 : 0;
     }
 
+    // Byte-range slice get → C++ GetOptions.rangeStart/rangeEnd (end EXCLUSIVE;
+    // `-1` sentinel = unset, matching the cross-platform `range` mapping). Both
+    // must be present to take effect.
+    if (options[@"rangeStart"] && options[@"rangeEnd"]) {
+        opts.rangeStart = [options[@"rangeStart"] longLongValue];
+        opts.rangeEnd = [options[@"rangeEnd"] longLongValue];
+    }
+
     {
         NSString *retryJson = options[@"retryConfigJson"];
         if ([retryJson isKindOfClass:[NSString class]] && retryJson.length > 0) {
@@ -334,10 +350,44 @@ static std::unordered_map<int, std::unordered_map<int, SharedEventSub>> g_shared
 // listenerId -> (instanceId, eventType) so removeListener can find its shared sub
 static std::unordered_map<int, std::pair<int, int>> g_listenerToSub;
 
-static NSMutableDictionary<NSNumber*, NSValue*> *sSharedInstances = nil;
+// ── Per-video member stores (stateful native handles) ──
+// One owning map across the module; each handle borrows a cache and MUST be
+// released (destroyVideoMemberStore / cache teardown) before its cache.
+struct VideoStoreEntry {
+    std::unique_ptr<mediacache::VideoMemberStore> store;
+    int instanceId;
+};
+static std::mutex g_videoStoreMutex;
+static int g_nextVideoStoreId = 1;
+static std::unordered_map<int, VideoStoreEntry> g_videoStores;
+
+// ── Signed-URL resolver round-trip ──
+// The native `VideoMemberStore` resolver is synchronous; when it fires we emit
+// `MediaCacheSignedUrlRequest` and park the (concurrent-queue) fetch thread on
+// this CV until JS calls `resolveSignedUrlReply` / `resolveSignedUrlReplyError`.
+struct PendingSignedUrl {
+    std::mutex mtx;
+    std::condition_variable cv;
+    bool done = false;
+    bool failed = false;
+    std::string url;
+    int64_t expiresAt = 0;
+};
+static std::mutex g_signedUrlMutex;
+static int g_nextSignedUrlRequestId = 1;
+static std::unordered_map<int, std::shared_ptr<PendingSignedUrl>> g_pendingSignedUrls;
+
+// Registry of SDK-owned caches keyed by instanceId. The facade (MCKitCache)
+// owns the native cache; raw `mediacache::MediaCache*` borrowers go through
+// `cppHandle`.
+static NSMutableDictionary<NSNumber*, MCKitCache*> *sSharedInstances = nil;
 
 @interface MediaCacheModule : RCTEventEmitter <RCTBridgeModule>
+// Borrowed raw handle for the player view's progressive path / cache-progress poll.
 + (mediacache::MediaCache*)sharedCacheForInstanceId:(int)instanceId;
+// The SDK facade for the player view's MediaCacheKit-backed asset creation
+// (progressive + HLS). Stable identity — safe for the refcounted HLS proxy.
++ (MCKitCache *)sharedKitForInstanceId:(int)instanceId;
 @end
 
 #ifdef RCT_NEW_ARCH_ENABLED
@@ -346,7 +396,7 @@ static NSMutableDictionary<NSNumber*, NSValue*> *sSharedInstances = nil;
 #endif
 
 @implementation MediaCacheModule {
-    NSMutableDictionary<NSNumber*, NSValue*> *_instances;
+    NSMutableDictionary<NSNumber*, MCKitCache*> *_instances;
     NSMutableDictionary<NSNumber*, NSMutableArray<NSNumber*>*> *_listenerIds;
     NSMutableDictionary<NSNumber*, NSMutableDictionary<NSNumber*, NSValue*>*> *_sessions;
     int _nextInstanceId;
@@ -368,8 +418,12 @@ RCT_EXPORT_MODULE(MediaCacheNative)
 }
 
 + (mediacache::MediaCache*)sharedCacheForInstanceId:(int)instanceId {
-    NSValue *val = sSharedInstances[@(instanceId)];
-    return val ? (mediacache::MediaCache*)[val pointerValue] : nullptr;
+    MCKitCache *kit = sSharedInstances[@(instanceId)];
+    return kit ? (mediacache::MediaCache*)[kit cppHandle] : nullptr;
+}
+
++ (MCKitCache *)sharedKitForInstanceId:(int)instanceId {
+    return sSharedInstances[@(instanceId)];
 }
 
 - (instancetype)init {
@@ -422,6 +476,10 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(installJSI) {
         // same C++ metadata index the SDK holds, via the registry —
         // lets `createBackendCacheStore` skip the JS-side mirror.
         mediacache::rn::installIndexBinding(runtime);
+        // Zero-copy byte-range read + composite member read/write
+        // (`__mc_readRange` / `__mc_composite*`) — fast path for
+        // `cache.readRange` and `cache.composite(...)`.
+        mediacache::rn::installCompositeBindings(runtime);
         _jsiInstalled = YES;
         return @YES;
     } @catch (NSException *exception) {
@@ -430,7 +488,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(installJSI) {
 }
 
 - (NSArray<NSString *> *)supportedEvents {
-    return @[@"MediaCacheEvent"];
+    return @[@"MediaCacheEvent", @"MediaCacheSignedUrlRequest"];
 }
 
 - (void)startObserving {
@@ -442,9 +500,9 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(installJSI) {
 }
 
 - (mediacache::MediaCache*)cacheForInstance:(int)instanceId {
-    NSValue *val = _instances[@(instanceId)];
-    if (!val) return nullptr;
-    return (mediacache::MediaCache*)[val pointerValue];
+    MCKitCache *kit = _instances[@(instanceId)];
+    if (!kit) return nullptr;
+    return (mediacache::MediaCache*)[kit cppHandle];
 }
 
 - (void)destroyInstance:(int)instanceId {
@@ -478,14 +536,28 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(installJSI) {
         [_listenerIds removeObjectForKey:@(instanceId)];
     }
 
-    mediacache::MediaCache* cache = [self cacheForInstance:instanceId];
-    if (cache) {
-        // Pull the cache out of the JSI registry *before* deleting so a
+    // Release any per-video member stores owned by this instance BEFORE the
+    // cache is destroyed — they borrow the cache's storage + HTTP client.
+    {
+        std::lock_guard<std::mutex> lock(g_videoStoreMutex);
+        for (auto it = g_videoStores.begin(); it != g_videoStores.end();) {
+            if (it->second.instanceId == instanceId) {
+                it = g_videoStores.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
+    MCKitCache *kit = _instances[@(instanceId)];
+    if (kit) {
+        // Pull the cache out of the JSI registry *before* releasing so a
         // racing JSI put can never observe a freed pointer. The lookup
         // is mutex-guarded; once unregisterCache returns, no new JSI
         // call can resolve this id.
         mediacache::rn::InstanceRegistry::unregisterCache(instanceId);
-        delete cache;
+        // Dropping the last facade reference frees the native cache (SDK-owns:
+        // MCKitCache → MediaCache → MCNativeCache deletes the C++ handle).
         [_instances removeObjectForKey:@(instanceId)];
         [sSharedInstances removeObjectForKey:@(instanceId)];
     }
@@ -713,9 +785,14 @@ RCT_EXPORT_METHOD(create:(NSDictionary *)config
 
             auto* cache = new mediacache::MediaCache(cfg);
             int instanceId = self->_nextInstanceId++;
-            NSValue *cacheVal = [NSValue valueWithPointer:cache];
-            self->_instances[@(instanceId)] = cacheVal;
-            sSharedInstances[@(instanceId)] = cacheVal;
+            // SDK-owns model (Android parity): transfer ownership of the C++ cache
+            // to a MediaCacheKit facade. The module keeps its rich ObjC++ config
+            // logic above, but MediaCacheKit now owns the handle; every consumer
+            // (JSI fast path, imperative calls, player) borrows `kit.cppHandle`.
+            MCKitCache *kit = [[MCKitCache alloc] initWithAdoptingHandle:cache
+                                                        defaultStrategy:static_cast<int32_t>(cfg.defaultStrategy)];
+            self->_instances[@(instanceId)] = kit;
+            sSharedInstances[@(instanceId)] = kit;
             self->_listenerIds[@(instanceId)] = [NSMutableArray new];
             self->_sessions[@(instanceId)] = [NSMutableDictionary new];
             // Publish the (id → cache*) mapping to the JSI fast-path
@@ -1156,6 +1233,536 @@ RCT_EXPORT_METHOD(readBytes:(double)instanceId
             reject(@"READ_BYTES_ERROR", exception.reason, nil);
         }
     });
+}
+
+// ── Byte-range read + composite members (base64 bridge fallback) ─────
+// These back the old-arch path of `cache.readRange` / `cache.composite(...)`.
+// The new-arch zero-copy fast path is the JSI host fns installed by
+// JSIReadBytesInstaller / the composite installers; JS prefers those and only
+// falls through to these when the host fns aren't present.
+
+RCT_EXPORT_METHOD(readRange:(double)instanceId
+                  key:(NSString *)key
+                  start:(double)start
+                  end:(double)end
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (!cache) {
+                reject(@"READ_RANGE_ERROR", @"Invalid instance", nil);
+                return;
+            }
+            // Canonical cross-mode read (spans segments in Segmented storage).
+            // Resolves to "" when the slice isn't fully present — JS maps that
+            // to `null` (no implicit network fetch; gap-fill via get({range})).
+            auto buf = cache->readBlocking(std::string(key.UTF8String),
+                                           (int64_t)start, (int64_t)end);
+            if (!buf.has_value() || buf->empty()) {
+                resolve(@"");
+                return;
+            }
+            NSData *bytes = [[NSData alloc] initWithBytesNoCopy:(void *)buf->data()
+                                                         length:buf->size()
+                                                   freeWhenDone:NO];
+            resolve([bytes base64EncodedStringWithOptions:0]);
+        } @catch (NSException *exception) {
+            reject(@"READ_RANGE_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+RCT_EXPORT_METHOD(compositeWriteMember:(double)instanceId
+                  parentKey:(NSString *)parentKey
+                  memberId:(NSString *)memberId
+                  dataBase64:(NSString *)dataBase64
+                  ttlSec:(double)ttlSec
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (!cache) {
+                reject(@"COMPOSITE_ERROR", @"Invalid instance", nil);
+                return;
+            }
+            NSData *bytes = [[NSData alloc] initWithBase64EncodedString:dataBase64
+                                                                options:NSDataBase64DecodingIgnoreUnknownCharacters];
+            if (!bytes) {
+                reject(@"COMPOSITE_INVALID", @"data base64 decoding failed", nil);
+                return;
+            }
+            cache->compositeStore().writeMember(
+                std::string(parentKey.UTF8String),
+                std::string(memberId.UTF8String),
+                static_cast<const uint8_t*>(bytes.bytes),
+                static_cast<size_t>(bytes.length),
+                (int64_t)ttlSec);
+            resolve([NSNull null]);
+        } @catch (NSException *exception) {
+            reject(@"COMPOSITE_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+RCT_EXPORT_METHOD(compositeReadMember:(double)instanceId
+                  parentKey:(NSString *)parentKey
+                  memberId:(NSString *)memberId
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (!cache) {
+                reject(@"COMPOSITE_ERROR", @"Invalid instance", nil);
+                return;
+            }
+            auto buf = cache->compositeStore().readMember(
+                std::string(parentKey.UTF8String),
+                std::string(memberId.UTF8String));
+            if (!buf.has_value() || buf->empty()) {
+                resolve(@"");
+                return;
+            }
+            NSData *bytes = [[NSData alloc] initWithBytesNoCopy:(void *)buf->data()
+                                                         length:buf->size()
+                                                   freeWhenDone:NO];
+            resolve([bytes base64EncodedStringWithOptions:0]);
+        } @catch (NSException *exception) {
+            reject(@"COMPOSITE_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+RCT_EXPORT_METHOD(compositeHasMember:(double)instanceId
+                  parentKey:(NSString *)parentKey
+                  memberId:(NSString *)memberId
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (!cache) {
+                resolve(@(NO));
+                return;
+            }
+            bool has = cache->compositeStore().hasMember(
+                std::string(parentKey.UTF8String),
+                std::string(memberId.UTF8String));
+            resolve(@(has));
+        } @catch (NSException *exception) {
+            reject(@"COMPOSITE_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+RCT_EXPORT_METHOD(compositeListMembers:(double)instanceId
+                  parentKey:(NSString *)parentKey
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (!cache) {
+                resolve(@[]);
+                return;
+            }
+            auto members = cache->compositeStore().listMembers(
+                std::string(parentKey.UTF8String));
+            NSMutableArray *out = [NSMutableArray arrayWithCapacity:members.size()];
+            for (const auto& m : members) {
+                [out addObject:@{
+                    @"id": [NSString stringWithUTF8String:m.id.c_str()],
+                    @"offset": @(m.offset),
+                    @"length": @(m.len),
+                    @"present": @(m.present),
+                }];
+            }
+            resolve(out);
+        } @catch (NSException *exception) {
+            reject(@"COMPOSITE_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+RCT_EXPORT_METHOD(compositeEvictMember:(double)instanceId
+                  parentKey:(NSString *)parentKey
+                  memberId:(NSString *)memberId
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (!cache) {
+                reject(@"COMPOSITE_ERROR", @"Invalid instance", nil);
+                return;
+            }
+            cache->compositeStore().evictMember(
+                std::string(parentKey.UTF8String),
+                std::string(memberId.UTF8String));
+            resolve([NSNull null]);
+        } @catch (NSException *exception) {
+            reject(@"COMPOSITE_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+// ── Per-video member store ──────────────────────────────────────────
+
+static mediacache::VideoMemberStore* videoStoreForId(int storeId) {
+    std::lock_guard<std::mutex> lock(g_videoStoreMutex);
+    auto it = g_videoStores.find(storeId);
+    return it != g_videoStores.end() ? it->second.store.get() : nullptr;
+}
+
+// `(rangeStart, rangeEnd)` from JS → optional `MemberByteRange`. `rangeStart < 0`
+// means "no range"; `rangeEnd` is exclusive (open-ended when < 0).
+static std::optional<mediacache::MemberByteRange> memberRangeFromArgs(double rangeStart,
+                                                                      double rangeEnd) {
+    if (rangeStart < 0) return std::nullopt;
+    mediacache::MemberByteRange r;
+    r.start = (int64_t)rangeStart;
+    r.hasEnd = rangeEnd >= 0;
+    r.end = r.hasEnd ? (int64_t)rangeEnd : 0;
+    return r;
+}
+
+RCT_EXPORT_METHOD(createVideoMemberStore:(double)instanceId
+                  config:(NSDictionary *)config
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    int instId = (int)instanceId;
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:instId];
+            if (!cache) {
+                reject(@"VMS_ERROR", @"Invalid instance", nil);
+                return;
+            }
+
+            mediacache::VideoMemberStoreConfig cfg;
+            if (config[@"strategy"]) {
+                cfg.strategy = static_cast<mediacache::CacheStrategy>([config[@"strategy"] intValue]);
+            }
+            if (config[@"manifestTtl"]) cfg.manifestTtl = [config[@"manifestTtl"] longLongValue];
+            if (config[@"segmentTtl"]) cfg.segmentTtl = [config[@"segmentTtl"] longLongValue];
+            if (config[@"keyTtl"]) cfg.keyTtl = [config[@"keyTtl"] longLongValue];
+            if (config[@"includeQueryString"]) cfg.includeQueryString = [config[@"includeQueryString"] boolValue];
+            if (config[@"segmentSize"]) cfg.segmentSize = [config[@"segmentSize"] longLongValue];
+            if (config[@"format"] && ![config[@"format"] isKindOfClass:[NSNull class]]) {
+                cfg.format = [config[@"format"] UTF8String];
+            }
+            NSString *storageMode = config[@"storageMode"];
+            if ([storageMode isKindOfClass:[NSString class]]) {
+                cfg.storageMode = [storageMode isEqualToString:@"segmented"]
+                    ? mediacache::VideoStorageMode::Segmented
+                    : mediacache::VideoStorageMode::Sparse;
+            }
+            NSArray *headerKeys = config[@"headerKeys"];
+            NSArray *headerValues = config[@"headerValues"];
+            if ([headerKeys isKindOfClass:[NSArray class]] && [headerValues isKindOfClass:[NSArray class]]) {
+                NSUInteger n = MIN(headerKeys.count, headerValues.count);
+                for (NSUInteger i = 0; i < n; i++) {
+                    cfg.headers[std::string([headerKeys[i] UTF8String])] =
+                        std::string([headerValues[i] UTF8String]);
+                }
+            }
+
+            // Reserve the id BEFORE building the resolver so the round-trip
+            // event can carry it (the resolver only fires after creation).
+            int storeId;
+            {
+                std::lock_guard<std::mutex> lock(g_videoStoreMutex);
+                storeId = g_nextVideoStoreId++;
+            }
+
+            if ([config[@"hasResolver"] boolValue]) {
+                __weak MediaCacheModule *weakSelf = self;
+                int capturedInstanceId = instId;
+                cfg.resolveSignedUrl =
+                    [weakSelf, capturedInstanceId, storeId](const std::string& key)
+                        -> mediacache::SignedUrlResult {
+                    auto pending = std::make_shared<PendingSignedUrl>();
+                    int requestId;
+                    {
+                        std::lock_guard<std::mutex> lock(g_signedUrlMutex);
+                        requestId = g_nextSignedUrlRequestId++;
+                        g_pendingSignedUrls[requestId] = pending;
+                    }
+                    MediaCacheModule *strongSelf = weakSelf;
+                    if (!strongSelf || !strongSelf->_hasListeners) {
+                        std::lock_guard<std::mutex> lock(g_signedUrlMutex);
+                        g_pendingSignedUrls.erase(requestId);
+                        return mediacache::SignedUrlResult{key, 0};  // degrade: unsigned
+                    }
+                    [strongSelf sendEventWithName:@"MediaCacheSignedUrlRequest" body:@{
+                        @"instanceId": @(capturedInstanceId),
+                        @"storeId": @(storeId),
+                        @"requestId": @(requestId),
+                        @"key": [NSString stringWithUTF8String:key.c_str()],
+                    }];
+                    // Park the (concurrent-queue) fetch thread until JS replies.
+                    // Bounded so a missing reply can't hang the fetch forever.
+                    bool got;
+                    {
+                        std::unique_lock<std::mutex> lk(pending->mtx);
+                        got = pending->cv.wait_for(lk, std::chrono::seconds(30),
+                                                   [&] { return pending->done; });
+                    }
+                    mediacache::SignedUrlResult result{key, 0};
+                    if (got && !pending->failed) {
+                        result.url = pending->url;
+                        result.expiresAt = pending->expiresAt;
+                    }
+                    {
+                        std::lock_guard<std::mutex> lock(g_signedUrlMutex);
+                        g_pendingSignedUrls.erase(requestId);
+                    }
+                    return result;
+                };
+            }
+
+            auto store = cache->createVideoMemberStore(std::move(cfg));
+            {
+                std::lock_guard<std::mutex> lock(g_videoStoreMutex);
+                g_videoStores[storeId] = VideoStoreEntry{std::move(store), instId};
+            }
+            resolve(@(storeId));
+        } @catch (NSException *exception) {
+            reject(@"VMS_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+RCT_EXPORT_METHOD(destroyVideoMemberStore:(double)instanceId
+                  storeId:(double)storeId
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        {
+            std::lock_guard<std::mutex> lock(g_videoStoreMutex);
+            g_videoStores.erase((int)storeId);
+        }
+        resolve([NSNull null]);
+    });
+}
+
+RCT_EXPORT_METHOD(videoMemberNote:(double)instanceId
+                  storeId:(double)storeId
+                  url:(NSString *)url
+                  isManifest:(BOOL)isManifest
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* store = videoStoreForId((int)storeId);
+            if (!store) { reject(@"VMS_ERROR", @"Invalid store", nil); return; }
+            store->note(std::string(url.UTF8String), isManifest);
+            resolve([NSNull null]);
+        } @catch (NSException *exception) {
+            reject(@"VMS_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+RCT_EXPORT_METHOD(videoMemberParentKey:(double)instanceId
+                  storeId:(double)storeId
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* store = videoStoreForId((int)storeId);
+            if (!store) { resolve(@""); return; }
+            resolve([NSString stringWithUTF8String:store->parentKey().c_str()]);
+        } @catch (NSException *exception) {
+            reject(@"VMS_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+RCT_EXPORT_METHOD(videoMemberMemberId:(double)instanceId
+                  storeId:(double)storeId
+                  url:(NSString *)url
+                  rangeStart:(double)rangeStart
+                  rangeEnd:(double)rangeEnd
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* store = videoStoreForId((int)storeId);
+            if (!store) { resolve(@""); return; }
+            auto mid = store->memberId(std::string(url.UTF8String),
+                                       memberRangeFromArgs(rangeStart, rangeEnd));
+            resolve([NSString stringWithUTF8String:mid.c_str()]);
+        } @catch (NSException *exception) {
+            reject(@"VMS_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+RCT_EXPORT_METHOD(videoMemberRead:(double)instanceId
+                  storeId:(double)storeId
+                  url:(NSString *)url
+                  rangeStart:(double)rangeStart
+                  rangeEnd:(double)rangeEnd
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* store = videoStoreForId((int)storeId);
+            if (!store) { resolve(@""); return; }
+            auto buf = store->read(std::string(url.UTF8String),
+                                   memberRangeFromArgs(rangeStart, rangeEnd));
+            if (!buf.has_value() || buf->empty()) { resolve(@""); return; }
+            NSData *bytes = [[NSData alloc] initWithBytesNoCopy:(void *)buf->data()
+                                                         length:buf->size()
+                                                   freeWhenDone:NO];
+            resolve([bytes base64EncodedStringWithOptions:0]);
+        } @catch (NSException *exception) {
+            reject(@"VMS_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+RCT_EXPORT_METHOD(videoMemberWrite:(double)instanceId
+                  storeId:(double)storeId
+                  url:(NSString *)url
+                  dataBase64:(NSString *)dataBase64
+                  kind:(double)kind
+                  rangeStart:(double)rangeStart
+                  rangeEnd:(double)rangeEnd
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* store = videoStoreForId((int)storeId);
+            if (!store) { reject(@"VMS_ERROR", @"Invalid store", nil); return; }
+            NSData *bytes = [[NSData alloc] initWithBase64EncodedString:dataBase64
+                                                                options:NSDataBase64DecodingIgnoreUnknownCharacters];
+            if (!bytes) { reject(@"VMS_INVALID", @"data base64 decoding failed", nil); return; }
+            store->write(std::string(url.UTF8String),
+                         static_cast<const uint8_t*>(bytes.bytes),
+                         static_cast<size_t>(bytes.length),
+                         static_cast<mediacache::MemberKind>((int)kind),
+                         memberRangeFromArgs(rangeStart, rangeEnd));
+            resolve([NSNull null]);
+        } @catch (NSException *exception) {
+            reject(@"VMS_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+RCT_EXPORT_METHOD(videoMemberFetchThrough:(double)instanceId
+                  storeId:(double)storeId
+                  url:(NSString *)url
+                  kind:(double)kind
+                  rangeStart:(double)rangeStart
+                  rangeEnd:(double)rangeEnd
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    // Concurrent queue: `fetchThrough` may park on the signed-URL resolver
+    // round-trip, so it must NOT serialise behind other background work.
+    dispatch_async(MCGetQueue(), ^{
+        @try {
+            auto* store = videoStoreForId((int)storeId);
+            if (!store) { reject(@"VMS_ERROR", @"Invalid store", nil); return; }
+            mediacache::MemberFetchOptions opts;
+            opts.range = memberRangeFromArgs(rangeStart, rangeEnd);
+            try {
+                auto buf = store->fetchThrough(std::string(url.UTF8String),
+                                               static_cast<mediacache::MemberKind>((int)kind),
+                                               opts);
+                if (buf.empty()) { resolve(@""); return; }
+                NSData *bytes = [[NSData alloc] initWithBytesNoCopy:(void *)buf.data()
+                                                             length:buf.size()
+                                                       freeWhenDone:NO];
+                resolve([bytes base64EncodedStringWithOptions:0]);
+            } catch (const mediacache::MemberHttpError& e) {
+                reject([NSString stringWithFormat:@"%d", e.status],
+                       [NSString stringWithUTF8String:e.what()], nil);
+            } catch (const std::exception& e) {
+                reject(@"VMS_FETCH_ERROR", [NSString stringWithUTF8String:e.what()], nil);
+            }
+        } @catch (NSException *exception) {
+            reject(@"VMS_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+RCT_EXPORT_METHOD(videoMemberSignUrl:(double)instanceId
+                  storeId:(double)storeId
+                  url:(NSString *)url
+                  forceRefresh:(BOOL)forceRefresh
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    // Concurrent queue: `signUrl` may park on the resolver round-trip too.
+    dispatch_async(MCGetQueue(), ^{
+        @try {
+            auto* store = videoStoreForId((int)storeId);
+            if (!store) { resolve(url); return; }
+            auto signed_ = store->signUrl(std::string(url.UTF8String), forceRefresh);
+            resolve([NSString stringWithUTF8String:signed_.c_str()]);
+        } @catch (NSException *exception) {
+            reject(@"VMS_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+RCT_EXPORT_METHOD(videoMemberInvalidateSignedUrl:(double)instanceId
+                  storeId:(double)storeId
+                  url:(NSString *)url
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* store = videoStoreForId((int)storeId);
+            if (store) store->invalidateSignedUrl(std::string(url.UTF8String));
+            resolve([NSNull null]);
+        } @catch (NSException *exception) {
+            reject(@"VMS_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+// Signed-URL resolver replies — run inline (no queue) so they can never be
+// serialised behind a parked `fetchThrough`/`signUrl`; they just signal the CV.
+RCT_EXPORT_METHOD(resolveSignedUrlReply:(double)instanceId
+                  requestId:(double)requestId
+                  url:(NSString *)url
+                  expiresAtMs:(double)expiresAtMs) {
+    std::shared_ptr<PendingSignedUrl> pending;
+    {
+        std::lock_guard<std::mutex> lock(g_signedUrlMutex);
+        auto it = g_pendingSignedUrls.find((int)requestId);
+        if (it != g_pendingSignedUrls.end()) pending = it->second;
+    }
+    if (!pending) return;
+    {
+        std::lock_guard<std::mutex> lk(pending->mtx);
+        pending->url = url ? std::string(url.UTF8String) : std::string();
+        pending->expiresAt = (int64_t)expiresAtMs;
+        pending->done = true;
+    }
+    pending->cv.notify_all();
+}
+
+RCT_EXPORT_METHOD(resolveSignedUrlReplyError:(double)instanceId
+                  requestId:(double)requestId
+                  message:(NSString *)message) {
+    std::shared_ptr<PendingSignedUrl> pending;
+    {
+        std::lock_guard<std::mutex> lock(g_signedUrlMutex);
+        auto it = g_pendingSignedUrls.find((int)requestId);
+        if (it != g_pendingSignedUrls.end()) pending = it->second;
+    }
+    if (!pending) return;
+    {
+        std::lock_guard<std::mutex> lk(pending->mtx);
+        pending->failed = true;
+        pending->done = true;
+    }
+    pending->cv.notify_all();
 }
 
 RCT_EXPORT_METHOD(getEntry:(double)instanceId
@@ -1704,6 +2311,7 @@ RCT_EXPORT_METHOD(sessionPlayerIdle:(double)instanceId sessionId:(double)session
             mediacache::rn::installReadBytesBinding(rt);
             mediacache::rn::installWriteBytesBinding(rt);
             mediacache::rn::installIndexBinding(rt);
+            mediacache::rn::installCompositeBindings(rt);
             strongSelf->_jsiInstalled = YES;
         } @catch (NSException *) {
             // Swallow — JS will fall back to the Tier-2 native bridge

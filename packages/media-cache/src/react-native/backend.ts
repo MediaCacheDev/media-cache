@@ -11,6 +11,15 @@ export interface BackendGetOptions {
   onProgress?: (event: BackendProgressEvent) => void;
   /** Resolve a fresh signed URL for the given cache key. Resolution runs on the JS side. */
   resolveSignedUrl?: SignedUrlResolver;
+  /**
+   * Byte range `{ start, end }` (`end` EXCLUSIVE) for a slice get — serves the
+   * window from cached coverage, gap-fills the rest over a ranged HTTP request,
+   * and persists it under the same key (offline / partial playback, section
+   * warming). Read it back with {@link MediaCacheBackend.readRange}. Omitted =
+   * whole-resource get. Maps to the JS-core `RangeRequest.{fromByte,toByte}`
+   * (also end-exclusive) and the native `rangeStart/rangeEnd`.
+   */
+  range?: { start: number; end: number };
 }
 
 /**
@@ -133,6 +142,82 @@ export interface BackendCacheEvent {
   error?: string;
 }
 
+/**
+ * One member of a composite entry, normalized across backends. Uses the
+ * JS-core `{id, size, present}` shape — the native facades additionally expose
+ * an internal `offset`, but it's never consumed by callers, so the unified
+ * surface omits it.
+ */
+export interface BackendCompositeMemberInfo {
+  id: string;
+  size: number;
+  present: boolean;
+}
+
+/**
+ * Backend-agnostic handle for the members of one composite entry ("one cache
+ * entry per video"). Mirrors the web `cache.composite(parent).members()` and
+ * the native `composite(parentKey)` facades. Binary read/write move bytes as
+ * `ArrayBuffer`s (zero-copy JSI fast path on native new arch; direct on web).
+ */
+export interface BackendCompositeEntry {
+  readonly parentKey: string;
+  /** Persist a member's bytes. `ttlSec` `-1`/omitted = inherit cache default. */
+  write(memberId: string, data: ArrayBuffer | Uint8Array, ttlSec?: number): Promise<void>;
+  /** Member bytes, or `null` if unknown / not fully present. */
+  read(memberId: string): Promise<ArrayBuffer | null>;
+  has(memberId: string): Promise<boolean>;
+  list(): Promise<BackendCompositeMemberInfo[]>;
+  /** Drop a member's bytes (becomes `present:false`); retains its slot record. */
+  evict(memberId: string): Promise<void>;
+}
+
+/** Member class — drives per-class TTL on a {@link BackendVideoMemberStore}. */
+export type BackendMemberKind = "manifest" | "segment" | "key";
+
+/**
+ * Config for a per-video member store ({@link MediaCacheBackend.createVideoMemberStore}).
+ * Cross-backend mirror of the native `VideoMemberStoreConfig`. Any TTL left
+ * `undefined` inherits the cache default; an omitted `resolveSignedUrl`
+ * inherits the cache-level resolver.
+ */
+export interface BackendVideoMemberStoreConfig {
+  strategy?: CacheStrategy;
+  manifestTtl?: number;
+  segmentTtl?: number;
+  keyTtl?: number;
+  headers?: Record<string, string>;
+  includeQueryString?: boolean;
+  storageMode?: "sparse" | "segmented";
+  segmentSize?: number;
+  format?: "hls" | "dash";
+  resolveSignedUrl?: SignedUrlResolver;
+}
+
+/** A half-open byte range `[start, end)` (`end` exclusive). */
+export interface BackendByteRange {
+  start: number;
+  end: number;
+}
+
+/**
+ * Backend-agnostic handle for a per-video member store ("one cache entry per
+ * video"). Mirrors the web `VideoMemberStore` and the native facades. Binary
+ * read/write/fetch move bytes as `ArrayBuffer`s.
+ */
+export interface BackendVideoMemberStore {
+  note(url: string, isManifest?: boolean): Promise<void>;
+  getParentKey(): Promise<string>;
+  memberId(url: string, range?: BackendByteRange): Promise<string>;
+  read(url: string, range?: BackendByteRange): Promise<ArrayBuffer | null>;
+  write(url: string, data: ArrayBuffer | Uint8Array, kind?: BackendMemberKind, range?: BackendByteRange): Promise<void>;
+  fetchThrough(url: string, kind?: BackendMemberKind, range?: BackendByteRange): Promise<ArrayBuffer>;
+  signUrl(url: string, forceRefresh?: boolean): Promise<string>;
+  invalidateSignedUrl(url: string): Promise<void>;
+  /** Release the store (native handle + listeners). Idempotent. */
+  close(): Promise<void>;
+}
+
 /** Video source descriptor for native player integration. */
 export interface BackendVideoSource {
   uri: string;
@@ -215,6 +300,31 @@ export interface MediaCacheBackend {
 
   /** Get the total size in bytes for a given cache key. Returns 0 if unknown. */
   getTotalSize?(key: string): Promise<number>;
+
+  /**
+   * Read a byte range `[start, end)` (`end` EXCLUSIVE) from a cached entry,
+   * spanning segment boundaries in `segmented` storage. The read-back companion
+   * to `get({ range })`. Returns `null` when the range isn't fully present (no
+   * implicit network fetch). Optional — present on backends that support the
+   * HLS/DASH + byte-range composite surface.
+   */
+  readRange?(key: string, start: number, end: number): Promise<ArrayBuffer | null>;
+
+  /**
+   * Open a composite entry handle (members under one parent key). Optional —
+   * present on backends that support the "one cache entry per video" surface.
+   */
+  composite?(parentKey: string): BackendCompositeEntry;
+
+  /**
+   * Build a stateful per-video member store ("one cache entry per video"):
+   * captures the parent key from the first request and serves/writes every
+   * other request as a member under a single composite entry. Optional —
+   * present on backends that support the HLS/DASH member surface. The native
+   * backend owns the signed-URL lifecycle and calls back into JS for fresh
+   * signatures; the JS backend resolves inline.
+   */
+  createVideoMemberStore?(config?: BackendVideoMemberStoreConfig): Promise<BackendVideoMemberStore>;
 
   /** Native cache instance ID (used to share a cache between backend and native views). */
   readonly cacheInstanceId?: number;

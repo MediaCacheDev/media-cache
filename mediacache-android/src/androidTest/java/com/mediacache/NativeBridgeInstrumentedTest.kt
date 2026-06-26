@@ -35,8 +35,11 @@ class NativeBridgeInstrumentedTest {
             2, 604_800_000, 0.0, 0.0, 0L,
             0, 50.0, 24.0,
             0, 7.0, 0L, 12.0,
-            0, 2L * 1024 * 1024, "video",
-            true,
+            0, 2L * 1024 * 1024, "video", // videoChunkingEnabled, chunkSizeBytes, defaultEvictionGranularity
+            "sparse", 0L, // videoDefaultStorageMode, videoSegmentSizeBytes
+            0L, 0L, 0L, // videoPrefetchBytes, videoPrefetchSeconds, videoFetchAheadSeconds
+            0, // videoDefaultDownloadMode (Progressive)
+            true, // includeQueryString
             0, "original", // layout=Mirror, defaultNaming=original (cross-platform defaults)
             null,
             LongArray(0)  // no cache plugins
@@ -248,8 +251,11 @@ class NativeBridgeInstrumentedTest {
                 2, 604_800_000, 0.0, 0.0, 0L,
                 0, 50.0, 24.0,
                 0, 7.0, 0L, 12.0,
-                0, 2L * 1024 * 1024, "video",
-                true,
+                0, 2L * 1024 * 1024, "video", // videoChunkingEnabled, chunkSizeBytes, defaultEvictionGranularity
+                "sparse", 0L, // videoDefaultStorageMode, videoSegmentSizeBytes
+                0L, 0L, 0L, // videoPrefetchBytes, videoPrefetchSeconds, videoFetchAheadSeconds
+                0, // videoDefaultDownloadMode (Progressive)
+                true, // includeQueryString
                 0, "original", // layout=Mirror, defaultNaming=original
                 null,
                 LongArray(0)
@@ -300,8 +306,11 @@ class NativeBridgeInstrumentedTest {
             2, 604_800_000, 0.0, 0.0, 0L,
             0, 50.0, 24.0,
             0, 7.0, 0L, 12.0,
-            0, 2L * 1024 * 1024, "video",
-            true,
+            0, 2L * 1024 * 1024, "video", // videoChunkingEnabled, chunkSizeBytes, defaultEvictionGranularity
+            "sparse", 0L, // videoDefaultStorageMode, videoSegmentSizeBytes
+            0L, 0L, 0L, // videoPrefetchBytes, videoPrefetchSeconds, videoFetchAheadSeconds
+            0, // videoDefaultDownloadMode (Progressive)
+            true, // includeQueryString
             0, "original", // layout=Mirror, defaultNaming=original
             null,
             longArrayOf(0L, 0L, 0L)

@@ -74,5 +74,10 @@ dependencies {
     // either way — the bridge module doesn't care where it came from.
     implementation 'com.mediacache:mediacache-android:1.0.0'
     implementation "androidx.media3:media3-exoplayer:1.2.1"
+    // HLS/DASH manifest parsing for DefaultMediaSourceFactory when the view
+    // routes adaptive streams through videoMemberDataSourceFactory. Must match
+    // the media3-exoplayer version above.
+    implementation "androidx.media3:media3-exoplayer-hls:1.2.1"
+    implementation "androidx.media3:media3-exoplayer-dash:1.2.1"
     implementation "androidx.media3:media3-ui:1.2.1"
 }

@@ -5,8 +5,10 @@ import type {
   CacheEvent,
   CacheEntry,
   PutData,
+  CompositeOptions,
 } from "../types.js";
 import { createMediaCache } from "../media-cache.js";
+import { VideoMemberStore as CoreVideoMemberStore } from "../video/video-member-store.js";
 import type {
   MediaCacheBackend,
   BackendGetOptions,
@@ -18,6 +20,12 @@ import type {
   BackendCacheEvent,
   BackendEventType,
   BackendVideoSource,
+  BackendCompositeEntry,
+  BackendCompositeMemberInfo,
+  BackendByteRange,
+  BackendMemberKind,
+  BackendVideoMemberStore,
+  BackendVideoMemberStoreConfig,
 } from "./backend.js";
 
 const EVENT_MAP: Record<BackendEventType, CacheEventType> = {
@@ -80,6 +88,11 @@ export class JsBackend implements MediaCacheBackend {
       cacheKey: options?.cacheKey,
       pinned: options?.pinned,
       resolveSignedUrl: options?.resolveSignedUrl,
+      // Byte-range slice get. The unified `{start, end}` and the JS-core
+      // `{fromByte, toByte}` are both end-EXCLUSIVE, so this maps 1:1.
+      range: options?.range
+        ? { fromByte: options.range.start, toByte: options.range.end }
+        : undefined,
     });
 
     // Translate the per-handle progress stream onto the RN-style callback,
@@ -114,9 +127,11 @@ export class JsBackend implements MediaCacheBackend {
     // Pass through to the JS engine — its `put()` already implements the
     // URL-less branch + request-defaults persistence + 3-tier resolver,
     // so this is a thin adapter that just widens `BackendPutOptions`
-    // back to the engine's `CacheRequestOptions`. Any backend-only field
-    // additions land here without touching the engine.
-    return this._cache.put(url, data, options);
+    // back to the engine's `CacheRequestOptions`. `range` is a get-only
+    // fetch window (the engine's `put` ignores it and its `{start,end}`
+    // shape differs from the engine's `RangeRequest`), so drop it here.
+    const { range: _range, ...putOptions } = options ?? {};
+    return this._cache.put(url, data, putOptions);
   }
 
   has(key: string): Promise<boolean> {
@@ -251,6 +266,118 @@ export class JsBackend implements MediaCacheBackend {
 
   createVideoSource(key: string, url: string): BackendVideoSource {
     return { uri: url };
+  }
+
+  async readRange(
+    key: string,
+    start: number,
+    end: number,
+  ): Promise<ArrayBuffer | null> {
+    if (start < 0 || !(end > start)) {
+      throw new Error(
+        `JsBackend.readRange: invalid range [${start}, ${end}) — need 0 <= start < end`,
+      );
+    }
+    // Layer-1 offset read over the composite entry — the JS-core equivalent of
+    // the native `readBlocking(key, start, end)` cross-mode read.
+    return this._cache.composite(key).readChunk(start, end - start);
+  }
+
+  composite(parentKey: string): BackendCompositeEntry {
+    const members = this._cache.composite(parentKey).members();
+    return {
+      parentKey,
+      async write(
+        memberId: string,
+        data: ArrayBuffer | Uint8Array,
+        ttlSec?: number,
+      ): Promise<void> {
+        const buf =
+          data instanceof ArrayBuffer
+            ? data
+            : (data.buffer.slice(
+                data.byteOffset,
+                data.byteOffset + data.byteLength,
+              ) as ArrayBuffer);
+        // `-1` is the cross-binding "inherit default" sentinel — treat it (and
+        // omitted) as "no per-member TTL" so the parent/class TTL applies.
+        await members.write(
+          memberId,
+          buf,
+          ttlSec !== undefined && ttlSec >= 0 ? { ttl: ttlSec } : undefined,
+        );
+      },
+      read: (memberId: string) => members.read(memberId),
+      has: (memberId: string) => members.has(memberId),
+      async list(): Promise<BackendCompositeMemberInfo[]> {
+        // JS-core member info is already `{id, size, present}` — pass through.
+        return members.list();
+      },
+      evict: (memberId: string) => members.evict(memberId),
+    };
+  }
+
+  async createVideoMemberStore(
+    config?: BackendVideoMemberStoreConfig,
+  ): Promise<BackendVideoMemberStore> {
+    const options: CompositeOptions = {
+      strategy: config?.strategy,
+      headers: config?.headers,
+      includeQueryString: config?.includeQueryString,
+      manifestTtl: config?.manifestTtl,
+      segmentTtl: config?.segmentTtl,
+      keyTtl: config?.keyTtl,
+      storageMode: config?.storageMode,
+      segmentSize: config?.segmentSize,
+      resolveSignedUrl: config?.resolveSignedUrl,
+    };
+    const store = new CoreVideoMemberStore({
+      cache: this._cache,
+      format: config?.format,
+      options,
+    });
+    const toRange = (r?: BackendByteRange) =>
+      r ? { start: r.start, end: r.end } : undefined;
+    const toBuf = (data: ArrayBuffer | Uint8Array): ArrayBuffer =>
+      data instanceof ArrayBuffer
+        ? data
+        : (data.buffer.slice(
+            data.byteOffset,
+            data.byteOffset + data.byteLength,
+          ) as ArrayBuffer);
+    return {
+      async note(url: string, isManifest = false): Promise<void> {
+        store.note(url, isManifest);
+      },
+      async getParentKey(): Promise<string> {
+        return store.parentKey ?? "";
+      },
+      async memberId(url: string, range?: BackendByteRange): Promise<string> {
+        return store.memberId(url, toRange(range));
+      },
+      read: (url: string, range?: BackendByteRange) =>
+        store.read(url, toRange(range)),
+      async write(
+        url: string,
+        data: ArrayBuffer | Uint8Array,
+        kind: BackendMemberKind = "segment",
+        range?: BackendByteRange,
+      ): Promise<void> {
+        await store.write(url, toBuf(data), kind, toRange(range));
+      },
+      fetchThrough: (
+        url: string,
+        kind: BackendMemberKind = "segment",
+        range?: BackendByteRange,
+      ) => store.fetchThrough(url, kind, { range: toRange(range) }),
+      signUrl: (url: string, forceRefresh = false) =>
+        store.signUrl(url, forceRefresh),
+      async invalidateSignedUrl(url: string): Promise<void> {
+        store.invalidateSignedUrl(url);
+      },
+      // No native handle to release on the JS engine — the store is GC'd.
+      async close(): Promise<void> {},
+    };
   }
 
   async destroy(): Promise<void> {

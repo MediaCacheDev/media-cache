@@ -82,11 +82,43 @@ type WriteBytesJSI = (
   options: Record<string, unknown>,
 ) => string;
 
+/**
+ * Synchronous JSI host fn for a byte-range read. Returns an `ArrayBuffer`
+ * (spanning segments) or `null` when the range isn't fully present. The
+ * new-arch zero-copy counterpart of the base64 `nm.readRange` bridge fallback.
+ */
+type ReadRangeJSI = (
+  instanceId: number,
+  key: string,
+  start: number,
+  end: number,
+) => ArrayBuffer | null;
+/** Synchronous JSI host fn reading a composite member's bytes (or `null`). */
+type CompositeReadJSI = (
+  instanceId: number,
+  parentKey: string,
+  memberId: string,
+) => ArrayBuffer | null;
+/** Synchronous JSI host fn writing a composite member's bytes (zero-copy). */
+type CompositeWriteJSI = (
+  instanceId: number,
+  parentKey: string,
+  memberId: string,
+  data: ArrayBuffer,
+  ttlSec: number,
+) => void;
+
 declare global {
   // eslint-disable-next-line no-var
   var __mc_readBytes: ReadBytesJSI | undefined;
   // eslint-disable-next-line no-var
   var __mc_writeBytes: WriteBytesJSI | undefined;
+  // eslint-disable-next-line no-var
+  var __mc_readRange: ReadRangeJSI | undefined;
+  // eslint-disable-next-line no-var
+  var __mc_compositeReadMember: CompositeReadJSI | undefined;
+  // eslint-disable-next-line no-var
+  var __mc_compositeWriteMember: CompositeWriteJSI | undefined;
 }
 
 interface InstallableNativeModule {
@@ -223,4 +255,93 @@ export async function readCachedBytes(
     );
   }
   return res.arrayBuffer();
+}
+
+/** Bridge fallback for a byte-range read: base64 bytes (or `""` when absent). */
+export type RangeBridgeReader = (
+  key: string,
+  start: number,
+  end: number,
+) => Promise<string>;
+
+/**
+ * Read a byte range `[start,end)` into an `ArrayBuffer` via the two-tier
+ * dispatch (JSI `__mc_readRange` zero-copy fast path → base64 bridge fallback).
+ * Returns `null` when the range isn't fully present. Mirrors
+ * {@link readCachedBytes} for whole-entry reads.
+ */
+export async function readRangeBytes(
+  instanceId: number,
+  key: string,
+  start: number,
+  end: number,
+  bridge?: RangeBridgeReader,
+): Promise<ArrayBuffer | null> {
+  if (typeof globalThis.__mc_readRange === 'function') {
+    return globalThis.__mc_readRange(instanceId, key, start, end);
+  }
+  if (bridge) {
+    const b64 = await bridge(key, start, end);
+    return b64 ? base64ToArrayBuffer(b64) : null;
+  }
+  return null;
+}
+
+/** Bridge fallback for a composite member read: base64 bytes (`""` = absent). */
+export type CompositeReadBridge = (
+  parentKey: string,
+  memberId: string,
+) => Promise<string>;
+/** Bridge fallback for a composite member write: base64-encoded bytes. */
+export type CompositeWriteBridge = (
+  parentKey: string,
+  memberId: string,
+  dataBase64: string,
+  ttlSec: number,
+) => Promise<void>;
+
+/**
+ * Read a composite member's bytes via JSI `__mc_compositeReadMember` (zero-copy)
+ * or the base64 bridge fallback. Returns `null` when not fully present.
+ */
+export async function compositeReadBytes(
+  instanceId: number,
+  parentKey: string,
+  memberId: string,
+  bridge?: CompositeReadBridge,
+): Promise<ArrayBuffer | null> {
+  if (typeof globalThis.__mc_compositeReadMember === 'function') {
+    return globalThis.__mc_compositeReadMember(instanceId, parentKey, memberId);
+  }
+  if (bridge) {
+    const b64 = await bridge(parentKey, memberId);
+    return b64 ? base64ToArrayBuffer(b64) : null;
+  }
+  return null;
+}
+
+/**
+ * Write a composite member's bytes via JSI `__mc_compositeWriteMember`
+ * (zero-copy) or the base64 bridge fallback.
+ */
+export async function compositeWriteBytes(
+  instanceId: number,
+  parentKey: string,
+  memberId: string,
+  data: ArrayBuffer,
+  ttlSec: number,
+  encodeBase64: (bytes: Uint8Array) => string,
+  bridge?: CompositeWriteBridge,
+): Promise<void> {
+  if (typeof globalThis.__mc_compositeWriteMember === 'function') {
+    globalThis.__mc_compositeWriteMember(instanceId, parentKey, memberId, data, ttlSec);
+    return;
+  }
+  if (bridge) {
+    await bridge(parentKey, memberId, encodeBase64(new Uint8Array(data)), ttlSec);
+    return;
+  }
+  throw new Error(
+    `[media-cache] composite write unavailable for member "${memberId}" — no JSI host fn and no bridge`,
+  );
 }

@@ -176,7 +176,9 @@ object NativeBridge {
         pinned: Int,
         includeQueryString: Int,
         retryConfigJson: String?,
-        priority: Int
+        priority: Int,
+        rangeStart: Long,
+        rangeEnd: Long
     ): String
     external fun has(ptr: Long, key: String): Boolean
 
@@ -296,4 +298,41 @@ object NativeBridge {
     external fun hasCachePluginFactory(typeName: String): Boolean
     // Dispose a handle that was never consumed by createCacheWithHttp().
     external fun destroyCachePluginHandle(handle: Long)
+
+    // ── Composite members (one cache entry, many parts) ────────────────
+    external fun compositeWriteMember(
+        ptr: Long, parentKey: String, memberId: String, data: ByteArray, ttlSec: Long
+    )
+    external fun compositeReadMember(ptr: Long, parentKey: String, memberId: String): ByteArray?
+    external fun compositeHasMember(ptr: Long, parentKey: String, memberId: String): Boolean
+    /** JSON array of `{id, offset, len, present}`. */
+    external fun compositeListMembers(ptr: Long, parentKey: String): String
+    external fun compositeEvictMember(ptr: Long, parentKey: String, memberId: String)
+    external fun compositeByteRangeMemberId(url: String, start: Long, end: Long): String
+
+    // ── VideoMemberStore (per-video) ───────────────────────────────────
+    // `resolver` is a [SignedUrlResolver] (or null to inherit the cache-level
+    // resolver). Returns an opaque native handle; release with
+    // [destroyVideoMemberStore] BEFORE destroying the owning cache.
+    external fun createVideoMemberStore(
+        ptr: Long, strategy: Int, resolver: Any?,
+        manifestTtl: Long, segmentTtl: Long, keyTtl: Long,
+        headerKeys: Array<String>, headerValues: Array<String>,
+        includeQueryString: Int, storageMode: String?, segmentSize: Long,
+        format: String?
+    ): Long
+    external fun destroyVideoMemberStore(storePtr: Long)
+    external fun videoMemberNote(storePtr: Long, url: String, isManifest: Boolean)
+    external fun videoMemberParentKey(storePtr: Long): String
+    external fun videoMemberId(storePtr: Long, url: String, rangeStart: Long, rangeEnd: Long): String
+    external fun videoMemberRead(storePtr: Long, url: String, rangeStart: Long, rangeEnd: Long): ByteArray?
+    external fun videoMemberWrite(
+        storePtr: Long, url: String, data: ByteArray, kind: Int, rangeStart: Long, rangeEnd: Long
+    )
+    /** Returns null on a cache-only miss / network error. */
+    external fun videoMemberFetchThrough(
+        storePtr: Long, url: String, kind: Int, rangeStart: Long, rangeEnd: Long
+    ): ByteArray?
+    external fun videoMemberSignUrl(storePtr: Long, url: String, forceRefresh: Boolean): String
+    external fun videoMemberInvalidateSignedUrl(storePtr: Long, url: String)
 }

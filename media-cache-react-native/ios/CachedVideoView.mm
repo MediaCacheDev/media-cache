@@ -6,7 +6,7 @@
 #import <React/UIView+React.h>
 #import <React/RCTEventDispatcher.h>
 #import <React/RCTUIManager.h>
-#import "CachedVideoResourceLoader.h"
+#import <MediaCacheKit/MediaCacheKit-Swift.h>
 #include <CMediaCache/mediacache/media_cache.h>
 #include <CMediaCache/URLSessionPlatformHttp.h>
 
@@ -14,6 +14,7 @@
 
 @interface MediaCacheModule : NSObject
 + (mediacache::MediaCache*)sharedCacheForInstanceId:(int)instanceId;
++ (MCKitCache *)sharedKitForInstanceId:(int)instanceId;
 @end
 
 @interface CachedVideoView : UIView
@@ -26,14 +27,19 @@
 @property (nonatomic, copy) RCTDirectEventBlock onCacheProgress;
 @property (nonatomic, copy) RCTDirectEventBlock onEnd;
 @property (nonatomic, copy) RCTDirectEventBlock onPlaybackStateChanged;
-@property (nonatomic, assign) mediacache::MediaCache* ownedCache;
+// SDK facade for a view-owned fallback cache (used only when no cacheInstanceId
+// is supplied). Owns its native cache; released on teardown.
+@property (nonatomic, strong) MCKitCache *ownedKit;
 // Cache backing the active stream session (null in "file" mode) + its key,
 // used to poll buffered byte ranges for the cache-progress push event.
 @property (nonatomic, assign) mediacache::MediaCache* streamCache;
 @property (nonatomic, copy) NSString *streamKey;
 @property (nonatomic, assign) BOOL reportCacheProgress;
 @property (nonatomic, assign) long long lastCachedBytes;
-@property (nonatomic, strong) CachedVideoResourceLoader *resourceLoader;
+// SDK facade that produced the active player item + whether it's HLS, so
+// teardown can balance the refcounted HLS proxy acquire.
+@property (nonatomic, strong) MCKitCache *streamKit;
+@property (nonatomic, assign) BOOL streamIsHLS;
 @property (nonatomic, assign) int cacheInstanceId;
 @property (nonatomic, strong) NSDictionary *pendingSource;
 @property (nonatomic, assign) BOOL cacheInstanceIdSet;
@@ -59,7 +65,9 @@
     if (self) {
         self.backgroundColor = [UIColor blackColor];
         _cacheInstanceId = 0;
-        _ownedCache = nullptr;
+        _ownedKit = nil;
+        _streamKit = nil;
+        _streamIsHLS = NO;
         _cacheInstanceIdSet = NO;
         _pendingSource = nil;
         _isPaused = YES;
@@ -123,23 +131,29 @@
        streamOptionsJson:(NSString *)streamOptionsJson evictionGranularity:(NSString *)evictionGranularity {
     [self tearDown];
 
-    AVURLAsset *asset;
+    AVPlayerItem *item = nil;
     if ([_playbackMode isEqualToString:@"file"]) {
         // Download-then-play: `url` is an already-cached local file. Play it
-        // directly — no resource-loader delegate / mediacache scheme.
+        // directly — no cache routing.
         NSURL *fileURL = [url hasPrefix:@"file:"]
             ? [NSURL URLWithString:url]
             : [NSURL fileURLWithPath:url];
-        asset = [AVURLAsset URLAssetWithURL:fileURL options:nil];
+        AVURLAsset *asset = [AVURLAsset URLAssetWithURL:fileURL options:nil];
+        item = [AVPlayerItem playerItemWithAsset:asset];
         _streamCache = nullptr;
         _streamKey = nil;
     } else {
-        mediacache::MediaCache* cache = nullptr;
+        // SDK-owns model (Android parity): borrow the shared MediaCacheKit facade
+        // for this instance (or build a view-owned fallback), then let the SDK
+        // create the AVPlayerItem — progressive via the resource loader, HLS via
+        // the local proxy + per-video VideoMemberStore. This is what gives RN iOS
+        // an HLS path on both the old and new RN architectures.
+        MCKitCache *kit = nil;
         if (_cacheInstanceId > 0) {
-            cache = [MediaCacheModule sharedCacheForInstanceId:_cacheInstanceId];
+            kit = [MediaCacheModule sharedKitForInstanceId:_cacheInstanceId];
         }
 
-        if (!cache) {
+        if (!kit) {
             NSString *basePath = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES)
                                   firstObject];
             basePath = [basePath stringByAppendingPathComponent:@"mediacache_video"];
@@ -152,13 +166,11 @@
             cfg.basePath = basePath.UTF8String;
             cfg.maxCacheSize = 500 * 1024 * 1024;
             cfg.http = mediacache::createURLSessionHttp();
-            cache = new mediacache::MediaCache(cfg);
-            _ownedCache = cache;
+            auto* c = new mediacache::MediaCache(cfg);
+            _ownedKit = [[MCKitCache alloc] initWithAdoptingHandle:c
+                                                   defaultStrategy:static_cast<int32_t>(cfg.defaultStrategy)];
+            kit = _ownedKit;
         }
-
-        int prefetch = [strategy isEqualToString:@"full"]
-            ? static_cast<int>(mediacache::DownloadMode::Full)
-            : static_cast<int>(mediacache::DownloadMode::Progressive);
 
         int cacheStrat = 0;
         if ([cacheStrategyStr isEqualToString:@"network-first"]) cacheStrat = 1;
@@ -167,43 +179,25 @@
         else if ([cacheStrategyStr isEqualToString:@"network-only"]) cacheStrat = 4;
 
         NSURL *originalURL = [NSURL URLWithString:url];
+        // DASH isn't supported on iOS; only HLS playlists go the proxy route.
+        // Strip query/fragment before sniffing the extension (signed URLs).
+        NSString *ext = originalURL.pathExtension.lowercaseString;
+        BOOL isHLS = [ext isEqualToString:@"m3u8"] || [ext isEqualToString:@"m3u"];
 
-        NSURLComponents *components = [NSURLComponents componentsWithURL:originalURL resolvingAgainstBaseURL:NO];
-        components.scheme = @"mediacache";
-        NSURL *customURL = components.URL;
+        item = [kit makePlayerItemForURL:originalURL
+                                     key:key
+                                   isHLS:isHLS
+                                strategy:static_cast<int32_t>(cacheStrat)
+                            downloadMode:strategy
+                     evictionGranularity:evictionGranularity
+                             optionsJSON:streamOptionsJson];
 
-        _resourceLoader = [[CachedVideoResourceLoader alloc] initWithCache:cache
-                                                                       key:key
-                                                               originalURL:originalURL
-                                                          downloadMode:prefetch
-                                                             cacheStrategy:cacheStrat
-                                                         streamOptionsJson:streamOptionsJson
-                                                       evictionGranularity:evictionGranularity];
-
-        asset = [AVURLAsset URLAssetWithURL:customURL options:nil];
-        dispatch_queue_t loaderQueue = dispatch_queue_create("com.mediacache.rn.videoloader", DISPATCH_QUEUE_SERIAL);
-        [asset.resourceLoader setDelegate:_resourceLoader queue:loaderQueue];
-        // Retain so the time observer can poll buffered byte ranges for the
-        // cache-progress push event.
-        _streamCache = cache;
+        // Retain for teardown (proxy refcount balance) + cache-progress polling.
+        _streamKit = kit;
+        _streamIsHLS = isHLS;
+        _streamCache = (mediacache::MediaCache*)[kit cppHandle];
         _streamKey = key;
         _lastCachedBytes = -1;
-    }
-
-    AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:asset];
-
-    // Sliding fetch-ahead window: map `fetchAheadSeconds` (seconds) from the
-    // stream-options bundle onto AVPlayer's forward buffer. 0/unset leaves
-    // AVPlayer's automatic default.
-    if (streamOptionsJson.length > 0) {
-        NSData *d = [streamOptionsJson dataUsingEncoding:NSUTF8StringEncoding];
-        id obj = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
-        if ([obj isKindOfClass:[NSDictionary class]]) {
-            NSNumber *fas = ((NSDictionary *)obj)[@"fetchAheadSeconds"];
-            if ([fas isKindOfClass:[NSNumber class]] && fas.doubleValue > 0) {
-                item.preferredForwardBufferDuration = (NSTimeInterval)fas.doubleValue;
-            }
-        }
     }
 
     _player = [AVPlayer playerWithPlayerItem:item];
@@ -390,11 +384,17 @@
     [_playerLayer removeFromSuperlayer];
     _playerLayer = nil;
     _player = nil;
-    _resourceLoader = nil;
+    // Balance the refcounted HLS proxy acquire from makePlayerItem (no-op for
+    // progressive). Release the proxy *before* dropping cache refs so the proxy
+    // singleton can't outlive a view-owned cache.
+    if (_streamIsHLS) { [_streamKit releaseHlsProxy]; }
+    _streamKit = nil;
+    _streamIsHLS = NO;
     _streamCache = nullptr;
     _streamKey = nil;
     _lastCachedBytes = -1;
-    if (_ownedCache) { delete _ownedCache; _ownedCache = nullptr; }
+    // Dropping the facade frees the view-owned fallback cache (SDK-owns).
+    _ownedKit = nil;
 }
 
 - (void)removeFromSuperview {

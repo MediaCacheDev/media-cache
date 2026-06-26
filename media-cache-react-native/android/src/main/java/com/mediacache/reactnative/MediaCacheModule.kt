@@ -9,6 +9,7 @@ import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.bridge.ReadableType
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import com.mediacache.ByteRange
 import com.mediacache.CacheConfig
 import com.mediacache.CacheStrategy
 import com.mediacache.DecayEvictionConfig
@@ -97,6 +98,17 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     private val instanceSessions = mutableMapOf<Int, MutableMap<Int, Long>>()
     private var nextListenerId = 1
     private var nextSessionId = 1
+
+    // ── Per-video member stores (stateful handles) + signed-URL round-trip ──
+    private val videoStores = java.util.concurrent.ConcurrentHashMap<Int, com.mediacache.VideoMemberStore>()
+    private val videoStoreInstance = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+    private val nextVideoStoreId = java.util.concurrent.atomic.AtomicInteger(1)
+
+    /** A reply pushed by JS for a parked native resolver call. */
+    private data class SignedUrlReply(val url: String?, val expiresAt: Long, val failed: Boolean)
+    private val pendingSignedUrls =
+        java.util.concurrent.ConcurrentHashMap<Int, java.util.concurrent.ArrayBlockingQueue<SignedUrlReply>>()
+    private val nextSignedUrlRequestId = java.util.concurrent.atomic.AtomicInteger(1)
 
     private val executor: ExecutorService = Executors.newCachedThreadPool()
 
@@ -356,6 +368,15 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     try { nativeUnregisterInstance(id) } catch (_: Throwable) {}
                 }
                 instanceSessions.remove(id)?.values?.forEach { NativeBridge.destroySession(it) }
+                // Release any per-video member stores owned by this instance
+                // BEFORE the cache pointer is freed — they borrow its storage.
+                videoStoreInstance.entries
+                    .filter { it.value == id }
+                    .map { it.key }
+                    .forEach { storeId ->
+                        videoStoreInstance.remove(storeId)
+                        videoStores.remove(storeId)?.let { try { it.close() } catch (_: Throwable) {} }
+                    }
                 sharedInstances.remove(id)
                 instances.remove(id)?.let { cache ->
                     val ptr = cache.getNativePtr()
@@ -424,6 +445,14 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                             DownloadPriority.NORMAL
                         }
                     } else DownloadPriority.NORMAL,
+                    // Byte-range slice get (end EXCLUSIVE). Both keys must be
+                    // present; mirrors the iOS/JS `range` → rangeStart/rangeEnd.
+                    range = if (options.hasKey("rangeStart") && options.hasKey("rangeEnd")) {
+                        ByteRange(
+                            options.getDouble("rangeStart").toLong(),
+                            options.getDouble("rangeEnd").toLong(),
+                        )
+                    } else null,
                 )
                 val result = getInstance(instanceId.toInt()).getBlocking(url, opts)
                 if (result == null) {
@@ -483,6 +512,360 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 }
             } catch (e: Exception) {
                 promise.reject("READ_BYTES_ERROR", e.message, e)
+            }
+        }
+    }
+
+    // ── Byte-range read + composite members (base64 bridge fallback) ─────
+    // Back the old-arch path of `cache.readRange` / `cache.composite(...)`.
+    // The new-arch zero-copy fast path is the JSI host fns; JS prefers those
+    // and only falls through to these when the host fns aren't installed.
+
+    @ReactMethod
+    override fun readRange(instanceId: Double, key: String, start: Double, end: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.reject("READ_RANGE_ERROR", "Invalid instance")
+                    return@execute
+                }
+                // Canonical cross-mode read (spans segments in Segmented mode).
+                // `null` → "" so JS maps it to null (no implicit network fetch).
+                val bytes = cache.readRange(key, start.toLong(), end.toLong())
+                if (bytes == null || bytes.isEmpty()) {
+                    promise.resolve("")
+                } else {
+                    promise.resolve(android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+                }
+            } catch (e: Exception) {
+                promise.reject("READ_RANGE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun compositeWriteMember(instanceId: Double, parentKey: String, memberId: String, dataBase64: String, ttlSec: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.reject("COMPOSITE_ERROR", "Invalid instance")
+                    return@execute
+                }
+                val bytes = android.util.Base64.decode(dataBase64, android.util.Base64.DEFAULT)
+                cache.composite(parentKey).write(memberId, bytes, ttlSec.toLong())
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("COMPOSITE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun compositeReadMember(instanceId: Double, parentKey: String, memberId: String, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.reject("COMPOSITE_ERROR", "Invalid instance")
+                    return@execute
+                }
+                val bytes = cache.composite(parentKey).read(memberId)
+                if (bytes == null || bytes.isEmpty()) {
+                    promise.resolve("")
+                } else {
+                    promise.resolve(android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+                }
+            } catch (e: Exception) {
+                promise.reject("COMPOSITE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun compositeHasMember(instanceId: Double, parentKey: String, memberId: String, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.resolve(false)
+                    return@execute
+                }
+                promise.resolve(cache.composite(parentKey).has(memberId))
+            } catch (e: Exception) {
+                promise.reject("COMPOSITE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun compositeListMembers(instanceId: Double, parentKey: String, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.resolve(Arguments.createArray())
+                    return@execute
+                }
+                val out = Arguments.createArray()
+                for (m in cache.composite(parentKey).list()) {
+                    val map = Arguments.createMap()
+                    map.putString("id", m.id)
+                    map.putDouble("offset", m.offset.toDouble())
+                    map.putDouble("length", m.length.toDouble())
+                    map.putBoolean("present", m.present)
+                    out.pushMap(map)
+                }
+                promise.resolve(out)
+            } catch (e: Exception) {
+                promise.reject("COMPOSITE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun compositeEvictMember(instanceId: Double, parentKey: String, memberId: String, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.reject("COMPOSITE_ERROR", "Invalid instance")
+                    return@execute
+                }
+                cache.composite(parentKey).evict(memberId)
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("COMPOSITE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    // ── Per-video member store ──────────────────────────────────────────
+
+    /** `(rangeStart, rangeEnd)` → [ByteRange] or null when `rangeStart < 0`. */
+    private fun rangeFromArgs(rangeStart: Double, rangeEnd: Double): ByteRange? {
+        if (rangeStart < 0) return null
+        return ByteRange(rangeStart.toLong(), rangeEnd.toLong())
+    }
+
+    @ReactMethod
+    override fun createVideoMemberStore(instanceId: Double, config: ReadableMap, promise: Promise) {
+        executor.execute {
+            try {
+                val instId = instanceId.toInt()
+                val cache = instances[instId]
+                if (cache == null) {
+                    promise.reject("VMS_ERROR", "Invalid instance")
+                    return@execute
+                }
+
+                val headers = mutableMapOf<String, String>()
+                if (config.hasKey("headerKeys") && config.hasKey("headerValues")) {
+                    val keys = config.getArray("headerKeys")
+                    val values = config.getArray("headerValues")
+                    if (keys != null && values != null) {
+                        val n = minOf(keys.size(), values.size())
+                        for (i in 0 until n) headers[keys.getString(i) ?: ""] = values.getString(i) ?: ""
+                    }
+                }
+
+                // Reserve the id BEFORE the resolver is built so the round-trip
+                // event can carry it (the resolver only fires after creation).
+                val storeId = nextVideoStoreId.getAndIncrement()
+
+                val resolver: com.mediacache.SignedUrlResolver? =
+                    if (config.hasKey("hasResolver") && config.getBoolean("hasResolver")) {
+                        com.mediacache.SignedUrlResolver { key -> resolveSignedUrlViaJs(instId, storeId, key) }
+                    } else null
+
+                val vmsConfig = com.mediacache.VideoMemberStoreConfig(
+                    strategy = CacheStrategy.entries.getOrElse(
+                        if (config.hasKey("strategy")) config.getInt("strategy") else 0,
+                    ) { CacheStrategy.CACHE_FIRST },
+                    manifestTtl = if (config.hasKey("manifestTtl")) config.getDouble("manifestTtl").toLong().takeIf { it >= 0 } else null,
+                    segmentTtl = if (config.hasKey("segmentTtl")) config.getDouble("segmentTtl").toLong().takeIf { it >= 0 } else null,
+                    keyTtl = if (config.hasKey("keyTtl")) config.getDouble("keyTtl").toLong().takeIf { it >= 0 } else null,
+                    headers = headers,
+                    includeQueryString = if (config.hasKey("includeQueryString")) config.getBoolean("includeQueryString") else true,
+                    storageMode = if (config.hasKey("storageMode")) config.getString("storageMode") else null,
+                    segmentSize = if (config.hasKey("segmentSize")) config.getDouble("segmentSize").toLong() else 0L,
+                    format = if (config.hasKey("format")) config.getString("format") else null,
+                    resolveSignedUrl = resolver,
+                )
+
+                val store = cache.createVideoMemberStore(vmsConfig)
+                videoStores[storeId] = store
+                videoStoreInstance[storeId] = instId
+                promise.resolve(storeId.toDouble())
+            } catch (e: Exception) {
+                promise.reject("VMS_ERROR", e.message, e)
+            }
+        }
+    }
+
+    /**
+     * Native resolver round-trip: emit `MediaCacheSignedUrlRequest` and park the
+     * (executor) fetch thread until JS replies via `resolveSignedUrlReply` /
+     * `resolveSignedUrlReplyError`. Degrades to the original key (unsigned) on a
+     * missing listener / timeout / error so the fetch can still proceed.
+     */
+    private fun resolveSignedUrlViaJs(instanceId: Int, storeId: Int, key: String): com.mediacache.SignedUrlResult {
+        val requestId = nextSignedUrlRequestId.getAndIncrement()
+        val queue = java.util.concurrent.ArrayBlockingQueue<SignedUrlReply>(1)
+        pendingSignedUrls[requestId] = queue
+        try {
+            val params = Arguments.createMap().apply {
+                putInt("instanceId", instanceId)
+                putInt("storeId", storeId)
+                putInt("requestId", requestId)
+                putString("key", key)
+            }
+            try {
+                reactApplicationContext
+                    .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                    .emit("MediaCacheSignedUrlRequest", params)
+            } catch (_: Exception) {
+                return com.mediacache.SignedUrlResult(key)
+            }
+            val reply = queue.poll(30, java.util.concurrent.TimeUnit.SECONDS)
+            return if (reply == null || reply.failed || reply.url == null) {
+                com.mediacache.SignedUrlResult(key)
+            } else {
+                com.mediacache.SignedUrlResult(reply.url, reply.expiresAt)
+            }
+        } finally {
+            pendingSignedUrls.remove(requestId)
+        }
+    }
+
+    @ReactMethod
+    override fun resolveSignedUrlReply(instanceId: Double, requestId: Double, url: String, expiresAtMs: Double) {
+        pendingSignedUrls[requestId.toInt()]?.offer(SignedUrlReply(url, expiresAtMs.toLong(), false))
+    }
+
+    @ReactMethod
+    override fun resolveSignedUrlReplyError(instanceId: Double, requestId: Double, message: String) {
+        pendingSignedUrls[requestId.toInt()]?.offer(SignedUrlReply(null, 0L, true))
+    }
+
+    @ReactMethod
+    override fun destroyVideoMemberStore(instanceId: Double, storeId: Double, promise: Promise) {
+        executor.execute {
+            val id = storeId.toInt()
+            videoStoreInstance.remove(id)
+            videoStores.remove(id)?.let { try { it.close() } catch (_: Throwable) {} }
+            promise.resolve(null)
+        }
+    }
+
+    @ReactMethod
+    override fun videoMemberNote(instanceId: Double, storeId: Double, url: String, isManifest: Boolean, promise: Promise) {
+        executor.execute {
+            try {
+                val store = videoStores[storeId.toInt()] ?: return@execute promise.reject("VMS_ERROR", "Invalid store")
+                store.note(url, isManifest)
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("VMS_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun videoMemberParentKey(instanceId: Double, storeId: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val store = videoStores[storeId.toInt()] ?: return@execute promise.resolve("")
+                promise.resolve(store.parentKey)
+            } catch (e: Exception) {
+                promise.reject("VMS_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun videoMemberMemberId(instanceId: Double, storeId: Double, url: String, rangeStart: Double, rangeEnd: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val store = videoStores[storeId.toInt()] ?: return@execute promise.resolve("")
+                promise.resolve(store.memberId(url, rangeFromArgs(rangeStart, rangeEnd)))
+            } catch (e: Exception) {
+                promise.reject("VMS_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun videoMemberRead(instanceId: Double, storeId: Double, url: String, rangeStart: Double, rangeEnd: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val store = videoStores[storeId.toInt()] ?: return@execute promise.resolve("")
+                val bytes = store.read(url, rangeFromArgs(rangeStart, rangeEnd))
+                if (bytes == null || bytes.isEmpty()) {
+                    promise.resolve("")
+                } else {
+                    promise.resolve(android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+                }
+            } catch (e: Exception) {
+                promise.reject("VMS_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun videoMemberWrite(instanceId: Double, storeId: Double, url: String, dataBase64: String, kind: Double, rangeStart: Double, rangeEnd: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val store = videoStores[storeId.toInt()] ?: return@execute promise.reject("VMS_ERROR", "Invalid store")
+                val bytes = android.util.Base64.decode(dataBase64, android.util.Base64.DEFAULT)
+                val memberKind = com.mediacache.MemberKind.entries.getOrElse(kind.toInt()) { com.mediacache.MemberKind.SEGMENT }
+                store.write(url, bytes, memberKind, rangeFromArgs(rangeStart, rangeEnd))
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("VMS_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun videoMemberFetchThrough(instanceId: Double, storeId: Double, url: String, kind: Double, rangeStart: Double, rangeEnd: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val store = videoStores[storeId.toInt()] ?: return@execute promise.reject("VMS_ERROR", "Invalid store")
+                val memberKind = com.mediacache.MemberKind.entries.getOrElse(kind.toInt()) { com.mediacache.MemberKind.SEGMENT }
+                val bytes = store.fetchThrough(url, memberKind, rangeFromArgs(rangeStart, rangeEnd))
+                if (bytes.isEmpty()) {
+                    promise.resolve("")
+                } else {
+                    promise.resolve(android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+                }
+            } catch (e: Exception) {
+                promise.reject("VMS_FETCH_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun videoMemberSignUrl(instanceId: Double, storeId: Double, url: String, forceRefresh: Boolean, promise: Promise) {
+        executor.execute {
+            try {
+                val store = videoStores[storeId.toInt()] ?: return@execute promise.resolve(url)
+                promise.resolve(store.signUrl(url, forceRefresh))
+            } catch (e: Exception) {
+                promise.reject("VMS_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun videoMemberInvalidateSignedUrl(instanceId: Double, storeId: Double, url: String, promise: Promise) {
+        executor.execute {
+            try {
+                videoStores[storeId.toInt()]?.invalidateSignedUrl(url)
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("VMS_ERROR", e.message, e)
             }
         }
     }

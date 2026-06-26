@@ -1017,6 +1017,10 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         if !isDownload {
             streamOptions = buildStreamingOptions(call.getObject("options") ?? [:])
         }
+        // Explicit format override (parity with Android `options.format` / RN): wins
+        // over URL-extension sniffing for signed manifest URLs with no extension.
+        // DASH isn't supported on iOS, so only `"hls"` is meaningful.
+        let formatOverride = (call.getObject("options")?["format"] as? String)?.lowercased()
         let muted = call.getBool("muted") ?? false
         let loop = call.getBool("loop") ?? false
         let volume = call.getDouble("volume") ?? 1.0
@@ -1033,7 +1037,13 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             }
 
             let cacheKey = url.absoluteString
-            let isHLS = url.pathExtension.lowercased() == "m3u8"
+            let isHLS: Bool
+            if let fmt = formatOverride, !fmt.isEmpty {
+                isHLS = fmt == "hls"
+            } else {
+                let ext = url.pathExtension.lowercased()
+                isHLS = ext == "m3u8" || ext == "m3u"
+            }
             let playerItem: AVPlayerItem
             if isDownload {
                 let fileSrc = localSrc ?? urlString

@@ -759,6 +759,12 @@ export interface CompositeMembers {
   has(memberId: string): Promise<boolean>;
   /** List all recorded members with size + presence. */
   list(): Promise<CompositeMemberInfo[]>;
+  /**
+   * Drop a member's bytes while RETAINING its slot record, so it becomes
+   * `present:false` (presence is derived from Layer-1 coverage). No-op when
+   * the member was never recorded. Mirrors the native C++ `evictMember`.
+   */
+  evict(memberId: string): Promise<void>;
 }
 
 /**

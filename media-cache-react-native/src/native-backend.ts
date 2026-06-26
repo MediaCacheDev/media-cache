@@ -9,6 +9,10 @@ import type {
   BackendCacheEvent,
   BackendEventType,
   BackendVideoSource,
+  BackendCompositeEntry,
+  BackendCompositeMemberInfo,
+  BackendVideoMemberStore,
+  BackendVideoMemberStoreConfig,
 } from "media-cache/react-native";
 import { MediaCache } from "./MediaCache";
 import type { MediaCacheConfig, EventType, CacheEvent } from "./types";
@@ -19,6 +23,7 @@ const BACKEND_TO_NATIVE_EVENT: Record<BackendEventType, EventType> = {
   downloadProgress: "downloadProgress",
   downloadCompleted: "downloadCompleted",
   downloadFailed: "downloadFailed",
+  downloadCancelled: "downloadCancelled",
   cacheHit: "cacheHit",
   cacheMiss: "cacheMiss",
   cacheStored: "cacheStored",
@@ -80,6 +85,8 @@ export class NativeBackend implements MediaCacheBackend {
         cacheKey: options?.cacheKey,
         pinned: options?.pinned,
         resolveSignedUrl: options?.resolveSignedUrl,
+        // Byte-range slice get (end EXCLUSIVE on both surfaces → 1:1 map).
+        range: options?.range,
       })
       .then(
         (r): BackendCachedMedia => ({
@@ -199,6 +206,54 @@ export class NativeBackend implements MediaCacheBackend {
 
   async getTotalSize(key: string): Promise<number> {
     return this._cache.getTotalSize(key);
+  }
+
+  async readRange(
+    key: string,
+    start: number,
+    end: number,
+  ): Promise<ArrayBuffer | null> {
+    return this._cache.readRange(key, start, end);
+  }
+
+  composite(parentKey: string): BackendCompositeEntry {
+    const entry = this._cache.composite(parentKey);
+    return {
+      parentKey: entry.parentKey,
+      write: (memberId, data, ttlSec) => entry.write(memberId, data, ttlSec),
+      read: (memberId) => entry.read(memberId),
+      has: (memberId) => entry.has(memberId),
+      // Normalize the richer native `{id, offset, length, present}` down to the
+      // unified `{id, size, present}` (offset is internal, never consumed).
+      list: async (): Promise<BackendCompositeMemberInfo[]> =>
+        (await entry.list()).map((m) => ({
+          id: m.id,
+          size: m.length,
+          present: m.present,
+        })),
+      evict: (memberId) => entry.evict(memberId),
+    };
+  }
+
+  async createVideoMemberStore(
+    config?: BackendVideoMemberStoreConfig,
+  ): Promise<BackendVideoMemberStore> {
+    // The native facade's `VideoMemberStore` is structurally the backend shape
+    // already (note/getParentKey/memberId/read/write/fetchThrough/signUrl/
+    // invalidateSignedUrl/close); it owns the native handle + the native→JS
+    // signed-URL resolver round-trip.
+    const store = await this._cache.createVideoMemberStore(config);
+    return {
+      note: (url, isManifest) => store.note(url, isManifest),
+      getParentKey: () => store.getParentKey(),
+      memberId: (url, range) => store.memberId(url, range),
+      read: (url, range) => store.read(url, range),
+      write: (url, data, kind, range) => store.write(url, data, kind, range),
+      fetchThrough: (url, kind, range) => store.fetchThrough(url, kind, range),
+      signUrl: (url, forceRefresh) => store.signUrl(url, forceRefresh),
+      invalidateSignedUrl: (url) => store.invalidateSignedUrl(url),
+      close: () => store.close(),
+    };
   }
 
   async destroy(): Promise<void> {

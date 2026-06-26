@@ -4498,6 +4498,16 @@ Member presence is **derived from `RangeStore` coverage** (no second source of
 truth), so evicting a chunk simply makes its member `present: false` and the
 player/consumer refetches.
 
+**Availability.** `cache.composite()` is a first-class API in the **JS core**
+(web, and the hybrid frameworks' web side) and the **C++ core** (`mc_composite_*`
+/ `mc_video_member_*` C-API, consumed by the iOS/Android SDKs). On native, it
+already powers HLS/DASH playback under the hood (the players stream through a
+`VideoMemberStore`). A **direct** `cache.composite()` binding for the hybrid
+frameworks' *native* side (React Native / Flutter / Ionic) is a planned
+follow-up — for adaptive video you don't need it (the native players use the
+store automatically); it's only for using composite entries as a general
+multi-part primitive directly from native framework code.
+
 ### `range` option — partial fetch for any asset
 
 `range` is a top-level, fetch-time-only option on `get`/`prefetch`/`stream`
@@ -4540,9 +4550,10 @@ A bare `get(manifestUrl)` caches only the manifest text — segments are fetched
 
 ## HLS & DASH Streaming
 
-MediaCache supports adaptive streaming formats (HLS, DASH) on all platforms through dedicated player adapters. Each adapter intercepts the player's network requests and routes them through the cache — no double-caching, no forking player repos.
+MediaCache supports adaptive streaming formats (HLS, DASH) on every platform. On **web** it ships dedicated player adapters (hls.js / dash.js / Shaka) that intercept the player's network requests and route them through the cache; on **native** (iOS/Android, and the hybrid frameworks' native side) the platform player (AVPlayer / ExoPlayer) streams through a `VideoMemberStore`-backed data source. Either way: no double-caching, no forking player repos.
 
-**One entry per video.** The web adapters store a whole video as a **single
+**One entry per video.** Both the web adapters and the native players store a
+whole video as a **single
 [composite entry](#composite-entries--byte-range-caching)** keyed by its
 master-manifest URL: the manifest, media playlists, encryption keys, and every
 segment of every variant are **members** under that one parent key. So you can
@@ -4625,12 +4636,44 @@ restart — same lifecycle as the standard `get()` download path.
 
 ### Mobile: Native Support
 
+Native HLS/DASH uses the **same "one entry per video" model as the web adapters**:
+a `VideoMemberStore` captures the master-manifest URL as the parent key and
+stores the manifest, media playlists, keys, and every segment as **members**
+under it — so a streamed video is one cache unit on native too (one
+`invalidate()`/`pin()`/measure, warm-↔-play interop, offline-after-watch), and
+shares the cross-platform `SignedUrlSession` (resolve-once / reuse-until-expiry /
+one free re-resolve on a *reused* 401/403).
+
 | Platform | HLS | DASH | How |
 |----------|-----|------|-----|
-| **Android** | Native | Native | ExoPlayer `HlsMediaSource` / `DashMediaSource` through `CacheDataSource` — each segment URL is cached automatically |
-| **iOS** | Native | Not supported by AVPlayer | Local HTTP proxy rewrites m3u8 URIs and caches every segment through `MediaCache` |
+| **Android** | Native | Native | ExoPlayer + `VideoMemberDataSource` (a media3 `DataSource`) — `DefaultMediaSourceFactory` auto-detects HLS vs DASH from the URI; every manifest/segment/key fetch routes through the per-video `VideoMemberStore` |
+| **iOS** | Native | Not supported by AVPlayer | Local HTTP proxy (`HlsProxyServer`) rewrites m3u8 URIs and routes every segment through the per-video `VideoMemberStore` |
 
-On Android, no additional configuration is needed — `cache.dataSourceFactory()` works transparently for HLS, DASH, and progressive streams.
+On Android, build the factory from the cache — `cache.videoMemberDataSourceFactory(VideoMemberStoreConfig(format = "hls" | "dash"))` — and hand it to `DefaultMediaSourceFactory`; for progressive streams `cache.dataSourceFactory()` is still the path. On iOS, `cache.playerItem(for: hlsURL)` (or `isHLS: true`) returns the proxy-backed `AVPlayerItem`.
+
+### Frameworks (React Native / Flutter / Ionic) — native vs web
+
+The framework video components act as the **control-plane**: on **native**
+(Android/iOS) they drive the platform player, which does the adaptive work
+through `VideoMemberStore`; on **web** they cover progressive playback only.
+
+| | React Native | Flutter | Ionic / Capacitor |
+|---|---|---|---|
+| **Native HLS** | ✅ `CachedVideoView` (ExoPlayer / AVPlayer) | ✅ `CachedVideoPlayer` | ✅ `<media-cache-player>` |
+| **Native DASH** | ✅ Android only | ✅ Android only | ✅ Android only |
+| **Web HLS/DASH** | ⚠️ manual JS adapters | N/A (no Flutter Web) | ⚠️ manual JS adapters |
+
+- **Format auto-detection (native).** All three sniff the URL extension
+  (`.m3u8`/`.m3u` → HLS, `.mpd` → DASH) and route the stream tier through
+  `VideoMemberStore`; iOS also honours an explicit `format: "hls"` hint for
+  signed manifest URLs that carry no extension. React Native works on **both**
+  the old and new architectures.
+- **Web adaptive is not auto-wired into the framework components.** On web the
+  RN (`CachedVideo`/`StreamingVideo`) and Ionic (`<media-cache-player>`)
+  components handle **progressive** video only (`get()` → blob, or `stream()` →
+  MSE/Service Worker). For HLS/DASH on web, integrate the JS adapters below
+  (`media-cache/hls` · `/dash` · `/shaka`) directly against your `cache`
+  instance — they are `VideoMemberStore`-backed and share the same one-entry-per-video model.
 
 ### iOS HLS Caching (Local Proxy)
 
@@ -4640,12 +4683,12 @@ AVFoundation's `AVAssetResourceLoaderDelegate` cannot serve HLS segment data dir
 
 1. When `playerItem(for:)` receives a `.m3u8` URL, it starts the proxy (if not already running) and returns an `AVPlayerItem` pointing to `http://127.0.0.1:PORT/playlist?url=<original>`
 2. AVPlayer requests the master playlist through the proxy, which fetches it from the origin and rewrites all URIs (variant streams, segments, keys, init segments) to point back to `localhost`
-3. Each segment request hits `MediaCache.get()` — cache-first, so repeated playback or scrubbing serves from disk instantly
+3. Each segment request goes through the video's **`VideoMemberStore`** — cache-first, stored as a member under the master-manifest parent key, so repeated playback or scrubbing serves from disk instantly and the whole video is one cache unit
 4. When the player is destroyed, the proxy reference count decrements; it shuts down when the last HLS player is released
 
 **What gets rewritten:** variant stream URIs (`#EXT-X-STREAM-INF`), segment URIs after `#EXTINF`, `#EXT-X-KEY` encryption keys, `#EXT-X-MAP` init segments, `#EXT-X-I-FRAME-STREAM-INF`, and `#EXT-X-SESSION-KEY`.
 
-**Deep cache integration:** Every segment goes through `MCNativeCache` with its original URL as the cache key. Eviction policies, strategies, metrics, events, signed URLs, pinning — all apply to HLS segments automatically, just like progressive files.
+**Deep cache integration:** Manifest, keys, and every segment are members of one composite entry keyed by the master-manifest URL. Eviction policies, strategies, metrics, events, signed URLs, pinning — all apply to the video as a unit, just like progressive files. React Native and Flutter iOS share this exact path: both now go through **MediaCacheKit** (via the `@objc` `MCKitCache` facade), so there is one tested HLS-proxy + resource-loader implementation across the native SDK and both hybrid frameworks (old and new RN architectures included).
 
 ```swift
 // Automatic — .m3u8 extension triggers the proxy path
@@ -7869,6 +7912,10 @@ The `DemoPluginCounters*` plugins in the test apps demonstrate this end-to-end a
 | **Video Streaming** | | | | | | | |
 | Strategy: `progressive` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Strategy: `full` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| **HLS** | Yes (hls.js / Shaka adapters) | Yes (`VideoMemberStore`) | Yes (local proxy) | Yes (`VideoMemberDataSource`) | Native yes; web via JS adapters | Native yes (Android + iOS) | Native yes; web via JS adapters |
+| **DASH** | Yes (dash.js / Shaka adapters) | Yes (`VideoMemberStore`) | No (AVPlayer has no DASH) | Yes (`VideoMemberDataSource`) | Native Android only; web via JS adapters | Native Android only | Native Android only; web via JS adapters |
+| One entry per video (`VideoMemberStore`) | Yes (composite entry) | Yes | Yes | Yes | Native (via SDK) | Native (via SDK) | Native (via SDK) |
+| Video byte-range `get({ range })` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Videos indexed in cache | Via `onMetadataUpdate` callback | `ensureIndexEntry` in C API | Via C API | Via C API | Via C API (NM) | Via native SDKs | Via SDK |
 | **`get()` Options** | | | | | | | |
 | `strategy` + `ttl` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |

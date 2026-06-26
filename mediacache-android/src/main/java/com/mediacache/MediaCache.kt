@@ -442,6 +442,16 @@ data class GetOptions(
      * [CacheConfig.retry] via shallow-merge in the native layer.
      */
     val retry: RetryConfig? = null,
+    /**
+     * Optional BYTE range for a slice get(), `[start, end)` with `end`
+     * EXCLUSIVE (matching [ByteRange]), mirroring the cross-platform top-level
+     * `range` option. When set, the get serves the slice from cached bytes,
+     * gap-fills the missing sub-ranges over a ranged HTTP request, and persists
+     * them under the same key — enabling offline / partial playback and section
+     * warming. Read the bytes back with [MediaCache.readRange] (spans segments).
+     * `null` (default) = whole-resource get.
+     */
+    val range: ByteRange? = null,
 ) {
     companion object {
         /**
@@ -800,7 +810,9 @@ class MediaCache private constructor(nativePtr: Long) {
             if (options.pinned) 1 else 0,
             when (options.includeQueryString) { null -> -1; true -> 1; false -> 0 },
             options.retry?.toJsonString(),
-            options.priority.value
+            options.priority.value,
+            options.range?.start ?: -1L,
+            options.range?.end ?: -1L
         ))
     }
 
@@ -972,6 +984,42 @@ class MediaCache private constructor(nativePtr: Long) {
             nativePtr, downloadMode, strategy,
             options, options?.evictionGranularity
         )
+    }
+
+    /**
+     * ExoPlayer `DataSource.Factory` for **adaptive streaming (HLS/DASH)** that
+     * routes every manifest, segment and key fetch through a single per-video
+     * [VideoMemberStore] — "one cache entry per video".
+     *
+     * ExoPlayer parses the manifest itself and pulls each URL through this one
+     * factory, so (unlike iOS) no local proxy or playlist rewriting is needed.
+     * The first manifest request anchors the store's parent key (master
+     * manifest); per-class TTLs, signed-URL resolution (resolve / reuse /
+     * re-sign + retry on 401/403) and offline replay all apply via the store.
+     *
+     * Usage — wrap with `DefaultMediaSourceFactory` (auto-detects HLS/DASH from
+     * the `MediaItem` URI) and **close the factory when the player is released**:
+     * ```
+     * val dsf = cache.videoMemberDataSourceFactory(
+     *     VideoMemberStoreConfig(strategy = CacheStrategy.CACHE_FIRST, format = "hls"))
+     * val player = ExoPlayer.Builder(ctx)
+     *     .setMediaSourceFactory(DefaultMediaSourceFactory(dsf))
+     *     .build()
+     * // ... later, when releasing the player:
+     * player.release(); dsf.close()
+     * ```
+     *
+     * A `null` [VideoMemberStoreConfig.resolveSignedUrl] inherits the cache-level
+     * resolver. Requires `media3-exoplayer-hls` / `media3-exoplayer-dash` on the
+     * classpath (declared by this SDK). One factory per video — the owned store
+     * anchors its parent key to the first manifest it sees.
+     */
+    @UnstableApi
+    fun videoMemberDataSourceFactory(
+        config: VideoMemberStoreConfig = VideoMemberStoreConfig()
+    ): VideoMemberDataSourceFactory {
+        checkNotDestroyed()
+        return VideoMemberDataSourceFactory(createVideoMemberStore(config))
     }
 
     // Query
@@ -1506,6 +1554,92 @@ class MediaCache private constructor(nativePtr: Long) {
         ttl: Long? = null
     ): Closeable = bind(imageView, url, GetOptions(strategy = strategy, ttl = ttl))
 
+    // ── Byte-range read ────────────────────────────────────────────────
+
+    /**
+     * Read a byte range `[start, end)` (end EXCLUSIVE) from a cached [key],
+     * spanning segments for chunked/segmented storage. The canonical way to
+     * read bytes written by a byte-range [get] (whose result `src` is empty for
+     * segmented keys). Returns `null` if the bytes are not fully present.
+     *
+     * Reads block on the calling thread — wrap in `withContext(Dispatchers.IO)`.
+     */
+    fun readRange(key: String, start: Long, end: Long): ByteArray? {
+        checkNotDestroyed()
+        val length = (end - start).toInt()
+        if (length <= 0) return null
+        val buf = ByteArray(length)
+        val n = NativeBridge.readBlocking(nativePtr, key, start, buf, 0, length)
+        return if (n >= 0) buf else null
+    }
+
+    // ── Composite members (one cache entry, many parts) ────────────────
+
+    /** Address the members of a composite entry (`one cache entry per video`). */
+    fun composite(parentKey: String): CompositeEntry {
+        checkNotDestroyed()
+        return CompositeEntry(this, parentKey)
+    }
+
+    internal fun compositeWrite(parentKey: String, memberId: String, data: ByteArray, ttlSec: Long) {
+        checkNotDestroyed()
+        NativeBridge.compositeWriteMember(nativePtr, parentKey, memberId, data, ttlSec)
+    }
+
+    internal fun compositeRead(parentKey: String, memberId: String): ByteArray? {
+        checkNotDestroyed()
+        return NativeBridge.compositeReadMember(nativePtr, parentKey, memberId)
+    }
+
+    internal fun compositeHas(parentKey: String, memberId: String): Boolean {
+        checkNotDestroyed()
+        return NativeBridge.compositeHasMember(nativePtr, parentKey, memberId)
+    }
+
+    internal fun compositeList(parentKey: String): List<CompositeMemberInfo> {
+        checkNotDestroyed()
+        val arr = JSONArray(NativeBridge.compositeListMembers(nativePtr, parentKey))
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            CompositeMemberInfo(
+                id = o.getString("id"),
+                offset = o.getLong("offset"),
+                length = o.getLong("len"),
+                present = o.getBoolean("present"),
+            )
+        }
+    }
+
+    internal fun compositeEvict(parentKey: String, memberId: String) {
+        checkNotDestroyed()
+        NativeBridge.compositeEvictMember(nativePtr, parentKey, memberId)
+    }
+
+    // ── VideoMemberStore (per-video) ───────────────────────────────────
+
+    /**
+     * Build a per-video member store bound to this cache. Call [VideoMemberStore.close]
+     * BEFORE [destroy]. A `null` resolver on [config] inherits the cache-level resolver.
+     */
+    fun createVideoMemberStore(config: VideoMemberStoreConfig = VideoMemberStoreConfig()): VideoMemberStore {
+        checkNotDestroyed()
+        val storePtr = NativeBridge.createVideoMemberStore(
+            nativePtr,
+            config.strategy.value,
+            config.resolveSignedUrl,
+            config.manifestTtl ?: -1L,
+            config.segmentTtl ?: -1L,
+            config.keyTtl ?: -1L,
+            config.headers.keys.toTypedArray(),
+            config.headers.values.toTypedArray(),
+            if (config.includeQueryString) 1 else 0,
+            config.storageMode,
+            config.segmentSize,
+            config.format,
+        )
+        return VideoMemberStore(storePtr)
+    }
+
     private fun parseGetResult(jsonStr: String): CachedMedia? {
         val json = JSONObject(jsonStr)
         val src = json.optString("src", "")
@@ -1657,6 +1791,170 @@ class MediaCache private constructor(nativePtr: Long) {
             )
             pendingData[ptr] = Pair(connPtr, config.defaultStrategy.value)
             return ptr
+        }
+
+        /**
+         * Build a [VideoMemberDataSourceFactory] from a raw native cache pointer,
+         * for consumers that hold only the pointer (e.g. the Flutter plugin)
+         * rather than a [MediaCache] instance. Mirrors the instance method
+         * [videoMemberDataSourceFactory]; the returned factory owns a per-video
+         * [VideoMemberStore] over the referenced cache — call
+         * [VideoMemberDataSourceFactory.close] when the player is released,
+         * before the cache is destroyed.
+         *
+         * Requires `media3-exoplayer-hls` / `media3-exoplayer-dash` on the
+         * classpath. One factory per video.
+         */
+        @UnstableApi
+        @JvmStatic
+        @JvmOverloads
+        fun videoMemberDataSourceFactoryFromPtr(
+            cachePtr: Long,
+            config: VideoMemberStoreConfig = VideoMemberStoreConfig(),
+        ): VideoMemberDataSourceFactory {
+            val storePtr = NativeBridge.createVideoMemberStore(
+                cachePtr,
+                config.strategy.value,
+                config.resolveSignedUrl,
+                config.manifestTtl ?: -1L,
+                config.segmentTtl ?: -1L,
+                config.keyTtl ?: -1L,
+                config.headers.keys.toTypedArray(),
+                config.headers.values.toTypedArray(),
+                if (config.includeQueryString) 1 else 0,
+                config.storageMode,
+                config.segmentSize,
+                config.format,
+            )
+            return VideoMemberDataSourceFactory(VideoMemberStore(storePtr))
+        }
+    }
+}
+
+// ── Composite members ──────────────────────────────────────────────────
+
+/** One member of a composite entry (mirror of C++ `MemberInfo`). */
+data class CompositeMemberInfo(
+    val id: String,
+    val offset: Long,
+    val length: Long,
+    /** `true` when the parent's byte coverage fully spans this member's slot. */
+    val present: Boolean,
+)
+
+/**
+ * Fluent handle for the members of one composite entry (`one cache entry per
+ * video`). Mirrors the web `cache.composite(parent).members()` shape — sub-
+ * resources are id-addressed and stored under a single [parentKey].
+ */
+class CompositeEntry internal constructor(
+    private val cache: MediaCache,
+    val parentKey: String,
+) {
+    /** Persist a member's bytes. [ttlSec] `-1` = inherit cache default. */
+    fun write(memberId: String, data: ByteArray, ttlSec: Long = -1L) =
+        cache.compositeWrite(parentKey, memberId, data, ttlSec)
+
+    /** Member bytes, or `null` if unknown / not fully present. */
+    fun read(memberId: String): ByteArray? = cache.compositeRead(parentKey, memberId)
+
+    fun has(memberId: String): Boolean = cache.compositeHas(parentKey, memberId)
+
+    fun list(): List<CompositeMemberInfo> = cache.compositeList(parentKey)
+
+    fun evict(memberId: String) = cache.compositeEvict(parentKey, memberId)
+
+    companion object {
+        /** The shared byte-range member-id convention (`"<url>#<start>-<end>"`). */
+        fun byteRangeMemberId(url: String, start: Long, end: Long): String =
+            NativeBridge.compositeByteRangeMemberId(url, start, end)
+    }
+}
+
+// ── VideoMemberStore ───────────────────────────────────────────────────
+
+/** Member class — drives per-class TTL. Mirrors C++ `mediacache::MemberKind`. */
+enum class MemberKind(val value: Int) {
+    MANIFEST(0),
+    SEGMENT(1),
+    KEY(2),
+}
+
+/**
+ * Configuration for a per-video member store. Any TTL left `null` inherits the
+ * cache default; a `null` [resolveSignedUrl] inherits the cache-level resolver.
+ */
+data class VideoMemberStoreConfig(
+    val strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
+    val manifestTtl: Long? = null,
+    val segmentTtl: Long? = null,
+    val keyTtl: Long? = null,
+    val headers: Map<String, String> = emptyMap(),
+    val includeQueryString: Boolean = true,
+    /** "sparse" (default) | "segmented". */
+    val storageMode: String? = null,
+    val segmentSize: Long = 0,
+    /** "hls" | "dash" | null (informational). */
+    val format: String? = null,
+    val resolveSignedUrl: SignedUrlResolver? = null,
+)
+
+/** Thrown by [VideoMemberStore.fetchThrough] on a cache-only miss / network error. */
+class VideoMemberException(message: String) : RuntimeException(message)
+
+/**
+ * Stateful per-video member store (mirror of C++ `VideoMemberStore`). One per
+ * video; borrows the cache's composite/range storage + HTTP client, so it MUST
+ * be closed before its owning [MediaCache]. [Closeable].
+ */
+class VideoMemberStore internal constructor(private var storePtr: Long) : Closeable {
+
+    /** Note a request so the parent key / master manifest can be established. */
+    fun note(url: String, isManifest: Boolean = false) {
+        NativeBridge.videoMemberNote(storePtr, url, isManifest)
+    }
+
+    /** Resolved parent key (empty until the first note/fetch). */
+    val parentKey: String get() = NativeBridge.videoMemberParentKey(storePtr)
+
+    /** Member id for [url] (+ optional half-open byte range). */
+    fun memberId(url: String, range: ByteRange? = null): String =
+        NativeBridge.videoMemberId(storePtr, url, range?.start ?: -1L, range?.end ?: -1L)
+
+    /** Cache read honouring strategy; `null` on miss / network-first|only gate. */
+    fun read(url: String, range: ByteRange? = null): ByteArray? =
+        NativeBridge.videoMemberRead(storePtr, url, range?.start ?: -1L, range?.end ?: -1L)
+
+    /** Persist a member (no-op for cache-only strategy). */
+    fun write(url: String, data: ByteArray, kind: MemberKind = MemberKind.SEGMENT, range: ByteRange? = null) {
+        NativeBridge.videoMemberWrite(storePtr, url, data, kind.value, range?.start ?: -1L, range?.end ?: -1L)
+    }
+
+    /**
+     * Read-or-fetch a member honouring strategy. Fetches over the network on a
+     * miss (re-signing + retrying once on 401/403, writing fetched bytes back).
+     * Throws [VideoMemberException] on a cache-only miss / network error.
+     */
+    fun fetchThrough(url: String, kind: MemberKind = MemberKind.SEGMENT, range: ByteRange? = null): ByteArray =
+        NativeBridge.videoMemberFetchThrough(storePtr, url, kind.value, range?.start ?: -1L, range?.end ?: -1L)
+            ?: throw VideoMemberException("fetchThrough failed for \"$url\" (cache-only miss or network error)")
+
+    /**
+     * Mint the network fetch URL via the resolver (reuse-until-expiry). Returns
+     * [url] unchanged when no resolver is configured.
+     */
+    fun signUrl(url: String, forceRefresh: Boolean = false): String =
+        NativeBridge.videoMemberSignUrl(storePtr, url, forceRefresh)
+
+    /** Drop any cached signed URL for [url] so the next sign re-resolves. */
+    fun invalidateSignedUrl(url: String) {
+        NativeBridge.videoMemberInvalidateSignedUrl(storePtr, url)
+    }
+
+    override fun close() {
+        if (storePtr != 0L) {
+            NativeBridge.destroyVideoMemberStore(storePtr)
+            storePtr = 0L
         }
     }
 }

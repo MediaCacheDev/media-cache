@@ -1,0 +1,112 @@
+import AVFoundation
+import CMediaCache
+import Foundation
+
+/// `@objc` facade over a MediaCacheKit ``MediaCache`` for ObjC/ObjC++ framework
+/// bridges (e.g. the React Native module + player view) that can't reference the
+/// pure-Swift ``MediaCache`` type directly.
+///
+/// Ownership model (Android parity): the bridge builds the C++
+/// `mediacache::MediaCache*` itself (keeping its rich ObjC++ config logic), then
+/// **transfers ownership** to this facade via ``init(adoptingHandle:defaultStrategy:)``.
+/// MediaCacheKit then owns the native cache; the bridge stores this facade and
+/// **borrows** ``cppHandle`` for the hot paths (the JSI `InstanceRegistry`, the
+/// imperative C++ calls, and the player). One C++ instance, many borrowers.
+@objc(MCKitCache)
+public final class MCKitCache: NSObject {
+    /// The owned SDK cache. A stable identity (not a throwaway), so the HLS proxy
+    /// — a refcounted singleton that retains its bound cache — stays valid for the
+    /// lifetime of this facade.
+    public let cache: MediaCache
+
+    /// Adopt a C++ `mediacache::MediaCache*` (cast to a raw pointer), taking
+    /// ownership. `defaultStrategy` mirrors the strategy the bridge configured on
+    /// the C++ cache (used when a per-call strategy isn't supplied).
+    @objc public init(adoptingHandle handle: UnsafeMutableRawPointer, defaultStrategy: Int32) {
+        let native = MCNativeCache(adoptingHandle: handle)
+        self.cache = MediaCache(adopting: native,
+                                defaultStrategy: CacheStrategy(rawValue: defaultStrategy) ?? .cacheFirst)
+        super.init()
+    }
+
+    /// Borrow a C++ `mediacache::MediaCache*` WITHOUT taking ownership — for
+    /// cross-plugin use where the native cache is owned elsewhere (e.g. Flutter's
+    /// cache plugin owns the `cachePtr`; its player plugin borrows it). The caller
+    /// must keep `handle` alive for this facade's lifetime.
+    @objc public init(borrowingHandle handle: UnsafeMutableRawPointer, defaultStrategy: Int32) {
+        let native = MCNativeCache(borrowingHandle: handle)
+        self.cache = MediaCache(adopting: native,
+                                defaultStrategy: CacheStrategy(rawValue: defaultStrategy) ?? .cacheFirst)
+        super.init()
+    }
+
+    /// Borrowed `mediacache::MediaCache*` for the C++ hot paths (JSI host
+    /// functions, imperative calls, player). Owned by this facade — do not free.
+    @objc public var cppHandle: UnsafeMutableRawPointer {
+        cache.nativeWrapper.cppHandle()
+    }
+
+    /// Build an `AVPlayerItem` routed through the cache. Progressive uses the
+    /// `mediacache://` resource-loader path; HLS (`isHLS` or a `.m3u8` URL) uses
+    /// the local HLS proxy + per-video `VideoMemberStore`. `strategy` is the
+    /// `CacheStrategy` raw value; `optionsJSON` is the same per-request bundle the
+    /// JS view serializes (headers / includeQueryString / downloadMode /
+    /// fetchAheadSeconds). The signed-URL resolver is inherited from the
+    /// cache-level config the bridge set on the C++ cache.
+    @objc public func makePlayerItem(forURL url: URL,
+                                     key: String?,
+                                     isHLS: Bool,
+                                     strategy: Int32,
+                                     downloadMode: String?,
+                                     evictionGranularity: String?,
+                                     optionsJSON: String?) -> AVPlayerItem {
+        let strat = CacheStrategy(rawValue: strategy) ?? cache.defaultStrategy
+        let options = MCKitCache.parseOptions(optionsJSON,
+                                              strategy: strat,
+                                              downloadMode: downloadMode,
+                                              evictionGranularity: evictionGranularity)
+        return cache.playerItem(for: url, key: key, strategy: strat, isHLS: isHLS, options: options)
+    }
+
+    /// Release this player's HLS proxy reference. Call on player teardown (no-op
+    /// for progressive playback).
+    @objc public func releaseHlsProxy() {
+        cache.releaseHlsProxy()
+    }
+
+    /// Parse the JS-serialized streaming-options bundle into a
+    /// ``StreamingSessionOptions``. The per-call `strategy` always wins; a `nil`
+    /// `resolveSignedUrl` here inherits the cache-level resolver downstream.
+    private static func parseOptions(_ json: String?,
+                                     strategy: CacheStrategy,
+                                     downloadMode: String?,
+                                     evictionGranularity: String?) -> StreamingSessionOptions {
+        let obj: [String: Any]
+        if let json, !json.isEmpty,
+           let data = json.data(using: .utf8),
+           let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            obj = parsed
+        } else {
+            obj = [:]
+        }
+
+        var headers: [String: String] = [:]
+        if let hk = obj["headerKeys"] as? [String], let hv = obj["headerValues"] as? [String] {
+            for (k, v) in zip(hk, hv) { headers[k] = v }
+        } else if let h = obj["headers"] as? [String: String] {
+            headers = h
+        }
+
+        let includeQS = obj["includeQueryString"] as? Bool
+        let req = GetOptions(strategy: strategy, headers: headers, includeQueryString: includeQS)
+
+        // Explicit args (separate view props) win over anything in the JSON bundle.
+        let full = (downloadMode ?? (obj["downloadMode"] as? String)) == "full"
+        let granularity = evictionGranularity ?? (obj["evictionGranularity"] as? String)
+        let fetchAhead = (obj["fetchAheadSeconds"] as? NSNumber)?.int64Value ?? 0
+        return StreamingSessionOptions(request: req,
+                                       downloadMode: full ? .full : .progressive,
+                                       fetchAheadSeconds: fetchAhead,
+                                       evictionGranularity: granularity)
+    }
+}

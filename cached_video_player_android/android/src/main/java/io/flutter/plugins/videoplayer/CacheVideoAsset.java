@@ -9,12 +9,18 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 import com.mediacache.CacheDataSourceFactory;
 import com.mediacache.CacheStrategy;
 import com.mediacache.GetOptions;
+import com.mediacache.MediaCache;
 import com.mediacache.VideoDownloadMode;
+import com.mediacache.VideoMemberDataSourceFactory;
+import com.mediacache.VideoMemberStoreConfig;
+import java.util.Collections;
+import java.util.Map;
 
 @UnstableApi
 final class CacheVideoAsset extends VideoAsset {
@@ -25,16 +31,24 @@ final class CacheVideoAsset extends VideoAsset {
     @Nullable private final GetOptions streamOptions;
     // Per-call eviction granularity ("chunk" | "video"); null inherits default.
     @Nullable private final String evictionGranularity;
+    // Explicit adaptive format ("hls" | "dash" | null) — wins over URL extension
+    // sniffing (signed manifest URLs frequently have no file extension).
+    @Nullable private final String formatOverride;
     @Nullable private CacheDataSourceFactory dsFactory;
+    // For HLS/DASH: the per-video member-store factory backing ExoPlayer. Owns a
+    // VideoMemberStore (one cache entry per video) closed in destroyBackgroundSession().
+    @Nullable private VideoMemberDataSourceFactory videoMemberDsFactory;
 
     CacheVideoAsset(@NonNull String uri, long cachePtr, int downloadMode, int cacheStrategy,
-                    @Nullable GetOptions streamOptions, @Nullable String evictionGranularity) {
+                    @Nullable GetOptions streamOptions, @Nullable String evictionGranularity,
+                    @Nullable String formatOverride) {
         super(uri);
         this.cachePtr = cachePtr;
         this.downloadMode = downloadMode;
         this.cacheStrategy = cacheStrategy;
         this.streamOptions = streamOptions;
         this.evictionGranularity = evictionGranularity;
+        this.formatOverride = formatOverride;
     }
 
     @NonNull
@@ -53,14 +67,55 @@ final class CacheVideoAsset extends VideoAsset {
         CacheStrategy cs = (cacheStrategy >= 0 && cacheStrategy < strategies.length)
             ? strategies[cacheStrategy]
             : CacheStrategy.CACHE_FIRST;
+
+        String adaptiveFormat = formatOverride != null ? formatOverride : detectAdaptiveFormat(assetUrl);
+        if (adaptiveFormat != null) {
+            // HLS/DASH: route every manifest/segment/key fetch through a per-video
+            // VideoMemberStore (one cache entry per video). DefaultMediaSourceFactory
+            // auto-detects HLS vs DASH from the MediaItem URI. Signed-URL resolution
+            // runs in Dart (resolved url passed as `uri`), so no resolver is wired.
+            Map<String, String> headers =
+                streamOptions != null ? streamOptions.getHeaders() : Collections.emptyMap();
+            Boolean iqs = streamOptions != null ? streamOptions.getIncludeQueryString() : null;
+            boolean includeQuery = iqs == null ? true : iqs;
+            VideoMemberStoreConfig config = new VideoMemberStoreConfig(
+                cs, null, null, null, headers, includeQuery, null, 0L, adaptiveFormat, null);
+            videoMemberDsFactory =
+                MediaCache.videoMemberDataSourceFactoryFromPtr(cachePtr, config);
+            return new DefaultMediaSourceFactory(videoMemberDsFactory);
+        }
+
         dsFactory = new CacheDataSourceFactory(
             cachePtr, strategy, cs, streamOptions, evictionGranularity);
         return new ProgressiveMediaSource.Factory(dsFactory);
     }
 
+    /**
+     * Detect an adaptive-streaming format from the URL extension (query/fragment
+     * stripped): {@code .m3u8}/{@code .m3u} → "hls", {@code .mpd} → "dash", else
+     * {@code null} (progressive).
+     */
+    @Nullable
+    private static String detectAdaptiveFormat(@NonNull String url) {
+        String path = url;
+        int q = path.indexOf('?');
+        if (q >= 0) path = path.substring(0, q);
+        int h = path.indexOf('#');
+        if (h >= 0) path = path.substring(0, h);
+        path = path.toLowerCase();
+        if (path.endsWith(".m3u8") || path.endsWith(".m3u")) return "hls";
+        if (path.endsWith(".mpd")) return "dash";
+        return null;
+    }
+
     void destroyBackgroundSession() {
         if (dsFactory != null) {
             dsFactory.destroyBackgroundSession();
+        }
+        // Close the per-video member store (HLS/DASH) before the cache is destroyed.
+        if (videoMemberDsFactory != null) {
+            videoMemberDsFactory.close();
+            videoMemberDsFactory = null;
         }
     }
 }

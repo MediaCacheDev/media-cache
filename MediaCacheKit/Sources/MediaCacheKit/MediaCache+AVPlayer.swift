@@ -40,7 +40,7 @@ extension MediaCache {
         let resolvedStrategy = options?.request.strategy ?? strategy ?? defaultStrategy
 
         if useHLS {
-            return hlsAsset(for: url, strategy: resolvedStrategy)
+            return hlsAsset(for: url, strategy: resolvedStrategy, options: options)
         }
         let resolvedKey = key ?? url.absoluteString
 
@@ -103,14 +103,33 @@ extension MediaCache {
 
     // MARK: - HLS proxy path
 
-    /// Create an `AVURLAsset` that plays an HLS stream through the local proxy,
-    /// with all segments cached through `MediaCache`.
-    private func hlsAsset(for url: URL, strategy: CacheStrategy) -> AVURLAsset {
+    /// Create an `AVURLAsset` that plays an HLS stream through the local proxy.
+    ///
+    /// Each video maps to a single ``VideoMemberStore`` (one cache entry per
+    /// video): the master playlist, media playlists, segments and keys are
+    /// stored as members under one parent key. The proxy routes every `/playlist`,
+    /// `/segment` and `/key` request to that store via a `vid` token carried in
+    /// the rewritten URLs, so caching, offline replay, TTLs and the
+    /// native→JS signed-URL resolver all flow through ``VideoMemberStore``.
+    private func hlsAsset(for url: URL, strategy: CacheStrategy, options: StreamingSessionOptions?) -> AVURLAsset {
         let proxy = HlsProxyServer.acquire(cache: self)
+        let videoId = url.absoluteString
+
+        _ = proxy.acquireStore(videoId: videoId) {
+            var cfg = VideoMemberStoreConfig(strategy: strategy, format: "hls")
+            if let req = options?.request {
+                cfg.headers = req.headers
+                if let iqs = req.includeQueryString { cfg.includeQueryString = iqs }
+                // A `nil` resolver inherits the cache-level resolver inside
+                // `createVideoMemberStore`, so only override when supplied.
+                if let resolver = req.resolveSignedUrl { cfg.resolveSignedUrl = resolver }
+            }
+            return cfg
+        }
 
         guard let encodedURL = url.absoluteString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let encodedBase = url.absoluteString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let proxyURL = URL(string: "\(proxy.proxyBase)/playlist?url=\(encodedURL)&base=\(encodedBase)&strategy=\(strategy.rawValue)") else {
+              let encodedVid = videoId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let proxyURL = URL(string: "\(proxy.proxyBase)/playlist?url=\(encodedURL)&base=\(encodedURL)&vid=\(encodedVid)&strategy=\(strategy.rawValue)") else {
             fatalError("MediaCacheKit: Unable to construct HLS proxy URL for \(url)")
         }
 

@@ -54,6 +54,34 @@ public final class HlsProxyServer {
     /// The proxy origin, e.g. `http://127.0.0.1:54321`.
     public var proxyBase: String { "http://127.0.0.1:\(port)" }
 
+    // MARK: - Per-video member stores
+
+    /// One ``VideoMemberStore`` per video (keyed by the master playlist URL =
+    /// `videoId`). Every `/playlist`, `/segment` and `/key` request carries a
+    /// `vid` token so it routes to the right store ("one cache entry per video").
+    /// The proxy is a shared singleton, so requests are otherwise stateless.
+    private let storesLock = NSLock()
+    private var stores: [String: VideoMemberStore] = [:]
+
+    /// Return the existing store for `videoId`, or create one via `makeConfig`
+    /// and register it. Idempotent — safe to call once per asset.
+    @discardableResult
+    func acquireStore(videoId: String, makeConfig: () -> VideoMemberStoreConfig) -> VideoMemberStore {
+        storesLock.lock()
+        defer { storesLock.unlock() }
+        if let existing = stores[videoId] { return existing }
+        let store = cache.createVideoMemberStore(makeConfig())
+        stores[videoId] = store
+        return store
+    }
+
+    /// Look up the store for a `vid` token (nil if none registered).
+    func videoStore(forVideoId videoId: String) -> VideoMemberStore? {
+        storesLock.lock()
+        defer { storesLock.unlock() }
+        return stores[videoId]
+    }
+
     // MARK: - Init
 
     private init(cache: MediaCache) {
@@ -98,6 +126,11 @@ public final class HlsProxyServer {
         listener?.cancel()
         listener = nil
         port = 0
+        // Release per-video stores before the owning cache is torn down — they
+        // borrow the cache's composite/range storage + HTTP client.
+        storesLock.lock()
+        stores.removeAll()
+        storesLock.unlock()
         NSLog("[HlsProxy] Stopped")
     }
 
@@ -182,13 +215,34 @@ public final class HlsProxyServer {
             return
         }
 
-        let extraQuery = params["strategy"].map { "strategy=\($0)" }
+        // Carry the `vid` token + strategy onto every rewritten child URL so
+        // segments/keys/media-playlists route back to the same per-video store.
+        let videoId = params["vid"]
+        let store = videoId.flatMap { self.videoStore(forVideoId: $0) }
+        var extraParts: [String] = []
+        if let strategy = params["strategy"] { extraParts.append("strategy=\(strategy)") }
+        if let videoId = videoId,
+           let encodedVid = videoId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            extraParts.append("vid=\(encodedVid)")
+        }
+        let extraQuery = extraParts.isEmpty ? nil : extraParts.joined(separator: "&")
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
 
             do {
-                let data = try Data(contentsOf: playlistURL)
+                // Cache the ORIGINAL playlist as a `manifest` member (the first
+                // manifest establishes the master / parent key). Rewrite a fresh
+                // copy on every serve since the proxy port is dynamic.
+                let data: Data
+                if let store = store {
+                    store.note(url: urlString, isManifest: true)
+                    data = try store.fetchThrough(url: urlString, kind: .manifest)
+                } else {
+                    // Defensive fallback: no store registered (should not happen
+                    // for the proxy-driven path) — fetch the playlist live.
+                    data = try Data(contentsOf: playlistURL)
+                }
                 guard let text = String(data: data, encoding: .utf8) else {
                     self.sendError(connection, status: 502, message: "Invalid playlist encoding")
                     return
@@ -211,12 +265,18 @@ public final class HlsProxyServer {
             return
         }
         let strategy = Self.parseStrategy(params["strategy"])
+        let store = params["vid"].flatMap { self.videoStore(forVideoId: $0) }
 
         Task.detached(priority: .userInitiated) { [weak self] in
             guard let self = self else { return }
 
             do {
-                let data = try await self.fetchSegmentData(url: urlString, strategy: strategy)
+                let data: Data
+                if let store = store {
+                    data = try store.fetchThrough(url: urlString, kind: .segment)
+                } else {
+                    data = try await self.fetchSegmentData(url: urlString, strategy: strategy)
+                }
                 let contentType = HlsContentType.from(urlString: urlString)
                 self.sendResponse(connection, status: 200, contentType: contentType, body: data)
             } catch {
@@ -234,12 +294,18 @@ public final class HlsProxyServer {
             return
         }
         let strategy = Self.parseStrategy(params["strategy"])
+        let store = params["vid"].flatMap { self.videoStore(forVideoId: $0) }
 
         Task.detached(priority: .userInitiated) { [weak self] in
             guard let self = self else { return }
 
             do {
-                let data = try await self.fetchSegmentData(url: urlString, strategy: strategy)
+                let data: Data
+                if let store = store {
+                    data = try store.fetchThrough(url: urlString, kind: .key)
+                } else {
+                    data = try await self.fetchSegmentData(url: urlString, strategy: strategy)
+                }
                 self.sendResponse(connection, status: 200, contentType: "application/octet-stream", body: data)
             } catch {
                 NSLog("[HlsProxy] Key fetch/cache error for %@: %@", urlString, error.localizedDescription)

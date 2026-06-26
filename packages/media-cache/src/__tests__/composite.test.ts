@@ -164,6 +164,43 @@ describe("composite — Layer 2 (members)", () => {
     expect(list.find((x) => x.id === "b")?.present).toBe(true);
   });
 
+  it("evict(memberId) drops bytes but retains the slot (present:false, re-writable)", async () => {
+    const c = manager.composite("video");
+    const m = c.members();
+    await m.write("a", ramp(4)); // [0,4)
+    await m.write("b", ramp(6, 100)); // [4,10)
+
+    await m.evict("a");
+    expect(await m.has("a")).toBe(false);
+    expect(await m.read("a")).toBeNull();
+    // Slot record retained → still listed, just not present.
+    const list = await m.list();
+    expect(list.find((x) => x.id === "a")).toEqual({ id: "a", size: 4, present: false });
+    expect(await m.has("b")).toBe(true);
+
+    // Re-writing the same id+size reuses the freed slot (cursor unchanged):
+    // b stays at [4,10), so coverage is the full [0,10) again.
+    await m.write("a", ramp(4, 7));
+    expect(await m.has("a")).toBe(true);
+    expect(u8(await m.read("a"))).toEqual(u8(ramp(4, 7)));
+    expect(await c.ranges()).toEqual([{ start: 0, end: 10 }]);
+  });
+
+  it("evict(memberId) of an unknown member is a no-op", async () => {
+    const m = manager.composite("video").members();
+    await expect(m.evict("never-written")).resolves.toBeUndefined();
+  });
+
+  it("forwards eviction to the chunk-evicted hook", async () => {
+    const onChunkEvicted = vi.fn();
+    const m = createCompositeManager({ storage, onChunkEvicted })
+      .composite("video")
+      .members();
+    await m.write("seg", ramp(4));
+    await m.evict("seg");
+    expect(onChunkEvicted).toHaveBeenCalledWith("video", 0, 4);
+  });
+
   it("persists the member map + bytes (reload-safe across managers)", async () => {
     await manager.composite("video").members().write("a", ramp(4, 1));
     await manager.composite("video").members().write("b", ramp(4, 5));

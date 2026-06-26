@@ -775,25 +775,49 @@ final class MediaCacheLifecycleTests: XCTestCase {
     }
 
     func testSignedUrl403TriggersReResolution() async throws{
-        server.enqueue("Forbidden", status: 403)
-        server.enqueue("fresh-payload")
+        // The free re-resolve fires only for a *reused* (cached, still-unexpired)
+        // signature — a 403 on a *freshly* minted URL is a genuine auth error and
+        // is governed by the retry policy (see the C++
+        // `GetFreshSignedUrl403IsRealNoFreeReResolve` test). So we must (1) seed a
+        // reuse-eligible signature (future expiry, so the store keeps it) and
+        // (2) force a network refetch (`networkFirst`) that hits the now-stale
+        // reused URL → one free re-resolve to a fresh one.
+        server.enqueue("seed-payload")           // seed fetch: token=A → 200
+        server.enqueue("Forbidden", status: 403) // refetch: reused token=A now stale → 403
+        server.enqueue("fresh-payload")          // free re-resolve: token=B → 200
 
         // `SignedUrlResolver` is `@Sendable`, so the closure may run on any
         // thread. Capturing a plain `var callCount` from the test scope is
         // a hard error under Swift 6. Use a lock-protected counter that the
         // closure captures by reference instead.
         let counter = AtomicCounter()
-        let result = try await cache.get("logical-retry-ios", options: GetOptions(
-            cacheKey: "logical-retry-ios",
-            resolveSignedUrl: { _ in
-                let n = counter.increment()
-                let token = n == 1 ? "expired" : "fresh"
-                return SignedUrlResult(url: self.server.url("/signed/retry.bin?token=\(token)"))
-            }
-        )).value
+        let futureExpiry = Int64(Date().timeIntervalSince1970 * 1000) + 3_600_000
+        func makeOptions() -> GetOptions {
+            GetOptions(
+                strategy: .networkFirst,
+                cacheKey: "logical-retry-ios",
+                resolveSignedUrl: { _ in
+                    let n = counter.increment()
+                    let token = n == 1 ? "A" : "B"
+                    return SignedUrlResult(
+                        url: self.server.url("/signed/retry.bin?token=\(token)"),
+                        expiresAt: futureExpiry)
+                })
+        }
+
+        // Seed: resolves token=A (200) and persists it as a reuse-eligible
+        // signature on the entry.
+        let seed = try await cache.get("logical-retry-ios", options: makeOptions()).value
+        XCTAssertNotNil(seed)
+        XCTAssertEqual(counter.value, 1, "Seed resolves once")
+
+        // Refetch: networkFirst reuses the stored token=A → 403 → exactly one
+        // free re-resolve to token=B → 200.
+        let result = try await cache.get("logical-retry-ios", options: makeOptions()).value
         XCTAssertNotNil(result, "Should succeed after re-resolution")
-        XCTAssertEqual(counter.value, 2, "Resolver should be called twice")
-        XCTAssertEqual(server.requestCount, 2)
+        XCTAssertFalse(result!.fromCache)
+        XCTAssertEqual(counter.value, 2, "Reused 403 earns one free re-resolve")
+        XCTAssertEqual(server.requestCount, 3, "seed + stale-reused + fresh")
     }
 
     // MARK: - once() async event API

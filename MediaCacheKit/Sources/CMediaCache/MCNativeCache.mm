@@ -10,6 +10,8 @@
 #include "platform/URLSessionPlatformHttp.h"
 #include <memory>
 #include <functional>
+#include <optional>
+#include <exception>
 
 namespace {
 static bool parseRetryPolicyJsonNS(NSString *json, mediacache::RetryPolicy& out) {
@@ -221,6 +223,41 @@ static bool parseRetryPolicyJsonNS(NSString *json, mediacache::RetryPolicy& out)
         _priority = 1;
         // 0 = unset → C++ StreamingConfig default (10s).
         _fetchAheadSeconds = 0;
+        // -1/-1 = whole-resource get (no byte-range slice).
+        _rangeStart = -1;
+        _rangeEnd = -1;
+    }
+    return self;
+}
+@end
+
+@implementation MCCompositeMemberInfo
+- (instancetype)initWithMemberId:(NSString *)memberId
+                          offset:(int64_t)offset
+                             len:(int64_t)len
+                         present:(BOOL)present {
+    self = [super init];
+    if (self) {
+        _memberId = [memberId copy];
+        _offset = offset;
+        _len = len;
+        _present = present;
+    }
+    return self;
+}
+@end
+
+@implementation MCVideoMemberStoreConfig
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _strategy = 0;  // CacheFirst
+        _manifestTtl = -1;
+        _segmentTtl = -1;
+        _keyTtl = -1;
+        _headers = @{};
+        _includeQueryString = YES;
+        _segmentSize = 0;
     }
     return self;
 }
@@ -254,11 +291,112 @@ static bool parseRetryPolicyJsonNS(NSString *json, mediacache::RetryPolicy& out)
 }
 @end
 
+// MARK: - MCVideoMemberStore
+
+namespace {
+// (start < 0) → no range. (end > start) → closed [start,end); else open-ended.
+static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t start,
+                                                                  int64_t end) {
+    if (start < 0) return std::nullopt;
+    mediacache::MemberByteRange r;
+    r.start = start;
+    if (end > start) { r.end = end; r.hasEnd = true; }
+    return r;
+}
+}  // namespace
+
+@interface MCVideoMemberStore ()
+@property (nonatomic, assign) std::unique_ptr<mediacache::VideoMemberStore> *storePtr;
+- (instancetype)initWithStore:(std::unique_ptr<mediacache::VideoMemberStore>)store;
+@end
+
+@implementation MCVideoMemberStore
+- (instancetype)initWithStore:(std::unique_ptr<mediacache::VideoMemberStore>)store {
+    self = [super init];
+    if (self) {
+        _storePtr = new std::unique_ptr<mediacache::VideoMemberStore>(std::move(store));
+    }
+    return self;
+}
+- (void)dealloc {
+    delete _storePtr;
+}
+- (void)note:(NSString *)url isManifest:(BOOL)isManifest {
+    (*_storePtr)->note(std::string(url.UTF8String), isManifest);
+}
+- (NSString *)parentKey {
+    return [NSString stringWithUTF8String:(*_storePtr)->parentKey().c_str()];
+}
+- (NSString *)memberIdForUrl:(NSString *)url
+                  rangeStart:(int64_t)rangeStart
+                    rangeEnd:(int64_t)rangeEnd {
+    auto memberId = (*_storePtr)->memberId(std::string(url.UTF8String),
+                                           mcRangeFromObjC(rangeStart, rangeEnd));
+    return [NSString stringWithUTF8String:memberId.c_str()];
+}
+- (NSData *)read:(NSString *)url
+      rangeStart:(int64_t)rangeStart
+        rangeEnd:(int64_t)rangeEnd {
+    auto bytes = (*_storePtr)->read(std::string(url.UTF8String),
+                                    mcRangeFromObjC(rangeStart, rangeEnd));
+    if (!bytes) return nil;
+    return [NSData dataWithBytes:bytes->data() length:bytes->size()];
+}
+- (void)write:(NSString *)url
+         data:(NSData *)data
+         kind:(MCMemberKind)kind
+   rangeStart:(int64_t)rangeStart
+     rangeEnd:(int64_t)rangeEnd {
+    (*_storePtr)->write(std::string(url.UTF8String),
+                        static_cast<const uint8_t*>(data.bytes), data.length,
+                        static_cast<mediacache::MemberKind>(kind),
+                        mcRangeFromObjC(rangeStart, rangeEnd));
+}
+- (NSData *)fetchThrough:(NSString *)url
+                    kind:(MCMemberKind)kind
+              rangeStart:(int64_t)rangeStart
+                rangeEnd:(int64_t)rangeEnd
+                   error:(NSError **)error {
+    mediacache::MemberFetchOptions opts;
+    opts.range = mcRangeFromObjC(rangeStart, rangeEnd);
+    try {
+        auto bytes = (*_storePtr)->fetchThrough(
+            std::string(url.UTF8String),
+            static_cast<mediacache::MemberKind>(kind), opts);
+        return [NSData dataWithBytes:bytes.data() length:bytes.size()];
+    } catch (const mediacache::MemberHttpError& e) {
+        if (error) {
+            *error = [NSError errorWithDomain:@"MediaCacheVideoMember"
+                                         code:e.status
+                                     userInfo:@{NSLocalizedDescriptionKey:
+                                                    [NSString stringWithUTF8String:e.what()]}];
+        }
+        return nil;
+    } catch (const std::exception& e) {
+        if (error) {
+            *error = [NSError errorWithDomain:@"MediaCacheVideoMember"
+                                         code:-1
+                                     userInfo:@{NSLocalizedDescriptionKey:
+                                                    [NSString stringWithUTF8String:e.what()]}];
+        }
+        return nil;
+    }
+}
+- (NSString *)signUrl:(NSString *)url forceRefresh:(BOOL)forceRefresh {
+    auto signed_ = (*_storePtr)->signUrl(std::string(url.UTF8String), forceRefresh);
+    return [NSString stringWithUTF8String:signed_.c_str()];
+}
+- (void)invalidateSignedUrl:(NSString *)url {
+    (*_storePtr)->invalidateSignedUrl(std::string(url.UTF8String));
+}
+@end
+
 // MARK: - MCNativeCache
 
 @implementation MCNativeCache {
     mediacache::MediaCache* _cache;
     std::shared_ptr<mediacache::ConnectivityObserver> _connectivity;
+    BOOL _ownsCache;
 }
 
 - (instancetype)initWithBasePath:(NSString *)basePath
@@ -404,11 +542,36 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
     }
 
     _cache = new mediacache::MediaCache(cfg);
+    _ownsCache = YES;
     return self;
 }
 
+- (instancetype)initAdoptingHandle:(void *)handle {
+    self = [super init];
+    if (!self) return nil;
+    _cache = static_cast<mediacache::MediaCache*>(handle);
+    // Ownership transfers to this wrapper: the caller built the C++ cache and
+    // hands it over; we free it on dealloc, mirroring the create path.
+    _ownsCache = YES;
+    return self;
+}
+
+- (instancetype)initBorrowingHandle:(void *)handle {
+    self = [super init];
+    if (!self) return nil;
+    _cache = static_cast<mediacache::MediaCache*>(handle);
+    // Non-owning: the handle is owned elsewhere (e.g. another plugin). We must
+    // NOT free it on dealloc.
+    _ownsCache = NO;
+    return self;
+}
+
+- (void *)cppHandle {
+    return _cache;
+}
+
 - (void)dealloc {
-    delete _cache;
+    if (_ownsCache) delete _cache;
 }
 
 // Shared converter so `get` and `put` populate the same C++ GetOptions
@@ -456,6 +619,10 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
     if (opts.naming) cOpts.naming = opts.naming.UTF8String;
     if (opts.filename) cOpts.filename = opts.filename.UTF8String;
     if (opts.version) cOpts.version = opts.version.UTF8String;
+    // Byte-range slice get(): routes into the composite offset path when a valid
+    // window is set (end exclusive, > start >= 0). Default -1/-1 = whole resource.
+    cOpts.rangeStart = opts.rangeStart;
+    cOpts.rangeEnd = opts.rangeEnd;
     return cOpts;
 }
 
@@ -790,6 +957,94 @@ toNativeListener(MCEventHandler handler) {
 
 - (BOOL)hasConnectivityObserver {
     return _connectivity != nullptr;
+}
+
+// MARK: - Composite members
+
+- (void)compositeWriteMember:(NSString *)parentKey
+                    memberId:(NSString *)memberId
+                        data:(NSData *)data
+                      ttlSec:(int64_t)ttlSec {
+    _cache->compositeStore().writeMember(
+        std::string(parentKey.UTF8String), std::string(memberId.UTF8String),
+        static_cast<const uint8_t*>(data.bytes), data.length, ttlSec);
+}
+
+- (NSData *)compositeReadMember:(NSString *)parentKey memberId:(NSString *)memberId {
+    auto bytes = _cache->compositeStore().readMember(
+        std::string(parentKey.UTF8String), std::string(memberId.UTF8String));
+    if (!bytes) return nil;
+    return [NSData dataWithBytes:bytes->data() length:bytes->size()];
+}
+
+- (BOOL)compositeHasMember:(NSString *)parentKey memberId:(NSString *)memberId {
+    return _cache->compositeStore().hasMember(std::string(parentKey.UTF8String),
+                                              std::string(memberId.UTF8String));
+}
+
+- (NSArray<MCCompositeMemberInfo *> *)compositeListMembers:(NSString *)parentKey {
+    auto members = _cache->compositeStore().listMembers(
+        std::string(parentKey.UTF8String));
+    NSMutableArray<MCCompositeMemberInfo *> *out =
+        [NSMutableArray arrayWithCapacity:members.size()];
+    for (const auto& m : members) {
+        [out addObject:[[MCCompositeMemberInfo alloc]
+                           initWithMemberId:[NSString stringWithUTF8String:m.id.c_str()]
+                                     offset:m.offset
+                                        len:m.len
+                                    present:m.present]];
+    }
+    return out;
+}
+
+- (void)compositeEvictMember:(NSString *)parentKey memberId:(NSString *)memberId {
+    _cache->compositeStore().evictMember(std::string(parentKey.UTF8String),
+                                         std::string(memberId.UTF8String));
+}
+
++ (NSString *)compositeByteRangeMemberIdForUrl:(NSString *)url
+                                         start:(int64_t)start
+                                           end:(int64_t)end {
+    auto memberId = mediacache::CompositeStore::byteRangeMemberId(
+        std::string(url.UTF8String), start, end);
+    return [NSString stringWithUTF8String:memberId.c_str()];
+}
+
+// MARK: - VideoMemberStore
+
+- (MCVideoMemberStore *)createVideoMemberStore:(MCVideoMemberStoreConfig *)config {
+    mediacache::VideoMemberStoreConfig cfg;
+    if (config) {
+        cfg.strategy = static_cast<mediacache::CacheStrategy>(config.strategy);
+        cfg.manifestTtl = config.manifestTtl;
+        cfg.segmentTtl = config.segmentTtl;
+        cfg.keyTtl = config.keyTtl;
+        for (NSString *hKey in config.headers) {
+            cfg.headers[std::string(hKey.UTF8String)] =
+                std::string(config.headers[hKey].UTF8String);
+        }
+        cfg.includeQueryString = config.includeQueryString;
+        if (config.storageMode &&
+            [config.storageMode isEqualToString:@"segmented"]) {
+            cfg.storageMode = mediacache::VideoStorageMode::Segmented;
+        }
+        cfg.segmentSize = config.segmentSize;
+        if (config.format) cfg.format = config.format.UTF8String;
+        if (config.resolveSignedUrl) {
+            MCSignedUrlResolverBlock block = [config.resolveSignedUrl copy];
+            cfg.resolveSignedUrl =
+                [block](const std::string& key) -> mediacache::SignedUrlResult {
+                    @autoreleasepool {
+                        NSString *nsKey = [NSString stringWithUTF8String:key.c_str()];
+                        MCSignedUrlResult *result = block(nsKey);
+                        return { std::string(result.url.UTF8String), result.expiresAt };
+                    }
+                };
+        }
+        // else: leave empty — createVideoMemberStore inherits the cache-level resolver.
+    }
+    auto store = _cache->createVideoMemberStore(std::move(cfg));
+    return [[MCVideoMemberStore alloc] initWithStore:std::move(store)];
 }
 
 @end

@@ -532,6 +532,14 @@ public struct GetOptions: Sendable {
     /// queue ahead of normal/low/background ones. Default: ``DownloadPriority/normal``.
     /// Added in Bucket B5 (April 2026) to close the field-set parity gap.
     public let priority: DownloadPriority
+    /// Optional BYTE range for a slice get(), half-open `start..<end` (end
+    /// EXCLUSIVE), mirroring the cross-platform top-level `range` option. When
+    /// set, the get serves the slice from cached bytes, gap-fills the missing
+    /// sub-ranges over a ranged HTTP request, and persists them under the same
+    /// key — enabling offline / partial playback and section warming. Read the
+    /// bytes back with ``MediaCache/readRange(key:start:end:)`` (spans segments).
+    /// `nil` (default) = whole-resource get.
+    public let range: Range<Int64>?
 
     public init(
         strategy: CacheStrategy = .cacheFirst,
@@ -544,7 +552,8 @@ public struct GetOptions: Sendable {
         pinned: Bool = false,
         includeQueryString: Bool? = nil,
         retry: RetryConfig? = nil,
-        priority: DownloadPriority = .normal
+        priority: DownloadPriority = .normal,
+        range: Range<Int64>? = nil
     ) {
         self.strategy = strategy
         self.ttl = ttl
@@ -557,6 +566,7 @@ public struct GetOptions: Sendable {
         self.includeQueryString = includeQueryString
         self.retry = retry
         self.priority = priority
+        self.range = range
     }
 }
 
@@ -894,6 +904,16 @@ public final class MediaCache: @unchecked Sendable {
             plugins: pluginHandles.isEmpty ? nil : pluginHandles
         )
         defaultStrategy = config.defaultStrategy
+    }
+
+    /// Wrap an existing `MCNativeCache` (which has adopted a C++ handle built by
+    /// a framework bridge). The bridge keeps its rich ObjC++ config logic and
+    /// transfers ownership of the native cache to MediaCacheKit, so all consumers
+    /// (JSI fast path, imperative API, player) borrow one shared handle. The
+    /// `defaultStrategy` mirrors the value the bridge configured on the C++ cache.
+    init(adopting native: MCNativeCache, defaultStrategy: CacheStrategy = .cacheFirst) {
+        self.native = native
+        self.defaultStrategy = defaultStrategy
     }
 
     deinit {
@@ -1598,6 +1618,16 @@ public final class MediaCache: @unchecked Sendable {
         native.readBlockingKey(key, start: start, end: end)
     }
 
+    /// Read a byte range `[start, end)` (end EXCLUSIVE) from a cached key,
+    /// spanning segments for chunked/segmented storage. Cross-platform-named
+    /// counterpart of ``readBlocking(key:start:end:)`` and the canonical way to
+    /// read bytes written by a byte-range ``get(_:options:)`` (whose result
+    /// `uri` is empty for segmented keys). Returns `nil` if the bytes are not
+    /// fully present.
+    public func readRange(key: String, start: Int64, end: Int64) -> Data? {
+        native.readBlockingKey(key, start: start, end: end)
+    }
+
     /// Create a streaming session for progressive download / playback, driven by
     /// a single ``StreamingSessionOptions`` bundle. Makes the streamed video a
     /// first-class cache entry that honours the same `ttl`/`tags`/`headers`/
@@ -1677,6 +1707,10 @@ public final class MediaCache: @unchecked Sendable {
             mcOpts.resolveSignedUrl = { key in
                 bridgeAsyncResolver(resolver, key: key)
             }
+        }
+        if let range = options.range {
+            mcOpts.rangeStart = range.lowerBound
+            mcOpts.rangeEnd = range.upperBound
         }
         return mcOpts
     }
@@ -1823,6 +1857,205 @@ public final class StreamingSession: @unchecked Sendable {
 
     public func read(start: Int64, end: Int64) -> Data? {
         nativeCache.readBlockingKey(key, start: start, end: end)
+    }
+}
+
+// MARK: - Composite members
+
+/// One member of a composite entry (Swift mirror of `MCCompositeMemberInfo` /
+/// C++ `MemberInfo`).
+public struct CompositeMemberInfo: Sendable {
+    public let id: String
+    public let offset: Int64
+    public let length: Int64
+    /// `true` when the parent's byte coverage fully spans this member's slot.
+    public let present: Bool
+}
+
+/// Fluent handle for the members of one composite entry (`one cache entry per
+/// video`). Mirrors the web `cache.composite(parent).members()` shape — sub-
+/// resources are id-addressed and stored under a single `parentKey`.
+public struct CompositeEntry {
+    let native: MCNativeCache
+    public let parentKey: String
+
+    /// Persist a member's bytes. `ttl` in seconds; `-1` = inherit cache default.
+    public func write(memberId: String, data: Data, ttl: Int64 = -1) {
+        native.compositeWriteMember(parentKey, memberId: memberId, data: data, ttlSec: ttl)
+    }
+
+    /// Member bytes, or `nil` if unknown / not fully present.
+    public func read(memberId: String) -> Data? {
+        native.compositeReadMember(parentKey, memberId: memberId)
+    }
+
+    public func has(memberId: String) -> Bool {
+        native.compositeHasMember(parentKey, memberId: memberId)
+    }
+
+    public func list() -> [CompositeMemberInfo] {
+        native.compositeListMembers(parentKey).map {
+            CompositeMemberInfo(id: $0.memberId, offset: $0.offset,
+                                length: $0.len, present: $0.present)
+        }
+    }
+
+    public func evict(memberId: String) {
+        native.compositeEvictMember(parentKey, memberId: memberId)
+    }
+
+    /// The shared byte-range member-id convention ("<url>#<start>-<end>").
+    public static func byteRangeMemberId(forUrl url: String, start: Int64, end: Int64) -> String {
+        MCNativeCache.compositeByteRangeMemberId(forUrl: url, start: start, end: end)
+    }
+}
+
+// MARK: - VideoMemberStore
+
+/// Member class — drives per-class TTL. Mirrors C++ `mediacache::MemberKind`.
+public enum MemberKind: Int32, Sendable {
+    case manifest = 0
+    case segment = 1
+    case key = 2
+}
+
+/// Configuration for a per-video member store. Any TTL left `nil` inherits the
+/// cache default; a `nil` `resolveSignedUrl` inherits the cache-level resolver.
+public struct VideoMemberStoreConfig: Sendable {
+    public var strategy: CacheStrategy
+    public var manifestTtl: Int64?
+    public var segmentTtl: Int64?
+    public var keyTtl: Int64?
+    public var headers: [String: String]
+    public var includeQueryString: Bool
+    /// "sparse" (default) | "segmented".
+    public var storageMode: String?
+    public var segmentSize: Int64
+    /// "hls" | "dash" | nil (informational).
+    public var format: String?
+    public var resolveSignedUrl: SignedUrlResolver?
+
+    public init(
+        strategy: CacheStrategy = .cacheFirst,
+        manifestTtl: Int64? = nil,
+        segmentTtl: Int64? = nil,
+        keyTtl: Int64? = nil,
+        headers: [String: String] = [:],
+        includeQueryString: Bool = true,
+        storageMode: String? = nil,
+        segmentSize: Int64 = 0,
+        format: String? = nil,
+        resolveSignedUrl: SignedUrlResolver? = nil
+    ) {
+        self.strategy = strategy
+        self.manifestTtl = manifestTtl
+        self.segmentTtl = segmentTtl
+        self.keyTtl = keyTtl
+        self.headers = headers
+        self.includeQueryString = includeQueryString
+        self.storageMode = storageMode
+        self.segmentSize = segmentSize
+        self.format = format
+        self.resolveSignedUrl = resolveSignedUrl
+    }
+}
+
+/// Error thrown by ``VideoMemberStore/fetchThrough(url:kind:range:)`` on a
+/// cache-only miss or a network error. `status` is the HTTP status (0 = no
+/// HTTP client / transport error).
+public enum VideoMemberError: Error, Sendable {
+    case http(status: Int, message: String)
+}
+
+/// Stateful per-video member store (Swift mirror of C++ `VideoMemberStore`).
+/// One per video; borrows the cache's composite/range storage + HTTP client, so
+/// it MUST be released before its owning ``MediaCache``.
+public final class VideoMemberStore: @unchecked Sendable {
+    private let store: MCVideoMemberStore
+
+    init(store: MCVideoMemberStore) {
+        self.store = store
+    }
+
+    /// Note a request so the parent key / master manifest can be established.
+    public func note(url: String, isManifest: Bool = false) {
+        store.note(url, isManifest: isManifest)
+    }
+
+    /// Resolved parent key (empty until the first note/fetch).
+    public var parentKey: String { store.parentKey() }
+
+    /// Member id for `url` (+ optional half-open byte range).
+    public func memberId(forUrl url: String, range: Range<Int64>? = nil) -> String {
+        store.memberId(forUrl: url,
+                       rangeStart: range?.lowerBound ?? -1,
+                       rangeEnd: range?.upperBound ?? -1)
+    }
+
+    /// Cache read honouring strategy; `nil` on miss / network-first|only gate.
+    public func read(url: String, range: Range<Int64>? = nil) -> Data? {
+        store.read(url, rangeStart: range?.lowerBound ?? -1, rangeEnd: range?.upperBound ?? -1)
+    }
+
+    /// Persist a member (no-op for cache-only strategy).
+    public func write(url: String, data: Data, kind: MemberKind = .segment,
+                      range: Range<Int64>? = nil) {
+        store.write(url, data: data,
+                    kind: MCMemberKind(rawValue: kind.rawValue) ?? .segment,
+                    rangeStart: range?.lowerBound ?? -1,
+                    rangeEnd: range?.upperBound ?? -1)
+    }
+
+    /// Read-or-fetch a member honouring strategy. Fetches over the network on a
+    /// miss (re-signing + retrying once on 401/403, writing fetched bytes back).
+    /// Throws ``VideoMemberError`` on a cache-only miss / network error.
+    public func fetchThrough(url: String, kind: MemberKind = .segment,
+                             range: Range<Int64>? = nil) throws -> Data {
+        do {
+            return try store.fetchThrough(url,
+                                          kind: MCMemberKind(rawValue: kind.rawValue) ?? .segment,
+                                          rangeStart: range?.lowerBound ?? -1,
+                                          rangeEnd: range?.upperBound ?? -1)
+        } catch let error as NSError {
+            throw VideoMemberError.http(status: error.code, message: error.localizedDescription)
+        }
+    }
+
+    /// Mint the network fetch URL via the resolver (reuse-until-expiry). Returns
+    /// `url` unchanged when no resolver is configured.
+    public func signUrl(_ url: String, forceRefresh: Bool = false) -> String {
+        store.signUrl(url, forceRefresh: forceRefresh)
+    }
+
+    /// Drop any cached signed URL for `url` so the next sign re-resolves.
+    public func invalidateSignedUrl(_ url: String) {
+        store.invalidateSignedUrl(url)
+    }
+}
+
+extension MediaCache {
+    /// Address the members of a composite entry (`one cache entry per video`).
+    public func composite(_ parentKey: String) -> CompositeEntry {
+        CompositeEntry(native: native, parentKey: parentKey)
+    }
+
+    /// Build a per-video member store bound to this cache. Release it before the
+    /// cache. A `nil` resolver on `config` inherits the cache-level resolver.
+    public func createVideoMemberStore(_ config: VideoMemberStoreConfig = .init()) -> VideoMemberStore {
+        let mc = MCVideoMemberStoreConfig()
+        mc.strategy = config.strategy.rawValue
+        mc.manifestTtl = config.manifestTtl ?? -1
+        mc.segmentTtl = config.segmentTtl ?? -1
+        mc.keyTtl = config.keyTtl ?? -1
+        mc.headers = config.headers
+        mc.includeQueryString = config.includeQueryString
+        mc.storageMode = config.storageMode
+        mc.segmentSize = config.segmentSize
+        mc.format = config.format
+        if let resolver = config.resolveSignedUrl {
+            mc.resolveSignedUrl = { key in bridgeAsyncResolver(resolver, key: key) }
+        }
+        return VideoMemberStore(store: native.createVideoMemberStore(mc))
     }
 }
 

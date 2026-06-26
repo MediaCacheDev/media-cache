@@ -663,21 +663,40 @@ class MediaCacheInstrumentedTest {
 
     @Test
     fun signedUrl403TriggersReResolution() {
-        server.enqueue(MockResponse().setResponseCode(403).setBody("Forbidden"))
-        server.enqueue(MockResponse().setBody("fresh-payload").setResponseCode(200))
+        // The free re-resolve fires only for a *reused* (cached, still-unexpired)
+        // signature — a 403 on a *freshly* minted URL is a genuine auth error
+        // governed by the retry policy (see the C++
+        // GetFreshSignedUrl403IsRealNoFreeReResolve test). So we (1) seed a
+        // reuse-eligible signature (future expiry, so the store keeps it) and
+        // (2) force a network refetch (NETWORK_FIRST) that hits the now-stale
+        // reused URL → one free re-resolve to a fresh one.
+        server.enqueue(MockResponse().setBody("seed-payload").setResponseCode(200))         // seed: token=A
+        server.enqueue(MockResponse().setResponseCode(403).setBody("Forbidden"))            // refetch: reused token=A stale
+        server.enqueue(MockResponse().setBody("fresh-payload").setResponseCode(200))        // free re-resolve: token=B
 
         var callCount = 0
-        val result = cache.getBlocking("logical-retry-key", GetOptions(
+        val futureExpiry = System.currentTimeMillis() + 3_600_000L
+        fun options() = GetOptions(
+            strategy = CacheStrategy.NETWORK_FIRST,
             cacheKey = "logical-retry-key",
             resolveSignedUrl = SignedUrlResolver { _ ->
                 callCount++
-                val token = if (callCount == 1) "expired" else "fresh"
-                SignedUrlResult(url = url("/signed/retry.bin?token=$token"))
+                val token = if (callCount == 1) "A" else "B"
+                SignedUrlResult(url = url("/signed/retry.bin?token=$token"), expiresAt = futureExpiry)
             }
-        ))
+        )
+
+        // Seed: resolves token=A (200) and persists it as a reuse-eligible signature.
+        val seed = cache.getBlocking("logical-retry-key", options())
+        assertNotNull(seed)
+        assertEquals("Seed resolves once", 1, callCount)
+
+        // Refetch: NETWORK_FIRST reuses stored token=A → 403 → one free re-resolve to token=B → 200.
+        val result = cache.getBlocking("logical-retry-key", options())
         assertNotNull("Should succeed after re-resolution", result)
-        assertEquals("Resolver should be called twice", 2, callCount)
-        assertEquals(2, server.requestCount)
+        assertFalse(result!!.fromCache)
+        assertEquals("Reused 403 earns one free re-resolve", 2, callCount)
+        assertEquals(3, server.requestCount)
     }
 
     @Test

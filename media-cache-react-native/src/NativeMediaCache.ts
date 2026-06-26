@@ -142,6 +142,35 @@ export interface Spec extends TurboModule {
   requestRange(instanceId: number, sessionId: number, start: number, end: number): void;
   sessionPlayerIdle(instanceId: number, sessionId: number): void;
 
+  // ── Byte-range read + composite members ────────────────────────────
+  // Base64 bridge fallback for the binary methods (the new-arch JSI host
+  // fns `__mc_readRange` / `__mc_composite*` are the zero-copy fast path).
+  // Returns base64 bytes; `""` signals "not fully present".
+  readRange(instanceId: number, key: string, start: number, end: number): Promise<string>;
+  compositeWriteMember(instanceId: number, parentKey: string, memberId: string, dataBase64: string, ttlSec: number): Promise<void>;
+  compositeReadMember(instanceId: number, parentKey: string, memberId: string): Promise<string>;
+  compositeHasMember(instanceId: number, parentKey: string, memberId: string): Promise<boolean>;
+  compositeListMembers(instanceId: number, parentKey: string): Promise<Object[]>;
+  compositeEvictMember(instanceId: number, parentKey: string, memberId: string): Promise<void>;
+
+  // ── Per-video member store (stateful native handle) ─────────────────
+  // `config.hasResolver` arms the native→JS signed-URL resolver round-trip:
+  // native emits a `MediaCacheSignedUrlRequest` event ({instanceId, storeId,
+  // requestId, key}) and blocks its fetch thread until JS calls
+  // `resolveSignedUrlReply` / `resolveSignedUrlReplyError`.
+  createVideoMemberStore(instanceId: number, config: Object): Promise<number>;
+  destroyVideoMemberStore(instanceId: number, storeId: number): Promise<void>;
+  videoMemberNote(instanceId: number, storeId: number, url: string, isManifest: boolean): Promise<void>;
+  videoMemberParentKey(instanceId: number, storeId: number): Promise<string>;
+  videoMemberMemberId(instanceId: number, storeId: number, url: string, rangeStart: number, rangeEnd: number): Promise<string>;
+  videoMemberRead(instanceId: number, storeId: number, url: string, rangeStart: number, rangeEnd: number): Promise<string>;
+  videoMemberWrite(instanceId: number, storeId: number, url: string, dataBase64: string, kind: number, rangeStart: number, rangeEnd: number): Promise<void>;
+  videoMemberFetchThrough(instanceId: number, storeId: number, url: string, kind: number, rangeStart: number, rangeEnd: number): Promise<string>;
+  videoMemberSignUrl(instanceId: number, storeId: number, url: string, forceRefresh: boolean): Promise<string>;
+  videoMemberInvalidateSignedUrl(instanceId: number, storeId: number, url: string): Promise<void>;
+  resolveSignedUrlReply(instanceId: number, requestId: number, url: string, expiresAtMs: number): void;
+  resolveSignedUrlReplyError(instanceId: number, requestId: number, message: string): void;
+
   // RN event emitter support
   addListener(eventName: string): void;
   removeListeners(count: number): void;

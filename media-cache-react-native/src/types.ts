@@ -182,6 +182,16 @@ export interface GetOptions {
    * `MediaCacheConfig.retry` by the native core.
    */
   retry?: RetryConfig;
+  /**
+   * Optional BYTE range for a slice `get()`, `{start, end}` with `end`
+   * EXCLUSIVE (matching {@link ByteRange}). Mirrors the cross-platform
+   * top-level `range` option. When set, the get serves the slice from cached
+   * bytes, gap-fills the missing sub-ranges over a ranged HTTP request, and
+   * persists them under the same key — enabling offline / partial playback and
+   * section warming. Read the bytes back with {@link MediaCache.readRange}
+   * (spans segments). Omitted = whole-resource get.
+   */
+  range?: ByteRange;
 }
 
 export interface SignedUrlResult {
@@ -327,6 +337,138 @@ export interface CacheMetrics {
 export interface ByteRange {
   start: number;
   end: number;
+}
+
+/**
+ * One member of a composite entry (mirror of the cross-platform `MemberInfo` /
+ * C++ `mediacache::MemberInfo`). Surfaced from {@link CompositeCache.list}.
+ */
+export interface CompositeMemberInfo {
+  id: string;
+  offset: number;
+  length: number;
+  /** `true` when the parent's byte coverage fully spans this member's slot. */
+  present: boolean;
+}
+
+/**
+ * Fluent handle for the members of one composite entry (`one cache entry per
+ * video`), returned by {@link MediaCache.composite}. Mirrors the web
+ * `cache.composite(parent).members()` shape — sub-resources are id-addressed
+ * and stored under a single parent key. Binary reads/writes use the JSI
+ * zero-copy fast path on new arch and a base64 bridge fallback on old arch,
+ * exactly like {@link MediaCache.get}/`put`.
+ */
+export interface CompositeCache {
+  readonly parentKey: string;
+  /** Persist a member's bytes. `ttlSec` `-1` (default) = inherit cache default. */
+  write(memberId: string, data: ArrayBuffer | Uint8Array, ttlSec?: number): Promise<void>;
+  /** Member bytes, or `null` if unknown / not fully present. */
+  read(memberId: string): Promise<ArrayBuffer | null>;
+  has(memberId: string): Promise<boolean>;
+  list(): Promise<CompositeMemberInfo[]>;
+  evict(memberId: string): Promise<void>;
+}
+
+/**
+ * What a cached request is — drives per-class TTL on a
+ * {@link VideoMemberStore}. Mirrors C++ `mediacache::MemberKind`, Swift
+ * `MemberKind`, and Kotlin `MemberKind`.
+ */
+export type MemberKind = 'manifest' | 'segment' | 'key';
+
+/**
+ * Configuration for a per-video member store ({@link MediaCache.createVideoMemberStore}).
+ * Mirrors the cross-platform `VideoMemberStoreConfig` (C++ / Swift / Kotlin).
+ * Any TTL left `undefined` inherits the cache default; an omitted
+ * `resolveSignedUrl` inherits the cache-level resolver (passed to `create`).
+ */
+export interface VideoMemberStoreConfig {
+  /** Fetch strategy for member reads/fetches. Default: `'cache-first'`. */
+  strategy?: CacheStrategy;
+  /** TTL (s) for the master manifest member; omitted = cache default. */
+  manifestTtl?: number;
+  /** TTL (s) for media segment members; omitted = cache default. */
+  segmentTtl?: number;
+  /** TTL (s) for key/license members; omitted = cache default. */
+  keyTtl?: number;
+  /** Extra headers sent with every member fetch. */
+  headers?: Record<string, string>;
+  /** Include query-string params in the derived member id. Default: true. */
+  includeQueryString?: boolean;
+  /** Physical storage shape for the video's bytes (set on the parent key). */
+  storageMode?: 'sparse' | 'segmented';
+  /** Segment-file size (bytes) for `'segmented'` storage; 0 = default. */
+  segmentSize?: number;
+  /** Manifest format (`'hls'` | `'dash'` | `''`), informational. */
+  format?: string;
+  /**
+   * Resolve a fresh signed URL for a member's logical key. Unlike `get()`'s
+   * resolver (which resolves in JS *before* the native fetch), this resolver
+   * is driven **from native**: the native member store owns the signed-URL
+   * lifecycle (reuse-until-expiry, sidecar persistence, one re-sign on a
+   * 401/403) and calls back into JS for a fresh signature only when needed,
+   * via a bridge round-trip. Inherits the cache-level resolver when omitted.
+   */
+  resolveSignedUrl?: SignedUrlResolver;
+}
+
+/**
+ * Stateful per-video member store — the RN mirror of the C++/Swift/Kotlin
+ * `VideoMemberStore` (and the web `VideoMemberStore`). One per video: it
+ * captures the parent key from the first manifest/segment request and
+ * serves / writes every other request as a **member** under a single
+ * composite entry, so a section warmed by `get({range})` and a section
+ * played by the player share storage and replay offline.
+ *
+ * Built on the native Phase-2 primitives (composite member bytes +
+ * signed-URL session). The native side owns the network fetch and the
+ * signed-URL lifecycle; JS only supplies fresh signatures on demand
+ * through the `resolveSignedUrl` callback bridge.
+ *
+ * Release with {@link close} before the owning {@link MediaCache} — it
+ * borrows the cache's storage + HTTP client and unregisters the
+ * resolver listener.
+ */
+export interface VideoMemberStore {
+  /**
+   * Note a request so the parent key / master manifest can be established.
+   * The first manifest seen becomes the master (its bytes → `"manifest"`);
+   * the parent key is taken from the first request of any kind.
+   */
+  note(url: string, isManifest?: boolean): Promise<void>;
+  /** Resolved parent key (empty string until the first note/fetch). */
+  getParentKey(): Promise<string>;
+  /** Member id for `url` (+ optional half-open `[start,end)` byte range). */
+  memberId(url: string, range?: ByteRange): Promise<string>;
+  /** Cache read honouring strategy; `null` on miss / network-first|only gate. */
+  read(url: string, range?: ByteRange): Promise<ArrayBuffer | null>;
+  /** Persist a member (no-op for cache-only strategy). */
+  write(
+    url: string,
+    data: ArrayBuffer | Uint8Array,
+    kind?: MemberKind,
+    range?: ByteRange,
+  ): Promise<void>;
+  /**
+   * Read-or-fetch a member honouring strategy. Fetches over the network on a
+   * miss (re-signing + retrying once on a 401/403, writing fetched bytes
+   * back). Rejects on a cache-only miss / network error.
+   */
+  fetchThrough(url: string, kind?: MemberKind, range?: ByteRange): Promise<ArrayBuffer>;
+  /**
+   * Mint the network fetch URL via the resolver (reuse-until-expiry). Returns
+   * `url` unchanged when no resolver is configured. `forceRefresh`
+   * re-resolves after an auth failure.
+   */
+  signUrl(url: string, forceRefresh?: boolean): Promise<string>;
+  /** Drop any cached signed URL for `url` so the next sign re-resolves. */
+  invalidateSignedUrl(url: string): Promise<void>;
+  /**
+   * Release the native store and unregister the resolver listener. Call
+   * before disposing the owning cache. Idempotent.
+   */
+  close(): Promise<void>;
 }
 
 /**
@@ -772,4 +914,50 @@ export interface NativeMediaCache {
   getTotalSize(instanceId: number, key: string): Promise<number>;
   requestRange(instanceId: number, sessionId: number, start: number, end: number): void;
   sessionPlayerIdle(instanceId: number, sessionId: number): void;
+
+  // ── Byte-range read + composite members (base64 bridge fallback path) ──
+  // Optional so older native modules without the symbols degrade gracefully;
+  // the new-arch JSI host fns (`__mc_readRange` / `__mc_compositeReadMember` /
+  // `__mc_compositeWriteMember`) are the zero-copy fast path checked first.
+
+  /** Base64 bytes of `[start,end)` from `key`, or `""` when not fully present. */
+  readRange?(instanceId: number, key: string, start: number, end: number): Promise<string>;
+  compositeWriteMember?(
+    instanceId: number,
+    parentKey: string,
+    memberId: string,
+    dataBase64: string,
+    ttlSec: number,
+  ): Promise<void>;
+  /** Base64 member bytes, or `""` when unknown / not fully present. */
+  compositeReadMember?(instanceId: number, parentKey: string, memberId: string): Promise<string>;
+  compositeHasMember?(instanceId: number, parentKey: string, memberId: string): Promise<boolean>;
+  compositeListMembers?(instanceId: number, parentKey: string): Promise<CompositeMemberInfo[]>;
+  compositeEvictMember?(instanceId: number, parentKey: string, memberId: string): Promise<void>;
+
+  // ── Per-video member store (stateful native handle) ──
+  // Optional so older native modules without the symbols degrade gracefully.
+  // `config.hasResolver` tells native to install the native→JS signed-URL
+  // resolver round-trip (emits a `MediaCacheSignedUrlRequest` event keyed by
+  // `{instanceId, storeId, requestId}`; JS replies via `resolveSignedUrlReply`
+  // / `resolveSignedUrlReplyError`). All binary payloads cross as base64.
+
+  /** Create a native member store; resolves with its `storeId`. */
+  createVideoMemberStore?(instanceId: number, config: Record<string, unknown>): Promise<number>;
+  destroyVideoMemberStore?(instanceId: number, storeId: number): Promise<void>;
+  videoMemberNote?(instanceId: number, storeId: number, url: string, isManifest: boolean): Promise<void>;
+  videoMemberParentKey?(instanceId: number, storeId: number): Promise<string>;
+  /** `rangeStart`/`rangeEnd` of `-1` mean "no range". */
+  videoMemberMemberId?(instanceId: number, storeId: number, url: string, rangeStart: number, rangeEnd: number): Promise<string>;
+  /** Base64 member bytes, or `""` on miss / strategy gate. */
+  videoMemberRead?(instanceId: number, storeId: number, url: string, rangeStart: number, rangeEnd: number): Promise<string>;
+  videoMemberWrite?(instanceId: number, storeId: number, url: string, dataBase64: string, kind: number, rangeStart: number, rangeEnd: number): Promise<void>;
+  /** Base64 fetched/served member bytes. Rejects on cache-only miss / net error. */
+  videoMemberFetchThrough?(instanceId: number, storeId: number, url: string, kind: number, rangeStart: number, rangeEnd: number): Promise<string>;
+  videoMemberSignUrl?(instanceId: number, storeId: number, url: string, forceRefresh: boolean): Promise<string>;
+  videoMemberInvalidateSignedUrl?(instanceId: number, storeId: number, url: string): Promise<void>;
+
+  // Signed-URL resolver round-trip replies (native waits on these).
+  resolveSignedUrlReply?(instanceId: number, requestId: number, url: string, expiresAtMs: number): void;
+  resolveSignedUrlReplyError?(instanceId: number, requestId: number, message: string): void;
 }

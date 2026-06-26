@@ -93,6 +93,14 @@ class CachedVideoPlayerController extends ChangeNotifier {
   /// cache-level `videoChunking` default. Ignored by the other tiers.
   final String? evictionGranularity;
 
+  /// Optional explicit adaptive-streaming format hint for the
+  /// [CachedVideoPlaybackTier.streaming] tier: `'hls'`, `'dash'`, or
+  /// `'progressive'`. Needed when a signed manifest URL carries no `.m3u8`/`.mpd`
+  /// extension (the native players otherwise sniff the URL extension). Mirrors
+  /// Android's Pigeon `formatHint`; on iOS only `'hls'` is meaningful (no DASH).
+  /// `null` falls back to extension sniffing.
+  final String? format;
+
   /// Which playback tier this controller drives. See [CachedVideoPlaybackTier].
   final CachedVideoPlaybackTier tier;
 
@@ -118,6 +126,7 @@ class CachedVideoPlayerController extends ChangeNotifier {
     this.cacheStrategy,
     this.getOptions,
     this.evictionGranularity,
+    this.format,
   }) : tier = CachedVideoPlaybackTier.streaming;
 
   /// Download-then-play (simple tier). Fully downloads [url] into the cache via
@@ -134,6 +143,7 @@ class CachedVideoPlayerController extends ChangeNotifier {
   })  : downloadMode = VideoDownloadMode.full,
         cacheStrategy = null,
         evictionGranularity = null,
+        format = null,
         tier = CachedVideoPlaybackTier.download;
 
   /// Play an already-resolved local file directly — no cache fetch, no cache
@@ -148,6 +158,7 @@ class CachedVideoPlayerController extends ChangeNotifier {
         cacheStrategy = null,
         getOptions = null,
         evictionGranularity = null,
+        format = null,
         tier = CachedVideoPlaybackTier.file;
 
   /// Normalise a cache `src` (filesystem path or URI) into a player-ready URI.
@@ -165,25 +176,31 @@ class CachedVideoPlayerController extends ChangeNotifier {
   /// payload so the same field semantics apply. `resolveSignedUrl` is omitted
   /// (a callback can't cross the player boundary — resolve the URL in Dart and
   /// pass the resolved `url` for signed streaming).
-  static String? _serializeStreamOptions(GetOptions? opts) {
-    if (opts == null) return null;
+  static String? _serializeStreamOptions(GetOptions? opts, String? format) {
+    // Emit a bundle if there are options OR a format hint to thread (the iOS
+    // player reads `format` from this same JSON to override extension sniffing).
+    if (opts == null && (format == null || format.isEmpty)) return null;
     final map = <String, dynamic>{
-      'strategy': opts.strategy.value,
-      'ttl': opts.ttl ?? -1,
-      if (opts.cacheKey != null) 'cacheKey': opts.cacheKey,
-      'ignoreServerHeaders': opts.ignoreServerHeaders ? 1 : 0,
-      if (opts.tags.isNotEmpty) 'tags': opts.tags,
-      if (opts.headers.isNotEmpty) 'headerKeys': opts.headers.keys.toList(),
-      if (opts.headers.isNotEmpty) 'headerValues': opts.headers.values.toList(),
-      'pinned': opts.pinned,
-      'priority': opts.priority.value,
-      if (opts.includeQueryString != null)
-        'includeQueryString': opts.includeQueryString,
-      if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
-      if (opts.prefetchBytes != 0) 'prefetchBytes': opts.prefetchBytes,
-      if (opts.prefetchSeconds != 0) 'prefetchSeconds': opts.prefetchSeconds,
-      if (opts.videoStorageMode != null && opts.videoStorageMode!.isNotEmpty)
-        'videoStorageMode': opts.videoStorageMode,
+      if (format != null && format.isNotEmpty) 'format': format,
+      if (opts != null) ...{
+        'strategy': opts.strategy.value,
+        'ttl': opts.ttl ?? -1,
+        if (opts.cacheKey != null) 'cacheKey': opts.cacheKey,
+        'ignoreServerHeaders': opts.ignoreServerHeaders ? 1 : 0,
+        if (opts.tags.isNotEmpty) 'tags': opts.tags,
+        if (opts.headers.isNotEmpty) 'headerKeys': opts.headers.keys.toList(),
+        if (opts.headers.isNotEmpty) 'headerValues': opts.headers.values.toList(),
+        'pinned': opts.pinned,
+        'priority': opts.priority.value,
+        if (opts.includeQueryString != null)
+          'includeQueryString': opts.includeQueryString,
+        if (opts.retry != null)
+          'retryConfigJson': jsonEncode(opts.retry!.toJson()),
+        if (opts.prefetchBytes != 0) 'prefetchBytes': opts.prefetchBytes,
+        if (opts.prefetchSeconds != 0) 'prefetchSeconds': opts.prefetchSeconds,
+        if (opts.videoStorageMode != null && opts.videoStorageMode!.isNotEmpty)
+          'videoStorageMode': opts.videoStorageMode,
+      },
     };
     return jsonEncode(map);
   }
@@ -226,7 +243,8 @@ class CachedVideoPlayerController extends ChangeNotifier {
         // session honours TTL / tags / authed headers / priority / retry /
         // pinned on its range fetches — making the streamed video a first-class
         // cache entry, matching the imperative `createStreamingSession` path.
-        final String? streamOptionsJson = _serializeStreamOptions(getOptions);
+        final String? streamOptionsJson =
+            _serializeStreamOptions(getOptions, format);
         if (Platform.isAndroid) {
           CachedAndroidVideoPlayer.setCacheConfig(
             cachePtr: mc.nativePointerAddress,

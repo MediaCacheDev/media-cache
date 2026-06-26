@@ -16,6 +16,7 @@
 #include "../../../../cpp/JSIReadBytesInstaller.h"
 #include "../../../../cpp/JSIWriteBytesInstaller.h"
 #include "../../../../cpp/JSIIndexInstaller.h"
+#include "../../../../cpp/JSICompositeInstaller.h"
 #include "../../../../cpp/MediaCacheInstanceRegistry.h"
 
 namespace mc { class MediaCache; }
@@ -34,6 +35,10 @@ Java_com_mediacache_reactnative_MediaCacheModule_nativeInstallJSI(
     // Zero-copy index access (`globalThis.__mc_index`) — same registry
     // the write fast path uses; lets the JS store skip the bridge mirror.
     mediacache::rn::installIndexBinding(*runtime);
+    // Zero-copy byte-range read + composite member read/write
+    // (`__mc_readRange` / `__mc_composite*`) — fast path for
+    // `cache.readRange` and `cache.composite(...)`.
+    mediacache::rn::installCompositeBindings(*runtime);
     return JNI_TRUE;
   } catch (...) {
     return JNI_FALSE;

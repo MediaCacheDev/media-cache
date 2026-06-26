@@ -18,6 +18,8 @@ import com.mediacache.CacheDataSourceFactory
 import com.mediacache.MediaCache
 import com.mediacache.CacheStrategy
 import com.mediacache.VideoDownloadMode
+import com.mediacache.VideoMemberDataSourceFactory
+import com.mediacache.VideoMemberStoreConfig
 import com.mediacache.reactnative.MediaCacheModule
 
 @UnstableApi
@@ -41,6 +43,10 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     // The cache backing the active stream session (null in "file" mode). Used to
     // poll buffered byte ranges for the cache-progress push event.
     private var streamCache: MediaCache? = null
+    // For HLS/DASH streams: the per-video member-store data source factory backing
+    // ExoPlayer. Owns a VideoMemberStore (one cache entry per video) that MUST be
+    // closed on teardown before the owning cache.
+    private var videoMemberDsFactory: VideoMemberDataSourceFactory? = null
     // Only poll/emit cache progress when JS has an onCacheProgress listener
     // (mirrors the web cacheProgress subscriber-gating). Avoids per-tick JNI.
     private var reportCacheProgress = false
@@ -147,6 +153,21 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         post(pendingSetup!!)
     }
 
+    /**
+     * Detect an adaptive-streaming format from the URL extension (query/fragment
+     * stripped): `.m3u8`/`.m3u` → "hls", `.mpd` → "dash", else `null`
+     * (progressive). Drives whether the stream path uses the per-video
+     * VideoMemberStore instead of the progressive CacheDataSource.
+     */
+    private fun detectAdaptiveFormat(url: String): String? {
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        return when {
+            path.endsWith(".m3u8") || path.endsWith(".m3u") -> "hls"
+            path.endsWith(".mpd") -> "dash"
+            else -> null
+        }
+    }
+
     companion object {
         private val CACHE_STRATEGY_MAP = mapOf(
             "cache-first" to 0,
@@ -233,11 +254,32 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
             streamCache = mc
             lastCachedBytes = -1L
 
-            val dsFactory = CacheDataSourceFactory(
-                mc.getNativePtr(), downloadMode, cacheStrategy, streamOptions, evictionGranularity)
-            exo = ExoPlayer.Builder(context)
-                .setMediaSourceFactory(DefaultMediaSourceFactory(dsFactory))
-                .build()
+            val adaptiveFormat = detectAdaptiveFormat(url)
+            exo = if (adaptiveFormat != null) {
+                // HLS/DASH: route every manifest/segment/key fetch through a
+                // per-video VideoMemberStore (one cache entry per video).
+                // DefaultMediaSourceFactory auto-detects HLS vs DASH from the URI.
+                // Signed-URL resolution still runs in JS (resolved url passed as
+                // `url`), so no resolver is wired here.
+                val dsf = mc.videoMemberDataSourceFactory(
+                    VideoMemberStoreConfig(
+                        strategy = cacheStrategy,
+                        format = adaptiveFormat,
+                        headers = streamOptions?.request?.headers ?: emptyMap(),
+                        includeQueryString = streamOptions?.request?.includeQueryString ?: true,
+                    )
+                )
+                videoMemberDsFactory = dsf
+                ExoPlayer.Builder(context)
+                    .setMediaSourceFactory(DefaultMediaSourceFactory(dsf))
+                    .build()
+            } else {
+                val dsFactory = CacheDataSourceFactory(
+                    mc.getNativePtr(), downloadMode, cacheStrategy, streamOptions, evictionGranularity)
+                ExoPlayer.Builder(context)
+                    .setMediaSourceFactory(DefaultMediaSourceFactory(dsFactory))
+                    .build()
+            }
         }
 
         exo.addListener(object : Player.Listener {
@@ -340,6 +382,9 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         playerView.player = null
         player?.release()
         player = null
+        // Close the per-video member store (HLS/DASH) before the owning cache.
+        videoMemberDsFactory?.close()
+        videoMemberDsFactory = null
         streamCache = null
         lastCachedBytes = -1L
         ownedCache?.destroy()

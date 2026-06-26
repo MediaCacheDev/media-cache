@@ -42,6 +42,8 @@ import com.mediacache.PutOptions
 import com.mediacache.RetryConfig
 import com.mediacache.VideoChunkingConfig
 import com.mediacache.VideoDownloadMode
+import com.mediacache.VideoMemberDataSourceFactory
+import com.mediacache.VideoMemberStoreConfig
 import com.mediacache.VideoPrefetchConfig
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -89,6 +91,10 @@ class MediaCachePlugin : Plugin() {
         // setting the ExoPlayer volume to 0 without losing the desired level.
         var volume: Float = 1f,
         var muted: Boolean = false,
+        // For HLS/DASH streams: the per-video member-store factory backing this
+        // player. Owns a VideoMemberStore (one cache entry per video) that MUST be
+        // closed on teardown before the owning cache.
+        val videoMemberDsFactory: VideoMemberDataSourceFactory? = null,
     )
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -1094,6 +1100,11 @@ class MediaCachePlugin : Plugin() {
         }
         val evictionGranularity = opts?.optString("evictionGranularity", "")?.ifEmpty { null }
         val cacheStrategy = mapStrategy(opts?.optString("strategy", "cache-first") ?: "cache-first")
+        // Adaptive-streaming format: explicit `options.format` ("hls" | "dash")
+        // wins over URL-extension sniffing (signed manifest URLs often have no
+        // .m3u8/.mpd extension). null → progressive (CacheDataSource).
+        val adaptiveFormat = if (isDownload) null else
+            (opts?.optString("format", "")?.ifEmpty { null } ?: detectAdaptiveFormat(url))
 
         val muted = call.getBoolean("muted") ?: false
         val loop = call.getBoolean("loop") ?: false
@@ -1101,6 +1112,8 @@ class MediaCachePlugin : Plugin() {
         val rate = call.getFloat("rate") ?: 1f
 
         activity.runOnUiThread {
+            // Captured for the holder so HLS/DASH streams close their store on teardown.
+            var videoMemberDsFactory: VideoMemberDataSourceFactory? = null
             val exoPlayer = if (isDownload) {
                 val fileSrc = localSrc ?: url
                 val mediaUri =
@@ -1110,6 +1123,27 @@ class MediaCachePlugin : Plugin() {
                     .build()
                     .apply {
                         setMediaItem(MediaItem.fromUri(mediaUri))
+                        prepare()
+                    }
+            } else if (adaptiveFormat != null) {
+                // HLS/DASH: route every manifest/segment/key fetch through a
+                // per-video VideoMemberStore (one cache entry per video).
+                // DefaultMediaSourceFactory auto-detects HLS vs DASH from the URI.
+                // Signed-URL resolution runs in JS (resolved url passed as `url`).
+                val vmFactory = cache.videoMemberDataSourceFactory(
+                    VideoMemberStoreConfig(
+                        strategy = cacheStrategy,
+                        format = adaptiveFormat,
+                        headers = streamOptions?.request?.headers ?: emptyMap(),
+                        includeQueryString = streamOptions?.request?.includeQueryString ?: true,
+                    )
+                )
+                videoMemberDsFactory = vmFactory
+                ExoPlayer.Builder(context)
+                    .setMediaSourceFactory(DefaultMediaSourceFactory(vmFactory))
+                    .build()
+                    .apply {
+                        setMediaItem(MediaItem.fromUri(url))
                         prepare()
                     }
             } else {
@@ -1212,7 +1246,7 @@ class MediaCachePlugin : Plugin() {
 
             players[playerId] = PlayerHolder(
                 exoPlayer, playerView, container, cacheKey, isBehind, pollRunnable,
-                volume = volume, muted = muted)
+                volume = volume, muted = muted, videoMemberDsFactory = videoMemberDsFactory)
             val ret = JSObject()
             ret.put("playerId", playerId)
             ret.put("cacheKey", cacheKey)
@@ -1404,6 +1438,8 @@ class MediaCachePlugin : Plugin() {
         activity.runOnUiThread {
             holder.exoPlayer.stop()
             holder.exoPlayer.release()
+            // Close the per-video member store (HLS/DASH) before the cache is destroyed.
+            holder.videoMemberDsFactory?.close()
             (holder.container.parent as? ViewGroup)?.removeView(holder.container)
         }
         call.resolve()
@@ -1423,6 +1459,7 @@ class MediaCachePlugin : Plugin() {
         for ((playerId, holder) in players) {
             holder.pollRunnable?.let { mainHandler.removeCallbacks(it) }
             holder.exoPlayer.release()
+            holder.videoMemberDsFactory?.close()
             (holder.container.parent as? ViewGroup)?.removeView(holder.container)
             playerTouchEnabled.remove(playerId)
         }
@@ -1584,6 +1621,21 @@ class MediaCachePlugin : Plugin() {
     private fun mapDownloadMode(s: String): VideoDownloadMode = when (s) {
         "full" -> VideoDownloadMode.FULL
         else -> VideoDownloadMode.PROGRESSIVE
+    }
+
+    /**
+     * Detect an adaptive-streaming format from the URL extension (query/fragment
+     * stripped): `.m3u8`/`.m3u` → "hls", `.mpd` → "dash", else `null`
+     * (progressive). Used as a fallback when JS doesn't pass an explicit
+     * `options.format`.
+     */
+    private fun detectAdaptiveFormat(url: String): String? {
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        return when {
+            path.endsWith(".m3u8") || path.endsWith(".m3u") -> "hls"
+            path.endsWith(".mpd") -> "dash"
+            else -> null
+        }
     }
 
     private fun mapEventType(s: String): Int = when (s) {

@@ -132,9 +132,17 @@ public class VideoPlayerPlugin implements FlutterPlugin, AndroidVideoPlayerApi {
       // JSON the Dart controller serialized in setCacheConfig.
       com.mediacache.GetOptions streamOptions =
           com.mediacache.GetOptions.fromJsonString(options.getStreamOptionsJson());
+      // Explicit adaptive-format override (signed HLS/DASH URLs often lack a
+      // .m3u8/.mpd extension, so extension sniffing alone is insufficient).
+      String formatOverride = null;
+      PlatformVideoFormat cacheFormatHint = options.getFormatHint();
+      if (cacheFormatHint != null) {
+        if (cacheFormatHint == PlatformVideoFormat.HLS) formatOverride = "hls";
+        else if (cacheFormatHint == PlatformVideoFormat.DASH) formatOverride = "dash";
+      }
       return new CacheVideoAsset(
           uri, cachePtr, downloadMode, cacheStrategy,
-          streamOptions, options.getEvictionGranularity());
+          streamOptions, options.getEvictionGranularity(), formatOverride);
     }
 
     if (uri.startsWith("asset:")) {

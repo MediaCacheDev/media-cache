@@ -11,6 +11,12 @@ export type {
   BackendCacheEvent,
   BackendEventType,
   BackendVideoSource,
+  BackendCompositeEntry,
+  BackendCompositeMemberInfo,
+  BackendMemberKind,
+  BackendByteRange,
+  BackendVideoMemberStore,
+  BackendVideoMemberStoreConfig,
 } from "./backend.js";
 export { JsBackend, createJSBackend } from "./js-backend.js";
 export { createReactNativeCache } from "./factory.js";

@@ -51,6 +51,29 @@ const mockNm: Record<string, any> = {
   getTotalSize: vi.fn().mockResolvedValue(65536),
   requestRange: vi.fn(),
   sessionPlayerIdle: vi.fn(),
+  // Byte-range read + composite members — base64 bridge fallbacks. Default
+  // to "present" base64 payloads; per-test code overrides as needed.
+  readRange: vi.fn().mockResolvedValue(Buffer.from([0xaa, 0xbb]).toString("base64")),
+  compositeWriteMember: vi.fn().mockResolvedValue(undefined),
+  compositeReadMember: vi.fn().mockResolvedValue(Buffer.from([0xcc, 0xdd]).toString("base64")),
+  compositeHasMember: vi.fn().mockResolvedValue(true),
+  compositeListMembers: vi.fn().mockResolvedValue([
+    { id: "seg-0", offset: 0, length: 2, present: true },
+  ]),
+  compositeEvictMember: vi.fn().mockResolvedValue(undefined),
+  // Per-video member store (stateful native handle).
+  createVideoMemberStore: vi.fn().mockResolvedValue(7),
+  destroyVideoMemberStore: vi.fn().mockResolvedValue(undefined),
+  videoMemberNote: vi.fn().mockResolvedValue(undefined),
+  videoMemberParentKey: vi.fn().mockResolvedValue("master.m3u8"),
+  videoMemberMemberId: vi.fn().mockResolvedValue("seg-1.ts"),
+  videoMemberRead: vi.fn().mockResolvedValue(Buffer.from([0x01, 0x02]).toString("base64")),
+  videoMemberWrite: vi.fn().mockResolvedValue(undefined),
+  videoMemberFetchThrough: vi.fn().mockResolvedValue(Buffer.from([0x03, 0x04, 0x05]).toString("base64")),
+  videoMemberSignUrl: vi.fn().mockResolvedValue("https://signed.test/seg-1.ts?sig=abc"),
+  videoMemberInvalidateSignedUrl: vi.fn().mockResolvedValue(undefined),
+  resolveSignedUrlReply: vi.fn(),
+  resolveSignedUrlReplyError: vi.fn(),
   addListener: vi.fn(),
   removeListeners: vi.fn(),
 };
@@ -60,9 +83,38 @@ export const TurboModuleRegistry = {
   get: vi.fn(() => null),
   getEnforcing: vi.fn(() => mockNm),
 };
+
+// Controllable event-emitter mock: registers listeners in a module-level
+// registry so tests can drive native→JS events (e.g. the signed-URL resolver
+// round-trip) via `__emitNativeEvent(name, payload)`.
+type EmitterListener = (payload: any) => void;
+const eventListeners: Record<string, Set<EmitterListener>> = {};
+
 export const NativeEventEmitter = vi.fn().mockImplementation(() => ({
-  addListener: vi.fn(() => ({ remove: vi.fn() })),
+  addListener: vi.fn((name: string, cb: EmitterListener) => {
+    (eventListeners[name] ??= new Set()).add(cb);
+    return {
+      remove: vi.fn(() => {
+        eventListeners[name]?.delete(cb);
+      }),
+    };
+  }),
 }));
+
+/** Test helper: dispatch a native event to all registered listeners. */
+export function __emitNativeEvent(name: string, payload: any): void {
+  for (const cb of eventListeners[name] ?? []) cb(payload);
+}
+
+/** Test helper: number of live listeners for an event (leak assertions). */
+export function __nativeListenerCount(name: string): number {
+  return eventListeners[name]?.size ?? 0;
+}
+
+/** Test helper: drop all registered listeners (call between tests for isolation). */
+export function __resetNativeEvents(): void {
+  for (const key of Object.keys(eventListeners)) delete eventListeners[key];
+}
 
 // Minimal RN view surface so files that re-export CachedVideo (e.g.
 // `index.web.ts` for the web stub tests) don't crash at module-eval
