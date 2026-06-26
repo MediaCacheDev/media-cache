@@ -367,6 +367,11 @@ class MediaCache {
       }
       optsPtr.ref.retryConfigJson = retryJsonPtr;
       optsPtr.ref.priority = opts.priority.value;
+      // Byte-range slice get(): -1/-1 = whole resource (calloc zero-inits the
+      // trailing fields, but be explicit). `mc_get` routes into the composite
+      // offset path when rangeEnd > rangeStart >= 0.
+      optsPtr.ref.rangeStart = opts.range?.start ?? -1;
+      optsPtr.ref.rangeEnd = opts.range?.end ?? -1;
 
       final result = b.get(_native, urlPtr, optsPtr);
 
@@ -1419,6 +1424,399 @@ class MediaCache {
     return ranges;
   }
 
+  // ── Composite / VideoMemberStore ───────────────────────────────────────
+
+  /// "One cache entry, many parts" — id-addressed members + offset-addressed
+  /// Layer-1 chunks under a single [parentKey]. Mirrors the web
+  /// `cache.composite(parentKey)` and the native SDKs' `CompositeEntry`.
+  /// Control-plane verbs (`has`/`list`/`evict`, and warming via `get(range:)`)
+  /// keep bytes native-side; bytes only cross the bridge on explicit
+  /// `read`/`write`/`readChunk`/`writeChunk`.
+  CompositeEntry composite(String parentKey) => CompositeEntry._(this, parentKey);
+
+  /// Per-video member store ("one cache entry per video") — the control-plane
+  /// for HLS/DASH section warming + offline. Borrows the cache's storage + HTTP
+  /// client, so [VideoMemberStore.close] it BEFORE disposing this cache. The
+  /// store inherits the cache-level signed-URL resolver (per-store resolvers
+  /// are a documented follow-up on Flutter).
+  Future<VideoMemberStore> createVideoMemberStore(
+      {VideoMemberStoreConfig config = const VideoMemberStoreConfig()}) async {
+    _checkDisposed();
+    if (_useChannel) {
+      final ptr = await _channel!.createVideoMemberStore(config);
+      return VideoMemberStore.channel(this, ptr);
+    }
+    final b = _bindings!;
+    final create = b.videoMemberCreate;
+    if (create == null) {
+      throw StateError(
+          'VideoMemberStore requires a newer embedded libmediacache (composite C-API)');
+    }
+    final cfgPtr = calloc<McVideoMemberConfig>();
+    final hk = config.headers.keys.toList();
+    final hv = config.headers.values.toList();
+    final hkPtrs = <Pointer<Utf8>>[];
+    final hvPtrs = <Pointer<Utf8>>[];
+    Pointer<Pointer<Utf8>> hkArr = nullptr;
+    Pointer<Pointer<Utf8>> hvArr = nullptr;
+    Pointer<Utf8> storagePtr = nullptr;
+    Pointer<Utf8> formatPtr = nullptr;
+    try {
+      cfgPtr.ref.strategy = config.strategy.value;
+      cfgPtr.ref.manifestTtlSec = config.manifestTtl ?? -1;
+      cfgPtr.ref.segmentTtlSec = config.segmentTtl ?? -1;
+      cfgPtr.ref.keyTtlSec = config.keyTtl ?? -1;
+      if (hk.isNotEmpty) {
+        hkArr = calloc<Pointer<Utf8>>(hk.length);
+        hvArr = calloc<Pointer<Utf8>>(hv.length);
+        for (int i = 0; i < hk.length; i++) {
+          final kp = hk[i].toNativeUtf8();
+          final vp = hv[i].toNativeUtf8();
+          hkPtrs.add(kp);
+          hvPtrs.add(vp);
+          hkArr[i] = kp;
+          hvArr[i] = vp;
+        }
+      }
+      cfgPtr.ref.headerKeys = hkArr;
+      cfgPtr.ref.headerValues = hvArr;
+      cfgPtr.ref.headerCount = hk.length;
+      cfgPtr.ref.includeQueryString = config.includeQueryString ? 1 : 0;
+      storagePtr = config.storageMode == null
+          ? nullptr
+          : config.storageMode!.toNativeUtf8();
+      cfgPtr.ref.storageMode = storagePtr;
+      cfgPtr.ref.segmentSize = config.segmentSize;
+      formatPtr = config.format == null ? nullptr : config.format!.toNativeUtf8();
+      cfgPtr.ref.format = formatPtr;
+      cfgPtr.ref.resolveSignedUrl = nullptr; // inherit cache-level resolver
+      cfgPtr.ref.resolveSignedUrlCtx = nullptr;
+      final vms = create(_native, cfgPtr);
+      return VideoMemberStore.native(this, vms);
+    } finally {
+      for (final p in hkPtrs) calloc.free(p);
+      for (final p in hvPtrs) calloc.free(p);
+      if (hkArr != nullptr) calloc.free(hkArr);
+      if (hvArr != nullptr) calloc.free(hvArr);
+      if (storagePtr != nullptr) calloc.free(storagePtr);
+      if (formatPtr != nullptr) calloc.free(formatPtr);
+      calloc.free(cfgPtr);
+    }
+  }
+
+  MediaCacheBindings get _b {
+    final b = _bindings;
+    if (b == null) throw StateError('FFI bindings unavailable');
+    return b;
+  }
+
+  StateError _needsNewerLib() => StateError(
+      'composite/VideoMemberStore requires a newer embedded libmediacache (composite C-API)');
+
+  // ── Composite: Layer-2 members ─────────────────────────────────────────
+
+  Future<void> compositeWriteMember(
+      String parentKey, String memberId, Uint8List data, int ttlSec) async {
+    _checkDisposed();
+    if (_useChannel) {
+      return _channel!.compositeWriteMember(parentKey, memberId, data, ttlSec);
+    }
+    final fn = _b.compositeWriteMember ?? (throw _needsNewerLib());
+    final pk = parentKey.toNativeUtf8();
+    final mid = memberId.toNativeUtf8();
+    final buf = calloc<Uint8>(data.isEmpty ? 1 : data.length);
+    if (data.isNotEmpty) buf.asTypedList(data.length).setAll(0, data);
+    fn(_native, pk, mid, buf, data.length, ttlSec);
+    calloc.free(buf);
+    calloc.free(mid);
+    calloc.free(pk);
+  }
+
+  Future<Uint8List?> compositeReadMember(
+      String parentKey, String memberId) async {
+    _checkDisposed();
+    if (_useChannel) return _channel!.compositeReadMember(parentKey, memberId);
+    final fn = _b.compositeReadMember ?? (throw _needsNewerLib());
+    // The C-API read_member returns bytes-copied (not full length), so size the
+    // buffer from the member's recorded length via the listing.
+    final members = await compositeListMembers(parentKey);
+    final info = members.where((m) => m.id == memberId).cast<CompositeMemberInfo?>().firstWhere(
+        (m) => true,
+        orElse: () => null);
+    if (info == null || !info.present) return null;
+    final pk = parentKey.toNativeUtf8();
+    final mid = memberId.toNativeUtf8();
+    final cap = info.length <= 0 ? 1 : info.length;
+    final buf = calloc<Uint8>(cap);
+    final n = fn(_native, pk, mid, buf, cap);
+    calloc.free(mid);
+    calloc.free(pk);
+    if (n < 0) {
+      calloc.free(buf);
+      return null;
+    }
+    final out = Uint8List(n)..setAll(0, buf.asTypedList(n));
+    calloc.free(buf);
+    return out;
+  }
+
+  Future<bool> compositeHasMember(String parentKey, String memberId) async {
+    _checkDisposed();
+    if (_useChannel) return _channel!.compositeHasMember(parentKey, memberId);
+    final fn = _b.compositeHasMember ?? (throw _needsNewerLib());
+    final pk = parentKey.toNativeUtf8();
+    final mid = memberId.toNativeUtf8();
+    final r = fn(_native, pk, mid);
+    calloc.free(mid);
+    calloc.free(pk);
+    return r != 0;
+  }
+
+  Future<List<CompositeMemberInfo>> compositeListMembers(String parentKey) async {
+    _checkDisposed();
+    if (_useChannel) return _channel!.compositeListMembers(parentKey);
+    final fn = _b.compositeListMembers ?? (throw _needsNewerLib());
+    const maxMembers = 4096;
+    final pk = parentKey.toNativeUtf8();
+    final out = calloc<McMember>(maxMembers);
+    final count = fn(_native, pk, out, maxMembers);
+    final list = <CompositeMemberInfo>[];
+    for (int i = 0; i < count; i++) {
+      final m = out[i];
+      list.add(CompositeMemberInfo(
+        id: m.id == nullptr ? '' : m.id.toDartString(),
+        offset: m.offset,
+        length: m.len,
+        present: m.present != 0,
+      ));
+    }
+    calloc.free(out);
+    calloc.free(pk);
+    return list;
+  }
+
+  Future<void> compositeEvictMember(String parentKey, String memberId) async {
+    _checkDisposed();
+    if (_useChannel) return _channel!.compositeEvictMember(parentKey, memberId);
+    final fn = _b.compositeEvictMember ?? (throw _needsNewerLib());
+    final pk = parentKey.toNativeUtf8();
+    final mid = memberId.toNativeUtf8();
+    fn(_native, pk, mid);
+    calloc.free(mid);
+    calloc.free(pk);
+  }
+
+  // ── Composite: Layer-1 offset chunks ───────────────────────────────────
+
+  Future<void> compositeWriteChunk(
+      String key, int offset, Uint8List data) async {
+    _checkDisposed();
+    if (_useChannel) return _channel!.compositeWriteChunk(key, offset, data);
+    final fn = _b.compositeWriteChunk ?? (throw _needsNewerLib());
+    final kp = key.toNativeUtf8();
+    final buf = calloc<Uint8>(data.isEmpty ? 1 : data.length);
+    if (data.isNotEmpty) buf.asTypedList(data.length).setAll(0, data);
+    fn(_native, kp, offset, buf, data.length);
+    calloc.free(buf);
+    calloc.free(kp);
+  }
+
+  Future<Uint8List?> compositeReadChunk(
+      String key, int offset, int length) async {
+    _checkDisposed();
+    if (_useChannel) return _channel!.compositeReadChunk(key, offset, length);
+    final fn = _b.compositeReadChunk ?? (throw _needsNewerLib());
+    if (length <= 0) return Uint8List(0);
+    final kp = key.toNativeUtf8();
+    final buf = calloc<Uint8>(length);
+    final n = fn(_native, kp, offset, length, buf, length);
+    calloc.free(kp);
+    if (n < 0) {
+      calloc.free(buf);
+      return null;
+    }
+    final out = Uint8List(n)..setAll(0, buf.asTypedList(n));
+    calloc.free(buf);
+    return out;
+  }
+
+  Future<List<ByteRange>> compositeRanges(String key) async {
+    _checkDisposed();
+    if (_useChannel) return _channel!.compositeRanges(key);
+    final fn = _b.compositeGetRanges ?? (throw _needsNewerLib());
+    const maxRanges = 256;
+    final kp = key.toNativeUtf8();
+    final rangesPtr = calloc<Int64>(maxRanges * 2);
+    final count = fn(_native, kp, rangesPtr, maxRanges);
+    final ranges = <ByteRange>[];
+    for (int i = 0; i < count; i++) {
+      ranges.add(ByteRange(start: rangesPtr[i * 2], end: rangesPtr[i * 2 + 1]));
+    }
+    calloc.free(rangesPtr);
+    calloc.free(kp);
+    return ranges;
+  }
+
+  Future<void> compositeEvictChunk(String key, int offset, int length) async {
+    _checkDisposed();
+    if (_useChannel) return _channel!.compositeEvictChunk(key, offset, length);
+    final fn = _b.compositeEvictChunk ?? (throw _needsNewerLib());
+    final kp = key.toNativeUtf8();
+    fn(_native, kp, offset, length);
+    calloc.free(kp);
+  }
+
+  // ── VideoMemberStore internal ops (handle = channel storePtr or FFI addr) ──
+
+  Future<void> vmsNote(int handle, String url, bool isManifest) async {
+    if (_useChannel) return _channel!.videoMemberNote(handle, url, isManifest);
+    final fn = _b.videoMemberNote ?? (throw _needsNewerLib());
+    final up = url.toNativeUtf8();
+    fn(Pointer.fromAddress(handle), up, isManifest ? 1 : 0);
+    calloc.free(up);
+  }
+
+  Future<String> vmsParentKey(int handle) async {
+    if (_useChannel) return _channel!.videoMemberParentKey(handle);
+    final fn = _b.videoMemberParentKey ?? (throw _needsNewerLib());
+    return _ffiReadString((buf, cap) => fn(Pointer.fromAddress(handle), buf, cap));
+  }
+
+  Future<String> vmsId(int handle, String url, int rangeStart, int rangeEnd) async {
+    if (_useChannel) return _channel!.videoMemberId(handle, url, rangeStart, rangeEnd);
+    final fn = _b.videoMemberId ?? (throw _needsNewerLib());
+    final up = url.toNativeUtf8();
+    final s = _ffiReadString(
+        (buf, cap) => fn(Pointer.fromAddress(handle), up, rangeStart, rangeEnd, buf, cap));
+    calloc.free(up);
+    return s;
+  }
+
+  Future<Uint8List?> vmsRead(int handle, String url, int rangeStart, int rangeEnd) async {
+    if (_useChannel) return _channel!.videoMemberRead(handle, url, rangeStart, rangeEnd);
+    final fn = _b.videoMemberRead ?? (throw _needsNewerLib());
+    final up = url.toNativeUtf8();
+    final out = _ffiReadBytes(
+        (buf, cap) => fn(Pointer.fromAddress(handle), up, rangeStart, rangeEnd, buf, cap));
+    calloc.free(up);
+    return out;
+  }
+
+  Future<void> vmsWrite(int handle, String url, Uint8List data, int kind,
+      int rangeStart, int rangeEnd) async {
+    if (_useChannel) {
+      return _channel!.videoMemberWrite(handle, url, data, kind, rangeStart, rangeEnd);
+    }
+    final fn = _b.videoMemberWrite ?? (throw _needsNewerLib());
+    final up = url.toNativeUtf8();
+    final buf = calloc<Uint8>(data.isEmpty ? 1 : data.length);
+    if (data.isNotEmpty) buf.asTypedList(data.length).setAll(0, data);
+    fn(Pointer.fromAddress(handle), up, buf, data.length, kind, rangeStart, rangeEnd);
+    calloc.free(buf);
+    calloc.free(up);
+  }
+
+  Future<Uint8List> vmsFetchThrough(
+      int handle, String url, int kind, int rangeStart, int rangeEnd) async {
+    if (_useChannel) {
+      final r = await _channel!.videoMemberFetchThrough(handle, url, kind, rangeStart, rangeEnd);
+      if (r == null) {
+        throw VideoMemberException(
+            'fetchThrough failed for "$url" (cache-only miss or network error)');
+      }
+      return r;
+    }
+    final fn = _b.videoMemberFetchThrough ?? (throw _needsNewerLib());
+    final readFn = _b.videoMemberRead;
+    final up = url.toNativeUtf8();
+    try {
+      int cap = 256 * 1024;
+      Pointer<Uint8> buf = calloc<Uint8>(cap);
+      int full = fn(Pointer.fromAddress(handle), up, kind, rangeStart, rangeEnd, buf, cap);
+      if (full < 0) {
+        calloc.free(buf);
+        throw VideoMemberException(
+            'fetchThrough failed for "$url" (cache-only miss or network error)');
+      }
+      if (full > cap && readFn != null) {
+        // Already cached by the fetch — re-read (no second network fetch).
+        calloc.free(buf);
+        cap = full;
+        buf = calloc<Uint8>(cap);
+        full = readFn(Pointer.fromAddress(handle), up, rangeStart, rangeEnd, buf, cap);
+      }
+      final n = full < cap ? full : cap;
+      final out = Uint8List(n)..setAll(0, buf.asTypedList(n));
+      calloc.free(buf);
+      return out;
+    } finally {
+      calloc.free(up);
+    }
+  }
+
+  Future<String> vmsSignUrl(int handle, String url, bool forceRefresh) async {
+    if (_useChannel) return _channel!.videoMemberSignUrl(handle, url, forceRefresh);
+    final fn = _b.videoMemberSignUrl ?? (throw _needsNewerLib());
+    final up = url.toNativeUtf8();
+    final s = _ffiReadString(
+        (buf, cap) => fn(Pointer.fromAddress(handle), up, forceRefresh ? 1 : 0, buf, cap));
+    calloc.free(up);
+    return s.isEmpty ? url : s;
+  }
+
+  Future<void> vmsInvalidateSignedUrl(int handle, String url) async {
+    if (_useChannel) return _channel!.videoMemberInvalidateSignedUrl(handle, url);
+    final fn = _b.videoMemberInvalidateSignedUrl ?? (throw _needsNewerLib());
+    final up = url.toNativeUtf8();
+    fn(Pointer.fromAddress(handle), up);
+    calloc.free(up);
+  }
+
+  Future<void> vmsDestroy(int handle) async {
+    if (_useChannel) return _channel!.destroyVideoMemberStore(handle);
+    final fn = _b.videoMemberDestroy ?? (throw _needsNewerLib());
+    fn(Pointer.fromAddress(handle));
+  }
+
+  /// snprintf-style FFI string read: call [fn(buffer, cap)] which returns the
+  /// full length excl. NUL; grow + retry once if truncated.
+  String _ffiReadString(int Function(Pointer<Utf8> buf, int cap) fn) {
+    int cap = 1024;
+    Pointer<Uint8> raw = calloc<Uint8>(cap);
+    int full = fn(raw.cast<Utf8>(), cap);
+    if (full >= cap) {
+      calloc.free(raw);
+      cap = full + 1;
+      raw = calloc<Uint8>(cap);
+      full = fn(raw.cast<Utf8>(), cap);
+    }
+    final s = full <= 0 ? '' : raw.cast<Utf8>().toDartString();
+    calloc.free(raw);
+    return s;
+  }
+
+  /// FFI byte read where [fn(buffer, cap)] returns the FULL byte length
+  /// (copying up to cap), or < 0 on miss. Grows + retries once if truncated.
+  Uint8List? _ffiReadBytes(int Function(Pointer<Uint8> buf, int cap) fn) {
+    int cap = 256 * 1024;
+    Pointer<Uint8> buf = calloc<Uint8>(cap);
+    int full = fn(buf, cap);
+    if (full < 0) {
+      calloc.free(buf);
+      return null;
+    }
+    if (full > cap) {
+      calloc.free(buf);
+      cap = full;
+      buf = calloc<Uint8>(cap);
+      full = fn(buf, cap);
+    }
+    final n = full < cap ? full : cap;
+    final out = Uint8List(n)..setAll(0, buf.asTypedList(n));
+    calloc.free(buf);
+    return out;
+  }
+
   // ── Events ───────────────────────────────────────────────────────────
 
   Stream<CacheEvent> eventStream({
@@ -2005,5 +2403,136 @@ extension CachedMediaBody on CachedMedia {
   Future<List<dynamic>> jsonList() async {
     final raw = await text();
     return jsonDecode(raw) as List<dynamic>;
+  }
+}
+
+/// Fluent handle for one composite entry — id-addressed Layer-2 members plus
+/// offset-addressed Layer-1 chunks under a single [parentKey]. Mirrors the web
+/// `cache.composite(parent)` and the native SDKs' `CompositeEntry`. Obtain via
+/// [MediaCache.composite].
+class CompositeEntry {
+  final MediaCache _cache;
+  final String parentKey;
+  CompositeEntry._(this._cache, this.parentKey);
+
+  // ── Layer-2 members ────────────────────────────────────────────────────
+  /// Persist a member's bytes. [ttlSec] `-1` = inherit cache default.
+  Future<void> write(String memberId, Uint8List data, {int ttlSec = -1}) =>
+      _cache.compositeWriteMember(parentKey, memberId, data, ttlSec);
+
+  /// Member bytes, or `null` if unknown / not fully present.
+  Future<Uint8List?> read(String memberId) =>
+      _cache.compositeReadMember(parentKey, memberId);
+
+  Future<bool> has(String memberId) =>
+      _cache.compositeHasMember(parentKey, memberId);
+
+  Future<List<CompositeMemberInfo>> list() =>
+      _cache.compositeListMembers(parentKey);
+
+  Future<void> evict(String memberId) =>
+      _cache.compositeEvictMember(parentKey, memberId);
+
+  // ── Layer-1 offset chunks ──────────────────────────────────────────────
+  /// Write [data] at [offset] (half-open `[offset, offset+data.length)`).
+  Future<void> writeChunk(int offset, Uint8List data) =>
+      _cache.compositeWriteChunk(parentKey, offset, data);
+
+  /// Read the `[offset, offset+length)` slot, or `null` if not fully present.
+  Future<Uint8List?> readChunk(int offset, int length) =>
+      _cache.compositeReadChunk(parentKey, offset, length);
+
+  /// The cached byte ranges under [parentKey].
+  Future<List<ByteRange>> ranges() => _cache.compositeRanges(parentKey);
+
+  /// Drop the bytes in the `[offset, offset+length)` slot.
+  Future<void> evictChunk(int offset, int length) =>
+      _cache.compositeEvictChunk(parentKey, offset, length);
+
+  /// The shared byte-range member-id convention (`"<url>#<start>-<end>"`).
+  static String byteRangeMemberId(String url, int start, int end) =>
+      '$url#$start-$end';
+}
+
+/// Stateful per-video member store ("one cache entry per video"; mirror of C++
+/// `VideoMemberStore`). Control-plane for HLS/DASH section warming + offline:
+/// [fetchThrough] runs the network fetch + persist natively. Borrows the
+/// cache's storage + HTTP client, so [close] it BEFORE the owning [MediaCache].
+/// Obtain via [MediaCache.createVideoMemberStore].
+class VideoMemberStore {
+  final MediaCache _cache;
+
+  /// Channel `storePtr` (mobile) or FFI `Pointer` address (desktop).
+  final int _handle;
+  bool _closed = false;
+
+  VideoMemberStore.channel(this._cache, this._handle);
+  VideoMemberStore.native(this._cache, Pointer<Void> ptr) : _handle = ptr.address;
+
+  void _check() {
+    if (_closed) throw StateError('VideoMemberStore is closed');
+  }
+
+  /// Note a request so the parent key / master manifest can be established.
+  Future<void> note(String url, {bool isManifest = false}) {
+    _check();
+    return _cache.vmsNote(_handle, url, isManifest);
+  }
+
+  /// Resolved parent key (empty until the first note/fetch).
+  Future<String> parentKey() {
+    _check();
+    return _cache.vmsParentKey(_handle);
+  }
+
+  /// Member id for [url] (+ optional half-open byte [range]).
+  Future<String> memberId(String url, {ByteRange? range}) {
+    _check();
+    return _cache.vmsId(_handle, url, range?.start ?? -1, range?.end ?? -1);
+  }
+
+  /// Cache read honouring strategy; `null` on miss / network-first|only gate.
+  Future<Uint8List?> read(String url, {ByteRange? range}) {
+    _check();
+    return _cache.vmsRead(_handle, url, range?.start ?? -1, range?.end ?? -1);
+  }
+
+  /// Persist a member (no-op for cache-only strategy).
+  Future<void> write(String url, Uint8List data,
+      {MemberKind kind = MemberKind.segment, ByteRange? range}) {
+    _check();
+    return _cache.vmsWrite(
+        _handle, url, data, kind.value, range?.start ?? -1, range?.end ?? -1);
+  }
+
+  /// Read-or-fetch a member honouring strategy. Fetches over the network on a
+  /// miss (re-signing + retrying once on 401/403, writing fetched bytes back).
+  /// Throws [VideoMemberException] on a cache-only miss / network error.
+  Future<Uint8List> fetchThrough(String url,
+      {MemberKind kind = MemberKind.segment, ByteRange? range}) {
+    _check();
+    return _cache.vmsFetchThrough(
+        _handle, url, kind.value, range?.start ?? -1, range?.end ?? -1);
+  }
+
+  /// Mint the network fetch URL via the resolver (reuse-until-expiry). Returns
+  /// [url] unchanged when no resolver is configured.
+  Future<String> signUrl(String url, {bool forceRefresh = false}) {
+    _check();
+    return _cache.vmsSignUrl(_handle, url, forceRefresh);
+  }
+
+  /// Drop any cached signed URL for [url] so the next sign re-resolves.
+  Future<void> invalidateSignedUrl(String url) {
+    _check();
+    return _cache.vmsInvalidateSignedUrl(_handle, url);
+  }
+
+  /// Release the native store. MUST be called before disposing the cache.
+  Future<void> close() async {
+    if (!_closed) {
+      _closed = true;
+      await _cache.vmsDestroy(_handle);
+    }
   }
 }

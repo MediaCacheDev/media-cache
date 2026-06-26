@@ -623,6 +623,16 @@ class GetOptions {
   /// Added in Bucket B5 (April 2026) to close the field-set parity gap.
   final DownloadPriority priority;
 
+  /// Optional **byte range** for a slice `get()` (half-open `[start, end)`).
+  /// `null` (default) = whole-resource get. When set, the fetch is routed into
+  /// the same cache entry's composite path natively: the slice is served from
+  /// cached bytes, missing sub-ranges are gap-filled over a ranged HTTP request
+  /// and persisted under the same key (no bytes cross the bridge — read them
+  /// back with [MediaCache.readBlocking]). Mirrors the cross-platform top-level
+  /// `range` option (web `RangeRequest`, RN `ByteRange`, Kotlin/Swift `range`).
+  /// Seconds-based ranges are not yet honoured on the native `get()` path.
+  final ByteRange? range;
+
   const GetOptions({
     this.strategy = CacheStrategy.cacheFirst,
     this.ttl,
@@ -635,6 +645,7 @@ class GetOptions {
     this.retry,
     this.pinned = false,
     this.priority = DownloadPriority.normal,
+    this.range,
   });
 }
 
@@ -958,6 +969,80 @@ class ByteRange {
   const ByteRange({required this.start, required this.end});
 
   int get length => end - start;
+}
+
+// ── Composite / VideoMemberStore ────────────────────────────────────────
+
+/// One member's listing entry — presence derived from the parent's byte
+/// coverage. Mirrors the web `composite().members().list()` shape and the
+/// native `mc_member_t`.
+class CompositeMemberInfo {
+  final String id;
+  final int offset;
+  final int length;
+
+  /// `true` when the parent's byte coverage fully spans this member's slot.
+  final bool present;
+
+  const CompositeMemberInfo({
+    required this.id,
+    required this.offset,
+    required this.length,
+    required this.present,
+  });
+}
+
+/// Member class — drives per-class TTL. Mirrors C++ `mediacache::MemberKind`
+/// and the Kotlin/Swift `MemberKind`.
+enum MemberKind {
+  manifest(0),
+  segment(1),
+  key(2);
+
+  final int value;
+  const MemberKind(this.value);
+}
+
+/// Configuration for a per-video [VideoMemberStore]. Any TTL left `null`
+/// inherits the cache default. A per-store signed-URL resolver is not yet
+/// surfaced on Flutter — a store inherits the cache-level resolver
+/// ([CacheConfig.resolveSignedUrl]); per-store resolvers are a documented
+/// follow-up. Mirrors the cross-platform `VideoMemberStoreConfig`.
+class VideoMemberStoreConfig {
+  final CacheStrategy strategy;
+  final int? manifestTtl;
+  final int? segmentTtl;
+  final int? keyTtl;
+  final Map<String, String> headers;
+  final bool includeQueryString;
+
+  /// `"sparse"` (default) | `"segmented"`.
+  final String? storageMode;
+  final int segmentSize;
+
+  /// `"hls"` | `"dash"` | `null` (informational).
+  final String? format;
+
+  const VideoMemberStoreConfig({
+    this.strategy = CacheStrategy.cacheFirst,
+    this.manifestTtl,
+    this.segmentTtl,
+    this.keyTtl,
+    this.headers = const {},
+    this.includeQueryString = true,
+    this.storageMode,
+    this.segmentSize = 0,
+    this.format,
+  });
+}
+
+/// Thrown by [VideoMemberStore.fetchThrough] on a cache-only miss / network
+/// error. Mirrors the Kotlin `VideoMemberException`.
+class VideoMemberException implements Exception {
+  final String message;
+  VideoMemberException(this.message);
+  @override
+  String toString() => 'VideoMemberException: $message';
 }
 
 /// Cache-progress snapshot delivered by [MediaCache.cacheProgressStream] — the

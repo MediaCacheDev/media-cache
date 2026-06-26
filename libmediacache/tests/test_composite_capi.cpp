@@ -175,3 +175,47 @@ TEST_F(CompositeCapiTest, GetRangeCacheOnlyMissReturnsNoUri) {
     mc_get_result_t r = mc_get(cache_, "https://x/missing.mp4", &o);
     EXPECT_TRUE(r.uri == nullptr || r.uri[0] == '\0');
 }
+
+// ── Layer-1 offset-addressed chunks (write/read/ranges/evict) ───────────────
+
+TEST_F(CompositeCapiTest, Layer1WriteReadChunk) {
+    auto a = makeData(64, 10);
+    auto b = makeData(64, 200);
+    // Two non-contiguous chunks under one parent key.
+    mc_composite_write_chunk(cache_, "vid1", 0,   a.data(), (int64_t)a.size());
+    mc_composite_write_chunk(cache_, "vid1", 256, b.data(), (int64_t)b.size());
+
+    std::vector<uint8_t> buf(64);
+    int n = mc_composite_read_chunk(cache_, "vid1", 0, 64, buf.data(), buf.size());
+    ASSERT_EQ(n, 64);
+    EXPECT_EQ(buf, a);
+
+    n = mc_composite_read_chunk(cache_, "vid1", 256, 64, buf.data(), buf.size());
+    ASSERT_EQ(n, 64);
+    EXPECT_EQ(buf, b);
+
+    // A gap (not written) is not fully present → -1.
+    EXPECT_EQ(mc_composite_read_chunk(cache_, "vid1", 100, 64, buf.data(), buf.size()), -1);
+}
+
+TEST_F(CompositeCapiTest, Layer1GetRangesAndEvictChunk) {
+    auto a = makeData(64, 10);
+    auto b = makeData(64, 200);
+    mc_composite_write_chunk(cache_, "vid2", 0,   a.data(), (int64_t)a.size());
+    mc_composite_write_chunk(cache_, "vid2", 256, b.data(), (int64_t)b.size());
+
+    int64_t ranges[8];
+    int pairs = mc_composite_get_ranges(cache_, "vid2", ranges, 4);
+    ASSERT_EQ(pairs, 2);
+    EXPECT_EQ(ranges[0], 0);   EXPECT_EQ(ranges[1], 64);
+    EXPECT_EQ(ranges[2], 256); EXPECT_EQ(ranges[3], 320);
+
+    // Evict the first chunk → only the second range remains.
+    mc_composite_evict_chunk(cache_, "vid2", 0, 64);
+    pairs = mc_composite_get_ranges(cache_, "vid2", ranges, 4);
+    ASSERT_EQ(pairs, 1);
+    EXPECT_EQ(ranges[0], 256); EXPECT_EQ(ranges[1], 320);
+
+    std::vector<uint8_t> buf(64);
+    EXPECT_EQ(mc_composite_read_chunk(cache_, "vid2", 0, 64, buf.data(), buf.size()), -1);
+}

@@ -1569,6 +1569,65 @@ Java_com_mediacache_NativeBridge_compositeByteRangeMemberId(
     return env->NewStringUTF(id.c_str());
 }
 
+// ── Composite Layer-1 offset chunks (mirror of mc_composite_*_chunk) ──────
+// Opt-in byte read/write into a composite entry's offset-addressed RangeStore.
+// Bytes only cross the JNI boundary here (the control-plane path stays native).
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_compositeWriteChunk(
+        JNIEnv* env, jobject, jlong ptr, jstring key, jlong offset,
+        jbyteArray data) {
+    auto* cache = toCache(ptr);
+    if (!data || offset < 0) return;
+    jsize len = env->GetArrayLength(data);
+    if (len <= 0) return;
+    jbyte* p = env->GetByteArrayElements(data, nullptr);
+    auto k = jstringToString(env, key);
+    cache->rangeStore().writeRange(k, offset,
+        reinterpret_cast<const uint8_t*>(p), static_cast<size_t>(len));
+    cache->rangeStore().persistIndex(k);
+    env->ReleaseByteArrayElements(data, p, JNI_ABORT);
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_mediacache_NativeBridge_compositeReadChunk(
+        JNIEnv* env, jobject, jlong ptr, jstring key, jlong offset,
+        jlong length) {
+    auto* cache = toCache(ptr);
+    if (offset < 0 || length <= 0) return nullptr;
+    // Non-blocking present-or-null read (matches mc_composite_read_chunk).
+    auto bytes = cache->rangeStore().readRange(
+        jstringToString(env, key), offset, offset + length);
+    if (!bytes) return nullptr;
+    return bytesToJava(env, *bytes);
+}
+
+JNIEXPORT jlongArray JNICALL
+Java_com_mediacache_NativeBridge_compositeGetRanges(
+        JNIEnv* env, jobject, jlong ptr, jstring key) {
+    auto* cache = toCache(ptr);
+    auto ranges = cache->getBufferedRanges(jstringToString(env, key));
+    jlongArray out = env->NewLongArray(static_cast<jsize>(ranges.size() * 2));
+    if (!ranges.empty()) {
+        std::vector<jlong> flat;
+        flat.reserve(ranges.size() * 2);
+        for (const auto& r : ranges) { flat.push_back(r.start); flat.push_back(r.end); }
+        env->SetLongArrayRegion(out, 0, static_cast<jsize>(flat.size()), flat.data());
+    }
+    return out;
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_compositeEvictChunk(
+        JNIEnv* env, jobject, jlong ptr, jstring key, jlong offset,
+        jlong length) {
+    auto* cache = toCache(ptr);
+    if (offset < 0 || length <= 0) return;
+    auto k = jstringToString(env, key);
+    cache->rangeStore().deleteRange(k, offset, offset + length);
+    cache->rangeStore().persistIndex(k);
+}
+
 // --- VideoMemberStore handle (heap wrapper, returned to Kotlin as Long) ---
 
 struct VideoMemberHandle {

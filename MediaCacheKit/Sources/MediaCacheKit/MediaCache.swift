@@ -990,6 +990,13 @@ public final class MediaCache: @unchecked Sendable {
                 bridgeAsyncResolver(resolver, key: key)
             }
         }
+        // Byte-range warm: route a partial fetch into the same entry. Mirrors
+        // `makeMCGetOptions`; omitting this here silently dropped `get(range:)`
+        // on iOS (the bytes never reached the C++ `getRange` path).
+        if let range = options.range {
+            mcOpts.rangeStart = range.lowerBound
+            mcOpts.rangeEnd = range.upperBound
+        }
 
         let r = native.get(url, options: mcOpts)
 

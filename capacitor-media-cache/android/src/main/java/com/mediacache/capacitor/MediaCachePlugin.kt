@@ -28,12 +28,14 @@ import com.mediacache.DecayEvictionConfig
 import com.mediacache.DecayEvictionPolicy
 import com.mediacache.DownloadPriority
 import com.mediacache.EventCallback
+import com.mediacache.ByteRange
 import com.mediacache.GetOptions
 import com.mediacache.IdleCacheDecayConfig
 import com.mediacache.KeyedEventCallback
 import com.mediacache.LFUEvictionPolicy
 import com.mediacache.LRUEvictionPolicy
 import com.mediacache.MediaCache
+import com.mediacache.MemberKind
 import com.mediacache.NativeBridge
 import com.mediacache.NativeCustomCachePlugin
 import com.mediacache.NativeCustomEvictionPolicy
@@ -43,6 +45,7 @@ import com.mediacache.RetryConfig
 import com.mediacache.VideoChunkingConfig
 import com.mediacache.VideoDownloadMode
 import com.mediacache.VideoMemberDataSourceFactory
+import com.mediacache.VideoMemberStore
 import com.mediacache.VideoMemberStoreConfig
 import com.mediacache.VideoPrefetchConfig
 import java.io.File
@@ -59,6 +62,11 @@ class MediaCachePlugin : Plugin() {
     private val sessions = mutableMapOf<String, Long>()
     private val sessionCaches = mutableMapOf<String, String>()
     private val players = mutableMapOf<String, PlayerHolder>()
+    // Per-video member stores, keyed by an opaque storeId handed back to JS.
+    // They borrow the owning cache's storage + HTTP client, so they MUST be
+    // released (destroyVideoMemberStore) before the cache.
+    private val videoStores = mutableMapOf<String, VideoMemberStore>()
+    private var videoStoreNextId = 1
 
     // Refcounted shared subscriptions keyed by (cacheId, eventTypeInt).
     // Only the first JS subscriber for a given pair installs a native C++
@@ -360,6 +368,11 @@ class MediaCachePlugin : Plugin() {
                     obj.keys().forEach { k -> headersMap[k] = obj.getString(k) }
                 }
                 val includeQs: Boolean? = if (opts.has("includeQueryString")) opts.optBoolean("includeQueryString", true) else null
+                // Byte-range slice get() — {start, end}, end exclusive. Absent ⇒
+                // null ⇒ whole-resource get. Routed into the C++ composite offset
+                // path natively (bytes stay native-side; read back with a ranged read).
+                val rangeObj = opts.optJSONObject("range")
+                val byteRange = rangeObj?.let { ByteRange(it.optLong("start", 0L), it.optLong("end", 0L)) }
                 // `cache.get(...)` now returns a `Handle` (awaitable +
                 // observable), not a `CachedMedia?`. The Capacitor plugin's
                 // contract is to resolve the JS-side `MediaCache.get` Promise
@@ -381,6 +394,7 @@ class MediaCachePlugin : Plugin() {
                         includeQueryString = includeQs,
                         retry = parseRetryConfig(opts.optJSONObject("retry")),
                         priority = mapPriority(opts.optString("priority", "normal")),
+                        range = byteRange,
                     ),
                 )
                 val result: CachedMedia? = handle.await()
@@ -403,6 +417,207 @@ class MediaCachePlugin : Plugin() {
         val key = call.getString("key") ?: return call.reject("key required")
         call.resolve(JSObject().put("value", cache.has(key)))
     }
+
+    // ── Composite members (control-plane + opt-in Layer-2 bytes) ──────────
+
+    @PluginMethod
+    fun compositeWriteMember(call: PluginCall) {
+        val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
+        val parentKey = call.getString("parentKey") ?: return call.reject("parentKey required")
+        val memberId = call.getString("memberId") ?: return call.reject("memberId required")
+        val data = decodeB64(call.getString("data"))
+        val ttlSec = call.getLong("ttlSec")?.toLong() ?: -1L
+        scope.launch(Dispatchers.IO) {
+            try {
+                cache.composite(parentKey).write(memberId, data, ttlSec)
+                call.resolve()
+            } catch (e: Exception) { call.reject(e.message ?: "compositeWriteMember failed") }
+        }
+    }
+
+    @PluginMethod
+    fun compositeReadMember(call: PluginCall) {
+        val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
+        val parentKey = call.getString("parentKey") ?: return call.reject("parentKey required")
+        val memberId = call.getString("memberId") ?: return call.reject("memberId required")
+        scope.launch(Dispatchers.IO) {
+            try {
+                val bytes = cache.composite(parentKey).read(memberId)
+                call.resolve(JSObject().put("data", bytes?.let { encodeB64(it) }))
+            } catch (e: Exception) { call.reject(e.message ?: "compositeReadMember failed") }
+        }
+    }
+
+    @PluginMethod
+    fun compositeHasMember(call: PluginCall) {
+        val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
+        val parentKey = call.getString("parentKey") ?: return call.reject("parentKey required")
+        val memberId = call.getString("memberId") ?: return call.reject("memberId required")
+        call.resolve(JSObject().put("value", cache.composite(parentKey).has(memberId)))
+    }
+
+    @PluginMethod
+    fun compositeListMembers(call: PluginCall) {
+        val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
+        val parentKey = call.getString("parentKey") ?: return call.reject("parentKey required")
+        val arr = JSArray()
+        cache.composite(parentKey).list().forEach { m ->
+            arr.put(JSObject().apply {
+                put("id", m.id); put("offset", m.offset)
+                put("length", m.length); put("present", m.present)
+            })
+        }
+        call.resolve(JSObject().put("members", arr))
+    }
+
+    @PluginMethod
+    fun compositeEvictMember(call: PluginCall) {
+        val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
+        val parentKey = call.getString("parentKey") ?: return call.reject("parentKey required")
+        val memberId = call.getString("memberId") ?: return call.reject("memberId required")
+        cache.composite(parentKey).evict(memberId)
+        call.resolve()
+    }
+
+    // ── VideoMemberStore (per-video control-plane) ────────────────────────
+
+    @PluginMethod
+    fun createVideoMemberStore(call: PluginCall) {
+        val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
+        val cfg = call.getObject("config") ?: JSObject()
+        val headersMap = mutableMapOf<String, String>()
+        cfg.optJSONObject("headers")?.let { obj ->
+            obj.keys().forEach { k -> headersMap[k] = obj.getString(k) }
+        }
+        // Resolver inherits the cache-level resolver (per-store JS resolvers are
+        // a documented follow-up on the Capacitor bridge).
+        val store = cache.createVideoMemberStore(
+            VideoMemberStoreConfig(
+                strategy = mapStrategy(cfg.optString("strategy", "cache-first")),
+                manifestTtl = if (cfg.has("manifestTtl")) cfg.optLong("manifestTtl") else null,
+                segmentTtl = if (cfg.has("segmentTtl")) cfg.optLong("segmentTtl") else null,
+                keyTtl = if (cfg.has("keyTtl")) cfg.optLong("keyTtl") else null,
+                headers = headersMap,
+                includeQueryString = cfg.optBoolean("includeQueryString", true),
+                storageMode = if (cfg.has("storageMode")) cfg.getString("storageMode") else null,
+                segmentSize = cfg.optLong("segmentSize", 0L),
+                format = if (cfg.has("format")) cfg.getString("format") else null,
+            ),
+        )
+        val storeId = "vms-${videoStoreNextId++}"
+        videoStores[storeId] = store
+        call.resolve(JSObject().put("storeId", storeId))
+    }
+
+    @PluginMethod
+    fun destroyVideoMemberStore(call: PluginCall) {
+        call.getString("storeId")?.let { videoStores.remove(it)?.close() }
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun videoMemberNote(call: PluginCall) {
+        val store = vmsOf(call) ?: return call.reject("store not found")
+        val url = call.getString("url") ?: return call.reject("url required")
+        store.note(url, call.getBoolean("isManifest", false) ?: false)
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun videoMemberParentKey(call: PluginCall) {
+        val store = vmsOf(call) ?: return call.reject("store not found")
+        call.resolve(JSObject().put("parentKey", store.parentKey))
+    }
+
+    @PluginMethod
+    fun videoMemberId(call: PluginCall) {
+        val store = vmsOf(call) ?: return call.reject("store not found")
+        val url = call.getString("url") ?: return call.reject("url required")
+        call.resolve(JSObject().put("memberId", store.memberId(url, rangeOf(call))))
+    }
+
+    @PluginMethod
+    fun videoMemberRead(call: PluginCall) {
+        val store = vmsOf(call) ?: return call.reject("store not found")
+        val url = call.getString("url") ?: return call.reject("url required")
+        val range = rangeOf(call)
+        scope.launch(Dispatchers.IO) {
+            try {
+                val bytes = store.read(url, range)
+                call.resolve(JSObject().put("data", bytes?.let { encodeB64(it) }))
+            } catch (e: Exception) { call.reject(e.message ?: "videoMemberRead failed") }
+        }
+    }
+
+    @PluginMethod
+    fun videoMemberWrite(call: PluginCall) {
+        val store = vmsOf(call) ?: return call.reject("store not found")
+        val url = call.getString("url") ?: return call.reject("url required")
+        val data = decodeB64(call.getString("data"))
+        val kind = mapMemberKind(call.getString("kind"))
+        val range = rangeOf(call)
+        scope.launch(Dispatchers.IO) {
+            try {
+                store.write(url, data, kind, range)
+                call.resolve()
+            } catch (e: Exception) { call.reject(e.message ?: "videoMemberWrite failed") }
+        }
+    }
+
+    @PluginMethod
+    fun videoMemberFetchThrough(call: PluginCall) {
+        val store = vmsOf(call) ?: return call.reject("store not found")
+        val url = call.getString("url") ?: return call.reject("url required")
+        val kind = mapMemberKind(call.getString("kind"))
+        val range = rangeOf(call)
+        scope.launch(Dispatchers.IO) {
+            try {
+                val bytes = store.fetchThrough(url, kind, range)
+                call.resolve(JSObject().put("data", encodeB64(bytes)))
+            } catch (e: Exception) { call.reject(e.message ?: "videoMemberFetchThrough failed") }
+        }
+    }
+
+    @PluginMethod
+    fun videoMemberSignUrl(call: PluginCall) {
+        val store = vmsOf(call) ?: return call.reject("store not found")
+        val url = call.getString("url") ?: return call.reject("url required")
+        call.resolve(JSObject().put("url",
+            store.signUrl(url, call.getBoolean("forceRefresh", false) ?: false)))
+    }
+
+    @PluginMethod
+    fun videoMemberInvalidateSignedUrl(call: PluginCall) {
+        val store = vmsOf(call) ?: return call.reject("store not found")
+        val url = call.getString("url") ?: return call.reject("url required")
+        store.invalidateSignedUrl(url)
+        call.resolve()
+    }
+
+    private fun vmsOf(call: PluginCall): VideoMemberStore? =
+        call.getString("storeId")?.let { videoStores[it] }
+
+    // (rangeStart < 0 or rangeEnd <= rangeStart) → no range; otherwise a closed
+    // half-open `[start, end)`. The Capacitor tier supports closed byte ranges
+    // only (open-ended `#start-` member ids are a documented follow-up).
+    private fun rangeOf(call: PluginCall): ByteRange? {
+        val s = call.getLong("rangeStart")?.toLong() ?: -1L
+        val e = call.getLong("rangeEnd")?.toLong() ?: -1L
+        return if (s >= 0 && e > s) ByteRange(s, e) else null
+    }
+
+    private fun mapMemberKind(s: String?): MemberKind = when (s) {
+        "manifest" -> MemberKind.MANIFEST
+        "key" -> MemberKind.KEY
+        else -> MemberKind.SEGMENT
+    }
+
+    private fun decodeB64(b64: String?): ByteArray =
+        if (b64.isNullOrEmpty()) ByteArray(0)
+        else android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+
+    private fun encodeB64(bytes: ByteArray): String =
+        android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
 
     @PluginMethod
     fun put(call: PluginCall) {

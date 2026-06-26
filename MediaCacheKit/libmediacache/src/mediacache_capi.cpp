@@ -936,6 +936,50 @@ int mc_composite_byte_range_member_id(const char* url, int64_t start,
     return static_cast<int>(id.size());
 }
 
+// --- Composite Layer-1 offset-addressed chunks ---
+
+void mc_composite_write_chunk(mc_cache_t cache, const char* key, int64_t offset,
+                              const uint8_t* data, int64_t size) {
+    if (!cache || !key || !data || offset < 0 || size <= 0) return;
+    auto& store = cast(cache)->rangeStore();
+    store.writeRange(key, offset, data, static_cast<size_t>(size));
+    store.persistIndex(key);
+}
+
+int mc_composite_read_chunk(mc_cache_t cache, const char* key, int64_t offset,
+                            int64_t length, uint8_t* buffer, size_t buffer_size) {
+    if (!cache || !key || !buffer || offset < 0 || length <= 0) return -1;
+    // Non-blocking, present-or-null read (matches the web composite readChunk
+    // and mc_composite_read_member) — NOT readBlockingInto, which would block
+    // waiting for an in-flight streaming download to cover the window.
+    auto bytes = cast(cache)->rangeStore().readRange(key, offset, offset + length);
+    if (!bytes) return -1;
+    size_t n = std::min(bytes->size(), buffer_size);
+    if (n > 0) std::memcpy(buffer, bytes->data(), n);
+    return static_cast<int>(n);
+}
+
+int mc_composite_get_ranges(mc_cache_t cache, const char* key,
+                            int64_t* out_ranges, int max_ranges) {
+    if (!cache || !key || !out_ranges || max_ranges <= 0) return 0;
+    auto ranges = cast(cache)->getBufferedRanges(key);
+    int count = static_cast<int>(
+        std::min(static_cast<size_t>(max_ranges), ranges.size()));
+    for (int i = 0; i < count; ++i) {
+        out_ranges[i * 2]     = ranges[i].start;
+        out_ranges[i * 2 + 1] = ranges[i].end;
+    }
+    return count;
+}
+
+void mc_composite_evict_chunk(mc_cache_t cache, const char* key, int64_t offset,
+                              int64_t length) {
+    if (!cache || !key || offset < 0 || length <= 0) return;
+    auto& store = cast(cache)->rangeStore();
+    store.deleteRange(key, offset, offset + length);
+    store.persistIndex(key);
+}
+
 // --- VideoMemberStore (per-video Layer 2) ---
 
 namespace {

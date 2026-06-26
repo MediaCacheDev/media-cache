@@ -170,6 +170,15 @@ final class McGetOptions extends Struct {
   /// `mc_get_options_t` layout exactly (trailing field).
   @Int64()
   external int fetchAheadSeconds;
+  /// Optional byte-range slice for `mc_get` — half-open `[rangeStart, rangeEnd)`.
+  /// Both `-1` (the `_getNative` default) = whole-resource get; `mc_get` routes
+  /// into the composite offset path when `rangeEnd > rangeStart >= 0`. Mirrors
+  /// the C `mc_get_options_t.range_start`/`range_end` trailing fields — keep
+  /// these last so the layout matches the header exactly.
+  @Int64()
+  external int rangeStart;
+  @Int64()
+  external int rangeEnd;
 }
 
 // ── mc_put ────────────────────────────────────────────────────────────────
@@ -486,6 +495,160 @@ typedef McRunSweepDart = int Function(Pointer<Void> cache);
 typedef McCancelAllDownloadsNative = Void Function(Pointer<Void> cache);
 typedef McCancelAllDownloadsDart = void Function(Pointer<Void> cache);
 
+// ── Composite / members (Layer 2) ────────────────────────────────────────
+// Mirrors `mc_member_t` in mediacache.h. `id` points into a thread-local
+// buffer valid only until the next `mc_composite_list_members` call.
+final class McMember extends Struct {
+  external Pointer<Utf8> id;
+  @Int64()
+  external int offset;
+  @Int64()
+  external int len;
+  @Int32()
+  external int present;
+}
+
+typedef McCompositeWriteMemberNative = Void Function(Pointer<Void> cache,
+    Pointer<Utf8> parentKey, Pointer<Utf8> memberId, Pointer<Uint8> data,
+    Int64 size, Int64 ttlSec);
+typedef McCompositeWriteMemberDart = void Function(Pointer<Void> cache,
+    Pointer<Utf8> parentKey, Pointer<Utf8> memberId, Pointer<Uint8> data,
+    int size, int ttlSec);
+
+typedef McCompositeReadMemberNative = Int32 Function(Pointer<Void> cache,
+    Pointer<Utf8> parentKey, Pointer<Utf8> memberId, Pointer<Uint8> buffer,
+    Size bufferSize);
+typedef McCompositeReadMemberDart = int Function(Pointer<Void> cache,
+    Pointer<Utf8> parentKey, Pointer<Utf8> memberId, Pointer<Uint8> buffer,
+    int bufferSize);
+
+typedef McCompositeHasMemberNative = Int32 Function(
+    Pointer<Void> cache, Pointer<Utf8> parentKey, Pointer<Utf8> memberId);
+typedef McCompositeHasMemberDart = int Function(
+    Pointer<Void> cache, Pointer<Utf8> parentKey, Pointer<Utf8> memberId);
+
+typedef McCompositeListMembersNative = Int32 Function(Pointer<Void> cache,
+    Pointer<Utf8> parentKey, Pointer<McMember> out, Int32 max);
+typedef McCompositeListMembersDart = int Function(Pointer<Void> cache,
+    Pointer<Utf8> parentKey, Pointer<McMember> out, int max);
+
+typedef McCompositeEvictMemberNative = Void Function(
+    Pointer<Void> cache, Pointer<Utf8> parentKey, Pointer<Utf8> memberId);
+typedef McCompositeEvictMemberDart = void Function(
+    Pointer<Void> cache, Pointer<Utf8> parentKey, Pointer<Utf8> memberId);
+
+typedef McCompositeByteRangeMemberIdNative = Int32 Function(Pointer<Utf8> url,
+    Int64 start, Int64 end, Pointer<Utf8> buffer, Size bufferSize);
+typedef McCompositeByteRangeMemberIdDart = int Function(Pointer<Utf8> url,
+    int start, int end, Pointer<Utf8> buffer, int bufferSize);
+
+// ── Composite Layer-1 offset chunks ──────────────────────────────────────
+typedef McCompositeWriteChunkNative = Void Function(Pointer<Void> cache,
+    Pointer<Utf8> key, Int64 offset, Pointer<Uint8> data, Int64 size);
+typedef McCompositeWriteChunkDart = void Function(Pointer<Void> cache,
+    Pointer<Utf8> key, int offset, Pointer<Uint8> data, int size);
+
+typedef McCompositeReadChunkNative = Int32 Function(Pointer<Void> cache,
+    Pointer<Utf8> key, Int64 offset, Int64 length, Pointer<Uint8> buffer,
+    Size bufferSize);
+typedef McCompositeReadChunkDart = int Function(Pointer<Void> cache,
+    Pointer<Utf8> key, int offset, int length, Pointer<Uint8> buffer,
+    int bufferSize);
+
+typedef McCompositeGetRangesNative = Int32 Function(Pointer<Void> cache,
+    Pointer<Utf8> key, Pointer<Int64> outRanges, Int32 maxRanges);
+typedef McCompositeGetRangesDart = int Function(Pointer<Void> cache,
+    Pointer<Utf8> key, Pointer<Int64> outRanges, int maxRanges);
+
+typedef McCompositeEvictChunkNative = Void Function(
+    Pointer<Void> cache, Pointer<Utf8> key, Int64 offset, Int64 length);
+typedef McCompositeEvictChunkDart = void Function(
+    Pointer<Void> cache, Pointer<Utf8> key, int offset, int length);
+
+// ── VideoMemberStore (per-video Layer 2) ─────────────────────────────────
+// Mirrors `mc_video_member_config_t`. The signed-URL resolver callback +
+// header arrays are left null/zero on the Dart FFI path for now: a store
+// inherits the cache-level resolver (`mc_config_t.resolve_signed_url`). A
+// per-store Dart resolver is a documented follow-up. Field order MUST match
+// the C struct exactly.
+final class McVideoMemberConfig extends Struct {
+  @Int32()
+  external int strategy;
+  @Int64()
+  external int manifestTtlSec;
+  @Int64()
+  external int segmentTtlSec;
+  @Int64()
+  external int keyTtlSec;
+  external Pointer<Pointer<Utf8>> headerKeys;
+  external Pointer<Pointer<Utf8>> headerValues;
+  @Int32()
+  external int headerCount;
+  @Int32()
+  external int includeQueryString;
+  external Pointer<Utf8> storageMode;
+  @Int64()
+  external int segmentSize;
+  external Pointer<Utf8> format;
+  external Pointer<NativeFunction<McResolveSignedUrlNative>> resolveSignedUrl;
+  external Pointer<Void> resolveSignedUrlCtx;
+}
+
+typedef McVideoMemberCreateNative = Pointer<Void> Function(
+    Pointer<Void> cache, Pointer<McVideoMemberConfig> config);
+typedef McVideoMemberCreateDart = Pointer<Void> Function(
+    Pointer<Void> cache, Pointer<McVideoMemberConfig> config);
+
+typedef McVideoMemberDestroyNative = Void Function(Pointer<Void> vms);
+typedef McVideoMemberDestroyDart = void Function(Pointer<Void> vms);
+
+typedef McVideoMemberNoteNative = Void Function(
+    Pointer<Void> vms, Pointer<Utf8> url, Int32 isManifest);
+typedef McVideoMemberNoteDart = void Function(
+    Pointer<Void> vms, Pointer<Utf8> url, int isManifest);
+
+typedef McVideoMemberParentKeyNative = Int32 Function(
+    Pointer<Void> vms, Pointer<Utf8> buffer, Size bufferSize);
+typedef McVideoMemberParentKeyDart = int Function(
+    Pointer<Void> vms, Pointer<Utf8> buffer, int bufferSize);
+
+typedef McVideoMemberIdNative = Int32 Function(Pointer<Void> vms,
+    Pointer<Utf8> url, Int64 rangeStart, Int64 rangeEnd, Pointer<Utf8> buffer,
+    Size bufferSize);
+typedef McVideoMemberIdDart = int Function(Pointer<Void> vms, Pointer<Utf8> url,
+    int rangeStart, int rangeEnd, Pointer<Utf8> buffer, int bufferSize);
+
+typedef McVideoMemberReadNative = Int32 Function(Pointer<Void> vms,
+    Pointer<Utf8> url, Int64 rangeStart, Int64 rangeEnd, Pointer<Uint8> buffer,
+    Size bufferSize);
+typedef McVideoMemberReadDart = int Function(Pointer<Void> vms,
+    Pointer<Utf8> url, int rangeStart, int rangeEnd, Pointer<Uint8> buffer,
+    int bufferSize);
+
+typedef McVideoMemberWriteNative = Void Function(Pointer<Void> vms,
+    Pointer<Utf8> url, Pointer<Uint8> data, Int64 size, Int32 kind,
+    Int64 rangeStart, Int64 rangeEnd);
+typedef McVideoMemberWriteDart = void Function(Pointer<Void> vms,
+    Pointer<Utf8> url, Pointer<Uint8> data, int size, int kind,
+    int rangeStart, int rangeEnd);
+
+typedef McVideoMemberFetchThroughNative = Int32 Function(Pointer<Void> vms,
+    Pointer<Utf8> url, Int32 kind, Int64 rangeStart, Int64 rangeEnd,
+    Pointer<Uint8> buffer, Size bufferSize);
+typedef McVideoMemberFetchThroughDart = int Function(Pointer<Void> vms,
+    Pointer<Utf8> url, int kind, int rangeStart, int rangeEnd,
+    Pointer<Uint8> buffer, int bufferSize);
+
+typedef McVideoMemberSignUrlNative = Int32 Function(Pointer<Void> vms,
+    Pointer<Utf8> url, Int32 forceRefresh, Pointer<Utf8> buffer, Size bufferSize);
+typedef McVideoMemberSignUrlDart = int Function(Pointer<Void> vms,
+    Pointer<Utf8> url, int forceRefresh, Pointer<Utf8> buffer, int bufferSize);
+
+typedef McVideoMemberInvalidateSignedUrlNative = Void Function(
+    Pointer<Void> vms, Pointer<Utf8> url);
+typedef McVideoMemberInvalidateSignedUrlDart = void Function(
+    Pointer<Void> vms, Pointer<Utf8> url);
+
 /// Loads the native library and provides access to all C API functions.
 class MediaCacheBindings {
   late final DynamicLibrary _lib;
@@ -546,6 +709,30 @@ class MediaCacheBindings {
   // binaries. We look them up lazily and surface a StateError if missing.
   McListChunksDart? listChunks;
   McSetEvictionGranularityDart? setEvictionGranularity;
+
+  // Composite / VideoMemberStore — added April 2026; absent in older embedded
+  // libmediacache binaries, so looked up lazily and null-guarded by the caller
+  // (`MediaCache.composite` / `.createVideoMemberStore` surface a StateError).
+  McCompositeWriteMemberDart? compositeWriteMember;
+  McCompositeReadMemberDart? compositeReadMember;
+  McCompositeHasMemberDart? compositeHasMember;
+  McCompositeListMembersDart? compositeListMembers;
+  McCompositeEvictMemberDart? compositeEvictMember;
+  McCompositeByteRangeMemberIdDart? compositeByteRangeMemberId;
+  McCompositeWriteChunkDart? compositeWriteChunk;
+  McCompositeReadChunkDart? compositeReadChunk;
+  McCompositeGetRangesDart? compositeGetRanges;
+  McCompositeEvictChunkDart? compositeEvictChunk;
+  McVideoMemberCreateDart? videoMemberCreate;
+  McVideoMemberDestroyDart? videoMemberDestroy;
+  McVideoMemberNoteDart? videoMemberNote;
+  McVideoMemberParentKeyDart? videoMemberParentKey;
+  McVideoMemberIdDart? videoMemberId;
+  McVideoMemberReadDart? videoMemberRead;
+  McVideoMemberWriteDart? videoMemberWrite;
+  McVideoMemberFetchThroughDart? videoMemberFetchThrough;
+  McVideoMemberSignUrlDart? videoMemberSignUrl;
+  McVideoMemberInvalidateSignedUrlDart? videoMemberInvalidateSignedUrl;
 
   MediaCacheBindings() {
     _lib = _loadLibrary();
@@ -667,6 +854,57 @@ class MediaCacheBindings {
           McSetEvictionGranularityDart>('mc_set_video_eviction_granularity');
     } catch (_) {
       setEvictionGranularity = null;
+    }
+    // Composite / VideoMemberStore — added together in the same C-API version,
+    // so a single try/catch: an older embedded binary missing one symbol leaves
+    // the whole group null and the caller surfaces a StateError.
+    try {
+      compositeWriteMember = _lib.lookupFunction<McCompositeWriteMemberNative,
+          McCompositeWriteMemberDart>('mc_composite_write_member');
+      compositeReadMember = _lib.lookupFunction<McCompositeReadMemberNative,
+          McCompositeReadMemberDart>('mc_composite_read_member');
+      compositeHasMember = _lib.lookupFunction<McCompositeHasMemberNative,
+          McCompositeHasMemberDart>('mc_composite_has_member');
+      compositeListMembers = _lib.lookupFunction<McCompositeListMembersNative,
+          McCompositeListMembersDart>('mc_composite_list_members');
+      compositeEvictMember = _lib.lookupFunction<McCompositeEvictMemberNative,
+          McCompositeEvictMemberDart>('mc_composite_evict_member');
+      compositeByteRangeMemberId = _lib.lookupFunction<
+          McCompositeByteRangeMemberIdNative,
+          McCompositeByteRangeMemberIdDart>('mc_composite_byte_range_member_id');
+      compositeWriteChunk = _lib.lookupFunction<McCompositeWriteChunkNative,
+          McCompositeWriteChunkDart>('mc_composite_write_chunk');
+      compositeReadChunk = _lib.lookupFunction<McCompositeReadChunkNative,
+          McCompositeReadChunkDart>('mc_composite_read_chunk');
+      compositeGetRanges = _lib.lookupFunction<McCompositeGetRangesNative,
+          McCompositeGetRangesDart>('mc_composite_get_ranges');
+      compositeEvictChunk = _lib.lookupFunction<McCompositeEvictChunkNative,
+          McCompositeEvictChunkDart>('mc_composite_evict_chunk');
+      videoMemberCreate = _lib.lookupFunction<McVideoMemberCreateNative,
+          McVideoMemberCreateDart>('mc_video_member_create');
+      videoMemberDestroy = _lib.lookupFunction<McVideoMemberDestroyNative,
+          McVideoMemberDestroyDart>('mc_video_member_destroy');
+      videoMemberNote = _lib.lookupFunction<McVideoMemberNoteNative,
+          McVideoMemberNoteDart>('mc_video_member_note');
+      videoMemberParentKey = _lib.lookupFunction<McVideoMemberParentKeyNative,
+          McVideoMemberParentKeyDart>('mc_video_member_parent_key');
+      videoMemberId = _lib.lookupFunction<McVideoMemberIdNative,
+          McVideoMemberIdDart>('mc_video_member_id');
+      videoMemberRead = _lib.lookupFunction<McVideoMemberReadNative,
+          McVideoMemberReadDart>('mc_video_member_read');
+      videoMemberWrite = _lib.lookupFunction<McVideoMemberWriteNative,
+          McVideoMemberWriteDart>('mc_video_member_write');
+      videoMemberFetchThrough = _lib.lookupFunction<
+          McVideoMemberFetchThroughNative,
+          McVideoMemberFetchThroughDart>('mc_video_member_fetch_through');
+      videoMemberSignUrl = _lib.lookupFunction<McVideoMemberSignUrlNative,
+          McVideoMemberSignUrlDart>('mc_video_member_sign_url');
+      videoMemberInvalidateSignedUrl = _lib.lookupFunction<
+          McVideoMemberInvalidateSignedUrlNative,
+          McVideoMemberInvalidateSignedUrlDart>(
+          'mc_video_member_invalidate_signed_url');
+    } catch (_) {
+      // Pre-composite binary — leave the whole group null.
     }
   }
 

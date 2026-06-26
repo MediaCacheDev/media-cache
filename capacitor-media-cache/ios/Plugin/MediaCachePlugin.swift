@@ -43,6 +43,21 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "requestRange", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "sessionPlayerIdle", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getBufferedRanges", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "compositeWriteMember", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "compositeReadMember", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "compositeHasMember", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "compositeListMembers", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "compositeEvictMember", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "createVideoMemberStore", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "destroyVideoMemberStore", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "videoMemberNote", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "videoMemberParentKey", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "videoMemberId", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "videoMemberRead", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "videoMemberWrite", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "videoMemberFetchThrough", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "videoMemberSignUrl", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "videoMemberInvalidateSignedUrl", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "createPlayer", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "updatePlayerBounds", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "playerPlay", returnType: CAPPluginReturnPromise),
@@ -57,6 +72,11 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     private var sessions: [String: MediaCacheKit.StreamingSession] = [:]
     private var sessionCaches: [String: String] = [:]
     private var playerHolders: [String: PlayerHolder] = [:]
+    // Per-video member stores, keyed by an opaque storeId handed back to JS.
+    // Borrow the owning cache's storage + HTTP client, so they MUST be
+    // released (destroyVideoMemberStore) before the cache.
+    private var videoStores: [String: MediaCacheKit.VideoMemberStore] = [:]
+    private var videoStoreNextId = 1
 
     // Refcounted shared event subscriptions keyed by (cacheId, eventType).
     // First JS subscriber for the pair installs the underlying
@@ -331,6 +351,16 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let includeQueryString = opts["includeQueryString"] as? Bool
         let retry = parseRetryConfig(opts["retry"])
         let priority = mapPriority(opts["priority"] as? String ?? "normal")
+        // Byte-range slice get() — {start, end}, end exclusive. Absent ⇒ nil ⇒
+        // whole-resource get. Routed into the C++ composite offset path
+        // natively (bytes stay native-side; read back with readRange).
+        var range: Range<Int64>?
+        if let r = opts["range"] as? [String: Any],
+           let start = (r["start"] as? NSNumber)?.int64Value,
+           let end = (r["end"] as? NSNumber)?.int64Value,
+           end > start {
+            range = start..<end
+        }
 
         // `cache.get(...).value` is async, but `DispatchQueue.global().async`
         // expects a synchronous closure. Use a detached `Task` so the
@@ -348,7 +378,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     pinned: pinned,
                     includeQueryString: includeQueryString,
                     retry: retry,
-                    priority: priority
+                    priority: priority,
+                    range: range
                 )).value
                 call.resolve([
                     "src": result?.src ?? "",
@@ -1513,6 +1544,185 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         eventLock.unlock()
         for c in cancels { c() }
+    }
+
+    // MARK: - Composite members (control-plane + opt-in Layer-2 bytes)
+
+    @objc func compositeWriteMember(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId],
+              let parentKey = call.getString("parentKey"),
+              let memberId = call.getString("memberId") else {
+            call.reject("cacheId, parentKey, memberId required"); return
+        }
+        let data = Data(base64Encoded: call.getString("data") ?? "") ?? Data()
+        let ttl = (call.getObject("options")?["ttlSec"] as? NSNumber)?.int64Value
+            ?? Int64(call.getInt("ttlSec") ?? -1)
+        DispatchQueue.global(qos: .userInitiated).async {
+            cache.composite(parentKey).write(memberId: memberId, data: data, ttl: ttl)
+            call.resolve()
+        }
+    }
+
+    @objc func compositeReadMember(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId],
+              let parentKey = call.getString("parentKey"),
+              let memberId = call.getString("memberId") else {
+            call.reject("cacheId, parentKey, memberId required"); return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let bytes = cache.composite(parentKey).read(memberId: memberId)
+            call.resolve(["data": bytes?.base64EncodedString() as Any? ?? NSNull()])
+        }
+    }
+
+    @objc func compositeHasMember(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId],
+              let parentKey = call.getString("parentKey"),
+              let memberId = call.getString("memberId") else {
+            call.reject("cacheId, parentKey, memberId required"); return
+        }
+        call.resolve(["value": cache.composite(parentKey).has(memberId: memberId)])
+    }
+
+    @objc func compositeListMembers(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId],
+              let parentKey = call.getString("parentKey") else {
+            call.reject("cacheId, parentKey required"); return
+        }
+        let members = cache.composite(parentKey).list().map { m -> [String: Any] in
+            ["id": m.id, "offset": m.offset, "length": m.length, "present": m.present]
+        }
+        call.resolve(["members": members])
+    }
+
+    @objc func compositeEvictMember(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId],
+              let parentKey = call.getString("parentKey"),
+              let memberId = call.getString("memberId") else {
+            call.reject("cacheId, parentKey, memberId required"); return
+        }
+        cache.composite(parentKey).evict(memberId: memberId)
+        call.resolve()
+    }
+
+    // MARK: - VideoMemberStore (per-video control-plane)
+
+    @objc func createVideoMemberStore(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId] else {
+            call.reject("cacheId required"); return
+        }
+        let cfg = call.getObject("config") ?? [:]
+        var config = VideoMemberStoreConfig()
+        config.strategy = mapStrategy(cfg["strategy"] as? String)
+        config.manifestTtl = (cfg["manifestTtl"] as? NSNumber)?.int64Value
+        config.segmentTtl = (cfg["segmentTtl"] as? NSNumber)?.int64Value
+        config.keyTtl = (cfg["keyTtl"] as? NSNumber)?.int64Value
+        if let h = cfg["headers"] as? [String: String] { config.headers = h }
+        config.includeQueryString = cfg["includeQueryString"] as? Bool ?? true
+        config.storageMode = cfg["storageMode"] as? String
+        config.segmentSize = (cfg["segmentSize"] as? NSNumber)?.int64Value ?? 0
+        config.format = cfg["format"] as? String
+        // Resolver inherits the cache-level resolver (per-store JS resolvers are
+        // a documented follow-up on the Capacitor bridge).
+        let store = cache.createVideoMemberStore(config)
+        let storeId = "vms-\(videoStoreNextId)"
+        videoStoreNextId += 1
+        videoStores[storeId] = store
+        call.resolve(["storeId": storeId])
+    }
+
+    @objc func destroyVideoMemberStore(_ call: CAPPluginCall) {
+        if let storeId = call.getString("storeId") { videoStores.removeValue(forKey: storeId) }
+        call.resolve()
+    }
+
+    // (rangeStart < 0 or rangeEnd <= rangeStart) → no range; otherwise a closed
+    // half-open `[start, end)`. The Capacitor tier supports closed byte ranges
+    // only — open-ended (`#start-`) member ids are a documented follow-up
+    // (native players address segments with closed ranges).
+    private func rangeFromInts(_ call: CAPPluginCall) -> Range<Int64>? {
+        let s = Int64(call.getInt("rangeStart") ?? -1)
+        let e = Int64(call.getInt("rangeEnd") ?? -1)
+        guard s >= 0, e > s else { return nil }
+        return s..<e
+    }
+
+    @objc func videoMemberNote(_ call: CAPPluginCall) {
+        guard let store = videoStores[call.getString("storeId") ?? ""],
+              let url = call.getString("url") else { call.reject("storeId, url required"); return }
+        store.note(url: url, isManifest: call.getBool("isManifest") ?? false)
+        call.resolve()
+    }
+
+    @objc func videoMemberParentKey(_ call: CAPPluginCall) {
+        guard let store = videoStores[call.getString("storeId") ?? ""] else {
+            call.reject("storeId required"); return
+        }
+        call.resolve(["parentKey": store.parentKey])
+    }
+
+    @objc func videoMemberId(_ call: CAPPluginCall) {
+        guard let store = videoStores[call.getString("storeId") ?? ""],
+              let url = call.getString("url") else { call.reject("storeId, url required"); return }
+        call.resolve(["memberId": store.memberId(forUrl: url, range: rangeFromInts(call))])
+    }
+
+    @objc func videoMemberRead(_ call: CAPPluginCall) {
+        guard let store = videoStores[call.getString("storeId") ?? ""],
+              let url = call.getString("url") else { call.reject("storeId, url required"); return }
+        let range = rangeFromInts(call)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let bytes = store.read(url: url, range: range)
+            call.resolve(["data": bytes?.base64EncodedString() as Any? ?? NSNull()])
+        }
+    }
+
+    @objc func videoMemberWrite(_ call: CAPPluginCall) {
+        guard let store = videoStores[call.getString("storeId") ?? ""],
+              let url = call.getString("url") else { call.reject("storeId, url required"); return }
+        let data = Data(base64Encoded: call.getString("data") ?? "") ?? Data()
+        let kind = mapMemberKind(call.getString("kind"))
+        let range = rangeFromInts(call)
+        DispatchQueue.global(qos: .userInitiated).async {
+            store.write(url: url, data: data, kind: kind, range: range)
+            call.resolve()
+        }
+    }
+
+    @objc func videoMemberFetchThrough(_ call: CAPPluginCall) {
+        guard let store = videoStores[call.getString("storeId") ?? ""],
+              let url = call.getString("url") else { call.reject("storeId, url required"); return }
+        let kind = mapMemberKind(call.getString("kind"))
+        let range = rangeFromInts(call)
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let bytes = try store.fetchThrough(url: url, kind: kind, range: range)
+                call.resolve(["data": bytes.base64EncodedString()])
+            } catch {
+                call.reject(error.localizedDescription)
+            }
+        }
+    }
+
+    @objc func videoMemberSignUrl(_ call: CAPPluginCall) {
+        guard let store = videoStores[call.getString("storeId") ?? ""],
+              let url = call.getString("url") else { call.reject("storeId, url required"); return }
+        call.resolve(["url": store.signUrl(url, forceRefresh: call.getBool("forceRefresh") ?? false)])
+    }
+
+    @objc func videoMemberInvalidateSignedUrl(_ call: CAPPluginCall) {
+        guard let store = videoStores[call.getString("storeId") ?? ""],
+              let url = call.getString("url") else { call.reject("storeId, url required"); return }
+        store.invalidateSignedUrl(url)
+        call.resolve()
+    }
+
+    private func mapMemberKind(_ s: String?) -> MediaCacheKit.MemberKind {
+        switch s {
+        case "manifest": return .manifest
+        case "key": return .key
+        default: return .segment
+        }
     }
 
     private func mapStrategy(_ s: String?) -> MediaCacheKit.CacheStrategy {

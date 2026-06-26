@@ -104,6 +104,56 @@ class MediaCache {
       throw UnsupportedError(_kUnsupported);
   Stream<CachedMediaState> watch(String url, {GetOptions? options}) =>
       throw UnsupportedError(_kUnsupported);
+
+  CompositeEntry composite(String parentKey) =>
+      throw UnsupportedError(_kUnsupported);
+  Future<VideoMemberStore> createVideoMemberStore(
+          {VideoMemberStoreConfig config = const VideoMemberStoreConfig()}) async =>
+      throw UnsupportedError(_kUnsupported);
+}
+
+class CompositeEntry {
+  Future<void> write(String memberId, Uint8List data, {int ttlSec = -1}) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<Uint8List?> read(String memberId) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<bool> has(String memberId) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<List<CompositeMemberInfo>> list() async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<void> evict(String memberId) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<void> writeChunk(int offset, Uint8List data) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<Uint8List?> readChunk(int offset, int length) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<List<ByteRange>> ranges() async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<void> evictChunk(int offset, int length) async =>
+      throw UnsupportedError(_kUnsupported);
+  static String byteRangeMemberId(String url, int start, int end) =>
+      '$url#$start-$end';
+}
+
+class VideoMemberStore {
+  Future<void> note(String url, {bool isManifest = false}) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<String> parentKey() async => throw UnsupportedError(_kUnsupported);
+  Future<String> memberId(String url, {ByteRange? range}) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<Uint8List?> read(String url, {ByteRange? range}) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<void> write(String url, Uint8List data,
+          {MemberKind kind = MemberKind.segment, ByteRange? range}) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<Uint8List> fetchThrough(String url,
+          {MemberKind kind = MemberKind.segment, ByteRange? range}) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<String> signUrl(String url, {bool forceRefresh = false}) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<void> invalidateSignedUrl(String url) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<void> close() async => throw UnsupportedError(_kUnsupported);
 }
 
 class StreamingSession {

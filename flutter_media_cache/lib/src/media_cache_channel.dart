@@ -230,6 +230,10 @@ class MediaCacheChannel {
       'priority': opts.priority.value,
       if (opts.includeQueryString != null) 'includeQueryString': opts.includeQueryString,
       if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
+      // Byte-range slice get() — half-open [start, end). The platform plugin's
+      // handleGet maps these to mc_get_options_t.range_start/range_end.
+      if (opts.range != null) 'rangeStart': opts.range!.start,
+      if (opts.range != null) 'rangeEnd': opts.range!.end,
     });
     final map = jsonDecode(json!) as Map<String, dynamic>;
     // Wire-format key is `src` (Android JNI: `jni_bridge.cpp` writes
@@ -730,6 +734,214 @@ class MediaCacheChannel {
       ));
     }
     return ranges;
+  }
+
+  // ── Composite / members (Layer 2) ──────────────────────────────────────
+
+  Future<void> compositeWriteMember(
+      String parentKey, String memberId, Uint8List data, int ttlSec) async {
+    _checkDisposed();
+    await _channel.invokeMethod('compositeWriteMember', {
+      'cachePtr': _cachePtr,
+      'parentKey': parentKey,
+      'memberId': memberId,
+      'data': data,
+      'ttlSec': ttlSec,
+    });
+  }
+
+  Future<Uint8List?> compositeReadMember(
+      String parentKey, String memberId) async {
+    _checkDisposed();
+    return _channel.invokeMethod<Uint8List>('compositeReadMember', {
+      'cachePtr': _cachePtr,
+      'parentKey': parentKey,
+      'memberId': memberId,
+    });
+  }
+
+  Future<bool> compositeHasMember(String parentKey, String memberId) async {
+    _checkDisposed();
+    return await _channel.invokeMethod<bool>('compositeHasMember', {
+      'cachePtr': _cachePtr,
+      'parentKey': parentKey,
+      'memberId': memberId,
+    }) ?? false;
+  }
+
+  Future<List<CompositeMemberInfo>> compositeListMembers(String parentKey) async {
+    _checkDisposed();
+    final json = await _channel.invokeMethod<String>('compositeListMembers', {
+      'cachePtr': _cachePtr,
+      'parentKey': parentKey,
+    });
+    if (json == null || json.isEmpty) return [];
+    final arr = jsonDecode(json) as List<dynamic>;
+    return arr.map((e) {
+      final m = e as Map<String, dynamic>;
+      return CompositeMemberInfo(
+        id: m['id'] as String,
+        offset: (m['offset'] as num).toInt(),
+        length: (m['len'] as num).toInt(),
+        present: m['present'] == true || m['present'] == 1,
+      );
+    }).toList();
+  }
+
+  Future<void> compositeEvictMember(String parentKey, String memberId) async {
+    _checkDisposed();
+    await _channel.invokeMethod('compositeEvictMember', {
+      'cachePtr': _cachePtr,
+      'parentKey': parentKey,
+      'memberId': memberId,
+    });
+  }
+
+  // ── Composite Layer-1 offset chunks ────────────────────────────────────
+
+  Future<void> compositeWriteChunk(
+      String key, int offset, Uint8List data) async {
+    _checkDisposed();
+    await _channel.invokeMethod('compositeWriteChunk', {
+      'cachePtr': _cachePtr,
+      'key': key,
+      'offset': offset,
+      'data': data,
+    });
+  }
+
+  Future<Uint8List?> compositeReadChunk(
+      String key, int offset, int length) async {
+    _checkDisposed();
+    return _channel.invokeMethod<Uint8List>('compositeReadChunk', {
+      'cachePtr': _cachePtr,
+      'key': key,
+      'offset': offset,
+      'length': length,
+    });
+  }
+
+  Future<List<ByteRange>> compositeRanges(String key) async {
+    _checkDisposed();
+    final result = await _channel.invokeMethod<List>('compositeGetRanges', {
+      'cachePtr': _cachePtr,
+      'key': key,
+    });
+    if (result == null || result.isEmpty) return [];
+    final ranges = <ByteRange>[];
+    for (int i = 0; i < result.length - 1; i += 2) {
+      ranges.add(ByteRange(
+        start: (result[i] as num).toInt(),
+        end: (result[i + 1] as num).toInt(),
+      ));
+    }
+    return ranges;
+  }
+
+  Future<void> compositeEvictChunk(String key, int offset, int length) async {
+    _checkDisposed();
+    await _channel.invokeMethod('compositeEvictChunk', {
+      'cachePtr': _cachePtr,
+      'key': key,
+      'offset': offset,
+      'length': length,
+    });
+  }
+
+  // ── VideoMemberStore ───────────────────────────────────────────────────
+
+  Future<int> createVideoMemberStore(VideoMemberStoreConfig config) async {
+    _checkDisposed();
+    return await _channel.invokeMethod<int>('createVideoMemberStore', {
+      'cachePtr': _cachePtr,
+      'strategy': config.strategy.value,
+      'manifestTtl': config.manifestTtl ?? -1,
+      'segmentTtl': config.segmentTtl ?? -1,
+      'keyTtl': config.keyTtl ?? -1,
+      'headerKeys': config.headers.keys.toList(),
+      'headerValues': config.headers.values.toList(),
+      'includeQueryString': config.includeQueryString ? 1 : 0,
+      'storageMode': config.storageMode,
+      'segmentSize': config.segmentSize,
+      'format': config.format,
+    }) ?? 0;
+  }
+
+  Future<void> destroyVideoMemberStore(int storePtr) async {
+    await _channel.invokeMethod('destroyVideoMemberStore', {'storePtr': storePtr});
+  }
+
+  Future<void> videoMemberNote(int storePtr, String url, bool isManifest) async {
+    await _channel.invokeMethod('videoMemberNote', {
+      'storePtr': storePtr,
+      'url': url,
+      'isManifest': isManifest,
+    });
+  }
+
+  Future<String> videoMemberParentKey(int storePtr) async {
+    return await _channel.invokeMethod<String>('videoMemberParentKey', {
+      'storePtr': storePtr,
+    }) ?? '';
+  }
+
+  Future<String> videoMemberId(
+      int storePtr, String url, int rangeStart, int rangeEnd) async {
+    return await _channel.invokeMethod<String>('videoMemberId', {
+      'storePtr': storePtr,
+      'url': url,
+      'rangeStart': rangeStart,
+      'rangeEnd': rangeEnd,
+    }) ?? '';
+  }
+
+  Future<Uint8List?> videoMemberRead(
+      int storePtr, String url, int rangeStart, int rangeEnd) async {
+    return _channel.invokeMethod<Uint8List>('videoMemberRead', {
+      'storePtr': storePtr,
+      'url': url,
+      'rangeStart': rangeStart,
+      'rangeEnd': rangeEnd,
+    });
+  }
+
+  Future<void> videoMemberWrite(int storePtr, String url, Uint8List data,
+      int kind, int rangeStart, int rangeEnd) async {
+    await _channel.invokeMethod('videoMemberWrite', {
+      'storePtr': storePtr,
+      'url': url,
+      'data': data,
+      'kind': kind,
+      'rangeStart': rangeStart,
+      'rangeEnd': rangeEnd,
+    });
+  }
+
+  Future<Uint8List?> videoMemberFetchThrough(int storePtr, String url, int kind,
+      int rangeStart, int rangeEnd) async {
+    return _channel.invokeMethod<Uint8List>('videoMemberFetchThrough', {
+      'storePtr': storePtr,
+      'url': url,
+      'kind': kind,
+      'rangeStart': rangeStart,
+      'rangeEnd': rangeEnd,
+    });
+  }
+
+  Future<String> videoMemberSignUrl(
+      int storePtr, String url, bool forceRefresh) async {
+    return await _channel.invokeMethod<String>('videoMemberSignUrl', {
+      'storePtr': storePtr,
+      'url': url,
+      'forceRefresh': forceRefresh,
+    }) ?? url;
+  }
+
+  Future<void> videoMemberInvalidateSignedUrl(int storePtr, String url) async {
+    await _channel.invokeMethod('videoMemberInvalidateSignedUrl', {
+      'storePtr': storePtr,
+      'url': url,
+    });
   }
 
   Future<int> onEvent(int eventType) async {

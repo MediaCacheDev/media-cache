@@ -310,6 +310,14 @@ object NativeBridge {
     external fun compositeEvictMember(ptr: Long, parentKey: String, memberId: String)
     external fun compositeByteRangeMemberId(url: String, start: Long, end: Long): String
 
+    // ── Composite Layer-1 offset chunks (opt-in byte read/write) ───────────
+    external fun compositeWriteChunk(ptr: Long, key: String, offset: Long, data: ByteArray)
+    /** Non-blocking present-or-null read of `[offset, offset+length)`. */
+    external fun compositeReadChunk(ptr: Long, key: String, offset: Long, length: Long): ByteArray?
+    /** Flat `[start0, end0, start1, end1, …]` of cached byte ranges. */
+    external fun compositeGetRanges(ptr: Long, key: String): LongArray
+    external fun compositeEvictChunk(ptr: Long, key: String, offset: Long, length: Long)
+
     // ── VideoMemberStore (per-video) ───────────────────────────────────
     // `resolver` is a [SignedUrlResolver] (or null to inherit the cache-level
     // resolver). Returns an opaque native handle; release with

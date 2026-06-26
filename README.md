@@ -4502,11 +4502,23 @@ player/consumer refetches.
 (web, and the hybrid frameworks' web side) and the **C++ core** (`mc_composite_*`
 / `mc_video_member_*` C-API, consumed by the iOS/Android SDKs). On native, it
 already powers HLS/DASH playback under the hood (the players stream through a
-`VideoMemberStore`). A **direct** `cache.composite()` binding for the hybrid
-frameworks' *native* side (React Native / Flutter / Ionic) is a planned
-follow-up — for adaptive video you don't need it (the native players use the
-store automatically); it's only for using composite entries as a general
-multi-part primitive directly from native framework code.
+`VideoMemberStore`). For adaptive video you don't need to touch it directly — the
+native players use the store automatically.
+
+A **direct** `cache.composite(parentKey)` and `cache.createVideoMemberStore()`
+binding is now also exposed on the hybrid frameworks' *native* side
+(**React Native, Flutter, Ionic/Capacitor**) for using composite entries as a
+general multi-part primitive from framework code. These bindings are
+**control-plane first**: by default you drive the native store (note / fetch /
+evict / list — the native layer owns the bytes and the network), so payloads do
+**not** cross the bridge. Reading/writing member **bytes** is opt-in (RN uses the
+JSI fast path on the new architecture and a base64 bridge on the old; Flutter
+uses FFI + a base64 MethodChannel fallback; Capacitor uses a base64 bridge).
+**Member granularity** is `Layer-2` (id-addressed members: manifest / segment /
+key) plus the full `VideoMemberStore` on every framework; the lower-level
+`Layer-1` offset-addressed chunk API (`writeChunk`/`readChunk`/`getRanges`/
+`evictChunk`) is available in the **JS core**, the **C-API**, and **Flutter (FFI)**,
+and remains a documented follow-up for the RN/Capacitor/Swift/Kotlin facades.
 
 ### `range` option — partial fetch for any asset
 

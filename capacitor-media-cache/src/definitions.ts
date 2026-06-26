@@ -476,6 +476,19 @@ export interface GetOptions {
    * (April 2026) to close the field-set parity gap.
    */
   priority?: DownloadPriority;
+  /**
+   * Optional **byte range** for a slice `get()` (half-open `[start, end)`,
+   * `end` exclusive). When set, the fetch is routed into the same cache
+   * entry's composite path: the slice is served from cached bytes, missing
+   * sub-ranges are gap-filled over a ranged HTTP request and persisted under
+   * the same key — enabling section warming / offline / partial playback. On
+   * native (Android/iOS) the bytes stay native-side (control-plane); read
+   * them back with a ranged read. On web it maps to the JS-core `range`
+   * (`{ fromByte, toByte }`). Mirrors the cross-platform top-level `range`
+   * option (web `RangeRequest`, RN/Flutter/Swift/Kotlin `range`). Seconds-based
+   * ranges are not yet honoured on the native `get()` path.
+   */
+  range?: ByteRange;
 }
 
 /**
@@ -670,6 +683,43 @@ export interface CacheEntry {
 export interface ByteRange {
   start: number;
   end: number;
+}
+
+/**
+ * One member of a composite entry (mirror of the cross-platform
+ * `CompositeMemberInfo` on web / Swift / Kotlin / Flutter).
+ */
+export interface CompositeMemberInfo {
+  id: string;
+  /** Byte offset within the parent entry. */
+  offset: number;
+  /** Member length in bytes. */
+  length: number;
+  /** `true` when the parent's byte coverage fully spans this member. */
+  present: boolean;
+}
+
+/** Member class — drives per-class TTL. Mirrors C++ `mediacache::MemberKind`. */
+export type MemberKind = 'manifest' | 'segment' | 'key';
+
+/**
+ * Config for a per-video member store ("one cache entry per video"). Any TTL
+ * left `undefined` inherits the cache default. The store inherits the
+ * cache-level signed-URL resolver (per-store resolvers run in JS and are a
+ * documented follow-up on the Capacitor bridge).
+ */
+export interface VideoMemberStoreConfig {
+  strategy?: CacheStrategy;
+  manifestTtl?: number;
+  segmentTtl?: number;
+  keyTtl?: number;
+  headers?: Record<string, string>;
+  includeQueryString?: boolean;
+  /** `'sparse'` (default) | `'segmented'`. */
+  storageMode?: 'sparse' | 'segmented';
+  segmentSize?: number;
+  /** `'hls'` | `'dash'` | undefined (informational). */
+  format?: string;
 }
 
 export interface SyncResult {
@@ -871,6 +921,109 @@ export interface MediaCachePlugin {
   // Events
   on(options: { cacheId: string; eventType: EventType }): Promise<{ listenerId: string }>;
   removeCacheListener(options: { cacheId: string; listenerId: string }): Promise<void>;
+
+  // ── Composite members (control-plane + opt-in Layer-2 bytes) ──────────
+  //
+  // "One cache entry, many parts": id-addressed members under a single
+  // `parentKey`. Control-plane verbs (`has`/`list`/`evict`, and warming via
+  // `get({ range })`) keep bytes native-side; bytes only cross the bridge on
+  // explicit `compositeWriteMember` / `compositeReadMember` (base64, like
+  // `put`). Layer-1 offset chunks (`writeChunk`/`readChunk`/`ranges`) are
+  // currently web + Flutter only on the framework tier — a documented
+  // follow-up for Capacitor/RN.
+  compositeWriteMember(options: {
+    cacheId: string;
+    parentKey: string;
+    memberId: string;
+    /** Base64-encoded member bytes. */
+    data: string;
+    ttlSec?: number;
+  }): Promise<void>;
+  compositeReadMember(options: {
+    cacheId: string;
+    parentKey: string;
+    memberId: string;
+  }): Promise<{ data: string | null }>;
+  compositeHasMember(options: {
+    cacheId: string;
+    parentKey: string;
+    memberId: string;
+  }): Promise<{ value: boolean }>;
+  compositeListMembers(options: {
+    cacheId: string;
+    parentKey: string;
+  }): Promise<{ members: CompositeMemberInfo[] }>;
+  compositeEvictMember(options: {
+    cacheId: string;
+    parentKey: string;
+    memberId: string;
+  }): Promise<void>;
+
+  // ── VideoMemberStore (per-video control-plane) ────────────────────────
+  //
+  // The native control-plane for HLS/DASH section warming + offline.
+  // `videoMemberFetchThrough` runs the network fetch + persist natively;
+  // bytes only cross the bridge for the explicit read/write/fetchThrough
+  // verbs. Release the store (`destroyVideoMemberStore`) before its cache.
+  createVideoMemberStore(options: {
+    cacheId: string;
+    config?: VideoMemberStoreConfig;
+  }): Promise<{ storeId: string }>;
+  destroyVideoMemberStore(options: { cacheId: string; storeId: string }): Promise<void>;
+  videoMemberNote(options: {
+    cacheId: string;
+    storeId: string;
+    url: string;
+    isManifest?: boolean;
+  }): Promise<void>;
+  videoMemberParentKey(options: {
+    cacheId: string;
+    storeId: string;
+  }): Promise<{ parentKey: string }>;
+  videoMemberId(options: {
+    cacheId: string;
+    storeId: string;
+    url: string;
+    rangeStart?: number;
+    rangeEnd?: number;
+  }): Promise<{ memberId: string }>;
+  videoMemberRead(options: {
+    cacheId: string;
+    storeId: string;
+    url: string;
+    rangeStart?: number;
+    rangeEnd?: number;
+  }): Promise<{ data: string | null }>;
+  videoMemberWrite(options: {
+    cacheId: string;
+    storeId: string;
+    url: string;
+    /** Base64-encoded bytes. */
+    data: string;
+    kind?: MemberKind;
+    rangeStart?: number;
+    rangeEnd?: number;
+  }): Promise<void>;
+  /** Read-or-fetch a member honouring strategy. Rejects on a cache-only miss / network error. */
+  videoMemberFetchThrough(options: {
+    cacheId: string;
+    storeId: string;
+    url: string;
+    kind?: MemberKind;
+    rangeStart?: number;
+    rangeEnd?: number;
+  }): Promise<{ data: string }>;
+  videoMemberSignUrl(options: {
+    cacheId: string;
+    storeId: string;
+    url: string;
+    forceRefresh?: boolean;
+  }): Promise<{ url: string }>;
+  videoMemberInvalidateSignedUrl(options: {
+    cacheId: string;
+    storeId: string;
+    url: string;
+  }): Promise<void>;
 
   // Streaming
   createStreamingSession(options: {

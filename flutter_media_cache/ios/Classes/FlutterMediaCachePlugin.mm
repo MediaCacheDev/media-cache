@@ -10,6 +10,8 @@
 #include <mutex>
 #include <unordered_map>
 #include <functional>
+#include <optional>
+#include <vector>
 
 static std::mutex g_listenerMutex;
 static int g_nextListenerId = 1;
@@ -70,6 +72,32 @@ static NSString *toJSON(id obj) {
 
 static inline mediacache::MediaCache* toCache(long long ptr) {
     return reinterpret_cast<mediacache::MediaCache*>(static_cast<intptr_t>(ptr));
+}
+
+// VideoMemberStore is handed to Dart as the address of a heap-owned
+// unique_ptr (mirrors the StreamingSession shared_ptr boxing). The store
+// borrows cache-owned subsystems, so Dart MUST `close()` it before the cache.
+static inline std::unique_ptr<mediacache::VideoMemberStore>* toVms(long long ptr) {
+    return reinterpret_cast<std::unique_ptr<mediacache::VideoMemberStore>*>(
+        static_cast<intptr_t>(ptr));
+}
+
+// (start < 0) → no range. (end > start) → closed [start,end); else open-ended.
+static inline std::optional<mediacache::MemberByteRange> vmsRange(long long start,
+                                                                  long long end) {
+    if (start < 0) return std::nullopt;
+    mediacache::MemberByteRange r;
+    r.start = start;
+    if (end > start) { r.end = end; r.hasEnd = true; }
+    return r;
+}
+
+static inline NSData* nsDataArg(NSDictionary *args, NSString *key) {
+    id v = args[key];
+    if ([v isKindOfClass:[FlutterStandardTypedData class]]) {
+        return ((FlutterStandardTypedData *)v).data;
+    }
+    return [NSData data];
 }
 
 static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const mediacache::CacheEntry& e) {
@@ -560,6 +588,216 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             }
             result(nil);
         }
+
+        // ── Composite Layer-2 members (control-plane + opt-in bytes) ──────
+        else if ([m isEqualToString:@"compositeWriteMember"]) {
+            auto* cache = toCache(llArg(args, @"cachePtr"));
+            NSData *bytes = nsDataArg(args, @"data");
+            cache->compositeStore().writeMember(
+                std::string(strArg(args, @"parentKey").UTF8String),
+                std::string(strArg(args, @"memberId").UTF8String),
+                static_cast<const uint8_t*>(bytes.bytes),
+                static_cast<size_t>(bytes.length),
+                llArg(args, @"ttlSec"));
+            result(nil);
+        }
+        else if ([m isEqualToString:@"compositeReadMember"]) {
+            auto* cache = toCache(llArg(args, @"cachePtr"));
+            auto b = cache->compositeStore().readMember(
+                std::string(strArg(args, @"parentKey").UTF8String),
+                std::string(strArg(args, @"memberId").UTF8String));
+            if (!b) { result(nil); }
+            else {
+                result([FlutterStandardTypedData typedDataWithBytes:
+                    [NSData dataWithBytes:b->data() length:b->size()]]);
+            }
+        }
+        else if ([m isEqualToString:@"compositeHasMember"]) {
+            auto* cache = toCache(llArg(args, @"cachePtr"));
+            result(@(cache->compositeStore().hasMember(
+                std::string(strArg(args, @"parentKey").UTF8String),
+                std::string(strArg(args, @"memberId").UTF8String))));
+        }
+        else if ([m isEqualToString:@"compositeListMembers"]) {
+            auto* cache = toCache(llArg(args, @"cachePtr"));
+            auto members = cache->compositeStore().listMembers(
+                std::string(strArg(args, @"parentKey").UTF8String));
+            NSMutableArray *arr = [NSMutableArray arrayWithCapacity:members.size()];
+            for (const auto& mem : members) {
+                [arr addObject:@{
+                    @"id":      [NSString stringWithUTF8String:mem.id.c_str()],
+                    @"offset":  @(mem.offset),
+                    @"len":     @(mem.len),
+                    @"present": @(mem.present),
+                }];
+            }
+            result(toJSON(arr));
+        }
+        else if ([m isEqualToString:@"compositeEvictMember"]) {
+            auto* cache = toCache(llArg(args, @"cachePtr"));
+            cache->compositeStore().evictMember(
+                std::string(strArg(args, @"parentKey").UTF8String),
+                std::string(strArg(args, @"memberId").UTF8String));
+            result(nil);
+        }
+
+        // ── Composite Layer-1 offset chunks (opt-in bytes) ────────────────
+        else if ([m isEqualToString:@"compositeWriteChunk"]) {
+            auto* cache = toCache(llArg(args, @"cachePtr"));
+            NSData *bytes = nsDataArg(args, @"data");
+            int64_t offset = llArg(args, @"offset");
+            if (bytes.length > 0 && offset >= 0) {
+                std::string k = strArg(args, @"key").UTF8String;
+                cache->rangeStore().writeRange(k, offset,
+                    static_cast<const uint8_t*>(bytes.bytes),
+                    static_cast<size_t>(bytes.length));
+                cache->rangeStore().persistIndex(k);
+            }
+            result(nil);
+        }
+        else if ([m isEqualToString:@"compositeReadChunk"]) {
+            auto* cache = toCache(llArg(args, @"cachePtr"));
+            int64_t offset = llArg(args, @"offset");
+            int64_t length = llArg(args, @"length");
+            if (offset < 0 || length <= 0) { result(nil); }
+            else {
+                auto b = cache->rangeStore().readRange(
+                    std::string(strArg(args, @"key").UTF8String), offset, offset + length);
+                if (!b) { result(nil); }
+                else {
+                    result([FlutterStandardTypedData typedDataWithBytes:
+                        [NSData dataWithBytes:b->data() length:b->size()]]);
+                }
+            }
+        }
+        else if ([m isEqualToString:@"compositeGetRanges"]) {
+            auto* cache = toCache(llArg(args, @"cachePtr"));
+            auto ranges = cache->getBufferedRanges(
+                std::string(strArg(args, @"key").UTF8String));
+            NSMutableArray *arr = [NSMutableArray arrayWithCapacity:ranges.size() * 2];
+            for (const auto& r : ranges) { [arr addObject:@(r.start)]; [arr addObject:@(r.end)]; }
+            result(arr);
+        }
+        else if ([m isEqualToString:@"compositeEvictChunk"]) {
+            auto* cache = toCache(llArg(args, @"cachePtr"));
+            int64_t offset = llArg(args, @"offset");
+            int64_t length = llArg(args, @"length");
+            if (offset >= 0 && length > 0) {
+                std::string k = strArg(args, @"key").UTF8String;
+                cache->rangeStore().deleteRange(k, offset, offset + length);
+                cache->rangeStore().persistIndex(k);
+            }
+            result(nil);
+        }
+
+        // ── VideoMemberStore (per-video control-plane) ────────────────────
+        // Resolver inherits the cache-level signed-URL resolver (no per-store
+        // resolver on the channel path — that's an FFI/JSI-only follow-up).
+        else if ([m isEqualToString:@"createVideoMemberStore"]) {
+            auto* cache = toCache(llArg(args, @"cachePtr"));
+            mediacache::VideoMemberStoreConfig cfg;
+            cfg.strategy = static_cast<mediacache::CacheStrategy>(intArg(args, @"strategy", 0));
+            cfg.manifestTtl = llArg(args, @"manifestTtl");
+            cfg.segmentTtl  = llArg(args, @"segmentTtl");
+            cfg.keyTtl      = llArg(args, @"keyTtl");
+            {
+                NSArray *hk = [args[@"headerKeys"] isKindOfClass:[NSArray class]] ? args[@"headerKeys"] : @[];
+                NSArray *hv = [args[@"headerValues"] isKindOfClass:[NSArray class]] ? args[@"headerValues"] : @[];
+                NSUInteger n = MIN(hk.count, hv.count);
+                for (NSUInteger i = 0; i < n; i++) {
+                    cfg.headers[std::string([hk[i] UTF8String])] = std::string([hv[i] UTF8String]);
+                }
+            }
+            cfg.includeQueryString = intArg(args, @"includeQueryString", 0) != 0;
+            {
+                NSString *sm = args[@"storageMode"];
+                if ([sm isKindOfClass:[NSString class]] && [sm isEqualToString:@"segmented"])
+                    cfg.storageMode = mediacache::VideoStorageMode::Segmented;
+            }
+            cfg.segmentSize = llArg(args, @"segmentSize");
+            {
+                NSString *fmt = args[@"format"];
+                if ([fmt isKindOfClass:[NSString class]] && fmt.length > 0)
+                    cfg.format = std::string(fmt.UTF8String);
+            }
+            auto* boxed = new std::unique_ptr<mediacache::VideoMemberStore>(
+                cache->createVideoMemberStore(std::move(cfg)));
+            result(@(reinterpret_cast<intptr_t>(boxed)));
+        }
+        else if ([m isEqualToString:@"destroyVideoMemberStore"]) {
+            auto* boxed = toVms(llArg(args, @"storePtr"));
+            delete boxed;
+            result(nil);
+        }
+        else if ([m isEqualToString:@"videoMemberNote"]) {
+            (*toVms(llArg(args, @"storePtr")))->note(
+                std::string(strArg(args, @"url").UTF8String),
+                boolArg(args, @"isManifest", NO));
+            result(nil);
+        }
+        else if ([m isEqualToString:@"videoMemberParentKey"]) {
+            result([NSString stringWithUTF8String:
+                (*toVms(llArg(args, @"storePtr")))->parentKey().c_str()]);
+        }
+        else if ([m isEqualToString:@"videoMemberId"]) {
+            auto id = (*toVms(llArg(args, @"storePtr")))->memberId(
+                std::string(strArg(args, @"url").UTF8String),
+                vmsRange(llArg(args, @"rangeStart"), llArg(args, @"rangeEnd")));
+            result([NSString stringWithUTF8String:id.c_str()]);
+        }
+        else if ([m isEqualToString:@"videoMemberRead"]) {
+            auto b = (*toVms(llArg(args, @"storePtr")))->read(
+                std::string(strArg(args, @"url").UTF8String),
+                vmsRange(llArg(args, @"rangeStart"), llArg(args, @"rangeEnd")));
+            if (!b) { result(nil); }
+            else {
+                result([FlutterStandardTypedData typedDataWithBytes:
+                    [NSData dataWithBytes:b->data() length:b->size()]]);
+            }
+        }
+        else if ([m isEqualToString:@"videoMemberWrite"]) {
+            NSData *bytes = nsDataArg(args, @"data");
+            (*toVms(llArg(args, @"storePtr")))->write(
+                std::string(strArg(args, @"url").UTF8String),
+                static_cast<const uint8_t*>(bytes.bytes),
+                static_cast<size_t>(bytes.length),
+                static_cast<mediacache::MemberKind>(intArg(args, @"kind", 1)),
+                vmsRange(llArg(args, @"rangeStart"), llArg(args, @"rangeEnd")));
+            result(nil);
+        }
+        else if ([m isEqualToString:@"videoMemberFetchThrough"]) {
+            // Network op → run off the platform thread (mirrors handleGet).
+            auto* boxed = toVms(llArg(args, @"storePtr"));
+            std::string url = strArg(args, @"url").UTF8String;
+            auto kind = static_cast<mediacache::MemberKind>(intArg(args, @"kind", 1));
+            mediacache::MemberFetchOptions opts;
+            opts.range = vmsRange(llArg(args, @"rangeStart"), llArg(args, @"rangeEnd"));
+            dispatch_async(self.workQueue, ^{
+                @try {
+                    auto bytes = (*boxed)->fetchThrough(url, kind, opts);
+                    NSData *d = [NSData dataWithBytes:bytes.data() length:bytes.size()];
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        result([FlutterStandardTypedData typedDataWithBytes:d]);
+                    });
+                } @catch (NSException *ex) {
+                    dispatch_async(dispatch_get_main_queue(), ^{ result(nil); });
+                } catch (...) {
+                    dispatch_async(dispatch_get_main_queue(), ^{ result(nil); });
+                }
+            });
+        }
+        else if ([m isEqualToString:@"videoMemberSignUrl"]) {
+            auto s = (*toVms(llArg(args, @"storePtr")))->signUrl(
+                std::string(strArg(args, @"url").UTF8String),
+                boolArg(args, @"forceRefresh", NO));
+            result([NSString stringWithUTF8String:s.c_str()]);
+        }
+        else if ([m isEqualToString:@"videoMemberInvalidateSignedUrl"]) {
+            (*toVms(llArg(args, @"storePtr")))->invalidateSignedUrl(
+                std::string(strArg(args, @"url").UTF8String));
+            result(nil);
+        }
+
         else { result(FlutterMethodNotImplemented); }
     } @catch (NSException *ex) {
         result([FlutterError errorWithCode:@"NATIVE_ERROR" message:ex.reason details:nil]);
@@ -844,6 +1082,18 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
 
     id iqsVal = args[@"includeQueryString"];
     if (iqsVal && iqsVal != [NSNull null]) opts.includeQueryString = [iqsVal boolValue] ? 1 : 0;
+
+    // Byte-range slice get() — half-open [start, end). Omitted ⇒ rangeStart/End
+    // stay at the -1 default (whole resource). When set, the C++ core routes
+    // into the composite offset path. Mirrors media_cache_io.dart's FFI path.
+    {
+        id rsVal = args[@"rangeStart"];
+        id reVal = args[@"rangeEnd"];
+        if (rsVal && rsVal != [NSNull null] && reVal && reVal != [NSNull null]) {
+            opts.rangeStart = [rsVal longLongValue];
+            opts.rangeEnd = [reVal longLongValue];
+        }
+    }
 
     // Per-request retry override — shallow-merge cache-level policy with the
     // caller's JSON so missing fields fall through to the cache default.

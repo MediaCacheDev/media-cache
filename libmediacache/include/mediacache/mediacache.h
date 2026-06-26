@@ -498,6 +498,38 @@ int mc_composite_byte_range_member_id(const char* url, int64_t start,
                                       int64_t end, char* buffer,
                                       size_t buffer_size);
 
+// ─── Layer-1 offset-addressed chunks (the native mirror of the web
+//     `composite(parentKey)` Layer-1 `writeChunk`/`readChunk`/`ranges`/
+//     `evictChunk`). These operate directly on the parent key's RangeStore
+//     coverage — offsets are caller-chosen (unlike Layer-2 members, whose
+//     offsets are auto-allocated). Composite entries live in the RangeStore
+//     (not the CacheIndex), matching `mc_composite_write_member`. Bytes cross
+//     the boundary like mc_put/mc_get.
+
+// Write `size` bytes at `offset` under `key` (half-open slot `[offset, offset+
+// size)`), then persist the range manifest. No-op on bad args.
+void mc_composite_write_chunk(mc_cache_t cache, const char* key, int64_t offset,
+                              const uint8_t* data, int64_t size);
+
+// Copy up to `buffer_size` bytes of the `[offset, offset+length)` slot into
+// `buffer`. Returns bytes copied, or -1 if the slot isn't fully present /
+// on bad args. Non-blocking present-or-(-1) read (matches the web composite
+// `readChunk`); does NOT wait for an in-flight streaming download like
+// `mc_read_blocking` does.
+int mc_composite_read_chunk(mc_cache_t cache, const char* key, int64_t offset,
+                            int64_t length, uint8_t* buffer, size_t buffer_size);
+
+// Write the cached byte ranges for `key` into `out_ranges` as [start,end)
+// pairs (out_ranges must hold 2*max_ranges int64_t). Returns the pair count
+// written. (Equivalent to `mc_get_buffered_ranges`.)
+int mc_composite_get_ranges(mc_cache_t cache, const char* key,
+                            int64_t* out_ranges, int max_ranges);
+
+// Drop the bytes in the `[offset, offset+length)` slot (reclaims real disk in
+// Segmented storage), then persist the range manifest. No-op on bad args.
+void mc_composite_evict_chunk(mc_cache_t cache, const char* key, int64_t offset,
+                              int64_t length);
+
 // ─────────────────── Layer-2 VideoMemberStore (per video) ──────────────────
 //
 // Stateful per-video helper over the composite primitives — the native mirror of

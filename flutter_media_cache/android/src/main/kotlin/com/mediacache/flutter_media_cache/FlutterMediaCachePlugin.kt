@@ -375,6 +375,131 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     )
                     result.success(null)
                 }
+
+                // ── Composite Layer-2 members (control-plane + opt-in bytes) ──
+                // Only the explicit read/write members carry bytes over the
+                // channel; everything else is metadata. Routed through
+                // NativeBridge directly (no Kotlin SDK wrapper needed).
+                "compositeWriteMember" -> runOffThread(result) {
+                    NativeBridge.compositeWriteMember(
+                        call.long("cachePtr"), call.string("parentKey"),
+                        call.string("memberId"),
+                        call.argument<ByteArray>("data") ?: ByteArray(0),
+                        call.long("ttlSec"))
+                    null
+                }
+                "compositeReadMember" -> runOffThread(result) {
+                    NativeBridge.compositeReadMember(
+                        call.long("cachePtr"), call.string("parentKey"),
+                        call.string("memberId"))
+                }
+                "compositeHasMember" -> {
+                    result.success(NativeBridge.compositeHasMember(
+                        call.long("cachePtr"), call.string("parentKey"),
+                        call.string("memberId")))
+                }
+                "compositeListMembers" -> {
+                    result.success(NativeBridge.compositeListMembers(
+                        call.long("cachePtr"), call.string("parentKey")))
+                }
+                "compositeEvictMember" -> {
+                    NativeBridge.compositeEvictMember(
+                        call.long("cachePtr"), call.string("parentKey"),
+                        call.string("memberId"))
+                    result.success(null)
+                }
+
+                // ── Composite Layer-1 offset chunks (opt-in bytes) ──────────
+                "compositeWriteChunk" -> runOffThread(result) {
+                    NativeBridge.compositeWriteChunk(
+                        call.long("cachePtr"), call.string("key"),
+                        call.long("offset"),
+                        call.argument<ByteArray>("data") ?: ByteArray(0))
+                    null
+                }
+                "compositeReadChunk" -> runOffThread(result) {
+                    NativeBridge.compositeReadChunk(
+                        call.long("cachePtr"), call.string("key"),
+                        call.long("offset"), call.long("length"))
+                }
+                "compositeGetRanges" -> {
+                    result.success(NativeBridge.compositeGetRanges(
+                        call.long("cachePtr"), call.string("key")).toList())
+                }
+                "compositeEvictChunk" -> {
+                    NativeBridge.compositeEvictChunk(
+                        call.long("cachePtr"), call.string("key"),
+                        call.long("offset"), call.long("length"))
+                    result.success(null)
+                }
+
+                // ── VideoMemberStore (per-video control-plane) ──────────────
+                // Resolver is null here: the store inherits the cache-level
+                // signed-URL resolver (per-store resolvers are an FFI/JSI-only
+                // follow-up on the channel path).
+                "createVideoMemberStore" -> {
+                    val storePtr = NativeBridge.createVideoMemberStore(
+                        call.long("cachePtr"),
+                        call.argument<Int>("strategy") ?: 0,
+                        null,
+                        call.argument<Number>("manifestTtl")?.toLong() ?: -1L,
+                        call.argument<Number>("segmentTtl")?.toLong() ?: -1L,
+                        call.argument<Number>("keyTtl")?.toLong() ?: -1L,
+                        call.argument<List<String>>("headerKeys")?.toTypedArray() ?: emptyArray(),
+                        call.argument<List<String>>("headerValues")?.toTypedArray() ?: emptyArray(),
+                        call.argument<Int>("includeQueryString") ?: 0,
+                        call.argument<String>("storageMode"),
+                        call.argument<Number>("segmentSize")?.toLong() ?: 0L,
+                        call.argument<String>("format"))
+                    result.success(storePtr)
+                }
+                "destroyVideoMemberStore" -> {
+                    NativeBridge.destroyVideoMemberStore(call.long("storePtr"))
+                    result.success(null)
+                }
+                "videoMemberNote" -> {
+                    NativeBridge.videoMemberNote(
+                        call.long("storePtr"), call.string("url"),
+                        call.argument<Boolean>("isManifest") == true)
+                    result.success(null)
+                }
+                "videoMemberParentKey" -> {
+                    result.success(NativeBridge.videoMemberParentKey(call.long("storePtr")))
+                }
+                "videoMemberId" -> {
+                    result.success(NativeBridge.videoMemberId(
+                        call.long("storePtr"), call.string("url"),
+                        call.long("rangeStart"), call.long("rangeEnd")))
+                }
+                "videoMemberRead" -> runOffThread(result) {
+                    NativeBridge.videoMemberRead(
+                        call.long("storePtr"), call.string("url"),
+                        call.long("rangeStart"), call.long("rangeEnd"))
+                }
+                "videoMemberWrite" -> runOffThread(result) {
+                    NativeBridge.videoMemberWrite(
+                        call.long("storePtr"), call.string("url"),
+                        call.argument<ByteArray>("data") ?: ByteArray(0),
+                        call.argument<Int>("kind") ?: 1,
+                        call.long("rangeStart"), call.long("rangeEnd"))
+                    null
+                }
+                "videoMemberFetchThrough" -> runOffThread(result) {
+                    NativeBridge.videoMemberFetchThrough(
+                        call.long("storePtr"), call.string("url"),
+                        call.argument<Int>("kind") ?: 1,
+                        call.long("rangeStart"), call.long("rangeEnd"))
+                }
+                "videoMemberSignUrl" -> runOffThread(result) {
+                    NativeBridge.videoMemberSignUrl(
+                        call.long("storePtr"), call.string("url"),
+                        call.argument<Boolean>("forceRefresh") == true)
+                }
+                "videoMemberInvalidateSignedUrl" -> {
+                    NativeBridge.videoMemberInvalidateSignedUrl(
+                        call.long("storePtr"), call.string("url"))
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         } catch (e: Exception) {
@@ -576,13 +701,18 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         // that don't pass `priority` (omit ⇒ -1 ⇒ default Normal). Mirrors
         // FlutterMediaCachePlugin.mm::handleGet on iOS.
         val priority = call.argument<Int>("priority") ?: -1
+        // Byte-range slice get() — half-open [start, end). Omitted ⇒ -1/-1 ⇒
+        // whole-resource get. Maps to mc_get_options_t.range_start/range_end via
+        // the trailing JNI params; mirrors media_cache_io.dart's FFI path.
+        val rangeStart = call.argument<Number>("rangeStart")?.toLong() ?: -1L
+        val rangeEnd = call.argument<Number>("rangeEnd")?.toLong() ?: -1L
 
         runOffThread(result) {
             NativeBridge.get(
                 cachePtr, url, strategy, ttl,
                 cacheKey, ignoreServerHeaders,
                 tags, headerKeys, headerValues, null, pinned, includeQsInt,
-                retryConfigJson, priority
+                retryConfigJson, priority, rangeStart, rangeEnd
             )
         }
     }

@@ -299,6 +299,9 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       retry: opts.retry,
       resolveSignedUrl: opts.resolveSignedUrl,
       priority: opts.priority,
+      // Byte-range slice get(): map Capacitor's {start, end} onto the JS-core
+      // RangeRequest {fromByte, toByte} (both half-open, end exclusive).
+      range: opts.range ? { fromByte: opts.range.start, toByte: opts.range.end } : undefined,
     });
     // Index this handle by `(cacheId, key)` so `cancelDownload` /
     // `setPriority` can find it. The JS core's `DownloadHandle` exposes
@@ -1032,6 +1035,103 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     // On web, touch events work naturally — no action needed
   }
 
+  // ── Composite members (Layer-2; delegates to JS-core composite) ───────
+
+  async compositeWriteMember(options: {
+    cacheId: string;
+    parentKey: string;
+    memberId: string;
+    data: string;
+    ttlSec?: number;
+  }): Promise<void> {
+    const cache = this.getCache(options.cacheId);
+    const bytes = base64ToBytes(options.data ?? '');
+    const members = cache.composite(options.parentKey).members();
+    await members.write(
+      options.memberId,
+      bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+      options.ttlSec != null && options.ttlSec >= 0 ? { ttl: options.ttlSec } : undefined,
+    );
+  }
+
+  async compositeReadMember(options: {
+    cacheId: string;
+    parentKey: string;
+    memberId: string;
+  }): Promise<{ data: string | null }> {
+    const cache = this.getCache(options.cacheId);
+    const buf: ArrayBuffer | null = await cache
+      .composite(options.parentKey)
+      .members()
+      .read(options.memberId);
+    return { data: buf ? arrayBufferToBase64(buf) : null };
+  }
+
+  async compositeHasMember(options: {
+    cacheId: string;
+    parentKey: string;
+    memberId: string;
+  }): Promise<{ value: boolean }> {
+    const cache = this.getCache(options.cacheId);
+    const value: boolean = await cache
+      .composite(options.parentKey)
+      .members()
+      .has(options.memberId);
+    return { value };
+  }
+
+  async compositeListMembers(options: {
+    cacheId: string;
+    parentKey: string;
+  }): Promise<{ members: import('./definitions').CompositeMemberInfo[] }> {
+    const cache = this.getCache(options.cacheId);
+    const list: Array<{ id: string; size?: number; length?: number; offset?: number; present: boolean }> =
+      await cache.composite(options.parentKey).members().list();
+    // The web JS-core member listing surfaces `{id, size, present}` (offset is
+    // an internal RangeStore detail there); the cross-platform wire shape wants
+    // `{id, offset, length, present}`. Map size→length, offset→0 on web.
+    return {
+      members: (list ?? []).map((m) => ({
+        id: m.id,
+        offset: m.offset ?? 0,
+        length: m.length ?? m.size ?? 0,
+        present: m.present,
+      })),
+    };
+  }
+
+  async compositeEvictMember(options: {
+    cacheId: string;
+    parentKey: string;
+    memberId: string;
+  }): Promise<void> {
+    const cache = this.getCache(options.cacheId);
+    await cache.composite(options.parentKey).members().evict(options.memberId);
+  }
+
+  // ── VideoMemberStore (native-only control-plane) ──────────────────────
+  //
+  // The per-video member store is the native players' control-plane (AVPlayer /
+  // ExoPlayer feed through it). On web, HLS/DASH is handled by the JS adapters
+  // (hls.js / Shaka) over the composite cache, so a standalone VideoMemberStore
+  // isn't materialised — use `composite()` + the adapters instead.
+  private static readonly VMS_WEB_MSG =
+    'VideoMemberStore is native-only (Android/iOS). On web, use cache.composite() ' +
+    'with the hls.js / Shaka adapters for adaptive streaming.';
+
+  async createVideoMemberStore(): Promise<{ storeId: string }> {
+    throw new Error(MediaCacheWeb.VMS_WEB_MSG);
+  }
+  async destroyVideoMemberStore(): Promise<void> { /* no-op: never created on web */ }
+  async videoMemberNote(): Promise<void> { throw new Error(MediaCacheWeb.VMS_WEB_MSG); }
+  async videoMemberParentKey(): Promise<{ parentKey: string }> { throw new Error(MediaCacheWeb.VMS_WEB_MSG); }
+  async videoMemberId(): Promise<{ memberId: string }> { throw new Error(MediaCacheWeb.VMS_WEB_MSG); }
+  async videoMemberRead(): Promise<{ data: string | null }> { throw new Error(MediaCacheWeb.VMS_WEB_MSG); }
+  async videoMemberWrite(): Promise<void> { throw new Error(MediaCacheWeb.VMS_WEB_MSG); }
+  async videoMemberFetchThrough(): Promise<{ data: string }> { throw new Error(MediaCacheWeb.VMS_WEB_MSG); }
+  async videoMemberSignUrl(): Promise<{ url: string }> { throw new Error(MediaCacheWeb.VMS_WEB_MSG); }
+  async videoMemberInvalidateSignedUrl(): Promise<void> { throw new Error(MediaCacheWeb.VMS_WEB_MSG); }
+
   private getCache(cacheId: string): any {
     const cache = this.caches.get(cacheId);
     if (!cache) throw new Error(`Cache ${cacheId} not found. Call create() first.`);
@@ -1115,6 +1215,28 @@ function base64ToBytes(b64: string): Uint8Array {
   const out = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
   return out;
+}
+
+/**
+ * Encode an `ArrayBuffer` as base64 for the bridge — counterpart to
+ * [base64ToBytes]. Mirrors `bytesToBase64` in index.ts (Node `Buffer` fast
+ * path, chunked `fromCharCode` fallback to dodge the call-stack trap).
+ */
+function arrayBufferToBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  const g = globalThis as { Buffer?: { from(b: Uint8Array): { toString(enc: string): string } } };
+  if (typeof g.Buffer !== 'undefined') {
+    return g.Buffer.from(bytes).toString('base64');
+  }
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(
+      null,
+      bytes.subarray(i, i + chunk) as unknown as number[],
+    );
+  }
+  return (globalThis as { btoa(s: string): string }).btoa(binary);
 }
 
 function mapStrategy(
