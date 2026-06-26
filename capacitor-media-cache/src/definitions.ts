@@ -497,6 +497,14 @@ export interface GetOptions {
 }
 
 /**
+ * Which rendition [MediaCachePlugin.warmVideoSection] materialises — the
+ * boundary-safe subset of the JS-core `VariantSelector` (the predicate form
+ * stays web-only). `'highest'`/`'auto'` = highest bitrate, `'lowest'` = lowest,
+ * a `number` = a bits/sec ceiling (highest variant at or below it, else lowest).
+ */
+export type WarmVariantSelector = 'highest' | 'lowest' | 'auto' | number;
+
+/**
  * Options for the streaming verbs ([MediaCachePlugin.createStreamingSession],
  * [MediaCachePlugin.prefetchStream], and [MediaCachePlugin.createPlayer]'s
  * streaming tier). A strict superset of [GetOptions] — the streamed video is a
@@ -1085,6 +1093,13 @@ export interface MediaCachePlugin {
     manifestUrl: string;
     fromSec?: number;
     toSec?: number;
+    /**
+     * Which rendition to materialise (default `'highest'`). Mirrors the
+     * JS-core selector: `'highest'`/`'auto'` = highest bitrate, `'lowest'` =
+     * lowest, a `number` = a bits/sec ceiling (highest variant at or below it,
+     * else the lowest). The JS predicate form stays web-only.
+     */
+    variant?: WarmVariantSelector;
   }): Promise<{ membersWarmed: number; membersFailed: number }>;
 
   // Streaming

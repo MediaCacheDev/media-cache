@@ -463,6 +463,15 @@ export interface VideoMemberStoreConfig {
  * borrows the cache's storage + HTTP client and unregisters the
  * resolver listener.
  */
+/**
+ * Which rendition {@link VideoMemberStore.warmSection} materialises — the
+ * boundary-safe subset of the JS-core `VariantSelector` (the predicate form
+ * stays web-only). Mirrors the JS-core shape: `'highest'`/`'auto'` = highest
+ * bitrate, `'lowest'` = lowest, a `number` = a bits/sec ceiling (highest variant
+ * at or below it, else the lowest).
+ */
+export type NativeVariantSelector = 'highest' | 'lowest' | 'auto' | number;
+
 export interface VideoMemberStore {
   /**
    * Note a request so the parent key / master manifest can be established.
@@ -492,17 +501,19 @@ export interface VideoMemberStore {
   /**
    * Warm a time SECTION of an HLS/DASH video into this store's single composite
    * entry — the native control-plane. Bytes NEVER cross the bridge: native
-   * parses the manifest, picks the highest-bitrate variant, windows its segments
-   * to `[fromSec, toSec)` (omit both, or pass `toSec <= fromSec`, to warm the
-   * whole video) and fetch-throughs the init/map + distinct keys + windowed
-   * segments as members. A later native player / `get({ range })` on the same
-   * video reuses them. Returns the per-class member tallies. Best-effort: a
-   * single failed segment is counted in `membersFailed`, not fatal.
+   * parses the manifest, picks a variant per `variant` (default `'highest'`),
+   * windows its segments to `[fromSec, toSec)` (omit both, or pass
+   * `toSec <= fromSec`, to warm the whole video) and fetch-throughs the init/map
+   * + distinct keys + windowed segments as members. A later native player /
+   * `get({ range })` on the same video reuses them. Returns the per-class member
+   * tallies. Best-effort: a single failed segment is counted in `membersFailed`,
+   * not fatal.
    */
   warmSection(
     manifestUrl: string,
     fromSec?: number,
     toSec?: number,
+    variant?: NativeVariantSelector,
   ): Promise<{ membersWarmed: number; membersFailed: number }>;
   /**
    * Mint the network fetch URL via the resolver (reuse-until-expiry). Returns
@@ -1018,6 +1029,8 @@ export interface NativeMediaCache {
     manifestUrl: string,
     fromSec: number,
     toSec: number,
+    variantPreference: number,
+    maxBitrate: number,
   ): Promise<{ membersWarmed: number; membersFailed: number }>;
 
   // Signed-URL resolver round-trip replies (native waits on these).

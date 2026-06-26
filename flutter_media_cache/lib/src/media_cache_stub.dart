@@ -154,7 +154,9 @@ class VideoMemberStore {
   Future<void> invalidateSignedUrl(String url) async =>
       throw UnsupportedError(_kUnsupported);
   Future<WarmSectionResult> warmSection(String manifestUrl,
-          {double? fromSec, double? toSec}) async =>
+          {double? fromSec,
+          double? toSec,
+          VariantSelector variant = VariantSelector.highest}) async =>
       throw UnsupportedError(_kUnsupported);
   Future<void> close() async => throw UnsupportedError(_kUnsupported);
 }

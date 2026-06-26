@@ -33,6 +33,7 @@ import type {
   MemberKind,
   VideoMemberStore,
   VideoMemberStoreConfig,
+  NativeVariantSelector,
   StreamHandle,
   StreamingSessionInfo,
   StreamingSessionOptions,
@@ -40,6 +41,25 @@ import type {
 } from './types';
 import { isPutFilePath } from './types';
 import { Handle, createHandle } from './Handle';
+
+/**
+ * Map the boundary-safe {@link NativeVariantSelector} to the wire pair the
+ * native `warmVideoSection` expects: `variantPreference` (0 highest / 1 lowest /
+ * 2 bitrate-cap) + `maxBitrate` (bits/sec ceiling, ignored unless preference 2).
+ * Mirrors the JS-core `selectVariantIndex` declarative cases.
+ */
+function mapVariantSelector(variant: NativeVariantSelector): {
+  variantPreference: number;
+  maxBitrate: number;
+} {
+  if (typeof variant === 'number') {
+    return { variantPreference: 2, maxBitrate: variant };
+  }
+  if (variant === 'lowest') {
+    return { variantPreference: 1, maxBitrate: -1 };
+  }
+  return { variantPreference: 0, maxBitrate: -1 };
+}
 export { Handle } from './Handle';
 export type { HandleState, HandleStatus, SubscribeOptions } from './Handle';
 
@@ -1440,6 +1460,7 @@ class VideoMemberStoreImpl implements VideoMemberStore {
     manifestUrl: string,
     fromSec = -1,
     toSec = -1,
+    variant: NativeVariantSelector = 'highest',
   ): Promise<{ membersWarmed: number; membersFailed: number }> {
     this.ensureAlive();
     if (!this._nm.warmVideoSection) {
@@ -1447,12 +1468,15 @@ class VideoMemberStoreImpl implements VideoMemberStore {
         'VideoMemberStore.warmSection: native module is too old (missing warmVideoSection support)',
       );
     }
+    const { variantPreference, maxBitrate } = mapVariantSelector(variant);
     const r = await this._nm.warmVideoSection(
       this._instanceId,
       this._storeId,
       manifestUrl,
       fromSec,
       toSec,
+      variantPreference,
+      maxBitrate,
     );
     return {
       membersWarmed: r?.membersWarmed ?? 0,

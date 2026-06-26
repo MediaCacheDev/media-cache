@@ -176,7 +176,7 @@ export interface Spec extends TurboModule {
   videoMemberInvalidateSignedUrl(instanceId: number, storeId: number, url: string): Promise<void>;
   // Warm a SECTION of an HLS/DASH video into the store's composite entry — bytes
   // never cross the bridge. Returns { membersWarmed, membersFailed }.
-  warmVideoSection(instanceId: number, storeId: number, manifestUrl: string, fromSec: number, toSec: number): Promise<Object>;
+  warmVideoSection(instanceId: number, storeId: number, manifestUrl: string, fromSec: number, toSec: number, variantPreference: number, maxBitrate: number): Promise<Object>;
   resolveSignedUrlReply(instanceId: number, requestId: number, url: string, expiresAtMs: number): void;
   resolveSignedUrlReplyError(instanceId: number, requestId: number, message: string): void;
 

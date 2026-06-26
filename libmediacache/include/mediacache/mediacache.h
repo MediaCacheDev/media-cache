@@ -647,22 +647,33 @@ int mc_video_member_sign_url(mc_video_member_t vms, const char* url,
 // Drop any cached signed URL for `url` so the next sign re-resolves.
 void mc_video_member_invalidate_signed_url(mc_video_member_t vms, const char* url);
 
+// Which rendition mc_warm_video_section materialises — the boundary-safe subset
+// of the web `VariantSelector` (the JS predicate form stays web-only).
+typedef enum {
+    MC_VARIANT_HIGHEST = 0,     // highest bitrate (default; web "auto")
+    MC_VARIANT_LOWEST = 1,      // lowest bitrate (smallest offline footprint)
+    MC_VARIANT_BITRATE_CAP = 2, // highest variant at or below max_bitrate (else lowest)
+} mc_variant_preference_t;
+
 // Warm a time SECTION of an HLS/DASH video into the single composite entry that
 // `vms` owns — the native mirror of the web get()/prefetch() composite path.
-// Fetches+caches the master manifest (note()s the parent key), picks the
-// highest-bitrate variant/representation, windows its segments to
-// [from_sec, to_sec) (snapping outward to whole segments; from_sec < 0 OR
-// to_sec <= from_sec warms the whole video), and fetch-throughs the init/map,
-// each distinct AES key, and the windowed segments as members. Best-effort: a
-// single failed segment is counted, not fatal. Bytes never leave native — a
-// later player / mc_get({range}) for the same video reuses these members.
+// Fetches+caches the master manifest (note()s the parent key), picks a
+// variant/representation per `variant_preference` (+ `max_bitrate` ceiling when
+// MC_VARIANT_BITRATE_CAP), windows its segments to [from_sec, to_sec) (snapping
+// outward to whole segments; from_sec < 0 OR to_sec <= from_sec warms the whole
+// video), and fetch-throughs the init/map, each distinct AES key, and the
+// windowed segments as members. Best-effort: a single failed segment is counted,
+// not fatal. Bytes never leave native — a later player / mc_get({range}) for the
+// same video reuses these members. `max_bitrate` is ignored unless
+// `variant_preference == MC_VARIANT_BITRATE_CAP` (pass -1 / 0 otherwise).
 //
 // Returns 0 on success (including a soft miss: unreachable / non-manifest URL →
 // 0 warmed, no error) or -1 on bad arguments. `out_members_warmed` /
 // `out_members_failed` receive the per-class tallies when non-NULL.
 int mc_warm_video_section(mc_cache_t cache, mc_video_member_t vms,
                           const char* manifest_url, double from_sec,
-                          double to_sec, int* out_members_warmed,
+                          double to_sec, int variant_preference,
+                          int64_t max_bitrate, int* out_members_warmed,
                           int* out_members_failed);
 
 // Events

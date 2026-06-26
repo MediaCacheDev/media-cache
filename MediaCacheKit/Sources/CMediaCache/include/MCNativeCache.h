@@ -519,17 +519,20 @@ NS_SWIFT_NAME(createVideoMemberStore(_:));
 
 /// Warm a time SECTION of an HLS/DASH video into the single composite entry that
 /// `store` owns — the control-plane mirror of the web get()/prefetch() composite
-/// warm path. Parses the manifest natively, picks the highest-bitrate variant,
-/// windows its segments to `[fromSec, toSec)` (snap outward; `fromSec < 0` OR
-/// `toSec <= fromSec` warms the whole video) and fetch-throughs the init/map,
-/// each distinct key, and the windowed segments as members. Bytes never leave
-/// native. Returns `@[warmed, failed]` (member tallies). Best-effort: a single
-/// failed segment is counted, not fatal.
+/// warm path. Parses the manifest natively, picks a variant per
+/// `variantPreference` (0 highest / 1 lowest / 2 highest-at-or-below
+/// `maxBitrate`), windows its segments to `[fromSec, toSec)` (snap outward;
+/// `fromSec < 0` OR `toSec <= fromSec` warms the whole video) and fetch-throughs
+/// the init/map, each distinct key, and the windowed segments as members. Bytes
+/// never leave native. Returns `@[warmed, failed]` (member tallies). Best-effort:
+/// a single failed segment is counted, not fatal.
 - (NSArray<NSNumber *> *)warmVideoSection:(MCVideoMemberStore *)store
                                       url:(NSString *)url
                                   fromSec:(double)fromSec
                                     toSec:(double)toSec
-NS_SWIFT_NAME(warmVideoSection(_:url:fromSec:toSec:));
+                        variantPreference:(int)variantPreference
+                               maxBitrate:(int64_t)maxBitrate
+NS_SWIFT_NAME(warmVideoSection(_:url:fromSec:toSec:variantPreference:maxBitrate:));
 
 @end
 

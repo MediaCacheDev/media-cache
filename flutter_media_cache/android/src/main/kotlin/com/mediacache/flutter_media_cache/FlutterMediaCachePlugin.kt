@@ -507,7 +507,9 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.long("cachePtr"), call.long("storePtr"),
                         call.string("manifestUrl"),
                         call.argument<Number>("fromSec")?.toDouble() ?: -1.0,
-                        call.argument<Number>("toSec")?.toDouble() ?: -1.0)
+                        call.argument<Number>("toSec")?.toDouble() ?: -1.0,
+                        call.argument<Number>("variantPreference")?.toInt() ?: 0,
+                        call.argument<Number>("maxBitrate")?.toLong() ?: -1L)
                     mapOf(
                         "membersWarmed" to r.getOrElse(0) { 0 },
                         "membersFailed" to r.getOrElse(1) { 0 },

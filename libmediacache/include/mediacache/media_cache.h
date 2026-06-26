@@ -317,13 +317,31 @@ public:
     };
 
     /**
+     * Which rendition {@link warmVideoSection} materialises — the boundary-safe
+     * (no std::function) subset of the web `VariantSelector`. The JS predicate
+     * form stays web-only; native exposes the declarative selectors that cross
+     * the C / FFI / bridge boundary.
+     */
+    enum class VariantPreference {
+        Highest = 0,  // highest bitrate (default; also the web "auto")
+        Lowest = 1,   // lowest bitrate (smallest offline footprint)
+        BitrateCap = 2,  // highest variant at or below `maxBitrate` (else lowest)
+    };
+    struct VariantSelector {
+        VariantPreference preference = VariantPreference::Highest;
+        // bits/sec ceiling; honoured only when `preference == BitrateCap`.
+        int64_t maxBitrate = -1;
+    };
+
+    /**
      * Warm a **time section** of an HLS/DASH video into a single composite entry
      * via `store`. The native mirror of the web `get()/prefetch()` composite
      * path (`packages/media-cache/src/video/manifest-plan.ts`):
      *
      *   1. fetch+cache the master manifest as a member (`note()`s the parent key);
      *   2. detect HLS vs DASH (content-type → extension);
-     *   3. pick the highest-bitrate variant/representation and fetch its media
+     *   3. pick a variant/representation per `variant` (default highest-bitrate;
+     *      also `Lowest` or a `BitrateCap` ceiling) and fetch its media
      *      playlist (HLS) — the cache never plays, it only materialises members;
      *   4. window the variant's segments to `[fromSec, toSec)` (boundaries snap
      *      outward to whole segments; `fromSec < 0` / `toSec <= fromSec` warms
@@ -337,6 +355,13 @@ public:
      * same video reuses these members. Returns a soft result (no `error`, zero
      * members) when `manifestUrl` is not a reachable HLS/DASH manifest.
      */
+    WarmSectionResult warmVideoSection(VideoMemberStore& store,
+                                       const std::string& manifestUrl,
+                                       double fromSec, double toSec,
+                                       VariantSelector variant);
+    // Convenience overload — defaults to the highest-bitrate variant (the JS
+    // "auto"). Split from the selector form because a `= {}` default argument
+    // can't reference VariantSelector's in-class member initializers here.
     WarmSectionResult warmVideoSection(VideoMemberStore& store,
                                        const std::string& manifestUrl,
                                        double fromSec = -1.0,

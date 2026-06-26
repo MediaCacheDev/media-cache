@@ -1838,6 +1838,8 @@ RCT_EXPORT_METHOD(warmVideoSection:(double)instanceId
                   manifestUrl:(NSString *)manifestUrl
                   fromSec:(double)fromSec
                   toSec:(double)toSec
+                  variantPreference:(double)variantPreference
+                  maxBitrate:(double)maxBitrate
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     int instId = (int)instanceId;
@@ -1849,9 +1851,25 @@ RCT_EXPORT_METHOD(warmVideoSection:(double)instanceId
                 reject(@"VMS_ERROR", @"Invalid instance/store", nil);
                 return;
             }
+            mediacache::MediaCache::VariantSelector sel;
+            switch ((int)variantPreference) {
+                case 1:
+                    sel.preference =
+                        mediacache::MediaCache::VariantPreference::Lowest;
+                    break;
+                case 2:
+                    sel.preference =
+                        mediacache::MediaCache::VariantPreference::BitrateCap;
+                    sel.maxBitrate = (int64_t)maxBitrate;
+                    break;
+                default:
+                    sel.preference =
+                        mediacache::MediaCache::VariantPreference::Highest;
+                    break;
+            }
             auto r = cache->warmVideoSection(*store,
                                              std::string(manifestUrl.UTF8String),
-                                             fromSec, toSec);
+                                             fromSec, toSec, sel);
             resolve(@{@"membersWarmed": @(r.membersWarmed),
                       @"membersFailed": @(r.membersFailed)});
         } @catch (NSException *exception) {

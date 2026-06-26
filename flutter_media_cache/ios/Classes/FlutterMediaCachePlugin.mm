@@ -805,9 +805,30 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             std::string url = strArg(args, @"manifestUrl").UTF8String;
             double fromSec = args[@"fromSec"] ? [args[@"fromSec"] doubleValue] : -1.0;
             double toSec = args[@"toSec"] ? [args[@"toSec"] doubleValue] : -1.0;
+            int variantPreference = args[@"variantPreference"]
+                ? [args[@"variantPreference"] intValue] : 0;
+            int64_t maxBitrate = args[@"maxBitrate"]
+                ? [args[@"maxBitrate"] longLongValue] : -1;
+            mediacache::MediaCache::VariantSelector sel;
+            switch (variantPreference) {
+                case 1:
+                    sel.preference =
+                        mediacache::MediaCache::VariantPreference::Lowest;
+                    break;
+                case 2:
+                    sel.preference =
+                        mediacache::MediaCache::VariantPreference::BitrateCap;
+                    sel.maxBitrate = maxBitrate;
+                    break;
+                default:
+                    sel.preference =
+                        mediacache::MediaCache::VariantPreference::Highest;
+                    break;
+            }
             dispatch_async(self.workQueue, ^{
                 @try {
-                    auto r = cache->warmVideoSection(**boxed, url, fromSec, toSec);
+                    auto r = cache->warmVideoSection(**boxed, url, fromSec, toSec,
+                                                     sel);
                     dispatch_async(dispatch_get_main_queue(), ^{
                         result(@{@"membersWarmed": @(r.membersWarmed),
                                  @"membersFailed": @(r.membersFailed)});

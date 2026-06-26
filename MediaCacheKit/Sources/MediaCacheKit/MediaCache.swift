@@ -2122,26 +2122,57 @@ extension MediaCache {
 
     /// Warm a time SECTION of an HLS/DASH video into the single composite entry
     /// that `store` owns — the control-plane mirror of the web get()/prefetch()
-    /// composite warm path. Parses the manifest natively, picks the
-    /// highest-bitrate variant/representation, windows its segments to
-    /// `[fromSec, toSec)` (snap outward to whole segments; `fromSec < 0` OR
-    /// `toSec <= fromSec` warms the whole video) and fetch-throughs the init/map,
-    /// each distinct key, and the windowed segments as members. Bytes never leave
-    /// native — a later player / `get(range:)` on the same video reuses them.
-    /// Best-effort: a single failed segment is counted, not fatal.
+    /// composite warm path. Parses the manifest natively, picks a
+    /// variant/representation per `variant` (default ``VariantSelector/highest``),
+    /// windows its segments to `[fromSec, toSec)` (snap outward to whole segments;
+    /// `fromSec < 0` OR `toSec <= fromSec` warms the whole video) and
+    /// fetch-throughs the init/map, each distinct key, and the windowed segments
+    /// as members. Bytes never leave native — a later player / `get(range:)` on
+    /// the same video reuses them. Best-effort: a single failed segment is
+    /// counted, not fatal.
     @discardableResult
     public func warmVideoSection(_ store: VideoMemberStore, url: String,
-                                 fromSec: Double = -1, toSec: Double = -1)
+                                 fromSec: Double = -1, toSec: Double = -1,
+                                 variant: VariantSelector = .highest)
         -> WarmSectionResult {
         let r = native.warmVideoSection(store.nativeStore, url: url,
-                                        fromSec: fromSec, toSec: toSec)
+                                        fromSec: fromSec, toSec: toSec,
+                                        variantPreference: variant.preference,
+                                        maxBitrate: variant.maxBitrate)
         return WarmSectionResult(
             membersWarmed: r.count > 0 ? r[0].intValue : 0,
             membersFailed: r.count > 1 ? r[1].intValue : 0)
     }
 }
 
-/// Outcome of ``MediaCache/warmVideoSection(_:url:fromSec:toSec:)``.
+/// Which rendition ``MediaCache/warmVideoSection(_:url:fromSec:toSec:variant:)``
+/// materialises — the boundary-safe subset of the web `VariantSelector` (the JS
+/// predicate form stays web-only).
+public enum VariantSelector: Sendable {
+    /// Highest bitrate (default; the web "auto").
+    case highest
+    /// Lowest bitrate (smallest offline footprint).
+    case lowest
+    /// Highest variant at or below `bitsPerSecond`; falls back to the lowest
+    /// when nothing is under the cap (mirrors the web semantics).
+    case maxBitrate(_ bitsPerSecond: Int64)
+
+    fileprivate var preference: Int32 {
+        switch self {
+        case .highest: return 0
+        case .lowest: return 1
+        case .maxBitrate: return 2
+        }
+    }
+    fileprivate var maxBitrate: Int64 {
+        switch self {
+        case .maxBitrate(let bps): return bps
+        default: return -1
+        }
+    }
+}
+
+/// Outcome of ``MediaCache/warmVideoSection(_:url:fromSec:toSec:variant:)``.
 public struct WarmSectionResult: Sendable {
     public let membersWarmed: Int
     public let membersFailed: Int

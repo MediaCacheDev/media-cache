@@ -1691,11 +1691,12 @@ class MediaCache private constructor(nativePtr: Long) {
      * Warm a time SECTION of an HLS/DASH video into the single composite entry
      * that [store] owns — the control-plane mirror of the web get()/prefetch()
      * composite warm path. Parses the manifest natively (HlsManager/DashManager),
-     * picks the highest-bitrate variant/representation, windows its segments to
-     * `[fromSec, toSec)` (snap outward to whole segments; `fromSec < 0` OR
-     * `toSec <= fromSec` warms the whole video) and fetch-throughs the init/map,
-     * each distinct key, and the windowed segments as members. Bytes never cross
-     * the bridge — a later player / get(range) on the same video reuses them.
+     * picks a variant/representation per [variant] (default [VariantSelector.Highest]),
+     * windows its segments to `[fromSec, toSec)` (snap outward to whole segments;
+     * `fromSec < 0` OR `toSec <= fromSec` warms the whole video) and fetch-throughs
+     * the init/map, each distinct key, and the windowed segments as members. Bytes
+     * never cross the bridge — a later player / get(range) on the same video reuses
+     * them.
      *
      * Best-effort: a single failed segment is counted in [WarmSectionResult.membersFailed],
      * not fatal. A soft miss (unreachable / non-manifest URL) returns zero members.
@@ -1705,10 +1706,12 @@ class MediaCache private constructor(nativePtr: Long) {
         manifestUrl: String,
         fromSec: Double = -1.0,
         toSec: Double = -1.0,
+        variant: VariantSelector = VariantSelector.Highest,
     ): WarmSectionResult {
         checkNotDestroyed()
         val r = NativeBridge.warmVideoSection(
-            nativePtr, store.nativeStorePtr, manifestUrl, fromSec, toSec
+            nativePtr, store.nativeStorePtr, manifestUrl, fromSec, toSec,
+            variant.preference, variant.maxBitrate
         )
         return WarmSectionResult(
             membersWarmed = r.getOrElse(0) { 0 },
@@ -2007,6 +2010,36 @@ data class VideoMemberStoreConfig(
 
 /** Outcome of [MediaCache.warmVideoSection]: per-class member tallies. */
 data class WarmSectionResult(val membersWarmed: Int, val membersFailed: Int)
+
+/**
+ * Which rendition [MediaCache.warmVideoSection] materialises — the boundary-safe
+ * subset of the web `VariantSelector` (the JS predicate form stays web-only).
+ */
+sealed class VariantSelector {
+    /** Highest bitrate (default; the web "auto"). */
+    object Highest : VariantSelector()
+
+    /** Lowest bitrate (smallest offline footprint). */
+    object Lowest : VariantSelector()
+
+    /**
+     * Highest variant at or below [bitsPerSecond]; falls back to the lowest when
+     * nothing is under the cap (mirrors the web semantics).
+     */
+    data class MaxBitrate(val bitsPerSecond: Long) : VariantSelector()
+
+    internal val preference: Int
+        get() = when (this) {
+            is Highest -> 0
+            is Lowest -> 1
+            is MaxBitrate -> 2
+        }
+    internal val maxBitrate: Long
+        get() = when (this) {
+            is MaxBitrate -> bitsPerSecond
+            else -> -1L
+        }
+}
 
 /** Thrown by [VideoMemberStore.fetchThrough] on a cache-only miss / network error. */
 class VideoMemberException(message: String) : RuntimeException(message)

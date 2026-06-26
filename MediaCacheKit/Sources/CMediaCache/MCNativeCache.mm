@@ -1089,11 +1089,27 @@ toNativeListener(MCEventHandler handler) {
 - (NSArray<NSNumber *> *)warmVideoSection:(MCVideoMemberStore *)store
                                       url:(NSString *)url
                                   fromSec:(double)fromSec
-                                    toSec:(double)toSec {
+                                    toSec:(double)toSec
+                        variantPreference:(int)variantPreference
+                               maxBitrate:(int64_t)maxBitrate {
     if (!store || !store.storePtr || !url) return @[ @0, @0 ];
     mediacache::VideoMemberStore& vms = **(store.storePtr);
+    mediacache::MediaCache::VariantSelector sel;
+    switch (variantPreference) {
+        case 1:
+            sel.preference = mediacache::MediaCache::VariantPreference::Lowest;
+            break;
+        case 2:
+            sel.preference =
+                mediacache::MediaCache::VariantPreference::BitrateCap;
+            sel.maxBitrate = maxBitrate;
+            break;
+        default:
+            sel.preference = mediacache::MediaCache::VariantPreference::Highest;
+            break;
+    }
     auto r = _cache->warmVideoSection(vms, std::string(url.UTF8String), fromSec,
-                                      toSec);
+                                      toSec, sel);
     return @[ @(r.membersWarmed), @(r.membersFailed) ];
 }
 

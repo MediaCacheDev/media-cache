@@ -949,8 +949,8 @@ class MediaCacheChannel {
     });
   }
 
-  Future<WarmSectionResult> warmVideoSection(
-      int storePtr, String url, double fromSec, double toSec) async {
+  Future<WarmSectionResult> warmVideoSection(int storePtr, String url,
+      double fromSec, double toSec, VariantSelector variant) async {
     final r = await _channel.invokeMethod<Map<dynamic, dynamic>>(
         'warmVideoSection', {
       'cachePtr': _cachePtr,
@@ -958,6 +958,8 @@ class MediaCacheChannel {
       'manifestUrl': url,
       'fromSec': fromSec,
       'toSec': toSec,
+      'variantPreference': variant.preference,
+      'maxBitrate': variant.maxBitrate,
     });
     return WarmSectionResult(
       (r?['membersWarmed'] as num?)?.toInt() ?? 0,

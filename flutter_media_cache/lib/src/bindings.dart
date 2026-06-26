@@ -664,6 +664,8 @@ typedef McWarmVideoSectionNative = Int32 Function(
     Pointer<Utf8> url,
     Double fromSec,
     Double toSec,
+    Int32 variantPreference,
+    Int64 maxBitrate,
     Pointer<Int32> outWarmed,
     Pointer<Int32> outFailed);
 typedef McWarmVideoSectionDart = int Function(
@@ -672,6 +674,8 @@ typedef McWarmVideoSectionDart = int Function(
     Pointer<Utf8> url,
     double fromSec,
     double toSec,
+    int variantPreference,
+    int maxBitrate,
     Pointer<Int32> outWarmed,
     Pointer<Int32> outFailed);
 

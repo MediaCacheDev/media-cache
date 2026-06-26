@@ -1154,13 +1154,27 @@ void mc_video_member_invalidate_signed_url(mc_video_member_t vms, const char* ur
 
 int mc_warm_video_section(mc_cache_t cache, mc_video_member_t vms,
                           const char* manifest_url, double from_sec,
-                          double to_sec, int* out_members_warmed,
+                          double to_sec, int variant_preference,
+                          int64_t max_bitrate, int* out_members_warmed,
                           int* out_members_failed) {
     auto* mc = cast(cache);
     auto* v = castVms(vms);
     if (!mc || !v || !manifest_url) return -1;
     try {
-        auto r = mc->warmVideoSection(*v, manifest_url, from_sec, to_sec);
+        MediaCache::VariantSelector sel;
+        switch (variant_preference) {
+            case MC_VARIANT_LOWEST:
+                sel.preference = MediaCache::VariantPreference::Lowest;
+                break;
+            case MC_VARIANT_BITRATE_CAP:
+                sel.preference = MediaCache::VariantPreference::BitrateCap;
+                sel.maxBitrate = max_bitrate;
+                break;
+            default:
+                sel.preference = MediaCache::VariantPreference::Highest;
+                break;
+        }
+        auto r = mc->warmVideoSection(*v, manifest_url, from_sec, to_sec, sel);
         if (out_members_warmed) *out_members_warmed = r.membersWarmed;
         if (out_members_failed) *out_members_failed = r.membersFailed;
         return 0;

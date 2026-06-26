@@ -811,11 +811,49 @@ WarmKind detectKindFromUrl(const std::string& url) {
     if (endsWith(".mpd")) return WarmKind::Dash;
     return WarmKind::Unknown;
 }
+// Pick a variant index by bandwidth per the selector — the native mirror of the
+// JS `selectVariantIndex` (highest / lowest / highest-at-or-below-cap, falling
+// back to lowest when nothing is under the cap). Assumes a non-empty list.
+size_t selectVariantByBandwidth(const std::vector<int64_t>& bandwidths,
+                                MediaCache::VariantSelector sel) {
+    size_t highest = 0, lowest = 0;
+    for (size_t i = 1; i < bandwidths.size(); i++) {
+        if (bandwidths[i] > bandwidths[highest]) highest = i;
+        if (bandwidths[i] < bandwidths[lowest]) lowest = i;
+    }
+    switch (sel.preference) {
+        case MediaCache::VariantPreference::Lowest:
+            return lowest;
+        case MediaCache::VariantPreference::BitrateCap: {
+            bool found = false;
+            size_t best = 0;
+            for (size_t i = 0; i < bandwidths.size(); i++) {
+                if (bandwidths[i] <= sel.maxBitrate &&
+                    (!found || bandwidths[i] > bandwidths[best])) {
+                    best = i;
+                    found = true;
+                }
+            }
+            return found ? best : lowest;
+        }
+        case MediaCache::VariantPreference::Highest:
+        default:
+            return highest;
+    }
+}
+
 }  // namespace
 
 MediaCache::WarmSectionResult MediaCache::warmVideoSection(
     VideoMemberStore& store, const std::string& manifestUrl, double fromSec,
     double toSec) {
+    return warmVideoSection(store, manifestUrl, fromSec, toSec,
+                            VariantSelector{});
+}
+
+MediaCache::WarmSectionResult MediaCache::warmVideoSection(
+    VideoMemberStore& store, const std::string& manifestUrl, double fromSec,
+    double toSec, VariantSelector variant) {
     WarmSectionResult result;
 
     // The master manifest establishes the single parent key and is itself a
@@ -868,11 +906,11 @@ MediaCache::WarmSectionResult MediaCache::warmVideoSection(
         HlsPlaylist media = hls_->parseManifest(text, manifestUrl);
         if (media.type == HlsPlaylist::Master) {
             if (media.variants.empty()) return result;
-            size_t best = 0;
-            for (size_t i = 1; i < media.variants.size(); i++) {
-                if (media.variants[i].bandwidth > media.variants[best].bandwidth)
-                    best = i;
-            }
+            std::vector<int64_t> bandwidths;
+            bandwidths.reserve(media.variants.size());
+            for (const auto& v : media.variants)
+                bandwidths.push_back(static_cast<int64_t>(v.bandwidth));
+            const size_t best = selectVariantByBandwidth(bandwidths, variant);
             const std::string mediaUrl = media.variants[best].uri;
             store.note(mediaUrl, /*isManifest=*/true);
             std::vector<uint8_t> mbytes;
@@ -924,10 +962,12 @@ MediaCache::WarmSectionResult MediaCache::warmVideoSection(
         }
         const auto& pool = videoReps.empty() ? allReps : videoReps;
         if (pool.empty()) return result;
-        const DashRepresentation* best = pool.front();
-        for (const auto* r : pool) {
-            if (r->bandwidth > best->bandwidth) best = r;
-        }
+        std::vector<int64_t> bandwidths;
+        bandwidths.reserve(pool.size());
+        for (const auto* r : pool)
+            bandwidths.push_back(static_cast<int64_t>(r->bandwidth));
+        const DashRepresentation* best =
+            pool[selectVariantByBandwidth(bandwidths, variant)];
 
         const std::string init =
             dash_->getInitializationUrl(mpd, best->id, manifestUrl);

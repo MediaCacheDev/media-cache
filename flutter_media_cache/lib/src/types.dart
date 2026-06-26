@@ -1077,6 +1077,31 @@ class WarmSectionResult {
   const WarmSectionResult(this.membersWarmed, this.membersFailed);
 }
 
+/// Which rendition [VideoMemberStore.warmSection] materialises — the
+/// boundary-safe subset of the web `VariantSelector` (the predicate form stays
+/// web-only). Construct with [VariantSelector.highest] (default),
+/// [VariantSelector.lowest], or [VariantSelector.maxBitrate].
+class VariantSelector {
+  /// 0 = highest, 1 = lowest, 2 = bitrate cap (the C-API wire value).
+  final int preference;
+
+  /// bits/sec ceiling; honoured only when [preference] is 2.
+  final int maxBitrate;
+
+  const VariantSelector._(this.preference, this.maxBitrate);
+
+  /// Highest bitrate (default; the web "auto").
+  static const VariantSelector highest = VariantSelector._(0, -1);
+
+  /// Lowest bitrate (smallest offline footprint).
+  static const VariantSelector lowest = VariantSelector._(1, -1);
+
+  /// Highest variant at or below [bitsPerSecond]; falls back to the lowest when
+  /// nothing is under the cap (mirrors the web semantics).
+  factory VariantSelector.maxBitrate(int bitsPerSecond) =>
+      VariantSelector._(2, bitsPerSecond);
+}
+
 /// Cache-progress snapshot delivered by [MediaCache.cacheProgressStream] — the
 /// cached byte [ranges] plus totals, mirroring the web `cacheProgress` event so
 /// a buffer bar can be driven identically across platforms.

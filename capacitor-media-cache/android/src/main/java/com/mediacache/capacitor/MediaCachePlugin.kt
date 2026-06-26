@@ -587,9 +587,10 @@ class MediaCachePlugin : Plugin() {
         val url = call.getString("manifestUrl") ?: return call.reject("manifestUrl required")
         val fromSec = call.getDouble("fromSec") ?: -1.0
         val toSec = call.getDouble("toSec") ?: -1.0
+        val variant = parseVariantSelector(call)
         scope.launch(Dispatchers.IO) {
             try {
-                val r = cache.warmVideoSection(store, url, fromSec, toSec)
+                val r = cache.warmVideoSection(store, url, fromSec, toSec, variant)
                 call.resolve(
                     JSObject()
                         .put("membersWarmed", r.membersWarmed)
@@ -598,6 +599,21 @@ class MediaCachePlugin : Plugin() {
             } catch (e: Exception) {
                 call.reject(e.message ?: "warmVideoSection failed")
             }
+        }
+    }
+
+    /**
+     * Map the JS `variant` option (`'highest'`/`'lowest'`/`'auto'`/number cap)
+     * to the Kotlin SDK [com.mediacache.VariantSelector]. A numeric value is a
+     * bits/sec cap.
+     */
+    private fun parseVariantSelector(call: PluginCall): com.mediacache.VariantSelector {
+        call.getDouble("variant")?.let {
+            return com.mediacache.VariantSelector.MaxBitrate(it.toLong())
+        }
+        return when (call.getString("variant")) {
+            "lowest" -> com.mediacache.VariantSelector.Lowest
+            else -> com.mediacache.VariantSelector.Highest
         }
     }
 

@@ -351,6 +351,7 @@ object NativeBridge {
      * Returns int[2] = {membersWarmed, membersFailed}.
      */
     external fun warmVideoSection(
-        cachePtr: Long, storePtr: Long, url: String, fromSec: Double, toSec: Double
+        cachePtr: Long, storePtr: Long, url: String, fromSec: Double, toSec: Double,
+        variantPreference: Int, maxBitrate: Long
     ): IntArray
 }

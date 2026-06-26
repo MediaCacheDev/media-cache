@@ -24,6 +24,7 @@ import type {
   EvictionPolicyType,
   WebStorageAdapter,
   WebEvictionPolicy,
+  WarmVariantSelector,
 } from './definitions';
 
 /** Resolved web config — shared fields + web-only pluggables. */
@@ -1339,17 +1340,18 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     manifestUrl: string;
     fromSec?: number;
     toSec?: number;
+    variant?: WarmVariantSelector;
   }): Promise<{ membersWarmed: number; membersFailed: number }> {
     const cache = this.getCache(options.cacheId);
     const hasWindow =
       typeof options.fromSec === 'number' &&
       typeof options.toSec === 'number' &&
       options.toSec > options.fromSec;
-    // The JS-core composite get parses the manifest, picks the highest-bitrate
-    // variant, windows the segments and warms each member into one composite
-    // entry — the exact path the native warmVideoSection mirrors. `variant:
-    // 'highest'` (or a range) is what flips on segment warming.
-    const getOpts: any = { composite: { variant: 'highest' } };
+    // The JS-core composite get parses the manifest, picks the variant, windows
+    // the segments and warms each member into one composite entry — the exact
+    // path the native warmVideoSection mirrors. `variant` (or a range) is what
+    // flips on segment warming.
+    const getOpts: any = { composite: { variant: options.variant ?? 'highest' } };
     if (hasWindow) getOpts.range = { fromSec: options.fromSec, toSec: options.toSec };
     let membersWarmed = 0;
     try {

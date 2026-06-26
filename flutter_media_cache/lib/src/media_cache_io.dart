@@ -1786,10 +1786,10 @@ class MediaCache {
     fn(Pointer.fromAddress(handle));
   }
 
-  Future<WarmSectionResult> vmsWarmSection(
-      int handle, String url, double fromSec, double toSec) async {
+  Future<WarmSectionResult> vmsWarmSection(int handle, String url,
+      double fromSec, double toSec, VariantSelector variant) async {
     if (_useChannel) {
-      return _channel!.warmVideoSection(handle, url, fromSec, toSec);
+      return _channel!.warmVideoSection(handle, url, fromSec, toSec, variant);
     }
     final fn = _b.warmVideoSection ?? (throw _needsNewerLib());
     final up = url.toNativeUtf8();
@@ -1797,7 +1797,7 @@ class MediaCache {
     final outF = calloc<Int32>();
     try {
       final rc = fn(_native, Pointer.fromAddress(handle), up, fromSec, toSec,
-          outW, outF);
+          variant.preference, variant.maxBitrate, outW, outF);
       if (rc != 0) return const WarmSectionResult(0, 0);
       return WarmSectionResult(outW.value, outF.value);
     } finally {
@@ -2566,10 +2566,12 @@ class VideoMemberStore {
   /// byte-range read on the same video reuses them. Best-effort: a single failed
   /// segment is counted in [WarmSectionResult.membersFailed], not fatal.
   Future<WarmSectionResult> warmSection(String manifestUrl,
-      {double? fromSec, double? toSec}) {
+      {double? fromSec,
+      double? toSec,
+      VariantSelector variant = VariantSelector.highest}) {
     _check();
     return _cache.vmsWarmSection(
-        _handle, manifestUrl, fromSec ?? -1.0, toSec ?? -1.0);
+        _handle, manifestUrl, fromSec ?? -1.0, toSec ?? -1.0, variant);
   }
 
   /// Release the native store. MUST be called before disposing the cache.

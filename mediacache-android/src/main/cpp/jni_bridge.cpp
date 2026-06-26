@@ -1697,13 +1697,30 @@ Java_com_mediacache_NativeBridge_destroyVideoMemberStore(
 JNIEXPORT jintArray JNICALL
 Java_com_mediacache_NativeBridge_warmVideoSection(
         JNIEnv* env, jobject, jlong cachePtr, jlong storePtr, jstring url,
-        jdouble fromSec, jdouble toSec) {
+        jdouble fromSec, jdouble toSec, jint variantPreference,
+        jlong maxBitrate) {
     jint out[2] = {0, 0};
     auto* cache = toCache(cachePtr);
     auto* h = toVideoMember(storePtr);
     if (cache && h && url) {
+        mediacache::MediaCache::VariantSelector sel;
+        switch (variantPreference) {
+            case 1:
+                sel.preference =
+                    mediacache::MediaCache::VariantPreference::Lowest;
+                break;
+            case 2:
+                sel.preference =
+                    mediacache::MediaCache::VariantPreference::BitrateCap;
+                sel.maxBitrate = maxBitrate;
+                break;
+            default:
+                sel.preference =
+                    mediacache::MediaCache::VariantPreference::Highest;
+                break;
+        }
         auto r = cache->warmVideoSection(*h->store, jstringToString(env, url),
-                                         fromSec, toSec);
+                                         fromSec, toSec, sel);
         out[0] = r.membersWarmed;
         out[1] = r.membersFailed;
     }

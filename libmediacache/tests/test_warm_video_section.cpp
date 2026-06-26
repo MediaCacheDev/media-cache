@@ -124,6 +124,82 @@ TEST_F(WarmVideoSectionTest, WarmsHlsMasterMediaSecondsWindow) {
     EXPECT_EQ(r.membersFailed, 0);
 }
 
+// A 3-variant HLS master (low/mid/high), each variant a 1-segment media
+// playlist, registered for the variant-selection tests below.
+static void setUp3VariantMaster(MockPlatformHttp& http, const std::string& base) {
+    http.setResponse(base + "master.m3u8", okBody(bytesOf(
+        "#EXTM3U\n"
+        "#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\n"
+        "low.m3u8\n"
+        "#EXT-X-STREAM-INF:BANDWIDTH=1500000,RESOLUTION=960x540\n"
+        "mid.m3u8\n"
+        "#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1280x720\n"
+        "high.m3u8\n")));
+    for (const char* name : {"low", "mid", "high"}) {
+        const std::string n(name);
+        http.setResponse(base + n + ".m3u8", okBody(bytesOf(
+            "#EXTM3U\n#EXT-X-TARGETDURATION:2\n"
+            "#EXTINF:2.0,\n" + n + "-seg0.ts\n#EXT-X-ENDLIST\n")));
+        http.setResponse(base + n + "-seg0.ts", okBody(makeData(16)));
+    }
+}
+
+TEST_F(WarmVideoSectionTest, WarmsLowestVariantWhenRequested) {
+    setUp3VariantMaster(*http_, kBase);
+    auto store = makeStore();
+    MediaCache::VariantSelector sel;
+    sel.preference = MediaCache::VariantPreference::Lowest;
+    auto r = cache_->warmVideoSection(*store, url("master.m3u8"), -1, -1, sel);
+
+    EXPECT_EQ(r.format, "hls");
+    // Lowest bitrate (low.m3u8) chosen; mid/high never fetched.
+    EXPECT_EQ(http_->getRequestCount(url("low.m3u8")), 1);
+    EXPECT_EQ(http_->getRequestCount(url("mid.m3u8")), 0);
+    EXPECT_EQ(http_->getRequestCount(url("high.m3u8")), 0);
+    EXPECT_TRUE(store->read(url("low-seg0.ts")).has_value());
+}
+
+TEST_F(WarmVideoSectionTest, WarmsHighestVariantByDefault) {
+    setUp3VariantMaster(*http_, kBase);
+    auto store = makeStore();
+    // Default selector → highest.
+    auto r = cache_->warmVideoSection(*store, url("master.m3u8"));
+
+    EXPECT_EQ(http_->getRequestCount(url("high.m3u8")), 1);
+    EXPECT_EQ(http_->getRequestCount(url("low.m3u8")), 0);
+    EXPECT_TRUE(store->read(url("high-seg0.ts")).has_value());
+}
+
+TEST_F(WarmVideoSectionTest, WarmsBitrateCappedVariant) {
+    setUp3VariantMaster(*http_, kBase);
+    auto store = makeStore();
+    // Cap 1_600_000 → highest at or below = mid (1.5 Mbps), not high (2.4).
+    MediaCache::VariantSelector sel;
+    sel.preference = MediaCache::VariantPreference::BitrateCap;
+    sel.maxBitrate = 1'600'000;
+    auto r = cache_->warmVideoSection(*store, url("master.m3u8"), -1, -1, sel);
+
+    EXPECT_EQ(http_->getRequestCount(url("mid.m3u8")), 1);
+    EXPECT_EQ(http_->getRequestCount(url("high.m3u8")), 0);
+    EXPECT_EQ(http_->getRequestCount(url("low.m3u8")), 0);
+    EXPECT_TRUE(store->read(url("mid-seg0.ts")).has_value());
+}
+
+TEST_F(WarmVideoSectionTest, BitrateCapBelowAllFallsBackToLowest) {
+    setUp3VariantMaster(*http_, kBase);
+    auto store = makeStore();
+    // Cap below every variant → fall back to lowest (matches JS semantics).
+    MediaCache::VariantSelector sel;
+    sel.preference = MediaCache::VariantPreference::BitrateCap;
+    sel.maxBitrate = 100'000;
+    auto r = cache_->warmVideoSection(*store, url("master.m3u8"), -1, -1, sel);
+
+    EXPECT_EQ(http_->getRequestCount(url("low.m3u8")), 1);
+    EXPECT_EQ(http_->getRequestCount(url("mid.m3u8")), 0);
+    EXPECT_EQ(http_->getRequestCount(url("high.m3u8")), 0);
+    EXPECT_TRUE(store->read(url("low-seg0.ts")).has_value());
+}
+
 TEST_F(WarmVideoSectionTest, WarmsWholeVideoWhenNoWindow) {
     const std::string media =
         "#EXTM3U\n#EXT-X-TARGETDURATION:2\n"

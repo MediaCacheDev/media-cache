@@ -1714,12 +1714,26 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         let fromSec = call.getDouble("fromSec") ?? -1
         let toSec = call.getDouble("toSec") ?? -1
+        let variant = Self.parseVariantSelector(call.getString("variant"),
+                                                cap: call.getDouble("variant"))
         DispatchQueue.global(qos: .userInitiated).async {
-            let r = cache.warmVideoSection(store, url: url, fromSec: fromSec, toSec: toSec)
+            let r = cache.warmVideoSection(store, url: url, fromSec: fromSec,
+                                           toSec: toSec, variant: variant)
             call.resolve([
                 "membersWarmed": r.membersWarmed,
                 "membersFailed": r.membersFailed,
             ])
+        }
+    }
+
+    /// Map the JS `variant` option (`'highest'`/`'lowest'`/`'auto'`/number cap)
+    /// to the Swift SDK ``VariantSelector``. A numeric value is a bits/sec cap.
+    private static func parseVariantSelector(_ name: String?,
+                                             cap: Double?) -> MediaCacheKit.VariantSelector {
+        if let cap = cap { return .maxBitrate(Int64(cap)) }
+        switch name {
+        case "lowest": return .lowest
+        default: return .highest
         }
     }
 

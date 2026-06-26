@@ -4555,7 +4555,25 @@ the byte path. A non-MP4 / non-time-addressable asset with no reachable `moov`
 is a **soft miss** (warn + `null` result, no network). HLS/DASH seconds are not a
 single byte range — pass `composite`/`variant` so the **manifest-aware warm**
 (below) windows the covering segments instead; native code can also call
-`warmVideoSection(store, url, fromSec, toSec)` directly.
+`warmVideoSection(store, url, fromSec, toSec, variant)` directly.
+
+**Variant selection is symmetric across web and native.** The web `composite`
+path and the native `warmVideoSection` both pick which rendition to materialise
+via a selector: `"highest"` (default / `"auto"`), `"lowest"`, or a **bitrate
+cap** (the highest variant at or below a bits/sec ceiling, falling back to the
+lowest if nothing fits). The JS-core also accepts a `(variant) => boolean`
+**predicate** — that form stays web-only (a closure can't cross the C / FFI /
+bridge boundary); the declarative subset is exposed everywhere:
+
+| Binding | Selector form |
+| --- | --- |
+| JS core / web (RN, Ionic web) | `composite: { variant: "highest" \| "lowest" \| "auto" \| number \| (v)=>boolean }` |
+| C-API | `mc_warm_video_section(..., variant_preference, max_bitrate, ...)` |
+| Swift SDK | `warmVideoSection(store, url:…, variant: .highest \| .lowest \| .maxBitrate(bps))` |
+| Kotlin SDK | `warmVideoSection(store, url, …, variant = VariantSelector.Highest \| .Lowest \| .MaxBitrate(bps))` |
+| React Native | `store.warmSection(url, fromSec, toSec, variant)` where `variant: "highest" \| "lowest" \| "auto" \| number` |
+| Flutter | `store.warmSection(url, variant: VariantSelector.highest \| .lowest \| .maxBitrate(bps))` |
+| Ionic/Capacitor | `warmVideoSection({ …, variant: "highest" \| "lowest" \| "auto" \| number })` |
 
 ### Manifest-aware warm (no new verb)
 
@@ -7945,6 +7963,7 @@ The `DemoPluginCounters*` plugins in the test apps demonstrate this end-to-end a
 | Video byte-range `get({ range })` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Progressive-MP4 seconds `get({ range: { fromSec, toSec } })` | Yes (moov-resolved) | Yes (`range_from_sec`/`to_sec`) | Yes (`GetOptions.rangeSeconds`) | Yes (`GetOptions.rangeSeconds`) | Yes (`range: { fromSec, toSec }`) | Yes (`GetOptions.rangeSeconds`) | Yes (`range: { fromSec, toSec }`) |
 | Manifest seconds warm (`warmVideoSection`) | Yes (`get({ range, composite })`) | Yes (`mc_warm_video_section`) | Yes (`warmVideoSection`) | Yes (`warmVideoSection`) | Yes (`store.warmSection`) | Yes (`store.warmSection`) | Yes (`warmVideoSection`) |
+| HLS/DASH variant selection (highest / lowest / bitrate-cap) | Yes (+ predicate, web-only) | Yes (`variant_preference` + `max_bitrate`) | Yes (`.highest`/`.lowest`/`.maxBitrate`) | Yes (`VariantSelector.*`) | Yes (`"highest"`/`"lowest"`/number) | Yes (`VariantSelector.*`) | Yes (`"highest"`/`"lowest"`/number) |
 | Composite Layer-1 chunks (`writeChunk`/`readChunk`/`ranges`/`evictChunk`) | Yes | Yes (`mc_composite_*_chunk`) | Yes (`CompositeEntry`) | Yes (`CompositeEntry`) | Yes (base64 bridge) | Yes (FFI) | Yes (base64 bridge) |
 | Videos indexed in cache | Via `onMetadataUpdate` callback | `ensureIndexEntry` in C API | Via C API | Via C API | Via C API (NM) | Via native SDKs | Via SDK |
 | **`get()` Options** | | | | | | | |
