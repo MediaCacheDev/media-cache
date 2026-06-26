@@ -1725,6 +1725,36 @@ RCT_EXPORT_METHOD(videoMemberInvalidateSignedUrl:(double)instanceId
     });
 }
 
+// Warm a SECTION of an HLS/DASH video into the store's composite entry — the
+// native control-plane. Bytes never cross the bridge. Concurrent queue: the
+// warm runs many network fetches (+ may park on the resolver).
+RCT_EXPORT_METHOD(warmVideoSection:(double)instanceId
+                  storeId:(double)storeId
+                  manifestUrl:(NSString *)manifestUrl
+                  fromSec:(double)fromSec
+                  toSec:(double)toSec
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    int instId = (int)instanceId;
+    dispatch_async(MCGetQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:instId];
+            auto* store = videoStoreForId((int)storeId);
+            if (!cache || !store) {
+                reject(@"VMS_ERROR", @"Invalid instance/store", nil);
+                return;
+            }
+            auto r = cache->warmVideoSection(*store,
+                                             std::string(manifestUrl.UTF8String),
+                                             fromSec, toSec);
+            resolve(@{@"membersWarmed": @(r.membersWarmed),
+                      @"membersFailed": @(r.membersFailed)});
+        } @catch (NSException *exception) {
+            reject(@"VMS_ERROR", exception.reason, nil);
+        }
+    });
+}
+
 // Signed-URL resolver replies — run inline (no queue) so they can never be
 // serialised behind a parked `fetchThrough`/`signUrl`; they just signal the CV.
 RCT_EXPORT_METHOD(resolveSignedUrlReply:(double)instanceId

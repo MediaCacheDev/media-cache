@@ -1640,6 +1640,35 @@ class MediaCache private constructor(nativePtr: Long) {
         return VideoMemberStore(storePtr)
     }
 
+    /**
+     * Warm a time SECTION of an HLS/DASH video into the single composite entry
+     * that [store] owns — the control-plane mirror of the web get()/prefetch()
+     * composite warm path. Parses the manifest natively (HlsManager/DashManager),
+     * picks the highest-bitrate variant/representation, windows its segments to
+     * `[fromSec, toSec)` (snap outward to whole segments; `fromSec < 0` OR
+     * `toSec <= fromSec` warms the whole video) and fetch-throughs the init/map,
+     * each distinct key, and the windowed segments as members. Bytes never cross
+     * the bridge — a later player / get(range) on the same video reuses them.
+     *
+     * Best-effort: a single failed segment is counted in [WarmSectionResult.membersFailed],
+     * not fatal. A soft miss (unreachable / non-manifest URL) returns zero members.
+     */
+    fun warmVideoSection(
+        store: VideoMemberStore,
+        manifestUrl: String,
+        fromSec: Double = -1.0,
+        toSec: Double = -1.0,
+    ): WarmSectionResult {
+        checkNotDestroyed()
+        val r = NativeBridge.warmVideoSection(
+            nativePtr, store.nativeStorePtr, manifestUrl, fromSec, toSec
+        )
+        return WarmSectionResult(
+            membersWarmed = r.getOrElse(0) { 0 },
+            membersFailed = r.getOrElse(1) { 0 },
+        )
+    }
+
     private fun parseGetResult(jsonStr: String): CachedMedia? {
         val json = JSONObject(jsonStr)
         val src = json.optString("src", "")
@@ -1899,6 +1928,9 @@ data class VideoMemberStoreConfig(
     val resolveSignedUrl: SignedUrlResolver? = null,
 )
 
+/** Outcome of [MediaCache.warmVideoSection]: per-class member tallies. */
+data class WarmSectionResult(val membersWarmed: Int, val membersFailed: Int)
+
 /** Thrown by [VideoMemberStore.fetchThrough] on a cache-only miss / network error. */
 class VideoMemberException(message: String) : RuntimeException(message)
 
@@ -1908,6 +1940,9 @@ class VideoMemberException(message: String) : RuntimeException(message)
  * be closed before its owning [MediaCache]. [Closeable].
  */
 class VideoMemberStore internal constructor(private var storePtr: Long) : Closeable {
+
+    /** Underlying native handle, for cache-level ops like [MediaCache.warmVideoSection]. */
+    internal val nativeStorePtr: Long get() = storePtr
 
     /** Note a request so the parent key / master manifest can be established. */
     fun note(url: String, isManifest: Boolean = false) {

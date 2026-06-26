@@ -343,4 +343,12 @@ object NativeBridge {
     ): ByteArray?
     external fun videoMemberSignUrl(storePtr: Long, url: String, forceRefresh: Boolean): String
     external fun videoMemberInvalidateSignedUrl(storePtr: Long, url: String)
+
+    /**
+     * Warm a SECTION of an HLS/DASH video into [storePtr]'s composite entry.
+     * Returns int[2] = {membersWarmed, membersFailed}.
+     */
+    external fun warmVideoSection(
+        cachePtr: Long, storePtr: Long, url: String, fromSec: Double, toSec: Double
+    ): IntArray
 }

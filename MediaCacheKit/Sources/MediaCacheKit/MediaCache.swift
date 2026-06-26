@@ -1984,6 +1984,10 @@ public final class VideoMemberStore: @unchecked Sendable {
         self.store = store
     }
 
+    /// Underlying Obj-C++ store, for cache-level ops like
+    /// ``MediaCache/warmVideoSection(_:url:fromSec:toSec:)``.
+    internal var nativeStore: MCVideoMemberStore { store }
+
     /// Note a request so the parent key / master manifest can be established.
     public func note(url: String, isManifest: Bool = false) {
         store.note(url, isManifest: isManifest)
@@ -2064,6 +2068,32 @@ extension MediaCache {
         }
         return VideoMemberStore(store: native.createVideoMemberStore(mc))
     }
+
+    /// Warm a time SECTION of an HLS/DASH video into the single composite entry
+    /// that `store` owns — the control-plane mirror of the web get()/prefetch()
+    /// composite warm path. Parses the manifest natively, picks the
+    /// highest-bitrate variant/representation, windows its segments to
+    /// `[fromSec, toSec)` (snap outward to whole segments; `fromSec < 0` OR
+    /// `toSec <= fromSec` warms the whole video) and fetch-throughs the init/map,
+    /// each distinct key, and the windowed segments as members. Bytes never leave
+    /// native — a later player / `get(range:)` on the same video reuses them.
+    /// Best-effort: a single failed segment is counted, not fatal.
+    @discardableResult
+    public func warmVideoSection(_ store: VideoMemberStore, url: String,
+                                 fromSec: Double = -1, toSec: Double = -1)
+        -> WarmSectionResult {
+        let r = native.warmVideoSection(store.nativeStore, url: url,
+                                        fromSec: fromSec, toSec: toSec)
+        return WarmSectionResult(
+            membersWarmed: r.count > 0 ? r[0].intValue : 0,
+            membersFailed: r.count > 1 ? r[1].intValue : 0)
+    }
+}
+
+/// Outcome of ``MediaCache/warmVideoSection(_:url:fromSec:toSec:)``.
+public struct WarmSectionResult: Sendable {
+    public let membersWarmed: Int
+    public let membersFailed: Int
 }
 
 // MARK: - Private Helpers

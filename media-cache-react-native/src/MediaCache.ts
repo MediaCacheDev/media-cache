@@ -1379,6 +1379,30 @@ class VideoMemberStoreImpl implements VideoMemberStore {
     );
   }
 
+  async warmSection(
+    manifestUrl: string,
+    fromSec = -1,
+    toSec = -1,
+  ): Promise<{ membersWarmed: number; membersFailed: number }> {
+    this.ensureAlive();
+    if (!this._nm.warmVideoSection) {
+      throw new Error(
+        'VideoMemberStore.warmSection: native module is too old (missing warmVideoSection support)',
+      );
+    }
+    const r = await this._nm.warmVideoSection(
+      this._instanceId,
+      this._storeId,
+      manifestUrl,
+      fromSec,
+      toSec,
+    );
+    return {
+      membersWarmed: r?.membersWarmed ?? 0,
+      membersFailed: r?.membersFailed ?? 0,
+    };
+  }
+
   async close(): Promise<void> {
     if (this._closed) return;
     this._closed = true;

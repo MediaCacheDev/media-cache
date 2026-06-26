@@ -797,6 +797,32 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 std::string(strArg(args, @"url").UTF8String));
             result(nil);
         }
+        // Warm a SECTION of an HLS/DASH video into the store's composite entry.
+        // Network op → run off the platform thread (mirrors fetchThrough).
+        else if ([m isEqualToString:@"warmVideoSection"]) {
+            auto* cache = toCache(llArg(args, @"cachePtr"));
+            auto* boxed = toVms(llArg(args, @"storePtr"));
+            std::string url = strArg(args, @"manifestUrl").UTF8String;
+            double fromSec = args[@"fromSec"] ? [args[@"fromSec"] doubleValue] : -1.0;
+            double toSec = args[@"toSec"] ? [args[@"toSec"] doubleValue] : -1.0;
+            dispatch_async(self.workQueue, ^{
+                @try {
+                    auto r = cache->warmVideoSection(**boxed, url, fromSec, toSec);
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        result(@{@"membersWarmed": @(r.membersWarmed),
+                                 @"membersFailed": @(r.membersFailed)});
+                    });
+                } @catch (NSException *ex) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        result(@{@"membersWarmed": @0, @"membersFailed": @0});
+                    });
+                } catch (...) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        result(@{@"membersWarmed": @0, @"membersFailed": @0});
+                    });
+                }
+            });
+        }
 
         else { result(FlutterMethodNotImplemented); }
     } @catch (NSException *ex) {

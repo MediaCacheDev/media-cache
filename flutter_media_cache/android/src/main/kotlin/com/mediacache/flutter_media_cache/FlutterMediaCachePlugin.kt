@@ -500,6 +500,19 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.long("storePtr"), call.string("url"))
                     result.success(null)
                 }
+                // Warm a SECTION of an HLS/DASH video into the store's composite
+                // entry. Runs off-thread (network); bytes never cross the channel.
+                "warmVideoSection" -> runOffThread(result) {
+                    val r = NativeBridge.warmVideoSection(
+                        call.long("cachePtr"), call.long("storePtr"),
+                        call.string("manifestUrl"),
+                        call.argument<Number>("fromSec")?.toDouble() ?: -1.0,
+                        call.argument<Number>("toSec")?.toDouble() ?: -1.0)
+                    mapOf(
+                        "membersWarmed" to r.getOrElse(0) { 0 },
+                        "membersFailed" to r.getOrElse(1) { 0 },
+                    )
+                }
                 else -> result.notImplemented()
             }
         } catch (e: Exception) {

@@ -62,6 +62,7 @@ abstract class MediaCacheModuleSpec(context: ReactApplicationContext) : ReactCon
     abstract fun videoMemberFetchThrough(instanceId: Double, storeId: Double, url: String, kind: Double, rangeStart: Double, rangeEnd: Double, promise: Promise)
     abstract fun videoMemberSignUrl(instanceId: Double, storeId: Double, url: String, forceRefresh: Boolean, promise: Promise)
     abstract fun videoMemberInvalidateSignedUrl(instanceId: Double, storeId: Double, url: String, promise: Promise)
+    abstract fun warmVideoSection(instanceId: Double, storeId: Double, manifestUrl: String, fromSec: Double, toSec: Double, promise: Promise)
     abstract fun resolveSignedUrlReply(instanceId: Double, requestId: Double, url: String, expiresAtMs: Double)
     abstract fun resolveSignedUrlReplyError(instanceId: Double, requestId: Double, message: String)
     abstract fun addListener(eventName: String)

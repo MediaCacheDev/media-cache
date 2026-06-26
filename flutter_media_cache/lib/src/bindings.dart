@@ -649,6 +649,23 @@ typedef McVideoMemberInvalidateSignedUrlNative = Void Function(
 typedef McVideoMemberInvalidateSignedUrlDart = void Function(
     Pointer<Void> vms, Pointer<Utf8> url);
 
+typedef McWarmVideoSectionNative = Int32 Function(
+    Pointer<Void> cache,
+    Pointer<Void> vms,
+    Pointer<Utf8> url,
+    Double fromSec,
+    Double toSec,
+    Pointer<Int32> outWarmed,
+    Pointer<Int32> outFailed);
+typedef McWarmVideoSectionDart = int Function(
+    Pointer<Void> cache,
+    Pointer<Void> vms,
+    Pointer<Utf8> url,
+    double fromSec,
+    double toSec,
+    Pointer<Int32> outWarmed,
+    Pointer<Int32> outFailed);
+
 /// Loads the native library and provides access to all C API functions.
 class MediaCacheBindings {
   late final DynamicLibrary _lib;
@@ -733,6 +750,7 @@ class MediaCacheBindings {
   McVideoMemberFetchThroughDart? videoMemberFetchThrough;
   McVideoMemberSignUrlDart? videoMemberSignUrl;
   McVideoMemberInvalidateSignedUrlDart? videoMemberInvalidateSignedUrl;
+  McWarmVideoSectionDart? warmVideoSection;
 
   MediaCacheBindings() {
     _lib = _loadLibrary();
@@ -903,6 +921,8 @@ class MediaCacheBindings {
           McVideoMemberInvalidateSignedUrlNative,
           McVideoMemberInvalidateSignedUrlDart>(
           'mc_video_member_invalidate_signed_url');
+      warmVideoSection = _lib.lookupFunction<McWarmVideoSectionNative,
+          McWarmVideoSectionDart>('mc_warm_video_section');
     } catch (_) {
       // Pre-composite binary — leave the whole group null.
     }

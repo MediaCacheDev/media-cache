@@ -1267,6 +1267,38 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     this.getVideoStore(options.storeId).invalidateSignedUrl(options.url);
   }
 
+  async warmVideoSection(options: {
+    cacheId: string;
+    storeId: string;
+    manifestUrl: string;
+    fromSec?: number;
+    toSec?: number;
+  }): Promise<{ membersWarmed: number; membersFailed: number }> {
+    const cache = this.getCache(options.cacheId);
+    const hasWindow =
+      typeof options.fromSec === 'number' &&
+      typeof options.toSec === 'number' &&
+      options.toSec > options.fromSec;
+    // The JS-core composite get parses the manifest, picks the highest-bitrate
+    // variant, windows the segments and warms each member into one composite
+    // entry — the exact path the native warmVideoSection mirrors. `variant:
+    // 'highest'` (or a range) is what flips on segment warming.
+    const getOpts: any = { composite: { variant: 'highest' } };
+    if (hasWindow) getOpts.range = { fromSec: options.fromSec, toSec: options.toSec };
+    let membersWarmed = 0;
+    try {
+      const result = await cache.get(options.manifestUrl, getOpts);
+      const key = result?.key;
+      if (key && typeof cache.composite === 'function') {
+        const members = await cache.composite(key).members().list();
+        membersWarmed = members.filter((m: any) => m.present).length;
+      }
+    } catch {
+      // Best-effort parity with native (soft miss / unreachable manifest).
+    }
+    return { membersWarmed, membersFailed: 0 };
+  }
+
   private getCache(cacheId: string): any {
     const cache = this.caches.get(cacheId);
     if (!cache) throw new Error(`Cache ${cacheId} not found. Call create() first.`);

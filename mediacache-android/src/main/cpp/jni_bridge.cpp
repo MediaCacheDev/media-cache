@@ -1687,6 +1687,26 @@ Java_com_mediacache_NativeBridge_destroyVideoMemberStore(
     delete h;
 }
 
+// Warm a SECTION of an HLS/DASH video into the store's single composite entry.
+// Returns an int[2] = {membersWarmed, membersFailed}.
+JNIEXPORT jintArray JNICALL
+Java_com_mediacache_NativeBridge_warmVideoSection(
+        JNIEnv* env, jobject, jlong cachePtr, jlong storePtr, jstring url,
+        jdouble fromSec, jdouble toSec) {
+    jint out[2] = {0, 0};
+    auto* cache = toCache(cachePtr);
+    auto* h = toVideoMember(storePtr);
+    if (cache && h && url) {
+        auto r = cache->warmVideoSection(*h->store, jstringToString(env, url),
+                                         fromSec, toSec);
+        out[0] = r.membersWarmed;
+        out[1] = r.membersFailed;
+    }
+    jintArray arr = env->NewIntArray(2);
+    env->SetIntArrayRegion(arr, 0, 2, out);
+    return arr;
+}
+
 JNIEXPORT void JNICALL
 Java_com_mediacache_NativeBridge_videoMemberNote(
         JNIEnv* env, jobject, jlong storePtr, jstring url, jboolean isManifest) {

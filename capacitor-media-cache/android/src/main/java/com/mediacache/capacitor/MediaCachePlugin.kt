@@ -515,6 +515,30 @@ class MediaCachePlugin : Plugin() {
         call.resolve()
     }
 
+    // Warm a SECTION of an HLS/DASH video into the store's composite entry — the
+    // native control-plane: bytes never cross the bridge. fromSec/toSec omitted
+    // (or toSec <= fromSec) warm the whole video.
+    @PluginMethod
+    fun warmVideoSection(call: PluginCall) {
+        val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
+        val store = vmsOf(call) ?: return call.reject("store not found")
+        val url = call.getString("manifestUrl") ?: return call.reject("manifestUrl required")
+        val fromSec = call.getDouble("fromSec") ?: -1.0
+        val toSec = call.getDouble("toSec") ?: -1.0
+        scope.launch(Dispatchers.IO) {
+            try {
+                val r = cache.warmVideoSection(store, url, fromSec, toSec)
+                call.resolve(
+                    JSObject()
+                        .put("membersWarmed", r.membersWarmed)
+                        .put("membersFailed", r.membersFailed)
+                )
+            } catch (e: Exception) {
+                call.reject(e.message ?: "warmVideoSection failed")
+            }
+        }
+    }
+
     @PluginMethod
     fun videoMemberNote(call: PluginCall) {
         val store = vmsOf(call) ?: return call.reject("store not found")

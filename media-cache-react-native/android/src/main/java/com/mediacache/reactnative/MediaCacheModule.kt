@@ -858,6 +858,27 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         }
     }
 
+    // Warm a SECTION of an HLS/DASH video into the store's composite entry — the
+    // native control-plane. Bytes never cross the bridge.
+    @ReactMethod
+    override fun warmVideoSection(instanceId: Double, storeId: Double, manifestUrl: String, fromSec: Double, toSec: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                    ?: return@execute promise.reject("VMS_ERROR", "Invalid instance")
+                val store = videoStores[storeId.toInt()]
+                    ?: return@execute promise.reject("VMS_ERROR", "Invalid store")
+                val r = cache.warmVideoSection(store, manifestUrl, fromSec, toSec)
+                val map = com.facebook.react.bridge.Arguments.createMap()
+                map.putInt("membersWarmed", r.membersWarmed)
+                map.putInt("membersFailed", r.membersFailed)
+                promise.resolve(map)
+            } catch (e: Exception) {
+                promise.reject("VMS_ERROR", e.message)
+            }
+        }
+    }
+
     @ReactMethod
     override fun videoMemberInvalidateSignedUrl(instanceId: Double, storeId: Double, url: String, promise: Promise) {
         executor.execute {

@@ -1047,6 +1047,17 @@ toNativeListener(MCEventHandler handler) {
     return [[MCVideoMemberStore alloc] initWithStore:std::move(store)];
 }
 
+- (NSArray<NSNumber *> *)warmVideoSection:(MCVideoMemberStore *)store
+                                      url:(NSString *)url
+                                  fromSec:(double)fromSec
+                                    toSec:(double)toSec {
+    if (!store || !store.storePtr || !url) return @[ @0, @0 ];
+    mediacache::VideoMemberStore& vms = **(store.storePtr);
+    auto r = _cache->warmVideoSection(vms, std::string(url.UTF8String), fromSec,
+                                      toSec);
+    return @[ @(r.membersWarmed), @(r.membersFailed) ];
+}
+
 @end
 
 // MARK: - Custom eviction policy C API

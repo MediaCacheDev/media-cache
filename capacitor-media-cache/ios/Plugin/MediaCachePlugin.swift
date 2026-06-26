@@ -58,6 +58,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "videoMemberFetchThrough", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "videoMemberSignUrl", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "videoMemberInvalidateSignedUrl", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "warmVideoSection", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "createPlayer", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "updatePlayerBounds", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "playerPlay", returnType: CAPPluginReturnPromise),
@@ -1634,6 +1635,28 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func destroyVideoMemberStore(_ call: CAPPluginCall) {
         if let storeId = call.getString("storeId") { videoStores.removeValue(forKey: storeId) }
         call.resolve()
+    }
+
+    // Warm a SECTION of an HLS/DASH video into the store's composite entry —
+    // the native control-plane: bytes never cross the bridge. `fromSec`/`toSec`
+    // omitted (or toSec <= fromSec) warm the whole video.
+    @objc func warmVideoSection(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId] else {
+            call.reject("cacheId required"); return
+        }
+        guard let store = videoStores[call.getString("storeId") ?? ""],
+              let url = call.getString("manifestUrl") else {
+            call.reject("storeId, manifestUrl required"); return
+        }
+        let fromSec = call.getDouble("fromSec") ?? -1
+        let toSec = call.getDouble("toSec") ?? -1
+        DispatchQueue.global(qos: .userInitiated).async {
+            let r = cache.warmVideoSection(store, url: url, fromSec: fromSec, toSec: toSec)
+            call.resolve([
+                "membersWarmed": r.membersWarmed,
+                "membersFailed": r.membersFailed,
+            ])
+        }
     }
 
     // (rangeStart < 0 or rangeEnd <= rangeStart) → no range; otherwise a closed

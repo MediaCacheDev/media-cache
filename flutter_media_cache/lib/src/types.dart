@@ -1045,6 +1045,17 @@ class VideoMemberException implements Exception {
   String toString() => 'VideoMemberException: $message';
 }
 
+/// Outcome of [MediaCache.warmVideoSection]: per-class member tallies.
+class WarmSectionResult {
+  /// Segments / keys / init members successfully materialised.
+  final int membersWarmed;
+
+  /// Members that failed to fetch (best-effort warm — not fatal).
+  final int membersFailed;
+
+  const WarmSectionResult(this.membersWarmed, this.membersFailed);
+}
+
 /// Cache-progress snapshot delivered by [MediaCache.cacheProgressStream] — the
 /// cached byte [ranges] plus totals, mirroring the web `cacheProgress` event so
 /// a buffer bar can be driven identically across platforms.

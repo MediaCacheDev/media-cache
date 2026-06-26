@@ -457,6 +457,21 @@ export interface VideoMemberStore {
    */
   fetchThrough(url: string, kind?: MemberKind, range?: ByteRange): Promise<ArrayBuffer>;
   /**
+   * Warm a time SECTION of an HLS/DASH video into this store's single composite
+   * entry — the native control-plane. Bytes NEVER cross the bridge: native
+   * parses the manifest, picks the highest-bitrate variant, windows its segments
+   * to `[fromSec, toSec)` (omit both, or pass `toSec <= fromSec`, to warm the
+   * whole video) and fetch-throughs the init/map + distinct keys + windowed
+   * segments as members. A later native player / `get({ range })` on the same
+   * video reuses them. Returns the per-class member tallies. Best-effort: a
+   * single failed segment is counted in `membersFailed`, not fatal.
+   */
+  warmSection(
+    manifestUrl: string,
+    fromSec?: number,
+    toSec?: number,
+  ): Promise<{ membersWarmed: number; membersFailed: number }>;
+  /**
    * Mint the network fetch URL via the resolver (reuse-until-expiry). Returns
    * `url` unchanged when no resolver is configured. `forceRefresh`
    * re-resolves after an auth failure.
@@ -956,6 +971,14 @@ export interface NativeMediaCache {
   videoMemberFetchThrough?(instanceId: number, storeId: number, url: string, kind: number, rangeStart: number, rangeEnd: number): Promise<string>;
   videoMemberSignUrl?(instanceId: number, storeId: number, url: string, forceRefresh: boolean): Promise<string>;
   videoMemberInvalidateSignedUrl?(instanceId: number, storeId: number, url: string): Promise<void>;
+  /** Warm a section of an HLS/DASH video natively; bytes never cross the bridge. */
+  warmVideoSection?(
+    instanceId: number,
+    storeId: number,
+    manifestUrl: string,
+    fromSec: number,
+    toSec: number,
+  ): Promise<{ membersWarmed: number; membersFailed: number }>;
 
   // Signed-URL resolver round-trip replies (native waits on these).
   resolveSignedUrlReply?(instanceId: number, requestId: number, url: string, expiresAtMs: number): void;

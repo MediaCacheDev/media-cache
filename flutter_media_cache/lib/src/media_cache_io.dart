@@ -1778,6 +1778,27 @@ class MediaCache {
     fn(Pointer.fromAddress(handle));
   }
 
+  Future<WarmSectionResult> vmsWarmSection(
+      int handle, String url, double fromSec, double toSec) async {
+    if (_useChannel) {
+      return _channel!.warmVideoSection(handle, url, fromSec, toSec);
+    }
+    final fn = _b.warmVideoSection ?? (throw _needsNewerLib());
+    final up = url.toNativeUtf8();
+    final outW = calloc<Int32>();
+    final outF = calloc<Int32>();
+    try {
+      final rc = fn(_native, Pointer.fromAddress(handle), up, fromSec, toSec,
+          outW, outF);
+      if (rc != 0) return const WarmSectionResult(0, 0);
+      return WarmSectionResult(outW.value, outF.value);
+    } finally {
+      calloc.free(up);
+      calloc.free(outW);
+      calloc.free(outF);
+    }
+  }
+
   /// snprintf-style FFI string read: call [fn(buffer, cap)] which returns the
   /// full length excl. NUL; grow + retry once if truncated.
   String _ffiReadString(int Function(Pointer<Utf8> buf, int cap) fn) {
@@ -2526,6 +2547,21 @@ class VideoMemberStore {
   Future<void> invalidateSignedUrl(String url) {
     _check();
     return _cache.vmsInvalidateSignedUrl(_handle, url);
+  }
+
+  /// Warm a time SECTION of an HLS/DASH video into this store's single composite
+  /// entry — the native control-plane. The manifest is parsed natively, the
+  /// highest-bitrate variant is chosen and its segments windowed to
+  /// `[fromSec, toSec)` (omit both, or pass `toSec <= fromSec`, to warm the
+  /// whole video); the init/map + distinct keys + windowed segments are fetched
+  /// as members. Bytes NEVER cross the FFI/channel boundary — a later player or
+  /// byte-range read on the same video reuses them. Best-effort: a single failed
+  /// segment is counted in [WarmSectionResult.membersFailed], not fatal.
+  Future<WarmSectionResult> warmSection(String manifestUrl,
+      {double? fromSec, double? toSec}) {
+    _check();
+    return _cache.vmsWarmSection(
+        _handle, manifestUrl, fromSec ?? -1.0, toSec ?? -1.0);
   }
 
   /// Release the native store. MUST be called before disposing the cache.

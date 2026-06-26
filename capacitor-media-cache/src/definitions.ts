@@ -1024,6 +1024,22 @@ export interface MediaCachePlugin {
     storeId: string;
     url: string;
   }): Promise<void>;
+  /**
+   * Warm a time SECTION of an HLS/DASH video into the store's single composite
+   * entry — the native control-plane. The manifest is parsed natively, the
+   * highest-bitrate variant is picked, its segments are windowed to
+   * `[fromSec, toSec)` (omit both, or pass `toSec <= fromSec`, to warm the whole
+   * video) and the init/map + distinct keys + windowed segments are fetched as
+   * members. Bytes NEVER cross the bridge. On web this delegates to the JS-core
+   * composite warm path. Returns the per-class member tallies.
+   */
+  warmVideoSection(options: {
+    cacheId: string;
+    storeId: string;
+    manifestUrl: string;
+    fromSec?: number;
+    toSec?: number;
+  }): Promise<{ membersWarmed: number; membersFailed: number }>;
 
   // Streaming
   createStreamingSession(options: {

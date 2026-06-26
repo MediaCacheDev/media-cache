@@ -944,6 +944,22 @@ class MediaCacheChannel {
     });
   }
 
+  Future<WarmSectionResult> warmVideoSection(
+      int storePtr, String url, double fromSec, double toSec) async {
+    final r = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'warmVideoSection', {
+      'cachePtr': _cachePtr,
+      'storePtr': storePtr,
+      'manifestUrl': url,
+      'fromSec': fromSec,
+      'toSec': toSec,
+    });
+    return WarmSectionResult(
+      (r?['membersWarmed'] as num?)?.toInt() ?? 0,
+      (r?['membersFailed'] as num?)?.toInt() ?? 0,
+    );
+  }
+
   Future<int> onEvent(int eventType) async {
     _checkDisposed();
     final id = await _channel.invokeMethod<int>('onEvent', {
