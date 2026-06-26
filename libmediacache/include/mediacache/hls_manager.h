@@ -22,11 +22,19 @@ struct HlsSegment {
     std::optional<std::pair<int64_t, int64_t>> byteRange; // offset, length
 };
 
+// `EXT-X-MAP` init/map segment — players need this before any media segment, so
+// the warm path always materialises it ahead of the windowed segments.
+struct HlsInitSegment {
+    std::string uri;
+    std::optional<std::pair<int64_t, int64_t>> byteRange; // offset, length
+};
+
 struct HlsPlaylist {
     enum Type { Master, Media };
     Type type = Media;
     std::vector<HlsVariant> variants;
     std::vector<HlsSegment> segments;
+    std::optional<HlsInitSegment> initSegment; // EXT-X-MAP (media playlists)
     double totalDuration = 0;
     bool isLive = false;
     int targetDuration = 0;

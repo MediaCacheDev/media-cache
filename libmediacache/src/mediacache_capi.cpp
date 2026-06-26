@@ -382,6 +382,12 @@ static GetOptions optsFromC(const mc_get_options_t* c) {
         opts.rangeStart = c->range_start;
         opts.rangeEnd = c->range_end;
     }
+    // Seconds window (progressive MP4) — resolved to bytes inside get() via the
+    // moov. Only honoured when no explicit byte range was given.
+    if (c->range_from_sec >= 0 && c->range_to_sec > c->range_from_sec) {
+        opts.rangeFromSec = c->range_from_sec;
+        opts.rangeToSec = c->range_to_sec;
+    }
     return opts;
 }
 
@@ -1144,6 +1150,24 @@ void mc_video_member_invalidate_signed_url(mc_video_member_t vms, const char* ur
     auto* v = castVms(vms);
     if (!v || !url) return;
     v->invalidateSignedUrl(url);
+}
+
+int mc_warm_video_section(mc_cache_t cache, mc_video_member_t vms,
+                          const char* manifest_url, double from_sec,
+                          double to_sec, int* out_members_warmed,
+                          int* out_members_failed) {
+    auto* mc = cast(cache);
+    auto* v = castVms(vms);
+    if (!mc || !v || !manifest_url) return -1;
+    try {
+        auto r = mc->warmVideoSection(*v, manifest_url, from_sec, to_sec);
+        if (out_members_warmed) *out_members_warmed = r.membersWarmed;
+        if (out_members_failed) *out_members_failed = r.membersFailed;
+        return 0;
+    } catch (...) {
+        // Never let a C++ exception cross the C boundary.
+        return -1;
+    }
 }
 
 // --- Events ---

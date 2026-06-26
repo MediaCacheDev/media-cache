@@ -9,6 +9,7 @@
 #include <string>
 #include <functional>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace mediacache {
@@ -89,6 +90,19 @@ struct GetOptions {
      */
     int64_t rangeStart = -1;
     int64_t rangeEnd = -1;
+    /**
+     * Optional **seconds** window for a slice `get()` of a progressive
+     * (single-file) MP4. Both `-1` (default) = unset. When set
+     * (`rangeToSec > rangeFromSec >= 0`) and no byte range is given, `get()`
+     * probes the head, locates + parses the `moov`, converts the window to a
+     * byte range via `resolvePrefetchSecondsToBytes` (keyframe-agnostic
+     * proportional estimate, mirroring the JS core), and then runs the normal
+     * byte `getRange`. Unresolvable (non-MP4 / no reachable moov / cache-only
+     * miss) → soft miss (empty result, no error — the web `null`). HLS/DASH
+     * seconds→segments is handled at the manifest layer, not here.
+     */
+    double rangeFromSec = -1;
+    double rangeToSec = -1;
 };
 
 struct GetResult {
@@ -202,6 +216,22 @@ private:
      */
     GetResult getRange(const std::string& key, const std::string& url,
                        const GetOptions& opts, CacheStrategy strategy);
+    /**
+     * Seconds-window slice get for a progressive MP4 — resolves
+     * `opts.rangeFromSec/rangeToSec` to a byte window via the moov, then
+     * delegates to {@link getRange}. Soft-misses (empty {@link GetResult}, no
+     * error) when the window can't be resolved. See {@link GetOptions}.
+     */
+    GetResult getRangeBySeconds(const std::string& key, const std::string& url,
+                                const GetOptions& opts, CacheStrategy strategy);
+    /**
+     * Probe + locate/parse the `moov` and convert a `[fromSec,toSec)` window to
+     * `[fromByte,toByte)`. Returns `nullopt` when the asset isn't
+     * time-addressable (non-MP4 / no reachable moov / cache-only miss / no URL).
+     */
+    std::optional<std::pair<int64_t, int64_t>> resolveSecondsToByteRange(
+        const std::string& key, const std::string& url, const GetOptions& opts,
+        CacheStrategy strategy);
     bool isExpired(const CacheEntry& entry) const;
     std::string resolveKey(const std::string& url, const GetOptions& opts) const;
 

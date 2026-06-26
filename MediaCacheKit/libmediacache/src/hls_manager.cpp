@@ -154,6 +154,25 @@ HlsPlaylist HlsManager::parseManifest(const std::string& m3u8Text, const std::st
             if (attrs.count("METHOD") && attrs["METHOD"] == "NONE") {
                 currentKeyUri.reset();
             }
+        } else if (l.find("#EXT-X-MAP:") == 0) {
+            // Init/map segment: URI="..."[,BYTERANGE="len@off"]. Last one wins.
+            auto attrs = parseAttributes(l.substr(11));
+            if (attrs.count("URI")) {
+                HlsInitSegment init;
+                init.uri = resolveUri(baseUrl, attrs["URI"]);
+                if (attrs.count("BYTERANGE")) {
+                    const std::string& br = attrs["BYTERANGE"];
+                    auto atPos = br.find('@');
+                    if (atPos != std::string::npos) {
+                        int64_t length =
+                            std::strtoll(br.substr(0, atPos).c_str(), nullptr, 10);
+                        int64_t offset =
+                            std::strtoll(br.substr(atPos + 1).c_str(), nullptr, 10);
+                        init.byteRange = std::make_pair(offset, length);
+                    }
+                }
+                playlist.initSegment = std::move(init);
+            }
         } else if (l.find("#EXTINF:") == 0) {
             std::string durStr = l.substr(8);
             auto commaPos = durStr.find(',');

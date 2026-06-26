@@ -5,6 +5,8 @@
 #include <mediacache/cache_plugin.h>
 #include <mediacache/signed_url.h>
 #include <mediacache/signed_url_session.h>
+#include <mediacache/mp4_parser.h>
+#include <mediacache/media_cache.h>
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -257,6 +259,11 @@ GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
         // but bypasses the whole-file execute*/leader completeness logic.
         if (opts.rangeStart >= 0 && opts.rangeEnd > opts.rangeStart) {
             return getRange(key, url, opts, strategy);
+        }
+        // Seconds-window slice get (progressive MP4) → resolve via moov, then
+        // run the byte path. Only when no explicit byte range was given.
+        if (opts.rangeFromSec >= 0 && opts.rangeToSec > opts.rangeFromSec) {
+            return getRangeBySeconds(key, url, opts, strategy);
         }
         switch (strategy) {
             case CacheStrategy::CacheFirst:
@@ -1174,6 +1181,162 @@ GetResult StrategyEngine::getRange(const std::string& key, const std::string& ur
     result.sizeBytes = length;
     result.uri = windowUri();
     return result;
+}
+
+GetResult StrategyEngine::getRangeBySeconds(const std::string& key,
+                                            const std::string& url,
+                                            const GetOptions& opts,
+                                            CacheStrategy strategy) {
+    auto bytes = resolveSecondsToByteRange(key, url, opts, strategy);
+    if (!bytes) {
+        // Soft miss — parity with the web `get({ fromSec })` null result: empty
+        // uri AND no error, so frameworks surface "no bytes" rather than a throw.
+        if (events_) {
+            CacheEvent ev{}; ev.type = EventType::CacheMiss; ev.key = key;
+            events_->emit(ev);
+        }
+        GetResult r; r.key = key; r.fromCache = false;
+        return r;
+    }
+    GetOptions byteOpts = opts;
+    byteOpts.rangeStart = bytes->first;
+    byteOpts.rangeEnd = bytes->second;
+    byteOpts.rangeFromSec = -1;
+    byteOpts.rangeToSec = -1;
+    return getRange(key, url, byteOpts, strategy);
+}
+
+std::optional<std::pair<int64_t, int64_t>>
+StrategyEngine::resolveSecondsToByteRange(const std::string& key,
+                                          const std::string& url,
+                                          const GetOptions& opts,
+                                          CacheStrategy strategy) {
+    const bool allowNetwork = (strategy != CacheStrategy::CacheOnly);
+
+    // Resolve a (possibly signed) fetch URL — same index-backed policy as the
+    // byte getRange (reuse a recorded non-expired signature, mint otherwise).
+    const auto& resolver =
+        opts.resolveSignedUrl ? opts.resolveSignedUrl : resolveSignedUrl_;
+    CallbackSignedUrlStore urlStore(
+        [this](const std::string& k) -> std::optional<SignedUrlResult> {
+            auto e = index_.get(k);
+            if (e.has_value() && !e->url.empty() && e->signedUrlExpiresAt > 0) {
+                return SignedUrlResult{e->url, e->signedUrlExpiresAt};
+            }
+            return std::nullopt;
+        },
+        [](const std::string&, const SignedUrlResult&) {}, nullptr);
+    SignedUrlSession urlSession(resolver, urlStore);
+    std::string resolvedUrl = url;
+    ResolvedSignedUrl signedUrl = urlSession.resolve(key);
+    if (!signedUrl.url.empty()) resolvedUrl = signedUrl.url;
+    if (resolvedUrl.empty()) return std::nullopt;  // no byte source
+
+    auto blockingFill = [&](int64_t s, int64_t e) -> DownloadResult {
+        std::promise<DownloadResult> p;
+        std::future<DownloadResult> f = p.get_future();
+        downloads_.downloadMissing(
+            key, resolvedUrl, s, e, DownloadPriority::High, /*onProgress*/ nullptr,
+            [&p](const DownloadResult& r) { p.set_value(r); },
+            /*headers*/ {}, /*retry*/ std::nullopt);
+        return f.get();
+    };
+
+    // ── Probe the head: discover totalSize + locate the moov. ──
+    constexpr int64_t kProbeEnd = 64 * 1024;
+    int64_t totalSize = -1;
+    if (auto e = index_.get(key); e.has_value() && e->totalSize > 0) {
+        totalSize = e->totalSize;
+    }
+    if (totalSize <= 0 ||
+        !store_.getRangeMap(key).contains(0, std::min(totalSize, kProbeEnd))) {
+        if (!allowNetwork) {
+            if (totalSize <= 0) return std::nullopt;  // cache-only, nothing known
+        } else {
+            DownloadResult dr = blockingFill(0, kProbeEnd);
+            if (!dr.success) return std::nullopt;
+            if (dr.totalSize > 0) totalSize = dr.totalSize;
+        }
+    }
+    if (totalSize <= 0) return std::nullopt;
+
+    const int64_t headEnd = std::min(totalSize, kProbeEnd);
+    if (!store_.getRangeMap(key).contains(0, headEnd)) {
+        if (!allowNetwork) return std::nullopt;
+        DownloadResult dr = blockingFill(0, headEnd);
+        if (!dr.success) return std::nullopt;
+    }
+    auto head = store_.readRange(key, 0, headEnd);
+    if (!head || head->empty()) return std::nullopt;
+
+    Mp4Layout layout = detectLayout(head->data(), head->size());
+    std::vector<Mp4TrackInfo> tracks;
+
+    if (layout.moov && layout.moov->size > 0 &&
+        layout.moov->offset + layout.moov->size <=
+            static_cast<int64_t>(head->size())) {
+        // moov fully inside the head probe (fast-start / small file).
+        tracks = parseMoov(head->data() + layout.moov->offset,
+                           static_cast<size_t>(layout.moov->size));
+    } else if (layout.moov && layout.moov->size > 0) {
+        // moov located but beyond the probe — fetch its exact byte range.
+        const int64_t mOff = layout.moov->offset;
+        const int64_t mSize = layout.moov->size;
+        if (!store_.getRangeMap(key).contains(mOff, mOff + mSize)) {
+            if (!allowNetwork) return std::nullopt;
+            DownloadResult dr = blockingFill(mOff, mOff + mSize);
+            if (!dr.success) return std::nullopt;
+        }
+        auto moov = store_.readRange(key, mOff, mOff + mSize);
+        if (!moov || moov->empty()) return std::nullopt;
+        tracks = parseMoov(moov->data(), moov->size());
+    } else if (layout.mdat && layout.mdat->size > 0) {
+        // No moov in the head and not fast-start → infer a tail moov after mdat.
+        const int64_t mdatEnd = layout.mdat->offset + layout.mdat->size;
+        if (mdatEnd > static_cast<int64_t>(head->size()) && mdatEnd < totalSize) {
+            const int64_t mOff = mdatEnd;
+            const int64_t mSize = totalSize - mdatEnd;
+            if (!store_.getRangeMap(key).contains(mOff, mOff + mSize)) {
+                if (!allowNetwork) return std::nullopt;
+                DownloadResult dr = blockingFill(mOff, mOff + mSize);
+                if (!dr.success) return std::nullopt;
+            }
+            auto tail = store_.readRange(key, mOff, mOff + mSize);
+            if (!tail || tail->empty()) return std::nullopt;
+            // The fetched range starts on the moov box boundary.
+            Mp4Layout tailLayout = detectLayout(tail->data(), tail->size());
+            if (tailLayout.moov && tailLayout.moov->size > 0) {
+                tracks = parseMoov(tail->data() + tailLayout.moov->offset,
+                                   static_cast<size_t>(tailLayout.moov->size));
+            } else {
+                tracks = parseMoov(tail->data(), tail->size());
+            }
+        }
+    }
+
+    if (tracks.empty()) return std::nullopt;
+
+    // seconds → bytes: proportional to the first track's duration (mirrors the
+    // JS `resolveSecondsToBytes` / native `resolvePrefetchSecondsToBytes`).
+    const auto secToByte = [&](double sec) -> int64_t {
+        const auto& t = tracks.front();
+        if (t.duration <= 0 || t.timescale <= 0) return -1;
+        const double durationMs =
+            (static_cast<double>(t.duration) / t.timescale) * 1000.0;
+        if (durationMs <= 0.0) return -1;
+        const double targetMs = sec > 0 ? sec * 1000.0 : 0.0;
+        if (targetMs >= durationMs) return totalSize;
+        return static_cast<int64_t>((targetMs / durationMs) * totalSize);
+    };
+
+    const int64_t fromByte = secToByte(opts.rangeFromSec);
+    int64_t toByte = secToByte(opts.rangeToSec);
+    if (fromByte < 0 || toByte < 0) return std::nullopt;
+    if (toByte <= fromByte) {
+        if (totalSize > fromByte) toByte = totalSize;
+        else return std::nullopt;
+    }
+    return std::make_pair(fromByte, toByte);
 }
 
 void StrategyEngine::getAsync(const std::string& url, const GetOptions& opts,

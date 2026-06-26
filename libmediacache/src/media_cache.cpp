@@ -3,8 +3,10 @@
 #include <mediacache/signed_url.h>
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <filesystem>
 #include <random>
+#include <set>
 #include <sstream>
 #include <iomanip>
 #include <sys/stat.h>
@@ -789,6 +791,160 @@ std::unique_ptr<VideoMemberStore> MediaCache::createVideoMemberStore(
     return std::make_unique<VideoMemberStore>(*composite_, *store_, config_.http,
                                               std::move(config));
 }
+namespace {
+enum class WarmKind { Hls, Dash, Unknown };
+
+// Detect HLS vs DASH by file extension (path only), mirroring the JS
+// `detectManifestKind` extension branch. Content sniffing is layered on top by
+// the caller once the manifest bytes are in hand.
+WarmKind detectKindFromUrl(const std::string& url) {
+    std::string path = url;
+    auto q = path.find_first_of("?#");
+    if (q != std::string::npos) path = path.substr(0, q);
+    std::transform(path.begin(), path.end(), path.begin(),
+                   [](unsigned char c) { return std::tolower(c); });
+    auto endsWith = [&](const char* suf) {
+        size_t n = std::strlen(suf);
+        return path.size() >= n && path.compare(path.size() - n, n, suf) == 0;
+    };
+    if (endsWith(".m3u8")) return WarmKind::Hls;
+    if (endsWith(".mpd")) return WarmKind::Dash;
+    return WarmKind::Unknown;
+}
+}  // namespace
+
+MediaCache::WarmSectionResult MediaCache::warmVideoSection(
+    VideoMemberStore& store, const std::string& manifestUrl, double fromSec,
+    double toSec) {
+    WarmSectionResult result;
+
+    // The master manifest establishes the single parent key and is itself a
+    // member (`"manifest"`), so an offline replay has the playlist on hand.
+    store.note(manifestUrl, /*isManifest=*/true);
+    result.parentKey = store.parentKey();
+
+    std::vector<uint8_t> manifestBytes;
+    try {
+        manifestBytes = store.fetchThrough(manifestUrl, MemberKind::Manifest);
+        result.membersWarmed++;
+    } catch (const std::exception&) {
+        // Unreachable manifest → soft miss (web `null` parity): no error, zero
+        // useful members. The `manifest` member write may not have happened.
+        result.membersWarmed = 0;
+        return result;
+    }
+    std::string text(manifestBytes.begin(), manifestBytes.end());
+
+    WarmKind kind = detectKindFromUrl(manifestUrl);
+    if (kind == WarmKind::Unknown) {
+        if (text.find("#EXTM3U") != std::string::npos) kind = WarmKind::Hls;
+        else if (text.find("<MPD") != std::string::npos ||
+                 text.find(":MPD") != std::string::npos)
+            kind = WarmKind::Dash;
+    }
+
+    const bool wantWindow = (fromSec >= 0.0 && toSec > fromSec);
+
+    auto warmMember = [&](const std::string& url, MemberKind mk,
+                          const std::optional<std::pair<int64_t, int64_t>>& br) {
+        MemberFetchOptions opts;
+        if (br) {
+            MemberByteRange r;
+            r.start = br->first;
+            r.end = br->first + br->second;
+            r.hasEnd = true;
+            opts.range = r;
+        }
+        try {
+            store.fetchThrough(url, mk, opts);
+            result.membersWarmed++;
+        } catch (const std::exception&) {
+            result.membersFailed++;  // best-effort: one bad member isn't fatal
+        }
+    };
+
+    if (kind == WarmKind::Hls) {
+        result.format = "hls";
+        HlsPlaylist media = hls_->parseManifest(text, manifestUrl);
+        if (media.type == HlsPlaylist::Master) {
+            if (media.variants.empty()) return result;
+            size_t best = 0;
+            for (size_t i = 1; i < media.variants.size(); i++) {
+                if (media.variants[i].bandwidth > media.variants[best].bandwidth)
+                    best = i;
+            }
+            const std::string mediaUrl = media.variants[best].uri;
+            store.note(mediaUrl, /*isManifest=*/true);
+            std::vector<uint8_t> mbytes;
+            try {
+                mbytes = store.fetchThrough(mediaUrl, MemberKind::Manifest);
+                result.membersWarmed++;
+            } catch (const std::exception&) {
+                result.membersFailed++;
+                return result;
+            }
+            media = hls_->parseManifest(
+                std::string(mbytes.begin(), mbytes.end()), mediaUrl);
+        }
+
+        if (media.initSegment) {
+            warmMember(media.initSegment->uri, MemberKind::Segment,
+                       media.initSegment->byteRange);
+        }
+
+        std::set<std::string> seenKeys;
+        double cursor = 0.0;
+        for (const auto& s : media.segments) {
+            const double start = cursor;
+            const double end = start + s.durationSeconds;
+            cursor = end;
+            if (wantWindow && !(start < toSec && end > fromSec)) continue;
+            if (s.encryptionKeyUri &&
+                seenKeys.insert(*s.encryptionKeyUri).second) {
+                warmMember(*s.encryptionKeyUri, MemberKind::Key, std::nullopt);
+            }
+            warmMember(s.uri, MemberKind::Segment, s.byteRange);
+        }
+    } else if (kind == WarmKind::Dash) {
+        result.format = "dash";
+        DashManifest mpd = dash_->parseManifest(text, manifestUrl);
+
+        std::vector<const DashRepresentation*> videoReps;
+        std::vector<const DashRepresentation*> allReps;
+        for (const auto& period : mpd.periods) {
+            for (const auto& as : period.adaptationSets) {
+                const bool isVideo =
+                    as.contentType == "video" ||
+                    as.mimeType.rfind("video", 0) == 0;
+                for (const auto& rep : as.representations) {
+                    allReps.push_back(&rep);
+                    if (isVideo) videoReps.push_back(&rep);
+                }
+            }
+        }
+        const auto& pool = videoReps.empty() ? allReps : videoReps;
+        if (pool.empty()) return result;
+        const DashRepresentation* best = pool.front();
+        for (const auto* r : pool) {
+            if (r->bandwidth > best->bandwidth) best = r;
+        }
+
+        const std::string init =
+            dash_->getInitializationUrl(mpd, best->id, manifestUrl);
+        if (!init.empty()) {
+            warmMember(init, MemberKind::Segment, std::nullopt);
+        }
+        for (const auto& s : dash_->getSegments(mpd, best->id, manifestUrl)) {
+            const double start = s.startTime;
+            const double end = start + s.duration;
+            if (wantWindow && !(start < toSec && end > fromSec)) continue;
+            warmMember(s.url, MemberKind::Segment, std::nullopt);
+        }
+    }
+
+    return result;
+}
+
 CacheIndex& MediaCache::index() { return *index_; }
 DownloadManager& MediaCache::downloadManager() { return *downloads_; }
 BlockingReader& MediaCache::blockingReader() { return *reader_; }

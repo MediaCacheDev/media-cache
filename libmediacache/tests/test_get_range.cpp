@@ -26,6 +26,50 @@ int64_t nowMs() {
                std::chrono::system_clock::now().time_since_epoch())
         .count();
 }
+
+// ── Minimal MP4 builder (fast-start: ftyp + moov + mdat) so the seconds path
+// has a parseable moov (mdhd timescale/duration). Mirrors the prefetch tests.
+void wU32(std::vector<uint8_t>& b, uint32_t v) {
+    b.push_back((v >> 24) & 0xFF); b.push_back((v >> 16) & 0xFF);
+    b.push_back((v >> 8) & 0xFF);  b.push_back(v & 0xFF);
+}
+void wType(std::vector<uint8_t>& b, const char* t) {
+    for (int i = 0; i < 4; i++) b.push_back(static_cast<uint8_t>(t[i]));
+}
+std::vector<uint8_t> fullBox(const char* t, const std::vector<uint8_t>& c) {
+    std::vector<uint8_t> b; wU32(b, 8 + 4 + (uint32_t)c.size()); wType(b, t);
+    b.push_back(0); b.push_back(0); b.push_back(0); b.push_back(0);
+    b.insert(b.end(), c.begin(), c.end()); return b;
+}
+std::vector<uint8_t> container(const char* t,
+                               const std::vector<std::vector<uint8_t>>& ch) {
+    std::vector<uint8_t> content;
+    for (const auto& c : ch) content.insert(content.end(), c.begin(), c.end());
+    std::vector<uint8_t> b; wU32(b, 8 + (uint32_t)content.size()); wType(b, t);
+    b.insert(b.end(), content.begin(), content.end()); return b;
+}
+std::vector<uint8_t> buildMoov(uint32_t timescale, uint32_t durationUnits) {
+    std::vector<uint8_t> mdhd;
+    wU32(mdhd, 0); wU32(mdhd, 0); wU32(mdhd, timescale); wU32(mdhd, durationUnits);
+    std::vector<uint8_t> stsz; wU32(stsz, 0); wU32(stsz, 0);
+    std::vector<uint8_t> stco; wU32(stco, 0);
+    auto stbl = container("stbl", {fullBox("stsz", stsz), fullBox("stco", stco)});
+    auto mdia = container("mdia", {fullBox("mdhd", mdhd), container("minf", {stbl})});
+    return container("moov", {container("trak", {mdia})});
+}
+std::vector<uint8_t> buildFastStartMp4(uint32_t timescale, uint32_t durationUnits,
+                                       size_t mdatPayload) {
+    std::vector<uint8_t> f;
+    std::vector<uint8_t> ftyp; wU32(ftyp, 12); wType(ftyp, "ftyp"); wU32(ftyp, 0);
+    f.insert(f.end(), ftyp.begin(), ftyp.end());
+    auto moov = buildMoov(timescale, durationUnits);
+    f.insert(f.end(), moov.begin(), moov.end());
+    std::vector<uint8_t> mdat; wU32(mdat, (uint32_t)(mdatPayload + 8));
+    wType(mdat, "mdat"); mdat.resize(mdat.size() + mdatPayload, 0);
+    for (size_t i = 8; i < mdat.size(); i++) mdat[i] = (uint8_t)(i & 0xFF);
+    f.insert(f.end(), mdat.begin(), mdat.end());
+    return f;
+}
 }  // namespace
 
 class GetRangeTest : public ::testing::Test {
@@ -67,6 +111,13 @@ protected:
         GetOptions o;
         o.rangeStart = start;
         o.rangeEnd = end;
+        return o;
+    }
+
+    GetOptions secondsOpts(double fromSec, double toSec) {
+        GetOptions o;
+        o.rangeFromSec = fromSec;
+        o.rangeToSec = toSec;
         return o;
     }
 
@@ -245,6 +296,48 @@ TEST_F(GetRangeTest, SegmentedRangeStoresAndReadsButOmitsUri) {
     auto r2 = engine->get(url, rangeOpts(100, 400));
     EXPECT_TRUE(r2.fromCache);
     EXPECT_TRUE(r2.uri.empty());
+}
+
+TEST_F(GetRangeTest, ResolvesSecondsWindowViaMoovForProgressiveMp4) {
+    const std::string url = "https://cdn.example.com/indexed.mp4";
+    // 2s clip (timescale 1000, duration 2000), fast-start moov within the head
+    // probe. mdat ~100 KiB → file is comfortably past the 64 KiB probe.
+    auto mp4 = buildFastStartMp4(1000, 2000, 100 * 1024);
+    mockHttp->setRangeResponse(url, mp4);
+
+    const int64_t total = static_cast<int64_t>(mp4.size());
+    // [0s, 1s) of a 2s file → [0, total/2) (proportional, no keyframe table).
+    // (The head probe may pre-warm part of the window, so `fromCache` is not
+    // asserted here — only the resolved size + bytes matter.)
+    auto r = engine->get(url, secondsOpts(0.0, 1.0));
+    ASSERT_TRUE(r.error.empty()) << r.error;
+    EXPECT_EQ(r.sizeBytes, total / 2);
+
+    auto bytes = readUri(r.uri, 0, total / 2);
+    EXPECT_EQ(bytes, std::vector<uint8_t>(mp4.begin(), mp4.begin() + total / 2));
+}
+
+TEST_F(GetRangeTest, SecondsWindowSoftMissesForNonMp4) {
+    const std::string url = "https://cdn.example.com/not-a-video.bin";
+    mockHttp->setRangeResponse(url, seqData(1000));  // no moov
+
+    // Unresolvable seconds → soft miss: empty uri AND empty error (web `null`).
+    auto r = engine->get(url, secondsOpts(0.0, 1.0));
+    EXPECT_TRUE(r.uri.empty());
+    EXPECT_TRUE(r.error.empty());
+    EXPECT_FALSE(r.fromCache);
+}
+
+TEST_F(GetRangeTest, SecondsWindowCacheOnlyMissIsSoft) {
+    const std::string url = "https://cdn.example.com/indexed.mp4";
+    // Nothing cached; cache-only must not hit the network → soft miss.
+    GetOptions o = secondsOpts(0.0, 1.0);
+    o.strategy = CacheStrategy::CacheOnly;
+    o.strategySet = true;
+    auto r = engine->get(url, o);
+    EXPECT_TRUE(r.uri.empty());
+    EXPECT_TRUE(r.error.empty());
+    EXPECT_EQ(mockHttp->getRequestCount(url), 0);  // no network under cache-only
 }
 
 TEST_F(GetRangeTest, EntryRegisteredNotCompleteForPartialRange) {

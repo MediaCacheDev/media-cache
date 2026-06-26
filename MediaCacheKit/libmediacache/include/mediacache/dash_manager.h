@@ -24,6 +24,7 @@ struct DashSegment {
 
 struct DashSegmentTemplate {
     std::string media;
+    std::string initialization;  // $RepresentationID$/$Bandwidth$ template
     int startNumber = 1;
     int timescale = 1;
     int duration = 0;
@@ -55,6 +56,11 @@ public:
     std::vector<DashSegment> getSegments(const DashManifest& manifest,
                                           const std::string& representationId,
                                           const std::string& baseUrl) const;
+    // Resolved init/initialization segment URL for a representation, or empty
+    // when the representation has no `initialization` template.
+    std::string getInitializationUrl(const DashManifest& manifest,
+                                     const std::string& representationId,
+                                     const std::string& baseUrl) const;
 };
 
 }  // namespace mediacache

@@ -29,6 +29,8 @@ import type {
 } from "./types.js";
 import { isPutFilePath } from "./types.js";
 import { createStream } from "./video/stream.js";
+import { createStreamingSession } from "./video/streaming-cache.js";
+import { resolveRetryOptions } from "./retry.js";
 import { normalizeResolverResult } from "./signed-url.js";
 import { CacheEventEmitter } from "./event-emitter.js";
 import { MetadataStore } from "./metadata-store.js";
@@ -558,6 +560,77 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
    * `network-first`/SWR fetch only the missing sub-ranges (revalidating
    * arbitrary byte windows isn't meaningful).
    */
+  /**
+   * Resolve a `{ fromSec, toSec }` window to a `[fromByte, toByte)` byte range
+   * for a progressive (single-file) MP4, using the asset's moov via a transient
+   * {@link createStreamingSession} — keyframe-aligned where the sample table is
+   * present, proportional (duration↔size) otherwise. This is the same offset
+   * machinery `stream()`/prefetch use, so a section warmed by `get({ range })`
+   * lines up with what the player reads back.
+   *
+   * Returns `null` (→ caller soft-misses) when the asset isn't time-addressable:
+   * no reachable moov (non-MP4 / fragmented-without-index), no range support, a
+   * `cache-only` miss, or no URL/resolver to fetch the moov. The transient
+   * session reads/writes the *same* `config.storage` under `key` as the
+   * composite entry, so a moov region it fetches is reused (default storage
+   * mode; a `segmented`-mode entry may refetch the moov region once — harmless).
+   */
+  async function resolveSecondsWindow(
+    url: string,
+    key: string,
+    range: TimeRange,
+    ctx: {
+      strategy: CacheStrategy;
+      headers?: Record<string, string>;
+      credentials?: RequestCredentials;
+      retry?: CacheRequestOptions["retry"];
+      resolveSignedUrl?: CacheRequestOptions["resolveSignedUrl"];
+      signal: AbortSignal;
+    },
+  ): Promise<{ fromByte: number; toByte: number } | null> {
+    const resolveSignedUrl = ctx.resolveSignedUrl ?? config.resolveSignedUrl;
+    // Need a byte source: either a real URL or a resolver that mints one.
+    if (!url && !resolveSignedUrl) return null;
+
+    const sessionRangeStore = new RangeStore(config.storage);
+    const session = createStreamingSession(
+      key,
+      url,
+      sessionRangeStore,
+      fetcher,
+      emitter,
+      {
+        strategy: ctx.strategy,
+        headers: ctx.headers,
+        credentials: ctx.credentials,
+        resolveSignedUrl,
+        retryOptions: resolveRetryOptions(ctx.retry, config.retry) ?? undefined,
+        signal: ctx.signal,
+      },
+    );
+
+    try {
+      const fromMs = Math.max(0, (range.fromSec ?? 0) * 1000);
+      const toMs = Math.max(0, (range.toSec ?? 0) * 1000);
+      const fromByte = await session.getByteOffsetForTime(fromMs);
+      if (fromByte == null) return null;
+      let toByte = await session.getByteOffsetForTime(toMs);
+      if (toByte == null) return null;
+      // toSec at/after the end resolves to the last keyframe or `totalSize`;
+      // widen a collapsed/short window to EOF so the requested span is covered.
+      if (toByte <= fromByte) {
+        const total = session.totalSize;
+        if (total && total > fromByte) toByte = total;
+        else return null;
+      }
+      return { fromByte, toByte };
+    } catch {
+      return null;
+    } finally {
+      session.abort();
+    }
+  }
+
   function getRange(
     url: string,
     key: string,
@@ -571,30 +644,6 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       else options.signal.addEventListener("abort", onCallerAbort, { once: true });
     }
 
-    // Seconds window on a generic (non-time-addressable) asset → soft reject.
-    if (isTimeRange(range)) {
-      logger.warn(
-        `range { fromSec: ${range.fromSec}, toSec: ${range.toSec} } ` +
-          `is not resolvable for "${url || key}" — seconds ranges require a ` +
-          `time-addressable asset (HLS/DASH manifest or indexed video). No bytes fetched.`,
-      );
-      const softError = new Error(
-        `Time range not resolvable for non-time-addressable asset "${url || key}"`,
-      );
-      return createDownloadHandle({
-        promise: Promise.resolve(null as unknown as CachedMedia),
-        softError,
-        cancel: onCallerAbort,
-        setPriority: () => {},
-        immediateSrc: null,
-        storage: undefined,
-        key,
-        emitter,
-      });
-    }
-
-    const fromByte = range.fromByte;
-    const toByte = range.toByte;
     const strategy: CacheStrategy =
       options.strategy ?? (config.defaultStrategy as CacheStrategy) ?? "cache-first";
     const preferCache = strategy !== "network-first" && strategy !== "network-only";
@@ -604,6 +653,40 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     const promise: Promise<CachedMedia> = (async () => {
       await ensureInitialized();
       touchActivity();
+
+      // Resolve the byte window. An exact `{ fromByte, toByte }` passes straight
+      // through; a `{ fromSec, toSec }` window is resolved against the asset's
+      // moov (keyframe-aligned, with a proportional fallback) via a transient
+      // streaming session — the same machinery stream()/prefetch use. When the
+      // asset isn't time-addressable (no reachable moov / not range-capable, or
+      // a cache-only miss), it's a soft miss: warn + null, no throw, no fetch.
+      let fromByte: number;
+      let toByte: number;
+      if (isTimeRange(range)) {
+        const resolved = await resolveSecondsWindow(url, key, range, {
+          strategy,
+          headers: options.headers,
+          credentials: options.credentials,
+          retry: options.retry,
+          resolveSignedUrl: options.resolveSignedUrl,
+          signal: outerAbort.signal,
+        });
+        if (!resolved) {
+          logger.warn(
+            `range { fromSec: ${range.fromSec}, toSec: ${range.toSec} } not ` +
+              `resolvable for "${url || key}" — needs a time-addressable asset ` +
+              `(an indexed MP4 with a reachable moov, or an HLS/DASH manifest). ` +
+              `No bytes fetched.`,
+          );
+          emitter.emit({ type: "cacheMiss", timestamp: Date.now(), key, url });
+          return null as unknown as CachedMedia;
+        }
+        fromByte = resolved.fromByte;
+        toByte = resolved.toByte;
+      } else {
+        fromByte = range.fromByte;
+        toByte = range.toByte;
+      }
 
       if (toByte <= fromByte) {
         throw new ConfigError(

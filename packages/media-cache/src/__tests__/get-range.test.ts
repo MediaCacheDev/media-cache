@@ -173,17 +173,83 @@ describe("get({ range }) — byte-range path", () => {
     expect(ranges).toEqual(["bytes=0-99"]);
   });
 
-  // ─── Soft reject: seconds on a non-time-addressable asset ──
+  // ─── Soft miss: seconds on a non-time-addressable asset ──
 
-  it("soft-rejects a seconds range: handle.error set, no throw, no network", async () => {
+  it("soft-misses a seconds range on a non-MP4 asset: null, no throw", async () => {
+    // The 1 KiB fixture has no moov, so seconds can't be resolved to bytes —
+    // the transient probe finds no track table and we soft-miss (warn + null),
+    // never throwing. (A probe fetch may occur; the contract is the null result.)
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const handle = cache.get(URL_, { range: { fromSec: 0, toSec: 5 } });
     const result = await handle; // resolves to null, does NOT throw
     expect(result).toBeNull();
-    expect(handle.error).toBeInstanceOf(Error);
-    expect(handle.status).toBe("error");
-    expect(fetcher).not.toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  // ─── Seconds → bytes on a progressive (indexed) MP4 ────────
+
+  it("resolves a seconds window to bytes via the moov (proportional)", async () => {
+    // ftyp + moov(trak: timescale=1000, duration=2000 → 2s) + mdat.
+    const fourcc = (s: string) =>
+      Uint8Array.from([0, 1, 2, 3].map((i) => s.charCodeAt(i)));
+    const u8 = (n: number, f: (i: number) => number = () => 0) =>
+      Uint8Array.from({ length: n }, (_, i) => f(i));
+    const setU32 = (a: Uint8Array, o: number, v: number) => {
+      new DataView(a.buffer).setUint32(o, v);
+      return a;
+    };
+    const cat = (...a: Uint8Array[]) => {
+      const out = new Uint8Array(a.reduce((s, x) => s + x.length, 0));
+      let o = 0;
+      for (const x of a) (out.set(x, o), (o += x.length));
+      return out;
+    };
+    const box = (type: string, ...p: Uint8Array[]) => {
+      const body = cat(...p);
+      const out = new Uint8Array(8 + body.length);
+      new DataView(out.buffer).setUint32(0, 8 + body.length);
+      out.set(fourcc(type), 4);
+      out.set(body, 8);
+      return out;
+    };
+    const mdhd = box("mdhd", setU32(setU32(u8(24), 12, 1000), 16, 2000));
+    const hdlr = (() => {
+      const p = u8(24);
+      p.set(fourcc("vide"), 8);
+      return box("hdlr", p);
+    })();
+    const stbl = box(
+      "stbl",
+      box("stts", u8(8)),
+      box("stsc", u8(8)),
+      box("stsz", u8(12)),
+      box("stco", u8(8)),
+    );
+    const trak = box(
+      "trak",
+      box("tkhd", setU32(u8(84), 12, 1)),
+      box("mdia", mdhd, hdlr, box("minf", stbl)),
+    );
+    const mp4 = cat(
+      box("ftyp", cat(fourcc("isom"), u8(4), fourcc("iso5"))),
+      box("moov", trak),
+      box("mdat", u8(4096, (i) => i & 0xff)),
+    );
+    const mp4Asset = new Uint8Array(mp4);
+    const mp4Fetcher = rangeFetcher(mp4Asset);
+    const c = createMediaCache({
+      storage: new MemoryStorageAdapter(),
+      request: mp4Fetcher,
+    });
+
+    // [0s, 1s) of a 2s / N-byte file → [0, N/2) (proportional, no keyframes).
+    const result = await c.get(URL_, { range: { fromSec: 0, toSec: 1 } });
+    expect(result).not.toBeNull();
+    const bytes = new Uint8Array(await result!.data());
+    expect(bytes.byteLength).toBe(Math.floor(mp4Asset.byteLength / 2));
+    expect([...bytes]).toEqual([
+      ...mp4Asset.slice(0, Math.floor(mp4Asset.byteLength / 2)),
+    ]);
   });
 
   // ─── 200 fallback when the server ignores Range ────────────

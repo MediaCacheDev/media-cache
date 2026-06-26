@@ -210,10 +210,21 @@ typedef struct {
     // at [range_start, range_end) in that file); for SEGMENTED storage it is
     // EMPTY because the bytes live across <data>.seg.N with no contiguous file.
     //
-    // Seconds→segment ranges stay gated on native manifest parsing (Phase 3-4);
-    // only byte ranges are honoured here.
+    // For HLS/DASH, seconds→segment ranges stay gated on native manifest
+    // parsing; only byte ranges are honoured here for adaptive streams.
     int64_t range_start;
     int64_t range_end;
+    // Optional SECONDS window for a slice get() of a progressive (single-file)
+    // MP4. Both -1 (default) = unset. When set (range_to_sec > range_from_sec
+    // >= 0) and no byte range is given, mc_get probes the head, locates+parses
+    // the moov, converts the window to bytes (proportional to track duration,
+    // mirroring the JS core), then runs the byte path. Read the bytes back via
+    // mc_read_blocking using the resolved byte window (or the whole covered
+    // span). Unresolvable (non-MP4 / no reachable moov / cache-only miss) →
+    // soft miss: the result has an empty `uri` and NULL `error` (the web null).
+    // Hosts that calloc this struct must set both to -1 to request "unset".
+    double range_from_sec;
+    double range_to_sec;
 } mc_get_options_t;
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);
@@ -635,6 +646,24 @@ int mc_video_member_sign_url(mc_video_member_t vms, const char* url,
 
 // Drop any cached signed URL for `url` so the next sign re-resolves.
 void mc_video_member_invalidate_signed_url(mc_video_member_t vms, const char* url);
+
+// Warm a time SECTION of an HLS/DASH video into the single composite entry that
+// `vms` owns — the native mirror of the web get()/prefetch() composite path.
+// Fetches+caches the master manifest (note()s the parent key), picks the
+// highest-bitrate variant/representation, windows its segments to
+// [from_sec, to_sec) (snapping outward to whole segments; from_sec < 0 OR
+// to_sec <= from_sec warms the whole video), and fetch-throughs the init/map,
+// each distinct AES key, and the windowed segments as members. Best-effort: a
+// single failed segment is counted, not fatal. Bytes never leave native — a
+// later player / mc_get({range}) for the same video reuses these members.
+//
+// Returns 0 on success (including a soft miss: unreachable / non-manifest URL →
+// 0 warmed, no error) or -1 on bad arguments. `out_members_warmed` /
+// `out_members_failed` receive the per-class tallies when non-NULL.
+int mc_warm_video_section(mc_cache_t cache, mc_video_member_t vms,
+                          const char* manifest_url, double from_sec,
+                          double to_sec, int* out_members_warmed,
+                          int* out_members_failed);
 
 // Events
 typedef void (*mc_event_callback_t)(int event_type, const char* key,

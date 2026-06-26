@@ -1,0 +1,254 @@
+#include <gtest/gtest.h>
+#include <mediacache/media_cache.h>
+#include <mediacache/platform_http.h>
+#include <filesystem>
+#include <numeric>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+using namespace mediacache;
+
+namespace {
+
+std::vector<uint8_t> bytesOf(const std::string& s) {
+    return std::vector<uint8_t>(s.begin(), s.end());
+}
+
+std::vector<uint8_t> makeData(size_t n, uint8_t start = 0) {
+    std::vector<uint8_t> v(n);
+    std::iota(v.begin(), v.end(), start);
+    return v;
+}
+
+HttpResponse okBody(std::vector<uint8_t> body) {
+    HttpResponse r;
+    r.statusCode = 200;
+    r.body = std::move(body);
+    return r;
+}
+
+}  // namespace
+
+// Exercises MediaCache::warmVideoSection — the native mirror of the web
+// get()/prefetch() composite warm path: parse HLS/DASH manifests with the
+// existing HlsManager/DashManager, window the chosen variant's segments by a
+// seconds range, and fetch-through each member into a single VideoMemberStore.
+class WarmVideoSectionTest : public ::testing::Test {
+protected:
+    fs::path testDir_;
+    std::shared_ptr<MockPlatformHttp> http_;
+    std::unique_ptr<MediaCache> cache_;
+
+    static constexpr const char* kBase = "https://cdn.example.com/";
+
+    void SetUp() override {
+        testDir_ = fs::temp_directory_path() / "mediacache_test_warm";
+        fs::remove_all(testDir_);
+        fs::create_directories(testDir_);
+        http_ = std::make_shared<MockPlatformHttp>();
+
+        MediaCacheConfig cfg;
+        cfg.basePath = testDir_.string();
+        cfg.defaultTTL = -1;
+        cfg.http = http_;
+        cache_ = std::make_unique<MediaCache>(cfg);
+    }
+
+    void TearDown() override {
+        cache_.reset();
+        fs::remove_all(testDir_);
+    }
+
+    std::unique_ptr<VideoMemberStore> makeStore(
+        CacheStrategy strategy = CacheStrategy::CacheFirst) {
+        VideoMemberStoreConfig c;
+        c.strategy = strategy;
+        c.manifestTtl = -1;
+        c.segmentTtl = -1;
+        c.keyTtl = -1;
+        return cache_->createVideoMemberStore(std::move(c));
+    }
+
+    std::string url(const std::string& rel) { return std::string(kBase) + rel; }
+};
+
+TEST_F(WarmVideoSectionTest, WarmsHlsMasterMediaSecondsWindow) {
+    // Master → one media playlist, 6 × 2s segments (12s total).
+    http_->setResponse(url("master.m3u8"), okBody(bytesOf(
+        "#EXTM3U\n"
+        "#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\n"
+        "low.m3u8\n"
+        "#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1280x720\n"
+        "high.m3u8\n")));
+
+    const std::string media =
+        "#EXTM3U\n"
+        "#EXT-X-TARGETDURATION:2\n"
+        "#EXT-X-MEDIA-SEQUENCE:0\n"
+        "#EXTINF:2.0,\nseg0.ts\n"
+        "#EXTINF:2.0,\nseg1.ts\n"
+        "#EXTINF:2.0,\nseg2.ts\n"
+        "#EXTINF:2.0,\nseg3.ts\n"
+        "#EXTINF:2.0,\nseg4.ts\n"
+        "#EXTINF:2.0,\nseg5.ts\n"
+        "#EXT-X-ENDLIST\n";
+    // Highest-bitrate variant (high.m3u8) must be the one fetched.
+    http_->setResponse(url("high.m3u8"), okBody(bytesOf(media)));
+    for (int i = 0; i < 6; i++) {
+        http_->setResponse(url("seg" + std::to_string(i) + ".ts"),
+                           okBody(makeData(32, static_cast<uint8_t>(i))));
+    }
+
+    auto store = makeStore();
+    // [0s, 5s): seg0 [0,2) seg1 [2,4) seg2 [4,6) overlap → 3 segments.
+    auto r = cache_->warmVideoSection(*store, url("master.m3u8"), 0.0, 5.0);
+
+    EXPECT_EQ(r.format, "hls");
+    EXPECT_TRUE(r.error.empty());
+    EXPECT_FALSE(r.parentKey.empty());
+
+    // Highest variant chosen; low.m3u8 never fetched.
+    EXPECT_EQ(http_->getRequestCount(url("high.m3u8")), 1);
+    EXPECT_EQ(http_->getRequestCount(url("low.m3u8")), 0);
+
+    // Windowed segments present; out-of-window ones absent.
+    EXPECT_TRUE(store->read(url("seg0.ts")).has_value());
+    EXPECT_TRUE(store->read(url("seg1.ts")).has_value());
+    EXPECT_TRUE(store->read(url("seg2.ts")).has_value());
+    EXPECT_FALSE(store->read(url("seg3.ts")).has_value());
+    EXPECT_FALSE(store->read(url("seg5.ts")).has_value());
+
+    // master + media + 3 segments = 5 warmed members.
+    EXPECT_EQ(r.membersWarmed, 5);
+    EXPECT_EQ(r.membersFailed, 0);
+}
+
+TEST_F(WarmVideoSectionTest, WarmsWholeVideoWhenNoWindow) {
+    const std::string media =
+        "#EXTM3U\n#EXT-X-TARGETDURATION:2\n"
+        "#EXTINF:2.0,\na0.ts\n#EXTINF:2.0,\na1.ts\n#EXTINF:2.0,\na2.ts\n"
+        "#EXT-X-ENDLIST\n";
+    http_->setResponse(url("v.m3u8"), okBody(bytesOf(media)));
+    for (int i = 0; i < 3; i++)
+        http_->setResponse(url("a" + std::to_string(i) + ".ts"),
+                           okBody(makeData(16, static_cast<uint8_t>(i))));
+
+    auto store = makeStore();
+    // No window (defaults) → whole video.
+    auto r = cache_->warmVideoSection(*store, url("v.m3u8"));
+    EXPECT_EQ(r.format, "hls");
+    EXPECT_TRUE(store->read(url("a0.ts")).has_value());
+    EXPECT_TRUE(store->read(url("a1.ts")).has_value());
+    EXPECT_TRUE(store->read(url("a2.ts")).has_value());
+    EXPECT_EQ(r.membersWarmed, 4);  // manifest + 3 segments
+}
+
+TEST_F(WarmVideoSectionTest, WarmsHlsInitAndKeysOnce) {
+    const std::string media =
+        "#EXTM3U\n#EXT-X-TARGETDURATION:2\n"
+        "#EXT-X-MAP:URI=\"init.mp4\"\n"
+        "#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n"
+        "#EXTINF:2.0,\ne0.m4s\n"
+        "#EXTINF:2.0,\ne1.m4s\n"
+        "#EXT-X-ENDLIST\n";
+    http_->setResponse(url("enc.m3u8"), okBody(bytesOf(media)));
+    http_->setResponse(url("init.mp4"), okBody(makeData(48)));
+    http_->setResponse(url("key.bin"), okBody(makeData(16, 200)));
+    http_->setResponse(url("e0.m4s"), okBody(makeData(20, 1)));
+    http_->setResponse(url("e1.m4s"), okBody(makeData(20, 2)));
+
+    auto store = makeStore();
+    auto r = cache_->warmVideoSection(*store, url("enc.m3u8"), 0.0, 10.0);
+
+    EXPECT_TRUE(store->read(url("init.mp4")).has_value());
+    EXPECT_TRUE(store->read(url("key.bin")).has_value());
+    EXPECT_TRUE(store->read(url("e0.m4s")).has_value());
+    EXPECT_TRUE(store->read(url("e1.m4s")).has_value());
+    // The shared key is fetched exactly once for both segments.
+    EXPECT_EQ(http_->getRequestCount(url("key.bin")), 1);
+    // manifest + init + key + 2 segments = 5.
+    EXPECT_EQ(r.membersWarmed, 5);
+}
+
+TEST_F(WarmVideoSectionTest, WarmsHlsByteRangeSegments) {
+    // Single backing file sliced by EXT-X-BYTERANGE.
+    const std::string media =
+        "#EXTM3U\n#EXT-X-TARGETDURATION:2\n"
+        "#EXTINF:2.0,\n#EXT-X-BYTERANGE:100@0\nall.ts\n"
+        "#EXTINF:2.0,\n#EXT-X-BYTERANGE:100@100\nall.ts\n"
+        "#EXT-X-ENDLIST\n";
+    http_->setResponse(url("br.m3u8"), okBody(bytesOf(media)));
+    http_->setRangeResponse(url("all.ts"), makeData(200));
+
+    auto store = makeStore();
+    auto r = cache_->warmVideoSection(*store, url("br.m3u8"), 0.0, 1.0);
+    EXPECT_TRUE(r.error.empty());
+    // Only the first byte-range slice [0,100) is in the [0s,1s) window.
+    MemberByteRange first{0, 100, true};
+    EXPECT_TRUE(store->read(url("all.ts"), first).has_value());
+}
+
+TEST_F(WarmVideoSectionTest, WarmsDashSecondsWindow) {
+    const std::string mpd =
+        "<?xml version=\"1.0\"?>\n"
+        "<MPD mediaPresentationDuration=\"PT12S\" type=\"static\">\n"
+        "  <Period>\n"
+        "    <AdaptationSet contentType=\"video\" mimeType=\"video/mp4\">\n"
+        "      <SegmentTemplate media=\"seg-$Number$.m4s\" "
+        "initialization=\"init.m4s\" startNumber=\"1\" duration=\"2000\" "
+        "timescale=\"1000\"/>\n"
+        "      <Representation id=\"v0\" bandwidth=\"800000\" width=\"640\" "
+        "height=\"360\" codecs=\"avc1\"/>\n"
+        "      <Representation id=\"v1\" bandwidth=\"2400000\" width=\"1280\" "
+        "height=\"720\" codecs=\"avc1\"/>\n"
+        "    </AdaptationSet>\n"
+        "  </Period>\n"
+        "</MPD>\n";
+    http_->setResponse(url("manifest.mpd"), okBody(bytesOf(mpd)));
+    http_->setResponse(url("init.m4s"), okBody(makeData(40)));
+    for (int i = 1; i <= 6; i++)
+        http_->setResponse(url("seg-" + std::to_string(i) + ".m4s"),
+                           okBody(makeData(24, static_cast<uint8_t>(i))));
+
+    auto store = makeStore();
+    // [0s, 5s): startTimes 0,2,4 → segments 1,2,3.
+    auto r = cache_->warmVideoSection(*store, url("manifest.mpd"), 0.0, 5.0);
+
+    EXPECT_EQ(r.format, "dash");
+    EXPECT_TRUE(r.error.empty());
+    EXPECT_TRUE(store->read(url("init.m4s")).has_value());
+    EXPECT_TRUE(store->read(url("seg-1.m4s")).has_value());
+    EXPECT_TRUE(store->read(url("seg-2.m4s")).has_value());
+    EXPECT_TRUE(store->read(url("seg-3.m4s")).has_value());
+    EXPECT_FALSE(store->read(url("seg-4.m4s")).has_value());
+    // manifest + init + 3 segments = 5.
+    EXPECT_EQ(r.membersWarmed, 5);
+}
+
+TEST_F(WarmVideoSectionTest, SoftMissOnUnreachableManifest) {
+    // No response registered → manifest fetch fails → soft miss, no throw.
+    auto store = makeStore();
+    auto r = cache_->warmVideoSection(*store, url("missing.m3u8"), 0.0, 5.0);
+    EXPECT_TRUE(r.error.empty());
+    EXPECT_EQ(r.membersWarmed, 0);
+    EXPECT_EQ(r.membersFailed, 0);
+}
+
+TEST_F(WarmVideoSectionTest, BestEffortCountsFailedSegments) {
+    const std::string media =
+        "#EXTM3U\n#EXT-X-TARGETDURATION:2\n"
+        "#EXTINF:2.0,\nok.ts\n#EXTINF:2.0,\nbad.ts\n"
+        "#EXT-X-ENDLIST\n";
+    http_->setResponse(url("p.m3u8"), okBody(bytesOf(media)));
+    http_->setResponse(url("ok.ts"), okBody(makeData(10)));
+    // bad.ts has no registered response → its fetchThrough fails.
+
+    auto store = makeStore();
+    auto r = cache_->warmVideoSection(*store, url("p.m3u8"), 0.0, 10.0);
+    EXPECT_TRUE(r.error.empty());
+    EXPECT_TRUE(store->read(url("ok.ts")).has_value());
+    EXPECT_FALSE(store->read(url("bad.ts")).has_value());
+    EXPECT_EQ(r.membersFailed, 1);
+    EXPECT_EQ(r.membersWarmed, 2);  // manifest + ok.ts
+}

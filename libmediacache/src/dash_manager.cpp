@@ -303,6 +303,7 @@ DashManifest DashManager::parseManifest(const std::string& mpdXml, const std::st
         else if (tag.name == "SegmentTemplate" && !tag.isClosing && currentAdaptationSet && !inRepresentation) {
             auto& st = currentAdaptationSet->segmentTemplate;
             st.media = tag.attr("media");
+            st.initialization = tag.attr("initialization");
             st.startNumber = tag.attrInt("startNumber", 1);
             st.timescale = tag.attrInt("timescale", 1);
             st.duration = tag.attrInt("duration", 0);
@@ -369,6 +370,35 @@ std::vector<DashSegment> DashManager::getSegments(const DashManifest& manifest,
     }
 
     return segments;
+}
+
+// ── getInitializationUrl ────────────────────────────────────────────
+
+std::string DashManager::getInitializationUrl(const DashManifest& manifest,
+                                              const std::string& representationId,
+                                              const std::string& baseUrl) const {
+    for (const auto& period : manifest.periods) {
+        for (const auto& as : period.adaptationSets) {
+            for (const auto& rep : as.representations) {
+                if (rep.id != representationId) continue;
+                const std::string& tmpl = as.segmentTemplate.initialization;
+                if (tmpl.empty()) return "";
+                std::string sub = tmpl;
+                for (;;) {
+                    auto pos = sub.find("$RepresentationID$");
+                    if (pos == std::string::npos) break;
+                    sub.replace(pos, 18, rep.id);
+                }
+                for (;;) {
+                    auto pos = sub.find("$Bandwidth$");
+                    if (pos == std::string::npos) break;
+                    sub.replace(pos, 11, std::to_string(rep.bandwidth));
+                }
+                return resolveUrl(baseUrl, sub);
+            }
+        }
+    }
+    return "";
 }
 
 }  // namespace mediacache

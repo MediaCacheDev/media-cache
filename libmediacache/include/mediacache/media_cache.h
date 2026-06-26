@@ -306,6 +306,41 @@ public:
      */
     std::unique_ptr<VideoMemberStore> createVideoMemberStore(
         VideoMemberStoreConfig config);
+
+    /** Outcome of {@link warmVideoSection}. `error` is empty on success. */
+    struct WarmSectionResult {
+        std::string parentKey;   // single composite entry the members live under
+        std::string format;      // "hls" | "dash" | "" (unresolved)
+        int membersWarmed = 0;   // segments/keys/init successfully materialised
+        int membersFailed = 0;   // members that failed to fetch (best-effort)
+        std::string error;       // non-empty only on a hard failure
+    };
+
+    /**
+     * Warm a **time section** of an HLS/DASH video into a single composite entry
+     * via `store`. The native mirror of the web `get()/prefetch()` composite
+     * path (`packages/media-cache/src/video/manifest-plan.ts`):
+     *
+     *   1. fetch+cache the master manifest as a member (`note()`s the parent key);
+     *   2. detect HLS vs DASH (content-type → extension);
+     *   3. pick the highest-bitrate variant/representation and fetch its media
+     *      playlist (HLS) — the cache never plays, it only materialises members;
+     *   4. window the variant's segments to `[fromSec, toSec)` (boundaries snap
+     *      outward to whole segments; `fromSec < 0` / `toSec <= fromSec` warms
+     *      the whole video), always including the init/map segment and each
+     *      distinct AES key once;
+     *   5. `fetchThrough` every planned member into `store` (honours strategy +
+     *      signed-URL re-sign; best-effort — a single bad member is counted in
+     *      `membersFailed`, not fatal).
+     *
+     * The bytes never leave native: a later player or `get({ range })` for the
+     * same video reuses these members. Returns a soft result (no `error`, zero
+     * members) when `manifestUrl` is not a reachable HLS/DASH manifest.
+     */
+    WarmSectionResult warmVideoSection(VideoMemberStore& store,
+                                       const std::string& manifestUrl,
+                                       double fromSec = -1.0,
+                                       double toSec = -1.0);
     CacheIndex& index();
     DownloadManager& downloadManager();
     BlockingReader& blockingReader();

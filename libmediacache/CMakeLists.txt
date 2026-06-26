@@ -114,6 +114,7 @@ if(MC_BUILD_TESTS)
         tests/test_signed_url_session.cpp
         tests/test_video_member_store.cpp
         tests/test_video_member_capi.cpp
+        tests/test_warm_video_section.cpp
         tests/test_get_range.cpp
         tests/test_tee_buffer.cpp
         tests/test_download_dedup.cpp
