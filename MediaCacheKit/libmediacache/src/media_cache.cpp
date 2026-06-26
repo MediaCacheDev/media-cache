@@ -788,8 +788,79 @@ std::unique_ptr<VideoMemberStore> MediaCache::createVideoMemberStore(
     if (!config.resolveSignedUrl) {
         config.resolveSignedUrl = config_.resolveSignedUrl;
     }
-    return std::make_unique<VideoMemberStore>(*composite_, *store_, config_.http,
-                                              std::move(config));
+    auto store = std::make_unique<VideoMemberStore>(*composite_, *store_,
+                                                    config_.http, config);
+    // Stamp the parent entry's request defaults when its first member lands —
+    // the native mirror of the web composite `onParent` hook. Capture a copy of
+    // the config so the lambda owns the values independent of the store.
+    store->setOnParentEstablished(
+        [this, cfg = config](const std::string& parentKey,
+                             const std::string& url) {
+            applyVideoParentEntry(parentKey, url, cfg);
+        });
+    return store;
+}
+
+void MediaCache::applyVideoParentEntry(const std::string& parentKey,
+                                       const std::string& url,
+                                       const VideoMemberStoreConfig& config) {
+    if (parentKey.empty()) return;
+    auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::system_clock::now().time_since_epoch())
+                   .count();
+
+    if (!index_->has(parentKey)) {
+        CacheEntry entry;
+        entry.key = parentKey;
+        entry.url = url;
+        entry.createdAt = now;
+        entry.lastAccessedAt = now;
+        index_->put(entry);
+    }
+    auto entry = index_->get(parentKey);
+    if (!entry.has_value()) return;
+
+    // Reuse the exact get()/stream() persisted-defaults path so the parent
+    // entry obeys the same 3-tier inheritance (resolveFetchContext fills any
+    // field left unset here from the cache config at fetch time).
+    GetOptions opts;
+    // The member store always carries a concrete strategy (it gates reads/
+    // writes), so persist it explicitly on the entry.
+    opts.strategy = config.strategy;
+    opts.strategySet = true;
+    if (config.prioritySet) {
+        opts.priority = config.priority;
+        opts.prioritySet = true;
+    }
+    opts.tags = config.tags;
+    opts.pinned = config.pinned;
+    opts.retry = config.retry;
+    opts.credentials = config.credentials;
+    opts.ignoreServerHeadersTri = config.ignoreServerHeadersTri;
+    opts.includeQueryString = config.includeQueryString ? 1 : 0;
+    opts.headers = config.headers;
+
+    // TTL: per-call > cache default (only when no expiry set yet) — mirrors
+    // makeStreamingSession.
+    if (config.ttl != kTtlUnset) {
+        entry->expiresAt = config.ttl > 0 ? now + config.ttl * 1000
+                                          : (config.ttl == 0 ? now : 0);
+    } else if (config_.defaultTTL != kTtlUnset && entry->expiresAt == 0) {
+        entry->expiresAt =
+            config_.defaultTTL > 0 ? now + config_.defaultTTL * 1000 : 0;
+    }
+
+    applyRequestDefaultsToEntry(*entry, opts);
+
+    // Mark the manifest format so listings can tell HLS/DASH apart. Eviction
+    // granularity stays web-only for the member-store path: native composite
+    // coverage is RangeStore-backed (no per-chunk index rows), so the web
+    // chunk/video aggregate distinction doesn't translate here.
+    if (entry->chunkType.empty()) {
+        entry->chunkType = config.format.empty() ? "composite" : config.format;
+    }
+
+    index_->put(*entry);
 }
 namespace {
 enum class WarmKind { Hls, Dash, Unknown };

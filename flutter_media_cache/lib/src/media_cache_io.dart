@@ -1469,6 +1469,10 @@ class MediaCache {
     Pointer<Pointer<Utf8>> hvArr = nullptr;
     Pointer<Utf8> storagePtr = nullptr;
     Pointer<Utf8> formatPtr = nullptr;
+    final tagPtrs = <Pointer<Utf8>>[];
+    Pointer<Pointer<Utf8>> tagArr = nullptr;
+    Pointer<Utf8> credentialsPtr = nullptr;
+    Pointer<Utf8> retryJsonPtr = nullptr;
     try {
       cfgPtr.ref.strategy = config.strategy.value;
       cfgPtr.ref.manifestTtlSec = config.manifestTtl ?? -1;
@@ -1499,15 +1503,44 @@ class MediaCache {
       cfgPtr.ref.format = formatPtr;
       cfgPtr.ref.resolveSignedUrl = nullptr; // inherit cache-level resolver
       cfgPtr.ref.resolveSignedUrlCtx = nullptr;
+      // Parent-entry request defaults.
+      cfgPtr.ref.ttlSec = (config.ttl != null && config.ttl! > 0) ? config.ttl! : -1;
+      final tags = config.tags;
+      if (tags.isNotEmpty) {
+        tagArr = calloc<Pointer<Utf8>>(tags.length);
+        for (int i = 0; i < tags.length; i++) {
+          final tp = tags[i].toNativeUtf8();
+          tagPtrs.add(tp);
+          tagArr[i] = tp;
+        }
+      }
+      cfgPtr.ref.tags = tagArr;
+      cfgPtr.ref.tagCount = tags.length;
+      cfgPtr.ref.pinned = config.pinned ? 1 : 0;
+      cfgPtr.ref.priority = config.priority?.value ?? -1;
+      cfgPtr.ref.prioritySet = config.priority != null ? 1 : 0;
+      credentialsPtr =
+          config.credentials == null ? nullptr : config.credentials!.toNativeUtf8();
+      cfgPtr.ref.credentials = credentialsPtr;
+      cfgPtr.ref.ignoreServerHeaders =
+          config.ignoreServerHeaders == true ? 1 : -1;
+      retryJsonPtr = config.retry == null
+          ? nullptr
+          : jsonEncode(config.retry!.toJson()).toNativeUtf8();
+      cfgPtr.ref.retryConfigJson = retryJsonPtr;
       final vms = create(_native, cfgPtr);
       return VideoMemberStore.native(this, vms);
     } finally {
       for (final p in hkPtrs) calloc.free(p);
       for (final p in hvPtrs) calloc.free(p);
+      for (final p in tagPtrs) calloc.free(p);
       if (hkArr != nullptr) calloc.free(hkArr);
       if (hvArr != nullptr) calloc.free(hvArr);
+      if (tagArr != nullptr) calloc.free(tagArr);
       if (storagePtr != nullptr) calloc.free(storagePtr);
       if (formatPtr != nullptr) calloc.free(formatPtr);
+      if (credentialsPtr != nullptr) calloc.free(credentialsPtr);
+      if (retryJsonPtr != nullptr) calloc.free(retryJsonPtr);
       calloc.free(cfgPtr);
     }
   }

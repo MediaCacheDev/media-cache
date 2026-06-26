@@ -1683,6 +1683,13 @@ class MediaCache private constructor(nativePtr: Long) {
             config.storageMode,
             config.segmentSize,
             config.format,
+            config.ttl ?: -1L,
+            config.tags.toTypedArray(),
+            if (config.pinned) 1 else 0,
+            config.priority?.value ?: -1,
+            config.credentials,
+            config.ignoreServerHeaders?.let { if (it) 1 else 0 } ?: -1,
+            config.retry?.toJsonString(),
         )
         return VideoMemberStore(storePtr)
     }
@@ -1904,6 +1911,13 @@ class MediaCache private constructor(nativePtr: Long) {
                 config.storageMode,
                 config.segmentSize,
                 config.format,
+                config.ttl ?: -1L,
+                config.tags.toTypedArray(),
+                if (config.pinned) 1 else 0,
+                config.priority?.value ?: -1,
+                config.credentials,
+                config.ignoreServerHeaders?.let { if (it) 1 else 0 } ?: -1,
+                config.retry?.toJsonString(),
             )
             return VideoMemberDataSourceFactory(VideoMemberStore(storePtr))
         }
@@ -2006,6 +2020,24 @@ data class VideoMemberStoreConfig(
     /** "hls" | "dash" | null (informational). */
     val format: String? = null,
     val resolveSignedUrl: SignedUrlResolver? = null,
+    // ── Parent-entry request defaults (mirror GetOptions) ──────────────
+    // Applied to the single parent cache entry the first time a member lands,
+    // so the video obeys the same TTL / tag / pin / priority / retry /
+    // credentials rules as get(). Same 3-tier inheritance.
+    /** Parent-entry TTL in seconds; null = inherit the cache default. */
+    val ttl: Long? = null,
+    /** Tags stamped on the parent entry. */
+    val tags: List<String> = emptyList(),
+    /** Pin the parent entry — survives eviction sweeps (offline downloads). */
+    val pinned: Boolean = false,
+    /** Download priority for the parent entry; null = inherit. */
+    val priority: DownloadPriority? = null,
+    /** Credentials mode ("include" | "omit" | "same-origin"); null = inherit. */
+    val credentials: String? = null,
+    /** Ignore server cache-control headers; null = inherit. */
+    val ignoreServerHeaders: Boolean? = null,
+    /** Per-video retry override; null = inherit the cache policy. */
+    val retry: RetryConfig? = null,
 )
 
 /** Outcome of [MediaCache.warmVideoSection]: per-class member tallies. */

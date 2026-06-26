@@ -302,6 +302,65 @@ TEST_F(WarmVideoSectionTest, WarmsDashSecondsWindow) {
     EXPECT_EQ(r.membersWarmed, 5);
 }
 
+TEST_F(WarmVideoSectionTest, ParentEntryGetsRequestDefaults) {
+    const std::string media =
+        "#EXTM3U\n#EXT-X-TARGETDURATION:2\n"
+        "#EXTINF:2.0,\ns0.ts\n#EXT-X-ENDLIST\n";
+    http_->setResponse(url("v.m3u8"), okBody(bytesOf(media)));
+    http_->setResponse(url("s0.ts"), okBody(makeData(16)));
+
+    // Full composite/CacheRequestOptions surface on the member store.
+    VideoMemberStoreConfig cfg;
+    cfg.pinned = true;
+    cfg.tags = {"show:42", "season:1"};
+    cfg.priority = DownloadPriority::High;
+    cfg.prioritySet = true;
+    cfg.ttl = 3600;
+    cfg.format = "hls";
+    auto store = cache_->createVideoMemberStore(std::move(cfg));
+
+    auto r = cache_->warmVideoSection(*store, url("v.m3u8"));
+    ASSERT_FALSE(r.parentKey.empty());
+
+    // The parent entry must carry the configured request defaults.
+    auto meta = cache_->getMetadata(r.parentKey);
+    ASSERT_TRUE(meta.has_value());
+    EXPECT_TRUE(meta->pinned);
+    EXPECT_EQ(meta->tags,
+              (std::vector<std::string>{"show:42", "season:1"}));
+    EXPECT_EQ(meta->priority, static_cast<int>(DownloadPriority::High));
+    EXPECT_GT(meta->expiresAt, 0);
+    EXPECT_EQ(meta->chunkType, "hls");
+}
+
+TEST_F(WarmVideoSectionTest, ParentEntryDefaultsToHighestStrategyPersist) {
+    const std::string media =
+        "#EXTM3U\n#EXT-X-TARGETDURATION:2\n"
+        "#EXTINF:2.0,\ns0.ts\n#EXT-X-ENDLIST\n";
+    http_->setResponse(url("v2.m3u8"), okBody(bytesOf(media)));
+    http_->setResponse(url("s0.ts"), okBody(makeData(16)));
+
+    VideoMemberStoreConfig cfg;
+    cfg.strategy = CacheStrategy::NetworkFirst;
+    auto store = cache_->createVideoMemberStore(std::move(cfg));
+    auto r = cache_->warmVideoSection(*store, url("v2.m3u8"));
+    ASSERT_FALSE(r.parentKey.empty());
+
+    auto meta = cache_->getMetadata(r.parentKey);
+    ASSERT_TRUE(meta.has_value());
+    // Strategy is always persisted on the parent (it gates member reads/writes).
+    EXPECT_EQ(meta->strategy, static_cast<int>(CacheStrategy::NetworkFirst));
+}
+
+TEST_F(WarmVideoSectionTest, ParentEntryNotCreatedOnSoftMiss) {
+    // Unreachable manifest → no member materialised → no parent index entry.
+    auto store = makeStore();
+    auto r = cache_->warmVideoSection(*store, url("missing2.m3u8"));
+    if (!r.parentKey.empty()) {
+        EXPECT_FALSE(cache_->getMetadata(r.parentKey).has_value());
+    }
+}
+
 TEST_F(WarmVideoSectionTest, SoftMissOnUnreachableManifest) {
     // No response registered → manifest fetch fails → soft miss, no throw.
     auto store = makeStore();

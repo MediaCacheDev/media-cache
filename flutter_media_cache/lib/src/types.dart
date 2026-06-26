@@ -1044,6 +1044,31 @@ class VideoMemberStoreConfig {
   /// `"hls"` | `"dash"` | `null` (informational).
   final String? format;
 
+  // ── Parent-entry request defaults (mirror CacheRequestOptions) ───────
+  // Applied to the single parent cache entry the first time a member lands, so
+  // the video obeys the same TTL / tag / pin / priority / retry / credentials
+  // rules as `get`. Same 3-tier inheritance (per-call > entry > cache config).
+  /// Parent-entry TTL (s); `null` = inherit the cache default.
+  final int? ttl;
+
+  /// Tags stamped on the parent entry.
+  final List<String> tags;
+
+  /// Pin the parent entry — survives eviction sweeps (offline downloads).
+  final bool pinned;
+
+  /// Download priority for the parent entry; `null` = inherit.
+  final DownloadPriority? priority;
+
+  /// Credentials mode (`"include"` | `"omit"` | `"same-origin"`); `null` = inherit.
+  final String? credentials;
+
+  /// Ignore server cache-control headers; `null` = inherit.
+  final bool? ignoreServerHeaders;
+
+  /// Per-video retry override; `null` = inherit the cache policy.
+  final RetryConfig? retry;
+
   const VideoMemberStoreConfig({
     this.strategy = CacheStrategy.cacheFirst,
     this.manifestTtl,
@@ -1054,6 +1079,13 @@ class VideoMemberStoreConfig {
     this.storageMode,
     this.segmentSize = 0,
     this.format,
+    this.ttl,
+    this.tags = const [],
+    this.pinned = false,
+    this.priority,
+    this.credentials,
+    this.ignoreServerHeaders,
+    this.retry,
   });
 }
 

@@ -4505,6 +4505,24 @@ already powers HLS/DASH playback under the hood (the players stream through a
 `VideoMemberStore`). For adaptive video you don't need to touch it directly — the
 native players use the store automatically.
 
+**Parent-entry option parity.** The per-video `VideoMemberStoreConfig`
+(`createVideoMemberStore` / `videoMemberDataSourceFactory`) accepts the **same**
+base request-option bucket as the web `cache.composite()` / `CompositeOptions`,
+on **every** platform — JS core, C++/C-API, Swift, Kotlin, and all three hybrid
+frameworks (React Native, Flutter, Ionic/Capacitor): `ttl`, `tags`, `pinned`,
+`priority`, `credentials`, `ignoreServerHeaders`, `retry` (plus the composite
+knobs `manifestTtl`/`segmentTtl`/`keyTtl`, `headers`, `includeQueryString`,
+`storageMode`, `segmentSize`, `format`, and `strategy`). Natively these land on
+the **single parent cache entry** the first time a member is written (so an
+offline download survives eviction via `pinned`, expires via `ttl`, is grouped
+via `tags`, etc.), and they follow the same **3-tier inheritance** as `get()`:
+per-call value → cache-level config default → built-in default. Two
+`CompositeOptions` fields stay **web-only** on the native stores —
+`evictionGranularity` (native composite members are tracked by `RangeStore`
+coverage, not per-chunk index rows, so a parent-level granularity has nothing to
+aggregate) and `version` (not persisted on the native parent entry). Use the
+imperative streaming/`get()` path if you need those on native.
+
 A **direct** `cache.composite(parentKey)` and `cache.createVideoMemberStore()`
 binding is now also exposed on the hybrid frameworks' *native* side
 (**React Native, Flutter, Ionic/Capacitor**) for using composite entries as a

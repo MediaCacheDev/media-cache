@@ -299,6 +299,16 @@ export function serializeVideoMemberStoreConfig(
   }
   if (c.storageMode) bundle.storageMode = c.storageMode;
   if (c.format) bundle.format = c.format;
+  // Parent-entry request defaults (mirror serializeNativeOpts).
+  bundle.ttl = c.ttl ?? -1;
+  if (c.tags && c.tags.length > 0) bundle.tags = c.tags;
+  if (c.pinned != null) bundle.pinned = c.pinned;
+  if (c.priority) bundle.priority = PRIORITY_MAP[c.priority];
+  if (c.credentials) bundle.credentials = c.credentials;
+  if (c.ignoreServerHeaders != null) {
+    bundle.ignoreServerHeaders = c.ignoreServerHeaders;
+  }
+  if (c.retry) bundle.retryConfigJson = JSON.stringify(c.retry);
   return bundle;
 }
 

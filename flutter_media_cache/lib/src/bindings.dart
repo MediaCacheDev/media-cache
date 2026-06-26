@@ -601,6 +601,22 @@ final class McVideoMemberConfig extends Struct {
   external Pointer<Utf8> format;
   external Pointer<NativeFunction<McResolveSignedUrlNative>> resolveSignedUrl;
   external Pointer<Void> resolveSignedUrlCtx;
+  // Parent-entry request defaults (must mirror mc_video_member_config_t order).
+  @Int64()
+  external int ttlSec;
+  external Pointer<Pointer<Utf8>> tags;
+  @Int32()
+  external int tagCount;
+  @Int32()
+  external int pinned;
+  @Int32()
+  external int priority;
+  @Int32()
+  external int prioritySet;
+  external Pointer<Utf8> credentials;
+  @Int32()
+  external int ignoreServerHeaders;
+  external Pointer<Utf8> retryConfigJson;
 }
 
 typedef McVideoMemberCreateNative = Pointer<Void> Function(

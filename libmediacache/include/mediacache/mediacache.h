@@ -586,6 +586,21 @@ typedef struct {
     // or a negative value to signal "no signed URL".
     int64_t (*resolve_signed_url)(const char* key, char* url_out, int url_out_size, void* ctx);
     void* resolve_signed_url_ctx;
+
+    // ── Parent-entry request defaults (mirror mc_get_options_t) ─────────
+    // Applied to the single parent CacheEntry when the first member lands, so
+    // the video obeys the same TTL / tag / pin / priority / retry / credentials
+    // rules as mc_get(). Inheritance is the same 3-tier model (per-call > entry
+    // > cache config). Leave a field at its zero/unset value to inherit.
+    int64_t ttl_sec;            // parent-entry TTL; -1 = inherit cache default
+    const char** tags;          // tags stamped on the parent entry
+    int tag_count;
+    int pinned;                 // 0/1 — pin the parent entry (survives eviction)
+    int priority;               // DownloadPriority 0..3, or <0 = unset
+    int priority_set;           // explicit-set flag (see mc_get_options_t)
+    const char* credentials;    // "include" | "omit" | "same-origin" | NULL
+    int ignore_server_headers;  // tristate: -1 unset, 0 false, 1 true
+    const char* retry_config_json;  // partial retry override (JSON) or NULL
 } mc_video_member_config_t;
 
 // Create / destroy a per-video member store bound to `cache`. Returns NULL on

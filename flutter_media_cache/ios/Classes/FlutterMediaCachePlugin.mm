@@ -720,6 +720,43 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 if ([fmt isKindOfClass:[NSString class]] && fmt.length > 0)
                     cfg.format = std::string(fmt.UTF8String);
             }
+            // Parent-entry request defaults.
+            {
+                int64_t t = llArg(args, @"ttl");
+                cfg.ttl = t > 0 ? t : -1;
+            }
+            {
+                NSArray *tags = [args[@"tags"] isKindOfClass:[NSArray class]] ? args[@"tags"] : @[];
+                for (id tag in tags) {
+                    if ([tag isKindOfClass:[NSString class]])
+                        cfg.tags.emplace_back([tag UTF8String]);
+                }
+            }
+            cfg.pinned = intArg(args, @"pinned", 0) != 0;
+            {
+                int p = intArg(args, @"priority", -1);
+                if (p >= 0 && p <= 3) {
+                    cfg.priority = static_cast<mediacache::DownloadPriority>(p);
+                    cfg.prioritySet = true;
+                }
+            }
+            {
+                NSString *cred = args[@"credentials"];
+                if ([cred isKindOfClass:[NSString class]] && cred.length > 0)
+                    cfg.credentials = std::string(cred.UTF8String);
+            }
+            cfg.ignoreServerHeadersTri = (intArg(args, @"ignoreServerHeaders", -1) > 0) ? 1 : -1;
+            {
+                NSString *retryJson = args[@"retryConfigJson"];
+                if ([retryJson isKindOfClass:[NSString class]] && retryJson.length > 0) {
+                    mediacache::RetryPolicy merged = cache->retryPolicy();
+                    if (mediacache::parseRetryPolicyJson(
+                            std::string_view([retryJson UTF8String], retryJson.length),
+                            merged)) {
+                        cfg.retry = merged;
+                    }
+                }
+            }
             auto* boxed = new std::unique_ptr<mediacache::VideoMemberStore>(
                 cache->createVideoMemberStore(std::move(cfg)));
             result(@(reinterpret_cast<intptr_t>(boxed)));

@@ -1992,6 +1992,25 @@ public struct VideoMemberStoreConfig: Sendable {
     /// "hls" | "dash" | nil (informational).
     public var format: String?
     public var resolveSignedUrl: SignedUrlResolver?
+    // ── Parent-entry request defaults (mirror GetOptions) ──────────────
+    // Applied to the single parent cache entry the first time a member lands,
+    // so the video obeys the same TTL / tag / pin / priority / retry /
+    // credentials rules as `get`. Same 3-tier inheritance (per-call > entry >
+    // cache config).
+    /// Parent-entry TTL in seconds; nil = inherit the cache default.
+    public var ttl: Int64?
+    /// Tags stamped on the parent entry.
+    public var tags: [String]
+    /// Pin the parent entry — survives eviction sweeps (offline downloads).
+    public var pinned: Bool
+    /// Download priority for the parent entry; nil = inherit.
+    public var priority: DownloadPriority?
+    /// Credentials mode ("include" | "omit" | "same-origin"); nil = inherit.
+    public var credentials: String?
+    /// Ignore server cache-control headers; nil = inherit.
+    public var ignoreServerHeaders: Bool?
+    /// Per-video retry override; nil = inherit the cache policy.
+    public var retry: RetryConfig?
 
     public init(
         strategy: CacheStrategy = .cacheFirst,
@@ -2003,7 +2022,14 @@ public struct VideoMemberStoreConfig: Sendable {
         storageMode: String? = nil,
         segmentSize: Int64 = 0,
         format: String? = nil,
-        resolveSignedUrl: SignedUrlResolver? = nil
+        resolveSignedUrl: SignedUrlResolver? = nil,
+        ttl: Int64? = nil,
+        tags: [String] = [],
+        pinned: Bool = false,
+        priority: DownloadPriority? = nil,
+        credentials: String? = nil,
+        ignoreServerHeaders: Bool? = nil,
+        retry: RetryConfig? = nil
     ) {
         self.strategy = strategy
         self.manifestTtl = manifestTtl
@@ -2015,6 +2041,13 @@ public struct VideoMemberStoreConfig: Sendable {
         self.segmentSize = segmentSize
         self.format = format
         self.resolveSignedUrl = resolveSignedUrl
+        self.ttl = ttl
+        self.tags = tags
+        self.pinned = pinned
+        self.priority = priority
+        self.credentials = credentials
+        self.ignoreServerHeaders = ignoreServerHeaders
+        self.retry = retry
     }
 }
 
@@ -2114,6 +2147,13 @@ extension MediaCache {
         mc.storageMode = config.storageMode
         mc.segmentSize = config.segmentSize
         mc.format = config.format
+        mc.ttl = config.ttl ?? -1
+        mc.tags = config.tags
+        mc.pinned = config.pinned
+        mc.priority = config.priority?.rawValue ?? -1
+        mc.credentials = config.credentials
+        mc.ignoreServerHeaders = (config.ignoreServerHeaders == true) ? 1 : -1
+        mc.retryConfigJson = config.retry?.toJsonString()
         if let resolver = config.resolveSignedUrl {
             mc.resolveSignedUrl = { key in bridgeAsyncResolver(resolver, key: key) }
         }

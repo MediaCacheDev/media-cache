@@ -1069,6 +1069,25 @@ toNativeListener(MCEventHandler handler) {
         }
         cfg.segmentSize = config.segmentSize;
         if (config.format) cfg.format = config.format.UTF8String;
+        // Parent-entry request defaults (mirror MCGetOptions).
+        cfg.ttl = config.ttl > 0 ? config.ttl : -1;
+        for (NSString *tag in config.tags) {
+            cfg.tags.emplace_back(tag.UTF8String);
+        }
+        cfg.pinned = config.pinned;
+        if (config.priority >= 0 && config.priority <= 3) {
+            cfg.priority = static_cast<mediacache::DownloadPriority>(config.priority);
+            cfg.prioritySet = true;
+        }
+        if (config.credentials) cfg.credentials = config.credentials.UTF8String;
+        cfg.ignoreServerHeadersTri = (config.ignoreServerHeaders != 0) ? 1 : -1;
+        if (config.retryConfigJson.length > 0) {
+            mediacache::RetryPolicy merged = _cache->retryPolicy();
+            if (mediacache::parseRetryPolicyJson(
+                    std::string(config.retryConfigJson.UTF8String), merged)) {
+                cfg.retry = merged;
+            }
+        }
         if (config.resolveSignedUrl) {
             MCSignedUrlResolverBlock block = [config.resolveSignedUrl copy];
             cfg.resolveSignedUrl =

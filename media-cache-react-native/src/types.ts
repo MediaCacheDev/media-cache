@@ -435,6 +435,24 @@ export interface VideoMemberStoreConfig {
   segmentSize?: number;
   /** Manifest format (`'hls'` | `'dash'` | `''`), informational. */
   format?: string;
+  // ── Parent-entry request defaults (mirror CacheRequestOptions) ───────
+  // Applied to the single parent cache entry the first time a member lands, so
+  // the video obeys the same TTL / tag / pin / priority / retry / credentials
+  // rules as `get`. Same 3-tier inheritance (per-call > entry > cache config).
+  /** Parent-entry TTL (s); omitted = inherit the cache default. */
+  ttl?: number;
+  /** Tags stamped on the parent entry. */
+  tags?: string[];
+  /** Pin the parent entry — survives eviction sweeps (offline downloads). */
+  pinned?: boolean;
+  /** Download priority for the parent entry; omitted = inherit. */
+  priority?: DownloadPriority;
+  /** Credentials mode; omitted = inherit. */
+  credentials?: 'include' | 'omit' | 'same-origin';
+  /** Ignore server cache-control headers; omitted = inherit. */
+  ignoreServerHeaders?: boolean;
+  /** Per-video retry override; omitted = inherit the cache policy. */
+  retry?: RetryConfig;
   /**
    * Resolve a fresh signed URL for a member's logical key. Unlike `get()`'s
    * resolver (which resolves in JS *before* the native fetch), this resolver

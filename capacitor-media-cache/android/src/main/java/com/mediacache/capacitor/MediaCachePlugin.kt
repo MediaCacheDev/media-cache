@@ -564,6 +564,15 @@ class MediaCachePlugin : Plugin() {
                 storageMode = if (cfg.has("storageMode")) cfg.getString("storageMode") else null,
                 segmentSize = cfg.optLong("segmentSize", 0L),
                 format = if (cfg.has("format")) cfg.getString("format") else null,
+                ttl = if (cfg.has("ttl")) cfg.optLong("ttl") else null,
+                tags = cfg.optJSONArray("tags")?.let { arr ->
+                    (0 until arr.length()).map { arr.getString(it) }
+                } ?: emptyList(),
+                pinned = cfg.optBoolean("pinned", false),
+                priority = if (cfg.has("priority")) mapPriority(cfg.optString("priority", "normal")) else null,
+                credentials = if (cfg.has("credentials")) cfg.getString("credentials") else null,
+                ignoreServerHeaders = if (cfg.has("ignoreServerHeaders")) cfg.optBoolean("ignoreServerHeaders") else null,
+                retry = parseRetryConfig(cfg.optJSONObject("retry")),
             ),
         )
         val storeId = "vms-${videoStoreNextId++}"

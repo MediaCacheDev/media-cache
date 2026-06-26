@@ -781,6 +781,22 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     segmentSize = if (config.hasKey("segmentSize")) config.getDouble("segmentSize").toLong() else 0L,
                     format = if (config.hasKey("format")) config.getString("format") else null,
                     resolveSignedUrl = resolver,
+                    ttl = if (config.hasKey("ttl")) config.getDouble("ttl").toLong().takeIf { it > 0 } else null,
+                    tags = if (config.hasKey("tags")) {
+                        config.getArray("tags")?.let { arr ->
+                            (0 until arr.size()).mapNotNull { arr.getString(it) }
+                        } ?: emptyList()
+                    } else emptyList(),
+                    pinned = if (config.hasKey("pinned")) config.getBoolean("pinned") else false,
+                    priority = if (config.hasKey("priority")) {
+                        val p = config.getInt("priority")
+                        com.mediacache.DownloadPriority.entries.firstOrNull { it.value == p }
+                    } else null,
+                    credentials = if (config.hasKey("credentials")) config.getString("credentials") else null,
+                    ignoreServerHeaders = if (config.hasKey("ignoreServerHeaders")) config.getBoolean("ignoreServerHeaders") else null,
+                    retry = if (config.hasKey("retryConfigJson")) {
+                        config.getString("retryConfigJson")?.let { com.mediacache.RetryConfig.fromJsonString(it) }
+                    } else null,
                 )
 
                 val store = cache.createVideoMemberStore(vmsConfig)

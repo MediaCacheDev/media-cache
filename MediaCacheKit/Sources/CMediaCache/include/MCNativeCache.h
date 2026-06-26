@@ -192,6 +192,25 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 @property (nonatomic, copy, nullable) NSString *format;
 /// Per-store signed-URL resolver. Nil → inherit the cache-level resolver.
 @property (nonatomic, copy, nullable) MCSignedUrlResolverBlock resolveSignedUrl;
+
+// ── Parent-entry request defaults (mirror MCGetOptions) ───────────────
+// Applied to the single parent CacheEntry when the first member lands, so the
+// video obeys the same TTL / tag / pin / priority / retry / credentials rules
+// as a get(). Same 3-tier inheritance (per-call > entry > cache config).
+/// Parent-entry TTL in seconds; -1 (or 0) = inherit the cache default.
+@property (nonatomic) int64_t ttl;
+/// Tags stamped on the parent entry.
+@property (nonatomic, copy, nullable) NSArray<NSString *> *tags;
+/// Pin the parent entry — survives eviction sweeps (offline downloads).
+@property (nonatomic) BOOL pinned;
+/// DownloadPriority raw value 0..3, or <0 = unset.
+@property (nonatomic) int32_t priority;
+/// Credentials mode ("include" | "omit" | "same-origin") or nil.
+@property (nonatomic, copy, nullable) NSString *credentials;
+/// Tristate ignore-server-headers: -1 unset, 0 false, 1 true.
+@property (nonatomic) int32_t ignoreServerHeaders;
+/// Partial retry-policy override as a JSON string, or nil.
+@property (nonatomic, copy, nullable) NSString *retryConfigJson;
 @end
 
 /// Member kinds — drive per-class TTL. Match C++ `mediacache::MemberKind`.

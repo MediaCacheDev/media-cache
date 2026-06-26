@@ -4,11 +4,13 @@
 #include <mediacache/signed_url_session.h>
 #include <mediacache/platform_http.h>
 #include <mediacache/strategy_engine.h>  // CacheStrategy, SignedUrlResolver
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace mediacache {
 
@@ -71,6 +73,28 @@ struct VideoMemberStoreConfig {
     int64_t segmentSize = 0;
     /** Manifest format ("hls" | "dash" | ""), informational. */
     std::string format;
+
+    // ── Parent-entry request defaults ──────────────────────────────────
+    // Mirror the web composite/CacheRequestOptions surface: applied to the
+    // single parent CacheEntry when the first member is materialised, so the
+    // video obeys the same TTL / tag / pin / priority / retry / credentials
+    // rules as a get()/stream() entry. Inheritance is the same 3-tier model
+    // (per-call > entry > cache config) resolved by the strategy engine.
+    /** Parent-entry TTL in seconds; kTtlUnset (-1) = inherit cache default. */
+    int64_t ttl = -1;
+    /** Tags stamped on the parent entry (empty = unset). */
+    std::vector<std::string> tags;
+    /** Pin the parent entry — survives eviction sweeps (offline downloads). */
+    bool pinned = false;
+    /** Download priority for the parent entry; honoured only when `prioritySet`. */
+    DownloadPriority priority = DownloadPriority::Normal;
+    bool prioritySet = false;
+    /** Per-video retry override (nullopt = inherit cache policy). */
+    std::optional<RetryPolicy> retry;
+    /** Credentials mode ("include" | "omit" | "same-origin"); empty = unset. */
+    std::string credentials;
+    /** Tristate ignore-server-headers: -1 unset, 0 false, 1 true. */
+    int ignoreServerHeadersTri = -1;
 };
 
 class VideoMemberStore {
@@ -133,6 +157,18 @@ public:
     /** Drop any cached signed URL for `url` so the next sign re-resolves. */
     void invalidateSignedUrl(const std::string& url);
 
+    /**
+     * Callback fired once, when the first member is materialised under the
+     * parent key — the native mirror of the web composite `onParent` hook. Set
+     * by {@link MediaCache::createVideoMemberStore} to upsert + apply the
+     * parent CacheEntry's request defaults (TTL/tags/pin/priority/retry/…).
+     * Args: `(parentKey, masterUrl)`.
+     */
+    void setOnParentEstablished(
+        std::function<void(const std::string&, const std::string&)> cb) {
+        onParentEstablished_ = std::move(cb);
+    }
+
 private:
     // Sidecar-backed signed-URL store: a lazily-hydrated in-memory map written
     // through to `${parentKey}:signed-urls` (via RangeStore::metadataPath), with
@@ -170,6 +206,9 @@ private:
     std::string masterManifestUrl_;
     std::string parentKey_;
     bool storageModeSet_ = false;
+    bool parentRegistered_ = false;
+    std::function<void(const std::string&, const std::string&)>
+        onParentEstablished_;
 
     SidecarSignedUrlStore urlStore_;
     SignedUrlSession urlSession_;

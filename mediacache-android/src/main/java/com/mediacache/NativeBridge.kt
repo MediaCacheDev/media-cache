@@ -329,7 +329,9 @@ object NativeBridge {
         manifestTtl: Long, segmentTtl: Long, keyTtl: Long,
         headerKeys: Array<String>, headerValues: Array<String>,
         includeQueryString: Int, storageMode: String?, segmentSize: Long,
-        format: String?
+        format: String?, ttl: Long, tags: Array<String>, pinned: Int,
+        priority: Int, credentials: String?, ignoreServerHeaders: Int,
+        retryConfigJson: String?
     ): Long
     external fun destroyVideoMemberStore(storePtr: Long)
     external fun videoMemberNote(storePtr: Long, url: String, isManifest: Boolean)

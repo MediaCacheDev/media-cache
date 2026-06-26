@@ -386,6 +386,16 @@ private:
         const std::string& key, const std::string& url, StreamingConfig config,
         int64_t& outPrefetchBytes, int64_t& outPrefetchSeconds);
 
+    // Upsert + stamp the parent CacheEntry for a VideoMemberStore when its
+    // first member is materialised — the native mirror of the web composite
+    // `onParent` hook. Applies the config's request defaults (TTL/tags/pin/
+    // priority/retry/credentials/headers/strategy) through the same
+    // `applyRequestDefaultsToEntry` path get()/stream() use, so the video obeys
+    // the 3-tier (per-call > entry > cache config) inheritance model.
+    void applyVideoParentEntry(const std::string& parentKey,
+                               const std::string& url,
+                               const VideoMemberStoreConfig& config);
+
     // Shared put helpers (used by both `put()` and `putFromPath()`).
     std::string resolvePutKey(const std::string& urlOrEmpty,
                               const GetOptions& opts);

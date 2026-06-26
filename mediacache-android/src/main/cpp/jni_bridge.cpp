@@ -1650,7 +1650,9 @@ Java_com_mediacache_NativeBridge_createVideoMemberStore(
         jlong manifestTtl, jlong segmentTtl, jlong keyTtl,
         jobjectArray headerKeys, jobjectArray headerValues,
         jint includeQueryString, jstring storageMode, jlong segmentSize,
-        jstring format) {
+        jstring format, jlong ttl, jobjectArray tags, jint pinned,
+        jint priority, jstring credentials, jint ignoreServerHeaders,
+        jstring retryConfigJson) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
     auto* cache = toCache(ptr);
     mediacache::VideoMemberStoreConfig cfg;
@@ -1666,6 +1668,32 @@ Java_com_mediacache_NativeBridge_createVideoMemberStore(
     }
     cfg.segmentSize = segmentSize;
     if (format) cfg.format = jstringToString(env, format);
+
+    // Parent-entry request defaults (mirror the get path).
+    cfg.ttl = ttl > 0 ? ttl : -1;
+    if (tags) {
+        int tagCount = env->GetArrayLength(tags);
+        for (int i = 0; i < tagCount; ++i) {
+            auto jTag = (jstring)env->GetObjectArrayElement(tags, i);
+            if (jTag) cfg.tags.push_back(jstringToString(env, jTag));
+        }
+    }
+    cfg.pinned = pinned != 0;
+    if (priority >= 0 && priority <= 3) {
+        cfg.priority = static_cast<mediacache::DownloadPriority>(priority);
+        cfg.prioritySet = true;
+    }
+    if (credentials) cfg.credentials = jstringToString(env, credentials);
+    cfg.ignoreServerHeadersTri = (ignoreServerHeaders != 0) ? 1 : -1;
+    if (retryConfigJson) {
+        auto js = jstringToString(env, retryConfigJson);
+        if (!js.empty()) {
+            mediacache::RetryPolicy merged = cache->retryPolicy();
+            if (mediacache::parseRetryPolicyJson(std::string_view(js), merged)) {
+                cfg.retry = merged;
+            }
+        }
+    }
 
     jobject globalResolver = nullptr;
     if (resolver) {

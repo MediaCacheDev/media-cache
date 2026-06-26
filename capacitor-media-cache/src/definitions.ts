@@ -744,6 +744,24 @@ export interface VideoMemberStoreConfig {
   segmentSize?: number;
   /** `'hls'` | `'dash'` | undefined (informational). */
   format?: string;
+  // ── Parent-entry request defaults (mirror CacheRequestOptions) ───────
+  // Applied to the single parent cache entry the first time a member lands, so
+  // the video obeys the same TTL / tag / pin / priority / retry / credentials
+  // rules as `get`. Same 3-tier inheritance (per-call > entry > cache config).
+  /** Parent-entry TTL (s); omitted = inherit the cache default. */
+  ttl?: number;
+  /** Tags stamped on the parent entry. */
+  tags?: string[];
+  /** Pin the parent entry — survives eviction sweeps (offline downloads). */
+  pinned?: boolean;
+  /** Download priority for the parent entry; omitted = inherit. */
+  priority?: DownloadPriority;
+  /** Credentials mode; omitted = inherit. */
+  credentials?: 'include' | 'omit' | 'same-origin';
+  /** Ignore server cache-control headers; omitted = inherit. */
+  ignoreServerHeaders?: boolean;
+  /** Per-video retry override; omitted = inherit the cache policy. */
+  retry?: RetryConfig;
 }
 
 export interface SyncResult {

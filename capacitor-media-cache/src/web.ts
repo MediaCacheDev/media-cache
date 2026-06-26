@@ -1226,6 +1226,15 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
         keyTtl: cfg.keyTtl,
         storageMode: cfg.storageMode,
         segmentSize: cfg.segmentSize,
+        // Parent-entry request defaults — the JS-core applies these to the
+        // parent composite entry via its `onParent` hook (full inheritance).
+        ttl: cfg.ttl,
+        tags: cfg.tags,
+        pinned: cfg.pinned,
+        priority: cfg.priority as any,
+        credentials: cfg.credentials,
+        ignoreServerHeaders: cfg.ignoreServerHeaders,
+        retry: cfg.retry as any,
       },
     });
     const storeId = this.genId('vms');

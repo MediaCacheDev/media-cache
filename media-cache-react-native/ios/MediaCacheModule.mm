@@ -1573,6 +1573,43 @@ RCT_EXPORT_METHOD(createVideoMemberStore:(double)instanceId
                         std::string([headerValues[i] UTF8String]);
                 }
             }
+            // Parent-entry request defaults (mirror the get() options bundle).
+            if (config[@"ttl"]) {
+                int64_t t = [config[@"ttl"] longLongValue];
+                cfg.ttl = t > 0 ? t : -1;
+            }
+            NSArray *tags = config[@"tags"];
+            if ([tags isKindOfClass:[NSArray class]]) {
+                for (id tag in tags) {
+                    if ([tag isKindOfClass:[NSString class]]) {
+                        cfg.tags.emplace_back([tag UTF8String]);
+                    }
+                }
+            }
+            if (config[@"pinned"]) cfg.pinned = [config[@"pinned"] boolValue];
+            if (config[@"priority"]) {
+                int p = [config[@"priority"] intValue];
+                if (p >= 0 && p <= 3) {
+                    cfg.priority = static_cast<mediacache::DownloadPriority>(p);
+                    cfg.prioritySet = true;
+                }
+            }
+            if ([config[@"credentials"] isKindOfClass:[NSString class]]) {
+                cfg.credentials = [config[@"credentials"] UTF8String];
+            }
+            if (config[@"ignoreServerHeaders"]) {
+                cfg.ignoreServerHeadersTri =
+                    [config[@"ignoreServerHeaders"] boolValue] ? 1 : -1;
+            }
+            NSString *vmsRetryJson = config[@"retryConfigJson"];
+            if ([vmsRetryJson isKindOfClass:[NSString class]] && vmsRetryJson.length > 0) {
+                mediacache::RetryPolicy merged = cache->retryPolicy();
+                if (mediacache::parseRetryPolicyJson(
+                        std::string_view([vmsRetryJson UTF8String], vmsRetryJson.length),
+                        merged)) {
+                    cfg.retry = merged;
+                }
+            }
 
             // Reserve the id BEFORE building the resolver so the round-trip
             // event can carry it (the resolver only fires after creation).

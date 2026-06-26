@@ -1687,6 +1687,14 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         config.storageMode = cfg["storageMode"] as? String
         config.segmentSize = (cfg["segmentSize"] as? NSNumber)?.int64Value ?? 0
         config.format = cfg["format"] as? String
+        // Parent-entry request defaults (mirror the get() options mapping).
+        config.ttl = (cfg["ttl"] as? NSNumber)?.int64Value
+        if let tags = cfg["tags"] as? [String] { config.tags = tags }
+        config.pinned = cfg["pinned"] as? Bool ?? false
+        if let p = cfg["priority"] as? String { config.priority = mapPriority(p) }
+        config.credentials = cfg["credentials"] as? String
+        config.ignoreServerHeaders = cfg["ignoreServerHeaders"] as? Bool
+        config.retry = parseRetryConfig(cfg["retry"])
         // Resolver inherits the cache-level resolver (per-store JS resolvers are
         // a documented follow-up on the Capacitor bridge).
         let store = cache.createVideoMemberStore(config)

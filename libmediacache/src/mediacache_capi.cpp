@@ -1069,6 +1069,33 @@ mc_video_member_t mc_video_member_create(mc_cache_t cache,
     // else: cfg.resolveSignedUrl left empty — MediaCache::createVideoMemberStore
     // inherits the cache-level resolver.
 
+    // Parent-entry request defaults (mirror optsFromC / mc_get). `ttl_sec`:
+    // -1 or 0 (zero-init) → inherit the cache default; >0 → seconds. (A
+    // 0-second "expire immediately" TTL is meaningless for a video store, so we
+    // reuse 0 as the zero-init-safe "unset" sentinel.)
+    cfg.ttl = config->ttl_sec > 0 ? config->ttl_sec : kTtlUnset;
+    for (int i = 0; i < config->tag_count && config->tags; ++i) {
+        if (config->tags[i]) cfg.tags.emplace_back(config->tags[i]);
+    }
+    cfg.pinned = config->pinned != 0;
+    if (config->priority >= 0 && config->priority <= 3) {
+        cfg.priority = intToPriority(config->priority);
+        cfg.prioritySet = true;
+    } else {
+        cfg.prioritySet = (config->priority_set != 0);
+    }
+    if (config->credentials && *config->credentials) {
+        cfg.credentials = config->credentials;
+    }
+    // Tristate mirror (zero-init safe): 0 → unset, like optsFromC.
+    cfg.ignoreServerHeadersTri = (config->ignore_server_headers != 0) ? 1 : -1;
+    if (config->retry_config_json && *config->retry_config_json) {
+        RetryPolicy merged = cast(cache)->retryPolicy();
+        if (parseRetryPolicyJsonC(config->retry_config_json, merged)) {
+            cfg.retry = merged;
+        }
+    }
+
     auto* wrapper = new VideoMemberWrapper{
         cast(cache)->createVideoMemberStore(std::move(cfg))};
     return static_cast<mc_video_member_t>(wrapper);

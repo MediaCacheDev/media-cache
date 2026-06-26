@@ -869,6 +869,16 @@ class MediaCacheChannel {
       'storageMode': config.storageMode,
       'segmentSize': config.segmentSize,
       'format': config.format,
+      'ttl': config.ttl ?? -1,
+      'tags': config.tags,
+      'pinned': config.pinned ? 1 : 0,
+      'priority': config.priority?.value ?? -1,
+      'credentials': config.credentials,
+      'ignoreServerHeaders': config.ignoreServerHeaders == null
+          ? -1
+          : (config.ignoreServerHeaders! ? 1 : 0),
+      'retryConfigJson':
+          config.retry == null ? null : jsonEncode(config.retry!.toJson()),
     }) ?? 0;
   }
 

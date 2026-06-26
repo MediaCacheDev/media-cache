@@ -153,6 +153,16 @@ void VideoMemberStore::write(const std::string& url, const uint8_t* data,
     if (!shouldWriteCache_ || parentKey_.empty()) return;
     composite_.writeMember(parentKey_, memberId(url, range), data, len,
                            ttlFor(kind));
+    // First materialised member registers + stamps the parent CacheEntry with
+    // the configured request defaults — the native mirror of web `onParent`.
+    if (!parentRegistered_) {
+        parentRegistered_ = true;
+        if (onParentEstablished_) {
+            onParentEstablished_(
+                parentKey_,
+                masterManifestUrl_.empty() ? url : masterManifestUrl_);
+        }
+    }
 }
 
 std::vector<uint8_t> VideoMemberStore::fetchThrough(

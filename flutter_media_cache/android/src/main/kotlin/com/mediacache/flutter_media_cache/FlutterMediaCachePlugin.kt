@@ -450,7 +450,14 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.argument<Int>("includeQueryString") ?: 0,
                         call.argument<String>("storageMode"),
                         call.argument<Number>("segmentSize")?.toLong() ?: 0L,
-                        call.argument<String>("format"))
+                        call.argument<String>("format"),
+                        call.argument<Number>("ttl")?.toLong() ?: -1L,
+                        call.argument<List<String>>("tags")?.toTypedArray() ?: emptyArray(),
+                        call.argument<Int>("pinned") ?: 0,
+                        call.argument<Int>("priority") ?: -1,
+                        call.argument<String>("credentials"),
+                        call.argument<Int>("ignoreServerHeaders") ?: -1,
+                        call.argument<String>("retryConfigJson"))
                     result.success(storePtr)
                 }
                 "destroyVideoMemberStore" -> {
