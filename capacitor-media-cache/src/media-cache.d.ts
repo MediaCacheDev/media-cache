@@ -4,6 +4,37 @@ declare module 'media-cache' {
     constructor(opts?: any);
   }
   /**
+   * JS-core per-video member store — the same class that backs the hls.js /
+   * dash.js / Shaka adapters. The Capacitor web plugin materialises one of
+   * these for `createVideoMemberStore` so web reaches true parity with the
+   * native (Android / iOS) control-plane. Loose `any` typing mirrors the rest
+   * of this hand-written ambient surface.
+   */
+  export class VideoMemberStore {
+    constructor(config: {
+      cache: any;
+      format?: 'hls' | 'dash';
+      options?: any;
+    });
+    readonly parentKey: string | null;
+    note(url: string, isManifest: boolean): void;
+    memberId(url: string, range?: { start: number; end?: number }): string;
+    read(url: string, range?: { start: number; end?: number }): Promise<ArrayBuffer | null>;
+    write(
+      url: string,
+      data: ArrayBuffer,
+      kind: string,
+      range?: { start: number; end?: number },
+    ): Promise<void>;
+    fetchThrough(
+      url: string,
+      kind: string,
+      opts?: { range?: { start: number; end?: number } },
+    ): Promise<ArrayBuffer>;
+    signUrl(url: string, forceRefresh?: boolean): Promise<string>;
+    invalidateSignedUrl(url: string): void;
+  }
+  /**
    * Resolve the cache key for `(url, options)` using the JS core's
    * canonical resolver. Mirrors the public surface from
    * `packages/media-cache/src/cache-key.ts` — explicit `cacheKey`

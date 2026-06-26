@@ -111,6 +111,8 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   private caches = new Map<string, any>();
   private cacheStorages = new Map<string, WebStorageAdapter>();
   private sessions = new Map<string, any>();
+  /** JS-core VideoMemberStore instances, by storeId (web ↔ native parity). */
+  private videoStores = new Map<string, { cacheId: string; store: any }>();
   private players = new Map<string, PlayerState>();
   private eventCancellers = new Map<string, () => void>();
   private listenerCaches = new Map<string, string>();
@@ -275,6 +277,9 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   async destroy(options: { cacheId: string }): Promise<void> {
     const cache = this.getCache(options.cacheId);
     this.cleanupListenersForCache(options.cacheId);
+    for (const [storeId, entry] of this.videoStores) {
+      if (entry.cacheId === options.cacheId) this.videoStores.delete(storeId);
+    }
     if (cache.destroy) cache.destroy();
     this.caches.delete(options.cacheId);
     this.cacheStorages.delete(options.cacheId);
@@ -1109,28 +1114,158 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     await cache.composite(options.parentKey).members().evict(options.memberId);
   }
 
-  // ── VideoMemberStore (native-only control-plane) ──────────────────────
+  // ── VideoMemberStore (per-video control-plane; JS-core delegation) ─────
   //
   // The per-video member store is the native players' control-plane (AVPlayer /
-  // ExoPlayer feed through it). On web, HLS/DASH is handled by the JS adapters
-  // (hls.js / Shaka) over the composite cache, so a standalone VideoMemberStore
-  // isn't materialised — use `composite()` + the adapters instead.
-  private static readonly VMS_WEB_MSG =
-    'VideoMemberStore is native-only (Android/iOS). On web, use cache.composite() ' +
-    'with the hls.js / Shaka adapters for adaptive streaming.';
+  // ExoPlayer feed through it). On web there is no native player, but the JS
+  // core ships the *same* `VideoMemberStore` (it backs the hls.js / dash.js /
+  // Shaka adapters), so we materialise a real instance here for true web↔native
+  // parity — the bytes-cross-the-bridge concern is moot on web (everything is
+  // already in-process). Signed-URL resolution inherits the cache-level
+  // resolver passed to `create()`.
 
-  async createVideoMemberStore(): Promise<{ storeId: string }> {
-    throw new Error(MediaCacheWeb.VMS_WEB_MSG);
+  private getVideoStore(storeId: string): any {
+    const entry = this.videoStores.get(storeId);
+    if (!entry) throw new Error(`VideoMemberStore not found: ${storeId}`);
+    return entry.store;
   }
-  async destroyVideoMemberStore(): Promise<void> { /* no-op: never created on web */ }
-  async videoMemberNote(): Promise<void> { throw new Error(MediaCacheWeb.VMS_WEB_MSG); }
-  async videoMemberParentKey(): Promise<{ parentKey: string }> { throw new Error(MediaCacheWeb.VMS_WEB_MSG); }
-  async videoMemberId(): Promise<{ memberId: string }> { throw new Error(MediaCacheWeb.VMS_WEB_MSG); }
-  async videoMemberRead(): Promise<{ data: string | null }> { throw new Error(MediaCacheWeb.VMS_WEB_MSG); }
-  async videoMemberWrite(): Promise<void> { throw new Error(MediaCacheWeb.VMS_WEB_MSG); }
-  async videoMemberFetchThrough(): Promise<{ data: string }> { throw new Error(MediaCacheWeb.VMS_WEB_MSG); }
-  async videoMemberSignUrl(): Promise<{ url: string }> { throw new Error(MediaCacheWeb.VMS_WEB_MSG); }
-  async videoMemberInvalidateSignedUrl(): Promise<void> { throw new Error(MediaCacheWeb.VMS_WEB_MSG); }
+
+  private static memberRange(
+    rangeStart?: number,
+    rangeEnd?: number,
+  ): { start: number; end?: number } | undefined {
+    if (rangeStart == null || rangeStart < 0) return undefined;
+    return rangeEnd != null && rangeEnd > rangeStart
+      ? { start: rangeStart, end: rangeEnd }
+      : { start: rangeStart };
+  }
+
+  async createVideoMemberStore(options: {
+    cacheId: string;
+    config?: import('./definitions').VideoMemberStoreConfig;
+  }): Promise<{ storeId: string }> {
+    const cache = this.getCache(options.cacheId);
+    const { VideoMemberStore } = await import('media-cache');
+    const cfg = options.config ?? {};
+    const store = new VideoMemberStore({
+      cache,
+      format: cfg.format === 'hls' || cfg.format === 'dash' ? cfg.format : undefined,
+      options: {
+        strategy: mapStrategy(cfg.strategy) as any,
+        headers: cfg.headers,
+        includeQueryString: cfg.includeQueryString,
+        manifestTtl: cfg.manifestTtl,
+        segmentTtl: cfg.segmentTtl,
+        keyTtl: cfg.keyTtl,
+        storageMode: cfg.storageMode,
+        segmentSize: cfg.segmentSize,
+      },
+    });
+    const storeId = this.genId('vms');
+    this.videoStores.set(storeId, { cacheId: options.cacheId, store });
+    return { storeId };
+  }
+
+  async destroyVideoMemberStore(options: { cacheId: string; storeId: string }): Promise<void> {
+    // No native handle to release — the store is GC'd once dropped.
+    this.videoStores.delete(options.storeId);
+  }
+
+  async videoMemberNote(options: {
+    cacheId: string;
+    storeId: string;
+    url: string;
+    isManifest?: boolean;
+  }): Promise<void> {
+    this.getVideoStore(options.storeId).note(options.url, options.isManifest ?? false);
+  }
+
+  async videoMemberParentKey(options: {
+    cacheId: string;
+    storeId: string;
+  }): Promise<{ parentKey: string }> {
+    return { parentKey: this.getVideoStore(options.storeId).parentKey ?? '' };
+  }
+
+  async videoMemberId(options: {
+    cacheId: string;
+    storeId: string;
+    url: string;
+    rangeStart?: number;
+    rangeEnd?: number;
+  }): Promise<{ memberId: string }> {
+    const range = MediaCacheWeb.memberRange(options.rangeStart, options.rangeEnd);
+    return { memberId: this.getVideoStore(options.storeId).memberId(options.url, range) };
+  }
+
+  async videoMemberRead(options: {
+    cacheId: string;
+    storeId: string;
+    url: string;
+    rangeStart?: number;
+    rangeEnd?: number;
+  }): Promise<{ data: string | null }> {
+    const range = MediaCacheWeb.memberRange(options.rangeStart, options.rangeEnd);
+    const buf: ArrayBuffer | null = await this.getVideoStore(options.storeId).read(options.url, range);
+    return { data: buf ? arrayBufferToBase64(buf) : null };
+  }
+
+  async videoMemberWrite(options: {
+    cacheId: string;
+    storeId: string;
+    url: string;
+    data: string;
+    kind?: import('./definitions').MemberKind;
+    rangeStart?: number;
+    rangeEnd?: number;
+  }): Promise<void> {
+    const range = MediaCacheWeb.memberRange(options.rangeStart, options.rangeEnd);
+    const bytes = base64ToBytes(options.data ?? '');
+    await this.getVideoStore(options.storeId).write(
+      options.url,
+      bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+      options.kind ?? 'segment',
+      range,
+    );
+  }
+
+  async videoMemberFetchThrough(options: {
+    cacheId: string;
+    storeId: string;
+    url: string;
+    kind?: import('./definitions').MemberKind;
+    rangeStart?: number;
+    rangeEnd?: number;
+  }): Promise<{ data: string }> {
+    const range = MediaCacheWeb.memberRange(options.rangeStart, options.rangeEnd);
+    const buf: ArrayBuffer = await this.getVideoStore(options.storeId).fetchThrough(
+      options.url,
+      options.kind ?? 'segment',
+      { range },
+    );
+    return { data: arrayBufferToBase64(buf) };
+  }
+
+  async videoMemberSignUrl(options: {
+    cacheId: string;
+    storeId: string;
+    url: string;
+    forceRefresh?: boolean;
+  }): Promise<{ url: string }> {
+    const url: string = await this.getVideoStore(options.storeId).signUrl(
+      options.url,
+      options.forceRefresh ?? false,
+    );
+    return { url };
+  }
+
+  async videoMemberInvalidateSignedUrl(options: {
+    cacheId: string;
+    storeId: string;
+    url: string;
+  }): Promise<void> {
+    this.getVideoStore(options.storeId).invalidateSignedUrl(options.url);
+  }
 
   private getCache(cacheId: string): any {
     const cache = this.caches.get(cacheId);

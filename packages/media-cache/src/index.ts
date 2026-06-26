@@ -55,6 +55,13 @@ export type { SegmentTeeConfig } from "./segment-tee.js";
 export { fetchRange, fetchRanges, probeRangeSupport } from "./range-fetch.js";
 export type { RangeFetchResult } from "./range-fetch.js";
 
+export { VideoMemberStore } from "./video/video-member-store.js";
+export type {
+  VideoMemberStoreConfig,
+  MemberKind,
+  MemberByteRange,
+} from "./video/video-member-store.js";
+
 export { createCacheStore, subscribeKeyThrottled } from "./state-store.js";
 export type {
   CacheStore,
