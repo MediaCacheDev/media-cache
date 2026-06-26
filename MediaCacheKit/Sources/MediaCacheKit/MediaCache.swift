@@ -1930,6 +1930,38 @@ public struct CompositeEntry {
         native.compositeEvictMember(parentKey, memberId: memberId)
     }
 
+    // MARK: Layer-1 offset chunks
+
+    /// Low-level Layer-1: write `data` at a caller-chosen byte `offset` under the
+    /// parent key (half-open slot `[offset, offset+data.count)`). Mirrors the web
+    /// `cache.composite(parent).writeChunk(offset, data)`. Unlike id-addressed
+    /// members, offsets are yours to choose — useful for tiled assets / model
+    /// shards / any "one entry, many offset-addressed chunks" layout.
+    public func writeChunk(offset: Int64, data: Data) {
+        native.compositeWriteChunk(parentKey, offset: offset, data: data)
+    }
+
+    /// Low-level Layer-1: non-blocking present-or-`nil` read of the
+    /// `[offset, offset+length)` slot (does NOT wait for an in-flight streaming
+    /// download). Mirrors the web `readChunk(offset, length)`.
+    public func readChunk(offset: Int64, length: Int64) -> Data? {
+        native.compositeReadChunk(parentKey, offset: offset, length: length)
+    }
+
+    /// Low-level Layer-1: cached byte ranges (`[start, end)`) under the parent
+    /// key. Mirrors the web `ranges()`.
+    public func ranges() -> [MediaCache.ByteRange] {
+        native.compositeGetRanges(parentKey).map {
+            MediaCache.ByteRange(start: $0.start, end: $0.end)
+        }
+    }
+
+    /// Low-level Layer-1: drop the bytes in the `[offset, offset+length)` slot
+    /// (reclaims real disk in Segmented storage). Mirrors the web `evictChunk`.
+    public func evictChunk(offset: Int64, length: Int64) {
+        native.compositeEvictChunk(parentKey, offset: offset, length: length)
+    }
+
     /// The shared byte-range member-id convention ("<url>#<start>-<end>").
     public static func byteRangeMemberId(forUrl url: String, start: Int64, end: Int64) -> String {
         MCNativeCache.compositeByteRangeMemberId(forUrl: url, start: start, end: end)

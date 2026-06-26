@@ -1130,6 +1130,56 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     await cache.composite(options.parentKey).members().evict(options.memberId);
   }
 
+  // ── Composite Layer-1 offset chunks (delegates to JS-core composite) ───
+
+  async compositeWriteChunk(options: {
+    cacheId: string;
+    key: string;
+    offset: number;
+    data: string;
+  }): Promise<void> {
+    const cache = this.getCache(options.cacheId);
+    const bytes = base64ToBytes(options.data ?? '');
+    await cache
+      .composite(options.key)
+      .writeChunk(
+        options.offset,
+        bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
+      );
+  }
+
+  async compositeReadChunk(options: {
+    cacheId: string;
+    key: string;
+    offset: number;
+    length: number;
+  }): Promise<{ data: string | null }> {
+    const cache = this.getCache(options.cacheId);
+    const buf: ArrayBuffer | null = await cache
+      .composite(options.key)
+      .readChunk(options.offset, options.length);
+    return { data: buf ? arrayBufferToBase64(buf) : null };
+  }
+
+  async compositeGetRanges(options: {
+    cacheId: string;
+    key: string;
+  }): Promise<{ ranges: ByteRange[] }> {
+    const cache = this.getCache(options.cacheId);
+    const ranges = await cache.composite(options.key).ranges();
+    return { ranges: (ranges ?? []).map((r: any) => ({ start: r.start, end: r.end })) };
+  }
+
+  async compositeEvictChunk(options: {
+    cacheId: string;
+    key: string;
+    offset: number;
+    length: number;
+  }): Promise<void> {
+    const cache = this.getCache(options.cacheId);
+    await cache.composite(options.key).evictChunk(options.offset, options.length);
+  }
+
   // ── VideoMemberStore (per-video control-plane; JS-core delegation) ─────
   //
   // The per-video member store is the native players' control-plane (AVPlayer /

@@ -152,6 +152,12 @@ export interface Spec extends TurboModule {
   compositeHasMember(instanceId: number, parentKey: string, memberId: string): Promise<boolean>;
   compositeListMembers(instanceId: number, parentKey: string): Promise<Object[]>;
   compositeEvictMember(instanceId: number, parentKey: string, memberId: string): Promise<void>;
+  // Layer-1 offset chunks (base64 bytes; `""` from read = not fully present).
+  compositeWriteChunk(instanceId: number, key: string, offset: number, dataBase64: string): Promise<void>;
+  compositeReadChunk(instanceId: number, key: string, offset: number, length: number): Promise<string>;
+  /** Flat `[start0, end0, start1, end1, …]` of cached byte ranges. */
+  compositeGetRanges(instanceId: number, key: string): Promise<number[]>;
+  compositeEvictChunk(instanceId: number, key: string, offset: number, length: number): Promise<void>;
 
   // ── Per-video member store (stateful native handle) ─────────────────
   // `config.hasResolver` arms the native→JS signed-URL resolver round-trip:

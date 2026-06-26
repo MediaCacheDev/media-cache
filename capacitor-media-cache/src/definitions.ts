@@ -944,9 +944,10 @@ export interface MediaCachePlugin {
   // `parentKey`. Control-plane verbs (`has`/`list`/`evict`, and warming via
   // `get({ range })`) keep bytes native-side; bytes only cross the bridge on
   // explicit `compositeWriteMember` / `compositeReadMember` (base64, like
-  // `put`). Layer-1 offset chunks (`writeChunk`/`readChunk`/`ranges`) are
-  // currently web + Flutter only on the framework tier — a documented
-  // follow-up for Capacitor/RN.
+  // `put`). Layer-1 offset chunks (`compositeWriteChunk`/`compositeReadChunk`/
+  // `compositeGetRanges`/`compositeEvictChunk`) are the offset-addressed mirror
+  // of the web `cache.composite(parent)` Layer-1 surface (bytes base64 like a
+  // member write).
   compositeWriteMember(options: {
     cacheId: string;
     parentKey: string;
@@ -973,6 +974,35 @@ export interface MediaCachePlugin {
     cacheId: string;
     parentKey: string;
     memberId: string;
+  }): Promise<void>;
+
+  // ── Composite Layer-1 offset chunks (opt-in byte read/write) ──────────
+  // Offset-addressed mirror of the web `cache.composite(parent)` Layer-1
+  // surface: caller-chosen byte offsets (unlike id-addressed members). `data`
+  // is base64 (like `put`/`compositeWriteMember`); for HLS/DASH prefer the
+  // members / VideoMemberStore control-plane so bytes stay native-side.
+  compositeWriteChunk(options: {
+    cacheId: string;
+    key: string;
+    offset: number;
+    /** Base64-encoded bytes. */
+    data: string;
+  }): Promise<void>;
+  compositeReadChunk(options: {
+    cacheId: string;
+    key: string;
+    offset: number;
+    length: number;
+  }): Promise<{ data: string | null }>;
+  compositeGetRanges(options: {
+    cacheId: string;
+    key: string;
+  }): Promise<{ ranges: ByteRange[] }>;
+  compositeEvictChunk(options: {
+    cacheId: string;
+    key: string;
+    offset: number;
+    length: number;
   }): Promise<void>;
 
   // ── VideoMemberStore (per-video control-plane) ────────────────────────

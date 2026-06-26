@@ -480,6 +480,36 @@ NS_SWIFT_NAME(compositeEvictMember(_:memberId:));
                                            end:(int64_t)end
 NS_SWIFT_NAME(compositeByteRangeMemberId(forUrl:start:end:));
 
+// ── Composite Layer-1 offset chunks (the native mirror of the web
+//    `composite(parentKey)` Layer-1 writeChunk/readChunk/ranges/evictChunk).
+//    Offsets are caller-chosen and operate directly on the parent key's
+//    RangeStore coverage (unlike id-addressed Layer-2 members). ──────────────
+
+/// Write `data` at caller-chosen `offset` under `key` (half-open slot
+/// `[offset, offset+data.length)`), then persist the range manifest.
+- (void)compositeWriteChunk:(NSString *)key
+                     offset:(int64_t)offset
+                       data:(NSData *)data
+NS_SWIFT_NAME(compositeWriteChunk(_:offset:data:));
+
+/// Non-blocking present-or-nil read of the `[offset, offset+length)` slot. Does
+/// NOT wait for an in-flight streaming download (matches the web `readChunk`).
+- (nullable NSData *)compositeReadChunk:(NSString *)key
+                                 offset:(int64_t)offset
+                                 length:(int64_t)length
+NS_SWIFT_NAME(compositeReadChunk(_:offset:length:));
+
+/// Cached byte ranges for `key` as `[start, end)` pairs (== bufferedRangesForKey).
+- (NSArray<MCByteRange *> *)compositeGetRanges:(NSString *)key
+NS_SWIFT_NAME(compositeGetRanges(_:));
+
+/// Drop the bytes in the `[offset, offset+length)` slot (reclaims real disk in
+/// Segmented storage), then persist the range manifest.
+- (void)compositeEvictChunk:(NSString *)key
+                     offset:(int64_t)offset
+                     length:(int64_t)length
+NS_SWIFT_NAME(compositeEvictChunk(_:offset:length:));
+
 // ── VideoMemberStore (per-video) ───────────────────────────────────────
 
 /// Build a per-video member store bound to this cache. Release it before this

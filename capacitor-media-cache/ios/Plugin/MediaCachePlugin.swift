@@ -48,6 +48,10 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "compositeHasMember", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "compositeListMembers", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "compositeEvictMember", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "compositeWriteChunk", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "compositeReadChunk", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "compositeGetRanges", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "compositeEvictChunk", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "createVideoMemberStore", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "destroyVideoMemberStore", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "videoMemberNote", returnType: CAPPluginReturnPromise),
@@ -1612,6 +1616,58 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         cache.composite(parentKey).evict(memberId: memberId)
         call.resolve()
+    }
+
+    // MARK: - Composite Layer-1 offset chunks (opt-in byte read/write)
+
+    @objc func compositeWriteChunk(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId],
+              let key = call.getString("key") else {
+            call.reject("cacheId, key required"); return
+        }
+        let data = Data(base64Encoded: call.getString("data") ?? "") ?? Data()
+        let offset = Int64(call.getInt("offset") ?? -1)
+        DispatchQueue.global(qos: .userInitiated).async {
+            cache.composite(key).writeChunk(offset: offset, data: data)
+            call.resolve()
+        }
+    }
+
+    @objc func compositeReadChunk(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId],
+              let key = call.getString("key") else {
+            call.reject("cacheId, key required"); return
+        }
+        let offset = Int64(call.getInt("offset") ?? -1)
+        let length = Int64(call.getInt("length") ?? -1)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let bytes = cache.composite(key).readChunk(offset: offset, length: length)
+            call.resolve(["data": bytes?.base64EncodedString() as Any? ?? NSNull()])
+        }
+    }
+
+    @objc func compositeGetRanges(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId],
+              let key = call.getString("key") else {
+            call.reject("cacheId, key required"); return
+        }
+        let ranges = cache.composite(key).ranges().map { r -> [String: Any] in
+            ["start": r.start, "end": r.end]
+        }
+        call.resolve(["ranges": ranges])
+    }
+
+    @objc func compositeEvictChunk(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId],
+              let key = call.getString("key") else {
+            call.reject("cacheId, key required"); return
+        }
+        let offset = Int64(call.getInt("offset") ?? -1)
+        let length = Int64(call.getInt("length") ?? -1)
+        DispatchQueue.global(qos: .userInitiated).async {
+            cache.composite(key).evictChunk(offset: offset, length: length)
+            call.resolve()
+        }
     }
 
     // MARK: - VideoMemberStore (per-video control-plane)

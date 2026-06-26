@@ -486,6 +486,61 @@ class MediaCachePlugin : Plugin() {
         call.resolve()
     }
 
+    // ── Composite Layer-1 offset chunks (opt-in byte read/write) ──────────
+
+    @PluginMethod
+    fun compositeWriteChunk(call: PluginCall) {
+        val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
+        val key = call.getString("key") ?: return call.reject("key required")
+        val offset = call.getLong("offset")?.toLong() ?: -1L
+        val data = decodeB64(call.getString("data"))
+        scope.launch(Dispatchers.IO) {
+            try {
+                cache.composite(key).writeChunk(offset, data)
+                call.resolve()
+            } catch (e: Exception) { call.reject(e.message ?: "compositeWriteChunk failed") }
+        }
+    }
+
+    @PluginMethod
+    fun compositeReadChunk(call: PluginCall) {
+        val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
+        val key = call.getString("key") ?: return call.reject("key required")
+        val offset = call.getLong("offset")?.toLong() ?: -1L
+        val length = call.getLong("length")?.toLong() ?: -1L
+        scope.launch(Dispatchers.IO) {
+            try {
+                val bytes = cache.composite(key).readChunk(offset, length)
+                call.resolve(JSObject().put("data", bytes?.let { encodeB64(it) }))
+            } catch (e: Exception) { call.reject(e.message ?: "compositeReadChunk failed") }
+        }
+    }
+
+    @PluginMethod
+    fun compositeGetRanges(call: PluginCall) {
+        val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
+        val key = call.getString("key") ?: return call.reject("key required")
+        val arr = JSArray()
+        for (r in cache.composite(key).ranges()) {
+            arr.put(JSObject().put("start", r.start).put("end", r.end))
+        }
+        call.resolve(JSObject().put("ranges", arr))
+    }
+
+    @PluginMethod
+    fun compositeEvictChunk(call: PluginCall) {
+        val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
+        val key = call.getString("key") ?: return call.reject("key required")
+        val offset = call.getLong("offset")?.toLong() ?: -1L
+        val length = call.getLong("length")?.toLong() ?: -1L
+        scope.launch(Dispatchers.IO) {
+            try {
+                cache.composite(key).evictChunk(offset, length)
+                call.resolve()
+            } catch (e: Exception) { call.reject(e.message ?: "compositeEvictChunk failed") }
+        }
+    }
+
     // ── VideoMemberStore (per-video control-plane) ────────────────────────
 
     @PluginMethod

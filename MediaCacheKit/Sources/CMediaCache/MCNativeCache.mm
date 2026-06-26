@@ -1017,6 +1017,38 @@ toNativeListener(MCEventHandler handler) {
     return [NSString stringWithUTF8String:memberId.c_str()];
 }
 
+// MARK: - Composite Layer-1 offset chunks
+
+- (void)compositeWriteChunk:(NSString *)key offset:(int64_t)offset data:(NSData *)data {
+    if (!key || !data || offset < 0 || data.length == 0) return;
+    std::string k(key.UTF8String);
+    auto& store = _cache->rangeStore();
+    store.writeRange(k, offset, static_cast<const uint8_t*>(data.bytes), data.length);
+    store.persistIndex(k);
+}
+
+- (NSData *)compositeReadChunk:(NSString *)key offset:(int64_t)offset length:(int64_t)length {
+    if (!key || offset < 0 || length <= 0) return nil;
+    // Non-blocking present-or-nil read (matches the web composite readChunk) —
+    // does NOT block on an in-flight streaming download covering the window.
+    auto bytes = _cache->rangeStore().readRange(std::string(key.UTF8String),
+                                                offset, offset + length);
+    if (!bytes) return nil;
+    return [NSData dataWithBytes:bytes->data() length:bytes->size()];
+}
+
+- (NSArray<MCByteRange *> *)compositeGetRanges:(NSString *)key {
+    return [self bufferedRangesForKey:key];
+}
+
+- (void)compositeEvictChunk:(NSString *)key offset:(int64_t)offset length:(int64_t)length {
+    if (!key || offset < 0 || length <= 0) return;
+    std::string k(key.UTF8String);
+    auto& store = _cache->rangeStore();
+    store.deleteRange(k, offset, offset + length);
+    store.persistIndex(k);
+}
+
 // MARK: - VideoMemberStore
 
 - (MCVideoMemberStore *)createVideoMemberStore:(MCVideoMemberStoreConfig *)config {

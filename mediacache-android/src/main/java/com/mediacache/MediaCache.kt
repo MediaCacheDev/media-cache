@@ -1633,6 +1633,35 @@ class MediaCache private constructor(nativePtr: Long) {
         NativeBridge.compositeEvictMember(nativePtr, parentKey, memberId)
     }
 
+    // ── Composite Layer-1 offset chunks ────────────────────────────────
+
+    internal fun compositeWriteChunk(key: String, offset: Long, data: ByteArray) {
+        checkNotDestroyed()
+        NativeBridge.compositeWriteChunk(nativePtr, key, offset, data)
+    }
+
+    internal fun compositeReadChunk(key: String, offset: Long, length: Long): ByteArray? {
+        checkNotDestroyed()
+        return NativeBridge.compositeReadChunk(nativePtr, key, offset, length)
+    }
+
+    internal fun compositeChunkRanges(key: String): List<ByteRange> {
+        checkNotDestroyed()
+        val flat = NativeBridge.compositeGetRanges(nativePtr, key)
+        val out = ArrayList<ByteRange>(flat.size / 2)
+        var i = 0
+        while (i + 1 < flat.size) {
+            out.add(ByteRange(flat[i], flat[i + 1]))
+            i += 2
+        }
+        return out
+    }
+
+    internal fun compositeEvictChunk(key: String, offset: Long, length: Long) {
+        checkNotDestroyed()
+        NativeBridge.compositeEvictChunk(nativePtr, key, offset, length)
+    }
+
     // ── VideoMemberStore (per-video) ───────────────────────────────────
 
     /**
@@ -1910,6 +1939,36 @@ class CompositeEntry internal constructor(
     fun list(): List<CompositeMemberInfo> = cache.compositeList(parentKey)
 
     fun evict(memberId: String) = cache.compositeEvict(parentKey, memberId)
+
+    // ── Layer-1 offset chunks ──────────────────────────────────────────
+
+    /**
+     * Low-level Layer-1: write [data] at a caller-chosen byte [offset]
+     * (half-open slot `[offset, offset+data.size)`). Mirrors the web
+     * `cache.composite(parent).writeChunk(offset, data)`. Unlike id-addressed
+     * members, offsets are yours to choose — useful for tiled assets / model
+     * shards / any "one entry, many offset-addressed chunks" layout.
+     */
+    fun writeChunk(offset: Long, data: ByteArray) =
+        cache.compositeWriteChunk(parentKey, offset, data)
+
+    /**
+     * Low-level Layer-1: non-blocking present-or-`null` read of the
+     * `[offset, offset+length)` slot (does NOT wait for an in-flight streaming
+     * download). Mirrors the web `readChunk(offset, length)`.
+     */
+    fun readChunk(offset: Long, length: Long): ByteArray? =
+        cache.compositeReadChunk(parentKey, offset, length)
+
+    /** Low-level Layer-1: cached byte ranges (`[start, end)`). Mirrors `ranges()`. */
+    fun ranges(): List<ByteRange> = cache.compositeChunkRanges(parentKey)
+
+    /**
+     * Low-level Layer-1: drop the bytes in the `[offset, offset+length)` slot
+     * (reclaims real disk in Segmented storage). Mirrors the web `evictChunk`.
+     */
+    fun evictChunk(offset: Long, length: Long) =
+        cache.compositeEvictChunk(parentKey, offset, length)
 
     companion object {
         /** The shared byte-range member-id convention (`"<url>#<start>-<end>"`). */

@@ -1416,6 +1416,103 @@ RCT_EXPORT_METHOD(compositeEvictMember:(double)instanceId
     });
 }
 
+// ── Composite Layer-1 offset chunks ─────────────────────────────────
+// Offset-addressed mirror of the web composite writeChunk/readChunk/ranges/
+// evictChunk — operate directly on the parent key's RangeStore coverage.
+
+RCT_EXPORT_METHOD(compositeWriteChunk:(double)instanceId
+                  key:(NSString *)key
+                  offset:(double)offset
+                  dataBase64:(NSString *)dataBase64
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (!cache) { reject(@"COMPOSITE_ERROR", @"Invalid instance", nil); return; }
+            NSData *bytes = [[NSData alloc] initWithBase64EncodedString:dataBase64
+                                                                options:NSDataBase64DecodingIgnoreUnknownCharacters];
+            if (!bytes || bytes.length == 0 || offset < 0) {
+                reject(@"COMPOSITE_INVALID", @"data base64 decoding failed / bad offset", nil);
+                return;
+            }
+            std::string k(key.UTF8String);
+            auto& store = cache->rangeStore();
+            store.writeRange(k, (int64_t)offset,
+                             static_cast<const uint8_t*>(bytes.bytes), bytes.length);
+            store.persistIndex(k);
+            resolve([NSNull null]);
+        } @catch (NSException *exception) {
+            reject(@"COMPOSITE_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+RCT_EXPORT_METHOD(compositeReadChunk:(double)instanceId
+                  key:(NSString *)key
+                  offset:(double)offset
+                  length:(double)length
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (!cache || offset < 0 || length <= 0) { resolve(@""); return; }
+            auto buf = cache->rangeStore().readRange(std::string(key.UTF8String),
+                                                     (int64_t)offset, (int64_t)offset + (int64_t)length);
+            if (!buf.has_value() || buf->empty()) { resolve(@""); return; }
+            NSData *bytes = [[NSData alloc] initWithBytesNoCopy:(void *)buf->data()
+                                                         length:buf->size()
+                                                   freeWhenDone:NO];
+            resolve([bytes base64EncodedStringWithOptions:0]);
+        } @catch (NSException *exception) {
+            reject(@"COMPOSITE_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+RCT_EXPORT_METHOD(compositeGetRanges:(double)instanceId
+                  key:(NSString *)key
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (!cache) { resolve(@[]); return; }
+            auto ranges = cache->getBufferedRanges(std::string(key.UTF8String));
+            NSMutableArray *out = [NSMutableArray arrayWithCapacity:ranges.size() * 2];
+            for (const auto& r : ranges) {
+                [out addObject:@(r.start)];
+                [out addObject:@(r.end)];
+            }
+            resolve(out);
+        } @catch (NSException *exception) {
+            reject(@"COMPOSITE_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+RCT_EXPORT_METHOD(compositeEvictChunk:(double)instanceId
+                  key:(NSString *)key
+                  offset:(double)offset
+                  length:(double)length
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (!cache || offset < 0 || length <= 0) { resolve([NSNull null]); return; }
+            std::string k(key.UTF8String);
+            auto& store = cache->rangeStore();
+            store.deleteRange(k, (int64_t)offset, (int64_t)offset + (int64_t)length);
+            store.persistIndex(k);
+            resolve([NSNull null]);
+        } @catch (NSException *exception) {
+            reject(@"COMPOSITE_ERROR", exception.reason, nil);
+        }
+    });
+}
+
 // ── Per-video member store ──────────────────────────────────────────
 
 static mediacache::VideoMemberStore* videoStoreForId(int storeId) {

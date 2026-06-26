@@ -384,6 +384,23 @@ export interface CompositeCache {
   has(memberId: string): Promise<boolean>;
   list(): Promise<CompositeMemberInfo[]>;
   evict(memberId: string): Promise<void>;
+
+  // ── Layer-1 offset chunks ──────────────────────────────────────────
+  // Low-level, offset-addressed mirror of the web `cache.composite(parent)`
+  // Layer-1 surface. Unlike id-addressed members (offsets auto-allocated), the
+  // caller chooses byte offsets — useful for tiled assets / model shards / any
+  // "one entry, many offset-addressed chunks" layout. Bytes cross the bridge
+  // (base64 on old arch); for HLS/DASH prefer the members / VideoMemberStore
+  // control-plane so bytes stay native-side.
+
+  /** Write `data` at a caller-chosen byte `offset` (`[offset, offset+len)`). */
+  writeChunk(offset: number, data: ArrayBuffer | Uint8Array): Promise<void>;
+  /** Non-blocking present-or-`null` read of `[offset, offset+length)`. */
+  readChunk(offset: number, length: number): Promise<ArrayBuffer | null>;
+  /** Cached byte ranges (`[start, end)`) under the parent key. */
+  ranges(): Promise<ByteRange[]>;
+  /** Drop the bytes in `[offset, offset+length)`. */
+  evictChunk(offset: number, length: number): Promise<void>;
 }
 
 /**
@@ -965,6 +982,13 @@ export interface NativeMediaCache {
   compositeHasMember?(instanceId: number, parentKey: string, memberId: string): Promise<boolean>;
   compositeListMembers?(instanceId: number, parentKey: string): Promise<CompositeMemberInfo[]>;
   compositeEvictMember?(instanceId: number, parentKey: string, memberId: string): Promise<void>;
+  // Layer-1 offset chunks. Optional so older native modules degrade gracefully.
+  compositeWriteChunk?(instanceId: number, key: string, offset: number, dataBase64: string): Promise<void>;
+  /** Base64 bytes of `[offset, offset+length)`, or `""` when not fully present. */
+  compositeReadChunk?(instanceId: number, key: string, offset: number, length: number): Promise<string>;
+  /** Flat `[start0, end0, start1, end1, …]` of cached byte ranges. */
+  compositeGetRanges?(instanceId: number, key: string): Promise<number[]>;
+  compositeEvictChunk?(instanceId: number, key: string, offset: number, length: number): Promise<void>;
 
   // ── Per-video member store (stateful native handle) ──
   // Optional so older native modules without the symbols degrade gracefully.

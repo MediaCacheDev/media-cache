@@ -808,6 +808,52 @@ export class MediaCache {
           await nm.compositeEvictMember(instanceId, parentKey, memberId);
         }
       },
+
+      // ── Layer-1 offset chunks ──────────────────────────────────────
+      // Bytes cross the bridge base64-encoded (no JSI fast path yet — a
+      // documented follow-up). For HLS/DASH prefer the members /
+      // VideoMemberStore control-plane so bytes stay native-side.
+      writeChunk: async (
+        offset: number,
+        data: ArrayBuffer | Uint8Array,
+      ): Promise<void> => {
+        if (!nm.compositeWriteChunk) return;
+        const u8 = data instanceof Uint8Array ? data : new Uint8Array(data);
+        await nm.compositeWriteChunk(
+          instanceId,
+          parentKey,
+          offset,
+          arrayBufferToBase64(u8),
+        );
+      },
+      readChunk: async (
+        offset: number,
+        length: number,
+      ): Promise<ArrayBuffer | null> => {
+        if (!nm.compositeReadChunk) return null;
+        const b64 = await nm.compositeReadChunk(
+          instanceId,
+          parentKey,
+          offset,
+          length,
+        );
+        if (!b64) return null;
+        return base64ToArrayBuffer(b64);
+      },
+      ranges: async (): Promise<ByteRange[]> => {
+        if (!nm.compositeGetRanges) return [];
+        const flat = await nm.compositeGetRanges(instanceId, parentKey);
+        const out: ByteRange[] = [];
+        for (let i = 0; i + 1 < flat.length; i += 2) {
+          out.push({ start: flat[i], end: flat[i + 1] });
+        }
+        return out;
+      },
+      evictChunk: async (offset: number, length: number): Promise<void> => {
+        if (nm.compositeEvictChunk) {
+          await nm.compositeEvictChunk(instanceId, parentKey, offset, length);
+        }
+      },
     };
   }
 

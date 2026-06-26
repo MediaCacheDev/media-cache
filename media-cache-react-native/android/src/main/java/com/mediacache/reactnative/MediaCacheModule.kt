@@ -651,6 +651,85 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         }
     }
 
+    // ── Composite Layer-1 offset chunks (base64 bridge) ─────────────────
+
+    @ReactMethod
+    override fun compositeWriteChunk(instanceId: Double, key: String, offset: Double, dataBase64: String, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.reject("COMPOSITE_ERROR", "Invalid instance")
+                    return@execute
+                }
+                val bytes = android.util.Base64.decode(dataBase64, android.util.Base64.DEFAULT)
+                cache.composite(key).writeChunk(offset.toLong(), bytes)
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("COMPOSITE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun compositeReadChunk(instanceId: Double, key: String, offset: Double, length: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.resolve("")
+                    return@execute
+                }
+                val bytes = cache.composite(key).readChunk(offset.toLong(), length.toLong())
+                if (bytes == null || bytes.isEmpty()) {
+                    promise.resolve("")
+                } else {
+                    promise.resolve(android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+                }
+            } catch (e: Exception) {
+                promise.reject("COMPOSITE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun compositeGetRanges(instanceId: Double, key: String, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.resolve(Arguments.createArray())
+                    return@execute
+                }
+                val out = Arguments.createArray()
+                for (r in cache.composite(key).ranges()) {
+                    out.pushDouble(r.start.toDouble())
+                    out.pushDouble(r.end.toDouble())
+                }
+                promise.resolve(out)
+            } catch (e: Exception) {
+                promise.reject("COMPOSITE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun compositeEvictChunk(instanceId: Double, key: String, offset: Double, length: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.reject("COMPOSITE_ERROR", "Invalid instance")
+                    return@execute
+                }
+                cache.composite(key).evictChunk(offset.toLong(), length.toLong())
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("COMPOSITE_ERROR", e.message, e)
+            }
+        }
+    }
+
     // ── Per-video member store ──────────────────────────────────────────
 
     /** `(rangeStart, rangeEnd)` → [ByteRange] or null when `rangeStart < 0`. */
