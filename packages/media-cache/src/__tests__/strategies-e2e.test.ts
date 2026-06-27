@@ -132,6 +132,7 @@ describe("Strategy E2E — cache-first", () => {
   });
 
   it("TTL expiry triggers re-fetch", async () => {
+    cache.destroy(); // re-open: one live cache per name+storage
     const c = createMediaCache({
       storage,
       request: fetcher,
@@ -204,6 +205,7 @@ describe("Strategy E2E — network-first", () => {
 
   it("returns revalidated when server sends 304", async () => {
     const condFetcher = conditionalFetcher('"v1"');
+    cache.destroy(); // re-open: one live cache per name+storage
     const c = createMediaCache({ storage, request: condFetcher });
 
     await c.get(URL_A, { strategy: "network-first" });
@@ -218,6 +220,7 @@ describe("Strategy E2E — network-first", () => {
   it("falls back to cache when network fails", async () => {
     await cache.get(URL_A, { strategy: "network-first" });
 
+    cache.destroy(); // re-open: one live cache per name+storage
     const failCache = createMediaCache({
       storage,
       request: failingFetcher(),
@@ -290,6 +293,7 @@ describe("Strategy E2E — network-only", () => {
 
   it("NEVER sends If-Modified-Since even when Last-Modified is stored", async () => {
     const lmFetcher = spyFetcher(BODY, { "Last-Modified": "Tue, 01 Jan 2025 00:00:00 GMT" });
+    cache.destroy(); // re-open: one live cache per name+storage
     const c = createMediaCache({ storage, request: lmFetcher });
 
     await c.get(URL_A, { strategy: "network-only" });
@@ -339,6 +343,7 @@ describe("Strategy E2E — network-only", () => {
   it("throws when network fails (no fallback to cache)", async () => {
     await cache.get(URL_A, { strategy: "network-only" });
 
+    cache.destroy(); // re-open: one live cache per name+storage
     const failCache = createMediaCache({
       storage,
       request: failingFetcher(),
@@ -437,6 +442,7 @@ describe("Strategy E2E — stale-while-revalidate", () => {
 
   it("second request (warm, stale): returns stale immediately, revalidates in background", async () => {
     const staleFetcher = spyFetcher(BODY, { "Cache-Control": "max-age=0" });
+    cache.destroy(); // re-open: one live cache per name+storage
     const staleCache = createMediaCache({ storage, request: staleFetcher });
 
     await staleCache.get(URL_A, { strategy: "stale-while-revalidate" });
@@ -472,13 +478,14 @@ describe("Strategy E2E — stale-while-revalidate", () => {
       });
     });
 
+    cache.destroy(); // re-open: one live cache per name+storage
     const c = createMediaCache({ storage, request: versionedFetcher });
 
     await c.get(URL_A, { strategy: "stale-while-revalidate" });
     await c.get(URL_A, { strategy: "stale-while-revalidate" });
 
     await vi.waitFor(async () => {
-      const data = await storage.read(URL_A);
+      const data = await storage.read("default::" + URL_A);
       expect(data!.byteLength).toBe(v2.byteLength);
     }, { timeout: 2000, interval: 50 });
 
@@ -497,6 +504,7 @@ describe("Strategy E2E — stale-while-revalidate", () => {
   it("background revalidation failure does not affect stale response", async () => {
     await cache.get(URL_A, { strategy: "stale-while-revalidate" });
 
+    cache.destroy(); // re-open: one live cache per name+storage
     const bgFailCache = createMediaCache({
       storage,
       request: failingFetcher(),
@@ -548,6 +556,7 @@ describe("Strategy E2E — cross-strategy interactions", () => {
 
   it("network-first with 304 does NOT affect network-only", async () => {
     const condFetcher = conditionalFetcher('"etag-1"');
+    cache.destroy(); // re-open: one live cache per name+storage
     const c = createMediaCache({ storage, request: condFetcher });
 
     // Warm cache via network-first

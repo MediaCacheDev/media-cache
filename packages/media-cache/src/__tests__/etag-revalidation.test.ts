@@ -334,7 +334,7 @@ describe("ETag Revalidation — 304 Handling", () => {
     expect(entry?.etag).toBe('"new-etag"');
     expect(entry?.size).toBe(BODY_V2.byteLength);
 
-    const stored = await storage.read(URL_A);
+    const stored = await storage.read("default::" + URL_A);
     expect(new Uint8Array(stored!)).toEqual(BODY_V2);
     cache.destroy();
   });
@@ -500,7 +500,7 @@ describe("ETag Revalidation — SWR outcome verification", () => {
     expect(entry?.etag).toBe('"v2"');
     expect(entry?.size).toBe(BODY_V2.byteLength);
 
-    const stored = await storage.read(URL_A);
+    const stored = await storage.read("default::" + URL_A);
     expect(new Uint8Array(stored!)).toEqual(BODY_V2);
     cache.destroy();
   });
@@ -545,7 +545,7 @@ describe("ETag Revalidation — SWR outcome verification", () => {
     const result = await cache.get(URL_A, { strategy: "cache-first" });
     expect(result.fromCache).toBe(true);
 
-    const stored = await storage.read(URL_A);
+    const stored = await storage.read("default::" + URL_A);
     expect(new Uint8Array(stored!)).toEqual(BODY_V1);
     cache.destroy();
   });
@@ -630,7 +630,7 @@ describe("ETag Revalidation — Reactive SWR handle", () => {
     expect(handle.status).toBe("revalidated");
 
     // Verify the stored data is now v2
-    const stored = await storage.read(URL_A);
+    const stored = await storage.read("default::" + URL_A);
     expect(new Uint8Array(stored!)).toEqual(BODY_V2);
     cache.destroy();
   });

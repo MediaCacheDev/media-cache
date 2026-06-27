@@ -48,7 +48,7 @@ describe("composite eviction through the real cache", () => {
 
     // Mimic the eviction engine's chunk-evict callback (a separate RangeStore
     // over the same storage, like `evictionRangeStore`).
-    await new RangeStore(storage).deleteRange(KEY, 0, 4);
+    await new RangeStore(storage).deleteRange("default::" + KEY, 0, 4);
 
     const members = cache.composite(KEY).members();
     expect(await members.has("a")).toBe(false);
@@ -58,5 +58,38 @@ describe("composite eviction through the real cache", () => {
     const list = await members.list();
     expect(list.find((x) => x.id === "a")?.present).toBe(false);
     expect(list.find((x) => x.id === "b")?.present).toBe(true);
+  });
+
+  // ── Phase 2: packed chunk table (design §6) ──────────────────────────────
+
+  it("maintains a packed chunk table on the parent (one record per chunk)", async () => {
+    const m = cache.composite(KEY, { composite: { format: "hls" } }).members();
+    await m.write("a", ramp(4)); // [0,4)
+    await m.write("b", ramp(6)); // [4,10)
+
+    const parent = cache.getEntrySync(KEY);
+    expect(parent?.chunks).toBeDefined();
+    const chunks = parent!.chunks!;
+    expect(Object.keys(chunks).sort()).toEqual(["0-4", "4-10"]);
+    expect(chunks["0-4"]).toMatchObject({ offset: 0, length: 4 });
+    expect(chunks["4-10"]).toMatchObject({ offset: 4, length: 6 });
+    expect(chunks["0-4"].createdAt).toBeGreaterThan(0);
+    expect(chunks["0-4"].lastAccessedAt).toBeGreaterThan(0);
+
+    // bytesReceived (aggregated) equals Σ packed chunk lengths.
+    const packedBytes = Object.values(chunks).reduce((s, c) => s + c.length, 0);
+    expect(packedBytes).toBe(10);
+  });
+
+  it("drops the packed record when a member is evicted", async () => {
+    const m = cache.composite(KEY).members();
+    await m.write("a", ramp(4)); // [0,4)
+    await m.write("b", ramp(6)); // [4,10)
+    await m.evict("a");
+
+    const parent = cache.getEntrySync(KEY);
+    const chunks = parent!.chunks!;
+    expect(Object.keys(chunks)).toEqual(["4-10"]);
+    expect(chunks["0-4"]).toBeUndefined();
   });
 });

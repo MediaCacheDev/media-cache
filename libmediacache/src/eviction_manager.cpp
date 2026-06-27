@@ -74,11 +74,26 @@ int EvictionManager::evictExpired() {
     return count;
 }
 
+// Synthetic-key sentinel for packed-chunk eviction candidates (design §6.4).
+// Control-char framing keeps it disjoint from any real cache key.
+static constexpr const char* kPackedChunkPrefix = "\x01pc\x01";
+
 int EvictionManager::evictByPolicy(int64_t targetSize) {
     int count = 0;
     while (index_.getTotalCachedSize() > targetSize) {
         // Build a filtered view of entries for the eviction policy
         std::unordered_map<std::string, CacheEntry> filteredEntries;
+        // Side map: synthetic candidate key → the packed chunk it stands for, so
+        // a chosen synthetic candidate can be resolved back to (parent, offset,
+        // length) for the actual deleteRange + packed-table update.
+        struct SynthChunk {
+            std::string parentKey;
+            std::string chunkId;
+            int64_t offset = 0;
+            int64_t length = 0;
+        };
+        std::unordered_map<std::string, SynthChunk> synthChunks;
+
         for (const auto& [k, v] : index_.entries()) {
             if (v.pinned) continue;
             // Check if parent is pinned (chunk inherits parent pinned status)
@@ -90,13 +105,30 @@ int EvictionManager::evictByPolicy(int64_t targetSize) {
             if (v.parentKey.empty()) {
                 // Top-level entry (parent or non-video)
                 if (v.evictionGranularity == "chunk") {
-                    // In chunk mode, skip the parent - evict its chunks individually
+                    // Chunk-granularity composite parent: skip the parent and
+                    // synthesize one candidate per packed chunk so the configured
+                    // policy ranks chunks the same way it ranks entries (§6.4).
+                    for (const auto& [chunkId, cm] : v.chunks) {
+                        std::string synthKey =
+                            kPackedChunkPrefix + k + "\x01" + chunkId;
+                        CacheEntry cand;
+                        cand.key = synthKey;
+                        cand.parentKey = k;  // marks it as a chunk for the policy
+                        cand.cachedBytes = cm.length;
+                        cand.lastAccessedAt = cm.lastAccessedAt;
+                        cand.createdAt = cm.createdAt;
+                        cand.accessCount = cm.accessCount;
+                        cand.score = cm.score;
+                        filteredEntries[synthKey] = std::move(cand);
+                        synthChunks[synthKey] = {k, chunkId, cm.offset, cm.length};
+                    }
                     continue;
                 }
                 // video-level eviction or non-video entry: include parent
                 filteredEntries[k] = v;
             } else {
-                // Chunk entry
+                // Legacy child-row chunk entry (progressive). Composite parents
+                // carry no child rows — their chunks are synthesized above.
                 auto parent = index_.get(v.parentKey);
                 if (parent.has_value() && parent->evictionGranularity == "chunk") {
                     // Chunk-level eviction: include chunks as candidates
@@ -111,6 +143,42 @@ int EvictionManager::evictByPolicy(int64_t targetSize) {
 
         bool evictedAny = false;
         for (const auto& key : keys) {
+            // Packed-chunk candidate (composite, §6.4): resolve to the parent and
+            // drop just this chunk's bytes + packed record.
+            auto synthIt = synthChunks.find(key);
+            if (synthIt != synthChunks.end()) {
+                const SynthChunk& sc = synthIt->second;
+                auto parent = index_.get(sc.parentKey);
+                if (!parent.has_value() || parent->pinned) continue;
+
+                if (plugins_ && !plugins_->empty()) {
+                    PluginContext pctx{parent->url, sc.parentKey, nullptr};
+                    if (!plugins_->runCacheWillEvict(pctx, sc.parentKey)) continue;
+                }
+
+                store_.deleteRange(sc.parentKey, sc.offset, sc.offset + sc.length);
+                parent->chunks.erase(sc.chunkId);
+                parent->cachedBytes -= sc.length;
+                if (parent->cachedBytes < 0) parent->cachedBytes = 0;
+                if (parent->totalSize > 0) {
+                    parent->cachedPercent = static_cast<double>(parent->cachedBytes) /
+                                            parent->totalSize * 100.0;
+                }
+                count++;
+                evictedAny = true;
+
+                if (parent->chunks.empty()) {
+                    // Last chunk gone — reclaim the parent entirely.
+                    store_.deleteAll(sc.parentKey);
+                    index_.remove(sc.parentKey);
+                    count++;
+                } else {
+                    index_.put(*parent);
+                }
+                if (index_.getTotalCachedSize() <= targetSize) break;
+                continue;
+            }
+
             auto entry = index_.get(key);
             if (!entry.has_value()) continue;
             if (entry->pinned) continue;

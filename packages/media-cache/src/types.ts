@@ -314,6 +314,39 @@ export interface CacheEntry {
   includeQueryString?: boolean;
   /** Persisted NamingStrategy for the storage adapter. */
   naming?: NamingStrategy;
+
+  // ── Packed chunk table (design §6) ─────────────────────────────────
+  /**
+   * Per-chunk metadata for composite parents (HLS/DASH/byte-range), keyed by a
+   * byte-window id (`"<start>-<end>"`) on web; the native core keys by member
+   * id. One record per cached chunk, carrying the full eviction-relevant stat
+   * set so a 1000-segment video stays ONE index entry instead of 1000 child
+   * rows. Authoritative for `bytesReceived` on composites: it equals the sum of
+   * `chunks[*].length`. Absent on ordinary (non-composite) entries.
+   */
+  chunks?: Record<string, ChunkMeta>;
+}
+
+/**
+ * One chunk/member's metadata inside a parent's packed chunk table (design §6).
+ * Mirrors the native `ChunkMeta` struct so both cores rank chunks with the same
+ * policy inputs. Persisted compactly in the index (see metadata-store).
+ */
+export interface ChunkMeta {
+  /** Byte offset in the parent's synthetic space. */
+  offset: number;
+  /** Byte length of the chunk. */
+  length: number;
+  /** Epoch ms — recency for LRU/Decay. */
+  lastAccessedAt: number;
+  /** Hit count for LFU. */
+  accessCount: number;
+  /** Decay score. */
+  score?: number;
+  /** Per-chunk TTL in seconds; omitted when unset. */
+  ttl?: number;
+  /** Epoch ms when first written. */
+  createdAt: number;
 }
 
 /** Eviction policy — controls which items are removed first when the cache is full. */

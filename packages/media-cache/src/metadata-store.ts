@@ -20,9 +20,11 @@ export class MetadataStore {
   private evictionPolicy: EvictionPolicy | null = null;
   readonly indexKey: string;
 
-  constructor(storage: StorageAdapter, indexStorage?: IndexStorageAdapter, name?: string) {
+  constructor(storage: StorageAdapter, indexStorage?: IndexStorageAdapter) {
     this.indexStorage = indexStorage ?? new StorageBackedIndexStorage(storage);
-    this.indexKey = name ? `${name}::${DEFAULT_INDEX_KEY}` : DEFAULT_INDEX_KEY;
+    // Namespacing is applied by the wrapped storage/index adapter (design §9.2),
+    // so the index key is a plain logical key here.
+    this.indexKey = DEFAULT_INDEX_KEY;
   }
 
   /**
@@ -39,17 +41,7 @@ export class MetadataStore {
   }
 
   async load(): Promise<void> {
-    let json = await this.indexStorage.get(this.indexKey);
-
-    // Backward compat: migrate from unprefixed key if namespaced key is empty
-    if (!json && this.indexKey !== DEFAULT_INDEX_KEY) {
-      json = await this.indexStorage.get(DEFAULT_INDEX_KEY);
-      if (json) {
-        await this.indexStorage.set(this.indexKey, json);
-        await this.indexStorage.delete(DEFAULT_INDEX_KEY);
-      }
-    }
-
+    const json = await this.indexStorage.get(this.indexKey);
     if (!json) return;
 
     try {
@@ -210,9 +202,75 @@ export class MetadataStore {
     return !!entry?.parentKey;
   }
 
+  /**
+   * Upsert a chunk into a composite parent's packed chunk table (design §6).
+   * Keyed by byte-window (`"<start>-<end>"`); the native core keys by member id.
+   * Preserves the existing access stats on re-write and only refreshes recency.
+   * No-op when the parent entry is absent.
+   */
+  upsertChunkMeta(
+    parentKey: string,
+    start: number,
+    end: number,
+    now: number = Date.now(),
+    ttlSec?: number,
+  ): void {
+    const parent = this.cache.get(parentKey);
+    if (!parent) return;
+    const table = parent.chunks ?? (parent.chunks = {});
+    const id = `${start}-${end}`;
+    const prev = table[id];
+    table[id] = {
+      offset: start,
+      length: end - start,
+      lastAccessedAt: now,
+      accessCount: prev?.accessCount ?? 0,
+      ...(prev?.score != null ? { score: prev.score } : {}),
+      ...(ttlSec != null ? { ttl: ttlSec } : prev?.ttl != null ? { ttl: prev.ttl } : {}),
+      createdAt: prev?.createdAt ?? now,
+    };
+    this.dirty = true;
+  }
+
+  /** Drop a chunk from a composite parent's packed chunk table. */
+  removeChunkMeta(parentKey: string, start: number, end: number): void {
+    const parent = this.cache.get(parentKey);
+    if (!parent?.chunks) return;
+    if (delete parent.chunks[`${start}-${end}`]) this.dirty = true;
+  }
+
   aggregateParent(parentKey: string): CacheEntry | null {
     const parent = this.cache.get(parentKey);
     if (!parent) return null;
+
+    // Prefer the packed chunk table when present (design §6) — the native core
+    // does the same. Falls through to the legacy child-row scan for entries that
+    // predate the packed table or that still materialise child rows.
+    const packed = parent.chunks;
+    if (packed && Object.keys(packed).length > 0) {
+      let totalCached = 0;
+      let maxAccess = parent.lastAccessedAt;
+      let totalAccessCount = 0;
+      let totalScore = 0;
+      for (const c of Object.values(packed)) {
+        totalCached += c.length;
+        if (c.lastAccessedAt > maxAccess) maxAccess = c.lastAccessedAt;
+        totalAccessCount += c.accessCount;
+        totalScore += c.score ?? 0;
+      }
+      return {
+        ...parent,
+        size: totalCached,
+        bytesReceived: totalCached,
+        lastAccessedAt: maxAccess,
+        accessCount: totalAccessCount,
+        score: totalScore,
+        complete:
+          parent.totalBytes != null && parent.totalBytes > 0
+            ? totalCached >= parent.totalBytes
+            : false,
+      };
+    }
 
     const chunks = this.getChunks(parentKey);
     let totalCached = 0;

@@ -16,6 +16,11 @@ function createMockFetcher(responseBody = "file-content") {
   );
 }
 
+// Unnamed caches resolve to the `default` namespace; data lands under this
+// prefix on the shared backend (design §9.2). Tests that poke raw storage keys
+// directly must account for it.
+const NS = "default::";
+
 describe("cache sync events", () => {
   let storage: MemoryStorageAdapter;
   let fetcher: ReturnType<typeof createMockFetcher>;
@@ -71,7 +76,7 @@ describe("cache sync events", () => {
 
     // Delete the blob but leave the metadata intact
     const key = "https://cdn.example.com/a.jpg";
-    await storage.delete(key);
+    await storage.delete(NS + key);
 
     const events: CacheEvent[] = [];
     c.on("cacheSyncOrphaned", (e) => events.push(e));
@@ -102,7 +107,7 @@ describe("cache sync events", () => {
     for (const url of urls) await c.get(url);
 
     // Remove all blobs
-    for (const url of urls) await storage.delete(url);
+    for (const url of urls) await storage.delete(NS + url);
 
     const orphanedEvents: CacheEvent[] = [];
     c.on("cacheSyncOrphaned", (e) => orphanedEvents.push(e));
@@ -125,7 +130,7 @@ describe("cache sync events", () => {
     await c.get("https://cdn.example.com/good.jpg");
     await c.get("https://cdn.example.com/orphan.jpg");
 
-    await storage.delete("https://cdn.example.com/orphan.jpg");
+    await storage.delete(NS + "https://cdn.example.com/orphan.jpg");
 
     const orphanedEvents: CacheEvent[] = [];
     c.on("cacheSyncOrphaned", (e) => orphanedEvents.push(e));
@@ -162,9 +167,10 @@ describe("cache sync events", () => {
     const c = makeCache();
     await c.get("https://cdn.example.com/a.jpg");
 
-    // Write a rogue blob directly to storage
+    // Write a rogue blob directly to storage (inside this cache's namespace so
+    // sync's namespaced scan sees it).
     const rogue = new TextEncoder().encode("rogue").buffer;
-    await storage.write("https://cdn.example.com/rogue.bin", rogue as ArrayBuffer);
+    await storage.write(NS + "https://cdn.example.com/rogue.bin", rogue as ArrayBuffer);
 
     const result = await c.sync();
 
@@ -172,7 +178,7 @@ describe("cache sync events", () => {
     expect(result.removedOrphanedFiles).toBe(1);
 
     // Rogue blob should have been deleted
-    expect(await storage.exists("https://cdn.example.com/rogue.bin")).toBe(false);
+    expect(await storage.exists(NS + "https://cdn.example.com/rogue.bin")).toBe(false);
   });
 
   it("orphaned files are reported but not removed when removeOrphanedFiles is false", async () => {
@@ -184,13 +190,13 @@ describe("cache sync events", () => {
     await cache.get("https://cdn.example.com/a.jpg");
 
     const rogue = new TextEncoder().encode("rogue").buffer;
-    await storage.write("https://cdn.example.com/rogue.bin", rogue as ArrayBuffer);
+    await storage.write(NS + "https://cdn.example.com/rogue.bin", rogue as ArrayBuffer);
 
     const result = await cache.sync();
 
     expect(result.orphanedFiles).toContain("https://cdn.example.com/rogue.bin");
     expect(result.removedOrphanedFiles).toBe(0);
-    expect(await storage.exists("https://cdn.example.com/rogue.bin")).toBe(true);
+    expect(await storage.exists(NS + "https://cdn.example.com/rogue.bin")).toBe(true);
   });
 
   // ─── Sync cleans up metadata so has() returns false ───────────
@@ -200,7 +206,7 @@ describe("cache sync events", () => {
     await c.get("https://cdn.example.com/a.jpg");
     expect(await c.has("https://cdn.example.com/a.jpg")).toBe(true);
 
-    await storage.delete("https://cdn.example.com/a.jpg");
+    await storage.delete(NS + "https://cdn.example.com/a.jpg");
     await c.sync();
 
     expect(await c.has("https://cdn.example.com/a.jpg")).toBe(false);
@@ -217,6 +223,45 @@ describe("cache sync events", () => {
     // __meta_index__ and __mediacache_lastActiveAt__ should not appear
     expect(result.orphanedFiles).not.toContain("__meta_index__");
     expect(result.orphanedFiles.filter((k) => k.startsWith("__"))).toHaveLength(0);
+  });
+
+  // ─── Composite/range-aware sync (design §9.7) ─────────────────
+
+  it("does not orphan a composite (HLS) entry whose bytes live as coverage", async () => {
+    const c = makeCache();
+    const KEY = "https://cdn.example.com/video.m3u8";
+    const m = c.composite(KEY, { composite: { format: "hls" } }).members();
+    await m.write("seg0", new Uint8Array(8).buffer as ArrayBuffer);
+    await m.write("seg1", new Uint8Array(8).buffer as ArrayBuffer);
+
+    // There is no blob at KEY itself — bytes live under :range:/:members. The
+    // old exists(KEY) check would wrongly orphan + delete the whole video.
+    expect(await storage.exists(NS + KEY)).toBe(false);
+
+    const result = await c.sync();
+
+    expect(result.orphanedEntries).not.toContain(KEY);
+    expect(c.getEntrySync(KEY)).not.toBeNull();
+    // Its owned byte blobs + member sidecar must not be GC'd as orphan files.
+    expect(result.removedOrphanedFiles).toBe(0);
+    expect(result.orphanedFiles.some((k) => k.includes(":range:"))).toBe(false);
+    expect(result.orphanedFiles.some((k) => k.endsWith(":members"))).toBe(false);
+  });
+
+  it("orphans a composite entry only when its coverage is gone", async () => {
+    const c = makeCache();
+    const KEY = "https://cdn.example.com/gone.m3u8";
+    const m = c.composite(KEY, { composite: { format: "hls" } }).members();
+    await m.write("seg0", new Uint8Array(8).buffer as ArrayBuffer);
+
+    // Wipe the coverage (all byte blobs + manifest) — simulate data loss.
+    for (const k of await storage.listKeys()) {
+      if (k.startsWith(NS + KEY)) await storage.delete(k);
+    }
+
+    const result = await c.sync();
+    expect(result.orphanedEntries).toContain(KEY);
+    expect(c.getEntrySync(KEY)).toBeNull();
   });
 
   // ─── Completed event has correct timestamp ────────────────────

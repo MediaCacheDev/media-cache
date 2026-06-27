@@ -118,6 +118,13 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
 
     store_ = std::make_unique<RangeStore>(config.basePath + "/data", config.layout);
     composite_ = std::make_unique<CompositeStore>(*store_);
+    // Keep composite parents' cachedBytes synced with Layer-1 coverage on every
+    // member write/evict so HLS/DASH/byte-range composites count toward the
+    // eviction budget (§8.1). Touches only index_/store_, both live here.
+    composite_->setOnCoverageChanged(
+        [this](const std::string& parentKey, const CoverageChange& change) {
+            onCompositeCoverageChanged(parentKey, change);
+        });
     teeBuffer_ = std::make_unique<TeeBuffer>(TEE_DEFAULT_CAPACITY);
 
     downloads_ = std::make_unique<DownloadManager>(
@@ -173,6 +180,15 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     metrics_ = std::make_unique<MetricsCollector>(*events_);
 
     sync_ = std::make_unique<CacheSyncEngine>(*index_, *store_, *events_);
+    // Wire the previously-dead SyncConfig (design §9.7): reconcile once on
+    // startup and/or on a periodic timer, mirroring the web `sync` config. The
+    // destructor calls stopPeriodicSync().
+    if (config.sync.onStartup) {
+        sync_->sync(config.sync.removeOrphanedFiles);
+    }
+    if (config.sync.periodic && config.sync.intervalMs > 0) {
+        sync_->startPeriodicSync(config.sync.intervalMs);
+    }
 
     hls_ = std::make_unique<HlsManager>();
     dash_ = std::make_unique<DashManager>();
@@ -852,15 +868,76 @@ void MediaCache::applyVideoParentEntry(const std::string& parentKey,
 
     applyRequestDefaultsToEntry(*entry, opts);
 
-    // Mark the manifest format so listings can tell HLS/DASH apart. Eviction
-    // granularity stays web-only for the member-store path: native composite
-    // coverage is RangeStore-backed (no per-chunk index rows), so the web
-    // chunk/video aggregate distinction doesn't translate here.
+    // Mark the manifest format so listings can tell HLS/DASH apart.
     if (entry->chunkType.empty()) {
         entry->chunkType = config.format.empty() ? "composite" : config.format;
     }
 
+    // Eviction granularity (design §6.4) — resolved from storageMode with an
+    // optional override, mirroring web `resolveEvictionGranularity`: Sparse
+    // single-file storage can't reclaim per-range disk so it stays "video";
+    // Segmented defaults to "chunk" so a sweep drops individual segments using
+    // the packed chunk table. Only set once (first member registers the parent).
+    if (entry->evictionGranularity.empty()) {
+        if (config.storageMode == VideoStorageMode::Sparse) {
+            entry->evictionGranularity = "video";
+        } else {
+            entry->evictionGranularity =
+                config.evictionGranularity.empty() ? "chunk"
+                                                   : config.evictionGranularity;
+        }
+    }
+
+    // Seed cachedBytes + packed chunk table from current coverage: the first
+    // member(s) were written before this entry existed (onCompositeCoverageChanged
+    // fired with no parent row to update), so capture them now. Subsequent writes
+    // flow through onCompositeCoverageChanged incrementally.
+    entry->cachedBytes = store_->getCachedBytes(parentKey);
+    for (const auto& m : composite_->listMembers(parentKey)) {
+        if (!m.present) continue;
+        auto& cm = entry->chunks[m.id];
+        cm.offset = m.offset;
+        cm.length = m.len;
+        if (cm.createdAt == 0) cm.createdAt = now;
+        if (cm.lastAccessedAt == 0) cm.lastAccessedAt = now;
+    }
+
     index_->put(*entry);
+}
+
+void MediaCache::onCompositeCoverageChanged(const std::string& parentKey,
+                                            const CoverageChange& change) {
+    if (parentKey.empty()) return;
+    auto entry = index_->get(parentKey);
+    if (!entry.has_value()) return;  // parent not registered yet — seeded later
+    int64_t bytes = store_->getCachedBytes(parentKey);
+
+    // Maintain the packed chunk table incrementally (design §6): a write upserts
+    // one record; an evict drops it. cachedBytes stays == Σ present chunk lengths
+    // (== Layer-1 coverage). createdAt/lastAccessedAt initialise here; reads will
+    // refresh recency/accessCount once chunk-level access routing lands (Phase 3).
+    bool changed = (entry->cachedBytes != bytes);
+    entry->cachedBytes = bytes;
+    if (change.evicted) {
+        changed |= (entry->chunks.erase(change.memberId) > 0);
+    } else {
+        auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                       std::chrono::system_clock::now().time_since_epoch())
+                       .count();
+        auto& cm = entry->chunks[change.memberId];
+        cm.offset = change.offset;
+        cm.length = change.len;
+        if (cm.createdAt == 0) cm.createdAt = now;
+        cm.lastAccessedAt = now;
+        changed = true;
+    }
+    if (!changed) return;
+
+    index_->put(*entry);
+    // Persist so the budget + chunk table survive restart. Per-member write
+    // amplification of the whole-blob index is the §9.6 coalesced-persist concern
+    // (Phase 6); kept simple-but-correct here.
+    index_->persist();
 }
 namespace {
 enum class WarmKind { Hls, Dash, Unknown };

@@ -62,48 +62,9 @@ export function createTestCache(
           ? (encoder.encode(options.data).buffer as ArrayBuffer)
           : options.data ?? new ArrayBuffer(0);
 
-      const key = url.replace(/\?.*$/, "");
-      let normalizedKey: string;
-      try {
-        const parsed = new URL(key);
-        normalizedKey = `${parsed.origin}${parsed.pathname}`;
-      } catch {
-        normalizedKey = key;
-      }
-      await storage.write(normalizedKey, data);
-
-      // Create minimal metadata so cache.get() finds it
-      const now = Date.now();
-      const metadataJson = await storage.read("__meta_index__");
-      const entries = metadataJson
-        ? JSON.parse(new TextDecoder().decode(metadataJson))
-        : [];
-
-      entries.push({
-        key: normalizedKey,
-        url,
-        filename: url.split("/").pop() ?? "seeded",
-        size: data.byteLength,
-        contentType: options.metadata?.contentType ?? "application/octet-stream",
-        etag: null,
-        lastModified: null,
-        createdAt: now,
-        lastAccessedAt: now,
-        expiresAt: null,
-        ttl: null,
-        strategy: "cache-first",
-        tags: [],
-        version: null,
-        storedHash: null,
-        headers: {},
-        bytesReceived: data.byteLength,
-        totalBytes: data.byteLength,
-        complete: true,
-        stale: false,
-      });
-
-      const indexData = encoder.encode(JSON.stringify(entries)).buffer as ArrayBuffer;
-      await storage.write("__meta_index__", indexData);
+      // Seed via the public put() so the data + index land through the cache's
+      // (namespaced) storage adapter, exactly where get() will look for them.
+      await cache.put(url, data);
     },
     getDownloadCount: () => downloadCount,
     getHitCount: () => hitCount,

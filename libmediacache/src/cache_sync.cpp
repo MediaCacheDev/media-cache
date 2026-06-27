@@ -23,6 +23,19 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans) {
     // Phase 1: Verify each index entry has corresponding data on disk.
     // Repair cachedBytes mismatches, remove entries with no disk backing.
     for (const auto& entry : entries) {
+        // Child chunk rows are owned by their parent (their bytes are parent
+        // coverage, never a standalone file) — never orphan-check them directly
+        // (design §9.7). Composite parents carry no child rows, so this only
+        // skips legacy progressive child entries.
+        if (!entry.parentKey.empty()) continue;
+
+        // Hydrate the per-key coverage manifest from disk before judging.
+        // Without this, a post-restart sync sees an empty in-memory manifest
+        // (getCachedBytes == 0) and wrongly orphans valid entries — including
+        // every HLS/DASH/range composite whose bytes are RangeStore coverage
+        // under entry.key (design §9.7 gap #2).
+        store_.loadIndex(entry.key);
+
         int64_t diskBytes = store_.getCachedBytes(entry.key);
         if (diskBytes == 0) {
             result.orphanedEntries.push_back(entry.key);

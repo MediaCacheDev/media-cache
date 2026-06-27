@@ -105,6 +105,7 @@ describe("warm ↔ play interop (one composite entry)", () => {
     await loadVia(Loader, { url: SEG0, responseType: "arraybuffer", type: "fragment" });
 
     // A fresh cache-only loader (no network) can still serve what was played.
+    cache.destroy(); // re-open the same logical cache (same name+storage)
     const offlineFetcher = vi.fn(async () => { throw new Error("offline"); });
     const offlineCache = createMediaCache({ storage, request: offlineFetcher });
     const OfflineLoader = createHlsCacheLoader({ cache: offlineCache, strategy: "cache-only" });

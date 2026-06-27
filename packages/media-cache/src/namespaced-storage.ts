@@ -1,0 +1,143 @@
+import type { StorageAdapter, DownloadToStorageInit, DownloadToStorageResult } from "./types.js";
+import type { IndexStorageAdapter } from "./index-storage.js";
+
+/**
+ * Multi-cache namespacing (design §9.2).
+ *
+ * `name`-as-prefix is the single, universal isolation mechanism: every key —
+ * data, index, range manifests (`:rangemap`), composite member sidecars
+ * (`:members`), range/segment blobs (`:range:*` / `:seg:*`), signed-URL
+ * sidecars, the idle-decay marker — is transparently prefixed with `${ns}::`
+ * before it reaches the underlying adapter. This guarantees two caches sharing
+ * one backend (IndexedDB, Cache API, OPFS, Redis, SQLite, memory, …) never
+ * collide on data, and that each cache's `getTotalSize()`/`listKeys()` (which
+ * the eviction budget reads) only see their own namespace.
+ *
+ * Wrapping once at construction means every downstream component (RangeStore,
+ * composite sidecars, eviction, the index) inherits the prefix automatically —
+ * no component does its own ad-hoc name-prefixing.
+ */
+export const NAMESPACE_SEPARATOR = "::";
+
+/**
+ * Wrap a {@link StorageAdapter} so every key is transparently namespaced with
+ * `${ns}::`. Optional capabilities (`writeAt`, `readAt`, `writeFromPath`,
+ * `downloadToStorage`, `move`) are forwarded only when the inner adapter
+ * implements them, so capability detection (e.g. `sparse` needs `writeAt`)
+ * still works through the wrapper.
+ */
+export function createNamespacedStorageAdapter(inner: StorageAdapter, ns: string): StorageAdapter {
+  const prefix = `${ns}${NAMESPACE_SEPARATOR}`;
+  const p = (key: string) => prefix + key;
+  const strip = (key: string) => (key.startsWith(prefix) ? key.slice(prefix.length) : key);
+
+  const adapter: StorageAdapter = {
+    read: (key) => inner.read(p(key)),
+    write: (key, data, options) => inner.write(p(key), data, options),
+    delete: (key) => inner.delete(p(key)),
+    exists: (key) => inner.exists(p(key)),
+    getSize: (key) => inner.getSize(p(key)),
+
+    async listKeys(filter?: string): Promise<string[]> {
+      const keys = await inner.listKeys(prefix + (filter ?? ""));
+      // Only surface keys in this namespace, with the prefix stripped so callers
+      // see logical keys (round-trips back through `p()` on the next op).
+      return keys.filter((k) => k.startsWith(prefix)).map(strip);
+    },
+
+    async getTotalSize(): Promise<number> {
+      // Scope the budget to this namespace — a shared backend's other caches
+      // must not inflate this one's eviction budget.
+      const keys = await inner.listKeys(prefix);
+      let total = 0;
+      for (const k of keys) {
+        if (!k.startsWith(prefix)) continue;
+        total += (await inner.getSize(k)) ?? 0;
+      }
+      return total;
+    },
+  };
+
+  if (inner.writeAt) {
+    adapter.writeAt = (key, offset, data) => inner.writeAt!(p(key), offset, data);
+  }
+  if (inner.readAt) {
+    adapter.readAt = (key, offset, length) => inner.readAt!(p(key), offset, length);
+  }
+  if (inner.writeFromPath) {
+    adapter.writeFromPath = (key, srcPath, options) => inner.writeFromPath!(p(key), srcPath, options);
+  }
+  if (inner.downloadToStorage) {
+    adapter.downloadToStorage = (key: string, url: string, init: DownloadToStorageInit): Promise<DownloadToStorageResult> =>
+      inner.downloadToStorage!(p(key), url, init);
+  }
+  if (inner.move) {
+    adapter.move = (srcKey, destKey) => inner.move!(p(srcKey), p(destKey));
+  }
+
+  return adapter;
+}
+
+/** Wrap an {@link IndexStorageAdapter} with the same `${ns}::` prefix. */
+export function createNamespacedIndexStorage(inner: IndexStorageAdapter, ns: string): IndexStorageAdapter {
+  const prefix = `${ns}${NAMESPACE_SEPARATOR}`;
+  return {
+    get: (key) => inner.get(prefix + key),
+    set: (key, value) => inner.set(prefix + key, value),
+    delete: (key) => inner.delete(prefix + key),
+  };
+}
+
+// ── Uniqueness registry ─────────────────────────────────────────────────────
+//
+// Invariant (design §9.2): resolved names must be unique among live caches that
+// share a backend. We scope the registry to (backend identity → set of live
+// namespaces) so two caches with separate adapters never false-positive, while
+// two caches on the SAME adapter with the same resolved name (the real
+// collision, e.g. both defaulting to `default`) throw. Unregistered on
+// `dispose()`/`destroy()`.
+/** Live resolved namespaces per storage backend. */
+const liveNamespaces = new WeakMap<object, Set<string>>();
+
+/**
+ * Reserve `ns` on `backend`. Throws if another **live** cache already holds the
+ * same namespace on the same backend, because the two would read/write the same
+ * `${ns}::` keyspace and mutually clobber the shared index (last-writer-wins on
+ * `${ns}::__meta_index__`) — silent metadata loss / orphaned blobs. Each cache
+ * sharing a backend must therefore have a distinct `name`.
+ *
+ * The reservation is released by the returned handle (called from `destroy()`),
+ * so disposing a cache frees its name. This is also the HMR/fast-refresh
+ * contract: dispose the old instance before the module re-creates it —
+ * `import.meta.hot.dispose(...)` (Vite/Rollup) or `module.hot.dispose(...)`
+ * (webpack/Next). There is no reliable way to auto-detect a hot reload from
+ * inside the library, so the thrown error spells out the fix instead.
+ */
+export function registerCacheNamespace(backend: object, ns: string): () => void {
+  let set = liveNamespaces.get(backend);
+  if (!set) {
+    set = new Set();
+    liveNamespaces.set(backend, set);
+  }
+  if (set.has(ns)) {
+    throw new Error(
+      `media-cache: a live cache named "${ns}" already exists on this storage backend.\n` +
+        `Caches that share a storage backend must each have a unique \`name\` (\`name\` is\n` +
+        `required once more than one cache uses the same storage) — otherwise they share the\n` +
+        `"${ns}${NAMESPACE_SEPARATOR}" keyspace and clobber each other's index.\n` +
+        `\n` +
+        `  • Two separate caches?  Give each a distinct \`name\`.\n` +
+        `  • Re-opening the same cache, or seeing this after a hot reload / fast refresh?\n` +
+        `    Dispose the previous instance before re-creating it:\n` +
+        `      Vite / Rollup:   if (import.meta.hot) import.meta.hot.dispose(() => cache.destroy())\n` +
+        `      webpack / Next:  if (module.hot)      module.hot.dispose(() => cache.destroy())`,
+    );
+  }
+  set.add(ns);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    liveNamespaces.get(backend)?.delete(ns);
+  };
+}

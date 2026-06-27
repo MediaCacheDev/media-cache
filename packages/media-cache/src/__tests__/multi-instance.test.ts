@@ -178,7 +178,8 @@ describe("multi-instance createMediaCache", () => {
     await b.get("https://cdn.example.com/b1.jpg");
 
     // Delete blob for instance a's entry
-    await storage.delete("https://cdn.example.com/a1.jpg");
+    // Instance a is named "a" → its data lands under the `a::` namespace.
+    await storage.delete("a::https://cdn.example.com/a1.jpg");
 
     const result = await a.sync();
     expect(result.orphanedEntries).toContain("https://cdn.example.com/a1.jpg");

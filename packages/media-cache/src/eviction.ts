@@ -35,12 +35,15 @@ export class EvictionManager {
     policyType: string = "decay",
     proactiveSweep?: ProactiveSweepConfig,
     idleCacheDecay?: IdleCacheDecayConfig,
-    name?: string,
+    _name?: string,
     onChunkEvict?: (parentKey: string, chunkStart: number, chunkEnd: number) => Promise<void>,
   ) {
     this.onChunkEvict = onChunkEvict;
     this.policyType = policyType;
-    this.lastActiveKey = name ? `${name}::${DEFAULT_LAST_ACTIVE_KEY}` : DEFAULT_LAST_ACTIVE_KEY;
+    // Namespacing is applied by the wrapped storage adapter (design §9.2), so
+    // this is a plain logical key — `_name` is retained only for call-site
+    // positional compatibility.
+    this.lastActiveKey = DEFAULT_LAST_ACTIVE_KEY;
     this.proactiveSweepConfig = {
       enabled: proactiveSweep?.enabled ?? false,
       targetPercent: proactiveSweep?.targetPercent ?? 50,
@@ -338,17 +341,7 @@ export class EvictionManager {
 
   private async loadLastActiveAt(): Promise<void> {
     try {
-      let raw = await this.storage.read(this.lastActiveKey);
-
-      // Backward compat: migrate from unprefixed key
-      if (!raw && this.lastActiveKey !== DEFAULT_LAST_ACTIVE_KEY) {
-        raw = await this.storage.read(DEFAULT_LAST_ACTIVE_KEY);
-        if (raw) {
-          await this.storage.write(this.lastActiveKey, raw);
-          await this.storage.delete(DEFAULT_LAST_ACTIVE_KEY);
-        }
-      }
-
+      const raw = await this.storage.read(this.lastActiveKey);
       if (raw) {
         const text = new TextDecoder().decode(raw);
         const val = parseInt(text, 10);

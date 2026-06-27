@@ -10,6 +10,9 @@ import type {
 
 const BODY = new TextEncoder().encode("native-direct-to-disk-bytes");
 const URL_A = "https://cdn.test/a.bin";
+// Unnamed cache → data is stored under the `default` namespace; raw-store
+// assertions target the namespaced key (the URL passed to get() is unchanged).
+const NK = "default::" + URL_A;
 
 /**
  * Mock adapter that implements the optional `downloadToStorage` native
@@ -164,8 +167,8 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
     const cache = createMediaCache({ storage });
 
     await expect(cache.get(URL_A)).rejects.toThrow();
-    expect(storage.store.has(URL_A)).toBe(false); // cleaned up
-    expect(storage.writeCountFor(URL_A)).toBe(0);
+    expect(storage.store.has(NK)).toBe(false); // cleaned up
+    expect(storage.writeCountFor(NK)).toBe(0);
 
     await cache.destroy();
   });
@@ -176,8 +179,8 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
     const cache = createMediaCache({ storage });
 
     await expect(cache.get(URL_A)).rejects.toThrow();
-    expect(storage.store.has(URL_A)).toBe(false);
-    expect(storage.store.has(`${URL_A}.part`)).toBe(false); // staging cleaned up
+    expect(storage.store.has(NK)).toBe(false);
+    expect(storage.store.has(`${NK}.part`)).toBe(false); // staging cleaned up
 
     await cache.destroy();
   });
@@ -188,9 +191,9 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
 
     await cache.get(URL_A);
 
-    expect(new Uint8Array(storage.store.get(URL_A)!)).toEqual(BODY);
-    expect(storage.store.has(`${URL_A}.part`)).toBe(false); // staging committed, not orphaned
-    expect(storage.writeCountFor(URL_A)).toBe(0); // committed via move, bytes never crossed the heap
+    expect(new Uint8Array(storage.store.get(NK)!)).toEqual(BODY);
+    expect(storage.store.has(`${NK}.part`)).toBe(false); // staging committed, not orphaned
+    expect(storage.writeCountFor(NK)).toBe(0); // committed via move, bytes never crossed the heap
 
     await cache.destroy();
   });
@@ -203,7 +206,7 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
 
     // First fetch succeeds and caches the real bytes.
     await cache.get(URL_A);
-    expect(new Uint8Array(storage.store.get(URL_A)!)).toEqual(BODY);
+    expect(new Uint8Array(storage.store.get(NK)!)).toEqual(BODY);
     const callsAfterFirst = resolveSignedUrl.mock.calls.length;
 
     // Signature "expires": the origin now returns a 403 + error body.
@@ -218,9 +221,9 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
       .get(URL_A, { strategy: "network-first", retry: { enabled: false } })
       .catch(() => {});
 
-    expect(storage.store.has(URL_A)).toBe(true);
-    expect(new Uint8Array(storage.store.get(URL_A)!)).toEqual(BODY); // original bytes survive
-    expect(storage.store.has(`${URL_A}.part`)).toBe(false); // staged 403 body discarded
+    expect(storage.store.has(NK)).toBe(true);
+    expect(new Uint8Array(storage.store.get(NK)!)).toEqual(BODY); // original bytes survive
+    expect(storage.store.has(`${NK}.part`)).toBe(false); // staged 403 body discarded
     // A fresh signed URL was resolved in response to the 403.
     expect(resolveSignedUrl.mock.calls.length).toBeGreaterThan(callsAfterFirst);
 
@@ -232,16 +235,16 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
     const cache = createMediaCache({ storage });
 
     await cache.get(URL_A);
-    expect(new Uint8Array(storage.store.get(URL_A)!)).toEqual(BODY);
+    expect(new Uint8Array(storage.store.get(NK)!)).toEqual(BODY);
 
     storage.serverStatus = 500;
     storage.serverBody = new TextEncoder().encode("Internal Server Error");
 
     await cache.get(URL_A, { strategy: "network-first" }).catch(() => {});
 
-    expect(storage.store.has(URL_A)).toBe(true);
-    expect(new Uint8Array(storage.store.get(URL_A)!)).toEqual(BODY);
-    expect(storage.store.has(`${URL_A}.part`)).toBe(false);
+    expect(storage.store.has(NK)).toBe(true);
+    expect(new Uint8Array(storage.store.get(NK)!)).toEqual(BODY);
+    expect(storage.store.has(`${NK}.part`)).toBe(false);
 
     await cache.destroy();
   });
@@ -260,7 +263,7 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
 
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(storage.downloadCalls).toHaveLength(0); // native path skipped
-    expect(storage.writeCountFor(URL_A)).toBe(1);
+    expect(storage.writeCountFor(NK)).toBe(1);
     expect(result.metadata.size).toBe(body.byteLength);
 
     await cache.destroy();
@@ -287,8 +290,8 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
     await cache.get(URL_A);
 
     expect(storage.downloadCalls).toHaveLength(0); // native path skipped (bytes must enter JS)
-    expect(storage.writeCountFor(URL_A)).toBe(1);
-    const stored = new Uint8Array(storage.store.get(URL_A)!);
+    expect(storage.writeCountFor(NK)).toBe(1);
+    const stored = new Uint8Array(storage.store.get(NK)!);
     expect(stored).toEqual(transformed);
 
     await cache.destroy();
@@ -311,6 +314,9 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
     });
     vi.stubGlobal("fetch", conditional);
     // Recreate cache so the default fetcher binds the new stub, reusing storage.
+    // Re-open semantics: dispose the prior instance before re-opening the same
+    // logical cache (same name+storage).
+    await cache.destroy();
     const cache2 = createMediaCache({ storage });
     const res = await cache2.get(URL_A, { strategy: "network-first" });
 
@@ -319,7 +325,6 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
     expect(storage.downloadCalls).toHaveLength(1);
     expect(new Uint8Array(await res.data())).toEqual(BODY);
 
-    await cache.destroy();
     await cache2.destroy();
   });
 });

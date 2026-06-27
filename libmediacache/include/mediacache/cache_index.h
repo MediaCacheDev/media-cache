@@ -15,6 +15,23 @@ namespace mediacache {
 // -1 = unset (fall through to cache-config defaultStrategy).
 constexpr int kCacheStrategyUnset = -1;
 
+/**
+ * One chunk/member's metadata inside a parent's packed chunk table (design §6).
+ * Keyed by member id (HLS/DASH) or byte-window "from-to" (progressive/range).
+ * Carries the full eviction-relevant stat set so the configured policy can rank
+ * chunks the same way it ranks top-level entries (§6.4) — without exploding the
+ * index into one row per segment. Persisted compactly (see entryToJson).
+ */
+struct ChunkMeta {
+    int64_t offset = 0;          ///< byte offset in the parent's space (json "o")
+    int64_t length = 0;          ///< byte length (json "l")
+    int64_t lastAccessedAt = 0;  ///< epoch ms, recency for LRU/Decay (json "at")
+    int64_t accessCount = 0;     ///< hit count for LFU (json "n")
+    double score = 0.0;          ///< decay score (json "s")
+    int64_t ttl = -1;            ///< per-chunk TTL seconds; -1 unset (json "ttl")
+    int64_t createdAt = 0;       ///< epoch ms (json "ct")
+};
+
 struct CacheEntry {
     std::string key;
     std::string url;
@@ -67,6 +84,13 @@ struct CacheEntry {
     std::optional<RetryPolicy> retry;
     /** Persisted request headers (3-tier merge with config + per-call). */
     std::unordered_map<std::string, std::string> requestHeaders;
+
+    // ── Packed chunk table (design §6) ─────────────────────────────────
+    // Set on composite parents (HLS/DASH/byte-range). One record per cached
+    // member, carrying per-chunk eviction stats so a 1000-segment video stays
+    // ONE index row instead of 1000. Empty on ordinary (non-composite) entries.
+    // Authoritative for cachedBytes on composites: cachedBytes == Σ chunks[].length.
+    std::unordered_map<std::string, ChunkMeta> chunks;
 };
 
 class CacheIndex {

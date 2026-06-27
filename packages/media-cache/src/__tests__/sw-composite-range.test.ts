@@ -58,15 +58,19 @@ describe("SW serves 206 from composite-written bytes", () => {
     // Populate exactly as get({ range }) / composite.writeChunk would:
     const cache = createMediaCache({ storage, request: networkFetch });
     await cache.composite(KEY).writeChunk(0, ramp(100));
-    await new RangeStore(storage).setMeta(KEY, { totalSize: 100, contentType: "video/mp4" });
+    // The cache (unnamed → `default` namespace) writes bytes under `default::`;
+    // the SW reads through its own `resolveKey`, so meta lands at the same key.
+    await new RangeStore(storage).setMeta("default::" + KEY, { totalSize: 100, contentType: "video/mp4" });
   });
 
   function handler() {
     return createMediaCacheSWHandler({
       cacheName: "mc",
+      // Map the request URL to the cache's namespaced storage key (the cache is
+      // unnamed → `default` namespace). resolveKey is a top-level option.
+      resolveKey: (url: string) => "default::" + url,
       rangeStorage: {
         adapter: () => storage,
-        resolveKey: (url: string) => url,
         urlPatterns: [/cdn\.example\.com/],
       },
     });

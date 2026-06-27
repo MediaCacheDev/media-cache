@@ -45,6 +45,11 @@ import { resolveCacheKey } from "./cache-key.js";
 import { createLogger } from "./logger.js";
 import { ConfigError } from "./errors.js";
 import { SegmentTee, createTeeStorageAdapter } from "./segment-tee.js";
+import {
+  createNamespacedStorageAdapter,
+  createNamespacedIndexStorage,
+  registerCacheNamespace,
+} from "./namespaced-storage.js";
 import { fetchRange } from "./range-fetch.js";
 import { createDownloadHandle } from "./download-handle.js";
 import { parseHlsManifest } from "./hls/manifest-parser.js";
@@ -188,9 +193,20 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     config = { ...config, storage: createTeeStorageAdapter(config.storage, segTee) };
   }
 
-  const cacheName = config.name;
+  // Multi-cache namespacing (design §9.2): resolve `name ?? 'default'` and wrap
+  // BOTH surfaces with a `${ns}::` prefix once, here, so every downstream
+  // component (data writes, RangeStore manifests, composite sidecars, eviction,
+  // the index) is isolated automatically. Uniqueness is enforced per backend so
+  // two caches sharing one adapter can't collide.
+  const cacheName = config.name ?? "default";
+  const unregisterNamespace = registerCacheNamespace(storageInitial, cacheName);
+  config = { ...config, storage: createNamespacedStorageAdapter(config.storage, cacheName) };
+  const namespacedIndexStorage = config.indexStorage
+    ? createNamespacedIndexStorage(config.indexStorage, cacheName)
+    : undefined;
+
   const emitter = new CacheEventEmitter();
-  const metadata = new MetadataStore(config.storage, config.indexStorage, cacheName);
+  const metadata = new MetadataStore(config.storage, namespacedIndexStorage);
   const plugins = new PluginRunner(config.plugins ?? []);
   const queue = new DownloadQueue(config.maxConcurrentDownloads);
 
@@ -216,7 +232,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     evictionPolicy.type,
     config.proactiveSweep,
     config.idleCacheDecay,
-    cacheName,
+    undefined,
     async (parentKey, chunkStart, chunkEnd) => {
       await evictionRangeStore.deleteRange(parentKey, chunkStart, chunkEnd);
     },
@@ -274,8 +290,15 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       metadata.set(parentKey, entry);
     },
     onChunkWritten(parentKey, start, end, ttlSec) {
-      const chunkKey = `${parentKey}${RANGE_PREFIX}${start}-${end}`;
       const now = Date.now();
+      // Packed chunk table on the parent (design §6): one record per cached
+      // chunk keyed by byte-window, carrying full eviction stats — the
+      // row-explosion-free target shape, mirrored by the native core. Maintained
+      // here alongside the legacy child rows; Phase 3 switches eviction onto this
+      // table and stops materialising child rows.
+      metadata.upsertChunkMeta(parentKey, start, end, now, ttlSec);
+
+      const chunkKey = `${parentKey}${RANGE_PREFIX}${start}-${end}`;
       const existing = metadata.get(chunkKey);
       if (existing) {
         existing.lastAccessedAt = now;
@@ -294,6 +317,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       metadata.set(chunkKey, chunkEntry);
     },
     onChunkEvicted(parentKey, start, end) {
+      metadata.removeChunkMeta(parentKey, start, end);
       metadata.delete(`${parentKey}${RANGE_PREFIX}${start}-${end}`);
     },
   });
@@ -1373,6 +1397,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   function destroy(): void {
     eviction.stop();
     emitter.removeAllListeners();
+    unregisterNamespace();
   }
 
   function hasSync(url: string): boolean {
@@ -1390,6 +1415,13 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   }
 
   const RANGEMAP_SUFFIX = ":rangemap";
+  // Owned by a parent entry — these hold the actual video/range bytes and
+  // sidecars, NOT independent files. Orphan GC must treat them as internal so it
+  // never deletes a valid HLS/DASH/range entry's data (design §9.7 gap #1/#2).
+  const RANGE_BLOB_RE = /:range:\d+-\d+$/;
+  const SEG_BLOB_RE = /:seg:\d+$/;
+  const MEMBERS_SUFFIX = ":members";
+  const SIGNED_URLS_SUFFIX = ":signed-urls";
 
   function isInternalKey(key: string): boolean {
     if (key === metadata.indexKey) return true;
@@ -1398,8 +1430,39 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     if (key === "__meta_index__" || key.endsWith("::__meta_index__")) return true;
     if (key === "__mediacache_lastActiveAt__" || key.endsWith("::__mediacache_lastActiveAt__")) return true;
     if (key.endsWith(RANGEMAP_SUFFIX)) return true;
+    // Composite/range byte blobs + sidecars are owned by a parent entry.
+    if (key.endsWith(MEMBERS_SUFFIX)) return true;
+    if (key.endsWith(SIGNED_URLS_SUFFIX)) return true;
+    if (RANGE_BLOB_RE.test(key)) return true;
+    if (SEG_BLOB_RE.test(key)) return true;
     if (key.startsWith("__meta__:")) return true;
     return false;
+  }
+
+  /**
+   * Whether a chunked/composite parent still has cached bytes — checked against
+   * actual RangeStore coverage / the packed chunk table rather than a blob at
+   * `entry.key` (whose bytes live under `:range:*` / `:seg:*` / `:members`).
+   * This is what makes `sync()` composite/range-aware (design §9.7).
+   */
+  async function hasCoverage(key: string): Promise<boolean> {
+    try {
+      const map = await evictionRangeStore.getRangeMap(key);
+      return map.toJSON().length > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * A composite/streamed entry stores its bytes as coverage, not a single blob.
+   * Detect those so `sync()` validates them by coverage instead of `exists()`.
+   */
+  function isCoverageEntry(entry: import("./types.js").CacheEntry): boolean {
+    if (entry.chunks && Object.keys(entry.chunks).length > 0) return true;
+    if (entry.evictionGranularity) return true;
+    const t = entry.chunkType;
+    return t === "hls" || t === "dash" || t === "progressive" || t === "composite";
   }
 
   async function sync(): Promise<SyncResult> {
@@ -1416,8 +1479,19 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
 
     const allEntries = metadata.getAll();
     for (const entry of allEntries) {
-      const exists = await config.storage.exists(entry.key);
-      if (!exists) {
+      // Child chunk rows are owned by their parent (their bytes are parent
+      // coverage, never a blob at the child key) — never orphan-check them
+      // directly; they're reclaimed with the parent.
+      if (entry.parentKey) continue;
+
+      // Composite/streamed entries store bytes as RangeStore coverage / a packed
+      // chunk table, not a blob at entry.key. Judging them by exists(entry.key)
+      // wrongly deletes valid videos (design §9.7 gap #1). Check coverage.
+      const present = isCoverageEntry(entry)
+        ? await hasCoverage(entry.key)
+        : await config.storage.exists(entry.key);
+
+      if (!present) {
         metadata.delete(entry.key);
         result.orphanedEntries.push(entry.key);
         emitter.emit({
@@ -1509,7 +1583,9 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     getEntrySync,
     sync,
     defaultStrategy: (config.defaultStrategy ?? "cache-first") as CacheStrategy,
-    _storage: config.storage,
+    // Expose the raw user-supplied adapter (pre namespacing/tee wrapping) so
+    // callers see what they passed; internal components use the wrapped one.
+    _storage: storageInitial,
     _indexStorage: metadata.index,
     _fetcher: fetcher,
     _config: config,

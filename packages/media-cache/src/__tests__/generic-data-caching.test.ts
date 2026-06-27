@@ -52,7 +52,7 @@ describe("Generic data caching", () => {
       expect(result.status).toBe("downloaded");
       expect(result.metadata.contentType).toBe("application/json; charset=utf-8");
 
-      const raw = await storage.read(result.metadata.key);
+      const raw = await storage.read("default::" + result.metadata.key);
       expect(raw).not.toBeNull();
       const parsed = JSON.parse(decoder.decode(raw!));
       expect(parsed).toEqual(payload);
@@ -91,7 +91,7 @@ describe("Generic data caching", () => {
       const result = await cache.get("https://cdn.example.com/greeting.txt");
       expect(result.metadata.contentType).toBe("text/plain; charset=utf-8");
 
-      const raw = await storage.read(result.metadata.key);
+      const raw = await storage.read("default::" + result.metadata.key);
       expect(decoder.decode(raw!)).toBe("Hello, world!");
     });
 
@@ -114,7 +114,7 @@ describe("Generic data caching", () => {
       const key = await cache.put("manual://data", data.buffer as ArrayBuffer);
       expect(key).toBeTruthy();
 
-      const raw = await storage.read(key);
+      const raw = await storage.read("default::" + key);
       expect(raw).not.toBeNull();
       expect(JSON.parse(decoder.decode(raw!))).toEqual({ manual: true });
     });

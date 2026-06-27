@@ -1,0 +1,352 @@
+#include <gtest/gtest.h>
+#include <mediacache/media_cache.h>
+#include <mediacache/video_member_store.h>
+#include <mediacache/platform_http.h>
+#include <algorithm>
+#include <filesystem>
+#include <numeric>
+#include <thread>
+
+namespace fs = std::filesystem;
+using namespace mediacache;
+
+/**
+ * Regression for design §8.1 ("stop the leak"): a composite parent
+ * (HLS/DASH / VideoMemberStore) must keep its CacheEntry.cachedBytes in step
+ * with Layer-1 coverage, so it counts toward the eviction budget and a
+ * scheduled sweep can reclaim it. Before the fix, composite parents stayed at
+ * 0 bytes and were invisible to the budget — sweeps never fired on video data.
+ */
+class CompositeEvictionBudgetTest : public ::testing::Test {
+protected:
+    fs::path tmpDir_;
+    std::shared_ptr<MockPlatformHttp> http_;
+    std::unique_ptr<MediaCache> cache_;
+
+    static constexpr const char* kMaster = "https://cdn.example.com/master.m3u8";
+
+    void SetUp() override {
+        tmpDir_ = fs::temp_directory_path() /
+                  ("mc_composite_budget_" +
+                   std::to_string(std::hash<std::thread::id>{}(
+                       std::this_thread::get_id())));
+        fs::remove_all(tmpDir_);
+        fs::create_directories(tmpDir_);
+        http_ = std::make_shared<MockPlatformHttp>();
+    }
+
+    void TearDown() override {
+        cache_.reset();
+        fs::remove_all(tmpDir_);
+    }
+
+    static std::vector<uint8_t> makeData(size_t n, uint8_t start = 0) {
+        std::vector<uint8_t> v(n);
+        std::iota(v.begin(), v.end(), start);
+        return v;
+    }
+};
+
+TEST_F(CompositeEvictionBudgetTest, MemberWritesUpdateParentCachedBytes) {
+    MediaCacheConfig config;
+    config.basePath = tmpDir_.string();
+    config.maxCacheSize = 1'000'000;  // generous: no eviction here
+    config.http = http_;
+    cache_ = std::make_unique<MediaCache>(config);
+
+    auto vms = cache_->createVideoMemberStore(VideoMemberStoreConfig{});
+    vms->note(kMaster, /*isManifest=*/true);
+
+    auto seg = makeData(300, 1);
+    vms->write("https://cdn.example.com/seg0.ts", seg.data(), seg.size(),
+               MemberKind::Segment);
+
+    const std::string parentKey = vms->parentKey();
+    ASSERT_FALSE(parentKey.empty());
+
+    auto entry = cache_->getMetadata(parentKey);
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->cachedBytes, 300);  // seeded on parent registration
+
+    auto seg2 = makeData(450, 2);
+    vms->write("https://cdn.example.com/seg1.ts", seg2.data(), seg2.size(),
+               MemberKind::Segment);
+
+    entry = cache_->getMetadata(parentKey);
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->cachedBytes, 750);  // grows with coverage (no longer leaks)
+}
+
+TEST_F(CompositeEvictionBudgetTest, MemberEvictDecrementsParentCachedBytes) {
+    MediaCacheConfig config;
+    config.basePath = tmpDir_.string();
+    config.maxCacheSize = 1'000'000;
+    config.http = http_;
+    cache_ = std::make_unique<MediaCache>(config);
+
+    auto vms = cache_->createVideoMemberStore(VideoMemberStoreConfig{});
+    vms->note(kMaster, /*isManifest=*/true);
+
+    auto a = makeData(300, 1);
+    auto b = makeData(200, 2);
+    vms->write("https://cdn.example.com/a.ts", a.data(), a.size(),
+               MemberKind::Segment);
+    vms->write("https://cdn.example.com/b.ts", b.data(), b.size(),
+               MemberKind::Segment);
+
+    const std::string parentKey = vms->parentKey();
+    ASSERT_EQ(cache_->getMetadata(parentKey)->cachedBytes, 500);
+
+    // Evict one member's bytes directly through the composite store.
+    cache_->compositeStore().evictMember(
+        parentKey, vms->memberId("https://cdn.example.com/a.ts"));
+
+    auto entry = cache_->getMetadata(parentKey);
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->cachedBytes, 200);  // decremented to remaining coverage
+}
+
+TEST_F(CompositeEvictionBudgetTest, ScheduledSweepReclaimsCompositeOverBudget) {
+    MediaCacheConfig config;
+    config.basePath = tmpDir_.string();
+    config.maxCacheSize = 1'000;  // tiny budget
+    config.http = http_;
+    config.proactiveSweep.enabled = true;
+    config.proactiveSweep.targetPercent = 50;  // sweep down to 500 bytes
+    cache_ = std::make_unique<MediaCache>(config);
+
+    auto vms = cache_->createVideoMemberStore(VideoMemberStoreConfig{});
+    vms->note(kMaster, /*isManifest=*/true);
+
+    // Write 1200 bytes of members → over the 1000-byte budget.
+    for (int i = 0; i < 4; ++i) {
+        auto seg = makeData(300, static_cast<uint8_t>(i));
+        vms->write("https://cdn.example.com/seg" + std::to_string(i) + ".ts",
+                   seg.data(), seg.size(), MemberKind::Segment);
+    }
+
+    const std::string parentKey = vms->parentKey();
+    ASSERT_TRUE(cache_->getMetadata(parentKey).has_value());
+    EXPECT_EQ(cache_->getMetadata(parentKey)->cachedBytes, 1200);
+
+    // Before the fix this is a no-op (budget sees 0 bytes); now it fires.
+    int evicted = cache_->runProactiveSweep();
+    EXPECT_GT(evicted, 0);
+
+    // Composite parent (video-level granularity) is reclaimed wholesale.
+    EXPECT_FALSE(cache_->getMetadata(parentKey).has_value());
+}
+
+// ── Phase 2: packed chunk table (design §6) ────────────────────────────────
+
+TEST_F(CompositeEvictionBudgetTest, PackedChunkTableRecordsMembers) {
+    MediaCacheConfig config;
+    config.basePath = tmpDir_.string();
+    config.maxCacheSize = 1'000'000;
+    config.http = http_;
+    cache_ = std::make_unique<MediaCache>(config);
+
+    auto vms = cache_->createVideoMemberStore(VideoMemberStoreConfig{});
+    vms->note(kMaster, /*isManifest=*/true);
+
+    auto a = makeData(300, 1);
+    auto b = makeData(450, 2);
+    vms->write("https://cdn.example.com/a.ts", a.data(), a.size(),
+               MemberKind::Segment);
+    vms->write("https://cdn.example.com/b.ts", b.data(), b.size(),
+               MemberKind::Segment);
+
+    const std::string parentKey = vms->parentKey();
+    auto entry = cache_->getMetadata(parentKey);
+    ASSERT_TRUE(entry.has_value());
+
+    // One packed record per member instead of one index row per segment.
+    EXPECT_EQ(entry->chunks.size(), 2u);
+
+    const std::string idA = vms->memberId("https://cdn.example.com/a.ts");
+    const std::string idB = vms->memberId("https://cdn.example.com/b.ts");
+    ASSERT_TRUE(entry->chunks.count(idA));
+    ASSERT_TRUE(entry->chunks.count(idB));
+    EXPECT_EQ(entry->chunks.at(idA).length, 300);
+    EXPECT_EQ(entry->chunks.at(idB).length, 450);
+    // Offsets are the synthetic append layout: a@0, b@300.
+    EXPECT_EQ(entry->chunks.at(idA).offset, 0);
+    EXPECT_EQ(entry->chunks.at(idB).offset, 300);
+    EXPECT_GT(entry->chunks.at(idA).createdAt, 0);
+    EXPECT_GT(entry->chunks.at(idA).lastAccessedAt, 0);
+
+    // cachedBytes stays == Σ packed chunk lengths.
+    int64_t packed = 0;
+    for (const auto& [id, c] : entry->chunks) packed += c.length;
+    EXPECT_EQ(packed, entry->cachedBytes);
+}
+
+TEST_F(CompositeEvictionBudgetTest, EvictDropsPackedChunkRecord) {
+    MediaCacheConfig config;
+    config.basePath = tmpDir_.string();
+    config.maxCacheSize = 1'000'000;
+    config.http = http_;
+    cache_ = std::make_unique<MediaCache>(config);
+
+    auto vms = cache_->createVideoMemberStore(VideoMemberStoreConfig{});
+    vms->note(kMaster, /*isManifest=*/true);
+
+    auto a = makeData(300, 1);
+    auto b = makeData(450, 2);
+    vms->write("https://cdn.example.com/a.ts", a.data(), a.size(),
+               MemberKind::Segment);
+    vms->write("https://cdn.example.com/b.ts", b.data(), b.size(),
+               MemberKind::Segment);
+
+    const std::string parentKey = vms->parentKey();
+    const std::string idA = vms->memberId("https://cdn.example.com/a.ts");
+
+    cache_->compositeStore().evictMember(parentKey, idA);
+
+    auto entry = cache_->getMetadata(parentKey);
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->chunks.size(), 1u);    // dropped record for the evicted member
+    EXPECT_FALSE(entry->chunks.count(idA));
+    EXPECT_EQ(entry->cachedBytes, 450);     // stays == Σ remaining chunk lengths
+}
+
+TEST_F(CompositeEvictionBudgetTest, PackedChunkTableSurvivesReload) {
+    const std::string parentKey = [&] {
+        MediaCacheConfig config;
+        config.basePath = tmpDir_.string();
+        config.maxCacheSize = 1'000'000;
+        config.http = http_;
+        cache_ = std::make_unique<MediaCache>(config);
+
+        auto vms = cache_->createVideoMemberStore(VideoMemberStoreConfig{});
+        vms->note(kMaster, /*isManifest=*/true);
+        auto a = makeData(300, 1);
+        auto b = makeData(450, 2);
+        vms->write("https://cdn.example.com/a.ts", a.data(), a.size(),
+                   MemberKind::Segment);
+        vms->write("https://cdn.example.com/b.ts", b.data(), b.size(),
+                   MemberKind::Segment);
+        // onCompositeCoverageChanged persists the index on each member write, so
+        // the packed table is already on disk here — no explicit flush needed.
+        return vms->parentKey();
+    }();
+
+    // Re-open from disk: the packed table must round-trip through index JSON.
+    cache_.reset();
+    MediaCacheConfig config;
+    config.basePath = tmpDir_.string();
+    config.maxCacheSize = 1'000'000;
+    config.http = http_;
+    cache_ = std::make_unique<MediaCache>(config);
+
+    auto entry = cache_->getMetadata(parentKey);
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->chunks.size(), 2u);
+    EXPECT_EQ(entry->cachedBytes, 750);
+    int64_t packed = 0;
+    for (const auto& [id, c] : entry->chunks) packed += c.length;
+    EXPECT_EQ(packed, 750);
+}
+
+// ── Phase 3: composite-aware eviction + evictionGranularity:"chunk" ─────────
+
+TEST_F(CompositeEvictionBudgetTest, ChunkGranularitySweepEvictsIndividualChunks) {
+    MediaCacheConfig config;
+    config.basePath = tmpDir_.string();
+    config.maxCacheSize = 1'000;  // tiny budget
+    config.http = http_;
+    config.proactiveSweep.enabled = true;
+    config.proactiveSweep.targetPercent = 50;  // sweep down to 500 bytes
+    cache_ = std::make_unique<MediaCache>(config);
+
+    // Segmented storage → chunk-level eviction granularity (design §6.4).
+    VideoMemberStoreConfig vmsCfg;
+    vmsCfg.storageMode = VideoStorageMode::Segmented;
+    auto vms = cache_->createVideoMemberStore(vmsCfg);
+    vms->note(kMaster, /*isManifest=*/true);
+
+    for (int i = 0; i < 4; ++i) {
+        auto seg = makeData(300, static_cast<uint8_t>(i));
+        vms->write("https://cdn.example.com/seg" + std::to_string(i) + ".ts",
+                   seg.data(), seg.size(), MemberKind::Segment);
+    }
+
+    const std::string parentKey = vms->parentKey();
+    auto entry = cache_->getMetadata(parentKey);
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->evictionGranularity, "chunk");
+    EXPECT_EQ(entry->cachedBytes, 1200);
+    EXPECT_EQ(entry->chunks.size(), 4u);
+
+    int evicted = cache_->runProactiveSweep();
+    EXPECT_GT(evicted, 0);
+
+    // Parent SURVIVES (chunk-level): only enough individual chunks are dropped to
+    // fall under the target — unlike the video-granularity wholesale reclaim.
+    entry = cache_->getMetadata(parentKey);
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_LE(entry->cachedBytes, 500);
+    EXPECT_FALSE(entry->chunks.empty());
+    EXPECT_LT(entry->chunks.size(), 4u);  // some — but not all — chunks evicted
+    // cachedBytes stays consistent with the surviving packed records.
+    int64_t packed = 0;
+    for (const auto& [id, c] : entry->chunks) packed += c.length;
+    EXPECT_EQ(packed, entry->cachedBytes);
+}
+
+// ── Phase 4: composite/range-aware reconciliation (design §9.7) ─────────────
+
+TEST_F(CompositeEvictionBudgetTest, SyncAfterRestartKeepsCompositeEntry) {
+    const std::string parentKey = [&] {
+        MediaCacheConfig config;
+        config.basePath = tmpDir_.string();
+        config.maxCacheSize = 1'000'000;
+        config.http = http_;
+        cache_ = std::make_unique<MediaCache>(config);
+
+        auto vms = cache_->createVideoMemberStore(VideoMemberStoreConfig{});
+        vms->note(kMaster, /*isManifest=*/true);
+        auto seg = makeData(300, 1);
+        vms->write("https://cdn.example.com/seg0.ts", seg.data(), seg.size(),
+                   MemberKind::Segment);
+        return vms->parentKey();
+    }();
+
+    // Re-open: RangeStore's in-memory coverage starts empty. A sync() that
+    // judged by getCachedBytes() WITHOUT hydrating coverage would wrongly orphan
+    // the valid video. The fix loads the per-key manifest before judging.
+    cache_.reset();
+    MediaCacheConfig config;
+    config.basePath = tmpDir_.string();
+    config.maxCacheSize = 1'000'000;
+    config.http = http_;
+    cache_ = std::make_unique<MediaCache>(config);
+
+    auto result = cache_->sync(/*removeOrphans=*/true);
+
+    EXPECT_TRUE(std::find(result.orphanedEntries.begin(),
+                          result.orphanedEntries.end(),
+                          parentKey) == result.orphanedEntries.end());
+    ASSERT_TRUE(cache_->getMetadata(parentKey).has_value());
+    EXPECT_EQ(cache_->getMetadata(parentKey)->cachedBytes, 300);
+}
+
+TEST_F(CompositeEvictionBudgetTest, SparseStorageStaysVideoGranularity) {
+    MediaCacheConfig config;
+    config.basePath = tmpDir_.string();
+    config.maxCacheSize = 1'000'000;
+    config.http = http_;
+    cache_ = std::make_unique<MediaCache>(config);
+
+    // Default config = Sparse → single-file storage can't reclaim per-range disk,
+    // so granularity resolves to "video" (mirrors web resolveEvictionGranularity).
+    auto vms = cache_->createVideoMemberStore(VideoMemberStoreConfig{});
+    vms->note(kMaster, /*isManifest=*/true);
+    auto seg = makeData(300, 1);
+    vms->write("https://cdn.example.com/seg0.ts", seg.data(), seg.size(),
+               MemberKind::Segment);
+
+    auto entry = cache_->getMetadata(vms->parentKey());
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->evictionGranularity, "video");
+}

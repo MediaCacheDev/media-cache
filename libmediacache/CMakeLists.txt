@@ -100,6 +100,7 @@ if(MC_BUILD_TESTS)
         tests/test_range_map.cpp
         tests/test_range_store.cpp
         tests/test_composite_store.cpp
+        tests/test_composite_eviction_budget.cpp
         tests/test_composite_capi.cpp
         tests/test_storage_layout.cpp
         tests/test_cache_index.cpp

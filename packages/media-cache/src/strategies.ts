@@ -245,6 +245,14 @@ async function cacheFirst(
       const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
       return buildResult(key, entry, "cached", true, ctx.storage, out);
     }
+    // Lazy self-heal (design §9.7): a fresh whole-file entry whose blob has
+    // vanished is a dead row — drop it instead of keeping it so the index stays
+    // truthful and `has()` doesn't lie. Coverage-backed entries (composite /
+    // range / streamed) never store a blob at `key`, so skip them here — their
+    // presence is validated by `sync()`/the range path, not this read.
+    if (!isCoverageBackedEntry(entry)) {
+      ctx.metadata.delete(key);
+    }
   }
 
   return fetchAndStore(url, key, options, ctx);
@@ -918,6 +926,19 @@ function buildResult(
 function isExpired(entry: CacheEntry): boolean {
   if (entry.expiresAt === null) return false;
   return Date.now() >= entry.expiresAt;
+}
+
+/**
+ * Whether an entry stores its bytes as RangeStore coverage / a packed chunk
+ * table (composite, range, streamed) rather than a single blob at `entry.key`.
+ * Such entries must not be judged present/absent by `storage.read(key)`
+ * (design §9.7) — used to gate lazy self-heal in the whole-file read path.
+ */
+function isCoverageBackedEntry(entry: CacheEntry): boolean {
+  if (entry.chunks && Object.keys(entry.chunks).length > 0) return true;
+  if (entry.evictionGranularity) return true;
+  const t = entry.chunkType;
+  return t === "hls" || t === "dash" || t === "progressive" || t === "composite";
 }
 
 /**

@@ -75,12 +75,14 @@ describe("indexStorage config option", () => {
       storage,
       request: createMockFetcher(),
       indexStorage: indexA,
+      name: "a",
     });
 
     const cacheB = createMediaCache({
       storage,
       request: createMockFetcher(),
       indexStorage: indexB,
+      name: "b",
     });
 
     await cacheA.get("https://cdn.example.com/only-in-a.jpg");
@@ -106,7 +108,7 @@ describe("indexStorage config option", () => {
     await cache.get("https://cdn.example.com/a.jpg");
 
     // The index should be stored as a key in the storage adapter
-    const indexData = await storage.read("__meta_index__");
+    const indexData = await storage.read("default::__meta_index__");
     expect(indexData).not.toBeNull();
     expect(indexData!.byteLength).toBeGreaterThan(0);
   });
@@ -122,7 +124,7 @@ describe("indexStorage config option", () => {
     await cache.get("https://cdn.example.com/a.jpg");
 
     // Index should be stored in the main storage
-    const indexData = await storage.read("__meta_index__");
+    const indexData = await storage.read("default::__meta_index__");
     expect(indexData).not.toBeNull();
   });
 });

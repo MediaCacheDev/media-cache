@@ -130,6 +130,24 @@ nlohmann::json entryToJson(const CacheEntry& e) {
     if (!e.naming.empty()) j["naming"] = e.naming;
     if (e.retry.has_value()) j["retry"] = retryToJson(*e.retry);
     if (!e.requestHeaders.empty()) j["requestHeaders"] = e.requestHeaders;
+    // Packed chunk table (design §6). Compact keys; omit defaults to stay lean
+    // and forward/backward compatible with readers that don't know "chunks".
+    if (!e.chunks.empty()) {
+        nlohmann::json ch = nlohmann::json::object();
+        for (const auto& [id, c] : e.chunks) {
+            nlohmann::json o = {
+                {"o",  c.offset},
+                {"l",  c.length},
+                {"at", c.lastAccessedAt},
+                {"n",  c.accessCount},
+            };
+            if (c.score != 0.0)   o["s"]   = c.score;
+            if (c.ttl >= 0)       o["ttl"] = c.ttl;
+            if (c.createdAt != 0) o["ct"]  = c.createdAt;
+            ch[id] = std::move(o);
+        }
+        j["chunks"] = std::move(ch);
+    }
     return j;
 }
 
@@ -171,6 +189,19 @@ CacheEntry jsonToEntry(const nlohmann::json& j) {
     if (j.contains("retry") && j["retry"].is_object()) e.retry = retryFromJson(j["retry"]);
     if (j.contains("requestHeaders") && j["requestHeaders"].is_object()) {
         e.requestHeaders = j["requestHeaders"].get<std::unordered_map<std::string, std::string>>();
+    }
+    if (j.contains("chunks") && j["chunks"].is_object()) {
+        for (auto& [id, o] : j["chunks"].items()) {
+            ChunkMeta c;
+            if (o.contains("o"))   c.offset         = o["o"].get<int64_t>();
+            if (o.contains("l"))   c.length         = o["l"].get<int64_t>();
+            if (o.contains("at"))  c.lastAccessedAt = o["at"].get<int64_t>();
+            if (o.contains("n"))   c.accessCount    = o["n"].get<int64_t>();
+            if (o.contains("s"))   c.score          = o["s"].get<double>();
+            if (o.contains("ttl")) c.ttl            = o["ttl"].get<int64_t>();
+            if (o.contains("ct"))  c.createdAt      = o["ct"].get<int64_t>();
+            e.chunks[id] = c;
+        }
     }
     return e;
 }
@@ -314,6 +345,29 @@ CacheEntry CacheIndex::aggregateParent(const std::string& parentKey) const {
     int64_t maxAccess = parent.lastAccessedAt;
     int64_t totalAccessCount = 0;
     double totalScore = 0.0;
+
+    // Composite parents (HLS/DASH/byte-range) carry a packed chunk table rather
+    // than child rows — aggregate from it so cachedBytes/recency/score reflect
+    // the cached members (design §6.4). Falls through to the child-row scan for
+    // legacy progressive entries that still materialize one row per chunk.
+    if (!parent.chunks.empty()) {
+        for (const auto& [id, c] : parent.chunks) {
+            totalCached += c.length;
+            cachedChunks++;
+            if (c.lastAccessedAt > maxAccess) maxAccess = c.lastAccessedAt;
+            totalAccessCount += c.accessCount;
+            totalScore += c.score;
+        }
+        parent.cachedBytes = totalCached;
+        parent.cachedPercent = (parent.totalSize > 0)
+            ? static_cast<double>(totalCached) / parent.totalSize * 100.0
+            : 0.0;
+        parent.lastAccessedAt = maxAccess;
+        parent.accessCount = totalAccessCount;
+        parent.score = totalScore;
+        parent.complete = (parent.totalSize > 0 && totalCached >= parent.totalSize);
+        return parent;
+    }
 
     for (const auto& [k, v] : entries_) {
         if (v.parentKey == parentKey) {

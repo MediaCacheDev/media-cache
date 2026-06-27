@@ -12,15 +12,16 @@ import {
   MemoryIndexStorage,
   StorageBackedIndexStorage,
 } from "../index-storage.js";
+import { createNamespacedIndexStorage } from "../namespaced-storage.js";
 import type { CacheEntry } from "../types.js";
 
 // ─── Helpers ─────────────────────────────────────────────────
 
-function makeStore(opts: { name?: string; indexStorage?: InstanceType<typeof MemoryIndexStorage> } = {}) {
+function makeStore(opts: { indexStorage?: InstanceType<typeof MemoryIndexStorage> } = {}) {
   const storage = new MemoryStorageAdapter();
   const indexStorage = opts.indexStorage ?? new MemoryIndexStorage();
   return {
-    store: new MetadataStore(storage, indexStorage, opts.name),
+    store: new MetadataStore(storage, indexStorage),
     indexStorage,
     storage,
   };
@@ -299,21 +300,19 @@ describe("MetadataStore — persist / load", () => {
 
 // ─── Namespace Isolation & Legacy Migration ──────────────────
 
-describe("MetadataStore — namespace isolation", () => {
-  it("default indexKey is __meta_index__", () => {
+describe("MetadataStore — namespace isolation (adapter-level)", () => {
+  // Namespacing moved out of MetadataStore (design §9.2): the store always uses
+  // the plain logical index key, and isolation is provided by wrapping the
+  // index adapter with `createNamespacedIndexStorage`.
+  it("indexKey is always the plain logical key", () => {
     const { store } = makeStore();
     expect(store.indexKey).toBe("__meta_index__");
   });
 
-  it("named store uses namespaced indexKey", () => {
-    const { store } = makeStore({ name: "my-cache" });
-    expect(store.indexKey).toBe("my-cache::__meta_index__");
-  });
-
-  it("named stores are isolated from each other", async () => {
-    const indexStorage = new MemoryIndexStorage();
-    const s1 = new MetadataStore(new MemoryStorageAdapter(), indexStorage, "cache-a");
-    const s2 = new MetadataStore(new MemoryStorageAdapter(), indexStorage, "cache-b");
+  it("namespaced index adapters isolate two stores sharing one backend", async () => {
+    const shared = new MemoryIndexStorage();
+    const s1 = new MetadataStore(new MemoryStorageAdapter(), createNamespacedIndexStorage(shared, "cache-a"));
+    const s2 = new MetadataStore(new MemoryStorageAdapter(), createNamespacedIndexStorage(shared, "cache-b"));
 
     s1.set("shared-key", makeEntry("shared-key", { size: 111 }));
     await s1.persist();
@@ -321,40 +320,17 @@ describe("MetadataStore — namespace isolation", () => {
     s2.set("shared-key", makeEntry("shared-key", { size: 222 }));
     await s2.persist();
 
-    const reloaded1 = new MetadataStore(new MemoryStorageAdapter(), indexStorage, "cache-a");
+    const reloaded1 = new MetadataStore(new MemoryStorageAdapter(), createNamespacedIndexStorage(shared, "cache-a"));
     await reloaded1.load();
     expect(reloaded1.get("shared-key")?.size).toBe(111);
 
-    const reloaded2 = new MetadataStore(new MemoryStorageAdapter(), indexStorage, "cache-b");
+    const reloaded2 = new MetadataStore(new MemoryStorageAdapter(), createNamespacedIndexStorage(shared, "cache-b"));
     await reloaded2.load();
     expect(reloaded2.get("shared-key")?.size).toBe(222);
-  });
 
-  it("legacy migration: copies from default key to namespaced key", async () => {
-    const indexStorage = new MemoryIndexStorage();
-    const entry = makeEntry("legacy");
-    await indexStorage.set("__meta_index__", JSON.stringify([entry]));
-
-    const store = new MetadataStore(new MemoryStorageAdapter(), indexStorage, "my-cache");
-    await store.load();
-
-    expect(store.get("legacy")?.key).toBe("legacy");
-    expect(await indexStorage.get("__meta_index__")).toBeNull();
-    expect(await indexStorage.get("my-cache::__meta_index__")).not.toBeNull();
-  });
-
-  it("no migration when namespaced key already has data", async () => {
-    const indexStorage = new MemoryIndexStorage();
-    const legacy = makeEntry("old");
-    const namespaced = makeEntry("current");
-    await indexStorage.set("__meta_index__", JSON.stringify([legacy]));
-    await indexStorage.set("my-cache::__meta_index__", JSON.stringify([namespaced]));
-
-    const store = new MetadataStore(new MemoryStorageAdapter(), indexStorage, "my-cache");
-    await store.load();
-
-    expect(store.get("current")?.key).toBe("current");
-    expect(store.get("old")).toBeNull();
+    // Each lands at a distinct prefixed key under the shared backend.
+    expect(await shared.get("cache-a::__meta_index__")).not.toBeNull();
+    expect(await shared.get("cache-b::__meta_index__")).not.toBeNull();
   });
 });
 

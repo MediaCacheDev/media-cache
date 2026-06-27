@@ -63,6 +63,7 @@ describe("Strategy lifecycle — storage side-effects", () => {
     });
 
     it("network failure on cold: throws", async () => {
+      cache.destroy(); // re-open: one live cache per name+storage
       const failCache = makeCache(storage, createFailingFetcher(), strategy);
       await expect(failCache.get(TEST_URL, { strategy })).rejects.toThrow();
       expect(await failCache.has(TEST_URL)).toBe(false);
@@ -96,6 +97,7 @@ describe("Strategy lifecycle — storage side-effects", () => {
 
     it("network failure with cache: falls back to cached data", async () => {
       await cache.get(TEST_URL, { strategy });
+      cache.destroy(); // re-open: one live cache per name+storage
       const failCache = makeCache(storage, createFailingFetcher(), strategy);
 
       const result = await failCache.get(TEST_URL, { strategy });
@@ -105,6 +107,7 @@ describe("Strategy lifecycle — storage side-effects", () => {
     });
 
     it("network failure without cache: throws", async () => {
+      cache.destroy(); // re-open: one live cache per name+storage
       const failCache = makeCache(storage, createFailingFetcher(), strategy);
       await expect(failCache.get(TEST_URL, { strategy })).rejects.toThrow();
       failCache.destroy();
@@ -139,6 +142,7 @@ describe("Strategy lifecycle — storage side-effects", () => {
     });
 
     it("cold + network failure: throws", async () => {
+      cache.destroy(); // re-open: one live cache per name+storage
       const failCache = makeCache(storage, createFailingFetcher(), strategy);
       await expect(failCache.get(TEST_URL, { strategy })).rejects.toThrow();
       failCache.destroy();
@@ -154,6 +158,7 @@ describe("Strategy lifecycle — storage side-effects", () => {
       const freshFetcher = createMockFetcher(TEST_BODY, 200, {
         "Cache-Control": "max-age=3600, stale-while-revalidate=600",
       });
+      cache.destroy(); // re-open: one live cache per name+storage
       const freshCache = makeCache(storage, freshFetcher, strategy);
 
       await freshCache.get(TEST_URL, { strategy });
@@ -173,6 +178,7 @@ describe("Strategy lifecycle — storage side-effects", () => {
       const staleFetcher = createMockFetcher(TEST_BODY, 200, {
         "Cache-Control": "max-age=0, stale-while-revalidate=3600",
       });
+      cache.destroy(); // re-open: one live cache per name+storage
       const staleCache = makeCache(storage, staleFetcher, strategy);
 
       await staleCache.get(TEST_URL, { strategy });
@@ -192,6 +198,7 @@ describe("Strategy lifecycle — storage side-effects", () => {
       const tooStaleFetcher = createMockFetcher(TEST_BODY, 200, {
         "Cache-Control": "max-age=0, stale-while-revalidate=0",
       });
+      cache.destroy(); // re-open: one live cache per name+storage
       const tooStaleCache = makeCache(storage, tooStaleFetcher, strategy);
 
       await tooStaleCache.get(TEST_URL, { strategy });
@@ -210,6 +217,7 @@ describe("Strategy lifecycle — storage side-effects", () => {
       const noSwrFetcher = createMockFetcher(TEST_BODY, 200, {
         "Cache-Control": "max-age=0",
       });
+      cache.destroy(); // re-open: one live cache per name+storage
       const noSwrCache = makeCache(storage, noSwrFetcher, strategy);
 
       await noSwrCache.get(TEST_URL, { strategy });
@@ -288,6 +296,7 @@ describe("Strategy lifecycle — storage side-effects", () => {
     });
 
     it("network failure: throws (no cache fallback)", async () => {
+      cache.destroy(); // re-open: one live cache per name+storage
       const failCache = makeCache(storage, createFailingFetcher(), strategy);
       await expect(failCache.get(TEST_URL, { strategy })).rejects.toThrow("Network failure");
       failCache.destroy();

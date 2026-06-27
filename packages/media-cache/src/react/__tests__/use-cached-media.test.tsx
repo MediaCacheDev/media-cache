@@ -69,7 +69,7 @@ describe("useCachedMedia", () => {
     const failFetcher = vi.fn(async () => {
       throw new Error("Network failure");
     });
-    const failCache = createMediaCache({ storage, request: failFetcher });
+    const failCache = createMediaCache({ storage: new MemoryStorageAdapter(), request: failFetcher });
 
     const { result } = renderHook(
       () => useCachedMedia("https://cdn.example.com/fail.jpg"),

@@ -34,9 +34,12 @@ describe("createMediaCache", () => {
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
     fetcher = createMockFetcher();
+    // Distinct name so per-test secondary caches (which default to `default`)
+    // never collide with this fixture on the shared storage backend.
     cache = createMediaCache({
       storage,
       request: fetcher,
+      name: "__fixture__",
     });
   });
 
@@ -105,6 +108,7 @@ describe("createMediaCache", () => {
 
     it("falls back to cache when network fails", async () => {
       await cache.get("https://cdn.example.com/a.jpg");
+      cache.destroy(); // re-open the same logical cache (same name+storage)
 
       const failingFetcher = vi.fn(async () => {
         throw new Error("Network error");
@@ -112,6 +116,7 @@ describe("createMediaCache", () => {
       const failCache = createMediaCache({
         storage,
         request: failingFetcher,
+        name: "__fixture__",
       });
 
       const result = await failCache.get("https://cdn.example.com/a.jpg", {
@@ -119,6 +124,7 @@ describe("createMediaCache", () => {
       });
 
       expect(result.fromCache).toBe(true);
+      failCache.destroy();
     });
   });
 
@@ -308,6 +314,7 @@ describe("createMediaCache", () => {
       const c = createMediaCache({ storage, request: etagFetcher });
 
       await c.get("https://cdn.example.com/a.jpg");
+      c.destroy(); // re-open: one live `default` cache per storage
 
       const fetcher304 = create304Fetcher();
       const c2 = createMediaCache({ storage, request: fetcher304 });
@@ -729,7 +736,7 @@ describe("createMediaCache", () => {
       expect(cache.hasSync("https://cdn.example.com/orphan-test.jpg")).toBe(true);
 
       // Directly delete the file from storage (simulating OS cache clear)
-      await storage.delete("https://cdn.example.com/orphan-test.jpg");
+      await storage.delete("__fixture__::https://cdn.example.com/orphan-test.jpg");
 
       const result = await cache.sync();
       expect(result.orphanedEntries).toContain("https://cdn.example.com/orphan-test.jpg");
@@ -739,13 +746,13 @@ describe("createMediaCache", () => {
     it("detects orphaned files (in storage but not indexed)", async () => {
       // Write a file directly to storage without going through the cache
       const data = new TextEncoder().encode("rogue file").buffer as ArrayBuffer;
-      await storage.write("rogue-file.dat", data);
+      await storage.write("__fixture__::rogue-file.dat", data);
 
       const result = await cache.sync();
       expect(result.orphanedFiles).toContain("rogue-file.dat");
       // Not removed by default
       expect(result.removedOrphanedFiles).toBe(0);
-      expect(await storage.exists("rogue-file.dat")).toBe(true);
+      expect(await storage.exists("__fixture__::rogue-file.dat")).toBe(true);
     });
 
     it("removes orphaned files when configured", async () => {
@@ -759,12 +766,12 @@ describe("createMediaCache", () => {
       await c.has("https://cdn.example.com/x.jpg");
 
       const data = new TextEncoder().encode("orphan").buffer as ArrayBuffer;
-      await storage.write("orphan-file.dat", data);
+      await storage.write("default::orphan-file.dat", data);
 
       const result = await c.sync();
       expect(result.orphanedFiles).toContain("orphan-file.dat");
       expect(result.removedOrphanedFiles).toBe(1);
-      expect(await storage.exists("orphan-file.dat")).toBe(false);
+      expect(await storage.exists("default::orphan-file.dat")).toBe(false);
 
       c.destroy();
     });
@@ -774,7 +781,7 @@ describe("createMediaCache", () => {
       cache.on("cacheSyncOrphaned", (e) => events.push(e));
 
       await cache.get("https://cdn.example.com/sync-event.jpg");
-      await storage.delete("https://cdn.example.com/sync-event.jpg");
+      await storage.delete("__fixture__::https://cdn.example.com/sync-event.jpg");
       await cache.sync();
 
       expect(events.length).toBe(1);
@@ -803,7 +810,7 @@ describe("createMediaCache", () => {
 
       expect(key).toBe("https://cdn.example.com/segment.m4s");
 
-      const stored = await storage.read(key);
+      const stored = await storage.read("__fixture__::" + key);
       expect(stored).not.toBeNull();
       expect(new Uint8Array(stored!)).toEqual(new Uint8Array(data));
 
@@ -823,7 +830,7 @@ describe("createMediaCache", () => {
       });
 
       expect(key).toBe("custom:seg1");
-      const stored = await storage.read("custom:seg1");
+      const stored = await storage.read("__fixture__::custom:seg1");
       expect(stored).not.toBeNull();
     });
 
@@ -874,7 +881,7 @@ describe("createMediaCache", () => {
       const key = await cache.put(null, data, { cacheKey: "https://urlless.test/k1" });
       expect(key).toBe("https://urlless.test/k1");
 
-      const stored = await storage.read("https://urlless.test/k1");
+      const stored = await storage.read("__fixture__::https://urlless.test/k1");
       expect(new Uint8Array(stored!)).toEqual(new Uint8Array(data));
 
       const entry = cache.getEntrySync("https://urlless.test/k1");

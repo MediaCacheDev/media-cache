@@ -107,6 +107,13 @@ void CompositeStore::writeMember(const std::string& parentKey,
     // concurrent/seeked writes to the same parent must serialise on both.
     store_.writeRange(parentKey, rec.offset, data, len);
     store_.persistIndex(parentKey);
+
+    // Keep the parent CacheEntry's cachedBytes + packed chunk table in step with
+    // Layer-1 coverage so the composite is visible to the eviction budget (§8.1).
+    // A no-op until the parent entry is registered (first member seeds the table
+    // via onParentEstablished → applyVideoParentEntry).
+    if (onCoverageChanged_)
+        onCoverageChanged_(parentKey, {memberId, rec.offset, rec.len, false});
 }
 
 std::optional<std::vector<uint8_t>> CompositeStore::readMember(
@@ -154,8 +161,11 @@ void CompositeStore::evictMember(const std::string& parentKey,
     const MemberRecord& rec = it->second;
     // Drop the bytes only; keep the slot so the member becomes present:false
     // (matching web). deleteRange reclaims real disk in Segmented mode.
+    CoverageChange change{memberId, rec.offset, rec.len, true};
     store_.deleteRange(parentKey, rec.offset, rec.offset + rec.len);
     store_.persistIndex(parentKey);
+
+    if (onCoverageChanged_) onCoverageChanged_(parentKey, change);
 }
 
 }  // namespace mediacache

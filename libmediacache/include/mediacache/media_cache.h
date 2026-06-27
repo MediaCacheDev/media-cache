@@ -98,6 +98,12 @@ struct MediaCacheConfig {
     IdleCacheDecayConfig idleCacheDecay;
     VideoChunkingConfig videoChunking;
     VideoPrefetchDefaults videoPrefetch;
+    /**
+     * Index↔data reconciliation. Mirrors the web `sync` config. `onStartup`
+     * runs one reconcile after construction; `periodic` runs every `intervalMs`.
+     * Both were previously dead (the engine existed but nothing drove it).
+     */
+    SyncConfig sync;
     bool includeQueryString = true;
     SignedUrlResolver resolveSignedUrl;
     /**
@@ -395,6 +401,14 @@ private:
     void applyVideoParentEntry(const std::string& parentKey,
                                const std::string& url,
                                const VideoMemberStoreConfig& config);
+
+    // Coverage hook for composite parents: keeps cachedBytes in step with
+    // Layer-1 coverage AND maintains the parent's packed chunk table (design §6 /
+    // §8.1) incrementally — a write upserts one ChunkMeta, an evict drops it.
+    // No-op until the parent entry is registered (first member write registers it
+    // via applyVideoParentEntry, which seeds the table from current members).
+    void onCompositeCoverageChanged(const std::string& parentKey,
+                                    const CoverageChange& change);
 
     // Shared put helpers (used by both `put()` and `putFromPath()`).
     std::string resolvePutKey(const std::string& urlOrEmpty,

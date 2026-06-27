@@ -193,6 +193,7 @@ describe("createHlsCacheLoader (member-backed)", () => {
 
     it("inherits the cache-level resolver when the adapter sets none", async () => {
       const resolver = vi.fn(async (u: string) => ({ url: `${u}?sig=CACHE` }));
+      cache.destroy(); // re-open: one live cache per name+storage
       cache = createMediaCache({ storage, request: fetcher, resolveSignedUrl: resolver });
       const Loader = createHlsCacheLoader({ cache });
       const segUrl = "https://cdn.example.com/seg-cache-signed.ts";
@@ -205,6 +206,7 @@ describe("createHlsCacheLoader (member-backed)", () => {
     it("item-level resolver overrides the cache-level one", async () => {
       const cacheResolver = vi.fn(async (u: string) => ({ url: `${u}?sig=CACHE` }));
       const itemResolver = vi.fn(async (u: string) => ({ url: `${u}?sig=ITEM` }));
+      cache.destroy(); // re-open: one live cache per name+storage
       cache = createMediaCache({ storage, request: fetcher, resolveSignedUrl: cacheResolver });
       const Loader = createHlsCacheLoader({ cache, cacheOptions: { resolveSignedUrl: itemResolver } });
       const segUrl = "https://cdn.example.com/seg-override.ts";
@@ -247,6 +249,7 @@ describe("createHlsCacheLoader (member-backed)", () => {
         }
         return new Response(new TextEncoder().encode(`body:${url}`) as unknown as BodyInit, { status: 200 });
       });
+      cache.destroy(); // fixture unused here; one live cache per name+storage
       const c = createMediaCache({ storage, request: f as unknown as typeof fetcher });
       const Loader = createHlsCacheLoader({ cache: c, cacheOptions: { resolveSignedUrl: resolver } });
       const segUrl = "https://cdn.example.com/seg-403.ts";
@@ -261,6 +264,7 @@ describe("createHlsCacheLoader (member-backed)", () => {
     it("surfaces an error if the re-resolved URL also fails auth", async () => {
       const resolver = vi.fn(async (u: string) => ({ url: `${u}?sig=BAD` }));
       const f = vi.fn(async () => new Response("denied", { status: 403 }));
+      cache.destroy(); // fixture unused here; one live cache per name+storage
       const c = createMediaCache({ storage, request: f as unknown as typeof fetcher });
       const Loader = createHlsCacheLoader({ cache: c, cacheOptions: { resolveSignedUrl: resolver } });
       const { cb } = await load(Loader, { url: "https://cdn.example.com/seg-bad.ts", responseType: "arraybuffer", type: "fragment" });
@@ -274,12 +278,14 @@ describe("createHlsCacheLoader (member-backed)", () => {
       const segUrl = "https://cdn.example.com/persist.ts";
 
       // Session 1: network-only fetch signs + persists to index storage.
+      cache.destroy(); // fixture unused here; one live cache per name+storage
       const c1 = createMediaCache({ storage, request: fetcher, resolveSignedUrl: resolver });
       const L1 = createHlsCacheLoader({ cache: c1, strategy: "network-only" });
       await load(L1, { url: segUrl, responseType: "arraybuffer", type: "fragment" });
       expect(resolver).toHaveBeenCalledTimes(1);
 
       // Session 2: a fresh cache over the SAME storage hydrates the signature.
+      c1.destroy(); // restart: re-open the same logical cache (same name+storage)
       const c2 = createMediaCache({ storage, request: fetcher, resolveSignedUrl: resolver });
       const L2 = createHlsCacheLoader({ cache: c2, strategy: "network-only" });
       await load(L2, { url: segUrl, responseType: "arraybuffer", type: "fragment" });
@@ -290,10 +296,12 @@ describe("createHlsCacheLoader (member-backed)", () => {
       const resolver = vi.fn(async (u: string) => ({ url: `${u}?sig=X`, expiresAt: Date.now() - 1000 }));
       const segUrl = "https://cdn.example.com/persist-exp.ts";
 
+      cache.destroy(); // fixture unused here; one live cache per name+storage
       const c1 = createMediaCache({ storage, request: fetcher, resolveSignedUrl: resolver });
       const L1 = createHlsCacheLoader({ cache: c1, strategy: "network-only" });
       await load(L1, { url: segUrl, responseType: "arraybuffer", type: "fragment" });
 
+      c1.destroy(); // restart: re-open the same logical cache (same name+storage)
       const c2 = createMediaCache({ storage, request: fetcher, resolveSignedUrl: resolver });
       const L2 = createHlsCacheLoader({ cache: c2, strategy: "network-only" });
       await load(L2, { url: segUrl, responseType: "arraybuffer", type: "fragment" });
@@ -305,12 +313,13 @@ describe("createHlsCacheLoader (member-backed)", () => {
       const indexStorage = new MemoryIndexStorage();
       const segUrl = "https://cdn.example.com/persist-idx.ts";
 
+      cache.destroy(); // fixture unused here; one live cache per name+storage
       const c1 = createMediaCache({ storage, indexStorage, request: fetcher, resolveSignedUrl: resolver });
       const L1 = createHlsCacheLoader({ cache: c1, strategy: "network-only" });
       await load(L1, { url: segUrl, responseType: "arraybuffer", type: "fragment" });
 
       // The signature lives in the index storage, not the (fresh) file storage.
-      const sidecar = await indexStorage.get(`${normalizeUrl(segUrl, true)}:signed-urls`);
+      const sidecar = await indexStorage.get(`default::${normalizeUrl(segUrl, true)}:signed-urls`);
       expect(sidecar).toContain("sig=X");
 
       // A restart that keeps the index storage but swaps file storage still reuses it.
