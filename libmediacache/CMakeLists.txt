@@ -9,6 +9,10 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(MC_BUILD_TESTS "Build tests" ON)
 option(MC_BUILD_SHARED "Build shared library" OFF)
 option(MC_COVERAGE "Build with code coverage instrumentation" OFF)
+# Bundle the vendored SQLite amalgamation + reference storage/index adapters
+# (design §11.4). Default ON so the "sqlite" backend is selectable out of the
+# box; OFF drops the dependency and the "sqlite" factory simply isn't registered.
+option(MEDIACACHE_WITH_SQLITE "Build the bundled SQLite storage/index adapters" ON)
 
 include(FetchContent)
 
@@ -23,6 +27,8 @@ FetchContent_MakeAvailable(nlohmann_json)
 set(MC_SOURCES
     src/range_map.cpp
     src/range_store.cpp
+    src/storage_adapter.cpp
+    src/index_adapter.cpp
     src/composite_store.cpp
     src/cache_index.cpp
     src/event_emitter.cpp
@@ -51,10 +57,32 @@ set(MC_SOURCES
     src/retry_policy_json.cpp
 )
 
+if(MEDIACACHE_WITH_SQLITE)
+    enable_language(C)
+    list(APPEND MC_SOURCES
+        src/sqlite_adapters.cpp
+        third_party/sqlite3/sqlite3.c
+    )
+endif()
+
 if(MC_BUILD_SHARED)
     add_library(mediacache SHARED ${MC_SOURCES})
 else()
     add_library(mediacache STATIC ${MC_SOURCES})
+endif()
+
+if(MEDIACACHE_WITH_SQLITE)
+    target_compile_definitions(mediacache PRIVATE MEDIACACHE_WITH_SQLITE)
+    target_include_directories(mediacache PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite3)
+    # Trim the amalgamation: omit the CLI-only/extension features the cache
+    # never uses; keep it dependency-light across iOS/Android/desktop.
+    set_source_files_properties(third_party/sqlite3/sqlite3.c PROPERTIES
+        COMPILE_OPTIONS "-w")
+    target_compile_definitions(mediacache PRIVATE
+        SQLITE_OMIT_LOAD_EXTENSION
+        SQLITE_DQS=0
+        SQLITE_THREADSAFE=1)
 endif()
 
 target_include_directories(mediacache PUBLIC
@@ -137,6 +165,7 @@ if(MC_BUILD_TESTS)
         tests/test_put.cpp
         tests/test_download_progress.cpp
         tests/test_download_status_gate.cpp
+        tests/test_adapters.cpp
     )
 
     add_executable(mediacache_tests ${MC_TEST_SOURCES})
@@ -145,6 +174,10 @@ if(MC_BUILD_TESTS)
     target_include_directories(mediacache_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
     )
+
+    if(MEDIACACHE_WITH_SQLITE)
+        target_compile_definitions(mediacache_tests PRIVATE MEDIACACHE_WITH_SQLITE)
+    endif()
 
     if(MC_COVERAGE)
         target_compile_options(mediacache_tests PRIVATE --coverage -O0 -g)

@@ -730,6 +730,24 @@ export interface MediaCacheConfig {
     | string
     | { type: string; [param: string]: number | string | boolean }
   >;
+  /**
+   * Host-swappable raw-bytes backend selected by type name (design §11).
+   * `'sqlite'` selects the bundled SQLite store; any other name resolves to a
+   * backend your app registered via `registerStorageAdapterFactory()` in its own
+   * native C++. Omitted = the default filesystem store. `storageAdapterConfig`
+   * forwards small scalar params to the factory — **no bytes cross the bridge**;
+   * `basePath` is injected natively.
+   */
+  storageAdapterType?: string;
+  storageAdapterConfig?: Record<string, number | string | boolean>;
+  /**
+   * Host-swappable metadata-index backend selected by type name (design §11).
+   * `'sqlite'` selects the bundled SQLite index; omitted = the default
+   * filesystem index. `indexAdapterConfig` forwards scalar params to a custom
+   * factory.
+   */
+  indexAdapterType?: string;
+  indexAdapterConfig?: Record<string, number | string | boolean>;
 }
 
 export interface VideoChunkingConfig {
@@ -889,6 +907,14 @@ export interface NativeCreateConfig {
   /** Plugins, serialized as an array of `{ type, ...scalarParams }` objects.
    *  Only string factory names + scalar config values cross the bridge. */
   plugins: Array<{ type: string; [param: string]: number | string | boolean }>;
+  /** Pluggable storage/index backends (design §11). Type names select a native
+   *  factory ('sqlite' or an app-registered C++ type); the *ConfigJson is a JSON
+   *  object string of scalar params (null when none). Only a name + scalars
+   *  cross the bridge — never bytes. */
+  storageAdapterType: string | null;
+  storageAdapterConfigJson: string | null;
+  indexAdapterType: string | null;
+  indexAdapterConfigJson: string | null;
 }
 
 /**

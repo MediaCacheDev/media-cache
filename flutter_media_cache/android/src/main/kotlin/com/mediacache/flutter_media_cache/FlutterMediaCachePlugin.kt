@@ -665,6 +665,14 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             NativeBridge.createConnectivityObserver()
         } else 0L
 
+        // Pluggable storage/index backends (design §11): forward the type name +
+        // scalar JSON map straight to the JNI bridge. Only a name + scalars
+        // cross — never bytes; the core injects basePath.
+        val storageAdapterType = call.argument<String>("storageAdapterType")?.takeIf { it.isNotBlank() }
+        val storageAdapterConfigJson = call.argument<String>("storageAdapterConfigJson")
+        val indexAdapterType = call.argument<String>("indexAdapterType")?.takeIf { it.isNotBlank() }
+        val indexAdapterConfigJson = call.argument<String>("indexAdapterConfigJson")
+
         val cachePtr = NativeBridge.createCacheWithHttp(
             basePath, maxSizeBytes,
             defaultStrategy, defaultTTL,
@@ -682,7 +690,11 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             layout,
             defaultNaming,
             null,
-            cachePluginPtrs
+            cachePluginPtrs,
+            storageAdapterType,
+            storageAdapterConfigJson,
+            indexAdapterType,
+            indexAdapterConfigJson
         )
 
         result.success(mapOf(

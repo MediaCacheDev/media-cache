@@ -74,6 +74,25 @@ final class McConfig extends Struct {
   external int layout;
   /// `'original' | 'uuid' | 'custom'`. NULL / empty -> `'original'`.
   external Pointer<Utf8> defaultNaming;
+
+  // The remaining fields mirror the tail of the C `mc_config_t` so the struct
+  // layout matches exactly (Dart `calloc<McConfig>()` must allocate the full C
+  // size before passing the pointer to `mc_create`). Desktop FFI doesn't wire a
+  // config-level resolver or plugins, so those stay null/zero (calloc-zeroed),
+  // but they must occupy their slots.
+  external Pointer<NativeFunction<McResolveSignedUrlNative>> resolveSignedUrl;
+  external Pointer<Void> resolveSignedUrlCtx;
+  external Pointer<Pointer<Void>> plugins;
+  @Int32()
+  external int pluginCount;
+
+  // ── Host-swappable persistence backends (design §11.5) ────────────────
+  /// Backend type name (e.g. `'sqlite'`); NULL/empty = filesystem default.
+  external Pointer<Utf8> storageAdapterType;
+  /// JSON object of scalar params for the storage factory; NULL = none.
+  external Pointer<Utf8> storageAdapterConfigJson;
+  external Pointer<Utf8> indexAdapterType;
+  external Pointer<Utf8> indexAdapterConfigJson;
 }
 
 typedef McCreateNative = Pointer<Void> Function(Pointer<McConfig> config);

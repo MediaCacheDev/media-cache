@@ -278,6 +278,20 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
         };
     }
 
+    // Host-swappable persistence backends (design §11.5): select by type name
+    // and forward a JSON object of scalar params (same convention as
+    // retry_config_json) flattened into a ScalarConfig for the factory.
+    if (c->storage_adapter_type && *c->storage_adapter_type) {
+        cfg.storageAdapterType = c->storage_adapter_type;
+        cfg.storageAdapterConfig = scalarConfigFromJson(
+            c->storage_adapter_config_json ? c->storage_adapter_config_json : "");
+    }
+    if (c->index_adapter_type && *c->index_adapter_type) {
+        cfg.indexAdapterType = c->index_adapter_type;
+        cfg.indexAdapterConfig = scalarConfigFromJson(
+            c->index_adapter_config_json ? c->index_adapter_config_json : "");
+    }
+
     // Plugin handles — each handle is a heap-allocated
     // std::shared_ptr<CachePlugin>* produced by the factory helpers below.
     // Ownership transfers to the cache (the shared_ptr is moved into
@@ -298,7 +312,13 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
 
 mc_cache_t mc_create(const mc_config_t* config) {
     auto cfg = configFromC(config);
-    return static_cast<mc_cache_t>(new MediaCache(cfg));
+    // MediaCache throws on an unknown adapter type name (design §11.5). Never
+    // let a C++ exception cross the C ABI — surface it as a NULL handle.
+    try {
+        return static_cast<mc_cache_t>(new MediaCache(cfg));
+    } catch (...) {
+        return nullptr;
+    }
 }
 
 void mc_destroy(mc_cache_t cache) {

@@ -744,6 +744,26 @@ RCT_EXPORT_METHOD(create:(NSDictionary *)config
                 }
             }
 
+            // Pluggable storage/index backends (design §11). A type name +
+            // scalar JSON map cross the bridge; the core injects basePath and
+            // builds the adapter ("sqlite" or an app-registered C++ factory).
+            {
+                NSString *sType = config[@"storageAdapterType"];
+                if ([sType isKindOfClass:[NSString class]] && sType.length > 0) {
+                    cfg.storageAdapterType = [sType UTF8String];
+                    NSString *sCfg = config[@"storageAdapterConfigJson"];
+                    cfg.storageAdapterConfig = mediacache::scalarConfigFromJson(
+                        [sCfg isKindOfClass:[NSString class]] ? [sCfg UTF8String] : "");
+                }
+                NSString *iType = config[@"indexAdapterType"];
+                if ([iType isKindOfClass:[NSString class]] && iType.length > 0) {
+                    cfg.indexAdapterType = [iType UTF8String];
+                    NSString *iCfg = config[@"indexAdapterConfigJson"];
+                    cfg.indexAdapterConfig = mediacache::scalarConfigFromJson(
+                        [iCfg isKindOfClass:[NSString class]] ? [iCfg UTF8String] : "");
+                }
+            }
+
             // Retry policy (JSON string from JS; shallow-merged into cache defaults)
             {
                 NSString *retryJson = config[@"retryConfigJson"];

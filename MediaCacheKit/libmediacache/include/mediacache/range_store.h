@@ -1,9 +1,11 @@
 #pragma once
 #include "range_map.h"
+#include "storage_adapter.h"
 #include <string>
 #include <optional>
 #include <filesystem>
 #include <unordered_map>
+#include <memory>
 #include <mutex>
 #include <cstdint>
 
@@ -263,6 +265,22 @@ public:
      */
     void setMetadataStore(IMetadataStore* store) { metadataStore_ = store; }
 
+    /**
+     * Inject a host-supplied raw-bytes backend (design §7.1 / §11.2). When set,
+     * all byte I/O (write/read/install/delete/assemble) routes through the
+     * adapter using physical keys RangeStore derives — sparse → `<key>`,
+     * segmented → `<key>#seg<N>` — instead of the inline filesystem path. The
+     * RangeMap coverage, segmentation and missing-range logic stay here. The
+     * default (`nullptr`) keeps the inline filesystem behaviour (mmap zero-copy
+     * reads, `rename(2)` installs), so existing callers are unchanged. A non-FS
+     * backend (e.g. SQLite) should be used with `Segmented` storage mode — see
+     * §11.4. Non-owning lifetime is shared via the `shared_ptr`.
+     */
+    void setStorageAdapter(std::shared_ptr<IStorageAdapter> adapter) {
+        storageAdapter_ = std::move(adapter);
+    }
+    bool hasStorageAdapter() const { return static_cast<bool>(storageAdapter_); }
+
     std::filesystem::path getBaseDir() const { return baseDir_; }
 
     void setFilename(const std::string& key, const std::string& filename);
@@ -274,6 +292,7 @@ private:
     StorageLayout layout_;
     IRangeIndexStore* indexStore_ = nullptr;  // non-owning; nullptr = file-per-key
     IMetadataStore* metadataStore_ = nullptr; // non-owning; nullptr = file-per-sidecar
+    std::shared_ptr<IStorageAdapter> storageAdapter_;  // nullptr = inline FS I/O
     mutable std::mutex mutex_;
     std::unordered_map<std::string, RangeMap> indices_;
     std::unordered_map<std::string, std::string> filenames_;  // key -> actual filename
@@ -282,6 +301,12 @@ private:
     std::unordered_map<std::string, int64_t> segmentSizes_;
 
     std::string hashKey(const std::string& key) const;
+    /** Physical object key for the storage adapter: `<key>` (sparse) or
+     *  `<key>#seg<N>` (segmented). Only used when `storageAdapter_` is set. */
+    static std::string physSegKey(const std::string& key, int64_t segIndex);
+    /** On-disk temp path used to materialise a contiguous file from a non-FS
+     *  storage adapter (assembleFile). Lives under `baseDir_/.assembled/`. */
+    std::filesystem::path assembledPath(const std::string& key) const;
     /** Segment-file size for `key`, or 0 when the key is stored sparse.
      *  Caller must hold `mutex_`. */
     int64_t segmentSizeFor(const std::string& key) const;
@@ -294,6 +319,11 @@ private:
      *  `mutex_` and have verified coverage via the RangeMap. */
     int64_t readSegmented(const std::string& key, int64_t segSize,
                           int64_t start, int64_t end, uint8_t* dest) const;
+    /** Read `[start,end)` for `key` via `storageAdapter_` (segmented across
+     *  `<key>#seg<N>` or sparse `<key>`). Returns bytes read or -1. Caller must
+     *  hold `mutex_`, have verified coverage, and have `storageAdapter_` set. */
+    int64_t readViaAdapter(const std::string& key, int64_t segSize,
+                           int64_t start, int64_t end, uint8_t* dest);
     /** Returns the explicit filename set via setFilename(), or empty string
      *  if none — never the synthetic `data.bin` default. Used by dataPath
      *  to distinguish "user picked a name" from "no name yet". */

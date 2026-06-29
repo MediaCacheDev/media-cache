@@ -16,6 +16,9 @@
 #include "platform_http.h"
 #include "retry_policy.h"
 #include "connectivity_observer.h"
+#include "storage_adapter.h"
+#include "index_adapter.h"
+#include "scalar_config.h"
 #include <memory>
 #include <chrono>
 #include <mutex>
@@ -115,6 +118,33 @@ struct MediaCacheConfig {
      * byte buffers cross the bridge.
      */
     std::vector<std::shared_ptr<CachePlugin>> plugins;
+
+    // ── Host-swappable persistence backends (design §11.5) ─────────────────
+    // Two ways to select a backend, mirroring the eviction-policy precedent:
+    //   1. An explicit C++ object (in-process) — highest precedence.
+    //   2. A type name + ScalarConfig resolved via the factory registry — used
+    //      by the C ABI / hybrid bridges (the host forwards a string + a small
+    //      scalar map; no bytes cross the bridge). The bundled SQLite backend
+    //      self-registers as "sqlite". `basePath` is injected into the scalar
+    //      config automatically so factory backends can root their files.
+    // Resolution order per surface: explicit object > type-name factory >
+    // filesystem default. An unknown type name is a hard error at construction
+    // (no silent fallback — a host asking for an encrypted store must not get
+    // plaintext filesystem).
+
+    /** Raw-bytes backend. Null → inline filesystem I/O (mmap + rename). */
+    std::shared_ptr<IStorageAdapter> storageAdapter;
+    /** Factory type name for the bytes backend (e.g. "sqlite"). Empty → none. */
+    std::string storageAdapterType;
+    /** Scalar config forwarded to the storage-adapter factory. */
+    ScalarConfig storageAdapterConfig;
+
+    /** Metadata-index backend. Null → filesystem (entries/<h>.json + meta). */
+    std::shared_ptr<IIndexAdapter> indexAdapter;
+    /** Factory type name for the index backend (e.g. "sqlite"). Empty → none. */
+    std::string indexAdapterType;
+    /** Scalar config forwarded to the index-adapter factory. */
+    ScalarConfig indexAdapterConfig;
 };
 
 class MediaCache {

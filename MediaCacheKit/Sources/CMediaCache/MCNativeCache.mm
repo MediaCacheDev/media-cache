@@ -439,7 +439,11 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
                   defaultNaming:(NSString *)defaultNaming
             ignoreServerHeaders:(BOOL)ignoreServerHeaders
           resolveSignedUrl:(MCSignedUrlResolverBlock)resolveSignedUrl
-                        plugins:(NSArray<NSValue *> *)plugins {
+                        plugins:(NSArray<NSValue *> *)plugins
+              storageAdapterType:(nullable NSString *)storageAdapterType
+        storageAdapterConfigJson:(nullable NSString *)storageAdapterConfigJson
+                indexAdapterType:(nullable NSString *)indexAdapterType
+          indexAdapterConfigJson:(nullable NSString *)indexAdapterConfigJson {
     self = [super init];
     if (!self) return nil;
 
@@ -545,6 +549,20 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
         auto* sp = static_cast<std::shared_ptr<mediacache::CachePlugin>*>(raw);
         if (*sp) cfg.plugins.push_back(*sp);
         delete sp;
+    }
+
+    // Pluggable storage/index backends (design §11). Only a type name + a small
+    // scalar JSON map cross the bridge; the core injects basePath and builds the
+    // adapter (built-in "sqlite" or an app-registered C++ factory).
+    if (storageAdapterType.length > 0) {
+        cfg.storageAdapterType = storageAdapterType.UTF8String;
+        cfg.storageAdapterConfig = mediacache::scalarConfigFromJson(
+            storageAdapterConfigJson ? storageAdapterConfigJson.UTF8String : "");
+    }
+    if (indexAdapterType.length > 0) {
+        cfg.indexAdapterType = indexAdapterType.UTF8String;
+        cfg.indexAdapterConfig = mediacache::scalarConfigFromJson(
+            indexAdapterConfigJson ? indexAdapterConfigJson.UTF8String : "");
     }
 
     _cache = new mediacache::MediaCache(cfg);

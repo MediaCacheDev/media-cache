@@ -1,11 +1,13 @@
 #pragma once
 #include "retry_policy.h"
+#include "index_adapter.h"
 #include <string>
 #include <vector>
 #include <unordered_map>
 #include <unordered_set>
 #include <optional>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <condition_variable>
@@ -137,8 +139,22 @@ struct CacheEntry {
 
 class CacheIndex {
 public:
+    /**
+     * Construct over the default filesystem index adapter rooted at
+     * `indexFilePath` (one JSON file per entry under `<dir>/entries/` + a meta
+     * doc). Back-compat: this is the historical constructor.
+     */
     explicit CacheIndex(const std::string& indexFilePath);
+    /**
+     * Construct over a host-supplied {@link IIndexAdapter} (SQLite, encrypted
+     * KV, …). The core still owns serialization, the in-memory Map and the
+     * coalesced flush; the adapter only persists opaque records (design §11.3).
+     */
+    explicit CacheIndex(std::shared_ptr<IIndexAdapter> adapter);
     ~CacheIndex();
+
+    /** The backing index adapter (never null — defaults to filesystem). */
+    IIndexAdapter& adapter() const { return *adapter_; }
 
     void put(const CacheEntry& entry);
     std::optional<CacheEntry> get(const std::string& key) const;
@@ -205,7 +221,7 @@ public:
     void setPersistConfig(const IndexPersistConfig& cfg);
 
 private:
-    std::string indexFilePath_;
+    std::shared_ptr<IIndexAdapter> adapter_;
     mutable std::mutex mutex_;
     std::unordered_map<std::string, CacheEntry> entries_;
     int64_t lastActiveAt_ = 0;

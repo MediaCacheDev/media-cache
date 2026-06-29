@@ -287,6 +287,14 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
         let retry = parseRetryConfig(config["retry"])
 
+        // Pluggable storage/index backends (design §11): forward a type name +
+        // scalar map. MediaCacheKit serialises the map to JSON at the bridge —
+        // only a name + scalars cross, never bytes.
+        let storageAdapterType = (config["storageAdapterType"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let storageAdapterConfig = config["storageAdapterConfig"] as? [String: Any]
+        let indexAdapterType = (config["indexAdapterType"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let indexAdapterConfig = config["indexAdapterConfig"] as? [String: Any]
+
         let cacheConfig = MediaCacheKit.CacheConfig(
             basePath: basePath,
             maxSizeBytes: config["maxSizeBytes"] as? Int64 ?? 500 * 1024 * 1024,
@@ -305,7 +313,11 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             layout: config["layout"] as? String ?? "mirror",
             defaultNaming: config["defaultNaming"] as? String ?? "original",
             ignoreServerHeaders: config["ignoreServerHeaders"] as? Bool ?? false,
-            plugins: plugins
+            plugins: plugins,
+            storageAdapterType: storageAdapterType,
+            storageAdapterConfig: storageAdapterConfig,
+            indexAdapterType: indexAdapterType,
+            indexAdapterConfig: indexAdapterConfig
         )
 
         let cache = MediaCacheKit.MediaCache(config: cacheConfig)

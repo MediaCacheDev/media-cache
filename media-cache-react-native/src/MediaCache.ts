@@ -422,6 +422,20 @@ export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
       }
       return out;
     }),
+    storageAdapterType: config.storageAdapterType?.trim()
+      ? config.storageAdapterType
+      : null,
+    storageAdapterConfigJson:
+      config.storageAdapterConfig && Object.keys(config.storageAdapterConfig).length
+        ? JSON.stringify(config.storageAdapterConfig)
+        : null,
+    indexAdapterType: config.indexAdapterType?.trim()
+      ? config.indexAdapterType
+      : null,
+    indexAdapterConfigJson:
+      config.indexAdapterConfig && Object.keys(config.indexAdapterConfig).length
+        ? JSON.stringify(config.indexAdapterConfig)
+        : null,
   };
 }
 

@@ -306,6 +306,24 @@ data class CacheConfig(
      * See [NativeCustomCachePlugin] for how to register and use plugin types.
      */
     val plugins: List<NativeCustomCachePlugin> = emptyList(),
+    /**
+     * Host-swappable raw-bytes backend selected by type name (design §11).
+     * `"sqlite"` selects the bundled SQLite store; a custom backend is the type
+     * name an app registered via `registerStorageAdapterFactory()` from its own
+     * C++. `null`/empty = the default filesystem store. [storageAdapterConfig]
+     * carries small scalar params for the factory (no bytes cross the bridge);
+     * `basePath` is injected automatically.
+     */
+    val storageAdapterType: String? = null,
+    val storageAdapterConfig: Map<String, Any>? = null,
+    /**
+     * Host-swappable metadata-index backend selected by type name (design §11).
+     * `"sqlite"` selects the bundled SQLite index. `null`/empty = the default
+     * filesystem index. [indexAdapterConfig] carries scalar params for a custom
+     * factory.
+     */
+    val indexAdapterType: String? = null,
+    val indexAdapterConfig: Map<String, Any>? = null,
 )
 
 /**
@@ -1877,7 +1895,11 @@ class MediaCache private constructor(nativePtr: Long) {
                 },
                 config.defaultNaming,
                 config.resolveSignedUrl,
-                pluginHandles
+                pluginHandles,
+                config.storageAdapterType?.takeIf { it.isNotBlank() },
+                config.storageAdapterConfig?.let { JSONObject(it).toString() },
+                config.indexAdapterType?.takeIf { it.isNotBlank() },
+                config.indexAdapterConfig?.let { JSONObject(it).toString() }
             )
             pendingData[ptr] = Pair(connPtr, config.defaultStrategy.value)
             return ptr

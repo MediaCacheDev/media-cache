@@ -98,6 +98,30 @@ class MediaCache {
     final defaultNamingPtr = config.defaultNaming.toNativeUtf8();
     configPtr.ref.defaultNaming = defaultNamingPtr;
 
+    // Pluggable storage/index backends (design §11). Only a type name + a
+    // scalar JSON object string cross the FFI boundary; the core injects
+    // base_path and builds the adapter ("sqlite" or an app-registered factory).
+    final storageAdapterTypePtr =
+        (config.storageAdapterType?.isNotEmpty ?? false)
+            ? config.storageAdapterType!.toNativeUtf8()
+            : nullptr;
+    final storageAdapterConfigPtr =
+        (config.storageAdapterConfig?.isNotEmpty ?? false)
+            ? jsonEncode(config.storageAdapterConfig).toNativeUtf8()
+            : nullptr;
+    final indexAdapterTypePtr =
+        (config.indexAdapterType?.isNotEmpty ?? false)
+            ? config.indexAdapterType!.toNativeUtf8()
+            : nullptr;
+    final indexAdapterConfigPtr =
+        (config.indexAdapterConfig?.isNotEmpty ?? false)
+            ? jsonEncode(config.indexAdapterConfig).toNativeUtf8()
+            : nullptr;
+    configPtr.ref.storageAdapterType = storageAdapterTypePtr;
+    configPtr.ref.storageAdapterConfigJson = storageAdapterConfigPtr;
+    configPtr.ref.indexAdapterType = indexAdapterTypePtr;
+    configPtr.ref.indexAdapterConfigJson = indexAdapterConfigPtr;
+
     if ((Platform.isIOS || Platform.isMacOS) && b.createWithUrlsession != null) {
       _native = b.createWithUrlsession!(configPtr);
     } else {
@@ -107,6 +131,10 @@ class MediaCache {
     calloc.free(pathPtr);
     if (retryJsonPtr != nullptr) calloc.free(retryJsonPtr);
     calloc.free(defaultNamingPtr);
+    if (storageAdapterTypePtr != nullptr) calloc.free(storageAdapterTypePtr);
+    if (storageAdapterConfigPtr != nullptr) calloc.free(storageAdapterConfigPtr);
+    if (indexAdapterTypePtr != nullptr) calloc.free(indexAdapterTypePtr);
+    if (indexAdapterConfigPtr != nullptr) calloc.free(indexAdapterConfigPtr);
     calloc.free(configPtr);
 
     if (_native == nullptr) {

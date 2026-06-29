@@ -311,6 +311,20 @@ public struct CacheConfig: @unchecked Sendable {
     /// Plugins run entirely in C++ — bytes never cross the Swift ↔ C++ bridge. See
     /// ``NativeCustomCachePlugin`` for how to register and use plugin types.
     public let plugins: [NativeCustomCachePlugin]
+    /// Host-swappable raw-bytes backend selected by type name (design §11).
+    /// `"sqlite"` selects the bundled SQLite store; any other name is a backend
+    /// an app registered via `registerStorageAdapterFactory()` from its own C++.
+    /// `nil`/empty = the default filesystem store. ``storageAdapterConfig``
+    /// carries small scalar params for the factory (no bytes cross the bridge);
+    /// `basePath` is injected automatically.
+    public let storageAdapterType: String?
+    public let storageAdapterConfig: [String: Any]?
+    /// Host-swappable metadata-index backend selected by type name (design §11).
+    /// `"sqlite"` selects the bundled SQLite index; `nil`/empty = the default
+    /// filesystem index. ``indexAdapterConfig`` carries scalar params for a
+    /// custom factory.
+    public let indexAdapterType: String?
+    public let indexAdapterConfig: [String: Any]?
 
     public init(
         basePath: String? = nil,
@@ -331,7 +345,11 @@ public struct CacheConfig: @unchecked Sendable {
         defaultNaming: String = "original",
         ignoreServerHeaders: Bool = false,
         resolveSignedUrl: SignedUrlResolver? = nil,
-        plugins: [NativeCustomCachePlugin] = []
+        plugins: [NativeCustomCachePlugin] = [],
+        storageAdapterType: String? = nil,
+        storageAdapterConfig: [String: Any]? = nil,
+        indexAdapterType: String? = nil,
+        indexAdapterConfig: [String: Any]? = nil
     ) {
         if let basePath {
             self.basePath = basePath
@@ -357,6 +375,10 @@ public struct CacheConfig: @unchecked Sendable {
         self.ignoreServerHeaders = ignoreServerHeaders
         self.resolveSignedUrl = resolveSignedUrl
         self.plugins = plugins
+        self.storageAdapterType = storageAdapterType
+        self.storageAdapterConfig = storageAdapterConfig
+        self.indexAdapterType = indexAdapterType
+        self.indexAdapterConfig = indexAdapterConfig
     }
 }
 
@@ -877,6 +899,14 @@ public final class MediaCache: @unchecked Sendable {
             }
         }
 
+        // Adapter scalar maps cross the bridge as JSON (only scalars survive;
+        // the C++ side flattens via scalarConfigFromJson). nil map → nil string.
+        func adapterConfigJson(_ map: [String: Any]?) -> String? {
+            guard let map, !map.isEmpty,
+                  let data = try? JSONSerialization.data(withJSONObject: map) else { return nil }
+            return String(data: data, encoding: .utf8)
+        }
+
         native = MCNativeCache(
             basePath: config.basePath,
             maxSizeBytes: config.maxSizeBytes,
@@ -916,7 +946,11 @@ public final class MediaCache: @unchecked Sendable {
                     bridgeAsyncResolver(resolver, key: key)
                 }
             },
-            plugins: pluginHandles.isEmpty ? nil : pluginHandles
+            plugins: pluginHandles.isEmpty ? nil : pluginHandles,
+            storageAdapterType: (config.storageAdapterType?.isEmpty == false) ? config.storageAdapterType : nil,
+            storageAdapterConfigJson: adapterConfigJson(config.storageAdapterConfig),
+            indexAdapterType: (config.indexAdapterType?.isEmpty == false) ? config.indexAdapterType : nil,
+            indexAdapterConfigJson: adapterConfigJson(config.indexAdapterConfig)
         )
         defaultStrategy = config.defaultStrategy
     }

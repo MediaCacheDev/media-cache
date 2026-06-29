@@ -5255,9 +5255,9 @@ const cache = await createMediaCache({
 
 > **Native (C++ core).** On iOS / Android / desktop the index is **already a
 > granular per-entry store** (`entries/<hash>.json` + a small meta doc) with the
-> same coalesced write-back — no configuration needed. Host-swappable native
-> index/storage backends (e.g. a bundled **SQLite** backend and user-authored
-> C++ adapters) are on the roadmap.
+> same coalesced write-back — no configuration needed. Both surfaces are now also
+> **host-swappable** by type name (a bundled **SQLite** backend and user-authored
+> C++ adapters) — see [Native pluggable backends (C++)](#native-pluggable-backends-c--swappable-storage--index) below.
 
 ### Index persistence cadence — `indexPersistence`
 
@@ -5375,6 +5375,143 @@ import {
 } from "media-cache";
 import type { StorageLayout } from "media-cache";
 ```
+
+### Native pluggable backends (C++) — swappable storage & index
+
+On the native core (iOS / Android / desktop) **both** persistence surfaces are
+host-swappable, selected **by type name** with an optional **scalar config map**
+— exactly the mechanism used for [custom C++ eviction policies](#custom-c-eviction-policies-ios--android)
+and [native cache plugins](#native-c-plugins). The default is the filesystem
+backend (zero config, unchanged behaviour); you opt into another by naming it:
+
+| Field | Selects | Config map |
+| --- | --- | --- |
+| `storageAdapterType` | the **data store** (raw byte blobs / ranges) | `storageAdapterConfig` |
+| `indexAdapterType` | the **index store** (metadata records) | `indexAdapterConfig` |
+
+Only a **string name + a handful of scalar params** ever cross the bridge — never
+cache bytes. The core injects `basePath` into the config automatically, so a
+factory always knows where to put its files. **Precedence:** an explicit adapter
+object (in-process C++) → a registered `*Type` factory → the filesystem default.
+An **unknown type name is a hard error** at construction (it won't silently fall
+back to plaintext filesystem — important for an encrypted store).
+
+#### Bundled SQLite backend (`"sqlite"`)
+
+When the core is built with SQLite support (`MEDIACACHE_WITH_SQLITE`, on by
+default), a reference backend self-registers under the name `"sqlite"` for *both*
+surfaces — no app C++ required:
+
+```swift
+// iOS (MediaCacheKit) — SQLite for the index, filesystem for bytes
+let cache = MediaCache(config: CacheConfig(
+    indexAdapterType: "sqlite"                       // one row per entry; in-place updates
+    // storageAdapterType: "sqlite"                  // also available (blob-per-segment)
+))
+```
+
+```kotlin
+// Android (mediacache-android)
+val cache = MediaCache(CacheConfig(
+    basePath = path,
+    indexAdapterType = "sqlite",
+    indexAdapterConfig = mapOf("path" to "$path/index.sqlite")  // optional override
+))
+```
+
+```typescript
+// React Native / Capacitor (TypeScript)
+const cache = await MediaCache.create({ config: {
+  storageAdapterType: "sqlite",
+  indexAdapterType: "sqlite",
+} });
+```
+
+```dart
+// Flutter (Dart)
+final cache = await MediaCache.create(CacheConfig(
+  indexAdapterType: 'sqlite',
+  indexAdapterConfig: {'path': '$dir/index.sqlite'},
+));
+```
+
+`SqliteIndexAdapter` is the well-suited half — one indexed row per entry, so a
+1000-segment video updates **one row** instead of rewriting the index.
+`SqliteStorageAdapter` (bytes in a BLOB column) is provided as a worked example
+of the storage contract; it loses the filesystem `mmap`/zero-copy + `installFile`
+fast paths (correctness is unaffected, but prefer it in **segmented** video mode,
+where each segment is one whole-row write). See the design notes for the
+trade-offs.
+
+> **Build note.** The `"sqlite"` shortcut requires the amalgamation compiled into
+> the build you ship. It's bundled in the static core and tests today; wiring it
+> into each SDK's packaged build (SwiftPM / Gradle / Podspec) is rolling out. The
+> **custom C++ adapter** path below works in every SDK right now.
+
+#### Writing a custom C++ adapter
+
+Drop a `.cpp` into your **app's own native target** (not inside `libmediacache`),
+implement `IStorageAdapter` and/or `IIndexAdapter`, and self-register a factory at
+library-load — identical to the custom-eviction / plugin pattern. The factory
+receives a `ScalarConfig` (with `basePath` injected); use the
+`configString` / `configInt` / `configBool` helpers.
+
+```cpp
+// my_encrypted_store.cpp — compiled into your app target
+#if __has_include(<CMediaCache/mediacache/storage_adapter.h>)
+#  include <CMediaCache/mediacache/storage_adapter.h>   // iOS xcframework
+#else
+#  include <mediacache/storage_adapter.h>               // Android NDK source build
+#endif
+#include <memory>
+
+class EncryptedFsStorage final : public mediacache::IStorageAdapter {
+public:
+    explicit EncryptedFsStorage(std::string keyId) : keyId_(std::move(keyId)) {}
+    void    writeAt(std::string_view key, int64_t off, const uint8_t* d, size_t n) override { /* AES over FS */ }
+    int64_t readAt (std::string_view key, int64_t off, int64_t len, uint8_t* dst) override { return -1; }
+    int64_t size   (std::string_view key) override { return -1; }
+    void    remove (std::string_view key) override {}
+    int64_t totalBytes() override { return 0; }
+    // Caps default to { mmap:false, installFile:false } → the core degrades gracefully.
+private:
+    std::string keyId_;
+};
+
+__attribute__((constructor))   // fires at dlopen/load, before any cache is created
+static void registerMyStore() {
+    mediacache::registerStorageAdapterFactory("encrypted-fs",
+        [](const mediacache::ScalarConfig& cfg) -> std::shared_ptr<mediacache::IStorageAdapter> {
+            return std::make_shared<EncryptedFsStorage>(
+                mediacache::configString(cfg, "keyId", "default"));
+        });
+}
+```
+
+An `IIndexAdapter` is the same shape — implement `getEntry` / `putEntry` /
+`removeEntry` / `iterate` / `getMeta` / `putMeta` (the core owns serialization;
+your adapter just moves opaque record strings) and register with
+`registerIndexAdapterFactory(...)`. Then select it from any host language:
+
+```typescript
+storageAdapterType: "encrypted-fs",
+storageAdapterConfig: { keyId: "k1" }
+```
+
+#### App build wiring
+
+The adapter `.cpp` compiles into your app exactly like a custom eviction policy /
+plugin — the factory's `__attribute__((constructor))` runs when the binary loads:
+
+| Framework | How the `.cpp` is compiled in |
+| --- | --- |
+| **RN / Flutter / Capacitor — Android** | app-level `CMakeLists.txt` builds `libapp_adapters.so`, links the prebuilt `mediacache_jni`; `System.loadLibrary` at startup runs the constructor. |
+| **RN / Flutter / Capacitor — iOS** | add the `.cpp` to the app's Xcode target; it sees the `mediacache/` headers via the Pod / xcframework. |
+| **Native Swift / Kotlin app** | same as the [custom C++ eviction setup](#custom-c-eviction-policies-ios--android) — Xcode target / `externalNativeBuild`. |
+
+> Register **before** the cache is created. `__attribute__((constructor))` covers
+> this once the library is loaded; on Android make sure the app's adapter `.so` is
+> `System.loadLibrary`'d during startup (as the tester apps do for plugins).
 
 ---
 

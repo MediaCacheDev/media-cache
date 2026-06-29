@@ -414,6 +414,22 @@ class CacheConfig {
   /// interface from the web runtime instead).
   final List<Object> plugins;
 
+  /// Host-swappable raw-bytes backend selected by type name (design §11).
+  /// `'sqlite'` selects the bundled SQLite store; any other name resolves to a
+  /// backend your app registered via `registerStorageAdapterFactory()` in its
+  /// own native C++. `null` = the default filesystem store.
+  /// [storageAdapterConfig] forwards small scalar params to the factory — no
+  /// bytes cross the channel; `basePath` is injected natively. Ignored on web.
+  final String? storageAdapterType;
+  final Map<String, Object>? storageAdapterConfig;
+
+  /// Host-swappable metadata-index backend selected by type name (design §11).
+  /// `'sqlite'` selects the bundled SQLite index; `null` = the default
+  /// filesystem index. [indexAdapterConfig] forwards scalar params to a custom
+  /// factory. Ignored on web.
+  final String? indexAdapterType;
+  final Map<String, Object>? indexAdapterConfig;
+
   // ── Web-only configuration ──────────────────────────────────────────
 
   /// Storage backend for Flutter web. Ignored on native platforms.
@@ -454,6 +470,10 @@ class CacheConfig {
     this.ignoreServerHeaders = false,
     this.resolveSignedUrl,
     this.plugins = const [],
+    this.storageAdapterType,
+    this.storageAdapterConfig,
+    this.indexAdapterType,
+    this.indexAdapterConfig,
     this.webStorageType = WebStorageType.indexeddb,
     this.webCacheName = 'media-cache',
     this.webServiceWorkerUrl,

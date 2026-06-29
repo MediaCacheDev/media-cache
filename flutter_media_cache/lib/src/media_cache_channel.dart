@@ -83,6 +83,20 @@ class MediaCacheChannel {
         }
         return {'type': p.toString()};
       }).toList(),
+      // Pluggable storage/index backends (design §11): a type name + a scalar
+      // JSON map. Only a name + scalars cross the channel — never bytes.
+      'storageAdapterType':
+          (config.storageAdapterType?.isNotEmpty ?? false) ? config.storageAdapterType : null,
+      'storageAdapterConfigJson':
+          (config.storageAdapterConfig?.isNotEmpty ?? false)
+              ? jsonEncode(config.storageAdapterConfig)
+              : null,
+      'indexAdapterType':
+          (config.indexAdapterType?.isNotEmpty ?? false) ? config.indexAdapterType : null,
+      'indexAdapterConfigJson':
+          (config.indexAdapterConfig?.isNotEmpty ?? false)
+              ? jsonEncode(config.indexAdapterConfig)
+              : null,
     });
     _cachePtr = (result!['cachePtr'] as num).toInt();
     _connectivityPtr = (result['connectivityPtr'] as num).toInt();

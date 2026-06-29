@@ -296,6 +296,27 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val retryConfig = if (config.hasKey("retryConfigJson") && !config.isNull("retryConfigJson"))
                     RetryConfig.fromJsonString(config.getString("retryConfigJson")) else null
 
+                // Pluggable storage/index backends (design §11). The JS layer
+                // sends a type name + a scalar JSON object string; flatten it to
+                // a Map for CacheConfig. Only scalars cross — never bytes.
+                fun adapterTypeOf(key: String): String? =
+                    if (config.hasKey(key) && !config.isNull(key))
+                        config.getString(key)?.takeIf { it.isNotBlank() } else null
+                fun adapterConfigOf(key: String): Map<String, Any>? {
+                    if (!config.hasKey(key) || config.isNull(key)) return null
+                    val json = config.getString(key)?.takeIf { it.isNotBlank() } ?: return null
+                    return try {
+                        val obj = org.json.JSONObject(json)
+                        buildMap {
+                            obj.keys().forEach { k -> obj.opt(k)?.let { put(k, it) } }
+                        }
+                    } catch (_: Exception) { null }
+                }
+                val storageAdapterType = adapterTypeOf("storageAdapterType")
+                val storageAdapterConfig = adapterConfigOf("storageAdapterConfigJson")
+                val indexAdapterType = adapterTypeOf("indexAdapterType")
+                val indexAdapterConfig = adapterConfigOf("indexAdapterConfigJson")
+
                 val cache = MediaCache(CacheConfig(
                     basePath = basePath,
                     maxSizeBytes = maxSizeBytes,
@@ -325,6 +346,10 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     ),
                     includeQueryString = includeQueryString,
                     plugins = plugins,
+                    storageAdapterType = storageAdapterType,
+                    storageAdapterConfig = storageAdapterConfig,
+                    indexAdapterType = indexAdapterType,
+                    indexAdapterConfig = indexAdapterConfig,
                 ))
                 val id = synchronized(this) {
                     val id = nextInstanceId++

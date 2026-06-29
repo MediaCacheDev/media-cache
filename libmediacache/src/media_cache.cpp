@@ -1,7 +1,9 @@
 #include <mediacache/media_cache.h>
 #include <mediacache/cache_key.h>
 #include <mediacache/signed_url.h>
+#include <mediacache/sqlite_adapter.h>
 #include <algorithm>
+#include <stdexcept>
 #include <chrono>
 #include <cstring>
 #include <filesystem>
@@ -215,10 +217,43 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
 
     events_ = std::make_unique<EventEmitter>();
 
-    index_ = std::make_unique<CacheIndex>(config.basePath + "/index.json");
+#ifdef MEDIACACHE_WITH_SQLITE
+    // Make the bundled SQLite backends selectable by type name "sqlite" (and
+    // keep their TU linked into the static core). No-op when already done.
+    ensureSqliteAdaptersRegistered();
+#endif
+
+    // Resolve the host-swappable backends (design §11.5): explicit C++ object >
+    // type-name factory > filesystem default. `basePath` is injected into the
+    // factory scalar config so a factory backend can root its own files.
+    std::shared_ptr<IIndexAdapter> indexAdapter = config.indexAdapter;
+    if (!indexAdapter && !config.indexAdapterType.empty()) {
+        ScalarConfig cfg = config.indexAdapterConfig;
+        cfg["basePath"] = config.basePath;
+        indexAdapter = createIndexAdapterFromFactory(config.indexAdapterType, cfg);
+        if (!indexAdapter) {
+            throw std::runtime_error("mediacache: unknown index adapter type '" +
+                                     config.indexAdapterType + "'");
+        }
+    }
+
+    std::shared_ptr<IStorageAdapter> storageAdapter = config.storageAdapter;
+    if (!storageAdapter && !config.storageAdapterType.empty()) {
+        ScalarConfig cfg = config.storageAdapterConfig;
+        cfg["basePath"] = config.basePath;
+        storageAdapter = createStorageAdapterFromFactory(config.storageAdapterType, cfg);
+        if (!storageAdapter) {
+            throw std::runtime_error("mediacache: unknown storage adapter type '" +
+                                     config.storageAdapterType + "'");
+        }
+    }
+
+    index_ = indexAdapter ? std::make_unique<CacheIndex>(std::move(indexAdapter))
+                          : std::make_unique<CacheIndex>(config.basePath + "/index.json");
     index_->load();
 
     store_ = std::make_unique<RangeStore>(config.basePath + "/data", config.layout);
+    if (storageAdapter) store_->setStorageAdapter(std::move(storageAdapter));
     // Fold per-key coverage into the index record (design §6.5 / p8): the
     // RangeStore routes its coverage manifest through the CacheIndex instead of
     // a `.index/<hash>.json` sidecar, collapsing to two surfaces.

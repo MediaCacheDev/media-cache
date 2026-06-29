@@ -123,6 +123,19 @@ typedef struct {
     // and deleted when the cache is destroyed.
     void** plugins;
     int plugin_count;
+
+    // ── Host-swappable persistence backends (design §11.5) ──────────────
+    // Select a bundled or app-registered backend by type name; pass small
+    // scalar params as a JSON object string (same convention as
+    // retry_config_json). NULL/empty type = filesystem default. The bundled
+    // SQLite backend registers as "sqlite" (when built with MEDIACACHE_WITH_
+    // SQLITE). `base_path` is injected into the scalar config automatically.
+    // An unknown type aborts mc_create (returns NULL) rather than silently
+    // falling back to the filesystem.
+    const char* storage_adapter_type;        // e.g. "sqlite"; NULL = filesystem
+    const char* storage_adapter_config_json; // JSON object of scalars; NULL = none
+    const char* index_adapter_type;          // e.g. "sqlite"; NULL = filesystem
+    const char* index_adapter_config_json;   // JSON object of scalars; NULL = none
 } mc_config_t;
 
 // Lifecycle

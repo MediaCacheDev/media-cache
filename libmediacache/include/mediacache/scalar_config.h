@@ -153,4 +153,13 @@ inline bool configBool(const ScalarConfig& cfg,
     return def;
 }
 
+// Flatten a JSON object of scalars (`{"k": 1, "mode": "x", "on": true}`) into a
+// ScalarConfig. Only scalar value types are forwarded (bool / int / double /
+// string); nested objects/arrays are skipped. Empty/invalid input yields an
+// empty config. Shared by the C ABI and every native SDK bridge so the adapter
+// `*AdapterConfig` map is parsed identically everywhere — no bytes ever cross
+// the boundary, only small typed params. (Implemented in storage_adapter.cpp so
+// nlohmann stays out of this header.)
+ScalarConfig scalarConfigFromJson(const std::string& json);
+
 }  // namespace mediacache

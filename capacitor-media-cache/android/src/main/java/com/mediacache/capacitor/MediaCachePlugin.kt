@@ -314,6 +314,25 @@ class MediaCachePlugin : Plugin() {
 
         val retryConfig = parseRetryConfig(config.optJSONObject("retry"))
 
+        // Pluggable storage/index backends (design §11): flatten the type name +
+        // scalar JSON object into the SDK config. Only scalars cross — no bytes.
+        fun adapterTypeOf(key: String): String? =
+            config.optString(key, "").takeIf { it.isNotBlank() }
+        fun adapterConfigOf(key: String): Map<String, Any>? {
+            val obj = config.optJSONObject(key) ?: return null
+            return buildMap {
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    obj.opt(k)?.let { put(k, it) }
+                }
+            }.takeIf { it.isNotEmpty() }
+        }
+        val storageAdapterType = adapterTypeOf("storageAdapterType")
+        val storageAdapterConfig = adapterConfigOf("storageAdapterConfig")
+        val indexAdapterType = adapterTypeOf("indexAdapterType")
+        val indexAdapterConfig = adapterConfigOf("indexAdapterConfig")
+
         val cacheConfig = CacheConfig(
             basePath = basePath,
             maxSizeBytes = config.optLong("maxSizeBytes", 500L * 1024 * 1024),
@@ -333,6 +352,10 @@ class MediaCachePlugin : Plugin() {
             defaultNaming = config.optString("defaultNaming", "original"),
             ignoreServerHeaders = config.optBoolean("ignoreServerHeaders", false),
             plugins = plugins,
+            storageAdapterType = storageAdapterType,
+            storageAdapterConfig = storageAdapterConfig,
+            indexAdapterType = indexAdapterType,
+            indexAdapterConfig = indexAdapterConfig,
         )
 
         val cache = MediaCache(cacheConfig)

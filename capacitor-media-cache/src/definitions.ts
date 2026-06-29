@@ -308,6 +308,26 @@ export interface CacheConfigBase {
     | string
     | { type: string; [param: string]: number | string | boolean }
   >;
+
+  /**
+   * Host-swappable raw-bytes backend selected by type name (design §11).
+   * `'sqlite'` selects the bundled SQLite store; any other name resolves to a
+   * backend your app registered via `registerStorageAdapterFactory()` in its
+   * own native C++. Omitted = the default filesystem store.
+   * `storageAdapterConfig` forwards small scalar params to the factory — **no
+   * bytes cross the bridge**; `basePath` is injected natively. Ignored on web.
+   */
+  storageAdapterType?: string;
+  storageAdapterConfig?: Record<string, number | string | boolean>;
+
+  /**
+   * Host-swappable metadata-index backend selected by type name (design §11).
+   * `'sqlite'` selects the bundled SQLite index; omitted = the default
+   * filesystem index. `indexAdapterConfig` forwards scalar params to a custom
+   * factory. Ignored on web.
+   */
+  indexAdapterType?: string;
+  indexAdapterConfig?: Record<string, number | string | boolean>;
 }
 
 // ── Per-platform overrides ────────────────────────────────────────────

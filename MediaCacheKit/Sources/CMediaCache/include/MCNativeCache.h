@@ -304,7 +304,11 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
                   defaultNaming:(NSString *)defaultNaming
             ignoreServerHeaders:(BOOL)ignoreServerHeaders
           resolveSignedUrl:(nullable MCSignedUrlResolverBlock)resolveSignedUrl
-                        plugins:(nullable NSArray<NSValue *> *)plugins;
+                        plugins:(nullable NSArray<NSValue *> *)plugins
+              storageAdapterType:(nullable NSString *)storageAdapterType
+        storageAdapterConfigJson:(nullable NSString *)storageAdapterConfigJson
+                indexAdapterType:(nullable NSString *)indexAdapterType
+          indexAdapterConfigJson:(nullable NSString *)indexAdapterConfigJson;
 
 /// Adopt an already-constructed C++ `mediacache::MediaCache*` handle, **taking
 /// ownership**: this `MCNativeCache` frees it on `dealloc`. Used by framework

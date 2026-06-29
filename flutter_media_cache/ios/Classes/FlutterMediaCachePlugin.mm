@@ -1087,6 +1087,26 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         }
     }
 
+    // Pluggable storage/index backends (design §11). A type name + a scalar
+    // JSON map cross the channel; the core injects basePath and builds the
+    // adapter ("sqlite" or an app-registered C++ factory).
+    {
+        NSString *sType = args[@"storageAdapterType"];
+        if ([sType isKindOfClass:[NSString class]] && sType.length > 0) {
+            cfg.storageAdapterType = [sType UTF8String];
+            NSString *sCfg = args[@"storageAdapterConfigJson"];
+            cfg.storageAdapterConfig = mediacache::scalarConfigFromJson(
+                [sCfg isKindOfClass:[NSString class]] ? [sCfg UTF8String] : "");
+        }
+        NSString *iType = args[@"indexAdapterType"];
+        if ([iType isKindOfClass:[NSString class]] && iType.length > 0) {
+            cfg.indexAdapterType = [iType UTF8String];
+            NSString *iCfg = args[@"indexAdapterConfigJson"];
+            cfg.indexAdapterConfig = mediacache::scalarConfigFromJson(
+                [iCfg isKindOfClass:[NSString class]] ? [iCfg UTF8String] : "");
+        }
+    }
+
     // Connectivity observer — only needed when the merged retry policy
     // actually waits for reconnect. `enabled=false` bypasses HTTP retries but
     // the transport lane (retryOnReconnect) is independent.

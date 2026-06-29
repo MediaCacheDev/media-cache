@@ -67,7 +67,9 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
         jint layout,
         jstring defaultNaming,
         jobject configResolver,
-        jlongArray cachePluginPtrs) {
+        jlongArray cachePluginPtrs,
+        jstring storageAdapterType, jstring storageAdapterConfigJson,
+        jstring indexAdapterType, jstring indexAdapterConfigJson) {
     JavaVM* jvm = nullptr;
     env->GetJavaVM(&jvm);
     mediacache::MediaCacheConfig config;
@@ -178,6 +180,25 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
                 if (*sp) config.plugins.push_back(*sp);
                 delete sp;
             }
+        }
+    }
+    // Pluggable storage/index backends (design §11). Bytes never cross the JNI
+    // bridge: the host only names a factory and passes a small scalar JSON map,
+    // and the core injects basePath before instantiating the adapter.
+    if (storageAdapterType) {
+        auto t = jstringToString(env, storageAdapterType);
+        if (!t.empty()) {
+            config.storageAdapterType = std::move(t);
+            config.storageAdapterConfig = mediacache::scalarConfigFromJson(
+                jstringToString(env, storageAdapterConfigJson));
+        }
+    }
+    if (indexAdapterType) {
+        auto t = jstringToString(env, indexAdapterType);
+        if (!t.empty()) {
+            config.indexAdapterType = std::move(t);
+            config.indexAdapterConfig = mediacache::scalarConfigFromJson(
+                jstringToString(env, indexAdapterConfigJson));
         }
     }
     auto* cache = new mediacache::MediaCache(config);

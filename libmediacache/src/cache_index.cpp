@@ -12,24 +12,6 @@
 
 namespace mediacache {
 
-static bool mkdirs_ci(const std::string& path) {
-    if (path.empty() || path[0] != '/') return false;
-    std::string built;
-    built.reserve(path.size());
-    for (size_t i = 0; i < path.size(); ++i) {
-        built += path[i];
-        if (path[i] == '/' || i == path.size() - 1) {
-            struct stat st;
-            if (::stat(built.c_str(), &st) == 0) {
-                if (!S_ISDIR(st.st_mode)) return false;
-                continue;
-            }
-            if (::mkdir(built.c_str(), 0755) != 0 && errno != EEXIST) return false;
-        }
-    }
-    return true;
-}
-
 namespace {
 
 static const char* backoffToString(BackoffStrategy b) {
@@ -253,25 +235,19 @@ int64_t nowMs() {
         .count();
 }
 
-// ── Granular per-entry on-disk layout helpers ──────────────────────────────
-// One JSON file per entry under `<indexDir>/entries/`; filename is the FNV-1a
-// hash of the key (matching RangeStore::hashKey's 16-hex format). lastActiveAt
-// lives in a tiny meta doc at `indexFilePath_` itself.
-std::filesystem::path entriesDirOf(const std::string& indexFilePath) {
-    return std::filesystem::path(indexFilePath).parent_path() / "entries";
-}
-
-std::string entryFileName(const std::string& key) {
-    uint64_t h = fnv1a64(key);
-    std::ostringstream oss;
-    oss << std::hex << std::setfill('0') << std::setw(16) << h << ".json";
-    return oss.str();
-}
+// NOTE: the granular per-entry on-disk layout (one JSON file per entry under
+// `<indexDir>/entries/`, hashed filenames, meta doc) now lives in
+// FilesystemIndexAdapter (index_adapter.cpp). CacheIndex routes ALL persistence
+// through its IIndexAdapter and owns only serialization + the in-memory state.
 
 }  // namespace
 
 CacheIndex::CacheIndex(const std::string& indexFilePath)
-    : indexFilePath_(indexFilePath) {}
+    : adapter_(std::make_shared<FilesystemIndexAdapter>(indexFilePath)) {}
+
+CacheIndex::CacheIndex(std::shared_ptr<IIndexAdapter> adapter)
+    : adapter_(adapter ? std::move(adapter)
+                       : std::make_shared<FilesystemIndexAdapter>("index.json")) {}
 
 CacheIndex::~CacheIndex() {
     dispose();
@@ -655,43 +631,35 @@ void CacheIndex::persist() {
 void CacheIndex::writeToDisk(bool fullSnapshot) {
     std::lock_guard<std::mutex> lock(mutex_);
 
-    auto entriesDir = entriesDirOf(indexFilePath_);
-    mkdirs_ci(entriesDir.string());
-
-    auto writeOne = [&](const CacheEntry& e) {
-        std::ofstream out(entriesDir / entryFileName(e.key));
-        out << entryToJson(e).dump(2);
-    };
-    auto deleteOne = [&](const std::string& key) {
-        std::error_code ec;
-        std::filesystem::remove(entriesDir / entryFileName(key), ec);
-    };
-
     if (fullSnapshot) {
-        // Author the directory to exactly mirror entries_ (old whole-blob
-        // semantics): write every entry and prune any orphaned file.
-        std::unordered_set<std::string> validNames;
-        validNames.reserve(entries_.size());
+        // Author the store to exactly mirror entries_ (old whole-blob
+        // semantics): write every entry, then prune any record the adapter
+        // still holds that is no longer present in memory.
+        std::unordered_set<std::string> valid;
+        valid.reserve(entries_.size());
         for (const auto& [k, v] : entries_) {
-            writeOne(v);
-            validNames.insert(entryFileName(k));
+            adapter_->putEntry(k, entryToJson(v).dump(2));
+            valid.insert(k);
         }
-        std::error_code ec;
-        for (auto it = std::filesystem::directory_iterator(entriesDir, ec);
-             !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
-            const auto& p = it->path();
-            if (p.extension() == ".json" && validNames.count(p.filename().string()) == 0) {
-                std::error_code rmEc;
-                std::filesystem::remove(p, rmEc);
+        std::vector<std::string> orphans;
+        adapter_->iterate([&](std::string_view, std::string_view recordJson) {
+            auto j = nlohmann::json::parse(recordJson, nullptr, false);
+            if (j.is_discarded()) return;
+            try {
+                CacheEntry e = jsonToEntry(j);
+                if (valid.count(e.key) == 0) orphans.push_back(e.key);
+            } catch (...) {
+                // Unparseable record — leave it; a fresh put will overwrite it.
             }
-        }
+        });
+        for (const auto& k : orphans) adapter_->removeEntry(k);
     } else {
         // Coalesced delta: write only what changed since the last flush.
         for (const auto& k : dirtyKeys_) {
             auto it = entries_.find(k);
-            if (it != entries_.end()) writeOne(it->second);
+            if (it != entries_.end()) adapter_->putEntry(k, entryToJson(it->second).dump(2));
         }
-        for (const auto& k : removedKeys_) deleteOne(k);
+        for (const auto& k : removedKeys_) adapter_->removeEntry(k);
     }
 
     dirtyKeys_.clear();
@@ -702,8 +670,7 @@ void CacheIndex::writeToDisk(bool fullSnapshot) {
             {"lastActiveAt", lastActiveAt_},
             {"format", "granular-v1"},
         };
-        std::ofstream out(indexFilePath_);
-        out << meta.dump(2);
+        adapter_->putMeta(meta.dump(2));
         metaDirty_ = false;
     }
 }
@@ -792,55 +759,45 @@ void CacheIndex::load() {
     dirtyKeys_.clear();
     removedKeys_.clear();
 
-    // Meta file (lastActiveAt) at indexFilePath_. Also tolerate the legacy
-    // monolithic format (an array, or an object carrying an `entries` array) so
-    // an index written by an older build still loads its entries.
-    if (std::filesystem::exists(indexFilePath_)) {
-        std::ifstream in(indexFilePath_);
-        if (in.good()) {
-            try {
-                nlohmann::json j;
-                in >> j;
-                if (j.is_array()) {
-                    for (const auto& item : j) {
+    // Meta doc (lastActiveAt). Also tolerate the legacy monolithic format (an
+    // array, or an object carrying an `entries` array) so an index written by an
+    // older build still loads its entries.
+    if (auto meta = adapter_->getMeta()) {
+        try {
+            auto j = nlohmann::json::parse(*meta, nullptr, false);
+            if (j.is_array()) {
+                for (const auto& item : j) {
+                    CacheEntry e = jsonToEntry(item);
+                    entries_[e.key] = std::move(e);
+                }
+            } else if (j.is_object()) {
+                if (j.contains("lastActiveAt")) {
+                    lastActiveAt_ = j["lastActiveAt"].get<int64_t>();
+                }
+                if (j.contains("entries") && j["entries"].is_array()) {
+                    for (const auto& item : j["entries"]) {
                         CacheEntry e = jsonToEntry(item);
                         entries_[e.key] = std::move(e);
                     }
-                } else if (j.is_object()) {
-                    if (j.contains("lastActiveAt")) {
-                        lastActiveAt_ = j["lastActiveAt"].get<int64_t>();
-                    }
-                    if (j.contains("entries") && j["entries"].is_array()) {
-                        for (const auto& item : j["entries"]) {
-                            CacheEntry e = jsonToEntry(item);
-                            entries_[e.key] = std::move(e);
-                        }
-                    }
                 }
-            } catch (...) {
-                // Corrupt meta — start fresh (entries come from the dir scan).
             }
+        } catch (...) {
+            // Corrupt meta — start fresh (entries come from the iterate below).
         }
     }
 
-    // Granular per-entry files under `<indexDir>/entries/`.
-    auto entriesDir = entriesDirOf(indexFilePath_);
-    std::error_code ec;
-    for (auto it = std::filesystem::directory_iterator(entriesDir, ec);
-         !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
-        const auto& p = it->path();
-        if (p.extension() != ".json") continue;
-        std::ifstream f(p);
-        if (!f.good()) continue;
+    // Granular per-entry records. The adapter yields opaque record JSON; the
+    // core owns parsing and derives the key from the parsed record.
+    adapter_->iterate([&](std::string_view, std::string_view recordJson) {
+        auto j = nlohmann::json::parse(recordJson, nullptr, false);
+        if (j.is_discarded()) return;
         try {
-            nlohmann::json j;
-            f >> j;
             CacheEntry e = jsonToEntry(j);
             entries_[e.key] = std::move(e);
         } catch (...) {
-            // Skip a corrupt entry file rather than failing the whole load.
+            // Skip a corrupt record rather than failing the whole load.
         }
-    }
+    });
 
     metaDirty_ = false;
 }

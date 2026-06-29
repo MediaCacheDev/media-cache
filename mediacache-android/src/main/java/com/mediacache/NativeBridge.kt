@@ -62,7 +62,15 @@ object NativeBridge {
         // Cache plugin handles obtained via createCachePluginFromFactory(type)
         // or createCachePluginFromFactory(type, configJson). Empty/zero entries
         // are skipped by the JNI layer. Ownership transfers to native code.
-        cachePluginPtrs: LongArray
+        cachePluginPtrs: LongArray,
+        // Pluggable storage/index backends (design §11). Type names select a
+        // factory ("sqlite" or an app-registered C++ type); the *ConfigJson is a
+        // JSON object of scalar params for that factory (null when none). The
+        // core injects basePath automatically — no bytes cross this bridge.
+        storageAdapterType: String?,
+        storageAdapterConfigJson: String?,
+        indexAdapterType: String?,
+        indexAdapterConfigJson: String?
     ): Long
     external fun destroyCache(ptr: Long)
 
