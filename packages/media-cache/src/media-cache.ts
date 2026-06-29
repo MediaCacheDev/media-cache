@@ -47,7 +47,7 @@ import { ConfigError } from "./errors.js";
 import { SegmentTee, createTeeStorageAdapter } from "./segment-tee.js";
 import {
   createNamespacedStorageAdapter,
-  createNamespacedIndexStorage,
+  createNamespacedIndexAdapter,
   registerCacheNamespace,
 } from "./namespaced-storage.js";
 import { fetchRange } from "./range-fetch.js";
@@ -202,11 +202,11 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   const unregisterNamespace = registerCacheNamespace(storageInitial, cacheName);
   config = { ...config, storage: createNamespacedStorageAdapter(config.storage, cacheName) };
   const namespacedIndexStorage = config.indexStorage
-    ? createNamespacedIndexStorage(config.indexStorage, cacheName)
+    ? createNamespacedIndexAdapter(config.indexStorage, cacheName)
     : undefined;
 
   const emitter = new CacheEventEmitter();
-  const metadata = new MetadataStore(config.storage, namespacedIndexStorage);
+  const metadata = new MetadataStore(config.storage, namespacedIndexStorage, config.indexPersistence);
   const plugins = new PluginRunner(config.plugins ?? []);
   const queue = new DownloadQueue(config.maxConcurrentDownloads);
 
@@ -1397,6 +1397,8 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   function destroy(): void {
     eviction.stop();
     emitter.removeAllListeners();
+    // Lifecycle flush (design §9.6): write back any coalesced index changes.
+    void metadata.dispose();
     unregisterNamespace();
   }
 

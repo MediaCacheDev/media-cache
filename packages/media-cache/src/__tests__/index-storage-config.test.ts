@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { createMediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
-import { MemoryIndexStorage, StorageBackedIndexStorage } from "../index-storage.js";
+import { MemoryIndexAdapter, StorageBackedIndexAdapter } from "../index-storage.js";
 import type { MediaCache } from "../types.js";
 
 function createMockFetcher(responseBody = "file-content") {
@@ -26,8 +26,8 @@ describe("indexStorage config option", () => {
 
   it("uses MemoryIndexStorage when provided", async () => {
     const storage = new MemoryStorageAdapter();
-    const indexStorage = new MemoryIndexStorage();
-    const spy = vi.spyOn(indexStorage, "set");
+    const indexStorage = new MemoryIndexAdapter();
+    const spy = vi.spyOn(indexStorage, "setBlob");
 
     cache = createMediaCache({
       storage,
@@ -43,7 +43,7 @@ describe("indexStorage config option", () => {
 
   it("metadata round-trips through MemoryIndexStorage", async () => {
     const storage = new MemoryStorageAdapter();
-    const indexStorage = new MemoryIndexStorage();
+    const indexStorage = new MemoryIndexAdapter();
 
     cache = createMediaCache({
       storage,
@@ -68,8 +68,8 @@ describe("indexStorage config option", () => {
 
   it("two caches with separate MemoryIndexStorage have independent metadata", async () => {
     const storage = new MemoryStorageAdapter();
-    const indexA = new MemoryIndexStorage();
-    const indexB = new MemoryIndexStorage();
+    const indexA = new MemoryIndexAdapter();
+    const indexB = new MemoryIndexAdapter();
 
     const cacheA = createMediaCache({
       storage,
@@ -97,7 +97,7 @@ describe("indexStorage config option", () => {
 
   it("StorageBackedIndexStorage delegates to the storage adapter", async () => {
     const storage = new MemoryStorageAdapter();
-    const indexStorage = new StorageBackedIndexStorage(storage);
+    const indexStorage = new StorageBackedIndexAdapter(storage);
 
     cache = createMediaCache({
       storage,

@@ -571,6 +571,7 @@ class MediaCachePlugin : Plugin() {
                 pinned = cfg.optBoolean("pinned", false),
                 priority = if (cfg.has("priority")) mapPriority(cfg.optString("priority", "normal")) else null,
                 credentials = if (cfg.has("credentials")) cfg.getString("credentials") else null,
+                version = if (cfg.has("version")) cfg.getString("version") else null,
                 ignoreServerHeaders = if (cfg.has("ignoreServerHeaders")) cfg.optBoolean("ignoreServerHeaders") else null,
                 retry = parseRetryConfig(cfg.optJSONObject("retry")),
             ),
@@ -1846,6 +1847,7 @@ class MediaCachePlugin : Plugin() {
         rdSrc.includeQueryString?.let { rd.put("includeQueryString", it) }
         rdSrc.credentials?.let { rd.put("credentials", it) }
         rdSrc.naming?.let { rd.put("naming", it) }
+        rdSrc.version?.let { rd.put("version", it) }
         rdSrc.headers?.takeIf { it.isNotEmpty() }?.let { headers ->
             val h = JSObject()
             for ((k, v) in headers) h.put(k, v)

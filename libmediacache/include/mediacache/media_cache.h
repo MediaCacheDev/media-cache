@@ -434,6 +434,13 @@ private:
     std::unique_ptr<CachePluginRegistry> pluginRegistry_;
     std::unique_ptr<EventEmitter> events_;
     std::unique_ptr<CacheIndex> index_;
+    // Folds RangeStore per-key coverage into the index record (design §6.5 / p8).
+    // Declared after index_ and before store_ so it outlives store_ (which calls
+    // it) and is destroyed before index_ (which it references).
+    std::unique_ptr<IRangeIndexStore> coverageStore_;
+    // Folds composite member-map + signed-URL sidecars into the index record
+    // (design §6.5 / p8). Same lifetime ordering rationale as coverageStore_.
+    std::unique_ptr<IMetadataStore> metadataStore_;
     std::unique_ptr<RangeStore> store_;
     std::unique_ptr<CompositeStore> composite_;
     std::unique_ptr<TeeBuffer> teeBuffer_;

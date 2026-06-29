@@ -995,6 +995,7 @@ class MediaCache {
       credentials:
           e.credentials == nullptr ? null : e.credentials.toDartString(),
       naming: e.naming == nullptr ? null : e.naming.toDartString(),
+      version: e.version == nullptr ? null : e.version.toDartString(),
       headers: headers,
       refetchable: e.refetchable != 0,
     );
@@ -1472,6 +1473,7 @@ class MediaCache {
     final tagPtrs = <Pointer<Utf8>>[];
     Pointer<Pointer<Utf8>> tagArr = nullptr;
     Pointer<Utf8> credentialsPtr = nullptr;
+    Pointer<Utf8> versionPtr = nullptr;
     Pointer<Utf8> retryJsonPtr = nullptr;
     try {
       cfgPtr.ref.strategy = config.strategy.value;
@@ -1522,6 +1524,9 @@ class MediaCache {
       credentialsPtr =
           config.credentials == null ? nullptr : config.credentials!.toNativeUtf8();
       cfgPtr.ref.credentials = credentialsPtr;
+      versionPtr =
+          config.version == null ? nullptr : config.version!.toNativeUtf8();
+      cfgPtr.ref.version = versionPtr;
       cfgPtr.ref.ignoreServerHeaders =
           config.ignoreServerHeaders == true ? 1 : -1;
       retryJsonPtr = config.retry == null
@@ -1540,6 +1545,7 @@ class MediaCache {
       if (storagePtr != nullptr) calloc.free(storagePtr);
       if (formatPtr != nullptr) calloc.free(formatPtr);
       if (credentialsPtr != nullptr) calloc.free(credentialsPtr);
+      if (versionPtr != nullptr) calloc.free(versionPtr);
       if (retryJsonPtr != nullptr) calloc.free(retryJsonPtr);
       calloc.free(cfgPtr);
     }

@@ -904,6 +904,7 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
         entry.ignoreServerHeaders = existingEntry->ignoreServerHeaders;
         entry.includeQueryString = existingEntry->includeQueryString;
         entry.naming = existingEntry->naming;
+        entry.version = existingEntry->version;
         entry.retry = existingEntry->retry;
         entry.requestHeaders = existingEntry->requestHeaders;
     }
@@ -1524,6 +1525,7 @@ void applyRequestDefaultsToEntry(CacheEntry& entry, const GetOptions& opts) {
     if (opts.ignoreServerHeadersTri != -1) entry.ignoreServerHeaders = opts.ignoreServerHeadersTri;
     if (opts.includeQueryString != -1) entry.includeQueryString = opts.includeQueryString;
     if (!opts.naming.empty()) entry.naming = opts.naming;
+    if (!opts.version.empty()) entry.version = opts.version;
     if (!opts.tags.empty()) entry.tags = opts.tags;
     if (!opts.filename.empty()) entry.filename = opts.filename;
     if (opts.pinned) entry.pinned = true;

@@ -1,5 +1,5 @@
-import type { StorageAdapter, DownloadToStorageInit, DownloadToStorageResult } from "./types.js";
-import type { IndexStorageAdapter } from "./index-storage.js";
+import type { StorageAdapter, DownloadToStorageInit, DownloadToStorageResult, CacheEntry } from "./types.js";
+import type { IndexAdapter } from "./index-storage.js";
 
 /**
  * Multi-cache namespacing (design §9.2).
@@ -78,14 +78,72 @@ export function createNamespacedStorageAdapter(inner: StorageAdapter, ns: string
   return adapter;
 }
 
-/** Wrap an {@link IndexStorageAdapter} with the same `${ns}::` prefix. */
-export function createNamespacedIndexStorage(inner: IndexStorageAdapter, ns: string): IndexStorageAdapter {
+/**
+ * Wrap an {@link IndexAdapter} with the same `${ns}::` prefix. Tier-0 blob keys
+ * and the namespace-sensitive entry fields (`key`, `parentKey`) are prefixed
+ * going in and stripped coming out, so the core always works in logical keys.
+ * Optional granular tiers are forwarded only when the inner adapter implements
+ * them (capability detection still works through the wrapper).
+ */
+export function createNamespacedIndexAdapter(inner: IndexAdapter, ns: string): IndexAdapter {
   const prefix = `${ns}${NAMESPACE_SEPARATOR}`;
-  return {
-    get: (key) => inner.get(prefix + key),
-    set: (key, value) => inner.set(prefix + key, value),
-    delete: (key) => inner.delete(prefix + key),
+  const p = (key: string) => prefix + key;
+  const strip = (key: string) => (key.startsWith(prefix) ? key.slice(prefix.length) : key);
+  const prefixEntry = (e: CacheEntry): CacheEntry => ({
+    ...e,
+    key: p(e.key),
+    parentKey: e.parentKey != null ? p(e.parentKey) : e.parentKey,
+  });
+  const stripEntry = (e: CacheEntry): CacheEntry => ({
+    ...e,
+    key: strip(e.key),
+    parentKey: e.parentKey != null ? strip(e.parentKey) : e.parentKey,
+  });
+
+  const adapter: IndexAdapter = {
+    capabilities: inner.capabilities,
+    getBlob: (key) => inner.getBlob(p(key)),
+    setBlob: (key, value) => inner.setBlob(p(key), value),
+    deleteBlob: (key) => inner.deleteBlob(p(key)),
   };
+
+  if (inner.getEntry) {
+    adapter.getEntry = async (key) => {
+      const e = await inner.getEntry!(p(key));
+      return e ? stripEntry(e) : null;
+    };
+  }
+  if (inner.putEntry) {
+    adapter.putEntry = (entry) => inner.putEntry!(prefixEntry(entry));
+  }
+  if (inner.deleteEntry) {
+    adapter.deleteEntry = (key) => inner.deleteEntry!(p(key));
+  }
+  if (inner.iterate) {
+    adapter.iterate = async function* () {
+      for await (const e of inner.iterate!()) {
+        if (!e.key.startsWith(prefix)) continue; // skip other namespaces
+        yield stripEntry(e);
+      }
+    };
+  }
+  if (inner.putChunk) {
+    adapter.putChunk = (parentKey, chunkId, meta) => inner.putChunk!(p(parentKey), chunkId, meta);
+  }
+  if (inner.deleteChunk) {
+    adapter.deleteChunk = (parentKey, chunkId) => inner.deleteChunk!(p(parentKey), chunkId);
+  }
+  if (inner.getChunks) {
+    adapter.getChunks = (parentKey) => inner.getChunks!(p(parentKey));
+  }
+  if (inner.evictionCandidates) {
+    adapter.evictionCandidates = async (policy, descriptor, count, filters) => {
+      const keys = await inner.evictionCandidates!(policy, descriptor, count, filters);
+      return keys.map(strip);
+    };
+  }
+
+  return adapter;
 }
 
 // ── Uniqueness registry ─────────────────────────────────────────────────────

@@ -20,7 +20,7 @@ export {
   PlatformError,
   StorageError,
 } from "./errors.js";
-export { MemoryIndexStorage, StorageBackedIndexStorage } from "./index-storage.js";
+export { MemoryIndexAdapter, StorageBackedIndexAdapter } from "./index-storage.js";
 export { MemoryStorageAdapter } from "./storage/memory-storage.js";
 export { CacheEventEmitter } from "./event-emitter.js";
 export { resolveCacheKey, normalizeUrl, resolveFilename } from "./cache-key.js";

@@ -330,7 +330,7 @@ object NativeBridge {
         headerKeys: Array<String>, headerValues: Array<String>,
         includeQueryString: Int, storageMode: String?, segmentSize: Long,
         format: String?, ttl: Long, tags: Array<String>, pinned: Int,
-        priority: Int, credentials: String?, ignoreServerHeaders: Int,
+        priority: Int, credentials: String?, version: String?, ignoreServerHeaders: Int,
         retryConfigJson: String?
     ): Long
     external fun destroyVideoMemberStore(storePtr: Long)

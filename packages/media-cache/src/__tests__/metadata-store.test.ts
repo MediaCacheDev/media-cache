@@ -1,5 +1,5 @@
 /**
- * MetadataStore & IndexStorageAdapter unit tests.
+ * MetadataStore & IndexAdapter unit tests.
  *
  * Covers: CRUD, persistence, load/persist round-trip, namespace isolation,
  * legacy migration, corrupt JSON, eviction candidates, chunk helpers,
@@ -9,17 +9,17 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { MetadataStore } from "../metadata-store.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import {
-  MemoryIndexStorage,
-  StorageBackedIndexStorage,
+  MemoryIndexAdapter,
+  StorageBackedIndexAdapter,
 } from "../index-storage.js";
-import { createNamespacedIndexStorage } from "../namespaced-storage.js";
+import { createNamespacedIndexAdapter } from "../namespaced-storage.js";
 import type { CacheEntry } from "../types.js";
 
 // ─── Helpers ─────────────────────────────────────────────────
 
-function makeStore(opts: { indexStorage?: InstanceType<typeof MemoryIndexStorage> } = {}) {
+function makeStore(opts: { indexStorage?: InstanceType<typeof MemoryIndexAdapter> } = {}) {
   const storage = new MemoryStorageAdapter();
-  const indexStorage = opts.indexStorage ?? new MemoryIndexStorage();
+  const indexStorage = opts.indexStorage ?? new MemoryIndexAdapter();
   return {
     store: new MetadataStore(storage, indexStorage),
     indexStorage,
@@ -58,66 +58,66 @@ function makeEntry(key: string, overrides: Partial<CacheEntry> = {}): CacheEntry
   };
 }
 
-// ─── IndexStorageAdapter Tests ───────────────────────────────
+// ─── IndexAdapter Tests ───────────────────────────────
 
-describe("MemoryIndexStorage", () => {
-  it("get returns null for missing key", async () => {
-    const store = new MemoryIndexStorage();
-    expect(await store.get("missing")).toBeNull();
+describe("MemoryIndexAdapter", () => {
+  it("getBlob returns null for missing key", async () => {
+    const store = new MemoryIndexAdapter();
+    expect(await store.getBlob("missing")).toBeNull();
   });
 
-  it("set then get returns value", async () => {
-    const store = new MemoryIndexStorage();
-    await store.set("k1", "value1");
-    expect(await store.get("k1")).toBe("value1");
+  it("setBlob then getBlob returns value", async () => {
+    const store = new MemoryIndexAdapter();
+    await store.setBlob("k1", "value1");
+    expect(await store.getBlob("k1")).toBe("value1");
   });
 
-  it("delete removes key", async () => {
-    const store = new MemoryIndexStorage();
-    await store.set("k1", "value1");
-    await store.delete("k1");
-    expect(await store.get("k1")).toBeNull();
+  it("deleteBlob removes key", async () => {
+    const store = new MemoryIndexAdapter();
+    await store.setBlob("k1", "value1");
+    await store.deleteBlob("k1");
+    expect(await store.getBlob("k1")).toBeNull();
   });
 
   it("overwrite replaces value", async () => {
-    const store = new MemoryIndexStorage();
-    await store.set("k1", "v1");
-    await store.set("k1", "v2");
-    expect(await store.get("k1")).toBe("v2");
+    const store = new MemoryIndexAdapter();
+    await store.setBlob("k1", "v1");
+    await store.setBlob("k1", "v2");
+    expect(await store.getBlob("k1")).toBe("v2");
   });
 });
 
-describe("StorageBackedIndexStorage", () => {
+describe("StorageBackedIndexAdapter", () => {
   it("round-trips string data through binary storage", async () => {
     const storage = new MemoryStorageAdapter();
-    const index = new StorageBackedIndexStorage(storage);
+    const index = new StorageBackedIndexAdapter(storage);
 
-    await index.set("test-key", "hello world");
-    expect(await index.get("test-key")).toBe("hello world");
+    await index.setBlob("test-key", "hello world");
+    expect(await index.getBlob("test-key")).toBe("hello world");
   });
 
   it("handles UTF-8 strings", async () => {
     const storage = new MemoryStorageAdapter();
-    const index = new StorageBackedIndexStorage(storage);
+    const index = new StorageBackedIndexAdapter(storage);
 
     const unicodeStr = "日本語 emoji: 🎉 symbols: €£¥";
-    await index.set("unicode", unicodeStr);
-    expect(await index.get("unicode")).toBe(unicodeStr);
+    await index.setBlob("unicode", unicodeStr);
+    expect(await index.getBlob("unicode")).toBe(unicodeStr);
   });
 
-  it("get returns null for missing key", async () => {
+  it("getBlob returns null for missing key", async () => {
     const storage = new MemoryStorageAdapter();
-    const index = new StorageBackedIndexStorage(storage);
-    expect(await index.get("nope")).toBeNull();
+    const index = new StorageBackedIndexAdapter(storage);
+    expect(await index.getBlob("nope")).toBeNull();
   });
 
-  it("delete removes key from underlying storage", async () => {
+  it("deleteBlob removes key from underlying storage", async () => {
     const storage = new MemoryStorageAdapter();
-    const index = new StorageBackedIndexStorage(storage);
+    const index = new StorageBackedIndexAdapter(storage);
 
-    await index.set("rm", "gone");
-    await index.delete("rm");
-    expect(await index.get("rm")).toBeNull();
+    await index.setBlob("rm", "gone");
+    await index.deleteBlob("rm");
+    expect(await index.getBlob("rm")).toBeNull();
     expect(await storage.read("rm")).toBeNull();
   });
 });
@@ -190,7 +190,7 @@ describe("MetadataStore — CRUD", () => {
 
 describe("MetadataStore — persist / load", () => {
   it("round-trips entries through persist → load", async () => {
-    const indexStorage = new MemoryIndexStorage();
+    const indexStorage = new MemoryIndexAdapter();
     const s1 = new MetadataStore(new MemoryStorageAdapter(), indexStorage);
     s1.set("x", makeEntry("x", { etag: '"e1"', lastModified: "Mon, 01 Jan 2025 00:00:00 GMT" }));
     await s1.persist();
@@ -204,16 +204,16 @@ describe("MetadataStore — persist / load", () => {
   });
 
   it("persist is a no-op when not dirty", async () => {
-    const indexStorage = new MemoryIndexStorage();
-    const spy = vi.spyOn(indexStorage, "set");
+    const indexStorage = new MemoryIndexAdapter();
+    const spy = vi.spyOn(indexStorage, "setBlob");
     const store = new MetadataStore(new MemoryStorageAdapter(), indexStorage);
     await store.persist();
     expect(spy).not.toHaveBeenCalled();
   });
 
   it("persist writes after set", async () => {
-    const indexStorage = new MemoryIndexStorage();
-    const spy = vi.spyOn(indexStorage, "set");
+    const indexStorage = new MemoryIndexAdapter();
+    const spy = vi.spyOn(indexStorage, "setBlob");
     const store = new MetadataStore(new MemoryStorageAdapter(), indexStorage);
     store.set("a", makeEntry("a"));
     await store.persist();
@@ -221,32 +221,32 @@ describe("MetadataStore — persist / load", () => {
   });
 
   it("persist writes after delete", async () => {
-    const indexStorage = new MemoryIndexStorage();
+    const indexStorage = new MemoryIndexAdapter();
     const store = new MetadataStore(new MemoryStorageAdapter(), indexStorage);
     store.set("a", makeEntry("a"));
     await store.persist();
 
-    const spy = vi.spyOn(indexStorage, "set");
+    const spy = vi.spyOn(indexStorage, "setBlob");
     store.delete("a");
     await store.persist();
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
   it("persist writes after clear", async () => {
-    const indexStorage = new MemoryIndexStorage();
+    const indexStorage = new MemoryIndexAdapter();
     const store = new MetadataStore(new MemoryStorageAdapter(), indexStorage);
     store.set("a", makeEntry("a"));
     await store.persist();
 
-    const spy = vi.spyOn(indexStorage, "set");
+    const spy = vi.spyOn(indexStorage, "setBlob");
     store.clear();
     await store.persist();
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
   it("load handles corrupt JSON gracefully (empty store)", async () => {
-    const indexStorage = new MemoryIndexStorage();
-    await indexStorage.set("__meta_index__", "NOT VALID JSON!!");
+    const indexStorage = new MemoryIndexAdapter();
+    await indexStorage.setBlob("__meta_index__", "NOT VALID JSON!!");
 
     const store = new MetadataStore(new MemoryStorageAdapter(), indexStorage);
     await store.load();
@@ -254,18 +254,18 @@ describe("MetadataStore — persist / load", () => {
   });
 
   it("load handles empty storage (no data)", async () => {
-    const store = new MetadataStore(new MemoryStorageAdapter(), new MemoryIndexStorage());
+    const store = new MetadataStore(new MemoryStorageAdapter(), new MemoryIndexAdapter());
     await store.load();
     expect(store.size).toBe(0);
   });
 
   it("load defaults missing score/accessCount/pinned fields", async () => {
-    const indexStorage = new MemoryIndexStorage();
+    const indexStorage = new MemoryIndexAdapter();
     const partial = makeEntry("old");
     delete (partial as any).score;
     delete (partial as any).accessCount;
     delete (partial as any).pinned;
-    await indexStorage.set("__meta_index__", JSON.stringify([partial]));
+    await indexStorage.setBlob("__meta_index__", JSON.stringify([partial]));
 
     const store = new MetadataStore(new MemoryStorageAdapter(), indexStorage);
     await store.load();
@@ -276,7 +276,7 @@ describe("MetadataStore — persist / load", () => {
   });
 
   it("preserves chunk fields through persist/load", async () => {
-    const indexStorage = new MemoryIndexStorage();
+    const indexStorage = new MemoryIndexAdapter();
     const s1 = new MetadataStore(new MemoryStorageAdapter(), indexStorage);
     const chunk = makeEntry("chunk:0-1024", {
       parentKey: "video.mp4",
@@ -303,16 +303,16 @@ describe("MetadataStore — persist / load", () => {
 describe("MetadataStore — namespace isolation (adapter-level)", () => {
   // Namespacing moved out of MetadataStore (design §9.2): the store always uses
   // the plain logical index key, and isolation is provided by wrapping the
-  // index adapter with `createNamespacedIndexStorage`.
+  // index adapter with `createNamespacedIndexAdapter`.
   it("indexKey is always the plain logical key", () => {
     const { store } = makeStore();
     expect(store.indexKey).toBe("__meta_index__");
   });
 
   it("namespaced index adapters isolate two stores sharing one backend", async () => {
-    const shared = new MemoryIndexStorage();
-    const s1 = new MetadataStore(new MemoryStorageAdapter(), createNamespacedIndexStorage(shared, "cache-a"));
-    const s2 = new MetadataStore(new MemoryStorageAdapter(), createNamespacedIndexStorage(shared, "cache-b"));
+    const shared = new MemoryIndexAdapter();
+    const s1 = new MetadataStore(new MemoryStorageAdapter(), createNamespacedIndexAdapter(shared, "cache-a"));
+    const s2 = new MetadataStore(new MemoryStorageAdapter(), createNamespacedIndexAdapter(shared, "cache-b"));
 
     s1.set("shared-key", makeEntry("shared-key", { size: 111 }));
     await s1.persist();
@@ -320,17 +320,17 @@ describe("MetadataStore — namespace isolation (adapter-level)", () => {
     s2.set("shared-key", makeEntry("shared-key", { size: 222 }));
     await s2.persist();
 
-    const reloaded1 = new MetadataStore(new MemoryStorageAdapter(), createNamespacedIndexStorage(shared, "cache-a"));
+    const reloaded1 = new MetadataStore(new MemoryStorageAdapter(), createNamespacedIndexAdapter(shared, "cache-a"));
     await reloaded1.load();
     expect(reloaded1.get("shared-key")?.size).toBe(111);
 
-    const reloaded2 = new MetadataStore(new MemoryStorageAdapter(), createNamespacedIndexStorage(shared, "cache-b"));
+    const reloaded2 = new MetadataStore(new MemoryStorageAdapter(), createNamespacedIndexAdapter(shared, "cache-b"));
     await reloaded2.load();
     expect(reloaded2.get("shared-key")?.size).toBe(222);
 
     // Each lands at a distinct prefixed key under the shared backend.
-    expect(await shared.get("cache-a::__meta_index__")).not.toBeNull();
-    expect(await shared.get("cache-b::__meta_index__")).not.toBeNull();
+    expect(await shared.getBlob("cache-a::__meta_index__")).not.toBeNull();
+    expect(await shared.getBlob("cache-b::__meta_index__")).not.toBeNull();
   });
 });
 

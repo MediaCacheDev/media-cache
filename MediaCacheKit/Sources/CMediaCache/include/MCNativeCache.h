@@ -65,6 +65,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) BOOL refetchable;
 @property (nonatomic, copy, readonly, nullable) NSString *credentials;
 @property (nonatomic, copy, readonly, nullable) NSString *naming;
+@property (nonatomic, copy, readonly, nullable) NSString *version;
 @property (nonatomic, copy, readonly, nullable) NSString *retryConfigJson;
 @property (nonatomic, copy, readonly, nullable) NSDictionary<NSString *, NSString *> *requestHeaders;
 @property (nonatomic, copy, readonly) NSArray<NSString *> *tags;
@@ -207,6 +208,8 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 @property (nonatomic) int32_t priority;
 /// Credentials mode ("include" | "omit" | "same-origin") or nil.
 @property (nonatomic, copy, nullable) NSString *credentials;
+/// Content version stamp on the parent entry (web `version`), or nil.
+@property (nonatomic, copy, nullable) NSString *version;
 /// Tristate ignore-server-headers: -1 unset, 0 false, 1 true.
 @property (nonatomic) int32_t ignoreServerHeaders;
 /// Partial retry-policy override as a JSON string, or nil.

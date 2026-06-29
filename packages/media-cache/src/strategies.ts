@@ -1217,6 +1217,9 @@ function emitHit(
     size,
     latencyMs,
   });
+  // Recency was bumped on the hit path (loss-tolerant) — coalesce the write-back
+  // instead of rewriting the index on every read (design §9.6).
+  ctx.metadata.schedulePersist();
 }
 
 /**

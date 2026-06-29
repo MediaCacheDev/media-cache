@@ -3,7 +3,7 @@ import { createHlsCacheLoader } from "../hls/hls-cache-loader.js";
 import type { HlsLoaderContext, HlsLoaderCallbacks, HlsLoaderConfig, HlsLoaderStats } from "../hls/hls-cache-loader.js";
 import { createMediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
-import { MemoryIndexStorage } from "../index-storage.js";
+import { MemoryIndexAdapter } from "../index-storage.js";
 import { normalizeUrl } from "../cache-key.js";
 import type { MediaCache } from "../types.js";
 
@@ -310,7 +310,7 @@ describe("createHlsCacheLoader (member-backed)", () => {
 
     it("persists to a separate indexStorage when one is configured", async () => {
       const resolver = vi.fn(async (u: string) => ({ url: `${u}?sig=X`, expiresAt: Date.now() + 3_600_000 }));
-      const indexStorage = new MemoryIndexStorage();
+      const indexStorage = new MemoryIndexAdapter();
       const segUrl = "https://cdn.example.com/persist-idx.ts";
 
       cache.destroy(); // fixture unused here; one live cache per name+storage
@@ -319,7 +319,7 @@ describe("createHlsCacheLoader (member-backed)", () => {
       await load(L1, { url: segUrl, responseType: "arraybuffer", type: "fragment" });
 
       // The signature lives in the index storage, not the (fresh) file storage.
-      const sidecar = await indexStorage.get(`default::${normalizeUrl(segUrl, true)}:signed-urls`);
+      const sidecar = await indexStorage.getBlob(`default::${normalizeUrl(segUrl, true)}:signed-urls`);
       expect(sidecar).toContain("sig=X");
 
       // A restart that keeps the index storage but swaps file storage still reuses it.

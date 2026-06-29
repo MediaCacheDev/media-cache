@@ -143,10 +143,12 @@ void main() {
         await cache.put(null, Uint8List.fromList([2]),
             options: const PutOptions(cacheKey: 'beta', filename: 'beta.bin'));
 
-        // Data files live as immediate children of the root; the cache
-        // keeps its index in a sibling `.index/` folder which is the
-        // single allowed subdirectory for Flat layout (chicken-and-egg
-        // explanation lives in `range_store.cpp::indexPath`).
+        // Data files live as immediate children of the root. Per-key byte
+        // coverage is folded into the index record (at `<root>/index.json` +
+        // `<root>/entries/`, siblings of `dataDir`), so Flat layout no longer
+        // needs a `.index/` coverage sidecar; if a `.index/` folder appears at
+        // all it only holds composite member/signed-url sidecars. Either way
+        // Flat must create NO per-entry data directories.
         expect(File('${dataDir.path}/alpha.bin').existsSync(), isTrue);
         expect(File('${dataDir.path}/beta.bin').existsSync(), isTrue);
 
@@ -179,9 +181,10 @@ void main() {
             options: const PutOptions(cacheKey: 'beta'));
 
         // Hashed layout produces one opaque hex-named directory per key
-        // and keeps the `index.json` next to the data file inside it
-        // (back-compat with the pre-`layout` shape). Two distinct keys
-        // → exactly two sibling directories at the root.
+        // holding the data file. (Per-key coverage now lives in the folded
+        // index record at `<root>/index.json` + `<root>/entries/`, not in a
+        // per-dir `index.json` sidecar.) Two distinct keys → exactly two
+        // sibling directories at the root.
         final dirs = dataDir.listSync().whereType<Directory>().toList();
         expect(dirs.length, 2,
             reason: 'expected 2 per-entry hashed dirs');

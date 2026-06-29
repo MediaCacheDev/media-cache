@@ -449,6 +449,8 @@ export interface VideoMemberStoreConfig {
   priority?: DownloadPriority;
   /** Credentials mode; omitted = inherit. */
   credentials?: 'include' | 'omit' | 'same-origin';
+  /** Content version stamp on the parent entry (web `version`); omitted = unset. */
+  version?: string;
   /** Ignore server cache-control headers; omitted = inherit. */
   ignoreServerHeaders?: boolean;
   /** Per-video retry override; omitted = inherit the cache policy. */

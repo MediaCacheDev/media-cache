@@ -793,6 +793,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                         com.mediacache.DownloadPriority.entries.firstOrNull { it.value == p }
                     } else null,
                     credentials = if (config.hasKey("credentials")) config.getString("credentials") else null,
+                    version = if (config.hasKey("version")) config.getString("version") else null,
                     ignoreServerHeaders = if (config.hasKey("ignoreServerHeaders")) config.getBoolean("ignoreServerHeaders") else null,
                     retry = if (config.hasKey("retryConfigJson")) {
                         config.getString("retryConfigJson")?.let { com.mediacache.RetryConfig.fromJsonString(it) }
@@ -1210,6 +1211,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         rd.includeQueryString?.let { rdMap.putBoolean("includeQueryString", it) }
         rd.credentials?.let { rdMap.putString("credentials", it) }
         rd.naming?.let { rdMap.putString("naming", it) }
+        rd.version?.let { rdMap.putString("version", it) }
         rd.headers?.let { hMap ->
             val w = Arguments.createMap()
             for ((k, v) in hMap) w.putString(k, v)

@@ -617,6 +617,7 @@ final class McVideoMemberConfig extends Struct {
   @Int32()
   external int ignoreServerHeaders;
   external Pointer<Utf8> retryConfigJson;
+  external Pointer<Utf8> version;
 }
 
 typedef McVideoMemberCreateNative = Pointer<Void> Function(

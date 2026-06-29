@@ -6,6 +6,8 @@
 #include <thread>
 #include <chrono>
 #include <numeric>
+#include <optional>
+#include <unordered_map>
 
 namespace fs = std::filesystem;
 using namespace mediacache;
@@ -447,4 +449,93 @@ TEST_F(BlockingReaderTest, NotifyWithPartialDataStillWaits) {
 
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(result->size(), 512u);
+}
+
+// --- Injected coverage store (design §6.5 / p8) ---
+
+namespace {
+// In-memory IRangeIndexStore that records coverage instead of writing files.
+class MockRangeIndexStore : public IRangeIndexStore {
+public:
+    std::unordered_map<std::string, RangeIndexRecord> records;
+    int saves = 0, loads = 0, erases = 0;
+    void save(const std::string& key, const RangeIndexRecord& rec) override {
+        records[key] = rec;
+        ++saves;
+    }
+    std::optional<RangeIndexRecord> load(const std::string& key) override {
+        ++loads;
+        auto it = records.find(key);
+        if (it == records.end()) return std::nullopt;
+        return it->second;
+    }
+    void erase(const std::string& key) override {
+        records.erase(key);
+        ++erases;
+    }
+};
+}  // namespace
+
+class RangeStoreIndexInjectionTest : public ::testing::Test {
+protected:
+    fs::path testDir_;
+    std::unique_ptr<RangeStore> store_;
+    MockRangeIndexStore mock_;
+
+    void SetUp() override {
+        testDir_ = fs::temp_directory_path() / "mediacache_test_range_store_inject";
+        fs::remove_all(testDir_);
+        store_ = std::make_unique<RangeStore>(testDir_);
+        store_->setIndexStore(&mock_);
+    }
+    void TearDown() override {
+        store_.reset();
+        fs::remove_all(testDir_);
+    }
+};
+
+// persistIndex routes the coverage record to the injected store and writes NO
+// `.index/<hash>.json` file on disk.
+TEST_F(RangeStoreIndexInjectionTest, PersistRoutesToInjectedStore) {
+    std::vector<uint8_t> data(1024, 0xAB);
+    store_->writeRange("vid", 0, data.data(), data.size());
+    store_->persistIndex("vid");
+
+    EXPECT_GE(mock_.saves, 1);
+    ASSERT_EQ(mock_.records.count("vid"), 1u);
+    EXPECT_FALSE(mock_.records["vid"].rangesJson.empty());
+
+    // No per-key index file should exist (coverage lives in the injected store).
+    EXPECT_FALSE(fs::exists(testDir_ / ".index"));
+}
+
+// loadIndex hydrates coverage from the injected store (data bytes still served).
+TEST_F(RangeStoreIndexInjectionTest, LoadHydratesFromInjectedStore) {
+    std::vector<uint8_t> data(512, 0x7);
+    store_->writeRange("vid", 0, data.data(), data.size());
+    store_->persistIndex("vid");
+
+    // Fresh store over the same data dir, same injected coverage.
+    auto store2 = std::make_unique<RangeStore>(testDir_);
+    store2->setIndexStore(&mock_);
+    store2->loadIndex("vid");
+    EXPECT_GE(mock_.loads, 1);
+
+    auto rm = store2->getRangeMap("vid");
+    EXPECT_EQ(rm.getTotalBytes(), 512);
+    auto bytes = store2->readRange("vid", 0, 512);
+    ASSERT_TRUE(bytes.has_value());
+    EXPECT_EQ(bytes->size(), 512u);
+}
+
+// deleteAll erases the coverage via the injected store.
+TEST_F(RangeStoreIndexInjectionTest, DeleteAllErasesInjectedRecord) {
+    std::vector<uint8_t> data(256, 0x1);
+    store_->writeRange("vid", 0, data.data(), data.size());
+    store_->persistIndex("vid");
+    ASSERT_EQ(mock_.records.count("vid"), 1u);
+
+    store_->deleteAll("vid");
+    EXPECT_GE(mock_.erases, 1);
+    EXPECT_EQ(mock_.records.count("vid"), 0u);
 }

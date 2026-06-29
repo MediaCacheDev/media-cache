@@ -243,7 +243,7 @@ export function resolvePhysicalPath(
  * Uses BigInt arithmetic to stay portable across JS runtimes that lack
  * 64-bit integer ops (everywhere bar Node ≥ 10.4 / modern browsers).
  */
-function fnv1a64Hex(input: string): string {
+export function fnv1a64Hex(input: string): string {
   const FNV_OFFSET = 0xcbf29ce484222325n;
   const FNV_PRIME = 0x100000001b3n;
   const MASK64 = 0xffffffffffffffffn;

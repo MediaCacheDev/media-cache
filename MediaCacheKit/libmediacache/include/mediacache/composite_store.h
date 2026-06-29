@@ -4,6 +4,7 @@
 #include <vector>
 #include <optional>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -56,6 +57,18 @@ struct MemberMap {
 };
 
 /**
+ * Details of a single member's coverage change, delivered to the coverage hook
+ * so the owner can maintain the parent's packed chunk table (design §6) with an
+ * O(1) per-write update instead of rebuilding it from the whole member map.
+ */
+struct CoverageChange {
+    std::string memberId;
+    int64_t offset = 0;
+    int64_t len = 0;
+    bool evicted = false;  ///< true = bytes dropped, false = written
+};
+
+/**
  * Layer-2 member manager over a shared {@link RangeStore}. One instance per
  * cache; the per-parent lock registry is shared across every call for the same
  * parent key so the offset allocator stays atomic regardless of concurrency.
@@ -95,8 +108,22 @@ public:
     static std::string byteRangeMemberId(const std::string& url, int64_t start,
                                          int64_t end);
 
+    /**
+     * Fired after a member's bytes change (write or evict), with the parent key
+     * and the specific member that changed, so the owner can (a) keep the parent
+     * CacheEntry's `cachedBytes` in step with Layer-1 coverage and (b) maintain
+     * the parent's packed chunk table incrementally (design §6 / §8.1 "stop the
+     * leak"). Without this the composite parent stays at 0 bytes and is invisible
+     * to the eviction budget. Set by {@link MediaCache}.
+     */
+    void setOnCoverageChanged(
+        std::function<void(const std::string&, const CoverageChange&)> cb) {
+        onCoverageChanged_ = std::move(cb);
+    }
+
 private:
     RangeStore& store_;
+    std::function<void(const std::string&, const CoverageChange&)> onCoverageChanged_;
 
     // Registry of per-parent locks, guarded by registryMutex_. Shared across
     // every call so the append cursor for a parent serialises globally.

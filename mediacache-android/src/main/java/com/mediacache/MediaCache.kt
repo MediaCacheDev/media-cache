@@ -606,6 +606,8 @@ data class RequestDefaults(
     val includeQueryString: Boolean? = null,
     val credentials: String? = null,
     val naming: String? = null,
+    /** Content version stamp (web `version`); null = unset. */
+    val version: String? = null,
     val headers: Map<String, String>? = null,
     /** True iff the entry stores a non-empty refetch URL. */
     val refetchable: Boolean = false,
@@ -1787,6 +1789,7 @@ class MediaCache private constructor(nativePtr: Long) {
                 obj.optBoolean("includeQueryString") else null
         val credentials = obj.optString("credentials", "").let { if (it.isEmpty()) null else it }
         val naming = obj.optString("naming", "").let { if (it.isEmpty()) null else it }
+        val version = obj.optString("version", "").let { if (it.isEmpty()) null else it }
         val headers: Map<String, String>? = obj.optJSONObject("requestHeaders")?.let { hObj ->
             val out = mutableMapOf<String, String>()
             val keys = hObj.keys()
@@ -1803,6 +1806,7 @@ class MediaCache private constructor(nativePtr: Long) {
             includeQueryString = includeQueryString,
             credentials = credentials,
             naming = naming,
+            version = version,
             headers = headers,
             refetchable = obj.optBoolean("refetchable", false),
         )
@@ -1916,6 +1920,7 @@ class MediaCache private constructor(nativePtr: Long) {
                 if (config.pinned) 1 else 0,
                 config.priority?.value ?: -1,
                 config.credentials,
+                config.version,
                 config.ignoreServerHeaders?.let { if (it) 1 else 0 } ?: -1,
                 config.retry?.toJsonString(),
             )
@@ -2034,6 +2039,8 @@ data class VideoMemberStoreConfig(
     val priority: DownloadPriority? = null,
     /** Credentials mode ("include" | "omit" | "same-origin"); null = inherit. */
     val credentials: String? = null,
+    /** Content version stamp on the parent entry (web `version`); null = unset. */
+    val version: String? = null,
     /** Ignore server cache-control headers; null = inherit. */
     val ignoreServerHeaders: Boolean? = null,
     /** Per-video retry override; null = inherit the cache policy. */

@@ -1,10 +1,13 @@
 #include <mediacache/cache_index.h>
+#include <mediacache/cache_key.h>
 #include <nlohmann/json.hpp>
 #include <fstream>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <sstream>
+#include <iomanip>
 #include <sys/stat.h>
 
 namespace mediacache {
@@ -128,6 +131,7 @@ nlohmann::json entryToJson(const CacheEntry& e) {
     if (e.ignoreServerHeaders != -1) j["ignoreServerHeaders"] = e.ignoreServerHeaders;
     if (e.includeQueryString != -1) j["includeQueryString"] = e.includeQueryString;
     if (!e.naming.empty()) j["naming"] = e.naming;
+    if (!e.version.empty()) j["version"] = e.version;
     if (e.retry.has_value()) j["retry"] = retryToJson(*e.retry);
     if (!e.requestHeaders.empty()) j["requestHeaders"] = e.requestHeaders;
     // Packed chunk table (design §6). Compact keys; omit defaults to stay lean
@@ -147,6 +151,24 @@ nlohmann::json entryToJson(const CacheEntry& e) {
             ch[id] = std::move(o);
         }
         j["chunks"] = std::move(ch);
+    }
+    // Folded RangeStore coverage (design §6.5). Stored as nested JSON (readable),
+    // omitted when absent so non-composite/uncached entries stay lean.
+    if (!e.coverage.empty()) {
+        auto cov = nlohmann::json::parse(e.coverage, nullptr, false);
+        if (!cov.is_discarded()) j["coverage"] = std::move(cov);
+    }
+    if (e.segmentSize > 0) j["segmentSize"] = e.segmentSize;
+    // Folded composite sidecars (design §6.5). Each value is opaque JSON; store
+    // nested (readable) and omit when there are none.
+    if (!e.sidecars.empty()) {
+        nlohmann::json sc = nlohmann::json::object();
+        for (const auto& [name, blob] : e.sidecars) {
+            auto parsed = nlohmann::json::parse(blob, nullptr, false);
+            sc[name] = parsed.is_discarded() ? nlohmann::json(blob)
+                                             : std::move(parsed);
+        }
+        j["sidecars"] = std::move(sc);
     }
     return j;
 }
@@ -186,6 +208,7 @@ CacheEntry jsonToEntry(const nlohmann::json& j) {
     if (j.contains("ignoreServerHeaders") && j["ignoreServerHeaders"].is_number_integer()) e.ignoreServerHeaders = j["ignoreServerHeaders"].get<int>();
     if (j.contains("includeQueryString") && j["includeQueryString"].is_number_integer()) e.includeQueryString = j["includeQueryString"].get<int>();
     if (j.contains("naming") && j["naming"].is_string()) e.naming = j["naming"].get<std::string>();
+    if (j.contains("version") && j["version"].is_string()) e.version = j["version"].get<std::string>();
     if (j.contains("retry") && j["retry"].is_object()) e.retry = retryFromJson(j["retry"]);
     if (j.contains("requestHeaders") && j["requestHeaders"].is_object()) {
         e.requestHeaders = j["requestHeaders"].get<std::unordered_map<std::string, std::string>>();
@@ -203,6 +226,23 @@ CacheEntry jsonToEntry(const nlohmann::json& j) {
             e.chunks[id] = c;
         }
     }
+    // Folded RangeStore coverage (design §6.5). Re-serialize the nested JSON
+    // back to the RangeMap JSON string the RangeStore expects.
+    if (j.contains("coverage") && !j["coverage"].is_null()) {
+        e.coverage = j["coverage"].dump();
+    }
+    if (j.contains("segmentSize") && j["segmentSize"].is_number_integer()) {
+        e.segmentSize = j["segmentSize"].get<int64_t>();
+    }
+    // Folded composite sidecars (design §6.5). Re-serialize each nested value
+    // back to the opaque JSON string its owner (CompositeStore/VideoMemberStore)
+    // expects.
+    if (j.contains("sidecars") && j["sidecars"].is_object()) {
+        for (auto& [name, val] : j["sidecars"].items()) {
+            e.sidecars[name] = val.is_string() ? val.get<std::string>()
+                                               : val.dump();
+        }
+    }
     return e;
 }
 
@@ -213,21 +253,78 @@ int64_t nowMs() {
         .count();
 }
 
+// ── Granular per-entry on-disk layout helpers ──────────────────────────────
+// One JSON file per entry under `<indexDir>/entries/`; filename is the FNV-1a
+// hash of the key (matching RangeStore::hashKey's 16-hex format). lastActiveAt
+// lives in a tiny meta doc at `indexFilePath_` itself.
+std::filesystem::path entriesDirOf(const std::string& indexFilePath) {
+    return std::filesystem::path(indexFilePath).parent_path() / "entries";
+}
+
+std::string entryFileName(const std::string& key) {
+    uint64_t h = fnv1a64(key);
+    std::ostringstream oss;
+    oss << std::hex << std::setfill('0') << std::setw(16) << h << ".json";
+    return oss.str();
+}
+
 }  // namespace
 
 CacheIndex::CacheIndex(const std::string& indexFilePath)
     : indexFilePath_(indexFilePath) {}
+
+CacheIndex::~CacheIndex() {
+    dispose();
+}
+
+void CacheIndex::markDirty(const std::string& key) {
+    removedKeys_.erase(key);
+    dirtyKeys_.insert(key);
+}
+
+void CacheIndex::markRemoved(const std::string& key) {
+    dirtyKeys_.erase(key);
+    removedKeys_.insert(key);
+}
+
+bool CacheIndex::update(const std::string& key,
+                        const std::function<void(CacheEntry&)>& fn) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = entries_.find(key);
+    if (it == entries_.end()) return false;
+    fn(it->second);
+    markDirty(key);
+    return true;
+}
 
 void CacheIndex::put(const CacheEntry& entry) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = entries_.find(entry.key);
     if (it != entries_.end()) {
         bool wasPinned = it->second.pinned;
+        // Coverage/segmentSize are owned by the RangeStore-side coverage store
+        // (design §6.5), not by metadata writers. Preserve them across an
+        // ordinary put() that doesn't carry coverage so a metadata refresh
+        // never clobbers the folded byte coverage.
+        std::string prevCoverage = it->second.coverage;
+        int64_t prevSegmentSize = it->second.segmentSize;
+        std::unordered_map<std::string, std::string> prevSidecars =
+            std::move(it->second.sidecars);
         it->second = entry;
         if (wasPinned) it->second.pinned = true;
+        if (it->second.coverage.empty() && !prevCoverage.empty()) {
+            it->second.coverage = std::move(prevCoverage);
+        }
+        if (it->second.segmentSize == 0 && prevSegmentSize > 0) {
+            it->second.segmentSize = prevSegmentSize;
+        }
+        if (it->second.sidecars.empty() && !prevSidecars.empty()) {
+            it->second.sidecars = std::move(prevSidecars);
+        }
     } else {
         entries_[entry.key] = entry;
     }
+    markDirty(entry.key);
 }
 
 std::optional<CacheEntry> CacheIndex::get(const std::string& key) const {
@@ -239,7 +336,7 @@ std::optional<CacheEntry> CacheIndex::get(const std::string& key) const {
 
 void CacheIndex::remove(const std::string& key) {
     std::lock_guard<std::mutex> lock(mutex_);
-    entries_.erase(key);
+    if (entries_.erase(key) > 0) markRemoved(key);
 }
 
 bool CacheIndex::has(const std::string& key) const {
@@ -253,6 +350,7 @@ void CacheIndex::touch(const std::string& key) {
     if (it != entries_.end()) {
         it->second.lastAccessedAt = nowMs();
         it->second.accessCount++;
+        markDirty(key);
     }
 }
 
@@ -267,6 +365,7 @@ void CacheIndex::touchWithDecay(const std::string& key, double lambda) {
         e.score = e.score * decayFactor + 1.0;
         e.accessCount++;
         e.lastAccessedAt = now;
+        markDirty(key);
     }
 }
 
@@ -275,6 +374,7 @@ void CacheIndex::pin(const std::string& key) {
     auto it = entries_.find(key);
     if (it != entries_.end()) {
         it->second.pinned = true;
+        markDirty(key);
     }
 }
 
@@ -283,6 +383,7 @@ void CacheIndex::unpin(const std::string& key) {
     auto it = entries_.find(key);
     if (it != entries_.end()) {
         it->second.pinned = false;
+        markDirty(key);
     }
 }
 
@@ -311,6 +412,7 @@ void CacheIndex::removeChunks(const std::string& parentKey) {
     }
     for (const auto& k : toRemove) {
         entries_.erase(k);
+        markRemoved(k);
     }
 }
 
@@ -522,6 +624,7 @@ int64_t CacheIndex::lastActiveAt() const {
 void CacheIndex::setLastActiveAt(int64_t ms) {
     std::lock_guard<std::mutex> lock(mutex_);
     lastActiveAt_ = ms;
+    metaDirty_ = true;
 }
 
 int64_t CacheIndex::getTotalCachedSize() const {
@@ -539,57 +642,207 @@ int CacheIndex::getEntryCount() const {
 }
 
 void CacheIndex::persist() {
+    // Immediate synchronous full-snapshot flush. Cancel any coalesced flush
+    // since this write already captures the current in-memory state.
+    {
+        std::lock_guard<std::mutex> lk(schedMutex_);
+        flushPending_ = false;
+        pendingCount_ = 0;
+    }
+    writeToDisk(/*fullSnapshot=*/true);
+}
+
+void CacheIndex::writeToDisk(bool fullSnapshot) {
     std::lock_guard<std::mutex> lock(mutex_);
 
-    auto parentDir = std::filesystem::path(indexFilePath_).parent_path();
-    if (!parentDir.empty()) {
-        mkdirs_ci(parentDir.string());
-    }
+    auto entriesDir = entriesDirOf(indexFilePath_);
+    mkdirs_ci(entriesDir.string());
 
-    nlohmann::json entriesArr = nlohmann::json::array();
-    for (const auto& [k, v] : entries_) {
-        entriesArr.push_back(entryToJson(v));
-    }
-
-    nlohmann::json j = {
-        {"lastActiveAt", lastActiveAt_},
-        {"entries", entriesArr},
+    auto writeOne = [&](const CacheEntry& e) {
+        std::ofstream out(entriesDir / entryFileName(e.key));
+        out << entryToJson(e).dump(2);
+    };
+    auto deleteOne = [&](const std::string& key) {
+        std::error_code ec;
+        std::filesystem::remove(entriesDir / entryFileName(key), ec);
     };
 
-    std::ofstream out(indexFilePath_);
-    out << j.dump(2);
+    if (fullSnapshot) {
+        // Author the directory to exactly mirror entries_ (old whole-blob
+        // semantics): write every entry and prune any orphaned file.
+        std::unordered_set<std::string> validNames;
+        validNames.reserve(entries_.size());
+        for (const auto& [k, v] : entries_) {
+            writeOne(v);
+            validNames.insert(entryFileName(k));
+        }
+        std::error_code ec;
+        for (auto it = std::filesystem::directory_iterator(entriesDir, ec);
+             !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
+            const auto& p = it->path();
+            if (p.extension() == ".json" && validNames.count(p.filename().string()) == 0) {
+                std::error_code rmEc;
+                std::filesystem::remove(p, rmEc);
+            }
+        }
+    } else {
+        // Coalesced delta: write only what changed since the last flush.
+        for (const auto& k : dirtyKeys_) {
+            auto it = entries_.find(k);
+            if (it != entries_.end()) writeOne(it->second);
+        }
+        for (const auto& k : removedKeys_) deleteOne(k);
+    }
+
+    dirtyKeys_.clear();
+    removedKeys_.clear();
+
+    if (fullSnapshot || metaDirty_) {
+        nlohmann::json meta = {
+            {"lastActiveAt", lastActiveAt_},
+            {"format", "granular-v1"},
+        };
+        std::ofstream out(indexFilePath_);
+        out << meta.dump(2);
+        metaDirty_ = false;
+    }
+}
+
+void CacheIndex::setPersistConfig(const IndexPersistConfig& cfg) {
+    std::lock_guard<std::mutex> lk(schedMutex_);
+    persistConfig_ = cfg;
+}
+
+void CacheIndex::schedulePersist() {
+    {
+        std::lock_guard<std::mutex> lk(schedMutex_);
+        if (disposed_) return;
+        auto now = std::chrono::steady_clock::now();
+        if (!flushPending_) {
+            flushPending_ = true;
+            firstDirtyAt_ = now;
+            pendingCount_ = 0;
+        }
+        lastDirtyAt_ = now;
+        ++pendingCount_;
+        if (!flushThreadStarted_) {
+            flushThreadStarted_ = true;
+            flushThread_ = std::thread(&CacheIndex::flushLoop, this);
+        }
+    }
+    schedCv_.notify_all();
+}
+
+void CacheIndex::flushLoop() {
+    std::unique_lock<std::mutex> lk(schedMutex_);
+    while (true) {
+        schedCv_.wait(lk, [this] { return stopFlush_ || flushPending_; });
+        if (stopFlush_) break;
+
+        // Coalesce: hold off until the write stream goes quiet for `debounceMs`,
+        // but never longer than `maxDelayMs` after the first pending change, and
+        // flush early once `maxBatch` changes have accumulated.
+        while (!stopFlush_ && flushPending_) {
+            if (pendingCount_ >= persistConfig_.maxBatch) break;
+            auto now = std::chrono::steady_clock::now();
+            auto debounceDeadline =
+                lastDirtyAt_ + std::chrono::milliseconds(persistConfig_.debounceMs);
+            auto maxDeadline =
+                firstDirtyAt_ + std::chrono::milliseconds(persistConfig_.maxDelayMs);
+            auto deadline = std::min(debounceDeadline, maxDeadline);
+            if (now >= deadline) break;
+            schedCv_.wait_until(lk, deadline);
+        }
+        if (stopFlush_) break;
+        if (!flushPending_) continue;  // persist() raced in and already wrote
+
+        flushPending_ = false;
+        pendingCount_ = 0;
+        lk.unlock();
+        writeToDisk(/*fullSnapshot=*/false);
+        lk.lock();
+    }
+}
+
+void CacheIndex::dispose() {
+    {
+        std::lock_guard<std::mutex> lk(schedMutex_);
+        if (disposed_) return;
+        disposed_ = true;
+        stopFlush_ = true;
+    }
+    schedCv_.notify_all();
+    if (flushThread_.joinable()) flushThread_.join();
+
+    // Final flush of any coalesced-but-unwritten changes.
+    bool pending;
+    {
+        std::lock_guard<std::mutex> lk(schedMutex_);
+        pending = flushPending_;
+        flushPending_ = false;
+        pendingCount_ = 0;
+    }
+    if (pending) writeToDisk(/*fullSnapshot=*/false);
 }
 
 void CacheIndex::load() {
     std::lock_guard<std::mutex> lock(mutex_);
 
-    if (!std::filesystem::exists(indexFilePath_)) return;
-
-    std::ifstream in(indexFilePath_);
-    if (!in.good()) return;
-
-    nlohmann::json j;
-    in >> j;
-
     entries_.clear();
+    dirtyKeys_.clear();
+    removedKeys_.clear();
 
-    if (j.is_array()) {
-        // Legacy format: plain array of entries
-        for (const auto& item : j) {
-            CacheEntry e = jsonToEntry(item);
-            entries_[e.key] = std::move(e);
-        }
-    } else if (j.is_object()) {
-        if (j.contains("lastActiveAt")) {
-            lastActiveAt_ = j["lastActiveAt"].get<int64_t>();
-        }
-        if (j.contains("entries") && j["entries"].is_array()) {
-            for (const auto& item : j["entries"]) {
-                CacheEntry e = jsonToEntry(item);
-                entries_[e.key] = std::move(e);
+    // Meta file (lastActiveAt) at indexFilePath_. Also tolerate the legacy
+    // monolithic format (an array, or an object carrying an `entries` array) so
+    // an index written by an older build still loads its entries.
+    if (std::filesystem::exists(indexFilePath_)) {
+        std::ifstream in(indexFilePath_);
+        if (in.good()) {
+            try {
+                nlohmann::json j;
+                in >> j;
+                if (j.is_array()) {
+                    for (const auto& item : j) {
+                        CacheEntry e = jsonToEntry(item);
+                        entries_[e.key] = std::move(e);
+                    }
+                } else if (j.is_object()) {
+                    if (j.contains("lastActiveAt")) {
+                        lastActiveAt_ = j["lastActiveAt"].get<int64_t>();
+                    }
+                    if (j.contains("entries") && j["entries"].is_array()) {
+                        for (const auto& item : j["entries"]) {
+                            CacheEntry e = jsonToEntry(item);
+                            entries_[e.key] = std::move(e);
+                        }
+                    }
+                }
+            } catch (...) {
+                // Corrupt meta — start fresh (entries come from the dir scan).
             }
         }
     }
+
+    // Granular per-entry files under `<indexDir>/entries/`.
+    auto entriesDir = entriesDirOf(indexFilePath_);
+    std::error_code ec;
+    for (auto it = std::filesystem::directory_iterator(entriesDir, ec);
+         !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
+        const auto& p = it->path();
+        if (p.extension() != ".json") continue;
+        std::ifstream f(p);
+        if (!f.good()) continue;
+        try {
+            nlohmann::json j;
+            f >> j;
+            CacheEntry e = jsonToEntry(j);
+            entries_[e.key] = std::move(e);
+        } catch (...) {
+            // Skip a corrupt entry file rather than failing the whole load.
+        }
+    }
+
+    metaDirty_ = false;
 }
 
 }  // namespace mediacache

@@ -98,6 +98,12 @@ struct MediaCacheConfig {
     IdleCacheDecayConfig idleCacheDecay;
     VideoChunkingConfig videoChunking;
     VideoPrefetchDefaults videoPrefetch;
+    /**
+     * Index↔data reconciliation. Mirrors the web `sync` config. `onStartup`
+     * runs one reconcile after construction; `periodic` runs every `intervalMs`.
+     * Both were previously dead (the engine existed but nothing drove it).
+     */
+    SyncConfig sync;
     bool includeQueryString = true;
     SignedUrlResolver resolveSignedUrl;
     /**
@@ -396,6 +402,14 @@ private:
                                const std::string& url,
                                const VideoMemberStoreConfig& config);
 
+    // Coverage hook for composite parents: keeps cachedBytes in step with
+    // Layer-1 coverage AND maintains the parent's packed chunk table (design §6 /
+    // §8.1) incrementally — a write upserts one ChunkMeta, an evict drops it.
+    // No-op until the parent entry is registered (first member write registers it
+    // via applyVideoParentEntry, which seeds the table from current members).
+    void onCompositeCoverageChanged(const std::string& parentKey,
+                                    const CoverageChange& change);
+
     // Shared put helpers (used by both `put()` and `putFromPath()`).
     std::string resolvePutKey(const std::string& urlOrEmpty,
                               const GetOptions& opts);
@@ -420,6 +434,13 @@ private:
     std::unique_ptr<CachePluginRegistry> pluginRegistry_;
     std::unique_ptr<EventEmitter> events_;
     std::unique_ptr<CacheIndex> index_;
+    // Folds RangeStore per-key coverage into the index record (design §6.5 / p8).
+    // Declared after index_ and before store_ so it outlives store_ (which calls
+    // it) and is destroyed before index_ (which it references).
+    std::unique_ptr<IRangeIndexStore> coverageStore_;
+    // Folds composite member-map + signed-URL sidecars into the index record
+    // (design §6.5 / p8). Same lifetime ordering rationale as coverageStore_.
+    std::unique_ptr<IMetadataStore> metadataStore_;
     std::unique_ptr<RangeStore> store_;
     std::unique_ptr<CompositeStore> composite_;
     std::unique_ptr<TeeBuffer> teeBuffer_;

@@ -601,6 +601,7 @@ typedef struct {
     const char* credentials;    // "include" | "omit" | "same-origin" | NULL
     int ignore_server_headers;  // tristate: -1 unset, 0 false, 1 true
     const char* retry_config_json;  // partial retry override (JSON) or NULL
+    const char* version;        // content version stamp on the parent entry; NULL = unset
 } mc_video_member_config_t;
 
 // Create / destroy a per-video member store bound to `cache`. Returns NULL on

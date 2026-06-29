@@ -19,12 +19,9 @@ VideoMemberStore::SidecarSignedUrlStore::SidecarSignedUrlStore(
 void VideoMemberStore::SidecarSignedUrlStore::hydrate() {
     if (hydrated_) return;
     if (parentKey_.empty()) return;  // transient until a parent key exists
-    auto path = store_.metadataPath(parentKey_, kSignedUrlsSidecar);
-    std::ifstream f(path);
-    if (f) {
-        std::string content((std::istreambuf_iterator<char>(f)),
-                            std::istreambuf_iterator<char>());
-        auto j = nlohmann::json::parse(content, nullptr, false);
+    auto content = store_.readMetadata(parentKey_, kSignedUrlsSidecar);
+    if (content) {
+        auto j = nlohmann::json::parse(*content, nullptr, false);
         if (!j.is_discarded() && j.is_object()) {
             for (auto& [id, rec] : j.items()) {
                 SignedUrlResult r;
@@ -49,11 +46,7 @@ void VideoMemberStore::SidecarSignedUrlStore::persist() {
         if (rec.expiresAt > 0) r["expiresAt"] = rec.expiresAt;
         j[id] = r;
     }
-    auto path = store_.metadataPath(parentKey_, kSignedUrlsSidecar);
-    std::error_code ec;
-    std::filesystem::create_directories(path.parent_path(), ec);
-    std::ofstream out(path);
-    out << j.dump(2);
+    store_.writeMetadata(parentKey_, kSignedUrlsSidecar, j.dump(2));
 }
 
 std::optional<SignedUrlResult>

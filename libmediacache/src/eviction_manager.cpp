@@ -243,20 +243,21 @@ int EvictionManager::evictByPolicy(int64_t targetSize) {
 }
 
 void EvictionManager::touch(const std::string& key) {
-    auto& entries = index_.entriesMut();
     int64_t now = nowMs();
-    auto it = entries.find(key);
-    if (it != entries.end()) {
-        config_.policy->onAccess(it->second, now);
-        // Propagate access to parent entry
-        if (!it->second.parentKey.empty()) {
-            auto pit = entries.find(it->second.parentKey);
-            if (pit != entries.end()) {
-                pit->second.lastAccessedAt = now;
-            }
-        }
+    // Route through CacheIndex::update so the recency change is captured by the
+    // per-entry dirty set (design §9.6) and lands on the next granular flush.
+    std::string parentKey;
+    bool found = index_.update(key, [&](CacheEntry& e) {
+        config_.policy->onAccess(e, now);
+        parentKey = e.parentKey;
+    });
+    if (found && !parentKey.empty()) {
+        index_.update(parentKey, [&](CacheEntry& e) { e.lastAccessedAt = now; });
     }
     markActive();
+    // Recency bumps are loss-tolerant — coalesce the write-back rather than
+    // forcing a synchronous index write on every cache hit.
+    if (found) index_.schedulePersist();
 }
 
 void EvictionManager::markActive() {

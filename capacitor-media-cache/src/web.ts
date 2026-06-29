@@ -1233,6 +1233,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
         pinned: cfg.pinned,
         priority: cfg.priority as any,
         credentials: cfg.credentials,
+        version: cfg.version,
         ignoreServerHeaders: cfg.ignoreServerHeaders,
         retry: cfg.retry as any,
       },
@@ -1436,6 +1437,7 @@ function extractRequestDefaults(e: any): RequestDefaults {
     rd.includeQueryString = e.includeQueryString;
   if (e.credentials) rd.credentials = e.credentials;
   if (e.naming) rd.naming = e.naming;
+  if (e.version) rd.version = e.version;
   if (e.headers && typeof e.headers === 'object') rd.headers = { ...e.headers };
   return rd;
 }

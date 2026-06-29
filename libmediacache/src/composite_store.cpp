@@ -28,13 +28,10 @@ std::shared_ptr<std::mutex> CompositeStore::lockFor(const std::string& parentKey
 
 MemberMap CompositeStore::loadMemberMap(const std::string& parentKey) {
     MemberMap map;
-    auto path = store_.metadataPath(parentKey, kMembersSidecar);
-    std::ifstream file(path);
-    if (!file) return map;
+    auto content = store_.readMetadata(parentKey, kMembersSidecar);
+    if (!content) return map;
 
-    std::string content((std::istreambuf_iterator<char>(file)),
-                        std::istreambuf_iterator<char>());
-    auto j = nlohmann::json::parse(content, nullptr, false);
+    auto j = nlohmann::json::parse(*content, nullptr, false);
     if (j.is_discarded()) return map;  // corrupt -> start fresh, like web
 
     if (j.contains("nextOffset") && j["nextOffset"].is_number_integer()) {
@@ -70,11 +67,7 @@ void CompositeStore::saveMemberMap(const std::string& parentKey,
     }
     j["members"] = members;
 
-    auto path = store_.metadataPath(parentKey, kMembersSidecar);
-    std::error_code ec;
-    std::filesystem::create_directories(path.parent_path(), ec);
-    std::ofstream file(path);
-    file << j.dump(2);
+    store_.writeMetadata(parentKey, kMembersSidecar, j.dump(2));
 }
 
 void CompositeStore::writeMember(const std::string& parentKey,

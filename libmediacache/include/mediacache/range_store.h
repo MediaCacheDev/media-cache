@@ -63,6 +63,61 @@ enum class VideoStorageMode {
     Segmented = 1,
 };
 
+/**
+ * The per-key coverage record `RangeStore` persists: merged byte coverage
+ * (`RangeMap` JSON), the chosen data filename, and the segment size (0 =
+ * sparse). This is exactly the payload of the legacy `.index/<hash>.json`.
+ */
+struct RangeIndexRecord {
+    std::string rangesJson;   ///< RangeMap::toJSON()
+    std::string filename;     ///< empty when unset
+    int64_t segmentSize = 0;  ///< 0 = sparse (single file)
+};
+
+/**
+ * Where `RangeStore` reads/writes its per-key coverage record (design §6.5 /
+ * p8). Inverting this dependency lets the cache route coverage into the **index
+ * record** (so composite/range state lives only in the index, collapsing to two
+ * surfaces) instead of a separate `.index/<hash>.json` file. The default — no
+ * store injected — keeps the legacy file-per-key behaviour so a standalone
+ * `RangeStore` (and its tests) work unchanged.
+ *
+ * NOTE (design §7.0 naming): this is the *internal* RangeStore→record routing
+ * seam, deliberately NOT the host-facing byte/record backend. Do not rename it
+ * to `IStorageAdapter`/`IIndexAdapter` (§7.1/§7.2) — those are a different,
+ * broader abstraction; when `IIndexAdapter` lands, the CacheIndex-backed impl of
+ * this seam becomes a thin shim over it.
+ */
+class IRangeIndexStore {
+public:
+    virtual ~IRangeIndexStore() = default;
+    virtual void save(const std::string& key, const RangeIndexRecord& rec) = 0;
+    virtual std::optional<RangeIndexRecord> load(const std::string& key) = 0;
+    virtual void erase(const std::string& key) = 0;
+};
+
+/**
+ * Where `RangeStore` reads/writes auxiliary per-key metadata sidecars — the
+ * composite member map (`name = "members"`) and signed-URL cache (`name =
+ * "signed-urls"`) — keyed by `(key, name)` (design §6.5 / p8). Inverting this,
+ * like {@link IRangeIndexStore}, lets the cache fold these blobs into the index
+ * record (collapsing to two surfaces) instead of `.members.json` /
+ * `.signed-urls.json` sidecars. The default — no store injected — keeps the
+ * legacy file-per-sidecar behaviour so a standalone `RangeStore` works as before.
+ *
+ * NOTE (design §7.0 naming): like {@link IRangeIndexStore}, this is the internal
+ * RangeStore→record routing seam, not the host-facing backend (§7.1/§7.2).
+ */
+class IMetadataStore {
+public:
+    virtual ~IMetadataStore() = default;
+    virtual void save(const std::string& key, const std::string& name,
+                      const std::string& json) = 0;
+    virtual std::optional<std::string> load(const std::string& key,
+                                            const std::string& name) = 0;
+    virtual void erase(const std::string& key, const std::string& name) = 0;
+};
+
 class MappedFile {
 public:
     explicit MappedFile(const std::filesystem::path& path);
@@ -168,6 +223,15 @@ public:
     void loadIndex(const std::string& key);
 
     /**
+     * Inject where per-key coverage is persisted (design §6.5 / p8). When set,
+     * `persistIndex`/`loadIndex`/`deleteAll` route the coverage record through
+     * `store` (e.g. into the index `CacheEntry`) instead of the per-key
+     * `.index/<hash>.json` file. Pass `nullptr` (default) for the legacy
+     * file-per-key behaviour. Non-owning; the caller outlives the RangeStore.
+     */
+    void setIndexStore(IRangeIndexStore* store) { indexStore_ = store; }
+
+    /**
      * Deterministic path for an auxiliary per-key metadata sidecar, resolved
      * from the key alone (like `indexPath`) and namespaced by `name`. Used for
      * the Layer-2 composite sidecars — the member map (`name = "members"`) and
@@ -180,6 +244,25 @@ public:
     std::filesystem::path metadataPath(const std::string& key,
                                        const std::string& name) const;
 
+    /**
+     * Read/write/erase an auxiliary per-key metadata sidecar by `(key, name)`.
+     * Routes through the injected {@link IMetadataStore} when set (folding the
+     * blob into the index record), else reads/writes the `metadataPath` file.
+     * The JSON payload is opaque here — callers own the schema.
+     */
+    void writeMetadata(const std::string& key, const std::string& name,
+                       const std::string& json);
+    std::optional<std::string> readMetadata(const std::string& key,
+                                            const std::string& name);
+    void eraseMetadata(const std::string& key, const std::string& name);
+
+    /**
+     * Inject where per-key metadata sidecars are persisted (design §6.5 / p8).
+     * `nullptr` (default) keeps the legacy `.<name>.json` file behaviour.
+     * Non-owning; the caller outlives the RangeStore.
+     */
+    void setMetadataStore(IMetadataStore* store) { metadataStore_ = store; }
+
     std::filesystem::path getBaseDir() const { return baseDir_; }
 
     void setFilename(const std::string& key, const std::string& filename);
@@ -189,6 +272,8 @@ public:
 private:
     std::filesystem::path baseDir_;
     StorageLayout layout_;
+    IRangeIndexStore* indexStore_ = nullptr;  // non-owning; nullptr = file-per-key
+    IMetadataStore* metadataStore_ = nullptr; // non-owning; nullptr = file-per-sidecar
     mutable std::mutex mutex_;
     std::unordered_map<std::string, RangeMap> indices_;
     std::unordered_map<std::string, std::string> filenames_;  // key -> actual filename

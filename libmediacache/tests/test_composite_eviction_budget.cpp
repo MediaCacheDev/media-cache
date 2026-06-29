@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <numeric>
+#include <regex>
 #include <thread>
 
 namespace fs = std::filesystem;
@@ -349,4 +350,124 @@ TEST_F(CompositeEvictionBudgetTest, SparseStorageStaysVideoGranularity) {
     auto entry = cache_->getMetadata(vms->parentKey());
     ASSERT_TRUE(entry.has_value());
     EXPECT_EQ(entry->evictionGranularity, "video");
+}
+
+// ── Composite state folded into the index record (design §6.5 / p8) ────────
+// Per-key coverage AND the member-map sidecar must live in the index entry
+// (no `.index/<hash>.json`, `.members.json`, or `.signed-urls.json` sidecars)
+// and survive a full cache restart, hydrating reads from the index.
+TEST_F(CompositeEvictionBudgetTest, CompositeStateFoldedIntoIndexAndSurvivesRestart) {
+    const std::string segUrl = "https://cdn.example.com/seg0.ts";
+    auto seg = makeData(300, 7);
+    std::string parentKey;
+
+    {
+        MediaCacheConfig config;
+        config.basePath = tmpDir_.string();
+        config.maxCacheSize = 1'000'000;
+        config.http = http_;
+        cache_ = std::make_unique<MediaCache>(config);
+
+        auto vms = cache_->createVideoMemberStore(VideoMemberStoreConfig{});
+        vms->note(kMaster, /*isManifest=*/true);
+        vms->write(segUrl, seg.data(), seg.size(), MemberKind::Segment);
+        parentKey = vms->parentKey();
+        ASSERT_FALSE(parentKey.empty());
+
+        // Coverage AND the member map are folded into the entry record.
+        auto entry = cache_->getMetadata(parentKey);
+        ASSERT_TRUE(entry.has_value());
+        EXPECT_FALSE(entry->coverage.empty());
+        EXPECT_EQ(entry->sidecars.count("members"), 1u);
+
+        cache_.reset();  // ~MediaCache flushes the index durably
+    }
+
+    // No coverage OR metadata sidecar anywhere under the data tree, in any
+    // layout. Coverage: `<16hex>.json` (Flat/Mirror) or `<hash>/index.json`
+    // (Hashed). Member/signed-url sidecars: `*.members.json`/`members.json` and
+    // `*.signed-urls.json`/`signed-urls.json`. All must be folded into the index.
+    fs::path dataDir = tmpDir_ / "data";
+    std::regex coverageName("^[0-9a-f]{16}\\.json$");
+    auto endsWith = [](const std::string& s, const std::string& suf) {
+        return s.size() >= suf.size() &&
+               s.compare(s.size() - suf.size(), suf.size(), suf) == 0;
+    };
+    if (fs::exists(dataDir)) {
+        for (auto& e : fs::recursive_directory_iterator(dataDir)) {
+            if (!e.is_regular_file()) continue;
+            std::string name = e.path().filename().string();
+            EXPECT_FALSE(std::regex_match(name, coverageName))
+                << "unexpected coverage sidecar: " << e.path();
+            EXPECT_NE(name, "index.json")
+                << "unexpected coverage sidecar: " << e.path();
+            EXPECT_FALSE(endsWith(name, "members.json"))
+                << "unexpected member-map sidecar: " << e.path();
+            EXPECT_FALSE(endsWith(name, "signed-urls.json"))
+                << "unexpected signed-url sidecar: " << e.path();
+        }
+    }
+
+    // Restart over the same basePath: coverage is reloaded from the index.
+    {
+        MediaCacheConfig config;
+        config.basePath = tmpDir_.string();
+        config.maxCacheSize = 1'000'000;
+        config.http = http_;
+        cache_ = std::make_unique<MediaCache>(config);
+
+        auto entry = cache_->getMetadata(parentKey);
+        ASSERT_TRUE(entry.has_value());
+        EXPECT_FALSE(entry->coverage.empty());  // survived via the index record
+
+        // And the bytes are still served (coverage hydrated RangeStore on read).
+        auto vms = cache_->createVideoMemberStore(VideoMemberStoreConfig{});
+        vms->note(kMaster, /*isManifest=*/true);
+        auto got = vms->readRaw(segUrl);
+        ASSERT_TRUE(got.has_value());
+        EXPECT_EQ(*got, seg);
+    }
+}
+
+// ── version parity (README composite caveat) ────────────────────────────────
+// The `version` content stamp must persist on the composite parent CacheEntry
+// (web parity: stored, surfaced for change-detection) and survive a restart.
+TEST_F(CompositeEvictionBudgetTest, VersionStampPersistsOnParentAndSurvivesRestart) {
+    const std::string segUrl = "https://cdn.example.com/seg0.ts";
+    auto seg = makeData(300, 9);
+    std::string parentKey;
+
+    {
+        MediaCacheConfig config;
+        config.basePath = tmpDir_.string();
+        config.maxCacheSize = 1'000'000;
+        config.http = http_;
+        cache_ = std::make_unique<MediaCache>(config);
+
+        VideoMemberStoreConfig vmsCfg;
+        vmsCfg.version = "v2";
+        auto vms = cache_->createVideoMemberStore(vmsCfg);
+        vms->note(kMaster, /*isManifest=*/true);
+        vms->write(segUrl, seg.data(), seg.size(), MemberKind::Segment);
+        parentKey = vms->parentKey();
+        ASSERT_FALSE(parentKey.empty());
+
+        auto entry = cache_->getMetadata(parentKey);
+        ASSERT_TRUE(entry.has_value());
+        EXPECT_EQ(entry->version, "v2");  // stamped on the parent entry
+
+        cache_.reset();
+    }
+
+    {
+        MediaCacheConfig config;
+        config.basePath = tmpDir_.string();
+        config.maxCacheSize = 1'000'000;
+        config.http = http_;
+        cache_ = std::make_unique<MediaCache>(config);
+
+        auto entry = cache_->getMetadata(parentKey);
+        ASSERT_TRUE(entry.has_value());
+        EXPECT_EQ(entry->version, "v2");  // survived via the index record
+    }
 }

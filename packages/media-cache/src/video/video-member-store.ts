@@ -344,7 +344,7 @@ export class VideoMemberStore {
       this.signedUrlsLoading = (async () => {
         const map = new Map<string, SignedUrlRecord>();
         try {
-          const json = await this.cache._indexStorage.get(
+          const json = await this.cache._indexStorage.getBlob(
             `${parentKey}${SIGNED_URLS_SUFFIX}`,
           );
           if (json) {
@@ -366,7 +366,7 @@ export class VideoMemberStore {
     if (!this._parentKey || !this.signedUrls) return;
     const obj: Record<string, SignedUrlRecord> = {};
     for (const [k, v] of this.signedUrls) obj[k] = v;
-    await this.cache._indexStorage.set(
+    await this.cache._indexStorage.setBlob(
       `${this._parentKey}${SIGNED_URLS_SUFFIX}`,
       JSON.stringify(obj),
     );

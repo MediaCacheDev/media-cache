@@ -66,6 +66,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
   - [Index & state sharing on React Native — JSI fast path + bridge fallback](#index--state-sharing-on-react-native--jsi-fast-path--bridge-fallback)
   - [Bridge-free downloads on React Native (JS core) — `downloadToStorage`](#bridge-free-downloads-on-react-native-js-core--downloadtostorage)
 - [Storage Layout & Filenaming](#storage-layout--filenaming)
+- [The Metadata Index — Adapters, Capability Tiers & Persistence](#the-metadata-index--adapters-capability-tiers--persistence)
 - [Eviction & Expiry](#eviction--expiry)
   - [Custom C++ Eviction Policies (iOS & Android)](#custom-c-eviction-policies-ios--android)
 - [Cache Plugins](#cache-plugins)
@@ -410,7 +411,9 @@ const cache = createMediaCache({
   // ── Identity & storage ──────────────────────────────────────────────
   name: "media",                                       // namespace for index keys when sharing storage
   storage: new IndexedDBStorageAdapter({ dbName: "media" }), // required — pluggable: IndexedDB / CacheAPI / OPFS
-  indexStorage: undefined,                             // optional separate adapter for the metadata index (MMKV/AsyncStorage); falls back to `storage`
+  indexStorage: undefined,                             // optional IndexAdapter for the metadata index (IndexedDBIndexAdapter / OPFSIndexAdapter / custom); falls back to `storage`. See §"The Metadata Index"
+  indexPersistence: undefined,                         // optional { mode, debounceMs, maxDelayMs, maxBatch, flushOnHidden } — index write-back cadence
+  indexCoherence: undefined,                           // optional { shared, readThrough } — cross-realm index sharing (granular backends only)
 
   // ── Storage layout & naming (see §"Storage Layout & Filenaming") ────
   layout: "mirror",                                    // "mirror" (default — slashes in cacheKey become folders) | "flat" | "hashed"
@@ -4510,18 +4513,28 @@ native players use the store automatically.
 base request-option bucket as the web `cache.composite()` / `CompositeOptions`,
 on **every** platform — JS core, C++/C-API, Swift, Kotlin, and all three hybrid
 frameworks (React Native, Flutter, Ionic/Capacitor): `ttl`, `tags`, `pinned`,
-`priority`, `credentials`, `ignoreServerHeaders`, `retry` (plus the composite
-knobs `manifestTtl`/`segmentTtl`/`keyTtl`, `headers`, `includeQueryString`,
-`storageMode`, `segmentSize`, `format`, and `strategy`). Natively these land on
+`priority`, `credentials`, `version`, `ignoreServerHeaders`, `retry` (plus the
+composite knobs `manifestTtl`/`segmentTtl`/`keyTtl`, `headers`,
+`includeQueryString`, `storageMode`, `segmentSize`, `format`, and `strategy`).
+Natively these land on
 the **single parent cache entry** the first time a member is written (so an
 offline download survives eviction via `pinned`, expires via `ttl`, is grouped
 via `tags`, etc.), and they follow the same **3-tier inheritance** as `get()`:
-per-call value → cache-level config default → built-in default. Two
-`CompositeOptions` fields stay **web-only** on the native stores —
-`evictionGranularity` (native composite members are tracked by `RangeStore`
-coverage, not per-chunk index rows, so a parent-level granularity has nothing to
-aggregate) and `version` (not persisted on the native parent entry). Use the
-imperative streaming/`get()` path if you need those on native.
+per-call value → cache-level config default → built-in default.
+
+**`evictionGranularity` now works natively too.** A native composite parent keeps
+a **packed chunk table**, so `evictionGranularity:'chunk'` is honoured: under
+cache-size pressure the sweep drops individual segments (LRU/policy-ranked) and
+only reclaims the whole video when its last chunk is gone — no longer web-only.
+Granularity is derived from `storageMode` (`segmented` → `chunk`; `sparse` →
+`video`, since sparse can't reclaim per-range disk) with an explicit override.
+
+**`version` is now persisted on the native parent entry** (and on every native
+`get()`/`put()` entry) — the C++ core, C-API, and Swift `MediaCacheKit` store it
+and surface it back via `getMetadata`/`list`. The composite `version` is also
+wired end-to-end through the **React Native, Flutter, and Ionic/Capacitor**
+composite configs (`VideoMemberStoreConfig.version`) on both their native and web
+backends, and is read back on the entry's `requestDefaults.version`.
 
 A **direct** `cache.composite(parentKey)` and `cache.createVideoMemberStore()`
 binding is now also exposed on the hybrid frameworks' *native* side
@@ -5161,6 +5174,207 @@ Layout is honored on every web adapter, but the storage primitives differ:
 - **OPFS** — real nested directory handles via `getDirectoryHandle({ create: true })`. Mirror = real folders inspectable in Chrome DevTools' OPFS panel. Flat = single folder. Hashed = one opaque folder per entry.
 - **Cache API** — synthesised request URLs (`https://media-cache.internal/<layout-shaped path>`). Mirror preserves URL segments so Cache API DevTools view groups entries by path.
 - **IndexedDB** — flat KV at the storage layer; layout reshapes the IDB primary key string. Mirror keys naturally support prefix queries via `IDBKeyRange.bound(prefix, prefix + "\uffff")`.
+
+---
+
+## The Metadata Index — Adapters, Capability Tiers & Persistence
+
+Every cache has **two persistence surfaces**, and they are configured
+independently:
+
+| Surface | Holds | Config | Default |
+| --- | --- | --- | --- |
+| **Data store** (`StorageAdapter`) | the binary blobs / byte ranges | `storage` | per-platform (IndexedDB on web; filesystem on native) |
+| **Index store** (`IndexAdapter`) | the metadata index — keys, sizes, timestamps, tags, TTL, coverage, the packed video chunk table | `indexStorage` | the same adapter as `storage`, wrapped as a blob-tier index |
+
+The index is always held in memory as a `Map` (so per-entry/per-chunk lookups on
+the playback hot path are O(1) regardless of backend); the **adapter only governs
+persistence** — how cheaply changes are written back and how the index is
+re-hydrated on cold start.
+
+### Capability tiers
+
+Backends differ wildly in how cheaply they persist the index: a **blob** store
+(Cache API / any KV) can only replace a whole value, while a **record** store
+(IndexedDB / OPFS / SQLite / Redis) can touch one entry — or one chunk — in
+place. Rather than force one shape, an `IndexAdapter` **declares its
+capabilities** and the core picks the right strategy automatically. Custom
+adapters implement only the mandatory tier-0 methods and work everywhere;
+declaring higher tiers unlocks the granular fast paths.
+
+| Tier | Capability flag | Adds | Backends |
+| --- | --- | --- | --- |
+| **0** | _(always required)_ | `getBlob` / `setBlob` / `deleteBlob` — one whole-value KV | Cache API, any KV, the default blob-tier wrapper |
+| **1** | `granularEntries` | `getEntry` / `putEntry` / `deleteEntry` / `iterate` — one record per cache key | IndexedDB, OPFS, native C++, SQLite |
+| **2** | `granularChunks` | `putChunk` / `deleteChunk` / `getChunks` keyed `[parentKey, chunkId]` — per-segment rows for video | IndexedDB, OPFS, SQLite, Redis |
+| **3** | `query` | `evictionCandidates(...)` — eviction ranked **by the backend** (`ORDER BY … LIMIT`) | SQLite, Redis (future) |
+| — | `append` | random-access / append (delta logs) | OPFS / file |
+| — | `atomic` | native atomic counters (Redis `HINCRBY`, SQLite `x=x+1`) for shared stats | Redis, SQLite |
+
+The shape decision is **automatic, driven by the declared capabilities** — not a
+user-facing knob:
+
+| Declared | Persistence strategy | Resulting shape |
+| --- | --- | --- |
+| blob only | in-memory `Map` authoritative; whole-blob coalesced write-back (batched/debounced) | video chunks **packed** inside the parent entry |
+| `granularEntries` | per-entry `putEntry` / `iterate`; adapter authoritative | one **record per entry**; chunks packed in the record |
+| `+ granularChunks` | per-chunk `putChunk` / `deleteChunk` | **separate chunk rows** — no per-video rewrite |
+| `+ query` | eviction pushed down to the backend | backend computes candidates; no full in-memory scan |
+
+So a 1000-segment video that used to rewrite the whole index on every segment now
+writes **one record** (tier 1) or **one chunk row** (tier 2) per segment.
+
+### Built-in index adapters (web)
+
+```ts
+import {
+  // record/granular index backends (tier 1 + 2)
+  IndexedDBIndexAdapter,   // one IDB record per entry + a chunks store
+  OPFSIndexAdapter,        // one file per entry/chunk under an OPFS dir
+} from "media-cache/web";
+import {
+  MemoryIndexAdapter,        // ephemeral, blob-tier (tests / in-memory caches)
+  StorageBackedIndexAdapter, // blob-tier wrapper over any data StorageAdapter (the default)
+  BLOB_ONLY_CAPABILITIES,    // the all-false capability set, for custom blob adapters
+} from "media-cache";
+
+const cache = await createMediaCache({
+  storage: new IndexedDBStorageAdapter({ dbName: "media-data" }),
+  // Granular index → per-record write-back, no whole-index rewrites:
+  indexStorage: new IndexedDBIndexAdapter({ dbName: "media-index" }),
+});
+```
+
+| Adapter | Import | Tiers | Notes |
+| --- | --- | --- | --- |
+| _(none — default)_ | — | 0 | `indexStorage` falls back to your **data `storage`** wrapped as a blob-tier index under one namespaced key (`${name}::__meta_index__`). |
+| `IndexedDBIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One IDB record per entry (indexed on `lastAccessedAt`) + a `[parentKey, chunkId]` chunks store. Config: `{ dbName? }`. |
+| `OPFSIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One file per record. Config: `{ directoryName?, layout? }` (`"hashed"` default, `"mirror"`, `"flat"` — same `StorageLayout` as data). |
+| `MemoryIndexAdapter` | `media-cache` | 0 | Non-persistent; for tests / ephemeral caches. |
+| `StorageBackedIndexAdapter` | `media-cache` | 0 | Wraps any binary `StorageAdapter` as a blob-tier index — the default. |
+
+> **Native (C++ core).** On iOS / Android / desktop the index is **already a
+> granular per-entry store** (`entries/<hash>.json` + a small meta doc) with the
+> same coalesced write-back — no configuration needed. Host-swappable native
+> index/storage backends (e.g. a bundled **SQLite** backend and user-authored
+> C++ adapters) are on the roadmap.
+
+### Index persistence cadence — `indexPersistence`
+
+The index is persisted by **coalesced write-back**: a burst of mutations (e.g.
+per-segment chunk-table updates during a download) is collapsed onto a debounced
+background flush instead of rewriting on every change. Lifecycle flushes (on
+`destroy()` / page hide) are always on, so a clean shutdown is durable; a hard
+crash inside the debounce window loses only the last few ms of *index* updates —
+the **data** is already on disk and a stale index just re-probes.
+
+```ts
+const cache = await createMediaCache({
+  storage,
+  indexStorage: new IndexedDBIndexAdapter(),
+  indexPersistence: {
+    mode: "auto",        // 'auto' (default) | 'coalesced' | 'through'
+    debounceMs: 100,     // quiet-period before a write-back fires
+    maxDelayMs: 1000,    // cap: a steady write stream still flushes at least this often
+    maxBatch: 256,       // flush after N pending changes regardless of the timer
+    flushOnHidden: true, // also flush on destroy / pagehide / visibilitychange:hidden
+  },
+});
+```
+
+- `auto` (default) → **blob backend** ⇒ coalesced write-back; **granular backend**
+  ⇒ through-capable.
+- `coalesced` → always debounced write-back.
+- `through` → persist each mutation immediately. Honoured **only on granular
+  backends** (it's cheap there — one record per write); on a blob backend it
+  warns and falls back to coalesced (a whole-blob write per mutation is O(n)).
+
+### Cross-realm coherence — `indexCoherence`
+
+For sharing **one index across realms** (multiple tabs / native processes /
+replicas) — which strict naming (below) deliberately prevents within a single
+realm — opt in on a **granular** backend:
+
+```ts
+const cache = await createMediaCache({
+  storage,
+  indexStorage: new IndexedDBIndexAdapter(),
+  indexCoherence: {
+    shared: true,          // opt into cross-realm sharing (default false)
+    readThrough: 2000,     // re-read an entry only if older than 2s (or `true` for every get)
+  },
+});
+```
+
+This is opt-in and granular-only; same-realm sharing is handled by strict naming,
+not this. (Cross-realm propagation is evolving — see the design doc.)
+
+### Multi-cache naming — index + data isolation
+
+`name` is the **universal isolation prefix** applied to *both* surfaces: every
+data key, the index, the range manifests and the composite sidecars are stored
+under `${name}::…`. This is what lets two caches share one adapter without
+colliding.
+
+- **`name` is effectively required once 2+ caches share a storage backend.** Two
+  live caches with the **same** resolved name on the **same** backend **throw** at
+  construction (they would clobber each other's index). Two caches on *different*
+  backends, or with *different* names, are fine.
+- The name is **freed on `destroy()`**, so the re-open / HMR pattern works:
+
+```ts
+const cache = createMediaCache({ storage, name: "images" });
+if (import.meta.hot) import.meta.hot.dispose(() => cache.destroy());
+```
+
+### Writing a custom index adapter
+
+Implement the **3 tier-0 methods** and it works everywhere (blob strategy);
+declare higher tiers and implement them for a high-performance record/file
+backend. The core never assumes more than tier 0.
+
+```ts
+import type { IndexAdapter, IndexCapabilities } from "media-cache";
+import { BLOB_ONLY_CAPABILITIES } from "media-cache";
+
+class RedisIndexAdapter implements IndexAdapter {
+  // Declare what you implement — the core branches on this, no duck-typing.
+  readonly capabilities: IndexCapabilities = {
+    ...BLOB_ONLY_CAPABILITIES,
+    granularEntries: true,
+    granularChunks: true,
+  };
+
+  // Tier 0 — mandatory.
+  async getBlob(key: string) { /* GET */ return null; }
+  async setBlob(key: string, value: string) { /* SET */ }
+  async deleteBlob(key: string) { /* DEL */ }
+
+  // Tier 1 — because granularEntries is true.
+  async getEntry(key: string) { /* HGETALL → CacheEntry */ return null; }
+  async putEntry(entry) { /* HSET one record */ }
+  async deleteEntry(key: string) { /* DEL */ }
+  async *iterate() { /* SCAN → yield CacheEntry */ }
+
+  // Tier 2 — because granularChunks is true.
+  async putChunk(parentKey, chunkId, meta) { /* HSET chunk field */ }
+  async deleteChunk(parentKey, chunkId) { /* HDEL */ }
+  async getChunks(parentKey) { /* HGETALL */ return {}; }
+}
+```
+
+For **file-backed** custom adapters (OPFS / Node FS), the same key→path helpers
+the built-in adapters use are exported from `media-cache`, alongside the
+`StorageLayout` type so your adapter can accept the same `mirror` / `flat` /
+`hashed` option:
+
+```ts
+import {
+  fnv1a64Hex, mirrorPath, flatPathSafe, hashedPath,
+  resolvePhysicalPath, sanitizeKeySegment,
+} from "media-cache";
+import type { StorageLayout } from "media-cache";
+```
 
 ---
 

@@ -102,6 +102,9 @@ struct VideoMemberStoreConfig {
     std::string credentials;
     /** Tristate ignore-server-headers: -1 unset, 0 false, 1 true. */
     int ignoreServerHeadersTri = -1;
+    /** Content version stamp stamped on the parent entry (web `version`);
+     *  empty = unset. */
+    std::string version;
 };
 
 class VideoMemberStore {

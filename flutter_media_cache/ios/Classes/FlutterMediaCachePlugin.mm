@@ -165,6 +165,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     else if (e.includeQueryString == 1) rd[@"includeQueryString"] = @YES;
     if (!e.credentials.empty()) rd[@"credentials"] = [NSString stringWithUTF8String:e.credentials.c_str()];
     if (!e.naming.empty()) rd[@"naming"] = [NSString stringWithUTF8String:e.naming.c_str()];
+    if (!e.version.empty()) rd[@"version"] = [NSString stringWithUTF8String:e.version.c_str()];
     if (!e.requestHeaders.empty()) {
         NSMutableDictionary *headers = [NSMutableDictionary dictionary];
         for (const auto& kv : e.requestHeaders) {
@@ -744,6 +745,11 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 NSString *cred = args[@"credentials"];
                 if ([cred isKindOfClass:[NSString class]] && cred.length > 0)
                     cfg.credentials = std::string(cred.UTF8String);
+            }
+            {
+                NSString *ver = args[@"version"];
+                if ([ver isKindOfClass:[NSString class]] && ver.length > 0)
+                    cfg.version = std::string(ver.UTF8String);
             }
             cfg.ignoreServerHeadersTri = (intArg(args, @"ignoreServerHeaders", -1) > 0) ? 1 : -1;
             {

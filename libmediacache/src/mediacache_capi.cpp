@@ -126,11 +126,8 @@ void fillEntryRequestDefaults(mc_entry_t& out, const CacheEntry& e, EntryStrBuf&
     out.credentials = buf.credentials.empty() ? nullptr : buf.credentials.c_str();
     buf.naming = e.naming;
     out.naming = buf.naming.empty() ? nullptr : buf.naming.c_str();
-    // CacheEntry doesn't store an explicit `version` field today — versioning
-    // rides on `etag` / `lastModified`. Surface NULL so hosts can fall back
-    // to those fields explicitly.
-    out.version = nullptr;
-    (void)buf.version;
+    buf.version = e.version;
+    out.version = buf.version.empty() ? nullptr : buf.version.c_str();
 
     if (e.retry.has_value()) {
         buf.retryJson = retryToJsonLocal(*e.retry).dump();
@@ -1086,6 +1083,9 @@ mc_video_member_t mc_video_member_create(mc_cache_t cache,
     }
     if (config->credentials && *config->credentials) {
         cfg.credentials = config->credentials;
+    }
+    if (config->version && *config->version) {
+        cfg.version = config->version;
     }
     // Tristate mirror (zero-init safe): 0 → unset, like optsFromC.
     cfg.ignoreServerHeadersTri = (config->ignore_server_headers != 0) ? 1 : -1;

@@ -456,6 +456,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.argument<Int>("pinned") ?: 0,
                         call.argument<Int>("priority") ?: -1,
                         call.argument<String>("credentials"),
+                        call.argument<String>("version"),
                         call.argument<Int>("ignoreServerHeaders") ?: -1,
                         call.argument<String>("retryConfigJson"))
                     result.success(storePtr)

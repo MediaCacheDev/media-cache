@@ -122,6 +122,9 @@ static bool parseRetryPolicyJsonNS(NSString *json, mediacache::RetryPolicy& out)
         if (!e.naming.empty()) {
             _naming = [NSString stringWithUTF8String:e.naming.c_str()];
         }
+        if (!e.version.empty()) {
+            _version = [NSString stringWithUTF8String:e.version.c_str()];
+        }
         if (e.retry.has_value()) {
             // Re-use the JSON serializer that lives in cache_index.cpp by way
             // of a minimal local emit — keeps this file independent of
@@ -1080,6 +1083,7 @@ toNativeListener(MCEventHandler handler) {
             cfg.prioritySet = true;
         }
         if (config.credentials) cfg.credentials = config.credentials.UTF8String;
+        if (config.version) cfg.version = config.version.UTF8String;
         cfg.ignoreServerHeadersTri = (config.ignoreServerHeaders != 0) ? 1 : -1;
         if (config.retryConfigJson.length > 0) {
             mediacache::RetryPolicy merged = _cache->retryPolicy();

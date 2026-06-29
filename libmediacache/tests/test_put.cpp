@@ -503,3 +503,16 @@ TEST_F(ResolveFetchContextTest, ApplyRequestDefaultsToEntry_HeadersDeepMerge) {
     EXPECT_EQ(entry.requestHeaders["X-New"], "new");
     EXPECT_EQ(entry.requestHeaders["Auth"], "new");
 }
+
+TEST_F(ResolveFetchContextTest, ApplyRequestDefaultsToEntry_Version) {
+    CacheEntry entry;
+    entry.version = "v1";
+
+    GetOptions opts;  // version unset → preserve existing
+    applyRequestDefaultsToEntry(entry, opts);
+    EXPECT_EQ(entry.version, "v1");
+
+    opts.version = "v2";  // set → override
+    applyRequestDefaultsToEntry(entry, opts);
+    EXPECT_EQ(entry.version, "v2");
+}

@@ -71,6 +71,13 @@ struct VideoMemberStoreConfig {
     /** Physical storage shape for the video's bytes (set on the parent key). */
     VideoStorageMode storageMode = VideoStorageMode::Sparse;
     int64_t segmentSize = 0;
+    /**
+     * Eviction granularity override: "chunk" | "video" | "" (unset → resolve
+     * from storageMode, mirroring web `resolveEvictionGranularity`). Sparse
+     * single-file storage forces "video" (no per-range disk reclaim); Segmented
+     * defaults to "chunk" so a sweep can drop individual segments.
+     */
+    std::string evictionGranularity;
     /** Manifest format ("hls" | "dash" | ""), informational. */
     std::string format;
 
@@ -95,6 +102,9 @@ struct VideoMemberStoreConfig {
     std::string credentials;
     /** Tristate ignore-server-headers: -1 unset, 0 false, 1 true. */
     int ignoreServerHeadersTri = -1;
+    /** Content version stamp stamped on the parent entry (web `version`);
+     *  empty = unset. */
+    std::string version;
 };
 
 class VideoMemberStore {

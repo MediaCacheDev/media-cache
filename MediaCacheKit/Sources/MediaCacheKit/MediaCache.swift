@@ -678,6 +678,8 @@ public struct RequestDefaults: Sendable {
     public let includeQueryString: Bool?
     public let credentials: String?
     public let naming: String?
+    /// Content version stamp (web `version`); `nil` = unset.
+    public let version: String?
     public let headers: [String: String]?
     public let retryConfigJson: String?
     /// True iff the entry stores a non-empty refetch URL.
@@ -690,6 +692,7 @@ public struct RequestDefaults: Sendable {
         includeQueryString: Bool? = nil,
         credentials: String? = nil,
         naming: String? = nil,
+        version: String? = nil,
         headers: [String: String]? = nil,
         retryConfigJson: String? = nil,
         refetchable: Bool = false
@@ -700,6 +703,7 @@ public struct RequestDefaults: Sendable {
         self.includeQueryString = includeQueryString
         self.credentials = credentials
         self.naming = naming
+        self.version = version
         self.headers = headers
         self.retryConfigJson = retryConfigJson
         self.refetchable = refetchable
@@ -2007,6 +2011,8 @@ public struct VideoMemberStoreConfig: Sendable {
     public var priority: DownloadPriority?
     /// Credentials mode ("include" | "omit" | "same-origin"); nil = inherit.
     public var credentials: String?
+    /// Content version stamp on the parent entry (web `version`); nil = unset.
+    public var version: String?
     /// Ignore server cache-control headers; nil = inherit.
     public var ignoreServerHeaders: Bool?
     /// Per-video retry override; nil = inherit the cache policy.
@@ -2028,6 +2034,7 @@ public struct VideoMemberStoreConfig: Sendable {
         pinned: Bool = false,
         priority: DownloadPriority? = nil,
         credentials: String? = nil,
+        version: String? = nil,
         ignoreServerHeaders: Bool? = nil,
         retry: RetryConfig? = nil
     ) {
@@ -2046,6 +2053,7 @@ public struct VideoMemberStoreConfig: Sendable {
         self.pinned = pinned
         self.priority = priority
         self.credentials = credentials
+        self.version = version
         self.ignoreServerHeaders = ignoreServerHeaders
         self.retry = retry
     }
@@ -2152,6 +2160,7 @@ extension MediaCache {
         mc.pinned = config.pinned
         mc.priority = config.priority?.rawValue ?? -1
         mc.credentials = config.credentials
+        mc.version = config.version
         mc.ignoreServerHeaders = (config.ignoreServerHeaders == true) ? 1 : -1
         mc.retryConfigJson = config.retry?.toJsonString()
         if let resolver = config.resolveSignedUrl {
@@ -2236,6 +2245,7 @@ private func _entryFromObj(_ e: MCCacheEntryObj) -> CacheEntry {
         includeQueryString: includeQueryString,
         credentials: e.credentials,
         naming: e.naming,
+        version: e.version,
         headers: e.requestHeaders,
         retryConfigJson: e.retryConfigJson,
         refetchable: e.refetchable

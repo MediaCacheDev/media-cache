@@ -19,11 +19,23 @@ export {
   PlatformError,
   StorageError,
 } from "./errors.js";
-export type { IndexStorageAdapter } from "./index-storage.js";
-export { MemoryIndexStorage, StorageBackedIndexStorage } from "./index-storage.js";
+export type { IndexAdapter, IndexCapabilities, IndexQueryDescriptor, IndexEvictionFilters } from "./index-storage.js";
+export { MemoryIndexAdapter, StorageBackedIndexAdapter, BLOB_ONLY_CAPABILITIES } from "./index-storage.js";
 export { MemoryStorageAdapter } from "./storage/memory-storage.js";
 export { CacheEventEmitter } from "./event-emitter.js";
 export { resolveCacheKey, normalizeUrl, resolveFilename } from "./cache-key.js";
+// Key→physical-path helpers for authoring custom file-backed storage/index
+// adapters (the built-in OPFS adapters use these). `StorageLayout` is exported
+// alongside so custom adapters can accept the same mirror/flat/hashed option.
+export {
+  resolvePhysicalPath,
+  mirrorPath,
+  flatPath,
+  flatPathSafe,
+  hashedPath,
+  sanitizeKeySegment,
+  fnv1a64Hex,
+} from "./cache-key.js";
 export { withRetry, computeDelay, resolveRetryOptions } from "./retry.js";
 export type { RetryOptions, RetryEvent, RetryEventKind, RetryEventCallback, WithRetryExtras } from "./retry.js";
 export type { StatusCodeRetryConfig as RetryStatusCodeConfig } from "./types.js";
@@ -110,9 +122,13 @@ export type {
 
 export type {
   StorageAdapter,
+  StorageLayout,
   StorageWriteOptions,
   DownloadToStorageInit,
   DownloadToStorageResult,
+  ChunkMeta,
+  IndexPersistenceConfig,
+  IndexCoherenceConfig,
   CacheStrategy,
   Priority,
   HttpMethod,

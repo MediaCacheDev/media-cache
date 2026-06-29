@@ -349,6 +349,37 @@ export interface ChunkMeta {
   createdAt: number;
 }
 
+/**
+ * Index persistence cadence & mode (design §9.6). The mode is resolved from the
+ * adapter's capabilities: `auto` ⇒ coalesced write-back on a blob backend,
+ * through-capable on a granular one. `through` is honoured only on granular
+ * backends (it falls back to coalesced + a warning on a blob backend).
+ */
+export interface IndexPersistenceConfig {
+  /** `auto` (default) | `coalesced` (debounced write-back) | `through` (per-mutation, granular only). */
+  mode?: "auto" | "coalesced" | "through";
+  /** Coalesce window in ms before a write-back fires. Default 100. */
+  debounceMs?: number;
+  /** Cap so a steady write stream still flushes at least this often. Default 1000. */
+  maxDelayMs?: number;
+  /** Flush after this many pending changes regardless of the timer. Default 256. */
+  maxBatch?: number;
+  /** Also flush on destroy / pagehide / visibilitychange:hidden. Default true. */
+  flushOnHidden?: boolean;
+}
+
+/**
+ * Cross-realm index coherence (design §9.6) — for sharing one index across tabs
+ * / processes / replicas. Off by default and requires a granular backend.
+ * Same-realm sharing is handled by strict naming, not this.
+ */
+export interface IndexCoherenceConfig {
+  /** Opt into cross-realm sharing. Default false. */
+  shared?: boolean;
+  /** Read-through on every `get` (true), or only when older than `staleMs`. Default false. */
+  readThrough?: boolean | number;
+}
+
 /** Eviction policy — controls which items are removed first when the cache is full. */
 export type EvictionPolicyType = "lru" | "lfu" | "decay";
 
@@ -476,7 +507,11 @@ export interface MediaCacheConfig {
    */
   storage?: StorageAdapter;
   /** Optional separate storage for the metadata index (MMKV, AsyncStorage, etc.). Falls back to main storage if omitted. */
-  indexStorage?: import("./index-storage.js").IndexStorageAdapter;
+  indexStorage?: import("./index-storage.js").IndexAdapter;
+  /** Index persistence cadence / mode (design §9.6). Defaults are sensible. */
+  indexPersistence?: IndexPersistenceConfig;
+  /** Cross-realm index coherence (design §9.6). Off by default; granular only. */
+  indexCoherence?: IndexCoherenceConfig;
   request?: Fetcher;
   method?: HttpMethod;
   headers?: Record<string, string>;
@@ -1720,7 +1755,7 @@ export interface MediaCache {
    * or the main storage wrapped). Used to persist index-adjacent metadata such
    * as per-video signed-URL sidecars to the same place as the index.
    */
-  readonly _indexStorage: import("./index-storage.js").IndexStorageAdapter;
+  readonly _indexStorage: import("./index-storage.js").IndexAdapter;
   /** The fetcher this cache uses for HTTP requests. Used by video streaming hooks. */
   readonly _fetcher: Fetcher;
   /** The cache configuration (headers, credentials, etc.). Used by video streaming hooks. */

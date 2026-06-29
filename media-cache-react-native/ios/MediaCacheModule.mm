@@ -144,6 +144,7 @@ static NSDictionary* requestDefaultsDict(const mediacache::CacheEntry& e) {
     else if (e.includeQueryString == 1) rd[@"includeQueryString"] = @YES;
     if (!e.credentials.empty()) rd[@"credentials"] = [NSString stringWithUTF8String:e.credentials.c_str()];
     if (!e.naming.empty()) rd[@"naming"] = [NSString stringWithUTF8String:e.naming.c_str()];
+    if (!e.version.empty()) rd[@"version"] = [NSString stringWithUTF8String:e.version.c_str()];
     if (!e.requestHeaders.empty()) {
         NSMutableDictionary *headers = [NSMutableDictionary dictionary];
         for (const auto& kv : e.requestHeaders) {
@@ -1596,6 +1597,9 @@ RCT_EXPORT_METHOD(createVideoMemberStore:(double)instanceId
             }
             if ([config[@"credentials"] isKindOfClass:[NSString class]]) {
                 cfg.credentials = [config[@"credentials"] UTF8String];
+            }
+            if ([config[@"version"] isKindOfClass:[NSString class]]) {
+                cfg.version = [config[@"version"] UTF8String];
             }
             if (config[@"ignoreServerHeaders"]) {
                 cfg.ignoreServerHeadersTri =

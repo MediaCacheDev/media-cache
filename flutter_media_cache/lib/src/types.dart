@@ -473,6 +473,8 @@ class RequestDefaults {
   final bool? includeQueryString;
   final String? credentials;
   final String? naming;
+  /// Content version stamp (web `version`); `null` = unset.
+  final String? version;
   final Map<String, String>? headers;
   final RetryConfig? retry;
 
@@ -488,6 +490,7 @@ class RequestDefaults {
     this.includeQueryString,
     this.credentials,
     this.naming,
+    this.version,
     this.headers,
     this.retry,
     this.refetchable = false,
@@ -546,6 +549,7 @@ class RequestDefaults {
       includeQueryString: m['includeQueryString'] as bool?,
       credentials: m['credentials'] as String?,
       naming: m['naming'] as String?,
+      version: m['version'] as String?,
       headers: headers,
       refetchable: m['refetchable'] as bool? ?? false,
     );
@@ -1063,6 +1067,9 @@ class VideoMemberStoreConfig {
   /// Credentials mode (`"include"` | `"omit"` | `"same-origin"`); `null` = inherit.
   final String? credentials;
 
+  /// Content version stamp on the parent entry (web `version`); `null` = unset.
+  final String? version;
+
   /// Ignore server cache-control headers; `null` = inherit.
   final bool? ignoreServerHeaders;
 
@@ -1084,6 +1091,7 @@ class VideoMemberStoreConfig {
     this.pinned = false,
     this.priority,
     this.credentials,
+    this.version,
     this.ignoreServerHeaders,
     this.retry,
   });

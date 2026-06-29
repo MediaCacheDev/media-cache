@@ -670,7 +670,11 @@ void RangeStore::deleteAll(const std::string& key) {
     filenames_.erase(key);
 
     std::filesystem::remove(data, ec);
-    std::filesystem::remove(idx, ec);
+    if (indexStore_) {
+        indexStore_->erase(key);
+    } else {
+        std::filesystem::remove(idx, ec);
+    }
 
     // For `Hashed` layout, each entry owns its own dir — clean it up so
     // empty hashed dirs don't accumulate on disk. For `Mirror` and `Flat`
@@ -781,8 +785,55 @@ std::filesystem::path RangeStore::metadataPath(const std::string& key,
     }
 }
 
+void RangeStore::writeMetadata(const std::string& key, const std::string& name,
+                               const std::string& json) {
+    if (metadataStore_) {
+        metadataStore_->save(key, name, json);
+        return;
+    }
+    auto path = metadataPath(key, name);
+    std::error_code ec;
+    std::filesystem::create_directories(path.parent_path(), ec);
+    std::ofstream out(path);
+    out << json;
+}
+
+std::optional<std::string> RangeStore::readMetadata(const std::string& key,
+                                                    const std::string& name) {
+    if (metadataStore_) {
+        return metadataStore_->load(key, name);
+    }
+    auto path = metadataPath(key, name);
+    std::ifstream in(path);
+    if (!in) return std::nullopt;
+    std::string content((std::istreambuf_iterator<char>(in)),
+                        std::istreambuf_iterator<char>());
+    return content;
+}
+
+void RangeStore::eraseMetadata(const std::string& key, const std::string& name) {
+    if (metadataStore_) {
+        metadataStore_->erase(key, name);
+        return;
+    }
+    std::error_code ec;
+    std::filesystem::remove(metadataPath(key, name), ec);
+}
+
 void RangeStore::persistIndex(const std::string& key) {
     std::lock_guard<std::mutex> lock(mutex_);
+
+    // Injected coverage store (design §6.5 / p8): route the record into the
+    // index instead of a per-key `.index/<hash>.json` file.
+    if (indexStore_) {
+        RangeIndexRecord rec;
+        rec.rangesJson = indices_[key].toJSON();
+        auto fit = filenames_.find(key);
+        if (fit != filenames_.end()) rec.filename = fit->second;
+        rec.segmentSize = segmentSizeFor(key);
+        indexStore_->save(key, rec);
+        return;
+    }
 
     auto idx = indexPath(key);
     // The index file lives next to the data file for Mirror/Hashed but in a
@@ -810,6 +861,18 @@ void RangeStore::persistIndex(const std::string& key) {
 
 void RangeStore::loadIndex(const std::string& key) {
     std::lock_guard<std::mutex> lock(mutex_);
+
+    // Injected coverage store (design §6.5 / p8): hydrate from the index record.
+    if (indexStore_) {
+        auto rec = indexStore_->load(key);
+        if (!rec) return;
+        if (!rec->rangesJson.empty()) {
+            indices_[key] = RangeMap::fromJSON(rec->rangesJson);
+        }
+        if (!rec->filename.empty()) filenames_[key] = rec->filename;
+        if (rec->segmentSize > 0) segmentSizes_[key] = rec->segmentSize;
+        return;
+    }
 
     auto path = indexPath(key);
     if (!std::filesystem::exists(path)) return;

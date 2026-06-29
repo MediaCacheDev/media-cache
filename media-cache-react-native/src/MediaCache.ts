@@ -305,6 +305,7 @@ export function serializeVideoMemberStoreConfig(
   if (c.pinned != null) bundle.pinned = c.pinned;
   if (c.priority) bundle.priority = PRIORITY_MAP[c.priority];
   if (c.credentials) bundle.credentials = c.credentials;
+  if (c.version) bundle.version = c.version;
   if (c.ignoreServerHeaders != null) {
     bundle.ignoreServerHeaders = c.ignoreServerHeaders;
   }

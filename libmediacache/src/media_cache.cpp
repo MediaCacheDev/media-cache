@@ -13,6 +13,108 @@
 
 namespace mediacache {
 
+namespace {
+// IRangeIndexStore backed by the CacheIndex (design §6.5 / p8): per-key coverage
+// is folded into the entry record instead of a `.index/<hash>.json` sidecar, so
+// the cache collapses to two surfaces (data bytes + index record). Coverage can
+// be written before the parent CacheEntry exists (CompositeStore::writeMember
+// persists coverage, then seeds the parent entry), so save() upserts a stub.
+class IndexCoverageStore : public IRangeIndexStore {
+public:
+    explicit IndexCoverageStore(CacheIndex& index) : index_(index) {}
+
+    void save(const std::string& key, const RangeIndexRecord& rec) override {
+        bool updated = index_.update(key, [&](CacheEntry& e) {
+            e.coverage = rec.rangesJson;
+            e.segmentSize = rec.segmentSize;
+            if (!rec.filename.empty()) e.filename = rec.filename;
+        });
+        if (!updated) {
+            int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                              std::chrono::system_clock::now().time_since_epoch())
+                              .count();
+            CacheEntry e;
+            e.key = key;
+            e.createdAt = now;
+            e.lastAccessedAt = now;
+            e.coverage = rec.rangesJson;
+            e.segmentSize = rec.segmentSize;
+            e.filename = rec.filename;
+            index_.put(e);
+        }
+        // Coverage updates ride the per-segment hot path; coalesce the write-back
+        // (design §9.6) rather than forcing a synchronous flush per range.
+        index_.schedulePersist();
+    }
+
+    std::optional<RangeIndexRecord> load(const std::string& key) override {
+        auto e = index_.get(key);
+        if (!e.has_value()) return std::nullopt;
+        RangeIndexRecord rec;
+        rec.rangesJson = e->coverage;
+        rec.filename = e->filename;
+        rec.segmentSize = e->segmentSize;
+        return rec;
+    }
+
+    void erase(const std::string& key) override {
+        // Clear coverage only; the entry's lifecycle (removal) is owned by the
+        // eviction/invalidation paths via CacheIndex::remove.
+        index_.update(key, [](CacheEntry& e) {
+            e.coverage.clear();
+            e.segmentSize = 0;
+        });
+    }
+
+private:
+    CacheIndex& index_;
+};
+
+// IMetadataStore backed by the CacheIndex (design §6.5 / p8): the composite
+// member map and signed-URL cache fold into the entry record's `sidecars` map
+// instead of `.members.json` / `.signed-urls.json` files. Like coverage, a
+// sidecar can be written before the parent entry exists, so save() upserts.
+class IndexMetadataStore : public IMetadataStore {
+public:
+    explicit IndexMetadataStore(CacheIndex& index) : index_(index) {}
+
+    void save(const std::string& key, const std::string& name,
+              const std::string& json) override {
+        bool updated = index_.update(key, [&](CacheEntry& e) {
+            e.sidecars[name] = json;
+        });
+        if (!updated) {
+            int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                              std::chrono::system_clock::now().time_since_epoch())
+                              .count();
+            CacheEntry e;
+            e.key = key;
+            e.createdAt = now;
+            e.lastAccessedAt = now;
+            e.sidecars[name] = json;
+            index_.put(e);
+        }
+        index_.schedulePersist();
+    }
+
+    std::optional<std::string> load(const std::string& key,
+                                    const std::string& name) override {
+        auto e = index_.get(key);
+        if (!e.has_value()) return std::nullopt;
+        auto it = e->sidecars.find(name);
+        if (it == e->sidecars.end()) return std::nullopt;
+        return it->second;
+    }
+
+    void erase(const std::string& key, const std::string& name) override {
+        index_.update(key, [&](CacheEntry& e) { e.sidecars.erase(name); });
+    }
+
+private:
+    CacheIndex& index_;
+};
+}  // namespace
+
 int64_t resolvePrefetchSecondsToBytes(int64_t prefetchSeconds,
                                       int64_t totalSize,
                                       const std::vector<Mp4TrackInfo>& tracks) {
@@ -117,6 +219,13 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     index_->load();
 
     store_ = std::make_unique<RangeStore>(config.basePath + "/data", config.layout);
+    // Fold per-key coverage into the index record (design §6.5 / p8): the
+    // RangeStore routes its coverage manifest through the CacheIndex instead of
+    // a `.index/<hash>.json` sidecar, collapsing to two surfaces.
+    coverageStore_ = std::make_unique<IndexCoverageStore>(*index_);
+    store_->setIndexStore(coverageStore_.get());
+    metadataStore_ = std::make_unique<IndexMetadataStore>(*index_);
+    store_->setMetadataStore(metadataStore_.get());
     composite_ = std::make_unique<CompositeStore>(*store_);
     // Keep composite parents' cachedBytes synced with Layer-1 coverage on every
     // member write/evict so HLS/DASH/byte-range composites count toward the
@@ -849,6 +958,7 @@ void MediaCache::applyVideoParentEntry(const std::string& parentKey,
         opts.prioritySet = true;
     }
     opts.tags = config.tags;
+    opts.version = config.version;
     opts.pinned = config.pinned;
     opts.retry = config.retry;
     opts.credentials = config.credentials;
@@ -934,10 +1044,12 @@ void MediaCache::onCompositeCoverageChanged(const std::string& parentKey,
     if (!changed) return;
 
     index_->put(*entry);
-    // Persist so the budget + chunk table survive restart. Per-member write
-    // amplification of the whole-blob index is the §9.6 coalesced-persist concern
-    // (Phase 6); kept simple-but-correct here.
-    index_->persist();
+    // Coalesced write-back (design §9.6): per-member updates to the whole-blob
+    // index would otherwise rewrite it once per segment (O(segments²) over a
+    // download). schedulePersist() batches the burst onto a debounced flush;
+    // clean shutdown stays durable via MediaCache::~MediaCache → index_->persist()
+    // and the CacheIndex destructor's final flush.
+    index_->schedulePersist();
 }
 namespace {
 enum class WarmKind { Hls, Dash, Unknown };

@@ -124,10 +124,12 @@ class StorageLayoutE2ETest {
         cache.put(null, byteArrayOf(1), PutOptions(cacheKey = "alpha", filename = "alpha.bin"))
         cache.put(null, byteArrayOf(2), PutOptions(cacheKey = "beta", filename = "beta.bin"))
 
-        // The data files live as immediate children of the root dir; the
-        // cache keeps its index in a sibling `.index/` folder which is the
-        // single allowed subdirectory for Flat layout (chicken-and-egg
-        // explanation lives in `range_store.cpp::indexPath`).
+        // The data files live as immediate children of the root dir. Per-key
+        // byte coverage is folded into the index record (at `<root>/index.json`
+        // + `<root>/entries/`, siblings of `dataDir`), so Flat layout no longer
+        // needs a `.index/` coverage sidecar; if a `.index/` folder appears at
+        // all it only holds composite member/signed-url sidecars. Either way
+        // Flat must create NO per-entry data directories.
         assertTrue(File(dataDir, "alpha.bin").isFile)
         assertTrue(File(dataDir, "beta.bin").isFile)
         val nonIndexDirs = dataDir.listFiles()
@@ -150,9 +152,10 @@ class StorageLayoutE2ETest {
         cache.put(null, byteArrayOf(3, 4), PutOptions(cacheKey = "beta"))
 
         // Hashed layout produces one opaque hex-named directory per key
-        // and keeps the `index.json` next to the data file inside it
-        // (back-compat with the pre-`layout` shape). Two distinct keys
-        // → exactly two sibling directories at the root.
+        // holding the data file. (Per-key coverage now lives in the folded
+        // index record at `<root>/index.json` + `<root>/entries/`, not in a
+        // per-dir `index.json` sidecar.) Two distinct keys → exactly two
+        // sibling directories at the root.
         val children = dataDir.listFiles()?.filter { it.isDirectory } ?: emptyList()
         assertEquals(
             "expected 2 per-entry hashed dirs, got: ${children.map { it.name }}",

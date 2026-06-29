@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 #include <mediacache/cache_index.h>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <thread>
 #include <vector>
 #include <algorithm>
@@ -286,4 +288,211 @@ TEST_F(CacheIndexTest, ThreadSafeConcurrentAccess) {
     for (auto& th : threads) th.join();
 
     EXPECT_EQ(idx.getEntryCount(), numThreads * opsPerThread);
+}
+
+// ── Coalesced persistence (design §9.6) ────────────────────────────────────
+
+// schedulePersist() coalesces a burst of writes onto a debounced background
+// flush instead of writing the whole index per call. After the debounce window
+// the file lands on disk and round-trips.
+TEST_F(CacheIndexTest, SchedulePersistCoalescedFlush) {
+    {
+        CacheIndex idx(indexPath_);
+        IndexPersistConfig cfg;
+        cfg.debounceMs = 20;
+        cfg.maxDelayMs = 200;
+        cfg.maxBatch = 1000;  // exercise the debounce path, not the batch cap
+        idx.setPersistConfig(cfg);
+
+        for (int i = 0; i < 50; ++i) {
+            idx.put(makeEntry("k" + std::to_string(i), 100, i));
+            idx.schedulePersist();
+        }
+        // Nothing forces a synchronous write; wait past the debounce window.
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+
+        CacheIndex reader(indexPath_);
+        reader.load();
+        EXPECT_EQ(reader.getEntryCount(), 50);
+    }
+}
+
+// maxBatch forces a flush even while writes keep arriving (no quiet window).
+TEST_F(CacheIndexTest, SchedulePersistFlushesAtMaxBatch) {
+    CacheIndex idx(indexPath_);
+    IndexPersistConfig cfg;
+    cfg.debounceMs = 100000;  // effectively never via debounce
+    cfg.maxDelayMs = 100000;  // ...or via max delay
+    cfg.maxBatch = 10;        // ...so only the batch cap can flush
+    idx.setPersistConfig(cfg);
+
+    for (int i = 0; i < 25; ++i) {
+        idx.put(makeEntry("b" + std::to_string(i), 100, i));
+        idx.schedulePersist();
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    CacheIndex reader(indexPath_);
+    reader.load();
+    // At least the first batch of 10 must have been written despite no quiet
+    // period; the file exists and parses.
+    EXPECT_GE(reader.getEntryCount(), 10);
+}
+
+// dispose()/destructor flushes any coalesced-but-unwritten changes so a clean
+// shutdown is always durable, even if the debounce window never elapsed.
+TEST_F(CacheIndexTest, DisposeFlushesPendingWrites) {
+    {
+        CacheIndex idx(indexPath_);
+        IndexPersistConfig cfg;
+        cfg.debounceMs = 100000;  // would never fire on its own
+        cfg.maxDelayMs = 100000;
+        cfg.maxBatch = 100000;
+        idx.setPersistConfig(cfg);
+
+        idx.put(makeEntry("pending", 1234, 1));
+        idx.schedulePersist();
+        // No sleep: rely on the destructor's final flush at scope exit.
+    }
+
+    CacheIndex reader(indexPath_);
+    reader.load();
+    auto e = reader.get("pending");
+    ASSERT_TRUE(e.has_value());
+    EXPECT_EQ(e->cachedBytes, 1234);
+}
+
+// An immediate persist() after scheduling must not be lost or duplicated, and
+// it cancels the pending coalesced flush (the file reflects the latest state).
+TEST_F(CacheIndexTest, PersistAfterScheduleIsConsistent) {
+    CacheIndex idx(indexPath_);
+    idx.put(makeEntry("x", 1, 1));
+    idx.schedulePersist();
+    idx.put(makeEntry("x", 999, 2));
+    idx.persist();  // immediate, supersedes the pending schedule
+
+    CacheIndex reader(indexPath_);
+    reader.load();
+    auto e = reader.get("x");
+    ASSERT_TRUE(e.has_value());
+    EXPECT_EQ(e->cachedBytes, 999);
+}
+
+// ── Granular per-entry on-disk layout (design §9.4/§6.5) ───────────────────
+
+// persist() writes one file per entry under `entries/`, and the index path
+// itself holds only a small meta doc (not a fat `entries` array).
+TEST_F(CacheIndexTest, GranularWritesOneFilePerEntry) {
+    CacheIndex idx(indexPath_);
+    idx.put(makeEntry("a"));
+    idx.put(makeEntry("b"));
+    idx.put(makeEntry("c"));
+    idx.persist();
+
+    fs::path entriesDir = testDir_ / "entries";
+    ASSERT_TRUE(fs::exists(entriesDir));
+    int jsonFiles = 0;
+    for (const auto& p : fs::directory_iterator(entriesDir)) {
+        if (p.path().extension() == ".json") ++jsonFiles;
+    }
+    EXPECT_EQ(jsonFiles, 3);
+
+    // The meta file must not carry the entry payloads.
+    std::ifstream in(indexPath_);
+    std::string meta((std::istreambuf_iterator<char>(in)),
+                     std::istreambuf_iterator<char>());
+    EXPECT_EQ(meta.find("\"entries\""), std::string::npos);
+    EXPECT_NE(meta.find("lastActiveAt"), std::string::npos);
+}
+
+// A full-snapshot persist() prunes the file of an entry that was removed.
+TEST_F(CacheIndexTest, GranularPersistPrunesRemovedEntryFile) {
+    CacheIndex idx(indexPath_);
+    idx.put(makeEntry("keep"));
+    idx.put(makeEntry("drop"));
+    idx.persist();
+
+    fs::path entriesDir = testDir_ / "entries";
+    int before = 0;
+    for (const auto& p : fs::directory_iterator(entriesDir))
+        if (p.path().extension() == ".json") ++before;
+    EXPECT_EQ(before, 2);
+
+    idx.remove("drop");
+    idx.persist();
+
+    int after = 0;
+    for (const auto& p : fs::directory_iterator(entriesDir))
+        if (p.path().extension() == ".json") ++after;
+    EXPECT_EQ(after, 1);
+
+    CacheIndex reader(indexPath_);
+    reader.load();
+    EXPECT_TRUE(reader.has("keep"));
+    EXPECT_FALSE(reader.has("drop"));
+}
+
+// A coalesced (delta) flush deletes a removed entry's file too.
+TEST_F(CacheIndexTest, GranularCoalescedFlushDeletesRemovedFile) {
+    CacheIndex idx(indexPath_);
+    IndexPersistConfig cfg;
+    cfg.debounceMs = 10;
+    cfg.maxDelayMs = 100;
+    cfg.maxBatch = 1000;
+    idx.setPersistConfig(cfg);
+
+    idx.put(makeEntry("a"));
+    idx.put(makeEntry("b"));
+    idx.persist();  // both on disk
+
+    idx.remove("a");
+    idx.schedulePersist();
+    std::this_thread::sleep_for(std::chrono::milliseconds(120));
+
+    CacheIndex reader(indexPath_);
+    reader.load();
+    EXPECT_FALSE(reader.has("a"));
+    EXPECT_TRUE(reader.has("b"));
+}
+
+// update() applies an in-place mutation, marks the entry dirty, and the change
+// is persisted by a coalesced flush without an explicit persist().
+TEST_F(CacheIndexTest, UpdateMarksDirtyAndCoalescedFlushPersists) {
+    CacheIndex idx(indexPath_);
+    IndexPersistConfig cfg;
+    cfg.debounceMs = 10;
+    cfg.maxDelayMs = 100;
+    cfg.maxBatch = 1000;
+    idx.setPersistConfig(cfg);
+
+    idx.put(makeEntry("u", 100, 1));
+    idx.persist();
+
+    bool ok = idx.update("u", [](CacheEntry& e) { e.cachedBytes = 4242; });
+    EXPECT_TRUE(ok);
+    EXPECT_FALSE(idx.update("missing", [](CacheEntry&) {}));
+    idx.schedulePersist();
+    std::this_thread::sleep_for(std::chrono::milliseconds(120));
+
+    CacheIndex reader(indexPath_);
+    reader.load();
+    auto e = reader.get("u");
+    ASSERT_TRUE(e.has_value());
+    EXPECT_EQ(e->cachedBytes, 4242);
+}
+
+// Larger round-trip exercising the directory-scan load() path.
+TEST_F(CacheIndexTest, GranularManyEntriesRoundtrip) {
+    {
+        CacheIndex idx(indexPath_);
+        for (int i = 0; i < 200; ++i)
+            idx.put(makeEntry("key" + std::to_string(i), 100 + i, i));
+        idx.persist();
+    }
+    CacheIndex reader(indexPath_);
+    reader.load();
+    EXPECT_EQ(reader.getEntryCount(), 200);
+    auto e = reader.get("key150");
+    ASSERT_TRUE(e.has_value());
+    EXPECT_EQ(e->cachedBytes, 250);
 }

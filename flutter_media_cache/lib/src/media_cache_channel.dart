@@ -874,6 +874,7 @@ class MediaCacheChannel {
       'pinned': config.pinned ? 1 : 0,
       'priority': config.priority?.value ?? -1,
       'credentials': config.credentials,
+      'version': config.version,
       'ignoreServerHeaders': config.ignoreServerHeaders == null
           ? -1
           : (config.ignoreServerHeaders! ? 1 : 0),

@@ -477,6 +477,7 @@ static void appendRequestDefaultsJson(json& obj, const mediacache::CacheEntry& e
     if (e.includeQueryString >= 0) obj["includeQueryString"] = (e.includeQueryString != 0);
     if (!e.credentials.empty()) obj["credentials"] = e.credentials;
     if (!e.naming.empty()) obj["naming"] = e.naming;
+    if (!e.version.empty()) obj["version"] = e.version;
     if (!e.requestHeaders.empty()) {
         json h = json::object();
         for (const auto& [k, v] : e.requestHeaders) h[k] = v;
@@ -1651,7 +1652,7 @@ Java_com_mediacache_NativeBridge_createVideoMemberStore(
         jobjectArray headerKeys, jobjectArray headerValues,
         jint includeQueryString, jstring storageMode, jlong segmentSize,
         jstring format, jlong ttl, jobjectArray tags, jint pinned,
-        jint priority, jstring credentials, jint ignoreServerHeaders,
+        jint priority, jstring credentials, jstring version, jint ignoreServerHeaders,
         jstring retryConfigJson) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
     auto* cache = toCache(ptr);
@@ -1684,6 +1685,7 @@ Java_com_mediacache_NativeBridge_createVideoMemberStore(
         cfg.prioritySet = true;
     }
     if (credentials) cfg.credentials = jstringToString(env, credentials);
+    if (version) cfg.version = jstringToString(env, version);
     cfg.ignoreServerHeadersTri = (ignoreServerHeaders != 0) ? 1 : -1;
     if (retryConfigJson) {
         auto js = jstringToString(env, retryConfigJson);

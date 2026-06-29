@@ -1519,6 +1519,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         if let b = e.requestDefaults.includeQueryString { rd["includeQueryString"] = b }
         if let s = e.requestDefaults.credentials { rd["credentials"] = s }
         if let s = e.requestDefaults.naming { rd["naming"] = s }
+        if let s = e.requestDefaults.version { rd["version"] = s }
         if let h = e.requestDefaults.headers, !h.isEmpty { rd["headers"] = h }
         obj["requestDefaults"] = rd
         return obj
@@ -1693,6 +1694,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         config.pinned = cfg["pinned"] as? Bool ?? false
         if let p = cfg["priority"] as? String { config.priority = mapPriority(p) }
         config.credentials = cfg["credentials"] as? String
+        config.version = cfg["version"] as? String
         config.ignoreServerHeaders = cfg["ignoreServerHeaders"] as? Bool
         config.retry = parseRetryConfig(cfg["retry"])
         // Resolver inherits the cache-level resolver (per-store JS resolvers are

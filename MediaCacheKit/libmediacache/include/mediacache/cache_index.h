@@ -3,17 +3,55 @@
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include <unordered_set>
 #include <optional>
 #include <cstdint>
 #include <mutex>
+#include <thread>
+#include <condition_variable>
+#include <chrono>
+#include <functional>
 
 namespace mediacache {
+
+/**
+ * Coalesced index-persistence cadence (design §9.6). The native mirror of the
+ * web `IndexPersistenceConfig`. `persist()` stays an immediate synchronous
+ * flush; `schedulePersist()` batches frequent loss-tolerant writes (the
+ * per-segment chunk-table updates) onto a debounced background flush so a
+ * 1000-segment download does not rewrite the whole index 1000 times.
+ */
+struct IndexPersistConfig {
+    /** Quiet-period after the last change before a coalesced flush fires. */
+    int64_t debounceMs = 100;
+    /** Hard cap: a steady write stream still flushes at least this often. */
+    int64_t maxDelayMs = 1000;
+    /** Flush after this many pending changes regardless of the timers. */
+    int maxBatch = 256;
+};
 
 // Forward-declared in strategy_engine.h; mirror it here as an int so we can
 // persist on CacheEntry without pulling the header (avoids a circular include).
 // 0 = CacheFirst, 1 = NetworkFirst, 2 = SWR, 3 = CacheOnly, 4 = NetworkOnly,
 // -1 = unset (fall through to cache-config defaultStrategy).
 constexpr int kCacheStrategyUnset = -1;
+
+/**
+ * One chunk/member's metadata inside a parent's packed chunk table (design §6).
+ * Keyed by member id (HLS/DASH) or byte-window "from-to" (progressive/range).
+ * Carries the full eviction-relevant stat set so the configured policy can rank
+ * chunks the same way it ranks top-level entries (§6.4) — without exploding the
+ * index into one row per segment. Persisted compactly (see entryToJson).
+ */
+struct ChunkMeta {
+    int64_t offset = 0;          ///< byte offset in the parent's space (json "o")
+    int64_t length = 0;          ///< byte length (json "l")
+    int64_t lastAccessedAt = 0;  ///< epoch ms, recency for LRU/Decay (json "at")
+    int64_t accessCount = 0;     ///< hit count for LFU (json "n")
+    double score = 0.0;          ///< decay score (json "s")
+    int64_t ttl = -1;            ///< per-chunk TTL seconds; -1 unset (json "ttl")
+    int64_t createdAt = 0;       ///< epoch ms (json "ct")
+};
 
 struct CacheEntry {
     std::string key;
@@ -63,15 +101,44 @@ struct CacheEntry {
     int includeQueryString = -1;
     /** Empty = unset; otherwise "original" | "uuid" | "custom". */
     std::string naming;
+    /** Content version stamp (web `version`): bump to invalidate without
+     *  changing the URL. Persisted so the derived change-detection stamp
+     *  (etag → version → size) survives restart. Empty = unset. */
+    std::string version;
     /** Persisted retry policy. nullopt = unset (fall through to cache config). */
     std::optional<RetryPolicy> retry;
     /** Persisted request headers (3-tier merge with config + per-call). */
     std::unordered_map<std::string, std::string> requestHeaders;
+
+    // ── Packed chunk table (design §6) ─────────────────────────────────
+    // Set on composite parents (HLS/DASH/byte-range). One record per cached
+    // member, carrying per-chunk eviction stats so a 1000-segment video stays
+    // ONE index row instead of 1000. Empty on ordinary (non-composite) entries.
+    // Authoritative for cachedBytes on composites: cachedBytes == Σ chunks[].length.
+    std::unordered_map<std::string, ChunkMeta> chunks;
+
+    // ── Folded RangeStore coverage (design §6.5 / p8) ──────────────────
+    // The per-key byte coverage (RangeMap JSON) and physical segment size that
+    // used to live in a separate `.index/<hash>.json` sidecar. Folding them here
+    // collapses the storage to two surfaces (data bytes + index record). Written
+    // by the CacheIndex-backed IRangeIndexStore, NOT by ordinary metadata put()s
+    // — CacheIndex::put preserves these across a metadata write (see put()).
+    std::string coverage;       ///< RangeMap::toJSON(); empty = no coverage
+    int64_t segmentSize = 0;    ///< physical segment size; 0 = sparse/single file
+
+    // ── Folded composite metadata sidecars (design §6.5 / p8) ──────────
+    // The Layer-2 sidecars that used to live in `.members.json` /
+    // `.signed-urls.json`, keyed by sidecar name ("members", "signed-urls").
+    // Opaque JSON blobs owned by CompositeStore/VideoMemberStore; like coverage
+    // they are written by the index-backed IMetadataStore and preserved across
+    // ordinary metadata put()s (see CacheIndex::put).
+    std::unordered_map<std::string, std::string> sidecars;
 };
 
 class CacheIndex {
 public:
     explicit CacheIndex(const std::string& indexFilePath);
+    ~CacheIndex();
 
     void put(const CacheEntry& entry);
     std::optional<CacheEntry> get(const std::string& key) const;
@@ -79,6 +146,15 @@ public:
     bool has(const std::string& key) const;
     void touch(const std::string& key);  // update lastAccessedAt to now
     void touchWithDecay(const std::string& key, double lambda);  // update score + accessCount
+
+    /**
+     * Apply an in-place mutation to one entry under the index lock and mark it
+     * dirty for the granular write-back. Returns false if the key is absent.
+     * Preferred over `entriesMut()` so the change is captured by the per-entry
+     * dirty set (design §9.6) and persisted on the next flush.
+     */
+    bool update(const std::string& key,
+                const std::function<void(CacheEntry&)>& fn);
 
     void pin(const std::string& key);
     void unpin(const std::string& key);
@@ -108,14 +184,59 @@ public:
     int64_t lastActiveAt() const;
     void setLastActiveAt(int64_t ms);
 
-    void persist();  // write to disk as JSON
+    void persist();  // immediate synchronous write to disk as JSON
     void load();     // read from disk JSON
+
+    /**
+     * Coalesced write-back (design §9.6). Marks the index dirty and lets a
+     * debounced background flush write it, collapsing a burst of mutations
+     * (e.g. per-segment chunk-table updates) into far fewer whole-index writes.
+     * Loss-tolerant: a hard crash inside the debounce window loses only the
+     * last few ms of *index* updates — the data is already on disk and a stale
+     * index just re-probes (see §9.6 crash-window note). Clean shutdown is
+     * always durable: the destructor (and `MediaCache::~MediaCache`) flush.
+     */
+    void schedulePersist();
+
+    /** Stop the background flush thread and write any pending changes. */
+    void dispose();
+
+    /** Override the coalescing cadence (call before scheduling). */
+    void setPersistConfig(const IndexPersistConfig& cfg);
 
 private:
     std::string indexFilePath_;
     mutable std::mutex mutex_;
     std::unordered_map<std::string, CacheEntry> entries_;
     int64_t lastActiveAt_ = 0;
+
+    // ── Granular per-entry persistence (design §9.4/§6.5) ───────────────
+    // The index is stored as one file per entry under `<indexDir>/entries/`,
+    // plus a small meta file (lastActiveAt) at `indexFilePath_`. A per-entry
+    // dirty/removed set (guarded by mutex_, populated by every mutator) lets a
+    // coalesced flush write only what changed — O(changed), not O(n) — which
+    // is what makes folding per-key coverage/members into the record affordable
+    // (stage 2b/2c). `persist()` still writes a full snapshot for robustness.
+    std::unordered_set<std::string> dirtyKeys_;
+    std::unordered_set<std::string> removedKeys_;
+    bool metaDirty_ = true;
+    void markDirty(const std::string& key);    // caller holds mutex_
+    void markRemoved(const std::string& key);  // caller holds mutex_
+
+    // ── Coalesced persistence (design §9.6) ────────────────────────────
+    void writeToDisk(bool fullSnapshot);  // the actual file write; takes mutex_
+    void flushLoop();            // background debounce/flush worker
+    IndexPersistConfig persistConfig_;
+    mutable std::mutex schedMutex_;           // guards the scheduler state below
+    std::condition_variable schedCv_;
+    std::thread flushThread_;
+    bool flushThreadStarted_ = false;
+    bool stopFlush_ = false;
+    bool disposed_ = false;
+    bool flushPending_ = false;
+    int pendingCount_ = 0;
+    std::chrono::steady_clock::time_point firstDirtyAt_;
+    std::chrono::steady_clock::time_point lastDirtyAt_;
 };
 
 }  // namespace mediacache
