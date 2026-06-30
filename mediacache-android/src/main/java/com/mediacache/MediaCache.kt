@@ -1708,6 +1708,7 @@ class MediaCache private constructor(nativePtr: Long) {
             if (config.pinned) 1 else 0,
             config.priority?.value ?: -1,
             config.credentials,
+            config.version,
             config.ignoreServerHeaders?.let { if (it) 1 else 0 } ?: -1,
             config.retry?.toJsonString(),
         )
