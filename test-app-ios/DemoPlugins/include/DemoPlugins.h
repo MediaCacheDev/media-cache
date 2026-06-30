@@ -34,6 +34,12 @@ int mc_demo_policy_created_count(const char* typeName);
 int mc_demo_policy_candidates_count(const char* typeName);
 void mc_demo_policy_reset_counters(void);
 
+// ─── Example SQLite adapter API (see tester-plugins/sqlite_adapters_example.h) ─
+int mc_sqlite_example_loaded(void);
+int mc_sqlite_example_index_created_count(void);
+int mc_sqlite_example_storage_created_count(void);
+void mc_sqlite_example_reset_counters(void);
+
 #ifdef __cplusplus
 }
 #endif

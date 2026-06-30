@@ -1,17 +1,32 @@
-import XCTest
-@testable import MediaCacheKit
+// End-to-end tests for the EXAMPLE SQLite adapters in test-app-ios.
+//
+// SQLite is NOT bundled in MediaCacheKit (design §11.4) — the "sqlite" storage +
+// index backend ships only as the copy-paste example at
+// `tester-plugins/sqlite_adapters_example.cpp`, compiled into the `DemoPlugins`
+// SwiftPM target here alongside a fetched SQLite amalgamation (sqlite3.c). The
+// example's `__attribute__((constructor))` registers the "sqlite" factories at
+// dyld load, and `CacheConfig.indexAdapterType` / `storageAdapterType` select
+// them — exactly how a downstream app would drop in its own backend.
+//
+// Sibling to DemoPluginsE2ETests / DemoEvictionPoliciesE2ETests: MediaCacheKit
+// consumed purely as a SwiftPM package, the example compiled in from the shared
+// tester-plugins/ source, counters asserted through the `mc_sqlite_example_*`
+// bridge to prove persistence routed through THIS example (not a lib default).
+//
+// Requires `scripts/fetch_sqlite.sh` (repo root) to have populated the
+// git-ignored amalgamation before `swift test`.
 
-/// End-to-end coverage for the bundled SQLite backends (design §11.4) wired
-/// through `CacheConfig.indexAdapterType` / `storageAdapterType`. Proves the
-/// `"sqlite"` factory is compiled in (MEDIACACHE_WITH_SQLITE) and registered on
-/// the iOS source build, that put/get round-trips through it, and that the index
-/// survives a cold reopen — the §9.6 "one row per entry" persistence path.
-final class SqliteAdapterTests: XCTestCase {
+import XCTest
+import DemoPlugins
+import MediaCacheKit
+
+final class SqliteAdapterE2ETests: XCTestCase {
 
     private var basePath: String!
 
     override func setUp() {
         super.setUp()
+        mc_sqlite_example_reset_counters()
         basePath = NSTemporaryDirectory() + "mc_sqlite_\(ProcessInfo.processInfo.globallyUniqueString)"
     }
 
@@ -30,7 +45,19 @@ final class SqliteAdapterTests: XCTestCase {
         ))
     }
 
-    func testSqliteIndexRoundTrip() throws {
+    // MARK: - Sanity: example linked + "sqlite" factories registered
+
+    func testSqliteExampleLibraryLoaded() {
+        XCTAssertEqual(
+            mc_sqlite_example_loaded(), 1,
+            "DemoPlugins target is not linked or the amalgamation wasn't fetched; " +
+            "__attribute__((constructor)) in sqlite_adapters_example.cpp did not run"
+        )
+    }
+
+    // MARK: - Index surface routes through the example
+
+    func testSqliteIndexRoundTripUsesExample() throws {
         let cache = makeCache(index: "sqlite")
         let url = "https://sqlite.test/blob.bin"
         let bytes = Data("sqlite-index-payload".utf8)
@@ -43,16 +70,19 @@ final class SqliteAdapterTests: XCTestCase {
         XCTAssertNotNil(entry, "entry must be readable through the SQLite index")
         XCTAssertEqual(entry?.totalSize, Int64(bytes.count))
 
-        // The bundled factory roots its db at <basePath>/index.sqlite.
+        // Proves the index was served by THIS example, not the filesystem default.
+        XCTAssertGreaterThan(
+            mc_sqlite_example_index_created_count(), 0,
+            "indexAdapterType:\"sqlite\" must instantiate the example SqliteIndexAdapter")
         XCTAssertTrue(
             FileManager.default.fileExists(atPath: basePath + "/index.sqlite"),
-            "the SQLite index adapter must persist its db under basePath")
+            "the example index adapter roots its db at <basePath>/index.sqlite")
     }
 
-    /// The SQLite index record must survive a cold reopen. We assert on the
-    /// rehydrated entry metadata (the §9.6 one-row-per-entry persistence path);
-    /// byte-range coverage isn't re-served here because `put()` deliberately
-    /// doesn't persist coverage (that's the `get()`/StrategyEngine path).
+    /// The SQLite index record must survive a cold reopen — the §9.6
+    /// one-row-per-entry persistence path. (Byte-range coverage isn't re-served
+    /// here: `put()` deliberately doesn't persist coverage; that's the
+    /// `get()`/StrategyEngine path.)
     func testSqliteIndexPersistsAcrossReopen() throws {
         let url = "https://sqlite.test/persist.bin"
         let bytes = Data("survive-the-reopen".utf8)
@@ -63,7 +93,6 @@ final class SqliteAdapterTests: XCTestCase {
             // Drop the first instance so ~MediaCache flushes the index to disk.
         }
 
-        // Cold reopen on the same basePath + same backend.
         let reopened = makeCache(index: "sqlite")
         let entry = try XCTUnwrap(reopened.getEntry(for: url),
                                   "the SQLite index must rehydrate the entry on cold start")
@@ -72,7 +101,9 @@ final class SqliteAdapterTests: XCTestCase {
         XCTAssertTrue(reopened.has(url))
     }
 
-    func testSqliteStorageRoundTrip() async throws {
+    // MARK: - Storage surface routes through the example
+
+    func testSqliteStorageRoundTripUsesExample() async throws {
         let cache = makeCache(storage: "sqlite")
         let key = "local:sqlite/storage-only"
         let bytes = Data("bytes-in-a-blob-column".utf8)
@@ -82,7 +113,13 @@ final class SqliteAdapterTests: XCTestCase {
         XCTAssertNotNil(result, "bytes must round-trip through the SQLite storage adapter")
         XCTAssertTrue(result!.fromCache)
         XCTAssertEqual(result!.sizeBytes, Int64(bytes.count))
+
+        XCTAssertGreaterThan(
+            mc_sqlite_example_storage_created_count(), 0,
+            "storageAdapterType:\"sqlite\" must instantiate the example SqliteStorageAdapter")
     }
+
+    // MARK: - Both surfaces simultaneously
 
     func testSqliteForBothSurfaces() throws {
         let cache = makeCache(storage: "sqlite", index: "sqlite")
@@ -91,5 +128,8 @@ final class SqliteAdapterTests: XCTestCase {
         let key = try cache.put(url, data: bytes)
         XCTAssertEqual(key, url)
         XCTAssertEqual(cache.getEntry(for: key)?.totalSize, Int64(bytes.count))
+
+        XCTAssertGreaterThan(mc_sqlite_example_index_created_count(), 0)
+        XCTAssertGreaterThan(mc_sqlite_example_storage_created_count(), 0)
     }
 }

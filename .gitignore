@@ -5,6 +5,10 @@ dist/
 .pnpm-store/
 cursor_instructions.md
 
+# Fetched SQLite amalgamation for the example adapters (scripts/fetch_sqlite.sh).
+# Not vendored — pulled on demand into the tester apps' build.
+tester-plugins/third_party/
+
 # Top-level build output
 build/
 

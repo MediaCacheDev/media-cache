@@ -12,11 +12,6 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(nlohmann_json)
 
-# Bundle the vendored SQLite amalgamation + reference storage/index adapters
-# (design §11.4) so the "sqlite" backend is selectable on Android out of the
-# box. OFF drops the dependency and leaves the "sqlite" factory unregistered.
-option(MEDIACACHE_WITH_SQLITE "Build the bundled SQLite storage/index adapters" ON)
-
 set(LIBMEDIACACHE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../libmediacache)
 
 set(LIBMEDIACACHE_SOURCES
@@ -51,14 +46,6 @@ set(LIBMEDIACACHE_SOURCES
     ${LIBMEDIACACHE_DIR}/src/retry_policy_json.cpp
 )
 
-if(MEDIACACHE_WITH_SQLITE)
-    enable_language(C)
-    list(APPEND LIBMEDIACACHE_SOURCES
-        ${LIBMEDIACACHE_DIR}/src/sqlite_adapters.cpp
-        ${LIBMEDIACACHE_DIR}/third_party/sqlite3/sqlite3.c
-    )
-endif()
-
 set(JNI_SOURCES
     src/main/cpp/jni_bridge.cpp
     src/main/cpp/platform_http_okhttp.cpp
@@ -73,19 +60,6 @@ target_include_directories(mediacache_jni PRIVATE
     ${LIBMEDIACACHE_DIR}/include
     src/main/cpp
 )
-
-if(MEDIACACHE_WITH_SQLITE)
-    target_compile_definitions(mediacache_jni PRIVATE MEDIACACHE_WITH_SQLITE)
-    target_include_directories(mediacache_jni PRIVATE
-        ${LIBMEDIACACHE_DIR}/third_party/sqlite3)
-    set_source_files_properties(
-        ${LIBMEDIACACHE_DIR}/third_party/sqlite3/sqlite3.c PROPERTIES
-        COMPILE_OPTIONS "-w")
-    target_compile_definitions(mediacache_jni PRIVATE
-        SQLITE_OMIT_LOAD_EXTENSION
-        SQLITE_DQS=0
-        SQLITE_THREADSAFE=1)
-endif()
 
 target_link_libraries(mediacache_jni PRIVATE
     nlohmann_json::nlohmann_json

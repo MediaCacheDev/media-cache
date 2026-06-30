@@ -96,13 +96,25 @@ let package = Package(
         // via a plain -I search path — SPM's .binaryTarget exposes
         // framework Headers/ to Swift import but NOT to dependent
         // Clang C/C++ targets.
+        // Also compiles the example SQLite adapter (sqlite_adapters_example.cpp)
+        // + a fetched SQLite amalgamation (sqlite3.c) — both symlinks into the
+        // shared tester-plugins/ + its git-ignored third_party/sqlite3/ fetch
+        // dir. SQLite is NOT bundled in MediaCacheKit (design §11.4); run
+        // `scripts/fetch_sqlite.sh` at the repo root before `swift build`.
         .target(
             name: "DemoPlugins",
             dependencies: ["MediaCacheKit", "CMediaCache"],
             path: "DemoPlugins",
             publicHeadersPath: "include",
+            cSettings: [
+                .headerSearchPath("."),
+                .define("SQLITE_OMIT_LOAD_EXTENSION"),
+                .define("SQLITE_DQS", to: "0"),
+                .define("SQLITE_THREADSAFE", to: "1"),
+            ],
             cxxSettings: [
                 .headerSearchPath("../../dist/mediacache-headers"),
+                .headerSearchPath("."),
             ]
         ),
         .testTarget(

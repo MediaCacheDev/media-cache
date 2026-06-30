@@ -25,10 +25,7 @@ settingGroups:
       SWIFT_VERSION: "5.9"
       CLANG_CXX_LANGUAGE_STANDARD: c++17
       GCC_C_LANGUAGE_STANDARD: c11
-      # MEDIACACHE_WITH_SQLITE + the trim defines bundle the "sqlite" backend
-      # into CMediaCache.xcframework (design §11.4). Harmless on the Swift-only
-      # MediaCacheKit target. Mirrors libmediacache/CMakeLists.txt.
-      GCC_PREPROCESSOR_DEFINITIONS: $(inherited) MEDIACACHE_IOS=1 MEDIACACHE_WITH_SQLITE SQLITE_OMIT_LOAD_EXTENSION SQLITE_DQS=0 SQLITE_THREADSAFE=1
+      GCC_PREPROCESSOR_DEFINITIONS: $(inherited) MEDIACACHE_IOS=1
       DEFINES_MODULE: YES
       BUILD_LIBRARY_FOR_DISTRIBUTION: YES
       SKIP_INSTALL: NO
@@ -63,7 +60,6 @@ targets:
           - $(PROJECT_DIR)/../../MediaCacheKit/Sources/CMediaCache/private_headers
           - $(PROJECT_DIR)/../../MediaCacheKit/Sources/CMediaCache/include
           - $(PROJECT_DIR)/../../libmediacache/include
-          - $(PROJECT_DIR)/../../libmediacache/third_party/sqlite3
     sources:
       # Paths are relative to THIS spec file (scripts/xcframework.project.yml).
       # C++ core — all libmediacache sources except platforms we don't ship
@@ -74,10 +70,6 @@ targets:
           - platform_http_curl.cpp
           - platform_http_curl.h
           - platform_http_mock.cpp
-      # Vendored SQLite amalgamation (compiled as C) — backs the bundled
-      # "sqlite" adapter. sqlite_adapters.cpp above is guarded by
-      # MEDIACACHE_WITH_SQLITE (set in frameworkCommon).
-      - path: ../libmediacache/third_party/sqlite3/sqlite3.c
       # ObjC++ bridge (MCNativeCache.mm + the URLSession platform glue)
       - path: ../MediaCacheKit/Sources/CMediaCache/MCNativeCache.mm
       - path: ../MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.mm

@@ -5256,8 +5256,8 @@ const cache = await createMediaCache({
 > **Native (C++ core).** On iOS / Android / desktop the index is **already a
 > granular per-entry store** (`entries/<hash>.json` + a small meta doc) with the
 > same coalesced write-back — no configuration needed. Both surfaces are now also
-> **host-swappable** by type name (a bundled **SQLite** backend and user-authored
-> C++ adapters) — see [Native pluggable backends (C++)](#native-pluggable-backends-c--swappable-storage--index) below.
+> **host-swappable** by type name (an example **SQLite** backend you compile into
+> your app, plus any user-authored C++ adapters) — see [Native pluggable backends (C++)](#native-pluggable-backends-c--swappable-storage--index) below.
 
 ### Index persistence cadence — `indexPersistence`
 
@@ -5396,11 +5396,17 @@ object (in-process C++) → a registered `*Type` factory → the filesystem defa
 An **unknown type name is a hard error** at construction (it won't silently fall
 back to plaintext filesystem — important for an encrypted store).
 
-#### Bundled SQLite backend (`"sqlite"`)
+#### Example SQLite backend (`"sqlite"`)
 
-When the core is built with SQLite support (`MEDIACACHE_WITH_SQLITE`, on by
-default), a reference backend self-registers under the name `"sqlite"` for *both*
-surfaces — no app C++ required:
+SQLite is **not bundled** in the cache core — keeping the shipped library slim
+(no ~1 MB/arch amalgamation, no SQLite in your binary unless you ask for it). The
+`"sqlite"` backend is instead provided as a **complete, copy-paste example** at
+[`tester-plugins/sqlite_adapters_example.{h,cpp}`](tester-plugins/sqlite_adapters_example.cpp):
+a single file that implements **both** the storage and index contracts over
+SQLite and self-registers under the name `"sqlite"`. It's the worked reference for
+["Writing a custom C++ adapter"](#writing-a-custom-c-adapter) below — compile it
+into your app's native target (exactly like a demo plugin / eviction policy) and
+select it by name:
 
 ```swift
 // iOS (MediaCacheKit) — SQLite for the index, filesystem for bytes
@@ -5435,18 +5441,32 @@ final cache = await MediaCache.create(CacheConfig(
 ));
 ```
 
-`SqliteIndexAdapter` is the well-suited half — one indexed row per entry, so a
-1000-segment video updates **one row** instead of rewriting the index.
-`SqliteStorageAdapter` (bytes in a BLOB column) is provided as a worked example
-of the storage contract; it loses the filesystem `mmap`/zero-copy + `installFile`
-fast paths (correctness is unaffected, but prefer it in **segmented** video mode,
-where each segment is one whole-row write). See the design notes for the
-trade-offs.
+The example's `SqliteIndexAdapter` is the well-suited half — one indexed row per
+entry, so a 1000-segment video updates **one row** instead of rewriting the
+index. `SqliteStorageAdapter` (bytes in a BLOB column) shows the storage contract;
+it loses the filesystem `mmap`/zero-copy + `installFile` fast paths (correctness
+is unaffected, but prefer it in **segmented** video mode, where each segment is
+one whole-row write). See the design notes for the trade-offs.
 
-> **Build note.** The `"sqlite"` shortcut requires the amalgamation compiled into
-> the build you ship. It's bundled in the static core and tests today; wiring it
-> into each SDK's packaged build (SwiftPM / Gradle / Podspec) is rolling out. The
-> **custom C++ adapter** path below works in every SDK right now.
+> **Don't vendor SQLite — fetch it.** The example `#include`s `sqlite3.h` but the
+> amalgamation isn't committed. Run [`scripts/fetch_sqlite.sh`](scripts/fetch_sqlite.sh)
+> once to pull a pinned, sha256-verified release into the git-ignored
+> `tester-plugins/third_party/sqlite3/`, then point your app build at it. Bump the
+> `VERSION` + checksums in that script to upgrade.
+>
+> **Compile-it-in (per platform).** All five tester apps already wire this up —
+> copy their setup:
+>
+> | Platform | Add `sqlite_adapters_example.cpp` + `sqlite3.c` via |
+> | --- | --- |
+> | **Android** (RN / Flutter / Capacitor / native) | the app's `CMakeLists.txt` — `target_sources(... sqlite_adapters_example.cpp sqlite3.c)`, `-w` on the `.c`, defines `SQLITE_OMIT_LOAD_EXTENSION SQLITE_DQS=0 SQLITE_THREADSAFE=1`. |
+> | **iOS — CocoaPods** (RN / Flutter / Capacitor) | the demo Podspec `source_files` glob (add `c`) + `pod_target_xcconfig` defines. |
+> | **iOS — SwiftPM** (`test-app-ios`) | the C++ target's `cSettings`/`cxxSettings` (defines + header search path). |
+> | **Desktop tests** (gtest) | `-DMC_BUILD_SQLITE_EXAMPLE_TESTS=ON` compiles it into `mediacache_tests`. |
+>
+> If you'd rather not vendor at all on iOS, link the **system** `libsqlite3`
+> instead of fetching — Apple ships it (App-Store-safe). Android's NDK has no
+> public system SQLite, so the fetch (or your own vendoring) is required there.
 
 #### Writing a custom C++ adapter
 
@@ -5454,7 +5474,8 @@ Drop a `.cpp` into your **app's own native target** (not inside `libmediacache`)
 implement `IStorageAdapter` and/or `IIndexAdapter`, and self-register a factory at
 library-load — identical to the custom-eviction / plugin pattern. The factory
 receives a `ScalarConfig` (with `basePath` injected); use the
-`configString` / `configInt` / `configBool` helpers.
+`configString` / `configInt` / `configBool` helpers. The [SQLite example](tester-plugins/sqlite_adapters_example.cpp)
+is a complete, both-surfaces reference; the snippet below is a minimal storage-only one.
 
 ```cpp
 // my_encrypted_store.cpp — compiled into your app target

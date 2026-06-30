@@ -25,3 +25,22 @@ target_link_libraries(tester_plugins PRIVATE
     mediacache-android::mediacache_jni
     log
 )
+
+# ── Example SQLite storage/index adapter (design §11.4) ──────────────────────
+# SQLite is NOT bundled in mediacache-android — the "sqlite" backend ships only
+# as a copy-paste example under tester-plugins/. Compiling it + a fetched SQLite
+# amalgamation into libtester_plugins.so self-registers the "sqlite" factories at
+# dlopen. The sqlite3.{c,h} symlinks point into the git-ignored fetch dir, so run
+# `scripts/fetch_sqlite.sh` at the repo root before building this app.
+enable_language(C)
+if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/sqlite3.c)
+    message(FATAL_ERROR
+        "SQLite amalgamation missing — run scripts/fetch_sqlite.sh at the repo root.")
+endif()
+target_sources(tester_plugins PRIVATE
+    sqlite_adapters_example.cpp
+    sqlite3.c)
+target_include_directories(tester_plugins PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+set_source_files_properties(sqlite3.c PROPERTIES COMPILE_OPTIONS "-w")
+target_compile_definitions(tester_plugins PRIVATE
+    SQLITE_OMIT_LOAD_EXTENSION SQLITE_DQS=0 SQLITE_THREADSAFE=1)

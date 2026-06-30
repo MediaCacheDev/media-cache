@@ -13,10 +13,6 @@ Pod::Spec.new do |s|
     # C++ core (via symlink)
     'libmediacache/src/**/*.cpp',
     'libmediacache/include/**/*.h',
-    # Vendored SQLite amalgamation (compiled as C) — backs the bundled
-    # "sqlite" backend. sqlite_adapters.cpp is guarded by MEDIACACHE_WITH_SQLITE
-    # (set in pod_target_xcconfig below).
-    'libmediacache/third_party/sqlite3/sqlite3.c',
     # C bridge (URLSession adapter + C API header)
     'Sources/CMediaCache/**/*.{mm,h}',
     # Swift API
@@ -58,12 +54,11 @@ Pod::Spec.new do |s|
     'DEFINES_MODULE' => 'YES',
     'HEADER_SEARCH_PATHS' => [
       '"${PODS_TARGET_SRCROOT}/libmediacache/include"',
-      '"${PODS_TARGET_SRCROOT}/libmediacache/third_party/sqlite3"',
       '"${PODS_TARGET_SRCROOT}/Sources/CMediaCache/include"',
       '"${PODS_TARGET_SRCROOT}/Vendor"',
     ].join(' '),
     'CLANG_CXX_LANGUAGE_STANDARD' => 'c++17',
-    'GCC_PREPROCESSOR_DEFINITIONS' => '$(inherited) MEDIACACHE_IOS=1 MEDIACACHE_WITH_SQLITE SQLITE_OMIT_LOAD_EXTENSION SQLITE_DQS=0 SQLITE_THREADSAFE=1',
+    'GCC_PREPROCESSOR_DEFINITIONS' => '$(inherited) MEDIACACHE_IOS=1',
     'SWIFT_INCLUDE_PATHS' => '"${PODS_TARGET_SRCROOT}/Sources/CMediaCache/include"',
   }
 end

@@ -138,9 +138,6 @@ fi
 
 sync_dir_to_targets "src" "${FULL_TARGETS[@]}"
 sync_dir_to_targets "include/mediacache" "${ALL_TARGETS[@]}"
-# Vendored SQLite amalgamation — needed by the iOS source builds (SwiftPM +
-# MediaCacheKit.podspec) so the bundled "sqlite" backend compiles in.
-sync_dir_to_targets "third_party/sqlite3" "${FULL_TARGETS[@]}"
 
 # Sync extra individual files
 if [ ${#EXTRA_SYNCS[@]} -gt 0 ]; then

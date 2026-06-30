@@ -23,7 +23,10 @@ Pod::Spec.new do |s|
   s.platform     = :ios, "15.0"
   s.swift_version = "5.9"
 
-  s.source_files = "ios/DemoPlugins/**/*.{swift,h,m,mm,cpp}"
+  # `.c` is included so the fetched SQLite amalgamation (ios/DemoPlugins/sqlite3.c,
+  # a symlink into the git-ignored fetch dir) compiles alongside the example
+  # adapter. Run `scripts/fetch_sqlite.sh` at the repo root before `pod install`.
+  s.source_files = "ios/DemoPlugins/**/*.{swift,h,m,mm,cpp,c}"
 
   s.dependency "Capacitor"
   # CapacitorMediaCache depends on MediaCacheKit, which transitively
@@ -40,5 +43,9 @@ Pod::Spec.new do |s|
   s.pod_target_xcconfig = {
     "CLANG_CXX_LANGUAGE_STANDARD" => "c++17",
     "GCC_C_LANGUAGE_STANDARD"     => "c11",
+    # Example SQLite adapter (design §11.4): trim the amalgamation + let the
+    # example resolve "sqlite3.h" (symlinked beside it in ios/DemoPlugins).
+    "GCC_PREPROCESSOR_DEFINITIONS" => "$(inherited) SQLITE_OMIT_LOAD_EXTENSION SQLITE_DQS=0 SQLITE_THREADSAFE=1",
+    "HEADER_SEARCH_PATHS" => "$(inherited) \"${PODS_TARGET_SRCROOT}/ios/DemoPlugins\"",
   }
 end

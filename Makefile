@@ -348,8 +348,28 @@ PLUGIN_LINKS := \
 	test-app-ionic/android/app/src/main/cpp/demo_plugins.cpp \
 	test-app-ionic/android/app/src/main/cpp/demo_plugins.h \
 	test-app-ionic/android/app/src/main/cpp/demo_eviction_policies.cpp \
-	test-app-ionic/android/app/src/main/cpp/demo_eviction_policies.h
+	test-app-ionic/android/app/src/main/cpp/demo_eviction_policies.h \
+	test-app-ios/DemoPlugins/sqlite_adapters_example.cpp \
+	test-app-ios/DemoPlugins/sqlite_adapters_example.h \
+	test-app-android/app/src/main/cpp/sqlite_adapters_example.cpp \
+	test-app-android/app/src/main/cpp/sqlite_adapters_example.h \
+	test-app-rn/ios/DemoPlugins/sqlite_adapters_example.cpp \
+	test-app-rn/ios/DemoPlugins/sqlite_adapters_example.h \
+	test-app-rn/android/app/src/main/cpp/sqlite_adapters_example.cpp \
+	test-app-rn/android/app/src/main/cpp/sqlite_adapters_example.h \
+	test-app-flutter/ios/DemoPlugins/sqlite_adapters_example.cpp \
+	test-app-flutter/ios/DemoPlugins/sqlite_adapters_example.h \
+	test-app-flutter/android/app/src/main/cpp/sqlite_adapters_example.cpp \
+	test-app-flutter/android/app/src/main/cpp/sqlite_adapters_example.h \
+	test-app-ionic/ios/DemoPlugins/sqlite_adapters_example.cpp \
+	test-app-ionic/ios/DemoPlugins/sqlite_adapters_example.h \
+	test-app-ionic/android/app/src/main/cpp/sqlite_adapters_example.cpp \
+	test-app-ionic/android/app/src/main/cpp/sqlite_adapters_example.h
 
+# The fetched SQLite amalgamation (sqlite3.{c,h}) is symlinked into the same
+# dirs but is intentionally NOT verified here — those targets live in the
+# git-ignored tester-plugins/third_party/ and only exist after
+# `scripts/fetch_sqlite.sh`, so they legitimately dangle on a fresh checkout.
 verify-tester-plugins:
 	@failed=""; \
 	for link in $(PLUGIN_LINKS); do \

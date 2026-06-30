@@ -9,10 +9,11 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(MC_BUILD_TESTS "Build tests" ON)
 option(MC_BUILD_SHARED "Build shared library" OFF)
 option(MC_COVERAGE "Build with code coverage instrumentation" OFF)
-# Bundle the vendored SQLite amalgamation + reference storage/index adapters
-# (design §11.4). Default ON so the "sqlite" backend is selectable out of the
-# box; OFF drops the dependency and the "sqlite" factory simply isn't registered.
-option(MEDIACACHE_WITH_SQLITE "Build the bundled SQLite storage/index adapters" ON)
+# SQLite is NOT bundled in the cache core (design §11.4) — the "sqlite" backend
+# ships only as a copy-paste example under tester-plugins/. Turn this ON to
+# compile that example + the fetched amalgamation into the gtest binary so the
+# end-to-end "sqlite" path is exercised (run scripts/fetch_sqlite.sh first).
+option(MC_BUILD_SQLITE_EXAMPLE_TESTS "Compile the tester-plugins SQLite example into the tests" OFF)
 
 include(FetchContent)
 
@@ -57,32 +58,10 @@ set(MC_SOURCES
     src/retry_policy_json.cpp
 )
 
-if(MEDIACACHE_WITH_SQLITE)
-    enable_language(C)
-    list(APPEND MC_SOURCES
-        src/sqlite_adapters.cpp
-        third_party/sqlite3/sqlite3.c
-    )
-endif()
-
 if(MC_BUILD_SHARED)
     add_library(mediacache SHARED ${MC_SOURCES})
 else()
     add_library(mediacache STATIC ${MC_SOURCES})
-endif()
-
-if(MEDIACACHE_WITH_SQLITE)
-    target_compile_definitions(mediacache PRIVATE MEDIACACHE_WITH_SQLITE)
-    target_include_directories(mediacache PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite3)
-    # Trim the amalgamation: omit the CLI-only/extension features the cache
-    # never uses; keep it dependency-light across iOS/Android/desktop.
-    set_source_files_properties(third_party/sqlite3/sqlite3.c PROPERTIES
-        COMPILE_OPTIONS "-w")
-    target_compile_definitions(mediacache PRIVATE
-        SQLITE_OMIT_LOAD_EXTENSION
-        SQLITE_DQS=0
-        SQLITE_THREADSAFE=1)
 endif()
 
 target_include_directories(mediacache PUBLIC
@@ -168,6 +147,23 @@ if(MC_BUILD_TESTS)
         tests/test_adapters.cpp
     )
 
+    # Optionally compile the tester-plugins SQLite example + the fetched
+    # amalgamation into the test binary so the end-to-end "sqlite" adapter path
+    # is exercised (design §11.4). OFF by default — run scripts/fetch_sqlite.sh
+    # then configure with -DMC_BUILD_SQLITE_EXAMPLE_TESTS=ON.
+    set(MC_SQLITE_EXAMPLE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../tester-plugins)
+    if(MC_BUILD_SQLITE_EXAMPLE_TESTS)
+        enable_language(C)
+        if(NOT EXISTS ${MC_SQLITE_EXAMPLE_DIR}/third_party/sqlite3/sqlite3.c)
+            message(FATAL_ERROR
+                "MC_BUILD_SQLITE_EXAMPLE_TESTS=ON but the SQLite amalgamation is "
+                "missing — run scripts/fetch_sqlite.sh first.")
+        endif()
+        list(APPEND MC_TEST_SOURCES
+            ${MC_SQLITE_EXAMPLE_DIR}/sqlite_adapters_example.cpp
+            ${MC_SQLITE_EXAMPLE_DIR}/third_party/sqlite3/sqlite3.c)
+    endif()
+
     add_executable(mediacache_tests ${MC_TEST_SOURCES})
     target_link_libraries(mediacache_tests PRIVATE mediacache GTest::gtest_main
         nlohmann_json::nlohmann_json)
@@ -175,8 +171,18 @@ if(MC_BUILD_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/include
     )
 
-    if(MEDIACACHE_WITH_SQLITE)
-        target_compile_definitions(mediacache_tests PRIVATE MEDIACACHE_WITH_SQLITE)
+    if(MC_BUILD_SQLITE_EXAMPLE_TESTS)
+        target_compile_definitions(mediacache_tests PRIVATE MEDIACACHE_SQLITE_EXAMPLE)
+        target_include_directories(mediacache_tests PRIVATE
+            ${MC_SQLITE_EXAMPLE_DIR}
+            ${MC_SQLITE_EXAMPLE_DIR}/third_party/sqlite3)
+        set_source_files_properties(
+            ${MC_SQLITE_EXAMPLE_DIR}/third_party/sqlite3/sqlite3.c PROPERTIES
+            COMPILE_OPTIONS "-w")
+        target_compile_definitions(mediacache_tests PRIVATE
+            SQLITE_OMIT_LOAD_EXTENSION
+            SQLITE_DQS=0
+            SQLITE_THREADSAFE=1)
     endif()
 
     if(MC_COVERAGE)

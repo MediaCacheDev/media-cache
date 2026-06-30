@@ -1,33 +1,51 @@
-// Bundled SQLite reference backends (design §11.4) — a worked example of the
-// IStorageAdapter / IIndexAdapter contracts and the "shortcut" hosts get for
-// free via the type name "sqlite". Compiled only when MEDIACACHE_WITH_SQLITE is
-// set (default ON); see CMakeLists.txt.
+// Implementation of the example SQLite storage + index adapters.
 //
-// - SqliteIndexAdapter  — the well-suited half: one row per entry, `putEntry`
-//   touches a single row (no whole-index rewrite — the §9.6 amplification fix).
-// - SqliteStorageAdapter — the deliberately-forced half (bytes in a BLOB
-//   column). Natural in Segmented mode (one row per `<key>#seg<N>`); sparse
-//   writes are read-modify-write (O(blob)). Proves the interface, not speed.
+// Mirrors demo_plugins.cpp / demo_eviction_policies.cpp: it depends only on the
+// public libmediacache headers (storage_adapter.h + index_adapter.h +
+// scalar_config.h) plus a SQLite amalgamation, and is meant to be dropped into a
+// tester app's native build target. This is exactly the code a downstream
+// developer writes to provide their own "sqlite" backend (design §11.4/§11.6) —
+// the cache core ships without it.
+//
+// ┌─ COPYING THIS INTO A REAL APP? ────────────────────────────────────────────┐
+// │ You need ONLY: the two adapter classes + the openDb/helpers + the           │
+// │ `__attribute__((constructor)) registerSqliteExampleAdapters()` registration.│
+// │ Everything tagged "TEST-ONLY" below — the `sqlite_adapters_example.h`        │
+// │ include, the `g_indexCreated`/`g_storageCreated`/`g_loaded` counters, and    │
+// │ the whole `extern "C"` block at the bottom — exists purely so the e2e tests  │
+// │ can assert the adapter was exercised. Delete all of it in production.        │
+// └─────────────────────────────────────────────────────────────────────────────┘
 
-#include <mediacache/storage_adapter.h>
-#include <mediacache/index_adapter.h>
-#include <mediacache/sqlite_adapter.h>
+#include "sqlite_adapters_example.h"  // TEST-ONLY (declares the counter C API)
 
-// This TU is glob-compiled by some SDK build systems (e.g. the iOS SwiftPM
-// target auto-includes every src/*.cpp) that don't vendor the amalgamation.
-// Guarding the whole body keeps it a harmless no-op there; CMake defines the
-// flag (default ON) so the core/tests still get the "sqlite" factory.
-#ifdef MEDIACACHE_WITH_SQLITE
+// Same conditional-include pattern as demo_plugins.cpp — see the comment there
+// for the full rationale (iOS xcframework framework-qualified headers vs Android
+// NDK / desktop source build). Pulls in `IStorageAdapter` / `IIndexAdapter` +
+// the factory registries + `ScalarConfig` helpers.
+#if __has_include(<CMediaCache/mediacache/storage_adapter.h>)
+#   include <CMediaCache/mediacache/storage_adapter.h>
+#   include <CMediaCache/mediacache/index_adapter.h>
+#else
+#   include <mediacache/storage_adapter.h>
+#   include <mediacache/index_adapter.h>
+#endif
 
 #include "sqlite3.h"
 
+#include <atomic>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
-namespace mediacache {
+namespace sqlite_example {
 namespace {
+
+// TEST-ONLY: instrumentation so tests can prove the "sqlite" factories ran.
+// Not needed by the adapters themselves — drop these in a real app.
+std::atomic<int> g_indexCreated{0};
+std::atomic<int> g_storageCreated{0};
 
 sqlite3* openDb(const std::string& path) {
     sqlite3* db = nullptr;
@@ -43,9 +61,18 @@ sqlite3* openDb(const std::string& path) {
     return db;
 }
 
-// ─── SqliteIndexAdapter ─────────────────────────────────────────────────────
+void bindText(sqlite3_stmt* st, int idx, std::string_view s) {
+    sqlite3_bind_text(st, idx, s.data(), static_cast<int>(s.size()), SQLITE_TRANSIENT);
+}
+std::string columnText(sqlite3_stmt* st, int col) {
+    const char* t = reinterpret_cast<const char*>(sqlite3_column_text(st, col));
+    int n = sqlite3_column_bytes(st, col);
+    return std::string(t ? t : "", n);
+}
 
-class SqliteIndexAdapter final : public IIndexAdapter {
+// ─── SqliteIndexAdapter — the well-suited half (one row per entry) ──────────
+
+class SqliteIndexAdapter final : public mediacache::IIndexAdapter {
 public:
     explicit SqliteIndexAdapter(const std::string& dbPath) {
         db_ = openDb(dbPath);
@@ -146,21 +173,13 @@ public:
     Caps caps() const override { return Caps{/*granularChunks*/ false, /*query*/ false, /*atomic*/ true}; }
 
 private:
-    static void bindText(sqlite3_stmt* st, int idx, std::string_view s) {
-        sqlite3_bind_text(st, idx, s.data(), static_cast<int>(s.size()), SQLITE_TRANSIENT);
-    }
-    static std::string columnText(sqlite3_stmt* st, int col) {
-        const char* t = reinterpret_cast<const char*>(sqlite3_column_text(st, col));
-        int n = sqlite3_column_bytes(st, col);
-        return std::string(t ? t : "", n);
-    }
     sqlite3* db_ = nullptr;
     std::mutex mu_;
 };
 
-// ─── SqliteStorageAdapter ───────────────────────────────────────────────────
+// ─── SqliteStorageAdapter — the deliberately-forced half (bytes in a BLOB) ──
 
-class SqliteStorageAdapter final : public IStorageAdapter {
+class SqliteStorageAdapter final : public mediacache::IStorageAdapter {
 public:
     explicit SqliteStorageAdapter(const std::string& dbPath) {
         db_ = openDb(dbPath);
@@ -246,9 +265,6 @@ public:
     Caps caps() const override { return Caps{/*mmap*/ false, /*installFile*/ false}; }
 
 private:
-    static void bindText(sqlite3_stmt* st, int idx, std::string_view s) {
-        sqlite3_bind_text(st, idx, s.data(), static_cast<int>(s.size()), SQLITE_TRANSIENT);
-    }
     std::vector<uint8_t> loadBlob(std::string_view key) {
         std::vector<uint8_t> out;
         sqlite3_stmt* st = nullptr;
@@ -281,35 +297,62 @@ private:
     std::mutex mu_;
 };
 
-}  // namespace
+// ─── Auto-registration ──────────────────────────────────────────────────────
+//
+// Same construction-time registration trick used by demo_plugins.cpp. Both
+// factories root their db file at `<basePath>/index.sqlite` / `data.sqlite`
+// (basePath is injected into the ScalarConfig by the core); a `path` override is
+// honoured for hosts that want a custom location.
 
-void ensureSqliteAdaptersRegistered() {
-    static bool done = [] {
-        registerStorageAdapterFactory(
-            "sqlite", [](const ScalarConfig& cfg) -> std::shared_ptr<IStorageAdapter> {
-                std::string base = configString(cfg, "basePath", ".");
-                std::string path = configString(cfg, "path", base + "/data.sqlite");
-                return std::make_shared<SqliteStorageAdapter>(path);
-            });
-        registerIndexAdapterFactory(
-            "sqlite", [](const ScalarConfig& cfg) -> std::shared_ptr<IIndexAdapter> {
-                std::string base = configString(cfg, "basePath", ".");
-                std::string path = configString(cfg, "path", base + "/index.sqlite");
-                return std::make_shared<SqliteIndexAdapter>(path);
-            });
-        return true;
-    }();
-    (void)done;
+std::atomic<bool> g_loaded{false};  // TEST-ONLY (loaded-flag smoke check)
+
+__attribute__((constructor))
+void registerSqliteExampleAdapters() {
+    mediacache::registerIndexAdapterFactory(
+        "sqlite",
+        [](const mediacache::ScalarConfig& cfg)
+            -> std::shared_ptr<mediacache::IIndexAdapter> {
+            g_indexCreated.fetch_add(1, std::memory_order_relaxed);  // TEST-ONLY
+            std::string base = mediacache::configString(cfg, "basePath", ".");
+            std::string path = mediacache::configString(cfg, "path", base + "/index.sqlite");
+            return std::make_shared<SqliteIndexAdapter>(path);
+        });
+
+    mediacache::registerStorageAdapterFactory(
+        "sqlite",
+        [](const mediacache::ScalarConfig& cfg)
+            -> std::shared_ptr<mediacache::IStorageAdapter> {
+            g_storageCreated.fetch_add(1, std::memory_order_relaxed);  // TEST-ONLY
+            std::string base = mediacache::configString(cfg, "basePath", ".");
+            std::string path = mediacache::configString(cfg, "path", base + "/data.sqlite");
+            return std::make_shared<SqliteStorageAdapter>(path);
+        });
+
+    g_loaded.store(true, std::memory_order_release);  // TEST-ONLY
 }
 
-}  // namespace mediacache
+}  // namespace
+}  // namespace sqlite_example
 
-#else  // !MEDIACACHE_WITH_SQLITE
+// ─── TEST-ONLY: exported counter C API (called from host-language e2e tests) ──
+//
+// Delete this entire block (and the `sqlite_adapters_example.h` include + the
+// `g_*` counters above) when copying the adapters into a real app — it exists
+// only so tests can assert the "sqlite" factories were selected and ran.
 
-namespace mediacache {
-// No-op when SQLite isn't compiled in: the "sqlite" type name simply stays
-// unregistered, so MediaCache construction errors clearly per §11.4/§11.5.
-void ensureSqliteAdaptersRegistered() {}
-}  // namespace mediacache
+extern "C" int mc_sqlite_example_loaded(void) {
+    return sqlite_example::g_loaded.load(std::memory_order_acquire) ? 1 : 0;
+}
 
-#endif  // MEDIACACHE_WITH_SQLITE
+extern "C" int mc_sqlite_example_index_created_count(void) {
+    return sqlite_example::g_indexCreated.load(std::memory_order_relaxed);
+}
+
+extern "C" int mc_sqlite_example_storage_created_count(void) {
+    return sqlite_example::g_storageCreated.load(std::memory_order_relaxed);
+}
+
+extern "C" void mc_sqlite_example_reset_counters(void) {
+    sqlite_example::g_indexCreated.store(0, std::memory_order_relaxed);
+    sqlite_example::g_storageCreated.store(0, std::memory_order_relaxed);
+}

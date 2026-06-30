@@ -1,7 +1,6 @@
 #include <mediacache/media_cache.h>
 #include <mediacache/cache_key.h>
 #include <mediacache/signed_url.h>
-#include <mediacache/sqlite_adapter.h>
 #include <algorithm>
 #include <stdexcept>
 #include <chrono>
@@ -216,12 +215,6 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     mkdirs_mc(config.basePath);
 
     events_ = std::make_unique<EventEmitter>();
-
-#ifdef MEDIACACHE_WITH_SQLITE
-    // Make the bundled SQLite backends selectable by type name "sqlite" (and
-    // keep their TU linked into the static core). No-op when already done.
-    ensureSqliteAdaptersRegistered();
-#endif
 
     // Resolve the host-swappable backends (design §11.5): explicit C++ object >
     // type-name factory > filesystem default. `basePath` is injected into the

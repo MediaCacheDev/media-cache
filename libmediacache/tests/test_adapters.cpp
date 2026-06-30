@@ -1,12 +1,16 @@
 // Tests for the host-swappable persistence backends (design §11):
 //   - IIndexAdapter / IStorageAdapter factory registries
-//   - the bundled SQLite reference adapters ("sqlite")
+//   - the example SQLite adapters ("sqlite") from tester-plugins/ — NOT bundled
+//     in the core; compiled into this binary only when the example is enabled
 //   - MediaCache config injection (index + storage), incl. persistence across
 //     reopen and the "unknown type → throw" contract
 //   - a user-authored custom C++ index adapter selected by type name
 //
-// SQLite-specific cases are guarded by MEDIACACHE_WITH_SQLITE; the custom-adapter
-// and factory-registry contract tests run regardless.
+// SQLite-specific cases are guarded by MEDIACACHE_SQLITE_EXAMPLE (set by
+// -DMC_BUILD_SQLITE_EXAMPLE_TESTS=ON after scripts/fetch_sqlite.sh); the
+// custom-adapter and factory-registry contract tests run regardless. The
+// example's __attribute__((constructor)) registers the "sqlite" factories at
+// startup, so no explicit registration call is needed here.
 
 #include <gtest/gtest.h>
 #include <mediacache/media_cache.h>
@@ -14,9 +18,6 @@
 #include <mediacache/platform_http.h>
 #include <mediacache/index_adapter.h>
 #include <mediacache/storage_adapter.h>
-#ifdef MEDIACACHE_WITH_SQLITE
-#include <mediacache/sqlite_adapter.h>
-#endif
 
 #include <atomic>
 #include <chrono>
@@ -117,15 +118,15 @@ TEST(CustomIndexAdapterTest, RegisteredFactoryIsUsedByMediaCache) {
     fs::remove_all(tmp);
 }
 
-#ifdef MEDIACACHE_WITH_SQLITE
+#ifdef MEDIACACHE_SQLITE_EXAMPLE
 
-// ─── Bundled SQLite adapters via the factory directly ───────────────────────
+// ─── Example SQLite adapters via the factory directly ───────────────────────
 
 class SqliteAdapterDirectTest : public ::testing::Test {
 protected:
     fs::path tmp;
     void SetUp() override {
-        ensureSqliteAdaptersRegistered();
+        // The example's __attribute__((constructor)) already registered "sqlite".
         tmp = makeTmpDir("sqlite_direct");
     }
     void TearDown() override { fs::remove_all(tmp); }
@@ -202,7 +203,6 @@ TEST_F(SqliteAdapterDirectTest, StorageRoundTripSparseAndSegments) {
 // separate, pre-existing coverage-rehydration-on-restart path, which behaves
 // identically on the filesystem default).
 TEST(SqliteMediaCacheTest, GetCachesThroughSqliteAndPersists) {
-    ensureSqliteAdaptersRegistered();
     auto tmp = makeTmpDir("sqlite_e2e");
     auto http = std::make_shared<MockPlatformHttp>();
 
@@ -315,4 +315,4 @@ TEST(SqliteCapiTest, UnknownAdapterTypeReturnsNull) {
     fs::remove_all(tmp);
 }
 
-#endif  // MEDIACACHE_WITH_SQLITE
+#endif  // MEDIACACHE_SQLITE_EXAMPLE
