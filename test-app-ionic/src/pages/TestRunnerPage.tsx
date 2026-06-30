@@ -1402,6 +1402,110 @@ const TestRunnerPage: React.FC = () => {
         }
       },
     },
+    // ── Custom C++ storage/index backend e2e (the EXAMPLE SQLite adapters
+    //    from tester-plugins/sqlite_adapters_example.cpp). Proves the Ionic
+    //    app can select a host-authored native backend by type name —
+    //    "sqlite" is NOT part of the cache core; it's compiled into the App
+    //    binary by the DemoPlugins pod / CMake from the shared example + a
+    //    fetched amalgamation. Parallels test-app-ios/android/rn/flutter.
+    {
+      id: 'sqlite-loaded',
+      label: 'sqlite: example linked + "sqlite" factories registered',
+      fn: async (): Promise<Result> => {
+        const { loaded } = await DemoPluginCounters.sqliteLoaded();
+        return { ok: loaded === true, data: { loaded } };
+      },
+    },
+    {
+      id: 'sqlite-index',
+      label: 'sqlite: index round-trips + persists via the C++ adapter',
+      fn: async (): Promise<Result> => {
+        await DemoPluginCounters.resetSqliteCounters();
+        const name = `sqlite_index_${Date.now()}`;
+        const url = `${TEST_URL_A}?sqlite-index=${Date.now()}`;
+        // First instance caches through the SQLite index, then is destroyed
+        // so the index flushes to disk.
+        // `as any`: indexAdapterType/storageAdapterType land in CacheConfig
+        // after the next `make install-test-app-ionic` repack of
+        // capacitor-media-cache (whose source already declares them).
+        const { cacheId: id1 } = await MediaCache.create({
+          config: { name, indexAdapterType: 'sqlite' } as any,
+        });
+        let firstMiss = false;
+        try {
+          const r1 = await MediaCache.get({ cacheId: id1, url });
+          firstMiss = !!r1 && !r1.fromCache;
+        } finally {
+          await MediaCache.destroy({ cacheId: id1 });
+        }
+        // Cold reopen on the same name (same basePath) + same backend: the
+        // entry must rehydrate from index.sqlite without re-downloading.
+        const { cacheId: id2 } = await MediaCache.create({
+          config: { name, indexAdapterType: 'sqlite' } as any,
+        });
+        try {
+          const { value: persisted } = await MediaCache.has({ cacheId: id2, key: url });
+          const indexCreated = (await DemoPluginCounters.sqliteIndexCreatedCount()).value;
+          return {
+            ok: firstMiss && persisted === true && indexCreated >= 1,
+            data: { firstMiss, persisted, indexCreated },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: id2 });
+        }
+      },
+    },
+    {
+      id: 'sqlite-storage',
+      label: 'sqlite: bytes round-trip through the C++ storage adapter',
+      fn: async (): Promise<Result> => {
+        await DemoPluginCounters.resetSqliteCounters();
+        const { cacheId: sId } = await MediaCache.create({
+          config: { name: `sqlite_storage_${Date.now()}`, storageAdapterType: 'sqlite' } as any,
+        });
+        try {
+          const url = `${TEST_URL_A}?sqlite-storage=${Date.now()}`;
+          const r1 = await MediaCache.get({ cacheId: sId, url });
+          const r2 = await MediaCache.get({ cacheId: sId, url });
+          const storageCreated = (await DemoPluginCounters.sqliteStorageCreatedCount()).value;
+          return {
+            ok: !!r1 && !r1.fromCache && !!r2 && r2.fromCache && storageCreated >= 1,
+            data: { r1Cache: r1?.fromCache, r2Cache: r2?.fromCache, storageCreated },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
+    {
+      id: 'sqlite-both',
+      label: 'sqlite: both surfaces (index + storage) via C++ adapters',
+      fn: async (): Promise<Result> => {
+        await DemoPluginCounters.resetSqliteCounters();
+        const { cacheId: sId } = await MediaCache.create({
+          config: {
+            name: `sqlite_both_${Date.now()}`,
+            indexAdapterType: 'sqlite',
+            storageAdapterType: 'sqlite',
+          } as any,
+        });
+        try {
+          const url = `${TEST_URL_A}?sqlite-both=${Date.now()}`;
+          const r1 = await MediaCache.get({ cacheId: sId, url });
+          const r2 = await MediaCache.get({ cacheId: sId, url });
+          const indexCreated = (await DemoPluginCounters.sqliteIndexCreatedCount()).value;
+          const storageCreated = (await DemoPluginCounters.sqliteStorageCreatedCount()).value;
+          return {
+            ok:
+              !!r1 && !r1.fromCache && !!r2 && r2.fromCache &&
+              indexCreated >= 1 && storageCreated >= 1,
+            data: { r1Cache: r1?.fromCache, r2Cache: r2?.fromCache, indexCreated, storageCreated },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
     // ── Retry (HTTP lane via /retry/* endpoints) ─────────────────
     //
     // Mirrors the Playwright (web), Detox (RN) and Flutter integration

@@ -1,0 +1,17 @@
+# Dispatches op 'sqlite-loaded' via deep link. Verifies the EXAMPLE SQLite
+# storage/index adapters (tester-plugins/sqlite_adapters_example.cpp, compiled
+# into libtester_plugins.so / the DemoPlugins pod alongside a fetched
+# amalgamation) are linked and self-registered the "sqlite" factories. Proves
+# the Ionic app can drive a host-authored custom C++ backend.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/sqlite-loaded"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 15000
+- assertVisible: "RESULT OK"

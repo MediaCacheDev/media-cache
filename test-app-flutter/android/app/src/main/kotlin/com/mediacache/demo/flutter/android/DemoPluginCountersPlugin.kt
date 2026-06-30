@@ -70,6 +70,15 @@ object DemoPluginCountersPlugin {
                         nativeResetPolicyCounters()
                         result.success(true)
                     }
+                    "sqliteLoaded" -> result.success(nativeSqliteLoaded())
+                    "sqliteIndexCreatedCount" ->
+                        result.success(nativeSqliteIndexCreatedCount())
+                    "sqliteStorageCreatedCount" ->
+                        result.success(nativeSqliteStorageCreatedCount())
+                    "resetSqliteCounters" -> {
+                        nativeResetSqliteCounters()
+                        result.success(true)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -83,4 +92,9 @@ object DemoPluginCountersPlugin {
     @JvmStatic external fun nativePolicyCreatedCount(type: String): Int
     @JvmStatic external fun nativePolicyCandidatesCount(type: String): Int
     @JvmStatic external fun nativeResetPolicyCounters()
+
+    @JvmStatic external fun nativeSqliteLoaded(): Boolean
+    @JvmStatic external fun nativeSqliteIndexCreatedCount(): Int
+    @JvmStatic external fun nativeSqliteStorageCreatedCount(): Int
+    @JvmStatic external fun nativeResetSqliteCounters()
 }

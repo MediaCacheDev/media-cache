@@ -1,0 +1,15 @@
+# Dispatches op 'sqlite-both' via deep link. Drives a cache whose storage AND
+# index are both the example SQLite C++ adapters, asserting both factories ran
+# and the request round-trips (miss → hit).
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/sqlite-both"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 20000
+- assertVisible: "RESULT OK"

@@ -18,6 +18,11 @@ import Capacitor
 @_silgen_name("mc_demo_policy_candidates_count") private func mc_demo_policy_candidates_count(_ name: UnsafePointer<CChar>) -> Int32
 @_silgen_name("mc_demo_policy_reset_counters") private func mc_demo_policy_reset_counters()
 
+@_silgen_name("mc_sqlite_example_loaded") private func mc_sqlite_example_loaded() -> Int32
+@_silgen_name("mc_sqlite_example_index_created_count") private func mc_sqlite_example_index_created_count() -> Int32
+@_silgen_name("mc_sqlite_example_storage_created_count") private func mc_sqlite_example_storage_created_count() -> Int32
+@_silgen_name("mc_sqlite_example_reset_counters") private func mc_sqlite_example_reset_counters()
+
 @objc(DemoPluginCountersPlugin)
 public class DemoPluginCountersPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "DemoPluginCountersPlugin"
@@ -30,6 +35,10 @@ public class DemoPluginCountersPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "policyCreatedCount", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "policyCandidatesCount", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "resetPolicyCounters", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "sqliteLoaded", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "sqliteIndexCreatedCount", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "sqliteStorageCreatedCount", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "resetSqliteCounters", returnType: CAPPluginReturnPromise),
     ]
 
     @objc func pluginsLoaded(_ call: CAPPluginCall) {
@@ -76,6 +85,27 @@ public class DemoPluginCountersPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func resetPolicyCounters(_ call: CAPPluginCall) {
         mc_demo_policy_reset_counters()
+        call.resolve()
+    }
+
+    // ─── Example SQLite storage/index backend surface ────────────────
+    // The "sqlite" factories come from tester-plugins/sqlite_adapters_example.cpp
+    // (compiled into the DemoPlugins pod), NOT the cache core.
+
+    @objc func sqliteLoaded(_ call: CAPPluginCall) {
+        call.resolve(["loaded": mc_sqlite_example_loaded() == 1])
+    }
+
+    @objc func sqliteIndexCreatedCount(_ call: CAPPluginCall) {
+        call.resolve(["value": Int(mc_sqlite_example_index_created_count())])
+    }
+
+    @objc func sqliteStorageCreatedCount(_ call: CAPPluginCall) {
+        call.resolve(["value": Int(mc_sqlite_example_storage_created_count())])
+    }
+
+    @objc func resetSqliteCounters(_ call: CAPPluginCall) {
+        mc_sqlite_example_reset_counters()
         call.resolve()
     }
 }

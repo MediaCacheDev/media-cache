@@ -25,6 +25,11 @@ export interface DemoPluginCountersPluginShape {
   policyCreatedCount(opts: { type: string }): Promise<{ value: number }>;
   policyCandidatesCount(opts: { type: string }): Promise<{ value: number }>;
   resetPolicyCounters(): Promise<void>;
+  // Example SQLite storage/index backend (tester-plugins/sqlite_adapters_example.cpp).
+  sqliteLoaded(): Promise<{ loaded: boolean }>;
+  sqliteIndexCreatedCount(): Promise<{ value: number }>;
+  sqliteStorageCreatedCount(): Promise<{ value: number }>;
+  resetSqliteCounters(): Promise<void>;
 }
 
 export const DemoPluginCounters = registerPlugin<DemoPluginCountersPluginShape>(

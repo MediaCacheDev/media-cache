@@ -11,6 +11,7 @@
 
 #import "demo_plugins.h"
 #import "demo_eviction_policies.h"
+#import "sqlite_adapters_example.h"
 
 @interface DemoPluginCounters : NSObject <RCTBridgeModule>
 @end
@@ -67,6 +68,37 @@ RCT_EXPORT_METHOD(resetPolicyCounters:(RCTPromiseResolveBlock)resolve
                                reject:(RCTPromiseRejectBlock)reject)
 {
     mc_demo_policy_reset_counters();
+    resolve(@(YES));
+}
+
+// ─── Example SQLite-adapter counter surface ──────────────────────────
+//
+// Proves the RN app can drive a CUSTOM C++ storage/index backend: the
+// "sqlite" factories come from tester-plugins/sqlite_adapters_example.cpp
+// (compiled into this pod), NOT from the cache core.
+
+RCT_EXPORT_METHOD(sqliteLoaded:(RCTPromiseResolveBlock)resolve
+                        reject:(RCTPromiseRejectBlock)reject)
+{
+    resolve(@(mc_sqlite_example_loaded() == 1));
+}
+
+RCT_EXPORT_METHOD(sqliteIndexCreatedCount:(RCTPromiseResolveBlock)resolve
+                                   reject:(RCTPromiseRejectBlock)reject)
+{
+    resolve(@(mc_sqlite_example_index_created_count()));
+}
+
+RCT_EXPORT_METHOD(sqliteStorageCreatedCount:(RCTPromiseResolveBlock)resolve
+                                     reject:(RCTPromiseRejectBlock)reject)
+{
+    resolve(@(mc_sqlite_example_storage_created_count()));
+}
+
+RCT_EXPORT_METHOD(resetSqliteCounters:(RCTPromiseResolveBlock)resolve
+                               reject:(RCTPromiseRejectBlock)reject)
+{
+    mc_sqlite_example_reset_counters();
     resolve(@(YES));
 }
 

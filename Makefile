@@ -978,6 +978,7 @@ e2e-flutter-android: build-aar install-test-app-flutter verify-tester-plugins en
 		integration_test/media_cache_test.dart \
 		integration_test/plugins_test.dart \
 		integration_test/eviction_policy_test.dart \
+		integration_test/sqlite_adapter_test.dart \
 		-d "$$device_id"
 
 e2e-flutter-ios: build-xcframework install-test-app-flutter verify-tester-plugins ensure-ios-simulator start-test-server
@@ -991,6 +992,7 @@ e2e-flutter-ios: build-xcframework install-test-app-flutter verify-tester-plugin
 		integration_test/media_cache_test.dart \
 		integration_test/plugins_test.dart \
 		integration_test/eviction_policy_test.dart \
+		integration_test/sqlite_adapter_test.dart \
 		-d "$(IOS_SIMULATOR)"
 
 # ── Capacitor / Ionic (Maestro) ───────────────────────────────

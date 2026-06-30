@@ -55,6 +55,11 @@ class DemoPluginCountersPlugin : Plugin() {
         @JvmStatic external fun nativePolicyCreatedCount(type: String): Int
         @JvmStatic external fun nativePolicyCandidatesCount(type: String): Int
         @JvmStatic external fun nativeResetPolicyCounters()
+
+        @JvmStatic external fun nativeSqliteLoaded(): Boolean
+        @JvmStatic external fun nativeSqliteIndexCreatedCount(): Int
+        @JvmStatic external fun nativeSqliteStorageCreatedCount(): Int
+        @JvmStatic external fun nativeResetSqliteCounters()
     }
 
     override fun load() {
@@ -123,6 +128,37 @@ class DemoPluginCountersPlugin : Plugin() {
     @PluginMethod
     fun resetPolicyCounters(call: PluginCall) {
         nativeResetPolicyCounters()
+        call.resolve()
+    }
+
+    // ─── Example SQLite storage/index backend surface ────────────────
+    // The "sqlite" factories come from tester-plugins/sqlite_adapters_example.cpp
+    // (compiled into libtester_plugins.so), NOT the cache core.
+
+    @PluginMethod
+    fun sqliteLoaded(call: PluginCall) {
+        val ret = JSObject()
+        ret.put("loaded", nativeSqliteLoaded())
+        call.resolve(ret)
+    }
+
+    @PluginMethod
+    fun sqliteIndexCreatedCount(call: PluginCall) {
+        val ret = JSObject()
+        ret.put("value", nativeSqliteIndexCreatedCount())
+        call.resolve(ret)
+    }
+
+    @PluginMethod
+    fun sqliteStorageCreatedCount(call: PluginCall) {
+        val ret = JSObject()
+        ret.put("value", nativeSqliteStorageCreatedCount())
+        call.resolve(ret)
+    }
+
+    @PluginMethod
+    fun resetSqliteCounters(call: PluginCall) {
+        nativeResetSqliteCounters()
         call.resolve()
     }
 }

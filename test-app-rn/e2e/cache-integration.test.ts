@@ -864,6 +864,56 @@ describe("MediaCache Integration", () => {
     );
   });
 
+  // ── Custom C++ storage/index backend e2e: drives the EXAMPLE SQLite
+  // adapters from tester-plugins/sqlite_adapters_example.cpp, compiled into
+  // the app via DemoPlugins.podspec (iOS) + app/src/main/cpp/CMakeLists.txt
+  // (Android) + a fetched amalgamation. Proves the RN app can run on a
+  // host-authored native backend selected by `indexAdapterType` /
+  // `storageAdapterType`. Parallels test-app-ios SqliteAdapterE2ETests and
+  // test-app-android SqliteAdapterE2ETest.kt.
+
+  it("sqlite: example linked + 'sqlite' factories registered", async () => {
+    const r = await tapAndWaitForResult("sqlite-loaded");
+    assert.strictEqual(
+      r.ok,
+      true,
+      `expected DemoPluginCounters.sqliteLoaded() === true (run scripts/fetch_sqlite.sh + rebuild), got: ${JSON.stringify(r)}`,
+    );
+  });
+
+  it("sqlite: index round-trips + persists across reopen via the C++ adapter", async () => {
+    const r = await tapAndWaitForResult("sqlite-index");
+    assert.strictEqual(r.ok, true, `sqlite index backend failed: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.r1Cache, false, "first get should be a miss");
+    assert.strictEqual(
+      r.data?.persisted,
+      true,
+      "entry must rehydrate from index.sqlite after a cold reopen",
+    );
+    assert.ok(
+      (r.data?.indexCreated ?? 0) >= 1,
+      `expected the example SQLite index factory to be invoked, got ${r.data?.indexCreated}`,
+    );
+  });
+
+  it("sqlite: bytes round-trip through the C++ storage adapter", async () => {
+    const r = await tapAndWaitForResult("sqlite-storage");
+    assert.strictEqual(r.ok, true, `sqlite storage backend failed: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.r1Cache, false, "first get should be a miss");
+    assert.strictEqual(r.data?.r2Cache, true, "second get should be a hit served from SQLite");
+    assert.ok(
+      (r.data?.storageCreated ?? 0) >= 1,
+      `expected the example SQLite storage factory to be invoked, got ${r.data?.storageCreated}`,
+    );
+  });
+
+  it("sqlite: both surfaces (index + storage) via C++ adapters", async () => {
+    const r = await tapAndWaitForResult("sqlite-both");
+    assert.strictEqual(r.ok, true, `sqlite dual-surface backend failed: ${JSON.stringify(r)}`);
+    assert.ok((r.data?.indexCreated ?? 0) >= 1, "index factory must run");
+    assert.ok((r.data?.storageCreated ?? 0) >= 1, "storage factory must run");
+  });
+
   // ── GetOptions.pinned + GetOptions.priority ─────────────────────────
   // Cross-SDK parity check landed in Bucket B5 (priority added to all
   // native bindings; pinned added to Flutter). These two cases are the

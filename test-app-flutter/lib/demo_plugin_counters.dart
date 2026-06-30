@@ -87,4 +87,39 @@ class DemoPluginCounters {
   static Future<void> resetPolicyCounters() async {
     await _channel.invokeMethod<bool>('resetPolicyCounters');
   }
+
+  // ─── Example SQLite storage/index backend surface ──────────────────
+  //
+  // Backed by the same MethodChannel / native library as above — the
+  // shared `tester-plugins/sqlite_adapters_example.cpp` registers the
+  // `"sqlite"` storage + index factories at library-load time. This is a
+  // host-authored CUSTOM backend (NOT part of the cache core), selectable
+  // via `CacheConfig(storageAdapterType: 'sqlite', indexAdapterType: 'sqlite')`.
+
+  /// `true` when the example SQLite adapters are linked + their
+  /// `__attribute__((constructor))` has registered the `"sqlite"` factories.
+  static Future<bool> sqliteLoaded() async {
+    final result = await _channel.invokeMethod<bool>('sqliteLoaded');
+    return result ?? false;
+  }
+
+  /// How many times the example SQLite **index** factory was invoked since
+  /// the last [resetSqliteCounters].
+  static Future<int> sqliteIndexCreatedCount() async {
+    final result = await _channel.invokeMethod<int>('sqliteIndexCreatedCount');
+    return result ?? 0;
+  }
+
+  /// How many times the example SQLite **storage** factory was invoked since
+  /// the last [resetSqliteCounters].
+  static Future<int> sqliteStorageCreatedCount() async {
+    final result =
+        await _channel.invokeMethod<int>('sqliteStorageCreatedCount');
+    return result ?? 0;
+  }
+
+  /// Zeroes the example SQLite-adapter counters. Call from `setUp`.
+  static Future<void> resetSqliteCounters() async {
+    await _channel.invokeMethod<bool>('resetSqliteCounters');
+  }
 }

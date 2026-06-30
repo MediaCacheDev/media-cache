@@ -166,6 +166,11 @@ const DemoPluginCounters = (NativeModules as any).DemoPluginCounters as {
   policyCreatedCount(typeName: string): Promise<number>;
   policyCandidatesCount(typeName: string): Promise<number>;
   resetPolicyCounters(): Promise<boolean>;
+  // Example SQLite storage/index backend (tester-plugins/sqlite_adapters_example.cpp).
+  sqliteLoaded(): Promise<boolean>;
+  sqliteIndexCreatedCount(): Promise<number>;
+  sqliteStorageCreatedCount(): Promise<number>;
+  resetSqliteCounters(): Promise<boolean>;
 } | undefined;
 
 const TEST_SERVER =
@@ -2725,6 +2730,123 @@ export function TestRunnerScreen() {
           return {
             ok: hasA && hasB && hasC && hasD && created >= 1 && candidates === 0,
             data: { hasA, hasB, hasC, hasD, created, candidates },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    // ── Custom C++ storage/index backend e2e (the EXAMPLE SQLite adapters
+    //    from tester-plugins/sqlite_adapters_example.cpp). Proves the RN app
+    //    can select a host-authored native backend by type name — "sqlite" is
+    //    NOT in the cache core; it's compiled into the DemoPlugins pod / the
+    //    app CMake from the shared example + a fetched amalgamation. Parallels
+    //    the iOS/Android SqliteAdapterE2E tests.
+    {
+      id: 'sqlite-loaded',
+      label: 'SQLite backend: example linked + "sqlite" factories registered',
+      fn: async () => {
+        if (!DemoPluginCounters) {
+          return { ok: false, error: 'DemoPluginCounters native module not found' };
+        }
+        const loaded = await DemoPluginCounters.sqliteLoaded();
+        return { ok: loaded === true, data: { loaded } };
+      },
+    },
+    {
+      id: 'sqlite-index',
+      label: 'SQLite backend: index round-trips + persists via the C++ adapter',
+      fn: async () => {
+        if (!DemoPluginCounters) {
+          return { ok: false, error: 'DemoPluginCounters native module not found' };
+        }
+        await DemoPluginCounters.resetSqliteCounters();
+        const name = `sqlite_index_${Date.now()}`;
+        const url = `${TEST_SERVER}/image/a?sqlite-index=${Date.now()}`;
+        // `as any`: indexAdapterType lands in MediaCacheConfig after the next
+        // `make install-test-app-rn` republish (same stale-.d.ts workaround the
+        // HandleLike cast above documents).
+        // First instance caches through the SQLite index, then is destroyed so
+        // the index flushes to disk.
+        const mc1 = await MediaCache.create({ name, indexAdapterType: 'sqlite' } as any);
+        let r1Cache: boolean;
+        try {
+          const r1 = await mc1.get(url);
+          r1Cache = r1?.fromCache ?? false;
+        } finally {
+          await mc1.destroy();
+        }
+        // Cold reopen on the same name (same basePath) + same backend: the entry
+        // must rehydrate from index.sqlite without re-downloading.
+        const mc2 = await MediaCache.create({ name, indexAdapterType: 'sqlite' } as any);
+        try {
+          const persisted = await mc2.has(url);
+          const indexCreated = await DemoPluginCounters.sqliteIndexCreatedCount();
+          return {
+            ok: r1Cache === false && persisted === true && indexCreated >= 1,
+            data: { r1Cache, persisted, indexCreated },
+          };
+        } finally {
+          await mc2.destroy();
+        }
+      },
+    },
+    {
+      id: 'sqlite-storage',
+      label: 'SQLite backend: bytes round-trip through the C++ storage adapter',
+      fn: async () => {
+        if (!DemoPluginCounters) {
+          return { ok: false, error: 'DemoPluginCounters native module not found' };
+        }
+        await DemoPluginCounters.resetSqliteCounters();
+        const mc = await MediaCache.create({
+          name: `sqlite_storage_${Date.now()}`,
+          storageAdapterType: 'sqlite',
+        } as any);
+        try {
+          const url = `${TEST_SERVER}/image/a?sqlite-storage=${Date.now()}`;
+          const r1 = await mc.get(url);
+          const r2 = await mc.get(url);
+          const r1Cache = r1?.fromCache ?? false;
+          const r2Cache = r2?.fromCache ?? false;
+          const storageCreated = await DemoPluginCounters.sqliteStorageCreatedCount();
+          return {
+            ok: r1Cache === false && r2Cache === true && storageCreated >= 1,
+            data: { r1Cache, r2Cache, storageCreated },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    {
+      id: 'sqlite-both',
+      label: 'SQLite backend: both surfaces (index + storage) via C++ adapters',
+      fn: async () => {
+        if (!DemoPluginCounters) {
+          return { ok: false, error: 'DemoPluginCounters native module not found' };
+        }
+        await DemoPluginCounters.resetSqliteCounters();
+        const mc = await MediaCache.create({
+          name: `sqlite_both_${Date.now()}`,
+          indexAdapterType: 'sqlite',
+          storageAdapterType: 'sqlite',
+        } as any);
+        try {
+          const url = `${TEST_SERVER}/image/a?sqlite-both=${Date.now()}`;
+          const r1 = await mc.get(url);
+          const r2 = await mc.get(url);
+          const r1Cache = r1?.fromCache ?? false;
+          const r2Cache = r2?.fromCache ?? false;
+          const indexCreated = await DemoPluginCounters.sqliteIndexCreatedCount();
+          const storageCreated = await DemoPluginCounters.sqliteStorageCreatedCount();
+          return {
+            ok:
+              r1Cache === false &&
+              r2Cache === true &&
+              indexCreated >= 1 &&
+              storageCreated >= 1,
+            data: { r1Cache, r2Cache, indexCreated, storageCreated },
           };
         } finally {
           await mc.destroy();

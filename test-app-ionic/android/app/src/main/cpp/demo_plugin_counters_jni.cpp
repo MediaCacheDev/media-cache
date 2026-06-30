@@ -11,6 +11,7 @@
 
 #include "demo_plugins.h"
 #include "demo_eviction_policies.h"
+#include "sqlite_adapters_example.h"
 
 extern "C" {
 
@@ -68,6 +69,32 @@ JNIEXPORT void JNICALL
 Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeResetPolicyCounters(
     JNIEnv*, jclass) {
     mc_demo_policy_reset_counters();
+}
+
+// ─── Example SQLite-adapter counters ───────────────────────────────────────
+
+JNIEXPORT jboolean JNICALL
+Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeSqliteLoaded(
+    JNIEnv*, jclass) {
+    return mc_sqlite_example_loaded() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeSqliteIndexCreatedCount(
+    JNIEnv*, jclass) {
+    return static_cast<jint>(mc_sqlite_example_index_created_count());
+}
+
+JNIEXPORT jint JNICALL
+Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeSqliteStorageCreatedCount(
+    JNIEnv*, jclass) {
+    return static_cast<jint>(mc_sqlite_example_storage_created_count());
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeResetSqliteCounters(
+    JNIEnv*, jclass) {
+    mc_sqlite_example_reset_counters();
 }
 
 }  // extern "C"
