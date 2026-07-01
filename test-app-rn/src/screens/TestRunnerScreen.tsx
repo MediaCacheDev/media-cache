@@ -104,6 +104,15 @@ function makeInstrumentedStorage() {
     async delete(key) {
       store.delete(key);
     },
+    // Atomic staging commit: the engine's native-download path streams to
+    // `<key>.part` then commits via `move()` (rename) — NOT `write()` — so the
+    // payload never transits the JS heap. Without this method `commitStaging`
+    // falls back to read+write, which would record a spurious payload write.
+    async move(srcKey, destKey) {
+      const v = store.get(srcKey);
+      if (v !== undefined) store.set(destKey, v);
+      store.delete(srcKey);
+    },
     async exists(key) {
       return store.has(key);
     },
@@ -154,6 +163,12 @@ function makeInstrumentedStorage() {
     },
   };
 }
+
+// Every cache transparently namespaces storage keys as `${name}::${key}` before
+// they reach the adapter (see `createNamespacedStorageAdapter`). Raw-adapter
+// assertions (`store.get`, `getFilePath`, `writeCountFor`, `read`) must target
+// the namespaced key, not the logical `media.key` the engine hands back.
+const nsKey = (name: string, key: string) => `${name}::${key}`;
 
 // Wraps the native module that fronts both `tester-plugins/demo_plugins.cpp`
 // and `tester-plugins/demo_eviction_policies.cpp`. Available on both
@@ -447,8 +462,9 @@ export function TestRunnerScreen() {
       label: 'js native download: downloadToStorage path taken',
       fn: async () => {
         const inst = makeInstrumentedStorage();
+        const cacheName = `native_dl_${Date.now()}`;
         const cache = createJSBackend({
-          name: `native_dl_${Date.now()}`,
+          name: cacheName,
           storage: inst.adapter,
         });
         try {
@@ -461,10 +477,11 @@ export function TestRunnerScreen() {
               progressEvents++;
             },
           });
-          const stored = inst.store.get(media.key);
+          const sk = nsKey(cacheName, media.key);
+          const stored = inst.store.get(sk);
           const ok =
             inst.downloadCount === 1 &&
-            inst.writeCountFor(media.key) === 0 &&
+            inst.writeCountFor(sk) === 0 &&
             inst.progressSeen >= 1 &&
             progressEvents >= 1 &&
             !!stored &&
@@ -475,7 +492,7 @@ export function TestRunnerScreen() {
             data: {
               platform: Platform.OS,
               downloadCount: inst.downloadCount,
-              payloadWrites: inst.writeCountFor(media.key),
+              payloadWrites: inst.writeCountFor(sk),
               progressSeen: inst.progressSeen,
               progressEvents,
               sizeBytes: media.sizeBytes,
@@ -495,8 +512,9 @@ export function TestRunnerScreen() {
       fn: async () => {
         const inst = makeInstrumentedStorage();
         let fetcherCalls = 0;
+        const cacheName = `native_dl_fetcher_${Date.now()}`;
         const cache = createJSBackend({
-          name: `native_dl_fetcher_${Date.now()}`,
+          name: cacheName,
           storage: inst.adapter,
           request: (url, init) => {
             fetcherCalls++;
@@ -505,17 +523,18 @@ export function TestRunnerScreen() {
         });
         try {
           const media = await cache.get(TEST_URL_A);
+          const sk = nsKey(cacheName, media.key);
           const ok =
             inst.downloadCount === 0 &&
             fetcherCalls >= 1 &&
-            inst.writeCountFor(media.key) === 1;
+            inst.writeCountFor(sk) === 1;
           return {
             ok,
             data: {
               platform: Platform.OS,
               downloadCount: inst.downloadCount,
               fetcherCalls,
-              payloadWrites: inst.writeCountFor(media.key),
+              payloadWrites: inst.writeCountFor(sk),
             },
           };
         } finally {
@@ -538,24 +557,26 @@ export function TestRunnerScreen() {
             return data;
           },
         };
+        const cacheName = `native_dl_plugin_${Date.now()}`;
         const cache = createJSBackend({
-          name: `native_dl_plugin_${Date.now()}`,
+          name: cacheName,
           storage: inst.adapter,
           plugins: [plugin],
         });
         try {
           const media = await cache.get(TEST_URL_A);
+          const sk = nsKey(cacheName, media.key);
           const ok =
             inst.downloadCount === 0 &&
             transformCalls >= 1 &&
-            inst.writeCountFor(media.key) === 1;
+            inst.writeCountFor(sk) === 1;
           return {
             ok,
             data: {
               platform: Platform.OS,
               downloadCount: inst.downloadCount,
               transformCalls,
-              payloadWrites: inst.writeCountFor(media.key),
+              payloadWrites: inst.writeCountFor(sk),
             },
           };
         } finally {
@@ -618,16 +639,18 @@ export function TestRunnerScreen() {
           fs: ExpoFileSystem as unknown as ExpoFS,
           subdir: `expo_dl_${Date.now()}`,
         });
+        const cacheName = `expo_dl_${Date.now()}`;
         const cache = createJSBackend({
-          name: `expo_dl_${Date.now()}`,
+          name: cacheName,
           storage: adapter,
         });
         try {
           const media = await cache.get(TEST_URL_A);
-          const filePath = adapter.getFilePath(media.key);
+          const sk = nsKey(cacheName, media.key);
+          const filePath = adapter.getFilePath(sk);
           const info = await ExpoFileSystem.getInfoAsync(filePath);
           // Read the bytes back through the adapter to confirm correctness.
-          const buf = await adapter.read(media.key);
+          const buf = await adapter.read(sk);
           const ok =
             info.exists === true &&
             (info as { size?: number }).size === media.sizeBytes &&
@@ -666,8 +689,9 @@ export function TestRunnerScreen() {
           blobUtil: ReactNativeBlobUtil,
           subdir: `bu_dl_${Date.now()}`,
         });
+        const cacheName = `bu_dl_${Date.now()}`;
         const cache = createJSBackend({
-          name: `bu_dl_${Date.now()}`,
+          name: cacheName,
           storage: adapter,
         });
         try {
@@ -679,11 +703,12 @@ export function TestRunnerScreen() {
               progressEvents++;
             },
           });
-          const filePath = adapter.getFilePath(media.key);
+          const sk = nsKey(cacheName, media.key);
+          const filePath = adapter.getFilePath(sk);
           const exists = await ReactNativeBlobUtil.fs.exists(filePath);
           const stat = exists ? await ReactNativeBlobUtil.fs.stat(filePath) : null;
           const fileSize = stat ? Number(stat.size) : 0;
-          const buf = await adapter.read(media.key);
+          const buf = await adapter.read(sk);
           const ok =
             exists === true &&
             fileSize === media.sizeBytes &&
@@ -722,8 +747,9 @@ export function TestRunnerScreen() {
           fs: RNFS,
           subdir: `rnfs_dl_${Date.now()}`,
         });
+        const cacheName = `rnfs_dl_${Date.now()}`;
         const cache = createJSBackend({
-          name: `rnfs_dl_${Date.now()}`,
+          name: cacheName,
           storage: adapter,
         });
         try {
@@ -733,11 +759,12 @@ export function TestRunnerScreen() {
               progressEvents++;
             },
           });
-          const filePath = adapter.getFilePath(media.key);
+          const sk = nsKey(cacheName, media.key);
+          const filePath = adapter.getFilePath(sk);
           const exists = await RNFS.exists(filePath);
           const stat = exists ? await RNFS.stat(filePath) : null;
           const fileSize = stat ? Number(stat.size) : 0;
-          const buf = await adapter.read(media.key);
+          const buf = await adapter.read(sk);
           const ok =
             exists === true &&
             fileSize === media.sizeBytes &&

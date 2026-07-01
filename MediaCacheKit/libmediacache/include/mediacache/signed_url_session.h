@@ -1,5 +1,5 @@
 #pragma once
-#include <mediacache/strategy_engine.h>  // SignedUrlResult, SignedUrlResolver
+#include "strategy_engine.h"  // SignedUrlResult, SignedUrlResolver
 #include <functional>
 #include <optional>
 #include <string>

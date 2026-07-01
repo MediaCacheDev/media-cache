@@ -22,14 +22,15 @@ import React, {
   useImperativeHandle,
 } from 'react';
 import {
-  requireNativeComponent,
   StyleSheet,
   UIManager,
   View,
   findNodeHandle,
+  type HostComponent,
   type ViewStyle,
   type NativeSyntheticEvent,
 } from 'react-native';
+import { NativeCachedVideoView as SharedCachedVideoView } from './NativeCachedVideoView';
 import type {
   DownloadMode,
   CacheStrategy,
@@ -124,8 +125,11 @@ interface NativeProps {
   ) => void;
 }
 
+// Shared single registration (see ./NativeCachedVideoView) — re-cast to the
+// props this component uses. Registering the view name twice throws
+// "Tried to register two views with the same name CachedVideoView".
 const NativeCachedVideoView =
-  requireNativeComponent<NativeProps>('CachedVideoView');
+  SharedCachedVideoView as unknown as HostComponent<NativeProps>;
 
 let BackendContext: React.Context<any>;
 try {

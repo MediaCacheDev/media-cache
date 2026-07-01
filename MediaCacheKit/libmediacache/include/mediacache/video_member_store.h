@@ -1,9 +1,9 @@
 #pragma once
-#include <mediacache/composite_store.h>
-#include <mediacache/range_store.h>
-#include <mediacache/signed_url_session.h>
-#include <mediacache/platform_http.h>
-#include <mediacache/strategy_engine.h>  // CacheStrategy, SignedUrlResolver
+#include "composite_store.h"
+#include "range_store.h"
+#include "signed_url_session.h"
+#include "platform_http.h"
+#include "strategy_engine.h"  // CacheStrategy, SignedUrlResolver
 #include <functional>
 #include <memory>
 #include <optional>
