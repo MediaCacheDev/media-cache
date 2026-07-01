@@ -235,6 +235,19 @@ private:
     bool isExpired(const CacheEntry& entry) const;
     std::string resolveKey(const std::string& url, const GetOptions& opts) const;
 
+    /**
+     * Servability probe with lazy self-heal (design §9.7 #4). Returns true if
+     * `key` has real cached bytes. Because `RangeStore::indices_` is cold after
+     * a restart, a first probe of 0 bytes triggers `loadIndex(key)` to hydrate
+     * coverage from the index record and re-checks. If bytes are *still* absent
+     * while the entry claims to hold data (`cachedBytes>0` or `complete`), the
+     * entry is a phantom — the blob was deleted out from under the index — so it
+     * is dropped from the index (truthful stats + a clean refetch) and false is
+     * returned. A genuinely-empty in-progress entry (0 claimed bytes) is left
+     * untouched.
+     */
+    bool hasCachedDataOrSelfHeal(const std::string& key, const CacheEntry& entry);
+
     // §P1.5g: per-key in-flight coalescing for fetchAndStore.
     // K concurrent callers for the same key trigger at most one HTTP fetch +
     // one storage write + one set of download-lifecycle events. Per-caller

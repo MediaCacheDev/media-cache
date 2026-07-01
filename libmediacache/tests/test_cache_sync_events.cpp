@@ -4,6 +4,7 @@
 #include <mediacache/range_store.h>
 #include <mediacache/event_emitter.h>
 #include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <vector>
 #include <thread>
@@ -188,4 +189,58 @@ TEST_F(CacheSyncEventsTest, CompletedEvent_FreedBytesTracksRemovedFiles) {
     auto completed = eventsOfType(EventType::CacheSyncCompleted);
     EXPECT_EQ(completed.size(), 1u);
     EXPECT_EQ(completed[0].freedBytes, result.removedOrphanedFiles);
+}
+
+// Design §9.7 #6: on the Hashed layout, sync() can precisely attribute each disk
+// directory to a key (via RangeStore::exclusiveKeyDir) and reclaim unowned ones —
+// even non-empty ones the old empty-dir heuristic missed — while never touching
+// live data or directories outside the hashKey naming shape.
+TEST(CacheSyncPreciseGcTest, HashedLayoutReclaimsUnownedHashDirsOnly) {
+    fs::path tmpDir = fs::temp_directory_path() / ("mc_sync_precise_" +
+        std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id())));
+    fs::create_directories(tmpDir);
+
+    CacheIndex index((tmpDir / "index.json").string());
+    RangeStore store(tmpDir / "data", StorageLayout::Hashed);
+    EventEmitter emitter;
+    CacheSyncEngine sync(index, store, emitter);
+
+    // Live entry with real bytes → creates its data/<hash>/ dir on disk.
+    const std::string liveKey = "https://example.com/keep.mp4";
+    std::vector<uint8_t> bytes(64, 0xAB);
+    store.writeRange(liveKey, 0, bytes.data(), bytes.size());
+    CacheEntry e;
+    e.key = liveKey;
+    e.url = liveKey;
+    e.totalSize = 64;
+    e.cachedBytes = 64;
+    e.complete = true;
+    index.put(e);
+
+    fs::path dataDir = tmpDir / "data";
+    auto liveDirOpt = store.exclusiveKeyDir(liveKey);
+    ASSERT_TRUE(liveDirOpt.has_value());
+    fs::path liveDir = *liveDirOpt;
+    ASSERT_TRUE(fs::exists(liveDir));
+
+    // A non-empty directory that looks like our hash dirs (16 lowercase hex) but
+    // maps to no live key — the old empty-dir sweep would have missed it.
+    fs::path orphanHashDir = dataDir / "0123456789abcdef";
+    fs::create_directories(orphanHashDir);
+    { std::ofstream(orphanHashDir / "data.bin") << "junk"; }
+
+    // A stray non-hash-shaped directory must be left untouched.
+    fs::path strayDir = dataDir / "not_a_hash_dir";
+    fs::create_directories(strayDir);
+    { std::ofstream(strayDir / "keep.txt") << "x"; }
+
+    SyncResult result = sync.sync(true);
+
+    EXPECT_TRUE(fs::exists(liveDir)) << "live key's data dir must survive";
+    EXPECT_FALSE(fs::exists(orphanHashDir))
+        << "unowned hash-shaped dir must be reclaimed (even when non-empty)";
+    EXPECT_TRUE(fs::exists(strayDir))
+        << "non-hash stray dir must be left intact by precise GC";
+
+    fs::remove_all(tmpDir);
 }

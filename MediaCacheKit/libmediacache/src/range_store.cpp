@@ -620,6 +620,27 @@ int64_t RangeStore::getCachedBytes(const std::string& key) {
     return indices_[key].getTotalBytes();
 }
 
+bool RangeStore::hasPhysicalData(const std::string& key) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    // Pure *physical* probe (ignores coverage on purpose — the caller uses this
+    // to detect a phantom where coverage claims bytes but the blob is gone).
+    // Deliberately conservative: only a path/mmap backend with a single sparse
+    // data file can be cheaply + reliably checked. Segmented (multi-object) and
+    // opaque backends return true (assume present) so a caller never deletes data
+    // it cannot verify.
+    if (!storageAdapter_->caps().mmap) return true;
+    if (segmentSizeFor(key) > 0) return true;  // segmented → many objects, skip
+    auto p = resolvePhysicalPath(key);
+    if (!p) return true;                        // unresolvable → don't claim gone
+    std::error_code ec;
+    bool exists = std::filesystem::exists(*p, ec);
+    if (ec) return true;                        // stat error → assume present (safe)
+    if (!exists) return false;                  // confirmed absent
+    auto sz = std::filesystem::file_size(*p, ec);
+    if (ec) return true;
+    return sz > 0;
+}
+
 std::optional<std::filesystem::path> RangeStore::assembleFile(
     const std::string& key, int64_t totalSize) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -847,6 +868,16 @@ std::filesystem::path RangeStore::getFilePath(const std::string& key) const {
         if (auto p = resolvePhysicalPath(key)) return *p;
     }
     return assembledPath(key);
+}
+
+std::optional<std::filesystem::path> RangeStore::exclusiveKeyDir(
+    const std::string& key) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    // Only the Hashed layout gives each key its own directory (baseDir/<hash>),
+    // so it's the only one where a whole directory can be attributed to (and
+    // reclaimed for) a single key. Flat/Mirror share dirs across keys → nullopt.
+    if (layout_ != StorageLayout::Hashed) return std::nullopt;
+    return baseDir_ / hashKey(key);
 }
 
 std::filesystem::path RangeStore::metadataPath(const std::string& key,

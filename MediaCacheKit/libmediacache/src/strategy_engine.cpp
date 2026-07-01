@@ -317,10 +317,51 @@ static void applyCacheWillWrite(CachePluginRegistry* plugins, const std::string&
     plugins->runCacheWillWrite(ctx, filePath);
 }
 
+bool StrategyEngine::hasCachedDataOrSelfHeal(const std::string& key, const CacheEntry& entry) {
+    int64_t bytes = store_.getCachedBytes(key);
+    if (bytes == 0) {
+        // Cold coverage after a restart: hydrate this key's range manifest from
+        // the index record before concluding anything (avoids treating a valid
+        // entry whose coverage simply isn't in memory yet as a miss/phantom).
+        store_.loadIndex(key);
+        bytes = store_.getCachedBytes(key);
+    }
+
+    // `hasPhysicalData` is a pure physical probe: true when the blob is present
+    // OR cannot be cheaply verified (segmented/opaque/composite backends); false
+    // only when a whole-file path backend's data file is *confirmed* gone.
+    const bool physical = store_.hasPhysicalData(key);
+    if (bytes > 0 && physical) return true;  // real, servable hit
+
+    // Not servable. Self-heal (design §9.7 #4) — but ONLY when provably safe: a
+    // non-composite entry that claims to hold data whose blob is confirmed gone
+    // is a phantom (deleted out from under the index). Drop it so stats stay
+    // truthful and the next call refetches cleanly. This catches both the classic
+    // phantom (coverage still claims bytes) and the coverage-lost+blob-gone case.
+    // Composite parents, fresh empty placeholders, and any unverifiable backend
+    // are left intact — never delete recoverable data.
+    const bool composite = !entry.chunkType.empty() || !entry.chunks.empty() ||
+                           !entry.parentKey.empty();
+    const bool claimsData = entry.cachedBytes > 0 || entry.complete;
+    if (!physical && !composite && claimsData) {
+        index_.remove(key);
+        if (events_) {
+            CacheEvent ev{};
+            ev.type = EventType::CacheSyncOrphaned;
+            ev.key = key;
+            events_->emit(ev);
+        }
+        return false;
+    }
+    // Coverage present but unverifiable (composite / opaque) → trust and serve;
+    // otherwise a genuine miss with the entry left intact.
+    return bytes > 0;
+}
+
 GetResult StrategyEngine::executeCacheFirst(const std::string& key, const std::string& url,
                                             const GetOptions& opts) {
     auto entry = index_.get(key);
-    if (entry.has_value() && !entry->stale && !isExpired(*entry) && store_.getCachedBytes(key) > 0) {
+    if (entry.has_value() && !entry->stale && !isExpired(*entry) && hasCachedDataOrSelfHeal(key, *entry)) {
         eviction_.touch(key);
         // Write call-time options into entry.requestDefaults (last-wins).
         applyRequestDefaultsToEntry(*entry, opts);
@@ -363,7 +404,7 @@ GetResult StrategyEngine::executeNetworkFirst(const std::string& key, const std:
     }
 
     auto entry = index_.get(key);
-    if (entry.has_value() && store_.getCachedBytes(key) > 0) {
+    if (entry.has_value() && hasCachedDataOrSelfHeal(key, *entry)) {
         eviction_.touch(key);
         applyRequestDefaultsToEntry(*entry, opts);
         index_.put(*entry);
@@ -394,7 +435,7 @@ GetResult StrategyEngine::executeNetworkFirst(const std::string& key, const std:
 GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& url,
                                      const GetOptions& opts) {
     auto entry = index_.get(key);
-    if (entry.has_value() && store_.getCachedBytes(key) > 0) {
+    if (entry.has_value() && hasCachedDataOrSelfHeal(key, *entry)) {
         bool expired = isExpired(*entry);
         bool requiresRevalidation = entry->stale;
 
@@ -559,7 +600,7 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
 GetResult StrategyEngine::executeCacheOnly(const std::string& key, const std::string& url,
                                            const GetOptions& opts) {
     auto entry = index_.get(key);
-    if (entry.has_value() && !isExpired(*entry) && store_.getCachedBytes(key) > 0) {
+    if (entry.has_value() && !isExpired(*entry) && hasCachedDataOrSelfHeal(key, *entry)) {
         eviction_.touch(key);
         applyRequestDefaultsToEntry(*entry, opts);
         index_.put(*entry);

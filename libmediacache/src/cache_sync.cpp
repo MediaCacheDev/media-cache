@@ -1,5 +1,6 @@
 #include <mediacache/cache_sync.h>
 #include <mediacache/range_store.h>
+#include <cctype>
 #include <filesystem>
 #include <functional>
 #include <unordered_set>
@@ -52,48 +53,62 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans) {
         }
     }
 
-    // Phase 2: Scan disk for directories not owned by any index entry.
-    // Collect active keys (those surviving Phase 1) and count how many
-    // have data on disk.  Any extra directories on disk are orphans.
+    // Phase 2: reclaim on-disk data directories owned by no live index entry.
     std::error_code ec;
-    if (fs::exists(baseDir, ec) && fs::is_directory(baseDir, ec)) {
+    if (removeOrphans && fs::exists(baseDir, ec) && fs::is_directory(baseDir, ec)) {
         auto activeEntries = index_.getAll();
-        int64_t ownedDirCount = 0;
+
+        // Precise mode (design §9.7 #6): on the Hashed layout every key owns
+        // exactly one directory (baseDir/<hash>), so we can attribute each disk
+        // directory to a key and reclaim any that maps to none — now that the
+        // storage restructure exposes the key→path mapping (exclusiveKeyDir).
+        // Layouts that co-locate keys in shared directories (Flat/Mirror) return
+        // nullopt and fall back to the safe empty-dir sweep. `baseDir` is the
+        // dedicated data subtree (basePath/data), never the index storage, and
+        // we additionally restrict precise deletion to directories whose name is
+        // exactly the 16-hex hashKey shape — so internal dirs (`.index`,
+        // `.assembled`) or anything unexpected are never touched.
+        std::unordered_set<std::string> ownedDirs;
+        bool precise = false;
         for (const auto& e : activeEntries) {
-            if (store_.getCachedBytes(e.key) > 0) {
-                ownedDirCount++;
+            if (auto d = store_.exclusiveKeyDir(e.key)) {
+                ownedDirs.insert(d->lexically_normal().string());
+                precise = true;
             }
         }
 
-        int64_t diskDirCount = 0;
-        std::vector<fs::path> allDirs;
-        for (const auto& dirEntry : fs::directory_iterator(baseDir, ec)) {
-            if (dirEntry.is_directory()) {
-                allDirs.push_back(dirEntry.path());
-                diskDirCount++;
-            }
-        }
-
-        // If there are more disk directories than owned keys, the surplus
-        // directories are orphaned.  Without access to the internal hash
-        // function we can identify orphans by elimination: keep removing
-        // known-good directories (by looking at size order or creation
-        // time) until only surplus remain.
-        if (diskDirCount > ownedDirCount && removeOrphans) {
-            // Mark the smallest directories first as likely orphans.
-            // A precise mapping would require the store to expose its
-            // key-to-directory mapping; for now we remove directories
-            // whose total size is zero (empty / abandoned).
-            for (const auto& dir : allDirs) {
-                std::error_code emptyEc;
-                if (fs::is_empty(dir, emptyEc) && !emptyEc) {
-                    result.orphanedFiles.push_back(dir.string());
-                    std::error_code rmEc;
-                    fs::remove_all(dir, rmEc);
-                    if (!rmEc) {
-                        result.removedOrphanedFiles++;
-                    }
+        auto isHashDirName = [](const std::string& n) {
+            if (n.size() != 16) return false;
+            for (char c : n) {
+                if (!std::isxdigit(static_cast<unsigned char>(c)) ||
+                    (c >= 'A' && c <= 'F')) {
+                    return false;  // hashKey emits lowercase hex only
                 }
+            }
+            return true;
+        };
+
+        for (const auto& dirEntry : fs::directory_iterator(baseDir, ec)) {
+            if (!dirEntry.is_directory()) continue;
+            const fs::path dir = dirEntry.path();
+            const std::string name = dir.filename().string();
+            if (name == ".index" || name == ".assembled") continue;  // internal
+
+            bool orphan;
+            if (precise) {
+                orphan = isHashDirName(name) &&
+                         ownedDirs.find(dir.lexically_normal().string()) == ownedDirs.end();
+            } else {
+                std::error_code emptyEc;
+                orphan = fs::is_empty(dir, emptyEc) && !emptyEc;
+            }
+            if (!orphan) continue;
+
+            result.orphanedFiles.push_back(dir.string());
+            std::error_code rmEc;
+            fs::remove_all(dir, rmEc);
+            if (!rmEc) {
+                result.removedOrphanedFiles++;
             }
         }
     }

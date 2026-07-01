@@ -215,6 +215,18 @@ public:
     bool isComplete(const std::string& key, int64_t totalSize);
     int64_t getCachedBytes(const std::string& key);
 
+    /**
+     * Best-effort "does this key have any physical bytes?" used by the strategy
+     * engine's lazy self-heal (design §9.7 #4) to decide whether an entry with
+     * empty coverage is a true phantom. Deliberately **conservative**: returns
+     * true whenever coverage shows bytes, and when coverage is empty it only
+     * returns false for a path/mmap backend whose single data file is confirmed
+     * absent (or zero-length). Any case it cannot positively confirm as gone
+     * (non-path/opaque backends) returns true, so a caller never deletes data it
+     * failed to verify.
+     */
+    bool hasPhysicalData(const std::string& key);
+
     std::optional<std::filesystem::path> assembleFile(const std::string& key, int64_t totalSize);
 
     void deleteAll(const std::string& key);
@@ -288,6 +300,15 @@ public:
     void setFilename(const std::string& key, const std::string& filename);
     std::string getFilename(const std::string& key) const;
     std::filesystem::path getFilePath(const std::string& key) const;
+
+    /**
+     * The on-disk directory that *exclusively* holds `key`'s data, or nullopt
+     * when the active layout co-locates multiple keys in one directory (Flat /
+     * Mirror) and thus has no per-key directory to reclaim. Enables `sync()` to
+     * precisely identify orphan directories — every top-level dir that maps to no
+     * live key — instead of the old empty-dir heuristic (design §9.7 #6).
+     */
+    std::optional<std::filesystem::path> exclusiveKeyDir(const std::string& key) const;
 
 private:
     std::filesystem::path baseDir_;

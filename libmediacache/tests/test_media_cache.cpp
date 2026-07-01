@@ -907,3 +907,54 @@ TEST_F(MediaCacheTest, CacheFirstOnExpiredEntryWithoutTokensStillRefetches) {
            "re-fetch (checkAndEvict in the strategy engine handles this).";
     EXPECT_EQ(r2.sizeBytes, 4);
 }
+
+// Design §9.7 #4: lazy self-heal on access. When a "hit" whose blob was deleted
+// out from under the index is accessed, the phantom entry must be pruned and the
+// content refetched — never served as a broken hit or kept as a stale claim.
+TEST_F(MediaCacheTest, SelfHealsPhantomWhenBlobDeletedUnderIndex) {
+    std::string url = "https://example.com/phantom.mp4";
+    setMockResponse(url, {1, 2, 3, 4, 5, 6, 7, 8});
+
+    GetResult first = cache->get(url);
+    ASSERT_TRUE(first.error.empty());
+    ASSERT_FALSE(first.fromCache);
+    ASSERT_EQ(first.sizeBytes, 8);
+    ASSERT_FALSE(first.uri.empty());
+    ASSERT_TRUE(fs::exists(first.uri));
+    ASSERT_TRUE(cache->has(url));
+
+    // Blob deleted underneath us (OS cache purge / manual delete) while the
+    // index record + in-memory coverage still claim the bytes exist.
+    fs::remove(first.uri);
+    ASSERT_FALSE(fs::exists(first.uri));
+
+    // Cache-first get must self-heal: detect the phantom, drop it, refetch.
+    GetResult healed = cache->get(url);
+    EXPECT_TRUE(healed.error.empty());
+    EXPECT_FALSE(healed.fromCache)
+        << "phantom entry must be pruned + refetched, not served as a broken hit";
+    EXPECT_EQ(healed.sizeBytes, 8);
+    EXPECT_EQ(mockHttp->getRequestCount(url), 2)
+        << "exactly one refetch triggered by the self-heal";
+
+    // Entry is repaired by the refetch: the next get is a real cache hit again.
+    GetResult rehit = cache->get(url);
+    EXPECT_TRUE(rehit.fromCache);
+    EXPECT_EQ(mockHttp->getRequestCount(url), 2);
+}
+
+// Safety companion: self-heal must NOT delete a still-valid entry. A normal
+// cache-first hit (blob intact) stays a hit and never triggers a refetch.
+TEST_F(MediaCacheTest, SelfHealLeavesValidEntryIntact) {
+    std::string url = "https://example.com/intact.mp4";
+    setMockResponse(url, {10, 20, 30, 40});
+
+    ASSERT_FALSE(cache->get(url).fromCache);
+    for (int i = 0; i < 3; ++i) {
+        GetResult r = cache->get(url);
+        EXPECT_TRUE(r.fromCache) << "valid entry must keep serving from cache";
+        EXPECT_EQ(r.sizeBytes, 4);
+    }
+    EXPECT_EQ(mockHttp->getRequestCount(url), 1)
+        << "no spurious refetch: the intact blob must never be self-healed away";
+}
