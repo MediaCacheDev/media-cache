@@ -18,6 +18,7 @@
 #include <mediacache/platform_http.h>
 #include <mediacache/index_adapter.h>
 #include <mediacache/storage_adapter.h>
+#include <mediacache/cache_index.h>
 
 #include <atomic>
 #include <chrono>
@@ -118,6 +119,141 @@ TEST(CustomIndexAdapterTest, RegisteredFactoryIsUsedByMediaCache) {
     fs::remove_all(tmp);
 }
 
+// ─── Tier-2 granular chunk rows (always) ────────────────────────────────────
+//
+// A minimal in-memory adapter that advertises granularChunks. It proves the
+// core routing (design §9.4): composite chunk tables are persisted as their own
+// rows (parent record carries no packed "chunks"), only *changed* chunks are
+// rewritten on flush, and load reattaches them. No SQLite needed.
+
+namespace {
+struct GranularMemIndexAdapter : IIndexAdapter {
+    std::unordered_map<std::string, std::string> entries;  // key -> record
+    std::unordered_map<std::string, std::string> chunks;   // "parent\x01id" -> record
+    std::string meta;
+    int putChunkCalls = 0;
+    int removeChunkCalls = 0;
+
+    static std::string ck(std::string_view p, std::string_view id) {
+        return std::string(p) + '\x01' + std::string(id);
+    }
+    std::optional<std::string> getEntry(std::string_view key) override {
+        auto it = entries.find(std::string(key));
+        return it == entries.end() ? std::nullopt : std::optional<std::string>(it->second);
+    }
+    void putEntry(std::string_view key, std::string_view rec) override {
+        entries[std::string(key)] = std::string(rec);
+    }
+    void removeEntry(std::string_view key) override { entries.erase(std::string(key)); }
+    void iterate(const std::function<void(std::string_view, std::string_view)>& fn) override {
+        for (auto& [k, v] : entries) fn(k, v);
+    }
+    std::optional<std::string> getMeta() override {
+        return meta.empty() ? std::nullopt : std::optional<std::string>(meta);
+    }
+    void putMeta(std::string_view j) override { meta = std::string(j); }
+
+    void putChunk(std::string_view p, std::string_view id, std::string_view rec) override {
+        chunks[ck(p, id)] = std::string(rec);
+        ++putChunkCalls;
+    }
+    void removeChunk(std::string_view p, std::string_view id) override {
+        if (chunks.erase(ck(p, id))) ++removeChunkCalls;
+    }
+    void removeChunks(std::string_view p) override {
+        std::string prefix = std::string(p) + '\x01';
+        for (auto it = chunks.begin(); it != chunks.end();) {
+            if (it->first.rfind(prefix, 0) == 0) { it = chunks.erase(it); ++removeChunkCalls; }
+            else ++it;
+        }
+    }
+    void iterateChunks(
+        const std::function<void(std::string_view, std::string_view, std::string_view)>& fn) override {
+        for (auto& [k, v] : chunks) {
+            auto sep = k.find('\x01');
+            fn(std::string_view(k).substr(0, sep), std::string_view(k).substr(sep + 1), v);
+        }
+    }
+    Caps caps() const override { return Caps{/*granularChunks*/ true, /*query*/ false, /*atomic*/ false}; }
+};
+
+CacheEntry makeComposite(const std::string& key, int nChunks, int64_t segLen) {
+    CacheEntry p;
+    p.key = key;
+    p.url = "https://cdn.example.com/" + key + ".m3u8";
+    p.chunkType = "hls";
+    p.evictionGranularity = "video";
+    int64_t off = 0;
+    for (int i = 0; i < nChunks; ++i) {
+        ChunkMeta cm;
+        cm.offset = off;
+        cm.length = segLen;
+        cm.createdAt = 1000 + i;
+        cm.lastAccessedAt = 1000 + i;
+        p.chunks["seg" + std::to_string(i)] = cm;
+        off += segLen;
+    }
+    p.cachedBytes = off;
+    return p;
+}
+}  // namespace
+
+TEST(GranularChunksIndexTest, ChunksStoredAsRowsNotPackedAndReattachedOnLoad) {
+    auto adapter = std::make_shared<GranularMemIndexAdapter>();
+    {
+        CacheIndex idx(adapter);
+        idx.put(makeComposite("vidX", 5, 32));
+        idx.persist();  // synchronous full-snapshot flush
+    }
+
+    // The parent record must NOT carry a packed chunk table…
+    ASSERT_TRUE(adapter->entries.count("vidX"));
+    EXPECT_EQ(adapter->entries["vidX"].find("\"chunks\""), std::string::npos);
+    // …and every chunk lives in its own row.
+    EXPECT_EQ(adapter->chunks.size(), 5u);
+    EXPECT_TRUE(adapter->chunks.count(GranularMemIndexAdapter::ck("vidX", "seg0")));
+
+    // Reload over the same backing store: chunks reattach to the parent.
+    {
+        CacheIndex idx2(adapter);
+        idx2.load();
+        auto e = idx2.get("vidX");
+        ASSERT_TRUE(e.has_value());
+        EXPECT_EQ(e->chunks.size(), 5u);
+        EXPECT_EQ(e->cachedBytes, 5 * 32);
+        EXPECT_EQ(e->chunks.at("seg3").offset, 3 * 32);
+    }
+}
+
+TEST(GranularChunksIndexTest, OnlyChangedChunksRewrittenAndRemovalsPropagate) {
+    auto adapter = std::make_shared<GranularMemIndexAdapter>();
+    CacheIndex idx(adapter);
+    idx.put(makeComposite("vidY", 5, 16));
+    idx.persist();
+    ASSERT_EQ(adapter->putChunkCalls, 5);  // initial: all five written
+
+    // Mutate one chunk, add one, drop one — then flush again.
+    auto e = idx.get("vidY").value();
+    e.chunks["seg2"].accessCount = 99;           // changed
+    ChunkMeta add; add.offset = 80; add.length = 16; add.createdAt = 2000;
+    e.chunks["seg5"] = add;                       // added
+    e.chunks.erase("seg0");                       // removed
+    e.cachedBytes = 5 * 16;                        // -16 +16
+    idx.put(e);
+    idx.persist();
+
+    // Only the changed + added chunk rows are rewritten (not all five again).
+    EXPECT_EQ(adapter->putChunkCalls, 5 + 2);
+    EXPECT_EQ(adapter->removeChunkCalls, 1);
+    EXPECT_FALSE(adapter->chunks.count(GranularMemIndexAdapter::ck("vidY", "seg0")));
+    EXPECT_TRUE(adapter->chunks.count(GranularMemIndexAdapter::ck("vidY", "seg5")));
+
+    // Removing the parent drops all of its chunk rows.
+    idx.remove("vidY");
+    idx.persist();
+    EXPECT_EQ(adapter->chunks.size(), 0u);
+}
+
 #ifdef MEDIACACHE_SQLITE_EXAMPLE
 
 // ─── Example SQLite adapters via the factory directly ───────────────────────
@@ -157,6 +293,35 @@ TEST_F(SqliteAdapterDirectTest, IndexRoundTrip) {
     EXPECT_NE(m->find("123"), std::string::npos);
 
     EXPECT_TRUE(idx->caps().atomic);
+}
+
+TEST_F(SqliteAdapterDirectTest, Tier2ChunkRows) {
+    ScalarConfig cfg;
+    cfg["basePath"] = tmp.string();
+    auto idx = createIndexAdapterFromFactory("sqlite", cfg);
+    ASSERT_NE(idx, nullptr);
+    EXPECT_TRUE(idx->caps().granularChunks);  // the example advertises tier-2
+
+    idx->putChunk("vid", "seg0", R"({"o":0,"l":10})");
+    idx->putChunk("vid", "seg1", R"({"o":10,"l":20})");
+    idx->putChunk("other", "segA", R"({"o":0,"l":5})");
+
+    auto countChunks = [&]() {
+        int n = 0;
+        idx->iterateChunks([&](std::string_view, std::string_view, std::string_view) { ++n; });
+        return n;
+    };
+    EXPECT_EQ(countChunks(), 3);
+
+    // Upsert replaces, doesn't duplicate (PRIMARY KEY(parent,id)).
+    idx->putChunk("vid", "seg0", R"({"o":0,"l":99})");
+    EXPECT_EQ(countChunks(), 3);
+
+    idx->removeChunk("vid", "seg0");
+    EXPECT_EQ(countChunks(), 2);
+
+    idx->removeChunks("vid");   // drops the rest of vid's chunks, leaves "other"
+    EXPECT_EQ(countChunks(), 1);
 }
 
 TEST_F(SqliteAdapterDirectTest, StorageRoundTripSparseAndSegments) {

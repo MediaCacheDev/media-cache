@@ -44,6 +44,34 @@ struct IIndexAdapter {
     /// Write the index-wide meta doc.
     virtual void putMeta(std::string_view json) = 0;
 
+    // ── Tier 2 (iff caps().granularChunks) — per-chunk rows keyed [parent,id] ──
+    //
+    // When a backend advertises `granularChunks`, the core stops packing a
+    // composite's chunk table into the parent's `recordJson` (design §6) and
+    // instead persists one opaque record per chunk. A 1000-segment video then
+    // costs O(changed) chunk-row writes per flush instead of rewriting the whole
+    // growing parent record on every segment (O(n²) over a full download).
+    //
+    // `chunkJson` is core-owned serialization exactly like `recordJson` — the
+    // adapter only stores/returns the bytes, it never parses them. All four
+    // default to no-ops so tier-0/1 backends are entirely unaffected (the core
+    // only calls them when `caps().granularChunks`).
+    //
+    /// Insert-or-replace one chunk's serialized record under its parent.
+    virtual void putChunk(std::string_view parentKey, std::string_view chunkId,
+                          std::string_view chunkJson) { (void)parentKey; (void)chunkId; (void)chunkJson; }
+    /// Remove one chunk (no-op if absent).
+    virtual void removeChunk(std::string_view parentKey, std::string_view chunkId) {
+        (void)parentKey; (void)chunkId;
+    }
+    /// Remove every chunk belonging to a parent (called when the parent is removed).
+    virtual void removeChunks(std::string_view parentKey) { (void)parentKey; }
+    /// Visit every stored chunk across all parents — used on load to reattach
+    /// chunk tables and on a full snapshot to prune orphaned chunk rows.
+    virtual void iterateChunks(
+        const std::function<void(std::string_view parentKey, std::string_view chunkId,
+                                 std::string_view chunkJson)>& fn) { (void)fn; }
+
     /// §9.4 capability tiers — all optional, all default false.
     struct Caps {
         bool granularChunks = false;  ///< tier 2: per-chunk rows keyed [parent,id]

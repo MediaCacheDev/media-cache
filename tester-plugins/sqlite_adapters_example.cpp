@@ -79,10 +79,15 @@ public:
         if (db_) {
             sqlite3_exec(
                 db_,
+                // One row per entry (opaque core-serialized record) + one row per
+                // composite chunk keyed [parent,id] (tier-2 granularChunks): a
+                // segment write touches a single chunk row instead of rewriting
+                // the parent's whole packed record.
                 "CREATE TABLE IF NOT EXISTS entries("
-                "  key TEXT PRIMARY KEY, record TEXT NOT NULL,"
-                "  last_access INTEGER, size INTEGER) WITHOUT ROWID;"
-                "CREATE INDEX IF NOT EXISTS entries_last_access ON entries(last_access);"
+                "  key TEXT PRIMARY KEY, record TEXT NOT NULL) WITHOUT ROWID;"
+                "CREATE TABLE IF NOT EXISTS chunks("
+                "  parent TEXT NOT NULL, id TEXT NOT NULL, record TEXT NOT NULL,"
+                "  PRIMARY KEY(parent, id)) WITHOUT ROWID;"
                 "CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);",
                 nullptr, nullptr, nullptr);
         }
@@ -167,10 +172,73 @@ public:
         sqlite3_finalize(st);
     }
 
-    // last_access/size columns are present + indexed for a future tier-3
-    // `evictionCandidates` (ORDER BY last_access LIMIT n); query stays false
-    // until that path is wired. `atomic` advertises SQLite's `x=x+1`.
-    Caps caps() const override { return Caps{/*granularChunks*/ false, /*query*/ false, /*atomic*/ true}; }
+    // ── Tier 2 (granularChunks) — per-chunk rows keyed [parent,id] ─────────
+    // The core routes composite chunk tables here when caps().granularChunks is
+    // set, so a 1000-segment video is 1000 small chunk rows updated one-at-a-time
+    // instead of one ever-growing parent record rewritten on every segment.
+
+    void putChunk(std::string_view parent, std::string_view id,
+                  std::string_view chunkJson) override {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (!db_) return;
+        sqlite3_stmt* st = nullptr;
+        sqlite3_prepare_v2(db_,
+            "INSERT INTO chunks(parent,id,record) VALUES(?1,?2,?3) "
+            "ON CONFLICT(parent,id) DO UPDATE SET record=excluded.record;",
+            -1, &st, nullptr);
+        bindText(st, 1, parent);
+        bindText(st, 2, id);
+        bindText(st, 3, chunkJson);
+        sqlite3_step(st);
+        sqlite3_finalize(st);
+    }
+
+    void removeChunk(std::string_view parent, std::string_view id) override {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (!db_) return;
+        sqlite3_stmt* st = nullptr;
+        sqlite3_prepare_v2(db_, "DELETE FROM chunks WHERE parent=?1 AND id=?2;", -1, &st, nullptr);
+        bindText(st, 1, parent);
+        bindText(st, 2, id);
+        sqlite3_step(st);
+        sqlite3_finalize(st);
+    }
+
+    void removeChunks(std::string_view parent) override {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (!db_) return;
+        sqlite3_stmt* st = nullptr;
+        sqlite3_prepare_v2(db_, "DELETE FROM chunks WHERE parent=?1;", -1, &st, nullptr);
+        bindText(st, 1, parent);
+        sqlite3_step(st);
+        sqlite3_finalize(st);
+    }
+
+    void iterateChunks(
+        const std::function<void(std::string_view, std::string_view, std::string_view)>& fn) override {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (!db_) return;
+        sqlite3_stmt* st = nullptr;
+        sqlite3_prepare_v2(db_, "SELECT parent,id,record FROM chunks;", -1, &st, nullptr);
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            const char* p = reinterpret_cast<const char*>(sqlite3_column_text(st, 0));
+            int pn = sqlite3_column_bytes(st, 0);
+            const char* i = reinterpret_cast<const char*>(sqlite3_column_text(st, 1));
+            int in = sqlite3_column_bytes(st, 1);
+            const char* r = reinterpret_cast<const char*>(sqlite3_column_text(st, 2));
+            int rn = sqlite3_column_bytes(st, 2);
+            fn(std::string_view(p ? p : "", pn),
+               std::string_view(i ? i : "", in),
+               std::string_view(r ? r : "", rn));
+        }
+        sqlite3_finalize(st);
+    }
+
+    // granularChunks: real per-chunk rows (tier-2, above). query stays false —
+    // backend-computed eviction (ORDER BY last_access LIMIT n) fights the core's
+    // in-memory authoritative index + debounced writes (design §9.4 pushdown
+    // note), so it is deliberately not wired. `atomic` advertises SQLite's `x=x+1`.
+    Caps caps() const override { return Caps{/*granularChunks*/ true, /*query*/ false, /*atomic*/ true}; }
 
 private:
     sqlite3* db_ = nullptr;

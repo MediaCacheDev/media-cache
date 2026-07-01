@@ -239,6 +239,21 @@ private:
     void markDirty(const std::string& key);    // caller holds mutex_
     void markRemoved(const std::string& key);  // caller holds mutex_
 
+    // ── Tier-2 granular chunk rows (design §9.4) ────────────────────────
+    // Mirror of adapter_->caps().granularChunks, captured at construction. When
+    // true the core stops packing a composite's chunk table into the parent
+    // record (entryToJson omits it) and persists one adapter row per chunk via
+    // putChunk/removeChunk. `chunkShadow_` tracks the last-persisted chunk set
+    // per parent (chunkId → cheap fingerprint) so a coalesced flush writes only
+    // the chunks that actually changed — O(changed), not O(all chunks).
+    bool granularChunks_ = false;
+    std::unordered_map<std::string,
+                       std::unordered_map<std::string, uint64_t>> chunkShadow_;
+    // Diff entries_[parentKey].chunks vs chunkShadow_[parentKey] and emit the
+    // minimal put/removeChunk set, updating the shadow. Caller holds mutex_.
+    // No-op unless granularChunks_.
+    void reconcileChunksLocked(const std::string& parentKey);
+
     // ── Coalesced persistence (design §9.6) ────────────────────────────
     void writeToDisk(bool fullSnapshot);  // the actual file write; takes mutex_
     void flushLoop();            // background debounce/flush worker

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <sstream>
 #include <iomanip>
@@ -78,7 +79,58 @@ static RetryPolicy retryFromJson(const nlohmann::json& j) {
     return r;
 }
 
-nlohmann::json entryToJson(const CacheEntry& e) {
+// Compact per-chunk encoding (design §6). Shared by the packed-in-record path
+// (entryToJson/jsonToEntry) and the tier-2 per-chunk-row path (writeToDisk/load)
+// so both on-disk shapes stay byte-identical for a given ChunkMeta.
+static nlohmann::json chunkMetaToJson(const ChunkMeta& c) {
+    nlohmann::json o = {
+        {"o",  c.offset},
+        {"l",  c.length},
+        {"at", c.lastAccessedAt},
+        {"n",  c.accessCount},
+    };
+    if (c.score != 0.0)   o["s"]   = c.score;
+    if (c.ttl >= 0)       o["ttl"] = c.ttl;
+    if (c.createdAt != 0) o["ct"]  = c.createdAt;
+    return o;
+}
+
+static ChunkMeta chunkMetaFromJson(const nlohmann::json& o) {
+    ChunkMeta c;
+    if (o.contains("o"))   c.offset         = o["o"].get<int64_t>();
+    if (o.contains("l"))   c.length         = o["l"].get<int64_t>();
+    if (o.contains("at"))  c.lastAccessedAt = o["at"].get<int64_t>();
+    if (o.contains("n"))   c.accessCount    = o["n"].get<int64_t>();
+    if (o.contains("s"))   c.score          = o["s"].get<double>();
+    if (o.contains("ttl")) c.ttl            = o["ttl"].get<int64_t>();
+    if (o.contains("ct"))  c.createdAt      = o["ct"].get<int64_t>();
+    return c;
+}
+
+// Cheap 64-bit fingerprint over a chunk's persisted fields. The tier-2 flush
+// compares this against the last-persisted value (chunkShadow_) to skip
+// rewriting chunk rows whose metadata is unchanged.
+static uint64_t chunkFingerprint(const ChunkMeta& c) {
+    auto mix = [](uint64_t h, uint64_t v) {
+        h ^= v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
+        return h;
+    };
+    uint64_t h = 1469598103934665603ULL;
+    h = mix(h, static_cast<uint64_t>(c.offset));
+    h = mix(h, static_cast<uint64_t>(c.length));
+    h = mix(h, static_cast<uint64_t>(c.lastAccessedAt));
+    h = mix(h, static_cast<uint64_t>(c.accessCount));
+    uint64_t scoreBits;
+    std::memcpy(&scoreBits, &c.score, sizeof(scoreBits));
+    h = mix(h, scoreBits);
+    h = mix(h, static_cast<uint64_t>(c.ttl));
+    h = mix(h, static_cast<uint64_t>(c.createdAt));
+    return h;
+}
+
+// `includeChunks=false` omits the packed chunk table — used when the backing
+// adapter is tier-2 (granularChunks), where chunks live in their own rows.
+nlohmann::json entryToJson(const CacheEntry& e, bool includeChunks = true) {
     nlohmann::json j = {
         {"key",            e.key},
         {"url",            e.url},
@@ -118,20 +170,10 @@ nlohmann::json entryToJson(const CacheEntry& e) {
     if (!e.requestHeaders.empty()) j["requestHeaders"] = e.requestHeaders;
     // Packed chunk table (design §6). Compact keys; omit defaults to stay lean
     // and forward/backward compatible with readers that don't know "chunks".
-    if (!e.chunks.empty()) {
+    // Skipped entirely on tier-2 backends (chunks persisted as their own rows).
+    if (includeChunks && !e.chunks.empty()) {
         nlohmann::json ch = nlohmann::json::object();
-        for (const auto& [id, c] : e.chunks) {
-            nlohmann::json o = {
-                {"o",  c.offset},
-                {"l",  c.length},
-                {"at", c.lastAccessedAt},
-                {"n",  c.accessCount},
-            };
-            if (c.score != 0.0)   o["s"]   = c.score;
-            if (c.ttl >= 0)       o["ttl"] = c.ttl;
-            if (c.createdAt != 0) o["ct"]  = c.createdAt;
-            ch[id] = std::move(o);
-        }
+        for (const auto& [id, c] : e.chunks) ch[id] = chunkMetaToJson(c);
         j["chunks"] = std::move(ch);
     }
     // Folded RangeStore coverage (design §6.5). Stored as nested JSON (readable),
@@ -196,17 +238,7 @@ CacheEntry jsonToEntry(const nlohmann::json& j) {
         e.requestHeaders = j["requestHeaders"].get<std::unordered_map<std::string, std::string>>();
     }
     if (j.contains("chunks") && j["chunks"].is_object()) {
-        for (auto& [id, o] : j["chunks"].items()) {
-            ChunkMeta c;
-            if (o.contains("o"))   c.offset         = o["o"].get<int64_t>();
-            if (o.contains("l"))   c.length         = o["l"].get<int64_t>();
-            if (o.contains("at"))  c.lastAccessedAt = o["at"].get<int64_t>();
-            if (o.contains("n"))   c.accessCount    = o["n"].get<int64_t>();
-            if (o.contains("s"))   c.score          = o["s"].get<double>();
-            if (o.contains("ttl")) c.ttl            = o["ttl"].get<int64_t>();
-            if (o.contains("ct"))  c.createdAt      = o["ct"].get<int64_t>();
-            e.chunks[id] = c;
-        }
+        for (auto& [id, o] : j["chunks"].items()) e.chunks[id] = chunkMetaFromJson(o);
     }
     // Folded RangeStore coverage (design §6.5). Re-serialize the nested JSON
     // back to the RangeMap JSON string the RangeStore expects.
@@ -243,11 +275,15 @@ int64_t nowMs() {
 }  // namespace
 
 CacheIndex::CacheIndex(const std::string& indexFilePath)
-    : adapter_(std::make_shared<FilesystemIndexAdapter>(indexFilePath)) {}
+    : adapter_(std::make_shared<FilesystemIndexAdapter>(indexFilePath)) {
+    granularChunks_ = adapter_->caps().granularChunks;
+}
 
 CacheIndex::CacheIndex(std::shared_ptr<IIndexAdapter> adapter)
     : adapter_(adapter ? std::move(adapter)
-                       : std::make_shared<FilesystemIndexAdapter>("index.json")) {}
+                       : std::make_shared<FilesystemIndexAdapter>("index.json")) {
+    granularChunks_ = adapter_->caps().granularChunks;
+}
 
 CacheIndex::~CacheIndex() {
     dispose();
@@ -628,8 +664,44 @@ void CacheIndex::persist() {
     writeToDisk(/*fullSnapshot=*/true);
 }
 
+void CacheIndex::reconcileChunksLocked(const std::string& parentKey) {
+    if (!granularChunks_) return;
+    auto it = entries_.find(parentKey);
+    if (it == entries_.end() || it->second.chunks.empty()) {
+        // Parent removed, or no longer a composite — drop any chunk rows we own.
+        auto sit = chunkShadow_.find(parentKey);
+        if (sit != chunkShadow_.end()) {
+            adapter_->removeChunks(parentKey);
+            chunkShadow_.erase(sit);
+        }
+        return;
+    }
+    const auto& chunks = it->second.chunks;
+    auto& shadow = chunkShadow_[parentKey];
+    std::unordered_map<std::string, uint64_t> next;
+    next.reserve(chunks.size());
+    // Upsert added/changed chunk rows only (O(changed), not O(all)).
+    for (const auto& [id, cm] : chunks) {
+        uint64_t fp = chunkFingerprint(cm);
+        auto sit = shadow.find(id);
+        if (sit == shadow.end() || sit->second != fp)
+            adapter_->putChunk(parentKey, id, chunkMetaToJson(cm).dump());
+        next[id] = fp;
+    }
+    // Delete chunk rows whose member disappeared since the last flush.
+    for (const auto& [id, fp] : shadow) {
+        (void)fp;
+        if (chunks.find(id) == chunks.end()) adapter_->removeChunk(parentKey, id);
+    }
+    shadow = std::move(next);
+}
+
 void CacheIndex::writeToDisk(bool fullSnapshot) {
     std::lock_guard<std::mutex> lock(mutex_);
+
+    // On a tier-2 (granularChunks) adapter the parent record is stored WITHOUT
+    // its packed chunk table; chunks are reconciled into their own rows below.
+    const bool packChunks = !granularChunks_;
 
     if (fullSnapshot) {
         // Author the store to exactly mirror entries_ (old whole-blob
@@ -638,7 +710,8 @@ void CacheIndex::writeToDisk(bool fullSnapshot) {
         std::unordered_set<std::string> valid;
         valid.reserve(entries_.size());
         for (const auto& [k, v] : entries_) {
-            adapter_->putEntry(k, entryToJson(v).dump(2));
+            adapter_->putEntry(k, entryToJson(v, packChunks).dump(2));
+            if (granularChunks_) reconcileChunksLocked(k);
             valid.insert(k);
         }
         std::vector<std::string> orphans;
@@ -652,14 +725,36 @@ void CacheIndex::writeToDisk(bool fullSnapshot) {
                 // Unparseable record — leave it; a fresh put will overwrite it.
             }
         });
-        for (const auto& k : orphans) adapter_->removeEntry(k);
+        for (const auto& k : orphans) {
+            adapter_->removeEntry(k);
+            if (granularChunks_) reconcileChunksLocked(k);  // drops orphaned chunk rows
+        }
+        // Sweep any stray chunk rows whose parent/member is gone (e.g. left by a
+        // crash before the shadow caught up). O(chunk rows), full-snapshot only.
+        if (granularChunks_) {
+            std::vector<std::pair<std::string, std::string>> chunkOrphans;
+            adapter_->iterateChunks([&](std::string_view p, std::string_view id,
+                                        std::string_view) {
+                auto pit = entries_.find(std::string(p));
+                if (pit == entries_.end() ||
+                    pit->second.chunks.find(std::string(id)) == pit->second.chunks.end())
+                    chunkOrphans.emplace_back(std::string(p), std::string(id));
+            });
+            for (const auto& [p, id] : chunkOrphans) adapter_->removeChunk(p, id);
+        }
     } else {
         // Coalesced delta: write only what changed since the last flush.
         for (const auto& k : dirtyKeys_) {
             auto it = entries_.find(k);
-            if (it != entries_.end()) adapter_->putEntry(k, entryToJson(it->second).dump(2));
+            if (it != entries_.end()) {
+                adapter_->putEntry(k, entryToJson(it->second, packChunks).dump(2));
+                if (granularChunks_) reconcileChunksLocked(k);
+            }
         }
-        for (const auto& k : removedKeys_) adapter_->removeEntry(k);
+        for (const auto& k : removedKeys_) {
+            adapter_->removeEntry(k);
+            if (granularChunks_) reconcileChunksLocked(k);
+        }
     }
 
     dirtyKeys_.clear();
@@ -758,6 +853,7 @@ void CacheIndex::load() {
     entries_.clear();
     dirtyKeys_.clear();
     removedKeys_.clear();
+    chunkShadow_.clear();
 
     // Meta doc (lastActiveAt). Also tolerate the legacy monolithic format (an
     // array, or an object carrying an `entries` array) so an index written by an
@@ -798,6 +894,24 @@ void CacheIndex::load() {
             // Skip a corrupt record rather than failing the whole load.
         }
     });
+
+    // Tier-2: reattach per-chunk rows to their parents and seed the shadow so
+    // the first flush doesn't needlessly rewrite unchanged rows. A parent that
+    // still carries a legacy packed chunk table in its record (pre-tier-2 data)
+    // keeps those chunks with an empty shadow → the first flush migrates them
+    // to rows once, then future loads take the row path.
+    if (granularChunks_) {
+        adapter_->iterateChunks([&](std::string_view p, std::string_view id,
+                                    std::string_view chunkJson) {
+            auto it = entries_.find(std::string(p));
+            if (it == entries_.end()) return;  // orphan row; swept on next full snapshot
+            auto j = nlohmann::json::parse(chunkJson, nullptr, false);
+            if (j.is_discarded()) return;
+            ChunkMeta cm = chunkMetaFromJson(j);
+            chunkShadow_[std::string(p)][std::string(id)] = chunkFingerprint(cm);
+            it->second.chunks[std::string(id)] = cm;
+        });
+    }
 
     metaDirty_ = false;
 }
