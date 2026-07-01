@@ -5428,8 +5428,8 @@ val cache = MediaCache(CacheConfig(
 ```typescript
 // React Native / Capacitor (TypeScript)
 const cache = await MediaCache.create({ config: {
-  storageAdapterType: "sqlite",
-  indexAdapterType: "sqlite",
+  indexAdapterType: "sqlite",       // recommended: SQLite index, filesystem bytes
+  // storageAdapterType: "sqlite",  // demonstration only — see note below
 } });
 ```
 
@@ -5441,12 +5441,26 @@ final cache = await MediaCache.create(CacheConfig(
 ));
 ```
 
-The example's `SqliteIndexAdapter` is the well-suited half — one indexed row per
-entry, so a 1000-segment video updates **one row** instead of rewriting the
-index. `SqliteStorageAdapter` (bytes in a BLOB column) shows the storage contract;
-it loses the filesystem `mmap`/zero-copy + `installFile` fast paths (correctness
-is unaffected, but prefer it in **segmented** video mode, where each segment is
-one whole-row write). See the design notes for the trade-offs.
+**Which half is actually worth using?**
+
+- **Index → SQLite can be a genuine win for large caches.** `SqliteIndexAdapter`
+  keeps one indexed row per entry, so lookups stay `O(log n)` and a 1000-segment
+  video updates **one row** instead of rewriting a growing index file. Once you're
+  holding thousands of entries, that indexed, incremental-update path scales far
+  better than a flat-file index — this is the half we'd recommend reaching for.
+- **Storage → keep the default filesystem.** `SqliteStorageAdapter` (bytes in a
+  BLOB column) is provided **only to demonstrate** the storage contract — it's not
+  a recommended production backend. Stuffing media bytes into SQLite gives up the
+  filesystem store's `mmap`/zero-copy reads + `installFile` (adopt-in-place) fast
+  paths and adds DB overhead, with no real upside for opaque blobs. Prefer the
+  built-in filesystem storage (the default when you leave `storageAdapterType`
+  unset); the one niche where the SQLite storage half is defensible is **segmented**
+  video mode, where each segment is a single whole-row write. See the design notes
+  for the full trade-offs.
+
+In short: a common, sensible setup is `indexAdapterType: "sqlite"` **with the
+filesystem storage default** (as the Swift snippet above shows) — SQLite where its
+indexing pays off, the filesystem where raw byte throughput matters.
 
 > **Don't vendor SQLite — fetch it.** The example `#include`s `sqlite3.h` but the
 > amalgamation isn't committed. Run [`scripts/fetch_sqlite.sh`](scripts/fetch_sqlite.sh)
