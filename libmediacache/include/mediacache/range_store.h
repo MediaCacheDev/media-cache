@@ -266,18 +266,20 @@ public:
     void setMetadataStore(IMetadataStore* store) { metadataStore_ = store; }
 
     /**
-     * Inject a host-supplied raw-bytes backend (design §7.1 / §11.2). When set,
-     * all byte I/O (write/read/install/delete/assemble) routes through the
-     * adapter using physical keys RangeStore derives — sparse → `<key>`,
-     * segmented → `<key>#seg<N>` — instead of the inline filesystem path. The
-     * RangeMap coverage, segmentation and missing-range logic stay here. The
-     * default (`nullptr`) keeps the inline filesystem behaviour (mmap zero-copy
-     * reads, `rename(2)` installs), so existing callers are unchanged. A non-FS
-     * backend (e.g. SQLite) should be used with `Segmented` storage mode — see
-     * §11.4. Non-owning lifetime is shared via the `shared_ptr`.
+     * Replace the raw-bytes backend (design §7.1 / §11.2). `RangeStore` ALWAYS
+     * has an adapter — the constructor installs a {@link FilesystemStorageAdapter}
+     * default — and all byte I/O (write/read/install/delete/assemble) routes
+     * through it using physical keys RangeStore derives (sparse → `<key>`,
+     * segmented → `<key>#seg<N>`). The RangeMap coverage, segmentation and
+     * missing-range logic stay here. Injecting a custom adapter swaps out the FS
+     * default wholesale; the zero-copy mmap read path stays available to any
+     * adapter that advertises `caps().mmap` + a `filePath()`. A non-FS backend
+     * (e.g. SQLite) should be used with `Segmented` storage mode — see §11.4.
+     * Passing nullptr is ignored (the FS default is retained). Lifetime is shared
+     * via the `shared_ptr`.
      */
     void setStorageAdapter(std::shared_ptr<IStorageAdapter> adapter) {
-        storageAdapter_ = std::move(adapter);
+        if (adapter) storageAdapter_ = std::move(adapter);
     }
     bool hasStorageAdapter() const { return static_cast<bool>(storageAdapter_); }
 
@@ -292,7 +294,7 @@ private:
     StorageLayout layout_;
     IRangeIndexStore* indexStore_ = nullptr;  // non-owning; nullptr = file-per-key
     IMetadataStore* metadataStore_ = nullptr; // non-owning; nullptr = file-per-sidecar
-    std::shared_ptr<IStorageAdapter> storageAdapter_;  // nullptr = inline FS I/O
+    std::shared_ptr<IStorageAdapter> storageAdapter_;  // never null (FS default)
     mutable std::mutex mutex_;
     std::unordered_map<std::string, RangeMap> indices_;
     std::unordered_map<std::string, std::string> filenames_;  // key -> actual filename
@@ -307,6 +309,16 @@ private:
     /** On-disk temp path used to materialise a contiguous file from a non-FS
      *  storage adapter (assembleFile). Lives under `baseDir_/.assembled/`. */
     std::filesystem::path assembledPath(const std::string& key) const;
+    /** Physical key (`<key>` sparse / `<key>#seg<N>` segmented) → on-disk path,
+     *  applying the Mirror/Flat/Hashed layout + filename policy. This is the
+     *  `PathResolver` handed to the default FilesystemStorageAdapter. Never
+     *  existence-checks. Caller must hold `mutex_` (reads filenames_/segments). */
+    std::optional<std::filesystem::path> resolvePhysicalPath(std::string_view physKey) const;
+    /** Zero-copy fast path: mmap the whole object when the adapter advertises
+     *  `caps().mmap` and exposes an existing `filePath()` (sparse FS). Returns
+     *  nullopt otherwise (segmented / non-mmap backend), so the caller falls back
+     *  to `readViaAdapter`. Caller must hold `mutex_`. */
+    std::optional<MappedFile> mapWholeLocked(const std::string& key);
     /** Segment-file size for `key`, or 0 when the key is stored sparse.
      *  Caller must hold `mutex_`. */
     int64_t segmentSizeFor(const std::string& key) const;
@@ -314,11 +326,6 @@ private:
      *  Caller must hold `mutex_`. */
     std::filesystem::path segmentPath(const std::string& key,
                                       int64_t segIndex) const;
-    /** pread `[start,end)` of a segmented key into `dest` (spanning ≤N segment
-     *  files). Returns bytes read, or -1 on any IO miss. Caller must hold
-     *  `mutex_` and have verified coverage via the RangeMap. */
-    int64_t readSegmented(const std::string& key, int64_t segSize,
-                          int64_t start, int64_t end, uint8_t* dest) const;
     /** Read `[start,end)` for `key` via `storageAdapter_` (segmented across
      *  `<key>#seg<N>` or sparse `<key>`). Returns bytes read or -1. Caller must
      *  hold `mutex_`, have verified coverage, and have `storageAdapter_` set. */

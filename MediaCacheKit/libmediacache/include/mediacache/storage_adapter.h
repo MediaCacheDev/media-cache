@@ -6,6 +6,7 @@
 #include <string_view>
 #include <optional>
 #include <memory>
+#include <functional>
 #include <filesystem>
 
 namespace mediacache {
@@ -21,10 +22,13 @@ namespace mediacache {
  * implements four methods (plus optional fast paths) instead of re-deriving
  * range maps.
  *
- * The default — no adapter injected — keeps RangeStore's inline filesystem I/O
- * (mmap zero-copy reads, `rename(2)` installs), so existing behaviour is
- * unchanged. {@link FilesystemStorageAdapter} exposes that same FS behaviour
- * through this interface as a worked example / explicit opt-in.
+ * The default backend is {@link FilesystemStorageAdapter}: `RangeStore` always
+ * holds an `IStorageAdapter` (never null — same model as `CacheIndex` +
+ * `IIndexAdapter`), and constructs the FS one when the host injects nothing. It
+ * advertises `caps{mmap, installFile}` so the zero-copy mmap read path and the
+ * `rename(2)` install fast path are preserved — behaviour is byte-for-byte the
+ * pre-adapter inline code, just routed through the interface. A custom backend
+ * (SQLite, encrypted KV, …) replaces it wholesale via config.
  */
 struct IStorageAdapter {
     virtual ~IStorageAdapter() = default;
@@ -65,6 +69,45 @@ struct IStorageAdapter {
                                 bool /*move*/) {
         return -1;
     }
+};
+
+/**
+ * Default filesystem storage adapter — the byte-surface mirror of
+ * {@link FilesystemIndexAdapter}. Reproduces RangeStore's former inline
+ * filesystem I/O (mmap zero-copy reads via `filePath`, `rename(2)` installs)
+ * exactly, so injecting nothing keeps behaviour identical.
+ *
+ * It is a *dumb blob store keyed by a physical key*; the layout / filename /
+ * segmentation *policy* stays in `RangeStore`, which supplies a `PathResolver`
+ * mapping a physical key (`<key>` sparse, `<key>#seg<N>` segmented) to the
+ * on-disk path. This keeps the one place that knows the Mirror/Flat/Hashed
+ * layout (and the filename→path rule shared with the index/metadata sidecars)
+ * in `RangeStore`, while the byte mechanics live here behind the interface.
+ */
+class FilesystemStorageAdapter : public IStorageAdapter {
+public:
+    /// Maps a physical object key to its on-disk path. Returns nullopt only when
+    /// the key is unresolvable (never existence-checked — see `filePath`).
+    using PathResolver =
+        std::function<std::optional<std::filesystem::path>(std::string_view physKey)>;
+
+    /// @param resolver physical-key → path policy (owned by the caller's closure)
+    /// @param baseDir  storage root, used only for `totalBytes()` accounting
+    FilesystemStorageAdapter(PathResolver resolver, std::filesystem::path baseDir);
+
+    void writeAt(std::string_view key, int64_t off, const uint8_t* data, size_t n) override;
+    int64_t readAt(std::string_view key, int64_t off, int64_t len, uint8_t* dst) override;
+    int64_t size(std::string_view key) override;
+    void remove(std::string_view key) override;
+    int64_t totalBytes() override;
+    Caps caps() const override { return Caps{/*mmap=*/true, /*installFile=*/true}; }
+    std::optional<std::filesystem::path> filePath(std::string_view key) override;
+    int64_t installFile(std::string_view key, const std::filesystem::path& srcPath,
+                        bool move) override;
+
+private:
+    PathResolver resolve_;
+    std::filesystem::path baseDir_;
 };
 
 // ─── Custom storage-adapter factory registry ────────────────────────────────

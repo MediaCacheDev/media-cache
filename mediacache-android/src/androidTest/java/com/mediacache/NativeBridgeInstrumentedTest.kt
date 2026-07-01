@@ -42,7 +42,8 @@ class NativeBridgeInstrumentedTest {
             true, // includeQueryString
             0, "original", // layout=Mirror, defaultNaming=original (cross-platform defaults)
             null,
-            LongArray(0)  // no cache plugins
+            LongArray(0),  // no cache plugins
+            null, null, null, null  // storage/index adapter type + configJson (FS defaults)
         )
         assertTrue("createCacheWithHttp should return non-zero ptr", cachePtr != 0L)
     }
@@ -258,7 +259,8 @@ class NativeBridgeInstrumentedTest {
                 true, // includeQueryString
                 0, "original", // layout=Mirror, defaultNaming=original
                 null,
-                LongArray(0)
+                LongArray(0),
+                null, null, null, null  // storage/index adapter type + configJson (FS defaults)
             )
             assertTrue(ptr != 0L)
             NativeBridge.destroyCache(ptr)
@@ -313,7 +315,8 @@ class NativeBridgeInstrumentedTest {
             true, // includeQueryString
             0, "original", // layout=Mirror, defaultNaming=original
             null,
-            longArrayOf(0L, 0L, 0L)
+            longArrayOf(0L, 0L, 0L),
+            null, null, null, null  // storage/index adapter type + configJson (FS defaults)
         )
         assertTrue(ptr != 0L)
         NativeBridge.destroyCache(ptr)

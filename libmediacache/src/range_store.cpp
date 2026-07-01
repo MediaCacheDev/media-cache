@@ -5,6 +5,7 @@
 #include <sstream>
 #include <iomanip>
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 
 #ifdef _WIN32
@@ -206,6 +207,13 @@ static std::filesystem::path mirrorRelPath(const std::string& key,
 RangeStore::RangeStore(std::filesystem::path baseDir, StorageLayout layout)
     : baseDir_(std::move(baseDir)), layout_(layout) {
     mkdirs(baseDir_.string());
+    // Always-on adapter model (mirrors CacheIndex + IIndexAdapter): the default
+    // byte backend is the filesystem, exposed through IStorageAdapter. The
+    // layout/filename policy stays here and is handed to the adapter as a
+    // physical-key → path resolver; a custom backend swaps this out wholesale.
+    storageAdapter_ = std::make_shared<FilesystemStorageAdapter>(
+        [this](std::string_view physKey) { return resolvePhysicalPath(physKey); },
+        baseDir_);
 }
 
 RangeStore::RangeStore(std::filesystem::path baseDir)
@@ -224,6 +232,40 @@ std::string RangeStore::physSegKey(const std::string& key, int64_t segIndex) {
 
 std::filesystem::path RangeStore::assembledPath(const std::string& key) const {
     return baseDir_ / ".assembled" / (hashKey(key) + ".assembled");
+}
+
+std::optional<std::filesystem::path> RangeStore::resolvePhysicalPath(
+    std::string_view physKey) const {
+    // Reverse physSegKey: `<key>#seg<N>` → segment file; anything else → the
+    // sparse data file. Only treat the suffix as a segment index when it is
+    // exactly `#seg` followed by digits, so a key that legitimately contains
+    // `#seg…` (non-numeric) is not misread.
+    std::string pk(physKey);
+    auto pos = pk.rfind("#seg");
+    if (pos != std::string::npos && pos + 4 < pk.size()) {
+        bool allDigits = true;
+        for (size_t i = pos + 4; i < pk.size(); ++i) {
+            if (!std::isdigit(static_cast<unsigned char>(pk[i]))) {
+                allDigits = false;
+                break;
+            }
+        }
+        if (allDigits) {
+            std::string key = pk.substr(0, pos);
+            int64_t seg = std::stoll(pk.substr(pos + 4));
+            return segmentPath(key, seg);
+        }
+    }
+    return dataPath(pk);
+}
+
+std::optional<MappedFile> RangeStore::mapWholeLocked(const std::string& key) {
+    if (!storageAdapter_->caps().mmap) return std::nullopt;
+    auto fp = storageAdapter_->filePath(key);
+    if (!fp) return std::nullopt;
+    MappedFile mf(*fp);
+    if (!mf.valid()) return std::nullopt;
+    return mf;
 }
 
 int64_t RangeStore::readViaAdapter(const std::string& key, int64_t segSize,
@@ -330,28 +372,6 @@ std::filesystem::path RangeStore::segmentPath(const std::string& key,
     return p;
 }
 
-int64_t RangeStore::readSegmented(const std::string& key, int64_t segSize,
-                                  int64_t start, int64_t end,
-                                  uint8_t* dest) const {
-    int64_t off = start;
-    int64_t done = 0;
-    const int64_t want = end - start;
-    while (done < want) {
-        int64_t segIdx = off / segSize;
-        int64_t segBase = segIdx * segSize;
-        int64_t take = std::min(segBase + segSize - off, want - done);
-        auto sp = segmentPath(key, segIdx);
-        int fd = ::open(sp.c_str(), O_RDONLY);
-        if (fd < 0) return -1;
-        auto n = ::pread(fd, dest + done, static_cast<size_t>(take), off - segBase);
-        ::close(fd);
-        if (n < 0 || static_cast<int64_t>(n) != take) return -1;
-        off += take;
-        done += take;
-    }
-    return done;
-}
-
 void RangeStore::setStorageMode(const std::string& key, VideoStorageMode mode,
                                 int64_t segmentSize) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -379,37 +399,10 @@ void RangeStore::writeRange(const std::string& key, int64_t start,
 
     int64_t segSize = segmentSizeFor(key);
 
-    // Host storage backend (design §11.2): route bytes through the adapter using
-    // physical keys; the RangeMap coverage stays here. No filesystem paths.
-    if (storageAdapter_) {
-        if (segSize > 0) {
-            int64_t off = start;
-            const uint8_t* p = data;
-            size_t remaining = length;
-            while (remaining > 0) {
-                int64_t segIdx = off / segSize;
-                int64_t segBase = segIdx * segSize;
-                int64_t take = std::min(segBase + segSize - off,
-                                        static_cast<int64_t>(remaining));
-                storageAdapter_->writeAt(physSegKey(key, segIdx), off - segBase,
-                                         p, static_cast<size_t>(take));
-                off += take;
-                p += take;
-                remaining -= static_cast<size_t>(take);
-            }
-        } else {
-            storageAdapter_->writeAt(key, start, data, length);
-        }
-        indices_[key].add(start, start + static_cast<int64_t>(length));
-        return;
-    }
-
-    auto dir = keyDir(key);
-    if (!mkdirs(dir.string())) return;
-
+    // Route bytes through the storage adapter using physical keys; the RangeMap
+    // coverage stays here. The FS default resolves those keys back to on-disk
+    // paths (mmap/pwrite); a custom backend keeps them opaque.
     if (segSize > 0) {
-        // Segmented: fan the write across the segment files it spans, writing
-        // at the segment-local offset in each.
         int64_t off = start;
         const uint8_t* p = data;
         size_t remaining = length;
@@ -418,29 +411,15 @@ void RangeStore::writeRange(const std::string& key, int64_t start,
             int64_t segBase = segIdx * segSize;
             int64_t take = std::min(segBase + segSize - off,
                                     static_cast<int64_t>(remaining));
-            auto sp = segmentPath(key, segIdx);
-            int fd = ::open(sp.c_str(), O_WRONLY | O_CREAT, 0644);
-            if (fd < 0) return;
-            auto written = ::pwrite(fd, p, static_cast<size_t>(take), off - segBase);
-            ::close(fd);
-            if (written < 0 || static_cast<int64_t>(written) != take) return;
+            storageAdapter_->writeAt(physSegKey(key, segIdx), off - segBase,
+                                     p, static_cast<size_t>(take));
             off += take;
             p += take;
             remaining -= static_cast<size_t>(take);
         }
-        indices_[key].add(start, start + static_cast<int64_t>(length));
-        return;
+    } else {
+        storageAdapter_->writeAt(key, start, data, length);
     }
-
-    auto path = dataPath(key);
-
-    int fd = ::open(path.c_str(), O_WRONLY | O_CREAT, 0644);
-    if (fd < 0) return;
-
-    auto written = ::pwrite(fd, data, length, start);
-    ::close(fd);
-    if (written < 0 || static_cast<size_t>(written) != length) return;
-
     indices_[key].add(start, start + static_cast<int64_t>(length));
 }
 
@@ -469,86 +448,50 @@ int64_t RangeStore::installFile(const std::string& key,
 
     std::lock_guard<std::mutex> lock(mutex_);
 
-    // Host storage backend (design §11.2): use the adapter's installFile fast
-    // path when it advertises it; otherwise stream the source through writeAt.
-    if (storageAdapter_) {
-        indices_.erase(key);
-        int64_t installed = -1;
-        if (storageAdapter_->caps().installFile) {
-            installed = storageAdapter_->installFile(key, srcPath, move);
-        }
-        if (installed < 0) {
-            std::ifstream in(srcPath, std::ios::binary);
-            if (!in) return -1;
-            int64_t segSize = segmentSizeFor(key);
-            std::vector<uint8_t> buf(1 << 20);
-            int64_t off = 0;
-            while (in) {
-                in.read(reinterpret_cast<char*>(buf.data()),
-                        static_cast<std::streamsize>(buf.size()));
-                std::streamsize got = in.gcount();
-                if (got <= 0) break;
-                if (segSize > 0) {
-                    int64_t o = off;
-                    const uint8_t* p = buf.data();
-                    int64_t rem = static_cast<int64_t>(got);
-                    while (rem > 0) {
-                        int64_t segIdx = o / segSize;
-                        int64_t segBase = segIdx * segSize;
-                        int64_t take = std::min(segBase + segSize - o, rem);
-                        storageAdapter_->writeAt(physSegKey(key, segIdx), o - segBase,
-                                                 p, static_cast<size_t>(take));
-                        o += take;
-                        p += take;
-                        rem -= take;
-                    }
-                } else {
-                    storageAdapter_->writeAt(key, off, buf.data(),
-                                             static_cast<size_t>(got));
-                }
-                off += static_cast<int64_t>(got);
-            }
-            if (off != static_cast<int64_t>(fileSize)) return -1;
-            installed = static_cast<int64_t>(fileSize);
-            if (move) std::filesystem::remove(srcPath, ec);
-        }
-        indices_[key].add(0, installed);
-        return installed;
-    }
-
-    auto dir = keyDir(key);
-    if (!mkdirs(dir.string())) return -1;
-
-    auto destPath = dataPath(key);
-
-    // Same-key replace: drop any prior payload + range index. We do this
-    // unconditionally so a partial range from an earlier writeRange() can't
-    // mask the freshly installed file's range coverage.
-    std::filesystem::remove(destPath, ec);
+    // Use the adapter's installFile fast path when it advertises it (the FS
+    // default does — rename(2)); otherwise stream the source through writeAt.
     indices_.erase(key);
-
-    if (move) {
-        std::filesystem::rename(srcPath, destPath, ec);
-        if (ec) {
-            // EXDEV (cross-filesystem) is the common failure for rename(2);
-            // fall back to copy + unlink so the caller still gets move semantics.
-            ec.clear();
-            std::filesystem::copy_file(srcPath, destPath,
-                std::filesystem::copy_options::overwrite_existing, ec);
-            if (ec) return -1;
-            std::filesystem::remove(srcPath, ec);
-            // Source-removal failure is non-fatal — the file is in the cache;
-            // the caller may need to clean up the source separately, but the
-            // put itself succeeded.
-        }
-    } else {
-        std::filesystem::copy_file(srcPath, destPath,
-            std::filesystem::copy_options::overwrite_existing, ec);
-        if (ec) return -1;
+    int64_t installed = -1;
+    if (storageAdapter_->caps().installFile) {
+        installed = storageAdapter_->installFile(key, srcPath, move);
     }
-
-    indices_[key].add(0, static_cast<int64_t>(fileSize));
-    return static_cast<int64_t>(fileSize);
+    if (installed < 0) {
+        std::ifstream in(srcPath, std::ios::binary);
+        if (!in) return -1;
+        int64_t segSize = segmentSizeFor(key);
+        std::vector<uint8_t> buf(1 << 20);
+        int64_t off = 0;
+        while (in) {
+            in.read(reinterpret_cast<char*>(buf.data()),
+                    static_cast<std::streamsize>(buf.size()));
+            std::streamsize got = in.gcount();
+            if (got <= 0) break;
+            if (segSize > 0) {
+                int64_t o = off;
+                const uint8_t* p = buf.data();
+                int64_t rem = static_cast<int64_t>(got);
+                while (rem > 0) {
+                    int64_t segIdx = o / segSize;
+                    int64_t segBase = segIdx * segSize;
+                    int64_t take = std::min(segBase + segSize - o, rem);
+                    storageAdapter_->writeAt(physSegKey(key, segIdx), o - segBase,
+                                             p, static_cast<size_t>(take));
+                    o += take;
+                    p += take;
+                    rem -= take;
+                }
+            } else {
+                storageAdapter_->writeAt(key, off, buf.data(),
+                                         static_cast<size_t>(got));
+            }
+            off += static_cast<int64_t>(got);
+        }
+        if (off != static_cast<int64_t>(fileSize)) return -1;
+        installed = static_cast<int64_t>(fileSize);
+        if (move) std::filesystem::remove(srcPath, ec);
+    }
+    indices_[key].add(0, installed);
+    return installed;
 }
 
 std::optional<std::vector<uint8_t>> RangeStore::readRange(
@@ -562,30 +505,20 @@ std::optional<std::vector<uint8_t>> RangeStore::readRange(
         return std::nullopt;
 
     int64_t len = end - start;
-
     int64_t segSize = segmentSizeFor(key);
 
-    if (storageAdapter_) {
-        std::vector<uint8_t> out(static_cast<size_t>(len));
-        if (readViaAdapter(key, segSize, start, end, out.data()) != len)
-            return std::nullopt;
-        return out;
+    // Zero-copy fast path: mmap the whole object (sparse FS, or any backend that
+    // advertises caps().mmap + a filePath). Segmented / non-mmap backends fall
+    // through to the readAt-based copy path.
+    if (auto mf = mapWholeLocked(key)) {
+        if (static_cast<size_t>(start + len) > mf->size()) return std::nullopt;
+        return std::vector<uint8_t>(mf->data() + start, mf->data() + start + len);
     }
 
-    if (segSize > 0) {
-        std::vector<uint8_t> out(static_cast<size_t>(len));
-        if (readSegmented(key, segSize, start, end, out.data()) != len)
-            return std::nullopt;
-        return out;
-    }
-
-    auto path = dataPath(key);
-    MappedFile mf(path);
-    if (!mf.valid()) return std::nullopt;
-
-    if (static_cast<size_t>(start + len) > mf.size()) return std::nullopt;
-
-    return std::vector<uint8_t>(mf.data() + start, mf.data() + start + len);
+    std::vector<uint8_t> out(static_cast<size_t>(len));
+    if (readViaAdapter(key, segSize, start, end, out.data()) != len)
+        return std::nullopt;
+    return out;
 }
 
 int RangeStore::readRangeInto(const std::string& key, int64_t start, int64_t end,
@@ -603,29 +536,17 @@ int RangeStore::readRangeInto(const std::string& key, int64_t start, int64_t end
 
     int64_t segSize = segmentSizeFor(key);
 
-    if (storageAdapter_) {
-        if (readViaAdapter(key, segSize, start,
-                           start + static_cast<int64_t>(copyLen), dest)
-            != static_cast<int64_t>(copyLen))
-            return -1;
+    // Zero-copy fast path: memcpy straight out of the mmap'd whole object.
+    if (auto mf = mapWholeLocked(key)) {
+        if (static_cast<size_t>(start + len) > mf->size()) return -1;
+        std::memcpy(dest, mf->data() + start, copyLen);
         return static_cast<int>(copyLen);
     }
 
-    if (segSize > 0) {
-        if (readSegmented(key, segSize, start,
-                          start + static_cast<int64_t>(copyLen), dest)
-            != static_cast<int64_t>(copyLen))
-            return -1;
-        return static_cast<int>(copyLen);
-    }
-
-    auto path = dataPath(key);
-    MappedFile mf(path);
-    if (!mf.valid()) return -1;
-
-    if (static_cast<size_t>(start + len) > mf.size()) return -1;
-
-    std::memcpy(dest, mf.data() + start, copyLen);
+    if (readViaAdapter(key, segSize, start,
+                       start + static_cast<int64_t>(copyLen), dest)
+        != static_cast<int64_t>(copyLen))
+        return -1;
     return static_cast<int>(copyLen);
 }
 
@@ -643,57 +564,34 @@ RangeStore::PartialRead RangeStore::readAvailable(
 
     int64_t segSize = segmentSizeFor(key);
 
-    if (storageAdapter_) {
+    // Zero-copy fast path: copy each covered range straight from the mmap.
+    if (auto mf = mapWholeLocked(key)) {
         for (const auto& r : allRanges) {
             if (r.end <= start || r.start >= end) continue;
             int64_t overlapStart = std::max(r.start, start);
             int64_t overlapEnd = std::min(r.end, end);
-            size_t prev = result.data.size();
-            result.data.resize(prev + static_cast<size_t>(overlapEnd - overlapStart));
-            if (readViaAdapter(key, segSize, overlapStart, overlapEnd,
-                               result.data.data() + prev)
-                != overlapEnd - overlapStart) {
-                result.data.resize(prev);  // drop the partial read
-                continue;
-            }
+            if (static_cast<size_t>(overlapEnd) > mf->size()) continue;
+            result.data.insert(result.data.end(),
+                               mf->data() + overlapStart,
+                               mf->data() + overlapEnd);
             result.coveredRanges.push_back(ByteRange{overlapStart, overlapEnd});
         }
         return result;
     }
 
-    if (segSize > 0) {
-        for (const auto& r : allRanges) {
-            if (r.end <= start || r.start >= end) continue;
-            int64_t overlapStart = std::max(r.start, start);
-            int64_t overlapEnd = std::min(r.end, end);
-            size_t prev = result.data.size();
-            result.data.resize(prev + static_cast<size_t>(overlapEnd - overlapStart));
-            if (readSegmented(key, segSize, overlapStart, overlapEnd,
-                              result.data.data() + prev)
-                != overlapEnd - overlapStart) {
-                result.data.resize(prev);  // drop the partial read
-                continue;
-            }
-            result.coveredRanges.push_back(ByteRange{overlapStart, overlapEnd});
-        }
-        return result;
-    }
-
-    auto path = dataPath(key);
-    MappedFile mf(path);
-    if (!mf.valid()) return result;
-
+    // Segmented / non-mmap backend: pull each range through the adapter.
     for (const auto& r : allRanges) {
         if (r.end <= start || r.start >= end) continue;
-
         int64_t overlapStart = std::max(r.start, start);
         int64_t overlapEnd = std::min(r.end, end);
-
-        if (static_cast<size_t>(overlapEnd) > mf.size()) continue;
-
-        result.data.insert(result.data.end(),
-                           mf.data() + overlapStart,
-                           mf.data() + overlapEnd);
+        size_t prev = result.data.size();
+        result.data.resize(prev + static_cast<size_t>(overlapEnd - overlapStart));
+        if (readViaAdapter(key, segSize, overlapStart, overlapEnd,
+                           result.data.data() + prev)
+            != overlapEnd - overlapStart) {
+            result.data.resize(prev);  // drop the partial read
+            continue;
+        }
         result.coveredRanges.push_back(ByteRange{overlapStart, overlapEnd});
     }
 
@@ -733,91 +631,47 @@ std::optional<std::filesystem::path> RangeStore::assembleFile(
 
     int64_t segSize = segmentSizeFor(key);
 
-    // Host storage backend (design §11.2): prefer a real backing file when the
-    // adapter exposes one (FS-like); otherwise materialise a contiguous temp by
-    // reading the bytes back through the adapter so callers still get one file.
-    if (storageAdapter_) {
-        if (auto fp = storageAdapter_->filePath(key)) {
-            std::error_code ec;
-            if (std::filesystem::exists(*fp, ec)) return *fp;
-        }
-        auto assembled = assembledPath(key);
-        std::error_code ec;
-        bool fresh = !std::filesystem::exists(assembled, ec) ||
-                     std::filesystem::file_size(assembled, ec) !=
-                         static_cast<uintmax_t>(totalSize);
-        if (fresh) {
-            mkdirs(assembled.parent_path().string());
-            int out = ::open(assembled.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
-            if (out < 0) return std::nullopt;
-            int64_t chunk = segSize > 0 ? segSize : (1 << 20);
-            std::vector<uint8_t> buf(static_cast<size_t>(std::min<int64_t>(chunk, totalSize)));
-            int64_t off = 0;
-            bool ok = true;
-            while (off < totalSize) {
-                int64_t take = std::min<int64_t>(static_cast<int64_t>(buf.size()), totalSize - off);
-                if (readViaAdapter(key, segSize, off, off + take, buf.data()) != take) {
-                    ok = false;
-                    break;
-                }
-                if (::pwrite(out, buf.data(), static_cast<size_t>(take), off) != take) {
-                    ok = false;
-                    break;
-                }
-                off += take;
-            }
-            ::close(out);
-            if (!ok) {
-                std::filesystem::remove(assembled, ec);
-                return std::nullopt;
-            }
-        }
-        return assembled;
+    // Whole-object fast path: when the backend exposes a real contiguous file
+    // (sparse FS via caps().mmap + filePath) that file IS the assembly — hand it
+    // straight back for the core to mmap. Otherwise (segmented, or a non-mmap
+    // backend) materialise a contiguous temp under `.assembled/` by reading the
+    // bytes back through the adapter so callers still get one playable file.
+    if (storageAdapter_->caps().mmap) {
+        if (auto fp = storageAdapter_->filePath(key)) return *fp;
     }
 
-    if (segSize > 0) {
-        // Segmented entries have no single backing file. Stitch the segments
-        // into a sibling `<data>.assembled` once and hand that back — the
-        // download-tier (`assembleFile`) caller wants one playable file.
-        auto path = dataPath(key);
-        auto assembled = path;
-        assembled += ".assembled";
-        std::error_code ec;
-        bool fresh = !std::filesystem::exists(assembled, ec) ||
-                     std::filesystem::file_size(assembled, ec) !=
-                         static_cast<uintmax_t>(totalSize);
-        if (fresh) {
-            mkdirs(assembled.parent_path().string());
-            int out = ::open(assembled.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
-            if (out < 0) return std::nullopt;
-            std::vector<uint8_t> buf(static_cast<size_t>(std::min<int64_t>(segSize, totalSize)));
-            int64_t off = 0;
-            bool ok = true;
-            while (off < totalSize) {
-                int64_t take = std::min<int64_t>(static_cast<int64_t>(buf.size()), totalSize - off);
-                if (readSegmented(key, segSize, off, off + take, buf.data()) != take) {
-                    ok = false;
-                    break;
-                }
-                if (::pwrite(out, buf.data(), static_cast<size_t>(take), off) != take) {
-                    ok = false;
-                    break;
-                }
-                off += take;
+    auto assembled = assembledPath(key);
+    std::error_code ec;
+    bool fresh = !std::filesystem::exists(assembled, ec) ||
+                 std::filesystem::file_size(assembled, ec) !=
+                     static_cast<uintmax_t>(totalSize);
+    if (fresh) {
+        mkdirs(assembled.parent_path().string());
+        int out = ::open(assembled.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (out < 0) return std::nullopt;
+        int64_t chunk = segSize > 0 ? segSize : (1 << 20);
+        std::vector<uint8_t> buf(static_cast<size_t>(std::min<int64_t>(chunk, totalSize)));
+        int64_t off = 0;
+        bool ok = true;
+        while (off < totalSize) {
+            int64_t take = std::min<int64_t>(static_cast<int64_t>(buf.size()), totalSize - off);
+            if (readViaAdapter(key, segSize, off, off + take, buf.data()) != take) {
+                ok = false;
+                break;
             }
-            ::close(out);
-            if (!ok) {
-                std::filesystem::remove(assembled, ec);
-                return std::nullopt;
+            if (::pwrite(out, buf.data(), static_cast<size_t>(take), off) != take) {
+                ok = false;
+                break;
             }
+            off += take;
         }
-        return assembled;
+        ::close(out);
+        if (!ok) {
+            std::filesystem::remove(assembled, ec);
+            return std::nullopt;
+        }
     }
-
-    auto path = dataPath(key);
-    if (!std::filesystem::exists(path)) return std::nullopt;
-
-    return path;
+    return assembled;
 }
 
 void RangeStore::deleteAll(const std::string& key) {
@@ -825,40 +679,12 @@ void RangeStore::deleteAll(const std::string& key) {
 
     std::error_code ec;
 
-    // Host storage backend (design §11.2): remove the physical object(s) via the
-    // adapter instead of unlinking files; coverage routing is unchanged.
-    if (storageAdapter_) {
-        int64_t segSize = segmentSizeFor(key);
-        if (segSize > 0) {
-            auto rit = indices_.find(key);
-            if (rit != indices_.end()) {
-                int64_t lastEnd = 0;
-                for (const auto& r : rit->second.getAll()) lastEnd = std::max(lastEnd, r.end);
-                int64_t maxSeg = lastEnd > 0 ? (lastEnd - 1) / segSize : -1;
-                for (int64_t s = 0; s <= maxSeg; ++s) {
-                    storageAdapter_->remove(physSegKey(key, s));
-                }
-            }
-        } else {
-            storageAdapter_->remove(key);
-        }
-        std::filesystem::remove(assembledPath(key), ec);
-        segmentSizes_.erase(key);
-        indices_.erase(key);
-        filenames_.erase(key);
-        if (indexStore_) {
-            indexStore_->erase(key);
-        } else {
-            std::filesystem::remove(indexPath(key), ec);
-        }
-        return;
-    }
-
-    auto data = dataPath(key);
-    auto idx = indexPath(key);
-
-    // Segmented: remove every segment file backing the key. Derive the segment
-    // indices from the present ranges (covers exactly the files we created).
+    // Remove the physical object(s) via the adapter. For a segmented key that's
+    // each `<key>#seg<N>` object (indices derived from the present ranges — the
+    // exact files we created); for a sparse key it's `<key>`. The FS default
+    // resolves these to on-disk files and unlinks them; a custom backend deletes
+    // its own objects. Path/temp cleanup below is FS-only and a harmless no-op
+    // for non-FS backends (those paths never exist).
     int64_t segSize = segmentSizeFor(key);
     if (segSize > 0) {
         auto rit = indices_.find(key);
@@ -867,55 +693,61 @@ void RangeStore::deleteAll(const std::string& key) {
             for (const auto& r : rit->second.getAll()) lastEnd = std::max(lastEnd, r.end);
             int64_t maxSeg = lastEnd > 0 ? (lastEnd - 1) / segSize : -1;
             for (int64_t s = 0; s <= maxSeg; ++s) {
-                std::filesystem::remove(segmentPath(key, s), ec);
+                storageAdapter_->remove(physSegKey(key, s));
             }
         }
-        // Also drop a stitched assembly artefact if one was ever produced.
-        auto assembled = data;
-        assembled += ".assembled";
-        std::filesystem::remove(assembled, ec);
-    }
-    segmentSizes_.erase(key);
-
-    indices_.erase(key);
-    filenames_.erase(key);
-
-    std::filesystem::remove(data, ec);
-    if (indexStore_) {
-        indexStore_->erase(key);
     } else {
-        std::filesystem::remove(idx, ec);
+        storageAdapter_->remove(key);
     }
 
-    // For `Hashed` layout, each entry owns its own dir — clean it up so
-    // empty hashed dirs don't accumulate on disk. For `Mirror` and `Flat`
-    // we MUST NOT touch `keyDir` because it may contain siblings:
+    // Drop any materialised assembly temp (both the current `.assembled/` path
+    // and the legacy `<data>.assembled` sibling from older builds).
+    std::filesystem::remove(assembledPath(key), ec);
+    {
+        auto legacyAssembled = dataPath(key);
+        legacyAssembled += ".assembled";
+        std::filesystem::remove(legacyAssembled, ec);
+    }
+
+    // For `Hashed` layout each entry owns its own dir — clean it up so empty
+    // hashed dirs don't accumulate. MUST run before filenames_.erase (keyDir is
+    // filename-independent for Hashed, but keep the order tidy). For `Mirror`
+    // and `Flat` we MUST NOT touch keyDir — it may hold siblings:
     //   - Mirror:  `team1/img1.png` and `team1/img2.png` share `team1/`.
     //   - Flat:    every entry shares `baseDir_`.
     if (layout_ == StorageLayout::Hashed) {
         std::filesystem::remove_all(keyDir(key), ec);
+    }
+
+    segmentSizes_.erase(key);
+    indices_.erase(key);
+    filenames_.erase(key);
+    if (indexStore_) {
+        indexStore_->erase(key);
+    } else {
+        std::filesystem::remove(indexPath(key), ec);
     }
 }
 
 void RangeStore::deleteAllData() {
     std::lock_guard<std::mutex> lock(mutex_);
 
-    // Host storage backend (design §11.2): the adapter has no bulk-wipe in its
-    // contract, so remove each known object (segment-aware) before clearing the
-    // in-memory coverage. Filesystem temps under baseDir_ are still swept.
-    if (storageAdapter_) {
-        for (const auto& [key, rm] : indices_) {
-            int64_t segSize = segmentSizeFor(key);
-            if (segSize > 0) {
-                int64_t lastEnd = 0;
-                for (const auto& r : rm.getAll()) lastEnd = std::max(lastEnd, r.end);
-                int64_t maxSeg = lastEnd > 0 ? (lastEnd - 1) / segSize : -1;
-                for (int64_t s = 0; s <= maxSeg; ++s) {
-                    storageAdapter_->remove(physSegKey(key, s));
-                }
-            } else {
-                storageAdapter_->remove(key);
+    // The adapter has no bulk-wipe in its contract, so remove each known object
+    // (segment-aware) through it before clearing the in-memory coverage. For the
+    // FS default this unlinks the data/segment files; the directory sweep below
+    // then clears any FS temps/empty dirs (and is a harmless no-op of leftover
+    // scratch for a non-FS backend, whose bytes already went via remove()).
+    for (const auto& [key, rm] : indices_) {
+        int64_t segSize = segmentSizeFor(key);
+        if (segSize > 0) {
+            int64_t lastEnd = 0;
+            for (const auto& r : rm.getAll()) lastEnd = std::max(lastEnd, r.end);
+            int64_t maxSeg = lastEnd > 0 ? (lastEnd - 1) / segSize : -1;
+            for (int64_t s = 0; s <= maxSeg; ++s) {
+                storageAdapter_->remove(physSegKey(key, s));
             }
+        } else {
+            storageAdapter_->remove(key);
         }
     }
 
@@ -938,29 +770,12 @@ void RangeStore::deleteRange(const std::string& key, int64_t start, int64_t end)
     int64_t segSize = segmentSizeFor(key);
     if (segSize <= 0) return;  // Sparse: index-only (legacy behaviour).
 
-    // Host storage backend (design §11.2): reclaim now-empty segment objects via
-    // the adapter (same "no present bytes left" rule as the filesystem path).
-    if (storageAdapter_) {
-        int64_t firstSegA = start / segSize;
-        int64_t lastSegA = (end - 1) / segSize;
-        for (int64_t s = firstSegA; s <= lastSegA; ++s) {
-            int64_t segStart = s * segSize;
-            int64_t segEnd = segStart + segSize;
-            auto gaps = rm.getMissing(segStart, segEnd);
-            int64_t gapBytes = 0;
-            for (const auto& g : gaps) gapBytes += g.end - g.start;
-            if (gapBytes == segEnd - segStart) {
-                storageAdapter_->remove(physSegKey(key, s));
-            }
-        }
-        return;
-    }
-
-    // Segmented: unlink any segment file that no longer holds *any* present
-    // bytes after the removal — that's real disk reclaim. A segment that still
-    // overlaps a surviving range is kept (partial-eviction case). Using
-    // "no present bytes left" rather than "fully covered by [start,end)"
-    // correctly handles the trailing partial segment and unaligned ranges.
+    // Segmented: reclaim any segment object that no longer holds *any* present
+    // bytes after the removal — real disk reclaim via the adapter. A segment
+    // that still overlaps a surviving range is kept (partial-eviction case).
+    // Using "no present bytes left" rather than "fully covered by [start,end)"
+    // correctly handles the trailing partial segment and unaligned ranges. The
+    // FS default resolves each physSegKey to its file and unlinks it.
     int64_t firstSeg = start / segSize;
     int64_t lastSeg = (end - 1) / segSize;
     for (int64_t s = firstSeg; s <= lastSeg; ++s) {
@@ -970,8 +785,7 @@ void RangeStore::deleteRange(const std::string& key, int64_t start, int64_t end)
         int64_t gapBytes = 0;
         for (const auto& g : gaps) gapBytes += g.end - g.start;
         if (gapBytes == segEnd - segStart) {
-            std::error_code ec;
-            std::filesystem::remove(segmentPath(key, s), ec);
+            storageAdapter_->remove(physSegKey(key, s));
         }
     }
 }
@@ -979,12 +793,12 @@ void RangeStore::deleteRange(const std::string& key, int64_t start, int64_t end)
 void RangeStore::setFilename(const std::string& key, const std::string& filename) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (filename.empty()) return;
-    // Host storage backend keys by the logical key, not a filesystem path, so a
-    // filename is pure metadata here — record it without moving any bytes.
-    if (storageAdapter_) {
-        filenames_[key] = filename;
-        return;
-    }
+    // The filename feeds the FS layout, so for the filesystem default the data
+    // file's path changes with it — move the existing payload to the new path.
+    // For a logical-key backend (SQLite/custom) `dataPath` is a phantom FS path
+    // that never exists, so the move short-circuits at the existence check below
+    // and only the in-memory filename record is updated. Either way this stays a
+    // best-effort metadata pump (a failed move degrades to a re-fetchable miss).
     auto oldPath = dataPath(key);
     filenames_[key] = filename;
     auto newPath = dataPath(key);
@@ -1023,15 +837,16 @@ std::string RangeStore::getFilename(const std::string& key) const {
 
 std::filesystem::path RangeStore::getFilePath(const std::string& key) const {
     std::lock_guard<std::mutex> lock(mutex_);
-    // Host storage backend: return the adapter's own backing file when it has
-    // one (FS-like, caps.mmap); otherwise the materialised assembly temp (a
-    // non-FS backend should use Segmented mode, where this path is unused —
-    // §11.4). Falls back to the inline filesystem path when no adapter is set.
-    if (storageAdapter_) {
-        if (auto fp = storageAdapter_->filePath(key)) return *fp;
-        return assembledPath(key);
+    // Path-based backend (FS default, caps.mmap): the object's would-be on-disk
+    // path. Deliberately NOT existence-checked — callers (e.g. strategy engine)
+    // probe this for the sparse data file before the first write, and expect the
+    // deterministic `<layout>/<filename>` path. A non-mmap backend (segmented /
+    // opaque store, §11.4) has no single file, so hand back the materialised
+    // assembly temp instead.
+    if (storageAdapter_->caps().mmap) {
+        if (auto p = resolvePhysicalPath(key)) return *p;
     }
-    return dataPath(key);
+    return assembledPath(key);
 }
 
 std::filesystem::path RangeStore::metadataPath(const std::string& key,
