@@ -5444,10 +5444,13 @@ final cache = await MediaCache.create(CacheConfig(
 **Which half is actually worth using?**
 
 - **Index → SQLite can be a genuine win for large caches.** `SqliteIndexAdapter`
-  keeps one indexed row per entry, so lookups stay `O(log n)` and a 1000-segment
-  video updates **one row** instead of rewriting a growing index file. Once you're
-  holding thousands of entries, that indexed, incremental-update path scales far
-  better than a flat-file index — this is the half we'd recommend reaching for.
+  keeps one indexed row per entry, so lookups stay `O(log n)`. It also implements
+  **tier-2 `granularChunks`**, so a 1000-segment video stores each segment as its
+  own `chunks` row and a coverage change rewrites **only the changed chunk rows**
+  — not a growing per-video index blob (which would be O(segments²) over a full
+  download). Once you're holding thousands of entries, that indexed,
+  incremental-update path scales far better than a flat-file index — this is the
+  half we'd recommend reaching for.
 - **Storage → keep the default filesystem.** `SqliteStorageAdapter` (bytes in a
   BLOB column) is provided **only to demonstrate** the storage contract — it's not
   a recommended production backend. Stuffing media bytes into SQLite gives up the
@@ -5528,6 +5531,18 @@ An `IIndexAdapter` is the same shape — implement `getEntry` / `putEntry` /
 your adapter just moves opaque record strings) and register with
 `registerIndexAdapterFactory(...)`. Then select it from any host language:
 
+> **Optional tier-2 (`granularChunks`).** A granular backend (SQLite / any
+> row-store) can additionally implement `putChunk` / `removeChunk` /
+> `removeChunks` / `iterateChunks` and advertise `caps().granularChunks = true`.
+> The core then stores each HLS/DASH segment as **its own row** and rewrites only
+> the chunks that actually changed on each flush (an O(changed) shadow-diff),
+> instead of packing the whole chunk table into the parent record and rewriting
+> it per segment (O(segments²) over a download). These methods are **additive and
+> default to no-ops**, so a tier-0/1 adapter that ignores them keeps working
+> unchanged; the core only calls them when the capability is declared. The
+> [SQLite example](tester-plugins/sqlite_adapters_example.cpp) implements them
+> against a `chunks(parent, id, record)` table.
+
 ```typescript
 storageAdapterType: "encrypted-fs",
 storageAdapterConfig: { keyId: "k1" }
@@ -5547,6 +5562,45 @@ plugin — the factory's `__attribute__((constructor))` runs when the binary loa
 > Register **before** the cache is created. `__attribute__((constructor))` covers
 > this once the library is loaded; on Android make sure the app's adapter `.so` is
 > `System.loadLibrary`'d during startup (as the tester apps do for plugins).
+
+---
+
+## Cache maintenance & reconciliation
+
+The in-memory index is the runtime source of truth — `load()` only hydrates it
+(cheap, no O(n) disk probes at startup). Two mechanisms keep the index and the
+bytes on disk honest over time.
+
+### Lazy self-heal on access (native)
+
+A cache **hit whose blob was deleted out from under the index** (an OS cache
+purge, a manual file delete) no longer serves a broken result or silently keeps a
+phantom entry. On access the strategy engine hydrates the key's coverage, and if a
+**non-composite** entry that *claims* data has its blob **confirmed gone**, it
+drops the entry and refetches — so `has()` / stats stay truthful and the next read
+repairs itself. The check is deliberately conservative: it prunes only when the
+data is *provably* absent (a whole-file filesystem backend whose file is missing),
+never for composite videos or backends whose bytes it can't cheaply verify, so it
+**never deletes recoverable data**.
+
+### `sync()` — orphan reconciliation
+
+`cache.sync()` reconciles the index against disk. The native engine is:
+
+- **Composite/range-aware** — HLS/DASH/streamed videos are verified against their
+  RangeStore coverage, not a single blob at `entry.key`, so a valid multi-file
+  video is never mistaken for an orphan.
+- **Restart-safe** — coverage is hydrated before judging, so a freshly-restarted
+  process doesn't false-positive valid entries.
+- **Truthful about size** — `cachedBytes` is repaired from disk-measured bytes.
+- **Precise about orphan GC** — with `removeOrphanedFiles`, the Hashed storage
+  layout reclaims data directories owned by no live entry (even non-empty ones);
+  other layouts fall back to a conservative empty-dir sweep.
+
+Drive it automatically via the [`sync` config](#configuration-reference)
+(`onStartup`, `periodic` + `intervalMs`, `removeOrphanedFiles`) — both wired
+natively — or call `cache.sync()` on demand. It emits `cacheSyncOrphaned` per orphan and
+`cacheSyncCompleted` when done.
 
 ---
 
