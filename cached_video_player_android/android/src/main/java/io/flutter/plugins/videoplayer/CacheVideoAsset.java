@@ -16,6 +16,7 @@ import com.mediacache.CacheDataSourceFactory;
 import com.mediacache.CacheStrategy;
 import com.mediacache.GetOptions;
 import com.mediacache.MediaCache;
+import com.mediacache.StreamingSessionOptions;
 import com.mediacache.VideoDownloadMode;
 import com.mediacache.VideoMemberDataSourceFactory;
 import com.mediacache.VideoMemberStoreConfig;
@@ -78,15 +79,28 @@ final class CacheVideoAsset extends VideoAsset {
                 streamOptions != null ? streamOptions.getHeaders() : Collections.emptyMap();
             Boolean iqs = streamOptions != null ? streamOptions.getIncludeQueryString() : null;
             boolean includeQuery = iqs == null ? true : iqs;
+            // Trailing args mirror the Kotlin data class's parent-entry request
+            // defaults (ttl/tags/pinned/priority/credentials/version/
+            // ignoreServerHeaders/retry) — Java can't use Kotlin default args, so
+            // every param is passed; `null`/empty/false = "inherit".
             VideoMemberStoreConfig config = new VideoMemberStoreConfig(
-                cs, null, null, null, headers, includeQuery, null, 0L, adaptiveFormat, null);
+                cs, null, null, null, headers, includeQuery, null, 0L, adaptiveFormat, null,
+                null, Collections.<String>emptyList(), false, null, null, null, null, null);
             videoMemberDsFactory =
                 MediaCache.videoMemberDataSourceFactoryFromPtr(cachePtr, config);
             return new DefaultMediaSourceFactory(videoMemberDsFactory);
         }
 
+        // The factory now takes a StreamingSessionOptions (per-session bundle),
+        // not a bare GetOptions. Wrap the per-request options; the streaming-only
+        // knobs (prefetch/fetchAhead/videoStorageMode) stay unset = cache default,
+        // matching the pre-refactor behaviour on the Flutter path.
+        StreamingSessionOptions sessionOptions = streamOptions == null
+            ? null
+            : new StreamingSessionOptions(
+                streamOptions, strategy, 0L, 0L, 0L, null, evictionGranularity);
         dsFactory = new CacheDataSourceFactory(
-            cachePtr, strategy, cs, streamOptions, evictionGranularity);
+            cachePtr, strategy, cs, sessionOptions, evictionGranularity);
         return new ProgressiveMediaSource.Factory(dsFactory);
     }
 

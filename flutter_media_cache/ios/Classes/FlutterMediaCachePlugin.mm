@@ -816,14 +816,20 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             mediacache::MemberFetchOptions opts;
             opts.range = vmsRange(llArg(args, @"rangeStart"), llArg(args, @"rangeEnd"));
             dispatch_async(self.workQueue, ^{
-                @try {
-                    auto bytes = (*boxed)->fetchThrough(url, kind, opts);
-                    NSData *d = [NSData dataWithBytes:bytes.data() length:bytes.size()];
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        result([FlutterStandardTypedData typedDataWithBytes:d]);
-                    });
-                } @catch (NSException *ex) {
-                    dispatch_async(dispatch_get_main_queue(), ^{ result(nil); });
+                // Objective-C++ forbids mixing an ObjC @catch and a C++ catch on
+                // the same @try, so nest them: the outer C++ try/catch(...) swallows
+                // the VideoMemberException fetchThrough throws on a soft-miss; the
+                // inner @catch stays as defensive cover for any ObjC exception.
+                try {
+                    @try {
+                        auto bytes = (*boxed)->fetchThrough(url, kind, opts);
+                        NSData *d = [NSData dataWithBytes:bytes.data() length:bytes.size()];
+                        dispatch_async(dispatch_get_main_queue(), ^{
+                            result([FlutterStandardTypedData typedDataWithBytes:d]);
+                        });
+                    } @catch (NSException *ex) {
+                        dispatch_async(dispatch_get_main_queue(), ^{ result(nil); });
+                    }
                 } catch (...) {
                     dispatch_async(dispatch_get_main_queue(), ^{ result(nil); });
                 }
@@ -869,17 +875,22 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                     break;
             }
             dispatch_async(self.workQueue, ^{
-                @try {
-                    auto r = cache->warmVideoSection(**boxed, url, fromSec, toSec,
-                                                     sel);
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        result(@{@"membersWarmed": @(r.membersWarmed),
-                                 @"membersFailed": @(r.membersFailed)});
-                    });
-                } @catch (NSException *ex) {
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        result(@{@"membersWarmed": @0, @"membersFailed": @0});
-                    });
+                // Nested try/@try: Objective-C++ can't mix a C++ catch and an ObjC
+                // @catch on one @try. Outer C++ catch(...) swallows any core
+                // exception from warmVideoSection; inner @catch covers ObjC.
+                try {
+                    @try {
+                        auto r = cache->warmVideoSection(**boxed, url, fromSec, toSec,
+                                                         sel);
+                        dispatch_async(dispatch_get_main_queue(), ^{
+                            result(@{@"membersWarmed": @(r.membersWarmed),
+                                     @"membersFailed": @(r.membersFailed)});
+                        });
+                    } @catch (NSException *ex) {
+                        dispatch_async(dispatch_get_main_queue(), ^{
+                            result(@{@"membersWarmed": @0, @"membersFailed": @0});
+                        });
+                    }
                 } catch (...) {
                     dispatch_async(dispatch_get_main_queue(), ^{
                         result(@{@"membersWarmed": @0, @"membersFailed": @0});

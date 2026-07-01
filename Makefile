@@ -800,10 +800,17 @@ install-test-app-flutter: publish-local-pub
 		rm -rf test-app-flutter/.dart_tool/package_config.json; \
 	fi
 	@# Drop pub's cached tarballs for our four packages so it can't
-	@# serve stale bytes (pub stores under
-	@# ~/.pub-cache/hosted/localhost%3A4000/<pkg>-<ver>/).
+	@# serve stale bytes. pub stores each hosted registry under a
+	@# percent-encoded host dir — but the exact encoding is pub-version
+	@# specific (older: `localhost%3A4000`, newer: `localhost%584000`),
+	@# so we glob `localhost*` instead of hardcoding one. We ALSO purge
+	@# the sibling `hosted-hashes/<host>/<pkg>-<ver>.sha256` cache; if it
+	@# survives, pub trusts the extracted dir by hash and skips the
+	@# re-download even after we wipe the tarball. (A stale glob here is
+	@# exactly why the Flutter e2e silently built against old bytes.)
 	@for pkg in flutter_media_cache flutter_cached_video_player cached_video_player_android cached_video_player_avfoundation; do \
-		rm -rf "$$HOME/.pub-cache/hosted/localhost%3A4000/$${pkg}"-*; \
+		rm -rf "$$HOME/.pub-cache/hosted/"localhost*"/$${pkg}"-* 2>/dev/null || true; \
+		rm -f "$$HOME/.pub-cache/hosted-hashes/"localhost*"/$${pkg}"-*.sha256 2>/dev/null || true; \
 	done
 	@cd test-app-flutter && PUB_HOSTED_URL=http://localhost:4000 flutter pub get
 	@echo "✅ test-app-flutter installed (unpub @ http://localhost:4000):"
