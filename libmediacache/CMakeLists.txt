@@ -56,6 +56,7 @@ set(MC_SOURCES
     src/media_cache.cpp
     src/mediacache_capi.cpp
     src/retry_policy_json.cpp
+    src/config_json.cpp
 )
 
 if(MC_BUILD_SHARED)
@@ -145,6 +146,7 @@ if(MC_BUILD_TESTS)
         tests/test_download_progress.cpp
         tests/test_download_status_gate.cpp
         tests/test_adapters.cpp
+        tests/test_config_json.cpp
     )
 
     # Optionally compile the tester-plugins SQLite example + the fetched

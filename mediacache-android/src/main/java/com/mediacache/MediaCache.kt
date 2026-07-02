@@ -1855,52 +1855,79 @@ class MediaCache private constructor(nativePtr: Long) {
                 config.plugins.forEachIndexed { i, p -> arr[i] = p.createNativeHandle() }
             }
 
-            val ptr = NativeBridge.createCacheWithHttp(
-                config.basePath, config.maxSizeBytes,
-                config.defaultStrategy.value, config.defaultTTL ?: -1L,
-                config.maxConcurrentDownloads, config.cleanupIntervalMs,
-                if (config.debug) 1 else 0,
-                if (config.ignoreServerHeaders) 1 else 0,
-                OkHttpExecutor(),
-                retryConfig?.toJsonString(),
-                connPtr,
-                builtIn?.nativeType ?: 2,
-                builtIn?.decayHalfLifeMs ?: 604_800_000,
-                builtIn?.sizeWeight ?: 0.0,
-                builtIn?.ageWeight ?: 0.0,
-                customHandle,
-                if (config.proactiveSweep.enabled) 1 else 0,
-                config.proactiveSweep.targetPercent,
-                config.proactiveSweep.intervalHours,
-                if (config.idleCacheDecay.enabled) 1 else 0,
-                config.idleCacheDecay.halfLifeDays,
-                config.idleCacheDecay.minBudgetBytes,
-                config.idleCacheDecay.sweepIntervalHours,
-                if (config.videoChunking.enabled) 1 else 0,
-                config.videoChunking.chunkSizeBytes,
-                config.videoChunking.defaultEvictionGranularity,
-                config.videoChunking.defaultStorageMode,
-                config.videoChunking.segmentSizeBytes,
-                config.videoPrefetch.prefetchBytes,
-                config.videoPrefetch.prefetchSeconds,
-                config.videoPrefetch.fetchAheadSeconds,
-                when (config.videoPrefetch.downloadMode) {
+            // Serialise the plain-data + factory fields of CacheConfig into the
+            // canonical JSON the shared C++ parser understands (iOS/Android
+            // parity). In-process objects that JSON can't carry — a custom
+            // native eviction policy, cache-plugin handles, the OkHttp executor,
+            // the connectivity observer, and the signed-URL resolver — are passed
+            // out-of-band and injected native-side. When a custom native policy
+            // is supplied we OMIT the eviction keys so the native override wins.
+            val cfgJson = JSONObject().apply {
+                put("basePath", config.basePath)
+                put("maxSizeBytes", config.maxSizeBytes)
+                put("defaultStrategy", config.defaultStrategy.value)
+                put("defaultTTL", config.defaultTTL ?: -1L)
+                put("maxConcurrentDownloads", config.maxConcurrentDownloads)
+                put("cleanupIntervalMs", config.cleanupIntervalMs)
+                put("debug", config.debug)
+                put("ignoreServerHeaders", config.ignoreServerHeaders)
+                put("includeQueryString", config.includeQueryString)
+                put("layout", config.layout.lowercase())
+                put("defaultNaming", config.defaultNaming)
+                retryConfig?.toJsonString()?.let { put("retryConfigJson", it) }
+                if (builtIn != null) {
+                    put("evictionPolicy", builtIn.type)
+                    put("decayHalfLifeMs", builtIn.decayHalfLifeMs)
+                    put("sizeWeight", builtIn.sizeWeight)
+                    put("ageWeight", builtIn.ageWeight)
+                }
+                if (config.proactiveSweep.enabled) {
+                    put("proactiveSweepEnabled", true)
+                    put("proactiveSweepTargetPct", config.proactiveSweep.targetPercent)
+                    put("proactiveSweepIntervalHours", config.proactiveSweep.intervalHours)
+                }
+                if (config.idleCacheDecay.enabled) {
+                    put("idleDecayEnabled", true)
+                    put("idleDecayHalfLifeDays", config.idleCacheDecay.halfLifeDays)
+                    put("idleDecayMinBudgetBytes", config.idleCacheDecay.minBudgetBytes)
+                    put("idleDecaySweepIntervalHours", config.idleCacheDecay.sweepIntervalHours)
+                }
+                if (config.videoChunking.enabled) {
+                    put("videoChunkingEnabled", true)
+                    put("videoChunkSizeBytes", config.videoChunking.chunkSizeBytes)
+                    put("videoChunkDefaultEvictionGranularity",
+                        config.videoChunking.defaultEvictionGranularity)
+                }
+                put("videoDefaultStorageMode", config.videoChunking.defaultStorageMode)
+                put("videoSegmentSizeBytes", config.videoChunking.segmentSizeBytes)
+                put("videoPrefetchBytes", config.videoPrefetch.prefetchBytes)
+                put("videoPrefetchSeconds", config.videoPrefetch.prefetchSeconds)
+                put("videoFetchAheadSeconds", config.videoPrefetch.fetchAheadSeconds)
+                put("videoDefaultDownloadMode", when (config.videoPrefetch.downloadMode) {
                     VideoDownloadMode.FULL -> 1
                     VideoDownloadMode.PROGRESSIVE -> 0
-                },
-                config.includeQueryString,
-                when (config.layout.lowercase()) {
-                    "flat" -> 1
-                    "hashed" -> 2
-                    else -> 0
-                },
-                config.defaultNaming,
-                config.resolveSignedUrl,
+                })
+                config.storageAdapterType?.takeIf { it.isNotBlank() }?.let {
+                    put("storageAdapterType", it)
+                    config.storageAdapterConfig?.let { m ->
+                        put("storageAdapterConfigJson", JSONObject(m).toString())
+                    }
+                }
+                config.indexAdapterType?.takeIf { it.isNotBlank() }?.let {
+                    put("indexAdapterType", it)
+                    config.indexAdapterConfig?.let { m ->
+                        put("indexAdapterConfigJson", JSONObject(m).toString())
+                    }
+                }
+            }
+
+            val ptr = NativeBridge.createCacheFromJson(
+                cfgJson.toString(),
+                OkHttpExecutor(),
+                connPtr,
+                customHandle,
                 pluginHandles,
-                config.storageAdapterType?.takeIf { it.isNotBlank() },
-                config.storageAdapterConfig?.let { JSONObject(it).toString() },
-                config.indexAdapterType?.takeIf { it.isNotBlank() },
-                config.indexAdapterConfig?.let { JSONObject(it).toString() }
+                config.resolveSignedUrl
             )
             pendingData[ptr] = Pair(connPtr, config.defaultStrategy.value)
             return ptr

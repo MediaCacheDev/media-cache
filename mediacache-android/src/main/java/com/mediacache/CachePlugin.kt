@@ -77,7 +77,7 @@ class NativeCustomCachePlugin(
      * Returns `0L` if no factory is registered for this type.
      *
      * Ownership of the returned handle transfers to native code when passed
-     * via `CacheConfig.plugins` → `NativeBridge.createCacheWithHttp`.
+     * via `CacheConfig.plugins` → `NativeBridge.createCacheFromJson`.
      */
     internal fun createNativeHandle(): Long {
         if (config.isEmpty()) return NativeBridge.createCachePluginFromFactory(type)

@@ -598,234 +598,38 @@ RCT_EXPORT_METHOD(create:(NSDictionary *)config
                 basePath = resolveBasePath(name, location);
             }
 
-            mediacache::MediaCacheConfig cfg;
-            cfg.basePath = basePath.UTF8String;
-            cfg.maxCacheSize = config[@"maxSizeBytes"] ? [config[@"maxSizeBytes"] longLongValue] : 500LL * 1024 * 1024;
-
+            // SDK-owns-AND-creates model (Android parity, purest form): the
+            // module no longer hand-builds a `MediaCacheConfig` in ObjC++. It
+            // forwards the JS config (already a JSON-shaped dict) — with the
+            // resolved basePath injected — to MediaCacheKit, which parses it via
+            // the single shared C++ parser (`parseMediaCacheConfigJson`), creates
+            // the platform HTTP client + connectivity observer, and OWNS the C++
+            // cache. Every consumer (JSI fast path, imperative calls, player)
+            // borrows `kit.cppHandle`. The cache-level signed-URL resolver was
+            // never set here (RN signs per VideoMemberStore), so pass nil.
             int strategyInt = config[@"defaultStrategy"] ? [config[@"defaultStrategy"] intValue] : 0;
-            cfg.defaultStrategy = static_cast<mediacache::CacheStrategy>(strategyInt);
 
-            cfg.defaultTTL = config[@"defaultTTL"] ? [config[@"defaultTTL"] longLongValue] : -1;
-            if (config[@"maxConcurrentDownloads"]) {
-                int v = [config[@"maxConcurrentDownloads"] intValue];
-                if (v > 0) cfg.maxConcurrentDownloads = v;
+            NSMutableDictionary *cfgDict = [config mutableCopy];
+            cfgDict[@"basePath"] = basePath;
+            NSError *jsonErr = nil;
+            NSData *jsonData = [NSJSONSerialization dataWithJSONObject:cfgDict
+                                                              options:0
+                                                                error:&jsonErr];
+            if (!jsonData) {
+                reject(@"CREATE_ERROR",
+                       jsonErr.localizedDescription ?: @"config is not JSON-serializable", nil);
+                return;
             }
-            if (config[@"cleanupIntervalMs"]) {
-                int64_t v = [config[@"cleanupIntervalMs"] longLongValue];
-                if (v > 0) cfg.cleanupIntervalMs = v;
+            NSString *configJSON = [[NSString alloc] initWithData:jsonData
+                                                         encoding:NSUTF8StringEncoding];
+
+            MCKitCache *kit = [[MCKitCache alloc] initWithConfigJSON:configJSON
+                                                    defaultStrategy:static_cast<int32_t>(strategyInt)];
+            if (!kit) {
+                reject(@"CREATE_ERROR", @"invalid cache config", nil);
+                return;
             }
-            cfg.debug = config[@"debug"] ? [config[@"debug"] boolValue] : false;
-            cfg.ignoreServerHeaders = config[@"ignoreServerHeaders"] ? [config[@"ignoreServerHeaders"] boolValue] : false;
-            cfg.includeQueryString = config[@"includeQueryString"] ? [config[@"includeQueryString"] boolValue] : true;
-
-            // Storage layout — string from JS maps to the C++ enum.
-            // Falls back to Mirror (the new default) when absent / unknown
-            // so older JS callers transparently pick up the new shape.
-            NSString* layoutStr = config[@"layout"] ?: @"mirror";
-            if ([layoutStr isEqualToString:@"flat"]) cfg.layout = mediacache::StorageLayout::Flat;
-            else if ([layoutStr isEqualToString:@"hashed"]) cfg.layout = mediacache::StorageLayout::Hashed;
-            else cfg.layout = mediacache::StorageLayout::Mirror;
-
-            NSString* defaultNamingStr = config[@"defaultNaming"];
-            if (defaultNamingStr.length > 0) {
-                cfg.defaultNaming = std::string([defaultNamingStr UTF8String]);
-            }
-
-            cfg.http = mediacache::createURLSessionHttp();
-
-            // Eviction policy
-            {
-                mediacache::DecayConfig dc;
-                int64_t halfLife = config[@"decayHalfLifeMs"] ? [config[@"decayHalfLifeMs"] longLongValue] : 0;
-                if (halfLife > 0) dc.decayHalfLifeMs = halfLife;
-                dc.sizeWeight = config[@"sizeWeight"] ? [config[@"sizeWeight"] doubleValue] : 0.0;
-                dc.ageWeight = config[@"ageWeight"] ? [config[@"ageWeight"] doubleValue] : 0.0;
-
-                std::string policyName;
-                mediacache::ScalarConfig policyConfig;
-
-                id epRaw = config[@"evictionPolicy"];
-                if ([epRaw isKindOfClass:[NSDictionary class]]) {
-                    NSDictionary *epDict = (NSDictionary *)epRaw;
-                    policyName = epDict[@"type"] ? [epDict[@"type"] UTF8String] : "decay";
-                    for (NSString *key in epDict) {
-                        if ([key isEqualToString:@"type"]) continue;
-                        id val = epDict[key];
-                        if ([val isKindOfClass:[NSString class]]) {
-                            policyConfig[[key UTF8String]] = std::string([(NSString *)val UTF8String]);
-                        } else if (val == (id)kCFBooleanTrue) {
-                            policyConfig[[key UTF8String]] = true;
-                        } else if (val == (id)kCFBooleanFalse) {
-                            policyConfig[[key UTF8String]] = false;
-                        } else if ([val isKindOfClass:[NSNumber class]]) {
-                            NSNumber *num = (NSNumber *)val;
-                            const char *t = num.objCType;
-                            if (t[0] == 'f' || t[0] == 'd') {
-                                policyConfig[[key UTF8String]] = [num doubleValue];
-                            } else {
-                                policyConfig[[key UTF8String]] = static_cast<int64_t>([num longLongValue]);
-                            }
-                        }
-                    }
-                    if (policyName == "decay") {
-                        if (policyConfig.count("decayHalfLifeMs")) dc.decayHalfLifeMs = mediacache::configInt(policyConfig, "decayHalfLifeMs", dc.decayHalfLifeMs);
-                        if (policyConfig.count("sizeWeight")) dc.sizeWeight = mediacache::configDouble(policyConfig, "sizeWeight", dc.sizeWeight);
-                        if (policyConfig.count("ageWeight")) dc.ageWeight = mediacache::configDouble(policyConfig, "ageWeight", dc.ageWeight);
-                    }
-                } else {
-                    NSString *policyStr = [epRaw isKindOfClass:[NSString class]] ? (NSString *)epRaw : nil;
-                    policyName = policyStr ? [policyStr UTF8String] : "decay";
-                }
-
-                if (policyName == "lru") {
-                    cfg.evictionPolicy = mediacache::createEvictionPolicy(mediacache::EvictionPolicyType::LRU, dc);
-                } else if (policyName == "lfu") {
-                    cfg.evictionPolicy = mediacache::createEvictionPolicy(mediacache::EvictionPolicyType::LFU, dc);
-                } else if (policyName == "decay") {
-                    cfg.evictionPolicy = mediacache::createEvictionPolicy(mediacache::EvictionPolicyType::Decay, dc);
-                } else {
-                    auto custom = mediacache::createEvictionPolicyFromFactory(policyName, policyConfig);
-                    cfg.evictionPolicy = custom ? custom : mediacache::createEvictionPolicy(mediacache::EvictionPolicyType::Decay, dc);
-                }
-            }
-
-            // Proactive sweep
-            if ([config[@"proactiveSweepEnabled"] boolValue]) {
-                cfg.proactiveSweep.enabled = true;
-                double pct = config[@"proactiveSweepTargetPct"] ? [config[@"proactiveSweepTargetPct"] doubleValue] : 0;
-                if (pct > 0) cfg.proactiveSweep.targetPercent = pct;
-                double hrs = config[@"proactiveSweepIntervalHours"] ? [config[@"proactiveSweepIntervalHours"] doubleValue] : 0;
-                if (hrs > 0) cfg.proactiveSweep.intervalHours = hrs;
-            }
-
-            // Idle cache decay
-            if ([config[@"idleDecayEnabled"] boolValue]) {
-                cfg.idleCacheDecay.enabled = true;
-                double days = config[@"idleDecayHalfLifeDays"] ? [config[@"idleDecayHalfLifeDays"] doubleValue] : 0;
-                if (days > 0) cfg.idleCacheDecay.halfLifeDays = days;
-                cfg.idleCacheDecay.minBudgetBytes = config[@"idleDecayMinBudgetBytes"]
-                    ? [config[@"idleDecayMinBudgetBytes"] longLongValue] : 0;
-                double sweepHrs = config[@"idleDecaySweepIntervalHours"] ? [config[@"idleDecaySweepIntervalHours"] doubleValue] : 0;
-                if (sweepHrs > 0) cfg.idleCacheDecay.sweepIntervalHours = sweepHrs;
-            }
-
-            // Cache plugins (native C++ implementations registered via
-            // `mediacache::registerCachePluginFactory(...)` in app code).
-            // Only the factory type name + scalar config cross the JS bridge;
-            // plugin hook execution stays entirely in C++.
-            {
-                id pluginsRaw = config[@"plugins"];
-                if ([pluginsRaw isKindOfClass:[NSArray class]]) {
-                    NSArray *pluginsArr = (NSArray *)pluginsRaw;
-                    for (id pEntry in pluginsArr) {
-                        if (![pEntry isKindOfClass:[NSDictionary class]]) continue;
-                        NSDictionary *pDict = (NSDictionary *)pEntry;
-                        id typeVal = pDict[@"type"];
-                        if (![typeVal isKindOfClass:[NSString class]]) continue;
-                        std::string typeName = [(NSString *)typeVal UTF8String];
-                        if (typeName.empty()) continue;
-                        mediacache::ScalarConfig pCfg;
-                        for (NSString *key in pDict) {
-                            if ([key isEqualToString:@"type"]) continue;
-                            id val = pDict[key];
-                            if ([val isKindOfClass:[NSString class]]) {
-                                pCfg[[key UTF8String]] = std::string([(NSString *)val UTF8String]);
-                            } else if (val == (id)kCFBooleanTrue) {
-                                pCfg[[key UTF8String]] = true;
-                            } else if (val == (id)kCFBooleanFalse) {
-                                pCfg[[key UTF8String]] = false;
-                            } else if ([val isKindOfClass:[NSNumber class]]) {
-                                NSNumber *num = (NSNumber *)val;
-                                const char *t = num.objCType;
-                                if (t[0] == 'f' || t[0] == 'd') {
-                                    pCfg[[key UTF8String]] = [num doubleValue];
-                                } else {
-                                    pCfg[[key UTF8String]] = static_cast<int64_t>([num longLongValue]);
-                                }
-                            }
-                        }
-                        auto plugin = mediacache::createCachePluginFromFactory(typeName, pCfg);
-                        if (plugin) cfg.plugins.push_back(std::move(plugin));
-                    }
-                }
-            }
-
-            // Pluggable storage/index backends (design §11). A type name +
-            // scalar JSON map cross the bridge; the core injects basePath and
-            // builds the adapter ("sqlite" or an app-registered C++ factory).
-            {
-                NSString *sType = config[@"storageAdapterType"];
-                if ([sType isKindOfClass:[NSString class]] && sType.length > 0) {
-                    cfg.storageAdapterType = [sType UTF8String];
-                    NSString *sCfg = config[@"storageAdapterConfigJson"];
-                    cfg.storageAdapterConfig = mediacache::scalarConfigFromJson(
-                        [sCfg isKindOfClass:[NSString class]] ? [sCfg UTF8String] : "");
-                }
-                NSString *iType = config[@"indexAdapterType"];
-                if ([iType isKindOfClass:[NSString class]] && iType.length > 0) {
-                    cfg.indexAdapterType = [iType UTF8String];
-                    NSString *iCfg = config[@"indexAdapterConfigJson"];
-                    cfg.indexAdapterConfig = mediacache::scalarConfigFromJson(
-                        [iCfg isKindOfClass:[NSString class]] ? [iCfg UTF8String] : "");
-                }
-            }
-
-            // Retry policy (JSON string from JS; shallow-merged into cache defaults)
-            {
-                NSString *retryJson = config[@"retryConfigJson"];
-                if ([retryJson isKindOfClass:[NSString class]] && retryJson.length > 0) {
-                    mediacache::parseRetryPolicyJson(
-                        std::string_view([retryJson UTF8String], retryJson.length),
-                        cfg.retryPolicy);
-                }
-            }
-
-            // Connectivity observer — wired whenever the transport lane may wait.
-            if (cfg.retryPolicy.retryOnReconnect) {
-                cfg.connectivity = std::make_shared<mediacache::ConnectivityObserver>();
-            }
-
-            // Video chunking
-            if ([config[@"videoChunkingEnabled"] boolValue]) {
-                cfg.videoChunking.enabled = true;
-                int64_t cs = [config[@"videoChunkSizeBytes"] longLongValue];
-                if (cs > 0) cfg.videoChunking.chunkSizeBytes = cs;
-                if (config[@"videoChunkDefaultEvictionGranularity"]) {
-                    cfg.videoChunking.defaultEvictionGranularity =
-                        [config[@"videoChunkDefaultEvictionGranularity"] UTF8String];
-                }
-            }
-            {
-                NSString *vsm = config[@"videoDefaultStorageMode"];
-                if ([vsm isKindOfClass:[NSString class]] && vsm.length > 0)
-                    cfg.videoChunking.defaultStorageMode = [vsm UTF8String];
-                int64_t segSz = [config[@"videoSegmentSizeBytes"] longLongValue];
-                if (segSz > 0) cfg.videoChunking.segmentSizeBytes = segSz;
-            }
-
-            // Cache-level video prefetch defaults. Per-session options override
-            // these (resolved in makeStreamingSession). fetchAheadSeconds is in
-            // SECONDS; the C++ core works in ms.
-            {
-                cfg.videoPrefetch.prefetchBytes = [config[@"videoPrefetchBytes"] longLongValue];
-                cfg.videoPrefetch.prefetchSeconds = [config[@"videoPrefetchSeconds"] longLongValue];
-                int64_t fas = [config[@"videoFetchAheadSeconds"] longLongValue];
-                if (fas > 0) cfg.videoPrefetch.bufferAheadMs = fas * 1000;
-                NSString *dm = config[@"videoDefaultDownloadMode"];
-                cfg.videoPrefetch.downloadMode =
-                    ([dm isKindOfClass:[NSString class]] && [dm isEqualToString:@"full"])
-                        ? mediacache::DownloadMode::Full
-                        : mediacache::DownloadMode::Progressive;
-            }
-
-            auto* cache = new mediacache::MediaCache(cfg);
             int instanceId = self->_nextInstanceId++;
-            // SDK-owns model (Android parity): transfer ownership of the C++ cache
-            // to a MediaCacheKit facade. The module keeps its rich ObjC++ config
-            // logic above, but MediaCacheKit now owns the handle; every consumer
-            // (JSI fast path, imperative calls, player) borrows `kit.cppHandle`.
-            MCKitCache *kit = [[MCKitCache alloc] initWithAdoptingHandle:cache
-                                                        defaultStrategy:static_cast<int32_t>(cfg.defaultStrategy)];
             self->_instances[@(instanceId)] = kit;
             sSharedInstances[@(instanceId)] = kit;
             self->_listenerIds[@(instanceId)] = [NSMutableArray new];
@@ -836,7 +640,8 @@ RCT_EXPORT_METHOD(create:(NSDictionary *)config
             // `await MediaCache.create(...)` can hit the JSI host fn
             // without racing against an unregistered id. Paired with
             // `unregisterCache` in `destroyInstance:` below.
-            mediacache::rn::InstanceRegistry::registerCache(instanceId, cache);
+            mediacache::rn::InstanceRegistry::registerCache(
+                instanceId, (mediacache::MediaCache*)[kit cppHandle]);
             resolve(@(instanceId));
         } @catch (NSException *exception) {
             reject(@"CREATE_ERROR", exception.reason, nil);

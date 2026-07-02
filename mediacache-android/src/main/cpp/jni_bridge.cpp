@@ -7,6 +7,7 @@
 #include <mediacache/event_emitter.h>
 #include <mediacache/retry_policy.h>
 #include <mediacache/retry_policy_json.h>
+#include <mediacache/config_json.h>
 #include "platform_http_okhttp.h"
 #include <nlohmann/json.hpp>
 #include <string>
@@ -45,130 +46,50 @@ static mediacache::SignedUrlResult callJavaResolver(JavaVM* jvm, jobject resolve
 extern "C" {
 
 JNIEXPORT jlong JNICALL
-Java_com_mediacache_NativeBridge_createCacheWithHttp(
-        JNIEnv* env, jobject, jstring basePath, jlong maxSizeBytes,
-        jint defaultStrategy, jlong defaultTTL,
-        jint maxConcurrentDownloads, jlong cleanupIntervalMs,
-        jint debug, jint ignoreServerHeaders, jobject httpExecutor,
-        jstring retryConfigJson, jlong connectivityPtr,
-        jint evictionPolicy, jlong decayHalfLifeMs,
-        jdouble sizeWeight, jdouble ageWeight,
-        jlong customEvictionPolicyPtr,
-        jint proactiveSweepEnabled, jdouble proactiveSweepTargetPct,
-        jdouble proactiveSweepIntervalHours,
-        jint idleDecayEnabled, jdouble idleDecayHalfLifeDays,
-        jlong idleDecayMinBudgetBytes, jdouble idleDecaySweepIntervalHours,
-        jint videoChunkingEnabled, jlong videoChunkSizeBytes,
-        jstring videoChunkDefaultEvictionGranularity,
-        jstring videoDefaultStorageMode, jlong videoSegmentSizeBytes,
-        jlong videoPrefetchBytes, jlong videoPrefetchSeconds,
-        jlong videoFetchAheadSeconds, jint videoDefaultDownloadMode,
-        jboolean includeQueryString,
-        jint layout,
-        jstring defaultNaming,
-        jobject configResolver,
-        jlongArray cachePluginPtrs,
-        jstring storageAdapterType, jstring storageAdapterConfigJson,
-        jstring indexAdapterType, jstring indexAdapterConfigJson) {
+Java_com_mediacache_NativeBridge_createCacheFromJson(
+        JNIEnv* env, jobject, jstring configJson, jobject httpExecutor,
+        jlong connectivityPtr, jlong customEvictionPolicyPtr,
+        jlongArray cachePluginPtrs, jobject configResolver) {
     JavaVM* jvm = nullptr;
     env->GetJavaVM(&jvm);
+
+    // Single shared parser (iOS/Android parity) fills all plain-data + factory
+    // fields. The Kotlin bridge serialises its CacheConfig to this JSON; the
+    // platform/in-process concerns below are injected afterwards because they
+    // can't be expressed as JSON (a live HTTP client, a connectivity observer
+    // pointer, in-process eviction/plugin objects, and a JS resolver callback).
     mediacache::MediaCacheConfig config;
-    config.basePath = jstringToString(env, basePath);
-    if (maxSizeBytes > 0) config.maxCacheSize = maxSizeBytes;
-    config.defaultStrategy = static_cast<mediacache::CacheStrategy>(defaultStrategy);
-    config.defaultTTL = defaultTTL;
-    if (maxConcurrentDownloads > 0) config.maxConcurrentDownloads = maxConcurrentDownloads;
-    if (cleanupIntervalMs > 0) config.cleanupIntervalMs = cleanupIntervalMs;
-    config.debug = debug != 0;
-    config.ignoreServerHeaders = ignoreServerHeaders != 0;
-    config.http = std::shared_ptr<mediacache::PlatformHttp>(
-        new mediacache::OkHttpPlatformHttp(jvm, httpExecutor));
-    if (retryConfigJson) {
-        auto s = jstringToString(env, retryConfigJson);
-        if (!s.empty()) {
-            mediacache::parseRetryPolicyJson(std::string_view(s), config.retryPolicy);
+    {
+        std::string js = jstringToString(env, configJson);
+        std::string err;
+        if (!mediacache::parseMediaCacheConfigJson(js, config, &err)) {
+            LOGE("createCacheFromJson: invalid config JSON: %s", err.c_str());
+            return 0;
         }
     }
+
+    // Platform HTTP (OkHttp) — always native, never crosses as JSON.
+    config.http = std::shared_ptr<mediacache::PlatformHttp>(
+        new mediacache::OkHttpPlatformHttp(jvm, httpExecutor));
+
     if (connectivityPtr != 0) {
         auto* obs = reinterpret_cast<mediacache::ConnectivityObserver*>(connectivityPtr);
-        config.connectivity = std::shared_ptr<mediacache::ConnectivityObserver>(obs, [](mediacache::ConnectivityObserver*){});
+        config.connectivity = std::shared_ptr<mediacache::ConnectivityObserver>(
+            obs, [](mediacache::ConnectivityObserver*){});
     }
+
+    // In-process eviction OBJECT override (a Kotlin/native custom policy the
+    // host built in-process). Wins over any factory/built-in the parser set
+    // from the JSON (the Kotlin side omits the eviction keys in that case).
     if (customEvictionPolicyPtr != 0) {
         auto* sp = reinterpret_cast<std::shared_ptr<mediacache::IEvictionPolicy>*>(customEvictionPolicyPtr);
         config.evictionPolicy = *sp;
         delete sp;
-    } else {
-        mediacache::EvictionPolicyType ptype;
-        switch (evictionPolicy) {
-            case 0:  ptype = mediacache::EvictionPolicyType::LRU; break;
-            case 1:  ptype = mediacache::EvictionPolicyType::LFU; break;
-            case 2:  ptype = mediacache::EvictionPolicyType::Decay; break;
-            default: ptype = mediacache::EvictionPolicyType::Decay; break;
-        }
-        mediacache::DecayConfig dc;
-        if (decayHalfLifeMs > 0) dc.decayHalfLifeMs = decayHalfLifeMs;
-        dc.sizeWeight = sizeWeight;
-        dc.ageWeight = ageWeight;
-        config.evictionPolicy = mediacache::createEvictionPolicy(ptype, dc);
     }
-    if (proactiveSweepEnabled) {
-        config.proactiveSweep.enabled = true;
-        if (proactiveSweepTargetPct > 0) config.proactiveSweep.targetPercent = proactiveSweepTargetPct;
-        if (proactiveSweepIntervalHours > 0) config.proactiveSweep.intervalHours = proactiveSweepIntervalHours;
-    }
-    if (idleDecayEnabled) {
-        config.idleCacheDecay.enabled = true;
-        if (idleDecayHalfLifeDays > 0) config.idleCacheDecay.halfLifeDays = idleDecayHalfLifeDays;
-        config.idleCacheDecay.minBudgetBytes = idleDecayMinBudgetBytes;
-        if (idleDecaySweepIntervalHours > 0) config.idleCacheDecay.sweepIntervalHours = idleDecaySweepIntervalHours;
-    }
-    if (videoChunkingEnabled) {
-        config.videoChunking.enabled = true;
-        if (videoChunkSizeBytes > 0) config.videoChunking.chunkSizeBytes = videoChunkSizeBytes;
-        if (videoChunkDefaultEvictionGranularity) {
-            config.videoChunking.defaultEvictionGranularity =
-                jstringToString(env, videoChunkDefaultEvictionGranularity);
-        }
-    }
-    if (videoDefaultStorageMode) {
-        auto m = jstringToString(env, videoDefaultStorageMode);
-        if (!m.empty()) config.videoChunking.defaultStorageMode = m;
-    }
-    if (videoSegmentSizeBytes > 0) {
-        config.videoChunking.segmentSizeBytes = videoSegmentSizeBytes;
-    }
-    // Cache-level video prefetch defaults. Per-session StreamingSessionOptions
-    // override these; makeStreamingSession() resolves the fallback. The public
-    // fetch-ahead unit is seconds; the C++ core works in ms.
-    config.videoPrefetch.prefetchBytes = videoPrefetchBytes;
-    config.videoPrefetch.prefetchSeconds = videoPrefetchSeconds;
-    if (videoFetchAheadSeconds > 0) {
-        config.videoPrefetch.bufferAheadMs = videoFetchAheadSeconds * 1000;
-    }
-    config.videoPrefetch.downloadMode = (videoDefaultDownloadMode == 1)
-        ? mediacache::DownloadMode::Full
-        : mediacache::DownloadMode::Progressive;
-    config.includeQueryString = includeQueryString;
-    switch (layout) {
-        case 1: config.layout = mediacache::StorageLayout::Flat; break;
-        case 2: config.layout = mediacache::StorageLayout::Hashed; break;
-        case 0:
-        default: config.layout = mediacache::StorageLayout::Mirror; break;
-    }
-    if (defaultNaming) {
-        auto s = jstringToString(env, defaultNaming);
-        if (!s.empty()) config.defaultNaming = std::move(s);
-    }
-    if (configResolver) {
-        jobject globalResolver = env->NewGlobalRef(configResolver);
-        config.resolveSignedUrl = [jvm, globalResolver](const std::string& key) -> mediacache::SignedUrlResult {
-            return callJavaResolver(jvm, globalResolver, key);
-        };
-    }
-    // Consume cache plugin handles (ownership transferred from Kotlin).
-    // Each non-zero entry is a heap-allocated shared_ptr<CachePlugin>* obtained
-    // from createCachePluginFromFactory(...). Zero entries are silently skipped
-    // (factory was unregistered, etc.).
+
+    // In-process cache-plugin OBJECTS (ownership transferred from Kotlin). Each
+    // non-zero entry is a heap-allocated shared_ptr<CachePlugin>*; zero entries
+    // are skipped. These are appended to whatever the parser resolved.
     if (cachePluginPtrs) {
         jsize len = env->GetArrayLength(cachePluginPtrs);
         if (len > 0) {
@@ -182,25 +103,14 @@ Java_com_mediacache_NativeBridge_createCacheWithHttp(
             }
         }
     }
-    // Pluggable storage/index backends (design §11). Bytes never cross the JNI
-    // bridge: the host only names a factory and passes a small scalar JSON map,
-    // and the core injects basePath before instantiating the adapter.
-    if (storageAdapterType) {
-        auto t = jstringToString(env, storageAdapterType);
-        if (!t.empty()) {
-            config.storageAdapterType = std::move(t);
-            config.storageAdapterConfig = mediacache::scalarConfigFromJson(
-                jstringToString(env, storageAdapterConfigJson));
-        }
+
+    if (configResolver) {
+        jobject globalResolver = env->NewGlobalRef(configResolver);
+        config.resolveSignedUrl = [jvm, globalResolver](const std::string& key) -> mediacache::SignedUrlResult {
+            return callJavaResolver(jvm, globalResolver, key);
+        };
     }
-    if (indexAdapterType) {
-        auto t = jstringToString(env, indexAdapterType);
-        if (!t.empty()) {
-            config.indexAdapterType = std::move(t);
-            config.indexAdapterConfig = mediacache::scalarConfigFromJson(
-                jstringToString(env, indexAdapterConfigJson));
-        }
-    }
+
     auto* cache = new mediacache::MediaCache(config);
     return reinterpret_cast<jlong>(cache);
 }

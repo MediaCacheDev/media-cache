@@ -1,0 +1,321 @@
+#include <gtest/gtest.h>
+
+#include "mediacache/config_json.h"
+#include "mediacache/eviction_policy.h"
+#include "mediacache/cache_plugin.h"
+
+using namespace mediacache;
+
+// ── Empty / malformed handling ──────────────────────────────────────────────
+
+TEST(ConfigJson, EmptyStringIsNoOpSuccess) {
+    MediaCacheConfig cfg;
+    const MediaCacheConfig defaults;  // struct defaults
+    std::string err = "untouched";
+    EXPECT_TRUE(parseMediaCacheConfigJson("", cfg, &err));
+    EXPECT_EQ(err, "untouched");
+    EXPECT_EQ(cfg.maxCacheSize, defaults.maxCacheSize);
+    EXPECT_EQ(cfg.includeQueryString, defaults.includeQueryString);
+    EXPECT_EQ(cfg.layout, defaults.layout);
+    // No eviction policy set by a no-op parse (caller/core supplies the default).
+    EXPECT_EQ(cfg.evictionPolicy, nullptr);
+}
+
+TEST(ConfigJson, WhitespaceIsNoOpSuccess) {
+    MediaCacheConfig cfg;
+    EXPECT_TRUE(parseMediaCacheConfigJson("   \n\t ", cfg, nullptr));
+    EXPECT_EQ(cfg.evictionPolicy, nullptr);
+}
+
+TEST(ConfigJson, EmptyObjectSucceedsAndDefaultsEviction) {
+    MediaCacheConfig cfg;
+    std::string err;
+    EXPECT_TRUE(parseMediaCacheConfigJson("{}", cfg, &err));
+    EXPECT_TRUE(err.empty());
+    // An empty object still runs the eviction path (bridges always set one).
+    ASSERT_NE(cfg.evictionPolicy, nullptr);
+    EXPECT_EQ(cfg.evictionPolicy->type(), "decay");
+}
+
+TEST(ConfigJson, MalformedReturnsFalse) {
+    MediaCacheConfig cfg;
+    std::string err;
+    EXPECT_FALSE(parseMediaCacheConfigJson("{ not json", cfg, &err));
+    EXPECT_FALSE(err.empty());
+}
+
+TEST(ConfigJson, NonObjectReturnsFalse) {
+    MediaCacheConfig cfg;
+    EXPECT_FALSE(parseMediaCacheConfigJson("[1,2,3]", cfg, nullptr));
+    EXPECT_FALSE(parseMediaCacheConfigJson("42", cfg, nullptr));
+}
+
+// ── Core scalars ────────────────────────────────────────────────────────────
+
+TEST(ConfigJson, CoreScalars) {
+    MediaCacheConfig cfg;
+    const char* j = R"({
+        "basePath": "/tmp/mc",
+        "maxSizeBytes": 12345678,
+        "defaultStrategy": 2,
+        "defaultTTL": 60,
+        "maxConcurrentDownloads": 4,
+        "cleanupIntervalMs": 999,
+        "debug": true,
+        "ignoreServerHeaders": true,
+        "includeQueryString": false,
+        "layout": "hashed",
+        "defaultNaming": "uuid"
+    })";
+    ASSERT_TRUE(parseMediaCacheConfigJson(j, cfg, nullptr));
+    EXPECT_EQ(cfg.basePath, "/tmp/mc");
+    EXPECT_EQ(cfg.maxCacheSize, 12345678);
+    EXPECT_EQ(cfg.defaultStrategy, CacheStrategy::StaleWhileRevalidate);
+    EXPECT_EQ(cfg.defaultTTL, 60);
+    EXPECT_EQ(cfg.maxConcurrentDownloads, 4);
+    EXPECT_EQ(cfg.cleanupIntervalMs, 999);
+    EXPECT_TRUE(cfg.debug);
+    EXPECT_TRUE(cfg.ignoreServerHeaders);
+    EXPECT_FALSE(cfg.includeQueryString);
+    EXPECT_EQ(cfg.layout, StorageLayout::Hashed);
+    EXPECT_EQ(cfg.defaultNaming, "uuid");
+}
+
+TEST(ConfigJson, NumbersAcceptedAsIntOrDouble) {
+    MediaCacheConfig cfg;
+    // JS routinely sends integral values as JSON doubles.
+    ASSERT_TRUE(parseMediaCacheConfigJson(
+        R"({"maxSizeBytes": 2048.0, "cleanupIntervalMs": 1000.0})", cfg, nullptr));
+    EXPECT_EQ(cfg.maxCacheSize, 2048);
+    EXPECT_EQ(cfg.cleanupIntervalMs, 1000);
+}
+
+TEST(ConfigJson, BoolAcceptedAsZeroOne) {
+    MediaCacheConfig cfg;
+    ASSERT_TRUE(parseMediaCacheConfigJson(
+        R"({"debug": 1, "includeQueryString": 0})", cfg, nullptr));
+    EXPECT_TRUE(cfg.debug);
+    EXPECT_FALSE(cfg.includeQueryString);
+}
+
+TEST(ConfigJson, GuardsPreserveDefaults) {
+    MediaCacheConfig cfg;
+    const MediaCacheConfig defaults;
+    // Zero / negative guarded fields must NOT clobber defaults.
+    ASSERT_TRUE(parseMediaCacheConfigJson(
+        R"({"maxSizeBytes": 0, "maxConcurrentDownloads": 0, "cleanupIntervalMs": -5})",
+        cfg, nullptr));
+    EXPECT_EQ(cfg.maxCacheSize, defaults.maxCacheSize);
+    EXPECT_EQ(cfg.maxConcurrentDownloads, defaults.maxConcurrentDownloads);
+    EXPECT_EQ(cfg.cleanupIntervalMs, defaults.cleanupIntervalMs);
+}
+
+TEST(ConfigJson, LayoutVariants) {
+    for (auto [s, expected] : std::vector<std::pair<const char*, StorageLayout>>{
+             {"flat", StorageLayout::Flat},
+             {"hashed", StorageLayout::Hashed},
+             {"mirror", StorageLayout::Mirror},
+             {"bogus", StorageLayout::Mirror}}) {
+        MediaCacheConfig cfg;
+        std::string j = std::string("{\"layout\":\"") + s + "\"}";
+        ASSERT_TRUE(parseMediaCacheConfigJson(j, cfg, nullptr));
+        EXPECT_EQ(cfg.layout, expected) << s;
+    }
+}
+
+TEST(ConfigJson, EmptyDefaultNamingKeepsDefault) {
+    MediaCacheConfig cfg;
+    const MediaCacheConfig defaults;
+    ASSERT_TRUE(parseMediaCacheConfigJson(R"({"defaultNaming":""})", cfg, nullptr));
+    EXPECT_EQ(cfg.defaultNaming, defaults.defaultNaming);
+}
+
+// ── Eviction policy ─────────────────────────────────────────────────────────
+
+TEST(ConfigJson, EvictionAsString) {
+    for (auto [s, t] : std::vector<std::pair<const char*, const char*>>{
+             {"lru", "lru"}, {"lfu", "lfu"}, {"decay", "decay"}}) {
+        MediaCacheConfig cfg;
+        std::string j = std::string("{\"evictionPolicy\":\"") + s + "\"}";
+        ASSERT_TRUE(parseMediaCacheConfigJson(j, cfg, nullptr));
+        ASSERT_NE(cfg.evictionPolicy, nullptr);
+        EXPECT_EQ(cfg.evictionPolicy->type(), t);
+    }
+}
+
+TEST(ConfigJson, EvictionAsObjectDecayWithParams) {
+    MediaCacheConfig cfg;
+    const char* j = R"({"evictionPolicy":{"type":"decay","decayHalfLifeMs":123,"sizeWeight":0.5,"ageWeight":0.25}})";
+    ASSERT_TRUE(parseMediaCacheConfigJson(j, cfg, nullptr));
+    ASSERT_NE(cfg.evictionPolicy, nullptr);
+    EXPECT_EQ(cfg.evictionPolicy->type(), "decay");
+}
+
+TEST(ConfigJson, EvictionTopLevelDecayParams) {
+    MediaCacheConfig cfg;
+    ASSERT_TRUE(parseMediaCacheConfigJson(
+        R"({"decayHalfLifeMs":5000,"sizeWeight":1.0,"ageWeight":2.0})", cfg, nullptr));
+    ASSERT_NE(cfg.evictionPolicy, nullptr);
+    EXPECT_EQ(cfg.evictionPolicy->type(), "decay");
+}
+
+TEST(ConfigJson, EvictionUnknownFactoryFallsBackToDecay) {
+    MediaCacheConfig cfg;
+    ASSERT_TRUE(parseMediaCacheConfigJson(
+        R"({"evictionPolicy":{"type":"nonexistent_policy"}})", cfg, nullptr));
+    ASSERT_NE(cfg.evictionPolicy, nullptr);
+    EXPECT_EQ(cfg.evictionPolicy->type(), "decay");
+}
+
+// ── Proactive sweep / idle decay ────────────────────────────────────────────
+
+TEST(ConfigJson, ProactiveSweep) {
+    MediaCacheConfig cfg;
+    ASSERT_TRUE(parseMediaCacheConfigJson(
+        R"({"proactiveSweepEnabled":true,"proactiveSweepTargetPct":30.0,"proactiveSweepIntervalHours":6.0})",
+        cfg, nullptr));
+    EXPECT_TRUE(cfg.proactiveSweep.enabled);
+    EXPECT_DOUBLE_EQ(cfg.proactiveSweep.targetPercent, 30.0);
+    EXPECT_DOUBLE_EQ(cfg.proactiveSweep.intervalHours, 6.0);
+}
+
+TEST(ConfigJson, ProactiveSweepDisabledKeepsDefaults) {
+    MediaCacheConfig cfg;
+    const MediaCacheConfig defaults;
+    ASSERT_TRUE(parseMediaCacheConfigJson(R"({"proactiveSweepTargetPct":30.0})", cfg, nullptr));
+    EXPECT_FALSE(cfg.proactiveSweep.enabled);
+    EXPECT_DOUBLE_EQ(cfg.proactiveSweep.targetPercent, defaults.proactiveSweep.targetPercent);
+}
+
+TEST(ConfigJson, IdleDecay) {
+    MediaCacheConfig cfg;
+    ASSERT_TRUE(parseMediaCacheConfigJson(
+        R"({"idleDecayEnabled":true,"idleDecayHalfLifeDays":3.0,"idleDecayMinBudgetBytes":1024,"idleDecaySweepIntervalHours":8.0})",
+        cfg, nullptr));
+    EXPECT_TRUE(cfg.idleCacheDecay.enabled);
+    EXPECT_DOUBLE_EQ(cfg.idleCacheDecay.halfLifeDays, 3.0);
+    EXPECT_EQ(cfg.idleCacheDecay.minBudgetBytes, 1024);
+    EXPECT_DOUBLE_EQ(cfg.idleCacheDecay.sweepIntervalHours, 8.0);
+}
+
+// ── Video chunking / prefetch ───────────────────────────────────────────────
+
+TEST(ConfigJson, VideoChunking) {
+    MediaCacheConfig cfg;
+    ASSERT_TRUE(parseMediaCacheConfigJson(
+        R"({"videoChunkingEnabled":true,"videoChunkSizeBytes":1048576,
+            "videoChunkDefaultEvictionGranularity":"video",
+            "videoDefaultStorageMode":"segmented","videoSegmentSizeBytes":524288})",
+        cfg, nullptr));
+    EXPECT_TRUE(cfg.videoChunking.enabled);
+    EXPECT_EQ(cfg.videoChunking.chunkSizeBytes, 1048576);
+    EXPECT_EQ(cfg.videoChunking.defaultEvictionGranularity, "video");
+    EXPECT_EQ(cfg.videoChunking.defaultStorageMode, "segmented");
+    EXPECT_EQ(cfg.videoChunking.segmentSizeBytes, 524288);
+}
+
+TEST(ConfigJson, VideoStorageModeAppliesWithoutChunkingFlag) {
+    // videoDefaultStorageMode / segmentSizeBytes are read unconditionally
+    // (mirrors the bridges: the second block is outside the enabled guard).
+    MediaCacheConfig cfg;
+    ASSERT_TRUE(parseMediaCacheConfigJson(
+        R"({"videoDefaultStorageMode":"segmented"})", cfg, nullptr));
+    EXPECT_EQ(cfg.videoChunking.defaultStorageMode, "segmented");
+}
+
+TEST(ConfigJson, VideoPrefetch) {
+    MediaCacheConfig cfg;
+    ASSERT_TRUE(parseMediaCacheConfigJson(
+        R"({"videoPrefetchBytes":2000,"videoPrefetchSeconds":5,"videoFetchAheadSeconds":12,"videoDefaultDownloadMode":1})",
+        cfg, nullptr));
+    EXPECT_EQ(cfg.videoPrefetch.prefetchBytes, 2000);
+    EXPECT_EQ(cfg.videoPrefetch.prefetchSeconds, 5);
+    EXPECT_EQ(cfg.videoPrefetch.bufferAheadMs, 12000);  // seconds → ms
+    EXPECT_EQ(cfg.videoPrefetch.downloadMode, DownloadMode::Full);
+}
+
+TEST(ConfigJson, VideoDownloadModeProgressiveDefault) {
+    MediaCacheConfig cfg;
+    ASSERT_TRUE(parseMediaCacheConfigJson(R"({"videoDefaultDownloadMode":0})", cfg, nullptr));
+    EXPECT_EQ(cfg.videoPrefetch.downloadMode, DownloadMode::Progressive);
+}
+
+// ── Adapters ────────────────────────────────────────────────────────────────
+
+TEST(ConfigJson, Adapters) {
+    MediaCacheConfig cfg;
+    ASSERT_TRUE(parseMediaCacheConfigJson(
+        R"({"storageAdapterType":"sqlite","storageAdapterConfigJson":"{\"wal\":true,\"page\":4096}",
+            "indexAdapterType":"sqlite","indexAdapterConfigJson":"{\"busyMs\":250}"})",
+        cfg, nullptr));
+    EXPECT_EQ(cfg.storageAdapterType, "sqlite");
+    EXPECT_TRUE(configBool(cfg.storageAdapterConfig, "wal", false));
+    EXPECT_EQ(configInt(cfg.storageAdapterConfig, "page", 0), 4096);
+    EXPECT_EQ(cfg.indexAdapterType, "sqlite");
+    EXPECT_EQ(configInt(cfg.indexAdapterConfig, "busyMs", 0), 250);
+}
+
+TEST(ConfigJson, AdapterTypeEmptyLeavesUnset) {
+    MediaCacheConfig cfg;
+    ASSERT_TRUE(parseMediaCacheConfigJson(R"({"storageAdapterType":""})", cfg, nullptr));
+    EXPECT_TRUE(cfg.storageAdapterType.empty());
+}
+
+// ── Sync ────────────────────────────────────────────────────────────────────
+
+TEST(ConfigJson, SyncObject) {
+    MediaCacheConfig cfg;
+    ASSERT_TRUE(parseMediaCacheConfigJson(
+        R"({"sync":{"onStartup":true,"periodic":true,"intervalMs":7200000}})", cfg, nullptr));
+    EXPECT_TRUE(cfg.sync.onStartup);
+    EXPECT_TRUE(cfg.sync.periodic);
+    EXPECT_EQ(cfg.sync.intervalMs, 7200000);
+}
+
+// ── Plugins (factory registry) ──────────────────────────────────────────────
+
+namespace {
+struct DummyPlugin : CachePlugin {
+    std::string name() const override { return "dummy_cfgjson"; }
+};
+}  // namespace
+
+TEST(ConfigJson, PluginsResolvedViaFactory) {
+    registerCachePluginFactory(
+        "dummy_cfgjson",
+        [](const ScalarConfig&) -> std::shared_ptr<CachePlugin> {
+            return std::make_shared<DummyPlugin>();
+        });
+    MediaCacheConfig cfg;
+    ASSERT_TRUE(parseMediaCacheConfigJson(
+        R"({"plugins":[{"type":"dummy_cfgjson","threshold":0.5}]})", cfg, nullptr));
+    ASSERT_EQ(cfg.plugins.size(), 1u);
+    EXPECT_EQ(cfg.plugins[0]->name(), "dummy_cfgjson");
+}
+
+TEST(ConfigJson, UnknownPluginSkipped) {
+    MediaCacheConfig cfg;
+    ASSERT_TRUE(parseMediaCacheConfigJson(
+        R"({"plugins":[{"type":"no_such_plugin"}]})", cfg, nullptr));
+    EXPECT_TRUE(cfg.plugins.empty());
+}
+
+// ── Retry policy passthrough ────────────────────────────────────────────────
+
+TEST(ConfigJson, RetryConfigJsonMerged) {
+    MediaCacheConfig cfg;
+    ASSERT_TRUE(parseMediaCacheConfigJson(
+        R"({"retryConfigJson":"{\"maxRetries\":7,\"retryOnReconnect\":false}"})", cfg, nullptr));
+    EXPECT_EQ(cfg.retryPolicy.maxRetries, 7);
+    EXPECT_FALSE(cfg.retryPolicy.retryOnReconnect);
+}
+
+// ── Unknown keys ignored ────────────────────────────────────────────────────
+
+TEST(ConfigJson, UnknownKeysIgnored) {
+    MediaCacheConfig cfg;
+    EXPECT_TRUE(parseMediaCacheConfigJson(
+        R"({"name":"images","location":"cache","somethingNew":123,"maxSizeBytes":4096})",
+        cfg, nullptr));
+    EXPECT_EQ(cfg.maxCacheSize, 4096);
+}

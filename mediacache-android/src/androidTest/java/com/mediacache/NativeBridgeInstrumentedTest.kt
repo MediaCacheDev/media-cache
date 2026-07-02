@@ -7,6 +7,7 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.json.JSONObject
 import java.io.File
 
 /**
@@ -19,33 +20,34 @@ class NativeBridgeInstrumentedTest {
     private lateinit var basePath: String
     private var cachePtr: Long = 0L
 
+    // Build the minimal canonical config JSON the shared C++ parser expects,
+    // then create a cache via the JSON bridge (no in-process objects).
+    private fun createCache(path: String, maxSize: Long, maxConcurrent: Int): Long {
+        val json = JSONObject().apply {
+            put("basePath", path)
+            put("maxSizeBytes", maxSize)
+            put("defaultStrategy", 0)
+            put("defaultTTL", -1L)
+            put("maxConcurrentDownloads", maxConcurrent)
+            put("cleanupIntervalMs", 3_600_000L)
+            put("includeQueryString", true)
+            put("layout", "mirror")
+            put("defaultNaming", "original")
+            put("evictionPolicy", "decay")
+        }.toString()
+        return NativeBridge.createCacheFromJson(
+            json, OkHttpExecutor(), 0L, 0L, LongArray(0), null
+        )
+    }
+
     @Before
     fun setUp() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         basePath = File(ctx.cacheDir, "test_native_bridge_${System.nanoTime()}").absolutePath
         File(basePath).mkdirs()
 
-        cachePtr = NativeBridge.createCacheWithHttp(
-            basePath, 10L * 1024 * 1024,
-            0, -1,
-            4, 3_600_000,
-            0, 0,
-            OkHttpExecutor(),
-            null, 0L, // retryConfigJson + connectivityPtr (was 6 scalar retry args before JSON refactor)
-            2, 604_800_000, 0.0, 0.0, 0L,
-            0, 50.0, 24.0,
-            0, 7.0, 0L, 12.0,
-            0, 2L * 1024 * 1024, "video", // videoChunkingEnabled, chunkSizeBytes, defaultEvictionGranularity
-            "sparse", 0L, // videoDefaultStorageMode, videoSegmentSizeBytes
-            0L, 0L, 0L, // videoPrefetchBytes, videoPrefetchSeconds, videoFetchAheadSeconds
-            0, // videoDefaultDownloadMode (Progressive)
-            true, // includeQueryString
-            0, "original", // layout=Mirror, defaultNaming=original (cross-platform defaults)
-            null,
-            LongArray(0),  // no cache plugins
-            null, null, null, null  // storage/index adapter type + configJson (FS defaults)
-        )
-        assertTrue("createCacheWithHttp should return non-zero ptr", cachePtr != 0L)
+        cachePtr = createCache(basePath, 10L * 1024 * 1024, 4)
+        assertTrue("createCacheFromJson should return non-zero ptr", cachePtr != 0L)
     }
 
     @After
@@ -241,27 +243,7 @@ class NativeBridgeInstrumentedTest {
     @Test
     fun multipleCreateDestroyCycles() {
         repeat(3) {
-            val ptr = NativeBridge.createCacheWithHttp(
-                File(basePath, "cycle_$it").absolutePath,
-                5L * 1024 * 1024,
-                0, -1,
-                2, 3_600_000,
-                0, 0,
-                OkHttpExecutor(),
-                null, 0L, // retryConfigJson + connectivityPtr (was 6 scalar retry args before JSON refactor)
-                2, 604_800_000, 0.0, 0.0, 0L,
-                0, 50.0, 24.0,
-                0, 7.0, 0L, 12.0,
-                0, 2L * 1024 * 1024, "video", // videoChunkingEnabled, chunkSizeBytes, defaultEvictionGranularity
-                "sparse", 0L, // videoDefaultStorageMode, videoSegmentSizeBytes
-                0L, 0L, 0L, // videoPrefetchBytes, videoPrefetchSeconds, videoFetchAheadSeconds
-                0, // videoDefaultDownloadMode (Progressive)
-                true, // includeQueryString
-                0, "original", // layout=Mirror, defaultNaming=original
-                null,
-                LongArray(0),
-                null, null, null, null  // storage/index adapter type + configJson (FS defaults)
-            )
+            val ptr = createCache(File(basePath, "cycle_$it").absolutePath, 5L * 1024 * 1024, 2)
             assertTrue(ptr != 0L)
             NativeBridge.destroyCache(ptr)
         }
@@ -297,26 +279,21 @@ class NativeBridgeInstrumentedTest {
     fun createCacheWithUnknownPluginHandlesIsTolerant() {
         // Passing a LongArray whose entries are all zero (unregistered factories)
         // must not crash — the JNI layer should skip zero entries.
-        val ptr = NativeBridge.createCacheWithHttp(
-            File(basePath, "with_zero_plugins").absolutePath,
-            5L * 1024 * 1024,
-            0, -1,
-            2, 3_600_000,
-            0, 0,
-            OkHttpExecutor(),
-            null, 0L, // retryConfigJson + connectivityPtr (was 6 scalar retry args before JSON refactor)
-            2, 604_800_000, 0.0, 0.0, 0L,
-            0, 50.0, 24.0,
-            0, 7.0, 0L, 12.0,
-            0, 2L * 1024 * 1024, "video", // videoChunkingEnabled, chunkSizeBytes, defaultEvictionGranularity
-            "sparse", 0L, // videoDefaultStorageMode, videoSegmentSizeBytes
-            0L, 0L, 0L, // videoPrefetchBytes, videoPrefetchSeconds, videoFetchAheadSeconds
-            0, // videoDefaultDownloadMode (Progressive)
-            true, // includeQueryString
-            0, "original", // layout=Mirror, defaultNaming=original
-            null,
-            longArrayOf(0L, 0L, 0L),
-            null, null, null, null  // storage/index adapter type + configJson (FS defaults)
+        // Zero-valued plugin handles must be skipped by the JNI layer.
+        val json = JSONObject().apply {
+            put("basePath", File(basePath, "with_zero_plugins").absolutePath)
+            put("maxSizeBytes", 5L * 1024 * 1024)
+            put("defaultStrategy", 0)
+            put("defaultTTL", -1L)
+            put("maxConcurrentDownloads", 2)
+            put("cleanupIntervalMs", 3_600_000L)
+            put("includeQueryString", true)
+            put("layout", "mirror")
+            put("defaultNaming", "original")
+            put("evictionPolicy", "decay")
+        }.toString()
+        val ptr = NativeBridge.createCacheFromJson(
+            json, OkHttpExecutor(), 0L, 0L, longArrayOf(0L, 0L, 0L), null
         )
         assertTrue(ptr != 0L)
         NativeBridge.destroyCache(ptr)

@@ -29,6 +29,35 @@ public final class MCKitCache: NSObject {
         super.init()
     }
 
+    /// Create **and own** the native cache from a single JSON config document
+    /// (the canonical JS/RN config shape parsed by the shared C++
+    /// `parseMediaCacheConfigJson`). This is the "SDK creates *and* owns the
+    /// cache" path: framework bridges pass their config as JSON instead of
+    /// hand-building a `MediaCacheConfig` in ObjC++ and adopting the handle. The
+    /// SDK creates the platform HTTP client and a connectivity observer
+    /// internally.
+    ///
+    /// A cache-level signed-URL resolver is intentionally NOT exposed here: it
+    /// can't be a plain-JSON value, and surfacing the ObjC `MCSignedUrlResolverBlock`
+    /// typedef through this `@objc` Swift facade leaks it into the generated
+    /// `MediaCacheKit-Swift.h` where framework TUs can't see it. The hybrid
+    /// bridges (RN/Flutter) resolve signed URLs per `VideoMemberStore` instead, so
+    /// none need a cache-level resolver here. Callers that genuinely need one can
+    /// use `MCNativeCache(configJSON:resolveSignedUrl:)` directly.
+    ///
+    /// `defaultStrategy` mirrors the config's `defaultStrategy` so per-call
+    /// omissions resolve identically to the adopt path. Returns nil if
+    /// `configJSON` is non-empty but not a parseable JSON object.
+    @objc public init?(configJSON: String, defaultStrategy: Int32) {
+        guard let native = MCNativeCache(configJSON: configJSON,
+                                         resolveSignedUrl: nil) else {
+            return nil
+        }
+        self.cache = MediaCache(adopting: native,
+                                defaultStrategy: CacheStrategy(rawValue: defaultStrategy) ?? .cacheFirst)
+        super.init()
+    }
+
     /// Borrow a C++ `mediacache::MediaCache*` WITHOUT taking ownership — for
     /// cross-plugin use where the native cache is owned elsewhere (e.g. Flutter's
     /// cache plugin owns the `cachePtr`; its player plugin borrows it). The caller

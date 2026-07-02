@@ -310,6 +310,21 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
                 indexAdapterType:(nullable NSString *)indexAdapterType
           indexAdapterConfigJson:(nullable NSString *)indexAdapterConfigJson;
 
+/// Create **and own** a native cache from a single JSON config document (the
+/// canonical JS/RN config shape — see `mediacache::parseMediaCacheConfigJson`).
+/// The SDK parses the config with the shared C++ parser, creates the platform
+/// HTTP client + a `ConnectivityObserver` (when the retry policy wants one), and
+/// takes ownership of the C++ cache (freed on `dealloc`). This is the
+/// "SDK owns *and creates* the cache" path — framework bridges call this instead
+/// of hand-building a `MediaCacheConfig` in ObjC++ and adopting the handle.
+///
+/// `resolveSignedUrl` is the one config field that cannot be serialized, so it
+/// is passed as a callback (nil = no cache-level resolver).
+///
+/// Returns nil if `configJSON` is non-empty but not a parseable JSON object.
+- (nullable instancetype)initWithConfigJSON:(NSString *)configJSON
+                           resolveSignedUrl:(nullable MCSignedUrlResolverBlock)resolveSignedUrl;
+
 /// Adopt an already-constructed C++ `mediacache::MediaCache*` handle, **taking
 /// ownership**: this `MCNativeCache` frees it on `dealloc`. Used by framework
 /// bridges (e.g. the RN module) that build the C++ cache themselves — keeping

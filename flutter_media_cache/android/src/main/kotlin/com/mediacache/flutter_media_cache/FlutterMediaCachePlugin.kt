@@ -532,169 +532,36 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     private fun handleCreate(call: MethodCall, result: MethodChannel.Result) {
-        val basePath = call.string("basePath")
-        val maxSizeBytes = call.long("maxSizeBytes")
-        val defaultStrategy = call.argument<Int>("defaultStrategy") ?: 0
-        val defaultTTL = call.argument<Number>("defaultTTL")?.toLong() ?: -1L
-        val maxConcurrentDownloads = call.argument<Int>("maxConcurrentDownloads") ?: 0
-        val cleanupIntervalMs = call.long("cleanupIntervalMs")
-        val debug = call.argument<Int>("debug") ?: 0
-        val ignoreServerHeaders = call.argument<Int>("configIgnoreServerHeaders") ?: 0
+        // Single shared parser (iOS/Android parity): forward the Dart config
+        // (already a JSON-shaped map) to the C++ `parseMediaCacheConfigJson` via
+        // NativeBridge instead of re-implementing the field mapping here. The
+        // parser resolves eviction policies and cache plugins from their factory
+        // names/config in the same native registry the Kotlin bridge used to hit
+        // directly. Only the connectivity observer (returned to Dart so it can
+        // call setOnline) and the OkHttp executor are injected out-of-band.
+        val cfgMap = HashMap<String, Any?>()
+        (call.arguments as? Map<*, *>)?.forEach { (k, v) ->
+            if (k is String && v != null) cfgMap[k] = v
+        }
+        // Dart sends `configIgnoreServerHeaders`; the parser uses the canonical
+        // `ignoreServerHeaders` key.
+        cfgMap["configIgnoreServerHeaders"]?.let {
+            if (!cfgMap.containsKey("ignoreServerHeaders")) cfgMap["ignoreServerHeaders"] = it
+        }
+
         val retryConfigJson = call.argument<String>("retryConfigJson")
-        // Create a connectivity observer whenever retry may wait on reconnect.
-        // Cheap parse: if the JSON explicitly disables retryOnReconnect we
-        // skip allocating the observer; otherwise keep it (default is `true`).
+        // Preserve the existing Flutter-Android policy: allocate a connectivity
+        // observer only when a retry config is present and doesn't explicitly
+        // disable reconnect waiting.
         val wantsReconnectObserver = retryConfigJson == null ||
             !retryConfigJson.contains("\"retryOnReconnect\":false")
-        val evictionPolicyRaw = call.argument<Any>("evictionPolicy")
-        val evictionPolicy: Int
-        val customEvictionPolicyPtr: Long
-
-        if (evictionPolicyRaw is Map<*, *>) {
-            val policyType = evictionPolicyRaw["type"]?.toString() ?: "decay"
-            val policyConfig = mutableMapOf<String, Any>()
-            for ((k, v) in evictionPolicyRaw) {
-                if (k != "type" && k is String) {
-                    if (v is Boolean || v is String || v is Number) policyConfig[k] = v
-                }
-            }
-            when (policyType) {
-                "lru" -> { evictionPolicy = 0; customEvictionPolicyPtr = 0L }
-                "lfu" -> { evictionPolicy = 1; customEvictionPolicyPtr = 0L }
-                "decay" -> { evictionPolicy = 2; customEvictionPolicyPtr = 0L }
-                else -> {
-                    val json = org.json.JSONObject(policyConfig).toString()
-                    val ptr = if (policyConfig.isNotEmpty())
-                        NativeBridge.createEvictionPolicyFromFactory(policyType, json)
-                    else NativeBridge.createEvictionPolicyFromFactory(policyType)
-                    if (ptr != 0L) {
-                        evictionPolicy = 2
-                        customEvictionPolicyPtr = ptr
-                    } else {
-                        evictionPolicy = 2
-                        customEvictionPolicyPtr = 0L
-                    }
-                }
-            }
-        } else {
-            val evictionPolicyStr = evictionPolicyRaw?.toString() ?: "decay"
-            when (evictionPolicyStr) {
-                "lru" -> { evictionPolicy = 0; customEvictionPolicyPtr = 0L }
-                "lfu" -> { evictionPolicy = 1; customEvictionPolicyPtr = 0L }
-                "decay" -> { evictionPolicy = 2; customEvictionPolicyPtr = 0L }
-                else -> {
-                    val ptr = NativeBridge.createEvictionPolicyFromFactory(evictionPolicyStr)
-                    if (ptr != 0L) {
-                        evictionPolicy = 2
-                        customEvictionPolicyPtr = ptr
-                    } else {
-                        evictionPolicy = 2
-                        customEvictionPolicyPtr = 0L
-                    }
-                }
-            }
-        }
-        val decayHalfLifeMs = call.argument<Number>("decayHalfLifeMs")?.toLong() ?: 604_800_000L
-        val sizeWeight = call.argument<Double>("sizeWeight") ?: 0.0
-        val ageWeight = call.argument<Double>("ageWeight") ?: 0.0
-        val pSweepEnabled = call.argument<Int>("proactiveSweepEnabled") ?: 0
-        val pSweepTarget = call.argument<Double>("proactiveSweepTargetPct") ?: 50.0
-        val pSweepInterval = call.argument<Double>("proactiveSweepIntervalHours") ?: 24.0
-        val idEnabled = call.argument<Int>("idleDecayEnabled") ?: 0
-        val idHalfLife = call.argument<Double>("idleDecayHalfLifeDays") ?: 7.0
-        val idMinBudget = call.argument<Number>("idleDecayMinBudgetBytes")?.toLong() ?: 0L
-        val idSweepInterval = call.argument<Double>("idleDecaySweepIntervalHours") ?: 12.0
-        val videoChunkingEnabled = call.argument<Int>("videoChunkingEnabled") ?: 0
-        val videoChunkSizeBytes = call.argument<Number>("videoChunkSizeBytes")?.toLong()
-            ?: (2L * 1024 * 1024)
-        val videoChunkDefaultEvictionGranularity =
-            call.argument<String>("videoChunkDefaultEvictionGranularity") ?: "video"
-        val videoDefaultStorageMode =
-            call.argument<String>("videoDefaultStorageMode") ?: "sparse"
-        val videoSegmentSizeBytes =
-            call.argument<Number>("videoSegmentSizeBytes")?.toLong() ?: 0L
-        // Cache-level video prefetch defaults. fetchAheadSeconds is in SECONDS;
-        // the JNI layer converts to ms. downloadMode: 0=progressive, 1=full.
-        val videoPrefetchBytes = call.argument<Number>("videoPrefetchBytes")?.toLong() ?: 0L
-        val videoPrefetchSeconds = call.argument<Number>("videoPrefetchSeconds")?.toLong() ?: 0L
-        val videoFetchAheadSeconds = call.argument<Number>("videoFetchAheadSeconds")?.toLong() ?: 0L
-        val videoDefaultDownloadMode = call.argument<Int>("videoDefaultDownloadMode") ?: 0
-        val includeQueryString = call.argument<Boolean>("includeQueryString") ?: true
-        val layout = when (call.argument<String>("layout")?.lowercase()) {
-            "flat" -> 1
-            "hashed" -> 2
-            else -> 0
-        }
-        val defaultNaming = call.argument<String>("defaultNaming") ?: "original"
-
-        // Resolve cache plugins to raw C++ handles so the data never crosses
-        // the method channel — only plugin factory names + scalar configs do.
-        val pluginsRaw = call.argument<List<Any>>("plugins")
-        val cachePluginPtrs: LongArray = if (pluginsRaw.isNullOrEmpty()) {
-            LongArray(0)
-        } else {
-            val handles = mutableListOf<Long>()
-            for (entry in pluginsRaw) {
-                val (pType, pCfg) = when (entry) {
-                    is Map<*, *> -> {
-                        val t = entry["type"]?.toString() ?: ""
-                        val cfgMap = mutableMapOf<String, Any>()
-                        for ((k, v) in entry) {
-                            if (k != "type" && k is String) {
-                                if (v is Boolean || v is String || v is Number) cfgMap[k] = v
-                            }
-                        }
-                        t to cfgMap
-                    }
-                    is String -> entry to mutableMapOf()
-                    else -> "" to mutableMapOf()
-                }
-                if (pType.isBlank()) continue
-                val ptr = if (pCfg.isNotEmpty()) {
-                    val json = org.json.JSONObject(pCfg).toString()
-                    NativeBridge.createCachePluginFromFactory(pType, json)
-                } else {
-                    NativeBridge.createCachePluginFromFactory(pType)
-                }
-                if (ptr != 0L) handles.add(ptr)
-            }
-            handles.toLongArray()
-        }
-
         val connectivityPtr = if (retryConfigJson != null && wantsReconnectObserver) {
             NativeBridge.createConnectivityObserver()
         } else 0L
 
-        // Pluggable storage/index backends (design §11): forward the type name +
-        // scalar JSON map straight to the JNI bridge. Only a name + scalars
-        // cross — never bytes; the core injects basePath.
-        val storageAdapterType = call.argument<String>("storageAdapterType")?.takeIf { it.isNotBlank() }
-        val storageAdapterConfigJson = call.argument<String>("storageAdapterConfigJson")
-        val indexAdapterType = call.argument<String>("indexAdapterType")?.takeIf { it.isNotBlank() }
-        val indexAdapterConfigJson = call.argument<String>("indexAdapterConfigJson")
-
-        val cachePtr = NativeBridge.createCacheWithHttp(
-            basePath, maxSizeBytes,
-            defaultStrategy, defaultTTL,
-            maxConcurrentDownloads, cleanupIntervalMs,
-            debug, ignoreServerHeaders, OkHttpExecutor(),
-            retryConfigJson, connectivityPtr,
-            evictionPolicy, decayHalfLifeMs,
-            sizeWeight, ageWeight, customEvictionPolicyPtr,
-            pSweepEnabled, pSweepTarget, pSweepInterval,
-            idEnabled, idHalfLife, idMinBudget, idSweepInterval,
-            videoChunkingEnabled, videoChunkSizeBytes, videoChunkDefaultEvictionGranularity,
-            videoDefaultStorageMode, videoSegmentSizeBytes,
-            videoPrefetchBytes, videoPrefetchSeconds, videoFetchAheadSeconds, videoDefaultDownloadMode,
-            includeQueryString,
-            layout,
-            defaultNaming,
-            null,
-            cachePluginPtrs,
-            storageAdapterType,
-            storageAdapterConfigJson,
-            indexAdapterType,
-            indexAdapterConfigJson
+        val configJson = org.json.JSONObject(cfgMap as Map<*, *>).toString()
+        val cachePtr = NativeBridge.createCacheFromJson(
+            configJson, OkHttpExecutor(), connectivityPtr, 0L, LongArray(0), null
         )
 
         result.success(mapOf(

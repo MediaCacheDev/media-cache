@@ -29,48 +29,29 @@ object NativeBridge {
     init { System.loadLibrary("mediacache_jni") }
 
     // Lifecycle
-    external fun createCacheWithHttp(
-        basePath: String, maxSizeBytes: Long,
-        defaultStrategy: Int, defaultTTL: Long,
-        maxConcurrentDownloads: Int, cleanupIntervalMs: Long,
-        debug: Int, ignoreServerHeaders: Int, httpExecutor: Any,
-        retryConfigJson: String?, connectivityPtr: Long,
-        evictionPolicy: Int, decayHalfLifeMs: Long,
-        sizeWeight: Double, ageWeight: Double,
+    /**
+     * Create a native cache from a single JSON config document (the canonical
+     * config shape parsed by the shared C++ `parseMediaCacheConfigJson`). The
+     * Kotlin bridge serialises [CacheConfig]'s plain-data + factory fields into
+     * [configJson]; the params below carry the things JSON can't express and are
+     * injected native-side after parsing:
+     *   - [httpExecutor]              the OkHttp executor (platform HTTP).
+     *   - [connectivityPtr]          a `ConnectivityObserver*` (0 = none).
+     *   - [customEvictionPolicyPtr]  an in-process `shared_ptr<IEvictionPolicy>*`
+     *                                override (0 = use the JSON's built-in). When
+     *                                non-zero, the JSON omits the eviction keys.
+     *   - [cachePluginPtrs]          in-process `shared_ptr<CachePlugin>*` handles
+     *                                (ownership transfers to native; 0 skipped).
+     *   - [resolver]                 a [SignedUrlResolver] callback (null = none).
+     * Returns 0 if [configJson] is not a parseable object.
+     */
+    external fun createCacheFromJson(
+        configJson: String,
+        httpExecutor: Any,
+        connectivityPtr: Long,
         customEvictionPolicyPtr: Long,
-        proactiveSweepEnabled: Int, proactiveSweepTargetPct: Double,
-        proactiveSweepIntervalHours: Double,
-        idleDecayEnabled: Int, idleDecayHalfLifeDays: Double,
-        idleDecayMinBudgetBytes: Long, idleDecaySweepIntervalHours: Double,
-        videoChunkingEnabled: Int, videoChunkSizeBytes: Long,
-        videoChunkDefaultEvictionGranularity: String,
-        videoDefaultStorageMode: String,
-        videoSegmentSizeBytes: Long,
-        // Cache-level video prefetch defaults (mc_config_t prefetch fields).
-        // fetchAheadSeconds is in SECONDS; the JNI layer converts to ms.
-        videoPrefetchBytes: Long,
-        videoPrefetchSeconds: Long,
-        videoFetchAheadSeconds: Long,
-        videoDefaultDownloadMode: Int,
-        includeQueryString: Boolean,
-        // 0=Mirror (default), 1=Flat, 2=Hashed — kept as Int rather than
-        // String to keep the JNI signature ABI-compatible with the C `mc_*`
-        // constants and avoid an extra string copy across the bridge.
-        layout: Int,
-        defaultNaming: String,
-        resolver: Any?,
-        // Cache plugin handles obtained via createCachePluginFromFactory(type)
-        // or createCachePluginFromFactory(type, configJson). Empty/zero entries
-        // are skipped by the JNI layer. Ownership transfers to native code.
         cachePluginPtrs: LongArray,
-        // Pluggable storage/index backends (design §11). Type names select a
-        // factory ("sqlite" or an app-registered C++ type); the *ConfigJson is a
-        // JSON object of scalar params for that factory (null when none). The
-        // core injects basePath automatically — no bytes cross this bridge.
-        storageAdapterType: String?,
-        storageAdapterConfigJson: String?,
-        indexAdapterType: String?,
-        indexAdapterConfigJson: String?
+        resolver: Any?
     ): Long
     external fun destroyCache(ptr: Long)
 
@@ -306,7 +287,7 @@ object NativeBridge {
     external fun createCachePluginFromFactory(typeName: String): Long
     external fun createCachePluginFromFactory(typeName: String, configJson: String): Long
     external fun hasCachePluginFactory(typeName: String): Boolean
-    // Dispose a handle that was never consumed by createCacheWithHttp().
+    // Dispose a handle that was never consumed by createCacheFromJson().
     external fun destroyCachePluginHandle(handle: Long)
 
     // ── Composite members (one cache entry, many parts) ────────────────

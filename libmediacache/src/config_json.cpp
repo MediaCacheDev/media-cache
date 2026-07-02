@@ -1,0 +1,262 @@
+#include "mediacache/config_json.h"
+
+#include "mediacache/eviction_policy.h"
+#include "mediacache/cache_plugin.h"
+#include "mediacache/storage_adapter.h"
+#include "mediacache/retry_policy_json.h"
+
+#include <nlohmann/json.hpp>
+
+namespace mediacache {
+
+namespace {
+
+using nlohmann::json;
+
+// ── scalar accessors (present + right-typed → value, else default) ──────────
+// JS/host bridges send numbers as int or double interchangeably and booleans
+// as either true/false or 0/1, so the numeric/bool readers accept both, exactly
+// like the ObjC++ `intArg`/`boolArg` and JNI coercions they replace.
+
+int64_t jInt(const json& j, const char* key, int64_t def) {
+    auto it = j.find(key);
+    if (it == j.end()) return def;
+    if (it->is_number_integer()) return it->get<int64_t>();
+    if (it->is_number_unsigned()) return static_cast<int64_t>(it->get<uint64_t>());
+    if (it->is_number_float()) return static_cast<int64_t>(it->get<double>());
+    if (it->is_boolean()) return it->get<bool>() ? 1 : 0;
+    return def;
+}
+
+double jDouble(const json& j, const char* key, double def) {
+    auto it = j.find(key);
+    if (it == j.end()) return def;
+    if (it->is_number_float()) return it->get<double>();
+    if (it->is_number_integer()) return static_cast<double>(it->get<int64_t>());
+    if (it->is_number_unsigned()) return static_cast<double>(it->get<uint64_t>());
+    return def;
+}
+
+bool jBool(const json& j, const char* key, bool def) {
+    auto it = j.find(key);
+    if (it == j.end()) return def;
+    if (it->is_boolean()) return it->get<bool>();
+    if (it->is_number_integer()) return it->get<int64_t>() != 0;
+    if (it->is_number_unsigned()) return it->get<uint64_t>() != 0;
+    if (it->is_number_float()) return it->get<double>() != 0.0;
+    return def;
+}
+
+std::string jStr(const json& j, const char* key, const std::string& def) {
+    auto it = j.find(key);
+    if (it == j.end() || !it->is_string()) return def;
+    return it->get<std::string>();
+}
+
+bool jHas(const json& j, const char* key) { return j.find(key) != j.end(); }
+
+// Flatten a JSON object's scalar members into a ScalarConfig, skipping `skip`
+// (the discriminator key). Mirrors the per-bridge inline loops that populated
+// eviction-policy / plugin factory configs.
+ScalarConfig scalarsFromObject(const json& obj, const char* skip) {
+    ScalarConfig cfg;
+    for (auto it = obj.begin(); it != obj.end(); ++it) {
+        if (skip && it.key() == skip) continue;
+        const auto& v = it.value();
+        if (v.is_boolean()) cfg[it.key()] = v.get<bool>();
+        else if (v.is_number_integer()) cfg[it.key()] = static_cast<int64_t>(v.get<int64_t>());
+        else if (v.is_number_unsigned()) cfg[it.key()] = static_cast<int64_t>(v.get<uint64_t>());
+        else if (v.is_number_float()) cfg[it.key()] = v.get<double>();
+        else if (v.is_string()) cfg[it.key()] = v.get<std::string>();
+    }
+    return cfg;
+}
+
+void parseEviction(const json& j, MediaCacheConfig& out) {
+    DecayConfig dc;
+    // Top-level decay params are the base (mirrors the bridges); an
+    // `evictionPolicy` object of type "decay" may override them below.
+    int64_t halfLife = jInt(j, "decayHalfLifeMs", 0);
+    if (halfLife > 0) dc.decayHalfLifeMs = halfLife;
+    dc.sizeWeight = jDouble(j, "sizeWeight", 0.0);
+    dc.ageWeight = jDouble(j, "ageWeight", 0.0);
+
+    std::string policyName = "decay";
+    ScalarConfig policyConfig;
+
+    auto epIt = j.find("evictionPolicy");
+    if (epIt != j.end() && epIt->is_object()) {
+        policyName = jStr(*epIt, "type", "decay");
+        policyConfig = scalarsFromObject(*epIt, "type");
+        if (policyName == "decay") {
+            if (policyConfig.count("decayHalfLifeMs"))
+                dc.decayHalfLifeMs = configInt(policyConfig, "decayHalfLifeMs", dc.decayHalfLifeMs);
+            if (policyConfig.count("sizeWeight"))
+                dc.sizeWeight = configDouble(policyConfig, "sizeWeight", dc.sizeWeight);
+            if (policyConfig.count("ageWeight"))
+                dc.ageWeight = configDouble(policyConfig, "ageWeight", dc.ageWeight);
+        }
+    } else if (epIt != j.end() && epIt->is_string()) {
+        policyName = epIt->get<std::string>();
+    }
+
+    if (policyName == "lru") {
+        out.evictionPolicy = createEvictionPolicy(EvictionPolicyType::LRU, dc);
+    } else if (policyName == "lfu") {
+        out.evictionPolicy = createEvictionPolicy(EvictionPolicyType::LFU, dc);
+    } else if (policyName == "decay") {
+        out.evictionPolicy = createEvictionPolicy(EvictionPolicyType::Decay, dc);
+    } else {
+        auto custom = createEvictionPolicyFromFactory(policyName, policyConfig);
+        out.evictionPolicy = custom ? custom
+                                    : createEvictionPolicy(EvictionPolicyType::Decay, dc);
+    }
+}
+
+}  // namespace
+
+bool parseMediaCacheConfigJson(std::string_view json_sv,
+                               MediaCacheConfig& out,
+                               std::string* errorOut) {
+    // Empty / whitespace-only → no-op success (nothing to apply).
+    bool allWs = true;
+    for (char c : json_sv) {
+        if (c != ' ' && c != '\t' && c != '\n' && c != '\r') { allWs = false; break; }
+    }
+    if (allWs) return true;
+
+    json j = json::parse(json_sv, nullptr, /*allow_exceptions=*/false);
+    if (j.is_discarded() || !j.is_object()) {
+        if (errorOut) *errorOut = "config JSON is not a parseable object";
+        return false;
+    }
+
+    // ── Core scalars ───────────────────────────────────────────────────────
+    if (auto it = j.find("basePath"); it != j.end() && it->is_string())
+        out.basePath = it->get<std::string>();
+
+    int64_t maxSize = jInt(j, "maxSizeBytes", 0);
+    if (maxSize > 0) out.maxCacheSize = maxSize;
+
+    out.defaultStrategy = static_cast<CacheStrategy>(
+        static_cast<int>(jInt(j, "defaultStrategy", 0)));
+
+    if (jHas(j, "defaultTTL")) out.defaultTTL = jInt(j, "defaultTTL", -1);
+
+    int mcd = static_cast<int>(jInt(j, "maxConcurrentDownloads", 0));
+    if (mcd > 0) out.maxConcurrentDownloads = mcd;
+
+    int64_t cim = jInt(j, "cleanupIntervalMs", 0);
+    if (cim > 0) out.cleanupIntervalMs = cim;
+
+    out.debug = jBool(j, "debug", out.debug);
+    out.ignoreServerHeaders = jBool(j, "ignoreServerHeaders", out.ignoreServerHeaders);
+    out.includeQueryString = jBool(j, "includeQueryString", out.includeQueryString);
+
+    {
+        std::string layout = jStr(j, "layout", "mirror");
+        if (layout == "flat") out.layout = StorageLayout::Flat;
+        else if (layout == "hashed") out.layout = StorageLayout::Hashed;
+        else out.layout = StorageLayout::Mirror;
+    }
+
+    {
+        std::string naming = jStr(j, "defaultNaming", "");
+        if (!naming.empty()) out.defaultNaming = naming;
+    }
+
+    // ── Retry policy (JSON string, shallow-merged over defaults) ────────────
+    {
+        std::string retryJson = jStr(j, "retryConfigJson", "");
+        if (!retryJson.empty())
+            parseRetryPolicyJson(std::string_view(retryJson), out.retryPolicy);
+    }
+
+    // ── Eviction policy ─────────────────────────────────────────────────────
+    parseEviction(j, out);
+
+    // ── Proactive sweep ─────────────────────────────────────────────────────
+    if (jBool(j, "proactiveSweepEnabled", false)) {
+        out.proactiveSweep.enabled = true;
+        double pct = jDouble(j, "proactiveSweepTargetPct", 0);
+        if (pct > 0) out.proactiveSweep.targetPercent = pct;
+        double hrs = jDouble(j, "proactiveSweepIntervalHours", 0);
+        if (hrs > 0) out.proactiveSweep.intervalHours = hrs;
+    }
+
+    // ── Idle cache decay ────────────────────────────────────────────────────
+    if (jBool(j, "idleDecayEnabled", false)) {
+        out.idleCacheDecay.enabled = true;
+        double days = jDouble(j, "idleDecayHalfLifeDays", 0);
+        if (days > 0) out.idleCacheDecay.halfLifeDays = days;
+        out.idleCacheDecay.minBudgetBytes = jInt(j, "idleDecayMinBudgetBytes", 0);
+        double sweepHrs = jDouble(j, "idleDecaySweepIntervalHours", 0);
+        if (sweepHrs > 0) out.idleCacheDecay.sweepIntervalHours = sweepHrs;
+    }
+
+    // ── Video chunking ──────────────────────────────────────────────────────
+    if (jBool(j, "videoChunkingEnabled", false)) {
+        out.videoChunking.enabled = true;
+        int64_t cs = jInt(j, "videoChunkSizeBytes", 0);
+        if (cs > 0) out.videoChunking.chunkSizeBytes = cs;
+        std::string gran = jStr(j, "videoChunkDefaultEvictionGranularity", "");
+        if (!gran.empty()) out.videoChunking.defaultEvictionGranularity = gran;
+    }
+    {
+        std::string vsm = jStr(j, "videoDefaultStorageMode", "");
+        if (!vsm.empty()) out.videoChunking.defaultStorageMode = vsm;
+        int64_t segSz = jInt(j, "videoSegmentSizeBytes", 0);
+        if (segSz > 0) out.videoChunking.segmentSizeBytes = segSz;
+    }
+
+    // ── Video prefetch defaults ─────────────────────────────────────────────
+    out.videoPrefetch.prefetchBytes = jInt(j, "videoPrefetchBytes", 0);
+    out.videoPrefetch.prefetchSeconds = jInt(j, "videoPrefetchSeconds", 0);
+    {
+        int64_t fas = jInt(j, "videoFetchAheadSeconds", 0);
+        if (fas > 0) out.videoPrefetch.bufferAheadMs = fas * 1000;
+    }
+    out.videoPrefetch.downloadMode = (jInt(j, "videoDefaultDownloadMode", 0) == 1)
+        ? DownloadMode::Full
+        : DownloadMode::Progressive;
+
+    // ── Cache plugins (factory name + scalar config) ────────────────────────
+    if (auto it = j.find("plugins"); it != j.end() && it->is_array()) {
+        for (const auto& pEntry : *it) {
+            if (!pEntry.is_object()) continue;
+            std::string typeName = jStr(pEntry, "type", "");
+            if (typeName.empty()) continue;
+            ScalarConfig pCfg = scalarsFromObject(pEntry, "type");
+            auto plugin = createCachePluginFromFactory(typeName, pCfg);
+            if (plugin) out.plugins.push_back(std::move(plugin));
+        }
+    }
+
+    // ── Pluggable storage / index backends (factory name + scalar JSON) ─────
+    {
+        std::string sType = jStr(j, "storageAdapterType", "");
+        if (!sType.empty()) {
+            out.storageAdapterType = sType;
+            out.storageAdapterConfig =
+                scalarConfigFromJson(jStr(j, "storageAdapterConfigJson", ""));
+        }
+        std::string iType = jStr(j, "indexAdapterType", "");
+        if (!iType.empty()) {
+            out.indexAdapterType = iType;
+            out.indexAdapterConfig =
+                scalarConfigFromJson(jStr(j, "indexAdapterConfigJson", ""));
+        }
+    }
+
+    // ── Index↔data reconciliation (optional; off by default everywhere) ─────
+    if (auto it = j.find("sync"); it != j.end() && it->is_object()) {
+        out.sync.onStartup = jBool(*it, "onStartup", out.sync.onStartup);
+        out.sync.periodic = jBool(*it, "periodic", out.sync.periodic);
+        int64_t iv = jInt(*it, "intervalMs", 0);
+        if (iv > 0) out.sync.intervalMs = iv;
+    }
+
+    return true;
+}
+
+}  // namespace mediacache

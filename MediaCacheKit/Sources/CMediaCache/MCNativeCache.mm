@@ -6,6 +6,8 @@
 #include <mediacache/connectivity_observer.h>
 #include <mediacache/retry_policy.h>
 #include <mediacache/retry_policy_json.h>
+#include <mediacache/config_json.h>
+#include <string_view>
 #include <mediacache/tee_buffer.h>
 #include "platform/URLSessionPlatformHttp.h"
 #include <memory>
@@ -563,6 +565,43 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
         cfg.indexAdapterType = indexAdapterType.UTF8String;
         cfg.indexAdapterConfig = mediacache::scalarConfigFromJson(
             indexAdapterConfigJson ? indexAdapterConfigJson.UTF8String : "");
+    }
+
+    _cache = new mediacache::MediaCache(cfg);
+    _ownsCache = YES;
+    return self;
+}
+
+- (instancetype)initWithConfigJSON:(NSString *)configJSON
+                  resolveSignedUrl:(MCSignedUrlResolverBlock)resolveSignedUrl {
+    self = [super init];
+    if (!self) return nil;
+
+    mediacache::MediaCacheConfig cfg;
+    std::string parseErr;
+    const char* jsonC = configJSON ? configJSON.UTF8String : "";
+    if (!mediacache::parseMediaCacheConfigJson(std::string_view(jsonC ? jsonC : ""),
+                                               cfg, &parseErr)) {
+        // Malformed config → fail construction rather than silently building a
+        // default cache the caller never asked for.
+        return nil;
+    }
+
+    // Platform-owned concerns the shared parser deliberately leaves unset.
+    cfg.http = mediacache::createURLSessionHttp();
+    if (cfg.retryPolicy.enabled && cfg.retryPolicy.retryOnReconnect) {
+        _connectivity = std::make_shared<mediacache::ConnectivityObserver>();
+        cfg.connectivity = _connectivity;
+    }
+    if (resolveSignedUrl) {
+        MCSignedUrlResolverBlock block = [resolveSignedUrl copy];
+        cfg.resolveSignedUrl = [block](const std::string& key) -> mediacache::SignedUrlResult {
+            @autoreleasepool {
+                NSString *nsKey = [NSString stringWithUTF8String:key.c_str()];
+                MCSignedUrlResult *result = block(nsKey);
+                return { std::string(result.url.UTF8String), result.expiresAt };
+            }
+        };
     }
 
     _cache = new mediacache::MediaCache(cfg);
