@@ -93,6 +93,23 @@ interface DownloadHandleLike {
 }
 
 /**
+ * Minimal shape of the core's adaptive (HLS/DASH) stream handle we drive from
+ * the web player path. Declared locally (not imported) because `media-cache`
+ * is a peerDependency — the plugin builds standalone without binding to a
+ * specific core version's `video` subpath. Mirrors `AdaptiveStreamHandle` in
+ * `media-cache/video`; player play/pause/seek/destroy map onto it exactly like
+ * the progressive `cache.stream()` handle.
+ */
+interface AdaptivePlayerHandle {
+  on(type: string, listener: (event: any) => void): () => void;
+  attach(video: HTMLVideoElement): Promise<void>;
+  play(): Promise<void>;
+  pause(): void;
+  seek(timeMs: number): void;
+  cancel(): void;
+}
+
+/**
  * Map a Capacitor priority int (0=high … 3=background — the same
  * ordering used by every cross-platform binding) to the JS core's
  * named priority literal. Out-of-range values fall back to `normal`,
@@ -910,6 +927,68 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
         document.querySelector(`media-cache-player[cache-id="${options.cacheId}"]`) ??
         document.querySelector('media-cache-player');
       if (dlEl) dlEl.appendChild(video);
+
+      return { playerId, cacheKey };
+    }
+
+    // Adaptive streaming (HLS/DASH): route through hls.js / dash.js with cache
+    // interception instead of the progressive MSE/SW path. Format comes from the
+    // explicit `format` streaming option (mirrors native's `stream-options`) or
+    // is sniffed from the URL extension. The adaptive handle mirrors the same
+    // control/event surface, so player play/pause/seek/destroy work unchanged.
+    //
+    // `media-cache` is a peerDependency resolved by the consuming app, so this
+    // plugin can't type-bind to a specific core version's `video` subpath at
+    // build time — the dynamically imported module is typed loosely here (the
+    // same way the cache instance is handled throughout this file). Older cores
+    // that predate `createAdaptiveStream` simply skip the adaptive branch.
+    const videoMod = (await import('media-cache/video')) as unknown as {
+      createAdaptiveStream?: (cfg: Record<string, unknown>) => AdaptivePlayerHandle;
+      detectAdaptiveFormat?: (url: string) => 'hls' | 'dash' | null;
+    };
+    const adaptiveFormat =
+      options.options?.format ??
+      videoMod.detectAdaptiveFormat?.(options.url) ??
+      undefined;
+
+    if (adaptiveFormat && videoMod.createAdaptiveStream) {
+      const emitPlayback = () => {
+        this.notifyListeners('videoPlaybackEvent', {
+          playerId,
+          currentTime: video.currentTime || 0,
+          duration: isFinite(video.duration) ? video.duration : 0,
+          isPlaying: !video.paused && !video.ended,
+          cacheKey,
+        });
+      };
+      const adaptiveHandle = videoMod.createAdaptiveStream({
+        cache: cacheInstance,
+        url: options.url,
+        cacheKey,
+        format: adaptiveFormat,
+        strategy: mapStrategy(options.options?.strategy),
+        cacheOptions: options.options ?? {},
+      });
+      adaptiveHandle.on('timeupdate', emitPlayback);
+      adaptiveHandle.on('playing', emitPlayback);
+      adaptiveHandle.on('pause', emitPlayback);
+      adaptiveHandle.on('ended', emitPlayback);
+      adaptiveHandle.on('error', (evt: { error?: { message?: string } }) => {
+        this.notifyListeners('videoPlaybackEvent', {
+          playerId,
+          error: evt.error?.message ?? 'Unknown error',
+          cacheKey,
+        });
+      });
+
+      await adaptiveHandle.attach(video);
+
+      this.players.set(playerId, { video, handle: adaptiveHandle, cacheKey });
+
+      const adaptiveEl =
+        document.querySelector(`media-cache-player[cache-id="${options.cacheId}"]`) ??
+        document.querySelector('media-cache-player');
+      if (adaptiveEl) adaptiveEl.appendChild(video);
 
       return { playerId, cacheKey };
     }

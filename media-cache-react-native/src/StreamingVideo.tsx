@@ -23,6 +23,7 @@ import type {
   VideoCacheProgressEvent,
 } from './types';
 import { applyWebPlaybackProps, type VideoPlaybackProps } from './video-playback';
+import { createAdaptiveStream, detectAdaptiveFormat } from 'media-cache/video';
 
 export interface StreamingVideoSource {
   key: string;
@@ -45,6 +46,14 @@ export interface StreamingVideoSource {
    * inherits the cache-level `videoChunking` default.
    */
   evictionGranularity?: 'chunk' | 'video';
+  /**
+   * Adaptive streaming format. On **web**, `'hls'` / `'dash'` routes playback
+   * through hls.js / dash.js with cache interception (install the peer lib).
+   * When omitted, the format is sniffed from the URL extension
+   * (`.m3u8`/`.mpd`) — set this for signed / extensionless manifest URLs.
+   * Ignored on native, which detects HLS/DASH from the URL/streamOptions.
+   */
+  format?: 'hls' | 'dash';
 }
 
 export interface StreamingVideoHandle {
@@ -222,21 +231,42 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
         video.style.backgroundColor = '#000';
 
         const opts = sourceRef.current.options ?? {};
-        const handle = resolvedCache.stream(sourceRef.current.url, {
-          ...opts,
-          cacheKey: sourceRef.current.key,
-          mimeType,
-          // Convenience fields win over the bundle when set (mirrors native).
-          ...(sourceRef.current.downloadMode
-            ? { downloadMode: sourceRef.current.downloadMode }
-            : {}),
-          ...(sourceRef.current.cacheStrategy
-            ? { strategy: sourceRef.current.cacheStrategy }
-            : {}),
-          ...(sourceRef.current.evictionGranularity
-            ? { evictionGranularity: sourceRef.current.evictionGranularity }
-            : {}),
-        });
+
+        // Adaptive (HLS/DASH) routes through hls.js / dash.js with cache
+        // interception; progressive MP4 uses cache.stream() (MSE / SW). Both
+        // return a handle with the same event/control surface, so the wiring
+        // below is shared and only creation + attach differ.
+        const adaptiveFormat =
+          sourceRef.current.format ??
+          detectAdaptiveFormat(sourceRef.current.url) ??
+          undefined;
+
+        const handle = adaptiveFormat
+          ? createAdaptiveStream({
+              cache: resolvedCache,
+              url: sourceRef.current.url,
+              cacheKey: sourceRef.current.key,
+              format: adaptiveFormat,
+              strategy: sourceRef.current.cacheStrategy,
+              // Playback is driven by the shared post-attach `play()` below.
+              autoplay: false,
+              cacheOptions: opts as Record<string, unknown>,
+            })
+          : resolvedCache.stream(sourceRef.current.url, {
+              ...opts,
+              cacheKey: sourceRef.current.key,
+              mimeType,
+              // Convenience fields win over the bundle when set (mirrors native).
+              ...(sourceRef.current.downloadMode
+                ? { downloadMode: sourceRef.current.downloadMode }
+                : {}),
+              ...(sourceRef.current.cacheStrategy
+                ? { strategy: sourceRef.current.cacheStrategy }
+                : {}),
+              ...(sourceRef.current.evictionGranularity
+                ? { evictionGranularity: sourceRef.current.evictionGranularity }
+                : {}),
+            });
 
         playerRef.current = { handle, video };
 
@@ -309,7 +339,7 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
       playerRef.current = null;
       if (container) container.innerHTML = '';
     };
-  }, [source.key, source.url, backend, cacheProp, controls, resizeMode, paused]);
+  }, [source.key, source.url, source.format, backend, cacheProp, controls, resizeMode, paused]);
 
   useEffect(() => {
     const p = playerRef.current;

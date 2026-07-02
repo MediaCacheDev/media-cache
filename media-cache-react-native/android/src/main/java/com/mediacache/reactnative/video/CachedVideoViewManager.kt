@@ -40,7 +40,10 @@ class CachedVideoViewManager : SimpleViewManager<CachedVideoView>() {
             source.getString("streamOptionsJson") else null
         val evictionGranularity = if (source.hasKey("evictionGranularity"))
             source.getString("evictionGranularity") else null
-        view.setSource(key, url, strategy, cacheStrategy, streamOptionsJson, evictionGranularity)
+        // Explicit adaptive-format override — wins over URL-extension sniffing so
+        // signed / extensionless manifest URLs still route through VideoMemberStore.
+        val format = if (source.hasKey("format")) source.getString("format") else null
+        view.setSource(key, url, strategy, cacheStrategy, streamOptionsJson, evictionGranularity, format)
     }
 
     @ReactProp(name = "paused")

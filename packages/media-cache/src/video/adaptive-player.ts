@@ -1,0 +1,344 @@
+/**
+ * Adaptive (HLS / DASH) cached playback for the web.
+ *
+ * Bridges an app-provided (or lazily imported) `hls.js` / `dash.js` player to a
+ * `MediaCache` instance so every manifest, playlist and segment request is
+ * served-and-filled through the cache — one composite entry per video (the same
+ * `VideoMemberStore` the native players use).
+ *
+ * The returned {@link AdaptiveStreamHandle} intentionally mirrors the subset of
+ * the progressive `StreamHandle` surface the framework web players already use
+ * (`on` / `attach` / `play` / `pause` / `seek` / `getBufferedRanges` / `cancel`),
+ * so `<StreamingVideo>` (React Native web) and the Capacitor `createPlayer`
+ * web path can route HLS/DASH URLs through here with a single branch and keep
+ * the rest of their wiring unchanged.
+ *
+ * `hls.js` / `dashjs` are **optional** — they are only needed when an adaptive
+ * URL is actually played. When absent, HLS falls back to native playback on
+ * Safari (uncached) and otherwise throws a descriptive error; DASH throws.
+ */
+import type { ByteRange, CacheStrategy, MediaCache } from "../types.js";
+import { createHlsCacheLoader } from "../hls/hls-cache-loader.js";
+import { attachDashCacheInterceptor } from "../dash/dash-cache-interceptor.js";
+import { createNamespacedLogger } from "../log.js";
+
+const log = createNamespacedLogger("adaptive-player");
+
+export type AdaptiveFormat = "hls" | "dash";
+
+export interface AdaptiveStreamConfig {
+  /** MediaCache instance whose storage + fetcher back the stream. */
+  cache: MediaCache;
+  /** Manifest URL (`.m3u8` for HLS, `.mpd` for DASH). */
+  url: string;
+  /** Stable cache key for the composite entry. Defaults to the URL. */
+  cacheKey?: string;
+  /**
+   * Explicit format. When omitted it is sniffed from the URL extension — pass
+   * this for signed / extensionless manifest URLs.
+   */
+  format?: AdaptiveFormat;
+  /** Cache strategy forwarded to the loader / interceptor. */
+  strategy?: CacheStrategy;
+  /** Play as soon as the media is attached. */
+  autoplay?: boolean;
+  /** Extra options forwarded to every cache request (headers, tags, ttl, …). */
+  cacheOptions?: Record<string, unknown>;
+  /**
+   * Inject the `hls.js` constructor directly to skip the dynamic import (useful
+   * when the app already bundles it or wants a specific build).
+   */
+  hlsLib?: unknown;
+  /** Inject the `dashjs` module directly to skip the dynamic import. */
+  dashLib?: unknown;
+}
+
+export interface AdaptiveEventMap {
+  timeupdate: { currentTime: number; duration: number };
+  playing: void;
+  pause: void;
+  ended: void;
+  complete: void;
+  error: { error: Error };
+  /** Best-effort; adaptive libraries own their buffers so this rarely fires. */
+  cacheProgress: {
+    cachedBytes: number;
+    totalSize: number;
+    percent: number;
+    ranges: ByteRange[];
+  };
+}
+
+export interface AdaptiveStreamHandle {
+  readonly key: string;
+  readonly format: AdaptiveFormat;
+  readonly totalSize: number;
+  readonly playing: boolean;
+  readonly currentTime: number;
+  readonly duration: number;
+  on<K extends keyof AdaptiveEventMap>(
+    type: K,
+    listener: (event: AdaptiveEventMap[K]) => void,
+  ): () => void;
+  /** Wire the adaptive player to `video` (lazily loads hls.js / dashjs). */
+  attach(video: HTMLVideoElement): Promise<void>;
+  play(): Promise<void>;
+  pause(): void;
+  /** Seek the bound element to `timeMs`. */
+  seek(timeMs: number): void;
+  getBufferedRanges(): Promise<ByteRange[]>;
+  /** Tear down: destroy the adaptive player, detach the cache, reset the element. */
+  cancel(): void;
+}
+
+const HLS_RE = /\.m3u8(\?|#|$)/i;
+const DASH_RE = /\.mpd(\?|#|$)/i;
+
+/** Sniff `"hls"` / `"dash"` from a URL extension, else `null`. */
+export function detectAdaptiveFormat(url: string): AdaptiveFormat | null {
+  if (HLS_RE.test(url)) return "hls";
+  if (DASH_RE.test(url)) return "dash";
+  return null;
+}
+
+/**
+ * Import an optional peer dependency by name without a bundler statically
+ * resolving (and thus hard-requiring) it. Uses the host's native dynamic
+ * `import()` via an indirect call so the specifier stays opaque to
+ * webpack / Metro / Vite; a missing module rejects at runtime and is
+ * surfaced as a descriptive error by the caller.
+ */
+async function importOptional(specifier: string): Promise<Record<string, unknown>> {
+  const nativeImport = new Function(
+    "s",
+    "return import(s);",
+  ) as (s: string) => Promise<Record<string, unknown>>;
+  return nativeImport(specifier);
+}
+
+type Listener = (event: unknown) => void;
+
+/**
+ * Create a cached adaptive-playback handle for an HLS or DASH manifest URL.
+ * The player library is bound to the `<video>` element on {@link
+ * AdaptiveStreamHandle.attach}.
+ */
+export function createAdaptiveStream(
+  config: AdaptiveStreamConfig,
+): AdaptiveStreamHandle {
+  const format = config.format ?? detectAdaptiveFormat(config.url);
+  if (format !== "hls" && format !== "dash") {
+    throw new Error(
+      `createAdaptiveStream: could not determine adaptive format for "${config.url}". ` +
+        `Pass an explicit \`format\` of "hls" or "dash".`,
+    );
+  }
+  const key = config.cacheKey ?? config.url;
+
+  const listeners = new Map<keyof AdaptiveEventMap, Set<Listener>>();
+  function emit<K extends keyof AdaptiveEventMap>(
+    type: K,
+    event: AdaptiveEventMap[K],
+  ): void {
+    const set = listeners.get(type);
+    if (!set) return;
+    for (const fn of [...set]) {
+      try {
+        fn(event);
+      } catch (err) {
+        log.warn("listener threw", err);
+      }
+    }
+  }
+
+  let video: HTMLVideoElement | null = null;
+  let hls: { destroy?: () => void } | null = null;
+  let dashPlayer: { destroy?: () => void } | null = null;
+  let dashDetach: (() => void) | null = null;
+  const domHandlers: Array<[string, EventListener]> = [];
+
+  function wireDomEvents(el: HTMLVideoElement): void {
+    const onTime: EventListener = () =>
+      emit("timeupdate", {
+        currentTime: el.currentTime || 0,
+        duration: isFinite(el.duration) ? el.duration : 0,
+      });
+    const onPlaying: EventListener = () => emit("playing", undefined);
+    const onPause: EventListener = () => emit("pause", undefined);
+    const onEnded: EventListener = () => {
+      emit("ended", undefined);
+      emit("complete", undefined);
+    };
+    const onError: EventListener = () =>
+      emit("error", { error: new Error("video element playback error") });
+
+    const pairs: Array<[string, EventListener]> = [
+      ["timeupdate", onTime],
+      ["playing", onPlaying],
+      ["pause", onPause],
+      ["ended", onEnded],
+      ["error", onError],
+    ];
+    for (const [name, fn] of pairs) {
+      el.addEventListener(name, fn);
+      domHandlers.push([name, fn]);
+    }
+  }
+
+  async function attachHls(el: HTMLVideoElement): Promise<void> {
+    let Hls: any = config.hlsLib;
+    if (!Hls) {
+      try {
+        const mod = await importOptional("hls.js");
+        Hls = (mod as { default?: unknown }).default ?? mod;
+      } catch {
+        Hls = null;
+      }
+    }
+
+    if (Hls && typeof Hls.isSupported === "function" && Hls.isSupported()) {
+      const instance = new Hls({
+        loader: createHlsCacheLoader({
+          cache: config.cache,
+          strategy: config.strategy,
+          cacheOptions: config.cacheOptions,
+        }),
+      });
+      hls = instance;
+      if (Hls.Events?.ERROR) {
+        instance.on(Hls.Events.ERROR, (_evt: unknown, data: any) => {
+          if (data?.fatal) {
+            emit("error", {
+              error: new Error(data?.details ?? "hls.js fatal error"),
+            });
+          }
+        });
+      }
+      instance.loadSource(config.url);
+      instance.attachMedia(el);
+      return;
+    }
+
+    // No hls.js: Safari can play HLS natively (but without cache interception).
+    if (el.canPlayType("application/vnd.apple.mpegurl")) {
+      log.warn(
+        "hls.js unavailable — falling back to native HLS (uncached). " +
+          "Install hls.js to route HLS through the cache.",
+      );
+      el.src = config.url;
+      return;
+    }
+
+    throw new Error(
+      "HLS playback requires hls.js. Install it (`npm i hls.js`) or pass `hlsLib`.",
+    );
+  }
+
+  async function attachDash(el: HTMLVideoElement): Promise<void> {
+    let dashjs: any = config.dashLib;
+    if (!dashjs) {
+      try {
+        const mod = await importOptional("dashjs");
+        dashjs = (mod as { default?: unknown }).default ?? mod;
+      } catch {
+        throw new Error(
+          "DASH playback requires dashjs. Install it (`npm i dashjs`) or pass `dashLib`.",
+        );
+      }
+    }
+
+    const player = dashjs.MediaPlayer().create();
+    dashPlayer = player;
+    dashDetach = attachDashCacheInterceptor(player, config.cache, {
+      strategy: config.strategy,
+      cacheOptions: config.cacheOptions,
+    });
+    player.initialize(el, config.url, config.autoplay ?? false);
+  }
+
+  return {
+    key,
+    format,
+    get totalSize() {
+      return 0;
+    },
+    get playing() {
+      return !!video && !video.paused && !video.ended;
+    },
+    get currentTime() {
+      return video?.currentTime ?? 0;
+    },
+    get duration() {
+      return video && isFinite(video.duration) ? video.duration : 0;
+    },
+
+    on(type, listener) {
+      let set = listeners.get(type);
+      if (!set) {
+        set = new Set();
+        listeners.set(type, set);
+      }
+      set.add(listener as Listener);
+      return () => {
+        listeners.get(type)?.delete(listener as Listener);
+      };
+    },
+
+    async attach(el) {
+      video = el;
+      wireDomEvents(el);
+      if (format === "hls") await attachHls(el);
+      else await attachDash(el);
+      if (config.autoplay && format === "hls") {
+        try {
+          await el.play();
+        } catch {
+          /* autoplay may be blocked; ignore */
+        }
+      }
+    },
+
+    play() {
+      return video?.play() ?? Promise.resolve();
+    },
+    pause() {
+      video?.pause();
+    },
+    seek(timeMs) {
+      if (video) video.currentTime = timeMs / 1000;
+    },
+    async getBufferedRanges() {
+      // Adaptive libraries own their MSE buffers; cache byte-ranges aren't
+      // exposed here. Callers relying on this get an empty set (no throw).
+      return [];
+    },
+
+    cancel() {
+      try {
+        hls?.destroy?.();
+      } catch {
+        /* best effort */
+      }
+      try {
+        dashDetach?.();
+        dashPlayer?.destroy?.();
+      } catch {
+        /* best effort */
+      }
+      if (video) {
+        for (const [name, fn] of domHandlers) video.removeEventListener(name, fn);
+        try {
+          video.pause();
+        } catch {
+          /* best effort */
+        }
+      }
+      domHandlers.length = 0;
+      hls = null;
+      dashPlayer = null;
+      dashDetach = null;
+      video = null;
+      listeners.clear();
+    },
+  };
+}

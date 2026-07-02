@@ -108,10 +108,15 @@
             ? src[@"streamOptionsJson"] : nil;
         NSString *evictionGranularity = [src[@"evictionGranularity"] isKindOfClass:[NSString class]]
             ? src[@"evictionGranularity"] : nil;
+        // Explicit adaptive format ("hls"|"dash") — overrides URL-extension sniffing
+        // for signed / extensionless manifest URLs.
+        NSString *format = [src[@"format"] isKindOfClass:[NSString class]]
+            ? src[@"format"] : nil;
         strongSelf.pendingSource = nil;
         if (key && url) {
             [strongSelf setSourceWithKey:key url:url strategy:strategy cacheStrategy:cacheStrategy
-                       streamOptionsJson:streamOptionsJson evictionGranularity:evictionGranularity];
+                       streamOptionsJson:streamOptionsJson evictionGranularity:evictionGranularity
+                                  format:format];
         }
     });
 }
@@ -124,11 +129,12 @@
 
 - (void)setSourceWithKey:(NSString *)key url:(NSString *)url strategy:(NSString *)strategy cacheStrategy:(NSString *)cacheStrategyStr {
     [self setSourceWithKey:key url:url strategy:strategy cacheStrategy:cacheStrategyStr
-         streamOptionsJson:nil evictionGranularity:nil];
+         streamOptionsJson:nil evictionGranularity:nil format:nil];
 }
 
 - (void)setSourceWithKey:(NSString *)key url:(NSString *)url strategy:(NSString *)strategy cacheStrategy:(NSString *)cacheStrategyStr
-       streamOptionsJson:(NSString *)streamOptionsJson evictionGranularity:(NSString *)evictionGranularity {
+       streamOptionsJson:(NSString *)streamOptionsJson evictionGranularity:(NSString *)evictionGranularity
+                  format:(NSString *)format {
     [self tearDown];
 
     AVPlayerItem *item = nil;
@@ -180,9 +186,19 @@
 
         NSURL *originalURL = [NSURL URLWithString:url];
         // DASH isn't supported on iOS; only HLS playlists go the proxy route.
-        // Strip query/fragment before sniffing the extension (signed URLs).
-        NSString *ext = originalURL.pathExtension.lowercaseString;
-        BOOL isHLS = [ext isEqualToString:@"m3u8"] || [ext isEqualToString:@"m3u"];
+        // An explicit `format` from JS wins over URL-extension sniffing (signed /
+        // extensionless manifests): "hls" → proxy route; "dash" → unsupported here,
+        // so treat as non-HLS (progressive fallback). Absent → sniff the extension
+        // (query/fragment stripped by pathExtension).
+        BOOL isHLS;
+        if ([format isEqualToString:@"hls"]) {
+            isHLS = YES;
+        } else if ([format isEqualToString:@"dash"]) {
+            isHLS = NO;
+        } else {
+            NSString *ext = originalURL.pathExtension.lowercaseString;
+            isHLS = [ext isEqualToString:@"m3u8"] || [ext isEqualToString:@"m3u"];
+        }
 
         item = [kit makePlayerItemForURL:originalURL
                                      key:key

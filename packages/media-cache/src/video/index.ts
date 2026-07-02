@@ -50,6 +50,14 @@ export type {
   AdapterErrorEvent,
 } from "./adapter-events.js";
 
+export { createAdaptiveStream, detectAdaptiveFormat } from "./adaptive-player.js";
+export type {
+  AdaptiveFormat,
+  AdaptiveStreamConfig,
+  AdaptiveStreamHandle,
+  AdaptiveEventMap,
+} from "./adaptive-player.js";
+
 export { createVideoSession } from "./mse-session.js";
 export type {
   VideoSession,

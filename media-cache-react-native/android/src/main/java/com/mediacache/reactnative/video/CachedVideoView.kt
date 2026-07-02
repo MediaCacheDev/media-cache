@@ -36,6 +36,9 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     // and an optional per-call eviction granularity ("chunk" | "video").
     private var streamOptions: com.mediacache.StreamingSessionOptions? = null
     private var evictionGranularity: String? = null
+    // Explicit adaptive format ("hls" | "dash") from JS; overrides URL-extension
+    // sniffing so signed / extensionless manifests still route through VideoMemberStore.
+    private var explicitFormat: String? = null
     // "stream" = cache-backed progressive streaming (CacheDataSource).
     // "file"   = plain playback of an already-downloaded local file (no cache
     //            data source in the playback path — used by download-then-play).
@@ -109,7 +112,8 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
 
     fun setSource(
         key: String, url: String, strategy: String, cacheSt: String,
-        streamOptionsJson: String? = null, evictionGranularity: String? = null
+        streamOptionsJson: String? = null, evictionGranularity: String? = null,
+        format: String? = null
     ) {
         val newPrefetch = when (strategy) {
             "full" -> VideoDownloadMode.FULL
@@ -125,7 +129,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         val newStreamOptions = com.mediacache.StreamingSessionOptions.fromJsonString(streamOptionsJson)
         if (currentKey == key && currentUrl == url && downloadMode == newPrefetch &&
             cacheStrategy == newCacheSt && this.evictionGranularity == evictionGranularity &&
-            streamOptions == newStreamOptions
+            streamOptions == newStreamOptions && explicitFormat == format
         ) return
         currentKey = key
         currentUrl = url
@@ -133,6 +137,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         cacheStrategy = newCacheSt
         streamOptions = newStreamOptions
         this.evictionGranularity = evictionGranularity
+        explicitFormat = format
         scheduleSetupIfReady()
     }
 
@@ -254,7 +259,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
             streamCache = mc
             lastCachedBytes = -1L
 
-            val adaptiveFormat = detectAdaptiveFormat(url)
+            val adaptiveFormat = explicitFormat ?: detectAdaptiveFormat(url)
             exo = if (adaptiveFormat != null) {
                 // HLS/DASH: route every manifest/segment/key fetch through a
                 // per-video VideoMemberStore (one cache entry per video).

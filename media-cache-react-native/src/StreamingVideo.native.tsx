@@ -40,6 +40,13 @@ export interface StreamingVideoSource {
   cacheStrategy?: CacheStrategy;
   mimeType?: string;
   /**
+   * Adaptive-streaming format override. When set, wins over URL-extension
+   * sniffing so signed / extensionless manifest URLs still route through the
+   * per-video store (ExoPlayer VideoMemberStore / AVPlayer HLS proxy). `'dash'`
+   * is a no-op on iOS (unsupported → progressive fallback).
+   */
+  format?: 'hls' | 'dash';
+  /**
    * Full per-request cache options (ttl / tags / headers / priority / retry /
    * pinned / …) — the same `GetOptions` set used by the imperative
    * `createStreamingSession`. Makes the streamed video a first-class cache
@@ -105,6 +112,7 @@ interface NativeProps {
     cacheStrategy: string;
     streamOptionsJson?: string;
     evictionGranularity?: string;
+    format?: string;
   };
   cacheInstanceId: number;
   playbackMode: string;
@@ -205,6 +213,7 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
                   evictionGranularity ?? source.evictionGranularity,
               }
             : {}),
+          ...(source.format ? { format: source.format } : {}),
         };
       })(),
     ).current;

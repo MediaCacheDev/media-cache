@@ -570,6 +570,14 @@ export interface StreamingSessionOptions extends GetOptions {
    * inherits the cache-level `videoChunking` default.
    */
   evictionGranularity?: 'chunk' | 'video';
+  /**
+   * Adaptive streaming format. On **web**, `'hls'` / `'dash'` routes playback
+   * through hls.js / dash.js with cache interception (install the peer lib).
+   * When omitted, the format is sniffed from the manifest URL extension
+   * (`.m3u8`/`.mpd`) — set this for signed / extensionless manifest URLs.
+   * On native, HLS/DASH is detected from the URL/streamOptions as before.
+   */
+  format?: 'hls' | 'dash';
 }
 
 /**
