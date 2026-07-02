@@ -1,6 +1,8 @@
 # Pre-release Audit — Findings
 
-Date: 2026-04-10 — last refreshed 2026-04-25.
+Date: 2026-04-10 — last refreshed 2026-07-02.
+
+**2026-07-02 refresh.** Sections A–Q were current through 2026-05-08 (§Q Tier 3 closed 2026-06-01). Everything landed since is summarised in the new **§R (post-Q workstreams)** at the bottom: the full video-streaming workstream (unified `cache.stream()`, composite entries / `VideoMemberStore`, native streaming parity, HLS/DASH native + hybrid-web auto-wiring), the storage-index separation (pluggable `IStorageAdapter`/`IIndexAdapter`, always-on `FilesystemStorageAdapter`, SQLite example, reconciliation hardening), storage layout + `put()`-from-path, and the cache-ownership / shared-config-parser refactor. TEST_MATRIX §7/§9/§11/§17 were updated in the same pass. The remaining release-track item is the **Stage-5 video e2e sweep**, now planned in `video-e2e-test-plan.md`.
 
 Scope: release-readiness review of media-cache, cross-checking `README.md` + `TEST_MATRIX.md` claims against actual code and tests. Organized by severity. Every item has a file:line citation so it's actionable.
 
@@ -1542,6 +1544,38 @@ globals fire alongside keyed listeners.
 ### Open follow-ups (Q)
 
 - None for v1. Tier 1 + 2 + per-key fan-out are landed and tested.
-  Tier 3 (JSI HostObject) is parked with a concrete plan.
+  Tier 3 (JSI zero-copy index access) landed 2026-06-01 — see the Tier 3
+  section above.
+
+---
+
+## R. Post-Q workstreams (2026-05 → 2026-07) — landed summary
+
+Compact ledger of everything shipped after §Q so this document stays a
+faithful release tracker. Full design docs are referenced per row; TEST_MATRIX
+§7/§9/§11/§17 carry the per-layer coverage detail.
+
+| Workstream | What landed | Status / tests |
+|---|---|---|
+| **Unified web streaming (`cache.stream()`)** | Single entry point over `RangeStore`-over-`StorageAdapter`; auto-selects MSE feed vs SW serve-and-fill; `createMsePlayer` removed; `StreamHandle` transport controls + events; custom cache keys + signed URLs; retry/signal parity with `get()`; WebM + fMP4 passthrough. | ✅ Done — `video/__tests__/stream*.test.ts`, `sw-video-stream.spec` (11), `sw-signed-stream.spec`. See `video-streaming-release-plan.md` Stages 1–3. |
+| **Composite entries + byte-range `get()`** | One parent entry per video with members; `get({ range })`, seconds-window `get({ fromSec, toSec })`, `warmVideoSection` (native variant selection), Layer-1 composite chunk API on RN/Capacitor/Swift/Kotlin; composite-aware eviction + budget. | ✅ Done — C++ `test_composite_*`, `test_get_range`, `test_warm_video_section`; JS `composite*.test`, `get-range.test`; Playwright `composite-video.spec`; iOS `CompositeAndVideoMemberTests`. |
+| **Native HLS/DASH (`VideoMemberStore`)** | ExoPlayer `VideoMemberDataSource` (HLS+DASH), iOS HLS local proxy through `MCKitCache` (RN + Flutter iOS converged on MediaCacheKit); `SignedUrlSession` shared across platforms; `mc_video_member_*` C-API. | ✅ Done — `test_video_member_store/_capi`, `test_signed_url_session`, `HlsProxyStoreTests`. Playback e2e pending (Stage 5). |
+| **Native streaming parity** | Auto-prefetch on session create (`prefetchBytes`/`prefetchSeconds`), cache-level `videoPrefetch` defaults, `fetchAheadSeconds` rename, detached `cache.prefetchStream()`, segmented storage, full `StreamingSessionOptions` (ttl/tags/headers/priority/retry/pinned/evictionGranularity) on imperative + declarative paths across RN/Flutter/Capacitor. | ✅ Done — `test_prefetch_stream`, `test_auto_prefetch`, `test_segmented_storage`; all-framework e2e suites green. |
+| **Hybrid-web adaptive auto-wiring (2026-07-02)** | Shared `createAdaptiveStream`/`detectAdaptiveFormat` in `media-cache/video`; RN-web `<StreamingVideo>` + Capacitor web player auto-route HLS/DASH through hls.js/dash.js; explicit `format: "hls" \| "dash"` hint honoured on web and RN native (Android + iOS views). | ✅ Code done; component-level e2e pending — `video-e2e-test-plan.md`. |
+| **Storage-index separation** | Pluggable `IStorageAdapter`/`IIndexAdapter` compiled into the app binary (zero bridge crossing); filesystem promoted to always-on `FilesystemStorageAdapter` (dual code path collapsed, zero-copy mmap preserved via capability check); capability-tiered index adapters (Tier 0/1/2 with `granularChunks` shadow-diff); §9.7 reconciliation hardening (lazy self-heal + precise orphan GC); SQLite **unbundled** — fetched-amalgamation example in tester apps with e2e in all 5. | ✅ Done — `test_adapters`, `test_config_json`; SQLite e2e on native Android/iOS, RN, Flutter, Ionic. See `storage-index-separation-design.md`. Cross-realm shared index: nice-to-have, deferred (`cross-realm-shared-index-design.md`). |
+| **Storage layout + `put()`** | `mirror`/`flat`/`hashed` layouts + cache-level `defaultNaming`; `put(url\|null, data, opts)` incl. zero-copy from-path (`rename(2)`/EXDEV fallback); RN JSI binary write fast path (`__mc_writeBytes`). | ✅ Done — `test_storage_layout`, `test_put`, `StorageLayoutE2ETest(s)`, put e2e on every SDK. See §M/§N/§O above (those sections cover the earlier landings; layouts closed after). |
+| **Cache ownership / shared config parser (2026-07-01)** | `parseMediaCacheConfigJson` in libmediacache is the single `MediaCacheConfig` author; RN iOS (`MCKitCache initWithConfigJSON`), Flutter iOS, Android JNI (`createCacheFromJson`), Kotlin SDK + Flutter Android all construct through it — SDKs own the cache instance, bindings no longer duplicate ~230-line config mapping each. Flutter deliberately kept on direct C++ (bridging through Kotlin/Swift SDKs adds marshalling for no benefit). | ✅ Done — `test_config_json.cpp`; all-framework e2e re-run green post-refactor. See `cache-ownership-refactor-design.md`. |
+| **Unified Handle surface + state-store tiers** | (§P/§Q above, incl. Tier 3 JSI zero-copy index sharing, landed 2026-06-01.) | ✅ Done. |
+
+### Open items on the release track (R)
+
+1. **Stage-5 video e2e sweep** — the single biggest open validation item.
+   Progressive + adaptive playback through the real players on every
+   platform, format matrix, prefetch/fetch-ahead behaviour, offline replay.
+   **Plan: `video-e2e-test-plan.md`** (created 2026-07-02).
+2. **TEST_MATRIX re-measure** — Test Count Summary counts predate the May–June
+   workstreams; the new-files list to fold in is annotated in place.
+3. **Stage 6 extras** (audio handling, codec breadth, more containers) —
+   explicitly post-v1, unchanged.
 
 ---

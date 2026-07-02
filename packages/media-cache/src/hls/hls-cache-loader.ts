@@ -168,8 +168,12 @@ export function createHlsCacheLoader(config: HlsCacheLoaderConfig) {
       // load (no master) still establishes a single-entry parent of its own.
       store.note(context.url, context.type === "manifest");
 
+      // hls.js sets rangeStart=rangeEnd=0 on non-BYTERANGE fragments — only a
+      // non-empty span is a real byte-range request.
       const range =
-        context.rangeStart !== undefined
+        context.rangeStart !== undefined &&
+        context.rangeEnd !== undefined &&
+        context.rangeEnd > context.rangeStart
           ? { start: context.rangeStart, end: context.rangeEnd }
           : undefined;
 

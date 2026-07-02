@@ -121,25 +121,34 @@ export class OPFSStorageAdapter implements StorageAdapter {
     return { parent, filename };
   }
 
-  async read(key: string): Promise<ArrayBuffer | null> {
-    try {
-      const loc = await this.resolveHandle(key, false);
-      if (!loc) return null;
-      const handle = await loc.parent.getFileHandle(loc.filename);
-      const file = await handle.getFile();
-      if (typeof file.arrayBuffer === "function") {
-        return file.arrayBuffer();
+  /**
+   * Reads go through the same per-key promise chain as writes: a `File`
+   * snapshot obtained while a `createWritable()` temp-swap is in flight throws
+   * `NotReadableError` ("file could not be read … after a reference to a file
+   * was acquired"). The rangemap manifest is rewritten on every `writeRange`,
+   * so unserialized reads of hot keys hit this race constantly.
+   */
+  read(key: string): Promise<ArrayBuffer | null> {
+    return this.withLock(key, async () => {
+      try {
+        const loc = await this.resolveHandle(key, false);
+        if (!loc) return null;
+        const handle = await loc.parent.getFileHandle(loc.filename);
+        const file = await handle.getFile();
+        if (typeof file.arrayBuffer === "function") {
+          return file.arrayBuffer();
+        }
+        return await new Promise<ArrayBuffer>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as ArrayBuffer);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsArrayBuffer(file);
+        });
+      } catch (err: any) {
+        if (err?.name === "NotFoundError") return null;
+        throw err;
       }
-      return new Promise<ArrayBuffer>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result as ArrayBuffer);
-        reader.onerror = () => reject(reader.error);
-        reader.readAsArrayBuffer(file);
-      });
-    } catch (err: any) {
-      if (err?.name === "NotFoundError") return null;
-      throw err;
-    }
+    });
   }
 
   write(key: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void> {
@@ -174,30 +183,33 @@ export class OPFSStorageAdapter implements StorageAdapter {
     });
   }
 
-  async readAt(
+  /** Serialized like {@link read} — sparse-mode files are rewritten in place. */
+  readAt(
     key: string,
     offset: number,
     length: number
   ): Promise<ArrayBuffer | null> {
-    try {
-      const loc = await this.resolveHandle(key, false);
-      if (!loc) return null;
-      const handle = await loc.parent.getFileHandle(loc.filename);
-      const file = await handle.getFile();
-      const slice = file.slice(offset, offset + length);
-      if (typeof slice.arrayBuffer === "function") {
-        return slice.arrayBuffer();
+    return this.withLock(key, async () => {
+      try {
+        const loc = await this.resolveHandle(key, false);
+        if (!loc) return null;
+        const handle = await loc.parent.getFileHandle(loc.filename);
+        const file = await handle.getFile();
+        const slice = file.slice(offset, offset + length);
+        if (typeof slice.arrayBuffer === "function") {
+          return slice.arrayBuffer();
+        }
+        return await new Promise<ArrayBuffer>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as ArrayBuffer);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsArrayBuffer(slice);
+        });
+      } catch (err: any) {
+        if (err?.name === "NotFoundError") return null;
+        throw err;
       }
-      return new Promise<ArrayBuffer>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result as ArrayBuffer);
-        reader.onerror = () => reject(reader.error);
-        reader.readAsArrayBuffer(slice);
-      });
-    } catch (err: any) {
-      if (err?.name === "NotFoundError") return null;
-      throw err;
-    }
+    });
   }
 
   /**

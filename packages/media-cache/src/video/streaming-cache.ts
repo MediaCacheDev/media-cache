@@ -279,6 +279,50 @@ export function createStreamingSession(
     moovParsed = true;
   }
 
+  /**
+   * Warm-start: hydrate probe state from the persisted range manifest instead
+   * of the network. Succeeds when a previous session already recorded
+   * `totalSize` and cached the probe window — the common warm-replay and
+   * offline-replay case, which must not emit any request.
+   */
+  async function probeFromCache(): Promise<boolean> {
+    try {
+      const meta = await rangeStore.getMeta(key);
+      if (!meta.totalSize) return false;
+      const headEnd = Math.min(probeSize, meta.totalSize);
+      const map = await rangeStore.getRangeMap(key);
+      if (!map.contains(0, headEnd)) return false;
+      const headData = await rangeStore.readRange(key, 0, headEnd);
+      if (!headData) return false;
+
+      totalSize = meta.totalSize;
+      // The entry was written through the ranged pipeline; assume ranges. (If
+      // the origin actually lacked Range support the file was stored whole, so
+      // no gap fetch ever fires and the flag is moot.)
+      supportsRanges = true;
+      layout = detectLayout(headData);
+      fastStart = layout.moovFirst;
+      // Same moov-position inference as the network probe (moov-last files).
+      if (!layout.moov && layout.mdat) {
+        const mdatEnd = layout.mdat.offset + layout.mdat.size;
+        if (mdatEnd > headData.byteLength && mdatEnd < totalSize) {
+          layout = {
+            ...layout,
+            moov: { type: "moov", offset: mdatEnd, size: totalSize - mdatEnd, headerSize: 8 },
+            moovFirst: false,
+          };
+          fastStart = false;
+        }
+      }
+      probed = true;
+      onMetadataUpdate?.(key, url, totalSize);
+      log.debug(`probe hydrated from cache for "${url}" (totalSize=${totalSize})`);
+      return true;
+    } catch {
+      return false; // fall through to the network probe
+    }
+  }
+
   async function probe(): Promise<void> {
     if (probed) return;
 
@@ -287,6 +331,8 @@ export function createStreamingSession(
       log.debug("cache-only mode — skipping probe for", url);
       return;
     }
+
+    if (await probeFromCache()) return;
 
     // Try HEAD first for a quick check (against the resolved/signed URL).
     const probeUrl = await resolveFetchUrl();

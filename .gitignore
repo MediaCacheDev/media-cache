@@ -9,6 +9,9 @@ cursor_instructions.md
 # Not vendored — pulled on demand into the tester apps' build.
 tester-plugins/third_party/
 
+# Generated video test fixtures (scripts/generate_test_media.sh / `make fixtures`).
+test-server/media/
+
 # Top-level build output
 build/
 

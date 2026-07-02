@@ -2,6 +2,21 @@
 
 Comprehensive map of every feature across every layer, with current test coverage status and gaps.
 
+> **Refresh — 2026-07-02.** This document had not been updated since the Handle-surface workstream (2026-05-05). Everything below this banner predates the following landed workstreams; the affected sections (§7 Video Streaming, §9 HLS & DASH, §11 Storage Adapters, §17 Index) have been updated in place, but per-layer cell counts elsewhere may still undercount. Landed since the last refresh:
+>
+> - **Unified `cache.stream()` (web).** Single streaming entry point over `RangeStore`-over-`StorageAdapter`; auto-selects the **MSE feed** or **SW serve-and-fill**; `createMsePlayer` removed. `StreamHandle` carries transport controls (`play`/`pause`/`seek`), event surface, `cacheProgress`, custom cache keys + signed URLs. Tests: `video/__tests__/stream.test.ts` (9), `stream-signed.test.ts` (10), `streaming-retry.test.ts` (4), `fragmented-mp4.test.ts` (6) + Playwright `sw-signed-stream.spec.ts`.
+> - **Composite entries + members + byte-range `get()`** (JS + C++ core + C-API + all SDK bindings): one parent entry per video, members under it, `get({ range })` + seconds-window `get({ fromSec, toSec })`, `warmVideoSection`, Layer-1 composite chunk API on RN/Capacitor/Swift/Kotlin. Tests: C++ `test_composite_store` / `test_composite_capi` / `test_composite_eviction_budget` / `test_get_range` / `test_warm_video_section`; JS `composite.test` / `composite-cache-eviction.test` / `get-range.test` / `sw-composite-range.test` / `adapter-warm-interop.test`; Playwright `composite-video.spec.ts`; iOS `CompositeAndVideoMemberTests.swift`.
+> - **Native HLS/DASH via `VideoMemberStore`** (ExoPlayer `VideoMemberDataSource`; iOS HLS proxy through `MCKitCache`), native variant selection for `warmVideoSection`, `SignedUrlSession` (C++ `test_signed_url_session`, `test_video_member_store`, `test_video_member_capi`; iOS `HlsProxyStoreTests`).
+> - **Web HLS/DASH auto-routing in hybrid components (2026-07-02).** RN-web `<StreamingVideo>` + Capacitor web player lazily load hls.js / dash.js via the shared `createAdaptiveStream` helper (`media-cache/video`); explicit `format: "hls" | "dash"` hint honoured on web **and** RN native (Android `CachedVideoView` + iOS `CachedVideoView.mm`). Component-level e2e pending — see `video-e2e-test-plan.md`.
+> - **Native streaming parity:** auto-prefetch on session create (`prefetchBytes`/`prefetchSeconds`), cache-level `videoPrefetch` defaults, `fetchAheadSeconds` rename, detached `cache.prefetchStream()`, segmented storage, full `StreamingSessionOptions` parity on imperative + declarative paths across RN/Flutter/Capacitor (C++ `test_prefetch_stream`, `test_auto_prefetch`, `test_segmented_storage`).
+> - **Framework video two-tier realignment:** `<CachedVideo>` (download-then-play) vs `<StreamingVideo>` (stream-while-cache) on every framework, incl. native-player download-then-play for Capacitor + Flutter; cross-platform cache-progress push events + `<CacheBufferBar>` parity.
+> - **Pluggable storage & index backends (§11/§17):** `IStorageAdapter` / `IIndexAdapter` with the filesystem now a first-class always-on `FilesystemStorageAdapter`; capability-tiered index adapters (Tier 0–2) with coalesced persistence + tier-2 `granularChunks` shadow-diff; §9.7 reconciliation hardening (lazy self-heal + precise orphan GC); SQLite unbundled to a fetched tester-app example with e2e in **all 5 tester apps** (C++ `test_adapters`; `test-app-android` `SqliteAdapterE2ETest.kt`, iOS `SqliteAdapterE2ETests`, RN Detox sqlite ops, Flutter `sqlite_adapter_test.dart`, Maestro `64-67-sqlite-*.yaml`).
+> - **Storage layout (`mirror`/`flat`/`hashed`) + `defaultNaming`** e2e across C++/Android/iOS/JS/Flutter (`test_storage_layout.cpp`, `StorageLayoutE2ETest.kt`, `StorageLayoutE2ETests.swift`, `storage-layout.test.ts`, `storage_layout_test.dart`).
+> - **Shared C++ config parser (2026-07-01).** `parseMediaCacheConfigJson` in libmediacache owns `MediaCacheConfig` creation; RN iOS / Flutter iOS / Android JNI / Flutter Android bindings all construct caches through it (SDKs own the cache — no more per-binding config mapping). Tests: `test_config_json.cpp`.
+> - **RN transport:** JSI zero-copy index/stats/metrics sharing; bridge-free native direct-to-disk downloads (blob-util / RNFS / expo) with on-device e2e.
+>
+> **Video e2e coverage is planned separately:** see **`video-e2e-test-plan.md`** for the comprehensive per-platform video playback test plan (progressive MSE/SW, formats, HLS/DASH, prefetch windows, assertions).
+
 > **Pre-release audit — 2026-04-10 (refreshed 2026-04-23).** See `PRE_RELEASE_AUDIT.md` at repo root for the full findings. The headline items touching this document:
 > - **All 5 tester apps green on iOS + Android (2026-04-23).** `make e2e-ios` and `make e2e-android` run native + RN + Flutter + Capacitor/Ionic back-to-back and report green end-to-end. The plugin row (§Cache Creation, Configuration & Lifecycle below) now has full coverage for every layer.
 > - **Publishable-artifact pipeline live (2026-04-23).** SDKs now ship as Android AAR + iOS XCFrameworks (`CMediaCache` + `MediaCacheKit`) and are consumed by every tester app from `mavenLocal()` + a local CocoaPods spec repo. No symlinked source in consumers, no bundled binaries in npm. See PRE_RELEASE_AUDIT §Phase H and README §Packaging & Distribution.
@@ -361,19 +376,26 @@ Same matrix as above, adapted for C++ API:
 
 ## 7. Video Streaming
 
-| Feature | L0 C++ | L1 Android (Exo) | L1 iOS (AVPlayer) | L2 JS (MSE) | RN | Flutter | Capacitor | L5 Browser E2E |
+> **Updated 2026-07-02.** The web streaming surface was rebuilt around a single `cache.stream()` entry point (MSE feed ⟷ SW serve-and-fill auto-select) and the native side gained full streaming-session option parity, auto-prefetch, `prefetchStream`, segmented storage, and the two-tier `<CachedVideo>` / `<StreamingVideo>` component split on every framework. Rows below reflect the current shape. **On-device / in-browser playback e2e is tracked in `video-e2e-test-plan.md`** — cells marked `⚠️ plan` have unit/integration coverage but no full playback e2e yet.
+
+| Feature | L0 C++ | L1 Android (Exo) | L1 iOS (AVPlayer) | L2 JS | RN | Flutter | Capacitor | L5 Browser E2E |
 |---------|--------|-------------------|-------------------|-------------|-----|---------|-----------|----------------|
-| **Streaming session (range-based)** | ✅ test_media_cache | ❌ | ✅ StreamingSessionPipelineTests (10 cases: create, requestRange+read, byte-for-byte match, progressive subrange, full prefetch, chunked reads, cacheFirst from cache, cacheOnly nil, multi-session, timeout) | ✅ streaming-e2e (26 cases) | ❌ | ✅ integration_test (create/destroy session, requestRange) | ✅ Maestro (STREAMING SESSION) | ➖ |
-| **MSE session (push-based)** | ➖ | ➖ | ➖ | ✅ mse-session.test (6 cases) | ❌ | ❌ | ❌ | ❌ **gap: no SW+MSE e2e** |
-| **TeeBuffer (zero-copy)** | ✅ test_tee_buffer (35+ cases) | ❌ | ❌ | ✅ tee-buffer.test (45 cases) | ❌ | ❌ | ❌ | ➖ |
-| **Video prefetch (`prefetchBytes`/`prefetchSeconds`/`downloadMode`)** | ✅ test_prefetch_seconds (9 cases) | ❌ | ❌ | ✅ adaptive-prefetch.test (17 cases) + prefetch-seconds.test (16 cases) | ❌ | ❌ | ❌ | ➖ (file still named `adaptive-prefetch.test.ts`; tests the video-prefetch config — rename pending) |
-| **Mid-file seek** | ➖ (done at SDK level) | ❌ | ❌ | ✅ mid-file-seek.test (9 cases) | ❌ | ❌ | ❌ | ➖ |
-| **Streaming adapter (player bridge)** | ➖ | ❌ | ❌ | ✅ streaming-adapter.test (12 cases) | ❌ | ❌ | ❌ | ➖ |
-| **DataSource (pull-based, Exo)** | ➖ | ✅ CacheDataSourceWindowTest (15 JVM: window math, constants, factory, state) + **CacheDataSourceInstrumentedTest (17 instrumented: open/read/close FULL + PROGRESSIVE, EOF detection, getUri, close→read safety, seek offset, explicit length, sequential open/close cycles, factory bg session create/reuse/destroy, cache-hit second read, byte-for-byte match, progressive large file, TransferListener callbacks, progressive no bg session, eviction enforced after get)** | ➖ | ➖ | ❌ | ❌ CachedVideoPlayer | ❌ | ➖ |
-| **ResourceLoaderDelegate (pull-based, AV)** | ➖ | ➖ | ✅ CacheResourceLoaderDelegateTests (9 cases: mediacache:// scheme URL, delegate attached, known contentLength no HEAD, HEAD content-length resolution, full/progressive prefetch properties, resizeTee, deallocation cleanup, asset retains delegate) | ➖ | ❌ | ❌ CachedVideoPlayer | ❌ | ➖ |
-| **Progressive buffer controller** | ✅ `playerIdle()` cancels in progressive mode | ❌ | ➖ | ✅ progressive mode in `startCacheLoop` (4 cases) | ❌ | ❌ | ❌ | ➖ |
-| **SW video passthrough (bypass)** | ➖ | ➖ | ➖ | ⚠️ SW bypasses for MSE | ❌ | ❌ | ❌ | ❌ **gap: no e2e for video+SW** |
-| **SW video streaming (no MSE)** | ➖ | ➖ | ➖ | 🔲 not implemented | ➖ | ➖ | ➖ | 🔲 |
+| **`cache.stream()` unified handle (web)** | ➖ | ➖ | ➖ | ✅ stream.test (9) + stream-signed.test (10: custom keys + signed URLs, `__mck`) + streaming-retry.test (4: 5xx retry, no-retry 4xx, abort) | ⚠️ RN-web `<StreamingVideo>` uses it — no component e2e | ➖ (no Flutter web) | ⚠️ Cap-web `createPlayer` uses it — no component e2e | ✅ sw-signed-stream.spec + sw-video-stream.spec (11) |
+| **Streaming session (range-based, native)** | ✅ test_media_cache + test_prefetch_stream + test_auto_prefetch | ✅ CacheDataSourceInstrumentedTest (17) | ✅ StreamingSessionTests (19: create, requestRange+read, byte-for-byte, progressive subrange, full prefetch, chunked reads, cacheFirst, cacheOnly nil, multi-session, timeout) | ✅ streaming-e2e (26 cases) | ✅ Detox streaming ops | ✅ integration_test (create/destroy session, requestRange) | ✅ Maestro (STREAMING SESSION) | ➖ |
+| **Streaming-session option parity (full `GetOptions` set: ttl/tags/headers/priority/retry/pinned/evictionGranularity on streamed entries)** | ✅ StreamingConfig widened | ✅ `StreamingSessionOptions.fromJsonString` | ✅ optionsJSON on `makePlayerItemForURL` | ✅ `StreamOptions extends CacheRequestOptions` + `_registerStream` | ✅ `serializeStreamOptions` → `streamOptionsJson` through `<StreamingVideo>` (native + web) | ✅ forked player `setCacheConfig` | ✅ `createPlayer` options | ➖ |
+| **MSE session (push-based)** | ➖ | ➖ | ➖ | ✅ mse-session.test (6) + fragmented-mp4.test (6: fMP4 passthrough) + mid-file-seek.test (9) | ⚠️ via stream() on web | ➖ | ⚠️ via stream() on web | ⚠️ plan — format matrix pending |
+| **SW video streaming (serve-and-fill, no MSE)** | ➖ | ➖ | ➖ | ✅ implemented (`handleVideoRequest`, flat OPFS + `.meta` ranges) | ⚠️ plan (C9 — via RN-web component) | ➖ | ⚠️ plan | ✅ sw-video-stream.spec (11) + sw-range.spec (11) |
+| **TeeBuffer (zero-copy)** | ✅ test_tee_buffer (35+) | ➖ | ✅ resizeTee covered | ✅ tee-buffer.test (45) | ➖ | ➖ | ➖ | ➖ |
+| **Video prefetch (`prefetchBytes`/`prefetchSeconds`/`downloadMode` + cache-level `videoPrefetch` defaults)** | ✅ test_prefetch_seconds (9) + test_auto_prefetch (auto-warm on session create) | ⚠️ threaded through `VideoMemberStoreConfig`/session opts — no dedicated instrumented case | ⚠️ same | ✅ adaptive-prefetch.test (15) + prefetch-seconds.test (16) | ⚠️ plan | ⚠️ plan | ⚠️ plan | ⚠️ plan |
+| **`fetchAheadSeconds` / buffer-ahead window** | ✅ (renamed from bufferAheadMs-era; threaded) | ⚠️ window math JVM-tested (CacheDataSourceWindowTest 15) — behavioural e2e pending | ⚠️ plan | ✅ wired into MSE feed loop | ⚠️ plan | ⚠️ plan | ⚠️ plan | ⚠️ plan |
+| **`cache.prefetchStream()` (detached head-warm)** | ✅ test_prefetch_stream | ✅ bridged | ✅ bridged | ✅ (stream() prefetch-only contract) | ✅ bridged | ✅ bridged | ✅ bridged | ⚠️ plan |
+| **Mid-file seek** | ➖ (SDK level) | ✅ seek offset (instrumented) | ✅ progressive subrange | ✅ mid-file-seek.test (9) | ⚠️ plan | ⚠️ plan | ⚠️ plan | ⚠️ plan |
+| **Streaming adapter (player bridge)** | ➖ | ➖ | ➖ | ✅ streaming-adapter.test (12) | ➖ | ➖ | ➖ | ➖ |
+| **DataSource (pull-based, Exo)** | ➖ | ✅ CacheDataSourceWindowTest (15 JVM) + CacheDataSourceInstrumentedTest (17) | ➖ | ➖ | ⚠️ `CachedVideoView` drives it — no playback e2e | ⚠️ CachedVideoPlayer drives it — no playback e2e | ⚠️ same | ➖ |
+| **ResourceLoaderDelegate (pull-based, AV)** | ➖ | ➖ | ✅ CacheResourceLoaderDelegateTests (9) | ➖ | ⚠️ `CachedVideoView.mm` via MCKitCache — no playback e2e | ⚠️ same | ⚠️ same | ➖ |
+| **Two-tier components (`<CachedVideo>` download-then-play / `<StreamingVideo>` stream-while-cache)** | ➖ | ➖ | ➖ | ✅ react-hooks-extended.test (component render) | ⚠️ plan — components ship both tiers, native + web | ⚠️ plan (CachedVideoPlayer two-tier) | ⚠️ plan (`<media-cache-player>`) | ⚠️ plan |
+| **Cache-progress push events + `<CacheBufferBar>`** | ➖ | ✅ emitted from view | ✅ emitted from view | ✅ `cacheProgress` on StreamHandle | ⚠️ plan (onCacheProgress wired) | ⚠️ plan | ⚠️ plan | ⚠️ plan |
+| **Chunk-level eviction (`evictionGranularity: chunk` / segmented storage)** | ✅ test_video_chunk_eviction (8) + test_segmented_storage | ✅ eviction instrumented | ✅ eviction XCTests | ✅ video-chunk-eviction.test (13) | ⚠️ plan | ⚠️ plan | ⚠️ plan | ⚠️ plan |
 
 ### 7b. Video Storage Architecture — How Chunks Appear in Cache
 
@@ -423,8 +445,8 @@ There are **three different "chunk" concepts** that are currently disconnected f
 | Issue | Impact | Status |
 |-------|--------|--------|
 | **RangeStore chunks ≠ MetadataStore chunks** | Video byte-range fragments written via `RangeStore` now create chunk entries in `MetadataStore`/`CacheIndex` via `_registerVideoChunk` (JS) and `DataWrittenCallback` (C++). Chunk metadata keys align with storage keys. Eviction properly cleans up rangemap via `deleteRange`. | ✅ FIXED — JS: `video-chunk-eviction.test.ts` (13 tests), C++: `test_video_chunk_eviction.cpp` (8 tests) |
-| **SW cannot serve RangeStore video** | SW `handleRangeRequest()` looks for a flat file at `keyToFilename(cacheKey)` and does `File.slice()`. But video data lives in `key:range:0-32768`, `key:range:32768-65536`, etc. — completely different storage keys. SW can never find video cached via MSE session. | 🔲 Not implemented |
-| **No code path writes video to OPFS as flat file** | For SW serving to work, video data would need to be written as a single file (or the SW would need to reassemble from range fragments). Neither path exists. | 🔲 Not implemented |
+| **SW cannot serve RangeStore video** | ✅ FIXED — SW stream-while-cache (`handleVideoRequest`) serves cached ranges as 206 and tees network fetches into a flat OPFS file with a `.meta` ranges sidecar; `cache.stream()` auto-selects the SW path when a SW controls the page. | ✅ 11 Playwright tests (`sw-video-stream.spec.ts`) |
+| **No code path writes video to OPFS as flat file** | ✅ FIXED — the SW serve-and-fill path writes flat OPFS files (sparse `seek()` + `keepExistingData`), with merged-range tracking in `.meta`. | ✅ Covered by the same suite |
 | **Chunk-level eviction never tested with real video flow** | Now fully integrated: `createVideoSession` (JS) wires `onRangeWritten` callback that calls `_registerVideoChunk`; C++ `DataWrittenCallback` creates chunk entries automatically when `videoChunking.enabled` (now defaults to `true`). Integration tests verify full lifecycle: write chunks, verify metadata, evict, verify rangemap cleanup. | ✅ FIXED — JS: 13 tests, C++: 8 tests |
 | **`onMetadataUpdate` only registers top-level entry** | `onMetadataUpdate` still only registers the parent entry, but this is now supplemented by `onRangeWritten` → `_registerVideoChunk` (JS) and `DataWrittenCallback` (C++) which register individual chunk entries on every range write. | ✅ Mitigated by chunk registration |
 
@@ -432,11 +454,9 @@ There are **three different "chunk" concepts** that are currently disconnected f
 
 1. ~~**Bridge RangeStore → MetadataStore**~~ ✅ **DONE**: JS `_registerVideoChunk` + `onRangeWritten` callback + `onChunkEvict` → `deleteRange`; C++ `DataWrittenCallback` + `VideoChunkingConfig` (now enabled by default). Both sides have integration tests.
 
-2. **Bridge RangeStore → SW serving** (one of two approaches):
-   - **a) Teach the SW to read RangeStore fragments**: SW `handleRangeRequest()` would need access to the `rangemap` and would reassemble from `key:range:start-end` files. This is complex but avoids double-writing.
-   - **b) Write a flat file in parallel**: After video download completes (or during stream-while-cache), write a single flat file to OPFS alongside the range fragments. SW serves from the flat file.
+2. ~~**Bridge RangeStore → SW serving**~~ ✅ **DONE** (approach b): SW stream-while-cache writes flat OPFS files + `.meta` range sidecar; `cache.stream()` auto-selects SW serve-and-fill when a SW controls the page. 11 Playwright tests (`sw-video-stream.spec.ts`).
 
-3. **Chunk-level eviction integration test**: Test the full flow: `createVideoSession` → download → chunks appear in MetadataStore → eviction policy can remove individual chunks → RangeStore data is deleted.
+3. ~~**Chunk-level eviction integration test**~~ ✅ **DONE**: `video-chunk-eviction.test.ts` (13 JS) + `test_video_chunk_eviction.cpp` (8 C++) cover write → chunk registration → eviction → rangemap cleanup; composite-aware eviction budget in `test_composite_eviction_budget.cpp`.
 
 ### 7c. Video Prefetch — Terminology & Coverage Gaps
 
@@ -480,14 +500,21 @@ The codebase has **four overlapping prefetch concepts** with inconsistent naming
 
 ## 9. HLS & DASH
 
-| Feature | L0 C++ | L1 iOS (HLS proxy) | L2 JS | L5 Browser E2E |
-|---------|--------|---------------------|-------|----------------|
-| **HLS manifest parse** | ✅ test_hls_manager (11 cases) | ➖ | ✅ hls-parser.test (17 cases) | ✅ hls-dash-integration.spec (parseHlsManifest over origin, createHlsSession master auto-select, media playlist parse) |
-| **HLS cache loader** | ➖ | ❌ | ✅ hls-cache-loader.test (8 cases) | ✅ hls-dash-integration.spec (manifest/segment/key round-trip, 2nd-load cache hit via request log, abort silences callbacks) |
-| **HLS playlist rewrite** | ➖ | ✅ HlsPlaylistRewriterTests.swift | ➖ | ➖ (covered by L1 iOS) |
-| **DASH MPD parse** | ✅ (dash_manager exists) | ➖ | ✅ dash-parser.test (11 cases) | ✅ hls-dash-integration.spec (parseDashMpd over origin, createDashSession reps sorted by bandwidth) |
-| **DASH cache interceptor** | ➖ | ➖ | ✅ dash-cache-interceptor.test (15 cases) | ✅ hls-dash-integration.spec (response→storage.write, request→blob URL rewrite, detach revokes blobs + removes interceptors) |
-| **Shaka filter** | ➖ | ➖ | ✅ shaka-cache-filter.test (15 cases) | ❌ |
+> **Updated 2026-07-02.** Adaptive streaming moved to the **one-entry-per-video `VideoMemberStore` model** on both web adapters and native players (composite parent keyed by the master-manifest URL; manifest/playlists/keys/segments as members). Native: ExoPlayer `VideoMemberDataSource` (HLS + DASH), iOS HLS proxy via `MCKitCache` (no DASH on AVPlayer). Web: hybrid components (RN-web `<StreamingVideo>`, Capacitor web player) now **auto-route** HLS/DASH through the cache via the shared `createAdaptiveStream` helper, with an explicit `format` hint for extensionless URLs (also honoured on RN native). Playback e2e for all of this is scoped in `video-e2e-test-plan.md`.
+
+| Feature | L0 C++ | L1 Android (Exo) | L1 iOS (HLS proxy) | L2 JS | RN / Flutter / Capacitor | L5 Browser E2E |
+|---------|--------|------------------|---------------------|-------|--------------------------|----------------|
+| **HLS manifest parse** | ✅ test_hls_manager (11 cases) | ➖ | ➖ | ✅ hls-parser.test (17 cases) | ➖ | ✅ hls-dash-integration.spec (parseHlsManifest over origin, createHlsSession master auto-select, media playlist parse) |
+| **HLS cache loader (hls.js)** | ➖ | ➖ | ➖ | ✅ hls-cache-loader.test (8 cases) | ⚠️ auto-wired via `createAdaptiveStream` in RN-web + Cap-web components — no component e2e | ✅ hls-dash-integration.spec (manifest/segment/key round-trip, 2nd-load cache hit via request log, abort silences callbacks) |
+| **HLS playlist rewrite** | ➖ | ➖ | ✅ HlsPlaylistRewriterTests.swift (21) | ➖ | ➖ | ➖ (covered by L1 iOS) |
+| **DASH MPD parse** | ✅ (dash_manager exists) | ➖ | ➖ | ✅ dash-parser.test (11 cases) | ➖ | ✅ hls-dash-integration.spec (parseDashMpd over origin, createDashSession reps sorted by bandwidth) |
+| **DASH cache interceptor (dash.js)** | ➖ | ➖ | ➖ | ✅ dash-cache-interceptor.test (15 cases) | ⚠️ auto-wired (same as HLS row) | ✅ hls-dash-integration.spec (response→storage.write, request→blob URL rewrite, detach revokes blobs + removes interceptors) |
+| **Shaka filter** | ➖ | ➖ | ➖ | ✅ shaka-cache-filter.test (15 cases) | ➖ (not auto-wired — manual) | ❌ |
+| **`VideoMemberStore` (one entry per video)** | ✅ test_video_member_store + test_video_member_capi (C-ABI) | ✅ `VideoMemberDataSource` — driven by `CachedVideoView` HLS/DASH path | ✅ HlsProxyStoreTests (proxy → member store) + CompositeAndVideoMemberTests | ✅ video-member-store shared by hls/dash/shaka adapters | ✅ bindings on all three (composite()/VMS + Cap web JS-core delegation) | ✅ composite-video.spec.ts |
+| **Signed-URL session (resolve-once / reuse-until-expiry / re-resolve on 401/403)** | ✅ test_signed_url_session | ✅ shared via C core | ✅ shared | ✅ (hls.js re-resolve+retry; dash/Shaka re-sign on player retry) | ⚠️ plan | ✅ sw-signed-stream.spec |
+| **`warmVideoSection` (seconds-window warm, native variant selection)** | ✅ test_warm_video_section + test_get_range | ✅ bridged | ✅ bridged | ✅ get-range.test + adapter-warm-interop.test | ✅ control-plane bridged on RN/Flutter/Capacitor | ⚠️ plan (warm ↔ play interop e2e) |
+| **`createAdaptiveStream` / `detectAdaptiveFormat` (web helper)** | ➖ | ➖ | ➖ | ⚠️ new (2026-07-02) — no unit tests yet | ⚠️ used by RN-web `<StreamingVideo>` + Cap-web `createPlayer`; `format` hint also on RN native views | ⚠️ plan |
+| **Native HLS/DASH playback through components** | ➖ | ⚠️ `CachedVideoView` routes m3u8/mpd (or explicit `format`) through VMS — no playback e2e | ⚠️ HLS proxy path via MCKitCache — no playback e2e | ➖ | ⚠️ plan (all three frameworks) | ➖ |
 
 ---
 
@@ -509,6 +536,8 @@ The codebase has **four overlapping prefetch concepts** with inconsistent naming
 
 ## 11. Storage Adapters
 
+### 11a. Web / JS storage adapters
+
 | Adapter | Unit Test | E2E Test |
 |---------|-----------|----------|
 | **MemoryStorage** | ✅ memory-storage.test (8) | ➖ |
@@ -516,9 +545,22 @@ The codebase has **four overlapping prefetch concepts** with inconsistent naming
 | **Cache API** | ❌ | ✅ cache-api-sw.spec (23) |
 | **OPFS** | ✅ opfs-storage.test (15) | ✅ opfs-storage.spec (11) |
 | **Node FS** | ✅ filesystem-storage.test (10) | ➖ |
-| **RN BlobUtil** | ✅ storage-adapters.test (12: read/write roundtrip, chunked write, missing key, delete, exists, getSize, listKeys URI decode, getTotalSize, ensureDir once, location docs, subdir) | ❌ |
-| **RN RNFS** | ✅ storage-adapters.test (10: read/write roundtrip, missing key, delete, exists, getSize, listKeys, getTotalSize, sanitizeKey, mkdir, location docs) | ❌ |
-| **RN Expo FS** | ✅ storage-adapters.test (8: read/write roundtrip, missing key, delete, idempotent delete, exists, getSize, null cacheDir throws, intermediate dirs) | ❌ |
+| **RN BlobUtil** | ✅ storage-adapters.test (12: read/write roundtrip, chunked write, missing key, delete, exists, getSize, listKeys URI decode, getTotalSize, ensureDir once, location docs, subdir) | ✅ Detox on-device native-download e2e (blob-util/RNFS/expo, real 200/403 paths) |
+| **RN RNFS** | ✅ storage-adapters.test (10: read/write roundtrip, missing key, delete, exists, getSize, listKeys, getTotalSize, sanitizeKey, mkdir, location docs) | ✅ same Detox suite |
+| **RN Expo FS** | ✅ storage-adapters.test (8: read/write roundtrip, missing key, delete, idempotent delete, exists, getSize, null cacheDir throws, intermediate dirs) | ✅ same Detox suite |
+
+### 11b. Native pluggable storage & index backends (added 2026-06)
+
+The C++ core now routes **all** storage through `IStorageAdapter` (the filesystem is a first-class, always-on `FilesystemStorageAdapter` — no inline-filesystem special case) and all index persistence through `IIndexAdapter` (capability-tiered: Tier 0 blob, Tier 1 per-record, Tier 2 `granularChunks` per-chunk rows with shadow-diff to avoid O(N²) write amplification). Adapters are user-authored, compiled into the app binary (zero bridge crossing), and registered via factories — same model as cache plugins / eviction policies. Reconciliation hardening (§9.7 of the design doc): lazy self-heal on access + precise orphan GC.
+
+| Feature | L0 C++ | Native Android | Native iOS | RN | Flutter | Capacitor |
+|---------|--------|----------------|------------|-----|---------|-----------|
+| **`FilesystemStorageAdapter` (default, always-on)** | ✅ test_adapters + full suite runs through it | ✅ transitively (all instrumented) | ✅ transitively (all XCTests) | ✅ transitively | ✅ transitively | ✅ transitively |
+| **Custom adapter registration (factories)** | ✅ test_adapters | ✅ SqliteAdapterE2ETest.kt | ✅ SqliteAdapterE2ETests (XCTest) | ✅ Detox sqlite ops | ✅ sqlite_adapter_test.dart | ✅ Maestro 64-67-sqlite-*.yaml |
+| **SQLite example (index + storage, fetched amalgamation)** | ✅ example compiled in tester-plugins | ✅ e2e (index-only, storage-only, both) | ✅ e2e | ✅ e2e | ✅ e2e | ✅ e2e |
+| **Tier-2 `granularChunks` (per-chunk rows, shadow-diff)** | ✅ test_adapters (tiered persistence) | ⚠️ exercised via SQLite example e2e | ⚠️ same | ⚠️ same | ⚠️ same | ⚠️ same |
+| **Reconciliation hardening (lazy self-heal, precise orphan GC)** | ✅ covered in adapter/sync tests | ⚠️ transitively | ⚠️ transitively | ➖ | ➖ | ➖ |
+| **Shared config parser (`parseMediaCacheConfigJson` — SDK owns the cache)** | ✅ test_config_json.cpp | ✅ `createCacheFromJson` JNI (all instrumented run through it) | ✅ `MCNativeCache initWithConfigJSON` (all XCTests run through it) | ✅ e2e suites green post-refactor (2026-07-01) | ✅ same | ✅ same |
 
 ---
 
@@ -924,6 +966,8 @@ The index is the source of truth for what's cached. On web it's a JS `MetadataSt
 | **Index on MMKV (RN)** | ➖ | ➖ | Documented use case — no test at any layer |
 | **Index on AsyncStorage (RN)** | ➖ | ➖ | Documented use case — no test at any layer |
 | **Index on localStorage (web)** | ➖ | ❌ | Documented use case — no test |
+| **`IIndexAdapter` (native pluggable index, Tier 0/1/2)** | ✅ test_adapters — tiered persistence, coalesced writes, tier-2 `granularChunks` shadow-diff (added 2026-06) | ➖ (JS keeps `IndexStorageAdapter`) | Native counterpart to `indexStorage`; SQLite example e2e in all 5 tester apps — see §11b |
+| **Reconciliation hardening (lazy self-heal on access, precise orphan GC)** | ✅ adapter/sync suites (added 2026-06, §9.7 of storage-index design) | ➖ | Complements `sync()` — heals stale index rows lazily instead of full resync |
 
 ### 17c. RN State Sync (native C++ index → JS state)
 
@@ -1308,6 +1352,14 @@ While closing C5, the multi-backend init API was reshaped so RN apps can declare
 ---
 
 ## Test Count Summary
+
+> **⚠️ Counts below predate the May–June 2026 workstreams** (unified Handle surface, composite/VMS video, storage layout, put-from-path, pluggable adapters + SQLite, reconciliation, config-parser refactor). New test files landed since the 2026-04-25 measurement and are **not** in the rows below — fold these in at the next re-measure:
+>
+> - **C++:** `test_adapters`, `test_auto_prefetch`, `test_composite_capi`, `test_composite_eviction_budget`, `test_composite_store`, `test_config_json`, `test_download_progress`, `test_download_status_gate`, `test_get_range`, `test_prefetch_stream`, `test_put`, `test_segmented_storage`, `test_signed_url_session`, `test_storage_layout`, `test_video_member_capi`, `test_video_member_store`, `test_warm_video_section` (25 → 41+ files).
+> - **JS core:** `composite.test`, `composite-cache-eviction.test`, `get-range.test`, `sw-composite-range.test`, `adapter-warm-interop.test`, `storage-layout.test`, `filesystem-storage-layout.test`, `put-from-path.test`, `video/stream.test`, `video/stream-signed.test`, `video/streaming-retry.test`, `video/fragmented-mp4.test`, handle-surface suites; Playwright `composite-video.spec`, `handle-events.spec`.
+> - **Android instrumented:** `HandleThrottleInstrumentedTest`, `MediaCachePutInstrumentedTest`; test-app-android `StorageLayoutE2ETest`, `SqliteAdapterE2ETest`, `HandleE2ETest`.
+> - **iOS XCTest:** `CompositeAndVideoMemberTests`, `HandleTests`, `HlsProxyStoreTests`, `MediaCachePutTests`; test-app-ios storage-layout / sqlite / handle e2e suites.
+> - **RN Detox / Flutter integration_test / Maestro:** put ops, handle ops, sqlite ops (`64-67-*.yaml`), storage-layout (`storage_layout_test.dart`), `get_options_test.dart`, `put_test.dart`, `handle_test.dart`.
 
 > **Re-measured against disk on 2026-04-25** as part of the post-retry audit. Historical counts in this section had drifted again after the retry workstream landed (4 new RN Detox cases, 4 new Maestro flows, 4 new Flutter integration cases, +13 iOS XCTest in `RetryTests.swift`, +10 Android instrumented in `RetryInstrumentedTest.kt`, +33 C++ in `test_retry.cpp`, +13 JS in `retry.test.ts`, +29 in `simulator.test.ts`). The previous re-measurement (2026-04-10) is preserved in git history. Counts below are from `vitest run --reporter=dot`, `find … -name "*.test.*"`, and `@Test` / `func test` / `TEST*(` greps over the tree at HEAD.
 >

@@ -115,20 +115,36 @@ export class CacheApiStorageAdapter implements StorageAdapter {
     return data.byteLength;
   }
 
-  async listKeys(): Promise<string[]> {
+  async listKeys(prefix?: string): Promise<string[]> {
     const cache = await this.getCache();
     const requests = await cache.keys();
-    // Reconstruct the key from the synthetic URL's path. Under mirror
-    // layout the URL preserves the key's path hierarchy as URL segments,
-    // so joining decoded segments with `/` produces the same string the
-    // adapter receives back through `read`/`write`/`delete`. The original
-    // scheme (`https://...`) is dropped — listKeys is documented as a
-    // listing helper, not a perfect inverse of the input key.
-    return requests.map((req) => {
-      const url = new URL(req.url);
-      const pathname = url.pathname.slice(1);
-      return pathname.split("/").map(decodeURIComponent).join("/");
-    });
+    const keys: string[] = [];
+    for (const request of requests) {
+      const response = await cache.match(request);
+      if (!response) continue;
+      // Exact round-trip via the X-MediaCache-Key header stamped by write().
+      // The synthetic URL alone can't be reversed: keyToUrl drops the scheme
+      // and sanitizes characters like `:` and `?` to `_`, so a path-derived
+      // key would no longer match what read()/getSize()/delete() expect —
+      // which silently breaks everything built on listKeys round-trips
+      // (namespaced getTotalSize → the eviction size budget, clear(), ...).
+      const exact = response.headers.get("X-MediaCache-Key");
+      const key = exact ?? this.keyFromUrl(request.url);
+      if (prefix !== undefined && !key.startsWith(prefix)) continue;
+      keys.push(key);
+    }
+    return keys;
+  }
+
+  /**
+   * Legacy fallback for entries written before the X-MediaCache-Key header
+   * existed: reconstruct an approximate key from the synthetic URL's path
+   * (scheme dropped, sanitized characters not restored).
+   */
+  private keyFromUrl(requestUrl: string): string {
+    const url = new URL(requestUrl);
+    const pathname = url.pathname.slice(1);
+    return pathname.split("/").map(decodeURIComponent).join("/");
   }
 
   async getTotalSize(): Promise<number> {

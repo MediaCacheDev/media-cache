@@ -125,7 +125,7 @@ QUIET := scripts/quiet-build.sh
         e2e-flutter-android e2e-flutter-ios \
         e2e-ionic-android e2e-ionic-ios e2e-ionic-web \
         ensure-android-emulator ensure-ios-simulator \
-        start-test-server stop-test-server \
+        start-test-server stop-test-server fixtures \
         sync-cpp verify-tester-plugins \
         build-aar build-xcframework build-sdks \
         publish publish-spm publish-pods publish-maven publish-npm publish-pub bump-versions \
@@ -270,7 +270,13 @@ test-all:
 
 # ── Test server (TTL & ETag fixture endpoints) ───────────────
 
-start-test-server:
+# Real video fixtures for the video e2e sweep (video-e2e-test-plan.md §3.1).
+# Output (test-server/media/, ~14 MB) is gitignored; the script no-ops when
+# its own hash matches the last run's stamp, so this is cheap to depend on.
+fixtures:
+	@./scripts/generate_test_media.sh
+
+start-test-server: fixtures
 	@if lsof -i :4567 -sTCP:LISTEN >/dev/null 2>&1; then \
 		echo "🌐 Restarting test server on port 4567..."; \
 		kill $$(lsof -t -i :4567) 2>/dev/null || true; \

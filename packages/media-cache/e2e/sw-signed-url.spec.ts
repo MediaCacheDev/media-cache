@@ -4,13 +4,18 @@ import { test, expect, type Page } from "@playwright/test";
  * E2E tests for resolveSignedUrl — per-request and config-level.
  *
  * The Vite CDN plugin at /cdn/signed/* simulates token-gated access:
- *   - token=expired  → 403
- *   - token=<valid>  → 200 with content
+ *   - token=expired            → 403
+ *   - token revoked at runtime → 403 (POST /__signed-revoke?token=X)
+ *   - token=<valid>            → 200 with content
  *
  * Tests verify:
  *   1. Per-request resolveSignedUrl resolves a logical key to a signed URL
  *   2. Config-level resolveSignedUrl applies to all requests
- *   3. 403 triggers re-resolution with a fresh token and succeeds on retry
+ *   3. A 403 on a REUSED (stored) signed URL earns one free re-resolution
+ *      with a fresh token and succeeds — a 403 on a freshly-minted URL is a
+ *      real auth failure and is NOT re-resolved (see
+ *      signed-url-403-handling.md; unit scenarios C/E/G/H in
+ *      media-cache.test.ts cover the full matrix)
  *   4. Cache key is the logical key, not the signed URL
  *   5. Second request is a cache hit (same logical key, different signed URL)
  */
@@ -113,45 +118,64 @@ test.describe("resolveSignedUrl — per-request", () => {
     expect(log.length).toBe(1);
   });
 
-  test("403 triggers re-resolution and succeeds with fresh token", async ({
+  test("403 on a reused signed URL triggers re-resolution and succeeds with fresh token", async ({
     page,
   }) => {
     await resetLog(page);
 
-    const result = await page.evaluate(async () => {
+    // Unique token stem so parallel workers never revoke each other's tokens
+    // (the server-side revocation set is shared across tests).
+    const stem = `pr403-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+    const result = await page.evaluate(async (stem) => {
       const cache = (window as any).createMediaCache({
-        name: `signed-403-${Date.now()}`,
-        retry: { maxRetries: 3, backoff: "fixed", backoffDelay: 50 },
+        name: `signed-403-${stem}`,
       });
 
       let callCount = 0;
       const resolver = async () => {
         callCount++;
-        const token = callCount === 1 ? "expired" : "fresh-token";
         return {
-          url: `${location.origin}/cdn/signed/retry-test.bin?token=${token}`,
+          url: `${location.origin}/cdn/signed/retry-test.bin?token=${stem}-${callCount}`,
           expiresAt: Date.now() + 600_000,
         };
       };
 
+      // Seed: mints token 1 (200) and stores the signed URL with a
+      // far-future expiry alongside the entry.
+      await cache.get("retry-asset", {
+        cacheKey: "retry-asset",
+        resolveSignedUrl: resolver,
+      });
+
+      // Revoke token 1 server-side: the stored URL is now stale even though
+      // its local expiresAt still looks valid — exactly the situation the
+      // one free re-resolution exists for.
+      await fetch(`/__signed-revoke?token=${stem}-1`, { method: "POST" });
+
+      // network-first reuses the stored token-1 URL, hits the 403, gets one
+      // free re-resolve (token 2), and succeeds.
       const r = await cache.get("retry-asset", {
         cacheKey: "retry-asset",
+        strategy: "network-first",
         resolveSignedUrl: resolver,
       });
       return {
         src: r.src,
         resolverCalls: callCount,
       };
-    });
+    }, stem);
 
     expect(result.src).toBeTruthy();
     expect(result.resolverCalls).toBe(2);
 
     const log = await getLog(page);
     const signedRequests = log.filter((e) => e.url.includes("/cdn/signed/"));
-    expect(signedRequests.length).toBe(2);
-    expect(signedRequests[0].url).toContain("token=expired");
-    expect(signedRequests[1].url).toContain("token=fresh-token");
+    // Seed (token 1, 200) → reused URL (token 1, 403) → re-resolved (token 2, 200)
+    expect(signedRequests.length).toBe(3);
+    expect(signedRequests[0].url).toContain(`token=${stem}-1`);
+    expect(signedRequests[1].url).toContain(`token=${stem}-1`);
+    expect(signedRequests[2].url).toContain(`token=${stem}-2`);
   });
 });
 
@@ -239,39 +263,50 @@ test.describe("resolveSignedUrl — config-level", () => {
     expect(signedRequests[0].url).toContain("token=per-request");
   });
 
-  test("config-level 403 triggers re-resolution", async ({ page }) => {
+  test("config-level 403 on a reused signed URL triggers re-resolution", async ({
+    page,
+  }) => {
     await resetLog(page);
 
-    const result = await page.evaluate(async () => {
+    const stem = `cfg403-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+    const result = await page.evaluate(async (stem) => {
       let callCount = 0;
       const cache = (window as any).createMediaCache({
-        name: `signed-cfg-403-${Date.now()}`,
-        retry: { maxRetries: 3, backoff: "fixed", backoffDelay: 50 },
+        name: `signed-cfg-403-${stem}`,
         resolveSignedUrl: async (key: string) => {
           callCount++;
-          const token = callCount === 1 ? "expired" : "refreshed";
           return {
-            url: `${location.origin}/cdn/signed/${key}?token=${token}`,
+            url: `${location.origin}/cdn/signed/${key}?token=${stem}-${callCount}`,
             expiresAt: Date.now() + 600_000,
           };
         },
       });
 
-      const r = await cache.get("cfg-retry.bin", { cacheKey: "cfg-retry.bin" });
+      // Seed with token 1, then revoke it server-side (see the per-request
+      // variant above for the semantics being exercised).
+      await cache.get("cfg-retry.bin", { cacheKey: "cfg-retry.bin" });
+      await fetch(`/__signed-revoke?token=${stem}-1`, { method: "POST" });
+
+      const r = await cache.get("cfg-retry.bin", {
+        cacheKey: "cfg-retry.bin",
+        strategy: "network-first",
+      });
       return {
         ok: !!r.src,
         resolverCalls: callCount,
       };
-    });
+    }, stem);
 
     expect(result.ok).toBe(true);
     expect(result.resolverCalls).toBe(2);
 
     const log = await getLog(page);
     const signedRequests = log.filter((e) => e.url.includes("/cdn/signed/"));
-    expect(signedRequests.length).toBe(2);
-    expect(signedRequests[0].url).toContain("token=expired");
-    expect(signedRequests[1].url).toContain("token=refreshed");
+    expect(signedRequests.length).toBe(3);
+    expect(signedRequests[0].url).toContain(`token=${stem}-1`);
+    expect(signedRequests[1].url).toContain(`token=${stem}-1`);
+    expect(signedRequests[2].url).toContain(`token=${stem}-2`);
   });
 
   test("data is accessible via .text() on signed URL result", async ({

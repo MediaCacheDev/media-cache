@@ -1,6 +1,14 @@
 import { defineConfig, type Plugin } from "vite";
 import solidPlugin from "vite-plugin-solid";
 import path from "path";
+import { createRequire } from "module";
+
+// Shared Range-aware fixture route (CJS, also used by test-server/index.js).
+// Serves the real ffmpeg-generated media under /cdn/media/* — run
+// `make fixtures` to generate test-server/media/.
+const require = createRequire(import.meta.url);
+const { serveMedia } = require("../../../test-server/media-route.js");
+const MEDIA_DIR = path.resolve(__dirname, "../../../test-server/media");
 
 /**
  * Vite plugin that simulates a CDN origin for e2e tests.
@@ -28,6 +36,11 @@ function requestCounterPlugin(): Plugin {
   // Flaky endpoint: per-URL attempt counter. The map key is the full URL (with
   // query string) so tests can make each flow unique via `?t=<timestamp>`.
   const flakyAttempts = new Map<string, number>();
+  // Signed-URL routes: tokens revoked at runtime via POST /__signed-revoke.
+  // Lets a test seed a cache entry with a then-valid token and have the
+  // server 403 that same token later — the "reused signed URL went stale"
+  // scenario that earns the one free re-resolution.
+  const revokedTokens = new Set<string>();
 
   return {
     name: "e2e-request-counter",
@@ -52,6 +65,20 @@ function requestCounterPlugin(): Plugin {
           return;
         }
 
+        // ── Signed-token revocation (POST adds, DELETE clears all) ──
+        if (req.url?.startsWith("/__signed-revoke")) {
+          const parsed = new URL(req.url, "http://localhost");
+          if (req.method === "DELETE") {
+            revokedTokens.clear();
+          } else {
+            const token = parsed.searchParams.get("token");
+            if (token) revokedTokens.add(token);
+          }
+          res.writeHead(204);
+          res.end();
+          return;
+        }
+
         if (req.url?.startsWith("/cdn/")) {
           allLog.push({
             url: req.url,
@@ -60,6 +87,29 @@ function requestCounterPlugin(): Plugin {
           });
 
           const parsed = new URL(req.url, "http://localhost");
+
+          // ── Real video fixtures (/cdn/media/*) ──
+          // Range-aware serving of the ffmpeg-generated assets, same
+          // implementation as the mobile test server's /media/* route
+          // (206/416, per-extension Content-Type, ?__throttle_kbps pacing).
+          // Request accounting (URLs + Range headers) comes for free from
+          // the request log above. Token gate: /cdn/media/*?token=expired
+          // → 403 (mirrors /signed-media/* on the mobile server).
+          if (parsed.pathname.startsWith("/cdn/media/")) {
+            if (parsed.searchParams.get("token") === "expired") {
+              res.writeHead(403, { "Content-Type": "text/plain" });
+              res.end("Forbidden – token expired");
+              return;
+            }
+            serveMedia(
+              req,
+              res,
+              parsed,
+              decodeURIComponent(parsed.pathname.slice("/cdn/media/".length)),
+              MEDIA_DIR,
+            );
+            return;
+          }
 
           // ── Auth: Bearer token routes (/cdn/auth/*) ──
           if (parsed.pathname.startsWith("/cdn/auth/")) {
@@ -160,11 +210,12 @@ function requestCounterPlugin(): Plugin {
           }
 
           // ── Signed URL simulation (/cdn/signed/*?token=X) ──
-          // Returns 403 for token=expired, 200 with body for any other token.
+          // Returns 403 for token=expired or any token revoked via
+          // /__signed-revoke, 200 with body for any other token.
           // Used to test resolveSignedUrl 403→re-resolve→retry flow.
           if (parsed.pathname.startsWith("/cdn/signed/")) {
             const token = parsed.searchParams.get("token");
-            if (!token || token === "expired") {
+            if (!token || token === "expired" || revokedTokens.has(token)) {
               const body = JSON.stringify({ error: "token expired" });
               res.writeHead(403, {
                 "Content-Type": "application/json",
@@ -178,6 +229,13 @@ function requestCounterPlugin(): Plugin {
               "Content-Type": "application/octet-stream",
               "Content-Length": String(Buffer.byteLength(body)),
               "Cache-Control": "max-age=3600",
+              // Keep Chrome's HTTP cache out of the loop (Vary: * is never
+              // reusable) without touching Cache-Control, which media-cache
+              // parses for the entry TTL. Without this, a re-fetch of a
+              // REUSED signed URL after server-side revocation would be
+              // served 200 straight from the browser cache and the 403
+              // re-resolution path would never be exercised.
+              "Vary": "*",
             });
             res.end(body);
             return;
@@ -575,6 +633,7 @@ export default defineConfig({
       "media-cache/state-store": path.resolve(__dirname, "../src/state-store.ts"),
       "media-cache/hls": path.resolve(__dirname, "../src/hls/index.ts"),
       "media-cache/dash": path.resolve(__dirname, "../src/dash/index.ts"),
+      "media-cache/video": path.resolve(__dirname, "../src/video/index.ts"),
     },
   },
 });

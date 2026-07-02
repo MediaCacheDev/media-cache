@@ -713,9 +713,18 @@ export function createVideoSession(
       }
 
       if (!allCached) {
-        // Trigger cache fetching for this region so data arrives soon
-        if (isCaching && cachePosition !== neededRanges[0]?.start) {
-          cachePosition = neededRanges[0]?.start ?? cachePosition;
+        // Trigger cache fetching for this region so data arrives soon.
+        // Only redirect when the cache walker is OUTSIDE the fragment's byte
+        // span: a fragment usually spans several chunkSize fetches, and
+        // rewinding to its start on every feed tick would pin the walker to
+        // the (already cached) head — the loop then no-ops chunk 1 forever and
+        // the fragment tail never arrives (feed/cache livelock).
+        if (isCaching && neededRanges.length > 0) {
+          const fragStart = neededRanges[0].start;
+          const fragEnd = neededRanges[neededRanges.length - 1].end;
+          if (cachePosition < fragStart || cachePosition >= fragEnd) {
+            cachePosition = fragStart;
+          }
         }
         continue;
       }
@@ -976,15 +985,33 @@ export function createVideoSession(
           await session.requestRange(fetchStart, fetchEnd);
           cachePosition = fetchEnd;
         } else {
-          // Full: sequential download from 0 to totalSize
-          if (cachePosition >= total) {
+          // Full: download every MISSING byte, walking gaps from cachePosition
+          // to EOF and wrapping to earlier holes. The walker can't just fetch
+          // [cachePosition, +chunk) blindly: the feeder/seek paths redirect
+          // cachePosition to fragment starts they need, which usually sit on
+          // already-cached bytes — a blind walker then no-ops one chunk per
+          // tick, gets redirected again, and livelocks without ever reaching
+          // the actual holes. Resolving to the next gap keeps redirects
+          // effective (they bias WHERE we look) while guaranteeing progress.
+          const ranges = await session.getBufferedRanges();
+          const findGap = (from: number): { start: number; end: number } | null => {
+            let pos = from;
+            for (const r of ranges) {
+              if (r.end <= pos) continue;
+              if (r.start > pos) return { start: pos, end: r.start };
+              pos = r.end;
+              if (pos >= total) return null;
+            }
+            return pos < total ? { start: pos, end: total } : null;
+          };
+          const gap = findGap(Math.min(Math.max(cachePosition, 0), total)) ?? findGap(0);
+          if (!gap) {
             stopCacheLoop();
             isCaching = false;
             return;
           }
-
-          const end = Math.min(cachePosition + chunkSize, total);
-          await session.requestRange(cachePosition, end);
+          const end = Math.min(gap.start + chunkSize, gap.end);
+          await session.requestRange(gap.start, end);
           cachePosition = end;
         }
 

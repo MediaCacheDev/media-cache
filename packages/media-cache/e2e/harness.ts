@@ -17,6 +17,17 @@ import {
   createDashSession,
   attachDashCacheInterceptor,
 } from "media-cache/dash";
+import { createAdaptiveStream, detectAdaptiveFormat } from "media-cache/video";
+// Real adaptive player libraries for component-level playback tests. Statically
+// imported here (dev-only) because `createAdaptiveStream`'s lazy import uses a
+// bare specifier the browser can't resolve outside a bundler — specs inject
+// these via `hlsLib` / `dashLib`.
+import Hls from "hls.js";
+// dashjs ships CJS/UMD; depending on Vite's interop the callable module
+// surface (MediaPlayer et al.) lands on the namespace itself or on `.default`.
+import * as dashjsNs from "dashjs";
+const dashjs = ((dashjsNs as { default?: unknown }).default ??
+  dashjsNs) as typeof dashjsNs;
 
 declare global {
   interface Window {
@@ -55,6 +66,10 @@ declare global {
     parseDashMpd: typeof parseDashMpd;
     createDashSession: typeof createDashSession;
     attachDashCacheInterceptor: typeof attachDashCacheInterceptor;
+    createAdaptiveStream: typeof createAdaptiveStream;
+    detectAdaptiveFormat: typeof detectAdaptiveFormat;
+    HlsLib: typeof Hls;
+    dashjsLib: typeof dashjs;
     HARNESS_READY: boolean;
   }
 }
@@ -149,4 +164,8 @@ window.createHlsCacheLoader = createHlsCacheLoader;
 window.parseDashMpd = parseDashMpd;
 window.createDashSession = createDashSession;
 window.attachDashCacheInterceptor = attachDashCacheInterceptor;
+window.createAdaptiveStream = createAdaptiveStream;
+window.detectAdaptiveFormat = detectAdaptiveFormat;
+window.HlsLib = Hls;
+window.dashjsLib = dashjs;
 window.HARNESS_READY = true;
