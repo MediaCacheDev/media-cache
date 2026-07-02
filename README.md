@@ -4677,6 +4677,26 @@ const detach = attachShakaCacheFilter(player, cache);
 await player.load(manifestUrl);
 ```
 
+**Higher-level helper.** `media-cache/video` also exports
+`createAdaptiveStream(config)` and `detectAdaptiveFormat(url)` — a thin wrapper
+that picks hls.js or dash.js for you, attaches it to a `<video>` element, and
+routes through the cache. This is exactly what the React-Native-web
+`<StreamingVideo>` and the Capacitor web player use internally; reach for it when
+you want auto-format-detection without hand-wiring a specific player library.
+
+```typescript
+import { createAdaptiveStream } from "media-cache/video";
+
+const handle = createAdaptiveStream({
+  cache,
+  url: manifestUrl,
+  // format: "hls" | "dash",   // optional override for extensionless / signed URLs
+});
+await handle.attach(videoElement);
+await handle.play();
+// handle.seek(ms) · handle.getBufferedRanges() · handle.cancel()
+```
+
 **Adapter options.** All three accept per-class TTLs (`manifestTtl`,
 `segmentTtl`, `keyTtl`), a per-video `strategy`, and a `cacheOptions` bag that is
 forwarded **in full** to the underlying composite entry (`tags`, `headers`,
@@ -4731,25 +4751,31 @@ On Android, build the factory from the cache — `cache.videoMemberDataSourceFac
 
 The framework video components act as the **control-plane**: on **native**
 (Android/iOS) they drive the platform player, which does the adaptive work
-through `VideoMemberStore`; on **web** they cover progressive playback only.
+through `VideoMemberStore`; on **web** they auto-detect HLS/DASH and route it
+through the cache via hls.js / dash.js, falling back to progressive otherwise.
 
 | | React Native | Flutter | Ionic / Capacitor |
 |---|---|---|---|
 | **Native HLS** | ✅ `CachedVideoView` (ExoPlayer / AVPlayer) | ✅ `CachedVideoPlayer` | ✅ `<media-cache-player>` |
 | **Native DASH** | ✅ Android only | ✅ Android only | ✅ Android only |
-| **Web HLS/DASH** | ⚠️ manual JS adapters | N/A (no Flutter Web) | ⚠️ manual JS adapters |
+| **Web HLS/DASH** | ✅ auto (RN-web `<StreamingVideo>`) | N/A (no Flutter Web) | ✅ auto (Capacitor web player) |
 
-- **Format auto-detection (native).** All three sniff the URL extension
+- **Format auto-detection.** The components sniff the URL extension
   (`.m3u8`/`.m3u` → HLS, `.mpd` → DASH) and route the stream tier through
-  `VideoMemberStore`; iOS also honours an explicit `format: "hls"` hint for
-  signed manifest URLs that carry no extension. React Native works on **both**
+  `VideoMemberStore` (native) or hls.js / dash.js (web). All platforms also honour
+  an explicit `format: "hls" | "dash"` hint for signed manifest URLs that carry no
+  extension — the RN `<StreamingVideo>` `source.format` (native **and** web), the
+  Capacitor player's `format` option, and Flutter's controller. (On iOS `"dash"`
+  falls back to progressive — AVPlayer has no DASH.) React Native works on **both**
   the old and new architectures.
-- **Web adaptive is not auto-wired into the framework components.** On web the
-  RN (`CachedVideo`/`StreamingVideo`) and Ionic (`<media-cache-player>`)
-  components handle **progressive** video only (`get()` → blob, or `stream()` →
-  MSE/Service Worker). For HLS/DASH on web, integrate the JS adapters below
-  (`media-cache/hls` · `/dash` · `/shaka`) directly against your `cache`
-  instance — they are `VideoMemberStore`-backed and share the same one-entry-per-video model.
+- **Web adaptive is auto-wired into the framework components.** On web the RN
+  `<StreamingVideo>` and the Capacitor `<media-cache-player>` now lazily load
+  hls.js / dash.js and route every manifest/segment fetch through the cache
+  (shared `createAdaptiveStream` helper in `media-cache/video`), using the same
+  one-entry-per-video model as the direct adapters below. Progressive video still
+  uses `stream()` (MSE / Service Worker). For finer control you can still wire the
+  JS adapters (`media-cache/hls` · `/dash` · `/shaka`) directly against your
+  `cache` instance.
 
 ### iOS HLS Caching (Local Proxy)
 
