@@ -47,6 +47,15 @@ export class OPFSStorageAdapter implements StorageAdapter {
    * real hot path. We chain all mutations of a given path through one promise.
    */
   private writeLocks = new Map<string, Promise<unknown>>();
+  /**
+   * Keys whose `.meta` sidecar already carries the exact `key` string.
+   * Every on-disk layout is lossy (scheme stripped, `:` sanitized, …), so
+   * `listKeys` cannot reconstruct exact keys from paths alone — the sidecar
+   * stamp is the lossless source (same idea as CacheApiStorageAdapter's
+   * `X-MediaCache-Key` header). This set makes the stamp a one-time cost
+   * per key per adapter instance.
+   */
+  private keyStamped = new Set<string>();
 
   constructor(config: OPFSStorageConfig = {}) {
     this.directoryName = config.directoryName ?? DEFAULT_DIR_NAME;
@@ -160,13 +169,16 @@ export class OPFSStorageAdapter implements StorageAdapter {
       await writable.write(data);
       await writable.close();
 
-      if (options?.contentType) {
+      if (options?.contentType || !this.keyStamped.has(key)) {
         const existing = await this.readMeta(key);
         await this._writeMeta(key, {
           totalSize: existing?.totalSize ?? data.byteLength,
-          contentType: options.contentType,
+          contentType:
+            options?.contentType ?? existing?.contentType ?? "application/octet-stream",
           ranges: existing?.ranges,
+          key,
         });
+        this.keyStamped.add(key);
       }
     });
   }
@@ -180,6 +192,18 @@ export class OPFSStorageAdapter implements StorageAdapter {
       if (offset > 0) await writable.seek(offset);
       await writable.write(data);
       await writable.close();
+
+      // Sparse-mode entries may only ever see writeAt — stamp them too.
+      if (!this.keyStamped.has(key)) {
+        const existing = await this.readMeta(key);
+        await this._writeMeta(key, {
+          totalSize: existing?.totalSize ?? offset + data.byteLength,
+          contentType: existing?.contentType ?? "application/octet-stream",
+          ranges: existing?.ranges,
+          key,
+        });
+        this.keyStamped.add(key);
+      }
     });
   }
 
@@ -221,13 +245,19 @@ export class OPFSStorageAdapter implements StorageAdapter {
     key: string,
     meta: { totalSize: number; contentType: string; ranges?: [number, number][] },
   ): Promise<void> {
-    return this.withLock(key, () => this._writeMeta(key, meta));
+    return this.withLock(key, () => this._writeMeta(key, { ...meta, key }));
   }
 
   /** Unlocked meta write — callers must already hold the per-key lock. */
   private async _writeMeta(
     key: string,
-    meta: { totalSize: number; contentType: string; ranges?: [number, number][] },
+    meta: {
+      totalSize: number;
+      contentType: string;
+      ranges?: [number, number][];
+      /** Exact key string — the lossless source `listKeys` reads back. */
+      key?: string;
+    },
   ): Promise<void> {
     const loc = await this.resolveHandle(key, true);
     if (!loc) throw new Error(`OPFS: cannot resolve meta path for key "${key}"`);
@@ -242,7 +272,7 @@ export class OPFSStorageAdapter implements StorageAdapter {
    */
   async readMeta(
     key: string,
-  ): Promise<{ totalSize: number; contentType: string; ranges?: [number, number][] } | null> {
+  ): Promise<{ totalSize: number; contentType: string; ranges?: [number, number][]; key?: string } | null> {
     try {
       const loc = await this.resolveHandle(key, false);
       if (!loc) return null;
@@ -304,14 +334,13 @@ export class OPFSStorageAdapter implements StorageAdapter {
 
   async listKeys(prefix?: string): Promise<string[]> {
     const dir = await this.getDir();
+    // Walk the OPFS tree. For each data file, prefer the exact key stamped
+    // into its `.meta` sidecar — every on-disk layout is lossy (scheme
+    // stripped, `:` → `_`, …), so a path-derived key can fail exact-match
+    // consumers like the namespaced wrapper's `${ns}::` prefix filter (which
+    // getTotalSize / the eviction budget depend on). Files without a stamped
+    // sidecar (legacy writes) fall back to the path-joined reconstruction.
     const keys: string[] = [];
-    // Walk the OPFS tree and rebuild keys from the path. Mirror layout's
-    // path *is* the key (without the URL scheme); flat layout's filenames
-    // are the basenames; hashed layout's first segment is the opaque hash
-    // and the second is the basename. We reconstruct the key string from
-    // path-joined segments — same shape returned by `keyToUrl`'s
-    // listing. Files written with the legacy base64-url scheme are still
-    // surfaced here via `filenameToKey` for back-compat during migration.
     await walkOPFS(dir, "", keys);
     if (!prefix) return keys;
     return keys.filter((k) => k.startsWith(prefix));
@@ -346,8 +375,26 @@ async function walkOPFS(
     if (handle.kind === "directory") {
       await walkOPFS(handle as FileSystemDirectoryHandle, prefix ? `${prefix}/${name}` : name, out);
     } else {
-      out.push(prefix ? `${prefix}/${name}` : name);
+      out.push(
+        (await exactKeyFromSidecar(dir, name)) ??
+          (prefix ? `${prefix}/${name}` : name),
+      );
     }
+  }
+}
+
+/** The exact key stamped into a data file's `.meta` sidecar, if present. */
+async function exactKeyFromSidecar(
+  dir: FileSystemDirectoryHandle,
+  filename: string,
+): Promise<string | null> {
+  try {
+    const handle = await dir.getFileHandle(`${filename}.meta`);
+    const file = await handle.getFile();
+    const meta = JSON.parse(await file.text());
+    return typeof meta?.key === "string" ? meta.key : null;
+  } catch {
+    return null;
   }
 }
 

@@ -260,7 +260,11 @@ export function createVideoSession(
   config: VideoSessionConfig
 ): VideoSession {
   const cacheInstance = config.cache;
-  const storage = cacheInstance._storage;
+  // Prefer the cache's wrapped (namespaced) storage so range blobs live in the
+  // same `${ns}::` keyspace the eviction budget, stats() and chunk deletes
+  // operate on. `_storage` (the raw user adapter) is only a fallback for
+  // hand-rolled cache stubs in tests.
+  const storage = cacheInstance._config?.storage ?? cacheInstance._storage;
   const vpDefaults = cacheInstance._config?.videoPrefetch;
   const {
     fetcher = cacheInstance._fetcher ?? globalFetch(),

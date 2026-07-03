@@ -107,17 +107,15 @@ async function streamInPage(
       };
       const key = new URL(url).pathname; // must match the SW's resolveKey
       const adapter = makeAdapter(adapterId, scope);
-      const cache = w.createMediaCache({
-        name: `e2e-${scope}-${adapterId}-page`,
-        storage: adapter,
-      });
+      const cacheName = `e2e-${scope}-${adapterId}-page`;
+      const cache = w.createMediaCache({ name: cacheName, storage: adapter });
       const streamOpts: Record<string, unknown> = { cacheKey: key, prefetchBytes };
       if (videoStorageMode) streamOpts.videoStorageMode = videoStorageMode;
       if (segmentSize) streamOpts.segmentSize = segmentSize;
       const handle = cache.stream(url, streamOpts);
       await handle.ready;
       await handle.prefetched;
-      w.__vid = { cache, handle, key, adapter };
+      w.__vid = { cache, handle, key, adapter, cacheName };
       return {
         serviceWorker: handle.serviceWorker,
         totalSize: handle.totalSize,
@@ -139,7 +137,10 @@ async function streamInPage(
 async function manifestMode(page: Page): Promise<string | undefined> {
   return page.evaluate(async () => {
     const w = window as any;
-    const buf: ArrayBuffer | null = await w.__vid.adapter.read(`${w.__vid.key}:rangemap`);
+    // Range writes are namespaced with the cache name (`${ns}::`).
+    const buf: ArrayBuffer | null = await w.__vid.adapter.read(
+      `${w.__vid.cacheName}::${w.__vid.key}:rangemap`,
+    );
     if (!buf) return undefined;
     return JSON.parse(new TextDecoder().decode(buf)).mode;
   });

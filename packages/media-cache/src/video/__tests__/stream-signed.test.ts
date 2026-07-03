@@ -74,7 +74,8 @@ async function readManifest(
   storage: MemoryStorageAdapter,
   key: string,
 ): Promise<RangeManifest | null> {
-  const raw = await storage.read(`${key}:rangemap`);
+  // Range writes go through the cache's namespaced storage (default ns).
+  const raw = await storage.read(`default::${key}:rangemap`);
   if (!raw) return null;
   return JSON.parse(new TextDecoder().decode(raw)) as RangeManifest;
 }

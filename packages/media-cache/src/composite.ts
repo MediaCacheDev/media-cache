@@ -47,6 +47,23 @@ interface MemberRecord {
   offset: number;
   len: number;
   ttl?: number;
+  /** Epoch ms of the last write — the reference point for `ttl`. */
+  writtenAt?: number;
+}
+
+/**
+ * A member past its TTL reads as absent so callers refetch it (live HLS
+ * playlists depend on this — `manifestTtl` must actually expire the cached
+ * playlist, not just mark it for the next eviction sweep). Its bytes stay on
+ * disk until the sweep or an overwrite reclaims them. Records persisted before
+ * `writtenAt` existed never expire here (sweep-only), preserving old entries.
+ */
+function isMemberExpired(rec: MemberRecord): boolean {
+  return (
+    rec.ttl != null &&
+    rec.writtenAt != null &&
+    Date.now() - rec.writtenAt > rec.ttl * 1000
+  );
 }
 
 /**
@@ -200,6 +217,7 @@ export function createCompositeManager(
             map.members[memberId] = r;
           }
           if (opts?.ttl !== undefined) r.ttl = opts.ttl;
+          r.writtenAt = Date.now();
           await saveMemberMap(parentKey, map);
           await rangeStore.writeRange(parentKey, r.offset, data);
           return r;
@@ -210,14 +228,14 @@ export function createCompositeManager(
       async read(memberId: string): Promise<ArrayBuffer | null> {
         const map = await loadMemberMap(parentKey);
         const rec = map.members[memberId];
-        if (!rec) return null;
+        if (!rec || isMemberExpired(rec)) return null;
         return rangeStore.readRange(parentKey, rec.offset, rec.offset + rec.len);
       },
 
       async has(memberId: string): Promise<boolean> {
         const map = await loadMemberMap(parentKey);
         const rec = map.members[memberId];
-        if (!rec) return false;
+        if (!rec || isMemberExpired(rec)) return false;
         const coverage = await rangeStore.getRangeMap(parentKey);
         return coverage.contains(rec.offset, rec.offset + rec.len);
       },

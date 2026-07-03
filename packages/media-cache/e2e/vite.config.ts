@@ -41,6 +41,9 @@ function requestCounterPlugin(): Plugin {
   // server 403 that same token later — the "reused signed URL went stale"
   // scenario that earns the one free re-resolution.
   const revokedTokens = new Set<string>();
+  // Live-style HLS playlists: per-URL poll counter (each refresh reveals one
+  // more segment). DELETE /cdn/live/<tag>.m3u8 resets.
+  const livePolls = new Map<string, number>();
 
   return {
     name: "e2e-request-counter",
@@ -94,9 +97,15 @@ function requestCounterPlugin(): Plugin {
           // (206/416, per-extension Content-Type, ?__throttle_kbps pacing).
           // Request accounting (URLs + Range headers) comes for free from
           // the request log above. Token gate: /cdn/media/*?token=expired
-          // → 403 (mirrors /signed-media/* on the mobile server).
+          // (or a token revoked via /__signed-revoke) → 403 (mirrors
+          // /signed-media/* on the mobile server) — used by the signed-HLS
+          // re-resolve test (V3.10).
           if (parsed.pathname.startsWith("/cdn/media/")) {
-            if (parsed.searchParams.get("token") === "expired") {
+            const mediaToken = parsed.searchParams.get("token");
+            if (
+              mediaToken === "expired" ||
+              (mediaToken !== null && revokedTokens.has(mediaToken))
+            ) {
               res.writeHead(403, { "Content-Type": "text/plain" });
               res.end("Forbidden – token expired");
               return;
@@ -107,7 +116,56 @@ function requestCounterPlugin(): Plugin {
               parsed,
               decodeURIComponent(parsed.pathname.slice("/cdn/media/".length)),
               MEDIA_DIR,
+              // Token-gated requests must never be replayed by the browser
+              // HTTP cache: a 200 cached under `?token=t1` would keep serving
+              // after t1 is revoked and the 403 → re-resolve path would never
+              // run. `Vary: *` marks the response as never-reusable without
+              // touching Cache-Control (which media-cache parses for TTL).
+              mediaToken !== null ? { Vary: "*" } : undefined,
             );
+            return;
+          }
+
+          // ── Live-style HLS media playlist (/cdn/live/<tag>.m3u8) ──
+          // Simulates a live origin: each poll of the playlist reveals one
+          // more real 2 s segment (starting with two so playback can begin),
+          // referencing the v240 fixture rendition at /cdn/media/hls/. Once
+          // all five segments are out, EXT-X-ENDLIST is appended (the event
+          // ends). `no-store` — a live playlist must never be served stale
+          // by the browser HTTP cache. DELETE resets the per-URL counter.
+          if (
+            parsed.pathname.startsWith("/cdn/live/") &&
+            parsed.pathname.endsWith(".m3u8")
+          ) {
+            if (req.method === "DELETE") {
+              livePolls.delete(parsed.pathname);
+              res.writeHead(204);
+              res.end();
+              return;
+            }
+            const poll = (livePolls.get(parsed.pathname) ?? 0) + 1;
+            livePolls.set(parsed.pathname, poll);
+            const TOTAL_SEGS = 5;
+            const visible = Math.min(1 + poll, TOTAL_SEGS);
+            const lines = [
+              "#EXTM3U",
+              "#EXT-X-VERSION:3",
+              "#EXT-X-TARGETDURATION:2",
+              "#EXT-X-MEDIA-SEQUENCE:0",
+            ];
+            for (let i = 0; i < visible; i++) {
+              lines.push("#EXTINF:2.000000,");
+              lines.push(`/cdn/media/hls/v240_${String(i).padStart(3, "0")}.ts`);
+            }
+            if (visible >= TOTAL_SEGS) lines.push("#EXT-X-ENDLIST");
+            lines.push("");
+            const body = lines.join("\n");
+            res.writeHead(200, {
+              "Content-Type": "application/vnd.apple.mpegurl",
+              "Content-Length": String(Buffer.byteLength(body)),
+              "Cache-Control": "no-store",
+            });
+            res.end(body);
             return;
           }
 

@@ -93,12 +93,17 @@ export function createStream(
   cache._registerStream(key, logicalUrl, { ...options, evictionGranularity: granularity });
 
   const tee = new TeeBuffer({ defaultCapacity: 2 * 1024 * 1024 });
-  const rangeStore = new RangeStore(cache._storage, tee, {
+  // Write through the cache's namespaced storage (config.storage), NOT the raw
+  // user adapter: eviction, stats() and chunk deletes all operate on namespaced
+  // keys, so raw-key writes would be invisible to the size budget and
+  // undeletable by chunk eviction. The SW discovers the `${ns}::` prefix from
+  // the on-disk manifest (see sw/handler.ts), so serve-and-fill still works.
+  const rangeStore = new RangeStore(cache._config?.storage ?? cache._storage, tee, {
     mode,
     segmentSize: options.segmentSize,
   });
 
-  // ── Handle-level event surface (like the old MsePlayer.on) ──
+  // ── Handle-level event surface ──
   type Listener = (event: StreamEventMap[keyof StreamEventMap]) => void;
   const listeners = new Map<keyof StreamEventMap, Set<Listener>>();
   function on<K extends keyof StreamEventMap>(
@@ -182,14 +187,22 @@ export function createStream(
   // Fills ahead by bytes/seconds AFTER the probe. The full fetch otherwise
   // begins only on attach()/play (MSE) or the first Range: request (SW).
   // prefetchBytes wins over prefetchSeconds; with neither set this is a no-op
-  // beyond the probe.
+  // beyond the probe. Targets resolve exactly like the attached MSE session
+  // (createVideoSession): per-session options beat the cache-level
+  // `videoPrefetch` defaults, and a byte target wins over a seconds target.
   async function prefetchHead(): Promise<void> {
     await ready;
+    const vpDefaults = cache._config?.videoPrefetch;
+    const prefetchBytes = options.prefetchBytes ?? vpDefaults?.prefetchBytes;
+    const prefetchSeconds =
+      prefetchBytes != null
+        ? undefined
+        : (options.prefetchSeconds ?? vpDefaults?.prefetchSeconds);
     try {
-      if (options.prefetchBytes != null && options.prefetchBytes > 0) {
-        await session.requestRange(0, options.prefetchBytes);
-      } else if (options.prefetchSeconds != null && options.prefetchSeconds > 0) {
-        await session.requestForTime(0, options.prefetchSeconds * 1000);
+      if (prefetchBytes != null && prefetchBytes > 0) {
+        await session.requestRange(0, prefetchBytes);
+      } else if (prefetchSeconds != null && prefetchSeconds > 0) {
+        await session.requestForTime(0, prefetchSeconds * 1000);
       }
     } catch (err) {
       log.warn(`head prefetch failed for "${logicalUrl}":`, String(err));

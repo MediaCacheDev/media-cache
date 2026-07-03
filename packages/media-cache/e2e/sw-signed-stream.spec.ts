@@ -121,7 +121,8 @@ test.describe("Streaming signed URLs — MSE path", () => {
     const res = await page.evaluate(async (size) => {
       const w = window as any;
       const storage = new w.MemoryStorageAdapter();
-      const cache = w.createMediaCache({ name: `ss-mse-item-${Date.now()}`, storage });
+      const cacheName = `ss-mse-item-${Date.now()}`;
+      const cache = w.createMediaCache({ name: cacheName, storage });
       let calls = 0;
       const handle = cache.stream({
         cacheKey: "vid:mse-item",
@@ -136,7 +137,7 @@ test.describe("Streaming signed URLs — MSE path", () => {
       });
       await handle.ready;
       await handle.prefetched;
-      const buf = await storage.read("vid:mse-item:rangemap");
+      const buf = await storage.read(`${cacheName}::vid:mse-item:rangemap`);
       const manifest = buf ? JSON.parse(new TextDecoder().decode(buf)) : null;
       const head = await handle.session.readRange(0, 4);
       const out = {
@@ -171,8 +172,9 @@ test.describe("Streaming signed URLs — MSE path", () => {
       const w = window as any;
       const storage = new w.MemoryStorageAdapter();
       let calls = 0;
+      const cacheName = `ss-mse-cfg-${Date.now()}`;
       const cache = w.createMediaCache({
-        name: `ss-mse-cfg-${Date.now()}`,
+        name: cacheName,
         storage,
         resolveSignedUrl: async (key: string) => {
           calls++;
@@ -186,7 +188,7 @@ test.describe("Streaming signed URLs — MSE path", () => {
       const handle = cache.stream({ cacheKey: "vid:msecfg", prefetchBytes: 4096 });
       await handle.ready;
       await handle.prefetched;
-      const buf = await storage.read("vid:msecfg:rangemap");
+      const buf = await storage.read(`${cacheName}::vid:msecfg:rangemap`);
       const manifest = buf ? JSON.parse(new TextDecoder().decode(buf)) : null;
       const out = {
         calls,
@@ -209,12 +211,13 @@ test.describe("Streaming signed URLs — MSE path", () => {
     const res = await page.evaluate(async (size) => {
       const w = window as any;
       const storage = new w.MemoryStorageAdapter();
-      const cache = w.createMediaCache({ name: `ss-mse-key-${Date.now()}`, storage });
+      const cacheName = `ss-mse-key-${Date.now()}`;
+      const cache = w.createMediaCache({ name: cacheName, storage });
       const url = `${location.origin}/cdn/video/mse-custom.mp4?size=${size}`;
       const handle = cache.stream(url, { cacheKey: "vid:mse-custom", prefetchBytes: 4096 });
       await handle.ready;
       await handle.prefetched;
-      const buf = await storage.read("vid:mse-custom:rangemap");
+      const buf = await storage.read(`${cacheName}::vid:mse-custom:rangemap`);
       const manifest = buf ? JSON.parse(new TextDecoder().decode(buf)) : null;
       const head = await handle.session.readRange(0, 4);
       const out = {

@@ -209,6 +209,211 @@ test.describe("V3 HLS adaptive playback", () => {
 });
 
 // ===========================================================================
+// V3 leftovers — variant switch, live playlist, signed HLS, invalidate
+// ===========================================================================
+test.describe("V3 HLS adaptive — variants, live, signed, invalidate", () => {
+  /**
+   * Direct hls.js + createHlsCacheLoader mount (bypasses createAdaptiveStream)
+   * for cases that need hls.js knobs the handle doesn't expose (level pinning,
+   * buffer limits, per-video signed resolvers).
+   */
+  async function playHlsDirect(
+    page: Page,
+    manifestPath: string,
+    opts: {
+      dir: string;
+      hlsConfig?: Record<string, unknown>;
+      loaderConfig?: Record<string, unknown>;
+      /** Token appended by a resolveSignedUrl resolver (stable per phase). */
+      signToken?: string;
+    },
+  ): Promise<void> {
+    await page.evaluate(
+      async ({ manifestPath, dir, hlsConfig, loaderConfig, signToken }) => {
+        const w = window as any;
+        const url = `${location.origin}${manifestPath}`;
+        const cache = w.createMediaCache({
+          name: `${dir}-cache`,
+          storage: new w.OPFSStorageAdapter({ directoryName: dir }),
+        });
+        const cacheOptions = signToken
+          ? {
+              resolveSignedUrl: (memberUrl: string) => ({
+                url: `${memberUrl}${memberUrl.includes("?") ? "&" : "?"}token=${signToken}`,
+                expiresAt: Date.now() + 3_600_000,
+              }),
+            }
+          : undefined;
+        const Loader = w.createHlsCacheLoader({ cache, ...loaderConfig, cacheOptions });
+        const hls = new w.HlsLib({ loader: Loader, ...hlsConfig });
+        const video = document.createElement("video");
+        video.muted = true;
+        (video as any).playsInline = true;
+        document.body.appendChild(video);
+        w.__ad = { cache, hls, video, url };
+        hls.loadSource(url);
+        hls.attachMedia(video);
+        await video.play().catch(() => {});
+      },
+      {
+        manifestPath,
+        dir: opts.dir,
+        hlsConfig: opts.hlsConfig ?? {},
+        loaderConfig: opts.loaderConfig ?? {},
+        signToken: opts.signToken ?? null,
+      },
+    );
+  }
+
+  async function teardownDirect(page: Page): Promise<void> {
+    await page.evaluate(() => {
+      const w = window as any;
+      w.__ad.hls.destroy();
+      w.__ad.video.remove();
+      w.__ad = undefined;
+    });
+  }
+
+  test("V3.6 variant switch: members from both variants land under one parent", async ({ page }) => {
+    test.setTimeout(45_000);
+    await setupPage(page);
+    await playHlsDirect(page, "/cdn/media/hls/master.m3u8", {
+      dir: `ad-switch-${Date.now()}`,
+    });
+    // Pin the first variant (v480 — listed first in master.m3u8), play a bit,
+    // then force-switch: the setter disables ABR and flushes forward buffer.
+    await page.evaluate(() => ((window as any).__ad.hls.currentLevel = 0));
+    await waitForPlayback(page, 2);
+    await page.evaluate(() => ((window as any).__ad.hls.currentLevel = 1));
+    await waitForPlayback(page, 4, 30_000);
+
+    const members = await memberUrls(page);
+    expect(members).toContain("manifest");
+    expect(members.some((u) => u.includes("v480.m3u8"))).toBe(true);
+    expect(members.some((u) => u.includes("v240.m3u8"))).toBe(true);
+    expect(members.some((u) => /v480_\d+\.ts/.test(u))).toBe(true);
+    expect(members.some((u) => /v240_\d+\.ts/.test(u))).toBe(true);
+  });
+
+  test("V3.9 live playlist: refreshes re-fetch the playlist and playback continues", async ({ page }) => {
+    test.setTimeout(60_000);
+    await setupPage(page);
+    await resetLog(page);
+    const tag = `live-${Date.now()}`;
+    // manifestTtl 1 s: a live playlist must revalidate on (2 s) reload ticks —
+    // the default 10 s TTL would serve the stale playlist and never see the
+    // appended segments.
+    await playHlsDirect(page, `/cdn/live/${tag}.m3u8`, {
+      dir: `ad-live-${tag}`,
+      loaderConfig: { manifestTtl: 1 },
+    });
+
+    // The origin reveals one more 2 s segment per poll (5 total, then
+    // ENDLIST): reaching 6 s of playback REQUIRES ≥2 successful refreshes.
+    await waitForPlayback(page, 6, 45_000);
+
+    const playlistHits = await originHits(page, `/cdn/live/${tag}.m3u8`);
+    expect(playlistHits.length).toBeGreaterThanOrEqual(3);
+    // Segments revealed only by later refreshes were fetched and played.
+    expect((await originHits(page, "v240_003.ts")).length).toBeGreaterThan(0);
+  });
+
+  test("V3.10 signed HLS: 403 on a stale persisted token → exactly one re-resolve, playback continues", async ({ page }) => {
+    test.setTimeout(60_000);
+    await setupPage(page);
+    const stem = `hls403-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const dir = `ad-signed-${stem}`;
+    const SEG = "/cdn/media/hls/v480_001.ts";
+
+    // Phase 1 — seed: play the v480 media playlist with token p1; every
+    // member fetch carries it and succeeds. The loader persists the signed
+    // URLs (sidecar) alongside the OPFS entry.
+    await playHlsDirect(page, "/cdn/media/hls/v480.m3u8", {
+      dir,
+      signToken: `${stem}-p1`,
+    });
+    await waitForPlayback(page, 2);
+    await teardownDirect(page);
+
+    // Revoke p1 server-side: the persisted signed URLs are now stale even
+    // though their local expiry still looks valid.
+    await page.evaluate(
+      (t) => fetch(`/__signed-revoke?token=${t}`, { method: "POST" }),
+      `${stem}-p1`,
+    );
+
+    // Evict one cached segment member (via a throwaway cache over the same
+    // OPFS dir, BEFORE the player starts) so phase-2 playback must refetch
+    // it: the loader reuses the persisted p1 URL, gets the 403, re-resolves
+    // once (p2) and succeeds. Everything else replays from cache.
+    await page.evaluate(
+      async ({ dir, seg }) => {
+        const w = window as any;
+        // Same `name` as the playback cache — the namespace prefix is part
+        // of every storage key, so a different name would miss the entry.
+        const cache = w.createMediaCache({
+          name: `${dir}-cache`,
+          storage: new w.OPFSStorageAdapter({ directoryName: dir }),
+        });
+        await cache
+          .composite(`${location.origin}/cdn/media/hls/v480.m3u8`)
+          .members()
+          .evict(`${location.origin}${seg}`);
+        cache.destroy();
+      },
+      { dir, seg: SEG },
+    );
+
+    await resetLog(page);
+    await playHlsDirect(page, "/cdn/media/hls/v480.m3u8", {
+      dir,
+      signToken: `${stem}-p2`,
+    });
+    await waitForPlayback(page, 4, 30_000);
+
+    const segHits = await originHits(page, SEG);
+    // Exactly two fetches of the evicted segment: stale p1 (403) → fresh p2 (200).
+    expect(
+      segHits,
+      `expected [p1, p2] fetches of ${SEG}; got: ${segHits.join(", ")}`,
+    ).toHaveLength(2);
+    expect(segHits[0]).toContain(`token=${stem}-p1`);
+    expect(segHits[1]).toContain(`token=${stem}-p2`);
+  });
+
+  test("V3.11 invalidate(parentKey): all members gone, bytes reclaimed", async ({ page }) => {
+    test.setTimeout(45_000);
+    await setupPage(page);
+    await playAdaptive(page, "/cdn/media/hls/master.m3u8", {
+      dir: `ad-inval-${Date.now()}`,
+    });
+    await waitForPlayback(page, 2);
+
+    const before = await page.evaluate(async () => {
+      const w = window as any;
+      w.__ad.handle.cancel();
+      const members = await w.__ad.cache.composite(w.__ad.url).members().list();
+      const stats = await w.__ad.cache.stats();
+      return { members, totalSize: stats.totalSize };
+    });
+    expect(before.members.length).toBeGreaterThan(2);
+    expect(before.members.every((m: { present: boolean }) => m.present)).toBe(true);
+    expect(before.totalSize).toBeGreaterThan(0);
+
+    const after = await page.evaluate(async () => {
+      const w = window as any;
+      await w.__ad.cache.invalidate(w.__ad.url);
+      const members = await w.__ad.cache.composite(w.__ad.url).members().list();
+      const stats = await w.__ad.cache.stats();
+      return { members, totalSize: stats.totalSize };
+    });
+    // Every member's bytes are gone (presence derives from Layer-1 coverage).
+    expect(after.members.every((m: { present: boolean }) => !m.present)).toBe(true);
+    expect(after.totalSize).toBeLessThan(before.totalSize);
+  });
+});
+
+// ===========================================================================
 // V4 — DASH via dash.js + cache interceptor
 // ===========================================================================
 test.describe("V4 DASH adaptive playback", () => {

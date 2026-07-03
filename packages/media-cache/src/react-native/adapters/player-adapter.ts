@@ -121,7 +121,11 @@ export function createPlayerAdapter(
 
   function initStreamingMode(): void {
     const emitter = (cache as unknown as { _emitter?: unknown })._emitter;
-    const storage = (cache as unknown as { _storage?: StorageAdapter })._storage;
+    // Namespaced storage (config.storage) keeps streamed range blobs inside the
+    // cache's `${ns}::` keyspace — the one eviction/stats operate on.
+    const storage =
+      cache._config?.storage ??
+      (cache as unknown as { _storage?: StorageAdapter })._storage;
     const fetcher = (cache as unknown as { _fetcher?: Fetcher })._fetcher;
 
     if (!emitter || !storage || !fetcher) {

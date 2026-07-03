@@ -81,16 +81,101 @@ interface ResolvedInstanceConfig {
 
 // ── RangeStore-backed range serving (serve-and-fill) ────────────────────
 
-// One RangeStore per rangeStorage config (the adapter factory runs once).
-const rangeStoreCache = new WeakMap<SWRangeStorageConfig, RangeStore>();
+// One RangeStore (+ its adapter) per rangeStorage config (the factory runs once).
+interface RangeBackend {
+  store: RangeStore;
+  adapter: import("../types.js").StorageAdapter;
+  /** Namespace prefixes (`${name}::`) discovered on this backend, newest first. */
+  namespaces: string[];
+}
+const rangeStoreCache = new WeakMap<SWRangeStorageConfig, RangeBackend>();
 
-function getRangeStore(config: SWRangeStorageConfig): RangeStore {
-  let store = rangeStoreCache.get(config);
-  if (!store) {
-    store = new RangeStore(config.adapter());
-    rangeStoreCache.set(config, store);
+function getRangeBackend(config: SWRangeStorageConfig): RangeBackend {
+  let backend = rangeStoreCache.get(config);
+  if (!backend) {
+    const adapter = config.adapter();
+    backend = { store: new RangeStore(adapter), adapter, namespaces: [] };
+    rangeStoreCache.set(config, backend);
   }
-  return store;
+  return backend;
+}
+
+const RANGEMAP_SUFFIX = ":rangemap";
+const NS_SEPARATOR = "::";
+
+function hasManifestContent(manifest: RangeManifestLike): boolean {
+  return (
+    manifest.totalSize != null ||
+    manifest.ranges.length > 0 ||
+    manifest.fragments.length > 0 ||
+    (manifest.segments?.length ?? 0) > 0
+  );
+}
+
+interface RangeManifestLike {
+  totalSize?: number | null;
+  ranges: unknown[];
+  fragments: unknown[];
+  segments?: unknown[];
+}
+
+/**
+ * Find the physical store key holding `key`'s streaming manifest.
+ *
+ * The page-side `MediaCache` namespaces every write with its cache name
+ * (`${name}::${key}`, design §9.2) so eviction/stats budgets stay per-cache —
+ * but the SW only knows the logical key from the request URL. Probe order:
+ *
+ *  1. the raw key (legacy stores written before namespacing);
+ *  2. every namespace already discovered on this backend;
+ *  3. full discovery: `listKeys()` scanned for `*::${key}:rangemap` (the
+ *     namespace is remembered, so this runs once per cache name, not per
+ *     request).
+ *
+ * Returns the physical key + parsed manifest, or null when no cache has
+ * registered this key (→ caller falls through to the network, uncached).
+ */
+async function resolvePhysicalKey(
+  backend: RangeBackend,
+  key: string,
+): Promise<{ physKey: string; manifest: RangeManifestLike } | null> {
+  const tryKey = async (
+    k: string,
+  ): Promise<{ physKey: string; manifest: RangeManifestLike } | null> => {
+    try {
+      const manifest = await backend.store.getManifest(k);
+      return hasManifestContent(manifest) ? { physKey: k, manifest } : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const direct = await tryKey(key);
+  if (direct) return direct;
+
+  for (const ns of backend.namespaces) {
+    const hit = await tryKey(ns + key);
+    if (hit) return hit;
+  }
+
+  if (!backend.adapter.listKeys) return null;
+  let allKeys: string[];
+  try {
+    allKeys = await backend.adapter.listKeys();
+  } catch {
+    return null;
+  }
+  const suffix = NS_SEPARATOR + key + RANGEMAP_SUFFIX;
+  for (const k of allKeys) {
+    if (!k.endsWith(suffix)) continue;
+    const ns = k.slice(0, k.length - (key + RANGEMAP_SUFFIX).length);
+    const hit = await tryKey(ns + key);
+    if (hit) {
+      if (!backend.namespaces.includes(ns)) backend.namespaces.unshift(ns);
+      return hit;
+    }
+  }
+  return null;
 }
 
 /**
@@ -110,28 +195,25 @@ async function serveRangeIfManifest(
   key: string,
   cleanUrl: string,
 ): Promise<Response | null> {
-  const store = getRangeStore(config);
+  const backend = getRangeBackend(config);
+  const store = backend.store;
 
-  let manifest;
-  try {
-    manifest = await store.getManifest(key);
-  } catch {
-    return null;
-  }
-
-  const hasManifest =
-    manifest.totalSize != null ||
-    manifest.ranges.length > 0 ||
-    manifest.fragments.length > 0 ||
-    (manifest.segments?.length ?? 0) > 0;
-  if (!hasManifest) return null;
+  // The manifest may live under the raw key or a page cache's `${ns}::` prefix
+  // — every subsequent store op (reads AND fills) must use the physical key so
+  // the page and the SW stay in one keyspace.
+  const resolved = await resolvePhysicalKey(backend, key);
+  if (!resolved) return null;
+  const physKey = resolved.physKey;
+  const manifest = resolved.manifest as Awaited<ReturnType<RangeStore["getManifest"]>>;
 
   // Resolve the real (signed) fetch URL for network fills: reuse the manifest-
   // persisted URL while valid → per-key resolver → (item) client round-trip →
   // cache-level resolver (SW-side, else client round-trip) → the request URL
   // (regular video). Synthetic URL-less srcs have no fetchable origin, so
   // without a resolver/persisted URL fills are impossible.
-  const urlFor = makeFetchUrlResolver(store, key, cleanUrl, config, event.clientId);
+  // Resolver lookups (`resolveSignedUrlByKey`) stay keyed by the LOGICAL key —
+  // the namespace prefix is a storage detail the page never sees.
+  const urlFor = makeFetchUrlResolver(store, physKey, key, cleanUrl, config, event.clientId);
 
   const contentType = manifest.contentType ?? DEFAULT_CONTENT_TYPE;
   let totalSize = manifest.totalSize ?? null;
@@ -140,7 +222,7 @@ async function serveRangeIfManifest(
   // No Range header → serve the whole file when we know its size.
   if (!rangeHeader) {
     if (totalSize == null) return null;
-    const data = await fillAndRead(store, key, urlFor, 0, totalSize, totalSize);
+    const data = await fillAndRead(store, physKey, urlFor, 0, totalSize, totalSize);
     if (!data) return null;
     return new Response(data, {
       status: 200,
@@ -157,13 +239,13 @@ async function serveRangeIfManifest(
   if (totalSize == null) {
     totalSize = await discoverTotalSize(urlFor);
     if (totalSize == null) return null;
-    await store.setMeta(key, { totalSize });
+    await store.setMeta(physKey, { totalSize });
   }
 
   const range = parseRangeHeader(rangeHeader, totalSize);
   if (!range) return null;
 
-  const data = await fillAndRead(store, key, urlFor, range.start, range.end + 1, totalSize);
+  const data = await fillAndRead(store, physKey, urlFor, range.start, range.end + 1, totalSize);
   if (!data) return null;
   return buildRangeResponse(
     new Blob([data], { type: contentType }),
@@ -190,6 +272,7 @@ async function serveRangeIfManifest(
  */
 function makeFetchUrlResolver(
   store: RangeStore,
+  physKey: string,
   key: string,
   cleanUrl: string,
   config: SWRangeStorageConfig,
@@ -202,7 +285,7 @@ function makeFetchUrlResolver(
   async function loadMeta(): Promise<void> {
     if (metaLoaded) return;
     try {
-      const meta = await store.getMeta(key);
+      const meta = await store.getMeta(physKey);
       if (meta.signedUrl) {
         cached = { url: meta.signedUrl, expiresAt: meta.signedUrlExpiresAt };
       }
@@ -218,7 +301,7 @@ function makeFetchUrlResolver(
     expiresAt?: number;
   }): Promise<string> {
     cached = { url: result.url, expiresAt: result.expiresAt };
-    await store.setMeta(key, {
+    await store.setMeta(physKey, {
       signedUrl: result.url,
       signedUrlExpiresAt: result.expiresAt,
     });

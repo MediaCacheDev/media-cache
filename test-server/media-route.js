@@ -34,8 +34,11 @@ const DEFAULT_MEDIA_DIR = path.join(__dirname, 'media');
 /**
  * Serve one fixture file. `parsed` is a WHATWG URL for the request.
  * Returns nothing; fully handles the response (including errors).
+ * `extraHeaders` are merged into successful responses (e.g. `Vary: *` for
+ * token-gated requests so the browser HTTP cache never replays a response
+ * for a since-revoked token).
  */
-function serveMedia(req, res, parsed, relPath, mediaDir = DEFAULT_MEDIA_DIR) {
+function serveMedia(req, res, parsed, relPath, mediaDir = DEFAULT_MEDIA_DIR, extraHeaders = undefined) {
   const filePath = path.join(mediaDir, relPath);
   // Path-traversal guard: resolved target must stay inside the media dir.
   if (!filePath.startsWith(mediaDir + path.sep)) {
@@ -87,6 +90,7 @@ function serveMedia(req, res, parsed, relPath, mediaDir = DEFAULT_MEDIA_DIR) {
     'Content-Length': String(len),
     'Accept-Ranges': 'bytes',
     'Cache-Control': 'max-age=3600',
+    ...extraHeaders,
   };
   if (status === 206) headers['Content-Range'] = `bytes ${start}-${end}/${total}`;
 

@@ -25,11 +25,23 @@ export interface IndexedDBStorageConfig {
  * IndexedDB-backed storage adapter for browser environments.
  * Stores binary data in an IDB object store with string keys.
  */
+/**
+ * Suffix for the per-entry key-stamp record: `<physicalKey>\u0000key` → the
+ * exact logical key string. Every layout is lossy (scheme stripped, `:` → `_`,
+ * …), so physical keys can't be mapped back to the logical keys exact-match
+ * consumers need (e.g. the namespaced wrapper's `${ns}::` prefix filter and
+ * the SW handler's namespace discovery). `\u0000` never appears in a physical
+ * key (sanitised out), so stamps can't collide with data records.
+ */
+const KEY_STAMP_SUFFIX = "\u0000key";
+
 export class IndexedDBStorageAdapter implements StorageAdapter {
   private dbName: string;
   private storeName: string;
   private layout: StorageLayout;
   private dbPromise: Promise<IDBDatabase> | null = null;
+  /** Logical keys whose exact string was already stamped this session. */
+  private keyStamped = new Set<string>();
 
   constructor(config: IndexedDBStorageConfig = {}) {
     this.dbName = config.dbName ?? DEFAULT_DB_NAME;
@@ -104,13 +116,28 @@ export class IndexedDBStorageAdapter implements StorageAdapter {
   }
 
   async write(key: string, data: ArrayBuffer): Promise<void> {
+    const physKey = this.storageKey(key);
     const store = await this.tx("readwrite");
-    await this.wrap(store.put(data, this.storageKey(key)));
+    await this.wrap(store.put(data, physKey));
+    if (!this.keyStamped.has(key)) {
+      const stampStore = await this.tx("readwrite");
+      await this.wrap(
+        stampStore.put(
+          new TextEncoder().encode(key).buffer,
+          physKey + KEY_STAMP_SUFFIX,
+        ),
+      );
+      this.keyStamped.add(key);
+    }
   }
 
   async delete(key: string): Promise<void> {
+    const physKey = this.storageKey(key);
     const store = await this.tx("readwrite");
-    await this.wrap(store.delete(this.storageKey(key)));
+    await this.wrap(store.delete(physKey));
+    const stampStore = await this.tx("readwrite");
+    await this.wrap(stampStore.delete(physKey + KEY_STAMP_SUFFIX));
+    this.keyStamped.delete(key);
   }
 
   async exists(key: string): Promise<boolean> {
@@ -125,15 +152,31 @@ export class IndexedDBStorageAdapter implements StorageAdapter {
   }
 
   async listKeys(prefix?: string): Promise<string[]> {
+    // Return LOGICAL keys: prefer the exact key stamped next to each data
+    // record; fall back to the physical key for legacy (unstamped) records.
     const store = await this.tx("readonly");
-    const allKeys = await this.wrap(store.getAllKeys());
-    const stringKeys = allKeys
-      .filter((k): k is string => typeof k === "string");
+    const allKeys = (await this.wrap(store.getAllKeys())).filter(
+      (k): k is string => typeof k === "string",
+    );
+    const stamps = new Set(allKeys.filter((k) => k.endsWith(KEY_STAMP_SUFFIX)));
 
-    if (prefix) {
-      return stringKeys.filter((k) => k.startsWith(prefix));
+    const keys: string[] = [];
+    for (const physKey of allKeys) {
+      if (physKey.endsWith(KEY_STAMP_SUFFIX)) continue;
+      const stampKey = physKey + KEY_STAMP_SUFFIX;
+      if (stamps.has(stampKey)) {
+        const stampStore = await this.tx("readonly");
+        const raw = await this.wrap(stampStore.get(stampKey));
+        if (raw instanceof ArrayBuffer) {
+          keys.push(new TextDecoder().decode(raw));
+          continue;
+        }
+      }
+      keys.push(physKey);
     }
-    return stringKeys;
+
+    if (prefix) return keys.filter((k) => k.startsWith(prefix));
+    return keys;
   }
 
   async getTotalSize(): Promise<number> {
@@ -149,6 +192,7 @@ export class IndexedDBStorageAdapter implements StorageAdapter {
   async clear(): Promise<void> {
     const store = await this.tx("readwrite");
     await this.wrap(store.clear());
+    this.keyStamped.clear();
   }
 
   close(): void {
