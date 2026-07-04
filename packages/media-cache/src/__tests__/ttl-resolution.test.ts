@@ -218,26 +218,26 @@ describe("TTL Resolution — Cache-Control directives", () => {
     expect(entry!.expiresAt).not.toBeNull();
   });
 
-  it("no-store → not persisted to storage", async () => {
+  it("no-store → ignored, response IS persisted", async () => {
     const fetcher = headerFetcher({ "Cache-Control": "no-store" });
     cache = createMediaCache({ storage, request: fetcher });
 
     const result = await cache.get(URL_A);
 
     expect(result.fromCache).toBe(false);
-    expect(await storage.exists("default::" + URL_A)).toBe(false);
+    expect(await storage.exists("default::" + URL_A)).toBe(true);
     const entries = await cache.list();
-    expect(entries.some((e) => e.key === URL_A)).toBe(false);
+    expect(entries.some((e) => e.key === URL_A)).toBe(true);
   });
 
-  it("no-store → stats show zero entries", async () => {
+  it("no-store → stats count the cached entry", async () => {
     const fetcher = headerFetcher({ "Cache-Control": "no-store" });
     cache = createMediaCache({ storage, request: fetcher });
 
     await cache.get(URL_A);
     const stats = await cache.stats();
 
-    expect(stats.totalFiles).toBe(0);
+    expect(stats.totalFiles).toBe(1);
   });
 
   it("max-age=N → TTL of N seconds", async () => {
@@ -307,16 +307,16 @@ describe("TTL Resolution — no-cache triggers revalidation", () => {
   });
 });
 
-// ─── End-to-End: no-store skip verification ─────────────────
+// ─── End-to-End: no-store is ignored (cached like any other) ─────────────────
 
-describe("TTL Resolution — no-store skips storage entirely", () => {
+describe("TTL Resolution — no-store is ignored", () => {
   let storage: MemoryStorageAdapter;
 
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
   });
 
-  it("no-store: list() is empty, stats.totalFiles === 0", async () => {
+  it("no-store: list() has the entry, stats.totalFiles === 1", async () => {
     const fetcher = headerFetcher({ "Cache-Control": "no-store" });
     const cache = createMediaCache({ storage, request: fetcher });
 
@@ -324,13 +324,13 @@ describe("TTL Resolution — no-store skips storage entirely", () => {
     const list = await cache.list();
     const stats = await cache.stats();
 
-    expect(list).toHaveLength(0);
-    expect(stats.totalFiles).toBe(0);
+    expect(list).toHaveLength(1);
+    expect(stats.totalFiles).toBe(1);
 
     cache.destroy();
   });
 
-  it("no-store: subsequent cache-first must re-fetch (nothing cached)", async () => {
+  it("no-store: subsequent cache-first is a cache hit (payload cached)", async () => {
     const fetcher = headerFetcher({ "Cache-Control": "no-store" });
     const cache = createMediaCache({ storage, request: fetcher });
 
@@ -338,8 +338,8 @@ describe("TTL Resolution — no-store skips storage entirely", () => {
     fetcher.mockClear();
 
     const result = await cache.get(URL_A, { strategy: "cache-first" });
-    expect(result.fromCache).toBe(false);
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(result.fromCache).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(0);
 
     cache.destroy();
   });

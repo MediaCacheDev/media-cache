@@ -798,37 +798,6 @@ async function doFetchAndStoreLeader(
   const ttlOpts = { ...options, ignoreServerHeaders: fctx.ignoreServerHeaders };
   const ttlResult = resolveTtl(response, ttlOpts, ctx.config);
 
-  // no-store: skip storage entirely, return the fetched result without caching
-  if (ttlResult.skipStore) {
-    // Native path already streamed to the staging file before TTL was known —
-    // read the bytes back so the caller can still consume the body, then drop
-    // the staging file (nothing is committed to `key`).
-    if (useNativeDownload) {
-      finalData = (await ctx.storage.read(stagingKey)) ?? new ArrayBuffer(0);
-      await safeDelete(ctx, stagingKey);
-    }
-    const fetchLatency = performance.now() - fetchStart;
-    ctx.emitter.emit({
-      type: "downloadCompleted",
-      timestamp: Date.now(),
-      key,
-      url,
-      size: storedSize,
-      latencyMs: fetchLatency,
-    });
-
-    const passEntry = ctx.metadata.createEntry(key, storedUrl, filename, {
-      strategy: options.strategy ?? ctx.config.defaultStrategy,
-      ttl: null,
-      contentType: response.headers.get("Content-Type"),
-      size: storedSize,
-      totalBytes,
-      headers: extractCacheHeaders(response),
-    });
-    applyRequestDefaultsToEntry(passEntry, options);
-    return buildResult(key, passEntry, "downloaded", false, ctx.storage, finalData ?? undefined);
-  }
-
   const ct = response.headers.get("Content-Type") ?? undefined;
   if (!useNativeDownload) {
     await ctx.storage.write(key, finalData!, ct ? { contentType: ct } : undefined);
@@ -1130,7 +1099,6 @@ interface TtlResult {
   ttl: number | null;
   swrSeconds?: number;
   stale?: boolean;
-  skipStore?: boolean;
 }
 
 function parseSwrSeconds(cc: string): number | undefined {
@@ -1150,7 +1118,11 @@ function resolveTtl(
   // No TTL set — check if headers are ignored (Cache-Everything Mode)
   if (options.ignoreServerHeaders || config.ignoreServerHeaders) return { ttl: null };
 
-  // Server-Driven Mode: parse Cache-Control / Expires
+  // Server-Driven Mode: parse Cache-Control / Expires. We deliberately only
+  // derive *freshness* (max-age / stale-while-revalidate / no-cache
+  // revalidation) — `no-store` is intentionally ignored. Fetching through
+  // MediaCache is intent to cache; use the `network-only` strategy to opt out
+  // of storage.
   const cacheControl = response.headers.get("Cache-Control");
   if (cacheControl) {
     const cc = cacheControl.toLowerCase();
@@ -1159,15 +1131,12 @@ function resolveTtl(
     if (cc.includes("immutable")) return { ttl: null };
 
     const needsRevalidation = cc.includes("no-cache") || cc.includes("must-revalidate");
-    if (cc.includes("no-store") && !needsRevalidation) return { ttl: null, skipStore: true };
 
     if (needsRevalidation) {
       const maxAgeMatch = cc.match(/max-age=(\d+)/);
       const ttl = maxAgeMatch ? parseInt(maxAgeMatch[1], 10) : null;
       return { ttl, swrSeconds, stale: true };
     }
-
-    if (cc.includes("no-store")) return { ttl: null, skipStore: true };
 
     const maxAgeMatch = cc.match(/max-age=(\d+)/);
     if (maxAgeMatch) return { ttl: parseInt(maxAgeMatch[1], 10), swrSeconds };

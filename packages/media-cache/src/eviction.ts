@@ -25,6 +25,10 @@ export class EvictionManager {
 
   private onChunkEvict?: (parentKey: string, chunkStart: number, chunkEnd: number) => Promise<void>;
 
+  /** Keys that must not be evicted right now (in-flight download / actively
+   *  streamed video). Deleting their bytes mid-write would corrupt the stream. */
+  private isProtected?: (key: string) => boolean;
+
   constructor(
     private storage: StorageAdapter,
     private metadata: MetadataStore,
@@ -55,6 +59,15 @@ export class EvictionManager {
       minBudgetBytes: idleCacheDecay?.minBudgetBytes ?? 0,
       sweepIntervalHours: idleCacheDecay?.sweepIntervalHours ?? 12,
     };
+  }
+
+  /**
+   * Register a predicate identifying keys that must never be evicted right now
+   * (e.g. a resource with an in-flight download or an actively-streamed video).
+   * Applied by every size-driven sweep so a stream is never deleted mid-write.
+   */
+  setProtectedKeyPredicate(pred: (key: string) => boolean): void {
+    this.isProtected = pred;
   }
 
   async start(): Promise<void> {
@@ -159,7 +172,7 @@ export class EvictionManager {
     let totalSize = await this.storage.getTotalSize();
 
     while (totalSize > this.maxSizeBytes) {
-      const candidates = this.metadata.getEvictionCandidates(1);
+      const candidates = this.metadata.getEvictionCandidates(1, this.isProtected);
       if (candidates.length === 0) break;
 
       const entry = candidates[0];
@@ -254,7 +267,12 @@ export class EvictionManager {
    * Proactive sweep: trim to targetPercent of maxSizeBytes, even when under limit.
    */
   async runProactiveSweep(): Promise<number> {
-    if (!this.proactiveSweepConfig.enabled || this.maxSizeBytes === null) return 0;
+    // On-demand contract: this always runs. `proactiveSweep.enabled` gates only
+    // the automatic timer (see runBackgroundSweep / start), not manual calls
+    // through `cache.runProactiveSweep()`. A disabled config still carries a
+    // sensible targetPercent (default 50), so a caller can reclaim to that
+    // watermark whenever they choose.
+    if (this.maxSizeBytes === null) return 0;
 
     const targetSize = this.maxSizeBytes * this.proactiveSweepConfig.targetPercent / 100;
 
@@ -263,7 +281,7 @@ export class EvictionManager {
 
     let totalSize = await this.storage.getTotalSize();
     while (totalSize > targetSize) {
-      const candidates = this.metadata.getEvictionCandidates(1);
+      const candidates = this.metadata.getEvictionCandidates(1, this.isProtected);
       if (candidates.length === 0) break;
 
       const entry = candidates[0];
@@ -289,7 +307,7 @@ export class EvictionManager {
 
     let totalSize = await this.storage.getTotalSize();
     while (totalSize > budget) {
-      const candidates = this.metadata.getEvictionCandidates(1);
+      const candidates = this.metadata.getEvictionCandidates(1, this.isProtected);
       if (candidates.length === 0) break;
 
       const entry = candidates[0];
@@ -306,8 +324,11 @@ export class EvictionManager {
    * Run both proactive sweep and idle sweep.
    */
   async runBackgroundSweep(): Promise<number> {
+    // Automatic aggregate sweep — honours the enable flags (runProactiveSweep
+    // itself no longer self-gates, so the check lives here). runIdleSweep keeps
+    // its own guard.
     let total = 0;
-    total += await this.runProactiveSweep();
+    if (this.proactiveSweepConfig.enabled) total += await this.runProactiveSweep();
     total += await this.runIdleSweep();
     return total;
   }

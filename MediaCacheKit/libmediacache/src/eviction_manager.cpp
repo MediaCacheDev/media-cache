@@ -96,6 +96,11 @@ int EvictionManager::evictByPolicy(int64_t targetSize) {
 
         for (const auto& [k, v] : index_.entries()) {
             if (v.pinned) continue;
+            // In-flight protection: never evict a resource that is currently
+            // being downloaded (deleting its bytes mid-write corrupts the
+            // stream). Applies to the parent key and, transitively, its chunks.
+            const std::string& protectKey = v.parentKey.empty() ? k : v.parentKey;
+            if (keyProtected_ && keyProtected_(protectKey)) continue;
             // Check if parent is pinned (chunk inherits parent pinned status)
             if (!v.parentKey.empty()) {
                 auto parent = index_.get(v.parentKey);
@@ -269,8 +274,11 @@ int64_t EvictionManager::lastActiveAt() const {
 }
 
 int EvictionManager::runProactiveSweep() {
-    if (!config_.proactiveSweep.enabled) return 0;
-
+    // On-demand contract: this always runs. `proactiveSweep.enabled` governs
+    // only the *automatic* timer (see runBackgroundSweep / startBackground
+    // cleanup), not manual calls through MediaCache::runProactiveSweep. A
+    // disabled config still has a sensible targetPercent (default 50), so a
+    // caller can reclaim down to that watermark whenever they choose.
     int64_t targetSize = static_cast<int64_t>(
         config_.maxCacheSize * config_.proactiveSweep.targetPercent / 100.0);
 
@@ -300,8 +308,11 @@ int EvictionManager::runIdleSweep() {
 }
 
 int EvictionManager::runBackgroundSweep() {
+    // Automatic aggregate sweep — honours the enable flags (runProactiveSweep
+    // itself no longer self-gates, so the check lives here). runIdleSweep keeps
+    // its own guard.
     int total = 0;
-    total += runProactiveSweep();
+    if (config_.proactiveSweep.enabled) total += runProactiveSweep();
     total += runIdleSweep();
     return total;
 }

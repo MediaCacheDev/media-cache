@@ -396,6 +396,7 @@ void RangeStore::writeRange(const std::string& key, int64_t start,
     if (!data || length == 0) return;
 
     std::lock_guard<std::mutex> lock(mutex_);
+    hydrateLocked(key);
 
     int64_t segSize = segmentSizeFor(key);
 
@@ -499,6 +500,7 @@ std::optional<std::vector<uint8_t>> RangeStore::readRange(
     if (start >= end) return std::vector<uint8_t>{};
 
     std::lock_guard<std::mutex> lock(mutex_);
+    hydrateLocked(key);
 
     auto it = indices_.find(key);
     if (it == indices_.end() || !it->second.contains(start, end))
@@ -526,6 +528,7 @@ int RangeStore::readRangeInto(const std::string& key, int64_t start, int64_t end
     if (start >= end || !dest) return -1;
 
     std::lock_guard<std::mutex> lock(mutex_);
+    hydrateLocked(key);
 
     auto it = indices_.find(key);
     if (it == indices_.end() || !it->second.contains(start, end))
@@ -556,6 +559,7 @@ RangeStore::PartialRead RangeStore::readAvailable(
     if (start >= end) return result;
 
     std::lock_guard<std::mutex> lock(mutex_);
+    hydrateLocked(key);
 
     auto it = indices_.find(key);
     if (it == indices_.end()) return result;
@@ -600,23 +604,27 @@ RangeStore::PartialRead RangeStore::readAvailable(
 
 RangeMap RangeStore::getRangeMap(const std::string& key) {
     std::lock_guard<std::mutex> lock(mutex_);
+    hydrateLocked(key);
     return indices_[key];
 }
 
 std::vector<ByteRange> RangeStore::getMissing(
     const std::string& key, int64_t start, int64_t end) {
     std::lock_guard<std::mutex> lock(mutex_);
+    hydrateLocked(key);
     return indices_[key].getMissing(start, end);
 }
 
 bool RangeStore::isComplete(const std::string& key, int64_t totalSize) {
     if (totalSize <= 0) return false;
     std::lock_guard<std::mutex> lock(mutex_);
+    hydrateLocked(key);
     return indices_[key].contains(0, totalSize);
 }
 
 int64_t RangeStore::getCachedBytes(const std::string& key) {
     std::lock_guard<std::mutex> lock(mutex_);
+    hydrateLocked(key);
     return indices_[key].getTotalBytes();
 }
 
@@ -646,6 +654,7 @@ std::optional<std::filesystem::path> RangeStore::assembleFile(
     std::lock_guard<std::mutex> lock(mutex_);
 
     if (totalSize <= 0) return std::nullopt;
+    hydrateLocked(key);
     auto it = indices_.find(key);
     if (it == indices_.end() || !it->second.contains(0, totalSize))
         return std::nullopt;
@@ -785,6 +794,7 @@ void RangeStore::deleteAllData() {
 void RangeStore::deleteRange(const std::string& key, int64_t start, int64_t end) {
     if (start >= end) return;
     std::lock_guard<std::mutex> lock(mutex_);
+    hydrateLocked(key);
     auto& rm = indices_[key];
     rm.remove(start, end);
 
@@ -973,7 +983,18 @@ void RangeStore::persistIndex(const std::string& key) {
 
 void RangeStore::loadIndex(const std::string& key) {
     std::lock_guard<std::mutex> lock(mutex_);
+    loadIndexLocked(key);
+}
 
+void RangeStore::hydrateLocked(const std::string& key) {
+    if (indices_.find(key) != indices_.end()) return;
+    loadIndexLocked(key);
+    // Mark the attempt (possibly with an empty map) so a truly-cold key only
+    // ever touches the persisted record once per process.
+    indices_.emplace(key, RangeMap{});
+}
+
+void RangeStore::loadIndexLocked(const std::string& key) {
     // Injected coverage store (design §6.5 / p8): hydrate from the index record.
     if (indexStore_) {
         auto rec = indexStore_->load(key);

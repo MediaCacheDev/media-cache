@@ -8,6 +8,8 @@
 #include <mutex>
 #include <condition_variable>
 #include <memory>
+#include <functional>
+#include <string>
 
 namespace mediacache {
 
@@ -83,8 +85,12 @@ public:
     void markActive();
     int64_t lastActiveAt() const;
 
+    // Reclaim down to `proactiveSweep.targetPercent` of maxCacheSize. Runs
+    // on demand regardless of `proactiveSweep.enabled` — that flag only
+    // controls the automatic timer (runBackgroundSweep / background cleanup).
     int runProactiveSweep();
     int runIdleSweep();
+    // Automatic aggregate sweep; honours the enable flags for each sub-sweep.
     int runBackgroundSweep();
 
     int64_t computeIdleBudget() const;
@@ -93,11 +99,20 @@ public:
         veto individual eviction candidates via `cacheWillEvict`. */
     void setPluginRegistry(CachePluginRegistry* plugins) { plugins_ = plugins; }
 
+    /** Predicate identifying keys that must never be evicted right now
+        (e.g. a resource with an in-flight download — deleting its bytes
+        mid-write would corrupt the stream). Consulted by evictByPolicy for
+        both parent entries and chunk rows. */
+    void setKeyProtectedPredicate(std::function<bool(const std::string&)> pred) {
+        keyProtected_ = std::move(pred);
+    }
+
 private:
     CacheIndex& index_;
     RangeStore& store_;
     EvictionConfig config_;
     CachePluginRegistry* plugins_ = nullptr;
+    std::function<bool(const std::string&)> keyProtected_;
     std::thread cleanupThread_;
     std::atomic<bool> running_{false};
     std::mutex cvMutex_;

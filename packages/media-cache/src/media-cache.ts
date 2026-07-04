@@ -238,6 +238,34 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     },
   );
 
+  // In-flight protection for eviction. Streamed writes trigger size enforcement
+  // (see `_registerVideoChunk`), and `get`/`put` already do — but eviction must
+  // never delete a resource whose bytes are still being written. `get`/`put`
+  // downloads live in `queue`; video streams bypass it, so we additionally
+  // treat a key as protected for a short window after its last streamed write.
+  // The timestamp map self-expires, so an abandoned stream can't pin a key
+  // forever (unlike tracking stream-handle lifetime).
+  const recentStreamWrites = new Map<string, number>();
+  const STREAM_WRITE_PROTECT_MS = 5_000;
+  const isRecentlyStreamed = (key: string): boolean => {
+    const at = recentStreamWrites.get(key);
+    if (at === undefined) return false;
+    if (Date.now() - at > STREAM_WRITE_PROTECT_MS) {
+      recentStreamWrites.delete(key);
+      return false;
+    }
+    return true;
+  };
+  eviction.setProtectedKeyPredicate(
+    (key) => queue.isInFlight(key) || isRecentlyStreamed(key),
+  );
+
+  // Coalesce streamed-write size enforcement to once per ~chunk of new bytes
+  // (the write callback fires per range) instead of scanning storage on every
+  // write. Mirrors the native core's byte-accumulator throttle.
+  const STREAM_ENFORCE_BYTES = 2 * 1024 * 1024;
+  let streamBytesSinceEnforce = 0;
+
   // Composite/member primitive (cache.composite). Reuses the same storage,
   // RangeStore machinery, and metadata-backed parent/chunk eviction as
   // streaming entries — members are just id-addressed chunks under one parent.
@@ -1577,6 +1605,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     unpin,
     setEvictionGranularity,
     markActive: () => eviction.markActive(),
+    runProactiveSweep: () => eviction.runProactiveSweep(),
     on,
     once,
     destroy: destroyWithSync,
@@ -1610,6 +1639,18 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       chunkEntry.createdAt = now;
       chunkEntry.lastAccessedAt = now;
       metadata.set(chunkKey, chunkEntry);
+
+      // Streamed writes never reach the inline enforceSizeLimit() that get()/
+      // put() run after storing, so a long stream could balloon past the budget
+      // until the next get/put or background sweep. Enforce here too, coalesced
+      // to once per ~chunk of new bytes. `parentKey` is protected from eviction
+      // for a short window (recentStreamWrites) so we never delete mid-write.
+      recentStreamWrites.set(parentKey, now);
+      streamBytesSinceEnforce += Math.max(0, end - start);
+      if (streamBytesSinceEnforce >= STREAM_ENFORCE_BYTES) {
+        streamBytesSinceEnforce = 0;
+        void eviction.enforceSizeLimit();
+      }
     },
     stream(
       urlOrOptions: string | StreamOptions,

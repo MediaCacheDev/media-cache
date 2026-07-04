@@ -41,7 +41,7 @@ accordingly:
 | `immutable` | Never expires (no TTL) |
 | `no-cache` | Cached but marked **stale** — revalidated before every use |
 | `must-revalidate` | Same as `no-cache` |
-| `no-store` | **Not cached at all** — data is returned but never written to storage |
+| `no-store` | **Ignored** — cached like any other response (any co-present `max-age` applies). Use the `network-only` strategy to opt out of storage |
 | `Expires: <date>` | TTL = seconds until that date (fallback when no `Cache-Control`) |
 | No headers | Cached indefinitely (until evicted by size/policy) |
 
@@ -78,8 +78,7 @@ top-to-bottom and stops at the first match:
 │     ├─ no-cache /     → stale flag = true       │
 │     │  must-revalidate  (TTL from max-age if    │
 │     │                    present, else null)     │
-│     ├─ no-store       → skipStore = true        │
-│     │                   (don't cache at all)     │
+│     │  (no-store is ignored — cache normally)   │
 │     ├─ max-age=N      → TTL = N seconds         │
 │     └─ Expires: date  → TTL = seconds to date   │
 │                                                 │
@@ -103,14 +102,16 @@ server before serving it." In practice:
 
 ## `no-store` in Detail
 
-`no-store` means "do not persist this response at all." MediaCache will:
+`no-store` is **intentionally ignored**. Fetching a resource through MediaCache is
+treated as intent to cache, so a `no-store` response is stored like any other:
 
-1. Fetch the data and return it to the caller.
-2. **Skip** writing to storage entirely — no file, no metadata entry.
-3. The caller still receives the data for immediate use.
+1. The data is fetched, returned to the caller, **and** written to storage.
+2. Any co-present `max-age` still applies as the TTL (e.g. `no-store, max-age=60`
+   → TTL 60). `immutable` still wins if present.
 
-If `no-cache` or `must-revalidate` is also present alongside `no-store`, the
-revalidation semantics take priority (the response is stored but marked stale).
+To fetch **without** persisting, choose the `network-only` strategy — that is the
+explicit, predictable way to opt out of storage. This keeps read/write behaviour
+driven entirely by the chosen strategy rather than by origin headers.
 
 ## `pin` vs TTL
 
@@ -122,8 +123,9 @@ TTL — it simply won't be removed to make room for other content.
 
 ### "My app never caches!"
 
-**Cause**: The server sends `Cache-Control: no-store` or `no-cache`, and you have no
-explicit TTL set.
+**Cause**: The server sends `Cache-Control: no-cache` (or `max-age=0`), and you have
+no explicit TTL set, so entries are marked stale and revalidated on every access.
+(Note: `no-store` is ignored and does **not** prevent caching.)
 
 **Fix**: Set an explicit `defaultTTL` or per-request `ttl`. Alternatively, enable
 `ignoreServerHeaders: true` to bypass headers entirely.

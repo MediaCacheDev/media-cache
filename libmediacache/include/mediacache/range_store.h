@@ -324,6 +324,17 @@ private:
     std::unordered_map<std::string, int64_t> segmentSizes_;
 
     std::string hashKey(const std::string& key) const;
+    /** Body of `loadIndex`. Caller must hold `mutex_`. */
+    void loadIndexLocked(const std::string& key);
+    /** Lazy cold-start hydration: when `key` has no in-memory coverage yet,
+     *  load the persisted record once (marking the attempt with an empty map
+     *  so misses don't re-hit the store). Restores streamed/warmed coverage
+     *  after a process restart on every read/write accessor — without it,
+     *  `getBufferedRanges`/`readRange` returned nothing until a `get()`
+     *  happened to pass through StrategyEngine's own hydration, and a
+     *  post-restart `writeRange` could clobber previously persisted coverage.
+     *  Caller must hold `mutex_`. */
+    void hydrateLocked(const std::string& key);
     /** Physical object key for the storage adapter: `<key>` (sparse) or
      *  `<key>#seg<N>` (segmented). Only used when `storageAdapter_` is set. */
     static std::string physSegKey(const std::string& key, int64_t segIndex);

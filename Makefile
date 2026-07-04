@@ -120,7 +120,7 @@ QUIET := scripts/quiet-build.sh
 .PHONY: test-js test-js-e2e test-cpp test-unit test-all \
         coverage-js coverage-cpp coverage-swift coverage \
         e2e-all e2e-android e2e-ios e2e-web \
-        e2e-native-android e2e-native-ios \
+        e2e-native-android e2e-native-ios e2e-android-playback e2e-ios-playback \
         e2e-rn-android e2e-rn-ios e2e-rn-web \
         e2e-flutter-android e2e-flutter-ios \
         e2e-ionic-android e2e-ionic-ios e2e-ionic-web \
@@ -303,7 +303,15 @@ stop-test-server:
 # ── Sync C++ sources to all SDK targets ──────────────────────
 
 sync-cpp:
-	@if ./scripts/sync_libmediacache.sh 2>&1 | tee /dev/stderr | grep -q 'updated'; then \
+	@# Run the sync to completion and capture its output, THEN test it. Piping
+	@# straight into `grep -q` used to SIGPIPE the script the moment the first
+	@# 'updated' line matched (grep exits early → closed pipe kills `tee` and the
+	@# script), so header syncing — which runs after src/ — got cut off and the
+	@# MediaCacheKit headers went stale. Buffering avoids the early close.
+	@out="$$(./scripts/sync_libmediacache.sh 2>&1)"; status=$$?; \
+	printf '%s\n' "$$out"; \
+	if [ $$status -ne 0 ]; then exit $$status; fi; \
+	if printf '%s\n' "$$out" | grep -q 'updated'; then \
 		echo "🔄 C++ sources changed — clearing Xcode DerivedData to force recompile..."; \
 		rm -rf ~/Library/Developer/Xcode/DerivedData/MediaCacheDemo-* \
 		       ~/Library/Developer/Xcode/DerivedData/Runner-* \
@@ -946,6 +954,27 @@ e2e-native-android: build-aar verify-tester-plugins ensure-android-emulator star
 	@$(QUIET) native-android-gradle -- \
 		bash -c "GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :mediacache-android:connectedDebugAndroidTest"
 	$(call android-test-summary,mediacache-android/build/outputs/androidTest-results/connected/debug)
+
+# ── Native ExoPlayer video playback E2E (test-app-android) ───
+# Real-decode playback suite (video-e2e-test-plan.md V1/V3/V4/V5) against the
+# Node test-server fixtures via 10.0.2.2:4567. Lives in the demo app because it
+# needs an APK with media3 HLS/DASH on the classpath.
+
+e2e-android-playback: build-aar verify-tester-plugins ensure-android-emulator start-test-server
+	@$(QUIET) android-playback-gradle -- \
+		bash -c "cd test-app-android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :app:connectedDebugAndroidTest \
+			-Pandroid.testInstrumentationRunnerArguments.class=com.mediacache.demo.android.VideoPlaybackE2ETest,com.mediacache.demo.android.SqliteVideoE2ETest"
+	$(call android-test-summary,test-app-android/app/build/outputs/androidTest-results/connected/debug)
+
+# ── Native AVPlayer video playback E2E (MediaCacheKit) ───────
+# Real-decode playback suite (video-e2e-test-plan.md V1/V3/V5) against the
+# Node test-server fixtures via localhost:4567. Runs on the macOS host like
+# the rest of MediaCacheKit's tests (same AVFoundation stack as the sim).
+
+e2e-ios-playback: sync-cpp start-test-server
+	@$(QUIET) native-ios-swift-resolve -- bash -c "cd MediaCacheKit && swift package resolve"
+	cd MediaCacheKit && set -o pipefail && \
+		swift test --filter VideoPlaybackE2ETests 2>&1 | tee /dev/stderr | tail -5
 
 e2e-native-ios: sync-cpp verify-tester-plugins ensure-ios-simulator start-test-server
 	@# nlohmann/json is symlinked from libmediacache/build/_deps; ensure CMake has fetched it

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
+import { StorageBackedIndexAdapter } from "../index-storage.js";
 import type { MediaCache, CacheEvent, CachedMedia } from "../types.js";
 
 function createMockFetcher(
@@ -865,6 +866,37 @@ describe("createMediaCache", () => {
       expect(stats.totalSize).toBeLessThanOrEqual(100);
 
       smallCache.destroy();
+    });
+
+    it("runProactiveSweep() reclaims on demand even with the sweep disabled", async () => {
+      // Budget of 1000, proactiveSweep left at its disabled default. Store 800
+      // bytes (under the hard limit, so no inline eviction), then a manual
+      // proactive sweep must trim down to targetPercent (50% → 500). A separate
+      // indexStorage keeps the data adapter's getTotalSize() to just the blobs.
+      const swCache = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        indexStorage: new StorageBackedIndexAdapter(new MemoryStorageAdapter()),
+        request: fetcher,
+        maxSizeBytes: 1000,
+      });
+
+      for (let i = 0; i < 8; i++) {
+        const data = new Uint8Array(100).buffer as ArrayBuffer;
+        await swCache.put(`https://cdn.example.com/sweep_${i}.m4s`, data, {
+          cacheKey: `sweep:${i}`,
+        });
+      }
+      // 800 bytes of blobs (+ a tiny lastActiveAt marker); under the 1000 hard
+      // limit, so no inline eviction fired during the puts.
+      const before = (await swCache.stats()).totalSize;
+      expect(before).toBeGreaterThanOrEqual(800);
+      expect(before).toBeLessThanOrEqual(1000);
+
+      const evicted = await swCache.runProactiveSweep();
+      expect(evicted).toBeGreaterThanOrEqual(1);
+      expect((await swCache.stats()).totalSize).toBeLessThanOrEqual(500);
+
+      swCache.destroy();
     });
 
     // ─── put(null, ...) — URL-less puts ─────────────────────────

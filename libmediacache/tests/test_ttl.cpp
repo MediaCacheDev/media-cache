@@ -23,7 +23,6 @@ TEST(ResolveTtl, ExplicitOptsTtlTakesPrecedence) {
     auto r = resolveTtl(h, 600, kTtlUnset, false);
     EXPECT_EQ(r.ttl, 600);
     EXPECT_FALSE(r.stale);
-    EXPECT_FALSE(r.skipStore);
 }
 
 TEST(ResolveTtl, ExplicitOptsTtlZeroMeansExpireImmediately) {
@@ -31,7 +30,6 @@ TEST(ResolveTtl, ExplicitOptsTtlZeroMeansExpireImmediately) {
     auto r = resolveTtl(h, 0, kTtlUnset, false);
     EXPECT_EQ(r.ttl, 0);
     EXPECT_FALSE(r.stale);
-    EXPECT_FALSE(r.skipStore);
 }
 
 TEST(ResolveTtl, ExplicitOptsTtlNegativePassedThrough) {
@@ -44,7 +42,6 @@ TEST(ResolveTtl, DefaultTtlUsedWhenOptsUnset) {
     Headers h{{"cache-control", "no-store"}};
     auto r = resolveTtl(h, kTtlUnset, 7200, false);
     EXPECT_EQ(r.ttl, 7200);
-    EXPECT_FALSE(r.skipStore);
 }
 
 TEST(ResolveTtl, DefaultTtlZeroMeansExpireImmediately) {
@@ -57,7 +54,6 @@ TEST(ResolveTtl, IgnoreServerHeadersReturnsUnset) {
     Headers h{{"cache-control", "no-store"}};
     auto r = resolveTtl(h, kTtlUnset, kTtlUnset, true);
     EXPECT_EQ(r.ttl, kTtlUnset);
-    EXPECT_FALSE(r.skipStore);
 }
 
 TEST(ResolveTtl, IgnoreServerHeadersPlusDefaultTtl_UserTtlWinsOverMaxAge) {
@@ -68,24 +64,12 @@ TEST(ResolveTtl, IgnoreServerHeadersPlusDefaultTtl_UserTtlWinsOverMaxAge) {
     auto r = resolveTtl(h, kTtlUnset, 3600, true);
     EXPECT_EQ(r.ttl, 3600);
     EXPECT_FALSE(r.stale);
-    EXPECT_FALSE(r.skipStore);
 }
 
 TEST(ResolveTtl, IgnoreServerHeadersPlusOptsTtl_UserTtlWinsOverMaxAge) {
     Headers h{{"cache-control", "max-age=10"}};
     auto r = resolveTtl(h, 7200, kTtlUnset, true);
     EXPECT_EQ(r.ttl, 7200);
-    EXPECT_FALSE(r.skipStore);
-}
-
-TEST(ResolveTtl, IgnoreServerHeadersPlusOptsTtl_UserTtlWinsOverNoStore) {
-    // With ignoreServerHeaders + explicit user TTL, even `no-store` must
-    // be ignored and the entry persisted for the user's requested TTL.
-    Headers h{{"cache-control", "no-store"}};
-    auto r = resolveTtl(h, 1800, kTtlUnset, true);
-    EXPECT_EQ(r.ttl, 1800);
-    EXPECT_FALSE(r.skipStore)
-        << "no-store must not propagate skipStore when user set their own TTL";
 }
 
 TEST(ResolveTtl, MaxAgeParseSimple) {
@@ -95,10 +79,20 @@ TEST(ResolveTtl, MaxAgeParseSimple) {
     EXPECT_FALSE(r.stale);
 }
 
-TEST(ResolveTtl, NoStoreSkipsStorage) {
+TEST(ResolveTtl, NoStoreIsIgnored) {
+    // `no-store` is intentionally not honoured — fetching through MediaCache is
+    // intent to cache. The header is a no-op → cache-forever (ttl unset).
     Headers h{{"cache-control", "no-store"}};
     auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);
-    EXPECT_TRUE(r.skipStore);
+    EXPECT_EQ(r.ttl, kTtlUnset);
+    EXPECT_FALSE(r.stale);
+}
+
+TEST(ResolveTtl, NoStoreWithMaxAgeAppliesMaxAge) {
+    // With no-store ignored, a co-present max-age applies as a normal TTL.
+    Headers h{{"cache-control", "no-store, max-age=3600"}};
+    auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);
+    EXPECT_EQ(r.ttl, 3600);
 }
 
 TEST(ResolveTtl, ImmutableReturnsUnset) {
@@ -106,7 +100,6 @@ TEST(ResolveTtl, ImmutableReturnsUnset) {
     auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);
     EXPECT_EQ(r.ttl, kTtlUnset);
     EXPECT_FALSE(r.stale);
-    EXPECT_FALSE(r.skipStore);
 }
 
 TEST(ResolveTtl, NoHeadersReturnsUnset) {
@@ -114,7 +107,6 @@ TEST(ResolveTtl, NoHeadersReturnsUnset) {
     auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);
     EXPECT_EQ(r.ttl, kTtlUnset);
     EXPECT_FALSE(r.stale);
-    EXPECT_FALSE(r.skipStore);
 }
 
 // ─── no-cache / must-revalidate → stale ──────────────────────────
@@ -124,7 +116,6 @@ TEST(ResolveTtl, NoCacheMarksStale) {
     auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);
     EXPECT_TRUE(r.stale);
     EXPECT_EQ(r.ttl, kTtlUnset);
-    EXPECT_FALSE(r.skipStore);
 }
 
 TEST(ResolveTtl, MustRevalidateMarksStale) {
@@ -139,7 +130,6 @@ TEST(ResolveTtl, NoCacheWithMaxAgeStaleAndTtl) {
     auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);
     EXPECT_TRUE(r.stale);
     EXPECT_EQ(r.ttl, 3600);
-    EXPECT_FALSE(r.skipStore);
 }
 
 TEST(ResolveTtl, MustRevalidateWithMaxAgeZero) {
@@ -175,14 +165,14 @@ TEST(ResolveTtl, MaxAgeAllCaps) {
     EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false).ttl, 3600);
 }
 
-TEST(ResolveTtl, NoStoreTitleCase) {
+TEST(ResolveTtl, NoStoreTitleCaseIgnored) {
     Headers h{{"Cache-Control", "No-Store"}};
-    EXPECT_TRUE(resolveTtl(h, kTtlUnset, kTtlUnset, false).skipStore);
+    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false).ttl, kTtlUnset);
 }
 
-TEST(ResolveTtl, NoStoreAllCaps) {
+TEST(ResolveTtl, NoStoreAllCapsIgnored) {
     Headers h{{"cache-control", "NO-STORE"}};
-    EXPECT_TRUE(resolveTtl(h, kTtlUnset, kTtlUnset, false).skipStore);
+    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false).ttl, kTtlUnset);
 }
 
 TEST(ResolveTtl, ImmutableAllCaps) {
@@ -195,9 +185,9 @@ TEST(ResolveTtl, ImmutableTitleCase) {
     EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false).ttl, kTtlUnset);
 }
 
-TEST(ResolveTtl, MixedCaseNoStoreWithMaxAge) {
+TEST(ResolveTtl, MixedCaseNoStoreWithMaxAgeAppliesMaxAge) {
     Headers h{{"cache-control", "No-Store, Max-Age=3600"}};
-    EXPECT_TRUE(resolveTtl(h, kTtlUnset, kTtlUnset, false).skipStore);
+    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false).ttl, 3600);
 }
 
 // ─── Malformed / unusual headers ────────────────────────────────
@@ -237,21 +227,20 @@ TEST(ResolveTtl, TotallyBogusValue) {
     EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false).ttl, kTtlUnset);
 }
 
-TEST(ResolveTtl, ConflictNoStoreWinsOverMaxAge) {
+TEST(ResolveTtl, NoStoreBeforeMaxAgeAppliesMaxAge) {
     Headers h{{"cache-control", "no-store, max-age=3600"}};
-    EXPECT_TRUE(resolveTtl(h, kTtlUnset, kTtlUnset, false).skipStore);
+    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false).ttl, 3600);
 }
 
-TEST(ResolveTtl, ConflictMaxAgeBeforeNoStore) {
+TEST(ResolveTtl, MaxAgeBeforeNoStoreAppliesMaxAge) {
     Headers h{{"cache-control", "max-age=3600, no-store"}};
-    EXPECT_TRUE(resolveTtl(h, kTtlUnset, kTtlUnset, false).skipStore);
+    EXPECT_EQ(resolveTtl(h, kTtlUnset, kTtlUnset, false).ttl, 3600);
 }
 
-TEST(ResolveTtl, ConflictImmutableWinsOverNoStore) {
+TEST(ResolveTtl, ImmutableWithNoStoreReturnsUnset) {
     Headers h{{"cache-control", "immutable, no-store"}};
     auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);
     EXPECT_EQ(r.ttl, kTtlUnset);
-    EXPECT_FALSE(r.skipStore);
 }
 
 TEST(ResolveTtl, HugeMaxAge) {
@@ -333,7 +322,9 @@ TEST_F(TTLStrategyTest, ServerMaxAge_CacheFirstRespectsIt) {
     EXPECT_EQ(mockHttp->getRequestCount(url), 1);
 }
 
-TEST_F(TTLStrategyTest, ServerNoStore_CacheFirstRefetchesEveryTime) {
+TEST_F(TTLStrategyTest, ServerNoStore_IsIgnoredAndCached) {
+    // `no-store` is intentionally not honoured: the payload is cached like any
+    // other, so the second get() is a cache hit and the origin is hit once.
     std::string url = "https://example.com/nostore.bin";
     setMockResponse(url, {1, 2, 3}, {{"cache-control", "no-store"}});
 
@@ -341,8 +332,8 @@ TEST_F(TTLStrategyTest, ServerNoStore_CacheFirstRefetchesEveryTime) {
     auto r2 = engine->get(url);
 
     EXPECT_FALSE(r1.fromCache);
-    EXPECT_FALSE(r2.fromCache);
-    EXPECT_EQ(mockHttp->getRequestCount(url), 2);
+    EXPECT_TRUE(r2.fromCache);
+    EXPECT_EQ(mockHttp->getRequestCount(url), 1);
 }
 
 TEST_F(TTLStrategyTest, ExplicitTtl_OverridesServerNoStore) {
@@ -437,7 +428,8 @@ TEST_F(TTLStrategyTest, CasingSensitivity_MaxAgeUpperCase) {
     EXPECT_EQ(mockHttp->getRequestCount(url), 1);
 }
 
-TEST_F(TTLStrategyTest, CasingSensitivity_NoStoreUpperCase) {
+TEST_F(TTLStrategyTest, CasingSensitivity_NoStoreUpperCaseIgnored) {
+    // Upper-case `NO-STORE` is still ignored → cached on the second get().
     std::string url = "https://example.com/ucns.bin";
     setMockResponse(url, {1, 2, 3}, {{"Cache-Control", "NO-STORE"}});
 
@@ -445,11 +437,12 @@ TEST_F(TTLStrategyTest, CasingSensitivity_NoStoreUpperCase) {
     auto r2 = engine->get(url);
 
     EXPECT_FALSE(r1.fromCache);
-    EXPECT_FALSE(r2.fromCache);
-    EXPECT_EQ(mockHttp->getRequestCount(url), 2);
+    EXPECT_TRUE(r2.fromCache);
+    EXPECT_EQ(mockHttp->getRequestCount(url), 1);
 }
 
-TEST_F(TTLStrategyTest, NetworkFirst_WithNoStoreHitsOriginTwice) {
+TEST_F(TTLStrategyTest, NetworkFirst_AlwaysHitsOrigin) {
+    // NetworkFirst re-fetches from origin every time regardless of headers.
     std::string url = "https://example.com/nf-ns.bin";
     setMockResponse(url, {1, 2, 3}, {{"cache-control", "no-store"}});
 

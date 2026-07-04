@@ -478,13 +478,29 @@ export class MetadataStore {
     return this.getEvictionCandidates(count);
   }
 
-  getEvictionCandidates(count: number): CacheEntry[] {
+  /**
+   * @param isProtected Optional predicate identifying keys that must not be
+   *   evicted right now (e.g. an in-flight download / actively-streamed video).
+   *   Checked against the entry key and, for chunks, the parent key — so a
+   *   protected parent shields all its chunks.
+   */
+  getEvictionCandidates(
+    count: number,
+    isProtected?: (key: string) => boolean
+  ): CacheEntry[] {
     const all = this.getAll().filter((e) => {
       if (e.pinned) return false;
       // Check if parent is pinned (chunk inherits parent pinned status)
       if (e.parentKey) {
         const parent = this.cache.get(e.parentKey);
         if (parent?.pinned) return false;
+      }
+
+      // In-flight protection: never evict a resource (or a chunk of one)
+      // whose bytes are actively being written.
+      if (isProtected) {
+        if (isProtected(e.key)) return false;
+        if (e.parentKey && isProtected(e.parentKey)) return false;
       }
 
       if (!e.parentKey) {

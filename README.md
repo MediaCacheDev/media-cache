@@ -1666,7 +1666,9 @@ const { cacheId } = await MediaCache.create({
   },
 });
 
-// Manually trigger sweeps
+// Manually trigger sweeps. `runProactiveSweep()` always runs on demand — even
+// when `proactiveSweep.enabled` is false. That flag only gates the *automatic*
+// background sweep; calling the method by hand always trims to `targetPercent`.
 await MediaCache.runProactiveSweep({ cacheId });
 await MediaCache.runIdleSweep({ cacheId });
 ```
@@ -4035,10 +4037,10 @@ When the library needs to decide a TTL, it checks in this order and stops at the
 1. **Per-request `ttl`** — if set, use it (headers ignored)
 2. **Config `defaultTTL`** — if set, use it (headers ignored)
 3. **`ignoreServerHeaders: true`** — cache indefinitely
-4. **Server headers** — `Cache-Control` (`immutable`, `no-cache`, `must-revalidate`, `no-store`, `max-age`) then `Expires`
+4. **Server headers** — `Cache-Control` (`immutable`, `no-cache`, `must-revalidate`, `max-age`) then `Expires`
 5. **No TTL, no headers** — cache indefinitely (eviction by size/policy)
 
-Server headers only matter when you haven't set a TTL. If you set one, headers are never consulted.
+Server headers only matter when you haven't set a TTL. If you set one, headers are never consulted. Only *freshness* is derived from headers (TTL / `stale-while-revalidate` / revalidation) — `no-store` is **intentionally ignored**. Fetching through MediaCache is intent to cache; use the **`network-only`** strategy to opt out of storage.
 
 > **Full reference**: [docs/ttl-and-cache-headers.md](docs/ttl-and-cache-headers.md) — resolution flowchart, header behavior table, `pin` vs TTL, common pitfalls, and SDK mapping.
 
@@ -5644,6 +5646,7 @@ All policies share the same two-phase eviction cycle:
 | Path | Phase 1 (expired reap) | Phase 2 (size reclaim) |
 |---|---|---|
 | Hot path (`cache.get()` / `getAsync()` returns) | **No** — expired entries are kept so `stale-while-revalidate` can serve them stale + revalidate in the background | Yes — `enforceSizeLimit()` runs synchronously if the cache is over budget |
+| Streaming writes (`stream()` / native streaming session) | **No** | Yes — `enforceSizeLimit()` runs (throttled) as streamed chunks land, so long streams can't blow past `maxSizeBytes`; the in-flight key being streamed is protected from its own eviction |
 | Per-key lazy check before a non-SWR read | Yes — `checkAndEvict(key)` reaps an expired entry without revalidation tokens before cache-first / network-first / cache-only read it | No |
 | Background sweep (proactive + idle, on a timer) | Yes — `runBackgroundSweep()` + `runIdleSweep()` reap truly-dead expired entries | Yes — when over budget or the idle budget shrinks |
 | Explicit `cache.clear()` / `cache.invalidate(key)` | — | — (deletes unconditionally) |
@@ -8466,7 +8469,7 @@ The `DemoPluginCounters*` plugins in the test apps demonstrate this end-to-end a
 
 ### Tracked Gaps (Future Work)
 
-- **Server header parsing**: JS and C++ both implement `resolveTtl` with spec-compliant `Cache-Control` parsing including `max-age`, `stale-while-revalidate`, `no-store`, `no-cache`, `must-revalidate`, and `immutable`. The SWR 3-state model is tested across all layers (Playwright E2E, Swift unit tests, native integration tests).
+- **Server header parsing**: JS and C++ both implement `resolveTtl` with spec-compliant `Cache-Control` parsing for the **freshness** directives — `max-age`, `stale-while-revalidate`, `no-cache`, `must-revalidate`, and `immutable` — then `Expires`. `no-store` is **intentionally ignored** (fetching through MediaCache is intent to cache; use `network-only` to opt out of storage), so nothing about read/write behaviour is inferred from headers. The SWR 3-state model is tested across all layers (Playwright E2E, Swift unit tests, native integration tests). See [docs/ttl-and-cache-headers.md](docs/ttl-and-cache-headers.md) for the full header behaviour reference.
 
 - **Integrity verification — removed (2026-04).** The built-in SRI / SHA-256 content-verification path has been removed from all layers (C++, JS, C API, Swift, Kotlin, Dart, RN/Capacitor/Flutter bindings). The feature was only partially implemented across the stack (SHA-256 only in C++, silent-skip in JS when `SubtleCrypto` is unavailable, mismatch errors dropped by native bridges) and a media cache is not the right layer to enforce application-level content verification. Two production needs remain covered by the cache:
   - **"Has the server's copy changed?"** — covered by **ETag + `stale-while-revalidate`** (fully implemented, tested across all layers).

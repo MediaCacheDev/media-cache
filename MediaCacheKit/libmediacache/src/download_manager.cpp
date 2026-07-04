@@ -533,6 +533,16 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
         }
     );
 
+    // Streamed-coverage durability: the per-chunk writeRange() above only
+    // updates the in-memory RangeMap — nothing on the streaming path persisted
+    // it, so warmed/streamed bytes silently vanished from the index on process
+    // restart (V8.12). Persist once per attempt (success, failure, or cancel)
+    // whenever bytes actually landed; the ranged-get path's own persistIndex
+    // then becomes a no-op re-save.
+    if (totalReceived.load() > 0) {
+        store_.persistIndex(entry.request.key);
+    }
+
     return finalResult;
 }
 
@@ -789,6 +799,14 @@ void DownloadManager::setTotalSizeCallback(TotalSizeCallback cb) {
 void DownloadManager::setDataWrittenCallback(DataWrittenCallback cb) {
     std::lock_guard<std::mutex> lock(mutex_);
     dataWrittenCb_ = std::move(cb);
+}
+
+bool DownloadManager::isKeyInFlight(const std::string& key) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto& [ifKey, entry] : inFlight_) {
+        if (entry.baseKey == key) return true;
+    }
+    return false;
 }
 
 void DownloadManager::setRetryCallback(std::function<void()> cb) {

@@ -1729,6 +1729,14 @@ export interface MediaCache {
    * are still in use. `get()` and `put()` already call this internally.
    */
   markActive(): void;
+  /**
+   * Reclaim on demand down to `ProactiveSweepConfig.targetPercent` of the
+   * cache budget (default 50%), returning the number of entries evicted. Runs
+   * regardless of `ProactiveSweepConfig.enabled` — that flag only gates the
+   * automatic background sweep timer, not this manual call. Resources with an
+   * in-flight download or an actively-streamed key are never evicted.
+   */
+  runProactiveSweep(): Promise<number>;
   destroy(): void;
 
   /**

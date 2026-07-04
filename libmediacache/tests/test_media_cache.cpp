@@ -737,11 +737,10 @@ TEST_F(MediaCacheTest, GetDoesNotReapExpiredEntriesFromUnrelatedKeys) {
 // ─── ignoreServerHeaders threading (MediaCache → StrategyEngine) ─────
 //
 // The `StrategyEngine`-level behaviour is covered exhaustively in
-// test_ttl.cpp. These tests lock in the *public-API threading contract*:
-// constructing `MediaCache` with `MediaCacheConfig::ignoreServerHeaders=true`
-// MUST cause server `Cache-Control: no-store` to be ignored, and a
-// per-request `GetOptions::ignoreServerHeaders=true` MUST override a
-// cache-level `false`.
+// test_ttl.cpp. These tests lock in the *public-API threading contract* for
+// `ignoreServerHeaders` (cache-level vs per-request). Note `Cache-Control:
+// no-store` is always ignored regardless of these flags — fetching through
+// MediaCache is intent to cache; use `network-only` to opt out of storage.
 
 namespace {
 void setResponseWithHeader(std::shared_ptr<MockPlatformHttp>& http,
@@ -788,7 +787,11 @@ TEST(IgnoreServerHeadersThreading, CacheLevelTrue_IgnoresNoStore) {
     fs::remove_all(dir);
 }
 
-TEST(IgnoreServerHeadersThreading, CacheLevelFalse_RespectsNoStore) {
+TEST(IgnoreServerHeadersThreading, CacheLevelDefault_CachesNoStorePayload) {
+    // `no-store` is intentionally not honoured, even with the default
+    // ignoreServerHeaders=false (which still parses TTL/SWR). The response is
+    // cached like any other, so the second get() is a hit and the origin is
+    // hit only once. Use the `network-only` strategy to opt out of storage.
     fs::path dir = fs::temp_directory_path() /
         ("mc_ish_cache_default_" +
          std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id())));
@@ -806,11 +809,13 @@ TEST(IgnoreServerHeadersThreading, CacheLevelFalse_RespectsNoStore) {
     const std::string url = "https://example.com/ish-respect.bin";
     setResponseWithHeader(http, url, {1, 2, 3}, "no-store");
 
-    cache->get(url);
-    cache->get(url);
+    GetResult r1 = cache->get(url);
+    GetResult r2 = cache->get(url);
 
-    EXPECT_EQ(http->getRequestCount(url), 2)
-        << "default ignoreServerHeaders=false must still honour no-store";
+    EXPECT_FALSE(r1.fromCache);
+    EXPECT_TRUE(r2.fromCache)
+        << "no-store must be ignored and the payload cached";
+    EXPECT_EQ(http->getRequestCount(url), 1);
 
     cache.reset();
     fs::remove_all(dir);

@@ -118,6 +118,11 @@ public:
     };
     QueueState getQueueState() const;
 
+    /** True if any download for `key` (any range) is currently in flight.
+     *  Lets eviction protect a resource that is being actively written so a
+     *  size sweep never deletes data mid-download. */
+    bool isKeyInFlight(const std::string& key) const;
+
     void downloadMissing(const std::string& key, const std::string& url,
                          int64_t start, int64_t end,
                          DownloadPriority priority = DownloadPriority::Normal,

@@ -39,7 +39,6 @@ struct TtlResult {
     int64_t ttl = kTtlUnset;
     int64_t swrSeconds = -1;  // stale-while-revalidate window (seconds); -1 = not present
     bool stale = false;
-    bool skipStore = false;
 };
 
 struct GetOptions {
@@ -262,10 +261,12 @@ private:
  *
  * User-first cascade: opts.ttl → defaultTtl → ignoreServerHeaders → Cache-Control → Expires.
  * Explicit TTL short-circuits — headers are never consulted when a TTL is set.
+ * Only *freshness* is derived (max-age / stale-while-revalidate / no-cache);
+ * `no-store` is intentionally ignored — fetching through MediaCache is intent
+ * to cache, so use the `network-only` strategy to opt out of storage.
  *
  * TtlResult.ttl: kTtlUnset = no expiry, 0 = expire immediately, >0 = seconds.
  * TtlResult.stale: true when no-cache/must-revalidate — entry needs revalidation before serving.
- * TtlResult.skipStore: true when no-store — do not persist to storage at all.
  */
 TtlResult resolveTtl(
     const std::unordered_map<std::string, std::string>& responseHeaders,

@@ -347,6 +347,21 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     });
 
     downloads_->setDataWrittenCallback([this](const std::string& key, int64_t offset, size_t length) {
+        // Streamed writes never reach the inline enforceSizeLimit() that get()/
+        // put() run after storing, so a long download could balloon past the
+        // budget until the next get/put or background sweep. Enforce here too,
+        // coalesced to once per ~chunk of new bytes (the write callback fires
+        // per HTTP chunk). The active download — and any other in-flight key —
+        // is protected from eviction by the predicate wired below.
+        int64_t threshold = config_.videoChunking.chunkSizeBytes > 0
+            ? config_.videoChunking.chunkSizeBytes
+            : (2 * 1024 * 1024);
+        if (streamBytesSinceEnforce_.fetch_add(static_cast<int64_t>(length)) +
+                static_cast<int64_t>(length) >= threshold) {
+            streamBytesSinceEnforce_.store(0);
+            eviction_->enforceSizeLimit();
+        }
+
         if (!config_.videoChunking.enabled) return;
         auto entry = index_->get(key);
         if (!entry.has_value()) return;
@@ -408,6 +423,14 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
             }
         }
     });
+
+    // Protect actively-downloading resources from size eviction: deleting a
+    // key's bytes while its download is still writing them would corrupt the
+    // stream. Covers both the inline stream-write enforcement above and the
+    // background sweep. downloads_ outlives eviction_ (declared earlier, so
+    // destroyed later), so this callback is safe for eviction_'s lifetime.
+    eviction_->setKeyProtectedPredicate(
+        [this](const std::string& k) { return downloads_->isKeyInFlight(k); });
 
     downloads_->start();
     eviction_->startBackgroundCleanup();

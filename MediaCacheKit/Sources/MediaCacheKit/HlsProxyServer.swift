@@ -100,6 +100,12 @@ public final class HlsProxyServer {
             return
         }
 
+        // `acquire()` → `hlsAsset` reads `port` synchronously to build the
+        // asset URL, but NWListener binds asynchronously — without blocking
+        // here the first player gets a `http://127.0.0.1:0/…` URL and fails
+        // with "Could not connect to the server".
+        let bound = DispatchSemaphore(value: 0)
+
         listener?.stateUpdateHandler = { [weak self] state in
             switch state {
             case .ready:
@@ -107,9 +113,11 @@ public final class HlsProxyServer {
                     self?.port = port
                     NSLog("[HlsProxy] Listening on 127.0.0.1:%d", port)
                 }
+                bound.signal()
             case .failed(let err):
                 NSLog("[HlsProxy] Listener failed: %@", err.localizedDescription)
                 self?.listener?.cancel()
+                bound.signal()
             default:
                 break
             }
@@ -120,6 +128,10 @@ public final class HlsProxyServer {
         }
 
         listener?.start(queue: queue)
+
+        if bound.wait(timeout: .now() + 5) == .timedOut {
+            NSLog("[HlsProxy] Timed out waiting for listener to bind")
+        }
     }
 
     func stop() {

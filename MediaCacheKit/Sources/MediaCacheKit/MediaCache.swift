@@ -1798,7 +1798,10 @@ public final class MediaCache: @unchecked Sendable {
         native.markActive()
     }
 
-    /// Run a proactive sweep on demand. Returns number of entries evicted.
+    /// Run a proactive sweep on demand, reclaiming down to
+    /// `ProactiveSweepConfig.targetPercent` of the budget (default 50%).
+    /// Returns the number of entries evicted. Runs regardless of the
+    /// `enabled` flag — that only gates the automatic background timer.
     @discardableResult
     public func runProactiveSweep() -> Int {
         Int(native.runProactiveSweep())

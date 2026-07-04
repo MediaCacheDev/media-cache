@@ -511,16 +511,77 @@ TEST_F(EvictionManagerTest, ProactiveSweepEvictsWhenOverTarget) {
     EXPECT_LE(index_->getTotalCachedSize(), 8000);
 }
 
-TEST_F(EvictionManagerTest, ProactiveSweepNoOpWhenDisabled) {
+TEST_F(EvictionManagerTest, ProactiveSweepRunsOnDemandWhenDisabled) {
+    // `enabled = false` gates only the automatic timer; a manual
+    // runProactiveSweep() must still reclaim down to targetPercent.
+    addEntry("a", 8000, 100);
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 10000;
+    cfg.proactiveSweep.enabled = false;
+    cfg.proactiveSweep.targetPercent = 50.0;  // target = 5000, total = 8000
+    cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
+    EvictionManager mgr(*index_, *store_, cfg);
+
+    int evicted = mgr.runProactiveSweep();
+    EXPECT_GE(evicted, 1);
+    EXPECT_LE(index_->getTotalCachedSize(), 5000);
+}
+
+TEST_F(EvictionManagerTest, ProtectedKeyIsNotEvictedBySizeLimit) {
+    // Simulates an in-flight download: the active key is protected, so a size
+    // sweep must reclaim a different (older) entry instead of the one being
+    // actively written — even though the protected entry is the LRU pick.
+    addEntry("active", 6000, 100);   // oldest → LRU would evict this first
+    addEntry("other", 6000, 200);
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 8000;  // total 12000 → must drop one 6000 entry
+    cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
+    EvictionManager mgr(*index_, *store_, cfg);
+    mgr.setKeyProtectedPredicate(
+        [](const std::string& k) { return k == "active"; });
+
+    mgr.enforceSizeLimit();
+
+    EXPECT_TRUE(index_->has("active")) << "in-flight key must survive eviction";
+    EXPECT_FALSE(index_->has("other"));
+    EXPECT_LE(index_->getTotalCachedSize(), 8000);
+}
+
+TEST_F(EvictionManagerTest, ProtectedKeyEvictedOnceNoLongerInFlight) {
+    // Once the download finishes (predicate returns false), the key is a
+    // normal eviction candidate again.
+    addEntry("active", 6000, 100);
+    addEntry("other", 6000, 200);
+
+    EvictionConfig cfg;
+    cfg.maxCacheSize = 8000;
+    cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
+    EvictionManager mgr(*index_, *store_, cfg);
+    mgr.setKeyProtectedPredicate(
+        [](const std::string&) { return false; });  // nothing in flight
+
+    mgr.enforceSizeLimit();
+
+    EXPECT_FALSE(index_->has("active")) << "LRU pick evicted when not protected";
+    EXPECT_TRUE(index_->has("other"));
+}
+
+TEST_F(EvictionManagerTest, BackgroundSweepSkipsProactiveWhenDisabled) {
+    // The automatic aggregate path stays gated: with both sub-sweeps disabled,
+    // runBackgroundSweep() must not proactively reclaim.
     addEntry("a", 8000, 100);
 
     EvictionConfig cfg;
     cfg.maxCacheSize = 10000;
     cfg.proactiveSweep.enabled = false;
     cfg.proactiveSweep.targetPercent = 50.0;
+    cfg.idleCacheDecay.enabled = false;
+    cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
     EvictionManager mgr(*index_, *store_, cfg);
 
-    int evicted = mgr.runProactiveSweep();
+    int evicted = mgr.runBackgroundSweep();
     EXPECT_EQ(evicted, 0);
     EXPECT_TRUE(index_->has("a"));
 }

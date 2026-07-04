@@ -484,7 +484,9 @@ describe("EvictionManager.runProactiveSweep", () => {
     expect(total).toBeLessThanOrEqual(6000);
   });
 
-  it("no-ops when disabled", async () => {
+  it("runs on demand even when disabled", async () => {
+    // `enabled: false` gates only the automatic timer; a manual
+    // runProactiveSweep() must still reclaim down to targetPercent.
     const { storage, metadata, emitter, plugins } = setupEvictionEnv(
       [{ key: "a", size: 8000 }],
       10000,
@@ -496,6 +498,25 @@ describe("EvictionManager.runProactiveSweep", () => {
     );
 
     const evicted = await mgr.runProactiveSweep();
+    expect(evicted).toBeGreaterThanOrEqual(1);
+    expect(await storage.getTotalSize()).toBeLessThanOrEqual(5000);
+    expect(await storage.exists("a")).toBe(false);
+  });
+
+  it("runBackgroundSweep skips proactive when disabled", async () => {
+    // The automatic aggregate path stays gated.
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv(
+      [{ key: "a", size: 8000 }],
+      10000,
+    );
+
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 10000, null, "lru",
+      { enabled: false, targetPercent: 50, intervalHours: 24 },
+      { enabled: false },
+    );
+
+    const evicted = await mgr.runBackgroundSweep();
     expect(evicted).toBe(0);
     expect(await storage.exists("a")).toBe(true);
   });
@@ -514,6 +535,51 @@ describe("EvictionManager.runProactiveSweep", () => {
     const evicted = await mgr.runProactiveSweep();
     expect(evicted).toBe(0);
     expect(await storage.exists("a")).toBe(true);
+  });
+});
+
+describe("EvictionManager protected-key predicate", () => {
+  it("never evicts a protected (in-flight) key under size pressure", async () => {
+    // "active" is the LRU pick but is protected (simulating an in-flight
+    // download), so eviction must reclaim "other" instead.
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv(
+      [
+        { key: "active", size: 6000, lastAccessedAt: 100 },
+        { key: "other", size: 6000, lastAccessedAt: 200 },
+      ],
+      8000,
+    );
+
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 8000, null, "lru",
+    );
+    mgr.setProtectedKeyPredicate((k) => k === "active");
+
+    await mgr.enforceSizeLimit();
+
+    expect(await storage.exists("active")).toBe(true);
+    expect(await storage.exists("other")).toBe(false);
+    expect(await storage.getTotalSize()).toBeLessThanOrEqual(8000);
+  });
+
+  it("evicts the key once it is no longer protected", async () => {
+    const { storage, metadata, emitter, plugins } = setupEvictionEnv(
+      [
+        { key: "active", size: 6000, lastAccessedAt: 100 },
+        { key: "other", size: 6000, lastAccessedAt: 200 },
+      ],
+      8000,
+    );
+
+    const mgr = new EvictionManager(
+      storage, metadata, emitter, plugins, 8000, null, "lru",
+    );
+    mgr.setProtectedKeyPredicate(() => false); // nothing in flight
+
+    await mgr.enforceSizeLimit();
+
+    expect(await storage.exists("active")).toBe(false);
+    expect(await storage.exists("other")).toBe(true);
   });
 });
 

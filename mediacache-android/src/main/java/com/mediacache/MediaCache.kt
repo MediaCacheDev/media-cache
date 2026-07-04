@@ -1246,6 +1246,12 @@ class MediaCache private constructor(nativePtr: Long) {
         NativeBridge.markActive(nativePtr)
     }
 
+    /**
+     * Reclaim on demand down to [ProactiveSweepConfig.targetPercent] of the
+     * cache budget (default 50%), returning the number of entries evicted.
+     * Runs regardless of [ProactiveSweepConfig.enabled] — that flag only gates
+     * the automatic background timer, not this manual call.
+     */
     fun runProactiveSweep(): Int {
         checkNotDestroyed()
         return NativeBridge.runProactiveSweep(nativePtr)

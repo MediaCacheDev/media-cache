@@ -35,6 +35,16 @@ const char* mc_test_marker_last_url(const char* id);
 /* Clears all marker state. Safe to call between test cases. */
 void mc_test_marker_reset(void);
 
+/* ── Example SQLite adapter counters ─────────────────────────────────────
+ * Re-declarations of the TEST-ONLY counter API from
+ * tester-plugins/sqlite_adapters_example.h (compiled into this target via
+ * symlinks) so Swift tests can assert the "sqlite" factories were exercised.
+ */
+int mc_sqlite_example_loaded(void);
+int mc_sqlite_example_index_created_count(void);
+int mc_sqlite_example_storage_created_count(void);
+void mc_sqlite_example_reset_counters(void);
+
 #ifdef __cplusplus
 }
 #endif

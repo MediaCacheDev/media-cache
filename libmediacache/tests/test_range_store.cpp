@@ -287,11 +287,13 @@ TEST_F(RangeStoreTest, PersistAndLoadIndexRoundtrip) {
 
     store_->persistIndex("file1");
 
-    // Create a new store pointing at the same directory
+    // Create a new store pointing at the same directory. Coverage hydrates
+    // lazily on first access, so accessors see persisted ranges without an
+    // explicit loadIndex() call.
     RangeStore store2(testDir_);
-    EXPECT_EQ(store2.getCachedBytes("file1"), 0);
+    EXPECT_EQ(store2.getCachedBytes("file1"), 2048);
 
-    store2.loadIndex("file1");
+    store2.loadIndex("file1");  // explicit load stays idempotent
 
     auto rm = store2.getRangeMap("file1");
     auto all = rm.getAll();

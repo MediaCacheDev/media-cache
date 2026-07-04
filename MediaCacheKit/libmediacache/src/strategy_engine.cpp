@@ -45,26 +45,26 @@ TtlResult resolveTtl(
     int64_t defaultTtl,
     bool ignoreServerHeaders) {
     // User-first: explicit TTL short-circuits — headers are never consulted
-    if (optsTtl != kTtlUnset) return {optsTtl, -1, false, false};
-    if (defaultTtl != kTtlUnset) return {defaultTtl, -1, false, false};
+    if (optsTtl != kTtlUnset) return {optsTtl, -1, false};
+    if (defaultTtl != kTtlUnset) return {defaultTtl, -1, false};
 
     // No TTL set — check if headers are ignored (Cache-Everything Mode)
-    if (ignoreServerHeaders) return {kTtlUnset, -1, false, false};
+    if (ignoreServerHeaders) return {kTtlUnset, -1, false};
 
-    // Server-Driven Mode: parse Cache-Control / Expires
+    // Server-Driven Mode: parse Cache-Control / Expires. We deliberately only
+    // derive *freshness* (max-age / stale-while-revalidate / no-cache
+    // revalidation) — `no-store` is intentionally ignored. Fetching through
+    // MediaCache means intent to cache; use the `network-only` strategy to opt
+    // out of storage.
     auto cacheControl = getHeader(responseHeaders, "Cache-Control");
     if (!cacheControl.empty()) {
         auto cc = toLower(cacheControl);
         int64_t swrSec = parseSwrSeconds(cc);
 
-        if (cc.find("immutable") != std::string::npos) return {kTtlUnset, -1, false, false};
+        if (cc.find("immutable") != std::string::npos) return {kTtlUnset, -1, false};
 
         bool needsRevalidation = cc.find("no-cache") != std::string::npos
                               || cc.find("must-revalidate") != std::string::npos;
-
-        if (cc.find("no-store") != std::string::npos && !needsRevalidation) {
-            return {kTtlUnset, -1, false, true};
-        }
 
         if (needsRevalidation) {
             std::regex maxAgeRe("max-age=(\\d+)");
@@ -73,15 +73,13 @@ TtlResult resolveTtl(
             if (std::regex_search(cc, match, maxAgeRe)) {
                 ttl = std::stoll(match[1].str());
             }
-            return {ttl, swrSec, true, false};
+            return {ttl, swrSec, true};
         }
-
-        if (cc.find("no-store") != std::string::npos) return {kTtlUnset, -1, false, true};
 
         std::regex maxAgeRe("max-age=(\\d+)");
         std::smatch match;
         if (std::regex_search(cc, match, maxAgeRe)) {
-            return {std::stoll(match[1].str()), swrSec, false, false};
+            return {std::stoll(match[1].str()), swrSec, false};
         }
     }
 
@@ -92,11 +90,11 @@ TtlResult resolveTtl(
             auto expiresTime = std::chrono::system_clock::from_time_t(timegm(&tm));
             auto now = std::chrono::system_clock::now();
             auto diffMs = std::chrono::duration_cast<std::chrono::milliseconds>(expiresTime - now).count();
-            return {std::max(static_cast<decltype(diffMs)>(0), diffMs / 1000), -1, false, false};
+            return {std::max(static_cast<decltype(diffMs)>(0), diffMs / 1000), -1, false};
         }
     }
 
-    return {kTtlUnset, -1, false, false};
+    return {kTtlUnset, -1, false};
 }
 
 StrategyEngine::StrategyEngine(CacheIndex& index, RangeStore& store,
@@ -526,8 +524,6 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
                         std::chrono::system_clock::now().time_since_epoch()).count();
                     TtlResult ttlResult = resolveTtl(dr.responseHeaders, optsTtl, defTtl, ignoreHdrs);
 
-                    if (ttlResult.skipStore) return;
-
                     if (dr.httpStatus == 304) {
                         auto existing = index_.get(key);
                         if (existing.has_value()) {
@@ -920,15 +916,6 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     TtlResult ttlResult = resolveTtl(dr.responseHeaders, opts.ttl, defaultTTL_,
                                       opts.ignoreServerHeaders || ignoreServerHeaders_);
 
-    // no-store: skip storage entirely, return the fetched result without caching
-    if (ttlResult.skipStore) {
-        GetResult result;
-        result.key = key;
-        result.fromCache = false;
-        result.sizeBytes = dr.bytesDownloaded;
-        return result;
-    }
-
     int64_t effectiveTotal = dr.totalSize;
     if (effectiveTotal <= 0 && dr.bytesDownloaded > 0) {
         effectiveTotal = dr.bytesDownloaded;
@@ -1180,7 +1167,7 @@ GetResult StrategyEngine::getRange(const std::string& key, const std::string& ur
     // origin reported a total size (Content-Range) and we happen to hold it all.
     TtlResult ttlResult = resolveTtl(dr.responseHeaders, opts.ttl, defaultTTL_,
                                      opts.ignoreServerHeaders || ignoreServerHeaders_);
-    if (!ttlResult.skipStore) {
+    {
         auto now = nowMs();
         CacheEntry entry = existingEntry.has_value() ? *existingEntry : CacheEntry{};
         entry.key = key;

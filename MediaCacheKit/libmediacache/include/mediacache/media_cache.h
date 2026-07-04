@@ -23,6 +23,7 @@
 #include <chrono>
 #include <mutex>
 #include <unordered_map>
+#include <atomic>
 
 namespace mediacache {
 
@@ -450,6 +451,12 @@ private:
                              const std::string& resolvedFilename);
 
     MediaCacheConfig config_;
+
+    // Bytes streamed since the last inline size-limit enforcement. Streamed
+    // writes fire per-chunk; we coalesce enforcement to once per ~chunk of new
+    // data (see setDataWrittenCallback) instead of scanning the index on every
+    // write. Loss-tolerant: a missed reset just enforces a little early/late.
+    std::atomic<int64_t> streamBytesSinceEnforce_{0};
 
     // Detached `prefetchStream` sessions, kept alive only until their head-warm
     // chain finishes enqueuing (the session's `startPrefetch` onComplete erases

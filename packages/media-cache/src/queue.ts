@@ -151,6 +151,16 @@ export class DownloadQueue {
     return this.active;
   }
 
+  /**
+   * True if a download for `key` is currently active or queued. Lets eviction
+   * protect a resource whose bytes are still being fetched so a size sweep
+   * never deletes data mid-download.
+   */
+  isInFlight(key: string): boolean {
+    if (this.inFlight.has(key)) return true;
+    return this.queue.some((item) => item.key === key && !item.aborted);
+  }
+
   private insertByPriority(item: QueueItem): void {
     const order = PRIORITY_ORDER[item.priority];
     let insertAt = this.queue.length;

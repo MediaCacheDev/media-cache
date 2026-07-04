@@ -25,11 +25,24 @@ let package = Package(
             dependencies: ["CMediaCache"],
             path: "Sources/MediaCacheKit"
         ),
+        // Test-only C++: plugin factories + the example SQLite adapters
+        // (symlinks to tester-plugins/, incl. the fetched amalgamation — run
+        // scripts/fetch_sqlite.sh once) so SqliteVideoPlaybackE2ETests can
+        // exercise storageAdapterType/indexAdapterType = "sqlite".
         .target(
             name: "CMediaCacheTestSupport",
             dependencies: ["CMediaCache"],
             path: "Tests/CMediaCacheTestSupport",
-            publicHeadersPath: "include"
+            publicHeadersPath: "include",
+            cSettings: [
+                .headerSearchPath("."),
+                .define("SQLITE_OMIT_LOAD_EXTENSION"),
+                .define("SQLITE_DQS", to: "0"),
+                .define("SQLITE_THREADSAFE", to: "1"),
+            ],
+            cxxSettings: [
+                .headerSearchPath("."),
+            ]
         ),
         .testTarget(
             name: "MediaCacheKitTests",
