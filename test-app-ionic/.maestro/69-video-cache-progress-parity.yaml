@@ -1,0 +1,14 @@
+# V7.7 — cacheProgress push parity on the native C++ core (gated push, monotonic
+# cachedBytes, ranges from byte 0, percent 0..100). Same op-id/verdict as RN.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/video-cache-progress-parity"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 60000
+- assertVisible: "RESULT OK"

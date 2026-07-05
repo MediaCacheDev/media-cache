@@ -1,0 +1,13 @@
+# V1.2 — warm replay, network alive: 0 new media requests.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/video-stream-warm"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 90000
+- assertVisible: "RESULT OK"

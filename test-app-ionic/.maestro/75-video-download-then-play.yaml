@@ -1,0 +1,14 @@
+# V2.1 — download-then-play: get() fully downloads, then playback runs off the
+# local file (0 media requests during play).
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/video-download-then-play"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 90000
+- assertVisible: "RESULT OK"

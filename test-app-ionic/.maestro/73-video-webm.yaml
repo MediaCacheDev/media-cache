@@ -1,0 +1,13 @@
+# V1.6 — WebM (VP9): decodes on Android; iOS AVPlayer graceful non-decode.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/video-stream-webm"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 60000
+- assertVisible: "RESULT OK"

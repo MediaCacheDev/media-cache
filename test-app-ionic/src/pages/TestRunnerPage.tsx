@@ -33,6 +33,124 @@ const TEST_URL_C = `${TEST_SERVER}/image/c`;
 
 type Result = { ok: boolean; data?: unknown; error?: string };
 
+// ── Video fixtures + control-plane ──────────────────────────────────────────
+// Mirrors the RN app's video-source-catalog + TestRunnerScreen video harness so
+// the same §V1/V2/V7 cases run through the Capacitor bridge → native ExoPlayer /
+// AVPlayer. Real decodable media is served by the Node test-server's /media/*
+// route (scripts/generate_test_media.sh); ground-truth bytes/mime come from the
+// fixture manifest.json.
+const MEDIA = {
+  faststart: {
+    file: 'testvideo-faststart.mp4',
+    mimeType: 'video/mp4; codecs="avc1.4D401E, mp4a.40.2"',
+    bytes: 1172481,
+  },
+  slowstart: {
+    file: 'testvideo-slowstart.mp4',
+    mimeType: 'video/mp4; codecs="avc1.4D401E, mp4a.40.2"',
+  },
+  webm: { file: 'testvideo.webm', mimeType: 'video/webm; codecs="vp9"' },
+  long: {
+    file: 'testvideo-long.mp4',
+    mimeType: 'video/mp4; codecs="avc1.4D401E, mp4a.40.2"',
+  },
+} as const;
+
+const mediaUrl = (file: string, throttleKbps?: number): string =>
+  `${TEST_SERVER}/media/${file}${throttleKbps ? `?__throttle_kbps=${throttleKbps}` : ''}`;
+/** The server request-path a fixture is fetched under (for /_ranges accounting). */
+const mediaPath = (file: string): string => `/media/${file}`;
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+// Control-plane calls MUST go through CapacitorHttp, not fetch: the WebView runs
+// on https://localhost (capacitor androidScheme:'https'), so fetch() to
+// http://10.0.2.2:4567 is blocked by Mixed Content + CORS preflight. CapacitorHttp
+// bypasses both (same rationale as the event-cold-fanin op); on web it shims to fetch.
+async function ctlReset(): Promise<void> {
+  try {
+    await CapacitorHttp.request({ url: `${TEST_SERVER}/_ranges/reset`, method: 'POST' });
+    await CapacitorHttp.request({ url: `${TEST_SERVER}/_counts/reset`, method: 'POST' });
+  } catch {
+    /* server may be down in unit contexts — ops assert on the real result */
+  }
+}
+/** Number of Range requests the server saw for URLs starting with `prefix`. */
+async function ctlRangeReqCount(prefix: string): Promise<number> {
+  try {
+    const resp = await CapacitorHttp.request({
+      url: `${TEST_SERVER}/_ranges?prefix=${encodeURIComponent(prefix)}`,
+      method: 'GET',
+    });
+    const j = resp.data as { ranges?: unknown[] };
+    return Array.isArray(j?.ranges) ? j.ranges.length : 0;
+  } catch {
+    return -1;
+  }
+}
+/** Toggle the media-route blackhole (simulated dead network for offline replay). */
+async function ctlBlackhole(on: boolean): Promise<void> {
+  try {
+    await CapacitorHttp.request({
+      url: `${TEST_SERVER}/_blackhole?on=${on ? 1 : 0}`,
+      method: 'POST',
+    });
+  } catch {
+    /* ignore */
+  }
+}
+
+type IonByteRange = { start: number; end: number };
+type IonCacheProgress = {
+  playerId: string;
+  cachedBytes: number;
+  totalSize: number;
+  percent: number;
+  ranges: IonByteRange[];
+};
+type IonPlayback = {
+  playerId: string;
+  currentTime?: number;
+  duration?: number;
+  isPlaying?: boolean;
+  error?: string;
+};
+
+/** Accumulated video-op observations (mirrors RN `VideoEvents`). */
+type VideoEvents = {
+  loaded: boolean;
+  duration: number;
+  maxTime: number;
+  ranges: IonByteRange[];
+  totalSize: number;
+  cachedBytes: number;
+  progressCount: number;
+  progressMonotonic: boolean; // cachedBytes never decreased across pushes
+  percentInRange: boolean; // every push's percent stayed within [0, 100]
+  error: string | null;
+};
+
+/**
+ * Loose `createPlayer` call — same Verdaccio-lag rationale as [callGetLive]:
+ * `downloadMode` lives inside the `options` bundle (StreamingSessionOptions) in
+ * the canonical source, but the installed `.d.ts` may lag. Casting keeps the op
+ * table compiling against whatever version the test app is pinned to.
+ */
+function callCreatePlayer(args: {
+  cacheId: string;
+  url: string;
+  mimeType?: string;
+  playbackMode?: 'stream' | 'download';
+  playerPosition?: 'overlay' | 'behind';
+  localSrc?: string;
+  muted?: boolean;
+  options?: { downloadMode?: 'progressive' | 'full' };
+}): Promise<{ playerId: string; cacheKey: string }> {
+  return (MediaCache as unknown as {
+    createPlayer: (a: typeof args) => Promise<{ playerId: string; cacheKey: string }>;
+  }).createPlayer(args);
+}
+
 /**
  * Minimal local mirror of `capacitor-media-cache`'s `Handle` so the
  * Handle E2E ops below compile against whatever version of the package
@@ -106,6 +224,127 @@ const TestRunnerPage: React.FC = () => {
       contentRef.current?.scrollToTop(300);
     },
     [addLog],
+  );
+
+  // ── Video harness ──────────────────────────────────────────────────────────
+  // Drives a REAL native player (ExoPlayer / AVPlayer) via createPlayer + the
+  // push-based videoCacheProgress / videoPlaybackEvent listeners, then returns a
+  // JSON verdict (video-e2e-test-plan §3.3). No <media-cache-player> element is
+  // needed — createPlayer builds its own player view (added off-screen at 0×0),
+  // which still decodes, advances the playhead, and pushes cache progress.
+  // Guarantees destroyPlayer + listener removal before the op returns.
+  const withVideoPlayer = useCallback(
+    async function <T>(
+      spec: {
+        url: string;
+        mimeType?: string;
+        playbackMode?: 'stream' | 'download';
+        downloadMode?: 'progressive' | 'full';
+        localSrc?: string;
+      },
+      driver: (h: {
+        events: VideoEvents;
+        seekTo: (s: number) => Promise<void>;
+        waitFor: (pred: () => boolean, timeoutMs: number) => Promise<boolean>;
+      }) => Promise<T>,
+    ): Promise<T> {
+      const events: VideoEvents = {
+        loaded: false,
+        duration: 0,
+        maxTime: 0,
+        ranges: [],
+        totalSize: 0,
+        cachedBytes: 0,
+        progressCount: 0,
+        progressMonotonic: true,
+        percentInRange: true,
+        error: null,
+      };
+      // `playerId` is filled once createPlayer resolves; listeners are attached
+      // first (so no early push is missed) and filter on it once known.
+      let playerId = '';
+      const mc = MediaCache as unknown as {
+        addListener: (
+          name: string,
+          cb: (e: any) => void,
+        ) => Promise<{ remove: () => Promise<void> }>;
+      };
+      const playbackH = await mc.addListener('videoPlaybackEvent', (e: IonPlayback) => {
+        if (!playerId || e.playerId !== playerId) return;
+        if (e.error) {
+          events.error = e.error;
+          return;
+        }
+        if (e.duration != null && e.duration > 0) {
+          events.loaded = true;
+          events.duration = e.duration;
+        }
+        if (e.currentTime != null) events.maxTime = Math.max(events.maxTime, e.currentTime);
+      });
+      const progressH = await mc.addListener('videoCacheProgress', (e: IonCacheProgress) => {
+        if (!playerId || e.playerId !== playerId) return;
+        events.progressCount += 1;
+        // Compare against the previously stored value *before* overwriting.
+        if (e.cachedBytes < events.cachedBytes) events.progressMonotonic = false;
+        if (e.percent < 0 || e.percent > 100) events.percentInRange = false;
+        events.ranges = e.ranges ?? [];
+        if (e.totalSize > 0) events.totalSize = e.totalSize;
+        events.cachedBytes = e.cachedBytes;
+      });
+      const waitFor = async (pred: () => boolean, timeoutMs: number) => {
+        const start = Date.now();
+        while (Date.now() - start < timeoutMs) {
+          if (pred()) return true;
+          await sleep(100);
+        }
+        return pred();
+      };
+      try {
+        const created = await callCreatePlayer({
+          cacheId,
+          url: spec.url,
+          mimeType: spec.mimeType,
+          playbackMode: spec.playbackMode ?? 'stream',
+          playerPosition: 'overlay',
+          localSrc: spec.localSrc,
+          muted: true,
+          options: spec.downloadMode ? { downloadMode: spec.downloadMode } : undefined,
+        });
+        playerId = created.playerId;
+        await MediaCache.playerPlay({ playerId });
+        return await driver({
+          events,
+          seekTo: async (s) => {
+            await MediaCache.playerSeek({ playerId, positionMs: Math.round(s * 1000) });
+          },
+          waitFor,
+        });
+      } finally {
+        if (playerId) await MediaCache.destroyPlayer({ playerId }).catch(() => {});
+        await playbackH.remove();
+        await progressH.remove();
+      }
+    },
+    [cacheId],
+  );
+
+  // Fully cache an asset by streaming it in `full` mode until the whole file has
+  // landed (or the stream errors). Used to prime warm/offline replay ops.
+  const primeFullyCached = useCallback(
+    async (file: string, mimeType?: string): Promise<VideoEvents> =>
+      withVideoPlayer(
+        { url: mediaUrl(file), mimeType, downloadMode: 'full' },
+        async ({ events, waitFor }) => {
+          await waitFor(
+            () =>
+              (events.totalSize > 0 && events.cachedBytes >= events.totalSize) ||
+              events.error != null,
+            45000,
+          );
+          return events;
+        },
+      ),
+    [withVideoPlayer],
   );
 
   const ops = [
@@ -2288,6 +2527,238 @@ const TestRunnerPage: React.FC = () => {
         };
       },
     },
+
+    // ── Video playback ops (real native player; §V1/V2/V7) ───────────────────
+    //
+    // Mirror the RN TestRunnerScreen video ops so the same cases run through the
+    // Capacitor bridge → native ExoPlayer / AVPlayer. The event-emission rework's
+    // payoff proven here: `onCacheProgress` arrives as a real gated PUSH
+    // (`videoCacheProgress`) keyed on the resolved cacheKey — the same contract
+    // RN's Detox V7.7 proves on the native C++ core. Web-core cacheProgress parity
+    // is covered separately (video-playback.spec / adapter-matrix / the
+    // <media-cache-player> unit test), so these video ops are driven on-device by
+    // Maestro and are not added to the headless Playwright web-runtime suite.
+    {
+      // V1.1 — cold progressive stream: ranges grow from 0, playback advances.
+      id: 'video-stream-cold',
+      label: 'video: cold stream MP4',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await ctlReset();
+        return withVideoPlayer(
+          {
+            url: mediaUrl(MEDIA.faststart.file),
+            mimeType: MEDIA.faststart.mimeType,
+            downloadMode: 'progressive',
+          },
+          async ({ events, waitFor }) => {
+            const live = await waitFor(
+              () => events.maxTime >= 2 && events.ranges.length > 0,
+              30000,
+            );
+            return {
+              ok: live && events.loaded && events.ranges.length > 0,
+              data: {
+                duration: events.duration,
+                maxTime: events.maxTime,
+                rangeCount: events.ranges.length,
+                firstStart: events.ranges[0]?.start ?? -1,
+                totalSize: events.totalSize,
+              },
+            };
+          },
+        );
+      },
+    },
+    {
+      // V7.7 — cacheProgress push parity. Same op-id/verdict as the RN case; here
+      // it runs on the native C++ core via Maestro. Gates only on invariants that
+      // MUST hold identically on both cores (gated push, monotonic cachedBytes,
+      // ranges from byte 0, percent 0..100); raw counts are in `data` for diffing.
+      // Regression guard for the original RN-Android bug (poll under URL key vs
+      // subscribe under cacheKey → silent progress), now proven on Capacitor too.
+      id: 'video-cache-progress-parity',
+      label: 'video: cacheProgress parity (V7.7)',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await ctlReset();
+        return withVideoPlayer(
+          {
+            url: mediaUrl(MEDIA.faststart.file),
+            mimeType: MEDIA.faststart.mimeType,
+            downloadMode: 'progressive',
+          },
+          async ({ events, waitFor }) => {
+            const live = await waitFor(
+              () =>
+                events.maxTime >= 2 &&
+                events.progressCount > 0 &&
+                events.ranges.length > 0,
+              30000,
+            );
+            const firstStart = events.ranges[0]?.start ?? -1;
+            const ok =
+              live &&
+              events.loaded &&
+              events.progressCount > 0 &&
+              events.progressMonotonic &&
+              events.percentInRange &&
+              firstStart === 0;
+            return {
+              ok,
+              data: {
+                pushCount: events.progressCount,
+                monotonic: events.progressMonotonic,
+                percentInRange: events.percentInRange,
+                firstStart,
+                rangeCount: events.ranges.length,
+                sawTotalSize: events.totalSize > 0,
+                cachedBytes: events.cachedBytes,
+                maxTime: events.maxTime,
+              },
+            };
+          },
+        );
+      },
+    },
+    {
+      // V1.2 — warm replay, network alive: 0 new media requests.
+      id: 'video-stream-warm',
+      label: 'video: warm replay (0 reqs)',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await primeFullyCached(MEDIA.faststart.file, MEDIA.faststart.mimeType);
+        await ctlReset();
+        return withVideoPlayer(
+          {
+            url: mediaUrl(MEDIA.faststart.file),
+            mimeType: MEDIA.faststart.mimeType,
+            downloadMode: 'progressive',
+          },
+          async ({ events, waitFor }) => {
+            const live = await waitFor(() => events.maxTime >= 2, 30000);
+            const reqs = await ctlRangeReqCount(mediaPath(MEDIA.faststart.file));
+            return {
+              ok: live && reqs === 0,
+              data: { maxTime: events.maxTime, mediaRequests: reqs },
+            };
+          },
+        );
+      },
+    },
+    {
+      // V1.3 — warm replay, network DEAD (blackhole): cached span still plays.
+      id: 'video-stream-offline',
+      label: 'video: offline replay',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await primeFullyCached(MEDIA.faststart.file, MEDIA.faststart.mimeType);
+        await ctlReset();
+        await ctlBlackhole(true);
+        try {
+          return await withVideoPlayer(
+            {
+              url: mediaUrl(MEDIA.faststart.file),
+              mimeType: MEDIA.faststart.mimeType,
+              downloadMode: 'progressive',
+            },
+            async ({ events, waitFor }) => {
+              const live = await waitFor(() => events.maxTime >= 2, 30000);
+              return { ok: live && events.maxTime >= 2, data: { maxTime: events.maxTime } };
+            },
+          );
+        } finally {
+          await ctlBlackhole(false);
+        }
+      },
+    },
+    {
+      // V1.4 — non-faststart (moov-last) still decodes.
+      id: 'video-stream-slowstart',
+      label: 'video: moov-last MP4',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        return withVideoPlayer(
+          { url: mediaUrl(MEDIA.slowstart.file), mimeType: MEDIA.slowstart.mimeType },
+          async ({ events, waitFor }) => {
+            const live = await waitFor(() => events.maxTime >= 2, 30000);
+            return {
+              ok: live && events.maxTime >= 2,
+              data: { duration: events.duration, maxTime: events.maxTime },
+            };
+          },
+        );
+      },
+    },
+    {
+      // V1.6 — WebM (VP9). Decodes on Android/web; iOS AVPlayer has no native VP9
+      // guarantee, so a non-decode there is a documented graceful failure.
+      id: 'video-stream-webm',
+      label: 'video: WebM (VP9)',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        return withVideoPlayer(
+          { url: mediaUrl(MEDIA.webm.file), mimeType: MEDIA.webm.mimeType },
+          async ({ events, waitFor }) => {
+            await waitFor(() => events.maxTime >= 2, 30000);
+            const decoded = events.maxTime >= 2;
+            const expectDecode = Capacitor.getPlatform() !== 'ios';
+            return {
+              ok: expectDecode ? decoded : true,
+              data: { decoded, platform: Capacitor.getPlatform(), maxTime: events.maxTime },
+            };
+          },
+        );
+      },
+    },
+    // NOTE: V1.7 (mid-file cold seek) is deferred for Capacitor. In the headless
+    // createPlayer harness a seek to an *uncached* offset during a cold stream
+    // does not propagate to the streaming session — the observed verdict was
+    // {seekTarget:22.5, maxTime:13.436, rangeIslands:1}: playback stayed linear
+    // and the cache never fetched at the 75% offset. Whether that's a 0×0
+    // headless-surface artifact or a real seek-refetch gap needs a real-surface
+    // repro (the VideoPage seek path), tracked as a follow-up. It is not an
+    // event-push case, so it does not gate the V7.7 parity validation above.
+    {
+      // V2.1 — download-then-play: get() fully downloads, then playback runs off
+      // the local file (0 media requests during play).
+      id: 'video-download-then-play',
+      label: 'video: download-then-play',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        const url = mediaUrl(MEDIA.faststart.file);
+        const media = await MediaCache.get({ cacheId, url });
+        const { value: has } = await MediaCache.has({ cacheId, key: url });
+        await ctlReset();
+        return withVideoPlayer(
+          {
+            url,
+            mimeType: MEDIA.faststart.mimeType,
+            playbackMode: 'download',
+            localSrc: media?.src,
+          },
+          async ({ events, waitFor }) => {
+            const loaded = await waitFor(() => events.loaded, 30000);
+            const live = await waitFor(() => events.maxTime >= 2, 30000);
+            const reqsDuringPlay = await ctlRangeReqCount(mediaPath(MEDIA.faststart.file));
+            return {
+              ok: !!media && has && loaded && live && reqsDuringPlay === 0,
+              data: {
+                has,
+                sizeBytes: media?.sizeBytes ?? null,
+                expectedBytes: MEDIA.faststart.bytes,
+                maxTime: events.maxTime,
+                reqsDuringPlay,
+              },
+            };
+          },
+        );
+      },
+    },
+    // NOTE: HLS/DASH (V3/V4) + the `format` hint ops are intentionally deferred
+    // here — same reason as RN: the app consumes the *published*
+    // capacitor-media-cache whose streaming options predate the `format` field.
+    // They land with the package republish that ships format-hint plumbing.
   ];
 
   // Deep-link dispatch: expose the current ops table + result writer so the

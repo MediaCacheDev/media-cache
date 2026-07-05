@@ -1,0 +1,14 @@
+# V1.1 — cold progressive stream: ranges grow from 0, playback advances.
+# Dispatches op 'video-stream-cold' via deep link (mctest://run/<id>).
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/video-stream-cold"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 60000
+- assertVisible: "RESULT OK"
