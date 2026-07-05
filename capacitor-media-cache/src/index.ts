@@ -277,7 +277,7 @@ const overrides = {
           eventName: string,
           listener: (event: CacheEvent & { cacheId?: string }) => void,
         ) => Promise<PluginListenerHandle>;
-      }).addListener('mediaCacheEvent', (event) => {
+      }).addListener('MediaCacheEvent', (event) => {
         if ((event as { cacheId?: string }).cacheId &&
             (event as { cacheId?: string }).cacheId !== options.cacheId) {
           return;

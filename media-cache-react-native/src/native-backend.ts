@@ -28,7 +28,11 @@ const BACKEND_TO_NATIVE_EVENT: Record<BackendEventType, EventType> = {
   cacheMiss: "cacheMiss",
   cacheStored: "cacheStored",
   cacheEvicted: "cacheEvicted",
+  cacheExpired: "cacheExpired",
+  cacheInvalidated: "cacheInvalidated",
   cacheCleared: "cacheCleared",
+  cacheSyncOrphaned: "cacheSyncOrphaned",
+  cacheSyncCompleted: "cacheSyncCompleted",
   entryRevalidated: "entryRevalidated",
   error: "error",
 };
@@ -37,10 +41,17 @@ function nativeEventToBackend(
   type: BackendEventType,
   e: CacheEvent,
 ): BackendCacheEvent {
+  // Normalize identically to the JS-core seam (`js-backend.ts`): `sizeBytes`
+  // carries `bytesReceived` on progress events, falling back to the native
+  // `sizeBytes`; `totalBytes` is forwarded so a dual-core subscriber sees the
+  // same payload whether the event came from the C++ core or the JS core.
   return {
     type,
     key: e.key,
-    sizeBytes: e.sizeBytes,
+    sizeBytes: e.bytesReceived != null && e.bytesReceived > 0
+      ? e.bytesReceived
+      : e.sizeBytes,
+    totalBytes: e.totalBytes != null && e.totalBytes > 0 ? e.totalBytes : undefined,
     percent: e.percent,
   };
 }

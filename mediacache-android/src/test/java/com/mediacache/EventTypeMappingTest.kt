@@ -48,6 +48,7 @@ class EventTypeMappingTest {
             "CACHE_SYNC_COMPLETED" to 14,
             "ERROR" to 15,
             "ENTRY_REVALIDATED" to 16,
+            "CACHE_PROGRESS" to 17,
         )
 
         val actual: List<Pair<String, Int>> = listOf(
@@ -68,6 +69,7 @@ class EventTypeMappingTest {
             "CACHE_SYNC_COMPLETED" to MediaCache.EventType.CACHE_SYNC_COMPLETED,
             "ERROR" to MediaCache.EventType.ERROR,
             "ENTRY_REVALIDATED" to MediaCache.EventType.ENTRY_REVALIDATED,
+            "CACHE_PROGRESS" to MediaCache.EventType.CACHE_PROGRESS,
         )
 
         assertEquals("Number of EventType constants", expected.size, actual.size)
@@ -99,6 +101,7 @@ class EventTypeMappingTest {
             MediaCache.EventType.CACHE_SYNC_COMPLETED,
             MediaCache.EventType.ERROR,
             MediaCache.EventType.ENTRY_REVALIDATED,
+            MediaCache.EventType.CACHE_PROGRESS,
         )
 
         assertEquals("first value", 0, values.first())

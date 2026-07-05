@@ -35,7 +35,11 @@ const BACKEND_TO_CACHE_EVENT: Record<BackendEventType, CacheEventType> = {
   cacheMiss: "cacheMiss",
   cacheStored: "cacheStored",
   cacheEvicted: "cacheEvicted",
+  cacheExpired: "cacheExpired",
+  cacheInvalidated: "cacheInvalidated",
   cacheCleared: "cacheCleared",
+  cacheSyncOrphaned: "cacheSyncOrphaned",
+  cacheSyncCompleted: "cacheSyncCompleted",
   entryRevalidated: "entryRevalidated",
   error: "error",
 };

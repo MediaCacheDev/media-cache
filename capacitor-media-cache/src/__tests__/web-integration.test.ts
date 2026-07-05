@@ -418,7 +418,12 @@ describe("MediaCacheWeb — real integration", () => {
       await p.destroy({ cacheId: id });
     });
 
-    it("default (false) still respects no-store", async () => {
+    it("default (false) ignores no-store and still caches", async () => {
+      // `no-store` header processing was intentionally removed: if a caller
+      // fetches a resource through media-cache they intend to cache it (unless
+      // they pick the network-only strategy). So `no-store` is a no-op now,
+      // regardless of `ignoreServerHeaders` — the resource is cached and the
+      // second `get()` is served from cache.
       globalFetchSpy.mockImplementation(async () =>
         new Response(BODY, {
           status: 200,
@@ -439,8 +444,8 @@ describe("MediaCacheWeb — real integration", () => {
       const r2 = await p.get({ cacheId: id, url: URL_A });
 
       expect(r1!.fromCache).toBe(false);
-      expect(r2!.fromCache).toBe(false);
-      expect(globalFetchSpy).toHaveBeenCalledTimes(2);
+      expect(r2!.fromCache).toBe(true);
+      expect(globalFetchSpy).toHaveBeenCalledTimes(1);
       await p.destroy({ cacheId: id });
     });
 

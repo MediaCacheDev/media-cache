@@ -24,6 +24,17 @@ import { EVENT_TYPE_MAP } from "../MediaCache";
 describe("EVENT_TYPE_MAP — C++ canonical-enum parity", () => {
   // Source of truth: the C++ canonical enum order.
   // If you add a new event in C++, append it here AND in every mirror test.
+  //
+  // DELIBERATE EXCLUSION: the C++ enum also defines `CacheProgress` (17), but
+  // it is intentionally NOT in this RN JS bridge map. `cacheProgress` is a
+  // streaming/video event delivered to app code via the `<StreamingVideo>` /
+  // `CachedVideo` component `onCacheProgress` prop — the native view subscribes
+  // to the SDK's type-17 event directly and re-emits it as a component event.
+  // It never crosses the `MediaCache.on()` numeric bridge, so it is not part of
+  // `EventType` / `EVENT_TYPE_MAP` here (matches the documented core deviation
+  // that keeps `cacheProgress` off the JS `cache.on` bus). The Kotlin/Swift/Dart
+  // SDK enums DO include it (their `onCacheProgress` helpers subscribe by value),
+  // so their mirror tests list 18 entries — this one lists 0..16 by design.
   const expected: Array<readonly [string, number]> = [
     ["mediaRequested", 0],
     ["downloadStarted", 1],

@@ -1330,6 +1330,20 @@ export interface MediaCacheEventPayload {
   key: string;
   sizeBytes: number;
   percent: number;
+  /**
+   * Bytes received so far for an in-flight download. Populated on
+   * `downloadProgress` (zero on other event types). Carried across the
+   * bridge — identically by the web, Android, and iOS cores — so the
+   * JS-side `Handle` throttler can byte-delta gate without a second
+   * round-trip. Mirrors the RN `CacheEvent.bytesReceived` field.
+   */
+  bytesReceived?: number;
+  /**
+   * Total bytes expected for the download (from `Content-Length`); `0`
+   * when the server didn't advertise a size (treat as "unknown total").
+   * Same cross-core parity rationale as `bytesReceived`.
+   */
+  totalBytes?: number;
 }
 
 export interface VideoPlaybackEvent {

@@ -117,7 +117,11 @@ export type BackendEventType =
   | "cacheMiss"
   | "cacheStored"
   | "cacheEvicted"
+  | "cacheExpired"
+  | "cacheInvalidated"
   | "cacheCleared"
+  | "cacheSyncOrphaned"
+  | "cacheSyncCompleted"
   | "entryRevalidated"
   | "error";
 

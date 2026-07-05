@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { getPluginRef } from './plugin-ref';
-import type { MediaCachePlugin, StreamingSessionOptions, VideoPlaybackEvent } from './definitions';
+import type { MediaCachePlugin, StreamingSessionOptions, VideoPlaybackEvent, VideoCacheProgressEvent } from './definitions';
 
 const PLAYER_TAG = 'media-cache-player';
 
@@ -56,6 +56,7 @@ export class MediaCachePlayerElement extends HTMLElement {
   private _scrollHandler: (() => void) | null = null;
   private _rafId: number | null = null;
   private _eventRemover: (() => Promise<void>) | null = null;
+  private _cacheProgressRemover: (() => Promise<void>) | null = null;
   private _lastBounds = { x: 0, y: 0, w: 0, h: 0 };
   private _isNative = Capacitor.isNativePlatform();
   private _destroyed = false;
@@ -260,6 +261,16 @@ export class MediaCachePlayerElement extends HTMLElement {
     });
     this._eventRemover = handle.remove;
 
+    // Forward cache progress the same way as playback events so component
+    // users get a buffer-bar feed without wiring a second listener. Both
+    // cores (web MSE push + native C++ CacheProgress push) deliver an
+    // identical `{ cachedBytes, totalSize, percent, ranges }` payload.
+    const cacheHandle = await plugin.addListener('videoCacheProgress', (evt: VideoCacheProgressEvent) => {
+      if (evt.playerId !== this._playerId) return;
+      this.dispatchEvent(new CustomEvent('player-cache-progress', { detail: evt }));
+    });
+    this._cacheProgressRemover = cacheHandle.remove;
+
     this._sendBoundsNow();
   }
 
@@ -319,6 +330,11 @@ export class MediaCachePlayerElement extends HTMLElement {
     if (this._eventRemover) {
       await this._eventRemover();
       this._eventRemover = null;
+    }
+
+    if (this._cacheProgressRemover) {
+      await this._cacheProgressRemover();
+      this._cacheProgressRemover = null;
     }
 
     if (this._playerId) {

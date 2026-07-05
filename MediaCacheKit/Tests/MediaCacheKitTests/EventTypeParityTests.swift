@@ -41,6 +41,7 @@ final class EventTypeParityTests: XCTestCase {
         ("cacheSyncCompleted", 14),
         ("error", 15),
         ("entryRevalidated", 16),
+        ("cacheProgress", 17),
     ]
 
     func testEventTypeRawValuesMatchCanonicalEnum() {
@@ -62,6 +63,7 @@ final class EventTypeParityTests: XCTestCase {
             ("cacheSyncCompleted", .cacheSyncCompleted),
             ("error", .error),
             ("entryRevalidated", .entryRevalidated),
+            ("cacheProgress", .cacheProgress),
         ]
 
         XCTAssertEqual(expected.count, actual.count, "Number of EventType cases")
@@ -84,7 +86,7 @@ final class EventTypeParityTests: XCTestCase {
             .downloadFailed, .downloadCancelled, .cacheHit, .cacheMiss,
             .cacheStored, .cacheEvicted, .cacheExpired, .cacheInvalidated,
             .cacheCleared, .cacheSyncOrphaned, .cacheSyncCompleted, .error,
-            .entryRevalidated,
+            .entryRevalidated, .cacheProgress,
         ]
 
         XCTAssertEqual(cases.first?.rawValue, 0, "First case must be 0")

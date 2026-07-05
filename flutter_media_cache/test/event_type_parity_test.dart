@@ -41,6 +41,7 @@ void main() {
       const MapEntry('cacheSyncCompleted', 14),
       const MapEntry('error', 15),
       const MapEntry('entryRevalidated', 16),
+      const MapEntry('cacheProgress', 17),
     ];
 
     test('integer values match the C++ canonical enum byte-for-byte', () {
@@ -62,6 +63,7 @@ void main() {
         MapEntry('cacheSyncCompleted', EventType.cacheSyncCompleted.value),
         MapEntry('error', EventType.error.value),
         MapEntry('entryRevalidated', EventType.entryRevalidated.value),
+        MapEntry('cacheProgress', EventType.cacheProgress.value),
       ];
 
       expect(
@@ -92,8 +94,8 @@ void main() {
       }
     });
 
-    test('EventType.values has exactly 17 entries (matches C++ enum count)', () {
-      expect(EventType.values.length, 17);
+    test('EventType.values has exactly 18 entries (matches C++ enum count)', () {
+      expect(EventType.values.length, 18);
     });
   });
 }
