@@ -94,9 +94,12 @@ data class HandleState(
  * - [leading]      : deliver the first matching event immediately.
  *                    Default `true` — set to `false` to wait for the
  *                    first window to elapse before emitting.
- * - [trailing]     : reserved for future trailing-edge support; today
- *                    only the terminal-bypass rule consults it.
- *                    Default `true`.
+ * - [trailing]     : always deliver terminal download events
+ *                    ([MediaCache.EventType.DOWNLOAD_COMPLETED] /
+ *                    `DOWNLOAD_FAILED` / `DOWNLOAD_CANCELLED`) regardless
+ *                    of the rate gates. Default `true`; set to `false` to
+ *                    subject terminal events to the same gating as
+ *                    progress. Matches the JS / Dart / Swift contract.
  */
 data class SubscribeOptions(
     val everyMs: Long = 0L,
@@ -481,31 +484,33 @@ class Handle internal constructor(
 
     /**
      * Wraps a listener with [SubscribeOptions]-driven throttling.
-     * Mirrors `MediaCacheKit/Sources/.../Handle.swift#makeThrottled` —
-     * the three rate gates ([SubscribeOptions.everyMs],
-     * [SubscribeOptions.deltaPercent], [SubscribeOptions.deltaBytes])
-     * are OR-ed: a non-terminal event passes when **any** gate has
-     * elapsed since the previous delivery. Terminal download events
-     * bypass throttling entirely so consumers never miss the final
-     * signal (matches the JS / Swift contract — `CACHE_HIT` /
-     * `CACHE_STORED` are NOT in the bypass list, callers can throttle
-     * those like any other event).
+     * Mirrors the JS `download-handle.ts#makeThrottled`, Dart
+     * `_makeThrottled` and Swift `Handle.swift#makeThrottled` — the three
+     * rate gates ([SubscribeOptions.everyMs], [SubscribeOptions.deltaPercent],
+     * [SubscribeOptions.deltaBytes]) are OR-ed: a non-terminal event passes
+     * when **any** gate has elapsed since the previous delivery. Terminal
+     * download events bypass throttling when [SubscribeOptions.trailing]
+     * (the default) so consumers never miss the final signal (`CACHE_HIT` /
+     * `CACHE_STORED` are NOT terminal — callers can throttle those like any
+     * other event).
      */
     private fun wrapWithThrottle(
         options: SubscribeOptions,
         listener: (CacheEvent) -> Unit,
     ): (CacheEvent) -> Unit {
-        // Fast-path: nothing configured AND leading is on (the default).
-        // Skip the per-event allocation entirely so the Handle.on hot
-        // path stays a single virtual call. Matches Swift's fast path.
+        // Fast-path: no gate configured → deliver everything, skipping the
+        // per-event allocation so the Handle.on hot path stays a single
+        // virtual call. `leading`/`trailing` only matter once a gate is set,
+        // so they're not consulted here (matches JS / Dart).
         if (options.everyMs <= 0L && options.deltaPercent <= 0.0 &&
-            options.deltaBytes <= 0L && options.leading) {
+            options.deltaBytes <= 0L) {
             return listener
         }
         val state = ThrottleState()
         val leading = options.leading
+        val trailing = options.trailing
         return inner@{ event ->
-            if (isTerminalDownloadEvent(event.type)) {
+            if (trailing && isTerminalDownloadEvent(event.type)) {
                 listener(event)
                 return@inner
             }

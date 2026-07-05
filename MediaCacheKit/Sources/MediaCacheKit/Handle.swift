@@ -81,8 +81,10 @@ public struct SubscribeOptions: Sendable {
     public var deltaBytes: Int64
     /// Deliver the first matching event immediately. Default `true`.
     public var leading: Bool
-    /// Always deliver terminal events (completed / failed / cancelled).
-    /// Default `true`.
+    /// Always deliver terminal events (completed / failed / cancelled)
+    /// regardless of the rate gates. Default `true`; set to `false` to
+    /// subject terminal events to the same gating as progress. Matches the
+    /// JS / Dart / Kotlin contract.
     public var trailing: Bool
 
     public init(
@@ -437,16 +439,19 @@ public final class Handle: @unchecked Sendable {
         options: SubscribeOptions,
         eventType: EventType
     ) -> @Sendable (CacheEvent) -> Void {
-        // Fast-path: no throttling configured.
+        // Fast-path: no gate configured → deliver everything. `leading` /
+        // `trailing` only matter once a gate is set, so they're not consulted
+        // here (matches the JS / Dart contract).
         if options.everyMs <= 0, options.deltaPercent <= 0,
-           options.deltaBytes <= 0, options.leading {
+           options.deltaBytes <= 0 {
             return handler
         }
         let state = ThrottleState(options: options)
         let leading = options.leading
+        let trailing = options.trailing
         return { @Sendable event in
-            // Terminal events bypass throttling.
-            if Self.isTerminal(event.type) {
+            // Terminal events bypass throttling when `trailing` (the default).
+            if trailing, Self.isTerminal(event.type) {
                 handler(event)
                 return
             }
